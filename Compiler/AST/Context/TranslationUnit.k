@@ -49,8 +49,8 @@ import Token::Token::Token
 import Token::TokenText::sentinel_text
 
 /// One panic site of a TU (TranslationUnit::panic_sites): its id, the
-/// 64-bit hash of its (path, byte offset) that names its table record, and
-/// where it is, which EmitIR renders as file, line and column.
+/// 64-bit hash of the `file:line:col` its record prints, which names the
+/// record, and where it is, which EmitIR renders as file, line and column.
 pub class PanicSiteRec {
     pub var id:  u32            = 0
     pub var key: u64            = 0

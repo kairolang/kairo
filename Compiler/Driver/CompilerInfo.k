@@ -929,8 +929,7 @@ extend CompilerInstance {
         var *lk = &self.invocation()->linker
         if with_link && self.invocation()->plans_link() {
             var job = LinkJob(&self.invocation()->target, lk)
-            job.output = if (!self.invocation()->frontend.output.is_empty()) => (self.invocation()->frontend.output.copy())
-                         else => "a.out"
+            job.output = self._link_output()
             for *k in self._inputs {
                 // objects of the command line's inputs only; a .k a C++
                 // input includes is no input of the link line

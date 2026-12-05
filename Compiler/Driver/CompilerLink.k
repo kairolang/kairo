@@ -286,7 +286,7 @@ extend CompilerInstance {
             return true
         }
 
-        self._link_out = if (!out.is_empty()) => (out) else => "a.out"
+        self._link_out = self._link_output()
         // `--emit obj,asm -o app` (EmitKinds::links): the link needs
         // objects whether or not obj was listed, and the listed kinds are
         // outputs. Under --cache-dir they are kept there with everything
@@ -318,6 +318,25 @@ extend CompilerInstance {
         }
 
         return true
+    }
+
+    /// What a link writes: -o, else a.out, as clang names it.
+    prot fn _link_output(self) -> string {
+        var out = self.invocation()->frontend.output.copy()
+        return if (!out.is_empty()) => (out) else => "a.out"
+    }
+
+    /// kcc's link of linker words alone (`kcc -Wl,--version`): nothing to
+    /// compile, so the link runs with the target's defaults and those words
+    /// only, as clang's does. lld answers --version and -v itself.
+    ///
+    /// ### Returns
+    /// false when the link reported an error.
+    fn link_without_inputs(self) -> bool {
+        self._link_out = self._link_output()
+        var result = BatchResult()
+        self._link(&result)
+        return self._diag->error_count() == 0 && self._diag->fatal_count() == 0
     }
 
     /// Where objects go. Always a directory, always set after _plan_outputs.
@@ -938,8 +957,9 @@ extend CompilerInstance {
         Link::execute(&job, &argv, &res)
         self._global_alloc_clash(result, &res.messages)
         self._report_link(res.messages)
+        // verbatim: lld's output already ends its own lines
         if !res.stdout_text.is_empty() {
-            io::println(f"{res.stdout_text}")
+            io::print(res.stdout_text)
         }
 
         if res.ok {

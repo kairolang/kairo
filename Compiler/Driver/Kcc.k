@@ -36,7 +36,10 @@
 ///   `--print-libgcc-file-name`, `-print-target-triple`,
 ///   `-print-effective-triple`, `-print-multiarch`, `-print-search-dirs`,
 ///   `-print-prog-name=X` and `-print-file-name=X` are answered by clang's driver for kairo's target (--print-clang-query),
-///   so a build system can configure with kcc as its compiler.
+///   so a build system can configure with kcc as its compiler. -Wl and
+///   -Xlinker words are linker inputs, as they are to clang: a line of only
+///   those links them alone with the target's linker (`kcc -Wl,--version`
+///   prints its banner; meson finds the linker by it).
 ///
 ///   Startup is Driver/Runtime.k's init_runtime, shared with Kairo.k.
 ///
@@ -63,6 +66,7 @@ import AST::LangItems::LowerTargets
 import Command::FlagTranslator::FlagTranslator
 import Driver::CompilerInfo
 import Driver::CompilerInstance::CompilerInstance
+import Driver::CompilerLink
 import Driver::Runtime::init_runtime
 import Native::GlobalRecycler::GlobalRecycler
 import Support::ExitCodes::{
@@ -280,6 +284,17 @@ pub fn _kcc_words(argc:       i32,
         out.push("--emit-scope=inputs")
     }
 
+    // -Wl, / -Xlinker words are linker inputs to clang: a line of only
+    // those links them alone (main, link_without_inputs).
+    if !compile_only {
+        for *w in kw {
+            if w->starts_with("--ld-flags=") {
+                out.push("--ld-flags-are-inputs")
+                break
+            }
+        }
+    }
+
     out.push("--kairo-lib")
     for *w in cw {
         // kcc's banner (see the header); clang's would name only clang.
@@ -428,13 +443,20 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         return EXIT_OK
     }
 
-    // -v with nothing to compile, query or explain is the banner alone, as
-    // with clang (exit 0, where a bare compile has "no input files").
+    // A link of linker words alone: no input, but -Wl / -Xlinker words and
+    // a run that links. clang runs the link with just them, and lld answers
+    // `-Wl,--version` with its banner on stdout.
+    var no_inputs = ci->invocation()->args.inputs.size() == 0
+    var ld_alone = no_inputs
+        && ci->invocation()->args.get_bool("ld-flags-are-inputs")
+        && ci->invocation()->plans_link()
+
+    // -v with nothing to compile, link, query or explain is the banner
+    // alone, as with clang (exit 0, where a bare compile has "no input
+    // files").
     if ci->invocation()->args.get_bool("print-kcc-banner") {
         ci->print_kcc_banner(true)
-        if ci->invocation()->args.inputs.size() == 0
-            && !ci->wants_info_query()
-            && !ci->wants_explain() {
+        if no_inputs && !ld_alone && !ci->wants_info_query() && !ci->wants_explain() {
             return EXIT_OK
         }
     }
@@ -455,6 +477,12 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     if !ci->apply_input_options() {
         ci->flush_errors()
         return EXIT_FAILURE
+    }
+
+    if ld_alone {
+        var linked = ci->link_without_inputs()
+        ci->flush_errors()
+        return if linked => EXIT_OK else => EXIT_FAILURE
     }
 
     ci->initialize(Path::cwd())

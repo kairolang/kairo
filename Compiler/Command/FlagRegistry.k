@@ -492,6 +492,19 @@ pub fn register_kairo_flags(cmd: *Command) {
 
     cmd->inputs_optional_with("print-kcc-banner")
 
+    // clang counts -Wl, and -Xlinker words as linker inputs, so a line of
+    // nothing else still links (meson runs `cc -Wl,--version` to find the
+    // linker); kcc passes this when such words reach --ld-flags.
+    cmd->define<FlagKind::Bool>(
+        "ld-flags-are-inputs",
+        "",
+        "ld-flags-are-inputs",
+        "count the --ld-flags words as linker inputs: with no other input, link them alone, as clang does with -Wl words (kcc)",
+        false,
+    )
+
+    cmd->inputs_optional_with("ld-flags-are-inputs")
+
     cmd->define<FlagKind::Bool>(
         "print-ld-args",
         "",

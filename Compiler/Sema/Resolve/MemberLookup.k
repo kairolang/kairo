@@ -668,6 +668,11 @@ pub class MemberLookup {
     /// import that re-exports to this TU (VisibilityFacts::reexports_to): a
     /// PRIVATE import edge in the source is never surface (wall 1), and a
     /// `prot` one only for files of the source's module.
+    ///
+    /// The overlay is the whole file's (the PP hoists every import, one in
+    /// a block too), so a `module Util { }` block answers only for imports
+    /// written in it, or `foo::Util::f` finds the f that foo re-exports.
+    /// The file's own scope (the TU or its module_self) answers for all.
     fn reexport_lookup(self, scope: *DeclContext?, const spelling: string) -> *OverloadCell? {
         if scope == &null {
             return &null
@@ -676,6 +681,19 @@ pub class MemberLookup {
         var *tu? = NameLookup::tu_of(scope)
         if tu == &null {
             return &null
+        }
+
+        var tu_dc: *DeclContext? = tu
+        var block: *Decl?        = null
+        if scope != tu_dc
+            && (tu->module_self == &null || scope != NameLookup::context_of(tu->module_self)) {
+            block = dyn_cast_if_present<Declarations::ModuleDecl>(
+                scope->owner_decl(),
+            )
+
+            if block == &null {
+                return &null
+            }
         }
 
         if tu->import_overlay == &null {
@@ -707,6 +725,10 @@ pub class MemberLookup {
                 continue
             }
 
+            if block != &null && !self._written_in(block, o) {
+                continue
+            }
+
             if reexports_to(o, tu, self.sc->tu) {
                 surface = true
                 break
@@ -718,6 +740,43 @@ pub class MemberLookup {
         }
 
         return unwrap!(tu->import_overlay)->lookup_ident(key)
+    }
+
+    /// true when import `id` is written in module block `block` itself:
+    /// inside its braces and not inside a named block nested in it. An
+    /// anonymous block's names are its parent's, so one in between keeps
+    /// the import `block`'s unless a named block inside that holds it.
+    priv fn _written_in(self, block: *Decl?, id: *Decl?) -> bool {
+        if block == &null || id == &null {
+            return false
+        }
+
+        if !block->range.contains(id->range.start) {
+            return false
+        }
+
+        var *dc? = NameLookup::context_of(block)
+        if dc == &null {
+            return true
+        }
+
+        for var i: usize = 0; i < dc->dc_decls.size(); ++i {
+            var *md? = dyn_cast_if_present<Declarations::ModuleDecl>(
+                *dc->dc_decls.get(i),
+            )
+
+            if md == &null || !md->range.contains(id->range.start) {
+                continue
+            }
+
+            if md->is_anonymous {
+                return self._written_in(md, id)
+            }
+
+            return false
+        }
+
+        return true
     }
 
     /// Own table -> extensions -> bases. `seen` dedups the DAG so a virtual

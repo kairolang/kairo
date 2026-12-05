@@ -712,6 +712,7 @@ cli/kcc/kcc_library_cpu.k	drv.caches	cg.target-cpu,tools.kcc
 cli/kcc/kcc_library_paths.k	mod.paths	tools.kcc,mod.import-forms
 cli/kcc/kcc_link_bitcode_object.k	tools.kcc	link.core,drv.link
 cli/kcc/kcc_link_only_flags.k	tools.kcc	drv.cli,drv.link,link.elf
+cli/kcc/kcc_linker_words_alone.k	tools.kcc	drv.link
 cli/kcc/kcc_module_paths.k	mod.paths	tools.kcc,interop.include-k
 cli/kcc/kcc_multi_module.k	tools.kcc	mod.import-forms,interop.include-k,drv.link
 cli/kcc/kcc_niche_two_includes.k	null.layout	cxx.view,interop.include-k
@@ -722,6 +723,7 @@ cli/kcc/kcc_null_host.k	cxx.view	null.operators,cxx.args
 cli/kcc/kcc_nullable_host.k	cxx.view	null.operators,cxx.args
 cli/kcc/kcc_outputs.k	tools.kcc	drv.pipeline
 cli/kcc/kcc_panic_cxx_view.k	cxx.view	panic.lowering,panic.sets
+cli/kcc/kcc_panic_remap_two_roots.k	panic.sets	cg.options,source.locations,cxx.view,tools.kcc
 cli/kcc/kcc_panic_shared_lib.k	cxx.view	panic.lowering,tools.kcc
 cli/kcc/kcc_panic_two_headers.k	cxx.view	panic.lowering,tools.kcc
 cli/kcc/kcc_panic_two_includes.k	interop.include-k	panic.lowering,cxx.templates
@@ -3977,6 +3979,10 @@ sema/imports/prot_reexport/outside_plain.k	mod.import-forms	resolve.members,reso
 sema/imports/prot_reexport/outside_selective.k	mod.import-forms	resolve.visibility
 sema/imports/prot_reexport/outside_symbol.k	mod.import-forms	resolve.visibility
 sema/imports/prot_reexport/outside_wildcard.k	mod.import-forms	resolve.visibility,resolve.names
+sema/imports/reexport_module_block/block_import.k	mod.import-forms	resolve.members,resolve.types
+sema/imports/reexport_module_block/block_type.k	mod.import-forms	resolve.types,resolve.members
+sema/imports/reexport_module_block/block_value.k	mod.import-forms	resolve.members
+sema/imports/reexport_module_block/file_scope.k	mod.import-forms	resolve.members,resolve.types
 sema/imports/reexport_type_path/not_reexported.k	mod.import-forms	resolve.types,resolve.visibility
 sema/imports/reexport_type_path/std_c_char.k	mod.import-forms	resolve.types,lib.std
 sema/imports/reexport_type_path/type_position.k	mod.import-forms	resolve.types,generics.instantiation

@@ -678,10 +678,18 @@ pub class PanicSets {
     /// # sites
 
     /// The site id of a `panic` at `loc` (Compiler/Spec/Panic.md#site-ids): FNV-1a 32 of the
-    /// path and the byte offset (`<path>:<offset>`), nonzero, and unique in
-    /// this TU: a site whose id another site of the TU already has is
-    /// rehashed (one more 0xFF byte) until it is free. The same location
-    /// asked twice is the same site. Registered in the TU's table.
+    /// location the site record prints (`<file>:<line>:<col>`, the file after
+    /// --remap-path-prefix), nonzero, and unique in this TU: a site whose id
+    /// another site of the TU already has is rehashed (one more 0xFF byte)
+    /// until it is free. The same location asked twice is the same site.
+    /// Registered in the TU's table.
+    ///
+    /// Keyed on what the record prints, never on a byte offset: two roots
+    /// remapped to one prefix give two files one name, equal offsets there
+    /// can sit on different line:col, and an offset key gives both TUs one
+    /// id over two records, so the message lists both. Equal keys mean
+    /// equal records. Not the unremapped path either, or the id depends on
+    /// the build dir.
     pub fn site_id(self, loc: SourceLocation) -> u32 {
         var *t? = self.sc->tu
         if t == &null || self.sc->ctx == &null || self.sc->ctx->sm == &null {
@@ -689,8 +697,7 @@ pub class PanicSets {
         }
 
         var *sm      = self.sc->ctx->sm
-        var off      = sm->get_offset(loc)
-        var key_text = sm->program_filename(loc) + ":" + f"{off}"
+        var key_text = sm->program_location(loc)
         var key      = panic_fnv64(key_text)
         for var i: usize = 0; i < t->panic_sites.size(); ++i {
             if t->panic_sites[i].key == key {

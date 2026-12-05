@@ -3,7 +3,8 @@
 
     test_scope.py [--base REV] [--list] [FILE ...]
 
-FILEs, or else the files that differ between REV (default HEAD~1) and the working tree, map to
+FILEs, or else the files that differ between the merge base of REV (default HEAD~1) and HEAD and the working
+tree, untracked files included, map to
 areas through each area's `sources`. Selected: the tests whose primary area is one of those
 areas or a neighbour of one, the tests that list one of those areas as a secondary, every
 changed test, and the tests beside a changed fixture. A change in a `broad` area, or to the
@@ -14,29 +15,12 @@ without it a summary comes first, as comment lines.
 """
 
 import os
-import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from check_test_areas import ROOT, load_table, load_tags  # noqa: E402
+from check_test_areas import changed_files, load_table, load_tags  # noqa: E402
 
 LIT_CONFIG = ("Tests/lit.cfg.py", "Tests/lit.site.cfg.py")
-
-
-def submodule_paths():
-    out = subprocess.run(["git", "-C", ROOT, "config", "-f", ".gitmodules", "--get-regexp", r"\.path$"],
-                         capture_output=True, text=True)
-    return [ln.split(None, 1)[1].strip() for ln in out.stdout.splitlines() if " " in ln]
-
-
-def changed_files(base):
-    out = subprocess.run(["git", "-C", ROOT, "diff", "--name-only", base], capture_output=True, text=True)
-    if out.returncode != 0:
-        sys.exit(f"test_scope: git diff {base} failed: {out.stderr.strip()}")
-    # a linked worktree has its submodules as symlinks to the main checkout's, which git reports
-    # as changed paths; they are vendored trees, not part of the change
-    subs = submodule_paths()
-    return [f for f in out.stdout.split() if not any(f == s or f.startswith(s + "/") for s in subs)]
 
 
 def main():

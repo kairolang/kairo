@@ -54,7 +54,21 @@ def glob_re(g):
 
 
 def git(*args):
-    return subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True).stdout
+    # a linked worktree has its submodules as symlinks to the main checkout's; git then prints
+    # "expected submodule path ... not to be a symbolic link" but still answers, so submodule
+    # recursion is off. A nonzero exit is a real failure: say so instead of reading it as "no change"
+    out = subprocess.run(["git", "-C", ROOT, "-c", "submodule.recurse=false", *args], capture_output=True, text=True)
+    if out.returncode != 0:
+        sys.exit(f"{os.path.basename(sys.argv[0])}: git {' '.join(args)} failed: {out.stderr.strip()}")
+    return out.stdout
+
+
+def changed_files(base):
+    """Paths that differ between `base` (to the merge base with HEAD, so commits the branch is
+    behind do not count) and the working tree, plus untracked files. Submodules are ignored."""
+    mb = git("merge-base", base, "HEAD").strip() or base
+    tracked = git("diff", "--name-only", "--ignore-submodules=all", mb).splitlines()
+    return sorted(set(tracked) | set(git("ls-files", "--others", "--exclude-standard").splitlines()))
 
 
 def load_table():
