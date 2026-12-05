@@ -52,7 +52,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-ffi "c++" import "Native/Placement.hh" // construct_at
+ffi "c++" import "Native/Placement.hh" // construct_at, via ArenaCleanups::make
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
@@ -84,6 +84,7 @@ import AST::Node::Declarations::{
 }
 import Location::SourceRange::SourceRange
 import Memory::ArenaAllocator::ArenaAllocator
+import Memory::ArenaCleanups::ArenaCleanups
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
@@ -93,12 +94,16 @@ pub class TupleRecords {
     /// _arena's leaf lock (ArenaAllocator::shared): the patterns' lists are
     /// bound to _arena and a list grown after the mint would not hold `_mu`.
     priv var _arena_mu: kairo::std::Mutex
+    /// What _arena builds that owns heap memory (the StructDecl patterns),
+    /// destroyed before the arena goes. shared() under `_arena_mu`.
+    priv var _cleanups: ArenaCleanups
     /// Indexed by arity; null until that arity is first asked for. Sized
     /// TUPLE_MAX_ARITY + 1 so the index is the arity.
     priv var _by_arity: [*Decl?]
 
     fn TupleRecords(self) {
         self._arena.shared(unsafe &self._arena_mu)
+        self._cleanups.shared(unsafe &self._arena_mu)
         for var i: usize = 0; i <= TUPLE_MAX_ARITY; ++i {
             self._by_arity.push(&null)
         }
@@ -136,10 +141,12 @@ pub class TupleRecords {
 
     /// # minting
 
+    fn op finally (self) {
+        self._cleanups.run()
+    }
+
     priv fn <T> _alloc(self) -> unsafe *T {
-        var mem: unsafe *void = self._arena.alloc(sizeof(T), alignof(T))
-        __builtin_set_mem(unsafe (mem as unsafe *u8), 0, sizeof(T))
-        return kairo::construct_at<T>(mem)
+        return self._cleanups.make<T>(&self._arena)
     }
 
     priv fn <T> _alloc_array(self, n: usize) -> unsafe *T {

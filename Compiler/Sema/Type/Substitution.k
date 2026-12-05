@@ -295,74 +295,39 @@ pub class Substitution {
     /// False when the lists differ in length or a position differs in kind
     /// (`: class` against none, a type against a value parameter). Value
     /// parameters are alpha-equal when their declared types are one
-    /// canonical (`<eval N: usize>` against `<eval M: usize>`), as in
-    /// bind_redecl. A pack is not compared, so none is alpha-equal.
+    /// canonical (`<eval N: usize>` against `<eval M: usize>`). A pack is
+    /// not compared, so none is alpha-equal: a group's dispatcher would
+    /// have to forward it as an expansion (WhereGuard::_pack_param).
     fn bind_alpha(self, to: *Decl, from: *Decl) -> bool {
-        var tp = decl_generic_params(to)
-        var fp = decl_generic_params(from)
-        if tp.size() == 0 || tp.size() != fp.size() {
-            return false
-        }
-
-        var *tr? = NameLookup::representative(to)
-        var *fr? = NameLookup::representative(from)
-        for var i: usize = 0; i < tp.size(); ++i {
-            var *a = tp[i]
-            var *b = fp[i]
-            if a == &null || b == &null {
-                return false
-            }
-
-            if a->is_pack || b->is_pack {
-                return false
-            }
-
-            if a->is_const_param != b->is_const_param {
-                return false
-            }
-
-            if a->kind_bound != b->kind_bound {
-                return false
-            }
-
-            if a->is_const_param {
-                if a->value_type == &null || b->value_type == &null {
-                    return false
-                }
-
-                var *va? = unwrap!(a->value_type)->canonical
-                var *vb? = unwrap!(b->value_type)->canonical
-                if va == &null || vb == &null || canon_unqual(va) != canon_unqual(vb) {
-                    return false
-                }
-            }
-
-            if !self.bind(
-                fr,
-                i as u32,
-                self.sc->types->generic_param(tr, i as u32, false),
-            ) {
-                return false
-            }
-        }
-
-        return true
+        return self._bind_heads(to, from, false)
     }
 
     /// bind_alpha for two declarations of ONE generic function (a forward
-    /// declaration and its definition, RedeclMerge): the same, plus value
-    /// parameters, which are alpha-equal when their declared types are one
-    /// canonical (`<eval N: usize>` against `<eval M: usize>`). Each decl's
+    /// declaration and its definition, RedeclMerge). Each decl's
     /// parameters are keyed on the DECL ITSELF, not its representative: T
     /// built them before R linked anything, when every function was its own
-    /// representative, and a chain linked since would point elsewhere.
-    /// Packs still answer false. Bounds are not compared: a disagreement
-    /// there is the caller's error, not a different entity.
+    /// representative, and a chain linked since would point elsewhere. A
+    /// pack aligns with a pack (`fn <...T> f(...T)` declares what
+    /// `fn <...U> f(...xs: U) {}` defines). Bounds are not compared: a
+    /// disagreement there is the caller's error, not a different entity.
     fn bind_redecl(self, to: *Decl, from: *Decl) -> bool {
+        return self._bind_heads(to, from, true)
+    }
+
+    /// bind_alpha (`redecl` false) and bind_redecl (`redecl` true): the
+    /// keying and whether packs align are the only differences.
+    priv fn _bind_heads(self, to: *Decl, from: *Decl, redecl: bool) -> bool {
         var tp = decl_generic_params(to)
         var fp = decl_generic_params(from)
         if tp.size() == 0 || tp.size() != fp.size() {
             return false
+        }
+
+        var tk: *Decl? = to
+        var fk: *Decl? = from
+        if !redecl {
+            tk = NameLookup::representative(to)
+            fk = NameLookup::representative(from)
         }
 
         for var i: usize = 0; i < tp.size(); ++i {
@@ -372,7 +337,7 @@ pub class Substitution {
                 return false
             }
 
-            if a->is_pack || b->is_pack {
+            if a->is_pack != b->is_pack || (a->is_pack && !redecl) {
                 return false
             }
 
@@ -396,12 +361,16 @@ pub class Substitution {
                 }
             }
 
-            if !self.bind(
-                from,
-                i as u32,
-                self.sc->types->generic_param(to, i as u32, false),
-            ) {
+            var *gp? = self.sc->types->generic_param(tk, i as u32, a->is_pack)
+            if !self.bind(fk, i as u32, gp) {
                 return false
+            }
+
+            // `R<T...>` substitutes a pack argument through its elements
+            // (substitute's RecordType arm), not through `bindings`: one
+            // element, `to`'s pack itself, reads it as `R<U...>`.
+            if a->is_pack {
+                self.push_pack(fk, i as u32, gp)
             }
         }
 

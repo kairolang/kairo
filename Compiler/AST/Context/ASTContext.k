@@ -101,9 +101,10 @@ pub class ASTContext {
     // Harmless when a context is built once and torn down once. Not harmless
     // under incremental reparse, where the leak repeats per edit.
     //
-    // Register such allocations via the *_cleanup helpers below and
-    // release_from() will run the destructor (placement dtor only: the
-    // storage itself still belongs to the arena) before resetting.
+    // alloc<T> and alloc_pp<T> register the destructor of a T that derives
+    // HeapOwner (ArenaCleanups::make); the *_cleanup helpers below register
+    // any T's. release_from() runs them (placement dtor only: the storage
+    // itself still belongs to the arena) before resetting.
 
     priv var _cleanup_pp:    ArenaCleanups
     priv var _cleanup_index: ArenaCleanups
@@ -171,20 +172,12 @@ pub class ASTContext {
     /// stage, which is ~113 node create() functions and the overwhelming
     /// majority of call sites, so it stays the default and they stay
     /// untouched. Every OTHER stage names its arena explicitly below.
+    ///
+    /// A T deriving HeapOwner (every FFILinkage decl, ModuleDecl) has its
+    /// destructor run by release_from(Parsing): a reparse frees the strings
+    /// and lists the old tree's nodes own.
     pub fn <T> alloc(self) -> unsafe *T {
-        var mem: unsafe *void = self.ast_alloc.alloc(sizeof(T), alignof(T))
-        __builtin_set_mem(unsafe (mem as unsafe *u8), 0, sizeof(T))
-        assert static __builtin_is_default_constructible<T>(),
-            r"ASTContext::alloc<T>: T must be default-constructible"
-        return kairo::construct_at<T>(mem)
-
-        // Zeroed, THEN constructed. Zero alone is not a valid object for every
-        // member type: an all-zero MSVC wstring has capacity 0, which its own
-        // assign() turns into a heap pointer stored under an inline capacity.
-        // libc++ happens to accept zeros, so this only broke on Windows. The
-        // memset stays so trivial members with no initializer keep reading 0.
-        // Destructors are never run; heap-spilled members leak until exit, by
-        // design for the AST's lifetime.
+        return self._cleanup_ast.make<T>(&self.ast_alloc)
     }
 
     /// # Construct-in-arena
@@ -210,7 +203,9 @@ pub class ASTContext {
 
     pub fn <T, A0, A1> alloc_init(self, a0: A0, a1: A1) -> unsafe *T {
         var mem: unsafe *void = self.ast_alloc.alloc(sizeof(T), alignof(T))
-        return kairo::construct_at<T>(mem, std::move(a0), std::move(a1))
+        return self._cleanup_ast.adopt<T>(
+            kairo::construct_at<T>(mem, std::move(a0), std::move(a1)),
+        )
     }
 
     pub fn <T> alloc_array(self, n: usize) -> unsafe *T {
@@ -314,11 +309,7 @@ pub class ASTContext {
     /// above for why the choice is per-stage and not per-node-type.
 
     fn <T> alloc_pp(self) -> unsafe *T {
-        var mem: unsafe *void = self.pp_alloc.alloc(sizeof(T), alignof(T))
-        __builtin_set_mem(unsafe (mem as unsafe *u8), 0, sizeof(T))
-        // Constructed after the zeroing: an all-zero string is not a valid
-        // string on every builtin library.
-        return kairo::construct_at<T>(mem)
+        return self._cleanup_pp.make<T>(&self.pp_alloc)
     }
 
     pub fn mem_profile(self) -> (usize, usize, usize) {

@@ -1858,12 +1858,35 @@ pub fn peel_ref(t: *Type?) -> *Type? {
     return t
 }
 
-/// `p` is a C++ forwarding reference (`S&&` on an unqualified template
-/// parameter `S`) and `f` returns `S&` or `S&&`: the argument comes back
-/// (`_Stream&& operator<<(_Stream&&, const T&)`). An lvalue there deduces
-/// `S = U&` ([temp.deduct.call]/3) and is borrowed, never moved: MoveCheck
-/// reads the call that way, and overload resolution ranks the argument and
-/// shows it to clang as that lvalue, or the two disagree on which `S` it is.
+/// The template parameter `S` when `t` is a C++ forwarding reference of
+/// `f`: `S&&` with `S` a cv-unqualified type parameter of `f` itself, not of
+/// an enclosing class template ([temp.deduct.call]/3). Null otherwise. An
+/// lvalue argument there deduces `S = U&`, and `S&&` collapses to `U&`.
+pub fn forwarding_param(f: *Declarations::FunctionDecl?, t: *Type?) -> *GenericParamType? {
+    var *u? = canon_unqual(t)
+    if f == &null || !isa_and_present<CXXRValueRefType>(u) {
+        return &null
+    }
+
+    var *s? = cast<CXXRValueRefType>(unwrap!(u))->referee
+    if canon_quals(s) != 0 || !isa_and_present<GenericParamType>(canon_unqual(s)) {
+        return &null
+    }
+
+    var *g = cast<GenericParamType>(unwrap!(canon_unqual(s)))
+    if g->owner == &null || representative(g->owner) != representative(f) {
+        return &null
+    }
+
+    return g
+}
+
+/// `p` is a C++ forwarding reference of `f` (forwarding_param) and `f`
+/// returns `S&` or `S&&`: the argument comes back (`_Stream&&
+/// operator<<(_Stream&&, const T&)`). An lvalue there deduces `S = U&` and
+/// is borrowed, never moved: MoveCheck reads the call that way, and
+/// overload resolution ranks the argument and shows it to clang as that
+/// lvalue, or the two disagree on which `S` it is.
 pub fn returns_forwarded(f: *Declarations::FunctionDecl?, p: *Declarations::ParamDecl?) -> bool {
     if f == &null || p == &null || f->return_type == &null || p->type_ == &null {
         return false
@@ -1872,23 +1895,15 @@ pub fn returns_forwarded(f: *Declarations::FunctionDecl?, p: *Declarations::Para
     var *pt? = if (unwrap!(p->type_)->canonical != &null) => (unwrap!(p->type_)->canonical) else => p->type_
     var *rt? = if (unwrap!(f->return_type)->canonical != &null) => (unwrap!(f->return_type)->canonical)
                else => f->return_type
-    if !isa_and_present<CXXRValueRefType>(canon_unqual(pt)) {
-        return false
-    }
-
-    var *s?  = peel_ref(canon_unqual(pt))
+    var *a?  = forwarding_param(f, pt)
     var *ru? = canon_unqual(rt)
     var *r?  = peel_ref(ru)
-    if r == ru
-        || canon_quals(s) != 0
-        || !isa_and_present<GenericParamType>(canon_unqual(s))
-        || !isa_and_present<GenericParamType>(canon_unqual(r)) {
+    if a == &null || r == ru || !isa_and_present<GenericParamType>(canon_unqual(r)) {
         return false
     }
 
-    var *a = cast<GenericParamType>(unwrap!(canon_unqual(s)))
     var *b = cast<GenericParamType>(unwrap!(canon_unqual(r)))
-    return a == b || a->owner == b->owner && a->param_index == b->param_index
+    return a == b || unwrap!(a)->owner == b->owner && unwrap!(a)->param_index == b->param_index
 }
 
 /// The parameter carrying the `...`, or null when there is none. This is the

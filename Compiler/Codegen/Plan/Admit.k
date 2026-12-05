@@ -300,13 +300,16 @@ extend EmitPlan {
         // An imported FUNCTION template (`kairo::std::create<T>(a)`, which is
         // `new T(a)`) is instantiated in this TU at its arguments whatever the
         // call's strength, so each is complete (O36b), as a Kairo one's is below.
+        // An argument a forwarding reference deduced from an lvalue is `U&`
+        // (Deduction::unify_call_arg), and the body still uses U itself
+        // (`remove_reference_t<S>`): U is held complete, not behind the reference.
         if DeclFacts::decl_is_imported(prim) {
             var imp_need = if (isa_and_present<Declarations::FunctionDecl>(
                                prim,
                            )) => (PlanNeed::Complete)
                            else => need
             for var i: usize = 0; i < e->args.size(); ++i {
-                self._admit_type(e->args[i], imp_need)
+                self._admit_type(DeclFacts::peel_ref(e->args[i]), imp_need)
             }
 
             self._std_hash(prim, e)

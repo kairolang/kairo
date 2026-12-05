@@ -74,7 +74,7 @@ ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "Native/AddrRanges.hh"
 ffi "c++" import "llvm/Support/Allocator.h"
-ffi "c++" import "Native/Placement.hh" // construct_at
+ffi "c++" import "Native/Placement.hh" // construct_at, via ArenaCleanups::make
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 ffi "c++" import "memory"
@@ -121,10 +121,15 @@ import AST::Node::Declarations::{
     FieldDecl,
     FunctionDecl,
     GenericParamDecl,
+    ImportDecl,
     InterfaceDecl,
+    ModuleDecl,
+    ParamDecl,
     SpecKind,
     StructDecl,
+    TypeAliasDecl,
     UnionDecl,
+    VariableDecl,
 }
 import AST::Node::Expressions::{
     AlignOfExpr,
@@ -147,7 +152,10 @@ import AST::Node::Types::{
 }
 import Location::SourceRange::SourceRange
 import Memory::ArenaAllocator::ArenaAllocator
-import Memory::ArenaCleanups::ArenaCleanups
+import Memory::ArenaCleanups::{
+    ArenaCleanups,
+    HeapOwner,
+}
 import Memory::SmallList::push_small
 import Native::Thread::{
     sema_fill_record,
@@ -156,6 +164,7 @@ import Native::Thread::{
 }
 import Token::TokenKind::TokenKind
 import std
+import std::io
 
 /// `(conformer, interface)` and, for each of the interface's OWN
 /// requirements, the decl that implements it (Compiler/Spec/Generics.md#partial-selection, "The
@@ -167,7 +176,7 @@ import std
 ///   per build: a row TU A found is the row every TU holding the same
 ///   instance needs, and it is keyed on canonical pointers, which compare
 ///   only inside one domain.
-pub class ConformanceRow {
+pub class ConformanceRow derives HeapOwner {
     pub var conformer:  *Type? = null ///< canonical, unqualified: `Metric`, `i32`.
     pub var iface:      *Type? = null ///< the canonical interface instance (a RecordType).
     pub var iface_decl: *Decl? = null ///< its InterfaceDecl's representative.
@@ -419,7 +428,7 @@ pub class ExtentLiteral {
 /// instantiation" hang here: the CHECKING-side decl (what RecordType
 /// points at, what M2 fills) and the EMIT-side fact (the explicit
 /// instantiation directive EmitPlan writes, once, in `home_fid`).
-pub class InstanceEntry {
+pub class InstanceEntry derives HeapOwner {
     pub var primary:     *Decl?  = null ///< the primary's representative.
     pub var args:        [*Type] ///< canonical, parameter order, packs flat.
     pub var decl:        *Decl?  = null ///< THE instance: explicit spec (representative) or implicit node.
@@ -627,8 +636,9 @@ pub class InstantiationRegistry {
     pub var  types:     *CanonicalTypeStore? = null
     priv var _arena:    ArenaAllocator       = ArenaAllocator(256 * 1024)
     priv var _arena_mu: kairo::std::Mutex ///< _arena's, a leaf lock (see the file header).
-    /// The destructors of the owning lists built in _arena (an entry's
-    /// type_names), run before the arena goes. Written under `_mu`.
+    /// The destructors of what _arena holds that owns heap memory (every
+    /// entry, row and shell, an entry's type_names), run before the arena
+    /// goes. shared() under `_arena_mu`, as the arena is.
     priv var _cleanups: ArenaCleanups
     priv var _mu:       kairo::std::SharedMutex
     /// Set by freeze, cleared by thaw: codegen's span, when every mint is
@@ -711,6 +721,7 @@ pub class InstantiationRegistry {
 
     fn InstantiationRegistry(self) {
         self._arena.shared(unsafe &self._arena_mu)
+        self._cleanups.shared(unsafe &self._arena_mu)
         self._table.reserve(128)
     }
 
@@ -749,8 +760,8 @@ pub class InstantiationRegistry {
         )
     }
 
-    /// Entries are never destroyed (drop_entries leaves them allocated), so
-    /// the strings their lists own die here or never.
+    /// Entries are never destroyed before this (drop_entries leaves them
+    /// allocated), so what they own dies here or never.
     fn op finally (self) {
         self._cleanups.run()
     }
@@ -2145,13 +2156,8 @@ pub class InstantiationRegistry {
 
     /// Caller holds the lock.
     priv fn _row_copy(self, r: *ConformanceRow) -> *ConformanceRow {
-        var mem: unsafe *void = self._arena.alloc(
-            sizeof(ConformanceRow),
-            alignof(ConformanceRow),
-        )
-
-        var row: *ConformanceRow = unsafe (kairo::construct_at<ConformanceRow>(
-            mem,
+        var row: *ConformanceRow = unsafe (self._cleanups.make<ConformanceRow>(
+            &self._arena,
         ) as *ConformanceRow)
         row->conformer     = r->conformer
         row->iface         = r->iface
@@ -3002,12 +3008,9 @@ pub class InstantiationRegistry {
                        fid:         u32,
                        kr:          u64,
                        ks:          u64) -> *InstanceEntry {
-        var mem: unsafe *void = self._arena.alloc(
-            sizeof(InstanceEntry),
-            alignof(InstanceEntry),
-        )
-
-        var e: *InstanceEntry = unsafe (kairo::construct_at<InstanceEntry>(mem) as *InstanceEntry)
+        var e: *InstanceEntry = unsafe (self._cleanups.make<InstanceEntry>(
+            &self._arena,
+        ) as *InstanceEntry)
         e->primary     = primary
         e->decl        = decl
         e->is_explicit = is_explicit
@@ -3365,11 +3368,7 @@ pub class InstantiationRegistry {
     }
 
     priv fn <T> _alloc(self) -> unsafe *T {
-        var mem: unsafe *void = self._arena.alloc(sizeof(T), alignof(T))
-        __builtin_set_mem(unsafe (mem as unsafe *u8), 0, sizeof(T))
-        // Constructed after the zeroing: an all-zero string is not a valid
-        // string on every builtin library.
-        return kairo::construct_at<T>(mem)
+        return self._cleanups.make<T>(&self._arena)
     }
 
     /// Everything a shell has in common, whatever its kind. The node's names
@@ -3518,4 +3517,129 @@ pub class InstantiationRegistry {
 
         return &null
     }
+}
+
+/// # Test
+
+/// Probes alive: built minus destroyed. Test() only.
+var g_heap_owner_probes: i64 = 0
+
+/// A HeapOwner whose destructor counts: run() must destroy each one make()
+/// built, once.
+class HeapOwnerProbe derives HeapOwner {
+    var s: string = ""
+
+    fn HeapOwnerProbe(self) {
+        g_heap_owner_probes += 1
+    }
+
+    fn op finally (self) {
+        g_heap_owner_probes -= 1
+    }
+}
+
+/// Every node type and registry entry that owns heap memory, built the way
+/// the arenas build them (ArenaCleanups::make), registers one destructor
+/// entry; a type that owns nothing registers none; run() destroys each
+/// registered object once. Each owning member holds a string or list past
+/// any inline buffer, so a leak checker run over kunit sees one left
+/// behind.
+pub fn Test() -> i32 {
+    var failed = 0
+    var check = fn (what: string, ok: bool) -> i32 {
+        if ok {
+            return 0
+        }
+
+        io::println(f"ArenaHeapOwners: {what}")
+        return 1
+    }
+
+    var arena = ArenaAllocator(4096)
+    var cl    = ArenaCleanups()
+    var text  = "a spelling long enough to need a heap buffer of its own"
+
+    var *f = unsafe (cl.make<FunctionDecl>(&arena) as *FunctionDecl)
+    f->usr                 = text.copy()
+    f->cxx_spelling        = text.copy()
+    f->cxx_return_spelling = text.copy()
+    f->ffi_tag_keyword     = text.copy()
+    failed += check("a FunctionDecl registers its destructor", cl.size() == 1)
+
+    var spells: [string]
+    spells.push(text.copy())
+    f->cxx_param_spellings.from_vec_owned(&spells, &arena, &cl)
+    failed += check("its frozen spellings register one entry", cl.size() == 2)
+
+    var *v = unsafe (cl.make<VariableDecl>(&arena) as *VariableDecl)
+    v->usr = text.copy()
+    var *st = unsafe (cl.make<StructDecl>(&arena) as *StructDecl)
+    st->cxx_spelling = text.copy()
+    var *c = unsafe (cl.make<ClassDecl>(&arena) as *ClassDecl)
+    c->ffi_tag_keyword = text.copy()
+    var *i = unsafe (cl.make<InterfaceDecl>(&arena) as *InterfaceDecl)
+    i->usr = text.copy()
+    var *en = unsafe (cl.make<EnumDecl>(&arena) as *EnumDecl)
+    en->usr = text.copy()
+    var *u = unsafe (cl.make<UnionDecl>(&arena) as *UnionDecl)
+    u->usr = text.copy()
+    var *ta = unsafe (cl.make<TypeAliasDecl>(&arena) as *TypeAliasDecl)
+    ta->cxx_spelling = text.copy()
+    var *im = unsafe (cl.make<ImportDecl>(&arena) as *ImportDecl)
+    im->usr = text.copy()
+    for var k: u32 = 0; k < 64; ++k {
+        im->ffi_closure_fids.push(k)
+    }
+
+    cl.make<ModuleDecl>(&arena)
+    failed += check(
+        "every FFILinkage decl, ImportDecl and ModuleDecl registers its destructor",
+        cl.size() == 11,
+    )
+
+    var *e = unsafe (cl.make<InstanceEntry>(&arena) as *InstanceEntry)
+    var *r = unsafe (cl.make<ConformanceRow>(&arena) as *ConformanceRow)
+    for var k: u32 = 0; k < 64; ++k {
+        e->fill_req_fids.push(k)
+        e->verdict_v.push(k as i32)
+        r->seen_by.push(k)
+    }
+
+    failed += check(
+        "an InstanceEntry and a ConformanceRow register their destructors",
+        cl.size() == 13,
+    )
+
+    cl.make<ParamDecl>(&arena)
+    cl.make<FieldDecl>(&arena)
+    cl.make<GenericParamDecl>(&arena)
+    cl.make<BinaryOperatorExpr>(&arena)
+    cl.make<PointerType>(&arena)
+    failed += check(
+        "a node that owns nothing registers nothing",
+        cl.size() == 13,
+    )
+
+    var before = g_heap_owner_probes
+    cl.make<HeapOwnerProbe>(&arena)
+    cl.make<HeapOwnerProbe>(&arena)
+    cl.make<HeapOwnerProbe>(&arena)
+    failed += check(
+        "make builds a HeapOwner once and registers it",
+        g_heap_owner_probes == before + 3 && cl.size() == 16,
+    )
+
+    cl.run()
+    failed += check(
+        "run() destroys every registered object once",
+        g_heap_owner_probes == before && cl.size() == 0,
+    )
+
+    cl.run()
+    failed += check(
+        "a second run() destroys nothing",
+        g_heap_owner_probes == before,
+    )
+
+    return failed
 }

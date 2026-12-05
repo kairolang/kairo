@@ -98,7 +98,9 @@ pub class ForeignLayout {
     @move fn ForeignLayout(self, other: Self) = default
 }
 
-/// CRTP mixin: Decl nodes derive FFILinkage::<SelfType>.
+/// CRTP mixin: Decl nodes derive FFILinkage::<SelfType>. Its strings make
+/// every node that mixes it in own heap memory: that node derives
+/// HeapOwner itself (Memory/ArenaCleanups.k says why not here).
 pub class <T> FFILinkage {
     @move
     fn FFILinkage(self, other: Self) = default

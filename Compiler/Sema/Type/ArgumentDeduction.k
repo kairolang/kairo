@@ -33,6 +33,7 @@ ffi "c++" import "vector"
 
 import AST::DeclFacts::{
     decl_extension_of,
+    forwarding_param,
     peel_ref,
 }
 import AST::Kind::TypeKind::TypeKind
@@ -247,6 +248,36 @@ pub class Deduction derives Substitution {
         }
 
         return true
+    }
+
+    /// unify() for argument `arg` of a call to `f` at parameter `param`, with
+    /// the argument's category, which unify() alone never sees. An lvalue at
+    /// a forwarding reference (forwarding_param) deduces from `A&`
+    /// ([temp.deduct.call]/3): `S := U&`, `const U&` for a const lvalue, and
+    /// `S&&` collapses to that ([dcl.ref]/6). Bound as `S := U`, `idf(c)` on
+    /// `S&& idf(S&&)` was typed `U&&`, an xvalue where C++ has the lvalue
+    /// `U&`, and its instance was not the one clang makes. Ranks as unify()
+    /// does a dependent `T&&`: Converted, the referee's own match in
+    /// rref_rank.
+    fn unify_call_arg(self,
+                      f:        *FunctionDecl?,
+                      param:    *Type?,
+                      arg:      *Type?,
+                      lvalue:   bool,
+                      is_const: bool) -> ImplicitRank {
+        var *s? = forwarding_param(f, param)
+        if !lvalue || s == &null || arg == &null {
+            return self.unify(param, arg, true)
+        }
+
+        var *v? = peel_ref(arg)
+        if is_const {
+            v = self.sc->types->qualified(v, QUAL_CONST)
+        }
+
+        var bound = self.bind(unwrap!(s)->owner, unwrap!(s)->param_index, self.sc->types->cxx_lref(v))
+        self.rref_rank = if (bound) => (ImplicitRank::Exact) else => ImplicitRank::None
+        return if (bound) => (ImplicitRank::Converted) else => ImplicitRank::None
     }
 
     /// # unify

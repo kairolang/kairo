@@ -187,6 +187,15 @@ priv fn _push_type_segment(ctx:        *ASTContext,
     out.push(seg)
 }
 
+/// the pointer shorthand read before a binder's name: `*`, `**`,
+/// `unsafe *`. depth 0 means none was written; `range` covers the
+/// `unsafe` and every star.
+pub struct PointerShorthand {
+    pub var depth:     u32         = 0
+    pub var is_unsafe: bool        = false
+    pub var range:     SourceRange
+}
+
 // TODO(DUCK-GENERIC): T uses _consume_mode, _index_skip_block, _index_skip_stmt, _index_skip_to_body, _is_terminator_tok, _peek_mode, pay_close, _reject_mode_binding, _restore_cursor, advance, advance_raw, apply_annotations_to_decl, ... (60). Stage 0 was duck-typed; bound it or keep `: type`.
 pub class <T: type> DeclParse {
     /// sync contexts for declaration-level error recovery.
@@ -3540,6 +3549,33 @@ pub class <T: type> DeclParse {
 
     //  Variable / field declaration
 
+    /// reads `'unsafe'? '*'*` before a binder's name. Every binder reads it
+    /// here, so a `for` header scanned as a binder takes whatever a
+    /// declaration takes (`for var **it = pp; ...`). `unsafe` counts only
+    /// before a star: alone it is left on the cursor.
+    fn parse_pointer_shorthand(self) -> PointerShorthand {
+        var sh = PointerShorthand{}
+        sh.range = SourceRange::invalid()
+        if self.dyn()->check(TokenKind::KwUnsafe) && self.dyn()->check_peek(TokenKind::OpStar) {
+            sh.range     = self._cur_range()
+            sh.is_unsafe = true
+            self.dyn()->advance() // consume `unsafe`
+        }
+
+        while self.dyn()->check(TokenKind::OpStar) {
+            if sh.depth == 0 && !sh.is_unsafe {
+                sh.range = self._cur_range()
+            } else {
+                sh.range = sh.range | self._cur_range()
+            }
+
+            sh.depth += 1
+            self.dyn()->advance() // consume `*`
+        }
+
+        return sh
+    }
+
     /// the keywords that open a binding, read by _parse_storage_head.
     struct StorageHead {
         var storage:       Declarations::StorageClass
@@ -3685,26 +3721,7 @@ pub class <T: type> DeclParse {
         // `var *y = e`, `var **y = e`, `var unsafe *y = e`: the pointer
         // shorthand (Compiler/Spec/Nullables.md#declaration-shorthands). Before the name, so the name check
         // below sees the identifier; left unread, the `*` was S046E.
-        // `unsafe` counts only before a star: alone it is no shorthand.
-        var p_depth  = (0 as u32)
-        var p_unsafe = false
-        var p_range  = SourceRange::invalid()
-        if self.dyn()->check(TokenKind::KwUnsafe) && self.dyn()->check_peek(TokenKind::OpStar) {
-            p_range  = self._cur_range()
-            p_unsafe = true
-            self.dyn()->advance() // consume `unsafe`
-        }
-
-        while self.dyn()->check(TokenKind::OpStar) {
-            if p_depth == 0 && !p_unsafe {
-                p_range = self._cur_range()
-            } else {
-                p_range = p_range | self._cur_range()
-            }
-
-            p_depth += 1
-            self.dyn()->advance() // consume `*`
-        }
+        var ptr = self.parse_pointer_shorthand()
 
         if !self.dyn()->check_is_ident() {
             self.dyn()->diag->report(
@@ -3732,9 +3749,9 @@ pub class <T: type> DeclParse {
         vd->storage_kw     = start // the first binding keyword: a Sema fix-it rewrites it.
         vd->is_thread      = head.is_thread
         vd->const_binding  = head.const_binding
-        vd->pointer_depth  = p_depth
-        vd->pointer_unsafe = p_unsafe
-        vd->pointer_range  = p_range
+        vd->pointer_depth  = ptr.depth
+        vd->pointer_unsafe = ptr.is_unsafe
+        vd->pointer_range  = ptr.range
 
         // `var x? = e`: the nullable shorthand. Read before the index-mode
         // skip so both parses see the same name; left for the statement
@@ -3897,25 +3914,7 @@ pub class <T: type> DeclParse {
         // `var *f = e` in a type body: refused for the reason `var f? = e`
         // is below (a field never infers). Read here so the name is still
         // found and the member parses; left unread, the `*` was S048E.
-        var p_depth  = (0 as u32)
-        var p_unsafe = false
-        var p_range  = SourceRange::invalid()
-        if self.dyn()->check(TokenKind::KwUnsafe) && self.dyn()->check_peek(TokenKind::OpStar) {
-            p_range  = self._cur_range()
-            p_unsafe = true
-            self.dyn()->advance() // consume `unsafe`
-        }
-
-        while self.dyn()->check(TokenKind::OpStar) {
-            if p_depth == 0 && !p_unsafe {
-                p_range = self._cur_range()
-            } else {
-                p_range = p_range | self._cur_range()
-            }
-
-            p_depth += 1
-            self.dyn()->advance() // consume `*`
-        }
+        var ptr = self.parse_pointer_shorthand()
 
         if !self.dyn()->check_is_ident() {
             self.dyn()->diag->report(
@@ -3961,7 +3960,7 @@ pub class <T: type> DeclParse {
         // a null type and ICE in codegen. The shorthand errors below
         // already say the same thing; a `:` whose type failed to parse was
         // reported by parse_type.
-        if !has_colon && !has_q && p_depth == 0 {
+        if !has_colon && !has_q && ptr.depth == 0 {
             var b = self.dyn()->diag->report(
                 DiagID::S058E,
                 name.range.start,
@@ -3990,20 +3989,20 @@ pub class <T: type> DeclParse {
             b.emit()
         }
 
-        if p_depth > 0 {
+        if ptr.depth > 0 {
             var stars = Declarations::pointer_shorthand_spelling(
-                p_depth,
-                p_unsafe,
+                ptr.depth,
+                ptr.is_unsafe,
             )
 
             var b = self.dyn()->diag->report(
                 DiagID::S058E,
-                p_range.start,
+                ptr.range.start,
                 f"a field declares its type and cannot use the '{stars}' shorthand; write '{self.dyn()->ctx->get_spelling(name)}: {stars}T'",
             )
 
-            b.first(p_range)
-            b.remove(p_range, "remove the shorthand")
+            b.first(ptr.range)
+            b.remove(ptr.range, "remove the shorthand")
             b.emit()
         }
 

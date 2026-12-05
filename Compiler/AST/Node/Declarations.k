@@ -50,6 +50,7 @@ import AST::Node::Base::{
 import AST::Node::Statements::CompoundStmt
 import AST::ParamMode::ParamMode
 import Location::SourceRange::SourceRange
+import Memory::ArenaCleanups::HeapOwner
 import Resolution::ModulePath::ModulePath
 import Token::Token::Token
 
@@ -674,7 +675,8 @@ pub class FunctionDecl
           DeclContext,
           Redeclarable<FunctionDecl>,
           TemplateParams<FunctionDecl>,
-          FFILinkage<FunctionDecl> {
+          FFILinkage<FunctionDecl>,
+          HeapOwner {
     /// Function name (or ctor = type name). INVARIANT: exactly one of `name`
     /// and `op_token` is set. An operator (`is_operator`) has `name` =
     /// Token(), the default-constructed empty token, and its spelling lives in
@@ -1138,7 +1140,7 @@ pub class FunctionDecl
 ///  `type_` is null when inferred. `is_eval` is derived from storage == Eval
 ///  but kept explicit for the `eval var` stmt path.
 ///
-pub class VariableDecl derives Decl, FFILinkage<VariableDecl> {
+pub class VariableDecl derives Decl, FFILinkage<VariableDecl>, HeapOwner {
     pub var name:      Token
     pub var storage:   StorageClass = StorageClass::Var
     pub var type_:     *Type?       = null ///< null => inferred from init.
@@ -1492,7 +1494,8 @@ pub class StructDecl
           DeclContext,
           Redeclarable<StructDecl>,
           TemplateParams<StructDecl>,
-          FFILinkage<StructDecl> {
+          FFILinkage<StructDecl>,
+          HeapOwner {
     pub var name:   Token
     pub var fields: FrozenList<*FieldDecl>
     /// Constructors and operator overloads only - a struct body admits no
@@ -1610,7 +1613,8 @@ pub class ClassDecl
           DeclContext,
           Redeclarable<ClassDecl>,
           TemplateParams<ClassDecl>,
-          FFILinkage<ClassDecl> {
+          FFILinkage<ClassDecl>,
+          HeapOwner {
     pub var name:         Token
     pub var fields:       FrozenList<*FieldDecl>
     pub var methods:      FrozenList<*FunctionDecl>
@@ -1727,7 +1731,8 @@ pub class InterfaceDecl
           DeclContext,
           Redeclarable<InterfaceDecl>,
           TemplateParams<InterfaceDecl>,
-          FFILinkage<InterfaceDecl> {
+          FFILinkage<InterfaceDecl>,
+          HeapOwner {
     pub var name:         Token
     pub var methods:      FrozenList<*FunctionDecl> ///< requirement signatures.
     pub var derives_list: FrozenList<InheritEdge>   ///< parent interfaces.
@@ -2012,7 +2017,8 @@ pub class EnumDecl
           DeclContext,
           Redeclarable<EnumDecl>,
           TemplateParams<EnumDecl>,
-          FFILinkage<EnumDecl> {
+          FFILinkage<EnumDecl>,
+          HeapOwner {
     pub var name:       Token
     pub var underlying: *Type?                       = null ///< `derives u8` etc; null if defaulted.
     pub var variants:   FrozenList<*EnumVariantDecl>
@@ -2156,7 +2162,8 @@ pub class UnionDecl
           DeclContext,
           Redeclarable<UnionDecl>,
           TemplateParams<UnionDecl>,
-          FFILinkage<UnionDecl> {
+          FFILinkage<UnionDecl>,
+          HeapOwner {
     pub var name:   Token
     pub var fields: FrozenList<*FieldDecl>
     /// Constructors and operator overloads only - same rule as StructDecl.
@@ -2226,7 +2233,7 @@ pub class UnionDecl
 ///  Transparent alias by default (opaque under -fno-type-aliasing, a sema
 ///  concern). TemplateParams for generic aliases; not a scope owner.
 ///
-pub class TypeAliasDecl derives Decl, TemplateParams<TypeAliasDecl>, FFILinkage<TypeAliasDecl> {
+pub class TypeAliasDecl derives Decl, TemplateParams<TypeAliasDecl>, FFILinkage<TypeAliasDecl>, HeapOwner {
     pub var name:    Token
     pub var aliased: *Type? ///< the right-hand-side type; an associated type's DEFAULT, or null.
     /// An interface's associated type (`type N`, `type N impl X`, `type N =
@@ -2327,7 +2334,8 @@ pub class FFIBlockDecl derives Decl {
 pub class ModuleDecl
   derives Decl,
           DeclContext,
-          Redeclarable<ModuleDecl> {
+          Redeclarable<ModuleDecl>,
+          HeapOwner {
     pub var name:         Token
     pub var is_inline:    bool  = false ///< `inline module`.
     pub var is_anonymous: bool  = false ///< `module { }`.
@@ -2420,7 +2428,7 @@ pub struct ImportItem {
     pub var is_macro:    bool              = false
 }
 
-pub class ImportDecl derives Decl, FFILinkage<ImportDecl> {
+pub class ImportDecl derives Decl, FFILinkage<ImportDecl>, HeapOwner {
     pub var import_kind: ImportKind = ImportKind::Native
 
     /// Base path. For `import a::b::c` it is the whole path; for a selective

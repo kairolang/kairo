@@ -1076,6 +1076,7 @@ codegen/closures/small_in_place.k	closures	opt.alloc
 codegen/closures/stored.k	closures	storage.globals
 codegen/compiler_shapes/closure_default_param.k	closures	expr.default-args
 codegen/compiler_shapes/closures.k	closures	expr.calls
+codegen/compiler_shapes/arena_owning_fields.k	compiler.base	ast.core
 codegen/compiler_shapes/crtp_compiler_shapes.k	class.crtp	class.virtual,generics.unbounded
 codegen/compiler_shapes/explicit_generic_args.k	expr.overloads	generics.instantiation
 codegen/compiler_shapes/ffi_llvm_denseset.k	cxx.headers	cxx.templates,cxx.types
@@ -1145,6 +1146,7 @@ codegen/ctor_inherited_field_run.k	life.init	class.virtual,generics.instantiatio
 codegen/cxx_aggregate_explicit_member_local.k	life.init	cxx.types,life.special-members
 codegen/cxx_fn_template_arg.k	cxx.calls	cxx.templates,ops.overloading,expr.calls
 codegen/cxx_fn_template_arg_import.k	cxx.calls	cxx.templates,mod.import-forms
+codegen/cxx_forwarding_lvalue.k	cxx.calls	cxx.templates,cxx.ref-returns,move.check
 codegen/cxx_operator_c_string_literal.k	cxx.calls	strings.literals,cxx.args
 codegen/cxx_private_iterator_type.k	cxx.types	iter.for-loops,cxx.headers
 codegen/cxx_range_for_dependent_instance.k	iter.for-loops	cxx.templates,generics.instantiation,cxx.std-containers
@@ -2878,6 +2880,9 @@ parser/stmt/eval_block_stmt.k	eval.if	parse.stmt
 parser/stmt/expression_stmt.k	parse.stmt	parse.expr
 parser/stmt/finally_stmt.k	finally	parse.stmt
 parser/stmt/for_empty_init.k	iter.for-loops	parse.stmt,flow.control
+parser/stmt/for_binder_one_star.k	parse.stmt	stmt.bindings,iter.for-loops,ptr.kinds
+parser/stmt/for_init_pointer_fixit.k	ptr.kinds	parse.stmt,iter.for-loops
+parser/stmt/for_init_pointer_shorthand.k	parse.stmt	parse.decl,iter.for-loops,stmt.bindings,ptr.kinds
 parser/stmt/indexed_for_stmt.k	iter.for-loops	parse.stmt
 parser/stmt/inline_block_stmt.k	parse.stmt	-
 parser/stmt/jump_intrinsic_stmt.k	flow.control	parse.stmt
@@ -3659,6 +3664,7 @@ sema/ffi/cxx_user_conversion_neg.k	conv.user	expr.overloads,expr.control
 sema/ffi/decl_name_range.k	cxx.headers	cxx.names,cxx.calls
 sema/ffi/deduce_default_arg.k	cxx.templates	expr.overloads,generics.instantiation,cxx.std-containers
 sema/ffi/deduce_default_arg_reject.k	cxx.templates	expr.overloads
+sema/ffi/deduce_forwarding_lvalue.k	cxx.templates	cxx.calls,expr.overloads,move.check
 sema/ffi/default_targ_identity.k	cxx.templates	cxx.types,expr.overloads
 sema/ffi/default_targ_identity_errors.k	cxx.templates	cxx.types,expr.overloads,diag.rendering
 sema/ffi/deduce_from_base.k	cxx.templates	expr.overloads
@@ -4355,6 +4361,7 @@ sema/pattern/xmod/main.k	match.patterns	mod.import-forms
 sema/redecl_merge/extension_member_twice.k	resolve.redecl	extend
 sema/redecl_merge/extension_member_twice_ok.k	extend	resolve.redecl
 sema/redecl_merge/generic_decl_def_errors.k	resolve.redecl	generics.instantiation
+sema/redecl_merge/generic_pack_decl_def.k	resolve.redecl	packs,class.out-of-line
 sema/redecl_merge/idempotence.k	resolve.redecl	-
 sema/redecl_merge/inline_no_body_in_wrappers.k	resolve.redecl	ffi.declarations
 sema/redecl_merge/kairo-only/const-rebind-mixed.k	stmt.bindings	resolve.redecl
@@ -4388,6 +4395,7 @@ sema/redecl_merge/parity/return-type/void-normalize.k	resolve.redecl	-
 sema/redecl_merge/parity/signature/alias-param.k	resolve.redecl	resolve.types
 sema/redecl_merge/parity/signature/const-param.k	resolve.redecl	sema.const
 sema/redecl_merge/parity/signature/distinct-params.k	resolve.redecl	-
+sema/redecl_merge/parity/signature/generic-pack-decl-def.k	resolve.redecl	packs,class.out-of-line
 sema/redecl_merge/parity/signature/member-no-redecl.k	resolve.redecl	class.out-of-line
 sema/redecl_merge/parity/signature/member-same-sig.k	resolve.redecl	class.out-of-line
 sema/redecl_merge/parity/signature/top-level-const.k	resolve.redecl	sema.const
@@ -4637,3 +4645,4 @@ codegen/script/finally_in_block.k	script	life.finally-call,move.check
 sema/check/bodyless_generic_spec_use.k	generics.specialization	eval.constants,generics.instantiation
 sema/expr_typer/generic_fn_target_deduce.k	generics.instantiation	expr.overloads,closures,expr.calls
 unit/arena_cleanups.k	compiler.base	tooling.api
+unit/arena_heap_owners.k	compiler.base	tooling.api,ast.core

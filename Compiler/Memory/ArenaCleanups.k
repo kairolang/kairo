@@ -18,6 +18,22 @@ import Memory::ArenaAllocator::ArenaAllocator
 import std
 import std::io
 
+/// The mark of a type built in an arena that owns heap memory of its own
+/// (a string, a [T], a member with a destructor): ArenaCleanups::make and
+/// adopt register its destructor, so the memory goes back when the arena
+/// resets. Any other type built there costs no entry.
+///
+/// The class that is built derives it, also when the owning members come
+/// from a mixin (each FFILinkage decl): with the generic FFILinkage
+/// deriving it, the released compiler this tree builds with misreads
+/// llvm::MapVector and DenseMap members in unrelated files. A node class
+/// that owns such a member with no HeapOwner among its bases fails
+/// Scripts/check_arena_owning.py.
+pub class HeapOwner {
+    fn HeapOwner(self) = default
+    @move fn HeapOwner(self, other: Self) = default
+}
+
 /// An arena frees its blocks, never runs a destructor. An object built in
 /// one that owns heap memory (a string, a [T]) leaks it on every reset
 /// unless its destructor is registered here and run() goes first.
@@ -26,7 +42,8 @@ import std::io
 /// run() destroys in reverse registration order (a later object may point
 /// at an earlier one) and leaves the storage to the arena.
 ///
-/// Not locked: the owner serializes add() with its own arena's allocations.
+/// Not locked unless shared(): otherwise the owner serializes add() with
+/// its own arena's allocations.
 pub class ArenaCleanups {
     struct Entry {
         var obj: unsafe *void
@@ -35,8 +52,17 @@ pub class ArenaCleanups {
     }
 
     priv var _list: [Self::Entry]
+    /// shared(): taken by every add(); null for a list one thread writes.
+    priv var _lock: unsafe *kairo::std::Mutex = &null
 
     pub fn ArenaCleanups(self) { }
+
+    /// Make every add() take `mu`, which outlives this list: for the list
+    /// of an arena several threads build in (ArenaAllocator::shared). `mu`
+    /// may be that arena's own lock: add() never runs inside an alloc().
+    pub fn shared(self, mu: unsafe *kairo::std::Mutex) {
+        self._lock = mu
+    }
 
     /// Registers the destructors of the `n` objects at `p`, every one of
     /// them already built. Returns `p`.
@@ -49,8 +75,39 @@ pub class ArenaCleanups {
         e.obj = unsafe (p as unsafe *void)
         e.n   = n
         e.run = kairo::destroy_n_in_place<T>
+        if self._lock == &null {
+            self._list.push(e)
+            return p
+        }
+
+        var lock = kairo::std::LockGuard(*self._lock)
         self._list.push(e)
         return p
+    }
+
+    /// Registers `p`'s destructor when T derives HeapOwner; for any other T
+    /// nothing. Returns `p`.
+    pub fn <T> adopt(self, p: unsafe *T) -> unsafe *T {
+        eval if __builtin_is_base_of<HeapOwner, T>() {
+            return self.add<T>(p, 1)
+        }
+
+        return p
+    }
+
+    /// A T built in `arena` and adopted: the one way a node-like object
+    /// (an AST node, a registry entry) is made in an arena.
+    pub fn <T> make(self, arena: *ArenaAllocator) -> unsafe *T {
+        assert static __builtin_is_default_constructible<T>(),
+            r"ArenaCleanups::make<T>: T must be default-constructible"
+        var mem: unsafe *void = arena->alloc(sizeof(T), alignof(T))
+        // Zeroed, THEN constructed. Zero alone is not a valid object for
+        // every member type: an all-zero MSVC wstring has capacity 0, which
+        // its own assign() turns into a heap pointer stored under an inline
+        // capacity. The memset stays so trivial members with no initializer
+        // keep reading 0.
+        __builtin_set_mem(unsafe (mem as unsafe *u8), 0, sizeof(T))
+        return self.adopt<T>(kairo::construct_at<T>(mem))
     }
 
     /// `v`'s elements moved into `arena` storage, built in place, their

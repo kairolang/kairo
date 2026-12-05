@@ -66,7 +66,7 @@ ffi "c++" import "atomic"
 ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "Native/AddrRanges.hh"
-ffi "c++" import "Native/Placement.hh" // construct_at
+ffi "c++" import "Native/Placement.hh" // construct_at, via ArenaCleanups::make
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 ffi "c++" import "llvm/ADT/SmallVector.h"
@@ -118,6 +118,7 @@ import AST::Node::Types::{
 import AST::ParamMode::ParamMode
 import Location::SourceRange::SourceRange
 import Memory::ArenaAllocator::ArenaAllocator
+import Memory::ArenaCleanups::ArenaCleanups
 import Memory::SmallList::push_small
 import Native::Thread::sema_mint_rank
 import Support::EvalHash::{
@@ -161,6 +162,10 @@ pub class CanonicalTypeStore {
     /// ArenaLists (annotations, qualifier spans) bound to it, whose writers
     /// need not hold `_mu` (ArenaAllocator).
     priv var _arena_mu: kairo::std::Mutex
+    /// What _arena builds that owns heap memory (a node type deriving
+    /// HeapOwner), destroyed before the arena goes. shared() under
+    /// `_arena_mu`.
+    priv var _cleanups: ArenaCleanups
 
     /// One lock for the whole store. Finer granularity is possible (per-kind
     /// tables) but pointless until a profile shows contention: each TU asks for
@@ -207,7 +212,12 @@ pub class CanonicalTypeStore {
 
     fn CanonicalTypeStore(self) {
         self._arena.shared(unsafe &self._arena_mu)
+        self._cleanups.shared(unsafe &self._arena_mu)
         self._table.reserve(256)
+    }
+
+    fn op finally (self) {
+        self._cleanups.run()
     }
 
     /// Build the builtin singletons. Idempotent and lock-guarded: the
@@ -508,12 +518,34 @@ pub class CanonicalTypeStore {
 
     /// `const T&` is cxx_lref(qualified(CONST, T)): the reference has no
     /// qualifiers of its own, the referee carries them, and the referee is
-    /// the whole key.
+    /// the whole key. A reference to a reference collapses ([dcl.ref]/6):
+    /// `S&` and `S&&` over `S := U&` are `U&`, so a forwarding reference
+    /// deduced from an lvalue substitutes to the lvalue reference C++ has,
+    /// and cv on the inner reference is dropped ([dcl.ref]/1).
     pub fn cxx_lref(self, referee: *Type?) -> *Type? {
+        var *r? = canon_unqual(referee)
+        if r != &null && isa<CXXLValueRefType>(r) {
+            return r
+        }
+
+        if r != &null && isa<CXXRValueRefType>(r) {
+            return self._unary(
+                TypeKind::CXXLValueRefType,
+                cast<CXXRValueRefType>(r)->referee,
+            )
+        }
+
         return self._unary(TypeKind::CXXLValueRefType, referee)
     }
 
+    /// `S&&` over a reference is that reference: `U&` stays `U&`, `U&&`
+    /// stays `U&&` ([dcl.ref]/6, as cxx_lref).
     pub fn cxx_rref(self, referee: *Type?) -> *Type? {
+        var *r? = canon_unqual(referee)
+        if r != &null && (isa<CXXLValueRefType>(r) || isa<CXXRValueRefType>(r)) {
+            return r
+        }
+
         return self._unary(TypeKind::CXXRValueRefType, referee)
     }
 
@@ -1356,11 +1388,7 @@ pub class CanonicalTypeStore {
     /// # Internals
 
     priv fn <T> _alloc(self) -> unsafe *T {
-        var mem: unsafe *void = self._arena.alloc(sizeof(T), alignof(T))
-        __builtin_set_mem(unsafe (mem as unsafe *u8), 0, sizeof(T))
-        // Constructed after the zeroing: an all-zero string is not a valid
-        // string on every builtin library.
-        return kairo::construct_at<T>(mem)
+        return self._cleanups.make<T>(&self._arena)
     }
 
     priv fn <T> _alloc_array(self, n: usize) -> unsafe *T {

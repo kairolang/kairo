@@ -74,6 +74,7 @@ import Lexer::Immediate::{
     ImmediateTable,
 }
 import Location::SourceRange::SourceRange
+import Parser::DeclParse::PointerShorthand
 import Parser::LexicalScope::ScopeKind
 import Parser::Shared::StringOperand::{
     StringOperand,
@@ -802,7 +803,7 @@ pub class <T: type> StmtParse {
     /// ### Returns
     /// true if the spec parsed and closed cleanly.
     priv fn _parse_binding_spec(self,
-                                out:              unsafe *llvm::SmallVector<Statements::Binding, 4>,
+                                out:              *llvm::SmallVector<Statements::Binding, 4>,
                                 ctx_range:        SourceRange,
                                 keyword_required: bool = true) -> bool {
         // `for @move y in`: taken before the keyword probe, which would not
@@ -923,20 +924,16 @@ pub class <T: type> StmtParse {
 
         self.dyn()->_reject_mode_binding() // `(@inout a, b)` / `for @move y`: parameter-only.
 
-        // pointer shorthand: `unsafe *` or `*`
-        var ptr_range = self.dyn()->current_range()
-        if self.dyn()->check(TokenKind::KwUnsafe) {
-            // must be followed by `*` to be a pointer shorthand
-            if self.dyn()->check_peek(TokenKind::OpStar) {
-                self.dyn()->advance() // consume `unsafe`
-                self.dyn()->advance() // consume `*`
-                result.shorthand.set(Statements::BindingShorthand::Pointer)
-                result.shorthand.set(Statements::BindingShorthand::Unsafe)
-                ptr_range = ptr_range | self.dyn()->prev().range
-            }
-        } else if self.dyn()->check(TokenKind::OpStar) {
-            self.dyn()->advance() // consume `*`
+        // pointer shorthand, read as a declaration reads it so the `for`
+        // header scan gets past `var **it = pp`; a binder takes one star
+        // (checked once the name is known).
+        var ptr = self.dyn()->parse_pointer_shorthand()
+        if ptr.depth > 0 {
             result.shorthand.set(Statements::BindingShorthand::Pointer)
+        }
+
+        if ptr.is_unsafe {
+            result.shorthand.set(Statements::BindingShorthand::Unsafe)
         }
 
         // discard `_`
@@ -965,6 +962,18 @@ pub class <T: type> StmtParse {
         self.dyn()->advance() // consume identifier
         result.name = NamedIdentExpr::create(self.dyn()->ctx, id_range, *id_ptr)
 
+        // `var **x` declares a pointer of that depth; a binder's star
+        // reshapes it to point at the element, and there is one element.
+        if ptr.depth > 1 {
+            var stars = pointer_shorthand_spelling(ptr.depth, ptr.is_unsafe)
+            var nm    = self.dyn()->ctx->get_spelling(*id_ptr)
+            self.dyn()->diag->report(
+                DiagID::S058E,
+                ptr.range.start,
+                f"'{stars}{nm}': the pointer shorthand of a binding takes one '*'",
+            ).first(ptr.range)->emit()
+        }
+
         // nullable shorthand suffix `?`
         var q_range = self.dyn()->current_range()
         if self.dyn()->check(TokenKind::OpQuestion) {
@@ -982,12 +991,7 @@ pub class <T: type> StmtParse {
             self.dyn()->advance(T::SkipNL::After) // consume `:`
             result.type_ = self.dyn()->parse_type()
             result.range = start | self.dyn()->prev().range
-            self._binding_shorthand_and_type(
-                &result,
-                id_ptr,
-                ptr_range,
-                q_range,
-            )
+            self._binding_shorthand_and_type(&result, id_ptr, ptr, q_range)
         }
 
         // A binder IS a declaration, so give it a real one. Sema binds uses of
@@ -1012,10 +1016,10 @@ pub class <T: type> StmtParse {
     /// (DeclParse, S058E): `*x: T` states the pointer twice, and the written
     /// type wins; `x?: T` is recovered as `x: T?`.
     priv fn _binding_shorthand_and_type(self,
-                                        b:         *Statements::Binding,
-                                        id:        *Token,
-                                        ptr_range: SourceRange,
-                                        q_range:   SourceRange) {
+                                        b:       *Statements::Binding,
+                                        id:      *Token,
+                                        ptr:     PointerShorthand,
+                                        q_range: SourceRange) {
         var ty: *Type? = b->type_
         if ty == &null || is_recovery(ty) {
             return
@@ -1023,19 +1027,15 @@ pub class <T: type> StmtParse {
 
         var nm = self.dyn()->ctx->get_spelling(*id)
         if b->shorthand.has(Statements::BindingShorthand::Pointer) {
-            var stars = pointer_shorthand_spelling(
-                1,
-                b->shorthand.has(Statements::BindingShorthand::Unsafe),
-            )
-
+            var stars = pointer_shorthand_spelling(ptr.depth, ptr.is_unsafe)
             var d = self.dyn()->diag->report(
                 DiagID::S058E,
-                ptr_range.start,
+                ptr.range.start,
                 f"'{stars}{nm}' states that the binding is a pointer, but the binding also annotates its type; drop the '{stars}'",
             )
 
-            d.first(ptr_range)
-            d.remove(ptr_range, "remove the shorthand")
+            d.first(ptr.range)
+            d.remove(ptr.range, "remove the shorthand")
             self.dyn()->emit_repaired(&d)
             b->shorthand.clear(Statements::BindingShorthand::Pointer)
             b->shorthand.clear(Statements::BindingShorthand::Unsafe)
@@ -1574,7 +1574,8 @@ pub class <T: type> StmtParse {
         // ranged. Otherwise roll back and parse the C-style header.
         // `for ; c; s` (empty init) is C-style from its first token, and
         // the binding scan would report the `;` it cannot bind.
-        if self.dyn()->check(TokenKind::OpSemicolon) {
+        if self.dyn()->check(TokenKind::OpSemicolon)
+            || self._for_header_binds_without_in(start_range) {
             return self._parse_indexed_for(start_range, is_eval)
         }
 
@@ -1639,6 +1640,20 @@ pub class <T: type> StmtParse {
         /// # C-style form
         self.dyn()->tentative_rollback(saved)
         return self._parse_indexed_for(start_range, is_eval)
+    }
+
+    /// whether the `for` header reads as a binding spec with no `in` after it,
+    /// which makes it the C-style form. Silent and rewound: the scan's reports
+    /// are a binder's (one star, binder wording), and the declaration parser
+    /// reports the header in its own terms. A header that does not bind is
+    /// left to _parse_for, which reports it as a binder.
+    priv fn _for_header_binds_without_in(self, start_range: SourceRange) -> bool {
+        type ASTTentativeGuard = T::TentativeGuard
+
+        var probe = ASTTentativeGuard(self.dyn())
+        var bindings: llvm::SmallVector<Statements::Binding, 4>
+        var bound = self._parse_binding_spec(&bindings, start_range, false)
+        return bound && !self.dyn()->check(TokenKind::KwIn)
     }
 
     /// parses a C-style three-part for loop.

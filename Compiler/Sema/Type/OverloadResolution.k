@@ -80,6 +80,7 @@ import AST::DeclFacts::{
     decl_generic_params,
     decl_is_imported,
     decl_spec_kind,
+    forwarding_param,
     param_is_type_pack,
     param_type_pack_param,
     returns_forwarded,
@@ -4382,7 +4383,15 @@ pub class OverloadResolution {
         }
 
         if unwrap!(pt)->is_dependent() {
-            var u = c->ded.unify(pt, self._foreign_deduce_arg(c, a, pt), true)
+            var lvalue = a->cat == Expr::ValueCategory::LValue
+            var u = c->ded.unify_call_arg(
+                c->f,
+                pt,
+                self._foreign_deduce_arg(c, a, pt),
+                lvalue,
+                a->is_const,
+            )
+
             if u == ImplicitRank::None {
                 // a view of the argument (`[T; 4]` as `[T;]`, `[T;]` or
                 // `[T]` as `[const T;]`) is structural: it holds of a generic
@@ -4397,14 +4406,11 @@ pub class OverloadResolution {
             // reference (a bare `T&&`) takes no lvalue, and a non-const
             // `X<T>&` no rvalue: getline's `basic_istream<C, T>&&` overload
             // tied the `&` one for an ifstream variable.
-            var *pc?   = canon_unqual(pt)
-            var lvalue = a->cat == Expr::ValueCategory::LValue
+            var *pc? = canon_unqual(pt)
             var rvalue = a->cat == Expr::ValueCategory::RValue
                 || a->cat == Expr::ValueCategory::XValue
             if isa_and_present<CXXRValueRefType>(pc) {
-                var *rr = cast<CXXRValueRefType>(unwrap!(pc))->referee
-                var forwarding = isa<GenericParamType>(rr) && canon_quals(rr) == 0
-                if lvalue && !forwarding {
+                if lvalue && forwarding_param(c->f, pc) == &null {
                     return ImplicitRank::None
                 }
 
