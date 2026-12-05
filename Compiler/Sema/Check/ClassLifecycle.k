@@ -4053,17 +4053,19 @@ pub fn lifecycle_of(sc: *SemaContext?) -> *ClassLifecycle {
     return unsafe ((sc->lifecycle as unsafe *ClassLifecycle) as *ClassLifecycle)
 }
 
-/// `t` is a record whose category is MOVE, so passing a value of it moves
-/// the value (Doc: Ownership, Function Parameters). Overload resolution
+/// `written` is a record whose category is MOVE, so passing a value of it
+/// moves the value (Doc: Ownership, Function Parameters). Overload resolution
 /// binds such an lvalue as an xvalue and MoveCheck counts the move, both
 /// from this one answer. A category that hangs on a generic parameter is
-/// not MOVE here; the instance decides.
-pub fn moves_on_pass(sc: *SemaContext, t: *Type?) -> bool {
-    if t == &null {
+/// not MOVE here; the instance decides. A `T?` moves when its `T` does:
+/// passing it hands on the payload, and `*T?` holds a pointer, which copies.
+pub fn moves_on_pass(sc: *SemaContext, written: *Type?) -> bool {
+    if written == &null {
         return false
     }
 
     var tu  = TypeUtil(sc)
+    var *t? = tu.strip_nullables(written)
     var *d? = tu.record_decl(t)
     if d == &null || isa<InterfaceDecl>(d) {
         return false

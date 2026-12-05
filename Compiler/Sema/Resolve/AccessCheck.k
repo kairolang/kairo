@@ -110,6 +110,7 @@ import AST::Node::Declarations::{
     FunctionDecl,
     InheritEdge,
     InterfaceDecl,
+    ModuleDecl,
     StructDecl,
     TypeAliasDecl,
     UnionDecl,
@@ -787,10 +788,12 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
     /// # top-level declarations
 
-    /// A function, variable or type declared at a file's top level (or in
-    /// a `module` block in it), reached from another file: through a module
-    /// (`geo::area`), or by a bare type name an import folded. `priv` is
-    /// its file's, `prot` its module's.
+    /// A function, variable, type or `module` block declared at a file's
+    /// top level (or in a `module` block in it), reached from another file:
+    /// through a module (`geo::area`), or by a bare type name an import
+    /// folded. `priv` is its file's, `prot` its module's. A block is a step
+    /// of the path (`cache` in `pa::cache::f`): a `pub` member doesn't lift
+    /// it, so a hidden block refuses the path there.
     priv fn _check_top(self, d_in: *Decl, at: SourceRange) {
         var *d? = self._rep(d_in)
         if d == &null {
@@ -798,6 +801,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         }
 
         if !(isa<FunctionDecl>(d)
+            || isa<ModuleDecl>(d)
             || isa<VariableDecl>(d)
             || isa<ClassDecl>(d)
             || isa<StructDecl>(d)
@@ -849,6 +853,10 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
                       home,
                   ).is_empty()) => (f"'{nm}' is protected, and its file is in no module, so it is visible only in its file")
                   else => f"'{nm}' is protected to its module"
+        }
+
+        if isa<ModuleDecl>(d) {
+            msg.push_str(", so nothing in it is accessible here")
         }
 
         var b = self.sc->diag->report(DiagID::SC242E, at.start, msg.copy())

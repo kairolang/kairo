@@ -33,9 +33,15 @@ import AST::Node::Casting::{
     dyn_cast_if_present,
     isa,
 }
-import AST::Node::Declarations::FunctionDecl
+import AST::Node::Declarations::{
+    FieldDecl,
+    FunctionDecl,
+}
 import AST::Node::Expressions
-import AST::Node::PrimaryExpressions::NamedIdentExpr
+import AST::Node::PrimaryExpressions::{
+    ChainExpr,
+    NamedIdentExpr,
+}
 import AST::OperatorFacts::OperatorFacts
 import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::NoteText::type_declared_here
@@ -241,6 +247,72 @@ extend MoveCheck {
         }
 
         self._derived_sites.push(bo)
+    }
+
+    /// `x?.m` is `if x? => x.m else null` (Compiler/Spec/Nullables.md#safe-access),
+    /// so its value is the field `x.m` taken out as an `if` arm takes a field
+    /// (_if_arm): a field is no local or by-value parameter, so it cannot move
+    /// into the value, and a payload that cannot be copied is SC182E here
+    /// instead of a copy the backend refuses. A chain that ends in a method
+    /// yields that call's result and reads the field only as its receiver.
+    prot fn _safe_access_copy(self, ch: *ChainExpr) {
+        var n = ch->steps.size()
+        if self._uneval > 0 || ch->is_poisoned() || ch->type_ == &null || n == 0 {
+            return
+        }
+
+        var safe = false
+        for var i: usize = 0; i < n; ++i {
+            var k = ch->steps.get(i)->access_kind
+            if k == ChainExpr::AccessKind::QuestionDot
+                || k == ChainExpr::AccessKind::QuestionArrow {
+                safe = true
+                break
+            }
+        }
+
+        if !safe || dyn_cast_if_present<FieldDecl>(ch->steps.get(n - 1)->resolved_decl) == &null {
+            return
+        }
+
+        var *pay? = self._tu.strip_nullables(self._tu.as_value(ch->type_))
+        if pay == &null || pay->is_dependent() || pay->is_instantiation_dependent() {
+            return
+        }
+
+        var tf         = LifecycleFacts()
+        var rd: *Decl? = null
+        if self._uncopyable_facts(pay, &tf, &rd) == &null {
+            return
+        }
+
+        var nm = self._spelled(ch)
+        var ts = self._tu.str(pay)
+        var b = self.sc->diag->report(
+            DiagID::SC182E,
+            ch->range.start,
+            f"cannot copy a value of type '{ts}': '{nm}' copies the field out when the value is not null, and that value cannot be copied",
+        )
+
+        b.first(ch->range)
+        b.note(
+            ch->range.start,
+            "'?.' reads as an 'if' expression whose arm is the field, and a field cannot be moved into its value",
+        )
+
+        if ConformanceChecking(self.sc).copy_method(pay) != &null {
+            self._copy_fix(
+                &b,
+                ch,
+                f"'{ts}' has a 'copy' method: write '{self._copy_text(ch)}' to copy the value",
+                "copy it explicitly",
+            )
+        }
+
+        self._payload_copy_notes(&b, ch, pay, &null)
+        b.emit()
+        ch->poison()
+        self.n_errored += 1
     }
 
     /// SC182E at the left operand of `x ?? y`, whose payload cannot be

@@ -2835,7 +2835,7 @@ pub class <T: type> CallTyping {
                 return
             }
 
-            var *x? = self._copy_literal(p->default_val, n->range)
+            var *x? = self._copy_literal(p->default_val)
             if x == &null {
                 return
             }
@@ -2896,47 +2896,26 @@ pub class <T: type> CallTyping {
         return !scan.written
     }
 
-    /// A fresh, untyped copy of the literal `e` (its token and immediate
-    /// data shared, both immutable), or null for anything else.
-    priv fn _copy_literal(self, e: *Expr?, at: SourceRange) -> *Expr? {
-        var ctx         = self.dyn()->sc->ctx
-        var out: *Expr? = null
+    /// A fresh, untyped copy of the literal `e` (fresh_copy), or null for
+    /// anything else. `e` stays in the closure's parameter list, so it is
+    /// copied, never moved from: a move would empty its annotation list.
+    priv fn _copy_literal(self, e: *Expr?) -> *Expr? {
+        var ctx = self.dyn()->sc->ctx
         if isa_and_present<IntegerLiteralExpr>(e) {
-            var x = ctx->alloc<IntegerLiteralExpr>()
-            *x  = std::move(*cast<IntegerLiteralExpr>(unwrap!(e)))
-            out = x
+            return cast<IntegerLiteralExpr>(unwrap!(e))->fresh_copy(ctx)
         } else if isa_and_present<FloatingLiteralExpr>(e) {
-            var x = ctx->alloc<FloatingLiteralExpr>()
-            *x  = std::move(*cast<FloatingLiteralExpr>(unwrap!(e)))
-            out = x
+            return cast<FloatingLiteralExpr>(unwrap!(e))->fresh_copy(ctx)
         } else if isa_and_present<BooleanLiteralExpr>(e) {
-            var x = ctx->alloc<BooleanLiteralExpr>()
-            *x  = std::move(*cast<BooleanLiteralExpr>(unwrap!(e)))
-            out = x
+            return cast<BooleanLiteralExpr>(unwrap!(e))->fresh_copy(ctx)
         } else if isa_and_present<CharacterLiteralExpr>(e) {
-            var x = ctx->alloc<CharacterLiteralExpr>()
-            *x  = std::move(*cast<CharacterLiteralExpr>(unwrap!(e)))
-            out = x
+            return cast<CharacterLiteralExpr>(unwrap!(e))->fresh_copy(ctx)
         } else if isa_and_present<NullLiteralExpr>(e) {
-            var x = ctx->alloc<NullLiteralExpr>()
-            *x  = std::move(*cast<NullLiteralExpr>(unwrap!(e)))
-            out = x
+            return cast<NullLiteralExpr>(unwrap!(e))->fresh_copy(ctx)
         } else if isa_and_present<StringLiteralExpr>(e) && !cast<StringLiteralExpr>(unwrap!(e))->is_format() {
-            var x = ctx->alloc<StringLiteralExpr>()
-            *x  = std::move(*cast<StringLiteralExpr>(unwrap!(e)))
-            out = x
+            return cast<StringLiteralExpr>(unwrap!(e))->fresh_copy(ctx)
         }
 
-        if out == &null {
-            return &null
-        }
-
-        out->type_          = &null
-        out->value_category = Expr::ValueCategory::Unknown
-        out->expr_flags     = FlagSet<Expr::ExprFlags, u8>()
-        out->poisoned       = false
-        out->init_annotations(&ctx->ast_alloc)
-        return out
+        return &null
     }
 
     priv fn _type_args_blind(self, n: *CallExpr) {

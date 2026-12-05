@@ -13,7 +13,9 @@
 ///       then N / T at the use (Compiler/Spec/Interop.md#ffi-imports,
 ///       Compiler/Spec/Imports.md#overlay-entries).
 ///     - import ACCESS ("exists but priv/prot") -> N(b), reading the
-///       visibility fact THIS pass records on the overlay entry. Not here.
+///       visibility fact THIS pass records on the overlay entry. Not here,
+///       except a path STEP (`cache` in `import a::cache::f`): it never
+///       enters the overlay, so N can't see it (_step_visible, R047E).
 ///
 ///   Cross-TU discipline: source tables are keyed by the SOURCE TU's imms;
 ///   this pass spells each imported name and re-interns it BOTH ways once
@@ -89,9 +91,12 @@ import AST::Node::Declarations::{
 }
 import AST::VisibilityFacts::{
     default_visibility_of,
+    not_visible_reason,
     overlay_target_decl,
+    overlay_target_tu,
     overlay_target_visible,
     reexports_to,
+    tu_module_dir,
 }
 import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::named_declared_here
@@ -492,6 +497,7 @@ pub class ImportResolution {
         }
 
         var prev_name = self.sc->ctx->get_spelling(id->path_segments[start - 1])
+        var prev_at                  = id->path_segments[start - 1].range
         var first                    = true
         var last_name                = prev_name.copy()
         var cell:     *OverloadCell? = null
@@ -502,6 +508,7 @@ pub class ImportResolution {
             cell = self._walk_segment(
                 cell,
                 prev_name,
+                prev_at,
                 first,
                 src_syms,
                 src_imms,
@@ -515,6 +522,7 @@ pub class ImportResolution {
             }
 
             prev_name = name.copy()
+            prev_at   = tok.range
             last_name = name.copy()
             first     = false
         }
@@ -524,6 +532,11 @@ pub class ImportResolution {
         // (Compiler/Spec/Imports.md#import-forms, forms 5 and 6), not a name
         // to bind. The block's own `pub import`s are not folded here.
         if (id->is_wildcard || id->has_items) && self._is_block_cell(unwrap!(cell), fid) {
+            // checked once here: the items' walks then find the block visible
+            if !self._step_visible(unwrap!(cell), last_name, prev_at) {
+                return
+            }
+
             if id->is_wildcard {
                 self._fold_wildcard(id, overlay, src_syms, fid, cell)
             } else {
@@ -560,10 +573,12 @@ pub class ImportResolution {
     ///                     owns, through its redecl canonical
     ///
     /// Returns null after reporting. R015E is the sole home for every miss
-    /// on this path (Compiler/Spec/Imports.md#import-resolution).
+    /// on this path (Compiler/Spec/Imports.md#import-resolution), R047E for
+    /// a step `prev` (spelled at `prev_at`) this file cannot see.
     priv fn _walk_segment(self,
                           prev:            *OverloadCell?,
                           const prev_name: string,
+                          prev_at:         SourceRange,
                           prev_is_module:  bool,
                           src_syms:        *SymbolTable,
                           src_imms:        *ImmediateTable,
@@ -598,6 +613,10 @@ pub class ImportResolution {
                     at.start,
                     f"{disp} is not a scope; '{name}' cannot be imported through it",
                 ).first(at)->emit()
+                return &null
+            }
+
+            if !self._step_visible(prev, prev_name, prev_at) {
                 return &null
             }
 
@@ -725,12 +744,13 @@ pub class ImportResolution {
             // Inside a module block the walk starts at the block, as the
             // walk of `import a::inner::f` does after its `inner` step.
             var prev_name                = self._module_display_name(id)
+            var prev_at                  = SourceRange::invalid()
             var first                    = true
             var cell:     *OverloadCell? = block
             if block != &null {
-                prev_name = self.sc->ctx->get_spelling(
-                    id->path_segments[id->path_segments.size() - 1],
-                )
+                var last = id->path_segments[id->path_segments.size() - 1]
+                prev_name = self.sc->ctx->get_spelling(last)
+                prev_at   = last.range
             }
 
             for var s: usize = 0; s < it.sub_path.size(); ++s {
@@ -739,6 +759,7 @@ pub class ImportResolution {
                 cell = self._walk_segment(
                     cell,
                     prev_name,
+                    prev_at,
                     first,
                     src_syms,
                     src_imms,
@@ -752,6 +773,7 @@ pub class ImportResolution {
                 }
 
                 prev_name = nm.copy()
+                prev_at   = tok.range
                 first     = false
             }
 
@@ -2195,6 +2217,30 @@ pub class ImportResolution {
         return true
     }
 
+    /// `cell`, a scope an import path steps through (`cache` in `import
+    /// a::cache::f`, the block of `import a::cache::*`), is visible from this
+    /// file; else R047E at the step. A `pub` member doesn't lift its scope:
+    /// a `priv` block, or a `prot` one outside its module, hides all of it.
+    priv fn _step_visible(self, cell: *OverloadCell, const name: string, at: SourceRange) -> bool {
+        var t = OverlayTarget{}
+        t.vis  = self._cell_vis(cell)
+        t.decl = cell->get(0)
+        if overlay_target_visible(&t, self.sc->tu) || overlay_target_tu(&t) == self.sc->tu {
+            return true
+        }
+
+        report_not_visible(
+            self.sc,
+            &t,
+            name,
+            f"'{name}' ",
+            ", so nothing in it can be imported here",
+            at,
+        )
+
+        return false
+    }
+
     /// Carried visibility for a folded decl: the DECL's own visibility (the
     /// fact N reads to emit "exists but priv/prot"). A decl that writes none
     /// is what its file's default makes it (AST/VisibilityFacts.k: `priv`,
@@ -2231,4 +2277,51 @@ pub class ImportResolution {
 
         return OverlayVisibility::Public
     }
+}
+
+/// R047E, the one report of an imported name that exists but is out of
+/// reach from `sc`'s file, at a use of it (N) or at an import path's step
+/// (I): `head`, why (written `priv`, written `prot` outside its module, or
+/// its file's default), then `tail`. Note at the declaration, a fix-it
+/// making it `pub`, and SC272W chained when a `prot` failed for want of a
+/// module.k.
+pub fn report_not_visible(sc:         *SemaContext,
+                          t:          *OverlayTarget,
+                          const nm:   string,
+                          const head: string,
+                          const tail: string,
+                          at:         SourceRange) {
+    var *d?       = overlay_target_decl(t)
+    var *home?    = overlay_target_tu(t)
+    var in_module = !tu_module_dir(home).is_empty()
+    var is_prot   = t->vis == OverlayVisibility::Protected
+    var written   = VisibilityKind::None
+    if d != &null {
+        written = d->visibility
+    }
+
+    var msg = head.copy()
+    msg.push_str(not_visible_reason(written, is_prot, in_module))
+    msg.push_str(tail)
+
+    var b = sc->diag->report(DiagID::R047E, at.start, msg.copy())
+    b.first(at)
+    if d != &null && d->range.is_valid() {
+        var nt = decl_name_tok(d).range
+        b.note(DiagCode(DiagID::R047N), nt.start, named_declared_here(nm))->child_first(
+            nt,
+        )
+
+        b.fix_make_pub(d->visibility_range(), d->range.start, nm)
+    }
+
+    if is_prot && !in_module {
+        b.warning(
+            DiagCode(DiagID::SC272W),
+            at.start,
+            f"'{nm}' is 'prot', but its file has no module.k above it, so it is shared with no other file; add a module.k to the directory that should share it",
+        )->child_first(at)
+    }
+
+    b.emit()
 }

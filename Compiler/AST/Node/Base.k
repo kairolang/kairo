@@ -23,6 +23,7 @@ import AST::Mixin::Annotation::{
 }
 import AST::Mixin::TypeQual::TypeQual
 import Location::SourceRange::SourceRange
+import Memory::ArenaAllocator::ArenaAllocator
 import Support::FlagSet::{
     FlagBit,
     FlagSet,
@@ -88,6 +89,17 @@ pub class Expr derives Annotation<Expr> {
         self.expr_flags     = other->expr_flags
         self.poisoned       = other->poisoned
         self.value_category = other->value_category
+    }
+
+    /// Starts `self` as an untyped copy of `other`: kind, range and recovery
+    /// kind. The copy gets its own empty annotation list; a list belongs to
+    /// one node and moving it would empty `other`'s. Type, value category,
+    /// flags and poison stay unset for Sema.
+    pub fn start_copy_of(self, other: *const Expr, arena: *ArenaAllocator) {
+        self.kind          = other->kind
+        self.range         = other->range
+        self.recovery_kind = other->recovery_kind
+        self.init_annotations(arena)
     }
 
     pub fn is_dependent(self) -> bool {

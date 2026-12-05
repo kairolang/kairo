@@ -1042,6 +1042,7 @@ codegen/closures/const_param_run.k	closures	params.passing,params.modes
 codegen/closures/control_flow.k	closures	finally,null.narrowing
 codegen/closures/default_param_call.k	closures	expr.default-args
 codegen/closures/default_param_read_only.k	expr.default-args	closures
+codegen/closures/default_param_repeat.k	expr.default-args	closures
 codegen/closures/destructors.k	closures	life.destruction,life.special-members
 codegen/closures/direct_local_call.k	closures	cg.core
 codegen/closures/fn_value_throwing_cxx.k	closures	cxx.exceptions,panic.lowering
@@ -1818,6 +1819,7 @@ codegen/nullable/layout_i686_windows.k	layout.records	null.layout,enum.adt
 codegen/nullable/loop_local_value.k	null.narrowing	flow.control
 codegen/nullable/loops.k	null.narrowing	flow.control,iter.for-loops
 codegen/nullable/match.k	match.lowering	null.operators,match.patterns
+codegen/nullable/move_only_nullable_transfer_run.k	move.check	null.operators,life.special-members,closures
 codegen/nullable/narrowed.k	null.narrowing	null.operators,ptr.kinds
 codegen/nullable/narrowed_cast_else_if_loop.k	null.narrowing	conv.casts,flow.control
 codegen/nullable/narrowed_cast_match.k	null.narrowing	conv.casts,match.patterns
@@ -3193,6 +3195,8 @@ sema/check/generic_slice_ops_unbounded.k	iface.conformance	lib.slice,lib.vector,
 sema/check/generic_fn_value_bounds.k	iface.conformance	generics.instantiation,expr.overloads
 sema/check/generic_instance_no_default.k	life.init	life.special-members,generics.instantiation,stmt.bindings
 sema/check/override_param_type_mismatch.k	class.virtual	callconv,ptr.kinds
+sema/check/priv_block_qualified/reject.k	resolve.visibility	mod.paths
+sema/check/priv_block_qualified/run.k	mod.paths	resolve.visibility
 sema/check/tuple_no_default.k	life.init	tuples,generics.instantiation,life.special-members,stmt.bindings
 sema/check/generic_overload_no_viable.k	expr.overloads	generics.instantiation,expr.calls
 sema/check/generic_plain_enum.k	enum.plain	generics.specialization
@@ -3974,6 +3978,9 @@ sema/imports/prelude.k	mod.prelude	mod.import-forms
 sema/imports/prelude_private_no_collision.k	mod.prelude	resolve.visibility,cxx.headers,mod.import-forms
 sema/imports/prelude_shadowed_by_import.k	mod.prelude	mod.import-forms
 sema/imports/primitive_named_files/main.k	mod.paths	types.primitives,parse.decl
+sema/imports/priv_block_path/fixit.k	resolve.visibility	mod.import-forms
+sema/imports/priv_block_path/reject.k	resolve.visibility	mod.import-forms,mod.paths
+sema/imports/priv_block_path/run.k	mod.import-forms	resolve.visibility
 sema/imports/priv_glob_collision/not_visible.k	resolve.visibility	mod.import-forms,resolve.names
 sema/imports/priv_glob_collision/run.k	resolve.visibility	mod.import-forms,resolve.names
 sema/imports/priv_eval_if_transitive/run.k	mod.import-forms	eval.if,resolve.visibility
@@ -4155,6 +4162,7 @@ sema/move_check/match_owned_payload_reuse.k	move.check	match.patterns
 sema/move_check/match_value_arm_moves.k	move.check	expr.control
 sema/move_check/move_only_copy_shapes.k	move.copy	iter.for-loops,cxx.move-walk
 sema/move_check/move_only_late_copies.k	move.copy	ops.overloading
+sema/move_check/nullable_move_only_moved.k	move.check	null.operators,closures
 sema/move_check/pack_element_copy_instance.k	move.copy	packs
 sema/move_check/part_use_after_whole_move.k	move.check	life.finally-call,ptr.kinds,finally
 sema/move_check/pointer_move_note_names_std_move.k	move.copy	move.check,ptr.kinds,lib.std
@@ -4226,6 +4234,7 @@ sema/nullable/ported/match_and_generics.k	null.narrowing	match.patterns,generics
 sema/nullable/ported/places_and_captures.k	null.narrowing	closures
 sema/nullable/ported/pointers.k	null.narrowing	ptr.kinds,null.operators
 sema/nullable/related_compare_reject.k	null.operators	ptr.kinds,conv.primitive
+sema/nullable/safe_access_move_only_field.k	move.copy	null.operators,move.check
 sema/nullable/safe_access_types.k	null.operators	expr.calls
 sema/nullable/safe_fn_field_nullable_reject.k	expr.calls	null.operators
 sema/nullable/shorthand.k	stmt.bindings	null.operators,expr.literals,null.narrowing

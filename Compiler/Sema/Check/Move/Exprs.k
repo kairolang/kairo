@@ -29,7 +29,10 @@ import AST::Kind::ExprKind::ExprKind
 import AST::Node::Base::Expr
 import AST::Node::Casting::cast
 import AST::Node::Expressions
-import AST::Node::PrimaryExpressions::NamedIdentExpr
+import AST::Node::PrimaryExpressions::{
+    ChainExpr,
+    NamedIdentExpr,
+}
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Sema::Check::Move::Args
 import Sema::Check::Move::Assign
@@ -90,6 +93,7 @@ extend MoveCheck {
                 // place without a subscript is names, type arguments and
                 // dereferences, which read nothing else; one with a
                 // subscript is walked, and reads its container and index.
+                self._safe_access_copy(cast<ChainExpr>(e))
                 if !self._read_place(e) {
                     return RecursiveASTVisitor<MoveCheck>::dispatch_expr(
                         self,

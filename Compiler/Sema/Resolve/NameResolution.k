@@ -93,7 +93,6 @@ import AST::DeclFacts::{
     decl_is_ffi,
     decl_is_ffi_tag,
     decl_name_imm,
-    decl_name_tok,
     decl_requires_clause,
     decl_set_spec_kind,
     decl_spec_args,
@@ -118,10 +117,7 @@ import AST::LangItems::{
     self_formatting_class,
     to_string,
 }
-import AST::Mixin::Annotation::{
-    AnnotationKind,
-    VisibilityKind,
-}
+import AST::Mixin::Annotation::AnnotationKind
 import AST::Node::Base::{
     AstPattern,
     Decl,
@@ -167,13 +163,7 @@ import AST::Node::Statements::{
 }
 import AST::Node::Types::ChainType
 import AST::OperatorFacts::OperatorFacts
-import AST::VisibilityFacts::{
-    not_visible_reason,
-    overlay_target_decl,
-    overlay_target_tu,
-    overlay_target_visible,
-    tu_module_dir,
-}
+import AST::VisibilityFacts::overlay_target_visible
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Config::ResourceLayout::ResourceLayout
 import Diagnostic::Code::DiagCode
@@ -181,6 +171,7 @@ import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Foreign::MacroConst::Suggest::suggest_macro_use
+import Sema::Resolve::ImportResolution::report_not_visible
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::{
     NameLookup,
@@ -4108,48 +4099,18 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         return false
     }
 
-    /// R047E for a name every import of which is out of reach here: why
-    /// (written `priv`, written `prot` outside its module, or its file's
-    /// default), a note at the declaration, a fix-it making it `pub`, and
-    /// SC272W chained when a `prot` failed for want of a module.k.
+    /// R047E for a name every import of which is out of reach here.
     priv fn _report_overlay_access(self, imm: u32, n: *NamedIdentExpr) {
-        var nm        = self.sc->ctx->get_spelling(n->name)
-        var *entry?   = unwrap!(unwrap!(self.sc->tu)->import_overlay)->entry(imm)
-        var *t        = &unwrap!(entry)->targets[0]
-        var *d?       = overlay_target_decl(t)
-        var *home?    = overlay_target_tu(t)
-        var in_module = !tu_module_dir(home).is_empty()
-        var written   = VisibilityKind::None
-        if d != &null {
-            written = d->visibility
-        }
-
-        var msg = f"'{nm}' is imported but " + not_visible_reason(
-            written,
-            t->vis == OverlayVisibility::Protected,
-            in_module,
+        var nm      = self.sc->ctx->get_spelling(n->name)
+        var *entry? = unwrap!(unwrap!(self.sc->tu)->import_overlay)->entry(imm)
+        report_not_visible(
+            self.sc,
+            &unwrap!(entry)->targets[0],
+            nm,
+            f"'{nm}' is imported but ",
+            "",
+            n->range,
         )
-
-        var b = self.sc->diag->report(DiagID::R047E, n->range.start, msg.copy())
-        b.first(n->range)
-        if d != &null && d->range.is_valid() {
-            var nt = decl_name_tok(d).range
-            b.note(DiagCode(DiagID::R047N), nt.start, named_declared_here(nm))->child_first(
-                nt,
-            )
-
-            b.fix_make_pub(d->visibility_range(), d->range.start, nm)
-        }
-
-        if t->vis == OverlayVisibility::Protected && !in_module {
-            b.warning(
-                DiagCode(DiagID::SC272W),
-                n->range.start,
-                f"'{nm}' is 'prot', but its file has no module.k above it, so it is shared with no other file; add a module.k to the directory that should share it",
-            )->child_first(n->range)
-        }
-
-        b.emit()
     }
 
     /// Chain STEPS are not N's to bind: everything after the first `.`/`::`

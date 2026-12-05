@@ -494,6 +494,22 @@ pub class IntegerLiteralExpr derives Expr {
         return node
     }
 
+    /// An untyped copy with its own annotation list (Expr::start_copy_of):
+    /// the token and the immediate entry are shared (a C macro use's value
+    /// is written into that entry, so the copy reads the same value).
+    pub fn fresh_copy(const self, ctx: *ASTContext) -> *IntegerLiteralExpr {
+        var *node = unsafe (ctx->alloc<IntegerLiteralExpr>() as *IntegerLiteralExpr)
+        node->start_copy_of(&self, &ctx->ast_alloc)
+        node->token       = self.token
+        node->imm         = self.imm
+        node->ctx         = self.ctx
+        node->pinned_kind = self.pinned_kind
+        node->foreign     = self.foreign
+        node->c_rank      = self.c_rank
+        node->c_alias     = self.c_alias
+        return node
+    }
+
     static fn create_error(ctx: *ASTContext, range: SourceRange) -> *IntegerLiteralExpr {
         var *node = unsafe (ctx->alloc<IntegerLiteralExpr>() as *IntegerLiteralExpr)
         node->kind          = ExprKind::RecoveryExpr
@@ -786,6 +802,19 @@ pub class FloatingLiteralExpr derives Expr {
         node->pinned_kind = 255
         node->limit       = 0
         node->init_annotations(&ctx->ast_alloc)
+        return node
+    }
+
+    /// An untyped copy with its own annotation list (Expr::start_copy_of):
+    /// the token and the immediate entry are shared, both immutable.
+    pub fn fresh_copy(const self, ctx: *ASTContext) -> *FloatingLiteralExpr {
+        var *node = unsafe (ctx->alloc<FloatingLiteralExpr>() as *FloatingLiteralExpr)
+        node->start_copy_of(&self, &ctx->ast_alloc)
+        node->token       = self.token
+        node->ctx         = self.ctx
+        node->imm         = self.imm
+        node->pinned_kind = self.pinned_kind
+        node->limit       = self.limit
         return node
     }
 
@@ -1107,6 +1136,23 @@ pub class StringLiteralExpr derives Expr {
         return node
     }
 
+    /// An untyped copy with its own annotation list (Expr::start_copy_of):
+    /// the token and the immediate entry are shared, both immutable. Only for
+    /// a literal that is not a format string: `parts` is shared, not copied.
+    /// The fields Sema and the lowerings write (string_ctor .. udl_op) start
+    /// unset and are written again when the copy is typed.
+    pub fn fresh_copy(const self, ctx: *ASTContext) -> *StringLiteralExpr {
+        var *node = unsafe (ctx->alloc<StringLiteralExpr>() as *StringLiteralExpr)
+        node->start_copy_of(&self, &ctx->ast_alloc)
+        node->token       = self.token
+        node->string_kind = self.string_kind
+        node->parts       = self.parts
+        node->ctx         = self.ctx
+        node->imm         = self.imm
+        node->fmt_holes   = create_empty_frozen_list<FormatHole>()
+        return node
+    }
+
     static fn create_error(ctx: *ASTContext, range: SourceRange) -> *StringLiteralExpr {
         var *node = unsafe (ctx->alloc<StringLiteralExpr>() as *StringLiteralExpr)
         node->kind          = ExprKind::RecoveryExpr
@@ -1399,6 +1445,17 @@ pub class CharacterLiteralExpr derives Expr {
         return node
     }
 
+    /// An untyped copy with its own annotation list (Expr::start_copy_of):
+    /// the token and the immediate entry are shared, both immutable.
+    pub fn fresh_copy(const self, ctx: *ASTContext) -> *CharacterLiteralExpr {
+        var *node = unsafe (ctx->alloc<CharacterLiteralExpr>() as *CharacterLiteralExpr)
+        node->start_copy_of(&self, &ctx->ast_alloc)
+        node->token = self.token
+        node->ctx   = self.ctx
+        node->imm   = self.imm
+        return node
+    }
+
     static fn create_error(ctx: *ASTContext, range: SourceRange) -> *CharacterLiteralExpr {
         var *node = unsafe (ctx->alloc<CharacterLiteralExpr>() as *CharacterLiteralExpr)
         node->kind          = ExprKind::RecoveryExpr
@@ -1558,6 +1615,14 @@ pub class BooleanLiteralExpr derives Expr {
         return node
     }
 
+    /// An untyped copy with its own annotation list (Expr::start_copy_of).
+    pub fn fresh_copy(const self, ctx: *ASTContext) -> *BooleanLiteralExpr {
+        var *node = unsafe (ctx->alloc<BooleanLiteralExpr>() as *BooleanLiteralExpr)
+        node->start_copy_of(&self, &ctx->ast_alloc)
+        node->value = self.value
+        return node
+    }
+
     static fn create_error(ctx: *ASTContext, range: SourceRange) -> *BooleanLiteralExpr {
         var *node = unsafe (ctx->alloc<BooleanLiteralExpr>() as *BooleanLiteralExpr)
         node->kind          = ExprKind::RecoveryExpr
@@ -1589,6 +1654,14 @@ pub class NullLiteralExpr derives Expr {
         node->range  = range
         node->is_ref = is_ref
         node->init_annotations(&ctx->ast_alloc)
+        return node
+    }
+
+    /// An untyped copy with its own annotation list (Expr::start_copy_of).
+    pub fn fresh_copy(const self, ctx: *ASTContext) -> *NullLiteralExpr {
+        var *node = unsafe (ctx->alloc<NullLiteralExpr>() as *NullLiteralExpr)
+        node->start_copy_of(&self, &ctx->ast_alloc)
+        node->is_ref = self.is_ref
         return node
     }
 
