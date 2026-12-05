@@ -4422,9 +4422,12 @@ pub class OverloadResolution {
 
     /// Untyped literal `a` takes `t` as it is and fits it: the rank an
     /// argument gets, asked outside a call. Operand typing reads it to tell
-    /// whether a literal fits the other literal's default.
-    fn literal_takes(self, a: *ArgInfo, t: *Type?) -> bool {
-        return self._rank_literal(a, t, false) == ImplicitRank::Exact
+    /// whether a literal fits the other literal's default. `viable`: any rank
+    /// but None counts, as a selected candidate types its literals; a list
+    /// literal at a vector or a slice is Converted and still takes it.
+    fn literal_takes(self, a: *ArgInfo, t: *Type?, viable: bool) -> bool {
+        var r = self._rank_literal(a, t, false)
+        return if (viable) => (r != ImplicitRank::None) else => r == ImplicitRank::Exact
     }
 
     /// `cxx`: the candidate is imported (_rank_float_fit).

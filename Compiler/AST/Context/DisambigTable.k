@@ -359,12 +359,28 @@ pub class DisambigTable {
     /// Looks up an identifier token at root scope by its resolved imm. O(1),
     /// no byte copy. It is the sanctioned hot-path lookup for the parser.
     fn lookup_tok(self, tok: Token) -> LookupResult {
+        return self.lookup_tok_in(&self._root, tok)
+    }
+
+    /// lookup_tok at `node`'s level only, for a name qualified by that scope
+    /// or written inside it.
+    fn lookup_tok_in(self, node: *DisambigNode, tok: Token) -> LookupResult {
         var key = self.intern_tok(tok)
         if key == u32::MAX {
             return LookupResult::not_found()
         }
 
-        return self._lookup_in(&self._root, key)
+        return self._lookup_in(node, key)
+    }
+
+    /// child scope of `node` named by an identifier token, or null.
+    fn child_tok(self, node: *DisambigNode, tok: Token) -> *DisambigNode? {
+        var key = self.intern_tok(tok)
+        if key == u32::MAX {
+            return &null
+        }
+
+        return node->get_child(key)
     }
 
     /// Non-mutating twins of lookup(string) / lookup(segments), for a probe

@@ -282,6 +282,9 @@ pub class CompilerInstance {
     /// reported by initialize() (_report_root_warnings).
     prot var _root_warnings: [string]
     prot var _link_out:      string   = "" ///< executable/library path; "" = this run does not link
+    /// The link echoes lld's stderr as lld wrote it (LinkJob::verbatim_stderr):
+    /// kcc's link of linker words alone, which build systems probe.
+    prot var _link_verbatim: bool = false
     /// The command line as given (argv, or kcc's words): incremental
     /// Sema keys the whole of it (Driver/ModuleRecords.k). Empty for an
     /// instance built from an invocation, which then never records.

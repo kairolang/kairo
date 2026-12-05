@@ -717,6 +717,7 @@ cli/kcc/kcc_library_cpu.k	drv.caches	cg.target-cpu,tools.kcc
 cli/kcc/kcc_library_paths.k	mod.paths	tools.kcc,mod.import-forms
 cli/kcc/kcc_link_bitcode_object.k	tools.kcc	link.core,drv.link
 cli/kcc/kcc_link_only_flags.k	tools.kcc	drv.cli,drv.link,link.elf
+cli/kcc/kcc_linker_probe_ld64_prefix.k	tools.kcc	drv.link,link.macho,link.core
 cli/kcc/kcc_linker_words_alone.k	tools.kcc	drv.link
 cli/kcc/kcc_module_paths.k	mod.paths	tools.kcc,interop.include-k
 cli/kcc/kcc_multi_module.k	tools.kcc	mod.import-forms,interop.include-k,drv.link
@@ -4604,6 +4605,7 @@ sema/eval/plain_record_args_value_argument.k	eval.constants	generics.instantiati
 codegen/eval/generic_record_args_eval_constant_run.k	eval.constants	generics.instantiation,expr.calls
 codegen/generics/generic_fn_target_deduce_run.k	generics.instantiation	closures,expr.calls
 parser/disambiguation/shift_close_value_use.k	parse.disambiguation	parse.types,parse.expr
+parser/disambiguation/qualified_known_generic.k	parse.disambiguation	resolve.names,mod.paths
 parser/disambiguation/qualified_shift_close_run.k	parse.disambiguation	mod.paths,generics.instantiation
 sema/ffi/cxx_template_value_shift_close.k	cxx.templates	parse.disambiguation,cxx.names
 sema/check/temp_vector_view_escape_errors.k	lib.slice	lib.vector,expr.literals
@@ -4612,6 +4614,7 @@ sema/check/slice_pushed_by_callee.k	lib.slice	generators,lib.vector,lib.map-set
 codegen/generics/deduce_literal_follows_typed_arg_run.k	expr.overloads	expr.literals
 codegen/generics/deduce_literal_follows_typed_arg_reject.k	expr.overloads	expr.literals
 codegen/packs/forward_range_literal_param_run.k	packs	expr.literals,expr.overloads
+codegen/packs/forward_collection_literal_param_run.k	packs	expr.literals,expr.overloads
 sema/expr_typer/closure_errored_return_poisoned.k	closures	sema.core,expr.calls
 sema/imports/module_symlink_one_file.k	mod.paths	source.locations,mod.prelude
 codegen/lifecycle/finally_join_remake.k	life.finally-call	move.check,finally,life.destruction

@@ -199,6 +199,7 @@ import Sema::Type::OverloadResolution::{
     copy_args,
     cxx_lref_inout,
     has_opaque_ffi,
+    is_collection_lit,
 }
 import Sema::Type::Stmt::TyperFrame
 import Sema::Type::Substitution::Substitution
@@ -3229,16 +3230,18 @@ pub class <T: type> CallTyping {
         self.dyn()->ovl.call_callee = outer_callee
         if r.outcome == OvlOutcome::Dependent {
             self._check_forwarded_pack(n, all, args)
-            // A range literal waited for its parameter (range_literal_shape)
-            // and the instance picks the callee. Where every candidate has
-            // one parameter at its place and that parameter takes it
-            // (`sink(args..., 0..3)` at `r: Range<usize>`), it is that
-            // range, as at a call resolved here; otherwise it is the range it
-            // is with nothing asking. A `Range<i32>` reaching a
-            // `Range<usize>` is no conversion at the instance. A set or map
-            // literal waited too and is its own default type.
+            // A range, list, set or map literal waited for its parameter
+            // (range_literal_shape, list_literal_shape) and the instance
+            // picks the callee. Where every candidate has one parameter at
+            // its place and that parameter takes it (`sink(args..., 0..3)`
+            // at `r: Range<usize>`, `sum(args..., [1, 2])` at `v: [usize]`),
+            // it is typed with that parameter, as at a call resolved here;
+            // otherwise it is its own type with nothing asking. Untyped here,
+            // the literal reaches EmitIR with no lowering (I003E), and a
+            // `Range<i32>` or `[i32; 2]` reaching a `Range<usize>` or
+            // `[usize]` is no conversion at the instance.
             for var i: usize = 0; i < args.size(); ++i {
-                if args[i].lit == LitKind::Range {
+                if args[i].lit == LitKind::Range || is_collection_lit(args[i].lit) {
                     var *want? = self._agreed_param_type(
                         all,
                         args,
@@ -3246,13 +3249,11 @@ pub class <T: type> CallTyping {
                         has_receiver,
                     )
 
-                    if want != &null && !self.dyn()->ovl.literal_takes(&args[i], want) {
+                    if want != &null && !self.dyn()->ovl.literal_takes(&args[i], want, true) {
                         want = &null
                     }
 
                     self.dyn()->type_of(args[i].expr, want)
-                } else if args[i].lit == LitKind::Set || args[i].lit == LitKind::Map {
-                    self.dyn()->type_of(args[i].expr, &null)
                 }
             }
 

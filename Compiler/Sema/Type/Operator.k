@@ -2759,9 +2759,9 @@ pub class <T: type> OperatorTyping {
 
         var i32t = self.dyn()->tu.builtin(BuiltinKind::I32)
         var i64t = self.dyn()->tu.builtin(BuiltinKind::I64)
-        return self.dyn()->ovl.literal_takes(&l, i32t)
-            && !self.dyn()->ovl.literal_takes(&r, i32t)
-            && self.dyn()->ovl.literal_takes(&r, i64t)
+        return self.dyn()->ovl.literal_takes(&l, i32t, false)
+            && !self.dyn()->ovl.literal_takes(&r, i32t, false)
+            && self.dyn()->ovl.literal_takes(&r, i64t, false)
     }
 
     /// `t`, or its referee when it is a C++ reference.

@@ -29,6 +29,7 @@ ffi "c++" import "vector"
 import AST::CodeCompleteConsumer::CompletionContextKind
 import AST::Context::DisambigTable::{
     DisambigKind,
+    DisambigNode,
     LookupResult,
 }
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
@@ -57,6 +58,7 @@ import AST::Node::Casting::{
 import AST::Node::Declarations::{
     FnBodyKind,
     ImportDecl,
+    ModuleDecl,
     StorageClass,
     VariableDecl,
 }
@@ -99,6 +101,7 @@ import Macro::Sentinel::{
     is_poison_sentinel,
 }
 import Parser::LexicalScope::{
+    LexicalScope,
     LocalBinding,
     ScopeKind,
 }
@@ -612,13 +615,15 @@ pub class <T: type> ExprParse {
         if self.dyn()->check(TokenKind::OpColonColon) {
             var chain_steps: llvm::SmallVector<ChainExpr::Step, 4>
             var chain_start                                        = base->range
+            var qual: *DisambigNode? = self._expr_scope(base)
             while self.dyn()->check(TokenKind::OpColonColon) {
-                var step = self._parse_access_step()
+                var step = self._parse_access_step(qual)
                 if step.name == &null {
                     break
                 }
 
                 chain_steps.push_back(step)
+                qual = self._step_scope(qual, step)
             }
 
             if chain_steps.size() > 0 {
@@ -2200,6 +2205,8 @@ pub class <T: type> ExprParse {
         // pending chain steps accumulator
         var chain_steps: llvm::SmallVector<ChainExpr::Step, 8>
         var chain_start                                        = base->range
+        // table node the pending steps name, for `<` after the next `::` step
+        var qual: *DisambigNode? = &null
 
         while !self.dyn()->is_eof() {
             // brush a trailing comment so the newline-continuation guard below
@@ -2233,11 +2240,20 @@ pub class <T: type> ExprParse {
                 || self.dyn()->check(TokenKind::OpColonColon)
                 || self.dyn()->check(TokenKind::OpQuestionDot)
                 || self.dyn()->check(TokenKind::OpQuestionArrow) {
-                var step = self._parse_access_step()
+                // a flush emptied the steps: base is a new head (`f()::x` names no scope)
+                if chain_steps.size() == 0 {
+                    qual = &null
+                    if self.dyn()->check(TokenKind::OpColonColon) {
+                        qual = self._expr_scope(base)
+                    }
+                }
+
+                var step = self._parse_access_step(qual)
                 // well-formed under any target: an Operator/TupleIndex step
                 // carries no `name`, so `name != null` alone is not the test.
                 if step.target != ChainExpr::StepTarget::Name || step.name != &null {
                     chain_steps.push_back(step)
+                    qual = self._step_scope(qual, step)
                     continue
                 }
 
@@ -2355,8 +2371,12 @@ pub class <T: type> ExprParse {
     /// parses a single access step: separator + identifier + optional
     /// generic args.
     ///
+    /// `qual` is the file table's node for what the step qualifies (null when
+    /// that is not an in-file module or type); a `::` step's `<` is decided
+    /// against it.
+    ///
     /// precondition: current token is one of . -> :: ?. ?->
-    priv inline fn _parse_access_step(self) -> ChainExpr::Step {
+    priv inline fn _parse_access_step(self, qual: *DisambigNode?) -> ChainExpr::Step {
         var result = ChainExpr::Step{}
         result.name          = &null
         result.target        = ChainExpr::StepTarget::Name
@@ -2558,10 +2578,11 @@ pub class <T: type> ExprParse {
 
         /// # generic args after :: separator only
         /// foo::<T> is generic, foo.<T> is not valid syntax
-        /// also check hoisted scope for disambiguation of foo::Bar<T>
+        /// foo::Bar<T> is decided against foo's table node
         if self.dyn()->check(TokenKind::OpLess) && self._can_take_generic_args(id_tok) {
             if result.access_kind == ChainExpr::AccessKind::ColonColon {
-                if self._is_generic_name(id_tok) {
+                var verdict = self._qualified_verdict(qual, id_tok)
+                if verdict == Self::GenericVerdict::Generic {
                     var generic_args: llvm::SmallVector<ChainType::GenericArg, 4>
                     var closed = self.dyn()->_parse_generic_args(&generic_args)
                     self.dyn()->forgive_close()
@@ -2575,7 +2596,7 @@ pub class <T: type> ExprParse {
                     result.empty_arg_list = closed && generic_args.empty()
 
                     result.range = sep_range | self.dyn()->prev().range
-                } else {
+                } else if verdict == Self::GenericVerdict::Unknown {
                     self._try_step_generic_args(&result, id_range, sep_range)
                 }
             } else {
@@ -6383,13 +6404,7 @@ pub class <T: type> ExprParse {
     priv inline fn _is_generic_name(self, tok: Token) -> bool {
         var hr: LookupResult = self.dyn()->ctx->hoisted->lookup_tok(tok)
         if hr.found() {
-            for var i: usize = 0; i < hr.entries->size(); ++i {
-                if (*hr.entries)[i].is_generic() {
-                    return true
-                }
-            }
-
-            return false
+            return self._entries_verdict(hr) == Self::GenericVerdict::Generic
         }
 
         // hoisted miss: fall back to imported generics (unqualified surface).
@@ -6412,7 +6427,9 @@ pub class <T: type> ExprParse {
     ///    generic closure (`var f = fn <T> ...`) is Generic; a
     ///    generic-param binding (is_tparam, rule 2) is Generic;
     ///    any other local binding is a plain VALUE -> NotGeneric.
-    /// 2. Hoisted table. Any generic overload -> Generic. All
+    /// 2. Hoisted table: each enclosing named module's level, innermost
+    ///    first, then the root; the first level with the name decides
+    ///    (_entries_verdict). Any generic overload -> Generic. All
     ///    entries Variables -> NotGeneric (a var can never take
     ///    generic args; commit comparison, rule 4). Known
     ///    non-generic fn/op/type -> Unknown: assume generic WHEN
@@ -6454,25 +6471,19 @@ pub class <T: type> ExprParse {
             return Self::GenericVerdict::NotGeneric
         }
 
-        // 2. hoisted table.
-        var hr: LookupResult = self.dyn()->ctx->hoisted->lookup_tok(tok)
-        if hr.found() {
-            var all_vars = true
-            for var i: usize = 0; i < hr.entries->size(); ++i {
-                if (*hr.entries)[i].is_generic() {
-                    return Self::GenericVerdict::Generic
-                }
+        // 2. hoisted table: the enclosing named modules, innermost first,
+        //    then the file's root; the first level that has the name decides.
+        var levels: llvm::SmallVector<*DisambigNode, 4>
+        self._enclosing_scopes(&levels)
+        for var i: usize = 0; i < levels.size(); ++i {
+            var hr: LookupResult = self.dyn()->ctx->hoisted->lookup_tok_in(
+                levels[i],
+                tok,
+            )
 
-                if (*hr.entries)[i].kind != DisambigKind::Variable {
-                    all_vars = false
-                }
+            if hr.found() {
+                return self._entries_verdict(hr)
             }
-
-            if all_vars {
-                return Self::GenericVerdict::NotGeneric
-            }
-
-            return Self::GenericVerdict::Unknown // known fn/op/type: assume generic if it parses as one
         }
 
         // 3. hoisted miss: consult imported generics. A positive hit is
@@ -6486,6 +6497,166 @@ pub class <T: type> ExprParse {
 
         // 4. no evidence either way.
         return Self::GenericVerdict::Unknown
+    }
+
+    /// rule 2 on one table level that has the name: any generic overload is
+    /// Generic, all variables NotGeneric. A known non-generic fn/op/type is
+    /// Unknown: the tentative parse still lets `foo<a>(10)` report that foo
+    /// takes no generic arguments while `foo < limit` compares.
+    priv fn _entries_verdict(self, hr: LookupResult) -> Self::GenericVerdict {
+        var all_vars = true
+        for var i: usize = 0; i < hr.entries->size(); ++i {
+            if (*hr.entries)[i].is_generic() {
+                return Self::GenericVerdict::Generic
+            }
+
+            if (*hr.entries)[i].kind != DisambigKind::Variable {
+                all_vars = false
+            }
+        }
+
+        if all_vars {
+            return Self::GenericVerdict::NotGeneric
+        }
+
+        return Self::GenericVerdict::Unknown
+    }
+
+    /// `<` after `qual::name`. A qualifier the file's table has decides by
+    /// rule 2 at that node. A qualifier it does not have (an imported module,
+    /// a value, a type parameter), or a name missing from the node, keeps the
+    /// root and import probe of _is_generic_name, else tentative.
+    priv fn _qualified_verdict(self, qual: *DisambigNode?, tok: Token) -> Self::GenericVerdict {
+        if qual != &null {
+            var hr: LookupResult = self.dyn()->ctx->hoisted->lookup_tok_in(unwrap!(qual), tok)
+            if hr.found() {
+                return self._entries_verdict(hr)
+            }
+        }
+
+        if self._is_generic_name(tok) {
+            return Self::GenericVerdict::Generic
+        }
+
+        return Self::GenericVerdict::Unknown
+    }
+
+    /// the table levels a bare name is looked up in, innermost first: the
+    /// node of each enclosing named module, then the root. A record body is
+    /// no level: its members are reached through `self` or a qualified path.
+    /// The descent stops at the first module the table does not have.
+    priv fn _enclosing_scopes(self, out: *llvm::SmallVector<*DisambigNode, 4>) {
+        var names: llvm::SmallVector<Token, 4>                           // innermost first
+        var last:  *ModuleDecl?                = &null
+        var s:     *LexicalScope?              = self.dyn()->scope.top()
+        while s != &null {
+            var *ls = unwrap!(s)
+            if ls->dc != &null && isa_and_present<ModuleDecl>(unwrap!(ls->dc)->dc_owner) {
+                var *md = cast_present<ModuleDecl>(unwrap!(ls->dc)->dc_owner)
+                // a nested block scope may carry the same module again
+                if !md->is_anonymous && md != last {
+                    names.push_back(md->name)
+                    last = md
+                }
+            }
+
+            s = ls->parent
+        }
+
+        var node: *DisambigNode = self.dyn()->ctx->hoisted->root()
+        var levels: llvm::SmallVector<*DisambigNode, 4> // outermost first
+        levels.push_back(node)
+        for var i: usize = names.size(); i > 0; --i {
+            var child: *DisambigNode? = self.dyn()->ctx->hoisted->child_tok(
+                node,
+                names[i - 1],
+            )
+
+            if child == &null {
+                break
+            }
+
+            node = unwrap!(child)
+            levels.push_back(node)
+        }
+
+        for var i: usize = levels.size(); i > 0; --i {
+            out->push_back(levels[i - 1])
+        }
+    }
+
+    /// the table node a qualified path's head names: the first enclosing
+    /// level (innermost out) with a scope by that name. Null for a lexical
+    /// binding, for a name an inner level has as a plain entry, and for a
+    /// name the file's table does not have.
+    priv fn _head_scope(self, tok: Token) -> *DisambigNode? {
+        var levels: llvm::SmallVector<*DisambigNode, 4>
+        self._enclosing_scopes(&levels)
+        for var i: usize = 0; i < levels.size(); ++i {
+            var child: *DisambigNode? = self.dyn()->ctx->hoisted->child_tok(
+                levels[i],
+                tok,
+            )
+
+            if child != &null {
+                // checked only on a hit: every `::` path head comes through here
+                var b: *LocalBinding? = self.dyn()->scope.lookup(
+                    self.dyn()->ctx->get_spelling(tok),
+                )
+
+                if b != &null {
+                    return &null
+                }
+
+                return child
+            }
+
+            var hr: LookupResult = self.dyn()->ctx->hoisted->lookup_tok_in(
+                levels[i],
+                tok,
+            )
+
+            if hr.found() {
+                return &null
+            }
+        }
+
+        return &null
+    }
+
+    /// the table node `e` names as the head of a `::` path: a plain name,
+    /// or a global-root `::name`. Null for anything else.
+    priv fn _expr_scope(self, e: *Expr?) -> *DisambigNode? {
+        if isa_and_present<NamedIdentExpr>(e) {
+            return self._head_scope(cast_present<NamedIdentExpr>(e)->name)
+        }
+
+        if isa_and_present<ChainExpr>(e) {
+            var *ce = cast_present<ChainExpr>(e)
+            if ce->is_global_root() && ce->steps.size() == 1 {
+                var *st = ce->steps.get(0)
+                if st->name != &null {
+                    var root: *DisambigNode = self.dyn()->ctx->hoisted->root()
+                    return self.dyn()->ctx->hoisted->child_tok(root, unwrap!(st->name)->name)
+                }
+            }
+        }
+
+        return &null
+    }
+
+    /// the node after `step`, given the node `qual` before it: a `::` step to
+    /// a child scope of `qual`; null otherwise.
+    priv fn _step_scope(self, qual: *DisambigNode?, step: ChainExpr::Step) -> *DisambigNode? {
+        if qual == &null || step.access_kind != ChainExpr::AccessKind::ColonColon {
+            return &null
+        }
+
+        if step.target != ChainExpr::StepTarget::Name || step.name == &null {
+            return &null
+        }
+
+        return self.dyn()->ctx->hoisted->child_tok(unwrap!(qual), unwrap!(step.name)->name)
     }
 
     /// lazy import-edge fallback for unqualified generic disambiguation.

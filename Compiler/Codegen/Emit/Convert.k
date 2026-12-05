@@ -113,6 +113,12 @@ extend EmitIR {
             return
         }
 
+        // `*T? -> *B?` through T's `derives` bound: dependent, so _needs_cast
+        // leaves it to the instance, where Null has no converting ctor either.
+        if self._param_nullable_upcast(e, want) && self._nullable_convert(e, want, subst) {
+            return
+        }
+
         if self._needs_cast(e, want, subst) {
             if self._nullable_convert(e, want, subst) {
                 return
@@ -210,6 +216,25 @@ extend EmitIR {
         self.emit(e)
         self._cg->out()->spell(e->range, ")")
         return true
+    }
+
+    /// `e` is a `*T?`, T a bare generic parameter, and `want` a nullable
+    /// pointer to a record: the only such pair Sema accepts is the upcast a
+    /// `derives` bound proves (Substitution::bound_derives_from).
+    priv fn _param_nullable_upcast(self, e: *Expr?, want: *Type?) -> bool {
+        if e == &null || want == &null || e->type_ == &null || want->canonical == &null {
+            return false
+        }
+
+        var *ht? = self._nullable_inner(canon_unqual(e->type_))
+        var *wt? = self._nullable_inner(canon_unqual(want->canonical))
+        if ht == &null || wt == &null || !isa<PointerType>(ht) || !self._record_pointee(wt) {
+            return false
+        }
+
+        return isa_and_present<GenericParamType>(
+            canon_unqual(cast<PointerType>(ht)->pointee),
+        )
     }
 
     /// `a == b` / `a != b` on two different nullables where an operand is

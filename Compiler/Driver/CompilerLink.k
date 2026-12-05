@@ -328,12 +328,15 @@ extend CompilerInstance {
 
     /// kcc's link of linker words alone (`kcc -Wl,--version`): nothing to
     /// compile, so the link runs with the target's defaults and those words
-    /// only, as clang's does. lld answers --version and -v itself.
+    /// only, as clang's does. lld answers --version and -v itself, and its
+    /// stderr prints as lld wrote it: meson's `-Wl,-v` probe picks the
+    /// Mach-O linker class by the "ld64.lld" prefix on it.
     ///
     /// ### Returns
     /// false when the link reported an error.
     fn link_without_inputs(self) -> bool {
-        self._link_out = self._link_output()
+        self._link_out      = self._link_output()
+        self._link_verbatim = true
         var result = BatchResult()
         self._link(&result)
         return self._diag->error_count() == 0 && self._diag->fatal_count() == 0
@@ -870,9 +873,10 @@ extend CompilerInstance {
 
         var *lk = lk_eff
         var job = LinkJob(&self.invocation()->target, lk)
-        job.output   = self._link_out.copy()
-        job.threads  = (self._pool->get_thread_count() as u32)
-        job.kld_path = self._kld_path()
+        job.output          = self._link_out.copy()
+        job.threads         = (self._pool->get_thread_count() as u32)
+        job.kld_path        = self._kld_path()
+        job.verbatim_stderr = self._link_verbatim
         // lld's LTO backend defaults to -O2 regardless of how the bitcode was
         // produced; the link must be told the level the objects were built at.
         job.lto       = self.invocation()->codegen.lto.copy()
@@ -956,6 +960,12 @@ extend CompilerInstance {
         var res = LinkResult{}
         Link::execute(&job, &argv, &res)
         self._global_alloc_clash(result, &res.messages)
+        // before kcc's own messages, as clang prints the linker's output
+        // before its "linker command failed" line
+        if !res.stderr_text.is_empty() {
+            io::eprint(res.stderr_text)
+        }
+
         self._report_link(res.messages)
         // verbatim: lld's output already ends its own lines
         if !res.stdout_text.is_empty() {

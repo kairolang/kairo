@@ -43,6 +43,10 @@ pub class LinkJob {
     pub var lto_cache_dir:  string = ""
     pub var kld_path:       string         ///< out-of-process fallback; "" disables it
     pub var out_of_process: bool   = false ///< force kld even when in-process is healthy
+    /// lld's stderr goes to LinkResult::stderr_text as lld wrote it, not
+    /// through LinkDiag::parse. Build-system probes (meson's `cc -Wl,-v`)
+    /// match on the program prefix ("ld64.lld: ") that parsing drops.
+    pub var verbatim_stderr: bool = false
     /// Filled by the plan, read after the link (Link::execute): the shared
     /// libraries this link takes from outside the sysroot, and the sysroot's
     /// glibc ("floor" mode only; "" otherwise), which their GLIBC_ version

@@ -50,6 +50,7 @@ pub struct LinkResult {
     var     argv:        [string]
     pub var messages:    [LinkMessage]
     pub var stdout_text: string
+    pub var stderr_text: string ///< lld's stderr, only under LinkJob::verbatim_stderr
 }
 
 pub class Link {
@@ -120,7 +121,11 @@ pub class Link {
         res.stdout_text = run.stdout_text.copy()
 
         var errs0 = LinkDiag::error_count(res.messages)
-        LinkDiag::parse(run.stderr_text, &res.messages)
+        if job.verbatim_stderr {
+            res.stderr_text = run.stderr_text.copy()
+        } else {
+            LinkDiag::parse(run.stderr_text, &res.messages)
+        }
 
         if run.poisoned_now {
             res.messages.push(
@@ -131,13 +136,15 @@ pub class Link {
             )
         }
 
+        // verbatim: lld's own error lines are in stderr_text, not messages,
+        // so the failure still needs one message of its own
         if run.ret != 0 && LinkDiag::error_count(res.messages) == errs0 {
-            res.messages.push(
-                LinkDiag::make(
-                    LinkSeverity::Error,
-                    f"the linker exited with status {run.ret} without reporting an error",
-                ),
-            )
+            var text = f"the linker exited with status {run.ret} without reporting an error"
+            if job.verbatim_stderr && !LinkText::trim(run.stderr_text).is_empty() {
+                text = f"linker command failed with exit code {run.ret}"
+            }
+
+            res.messages.push(LinkDiag::make(LinkSeverity::Error, text))
         }
 
         res.ok = run.ret == 0 && LinkDiag::error_count(res.messages) == errs0
