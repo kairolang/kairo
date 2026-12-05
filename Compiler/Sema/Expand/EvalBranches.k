@@ -41,6 +41,7 @@
 /// ------------------------------------------------------------------------ ///
 
 import AST::Context::DeclContext::DeclContext
+import AST::Context::SymbolTable::OverloadCell
 import AST::Node::Base::{
     Decl,
     Stmt,
@@ -139,6 +140,24 @@ pub class EvalBranchTable {
         }
 
         return false
+    }
+
+    /// Every declaration of `cell` sits in a branch of an undecided `eval
+    /// if`: which of them exists is not known yet. False for a null or
+    /// empty cell.
+    fn all_pending(self, cell: *OverloadCell?) -> bool {
+        if cell == &null || cell->size() == 0 {
+            return false
+        }
+
+        for var i: usize = 0; i < cell->size(); ++i {
+            var *d? = cell->get(i)
+            if d == &null || !self.in_pending(unwrap!(d)) {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// `a` and `b` sit in different branches of one filed `eval if`, so at

@@ -336,6 +336,16 @@ pub class NamingPending {
     fn NamingPending(self) { }
 }
 
+/// A type node T left for the late fold (Type::TypeFlags::WaitsForFold),
+/// with what T's walk knew where it met it: the scope names are looked up
+/// in, and whether the node is a generic argument's own chain (`W` of
+/// `Buf<W>`, which reads as a value only there).
+pub struct FoldWaitingType {
+    pub var t:       *Type?        = null
+    pub var dc:      *DeclContext? = null
+    pub var arg_top: bool          = false
+}
+
 pub struct OnceMention {
     pub var sc:    *SemaContext?   = null ///< the TU whose T met it; the report goes in its sink.
     pub var entry: *InstanceEntry? = null
@@ -638,6 +648,12 @@ pub class SemaContext {
     /// resolve_typeof_type, and one left without a canonical after typing
     /// is reported by ExprTyper instead of reaching codegen.
     pub var typeof_types: [*Type]
+
+    /// Every type node T left for the late fold, children before parents,
+    /// in the order T met them. EvalIfFolding::run_late resolves them again
+    /// after each round that decided something; one whose names still
+    /// wait is filed again.
+    pub var fold_waiting: [FoldWaitingType]
 
     /// Each `<T: type>` parameter a member step went through, with the first
     /// such step's range, in the order ChainBinding met them. One writer,

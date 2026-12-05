@@ -92,9 +92,13 @@
 ///       walk repeats while a round folds something, the lifecycle memo is
 ///       forgotten after each round that changed a member set, and whatever
 ///       still waits when a round folds nothing is an error (two `eval if`s
-///       that decide each other). Last, every name N bound to a declaration
-///       the fold discarded is bound again to the one that survived under
-///       that name (LateFoldRebind).
+///       that decide each other). After each round that decided something,
+///       every name N bound to a declaration the fold discarded is bound
+///       again to the one that survived under that name (LateFoldRebind),
+///       and every type T left waiting on such a name (an extent `[u8; W]`,
+///       a value argument `Buf<W>`, and whatever holds one) is resolved
+///       again (TypeResolution::resolve_fold_waiting): a record holding one
+///       by value waits like a record whose member set is undecided.
 ///
 ///   Phase: EXPAND (first), and RESOLVE (EvalIfLateFolding)
 ///
@@ -189,7 +193,11 @@ import Sema::Check::ConstEval::ConstEval
 import Sema::Expand::DeclaredQuery::DeclaredQuery
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Resolve::NameLookup::NameLookup
-import Sema::SemaContext::SemaContext
+import Sema::Resolve::TypeResolve::TypeResolution
+import Sema::SemaContext::{
+    FoldWaitingType,
+    SemaContext,
+}
 import Sema::Type::TypeUtil::TypeUtil
 import Token::Token::Token
 import Token::TokenKind::TokenKind
@@ -566,7 +574,6 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         self._mode = FoldMode::Late
-        var folded = false
         while true {
             self._progress = false
             self._waiting  = false
@@ -579,9 +586,10 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
             self._dirty.clear()
             // A member set changed: a fact computed this round about a record
-            // that holds the folded one by value describes the old set.
+            // that holds the folded one by value describes the old set, and
+            // so does one about a record whose field's extent was waiting.
             if self._progress {
-                folded = true
+                self._settle(false)
                 lifecycle_of(self.sc)->forget_facts()
             }
 
@@ -594,12 +602,43 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             }
         }
 
-        if folded {
+        // Nothing decides another `eval if` now: a type still waiting reads
+        // a name that never got decided. With an error above (the SC230E
+        // for that `eval if`) the stage stops at its end, so the type
+        // needs no second report; otherwise it is reported as such.
+        if self.sc->fold_waiting.size() > 0 && !self.sc->errored() {
+            self._settle(true)
+        }
+
+        self._report_held_macros()
+    }
+
+    /// After a round that decided something: names bound to a discarded
+    /// declaration bound again (LateFoldRebind), then every type T left for
+    /// this fold (SemaContext::fold_waiting) resolved again with them, so
+    /// the next round's facts and every pass after T read final
+    /// canonicals. A type in a discarded branch is gone with it.
+    priv fn _settle(self, last: bool) {
+        if self._dropped.size() > 0 {
             var rb = LateFoldRebind(self.sc, unsafe &self._dropped)
             rb.run()
         }
 
-        self._report_held_macros()
+        if self.sc->fold_waiting.size() == 0 {
+            return
+        }
+
+        var todo: [FoldWaitingType]
+        for var i: usize = 0; i < self.sc->fold_waiting.size(); ++i {
+            var *t? = self.sc->fold_waiting[i].t
+            if t != &null && !self._discarded(t->range.start) {
+                todo.push(self.sc->fold_waiting[i])
+            }
+        }
+
+        self.sc->fold_waiting.clear()
+        var tr = TypeResolution(self.sc)
+        tr.resolve_fold_waiting(&todo, last)
     }
 
     /// # scopes
@@ -1771,6 +1810,10 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// condition cannot read it.
     priv fn _layout_fact(self, e: *Expr, ta: *Type?, is_size: bool) -> FoldVal {
         var kw = if (is_size) => ("sizeof") else => "alignof"
+        if ta != &null && ta->waits_for_fold() {
+            return self._defer(e, self._waiting_why())
+        }
+
         if ta == &null || ta->canonical == &null {
             return self._no(e, f"the type of this '{kw}' is not resolved")
         }
@@ -1805,6 +1848,10 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     priv fn _trait_fact(self, n: *TypeTraitExpr) -> FoldVal {
         var *e  = n
         var *ta = n->type_arg
+        if ta != &null && ta->waits_for_fold() {
+            return self._defer(e, self._waiting_why())
+        }
+
         if ta == &null || ta->canonical == &null {
             return self._no(e, "the type of this fact is not resolved")
         }
@@ -1918,7 +1965,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                     continue
                 }
 
-                var *h? = self._held_by_pending(be->base->canonical, depth + 1)
+                var *h? = self._held_by_written(be->base, body, depth)
 
                 if h != &null {
                     return h
@@ -1940,7 +1987,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                     continue
                 }
 
-                var *h? = self._held_by_pending(unwrap!(fd->type_)->canonical, depth + 1)
+                var *h? = self._held_by_written(fd->type_, body, depth)
 
                 if h != &null {
                     return h
@@ -1962,10 +2009,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                         continue
                     }
 
-                    var *h? = self._held_by_pending(
-                        unwrap!(pf->type_)->canonical,
-                        depth + 1,
-                    )
+                    var *h? = self._held_by_written(pf->type_, body, depth)
 
                     if h != &null {
                         return h
@@ -1975,6 +2019,27 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         return &null
+    }
+
+    /// _held_by_pending of a member `body` declares with written type `t`
+    /// (a field, a payload, a base). `[u8; W]` with `W` undecided has no
+    /// canonical and no layout yet: `body` waits on it.
+    priv fn _held_by_written(self, t: *Type?, body: *Decl, depth: u32) -> *Decl? {
+        if t == &null {
+            return &null
+        }
+
+        if t->waits_for_fold() {
+            return body
+        }
+
+        return self._held_by_pending(t->canonical, depth + 1)
+    }
+
+    /// Why a fact over a type that waits for the late fold (`sizeof [u8;
+    /// W]`, Type::TypeFlags::WaitsForFold) waits too.
+    priv fn _waiting_why(self) -> string {
+        return "its type reads an 'eval' constant that an 'eval if' that is not decided yet chooses"
     }
 
     priv fn _held_why(self, d: *Decl) -> string {

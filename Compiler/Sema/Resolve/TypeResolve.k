@@ -71,7 +71,10 @@ import AST::Context::InstantiationRegistry::{
     InstanceEntry,
     InstanceLatch,
 }
-import AST::Context::SymbolTable::DeclName
+import AST::Context::SymbolTable::{
+    DeclName,
+    OverloadCell,
+}
 import AST::DeclFacts::{
     decl_enclosing_extension,
     decl_generic_params,
@@ -208,6 +211,7 @@ import Sema::Resolve::NameLookup::{
 import Sema::Resolve::NameResolution::LocalScope
 import Sema::Resolve::ResolutionState::ResolveState
 import Sema::SemaContext::{
+    FoldWaitingType,
     OnceMention,
     SemaContext,
     SemaPhase,
@@ -331,6 +335,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// would trip a budget the user set for alias depth alone. Bounded by
     /// sc->opts.max_type_alias_depth (--cmax-type-alias-depth).
     priv var _alias_depth: usize = 0
+
+    /// The late fold's last re-resolution (resolve_fold_waiting): nothing
+    /// waits any more, a name still undecided is the error it is.
+    priv var _fold_final: bool = false
 
     /// Counters for the driver's summary line.
     pub var n_canonical: usize = 0
@@ -640,6 +648,15 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             }
         }
 
+        if t->waits_for_fold() && !t->is_poisoned() {
+            var *tc? = dyn_cast<ChainType>(t)
+            var w    = FoldWaitingType{}
+            w.t       = t
+            w.dc      = self.cur_dc
+            w.arg_top = tc != &null && self._arg_top == tc
+            self.sc->fold_waiting.push(w)
+        }
+
         var st = ResolveState::Resolved
         if t->is_poisoned() {
             st = ResolveState::Errored
@@ -891,6 +908,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return
             }
 
+            if self._waits_on_fold(n, &ce, c) {
+                return
+            }
+
             // A value (a `const` read, a negative one) is wrong, not unknown.
             if c.ok || ce.quiet() {
                 self._bad_extent(n, &ce, c, "an array length")
@@ -1060,6 +1081,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         if c.ok && !c.overflow && ce.const_decl == &null {
             self._vx_check_folded(&ce)
             n->canonical = self.sc->types->value_arg(c.neg, c.mag)
+            return
+        }
+
+        if self._waits_on_fold(n, &ce, c) {
             return
         }
 
@@ -3069,6 +3094,16 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                             seg0->name->range,
                         ) {
                         ct->poison()
+                        return
+                    }
+
+                    // `Buf<W>`, `W` declared by each branch of an undecided
+                    // `eval if`: the argument waits for the late fold.
+                    if self._arg_top == ct
+                        && n == 1
+                        && !ChainType::seg_has_arg_list(seg0)
+                        && self._fold_waits(r.cell) {
+                        self._mark_waiting(ct)
                         return
                     }
 
@@ -5222,6 +5257,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     return applied
                 }
 
+                // `type <T> Arr = [T; W]`, W undecided: the use waits with
+                // the body and is resolved again after the fold.
+                if body == &null && td->aliased != &null && unwrap!(td->aliased)->waits_for_fold() {
+                    self._mark_waiting(ct)
+                    return &null
+                }
+
                 // A body substitution cannot rewrite (a raw dependent
                 // composite with no canonical): the use stays
                 // instantiation-dependent, as every application was before.
@@ -5419,6 +5461,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             self.resolve(a->ty)
             if a->ty->is_poisoned() {
                 ct->poison()
+                return false
+            }
+
+            // GenericArgs has no slot for an argument with no canonical:
+            // the whole use waits with it.
+            if a->ty->waits_for_fold() {
+                self._mark_waiting(ct)
                 return false
             }
         }
@@ -6584,14 +6633,23 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// only be demanded from inside its own function, where the stack is
     /// already the right one. For any other decl it is cleared.
     priv fn _enter_decl_scope(self, d: *Decl) -> SavedDeclScope {
+        return self._enter_scope(d->semantic_dc, d)
+    }
+
+    /// _enter_decl_scope from scope `home` itself; `d`, when not null, is
+    /// the declaration whose own generic params go in frame last.
+    priv fn _enter_scope(self, home: *DeclContext?, d: *Decl?) -> SavedDeclScope {
         var saved = SavedDeclScope()
         saved.cur_dc = self.cur_dc
         saved.frames = self.frames.copy()
         saved.selfs  = self._selfs.copy()
         saved.ltypes = self.ltypes.copy()
 
-        var *home? = d->semantic_dc
         if home == &null {
+            if d == &null {
+                return saved
+            }
+
             // No scope home: a statement-scope ALIAS (the parser tables and
             // links local classes, not local aliases). Its name enters
             // ltypes only when the walk reaches its DeclStmt, which resolves
@@ -6618,12 +6676,84 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         self._push_owner_frames(&owners, true)
 
-        var own = decl_generic_params(d)
-        if own.size() > 0 {
-            self._push_frame(NameLookup::representative(d), own)
+        if d != &null {
+            var own = decl_generic_params(d)
+            if own.size() > 0 {
+                self._push_frame(NameLookup::representative(d), own)
+            }
         }
 
         return saved
+    }
+
+    /// # The late fold's types
+
+    /// Every entry of `todo` (SemaContext::fold_waiting, children first)
+    /// resolved again now that the late fold has decided an `eval if` and
+    /// bound its names again: each from the scope T met it in, from
+    /// scratch, so a parent reads its child's new canonical. One whose names
+    /// are still undecided waits again (filed anew); under `last` nothing
+    /// waits and such a name is reported as any extent that does not
+    /// evaluate.
+    pub fn resolve_fold_waiting(self, todo: *[FoldWaitingType], last: bool) {
+        self._fold_final = last
+        for var i: usize = 0; i < todo->size(); ++i {
+            var *t?     = (*todo)[i].t
+            var *dc?    = (*todo)[i].dc
+            var arg_top = (*todo)[i].arg_top
+            if t == &null || t->is_poisoned() {
+                continue
+            }
+
+            // Every flag below is derived again by the resolution; the rest
+            // are added from the same components and come out the same.
+            t->type_flags.clear(Type::TypeFlags::WaitsForFold)
+            t->type_flags.clear(Type::TypeFlags::IsInstantiationDependent)
+            t->type_flags.clear(Type::TypeFlags::IsDependent)
+            t->canonical = &null
+            self.sc->rstate.set_type_state(t, ResolveState::Unresolved)
+
+            var saved     = self._enter_scope(dc, &null)
+            var *saved_a? = self._arg_top
+            self._arg_top = if (arg_top) => (dyn_cast<ChainType>(t)) else => &null
+            self.resolve(t)
+            self._arg_top = saved_a
+            self._leave_decl_scope(&saved)
+        }
+
+        self._fold_final = false
+    }
+
+    /// `cell`, what a name in an extent or a generic value argument found,
+    /// holds two or more declarations, every one in a branch of an
+    /// undecided `eval if`: which of them exists is the late fold's to say.
+    /// One pending declaration is not waited on: it is that name's value
+    /// today, and RedeclMerge compares signatures holding it before the fold.
+    priv fn _fold_waits(self, cell: *OverloadCell?) -> bool {
+        return !self._fold_final
+            && cell != &null
+            && cell->size() > 1
+            && self.sc->eval_branches.all_pending(cell)
+    }
+
+    /// ConstEval `ce` stopped (`c` not ok) at a name `_fold_waits` holds
+    /// back, anywhere in an extent or value argument (`[u8; W]`, `Buf<W *
+    /// 2>`): `n` waits for the fold instead of being reported.
+    priv fn _waits_on_fold(self, n: *Type, ce: *ConstEval, c: Declarations::IntConst) -> bool {
+        var *id? = dyn_cast_if_present<NamedIdentExpr>(ce->bad)
+        if c.ok || id == &null || !self._fold_waits(id->candidate_cell) {
+            return false
+        }
+
+        self._mark_waiting(n)
+        return true
+    }
+
+    /// `t` waits for the late fold (Type::TypeFlags::WaitsForFold): no
+    /// canonical, no diagnostic; resolve() files it.
+    priv fn _mark_waiting(self, t: *Type) {
+        t->type_flags.set(Type::TypeFlags::WaitsForFold)
+        t->type_flags.set(Type::TypeFlags::IsInstantiationDependent)
     }
 
     /// Push the generic frame of each of `owners` (innermost first, as

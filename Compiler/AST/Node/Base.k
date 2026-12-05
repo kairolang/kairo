@@ -287,6 +287,15 @@ pub class Type derives TypeQual<Type>, Annotation<Type> { // all types have qual
         /// parameter. Not dependence: the type is checked as written in
         /// the owner's body. Propagates up like the rest.
         InGenericOwner = 1 << 4,
+        /// An array extent or a generic value argument that reads a
+        /// constant only the branches of an undecided declaration-scope
+        /// `eval if` declare (two `eval W`, one per branch), or a type
+        /// holding one. Which `W` exists is the late fold's to say, so T
+        /// leaves the node without a canonical until then
+        /// (EvalIfFolding::run_late resolves it again). Always set with
+        /// IsInstantiationDependent, which keeps a parent waiting quietly;
+        /// propagates up like the rest.
+        WaitsForFold = 1 << 5,
     }
 
     // for error nodes, the kind of stmt we were trying to parse (for better error messages)
@@ -373,6 +382,10 @@ pub class Type derives TypeQual<Type>, Annotation<Type> { // all types have qual
 
     pub fn in_generic_owner(self) -> bool {
         return self.type_flags.has(Self::TypeFlags::InGenericOwner)
+    }
+
+    pub fn waits_for_fold(self) -> bool {
+        return self.type_flags.has(Self::TypeFlags::WaitsForFold)
     }
 
     static fn classof(ptr: *const Type) -> bool {

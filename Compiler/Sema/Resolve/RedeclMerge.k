@@ -1884,11 +1884,29 @@ pub class RedeclMerge {
                     continue
                 }
 
-                self.sc->diag->report(
+                var b = self.sc->diag->report(
                     DiagID::R031E,
                     f->range.start,
                     f"out-of-line definition of '{nm}' does not match any declaration in '{hm}'",
-                ).first(f->range)->emit()
+                )
+
+                b.first(f->range)
+                // `p: *[u8; W]`, W undecided: the parameter has no type to
+                // compare until the late fold, which runs after this match.
+                // The note names that cause; nothing reports it later.
+                for var i: usize = 0; i < f->params.size(); ++i {
+                    var *pd = f->params[i]
+                    if pd != &null && pd->type_ != &null && unwrap!(pd->type_)->waits_for_fold() {
+                        b.note(
+                            DiagCode(DiagID::R001N),
+                            pd->range.start,
+                            "this parameter's type reads an 'eval' constant that an 'eval if' not decided yet declares; it cannot take part in the match",
+                        )->child_first(unwrap!(pd->type_)->range)
+                        break
+                    }
+                }
+
+                b.emit()
                 f->poison()
                 continue
             }
