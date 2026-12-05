@@ -1111,6 +1111,7 @@ codegen/cxx_operator_c_string_literal.k	cxx.calls	strings.literals,cxx.args
 codegen/cxx_private_iterator_type.k	cxx.types	iter.for-loops,cxx.headers
 codegen/cxx_range_for_dependent_instance.k	iter.for-loops	cxx.templates,generics.instantiation,cxx.std-containers
 codegen/cxx_range_for_member_eq.k	iter.for-loops	cxx.calls,ops.overloading,cxx.std-containers
+codegen/cxx_record_field_pod_layout.k	layout.records	life.init,cxx.types,attrs
 codegen/cxx_record_field_zero_default.k	life.init	cxx.types,life.special-members
 codegen/cxx_string_less_than.k	cxx.std-containers	cxx.calls,ops.semantics,lib.string
 codegen/cxx_string_less_than_reject.k	expr.overloads	cxx.std-containers,ops.builtin

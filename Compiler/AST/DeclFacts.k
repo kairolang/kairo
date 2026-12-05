@@ -1277,13 +1277,23 @@ pub fn decl_layout(d: *Decl?) -> *ForeignLayout? {
 
 /// True when `f`, a field with no initializer, gets a `{}` default member
 /// initializer: a number, a pointer, a plain enum, a union, a type
-/// parameter, an imported C or C++ record that `T t = {};` builds, an array
-/// of those. variables.mdx: a binding of a type with a default and no
-/// initializer is zero-initialized, and C++ default-initialization leaves a
-/// scalar member indeterminate in every constructor that does not name it,
-/// a user one with an empty body included. On the class, not in each
-/// constructor, so the implicit one and a split one's untouched fields read
-/// 0 as well. A mem-initializer (a split constructor's) replaces it.
+/// parameter, an array of those, and, in a record with a user-provided
+/// constructor (record_has_user_ctor), an imported C or C++ record that
+/// `T t = {};` builds or a Kairo record value-initialization zeroes more
+/// of than default-initialization does (_value_init_zeroes_more).
+/// variables.mdx: a binding of a type with a default and no initializer is
+/// zero-initialized, and C++ default-initialization leaves a scalar member
+/// indeterminate in every constructor that does not name it, a user one
+/// with an empty body included. On the class, not in each constructor, so
+/// a split one's untouched fields read 0 as well. A mem-initializer (a
+/// split constructor's) replaces it.
+/// The record fields get it only in a record with a user-provided
+/// constructor: a default member initializer makes the implicit default
+/// constructor non-trivial, so a record with none would stop being POD
+/// for layout (a derived class reuses its tail padding, `@packed` stops
+/// packing it). It needs none: every way to build it value-initializes it
+/// (`T x{}`, `T()`, braces, an element of an array or of another such
+/// record), which zeroes such a field already.
 /// `{}` on an imported class with a default constructor value-initializes
 /// it: fields zeroed when that constructor is not user-provided, only that
 /// constructor run when it is. On an aggregate it is aggregate
@@ -1293,13 +1303,13 @@ pub fn decl_layout(d: *Decl?) -> *ForeignLayout? {
 /// own `T t = {};` (ForeignLayout::empty_list_init) decides, and the field
 /// of such a record gets `= T()` instead (field_list_init_refused).
 /// Left alone: a const field (every constructor builds it; CtorInitCheck),
-/// a Kairo class or struct (its own constructor builds it, and one with no
-/// default would make `{}` ill-formed though every constructor builds it),
-/// an imported record with no default or no known layout (same reason),
-/// one with no `T t = {};` (above), an enum with payloads (likewise),
-/// anything else not listed, and a union's members (C++ allows at most one
-/// initializer there). The interface emitter writes the `{}`; EnumLayout's
-/// twin records must agree with it.
+/// any other Kairo class or struct (its own constructor builds it, and one
+/// with no default would make `{}` ill-formed though every constructor
+/// builds it), an imported record with no default or no known layout (same
+/// reason), one with no `T t = {};` (above), an enum with payloads
+/// (likewise), anything else not listed, and a union's members (C++ allows
+/// at most one initializer there). The interface emitter writes the `{}`;
+/// EnumLayout's twin records must agree with it.
 pub fn field_zero_by_default(f: *Declarations::FieldDecl) -> bool {
     if !_field_takes_default(f) {
         return false
@@ -1350,8 +1360,139 @@ pub fn field_zero_by_default(f: *Declarations::FieldDecl) -> bool {
         return !cast<Declarations::EnumDecl>(rd)->is_adt
     }
 
+    if !record_has_user_ctor(_record_of(decl_type_owner(f))) {
+        return false
+    }
+
+    return _imported_zero_default(c) || _value_init_zeroes_more(rd)
+}
+
+/// The record `rd` declares a constructor with a body: the emitted class
+/// has a user-provided constructor, so it is not POD for layout, and a
+/// field that constructor leaves out is default-initialized. `= default`
+/// and `= delete` are not user-provided. An instance answers for its
+/// pattern.
+pub fn record_has_user_ctor(rd: *Decl?) -> bool {
+    var *r? = _record_of(rd)
+    var ms  = decl_methods(r)
+    for var i: usize = 0; i < ms.size(); ++i {
+        var *m = ms[i]
+        if m == &null || m->adt_role != Declarations::AdtRole::None || !decl_is_ctor_of(m, r) {
+            continue
+        }
+
+        if m->body_kind == Declarations::FnBodyKind::Block
+            || m->body_kind == Declarations::FnBodyKind::Expr {
+            return true
+        }
+    }
+
+    return false
+}
+
+/// The record type `c` is an imported record that `T t = {};` builds
+/// (ForeignLayout::empty_list_init), with a known layout and a default.
+fn _imported_zero_default(c: *Type?) -> bool {
     var *xl? = _imported_layout(c)
     return xl != &null && xl->known && !xl->no_default_ctor && xl->empty_list_init
+}
+
+/// `rd` is a Kairo class or struct that `{}` builds by its implicit or a
+/// defaulted constructor (_braces_build), in which default-initialization
+/// leaves something indeterminate that value-initialization zeroes: a
+/// field of an imported record field_zero_by_default leaves alone there
+/// (_imported_zero_default), of such a Kairo record, or such a base. A
+/// field of it in a record with a user-provided constructor needs `{}`.
+fn _value_init_zeroes_more(rd: *Decl?) -> bool {
+    var *r? = _record_of(rd)
+    if !_braces_build(r) {
+        return false
+    }
+
+    var bs = decl_bases(r)
+    for var i: usize = 0; i < bs.size(); ++i {
+        if _value_init_zeroes_more(
+            _named_record(_element_canon(bs[i].base, false)),
+        ) {
+            return true
+        }
+    }
+
+    var fs = decl_fields(r)
+    for var i: usize = 0; i < fs.size(); ++i {
+        var *f = fs[i]
+        if f == &null || f->is_static() || !_field_takes_default(f) {
+            continue
+        }
+
+        var *c? = _element_canon(f->type_, false)
+        if _imported_zero_default(c) || _value_init_zeroes_more(_named_record(c)) {
+            return true
+        }
+    }
+
+    return false
+}
+
+/// `rd` is a Kairo class or struct that `{}` builds: it declares no
+/// constructor but a defaulted nullary one (variables.mdx: any other one,
+/// a transfer one included, leaves it no implicit default), no const field
+/// without an initializer (it would delete the default), and every base is
+/// one too.
+fn _braces_build(rd: *Decl?) -> bool {
+    if rd == &null || decl_is_imported(rd) {
+        return false
+    }
+
+    if !isa<Declarations::ClassDecl>(rd) && !isa<Declarations::StructDecl>(rd) {
+        return false
+    }
+
+    var ms = decl_methods(rd)
+    for var i: usize = 0; i < ms.size(); ++i {
+        var *m = ms[i]
+        if m == &null || m->adt_role != Declarations::AdtRole::None || !decl_is_ctor_of(m, rd) {
+            continue
+        }
+
+        if m->body_kind != Declarations::FnBodyKind::Default
+            || m->transfer != Declarations::TransferKind::NotTransfer {
+            return false
+        }
+
+        for var j: usize = 0; j < m->params.size(); ++j {
+            if !m->params[j]->is_self {
+                return false
+            }
+        }
+    }
+
+    var fs = decl_fields(rd)
+    for var i: usize = 0; i < fs.size(); ++i {
+        var *f = fs[i]
+        if f != &null && !f->is_static() && f->is_const() && f->init == &null {
+            return false
+        }
+    }
+
+    var bs = decl_bases(rd)
+    for var i: usize = 0; i < bs.size(); ++i {
+        if !_braces_build(_named_record(_element_canon(bs[i].base, false))) {
+            return false
+        }
+    }
+
+    return true
+}
+
+/// `d`'s pattern for an instance, as representative() gives it.
+fn _record_of(d: *Decl?) -> *Decl? {
+    var *rd? = d
+    if rd != &null && decl_is_instance(rd) {
+        rd = decl_pattern(rd)
+    }
+
+    return representative(rd)
 }
 
 /// `t` is an imported C++ record with a default whose `T t = {};` clang
@@ -1420,12 +1561,7 @@ fn _named_record(c: *Type?) -> *Decl? {
         return &null
     }
 
-    var *rd? = cast<RecordType>(unwrap!(c))->decl
-    if rd != &null && decl_is_instance(rd) {
-        rd = decl_pattern(rd)
-    }
-
-    return representative(rd)
+    return _record_of(cast<RecordType>(unwrap!(c))->decl)
 }
 
 /// The methods of a class, struct or union; empty for every other kind.
