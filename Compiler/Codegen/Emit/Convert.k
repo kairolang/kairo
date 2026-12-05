@@ -23,6 +23,7 @@ ffi "c++" import "vector"
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts
 import AST::DeclFacts::decl_pattern
+import AST::ExprFacts::expr_instance_typed
 import AST::ExprFacts::is_temporary
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
@@ -121,6 +122,12 @@ extend EmitIR {
             return
         }
 
+        // no type to compare with here, so no cast was decided, but the
+        // instance may hand a `*D?` and Null has no converting ctor
+        if expr_instance_typed(e) && self._nullable_convert(e, want, subst) {
+            return
+        }
+
         self.emit(unwrap!(e))
     }
 
@@ -134,36 +141,70 @@ extend EmitIR {
     ///   [](auto&& __kairo_h) noexcept -> N { if (__kairo_h.is_null()) { return N(); }
     ///       return N(static_cast<U>(__kairo_h.__value())); }(e)
     ///
-    /// A nested `T??` is left alone: which level a null belongs to is not
-    /// this conversion's to decide. True when it emitted.
+    /// A source only the instance types (expr_instance_typed: a member or
+    /// call through `self.dyn()` in a `: type` body) into a concrete `*U?`
+    /// may turn out a nullable, a plain pointer or `null`, so the null test
+    /// runs only on a source that has one and anything else constructs N
+    /// as it is:
+    ///
+    ///   [](auto&& __kairo_h) noexcept -> N { if constexpr (requires {
+    ///       __kairo_h.is_null(); __kairo_h.__value(); }) { <the body above> }
+    ///       else { return N(static_cast<decltype(__kairo_h)&&>(__kairo_h)); } }(e)
+    ///
+    /// Only a pointer inner there: copying the value out is free for a
+    /// pointer, not for an arbitrary payload. A nested `T??` is left alone:
+    /// which level a null belongs to is not this conversion's to decide.
+    /// True when it emitted.
     priv fn _nullable_convert(self, e: *Expr?, want: *Type?, subst: *InstanceEntry?) -> bool {
-        if e == &null || want == &null || e->type_ == &null || want->canonical == &null {
+        if e == &null || want == &null || want->canonical == &null {
+            return false
+        }
+
+        var inst = expr_instance_typed(e)
+        if e->type_ == &null && !inst {
             return false
         }
 
         var *wn? = canon_unqual(want->canonical)
-        var *hn? = canon_unqual(e->type_)
-        if wn == &null || hn == &null || (!isa<NullableType>(wn)) || (!isa<NullableType>(hn)) {
+        if wn == &null || (!isa<NullableType>(wn)) {
             return false
         }
 
         var *wt? = self._nullable_inner(wn)
-        var *ht? = self._nullable_inner(hn)
-        if wt == &null || ht == &null || wt == ht {
+        if wt == &null || isa<NullableType>(wt) {
             return false
         }
 
-        if isa<NullableType>(wt) || isa<NullableType>(ht) {
-            return false
+        if inst {
+            if (!isa<PointerType>(wt)) || wn->is_dependent() || wn->is_instantiation_dependent() {
+                return false
+            }
+        } else {
+            var *hn? = canon_unqual(e->type_)
+            if hn == &null || (!isa<NullableType>(hn)) {
+                return false
+            }
+
+            var *ht? = self._nullable_inner(hn)
+            if ht == &null || wt == ht || isa<NullableType>(ht) {
+                return false
+            }
         }
 
         var nt = self._spell._type(want, subst)
         var it = self._spell._type(cast<NullableType>(wn)->inner, subst)
         var hv = LowerTargets::panic_wrap_src()
         var nx = if (self._cg->opts.unwind) => ("") else => " noexcept"
+        var nn = hv.copy() + "." + LowerTargets::nullable_is_null() + "()"
+        var nv = hv.copy() + "." + LowerTargets::nullable_value() + "()"
+        var body = "if (" + nn + ") { return " + nt + "(); } return " + nt + "(static_cast<" + it + ">(" + nv + "));"
+        if inst {
+            body = "if constexpr (requires { " + nn + "; " + nv + "; }) { " + body + " } else { return " + nt + "(static_cast<decltype(" + hv + ")&&>(" + hv + ")); }"
+        }
+
         self._cg->out()->spell(
             e->range,
-            "[](auto&& " + hv + ")" + nx + " -> " + nt + " { if (" + hv + "." + LowerTargets::nullable_is_null() + "()) { return " + nt + "(); } return " + nt + "(static_cast<" + it + ">(" + hv + "." + LowerTargets::nullable_value() + "())); }(",
+            "[](auto&& " + hv + ")" + nx + " -> " + nt + " { " + body + " }(",
         )
 
         self.emit(e)

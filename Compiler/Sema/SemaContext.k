@@ -1131,7 +1131,7 @@ pub class SemaContext {
                 return &null
             }
 
-            if a->is_dependent() || a->is_instantiation_dependent() {
+            if a->is_open_arg() || a->is_instantiation_dependent() {
                 dep = true
             }
 
@@ -1253,7 +1253,7 @@ pub class SemaContext {
                 return &null
             }
 
-            if a->is_dependent() || a->is_instantiation_dependent() {
+            if a->is_open_arg() || a->is_instantiation_dependent() {
                 dep = true
             }
 

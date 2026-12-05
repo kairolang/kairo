@@ -198,6 +198,14 @@ pub class CallExpr derives Expr {
     /// whenever `instance` is set.
     pub var dep_args: FrozenList<*Type>
 
+    /// A member call Sema left to the instance (`v.size()` with `v` typed
+    /// only per instance, under `<T: type>`): every extension member of that
+    /// name the TU sees, in no fixed order. An extension member is no member
+    /// of the receiver's class, so EmitIR offers these to the instance after
+    /// the receiver's own members. Written by ExtensionLowering; EmitPlan
+    /// admits each one. Empty on every other call.
+    pub var dep_ext: FrozenList<*Decl>
+
     /// `x?.f(args)` (Compiler/Spec/Nullables.md#safe-access): the call's OWN result `R`, while the
     /// node is typed what the whole expression is (`R?`, or `R` when it is
     /// already nullable; `void` for a `void` or `-> !` method). Written by
@@ -238,6 +246,7 @@ pub class CallExpr derives Expr {
         node->witness_self  = &null
         node->witness_row   = &null
         node->dep_args      = create_empty_frozen_list<*Type>()
+        node->dep_ext       = create_empty_frozen_list<*Decl>()
         node->safe_result   = &null
         node->recv_last     = false
         node->recv_reads    = false
@@ -261,6 +270,7 @@ pub class CallExpr derives Expr {
         node->witness_self  = &null
         node->witness_row   = &null
         node->dep_args      = create_empty_frozen_list<*Type>()
+        node->dep_ext       = create_empty_frozen_list<*Decl>()
         node->recv_last     = false
         node->recv_reads    = false
         node->finalize      = FinalizeKind::None

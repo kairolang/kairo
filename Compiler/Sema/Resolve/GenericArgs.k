@@ -561,7 +561,7 @@ pub class GenericArgs {
 
         var is_dep = self.inst_dependent
         for var i: usize = 0; i < out->size(); ++i {
-            if (*out)[i]->is_dependent() || (*out)[i]->is_instantiation_dependent() {
+            if (*out)[i]->is_open_arg() || (*out)[i]->is_instantiation_dependent() {
                 is_dep = true
             }
         }

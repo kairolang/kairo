@@ -384,6 +384,16 @@ pub class Type derives TypeQual<Type>, Annotation<Type> { // all types have qual
         return self.type_flags.has(Self::TypeFlags::InGenericOwner)
     }
 
+    /// No registry instance may be formed with this as an argument yet: it
+    /// is dependent, or it holds a record named as its generic owner's
+    /// current instantiation. `Op` in `class <T> L`'s body is `L<T>::Op` to
+    /// the backend and a different type in each instance of L, so
+    /// `Vector<Op>` there is a pattern like `Vector<T>`; substitution forms
+    /// the instance over `L<i32>::Op`.
+    pub fn is_open_arg(self) -> bool {
+        return self.is_dependent() || self.in_generic_owner()
+    }
+
     pub fn waits_for_fold(self) -> bool {
         return self.type_flags.has(Self::TypeFlags::WaitsForFold)
     }

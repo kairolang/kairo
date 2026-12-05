@@ -1058,6 +1058,71 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return vr.start
     }
 
+    /// A generic VALUE argument written as a name or a `::` path
+    /// (`Ring<CAP>`, `Arr<Grid::W>`, `Arr<Box<i16>::K>`, `define<FlagKind::
+    /// Bool>()`) parses as a type, and `d`, what `seg` names last, may be a
+    /// value (Compiler/Spec/Eval.md#generic-value-parameters): an `eval`
+    /// variable or field, or a plain enum's variant, is read as the same
+    /// path reads in an expression (_vx_name; `recv` is the type the path
+    /// names `d` through, so `Box<i16>::K` keeps its instance, as
+    /// _vx_qualifier keeps it for `[i32; Box<i16>::K]`). Any other variable
+    /// is reported as not eval-able. True when `ct` is settled (a value, or
+    /// reported and poisoned); false when `d` is no value, so the caller
+    /// goes on and reports it as no type.
+    priv fn _value_arg_decl(self,
+                            ct:   *ChainType,
+                            seg:  *ChainType::ChainSegment,
+                            d:    *Decl?,
+                            recv: *Type?) -> bool {
+        var variant = isa_and_present<Declarations::EnumVariantDecl>(d)
+        if !variant
+            && !isa_and_present<Declarations::VariableDecl>(d)
+            && !isa_and_present<Declarations::FieldDecl>(d) {
+            return false
+        }
+
+        var *at = seg->name
+        var ce  = ConstEval(self.sc)
+        var c   = Declarations::IntConst{}
+        // a variant stays its name (C++ reads the enumerator), never its number
+        if !variant {
+            c = ce.eval_decl(at, d)
+            if c.ok && !c.overflow && ce.const_decl == &null {
+                seg->resolved_decl = d
+                ct->canonical      = self.sc->types->value_arg(c.neg, c.mag)
+                return true
+            }
+        }
+
+        // An eval constant C++ computes (one that calls an eval fn, reads
+        // the instance's parameters, or is an eval class's object,
+        // Compiler/Spec/Eval.md#value-nodes): its value node.
+        if variant || !c.ok && !ce.quiet() {
+            self._vx_bad = &null
+            self._vx_fn  = &null
+            var *vx? = self._vx_name(
+                at,
+                d,
+                GenericArgs::instance_qualifier(d, recv, true),
+            )
+
+            if vx != &null {
+                seg->resolved_decl = d
+                ct->canonical      = vx
+                return true
+            }
+        }
+
+        if variant {
+            self._report_value(at, &ce, c, "a generic value argument")
+        } else {
+            self._bad_value(at, &ce, c, "a generic value argument")
+        }
+
+        ct->poison()
+        return true
+    }
+
     /// A generic VALUE argument (`4` of `Buf<4>`, `N` of `Buf<N>` written as
     /// an expression): folded like an array length (Compiler/Spec/Eval.md#what-sema-folds: an
     /// instance's identity), to a canonical value_arg. One that stops at a
@@ -3136,50 +3201,17 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                         return
                     }
 
-                    // A generic VALUE argument written as a name (`Ring<CAP>`)
-                    // parses as a type: an `eval` variable here is its value
-                    // (Compiler/Spec/Eval.md#generic-value-parameters), anything else that is a value is reported
-                    // as one that is not eval-able.
+                    // A generic VALUE argument written as a name (`Ring<CAP>`).
                     if self._arg_top == ct
                         && n == 1
                         && !ChainType::seg_has_arg_list(seg0)
                         && unwrap!(r.cell)->size() == 1
-                        && (isa_and_present<Declarations::VariableDecl>(
+                        && self._value_arg_decl(
+                            ct,
+                            seg0,
                             unwrap!(r.cell)->get(0),
-                        )
-                            || isa_and_present<Declarations::FieldDecl>(
-                                unwrap!(r.cell)->get(0),
-                            )) {
-                        var *at = seg0->name
-                        var ce  = ConstEval(self.sc)
-                        var c   = ce.eval_decl(at, unwrap!(r.cell)->get(0))
-                        if c.ok && !c.overflow && ce.const_decl == &null {
-                            seg0->resolved_decl = unwrap!(r.cell)->get(0)
-                            ct->canonical = self.sc->types->value_arg(
-                                c.neg,
-                                c.mag,
-                            )
-
-                            return
-                        }
-
-                        // An eval constant C++ computes (one that calls an
-                        // eval fn, or an eval class's object, Compiler/Spec/Eval.md#value-nodes /
-                        // 7e): its value node.
-                        if !c.ok && !ce.quiet() {
-                            self._vx_bad = &null
-                            self._vx_fn  = &null
-                            var *vx? = self._vx_name(at, unwrap!(r.cell)->get(0))
-                            if vx != &null {
-                                seg0->resolved_decl = unwrap!(r.cell)->get(0)
-                                ct->canonical = vx
-                                return
-                            }
-                        }
-
-                        self._bad_value(at, &ce, c, "a generic value argument")
-
-                        ct->poison()
+                            &null,
+                        ) {
                         return
                     }
 
@@ -3403,6 +3435,20 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                                 ct,
                                 i,
                                 unwrap!(sr0.cell)->get(0),
+                            ) {
+                            return
+                        }
+
+                        // `Arr<Box<i16>::K>`: read at the instance.
+                        if self._arg_top == ct
+                            && i + 1 == n
+                            && !ChainType::seg_has_arg_list(seg)
+                            && unwrap!(sr0.cell)->size() == 1
+                            && self._value_arg_decl(
+                                ct,
+                                seg,
+                                unwrap!(sr0.cell)->get(0),
+                                kt,
                             ) {
                             return
                         }
@@ -3663,34 +3709,17 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             }
 
             // A generic VALUE argument written as a path (`define<FlagKind::
-            // Bool>()`) parses as a type, as a bare `Ring<CAP>` does
-            // (the head case above): a plain enum's variant last is that
-            // value, never "'Bool' does not name a type".
+            // Bool>()`, `Arr<Grid::W>`, `Arr<Alias::K>`).
             if self._arg_top == ct
                 && i + 1 == n
                 && !ChainType::seg_has_arg_list(seg)
                 && unwrap!(sr.cell)->size() == 1
-                && isa_and_present<Declarations::EnumVariantDecl>(
+                && self._value_arg_decl(
+                    ct,
+                    seg,
                     unwrap!(sr.cell)->get(0),
+                    prev->resolved_type,
                 ) {
-                self._vx_bad = &null
-                self._vx_fn  = &null
-                var *vx? = self._vx_name(seg->name, unwrap!(sr.cell)->get(0))
-                if vx != &null {
-                    seg->resolved_decl = unwrap!(sr.cell)->get(0)
-                    ct->canonical = vx
-                    return
-                }
-
-                var ce0 = ConstEval(self.sc)
-                self._report_value(
-                    seg->name,
-                    &ce0,
-                    Declarations::IntConst{},
-                    "a generic value argument",
-                )
-
-                ct->poison()
                 return
             }
 
@@ -3864,12 +3893,16 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         var *canon? = NameLookup::representative(d)
-        if MemberLookup::primary_is_imported(canon) {
+        var gps     = decl_generic_params(canon)
+        // `Plain<i8>::K`, `S<i8>::In` with a record that takes no list,
+        // Kairo's or imported: R032E here, else the walk marks the chain
+        // dependent and it reaches the backend unresolved
+        if gps.size() == 0 {
+            self._check_arity(canon, gps, seg, ct)
             return &null
         }
 
-        var gps = decl_generic_params(canon)
-        if gps.size() == 0 {
+        if MemberLookup::primary_is_imported(canon) {
             return &null
         }
 
@@ -3883,7 +3916,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         for var i: usize = 0; i < args.size(); ++i {
-            if args[i]->is_dependent() || args[i]->is_instantiation_dependent() {
+            if args[i]->is_open_arg() || args[i]->is_instantiation_dependent() {
                 return self.sc->types->record(canon, unsafe &args)
             }
         }
@@ -4719,11 +4752,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         for var i: usize = 0; i < args.size(); ++i {
-            if args[i]->is_dependent() || args[i]->is_instantiation_dependent() {
-                return &null
-            }
-
-            if args[i]->in_generic_owner() { // as in the nominal-type path.
+            if args[i]->is_open_arg() || args[i]->is_instantiation_dependent() {
                 return &null
             }
         }
@@ -5347,17 +5376,12 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var dep = ct->is_dependent() || ct->is_instantiation_dependent()
         for var i: usize = 0; i < args.size(); ++i {
             ct->type_flags.add_all(args[i]->type_flags)
-            if args[i]->is_dependent() || args[i]->is_instantiation_dependent() {
-                dep = true
-            }
-
-            // An imported template over a member type named as its owner's
-            // current instantiation (`vector<Op>` in L<T>'s body) has no
-            // clang spelling to fill: Op is L<T>::Op there, and a registry
-            // instance would stay unfilled for good, leaving `size_type`
-            // an unmapped <ffi type>. Keep the pattern, as for
-            // `vector<T>`; substitution forms the instance over L<i32>::Op.
-            if args[i]->in_generic_owner() && MemberLookup::primary_is_imported(canon) {
+            // `vector<Op>` / `[Op]` in L<T>'s body, Op being L<T>::Op, is a
+            // pattern like `vector<T>`: an imported one could never be
+            // filled (`size_type` stays an unmapped <ffi type>), a Kairo one
+            // names an unbound T in its explicit instantiation.
+            // Substitution forms the instance over L<i32>::Op.
+            if args[i]->is_open_arg() || args[i]->is_instantiation_dependent() {
                 dep = true
             }
         }

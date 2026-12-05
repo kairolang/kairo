@@ -919,15 +919,13 @@ pub class Substitution {
                     )
                 }
 
-                // An imported template over a member type still named as its
-                // owner's current instantiation (the owner's parameters are
-                // unbound here) has no clang spelling: stay the pattern, as
-                // TypeResolve does for the written type.
-                if MemberLookup::primary_is_imported(primary) {
-                    for var i: usize = 0; i < args.size(); ++i {
-                        if args[i]->in_generic_owner() {
-                            dep = true
-                        }
+                // A template over a member type still named as its owner's
+                // current instantiation (the owner's parameters are unbound
+                // here) stays the pattern, as TypeResolve does for the
+                // written type (Type::is_open_arg).
+                for var i: usize = 0; i < args.size(); ++i {
+                    if args[i]->is_open_arg() {
+                        dep = true
                     }
                 }
 

@@ -300,6 +300,14 @@ extend EmitIR {
                     self._nopanic_open(n->range)
                 }
 
+                if self._dep_ext_call(n) {
+                    if nw {
+                        self._nopanic_close(n->range)
+                    }
+
+                    return
+                }
+
                 self.emit(n->callee)
                 self._arg_dep_step = &null
                 self._cg->out()->synth_at_end(
@@ -1129,6 +1137,132 @@ extend EmitIR {
         }
 
         return self._dependent_step(ch, last)
+    }
+
+    /// A dependent member call whose name this TU's extensions also declare
+    /// (CallExpr::dep_ext). An extension member is a static of its scope
+    /// struct, never a C++ member, so `v.size()` as written finds nothing
+    /// on a `[T]` instance. Each instance tries in order: the receiver's own
+    /// member, each scope's member with the receiver's address in front,
+    /// then the call as written, whose error names the member (the one
+    /// token on the source). A pointer receiver goes as itself, since
+    /// Kairo's `.` reads through one. The receiver is the outer lambda's
+    /// argument and the call's arguments the inner one's, so it is still
+    /// evaluated first. Every name in the inner body is dependent on its
+    /// own `__kairo_R`: a non-dependent `r.size` is looked up when the outer
+    /// lambda is instantiated, and errors in the branch not taken. False,
+    /// with nothing written, for any other call.
+    priv fn _dep_ext_call(self, n: *CallExpr) -> bool {
+        if n->dep_ext.size() == 0 || self._dependent_arg_member(n) {
+            return false
+        }
+
+        var *ch? = dyn_cast<ChainExpr>(n->callee)
+        if ch == &null || ch->steps.size() == 0 {
+            return false
+        }
+
+        var *last = ch->steps.get(ch->steps.size() - 1)
+        if last->name == &null || last->generic_args.size() > 0 {
+            return false
+        }
+
+        var nm = self._spell.tok_name(
+            unwrap!(last->name)->name,
+            self._owning_fid(),
+        )
+
+        if nm == "<?>" {
+            return false
+        }
+
+        // One callee per scope, sorted: a scope's members of one name are
+        // one C++ overload set, and dep_ext comes in no fixed order.
+        var qs: [string]
+        for var i: usize = 0; i < n->dep_ext.size(); ++i {
+            var q   = self._spell.qual_name(n->dep_ext[i])
+            var at  = qs.size()
+            var dup = false
+            for var j: usize = 0; j < qs.size(); ++j {
+                if qs[j] == q {
+                    dup = true
+                    break
+                }
+
+                if q < qs[j] {
+                    at = j
+                    break
+                }
+            }
+
+            if !dup {
+                qs.insert(at, q)
+            }
+        }
+
+        var arrow = last->access_kind == ChainExpr::AccessKind::Arrow
+        var lv    = "static_cast<__kairo_R&>(__kairo_r)"
+        var fw    = "static_cast<__kairo_R&&>(__kairo_r)"
+        var obj = if (arrow) => (lv.copy() + ".operator->()")
+                  else => ("__builtin_addressof(" + lv + ")")
+        var sep = if (arrow) => ("->") else => "."
+        self._cg->out()->unanchored(true)
+        self._cg->out()->spell(
+            n->range,
+            "([](auto&& __kairo_r) { return [&]<class __kairo_R = decltype(__kairo_r)>(auto&&... __kairo_a) -> decltype(auto) { if constexpr (__is_pointer(__remove_cvref(__kairo_R))) { ",
+        )
+
+        self._dep_ext_tries(n, last, nm, qs, lv, "->", lv, arrow)
+        self._cg->out()->spell(n->range, " } else { ")
+        self._dep_ext_tries(n, last, nm, qs, fw, sep, obj, !arrow)
+        self._cg->out()->spell(n->range, " } }; }(")
+        self._cg->out()->unanchored(false)
+        self._chain_prefix(ch, ch->steps.size() - 1)
+        self._cg->out()->unanchored(true)
+        self._cg->out()->spell(n->range, ")(")
+        self._cg->out()->unanchored(false)
+        self._args(n, &null, true, &null)
+        self._cg->out()->unanchored(true)
+        self._cg->out()->spell(n->range, "))")
+        self._cg->out()->unanchored(false)
+        return true
+    }
+
+    /// One arm of _dep_ext_call, written unanchored: `obj` `sep` `nm` if
+    /// the call is well-formed, else each scope's `nm` with `recv` in
+    /// front, else `obj` `sep` `nm` again. `anchor`: this is the arm the
+    /// written separator picks for a receiver of known kind, so its last
+    /// `sep` and `nm` are the step's own tokens, where clang reports a miss
+    /// (as on the call written plainly, _dependent_member_named).
+    priv fn _dep_ext_tries(self,
+                           n:          *CallExpr,
+                           last:       *ChainExpr::Step,
+                           const nm:   string,
+                           const qs:   [string],
+                           const obj:  string,
+                           const sep:  string,
+                           const recv: string,
+                           anchor:     bool) {
+        var fa   = "(static_cast<decltype(__kairo_a)&&>(__kairo_a)...)"
+        var fa_r = ", static_cast<decltype(__kairo_a)&&>(__kairo_a)...)"
+        var mine = obj.copy() + sep + nm + fa
+        var s    = "if constexpr (requires { " + mine + "; }) { return " + mine + "; } "
+        for var i: usize = 0; i < qs.size(); ++i {
+            var call = qs[i].copy() + "(" + recv + fa_r
+            s += "else if constexpr (requires { " + call + "; }) { return " + call + "; } "
+        }
+
+        s += "else { return " + obj
+        self._cg->out()->spell(n->range, s)
+        if anchor {
+            self._cg->out()->unanchored(false)
+            self._dependent_member_named(last, sep)
+            self._cg->out()->unanchored(true)
+        } else {
+            self._cg->out()->spell(n->range, sep.copy() + nm)
+        }
+
+        self._cg->out()->spell(n->range, fa + "; }")
     }
 
     /// CallLowering's postcondition, checked where it matters: every

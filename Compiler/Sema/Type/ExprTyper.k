@@ -1553,7 +1553,7 @@ pub class ExprTyper
 
             dep = ga.inst_dependent
             for var i: usize = 0; i < args.size(); ++i {
-                if args[i]->is_dependent() || args[i]->is_instantiation_dependent() {
+                if args[i]->is_open_arg() || args[i]->is_instantiation_dependent() {
                     dep = true
                 }
             }

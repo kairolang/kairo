@@ -75,7 +75,6 @@ import AST::DeclFacts::{
     PackSetOrder,
     decl_dedup_pack_args,
     decl_in_generic_owner,
-    decl_is_imported,
     decl_pack_set_at,
 }
 import AST::Kind::TypeKind::TypeKind
@@ -397,20 +396,17 @@ pub class CanonicalTypeStore {
             self._absorb_flags(unsafe (ty as *RecordType), (*args)[i])
         }
 
-        // An imported template over a member type of a generic Kairo owner
-        // (`vector<Op>` in `L<T>`'s body, Op being L<T>::Op) is as dependent
-        // as `vector<T>`: clang has no spelling for Op until the owner's
-        // parameters are bound, so a registry instance made now could never
-        // be filled and its `size_type` would stay an unmapped <ffi type>.
-        // Substitution forms the instance over the bound owner.
-        if decl_is_imported(decl) {
-            for var i: usize = 0; i < n; ++i {
-                if (*args)[i]->in_generic_owner() {
-                    ty->type_flags.set(Type::TypeFlags::IsDependent)
-                    ty->type_flags.set(
-                        Type::TypeFlags::IsInstantiationDependent,
-                    )
-                }
+        // A template over a member type of a generic owner (`vector<Op>` or
+        // `[Op]` in `L<T>`'s body, Op being L<T>::Op) is as dependent as
+        // `vector<T>` (Type::is_open_arg): Op has no spelling outside L's
+        // template until the owner's parameters are bound, so a registry
+        // instance made now is one no instance of L uses, and its explicit
+        // instantiation names an unbound T. Substitution forms the instance
+        // over the bound owner.
+        for var i: usize = 0; i < n; ++i {
+            if (*args)[i]->in_generic_owner() {
+                ty->type_flags.set(Type::TypeFlags::IsDependent)
+                ty->type_flags.set(Type::TypeFlags::IsInstantiationDependent)
             }
         }
 

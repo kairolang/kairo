@@ -1114,6 +1114,14 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                 if wr != &null {
                     self._witness_row(wr)
                 }
+
+                // The extension members an instance may call it through
+                // (CallExpr::dep_ext): their scopes, generic bodies included,
+                // must be here for clang to try them.
+                var *dc = cast<CallExpr>(e)
+                for var i: usize = 0; i < dc->dep_ext.size(); ++i {
+                    self._admit_use(dc->dep_ext[i])
+                }
             } default { }
         }
 

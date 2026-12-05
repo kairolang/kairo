@@ -940,7 +940,7 @@ extend EmitIR {
         return c
     }
 
-    priv fn _dependent_member_named(self, st: *ChainExpr::Step, const sep: string) {
+    prot fn _dependent_member_named(self, st: *ChainExpr::Step, const sep: string) {
         self._cg->out()->spell(st->range, sep)
         if st->name == &null {
             self._ice(st->range, "EmitIR: a dependent member step with no name")

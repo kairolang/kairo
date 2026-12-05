@@ -2275,7 +2275,7 @@ pub class <T: type> CallTyping {
                 }
 
                 for var k: usize = 0; k < els.size(); ++k {
-                    if els[k]->is_dependent() {
+                    if els[k]->is_open_arg() {
                         return false
                     }
 
@@ -2285,8 +2285,10 @@ pub class <T: type> CallTyping {
                 continue
             }
 
+            // `push` on `[Op]` in L<T>'s body binds T := Op, which is L<T>::Op
+            // there: a dependent call (dep_args), as through `[T]`.
             var *b? = r->ded.lookup(owner, gp->index)
-            if b == &null || b->is_dependent() {
+            if b == &null || b->is_open_arg() {
                 return false
             }
 

@@ -464,6 +464,7 @@ fn io_call_expr(ar: *ASTArchive, n: *Expressions::CallExpr) {
         ar->sema_none<Type>(n->witness_self, "CallExpr::witness_self")
         ar->sema_is(n->witness_row == &null, "CallExpr::witness_row")
         ar->sema_zero(n->dep_args.size() as u64, "CallExpr::dep_args")
+        ar->sema_zero(n->dep_ext.size() as u64, "CallExpr::dep_ext")
         ar->sema_none<Type>(n->safe_result, "CallExpr::safe_result")
         ar->sema_false(n->recv_last, "CallExpr::recv_last")
         ar->sema_false(n->recv_reads, "CallExpr::recv_reads")

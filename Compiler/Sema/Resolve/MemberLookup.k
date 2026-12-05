@@ -405,6 +405,22 @@ pub class MemberLookup {
         return unsafe &it->second
     }
 
+    /// Every member named `name` of every `extend` block this TU sees,
+    /// whatever its target, appended to `out` in no fixed order. For a call
+    /// whose receiver only the instance types (ExtensionLowering, CallExpr::
+    /// dep_ext): which target, if any, matches is the instance's question.
+    pub fn extension_members_named(self, name: DeclName, out: *[*Decl]) {
+        self.index_extensions()
+        var spelling = self._spell(name)
+        for var it = self._ext_by_decl.begin(); it != self._ext_by_decl.end(); ++it {
+            self._append_from_extensions(it->second, name, spelling, out)
+        }
+
+        for var it = self._ext_by_type.begin(); it != self._ext_by_type.end(); ++it {
+            self._append_from_extensions(it->second, name, spelling, out)
+        }
+    }
+
     /// An extension of `c` this TU does not see that declares `name`, or
     /// null: the lookup's miss is then "import it", not "no such member".
     fn hidden_extension(self, c_in: *Type, name: DeclName) -> *Declarations::ExtensionDecl? {

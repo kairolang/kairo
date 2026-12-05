@@ -73,6 +73,7 @@
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
+import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_extension_of,
     decl_generic_params,
@@ -124,6 +125,7 @@ import AST::Node::Types::{
 import AST::Visitor::ASTWriter::ASTWriter
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
+import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
@@ -138,6 +140,13 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     pub var  sc:    *SemaContext
     priv var tu:    TypeUtil
     priv var synth: LowerSynth
+    /// Built on the first dependent member call (_dependent_extensions):
+    /// its extension index walks every TU's top-level declarations.
+    priv var _ml:       MemberLookup
+    priv var _ml_ready: bool         = false
+    /// _dependent_extensions' answer per name (imm): one TU asks the same
+    /// few names (`size`, `push`) at every dependent call.
+    priv var _dep_ext_memo: {u32: [*Decl]}
 
     fn ExtensionLowering(self, sc: *SemaContext) {
         self.sc    = sc
@@ -199,6 +208,10 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
 
         var *ext? = decl_extension_of(f)
         if ext == &null {
+            if st->resolved_decl == &null {
+                self._dependent_extensions(n, ch, st)
+            }
+
             return n
         }
 
@@ -225,6 +238,61 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         }
 
         return n
+    }
+
+    /// `v.size()` on a receiver only the instance types (a `<T: type>` body,
+    /// where Sema binds nothing): the member is the instance's to find, and
+    /// an extension member is no member of the receiver's class, so the call
+    /// as written misses it on a `[T]`. Every extension member of that name
+    /// this TU sees goes on the call (CallExpr::dep_ext) for EmitIR to offer
+    /// the instance; a name no extension declares leaves the call as it is.
+    priv fn _dependent_extensions(self, n: *CallExpr, ch: *ChainExpr, st: *ChainExpr::Step) {
+        if st->candidate_cell != &null
+            || st->name == &null
+            || st->target != ChainExpr::StepTarget::Name
+            || st->generic_args.size() > 0
+            || ch->has_optional_chaining()
+            || (st->access_kind != ChainExpr::AccessKind::Dot
+                && st->access_kind != ChainExpr::AccessKind::Arrow) {
+            return
+        }
+
+        var imm = self.sc->ctx->get_ident_imm(unwrap!(st->name)->name)
+        if imm == u32::MAX {
+            return
+        }
+
+        if self._dep_ext_memo.get(imm) == null {
+            if !self._ml_ready {
+                self._ml       = MemberLookup(self.sc)
+                self._ml_ready = true
+            }
+
+            var found: [*Decl]
+            self._ml.extension_members_named(DeclName::ident(imm), &found)
+            var keep: [*Decl]
+            for var i: usize = 0; i < found.size(); ++i {
+                // A static member takes no receiver: the call cannot reach it.
+                var *m? = dyn_cast<FunctionDecl>(found[i])
+                if m != &null && unwrap!(m)->is_method() && !unwrap!(m)->is_operator {
+                    keep.push(found[i])
+                }
+            }
+
+            self._dep_ext_memo[imm] = keep
+        }
+
+        var *keep? = self._dep_ext_memo.get(imm)
+        if keep == &null || keep->is_empty() {
+            return
+        }
+
+        var out = self.list_builder<*Decl>()
+        for var i: usize = 0; i < keep->size(); ++i {
+            out.push((*keep)[i])
+        }
+
+        out.freeze_into(&n->dep_ext)
     }
 
     /// `Foo::m(a, x)`: `self` is argument zero already, as the object.

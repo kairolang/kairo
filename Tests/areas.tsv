@@ -1255,6 +1255,7 @@ codegen/eval/crossfile/use.k	eval.constants	mod.import-forms
 codegen/eval/cxx_constexpr_var/reject.k	eval.constants	cxx.headers
 codegen/eval/cxx_constexpr_var/reject_extent.k	eval.constants	arrays,cxx.headers
 codegen/eval/cxx_constexpr_var/use.k	eval.constants	cxx.headers,eval.if
+codegen/eval/qualified_value_arg/run.k	eval.constants	resolve.types,generics.instantiation,cxx.headers
 codegen/eval/decl_extent/use.k	eval.constants	arrays,cxx.view
 codegen/eval/decl_extent_more.k	eval.constants	arrays
 codegen/eval/defined_ffi/use.k	eval.if	cxx.headers
@@ -1503,6 +1504,8 @@ codegen/generics/duck_cxx_overload_reject.k	cxx.calls	generics.unbounded,expr.ov
 codegen/generics/duck_cxx_overload_run.k	cxx.calls	generics.unbounded,expr.overloads
 codegen/generics/duck_deduced_local.k	generics.unbounded	stmt.bindings,resolve.members
 codegen/generics/duck_deduced_local_reject.k	generics.unbounded	stmt.bindings,resolve.members
+codegen/generics/duck_extension_member_call.k	generics.unbounded	extend,resolve.members,expr.calls,cg.plan
+codegen/generics/duck_extension_member_view.k	generics.unbounded	extend,resolve.members,expr.calls
 codegen/generics/duck_null_argument.k	generics.unbounded	ptr.kinds,expr.calls
 codegen/generics/extension_bounds_conditional_run.k	extend	iface.conformance,expr.overloads
 codegen/generics/fn_spec_finally_run.k	generics.specialization	finally,expr.overloads
@@ -1787,6 +1790,7 @@ codegen/nullable/dependent_call_narrowed.k	null.narrowing	generics.unbounded,cxx
 codegen/nullable/dependent_narrow_extension_move_run.k	null.narrowing	extend,requires,move.check
 codegen/nullable/dependent_narrow_run.k	null.narrowing	generics.instantiation,iface.assoc-types,requires
 codegen/nullable/duck_annotated_local_unwrap_run.k	null.narrowing	generics.unbounded,class.crtp,null.operators
+codegen/nullable/duck_instance_nullable_upcast_run.k	null.operators	generics.unbounded,class.crtp,conv.primitive,ptr.kinds
 codegen/nullable/duck_narrowed_compare_run.k	null.narrowing	generics.unbounded,class.crtp,null.operators
 codegen/nullable/finally_narrowed_before.k	null.narrowing	finally,ptr.kinds
 codegen/nullable/finally_narrowed_inside.k	null.narrowing	finally,ptr.kinds
@@ -2319,6 +2323,7 @@ codegen/witness/nested_elem_field_of_sibling.k	iface.witnesses	cg.plan,lib.vecto
 codegen/witness/nested_elem_local.k	iface.witnesses	cg.plan,lib.vector
 codegen/witness/nested_elem_other_class.k	iface.witnesses	cg.plan,lib.vector
 codegen/witness/nested_elem_pointer_shapes.k	iface.witnesses	cg.plan,lib.vector
+codegen/witness/nested_type_of_generic_owner.k	iface.witnesses	generics.instantiation,lib.vector
 codegen/witness/nested_modules/main.k	iface.witnesses	generics.instantiation,mod.import-forms,iface.conformance
 codegen/witness/op_as_two_requirements.k	iface.witnesses	conv.user,iface.conformance
 codegen/witness/operator.k	iface.witnesses	ops.overloading,iface.conformance
@@ -4481,6 +4486,7 @@ codegen/arrays/eval_expr_extent_members_run.k	arrays	lib.slice,eval.constants,op
 codegen/functions/expr_body_last_byte.k	cg.core	stmt.bindings
 codegen/generics/partial_spec_value_param_run.k	generics.specialization	eval.constants,generics.instantiation,cxx.templates
 sema/types/partial_spec_value_slot_errors.k	generics.specialization	eval.constants,generics.instantiation
+sema/types/value_arg_qualified_path.k	resolve.types	eval.constants,generics.instantiation
 sema/types/value_param_nested_type_arg_errors.k	generics.specialization	eval.constants,generics.instantiation
 sema/check/instance_hop_inferred_local.k	generics.instantiation	life.special-members
 codegen/eval/generic_eval_class_value_param.k	eval.constants	generics.instantiation
