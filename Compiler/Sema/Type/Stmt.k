@@ -45,6 +45,7 @@ import AST::DeclFacts::{
     decl_is_imported,
     decl_is_instance,
     param_is_type_pack,
+    peel_ref,
     place_has_const_root,
 }
 import AST::ExprFacts::{
@@ -718,16 +719,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// `var *p = ptrs.at(0)` state the pointer `ptrs.at(0)` refers to
     /// (`*Node&`), as for any other read of a reference.
     priv fn _cxx_referee(self, c: *Type?) -> *Type? {
-        if c == &null {
-            return c
-        }
-
-        if isa<CXXLValueRefType>(c) {
-            return canon_unqual(cast<CXXLValueRefType>(c)->referee)
-        }
-
-        if isa<CXXRValueRefType>(c) {
-            return canon_unqual(cast<CXXRValueRefType>(c)->referee)
+        var *r? = peel_ref(c)
+        if r != c {
+            return canon_unqual(r)
         }
 
         return c

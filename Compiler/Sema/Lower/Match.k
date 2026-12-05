@@ -108,7 +108,10 @@ ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::SymbolTable::DeclName
-import AST::DeclFacts::adt_variant_at
+import AST::DeclFacts::{
+    adt_variant_at,
+    peel_ref,
+}
 import AST::Kind::ExprKind::ExprKind
 import AST::Kind::PatternKind::{
     PatternKind,
@@ -557,7 +560,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
             // PatternCompilation opened element i as the record's field
             // `_i` (a tuple is its arity's record); the element's own local
             // stands in for that occurrence.
-            var *tt? = canon_unqual(self._referee(tl->type_))
+            var *tt? = canon_unqual(peel_ref(tl->type_))
             for var i: usize = 0; i < tl->elements.size(); ++i {
                 var child: i32 = -1
                 if occ >= 0 {
@@ -580,7 +583,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
 
         self._columns += 1
 
-        var *vt? = canon_unqual(self._referee(e_->type_))
+        var *vt? = canon_unqual(peel_ref(e_->type_))
         var *lt? = vt
         if self._is_class(vt) && e_->is_lvalue() {
             lt = if (self._owns) => (self.sc->types->cxx_lref(vt))
@@ -636,18 +639,6 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// A class value is bound by reference; a scalar or a plain enum is copied.
     priv fn _is_class(self, t: *Type?) -> bool {
         return self.synth.is_class_value(t)
-    }
-
-    priv fn _referee(self, t: *Type?) -> *Type? {
-        if t != &null && isa<CXXLValueRefType>(t) {
-            return cast<CXXLValueRefType>(t)->referee
-        }
-
-        if t != &null && isa<CXXRValueRefType>(t) {
-            return cast<CXXRValueRefType>(t)->referee
-        }
-
-        return t
     }
 
     /// # what can be rendered
@@ -883,7 +874,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// A binder's value type: what X typed it, before this pass makes a
     /// `const` binder a reference.
     priv fn _binder_type(self, vd: *VariableDecl) -> *Type? {
-        return canon_unqual(self._referee(vd->type_))
+        return canon_unqual(peel_ref(vd->type_))
     }
 
     /// The statements that point `arm`'s slots at node `i`'s occurrences.
@@ -1152,7 +1143,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 }
 
                 var *bt? = self._ro_canon(
-                    self._referee(self._ro_canon(s->base->type_)),
+                    peel_ref(self._ro_canon(s->base->type_)),
                 )
 
                 return bt != &null
@@ -2220,7 +2211,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 Expr::ValueCategory::LValue,
             )
 
-            use->type_ = canon_unqual(self._referee(local->type_))
+            use->type_ = canon_unqual(peel_ref(local->type_))
             return use
         }
 

@@ -136,6 +136,7 @@ ffi "c++" import "vector"
 
 import AST::Context::DeclContext::DeclContextKind
 import AST::Context::SymbolTable::OverloadCell
+import AST::DeclFacts::peel_ref
 import AST::Kind::StmtKind::StmtKind
 import AST::LangItems::LangAttrs
 import AST::Node::Base::{
@@ -233,30 +234,13 @@ pub fn null_literal_of(e: *Expr) -> *NullLiteralExpr? {
     return cast<NullLiteralExpr>(x)
 }
 
-/// `t` read as a value: a C++ `T&` / `T&&` is its `T`, cv kept.
-pub fn null_flow_referee(t: *Type?) -> *Type? {
-    if t == &null {
-        return &null
-    }
-
-    if isa<CXXLValueRefType>(t) {
-        return cast<CXXLValueRefType>(t)->referee
-    }
-
-    if isa<CXXRValueRefType>(t) {
-        return cast<CXXRValueRefType>(t)->referee
-    }
-
-    return t
-}
-
 /// `t` is a nullable, read as a value (a C++ `T?&` is its `T?`).
 pub fn null_flow_type_is_nullable(t: *Type?) -> bool {
     if t == &null {
         return false
     }
 
-    var *c? = canon_unqual(null_flow_referee(t))
+    var *c? = canon_unqual(peel_ref(t))
     return c != &null && isa<NullableType>(c)
 }
 
@@ -3932,7 +3916,7 @@ pub class NullnessFlow {
             return &null
         }
 
-        var *x? = null_flow_referee(t)
+        var *x? = peel_ref(t)
         var *c? = canon_unqual(x)
         if c == &null || !isa<NullableType>(c) {
             return &null

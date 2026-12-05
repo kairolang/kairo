@@ -131,10 +131,15 @@ extend EmitIR {
     /// other escape as Kairo does, `\xHH` included (one code unit of a
     /// `U` literal is the code point). `'\{'` and `'\}'` are the two it does
     /// not know (the lexer accepts them with S022W), so those are spelled
-    /// as the brace itself. A literal a macro expansion carries has the
-    /// invocation's range and is borrowed as it is.
+    /// as the brace itself. A literal a macro expansion carries (a body
+    /// token or a literal argument) is read where it was written: its own
+    /// range is the invocation's, whose bytes (`L!`) are no literal. The
+    /// token keeps the invocation's range as its location.
     priv fn _char_lit(self, n: *CharacterLiteralExpr) {
-        var text  = self._cg->ctx->sm->get_text(n->token.range)
+        var text = self._cg->ctx->sm->get_text(
+            self._cg->ctx->written_range(n->token),
+        )
+
         var cxx_v = "U"
         if text.size() == 4
             && text.data()[1] == 0x5c

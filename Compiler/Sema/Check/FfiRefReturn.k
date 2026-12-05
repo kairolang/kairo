@@ -66,6 +66,7 @@ import AST::DeclFacts::{
     decl_generic_params,
     decl_in_cxx_template,
     decl_is_imported,
+    peel_ref,
 }
 import AST::Node::Base::{
     Decl,
@@ -231,15 +232,6 @@ fn ref_param_mode(c: *Type?) -> ParamMode {
 /// a C++ alias of a reference.
 fn is_ref_written(t: *Type?) -> bool {
     return is_ffi_ref_spelled(t) || is_cxx_ref_alias_spelled(t)
-}
-
-/// The written referee of an `ffi::ref` / `ffi::mref` node.
-fn ffi_ref_referee(t: *Type) -> *Type {
-    if isa<CXXLValueRefType>(t) {
-        return cast<CXXLValueRefType>(t)->referee
-    }
-
-    return cast<CXXRValueRefType>(t)->referee
 }
 
 pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
@@ -469,7 +461,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
     priv fn _degrade(self, t: *Type) {
         var *c? = t->canonical
         if is_ffi_ref_spelled(t) {
-            var *r = ffi_ref_referee(t)
+            var *r? = peel_ref(t)
             if r == &null || r->canonical == &null {
                 return
             }

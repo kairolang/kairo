@@ -13,6 +13,23 @@ import glob, json, os, shutil, subprocess, sys, tempfile, time, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lsp_client import Client
 
+
+def find_clangd():
+    """The clangd the bridge checks drive. The staged tree ships no clangd, so
+    it is the first one on PATH."""
+    return shutil.which("clangd")
+
+
+class ClangdClient(Client):
+    """A Client for clangd. A clangd with include-cleaner adds an
+    `unused-includes` diagnostic to a C++ file that includes a .k, which is
+    not about the code under test; diagnostics() drops it so the result does
+    not depend on which clangd is installed."""
+
+    def diagnostics(self, rel):
+        out = Client.diagnostics(self, rel)
+        return None if out is None else [x for x in out if x.get("code") != "unused-includes"]
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 SHAPES = '''import std::io
@@ -2506,7 +2523,7 @@ def bridge(exe, base):
         check("bridge: clang names a.k:6 for add (#line + external names off)", ("%s:6:" % ak) in r.stderr, r.stderr[-800:])
         os.remove(bad)
     check("bridge: clean shutdown", c.stop() == 0)
-    cdx = shutil.which("clangd")
+    cdx = find_clangd()
     if not cdx:
         # Without clangd, what its jump reads: the physical line of add in the
         # header (0-based 5) is its line in the saved a.k.
@@ -2514,7 +2531,7 @@ def bridge(exe, base):
         at3 = next((i for i, l in enumerate(h3) if "add(signed int a" in l), -1)
         check("bridge: (no clangd) add's physical header line is its a.k line", at3 == 5, h3[:8])
         return
-    d = Client(cdx, root)
+    d = ClangdClient(cdx, root)
     d.start()
     d.notify("textDocument/didOpen", {"textDocument": {"uri": d.uri("b.cc"), "languageId": "cpp", "version": 1, "text": BR_B}})
     l, ch = pos(BR_B, "add(", 1)
@@ -2630,9 +2647,9 @@ def bridge_real(exe, base):
         r = run("bad.cc")
         check("bridge real: bundled clang reports only test::hidden (not pub) in bad.cc",
               r.returncode != 0 and r.stderr.count("error:") == 1 and "hidden" in r.stderr, r.stderr[-1500:])
-    cdx = shutil.which("clangd")
+    cdx = find_clangd()
     if cdx:
-        d = Client(cdx, root)
+        d = ClangdClient(cdx, root)
         d.start()
         for n in ("main.cc", "bad.cc", "plain.c"):
             d.notify("textDocument/didOpen", {"textDocument": {"uri": d.uri(n), "languageId": "c" if n.endswith(".c") else "cpp", "version": 1, "text": files[n]}})
@@ -2771,11 +2788,11 @@ def bridge_docs(exe, base):
     check("bridge docs: pair's class doc is on lines 3-5 of the header, the struct on line 6",
           len(P) > 5 and [x.strip() for x in P[2:5]] == [x for x in pl[2:5]] and "struct Pair" in P[5]
           and "#line" not in "".join(P[2:5]), P[:7])
-    cdx = shutil.which("clangd")
+    cdx = find_clangd()
     if not cdx:
         print("note: no clangd on PATH; the hover checks of bridge docs were skipped")
         return
-    d = Client(cdx, root)
+    d = ClangdClient(cdx, root)
     d.start()
     d.notify("textDocument/didOpen", {"textDocument": {"uri": d.uri("use.cc"), "languageId": "cpp", "version": 1, "text": BR_DOC_USE}})
     wait_for(lambda: d.diagnostics("use.cc") is not None, 120, d)
@@ -2853,11 +2870,11 @@ def bridge_layout(exe, base):
     check("bridge layout: each variant on its .k line, its doc above it",
           len(H) > 10 and H[line_of("Red")].strip().startswith("Red") and H[line_of("Green")].strip().startswith("Green")
           and H[line_of("/// The green one.")].strip() == "/// The green one.", H[5:12])
-    cdx = shutil.which("clangd")
+    cdx = find_clangd()
     if not cdx:
         print("note: no clangd on PATH; the clangd checks of bridge layout were skipped")
         return
-    d = Client(cdx, root)
+    d = ClangdClient(cdx, root)
     d.start()
     d.notify("textDocument/didOpen", {"textDocument": {"uri": d.uri("use.cc"), "languageId": "cpp", "version": 1, "text": BR_LAY_USE}})
     wait_for(lambda: d.diagnostics("use.cc") is not None, 120, d)
@@ -2926,13 +2943,13 @@ def bridge_bodies(exe, base):
     c.pump(1)
     c.stop()
     check("bridge bodies: the header is mapped", ok, os.listdir(cache) if os.path.isdir(cache) else root)
-    cdx = shutil.which("clangd")
+    cdx = find_clangd()
     if not cdx:
         print("note: no clangd on PATH; the clangd checks of bridge bodies were skipped")
         return
     kl = BR_BOD_K.split("\n")
     line_of = lambda s: next(i for i, x in enumerate(kl) if x.strip().startswith(s))
-    d = Client(cdx, root)
+    d = ClangdClient(cdx, root)
     d.start()
     d.notify("textDocument/didOpen", {"textDocument": {"uri": d.uri("use.cc"), "languageId": "cpp", "version": 1, "text": BR_BOD_USE}})
     wait_for(lambda: d.diagnostics("use.cc") is not None, 120, d)
@@ -3116,11 +3133,11 @@ def bridge_through(exe, base):
         c.pump(0.1)
     c.stop()
     check("bridge through: a restart never drops an includer from the .clangd", not lost and listed() == before, (lost, listed()))
-    cdx = shutil.which("clangd")
+    cdx = find_clangd()
     if not cdx:
         print("note: no clangd on PATH; the clangd checks of bridge through were skipped")
         return
-    d = Client(cdx, root)
+    d = ClangdClient(cdx, root)
     d.start()
     for n in ("a.cc", "d.c"):
         d.notify("textDocument/didOpen", {"textDocument": {"uri": d.uri(n), "languageId": "c" if n.endswith(".c") else "cpp", "version": 1, "text": files[n]}})

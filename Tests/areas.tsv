@@ -2909,6 +2909,7 @@ preprocessor/macro_args_span_lines.k	pp.macros	parse.expr
 preprocessor/macro_block_scope.k	pp.macros	eval.if
 preprocessor/macro_block_scope_cycle/main.k	pp.macros	mod.import-forms
 preprocessor/macro_body_tokens.k	pp.macros	ops.semantics,expr.literals
+preprocessor/macro_char_literal_run.k	pp.macros	expr.literals,cg.core
 preprocessor/macro_eval_block_transparent.k	pp.macros	eval.if
 preprocessor/macro_ffi_block_transparent.k	pp.macros	ffi.declarations
 preprocessor/macro_ident_import.k	pp.macros	mod.import-forms
@@ -4083,6 +4084,7 @@ sema/move_check/borrow_and_move_distinct_places_run.k	move.check	expr.calls
 sema/move_check/closure_move_capture_copy.k	move.copy	closures,move.check
 sema/move_check/coalesce_move_only.k	move.check	null.operators,move.copy
 sema/move_check/coalesce_move_only_refused.k	move.copy	null.operators,move.check
+sema/move_check/coalesce_right_operand_paths.k	move.check	null.operators,move.copy
 sema/move_check/const_param_container_no_move.k	move.copy	params.modes,lib.vector
 sema/move_check/const_to_move_param.k	move.check	params.modes
 sema/move_check/conversion_keeps_source.k	move.check	conv.user

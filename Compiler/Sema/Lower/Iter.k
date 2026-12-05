@@ -101,6 +101,7 @@ ffi "c++" import "vector"
 
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::DeclName
+import AST::DeclFacts::peel_ref
 import AST::Kind::StmtKind::to_string
 import AST::Kind::TypeKind::to_string
 import AST::LangItems::{
@@ -1051,7 +1052,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             // C++ picks a member overload by the object's own cv, so the
             // call goes through a pointer to const.
             var *opf? = dyn_cast_if_present<FunctionDecl>(n->iter_op)
-            if opf != &null && opf->is_const() && !canon_has_const(self._referee(recv->type_)) {
+            if opf != &null && opf->is_const() && !canon_has_const(peel_ref(recv->type_)) {
                 var *ct? = self.sc->types->qualified(
                     canon_unqual(self.tu.as_value(recv->type_)),
                     QUAL_CONST,
@@ -1170,7 +1171,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         var *endv = cast<VariableDecl>(unwrap!(n->cxx_end))
 
         var rng:  *VariableDecl? = null
-        var *obj?                = self._referee(unwrap!(n->iterable)->type_)
+        var *obj?                = peel_ref(unwrap!(n->iterable)->type_)
         if unwrap!(n->iterable)->is_lvalue() {
             var *addr = UnaryOperatorExpr::create(
                 self.ctx,
@@ -1278,19 +1279,6 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         // a hidden friend can only be called unqualified.
         c->via_adl = true
         return c
-    }
-
-    /// A C++ reference names its referee; the range object is the referee.
-    priv fn _referee(self, t: *Type?) -> *Type? {
-        if t != &null && isa<CXXLValueRefType>(t) {
-            return cast<CXXLValueRefType>(t)->referee
-        }
-
-        if t != &null && isa<CXXRValueRefType>(t) {
-            return cast<CXXRValueRefType>(t)->referee
-        }
-
-        return t
     }
 
     /// # the binder
