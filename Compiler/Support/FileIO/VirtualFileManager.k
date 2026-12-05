@@ -85,11 +85,17 @@ pub class VirtualFileManager {
     /// Identity outlives artifacts: releasing a file's tokens or AST must not
     /// change what fid its path resolves to. Only evict() removes an entry.
     ///
-    /// TODO: key on (dev, inode) rather than the path string, so a symlink and
-    ///       its target do not map to two fids over the same bytes. Needs stat
-    ///       plumbing through Path; the path key is correct for every case the
-    ///       compiler hits today because callers canonicalize first.
-    priv var _by_path:       llvm::StringMap<u32> ///< absolute path -> fid; probed with the path's bytes, never iterated
+    /// Keyed on the spelling, so file_count() is the fid count. A second
+    /// spelling of one file (a symlink, a symlinked directory on the way)
+    /// finds its fid through _by_real instead.
+    priv var _by_path: llvm::StringMap<u32> ///< absolute path -> fid; probed with the path's bytes, never iterated
+
+    /// real path -> fid, for a file first registered under a spelling with a
+    /// symlink in it. Without it the entry `lib/builtin/module.k` (lib a
+    /// symlink) and the builtin root's real `module.k` are two files: the
+    /// library loads twice (S040E on every macro), and a class reached both
+    /// ways is two types. Never iterated, never counted.
+    priv var _by_real:       llvm::StringMap<u32>
     priv var _staged:        llvm::StringMap<u32> ///< absolute path -> slot of a staged buffer (stage_overlay)
     priv var _staged_data:   [kairo::std::ConstPtr<u8>]
     priv var _staged_size:   [u64]
@@ -119,6 +125,10 @@ pub class VirtualFileManager {
         pub var size:        usize            ///< segment size in bytes.
         pub var buffer:      MappedFileBuffer ///< mapped region buffer.
         pub var global_base: usize            ///< cumulative offset in the global source space
+
+        /// The _by_real key this segment holds, or empty: evict() must drop
+        /// it with the segment, and the file may be gone by then.
+        pub var real_key: string = ""
 
         /// The mapping this segment views. OWNED: a segment is the lifetime
         /// of its mapping, so evict() and invalidate() can replace or drop one
@@ -269,6 +279,7 @@ pub class VirtualFileManager {
         self._segments      = std::move(other._segments)
         self._page_table    = other._page_table
         self._by_path       = std::move(other._by_path)
+        self._by_real       = std::move(other._by_real)
         self._staged        = std::move(other._staged)
         self._staged_data   = other._staged_data
         self._staged_size   = other._staged_size
@@ -313,6 +324,12 @@ pub class VirtualFileManager {
         var hit = self._by_path.find(kairo::sref(abs_full))
         if hit != self._by_path.end() {
             return hit->second
+        }
+
+        var real  = Path::real_path_of(abs_full.copy())
+        var known = self._fid_for_real(abs_full, real)
+        if known != u32::MAX {
+            return known
         }
 
         // Past the cache hit: everything below grows _segments.
@@ -361,6 +378,7 @@ pub class VirtualFileManager {
             )
 
             self._by_path[kairo::sref(abs_full)] = ofid
+            self._note_real(oseg, abs_full, real)
             return ofid
         }
 
@@ -422,7 +440,41 @@ pub class VirtualFileManager {
         )
 
         self._by_path[kairo::sref(abs_full)] = seg_fid
+        self._note_real(seg, abs_full, real)
         return seg_fid
+    }
+
+    /// fid of a file registered under another spelling of `abs_full`, or
+    /// u32::MAX. `real` is abs_full with its symlinks resolved (abs_full
+    /// itself when it has none or does not exist).
+    priv fn _fid_for_real(self, const abs_full: string, const real: string) -> u32 {
+        if real != abs_full {
+            var hit = self._by_path.find(kairo::sref(real))
+            if hit != self._by_path.end() {
+                return hit->second
+            }
+        }
+
+        // Checked even when abs_full is already real: the file may have
+        // been registered first through a symlink.
+        var rh = self._by_real.find(kairo::sref(real))
+        if rh != self._by_real.end() {
+            return rh->second
+        }
+
+        return u32::MAX
+    }
+
+    /// Records `seg` under its real path when it was registered under
+    /// another spelling, so _fid_for_real finds it from either side.
+    priv fn _note_real(self,
+                       seg:            unsafe *Self::Segment,
+                       const abs_full: string,
+                       const real:     string) {
+        if real != abs_full {
+            self._by_real[kairo::sref(real)] = seg->fid
+            seg->real_key                    = real.copy()
+        }
     }
 
     /// the bytes register_file gives `path` when it is first
@@ -779,6 +831,7 @@ pub class VirtualFileManager {
         self._next_fid = 0
         self._page_table.clear()
         self._by_path.clear()
+        self._by_real.clear()
         self._global_offset = 0
     }
 
@@ -790,7 +843,10 @@ pub class VirtualFileManager {
         var abs_full = Path(path.full_path()).full_path()
         var hit      = self._by_path.find(kairo::sref(abs_full))
         if hit == self._by_path.end() {
-            return u32::MAX
+            return self._fid_for_real(
+                abs_full,
+                Path::real_path_of(abs_full.copy()),
+            )
         }
 
         return hit->second
@@ -1037,6 +1093,9 @@ pub class VirtualFileManager {
 
         self._unmap_pages(seg->global_base, seg->reserved)
         self._by_path.erase(kairo::sref(seg->path.full_path()))
+        if !seg->real_key.is_empty() {
+            self._by_real.erase(kairo::sref(seg->real_key))
+        }
 
         if seg != &null {
             @destroy unsafe (seg as *Segment)

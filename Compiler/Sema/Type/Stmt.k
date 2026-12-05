@@ -193,6 +193,9 @@ pub class TyperFrame {
     pub var inferred:         *Type?         = null  ///< join of `return e` seen so far.
     pub var saw_return_value: bool           = false
     pub var saw_bare_return:  bool           = false
+    /// An inferring frame's `return e` whose value is reported: the join is
+    /// unknown, so the closure is poisoned rather than inferred void.
+    pub var return_reported: bool = false
     /// `-> yield T`: `declared` is the canonical, which carries cv only and
     /// drops the qualifier, so the frame keeps it here.
     pub var is_generator: bool = false
@@ -1984,6 +1987,10 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // inferring
         if t == &null {
             self.dyn()->reject_non_value(unwrap!(n->value))
+            if unwrap!(n->value)->is_poisoned() {
+                unwrap!(fr)->return_reported = true
+            }
+
             return n
         }
 

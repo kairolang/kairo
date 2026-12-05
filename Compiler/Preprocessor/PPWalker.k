@@ -185,8 +185,16 @@ class ArgSplitter {
     }
 
     /// Every argument fed, the run after the last top-level comma included;
-    /// the caller owns the buffers.
-    fn finish(self) -> [*TokenBuffer<512>] {
+    /// the caller owns the buffers. `trailing_comma`: the written arguments
+    /// end in `,` (`m!(1, 2,)`), so an empty run after it is no argument.
+    /// Told by the caller from the raw tokens: after expansion `x, rest!(a)`
+    /// also ends in a comma, and that empty run IS an argument.
+    fn finish(self, trailing_comma: bool) -> [*TokenBuffer<512>] {
+        if trailing_comma && self.current->size() == 0 && self.args.size() > 0 {
+            @destroy self.current
+            return self.args
+        }
+
         self.args.push(self.current)
         return self.args
     }
@@ -3748,7 +3756,7 @@ pub class PPWalker {
             split.feed(invoke->arg_toks[i])
         }
 
-        return split.finish()
+        return split.finish(self._ends_in_comma(invoke))
     }
 
     /// Builtin argument pre-expansion policy (documented-asymmetric, C model):
@@ -3821,7 +3829,15 @@ pub class PPWalker {
             @destroy run
         }
 
-        return split.finish()
+        return split.finish(self._ends_in_comma(invoke))
+    }
+
+    /// the written arguments end in a `,`: arg_toks holds no top-level
+    /// newline and never the closing `)`, so the last token is the comma
+    /// of `m!(1, 2,)` when there is one.
+    priv fn _ends_in_comma(self, invoke: *Self::InvocationInfo) -> bool {
+        var n = invoke->arg_toks.size()
+        return n > 0 && self._unwrapped_kind(invoke->arg_toks[n - 1]) == TokenKind::OpComma
     }
 
     /// The kind `t` had before _wrap_origin wrapped it: its own kind for an

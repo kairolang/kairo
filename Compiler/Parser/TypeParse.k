@@ -379,12 +379,16 @@ pub class <T: type> TypeParse {
         }
 
         // secondary pass
-        // a pointee's suffixes belong to the pointer it is the pointee of
-        if !pointee
+        // a pointee's suffixes belong to the pointer it is the pointee of.
+        // none while a `>>` owes the list around us its `>`: that list is
+        // closed too, so the suffix is the outer type's (`A<B<i32>>?` is a
+        // nullable `A`, never `A<B<i32>?>`)
+        var takes_suffix = !pointee && !self.owes_close()
+        if takes_suffix
             && (self.dyn()->check(TokenKind::OpQuestion)
                 || self.dyn()->check(TokenKind::OpQuestionQuestion)) {
             ty = self._parse_nullable_type(ty)
-        } else if !pointee && self.dyn()->check(TokenKind::OpEllipsis) {
+        } else if takes_suffix && self.dyn()->check(TokenKind::OpEllipsis) {
             ty = self._parse_pack_expansion_type(ty)
         }
 

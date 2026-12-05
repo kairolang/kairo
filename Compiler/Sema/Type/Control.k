@@ -1257,8 +1257,21 @@ pub class <T: type> ControlTyping {
             inferred = self.dyn()->frame_inferred_return()
         }
 
+        var fr             = self.dyn()->cur_frame()
+        var value_reported = fr != &null && unwrap!(fr)->return_reported
         self.dyn()->pop_frame()
         if !ok {
+            return &null
+        }
+
+        // the body's error is out; a void return here would cascade at
+        // every call (SC047E on `var r = c()`).
+        if self.dyn()->inferred_return_failed(
+            declared,
+            n->body_expr,
+            value_reported,
+        ) {
+            self.dyn()->poison_only(n)
             return &null
         }
 

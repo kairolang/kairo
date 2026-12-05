@@ -2728,6 +2728,7 @@ parser/grammar/fn_named_self.k	parse.decl	resolve.names
 parser/grammar/fn_partial_specialization_rejected.k	parse.decl	generics.specialization
 parser/grammar/fn_primitive_name.k	parse.decl	types.primitives,resolve.names
 parser/grammar/fn_specialization_cxx_parity.k	generics.specialization	cxx.templates,parse.decl
+parser/grammar/generic_shift_close_suffix.k	parse.types	null.operators
 parser/grammar/generic_value_param.k	parse.decl	eval.constants
 parser/grammar/if_expr_multiline_branch.k	parse.expr.control	parse.expr
 parser/grammar/if_expr_multiline_rejects_two.k	parse.expr.control	diag.rendering
@@ -2929,6 +2930,7 @@ preprocessor/macro_int_literal_import.k	pp.macros	expr.literals,mod.import-forms
 preprocessor/macro_payload_import.k	pp.macros	strings.literals,lex.literals
 preprocessor/macro_reexport.k	pp.macros	mod.import-forms
 preprocessor/macro_self_argument.k	pp.macros	resolve.names
+preprocessor/macro_trailing_comma.k	pp.macros	parse.expr
 preprocessor/macro_wildcard_collision.k	pp.macros	mod.import-forms
 preprocessor/module_leaf_intern_race.k	mod.paths	pp.macros,parse.expr
 preprocessor/nested_macro_terminator.k	pp.macros	parse.stmt
@@ -4554,3 +4556,5 @@ sema/check/slice_pushed_by_callee.k	lib.slice	generators,lib.vector,lib.map-set
 codegen/generics/deduce_literal_follows_typed_arg_run.k	expr.overloads	expr.literals
 codegen/generics/deduce_literal_follows_typed_arg_reject.k	expr.overloads	expr.literals
 codegen/packs/forward_range_literal_param_run.k	packs	expr.literals,expr.overloads
+sema/expr_typer/closure_errored_return_poisoned.k	closures	sema.core,expr.calls
+sema/imports/module_symlink_one_file.k	mod.paths	source.locations,mod.prelude

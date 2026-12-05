@@ -2504,8 +2504,7 @@ pub class ExprTyper
                 || (v->init != &null && unwrap!(v->init)->is_poisoned())
         } else if isa<FunctionDecl>(decl) {
             var *f = cast<FunctionDecl>(decl)
-            failed = failed
-                || (f->return_type == &null && f->body_expr != &null && unwrap!(f->body_expr)->is_poisoned())
+            failed = failed || self.inferred_return_failed(f->return_type, f->body_expr, false)
         }
 
         if failed {
@@ -2515,6 +2514,17 @@ pub class ExprTyper
         }
 
         return failed
+    }
+
+    /// An inferred return type failed: none is written (`written` null) and
+    /// what it is inferred from is reported, the expression body or a
+    /// returned value of a closure's block (`value_reported`). The error is
+    /// already out; the fn's or closure's uses are poisoned, never void.
+    fn inferred_return_failed(self,
+                              written:        *Type?,
+                              body_expr:      *Expr?,
+                              value_reported: bool) -> bool {
+        return written == &null && (value_reported || (body_expr != &null && unwrap!(body_expr)->is_poisoned()))
     }
 
     /// Lift a child's poison / unknown onto `e`. True when `e` cannot be typed.
