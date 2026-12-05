@@ -183,7 +183,9 @@ else:
     die(f"unsupported host '{HOST}'")
 
 LINK_JOBS = int(getenv("LINK_JOBS", str(_default_link)))
-OUT_LIB   = BUILD_DIR / TRIPLE / MODE / "lib"
+# build.py names the lib dir of the tree it is building (its --out) on macOS, where the
+# staged LLVM is shared dylibs and a compiler linked to them is bound to this exact copy.
+OUT_LIB   = Path(getenv("KBLD_OUT_LIB", str(BUILD_DIR / TRIPLE / MODE / "lib")))
 
 COMMON_ARGS = [
     "-DCMAKE_BUILD_TYPE=Release",
@@ -486,7 +488,19 @@ def fix_macho(f: Path) -> None:
     capture(["codesign", "--force", "--sign", "-", str(f)])
 
 
+def refuse_seed_tree() -> None:
+    """A release compiler on macOS loads the dylibs beside it (<tree>/lib), so replacing
+    them under the compiler doing the build breaks it at the next load. The compiler in
+    use is KBLD_SEED (build.py's --kairo) or KAIRO_SEED."""
+    for var in ("KBLD_SEED", "KAIRO_SEED"):
+        seed = os.environ.get(var)
+        if seed and Path(os.path.realpath(seed)).parent.parent == Path(os.path.realpath(OUT_LIB)).parent:
+            die(f"{OUT_LIB} belongs to the compiler in use ({seed}); staging LLVM's dylibs there would\n"
+                "break it. build into another tree (build.py --out <dir>) or use another seed (--kairo).")
+
+
 def stage_darwin() -> None:
+    refuse_seed_tree()
     shipped = stage_posix(["libLLVM*.dylib", "libclang*.dylib", "liblld*.dylib"])
     llvm_lib = (LLVM_BUILD / "lib").resolve()
     real = [OUT_LIB / n for n in sorted(shipped) if not (OUT_LIB / n).is_symlink()]
@@ -553,7 +567,8 @@ def stage_darwin() -> None:
         m = otool_minos(f)
         if m and vtuple(m) > tgt:
             log(f"warning: bundled {f.name} requires macOS {m} > deployment target {MACOS_MIN}; "
-                f"effective minimum is {m}")
+                f"effective minimum is {m}: a tree built from this LLVM runs only on macOS {m} or newer "
+                "(Homebrew's libc++ is built for the host OS)")
 
     if bundled:
         log("bundled: " + ", ".join(p.name for p in bundled))

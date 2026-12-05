@@ -1,14 +1,14 @@
 // The negative of init_field_raw_order_run.k. An initializer whose fields
 // cannot run as written in any value built whole (a field that can be
 // neither copied nor moved, and a field written after it but declared
-// before it) is built field by field only where its storage is a local's
-// own. Everywhere else it has no storage of its own to be built in, and
-// is refused: an argument, a returned value, a temporary, an element of
-// an array local, a value that converts on its way into the local, a
-// `for` header's variable, a global, a field's default. So is one whose
-// record has a base, a variant's payload, and a local of a constant
-// evaluation or of a constructor. The note says a local would do only
-// where one would.
+// before it) is built field by field only in storage of its own: a
+// local's, an array local's, a `for` variable's, or a borrowed
+// temporary's (init_field_raw_order_temp_run.k). Everywhere else it is
+// refused: a returned value, a value that converts on its way into the
+// local, a global, a field's default. So is one whose record has a base,
+// a variant's payload, and a local of a constant evaluation or of a
+// constructor. The note says a local would do only where one would. The
+// argument, temporary, array and `for` cases stay to show none is refused.
 
 import std::io::println
 
@@ -116,6 +116,13 @@ fn main() -> i32 {
 // GONE-NOT: CL001E
 // The local of argument_in_local is built as written: only its argument is refused.
 // GONE-NOT: init_field_raw_order_reject.k:77:65: error
+// A `const` argument, a temporary a field is read from, an array local, a
+// `for` variable and an argument inside a local are built as written.
+// GONE-NOT: init_field_raw_order_reject.k:48:{{[0-9]+}}: error
+// GONE-NOT: init_field_raw_order_reject.k:56:{{[0-9]+}}: error
+// GONE-NOT: init_field_raw_order_reject.k:60:{{[0-9]+}}: error
+// GONE-NOT: init_field_raw_order_reject.k:71:{{[0-9]+}}: error
+// GONE-NOT: init_field_raw_order_reject.k:77:{{[0-9]+}}: error
 //
 // A field's default and a global.
 // CHECK: init_field_raw_order_reject.k:41:49: error [SC001E]: this field cannot run in the order written
@@ -123,20 +130,10 @@ fn main() -> i32 {
 // CHECK: init_field_raw_order_reject.k:43:32: error [SC001E]: this field cannot run in the order written
 // CHECK: init_field_raw_order_reject.k:43:21: note [SC001N]: written before it, but declared after it
 // A value with no storage of its own; a local of the same value has it.
-// CHECK: init_field_raw_order_reject.k:48:35: error [SC001E]: this field cannot run in the order written
-// CHECK: init_field_raw_order_reject.k:48:24: note [SC001N]: written before it, but declared after it; write the fields in declaration order, or initialize a local with this value: a local is built in the order written
 // CHECK: init_field_raw_order_reject.k:52:30: error [SC001E]: this field cannot run in the order written
-// CHECK: init_field_raw_order_reject.k:52:19: note [SC001N]: {{.*}}or initialize a local with this value
-// CHECK: init_field_raw_order_reject.k:56:30: error [SC001E]: this field cannot run in the order written
-// CHECK: init_field_raw_order_reject.k:56:19: note [SC001N]: {{.*}}or initialize a local with this value
-// CHECK: init_field_raw_order_reject.k:60:43: error [SC001E]: this field cannot run in the order written
-// CHECK: init_field_raw_order_reject.k:60:32: note [SC001N]: {{.*}}or initialize a local with this value
+// CHECK: init_field_raw_order_reject.k:52:19: note [SC001N]: written before it, but declared after it; write the fields in declaration order, or initialize a local with this value: a local is built in the order written
 // CHECK: init_field_raw_order_reject.k:65:38: error [SC001E]: this field cannot run in the order written
 // CHECK: init_field_raw_order_reject.k:65:27: note [SC001N]: {{.*}}or initialize a local with this value
-// CHECK: init_field_raw_order_reject.k:71:35: error [SC001E]: this field cannot run in the order written
-// CHECK: init_field_raw_order_reject.k:71:24: note [SC001N]: {{.*}}or initialize a local with this value
-// CHECK: init_field_raw_order_reject.k:77:50: error [SC001E]: this field cannot run in the order written
-// CHECK: init_field_raw_order_reject.k:77:39: note [SC001N]: {{.*}}or initialize a local with this value
 // A record with a base, a variant's payload, a constant evaluation and a
 // constructor's local: no local of the value is built field by field.
 // CHECK: init_field_raw_order_reject.k:82:34: error [SC001E]: this field cannot run in the order written

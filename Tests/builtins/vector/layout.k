@@ -3,8 +3,8 @@
 // Checked at compile time on 64- and 32-bit targets (armv7 is the 32-bit one:
 // i686 stops earlier, on the known `u64?` size assertion): each check is an eval
 // constant that divides by zero when the layout is wrong, so a layout change
-// fails the build. (A `compile_error!` under `eval if` cannot be used for
-// this: the macro is expanded whichever way the branch goes.)
+// fails the build. (A `compile_error!` under `eval if` fires only in the kept
+// branch, so the eval constant is what checks every element type.)
 
 import self::inputs::elems::*
 
