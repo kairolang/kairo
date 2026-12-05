@@ -169,6 +169,14 @@ jobs:
       run:
         shell: bash
     steps:
+      # The tree is LF (.gitattributes names the CRLF files). The Windows
+      # image sets core.autocrlf=true, which checks every text file out as
+      # CRLF, so golden files (formatter/expected) no longer match tool
+      # output byte for byte. Set before the first checkout.
+      - name: Check out text as committed
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
