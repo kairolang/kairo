@@ -1,7 +1,7 @@
 /* --- The Kairo Project ------------------------------- Lib/std/write.h --- *
  *
- *   write(2) for std/io.k. Stage 1 has no eval if yet, so an ffi import
- *   cannot be chosen per target; the C preprocessor chooses here instead.
+ *   write(2) for std/io.k. An ffi import names one header, so the C
+ *   preprocessor picks the per-target header here.
  *   On Windows write comes from the UCRT's <io.h> (via oldnames.lib, which
  *   every windows-msvc sysroot links) and takes an unsigned int count;
  *   io.k's caller casts to u32 for that reason.

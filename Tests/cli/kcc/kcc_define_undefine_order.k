@@ -11,8 +11,12 @@
 // RUN: %kcc -E -P -DKAIRO_ORDER_X -UKAIRO_ORDER_X %S/inputs/macro_order.c | %FileCheck %s --check-prefix=UNDEF
 // RUN: %bundled_clang -E -P -DKAIRO_ORDER_X -UKAIRO_ORDER_X %S/inputs/macro_order.c | %FileCheck %s --check-prefix=UNDEF
 // UNDEF: order_undefined
-// RUN: %kcc -E -P -DKAIRO_ORDER_X=1 -DKAIRO_ORDER_X=2 %S/inputs/macro_order.c 2>&1 | %FileCheck %s --check-prefixes=VAL,KCC-WARN
-// RUN: %bundled_clang -E -P -DKAIRO_ORDER_X=1 -DKAIRO_ORDER_X=2 %S/inputs/macro_order.c 2>&1 | %FileCheck %s --check-prefixes=VAL,CLANG-WARN
+// The value goes to stdout and the warning to stderr; the two tools
+// interleave them differently, so each stream is checked on its own.
+// RUN: %kcc -E -P -DKAIRO_ORDER_X=1 -DKAIRO_ORDER_X=2 %S/inputs/macro_order.c 2>%t.kcc.err | %FileCheck %s --check-prefix=VAL
+// RUN: %FileCheck %s --check-prefix=KCC-WARN < %t.kcc.err
+// RUN: %bundled_clang -E -P -DKAIRO_ORDER_X=1 -DKAIRO_ORDER_X=2 %S/inputs/macro_order.c 2>%t.clang.err | %FileCheck %s --check-prefix=VAL
+// RUN: %FileCheck %s --check-prefix=CLANG-WARN < %t.clang.err
 // KCC-WARN: warning [C562W]: <command line>:2:9: 'KAIRO_ORDER_X' macro redefined
 // CLANG-WARN: <command line>:2:9: warning: 'KAIRO_ORDER_X' macro redefined [-Wmacro-redefined]
 // VAL: order_defined 2

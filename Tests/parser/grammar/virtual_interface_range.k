@@ -1,4 +1,4 @@
-// RUN: { %kairo --type-check-only %s || true; } | %FileCheck %s
+// RUN: { %kairo --type-check-only %s 2>&1 || true; } | %FileCheck %s
 //
 // A declaration's range starts at its first modifier, as a class's does:
 // a `virtual interface` with no name is reported at the `virtual`, column 1,

@@ -9,14 +9,14 @@ class Ctx { var x: i32 }
 class Base {
     virtual fn safe(self, c: unsafe *Ctx) -> i32 { return 1 }
     virtual fn kw(self, c: unsafe *Ctx) -> i32 { return 1 }
-    virtual fn null(self, c: *Ctx) -> i32 { return 1 }
+    virtual fn maybe(self, c: *Ctx) -> i32 { return 1 }
     virtual fn op finally(self) { }
 }
 
 class D derives Base {
     fn safe(self, c: *Ctx) -> i32 { return 2 }
     override fn kw(self, c: *Ctx) -> i32 { return 3 }
-    fn null(self, c: *Ctx?) -> i32 { return 4 }
+    fn maybe(self, c: *Ctx?) -> i32 { return 4 }
 }
 
 fn main() -> i32 {
@@ -25,7 +25,7 @@ fn main() -> i32 {
     var b: *Base = &d
     if b->safe(unsafe &c) != 2 { return 1 }
     if b->kw(unsafe &c) != 3 { return 2 }
-    if b->null(&c) != 1 { return 3 }
+    if b->maybe(&c) != 1 { return 3 }
     return 0
 }
 

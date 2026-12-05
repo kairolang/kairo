@@ -1,8 +1,8 @@
 /* --- The Kairo Project --------------------------------- Lib/std/env.h --- *
  *
- *   The host side of std/env.k. Stage 1 has no eval if yet, so a per-OS
- *   query cannot be chosen in Kairo; the C preprocessor chooses here, the
- *   way write.h chooses write(2)'s header.
+ *   The host side of std/env.k. The per-OS query differs in header and
+ *   signature, and an ffi import names one header, so the C preprocessor
+ *   chooses here, the way write.h chooses write(2)'s header.
  *
  *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
  *   Copyright (c) 2026 Dhruvan Kartik

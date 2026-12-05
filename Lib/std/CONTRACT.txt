@@ -57,11 +57,11 @@ What every file in std may assume, may not do, and must ship with. Every file in
 4. FFI
 ------
 
-  - All host contact goes through std/sys/: one file per host surface (std/sys/libc.k, std/sys/posix.k), each a plain ffi "c" import plus thin unsafe wrappers that return Kairo types.
+  - Host contact goes through a C header beside the Kairo file that needs it: io.k ffi-imports write.h, env.k ffi-imports env.h. The header picks the per-OS include with the preprocessor and exposes the plain C functions the module calls.
 
-  - Nothing outside std/sys/ names a C function. If a module needs write(2), it calls sys::write, which is the only place that knows the signature.
+  - Only that module names the C functions of its header; callers use the module's Kairo API.
 
-  - No C++ headers. The C surface is what Stage 1 supports.
+  - No C++ headers. The C surface is what ffi "c" imports.
 
 
 5. TESTS

@@ -4017,6 +4017,7 @@ sema/imports/wide_float_user.k	mod.prelude	lib.num
 sema/imports/wildcard_collision_at_use.k	mod.import-forms	resolve.names
 sema/imports/wildcard_collision_named_wins.k	mod.import-forms	pp.macros,resolve.names
 sema/imports/wildcard_collision_unused.k	mod.import-forms	resolve.names
+sema/imports/two_route_wildcard/block_miss.k	mod.import-forms	resolve.names
 sema/imports/two_route_wildcard/block_reject.k	mod.import-forms	resolve.visibility,resolve.names
 sema/imports/two_route_wildcard/block_run.k	mod.import-forms	resolve.names
 sema/imports/two_route_wildcard/distinct.k	mod.import-forms	resolve.names

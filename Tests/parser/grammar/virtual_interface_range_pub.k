@@ -1,4 +1,4 @@
-// RUN: { %kairo --type-check-only %s || true; } | %FileCheck %s
+// RUN: { %kairo --type-check-only %s 2>&1 || true; } | %FileCheck %s
 //
 // With a visibility keyword in front, the range of a `virtual interface`
 // still starts at its own modifier: `virtual`, column 5 here.
