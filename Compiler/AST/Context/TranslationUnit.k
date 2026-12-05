@@ -524,16 +524,19 @@ pub class TranslationUnit derives DeclContext {
     /// sentinel's text when the preprocessor found the file has no ffi
     /// import and reported the name as an unknown macro.
     pub fn foreign_macro_text(self, idx: u32) -> string {
-        if (idx as usize) >= self.foreign_macro_uses.size() {
+        if self.foreign_macro_poisoned(idx) {
             return sentinel_text(MacroSentinel::Poison as u32)
         }
 
-        var *u = self.foreign_macro_uses.get(idx as usize)
-        if u->state == ForeignMacroState::Poisoned {
-            return sentinel_text(MacroSentinel::Poison as u32)
-        }
+        return f"{self.foreign_macro_uses.get(idx as usize)->name}!"
+    }
 
-        return f"{u->name}!"
+    /// C macro use `idx` has no value: the preprocessor already reported it
+    /// (an unknown macro in a file with no ffi import), so whatever stands in
+    /// for it must stay silent
+    pub fn foreign_macro_poisoned(self, idx: u32) -> bool {
+        return (idx as usize) >= self.foreign_macro_uses.size()
+            || self.foreign_macro_uses.get(idx as usize)->state == ForeignMacroState::Poisoned
     }
 
     pub fn rewind_to_preprocessed(self) {

@@ -32,10 +32,7 @@ import AST::Context::DisambigTable::{
     LookupResult,
 }
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
-import AST::Context::TranslationUnit::{
-    ForeignMacroState,
-    TranslationUnit,
-}
+import AST::Context::TranslationUnit::TranslationUnit
 import AST::LangItems::{
     LangAttrs,
     LangIntrinsics,
@@ -4257,6 +4254,22 @@ pub class <T: type> ExprParse {
     /// value through the slot, so every copy of one use is its own node
     /// sharing the entry. A Poisoned entry is an unknown macro the
     /// preprocessor already reported: consumed, and recovered silently.
+    /// `resolved` is a macro use the preprocessor already reported: the
+    /// poison sentinel, or a C macro use it marked poisoned (`NAME!` with no
+    /// ffi import). Its parse leaves a recovery node and reports nothing.
+    priv fn _is_rejected_macro_use(self, resolved: Token) -> bool {
+        if is_poison_sentinel(resolved.kind, resolved.imm) {
+            return true
+        }
+
+        if resolved.kind != TokenKind::TkForeignMacro {
+            return false
+        }
+
+        var tu: *TranslationUnit? = self.dyn()->ctx->tu
+        return tu == &null || unwrap!(tu)->foreign_macro_poisoned(resolved.imm)
+    }
+
     priv fn _parse_foreign_macro(self, idx: u32, range: SourceRange) -> *Expr {
         self.dyn()->advance() // the marker
         // typed: read through dyn() they are dependent, and unwrap! on a
@@ -4267,9 +4280,7 @@ pub class <T: type> ExprParse {
             return self._error_expr(range)
         }
 
-        var *uses = &unwrap!(tu)->foreign_macro_uses
-        if (idx as usize) >= uses->size()
-            || uses->get(idx as usize)->state == ForeignMacroState::Poisoned {
+        if unwrap!(tu)->foreign_macro_poisoned(idx) {
             return self._error_expr(range)
         }
 
@@ -4425,9 +4436,8 @@ pub class <T: type> ExprParse {
                     )
                 }
 
-                var t        = flat_tokens[k]
-                var resolved = self.dyn()->resolve_deep(&t)
-                if is_poison_sentinel(resolved.kind, resolved.imm) {
+                var t = flat_tokens[k]
+                if self._is_rejected_macro_use(self.dyn()->resolve_deep(&t)) {
                     poisoned = true
                 }
             }

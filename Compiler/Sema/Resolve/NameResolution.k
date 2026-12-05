@@ -2772,11 +2772,15 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// hides a visible local is spelled apart in C++ (VariableDecl::rebind)
     /// whichever statement binds it.
     priv fn _declare_local_var(self, v: *Declarations::VariableDecl) {
+        // a top-level binding is a statement too but no local: its rebind is
+        // _validate_cell's (a file-scope `var _`), never reset here
+        if self.locals.is_empty() {
+            return
+        }
+
         var imm = self._name_imm(v->name)
         v->rebind = self._rebind_of(imm)
-        if !self.locals.is_empty() {
-            self._declare_local(imm, v, v->range)
-        }
+        self._declare_local(imm, v, v->range)
     }
 
     /// Push `d` into the innermost frame under `imm`. A same-frame

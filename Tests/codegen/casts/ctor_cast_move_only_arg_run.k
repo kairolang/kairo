@@ -2,7 +2,9 @@
 // construction `W(x)` (casting.mdx, Conversion Through a Constructor): a
 // move-only `M` moves into the by-value parameter (moves.mdx), from a
 // plain local, from a `M?` proven non-null, and from a `M?` into a `W?`.
-// A copyable source is copied and stays usable.
+// A copyable source is copied and stays usable. `maybe` moves its `M` into
+// the `M?` it returns; "built" marks where the cast's own moves begin. The
+// lifted cast reads its operand once, so it may move it through a temporary.
 
 import std::io
 
@@ -41,6 +43,7 @@ fn main() -> i32 {
     io::println(f"call {wb.v}")
 
     var c: M? = maybe(3)
+    io::println("built 3")
     if !c? {
         return 1
     }
@@ -49,6 +52,7 @@ fn main() -> i32 {
     io::println(f"narrowed {wc.v}")
 
     var d: M? = maybe(4)
+    io::println("built 4")
     var wd = d as W?
     io::println(f"lifted {unwrap!(wd).v}")
 
@@ -67,6 +71,10 @@ fn main() -> i32 {
 // CHECK-NEXT: move 2
 // CHECK-NEXT: call 2
 // CHECK-NEXT: move 3
+// CHECK-NEXT: built 3
+// CHECK-NEXT: move 3
 // CHECK-NEXT: narrowed 3
+// CHECK-NEXT: move 4
+// CHECK-NEXT: built 4
 // CHECK:      lifted 4
 // CHECK-NEXT: copy 50 5

@@ -392,31 +392,51 @@ pub class <T: type> LiteralTyping {
         return self.dyn()->dotted_variant_shape(unwrap!(e), &a)
     }
 
-    /// A list literal in ARGUMENT position is ranked by shape and typed after
-    /// selection, as an untyped scalar literal is (§5): it takes the
-    /// parameter's type. Kept out of literal_shape because is_untyped_literal
-    /// feeds operand unification, which a list has no part in.
+    /// A list, set or map literal in ARGUMENT position is ranked by shape and
+    /// typed after selection, as an untyped scalar literal is (§5): it takes
+    /// the parameter's type, and its elements the parameter's element (key,
+    /// value) types. A map's shapes are its entries' key and value in turn.
+    /// Kept out of literal_shape because is_untyped_literal feeds operand
+    /// unification, which a collection has no part in.
     ///
     /// A literal a parent already typed is not deferred; its type is fixed.
     fn list_literal_shape(self, e_in: *Expr, a: *ArgInfo) -> bool {
-        var e = self.dyn()->tu.strip_parens(e_in)
-        if e == &null || !isa_and_present<ListLiteralExpr>(e) {
+        var e: *Expr? = self.dyn()->tu.strip_parens(e_in)
+        if e == &null || unwrap!(e)->type_ != &null || unwrap!(e)->is_poisoned() {
             return false
         }
 
-        var n = cast_present<ListLiteralExpr>(e)
-        if n->type_ != &null || n->is_poisoned() {
+        var elems: [*Expr]
+        if isa_and_present<ListLiteralExpr>(e) {
+            var *l = cast_present<ListLiteralExpr>(e)
+            a->lit = LitKind::List
+            for var i: usize = 0; i < l->elements.size(); ++i {
+                elems.push(l->elements[i])
+            }
+        } else if isa_and_present<SetLiteralExpr>(e) {
+            var *s = cast_present<SetLiteralExpr>(e)
+            a->lit = LitKind::Set
+            for var i: usize = 0; i < s->elements.size(); ++i {
+                elems.push(s->elements[i])
+            }
+        } else if isa_and_present<MapLiteralExpr>(e) {
+            var *m = cast_present<MapLiteralExpr>(e)
+            a->lit = LitKind::Map
+            for var i: usize = 0; i < m->entries.size(); ++i {
+                var *en = m->entries.get(i)
+                elems.push(en->key)
+                elems.push(en->value)
+            }
+        } else {
             return false
         }
-
-        a->lit = LitKind::List
 
         // The children are collected first and appended in one run: typing an
         // element can itself append (a nested list literal), and the range
         // this ArgInfo names has to be contiguous.
         var kids: [ListShape]
-        for var i: usize = 0; i < n->elements.size(); ++i {
-            var el: ArgInfo = self.dyn()->arg_info(n->elements[i])
+        for var i: usize = 0; i < elems.size(); ++i {
+            var el: ArgInfo = self.dyn()->arg_info(elems[i])
             if el.dependent {
                 a->dependent = true
             }

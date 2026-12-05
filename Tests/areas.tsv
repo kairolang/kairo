@@ -1739,6 +1739,7 @@ codegen/literals/int_suffix_bounds.k	expr.literals	types.primitives,lex.literals
 codegen/literals/int_suffix_typed.k	expr.literals	expr.overloads,cxx.calls
 codegen/literals/int_unsuffixed_spelling.k	lex.literals	expr.literals,types.primitives
 codegen/literals/map_literal.k	expr.literals	lib.map-set,life.init
+codegen/literals/map_literal_argument.k	expr.literals	lib.map-set,expr.calls
 codegen/literals/move_only_tuple_array.k	life.init	expr.literals,move.copy,tuples
 codegen/literals/move_only_vector.k	life.init	lib.vector,expr.literals,move.copy
 codegen/literals/range_literal_argument_run.k	expr.literals	expr.overloads,lib.iter
@@ -3505,6 +3506,7 @@ sema/expr_typer/list_literals.k	expr.literals	expr.calls,arrays
 sema/expr_typer/literal_arith_argument.k	expr.literals	expr.overloads,ops.builtin
 sema/expr_typer/literal_suffix_kinds.k	expr.literals	lex.literals
 sema/expr_typer/literals.k	expr.literals	types.primitives,lex.literals
+sema/expr_typer/map_set_literal_argument.k	expr.literals	expr.overloads,lib.map-set
 sema/expr_typer/method_value_positions.k	sema.core	expr.calls,expr.control,expr.overloads,closures
 sema/expr_typer/named_args.k	expr.calls	expr.default-args
 sema/expr_typer/nested_instance_mismatch.k	resolve.members	generics.instantiation,conv.primitive

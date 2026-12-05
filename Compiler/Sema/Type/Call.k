@@ -3250,7 +3250,8 @@ pub class <T: type> CallTyping {
             // (`sink(args..., 0..3)` at `r: Range<usize>`), it is that
             // range, as at a call resolved here; otherwise it is the range it
             // is with nothing asking. A `Range<i32>` reaching a
-            // `Range<usize>` is no conversion at the instance.
+            // `Range<usize>` is no conversion at the instance. A set or map
+            // literal waited too and is its own default type.
             for var i: usize = 0; i < args.size(); ++i {
                 if args[i].lit == LitKind::Range {
                     var *want? = self._agreed_param_type(
@@ -3265,6 +3266,8 @@ pub class <T: type> CallTyping {
                     }
 
                     self.dyn()->type_of(args[i].expr, want)
+                } else if args[i].lit == LitKind::Set || args[i].lit == LitKind::Map {
+                    self.dyn()->type_of(args[i].expr, &null)
                 }
             }
 

@@ -188,6 +188,17 @@ pub enum LitKind derives u8 {
     /// `a..b` over untyped integer literals: fits the range record of its
     /// form at any integer its bounds fit (LiteralTyping::range_literal_shape).
     Range,
+    Set, ///< `{a, b}`: ranked by shape through ArgInfo::elems, as List is.
+    /// `{k: v}`: ranked by shape through ArgInfo::elems, which hold each
+    /// entry's key and value in turn.
+    Map,
+}
+
+/// `k` is a collection literal's shape (list, set or map): its elements are
+/// ranked against its parameter's element types, and it converts to nothing
+/// else.
+pub fn is_collection_lit(k: LitKind) -> bool {
+    return k == LitKind::List || k == LitKind::Set || k == LitKind::Map
 }
 
 /// LitKind::Range: the bounds a range literal writes, in ArgInfo::lit_bits.
@@ -345,9 +356,9 @@ pub class ArgInfo {
     /// the literal fits. Written by LiteralTyping::literal_shape; empty for
     /// folded literal arithmetic, which then fits every float.
     pub var lit_text: string = ""
-    /// LitKind::List only: the element shapes, as a range in
-    /// OverloadResolution::list_shapes. Written by
-    /// LiteralTyping::list_literal_shape.
+    /// LitKind::List, Set and Map: the element shapes (a map's keys and
+    /// values in turn), as a range in OverloadResolution::list_shapes.
+    /// Written by LiteralTyping::list_literal_shape.
     pub var elems_lo:  usize = 0
     pub var elems_n:   usize = 0
     pub var dependent: bool  = false ///< type unknowable here; poisons nothing.
@@ -2763,9 +2774,9 @@ pub class OverloadResolution {
         for var j: usize = 0; j < order.size(); ++j {
             var *a        = &(*args)[order[j]]
             var t: *Type? = null
-            // A list literal becomes whatever container its parameter asks
-            // for, which C++ only learns from Kairo's lowering: not shown.
-            if a->lit == LitKind::List {
+            // A collection literal becomes whatever container its parameter
+            // asks for, which C++ only learns from Kairo's lowering: not shown.
+            if is_collection_lit(a->lit) {
                 return
             }
 
@@ -4443,6 +4454,10 @@ pub class OverloadResolution {
                        else => ImplicitRank::None
             } case LitKind::List {
                 return self._rank_list(a, pt, cxx)
+            } case LitKind::Set {
+                return self._rank_list(a, pt, cxx)
+            } case LitKind::Map {
+                return self._rank_list(a, pt, cxx)
             } case LitKind::Range {
                 return self._rank_range(a, pt, cxx)
             } case LitKind::Variant {
@@ -4510,10 +4525,49 @@ pub class OverloadResolution {
     /// literal's own type and ranks as the worst element does. Slice and Vector
     /// are Converted, and unordered against each other: with only those two
     /// overloads the call is ambiguous, as in C++.
+    ///
+    /// A set or map literal takes its parameter's set or map type and ranks
+    /// as its worst element (key or value) does: that type is the only one
+    /// it can take. `{}` is a set literal that takes a map type too.
     priv fn _rank_list(self, a: *ArgInfo, pt: *Type?, cxx: bool) -> ImplicitRank {
         var *target? = canon_unqual(self.tu.strip_nullable(pt))
         if target == &null {
             return ImplicitRank::None
+        }
+
+        if a->lit == LitKind::Set || a->lit == LitKind::Map {
+            var ek:    *Type? = null
+            var ev:    *Type? = null
+            var is_map        = self.tu.map_key_value(target, &ek, &ev)
+            if a->lit == LitKind::Set {
+                if a->elems_n == 0 && is_map {
+                    return ImplicitRank::Exact
+                }
+
+                ek = if (self.tu.is_set_like(target)) => (self.tu.container_elem(
+                         target,
+                     ))
+                     else => &null
+            }
+
+            if ek == &null || (a->lit == LitKind::Map && ev == &null) {
+                return ImplicitRank::None
+            }
+
+            var worst = ImplicitRank::Exact
+            for var i: usize = 0; i < a->elems_n; ++i {
+                var *want? = if (a->lit == LitKind::Map && i % 2 == 1) => (ev) else => ek
+                var r      = self._rank_elem(&self.list_shapes[a->elems_lo + i], unwrap!(want), cxx)
+                if r == ImplicitRank::None {
+                    return ImplicitRank::None
+                }
+
+                if r == ImplicitRank::Converted {
+                    worst = ImplicitRank::Converted
+                }
+            }
+
+            return worst
         }
 
         var is_array = false
@@ -4621,9 +4675,9 @@ pub class OverloadResolution {
     /// ranked through its own range; everything else is its literal shape or
     /// its type. `cxx`: the candidate is imported (_rank_float_fit).
     priv fn _rank_elem(self, el: *ListShape, elem: *Type, cxx: bool) -> ImplicitRank {
-        if el->lit == LitKind::List {
+        if is_collection_lit(el->lit) {
             var sub = ArgInfo()
-            sub.lit      = LitKind::List
+            sub.lit      = el->lit
             sub.elems_lo = el->kids_lo
             sub.elems_n  = el->kids_n
             return self._rank_list(&sub, elem, cxx)
@@ -4717,7 +4771,11 @@ pub class OverloadResolution {
             case LitKind::NullPtr {
                 return self.tu.nullptr_t_type()
             } case LitKind::List {
-                return self._list_default(a->elems_lo, a->elems_n, pt)
+                return self._list_default(a->lit, a->elems_lo, a->elems_n, pt)
+            } case LitKind::Set {
+                return self._list_default(a->lit, a->elems_lo, a->elems_n, pt)
+            } case LitKind::Map {
+                return self._list_default(a->lit, a->elems_lo, a->elems_n, pt)
             } case LitKind::Range {
                 return self._range_default(a)
             }
@@ -4731,18 +4789,31 @@ pub class OverloadResolution {
         }
     }
 
-    /// The type a list literal takes when its parameter is dependent: the
-    /// join of its elements' own defaults, in whichever container `pt` asks
+    /// The type a list, set or map literal (`kind`) takes when its
+    /// parameter is dependent: the join of its elements' own defaults (a
+    /// map's keys and values apart), a list in whichever container `pt` asks
     /// for (an array when it asks for nothing).
-    priv fn _list_default(self, lo: usize, n: usize, pt: *Type?) -> *Type? {
-        var *target? = canon_unqual(self.tu.strip_nullable(pt))
-        var ept: *Type? = if (target != &null) => (self.tu.container_elem(target)) else => &null
-        var e: *Type? = null
+    priv fn _list_default(self, kind: LitKind, lo: usize, n: usize, pt: *Type?) -> *Type? {
+        var *target?        = canon_unqual(self.tu.strip_nullable(pt))
+        var ept:     *Type? = null
+        var vpt:     *Type? = null
+        if kind == LitKind::Map {
+            self.tu.map_key_value(target, &ept, &vpt)
+        } else if target != &null {
+            ept = self.tu.container_elem(target)
+        }
+
+        // [0]: the elements, or a map's keys; [1]: a map's values
+        var e: [*Type?]
+        e.push(null)
+        e.push(null)
         for var i: usize = 0; i < n; ++i {
-            var *el        = &self.list_shapes[lo + i]
-            var t:  *Type? = null
-            if el->lit == LitKind::List {
-                t = self._list_default(el->kids_lo, el->kids_n, ept)
+            var slot:  usize  = if (kind == LitKind::Map) => (i % 2) else => 0
+            var *want?        = if (slot == 1) => (vpt) else => ept
+            var *el           = &self.list_shapes[lo + i]
+            var t:     *Type? = null
+            if is_collection_lit(el->lit) {
+                t = self._list_default(el->lit, el->kids_lo, el->kids_n, want)
             } else if el->lit == LitKind::Range {
                 var sub = ArgInfo()
                 sub.lit      = LitKind::Range
@@ -4752,7 +4823,7 @@ pub class OverloadResolution {
                 t            = self._range_default(&sub)
             } else if el->lit != LitKind::None {
                 var sub = el->literal_arg()
-                t = self._literal_default(&sub, ept)
+                t = self._literal_default(&sub, want)
             } else {
                 t = el->ty
             }
@@ -4761,27 +4832,35 @@ pub class OverloadResolution {
                 return &null
             }
 
-            var *j? = unwrap!(self.conv)->join(e, t)
+            var *j? = unwrap!(self.conv)->join(e[slot], t)
             if j == &null {
                 return &null
             }
 
-            e = j
+            e[slot] = j
         }
 
-        if e == &null {
+        if e[0] == &null {
             return &null
         }
 
+        if kind == LitKind::Map {
+            return self.tu.map_of(e[0], e[1])
+        }
+
+        if kind == LitKind::Set {
+            return self.tu.set_of(e[0])
+        }
+
         if target != &null && self.tu.is_vector_like(target) {
-            return self.tu.vector_of(e)
+            return self.tu.vector_of(e[0])
         }
 
         if target != &null && self.tu.is_slice(target) {
-            return self.tu.slice_of(e)
+            return self.tu.slice_of(e[0])
         }
 
-        return self.sc->types->array(e, n as u64)
+        return self.sc->types->array(unwrap!(e[0]), n as u64)
     }
 
     /// # diagnostics
