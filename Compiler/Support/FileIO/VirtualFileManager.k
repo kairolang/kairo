@@ -100,7 +100,7 @@ pub class VirtualFileManager {
     priv var _staged_data:   [kairo::std::ConstPtr<u8>]
     priv var _staged_size:   [u64]
     priv var _diag:          *DiagEngine
-    priv var _global_offset: usize                      = 0
+    priv var _global_offset: u64                        = 0
     priv var _next_fid:      u32                        = 0
 
     /// The phase the _segments invariant above is about, made checkable:
@@ -124,7 +124,7 @@ pub class VirtualFileManager {
         pub var offset:      usize            ///< byte offset within the file.
         pub var size:        usize            ///< segment size in bytes.
         pub var buffer:      MappedFileBuffer ///< mapped region buffer.
-        pub var global_base: usize            ///< cumulative offset in the global source space
+        pub var global_base: u64              ///< cumulative offset in the global source space
 
         /// The _by_real key this segment holds, or empty: evict() must drop
         /// it with the segment, and the file may be gone by then.
@@ -144,7 +144,7 @@ pub class VirtualFileManager {
         /// re-mapped IN PLACE, keeping the same base. Without slack every save
         /// would have to take a fresh range and abandon the old one, and the
         /// 4GB space would drain at one file-length per keystroke.
-        pub var reserved: usize = 0
+        pub var reserved: u64 = 0
 
         /// Bumped on every invalidate. A SourceLocation is a raw offset into
         /// the global space with no room for a tag, so this is what lets a
@@ -344,10 +344,9 @@ pub class VirtualFileManager {
         var ov = self._staged.find(kairo::sref(abs_full))
         if ov != self._staged.end() {
             var k     = ov->second as usize
-            var osize = self._staged_size[k] as usize
-            var ores  = self._reserve_for(osize + 1)
-            var oal   = self._global_offset + 0xFFF & ~(0xFFF as usize)
-            if osize > (U32_MAX as usize) || oal + ores + 1 > (U32_MAX as usize) {
+            var osize = self._staged_size[k] as usize               // stage_overlay stored a usize
+            var ores  = self._reserve_for(self._staged_size[k] + 1)
+            if !self._fits_space(self._staged_size[k], ores) {
                 self._diag->report(
                     DiagID::I102F,
                     f"cannot load '{abs_full}' ({osize}B): total source size would exceed the 4GB address space limit",
@@ -398,11 +397,8 @@ pub class VirtualFileManager {
         }
 
         var total    = parent->bytes().size()
-        var reserved = self._reserve_for(total)
-
-        // projected end of this file in the global space, after alignment
-        var aligned = self._global_offset + 0xFFF & ~(0xFFF as usize)
-        if total > (U32_MAX as usize) || aligned + reserved + 1 > (U32_MAX as usize) {
+        var reserved = self._reserve_for(total as u64)
+        if !self._fits_space(total as u64, reserved) {
             @destroy parent
             self._diag->report(
                 DiagID::I102F,
@@ -525,9 +521,23 @@ pub class VirtualFileManager {
     /// re-map possible on save; the floor covers small files, where a
     /// proportional margin would be a few hundred bytes and every edit would
     /// spill. Cheap: the whole compiler tree is a few MB against a 4GB space.
-    priv fn _reserve_for(self, total: usize) -> usize {
+    ///
+    /// u64 so 1.5x of a file near 4GB cannot wrap a 32-bit usize before
+    /// _fits_space sees it.
+    priv fn _reserve_for(self, total: u64) -> u64 {
         var want = total + (total >> 1) + 64 * 1024
-        return want + 0xFFF & ~(0xFFF as usize)
+        return want + 0xFFF & ~(0xFFF as u64)
+    }
+
+    /// Can a file of `size` bytes, holding `reserved` bytes of global space
+    /// from the next page boundary, get SourceLocations? Every raw location
+    /// is a u32 (base + off + 1), so the reservation's end must stay
+    /// <= U32_MAX. Compared in u64: `U32_MAX as usize` is usize::MAX on a
+    /// 32-bit host, where a usize check could never fail and the sum wraps
+    /// first.
+    priv fn _fits_space(self, size: u64, reserved: u64) -> bool {
+        var aligned = self._global_offset + 0xFFF & ~(0xFFF as u64)
+        return size <= U32_MAX && aligned + reserved + 1 <= U32_MAX
     }
 
     /// registers a virtual (in-memory) file segment.
@@ -565,7 +575,7 @@ pub class VirtualFileManager {
 
         self._align_global_offset()
         seg->global_base = self._global_offset
-        self._global_offset += size + 1
+        self._global_offset += (size as u64) + 1
 
         seg->buffer.attach_raw(unsafe (data as unsafe *u8), size)
         self._segments.push(seg)
@@ -576,7 +586,7 @@ pub class VirtualFileManager {
         self._map_pages(
             (self._segments.size() - 1) as u32,
             seg->global_base,
-            size + 1,
+            (size as u64) + 1,
         )
 
         return seg_fid
@@ -721,9 +731,9 @@ pub class VirtualFileManager {
             )
         }
 
-        var raw = seg->global_base + off + 1
+        var raw = seg->global_base + (off as u64) + 1
 
-        if raw > (U32_MAX as usize) {
+        if raw > U32_MAX {
             kairo::Logger::fatal(
                 kairo::Logger::Stage::Driver,
                 f"VirtualFileManager::get_loc: global source space exceeded 4GB (raw={raw})",
@@ -777,14 +787,14 @@ pub class VirtualFileManager {
         }
 
         var unsafe *seg = self._segments[seg_index as usize]
-        if id > seg->global_base + seg->size { // was >=
+        if (id as u64) > seg->global_base + (seg->size as u64) { // was >=
             // location points into the alignment gap past this segment's end
             return { .fid: usize::MAX, .offset: 0 }
         }
 
         return {
             .fid:    ((seg->fid) as usize),
-            .offset: id - seg->global_base
+            .offset: ((id as u64) - seg->global_base) as usize // <= seg->size
         }
     }
 
@@ -931,7 +941,7 @@ pub class VirtualFileManager {
 
         var total = fresh->bytes().size()
 
-        if total <= seg->reserved {
+        if (total as u64) <= seg->reserved {
             if seg->parent != &null {
                 @destroy unwrap!(seg->parent)
             }
@@ -949,9 +959,8 @@ pub class VirtualFileManager {
         }
 
         // Outgrew its reservation. Take a new range; the old one becomes a hole.
-        var reserved = self._reserve_for(total)
-        var aligned  = self._global_offset + 0xFFF & ~(0xFFF as usize)
-        if total > (U32_MAX as usize) || aligned + reserved + 1 > (U32_MAX as usize) {
+        var reserved = self._reserve_for(total as u64)
+        if !self._fits_space(total as u64, reserved) {
             @destroy fresh
             self._diag->report(
                 DiagID::I102F,
@@ -1021,13 +1030,12 @@ pub class VirtualFileManager {
         // the END position.
         var held = seg->reserved
         if held == 0 {
-            held = seg->size + 1
+            held = (seg->size as u64) + 1
         }
 
-        if seg->reserved == 0 || size + 1 > seg->reserved {
-            var reserved = self._reserve_for(size + 1)
-            var aligned  = self._global_offset + 0xFFF & ~(0xFFF as usize)
-            if size > (U32_MAX as usize) || aligned + reserved + 1 > (U32_MAX as usize) {
+        if seg->reserved == 0 || (size as u64) + 1 > seg->reserved {
+            var reserved = self._reserve_for((size as u64) + 1)
+            if !self._fits_space(size as u64, reserved) {
                 return false
             }
 
@@ -1120,7 +1128,7 @@ pub class VirtualFileManager {
 
     /// rounds _global_offset up to the next 4 KB page boundary.
     priv fn _align_global_offset(self) {
-        self._global_offset = self._global_offset + 0xFFF & ~(0xFFF as usize)
+        self._global_offset = self._global_offset + 0xFFF & ~(0xFFF as u64)
     }
 
     /// maps the pages spanned by [base, base + len) to a segment index.
@@ -1135,13 +1143,13 @@ pub class VirtualFileManager {
     /// segment's pages keep resolving to its old index, so a stale
     /// SourceLocation reads a dead (or reused) segment instead of
     /// failing cleanly.
-    priv fn _unmap_pages(self, base: usize, len: usize) {
+    priv fn _unmap_pages(self, base: u64, len: u64) {
         if len == 0 {
             return
         }
 
-        var first_page = base >> 12
-        var last_page  = base + len >> 12
+        var first_page = (base >> 12) as usize
+        var last_page  = (base + len >> 12) as usize
 
         for p in (first_page)..(last_page + 1) {
             if p < self._page_table.size() {
@@ -1150,13 +1158,17 @@ pub class VirtualFileManager {
         }
     }
 
-    priv fn _map_pages(self, seg_index: u32, base: usize, len: usize) {
+    /// Page numbers narrow to usize exactly: the table already covers every
+    /// page mapped before, and one segment moves the end by < 2^21 pages, so
+    /// page 2^32 needs a ~2^32-entry table first, which a 32-bit address
+    /// space cannot hold.
+    priv fn _map_pages(self, seg_index: u32, base: u64, len: u64) {
         if len == 0 {
             return
         }
 
-        var first_page = base >> 12
-        var last_page  = base + len >> 12
+        var first_page = (base >> 12) as usize
+        var last_page  = (base + len >> 12) as usize
 
         while self._page_table.size() <= last_page {
             self._page_table.push(u32::MAX)

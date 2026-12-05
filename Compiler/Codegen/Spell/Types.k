@@ -136,7 +136,7 @@ extend Speller {
         var *a = cast<FixedArrayType>(unwrap!(c))
         var e  = self.value_init(a->element, subst, scope)
         var s  = "{"
-        for var i: usize = 0; i < a->size_bits; ++i {
+        for var i: u64 = 0; i < a->size_bits; ++i {
             if i > 0 {
                 s += ", "
             }

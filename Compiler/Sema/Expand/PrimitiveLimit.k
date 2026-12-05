@@ -288,9 +288,9 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
         var storage: usize = 0
         var *bt?           = self.sc->builtin(b)
         if bt != &null {
-            storage = bt->size_bits
+            storage = bt->size_bits as usize // a builtin's width, <= 128
             if b == BuiltinKind::USize || b == BuiltinKind::ISize {
-                width = bt->size_bits
+                width = storage
             }
         }
 

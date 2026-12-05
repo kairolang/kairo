@@ -827,7 +827,7 @@ extend EmitIR {
                 // An array is written once (CtorInitCheck), and its slot has
                 // no `put`: an array has no `=`. A first write (ci_init)
                 // builds the value, so it never needs T's `op =`.
-                var once = f->is_const() || n->ci_init || self._array_extent(f->type_) != usize::MAX
+                var once = f->is_const() || n->ci_init || self._array_extent(f->type_) != u64::MAX
                 var put_fn = "." + (if (once) => (LowerTargets::ctor_slot_init())
                                     else => LowerTargets::ctor_slot_put()) + "("
                 self._cg->out()->spell(

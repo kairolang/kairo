@@ -249,6 +249,26 @@ pub fn decl_requires_clause(d: *Decl?) -> *Expr? {
     return &null
 }
 
+/// No parameter of `d` carries a bound and `d` has no `requires` clause.
+/// Two templates that differ in their bounds are two constrained C++
+/// templates, ordered by constraint, so the twin checks (extension blocks,
+/// partial specializations) compare only unbounded pairs.
+pub fn decl_unbounded(d: *Decl?) -> bool {
+    if decl_requires_clause(d) != &null {
+        return false
+    }
+
+    var gps = decl_generic_params(d)
+    for var i: usize = 0; i < gps.size(); ++i {
+        var *gp = gps[i]
+        if gp == &null || gp->impl_bounds.size() > 0 || gp->derives_bounds.size() > 0 {
+            return false
+        }
+    }
+
+    return true
+}
+
 /// The slot itself, for a writer (DeclImport fills it). Null for a kind
 /// that has none.
 pub fn decl_generic_params_slot(d: *Decl?) -> unsafe *FrozenList<*Declarations::GenericParamDecl> {

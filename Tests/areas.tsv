@@ -4704,3 +4704,6 @@ codegen/sequence/global_raw_order_header.k	lower.sequencing	storage.globals,cxx.
 codegen/sequence/global_raw_order_kcc.k	lower.sequencing	storage.globals,interop.include-k,tools.kcc
 codegen/sequence/global_raw_order_reject.k	lower.sequencing	storage.globals,move.copy,life.init
 codegen/tuples/vector_no_default_element_run.k	tuples	lib.vector,life.init
+codegen/iter/const_pointer_binder_writes_run.k	iter.for-loops	sema.const,generators,ptr.kinds
+sema/check/const_pointer_binder_reseat.k	iter.for-loops	sema.const,generators
+sema/types/partial_spec_twins.k	generics.specialization	resolve.redecl,ptr.kinds,cxx.types

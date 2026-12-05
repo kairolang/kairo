@@ -3957,7 +3957,7 @@ pub fn Test(bench: bool = false) -> i32 {
                 }
 
                 if imm->value_lo != expected_values[i] {
-                    return f"token {i}: expected value 0x{to_hex_string(((expected_values[i]) as usize))}, got 0x{to_hex_string(((imm->value_lo) as usize))}"
+                    return f"token {i}: expected value 0x{to_hex_string(((expected_values[i]) as u64))}, got 0x{to_hex_string(((imm->value_lo) as u64))}"
                 }
 
                 if !imm->has_flag(Immediate::IntFlags::HasPrefix) {
@@ -4288,7 +4288,7 @@ pub fn Test(bench: bool = false) -> i32 {
 
             const u64_max: u64 = (0xFFFFFFFFFFFFFFFF)
             if imm->value_lo != u64_max {
-                return f"expected u64 max (0xFFFFFFFFFFFFFFFF), got 0x{to_hex_string(((imm->value_lo) as usize))}"
+                return f"expected u64 max (0xFFFFFFFFFFFFFFFF), got 0x{to_hex_string(((imm->value_lo) as u64))}"
             }
 
             const zero_u64: u64 = (0)
@@ -4348,11 +4348,11 @@ pub fn Test(bench: bool = false) -> i32 {
             const zero_u64: u64 = (0)
             const one_u64:  u64 = (1)
             if imm->value_lo != zero_u64 {
-                return f"expected value_lo 0, got 0x{to_hex_string(((imm->value_lo) as usize))}"
+                return f"expected value_lo 0, got 0x{to_hex_string(((imm->value_lo) as u64))}"
             }
 
             if imm->value_hi != one_u64 {
-                return f"expected value_hi 1, got 0x{to_hex_string(((imm->value_hi) as usize))}"
+                return f"expected value_hi 1, got 0x{to_hex_string(((imm->value_hi) as u64))}"
             }
 
             const bits_128: u16 = (128)
@@ -4406,11 +4406,11 @@ pub fn Test(bench: bool = false) -> i32 {
 
             const u64_max: u64 = (0xFFFFFFFFFFFFFFFF)
             if imm->value_lo != u64_max {
-                return f"expected value_lo 0xFFFFFFFFFFFFFFFF, got 0x{to_hex_string(((imm->value_lo) as usize))}"
+                return f"expected value_lo 0xFFFFFFFFFFFFFFFF, got 0x{to_hex_string(((imm->value_lo) as u64))}"
             }
 
             if imm->value_hi != u64_max {
-                return f"expected value_hi 0xFFFFFFFFFFFFFFFF, got 0x{to_hex_string(((imm->value_hi) as usize))}"
+                return f"expected value_hi 0xFFFFFFFFFFFFFFFF, got 0x{to_hex_string(((imm->value_hi) as u64))}"
             }
 
             const bits_128: u16 = (128)
@@ -4475,11 +4475,11 @@ pub fn Test(bench: bool = false) -> i32 {
             const zero_u64: u64 = (0)
             const one_u64:  u64 = (1)
             if imm->value_lo != zero_u64 {
-                return f"expected value_lo 0, got 0x{to_hex_string(((imm->value_lo) as usize))}"
+                return f"expected value_lo 0, got 0x{to_hex_string(((imm->value_lo) as u64))}"
             }
 
             if imm->value_hi != zero_u64 {
-                return f"expected value_hi 0, got 0x{to_hex_string(((imm->value_hi) as usize))}"
+                return f"expected value_hi 0, got 0x{to_hex_string(((imm->value_hi) as u64))}"
             }
 
             // check ImmBigInt has correct structure
@@ -4489,15 +4489,15 @@ pub fn Test(bench: bool = false) -> i32 {
             }
 
             if unwrap!(imm->big)->limbs[0] != zero_u64 {
-                return f"expected limb[0] = 0, got 0x{to_hex_string(((unwrap!(imm->big)->limbs[0]) as usize))}"
+                return f"expected limb[0] = 0, got 0x{to_hex_string(((unwrap!(imm->big)->limbs[0]) as u64))}"
             }
 
             if unwrap!(imm->big)->limbs[1] != zero_u64 {
-                return f"expected limb[1] = 0, got 0x{to_hex_string(((unwrap!(imm->big)->limbs[1]) as usize))}"
+                return f"expected limb[1] = 0, got 0x{to_hex_string(((unwrap!(imm->big)->limbs[1]) as u64))}"
             }
 
             if unwrap!(imm->big)->limbs[2] != one_u64 {
-                return f"expected limb[2] = 1, got 0x{to_hex_string(((unwrap!(imm->big)->limbs[2]) as usize))}"
+                return f"expected limb[2] = 1, got 0x{to_hex_string(((unwrap!(imm->big)->limbs[2]) as u64))}"
             }
 
             const min_bits: u16 = (129)

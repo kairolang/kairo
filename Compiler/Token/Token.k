@@ -160,7 +160,7 @@ pub class Token { // size=16B, align=4
     }
 
     pub fn op as (const self) -> string {
-        return f"Token(kind: '{token_kind_to_string(self.kind)}', kind[hash]: 0x{to_hex_string((((self.kind as u32)) as usize))}, range: {self.range}, imm: 0x{to_hex_string((((self.imm) as u64) as usize))})"
+        return f"Token(kind: '{token_kind_to_string(self.kind)}', kind[hash]: 0x{to_hex_string((((self.kind as u32)) as u64))}, range: {self.range}, imm: 0x{to_hex_string((self.imm as u64))})"
     }
 
     /// the end-of-input token of an empty container, with no location.

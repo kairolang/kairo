@@ -853,7 +853,7 @@ pub class Conversion {
             return builtin_info(b)->bits
         }
 
-        var pb = unwrap!(self.tu.builtin(BuiltinKind::USize))->size_bits
+        var pb = unwrap!(self.tu.builtin(BuiltinKind::USize))->size_bits as usize
         return if (pb != 0 && pb < 32) => (pb) else => 32
     }
 

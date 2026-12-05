@@ -157,6 +157,15 @@ pub class MMapRegion {
             // (SIGBUS) at the next read past its new end. The copy is what
             // the whole compile, clang's side included, sees. The extra
             // zeroed byte is the terminator clang's buffers require.
+            //
+            // A size usize cannot hold plus that byte (>= 4GB on a 32-bit
+            // host) fails the open, as read_file does on Win32: the cast
+            // below would otherwise copy the size mod 2^32.
+            if (st.st_size as u64) >= (usize::MAX as u64) {
+                close(fd)
+                return false
+            }
+
             var cap = (st.st_size as usize) + 1
             var mem: unsafe *u8 = unsafe (mmap(
                 &null,

@@ -2209,7 +2209,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         }
 
         var n = a->size_bits
-        return n > 0 && n <= (65536 as usize)
+        return n > 0 && n <= (65536 as u64)
     }
 
     /// _ebase / _elen for the record's fields, once per constructor.
@@ -2224,9 +2224,10 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
                 continue
             }
 
+            // _elem_ok bounds the extent at 65536, so the narrowing is exact.
             var n = cast<FixedArrayType>(
                 unwrap!(canon_unqual(unwrap!(fields[i]->type_)->canonical)),
-            )->size_bits
+            )->size_bits as usize
             self._ebase.push(next)
             self._elen.push(n)
             next += n

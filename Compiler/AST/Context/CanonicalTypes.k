@@ -291,7 +291,7 @@ pub class CanonicalTypeStore {
                 bits = self._wchar_bits
             }
 
-            bt->size_bits  = bits
+            bt->size_bits  = bits as u64
             bt->align_bits = bits
             if i < aligns.size() && aligns[i] != 0 && bits != 0 {
                 bt->align_bits = aligns[i]
@@ -301,7 +301,7 @@ pub class CanonicalTypeStore {
             // gated off this is never reached by a resolved type, so the
             // target's non-x87 long double size does no harm here.
             if b == BuiltinKind::F80 {
-                bt->size_bits  = self._ld_bits
+                bt->size_bits  = self._ld_bits as u64
                 bt->align_bits = self._ld_align
             }
 
@@ -587,7 +587,7 @@ pub class CanonicalTypeStore {
         // The extent is the identity, and a canonical FixedArrayType has no
         // size_expr to read it back from; stash it in size_bits so layout and
         // dumps can recover it without re-evaluating anything.
-        at->size_bits = (extent as usize)
+        at->size_bits = extent
 
         var unsafe *ty = at
         ty->canonical = unsafe (ty as *FixedArrayType?)
@@ -1044,7 +1044,7 @@ pub class CanonicalTypeStore {
         ty->canonical = unsafe (ty as *FunctionPointerType?)
         // The value is `__kairo_fn`'s three pointers (__f, __o, __t); the
         // raw one is the function pointer alone.
-        ty->size_bits  = if (raw) => (self._ptr_bits) else => self._ptr_bits * 3
+        ty->size_bits  = (if (raw) => (self._ptr_bits) else => self._ptr_bits * 3) as u64
         ty->align_bits = self._ptr_bits
         if ret != &null {
             self._absorb_flags(unsafe (ty as *FunctionPointerType), ret)
@@ -1492,7 +1492,7 @@ pub class CanonicalTypeStore {
                 n->length        = 0
                 n->is_unsafe_ptr = is_unsafe
                 ty               = unsafe (n as *PointerType?)
-                unwrap!(ty)->size_bits  = self._ptr_bits
+                unwrap!(ty)->size_bits  = self._ptr_bits as u64
                 unwrap!(ty)->align_bits = self._ptr_bits
             } case TypeKind::NullableType {
                 var unsafe *n = self._alloc<NullableType>()
@@ -1683,7 +1683,7 @@ pub class CanonicalTypeStore {
                 continue
             }
 
-            if (a->size_bits as u64) == extent {
+            if a->size_bits == extent {
                 return c
             }
         }

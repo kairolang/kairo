@@ -1088,7 +1088,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
 
             out.known = true
-            out.v     = ((if (is_size) => (s->size_bits / 8) else => s->align_bits / 8) as i64)
+            out.v = if (is_size) => ((s->size_bits / 8) as i64) else => ((s->align_bits / 8) as i64)
             return out
         }
 

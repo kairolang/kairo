@@ -502,7 +502,7 @@ pub module Immediate {
             var prefix_str = sm->get_text(self.prefix)
             var suffix_str = sm->get_text(self.suffix)
 
-            return f"IntData(base={(self.base) as u64}, body='{body_str}', prefix='{prefix_str}', suffix='{suffix_str}', flags=0x{to_hex_string((self.flags as usize))}, bits={self.bits}, value_lo=0x{to_hex_string((self.value_lo as usize))}, value_hi=0x{to_hex_string((self.value_hi as usize))})\n"
+            return f"IntData(base={(self.base) as u64}, body='{body_str}', prefix='{prefix_str}', suffix='{suffix_str}', flags=0x{to_hex_string((self.flags as u64))}, bits={self.bits}, value_lo=0x{to_hex_string((self.value_lo as u64))}, value_hi=0x{to_hex_string((self.value_hi as u64))})\n"
         }
 
         // Move-only: the destructor frees `big`, so a copy would free it twice.
@@ -1033,7 +1033,7 @@ pub module Immediate {
             var prefix_str = sm->get_text(self.prefix)
             var suffix_str = sm->get_text(self.suffix)
 
-            return f"FloatData(base={(self.base) as u64}, body='{body_str}', prefix='{prefix_str}', suffix='{suffix_str}', flags=0x{to_hex_string((self.flags as usize))}, bits={self.bits}, value_ieee={(self.value_ieee as f64)})\n"
+            return f"FloatData(base={(self.base) as u64}, body='{body_str}', prefix='{prefix_str}', suffix='{suffix_str}', flags=0x{to_hex_string((self.flags as u64))}, bits={self.bits}, value_ieee={(self.value_ieee as f64)})\n"
         }
 
         // Move-only: the destructor frees `big_float`, so a copy would free it

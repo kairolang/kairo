@@ -49,8 +49,9 @@ pub
 eval SPLITMIX64_MUL2: u64 = 0x94D049BB133111EB
 
 
-/// Converts a usize value to a hexadecimal string.
-pub inline fn to_hex_string(const value: usize) -> string {
+/// Converts a value to a hexadecimal string. u64, not usize: callers pass
+/// 64-bit limbs and hashes, which a 32-bit usize would cut to the low half.
+pub inline fn to_hex_string(const value: u64) -> string {
     return string(
         unsafe ((llvm::formatv(r"{0:x-}", value).str().c_str() as unsafe *const u8) as *const u8),
     )

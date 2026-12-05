@@ -210,6 +210,7 @@ import AST::DeclFacts::{
     decl_name_tok,
     decl_requires_clause,
     decl_set_instantiated_from,
+    decl_unbounded,
     for_each_unwrapped_decl,
 }
 import AST::Kind::DeclKind::DeclKind
@@ -569,26 +570,6 @@ pub class RedeclMerge {
         return NameLookup::representative(o)
     }
 
-    /// A generic extension block whose parameters carry no bound and no
-    /// `requires` clause. Two blocks that differ in their bounds are two
-    /// constrained C++ templates, ordered by constraint, so only unbounded
-    /// pairs are compared.
-    priv fn _ext_unbounded(self, e: *Declarations::ExtensionDecl) -> bool {
-        if decl_requires_clause(e) != &null {
-            return false
-        }
-
-        var gps = decl_generic_params(e)
-        for var i: usize = 0; i < gps.size(); ++i {
-            var *gp = gps[i]
-            if gp == &null || gp->impl_bounds.size() > 0 || gp->derives_bounds.size() > 0 {
-                return false
-            }
-        }
-
-        return true
-    }
-
     /// Blocks `ea` and `eb` (ea first in the file): when they are one scope
     /// struct for one target, each name both declare is judged as R(a)
     /// judges one cell, pairing only members of different blocks.
@@ -627,7 +608,7 @@ pub class RedeclMerge {
         var *tb? = canon_unqual(unwrap!(eb->target)->canonical)
         var sub  = Substitution(self.sc)
         if gen {
-            if !self._ext_unbounded(ea) || !self._ext_unbounded(eb) {
+            if !decl_unbounded(ea) || !decl_unbounded(eb) {
                 return
             }
 

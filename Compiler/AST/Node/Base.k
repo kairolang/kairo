@@ -311,7 +311,9 @@ pub class Type derives TypeQual<Type>, Annotation<Type> { // all types have qual
     }
 
     // for error nodes, the kind of stmt we were trying to parse (for better error messages)
-    pub var size_bits:  usize = 0
+    /// u64: a FixedArrayType's canonical keeps its extent here, and an
+    /// extent for a 64-bit target can pass a 32-bit host's usize.
+    pub var size_bits:  u64   = 0
     pub var align_bits: usize = 0
     /// INVARIANT (enforced by TypeResolution, relied on by everything after):
     /// canonical always points to the fully-desugared type, cv-qualifiers

@@ -4602,7 +4602,7 @@ pub class OverloadResolution {
                     return self._rank_float_fit(a, k, cxx)
                 }
 
-                var pb = unwrap!(self.tu.builtin(BuiltinKind::USize))->size_bits
+                var pb = unwrap!(self.tu.builtin(BuiltinKind::USize))->size_bits as usize
                 return if (literal_fits_int(
                            a->lit_lo,
                            a->lit_hi,
@@ -4765,7 +4765,7 @@ pub class OverloadResolution {
         var is_array = false
         if isa<FixedArrayType>(target) {
             var *at = cast<FixedArrayType>(target)
-            if at->is_incomplete || at->size_bits != a->elems_n {
+            if at->is_incomplete || at->size_bits != (a->elems_n as u64) {
                 return ImplicitRank::None
             }
 
@@ -4915,7 +4915,7 @@ pub class OverloadResolution {
     priv fn _literal_default(self, a: *ArgInfo, pt: *Type?) -> *Type? {
         match a->lit {
             case LitKind::Int {
-                var pb = unwrap!(self.tu.builtin(BuiltinKind::USize))->size_bits
+                var pb = unwrap!(self.tu.builtin(BuiltinKind::USize))->size_bits as usize
                 if literal_fits_int(
                     a->lit_lo,
                     a->lit_hi,

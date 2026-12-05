@@ -707,7 +707,9 @@ group = "redeclaration"
 
     an entity may be declared any number of times but defined once. two definitions of this name
     reached the same scope, so there is no single entity for uses to bind to. this covers ordinary
-    declarations, out-of-line function definitions, and explicit specializations alike.
+    declarations, out-of-line function definitions, and explicit and partial specializations alike:
+    two partial specializations of one primary whose patterns are the same over renamed parameters
+    (`<X> V<*X>` twice) are one partial defined twice.
 
     ## example
 
@@ -1354,9 +1356,10 @@ group = "redeclaration"
 
     the same holds for declarations whose types are patterns. two instances `V<*T>` and
     `V<unsafe *T>` of one generic are fine together, but a member that extensions of both declare
-    with one signature, two specializations `fn <> pick<*T>` and `fn <> pick<unsafe *T>`, or two
-    class specializations `class <> V<*T>` and `class <> V<unsafe *T>` are one c++ declaration
-    written twice, and are this error.
+    with one signature, two specializations `fn <> pick<*T>` and `fn <> pick<unsafe *T>`, two
+    class specializations `class <> V<*T>` and `class <> V<unsafe *T>`, or two partial
+    specializations `class <X> V<*X>` and `class <X> V<unsafe *X>` are one c++ declaration written
+    twice, and are this error.
 
     ## example
 

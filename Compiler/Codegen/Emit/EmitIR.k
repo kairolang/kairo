@@ -893,20 +893,20 @@ pub class EmitIR {
 
     /// The length of `t` when it is a fixed array of known length (the one
     /// kind of field whose slot hands its value over element by element),
-    /// else usize(-1). CtorInitCheck gated a generic length.
-    prot fn _array_extent(self, t: *Type?) -> usize {
+    /// else u64::MAX. CtorInitCheck gated a generic length.
+    prot fn _array_extent(self, t: *Type?) -> u64 {
         if t == &null || t->canonical == &null {
-            return usize::MAX
+            return u64::MAX
         }
 
         var *c? = canon_unqual(t->canonical)
         if c == &null || !isa<FixedArrayType>(c) {
-            return usize::MAX
+            return u64::MAX
         }
 
         var *a = cast<FixedArrayType>(c)
         if a->is_incomplete || a->extent_param != &null {
-            return usize::MAX
+            return u64::MAX
         }
 
         return a->size_bits

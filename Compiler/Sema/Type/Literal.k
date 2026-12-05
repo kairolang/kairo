@@ -585,7 +585,7 @@ pub class <T: type> LiteralTyping {
 
         var usize_t: *Type? = self.dyn()->tu.builtin(BuiltinKind::USize)
 
-        var pb = unwrap!(usize_t)->size_bits
+        var pb = unwrap!(usize_t)->size_bits as usize
 
         // suffixed: typed at the literal.
         if n->has_suffix() {

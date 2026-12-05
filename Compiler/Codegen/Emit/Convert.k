@@ -1575,7 +1575,7 @@ extend EmitIR {
         }
 
         var sgn = dst->info()->is_signed()
-        var k   = if (sgn) => (dst->size_bits - 1) else => dst->size_bits
+        var k   = (if (sgn) => (dst->size_bits - 1) else => dst->size_bits) as usize // builtin width
         var ft = if (wide) => (builtin_info(BuiltinKind::F32)->cxx.copy())
                  else => src->cxx_emission()
         var it = self._spell._type(inner, &null)

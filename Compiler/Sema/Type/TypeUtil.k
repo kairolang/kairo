@@ -495,7 +495,7 @@ pub class TypeUtil {
             return 0
         }
 
-        return t->size_bits
+        return t->size_bits as usize // an integer builtin's width, <= 128
     }
 
     /// # structural shapes
@@ -3302,7 +3302,7 @@ pub class TypeUtil {
             return "an array literal needs at least one element"
         }
 
-        if at->extent_param == &null && at->size_bits != count {
+        if at->extent_param == &null && at->size_bits != (count as u64) {
             return f"array literal has {count} element(s), but '{self.str(at)}' needs {at->size_bits}"
         }
 

@@ -91,6 +91,7 @@ import AST::DeclFacts::{
     decl_set_spec_kind,
     decl_spec_args,
     decl_spec_kind,
+    decl_unbounded,
     for_each_unwrapped_decl,
     misplaced_pack,
     param_is_type_pack,
@@ -7563,6 +7564,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return
             }
 
+            if self._check_partial_twin(prim, d, args) {
+                return
+            }
+
             // A pattern: the registry matches it against each concrete
             // instance's args as the instance is minted. Never a
             // RecordType::decl. The representative, because its params'
@@ -8110,49 +8115,144 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     priv fn _check_spec_twin(self, primary: *Decl?, e: *InstanceEntry, d: *Decl) {
         var all: [*InstanceEntry]
         self.sc->instances->explicits_of(primary, &all)
-        var tu = TypeUtil(self.sc)
         for var i: usize = 0; i < all.size(); ++i {
             var *o = all[i]
-            if o == e || o->decl == &null || o->args.size() != e->args.size() {
+            if o == e || o->decl == &null {
                 continue
             }
 
-            var same = true
-            for var k: usize = 0; k < e->args.size(); ++k {
-                if !tu.cxx_same(o->args[k], e->args[k], true) {
-                    same = false
+            if self._report_spec_twin(unwrap!(o->decl), d, o->args, e->args) {
+                return
+            }
+        }
+    }
+
+    /// Partial `d` (its pattern `args`, canonical) beside an earlier partial
+    /// of `primary` with one pattern: R029E when the two are one pattern over
+    /// renamed parameters (`<X> V<*X>` twice), R052E when they differ only in
+    /// what the backend cannot tell apart (`<X> V<*X>` and `<X> V<unsafe *X>`
+    /// are both the C++ partial `V<X*>`). `d`'s parameters are read over the
+    /// earlier partial's, position by position. Bounded partials and ones
+    /// with a `requires` clause are ordered by constraint, never compared.
+    /// True when reported; `d` is poisoned then.
+    priv fn _check_partial_twin(self, primary: *Decl, d: *Decl, const args: [*Type]) -> bool {
+        var *rep? = NameLookup::representative(d)
+        if rep == &null || !decl_unbounded(d) {
+            return false
+        }
+
+        var unsafe *ps = self.sc->instances->partials_of(primary)
+        if ps == &null {
+            return false
+        }
+
+        for var i: usize = 0; i < ps->size(); ++i {
+            var *o = (*ps)[i]
+            if o == rep || o->is_poisoned() || !decl_unbounded(o) {
+                continue
+            }
+
+            var oargs = decl_spec_args(o)
+            if oargs.size() != args.size() {
+                continue
+            }
+
+            var sub = Substitution(self.sc)
+            if !sub.bind_redecl(o, unwrap!(rep)) {
+                continue
+            }
+
+            var theirs: [*Type]
+            var mine:   [*Type]
+            var exact           = true
+            for var k: usize = 0; k < args.size(); ++k {
+                var *b? = sub.substitute(args[k])
+                if oargs[k] == &null || oargs[k]->canonical == &null || b == &null {
                     break
                 }
+
+                theirs.push(unwrap!(oargs[k]->canonical))
+                mine.push(unwrap!(b))
+                if theirs[k] != mine[k] {
+                    exact = false
+                }
             }
 
-            if !same {
+            if mine.size() != args.size() {
                 continue
             }
 
-            var nm = decl_name(d, self.sc->ctx)
-            var ka = nm.copy() + "<"
-            var kb = nm.copy() + "<"
-            for var k: usize = 0; k < e->args.size(); ++k {
-                if k > 0 {
-                    ka += ", "
-                    kb += ", "
+            if !exact {
+                if self._report_spec_twin(o, d, theirs, mine) {
+                    return true
                 }
 
-                ka += tu.str(o->args[k])
-                kb += tu.str(e->args[k])
+                continue
             }
 
-            ka += ">"
-            kb += ">"
-            tu.report_cxx_twin(
-                unwrap!(o->decl),
-                d,
-                f"'{ka}' and '{kb}' are the same C++ specialization on this target",
-                f"'{ka}' declared here",
-            )
-
-            return
+            var ka = self._spec_label(d, theirs)
+            var kb = self._spec_label(d, args)
+            self.sc->diag->report(
+                DiagID::R029E,
+                d->range.start,
+                f"redefinition of partial specialization '{kb}'",
+            ).first(d->range)->note(
+                DiagCode(DiagID::R029N),
+                o->range.start,
+                f"previous definition of '{ka}' is here",
+            )->child_first(o->range)->emit()
+            d->poison()
+            return true
         }
+
+        return false
+    }
+
+    /// R052E at `d`, its note at `o`, when two specializations of one
+    /// primary at `oargs` and `dargs` (canonical, `d`'s read over `o`'s
+    /// parameters for a partial) are one C++ specialization. True when
+    /// reported.
+    priv fn _report_spec_twin(self,
+                              o:           *Decl,
+                              d:           *Decl,
+                              const oargs: [*Type],
+                              const dargs: [*Type]) -> bool {
+        if oargs.size() != dargs.size() {
+            return false
+        }
+
+        var tu = TypeUtil(self.sc)
+        for var k: usize = 0; k < dargs.size(); ++k {
+            if !tu.cxx_same(oargs[k], dargs[k], true) {
+                return false
+            }
+        }
+
+        var ka = self._spec_label(d, oargs)
+        var kb = self._spec_label(d, dargs)
+        tu.report_cxx_twin(
+            o,
+            d,
+            f"'{ka}' and '{kb}' are the same C++ specialization on this target",
+            f"'{ka}' declared here",
+        )
+
+        return true
+    }
+
+    /// `V<*P>`: specialization `d`'s name over `args`.
+    priv fn _spec_label(self, d: *Decl, const args: [*Type]) -> string {
+        var tu = TypeUtil(self.sc)
+        var s  = decl_name(d, self.sc->ctx) + "<"
+        for var k: usize = 0; k < args.size(); ++k {
+            if k > 0 {
+                s += ", "
+            }
+
+            s += tu.str(args[k])
+        }
+
+        return s + ">"
     }
 
     /// Link `b` into `a`'s redeclaration ring (a forward-declared

@@ -201,7 +201,7 @@ extend EmitIR {
             first = false
             var slot = "." + self._slot_name(i) + "." + LowerTargets::ctor_slot_take() + "()"
             var ext = self._array_extent(f->type_)
-            if ext == usize::MAX {
+            if ext == u64::MAX {
                 var src = if (pre_run) => (sa.copy()) else => run_pre.copy()
                 pre_run = true
                 h += self._spell.leaf(f) + "(" + src + slot + ")"
@@ -209,7 +209,7 @@ extend EmitIR {
                 // A member array cannot be initialized from an array, only
                 // from its elements, each moved out of the slot's.
                 h += self._spell.leaf(f) + "{"
-                for var k: usize = 0; k < ext; ++k {
+                for var k: u64 = 0; k < ext; ++k {
                     if k > 0 {
                         h += ", "
                     }
@@ -377,7 +377,7 @@ extend EmitIR {
     prot fn _slot_value(self, e: *Expr?, t: *Type?, at: SourceRange) {
         if e == &null
             || e->value_category != Expr::ValueCategory::RValue
-            || self._array_extent(t) != usize::MAX
+            || self._array_extent(t) != u64::MAX
             || plan_dm_type_fact(t) == DestructiveFact::No {
             self._value(e, t)
             return

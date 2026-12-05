@@ -12,6 +12,8 @@ fn <...T> make(...xs: T) -> Box<T...> { return Box<T...>() }
 fn <...T> named_const(const ...xs: T) {}
 fn <...T> unnamed_const(const ...T)
 fn <...T> unnamed(...T)
+fn <...T> unnamed_const(const ...xs: T) {}
+fn <...T> unnamed(...xs: T) {}
 fn <...T> forward(...xs: T) { named_const(xs...) }
 fn <...T> takes_fn(...xs: T, cb: fn(T...)) {}
 

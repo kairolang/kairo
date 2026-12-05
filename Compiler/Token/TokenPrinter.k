@@ -398,16 +398,16 @@ pub class TokenPrinter {
             line += f"big {sign}{d->bits}"
             line += s->reset
             line += s->field
-            line += f" (lo=0x{to_hex_string(((d->value_lo) as usize))} hi=0x{to_hex_string(((d->value_hi) as usize))}, truncated)"
+            line += f" (lo=0x{to_hex_string(((d->value_lo) as u64))} hi=0x{to_hex_string(((d->value_hi) as u64))}, truncated)"
             line += s->reset
         } else if d->value_hi != 0 {
-            line += f"{sign}{d->bits} = 0x{to_hex_string(((d->value_hi) as usize))}:{to_hex_string(((d->value_lo) as usize))}"
+            line += f"{sign}{d->bits} = 0x{to_hex_string(((d->value_hi) as u64))}:{to_hex_string(((d->value_lo) as u64))}"
             line += s->reset
         } else {
             line += f"{sign}{d->bits} = {d->value_lo}"
             line += s->reset
             line += s->field
-            line += f" (0x{to_hex_string(((d->value_lo) as usize))})"
+            line += f" (0x{to_hex_string(((d->value_lo) as u64))})"
             line += s->reset
         }
 
