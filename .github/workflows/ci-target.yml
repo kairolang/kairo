@@ -209,10 +209,13 @@ jobs:
 
       # Tests that run a program built for x86_64 or i686 Linux require
       # run-<triple> (Tests/lit.cfg.py), which a non-x86 Linux host has through
-      # a qemu-user binfmt handler for static programs.
+      # a qemu-user binfmt handler for static programs. The image's package
+      # index goes stale (a superseded .deb is a 404), so it is refreshed
+      # first; the next step's install reads the same index.
       - name: Register qemu-user for x86 Linux programs
         if: runner.os == 'Linux' && runner.arch != 'X64'
         run: |
+          sudo apt-get update
           sudo apt-get install -y --no-install-recommends qemu-user-static
           sudo systemctl restart systemd-binfmt
           for a in x86_64 i386; do

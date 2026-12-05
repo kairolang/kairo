@@ -21,7 +21,7 @@ fn main() -> i32 {
 //
 // REQUIRES: clang
 // RUN: rm -rf %t.ir
-// RUN: %kairo %s --emit=llvm-ir -O2 --cache-dir %t.ir
+// RUN: %kairo %s --target=x86_64-linux-gnu --emit=llvm-ir -O2 --cache-dir %t.ir
 // RUN: grep -qE '_ZTH[A-Za-z0-9_]*6seeded' %t.ir/main.ll
 // RUN: { ! grep -E '_ZT[HW][A-Za-z0-9_]*(4hits|5LIMIT)' %t.ir/main.ll; }
 //

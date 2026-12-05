@@ -36,4 +36,4 @@ fn main() -> i32 {
 // PLAIN-NOT: __asan_
 // RUN: %kairo %s -fsanitize-address -c -o %t.d/asan.o --cache-dir %t.d/c
 // RUN: %nm %t.d/asan.o | %FileCheck %s --check-prefix=ASANOBJ
-// ASANOBJ: U __asan_
+// ASANOBJ: U {{_?}}__asan_

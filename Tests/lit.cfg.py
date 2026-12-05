@@ -956,7 +956,10 @@ for _tool, _sub, _feat in (("llvm-objdump", "%objdump", "llvm-objdump"), ("llvm-
     _p = _find_llvm_tool(_tool)
     if _p:
         config.available_features.add(_feat)
-        config.substitutions.append((_sub, _sh(_p)))
+        # one found on PATH can sit under a dir with a space
+        # (C:/Program Files/LLVM/bin); unquoted, bash runs `C:/Program`
+        _q = _sh(_p)
+        config.substitutions.append((_sub, '"%s"' % _q if " " in _q else _q))
     else:
         config.substitutions.append(
             (_sub, "echo 'this test needs %s; pass --param %s=/path' >&2; false #"

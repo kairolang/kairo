@@ -180,8 +180,8 @@ allowed". Going through float is exact on the way in (both widen to f32
 without loss), so `static_cast<__bf16>(static_cast<float>(x))` rounds once.""",
     ),
     "xfail_as_f16_int128.k": (
-        # The gap is the x86_64 bundle's compiler-rt; the aarch64 bundle's
-        # archive has the routines and passes, so only x86_64 expects failure.
+        # The gap is the x86_64 Linux bundle's compiler-rt and Darwin's
+        # libSystem; the aarch64 Linux and MinGW archives have the routines.
         "clang",
         [("f16", "i128"), ("i128", "f16"), ("f16", "u128"), ("u128", "f16")],
         """\
@@ -190,7 +190,7 @@ builtins the bundle lacks" (2026-10-28). The casts are E (R5) and clang
 lowers them to libcalls: L001E undefined symbol __fixhfti, __fixunshfti,
 __floattihf, __floatuntihf. The staged compiler-rt builtins archive was
 built without them. An XPASS on some host means its archive has them.""",
-        "host-x86_64",
+        "host-x86_64 && host-linux, host-darwin",
     ),
     "xfail_as_f80_bf16.k": (
         "clang, host-x86_64, host-linux",

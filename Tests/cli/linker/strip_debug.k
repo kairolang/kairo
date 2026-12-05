@@ -4,7 +4,7 @@
 fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: %kairo %s --print-ld-args --strip-debug | %FileCheck %s -DLD=%if host-darwin %{ld64.lld%} %else %{ld.lld%}
+// RUN: %kairo %s --print-ld-args --strip-debug | %FileCheck %s -DLD=%if host-darwin %{ld64.lld%} %else %{ld.lld%} -DSTRIP=%if host-darwin %{-S%} %else %{--strip-debug%}
 // CHECK: [[LD]]
-// CHECK-SAME: --strip-debug
+// CHECK-SAME: {{ }}[[STRIP]]{{ }}
 // CHECK-NOT: --strip-all

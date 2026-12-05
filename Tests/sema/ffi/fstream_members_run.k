@@ -8,7 +8,7 @@ ffi "c++" import "fstream"
 ffi "c++" import "string"
 
 fn main() -> i32 {
-    var path = "/tmp/kairo_fstream_members_run.txt"
+    var path = "fstream_members_run.txt" // in %t.d, the RUN line's cwd
     var s = cxx::std::to_string(12345 as i32)
     {
         var out: cxx::std::ofstream
@@ -38,4 +38,4 @@ fn main() -> i32 {
 // REQUIRES: clang
 // RUN: rm -rf %t.d %t.exe
 // RUN: %kairo %s -O0 -o %t.exe --cache-dir %t.d
-// RUN: %t.exe; test $? -eq 0
+// RUN: cd %t.d && %t.exe; test $? -eq 0

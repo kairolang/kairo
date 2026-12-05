@@ -8,7 +8,7 @@
 // prints its names; the exit code counts them. Each value comes out of
 // a call (one_S), so the casts are runtime conversions at -O0.
 //
-// XFAIL: host-x86_64
+// XFAIL: host-x86_64 && host-linux, host-darwin
 // Waits on compiler-rt builtins the bundle lacks for f16 <-> i128/u128
 // casts. The casts are E (R5) and clang
 // lowers them to libcalls: L001E undefined symbol __fixhfti, __fixunshfti,

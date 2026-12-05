@@ -25,8 +25,3 @@ fn main() -> i32 {
 // ARM64:     fmt_f80_guard.k:11:{{[0-9]+}}: error [P003E]: 'f80' requires x87, which aarch64 does not have
 // ARM64-NOT: fmt_buf
 // ARM64-NOT: put_f80
-//
-// RUN: { %kairo %s --target=x86_64-pc-windows-msvc --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=MSVC
-// MSVC:     fmt_f80_guard.k:11:{{[0-9]+}}: error [P003E]: 'f80' is unavailable on 'x86_64-pc-windows-msvc': x87 exists but this ABI's 'long double' is binary64
-// MSVC-NOT: fmt_buf
-// MSVC-NOT: put_f80

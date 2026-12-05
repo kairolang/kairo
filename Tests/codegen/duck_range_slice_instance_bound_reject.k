@@ -24,4 +24,4 @@ fn main() -> i32 { var h = Host(); return h.go() }
 // RUN: { %kairo -fduck-generics %s -o %t.exe --cache-dir %t.d 2>&1 || true; } | %FileCheck %s
 // CHECK-NOT: I003E
 // CHECK-NOT: I011W
-// CHECK: duck_range_slice_instance_bound_reject.k:14:24: error [C115E]: non-constant-expression cannot be narrowed from type 'int' to 'unsigned long'
+// CHECK: duck_range_slice_instance_bound_reject.k:14:24: error [C115E]: non-constant-expression cannot be narrowed from type 'int' to 'unsigned long{{( long)?}}'

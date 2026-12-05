@@ -79,7 +79,7 @@ fn main() -> i32 {
 // SETS-DAG: ::{{.*}}::A = 0x[[AID:[0-9a-f]+]]
 // SETS-DAG: ::{{.*}}::B = 0x[[BID:[0-9a-f]+]]
 
-// RUN: { %kairo %s --test-panic-type --print-panic-sets --print-ir 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX %datamodel
+// RUN: { %kairo %s --test-panic-type --print-panic-sets --print-ir 2>/dev/null || true; } | %FileCheck %s --check-prefix=CXX %datamodel -DPSITES=%if host-darwin %{__DATA,__kairo_psite%} %else %{__kairo_panic_sites%}
 // CXX: -- panic sets --
 // CXX: ::{{.*}}::A = 0x[[A:[0-9a-f]+]]
 // The preamble, once: the incomplete id trait, the void unit, the alignment.
@@ -102,9 +102,9 @@ fn main() -> i32 {
 // The user's TU: each element's id from Sema, before anything uses it.
 // CXX: template<> struct __kairo_tid< ::{{.*}}::A> {
 // CXX-NEXT: static constexpr unsigned int value = 0x[[A]]u;
-// CXX: {{\[\[}}gnu::used, gnu::section("__kairo_panic_sites")]] static const::__kairo_panic_site __kairo_ps_{{[0-9a-f]+}} = {
+// CXX: {{\[\[}}gnu::used, gnu::section("[[PSITES]]")]] static const::__kairo_panic_site __kairo_ps_{{[0-9a-f]+}} = {
 // CXX-NEXT: {{[0-9]+}}u, 55u, 14u, "{{.*}}lang_item.k"
-// CXX: {{\[\[}}gnu::used, gnu::section("__kairo_panic_sites")]] static const::__kairo_panic_site __kairo_ps_{{[0-9a-f]+}} = {
+// CXX: {{\[\[}}gnu::used, gnu::section("[[PSITES]]")]] static const::__kairo_panic_site __kairo_ps_{{[0-9a-f]+}} = {
 // CXX-NEXT: {{[0-9]+}}u, 56u, 14u, "{{.*}}lang_item.k"
 
 // RUN: rm -rf %t.d
