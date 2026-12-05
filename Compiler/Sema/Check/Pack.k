@@ -36,7 +36,7 @@
 ///
 ///   Errors: SC203E (a type pack where one type is needed), SC204E (a mode on a pack), SC205E (pack-expanded
 ///   variant rules), SC206E (a pack expansion in the wrong place), SC207E (a pack of different types),
-///   SC116E (a pattern over a pack; T asks this one while it resolves the expansion).
+///   SC116E (a pattern over a pack; T asks this one while it resolves an expansion or a pack parameter's type).
 ///
 ///   Phase: CHECK, before ExprTyper: it reads only resolved names and
 ///   types (N and T), and typing a pack where it means nothing would only
@@ -273,18 +273,10 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
                     self._pack_mode(p)
                 }
 
-                // `...xs: T` is the one parameter a bare pack types.
-                if p->is_pack && param_is_type_pack(p) {
-                    continue
-                }
-
-                // `...xs: Box<T>` is `...xs: Box<T>...`: a pattern over the
-                // pack, not a parameter that fails to be a pack.
+                // `...xs: T` is the one parameter a bare pack types;
+                // `...xs: Box<T>` is a pattern over the pack, which T refuses
+                // where it resolves the parameter (_pack_param_patterns).
                 if p->is_pack {
-                    if !self.expansion_ok(p->type_, unwrap!(p->type_)->range) {
-                        p->poison()
-                    }
-
                     continue
                 }
 

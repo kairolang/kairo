@@ -72,20 +72,23 @@ fn main() -> i32 {
 // IR-LABEL: define {{.*}}@_ZN{{[0-9]+}}init_field_raw_order_zero_cost5builtEiii(
 // IR-NOT: alloca
 // IR-NOT: call
-// IR-NOT: __kairo_ur
+// IR-NOT: {{(@[A-Za-z0-9_]*|%(struct|union|class)\.)}}__kairo_ur
 // IR: ret i32
 // IR-LABEL: define {{.*}}@_ZN{{[0-9]+}}init_field_raw_order_zero_cost4leftEiii(
 // IR-NOT: alloca
 // IR-NOT: call
-// IR-NOT: __kairo_ur
+// IR-NOT: {{(@[A-Za-z0-9_]*|%(struct|union|class)\.)}}__kairo_ur
 // IR: ret {
 // IR-LABEL: define {{.*}}@_ZN{{[0-9]+}}init_field_raw_order_zero_cost4lentEiii(
 // IR-NOT: alloca
 // IR-NOT: call
-// IR-NOT: __kairo_ur
+// IR-NOT: {{(@[A-Za-z0-9_]*|%(struct|union|class)\.)}}__kairo_ur
 // IR: ret i32
 //
-// No guard, hold or drop helper is left anywhere in the module.
-// MOD-NOT: __kairo_urg
-// MOD-NOT: __kairo_urh
-// MOD-NOT: __kairo_ur_drop
+// No guard, hold or drop helper is left anywhere in the module. A helper
+// left over is a symbol or a type; the inliner names the block after an
+// inlined call for its callee (`_ZN11__kairo_urgD1Ev.exit`), and that block
+// name is all a folded guard leaves.
+// MOD-NOT: {{(@[A-Za-z0-9_]*|%(struct|union|class)\.)}}__kairo_urg
+// MOD-NOT: {{(@[A-Za-z0-9_]*|%(struct|union|class)\.)}}__kairo_urh
+// MOD-NOT: {{(@[A-Za-z0-9_]*|%(struct|union|class)\.)}}__kairo_ur_drop

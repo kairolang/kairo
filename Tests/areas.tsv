@@ -988,6 +988,7 @@ codegen/assume_stmt.k	attrs	cg.options,opt.pipeline
 codegen/async/await_async_fn.k	generators	-
 codegen/async/spawn.k	generators	-
 codegen/attributed_create.k	alloc.create	attrs
+codegen/bf16_call_result_arg_run.k	conv.primitive	types.primitives,cg.options
 codegen/binders/borrow_counts_run.k	iter.for-loops	move.copy,move.check,lib.vector
 codegen/binders/case_var_borrows_run.k	match.patterns	move.copy,match.lowering
 codegen/branch_hints.k	attrs	cg.options,opt.pipeline
@@ -4504,3 +4505,6 @@ codegen/sequence/assign_index_written_local_run.k	lower.sequencing	ops.semantics
 codegen/sequence/init_field_written_local_run.k	lower.sequencing	life.init
 codegen/sequence/fstring_hole_written_local_run.k	lower.sequencing	fmt.fstrings
 codegen/sequence/operand_written_local.k	lower.sequencing	expr.calls,ops.semantics
+sema/eval/plain_record_args_eval_constant.k	eval.constants	generics.instantiation,expr.calls
+sema/eval/plain_record_args_value_argument.k	eval.constants	generics.instantiation,arrays
+codegen/eval/generic_record_args_eval_constant_run.k	eval.constants	generics.instantiation,expr.calls

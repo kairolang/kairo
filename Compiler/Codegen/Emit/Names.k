@@ -24,6 +24,7 @@ import AST::ASTSupport::FrozenList
 import AST::DeclFacts::{
     decl_generic_params,
     decl_is_imported,
+    decl_owner_is_imported,
 }
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::LowerTargets
@@ -1000,9 +1001,11 @@ extend EmitIR {
     /// Speller::ident_safe) names no member. A Kairo member keeps the
     /// spelling its declaration and every use share.
     prot fn _member_name(self, st: *ChainExpr::Step) {
-        var t = unwrap!(st->name)->name
-        if st->resolved_decl != &null && decl_is_imported(st->resolved_decl) {
-            var nm = self._spell.leaf(st->resolved_decl)
+        var t   = unwrap!(st->name)->name
+        var *d? = st->resolved_decl
+        // a field has no FFILinkage of its own: its record decides
+        if decl_is_imported(d) || (isa_and_present<FieldDecl>(d) && decl_owner_is_imported(d)) {
+            var nm = self._spell.leaf(d)
             if nm != "<?>" {
                 self._cg->out()->create_ident(t.range, nm)
                 return

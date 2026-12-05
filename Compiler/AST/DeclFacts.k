@@ -677,6 +677,18 @@ pub fn decl_set_ffi_tag_target(d: *Decl?, t: *Decl) {
 /// that rule, and only between IMPORTED decls: a Kairo decl never hides
 /// or is hidden this way.
 
+/// `d` sits in an imported decl's scope: an enumerator of an imported enum,
+/// a field of an imported record. Neither kind carries FFILinkage, so its
+/// owner says where it came from.
+pub fn decl_owner_is_imported(d: *Decl?) -> bool {
+    if d == &null || d->semantic_dc == &null {
+        return false
+    }
+
+    var *dc? = d->semantic_dc
+    return decl_is_imported(unwrap!(dc)->owner_decl())
+}
+
 /// Imported from a header: the FFILinkage kinds, plus an enumerator of an
 /// imported enum (EnumVariantDecl carries no mixin of its own).
 pub fn decl_is_ffi(d: *Decl?) -> bool {
@@ -685,12 +697,7 @@ pub fn decl_is_ffi(d: *Decl?) -> bool {
     }
 
     if isa<Declarations::EnumVariantDecl>(d) {
-        if d->semantic_dc == &null {
-            return false
-        }
-
-        var *dc? = d->semantic_dc
-        return decl_is_imported(unwrap!(dc)->owner_decl())
+        return decl_owner_is_imported(d)
     }
 
     return decl_is_imported(d)

@@ -91,6 +91,7 @@ import AST::DeclFacts::{
     decl_spec_args,
     decl_spec_kind,
     for_each_unwrapped_decl,
+    param_is_type_pack,
 }
 import AST::ExprFacts::{
     CalleeOpt,
@@ -5851,6 +5852,27 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return c.keywords(true)
     }
 
+    /// `...xs: Box<T>` is `...xs: Box<T>...`, a pattern over the pack:
+    /// refused here, beside the expansions _resolve_pack_expansion refuses,
+    /// so one compile reports every pattern (a T error ends the run before
+    /// the checks). `...xs: T` is the one pack parameter a bare pack types.
+    priv fn _pack_param_patterns(self, n: *Declarations::FunctionDecl) {
+        for var i: usize = 0; i < n->params.size(); ++i {
+            var *p = n->params[i]
+            if p == &null || !p->is_pack || p->type_ == &null || p->is_poisoned() {
+                continue
+            }
+
+            if unwrap!(p->type_)->is_poisoned() || param_is_type_pack(p) {
+                continue
+            }
+
+            if !PackChecking(self.sc).expansion_ok(p->type_, unwrap!(p->type_)->range) {
+                p->poison()
+            }
+        }
+    }
+
     /// A bodiless function that Kairo declares with an FFI linkage is the C
     /// or C++ function of that name, which a header may declare too: where
     /// a parameter or the result is written with a std::ctypes alias, the
@@ -6310,6 +6332,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             self._eval_fns -= 1
         }
 
+        self._pack_param_patterns(n)
         self._ffi_c_raw_fns(n)
         self._ffi_c_type_spellings(n)
 

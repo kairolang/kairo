@@ -268,10 +268,11 @@ pub class <T: type> TypeParse {
     /// ### Returns
     /// a pointer to the parsed `Type` node, or `null` on exhaustion or
     /// error.
-    /// `no_nullable` leaves a trailing `?` for the caller: a pointer's
+    /// `pointee` leaves a trailing `?` or `...` for the caller: a pointer's
     /// pointee is parsed that way, so `*T?` is a nullable POINTER, `(*T)?`,
-    /// as nullables.md and pointers.md write it. A pointer to a nullable is
-    /// spelled `*(T?)`.
+    /// as nullables.md and pointers.md write it, and `*T...` repeats the
+    /// pointer over the pack, `(*T)...`. A pointer to a nullable is spelled
+    /// `*(T?)`; `*(T...)` names no type.
     ///
     /// a bound's type: an `impl` / `derives` bound of a generic
     /// parameter, an inherit list, or a `requires` constraint. Only
@@ -290,7 +291,7 @@ pub class <T: type> TypeParse {
                   is_inferred:  bool = false,
                   skip_newline: bool = false,
                   gen_arg:      bool = false,
-                  no_nullable:  bool = false) -> *Type? {
+                  pointee:      bool = false) -> *Type? {
         if self.dyn()->is_eof() {
             return &null
         }
@@ -355,11 +356,12 @@ pub class <T: type> TypeParse {
         }
 
         // secondary pass
-        if !no_nullable
+        // a pointee's suffixes belong to the pointer it is the pointee of
+        if !pointee
             && (self.dyn()->check(TokenKind::OpQuestion)
                 || self.dyn()->check(TokenKind::OpQuestionQuestion)) {
             ty = self._parse_nullable_type(ty)
-        } else if self.dyn()->check(TokenKind::OpEllipsis) {
+        } else if !pointee && self.dyn()->check(TokenKind::OpEllipsis) {
             ty = self._parse_pack_expansion_type(ty)
         }
 
@@ -1484,8 +1486,9 @@ pub class <T: type> TypeParse {
 
         // parse_type() recurses handles `**T`, `*const T`, etc.
         // because parse_type() will see `const` as a qualifier and `*` as another pointer.
-        // The `?` is left for the parse_type this pointer is the primary of:
-        // `*T?` is `(*T)?`, and `**T?` is `(**T)?`.
+        // The `?` and `...` are left for the parse_type this pointer is the
+        // primary of: `*T?` is `(*T)?`, `**T?` is `(**T)?`, `*T...` is
+        // `(*T)...`.
         var pointee: *Type? = self.parse_type(false, false, false, true)
         if pointee == &null {
             self.dyn()->diag->report(
