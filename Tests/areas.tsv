@@ -4183,6 +4183,8 @@ sema/move_check/conversion_keeps_source.k	move.check	conv.user
 sema/move_check/create_value_transfer.k	move.check	alloc.create,move.copy,enum.adt
 sema/move_check/cxx_forwarding_ref_lvalue.k	move.check	cxx.args
 sema/move_check/cxx_forwarding_ref_stream_run.k	move.check	cxx.args
+sema/move_check/cxx_move_const.k	move.check	params.modes,cxx.move-walk,lib.vector,lib.map-set
+sema/move_check/cxx_move_const_copy_run.k	move.check	lib.vector
 sema/move_check/cxx_move_element.k	move.check	lib.vector,cxx.move-walk
 sema/move_check/cxx_move_element_run.k	move.check	lib.vector
 sema/move_check/dependent_array_view_not_move.k	move.check	generics.instantiation,lib.slice,arrays

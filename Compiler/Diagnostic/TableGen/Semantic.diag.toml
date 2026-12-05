@@ -6512,7 +6512,9 @@ group = "lifecycle"
 
     A `@move` parameter takes its argument's value and leaves the argument
     moved-from. A `const` binding, or a part of one, cannot be left
-    moved-from, so it cannot be passed there.
+    moved-from, so it cannot be passed there. `cxx::std::move(x)` hands its
+    argument off the same way, so a const `x` of a type that cannot be copied
+    is refused there too.
 
     ```kairo
     fn eat(@move r: Res) { }

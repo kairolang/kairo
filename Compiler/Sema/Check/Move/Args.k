@@ -121,6 +121,13 @@ extend MoveCheck {
         }
 
         var rref = p != &null && self._rref_param(p)
+        // the hand-off leaves its argument moved-from as a `@move` parameter
+        // does. a const MOVE place can't be: C++ would copy it out of the
+        // const xvalue through a deleted copy ctor. a COPY one is copied
+        if rref && self._handoff && moves_on_pass(self.sc, e->type_) && self._const_move_arg(e) {
+            return
+        }
+
         // A Kairo `const x: T` is a reference to the caller's object for the
         // whole call (Doc: Functions, Parameter passing modes): a MOVE
         // argument is borrowed, not moved, and stays live. So is one of a
@@ -347,28 +354,7 @@ extend MoveCheck {
 
         // A const place cannot be left moved-from (and C++ binds no `T&&`
         // to it), whatever its type.
-        var *x? = self._tu.strip_parens(e)
-        if x != &null
-            && x->value_category == Expr::ValueCategory::LValue
-            && (self._const_place(x) || self._const_root(e) || place_has_const_root(x)) {
-            var mv = LangAttrs::quoted(LangAttrs::param_move())
-            var b = self.sc->diag->report(
-                DiagID::SC301E,
-                e->range.start,
-                f"'{self._spelled(x)}' is const, so it cannot be passed to a {mv} parameter, which leaves its argument moved-from",
-            )
-
-            b.first(e->range)
-            var pl = self._place(e)
-            if pl.d != &null {
-                b.note(pl.d->range.start, "declared const here")->child_first(
-                    pl.d->range,
-                )
-            }
-
-            b.emit()
-            e->poison()
-            self.n_errored += 1
+        if self._const_move_arg(e) {
             return
         }
 
@@ -377,5 +363,37 @@ extend MoveCheck {
             "into a " + LangAttrs::quoted(LangAttrs::param_move()) + " parameter",
             MoveKind::MoveParam,
         )
+    }
+
+    /// SC301E when `e`, an argument that leaves its place moved-from (a
+    /// `@move` parameter, the hand-off `cxx::std::move(x)`), is a const
+    /// place. True when reported.
+    priv fn _const_move_arg(self, e: *Expr) -> bool {
+        var *x? = self._tu.strip_parens(e)
+        if x == &null
+            || x->value_category != Expr::ValueCategory::LValue
+            || !(self._const_place(x) || self._const_root(e) || place_has_const_root(x)) {
+            return false
+        }
+
+        var mv = LangAttrs::quoted(LangAttrs::param_move())
+        var b = self.sc->diag->report(
+            DiagID::SC301E,
+            e->range.start,
+            f"'{self._spelled(x)}' is const, so it cannot be passed to a {mv} parameter, which leaves its argument moved-from",
+        )
+
+        b.first(e->range)
+        var pl = self._place(e)
+        if pl.d != &null {
+            b.note(pl.d->range.start, "declared const here")->child_first(
+                pl.d->range,
+            )
+        }
+
+        b.emit()
+        e->poison()
+        self.n_errored += 1
+        return true
     }
 }

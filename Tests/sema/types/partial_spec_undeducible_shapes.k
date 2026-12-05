@@ -36,8 +36,8 @@ class <X> Trio { }
 class <A, B, C> Trio<*B> { }
 // CHECK: partial_spec_undeducible_shapes.k:[[@LINE-1]]:8: error [SC001E]: partial specialization of 'Trio' never names its generic parameter 'A' in its pattern, so 'A' cannot be deduced
 // CHECK-NEXT: partial_spec_undeducible_shapes.k:[[@LINE-2]]:22: note [SC001N]: the pattern binds no argument to 'A'; this partial specialization would never be selected
-// CHECK: partial_spec_undeducible_shapes.k:[[@LINE-4]]:14: error [SC001E]: partial specialization of 'Trio' never names its generic parameter 'C' in its pattern, so 'C' cannot be deduced
-// CHECK-NEXT: partial_spec_undeducible_shapes.k:[[@LINE-5]]:22: note [SC001N]: the pattern binds no argument to 'C'; this partial specialization would never be selected
+// CHECK: partial_spec_undeducible_shapes.k:[[@LINE-3]]:14: error [SC001E]: partial specialization of 'Trio' never names its generic parameter 'C' in its pattern, so 'C' cannot be deduced
+// CHECK-NEXT: partial_spec_undeducible_shapes.k:[[@LINE-4]]:22: note [SC001N]: the pattern binds no argument to 'C'; this partial specialization would never be selected
 
 class <T> Holder { }
 

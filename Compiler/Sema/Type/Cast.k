@@ -110,7 +110,6 @@ import AST::Node::Expressions::{
     BinaryOperatorExpr,
     CastMode,
     IfExpr,
-    ParenExpr,
     TypeCastExpr,
     UnaryOperatorExpr,
 }
@@ -1317,18 +1316,22 @@ pub class <T: type> CastTyping {
             b.first(n->range)
             // the edit names the array's own members (`a.m()` is `a[0..].m()`),
             // so it only fits where the vector holds the array's elements and
-            // the cast is the whole value (not a nullable target)
-            if same && !n->null_lift && canon_unqual(n->target->canonical) == canon_unqual(target) {
-                var arr = self.dyn()->sc->ctx->get_spelling(n->operand->range)
-                if !isa<NamedIdentExpr>(n->operand)
-                    && !isa<ChainExpr>(n->operand)
-                    && !isa<ParenExpr>(n->operand) {
-                    arr = f"({arr})"
-                }
-
+            // the cast is the whole value (not a nullable target); appended
+            // to the operand as written, which only a name or a member chain
+            // binds tighter than
+            var *bare? = self.dyn()->tu.strip_parens(n->operand)
+            var as_at  = self._as_offset(n)
+            if same
+                && !n->null_lift
+                && as_at != 0
+                && canon_unqual(n->target->canonical) == canon_unqual(target)
+                && (isa_and_present<NamedIdentExpr>(bare) || isa_and_present<ChainExpr>(bare)) {
                 b.fix(
-                    n->range,
-                    f"{arr}.to_vec()",
+                    SourceRange::from_bounds(
+                        n->range.start.advance(as_at),
+                        n->range.end,
+                    ),
+                    ".to_vec()",
                     "copy the elements into a new vector",
                 )
             }
@@ -1735,6 +1738,41 @@ pub class <T: type> CastTyping {
         return false
     }
 
+    /// Where the written ` as` of `n` begins, counted from the cast's start:
+    /// the end of the operand as written, its own parentheses included. Read
+    /// off the source text between the cast's start and its target type,
+    /// since the operand's range leaves out its parentheses (they make no
+    /// node) and so cannot say where the operand ends. 0 when that text does
+    /// not end in `as`.
+    priv fn _as_offset(self, n: *TypeCastExpr) -> usize {
+        if n->target == &null {
+            return 0
+        }
+
+        var head = self.dyn()->sc->ctx->get_spelling(
+            SourceRange::from_bounds(n->range.start, n->target->range.start),
+        )
+
+        var e = head.size()
+        while e > 0 && is_blank(head[e - 1]) {
+            e -= 1
+        }
+
+        if e < 3
+            || head[e - 1] != ('s' as u8)
+            || head[e - 2] != ('a' as u8)
+            || !is_blank(head[e - 3]) {
+            return 0
+        }
+
+        e -= 2
+        while e > 0 && is_blank(head[e - 1]) {
+            e -= 1
+        }
+
+        return e
+    }
+
     priv fn _lint_redundant(self, n: *TypeCastExpr, src: *Type, target: *Type?) {
         // `0xFFFFFFFF as char` is not redundant against a char slot: the
         // implicit literal path range-checks, the cast does not. The same for
@@ -1757,37 +1795,16 @@ pub class <T: type> CastTyping {
         )
 
         b.first(n->range)
-        // The edit is the ` as T` and nothing else. It is read off the source
-        // text between the cast's start and its target type rather than the
-        // operand's range, which leaves out the operand's own parentheses and
-        // so cannot say where the operand ends.
-        if n->target != &null {
-            var head = self.dyn()->sc->ctx->get_spelling(
-                SourceRange::from_bounds(n->range.start, n->target->range.start),
+        // The edit is the ` as T` and nothing else (_as_offset).
+        var as_at = self._as_offset(n)
+        if as_at != 0 {
+            b.remove(
+                SourceRange::from_bounds(
+                    n->range.start.advance(as_at),
+                    n->range.end,
+                ),
+                "remove the cast",
             )
-
-            var e = head.size()
-            while e > 0 && is_blank(head[e - 1]) {
-                e -= 1
-            }
-
-            if e >= 3
-                && head[e - 1] == ('s' as u8)
-                && head[e - 2] == ('a' as u8)
-                && is_blank(head[e - 3]) {
-                e -= 2
-                while e > 0 && is_blank(head[e - 1]) {
-                    e -= 1
-                }
-
-                b.remove(
-                    SourceRange::from_bounds(
-                        n->range.start.advance(e),
-                        n->range.end,
-                    ),
-                    "remove the cast",
-                )
-            }
         }
 
         b.emit()

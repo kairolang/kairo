@@ -26,6 +26,6 @@ fn main() -> i32 { return 0 }
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --implicit-check-not="error [" --implicit-check-not="warning ["
 // DIAG:      move_attr_refused_not_ctor.k:7:5: error [SC143E]: '@move' applies only to a copy or move constructor
 // DIAG:      move_attr_refused_not_ctor.k:8:5: error [SC143E]: '@move' applies only to a copy or move constructor
-// DIAG:      move_attr_refused_not_ctor.k:15:5: error [SC143E]: '@move' applies only to a copy or move constructor
+// DIAG:      move_attr_refused_not_ctor.k:14:5: error [SC143E]: '@move' applies only to a copy or move constructor
+// DIAG:      move_attr_refused_not_ctor.k:19:5: error [SC143E]: '@move' applies only to a copy or move constructor
 // DIAG:      move_attr_refused_not_ctor.k:20:5: error [SC143E]: '@move' applies only to a copy or move constructor
-// DIAG:      move_attr_refused_not_ctor.k:21:5: error [SC143E]: '@move' applies only to a copy or move constructor
