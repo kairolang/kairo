@@ -1,4 +1,3 @@
-// XFAIL: *
 //
 // Compiler defect: a generic function cannot pass a `[E]` to a parameter of
 // type `[const E;]`, which also rejects `a == b` between two `[E]` and

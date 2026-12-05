@@ -261,6 +261,22 @@ extend MoveCheck {
             return
         }
 
+        // a const binding is no place C++'s implicit move takes: returning
+        // one of a MOVE type copies it, which the type has not got, so it's
+        // the same transfer _transfer refuses (SC182E) for `var w = t`
+        if v != &null
+            && (!v->is_poisoned())
+            && moves_on_pass(self.sc, v->type_)
+            && self._const_place(unwrap!(self._tu.strip_parens(v))) {
+            self._transfer(
+                v,
+                "out of the function",
+                if (self._fn != &null) => (self._fn->return_type) else => &null,
+            )
+
+            return
+        }
+
         // A returned local or by-value parameter converted to the return
         // type (`return x` of an `M` from a `-> M?` function) is spelled as
         // the conversion, which is not the bare name C++ moves on its

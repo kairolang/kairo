@@ -456,9 +456,11 @@ pub class InterfaceEmitter {
             // The materialized-temporary helper: the one place it is spelled.
             // A forwarding reference binds the prvalue, so the address is the
             // temporary's, which lives to the end of the full-expression.
+            // constexpr: an eval extension call's prvalue receiver
+            // (`Pt(1).m()`) is materialized inside the constant evaluation
             self._cg->out()->spell(
                 self._tu_at(),
-                "template <class T> auto* " + LowerTargets::tmp_addr() + "(T&& t) { return " + LowerTargets::clang_addressof() + "(t); }",
+                "template <class T> constexpr auto " + LowerTargets::tmp_addr() + "(T&& t) { return " + LowerTargets::clang_addressof() + "(t); }",
             )
 
 

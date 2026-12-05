@@ -26,8 +26,9 @@
 ///     temporary an argument needs, which is what lets a slice literal be
 ///     hoisted at all (see LowerSynth::mark_extended).
 ///
-///     A literal, an eval constant, a local nothing else can reach and `&x`
-///     never need binding, so almost every node is untouched. "Nothing
+///     A literal, an eval constant, an eval call on constants (it runs at
+///     compile time), a local nothing else can reach and `&x` never need
+///     binding, so almost every node is untouched. "Nothing
 ///     else" includes the node's other operands: a local one of them
 ///     assigns, increments, moves or calls a changing method on is state
 ///     for the rest (SeqPlan::beside). The receiver of `x.m(...)` is
@@ -615,13 +616,13 @@ pub class SeqPlan {
     }
 
     /// Pure `e` reads a place an effect elsewhere in the expression could
-    /// change: anything but a literal, an eval constant, or a local whose
-    /// value only its own writes change (_escaped) and that no other
+    /// change: anything but a constant (LowerSynth::constant_value), or a
+    /// local whose value only its own writes change (_escaped) and that no other
     /// operand of the node writes by name (_beside), its fields and its
     /// array elements included.
     pub fn reads_state(self, e_in: *Expr?) -> bool {
         var *e? = self.tu.strip_parens(e_in)
-        if e == &null {
+        if e == &null || LowerSynth::constant_value(e) {
             return false
         }
 
@@ -2214,57 +2215,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// through its receiver, which no address-of shows). SequenceCheck reads
     /// the same rule.
     static fn target_first(n: *Expressions::AssignOperatorExpr, synth: *LowerSynth) -> bool {
-        return !synth->pure_read(n->lhs) && !SequenceLowering::constant_value(n->rhs)
-    }
-
-    /// `e` reads no storage at all: a literal, an eval constant, a
-    /// function or enum variant name, or a cast or negation of one.
-    static fn constant_value(e_in: *Expr) -> bool {
-        var *e = e_in
-        while e != &null && isa<Expressions::ParenExpr>(e) {
-            e = cast<Expressions::ParenExpr>(e)->inner
-        }
-
-        if e == &null {
-            return false
-        }
-
-        match e->kind {
-            case ExprKind::IntegerLiteralExpr,   ExprKind::FloatingLiteralExpr,
-                 ExprKind::CharacterLiteralExpr, ExprKind::BooleanLiteralExpr,
-                 ExprKind::NullLiteralExpr,      ExprKind::StringLiteralExpr,
-                 ExprKind::SizeOfExpr,           ExprKind::AlignOfExpr,
-                 ExprKind::TypeTraitExpr {
-                return true
-            } case ExprKind::NamedIdentExpr {
-                var *d? = cast<NamedIdentExpr>(e)->resolved_decl
-                if d == &null {
-                    return false
-                }
-
-                if isa<FunctionDecl>(d) || isa<EnumVariantDecl>(d) {
-                    return true
-                }
-
-                var *vd? = dyn_cast<VariableDecl>(d)
-                return vd != &null && vd->is_eval()
-            } case ExprKind::TypeCastExpr {
-                return SequenceLowering::constant_value(
-                    cast<Expressions::TypeCastExpr>(e)->operand,
-                )
-            } case ExprKind::UnaryOperatorExpr {
-                var *u = cast<Expressions::UnaryOperatorExpr>(e)
-                return u->resolved_op == &null
-                    && u->fix == Expressions::UnaryOperatorExpr::Fix::Prefix
-                    && (u->op_token.kind == TokenKind::OpMinus
-                        || u->op_token.kind == TokenKind::OpTilde)
-                    && SequenceLowering::constant_value(u->operand)
-            } default {
-                return false
-            }
-        }
-
-        return false
+        return !synth->pure_read(n->lhs) && !LowerSynth::constant_value(n->rhs)
     }
 
     ///   p()[i()]   ->   (*({ T* __kairo_ord0 = p(); &__kairo_ord0[i()]; }))
@@ -2842,7 +2793,9 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// first. Every operand evaluated before one is bound ahead of it, in
     /// order, so nothing runs earlier than it did.
     priv fn _pin_borrowed(self, e: *Expr?, stmts: *ListBuilder<*Stmt>) {
-        if !self._pins(e, false) {
+        // an eval call on constants runs at compile time: no temporary of
+        // its outlives it, and a local bound here is no constant (CL001E)
+        if LowerSynth::constant_value(e) || !self._pins(e, false) {
             return
         }
 

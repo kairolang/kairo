@@ -1538,9 +1538,14 @@ pub class TypeExport {
             // `cxx::std::set<string>` from a different header set; the map's
             // `op []` then came from the unfilled pattern, its result stayed
             // dependent, and `self.children[name]` was an ICE.
-            if ft.isNull()
-                && (fields)[i] != &null
-                && isa_and_present<PointerType>(canon_unqual((fields)[i])) {
+            //
+            // `*T?` too: it's spelled as the Null instance over `T *`, so it
+            // needs T's stand-in exactly like `*T`. T refused by the base
+            // guard in _standin_body (pointer chain back to a class deriving
+            // a base still being defined) must stop at this field, or every
+            // `*X?` on the way up refuses its record and the outermost
+            // container (`vector<DeclContext>`) is left unfilled.
+            if ft.isNull() && (fields)[i] != &null && self._pointer_shaped((fields)[i]) {
                 ft = clang::QualType::getFromOpaquePtr(
                     (self.cctx->VoidPtrTy).getAsOpaquePtr(),
                 )
@@ -1856,6 +1861,17 @@ pub class TypeExport {
         rd->setInvalidDecl()
     }
 
+    /// `t` is a pointer or a nullable pointer (`*T?`): a stand-in field of
+    /// either can fall back to `void *` when the pointee can't be spelled.
+    priv fn _pointer_shaped(self, t: *Type?) -> bool {
+        var *c? = canon_unqual(t)
+        if isa_and_present<NullableType>(c) {
+            c = canon_unqual(cast<NullableType>(unwrap!(c))->inner)
+        }
+
+        return isa_and_present<PointerType>(c)
+    }
+
     /// Field `i` of stand-in `rd`, of type `ft`, called `name`, or by its
     /// position when `name` is empty.
     priv fn _add_field(self,
@@ -2136,10 +2152,11 @@ pub class TypeExport {
             // base cannot be complete yet. Refused here rather than handed to
             // CheckBaseSpecifier, which refuses it too but reports "base class
             // has incomplete type" as a user error (CL001E) with no location.
-            // The pointer field that asked falls back to `void *` (_define),
-            // which has the same layout. Reached when a pointer-field chain
-            // leads back to a class deriving a base still being defined
-            // (Decl::semantic_dc typed `*DeclContext` does this).
+            // The pointer field that asked (`*T` or `*T?`) falls back to
+            // `void *` (_define): layout is all a stand-in carries. Reached
+            // when a pointer-field chain leads back to a class deriving a
+            // base still being defined (Decl::semantic_dc typed
+            // `*DeclContext` does this).
             if q.isNull()
                 || q->getAsCXXRecordDecl() == &null
                 || q->getAsCXXRecordDecl()->isBeingDefined() {

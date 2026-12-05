@@ -15,9 +15,6 @@ fn const_param_returned(const t: Tok) -> Tok {
     return t //! SC182E
 }
 
-// XFAIL: *
-
-// XFAIL: *
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK: bug_return_const_param.k:15:{{[0-9]+}}: error [SC182E]:

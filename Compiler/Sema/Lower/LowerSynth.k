@@ -120,6 +120,7 @@ import Lexer::Immediate::{
 }
 import Location::SourceRange::SourceRange
 import Native::UTF8Decode::decode_utf8_lut
+import Sema::Check::ParamEscape::called_fn
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
@@ -1147,11 +1148,131 @@ pub class LowerSynth {
     /// lang item's getter that writes nothing) on a pure receiver counts as
     /// no effect. For binding decisions only (SequenceLowering, its post-pass
     /// check): such a call still READS state, so it is never moved past a
-    /// write (SequenceLowering::_reads_state stays true for it). Not for a
-    /// pass that re-evaluates a "pure" path at a later time (IterLowering's
-    /// array base, CoalesceLowering's second read): `__value()` is unchecked.
+    /// write (SequenceLowering::_reads_state stays true for it). An eval
+    /// call on constants (eval_call_on_constants) is no effect either, and
+    /// reads nothing. Not for a pass that re-evaluates a "pure" path at a
+    /// later time (IterLowering's array base, CoalesceLowering's second
+    /// read): `__value()` is unchecked.
     fn pure_read(self, e: *Expr?) -> bool {
         return LowerSynth::_pure(e, &self)
+    }
+
+    /// `e` reads no storage at all: a literal, an eval constant, a
+    /// function or enum variant name; a cast, negation, address, builtin
+    /// operator or `.` field of one; and an eval function's call on such
+    /// operands (eval_call_on_constants).
+    static fn constant_value(e_in: *Expr?) -> bool {
+        var *e? = e_in
+        while e != &null && isa<ParenExpr>(e) {
+            e = cast<ParenExpr>(e)->inner
+        }
+
+        if e == &null {
+            return false
+        }
+
+        match e->kind {
+            case ExprKind::IntegerLiteralExpr,   ExprKind::FloatingLiteralExpr,
+                 ExprKind::CharacterLiteralExpr, ExprKind::BooleanLiteralExpr,
+                 ExprKind::NullLiteralExpr,      ExprKind::StringLiteralExpr,
+                 ExprKind::SizeOfExpr,           ExprKind::AlignOfExpr,
+                 ExprKind::TypeTraitExpr {
+                return true
+            } case ExprKind::NamedIdentExpr {
+                var *d? = cast<NamedIdentExpr>(e)->resolved_decl
+                if d == &null {
+                    return false
+                }
+
+                if isa<FunctionDecl>(d) || isa<EnumVariantDecl>(d) {
+                    return true
+                }
+
+                var *vd? = dyn_cast<VariableDecl>(d)
+                return vd != &null && vd->is_eval()
+            } case ExprKind::TypeCastExpr {
+                return LowerSynth::constant_value(
+                    cast<TypeCastExpr>(e)->operand,
+                )
+            } case ExprKind::UnaryOperatorExpr {
+                var *u = cast<UnaryOperatorExpr>(e)
+                // `__kairo_tmp(e)`: an extension call's prvalue receiver,
+                // a temporary of the constant
+                if u->materialize {
+                    return LowerSynth::constant_value(u->operand)
+                }
+
+                if u->resolved_op != &null
+                    || u->fix != UnaryOperatorExpr::Fix::Prefix
+                    || u->is_mode_marker {
+                    return false
+                }
+
+                var k = u->op_token.kind
+                if k == TokenKind::OpStar { // only `*__kairo_tmp(e)`; any other pointer is memory
+                    var *m? = u->operand
+                    while m != &null && isa<ParenExpr>(m) {
+                        m = cast<ParenExpr>(m)->inner
+                    }
+
+                    var *mu? = dyn_cast_if_present<UnaryOperatorExpr>(m)
+                    return mu != &null && mu->materialize && LowerSynth::constant_value(mu->operand)
+                }
+
+                return (k == TokenKind::OpMinus || k == TokenKind::OpTilde || k == TokenKind::OpAmp)
+                    && LowerSynth::constant_value(u->operand)
+            } case ExprKind::BinaryOperatorExpr {
+                var *b = cast<BinaryOperatorExpr>(e)
+                return b->resolved_op == &null
+                    && LowerSynth::constant_value(b->lhs)
+                    && LowerSynth::constant_value(b->rhs)
+            } case ExprKind::ChainExpr {
+                var *c = cast<ChainExpr>(e)
+                for var i: usize = 0; i < c->steps.size(); ++i {
+                    var *st = c->steps.get(i)
+                    if st->is_operator() || st->access_kind != ChainExpr::AccessKind::Dot {
+                        return false
+                    }
+                }
+
+                return LowerSynth::constant_value(c->base)
+            } case ExprKind::CallExpr {
+                return LowerSynth::eval_call_on_constants(cast<CallExpr>(e))
+            } default {
+                return false
+            }
+        }
+    }
+
+    /// `c` calls an eval function (a constructor included) on a receiver
+    /// and arguments that are each a constant_value. Outside an eval body
+    /// such a call runs at compile time, so it has no effect at run time and
+    /// no order against the rest of the expression; its receiver or an
+    /// argument bound to a run-time local first would leave the call no
+    /// constant expression (CL001E). Inside an eval body its operands are
+    /// still constants, so whatever it writes is its own temporaries.
+    static fn eval_call_on_constants(c: *CallExpr) -> bool {
+        var *f? = called_fn(c)
+        if f == &null || !f->is_eval() {
+            return false
+        }
+
+        // `x.m(..)`'s receiver; `T::f(..)` names a type, not an operand
+        var *ch? = dyn_cast_if_present<ChainExpr>(c->callee)
+        if ch != &null
+            && ch->steps.size() != 0
+            && ch->steps.get(0)->access_kind != ChainExpr::AccessKind::ColonColon
+            && !LowerSynth::constant_value(ch->base) {
+            return false
+        }
+
+        for var i: usize = 0; i < c->args.size(); ++i {
+            if !LowerSynth::constant_value(c->args[i]) {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// `e` is `recv.m()` with m a pure accessor (is_pure_accessor) and no
@@ -1352,6 +1473,10 @@ pub class LowerSynth {
             } case ExprKind::CallExpr {
                 if acc == &null {
                     return false
+                }
+
+                if LowerSynth::eval_call_on_constants(cast<CallExpr>(e)) {
+                    return true
                 }
 
                 var *r? = acc->accessor_receiver(e)

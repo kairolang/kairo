@@ -3130,7 +3130,7 @@ pub class LowerTargets {
 
     /// # Materialized temporaries (writer: InterfaceEmitter; reader: EmitIR)
 
-    /// `template <class T> auto* __kairo_tmp(T&& t)`: the address of a
+    /// `template <class T> constexpr auto __kairo_tmp(T&& t)`: the address of a
     /// prvalue's materialized temporary, valid to the end of the
     /// full-expression. ExtensionLowering's `materialize` `&` spells it.
     pub static fn tmp_addr() -> string {

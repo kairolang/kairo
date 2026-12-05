@@ -1260,6 +1260,7 @@ codegen/eval/defined_ffi/use.k	eval.if	cxx.headers
 codegen/eval/defined_predefined.k	eval.if	pp.macros,pp.options
 codegen/eval/early_sig_order.k	eval.constants	arrays
 codegen/eval/enum_variant_value_arg.k	enum.plain	generics.instantiation,eval.constants
+codegen/eval/eval_call_ctor_operands_run.k	eval.constants	lower.sequencing,extend
 codegen/eval/eval_class.k	eval.constants	life.special-members,life.init
 codegen/eval/eval_expr.k	eval.constants	sema.unsupported
 codegen/eval/eval_for.k	eval.if	flow.control,eval.constants,iter.for-loops
@@ -3798,6 +3799,7 @@ sema/ffi/size_t_overload.k	cxx.calls	expr.overloads,cxx.types
 sema/ffi/size_t_overload_darwin.k	cxx.calls	cxx.types,target.freestanding
 sema/ffi/standin_base_mid_definition.k	cxx.args	cxx.templates,layout.records
 sema/ffi/standin_cross_set/main.k	cxx.std-containers	cxx.args,cxx.templates
+sema/ffi/standin_nullable_pointer_cycle.k	cxx.std-containers	cxx.args,cxx.templates,layout.records
 sema/ffi/standin_pointer_cycle.k	cxx.args	cxx.templates,class.virtual
 sema/ffi/standin_unresolved_field.k	cxx.templates	cxx.std-containers
 sema/ffi/std_wrappers_move_only.k	move.copy	cxx.std-containers,move.check,cxx.args
@@ -4123,6 +4125,7 @@ sema/move_check/ported/partial_moves.k	move.check	tuples,ptr.kinds,life.init
 sema/move_check/ported/patterns_and_binders.k	move.check	match.patterns,iter.for-loops,generators
 sema/move_check/ported/reinitialization.k	move.check	life.init,life.destruction
 sema/move_check/ported/straight_line.k	move.check	expr.calls,tuples,arrays,life.init
+sema/move_check/return_const_move_only.k	move.copy	sema.const,move.check,lib.vector
 sema/move_check/use_after_move_copy_hint.k	move.check	move.copy,diag.rendering
 sema/move_check/use_after_move_into_init_field.k	move.check	enum.adt,life.destruction
 sema/move_check/init_field_use_after_move.k	move.check	life.init,enum.adt,generics.instantiation
