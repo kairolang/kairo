@@ -52,6 +52,14 @@
 #define MI_MALLOC_OVERRIDE 1
 #endif
 
+/* MinGW: mimalloc starts once, from its TLS callback, as with MSVC. Without
+ * MI_MINGW_UCRT64 it also starts from a constructor, and the second start
+ * flushes its delayed-output buffer again: a lone "\n" on stderr before main
+ * in every program. Every MinGW sysroot Kairo ships links the UCRT. */
+#if defined(__MINGW32__) && !defined(MI_MINGW_UCRT64)
+#define MI_MINGW_UCRT64 1
+#endif
+
 /* i686: the misaligned 64-bit statistics atomics (see __atomic_load below)
  * are expected; their warning is not actionable here. */
 #if defined(__clang__)

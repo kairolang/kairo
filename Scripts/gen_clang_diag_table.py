@@ -376,7 +376,8 @@ def write_if_changed(path: Path, contents: str) -> bool:
             return False
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(normalized, encoding="utf-8")
+    # LF on every host: the committed tables are LF and a check compares bytes
+    path.write_text(normalized, encoding="utf-8", newline="\n")
     return True
 
 
