@@ -67,6 +67,10 @@ import Lexer::Lexer::Lexer
 import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
 import Macro::Sentinel::MacroSentinel
+import Macro::UnknownMacro::{
+    label_unknown_macro,
+    unknown_macro_message,
+}
 import Native::TimeReport::KTimeRecord
 import Parser::Shared::ImportGrammar::{
     ImportSpec,
@@ -2592,12 +2596,15 @@ pub class PPWalker {
                 return
             }
 
-            self._report_expand_err(
+            var site = self._inv_site(inv)
+            var b = self._diag->report(
                 DiagID::R013E,
-                inv,
-                f"unknown macro '{self._sym_name(inv->name_sym)}!' (macros must be defined or imported before use)",
+                site.start,
+                unknown_macro_message(self._sym_name(inv->name_sym)),
             )
 
+            label_unknown_macro(&b, site, inv->range)
+            b.emit()
             self._emit_poison(inv)
             return
         }
@@ -3396,22 +3403,17 @@ pub class PPWalker {
     }
 
     priv fn make_int_token(self, value: u64, range: SourceRange) -> Token {
-        var tok = Token()
-        tok.kind  = TokenKind::LitInt
-        tok.range = range
-        if self._imm != &null {
-            var        idx   = self._imm->create<Immediate::IntData>()
-            var unsafe *data = self._imm->get<Immediate::IntData>(idx)
-            data->value_lo = value
-            data->value_hi = 0
-            data->bits     = 32
-            data->base     = 10
-            data->assign_flags(FlagSet<Immediate::IntFlags, u8>())
-            data->body = range
-            tok.imm    = idx
+        if self._imm == &null {
+            return Token(range, TokenKind::LitInt)
         }
 
-        return tok
+        return self._imm->int_token(
+            range,
+            value,
+            0,
+            32,
+            FlagSet<Immediate::IntFlags, u8>(),
+        )
     }
 
     priv fn _punct(self, k: TokenKind, range: SourceRange) -> Token {

@@ -1603,6 +1603,31 @@ pub class ImmediateTable {
         }
     }
 
+    /// A LitInt token at `range` over a fresh IntData slot, for an integer
+    /// no lexer read: a builtin macro's result, a primitive limit, a C macro
+    /// use whose value Sema writes later through the slot. `range` is also
+    /// the slot's body, so the literal's text is the place it came from.
+    /// `big` holds a magnitude wider than 128 bits, as the lexer holds one;
+    /// the caller sets IsBig in `flags` with it.
+    pub fn int_token(self,
+                     range: SourceRange,
+                     lo:    u64,
+                     hi:    u64,
+                     bits:  u16,
+                     flags: FlagSet<Immediate::IntFlags, u8>,
+                     big:   *ImmBigInt? = null) -> Token {
+        var        idx = self.create<Immediate::IntData>()
+        var unsafe *d  = self.get<Immediate::IntData>(idx)
+        d->value_lo = lo
+        d->value_hi = hi
+        d->bits     = bits
+        d->base     = 10
+        d->big      = big
+        d->assign_flags(flags)
+        d->body = range
+        return Token(range, TokenKind::LitInt, idx)
+    }
+
 
 
     /// interns an identifier from its raw UTF-8 bytes and precomputed hash.

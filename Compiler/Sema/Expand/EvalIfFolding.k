@@ -183,6 +183,10 @@ import Diagnostic::Registry::DiagID
 import Interop::Clang::HeaderSet::HeaderSet
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
+import Macro::UnknownMacro::{
+    label_unknown_macro,
+    unknown_macro_message,
+}
 import Memory::ArenaList::ArenaList
 import Optimize::EnumLayout::EnumLayoutQuery
 import Sema::Check::ClassLifecycle::{
@@ -521,29 +525,36 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// Entry `i` of TranslationUnit::deferred_macro_errors, reported as the
     /// preprocessor would have reported it.
     priv fn _report_deferred(self, i: usize) {
-        var *entry  = unwrap!(self.sc->tu)->deferred_macro_errors.get(i)
-        var unknown = entry->code == (DiagID::R013E as u32)
-        var msg     = entry->message.copy()
-        if unknown {
+        var *entry = unwrap!(self.sc->tu)->deferred_macro_errors.get(i)
+        if entry->code == (DiagID::R013E as u32) {
             var nm = string()
             if self.ctx->sm != &null {
                 nm = self.ctx->sm->get_text(entry->name)
             }
 
-            msg = f"unknown macro '{nm}!' (macros must be defined or imported before use)"
+            var u = self.sc->diag->report(
+                DiagID::R013E,
+                entry->site.start,
+                unknown_macro_message(nm),
+            )
+
+            label_unknown_macro(&u, entry->site, entry->written)
+            u.emit()
+            return
         }
 
         var b = self.sc->diag->report(
             entry->code as DiagID,
             entry->site.start,
-            msg,
+            entry->message.copy(),
         )
 
         b.first(entry->site)
         if entry->site.start.id != entry->written.start.id {
-            var note = if (unknown) => ("expanded from here")
-                       else => "diagnostic emitted from this macro body"
-            b.note(entry->written.start, note)->child_first(entry->written)
+            b.note(
+                entry->written.start,
+                "diagnostic emitted from this macro body",
+            )->child_first(entry->written)
         }
 
         b.emit()

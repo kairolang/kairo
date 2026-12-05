@@ -323,13 +323,6 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
     }
 
     priv fn _int(self, range: SourceRange, rk: BuiltinKind, v: PrimLimitInt) -> *Expr {
-        var        *tbl = self.sc->imm_table()
-        var        idx  = tbl->create<Immediate::IntData>()
-        var unsafe *d   = tbl->get<Immediate::IntData>(idx)
-        d->value_lo = PrimitiveLimits::limb(v, 0)
-        d->value_hi = PrimitiveLimits::limb(v, 1)
-        d->bits     = (builtin_info(rk)->bits as u16)
-        d->base     = 10
         // Suffixed: a typed literal to every reader (overload ranking does
         // not defer it, EmitIR casts it to its type).
         var fl = FlagSet<Immediate::IntFlags, u8>(
@@ -338,13 +331,14 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
 
         // Wider than 128 bits: the magnitude in `big`, as the lexer holds a
         // literal that long, so range checks and EmitIR read one shape.
+        var big: *ImmBigInt? = null
         if v.limbs > 2 {
-            var *big = @create ImmBigInt((v.limbs as usize) * 64)
+            var *wide = @create ImmBigInt((v.limbs as usize) * 64)
             for var i: u32 = 0; i < v.limbs; ++i {
-                big->limbs[i as usize] = PrimitiveLimits::limb(v, i)
+                wide->limbs[i as usize] = PrimitiveLimits::limb(v, i)
             }
 
-            d->big = big
+            big = wide
             fl.set(Immediate::IntFlags::IsBig)
         }
 
@@ -352,12 +346,15 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
             fl.set(Immediate::IntFlags::Unsigned)
         }
 
-        d->assign_flags(fl)
+        var t = self.sc->imm_table()->int_token(
+            range,
+            PrimitiveLimits::limb(v, 0),
+            PrimitiveLimits::limb(v, 1),
+            (builtin_info(rk)->bits as u16),
+            fl,
+            big,
+        )
 
-        var t = Token()
-        t.kind  = TokenKind::LitInt
-        t.range = range
-        t.imm   = idx
         var *lit = IntegerLiteralExpr::create(self.sc->ctx, range, t)
         lit->pinned_kind = (rk as u8)
         self.n_minted += 1
