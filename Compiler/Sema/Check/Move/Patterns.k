@@ -64,8 +64,13 @@ import Sema::Check::Move::Flow
 import Sema::Check::Move::Marks
 import Sema::Check::Move::MoveCheck::MoveCheck
 import Sema::Check::Move::Places
-import Sema::Check::Move::State::MoveKind
+import Sema::Check::Move::State::{
+    MoveKind,
+    MoveState,
+    move_join,
+}
 import Sema::Check::Move::Transfers
+import Sema::Check::PatternSpace::PatternSpace
 
 extend MoveCheck {
     /// `var (x, y) = t`: each binder takes its part of the value. A value
@@ -234,17 +239,34 @@ extend MoveCheck {
     }
 
     /// The cases of a match over `scrut`, each an arm from the state the
-    /// scrutinee left joined with the false state of every earlier guard;
-    /// the match leaves the join of the arms' exits.
-    /// `value`: the match yields its arms' values (_match_case).
+    /// scrutinee left; the match leaves the join of the arms' exits. A guard
+    /// that fails falls through to the next case whose pattern matches the
+    /// same value, so each later arm whose patterns may overlap the guarded
+    /// arm's (PatternSpace::may_overlap) is reached from the guard's false
+    /// state too. `value`: the match yields its arms' values (_match_case).
     prot fn _match_arms(self,
                         cases: *FrozenList<Statements::MatchCase>,
                         scrut: *Expr?,
                         value: bool) {
+        var falls: [MoveState]
+        var from:  [usize]
+        var ps                 = PatternSpace(self.sc)
         self._arms_start()
         for var i: usize = 0; i < cases->size(); ++i {
+            var *mc = cases->get(i)
             self._arm_begin()
-            self._match_case(cases->get(i), scrut, value)
+            for var k: usize = 0; k < falls.size(); ++k {
+                if self._cases_may_overlap(&ps, cases->get(from[k]), mc) {
+                    self._st = move_join(self._st, falls[k])
+                }
+            }
+
+            var f = MoveState()
+            if self._match_case(mc, scrut, value, &f) {
+                falls.push(f)
+                from.push(i)
+            }
+
             self._arm_end()
         }
 
@@ -253,8 +275,14 @@ extend MoveCheck {
 
     /// One case of a match over `scrut`: its patterns' binders are recorded
     /// against `scrut`, and in a match that yields a value (`value`) an arm
-    /// whose value is a binder transfers it out of the match.
-    priv fn _match_case(self, mc: *Statements::MatchCase, scrut: *Expr?, value: bool) {
+    /// whose value is a binder transfers it out of the match. A guard is a
+    /// condition: the arm runs on its true state, and its false state is
+    /// written to `fallen`. True when the case has a guard.
+    priv fn _match_case(self,
+                        mc:     *Statements::MatchCase,
+                        scrut:  *Expr?,
+                        value:  bool,
+                        fallen: *MoveState) -> bool {
         var *saved? = self._pattern_scrut
         self._pattern_scrut = scrut
         for var i: usize = 0; i < mc->patterns.size(); ++i {
@@ -267,14 +295,13 @@ extend MoveCheck {
 
         self._pattern_scrut = saved
         if self.stop {
-            return
+            return false
         }
 
-        // The guard is a condition: its arm runs on the true state, the
-        // later arms are reached on the false one too.
-        if mc->guard != &null {
+        var guarded = mc->guard != &null
+        if guarded {
             var r = self._cond(mc->guard)
-            self._arm_falls_through(r.f)
+            *fallen  = r.f
             self._st = r.t
         }
 
@@ -288,6 +315,8 @@ extend MoveCheck {
                 self._if_arm(mc->expression, "match")
             }
         }
+
+        return guarded
     }
 
     /// `case .V(var x) => x`: the arm's value is a binder. One whose type
@@ -392,5 +421,26 @@ extend MoveCheck {
             self._taken[i]->borrows       = false
             self._taken[i]->moves_payload = true
         }
+    }
+
+    /// Can one value reach both `a` and `b`? A case with no pattern (`default`)
+    /// matches every value; a case's patterns are alternatives.
+    priv fn _cases_may_overlap(self,
+                               ps: *PatternSpace,
+                               a:  *Statements::MatchCase,
+                               b:  *Statements::MatchCase) -> bool {
+        if a->is_default || b->is_default || a->patterns.size() == 0 || b->patterns.size() == 0 {
+            return true
+        }
+
+        for var i: usize = 0; i < a->patterns.size(); ++i {
+            for var k: usize = 0; k < b->patterns.size(); ++k {
+                if ps->may_overlap(*a->patterns.get(i), *b->patterns.get(k)) {
+                    return true
+                }
+            }
+        }
+
+        return false
     }
 }

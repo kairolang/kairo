@@ -3453,7 +3453,15 @@ pub class OverloadResolution {
         // `v: S::Item?`) is a non-deduced context ([temp.deduct.type]/5.1):
         // it is ranked after every other argument, against its type at what
         // they deduced (J := Count makes it Count's Item).
+        // An untyped literal at a Kairo callee's dependent parameter is
+        // non-deducing whenever a typed argument deduces that parameter: it
+        // waits for them, then takes the type they bound (`add(u, 2)` and
+        // `add(2, u)` with `u: usize` are both T := usize), as it takes a
+        // concrete parameter's. Pack elements keep their order: each one is
+        // the next element pushed. An imported template deduces as C++ does,
+        // from the literal too.
         var order: [usize]
+        var lits:  [usize]
         var later: [usize]
         for var i: usize = 0; i < args->size(); ++i {
             var pj              = c->arg_to_param[i]
@@ -3469,9 +3477,20 @@ pub class OverloadResolution {
                 && pd->type_ != &null
                 && self._reads_assoc(unwrap!(pd->type_)->canonical) {
                 later.push(i)
+            } else if pd != &null
+                && pj != ARG_PACK_TAIL
+                && (*args)[i].lit != LitKind::None
+                && !unwrap!(f)->is_imported()
+                && pd->type_ != &null
+                && unwrap!(pd->type_)->is_dependent() {
+                lits.push(i)
             } else {
                 order.push(i)
             }
+        }
+
+        for var i: usize = 0; i < lits.size(); ++i {
+            order.push(lits[i])
         }
 
         for var i: usize = 0; i < later.size(); ++i {
@@ -3749,11 +3768,13 @@ pub class OverloadResolution {
 
                 // The type it was ranked against: on `Box<i32>`, `v: T`
                 // takes an i32, and "of type 'T'" names nothing the caller
-                // can pass.
+                // can pass. A literal is ranked against what the other
+                // arguments deduced: `add(u8_value, 300)` misses a u8, not T.
                 var *shown? = pt
-                if c->ded.seeded && (unwrap!(pt)->is_dependent() || unwrap!(pt)->in_generic_owner()) {
+                if (c->ded.seeded || a->lit != LitKind::None)
+                    && (unwrap!(pt)->is_dependent() || unwrap!(pt)->in_generic_owner()) {
                     var *sp? = c->ded.substitute(pt)
-                    if sp != &null {
+                    if sp != &null && (c->ded.seeded || !sp->is_dependent()) {
                         shown = sp
                     }
                 }
@@ -4192,10 +4213,12 @@ pub class OverloadResolution {
 
         if a->lit != LitKind::None {
             if unwrap!(pt)->is_dependent() {
-                // `fn <T> f(x: T, r: Range<T>)` with `f(n, 0..4)`: an
-                // argument before it deduced T, and the range takes that
-                // element type as it takes a concrete parameter's.
-                if a->lit == LitKind::Range {
+                // `fn <T> f(x: T, r: Range<T>)` with `f(n, 0..4)`, `fn <T>
+                // add(a: T, b: T)` with `add(u, 2)`: a typed argument deduced
+                // T (_judge ranks it first), and the literal takes the type
+                // as it takes a concrete parameter's. An imported template's
+                // scalar literal still deduces, as C++ has it.
+                if !cxx || a->lit == LitKind::Range {
                     var *sp? = c->ded.substitute(pt)
                     if sp != &null && !sp->is_dependent() {
                         return self._rank_literal_arg(a, sp, cxx)

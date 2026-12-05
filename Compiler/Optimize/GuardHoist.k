@@ -63,7 +63,6 @@ ffi "c++" import "llvm/IR/InstrTypes.h"
 ffi "c++" import "llvm/IR/Instructions.h"
 ffi "c++" import "llvm/IR/LLVMContext.h"
 ffi "c++" import "llvm/IR/Module.h"
-ffi "c++" import "llvm/IR/Verifier.h"
 ffi "c++" import "llvm/Transforms/Utils/BasicBlockUtils.h"
 ffi "c++" import "llvm/Transforms/Utils/Local.h"
 ffi "c++" import "Native/Types.hh"
@@ -71,10 +70,13 @@ ffi "c++" import "Native/Types.hh"
 import Optimize::KairoPass::{
     KairoPass,
     PassPoint,
+    RewriteCheck,
 }
 
 /// The pass. One instance per function run (Optimize/PassRegistry.k).
 pub class GuardHoist impl KairoPass {
+    priv var _check: RewriteCheck
+
     pub fn GuardHoist(self) { }
 
     pub static fn pass_name() -> string {
@@ -118,12 +120,7 @@ pub class GuardHoist impl KairoPass {
             }
         }
 
-        if changed && llvm::verifyFunction(*f, &null) {
-            kairo::std::ice_fail(
-                r"guard-hoist left a function the verifier rejects",
-            )
-        }
-
+        self._check.after(GuardHoist::pass_name(), f)
         return changed
     }
 
@@ -246,6 +243,8 @@ pub class GuardHoist impl KairoPass {
 
         var unsafe *fail = ga->getSuccessor(side)
         var unsafe *dup  = gb->getSuccessor(side)
+
+        self._check.before(h->getParent())
 
         // h tests the guard; the rest block takes h's old branch.
         var unsafe *rest = h->splitBasicBlock(

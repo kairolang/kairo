@@ -668,6 +668,50 @@ pub class PatternSpace {
         }
     }
 
+    /// Can one value match both `p` and `q`, two patterns of one column?
+    /// Decided on the heads only, so false is exact: two variants of a
+    /// closed enum, `true` and `false`, integer ranges that do not meet.
+    /// Anything else may overlap (a wildcard, a record, an opaque value: two
+    /// spellings of one value have different keys).
+    pub fn may_overlap(self, p: *AstPattern?, q: *AstPattern?) -> bool {
+        if p != &null && p->kind == PatternKind::AlternationPattern {
+            var *a = cast<AlternationPattern>(unwrap!(p))
+            for var k: usize = 0; k < a->alternatives.size(); ++k {
+                if self.may_overlap(a->alternatives[k], q) {
+                    return true
+                }
+            }
+
+            return false
+        }
+
+        if q != &null && q->kind == PatternKind::AlternationPattern {
+            return self.may_overlap(q, p)
+        }
+
+        if self.is_wild(p) || self.is_wild(q) {
+            return true
+        }
+
+        var a = self.ctor_of(p)
+        var b = self.ctor_of(q)
+        if a.kind != b.kind {
+            return true
+        }
+
+        match a.kind {
+            case CtorKind::Variant {
+                return a.index == b.index
+            } case CtorKind::Bool {
+                return a.lo == b.lo
+            } case CtorKind::Int {
+                return a.lo <= b.hi && b.lo <= a.hi
+            } default {
+                return true
+            }
+        }
+    }
+
     /// # sub-columns
 
     /// The `arity` sub-columns of `p` under its own constructor. A field the

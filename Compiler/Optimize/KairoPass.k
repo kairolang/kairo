@@ -16,6 +16,8 @@
 
 ffi "c++" import "llvm/IR/Function.h"
 ffi "c++" import "llvm/IR/Module.h"
+ffi "c++" import "llvm/IR/Verifier.h"
+ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "Native/Types.hh"
 
 /// Where in LLVM's pipeline a pass runs. The values are the ones
@@ -72,4 +74,51 @@ pub interface KairoPass {
     /// DebugPassContext (Optimize/DebugContext.k) from codegen and from a
     /// kcc host compile. True when the IR changed.
     fn run(self, m: unsafe *llvm::Module, f: unsafe *llvm::Function, ctx: unsafe *void) -> bool
+}
+
+/// A function pass's check of its own rewrites. The verifier also rejects
+/// a function for debug info no pass touched: under -g the lowering
+/// helpers' lexical blocks sit at line 0, column 1, which it refuses. So a
+/// pass is blamed only for a function the verifier accepted right before
+/// the pass's first rewrite of it.
+pub class RewriteCheck {
+    /// before() has run for this function.
+    priv var _seen: bool = false
+    /// The verifier rejected the function before the first rewrite.
+    priv var _was_rejected: bool = false
+
+    pub fn RewriteCheck(self) { }
+
+    /// Call ahead of every rewrite of `f`; only the first call verifies, as
+    /// later ones would see the pass's own work.
+    pub fn before(self, f: unsafe *llvm::Function) {
+        if self._seen {
+            return
+        }
+
+        self._seen         = true
+        self._was_rejected = llvm::verifyFunction(*f, &null)
+    }
+
+    /// ICEs with the verifier's own messages when it rejects `f` now and
+    /// accepted it before the first rewrite. Nothing when `pass` rewrote
+    /// nothing.
+    pub fn after(self, pass: string, f: unsafe *llvm::Function) {
+        if !self._seen || self._was_rejected {
+            return
+        }
+
+        var text: cxx::std::string
+        var os                     = llvm::raw_string_ostream(&text)
+        if !llvm::verifyFunction(*f, unsafe &os) {
+            return
+        }
+
+        os.flush()
+        kairo::std::ice_fail(
+            pass + " left a function the verifier rejects:\n" + kairo::std::from_std_string<string>(
+                text,
+            ),
+        )
+    }
 }

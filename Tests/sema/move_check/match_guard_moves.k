@@ -1,9 +1,9 @@
 // A `where` guard runs after its case's pattern matches, and a guard that
-// fails falls through to the next case. A guard that passes a MOVE value by
-// value moves it whether it holds or not: the guard's own arm, every later
-// guard and the default arm see the value moved-from (SC052E, with a note at
-// the guard). A guard that only reads the value, or passes a COPY value,
-// leaves it usable everywhere.
+// fails falls through to the later cases whose pattern can match the same
+// value. A guard that passes a MOVE value by value moves it whether it holds
+// or not: the guard's own arm, a later guard on an overlapping pattern and the
+// default arm see the value moved-from (SC052E, with a note at the guard). A
+// guard that only reads the value, or passes a COPY value, leaves it usable.
 
 class Tok {
     pub var id: i32 = 0
@@ -21,7 +21,7 @@ fn later_guard(v: i32) -> i32 {
     var a = Tok(1)
     match v {
         case 1 where take_true(a) { return 1 }
-        case 2 where a.id == 2 { return 2 }
+        case 1 where a.id == 2 { return 2 }
         default { return 3 }
     }
 }

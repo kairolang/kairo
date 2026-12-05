@@ -1548,6 +1548,7 @@ codegen/globals/thread_constinit/main.k	storage.globals	cxx.view
 codegen/globals/thread_constinit_kinds.k	storage.globals	cxx.view
 codegen/globals/thread_local.k	storage.globals	class.out-of-line
 codegen/globals/toolchain_const_hidden.k	storage.globals	cg.core
+codegen/guard_hoist_debug_info.k	opt.guard	dbg.info,lib.bounds
 codegen/guard_hoist_fail_run.k	opt.guard	lib.bounds,panic.crash
 codegen/guard_hoist_select.k	opt.guard	opt.pipeline,lib.bounds
 codegen/hash_map/composed_hash_witness.k	iface.witnesses	cxx.calls,lib.map-set
@@ -1663,6 +1664,7 @@ codegen/lifecycle/generic_dtor_cxx_container_move_reject.k	move.check	cxx.std-co
 codegen/lifecycle/generic_value_param_handover.k	params.passing	generics.instantiation,life.destruction,move.check
 codegen/lifecycle/generic_value_param_handover_duck.k	params.passing	generics.unbounded,generics.instantiation,life.destruction
 codegen/lifecycle/generic_value_param_protocol.k	params.passing	generators,generics.instantiation,life.destruction
+codegen/lifecycle/match_guard_disjoint_arms.k	move.check	match.patterns,life.destruction
 codegen/lifecycle/move_param_generic_caller.k	move.check	params.modes,generics.instantiation,life.special-members,lib.std
 codegen/lifecycle/op_finally.k	life.destruction	life.finally-call,finally,life.special-members,flow.control
 codegen/lifecycle/op_finally_early.k	life.finally-call	finally,life.destruction,life.init,stmt.bindings
@@ -4540,3 +4542,6 @@ sema/ffi/cxx_template_value_shift_close.k	cxx.templates	parse.disambiguation,cxx
 sema/check/temp_vector_view_escape_errors.k	lib.slice	lib.vector,expr.literals
 sema/check/view_of_temp_receiver.k	lib.slice	generators,lib.vector,arrays
 sema/check/slice_pushed_by_callee.k	lib.slice	generators,lib.vector,lib.map-set
+codegen/generics/deduce_literal_follows_typed_arg_run.k	expr.overloads	expr.literals
+codegen/generics/deduce_literal_follows_typed_arg_reject.k	expr.overloads	expr.literals
+codegen/packs/forward_range_literal_param_run.k	packs	expr.literals,expr.overloads

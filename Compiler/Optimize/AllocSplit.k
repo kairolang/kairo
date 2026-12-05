@@ -94,7 +94,6 @@ ffi "c++" import "llvm/IR/LLVMContext.h"
 ffi "c++" import "llvm/IR/Metadata.h"
 ffi "c++" import "llvm/IR/Module.h"
 ffi "c++" import "llvm/IR/Use.h"
-ffi "c++" import "llvm/IR/Verifier.h"
 ffi "c++" import "llvm/Transforms/Utils/Cloning.h"
 ffi "c++" import "llvm/Transforms/Utils/SSAUpdater.h"
 ffi "c++" import "llvm/Transforms/Utils/ValueMapper.h"
@@ -103,6 +102,7 @@ ffi "c++" import "Native/Types.hh"
 import Optimize::KairoPass::{
     KairoPass,
     PassPoint,
+    RewriteCheck,
 }
 
 /// The most instructions one split copies. A copy pays for itself when the
@@ -151,6 +151,7 @@ pub class AllocSplit impl KairoPass {
     priv var _uses:   llvm::SmallVector<unsafe *llvm::Use, 8>
     priv var _mark:   u32
     priv var _budget: u32
+    priv var _check:  RewriteCheck
 
     pub fn AllocSplit(self) {
         self._nloads = 0
@@ -207,11 +208,7 @@ pub class AllocSplit impl KairoPass {
             }
         }
 
-        if changed && llvm::verifyFunction(*f, &null) {
-            kairo::std::ice_fail(
-                r"alloc-split left a function the verifier rejects",
-            )
-        }
+        self._check.after(AllocSplit::pass_name(), f)
 
         return changed
     }
@@ -590,6 +587,7 @@ pub class AllocSplit impl KairoPass {
         }
 
         self._budget -= count
+        self._check.before(f)
 
         // Copy the kept blocks. Each instruction and its copy sit at the
         // same place in their blocks, so the two are paired by position.

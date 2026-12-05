@@ -270,6 +270,7 @@ extend InterfaceEmitter {
             }
 
             self._type_def(unwrap!(Speller::rep(nd)))
+            self._tag_enum_with_record(en, nd)
             if vu {
                 self._spell->void_unit_owner = &null
             }
@@ -473,6 +474,7 @@ extend InterfaceEmitter {
             }
 
             self._type_def(unwrap!(Speller::rep(nd)))
+            self._tag_enum_with_record(en, nd)
         }
 
         self._cg->out()->spell(
@@ -823,6 +825,43 @@ extend InterfaceEmitter {
             } case Declarations::AdtForm::Deleted {
                 return " requires (!" + tc + " && !" + ok + ")"
             }
+        }
+    }
+
+    /// After `nd` is written into a generic ADT's record: when `nd` is the
+    /// tag enum, a class-scope use of one of its enumerators, so the enum
+    /// is defined whenever the record is instantiated. clang instantiates a
+    /// member enum's definition only where something needs it and never
+    /// tells codegen when it does, so debug info made for the enum before
+    /// that stays a declaration for the whole TU: the record's tag then has
+    /// no enumerators and a debugger prints it as an incomplete type. The
+    /// constexpr variant constructors' bodies name the enumerators too late
+    /// for that. A non-template's enum is defined where it is written.
+    priv fn _tag_enum_with_record(self, en: *Declarations::EnumDecl, nd: *Decl) {
+        if Speller::template_params(en).size() == 0 || !isa<Declarations::EnumDecl>(nd) {
+            return
+        }
+
+        var tt = LowerTargets::adt_tag_type()
+        if self._spell->leaf(nd) != tt {
+            return
+        }
+
+        var *tag = cast<Declarations::EnumDecl>(nd)
+        for var i: usize = 0; i < tag->variants.size(); ++i {
+            var *v = tag->variants[i]
+            if v == &null {
+                continue
+            }
+
+            self._cg->out()->spell(
+                self._at(nd),
+                "static_assert(__is_same(decltype(" + tt + "::" + self._spell->leaf(
+                    v,
+                ) + "), " + tt + "));",
+            )
+
+            return
         }
     }
 

@@ -1960,6 +1960,95 @@ pub class <T: type> CallTyping {
         )
     }
 
+    /// The type of the parameter argument `i` reaches at every candidate of a
+    /// call only the instance resolves, or null when the candidates differ or
+    /// where it lands is the instance's to say. A pack expansion's length is
+    /// unknown here: an argument before every expansion counts from the
+    /// front, one after every expansion from the back, which a candidate
+    /// with a pack or a defaulted parameter leaves unknown. A named argument
+    /// is placed by its name, so one before or at `i` stops both counts.
+    priv fn _agreed_param_type(self,
+                               all:          [const *Decl;],
+                               const args:   [ArgInfo],
+                               i:            usize,
+                               has_receiver: bool) -> *Type? {
+        var front = true
+        var back  = true
+        for var k: usize = 0; k < args.size(); ++k {
+            var open = args[k].name != ""
+                || isa_and_present<PackExpansionExpr>(
+                    self.dyn()->tu.strip_parens(args[k].expr),
+                )
+
+            if open && k <= i {
+                front = false
+            }
+
+            if open && k >= i {
+                back = false
+            }
+        }
+
+        if !front && !back {
+            return &null
+        }
+
+        var out: *Type? = null
+        for var d: usize = 0; d < all.size(); ++d {
+            var *f? = dyn_cast_if_present<FunctionDecl>((all)[d])
+            if f == &null || f->ffi_c_variadic {
+                return &null
+            }
+
+            // The receiver is no argument here: its `self` is not counted.
+            var view: [*ParamDecl]
+            for var j: usize = 0; j < f->params.size(); ++j {
+                var *p? = f->params[j]
+                if p == &null || (view.size() == 0 && p->is_self && has_receiver) {
+                    continue
+                }
+
+                view.push(unwrap!(p))
+            }
+
+            var at = usize::MAX
+            if front {
+                for var j: usize = 0; j <= i && j < view.size(); ++j {
+                    if view[j]->is_pack {
+                        return &null
+                    }
+                }
+
+                at = i
+            } else {
+                for var j: usize = 0; j < view.size(); ++j {
+                    if view[j]->is_pack || view[j]->default_val != &null || view[j]->has_default {
+                        return &null
+                    }
+                }
+
+                if args.size() - i > view.size() {
+                    return &null
+                }
+
+                at = view.size() - (args.size() - i)
+            }
+
+            if at >= view.size() || view[at]->type_ == &null {
+                return &null
+            }
+
+            var *t? = canon_unqual(unwrap!(view[at]->type_)->canonical)
+            if t == &null || t->is_dependent() || (out != &null && out != t) {
+                return &null
+            }
+
+            out = t
+        }
+
+        return out
+    }
+
     /// The first `impl` bound on `f`'s type pack that the forwarded pack
     /// `x` does not meet, or null when `f` may take the expansion: no
     /// Kairo generic function, no type pack, or every bound on it met.
@@ -3175,11 +3264,26 @@ pub class <T: type> CallTyping {
         if r.outcome == OvlOutcome::Dependent {
             self._check_forwarded_pack(n, all, args)
             // A range literal waited for its parameter (range_literal_shape)
-            // and the instance picks the callee: it is the range it is with
-            // nothing asking, which RangeLowering then builds.
+            // and the instance picks the callee. Where every candidate has
+            // one parameter at its place and that parameter takes it
+            // (`sink(args..., 0..3)` at `r: Range<usize>`), it is that
+            // range, as at a call resolved here; otherwise it is the range it
+            // is with nothing asking. A `Range<i32>` reaching a
+            // `Range<usize>` is no conversion at the instance.
             for var i: usize = 0; i < args.size(); ++i {
                 if args[i].lit == LitKind::Range {
-                    self.dyn()->type_of(args[i].expr, &null)
+                    var *want? = self._agreed_param_type(
+                        all,
+                        args,
+                        i,
+                        has_receiver,
+                    )
+
+                    if want != &null && !self.dyn()->ovl.literal_takes(&args[i], want) {
+                        want = &null
+                    }
+
+                    self.dyn()->type_of(args[i].expr, want)
                 }
             }
 
