@@ -1631,6 +1631,13 @@ pub class ClassDecl
     /// name unless such a declaration merges the base's in; MemberLookup
     /// hides by this. One writer: DeclImport.
     pub var ffi_usings: [string]
+    /// This class is the lang item a builtin number kind is spelled as and
+    /// formats itself (self_formatting_class: F256, F512, F8E4M3, F8E5M2):
+    /// InterfaceEmitter writes LowerTargets::fmt_self_mark in it, which a
+    /// generic f-string hole's put keys on. Codegen has no route to
+    /// well_known, hence a flag. One writer:
+    /// NameResolution::_spell_builtin_as.
+    pub var formats_self: bool = false
 
     pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
@@ -1653,6 +1660,7 @@ pub class ClassDecl
         node->assign_form       = AssignForm::Implicit
         node->implicit_transfer = ImplicitTransfer::None
         node->destructive       = DestructiveFact::Unset
+        node->formats_self      = false
         return unsafe (node as *ClassDecl)
     }
 
@@ -1674,6 +1682,7 @@ pub class ClassDecl
         node->assign_form       = AssignForm::Implicit
         node->implicit_transfer = ImplicitTransfer::None
         node->destructive       = DestructiveFact::Unset
+        node->formats_self      = false
         return unsafe (node as *ClassDecl)
     }
 

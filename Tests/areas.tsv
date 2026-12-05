@@ -991,6 +991,7 @@ codegen/attributed_create.k	alloc.create	attrs
 codegen/bf16_call_result_arg_run.k	conv.primitive	types.primitives,cg.options
 codegen/binders/borrow_counts_run.k	iter.for-loops	move.copy,move.check,lib.vector
 codegen/binders/case_var_borrows_run.k	match.patterns	move.copy,match.lowering
+codegen/binders/map_string_key_forms_run.k	iter.for-loops	lib.map-set,lib.string,move.copy
 codegen/branch_hints.k	attrs	cg.options,opt.pipeline
 codegen/branch_hints_chain.k	attrs	cg.options,opt.pipeline
 codegen/branch_hints_forms.k	attrs	cg.options,opt.pipeline
@@ -1512,6 +1513,8 @@ codegen/generics/fn_spec_xfile.k	generics.specialization	mod.import-forms,cxx.vi
 codegen/generics/fn_value_xfile/main.k	generics.instantiation	closures,iface.conformance
 codegen/generics/fstring_deferred_bounded.k	fmt.fstrings	generics.unbounded,iface.conformance
 codegen/generics/fstring_deferred_duck.k	fmt.fstrings	generics.unbounded,lib.fmt
+codegen/generics/fstring_deferred_number_classes.k	fmt.fstrings	generics.unbounded,lib.fmt,types.primitives
+codegen/generics/fstring_deferred_short_floats.k	fmt.fstrings	generics.unbounded,lib.fmt,types.primitives
 codegen/generics/fstring_deferred_wide.k	fmt.fstrings	generics.unbounded,lib.fmt,types.primitives
 codegen/generics/fstring_deferred_wide_targets.k	fmt.fstrings	generics.unbounded,lib.fmt,types.primitives
 codegen/generics/generic_class_member_mul_overflow.k	intrinsics	generics.instantiation
@@ -4012,6 +4015,7 @@ sema/lookup/fixed_array_members_reject.k	resolve.members	arrays,extend
 sema/lookup/optional_chain_array_members_reject.k	resolve.members	arrays,null.operators,conv.user
 sema/lookup/fixed_array_members_run.k	arrays	lib.slice,extend
 sema/lookup/generic_array_members_reject.k	resolve.members	arrays,generics.instantiation
+sema/lookup/header_names_enclosing_scope.k	resolve.names	resolve.types,resolve.members,extend,iface.conformance
 sema/lookup/lookup_module_reopen.k	resolve.redecl	resolve.names,mod.import-forms
 sema/lookup/lookup_qualified.k	resolve.names	resolve.members,mod.import-forms
 sema/lookup/lookup_redecl_class.k	resolve.redecl	resolve.names

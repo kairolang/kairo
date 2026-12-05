@@ -450,6 +450,12 @@ pub class LangMembers {
         return "len"
     }
 
+    /// `fn fmt_put_(const self, b: *FmtBuf, spec: u64)` on the classes
+    /// self_formatting_class names: what an f-string hole of one calls.
+    pub static fn fmt_put_self() -> string {
+        return "fmt_put_"
+    }
+
     /// string accessors (string.k), not its fields: the fields are private,
     /// and the emitted C++ enforces that even where Kairo's AccessCheck does
     /// not look (synthesized trees). MatchLowering compares a string head's
@@ -1061,6 +1067,32 @@ pub fn fmt_put_name(k: FormatKind) -> string {
     }
 
     return "put_" + lower
+}
+
+/// The library class a hole of kind `k` formats through its own put
+/// (LangMembers::fmt_put_self): f256, f512, f8e4m3 and f8e5m2 are classes,
+/// and a FmtBuf put naming one would load it into every program. COUNT for
+/// every other kind, which FmtBuf puts (fmt_put_name). LiteralTyping binds
+/// a concrete hole's put from it, NameResolution marks the class for a
+/// generic hole's (ClassDecl::formats_self): one list for both.
+pub fn self_formatting_class(k: FormatKind) -> WellKnownType {
+    if k == FormatKind::F256 {
+        return WellKnownType::F256
+    }
+
+    if k == FormatKind::F512 {
+        return WellKnownType::F512
+    }
+
+    if k == FormatKind::F8E4M3 {
+        return WellKnownType::F8E4M3
+    }
+
+    if k == FormatKind::F8E5M2 {
+        return WellKnownType::F8E5M2
+    }
+
+    return WellKnownType::COUNT
 }
 
 /// `v` as 16 lowercase hex digits: the stable suffix of a minted name
@@ -3189,13 +3221,14 @@ pub class LowerTargets {
     /// spec)`: an f-string hole in a generic body whose value's type only
     /// the instance knows (CallExpr::fmt_dyn). It picks the FmtBuf put the
     /// value's C++ type has, in LiteralTyping's order: a builtin's own row,
-    /// a string, a pointer's address, a plain enum's discriminant, then a
-    /// record's `repr()`, its `op as` string, its address. An instance
-    /// whose value is none of these fails there (static_assert). Its
-    /// two-argument overload, `decltype(auto) __kairo_fmt_put(T&&, S*)`,
-    /// holds such a value at its hole's turn: a copy of a non-record, a
-    /// string by reference, a record's `repr()` or `op as` string (`S` names
-    /// the string type), else the record itself by reference.
+    /// a number class's own put (fmt_self_mark), a string, a pointer's
+    /// address, a plain enum's discriminant, then a record's `repr()`, its
+    /// `op as` string, its address. An instance whose value is none of these
+    /// fails there (static_assert). Its two-argument overload,
+    /// `decltype(auto) __kairo_fmt_put(T&&, S*)`, holds such a value at its
+    /// hole's turn: a copy of a non-record or a number class, a string by
+    /// reference, a record's `repr()` or `op as` string (`S` names the
+    /// string type), else the record itself by reference.
     pub static fn fmt_dyn() -> string {
         return "__kairo_fmt_put"
     }
@@ -3206,6 +3239,16 @@ pub class LowerTargets {
     /// (`decltype(__kairo_fmt_arg(&B::put_f16))`) instead of spelling it.
     pub static fn fmt_dyn_arg() -> string {
         return "__kairo_fmt_arg"
+    }
+
+    /// `using __kairo_fmt_self = C;`, a public member of each class
+    /// self_formatting_class names (ClassDecl::formats_self): fmt_dyn's row
+    /// for such a value calls its LangMembers::fmt_put_self, which a user
+    /// record declaring the same method never reaches. The member names
+    /// the class itself, so a class derived from one fails the row's
+    /// `__is_same` and keeps the record rows.
+    pub static fn fmt_self_mark() -> string {
+        return "__kairo_fmt_self"
     }
 
     /// Its include guard in a header (one C++ TU may include several).

@@ -6259,20 +6259,24 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return out
     }
 
-    /// Enter record `n` for the walk of its body: it is the current scope
-    /// and `Self`, its generic parameters are in frame, and a primary's
-    /// spec args are premarked.
+    /// The header is done: the body's members are in scope from here on.
+    fn enter_type_members(self, n: *Decl, dc: *DeclContext) {
+        self.cur_dc = dc
+    }
+
+    /// Enter record `n` for the walk: it is `Self`, its generic parameters
+    /// are in frame, and a primary's spec args are premarked. The enclosing
+    /// scope stays current for the header; enter_type_members moves into
+    /// the body.
     ///
     /// ### Returns
     /// the scope to hand _leave_record.
     priv fn _enter_record(self,
                           n:    *Decl,
-                          dc:   *DeclContext,
                           kind: Declarations::SpecKind,
                           gps:  FrozenList<*Declarations::GenericParamDecl>,
                           args: FrozenList<*Type>) -> *DeclContext? {
         var *saved? = self.cur_dc
-        self.cur_dc = dc
         self._selfs.push(unwrap!(self._self_record(NameLookup::representative(n))))
         self._push_frame(NameLookup::representative(n), gps)
         self._premark_primary_spec_args(kind, gps, args)
@@ -6314,7 +6318,6 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var *saved? = self._enter_record(
             n,
-            n,
             n->spec_kind,
             n->generic_params,
             n->spec_args,
@@ -6335,7 +6338,6 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         var *saved? = self._enter_record(
-            n,
             n,
             n->spec_kind,
             n->generic_params,
@@ -6358,7 +6360,6 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var *saved? = self._enter_record(
             n,
-            n,
             n->spec_kind,
             n->generic_params,
             n->spec_args,
@@ -6380,7 +6381,6 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         var *saved? = self.cur_dc
-        self.cur_dc = n
         self._selfs.push(unwrap!(self._self_record(NameLookup::representative(n))))
         self._push_frame(NameLookup::representative(n), n->generic_params)
         var *out = RecursiveASTVisitor<TypeResolution>::traverse_interface_decl(
@@ -6402,7 +6402,6 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         var *saved? = self.cur_dc
-        self.cur_dc = n
         self._selfs.push(unwrap!(self._self_record(NameLookup::representative(n))))
         self._push_frame(NameLookup::representative(n), n->generic_params)
         var *out = RecursiveASTVisitor<TypeResolution>::traverse_enum_decl(
@@ -6420,7 +6419,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     /// `extend Foo<T> { }`: the target is resolved FIRST, in the enclosing
-    /// scope (its own params in frame), and then becomes Self for the body.
+    /// scope (its own params in frame), and then becomes Self for the rest
+    /// of the header and the body.
     fn traverse_extension_decl(self,
                                n: *Declarations::ExtensionDecl) -> *Declarations::ExtensionDecl {
         if n == &null {
@@ -6448,7 +6448,6 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             pushed = true
         }
 
-        self.cur_dc = n
         var *out = RecursiveASTVisitor<TypeResolution>::traverse_extension_decl(
             self,
             n,

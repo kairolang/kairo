@@ -713,6 +713,7 @@ fn io_class_decl(ar: *ASTArchive, n: *Declarations::ClassDecl) {
         )
 
         ar->sema_zero(n->ffi_usings.size() as u64, "ClassDecl::ffi_usings")
+        ar->sema_false(n->formats_self, "ClassDecl::formats_self")
     }
 }
 

@@ -13,14 +13,16 @@
 // RUN:   --root builtin=%S/../../Lib/builtin --root kairo/std=%S/../../Lib/std \
 // RUN:   --no-header builtin/base/c_char.k --no-header builtin/base/ops.k \
 // RUN:   --no-header builtin/interop/cxx_string.k \
-// RUN:   --no-header kairo/std/ctypes.k --no-header kairo/std/mem.k \
+// RUN:   --no-header kairo/std/cchars.k --no-header kairo/std/ctypes.k \
+// RUN:   --no-header kairo/std/mem.k \
 // RUN:   --no-header kairo/std/utility.k --no-header kairo/std/module.k \
 // RUN:   -- %kairo --emit-headers-line-directives -- %clangxx -std=c++23 -I %S/../../Lib | %FileCheck %s
 // RUN: python3 %S/../check_emitted_headers.py --headers %t.lay/h \
 // RUN:   --root builtin=%S/../../Lib/builtin --root kairo/std=%S/../../Lib/std \
 // RUN:   --no-header builtin/base/c_char.k --no-header builtin/base/ops.k \
 // RUN:   --no-header builtin/interop/cxx_string.k \
-// RUN:   --no-header kairo/std/ctypes.k --no-header kairo/std/mem.k \
+// RUN:   --no-header kairo/std/cchars.k --no-header kairo/std/ctypes.k \
+// RUN:   --no-header kairo/std/mem.k \
 // RUN:   --no-header kairo/std/utility.k --no-header kairo/std/module.k \
 // RUN:   -- %kairo --emit-headers-layout -- %clangxx -std=c++23 -I %S/../../Lib | %FileCheck %s
 // CHECK: checked {{[0-9]+}} header(s), 0 problem(s)

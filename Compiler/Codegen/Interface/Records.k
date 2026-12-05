@@ -314,6 +314,15 @@ extend InterfaceEmitter {
             self._cg->out()->spell(at, line)
         }
 
+        // the put a generic f-string hole keys on (fmt_self_mark); its own
+        // name for the same reason as above
+        if is_class && cast<Declarations::ClassDecl>(d)->formats_self {
+            self._cg->out()->spell(
+                at,
+                f"public: using {LowerTargets::fmt_self_mark()} = {name}; private:",
+            )
+        }
+
         self._body_predicate_asserts(d)
         // An ADT payload is built inside its union by `new (&member) P(...)`,
         // which must not depend on the TU including <new>: this placement

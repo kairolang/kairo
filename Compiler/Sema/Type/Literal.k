@@ -53,6 +53,7 @@ import AST::LangItems::{
     fmt_spec_flags,
     fmt_spec_prec1,
     format_kind_of,
+    self_formatting_class,
     to_string,
     tuple_record_name,
 }
@@ -1875,25 +1876,13 @@ pub class <T: type> LiteralTyping {
                 }
             }
 
-            // f256 / f512 / f8e4m3 / f8e5m2 format themselves: FmtBuf has no
-            // put that names a library float's class (it would load them into
-            // every program; f8's are in std), so the hole calls the class's fmt_put_ on the
-            // value. Its lang item is bound: the file names the type, so it
-            // imports the class's file (Preprocessor::_add_wide_floats).
-            if h.kind == FormatKind::F256
-                || h.kind == FormatKind::F512
-                || h.kind == FormatKind::F8E4M3
-                || h.kind == FormatKind::F8E5M2 {
-                var wk = WellKnownType::F512
-                if h.kind == FormatKind::F256 {
-                    wk = WellKnownType::F256
-                } else if h.kind == FormatKind::F8E4M3 {
-                    wk = WellKnownType::F8E4M3
-                } else if h.kind == FormatKind::F8E5M2 {
-                    wk = WellKnownType::F8E5M2
-                }
-
-                h.put      = self._lang_method(wk, "fmt_put_")
+            // f256 / f512 / f8e4m3 / f8e5m2 format themselves
+            // (self_formatting_class): the hole calls the class's fmt_put_ on
+            // the value. Its lang item is bound: the file names the type, so
+            // it imports the class's file (Preprocessor::_add_wide_floats).
+            var wk = self_formatting_class(h.kind)
+            if wk != WellKnownType::COUNT {
+                h.put      = self._lang_method(wk, LangMembers::fmt_put_self())
                 h.on_value = true
                 if h.put == &null {
                     self.dyn()->missing_lang_item(n, to_string(wk))

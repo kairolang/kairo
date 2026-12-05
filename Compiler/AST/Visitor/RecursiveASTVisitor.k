@@ -807,6 +807,13 @@ pub class <D: type> RecursiveASTVisitor {
         self.dyn()->dispatch_type(t) // discard
     }
 
+    // Between the header of a type or an extension (generic params, spec
+    // args, `requires`, target, inherit and impl lists, an enum's underlying
+    // type) and its members. A pass that tracks the current scope moves into
+    // `dc` here: the header is looked up from the enclosing scope, so a
+    // body's `type Item` never answers the header's `impl Item`.
+    fn enter_type_members(self, n: *Decl, dc: *DeclContext) { }
+
     // InheritEdge (derives_list / implements): base type is the only child.
     // visibility / is_virtual / range are leaf data. list element -> discard.
     fn traverse_inherit_edge(self, e: *Declarations::InheritEdge) {
@@ -3755,6 +3762,8 @@ pub class <D: type> RecursiveASTVisitor {
             self.dyn()->traverse_inherit_edge(n->implements.get(i))
         }
 
+        self.dyn()->enter_type_members(n, n)
+
         // MEMBERS: flat fields + flat methods + nested types.
         //
         // A struct body holds no NAMED functions (S048E), but it does hold
@@ -3840,6 +3849,8 @@ pub class <D: type> RecursiveASTVisitor {
             self.dyn()->traverse_inherit_edge(n->implements.get(i))
         }
 
+        self.dyn()->enter_type_members(n, n)
+
         // MEMBERS: flat fields + flat methods (grouped members are in these
         // lists too) + nested types from dc_decls. NOT the dc_decls flat walk:
         // dc_decls holds only nested types + vg-wrappers for a type body.
@@ -3897,6 +3908,8 @@ pub class <D: type> RecursiveASTVisitor {
             self.dyn()->traverse_inherit_edge(n->derives_list.get(i))
         }
 
+        self.dyn()->enter_type_members(n, n)
+
         for var i: usize = 0; i < n->methods.size(); i++ {
             if self.stop {
                 break
@@ -3947,6 +3960,8 @@ pub class <D: type> RecursiveASTVisitor {
             self.dyn()->traverse_inherit_edge(n->implements.get(i))
         }
 
+        self.dyn()->enter_type_members(n, n)
+
         for var i: usize = 0; i < n->methods.size(); i++ {
             if self.stop {
                 break
@@ -3987,6 +4002,8 @@ pub class <D: type> RecursiveASTVisitor {
         if n->underlying != &null {
             self.dyn()->dispatch_type(n->underlying)
         }
+
+        self.dyn()->enter_type_members(n, n)
 
         // MEMBERS: variants only. The enum body parser pushes to `variants`
         // and never calls add_decl, so dc_decls is empty for an enum.
@@ -4042,6 +4059,8 @@ pub class <D: type> RecursiveASTVisitor {
 
             self.dyn()->traverse_inherit_edge(n->implements.get(i))
         }
+
+        self.dyn()->enter_type_members(n, n)
 
         for var i: usize = 0; i < n->fields.size(); i++ {
             if self.stop {

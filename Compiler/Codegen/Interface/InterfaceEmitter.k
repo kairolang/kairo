@@ -109,6 +109,7 @@ import AST::DeclFacts
 import AST::EnumNiche::enum_has_niche_trait
 import AST::Kind::DeclKind::DeclKind
 import AST::LangItems::{
+    LangMembers,
     LowerTargets,
     fmt_put_name,
     format_kind_of,
@@ -297,7 +298,9 @@ pub class InterfaceEmitter {
     /// `__kairo_fmt_put`, LowerTargets::fmt_dyn: the put a generic body's
     /// f-string hole gets at each instance, chosen from the value's C++
     /// type in LiteralTyping's order: a builtin's own row (spelled from
-    /// builtin_info, so the rows are the types EmitIR writes), a string, a
+    /// builtin_info, so the rows are the types EmitIR writes), a builtin
+    /// number spelled as a class calling that class's put
+    /// (LowerTargets::fmt_self_mark), a string, a
     /// pointer's address, a plain enum's discriminant, a record's `repr()`,
     /// its `op as` string, its address, and a static_assert for anything
     /// else, which is that instance's error. Rows in `kinds` name their C++
@@ -359,6 +362,12 @@ pub class InterfaceEmitter {
             out += " else if constexpr (requires { requires __is_same(U, __remove_cvref(decltype(" + arg + "(&B::" + put + ")))); }) b." + put + "(v, s);"
         }
 
+        // f256, f512, f8e4m3, f8e5m2: the class's own put, as a concrete
+        // hole calls it (self_formatting_class), keyed on the mark only those
+        // classes carry, never on a record that happens to declare the put
+        var self_mark = " else if constexpr (requires { requires __is_same(U, typename U::" + LowerTargets::fmt_self_mark() + "); })"
+        out += self_mark
+        out += " v." + LangMembers::fmt_put_self() + "(" + LowerTargets::clang_addressof() + "(b), s);"
         out += " else if constexpr (__is_same(U, S)) b.put_str(v, s);"
         out += " else if constexpr (__is_pointer(U)) b.put_ptr(reinterpret_cast<" + sz + ">(v), n, nl, s);"
         out += " else if constexpr (__is_enum(U)) b.put_i64(static_cast<long long>(v), s);"
@@ -369,13 +378,15 @@ pub class InterfaceEmitter {
 
         // The hold (FStringLowering::_deferred_hold), always on an lvalue,
         // rows in the put's order so it reads what the put would: a
-        // non-record copied, a string borrowed (the reference, never a
+        // non-record or a self-formatting number class copied, a string borrowed (the reference, never a
         // copy), a `repr()` or an `op as` string run here, in order, any
         // other record returned as `T&&` so an address print still shows
         // that object. The tag only carries the string type, which the
         // preamble cannot name and the put reads off its buffer.
         out += " template <class T, class S> inline decltype(auto) " + LowerTargets::fmt_dyn() + "(T&& v, S*) { using U = __remove_cvref(T);"
         out += " if constexpr (!__is_class(U) && !__is_union(U) && !__is_array(U)) return U(v);"
+        out += self_mark
+        out += " return U(v);"
         out += " else if constexpr (__is_same(U, S)) return static_cast<T&&>(v);"
         out += " else if constexpr (requires { v.repr(); }) return v.repr();"
         out += " else if constexpr (__is_class(U) && requires { static_cast<S>(v); }) return static_cast<S>(v);"

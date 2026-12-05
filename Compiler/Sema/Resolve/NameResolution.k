@@ -114,6 +114,8 @@ import AST::LangItems::{
     LangModules,
     WellKnownType,
     alloc_fn_name,
+    format_kind_of,
+    self_formatting_class,
     to_string,
 }
 import AST::Mixin::Annotation::{
@@ -266,6 +268,7 @@ pub class LocalScope {
 /// _leave_type_body unchanged.
 pub class SavedTypeBody {
     pub var dc:     *DeclContext? = null
+    pub var header: *DeclContext? = null
     pub var depth:  usize         = 0
     pub var pushed: bool          = false
     fn SavedTypeBody(self) { }
@@ -501,6 +504,10 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// restored by traverse_function_decl; handed to
     /// NameLookup::unqualified_in_body.
     priv var _ool_lexical: *DeclContext? = null
+    /// The type whose header is being walked, null once its members are:
+    /// the header is looked up from the enclosing scope (cur_dc), yet its
+    /// `Self` is still that type.
+    priv var _header_dc: *DeclContext? = null
 
     fn NameResolution(self, sc: *SemaContext) {
         self.sc = sc
@@ -1074,12 +1081,19 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// Builtin `b` is spelled in C++ as lang item `k`'s declaration
     /// (BuiltinType::lang_decl), when `k` is bound: a TU that uses `b`
     /// declares it (EmitPlan), and codegen, which has no route to
-    /// well_known, reads it off the build-wide builtin singleton.
+    /// well_known, reads it off the build-wide builtin singleton. A class
+    /// that formats itself is marked for a generic f-string hole's put
+    /// (ClassDecl::formats_self) the same way.
     priv fn _spell_builtin_as(self, b: BuiltinKind, k: WellKnownType) {
         var *d? = self.sc->well_known->get(k)
         var *t? = self.sc->types->builtin(b)
         if d != &null && t != &null {
             cast<BuiltinType>(t)->lang_decl = d
+        }
+
+        var *cd? = dyn_cast_if_present<Declarations::ClassDecl>(d)
+        if cd != &null && self_formatting_class(format_kind_of(b)) == k {
+            cd->formats_self = true
         }
     }
 
@@ -1600,7 +1614,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             token_kind_to_readable_string(TokenKind::BiSelf),
         )
 
-        var *dc? = self.cur_dc
+        var *dc? = self._self_scope()
         while dc != &null && !(dc->is_type_scope() && dc->owner_decl() != &null) {
             dc = dc->dc_parent
         }
@@ -2537,27 +2551,35 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         self.locals.pop()
     }
 
-    /// Enter the body of type `owner`, whose scope is `dc`: its generic
-    /// parameters are declared (resolved from the enclosing scope), it is
-    /// the current scope, and the function depth is 0, since a type body
-    /// is not executable code.
+    /// Enter type `owner`: its generic parameters are declared (resolved
+    /// from the enclosing scope) and the function depth is 0, since a type
+    /// body is not executable code. The enclosing scope stays current for
+    /// the header; enter_type_members moves into the body.
     priv fn _enter_type_body(self,
                              owner: *Decl,
                              dc:    *DeclContext,
                              gps:   FrozenList<*Declarations::GenericParamDecl>,
                              at:    SourceRange) -> SavedTypeBody {
         var saved = SavedTypeBody()
-        saved.dc       = self.cur_dc
-        saved.pushed   = self._open_type_generics(owner, gps, at, saved.dc)
-        saved.depth    = self._fn_depth
-        self.cur_dc    = dc
-        self._fn_depth = 0
+        saved.dc        = self.cur_dc
+        saved.header    = self._header_dc
+        saved.pushed    = self._open_type_generics(owner, gps, at, saved.dc)
+        saved.depth     = self._fn_depth
+        self._header_dc = dc
+        self._fn_depth  = 0
         return saved
     }
 
+    /// The header is done: the body's members are in scope from here on.
+    fn enter_type_members(self, n: *Decl, dc: *DeclContext) {
+        self.cur_dc     = dc
+        self._header_dc = null
+    }
+
     priv fn _leave_type_body(self, const saved: SavedTypeBody) {
-        self._fn_depth = saved.depth
-        self.cur_dc    = saved.dc
+        self._fn_depth  = saved.depth
+        self.cur_dc     = saved.dc
+        self._header_dc = saved.header
         self._close_type_generics(saved.pushed)
     }
 
@@ -3789,11 +3811,21 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// method resolves to `Self::Nested` and stays legal, because naming a type
     /// is not an access through an object.
 
+    /// Where `Self` is looked for: the type whose header is being walked,
+    /// else the current scope.
+    priv fn _self_scope(self) -> *DeclContext? {
+        if self._header_dc != &null {
+            return self._header_dc
+        }
+
+        return self.cur_dc
+    }
+
     /// The record `Self` denotes here: the innermost type scope around the
     /// use, or the target of the `extend` it is in. Null outside any type
     /// body (and inside `extend i32`, which has no record to name).
     priv fn _self_owner(self) -> *Decl? {
-        var *dc? = self.cur_dc
+        var *dc? = self._self_scope()
         while dc != &null {
             if dc->is_type_scope() {
                 if dc->context_kind() == DeclContextKind::Extension {
