@@ -87,11 +87,10 @@ pub fn init_process_locale() {
 
     {
         var oss: cxx::std::ostringstream
-        // i32 and f32, not usize and f64: on arm64 Darwin size_t (unsigned long) and
-        // uint64_t (unsigned long long) are distinct, and so are double and long double
-        // (both 64-bit there), and ffi maps each pair to one Kairo type, so usize and f64
-        // each matched two operator<< (SC064E). The facets are the same either way.
-        oss << (1 as i32) << (1.0 as f32)
+        // i32, not usize: a usize argument gets a free operator<< over the
+        // member operator<<(unsigned long), and the free call is ambiguous to
+        // clang (CL001E). The facets are the same either way.
+        oss << (1 as i32) << 1.0
         var _ = oss.str()
     }
 }

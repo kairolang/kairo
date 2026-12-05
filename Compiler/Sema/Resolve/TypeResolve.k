@@ -133,7 +133,6 @@ import AST::Node::CanonicalNodes::{
     RecordType,
     builtin_for_token,
     builtin_info,
-    canon_has_const,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -207,8 +206,9 @@ import Sema::Check::ConstEval::ConstEval
 import Sema::Check::EffectPropagation::canonical_set
 import Sema::Check::Pack::PackChecking
 import Sema::Foreign::MacroConst::CTypes::{
-    CIntType,
-    CRank,
+    c_spelling_is_alias,
+    c_spelling_of,
+    c_type_item,
 }
 import Sema::Foreign::MacroConst::Suggest::suggest_macro_use
 import Sema::Resolve::GenericArgs::GenericArgs
@@ -5711,31 +5711,6 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return BuiltinKind::COUNT
     }
 
-    /// Which of std::ctypes' target-following C types `d` is (CLong ..
-    /// CLongDouble), or COUNT.
-    priv fn _c_type_item(self, d: *Decl?) -> WellKnownType {
-        var *wk = self.sc->well_known
-        if d == &null || wk == &null {
-            return WellKnownType::COUNT
-        }
-
-        var ks = [
-            WellKnownType::CLong,
-            WellKnownType::CULong,
-            WellKnownType::CLongLong,
-            WellKnownType::CULongLong,
-            WellKnownType::CLongDouble,
-        ]
-
-        for var i: usize = 0; i < ks.size(); ++i {
-            if wk->get(ks[i]) == d {
-                return ks[i]
-            }
-        }
-
-        return WellKnownType::COUNT
-    }
-
     /// The Kairo type the std::ctypes alias `td` names on this target, or
     /// COUNT to keep its written body. `long` / `ulong` are as wide as C's
     /// `long` (target.long_bits: 32 on Windows and every 32-bit target).
@@ -5744,7 +5719,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// binary64, f128 for binary128; any other format keeps the body.
     /// `longlong` / `ulonglong` are i64 / u64 everywhere: their bodies.
     priv fn _c_type_alias(self, td: *Decl) -> BuiltinKind {
-        var k = self._c_type_item(td)
+        var k = c_type_item(self.sc->well_known, td)
         if k != WellKnownType::CLong
             && k != WellKnownType::CULong
             && k != WellKnownType::CLongDouble {
@@ -5782,74 +5757,6 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         return if (narrow) => (BuiltinKind::U32) else => BuiltinKind::U64
-    }
-
-    /// The C type a std::ctypes alias that `t` names stands for, as the
-    /// backend spells it (`signed long`, `unsigned long long`, `long
-    /// double`), or "" when `t` names none. Through user aliases
-    /// (`type Handle = ctypes::long`), and through pointers to one
-    /// (`*ctypes::long` is `signed long*`, `*const ctypes::long` is `const
-    /// signed long*`). `ptr` is set when the spelling is a pointer's, and
-    /// `base` holds the C type itself.
-    priv fn _c_spelling_of(self, t: *Type?, ptr: *bool, base: *string) -> string {
-        if t == &null {
-            return ""
-        }
-
-        var *pt? = dyn_cast_if_present<PointerType>(t)
-        if pt != &null {
-            var *pointee? = pt->pointee
-            var inner     = self._c_spelling_of(pointee, ptr, base)
-            if inner.is_empty() {
-                return ""
-            }
-
-            *ptr = true
-            if pointee != &null
-                && pointee->canonical != &null
-                && canon_has_const(pointee->canonical) {
-                return "const " + inner + "*"
-            }
-
-            return inner + "*"
-        }
-
-        var *ct? = dyn_cast_if_present<ChainType>(t)
-        if ct == &null || ct->segments.size() == 0 {
-            return ""
-        }
-
-        var *d? = ct->segments.get(ct->segments.size() - 1)->resolved_decl
-        var k   = self._c_type_item(d)
-        if k == WellKnownType::COUNT {
-            var *ta? = dyn_cast_if_present<Declarations::TypeAliasDecl>(d)
-            if ta == &null || ta->aliased == &null || ta->is_associated {
-                return ""
-            }
-
-            return self._c_spelling_of(ta->aliased, ptr, base)
-        }
-
-        var c = CIntType{}
-        match k {
-            case WellKnownType::CLong {
-                c.rank      = CRank::Long
-                c.is_signed = true
-            } case WellKnownType::CULong {
-                c.rank = CRank::Long
-            } case WellKnownType::CLongLong {
-                c.rank      = CRank::LongLong
-                c.is_signed = true
-            } case WellKnownType::CULongLong {
-                c.rank = CRank::LongLong
-            } default {
-                *base = "long double"
-                return "long double"
-            }
-        }
-
-        *base = c.keywords(true)
-        return c.keywords(true)
     }
 
     /// `...xs: Box<T>` is `...xs: Box<T>...`, a pattern over the pack:
@@ -5901,12 +5808,12 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             var base = ""
             var sp   = ""
             if p->mode == ParamMode::Value && !p->is_pack {
-                sp = self._c_spelling_of(p->type_, &ptr, &base)
+                sp = c_spelling_of(self.sc->well_known, p->type_, &ptr, &base)
             }
 
             if !sp.is_empty() {
                 any = true
-                var alias = self._c_spelling_is_alias(p->type_, base, ptr)
+                var alias = c_spelling_is_alias(p->type_, base, ptr)
                 var fl    = base == "long double"
                 p->cxx_alias_ptr   = ptr && alias
                 p->cxx_int_alias   = !ptr && alias && !fl
@@ -5918,7 +5825,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var rptr  = false
         var rbase = ""
-        var rsp   = self._c_spelling_of(n->return_type, &rptr, &rbase)
+        var rsp = c_spelling_of(
+            self.sc->well_known,
+            n->return_type,
+            &rptr,
+            &rbase,
+        )
+
         if !any && rsp.is_empty() {
             return
         }
@@ -5927,27 +5840,6 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         n->cxx_return_spelling = rsp.copy()
     }
 
-    /// The C type `base` is not the one the backend spells the Kairo type
-    /// `t` resolves to: C's `long` where i64 is `long long` (Darwin) or i32
-    /// is `int` (Windows), `long long` where i64 is `long` (64-bit Linux),
-    /// `long double` where it is binary64. Through a pointer, the pointee's.
-    priv fn _c_spelling_is_alias(self, t: *Type?, const base: string, ptr: bool) -> bool {
-        if t == &null || t->canonical == &null {
-            return false
-        }
-
-        var *c? = canon_unqual(t->canonical)
-        while ptr && c != &null && isa<PointerType>(c) {
-            c = canon_unqual(cast<PointerType>(unwrap!(c))->pointee)
-        }
-
-        var *b? = dyn_cast_if_present<BuiltinType>(c)
-        if b == &null {
-            return false
-        }
-
-        return base != builtin_info(b->builtin)->cxx
-    }
 
     /// # Alias visibility
 

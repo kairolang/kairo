@@ -3004,7 +3004,7 @@ pub class ExprTyper
         self.sc->diag->report(
             DiagID::SC028E,
             e->range.start,
-            f"cannot convert '{self.tu.str(from)}' to '{self.tu.str(to)}'{hint}",
+            f"cannot convert '{self.tu.str_apart(from, to)}' to '{self.tu.str_apart(to, from)}'{hint}",
         ).first(e->range)->emit()
         e->poison()
         return false

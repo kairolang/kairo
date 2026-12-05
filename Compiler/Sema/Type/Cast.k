@@ -1043,12 +1043,17 @@ pub class <T: type> CastTyping {
 
     /// The source type a diagnostic names: the operand's `T?` as written
     /// for a lifted cast (TypeCastExpr::null_lift), whose rungs judge `T`.
-    priv fn _src_name(self, lifted: bool, operand: *Expr?, src: *Type) -> string {
+    /// `against`: the other type the message quotes (str_apart).
+    priv fn _src_name(self,
+                      lifted:  bool,
+                      operand: *Expr?,
+                      src:     *Type,
+                      against: *Type? = null) -> string {
         if lifted && operand != &null && operand->type_ != &null {
-            return self.dyn()->tu.str(operand->type_)
+            return self.dyn()->tu.str_apart(operand->type_, against)
         }
 
-        return self.dyn()->tu.str(src)
+        return self.dyn()->tu.str_apart(src, against)
     }
 
     /// `src as target` is a `T? as U?` whose nullable has no conversion
@@ -1316,7 +1321,7 @@ pub class <T: type> CastTyping {
         self.dyn()->fail(
             n,
             DiagID::SC027E,
-            f"no conversion from '{self._src_name(n->null_lift, n->operand, src)}' to '{self.dyn()->tu.str(target)}'",
+            f"no conversion from '{self._src_name(n->null_lift, n->operand, src, target)}' to '{self.dyn()->tu.str_apart(target, src)}'",
         )
 
         return &null

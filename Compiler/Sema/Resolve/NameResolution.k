@@ -80,10 +80,7 @@ import AST::Context::DeclContext::{
     DeclContext,
     DeclContextKind,
 }
-import AST::Context::ImportOverlay::{
-    OverlayTarget,
-    OverlayVisibility,
-}
+import AST::Context::ImportOverlay::OverlayVisibility
 import AST::Context::SymbolTable::{
     DeclName,
     OverloadCell,
@@ -170,7 +167,9 @@ import AST::Node::Types::ChainType
 import AST::OperatorFacts::OperatorFacts
 import AST::VisibilityFacts::{
     not_visible_reason,
-    same_module,
+    overlay_target_decl,
+    overlay_target_tu,
+    overlay_target_visible,
     tu_module_dir,
 }
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
@@ -4018,44 +4017,12 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
 
         for var i: usize = 0; i < entry->targets.size(); ++i {
-            var v = entry->targets[i].vis
-            if v == OverlayVisibility::Public {
-                return true
-            }
-
-            if v == OverlayVisibility::Protected
-                && same_module(self._target_tu(&entry->targets[i]), tu) {
+            if overlay_target_visible(&entry->targets[i], tu) {
                 return true
             }
         }
 
         return false
-    }
-
-    /// The decl an overlay target stands for: its own, or its cell's first.
-    priv fn _target_decl(self, t: *OverlayTarget?) -> *Decl? {
-        if t == &null {
-            return &null
-        }
-
-        if t->decl != &null {
-            return t->decl
-        }
-
-        if t->cell != &null && unwrap!(t->cell)->size() > 0 {
-            return unwrap!(t->cell)->get(0)
-        }
-
-        return &null
-    }
-
-    priv fn _target_tu(self, t: *OverlayTarget) -> *TranslationUnit? {
-        var *d? = self._target_decl(t)
-        if d == &null {
-            return &null
-        }
-
-        return NameLookup::tu_of(d->semantic_dc)
     }
 
     /// R047E for a name every import of which is out of reach here: why
@@ -4066,8 +4033,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         var nm        = self.sc->ctx->get_spelling(n->name)
         var *entry?   = unwrap!(unwrap!(self.sc->tu)->import_overlay)->entry(imm)
         var *t        = &unwrap!(entry)->targets[0]
-        var *d?       = self._target_decl(t)
-        var *home?    = self._target_tu(t)
+        var *d?       = overlay_target_decl(t)
+        var *home?    = overlay_target_tu(t)
         var in_module = !tu_module_dir(home).is_empty()
         var written   = VisibilityKind::None
         if d != &null {

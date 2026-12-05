@@ -2426,6 +2426,8 @@ formatter/normalize_parens.k	tools.kfmt	parse.expr
 formatter/normalize_parens_generic_ambiguity.k	tools.kfmt	parse.disambiguation
 formatter/param_colon.k	tools.kfmt	parse.decl
 formatter/params.k	tools.kfmt	parse.decl
+formatter/paren_callee.k	tools.kfmt	parse.expr
+formatter/paren_nullable_type.k	tools.kfmt	parse.types
 formatter/refuse.k	tools.kfmt	parse.recovery
 formatter/semicolons.k	tools.kfmt	parse.stmt
 formatter/string_chains.k	tools.kfmt	lex.literals,strings.literals
@@ -3507,6 +3509,7 @@ sema/ffi/c_string_literal_template_member.k	cxx.args	cxx.templates
 sema/ffi/c_wchar_errors.k	cxx.types	expr.literals,conv.primitive
 sema/ffi/ctypes_agree_targets.k	cxx.types	lib.std,target.windows
 sema/ffi/ctypes_long_width.k	cxx.types	lib.std,target.windows
+sema/ffi/ctypes_overload_twins.k	expr.overloads	cxx.calls,cxx.types,lib.std
 sema/ffi/cxx_compare_result_type.k	ops.overloading	ops.semantics
 sema/ffi/cxx_compare_result_type_errors.k	ops.overloading	ops.semantics
 sema/ffi/capturing_closure_raw_fn_arg.k	closures	cxx.calls,expr.overloads
@@ -3594,6 +3597,8 @@ sema/ffi/cxx_user_conversion_neg.k	conv.user	expr.overloads,expr.control
 sema/ffi/decl_name_range.k	cxx.headers	cxx.names,cxx.calls
 sema/ffi/deduce_default_arg.k	cxx.templates	expr.overloads,generics.instantiation,cxx.std-containers
 sema/ffi/deduce_default_arg_reject.k	cxx.templates	expr.overloads
+sema/ffi/default_targ_identity.k	cxx.templates	cxx.types,expr.overloads
+sema/ffi/default_targ_identity_errors.k	cxx.templates	cxx.types,expr.overloads,diag.rendering
 sema/ffi/deduce_from_base.k	cxx.templates	expr.overloads
 sema/ffi/deduce_from_base_reject.k	expr.overloads	cxx.templates
 sema/ffi/deduce_from_ref_arg.k	cxx.templates	expr.overloads
@@ -3927,6 +3932,8 @@ sema/imports/prelude.k	mod.prelude	mod.import-forms
 sema/imports/prelude_private_no_collision.k	mod.prelude	resolve.visibility,cxx.headers,mod.import-forms
 sema/imports/prelude_shadowed_by_import.k	mod.prelude	mod.import-forms
 sema/imports/primitive_named_files/main.k	mod.paths	types.primitives,parse.decl
+sema/imports/priv_glob_collision/not_visible.k	resolve.visibility	mod.import-forms,resolve.names
+sema/imports/priv_glob_collision/run.k	resolve.visibility	mod.import-forms,resolve.names
 sema/imports/prot_reexport/in_module.k	mod.import-forms	resolve.visibility
 sema/imports/prot_reexport/in_module_selective.k	mod.import-forms	resolve.visibility
 sema/imports/prot_reexport/outside_chain.k	mod.import-forms	resolve.visibility,resolve.names

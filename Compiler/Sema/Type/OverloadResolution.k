@@ -331,6 +331,11 @@ pub class ArgInfo {
     /// the imported-overload tiebreak (_ilit_code) and operand typing order.
     pub var lit_nat:       u8   = 255
     pub var lit_nat_alias: bool = false
+    /// A typed argument whose written type is a std::ctypes C type that is
+    /// a same-width alias of its Kairo type (CTypes::c_alias_value:
+    /// `ctypes::longlong` on 64-bit Linux). Read only by the typed integer
+    /// and float tiebreak: to C++ the value is that C type.
+    pub var c_alias: bool = false
     /// LitKind::Variant only: the name written after the dot. Written by
     /// ControlTyping::dotted_variant_shape.
     pub var lit_name: string = ""
@@ -388,6 +393,7 @@ pub class ArgInfo {
         r.lit_neg       = self.lit_neg
         r.lit_nat       = self.lit_nat
         r.lit_nat_alias = self.lit_nat_alias
+        r.c_alias       = self.c_alias
         r.lit_name      = self.lit_name.copy()
         r.lit_text      = self.lit_text.copy()
         r.elems_lo      = self.elems_lo
@@ -3742,8 +3748,12 @@ pub class OverloadResolution {
                     }
                 }
 
+                if a->ty != &null && a->lit != LitKind::Variant {
+                    got = self.tu.str_apart(a->ty, shown)
+                }
+
                 c->reject()
-                c->reason = f"cannot convert argument of type '{got}' to parameter '{pn}' of type '{self.tu.str(shown)}'"
+                c->reason = f"cannot convert argument of type '{got}' to parameter '{pn}' of type '{self.tu.str_apart(shown, a->ty)}'"
                 if uvia != "" {
                     var tn = self.tu.str(uto)
                     c->uconv_to  = tn.copy()
@@ -3859,18 +3869,21 @@ pub class OverloadResolution {
                 && a->lit == LitKind::None
                 && a->ty != &null
                 && self.tu.is_integer(a->ty) {
-                c->judged[i].int_kind = if (p->cxx_int_alias) => (ExactFit::Alias)
+                // An argument written as `ctypes::longlong` is C's `long
+                // long` to C++, so the alias parameter is its identity.
+                c->judged[i].int_kind = if (p->cxx_int_alias != a->c_alias) => (ExactFit::Alias)
                                         else => ExactFit::Natural
             }
 
             // A typed f64 is EXACT against `double` and, where `long double`
             // is binary64, against `long double` too; to C++ only `double` is
-            // the identity, the integer case's order.
+            // the identity, the integer case's order. A `ctypes::longdouble`
+            // argument is `long double` to C++: the other way round.
             if r == ImplicitRank::Exact
                 && a->lit == LitKind::None
                 && a->ty != &null
                 && self.tu.is_float(a->ty) {
-                c->judged[i].int_kind = if (p->cxx_float_alias) => (ExactFit::Alias)
+                c->judged[i].int_kind = if (p->cxx_float_alias != a->c_alias) => (ExactFit::Alias)
                                         else => ExactFit::Natural
             }
 

@@ -38,8 +38,10 @@ import AST::Node::Declarations::ImportDecl
 import Memory::SmallList::push_small
 
 /// The visibility FACT carried on an overlay target the fact I records
-/// and N reads to emit "exists but priv/prot" access errors. I never
-/// filters by this; it writes presence + the fact, N writes the
+/// and N reads to emit "exists but priv/prot" access errors. I filters by
+/// it only between distinct entities of one name: a target the TU cannot
+/// name yields to another one (ImportResolution::_yields_as_hidden). A name
+/// whose only targets are out of reach keeps one, and N writes the
 /// diagnostic (Compiler/Spec/Pipeline.md#sema-pass-order "import EVERYTHING, carry the fact").
 pub enum OverlayVisibility derives u8 {
     Public = 0, ///< pub decl / pub edge surface, freely usable.

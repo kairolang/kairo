@@ -166,6 +166,10 @@ import Sema::Check::CaptureAnalysis::script_top_var
 import Sema::Check::ClassLifecycle::moves_on_pass
 import Sema::Check::Conformance::ConformanceChecking
 import Sema::Foreign::ForeignInstantiate::ForeignInstantiate
+import Sema::Foreign::MacroConst::CTypes::{
+    c_alias_value,
+    expr_written_type,
+}
 import Sema::Resolve::GenericArgs::GenericArgs
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
@@ -321,6 +325,13 @@ pub class <T: type> CallTyping {
 
         if a.ty == &null && !e->is_poisoned() {
             a.dependent = true
+        }
+
+        if a.ty != &null {
+            a.c_alias = c_alias_value(
+                self.dyn()->sc->well_known,
+                expr_written_type(e),
+            )
         }
 
         a.cat      = e->value_category     // set by the typer's finish (paren copies its inner).

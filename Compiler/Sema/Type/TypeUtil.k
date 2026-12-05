@@ -399,6 +399,20 @@ pub class RecordPaths {
     }
 }
 
+/// The modules and records a record is declared in, as str_apart spells a
+/// record whose name stands for two records in one message.
+class ScopePaths derives RecordPaths {
+    var tu: *TypeUtil
+
+    fn ScopePaths(self, tu: *TypeUtil) {
+        self.tu = tu
+    }
+
+    override fn prefix(self, d: *Decl?) -> string {
+        return self.tu->scope_prefix(d)
+    }
+}
+
 pub class TypeUtil {
     pub var sc: *SemaContext
     /// When set, str() spells every record with the path `paths` gives it
@@ -3411,6 +3425,107 @@ pub class TypeUtil {
         }
 
         return text
+    }
+
+    /// `a::b::`: the modules and records `d` is declared in, outermost
+    /// first, each followed by `::`. An inline module is left out, as it is
+    /// from a written path (`std::basic_string_view`, not `std::__1::...`).
+    pub fn scope_prefix(self, d: *Decl?) -> string {
+        var s    = ""
+        var *dc? = if (d != &null) => (unwrap!(d)->semantic_dc) else => &null
+        while dc != &null {
+            var *o? = unwrap!(dc)->owner_decl()
+            if o == &null {
+                break
+            }
+
+            var *m? = dyn_cast_if_present<Declarations::ModuleDecl>(o)
+            if m == &null || !unwrap!(m)->is_inline {
+                s = self.decl_name(o) + "::" + s
+            }
+
+            dc = unwrap!(o)->semantic_dc
+        }
+
+        return s
+    }
+
+    /// Every record `t` names, its arguments, enclosing instance and
+    /// element types included: the name str() prints and its scope_prefix.
+    priv fn _records_in(self, t: *Type?, names: *[string], scopes: *[string]) {
+        var *c? = canon_unqual(t)
+        if c == &null {
+            return
+        }
+
+        if isa<RecordType>(c) {
+            var *r = cast<RecordType>(c)
+            names->push(self.decl_name(r->decl))
+            scopes->push(self.scope_prefix(r->decl))
+            self._records_in(r->outer, names, scopes)
+            for var i: usize = 0; i < r->args.size(); ++i {
+                self._records_in(r->args[i], names, scopes)
+            }
+
+            return
+        }
+
+        if isa<Types::PointerType>(c) {
+            self._records_in(
+                cast<Types::PointerType>(c)->pointee,
+                names,
+                scopes,
+            )
+        } else if isa<Types::NullableType>(c) {
+            self._records_in(cast<Types::NullableType>(c)->inner, names, scopes)
+        } else if isa<Types::VectorType>(c) {
+            self._records_in(cast<Types::VectorType>(c)->element, names, scopes)
+        } else if isa<Types::SetType>(c) {
+            self._records_in(cast<Types::SetType>(c)->element, names, scopes)
+        } else if isa<Types::MapType>(c) {
+            self._records_in(cast<Types::MapType>(c)->key, names, scopes)
+            self._records_in(cast<Types::MapType>(c)->value, names, scopes)
+        } else if isa<Types::FixedArrayType>(c) {
+            self._records_in(
+                cast<Types::FixedArrayType>(c)->element,
+                names,
+                scopes,
+            )
+        }
+    }
+
+    /// `t` as a message that also quotes `other` spells it. When one record
+    /// name stands for records of two scopes across the pair
+    /// (`fmt::basic_string_view` against `std::basic_string_view`, or two
+    /// `sv` in two namespaces), every record is spelled with its scope
+    /// path: without it the message reads as a type refused against itself.
+    /// Otherwise it is str(t), as every other message spells it.
+    pub fn str_apart(self, t: *Type?, other: *Type?) -> string {
+        var names:  [string]
+        var scopes: [string]
+        self._records_in(t, &names, &scopes)
+        var mine = names.size()
+        self._records_in(other, &names, &scopes)
+        var clash = false
+        for var i: usize = 0; i < mine && !clash; ++i {
+            for var j: usize = mine; j < names.size(); ++j {
+                if names[i] == names[j] && scopes[i] != scopes[j] {
+                    clash = true
+                    break
+                }
+            }
+        }
+
+        if !clash {
+            return self.str(t)
+        }
+
+        var sp      = ScopePaths(&self)
+        var *saved? = self.paths
+        self.paths = &sp
+        var s = self.str(t)
+        self.paths = saved
+        return s
     }
 
     pub fn str(self, t: *Type?) -> string {

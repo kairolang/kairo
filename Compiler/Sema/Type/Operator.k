@@ -95,6 +95,7 @@ import AST::DeclFacts::{
     decl_is_imported,
     decl_is_instance,
     decl_pattern,
+    decl_written_type,
 }
 import AST::ExprFacts::{
     callee_decl,
@@ -4356,30 +4357,6 @@ pub class <T: type> OperatorTyping {
         return true
     }
 
-    /// `d`'s type as written, or null: what a fix-it on its slot edits.
-    priv fn _written_type_of(self, d: *Decl?) -> *Type? {
-        if d == &null {
-            return &null
-        }
-
-        var *v? = dyn_cast<VariableDecl>(d)
-        if v != &null {
-            return v->type_
-        }
-
-        var *p? = dyn_cast<ParamDecl>(d)
-        if p != &null {
-            return p->type_
-        }
-
-        var *f? = dyn_cast<FieldDecl>(d)
-        if f != &null {
-            return f->type_
-        }
-
-        return &null
-    }
-
     fn type_assign(self, n: *AssignOperatorExpr, expected: *Type?) -> *Type? {
         var k = n->op_token.kind
         // The left side is written: a split subscript there takes its place
@@ -4500,7 +4477,7 @@ pub class <T: type> OperatorTyping {
             }
 
             var ad: *Decl? = self._assigned_decl(n->lhs)
-            self.dyn()->push_null_target(n->rhs, self._written_type_of(ad), ad)
+            self.dyn()->push_null_target(n->rhs, decl_written_type(ad), ad)
             self.dyn()->type_of(n->rhs, lt)
             self.dyn()->pop_null_target()
             if self.dyn()->propagate(n, n->rhs) {

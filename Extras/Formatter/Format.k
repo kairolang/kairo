@@ -3224,12 +3224,7 @@ pub class Formatter {
             return Doc::nothing()
         }
 
-        var vs = self._es(v)
-        var ar = self._sig_before(vs)
-        var np = self._ext_parens(vs, self._ee(v))
-        for var k: u32 = 0; k < np; ++k {
-            ar = self._sig_before(self.toks[ar].start)
-        }
+        var ar = self._sig_before(self._gs(v))
 
         if self._kind_at(ar) != TokenKind::OpFatArrow || self.toks[ar].start <= st {
             return Doc::nothing()
@@ -4220,6 +4215,29 @@ pub class Formatter {
         return n
     }
 
+    /// Where `e`'s text starts with the parens glued around it: the callee
+    /// of `(*f)(x)` is `*f`, its glued text starts at the first `(`.
+    priv fn _gs(self, e: *Expr) -> u32 {
+        var a = self._es(e)
+        var n = self._ext_parens(a, self._ee(e))
+        for var k: u32 = 0; k < n; ++k {
+            a = self.toks[self._sig_before(a)].start
+        }
+
+        return a
+    }
+
+    /// Where `e`'s text ends with the parens glued around it (mirror of _gs).
+    priv fn _ge(self, e: *Expr) -> u32 {
+        var b = self._ee(e)
+        var n = self._ext_parens(self._es(e), b)
+        for var k: u32 = 0; k < n; ++k {
+            b = self.toks[self._sig_after(b)].end
+        }
+
+        return b
+    }
+
     /// The `(` at token `i` is closed by the `)` at `j`, not earlier: in
     /// `(a) + (b)` the first `(` and the last `)` sit around the sum but
     /// are not one pair.
@@ -5056,12 +5074,7 @@ pub class Formatter {
                 return self._ev(x)
             }
 
-            var bs = self._es(unwrap!(arm->body))
-            var ar = self._sig_before(bs)
-            var np = self._ext_parens(bs, self._ee(unwrap!(arm->body)))
-            for var k: u32 = 0; k < np; ++k {
-                ar = self._sig_before(self.toks[ar].start)
-            }
+            var ar = self._sig_before(self._gs(unwrap!(arm->body)))
 
             if self._kind_at(ar) != TokenKind::OpFatArrow || ar <= c {
                 return self._ev(x)
@@ -5176,15 +5189,7 @@ pub class Formatter {
 
     /// The first code token after `e` with the parens glued around it.
     priv fn _after_expr(self, e: *Expr?) -> usize {
-        var *e_ = unwrap!(e)
-
-        var q = self._sig_after(self._ee(e_))
-        var n = self._ext_parens(self._es(e_), self._ee(e_))
-        for var i: u32 = 0; i < n; ++i {
-            q = self._sig_after(self.toks[q].end)
-        }
-
-        return q
+        return self._sig_after(self._ge(unwrap!(e)))
     }
 
     /// `e` (with any parens glued around it) is the next thing after `a`.
@@ -5330,7 +5335,7 @@ pub class Formatter {
         }
 
         var lp = self._match_open(cl)
-        if lp >= self.toks.size() || self.toks[lp].start < self._ee(c->callee) {
+        if lp >= self.toks.size() || self.toks[lp].start < self._ge(c->callee) {
             return self._ev(c)
         }
 
@@ -5411,9 +5416,10 @@ pub class Formatter {
         )
 
         // the call starts before its callee only for `@assume(...)`, whose
-        // range includes the `@`
-        if self._es(c) < self._es(c->callee) {
-            var pre = self._span(self._es(c), self._es(c->callee))
+        // range includes the `@`; the callee doc already holds its glued
+        // parens (`(*f)(x)`), so both spans are measured outside them
+        if self._es(c) < self._gs(c->callee) {
+            var pre = self._span(self._es(c), self._gs(c->callee))
             if pre.hard {
                 return self._ev(c)
             }
@@ -5421,7 +5427,7 @@ pub class Formatter {
             callee = Doc::concat3(pre, Doc::nothing(), callee)
         }
 
-        var mid = self._span(self._ee(c->callee), self.toks[lp].start)
+        var mid = self._span(self._ge(c->callee), self.toks[lp].start)
         if mid.hard {
             return self._ev(c)
         }

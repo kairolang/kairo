@@ -426,6 +426,32 @@ pub fn import_names_cxx_overlay(id: *Declarations::ImportDecl, const first: stri
     return true
 }
 
+/// `d`'s type as written (a variable's, a parameter's or a field's), or
+/// null: the node before canonicalisation, so an alias it names is still
+/// there to read.
+pub fn decl_written_type(d: *Decl?) -> *Type? {
+    if d == &null {
+        return &null
+    }
+
+    var *v? = dyn_cast<Declarations::VariableDecl>(d)
+    if v != &null {
+        return v->type_
+    }
+
+    var *p? = dyn_cast<Declarations::ParamDecl>(d)
+    if p != &null {
+        return p->type_
+    }
+
+    var *f? = dyn_cast<Declarations::FieldDecl>(d)
+    if f != &null {
+        return f->type_
+    }
+
+    return &null
+}
+
 /// # FFILinkage
 ///
 /// Function, Variable, Struct, Class, Interface, Enum, Union, TypeAlias,

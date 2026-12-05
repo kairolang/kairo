@@ -49,6 +49,10 @@ import AST::Context::DeclContext::{
     DeclContext,
     DeclContextKind,
 }
+import AST::Context::ImportOverlay::{
+    OverlayTarget,
+    OverlayVisibility,
+}
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::tu_of
 import AST::Mixin::Annotation::VisibilityKind
@@ -215,6 +219,45 @@ pub fn tu_default_vis(tu: *TranslationUnit?) -> VisibilityKind {
     }
 
     return VisibilityKind::Protected
+}
+
+/// The decl an overlay target stands for: its own, or its cell's first.
+pub fn overlay_target_decl(t: *OverlayTarget?) -> *Decl? {
+    if t == &null {
+        return &null
+    }
+
+    if t->decl != &null {
+        return t->decl
+    }
+
+    if t->cell != &null && unwrap!(t->cell)->size() > 0 {
+        return unwrap!(t->cell)->get(0)
+    }
+
+    return &null
+}
+
+/// The file an overlay target's decl lives in, or null.
+pub fn overlay_target_tu(t: *OverlayTarget?) -> *TranslationUnit? {
+    var *d? = overlay_target_decl(t)
+    if d == &null {
+        return &null
+    }
+
+    return tu_of(d->semantic_dc)
+}
+
+/// `t`, folded into `from`'s overlay, can be named from `from`: it is
+/// public, or protected and declared in `from`'s module. A private one is
+/// another file's, never visible. N's R047E and I's fold (an unreachable
+/// target yields to a reachable one) ask this one rule.
+pub fn overlay_target_visible(t: *OverlayTarget, from: *TranslationUnit?) -> bool {
+    if t->vis == OverlayVisibility::Public {
+        return true
+    }
+
+    return t->vis == OverlayVisibility::Protected && same_module(overlay_target_tu(t), from)
 }
 
 /// `d` is declared in builtin or std (is_library_tu of the file its

@@ -3,6 +3,8 @@
 /// C integer types for the macro-constant evaluator: the target's widths,
 /// a type as width, signedness and conversion rank, a value of one, and the
 /// promotion and usual-arithmetic-conversion rules between them.
+/// Also the C type a std::ctypes name spells, which a declaration or an
+/// argument written with it keeps where the Kairo type cannot tell it apart.
 ///
 ///   \detail
 ///     A type carries its rank because width alone cannot answer the usual
@@ -30,7 +32,41 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-import AST::Node::Declarations::IntConst
+import AST::DeclFacts::decl_written_type
+import AST::ExprFacts::strip_parens
+import AST::LangItems::{
+    WellKnownDecls,
+    WellKnownType,
+}
+import AST::Node::Base::{
+    Decl,
+    Expr,
+    Type,
+}
+import AST::Node::CanonicalNodes::{
+    BuiltinType,
+    builtin_info,
+    canon_has_const,
+    canon_unqual,
+}
+import AST::Node::Casting::{
+    cast,
+    dyn_cast_if_present,
+    isa,
+}
+import AST::Node::Declarations::{
+    IntConst,
+    TypeAliasDecl,
+}
+import AST::Node::Expressions::TypeCastExpr
+import AST::Node::PrimaryExpressions::{
+    ChainExpr,
+    NamedIdentExpr,
+}
+import AST::Node::Types::{
+    ChainType,
+    PointerType,
+}
 import Sema::Check::ConstEval::ConstEval
 import std::io
 
@@ -411,4 +447,174 @@ pub fn Test() -> i32 {
     }
 
     return failed
+}
+
+/// # std::ctypes spellings
+///
+/// The std::ctypes names whose C type is not told apart by the Kairo type
+/// (`long` and `long long` are both i64 on LP64, `long double` is f64 where
+/// it is binary64) keep that C type through their spelling: a bodiless FFI
+/// declaration written with one is declared with it, and an argument
+/// written with one ranks it as C++ ranks that C type.
+
+/// Which of std::ctypes' target-following C types `d` is (CLong ..
+/// CLongDouble), or COUNT.
+pub fn c_type_item(wk: *WellKnownDecls?, d: *Decl?) -> WellKnownType {
+    if d == &null || wk == &null {
+        return WellKnownType::COUNT
+    }
+
+    var ks = [
+        WellKnownType::CLong,
+        WellKnownType::CULong,
+        WellKnownType::CLongLong,
+        WellKnownType::CULongLong,
+        WellKnownType::CLongDouble,
+    ]
+
+    for var i: usize = 0; i < ks.size(); ++i {
+        if wk->get(ks[i]) == d {
+            return ks[i]
+        }
+    }
+
+    return WellKnownType::COUNT
+}
+
+/// The C type a std::ctypes alias that `t` names stands for, as the
+/// backend spells it (`signed long`, `unsigned long long`, `long
+/// double`), or "" when `t` names none. Through user aliases
+/// (`type Handle = ctypes::long`), and through pointers to one
+/// (`*ctypes::long` is `signed long*`, `*const ctypes::long` is `const
+/// signed long*`). `ptr` is set when the spelling is a pointer's, and
+/// `base` holds the C type itself.
+pub fn c_spelling_of(wk: *WellKnownDecls?, t: *Type?, ptr: *bool, base: *string) -> string {
+    if t == &null {
+        return ""
+    }
+
+    var *pt? = dyn_cast_if_present<PointerType>(t)
+    if pt != &null {
+        var *pointee? = pt->pointee
+        var inner     = c_spelling_of(wk, pointee, ptr, base)
+        if inner.is_empty() {
+            return ""
+        }
+
+        *ptr = true
+        if pointee != &null && pointee->canonical != &null && canon_has_const(pointee->canonical) {
+            return "const " + inner + "*"
+        }
+
+        return inner + "*"
+    }
+
+    var *ct? = dyn_cast_if_present<ChainType>(t)
+    if ct == &null || ct->segments.size() == 0 {
+        return ""
+    }
+
+    var *d? = ct->segments.get(ct->segments.size() - 1)->resolved_decl
+    var k   = c_type_item(wk, d)
+    if k == WellKnownType::COUNT {
+        var *ta? = dyn_cast_if_present<TypeAliasDecl>(d)
+        if ta == &null || ta->aliased == &null || ta->is_associated {
+            return ""
+        }
+
+        return c_spelling_of(wk, ta->aliased, ptr, base)
+    }
+
+    var c = CIntType{}
+    match k {
+        case WellKnownType::CLong {
+            c.rank      = CRank::Long
+            c.is_signed = true
+        } case WellKnownType::CULong {
+            c.rank = CRank::Long
+        } case WellKnownType::CLongLong {
+            c.rank      = CRank::LongLong
+            c.is_signed = true
+        } case WellKnownType::CULongLong {
+            c.rank = CRank::LongLong
+        } default {
+            *base = "long double"
+            return "long double"
+        }
+    }
+
+    *base = c.keywords(true)
+    return c.keywords(true)
+}
+
+/// The C type `base` is not the one the backend spells the Kairo type
+/// `t` resolves to: C's `long` where i64 is `long long` (Darwin) or i32
+/// is `int` (Windows), `long long` where i64 is `long` (64-bit Linux),
+/// `long double` where it is binary64. Through a pointer, the pointee's.
+pub fn c_spelling_is_alias(t: *Type?, const base: string, ptr: bool) -> bool {
+    if t == &null || t->canonical == &null {
+        return false
+    }
+
+    var *c? = canon_unqual(t->canonical)
+    while ptr && c != &null && isa<PointerType>(c) {
+        c = canon_unqual(cast<PointerType>(unwrap!(c))->pointee)
+    }
+
+    var *b? = dyn_cast_if_present<BuiltinType>(c)
+    if b == &null {
+        return false
+    }
+
+    return base != builtin_info(b->builtin)->cxx
+}
+
+/// `t`, a value's written type, names a std::ctypes C type that is a
+/// same-width alias of its Kairo type: `ctypes::longlong` on 64-bit Linux,
+/// `ctypes::long` on Darwin and Windows, `ctypes::longdouble` where it is
+/// binary64. To C++ such a value is that C type, so among imported
+/// overloads it is the identity to the alias parameter
+/// (ParamDecl::cxx_int_alias / cxx_float_alias), not to the natural one.
+pub fn c_alias_value(wk: *WellKnownDecls?, t: *Type?) -> bool {
+    var ptr  = false
+    var base = ""
+    var sp   = c_spelling_of(wk, t, &ptr, &base)
+    return !sp.is_empty() && !ptr && c_spelling_is_alias(t, base, false)
+}
+
+/// The type `e` is written with, before canonicalisation: a name's or a
+/// field's declared type, a builtin `as` cast's target. Null for anything
+/// else (arithmetic, a call), whose type no declaration spells.
+pub fn expr_written_type(e_in: *Expr?) -> *Type? {
+    var *e? = strip_parens(e_in)
+    if e == &null {
+        return &null
+    }
+
+    if isa<NamedIdentExpr>(e) {
+        return decl_written_type(cast<NamedIdentExpr>(e)->resolved_decl)
+    }
+
+    if isa<ChainExpr>(e) {
+        var *ch = cast<ChainExpr>(e)
+        if ch->steps.size() == 0 {
+            return &null
+        }
+
+        return decl_written_type(
+            ch->steps.get(ch->steps.size() - 1)->resolved_decl,
+        )
+    }
+
+    // A user `op as` or a converting constructor makes its own value.
+    if isa<TypeCastExpr>(e) {
+        var *c = cast<TypeCastExpr>(e)
+        if c->resolved_op != &null || c->resolved_ctor != &null {
+            return &null
+        }
+
+        return c->target
+    }
+
+    return &null
 }

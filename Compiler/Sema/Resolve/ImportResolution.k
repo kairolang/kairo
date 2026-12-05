@@ -89,6 +89,8 @@ import AST::Node::Declarations::{
 }
 import AST::VisibilityFacts::{
     default_visibility_of,
+    overlay_target_decl,
+    overlay_target_visible,
     reexports_to,
 }
 import Diagnostic::Code::DiagCode
@@ -1587,6 +1589,17 @@ pub class ImportResolution {
             self._drop_prelude_yielders(entry)
         }
 
+        // An import makes a name reachable, not visible: a non-function
+        // target this file cannot name (another file's `priv`, a `prot` of
+        // another module) yields to a target of another entity, and is kept
+        // only when nothing else holds the name, so the use is R047E. Two
+        // privates of different files never collide here.
+        if self._yields_as_hidden(t, entry) {
+            return
+        }
+
+        self._drop_hidden_rivals(entry, t)
+
         // A named import beats a wildcard one: `import a::C` beside
         // `import b::*` means a's C, with nothing to report. Only between
         // distinct entities: one entity reached both ways keeps both
@@ -1850,6 +1863,70 @@ pub class ImportResolution {
         for var i: usize = 0; i < entry->targets.size(); ++i {
             if !self._yields_to_named(entry->targets[i], t) {
                 keep.push(entry->targets[i])
+            }
+        }
+
+        keep.shrink_to_fit() // the entry keeps a block the size of what it keeps
+        entry->targets = std::move(keep)
+    }
+
+    /// `t` is a non-function target this TU cannot name
+    /// (overlay_target_visible).
+    priv fn _is_hidden_here(self, t: OverlayTarget) -> bool {
+        return t.kind == OverlayTargetKind::Type
+            && t.decl != &null
+            && !overlay_target_visible(&t, self.sc->tu)
+    }
+
+    /// `t` is hidden here and `entry` already holds a target of another
+    /// entity: the name already has an answer, and `t` adds nothing to it but
+    /// a false R016E.
+    priv fn _yields_as_hidden(self, t: OverlayTarget, entry: *OverlayEntry) -> bool {
+        if !self._is_hidden_here(t) {
+            return false
+        }
+
+        for var i: usize = 0; i < entry->targets.size(); ++i {
+            var o = entry->targets[i]
+            if o.kind == OverlayTargetKind::ModuleHandle {
+                continue
+            }
+
+            if overlay_target_decl(&o) != t.decl {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// `t` can be named here: drop every hidden target of another entity,
+    /// folded before `t` arrived.
+    priv fn _drop_hidden_rivals(self, entry: *OverlayEntry, t: OverlayTarget) {
+        if t.kind == OverlayTargetKind::ModuleHandle || self._is_hidden_here(t) {
+            return
+        }
+
+        var *td? = overlay_target_decl(&t)
+        // Look before copying: almost no entry holds a hidden rival.
+        var any = false
+        for var i: usize = 0; i < entry->targets.size(); ++i {
+            var o = entry->targets[i]
+            if self._is_hidden_here(o) && o.decl != td {
+                any = true
+                break
+            }
+        }
+
+        if !any {
+            return
+        }
+
+        var keep: [OverlayTarget]
+        for var i: usize = 0; i < entry->targets.size(); ++i {
+            var o = entry->targets[i]
+            if !(self._is_hidden_here(o) && o.decl != td) {
+                keep.push(o)
             }
         }
 
