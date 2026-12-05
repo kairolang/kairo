@@ -35,6 +35,10 @@ ffi "c++" import "clang/AST/DeclBase.h"
 ffi "c++" import "clang/AST/DeclCXX.h"
 ffi "c++" import "clang/AST/DeclTemplate.h"
 ffi "c++" import "clang/AST/DeclFriend.h"
+ffi "c++" import "clang/AST/ODRHash.h"
+ffi "c++" import "clang/Lex/MacroInfo.h"
+ffi "c++" import "clang/Lex/Preprocessor.h"
+ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/Log.hh"
 ffi "c++" import "vector"
@@ -48,9 +52,11 @@ import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::Decl
 import AST::Node::Declarations::ModuleDecl
 import Config::Invocation::CompilerInvocation
+import Diagnostic::Code::DiagCode
 import Diagnostic::Engine::DiagEngine
 import Diagnostic::Registry::DiagID
 import Interop::Clang::HeaderSet::HeaderSet
+import Interop::Clang::HeaderSetCache::HeaderSetCache
 import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
 import Resolution::ImportProbe::ImportResolver
@@ -61,11 +67,25 @@ import Sema::Foreign::DeclImport::{
 }
 import Sema::Foreign::ForeignRegistry::ForeignRegistry
 import Sema::Foreign::TypeImport::TypeImport
+import Support::Ascii::{
+    is_ident_char,
+    is_ident_start,
+    string_from_ref,
+}
 import Support::FileIO::Path::Path
 import Support::TimeReport::TimeRegion
 import Token::TokenCacheManager::TokenCacheManager
 import Token::TokenKind::TokenKind
 import std
+
+/// One entity of a header as one header set read it (report_clashes).
+struct HeaderEntity {
+    pub var shape: u64                      = 0
+    pub var set:   usize                    = 0
+    pub var decl:  unsafe *clang::NamedDecl = &null
+    pub var kfid:  u32                      = 0
+    pub var told:  bool                     = false ///< R077E reported for this USR
+}
 
 pub class HeaderIndex {
     priv var _sm:   *SourceManager
@@ -630,5 +650,401 @@ pub class HeaderIndex {
                 }
             }
         }
+    }
+
+    /// # Clashes between header sets
+
+    /// The program's header sets checked against each other, once, after a
+    /// clean Sema. First the one parse of them all that every object is
+    /// compiled against (HeaderSetCache::report_view). When that parses, a
+    /// header two sets both read is compared between them: the parse reads
+    /// a guarded header once, so a set that read it under other macros
+    /// would build against a definition its own Sema never saw (R077E).
+    /// Nothing runs for one set, nor when no header is in two.
+    pub fn report_clashes(self, cache: *HeaderSetCache, sets: [const unsafe *HeaderSet;]) {
+        if cache->report_view(sets, self._diag, self._sm) || !HeaderSetCache::comparable(sets) {
+            return
+        }
+
+        var once:  {u32}
+        var twice: {u32}
+        for var i: usize = 0; i < sets.size(); ++i {
+            for *f in sets[i]->files {
+                if f->kfid == 0 {
+                    continue
+                }
+
+                if f->kfid in once {
+                    twice.insert(f->kfid)
+                } else {
+                    once.insert(f->kfid)
+                }
+            }
+        }
+
+        if twice.size() == 0 {
+            return
+        }
+
+        var at                   = llvm::StringMap<u32>() // USR -> index in `seen`
+        var seen: [HeaderEntity]
+        for var i: usize = 0; i < sets.size(); ++i {
+            var unsafe *hs  = unsafe (sets[i] as unsafe *HeaderSet)
+            var unsafe *ctx = hs->ast()
+            if ctx == &null {
+                continue
+            }
+
+            self._compare_dc(
+                ctx->getTranslationUnitDecl(),
+                hs,
+                i,
+                sets,
+                twice,
+                &at,
+                &seen,
+            )
+        }
+    }
+
+    /// Every entity of `dc` in a header of `twice`, against the same USR as
+    /// an earlier set read it. Namespaces and transparent containers
+    /// recurse; a record's members are part of its shape.
+    priv fn _compare_dc(self,
+                        dc:          unsafe *clang::DeclContext,
+                        hs:          unsafe *HeaderSet,
+                        si:          usize,
+                        sets:        [const unsafe *HeaderSet;],
+                        const twice: {u32},
+                        @inout at:   llvm::StringMap<u32>,
+                        @inout seen: [HeaderEntity]) {
+        var unsafe *csm = hs->csm()
+        for d in dc->decls() {
+            if d->isImplicit() {
+                continue
+            }
+
+            var kind = d->getKind()
+            if kind == clang::Decl::Namespace
+                || kind == clang::Decl::LinkageSpec
+                || kind == clang::Decl::Export {
+                self._compare_dc(
+                    llvm::cast<clang::DeclContext>(d),
+                    hs,
+                    si,
+                    sets,
+                    twice,
+                    &at,
+                    &seen,
+                )
+
+                continue
+            }
+
+            var unsafe *nd = llvm::dyn_cast<clang::NamedDecl>(d)
+            if nd == &null {
+                continue
+            }
+
+            var kf = hs->home_kfid(csm, d->getLocation())
+            if kf == 0 || !(kf in twice) {
+                continue
+            }
+
+            var shape = HeaderIndex::_shape(d)
+            if shape == 0 {
+                continue
+            }
+
+            var usr = TypeImport::usr_of(d)
+            if usr.size() == 0 {
+                continue
+            }
+
+            var it = at.find(usr.str())
+            if it == at.end() {
+                var e = HeaderEntity{}
+                e.shape = shape
+                e.set   = si
+                e.kfid  = kf
+                e.decl  = nd
+                at.try_emplace(usr.str(), seen.size() as u32)
+                seen.push(e)
+                continue
+            }
+
+            var *e = &seen[it->second as usize]
+            if e->set == si || e->kfid != kf || e->shape == shape || e->told {
+                continue
+            }
+
+            e->told = true
+            var unsafe *first = unsafe (sets[e->set] as unsafe *HeaderSet)
+            self._report_clash(first, e->decl, hs, nd, kf)
+        }
+    }
+
+    /// What two sets must agree on for `d`, as a nonzero hash, or 0 for a
+    /// declaration not compared. clang's ODR hash, without function bodies:
+    /// a set keeps the bodies of the headers its files import by name
+    /// only, so one header can come with bodies in one set and without in
+    /// another.
+    priv static fn _shape(d: unsafe *clang::Decl) -> u64 {
+        var unsafe *e  = d
+        var unsafe *td = llvm::dyn_cast<clang::TemplateDecl>(d)
+        if td != &null {
+            e = unsafe (td->getTemplatedDecl() as unsafe *clang::Decl) // null for a concept.
+            if e == &null {
+                return 0
+            }
+        }
+
+        var        h:   clang::ODRHash
+        var unsafe *tag                = llvm::dyn_cast<clang::TagDecl>(e)
+        if tag != &null {
+            // the definition only: a forward declaration has no shape
+            if DeclImport::definition_of(d) != e {
+                return 0
+            }
+
+            HeaderIndex::_add_tag(&h, tag)
+        } else if llvm::isa<clang::FunctionDecl>(e) {
+            h.AddFunctionDecl(llvm::cast<clang::FunctionDecl>(e), true)
+        } else if llvm::isa<clang::TypedefNameDecl>(e) {
+            h.AddQualType(
+                llvm::cast<clang::TypedefNameDecl>(e)->getUnderlyingType(),
+            )
+        } else {
+            return 0
+        }
+
+        return (h.CalculateHash() as u64) | ((1 as u64) << 32)
+    }
+
+    /// A record's bases, members and nested types, or an enum's
+    /// enumerators, into `h`: every member function by its signature.
+    priv static fn _add_tag(h: *clang::ODRHash, tag: unsafe *clang::TagDecl) {
+        h->AddDecl(tag)
+        var unsafe *ed = llvm::dyn_cast<clang::EnumDecl>(tag)
+        if ed != &null {
+            h->AddEnumDecl(ed)
+            return
+        }
+
+        var unsafe *crd = llvm::dyn_cast<clang::CXXRecordDecl>(tag)
+        if crd != &null {
+            for b in crd->bases() {
+                h->AddQualType(b.getType())
+                h->AddBoolean(b.isVirtual())
+            }
+        }
+
+        for m in tag->decls() {
+            if m->isImplicit() {
+                continue
+            }
+
+            var unsafe *mt = m
+            var unsafe *td = llvm::dyn_cast<clang::TemplateDecl>(m)
+            if td != &null {
+                mt = unsafe (td->getTemplatedDecl() as unsafe *clang::Decl)
+                if mt == &null {
+                    continue
+                }
+            }
+
+            var unsafe *fd = llvm::dyn_cast<clang::FunctionDecl>(mt)
+            if fd != &null {
+                h->AddFunctionDecl(fd, true)
+                continue
+            }
+
+            var unsafe *inner = llvm::dyn_cast<clang::TagDecl>(mt)
+            if inner != &null {
+                if inner->isCompleteDefinition() {
+                    HeaderIndex::_add_tag(h, inner)
+                }
+
+                continue
+            }
+
+            var unsafe *vd = llvm::dyn_cast<clang::DeclaratorDecl>(mt)
+            if vd != &null {
+                h->AddDecl(vd)
+                h->AddQualType(vd->getType())
+                continue
+            }
+
+            var unsafe *tn = llvm::dyn_cast<clang::TypedefNameDecl>(mt)
+            if tn != &null {
+                h->AddDecl(tn)
+                h->AddQualType(tn->getUnderlyingType())
+            }
+        }
+    }
+
+    /// R077E at `later` (set `b`), which set `a` read as `earlier`: both in
+    /// the header `kf`. The note at the macro names why, when one is found.
+    priv fn _report_clash(self,
+                          a:       unsafe *HeaderSet,
+                          earlier: unsafe *clang::NamedDecl,
+                          b:       unsafe *HeaderSet,
+                          later:   unsafe *clang::NamedDecl,
+                          kf:      u32) {
+        var name = kairo::std::from_std_string<string>(later->getNameAsString())
+        var hdr  = Path(self._sm->get_filename(kf)).filename()
+        var at_b = HeaderIndex::_name_at(
+            b,
+            self._sm,
+            later->getLocation(),
+            name,
+        )
+
+        var at_a = HeaderIndex::_name_at(
+            a,
+            self._sm,
+            earlier->getLocation(),
+            name,
+        )
+
+        if !at_b.is_valid() {
+            return
+        }
+
+        var bld = self._diag->report(
+            DiagID::R077E,
+            at_b.start,
+            f"'{name}' is defined differently by two header lists of this program: '{hdr}' is read under other macros by each, and the program is compiled with one definition",
+        )
+
+        bld.first(at_b, "defined this way for one header list")
+        if at_a.is_valid() {
+            bld.note(
+                DiagCode(DiagID::R077N),
+                at_a.start,
+                f"and this way for another; import the same headers before '{hdr}' in every file that imports it",
+            )->child_first(at_a)
+        }
+
+        var mac = self._changed_macro(a, b, kf, later->getLocation())
+        if mac.is_valid() {
+            bld.note(
+                DiagCode(DiagID::R077N),
+                mac.start,
+                "this macro is defined differently for the two header lists",
+            )->child_first(mac)
+        }
+
+        bld.emit()
+    }
+
+    /// The Kairo range of `name` at `loc` in set `hs`.
+    priv static fn _name_at(hs:         unsafe *HeaderSet,
+                            ksm:        *SourceManager,
+                            loc:        clang::SourceLocation,
+                            const name: string) -> SourceRange {
+        var unsafe *ci = hs->unpinned_instance()
+        if ci == &null {
+            return SourceRange::invalid()
+        }
+
+        return hs->name_range_at(
+            unsafe &ci->getSourceManager(),
+            ksm,
+            unsafe &ci->getLangOpts(),
+            loc,
+            name,
+        )
+    }
+
+    /// The first name in header `kf` that is a macro defined in one of the
+    /// two sets and not the other, or defined differently in each, with the
+    /// definition not in `kf` itself: a macro the header defines follows
+    /// from the one that chose its branch. `loc` is in the header, in `b`.
+    /// Its definition in `b` when `b` has one, else in `a`; invalid when
+    /// there is none.
+    priv fn _changed_macro(self,
+                           a:   unsafe *HeaderSet,
+                           b:   unsafe *HeaderSet,
+                           kf:  u32,
+                           loc: clang::SourceLocation) -> SourceRange {
+        var unsafe *ca = a->unpinned_instance()
+        var unsafe *cb = b->unpinned_instance()
+        if ca == &null || cb == &null || !ca->hasPreprocessor() || !cb->hasPreprocessor() {
+            return SourceRange::invalid()
+        }
+
+        var unsafe *pa            = unsafe &ca->getPreprocessor()
+        var unsafe *pb            = unsafe &cb->getPreprocessor()
+        var unsafe *csm           = unsafe &cb->getSourceManager()
+        var        fid            = csm->getDecomposedExpansionLoc(loc).first
+        var        buf            = csm->getBufferData(fid)
+        var        done: {string}
+        var        i:    usize    = 0
+        while i < buf.size() {
+            var c = (buf[i] as u8)
+            if !is_ident_start(c) {
+                i += 1
+                continue
+            }
+
+            var s = i
+            while i < buf.size() && is_ident_char(buf[i] as u8) {
+                i += 1
+            }
+
+            var word = string_from_ref(buf.substr(s, i - s))
+            if word in done {
+                continue
+            }
+
+            done.insert(word.copy())
+            var unsafe *ma = HeaderIndex::_macro_of(pa, word)
+            var unsafe *mb = HeaderIndex::_macro_of(pb, word)
+            if ma == &null && mb == &null {
+                continue
+            }
+
+            if ma != &null && mb != &null && ma->isIdenticalTo(*mb, &*pb, false) {
+                continue
+            }
+
+            var unsafe *hs = b
+            var unsafe *mi = mb
+            if mi == &null {
+                hs = a
+                mi = ma
+            }
+
+            var unsafe *mcsm = hs->csm()
+            if hs->home_kfid(mcsm, mi->getDefinitionLoc()) == kf {
+                continue
+            }
+
+            var r = HeaderIndex::_name_at(
+                hs,
+                self._sm,
+                mi->getDefinitionLoc(),
+                word,
+            )
+
+            if r.is_valid() {
+                return r
+            }
+        }
+
+        return SourceRange::invalid()
+    }
+
+    /// `name`'s macro at the end of `pp`'s parse, or null: find, never get,
+    /// which would add the identifier.
+    priv static fn _macro_of(pp:         unsafe *clang::Preprocessor,
+                             const name: string) -> unsafe *const clang::MacroInfo {
+        var it = pp->getIdentifierTable().find(kairo::sref(name))
+        if it == pp->getIdentifierTable().end() || !it->second->hasMacroDefinition() {
+            return &null
+        }
+
+        return pp->getMacroInfo(it->second)
     }
 }

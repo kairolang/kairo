@@ -5,10 +5,10 @@
 // local's, an array local's, a `for` variable's, or a borrowed
 // temporary's (init_field_raw_order_temp_run.k). Everywhere else it is
 // refused: a returned value, a value that converts on its way into the
-// local, a global, a field's default. So is one whose record has a base,
-// a variant's payload, and a local of a constant evaluation or of a
-// constructor. The note says a local would do only where one would. The
-// argument, temporary, array and `for` cases stay to show none is refused.
+// local, a field's default (a global builds in place). Also a record
+// with a base, a variant's payload, and a local of a constant evaluation
+// or of a constructor. The note says a local would do only where one
+// would. The argument, temporary, array and `for` cases stay, none refused.
 
 import std::io::println
 
@@ -124,11 +124,10 @@ fn main() -> i32 {
 // GONE-NOT: init_field_raw_order_reject.k:71:{{[0-9]+}}: error
 // GONE-NOT: init_field_raw_order_reject.k:77:{{[0-9]+}}: error
 //
-// A field's default and a global.
+// A field's default; the global is built in place.
 // CHECK: init_field_raw_order_reject.k:41:49: error [SC001E]: this field cannot run in the order written
 // CHECK: init_field_raw_order_reject.k:41:38: note [SC001N]: written before it, but declared after it
-// CHECK: init_field_raw_order_reject.k:43:32: error [SC001E]: this field cannot run in the order written
-// CHECK: init_field_raw_order_reject.k:43:21: note [SC001N]: written before it, but declared after it
+// GONE-NOT: init_field_raw_order_reject.k:43:{{[0-9]+}}: error
 // A value with no storage of its own; a local of the same value has it.
 // CHECK: init_field_raw_order_reject.k:52:30: error [SC001E]: this field cannot run in the order written
 // CHECK: init_field_raw_order_reject.k:52:19: note [SC001N]: written before it, but declared after it; write the fields in declaration order, or initialize a local with this value: a local is built in the order written

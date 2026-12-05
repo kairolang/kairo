@@ -367,6 +367,9 @@ pub class EmitIR {
     /// local's name: spelled as a move, since C++ moves only a returned
     /// NAME on its own and the object is a member here.
     prot var _ret_move: *Expr? = null
+    /// The returned value a `return` already wraps in LowerTargets::
+    /// nonnull_ptr (_nonnull_return), so _value does not wrap it twice.
+    prot var _nn_wrapped: *Expr? = null
     /// The declaration being written is a C-style `for`'s init, where one
     /// declaration is all the syntax holds (_for).
     prot var _in_for_init: bool = false

@@ -400,6 +400,11 @@ extend CompilerInstance {
             key += "\nkairo-pass off " + *name
         }
 
+        // No cc1 word either: the library's own `*T` reads change.
+        if inv->codegen.nonnull_ptrs() {
+            key += "\nnonnull-safe-pointers"
+        }
+
         key += "\n" + self.invocation()->pp.builtins_dir + "\n" + self.invocation()->pp.std_dir
         // The one macro that does reach the library: the builtin's Global is
         // System inlined, or the kairo_global_* symbols (_settle_global_allocator).

@@ -675,6 +675,40 @@ extend EmitIR {
             && Speller::value_param_passed_rref(f, p)
     }
 
+    /// -fnonnull-safe-pointers: every safe `*T` parameter of `f`, told to the
+    /// optimizer as non-null first in the body (`::__kairo_nn(p);`), so a
+    /// `p == &null` test in it folds. In the body, not as `nonnull` on the
+    /// declaration: clang drops that attribute while null is a valid address
+    /// (-fno-delete-null-pointer-checks, the default), and the body has the
+    /// fact however it is called (through a `fn` value, virtually, from C++).
+    /// None for a function a foreign caller reaches by design (`ffi "c"`,
+    /// `@export`): nothing checks what such a caller passes. None in a
+    /// generator, an `async` fn or an eval fn, whose body is no plain frame.
+    prot fn _nonnull_params(self, f: *FunctionDecl, at: SourceRange) {
+        if !self._cg->opts.nonnull_ptrs || f->is_generator || f->is_async() || f->is_eval() {
+            return
+        }
+
+        if Speller::c_linkage(f).size() > 0 || !AttrFacts::export_name(f).is_empty() {
+            return
+        }
+
+        for var i: usize = 0; i < f->params.size(); ++i {
+            var *p? = f->params[i]
+            if p == &null || p->is_self || !Speller::nonnull_pointer(p->type_) {
+                continue
+            }
+
+            self._cg->out()->spell(
+                at,
+                "::" + LowerTargets::nonnull_ptr() + "(" + self._spell.param_name(
+                    p,
+                    Speller::fid_of(f),
+                ) + ");",
+            )
+        }
+    }
+
     /// The guards of the parameters `f`'s body consumes, first in the body
     /// (`::__kairo_pc<T> __k_g_p{&p, true};`): at every exit where no move
     /// cleared `live`, the guard moves the value into a temporary and
@@ -1091,6 +1125,46 @@ extend EmitIR {
 
         var *saved? = self._cur_global
         self._cur_global = n
+        // Built field by field (SequenceLowering::_raw_global): the thunk
+        // builds the object as written in the storage's member, the
+        // storage's constructor runs it as its dynamic initialization, at
+        // this point of the file's order, and its destructor ends it as any
+        // global's. The variable is a reference bound to the member, a
+        // constant initializer, so a read before the build sees the
+        // storage zeroed, as it would see any global:
+        //   void __kairo_ginit_x(T &__k_go) { { bool __k_b[N]; (..); } }
+        //   static ::__kairo_ug<T> __k_gs_x{&__kairo_ginit_x};
+        //   T &x = __k_gs_x.v;
+        if Speller::raw_global(n) {
+            var leaf  = self._spell.leaf(d)
+            var store = LowerTargets::union_global_store(leaf)
+            self._cg->out()->spell(at, self._spell.ginit_decl(n) + " {")
+            self._raw_build_stmt(
+                unwrap!(n->init),
+                LowerTargets::union_global_obj(),
+            )
+
+            self._cg->out()->spell(at, "}")
+            self._cg->out()->brk()
+            self._cg->out()->spell(
+                at,
+                "static ::" + LowerTargets::union_global() + "<" + self._spell._type(
+                    n->type_,
+                ) + "> " + store + "{&" + LowerTargets::global_init_thunk(leaf) + "};",
+            )
+
+            self._cg->out()->brk()
+            self._cg->out()->spell(
+                at,
+                self._spell.global_var(n) + " = " + store + "." + LowerTargets::union_local_obj(),
+            )
+
+            self._cur_global = saved
+            self._cg->out()->synth_at_end(n->range, clang::tok::semi)
+            self._close_ns(n->range, wrap)
+            return
+        }
+
         // An initializer that reaches a private member is checked by C++ in
         // the variable's context, which no record can befriend: it becomes
         // the body of a thunk its file's records do befriend

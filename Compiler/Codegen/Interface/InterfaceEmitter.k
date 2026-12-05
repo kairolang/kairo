@@ -194,6 +194,7 @@ pub enum HelperBlock derives u32 {
     DmTrait      = 1 << 18, ///< _dm_trait_helper (`::__kairo_dm`).
     ValueParam   = 1 << 19, ///< _value_param_helpers (`::__kairo_param`).
     Derives      = 1 << 20, ///< LowerTargets::derives_concept.
+    NonNull      = 1 << 21, ///< LowerTargets::nonnull_ptr.
 }
 
 /// HelperBlock's variants are its FlagSet's bits (Support/FlagSet.k).
@@ -791,6 +792,40 @@ pub class InterfaceEmitter {
 
             self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::MayAlias)
+        }
+
+        // -fnonnull-safe-pointers (EmitIR::_nonnull_params, _nonnull_wrap), guarded on its own
+        // for the same reason. constexpr: a field read in an eval body goes
+        // through it too, and in a constant evaluation the assumption is
+        // ignored and the trap is never reached on a non-null pointer.
+        if !self.written.has(HelperBlock::NonNull) && self._cg->opts.nonnull_ptrs {
+            self._cg->out()->unanchored(true)
+            if header {
+                self._cg->out()->directive(
+                    self._tu_at(),
+                    "#ifndef " + LowerTargets::nonnull_ptr_guard(),
+                )
+
+                self._cg->out()->directive(
+                    self._tu_at(),
+                    "#define " + LowerTargets::nonnull_ptr_guard(),
+                )
+            }
+
+            var check = if (self._cg->opts.check_assume) => ("if (p == nullptr) { " + LowerTargets::clang_trap() + "(); }")
+                        else => LowerTargets::clang_assume() + "(p != nullptr);"
+            self._cg->out()->spell(
+                self._tu_at(),
+                "template <class T> [[gnu::always_inline]] constexpr T* " + LowerTargets::nonnull_ptr() + "(T* p) noexcept { " + check + " return p; }",
+            )
+
+            self._cg->out()->brk()
+            if header {
+                self._cg->out()->directive(self._tu_at(), "#endif")
+            }
+
+            self._cg->out()->unanchored(false)
+            self.written.set(HelperBlock::NonNull)
         }
 
         // A Kairo `fn` value (EmitPlan::needs_fn_value), guarded on its own

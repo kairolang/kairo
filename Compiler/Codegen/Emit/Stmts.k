@@ -539,7 +539,19 @@ extend EmitIR {
             }
 
             self._ret_move = self._returned_name(n->value)
-            self._value(n->value, rt)
+            if self._nonnull_return(n->value, rt) {
+                var *saved_nn? = self._nn_wrapped
+                self._nn_wrapped = n->value
+                self._nonnull_wrap(
+                    n->value,
+                    fn () { self._value(n->value, rt) },
+                )
+
+                self._nn_wrapped = saved_nn
+            } else {
+                self._value(n->value, rt)
+            }
+
             self._ret_move = &null
         }
 

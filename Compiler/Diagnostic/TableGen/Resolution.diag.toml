@@ -1947,3 +1947,42 @@ group = "generics"
     write the parameters after `fn`: `fn <T> Box<T>::get(self) -> T`. the fix-it adds them where the
     definition has none.
     """
+
+[R077]
+brief = "imported name defined differently by two header lists of one program"
+group = "import"
+
+    [R077.E]
+    explain = """
+    # one header is read two ways by two files of a program
+
+    two Kairo files of one program import the same C or C++ header, and the macros in effect before it
+    differ between their header lists, so the header defines a record, function, enum or typedef
+    differently for each file. a program sees one definition of each entity: every object of the
+    program is compiled against one parse of the program's headers, where an include guard reads the
+    header once, so one of the two files would be built against a definition its own type check
+    never saw.
+
+    ```kairo
+    // big.h:  #define BIG 1
+    // buf.h:  #ifdef BIG
+    //         typedef struct buf_s { char d[64]; } buf_t;
+    //         #else
+    //         typedef struct buf_s { char d[16]; } buf_t;
+    //         #endif
+    // f1.k
+    ffi "c" import "buf.h"            // buf_s is 16 bytes
+    // f2.k
+    ffi "c" import "big.h"
+    ffi "c" import "buf.h"            // error: buf_s is 64 bytes here
+    ```
+
+    ## how to fix
+
+    give every file that imports the header the same macros before it: import `big.h` before
+    `buf.h` in each of them, or define the macro in one header both import first. the note points at
+    the macro whose definition differs.
+    """
+
+    [R077.N]
+    explain = "Points at the other definition, or at the macro that is defined differently for the two header lists."

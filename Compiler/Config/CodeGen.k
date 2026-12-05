@@ -121,6 +121,8 @@ pub class CodeGenOptions {
     pub var f_plt:                i32 = -1
     pub var f_red_zone:           i32 = -1
     pub var f_delete_null_checks: i32 = -1
+    /// -fnonnull-safe-pointers, as given; nonnull_ptrs() decides.
+    pub var f_nonnull_ptrs:       i32 = -1
     pub var f_vis_inlines_hidden: i32 = -1
     /// The value flags below are "" when not given: the target's or the
     /// driver's own choice stands, and nothing is forwarded.
@@ -306,6 +308,7 @@ pub class CodeGenOptions {
         o.f_plt                = args.get_feature("plt")
         o.f_red_zone           = args.get_feature("red-zone")
         o.f_delete_null_checks = args.get_feature("delete-null-pointer-checks")
+        o.f_nonnull_ptrs       = args.get_feature("nonnull-safe-pointers")
         o.f_vis_inlines_hidden = args.get_feature("visibility-inlines-hidden")
         o.tls_model            = args.get_string("tls-model")
         o.visibility           = args.get_string("visibility")
@@ -420,6 +423,13 @@ pub class CodeGenOptions {
         }
 
         return UnmatchedPolicy::Unreachable
+    }
+
+    /// -fnonnull-safe-pointers: off unless given. Sound only once no `*T`
+    /// can hold null at run time, which a `*T` read before it is assigned
+    /// still does.
+    pub fn nonnull_ptrs(self) -> bool {
+        return self.f_nonnull_ptrs == 1
     }
 
     /// `--unmatched` when given; otherwise Trap at -O0 through -O2 and

@@ -54,6 +54,7 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations::{
     EnumDecl,
+    FieldDecl,
     FunctionDecl,
     ModuleDecl,
 }
@@ -134,7 +135,61 @@ extend EmitIR {
             return
         }
 
+        if e != self._nn_wrapped && self._nonnull_field_read(e, want) {
+            self._nonnull_wrap(
+                e,
+                fn () {
+                    self.emit(unwrap!(e))
+                },
+            )
+
+            return
+        }
+
         self.emit(unwrap!(e))
+    }
+
+    /// -fnonnull-safe-pointers: `e`, written where a safe `*T` is wanted,
+    /// reads a `*T` field with `.` or `->`. LLVM marks no field non-null, so
+    /// the read is the one place to say it: the load then carries `!nonnull`.
+    /// Only where a value is wanted (_value): a field written to is a place.
+    prot fn _nonnull_field_read(self, e: *Expr?, want: *Type?) -> bool {
+        if !self._cg->opts.nonnull_ptrs || e == &null {
+            return false
+        }
+
+        if !Speller::nonnull_pointer(want) || !Speller::nonnull_pointer(e->type_) {
+            return false
+        }
+
+        var *ch? = dyn_cast_if_present<ChainExpr>(self._strip(e))
+        if ch == &null || ch->steps.size() == 0 {
+            return false
+        }
+
+        var *st = ch->steps.get(ch->steps.size() - 1)
+        if st->access_kind != ChainExpr::AccessKind::Dot
+            && st->access_kind != ChainExpr::AccessKind::Arrow {
+            return false
+        }
+
+        return isa_and_present<FieldDecl>(st->resolved_decl)
+    }
+
+    /// The value of the `return` being written, under -fnonnull-safe-pointers,
+    /// when the function returns a safe `*T` as a pointer: a place operator
+    /// or a C++ reference return hands back `T&` (_return), and a panicking
+    /// function a Panic result, so `rt` is then no pointer and nothing is said.
+    prot fn _nonnull_return(self, e: *Expr?, rt: *Type?) -> bool {
+        return self._cg->opts.nonnull_ptrs && e != &null && Speller::nonnull_pointer(rt)
+    }
+
+    /// `::__kairo_nn(<what emit writes>)` at `e`'s range (LowerTargets::
+    /// nonnull_ptr): the value itself, which the optimizer is told is not null.
+    prot fn _nonnull_wrap(self, e: *Expr?, emit: fn()) {
+        self._cg->out()->spell(unwrap!(e)->range, "::" + LowerTargets::nonnull_ptr() + "(")
+        emit()
+        self._cg->out()->spell(unwrap!(e)->range, ")")
     }
 
     /// `T? -> U?` with different inners that convert (`*D? -> *B?`,

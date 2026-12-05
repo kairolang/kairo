@@ -529,6 +529,16 @@ extend InterfaceEmitter {
         )
 
         self._cg->out()->brk()
+        // A global built field by field (LowerTargets::union_global): the
+        // build runs as the storage's dynamic initialization, and the
+        // destructor C++ registers once that is done ends the object.
+        var ug = LowerTargets::union_global()
+        self._cg->out()->spell(
+            at,
+            "template <class T> union " + ug + " { T " + ob + "; char " + LowerTargets::union_local_none() + "; " + ug + "(void (*b)(T&)) { b(" + ob + "); } ~" + ug + "() { " + ds + "(" + ob + "); } };",
+        )
+
+        self._cg->out()->brk()
         self._cg->out()->spell(
             at,
             "struct " + rg + " { void* p; void (*d)(void*) noexcept; const bool* live; ~" + rg + "() { if (*live) { d(p); } } }; template <class T> inline void " + LowerTargets::raw_part_drop() + "(void* p) noexcept { " + ds + "(*static_cast<T*>(p)); } template <class T> struct " + LowerTargets::raw_hold() + " { T* p; ~" + LowerTargets::raw_hold() + "() { " + ds + "(*p); } T& get() const noexcept { return *p; } };",

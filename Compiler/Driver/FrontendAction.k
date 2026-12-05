@@ -442,10 +442,9 @@ pub class FrontendAction {
         // R001E) is the same clash, and would be reported twice.
         if self._ci->diag()->error_count() == self.errors_at_start && self._ci->headers() != &null {
             var _tv = TimeRegion("HeaderView")
-            unwrap!(self._ci->headers())->report_view(
+            unwrap!(self._ci->header_index())->report_clashes(
+                unwrap!(self._ci->headers()),
                 self._graph_header_sets(),
-                self._ci->diag(),
-                self._ci->sm(),
             )
         }
 

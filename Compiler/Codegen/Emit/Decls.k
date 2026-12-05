@@ -1272,6 +1272,7 @@ extend EmitIR {
 
         self._cg->out()->synth_at_start(blk->range, clang::tok::l_brace)
         self._param_guards(f, blk->range)
+        self._nonnull_params(f, blk->range)
         if ext != &null && f->is_operator {
             var pro = if (f->is_const()) => ("const ") else => ""
             // `[i32; 2]`'s pointer is `int (*self)[2]`: one type-specifier.

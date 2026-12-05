@@ -123,6 +123,7 @@ import AST::Node::Declarations::{
     FunctionDecl,
     LocalDtor,
     ParamDecl,
+    StorageClass,
     StructDecl,
     VariableDecl,
 }
@@ -154,7 +155,10 @@ import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
-import Optimize::LocalDisposition::disarm_storage_refusal
+import Optimize::LocalDisposition::{
+    disarm_storage_refusal,
+    names_cxx_member_type,
+}
 import Sema::Check::ClassLifecycle::{
     cannot_copy,
     cannot_move,
@@ -1426,6 +1430,66 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         return lifted
     }
 
+    /// A namespace-scope variable's initializer can be built field by
+    /// field too, in storage of the variable's own that EmitIR::_global_var
+    /// declares and binds the variable to (_raw_global): it goes onto
+    /// _raw_ok, and through it each field value that is an initializer.
+    /// A local's declaration comes here as well, with _raw_global false.
+    fn transform_variable_decl(self, n: *VariableDecl) -> [*Decl] {
+        var mark = self._raw_ok.size()
+        if self._raw_global(n) {
+            self._raw_chain(n->init, n->type_)
+        }
+
+        var out = ASTWriter<SequenceLowering>::transform_variable_decl(self, n)
+        while self._raw_ok.size() > mark {
+            self._raw_ok.pop()
+        }
+
+        return out
+    }
+
+    /// `v`, a variable declared at file or module scope (a `var`, `const`
+    /// or `static`) outside every function, can start as storage with no
+    /// object in it: its object is built in that storage by a function the
+    /// backend runs as the variable's dynamic initialization, and `v` is a
+    /// reference bound to it. Not an `eval` constant (a compile-time value,
+    /// which no run-time build can make), a `thread` variable (each
+    /// thread's object is made where that thread first reaches it), an
+    /// array (its declarator has no reference form both its `extern` and
+    /// its definition spell), one with an attribute (`@align` and the rest
+    /// describe the object the name declares), nor one whose type names a
+    /// C++ class's member type, which EmitIR spells `auto`.
+    priv fn _raw_global(self, v: *VariableDecl) -> bool {
+        if self._fn != &null || v->init == &null || v->is_poisoned() {
+            return false
+        }
+
+        // a local has no semantic_dc, a closure's in a global's
+        // initializer included: only a file's or module's own variable
+        var *dc? = v->semantic_dc
+        if dc == &null
+            || dc->dc_kind != DeclContextKind::TranslationUnit
+                && dc->dc_kind != DeclContextKind::Module {
+            return false
+        }
+
+        if v->is_thread || v->storage == StorageClass::Eval || v->has_attribute() {
+            return false
+        }
+
+        if v->type_ == &null || unwrap!(v->type_)->canonical == &null {
+            return false
+        }
+
+        var *c? = canon_unqual(unwrap!(v->type_)->canonical)
+        if c == &null || c->kind == TypeKind::FixedArrayType {
+            return false
+        }
+
+        return !names_cxx_member_type(v->type_)
+    }
+
     /// The function being lowered can build a value field by field in a
     /// local's storage: a constant evaluation cannot (it has no placement),
     /// and a constructor's local may be carried in a slot instead.
@@ -2654,9 +2718,9 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         }
 
         if kept.size() > 0 && kept[0] != usize::MAX {
-            // No prvalue runs these fields as written. A local's own
-            // storage can: each field is built in it, in place, in the
-            // order written, and nothing is bound. Not one a
+            // No prvalue runs these fields as written. A local's or a
+            // global's own storage can: each field is built in it, in
+            // place, in the order written, and nothing is bound. Not one a
             // specialization declares otherwise: a field left out is built
             // from the primary's default.
             if spec == &null && self._raw_capable(n) {

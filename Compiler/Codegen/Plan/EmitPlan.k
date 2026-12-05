@@ -125,6 +125,7 @@ import AST::Node::Expressions::{
     SubscriptExpr,
     TypeCastExpr,
     TypeTraitExpr,
+    raw_ordered,
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
@@ -1237,9 +1238,10 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                     self.needs_instance_move = true
                 }
 
-                if cast<Declarations::VariableDecl>(
-                    d,
-                )->dtor_mode != Declarations::LocalDtor::Scope {
+                // a global built field by field takes union storage too
+                // (EmitIR::_global_var); its dtor_mode stays Scope
+                if cast<Declarations::VariableDecl>(d)->dtor_mode != Declarations::LocalDtor::Scope
+                    || raw_ordered(cast<Declarations::VariableDecl>(d)->init) {
                     self.needs_union_local = true
                 }
 

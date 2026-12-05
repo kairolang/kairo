@@ -56,6 +56,11 @@ pub class EmitOptions {
     /// build has undefined behavior, so a wrong assumption stops at its own
     /// line in the build that is debugged.
     pub var check_assume: bool = false
+    /// -fnonnull-safe-pointers: a safe `*T` parameter, returned value and
+    /// field read is handed to the optimizer as non-null, through
+    /// LowerTargets::nonnull_ptr (EmitIR::_nonnull_params / _nonnull_wrap).
+    /// Only sound while no `*T` holds null at run time, so off unless asked.
+    pub var nonnull_ptrs: bool = false
     /// --freestanding: no runtime is linked, so a compiler-inserted check
     /// (an index, a null) traps instead of calling the runtime's crash.
     pub var freestanding: bool = false
@@ -146,6 +151,7 @@ pub class CodegenContext {
             self.opts.wasm          = ctx->ci->target.object_format_kind == ObjectFormat::Wasm
             self.opts.tls_model     = ctx->ci->codegen.tls_model.copy()
             self.opts.check_assume  = ctx->ci->codegen.opt_level == 0
+            self.opts.nonnull_ptrs  = ctx->ci->codegen.nonnull_ptrs()
             self.opts.freestanding  = ctx->ci->lang.freestanding
             var tt = ctx->ci->target.effective_triple.copy()
             self.opts.x32 = tt.starts_with("x86_64") && tt.ends_with("x32")

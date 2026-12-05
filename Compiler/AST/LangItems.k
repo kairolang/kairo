@@ -3357,6 +3357,19 @@ pub class LowerTargets {
         return "__KAIRO_MAY_ALIAS"
     }
 
+    /// `::__kairo_nn(p)`: p, told to the optimizer as non-null
+    /// (-fnonnull-safe-pointers). Optimized, `__builtin_assume(p != nullptr)`;
+    /// unoptimized, a null traps where it is read, as a checked `@assume`
+    /// does (EmitOptions::check_assume).
+    pub static fn nonnull_ptr() -> string {
+        return "__kairo_nn"
+    }
+
+    /// The header guard around nonnull_ptr.
+    pub static fn nonnull_ptr_guard() -> string {
+        return "__KAIRO_NONNULL"
+    }
+
     /// The runtime's crash entry with a message (Lib/rt/crash.h): writes it
     /// and aborts.
     pub static fn rt_crash() -> string {
@@ -4094,6 +4107,26 @@ pub class LowerTargets {
 
     pub static fn union_local_raw_flagged() -> string {
         return "__kairo_urf"
+    }
+
+    /// Storage for a namespace-scope variable whose initializer is built
+    /// field by field: `__kairo_ug<T>`, a union whose constructor runs the
+    /// variable's build thunk on its member and whose destructor ends it,
+    /// so it is built where the variable's definition stands and destroyed
+    /// as any global is; `__k_gs_x`, the storage of variable `x`, which `x`
+    /// (a `T&`) is bound to.
+    pub static fn union_global() -> string {
+        return "__kairo_ug"
+    }
+
+    pub static fn union_global_store(const nm: string) -> string {
+        return "__k_gs_" + nm
+    }
+
+    /// The build thunk's parameter, the object being built: reserved, so
+    /// no name the initializer reads resolves to it.
+    pub static fn union_global_obj() -> string {
+        return "__k_go"
     }
 
     /// What guards one built part of such a value while the rest is still

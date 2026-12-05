@@ -574,7 +574,7 @@ pub class DeclImport {
     /// The definition among `d`'s redeclarations in its own AST, or null.
     /// A template's is its pattern's. Only kinds a second definition in one
     /// C++ translation unit makes a redefinition: tags, functions, variables.
-    priv fn _definition_of(self, d: unsafe *clang::Decl) -> unsafe *clang::Decl {
+    pub static fn definition_of(d: unsafe *clang::Decl) -> unsafe *clang::Decl {
         var unsafe *p  = d
         var unsafe *td = llvm::dyn_cast<clang::TemplateDecl>(d)
         if td != &null {
@@ -625,7 +625,7 @@ pub class DeclImport {
             return
         }
 
-        var unsafe *here         = self._definition_of(d)
+        var unsafe *here         = DeclImport::definition_of(d)
         var unsafe *td           = llvm::dyn_cast<clang::TemplateDecl>(d)
         var unsafe *self_pattern = d
         if td != &null {
@@ -641,7 +641,7 @@ pub class DeclImport {
             return
         }
 
-        var unsafe *there = self._definition_of(od)
+        var unsafe *there = DeclImport::definition_of(od)
         if there == &null {
             return
         }

@@ -1840,6 +1840,8 @@ codegen/nullable/narrowed.k	null.narrowing	null.operators,ptr.kinds
 codegen/nullable/narrowed_cast_else_if_loop.k	null.narrowing	conv.casts,flow.control
 codegen/nullable/narrowed_cast_match.k	null.narrowing	conv.casts,match.patterns
 codegen/nullable/narrowed_operands.k	null.narrowing	ops.builtin,expr.calls
+codegen/nullable/nonnull_safe_ptr_ir.k	cg.options	ptr.kinds,cg.core,null.operators
+codegen/nullable/nonnull_safe_ptr_run.k	cg.options	ptr.kinds,cg.core,null.operators
 codegen/nullable/null_cast_to_nullable.k	null.operators	conv.casts
 codegen/nullable/null_compare.k	null.operators	ptr.kinds,ops.overloading
 codegen/nullable/null_pointer_targets.k	ptr.kinds	null.operators
@@ -3769,6 +3771,7 @@ sema/ffi/header_diag/parse_error_drains.k	cxx.headers	drv.pipeline,parse.recover
 sema/ffi/header_diag/set_failed_log_quiet.k	cxx.headers	drv.info,diag.clang,diag.registry
 sema/ffi/header_typedef_builtin_name.k	mod.import-forms	cxx.headers,cxx.types
 sema/ffi/header_typedef_builtin_name_use.k	mod.import-forms	cxx.headers,cxx.types
+sema/ffi/header_odr_clash.k	cxx.headers	cxx.macro-const,cxx.types
 sema/ffi/header_view_clash.k	cxx.headers	cg.pch,diag.clang
 sema/ffi/hidden_friend_variants.k	cxx.templates	cxx.calls,expr.overloads
 sema/ffi/if_expr_lvalue_ref.k	cxx.calls	cxx.args,expr.control
@@ -4692,3 +4695,9 @@ sema/redecl_merge/kairo-only/cxx-sig-collision-safety-extend.k	resolve.redecl	pt
 sema/redecl_merge/kairo-only/cxx-sig-collision-safety-fn-spec.k	resolve.redecl	ptr.kinds,cxx.types,generics.specialization
 codegen/generics/ptr_kind_instances_run.k	generics.instantiation	ptr.kinds,extend
 codegen/generics/prim_size_twin_extensions_run.k	extend	resolve.redecl,types.primitives
+codegen/sequence/global_raw_order_run.k	lower.sequencing	storage.globals,move.copy,life.init,life.destruction
+codegen/sequence/global_raw_order_import/main.k	lower.sequencing	storage.globals,life.init,life.destruction
+codegen/sequence/global_raw_order_ir.k	lower.sequencing	storage.globals,cg.core
+codegen/sequence/global_raw_order_header.k	lower.sequencing	storage.globals,cxx.view
+codegen/sequence/global_raw_order_kcc.k	lower.sequencing	storage.globals,interop.include-k,tools.kcc
+codegen/sequence/global_raw_order_reject.k	lower.sequencing	storage.globals,move.copy,life.init

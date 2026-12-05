@@ -1547,6 +1547,14 @@ pub fn register_kairo_flags(cmd: *Command) {
         "let the optimizer drop null checks after a dereference (off)",
     )
 
+    // Off until a `*T` can no longer be read before it is given a value:
+    // a null in a safe pointer is then undefined behavior, not a run-time
+    // value a later `p == &null` test sees.
+    cmd->define<FlagKind::Feature>(
+        "nonnull-safe-pointers",
+        "tell the optimizer that a safe pointer (`*T`) is never null: its parameters, its returned values and the values read from its fields; `*T?` and `unsafe *T` are unchanged (off)",
+    )
+
     cmd->define<FlagKind::Feature>(
         "visibility-inlines-hidden",
         "give inline C++ functions hidden visibility",

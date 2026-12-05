@@ -491,25 +491,40 @@ pub class HeaderSetCache {
     ///
     /// Driver thread, after wait_all(). Builds the view when the driver did
     /// not start it (prebuild_codegen_pch); a full build then reuses it.
+    /// True when it reported the view's errors.
     pub fn report_view(self,
                        sets:   [const unsafe *HeaderSet;],
                        engine: *DiagEngine,
-                       sm:     *SourceManager) {
-        if sets.size() < 2 {
-            return
-        }
-
-        for var i: usize = 0; i < sets.size(); ++i {
-            if !sets[i]->ok {
-                return
-            }
+                       sm:     *SourceManager) -> bool {
+        if !HeaderSetCache::comparable(sets) {
+            return false
         }
 
         self.wait_codegen_pch()
         var *p = self.codegen_pch(sets)
-        if !p->ok {
-            p->diag.drain_into(engine, sm)
+        if p->ok {
+            return false
         }
+
+        p->diag.drain_into(engine, sm)
+        return true
+    }
+
+    /// Whether `sets` can clash with each other: two or more, every one
+    /// parsed. One set is its own view, and a set that failed already
+    /// reported its errors.
+    pub static fn comparable(sets: [const unsafe *HeaderSet;]) -> bool {
+        if sets.size() < 2 {
+            return false
+        }
+
+        for var i: usize = 0; i < sets.size(); ++i {
+            if !sets[i]->ok {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// starts codegen_pch(`sets`) on the pool, off the critical

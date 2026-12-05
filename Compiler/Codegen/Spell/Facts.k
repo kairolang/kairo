@@ -64,6 +64,7 @@ import AST::Node::Declarations
 import AST::Node::Expressions::{
     ParenExpr,
     UnaryOperatorExpr,
+    raw_ordered,
 }
 import AST::Node::PrimaryExpressions::{
     BooleanLiteralExpr,
@@ -933,6 +934,22 @@ extend Speller {
         return b
     }
 
+    /// `t` is a safe `*T` the optimizer may be told is never null
+    /// (-fnonnull-safe-pointers): not `unsafe *T`, not `*T?` (a nullable is
+    /// no PointerType), and nothing that depends on a parameter, whose
+    /// instance may be anything.
+    static fn nonnull_pointer(t: *Type?) -> bool {
+        if t == &null
+            || t->canonical == &null
+            || t->is_dependent()
+            || t->is_instantiation_dependent() {
+            return false
+        }
+
+        var *p? = dyn_cast_if_present<PointerType>(canon_unqual(t->canonical))
+        return p != &null && !p->is_unsafe_ptr
+    }
+
     /// The C++ attributes of `@hot_path` / `@cold_path` / `@pure` / `const fn`
     /// and the calling convention, each with a trailing space, or "". The declaration (InterfaceEmitter)
     /// and the definition (EmitIR) both call this, so the two heads agree.
@@ -1086,11 +1103,28 @@ extend Speller {
     /// `T __kairo_ginit_x()`: the thunk that initializes `v` when its
     /// initializer reaches a private member (EmitIR::_global_var); its
     /// definition and the friend line (InterfaceEmitter::_friends) share it.
+    /// A global built field by field (raw_global) has a thunk that builds
+    /// its object in place instead, `void __kairo_ginit_x(T& __k_go)`,
+    /// under the same name, so the friend line covers it too.
     fn ginit_decl(self, v: *Declarations::VariableDecl) -> string {
-        return self.decl(
-            v->type_,
-            LowerTargets::global_init_thunk(self.leaf(v)) + "()",
-        )
+        var th = LowerTargets::global_init_thunk(self.leaf(v))
+        if Speller::raw_global(v) {
+            return "void " + th + "(" + self.decl(
+                v->type_,
+                "&" + LowerTargets::union_global_obj(),
+            ) + ")"
+        }
+
+        return self.decl(v->type_, th + "()")
+    }
+
+    /// The namespace-scope variable `v` is built field by field in the
+    /// order written (SequenceLowering::_raw_global): its object lives in
+    /// storage EmitIR::_global_var defines beside it, and `v` is declared
+    /// as a reference to it, in its `extern` declaration and its
+    /// definition alike (global_var).
+    static fn raw_global(v: *Declarations::VariableDecl?) -> bool {
+        return v != &null && raw_ordered(v->init)
     }
 
     /// A `thread` global whose initializer is a literal of a scalar type.
@@ -1287,6 +1321,12 @@ extend Speller {
 
     fn global_var(self, v: *Declarations::VariableDecl) -> string {
         var nm = self.leaf(v)
+        // `T& x`: a reference to the storage the build fills
+        // (raw_global); `const` qualifies the referee, `T const &x`
+        if Speller::raw_global(v) {
+            nm = "&" + nm
+        }
+
         if Speller::read_only(v) && !Speller::const_type(v) {
             nm = "const " + nm
         }
