@@ -122,6 +122,7 @@ import AST::Node::Declarations::{
     InterfaceDecl,
     ProcedureMacroDecl,
     StructDecl,
+    TransferKind,
     UnionDecl,
     VariableDecl,
 }
@@ -999,6 +1000,28 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         return isa<ClassDecl>(d) || isa<StructDecl>(d) || isa<UnionDecl>(d)
     }
 
+    /// A constructor takes `self`; a free function, a static one or a
+    /// method named otherwise never is one. A function with no record owner
+    /// (an extension member, an imported one) is left to the other rules.
+    priv fn _may_be_transfer_ctor(self, f: *FunctionDecl) -> bool {
+        if !f->is_method() {
+            return false
+        }
+
+        var owner: *Decl? = null
+        if f->semantic_dc != &null {
+            owner = unwrap!(f->semantic_dc)->owner_decl()
+        }
+
+        if !isa_and_present<ClassDecl>(owner)
+            && !isa_and_present<StructDecl>(owner)
+            && !isa_and_present<UnionDecl>(owner) {
+            return true
+        }
+
+        return self._tu.decl_name(f) == self._tu.decl_name(owner)
+    }
+
     priv fn _check_decl_attr(self, d: *Decl, e: *AnnotationEntry) {
         var nm = self._spell(e)
         if self._reserved_or_unknown(e, nm) {
@@ -1049,8 +1072,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
 
         if nm == LangAttrs::transfer_copy() || nm == LangAttrs::transfer_move() {
-            // A constructor takes `self`; a free or static function never is one.
-            if !fnd || !cast<FunctionDecl>(d)->is_method() {
+            if !fnd || !self._may_be_transfer_ctor(cast<FunctionDecl>(d)) {
                 self._misplaced(
                     e,
                     nm,
@@ -1058,6 +1080,13 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                     d->range,
                     "declaration",
                 )
+
+                // The parser stamped FunctionDecl::transfer from the
+                // attribute alone; a refused one must not count as a
+                // transfer constructor (SC057E, the class's category).
+                if fnd {
+                    cast<FunctionDecl>(d)->transfer = TransferKind::NotTransfer
+                }
             }
 
             return

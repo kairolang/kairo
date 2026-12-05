@@ -3366,7 +3366,7 @@ pub class <T: type> CallTyping {
         self.dyn()->ovl.call_callee = outer_callee
         if r.outcome == OvlOutcome::Dependent {
             self._check_forwarded_pack(n, all, args)
-            // A range, list, set or map literal waited for its parameter
+            // A range, list, set, map or tuple literal waited for its parameter
             // (range_literal_shape, list_literal_shape) and the instance
             // picks the callee. Where every candidate has one parameter at
             // its place and that parameter takes it (`sink(args..., 0..3)`
@@ -3377,7 +3377,9 @@ pub class <T: type> CallTyping {
             // `Range<i32>` or `[i32; 2]` reaching a `Range<usize>` or
             // `[usize]` is no conversion at the instance.
             for var i: usize = 0; i < args.size(); ++i {
-                if args[i].lit == LitKind::Range || is_collection_lit(args[i].lit) {
+                if args[i].lit == LitKind::Range
+                    || args[i].lit == LitKind::Tuple
+                    || is_collection_lit(args[i].lit) {
                     var *want? = self._agreed_param_type(
                         all,
                         args,

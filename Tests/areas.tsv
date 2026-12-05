@@ -2260,6 +2260,7 @@ codegen/tuple_literal_elementwise.k	tuples	conv.user,expr.calls
 codegen/tuple_literal_implicit_op_as.k	tuples	conv.user
 codegen/tuples/basic.k	tuples	move.check,iter.for-loops
 codegen/tuples/emit.k	tuples	cg.plan,cxx.view
+codegen/tuples/literal_argument_run.k	tuples	expr.overloads,null.operators
 codegen/typeof/type_position.k	expr.type-queries	parse.types,sema.core
 codegen/union_generic_impl_requires_run.k	iface.conformance	class.unions,requires,generics.instantiation
 codegen/union_impl_generic_bound.k	iface.conformance	class.unions,generics.instantiation
@@ -3167,6 +3168,7 @@ sema/check/eval_operator_fn_reject.k	eval.constants	ops.overloading
 sema/check/export_attr_clash.k	cxx.names	cxx.view,attrs
 sema/check/export_attr_errors.k	attrs	cxx.view
 sema/check/export_attr_refused.k	attrs	cxx.view
+sema/check/move_attr_refused_not_ctor.k	attrs	move.check,move.copy
 sema/check/expr_body_extension_member_type.k	conv.primitive	extend
 sema/check/extend_bounds_at_call.k	iface.conformance	extend
 sema/check/extend_bounds_conforming_call.k	extend	iface.conformance
@@ -3501,6 +3503,7 @@ sema/eval/value_generic_errors.k	eval.constants	generics.instantiation,arrays
 sema/eval/value_generic_loop.k	iter.for-loops	arrays,eval.constants,conv.primitive,sema.unsupported
 sema/eval/value_generic_loop_computed_extent.k	iter.for-loops	arrays,eval.constants,sema.unsupported
 sema/expr_typer/aggregate_holes.k	iter.for-loops	tuples,expr.literals,lib.slice
+sema/expr_typer/array_as_vector_refused.k	conv.casts	arrays,lib.vector,lib.slice
 sema/expr_typer/arrays_are_not_values.k	arrays	expr.calls,params.passing
 sema/expr_typer/bound_call_result.k	iface.conformance	expr.calls,resolve.members
 sema/expr_typer/bound_call_result_err.k	iface.conformance	expr.calls,conv.primitive,diag.rendering
@@ -4242,10 +4245,10 @@ sema/move_check/yield_const_element_move_only.k	move.copy	generators,lib.vector,
 sema/move_check/yield_const_move_only.k	move.copy	generators,sema.const,diag.clang
 sema/nullable/access_errors.k	null.narrowing	null.operators,resolve.members,expr.calls
 sema/nullable/alias.k	null.narrowing	ptr.kinds,closures
+sema/nullable/assign_refused_sets_state.k	null.narrowing	conv.primitive,lib.slice,stmt.bindings
 sema/nullable/capture_deref.k	null.narrowing	closures,ptr.kinds
 sema/nullable/cast_to_inner_note_unwrap.k	conv.casts	null.operators,diag.rendering
 sema/nullable/coalesce_types.k	null.operators	ops.builtin,conv.primitive
-sema/nullable/dependent_assign_maybe.k	null.narrowing	generics.unbounded,stmt.bindings
 sema/nullable/extension_operator_ambiguous.k	extend	null.operators,expr.overloads,diag.registry,diag.rendering
 sema/nullable/extension_operator_refused.k	extend	null.operators,diag.registry
 sema/nullable/finally_body_write_after.k	null.narrowing	finally
@@ -4526,6 +4529,7 @@ sema/types/spec_without_primary_once_accept.k	generics.specialization	-
 sema/types/specialization_in_wrappers.k	generics.specialization	ffi.declarations,eval.constants
 sema/types/static_const_binding.k	sema.const	stmt.bindings
 sema/types/thread_binding.k	storage.globals	null.narrowing,resolve.members,stmt.bindings
+sema/types/tuple_literal_argument.k	tuples	expr.overloads,null.operators
 sema/types/tuple_literal_elementwise_rejected.k	tuples	conv.primitive,expr.overloads
 sema/types/type_cycle_array_tuple.k	types.cycles	arrays,tuples
 sema/types/type_cycle_base.k	types.cycles	class.virtual

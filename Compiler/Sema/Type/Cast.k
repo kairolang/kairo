@@ -23,8 +23,9 @@
 ///       5. static ladder: lattice I/W (lint) / E / U / X -> plain enum <->
 ///          exact underlying -> `op as` on the source -> one-param ctor on
 ///          the target -> error.  `op as` beats ctor. A slice to a vector
-///          is refused before the ctor rung (SC027E, fix-it
-///          `[T]::from_slice(s)`): the copy is a call, not a cast.
+///          that is not the slice's own `op as`, and an array to any
+///          vector, are refused before the ctor rung (SC027E; an array's
+///          fix-it is `a.to_vec()`): that copy is a call, not a cast.
 ///
 ///     Integer -> Kairo enum needs EXACTLY the enum's underlying type (the
 ///     `derives` type, `u32` when defaulted); anything else is SC127E with a
@@ -109,14 +110,17 @@ import AST::Node::Expressions::{
     BinaryOperatorExpr,
     CastMode,
     IfExpr,
+    ParenExpr,
     TypeCastExpr,
     UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
     BooleanLiteralExpr,
+    ChainExpr,
     CharacterLiteralExpr,
     FloatingLiteralExpr,
     IntegerLiteralExpr,
+    NamedIdentExpr,
     NullLiteralExpr,
 }
 import AST::Node::Types::{
@@ -920,9 +924,12 @@ pub class <T: type> CastTyping {
         // 5c'. A slice reaches a vector only through its own `op as` (5c),
         //      `[T;] as [T]`. Anything else that gets here is an error:
         //      Vector's range constructor would otherwise take it on the next
-        //      rung, with no Copyable check and no `op as` to lower.
+        //      rung, with no Copyable check and no `op as` to lower. An array
+        //      has no conversion to a vector at all (collections.mdx), and
+        //      the same constructor would leave it to the backend.
         var unsafe *vec_target = self.dyn()->tu.strip_nullable(target)
-        if self.dyn()->tu.is_slice(src) && self.dyn()->tu.is_vector_like(vec_target) {
+        if (self.dyn()->tu.is_slice(src) || self.dyn()->tu.element_of(src) != &null)
+            && self.dyn()->tu.is_vector_like(vec_target) {
             return self._slice_to_vector(n, unwrap!(src), vec_target)
         }
 
@@ -1283,10 +1290,12 @@ pub class <T: type> CastTyping {
         return &null
     }
 
-    /// A slice cast to a vector that its `op as` (5c) did not take: SC027E.
-    /// `target` is the vector, nullable stripped, spelled as written unless
-    /// the written type is the nullable. A vector of other elements names
-    /// the one the slice does convert to. Always null.
+    /// A slice cast to a vector that its `op as` (5c) did not take, or an
+    /// array cast to a vector: SC027E. `target` is the vector, nullable
+    /// stripped, spelled as written unless the written type is the nullable.
+    /// A slice to a vector of other elements names the one the slice does
+    /// convert to; an array to a vector of its own elements gets the
+    /// owning copy, `to_vec()`, as the fix-it. Always null.
     priv fn _slice_to_vector(self, n: *TypeCastExpr, src: *Type, target: *Type?) -> *Type? {
         var vec = self.dyn()->tu.str(target)
         if n->target != &null
@@ -1298,6 +1307,37 @@ pub class <T: type> CastTyping {
         var unsafe *se = self.dyn()->tu.container_elem(src)
         var unsafe *te = self.dyn()->tu.container_elem(target)
         var same = se != &null && te != &null && canon_unqual(se) == canon_unqual(te)
+        if self.dyn()->tu.element_of(src) != &null {
+            var b = self.dyn()->sc->diag->report(
+                DiagID::SC027E,
+                n->range.start,
+                f"no conversion from '{self._src_name(n->null_lift, n->operand, src)}' to '{vec}': an array does not convert to a vector",
+            )
+
+            b.first(n->range)
+            // the edit names the array's own members (`a.m()` is `a[0..].m()`),
+            // so it only fits where the vector holds the array's elements and
+            // the cast is the whole value (not a nullable target)
+            if same && !n->null_lift && canon_unqual(n->target->canonical) == canon_unqual(target) {
+                var arr = self.dyn()->sc->ctx->get_spelling(n->operand->range)
+                if !isa<NamedIdentExpr>(n->operand)
+                    && !isa<ChainExpr>(n->operand)
+                    && !isa<ParenExpr>(n->operand) {
+                    arr = f"({arr})"
+                }
+
+                b.fix(
+                    n->range,
+                    f"{arr}.to_vec()",
+                    "copy the elements into a new vector",
+                )
+            }
+
+            b.emit()
+            n->poison()
+            return &null
+        }
+
         if !same && se != &null {
             var b = self.dyn()->sc->diag->report(
                 DiagID::SC027E,

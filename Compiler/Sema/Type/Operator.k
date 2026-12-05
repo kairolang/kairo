@@ -4557,22 +4557,28 @@ pub class <T: type> OperatorTyping {
             // propagate refuses an untyped callable.
             self.dyn()->callable_for_target(n->rhs, lt)
             var typed = !self.dyn()->propagate(n, n->rhs)
-            if typed && self.dyn()->reject_slice_literal(n->rhs, "assigned to a slice", lt) {
+            var ok    = typed
+            if ok && self.dyn()->reject_slice_literal(n->rhs, "assigned to a slice", lt) {
                 self.dyn()->poison_only(n)
-                typed = false
+                ok = false
             }
 
-            if typed && !self.dyn()->check_convertible(n->rhs, lt) {
+            if ok && !self.dyn()->check_convertible(n->rhs, lt) {
                 self.dyn()->poison_only(n)
-                typed = false
+                ok = false
             }
 
             // The value SETS the place's state (Compiler/Spec/Nullables.md#definitions-and-conditions),
-            // refused or dependent too, so no earlier `= null` outlives the write.
+            // a refused one too, so no earlier `= null` outlives the write.
             // only after check_convertible: it reads the right side, and the
-            // write kills facts that read may need (`o = o.inner`)
-            self.dyn()->flow.assign(n->lhs, n->rhs, n->range)
-            if !typed {
+            // write kills facts that read may need (`o = o.inner`).
+            // a right side only the instance types is not tracked: the place
+            // keeps its state, `: type` bodies narrow through such writes
+            if typed {
+                self.dyn()->flow.assign(n->lhs, n->rhs, n->range)
+            }
+
+            if !ok {
                 return &null
             }
 

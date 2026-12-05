@@ -361,7 +361,8 @@ pub class <T: type> LiteralTyping {
 
     /// `e` has no type of its own: whatever it is typed against decides it.
     /// The shapes arg_info defers to selection: an untyped scalar literal
-    /// (`1`, `-1`, `2.5`, `null`, `&null`), a list literal, or `.V`. Until
+    /// (`1`, `-1`, `2.5`, `null`, `&null`), a list literal, `.V`, or a
+    /// tuple literal with an element that is one of these. Until
     /// something gives one an expected type, its type is a default (`i32`,
     /// `f64`, `[i32; N]`) or an error (SC123E).
     /// OperatorTyping reads it to type the OTHER operand first. Pure: unlike
@@ -381,6 +382,21 @@ pub class <T: type> LiteralTyping {
             return l->type_ == &null && !l->is_poisoned()
         }
 
+        if isa_and_present<TupleLiteralExpr>(e) {
+            var *t = cast_present<TupleLiteralExpr>(e)
+            if t->type_ != &null || t->is_poisoned() {
+                return false
+            }
+
+            for var i: usize = 0; i < t->elements.size(); ++i {
+                if self.is_context_typed(t->elements[i]) {
+                    return true
+                }
+            }
+
+            return false
+        }
+
         var a = ArgInfo()
         return self.dyn()->dotted_variant_shape(unwrap!(e), &a)
     }
@@ -389,6 +405,9 @@ pub class <T: type> LiteralTyping {
     /// typed after selection, as an untyped scalar literal is (§5): it takes
     /// the parameter's type, and its elements the parameter's element (key,
     /// value) types. A map's shapes are its entries' key and value in turn.
+    /// So is a tuple literal with an element that waits (is_context_typed):
+    /// typed alone, `(null, 2)` has no type for its `null` and `(1, 2)` is a
+    /// `(i32, i32)` that no `(u8, u8)` takes.
     /// Kept out of literal_shape because is_untyped_literal feeds operand
     /// unification, which a collection has no part in.
     ///
@@ -419,6 +438,19 @@ pub class <T: type> LiteralTyping {
                 var *en = m->entries.get(i)
                 elems.push(en->key)
                 elems.push(en->value)
+            }
+        } else if isa_and_present<TupleLiteralExpr>(e) {
+            // Every element typed has a type of its own and the literal
+            // converts after selection (tuple_literal_fits); asked first so
+            // no element is typed here before its parameter is known.
+            if !self.is_context_typed(unwrap!(e)) {
+                return false
+            }
+
+            var *t = cast_present<TupleLiteralExpr>(e)
+            a->lit = LitKind::Tuple
+            for var i: usize = 0; i < t->elements.size(); ++i {
+                elems.push(t->elements[i])
             }
         } else {
             return false

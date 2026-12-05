@@ -194,6 +194,10 @@ pub enum LitKind derives u8 {
     /// `{k: v}`: ranked by shape through ArgInfo::elems, which hold each
     /// entry's key and value in turn.
     Map,
+    /// `(a, b)` with an element that waits for its type (`null`, `1`,
+    /// `[..]`): ranked element by element through ArgInfo::elems against
+    /// the parameter's tuple, as the literal converts once it has one.
+    Tuple,
 }
 
 /// `k` is a collection literal's shape (list, set or map): its elements are
@@ -307,7 +311,8 @@ pub class ListShape {
     }
 
     /// An untyped literal element as the ArgInfo its own literal would get,
-    /// for the rankers and defaults that take one.
+    /// for the rankers and defaults that take one; a nested list, range or
+    /// tuple names its own elements.
     fn literal_arg(const self) -> ArgInfo {
         var a = ArgInfo()
         a.lit      = self.lit
@@ -318,6 +323,8 @@ pub class ListShape {
         a.lit_neg  = self.lit_neg
         a.lit_name = self.lit_name.copy()
         a.lit_text = self.lit_text.copy()
+        a.elems_lo = self.kids_lo
+        a.elems_n  = self.kids_n
         return a
     }
 }
@@ -4585,6 +4592,8 @@ pub class OverloadResolution {
                 return self._rank_list(a, pt, cxx)
             } case LitKind::Range {
                 return self._rank_range(a, pt, cxx)
+            } case LitKind::Tuple {
+                return self._rank_tuple(a, pt, cxx)
             } case LitKind::Variant {
                 // `.V` TAKES the parameter's enum when it has a variant of
                 // that name (§5, as a literal takes its type); it converts to
@@ -4732,6 +4741,37 @@ pub class OverloadResolution {
         return worst
     }
 
+    /// A tuple literal that waited for its parameter (list_literal_shape)
+    /// takes the parameter's tuple of its arity, element by element, as a
+    /// typed one converts (Conversion::tuple_literal_fits): Exact when every
+    /// element is, else Converted.
+    priv fn _rank_tuple(self, a: *ArgInfo, pt: *Type?, cxx: bool) -> ImplicitRank {
+        var *tt? = unwrap!(self.conv)->tuple_literal_target(pt, a->elems_n)
+        if tt == &null {
+            return ImplicitRank::None
+        }
+
+        var elems = self.tu.tuple_elems(tt)
+        var worst = ImplicitRank::Exact
+        for var i: usize = 0; i < a->elems_n; ++i {
+            var r = self._rank_elem(
+                &self.list_shapes[a->elems_lo + i],
+                elems[i],
+                cxx,
+            )
+
+            if r == ImplicitRank::None {
+                return ImplicitRank::None
+            }
+
+            if r == ImplicitRank::Converted {
+                worst = ImplicitRank::Converted
+            }
+        }
+
+        return worst
+    }
+
     /// The lang record a range literal of form `form` builds.
     priv fn _range_record(self, form: u32) -> WellKnownType {
         if (form & RANGE_HAS_END) == 0 {
@@ -4796,27 +4836,10 @@ pub class OverloadResolution {
         return self.tu.lang_record(self._range_record(a->lit_bits), &ra)
     }
 
-    /// One element against the container's element type. A nested list is
-    /// ranked through its own range; everything else is its literal shape or
-    /// its type. `cxx`: the candidate is imported (_rank_float_fit).
+    /// One element against the container's element type: its literal shape
+    /// (a nested list, range or tuple through its own elements) or its type.
+    /// `cxx`: the candidate is imported (_rank_float_fit).
     priv fn _rank_elem(self, el: *ListShape, elem: *Type, cxx: bool) -> ImplicitRank {
-        if is_collection_lit(el->lit) {
-            var sub = ArgInfo()
-            sub.lit      = el->lit
-            sub.elems_lo = el->kids_lo
-            sub.elems_n  = el->kids_n
-            return self._rank_list(&sub, elem, cxx)
-        }
-
-        if el->lit == LitKind::Range {
-            var sub = ArgInfo()
-            sub.lit      = LitKind::Range
-            sub.lit_bits = el->lit_bits
-            sub.elems_lo = el->kids_lo
-            sub.elems_n  = el->kids_n
-            return self._rank_range(&sub, elem, cxx)
-        }
-
         if el->lit != LitKind::None {
             var sub = el->literal_arg()
             return self._rank_literal(&sub, elem, cxx)
@@ -4903,6 +4926,8 @@ pub class OverloadResolution {
                 return self._list_default(a->lit, a->elems_lo, a->elems_n, pt)
             } case LitKind::Range {
                 return self._range_default(a)
+            } case LitKind::Tuple {
+                return self._tuple_default(a, pt)
             }
 
             // `.V` has no type of its own to deduce a `T` from.
@@ -4912,6 +4937,47 @@ pub class OverloadResolution {
                 return &null
             }
         }
+    }
+
+    /// One element shape's own type: a literal's default (at `want`, the
+    /// element type its parameter asks for, when known), else its type.
+    priv fn _shape_default(self, el: *ListShape, want: *Type?) -> *Type? {
+        if el->lit != LitKind::None {
+            var sub = el->literal_arg()
+            return self._literal_default(&sub, want)
+        }
+
+        return el->ty
+    }
+
+    /// The tuple a waiting tuple literal is where its parameter is
+    /// dependent: each element's own default, at that element of `pt` when
+    /// `pt` is a tuple of its arity. Null when an element has none (`null`):
+    /// nothing deduces from it.
+    priv fn _tuple_default(self, a: *ArgInfo, pt: *Type?) -> *Type? {
+        var *tt?           = unwrap!(self.conv)->tuple_literal_target(pt, a->elems_n)
+        var elems: [*Type]
+        for var i: usize = 0; i < a->elems_n; ++i {
+            var want: *Type? = null
+            if tt != &null {
+                want = self.tu.tuple_elems(tt)[i]
+            }
+
+            var *t? = self._shape_default(
+                &self.list_shapes[a->elems_lo + i],
+                want,
+            )
+
+            // an element is a value, as type_tuple_literal has it
+            var *v? = if (t != &null) => (canon_unqual(self.tu.as_value(t))) else => &null
+            if v == &null {
+                return &null
+            }
+
+            elems.push(v)
+        }
+
+        return self.tu.tuple_of(&elems)
     }
 
     /// The type a list, set or map literal (`kind`) takes when its
@@ -4933,26 +4999,9 @@ pub class OverloadResolution {
         e.push(null)
         e.push(null)
         for var i: usize = 0; i < n; ++i {
-            var slot:  usize  = if (kind == LitKind::Map) => (i % 2) else => 0
-            var *want?        = if (slot == 1) => (vpt) else => ept
-            var *el           = &self.list_shapes[lo + i]
-            var t:     *Type? = null
-            if is_collection_lit(el->lit) {
-                t = self._list_default(el->lit, el->kids_lo, el->kids_n, want)
-            } else if el->lit == LitKind::Range {
-                var sub = ArgInfo()
-                sub.lit      = LitKind::Range
-                sub.lit_bits = el->lit_bits
-                sub.elems_lo = el->kids_lo
-                sub.elems_n  = el->kids_n
-                t            = self._range_default(&sub)
-            } else if el->lit != LitKind::None {
-                var sub = el->literal_arg()
-                t = self._literal_default(&sub, want)
-            } else {
-                t = el->ty
-            }
-
+            var slot:  usize = if (kind == LitKind::Map) => (i % 2) else => 0
+            var *want?       = if (slot == 1) => (vpt) else => ept
+            var *t? = self._shape_default(&self.list_shapes[lo + i], want)
             if t == &null {
                 return &null
             }
