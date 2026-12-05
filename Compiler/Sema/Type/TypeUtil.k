@@ -1699,6 +1699,31 @@ pub class TypeUtil {
         return gp != &null && unwrap!(gp)->kind_bound == Declarations::GenericParamKindBound::Duck
     }
 
+    /// The declaration of `to` when it is a parameter whose body is checked
+    /// against its bounds (op_checked_param) and `from` is a
+    /// concrete type, else null. No bound converts a value into its
+    /// parameter: a constructor requirement is a call, `T(x)`, never an
+    /// implicit conversion, exactly as a class's constructor is. So `return
+    /// b` with `b: i32` in `fn <A> f(b: i32) -> A` is refused at the
+    /// definition instead of failing in the backend for the instances where
+    /// `A` is not `i32`. A `: type` parameter is not checked, and its
+    /// instances still decide; `T` from `T`, `*T` or `T?` is not concrete
+    /// and keeps its own rules. A C++ template's parameter is clang's to
+    /// deduce and never a checked one.
+    fn concrete_into_param(self, from: *Type?, to: *Type?) -> *Decl? {
+        var *v? = self.as_value(from)
+        if v == &null || to == &null || v->is_dependent() || v->is_instantiation_dependent() {
+            return &null
+        }
+
+        var *gp? = self.op_checked_param(to)
+        if gp == &null || decl_is_imported(gp->owner) {
+            return &null
+        }
+
+        return gp
+    }
+
     /// checked_param, for any dependent head a body may use only through
     /// its bounds (Compiler/Spec/Generics.md#decisions): a checked parameter's declaration, or an
     /// associated type's requirement. An associated type is always checked:

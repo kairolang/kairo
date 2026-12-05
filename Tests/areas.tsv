@@ -3382,6 +3382,7 @@ sema/check/layout_declared_misuse.k	attrs	layout.records,diag.rendering
 sema/check/lifecycle_facts.k	life.special-members	move.copy,move.check
 sema/check/lifecycle_instance_move.k	move.check	generics.instantiation,move.copy
 sema/check/lifecycle_instance_rules.k	life.special-members	generics.instantiation,class.virtual
+sema/check/literal_into_checked_param.k	iface.conformance	generics.unbounded,expr.literals,expr.overloads
 sema/check/local_decl_outer_generic.k	sema.unsupported	generics.instantiation
 sema/check/local_fn_captures.k	closures	class.out-of-line
 sema/check/loop_exit_in_expr_arm.k	flow.control	expr.control
@@ -3663,6 +3664,10 @@ sema/expr_typer/casts.k	conv.casts	conv.primitive,ptr.kinds
 sema/expr_typer/chains.k	resolve.members	expr.calls
 sema/expr_typer/checked_downcast_errors.k	conv.casts	class.virtual
 sema/expr_typer/closure_errored_return_poisoned.k	closures	sema.core,expr.calls
+sema/expr_typer/concrete_into_param.k	iface.conformance	generics.unbounded,expr.calls
+sema/expr_typer/concrete_into_param_ok.k	iface.conformance	generics.unbounded,expr.calls
+sema/expr_typer/concrete_into_param_receiver.k	iface.conformance	generics.unbounded,expr.calls
+sema/expr_typer/concrete_into_param_typeof_branch.k	iface.conformance	generics.unbounded,expr.calls
 sema/expr_typer/const_self_field.k	sema.const	class.virtual
 sema/expr_typer/control.k	expr.control	sema.core,expr.literals
 sema/expr_typer/copy_ctor_value_initializer.k	life.special-members	expr.calls,sema.core

@@ -703,6 +703,61 @@ pub class <T: type> CallTyping {
         return false
     }
 
+    /// A concrete argument where the parameter, substituted, is still a
+    /// checked parameter of the body being typed (`h<A>(b)` with `b: i32`,
+    /// `self.put(0)` in a generic class, `add(u, 2)` with T := U): no
+    /// instance decides it, and it is refused as a return or an initializer
+    /// would be (TypeUtil::concrete_into_param). `rpt` is the slot the
+    /// receiver's own arguments bind (_receiver_slot): resolution deduces
+    /// a dependent receiver's record parameters from the arguments, so
+    /// `self.put(5)` in `class <T> Cell` reaches here with `pt` i32 and
+    /// only `rpt` says T. True after checking.
+    priv fn _check_concrete_into_param(self, a: *ArgInfo, pt: *Type?, rpt: *Type?) -> bool {
+        if a->marked || a->expr == &null || unwrap!(a->expr)->type_ == &null {
+            return false
+        }
+
+        var *from? = unwrap!(a->expr)->type_
+        var *to?   = pt
+        if self.dyn()->tu.concrete_into_param(from, to) == &null {
+            if self.dyn()->tu.concrete_into_param(from, rpt) == &null {
+                return false
+            }
+
+            to = rpt
+        }
+
+        self.dyn()->check_convertible(a->expr, to)
+        return true
+    }
+
+    /// `p`'s declared type read at the receiver's own arguments, or null
+    /// with no bound receiver. With `keep_unbound` a parameter the receiver
+    /// does not bind (`f`'s own, an interface's reached through a bound)
+    /// stays as declared; without it the result is null, so a type
+    /// returned then is one the receiver decided.
+    priv fn _receiver_slot(self,
+                           f:            *FunctionDecl,
+                           r:            *OvlResult,
+                           p:            *ParamDecl,
+                           keep_unbound: bool) -> *Type? {
+        if r->receiver == &null || !r->receiver_bound || p->type_ == &null {
+            return &null
+        }
+
+        var rs = Substitution(self.dyn()->sc)
+        rs.keep_unbound = keep_unbound
+        rs.bind_from_record(canon_unqual(r->receiver))
+        // A member of a generic extension (`extend <U> Bag<U>`) is typed
+        // over the extension's parameters.
+        rs.bind_extension_of(
+            unsafe (f as *Decl),
+            dyn_cast_if_present<RecordType>(canon_unqual(r->receiver)),
+        )
+
+        return rs.substitute(unwrap!(p->type_)->canonical)
+    }
+
     /// `i` is in `xs`.
     priv fn _listed(self, xs: *[usize], i: usize) -> bool {
         for var k: usize = 0; k < xs->size(); ++k {
@@ -1037,6 +1092,12 @@ pub class <T: type> CallTyping {
                 self.dyn()->push_null_target(unwrap!(a->expr), p->type_, p)
                 self.dyn()->type_of(a->expr, et)
                 self.dyn()->pop_null_target()
+                self._check_concrete_into_param(
+                    a,
+                    pt,
+                    self._receiver_slot(f, r, p, false),
+                )
+
                 continue
             }
 
@@ -1058,6 +1119,17 @@ pub class <T: type> CallTyping {
                 }
             }
 
+            // Before the dependent test: on a dependent receiver `pt` may
+            // be the concrete type resolution deduced, and only the
+            // receiver's slot is the checked parameter.
+            if self._check_concrete_into_param(
+                a,
+                pt,
+                self._receiver_slot(f, r, p, false),
+            ) {
+                continue
+            }
+
             // Either side dependent, only reachable through a dependent
             // constructor call, is the instance's question, as it is for
             // an initializer field. One case is decided here: a `T?` place
@@ -1072,23 +1144,9 @@ pub class <T: type> CallTyping {
                     // parameters were deduced from the arguments, and
                     // `put(v: T)` given a `U?` reads back as `U?`.
                     var *want? = pt
-                    if r->receiver != &null && r->receiver_bound {
-                        var rs = Substitution(self.dyn()->sc)
-                        rs.keep_unbound = true
-                        rs.bind_from_record(canon_unqual(r->receiver))
-                        // A member of a generic extension (`extend <U> Bag<U>`)
-                        // is typed over the extension's parameters.
-                        rs.bind_extension_of(
-                            unsafe (f as *Decl),
-                            dyn_cast_if_present<RecordType>(
-                                canon_unqual(r->receiver),
-                            ),
-                        )
-
-                        var *w? = rs.substitute(unwrap!(p->type_)->canonical)
-                        if w != &null {
-                            want = w
-                        }
+                    var *w?    = self._receiver_slot(f, r, p, true)
+                    if w != &null {
+                        want = w
                     }
 
                     var unsafe *din = self.dyn()->flow.narrowed_type(

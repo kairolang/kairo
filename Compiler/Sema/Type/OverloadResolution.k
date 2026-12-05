@@ -4606,6 +4606,23 @@ pub class OverloadResolution {
                 }
 
                 var ur = c->ded.unify(pt, def, true)
+                // `add(u, 2)` in `fn <U> g(u: U)`: u deduced T := U, a checked
+                // parameter of the body being typed, and no literal takes one
+                // (TypeUtil::concrete_into_param). Kept viable below every
+                // other candidate, so an overload that takes the literal still
+                // wins, and a lone one is chosen for CallTyping to refuse the
+                // literal at U (SC028E, note at U) instead of "no matching
+                // overload" naming T.
+                if ur == ImplicitRank::None && !cxx {
+                    var *sp? = c->ded.substitute(pt)
+                    if sp != &null
+                        && canon_unqual(sp) != canon_unqual(pt)
+                        && self.tu.concrete_into_param(def, sp) != &null {
+                        c->rank = CAND_USER_CONV
+                        return ImplicitRank::Converted
+                    }
+                }
+
                 // A literal is a prvalue: it binds a deduced `T&&` as its
                 // referee matched.
                 if ur != ImplicitRank::None && isa_and_present<CXXRValueRefType>(canon_unqual(pt)) {

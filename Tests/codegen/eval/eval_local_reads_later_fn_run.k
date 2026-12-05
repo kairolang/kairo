@@ -32,7 +32,7 @@ eval fn five() -> i64 {
     return 5
 }
 
-eval fn <T> seven() -> T {
+eval fn <T> seven() -> i64 {
     return 7
 }
 

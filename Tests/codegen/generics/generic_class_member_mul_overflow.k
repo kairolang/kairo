@@ -5,7 +5,7 @@
 
 class <T> C {
     fn m(self, a: T, b: T) -> bool {
-        var r: T = 0
+        var r: T = a
         return __builtin_mul_overflow<T>(a, b, &r)
     }
 }

@@ -2539,19 +2539,27 @@ pub class ExprTyper
         self.eval_conds.pop()
     }
 
+    /// The innermost enclosing `eval if` condition that tests `g`, else null.
+    fn enclosing_eval_cond(self, g: *GenericParamDecl) -> *Expr? {
+        var i: usize = self.eval_conds.size()
+        while i > 0 {
+            i -= 1
+            if eval_cond_tests_param(self.eval_conds[i], g) {
+                return self.eval_conds[i]
+            }
+        }
+
+        return &null
+    }
+
     /// The R051N notes of an R051E on `gp`, a parameter with no bound, for
     /// a use typed here: note_no_bound, with the innermost enclosing `eval
     /// if` that tests `gp`.
     fn no_bound_note(self, b: *DiagBuilder, gp: *Decl) {
         var at: *Expr? = &null
         var *g?        = dyn_cast<GenericParamDecl>(gp)
-        var i:  usize  = self.eval_conds.size()
-        while g != &null && i > 0 {
-            i -= 1
-            if eval_cond_tests_param(self.eval_conds[i], unwrap!(g)) {
-                at = self.eval_conds[i]
-                break
-            }
+        if g != &null {
+            at = self.enclosing_eval_cond(unwrap!(g))
         }
 
         note_no_bound(self.sc, b, gp, at, "")
@@ -2990,9 +2998,23 @@ pub class ExprTyper
         // are one type when they are spelled alike or a `requires
         // __builtin_is_same` of the declaration equates them; otherwise no
         // instance decides the conversion, and it is judged below as any
-        // other. Every other dependent target is C++'s to judge per instance.
+        // other. A concrete value into a checked parameter is judged below
+        // too (concrete_into_param). Every other dependent target is C++'s
+        // to judge per instance.
         var rigid = self.conv.is_rigid(to) && self.conv.is_rigid(self.tu.as_value(from))
-        if to->is_dependent() && !rigid {
+        var *into? = self.tu.concrete_into_param(from, to)
+        // Inside an `eval if typeof T == X` branch T is decided per instance
+        // and the branch's diagnostics are dropped: a value of X into T is
+        // the instance's to judge, and a poison here would reach codegen
+        // unreported.
+        if into != &null {
+            var *ig? = dyn_cast<GenericParamDecl>(unwrap!(into))
+            if ig != &null && self.enclosing_eval_cond(unwrap!(ig)) != &null {
+                into = &null
+            }
+        }
+
+        if to->is_dependent() && !rigid && into == &null {
             // `return t` from a `T?` into a `T` in a generic body: the same
             // read of the value as below, decidable before instantiation.
             var *din? = self.flow.narrowed_type(from)
@@ -3191,11 +3213,31 @@ pub class ExprTyper
             }
         }
 
-        self.sc->diag->report(
+        if into != &null {
+            var pname = self.tu.decl_name(unwrap!(into))
+            hint = f"; no bound of '{pname}' converts a value to it, construct it with '{pname}(...)' through a bound's constructor requirement"
+        }
+
+        var b = self.sc->diag->report(
             DiagID::SC028E,
             e->range.start,
             f"cannot convert '{self.tu.str_apart(from, to)}' to '{self.tu.str_apart(to, from)}'{hint}",
-        ).first(e->range)->emit()
+        )
+
+        b.first(e->range)
+        if into != &null {
+            if Substitution(self.sc).bound_scopes(unwrap!(to)).size() > 0 {
+                var pname = self.tu.decl_name(unwrap!(into))
+                b.note(
+                    unwrap!(into)->range.start,
+                    f"'{pname}' is declared here; its bounds are all the body knows of it",
+                )->child_first(unwrap!(into)->range)
+            } else {
+                self.no_bound_note(&b, unwrap!(into))
+            }
+        }
+
+        b.emit()
         e->poison()
         return false
     }
