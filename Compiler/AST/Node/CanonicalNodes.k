@@ -1180,6 +1180,33 @@ pub fn builtin_for_cxx(const cxx: string) -> BuiltinKind {
     return BuiltinKind::COUNT
 }
 
+/// The Kairo integer of `bits` bits and that signedness, or COUNT for a
+/// width Kairo has no integer for. A C integer type maps by width alone:
+/// `long` and `long long` are both i64 where both are 64 bits.
+pub fn builtin_int_of(bits: u64, is_signed: bool) -> BuiltinKind {
+    if bits == 8 {
+        return if (is_signed) => (BuiltinKind::I8) else => BuiltinKind::U8
+    }
+
+    if bits == 16 {
+        return if (is_signed) => (BuiltinKind::I16) else => BuiltinKind::U16
+    }
+
+    if bits == 32 {
+        return if (is_signed) => (BuiltinKind::I32) else => BuiltinKind::U32
+    }
+
+    if bits == 64 {
+        return if (is_signed) => (BuiltinKind::I64) else => BuiltinKind::U64
+    }
+
+    if bits == 128 {
+        return if (is_signed) => (BuiltinKind::I128) else => BuiltinKind::U128
+    }
+
+    return BuiltinKind::COUNT
+}
+
 /// Map a type-position token kind to its builtin, or COUNT when the
 /// token does not name one.
 ///

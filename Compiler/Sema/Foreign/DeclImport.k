@@ -78,7 +78,6 @@ ffi "c++" import "clang/AST/Expr.h"
 ffi "c++" import "clang/AST/RecordLayout.h"
 ffi "c++" import "clang/Basic/OperatorKinds.h"
 ffi "c++" import "clang/Basic/SourceManager.h"
-ffi "c++" import "clang/Lex/Lexer.h"
 ffi "c++" import "clang/Sema/Initialization.h"
 ffi "c++" import "clang/Sema/Sema.h"
 ffi "c++" import "vector"
@@ -290,46 +289,13 @@ pub class DeclImport {
     }
 
     fn name_range_of(self, d: unsafe *const clang::NamedDecl) -> SourceRange {
-        var b  = self.csm->getDecomposedExpansionLoc(d->getLocation())
-        var kb = self._set->kfid_for(b.first)
-        if kb == 0 {
-            return SourceRange::invalid()
-        }
-
-        var n   = d->getNameAsString()
-        var len = n.size()
-        // The printed name is not always what is spelled at the location.
-        // `using BaseT::BaseT;` (DenseSet.h's last line) names the base's
-        // CONSTRUCTOR, printed as the whole specialization: 212 bytes at an
-        // offset 66 bytes from EOF, and get_range ICEd past the segment. When
-        // the bytes there are not the name, the range is the one token clang
-        // lexes there instead; either way it never leaves the file.
-        var buf          = self.csm->getBufferData(b.first)
-        var off          = (b.second as usize)
-        var avail: usize = 0
-        if off < buf.size() {
-            avail = buf.size() - off
-        }
-
-        var spelled = len > 0 && len <= avail && buf.substr(off, len) == kairo::sref(n)
-        if !spelled {
-            var loc = self.csm->getComposedLoc(b.first, b.second)
-            len = (clang::Lexer::MeasureTokenLength(
-                loc,
-                *self.csm,
-                self.cctx->getLangOpts(),
-            ) as usize)
-        }
-
-        if len > avail {
-            len = avail
-        }
-
-        if len == 0 {
-            len = 1
-        }
-
-        return self.ksm->get_range(kb, off, len)
+        return self._set->name_range_at(
+            self.csm,
+            self.ksm,
+            unsafe &self.cctx->getLangOpts(),
+            d->getLocation(),
+            kairo::std::from_std_string<string>(d->getNameAsString()),
+        )
     }
 
     /// Where a decl LIVES: the header it was written in, as a target; null
@@ -345,8 +311,9 @@ pub class DeclImport {
             return self._fill_target
         }
 
-        var loc = self.csm->getDecomposedExpansionLoc(d->getLocation())
-        return self._target_for(self._set->kfid_for(loc.first))
+        return self._target_for(
+            self._set->home_kfid(self.csm, d->getLocation()),
+        )
     }
 
     /// Which header's context owns the interner for a token ranged at `at`:

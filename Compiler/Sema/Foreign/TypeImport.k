@@ -70,6 +70,7 @@ import AST::Node::CanonicalNodes::{
     QUAL_VOLATILE,
     RecordType,
     builtin_for_c_typedef,
+    builtin_int_of,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -1345,6 +1346,14 @@ pub class TypeImport {
             return false
         }
 
+        return TypeImport::int_alias_in(self.cctx, qt)
+    }
+
+    /// is_int_alias without its usize/isize typedef test, so a caller with
+    /// no importer asks it of a builtin type (a C macro literal's rank).
+    /// Reads `cctx` only; getTypeSize memoizes in it, so the caller holds
+    /// the set's sema_lock().
+    pub static fn int_alias_in(cctx: unsafe *clang::ASTContext, qt: clang::QualType) -> bool {
         var c = qt.getNonReferenceType().getCanonicalType().getUnqualifiedType()
         var unsafe *bt = c->getAs<clang::BuiltinType>()
         if bt == &null || !bt->isInteger() {
@@ -1361,9 +1370,9 @@ pub class TypeImport {
             return false
         }
 
-        var bits     = (self.cctx->getTypeSize(c) as u32)
+        var bits     = (cctx->getTypeSize(c) as u32)
         var sgn: u32 = if (bt->isSignedInteger()) => (1) else => 0
-        var nat      = TypeImport::natural_int(self.cctx, bits, sgn)
+        var nat      = TypeImport::natural_int(cctx, bits, sgn)
         if nat.isNull() {
             return false
         }
@@ -1520,36 +1529,13 @@ pub class TypeImport {
         }
 
         if bt->isInteger() {
-            var bits = self.cctx->getTypeSize(clang::QualType(bt, 0))
-            var sgn  = bt->isSignedInteger()
-            if bits == 8 {
-                return self.store->builtin(
-                    if (sgn) => (BuiltinKind::I8) else => BuiltinKind::U8,
-                )
-            }
+            var k = builtin_int_of(
+                self.cctx->getTypeSize(clang::QualType(bt, 0)),
+                bt->isSignedInteger(),
+            )
 
-            if bits == 16 {
-                return self.store->builtin(
-                    if (sgn) => (BuiltinKind::I16) else => BuiltinKind::U16,
-                )
-            }
-
-            if bits == 32 {
-                return self.store->builtin(
-                    if (sgn) => (BuiltinKind::I32) else => BuiltinKind::U32,
-                )
-            }
-
-            if bits == 64 {
-                return self.store->builtin(
-                    if (sgn) => (BuiltinKind::I64) else => BuiltinKind::U64,
-                )
-            }
-
-            if bits == 128 {
-                return self.store->builtin(
-                    if (sgn) => (BuiltinKind::I128) else => BuiltinKind::U128,
-                )
+            if k != BuiltinKind::COUNT {
+                return self.store->builtin(k)
             }
 
             return &null

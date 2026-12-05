@@ -47,6 +47,7 @@ import Sema::Foreign::MacroConst::CLiteral::Test as macro_literal_test
 import Sema::Foreign::MacroConst::CTypeName::Test as macro_type_name_test
 import Sema::Foreign::MacroConst::CTypes::Test as macro_types_test
 import Sema::Foreign::MacroConst::Flatten::Test as macro_flatten_test
+import Sema::Foreign::MacroConst::MacroSource::Test as macro_source_test
 import Support::FileIO::AtomicFile::Test as atomic_file_test
 import Support::TermRenderer::Test as term_renderer_test
 import Threading::ThreadPool::Test as thread_pool_test
@@ -174,5 +175,6 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     runner.run("MacroCTypeName", macro_type_name_test)
     runner.run("MacroCEval", macro_eval_test)
     runner.run("MacroFlatten", macro_flatten_test)
+    runner.run("MacroSource", macro_source_test)
     return runner.finish()
 }

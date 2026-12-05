@@ -74,6 +74,7 @@ ffi "c++" import "clang/Frontend/FrontendAction.h"
 ffi "c++" import "clang/Frontend/FrontendOptions.h"
 ffi "c++" import "clang/Frontend/TextDiagnosticPrinter.h"
 ffi "c++" import "clang/Lex/HeaderSearchOptions.h"
+ffi "c++" import "clang/Lex/Lexer.h"
 ffi "c++" import "clang/Lex/PPCallbacks.h"
 ffi "c++" import "clang/Lex/Preprocessor.h"
 ffi "c++" import "clang/Sema/Sema.h"
@@ -695,6 +696,18 @@ pub class HeaderSet {
         }
     }
 
+    /// The live instance, for a read that keeps no pointer into its AST once
+    /// it returns: ast() / sema() / csm() pin the set against
+    /// release_unused, this does not. Revives a released set. Null when
+    /// there is no instance. Every clang call through it holds sema_lock().
+    pub fn unpinned_instance(self) -> unsafe *clang::CompilerInstance {
+        if !self._ready() {
+            return &null
+        }
+
+        return self._ci
+    }
+
     /// Hold this around any clang::Sema call from sema (M2's RequireCompleteType).
     pub fn sema_lock(self) -> *kairo::std::RecursiveMutex {
         return &self._sema_mu
@@ -920,6 +933,60 @@ pub class HeaderSet {
         }
 
         return it->second
+    }
+
+    /// The header `loc` is in, as a Kairo fid: its expansion location's
+    /// file, 0 when that file has none. A declaration's home is this of its
+    /// getLocation(), both for where DeclImport places it and for which ffi
+    /// closure sees it (a C macro body's enumerators and typedefs), so the
+    /// two can never disagree.
+    pub fn home_kfid(self, csm: unsafe *clang::SourceManager, loc: clang::SourceLocation) -> u32 {
+        return self.kfid_for(csm->getDecomposedExpansionLoc(loc).first)
+    }
+
+    /// The Kairo range of `name` as written at `loc`, or invalid when its
+    /// file has no Kairo fid (scratch buffers, <built-in>).
+    pub fn name_range_at(self,
+                         csm:        unsafe *clang::SourceManager,
+                         ksm:        *SourceManager,
+                         lo:         unsafe *const clang::LangOptions,
+                         loc:        clang::SourceLocation,
+                         const name: string) -> SourceRange {
+        var b  = csm->getDecomposedExpansionLoc(loc)
+        var kb = self.kfid_for(b.first)
+        if kb == 0 {
+            return SourceRange::invalid()
+        }
+
+        var len = name.size()
+        // The printed name is not always what is spelled at the location.
+        // `using BaseT::BaseT;` (DenseSet.h's last line) names the base's
+        // CONSTRUCTOR, printed as the whole specialization: 212 bytes at an
+        // offset 66 bytes from EOF, and get_range ICEd past the segment. When
+        // the bytes there are not the name, the range is the one token clang
+        // lexes there instead; either way it never leaves the file.
+        var buf          = csm->getBufferData(b.first)
+        var off          = (b.second as usize)
+        var avail: usize = 0
+        if off < buf.size() {
+            avail = buf.size() - off
+        }
+
+        var spelled = len > 0 && len <= avail && buf.substr(off, len) == kairo::sref(name)
+        if !spelled {
+            var at = csm->getComposedLoc(b.first, b.second)
+            len = (clang::Lexer::MeasureTokenLength(at, *csm, *lo) as usize)
+        }
+
+        if len > avail {
+            len = avail
+        }
+
+        if len == 0 {
+            len = 1
+        }
+
+        return ksm->get_range(kb, off, len)
     }
 
     priv fn _build_path_index(self) {
