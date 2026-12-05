@@ -945,6 +945,7 @@ codegen/arrays/dependent_extent_view_run.k	arrays	lib.slice,generics.instantiati
 codegen/arrays/eval_call_extent_generic_members_run.k	arrays	lib.slice,eval.constants,generics.instantiation
 codegen/arrays/eval_call_extent_members_run.k	arrays	lib.slice,eval.constants,ops.overloading
 codegen/arrays/fixed_array_members_ir.k	arrays	lib.slice
+codegen/arrays/fixed_array_literal_compare_run.k	arrays	lib.slice,ops.overloading,conv.primitive,generics.instantiation,expr.literals
 codegen/arrays/generic_array_by_value.k	arrays	stmt.bindings,generics.unbounded,move.copy
 codegen/arrays/generic_array_extension_unsupported.k	sema.unsupported	arrays,extend
 codegen/arrays/generic_array_members_run.k	arrays	lib.slice,generics.instantiation,ops.overloading
@@ -1447,6 +1448,7 @@ codegen/generic_nested_type.k	generics.instantiation	resolve.members,cxx.view
 codegen/generic_static_field.k	generics.instantiation	storage.globals,resolve.members
 codegen/generic_static_field_reject.k	resolve.members	generics.instantiation,storage.globals
 codegen/generic_static_modules/app.k	generics.instantiation	mod.import-forms,storage.globals
+codegen/generic_path_with_list_run.k	generics.instantiation	resolve.members,resolve.types
 codegen/generics/assoc_param_deduction.k	expr.overloads	iface.assoc-types,expr.calls
 codegen/generics/bound_deref_operand_witness.k	iface.witnesses	ops.overloading,ptr.kinds
 codegen/generics/deduce_from_named_fn_run.k	expr.overloads	closures,iface.assoc-types
@@ -4180,6 +4182,8 @@ sema/types/const_slice_view.k	sema.const	lib.slice,arrays
 sema/types/containers.k	lib.vector	lib.map-set,lib.slice
 sema/types/empty_arg_list_errors.k	generics.instantiation	packs,parse.types,sema.unsupported
 sema/types/empty_arg_list_expr_errors.k	generics.instantiation	packs,parse.disambiguation,expr.calls
+sema/types/generic_path_no_list_expr.k	generics.instantiation	resolve.members,resolve.types,expr.calls
+sema/types/generic_path_no_list_extent.k	generics.instantiation	resolve.members,resolve.types,expr.calls
 sema/types/f80_target.k	types.primitives	target.windows,conv.primitive
 sema/types/f80_target_android.k	types.primitives	-
 sema/types/f80_target_msvc.k	types.primitives	target.windows
@@ -4290,6 +4294,8 @@ sema/check/cxx_same_size_fold_near_miss.k	resolve.redecl	expr.overloads,ptr.kind
 codegen/eval/array_field_initializer_generic.k	life.init	arrays,generics.instantiation
 sema/check/array_field_initializer_generic_errors.k	move.copy	arrays,life.init,generics.instantiation
 sema/check/array_literal_value_extent_errors.k	expr.literals	arrays,generics.instantiation
+sema/check/array_literal_compare_extent_errors.k	expr.literals	arrays
+sema/check/temp_array_view_escape_errors.k	lib.slice	arrays,expr.literals
 codegen/eval/array_literal_value_extent.k	expr.literals	arrays,generics.instantiation,eval.constants
 sema/check/array_literal_value_extent_dependent_errors.k	expr.literals	arrays,generics.instantiation
 codegen/eval/array_literal_value_extent_specialized.k	expr.literals	arrays,generics.instantiation,generics.specialization,eval.constants

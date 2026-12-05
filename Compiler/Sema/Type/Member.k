@@ -370,6 +370,37 @@ pub class <T: type> MemberTyping {
             }
 
             var denoted: *Type? = self.dyn()->denoted_type(n->base)
+            // `Box::sz()`: a generic record before a `::` names an instance,
+            // in a body of its own the current one.
+            var hid: *NamedIdentExpr? = dyn_cast_if_present<NamedIdentExpr>(
+                self.dyn()->tu.strip_parens(n->base),
+            )
+
+            if denoted != &null
+                && hid != &null
+                && n->steps.size() > 0
+                && n->steps.get(0)->access_kind == ChainExpr::AccessKind::ColonColon
+                && !hid->has_arg_list()
+                && self.dyn()->sc->ctx->unwrap_token(hid->name).kind != TokenKind::BiSelf
+                && self.dyn()->needs_list(hid->resolved_decl) {
+                denoted = self.dyn()->path_type_from_decl(
+                    hid->resolved_decl,
+                    hid->generic_args,
+                    false,
+                    true,
+                    false,
+                    unwrap!(hid),
+                    hid->range,
+                )
+
+                if denoted == &null {
+                    self.dyn()->poison_only(n)
+                    return &null
+                }
+
+                self.dyn()->note_type_expr(unwrap!(n->base), denoted)
+            }
+
             if denoted != &null {
                 cur_kind = ChainKind::Type
                 cur_type = denoted
@@ -967,11 +998,20 @@ pub class <T: type> MemberTyping {
 
                     if self.dyn()->tu.is_type_decl(d) {
                         var *outer_t? = if (cur_kind == ChainKind::Type) => (cur_type) else => &null
-                        cur_type = self.dyn()->type_from_type_decl(
+                        // `Outer<i32>::Gin(4)`: named through an instance.
+                        var ort: *RecordType? = dyn_cast_if_present<RecordType>(
+                            canon_unqual(outer_t),
+                        )
+
+                        var in_inst = ort != &null && (ort->args.size() > 0 || ort->outer != &null)
+                        cur_type = self.dyn()->path_type_from_decl(
                             d,
                             st->generic_args,
                             st->has_arg_list(),
+                            !is_last,
+                            in_inst,
                             n,
+                            st->range,
                         )
 
                         if cur_type == &null {

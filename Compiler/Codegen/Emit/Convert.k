@@ -23,6 +23,7 @@ ffi "c++" import "vector"
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts
 import AST::DeclFacts::decl_pattern
+import AST::ExprFacts::is_temporary
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LangMembers,
@@ -868,9 +869,18 @@ extend EmitIR {
                       fa->extent_param,
                   ))
                   else => f"{fa->size_bits}"
-        self._cg->out()->spell(e->range, self._spell._type(want, subst) + "(&(")
+        // a temporary array (a list literal operand, `a == [1, 2]`) has no
+        // address to take: `&(tmp)[0]` is ill-formed, the decay is not and
+        // points into storage alive to the end of the full-expression, as
+        // ListLiteralLowering's FullExpr slice relies on. Sema's SC082E
+        // (reject_temp_array_view) keeps such a view out of every position
+        // that outlives the full-expression.
+        var temp          = is_temporary(e)
+        var open:  string = if (temp) => ("(+(") else => "(&("
+        var close: string = if (temp) => ("), ") else => ")[0], "
+        self._cg->out()->spell(e->range, self._spell._type(want, subst) + open)
         self.emit(e)
-        self._cg->out()->spell(e->range, ")[0], " + ext + ")")
+        self._cg->out()->spell(e->range, close + ext + ")")
         return true
     }
 

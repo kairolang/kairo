@@ -36,6 +36,7 @@ import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::DeclName
 import AST::Context::SymbolTable::OverloadCell
 import AST::Context::TranslationUnit::TranslationUnit
+import AST::ExprFacts::is_temporary
 import AST::Kind::ExprKind::to_string
 import AST::LangItems::{
     FMT_ALT,
@@ -2458,15 +2459,42 @@ pub class <T: type> LiteralTyping {
     /// The positions with no scope to extend a backing array into. A callee
     /// that RETAINS a slice argument is not decidable here; that is AMT's
     /// escape clause.
-    fn reject_slice_literal(self, e: *Expr, const what: string) -> bool {
+    /// `to` is the slice the value lands in: a temporary array (`mk().arr`,
+    /// `f()` returning `[T; N]`) viewed there dangles as a literal does.
+    /// Null for a position that only takes a literal.
+    fn reject_slice_literal(self, e: *Expr, const what: string, to: *Type? = null) -> bool {
         if !self.is_slice_literal(e) {
-            return false
+            return to != &null && self.reject_temp_array_view(e, to, what)
         }
 
         self.dyn()->fail(
             self.dyn()->tu.strip_parens(e),
             DiagID::SC082E,
             f"a list literal {what} is a view of a temporary array and would outlive it; use '[T]' to own the elements, or bind the literal to a 'var' first",
+        )
+
+        return true
+    }
+
+    /// A non-lvalue array viewed as the slice `to`: the view points into a
+    /// temporary that dies at the end of the full-expression, so only an
+    /// argument or an operand may view one. A `var` initializer lands here
+    /// directly, since a literal there is extended and an array is not.
+    fn reject_temp_array_view(self, e_in: *Expr, to: *Type?, const what: string) -> bool {
+        var e: *Expr? = self.dyn()->tu.strip_parens(e_in)
+        if e == &null || e->is_poisoned() || !is_temporary(e) {
+            return false
+        }
+
+        if self.dyn()->tu.viewable_array(e->type_) == &null
+            || !self.dyn()->tu.is_slice(self.dyn()->tu.strip_nullable(to)) {
+            return false
+        }
+
+        self.dyn()->fail(
+            e,
+            DiagID::SC082E,
+            f"a view of a temporary array {what} would outlive the array; keep the array in a 'var' that outlives the view, or use '[T]' to own the elements",
         )
 
         return true

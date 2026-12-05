@@ -1874,9 +1874,13 @@ group = "literals"
     a list literal typed as a slice `[T;]` views a temporary backing array. in a position with no
     scope to extend that array into, the view would outlive it.
 
+    an array field of a temporary (`mk().arr`) viewed as a slice is the same: the array dies at the
+    end of the full-expression. passing it as an argument or comparing it is fine; initializing a
+    variable, returning it, storing it in a field or assigning it to a slice is not.
+
     ## how to fix
 
-    use `[T]` to own the elements, or bind the literal to a `var` first and view that.
+    use `[T]` to own the elements, or keep the array in a `var` that outlives the view and view that.
     """
 
 [SC083]

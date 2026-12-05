@@ -41,6 +41,7 @@ import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts::{
     decl_generic_params,
     decl_is_generic,
+    decl_pattern,
 }
 import AST::Node::Base::{
     Decl,
@@ -259,6 +260,48 @@ pub class GenericArgs {
         }
 
         return pos
+    }
+
+    static fn is_record_decl(d: *Decl?) -> bool {
+        return isa_and_present<ClassDecl>(d)
+            || isa_and_present<StructDecl>(d)
+            || isa_and_present<UnionDecl>(d)
+    }
+
+    /// A generic record or alias named with no list on a `::` path is read
+    /// as if `<>` were written (R032E unless every parameter has a default)
+    /// on any name before the last; on the last when `last_listed`, or when
+    /// a name before it is an instance (`Outer<i32>::Gin(4)`, `Self::Gin(4)`
+    /// in Outer): the backend cannot deduce a member template of an
+    /// instance. The one exception is own_instance(). A computed value's
+    /// path and an expression's path both read a name through here.
+    static fn bare_path_listed(not_last: bool, last_listed: bool, in_inst: bool) -> bool {
+        return not_last || last_listed || in_inst
+    }
+
+    /// What generic record `d` denotes when named with no list on a path
+    /// where bare_path_listed() holds, inside a body of its own and with
+    /// no instance before it (`Box::sz()` in Box, in an `extend` of Box, or
+    /// in a member of either): the current instance, the type `Self`
+    /// denotes there. `selfs`: what `Self` denotes in each enclosing type
+    /// body. Null when none of them is `d`'s.
+    static fn own_instance(d: *Decl?, const selfs: [*Type]) -> *Type? {
+        var *rep? = NameLookup::representative(d)
+        if !GenericArgs::is_record_decl(rep) || decl_generic_params(rep).size() == 0 {
+            return &null
+        }
+
+        for var i = selfs.size(); i > 0; --i {
+            var *rt? = dyn_cast_if_present<RecordType>(
+                canon_unqual(selfs[i - 1]),
+            )
+
+            if rt != &null && NameLookup::representative(decl_pattern(rt->decl)) == rep {
+                return selfs[i - 1]
+            }
+        }
+
+        return &null
     }
 
     /// Positional + named `gargs` into parameter order, defaults filled,

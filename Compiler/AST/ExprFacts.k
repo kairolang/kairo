@@ -45,6 +45,7 @@ import AST::Node::Declarations::FunctionDecl
 import AST::Node::Expressions::{
     AssignOperatorExpr,
     CallExpr,
+    IfExpr,
     ParenExpr,
     StmtExpr,
     SubscriptExpr,
@@ -73,6 +74,43 @@ pub fn strip_parens(e: *Expr?) -> *Expr? {
     }
 
     return x
+}
+
+/// `e` is a temporary at the backend: a prvalue or a member of one. An
+/// if-expression is a `?:`, an lvalue only while every arm is one, and a
+/// `!` arm is a lambda call, a prvalue. A view of a temporary array lives to
+/// the end of the full-expression and no longer.
+pub fn is_temporary(e_in: *Expr?) -> bool {
+    var *e? = strip_parens(e_in)
+    if e == &null {
+        return false
+    }
+
+    var *n? = dyn_cast_if_present<IfExpr>(e)
+    if n == &null {
+        return e->is_rvalue() || e->is_xvalue()
+    }
+
+    if _temporary_arm(n->then_expr) || _temporary_arm(n->else_expr) {
+        return true
+    }
+
+    for var i: usize = 0; i < n->else_ifs.size(); ++i {
+        if _temporary_arm(n->else_ifs.get(i)->body) {
+            return true
+        }
+    }
+
+    return false
+}
+
+priv fn _temporary_arm(e: *Expr?) -> bool {
+    if e == &null {
+        return false
+    }
+
+    var *t? = dyn_cast_if_present<BuiltinType>(canon_unqual(e->type_))
+    return (t != &null && t->builtin == BuiltinKind::Never) || is_temporary(e)
 }
 
 /// The statement whose value statement expression `se` yields: its last

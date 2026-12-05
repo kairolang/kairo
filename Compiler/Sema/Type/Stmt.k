@@ -1188,6 +1188,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             self.dyn()->reject_slice_literal(
                 unwrap!(n->body_expr),
                 "returned from a function",
+                want,
             )
 
             if want != &null && self.dyn()->tu.is_void(want) {
@@ -1356,7 +1357,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             self.dyn()->push_null_target(unwrap!(n->init), n->type_, n)
             self.dyn()->type_of(n->init, ft)
             self.dyn()->pop_null_target()
-            self.dyn()->reject_slice_literal(unwrap!(n->init), "used as a field default")
+            self.dyn()->reject_slice_literal(unwrap!(n->init), "used as a field default", ft)
             // An array field is initialized from a list literal, as a `var`
             // is (collections.mdx: an array is not copyable).
             var copied = ft != &null && self.dyn()->reject_array_copy(unwrap!(n->init), ft)
@@ -1695,7 +1696,14 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         )
 
         var ok = true
-        if declared != &null {
+        if declared != &null
+            && self.dyn()->reject_temp_array_view(
+                unwrap!(n->init),
+                declared,
+                "used to initialize a variable",
+            ) {
+            ok = false
+        } else if declared != &null {
             ok = self.dyn()->check_convertible(n->init, declared)
         } else if t != &null {
             if self.dyn()->tu.is_void(t) {
@@ -1940,7 +1948,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // memory (an inferred return wrote to it), harmless only while
         // nothing reused the block.
         fr = self.cur_frame()
-        self.dyn()->reject_slice_literal(unwrap!(n->value), "returned from a function")
+        self.dyn()->reject_slice_literal(
+            unwrap!(n->value),
+            "returned from a function",
+            unwrap!(fr)->declared,
+        )
+
         if unwrap!(fr)->declared != &null {
             if self.dyn()->tu.is_never(unwrap!(fr)->declared) {
                 self.dyn()->sc->diag->report(
@@ -4549,6 +4562,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         if self.dyn()->reject_slice_literal(
             n->value,
             "yielded from a generator",
+            elem,
         ) {
             return n
         }

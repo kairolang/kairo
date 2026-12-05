@@ -1901,7 +1901,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// name before it is a generic record's instance (`Outer<i32>::Gin(4)`,
     /// `Self::Gin(4)` in Outer): a construction's class may be deduced only
     /// where nothing before it carries arguments, the backend cannot deduce
-    /// a member template of an instance. Null when the names do not say,
+    /// a member template of an instance (GenericArgs::bare_path_listed).
+    /// Inside a body of its own, with no instance before it, the name is
+    /// the current instance (GenericArgs::own_instance): `Box::sz()` in
+    /// Box reads as `Self::sz()`. Null when the names do not say,
     /// `bad` when a written argument does not resolve.
     priv fn _vx_path_type(self,
                           ch:          *ChainExpr,
@@ -1936,8 +1939,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 range = st->range
             }
 
-            var listed        = k + 1 < names || last_listed || in_inst
-            var t:     *Type? = null
+            var listed = GenericArgs::bare_path_listed(
+                k + 1 < names,
+                last_listed,
+                in_inst,
+            )
+
+            var t: *Type? = null
             var *td? = dyn_cast_if_present<Declarations::TypeAliasDecl>(d)
             var *hd? = if (k == 0) => (dyn_cast_if_present<NamedIdentExpr>(ch->base)) else => &null
             if hd != &null && self.sc->ctx->unwrap_token(hd->name).kind == TokenKind::BiSelf {
@@ -1952,7 +1960,13 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     t = self._expand_alias(unwrap!(td), range)
                 }
             } else {
-                t = self._vx_written_record(d, unwrap!(gargs), range, bad, listed)
+                if listed && !in_inst && gargs->size() == 0 {
+                    t = GenericArgs::own_instance(d, self._selfs)
+                }
+
+                if t == &null {
+                    t = self._vx_written_record(d, unwrap!(gargs), range, bad, listed)
+                }
             }
 
             if *bad {
@@ -1975,9 +1989,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             if t == &null
                 && through.size() > 0
                 && gargs->size() == 0
-                && (isa_and_present<Declarations::ClassDecl>(rd)
-                    || isa_and_present<Declarations::StructDecl>(rd)
-                    || isa_and_present<Declarations::UnionDecl>(rd))
+                && GenericArgs::is_record_decl(rd)
                 && decl_generic_params(rd).size() == 0 {
                 var none: [*Type]
                 t = self.sc->types->record(rd, unsafe &none)

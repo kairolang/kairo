@@ -1423,12 +1423,15 @@ pub class ExprTyper
     /// GenericArgs, the rule a type position uses: `std::vector<i32>()` is
     /// legal because _Alloc has a default. `written`: a list was written
     /// (has_arg_list), so `Seq<>` is the empty instance and bare `Seq` the
-    /// pattern.
+    /// pattern. `site` is where an argument-count error points (`at`'s
+    /// range when invalid).
     fn type_from_type_decl(self,
                            d:       *Decl?,
                            gargs:   FrozenList<ChainType::GenericArg>,
                            written: bool,
-                           at:      *Expr) -> *Type? {
+                           at:      *Expr,
+                           site:    SourceRange = SourceRange::invalid()) -> *Type? {
+        var arity_at = if (site.is_valid()) => (site) else => at->range
         if isa_and_present<ExtensionDecl>(d) {
             var *e = cast<ExtensionDecl>(unwrap!(d))
             if e->target == &null || unwrap!(e->target)->canonical == &null {
@@ -1467,7 +1470,7 @@ pub class ExprTyper
                 gps,
                 gargs.size(),
                 true,
-                at->range,
+                arity_at,
             ) {
                 self.poison_only(at)
                 return &null
@@ -1517,7 +1520,7 @@ pub class ExprTyper
                 gps,
                 gargs.size(),
                 true,
-                at->range,
+                arity_at,
             ) {
                 self.poison_only(at)
                 return &null
@@ -1565,6 +1568,106 @@ pub class ExprTyper
 
         var *inst? = if (e != &null) => (e->decl) else => rep
         return self.sc->types->record(inst, unsafe &args)
+    }
+
+    /// The type `d`, a type decl named on a `::` path in an expression,
+    /// denotes; `written`: a list was written. With none, a generic record
+    /// or alias of one where GenericArgs::bare_path_listed() holds (`Box`
+    /// in `Box::sz()`, `Gin` in `Outer<i32>::Gin::sz()` or
+    /// `Outer<i32>::Gin(4)`) is read as if `<>` were written, as a computed
+    /// value's path reads it: R032E at `site` unless every parameter has a
+    /// default. In a body of its own, with no instance before it, it is the
+    /// current instance instead (GenericArgs::own_instance). Null, `at`
+    /// poisoned, when the list does not fit.
+    fn path_type_from_decl(self,
+                           d:        *Decl?,
+                           gargs:    FrozenList<ChainType::GenericArg>,
+                           written:  bool,
+                           not_last: bool,
+                           in_inst:  bool,
+                           at:       *Expr,
+                           site:     SourceRange) -> *Type? {
+        var listed = written
+        if !written
+            && GenericArgs::bare_path_listed(not_last, false, in_inst)
+            && self.needs_list(d) {
+            if !in_inst {
+                var *own? = self._own_instance(d, gargs, at, site)
+                if own != &null {
+                    return own
+                }
+            }
+
+            listed = true
+        }
+
+        return self.type_from_type_decl(d, gargs, listed, at, site)
+    }
+
+    /// `d` is a generic class, struct or union, or a generic alias of one:
+    /// the kinds whose bare name on a path is the pattern, whose
+    /// parameters are in scope only inside its own body.
+    fn needs_list(self, d: *Decl?) -> bool {
+        var *rep? = NameLookup::representative(d)
+        if rep == &null || self.tu.generic_params_of(rep).size() == 0 {
+            return false
+        }
+
+        var *td? = dyn_cast<TypeAliasDecl>(unwrap!(rep))
+        if td == &null {
+            return GenericArgs::is_record_decl(rep)
+        }
+
+        if td->is_associated || td->aliased == &null {
+            return false
+        }
+
+        var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(unwrap!(td->aliased)->canonical))
+        return rt != &null
+            && GenericArgs::is_record_decl(
+                NameLookup::representative(self.tu.pattern_of(rt->decl)),
+            )
+    }
+
+    /// GenericArgs::own_instance at the typer's position: what `Self`
+    /// denotes in each type body enclosing a frame (a class, an `extend`,
+    /// an out-of-line member's class), as NameResolution binds `Self` and
+    /// type_from_type_decl types it. A use outside any function (a field's
+    /// initializer) lies in the record's range, where Self is the pattern.
+    priv fn _own_instance(self,
+                          d:     *Decl?,
+                          gargs: FrozenList<ChainType::GenericArg>,
+                          at:    *Expr,
+                          site:  SourceRange) -> *Type? {
+        var selfs: [*Type]
+        for var i: usize = 0; i < self.frames.size(); ++i {
+            var o: *Decl? = self.frames[i].fn_decl
+            while o != &null {
+                var *dc? = o->semantic_dc
+                o = if (dc != &null) => (dc->dc_owner) else => &null
+                var t:    *Type? = null
+                var *ext?        = dyn_cast_if_present<ExtensionDecl>(o)
+                if ext != &null && ext->target != &null {
+                    t = unwrap!(ext->target)->canonical
+                } else if GenericArgs::is_record_decl(o) {
+                    t = self.type_from_type_decl(o, gargs, false, at)
+                }
+
+                if t != &null {
+                    selfs.push(unwrap!(t))
+                }
+            }
+        }
+
+        var *rep? = NameLookup::representative(d)
+        if rep != &null && rep->range.contains(site.start) {
+            var *t? = self.type_from_type_decl(rep, gargs, false, at)
+            if t != &null {
+                selfs.push(unwrap!(t))
+            }
+        }
+
+        return GenericArgs::own_instance(d, selfs)
     }
 
     fn note_type_expr(self, e: *Expr, t: *Type?) {

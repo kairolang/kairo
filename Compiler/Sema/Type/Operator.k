@@ -4379,7 +4379,11 @@ pub class <T: type> OperatorTyping {
                 return &null
             }
 
-            if self.dyn()->reject_slice_literal(n->rhs, "assigned to a slice") {
+            if self.dyn()->reject_slice_literal(
+                n->rhs,
+                "assigned to a slice",
+                lt,
+            ) {
                 self.dyn()->poison_only(n)
                 return &null
             }

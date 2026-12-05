@@ -1516,7 +1516,7 @@ pub class <T: type> ControlTyping {
             self.dyn()->push_null_target(unwrap!(f->value), fd->type_, fd)
             self.dyn()->type_of(f->value, ft)
             self.dyn()->pop_null_target()
-            if self.dyn()->reject_slice_literal(unwrap!(f->value), "stored in a field") {
+            if self.dyn()->reject_slice_literal(unwrap!(f->value), "stored in a field", ft) {
                 ok = false
                 continue
             }
@@ -1958,7 +1958,7 @@ pub class <T: type> ControlTyping {
             self.dyn()->push_null_target(unwrap!(f->value), fd->type_, fd)
             self.dyn()->type_of(f->value, ft)
             self.dyn()->pop_null_target()
-            if self.dyn()->reject_slice_literal(unwrap!(f->value), "stored in a field") {
+            if self.dyn()->reject_slice_literal(unwrap!(f->value), "stored in a field", ft) {
                 ok = false
                 continue
             }
