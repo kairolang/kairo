@@ -224,9 +224,16 @@ jobs:
 
       # cli/stage_tree/debug_links.k links a host program against the host's
       # own C runtime (crtbeginS.o, libgcc); the arm64 image ships without it.
+      # The tree's clang defaults to <arch>-unknown-linux-musl and, for
+      # aarch64, takes no *-linux-gnu dir as a GCC install for that triple
+      # (x86_64 does), so the gnu install is aliased under the musl name.
       - name: Install the host C runtime for host-linked tests
         if: runner.os == 'Linux' && runner.arch != 'X64'
-        run: sudo apt-get install -y --no-install-recommends gcc libc6-dev
+        run: |
+          sudo apt-get install -y --no-install-recommends gcc libc6-dev
+          a=$(uname -m)
+          sudo ln -sfn "$a-linux-gnu" "/usr/lib/gcc/$a-unknown-linux-musl"
+          ls "/usr/lib/gcc/$a-unknown-linux-musl/"*/crtbeginS.o
 
       # Some tests read what a local checkout has beside the sources: the LLVM
       # fork's headers in Lib/llvm-runtimes (a submodule the lit jobs do not

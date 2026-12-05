@@ -179,7 +179,13 @@ _exe = ".exe" if sys.platform == "win32" else ""
 _llvm_bin = os.path.normpath(os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "build", "llvm", "bin"))
 # Exposed for lit.local.cfg files (they do not see this module's globals).
+# A tool beside kairo is tool_dir + "/" + name + exe_suffix: Windows has no
+# file named bare "kfmt", so a lookup without the suffix quietly turns every
+# test of that tool UNSUPPORTED. tool_dir is in shell form (_sh): bash runs
+# a Windows path with no "/" in it as a PATH lookup.
 config.kairo_bin = kairo_bin
+config.tool_dir = _sh(os.path.dirname(kairo_bin))
+config.exe_suffix = _exe
 
 # The compiler's default target triple, as `kairo --version` prints it. The
 # host-*, default-* and %datamodel facts below come from it, not from the
@@ -461,7 +467,7 @@ config.substitutions.append(("%kairo", _sh(kairo_bin) + " --error-format=basic" 
 # clang's options, so kairo's own words -- the same roots %kairo gets --
 # go through -Xkairo, one word each. Tests that use it REQUIRE: kcc.
 import shlex as _shlex
-kcc_bin = os.path.join(os.path.dirname(kairo_bin), "kcc")
+kcc_bin = os.path.join(os.path.dirname(kairo_bin), "kcc" + _exe)
 if os.path.isfile(kcc_bin):
     config.available_features.add("kcc")
     _kcc_x = "".join(" -Xkairo " + _sh(w) for w in ["--error-format=basic", _kairo_threads.strip()] + _shlex.split(_kairo_naming) + _shlex.split(kairo_roots))
@@ -478,7 +484,7 @@ if str(_long) not in ("", "0", "false", "no"):
 # The sysroot generator (linker/sysroot/driver/ksys.k, Compiler/Spec/SysRoot.md):
 # $KSYS_BIN, else the one beside the kairo under test. Tests that use it
 # REQUIRE: ksys.
-ksys_bin = os.environ.get("KSYS_BIN") or os.path.join(os.path.dirname(kairo_bin), "ksys")
+ksys_bin = os.environ.get("KSYS_BIN") or os.path.join(os.path.dirname(kairo_bin), "ksys" + _exe)
 if os.path.isfile(ksys_bin):
     config.available_features.add("ksys")
     config.substitutions.append(("%ksys", _sh(ksys_bin)))
