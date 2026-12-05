@@ -13,7 +13,8 @@
 ///     1. hiding (Optimize/DebugHide.k): compiler temporaries dropped,
 ///        helpers marked artificial, on clang's spellings;
 ///     2. renaming (Optimize/DebugRename.k);
-///     3. one DebugRemap walk applying every node replacement.
+///     3. line-0 lexical blocks lose their column (line_zero_blocks);
+///     4. one DebugRemap walk applying every node replacement.
 ///
 ///   Registered by CodegenBackend::run for a Kairo TU and by the kcc host
 ///   compile of a C++ file that includes .k files; DebugPassContext says
@@ -29,6 +30,7 @@
 /// ------------------------------------------------------------------------ ///
 
 ffi "c++" import "llvm/BinaryFormat/Dwarf.h"
+ffi "c++" import "llvm/IR/DebugInfo.h"
 ffi "c++" import "llvm/IR/DebugInfoMetadata.h"
 ffi "c++" import "llvm/IR/Function.h"
 ffi "c++" import "llvm/IR/Module.h"
@@ -141,6 +143,35 @@ fn kairo_unit(m: unsafe *llvm::Module, cu: unsafe *llvm::DICompileUnit, file: un
     )
 }
 
+/// Seeds `remap` with every lexical block of `m` at line 0, without its
+/// column: the verifier rejects a block with a column and no line. The
+/// TU's helpers are all on line 0 (TokenSink::finish) and clang never reads
+/// a column below 1, so every block in a helper body (the `if`s of
+/// `__kairo_ix`) gets column 1. Any unit's blocks, a kcc host's included:
+/// the rule is LLVM's. A block of the user's code has a line and is left
+/// alone.
+fn line_zero_blocks(m: unsafe *llvm::Module, remap: *DebugRemap) {
+    var finder: llvm::DebugInfoFinder
+    finder.processModule(*m)
+    for sc in finder.scopes() {
+        var unsafe *lb = llvm::dyn_cast<llvm::DILexicalBlock>(sc)
+        if lb == &null || lb->getLine() != 0 || lb->getColumn() == 0 {
+            continue
+        }
+
+        // Distinct like clang's own: two blocks at one place stay two.
+        var unsafe *repl = llvm::DILexicalBlock::getDistinct(
+            &m->getContext(),
+            lb->getScope(),
+            lb->getFile(),
+            0,
+            0,
+        )
+
+        remap->seed(lb, repl)
+    }
+}
+
 /// The pass. One instance per module run (Optimize/PassRegistry.k).
 pub class DebugNames impl KairoPass {
     pub fn DebugNames(self) { }
@@ -186,6 +217,7 @@ pub class DebugNames impl KairoPass {
         }
 
         hide.seed(m, &remap)
+        line_zero_blocks(m, &remap)
         // A kcc host's unit stays C++: its C++ frames are C++ ones.
         if !dctx->foreign {
             for *cu in units {

@@ -31,6 +31,7 @@ import AST::Context::DisambigTable::{
     DisambigKind,
     DisambigNode,
     LookupResult,
+    ScopeRef,
 }
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import AST::Context::TranslationUnit::TranslationUnit
@@ -178,6 +179,13 @@ pub class <T: type> ExprParse {
     /// set when the last arm parsed was `=> { stmts }`: the arm stands for a
     /// statement arm, so the value-form rules that follow it are not reported.
     pub var _arm_was_stmts: bool = false
+
+    /// the module handles this TU's imports bind, each name beside the node
+    /// it names (_import_handle_scope). Built once per TU, on the first `::`
+    /// head the file's own table misses: imports are fixed before the parse.
+    priv var _handle_names:  [string]
+    priv var _handle_scopes: [ScopeRef]
+    priv var _handles_tu:    *TranslationUnit? = &null
 
     /// SyncCtx, as the expression parser names it.
     type ExprSyncCtx = SyncCtx
@@ -615,7 +623,7 @@ pub class <T: type> ExprParse {
         if self.dyn()->check(TokenKind::OpColonColon) {
             var chain_steps: llvm::SmallVector<ChainExpr::Step, 4>
             var chain_start                                        = base->range
-            var qual: *DisambigNode? = self._expr_scope(base)
+            var qual: ScopeRef = self._expr_scope(base)
             while self.dyn()->check(TokenKind::OpColonColon) {
                 var step = self._parse_access_step(qual)
                 if step.name == &null {
@@ -2206,7 +2214,7 @@ pub class <T: type> ExprParse {
         var chain_steps: llvm::SmallVector<ChainExpr::Step, 8>
         var chain_start                                        = base->range
         // table node the pending steps name, for `<` after the next `::` step
-        var qual: *DisambigNode? = &null
+        var qual = ScopeRef{}
 
         while !self.dyn()->is_eof() {
             // brush a trailing comment so the newline-continuation guard below
@@ -2242,7 +2250,7 @@ pub class <T: type> ExprParse {
                 || self.dyn()->check(TokenKind::OpQuestionArrow) {
                 // a flush emptied the steps: base is a new head (`f()::x` names no scope)
                 if chain_steps.size() == 0 {
-                    qual = &null
+                    qual = ScopeRef{}
                     if self.dyn()->check(TokenKind::OpColonColon) {
                         qual = self._expr_scope(base)
                     }
@@ -2371,12 +2379,12 @@ pub class <T: type> ExprParse {
     /// parses a single access step: separator + identifier + optional
     /// generic args.
     ///
-    /// `qual` is the file table's node for what the step qualifies (null when
-    /// that is not an in-file module or type); a `::` step's `<` is decided
-    /// against it.
+    /// `qual` is the table node for what the step qualifies (null when that
+    /// is not a module or type of this file or one an import handle names); a
+    /// `::` step's `<` is decided against it.
     ///
     /// precondition: current token is one of . -> :: ?. ?->
-    priv inline fn _parse_access_step(self, qual: *DisambigNode?) -> ChainExpr::Step {
+    priv inline fn _parse_access_step(self, qual: ScopeRef) -> ChainExpr::Step {
         var result = ChainExpr::Step{}
         result.name          = &null
         result.target        = ChainExpr::StepTarget::Name
@@ -6522,16 +6530,15 @@ pub class <T: type> ExprParse {
         return Self::GenericVerdict::Unknown
     }
 
-    /// `<` after `qual::name`. A qualifier the file's table has decides by
-    /// rule 2 at that node. A qualifier it does not have (an imported module,
-    /// a value, a type parameter), or a name missing from the node, keeps the
-    /// root and import probe of _is_generic_name, else tentative.
-    priv fn _qualified_verdict(self, qual: *DisambigNode?, tok: Token) -> Self::GenericVerdict {
-        if qual != &null {
-            var hr: LookupResult = self.dyn()->ctx->hoisted->lookup_tok_in(unwrap!(qual), tok)
-            if hr.found() {
-                return self._entries_verdict(hr)
-            }
+    /// `<` after `qual::name`. A qualifier with a table node (this file's,
+    /// or the imported file's for an import handle) decides by rule 2 at
+    /// that node. One with none (a wildcard-imported module, a value, a type
+    /// parameter), or a name missing from the node, keeps the root and
+    /// import probe of _is_generic_name, else tentative.
+    priv fn _qualified_verdict(self, qual: ScopeRef, tok: Token) -> Self::GenericVerdict {
+        var hr: LookupResult = qual.lookup(self.dyn()->ctx, tok)
+        if hr.found() {
+            return self._entries_verdict(hr)
         }
 
         if self._is_generic_name(tok) {
@@ -6585,11 +6592,23 @@ pub class <T: type> ExprParse {
         }
     }
 
+    /// `node` of this file's own table as a ScopeRef.
+    priv fn _own_scope(self, node: *DisambigNode?) -> ScopeRef {
+        var r = ScopeRef{}
+        if node != &null {
+            r.table = self.dyn()->ctx->hoisted
+            r.node  = node
+        }
+
+        return r
+    }
+
     /// the table node a qualified path's head names: the first enclosing
-    /// level (innermost out) with a scope by that name. Null for a lexical
+    /// level (innermost out) with a scope by that name, else the node an
+    /// import handle of that name names in its file. Null for a lexical
     /// binding, for a name an inner level has as a plain entry, and for a
-    /// name the file's table does not have.
-    priv fn _head_scope(self, tok: Token) -> *DisambigNode? {
+    /// name neither the file's table nor a handle has.
+    priv fn _head_scope(self, tok: Token) -> ScopeRef {
         var levels: llvm::SmallVector<*DisambigNode, 4>
         self._enclosing_scopes(&levels)
         for var i: usize = 0; i < levels.size(); ++i {
@@ -6599,16 +6618,11 @@ pub class <T: type> ExprParse {
             )
 
             if child != &null {
-                // checked only on a hit: every `::` path head comes through here
-                var b: *LocalBinding? = self.dyn()->scope.lookup(
-                    self.dyn()->ctx->get_spelling(tok),
-                )
-
-                if b != &null {
-                    return &null
+                if self._is_local_name(tok) {
+                    return ScopeRef{}
                 }
 
-                return child
+                return self._own_scope(child)
             }
 
             var hr: LookupResult = self.dyn()->ctx->hoisted->lookup_tok_in(
@@ -6616,17 +6630,34 @@ pub class <T: type> ExprParse {
                 tok,
             )
 
+            // a declaration of the file shadows every import of the name
             if hr.found() {
-                return &null
+                return ScopeRef{}
             }
         }
 
-        return &null
+        var handle = self._import_handle_scope(tok)
+        if handle.is_null() || self._is_local_name(tok) {
+            return ScopeRef{}
+        }
+
+        return handle
+    }
+
+    /// a lexical binding (local, parameter, type parameter) shadows a scope
+    /// of that name; checked only on a hit, every `::` path head comes
+    /// through _head_scope
+    priv fn _is_local_name(self, tok: Token) -> bool {
+        var b: *LocalBinding? = self.dyn()->scope.lookup(
+            self.dyn()->ctx->get_spelling(tok),
+        )
+
+        return b != &null
     }
 
     /// the table node `e` names as the head of a `::` path: a plain name,
     /// or a global-root `::name`. Null for anything else.
-    priv fn _expr_scope(self, e: *Expr?) -> *DisambigNode? {
+    priv fn _expr_scope(self, e: *Expr?) -> ScopeRef {
         if isa_and_present<NamedIdentExpr>(e) {
             return self._head_scope(cast_present<NamedIdentExpr>(e)->name)
         }
@@ -6636,27 +6667,151 @@ pub class <T: type> ExprParse {
             if ce->is_global_root() && ce->steps.size() == 1 {
                 var *st = ce->steps.get(0)
                 if st->name != &null {
-                    var root: *DisambigNode = self.dyn()->ctx->hoisted->root()
-                    return self.dyn()->ctx->hoisted->child_tok(root, unwrap!(st->name)->name)
+                    var root = self._own_scope(self.dyn()->ctx->hoisted->root())
+                    return root.child(self.dyn()->ctx, unwrap!(st->name)->name)
                 }
             }
         }
 
-        return &null
+        return ScopeRef{}
     }
 
     /// the node after `step`, given the node `qual` before it: a `::` step to
-    /// a child scope of `qual`; null otherwise.
-    priv fn _step_scope(self, qual: *DisambigNode?, step: ChainExpr::Step) -> *DisambigNode? {
-        if qual == &null || step.access_kind != ChainExpr::AccessKind::ColonColon {
-            return &null
+    /// a child scope of `qual`, in `qual`'s table; null otherwise.
+    priv fn _step_scope(self, qual: ScopeRef, step: ChainExpr::Step) -> ScopeRef {
+        if step.access_kind != ChainExpr::AccessKind::ColonColon {
+            return ScopeRef{}
         }
 
         if step.target != ChainExpr::StepTarget::Name || step.name == &null {
+            return ScopeRef{}
+        }
+
+        return qual.child(self.dyn()->ctx, unwrap!(step.name)->name)
+    }
+
+    /// the node an import binds `tok` to as a module handle, in the imported
+    /// file's table. Null for a name no import binds this way, and for one
+    /// that two imports bind: a reopened module unites several scopes, which
+    /// one node cannot say.
+    priv fn _import_handle_scope(self, tok: Token) -> ScopeRef {
+        var gs: *GlobalDisambigTable? = self._import_index()
+        if gs == &null {
+            return ScopeRef{}
+        }
+
+        var tu: *TranslationUnit = self.dyn()->tu
+        if self._handles_tu != tu {
+            self._collect_import_handles(unwrap!(gs))
+            self._handles_tu = tu
+        }
+
+        var name        = self.dyn()->ctx->get_spelling(tok)
+        var found       = ScopeRef{}
+        var hits: usize = 0
+        for var i: usize = 0; i < self._handle_names.size(); ++i {
+            if self._handle_names[i] == name {
+                hits += 1
+                found = self._handle_scopes[i]
+            }
+        }
+
+        if hits != 1 {
+            return ScopeRef{}
+        }
+
+        return found
+    }
+
+    /// fills the handle list: `import m` / `import a::m` binds `m` to the
+    /// root of m's file, `import m as q` the same under `q`, and a path or
+    /// brace item that goes past the file (`import m::inner`,
+    /// `import m::{inner as i}`) its last name or alias to the node it walks
+    /// to there; a null node when the walk misses or ends at no scope. These
+    /// are the names import resolution binds for import forms 1 to 5
+    /// (Imports.md). A wildcard or ffi import binds no handle here: what it
+    /// folds is settled by import resolution with collisions the parser
+    /// cannot judge, so its names keep the probe and the tentative parse.
+    /// Reads only frozen tables, through _import_index.
+    priv fn _collect_import_handles(self, gs: *GlobalDisambigTable) {
+        self._handle_names.clear()
+        self._handle_scopes.clear()
+        var tu: *TranslationUnit = self.dyn()->tu
+        for var i: usize = 0; i < tu->import_edges.size(); ++i {
+            var id: *ImportDecl? = self._resolved_edge_decl(i)
+            if id == &null || id->has_ffi_linkage() || id->is_wildcard {
+                continue
+            }
+
+            // the path past the file, walked in the file's table
+            var base = gs->file_scope(tu->import_edges.at(i)->target_fid)
+            for var k: usize = id->file_seg_count as usize; k < id->path_segments.size(); ++k {
+                base = base.child(self.dyn()->ctx, id->path_segments[k])
+            }
+
+            if id->has_items {
+                for var j: usize = 0; j < id->items.size(); ++j {
+                    var it = id->items[j]
+                    if it.is_wildcard || it.is_macro || it.sub_path.size() == 0 {
+                        continue
+                    }
+
+                    var r = base
+                    for var k: usize = 0; k < it.sub_path.size(); ++k {
+                        r = r.child(self.dyn()->ctx, it.sub_path[k])
+                    }
+
+                    var last    = it.sub_path[it.sub_path.size() - 1]
+                    var visible = if (it.has_alias) => (it.alias) else => last
+                    self._handle_names.push(
+                        self.dyn()->ctx->get_spelling(visible),
+                    )
+
+                    self._handle_scopes.push(r)
+                }
+
+                continue
+            }
+
+            if id->path_segments.size() == 0 || id->last_seg_is_macro {
+                continue
+            }
+
+            var last    = id->path_segments[id->path_segments.size() - 1]
+            var visible = if (id->has_alias) => (id->alias) else => last
+            self._handle_names.push(self.dyn()->ctx->get_spelling(visible))
+            self._handle_scopes.push(base)
+        }
+    }
+
+    /// the global index when other files' tables may be read: Full mode
+    /// only, where the index barrier (CompilerInstance wait_group(5)) has
+    /// published every imported file's frozen table before any parse.
+    priv fn _import_index(self) -> *GlobalDisambigTable? {
+        if !self.dyn()->is_full_mode() {
             return &null
         }
 
-        return self.dyn()->ctx->hoisted->child_tok(unwrap!(qual), unwrap!(step.name)->name)
+        var tu: *TranslationUnit? = self.dyn()->tu
+        if tu == &null {
+            return &null
+        }
+
+        return tu->global_scope
+    }
+
+    /// the decl of this TU's import edge `i`, null for an unresolved one. 0
+    /// with no file segments is an unresolved ffi edge; a native one to fid
+    /// 0 is the first input, imported back by a module of it.
+    priv fn _resolved_edge_decl(self, i: usize) -> *ImportDecl? {
+        var tu:   *TranslationUnit = self.dyn()->tu
+        var *edge                  = tu->import_edges.at(i)
+        var id:   *ImportDecl?     = edge->decl
+        if id == &null || (edge->target_fid == 0 && id->file_seg_count == 0) {
+            return &null
+        }
+
+        return id
     }
 
     /// lazy import-edge fallback for unqualified generic disambiguation.
@@ -6683,39 +6838,25 @@ pub class <T: type> ExprParse {
     ///          the parser's (Compiler/Spec/Pipeline.md #2, lazy-not-merge bullet). NO merge
     ///          of disambig tables, ever.
     priv fn _import_generic_fallback(self, tok: Token) -> bool {
-        if !self.dyn()->is_full_mode() {
-            return false
-        }
-
-        var tu = self.dyn()->tu
-        if tu == &null {
-            return false
-        }
-
-        var gs = tu->global_scope
+        var gs: *GlobalDisambigTable? = self._import_index()
         if gs == &null {
             return false
         }
 
-        var probe = self.dyn()->ctx->get_spelling(tok)
+        var tu:   *TranslationUnit = self.dyn()->tu
+        var probe                  = self.dyn()->ctx->get_spelling(tok)
 
         for var i: usize = 0; i < tu->import_edges.size(); ++i {
-            var edge              = tu->import_edges.at(i) // *ImportEdge
-            var id:  *ImportDecl? = edge->decl
+            var id: *ImportDecl? = self._resolved_edge_decl(i)
             if id == &null {
                 continue
             }
 
-            var fid = edge->target_fid
-            // 0 with no file segments is an unresolved ffi edge; a native one
-            // to fid 0 is the first input, imported back by a module of it.
-            if fid == 0 && id->file_seg_count == 0 {
-                continue
-            }
+            var fid = tu->import_edges.at(i)->target_fid
 
             /// ## wildcard edge: probe unmapped
             if id->is_wildcard {
-                if self._src_name_is_generic(gs, fid, probe) {
+                if self._src_name_is_generic(unwrap!(gs), fid, probe) {
                     return true
                 }
 
@@ -6727,7 +6868,7 @@ pub class <T: type> ExprParse {
                 for var j: usize = 0; j < id->items.size(); ++j {
                     var it = id->items[j]
                     if it.is_wildcard {
-                        if self._src_name_is_generic(gs, fid, probe) {
+                        if self._src_name_is_generic(unwrap!(gs), fid, probe) {
                             return true
                         }
 
@@ -6746,7 +6887,7 @@ pub class <T: type> ExprParse {
 
                     // matched the alias/name the user wrote: resolve the ORIGINAL.
                     if self._src_name_is_generic(
-                        gs,
+                        unwrap!(gs),
                         fid,
                         self.dyn()->ctx->get_spelling(orig_tok),
                     ) {

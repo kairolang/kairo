@@ -59,6 +59,7 @@ import AST::Node::CanonicalNodes::{
     QualifiedType,
     RecordType,
     canon_has_const,
+    canon_quals,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -1855,6 +1856,39 @@ pub fn peel_ref(t: *Type?) -> *Type? {
     }
 
     return t
+}
+
+/// `p` is a C++ forwarding reference (`S&&` on an unqualified template
+/// parameter `S`) and `f` returns `S&` or `S&&`: the argument comes back
+/// (`_Stream&& operator<<(_Stream&&, const T&)`). An lvalue there deduces
+/// `S = U&` ([temp.deduct.call]/3) and is borrowed, never moved: MoveCheck
+/// reads the call that way, and overload resolution ranks the argument and
+/// shows it to clang as that lvalue, or the two disagree on which `S` it is.
+pub fn returns_forwarded(f: *Declarations::FunctionDecl?, p: *Declarations::ParamDecl?) -> bool {
+    if f == &null || p == &null || f->return_type == &null || p->type_ == &null {
+        return false
+    }
+
+    var *pt? = if (unwrap!(p->type_)->canonical != &null) => (unwrap!(p->type_)->canonical) else => p->type_
+    var *rt? = if (unwrap!(f->return_type)->canonical != &null) => (unwrap!(f->return_type)->canonical)
+               else => f->return_type
+    if !isa_and_present<CXXRValueRefType>(canon_unqual(pt)) {
+        return false
+    }
+
+    var *s?  = peel_ref(canon_unqual(pt))
+    var *ru? = canon_unqual(rt)
+    var *r?  = peel_ref(ru)
+    if r == ru
+        || canon_quals(s) != 0
+        || !isa_and_present<GenericParamType>(canon_unqual(s))
+        || !isa_and_present<GenericParamType>(canon_unqual(r)) {
+        return false
+    }
+
+    var *a = cast<GenericParamType>(unwrap!(canon_unqual(s)))
+    var *b = cast<GenericParamType>(unwrap!(canon_unqual(r)))
+    return a == b || a->owner == b->owner && a->param_index == b->param_index
 }
 
 /// The parameter carrying the `...`, or null when there is none. This is the

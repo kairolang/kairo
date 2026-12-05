@@ -25,6 +25,7 @@ import AST::Context::DeclContext::DeclContext
 import AST::Context::DisambigTable::{
     DisambigTable,
     LookupResult,
+    ScopeRef,
 }
 import AST::Context::InstantiationRegistry::InstantiationRegistry
 import AST::Context::TupleRecords::TupleRecords
@@ -382,6 +383,19 @@ pub class GlobalDisambigTable {
         }
 
         return scope->lookup_existing(name)
+    }
+
+    /// The root of `fid`'s frozen table, for a qualifier that names that
+    /// file (an import handle); a null ref when the file has no table.
+    pub fn file_scope(self, fid: u32) -> ScopeRef {
+        var        r      = ScopeRef{}
+        var unsafe *scope = self.get_scope(fid)
+        if scope != &null {
+            r.table = scope
+            r.node  = scope->root()
+        }
+
+        return r
     }
 
     /// Cross-file qualified lookup. Caller resolves the fid from ImportProcessor,

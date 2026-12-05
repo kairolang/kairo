@@ -78,9 +78,10 @@ pub interface KairoPass {
 
 /// A function pass's check of its own rewrites. The verifier also rejects
 /// a function for debug info no pass touched: under -g the lowering
-/// helpers' lexical blocks sit at line 0, column 1, which it refuses. So a
-/// pass is blamed only for a function the verifier accepted right before
-/// the pass's first rewrite of it.
+/// helpers' lexical blocks sit at line 0, column 1, which it refuses until
+/// debug-names, the last pass, drops the column. So a pass is blamed only
+/// for a function the verifier accepted right before the pass's first
+/// rewrite of it.
 pub class RewriteCheck {
     /// before() has run for this function.
     priv var _seen: bool = false

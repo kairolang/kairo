@@ -181,6 +181,42 @@ pub class DisambigNode {
     }
 }
 
+/// A scope node with the table that owns it. A qualifier's node can belong
+/// to another file's table (an import handle), and a node's keys are its own
+/// table's imm idents, so a lookup at the node must go through that table.
+pub class ScopeRef {
+    pub var table: unsafe *DisambigTable = &null
+    pub var node:  *DisambigNode?        = &null
+
+    pub fn is_null(self) -> bool {
+        return self.node == &null
+    }
+
+    /// `tok`, read in `from`'s file, at this node's level.
+    pub fn lookup(self, from: *ASTContext, tok: Token) -> LookupResult {
+        if self.node == &null {
+            return LookupResult::not_found()
+        }
+
+        return self.table->lookup_tok_from(from, unwrap!(self.node), tok)
+    }
+
+    /// child scope named by `tok`, read in `from`'s file; null ref if none.
+    pub fn child(self, from: *ASTContext, tok: Token) -> ScopeRef {
+        var r = ScopeRef{}
+        if self.node == &null {
+            return r
+        }
+
+        r.node = self.table->child_tok_from(from, unwrap!(self.node), tok)
+        if r.node != &null {
+            r.table = self.table
+        }
+
+        return r
+    }
+}
+
 /// Result of a lookup into DisambigTable.
 /// Carries both the entry and the scope node it was found in,
 /// so the parser can continue walking children if needed.
@@ -383,6 +419,25 @@ pub class DisambigTable {
         return node->get_child(key)
     }
 
+    /// lookup_tok_in / child_tok for a token read in `from`'s file. Another
+    /// file's table is keyed by that file's imm idents, so the token's
+    /// spelling is found there without interning (the existing-key path).
+    fn lookup_tok_from(self, from: *ASTContext, node: *DisambigNode, tok: Token) -> LookupResult {
+        if from == self._ctx {
+            return self.lookup_tok_in(node, tok)
+        }
+
+        return self.lookup_existing_in(node, from->get_spelling(tok))
+    }
+
+    fn child_tok_from(self, from: *ASTContext, node: *DisambigNode, tok: Token) -> *DisambigNode? {
+        if from == self._ctx {
+            return self.child_tok(node, tok)
+        }
+
+        return self.child_existing(node, from->get_spelling(tok))
+    }
+
     /// Non-mutating twins of lookup(string) / lookup(segments), for a probe
     /// from ANOTHER file's parse (GlobalDisambigTable::lookup_in). The
     /// string overloads intern their key, i.e. write this file's imm table
@@ -391,12 +446,7 @@ pub class DisambigTable {
     /// A spelling the table has never seen cannot key an entry, so a find
     /// miss answers not-found exactly as an intern would have.
     fn lookup_existing(self, const name: string) -> LookupResult {
-        var key = self._tbl()->find_ident(name)
-        if key == u32::MAX {
-            return LookupResult::not_found()
-        }
-
-        return self._lookup_in(&self._root, key)
+        return self.lookup_existing_in(&self._root, name)
     }
 
     fn lookup_existing(self, segments: unsafe *[string]) -> LookupResult {
@@ -404,15 +454,9 @@ pub class DisambigTable {
             return LookupResult::not_found()
         }
 
-        var *tbl                = self._tbl()
         var node: *DisambigNode = &self._root
         for var i: usize = 0; i < segments->size() - 1; ++i {
-            var k = tbl->find_ident((*segments)[i])
-            if k == u32::MAX {
-                return LookupResult::not_found()
-            }
-
-            var *next? = node->get_child(k)
+            var *next? = self.child_existing(node, (*segments)[i])
             if next == &null {
                 return LookupResult::not_found()
             }
@@ -420,12 +464,27 @@ pub class DisambigTable {
             node = next
         }
 
-        var last = tbl->find_ident((*segments)[segments->size() - 1])
-        if last == u32::MAX {
+        return self.lookup_existing_in(node, (*segments)[segments->size() - 1])
+    }
+
+    /// lookup_existing at `node`'s level only.
+    fn lookup_existing_in(self, node: *DisambigNode, const name: string) -> LookupResult {
+        var key = self._tbl()->find_ident(name)
+        if key == u32::MAX {
             return LookupResult::not_found()
         }
 
-        return self._lookup_in(node, last)
+        return self._lookup_in(node, key)
+    }
+
+    /// child scope of `node` named `name`, or null; never interns.
+    fn child_existing(self, node: *DisambigNode, const name: string) -> *DisambigNode? {
+        var key = self._tbl()->find_ident(name)
+        if key == u32::MAX {
+            return &null
+        }
+
+        return node->get_child(key)
     }
 
     /// Walks a qualified name chain and returns the final entry.

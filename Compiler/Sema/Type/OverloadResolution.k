@@ -82,6 +82,7 @@ import AST::DeclFacts::{
     decl_spec_kind,
     param_is_type_pack,
     param_type_pack_param,
+    returns_forwarded,
 }
 import AST::LangItems::{
     LangAttrs,
@@ -1235,9 +1236,9 @@ pub class OverloadResolution {
             winners = self._int_tiebreak(&cs, winners)
         }
 
-        // Pointee cv, the same ordering for a pointer parameter: see _cv_better.
+        // Pointer conversions, the same ordering for a pointer parameter: see _ptr_better.
         if winners.size() > 1 {
-            winners = self._cv_tiebreak(&cs, winners)
+            winners = self._ptr_tiebreak(&cs, winners, margs, fargs)
         }
 
         // A float literal is C++'s double: see _flit_better.
@@ -1924,8 +1925,12 @@ pub class OverloadResolution {
         return held
     }
 
-    /// The winners no other winner beats on pointee cv.
-    priv fn _cv_tiebreak(self, cs: *[Candidate], const winners: [usize]) -> [usize] {
+    /// The winners no other winner beats on a pointer conversion.
+    priv fn _ptr_tiebreak(self,
+                          cs:            *[Candidate],
+                          const winners: [usize],
+                          margs:         unsafe *[ArgInfo],
+                          fargs:         unsafe *[ArgInfo]) -> [usize] {
         var keep: [usize]
         for var i: usize = 0; i < winners.size(); ++i {
             var *ci    = &(*cs)[(((winners)[i]))]
@@ -1935,7 +1940,9 @@ pub class OverloadResolution {
                     continue
                 }
 
-                if self._cv_better(&(*cs)[(((winners)[j]))], ci) {
+                var        *cj   = &(*cs)[(((winners)[j]))]
+                var unsafe *args = if (cj->free) => (fargs) else => margs
+                if self._ptr_better(cj, ci, args) {
                     beaten = true
                     break
                 }
@@ -1953,17 +1960,10 @@ pub class OverloadResolution {
         return keep
     }
 
-    /// `x` beats `y` on pointee cv: on no argument does `x`'s pointer
-    /// parameter point at MORE cv than `y`'s of the same pointee, on at
-    /// least one it points at less. A derived pointer reaches `*Base` and
-    /// `*const Base` alike, both at the Converted rank; C++ orders them
-    /// because the first is a subsequence of the second plus a
-    /// qualification conversion ([over.ics.rank]/3.2.1), so `cast(p)` with
-    /// `cast(*Stmt)` beside `cast(*const Stmt)` took the first, and here was
-    /// SC064E for every derived `p`. Only pointers to the same unqualified
-    /// type are compared: a different pointee is a different conversion.
-    /// Same alignment rule as _ref_better.
-    priv fn _cv_better(self, x: *Candidate, y: *Candidate) -> bool {
+    /// `x` beats `y` on the pointer conversions both make at the Converted
+    /// rank: on no argument is `x`'s worse, on at least one it is better
+    /// (_ptr_order). Same alignment rule as _ref_better.
+    priv fn _ptr_better(self, x: *Candidate, y: *Candidate, args: unsafe *[ArgInfo]) -> bool {
         if x->free != y->free {
             return false
         }
@@ -1972,58 +1972,108 @@ pub class OverloadResolution {
             return false
         }
 
-        var better = false
+        var aligned = args != &null && args->size() == x->judged.size()
+        var better  = false
         for var k: usize = 0; k < x->judged.size(); ++k {
-            var *tx? = x->judged[k].target
-            var *ty? = y->judged[k].target
-            if tx == &null || ty == &null || tx == ty {
-                continue
+            var a: *ArgInfo? = null
+            if aligned {
+                a = &(*args)[k]
             }
 
-            // `*B?` beside `*const B?` orders as `*B` beside `*const B`:
-            // the null is carried alike, the pointee's cv is what
-            // differs. Only when both are nullable: a `*B` beside a
-            // `*const B?` differs in more than the qualification.
-            if isa_and_present<NullableType>(canon_unqual(tx))
-                && isa_and_present<NullableType>(canon_unqual(ty)) {
-                tx = self.tu.strip_nullable(canon_unqual(tx))
-                ty = self.tu.strip_nullable(canon_unqual(ty))
-                if tx == &null || ty == &null || tx == ty {
-                    continue
-                }
-            }
-
-            var *px? = dyn_cast_if_present<PointerType>(canon_unqual(tx))
-            var *py? = dyn_cast_if_present<PointerType>(canon_unqual(ty))
-            if px == &null || py == &null || px->is_unsafe != py->is_unsafe {
-                continue
-            }
-
-            if px->pointee == &null || py->pointee == &null {
-                continue
-            }
-
-            if canon_unqual(px->pointee) != canon_unqual(py->pointee) {
-                continue
-            }
-
-            var qx = canon_quals(px->pointee)
-            var qy = canon_quals(py->pointee)
-            if qx == qy {
-                continue
-            }
-
-            if (qx & ~qy) == 0 {
-                better = true
-                continue
-            }
-
-            if (qy & ~qx) == 0 {
+            var o = self._ptr_order(x->judged[k].target, y->judged[k].target, a)
+            if o < 0 {
                 return false
+            }
+
+            if o > 0 {
+                better = true
             }
         }
 
         return better
+    }
+
+    /// How a pointer argument `a` converted to `tx` compares with the same
+    /// argument converted to `ty`: 1 better, -1 worse, 0 unordered. Two
+    /// orderings of [over.ics.rank], both between conversions Kairo ranks
+    /// alike at Converted:
+    ///
+    /// - Pointee cv (3.2.1): `*B` beats `*const B`, the first a subsequence
+    ///   of the second plus a qualification conversion. A derived pointer
+    ///   reaches both, so `cast(p)` with `cast(*Stmt)` beside `cast(*const
+    ///   Stmt)` was SC064E for every derived `p`. Only pointers to the same
+    ///   unqualified type: a different pointee is a different conversion.
+    /// - To void (4.4.2): a pointer to a non-void type converted to a
+    ///   pointer to void is worse than the same converted to any other
+    ///   pointer: `ss << f.rdbuf()` takes basic_ostream's `operator<<(
+    ///   basic_streambuf*)` over its `operator<<(const void*)`. Only for an
+    ///   argument known to be such a pointer (`a`; null when unknown), as
+    ///   clang has it: `&null` reaches both alike.
+    priv fn _ptr_order(self, tx_in: *Type?, ty_in: *Type?, a: *ArgInfo?) -> i32 {
+        var *tx? = tx_in
+        var *ty? = ty_in
+        if tx == &null || ty == &null || tx == ty {
+            return 0
+        }
+
+        // `*B?` beside `*const B?` orders as `*B` beside `*const B`:
+        // the null is carried alike, the pointee's cv is what
+        // differs. Only when both are nullable: a `*B` beside a
+        // `*const B?` differs in more than the qualification.
+        if isa_and_present<NullableType>(canon_unqual(tx))
+            && isa_and_present<NullableType>(canon_unqual(ty)) {
+            tx = self.tu.strip_nullable(canon_unqual(tx))
+            ty = self.tu.strip_nullable(canon_unqual(ty))
+            if tx == &null || ty == &null || tx == ty {
+                return 0
+            }
+        }
+
+        var *px? = dyn_cast_if_present<PointerType>(canon_unqual(tx))
+        var *py? = dyn_cast_if_present<PointerType>(canon_unqual(ty))
+        if px == &null || py == &null || px->pointee == &null || py->pointee == &null {
+            return 0
+        }
+
+        var vx = self.tu.is_void(canon_unqual(px->pointee))
+        var vy = self.tu.is_void(canon_unqual(py->pointee))
+        if vx != vy {
+            var at: *Type? = null
+            if a != &null && unwrap!(a)->ty != &null {
+                at = canon_unqual(self.tu.as_value(unwrap!(a)->ty))
+            }
+
+            var *pa? = dyn_cast_if_present<PointerType>(at)
+            if pa == &null || pa->pointee == &null || self.tu.is_void(canon_unqual(pa->pointee)) {
+                return 0
+            }
+
+            return if (vy) => (1) else => -1
+        }
+
+        if px->is_unsafe != py->is_unsafe {
+            return 0
+        }
+
+        if canon_unqual(px->pointee) != canon_unqual(py->pointee) {
+            return 0
+        }
+
+        var qx = canon_quals(px->pointee)
+        var qy = canon_quals(py->pointee)
+        if qx == qy {
+            return 0
+        }
+
+        if (qx & ~qy) == 0 {
+            return 1
+        }
+
+        if (qy & ~qx) == 0 {
+            return -1
+        }
+
+        return 0
     }
 
     /// The winners no other winner beats on a float literal's type.
@@ -2864,11 +2914,17 @@ pub class OverloadResolution {
                 return
             }
 
+            var cat = a->cat
+            var pk  = c->arg_to_param[order[j]]
+            if pk < params.size() {
+                cat = self._bound_cat(f, params[pk], a)
+            }
+
             tys.push(t)
             cats.push(
                      if (marked_ref) => (Expr::ValueCategory::LValue)
                 else if (a->lit != LitKind::None) => (Expr::ValueCategory::RValue)
-                else => a->cat,
+                else => cat,
             )
         }
 
@@ -2949,6 +3005,25 @@ pub class OverloadResolution {
         if keep == 2 {
             c->note(Verdict::SoftRejected)
         }
+    }
+
+    /// The category argument `a` binds parameter `p` of `f` with. A MOVE
+    /// lvalue is an xvalue to a call (CallTyping::arg_info: passing it moves
+    /// it), but at a forwarding reference `f` hands back (returns_forwarded)
+    /// it deduces `S = U&` and stays the caller's: MoveCheck reads it as a
+    /// borrow and the backend form passes it as written. Shown to clang as
+    /// the xvalue, `oss << n` on a stream with no copy kept libc++'s
+    /// `_Stream&& operator<<(_Stream&&, const T&)`, which an lvalue stream
+    /// fails, and it outranked the member `operator<<` C++ calls.
+    priv fn _bound_cat(self,
+                       f: *FunctionDecl?,
+                       p: *ParamDecl?,
+                       a: *ArgInfo) -> Expr::ValueCategory {
+        if a->pass_moves && returns_forwarded(f, p) {
+            return Expr::ValueCategory::LValue
+        }
+
+        return a->cat
     }
 
     /// # one candidate
@@ -3654,6 +3729,13 @@ pub class OverloadResolution {
                 obj     = a->copy()
                 obj.cat = Expr::ValueCategory::LValue
                 ra      = &obj
+            } else if pi != ARG_PACK_TAIL && self._bound_cat(f, p, a) != a->cat {
+                // A MOVE lvalue at a forwarding reference the callee hands
+                // back binds as the lvalue it is: see _bound_cat.
+                obj            = a->copy()
+                obj.cat        = self._bound_cat(f, p, a)
+                obj.pass_moves = false
+                ra             = &obj
             } else if a->if_lvalue && p->mode == ParamMode::Inout {
                 // Kairo's own `@inout` borrows a place, and an `if`
                 // expression is none. A C++ `T&` still binds the lvalue the

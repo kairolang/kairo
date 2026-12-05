@@ -1151,6 +1151,7 @@ codegen/cxx_range_for_dependent_instance.k	iter.for-loops	cxx.templates,generics
 codegen/cxx_range_for_member_eq.k	iter.for-loops	cxx.calls,ops.overloading,cxx.std-containers
 codegen/cxx_record_field_pod_layout.k	layout.records	life.init,cxx.types,attrs
 codegen/cxx_record_field_zero_default.k	life.init	cxx.types,life.special-members
+codegen/cxx_stream_member_operator.k	cxx.calls	cxx.templates,ops.overloading,move.check
 codegen/cxx_string_less_than.k	cxx.std-containers	cxx.calls,ops.semantics,lib.string
 codegen/cxx_string_less_than_reject.k	expr.overloads	cxx.std-containers,ops.builtin
 codegen/cxx_subscript_ref_vector_method.k	ops.subscript	cxx.types,cxx.calls,lib.vector
@@ -2379,6 +2380,7 @@ debugger/break_on_fn_line.k	cg.options	cg.core,enum.adt
 debugger/debug_info_compile_unit.k	dbg.info	cg.options,opt.pipeline
 debugger/debug_info_hidden.k	dbg.info	opt.pipeline
 debugger/debug_info_kcc_host.k	dbg.info	tools.kcc,interop.include-k
+debugger/debug_info_line_zero_blocks.k	dbg.info	opt.pipeline,cg.core
 debugger/debug_info_lldb_self.k	dbg.info	tools.debugger
 debugger/gdb_formatters.k	tools.debugger	cg.options
 debugger/host_include.k	dbg.info	interop.include-k
@@ -2526,6 +2528,7 @@ parser/disambiguation/generic_primary_commit.k	parse.disambiguation	parse.types
 parser/disambiguation/generic_sync_at_eof.k	parse.recovery	parse.disambiguation,parse.expr
 parser/disambiguation/generic_sync_at_eof_reject.k	parse.recovery	parse.disambiguation,parse.expr
 parser/disambiguation/generic_sync_deep_nesting.k	parse.recovery	parse.disambiguation,parse.expr
+parser/disambiguation/import_handle_generic/main.k	parse.disambiguation	mod.import-forms,resolve.names
 parser/disambiguation/mixed_overload_generic_wins.k	parse.disambiguation	expr.overloads
 parser/disambiguation/module_qualified_generic.k	parse.disambiguation	resolve.names,mod.paths
 parser/disambiguation/no_phantom_hoists.k	parse.disambiguation	stmt.bindings

@@ -28,8 +28,8 @@ ffi "c++" import "vector"
 
 import AST::DeclFacts::{
     decl_name,
-    peel_ref,
     place_has_const_root,
+    returns_forwarded,
 }
 import AST::LangItems::LangAttrs
 import AST::Node::Base::{
@@ -39,7 +39,6 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     RecordType,
-    canon_quals,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -60,7 +59,6 @@ import AST::Node::PrimaryExpressions::{
 import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
-    GenericParamType,
 }
 import AST::ParamMode::ParamMode
 import Diagnostic::NoteText::type_declared_here
@@ -122,7 +120,7 @@ extend MoveCheck {
         // when the callee hands that same parameter back by reference
         // (`_Stream&& operator<<(_Stream&&, const T&)`, so `out << s` leaves
         // `out` usable); any other forwarding callee (`std::move`) moves.
-        if e->value_category == Expr::ValueCategory::LValue && self._returns_forwarded(callee, p) {
+        if e->value_category == Expr::ValueCategory::LValue && returns_forwarded(callee, p) {
             self._mark_addr(e)
             return
         }
@@ -323,28 +321,6 @@ extend MoveCheck {
 
         var *t? = if (unwrap!(p->type_)->canonical != &null) => (unwrap!(p->type_)->canonical) else => p->type_
         return isa_and_present<CXXRValueRefType>(canon_unqual(t))
-    }
-
-    /// `p` is a C++ forwarding reference (`S&&` on an unqualified template
-    /// parameter `S`) and `f` returns `S&` or `S&&`: the argument comes back.
-    priv fn _returns_forwarded(self, f: *FunctionDecl?, p: *ParamDecl?) -> bool {
-        if f == &null || p == &null || f->return_type == &null || !self._rref_param(p) {
-            return false
-        }
-
-        var *s?  = peel_ref(canon_unqual(self._canon(p->type_)))
-        var *rt? = canon_unqual(self._canon(f->return_type))
-        var *r?  = peel_ref(rt)
-        if r == rt
-            || canon_quals(s) != 0
-            || !isa_and_present<GenericParamType>(canon_unqual(s))
-            || !isa_and_present<GenericParamType>(canon_unqual(r)) {
-            return false
-        }
-
-        var *a = cast<GenericParamType>(unwrap!(canon_unqual(s)))
-        var *b = cast<GenericParamType>(unwrap!(canon_unqual(r)))
-        return a == b || a->owner == b->owner && a->param_index == b->param_index
     }
 
     /// `obj.m(...)` / `p->m(...)` bind the receiver; `Type::m(obj, ...)` does not.
