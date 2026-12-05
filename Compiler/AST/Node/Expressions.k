@@ -1524,16 +1524,16 @@ pub class MatchExpr derives Expr {
 ///  x..y | x..=y | ..y | x.. | ..
 ///
 pub class RangeExpr derives Expr {
-    pub var begin:        *Expr ///< null for `..y` or `..`
-    pub var end:          *Expr ///< null for `x..` or `..`
-    pub var is_inclusive: bool  = false ///< true for `..=`
-    pub var as_index:     bool  = false ///< the index of a subscript (`a[i..j]`); written by X (MemberTyping).
-    pub var as_iterable:  bool  = false ///< the iterable of a ranged for (`for i in a..b`); written by X (StmtTyping).
+    pub var begin:        *Expr? = null ///< null for `..y` or `..`
+    pub var end:          *Expr? = null ///< null for `x..` or `..`
+    pub var is_inclusive: bool   = false ///< true for `..=`
+    pub var as_index:     bool   = false ///< the index of a subscript (`a[i..j]`); written by X (MemberTyping).
+    pub var as_iterable:  bool   = false ///< the iterable of a ranged for (`for i in a..b`); written by X (StmtTyping).
 
     pub static fn create(ctx:          *ASTContext,
                          range:        SourceRange,
-                         begin:        *Expr,
-                         end:          *Expr,
+                         begin:        *Expr?,
+                         end:          *Expr?,
                          is_inclusive: bool) -> *RangeExpr {
         var *node = unsafe (ctx->alloc<RangeExpr>() as *RangeExpr)
         node->kind         = ExprKind::RangeExpr
@@ -1645,12 +1645,14 @@ pub class AttributedExpr derives Expr {
     pub var name:     Token
     pub var args:     FrozenList<*Expr>
     pub var has_args: bool              = false
-    pub var operand:  *Expr
+    /// null for an allocation attribute written with arguments and no
+    /// operand, which FeatureGateCheck reports
+    pub var operand: *Expr? = null
 
     pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
                          name:    Token,
-                         operand: *Expr) -> *AttributedExpr {
+                         operand: *Expr?) -> *AttributedExpr {
         var *node = unsafe (ctx->alloc<AttributedExpr>() as *AttributedExpr)
         node->kind     = ExprKind::AttributedExpr
         node->range    = range

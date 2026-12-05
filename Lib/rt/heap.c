@@ -66,6 +66,19 @@ static unsigned char *mi_side_realloc(unsigned char *ptr, size_t old_size, size_
 
 #if KAIRO_RT_HEAP_LARGE
 
+/* mimalloc's AddressSanitizer tracking (MI_TRACK_ASAN, on the runtime's
+ * lines under -fsanitize-address) poisons only mimalloc's own blocks; a
+ * mapping of ours would be a block ASan never checks. So under it nothing
+ * is mapped: every large block, and every growth past the threshold, stays
+ * mimalloc's, and the page map then holds every block Kairo made. The
+ * large-path entry points stay, since rt/alloc.h's inline size test in
+ * every Kairo TU still calls them. */
+#if defined(MI_TRACK_ASAN) && MI_TRACK_ASAN
+#define KAIRO_RT_HEAP_MAPS 0
+#else
+#define KAIRO_RT_HEAP_MAPS 1
+#endif
+
 /* A mapped block's layout: the mapping starts on a page, the block starts
  * hdr_len(align) bytes into it (at least 16, and a multiple of the
  * alignment, which the mapping's page start then gives), and the two words
@@ -105,7 +118,7 @@ static size_t len_of(const unsigned char *ptr) {
 
 /* A large-sized block is a mapping of ours unless mimalloc's page map holds
  * it (kept there by realloc, a fallback when mmap failed, or a C-heap block). */
-static int is_mapped(const unsigned char *ptr) { return !mi_is_in_heap_region(ptr); }
+static int is_mapped(const unsigned char *ptr) { return KAIRO_RT_HEAP_MAPS && !mi_is_in_heap_region(ptr); }
 
 /* The cache: freed mappings, each with its length in its first word (the
  * mapping is free, so the word is ours), and that length again in
@@ -198,6 +211,7 @@ static void raise_threshold(size_t *threshold, size_t len) {
  * Out of mappings (vm.max_map_count) is not out of memory: mimalloc's arenas
  * may still have room, and its page map tells the free. */
 static unsigned char *map_block(size_t size, size_t align, int zeroed, int fresh_ok) {
+    if (!KAIRO_RT_HEAP_MAPS) { return mi_side_alloc(size, align, zeroed); }
     size_t hdr = hdr_len(align), len = map_len(size, hdr);
     if (len == 0) { return NULL; }
     if (!zeroed) {
@@ -278,7 +292,7 @@ unsigned char *kairo_rt_heap_realloc(unsigned char *ptr, size_t old_size, size_t
          * mapping more than twice its length could serve: cut to length,
          * the mapping's resident tail would be lost to the block's next
          * growths, which reach it whole once they need half of it. */
-        if (new_size <= old_size || new_size < __atomic_load_n(&fresh_min, __ATOMIC_RELAXED)) {
+        if (!KAIRO_RT_HEAP_MAPS || new_size <= old_size || new_size < __atomic_load_n(&fresh_min, __ATOMIC_RELAXED)) {
             return mi_side_realloc(ptr, old_size, new_size, align);
         }
         size_t need = map_len(new_size, hdr_len(align));

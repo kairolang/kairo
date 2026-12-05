@@ -57,6 +57,7 @@ import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     AbiKind,
@@ -646,7 +647,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     /// expression attribute. FeatureGateCheck leaves a convention on a
     /// closure to this pass, so the user sees the reason instead of "not yet supported".
     fn visit_attributed_expr(self, n: *AttributedExpr) -> bool {
-        if n == &null || n->operand == &null || !isa<ClosureExpr>(n->operand) {
+        if n == &null || !isa_and_present<ClosureExpr>(n->operand) {
             return true
         }
 

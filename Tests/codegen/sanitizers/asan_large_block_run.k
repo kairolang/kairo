@@ -67,7 +67,6 @@ fn main() -> i32 {
 // REQUIRES: asan-runtime, run-x86_64-linux-gnu
 // Waits on rt/heap.c keeping large blocks in mimalloc under MI_TRACK_ASAN:
 // until then a large block is a mapping of its own that nothing poisons.
-// XFAIL: *
 // RUN: rm -rf %t.d && mkdir -p %t.d
 // RUN: rm -f %t.exe
 // RUN: %kairo %s --target=x86_64-linux-gnu -g -fsanitize-address --sanitizer-runtime-dir=%sanitizer_rt -o %t.exe --cache-dir %t.d/k

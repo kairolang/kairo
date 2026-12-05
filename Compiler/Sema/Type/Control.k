@@ -937,10 +937,13 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
-        var bt: *Type? = null
-        var et: *Type? = null
-        var b_lit = n->begin != &null && self.dyn()->is_untyped_literal(n->begin)
-        var e_lit = n->end != &null && self.dyn()->is_untyped_literal(n->end)
+        // locals: a null check narrows them, it does not follow `n->`
+        var *lo?         = n->begin
+        var *hi?         = n->end
+        var bt:   *Type? = null
+        var et:   *Type? = null
+        var b_lit        = lo != &null && self.dyn()->is_untyped_literal(lo)
+        var e_lit        = hi != &null && self.dyn()->is_untyped_literal(hi)
         // An index range's literal bounds are usize, not i32: every `op []`
         // taking a range takes `Range<usize>` (and the open forms), and a
         // `Range<i32>` from `s[1..3]` would match none of them. Elsewhere
@@ -955,13 +958,13 @@ pub class <T: type> ControlTyping {
         // literal, and takes the hint the same way.
         if lit_t != &null {
             var shape = ArgInfo()
-            b_lit = b_lit || n->begin != &null && self.dyn()->literal_expr_shape(n->begin, &shape)
-            e_lit = e_lit || n->end != &null && self.dyn()->literal_expr_shape(n->end, &shape)
+            b_lit = b_lit || lo != &null && self.dyn()->literal_expr_shape(lo, &shape)
+            e_lit = e_lit || hi != &null && self.dyn()->literal_expr_shape(hi, &shape)
         }
 
         if b_lit && !e_lit {
-            if n->end != &null {
-                et = self._bound_type(n->end, &null)
+            if hi != &null {
+                et = self._bound_type(hi, &null)
             }
 
             var *b_hint? = et
@@ -969,15 +972,15 @@ pub class <T: type> ControlTyping {
                 b_hint = lit_t
             }
 
-            bt = self._bound_type(n->begin, b_hint)
+            bt = self._bound_type(unwrap!(lo), b_hint) // b_lit: lo is there
         } else {
             var b_hint: *Type? = null
             if b_lit {
                 b_hint = lit_t
             }
 
-            if n->begin != &null {
-                bt = self._bound_type(n->begin, b_hint)
+            if lo != &null {
+                bt = self._bound_type(lo, b_hint)
             }
 
             var *e_hint? = bt
@@ -985,8 +988,8 @@ pub class <T: type> ControlTyping {
                 e_hint = lit_t
             }
 
-            if n->end != &null {
-                et = self._bound_type(n->end, e_hint)
+            if hi != &null {
+                et = self._bound_type(hi, e_hint)
             }
         }
 
@@ -998,18 +1001,18 @@ pub class <T: type> ControlTyping {
         // clang rejects one the type cannot hold. An unknown range has no
         // record to be built as. A loop's iterable stays untyped:
         // StmtTyping::_instance_range counts it over the instance's type.
-        var b_inst = !n->as_iterable && bt == &null && expr_instance_typed(n->begin)
-        var e_inst = !n->as_iterable && et == &null && expr_instance_typed(n->end)
+        var b_inst = !n->as_iterable && bt == &null && expr_instance_typed(lo)
+        var e_inst = !n->as_iterable && et == &null && expr_instance_typed(hi)
         if b_inst || e_inst {
             // The other bound's type as `_bound_type` read it: a narrowed
             // nullable bound is its value.
             var other:   *Expr? = null
             var other_t: *Type? = null
             if b_inst && !e_inst {
-                other   = n->end
+                other   = hi
                 other_t = et
             } else if e_inst && !b_inst {
-                other   = n->begin
+                other   = lo
                 other_t = bt
             }
 
@@ -1025,9 +1028,10 @@ pub class <T: type> ControlTyping {
                 }
 
                 if fill == &null {
+                    // an instance-typed bound is there (expr_instance_typed)
                     self._range_needs_type(
                         n,
-                        if (b_inst) => (n->begin) else => n->end,
+                        if (b_inst) => (unwrap!(lo)) else => unwrap!(hi),
                     )
 
                     return &null
@@ -1043,8 +1047,8 @@ pub class <T: type> ControlTyping {
             }
         }
 
-        if n->begin != &null && !b_inst && self.dyn()->propagate(n, n->begin)
-            || n->end != &null && !e_inst && self.dyn()->propagate(n, n->end) {
+        if lo != &null && !b_inst && self.dyn()->propagate(n, lo)
+            || hi != &null && !e_inst && self.dyn()->propagate(n, hi) {
             return &null
         }
 
@@ -1080,9 +1084,9 @@ pub class <T: type> ControlTyping {
         // record of the bound it has: `a..` and `..` start somewhere and run
         // to the end, `..b` / `..=b` run from the start.
         var k = WellKnownType::Range
-        if n->end == &null {
+        if hi == &null {
             k = WellKnownType::RangeFrom
-        } else if n->begin == &null {
+        } else if lo == &null {
             k = WellKnownType::RangeTo
         }
 

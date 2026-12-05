@@ -195,7 +195,7 @@ pub class ConstructorPattern derives AstPattern {
     pub static fn create(
         ctx:        *ASTContext,
         range:      SourceRange,
-        head:       *Expr,                        // Expr, not Type
+        head:       *Expr?,                       // Expr, not Type; null when is_dotted
         dotted:     Token,
         is_dotted:  bool,
         has_parens: bool

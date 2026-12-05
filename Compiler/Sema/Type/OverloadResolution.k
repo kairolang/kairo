@@ -895,14 +895,17 @@ pub class OverloadResolution {
     /// `a != b` is `!(a == b)` whenever no `operator!=` takes the operands,
     /// even with `!=` overloads in scope. libc++ declares only `==` on its
     /// iterators, beside a std full of `!=` for optional, variant, pair.
+    /// `defer`: judged as resolve_mixed's defer mode judges, so a dependent
+    /// argument is assumed and the concrete ones still decide.
     fn any_viable(self,
                   members:      unsafe *[*Decl],
                   margs:        unsafe *[ArgInfo],
                   has_receiver: bool,
                   frees:        unsafe *[*Decl],
                   fargs:        unsafe *[ArgInfo],
-                  receiver:     *Type? = null) -> bool {
-        if self._any_dependent(margs) || self._any_dependent(fargs) {
+                  receiver:     *Type? = null,
+                  defer:        bool = false) -> bool {
+        if !defer && (self._any_dependent(margs) || self._any_dependent(fargs)) {
             return true
         }
 
@@ -913,6 +916,7 @@ pub class OverloadResolution {
             frees,
             fargs,
             receiver,
+            defer,
         )
 
         for var i: usize = 0; i < cs.size(); ++i {
@@ -927,14 +931,15 @@ pub class OverloadResolution {
     /// Per argument of `margs`, whether some candidate is rejected at it
     /// (Candidate::fail_arg), reporting nothing: the arguments a "candidate
     /// not viable" note would name. A free candidate's `fargs[k]` is
-    /// `margs[k - 1]` (the receiver operand first).
+    /// `margs[k - 1]` (the receiver operand first). `defer` as any_viable's.
     fn blamed_args(self,
                    members:      unsafe *[*Decl],
                    margs:        unsafe *[ArgInfo],
                    has_receiver: bool,
                    frees:        unsafe *[*Decl],
                    fargs:        unsafe *[ArgInfo],
-                   receiver:     *Type? = null) -> [bool] {
+                   receiver:     *Type? = null,
+                   defer:        bool = false) -> [bool] {
         var out: [bool]
         for var i: usize = 0; i < margs->size(); ++i {
             out.push(false)
@@ -947,6 +952,7 @@ pub class OverloadResolution {
             frees,
             fargs,
             receiver,
+            defer,
         )
 
         for var i: usize = 0; i < cs.size(); ++i {
@@ -979,12 +985,13 @@ pub class OverloadResolution {
                        has_receiver: bool,
                        frees:        unsafe *[*Decl],
                        fargs:        unsafe *[ArgInfo],
-                       receiver:     *Type?) -> [Candidate] {
+                       receiver:     *Type?,
+                       defer:        bool) -> [Candidate] {
         var cs: [Candidate]
-        self._collect(&cs, members, margs, has_receiver, receiver, false, false)
+        self._collect(&cs, members, margs, has_receiver, receiver, false, defer)
 
         if fargs != &null {
-            self._collect(&cs, frees, fargs, false, &null, true, false)
+            self._collect(&cs, frees, fargs, false, &null, true, defer)
         }
 
         return cs

@@ -584,7 +584,7 @@ pub class AllocAttrTable {
                 }
             } case AllocNode::Type {
                 if n->operand != &null {
-                    u.ty = expr_as_type(ctx, n->operand)
+                    u.ty = expr_as_type(ctx, unwrap!(n->operand))
                 }
 
                 if u.ty == &null {

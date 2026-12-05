@@ -105,7 +105,7 @@ pub class RangeLowering derives ASTWriter<RangeLowering> {
         var *init  = NamedInitializerExpr::create(self.ctx, at, &null)
         var fields = self.list_builder<InitField>()
         if n->begin != &null {
-            fields.push(self._field(at, LangMembers::range_begin(), n->begin))
+            fields.push(self._field(at, LangMembers::range_begin(), unwrap!(n->begin)))
         } else if n->end == &null {
             // `..`: X typed it RangeFrom<T>; it starts at the first index.
             var zk    = BuiltinKind::USize
@@ -124,7 +124,7 @@ pub class RangeLowering derives ASTWriter<RangeLowering> {
         }
 
         if n->end != &null {
-            fields.push(self._field(at, LangMembers::range_end(), n->end))
+            fields.push(self._field(at, LangMembers::range_end(), unwrap!(n->end)))
             fields.push(
                 self._field(
                     at,

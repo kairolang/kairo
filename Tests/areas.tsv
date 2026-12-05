@@ -1533,6 +1533,7 @@ codegen/generics/duck_deduced_local.k	generics.unbounded	stmt.bindings,resolve.m
 codegen/generics/duck_deduced_local_reject.k	generics.unbounded	stmt.bindings,resolve.members
 codegen/generics/duck_extension_member_call.k	generics.unbounded	extend,resolve.members,expr.calls,cg.plan
 codegen/generics/duck_extension_member_view.k	generics.unbounded	extend,resolve.members,expr.calls
+codegen/generics/duck_fixed_callee_narrowed_run.k	generics.unbounded	null.narrowing,class.crtp
 codegen/generics/duck_null_argument.k	generics.unbounded	ptr.kinds,expr.calls
 codegen/generics/extension_bounds_conditional_run.k	extend	iface.conformance,expr.overloads
 codegen/generics/fn_spec_finally_run.k	generics.specialization	finally,expr.overloads
@@ -3167,6 +3168,7 @@ sema/check/destructure_binders_uncopyable.k	move.check	iter.for-loops
 sema/check/discarded_value.k	stmt.bindings	-
 sema/check/dispatch_on_free_function.k	class.virtual	extend,diag.registry,diag.rendering
 sema/check/duck_body_type_check_only.k	generics.unbounded	class.crtp,null.narrowing
+sema/check/duck_fixed_callee_args.k	generics.unbounded	class.crtp,null.narrowing,ptr.kinds,expr.overloads
 sema/check/duck_for_instance_typed_iterable.k	sema.unsupported	iter.for-loops,generics.unbounded
 sema/check/duck_generics_gate.k	lang.gates	generics.unbounded
 sema/check/dynamic_layout_no_vdtor.k	generics.instantiation	class.virtual

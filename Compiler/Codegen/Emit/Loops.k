@@ -348,9 +348,12 @@ extend EmitIR {
             x = cast<ParenExpr>(x)->inner
         }
 
-        var *r     = cast<RangeExpr>(x)
-        var b_inst = r->begin->type_ == &null
-        var e_inst = r->end->type_ == &null
+        var *r = cast<RangeExpr>(x)
+        // both bounds: StmtTyping::_instance_range marks no open range
+        var *rb    = unwrap!(r->begin)
+        var *re    = unwrap!(r->end)
+        var b_inst = rb->type_ == &null
+        var e_inst = re->type_ == &null
         s->spell(at, "{")
         if n->inst_elem != &null {
             s->spell(
@@ -361,21 +364,21 @@ extend EmitIR {
 
         if b_inst {
             s->spell(at, "auto&& __kairo_rb = ")
-            self.emit(r->begin)
+            self.emit(rb)
             s->spell(at, ";")
         } else if n->inst_elem != &null {
             s->spell(at, "__kairo_rt __kairo_lo{")
-            self.emit(r->begin)
+            self.emit(rb)
             s->spell(at, "};")
         }
 
         if e_inst {
             s->spell(at, "auto&& __kairo_re = ")
-            self.emit(r->end)
+            self.emit(re)
             s->spell(at, ";")
         } else if n->inst_elem != &null {
             s->spell(at, "__kairo_rt __kairo_hi{")
-            self.emit(r->end)
+            self.emit(re)
             s->spell(at, "};")
         }
 
@@ -396,7 +399,7 @@ extend EmitIR {
             s->spell(at, "__kairo_rt __kairo_lo{__kairo_rb};")
         } else if n->inst_elem == &null {
             s->spell(at, "__kairo_rt __kairo_lo{")
-            self.emit(r->begin)
+            self.emit(rb)
             s->spell(at, "};")
         }
 
@@ -404,7 +407,7 @@ extend EmitIR {
             s->spell(at, "__kairo_rt __kairo_hi{__kairo_re};")
         } else if n->inst_elem == &null {
             s->spell(at, "__kairo_rt __kairo_hi{")
-            self.emit(r->end)
+            self.emit(re)
             s->spell(at, "};")
         }
 

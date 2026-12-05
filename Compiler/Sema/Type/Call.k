@@ -3339,7 +3339,17 @@ pub class <T: type> CallTyping {
             }
         }
 
-        if !self.narrow_args(&all, &args, has_receiver, recv) {
+        var defer = qual == &null && self._callee_fixed(all, args, recv)
+        if !self.narrow_args(
+            &all,
+            &args,
+            has_receiver,
+            recv,
+            &null,
+            &null,
+            true,
+            defer,
+        ) {
             self.dyn()->poison_only(n)
             return &null
         }
@@ -3352,19 +3362,22 @@ pub class <T: type> CallTyping {
         var outer_callee = self.dyn()->ovl.call_callee
         self.dyn()->ovl.call_syntax = true
         self.dyn()->ovl.call_callee = n->callee
-        var r: OvlResult = self.dyn()->ovl.resolve(
+        var r: OvlResult = self.dyn()->ovl.resolve_mixed(
             &all,
             &args,
             has_receiver,
+            &null,
+            &null,
             n->range,
             name.copy(),
             recv,
+            defer,
             qual,
         )
 
         self.dyn()->ovl.call_syntax = outer_cs
         self.dyn()->ovl.call_callee = outer_callee
-        if r.outcome == OvlOutcome::Dependent {
+        if r.outcome == OvlOutcome::Dependent || r.outcome == OvlOutcome::Deferred {
             self._check_forwarded_pack(n, all, args)
             // A range, list, set, map or tuple literal waited for its parameter
             // (range_literal_shape, list_literal_shape) and the instance
@@ -3422,6 +3435,17 @@ pub class <T: type> CallTyping {
 
         if recv != &null {
             r.ded.bind_from_record(canon_unqual(recv))
+        }
+
+        // defer-mode winner: its arguments are converted and checked as any
+        // call's, but the call stays the instance's, no callee bound and no
+        // type, so the backend still writes it as it did and a local
+        // initialized from it is still typed by the instance
+        if defer {
+            self.finish_call_args(unwrap!(r.decl), &args, &r)
+            self._warn_unmarked(&args, &r)
+            self.dyn()->mark_unknown(n)
+            return &null
         }
 
         if step != &null && step->access_kind == ChainExpr::AccessKind::ColonColon {
@@ -3503,6 +3527,54 @@ pub class <T: type> CallTyping {
         return rt
     }
 
+    /// A call with an argument only the instance types (ArgInfo::dependent)
+    /// whose callee that argument cannot change: every candidate is a Kairo
+    /// function with no generic parameters of its own or of its extension,
+    /// reached through no receiver or a record one. No argument type then
+    /// deduces, adds an ADL candidate at the instance (the backend names the
+    /// callee qualified) or picks among imported templates, so the call
+    /// resolves in defer mode: the untyped arguments are assumed, every
+    /// other argument is converted and checked against its parameter, and
+    /// only a lone viable candidate is chosen (OverloadResolution::_undecided).
+    /// An argument naming an overload set or generic function is untyped for
+    /// another reason (_callable_args) and keeps the whole call per instance.
+    priv fn _callee_fixed(self, const all: [*Decl], const args: [ArgInfo], recv: *Type?) -> bool {
+        var any = false
+        for var i: usize = 0; i < args.size(); ++i {
+            if !args[i].dependent {
+                continue
+            }
+
+            if self.dyn()->names_callable(args[i].expr) {
+                return false
+            }
+
+            any = true
+        }
+
+        if !any || all.size() == 0 {
+            return false
+        }
+
+        if recv != &null && self.dyn()->tu.record_decl(canon_unqual(recv)) == &null {
+            return false
+        }
+
+        for var i: usize = 0; i < all.size(); ++i {
+            var *f? = dyn_cast<FunctionDecl>((all)[i])
+            if f == &null || f->is_imported() || f->generic_params.size() > 0 {
+                return false
+            }
+
+            var *ext? = decl_extension_of(f)
+            if ext != &null && decl_generic_params(ext).size() > 0 {
+                return false
+            }
+        }
+
+        return true
+    }
+
     /// Nullable places passed where only their VALUE fits (Compiler/Spec/Nullables.md#narrowed-reads).
     /// Selection judges an argument by ArgInfo::ty, which for a `T?` place
     /// is `T?`, so `take(a)` with `fn take(x: i32)` would be "no matching
@@ -3522,7 +3594,8 @@ pub class <T: type> CallTyping {
     /// being `args[i]` (the receiver operand first); a read made is made in
     /// both. `must` false narrows a proven place and reports nothing: the
     /// check that `cands` are only some of the forms that may take the
-    /// arguments makes, before the one that resolves.
+    /// arguments makes, before the one that resolves. `defer`: the call
+    /// resolves in defer mode (_callee_fixed), and is judged so here.
     fn narrow_args(self,
                    cands:        *[*Decl],
                    args:         *[ArgInfo],
@@ -3530,7 +3603,8 @@ pub class <T: type> CallTyping {
                    recv:         *Type?,
                    frees:        unsafe *[*Decl] = &null,
                    fargs:        unsafe *[ArgInfo] = &null,
-                   must:         bool = true) -> bool {
+                   must:         bool = true,
+                   defer:        bool = false) -> bool {
         var idx: [usize]
         for var i: usize = 0; i < args->size(); ++i {
             var *a = &(*args)[i]
@@ -3561,6 +3635,7 @@ pub class <T: type> CallTyping {
                 frees,
                 fargs,
                 recv,
+                defer,
             )
         }
 
@@ -3600,6 +3675,7 @@ pub class <T: type> CallTyping {
             frees,
             fp,
             recv,
+            defer,
         ) {
             if must {
                 var was: [bool] = self.dyn()->ovl.blamed_args(
@@ -3609,6 +3685,7 @@ pub class <T: type> CallTyping {
                     frees,
                     fargs,
                     recv,
+                    defer,
                 )
 
                 var now: [bool] = self.dyn()->ovl.blamed_args(
@@ -3618,6 +3695,7 @@ pub class <T: type> CallTyping {
                     frees,
                     fp,
                     recv,
+                    defer,
                 )
 
                 var read: [usize]
@@ -3649,6 +3727,7 @@ pub class <T: type> CallTyping {
                 frees,
                 fp,
                 recv,
+                defer,
             )
 
             if still {

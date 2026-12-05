@@ -473,7 +473,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
 
         // A calling convention on a closure is an error of its own, with
         // its reason (CallConvCheck), not a feature still to come.
-        if n->operand != &null && isa<ClosureExpr>(n->operand) && call_conv_of_attr(nm) != 0 {
+        if isa_and_present<ClosureExpr>(n->operand) && call_conv_of_attr(nm) != 0 {
             return true
         }
 
@@ -1207,8 +1207,8 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
                         const q:  string,
                         const nm: string,
                         const u:  AllocAttrUse) {
-        var *opd = n->operand
-        var row  = AllocAttrTable::row(u.row as usize)
+        var *opd? = n->operand
+        var row   = AllocAttrTable::row(u.row as usize)
         if row.node == AllocNode::Type {
             var b = self.sc->diag->report(
                 DiagID::SC364E,

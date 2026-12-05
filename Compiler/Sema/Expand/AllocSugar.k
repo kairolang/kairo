@@ -141,7 +141,7 @@ pub class AllocSugarDesugar derives ASTWriter<AllocSugarDesugar> {
 
         // The generic form of `@create` / `@destroy`: the parser already
         // built `name<T>(args)`, with the attribute's token as the callee's.
-        var *opd = n->operand
+        var *opd? = n->operand
         if !n->has_args && opd != &null && isa<CallExpr>(opd) {
             var *c    = cast<CallExpr>(opd)
             var *cid? = dyn_cast<NamedIdentExpr>(c->callee)
@@ -213,7 +213,8 @@ pub class AllocSugarDesugar derives ASTWriter<AllocSugarDesugar> {
                 self.sc->ctx,
                 n->range,
                 call,
-                self._primitive_init(opd),
+                // classify refused a Construction or Value row with no operand
+                self._primitive_init(unwrap!(opd)),
             )
         }
 
@@ -235,7 +236,7 @@ pub class AllocSugarDesugar derives ASTWriter<AllocSugarDesugar> {
         var unsafe **av       = self.sc->ctx->alloc_array<*Expr>(argc)
         var        ai:  usize = 0
         if row.node == AllocNode::Value {
-            av[ai] = opd
+            av[ai] = unwrap!(opd)
             ai += 1
         }
 
