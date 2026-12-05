@@ -415,6 +415,7 @@ fn io_param_decl(ar: *ASTArchive, n: *Declarations::ParamDecl) {
     eval if defined!(DEBUG) {
         ar->sema_false(n->has_default, "ParamDecl::has_default")
         ar->sema_false(n->cxx_int_alias, "ParamDecl::cxx_int_alias")
+        ar->sema_false(n->cxx_float_alias, "ParamDecl::cxx_float_alias")
         ar->sema_false(n->cxx_alias_ptr, "ParamDecl::cxx_alias_ptr")
         ar->sema_none<Decl>(n->default_thunk, "ParamDecl::default_thunk")
         ar->sema_false(n->default_thunk_home, "ParamDecl::default_thunk_home")

@@ -2417,10 +2417,11 @@ pub class DeclImport {
                 unnamed,
             )
 
-            kp->is_pack       = is_pack
-            kp->has_default   = p->hasDefaultArg()                  // read by OverloadResolution.
-            kp->cxx_int_alias = ti->is_int_alias(p->getType())
-            kp->cxx_alias_ptr = ti->is_alias_indirect(p->getType())
+            kp->is_pack         = is_pack
+            kp->has_default     = p->hasDefaultArg()                  // read by OverloadResolution.
+            kp->cxx_int_alias   = ti->is_int_alias(p->getType())
+            kp->cxx_float_alias = ti->is_float_alias(p->getType())
+            kp->cxx_alias_ptr   = ti->is_alias_indirect(p->getType())
             kf->cxx_param_spellings.push(ti->spelling(p->getType()))
             params.push(kp)
             idx += 1

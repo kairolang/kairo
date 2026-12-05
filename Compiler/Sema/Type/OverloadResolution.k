@@ -485,7 +485,8 @@ pub struct ArgJudgment {
     pub var bind: RefBind = RefBind::None
     /// How a TYPED integer argument bound AT EXACT: Unjudged (not an
     /// integer, not Exact, an untyped literal), Natural its natural C type,
-    /// Alias a same-width C alias (ParamDecl::cxx_int_alias), and how a
+    /// Alias a same-width C alias (ParamDecl::cxx_int_alias); likewise a
+    /// typed float, Alias a binary64 `long double` (cxx_float_alias); and how a
     /// string literal bound a C string parameter: Natural `const char *`,
     /// Alias a byte pointer. Read only by the integer tiebreak.
     pub var int_kind: ExactFit = ExactFit::Unjudged
@@ -1796,7 +1797,8 @@ pub class OverloadResolution {
     /// `std::cout << x` with x: i32 tied `operator<<(int)` and
     /// `operator<<(long)` on Windows. Only typed arguments: an untyped
     /// literal ties every integer overload on purpose (§5), and still does.
-    /// Same alignment rule as _ref_better.
+    /// A typed f64 is judged the same way against `double` and a binary64
+    /// `long double`. Same alignment rule as _ref_better.
     priv fn _int_better(self, x: *Candidate, y: *Candidate) -> bool {
         if x->free != y->free {
             return false
@@ -2039,10 +2041,12 @@ pub class OverloadResolution {
     /// _rank_literal_arg reads it: Natural the float the literal takes with
     /// no expected type (f64 unless it does not fit there). For an imported
     /// candidate (`cxx`) Natural is f64 always: to C++ the literal is a
-    /// double whatever its value. A dependent parameter is not judged: what
+    /// double whatever its value. `alias`: the parameter is a binary64
+    /// `long double` (ParamDecl::cxx_float_alias), an f64 that is not C++'s
+    /// `double`, so never Natural. A dependent parameter is not judged: what
     /// the literal deduces there is the generic tiebreak's business, not
     /// this one's.
-    priv fn _flit_code(self, a: *ArgInfo, pt: *Type?, cxx: bool) -> ExactFit {
+    priv fn _flit_code(self, a: *ArgInfo, pt: *Type?, cxx: bool, alias: bool) -> ExactFit {
         if pt == &null || pt->is_dependent() {
             return ExactFit::Unjudged
         }
@@ -2061,7 +2065,8 @@ pub class OverloadResolution {
 
         var natural = if (cxx) => (BuiltinKind::F64)
                       else => untyped_float_kind(self.sc->ctx, a->lit_text)
-        return if (self.tu.kind_of(t) == natural) => (ExactFit::Natural) else => ExactFit::Alias
+        return if ((!alias) && self.tu.kind_of(t) == natural) => (ExactFit::Natural)
+               else => ExactFit::Alias
     }
 
     /// ArgJudgment::flit_kind code for an int literal ranked Exact against an
@@ -3801,6 +3806,17 @@ pub class OverloadResolution {
                                         else => ExactFit::Natural
             }
 
+            // A typed f64 is EXACT against `double` and, where `long double`
+            // is binary64, against `long double` too; to C++ only `double` is
+            // the identity, the integer case's order.
+            if r == ImplicitRank::Exact
+                && a->lit == LitKind::None
+                && a->ty != &null
+                && self.tu.is_float(a->ty) {
+                c->judged[i].int_kind = if (p->cxx_float_alias) => (ExactFit::Alias)
+                                        else => ExactFit::Natural
+            }
+
             // usize / isize is C++'s size_t / ptrdiff_t, which Linux and
             // Windows make the natural C type of its width (`unsigned long`
             // on LP64, `unsigned long long` on LLP64; Darwin and wasm32 are
@@ -3836,7 +3852,7 @@ pub class OverloadResolution {
             }
 
             if r == ImplicitRank::Exact && a->lit == LitKind::Float {
-                c->judged[i].flit_kind = self._flit_code(a, pt, unwrap!(f)->is_imported())
+                c->judged[i].flit_kind = self._flit_code(a, pt, unwrap!(f)->is_imported(), p->cxx_float_alias)
             }
 
             // An imported overload set is ranked as C++ ranks it (docs:

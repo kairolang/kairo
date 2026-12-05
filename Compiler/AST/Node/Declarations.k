@@ -512,6 +512,11 @@ pub class ParamDecl derives Decl {
     /// with (`long` on LLP64 is i32, as `int` is). TypeImport::is_int_alias
     /// sets it; OverloadResolution's integer tiebreak reads it.
     pub var cxx_int_alias: bool = false
+    /// Imported C++ param of type `long double` where it is binary64: Kairo
+    /// imports it as f64, which the target spells `double` (arm64 Darwin and
+    /// Windows, MSVC). TypeImport::is_float_alias sets it; OverloadResolution
+    /// prefers the `double` overload of a tie with it.
+    pub var cxx_float_alias: bool = false
     /// Imported C++ param that is a pointer (or non-const lvalue reference)
     /// to such an alias: `unsigned long*` on i686, where Kairo's `u32`
     /// spells `unsigned int`. TypeImport::is_alias_indirect sets it; EmitIR
@@ -585,18 +590,19 @@ pub class ParamDecl derives Decl {
         node->kind  = DeclKind::ParamDecl
         node->range = range
         node->init_annotations(&ctx->ast_alloc)
-        node->mode          = ParamMode::Value
-        node->mode_range    = SourceRange::invalid()
-        node->name          = name
-        node->type_         = type_
-        node->index         = index
-        node->unname        = unname
-        node->is_pack       = false
-        node->cxx_int_alias = false
-        node->cxx_alias_ptr = false
-        node->keyword_only  = false
-        node->default_thunk = &null
-        node->pack_type     = &null
+        node->mode            = ParamMode::Value
+        node->mode_range      = SourceRange::invalid()
+        node->name            = name
+        node->type_           = type_
+        node->index           = index
+        node->unname          = unname
+        node->is_pack         = false
+        node->cxx_int_alias   = false
+        node->cxx_float_alias = false
+        node->cxx_alias_ptr   = false
+        node->keyword_only    = false
+        node->default_thunk   = &null
+        node->pack_type       = &null
         return unsafe (node as *ParamDecl)
     }
 
@@ -606,18 +612,19 @@ pub class ParamDecl derives Decl {
         node->kind  = DeclKind::ParamDecl
         node->range = range
         node->init_annotations(&ctx->ast_alloc)
-        node->mode          = ParamMode::Value
-        node->mode_range    = SourceRange::invalid()
-        node->name          = name
-        node->type_         = &null
-        node->is_self       = true
-        node->index         = 0
-        node->is_pack       = false
-        node->cxx_int_alias = false
-        node->cxx_alias_ptr = false
-        node->keyword_only  = false
-        node->default_thunk = &null
-        node->pack_type     = &null
+        node->mode            = ParamMode::Value
+        node->mode_range      = SourceRange::invalid()
+        node->name            = name
+        node->type_           = &null
+        node->is_self         = true
+        node->index           = 0
+        node->is_pack         = false
+        node->cxx_int_alias   = false
+        node->cxx_float_alias = false
+        node->cxx_alias_ptr   = false
+        node->keyword_only    = false
+        node->default_thunk   = &null
+        node->pack_type       = &null
         return unsafe (node as *ParamDecl)
     }
 
@@ -628,14 +635,15 @@ pub class ParamDecl derives Decl {
         node->range         = range
         node->type_         = &null
         node->init_annotations(&ctx->ast_alloc)
-        node->mode          = ParamMode::Value
-        node->mode_range    = SourceRange::invalid()
-        node->is_pack       = false
-        node->cxx_int_alias = false
-        node->cxx_alias_ptr = false
-        node->keyword_only  = false
-        node->default_thunk = &null
-        node->pack_type     = &null
+        node->mode            = ParamMode::Value
+        node->mode_range      = SourceRange::invalid()
+        node->is_pack         = false
+        node->cxx_int_alias   = false
+        node->cxx_float_alias = false
+        node->cxx_alias_ptr   = false
+        node->keyword_only    = false
+        node->default_thunk   = &null
+        node->pack_type       = &null
         return unsafe (node as *ParamDecl)
     }
 

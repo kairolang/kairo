@@ -163,6 +163,12 @@ extend EmitPlan {
         return p.copy() + ".decl.hh"
     }
 
+    /// The line a plain header writes where its includes end; never left in
+    /// a written header (EmitCXXHeader::guard_macros replaces it).
+    pub static fn macro_guard_mark() -> string {
+        return "#pragma kairo_macro_guard"
+    }
+
     /// `p`'s cycle group (from 1), or 0 when no include cycle runs through
     /// it (note_header_cycles).
     pub static fn header_cycle(const p: string) -> u32 {

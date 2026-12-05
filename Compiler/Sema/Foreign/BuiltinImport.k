@@ -459,6 +459,10 @@ pub class BuiltinImport {
 
             kp->has_default   = false
             kp->cxx_int_alias = ti->is_int_alias(fpt->getParamType(i as u32))
+            kp->cxx_float_alias = ti->is_float_alias(
+                fpt->getParamType(i as u32),
+            )
+
             kp->cxx_alias_ptr = ti->is_alias_indirect(
                 fpt->getParamType(i as u32),
             )

@@ -1362,6 +1362,24 @@ pub class TypeImport {
         return nat.getCanonicalType() != c
     }
 
+    /// Whether `qt` (through a reference) is `long double` where it is
+    /// binary64: it imports as f64 (_long_double_is_f64), as `double` does,
+    /// and an f64 argument binding it is, to C++, a floating conversion,
+    /// so a tie prefers the `double` parameter (`std::sqrt(x)` on arm64
+    /// Darwin and Windows).
+    fn is_float_alias(self, qt: clang::QualType) -> bool {
+        var c = qt.getNonReferenceType().getCanonicalType().getUnqualifiedType()
+        var unsafe *bt = c->getAs<clang::BuiltinType>()
+        return bt != &null
+            && bt->getKind() == clang::BuiltinType::LongDouble
+            && self._long_double_is_f64(bt)
+    }
+
+    /// `long double` (`bt`) is binary64 on this target, so it imports as f64.
+    priv fn _long_double_is_f64(self, bt: unsafe *const clang::BuiltinType) -> bool {
+        return self.cctx->getTypeSize(clang::QualType(bt, 0)) == 64
+    }
+
     /// Whether `qt` is a pointer, or a non-const lvalue reference, to a C
     /// integer alias (is_int_alias). Kairo's integer is the target's natural
     /// one, so the argument's C++ type is `unsigned int*` where the
@@ -1464,7 +1482,7 @@ pub class TypeImport {
 
         if k == clang::BuiltinType::LongDouble {
             var bits = self.cctx->getTypeSize(clang::QualType(bt, 0))
-            if bits == 64 {
+            if self._long_double_is_f64(bt) {
                 return self.store->builtin(BuiltinKind::F64)
             }
 

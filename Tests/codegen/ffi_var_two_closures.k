@@ -11,5 +11,6 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
+// REQUIRES: host-linux
 // RUN: %kairo %s -o %t.exe
 // RUN: %t.exe; test $? -eq 7

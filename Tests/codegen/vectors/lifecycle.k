@@ -80,7 +80,7 @@ fn cp_vectors() -> i32 {
         if copied != 8 { return 2 }
         b[0].v = 100
         if a[0].v != 0 { return 3 }
-        a.pop()                                         // one drop
+        a.truncate(a.size() - 1)                        // one drop
         if dropped != 1 { return 4 }
         a.drain(1..3)
         if (a.size() != 5) || (a[1].v != 3) { return 5 }

@@ -241,6 +241,10 @@ pub class InterfaceEmitter {
     /// shape kals' bridge modes write.
     pub var split_cycle: bool = false
     pub var cycle_tail:  bool = false
+    /// A plain header (no #line directives): the prologue ends with
+    /// EmitPlan::macro_guard_mark, where EmitCXXHeader::guard_macros
+    /// shields the rest from the includer's macros.
+    pub var macro_guard: bool = false
     /// The instances a kcc include's plan named but does not instantiate
     /// (IncludeEmitter prunes tier 3): their type-id specializations are
     /// still the host's to see.
@@ -1376,6 +1380,11 @@ pub class InterfaceEmitter {
             }
 
             self._cg->out()->directive(at, "#include \"" + p + "\"")
+        }
+
+        // after every include: a macro an include defines must be shielded too
+        if self.macro_guard {
+            self._cg->out()->directive(at, EmitPlan::macro_guard_mark())
         }
     }
 

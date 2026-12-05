@@ -39,7 +39,9 @@ fn main() -> i32 { return 0 }
 // RUN: %kcc -S -emit-llvm %S/inputs/std23.cc -o %t.d/s.ll
 // RUN: grep -q 'define .*@main' %t.d/s.ll
 // RUN: %kcc -c -emit-llvm %S/inputs/std23.cc -o %t.d/s.bc
-// RUN: od -An -c -N2 %t.d/s.bc | grep 'B   C' > /dev/null
+// Raw bitcode starts 'BC'; a Darwin target's sits in the wrapper whose
+// magic is 0x0B17C0DE, stored little-endian.
+// RUN: python3 -c "import sys; d=open(sys.argv[1],'rb').read(4); sys.exit(not (d[:2]==b'BC' or d==bytes.fromhex('dec0170b')))" %t.d/s.bc
 // RUN: { %kcc -emit-llvm %S/inputs/std23.cc 2>&1 || true; } | %FileCheck %s --check-prefix=EMITLLVM
 // EMITLLVM: kcc: error: -emit-llvm needs -S or -c
 

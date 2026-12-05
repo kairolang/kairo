@@ -23,6 +23,10 @@ import API::FS::LinkFS
 import AST::Context::ASTContext::ASTContext
 import AST::Context::InstantiationRegistry::InstantiationRegistry
 import AST::Context::TranslationUnit::TranslationUnit
+import AST::ForeignReservedWords::{
+    cxx_reserved_everywhere,
+    is_cxx_keyword,
+}
 import Codegen::CodegenContext::{
     CodegenContext,
     CodegenPhase,
@@ -38,6 +42,12 @@ import Codegen::Spell::Spell::Speller
 import Interop::Clang::HeaderSet::HeaderSet
 import Location::SourceRange::SourceRange
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
+import Support::Ascii::{
+    find,
+    is_digit,
+    is_ident_char,
+    is_ident_start,
+}
 import Support::FileIO::AtomicFile::publish_bytes
 import Support::FileIO::Path::Path
 
@@ -153,6 +163,9 @@ pub class EmitCXXHeader {
         var group     = EmitPlan::header_cycle(self_path)
         ie.split_cycle = group != 0
         ie.cycle_tail  = group != 0 && ts.line_mode
+        // kals' bridge headers keep every line where #line and the layout
+        // put it, so only a plain header gets the guard
+        ie.macro_guard = !ts.line_mode
         ie.run()
         if ie.cycle_tail {
             // The tail includes the whole header of every module the plan
@@ -193,6 +206,7 @@ pub class EmitCXXHeader {
                 ts.directive(at, "#include \"" + incs[i] + "\"")
             }
 
+            ts.directive(at, EmitPlan::macro_guard_mark())
             ie.emit_extern_instantiations()
         }
 
@@ -253,7 +267,187 @@ pub class EmitCXXHeader {
             self.tail_text = ts.tail_out.copy()
         }
 
-        return ts.out.copy()
+        self.decl_text = EmitCXXHeader::guard_macros(self.decl_text)
+        return EmitCXXHeader::guard_macros(ts.out)
+    }
+
+    /// `text` with its EmitPlan::macro_guard_mark line replaced by
+    /// `#pragma push_macro("N")` and `#undef N` for every name N spelled
+    /// after it, and `#pragma pop_macro("N")` for each at the end; text with
+    /// no mark comes back as is. A C++ file may include the header with a
+    /// macro of a name the header declares or uses defined (windows.h's
+    /// `Yield`, Darwin's <signal.h> `SIGINT`), or get one from the header's
+    /// own includes. Kairo never expands a macro, so the header must not
+    /// either. Keywords and names reserved to the implementation
+    /// ([lex.name]/3) are left alone: the header's own `__KAIRO_` guards and
+    /// the compiler's predefined macros are macros it means.
+    pub static fn guard_macros(const text: string) -> string {
+        var mark = EmitPlan::macro_guard_mark() + "\n"
+        var at   = find(text, mark, 0)
+        if at == usize::MAX {
+            return text.copy()
+        }
+
+        var body  = at + mark.size()
+        var names = EmitCXXHeader::_spelled_names(text, body)
+        var out   = text.subslice(0, at)
+        for *n in names {
+            out += "#pragma push_macro(\"" + *n + "\")\n#undef " + *n + "\n"
+        }
+
+        out += text.subslice(body, text.size() - body)
+        if !out.empty() && out.data()[out.size() - 1] != ('\n' as u8) {
+            out.push('\n' as u8)
+        }
+
+        for *n in names {
+            out += "#pragma pop_macro(\"" + *n + "\")\n"
+        }
+
+        return out
+    }
+
+    /// Every name `text` spells from byte `from` on, once, in the order first
+    /// spelled, less keywords and names reserved to the implementation.
+    /// Directives, comments and literals spell none: a `#if` names macros on
+    /// purpose, and a literal's letters are not tokens.
+    priv static fn _spelled_names(const text: string, from: usize) -> [string] {
+        var names: [string]
+        var seen:  {string}
+        var n               = text.size()
+        var i               = from
+        var bol             = true
+        while i < n {
+            var c = text.data()[i]
+            if c == ('\n' as u8) {
+                bol = true
+                i += 1
+                continue
+            }
+
+            if c == (' ' as u8) || c == ('\t' as u8) {
+                i += 1
+                continue
+            }
+
+            if bol && c == ('#' as u8) {
+                // continuation lines belong to the directive
+                while i < n && text.data()[i] != ('\n' as u8) {
+                    i += if (text.data()[i] == ('\\' as u8) && i + 1 < n) => 2 else => 1
+                }
+
+                continue
+            }
+
+            bol = false
+            if c == ('/' as u8) && i + 1 < n && text.data()[i + 1] == ('/' as u8) {
+                while i < n && text.data()[i] != ('\n' as u8) {
+                    i += 1
+                }
+
+                continue
+            }
+
+            if c == ('/' as u8) && i + 1 < n && text.data()[i + 1] == ('*' as u8) {
+                var e = find(text, "*/", i + 2)
+                i = if (e == usize::MAX) => n else => e + 2
+                continue
+            }
+
+            if c == ('"' as u8) || c == ('\'' as u8) {
+                i = EmitCXXHeader::_past_quoted(text, i)
+                continue
+            }
+
+            if is_digit(c) {
+                // a pp-number: `1.5e+3f`, `0x1Fu`, `1'000`
+                i += 1
+                while i < n
+                    && (is_ident_char(text.data()[i])
+                        || text.data()[i] == ('.' as u8)
+                        || text.data()[i] == ('\'' as u8)
+                        || ((text.data()[i] == ('+' as u8) || text.data()[i] == ('-' as u8))
+                            && (text.data()[i - 1] == ('e' as u8)
+                                || text.data()[i - 1] == ('E' as u8)
+                                || text.data()[i - 1] == ('p' as u8)
+                                || text.data()[i - 1] == ('P' as u8)))) {
+                    i += 1
+                }
+
+                continue
+            }
+
+            if !is_ident_start(c) {
+                i += 1
+                continue
+            }
+
+            var j = i + 1
+            while j < n && is_ident_char(text.data()[j]) {
+                j += 1
+            }
+
+            var w = text.subslice(i, j - i)
+            if j < n
+                && (text.data()[j] == ('"' as u8) || text.data()[j] == ('\'' as u8))
+                && EmitCXXHeader::_is_literal_prefix(w) {
+                // an encoding prefix: `u8"..."`, `LR"x(...)x"`
+                if w.ends_with("R") && text.data()[j] == ('"' as u8) {
+                    i = EmitCXXHeader::_past_raw(text, j)
+                } else {
+                    i = EmitCXXHeader::_past_quoted(text, j)
+                }
+
+                continue
+            }
+
+            i = j
+            if is_cxx_keyword(w) || cxx_reserved_everywhere(w) || (w in seen) {
+                continue
+            }
+
+            seen.insert(w.copy())
+            names.push(w)
+        }
+
+        return names
+    }
+
+    /// `w` spells a string or character literal's encoding prefix.
+    priv static fn _is_literal_prefix(const w: string) -> bool {
+        return w == "L"
+            || w == "u"
+            || w == "U"
+            || w == "u8"
+            || w == "R"
+            || w == "LR"
+            || w == "uR"
+            || w == "UR"
+            || w == "u8R"
+    }
+
+    /// The byte after the quoted literal that opens at `at` (`"` or `'`).
+    priv static fn _past_quoted(const text: string, at: usize) -> usize {
+        var n = text.size()
+        var q = text.data()[at]
+        var i = at + 1
+        while i < n && text.data()[i] != q && text.data()[i] != ('\n' as u8) {
+            i += if (text.data()[i] == ('\\' as u8)) => 2 else => 1
+        }
+
+        return if (i < n) => i + 1 else => n
+    }
+
+    /// The byte after the raw string whose `"` is at `at`: `"x(...)x"`.
+    priv static fn _past_raw(const text: string, at: usize) -> usize {
+        var open = find(text, "(", at + 1)
+        if open == usize::MAX {
+            return text.size()
+        }
+
+        var close = ")" + text.subslice(at + 1, open - at - 1) + "\""
+        var e     = find(text, close, open + 1)
+        return if (e == usize::MAX) => text.size() else => e + close.size()
     }
 
     /// `#include "h"` per ffi header the module imports, as spelled, in

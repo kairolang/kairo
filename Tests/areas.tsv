@@ -1183,6 +1183,7 @@ codegen/emit_headers_layout_home.k	cxx.view	interop.include-k,kals.features
 codegen/emit_headers_layout_lines.k	cxx.view	kals.features,enum.adt
 codegen/emit_headers_line_directives.k	cxx.view	kals.features
 codegen/emit_headers_line_directives_cxx.k	cxx.view	diag.clang
+codegen/emit_headers_macro_guard.k	cxx.view	-
 codegen/emit_headers_plain_no_line.k	cxx.view	-
 codegen/emit_headers_scoped_class.k	cxx.view	alloc.scoped,alloc.create
 codegen/emit_headers_witness_bound.k	cxx.view	iface.witnesses,iface.conformance
@@ -3562,6 +3563,7 @@ sema/ffi/llvm_adt_imports.k	cxx.headers	cxx.templates
 sema/ffi/llvm_adt_imports_reject.k	cxx.templates	expr.overloads,cxx.types
 sema/ffi/llvm_adt_smoke.k	cxx.headers	cxx.templates,cxx.args
 sema/ffi/local_from_cxx_reference.k	cxx.ref-returns	stmt.bindings,cxx.calls
+sema/ffi/long_double_binary64_overload.k	expr.overloads	cxx.calls,cxx.types
 sema/ffi/long_double_i686.k	cxx.types	cxx.headers
 sema/ffi/long_double_i686_errors.k	cxx.types	expr.overloads
 sema/ffi/long_ident.k	cxx.headers	lex.tokens
