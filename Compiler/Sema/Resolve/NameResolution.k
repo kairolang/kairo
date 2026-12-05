@@ -179,6 +179,7 @@ import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Sema::Foreign::MacroConst::Suggest::suggest_macro_use
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::{
     NameLookup,
@@ -3547,6 +3548,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             }
 
             MemberLookup::note_failed_headers(self.sc, &b, n->range)
+            suggest_macro_use(self.sc, &b, nm, n->range)
             b.emit()
             n->poison()
             // Contained: the name is poisoned, so every use of it is silent

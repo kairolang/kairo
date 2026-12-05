@@ -202,6 +202,7 @@ import Location::SourceRange::SourceRange
 import Sema::Check::ConstEval::ConstEval
 import Sema::Check::EffectPropagation::canonical_set
 import Sema::Check::Pack::PackChecking
+import Sema::Foreign::MacroConst::Suggest::suggest_macro_use
 import Sema::Resolve::GenericArgs::GenericArgs
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::{
@@ -3081,6 +3082,15 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                             &b,
                             seg0->name->range,
                         )
+
+                        if !has_base {
+                            suggest_macro_use(
+                                self.sc,
+                                &b,
+                                nm,
+                                seg0->name->range,
+                            )
+                        }
 
                         b.emit()
                         ct->poison()

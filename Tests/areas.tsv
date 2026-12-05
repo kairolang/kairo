@@ -4346,4 +4346,5 @@ sema/ffi/macro_const/visibility.k	cxx.macro-const	cxx.headers,pp.macros
 sema/ffi/macro_const/reexport.k	cxx.macro-const	pp.macros,eval.constants,mod.import-forms
 sema/ffi/macro_const/consistency.k	cxx.macro-const	cxx.headers,cxx.types
 sema/ffi/macro_const/consistency_per_list.k	cxx.macro-const	cxx.headers,cxx.types
+sema/ffi/macro_const/fixit.k	cxx.macro-const	resolve.names,diag.rendering
 sema/ffi/macro_const/incremental.k	cxx.macro-const	drv.caches,incr.sema
