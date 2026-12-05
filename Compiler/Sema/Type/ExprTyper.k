@@ -89,6 +89,7 @@ import AST::DeclFacts::{
     decl_extension_of,
     decl_is_imported,
     decl_name_tok,
+    peel_ref,
 }
 import AST::Kind::DeclKind::{
     DeclKind,
@@ -2035,6 +2036,154 @@ pub class ExprTyper
 
         var it = self._chains.find(e as usize as u64)
         return it != self._chains.end() && it->second->callable_cands.size() > 0
+    }
+
+    /// The parameter of `f` that takes argument `pos`, as its canonical, or
+    /// null past the last one. `skip_self`: a receiver is bound apart, so
+    /// argument 0 is the first parameter after `self`.
+    fn param_target(self, f: *FunctionDecl, pos: usize, skip_self: bool) -> *Type? {
+        var k: usize = 0
+        for var i: usize = 0; i < f->params.size(); ++i {
+            var *p = f->params[i]
+            if p == &null || (skip_self && p->is_self) {
+                continue
+            }
+
+            if k == pos {
+                return if (p->type_ != &null) => (unwrap!(p->type_)->canonical) else => &null
+            }
+
+            k += 1
+        }
+
+        return &null
+    }
+
+    /// [over.over], [temp.deduct.funcaddr]: `e` names a C++ function
+    /// template or a C++ overload set where parameters of the types in
+    /// `targets` take it, as `cout << endl` passes endl to `operator<<(
+    /// basic_ostream& (*)(basic_ostream&))`. The member some target picks is
+    /// bound and `e` typed as it; its type is returned. Null, `e` left a
+    /// callable for its consumer to refuse, when the targets pick no member
+    /// or two different ones.
+    fn callable_for_targets(self, e: *Expr?, targets: *[*Type]) -> *Type? {
+        if e == &null || !self.names_callable(e) {
+            return &null
+        }
+
+        var pick:   *Decl? = null
+        var picked: *Type? = null
+        for var i: usize = 0; i < targets->size(); ++i {
+            var d:  *Decl? = null
+            var *t?        = self._callable_for_target(unwrap!(e), (*targets)[i], &d)
+            if t == &null {
+                continue
+            }
+
+            if pick != &null && NameLookup::representative(pick) != NameLookup::representative(d) {
+                return &null
+            }
+
+            pick   = d
+            picked = t
+        }
+
+        if pick == &null {
+            return &null
+        }
+
+        // Promoted as a call promotes its callee: EmitIR names the member
+        // bound here, and C++ reads the same one off the same target.
+        var *x?  = self.tu.strip_parens(e)
+        var *id? = dyn_cast_if_present<NamedIdentExpr>(x)
+        if id != &null {
+            id->resolved_decl  = pick
+            id->candidate_cell = &null
+        }
+
+        var *ch? = dyn_cast_if_present<ChainExpr>(x)
+        if ch != &null && ch->steps.size() > 0 {
+            var *st = ch->steps.get(ch->steps.size() - 1)
+            st->resolved_decl  = pick
+            st->candidate_cell = &null
+        }
+
+        // A paren around it was a callable too (propagate): each level is
+        // the value now.
+        var *cur? = e
+        while cur != &null {
+            cur->value_category = Expr::ValueCategory::RValue
+            self.finish(unwrap!(cur), picked)
+            if cur == x || !isa<Expressions::ParenExpr>(cur) {
+                break
+            }
+
+            cur = cast<Expressions::ParenExpr>(unwrap!(cur))->inner
+        }
+
+        return picked
+    }
+
+    /// callable_for_targets for one target: the member of `e`'s set whose
+    /// type is `target` exactly, a template's arguments deduced from it.
+    /// Only a raw function pointer is a C++ parameter's, and only an
+    /// imported set is C++'s to read this way.
+    priv fn _callable_for_target(self, e: *Expr, target: *Type?, @inout pick: *Decl?) -> *Type? {
+        var *tf? = dyn_cast_if_present<FunctionPointerType>(
+            canon_unqual(peel_ref(target)),
+        )
+
+        if tf == &null || !tf->is_raw || tf->is_unprototyped || tf->is_dependent() {
+            return &null
+        }
+
+        var it = self._chains.find(e as usize as u64)
+        if it == self._chains.end() {
+            return &null
+        }
+
+        var *cands        = &it->second->callable_cands
+        var found: *Type? = null
+        for var i: usize = 0; i < cands->size(); ++i {
+            var *f? = dyn_cast<FunctionDecl>((*cands)[i])
+            if f == &null || f->is_method() || !decl_is_imported(f) {
+                return &null
+            }
+
+            var *ft? = self.fn_pointer_type(unwrap!(f))
+            if ft == &null {
+                continue
+            }
+
+            if f->generic_params.size() > 0 {
+                // [temp.deduct.funcaddr]: P is the template's function type,
+                // A the target's; the deduced instance must be A itself.
+                var *ded = self.ded_scratch()
+                if ded->unify(ft, tf, false) == ImplicitRank::None {
+                    continue
+                }
+
+                ded->fill_ffi_defaults(f)
+                if !ded->is_complete(f) {
+                    continue
+                }
+
+                ft = canon_unqual(ded->substitute(ft))
+            }
+
+            if ft != tf {
+                continue
+            }
+
+            if found != &null && NameLookup::representative(pick) != NameLookup::representative(f) {
+                return &null
+            }
+
+            pick  = f
+            found = tf
+        }
+
+        return found
     }
 
     /// `child` came back as a callable, not a value, where its parent needs

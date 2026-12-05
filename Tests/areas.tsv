@@ -1009,6 +1009,7 @@ codegen/c_char/values.k	cxx.types	conv.primitive,lib.fmt
 codegen/c_char/wide_chars.k	cxx.types	cxx.std-containers,lib.string
 codegen/c_char/xmod/main.k	cxx.types	mod.import-forms,generics.instantiation
 codegen/callconv.k	callconv	cg.options,cg.backend
+codegen/callee_name_keeps_its_byte.k	cg.core	diag.clang,cxx.templates
 codegen/casts/float_int_saturate_forms.k	conv.primitive	eval.constants,ops.semantics
 codegen/casts/float_int_saturate_run.k	conv.primitive	ops.semantics,lib.num
 codegen/casts/float_int_saturate_run_reject.k	conv.primitive	ops.semantics
@@ -1128,6 +1129,8 @@ codegen/ctor_field_no_default_type.k	life.init	generics.instantiation
 codegen/ctor_field_no_default_unwritten.k	life.init	generics.instantiation,diag.registry
 codegen/ctor_inherited_field_run.k	life.init	class.virtual,generics.instantiation,life.destruction
 codegen/cxx_aggregate_explicit_member_local.k	life.init	cxx.types,life.special-members
+codegen/cxx_fn_template_arg.k	cxx.calls	cxx.templates,ops.overloading,expr.calls
+codegen/cxx_fn_template_arg_import.k	cxx.calls	cxx.templates,mod.import-forms
 codegen/cxx_operator_c_string_literal.k	cxx.calls	strings.literals,cxx.args
 codegen/cxx_private_iterator_type.k	cxx.types	iter.for-loops,cxx.headers
 codegen/cxx_range_for_dependent_instance.k	iter.for-loops	cxx.templates,generics.instantiation,cxx.std-containers
@@ -3543,6 +3546,7 @@ sema/ffi/cxx_conv_as_written.k	conv.user	cxx.calls,conv.primitive
 sema/ffi/cxx_conv_clang_query.k	conv.user	cxx.calls,tools.kcc,expr.overloads
 sema/ffi/cxx_conv_literal_array.k	cxx.templates	conv.user,strings.literals
 sema/ffi/cxx_enable_if_overload.k	cxx.calls	expr.overloads,cxx.templates
+sema/ffi/cxx_fn_template_arg_reject.k	cxx.calls	ops.overloading,expr.calls
 sema/ffi/cxx_for_abstract_elem.k	iter.for-loops	class.virtual,cxx.calls,diag.registry,diag.rendering
 sema/ffi/cxx_for_abstract_elem_ptr.k	iter.for-loops	class.virtual,cxx.calls
 sema/ffi/cxx_functor_call.k	cxx.calls	expr.calls,ops.overloading

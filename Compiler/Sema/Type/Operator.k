@@ -1200,6 +1200,51 @@ pub class <T: type> OperatorTyping {
     /// An ArgInfo for an operand X already typed: never re-shaped as an
     /// untyped literal. `2.0 ^^ 3` with an expected f32 typed the base f32,
     /// and ranking its SHAPE would deduce the lang item's B as f64.
+    /// Right operand `e` of binary `k` names a callable: typed as the member
+    /// the operator candidates' function pointer parameters pick
+    /// (ExprTyper::callable_for_targets), or null, left to propagate's
+    /// SC094E. A member operator takes it as its first parameter after
+    /// `self`, a free one as its second.
+    priv fn _callable_operand(self, k: TokenKind, lt: *Type, e: *Expr?) -> *Type? {
+        if e == &null || !self.dyn()->names_callable(e) {
+            return &null
+        }
+
+        var cands: [*Decl]
+        var frees: [*Decl]
+        self._gather(
+            DeclName::op_name(k, TokenKind::TkUnknown),
+            self.dyn()->tu.as_value(lt),
+            &null,
+            -1,
+            &cands,
+            &frees,
+        )
+
+        var targets: [*Type]
+        for var i: usize = 0; i < cands.size(); ++i {
+            var *f? = dyn_cast<FunctionDecl>(cands[i])
+            if f != &null {
+                var t: *Type? = self.dyn()->param_target(unwrap!(f), 0, true)
+                if t != &null {
+                    targets.push(unwrap!(t))
+                }
+            }
+        }
+
+        for var i: usize = 0; i < frees.size(); ++i {
+            var *f? = dyn_cast<FunctionDecl>(frees[i])
+            if f != &null {
+                var t: *Type? = self.dyn()->param_target(unwrap!(f), 1, false)
+                if t != &null {
+                    targets.push(unwrap!(t))
+                }
+            }
+        }
+
+        return self.dyn()->callable_for_targets(e, &targets)
+    }
+
     priv fn _typed_arg(self, e: *Expr, t: *Type) -> ArgInfo {
         var a = self.dyn()->arg_info(e)
         a.lit       = LitKind::None
@@ -1438,6 +1483,12 @@ pub class <T: type> OperatorTyping {
             )
 
             rt = next_rt
+        }
+
+        // `cout << endl`: a C++ function template or overload set is the
+        // member the operator's function pointer parameter picks.
+        if rt == &null && lt != &null {
+            rt = self._callable_operand(k, unwrap!(lt), n->rhs)
         }
 
         // `1 + P`: a type is no operand; both sides are reported.

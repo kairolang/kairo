@@ -498,6 +498,40 @@ pub class <T: type> CallTyping {
         return ok
     }
 
+    /// `apply(twice, 4)` with a C++ function template or overload set as an
+    /// argument: typed as the member the candidates' function pointer
+    /// parameters at its position pick (ExprTyper::callable_for_targets),
+    /// so the call ranks a value. One no parameter picks stays dependent.
+    /// Positional arguments only: a named one has no position until a
+    /// candidate places it.
+    priv fn _callable_args(self, cands: *[*Decl], @inout args: [ArgInfo], has_receiver: bool) {
+        for var i: usize = 0; i < args.size(); ++i {
+            if args[i].name.size() > 0 {
+                return
+            }
+
+            var *e? = args[i].expr
+            if !args[i].dependent || !self.dyn()->names_callable(e) {
+                continue
+            }
+
+            var targets: [*Type]
+            for var c: usize = 0; c < cands->size(); ++c {
+                var *f? = dyn_cast<FunctionDecl>((*cands)[c])
+                if f != &null {
+                    var t: *Type? = self.dyn()->param_target(unwrap!(f), i, has_receiver)
+                    if t != &null {
+                        targets.push(unwrap!(t))
+                    }
+                }
+            }
+
+            if self.dyn()->callable_for_targets(e, &targets) != &null {
+                args[i] = self.arg_info(unwrap!(args[i].carrier))
+            }
+        }
+    }
+
     /// Some function in `cands` hands its one argument off: `std::move`
     /// (the builtin `move`) or the C++ hand-off (decl_is_cxx_handoff). Only
     /// a hand-off takes an element out of its container; a plain `x[i]` to
@@ -2995,6 +3029,8 @@ pub class <T: type> CallTyping {
             self.dyn()->ovl.recv_cat = Expr::ValueCategory::LValue
             ok                       = self.build_args(n->args, &args, cands)
         }
+
+        self._callable_args(cands, &args, has_receiver)
 
         // ADL ([basic.lookup.argdep]): an unqualified call also sees functions
         // of the same name in the modules of its arguments' types: how

@@ -1,8 +1,8 @@
 // Overloads one macro invocation declares in an imported module. The
 // importing TU writes their declarations in the order it first calls them
-// (string, i32, bool here), not in the order the macro declares them, so
-// the Sema agreement check cannot tell them apart by rank there: each call
-// agrees, and nothing is reported.
+// (string, i32, bool here), not in the order the macro declares them; the
+// Sema agreement check ranks them in that written order on both sides: each
+// call agrees, and nothing is reported.
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: clang

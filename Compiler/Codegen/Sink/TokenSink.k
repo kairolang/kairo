@@ -958,10 +958,12 @@ pub class TokenSink derives EmitSink {
                 continue
             }
 
-            if !exact {
-                self._hold(at, tok, loc, len)
-            }
-
+            // held even when exact: an exact token here lost its own byte
+            // (a definition after its forward decl) and is a walker like any
+            // other. Unheld it can never be stolen, and squats on a later
+            // name's byte, which then walks too: a call's callee name lands
+            // on the next function's line and clang's "requested here" with it
+            self._hold(at, tok, loc, len)
             self._hint_used(hkey, i)
             return at
         }
@@ -977,10 +979,7 @@ pub class TokenSink derives EmitSink {
         if b > lo {
             var at = loc.with_offset((b - 1) as i64 - (top as i64))
             self._used.insert(at.raw() as u64)
-            if !exact {
-                self._hold(at, tok, loc, len)
-            }
-
+            self._hold(at, tok, loc, len)
             return at
         }
 
@@ -1023,9 +1022,10 @@ pub class TokenSink derives EmitSink {
     /// holds it, which claims again from its own anchor, or, in a file whose
     /// every byte is taken (a small file with a lot of C++ behind it: the
     /// common case, not the corner), goes to the arena as it would have had
-    /// it found none in the first place. Never from an exact token (a
-    /// forward declaration and its definition: the first keeps it), nor
-    /// from the punctuator _pair may still move to the arena.
+    /// it found none in the first place. Never from an exact token on its
+    /// own byte (a forward declaration and its definition: the first keeps
+    /// it; the second walks, and is held like any walker), nor from the
+    /// punctuator _pair may still move to the arena.
     priv fn _steal(self, at: SourceLocation) -> bool {
         var key = (at.raw() as u64)
         var it  = self._held.find(key)
