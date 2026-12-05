@@ -593,8 +593,11 @@ pub class CodegenBackend derives TokenFiller {
         }
 
         var unsafe *pass_ctx = unsafe (&self._passes_ctx as unsafe *void)
+        // clang's own choice of loop unrolling: -f[no-]unroll-loops, or by
+        // default from -O2.
+        var unroll = cgo->UnrollLoops != 0
         for *p in passes {
-            if kairo_pass_runs(*p, opt_level, size_level, pass_off) {
+            if kairo_pass_runs(*p, opt_level, size_level, pass_off, unroll) {
                 kairo_register_pass(&*cgo, (*p).point as u8, (*p).run, pass_ctx)
             }
         }

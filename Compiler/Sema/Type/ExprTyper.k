@@ -1872,7 +1872,10 @@ pub class ExprTyper
 
     /// The fn-pointer canonical of a non-generic function. The receiver is
     /// not a parameter of the type; every other parameter's MODE is.
-    fn fn_pointer_type(self, f: *FunctionDecl) -> *Type? {
+    /// `raw` false gives the `fn` value of the same signature, which a
+    /// generic one's pattern is unified against when the target is a `fn`
+    /// value (callable_for_targets): unify never narrows `fn` to raw.
+    fn fn_pointer_type(self, f: *FunctionDecl, raw: bool = true) -> *Type? {
         var ps: [*Type]
         var ms: [ParamMode]
         for var i: usize = 0; i < f->params.size(); ++i {
@@ -1923,7 +1926,7 @@ pub class ExprTyper
             r,
             f->is_panic(),
             unsafe &pset,
-            true,
+            raw,
             cc,
         )
     }
@@ -2059,23 +2062,28 @@ pub class ExprTyper
         return &null
     }
 
-    /// [over.over], [temp.deduct.funcaddr]: `e` names a C++ function
-    /// template or a C++ overload set where parameters of the types in
-    /// `targets` take it, as `cout << endl` passes endl to `operator<<(
-    /// basic_ostream& (*)(basic_ostream&))`. The member some target picks is
-    /// bound and `e` typed as it; its type is returned. Null, `e` left a
-    /// callable for its consumer to refuse, when the targets pick no member
-    /// or two different ones.
+    /// [over.over], [temp.deduct.funcaddr]: `e` names a Kairo generic
+    /// function, or a C++ function template or overload set at a raw
+    /// function pointer, where a value of a type in `targets` is wanted: a
+    /// declared variable, a `return`, an assignment, a parameter (`take(
+    /// two)`, as `cout << endl` passes endl to `operator<<(basic_ostream&
+    /// (*)(basic_ostream&))`). The member some target picks is bound, a
+    /// generic one's instance registered from the arguments the target
+    /// deduced, and `e` typed as that member's function pointer, which is
+    /// returned. Null, `e` left a callable for its consumer to refuse
+    /// (SC094E), when the targets pick no member or two different ones.
     fn callable_for_targets(self, e: *Expr?, targets: *[*Type]) -> *Type? {
         if e == &null || !self.names_callable(e) {
             return &null
         }
 
-        var pick:   *Decl? = null
-        var picked: *Type? = null
+        var pick:   *Decl?  = null
+        var picked: *Type?  = null
+        var iargs:  [*Type]
         for var i: usize = 0; i < targets->size(); ++i {
-            var d:  *Decl? = null
-            var *t?        = self._callable_for_target(unwrap!(e), (*targets)[i], &d)
+            var d:  *Decl?  = null
+            var da: [*Type]
+            var *t?         = self._callable_for_target(unwrap!(e), (*targets)[i], &d, &da)
             if t == &null {
                 continue
             }
@@ -2084,21 +2092,49 @@ pub class ExprTyper
                 return &null
             }
 
+            // Two instances of one Kairo generic: no target is preferred.
+            if picked != &null && picked != t && !decl_is_imported(d) {
+                return &null
+            }
+
             pick   = d
             picked = t
+            iargs.clear()
+            for var k: usize = 0; k < da.size(); ++k {
+                iargs.push(da[k])
+            }
         }
 
         if pick == &null {
             return &null
         }
 
+        // A Kairo generic's instance is Kairo's to decide and to spell
+        // (EmitIR, from value_instance); an imported template's arguments
+        // are C++'s to deduce from the same target, as for a call.
+        var inst: *InstanceEntry? = null
+        var *pf?                  = dyn_cast_if_present<FunctionDecl>(pick)
+        if pf != &null && pf->generic_params.size() > 0 && !decl_is_imported(pf) {
+            inst = self.sc->instances->instance_for(
+                NameLookup::representative(pick),
+                unsafe &iargs,
+                self.sc->ctx->fid,
+                NameLookup::ctx_of(pick),
+            )
+
+            if inst == &null {
+                return &null
+            }
+        }
+
         // Promoted as a call promotes its callee: EmitIR names the member
-        // bound here, and C++ reads the same one off the same target.
+        // bound here.
         var *x?  = self.tu.strip_parens(e)
         var *id? = dyn_cast_if_present<NamedIdentExpr>(x)
         if id != &null {
             id->resolved_decl  = pick
             id->candidate_cell = &null
+            id->value_instance = inst
         }
 
         var *ch? = dyn_cast_if_present<ChainExpr>(x)
@@ -2106,6 +2142,7 @@ pub class ExprTyper
             var *st = ch->steps.get(ch->steps.size() - 1)
             st->resolved_decl  = pick
             st->candidate_cell = &null
+            st->value_instance = inst
         }
 
         // A paren around it was a callable too (propagate): each level is
@@ -2124,20 +2161,27 @@ pub class ExprTyper
         return picked
     }
 
-    /// callable_for_targets for one target: the member of `e`'s set whose
-    /// type is `target` exactly, a template's arguments deduced from it.
-    /// Only a raw function pointer is a C++ parameter's, and only an
-    /// imported set is C++'s to read this way.
-    priv fn _callable_for_target(self, e: *Expr, target: *Type?, @inout pick: *Decl?) -> *Type? {
+    /// callable_for_targets for one target: the member of `e`'s set a
+    /// value of type `target` takes, a generic one's arguments deduced from
+    /// it (`iargs`, empty for a non-generic member). A raw `unsafe fn`
+    /// target (a C or C++ parameter) takes a member of exactly its type; a
+    /// `fn` value takes one whose pointer converts to it. Returns the
+    /// member's raw function pointer type, the type a named function has.
+    priv fn _callable_for_target(self,
+                                 e:            *Expr,
+                                 target:       *Type?,
+                                 @inout pick:  *Decl?,
+                                 @inout iargs: [*Type]) -> *Type? {
         var *tf? = dyn_cast_if_present<FunctionPointerType>(
             canon_unqual(peel_ref(target)),
         )
 
-        if tf == &null || !tf->is_raw || tf->is_unprototyped || tf->is_dependent() {
+        if tf == &null || tf->is_unprototyped || tf->is_dependent() {
             return &null
         }
 
-        var it = self._chains.find(e as usize as u64)
+        var raw = tf->is_raw
+        var it  = self._chains.find(e as usize as u64)
         if it == self._chains.end() {
             return &null
         }
@@ -2146,7 +2190,18 @@ pub class ExprTyper
         var found: *Type? = null
         for var i: usize = 0; i < cands->size(); ++i {
             var *f? = dyn_cast<FunctionDecl>((*cands)[i])
-            if f == &null || f->is_method() || !decl_is_imported(f) {
+            if f == &null || f->is_method() {
+                return &null
+            }
+
+            // A C or C++ set is a raw pointer parameter's to pick from
+            // ([over.over]). A Kairo callable is a value only as a generic
+            // function's instance: a Kairo overload set stays SC094E.
+            if decl_is_imported(f) {
+                if !raw {
+                    return &null
+                }
+            } else if cands->size() != 1 || f->generic_params.size() == 0 {
                 return &null
             }
 
@@ -2155,11 +2210,18 @@ pub class ExprTyper
                 continue
             }
 
+            var fa: [*Type]
             if f->generic_params.size() > 0 {
-                // [temp.deduct.funcaddr]: P is the template's function type,
-                // A the target's; the deduced instance must be A itself.
+                // [temp.deduct.funcaddr]: P is the generic's function type,
+                // A the target's; the deduced instance must be A itself, or
+                // convert to it when A is a `fn` value.
+                var *pat? = self.fn_pointer_type(unwrap!(f), raw)
+                if pat == &null {
+                    continue
+                }
+
                 var *ded = self.ded_scratch()
-                if ded->unify(ft, tf, false) == ImplicitRank::None {
+                if ded->unify(pat, tf, false) == ImplicitRank::None {
                     continue
                 }
 
@@ -2168,10 +2230,21 @@ pub class ExprTyper
                     continue
                 }
 
+                if !decl_is_imported(f) && !ded->bound_args(unwrap!(f), &fa) {
+                    continue
+                }
+
                 ft = canon_unqual(ded->substitute(ft))
+                if ft == &null {
+                    continue
+                }
             }
 
-            if ft != tf {
+            if raw && ft != tf {
+                continue
+            }
+
+            if !raw && self.conv.implicit(ft, tf) == ImplicitRank::None {
                 continue
             }
 
@@ -2180,7 +2253,11 @@ pub class ExprTyper
             }
 
             pick  = f
-            found = tf
+            found = ft
+            iargs.clear()
+            for var k: usize = 0; k < fa.size(); ++k {
+                iargs.push(fa[k])
+            }
         }
 
         return found
@@ -2820,8 +2897,16 @@ pub class ExprTyper
         }
 
         var *from? = e->type_
-        if from == &null { // unknown: nothing to check here; a type, a module or a callable is no value.
-            return !self.reject_non_value(unwrap!(e), to)
+        if from == &null {
+            // A generic function or an overload set takes the member `to`
+            // picks (callable_for_targets); else unknown: nothing to check
+            // here, and a type, a module or a callable is no value.
+            var targets: [*Type]
+            targets.push(unwrap!(to))
+            from = self.callable_for_targets(e, &targets)
+            if from == &null {
+                return !self.reject_non_value(unwrap!(e), to)
+            }
         }
 
         // Two types the body knows only by their bounds (`T`, `J::Item`)

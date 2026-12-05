@@ -362,6 +362,12 @@ pub class ArgInfo {
     pub var elems_lo:  usize = 0
     pub var elems_n:   usize = 0
     pub var dependent: bool  = false ///< type unknowable here; poisons nothing.
+    /// A generic function or an overload set named as the argument, which no
+    /// candidate's parameter picked before resolution (CallTyping::
+    /// _callable_args): it deduces nothing and ranks nothing
+    /// ([temp.deduct.call]/6), and the winner's parameter, at what the other
+    /// arguments deduced, picks its member (ExprTyper::check_convertible).
+    pub var callable: bool = false
     /// The argument's value category (a literal is a prvalue), and for an
     /// lvalue whether it is const. Only reference parameters read them:
     /// they decide which of `T&` / `const T&` / `T&&` the argument binds.
@@ -410,6 +416,7 @@ pub class ArgInfo {
         r.elems_lo      = self.elems_lo
         r.elems_n       = self.elems_n
         r.dependent     = self.dependent
+        r.callable      = self.callable
         r.cat           = self.cat
         r.is_const      = self.is_const
         r.pass_moves    = self.pass_moves
@@ -2610,6 +2617,20 @@ pub class OverloadResolution {
         return self.tu.duck_param(self.tu.as_value(t))
     }
 
+    priv fn _has_callable(self, args: unsafe *[ArgInfo]) -> bool {
+        if args == &null {
+            return false
+        }
+
+        for var i: usize = 0; i < args->size(); ++i {
+            if (*args)[i].callable {
+                return true
+            }
+        }
+
+        return false
+    }
+
     priv fn _any_dependent(self, args: unsafe *[ArgInfo]) -> bool {
         if args == &null {
             return false
@@ -3520,6 +3541,10 @@ pub class OverloadResolution {
                 continue
             }
 
+            if a->callable {
+                continue
+            }
+
             var p:  *ParamDecl = if (pi != ARG_PACK_TAIL) => (params[pi]) else => params[pack_at]
             var pt: *Type?     = null
             if p->type_ != &null {
@@ -4006,6 +4031,10 @@ pub class OverloadResolution {
         if c->generic && !c->ded.is_complete(f) {
             c->reject()
             c->reason = "could not deduce every generic parameter from the arguments"
+            if self._has_callable(args) {
+                c->reason += "; a function named as an argument deduces none, write its generic arguments"
+            }
+
             return
         }
 

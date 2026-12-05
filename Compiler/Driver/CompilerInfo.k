@@ -701,6 +701,7 @@ extend CompilerInstance {
                 cg.opt_level,
                 size_level,
                 cg.kairo_pass_off,
+                cg.f_unroll_loops != 0,
             )
 
             var state = if on => "on" else => "off"

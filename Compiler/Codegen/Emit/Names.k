@@ -21,6 +21,7 @@ ffi "c++" import "clang/Basic/TokenKinds.h"
 ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
+import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts::{
     decl_generic_params,
     decl_is_imported,
@@ -195,7 +196,7 @@ extend EmitIR {
         var wa = ""
         if !self._is_extension_member(d) {
             var *gl = &n->generic_args
-            wa = self._written_args_str(d, gl)
+            wa = self._written_args_str(d, gl, n->value_instance)
         }
 
         self._cg->out()->spell(n->range, self._spell.qual_name(d) + wa)
@@ -204,8 +205,17 @@ extend EmitIR {
     /// `<A, B>` from the generic arguments `gl` a reference to `d` was
     /// written with, or "" when `d` is no generic function or none were
     /// written. For a reference with no instance only: one with an instance
-    /// is spelled from it (every argument, the deduced ones too).
-    prot fn _written_args_str(self, d: *Decl?, gl: *FrozenList<ChainType::GenericArg>?) -> string {
+    /// is spelled from it (every argument, the deduced ones too), as a
+    /// function value whose arguments its target fn type deduced is
+    /// (`inst`, NamedIdentExpr::value_instance).
+    prot fn _written_args_str(self,
+                              d:    *Decl?,
+                              gl:   *FrozenList<ChainType::GenericArg>?,
+                              inst: *InstanceEntry? = &null) -> string {
+        if inst != &null {
+            return self._spell.args_str(inst->args)
+        }
+
         var *f? = dyn_cast_if_present<FunctionDecl>(d)
         if f == &null || f->generic_params.size() == 0 || gl == &null || gl->size() == 0 {
             return ""
@@ -355,6 +365,7 @@ extend EmitIR {
                 wa = self._written_args_str(
                     st->resolved_decl,
                     &st->generic_args,
+                    st->value_instance,
                 )
             }
 

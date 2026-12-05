@@ -1,4 +1,3 @@
-// XFAIL: *
 // Moving a move-only nullable into another nullable is rejected: both
 // `var d: Tracked? = c` (CL001E, "call to deleted constructor of
 // 'builtin::Null<Tracked>'") and `b = a` (CL001E, "overload resolution

@@ -380,6 +380,10 @@ fn io_named_ident_expr(ar: *ASTArchive, n: *NamedIdentExpr) {
         ar->sema_none<Decl>(n->variant_decl, "NamedIdentExpr::variant_decl")
         ar->sema_none<Type>(n->narrowed_from, "NamedIdentExpr::narrowed_from")
         ar->sema_false(n->capture_ptr, "NamedIdentExpr::capture_ptr")
+        ar->sema_is(
+            n->value_instance == &null,
+            "NamedIdentExpr::value_instance",
+        )
     }
 }
 
@@ -416,6 +420,11 @@ fn io_chain_expr(ar: *ASTArchive, n: *ChainExpr) {
             ar->sema_is(
                 s->candidate_cell == &null,
                 "ChainExpr::Step::candidate_cell",
+            )
+
+            ar->sema_is(
+                s->value_instance == &null,
+                "ChainExpr::Step::value_instance",
             )
 
             ar->sema_none<Type>(

@@ -2289,6 +2289,27 @@ pub class Substitution {
         return self._derives_walk(d, b, &seen, 0)
     }
 
+    /// True when `param` is a bare generic parameter one of whose `derives`
+    /// bounds is record `base` or reaches it. Every instance's argument is
+    /// checked against the bound (SC156E), so inside the body a `*T` is a
+    /// pointer to a `base` as a `*Derived` is. derives_from stays records
+    /// only: its callers decide instance facts, where a parameter has none.
+    fn bound_derives_from(self, param: *Type?, base: *Type?) -> bool {
+        var *p? = canon_unqual(param)
+        if p == &null || base == &null || !isa<GenericParamType>(p) {
+            return false
+        }
+
+        var bs: [*Type] = self.tu.bound_bases(unwrap!(p))
+        for var i: usize = 0; i < bs.size(); ++i {
+            if self.derives_from(bs[i], base) {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// One record: same entity and, for a pattern used dependently, the same
     /// arguments. An instance decl already IS its arguments.
     priv fn _same_record(self, a: *Type, b: *Type) -> bool {

@@ -1844,6 +1844,19 @@ docs = ["toolchain/kairo.mdx"]
 spec = ["Compiler/Spec/Codegen.md"]
 
 [[area]]
+id = "opt.stripmine"
+title = "Strip-mining of lane-indexed loops"
+summary = "The pass that unrolls a loop indexing a small local array with i % N by N, with a remainder loop, and gives each unrolled copy its constant lane, so the lanes stay in registers."
+pick_when = "Pick when a test checks that a loop indexing a small local array with i % N or i & (N - 1) is strip-mined, left alone, or still computes the same result (strip_mine tests)."
+sources = ["Compiler/Optimize/StripMine.k"]
+tests = ["codegen/strip_mine*"]
+codes = []
+neighbours = ["opt.pipeline", "arrays", "iter.for-loops"]
+breadth = "narrow"
+docs = ["toolchain/kairo.mdx"]
+spec = ["Compiler/Spec/Codegen.md"]
+
+[[area]]
 id = "dbg.info"
 title = "Debug information for Kairo programs"
 summary = "The debug-info pass that makes a Kairo TU's debug info describe the Kairo program: the compile unit's language, file and producer, compiler temporaries left out, helpers marked artificial, self in methods and Kairo names; and what stock debuggers show for it."

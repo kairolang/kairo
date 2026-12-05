@@ -1569,6 +1569,8 @@ codegen/globals/toolchain_const_hidden.k	storage.globals	cg.core
 codegen/guard_hoist_debug_info.k	opt.guard	dbg.info,lib.bounds
 codegen/guard_hoist_fail_run.k	opt.guard	lib.bounds,panic.crash
 codegen/guard_hoist_select.k	opt.guard	opt.pipeline,lib.bounds
+codegen/strip_mine_ir.k	opt.stripmine	opt.pipeline,arrays,iter.for-loops
+codegen/strip_mine_run.k	opt.stripmine	arrays,iter.for-loops
 codegen/hash_map/composed_hash_witness.k	iface.witnesses	cxx.calls,lib.map-set
 codegen/hash_map/cxx_keys.k	lib.map-set	cxx.std-containers,cxx.args
 codegen/hash_map/keys.k	lib.map-set	iface.conformance,types.primitives
@@ -1894,6 +1896,7 @@ codegen/oop/cxx_override_hiding.k	cxx.calls	resolve.members,class.virtual
 codegen/oop/derived_assign_copy.k	life.special-members	life.init,ops.overloading
 codegen/oop/derived_assign_move.k	life.special-members	move.check,life.init
 codegen/oop/derives_bound_operators.k	ops.overloading	generics.instantiation,class.virtual
+codegen/oop/derives_bound_upcast_run.k	iface.conformance	conv.casts,conv.primitive,class.crtp
 codegen/oop/derives_bound_operators_xmod/use_site.k	ops.overloading	mod.import-forms,class.virtual
 codegen/oop/duck_member_call.k	generics.unbounded	expr.calls,resolve.members
 codegen/oop/generic_explicit_upcast.k	class.virtual	generics.instantiation,expr.calls
@@ -3384,6 +3387,7 @@ sema/check/yield_moves_local.k	move.check	generators,move.copy
 sema/conversions/char_integer_implicit.k	conv.primitive	types.primitives,expr.literals
 sema/conversions/char_literal_unicode_range.k	lex.literals	lex.utf8
 sema/conversions/explicit_generic_arg.k	expr.calls	conv.primitive,generics.instantiation
+sema/conversions/deduce_through_nullable.k	expr.overloads	null.operators,expr.calls
 sema/conversions/malformed_char_and_prefix_literals.k	lex.literals	lex.tokens,diag.registry
 sema/conversions/matrix_bf16.k	conv.primitive	types.primitives,ops.builtin
 sema/conversions/matrix_bool.k	conv.primitive	types.primitives,ops.builtin
@@ -3487,6 +3491,7 @@ sema/expr_typer/const_self_field.k	sema.const	class.virtual
 sema/expr_typer/control.k	expr.control	sema.core,expr.literals
 sema/expr_typer/copy_ctor_value_initializer.k	life.special-members	expr.calls,sema.core
 sema/expr_typer/crtp_cast_errors.k	class.crtp	conv.casts
+sema/expr_typer/derives_bound_upcast.k	iface.conformance	conv.casts,conv.primitive,generics.instantiation
 sema/expr_typer/ctor_null_arg_dependent_sibling.k	generics.unbounded	expr.literals,expr.calls
 sema/expr_typer/deduce_from_named_fn.k	expr.overloads	iface.assoc-types,generics.instantiation
 sema/expr_typer/defaults_rules.k	expr.default-args	-
@@ -4595,6 +4600,7 @@ codegen/sequence/operand_written_local.k	lower.sequencing	expr.calls,ops.semanti
 sema/eval/plain_record_args_eval_constant.k	eval.constants	generics.instantiation,expr.calls
 sema/eval/plain_record_args_value_argument.k	eval.constants	generics.instantiation,arrays
 codegen/eval/generic_record_args_eval_constant_run.k	eval.constants	generics.instantiation,expr.calls
+codegen/generics/generic_fn_target_deduce_run.k	generics.instantiation	closures,expr.calls
 parser/disambiguation/shift_close_value_use.k	parse.disambiguation	parse.types,parse.expr
 parser/disambiguation/qualified_shift_close_run.k	parse.disambiguation	mod.paths,generics.instantiation
 sema/ffi/cxx_template_value_shift_close.k	cxx.templates	parse.disambiguation,cxx.names
@@ -4611,3 +4617,5 @@ codegen/sanitizers/asan_finally_join_run.k	life.finally-call	cg.options,life.des
 sema/check/finally_join_errors.k	life.finally-call	finally,move.check
 sema/check/finally_block_remake_errors.k	life.finally-call	finally,move.check
 codegen/script/finally_in_block.k	script	life.finally-call,move.check
+sema/check/bodyless_generic_spec_use.k	generics.specialization	eval.constants,generics.instantiation
+sema/expr_typer/generic_fn_target_deduce.k	generics.instantiation	expr.overloads,closures,expr.calls

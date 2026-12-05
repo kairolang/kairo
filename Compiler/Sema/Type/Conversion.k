@@ -1206,6 +1206,11 @@ pub class Conversion {
                 return ImplicitRank::Converted
             }
 
+            // `*T` to a base that T's `derives` bound proves.
+            if td != &null && Substitution(self.sc).bound_derives_from(fp, tp) {
+                return ImplicitRank::Converted
+            }
+
             if self._qual_conv(fu, tq, true) {
                 return ImplicitRank::Converted
             }

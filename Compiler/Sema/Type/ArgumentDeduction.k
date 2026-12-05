@@ -180,6 +180,47 @@ pub class Deduction derives Substitution {
         }
     }
 
+    /// `owner`'s deduced arguments, appended to `out` in parameter order,
+    /// a type pack flat (its elements, as InstanceEntry::args keeps them);
+    /// false on an unbound or still-dependent binding.
+    fn bound_args(self, owner: *Decl, @inout out: [*Type]) -> bool {
+        var gps = self.tu.generic_params_of(owner)
+        for var i: usize = 0; i < gps.size(); ++i {
+            var *gp = gps[i]
+            if gp == &null {
+                continue
+            }
+
+            if gp->is_pack {
+                var els: [*Type]
+                if !self.pack_elems(owner, gp->index, &els) {
+                    return false
+                }
+
+                for var k: usize = 0; k < els.size(); ++k {
+                    if els[k]->is_open_arg() {
+                        return false
+                    }
+
+                    out.push(els[k])
+                }
+
+                continue
+            }
+
+            // `push` on `[Op]` in L<T>'s body binds T := Op, which is L<T>::Op
+            // there: a dependent call (dep_args), as through `[T]`.
+            var *b? = self.lookup(owner, gp->index)
+            if b == &null || b->is_open_arg() {
+                return false
+            }
+
+            out.push(b)
+        }
+
+        return true
+    }
+
     /// Every param of `owner` has a binding.
     fn is_complete(self, owner: *Decl?) -> bool {
         var gps = self.tu.generic_params_of(owner)

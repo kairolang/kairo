@@ -418,6 +418,21 @@ pub class <T: type> CastTyping {
             var td: *Decl? = self.dyn()->tu.record_decl(tp)
             var to_nullable = self.dyn()->tu.nullable_inner(target) != &null
             if sd == &null || td == &null {
+                // `*T` up to a base T's `derives` bound reaches: static, as
+                // the implicit conversion is, and decided here before the
+                // nullable form below would leave it to a per-instance check.
+                if sd == &null
+                    && td != &null
+                    && Substitution(self.dyn()->sc).bound_derives_from(sp, tp) {
+                    if (canon_quals(sp) & ~canon_quals(tp)) != 0 {
+                        self._qual_cast_error(n, src, unwrap!(target))
+                        return &null
+                    }
+
+                    self._lint_widening(n, src, target, expected)
+                    return target
+                }
+
                 // A pointee that is a generic parameter: which classes meet is
                 // the instance's question. The checked form is a dynamic_cast
                 // either way, which C++ checks per instance (an upcast or the
@@ -1432,8 +1447,8 @@ pub class <T: type> CastTyping {
     /// derives Rav<T>` casts a `*Rav<X>` down too). A `: type` X is C++'s to
     /// check (`: type` bodies are checked per instance): the static_cast is written as is and clang
     /// rejects an instance whose X is not derived from the base, at that
-    /// instance, never as a reinterpret. Nothing else relates a parameter
-    /// to a record, so every other pointee stays SC091E.
+    /// instance, never as a reinterpret. The upcast, `*X` to that base, is
+    /// the implicit conversion's (Substitution::bound_derives_from).
     priv fn _bound_downcast(self, sp: *Type, tp: *Type) -> bool {
         var *g? = dyn_cast_if_present<GenericParamType>(canon_unqual(tp))
         if g == &null || g->is_pack || g->owner == &null {
@@ -1454,16 +1469,10 @@ pub class <T: type> CastTyping {
             return true
         }
 
-        var *src? = canon_unqual(sp)
-        // typed: a generic base's body resolves members by name
-        var bs: [*Type] = self.dyn()->tu.bound_bases(tp)
-        for var i: usize = 0; i < bs.size(); ++i {
-            if Substitution(self.dyn()->sc).derives_from(bs[i], src) {
-                return true
-            }
-        }
-
-        return false
+        return Substitution(self.dyn()->sc).bound_derives_from(
+            tp,
+            canon_unqual(sp),
+        )
     }
 
     priv fn _same_pointer_shape(self, a: *Type, b: *Type) -> bool {

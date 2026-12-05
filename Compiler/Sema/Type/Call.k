@@ -515,12 +515,13 @@ pub class <T: type> CallTyping {
         return ok
     }
 
-    /// `apply(twice, 4)` with a C++ function template or overload set as an
+    /// `apply(twice, 4)` with a generic function or an overload set as an
     /// argument: typed as the member the candidates' function pointer
     /// parameters at its position pick (ExprTyper::callable_for_targets),
-    /// so the call ranks a value. One no parameter picks stays dependent.
-    /// Positional arguments only: a named one has no position until a
-    /// candidate places it.
+    /// so the call ranks a value. One no parameter picks deduces nothing
+    /// (ArgInfo::callable), or stays dependent when a candidate is
+    /// imported: C++ judges that call. Positional arguments only: a named
+    /// one has no position until a candidate places it.
     priv fn _callable_args(self, cands: *[*Decl], @inout args: [ArgInfo], has_receiver: bool) {
         for var i: usize = 0; i < args.size(); ++i {
             if args[i].name.size() > 0 {
@@ -545,8 +546,22 @@ pub class <T: type> CallTyping {
 
             if self.dyn()->callable_for_targets(e, &targets) != &null {
                 args[i] = self.arg_info(unwrap!(args[i].carrier))
+            } else if !self._any_imported(cands) {
+                // Deduces nothing; the winner's parameter picks it.
+                args[i].dependent = false
+                args[i].callable  = true
             }
         }
+    }
+
+    priv fn _any_imported(self, cands: *[*Decl]) -> bool {
+        for var c: usize = 0; c < cands->size(); ++c {
+            if decl_is_imported((*cands)[c]) {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// Some function in `cands` hands its one argument off: `std::move`
@@ -1089,6 +1104,17 @@ pub class <T: type> CallTyping {
                 continue
             }
 
+            // A generic function or an overload set: the member this
+            // parameter, at what the call deduced, picks; a parameter still
+            // dependent leaves it to each instance, as a dependent argument.
+            if a->callable {
+                if pt != &null && !pt->is_dependent() {
+                    self.dyn()->check_convertible(a->expr, pt)
+                }
+
+                continue
+            }
+
             // `Base::m(obj)`: the object binds `self` as C++'s implicit
             // object does, by reference, so a Derived needs no value
             // conversion (OverloadResolution ranked it so). EmitIR writes
@@ -1408,8 +1434,8 @@ pub class <T: type> CallTyping {
                     else => (0)
         if f->generic_params.size() > 0 || ext_n > 0 {
             var args: [*Type]
-            var ok = (ext == &null || self._bound_args(r, ext, &args))
-                && self._bound_args(r, unsafe (f as *Decl), &args)
+            var ok = (ext == &null || r->ded.bound_args(ext, &args))
+                && r->ded.bound_args(unsafe (f as *Decl), &args)
             if ok {
                 r->instance = self.dyn()->sc->instances->instance_for(
                     NameLookup::representative(unsafe (f as *Decl)),
@@ -2255,47 +2281,6 @@ pub class <T: type> CallTyping {
             self.dyn()->no_bound_note(&b, cgp)
             b.emit()
         }
-    }
-
-    /// `owner`'s deduced arguments, appended to `out` in parameter order,
-    /// a type pack flat (its elements, as InstanceEntry::args keeps them);
-    /// false on an unbound or still-dependent binding.
-    priv fn _bound_args(self, r: *OvlResult, owner: *Decl, @inout out: [*Type]) -> bool {
-        var gps = decl_generic_params(owner)
-        for var i: usize = 0; i < gps.size(); ++i {
-            var *gp = gps[i]
-            if gp == &null {
-                continue
-            }
-
-            if gp->is_pack {
-                var els: [*Type]
-                if !r->ded.pack_elems(owner, gp->index, &els) {
-                    return false
-                }
-
-                for var k: usize = 0; k < els.size(); ++k {
-                    if els[k]->is_open_arg() {
-                        return false
-                    }
-
-                    out.push(els[k])
-                }
-
-                continue
-            }
-
-            // `push` on `[Op]` in L<T>'s body binds T := Op, which is L<T>::Op
-            // there: a dependent call (dep_args), as through `[T]`.
-            var *b? = r->ded.lookup(owner, gp->index)
-            if b == &null || b->is_open_arg() {
-                return false
-            }
-
-            out.push(b)
-        }
-
-        return true
     }
 
     /// # the call

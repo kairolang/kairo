@@ -10,7 +10,8 @@
 ///   .k files registers debug-names alone (debug_names_pass).
 ///
 ///   A new pass is a class meeting KairoPass under Optimize/ and one
-///   info_of<P>() entry in kairo_passes().
+///   info_of<P>() entry in kairo_passes() (unrolling_info_of<P>() for a
+///   pass that unrolls loops).
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -35,6 +36,7 @@ import Optimize::KairoPass::{
     PassPoint,
 }
 import Optimize::SpecDevirt::SpecDevirt
+import Optimize::StripMine::StripMine
 
 /// One pass as the registry lists it: a KairoPass's static answers, and
 /// the plain function PassBridge.hh calls to run it.
@@ -43,6 +45,9 @@ pub struct KairoPassInfo {
     pub var point: PassPoint = PassPoint::PipelineStart
     pub var enabled: unsafe fn(i32, i32) -> bool
     pub var run:     unsafe fn(unsafe *llvm::Module, unsafe *llvm::Function, unsafe *void) -> bool
+    /// The pass unrolls loops, so it is off where loop unrolling is
+    /// (-fno-unroll-loops).
+    pub var unrolls: bool = false
 }
 
 /// Runs a fresh `P` once.
@@ -63,6 +68,13 @@ fn <P impl KairoPass> info_of() -> KairoPassInfo {
     }
 }
 
+/// `P`'s registry entry, for a pass that unrolls loops.
+fn <P impl KairoPass> unrolling_info_of() -> KairoPassInfo {
+    var info = info_of<P>()
+    info.unrolls = true
+    return info
+}
+
 /// Every Kairo pass. Passes at one point run in this order.
 pub fn kairo_passes() -> [KairoPassInfo] {
     return [
@@ -71,6 +83,7 @@ pub fn kairo_passes() -> [KairoPassInfo] {
         info_of<AllocSplit>(),
         info_of<GuardHoist>(),
         info_of<DebugNames>(),
+        unrolling_info_of<StripMine>(),
     ]
 }
 
@@ -107,15 +120,21 @@ pub fn kairo_pass_names() -> string {
 }
 
 /// Whether `p` runs at -O`opt_level` / `size_level` (KairoPass::enabled)
-/// when the passes named in `off` are turned off.
+/// when the passes named in `off` are turned off, and with loop
+/// unrolling on (`unroll`) or off.
 pub fn kairo_pass_runs(const p:    KairoPassInfo,
                        opt_level:  i32,
                        size_level: i32,
-                       const off:  [string]) -> bool {
+                       const off:  [string],
+                       unroll:     bool = true) -> bool {
     for const *s in off {
         if *s == p.name {
             return false
         }
+    }
+
+    if p.unrolls && !unroll {
+        return false
     }
 
     return p.enabled(opt_level, size_level)

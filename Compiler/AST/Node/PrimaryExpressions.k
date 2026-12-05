@@ -19,6 +19,7 @@ import AST::ASTSupport::{
     create_empty_frozen_list,
 }
 import AST::Context::ASTContext::ASTContext
+import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::OverloadCell
 import AST::Kind::ExprKind::ExprKind
 import AST::Kind::TypeKind::TypeKind
@@ -87,6 +88,13 @@ pub class NamedIdentExpr derives Expr {
     pub var resolved_decl:  *Decl?         = null
     pub var candidate_cell: *OverloadCell? = null
 
+    /// The instance of the generic function `resolved_decl` this name is as
+    /// a value, its arguments deduced from the fn type it converts to
+    /// (`var h: fn(i32, i32) -> i32 = two`); EmitIR spells them. Null for
+    /// every other use, an instance with its arguments written included.
+    /// One writer: X (ExprTyper::callable_for_targets).
+    pub var value_instance: *InstanceEntry? = null
+
     /// The EnumVariantDecl this name builds: a payload-less ADT variant named
     /// bare as a value (`None` inside its enum), which is a construction. Null
     /// everywhere else, a plain enum's variant included: that is the value
@@ -153,6 +161,7 @@ pub class NamedIdentExpr derives Expr {
         node->variant_decl   = &null
         node->narrowed_from  = &null
         node->capture_ptr    = false
+        node->value_instance = &null
         node->empty_arg_list = false
         node->init_annotations(&ctx->ast_alloc)
         return node
@@ -267,6 +276,10 @@ pub class ChainExpr derives Expr {
         /// SymbolTable when overload resolution needs type info to pick.
         /// Same three-state contract as NamedIdentExpr::candidate_cell.
         pub var candidate_cell: *OverloadCell? = null
+
+        /// The last step's generic function instance as a value, deduced
+        /// from its target fn type (NamedIdentExpr::value_instance).
+        pub var value_instance: *InstanceEntry? = null
 
         /// The step's `T?` when the field path up to and including this
         /// step is a narrowed read (Compiler/Spec/Nullables.md#narrowed-reads, as on NamedIdentExpr):
