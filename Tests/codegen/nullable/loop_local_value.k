@@ -3,7 +3,6 @@
 // (nullables.mdx, Loops; Assignments set the state): `p = &a` is non-null,
 // so `q = p` is too, exactly as `q = &a` is.
 //
-// XFAIL: *
 // The loop pre-scan does not classify a loop-local's value.
 // Today NullLoopScan reads
 // `q = p` before typing, `p`'s inferred type is still null and nothing

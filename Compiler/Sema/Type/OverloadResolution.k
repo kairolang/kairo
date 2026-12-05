@@ -721,6 +721,16 @@ pub class OvlCallScope {
 
     @copy fn OvlCallScope(self, const other: Self) = delete
 
+    /// A call of its own inside the scope: no explicit generic arguments
+    /// and an lvalue receiver, whatever the enclosing call set. An
+    /// argument's own call and a literal's `reserve` / `push` both need
+    /// this, since they can be typed while the outer call's are set.
+    fn own_call(self) {
+        var eargs: *[*Type] = &self._ovl->explicit_args
+        eargs->clear()
+        self._ovl->recv_cat = Expr::ValueCategory::LValue
+    }
+
     fn op finally (self) {
         self._ovl->call_syntax   = self._call_syntax
         self._ovl->explicit_args = self._explicit.copy()

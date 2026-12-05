@@ -906,8 +906,10 @@ extend EmitIR {
     /// source is evaluated once. A `[const T;]` parameter of a generic
     /// callee (`fn <T> f(s: [const T;])`, `[T]::from_slice`) is spelled
     /// through the call's instance `subst`, as _array_view does: C++
-    /// deduces no template argument through the conversion. True when it
-    /// emitted.
+    /// deduces no template argument through the conversion. A source of
+    /// the enclosing generic's element (`[T;]` in `fn <T>`) is viewed the
+    /// same way: no instance of T gives C++ a conversion between the two
+    /// Slices either. True when it emitted.
     priv fn _const_slice_view(self, e: *Expr?, want: *Type?, subst: *InstanceEntry?) -> bool {
         if e == &null || want == &null || e->type_ == &null || want->canonical == &null {
             return false
@@ -915,7 +917,7 @@ extend EmitIR {
 
         var *have? = dyn_cast_if_present<RecordType>(canon_unqual(e->type_))
         var *w? = dyn_cast_if_present<RecordType>(canon_unqual(want->canonical))
-        if have == &null || w == &null || have == w || have->is_dependent() {
+        if have == &null || w == &null || have == w {
             return false
         }
 
@@ -923,11 +925,22 @@ extend EmitIR {
             return false
         }
 
-        // A dependent target is the callee's `[const T;]` with T bound by
-        // the instance; a source already of const elements is that type
-        // once substituted, and needs no view.
-        if w->is_dependent() && (!self._slice_in(w, subst) || canon_has_const(*have->args.get(0))) {
+        // a source already of const elements is the target once
+        // substituted, and needs no view
+        if canon_has_const(*have->args.get(0)) {
             return false
+        }
+
+        // A dependent target with an instance is the callee's, which only a
+        // Slice target spells through `subst`. Without one it is the
+        // enclosing generic's own `[const T;]`, spelled as it is, and only
+        // a source of that generic's elements reaches it.
+        if w->is_dependent() {
+            var spelled = if (subst != &null) => (self._slice_in(w, subst))
+                          else => have->is_dependent()
+            if !spelled {
+                return false
+            }
         }
 
         var *gs = unwrap!(self._cg->tu)->global_scope

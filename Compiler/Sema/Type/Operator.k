@@ -1074,12 +1074,14 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        // A dependent view's operator comes from a bounded extension
+        // A dependent slice's operator (the operand's own, or its array's
+        // view or vector's conversion) comes from a bounded extension
         // (`extend <T impl Eq> Slice<T>`): the caller's bounds must grant
         // it, as for a generic callee, or `[T; 4] == [T; 4]` in `fn <T>`
         // would pass here and fail per instance.
-        if view != &null
-            && unwrap!(view)->is_dependent()
+        if rcv != &null
+            && unwrap!(rcv)->is_dependent()
+            && self.dyn()->tu.is_slice(rcv)
             && !self.dyn()->check_extension_bounds(n, r.decl, &r.ded) {
             self.dyn()->poison_only(n)
             return &null
@@ -1111,6 +1113,14 @@ pub class <T: type> OperatorTyping {
         }
 
         return rt
+    }
+
+    /// `t` reaches a slice's binary operators: a fixed array through its
+    /// view, a slice itself, a vector through its `@implicit op as`.
+    priv fn _slice_operand(self, t: *Type?) -> bool {
+        return self.dyn()->tu.viewable_array(t) != &null
+            || self.dyn()->tu.is_slice(t)
+            || self.dyn()->tu.is_vector_like(t)
     }
 
     /// The slice view of `recv`, `[T;]` (`[const T;]` for a const array),
@@ -1762,9 +1772,13 @@ pub class <T: type> OperatorTyping {
         // `[T; 4]` declares no operator: its slice view's apply, found below
         // as on a concrete array (_operand_array_view). Deferred, the backend
         // compares two arrays' addresses for `==` and has no `in` at all.
-        var array_recv = (own_op && self.dyn()->tu.viewable_array(lt) != &null)
+        // `[T;]`'s come from extensions of Slice and `[T]`'s through its
+        // `@implicit op as` (_operand_hop): found below as on a concrete
+        // operand, so the other operand's const view is Sema's. Deferred,
+        // the backend has no conversion between two Slice instances.
+        var view_recv = (own_op && self._slice_operand(lt))
             || (k == TokenKind::KwIn && self.dyn()->tu.viewable_array(rt) != &null)
-        if (self._is_dependent(lt) || self._is_dependent(rt)) && !bounded && !array_recv {
+        if (self._is_dependent(lt) || self._is_dependent(rt)) && !bounded && !view_recv {
             // Two values of one generic ADT instance whose enum declares no
             // `==`: the tag compare below needs nothing from the arguments
             // (EnumLayoutQuery reads a dependent layout's variant through

@@ -1100,15 +1100,31 @@ pub fn null_scan_join(a: *NullScanState, b: *NullScanState) -> NullScanState {
     }
 
     var out = (*a).copy()
-    for var i: usize = 0; i < out.flags.size(); ++i {
-        var lost_a = (a->flags[i] & NULL_SCAN_LOST) != 0
-        out.flags[i] = a->flags[i] | b->flags[i]
+    null_scan_pad(&out, b->flags.size())
+    for var i: usize = 0; i < b->flags.size(); ++i {
+        var lost_a = (out.flags[i] & NULL_SCAN_LOST) != 0
+        out.flags[i] = out.flags[i] | b->flags[i]
         if !lost_a && (b->flags[i] & NULL_SCAN_LOST) != 0 {
             out.at[i] = b->at[i]
         }
     }
 
+    // a slot only `a` has was not declared yet on `b`'s path
+    for var i = b->flags.size(); i < out.flags.size(); ++i {
+        out.flags[i] = out.flags[i] | NULL_SCAN_KEPT
+    }
+
     return out
+}
+
+/// Grow `s` to `n` places. A loop-local's slot is added when the scan
+/// reaches its declaration, so a state saved before that is shorter; the
+/// local was not declared on that path, which leaves it alone.
+pub fn null_scan_pad(s: *NullScanState, n: usize) {
+    while s->flags.size() < n {
+        s->flags.push(NULL_SCAN_KEPT)
+        s->at.push(SourceRange())
+    }
 }
 
 /// `t` is a builtin scalar (through a nullable): an operator on it is the
@@ -1266,9 +1282,11 @@ pub fn null_scan_scalar_operand(e: *Expr) -> bool {
 /// rows, on what the syntax and the declarations already say): a literal,
 /// `&e`, an initializer, a call to a function declared to return a `T`, a
 /// constructor, a place declared `T`, a builtin operator on scalars, a cast
-/// to a `T`, an if-expression whose every arm is one. Anything else may be
-/// null (false): sound, not complete.
-pub fn null_scan_rhs_value(rhs: *Expr) -> bool {
+/// to a `T`, an if-expression whose every arm is one, and, with `scan`, a
+/// local of the loop being scanned that holds such a value on this path
+/// (NullLoopScan::local_value). Anything else may be null (false): sound,
+/// not complete.
+pub fn null_scan_rhs_value(rhs: *Expr, scan: *NullLoopScan? = null) -> bool {
     var *x? = null_flow_strip_parens(rhs)
     if x == &null {
         return false
@@ -1322,7 +1340,7 @@ pub fn null_scan_rhs_value(rhs: *Expr) -> bool {
         var k  = b->op_token.kind
         // `x ?? y` is non-null exactly when its fallback is (Compiler/Spec/Nullables.md#coalesce).
         if k == TokenKind::OpQuestionQuestion {
-            return null_scan_rhs_value(b->rhs)
+            return null_scan_rhs_value(b->rhs, scan)
         }
 
         if null_literal_of(b->lhs) != &null || null_literal_of(b->rhs) != &null { // `x == null`: a bool.
@@ -1347,17 +1365,17 @@ pub fn null_scan_rhs_value(rhs: *Expr) -> bool {
 
     if isa<Expressions::IfExpr>(x) {
         var *ie = cast<Expressions::IfExpr>(x)
-        if !null_scan_rhs_value(ie->then_expr) {
+        if !null_scan_rhs_value(ie->then_expr, scan) {
             return false
         }
 
         for var i: usize = 0; i < ie->else_ifs.size(); ++i {
-            if !null_scan_rhs_value(ie->else_ifs.get(i)->body) {
+            if !null_scan_rhs_value(ie->else_ifs.get(i)->body, scan) {
                 return false
             }
         }
 
-        return null_scan_rhs_value(ie->else_expr)
+        return null_scan_rhs_value(ie->else_expr, scan)
     }
 
     if isa<Expressions::CallExpr>(x) {
@@ -1412,6 +1430,10 @@ pub fn null_scan_rhs_value(rhs: *Expr) -> bool {
     }
 
     var p = null_place_of(x)
+    if p.size() == 1 && scan != &null && scan->local_value(p[0]) {
+        return true
+    }
+
     if p.size() > 0 {
         var *t? = null_scan_decl_type(p[p.size() - 1])
         return t != &null && !t->is_dependent() && !null_flow_type_is_nullable(t)
@@ -1506,6 +1528,14 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     /// reaches with the candidate lost; invalid when none does.
     pub var exits:   bool          = false
     pub var exit_at: [SourceRange]
+    /// The locals the scanned part declares with no type yet or a nullable
+    /// one, each followed as one more candidate (`local_cand`) from its
+    /// declaration on. `local_depth` is loops.size() there: only a read in
+    /// that same loop sees its value, since one pass over a nested loop's
+    /// body cannot tell which of its iterations wrote the local.
+    pub var local_decls: [*Decl]
+    pub var local_cand:  [usize]
+    pub var local_depth: [usize]
 
     fn NullLoopScan(self) { }
 
@@ -1583,6 +1613,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         }
 
         if !back.dead {
+            null_scan_pad(&back, self.cands.size())
             for var i: usize = 0; i < self.cands.size(); ++i {
                 if self.sticky[i] == 0 {
                     continue
@@ -1618,6 +1649,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             return
         }
 
+        null_scan_pad(&self.st, i + 1)
         if self.taint > 0 {
             self.st.flags[i] = self.st.flags[i] | v
         } else {
@@ -1776,6 +1808,70 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
         null_places_union(&self.carriers[k as usize].places, &set)
     }
 
+    /// `var d = init` in the scanned part: a local whose declaration says
+    /// nothing about null yet (no type before typing, or a nullable one)
+    /// becomes a candidate holding what `init` holds, so an assignment from
+    /// it is classified like one from `init` (null_scan_rhs_value).
+    priv fn _declare(self, d: *Decl, init: *Expr?, at: SourceRange) {
+        if !null_flow_is_local(d) {
+            return
+        }
+
+        var *t? = null_scan_decl_type(d)
+        if t != &null && !null_flow_type_is_nullable(t) {
+            return // a place declared `T`: its type already says it.
+        }
+
+        var k = self._local_slot(d)
+        if k < 0 {
+            var place: [*Decl]
+            place.push(d)
+            var i = self.cands.size()
+            self.cands.push(place)
+            self.sticky.push(0)
+            self.sticky_at.push(SourceRange())
+            self.exit_at.push(SourceRange())
+            null_scan_pad(&self.all, self.cands.size())
+            self.local_decls.push(d)
+            self.local_cand.push(i)
+            self.local_depth.push(self.loops.size())
+        } else {
+            self.local_depth[k as usize] = self.loops.size()
+        }
+
+        var r: [*Decl]
+        r.push(d)
+        self._write(&r, init != &null && null_scan_rhs_value(init, &self), at)
+    }
+
+    priv fn _local_slot(self, d: *Decl?) -> i64 {
+        for var k: usize = 0; k < self.local_decls.size(); ++k {
+            if self.local_decls[k] == d {
+                return k as i64
+            }
+        }
+
+        return -1
+    }
+
+    /// The local `d` of the scanned part holds a value known non-null on
+    /// every path here: each one declared or assigned it such a value
+    /// within the current iteration of the loop it is declared in. Unordered
+    /// parts (taint) never prove it.
+    fn local_value(self, d: *Decl?) -> bool {
+        if self.taint > 0 || self.st.dead {
+            return false
+        }
+
+        var k = self._local_slot(d)
+        if k < 0 || self.local_depth[k as usize] != self.loops.size() {
+            return false
+        }
+
+        var i = self.local_cand[k as usize]
+        return i < self.st.flags.size() && self.st.flags[i] == NULL_SCAN_VALUE
+    }
+
     /// `e` is a receiver a call may take as mutable `self`.
     priv fn _lose_inside(self, e: *Expr, at: SourceRange) {
         var q = null_place_of(e)
@@ -1853,7 +1949,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             return false
         }
 
-        self._write(&q, null_scan_rhs_value(n->rhs), n->range)
+        self._write(&q, null_scan_rhs_value(n->rhs, &self), n->range)
         if q.size() == 1 {
             self._carry_into(q[0], n->rhs)
         }
@@ -2186,7 +2282,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
             return
         }
 
-        for var i: usize = 0; i < self.cands.size(); ++i {
+        for var i: usize = 0; i < self.st.flags.size(); ++i {
             if (self.st.flags[i] & NULL_SCAN_LOST) != 0 && self.exit_at[i].is_invalid() {
                 self.exit_at[i] = at
             }
@@ -2270,6 +2366,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 if d != &null && isa<VariableDecl>(d) {
                     var *v = cast<VariableDecl>(d)
                     self.scan_expr(v->init)
+                    self._declare(d, v->init, s->range)
                     if v->init != &null {
                         self._carry_into(d, v->init)
                     }

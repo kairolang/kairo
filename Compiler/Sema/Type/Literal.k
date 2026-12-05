@@ -127,6 +127,7 @@ import Sema::Type::OverloadResolution::{
     ArgInfo,
     ListShape,
     LitKind,
+    OvlCallScope,
     OvlOutcome,
     OvlResult,
     RANGE_HAS_BEGIN,
@@ -1709,14 +1710,23 @@ pub class <T: type> LiteralTyping {
             return false
         }
 
-        var r: OvlResult = self.dyn()->ovl.resolve(
-            &cands,
-            args,
-            true,
-            at->range,
-            name.copy(),
-            recv,
-        )
+        // The literal is typed against its parameter after the enclosing
+        // call has set its explicit generic arguments (`f<i32>([1, 2])`);
+        // read here they made `reserve` "take 0 generic argument(s), and 1
+        // were written".
+        var r = OvlResult()
+        {
+            var _ctx = OvlCallScope(&self.dyn()->ovl)
+            _ctx.own_call()
+            r = self.dyn()->ovl.resolve(
+                &cands,
+                args,
+                true,
+                at->range,
+                name.copy(),
+                recv,
+            )
+        }
 
         if r.outcome != OvlOutcome::Selected {
             return false

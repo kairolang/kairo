@@ -1,4 +1,3 @@
-// XFAIL: *
 //
 // Compiler defect: a list literal written as an argument of a call that
 // names its generic arguments (`f<E>([1, 2])`) is rejected: the explicit

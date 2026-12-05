@@ -17,7 +17,7 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -f %t.exe
-// RUN: %kairo %s -I %S/inputs -o %t.exe 2>&1 | %FileCheck %s --check-prefix=DIAG
+// RUN: %kairo %s -I %S/inputs -o %t.exe 2>&1 | %FileCheck %s --check-prefix=DIAG --allow-empty
 // RUN: %t.exe | %FileCheck %s
 // DIAG-NOT: error [
 // CHECK: 15 106 7 1000

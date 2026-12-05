@@ -3034,11 +3034,9 @@ pub class <T: type> CallTyping {
         // The receiver's category likewise (ChainInfo::receiver_cat).
         var ok = false
         {
-            var _ctx            = OvlCallScope(&self.dyn()->ovl)
-            var eargs: *[*Type] = &self.dyn()->ovl.explicit_args
-            eargs->clear()
-            self.dyn()->ovl.recv_cat = Expr::ValueCategory::LValue
-            ok                       = self.build_args(n->args, &args, cands)
+            var _ctx = OvlCallScope(&self.dyn()->ovl)
+            _ctx.own_call()
+            ok = self.build_args(n->args, &args, cands)
         }
 
         self._callable_args(cands, &args, has_receiver)
