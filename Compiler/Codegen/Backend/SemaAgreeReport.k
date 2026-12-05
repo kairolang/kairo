@@ -85,6 +85,25 @@ pub fn agree_finding_copy(const f: AgreeFinding) -> AgreeFinding {
     return out
 }
 
+/// The end of a label whose call the walk re-pointed at Kairo's choice.
+pub fn agree_repaired_outcome() -> string {
+    return "the call now goes to the declaration Kairo chose"
+}
+
+/// Whether `other` is a finding of `f`'s call that left it as clang
+/// resolved it while `f` says it was re-pointed. A body written in several
+/// TUs (an imported generic's, an inline one's) is walked in each, and one
+/// TU may re-point a call another leaves; the engine says one of the two,
+/// and its label must be the one that left it, as that TU's object runs
+/// clang's choice.
+pub fn agree_left_elsewhere(const f: AgreeFinding, const other: AgreeFinding) -> bool {
+    return f.label.ends_with(agree_repaired_outcome())
+        && !other.label.ends_with(agree_repaired_outcome())
+        && other.kind == f.kind
+        && other.msg == f.msg
+        && other.at.start.raw() == f.at.start.raw()
+}
+
 /// The first line of a TU's findings as text.
 pub fn agree_text_magic() -> string {
     return "kairo-agree-findings 1"

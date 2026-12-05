@@ -133,11 +133,11 @@ import Codegen::Backend::CodegenBackend::{
 import Codegen::Backend::EmitHeader::EmitCXXHeader
 import Codegen::Backend::InterfacePCH::InterfacePCH
 import Codegen::Backend::SemaAgreeReport::{
-    AgreeFinding,
-    AgreeNote,
     agree_decode,
     agree_emit,
     agree_encode,
+    agree_finding_copy,
+    agree_left_elsewhere,
 }
 import Codegen::CodegenContext::{
     CodegenContext,
@@ -4163,11 +4163,6 @@ pub class FrontendAction {
                 ) + "\n"
             }
 
-            var agree_says = sema_agree_reports(
-                cgo->sema_agreement,
-                cgo->test_sema_agreement_quiet,
-            )
-
             {
                 var _th = TimeRegion("HashStreams")
                 var q   = CodegenQueue()
@@ -4222,19 +4217,13 @@ pub class FrontendAction {
                 var found = ""
                 var hit = !fe->force_recompile && ocache.fetch(j->key, j->outs[0], &why, &found)
 
-                // The object's Sema agreement findings, said again as the
-                // compile that stored them said them. They name files by
-                // content: when one of those has other bytes now (an edit
-                // the key does not see, a comment's), the TU compiles and
-                // finds them where they are.
+                // The object's Sema agreement findings, said again (the
+                // post-pass, _agree_emit) as the compile that stored them
+                // said them. They name files by content: when one of those
+                // has other bytes now (an edit the key does not see, a
+                // comment's), the TU compiles and finds them where they are.
                 if hit && !found.is_empty() {
-                    if agree_decode(self._ci->sm(), found, &j->agree_found) {
-                        if agree_says {
-                            for const *f in j->agree_found {
-                                agree_emit(j->ctx, *f)
-                            }
-                        }
-                    } else {
+                    if !agree_decode(self._ci->sm(), found, &j->agree_found) {
                         j->agree_found.clear()
                         hit = false
                         why = " nothing in the object, but a file its Sema agreement findings point into"
@@ -4388,11 +4377,6 @@ pub class FrontendAction {
             // whose file holds the call, whichever TU's stream wrote the
             // body: its object stores the finding and says it again. A TU
             // whose object is reused has it among its stored findings.
-            var isays = sema_agree_reports(
-                icg->sema_agreement,
-                icg->test_sema_agreement_quiet,
-            )
-
             for *f in iface->agree_found {
                 var fid       = self._ci->sm()->get_fid(f->at.start)
                 var hi: usize = mine.size()
@@ -4415,10 +4399,7 @@ pub class FrontendAction {
                     continue
                 }
 
-                mine[hi]->agree_found.push(_copy_agree_finding(f))
-                if isays {
-                    agree_emit(mine[hi]->ctx, *f)
-                }
+                mine[hi]->agree_found.push(agree_finding_copy(*f))
             }
 
             crun.mounts.add_pch(iface->path, unsafe &iface->pch->Data)
@@ -4516,6 +4497,13 @@ pub class FrontendAction {
         // Post-pass, driver thread, in TU order: what each TU said and wrote,
         // independent of which worker finished first. Every TU ran, a failed
         // one included, so every sink is drained before the verdict.
+        if sema_agree_reports(
+            self._ci->invocation()->codegen.sema_agreement,
+            self._ci->invocation()->codegen.test_sema_agreement_quiet,
+        ) {
+            self._agree_emit(jobs)
+        }
+
         var all_ok = true
         for var job: *CodegenJob in jobs {
             // Stored only when clang said nothing: a stored object's record
@@ -4638,6 +4626,30 @@ pub class FrontendAction {
 
         self._stage = TUStage::Done
         return true
+    }
+
+    /// Every TU's Sema agreement findings (its walk's, the interface PCH's
+    /// for its file, its reused object's), each into its TU's sink for the
+    /// post-pass drain. All TUs first: a call another TU left as clang
+    /// resolved it is said to be left, never re-pointed
+    /// (agree_left_elsewhere).
+    priv fn _agree_emit(self, const jobs: [*CodegenJob]) {
+        for var j: *CodegenJob in jobs {
+            for const *f in j->agree_found {
+                var label = f->label.copy()
+                for var o: *CodegenJob in jobs {
+                    for const *g in o->agree_found {
+                        if agree_left_elsewhere(*f, *g) {
+                            label = g->label.copy()
+                        }
+                    }
+                }
+
+                var e = agree_finding_copy(*f)
+                e.label = label
+                agree_emit(j->ctx, e)
+            }
+        }
     }
 
     /// --sema-agreement-summary (and --print-stats): one line on stderr
@@ -6451,24 +6463,6 @@ priv fn _fid_in(set: *[u32], fid: u32) -> bool {
     }
 
     return false
-}
-
-/// A second owner of one finding: the record has no copy() of its own.
-priv fn _copy_agree_finding(const f: *AgreeFinding) -> AgreeFinding {
-    var r = AgreeFinding{}
-    r.kind  = f->kind.copy()
-    r.at    = f->at
-    r.msg   = f->msg.copy()
-    r.label = f->label.copy()
-    for *n in f->notes {
-        var c = AgreeNote{}
-        c.at       = n->at
-        c.labelled = n->labelled
-        c.text     = n->text.copy()
-        r.notes.push(c)
-    }
-
-    return r
 }
 
 priv fn _facts_hashes(f: *FileFacts, at: *llvm::StringMap<u32>, vals: *[string]) {

@@ -83,6 +83,7 @@ import Sema::Check::Move::MoveCheck::MoveCheck
 import Sema::Check::Move::Panics
 import Sema::Check::Move::Places
 import Sema::Check::Move::Report
+import Sema::Check::Move::Transfers
 
 extend MoveCheck {
     /// An operand list opens here (_list_mark); returns what to put back
@@ -258,7 +259,9 @@ extend MoveCheck {
                 && self._same_type(self._pass_dest(unwrap!(p)), e->type_)
                 && (destructive_type(self.sc, e->type_) == LifecycleTri::Yes
                     || type_may_be_destructive(e->type_)) {
-                hand_e.push(e)
+                // the storage handed over is the identity cast's operand,
+                // the place MoveCheck moves (_transfer_checked)
+                hand_e.push(unwrap!(self._through_identity(e)))
                 hand_p.push(unwrap!(p))
             }
 

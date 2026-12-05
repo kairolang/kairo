@@ -265,6 +265,7 @@ pub class <T: type> CastTyping {
                 return target
             }
 
+            n->identity = true
             self._lint_redundant(n, unwrap!(src), target)
             return target
         }

@@ -750,7 +750,6 @@ pub class CodegenBackend derives TokenFiller {
         if ci != &null {
             inj->agree_start(
                 ci->codegen.sema_agreement,
-                ci->codegen.test_sema_agreement_quiet,
                 ci->codegen.sema_agreement_repair != 0,
                 ci->frontend.verbose,
             )

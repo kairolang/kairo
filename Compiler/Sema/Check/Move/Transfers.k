@@ -82,6 +82,25 @@ extend MoveCheck {
         self._transfer_checked(e, how, true, MoveKind::Transfer, dest)
     }
 
+    /// `e`, or the operand of the identity casts around it
+    /// (TypeCastExpr::identity): the value a cast that converts nothing is,
+    /// so a transfer or a hand-off of the cast is the operand's own.
+    prot fn _through_identity(self, e: *Expr?) -> *Expr? {
+        var *out? = e
+        var *ic? = dyn_cast_if_present<Expressions::TypeCastExpr>(
+            self._tu.strip_parens(e),
+        )
+
+        while ic != &null && ic->identity {
+            out = ic->operand
+            ic = dyn_cast_if_present<Expressions::TypeCastExpr>(
+                self._tu.strip_parens(out),
+            )
+        }
+
+        return out
+    }
+
     /// _transfer; `copies` is false when the receiving slot is a reference
     /// (no copy happens, so _uncopyable_place has nothing to reject).
     prot fn _transfer_checked(self,
@@ -91,6 +110,15 @@ extend MoveCheck {
                               kind:      MoveKind     = MoveKind::Transfer,
                               dest:      *Type? = null) {
         if e == &null || e->is_poisoned() {
+            return
+        }
+
+        // `x as T` on an x already of type T converts nothing: the transfer
+        // is x's own, as in `var t = x`, or a MOVE x reaches the backend as a
+        // copy its type does not have
+        var *own? = self._through_identity(e)
+        if own != e {
+            self._transfer_checked(own, how, copies, kind, dest)
             return
         }
 

@@ -117,7 +117,9 @@ struct SemaAgreeFinding {
     /// Why the call was left as clang resolved it: 0 repaired, 1 repair is
     /// off, 2 Kairo's declaration has no counterpart in clang's AST, 3 the
     /// two function types differ, 4 the two are of different kinds, 5 the
-    /// node has no callee reference that can be re-pointed.
+    /// node has no callee reference that can be re-pointed, 6 a lookup
+    /// finding (never re-pointed), 7 the TU's searches for Kairo's
+    /// declaration are spent.
     uint8_t why = 0;
     ::std::string clang_name;
 };
@@ -928,7 +930,7 @@ private:
         // The search reads every declaration of the TU, so a TU with many
         // disagreements stops searching: each is reported either way.
         if (_searches >= 8) {
-            return 2;
+            return 7;
         }
 
         _searches += 1;

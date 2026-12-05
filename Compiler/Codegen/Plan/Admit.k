@@ -60,6 +60,7 @@ import Codegen::Plan::EmitPlan::{
     EmitPlan,
     PlanMode,
     PlanNeed,
+    plan_agree_swap,
     plan_under_duck,
 }
 import Codegen::Plan::Friends
@@ -740,6 +741,15 @@ extend EmitPlan {
 
         self._admit_type(n->return_type, PlanNeed::Fwd)
         self._admit_type(n->panic_result, PlanNeed::Fwd)
+        // the swap hook's target is what the agreement pass is told Kairo
+        // chose for n's calls; a repair needs it declared in every TU that
+        // writes one, as Kairo's real choice always is
+        if self._cg->opts.agree_swap_from.size() > 0 {
+            var *sw = plan_agree_swap(self._cg, n)
+            if sw != n {
+                self._admit_use(sw)
+            }
+        }
     }
 
     /// The whole definition (invariant 11): bases and by-value fields at

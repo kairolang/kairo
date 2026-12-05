@@ -468,7 +468,7 @@ pub class RedeclMerge {
                     // overload and nowhere else pairs them.
                     self._check_move_overload(name, a, b)
                     if !b->is_poisoned() {
-                        self._check_cxx_collision(name, a, b)
+                        self._check_cxx_collision(name, a, b, null, "", "")
                     }
 
                     continue
@@ -645,8 +645,31 @@ pub class RedeclMerge {
             tb = canon_unqual(tb)
         }
 
-        if ta == &null || ta != tb {
+        if ta == &null || tb == &null {
             return
+        }
+
+        // `V<*X>` beside `V<unsafe *X>` (or `V<usize>` beside `V<u64>`,
+        // `[*P]` beside `[unsafe *P]`): two targets to Kairo, one class to
+        // the backend, whose members an extension adds to, so a member both
+        // declare with one signature is one C++ member declared twice. Only
+        // records: any other target's block is a scope struct of its own
+        // (Speller::ext_scope_name), so `extend u64` and `extend usize`
+        // declaring one member never meet in the backend.
+        var twin = ta != tb
+        var tu   = TypeUtil(self.sc)
+        if twin
+            && (!isa_and_present<RecordType>(ta)
+                || !isa_and_present<RecordType>(tb)
+                || !tu.cxx_same(ta, tb, true)) {
+            return
+        }
+
+        var own_a = ""
+        var own_b = ""
+        if twin {
+            own_a = tu.str(ta) + "::"
+            own_b = tu.str(unwrap!(eb->target)->canonical) + "::"
         }
 
         var rows: [SymbolTable::Entry]
@@ -674,6 +697,20 @@ pub class RedeclMerge {
 
             for var x: usize = 0; x < ga.size(); ++x {
                 for var y: usize = 0; y < gb.size(); ++y {
+                    if twin {
+                        self._twin_ext_members(
+                            name,
+                            ga[x],
+                            gb[y],
+                            gen,
+                            &sub,
+                            own_a,
+                            own_b,
+                        )
+
+                        continue
+                    }
+
                     self._merge_ext_members(name, ga[x], gb[y], gen, &sub)
                 }
             }
@@ -717,7 +754,7 @@ pub class RedeclMerge {
         if !self._one_entity(a, b) {
             self._check_move_overload(name, a, b)
             if !b->is_poisoned() {
-                self._check_cxx_collision(name, a, b)
+                self._check_cxx_collision(name, a, b, null, "", "")
             }
 
             return
@@ -728,6 +765,40 @@ pub class RedeclMerge {
         }
 
         self._link(name, a, b, true)
+    }
+
+    /// One member of each of two blocks whose targets are one class only to
+    /// the backend (_merge_ext_pair's `twin`). They are never one Kairo
+    /// entity and never candidates of one call, so nothing links and no
+    /// move-overload rule applies: the one question is whether the backend
+    /// would declare them as one member. `own_a` / `own_b` name each
+    /// block's target in the message.
+    priv fn _twin_ext_members(self,
+                              const name:  string,
+                              a:           *Declarations::FunctionDecl,
+                              b:           *Declarations::FunctionDecl,
+                              gen:         bool,
+                              sub:         *Substitution,
+                              const own_a: string,
+                              const own_b: string) {
+        if a->is_poisoned() || b->is_poisoned() {
+            return
+        }
+
+        if self.sc->eval_branches.exclusive(a, b) {
+            return
+        }
+
+        if a->has_where() || b->has_where() {
+            return
+        }
+
+        var s: *Substitution? = null
+        if gen {
+            s = sub
+        }
+
+        self._check_cxx_collision(name, a, b, s, own_a, own_b)
     }
 
     /// Members `a` and `b` of two generic blocks, `b` read over `a`'s
@@ -1025,7 +1096,11 @@ pub class RedeclMerge {
         }
 
         // Two specializations for one argument list are one entity: a
-        // declaration and its definition, or a redefinition (_link).
+        // declaration and its definition, or a redefinition (_link). Two
+        // whose lists differ only in what the backend cannot tell apart
+        // (`pick<*P>` and `pick<unsafe *P>`) are one C++ specialization
+        // defined twice: R052E.
+        var tu = TypeUtil(self.sc)
         for var i: usize = 0; i < specs.size(); ++i {
             var *a = specs[i]
             if a->is_poisoned() {
@@ -1034,39 +1109,77 @@ pub class RedeclMerge {
 
             for var j: usize = i + 1; j < specs.size(); ++j {
                 var *b = specs[j]
-                if b->is_poisoned()
-                    || b->canonical_decl() == a->canonical_decl()
-                    || !self._same_spec(a, b) {
+                if b->is_poisoned() || b->canonical_decl() == a->canonical_decl() {
                     continue
                 }
 
-                self._link(name, a, b, in_type_body)
+                if self._same_spec(a, b, false) {
+                    self._link(name, a, b, in_type_body)
+                    continue
+                }
+
+                if self._same_spec(a, b, true) {
+                    var ka = self._spec_label(name, a)
+                    var kb = self._spec_label(name, b)
+                    tu.report_cxx_twin(
+                        a,
+                        b,
+                        f"'{ka}' and '{kb}' are the same C++ specialization on this target",
+                        f"'{ka}' declared here",
+                    )
+                }
             }
         }
     }
 
-    /// `a` and `b` specialize one primary at the same arguments.
+    /// `a` and `b` specialize one primary at the same arguments; with `cxx`,
+    /// at arguments that are one C++ type each (TypeUtil::cxx_same).
     priv fn _same_spec(self,
-                       a: *Declarations::FunctionDecl,
-                       b: *Declarations::FunctionDecl) -> bool {
+                       a:   *Declarations::FunctionDecl,
+                       b:   *Declarations::FunctionDecl,
+                       cxx: bool) -> bool {
         var *pa? = decl_instantiated_from(a)
         var *pb? = decl_instantiated_from(b)
         if pa == &null || pa != pb || a->spec_args.size() != b->spec_args.size() {
             return false
         }
 
+        var tu = TypeUtil(self.sc)
         for var i: usize = 0; i < a->spec_args.size(); ++i {
             var *ta = a->spec_args[i]
             var *tb = b->spec_args[i]
-            if ta == &null
-                || tb == &null
-                || ta->canonical == &null
-                || ta->canonical != tb->canonical {
+            if ta == &null || tb == &null || ta->canonical == &null || tb->canonical == &null {
+                return false
+            }
+
+            if ta->canonical == tb->canonical {
+                continue
+            }
+
+            if !cxx || !tu.cxx_same(ta->canonical, tb->canonical, true) {
                 return false
             }
         }
 
         return true
+    }
+
+    /// `pick<*P>`: a function specialization's name with its arguments.
+    priv fn _spec_label(self, const name: string, f: *Declarations::FunctionDecl) -> string {
+        var tu = TypeUtil(self.sc)
+        var s  = name.copy() + "<"
+        for var i: usize = 0; i < f->spec_args.size(); ++i {
+            if i > 0 {
+                s += ", "
+            }
+
+            var *t? = f->spec_args[i]
+            if t != &null {
+                s += tu.str(unwrap!(t)->canonical)
+            }
+        }
+
+        return s + ">"
     }
 
     priv fn _pair_spec(self,
@@ -2752,10 +2865,18 @@ pub class RedeclMerge {
     ///
     /// Kairo-authored pairs only: two imported decls are distinct C++
     /// already (clang said so), and an imported decl is never emitted.
+    ///
+    /// `sub`, when given, reads `b`'s parameters over `a`'s generic
+    /// extension block's (two blocks of one class, _twin_ext_members).
+    /// `own_a` / `own_b` go in front of each name in the message, empty
+    /// for two overloads of one scope.
     priv fn _check_cxx_collision(self,
-                                 const name: string,
-                                 a:          *Declarations::FunctionDecl,
-                                 b:          *Declarations::FunctionDecl) {
+                                 const name:  string,
+                                 a:           *Declarations::FunctionDecl,
+                                 b:           *Declarations::FunctionDecl,
+                                 sub:         *Substitution?,
+                                 const own_a: string,
+                                 const own_b: string) {
         if self._foreign(a) || self._foreign(b) {
             return
         }
@@ -2806,6 +2927,10 @@ pub class RedeclMerge {
         for var i: usize = 0; i < a->params.size(); ++i {
             var *ca? = self._param_canonical(a->params[i])
             var *cb? = self._param_canonical(b->params[i])
+            if sub != &null && cb != &null {
+                cb = unwrap!(sub)->substitute(cb)
+            }
+
             if ca == &null || cb == &null {
                 return
             }
@@ -2815,19 +2940,18 @@ pub class RedeclMerge {
             }
         }
 
-        var ka = self._kairo_sig(name, a)
-        var kb = self._kairo_sig(name, b)
-        var cx = self._cxx_sig(name, a)
-        self.sc->diag->report(
-            DiagID::R052E,
-            b->range.start,
+        var ka = own_a.copy()
+        var kb = own_b.copy()
+        var cx = own_a.copy()
+        ka += self._kairo_sig(name, a)
+        kb += self._kairo_sig(name, b)
+        cx += self._cxx_sig(name, a)
+        tu.report_cxx_twin(
+            a,
+            b,
             f"'{ka}' and '{kb}' have the same C++ signature '{cx}' on this target",
-        ).first(b->range)->note(
-            DiagCode(DiagID::R052N),
-            a->range.start,
             f"'{ka}' declared here",
-        )->child_first(a->range)->emit()
-        b->poison()
+        )
     }
 
     priv fn _param_canonical(self, p: *Declarations::ParamDecl?) -> *Type? {

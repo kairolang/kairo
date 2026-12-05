@@ -1031,6 +1031,7 @@ codegen/casts/float_int_saturate_run.k	conv.primitive	ops.semantics,lib.num
 codegen/casts/float_int_saturate_run_reject.k	conv.primitive	ops.semantics
 codegen/casts/fn_value_cast.k	conv.casts	closures,expr.calls
 codegen/casts/generic_ctor_conversion_run.k	conv.user	generics.instantiation,iface.conformance
+codegen/casts/identity_cast_move_only_run.k	conv.casts	move.check,lib.vector,lib.string
 codegen/casts/int_to_bf16_rounding_run.k	conv.primitive	eval.constants,types.primitives
 codegen/casts/int_to_bf16_targets.k	conv.primitive	cg.backend,target.freestanding
 codegen/casts/nullable_raw_pointer_cast_run.k	conv.casts	null.operators,ptr.kinds
@@ -2159,6 +2160,7 @@ codegen/sema_agreement/cache_replay.k	cxx.sema-agreement	drv.caches
 codegen/sema_agreement/callee_free_repair.k	cxx.sema-agreement	expr.overloads,generics.instantiation
 codegen/sema_agreement/callee_method_repair.k	cxx.sema-agreement	resolve.members
 codegen/sema_agreement/callee_report_only.k	cxx.sema-agreement	expr.overloads,life.special-members
+codegen/sema_agreement/cross_module_repair.k	cxx.sema-agreement	cg.pch,generics.instantiation
 codegen/sema_agreement/enable_if_record_fields.k	cxx.sema-agreement	cxx.args,cxx.templates
 codegen/sema_agreement/module_fields/fields.k	cxx.sema-agreement	cxx.args,cxx.templates,resolve.visibility
 codegen/sema_agreement/forwarding_reference.k	cxx.calls	cxx.sema-agreement,expr.overloads
@@ -4194,6 +4196,7 @@ sema/move_check/element_plain_move_param.k	move.check	params.modes,lib.vector
 sema/move_check/field_write_after_move.k	move.check	life.init,tuples
 sema/move_check/finally_after_move.k	life.finally-call	move.check
 sema/move_check/finally_exit.k	finally	move.check
+sema/move_check/identity_cast_moves.k	move.check	conv.casts,lib.vector,lib.string
 sema/move_check/inout_return_moves.k	move.check	params.modes,null.narrowing
 sema/move_check/inout_return_moves_run.k	move.check	params.modes
 sema/move_check/literal_container_transfer.k	move.check	lib.vector,expr.literals
@@ -4672,3 +4675,9 @@ sema/nullable/safe_call_args_narrowing.k	null.narrowing	null.operators,expr.call
 parser/expr/try_arm_order_recovery.k	parse.expr.control	panic.try-catch
 sema/check/assoc_bound_priv_member.k	iface.assoc-types	iface.conformance,resolve.visibility
 sema/ffi/cxx_template_errors/priv_ctor_make_unique.k	cxx.templates	resolve.visibility,cxx.calls
+sema/redecl_merge/kairo-only/cxx-sig-collision-safety-args.k	resolve.redecl	ptr.kinds,cxx.types,generics.instantiation
+sema/redecl_merge/kairo-only/cxx-sig-collision-safety-class-spec.k	resolve.redecl	ptr.kinds,cxx.types,generics.specialization
+sema/redecl_merge/kairo-only/cxx-sig-collision-safety-extend.k	resolve.redecl	ptr.kinds,cxx.types,extend
+sema/redecl_merge/kairo-only/cxx-sig-collision-safety-fn-spec.k	resolve.redecl	ptr.kinds,cxx.types,generics.specialization
+codegen/generics/ptr_kind_instances_run.k	generics.instantiation	ptr.kinds,extend
+codegen/generics/prim_size_twin_extensions_run.k	extend	resolve.redecl,types.primitives

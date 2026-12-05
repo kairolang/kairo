@@ -620,13 +620,17 @@ pub class TypeUtil {
         return if (ft != &null) => (ft) else => t
     }
 
-    /// The canonicals `a` and `b` are one C++ type: equal, or pointers that
-    /// differ only in safety (`*T` and `unsafe *T` are both `T*`, safety is
-    /// a Kairo-only fact), compared level by level with the pointees'
-    /// qualifiers: `*const B` is `const B*`, another type. `*T?` is a Null
-    /// in C++, never a `T*`, so it stays apart. Top-level qualifiers count;
-    /// a caller comparing parameters strips them first (a parameter's own
-    /// `const` is no part of a C++ signature, `self`'s is).
+    /// The canonicals `a` and `b` are one C++ type: equal, or types that
+    /// differ only in pointer safety (`*T` and `unsafe *T` are both `T*`,
+    /// safety is a Kairo-only fact), compared level by level with the
+    /// qualifiers at each level: `*const B` is `const B*`, another type.
+    /// The walk goes through pointees, a nullable's inner type, array and
+    /// tuple elements and a generic record's arguments: `V<*P>` and
+    /// `V<unsafe *P>` are one class `V<P*>`, `[*P]` and `[unsafe *P]` one
+    /// vector. `*T?` is a Null in C++, never a `T*`, so it stays apart from
+    /// `*T`. Top-level qualifiers count; a caller comparing parameters strips
+    /// them first (a parameter's own `const` is no part of a C++ signature,
+    /// `self`'s is).
     ///
     /// `fold_sizes` also counts `usize` / `isize` as their cxx_lowered
     /// integer, at every level: the question "one C++ function on this
@@ -637,30 +641,132 @@ pub class TypeUtil {
     pub fn cxx_same(self, a_in: *Type?, b_in: *Type?, fold_sizes: bool) -> bool {
         var *a? = a_in
         var *b? = b_in
-        while a != &null && b != &null {
-            if a == b {
-                return true
-            }
+        if a == &null || b == &null {
+            return false
+        }
 
-            if fold_sizes && self.cxx_lowered(a) == self.cxx_lowered(b) {
-                return true
-            }
+        if a == b {
+            return true
+        }
 
-            if canon_quals(a) != canon_quals(b) {
+        if fold_sizes && self.cxx_lowered(a) == self.cxx_lowered(b) {
+            return true
+        }
+
+        if canon_quals(a) != canon_quals(b) {
+            return false
+        }
+
+        var *ua? = canon_unqual(a)
+        var *ub? = canon_unqual(b)
+        if ua == &null || ub == &null || ua->kind != ub->kind {
+            return false
+        }
+
+        if isa<Types::PointerType>(ua) {
+            var *pa = cast<Types::PointerType>(ua)
+            var *pb = cast<Types::PointerType>(ub)
+            return self.cxx_same(
+                self._canon(pa->pointee),
+                self._canon(pb->pointee),
+                fold_sizes,
+            )
+        }
+
+        if isa<Types::NullableType>(ua) {
+            return self.cxx_same(
+                self._canon(cast<Types::NullableType>(ua)->inner),
+                self._canon(cast<Types::NullableType>(ub)->inner),
+                fold_sizes,
+            )
+        }
+
+        if isa<Types::FixedArrayType>(ua) {
+            var *fa = cast<Types::FixedArrayType>(ua)
+            var *fb = cast<Types::FixedArrayType>(ub)
+            if fa->is_incomplete != fb->is_incomplete
+                || fa->size_bits != fb->size_bits
+                || fa->extent_param != fb->extent_param {
                 return false
             }
 
-            var *pa? = dyn_cast_if_present<Types::PointerType>(canon_unqual(a))
-            var *pb? = dyn_cast_if_present<Types::PointerType>(canon_unqual(b))
-            if pa == &null || pb == &null || pa->pointee == &null || pb->pointee == &null {
+            return self.cxx_same(
+                self._canon(fa->element),
+                self._canon(fb->element),
+                fold_sizes,
+            )
+        }
+
+        if isa<Types::TupleType>(ua) {
+            return self._cxx_same_list(
+                cast<Types::TupleType>(ua)->elements,
+                cast<Types::TupleType>(ub)->elements,
+                fold_sizes,
+            )
+        }
+
+        if isa<RecordType>(ua) {
+            var *ra = cast<RecordType>(ua)
+            var *rb = cast<RecordType>(ub)
+            // An explicit specialization's pattern is its primary too
+            // (instantiated_from), so `V<*P>` written as `class <> V<*P>`
+            // is still the C++ class `V<P*>` an instance `V<unsafe *P>` names.
+            if ra->args.size() == 0
+                || NameLookup::representative(decl_pattern(ra->decl)) != NameLookup::representative(
+                    decl_pattern(rb->decl),
+                ) {
                 return false
             }
 
-            a = if (pa->pointee->canonical != &null) => (pa->pointee->canonical) else => pa->pointee
-            b = if (pb->pointee->canonical != &null) => (pb->pointee->canonical) else => pb->pointee
+            if ra->outer != rb->outer && !self.cxx_same(ra->outer, rb->outer, fold_sizes) {
+                return false
+            }
+
+            return self._cxx_same_list(ra->args, rb->args, fold_sizes)
         }
 
         return false
+    }
+
+    /// R052E at `b`, its note at `a`: two declarations Kairo keeps apart
+    /// whose types are one C++ type (cxx_same), so the backend would get
+    /// one declaration twice and report a redefinition against code nobody
+    /// wrote. `b` is poisoned so nothing downstream reaches it.
+    pub fn report_cxx_twin(self, a: *Decl, b: *Decl, const msg: string, const note: string) {
+        self.sc->diag->report(DiagID::R052E, b->range.start, msg.copy()).first(
+            b->range,
+        )->note(DiagCode(DiagID::R052N), a->range.start, note)->child_first(
+            a->range,
+        )->emit()
+        b->poison()
+    }
+
+    /// `t`'s canonical, or `t` when it has none yet (a pointee or an
+    /// argument of a canonical can be its own canonical).
+    priv fn _canon(self, t: *Type?) -> *Type? {
+        if t == &null {
+            return &null
+        }
+
+        return if (t->canonical != &null) => (t->canonical) else => t
+    }
+
+    /// cxx_same over two argument or element lists, position by position.
+    priv fn _cxx_same_list(self,
+                           const a:    FrozenList<*Type>,
+                           const b:    FrozenList<*Type>,
+                           fold_sizes: bool) -> bool {
+        if a.size() != b.size() {
+            return false
+        }
+
+        for var i: usize = 0; i < a.size(); ++i {
+            if !self.cxx_same(self._canon(a[i]), self._canon(b[i]), fold_sizes) {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// The binder rule of what a generator yields (`y`, the `T` of

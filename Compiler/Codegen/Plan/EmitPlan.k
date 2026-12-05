@@ -80,7 +80,10 @@ ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
 import AST::Context::ASTContext::ASTContext
-import AST::Context::DeclContext::DeclContextKind
+import AST::Context::DeclContext::{
+    DeclContext,
+    DeclContextKind,
+}
 import AST::Context::InstantiationRegistry::{
     ConformanceRow,
     InstanceEntry,
@@ -1694,6 +1697,58 @@ pub fn plan_dm_type_fact(t: *Type?) -> Declarations::DestructiveFact {
     var f = plan_dm_fact(rt->decl)
     if f != Declarations::DestructiveFact::No && (rt->args.size() > 0 || rt->outer != &null) {
         return Declarations::DestructiveFact::Unknown
+    }
+
+    return f
+}
+
+/// The functions declared directly in `dc`: its record's methods (a
+/// record keeps them in its own list, not its scope's), then its
+/// scope's. One function may be listed twice.
+pub fn plan_scope_fns(dc: *DeclContext) -> [*Declarations::FunctionDecl] {
+    var out: [*Declarations::FunctionDecl]
+    var *oc? = dyn_cast_if_present<Declarations::ClassDecl>(dc->dc_owner)
+    if oc != &null {
+        for var i: usize = 0; i < oc->methods.size(); ++i {
+            var *m? = oc->methods[i]
+            if m != &null {
+                out.push(unwrap!(m))
+            }
+        }
+    }
+
+    for var i: usize = 0; i < dc->dc_decls.size(); ++i {
+        var *g? = dyn_cast<Declarations::FunctionDecl>(*dc->dc_decls.get(i))
+        if g != &null {
+            out.push(unwrap!(g))
+        }
+    }
+
+    return out
+}
+
+/// --test-sema-agreement-swap: for `f` named as the flag's first half, the
+/// function named as its second half, looked for in the scopes enclosing
+/// `f`, innermost first; `f` itself otherwise. The agreement pass is told
+/// Kairo bound `f`'s calls to it, and the plan declares it wherever it
+/// declares `f`, so a repair finds it in every TU that writes such a call.
+pub fn plan_agree_swap(cg: *CodegenContext,
+                       f:  *Declarations::FunctionDecl) -> *Declarations::FunctionDecl {
+    if f->is_operator || cg->ctx->get_spelling(f->name) != cg->opts.agree_swap_from {
+        return f
+    }
+
+    var *dc? = f->semantic_dc
+    for var depth: u32 = 0; dc != &null && depth < 64; ++depth {
+        var fns = plan_scope_fns(unwrap!(dc))
+        for var i: usize = 0; i < fns.size(); ++i {
+            var *g = fns[i]
+            if !g->is_operator && cg->ctx->get_spelling(g->name) == cg->opts.agree_swap_to {
+                return g
+            }
+        }
+
+        dc = dc->dc_parent
     }
 
     return f

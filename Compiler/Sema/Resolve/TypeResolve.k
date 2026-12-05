@@ -7580,6 +7580,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         if e->decl == d { // first spec for these args.
+            self._check_spec_twin(primary, unwrap!(e), d)
             return
         }
 
@@ -8097,6 +8098,58 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             f"'{nm}' is declared as a specialization, but no primary template named '{nm}' is visible here",
         ).first(d->range)->emit()
         return &null
+    }
+
+    /// `d`, the first explicit specialization for its arguments, beside an
+    /// earlier one of the same primary whose arguments are the same C++
+    /// types (TypeUtil::cxx_same): `class <> V<*P>` and `class <> V<unsafe
+    /// *P>` are both the C++ class `V<P*>`, defined twice in the backend.
+    priv fn _check_spec_twin(self, primary: *Decl?, e: *InstanceEntry, d: *Decl) {
+        var all: [*InstanceEntry]
+        self.sc->instances->explicits_of(primary, &all)
+        var tu = TypeUtil(self.sc)
+        for var i: usize = 0; i < all.size(); ++i {
+            var *o = all[i]
+            if o == e || o->decl == &null || o->args.size() != e->args.size() {
+                continue
+            }
+
+            var same = true
+            for var k: usize = 0; k < e->args.size(); ++k {
+                if !tu.cxx_same(o->args[k], e->args[k], true) {
+                    same = false
+                    break
+                }
+            }
+
+            if !same {
+                continue
+            }
+
+            var nm = decl_name(d, self.sc->ctx)
+            var ka = nm.copy() + "<"
+            var kb = nm.copy() + "<"
+            for var k: usize = 0; k < e->args.size(); ++k {
+                if k > 0 {
+                    ka += ", "
+                    kb += ", "
+                }
+
+                ka += tu.str(o->args[k])
+                kb += tu.str(e->args[k])
+            }
+
+            ka += ">"
+            kb += ">"
+            tu.report_cxx_twin(
+                unwrap!(o->decl),
+                d,
+                f"'{ka}' and '{kb}' are the same C++ specialization on this target",
+                f"'{ka}' declared here",
+            )
+
+            return
+        }
     }
 
     /// Link `b` into `a`'s redeclaration ring (a forward-declared

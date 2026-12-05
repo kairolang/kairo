@@ -72,7 +72,8 @@ extend MoveCheck {
             return out
         }
 
-        var *x? = self._tu.strip_parens(n->value)
+        // `yield x as T` of an x of type T yields x (_through_identity)
+        var *x? = self._tu.strip_parens(self._through_identity(n->value))
         if x == &null || x->value_category != Expr::ValueCategory::LValue {
             return out
         }

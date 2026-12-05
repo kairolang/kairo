@@ -54,7 +54,7 @@ import AST::Context::ASTContext::ASTContext
 import Codegen::Backend::SemaAgreeReport::{
     AgreeFinding,
     AgreeNote,
-    agree_emit,
+    agree_repaired_outcome,
 }
 import Codegen::Sink::TokenSink::{
     AgreeSite,
@@ -195,7 +195,7 @@ pub fn agree_finding(t:       unsafe *kairo::SemaAgreeTable,
     }
 
     var why     = t->finding_why(i)
-    var outcome = "the call now goes to the declaration Kairo chose"
+    var outcome = agree_repaired_outcome()
     if why == 1 {
         outcome = "left as clang resolved it (-fno-sema-agreement-repair)"
     } else if why == 2 {
@@ -206,6 +206,8 @@ pub fn agree_finding(t:       unsafe *kairo::SemaAgreeTable,
         outcome = "left as clang resolved it: the two declarations are of different kinds"
     } else if why == 5 {
         outcome = "left as clang resolved it: the call does not name its callee in a form that can be re-pointed"
+    } else if why == 7 {
+        outcome = "left as clang resolved it: Kairo's declaration is searched for at most 8 times per file"
     }
 
     var f = AgreeFinding{}
@@ -276,9 +278,6 @@ pub class KairoInject {
     /// once the sink's locations are final; the walk reads it as clang
     /// parses; agree_report reads what the walk found.
     pub var agree: unsafe *kairo::SemaAgreeTable = &null
-    /// Whether agree_report reports the walk's findings or only logs its
-    /// counts (agree_start).
-    pub var agree_says: bool = false
 
     fn begin(self, @inout ci: clang::CompilerInstance) -> bool {
         // The fill's bounds, for --time-passes: what clang spends before it
@@ -375,18 +374,14 @@ pub class KairoInject {
     }
 
     /// Turns the Sema agreement pass on for this run unless `want` is 0
-    /// (-fno-sema-agreement). It reports what it finds when `want` is 1
-    /// (-fsema-agreement), or, the flag not given, when `quiet` is false
-    /// and the compiler's build reports unasked
-    /// (kairo::sema_agree_reports_unasked); otherwise it only counts.
+    /// (-fno-sema-agreement). Whether its findings are reported is the
+    /// driver's call (sema_agree_reports), made over every TU's findings.
     /// Before ExecuteAction: the action's consumer takes the table when
     /// clang creates it.
-    fn agree_start(self, want: i32, quiet: bool, repair: bool, count_unrecorded: bool) {
+    fn agree_start(self, want: i32, repair: bool, count_unrecorded: bool) {
         if want == 0 {
             return
         }
-
-        self.agree_says = sema_agree_reports(want, quiet)
 
         if self.agree == &null {
             self.agree = @cxx::new kairo::SemaAgreeTable()
@@ -409,9 +404,8 @@ pub class KairoInject {
     }
 
     /// What the walk found, as `out`: one AgreeFinding per disagreement,
-    /// each also reported (I012W) into `ctx`'s sink unless the run only
-    /// counts (agree_start). `path` names the TU in the INFO line that
-    /// gives the walk's counts, which is logged either way.
+    /// reported (I012W) by the driver once every TU has run. `path` names
+    /// the TU in the INFO line that gives the walk's counts.
     fn agree_report(self, ctx: *ASTContext, const path: string, @inout out: [AgreeFinding]) {
         if self.agree == &null || self.sink == &null {
             return
@@ -426,19 +420,15 @@ pub class KairoInject {
                 continue
             }
 
-            var f = agree_finding(
-                t,
-                i,
-                self.sink->agree_sites[ci],
-                ctx,
-                self.locmap,
+            out.push(
+                agree_finding(
+                    t,
+                    i,
+                    self.sink->agree_sites[ci],
+                    ctx,
+                    self.locmap,
+                ),
             )
-
-            if self.agree_says {
-                agree_emit(ctx, f)
-            }
-
-            out.push(f)
         }
     }
 
@@ -447,17 +437,16 @@ pub class KairoInject {
     // Move-only: the destructor destroys `sink`, so a copy would destroy it
     // twice. The source is left with no sink.
     @move fn KairoInject(self, other: Self) {
-        self.filler     = other.filler
-        self.locmap     = other.locmap
-        self.kfid       = other.kfid
-        self.ksize      = other.ksize
-        self.arena      = other.arena
-        self.sink       = other.sink
-        self.filled     = other.filled
-        self.agree      = other.agree
-        self.agree_says = other.agree_says
-        other.sink      = &null
-        other.agree     = &null
+        self.filler = other.filler
+        self.locmap = other.locmap
+        self.kfid   = other.kfid
+        self.ksize  = other.ksize
+        self.arena  = other.arena
+        self.sink   = other.sink
+        self.filled = other.filled
+        self.agree  = other.agree
+        other.sink  = &null
+        other.agree = &null
     }
 
     fn op finally (self) {

@@ -246,8 +246,10 @@ extend MoveCheck {
     /// The value a function returns, already walked. C++ already moves a
     /// returned local or parameter, and a cast there would cost it the
     /// elision. Anything else (a field, a dereference) is a copy unless
-    /// cast.
-    prot fn _return_value(self, v: *Expr?) {
+    /// cast. `return x as T` of an x of type T is `return x`
+    /// (_through_identity), elision included.
+    prot fn _return_value(self, v_in: *Expr?) {
+        var *v? = self._through_identity(v_in)
         // An `@inout` or C++ `T&` parameter is no local C++ moves on its
         // own: returning a MOVE one is a transfer out of the caller's
         // object, which the call then leaves moved-from (_record_out).

@@ -25,7 +25,6 @@ ffi "c++" import "vector"
 
 import API::LinkABI::call_conv_note_bit
 import AST::ASTSupport::FrozenList
-import AST::Context::DeclContext::DeclContext
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::OverloadCell
 import AST::DeclFacts::{
@@ -65,7 +64,6 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations::{
     AbiKind,
-    ClassDecl,
     FnBodyKind,
     FunctionDecl,
     InterfaceDecl,
@@ -108,7 +106,11 @@ import Codegen::Emit::Exprs
 import Codegen::Emit::Locals
 import Codegen::Emit::Names
 import Codegen::Emit::Stmts
-import Codegen::Plan::EmitPlan::plan_under_duck
+import Codegen::Plan::EmitPlan::{
+    plan_agree_swap,
+    plan_scope_fns,
+    plan_under_duck,
+}
 import Codegen::Spell::Spell::Speller
 import Location::SourceRange::SourceRange
 import Sema::Foreign::MacroConst::CTypes::{
@@ -808,7 +810,7 @@ extend EmitIR {
 
         var *d? = f
         if self._cg->opts.agree_swap_from.size() > 0 {
-            d = self._agree_swap(f)
+            d = plan_agree_swap(self._cg, f)
         }
 
         var nr = SourceRange()
@@ -870,7 +872,7 @@ extend EmitIR {
             return out
         }
 
-        var fns                   = self._scope_fns(unwrap!(dc))
+        var fns                   = plan_scope_fns(unwrap!(dc))
         var at                    = d->name.range.start.id
         var me                    = d->first_decl() as usize
         var here: [*FunctionDecl]
@@ -990,57 +992,6 @@ extend EmitIR {
         out.ord = ord
         out.n   = named.size() as u32
         return true
-    }
-
-    /// The functions declared directly in `dc`: its record's methods (a
-    /// record keeps them in its own list, not its scope's), then its
-    /// scope's. One function may be listed twice.
-    priv fn _scope_fns(self, dc: *DeclContext) -> [*FunctionDecl] {
-        var out: [*FunctionDecl]
-        var *oc?                 = dyn_cast_if_present<ClassDecl>(dc->dc_owner)
-        if oc != &null {
-            for var i: usize = 0; i < oc->methods.size(); ++i {
-                var *m? = oc->methods[i]
-                if m != &null {
-                    out.push(unwrap!(m))
-                }
-            }
-        }
-
-        for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var *g? = dyn_cast<FunctionDecl>(*dc->dc_decls.get(i))
-            if g != &null {
-                out.push(unwrap!(g))
-            }
-        }
-
-        return out
-    }
-
-    /// --test-sema-agreement-swap: for a call bound to a function named as
-    /// the flag's first half, the function named as its second half, looked
-    /// for in the scopes enclosing `f`, innermost first.
-    priv fn _agree_swap(self, f: *FunctionDecl) -> *FunctionDecl {
-        if f->is_operator
-            || self._cg->ctx->get_spelling(f->name) != self._cg->opts.agree_swap_from {
-            return f
-        }
-
-        var *dc? = f->semantic_dc
-        for var depth: u32 = 0; dc != &null && depth < 64; ++depth {
-            var fns = self._scope_fns(unwrap!(dc))
-            for var i: usize = 0; i < fns.size(); ++i {
-                var *g = fns[i]
-                if !g->is_operator
-                    && self._cg->ctx->get_spelling(g->name) == self._cg->opts.agree_swap_to {
-                    return g
-                }
-            }
-
-            dc = dc->dc_parent
-        }
-
-        return f
     }
 
     /// The receiver chain `ch` up to its last step `last`, then that step

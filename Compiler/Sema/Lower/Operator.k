@@ -516,6 +516,17 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
                     && oc->operand != &null
                     && oc->operand->type_ != &null
                     && oc->type_ != &null {
+                    // The operand's move (CopyMoveLowering's `x as T&&`) is
+                    // the transfer MoveCheck took through the identity
+                    // cast: the move is the value.
+                    if n->identity
+                        && isa<TypeCastExpr>(oc->operand)
+                        && isa_and_present<CXXRValueRefType>(
+                            canon_unqual(oc->operand->type_),
+                        ) {
+                        return oc->operand
+                    }
+
                     var tu   = TypeUtil(self.sc)
                     var *st? = canon_unqual(oc->operand->type_)
                     if st == canon_unqual(oc->type_)

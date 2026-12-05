@@ -2332,6 +2332,13 @@ pub class TypeCastExpr derives Expr {
     /// redundant-cast lint there.
     pub var widening: bool = false
 
+    /// The operand already has the written type (SC031W): the cast converts
+    /// nothing and is its operand, so a transfer of the cast is a transfer of
+    /// the operand (MoveCheck) and lowering hands the operand on. Written by
+    /// CastTyping; a narrowed nullable or a literal taking the cast's type is
+    /// not one.
+    pub var identity: bool = false
+
     /// `p as (*D)?` from a `*B` with D below B: the CHECKED downcast
     /// (casting.md), null when the dynamic type is not a D. Written by
     /// CastTyping; EmitIR spells it as a dynamic_cast whose null pointer

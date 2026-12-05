@@ -1090,6 +1090,22 @@ pub class InstantiationRegistry {
         }
     }
 
+    /// Every explicit specialization entry of `primary`, in the order the
+    /// entries were made, appended to `out`.
+    pub fn explicits_of(self, primary: *Decl?, out: *[*InstanceEntry]) {
+        if primary == &null {
+            return
+        }
+
+        var rlock = RegistryRead(self._read_mutex())
+        var ex    = self._explicit.find(primary as usize as u64)
+        if ex != self._explicit.end() {
+            for var i: usize = 0; i < ex->second->size(); ++i {
+                out->push((*ex->second)[i])
+            }
+        }
+    }
+
     /// The partial specialization of `primary` that `args` select, with
     /// its parameters' bindings in `out_args`; null for the primary (none
     /// matched, or an ambiguity: the instance path reports that one).

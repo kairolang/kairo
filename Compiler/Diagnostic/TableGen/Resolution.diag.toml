@@ -1348,7 +1348,15 @@ group = "redeclaration"
 
     pointer safety is the same kind of difference: `*T` and `unsafe *T` are two types in kairo
     and one `T*` in c++, so `f(p: *T)` beside `f(p: unsafe *T)` collides on every target. a
-    nullable `*T?` is a different c++ type and does not.
+    nullable `*T?` is a different c++ type and does not. the difference counts at every level of
+    a type: `V<*T>` and `V<unsafe *T>` are one c++ class `V<T*>`, `[*T]` and `[unsafe *T]` one
+    vector.
+
+    the same holds for declarations whose types are patterns. two instances `V<*T>` and
+    `V<unsafe *T>` of one generic are fine together, but a member that extensions of both declare
+    with one signature, two specializations `fn <> pick<*T>` and `fn <> pick<unsafe *T>`, or two
+    class specializations `class <> V<*T>` and `class <> V<unsafe *T>` are one c++ declaration
+    written twice, and are this error.
 
     ## example
 
@@ -1357,10 +1365,17 @@ group = "redeclaration"
     fn f(x: usize) { }            // same c++ signature as the first on a 64-bit target
     ```
 
+    ```kairo
+    extend <X> V<unsafe *X> { fn which(self) -> i32 { return 1 } }
+    extend <X> V<*X> { fn which(self) -> i32 { return 2 } }   // one c++ member `V<X*>::which`
+    ```
+
     ## how to fix
 
     keep one of the overloads and convert at the call site with `as`, or rename one of them. two
-    overloads that differ in any other parameter do not collide.
+    overloads that differ in any other parameter do not collide. for extensions and
+    specializations, keep one declaration for both pointer kinds, or give the members different
+    names.
     """
 
     [R052.N]
