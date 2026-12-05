@@ -41,7 +41,7 @@ What every file in std may assume, may not do, and must ship with. Every file in
 
   - extend, generics, interfaces with structural conformance, operators (fn op), unsafe blocks around raw pointer work, @inout/@move.
 
-  - FFI imports through ffi "c" import in a dedicated std/sys/*.k file (section 4).
+  - FFI imports only under os/, the root Lib/os (section 4).
 
   May not:
 
@@ -57,11 +57,13 @@ What every file in std may assume, may not do, and must ship with. Every file in
 4. FFI
 ------
 
-  - Host contact goes through a C header beside the Kairo file that needs it: io.k ffi-imports write.h, env.k ffi-imports env.h. The header picks the per-OS include with the preprocessor and exposes the plain C functions the module calls.
+  - Host contact is layered. Only files under os/ (the root Lib/os, library kairo::os, spelled os) ffi-import headers. std/sys/ is the portable layer over os and imports no header. Every other std module reaches the host only through std::sys.
 
-  - Only that module names the C functions of its header; callers use the module's Kairo API.
+  - os is raw: it returns what the OS returns, never panics, never allocates.
 
-  - No C++ headers. The C surface is what ffi "c" imports.
+  - The shims in os/include/ may be C++, header-only: inline functions, constexpr constants, static_assert, inline asm, extern "C" hand declarations. Not allowed: any C++ standard library header, throwing, RTTI, global constructors, templates visible to Kairo.
+
+  - io.k (write.h) and env.k (env.h) predate this. They move onto std::sys once it has io and env; until then they are the only exception.
 
 
 5. TESTS
@@ -76,6 +78,8 @@ Every source file ships with tests, and the tests are not small.
   - Shape. One test per behaviour, named in plain words. A test that asserts nothing is not a test.
 
   - Waiting on the compiler. The intended layout is a sibling foo.test.k that the compiler reads as part of foo.k's translation unit when testing (same module, same scope, private access), with test "name" { ... } blocks, never shipped in a build that is not a test build; and a golden of each module's backend form, there to catch ABI drift. Neither exists yet; until they do, the lit tests above carry the whole requirement.
+
+  - os is exempt from the .test.k and backend golden layout: its wrappers are tested per target under Tests/os, and its generated constants are checked against clang on each target. std/sys and above follow section 5 in full.
 
 
 6. REVIEW

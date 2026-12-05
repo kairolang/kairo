@@ -377,7 +377,15 @@ _SYSROOT_NAMES = (
     "armv7-windows-gnu", "x86_64-windows-msvc", "i686-windows-msvc",
     "aarch64-windows-msvc", "wasm32-wasi", "arm64-apple-macosx",
     "arm64e-apple-macosx", "x86_64-apple-macosx", "x86_64-unknown-freebsd",
-    "aarch64-unknown-freebsd", "x86_64-unknown-netbsd")
+    "aarch64-unknown-freebsd", "x86_64-unknown-netbsd",
+    # The other Linux arches std::os::linux has a syscall primitive for: its
+    # per-arch proofs (Tests/std/os/linux) build where ksys can make the musl
+    # sysroot and run where qemu-user can (_QEMU_ARCH below).
+    "aarch64_be-linux-musl", "armv6-linux-musl", "thumbv7-linux-musl",
+    "riscv32-linux-musl", "powerpc-linux-musl", "powerpc64-linux-musl",
+    "powerpc64le-linux-musl", "s390x-linux-musl", "mips-linux-musl",
+    "mipsel-linux-musl", "mips64-linux-musl", "mips64el-linux-musl",
+    "loongarch64-linux-musl", "x86_64-linux-muslx32")
 _sysroot_mode = lit_config.params.get("sysroots", "ondemand")
 if _sysroot_mode not in ("ondemand", "bundled"):
     lit_config.fatal("--param sysroots=%s: expected ondemand or bundled" % _sysroot_mode)
@@ -392,6 +400,13 @@ def _ksys_builds(name):
     return r.returncode == 0 and any(
         l.split(":", 1)[0].strip() == "supports" and l.split(":", 1)[1].strip() == "yes"
         for l in r.stdout.splitlines() if ":" in l)
+
+# A toolchain with no share/kairo/sysroot beside it takes ksys's inputs from
+# KAIRO_SYSROOT_SHARE. The probe below reads this process's environment, so the
+# tests get the same value: else a sysroot probed as buildable fails to build
+# in the suite's cache (P008N).
+if "KAIRO_SYSROOT_SHARE" in os.environ:
+    config.environment["KAIRO_SYSROOT_SHARE"] = os.environ["KAIRO_SYSROOT_SHARE"]
 
 if _sysroot_mode == "ondemand" and os.path.isfile(_ksys_probe):
     _todo = [n for n in _SYSROOT_NAMES
@@ -653,7 +668,12 @@ if _case_sensitive_fs(os.path.join(config.test_exec_root, "Output")):
 # A glibc program under qemu needs the target's loader and libraries, so the
 # linux-gnu triples count natively only.
 _QEMU_ARCH = {"x86_64": "x86_64", "i686": "i386", "aarch64": "aarch64",
-              "armv7": "arm", "riscv64": "riscv64"}
+              "armv7": "arm", "riscv64": "riscv64", "aarch64_be": "aarch64_be",
+              "armv6": "arm", "thumbv7": "arm", "riscv32": "riscv32",
+              "powerpc": "ppc", "powerpc64": "ppc64", "powerpc64le": "ppc64le",
+              "s390x": "s390x", "mips": "mips", "mipsel": "mipsel",
+              "mips64": "mips64", "mips64el": "mips64el",
+              "loongarch64": "loongarch64"}
 
 def _qemu_binfmt(arch, binfmt_dir="/proc/sys/fs/binfmt_misc"):
     try:

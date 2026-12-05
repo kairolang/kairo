@@ -534,6 +534,11 @@ pub class MinGWArgs {
     ///   -Bstatic -lc++ -lunwind -Bdynamic <builtins>
     ///   -lmingw32 -lmoldname -lmingwex -lmsvcrt
     ///   -ladvapi32 -lshell32 -luser32 -lkernel32
+    ///   -lws2_32 -lsynchronization -lbcrypt -lntdll
+    /// The last four are what std::os::windows calls beyond kernel32
+    /// (Winsock, WaitOnAddress, BCryptGenRandom, the Rtl calls). MinGW ignores
+    /// the `#pragma comment(lib)` that links them on the Windows SDK, and an
+    /// import library nothing references adds nothing to the image.
     /// As clang does, -lmsvcrt is dropped when the user links a CRT
     /// themselves (-l ucrt, -l msvcr120, ...): two CRTs in one image is two
     /// heaps and two sets of stdio.
@@ -604,6 +609,11 @@ pub class MinGWArgs {
 
             argv.push(x->copy())
         }
+
+        argv.push("-lws2_32")
+        argv.push("-lsynchronization")
+        argv.push("-lbcrypt")
+        argv.push("-lntdll")
     }
 
     priv static fn _user_links_crt(o: *LinkerOptions) -> bool {

@@ -2485,3 +2485,16 @@ neighbours = ["move.copy", "move.check"]
 breadth = "narrow"
 docs = ["library/std/utility.mdx", "library/std/mem.mdx", "library/std/ctypes.mdx", "library/std/index.mdx", "library/std/io.mdx", "library/std/env.mdx"]
 spec = []
+
+[[area]]
+id = "lib.os"
+title = "Platform layer (std::os)"
+summary = "std::os: the raw per-OS layer (Linux syscalls and libc, POSIX libcs, Windows), its C++ shim headers, the constants and syscall-number tables generated from the target's headers, and the kernel-ABI layouts the shim pins."
+pick_when = "Pick when a test imports std::os or one of its OS modules, checks a constant or layout against the target's headers, or runs a raw syscall; pick cxx.macro-const for NAME! itself."
+sources = ["Lib/std/os/**", "Scripts/std_os_consts.py"]
+tests = ["std/os/**"]
+codes = []
+neighbours = ["lib.std", "cxx.macro-const", "ffi.declarations", "eval.if"]
+breadth = "narrow"
+docs = []
+spec = []
