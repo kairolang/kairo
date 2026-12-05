@@ -1,0 +1,283 @@
+/// --- The Kairo Project ---------------------- Sema/Check/Move/Exprs.k --- ///
+///
+///   MoveCheck, part: the expression walk (_walk_expr, the class's
+///   dispatch_expr). A name or a place is a read (Reads.k), an assignment a
+///   store (Assign.k), `&&` / `||` and `??` run their right operand on one
+///   path, a user operator's operands are its arguments (Args.k, Operands.k), a
+///   pack expansion is pending (Pending.k), a call is Calls.k's, and if, match
+///   and `try` fork the path. An operand that is never evaluated (`typeof e`,
+///   the operand of `spawn` / `thread`) moves nothing.
+///
+///   \par Boundary
+///     Writes `_uneval`, `_ret_expr` (cleared when the expression body is met),
+///     `_unbuilt_tuple` and `_st` at the joins it makes itself. Everything else
+///     goes through the part that owns it.
+///
+///   Part of the Kairo Project, under the Apache License v2.0 with the
+///   Kairo Runtime Library Exception.
+///
+///   See: https://www.kairolang.org/LICENSE
+///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+///   Copyright (c) 2026 Dhruvan Kartik
+///
+/// ------------------------------------------------------------------------ ///
+
+ffi "c++" import "Native/Types.hh"
+ffi "c++" import "vector"
+
+import AST::Kind::ExprKind::ExprKind
+import AST::Node::Base::Expr
+import AST::Node::Casting::cast
+import AST::Node::Expressions
+import AST::Node::PrimaryExpressions::NamedIdentExpr
+import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
+import Sema::Check::Move::Args
+import Sema::Check::Move::Assign
+import Sema::Check::Move::Calls
+import Sema::Check::Move::Flow
+import Sema::Check::Move::Frames::TryFrame
+import Sema::Check::Move::Lifecycle
+import Sema::Check::Move::Marks
+import Sema::Check::Move::MoveCheck::MoveCheck
+import Sema::Check::Move::Operands
+import Sema::Check::Move::Panics
+import Sema::Check::Move::Patterns
+import Sema::Check::Move::Pending
+import Sema::Check::Move::Places
+import Sema::Check::Move::Reads
+import Sema::Check::Move::Returns
+import Sema::Check::Move::State::move_join
+import Token::TokenKind::TokenKind
+
+extend MoveCheck {
+    prot fn _walk_expr(self, en: *Expr?) -> *Expr? {
+        if en == null {
+            return null
+        }
+
+        var e: *Expr = en
+
+        if self.stop {
+            return e
+        }
+
+        if e == self._ret_expr {
+            self._ret_expr = &null
+            self._return(e)
+            return e
+        }
+
+        // `typeof e` is not evaluated; `spawn` / `thread` run their operand
+        // elsewhere, after this path may have left the local's scope.
+        if e->kind == ExprKind::TypeOfExpr
+            || e->kind == ExprKind::SpawnExpr
+            || e->kind == ExprKind::ThreadExpr {
+            self._uneval += 1
+            var *uo? = RecursiveASTVisitor<MoveCheck>::dispatch_expr(self, e)
+
+            self._uneval -= 1
+            return uo
+        }
+
+        match e->kind {
+            case ExprKind::NamedIdentExpr {
+                self._read(cast<NamedIdentExpr>(e))
+                return RecursiveASTVisitor<MoveCheck>::dispatch_expr(self, e)
+            } case ExprKind::ChainExpr {
+                // `p.a.b` reads the part `a.b` of `p`, not all of it: a moved
+                // `p.c` leaves it readable. The root is checked here and not
+                // walked again, or it would read as the whole binding. A
+                // place without a subscript is names, type arguments and
+                // dereferences, which read nothing else; one with a
+                // subscript is walked, and reads its container and index.
+                if !self._read_place(e) {
+                    return RecursiveASTVisitor<MoveCheck>::dispatch_expr(
+                        self,
+                        e,
+                    )
+                }
+
+                return e
+            } case ExprKind::AssignOperatorExpr {
+                return self._assign(e)
+            } case ExprKind::BinaryOperatorExpr {
+                var *bo = cast<Expressions::BinaryOperatorExpr>(e)
+                var k   = bo->op_token.kind
+                if k == TokenKind::OpAmpAmp || k == TokenKind::OpPipePipe {
+                    // The right operand runs on one path only.
+                    if bo->lhs != &null {
+                        self.dispatch_expr(bo->lhs)
+                    }
+
+                    var before = self._st.copy()
+                    if bo->rhs != &null {
+                        self.dispatch_expr(bo->rhs)
+                    }
+
+                    self._st = move_join(before, self._st)
+                    return e
+                }
+
+                // `x ?? y` runs `y` only when `x` is null: a move in it, or
+                // a `-> !` call that ends the path, is on that path alone.
+                if k == TokenKind::OpQuestionQuestion && bo->resolved_op == &null {
+                    if bo->lhs != &null {
+                        self.dispatch_expr(bo->lhs)
+                    }
+
+                    // The fallback is moved into the result on its own
+                    // path too.
+                    var before = self._st.copy()
+                    if bo->rhs != &null {
+                        self.dispatch_expr(bo->rhs)
+                    }
+
+                    self._coalesce_fallback(bo)
+                    self._st = move_join(before, self._st)
+                    self._coalesce_operand(bo)
+                    return e
+                }
+
+                var *out? = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
+                    self,
+                    e,
+                )
+
+                if bo->resolved_op != &null {
+                    self._derived_operand(bo)
+                    self._operator_operands(
+                        bo->resolved_op,
+                        bo->op_via_free,
+                        bo->lhs,
+                        bo->rhs,
+                    )
+                }
+
+                return out
+            } case ExprKind::UnaryOperatorExpr {
+                var *u = cast<Expressions::UnaryOperatorExpr>(e)
+                if u->op_token.kind == TokenKind::OpAmp && u->operand != &null {
+                    self._mark_addr(u->operand)
+                }
+
+                // `*p` reads what `p` points at, not `p`.
+                if self._is_deref(u) && self._read_place(e) {
+                    return e
+                }
+
+                var *uout? = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
+                    self,
+                    e,
+                )
+
+                self._operator_panics(u->resolved_op)
+                return uout
+            } case ExprKind::TypeCastExpr {
+                var *tout? = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
+                    self,
+                    e,
+                )
+
+                self._operator_panics(
+                    cast<Expressions::TypeCastExpr>(e)->resolved_op,
+                )
+
+                return tout
+            } case ExprKind::SubscriptExpr {
+                var *sx = cast<Expressions::SubscriptExpr>(e)
+                var *out? = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
+                    self,
+                    e,
+                )
+
+                if sx->resolved_op != &null {
+                    self._operator_operands(
+                        sx->resolved_op,
+                        sx->op_via_free,
+                        sx->base,
+                        sx->index,
+                    )
+                }
+
+                return out
+            } case ExprKind::PackExpansionExpr {
+                var *out? = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
+                    self,
+                    e,
+                )
+
+                self._pend_pack(e)
+                return out
+            } case ExprKind::CallExpr {
+                var *ce = cast<Expressions::CallExpr>(e)
+                if ce->finalize != Expressions::FinalizeKind::None {
+                    self._finally_call(ce)
+                    return e
+                }
+
+                self._call(ce)
+                return e
+            } case ExprKind::IfExpr {
+                self._if_expr(cast<Expressions::IfExpr>(e))
+                return e
+            } case ExprKind::MatchExpr {
+                var *m = cast<Expressions::MatchExpr>(e)
+                if m->scrutinee != &null {
+                    var *saved_ut? = self._unbuilt_tuple
+                    self._unbuilt_tuple = self._tu.strip_parens(m->scrutinee)
+                    self.dispatch_expr(m->scrutinee)
+                    self._unbuilt_tuple = saved_ut
+                }
+
+                self._match_arms(
+                    &m->cases,
+                    m->scrutinee,
+                    self._discarded_match != e,
+                )
+
+                return e
+            } case ExprKind::TryCatchExpr {
+                var *t     = cast<Expressions::TryCatchExpr>(e)
+                var before = self._st.copy()
+                var frame  = TryFrame()
+                frame.block_depth = self._blocks.size()
+                for var i: usize = 0; i < t->catch_arms.size(); ++i {
+                    var *arm = t->catch_arms.get(i)
+                    self._arm_of(&frame, arm->is_cxx, arm->filter, arm->decl)
+                }
+
+                var cxx = frame.cxx_arm
+                self._tries.push(frame)
+                if t->try_expr != &null {
+                    self.dispatch_expr(t->try_expr)
+                }
+
+                var met = self._tries[self._tries.size() - 1].copy()
+                self._tries.pop()
+                var after_try = self._st.copy()
+                var acc       = after_try.copy()
+                for var i: usize = 0; i < t->catch_arms.size(); ++i {
+                    var *arm = t->catch_arms.get(i)
+                    self._st = self._arm_entry_of(
+                        before,
+                        after_try,
+                        met,
+                        cxx,
+                        i,
+                    )
+
+                    if arm->body != &null {
+                        self.dispatch_expr(arm->body)
+                    }
+
+                    acc = move_join(acc, self._st)
+                }
+
+                self._st = acc
+                return e
+            } default {
+                return RecursiveASTVisitor<MoveCheck>::dispatch_expr(self, e)
+            }
+        }
+    }
+}
