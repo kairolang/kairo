@@ -75,11 +75,15 @@ import AST::Node::Casting::{
 import AST::Node::Declarations::{
     AdtRole,
     EnumDecl,
+    EvalBlockDecl,
+    ExtensionDecl,
     FunctionDecl,
     GenericParamDecl,
     ImportDecl,
+    ModuleDecl,
     SpecKind,
     StructDecl,
+    VisibilityGroupDecl,
 }
 import AST::Node::Expressions::ConstraintExpr
 import AST::VisibilityFacts::{
@@ -1399,6 +1403,97 @@ pub class SemaContext {
         }
 
         return true
+    }
+
+    /// A file outside this file's import closure writes a specialization
+    /// (`fn <> name<...>`) named `name`, at its top level, in a module
+    /// block or in an extension. Such a file may not have paired its
+    /// specializations yet when this file is checked (groups run in import
+    /// order), so only its parser's tree is read, and by name only: a
+    /// specialization of another primary of that name counts, never a
+    /// false error. Inside the closure every specialization is paired, so
+    /// the caller asks the pairing (Speller::fn_spec_for) instead.
+    pub fn spec_named_unreached(self, const name: string) -> bool {
+        if self.g == &null {
+            return false
+        }
+
+        var me   = self.ctx->fid
+        var fids = self.g->all_fids()
+        for var i: usize = 0; i < fids.size(); ++i {
+            if fids[i] == me || self.imports_reach(me, fids[i], false) {
+                continue
+            }
+
+            var *ctx? = self.g->get_context(fids[i])
+            if ctx == &null || ctx->tu == &null || unwrap!(ctx->tu)->is_foreign {
+                continue
+            }
+
+            var *tu = unwrap!(ctx->tu)
+            for var k: usize = 0; k < tu->dc_decls.size(); ++k {
+                if SemaContext::_spec_named_in(*tu->dc_decls.get(k), unwrap!(ctx), name) {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    priv static fn _spec_named_in(d: *Decl?, ctx: *ASTContext, const name: string) -> bool {
+        if d == &null {
+            return false
+        }
+
+        var *f? = dyn_cast<FunctionDecl>(d)
+        if f != &null {
+            return f->spec_kind == SpecKind::Explicit && ctx->get_spelling(decl_name_tok(d)) == name
+        }
+
+        var *x? = dyn_cast<ExtensionDecl>(d)
+        if x != &null {
+            for var i: usize = 0; i < x->methods.size(); ++i {
+                if SemaContext::_spec_named_in(x->methods[i], ctx, name) {
+                    return true
+                }
+            }
+
+            return false
+        }
+
+        var *m? = dyn_cast<ModuleDecl>(d)
+        if m != &null {
+            for var i: usize = 0; i < m->dc_decls.size(); ++i {
+                if SemaContext::_spec_named_in(*m->dc_decls.get(i), ctx, name) {
+                    return true
+                }
+            }
+
+            return false
+        }
+
+        var *g? = dyn_cast<VisibilityGroupDecl>(d)
+        if g != &null {
+            for var i: usize = 0; i < g->members.size(); ++i {
+                if SemaContext::_spec_named_in(g->members[i], ctx, name) {
+                    return true
+                }
+            }
+
+            return false
+        }
+
+        var *b? = dyn_cast<EvalBlockDecl>(d)
+        if b != &null {
+            for var i: usize = 0; i < b->body.size(); ++i {
+                if SemaContext::_spec_named_in(b->body[i], ctx, name) {
+                    return true
+                }
+            }
+        }
+
+        return false
     }
 
     /// The partial instance node `d`'s body comes from, or null

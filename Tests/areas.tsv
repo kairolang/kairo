@@ -2525,6 +2525,9 @@ parser/disambiguation/dependent_static_path_baseline.k	parse.disambiguation	reso
 parser/disambiguation/eval_if_hoisted_generic/main.k	parse.disambiguation	eval.if,mod.import-forms
 parser/disambiguation/generic_args_deep_nesting_valid.k	parse.disambiguation	parse.types
 parser/disambiguation/generic_close_run.k	parse.disambiguation	lex.tokens,parse.types
+parser/disambiguation/generic_paren_type_arg_missing_rparen.k	parse.disambiguation	parse.types,parse.recovery
+parser/disambiguation/generic_paren_value_arg.k	parse.disambiguation	parse.types,generics.instantiation,generics.specialization,eval.constants
+parser/disambiguation/generic_paren_value_arg_reject.k	parse.disambiguation	parse.types,generics.instantiation,eval.constants
 parser/disambiguation/generic_primary_commit.k	parse.disambiguation	parse.types
 parser/disambiguation/generic_sync_at_eof.k	parse.recovery	parse.disambiguation,parse.expr
 parser/disambiguation/generic_sync_at_eof_reject.k	parse.recovery	parse.disambiguation,parse.expr
@@ -4166,6 +4169,7 @@ sema/move_check/element_move_out.k	move.check	lib.vector
 sema/move_check/element_move_param.k	move.check	lib.vector,params.modes
 sema/move_check/element_move_param_run.k	move.check	lib.vector
 sema/move_check/element_plain_move_param.k	move.check	params.modes,lib.vector
+sema/move_check/field_write_after_move.k	move.check	life.init,tuples
 sema/move_check/finally_after_move.k	life.finally-call	move.check
 sema/move_check/finally_exit.k	finally	move.check
 sema/move_check/inout_return_moves.k	move.check	params.modes,null.narrowing
@@ -4177,6 +4181,8 @@ sema/move_check/match_owned_payload_reuse.k	move.check	match.patterns
 sema/move_check/match_value_arm_moves.k	move.check	expr.control
 sema/move_check/move_only_copy_shapes.k	move.copy	iter.for-loops,cxx.move-walk
 sema/move_check/move_only_late_copies.k	move.copy	ops.overloading
+sema/move_check/non_transfer_by_value_ok.k	move.check	life.special-members,move.copy,enum.adt
+sema/move_check/non_transfer_by_value_reject.k	move.check	life.special-members,move.copy,enum.adt
 sema/move_check/nullable_move_only_moved.k	move.check	null.operators,closures
 sema/move_check/pack_element_copy_instance.k	move.copy	packs
 sema/move_check/part_use_after_whole_move.k	move.check	life.finally-call,ptr.kinds,finally
@@ -4598,6 +4604,8 @@ codegen/specialization_self_static_run.k	generics.specialization	cg.core,resolve
 sema/operators/finally_visibility.k	ops.overloading	life.destruction,resolve.visibility,parse.decl
 sema/operators/finally_visibility_pub.k	life.finally-call	ops.overloading,life.destruction,resolve.visibility
 codegen/generics/deduce_slice_const_not_dropped.k	expr.overloads	lib.slice,sema.const
+codegen/generics/bodyless_member_spec_run.k	generics.specialization	generics.instantiation,extend
+codegen/generics/bodyless_spec_xmod.k	generics.specialization	mod.import-forms,extend
 codegen/witness/member_template_xmod/use_site.k	iface.witnesses	mod.import-forms,generics.instantiation,extend
 codegen/sequence/named_arg_written_local_run.k	lower.sequencing	expr.calls,move.check
 codegen/sequence/assign_index_written_local_run.k	lower.sequencing	ops.semantics

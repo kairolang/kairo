@@ -45,7 +45,10 @@ import AST::Node::Casting::{
 import AST::Node::Expressions
 import AST::Node::PrimaryExpressions::BooleanLiteralExpr
 import AST::Node::Statements
-import Sema::Check::ClassLifecycle::moves_on_pass
+import Sema::Check::ClassLifecycle::{
+    cannot_move,
+    moves_on_pass,
+}
 import Sema::Check::Move::Conds
 import Sema::Check::Move::Copies
 import Sema::Check::Move::Disarm
@@ -142,14 +145,33 @@ extend MoveCheck {
     /// is refused, since moving out of it would leave it moved-from where
     /// nothing tracks it. A COPY arm is left to C++'s copy. `kw` is the
     /// expression's keyword: a `match` arm that is not one of its binders
-    /// is read the same way.
+    /// is read the same way. A NON_TRANSFER arm that names a place has
+    /// neither: a local or by-value parameter would move (SC051E), any
+    /// other place copy (SC182E); a temporary arm is built in place.
     prot fn _if_arm(self, e: *Expr?, const kw: string) {
-        if e == &null || e->is_poisoned() || !moves_on_pass(self.sc, e->type_) {
+        if e == &null || e->is_poisoned() {
             return
         }
 
         var *x? = self._tu.strip_parens(e)
         if x == &null || x->value_category != Expr::ValueCategory::LValue {
+            return
+        }
+
+        if !moves_on_pass(self.sc, e->type_) {
+            if !cannot_move(self.sc, e->type_) {
+                return
+            }
+
+            if self._returned_local(x) {
+                self._unmovable(unwrap!(e))
+            } else {
+                self._uncopyable_place(
+                    unwrap!(e),
+                    f"into the value of the '{kw}' expression",
+                )
+            }
+
             return
         }
 

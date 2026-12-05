@@ -538,11 +538,7 @@ pub class <T: type> TypeParse {
         // generic args (sizeof/alignof/typeof operands, param/tuple types, ...)
         // a bare value is still an error, so the diagnostic below stands.
         if gen_arg {
-            return self._parse_type_expr(
-                self.dyn()->stop_on(T::ExprStopKind::StopAngle).plus(
-                    T::ExprStopKind::StopComma,
-                ),
-            )
+            return self._parse_generic_value_arg()
         }
 
         // no production matched; report error and attempt recovery.
@@ -2269,7 +2265,7 @@ pub class <T: type> TypeParse {
             }
 
             var saved        = self.dyn()->tentative_begin()
-            var ty:   *Type? = self.parse_type(false, true, true)
+            var ty:   *Type? = self.parse_generic_arg(true)
             if ty == &null {
                 self.dyn()->diag->report(
                     DiagID::S049E,
@@ -2331,11 +2327,7 @@ pub class <T: type> TypeParse {
             // (`var v: Array<Foo<i32>> = ...`) is NOT part of this argument.
             if !self.owes_close() && self.dyn()->at_value_expr_continuation() {
                 self.dyn()->tentative_rollback(saved)
-                ty = self._parse_type_expr(
-                    self.dyn()->stop_on(T::ExprStopKind::StopAngle).plus(
-                        T::ExprStopKind::StopComma,
-                    ),
-                )
+                ty = self._parse_generic_value_arg()
 
                 if ty == &null || is_recovery(ty) {
                     self._sync_generic_args()
@@ -2389,6 +2381,41 @@ pub class <T: type> TypeParse {
 
         self.dyn()->nl_pop()
         return false // EOF inside the list
+    }
+
+    /// one generic argument, a type or a value (`Array<i32, 12>`). A
+    /// `(`-led argument is a grouped or tuple type only when its contents
+    /// parse as a type, else a value expression (`Arr<(2 + 1)>`). Every
+    /// generic argument list (type and expression position, a
+    /// specialization's pattern) reads its arguments here.
+    fn parse_generic_arg(self, skip_newline: bool) -> *Type? {
+        if self.dyn()->check(TokenKind::OpLParen) && !self._paren_arg_is_type(skip_newline) {
+            return self._parse_generic_value_arg()
+        }
+
+        return self.parse_type(false, skip_newline, true)
+    }
+
+    /// probes whether the `(`-led argument at the cursor parses as a type.
+    /// silent and never committed: the guard rewinds to the `(` on return,
+    /// and the caller reparses a type for real so its own diagnostics (a
+    /// missing `)`) are still reported.
+    priv fn _paren_arg_is_type(self, skip_newline: bool) -> bool {
+        type ASTTentativeGuard = T::TentativeGuard
+
+        var t             = ASTTentativeGuard(self.dyn())
+        var probe: *Type? = self.parse_type(false, skip_newline, true)
+        return probe != &null && !is_recovery(probe)
+    }
+
+    /// a value generic argument: an expression that stops at the list's
+    /// `,` and at a `>` / `>>`, which close the list here, not compare.
+    priv inline fn _parse_generic_value_arg(self) -> *Type? {
+        return self._parse_type_expr(
+            self.dyn()->stop_on(T::ExprStopKind::StopAngle).plus(
+                T::ExprStopKind::StopComma,
+            ),
+        )
     }
 
     /// at the list's closer, `>` or `>>`: consumes it, pops the

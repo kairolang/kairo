@@ -361,11 +361,19 @@ extend MoveCheck {
             }
 
             // A returned local or by-value parameter is moved by C++; any
-            // other name (a `const` parameter, a global) is copied.
+            // other name (a `const` parameter, a global) is copied. A
+            // NON_TRANSFER value has neither: only a temporary is built in
+            // the caller's slot, never a name.
             var *nx  = cast<NamedIdentExpr>(unwrap!(self._tu.strip_parens(v)))
             var *pd? = dyn_cast_if_present<ParamDecl>(nx->resolved_decl)
             if !self._returned_local(nx) || pd != &null && pd->is_const {
+                if self._uncopyable_place(v, "out of the function") {
+                    return
+                }
+
                 self._deprecated_copy_place(v, "out of the function")
+            } else {
+                self._unmovable(v)
             }
         }
     }

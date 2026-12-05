@@ -662,7 +662,10 @@ extend EmitIR {
 
     /// `RET Owner::name(params) [const|noexcept] { body }`, inside the owner's wrapper.
     priv fn _method(self, m: *FunctionDecl, owner: *Decl?) {
-        if !m->has_body() {
+        // body-less method whose member specs are all its instances get:
+        // the definition is the dispatch alone
+        var only = !m->has_body() && Speller::dispatch_only(m, self._cg->instances)
+        if !m->has_body() && !only {
             return
         }
 
@@ -672,7 +675,7 @@ extend EmitIR {
             return
         }
 
-        if m->body_kind != FnBodyKind::Block {
+        if !only && m->body_kind != FnBodyKind::Block {
             self._unsupported_body(m)
             return
         }
@@ -764,7 +767,14 @@ extend EmitIR {
         }
 
         self._req_in_head = mreq.size() > 0
-        self._body(m, &null)
+        if only {
+            self._cg->out()->spell(at, "{")
+            self._member_spec_dispatch(m, at, true)
+            self._cg->out()->spell(at, "}")
+        } else {
+            self._body(m, &null)
+        }
+
         if !is_ctor {
             var tail = if (m->is_method() && m->is_const()) => (" const") else => ""
             self._push_twin_method(
@@ -799,7 +809,10 @@ extend EmitIR {
     /// body per instance; a C++ caller of `g.m<int>()` gets the same one.
     /// Two that both apply where neither fixes both (one fixes the method's
     /// arguments, the other the class's) are SC333E in the method's own TU.
-    priv fn _member_spec_dispatch(self, f: *FunctionDecl, at: SourceRange) {
+    /// `only`: `f` has no body (Speller::dispatch_only), so the branches
+    /// chain with `else` and the last one is a static_assert, which an
+    /// argument list no specialization covers instantiates.
+    priv fn _member_spec_dispatch(self, f: *FunctionDecl, at: SourceRange, only: bool = false) {
         var specs: [*Decl]
         Speller::member_specs_of(f, &specs, self._cg->instances)
 
@@ -953,6 +966,7 @@ extend EmitIR {
             }
         }
 
+        var chained = false
         for var pass: usize = 0; pass < 2; ++pass {
             for var i: usize = 0; i < specs.size(); ++i {
                 var full = cond_t[i].size() > 0 && cond_u[i].size() > 0
@@ -966,12 +980,27 @@ extend EmitIR {
                            else => cond_u[i].copy()
                 }
 
+                var kw = if (only && chained) => ("else if constexpr (") else => "if constexpr ("
+                chained = true
                 self._cg->out()->spell(
                     at,
-                    "if constexpr (" + cond + ") { return " + calls[i] + "; }",
+                    kw + cond + ") { return " + calls[i] + "; }",
                 )
             }
         }
+
+        if !only {
+            return
+        }
+
+        // dependent on a template param so only an uncovered instance trips it
+        var dep = if (fgs.size() > 0) => (self._spell.tparam_name(fgs[0], f))
+                  else => self._spell.tparam_name(cgs[0], cls)
+        var nm = self._spell.tok_name(f->name, Speller::fid_of(f))
+        self._cg->out()->spell(
+            at,
+            "else { static_assert(!__is_same(" + dep + ", " + dep + "), \"'" + nm + "' has no body and no specialization covers these arguments\"); }",
+        )
     }
 
     /// The `operator[]` forwarder to split subscript form `m`'s named member

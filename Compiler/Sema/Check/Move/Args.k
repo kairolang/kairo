@@ -2,7 +2,7 @@
 ///
 ///   MoveCheck, part: one argument and its parameter. An argument to a `@move`
 ///   parameter moves, whatever its type, and its type must be movable
-///   (lifecycle_of(sc)->facts_of): an error names the type and why. A MOVE
+///   (Copies.k, _unmovable): an error names the type and why. A MOVE
 ///   value passed to a by-value parameter or a C++ `T&&` is a transfer
 ///   (Transfers.k); a C++ `T&` or `const T&` borrows, and its address is taken
 ///   (Marks.k). A user operator's operands are its arguments: binary, compound
@@ -61,19 +61,14 @@ import AST::Node::Types::{
     CXXRValueRefType,
 }
 import AST::ParamMode::ParamMode
-import Diagnostic::NoteText::type_declared_here
 import Diagnostic::Registry::DiagID
-import Sema::Check::ClassLifecycle::{
-    LifecycleFacts,
-    LifecycleTri,
-    lifecycle_of,
-    moves_on_pass,
-}
+import Sema::Check::ClassLifecycle::moves_on_pass
 import Sema::Check::EffectPropagation::{
     panic_bind_call,
     panic_call_receiver,
     panic_dep,
 }
+import Sema::Check::Move::Copies
 import Sema::Check::Move::Marks
 import Sema::Check::Move::MoveCheck::MoveCheck
 import Sema::Check::Move::Panics
@@ -346,38 +341,8 @@ extend MoveCheck {
         }
 
         self.n_moves += 1
-
-        if e->type_ != &null {
-            var *c?  = canon_unqual(e->type_)
-            var *rd? = self._tu.record_decl(c)
-            if rd != &null {
-                // A tuple's facts are its elements' folded (ClassLifecycle::
-                // facts_of_type); its pattern's hang on the parameters.
-                var is_tup = self._tu.is_tuple(c)
-                var tf     = lifecycle_of(self.sc)->facts_of_type(c)
-                var unsafe *facts = if (is_tup) => (unsafe &tf)
-                                    else => unsafe (lifecycle_of(self.sc)->facts_of(rd) as unsafe *LifecycleFacts)
-                // A definite No only. An instance has facts of its own (ClassLifecycle, Instances); only a pattern reads Unknown.
-                if facts->movable == LifecycleTri::No {
-                    var b = self.sc->diag->report(
-                        DiagID::SC051E,
-                        e->range.start,
-                        f"cannot move a value of type '{self._tu.str(c)}': {facts->why_not_movable}",
-                    )
-
-                    b.first(e->range)
-                    if !is_tup { // a tuple is declared nowhere.
-                        b.note(rd->range.start, type_declared_here())->child_first(
-                            rd->range,
-                        )
-                    }
-
-                    b.emit()
-                    e->poison()
-                    self.n_errored += 1
-                    return
-                }
-            }
+        if self._unmovable(e) {
+            return
         }
 
         // A const place cannot be left moved-from (and C++ binds no `T&&`

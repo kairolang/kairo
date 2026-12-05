@@ -1063,7 +1063,7 @@ pub class <T: type> DeclParse {
     /// Precondition: current token is `<` immediately after the decl
     /// name, and the head carried a `<>` introducer (so we are in a
     /// specialization). Each argument is a full type parsed via
-    /// `parse_type(gen_arg=true)`; a type variable (`T`), a concrete
+    /// `parse_generic_arg`; a type variable (`T`), a concrete
     /// type (`i32`), or a structured pattern (`[T]`) are all just
     /// types here classification into Primary/Explicit/Partial is
     /// the caller's job based on whether the args are bare type vars.
@@ -1093,7 +1093,7 @@ pub class <T: type> DeclParse {
         }
 
         while !self.dyn()->is_eof() {
-            var ty: *Type? = self.dyn()->parse_type(false, false, true) // gen_arg = true
+            var ty: *Type? = self.dyn()->parse_generic_arg(false)
             if ty == &null || is_recovery(ty) {
                 self._sync_decl_progress(Self::DeclSyncCtx::Generics)
                 if self.dyn()->pay_close() {

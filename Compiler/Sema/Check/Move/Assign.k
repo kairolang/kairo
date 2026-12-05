@@ -120,6 +120,18 @@ extend MoveCheck {
                     self._ends.spoil(pl.d)
                 }
 
+                // `a.id = 4` after `var b = a`: a store into a part of
+                // moved-from storage uses it; only a whole new value
+                // revives it. Reported as a read of that place, and the
+                // binding stays moved: clearing would re-arm its report.
+                if pl.path.size() > 0
+                    && !pl.has_ptr
+                    && !self._st.dead
+                    && self._st.enclosing_of(pl.d, pl.path) != usize::MAX {
+                    self._read_part(unwrap!(pl.name), pl.d, pl.path, pl.shown)
+                    return e
+                }
+
                 // A store into a part of a local moved (or maybe
                 // moved) whole puts a live value into the moved-from
                 // object: only its destructor can release it.

@@ -24,9 +24,6 @@ fn write_field_after_move() -> i32 {
     return b.id
 }
 
-// XFAIL: *
-
-// XFAIL: *
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK: bug_field_write_after_move.k:16:{{[0-9]+}}: error [SC052E]:

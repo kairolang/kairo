@@ -758,12 +758,15 @@ extend EmitPlan {
 
     /// The DEFINING link of `f` (an in-class declaration whose body is out of
     /// line is in the member list, the body is on the chain), so it is listed once. Nothing
-    /// without a block body: there is nothing to make visible.
+    /// without a block body: there is nothing to make visible. A method whose
+    /// member specializations stand in for its body (Speller::dispatch_only)
+    /// is listed itself: its definition is their dispatch.
     priv fn _push_body(self,
                        f:          *Declarations::FunctionDecl,
                        @inout out: [*Declarations::FunctionDecl]) {
         var *def = f
-        if !def->has_body() {
+        var only = Speller::dispatch_only(f, self._cg->instances)
+        if !def->has_body() && !only {
             var unsafe *d = def->definition()
             if d == &null || d->is_poisoned() {
                 return
@@ -772,7 +775,7 @@ extend EmitPlan {
             def = unsafe (d as *Declarations::FunctionDecl)
         }
 
-        if def->is_poisoned() || def->body_kind != Declarations::FnBodyKind::Block {
+        if def->is_poisoned() || (!only && def->body_kind != Declarations::FnBodyKind::Block) {
             return
         }
 

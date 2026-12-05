@@ -79,6 +79,7 @@ ffi "c++" import "vector"
 
 import AST::AttrFacts::AttrFacts
 import AST::Context::DeclContext::DeclContext
+import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts::{
     decl_extension_of,
     decl_generic_params,
@@ -152,6 +153,7 @@ import AST::ParamMode::{
     param_mode_name,
 }
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
+import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::{
     DiagCode,
     diag_from_code,
@@ -187,6 +189,10 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     priv var _seen: [SourceLocation]
     /// The same, for _undefined_use.
     priv var _undef_seen: [SourceLocation]
+    /// Each call's generic instance, at where its callee's use is reported
+    /// (_use's location): _undefined_use reads the arguments from it.
+    priv var _call_at:   [SourceLocation]
+    priv var _call_inst: [*InstanceEntry?]
     /// Every valid `@export` of the TU, in walk order: the name, the
     /// attribute and the function (_check_export_clashes).
     priv var _exp_names: [string]
@@ -1451,15 +1457,16 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         b.emit()
     }
 
-    /// `d` is an `eval` function or a member template of a record that is
-    /// not generic, and no file defines it: every use needs the body (a call
-    /// is evaluated from it, an instance is made from it), so the program
-    /// cannot build whatever the use is. An `inline` one is R062E at its
-    /// declaration; an interface requirement, an `ffi` or a header function
-    /// is defined elsewhere by design. A free generic function may be served
-    /// by `fn <> name<Args>` and a member of a generic record or extension by
-    /// an extension's specialization, in a file no import reaches, so those
-    /// are not known to be undefined here.
+    /// `d` is an `eval` function, a generic function or a member template of
+    /// a record that is not generic, and no file defines it: every use needs
+    /// the body (a call is evaluated from it, an instance is made from it),
+    /// so the program cannot build whatever the use is, unless a
+    /// specialization serves the instance (_spec_may_serve). An `inline`
+    /// one is R062E at its declaration; an interface requirement, an `ffi`
+    /// or a header function is defined elsewhere by design. A member of a
+    /// generic record or extension may be served per instance of the record
+    /// (`extend G<u8> { fn <U> m }`), which the use's arguments alone do
+    /// not tell, so those are not known to be undefined here.
     priv fn _undefined_use(self, d: *Decl, at: SourceRange) {
         var *f? = dyn_cast_if_present<FunctionDecl>(decl_pattern(d))
         if f == &null || f->is_implicit || f->is_inline() || f->is_poisoned() {
@@ -1483,11 +1490,15 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             || isa_and_present<StructDecl>(owner)
             || isa_and_present<UnionDecl>(owner)
         var generic = f->generic_params.size() > 0
-        if (generic && !member) || (!generic && !f->is_eval()) {
+        if !generic && !f->is_eval() {
             return
         }
 
         if !self.sc->defined_nowhere(unwrap!(f)) {
+            return
+        }
+
+        if generic && self._spec_may_serve(unwrap!(f), at) {
             return
         }
 
@@ -1499,8 +1510,12 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
         self._undef_seen.push(at.start)
         var name = self._tu.decl_name(f)
-        var why = if (f->is_eval()) => ("an eval function is evaluated from its body")
-                  else => "each instance of a member template is made from its body"
+        var why  = "an eval function is evaluated from its body"
+        if generic {
+            var kind = if (member) => ("a member template") else => "a generic function"
+            why = f"each instance of {kind} is made from its body, and no specialization covers this one"
+        }
+
         var b = self.sc->diag->report(
             DiagID::SC001E,
             at.start,
@@ -1510,6 +1525,49 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         b.first(at)
         self.sc->note_never_defined(&b, unwrap!(f))
         b.emit()
+    }
+
+    /// A specialization serves the instance of generic `f` used at `at`,
+    /// or may: one paired with `f` at the call's arguments
+    /// (Speller::fn_spec_for; any paired one when the use is no call), or
+    /// one of `f`'s name in a file this one's imports do not reach, which
+    /// is not paired yet when this file is checked.
+    priv fn _spec_may_serve(self, f: *FunctionDecl, at: SourceRange) -> bool {
+        var inst: *InstanceEntry? = null
+        for var i: usize = 0; i < self._call_at.size(); ++i {
+            if self._call_at[i] == at.start {
+                inst = self._call_inst[i]
+            }
+        }
+
+        // in a generic body the arguments are dependent: any paired one may
+        // be the one an instance of that body takes
+        var *prim? = NameLookup::representative(f)
+        var exact  = inst != &null && NameLookup::representative(unwrap!(inst)->primary) == prim
+        for var i: usize = 0; exact && i < unwrap!(inst)->args.size(); ++i {
+            var *a? = unwrap!(inst)->args[i]
+            if a == &null || a->is_dependent() {
+                exact = false
+            }
+        }
+
+        if exact {
+            if Speller::fn_spec_for(prim, &unwrap!(inst)->args, self.sc->instances, true) != &null {
+                return true
+            }
+        } else {
+            var specs: [*Decl]
+            Speller::fn_specs_of(prim, &specs, self.sc->instances)
+            if prim != &null {
+                Speller::member_specs_of(unwrap!(prim), &specs, self.sc->instances)
+            }
+
+            if !specs.is_empty() {
+                return true
+            }
+        }
+
+        return self.sc->spec_named_unreached(self._tu.decl_name(f))
     }
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
@@ -1540,6 +1598,22 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     fn visit_call_expr(self, n: *CallExpr) -> bool {
         if self._mode == 2 && n->ctor_decl != &null {
             self._use(n->ctor_decl, n->range)
+        }
+
+        // Pre-order: the callee's use (visit_named_ident_expr,
+        // visit_chain_expr) is walked after this, at the same location.
+        var *c? = self._tu.strip_parens(n->callee)
+        if self._mode == 2 && n->instance != &null && c != &null {
+            var loc  = c->range
+            var *ch? = dyn_cast<ChainExpr>(c)
+            if ch != &null && ch->steps.size() > 0 {
+                var *st = ch->steps.get(ch->steps.size() - 1)
+                var nr  = st->name_range()
+                loc = if (nr.is_valid()) => (nr) else => st->range
+            }
+
+            self._call_at.push(loc.start)
+            self._call_inst.push(n->instance)
         }
 
         return true

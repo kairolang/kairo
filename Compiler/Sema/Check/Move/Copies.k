@@ -52,6 +52,7 @@ import AST::Node::Declarations::{
     FieldDecl,
     FnBodyKind,
     FunctionDecl,
+    StorageClass,
     StructDecl,
     TransferKind,
     VariableDecl,
@@ -63,6 +64,7 @@ import Sema::Check::ClassLifecycle::{
     ClassLifecycle,
     LifecycleFacts,
     LifecycleTri,
+    cannot_move,
     lifecycle_of,
 }
 import Sema::Check::Conformance::ConformanceChecking
@@ -111,7 +113,7 @@ extend MoveCheck {
         }
 
         // A Kairo record's deleted `@copy` is where the fix goes.
-        var *del? = self._deleted_copy_ctor(rd)
+        var *del? = self._deleted_transfer_ctor(rd, TransferKind::Copy)
         if del != &null {
             var kb = self.sc->diag->report(
                 DiagID::SC182E,
@@ -471,34 +473,127 @@ extend MoveCheck {
         return false
     }
 
-    /// The `@copy ... = delete` a Kairo class or struct `rd` declares
-    /// itself, or null (an imported record, or one not copyable for another
-    /// reason (a field, a base, a move constructor alone), which keeps
-    /// the old path).
-    priv fn _deleted_copy_ctor(self, rd: *Decl) -> *FunctionDecl? {
+    /// SC051E at `e`, a value moved whose type cannot be moved (a
+    /// NON_TRANSFER record, or a tuple holding one): the move would need the
+    /// deleted constructor, so it is refused here, not left to clang. The
+    /// note is at the deleted transfer constructor the type declares, else
+    /// at a field that cannot be moved, else at the type. Dependent types
+    /// are their instances' (cannot_move). True when reported.
+    prot fn _unmovable(self, e: *Expr) -> bool {
+        if e->is_poisoned() || !cannot_move(self.sc, e->type_) {
+            return false
+        }
+
+        var *c?  = self._tu.as_value(e->type_)
+        var *rd? = self._tu.record_decl(c)
+        if c == &null || rd == &null {
+            return false
+        }
+
+        // A tuple's facts are its elements' (ClassLifecycle::facts_of_type);
+        // its pattern's hang on the parameters.
+        var is_tup = self._tu.is_tuple(c)
+        var why    = ""
+        if is_tup {
+            var tf = lifecycle_of(self.sc)->facts_of_type(c)
+            why = tf.why_not_movable.copy()
+        } else {
+            why = lifecycle_of(self.sc)->facts_of(rd)->why_not_movable.copy()
+        }
+
+        var b = self.sc->diag->report(
+            DiagID::SC051E,
+            e->range.start,
+            f"cannot move a value of type '{self._tu.str(c)}': {why}",
+        )
+
+        b.first(e->range)
+        if !is_tup { // a tuple is declared nowhere.
+            var *mv? = self._deleted_transfer_ctor(rd, TransferKind::Move)
+            var *cp? = self._deleted_transfer_ctor(rd, TransferKind::Copy)
+            var *fd? = self._unmovable_field(rd)
+            if mv != &null {
+                b.note(mv->range.start, "the move constructor is deleted here")->child_first(
+                    mv->range,
+                )
+            } else if cp != &null {
+                b.note(
+                    cp->range.start,
+                    "the copy constructor is deleted here, and a declared copy constructor leaves the type no move constructor",
+                )->child_first(cp->range)
+            } else if fd != &null {
+                b.note(
+                    fd->range.start,
+                    f"field '{self.sc->ctx->get_spelling(fd->name)}' cannot be moved",
+                )->child_first(fd->range)
+            } else {
+                b.note(rd->range.start, type_declared_here())->child_first(
+                    rd->range,
+                )
+            }
+        }
+
+        b.emit()
+        e->poison()
+        self.n_errored += 1
+        return true
+    }
+
+    /// The first instance field of the Kairo class or struct `rd` whose
+    /// type cannot be moved, or null.
+    priv fn _unmovable_field(self, rd: *Decl) -> *FieldDecl? {
+        var *cd? = dyn_cast<ClassDecl>(rd)
+        if cd != &null {
+            return self._unmovable_field_in(&cd->fields)
+        }
+
+        var *sd? = dyn_cast<StructDecl>(rd)
+        if sd != &null {
+            return self._unmovable_field_in(&sd->fields)
+        }
+
+        return &null
+    }
+
+    priv fn _unmovable_field_in(self, fields: *FrozenList<*FieldDecl>) -> *FieldDecl? {
+        for var i: usize = 0; i < fields->size(); ++i {
+            var *f = (*fields)[i]
+            if f != &null && f->storage != StorageClass::Static && cannot_move(self.sc, f->type_) {
+                return f
+            }
+        }
+
+        return &null
+    }
+
+    /// The `@copy ... = delete` (`kind` Copy) or `@move ... = delete` (`kind`
+    /// Move) a Kairo class or struct `rd` declares itself, or null (an
+    /// imported record, or one that lacks the transfer for another reason:
+    /// a field, a base, the other transfer constructor alone).
+    priv fn _deleted_transfer_ctor(self, rd: *Decl, kind: TransferKind) -> *FunctionDecl? {
         if decl_is_imported(rd) {
             return &null
         }
 
         var *cd? = dyn_cast<ClassDecl>(rd)
         if cd != &null {
-            return self._deleted_copy_in(&cd->methods)
+            return self._deleted_transfer_in(&cd->methods, kind)
         }
 
         var *sd? = dyn_cast<StructDecl>(rd)
         if sd != &null {
-            return self._deleted_copy_in(&sd->methods)
+            return self._deleted_transfer_in(&sd->methods, kind)
         }
 
         return &null
     }
 
-    priv fn _deleted_copy_in(self, methods: *FrozenList<*FunctionDecl>) -> *FunctionDecl? {
+    priv fn _deleted_transfer_in(self,
+                                 methods: *FrozenList<*FunctionDecl>,
+                                 kind:    TransferKind) -> *FunctionDecl? {
         for var i: usize = 0; i < methods->size(); ++i {
             var *m = (*methods)[i]
-            if m != &null
-                && m->transfer == TransferKind::Copy
-                && m->body_kind == FnBodyKind::Delete {
+            if m != &null && m->transfer == kind && m->body_kind == FnBodyKind::Delete {
                 return m
             }
         }

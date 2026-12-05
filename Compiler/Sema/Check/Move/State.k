@@ -506,6 +506,22 @@ pub class MoveState {
         return usize::MAX
     }
 
+    /// The first part of `d` moved out (not finalized or unbuilt) that
+    /// holds `path` and is not `path` itself: a store to `path` writes
+    /// into that moved-from object, it does not make it whole.
+    fn enclosing_of(self, d: *Decl?, const path: string) -> usize {
+        for var i: usize = 0; i < self.moved.size(); ++i {
+            if self.moved[i].d == d
+                && self.moved[i].path != path
+                && path_within(path, self.moved[i].path)
+                && !move_kind_empty(self.moved[i].kind) {
+                return i
+            }
+        }
+
+        return usize::MAX
+    }
+
     /// First move wins: the note points at where it happened first. A
     /// second move of a part a link holds, from anywhere but the link's
     /// call, is one a test of the local cannot take back: the link goes.
