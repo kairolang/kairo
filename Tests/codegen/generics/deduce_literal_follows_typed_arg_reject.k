@@ -16,7 +16,7 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not=error
-// CHECK: deduce_literal_follows_typed_arg_reject.k:11:13: error [SC063E]: no matching overload for call to 'second'
+// CHECK: deduce_literal_follows_typed_arg_reject.k:11:17: error [SC063E]: no matching overload for call to 'second'
 // CHECK: note [I900N]: candidate not viable: cannot convert argument of type '<literal>' to parameter 'b' of type 'u8'
-// CHECK: deduce_literal_follows_typed_arg_reject.k:13:13: error [SC063E]: no matching overload for call to 'second'
+// CHECK: deduce_literal_follows_typed_arg_reject.k:13:17: error [SC063E]: no matching overload for call to 'second'
 // CHECK: note [I900N]: candidate not viable: cannot convert argument of type '<literal>' to parameter 'b' of type 'string'

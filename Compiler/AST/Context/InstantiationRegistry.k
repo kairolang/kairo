@@ -55,6 +55,9 @@
 ///     shell under its own lock while another worker mints an entry here
 ///     under `_mu`. Both bumped one arena at once and handed out the same
 ///     bytes: an entry's `args` overwritten by a shell's slab.
+///     Read-only while an action's codegen runs (FrontendAction::_codegen
+///     brackets it with freeze / thaw): nothing mints after Sema, so readers
+///     take no lock then, and a writer called in that span is an ICE.
 ///
 ///   Layer: AST/Context. Imports AST only, never Sema (cycle rule).
 ///
@@ -594,6 +597,28 @@ pub class InstanceEntry {
     fn InstanceEntry(self) { }
 }
 
+/// A reader's hold on the registry for one scope: `mu` shared, or nothing
+/// when `mu` is null (InstantiationRegistry::_read_mutex, while frozen).
+class RegistryRead {
+    priv var _mu: unsafe *kairo::std::SharedMutex = &null
+
+    fn RegistryRead(self, mu: unsafe *kairo::std::SharedMutex) {
+        if mu != &null {
+            mu->lock_shared()
+        }
+
+        self._mu = mu
+    }
+
+    @copy fn RegistryRead(self, const other: Self) = delete
+
+    fn op finally (self) {
+        if self._mu != &null {
+            self._mu->unlock_shared()
+        }
+    }
+}
+
 pub class InstantiationRegistry {
     /// The build's type store, whose key_args keys an entry as it keys the
     /// record type, so the two agree. Set once, by the table owning both.
@@ -601,6 +626,15 @@ pub class InstantiationRegistry {
     priv var _arena:    ArenaAllocator          = ArenaAllocator(256 * 1024)
     priv var _arena_mu: kairo::std::Mutex ///< _arena's, a leaf lock (see the file header).
     priv var _mu:       kairo::std::SharedMutex
+    /// Set by freeze, cleared by thaw: codegen's span, when every mint is
+    /// done. Readers skip `_mu` then (a shared lock takes libc++'s inner
+    /// mutex, and codegen's plans read per admitted instance on every
+    /// worker), and a writer is an ICE instead of a race.
+    /// Relaxed on both sides: the driver stores it before it submits the
+    /// span's first pool task and clears it after waiting for the last, and
+    /// the pool's queue and wait_group already order those stores against
+    /// every task's loads, so a read needs no acquire of its own.
+    priv var _frozen: kairo::std::Atomic<bool> = kairo::std::Atomic<bool>(false)
     /// bucket hash -> entries. Every hit is confirmed by a structural compare.
     /// Keys are _hash's, which keeps clear of DenseMap's reserved values.
     /// Its order means nothing (hashes of pointers), so nothing iterates
@@ -675,20 +709,55 @@ pub class InstantiationRegistry {
         self._table.reserve(128)
     }
 
+    /// # Read-only span
+
+    /// Read-only until thaw: the caller has finished every mint and every
+    /// other write for now, and submits no pool task that reads before this.
+    pub fn freeze(self) {
+        self._frozen.store(true, kairo::std::MemoryOrder::relaxed)
+    }
+
+    /// Writable again: the caller has waited for every task that read
+    /// during the span.
+    pub fn thaw(self) {
+        self._frozen.store(false, kairo::std::MemoryOrder::relaxed)
+    }
+
+    priv fn _frozen_now(self) -> bool {
+        return self._frozen.load(kairo::std::MemoryOrder::relaxed)
+    }
+
+    /// What every reader locks: `_mu`, or null while frozen.
+    priv fn _read_mutex(self) -> unsafe *kairo::std::SharedMutex {
+        if self._frozen_now() {
+            return &null
+        }
+
+        return unsafe &self._mu
+    }
+
+    /// A writer called between freeze and thaw: its readers hold no lock,
+    /// so going on would race them.
+    priv fn _frozen_write(self, const writer: string) {
+        kairo::std::ice_fail(
+            "InstantiationRegistry::" + writer + " called while the registry is frozen for codegen",
+        )
+    }
+
     /// # Lookup / create
 
     /// The entry for (primary, args), or null if none was ever named.
     pub fn find(self, primary: *Decl?, args_in: unsafe *[*Type]) -> *InstanceEntry? {
         var        dd:   [*Type]
         var unsafe *args         = self._set_args(primary, args_in, unsafe &dd)
-        var        rlock         = kairo::std::SharedLock(self._mu)
+        var        rlock         = RegistryRead(self._read_mutex())
         return self._probe(self._hash(primary, args), primary, *args)
     }
 
     /// The entry an IMPLICIT node was minted for, or null (an explicit spec,
     /// or not a registry node at all).
     pub fn entry_of(self, node: *Decl?) -> *InstanceEntry? {
-        var rlock = kairo::std::SharedLock(self._mu)
+        var rlock = RegistryRead(self._read_mutex())
         return self._entry_of_locked(node)
     }
 
@@ -711,7 +780,7 @@ pub class InstantiationRegistry {
     /// `waits`, when given, is told whether the selection still waits on
     /// Sema (InstanceEntry::pending); a waiting one answers null here.
     pub fn pattern_of(self, node: *Decl?, out: *[*Type?]?, waits: *bool? = null) -> *Decl? {
-        var rlock = kairo::std::SharedLock(self._mu)
+        var rlock = RegistryRead(self._read_mutex())
         var *e?   = self._entry_of_locked(node)
         if waits != &null {
             *waits = e != &null && e->pending
@@ -743,6 +812,10 @@ pub class InstantiationRegistry {
                         args_in: unsafe *[*Type],
                         fid:     u32,
                         ctx:     *ASTContext?) -> *InstanceEntry? {
+        if self._frozen_now() {
+            self._frozen_write("instance_for")
+        }
+
         if primary == &null || args_in == &null || ctx == &null {
             return &null
         }
@@ -797,6 +870,10 @@ pub class InstantiationRegistry {
                              args_in: unsafe *[*Type],
                              spec:    *Decl?,
                              fid:     u32) -> *InstanceEntry? {
+        if self._frozen_now() {
+            self._frozen_write("register_explicit")
+        }
+
         if primary == &null || args_in == &null || spec == &null {
             return &null
         }
@@ -824,6 +901,10 @@ pub class InstantiationRegistry {
     /// After T links a fwd-declared spec to its definition the representative
     /// changes; the entry must point at it BEFORE any RecordType is minted.
     pub fn retarget(self, e: *InstanceEntry?, rep: *Decl?) {
+        if self._frozen_now() {
+            self._frozen_write("retarget")
+        }
+
         if e == &null || rep == &null {
             return
         }
@@ -840,6 +921,10 @@ pub class InstantiationRegistry {
     /// it resolves anything else in it, so a re-selection here only ever
     /// moves an instance no body has been typed against yet.
     pub fn register_partial(self, primary: *Decl?, spec: *Decl?) {
+        if self._frozen_now() {
+            self._frozen_write("register_partial")
+        }
+
         if primary == &null || spec == &null {
             return
         }
@@ -869,6 +954,10 @@ pub class InstantiationRegistry {
     /// `spec` specializes `primary` (a representative) from a module other
     /// than the primary's. Idempotent.
     pub fn register_fn_spec(self, primary: *Decl?, spec: *Decl?) {
+        if self._frozen_now() {
+            self._frozen_write("register_fn_spec")
+        }
+
         if primary == &null || spec == &null {
             return
         }
@@ -898,7 +987,7 @@ pub class InstantiationRegistry {
             return
         }
 
-        var rlock = kairo::std::SharedLock(self._mu)
+        var rlock = RegistryRead(self._read_mutex())
         var it    = self._fn_specs.find(primary as usize as u64)
         if it == self._fn_specs.end() {
             return
@@ -912,6 +1001,10 @@ pub class InstantiationRegistry {
     /// # List literals over a value-parameter extent
 
     pub fn add_extent_literal(self, x: ExtentLiteral) {
+        if self._frozen_now() {
+            self._frozen_write("add_extent_literal")
+        }
+
         if x.owner == &null || x.type_ == &null {
             return
         }
@@ -922,14 +1015,14 @@ pub class InstantiationRegistry {
 
     /// Every ExtentLiteral, in record order, appended to `out`.
     pub fn extent_literals(self, out: *[ExtentLiteral]) {
-        var rlock = kairo::std::SharedLock(self._mu)
+        var rlock = RegistryRead(self._read_mutex())
         for var i: usize = 0; i < self._extent_lits.size(); ++i {
             out->push(self._extent_lits[i])
         }
     }
 
     pub fn partials_of(self, primary: *Decl) -> unsafe *[*Decl] {
-        var rlock = kairo::std::SharedLock(self._mu)
+        var rlock = RegistryRead(self._read_mutex())
         var it    = self._partials.find(primary as usize as u64)
         if it == self._partials.end() {
             return &null
@@ -949,7 +1042,7 @@ pub class InstantiationRegistry {
             return
         }
 
-        var rlock = kairo::std::SharedLock(self._mu)
+        var rlock = RegistryRead(self._read_mutex())
         var it    = self._partials.find(primary as usize as u64)
         if it != self._partials.end() {
             for var i: usize = 0; i < it->second->size(); ++i {
@@ -977,7 +1070,7 @@ pub class InstantiationRegistry {
             return &null
         }
 
-        var rlock = kairo::std::SharedLock(self._mu)
+        var rlock = RegistryRead(self._read_mutex())
         var sel   = PartialSelection()
         return self._select(primary, args, out_args, &sel)
     }
@@ -990,7 +1083,7 @@ pub class InstantiationRegistry {
             return false
         }
 
-        var rlock = kairo::std::SharedLock(self._mu)
+        var rlock = RegistryRead(self._read_mutex())
         return e->pending
     }
 
@@ -1004,7 +1097,7 @@ pub class InstantiationRegistry {
             return
         }
 
-        var rlock = kairo::std::SharedLock(self._mu)
+        var rlock = RegistryRead(self._read_mutex())
         if !e->pending {
             return
         }
@@ -1024,7 +1117,7 @@ pub class InstantiationRegistry {
             return
         }
 
-        var rlock = kairo::std::SharedLock(self._mu)
+        var rlock = RegistryRead(self._read_mutex())
         var it = self._partials.find((if (e->primary != null) => (unwrap!(e->primary) as usize) else => (0 as usize)) as u64)
         if it == self._partials.end() {
             return
@@ -1056,6 +1149,10 @@ pub class InstantiationRegistry {
     /// first, and one instance has one body) unless `replace`:
     /// ConformanceChecking's second ask of an assumed answer.
     pub fn settle(self, e_in: *InstanceEntry?, qs: *PartialQuestions, replace: bool) {
+        if self._frozen_now() {
+            self._frozen_write("settle")
+        }
+
         if e_in == &null {
             return
         }
@@ -1890,7 +1987,7 @@ pub class InstantiationRegistry {
 
     /// The row for (`conformer`, `iface`), or null if none was recorded.
     pub fn row_find(self, conformer: *Type, iface: *Type?) -> *ConformanceRow? {
-        var rlock = kairo::std::SharedLock(self._mu)
+        var rlock = RegistryRead(self._read_mutex())
         return self._row_probe(conformer, iface)
     }
 
@@ -1898,6 +1995,10 @@ pub class InstantiationRegistry {
     /// its key already exists; either way returns THE row for the key, so
     /// two TUs that both built one agree on a single identity.
     pub fn row_add(self, r: *ConformanceRow?) -> *ConformanceRow? {
+        if self._frozen_now() {
+            self._frozen_write("row_add")
+        }
+
         if r == &null {
             return &null
         }
@@ -1926,7 +2027,7 @@ pub class InstantiationRegistry {
             return
         }
 
-        var rlock = kairo::std::SharedLock(self._mu)
+        var rlock = RegistryRead(self._read_mutex())
         var it = self._rows_by_conformer.find(self._conformer_hash(conformer))
         if it == self._rows_by_conformer.end() {
             return
@@ -1944,6 +2045,10 @@ pub class InstantiationRegistry {
     /// must not become the table's row (it failed, or it clashes with the
     /// table's; ConformanceRow::hidden / clash). Lives as long as the table.
     pub fn row_detached(self, r: *ConformanceRow?) -> *ConformanceRow? {
+        if self._frozen_now() {
+            self._frozen_write("row_detached")
+        }
+
         if r == &null {
             return &null
         }
@@ -1957,6 +2062,10 @@ pub class InstantiationRegistry {
 
     /// `row` is usable in TU `fid` (ConformanceRow::seen_by), once.
     pub fn row_mark_visible(self, row: *ConformanceRow?, fid: u32) {
+        if self._frozen_now() {
+            self._frozen_write("row_mark_visible")
+        }
+
         if row == &null {
             return
         }
@@ -1977,7 +2086,7 @@ pub class InstantiationRegistry {
             return false
         }
 
-        var rlock = kairo::std::SharedLock(self._mu)
+        var rlock = RegistryRead(self._read_mutex())
         for var i: usize = 0; i < row->seen_by.size(); ++i {
             if row->seen_by[i] == fid {
                 return true
@@ -2042,6 +2151,10 @@ pub class InstantiationRegistry {
     /// Record `row` as declared by `by`. Once per pair: a decl's TU
     /// checks it once, but a re-run must not double the list.
     pub fn declare_row(self, by: *Decl?, row: *ConformanceRow?) {
+        if self._frozen_now() {
+            self._frozen_write("declare_row")
+        }
+
         if by == &null || row == &null {
             return
         }
@@ -2063,7 +2176,7 @@ pub class InstantiationRegistry {
             return
         }
 
-        var rlock = kairo::std::SharedLock(self._mu)
+        var rlock = RegistryRead(self._read_mutex())
         var it    = self._declared.find(by as usize as u64)
         if it == self._declared.end() {
             return
@@ -2078,6 +2191,10 @@ pub class InstantiationRegistry {
     /// Once per pair; `inner` keeps its first reacher. An instance that
     /// reaches itself (`f<T>` calling `f<T>`) records nothing.
     pub fn add_reach(self, outer: *InstanceEntry?, inner: *InstanceEntry?) {
+        if self._frozen_now() {
+            self._frozen_write("add_reach")
+        }
+
         if outer == &null || inner == &null || outer == inner {
             return
         }
@@ -2102,7 +2219,7 @@ pub class InstantiationRegistry {
             return
         }
 
-        var rlock = kairo::std::SharedLock(self._mu)
+        var rlock = RegistryRead(self._read_mutex())
         for var i: usize = 0; i < e->reached.size(); ++i {
             out->push(e->reached[i])
         }
@@ -2114,6 +2231,10 @@ pub class InstantiationRegistry {
     /// and the same on every run. Never a first-writer: a TU that checks
     /// the instance after another adds what it found, however it differs.
     pub fn add_rows(self, e: *InstanceEntry?, rows: *[*ConformanceRow]) {
+        if self._frozen_now() {
+            self._frozen_write("add_rows")
+        }
+
         if e == &null || rows == &null {
             return
         }
@@ -2146,6 +2267,10 @@ pub class InstantiationRegistry {
     /// the latch set, and the panic sweeps ask once per entry per
     /// TU, so they should not queue on the exclusive lock.
     pub fn claim(self, e: *InstanceEntry?, l: InstanceLatch) -> bool {
+        if self._frozen_now() {
+            self._frozen_write("claim")
+        }
+
         if e == &null {
             return false
         }
@@ -2172,7 +2297,7 @@ pub class InstantiationRegistry {
     }
 
     priv fn _latched(self, e: *InstanceEntry, l: InstanceLatch) -> bool {
-        var rlock = kairo::std::SharedLock(self._mu)
+        var rlock = RegistryRead(self._read_mutex())
         return *self._latch(e, l)
     }
 
@@ -2195,6 +2320,10 @@ pub class InstantiationRegistry {
     }
 
     pub fn mark_failed(self, e: *InstanceEntry?) {
+        if self._frozen_now() {
+            self._frozen_write("mark_failed")
+        }
+
         if e == &null {
             return
         }
@@ -2208,6 +2337,10 @@ pub class InstantiationRegistry {
     /// The nodes minted for the entries drop_entries took out since the
     /// last sweep_dead: dead with them, and still in this arena.
     pub fn dead_shells(self, out: *llvm::DenseSet<u64>) {
+        if self._frozen_now() {
+            self._frozen_write("dead_shells")
+        }
+
         var lock = kairo::std::LockGuard(self._mu)
         for var i: usize = 0; i < self._dropped.size(); ++i {
             var *e = self._dropped[i]
@@ -2318,6 +2451,10 @@ pub class InstantiationRegistry {
                       dead:      *kairo::AddrRanges,
                       types:     *llvm::DenseSet<u64>,
                       rows_only: bool) -> usize {
+        if self._frozen_now() {
+            self._frozen_write("sweep_dead")
+        }
+
         var lock = kairo::std::LockGuard(self._mu)
         // A retracted file's specializations, and those of a retracted
         // primary, leave the table with their trees.
@@ -2501,6 +2638,10 @@ pub class InstantiationRegistry {
     /// nodes stay allocated in the registry's arena: an address
     /// handed out again could be met by a stale key.
     pub fn drop_entries(self, dead: *[*InstanceEntry]) {
+        if self._frozen_now() {
+            self._frozen_write("drop_entries")
+        }
+
         if dead->is_empty() {
             return
         }
@@ -2587,7 +2728,7 @@ pub class InstantiationRegistry {
     /// sorted: an output that must not move when an unrelated TU mints
     /// first (EmitPlan's tier 3, a golden dump) still sorts by its own key.
     pub fn collect(self, @inout out: [*InstanceEntry]) {
-        var rlock = kairo::std::SharedLock(self._mu)
+        var rlock = RegistryRead(self._read_mutex())
         for var i: usize = 0; i < self._order.size(); ++i {
             out.push(self._order[i])
         }
@@ -2598,7 +2739,7 @@ pub class InstantiationRegistry {
     /// (`_order` is sorted by key). Past it are only later groups' mints,
     /// whose fronts may be running beside the caller. u64::MAX is collect().
     pub fn collect_upto(self, rank: u64, @inout out: [*InstanceEntry]) {
-        var rlock = kairo::std::SharedLock(self._mu)
+        var rlock = RegistryRead(self._read_mutex())
         for var i: usize = 0; i < self._order.size(); ++i {
             if self._order[i]->ord_rank > rank {
                 break
@@ -2609,13 +2750,17 @@ pub class InstantiationRegistry {
     }
 
     fn size(self) -> usize {
-        var rlock = kairo::std::SharedLock(self._mu)
+        var rlock = RegistryRead(self._read_mutex())
         return self._order.size()
     }
 
     /// A use at `at` of `e`, which is live already: nothing to do in a
     /// run, and what a live check's re-check records (relive_log).
     pub fn note_reuse(self, e: *InstanceEntry?, at: SourceRange) {
+        if self._frozen_now() {
+            self._frozen_write("note_reuse")
+        }
+
         if self.relive_log == &null || e == &null {
             return
         }
@@ -2634,6 +2779,10 @@ pub class InstantiationRegistry {
                      at:     SourceRange,
                      via:    *InstanceEntry?,
                      via_at: SourceRange) -> bool {
+        if self._frozen_now() {
+            self._frozen_write("mark_live")
+        }
+
         if e == &null {
             return false
         }
@@ -2673,6 +2822,10 @@ pub class InstantiationRegistry {
     /// until this yields nothing is the discovery fixpoint. Deterministic:
     /// liveness and the order are both functions of the input.
     pub fn drain(self, out: *[*InstanceEntry]) {
+        if self._frozen_now() {
+            self._frozen_write("drain")
+        }
+
         if out == &null {
             return
         }
@@ -2690,6 +2843,10 @@ pub class InstantiationRegistry {
     }
 
     pub fn set_checked(self, e: *InstanceEntry?) {
+        if self._frozen_now() {
+            self._frozen_write("set_checked")
+        }
+
         if e == &null {
             return
         }
@@ -3000,6 +3157,10 @@ pub class InstantiationRegistry {
     /// Mints from here on, outside any group's Sema, key after every
     /// group's so far (the driver, once an action's Sema is done).
     pub fn set_floor_rank(self, r: u64) {
+        if self._frozen_now() {
+            self._frozen_write("set_floor_rank")
+        }
+
         var lock = kairo::std::LockGuard(self._mu)
         self._floor_rank = r
     }
@@ -3010,6 +3171,10 @@ pub class InstantiationRegistry {
     /// ((base + g + 1) << 32), and its floor afterwards is
     /// ((base + n + 1) << 32), which the next action's ranks exceed.
     pub fn reserve_ranks(self, n: u64) -> u64 {
+        if self._frozen_now() {
+            self._frozen_write("reserve_ranks")
+        }
+
         var lock = kairo::std::LockGuard(self._mu)
         var base = self._ranks_used
         self._ranks_used += n + 1
@@ -3020,6 +3185,10 @@ pub class InstantiationRegistry {
     /// request earlier in the one-thread order has (PanicSets::note_formed;
     /// the register-cliff remark's anchor).
     pub fn note_formed(self, e: *InstanceEntry?, fid: u32, at: SourceRange) {
+        if self._frozen_now() {
+            self._frozen_write("note_formed")
+        }
+
         if e == &null {
             return
         }
@@ -3041,6 +3210,10 @@ pub class InstantiationRegistry {
     /// `e`'s panic_types, assigned once: `types` copied into the arena
     /// (PanicInstances, by the thread that claimed InstanceLatch::PanicDone).
     pub fn set_panic_types(self, e: *InstanceEntry?, types: *[*Type]) {
+        if self._frozen_now() {
+            self._frozen_write("set_panic_types")
+        }
+
         if e == &null || types->size() == 0 {
             return
         }
@@ -3054,6 +3227,10 @@ pub class InstantiationRegistry {
     /// The calling thread is about to fill `shell`'s entry `e`: start
     /// recording its requests. Returns what end_fill restores.
     pub fn begin_fill(self, e: *InstanceEntry?, fid: i64, alt: unsafe *void) -> unsafe *void {
+        if self._frozen_now() {
+            self._frozen_write("begin_fill")
+        }
+
         var unsafe **slot = sema_fill_record()
         var unsafe *prev  = *slot
         if e == &null {
@@ -3074,6 +3251,10 @@ pub class InstantiationRegistry {
     /// A nested fill's requests are the outer fill's too: a re-request of
     /// the outer one must make them all, as the outer fill did.
     pub fn end_fill(self, e: *InstanceEntry?, prev: unsafe *void) {
+        if self._frozen_now() {
+            self._frozen_write("end_fill")
+        }
+
         *sema_fill_record() = prev
         if e == &null || prev == &null {
             return
@@ -3092,6 +3273,10 @@ pub class InstantiationRegistry {
     /// own fill would have, so their homes and order are the caller's. A
     /// no-op for any later caller.
     pub fn rerequest(self, e: *InstanceEntry?, fid: i64, alt: unsafe *void) {
+        if self._frozen_now() {
+            self._frozen_write("rerequest")
+        }
+
         if e == &null {
             return
         }

@@ -2101,9 +2101,10 @@ pub class <T: type> LiteralTyping {
     }
 
     /// `fn repr(self) -> string` and `fn op as(self) -> string` on `v`, own
-    /// members and extensions alike, in that order of preference. Through
-    /// ExprTyper's MemberLookup, whose extension index is built once at
-    /// construction.
+    /// members and extensions alike, in that order of preference
+    /// (OperatorFacts::fmt_conv, which a generic hole's instance shares).
+    /// Through ExprTyper's MemberLookup, whose extension index is built once
+    /// at construction.
     priv fn _string_conv(self, v: *Type, repr: *(*Decl?), conv: *(*Decl?)) {
         var s: *Type? = self.dyn()->tu.string_type()
         // A bounds-checked parameter's members are its bounds' requirements.
@@ -2125,11 +2126,7 @@ pub class <T: type> LiteralTyping {
 
         for var i: usize = 0; i < cands.size(); ++i {
             var f: *FunctionDecl? = dyn_cast<FunctionDecl>(cands[i])
-            if f == &null || !f->is_method() || f->is_operator {
-                continue
-            }
-
-            if OperatorFacts::arity(f) != 0 || !self._returns(unwrap!(f), s) {
+            if OperatorFacts::fmt_conv(f) != 1 || !self._returns(unwrap!(f), s) {
                 continue
             }
 
@@ -2148,11 +2145,7 @@ pub class <T: type> LiteralTyping {
 
         for var i: usize = 0; i < cands.size(); ++i {
             var f: *FunctionDecl? = dyn_cast<FunctionDecl>(cands[i])
-            if f == &null || !f->is_method() || !f->is_operator {
-                continue
-            }
-
-            if OperatorFacts::arity(f) != 0 || !self._returns(unwrap!(f), s) {
+            if OperatorFacts::fmt_conv(f) != 2 || !self._returns(unwrap!(f), s) {
                 continue
             }
 

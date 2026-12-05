@@ -302,7 +302,8 @@ pub class InterfaceEmitter {
     /// number spelled as a class calling that class's put
     /// (LowerTargets::fmt_self_mark), a string, a
     /// pointer's address, a plain enum's discriminant, a record's `repr()`,
-    /// its `op as` string, its address, and a static_assert for anything
+    /// its `op as` string (each its own member or an extension's), its
+    /// address, and a static_assert for anything
     /// else, which is that instance's error. Rows in `kinds` name their C++
     /// type, so only types every target has go there. The rest (`wide`:
     /// byte, the wide ints, f16, bf16, f80, f128) never spell their type,
@@ -345,7 +346,13 @@ pub class InterfaceEmitter {
         var sz  = builtin_info(BuiltinKind::USize)->cxx.copy()
         var byt = builtin_info(BuiltinKind::U8)->cxx.copy()
         var arg = LowerTargets::fmt_dyn_arg()
+        // A record's repr / op as from an extension, keyed by its result
+        // (LowerTargets::fmt_conv_trait), ranked as a concrete hole ranks
+        // them (OperatorFacts::fmt_conv): repr from either place, then op as.
+        var fc  = "::" + LowerTargets::fmt_conv_trait()
+        var get = LowerTargets::fmt_conv_get()
         var out = "template <class C, class R, class P, class Q> P " + arg + "(R (C::*)(P, Q));"
+        out += " template <class T, class R, int K> struct " + LowerTargets::fmt_conv_trait() + ";"
         out += " template <class B, class T> inline void " + LowerTargets::fmt_dyn() + "(B& b, T&& v, const " + byt + "* n, " + sz + " nl, unsigned long long s) {" + " using U = __remove_cvref(T); using S = __remove_cvref(decltype(b.finish()));"
         out += " if constexpr (__is_same(U, char)) b.put_u8(static_cast<" + byt + ">(v), s);"
         for var i: usize = 0; i < kinds.size(); ++i {
@@ -372,7 +379,9 @@ pub class InterfaceEmitter {
         out += " else if constexpr (__is_pointer(U)) b.put_ptr(reinterpret_cast<" + sz + ">(v), n, nl, s);"
         out += " else if constexpr (__is_enum(U)) b.put_i64(static_cast<long long>(v), s);"
         out += " else if constexpr (requires { v.repr(); }) b.put_str(v.repr(), s);"
+        out += " else if constexpr (requires { " + fc + "<U, S, 0>::" + get + "(v); }) b.put_str(" + fc + "<U, S, 0>::" + get + "(v), s);"
         out += " else if constexpr (__is_class(U) && requires { static_cast<S>(v); }) b.put_str(static_cast<S>(v), s);"
+        out += " else if constexpr (requires { " + fc + "<U, S, 1>::" + get + "(v); }) b.put_str(" + fc + "<U, S, 1>::" + get + "(v), s);"
         out += " else if constexpr (__is_class(U)) b.put_ptr(reinterpret_cast<" + sz + ">(" + LowerTargets::clang_addressof() + "(v)), n, nl, s);"
         out += " else static_assert(sizeof(U) == 0, \"an f-string hole in a generic body has no formatter for this instance's type\"); }"
 
@@ -389,7 +398,9 @@ pub class InterfaceEmitter {
         out += " return U(v);"
         out += " else if constexpr (__is_same(U, S)) return static_cast<T&&>(v);"
         out += " else if constexpr (requires { v.repr(); }) return v.repr();"
+        out += " else if constexpr (requires { " + fc + "<U, S, 0>::" + get + "(v); }) return " + fc + "<U, S, 0>::" + get + "(v);"
         out += " else if constexpr (__is_class(U) && requires { static_cast<S>(v); }) return static_cast<S>(v);"
+        out += " else if constexpr (requires { " + fc + "<U, S, 1>::" + get + "(v); }) return " + fc + "<U, S, 1>::" + get + "(v);"
         out += " else return static_cast<T&&>(v); }"
         return out
     }
@@ -1207,7 +1218,7 @@ pub class InterfaceEmitter {
                 var opened = self._ns_open(e->decl, unwrap!(e->scope)->ns, false)
                 self._scope_def(unwrap!(e->scope))
                 self._ns_close(opened)
-                self._scope_panic_msg(unwrap!(e->scope))
+                self._scope_traits(unwrap!(e->scope))
                 continue
             }
 

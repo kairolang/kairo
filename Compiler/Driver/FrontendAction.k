@@ -3508,6 +3508,14 @@ pub class FrontendAction {
         var *fe    = &self._ci->invocation()->frontend
         var *psym  = unwrap!(self._ci->pp())->get_symbol_table()
         var *insts = self._global_scope->instances()
+        // Sema is done minting for this action and nothing below writes the
+        // registry, so codegen's plans and workers read it lock-free until
+        // here returns; the next action's Sema writes it again. Every pool
+        // task below is waited for before any return.
+        insts->freeze()
+        finally {
+            insts->thaw()
+        }
 
         // One object per Kairo TU with something to define. Foreign fids are C++
         // headers: clang parsed them, nothing is emitted for them.

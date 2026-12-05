@@ -31,6 +31,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::dyn_cast
 import AST::Node::Casting::dyn_cast_if_present
 import AST::Node::Declarations
+import AST::OperatorFacts::OperatorFacts
 import Codegen::Interface::Enums
 import Codegen::Interface::InterfaceEmitter::{
     HelperBlock,
@@ -1067,19 +1068,25 @@ extend InterfaceEmitter {
         }
     }
 
-    /// An extension's `op panic` (Compiler/Spec/Panic.md#error-types) as the C++ view reads it:
-    /// `__kairo_pmsg<T>::get(e)`, which calls the scope's static member. A
-    /// type's own `op panic` is a member the C++ view finds by itself; an
-    /// extension's lives in a scope only Kairo can name. At global scope,
-    /// after the scope's definition. A generic target's member is a
-    /// template, which no specialization of one type can name: left out
-    /// (what() falls back to the type name).
-    priv fn _scope_panic_msg(self, sc: *ExtScope) {
+    /// An extension's members that C++ would find by itself on a record's
+    /// own: they live in a scope only Kairo can name, so each is reached
+    /// through a trait specialized for its target, at global scope after
+    /// the scope's definition.
+    ///   `op panic` (Compiler/Spec/Panic.md#error-types)  `__kairo_pmsg<T>::get(e)`, what() reads it
+    ///   `repr()`, `op as` (OperatorFacts::fmt_conv)    `__kairo_fmt_conv<T, R, K>::get(v)`, a
+    ///                                                  generic body's f-string hole at each
+    ///                                                  instance (LowerTargets::fmt_conv_trait)
+    /// A generic target's member is a template, which no specialization of
+    /// one type can name: left out (what() falls back to the type name, a
+    /// generic hole prints the address).
+    priv fn _scope_traits(self, sc: *ExtScope) {
         for var i: usize = 0; i < sc->members.size(); ++i {
             var *m = sc->members[i]
-            if !m->is_operator
-                || m->op_token.size() != 1
-                || m->op_token[0].kind != TokenKind::KwPanic {
+            var pmsg = m->is_operator
+                && m->op_token.size() == 1
+                && m->op_token[0].kind == TokenKind::KwPanic
+            var fk = OperatorFacts::fmt_conv(m)
+            if !pmsg && fk == 0 {
                 continue
             }
 
@@ -1102,15 +1109,32 @@ extend InterfaceEmitter {
             }
 
             var at = self._at(m)
-            var pm = LowerTargets::panic_msg_trait()
-            // A template, so its body (which returns a `string`) is compiled
-            // where it is used: the string may still be incomplete here.
-            self._cg->out()->spell(
-                at,
-                "template <class E> struct " + pm + "; template <> struct " + pm + "<" + ty + "> { template <class X = " + ty + "> static auto " + LowerTargets::panic_msg_get() + "(const X& e) noexcept { return " + self._scope_qual(
-                    sc,
-                ) + "::" + LowerTargets::op_panic() + "(e); } };",
-            )
+            if pmsg {
+                var pm = LowerTargets::panic_msg_trait()
+                // A template, so its body (which returns a `string`) is compiled
+                // where it is used: the string may still be incomplete here.
+                self._cg->out()->spell(
+                    at,
+                    "template <class E> struct " + pm + "; template <> struct " + pm + "<" + ty + "> { template <class X = " + ty + "> static auto " + LowerTargets::panic_msg_get() + "(const X& e) noexcept { return " + self._scope_qual(
+                        sc,
+                    ) + "::" + LowerTargets::op_panic() + "(e); } };",
+                )
+            } else {
+                // The receiver as an extension member takes it (Speller::
+                // ext_receiver): a method's `self` by pointer, an operator's
+                // by reference. The call is the return type, so a const
+                // value meets a mutable `self` as no row, not a hard error.
+                var recv = if (fk == 1) => (LowerTargets::clang_addressof() + "(v)") else => "v"
+                var call = self._scope_qual(sc) + "::" + self._spell->leaf(m) + "(" + recv + ")"
+                var fc = LowerTargets::fmt_conv_trait()
+                var k  = if (fk == 1) => ("0") else => "1"
+                self._cg->out()->spell(
+                    at,
+                    "template <class T, class R, int K> struct " + fc + "; template <> struct " + fc + "<" + ty + ", " + self._spell->declared_return(
+                        m,
+                    ) + ", " + k + "> { template <class V> static auto " + LowerTargets::fmt_conv_get() + "(V& v) -> decltype(" + call + ") { return " + call + "; } };",
+                )
+            }
 
             self._cg->out()->brk()
         }

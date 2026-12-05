@@ -3251,6 +3251,26 @@ pub class LowerTargets {
         return "__kairo_fmt_self"
     }
 
+    /// `template <class T, class R, int K> struct __kairo_fmt_conv`: an
+    /// extension's `repr()` (K 0) or `op as` (K 1) returning R, for the
+    /// type T it extends, as fmt_dyn reads it per instance
+    /// (`__kairo_fmt_conv<U, S, 0>::get(v)`). A record's own members are
+    /// members C++ finds by itself; an extension's live in a scope only
+    /// Kairo can name. Declared by fmt_dyn's helper, specialized at global
+    /// scope after each extension scope that declares one
+    /// (InterfaceEmitter::_scope_traits). Keyed by R, so only a `string`
+    /// result matches, and an `op as` to another type is a different row.
+    pub static fn fmt_conv_trait() -> string {
+        return "__kairo_fmt_conv"
+    }
+
+    /// fmt_conv_trait's one member: `template <class V> static auto get(V& v)`,
+    /// SFINAE on the call, so a const value whose member wants a mutable
+    /// `self` reads as no row (the address form), as a body member does.
+    pub static fn fmt_conv_get() -> string {
+        return "get"
+    }
+
     /// Its include guard in a header (one C++ TU may include several).
     pub static fn fmt_dyn_guard() -> string {
         return "__KAIRO_FMT_DYN"

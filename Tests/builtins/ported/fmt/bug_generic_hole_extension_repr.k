@@ -1,4 +1,3 @@
-// XFAIL: *
 // Defect (compiler): in a generic function, an f-string hole whose value has `repr()` or `op as` declared in an `extend`
 // block prints the address form (`T @ 0x...`) at the instance, while the same value in a concrete hole prints its
 // conversion (`ER2`, `EA3`). language/generics.mdx (f-strings in a generic body) says the hole is "formatted per

@@ -2196,6 +2196,7 @@ codegen/strings/eval_literal_type.k	eval.constants	strings.literals
 codegen/strings/eval_owning.k	eval.constants	lib.string,life.special-members
 codegen/strings/fstring.k	fmt.fstrings	lib.fmt
 codegen/strings/fstring_generic_conv_order.k	fmt.fstrings	lower.sequencing,generics.instantiation
+codegen/strings/fstring_generic_extension_conv.k	fmt.fstrings	generics.unbounded,extend,conv.user,generics.instantiation
 codegen/strings/fstring_generic_repr_order.k	fmt.fstrings	lower.sequencing,generics.instantiation
 codegen/strings/fstring_hole_pins.k	fmt.fstrings	lib.fmt,opt.pipeline
 codegen/strings/fstring_hole_place_order.k	fmt.fstrings	lower.sequencing,generics.instantiation

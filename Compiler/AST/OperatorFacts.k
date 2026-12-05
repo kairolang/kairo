@@ -32,9 +32,13 @@ import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
     dc_of,
     decl_instantiated_from,
+    decl_name,
     tu_of,
 }
-import AST::LangItems::LangAttrs
+import AST::LangItems::{
+    LangAttrs,
+    LangMembers,
+}
 import AST::Node::Base::Type
 import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
@@ -1180,6 +1184,24 @@ pub class OperatorFacts {
         }
 
         return f->has_attribute_named(k)
+    }
+
+    /// What `f` is to an f-string hole on its record: 1 for `fn repr(self)`,
+    /// 2 for `fn op as(self)`, else 0. Both take nothing after `self`; only
+    /// one whose result is `string` formats, which the caller checks.
+    /// LiteralTyping ranks a concrete hole's candidates by it and
+    /// InterfaceEmitter picks the extension members a generic hole's
+    /// instance may call, so the two never disagree on what counts.
+    pub static fn fmt_conv(f: *FunctionDecl?) -> u8 {
+        if f == &null || !f->is_method() || OperatorFacts::arity(unwrap!(f)) != 0 {
+            return 0
+        }
+
+        if f->is_operator {
+            return if (OperatorFacts::single_kind(f) == TokenKind::KwAs) => (2) else => 0
+        }
+
+        return if (decl_name(f) == LangMembers::repr()) => (1) else => 0
     }
 
     /// Parameters after `self`.
