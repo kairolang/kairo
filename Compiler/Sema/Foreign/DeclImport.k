@@ -79,6 +79,8 @@ ffi "c++" import "clang/AST/RecordLayout.h"
 ffi "c++" import "clang/Basic/OperatorKinds.h"
 ffi "c++" import "clang/Basic/SourceManager.h"
 ffi "c++" import "clang/Lex/Lexer.h"
+ffi "c++" import "clang/Sema/Initialization.h"
+ffi "c++" import "clang/Sema/Sema.h"
 ffi "c++" import "vector"
 ffi "c++" import "string"
 
@@ -2028,6 +2030,7 @@ pub class DeclImport {
             lay.trivial_dtor         = cxx_v->hasTrivialDestructor()
             lay.trivial_default_ctor = cxx_v->hasTrivialDefaultConstructor()
             lay.no_default_ctor      = self._no_default_ctor(cxx_v)
+            lay.empty_list_init      = self._empty_list_init(cxx_v)
             // The Itanium rule on every target: the Microsoft ABI's own
             // (canPassInRegisters there) refuses a move-only record and
             // admits a small one with a destructor.
@@ -2044,6 +2047,7 @@ pub class DeclImport {
             lay.trivial_dtor         = true
             lay.trivial_default_ctor = true
             lay.trivial_for_calls    = true
+            lay.empty_list_init      = true
         }
 
         var *dst? = decl_layout(kd)
@@ -2072,6 +2076,35 @@ pub class DeclImport {
         }
 
         return dc->isDeleted() || dc->getAccess() != clang::AS_public
+    }
+
+    /// ForeignLayout::empty_list_init: clang's own check of `T t = {};`.
+    /// Quiet: the answer is whether a sequence exists, and a member
+    /// template instantiated on the way must not report into the set. No
+    /// Sema on the set: unknown, false.
+    priv fn _empty_list_init(self, rd: unsafe *clang::CXXRecordDecl) -> bool {
+        var unsafe *hs = self._set
+        if hs == &null || hs->sema() == &null {
+            return false
+        }
+
+        var        slock  = kairo::std::LockGuard(*hs->sema_lock())
+        var unsafe *cs    = hs->sema()
+        var        *diags = &cs->getDiagnostics()
+        var        was    = diags->getSuppressAllDiagnostics()
+        diags->setSuppressAllDiagnostics(true)
+        var trap = clang::DiagnosticErrorTrap(&*diags)
+        var loc  = rd->getLocation()
+        var il   = cs->ActOnInitList(loc, clang::MultiExprArg(), loc)
+        var ent = clang::InitializedEntity::InitializeTemporary(
+            clang::QualType::getFromOpaquePtr(
+                (self.cctx->getCanonicalTagType(rd)).getAsOpaquePtr(),
+            ),
+        )
+
+        var ok = cs->CanPerformCopyInitialization(ent, il)
+        diags->setSuppressAllDiagnostics(was)
+        return ok && !trap.hasErrorOccurred()
     }
 
     /// ## templates

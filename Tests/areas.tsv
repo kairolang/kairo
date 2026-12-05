@@ -1109,6 +1109,7 @@ codegen/cxx_operator_c_string_literal.k	cxx.calls	strings.literals,cxx.args
 codegen/cxx_private_iterator_type.k	cxx.types	iter.for-loops,cxx.headers
 codegen/cxx_range_for_dependent_instance.k	iter.for-loops	cxx.templates,generics.instantiation,cxx.std-containers
 codegen/cxx_range_for_member_eq.k	iter.for-loops	cxx.calls,ops.overloading,cxx.std-containers
+codegen/cxx_record_field_zero_default.k	life.init	cxx.types,life.special-members
 codegen/cxx_string_less_than.k	cxx.std-containers	cxx.calls,ops.semantics,lib.string
 codegen/cxx_string_less_than_reject.k	expr.overloads	cxx.std-containers,ops.builtin
 codegen/cxx_subscript_ref_vector_method.k	ops.subscript	cxx.types,cxx.calls,lib.vector
@@ -1448,6 +1449,8 @@ codegen/generics/bound_deref_operand_witness.k	iface.witnesses	ops.overloading,p
 codegen/generics/deduce_from_named_fn_run.k	expr.overloads	closures,iface.assoc-types
 codegen/generics/deduce_recursive_reject.k	expr.overloads	-
 codegen/generics/deduce_recursive_run.k	expr.overloads	generics.instantiation
+codegen/generics/deduce_slice_view_reject.k	expr.overloads	lib.slice,arrays,params.modes
+codegen/generics/deduce_slice_view_run.k	expr.overloads	lib.slice,arrays,generics.instantiation
 codegen/generics/dependent_call_compare.k	generics.unbounded	ops.builtin,class.crtp
 codegen/generics/dependent_call_compare_deferred.k	generics.unbounded	ops.builtin,cxx.calls
 codegen/generics/dependent_explicit_args.k	generics.instantiation	eval.constants,cxx.templates

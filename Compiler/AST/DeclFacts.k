@@ -1275,6 +1275,102 @@ pub fn decl_layout(d: *Decl?) -> *ForeignLayout? {
     return &null
 }
 
+/// True when `f`, a field with no initializer, gets a `{}` default member
+/// initializer: a number, a pointer, a plain enum, a union, a type
+/// parameter, an imported C or C++ record that `T t = {};` builds, an array
+/// of those. variables.mdx: a binding of a type with a default and no
+/// initializer is zero-initialized, and C++ default-initialization leaves a
+/// scalar member indeterminate in every constructor that does not name it,
+/// a user one with an empty body included. On the class, not in each
+/// constructor, so the implicit one and a split one's untouched fields read
+/// 0 as well. A mem-initializer (a split constructor's) replaces it.
+/// `{}` on an imported class with a default constructor value-initializes
+/// it: fields zeroed when that constructor is not user-provided, only that
+/// constructor run when it is. On an aggregate it is aggregate
+/// initialization, which copy-list-initializes every member from `{}`, and
+/// on an array every element: a member whose chosen default constructor is
+/// explicit makes that ill-formed though `T t;` is fine, so the record's
+/// own `T t = {};` (ForeignLayout::empty_list_init) decides, and the field
+/// of such a record gets nothing, as a record with no default does.
+/// Left alone: a const field (every constructor builds it; CtorInitCheck),
+/// a Kairo class or struct (its own constructor builds it, and one with no
+/// default would make `{}` ill-formed though every constructor builds it),
+/// an imported record with no default, no known layout or no `T t = {};`
+/// (same reason), an enum with payloads (likewise), anything else not
+/// listed, and a union's members (C++ allows at most one initializer
+/// there). The interface emitter writes the `{}`; EnumLayout's twin records
+/// must agree with it.
+pub fn field_zero_by_default(f: *Declarations::FieldDecl) -> bool {
+    if f->is_const() || f->init != &null || f->type_ == &null {
+        return false
+    }
+
+    var *c? = if (unwrap!(f->type_)->canonical != &null) => (unwrap!(f->type_)->canonical) else => f->type_
+    c = canon_unqual(c)
+    while c != &null && isa<FixedArrayType>(c) {
+        c = canon_unqual(cast<FixedArrayType>(c)->element)
+    }
+
+    if c == &null {
+        return false
+    }
+
+    match c->kind {
+        case TypeKind::BuiltinType {
+            return true
+        } case TypeKind::PointerType {
+            return true
+        } case TypeKind::FunctionPointerType {
+            return true
+        }
+
+        // As `T v;` already did, `T v{}` asks the instance for a
+        // default; a class template instantiates it only for a
+        // constructor that leaves `v` to it.
+        case TypeKind::GenericParamType {
+            return true
+        } case TypeKind::SubstGenericParamType {
+            return true
+        } case TypeKind::AssocType {
+            return true
+        } case TypeKind::RecordType {
+            0
+        } default {
+            return false
+        }
+    }
+
+    var *inst? = cast<RecordType>(c)->decl
+    var *rd?   = inst
+    if rd != &null && decl_is_instance(rd) {
+        rd = decl_pattern(rd)
+    }
+
+    rd = representative(rd)
+    if rd == &null {
+        return false
+    }
+
+    // A union's members are trivial (unions.mdx), and its first is
+    // zeroed by its own `{}` (_record_def).
+    if isa<Declarations::UnionDecl>(rd) {
+        return true
+    }
+
+    if isa<Declarations::EnumDecl>(rd) {
+        return !cast<Declarations::EnumDecl>(rd)->is_adt
+    }
+
+    if !decl_is_imported(rd) {
+        return false
+    }
+
+    // clang's layout is on the record it completed: an instance's own, a
+    // pattern has none.
+    var *xl? = decl_layout(representative(inst))
+    return xl != &null && xl->known && !xl->no_default_ctor && xl->empty_list_init
+}
+
 /// The methods of a class, struct or union; empty for every other kind.
 pub fn decl_methods(d: *Decl?) -> FrozenList<*Declarations::FunctionDecl> {
     if d == &null {

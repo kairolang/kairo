@@ -4152,18 +4152,12 @@ pub class OverloadResolution {
         if unwrap!(pt)->is_dependent() {
             var u = c->ded.unify(pt, self._foreign_deduce_arg(c, a, pt), true)
             if u == ImplicitRank::None {
-                // a view of the argument's own elements (`[T; 4]` or `[T;]`
-                // as `[const T;]`, the receiver having bound the element) is
-                // structural: it holds of a generic body's parameter as of a
-                // concrete type, and unification never sees through it
-                var *av? = self.tu.as_value(a->ty)
-                if av != &null
-                    && (unwrap!(self.conv)->views_as_const_slice(av, pt)
-                        || unwrap!(self.conv)->array_views_as(unwrap!(av), pt)) {
-                    return ImplicitRank::Converted
-                }
-
-                return u
+                // a view of the argument (`[T; 4]` as `[T;]`, `[T;]` or
+                // `[T]` as `[const T;]`) is structural: it holds of a generic
+                // body's parameter as of a concrete type, and unification
+                // never sees through it; with the element already bound
+                // (by the receiver, or written) it is that binding's check
+                return c->ded.unify_view(pt, a->ty)
             }
 
             // Deduction sees types only; a dependent reference still binds by

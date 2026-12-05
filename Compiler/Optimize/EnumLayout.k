@@ -155,6 +155,7 @@ import AST::DeclFacts::{
     decl_layout,
     decl_pattern,
     decl_requires_clause,
+    field_zero_by_default,
     visibility_decl,
 }
 import AST::EnumNiche::{
@@ -1876,7 +1877,7 @@ pub class EnumLayoutQuery {
 
     /// The emitted field has a default member initializer: a folded one
     /// (InterfaceEmitter::_field_default), else `{}`: a union's first
-    /// member, or a field _twin_zero_by_default names. Never in an ADT's
+    /// member, or a field field_zero_by_default names. Never in an ADT's
     /// payload struct.
     priv fn _twin_nsdmi(self,
                         f:        *Declarations::FieldDecl,
@@ -1895,67 +1896,7 @@ pub class EnumLayoutQuery {
             return first
         }
 
-        return self._twin_zero_by_default(f)
-    }
-
-    /// InterfaceEmitter::_zero_by_default, the rule that writes `{}` on a
-    /// field with no initializer: a number, a pointer, a plain enum, a
-    /// union, a type parameter, an array of those; never a const field, a
-    /// struct or class, an ADT or an imported type. Kept identical.
-    priv fn _twin_zero_by_default(self, f: *Declarations::FieldDecl) -> bool {
-        if f->is_const() || f->init != &null || f->type_ == &null {
-            return false
-        }
-
-        var *c? = if (unwrap!(f->type_)->canonical != &null) => (unwrap!(f->type_)->canonical) else => f->type_
-        c = canon_unqual(c)
-        while c != &null && isa<FixedArrayType>(c) {
-            c = canon_unqual(cast<FixedArrayType>(c)->element)
-        }
-
-        if c == &null {
-            return false
-        }
-
-        match c->kind {
-            case TypeKind::BuiltinType {
-                return true
-            } case TypeKind::PointerType {
-                return true
-            } case TypeKind::FunctionPointerType {
-                return true
-            } case TypeKind::GenericParamType {
-                return true
-            } case TypeKind::SubstGenericParamType {
-                return true
-            } case TypeKind::AssocType {
-                return true
-            } case TypeKind::RecordType {
-                0
-            } default {
-                return false
-            }
-        }
-
-        var *rd? = cast<RecordType>(c)->decl
-        if rd != &null && decl_is_instance(rd) {
-            rd = decl_pattern(rd)
-        }
-
-        rd = NameLookup::representative(rd)
-        if rd == &null {
-            return false
-        }
-
-        if isa<Declarations::UnionDecl>(rd) {
-            return true
-        }
-
-        if !isa<Declarations::EnumDecl>(rd) {
-            return false
-        }
-
-        return !cast<Declarations::EnumDecl>(rd)->is_adt
+        return field_zero_by_default(f)
     }
 
     /// The emitted field is public: 1, 0, or -1 when that is not certain

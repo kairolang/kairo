@@ -17,7 +17,6 @@
 ffi "c++" import "vector"
 
 import AST::DeclFacts
-import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::LowerTargets
 import AST::Node::Base::{
     Decl,
@@ -25,24 +24,16 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
-    BuiltinType,
-    RecordType,
     builtin_info,
     canon_unqual,
 }
 import AST::Node::Casting::{
-    cast,
-    dyn_cast,
     dyn_cast_if_present,
     isa,
     isa_and_present,
 }
 import AST::Node::Declarations
-import AST::Node::Types::{
-    FixedArrayType,
-    FunctionPointerType,
-    PointerType,
-}
+import AST::Node::Types::FixedArrayType
 import Codegen::Interface::InterfaceEmitter::InterfaceEmitter
 import Codegen::Plan::EmitPlan::PlanTier
 import Codegen::Spell::Spell::Speller
@@ -176,84 +167,6 @@ extend InterfaceEmitter {
         }
 
         return s + "}"
-    }
-
-    /// True when `f`, a field with no initializer, is value-initialized
-    /// by a `{}` default member initializer: a number, a pointer, a plain
-    /// enum, a union, a type parameter, an array of those. variables.mdx: a binding
-    /// of a type with a default and no initializer is zero-initialized, and
-    /// C++ default-initialization leaves a scalar member indeterminate in
-    /// every constructor that does not name it, a user one with an empty
-    /// body included. On the class, not in each constructor, so the
-    /// implicit one and a split one's untouched fields read 0 as well. A
-    /// mem-initializer (a split constructor's) replaces it.
-    /// Left alone: a const field (every constructor builds it; CtorInitCheck),
-    /// a class or struct (its own constructor builds it, and one with no default
-    /// would make `{}` ill-formed though every constructor builds it), an
-    /// enum with payloads (likewise), an imported C++ type and anything
-    /// else not listed (clang's to decide, as for a local), and a union's
-    /// members (C++ allows at most one initializer there).
-    prot fn _zero_by_default(self, f: *Declarations::FieldDecl) -> bool {
-        if f->is_const() || f->init != &null || f->type_ == &null {
-            return false
-        }
-
-        var *c? = if (unwrap!(f->type_)->canonical != &null) => (unwrap!(f->type_)->canonical) else => f->type_
-        c = canon_unqual(c)
-        while c != &null && isa<FixedArrayType>(c) {
-            c = canon_unqual(cast<FixedArrayType>(c)->element)
-        }
-
-        if c == &null {
-            return false
-        }
-
-        match c->kind {
-            case TypeKind::BuiltinType {
-                return true
-            } case TypeKind::PointerType {
-                return true
-            } case TypeKind::FunctionPointerType {
-                return true
-            }
-
-            // As `T v;` already did, `T v{}` asks the instance for a
-            // default; a class template instantiates it only for a
-            // constructor that leaves `v` to it.
-            case TypeKind::GenericParamType {
-                return true
-            } case TypeKind::SubstGenericParamType {
-                return true
-            } case TypeKind::AssocType {
-                return true
-            } case TypeKind::RecordType {
-                0
-            } default {
-                return false
-            }
-        }
-
-        var *rd? = cast<RecordType>(c)->decl
-        if rd != &null && DeclFacts::decl_is_instance(rd) {
-            rd = DeclFacts::decl_pattern(rd)
-        }
-
-        rd = Speller::rep(rd)
-        if rd == &null {
-            return false
-        }
-
-        // A union's members are trivial (unions.mdx), and its first is
-        // zeroed by its own `{}` (_record_def).
-        if isa<Declarations::UnionDecl>(rd) {
-            return true
-        }
-
-        if !isa<Declarations::EnumDecl>(rd) {
-            return false
-        }
-
-        return !cast<Declarations::EnumDecl>(rd)->is_adt
     }
 
     /// # Const fields in a constructor

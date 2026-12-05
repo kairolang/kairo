@@ -31,7 +31,10 @@
 
 ffi "c++" import "vector"
 
-import AST::DeclFacts::decl_extension_of
+import AST::DeclFacts::{
+    decl_extension_of,
+    peel_ref,
+}
 import AST::Kind::TypeKind::TypeKind
 import AST::Node::Base::{
     Decl,
@@ -39,8 +42,10 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     AssocType,
+    QUAL_CONST,
     QualifiedType,
     RecordType,
+    canon_has_const,
     canon_quals,
     canon_unqual,
 }
@@ -367,18 +372,10 @@ pub class Deduction derives Substitution {
                 var *ppe = cast<PointerType>(unwrap!(param))->pointee
                 var *ape = cast<PointerType>(unwrap!(arg))->pointee
                 if top && isa<QualifiedType>(ppe) {
-                    var pq = cast<QualifiedType>(ppe)->quals
-                    var aq = canon_quals(ape)
-                    var *rest? = self.sc->types->qualified(canon_unqual(ape), (aq & ~pq))
-                    var r = self._inner(
-                        self.unify(cast<QualifiedType>(ppe)->inner, rest, false),
+                    return self._unify_adding_quals(
+                        cast<QualifiedType>(ppe),
+                        ape,
                     )
-
-                    if r == ImplicitRank::None {
-                        return r
-                    }
-
-                    return if ((aq & pq) == pq) => (r) else => ImplicitRank::Converted
                 }
 
                 return self._inner(self.unify(ppe, ape, false))
@@ -692,6 +689,75 @@ pub class Deduction derives Substitution {
         }
 
         return ImplicitRank::None
+    }
+
+    /// `cv T'` against `ae` where `ae` may lack some of the qualifiers:
+    /// T' deduces from `ae` minus the ones it has, and a qualifier `ae`
+    /// lacks is added by the conversion, so the match is Converted. The
+    /// outermost level of a pointer or a slice only ([temp.deduct.call]/4):
+    /// deeper levels must match, or `**const T` would accept a `**T`.
+    priv fn _unify_adding_quals(self, pe: *QualifiedType, ae: *Type?) -> ImplicitRank {
+        var pq     = pe->quals
+        var aq     = canon_quals(ae)
+        var *rest? = self.sc->types->qualified(canon_unqual(ae), (aq & ~pq))
+        var r      = self._inner(self.unify(pe->inner, rest, false))
+        if r == ImplicitRank::None {
+            return r
+        }
+
+        return if ((aq & pq) == pq) => (r) else => ImplicitRank::Converted
+    }
+
+    /// A by-value argument seen as the generic slice parameter `param`
+    /// through the view Conversion gives it: an array as its slice
+    /// (TypeUtil::array_view, a const array as `[const E;]`), and a slice or
+    /// a single-word vector of E as `[const E;]` (views_as_const_slice).
+    /// The array stands for the slice of its elements, as C++ deduces from
+    /// the pointer an array decays to ([temp.deduct.call]/2), and T deduces
+    /// from the view's element, which may add const the way a pointer's
+    /// outermost level does. `arg` is read through a C++ reference, the
+    /// referee's const kept. A const view element reaches only `[const
+    /// T;]`: T never deduces to a const type through a view, or a body
+    /// assigning through T fails in the backend instead of here. Always
+    /// Converted: an exact `[T; N]` overload wins. Called only where the
+    /// argument passes by value: an `@inout` parameter binds the argument
+    /// itself, and a view is no lvalue of the parameter's type.
+    fn unify_view(self, param: *Type?, arg: *Type?) -> ImplicitRank {
+        var *pr? = dyn_cast_if_present<RecordType>(canon_unqual(param))
+        if pr == &null || !self.tu.is_slice(pr) || pr->args.size() != 1 {
+            return ImplicitRank::None
+        }
+
+        var *ref?  = peel_ref(arg)
+        var *view? = self.tu.array_view(ref)
+        if view == &null && self.conv != &null {
+            var have = self.tu.record_args(ref)
+            if have.size() == 1 {
+                var *cv? = self.tu.slice_of(
+                    self.sc->types->qualified(have[0], QUAL_CONST),
+                )
+
+                if unwrap!(self.conv)->views_as_const_slice(ref, cv) {
+                    view = cv
+                }
+            }
+        }
+
+        var *ar? = dyn_cast_if_present<RecordType>(canon_unqual(view))
+        if ar == &null || ar->args.size() != 1 {
+            return ImplicitRank::None
+        }
+
+        var *pe = pr->args[0]
+        var *ve = ar->args[0]
+        var r   = ImplicitRank::None
+        if isa<QualifiedType>(pe) {
+            r = self._unify_adding_quals(cast<QualifiedType>(pe), ve)
+        } else if !canon_has_const(ve) {
+            r = self.unify(pe, ve, false)
+        }
+
+        return if (r == ImplicitRank::None) => (r) else => ImplicitRank::Converted
     }
 
     priv fn _inner(self, r: ImplicitRank) -> ImplicitRank {

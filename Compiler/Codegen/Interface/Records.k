@@ -499,7 +499,8 @@ extend InterfaceEmitter {
                 // struct whose fields are zeroed below is) and zeroes it.
                 if dflt.size() == 0
                     && !payload
-                    && (is_union && union_first || !is_union && self._zero_by_default(f)) {
+                    && (is_union && union_first
+                        || !is_union && DeclFacts::field_zero_by_default(f)) {
                     dflt = "{}"
                 }
 
