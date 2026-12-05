@@ -2,8 +2,9 @@
 // a concrete element: the slice's `op ==` (and `!=` from it) binds on two
 // vectors or two slices, `from_slice` and `extend_from` take a vector, and
 // `[T;]` passed, assigned or returned as `[const T;]` is its const view.
-// `[T; 4]` views as `[T;]` and `[const T;]` the same way. Each function
-// runs with i32 and string elements.
+// `[E; 4]` views as `[E;]` and `[const E;]` the same way, its element
+// named apart from the slice extension's `T`. Each function runs with i32
+// and string elements.
 
 import std::io
 
@@ -48,11 +49,11 @@ fn <T> give(const s: [T;]) -> [const T;] {
     return s
 }
 
-fn <T> array_views(x: T, y: T) -> usize requires T impl Eq && T impl Copyable {
-    var a: [T; 4] = [x.copy(), y.copy(), x.copy(), y.copy()]
-    var b: [T; 4] = [x.copy(), y.copy(), x, y]
-    var s: [const T;] = a
-    var t: [T;] = a
+fn <E> array_views(x: E, y: E) -> usize requires E impl Eq && E impl Copyable {
+    var a: [E; 4] = [x.copy(), y.copy(), x.copy(), y.copy()]
+    var b: [E; 4] = [x.copy(), y.copy(), x, y]
+    var s: [const E;] = a
+    var t: [E;] = a
     var n = s.size() + t.size()
     if a == b && !(a != b) {
         n += 100

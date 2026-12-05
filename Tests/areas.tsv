@@ -1446,6 +1446,7 @@ codegen/functions/local_decls_cross_module.k	class.out-of-line	mod.import-forms,
 codegen/functions/local_decls_generic.k	class.out-of-line	generics.instantiation,cg.core
 codegen/functions/local_decls_selfhost.k	class.out-of-line	closures
 codegen/functions/local_decls_shapes.k	class.out-of-line	life.special-members,enum.adt
+codegen/functions/method_value_forms_run.k	expr.calls	closures,generics.instantiation,cg.core
 codegen/functions/move_param_from_deref.k	move.check	params.modes,ptr.kinds
 codegen/functions/out_of_line_eval_member.k	class.out-of-line	eval.constants,cg.core
 codegen/functions/out_of_line_eval_other_file.k	class.out-of-line	eval.constants,mod.import-forms
@@ -3465,6 +3466,7 @@ sema/expr_typer/list_literals.k	expr.literals	expr.calls,arrays
 sema/expr_typer/literal_arith_argument.k	expr.literals	expr.overloads,ops.builtin
 sema/expr_typer/literal_suffix_kinds.k	expr.literals	lex.literals
 sema/expr_typer/literals.k	expr.literals	types.primitives,lex.literals
+sema/expr_typer/method_value_positions.k	sema.core	expr.calls,expr.control,expr.overloads,closures
 sema/expr_typer/named_args.k	expr.calls	expr.default-args
 sema/expr_typer/nested_instance_mismatch.k	resolve.members	generics.instantiation,conv.primitive
 sema/expr_typer/nomono.k	generics.instantiation	iface.conformance,generics.unbounded
@@ -4096,8 +4098,11 @@ sema/move_check/element_move_param_run.k	move.check	lib.vector
 sema/move_check/element_plain_move_param.k	move.check	params.modes,lib.vector
 sema/move_check/finally_after_move.k	life.finally-call	move.check
 sema/move_check/finally_exit.k	finally	move.check
+sema/move_check/inout_return_moves.k	move.check	params.modes,null.narrowing
+sema/move_check/inout_return_moves_run.k	move.check	params.modes
 sema/move_check/literal_container_transfer.k	move.check	lib.vector,expr.literals
 sema/move_check/literal_moves_elements.k	move.check	expr.literals
+sema/move_check/match_guard_moves.k	move.check	match.patterns,params.modes
 sema/move_check/match_owned_payload_reuse.k	move.check	match.patterns
 sema/move_check/match_value_arm_moves.k	move.check	expr.control
 sema/move_check/move_only_copy_shapes.k	move.copy	iter.for-loops,cxx.move-walk

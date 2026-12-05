@@ -2186,6 +2186,24 @@ pub class ExprTyper
         return found
     }
 
+    /// `e` is a callable every candidate of which is a method: it needs an
+    /// object, and no target supplies one, so it is no value anywhere.
+    fn names_method(self, e: *Expr?) -> bool {
+        if !self.names_callable(e) {
+            return false
+        }
+
+        var it = self._chains.find(unwrap!(e) as usize as u64)
+        for var i: usize = 0; i < it->second->callable_cands.size(); ++i {
+            var *f? = dyn_cast<FunctionDecl>(it->second->callable_cands[i])
+            if f == &null || !f->is_method() {
+                return false
+            }
+        }
+
+        return true
+    }
+
     /// `child` came back as a callable, not a value, where its parent needs
     /// a value: an operand, a cast's source. A callable has no type
     /// by design (finish), and every such parent returned null with no

@@ -26,9 +26,6 @@ fn caller_nullable() -> i32 {
     return t.id //! SC052E
 }
 
-// XFAIL: *
-
-// XFAIL: *
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK: bug_inout_return_moves.k:20:{{[0-9]+}}: error [SC052E]:

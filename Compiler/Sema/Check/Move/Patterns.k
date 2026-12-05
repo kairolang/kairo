@@ -58,6 +58,7 @@ import Sema::Check::ClassLifecycle::{
     LifecycleFacts,
     moves_on_pass,
 }
+import Sema::Check::Move::Conds
 import Sema::Check::Move::Copies
 import Sema::Check::Move::Flow
 import Sema::Check::Move::Marks
@@ -233,7 +234,8 @@ extend MoveCheck {
     }
 
     /// The cases of a match over `scrut`, each an arm from the state the
-    /// scrutinee left; the match leaves the join of the arms' exits.
+    /// scrutinee left joined with the false state of every earlier guard;
+    /// the match leaves the join of the arms' exits.
     /// `value`: the match yields its arms' values (_match_case).
     prot fn _match_arms(self,
                         cases: *FrozenList<Statements::MatchCase>,
@@ -268,8 +270,12 @@ extend MoveCheck {
             return
         }
 
+        // The guard is a condition: its arm runs on the true state, the
+        // later arms are reached on the false one too.
         if mc->guard != &null {
-            self.dispatch_expr(mc->guard)
+            var r = self._cond(mc->guard)
+            self._arm_falls_through(r.f)
+            self._st = r.t
         }
 
         if mc->body != &null {

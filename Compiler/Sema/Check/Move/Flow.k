@@ -182,6 +182,14 @@ extend MoveCheck {
         self._st = self._arm_entry[self._arm_entry.size() - 1].copy()
     }
 
+    /// A guarded arm whose guard is false falls through to the next arm, so
+    /// every later arm is also reached from `f`, the guard's false state: a
+    /// move in the guard stands for them.
+    prot fn _arm_falls_through(self, const f: MoveState) {
+        var top = self._arm_entry.size() - 1
+        self._arm_entry[top] = move_join(self._arm_entry[top], f)
+    }
+
     prot fn _arm_end(self) {
         var top = self._arm_acc.size() - 1
         self._arm_acc[top] = move_join(self._arm_acc[top], self._st)

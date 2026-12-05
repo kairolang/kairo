@@ -48,7 +48,6 @@ import AST::Node::Declarations::{
 }
 import AST::Node::Expressions
 import AST::Node::PrimaryExpressions::ChainExpr
-import AST::ParamMode::ParamMode
 import Location::SourceRange::SourceRange
 import Sema::Check::ClassLifecycle::moves_on_pass
 import Sema::Check::Move::Args
@@ -149,8 +148,8 @@ extend MoveCheck {
                 continue
             }
 
-            var by_ref = p->mode == ParamMode::Inout || self._lref_param(p)
-            var ct: *Type? = null
+            var by_ref        = self._by_ref_param(p)
+            var ct:    *Type? = null
             if p->type_ != &null {
                 ct = if (unwrap!(p->type_)->canonical != &null) => (unwrap!(p->type_)->canonical) else => p->type_
             }
@@ -230,8 +229,8 @@ extend MoveCheck {
                 continue
             }
 
-            var by_ref = p->mode == ParamMode::Inout || self._lref_param(p)
-            var ct: *Type? = null
+            var by_ref        = self._by_ref_param(p)
+            var ct:    *Type? = null
             if p->type_ != &null {
                 ct = if (unwrap!(p->type_)->canonical != &null) => (unwrap!(p->type_)->canonical) else => p->type_
             }

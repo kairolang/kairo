@@ -144,8 +144,11 @@ pub class <T: type> ControlTyping {
 
     /// Join `t` into `acc`; on failure diagnose at `at` and return false.
     priv fn _join_into(self, acc: *(*Type?), t: *Type?, at: *Expr, const what: string) -> bool {
-        if t == &null { // unknown/poisoned arm: nothing to join, already reported.
-            return true
+        // An untyped arm naming a method, an overload set or a type is no
+        // value: unreported, the construct is left unknown and its variable
+        // reaches codegen with no type.
+        if t == &null {
+            return !self.dyn()->reject_non_value(at, *acc)
         }
 
         // An arm is a value: an imported `T&`/`T&&` arm (an element accessor
@@ -1269,6 +1272,13 @@ pub class <T: type> ControlTyping {
         }
 
         if n->body_expr != &null && unwrap!(n->body_expr)->type_ == &null && !unwrap!(n->body_expr)->is_poisoned() {
+            // `fn () = Sq::area`: a body naming a method, an overload set or
+            // a type is no value, as a function's expression body is not.
+            if self.dyn()->reject_non_value(unwrap!(n->body_expr)) {
+                self.dyn()->poison_only(n)
+                return &null
+            }
+
             self.dyn()->mark_unknown(n)
             return &null
         }

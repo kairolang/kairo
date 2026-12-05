@@ -318,8 +318,14 @@ pub class <T: type> CallTyping {
         }
 
         a.ty = self.dyn()->type_of(e, &null)
-        // `take(P)`: a type is no argument, not an unknown one.
-        if a.ty == &null {
+        // `take(P)`: a type is no argument, not an unknown one. Nor is a
+        // method (`apply(Sq::area)`): left dependent, any parameter takes it
+        // and codegen meets a call with no object. A generic function or an
+        // overload set stays dependent: a candidate's `fn` parameter may
+        // still pick its instance.
+        if a.ty == &null && self.dyn()->names_method(e) {
+            self.dyn()->reject_callable_value(e)
+        } else if a.ty == &null {
             self.dyn()->reject_type_value(e)
         }
 

@@ -44,7 +44,6 @@ import AST::Node::Declarations::{
     MoveOutState,
     ParamDecl,
 }
-import AST::ParamMode::ParamMode
 import Sema::Check::EffectPropagation::pset_add
 import Sema::Check::Move::Args
 import Sema::Check::Move::MoveCheck::MoveCheck
@@ -189,7 +188,7 @@ extend MoveCheck {
                 || self._fn->op_token.get(0)->kind != TokenKind::KwFinally
         }
 
-        if pd->mode == ParamMode::Inout || self._lref_param(pd) {
+        if self._by_ref_param(pd) {
             return true
         }
 

@@ -11,9 +11,9 @@
 ///   what any return leaves (_apply).
 ///
 ///   \par Boundary
-///     Called by Flow.k, Stmts.k, Returns.k, Inits.k (_link_target), Calls.k
-///     (_link_from, _apply) and Panics.k (_apply). Writes `_split*`, `_link*`
-///     and `_st`.
+///     Called by Flow.k, Stmts.k, Patterns.k (a `where` guard), Returns.k,
+///     Inits.k (_link_target), Calls.k (_link_from, _apply) and Panics.k
+///     (_apply). Writes `_split*`, `_link*` and `_st`.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.

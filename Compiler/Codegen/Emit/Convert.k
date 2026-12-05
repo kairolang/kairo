@@ -880,7 +880,7 @@ extend EmitIR {
         var temp          = is_temporary(e)
         var open:  string = if (temp) => ("(+(") else => "(&("
         var close: string = if (temp) => ("), ") else => ")[0], "
-        self._cg->out()->spell(e->range, self._spell._type(want, subst) + open)
+        self._cg->out()->spell(e->range, self._view_type(unwrap!(want), subst, fa->element) + open)
         self.emit(e)
         self._cg->out()->spell(e->range, close + ext + ")")
         return true
@@ -897,6 +897,37 @@ extend EmitIR {
 
         var *sd? = gs->well_known()->get(WellKnownType::Slice)
         return sd != &null && Speller::rep(decl_pattern(rt->decl)) == Speller::rep(sd)
+    }
+
+    /// The slice `want` a view over `elem` (the source's element) is built
+    /// as: `want` through the call's instance `subst`. Dependent with no
+    /// instance, `want` may name a callee's parameters (`[const T;]` of the
+    /// `op ==` an `extend <T impl Eq> Slice<T>` declares, bound in a body
+    /// of `fn <E>`), which are not in scope at the call: the view is of the
+    /// source's own elements, so it is spelled over `elem`, const when
+    /// `want`'s element is. The enclosing generic's own `[const T;]` comes
+    /// out the same.
+    priv fn _view_type(self, want: *Type, subst: *InstanceEntry?, elem: *Type?) -> string {
+        var *w? = dyn_cast_if_present<RecordType>(canon_unqual(want->canonical))
+        var *gs = unwrap!(self._cg->tu)->global_scope
+        if subst != &null
+            || elem == &null
+            || w == &null
+            || !w->is_dependent()
+            || w->args.size() != 1
+            || gs == &null {
+            return self._spell._type(want, subst)
+        }
+
+        var *sd? = gs->well_known()->get(WellKnownType::Slice)
+        if sd == &null || Speller::rep(decl_pattern(w->decl)) != Speller::rep(sd) {
+            return self._spell._type(want, subst)
+        }
+
+        // east const, as Speller writes it: `int* const` for a pointer element
+        var cq = if (canon_has_const(*w->args.get(0)) && !canon_has_const(elem)) => (" const")
+                 else => ""
+        return self._spell.qual_name(sd) + "<" + self._spell._type(elem) + cq + ">"
     }
 
     /// `[T;]` or `[T]` where `[const T;]` is wanted: Sema's const view
@@ -932,9 +963,8 @@ extend EmitIR {
         }
 
         // A dependent target with an instance is the callee's, which only a
-        // Slice target spells through `subst`. Without one it is the
-        // enclosing generic's own `[const T;]`, spelled as it is, and only
-        // a source of that generic's elements reaches it.
+        // Slice target spells through `subst`. Without one only a source of
+        // the enclosing generic's elements reaches it (_view_type spells it).
         if w->is_dependent() {
             var spelled = if (subst != &null) => (self._slice_in(w, subst))
                           else => have->is_dependent()
@@ -977,9 +1007,10 @@ extend EmitIR {
 
         self._cg->out()->spell(
             e->range,
-            "([](auto const& " + s + ") noexcept { return " + self._spell._type(
-                want,
+            "([](auto const& " + s + ") noexcept { return " + self._view_type(
+                unwrap!(want),
                 subst,
+                *have->args.get(0),
             ) + "(" + acc + "); }(",
         )
 

@@ -277,6 +277,13 @@ extend MoveCheck {
         self._operator_panics(opd)
     }
 
+    /// `p` reaches the caller's object by reference: an `@inout` or a C++
+    /// `T&` / `const T&` parameter. What the body leaves moved-from in it
+    /// is moved-from in the caller's argument (_record_out).
+    prot fn _by_ref_param(self, p: *ParamDecl) -> bool {
+        return p->mode == ParamMode::Inout || self._lref_param(p)
+    }
+
     /// `p` is a C++ `T&` or `const T&` parameter.
     prot fn _lref_param(self, p: *ParamDecl) -> bool {
         if p->type_ == &null {

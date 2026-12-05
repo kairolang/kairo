@@ -50,6 +50,7 @@ import AST::Node::PrimaryExpressions::{
 }
 import Optimize::LocalDisposition::record_real_transfer
 import Sema::Check::ClassLifecycle::moves_on_pass
+import Sema::Check::Move::Args
 import Sema::Check::Move::Conds
 import Sema::Check::Move::Copies
 import Sema::Check::Move::Disarm
@@ -230,12 +231,28 @@ extend MoveCheck {
         return MOVE_ON_OTHER
     }
 
+    /// `v` names a by-reference parameter (_by_ref_param) of a MOVE type.
+    priv fn _returned_ref_param(self, v: *Expr) -> bool {
+        var *p? = dyn_cast_if_present<ParamDecl>(
+            cast<NamedIdentExpr>(unwrap!(self._tu.strip_parens(v)))->resolved_decl,
+        )
+
+        return p != &null
+            && !p->is_self
+            && self._by_ref_param(unwrap!(p))
+            && moves_on_pass(self.sc, v->type_)
+    }
+
     /// The value a function returns, already walked. C++ already moves a
     /// returned local or parameter, and a cast there would cost it the
     /// elision. Anything else (a field, a dereference) is a copy unless
     /// cast.
     prot fn _return_value(self, v: *Expr?) {
-        if !isa_and_present<NamedIdentExpr>(self._tu.strip_parens(v)) {
+        // An `@inout` or C++ `T&` parameter is no local C++ moves on its
+        // own: returning a MOVE one is a transfer out of the caller's
+        // object, which the call then leaves moved-from (_record_out).
+        if !isa_and_present<NamedIdentExpr>(self._tu.strip_parens(v))
+            || self._returned_ref_param(unwrap!(v)) {
             self._transfer(
                 v,
                 "out of the function",
