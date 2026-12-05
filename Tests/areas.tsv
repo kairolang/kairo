@@ -704,6 +704,7 @@ cli/kcc/kcc_errors.k	tools.kcc	diag.rendering,drv.link,cxx.args
 cli/kcc/kcc_ext_conversion.k	conv.user	cxx.args,cxx.view
 cli/kcc/kcc_finally_layout.k	life.finally-call	layout.records,cxx.view
 cli/kcc/kcc_fn_sig_complete.k	cxx.view	cxx.args,interop.include-k
+cli/kcc/kcc_generic_extension_host.k	extend	cxx.view,tools.kcc,interop.include-k,generics.instantiation
 cli/kcc/kcc_heaplib.k	tools.kcc	alloc.heap,drv.link,drv.cli
 cli/kcc/kcc_heaplib_libc_kairo.k	tools.kcc	alloc.heap,drv.link
 cli/kcc/kcc_heaplib_libc_kairo_runs.k	tools.kcc	alloc.heap,drv.caches
@@ -3558,6 +3559,7 @@ sema/expr_typer/slice_to_vector.k	lib.slice	conv.casts,lib.vector
 sema/expr_typer/static_through_value.k	expr.calls	iface.conformance
 sema/expr_typer/stmt_expr.k	expr.control	stmt.bindings
 sema/expr_typer/type_as_value.k	sema.core	resolve.types,types.primitives
+sema/expr_typer/type_as_value_pointer_operand.k	sema.core	resolve.types,ops.builtin,lib.vector
 sema/expr_typer/typeof_type_operand.k	expr.type-queries	generics.instantiation
 sema/expr_typer/typeof_type_operand_reject.k	eval.if	expr.type-queries,generics.instantiation
 sema/expr_typer/uncalled_fn.k	expr.calls	requires,parse.decl,expr.control,ops.builtin,conv.primitive,eval.if,diag.rendering
@@ -3899,6 +3901,7 @@ sema/ffi/typedef_opaque_alias_mismatch.k	cxx.types	expr.overloads,cxx.calls
 sema/ffi/typedef_pointee_cross_target.k	cxx.types	target.windows,cxx.calls
 sema/ffi/u64_ref_lossy_hint.k	conv.primitive	cxx.ref-returns,cxx.types
 sema/ffi/u64_ref_lossy_hint_accept.k	conv.primitive	cxx.ref-returns,cxx.types
+sema/ffi/unfilled_instance_lifecycle.k	cxx.templates	life.special-members,cxx.headers
 sema/ffi/unique_ptr_array_alias.k	cxx.args	cxx.std-containers,cxx.templates
 sema/ffi/unnamed_enum_enumerator.k	cxx.types	cxx.names
 sema/ffi/unnamed_enum_scope.k	resolve.members	cxx.types
@@ -4235,6 +4238,7 @@ sema/nullable/alias.k	null.narrowing	ptr.kinds,closures
 sema/nullable/capture_deref.k	null.narrowing	closures,ptr.kinds
 sema/nullable/cast_to_inner_note_unwrap.k	conv.casts	null.operators,diag.rendering
 sema/nullable/coalesce_types.k	null.operators	ops.builtin,conv.primitive
+sema/nullable/dependent_assign_maybe.k	null.narrowing	generics.unbounded,stmt.bindings
 sema/nullable/extension_operator_ambiguous.k	extend	null.operators,expr.overloads,diag.registry,diag.rendering
 sema/nullable/extension_operator_refused.k	extend	null.operators,diag.registry
 sema/nullable/finally_body_write_after.k	null.narrowing	finally

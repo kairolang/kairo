@@ -3515,7 +3515,10 @@ pub class <T: type> OperatorTyping {
             ),
         )
 
-        if ot == &null && self.dyn()->reject_type_value(n->operand) {
+        // `*T` / `&T` written where a type was meant (`[unsafe *M::T]()`):
+        // `*T()` would deref a temporary, so no `()` fix-it there.
+        var addr_or_deref = n->is_prefix() && (k == TokenKind::OpStar || k == TokenKind::OpAmp)
+        if ot == &null && self.dyn()->reject_type_value(n->operand, !addr_or_deref) {
             self.dyn()->poison_only(n)
             return &null
         }
@@ -4553,27 +4556,27 @@ pub class <T: type> OperatorTyping {
             // `h = second`: the place's fn type picks the instance before
             // propagate refuses an untyped callable.
             self.dyn()->callable_for_target(n->rhs, lt)
-            if self.dyn()->propagate(n, n->rhs) {
-                return &null
+            var typed = !self.dyn()->propagate(n, n->rhs)
+            if typed && self.dyn()->reject_slice_literal(n->rhs, "assigned to a slice", lt) {
+                self.dyn()->poison_only(n)
+                typed = false
             }
 
-            if self.dyn()->reject_slice_literal(
-                n->rhs,
-                "assigned to a slice",
-                lt,
-            ) {
+            if typed && !self.dyn()->check_convertible(n->rhs, lt) {
                 self.dyn()->poison_only(n)
-                return &null
+                typed = false
             }
 
-            if !self.dyn()->check_convertible(n->rhs, lt) {
-                self.dyn()->poison_only(n)
+            // The value SETS the place's state (Compiler/Spec/Nullables.md#definitions-and-conditions),
+            // refused or dependent too, so no earlier `= null` outlives the write.
+            // only after check_convertible: it reads the right side, and the
+            // write kills facts that read may need (`o = o.inner`)
+            self.dyn()->flow.assign(n->lhs, n->rhs, n->range)
+            if !typed {
                 return &null
             }
 
             n->value_category = Expr::ValueCategory::LValue
-            // The value SETS the place's state (Compiler/Spec/Nullables.md#definitions-and-conditions).
-            self.dyn()->flow.assign(n->lhs, n->rhs, n->range)
             return lt
         }
 

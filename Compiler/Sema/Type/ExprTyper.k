@@ -1727,10 +1727,13 @@ pub class ExprTyper
     /// and let it through untyped to codegen. Reported here, `e` poisoned,
     /// so the consumer propagates.
     ///
+    /// `ctor_fixit` false: no `()` fix-it, for a site where `T()` would not
+    /// be the value meant (`*T`, `&T`: a temporary deref'd or addressed).
+    ///
     /// ### Returns
     /// reported (or already poisoned
     /// by this).
-    fn reject_type_value(self, e: *Expr?) -> bool {
+    fn reject_type_value(self, e: *Expr?, ctor_fixit: bool = true) -> bool {
         if e == &null || e->is_poisoned() || e->type_ != &null {
             return false
         }
@@ -1801,7 +1804,8 @@ pub class ExprTyper
         // Anything else (a builtin, a pointer, a parameter T) has no single
         // obvious edit.
         var *c? = canon_unqual(t)
-        if c != &null
+        if ctor_fixit
+            && c != &null
             && isa<RecordType>(c)
             && !isa_and_present<InterfaceDecl>(cast<RecordType>(c)->decl) {
             b.insert(e->range.end, "()", f"construct a '{text}'")

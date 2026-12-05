@@ -200,7 +200,10 @@
 ///     the reader when such a type's facts are still open: from T on they
 ///     are all definite, so an open one means the question came too early,
 ///     and a silent Yes would pick a different lowering, or a different
-///     `eval if` branch, than C++ will.
+///     `eval if` branch, than C++ will. The exception is a part clang never
+///     filled (an imported instance over an argument no set could spell):
+///     no stage would close its facts, so the reader gets them open
+///     (LifecycleFacts::unfilled_import).
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -436,6 +439,12 @@ pub class LifecycleFacts {
     /// and is empty for its own). Null when a copy runs none.
     pub var deprecated_copy:     *FunctionDecl? = null
     pub var deprecated_copy_via: string         = ""
+    /// It or a part is an imported template's instance clang never filled
+    /// (MemberLookup::ensure_filled failed: an argument had no spelling in
+    /// any set, e.g. a Kairo record whose own file has errors). Its facts
+    /// come from the pattern and stay open for good, so an open fact here
+    /// is that failure's fallout, not a question asked before T.
+    pub var unfilled_import: bool = false
     fn LifecycleFacts(self) { }
 
     /// A copy of every field; the strings are not copyable by assignment.
@@ -466,6 +475,7 @@ pub class LifecycleFacts {
         o.poly_rebuild               = self.poly_rebuild
         o.deprecated_copy            = self.deprecated_copy
         o.deprecated_copy_via        = self.deprecated_copy_via.copy()
+        o.unfilled_import            = self.unfilled_import
         return o
     }
 }
@@ -1021,6 +1031,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 }
 
                 var rf = self.facts_of(d)->copy()
+                rf.unfilled_import = rf.unfilled_import || self._unfilled_import(d)
                 self._held_destructible(unwrap!(t), &rf)
                 return rf
             } case TypeKind::FixedArrayType {
@@ -1117,6 +1128,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 // It holds the value and destroys it.
                 out.destructible         = vf.destructible
                 out.why_not_destructible = vf.why_not_destructible.copy()
+                out.unfilled_import      = vf.unfilled_import
 
                 self._held_deprecated_copy(unwrap!(t), &out)
                 return out
@@ -1225,6 +1237,14 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         return out
     }
 
+    /// `d` is an imported template's instance whose fill failed. Asked of
+    /// the decl, never stored in facts_of's memo: an unfilled shell is
+    /// memoized under its pattern's key, which other shells share.
+    priv fn _unfilled_import(self, d: *Decl?) -> bool {
+        var *r? = NameLookup::representative(d)
+        return MemberLookup::filled_by_clang(r) && MemberLookup::unfilled(r)
+    }
+
     priv fn _not_relocatable(self, f: *LifecycleFacts, const why: string) {
         f->relocatable         = LifecycleTri::No
         f->why_not_relocatable = why.copy()
@@ -1240,12 +1260,13 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// facts_of_type for a reader that acts on the answer (file header,
     /// Asked too early). For a CONCRETE `t` every fact is definite from T
     /// on, so an open one is an ICE naming `caller` rather than a guess.
-    /// A dependent type, and a record inside a generic owner (a non-generic
-    /// ADT nested in a generic class), are open legitimately and come back
-    /// as they are.
+    /// A dependent type, a record inside a generic owner (a non-generic
+    /// ADT nested in a generic class), and a type holding an imported
+    /// instance clang never filled (LifecycleFacts::unfilled_import) are
+    /// open legitimately and come back as they are.
     pub fn facts_of_type_concrete(self, t: *Type?, const caller: string) -> LifecycleFacts {
         var f = self.facts_of_type(t)
-        if !lifecycle_open(&f) {
+        if !lifecycle_open(&f) || f.unfilled_import {
             return f
         }
 
@@ -1308,7 +1329,8 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             f->why_not_relocatable = f"{what} is not relocatable"
         }
 
-        f->relocatable = rl
+        f->relocatable     = rl
+        f->unfilled_import = f->unfilled_import || c->unfilled_import
         if f->deprecated_copy == &null && c->deprecated_copy != &null {
             f->deprecated_copy     = c->deprecated_copy
             f->deprecated_copy_via = what.copy()
@@ -1637,6 +1659,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 // private one stops them.
                 var *blay? = decl_layout(bd)
                 var bc     = bf->copy()
+                bc.unfilled_import = bc.unfilled_import || self._unfilled_import(bd)
                 if blay != &null && blay->known {
                     self._protected_reachable(&bc, unwrap!(blay))
                 }
