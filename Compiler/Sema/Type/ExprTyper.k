@@ -2181,8 +2181,11 @@ pub class ExprTyper
     /// value of type `target` takes, a generic one's arguments deduced from
     /// it (`iargs`, empty for a non-generic member). A raw `unsafe fn`
     /// target (a C or C++ parameter) takes a member of exactly its type; a
-    /// `fn` value takes one whose pointer converts to it. Returns the
-    /// member's raw function pointer type, the type a named function has.
+    /// `fn` value takes one whose pointer converts to it. A Kairo set is
+    /// picked from at either target, a C or C++ one only at a raw one.
+    /// [over.over]/5: a non-generic match beats every generic one; two
+    /// matches of one kind are ambiguous (null). Returns the member's raw
+    /// function pointer type, the type a named function has.
     priv fn _callable_for_target(self,
                                  e:            *Expr,
                                  target:       *Type?,
@@ -2204,21 +2207,22 @@ pub class ExprTyper
 
         var *cands        = &it->second->callable_cands
         var found: *Type? = null
+        // set once `found` is a non-generic member: generic ones lose to it
+        var plain = false
         for var i: usize = 0; i < cands->size(); ++i {
             var *f? = dyn_cast<FunctionDecl>((*cands)[i])
             if f == &null || f->is_method() {
                 return &null
             }
 
-            // A C or C++ set is a raw pointer parameter's to pick from
-            // ([over.over]). A Kairo callable is a value only as a generic
-            // function's instance: a Kairo overload set stays SC094E.
-            if decl_is_imported(f) {
-                if !raw {
-                    return &null
-                }
-            } else if cands->size() != 1 || f->generic_params.size() == 0 {
+            // a C or C++ set is only a raw pointer parameter's to pick from
+            if decl_is_imported(f) && !raw {
                 return &null
+            }
+
+            var gen = f->generic_params.size() > 0
+            if gen && plain {
+                continue
             }
 
             var *ft? = self.fn_pointer_type(unwrap!(f))
@@ -2264,10 +2268,15 @@ pub class ExprTyper
                 continue
             }
 
-            if found != &null && NameLookup::representative(pick) != NameLookup::representative(f) {
-                return &null
+            // a non-generic match drops the generic one found before it
+            if found != &null && (gen || plain) {
+                var *had? = NameLookup::representative(pick)
+                if had != NameLookup::representative(f) {
+                    return &null
+                }
             }
 
+            plain = !gen
             pick  = f
             found = ft
             iargs.clear()

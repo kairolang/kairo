@@ -3,8 +3,8 @@
 // assignment, a `return`, an argument, through a type alias of a concrete or
 // a generic fn type, and a generic parameter `f: fn(T, T) -> T` whose T the
 // other arguments deduce. Where nothing fixes T (`only_f(second)`) the call
-// has no viable candidate. A Kairo overload set stays no value against a fn
-// type, an argument included (it reached codegen unpromoted).
+// has no viable candidate. A Kairo overload set against a fn type is the
+// member that type picks: `ov` and `Sq::u2` below take their (i32, i32) one.
 
 fn <T> second(a: T, b: T) -> T { return b }
 fn ov(a: i32, b: i32) -> i32 { return a }
@@ -50,8 +50,5 @@ fn main() -> i32 { return accepted() + ret()(1, 2) + ret_alias()(1, 2) }
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK: generic_fn_target_deduce.k:40:34: error [SC094E]: 'second' is a generic function; it is a value only as one instance, with every generic argument written
-// CHECK: generic_fn_target_deduce.k:41:34: error [SC094E]: 'ov' names an overloaded function, not a value; call it
-// CHECK: generic_fn_target_deduce.k:42:18: error [SC094E]: 'ov' names an overloaded function, not a value; call it
-// CHECK: generic_fn_target_deduce.k:43:18: error [SC094E]: 'Sq::u2' names an overloaded function, not a value; call it
 // CHECK: generic_fn_target_deduce.k:44:13: error [SC063E]: no matching overload for call to 'only_f'
 // CHECK: note [I900N]: candidate not viable: could not deduce every generic parameter from the arguments; a function named as an argument deduces none, write its generic arguments

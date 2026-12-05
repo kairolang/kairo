@@ -518,18 +518,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
         )
 
         w.first(m->name.range, f"a second overload of '{name}', not the hook")
-        for var i: usize = 1; i < m->params.size(); ++i {
-            var *mp = m->params[i]
-            var *bp = pick->params[i]
-            if (!self._nm.cxx_same(unwrap!(mp->type_)->canonical, unwrap!(bp->type_)->canonical))
-                || mp->mode != bp->mode {
-                w.second(
-                    unwrap!(mp->type_)->range,
-                    f"'{self._tu.str(unwrap!(bp->type_)->canonical)}' in the base",
-                )
-            }
-        }
-
+        self._nm.mark_params(&w, m, pick, 1, "in the base")
         if self._nm.self_const(m) != self._nm.self_const(pick) {
             w.second(
                 m->params[0]->range,

@@ -44,6 +44,7 @@ import AST::DeclFacts::{
     decl_extension_of,
     decl_is_ctor_of,
     decl_is_imported,
+    decl_is_instance,
 }
 import AST::LangItems::{
     LangAttrs,
@@ -228,6 +229,10 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
             if base == &null && m->abi == AbiKind::Override {
                 self._overrides_nothing(cd, m)
                 continue
+            }
+
+            if base == &null && can_override {
+                self._near_miss_virtual(cd, m)
             }
 
             // A plain or `virtual` method that matches a base virtual
@@ -483,6 +488,71 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
 
         b.child_first(meant->range)
         b.emit()
+    }
+
+    /// SC278W: `m`, written without `override`, has the name and parameter
+    /// count of a base virtual it does not override, and their parameters
+    /// differ only in pointer nullability or `const` (ParamNearMiss): a
+    /// second overload, so a call through the base still runs the base's
+    /// method. Skipped when another method of `cd` overrides that virtual
+    /// (a deliberate overload beside the override), and for an imported
+    /// virtual, as SC278W skips an imported hook.
+    priv fn _near_miss_virtual(self, cd: *ClassDecl, m: *FunctionDecl) {
+        if m->is_operator
+            || m->generic_params.size() > 0
+            || decl_is_instance(m)
+            || self._nm.dependent_sig(m, 1) {
+            return
+        }
+
+        var bt:     *Type? = null
+        var open           = false
+        var *meant?        = overridden_at(&self._tu, cd, m, &bt, true, &open)
+        if meant == &null {
+            return
+        }
+
+        var *b = unwrap!(meant)
+        if decl_is_imported(b) || self._nm.dependent_sig(b, 1) || (!self._nm.qual_only(m, b, 1)) {
+            return
+        }
+
+        for var i: usize = 0; i < cd->methods.size(); ++i {
+            var *o = cd->methods[i]
+            if o != &null && o != m && panic_overridden(&self._tu, cd, o) == b {
+                return
+            }
+        }
+
+        var nm = self._tu.decl_name(m)
+        var cn = self._tu.decl_name(cd)
+        var *bo? = if (b->semantic_dc != &null) => (unwrap!(b->semantic_dc)->owner_decl())
+                         else => &null
+        var bn = self._tu.decl_name(bo)
+
+        var w = self.sc->diag->report(
+            DiagID::SC278W,
+            m->name.range.start,
+            f"'{cn}::{nm}' does not override the virtual '{bn}::{nm}': the parameter types differ in pointer nullability or 'const', so a call through '{bn}' still runs '{bn}::{nm}'",
+        )
+
+        w.first(m->name.range, f"a second overload of '{nm}', not an override")
+        self._nm.mark_params(&w, m, b, 1, "in the base")
+        self._nm.fix_params(
+            &w,
+            m,
+            b,
+            1,
+            "take the base method's parameter type",
+        )
+
+        w.note(
+            DiagCode(DiagID::SC278N),
+            b->name.range.start,
+            "the virtual method; to override it, take exactly its parameters",
+        )->child_first(b->name.range)
+
+        w.emit()
     }
 
     /// `override` with no virtual of that name and parameter count in any

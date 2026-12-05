@@ -5799,21 +5799,24 @@ group = "literals"
     explain = "Points at the first segment's suffix."
 
 [SC278]
-brief = "a derived method does not replace the CRTP hook its base calls through dyn()"
+brief = "a derived method does not replace the base method it is named after"
 group = "lint"
 
     [SC278.W]
     explain = """
-    # a derived method does not replace the CRTP hook its base calls
+    # a derived method does not replace the base method it is named after
 
-    A generic base calls the class that derives it through a method like
+    Methods with different parameters merge into one overload set
+    (classes-inheritance.mdx). A derived method with a base method's name
+    and number of parameters but other parameter types is a second
+    overload, not a replacement: a call that reaches the base's method
+    keeps running it. Nothing fails; the derived method just never runs
+    from there. Two shapes are warned.
+
+    A hook a generic base calls through a method like
     `fn dyn(self) -> unsafe *D { return &self as *D }` (generics.mdx,
     "Mixins"): `self.dyn()->hook(x)` is meant to run the derived class's
-    `hook`. A derived method with the hook's name and number of parameters
-    but other parameter types does not replace it: methods with different
-    parameters merge into one overload set (classes-inheritance.mdx), and
-    the base's call keeps choosing the base's own `hook`. Nothing fails;
-    the derived method just never runs from there.
+    `hook`.
 
     ```kairo
     class <D: type> Visitor {
@@ -5826,8 +5829,8 @@ group = "lint"
     }
     ```
 
-    The warning needs all of: a base method with no parameter but `self`
-    that returns a pointer to one of its class's type parameters (the dyn
+    This needs all of: a base method with no parameter but `self` that
+    returns a pointer to one of its class's type parameters (the dyn
     method); a call through it of the hook's name with the same number of
     arguments, in the class or any base; and a base method of that name and
     arity, none of which takes this method's parameter types (compared
@@ -5835,16 +5838,34 @@ group = "lint"
     `*T?` is not), modes and `self` constness. A base parameter that
     depends on a type parameter is not compared.
 
+    A `virtual` method of a base, when the derived method does not say
+    `override` and its parameter types differ from the virtual's only in
+    pointer nullability or `const` of the same pointee. A call through a
+    pointer to the base runs the base's method.
+
+    ```kairo
+    class Observer { virtual fn on_checked(self, c: *Ctx) { } }
+    class Worker derives Observer {
+        fn on_checked(self, c: *Ctx?) { }   // warned: o->on_checked(c) runs Observer's
+    }
+    ```
+
+    Here only a nullability or `const` difference is warned: a method that
+    takes unrelated types is an ordinary overload. It is not warned when
+    another method of the class overrides that virtual, or when the virtual
+    is declared in an imported C++ class. With `override` written, the same
+    pair is an error (SC150E).
+
     ## how to fix
 
-    take exactly the base hook's parameter types. When they differ only in
-    pointer safety, nullability or `const` of the same pointee, the fix-it
-    rewrites them. If a second overload is what you meant, give it another
-    name, or keep it with `@no_warn(SC278W)` on the method.
+    take exactly the base method's parameter types. When they differ only
+    in pointer safety, nullability or `const` of the same pointee, the
+    fix-it rewrites them. If a second overload is what you meant, give it
+    another name, or keep it with `@no_warn(SC278W)` on the method.
     """
 
     [SC278.N]
-    explain = "Points at the base's hook, or at a call of it through the dyn method."
+    explain = "Points at the base's hook or virtual method, or at a call of the hook through the dyn method."
 
 [SC282]
 brief = "a pointer type cannot be extended"

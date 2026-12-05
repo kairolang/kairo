@@ -150,6 +150,25 @@ pub class ParamNearMiss {
         return differs
     }
 
+    /// A secondary label on each parameter of `a` from `first` on whose C++
+    /// type or mode differs from `b`'s: `'<b's type>' <side>`.
+    pub fn mark_params(self,
+                       w:          *DiagBuilder,
+                       a:          *FunctionDecl,
+                       b:          *FunctionDecl,
+                       first:      usize,
+                       const side: string) {
+        for var i: usize = first; i < a->params.size(); ++i {
+            var *ap = a->params[i]
+            var *bp = b->params[i]
+            var *ta = unwrap!(ap->type_)
+            var *tb = unwrap!(bp->type_)
+            if (!self.cxx_same(ta->canonical, tb->canonical)) || ap->mode != bp->mode {
+                w->second(ta->range, f"'{self._tu.str(tb->canonical)}' {side}")
+            }
+        }
+    }
+
     /// A fix-it on each parameter of `a` from `first` on whose C++ type
     /// differs from `b`'s, rewriting it to `b`'s type in `a`'s spelling of
     /// the pointee. Only meaningful when qual_only(a, b, first).

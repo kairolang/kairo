@@ -65,7 +65,7 @@ fn fn_slots() -> i32 {
     return take_fn(get_n) + p()
 }
 
-// An overload set is no value even here, but `two()` is no `fn` either.
+// The fn type picks `two()` from the set: nothing to call, nothing to report.
 fn fn_slot_overload() -> i32 {
     var q: fn () -> i32 = two
     return 0
@@ -84,7 +84,6 @@ fn fn_slot_overload() -> i32 {
 // DIAG-DAG: {{.*}}uncalled_fn_positions.k:48:18: error [SC094E]: 's.len' is a function, not a value here; call it
 // DIAG-DAG: {{.*}}uncalled_fn_positions.k:53:18: error [SC001E]: 'dflt' is a function; did you mean to call it?
 // DIAG-DAG: {{.*}}uncalled_fn_positions.k:58:18: error [SC094E]: 'two' names an overloaded function, not a value; call it
-// DIAG-DAG: {{.*}}uncalled_fn_positions.k:70:27: error [SC094E]: 'two' names an overloaded function, not a value; call it
 // FIX-DAG: fix-it:{{.*}}:{23:23-23:23}:"()"
 // FIX-DAG: fix-it:{{.*}}:{27:23-27:23}:"()"
 // FIX-DAG: fix-it:{{.*}}:{32:17-32:17}:"()"

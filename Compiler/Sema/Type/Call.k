@@ -180,7 +180,10 @@ import Sema::SemaContext::SemaContext
 import Sema::Type::ArgumentDeduction::Deduction
 import Sema::Type::BindingWriteScan::BindingWriteScan
 import Sema::Type::Conversion::ImplicitRank
-import Sema::Type::GenericArrayCopy::GenericArrayCopyScan
+import Sema::Type::GenericBodyUse::{
+    BodyUse,
+    GenericBodyUseScan,
+}
 import Sema::Type::Member::{
     ChainInfo,
     SUB_RECV,
@@ -836,7 +839,8 @@ pub class <T: type> CallTyping {
     /// commit `&` markers, and re-check every argument against the
     /// substituted parameter type.
     fn finish_call_args(self, f: *FunctionDecl, args: *[ArgInfo], r: *OvlResult) {
-        self._array_copied_in_body(f, args, r)
+        self._misused_in_body(f, args, r, BodyUse::CopiesArray)
+        self._misused_in_body(f, args, r, BodyUse::WritesConst)
         var params: [*ParamDecl]
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
@@ -1181,13 +1185,20 @@ pub class <T: type> CallTyping {
         }
     }
 
-    /// A call that binds a type parameter of `f` to a fixed array, where
-    /// `f`'s body copies a value of that parameter or returns one:
-    /// the body was typed once, over T, and only this instance copies an
-    /// array, which is not copyable (SC083E, as for a concrete one). Said at
-    /// the argument T is deduced from (else the first), naming the generic,
-    /// the parameter and the array, with a note at the copy.
-    priv fn _array_copied_in_body(self, f: *FunctionDecl?, args: *[ArgInfo], r: *OvlResult) {
+    /// A call that binds a type parameter of `f` to a type some use in
+    /// `f`'s body cannot take: the body was typed once, over T, and only
+    /// this instance fails. BodyUse::CopiesArray: a fixed array, which the
+    /// body copies or returns by value, and an array is not copyable
+    /// (SC083E, as for a concrete one). BodyUse::WritesConst: a const
+    /// type, which the body writes (SC071E, as for a concrete const
+    /// place). Said at the argument T is deduced from (else the first),
+    /// naming the generic, the parameter and the bound type, with a note
+    /// at the use.
+    priv fn _misused_in_body(self,
+                             f:    *FunctionDecl?,
+                             args: *[ArgInfo],
+                             r:    *OvlResult,
+                             use:  BodyUse) {
         if f == &null || r->ded.bindings.size() == 0 || args->size() == 0 {
             return
         }
@@ -1196,34 +1207,57 @@ pub class <T: type> CallTyping {
             return
         }
 
-        // Only a call that binds some parameter to an array is scanned.
-        var any_array = false
+        var views: [*Decl]
+        var slice_d: *Decl? = NameLookup::representative(
+            self.dyn()->sc->well_known->get(WellKnownType::Slice),
+        )
+
+        if slice_d != &null {
+            views.push(slice_d)
+        }
+
+        var vec_d: *Decl? = NameLookup::representative(
+            self.dyn()->sc->well_known->get(WellKnownType::Vector),
+        )
+
+        if vec_d != &null {
+            views.push(vec_d)
+        }
+
+        var scan: GenericBodyUseScan = GenericBodyUseScan(
+            r->ded.bindings,
+            use,
+            views,
+        )
+
+        // Only a call that binds some parameter to such a type is scanned.
+        var any = false
         for var i: usize = 0; i < r->ded.bindings.size(); ++i {
-            var *bt? = r->ded.bindings[i].ty
-            if bt != &null && isa_and_present<FixedArrayType>(canon_unqual(bt)) {
-                any_array = true
+            if scan.binds(&r->ded.bindings[i]) {
+                any = true
                 break
             }
         }
 
-        if !any_array {
+        if !any {
             return
         }
 
-        var scan: GenericArrayCopyScan = GenericArrayCopyScan(r->ded.bindings)
         var site:     *Expr? = null
-        var copied           = ""
+        var what             = ""
         var by_return        = false
-        if f->return_type != &null && scan.array_param(f->return_type) {
-            copied    = "it returns"
+        if use == BodyUse::CopiesArray
+            && f->return_type != &null
+            && scan.bound_param(f->return_type) {
+            what      = "it returns"
             by_return = true
         } else if f->body_kind == FnBodyKind::Block && f->body_block != &null {
             scan.dispatch_stmt(f->body_block)
-            site   = scan.site
-            copied = scan.copied.copy()
+            site = scan.site
+            what = scan.what.copy()
         }
 
-        if scan.array == &null || copied.size() == 0 {
+        if scan.bound == &null || what.size() == 0 {
             return
         }
 
@@ -1231,26 +1265,41 @@ pub class <T: type> CallTyping {
             return
         }
 
-        // The argument T is deduced from: the first whose parameter is T.
-        var at: *Expr? = (*args)[0].expr
-        for var i: usize = 0; i < args->size() && i < r->arg_to_param.size(); ++i {
-            var pi = r->arg_to_param[i]
-            if pi == ARG_PACK_TAIL || pi == ARG_C_VARARG {
-                continue
-            }
+        // The argument T is deduced from: the first whose parameter is T,
+        // else the first whose parameter names T (`*T`, `[T;]`).
+        var at:   *Expr? = (*args)[0].expr
+        var found        = false
+        for var pass = 0; pass < 2 && !found; ++pass {
+            for var i: usize = 0; i < args->size() && i < r->arg_to_param.size(); ++i {
+                var pi = r->arg_to_param[i]
+                if pi == ARG_PACK_TAIL || pi == ARG_C_VARARG {
+                    continue
+                }
 
-            var k = pi
-            if f->params.size() > 0
-                && f->params[0] != &null
-                && f->params[0]->is_self
-                && r->receiver_bound {
-                k += 1
-            }
+                var k = pi
+                if f->params.size() > 0
+                    && f->params[0] != &null
+                    && f->params[0]->is_self
+                    && r->receiver_bound {
+                    k += 1
+                }
 
-            if k < f->params.size() && f->params[k] != &null && f->params[k]->type_ != &null {
-                var probe = GenericArrayCopyScan(r->ded.bindings)
-                if probe.array_param(f->params[k]->type_) && probe.param == scan.param {
-                    at = (*args)[i].expr
+                if k >= f->params.size() || f->params[k] == &null || f->params[k]->type_ == &null {
+                    continue
+                }
+
+                var *pt? = f->params[k]->type_
+                var hit  = false
+                if pass == 0 {
+                    var probe = GenericBodyUseScan(r->ded.bindings, use, views)
+                    hit = probe.bound_param(pt) && probe.param == scan.param
+                } else {
+                    hit = scan.mentions(pt, scan.param)
+                }
+
+                if hit {
+                    at    = (*args)[i].expr
+                    found = true
                     break
                 }
             }
@@ -1266,16 +1315,18 @@ pub class <T: type> CallTyping {
                         unwrap!(gp_param->param_name)->name,
                     ))
                     else => "T"
-        var arr = self.dyn()->tu.str(scan.array)
-        var b = self.dyn()->sc->diag->report(
-            DiagID::SC083E,
-            at->range.start,
-            f"'{fname}' copies a '{tname}', which is '{arr}' here, and an array is not copyable; pass a slice, or a pointer to the array",
-        )
+        var bound = self.dyn()->tu.str(scan.bound)
+        var code  = DiagID::SC071E
+        var msg = f"'{fname}' writes a '{tname}', which is '{bound}' here, and a const value cannot be written; pass a mutable argument"
+        if use == BodyUse::CopiesArray {
+            code = DiagID::SC083E
+            msg = f"'{fname}' copies a '{tname}', which is '{bound}' here, and an array is not copyable; pass a slice, or a pointer to the array"
+        }
 
+        var b = self.dyn()->sc->diag->report(code, at->range.start, msg)
         b.first(at->range)
         if site != &null {
-            b.note(site->range.start, f"{copied} a '{tname}'")->child_first(
+            b.note(site->range.start, f"{what} a '{tname}'")->child_first(
                 site->range,
             )
         } else if f->return_type != &null {

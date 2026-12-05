@@ -3101,6 +3101,7 @@ sema/check/conformance_record.k	iface.conformance	generics.instantiation
 sema/check/const_assign.k	sema.const	-
 sema/check/const_assign_accept.k	sema.const	stmt.bindings
 sema/check/const_container_field_subscript_write.k	sema.const	ops.subscript
+sema/check/const_deduced_write_through_t.k	sema.const	generics.instantiation,lib.slice,ptr.kinds
 sema/check/const_field_record_assign.k	sema.const	life.init
 sema/check/const_fn_errors.k	purity	sema.const
 sema/check/const_fn_reads_array_static.k	purity	params.passing,arrays
@@ -3420,6 +3421,7 @@ sema/check/variadic_enum_errors.k	packs	enum.adt,match.patterns
 sema/check/virtual_dtor.k	class.virtual	life.destruction,life.special-members
 sema/check/virtual_interface_call_forms.k	sema.unsupported	iface.witnesses,class.virtual
 sema/check/virtual_interface_call_gate.k	sema.unsupported	iface.witnesses
+sema/check/virtual_near_miss_warn.k	class.virtual	class.crtp,callconv,ptr.kinds
 sema/check/visibility_file.k	resolve.visibility	mod.import-forms
 sema/check/visibility_module.k	resolve.visibility	mod.paths
 sema/check/where_generic_errors.k	where	generics.specialization,expr.overloads
@@ -4722,3 +4724,5 @@ sema/check/const_pointer_binder_reseat.k	iter.for-loops	sema.const,generators
 sema/types/partial_spec_twins.k	generics.specialization	resolve.redecl,ptr.kinds,cxx.types
 codegen/witness/eq_from_spaceship_run.k	iface.witnesses	ops.overloading,iface.conformance,extend
 sema/check/eq_from_spaceship_reject.k	iface.conformance	ops.overloading
+sema/expr_typer/overload_set_target_pick.k	expr.overloads	expr.calls,generics.instantiation,cxx.calls
+codegen/functions/overload_set_as_value_run.k	expr.overloads	expr.calls,closures,cg.core
