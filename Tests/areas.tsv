@@ -567,6 +567,7 @@ cli/driver/incremental_builtin_key_import.k	drv.caches	generics.instantiation
 cli/driver/incremental_cpu.k	drv.caches	cg.target-cpu
 cli/driver/incremental_cycle_purity.k	purity	drv.caches
 cli/driver/incremental_ffi_c_system_header.k	drv.caches	cxx.headers
+cli/driver/incremental_header_edit.k	drv.caches	cg.pch,cxx.headers,incr.sema
 cli/driver/incremental_header_roots_moved.k	drv.caches	cxx.headers
 cli/driver/incremental_iface_pch_failed.k	cg.pch	drv.caches
 cli/driver/incremental_iface_pch_relocatable.k	cg.pch	layout.relocatable
@@ -3200,6 +3201,8 @@ sema/check/forwarded_bounds.k	iface.conformance	generics.unbounded,resolve.membe
 sema/check/forwarded_pack_overloads.k	iface.conformance	generics.unbounded,expr.overloads,packs,diag.rendering,resolve.members
 sema/check/fstring_address_spec_diag.k	fmt.fstrings	diag.rendering
 sema/check/fstring_cxx_string_to_cstr_param.k	expr.overloads	cxx.calls,fmt.fstrings,strings.literals
+sema/check/fstring_instance_const_conv.k	fmt.fstrings	generics.instantiation,generics.unbounded,sema.const,extend,conv.user
+sema/check/fstring_instance_no_formatter.k	fmt.fstrings	generics.instantiation,generics.unbounded,arrays,null.narrowing
 sema/check/fwd_decl_by_value.k	types.cycles	layout.records,resolve.types
 sema/check/fwd_decl_fixit_per_edge.k	types.cycles	class.virtual,diag.rendering
 sema/check/generator_escape.k	generators	iter.for-loops,life.destruction
@@ -4493,6 +4496,7 @@ sema/types/partial_spec_qualified_members.k	resolve.members	generics.specializat
 sema/types/partial_spec_requires.k	generics.specialization	requires,generics.instantiation
 sema/types/partial_spec_select.k	generics.specialization	generics.instantiation,resolve.members
 sema/types/partial_spec_undeducible.k	generics.specialization	-
+sema/types/partial_spec_undeducible_shapes.k	generics.specialization	packs,eval.constants
 sema/types/pointer_cv_overload.k	expr.overloads	class.virtual,sema.const
 sema/types/pointer_shorthand.k	ptr.kinds	stmt.bindings,diag.rendering
 sema/types/pointer_shorthand_nullable_raw.k	stmt.bindings	ptr.kinds,null.operators
@@ -4654,3 +4658,4 @@ unit/arena_cleanups.k	compiler.base	tooling.api
 unit/arena_heap_owners.k	compiler.base	tooling.api,ast.core
 parser/expr/match_pointer_binder_refused.k	parse.expr.control	match.patterns
 sema/ffi/subst_cv_on_reference.k	cxx.templates	cxx.calls,expr.overloads
+sema/expr_typer/float_remainder_reject.k	ops.builtin	iface.conformance,ops.semantics

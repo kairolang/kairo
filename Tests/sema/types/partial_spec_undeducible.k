@@ -4,22 +4,13 @@
 // deducible"), and Kairo's generics follow C++ here (OVERLOAD.md: the
 // behaviour is 1:1), so it is an error at the declaration -- not a
 // specialization that silently never applies.
-//
-// XFAIL: *
-// Waits on reporting a partial specialization whose pattern never names one of
-// its parameters, which is silently inert.
-// Today it is accepted without a word and every instance takes
-// the primary (InstantiationRegistry::_matches never selects it). Passes
-// once TypeResolve::_register_type_spec reports it. The code is not decided;
-// the check asks for an error at the declaration. When it XPASSes, delete
-// the XFAIL and pin the code and message.
 
 pub class <T> Store {
     pub fn kind(const self) -> i32 = 0
 }
 
 pub class <P, U> Store<*P> {
-// CHECK: partial_spec_undeducible.k:[[@LINE-1]]:{{[0-9]+}}: error [{{[A-Z]+[0-9]+}}E]:
+// CHECK: partial_spec_undeducible.k:[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: partial specialization of 'Store' never names its generic parameter 'U' in its pattern, so 'U' cannot be deduced
     pub fn kind(const self) -> i32 = 1
 }
 

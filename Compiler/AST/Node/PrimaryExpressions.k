@@ -1060,7 +1060,12 @@ pub struct FormatHole {
     pub var put:     *Decl? ///< FmtBuf::put_<kind>, bound by X.
     pub var conv:    *Decl? ///< the `repr` / `op as -> string` applied first, or null.
     pub var cast_to: *Type? ///< a cast applied to the value first (usize for Ptr, the underlying int for a plain enum), or null.
-    pub var by_addr: bool       = false ///< Ptr with no pointer: the value's ADDRESS is printed.
+    /// A deferred hole's value type as X classified it, qualifiers kept:
+    /// ExtentInstanceCheck substitutes it at each instance and applies the
+    /// concrete rule (FormatRule). Null for a member result X could not
+    /// type, which only C++ formats.
+    pub var dep:     *Type? = null
+    pub var by_addr: bool   = false ///< Ptr with no pointer: the value's ADDRESS is printed.
     /// `put` is the VALUE's method, called `v.put(&buf, spec)`: f256 / f512,
     /// whose classes format themselves (F256::fmt_put_), so FmtBuf never
     /// names them.

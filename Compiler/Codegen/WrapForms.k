@@ -272,9 +272,7 @@ pub class WrapForms {
             return num
         }
 
-        if k == TokenKind::OpPercent
-            || k == TokenKind::OpLessLess
-            || k == TokenKind::OpGreaterGreater {
+        if OperatorFacts::integer_only(k) {
             return ints
         }
 

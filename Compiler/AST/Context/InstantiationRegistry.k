@@ -410,16 +410,19 @@ pub enum AdtShape derives u8 {
     NicheFilled,
 }
 
-/// A list literal in a generic body that is a fixed array whose extent
-/// is a value parameter's (`var a: [i32; N] = [1, 2, 3]`): its length is
-/// known only at an instance. Recorded by ArrayIndexCheck where the body
-/// is typed, read at each instance (ExtentInstanceCheck), which may be in
-/// a later TU, after the body was lowered.
+/// A site in a generic body judged only at an instance: a list literal
+/// that is a fixed array whose extent is a value parameter's (`var a:
+/// [i32; N] = [1, 2, 3]`), whose length is checked once N is known, or
+/// (`hole`) a deferred f-string hole (FormatHole::dep), whose formatter is
+/// chosen once its type is. Recorded by ArrayIndexCheck where the body is
+/// typed, read at each instance (ExtentInstanceCheck), which may be in a
+/// later TU, after the body was lowered.
 pub class ExtentLiteral {
     pub var owner: *Decl?      = null ///< representative of the generic whose instances bind the extent.
-    pub var type_: *Type?      = null ///< the literal's canonical type at the pattern.
-    pub var count: usize       = 0
+    pub var type_: *Type?      = null ///< the literal's canonical type at the pattern; a hole's value type, qualifiers kept.
+    pub var count: usize       = 0 ///< the literal's elements; 0 for a hole.
     pub var at:    SourceRange
+    pub var hole:  bool        = false
 
     pub fn ExtentLiteral(self) { }
 }
@@ -1417,6 +1420,36 @@ pub class InstantiationRegistry {
             }
 
             binds->push(m.one[i])
+        }
+
+        return true
+    }
+
+    /// The generic parameters of partial `spec` its pattern `pats` (canonical,
+    /// in order) never binds, by index into `out`. The pattern is matched
+    /// against itself, so every parameter it names where _match reads binds
+    /// to itself; one left unbound binds against no argument list, and
+    /// _matches never selects the partial. False, `out` untouched, when the
+    /// matcher cannot take the pattern apart: it says nothing then.
+    pub fn unbound_params(self, spec: *Decl, const pats: [*Type], out: *[usize]) -> bool {
+        var gps = decl_generic_params(spec)
+        var m   = PartialMatch()
+        for var i: usize = 0; i < gps.size(); ++i {
+            m.one.push(&null)
+        }
+
+        if !self._match_seq(pats, pats, spec, &m) {
+            return false
+        }
+
+        for var i: usize = 0; i < gps.size(); ++i {
+            if gps[i] == &null {
+                continue
+            }
+
+            if (gps[i]->is_pack && !m.pack_bound) || (!gps[i]->is_pack && m.one[i] == &null) {
+                out->push(i)
+            }
         }
 
         return true

@@ -7551,6 +7551,11 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return
             }
 
+            if self._undeducible_param(d, &args) {
+                d->poison()
+                return
+            }
+
             // A pattern: the registry matches it against each concrete
             // instance's args as the instance is minted. Never a
             // RecordType::decl. The representative, because its params'
@@ -7693,6 +7698,64 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         return true
+    }
+
+    /// Partial `d` has a generic parameter its pattern (`args`, canonical)
+    /// never names, directly or inside another argument: no argument list
+    /// binds it, so the registry would never select `d` and every instance
+    /// would take the primary without a word. Ill-formed at the
+    /// declaration, as C++ makes it ([temp.spec.partial.match]). One
+    /// error per such parameter.
+    priv fn _undeducible_param(self, d: *Decl, args: *[*Type]) -> bool {
+        var *rep? = NameLookup::representative(d)
+        if rep == &null {
+            return false
+        }
+
+        var unbound: [usize]
+        if !self.sc->instances->unbound_params(unwrap!(rep), *args, &unbound)
+            || unbound.size() == 0 {
+            return false
+        }
+
+        var gps   = decl_generic_params(d)
+        var sargs = decl_spec_args(d)
+        var nm    = decl_name(d, self.sc->ctx)
+        var pat   = d->range
+        if sargs.size() > 0 && sargs[0] != &null && sargs[sargs.size() - 1] != &null {
+            pat = SourceRange(
+                sargs[0]->range.start,
+                sargs[sargs.size() - 1]->range.end,
+            )
+        }
+
+        var reported = false
+        for var i: usize = 0; i < unbound.size(); ++i {
+            var ix = unbound[i]
+            if ix >= gps.size() || gps[ix] == &null {
+                continue
+            }
+
+            var *gp = gps[ix]
+            var pn  = self.sc->ctx->get_spelling(gp->name)
+            var b = self.sc->diag->report(
+                DiagID::SC001E,
+                gp->range.start,
+                f"partial specialization of '{nm}' never names its generic parameter '{pn}' in its pattern, so '{pn}' cannot be deduced",
+            )
+
+            b.first(gp->range)
+            b.note(
+                DiagCode(DiagID::SC001N),
+                pat.start,
+                f"the pattern binds no argument to '{pn}'; this partial specialization would never be selected",
+            )->child_first(pat)
+
+            b.emit()
+            reported = true
+        }
+
+        return reported
     }
 
     /// Whether partial `d`'s pack expansions are ones the registry binds a

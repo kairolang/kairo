@@ -1047,7 +1047,7 @@ pub class OverloadResolution {
             var c = Candidate()
             c.f = f
             c.reject()
-            c.reason = f"'{self._callee_name(f)}' is not const; it cannot be called on a const object"
+            c.reason       = self.not_const_reason(f)
             c.const_reject = true
             cs.push(c)
         }
@@ -1058,6 +1058,11 @@ pub class OverloadResolution {
 
         self._report_no_viable(&cs, at, name)
         return true
+    }
+
+    /// Why a method whose `self` is not const cannot take a const receiver.
+    fn not_const_reason(self, f: *FunctionDecl) -> string {
+        return f"'{self._callee_name(f)}' is not const; it cannot be called on a const object"
     }
 
     /// The name a candidate's diagnostics spell: an operator's symbol
@@ -3238,7 +3243,7 @@ pub class OverloadResolution {
         var oq = canon_quals(receiver)
         if (oq & ~sq) != 0 {
             c->reject()
-            c->reason = f"'{self._callee_name(unwrap!(c->f))}' is not const; it cannot be called on a const object"
+            c->reason = self.not_const_reason(unwrap!(c->f))
             c->const_reject = true
             return
         }

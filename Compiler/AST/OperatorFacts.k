@@ -1093,6 +1093,16 @@ pub class OperatorFacts {
         return r != &null && r->returns_bool
     }
 
+    /// `%`, `<<` and `>>`: built in on integers only, never on a float (a
+    /// float has no native remainder, and the backend has none to fall back
+    /// on). Typing, the builtin operator grant and the witness gate all ask
+    /// here, so a float meets none of them anywhere.
+    pub static fn integer_only(k: TokenKind) -> bool {
+        return k == TokenKind::OpPercent
+            || k == TokenKind::OpLessLess
+            || k == TokenKind::OpGreaterGreater
+    }
+
     /// The C++ spelling of operator token kind `k`: a keyword form's is
     /// its symbol (`and` is `&&`, `xor_eq` is `^=`). "" for a kind with no
     /// row and for an operator C++ does not spell (`as`, `await`).

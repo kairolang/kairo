@@ -40,6 +40,11 @@
 ///     counts it at every live instance, with TypeUtil::list_extent_error,
 ///     the check ExprTyper makes against a known extent.
 ///
+///     A deferred f-string hole is judged at an instance the same way: this
+///     pass records it beside the literals, and ExtentInstanceCheck applies
+///     the concrete hole's rule (FormatRule) to its type at each instance
+///     (SC081E, SC063E).
+///
 ///   Phase: CHECK (after ExprTyper and CtorInitCheck); ExtentInstanceCheck
 ///   in the late checks.
 ///
@@ -65,6 +70,7 @@ import AST::DeclFacts::{
     is_global_storage,
 }
 import AST::Kind::ExprKind::ExprKind
+import AST::LangItems::FormatKind
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -95,7 +101,11 @@ import AST::Node::Expressions::{
     SubscriptExpr,
     UnaryOperatorExpr,
 }
-import AST::Node::PrimaryExpressions::NamedIdentExpr
+import AST::Node::PrimaryExpressions::{
+    FormatHole,
+    NamedIdentExpr,
+    StringLiteralExpr,
+}
 import AST::Node::Statements::{
     IterKind,
     RangedForStmt,
@@ -110,9 +120,13 @@ import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::ConstEval::ConstEval
 import Sema::Check::EffectPropagation::panic_dep_args
 import Sema::Check::Move::Scans::BinderWriteScan
+import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::ArgumentDeduction::Deduction
+import Sema::Type::Conversion::Conversion
+import Sema::Type::FormatRule::FormatRule
+import Sema::Type::OverloadResolution::OverloadResolution
 import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
 
@@ -536,6 +550,38 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         return &null
     }
 
+    /// A deferred f-string hole (FormatHole::dep): its formatter is the
+    /// instance's, so it is recorded for ExtentInstanceCheck. An untyped
+    /// one has no type to substitute and is left to C++.
+    fn visit_string_literal_expr(self, n: *StringLiteralExpr) -> bool {
+        if !n->is_format()
+            || self.sc->instances == &null
+            || n->fmt_holes.size() != n->parts.size() {
+            return true
+        }
+
+        for var i: usize = 0; i < n->fmt_holes.size(); ++i {
+            var *h = n->fmt_holes.get(i)
+            if !h->deferred || h->dep == &null {
+                continue
+            }
+
+            var *o? = self._generic_owner()
+            if o == &null {
+                return true
+            }
+
+            var x = ExtentLiteral()
+            x.owner = o
+            x.type_ = h->dep
+            x.at    = n->parts[i]->range
+            x.hole  = true
+            self.sc->instances->add_extent_literal(x)
+        }
+
+        return true
+    }
+
     /// `[1, 2, 3]` as `[i32; N]`: ExprTyper could not count it against N,
     /// so it is recorded for ExtentInstanceCheck.
     fn visit_list_literal_expr(self, n: *ListLiteralExpr) -> bool {
@@ -568,6 +614,19 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     }
 }
 
+/// A deferred hole with no formatter at one instance: its value's type
+/// there, SC081E's text, or for a const value whose conversion takes a
+/// mutable `self` that conversion and why it cannot be called.
+class HoleFault {
+    var lit:    *ExtentLiteral? = null
+    var x:      *Type?          = null
+    var why:    string          = ""
+    var conv:   *Decl?          = null
+    var reason: string          = ""
+
+    fn HoleFault(self) { }
+}
+
 /// SC079E at each live instance: a list literal ArrayIndexCheck recorded
 /// (`[i32; N] = [1, 2, 3]`) whose type, at the instance's arguments, is a
 /// fixed array of known extent the literal does not fill exactly. One
@@ -575,6 +634,12 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
 /// such literal and one per instantiation hop
 /// (Compiler/Spec/Generics.md#instance-diagnostics), once per instance for
 /// the build (InstanceLatch::ExtentChecked).
+///
+/// The same walk judges a deferred f-string hole at each instance by the
+/// concrete hole's rule (FormatRule): a type with no formatter is SC081E,
+/// a const value whose `repr` / `op as` takes a mutable `self` is SC063E,
+/// one report per instance in the same shape. A type that does not
+/// substitute here is left to C++, whose put refuses it per instance.
 ///
 ///   Phase: CHECKED, after PanicEffectChecking: Conformance, which makes
 ///   this TU's instances live, has run.
@@ -600,6 +665,12 @@ pub class ExtentInstanceCheck {
         }
 
         var cc = ConformanceChecking(self.sc)
+        // The concrete hole's rule needs lookups of its own here; extensions
+        // are indexed at the first hole judged, since the index walks every TU.
+        var conv = Conversion(self.sc)
+        var ovl  = OverloadResolution(self.sc, &conv)
+        var ml   = MemberLookup(self.sc)
+        var rule = FormatRule(self.sc, &self._tu, &ml, &ovl)
 
         var all: [*InstanceEntry]
         reg->collect(&all)
@@ -640,10 +711,21 @@ pub class ExtentInstanceCheck {
             cc.bind_body(&d, e, body, pattern_args, true)
             var bad:    [*ExtentLiteral]
             var bad_at: [*FixedArrayType]
+            var holes:  [HoleFault]
             for var k: usize = 0; k < lits.size(); ++k {
                 var *lit = &all_lits[lits[k]]
                 var *x?  = d.substitute(lit->type_)
-                var *a?  = dyn_cast_if_present<FixedArrayType>(canon_unqual(x))
+                if lit->hole {
+                    ml.index_extensions()
+                    var f = HoleFault()
+                    if x != &null && self._hole_fault(&rule, &ovl, lit, unwrap!(x), &f) {
+                        holes.push(f)
+                    }
+
+                    continue
+                }
+
+                var *a? = dyn_cast_if_present<FixedArrayType>(canon_unqual(x))
                 if a == &null || a->is_incomplete || a->extent_param != &null {
                     continue
                 }
@@ -657,7 +739,98 @@ pub class ExtentInstanceCheck {
             if bad.size() > 0 {
                 self._report(&cc, e, &bad, &bad_at)
             }
+
+            if holes.size() > 0 {
+                self._report_holes(&cc, e, &holes)
+            }
         }
+    }
+
+    /// Whether the deferred hole `lit`, whose value is `x` at this
+    /// instance, has no formatter by the concrete hole's rule, the fault in
+    /// `f`. A type still dependent is C++'s to judge.
+    priv fn _hole_fault(self,
+                        rule: *FormatRule,
+                        ovl:  *OverloadResolution,
+                        lit:  *ExtentLiteral,
+                        x:    *Type,
+                        f:    *HoleFault) -> bool {
+        var *v? = self._tu.as_value(x)
+        if v == &null || unwrap!(v)->is_dependent() || unwrap!(v)->is_instantiation_dependent() {
+            return false
+        }
+
+        f->lit = lit
+        f->x   = x
+        var h = FormatHole{}
+        h.kind     = FormatKind::None
+        h.deferred = false
+        var repr: *Decl? = null
+        var conv: *Decl? = null
+        if !rule->classify(unwrap!(v), &h, &repr, &conv, &f->why) {
+            return f->why != ""
+        }
+
+        if h.deferred || h.kind != FormatKind::None {
+            return false
+        }
+
+        // a deferred hole takes no spec, so never `?`
+        var *pick? = FormatRule::ranked(repr, conv, false)
+        if pick == &null {
+            return false
+        }
+
+        // asked quietly: the report is this instance's, at its use
+        self.sc->diag->push_suppress()
+        var takes = rule->conv_takes(lit->at, x, unwrap!(pick))
+        self.sc->diag->pop_suppress()
+        if takes {
+            return false
+        }
+
+        var *fd? = dyn_cast<FunctionDecl>(unwrap!(pick))
+        if fd == &null {
+            return false
+        }
+
+        f->conv = pick
+        f->reason = ovl->not_const_reason(unwrap!(fd))
+        f->why = f"no matching overload for call to '{FormatRule::conv_name(unwrap!(pick))}'"
+        return true
+    }
+
+    /// One report per instance for its deferred holes, as _report: SC081E
+    /// for a type with no formatter, SC063E for a conversion a const value
+    /// cannot call, from the first such hole; every further one a note.
+    priv fn _report_holes(self, cc: *ConformanceChecking, e: *InstanceEntry, holes: *[HoleFault]) {
+        var inst   = cc->inst_name(e)
+        var *first = &(*holes)[0]
+        var *lit   = unwrap!(first->lit)
+        var at = if (e->use_at.start.is_valid()) => (e->use_at) else => lit->at
+        var id = if (first->conv != &null) => (DiagID::SC063E) else => DiagID::SC081E
+        var b  = self.sc->diag->report(id, at.start, first->why.copy())
+        b.first(at, f"'{inst}' is instantiated here")
+        b.note(
+            lit->at.start,
+            f"this hole is '{self._tu.str(lit->type_)}', which is '{self._tu.str(first->x)}' in '{inst}'",
+        )->child_first(lit->at)
+        if first->conv != &null {
+            var *c = unwrap!(first->conv)
+            b.note(c->range.start, f"candidate not viable: {first->reason}")->child_first(
+                c->range,
+            )
+        }
+
+        for var i: usize = 1; i < holes->size(); ++i {
+            var *f = &(*holes)[i]
+            var *l = unwrap!(f->lit)
+            var msg = if (f->conv != &null) => (f->reason.copy()) else => f->why.copy()
+            b.note(l->at.start, f"this hole too: {msg}")->child_first(l->at)
+        }
+
+        cc->chain_notes(&b, e)
+        b.emit()
     }
 
     /// One SC079E per instance, at its use: every bad literal of the body

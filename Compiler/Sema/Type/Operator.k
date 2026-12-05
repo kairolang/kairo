@@ -240,6 +240,50 @@ pub class <T: type> OperatorTyping {
         return k == TokenKind::OpLessLess || k == TokenKind::OpGreaterGreater
     }
 
+    /// `%` (or `%=`, `k` its base) with a float operand: no builtin remainder
+    /// takes a float, and accepting it here would only move the error to
+    /// the backend. SC067E at the operator, a note on the float operand.
+    /// True after reporting.
+    priv fn _refuse_float_operand(self,
+                                  n:   *Expr,
+                                  tok: Token,
+                                  k:   TokenKind,
+                                  l:   *Expr,
+                                  lt:  *Type?,
+                                  r:   *Expr,
+                                  rt:  *Type?) -> bool {
+        if !OperatorFacts::integer_only(k) {
+            return false
+        }
+
+        var l_fl = self.dyn()->tu.is_float(lt)
+        if !l_fl && !self.dyn()->tu.is_float(rt) {
+            return false
+        }
+
+        if !n->is_poisoned() {
+            var sym        = self.dyn()->sc->ctx->get_spelling(tok)
+            var fe: *Expr  = if (l_fl) => (l) else => r
+            var ft: *Type? = if (l_fl) => (lt) else => rt
+            var fts        = self.dyn()->tu.str(ft)
+            var b = self.dyn()->sc->diag->report(
+                DiagID::SC067E,
+                tok.range.start,
+                f"'{sym}' requires integer operands, not '{self.dyn()->tu.str(lt)}' and '{self.dyn()->tu.str(rt)}'",
+            )
+
+            b.first(tok.range, "no remainder is built in on a float")
+            b.note(fe->range.start, f"this operand is '{fts}'")->child_first(
+                fe->range,
+            )
+
+            b.emit()
+        }
+
+        n->poison()
+        return true
+    }
+
     /// # shift counts (SHIFT spec §1, §4)
 
     /// The count of a builtin shift on integer `lt`, checked once its
@@ -2171,6 +2215,18 @@ pub class <T: type> OperatorTyping {
                     f"arithmetic requires numeric operands, not '{self.dyn()->tu.str(lt)}' and '{self.dyn()->tu.str(rt)}'",
                 )
 
+                return &null
+            }
+
+            if self._refuse_float_operand(
+                n,
+                n->op_token,
+                k,
+                n->lhs,
+                lt,
+                n->rhs,
+                rt,
+            ) {
                 return &null
             }
 
@@ -4669,6 +4725,18 @@ pub class <T: type> OperatorTyping {
                     f"arithmetic assignment is not defined for '{self.dyn()->tu.str(lt)}' and '{self.dyn()->tu.str(rt)}'",
                 )
 
+                return &null
+            }
+
+            if self._refuse_float_operand(
+                n,
+                n->op_token,
+                base,
+                n->lhs,
+                lt,
+                n->rhs,
+                rt,
+            ) {
                 return &null
             }
 

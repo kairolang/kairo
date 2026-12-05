@@ -52,7 +52,6 @@ import AST::LangItems::{
     fmt_spec_base,
     fmt_spec_flags,
     fmt_spec_prec1,
-    format_kind_of,
     self_formatting_class,
     to_string,
     tuple_record_name,
@@ -67,7 +66,6 @@ import AST::Node::CanonicalNodes::{
     QUAL_CONST,
     builtin_info,
     canon_unqual,
-    is_c_character,
 }
 import AST::Node::Casting::{
     cast,
@@ -77,10 +75,7 @@ import AST::Node::Casting::{
     isa,
     isa_and_present,
 }
-import AST::Node::Declarations::{
-    EnumDecl,
-    FunctionDecl,
-}
+import AST::Node::Declarations::FunctionDecl
 import AST::Node::Expressions::{
     BinaryOperatorExpr,
     IfExpr,
@@ -107,13 +102,11 @@ import AST::Node::Types::{
     FixedArrayType,
     FunctionPointerType,
 }
-import AST::OperatorFacts::OperatorFacts
 import Diagnostic::Registry::DiagID
 import Lexer::Immediate::Immediate
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Sema::Foreign::MacroConst::Report::report_foreign_use
-import Sema::Resolve::NameLookup::NameLookup
 import Sema::Resolve::NameLookup::SemaLookupResult
 import Sema::SemaContext::LiteralCalls
 import Sema::Type::Conversion::{
@@ -124,6 +117,7 @@ import Sema::Type::Conversion::{
     round_literal_at,
     untyped_float_kind,
 }
+import Sema::Type::FormatRule::FormatRule
 import Sema::Type::OverloadResolution::{
     ArgInfo,
     ListShape,
@@ -134,7 +128,6 @@ import Sema::Type::OverloadResolution::{
     RANGE_HAS_BEGIN,
     RANGE_HAS_END,
 }
-import Sema::Type::Substitution::Substitution
 import Support::UTF8View::UTF8View
 import Token::Token::Token
 import Token::TokenKind::TokenKind
@@ -1830,7 +1823,7 @@ pub class <T: type> LiteralTyping {
             if t == &null {
                 // Untyped and not poisoned: a member result through a `: type`
                 // parameter. Only the instance knows what it is.
-                if !self._defer_hole(n, e, hs.spec, hs.doc, &out) {
+                if !self._defer_hole(n, e, &null, hs.spec, hs.doc, &out) {
                     ok = false
                 }
 
@@ -1861,7 +1854,7 @@ pub class <T: type> LiteralTyping {
             }
 
             if h.deferred {
-                if !self._defer_hole(n, e, hs.spec, hs.doc, &out) {
+                if !self._defer_hole(n, e, t, hs.spec, hs.doc, &out) {
                     ok = false
                 }
 
@@ -1874,20 +1867,16 @@ pub class <T: type> LiteralTyping {
             }
 
             // A record: user repr, then user `op as`, then the address form.
-            // `?` skips `op as`: it asks for the repr form or nothing.
             if h.kind == FormatKind::None {
                 var debug = (fmt_spec_flags(h.spec) & FMT_DEBUG) != 0
-                if repr != &null {
-                    h.conv = repr
+                h.conv = FormatRule::ranked(repr, conv, debug)
+                if h.conv != &null {
                     h.kind = FormatKind::String
-                } else if conv != &null && !debug {
-                    h.conv = conv
-                    h.kind = FormatKind::String
-                }
-
-                if h.conv != &null && !self._conv_takes(e, unwrap!(t), unwrap!(h.conv)) {
-                    ok = false
-                    continue
+                    var rule = self._fmt_rule()
+                    if !rule.conv_takes(e->range, unwrap!(t), unwrap!(h.conv)) {
+                        ok = false
+                        continue
+                    }
                 }
 
                 if h.conv == &null {
@@ -1966,11 +1955,14 @@ pub class <T: type> LiteralTyping {
     /// put left to the instance (FormatHole::deferred). The body is emitted
     /// once, as a C++ template, so the choice is C++'s at each instance
     /// (LowerTargets::fmt_dyn), as a duck member call is clang's, and
-    /// an instance whose value has no formatter is an error there. A spec
+    /// an instance whose value has no formatter is an error at that
+    /// instance (ExtentInstanceCheck, from `t`, the type classified here;
+    /// null for an untyped member result, which only C++ sees). A spec
     /// is parsed per kind, which this hole does not have: refused.
     priv fn _defer_hole(self,
                         n:          *StringLiteralExpr,
                         e:          *Expr,
+                        t:          *Type?,
                         spec:       SourceRange,
                         doc:        SourceRange,
                         @inout out: [FormatHole]) -> bool {
@@ -1993,13 +1985,23 @@ pub class <T: type> LiteralTyping {
         h.by_addr  = false
         h.doc      = doc
         h.deferred = true
+        h.dep      = t
         out.push(h)
         return true
     }
 
-    /// The put row for a hole's value type. A record leaves `kind` as None
-    /// with its candidates in `repr` / `conv`; the caller ranks them.
-    /// A value whose type is a generic body's comes back `deferred`.
+    /// The concrete hole's rule (FormatRule) over this typer's lookups.
+    priv fn _fmt_rule(self) -> FormatRule {
+        return FormatRule(
+            self.dyn()->sc,
+            &self.dyn()->tu,
+            &self.dyn()->ml,
+            &self.dyn()->ovl,
+        )
+    }
+
+    /// FormatRule::classify for the hole `e` of type `t`, its refusal
+    /// reported at `e`.
     priv fn _classify_hole(self,
                            e:    *Expr,
                            t:    *Type,
@@ -2011,221 +2013,17 @@ pub class <T: type> LiteralTyping {
             return false
         }
 
-        // A bounds-checked parameter formats through what its bounds grant
-        // (Compiler/Spec/Generics.md#decisions): a `repr` or `op as` requirement returning string,
-        // called through the witness like any other requirement.
-        var cg = self.dyn()->tu.checked_head(v)
-        if cg != &null {
-            self._string_conv(v, repr, conv)
-            // No bound grants a string: the instance's own type decides.
-            if *repr == &null && *conv == &null {
-                h->deferred = true
+        var why  = ""
+        var rule = self._fmt_rule()
+        if !rule.classify(unwrap!(v), h, repr, conv, &why) {
+            if why != "" {
+                self.dyn()->fail(e, DiagID::SC081E, why)
             }
-
-            return true
-        }
-
-        if v->is_dependent() {
-            h->deferred = true
-            return true
-        }
-
-        if self.dyn()->tu.nullable_inner(v) != &null {
-            self.dyn()->fail(
-                e,
-                DiagID::SC081E,
-                f"a value of type '{self.dyn()->tu.str(v)}' has no formatter yet; test it and format the inner value",
-            )
 
             return false
         }
 
-        if self.dyn()->tu.pointee(v) != &null {
-            h->kind    = FormatKind::Ptr
-            h->cast_to = self.dyn()->tu.builtin(BuiltinKind::USize)
-            return true
-        }
-
-        var bk = self.dyn()->tu.kind_of(v)
-        // C's `char` prints its code, as u8 (0..=255 on every target, signed
-        // char or not): it is a C character, and Kairo's text type is string.
-        // The other C character types likewise print their code unsigned:
-        // char8_t as u8, char16_t as u16, wchar_t as u32 (a 16-bit one
-        // zero-extends, a signed 32-bit one reads as the same bits).
-        if is_c_character(bk) {
-            var ck = BuiltinKind::U8
-            var fk = FormatKind::U8
-            if bk == BuiltinKind::CChar16 {
-                ck = BuiltinKind::U16
-                fk = FormatKind::U16
-            }
-
-            if bk == BuiltinKind::CWChar {
-                ck = BuiltinKind::U32
-                fk = FormatKind::U32
-            }
-
-            h->kind    = fk
-            h->cast_to = self.dyn()->tu.builtin(ck)
-            return true
-        }
-
-        if bk != BuiltinKind::COUNT {
-            var fk = format_kind_of(bk)
-            if fk == FormatKind::COUNT {
-                self.dyn()->fail(
-                    e,
-                    DiagID::SC081E,
-                    f"a value of type '{self.dyn()->tu.str(v)}' cannot be formatted",
-                )
-
-                return false
-            }
-
-            h->kind = fk
-            return true
-        }
-
-        if self.dyn()->tu.is_string(v) {
-            h->kind = FormatKind::String
-            return true
-        }
-
-        var d = self.dyn()->tu.record_decl(v)
-        if d == &null {
-            self.dyn()->fail(
-                e,
-                DiagID::SC081E,
-                f"a value of type '{self.dyn()->tu.str(v)}' has no formatter",
-            )
-
-            return false
-        }
-
-        var en: *EnumDecl? = dyn_cast_if_present<EnumDecl>(
-            NameLookup::representative(d),
-        )
-
-        if en != &null && !unwrap!(en)->is_adt {
-            // A plain enum prints its discriminant until the synthesized repr exists.
-            var under: *Type? = null
-            var en_u:  *Type? = en->underlying
-            if en_u != &null && unwrap!(en_u)->canonical != &null {
-                under = canon_unqual(unwrap!(en_u)->canonical)
-            }
-
-            if under == &null {
-                under = self.dyn()->tu.builtin(BuiltinKind::U32)
-            }
-
-            h->kind    = format_kind_of(self.dyn()->tu.kind_of(under))
-            h->cast_to = under
-            return h->kind != FormatKind::COUNT
-        }
-
-        self._string_conv(v, repr, conv)
-        return true // kind stays None; the caller ranks.
-    }
-
-    /// `fn repr(self) -> string` and `fn op as(self) -> string` on `v`, own
-    /// members and extensions alike, in that order of preference
-    /// (OperatorFacts::fmt_conv, which a generic hole's instance shares).
-    /// Through ExprTyper's MemberLookup, whose extension index is built once
-    /// at construction.
-    priv fn _string_conv(self, v: *Type, repr: *(*Decl?), conv: *(*Decl?)) {
-        var s: *Type? = self.dyn()->tu.string_type()
-        // A bounds-checked parameter's members are its bounds' requirements.
-        var scopes: [*Type]
-        if self.dyn()->tu.checked_head(v) != &null {
-            scopes = Substitution(self.dyn()->sc).bound_ifaces(v)
-        } else {
-            scopes.push(v)
-        }
-
-        var imm = self.dyn()->sc->imm_table()->intern_ident_copy(
-            LangMembers::repr(),
-        )
-
-        var cands: [*Decl]
-        for var k: usize = 0; k < scopes.size(); ++k {
-            self.dyn()->ml.lookup(scopes[k], DeclName::ident(imm), &cands)
-        }
-
-        for var i: usize = 0; i < cands.size(); ++i {
-            var f: *FunctionDecl? = dyn_cast<FunctionDecl>(cands[i])
-            if OperatorFacts::fmt_conv(f) != 1 || !self._returns(unwrap!(f), s) {
-                continue
-            }
-
-            *repr = cands[i]
-            break
-        }
-
-        cands.clear()
-        for var k: usize = 0; k < scopes.size(); ++k {
-            self.dyn()->ml.lookup(
-                scopes[k],
-                DeclName::op_name(TokenKind::KwAs, TokenKind::TkUnknown),
-                &cands,
-            )
-        }
-
-        for var i: usize = 0; i < cands.size(); ++i {
-            var f: *FunctionDecl? = dyn_cast<FunctionDecl>(cands[i])
-            if OperatorFacts::fmt_conv(f) != 2 || !self._returns(unwrap!(f), s) {
-                continue
-            }
-
-            *conv = cands[i]
-            break
-        }
-    }
-
-    /// Whether the conversion `f` a hole picked takes the value of type `t`:
-    /// the hole calls it as `x.repr()` would, so on a const value a method
-    /// whose `self` is not const is SC063E at the hole, noted at `f`, and the
-    /// hole never falls back to the address form. A bound's requirement is
-    /// the witness's to call.
-    priv fn _conv_takes(self, e: *Expr, t: *Type, f: *Decl) -> bool {
-        var v: *Type? = self.dyn()->tu.as_value(t)
-        if !self.dyn()->tu.const_object(t)
-            || v == &null
-            || self.dyn()->tu.checked_head(v) != &null {
-            return true
-        }
-
-        var one: [*Decl]
-        one.push(f)
-        var none: [ArgInfo]
-        var name            = LangMembers::repr()
-        var *fd?            = dyn_cast<FunctionDecl>(f)
-        if fd != &null && fd->is_operator {
-            name = "op as"
-        }
-
-        var r = OvlResult()
-        {
-            var _ctx = OvlCallScope(&self.dyn()->ovl)
-            _ctx.own_call()
-            r = self.dyn()->ovl.resolve(
-                &one,
-                &none,
-                true,
-                e->range,
-                name.copy(),
-                self.dyn()->sc->types->qualified(v, QUAL_CONST),
-            )
-        }
-
-        return r.outcome != OvlOutcome::NoViable
-    }
-
-    priv fn _returns(self, f: *FunctionDecl, t: *Type?) -> bool {
-        if f->return_type == &null || unwrap!(f->return_type)->canonical == &null {
-            return false
-        }
-
-        return canon_unqual(unwrap!(f->return_type)->canonical) == canon_unqual(t)
+        return true
     }
 
     /// A lang record's method by NAME, spelled into that record's own TU.

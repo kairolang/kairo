@@ -7354,9 +7354,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             || k == TokenKind::KwBitand
             || k == TokenKind::KwBitor
             || k == TokenKind::KwXor
-        var on_int = k == TokenKind::OpPercent
-            || k == TokenKind::OpLessLess
-            || k == TokenKind::OpGreaterGreater
+        var on_int = OperatorFacts::integer_only(k)
         if (arith && num) || (bits && (ints || flag)) || (on_int && ints) {
             return c
         }

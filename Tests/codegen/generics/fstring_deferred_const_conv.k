@@ -43,4 +43,6 @@ fn main() -> i32 {
 // REQUIRES: clang
 // RUN: rm -rf %t.d
 // RUN: { %kairo %s -o %t.exe --cache-dir %t.d 2>&1 || true; } | %FileCheck %s
-// CHECK-COUNT-3: error [CL001E]: static assertion failed due to requirement 'sizeof({{.*}}) == 0': an f-string hole in a generic body calls a repr() or op as that is not const on a const value of this instance's type
+// CHECK-NOT: CL001E
+// CHECK-COUNT-3: error [SC063E]: no matching overload for call to '{{(repr|op as)}}'
+// CHECK-NOT: CL001E
