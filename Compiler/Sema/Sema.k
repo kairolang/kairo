@@ -80,7 +80,7 @@ import Sema::Check::ForCopyLint::ForCopyLint
 import Sema::Check::GeneratorEscape::GeneratorEscapeCheck
 import Sema::Check::Init::InitCheck
 import Sema::Check::InterfaceComposition::InterfaceComposition
-import Sema::Check::Move::MoveCheck
+import Sema::Check::Move::MoveCheck::MoveCheck
 import Sema::Check::NamingFixIts::NamingFixIts
 import Sema::Check::OperatorSignature::OperatorSignatureCheck
 import Sema::Check::Pack::PackChecking

@@ -109,7 +109,7 @@ import Diagnostic::Registry::DiagID
 import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::ConstEval::ConstEval
 import Sema::Check::EffectPropagation::panic_dep_args
-import Sema::Check::Move::BinderWriteScan
+import Sema::Check::Move::Scans::BinderWriteScan
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::ArgumentDeduction::Deduction
