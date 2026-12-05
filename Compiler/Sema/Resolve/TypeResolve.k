@@ -63,6 +63,7 @@ ffi "c++" import "vector"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::ASTSupport::FrozenList
+import AST::Context::ASTContext::ASTContext
 import AST::Context::DeclContext::{
     DeclContext,
     DeclContextKind,
@@ -245,6 +246,7 @@ import Token::TokenKind::{
 pub class GenericFrame {
     pub var owner:  *Decl?                                      = null ///< the declaring decl; null for a closure.
     pub var params: FrozenList<*Declarations::GenericParamDecl>
+    pub var ctx:    *ASTContext?                                = null ///< where `params`' names live; null for this TU.
 
     fn GenericFrame(self) { }
 }
@@ -2760,7 +2762,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     continue
                 }
 
-                if self.sc->ctx->get_ident_imm(gp->name) == imm {
+                if NameLookup::imm_in(self.sc->ctx, fr->ctx, gp->name) == imm {
                     out.decl  = gp
                     out.owner = fr->owner
                     return out
@@ -6200,10 +6202,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var owner_frames: usize = 0
         if n->semantic_dc != &null && n->semantic_dc != n->lexical_dc {
             var *home? = n->semantic_dc
-            if NameLookup::names_owner_params(n) {
+            if NameLookup::sees_owner_params(n) {
                 var owners: [*Decl]
                 NameLookup::scope_owners(home, &owners)
-                owner_frames = self._push_owner_frames(&owners, false)
+                owner_frames = self._push_owner_frames(&owners, false, true)
             }
 
             if unwrap!(home)->is_type_scope() && unwrap!(home)->owner_decl() != &null {
@@ -6849,7 +6851,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             self.ltypes.clear()
         }
 
-        self._push_owner_frames(&owners, true)
+        // An out-of-line definition sees its home's Self always and its
+        // home's type parameters only as its qualifier names them, as the
+        // walk does (traverse_function_decl).
+        self._push_owner_frames(&owners, true, NameLookup::sees_owner_params(d))
 
         if d != &null {
             var own = decl_generic_params(d)
@@ -6934,13 +6939,26 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Push the generic frame of each of `owners` (innermost first, as
     /// NameLookup::scope_owners lists them), outermost first: the same
     /// values the walk's traverse_* push, from the same helpers. With
-    /// `selfs`, each type's Self too. Returns the frames pushed.
-    priv fn _push_owner_frames(self, owners: *[*Decl], selfs: bool) -> usize {
-        var n = owners->size()
+    /// `selfs`, each type's Self too; without `frames`, only that. Returns
+    /// the frames pushed.
+    priv fn _push_owner_frames(self, owners: *[*Decl], selfs: bool, frames: bool) -> usize {
+        var n             = owners->size()
+        var pushed: usize = 0
         for var i: usize = 0; i < n; ++i {
             var *o    = (*owners)[n - 1 - i]
             var *rep? = NameLookup::representative(o)
-            self._push_frame(rep, decl_generic_params(o))
+            if frames {
+                // An owner from another file (`fn <T> Box<T>::get` beside an
+                // imported Box): _lookup_generic keys its names there.
+                self._push_frame(rep, decl_generic_params(o))
+                var *oc? = NameLookup::ctx_of(o)
+                if oc != self.sc->ctx {
+                    self.frames[self.frames.size() - 1].ctx = oc
+                }
+
+                pushed += 1
+            }
+
             if selfs && !isa<Declarations::FunctionDecl>(o) {
                 var *st? = self._self_of_scope(rep)
                 if st != &null {
@@ -6949,7 +6967,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             }
         }
 
-        return n
+        return pushed
     }
 
     priv fn _leave_decl_scope(self, saved: *SavedDeclScope) {

@@ -559,6 +559,7 @@ cli/driver/include_k_fstring_twice.k	interop.include-k	fmt.fstrings
 cli/driver/include_k_interfaces.k	interop.include-k	cxx.args,cxx.types,diag.registry,diag.rendering
 cli/driver/incremental_body.k	drv.caches	incr.sema
 cli/driver/incremental_clang_warnings.k	drv.caches	incr.sema
+cli/driver/incremental_builtin_key_import.k	drv.caches	generics.instantiation
 cli/driver/incremental_cpu.k	drv.caches	cg.target-cpu
 cli/driver/incremental_cycle_purity.k	purity	drv.caches
 cli/driver/incremental_ffi_c_system_header.k	drv.caches	cxx.headers
@@ -1461,6 +1462,7 @@ codegen/functions/out_of_line_eval_other_file.k	class.out-of-line	eval.constants
 codegen/functions/out_of_line_eval_other_file_helpers.k	class.out-of-line	eval.constants,mod.import-forms,cg.plan
 codegen/functions/out_of_line_eval_same_helper_name.k	class.out-of-line	eval.constants,resolve.visibility,cg.plan
 codegen/functions/out_of_line_eval_third_file.k	class.out-of-line	eval.constants,mod.import-forms,ops.overloading,cg.plan
+codegen/functions/out_of_line_generic_member_other_file.k	class.out-of-line	generics.instantiation,mod.import-forms,cg.plan
 codegen/functions/out_of_line_inline_other_file.k	resolve.redecl	class.out-of-line,mod.import-forms
 codegen/functions/out_of_line_member_template_other_file.k	class.out-of-line	generics.instantiation,mod.import-forms,cg.plan
 codegen/functions/out_of_line_member_template_third_file.k	class.out-of-line	generics.instantiation,mod.import-forms,cg.plan
@@ -2798,6 +2800,8 @@ parser/grammar/unclosed_type_body_note.k	parse.recovery	parse.decl,diag.renderin
 parser/grammar/union_impl_requires_where.k	parse.decl	class.unions,requires,parse.recovery
 parser/grammar/union_named_function_rejected.k	parse.decl	class.unions
 parser/grammar/unwrap_intrinsic.k	parse.expr	null.operators,pp.macros,parse.expr.control
+parser/grammar/virtual_interface_range.k	parse.decl	iface.witnesses
+parser/grammar/virtual_interface_range_pub.k	parse.decl	iface.witnesses
 parser/grammar/visibility_group_member_visibility.k	parse.decl	resolve.visibility
 parser/grammar/visibility_on_statement.k	parse.decl	resolve.visibility
 parser/grammar/where_guard.k	where	parse.decl
@@ -3965,6 +3969,7 @@ sema/imports/prelude_shadowed_by_import.k	mod.prelude	mod.import-forms
 sema/imports/primitive_named_files/main.k	mod.paths	types.primitives,parse.decl
 sema/imports/priv_glob_collision/not_visible.k	resolve.visibility	mod.import-forms,resolve.names
 sema/imports/priv_glob_collision/run.k	resolve.visibility	mod.import-forms,resolve.names
+sema/imports/priv_eval_if_transitive/run.k	mod.import-forms	eval.if,resolve.visibility
 sema/imports/prot_reexport/in_module.k	mod.import-forms	resolve.visibility
 sema/imports/prot_reexport/in_module_selective.k	mod.import-forms	resolve.visibility
 sema/imports/prot_reexport/outside_chain.k	mod.import-forms	resolve.visibility,resolve.names
@@ -4411,6 +4416,8 @@ sema/types/nested_instance_errors.k	resolve.members	resolve.types,generics.insta
 sema/types/nullable_no_builtin_root.k	mod.prelude	null.operators
 sema/types/open_attr_misuse.k	attrs	enum.plain
 sema/types/open_forward_adt.k	enum.adt	attrs,enum.plain
+sema/types/out_of_line_generic_member_local_type.k	class.out-of-line	resolve.types,generics.instantiation
+sema/types/out_of_line_generic_member_scope.k	class.out-of-line	resolve.types,resolve.redecl
 sema/types/panic_set_resolution.k	resolve.types	panic.sets
 sema/types/partial_ambiguity_once/main.k	generics.specialization	generics.instantiation
 sema/types/partial_ambiguity_stop/main.k	generics.specialization	generics.instantiation,diag.rendering
@@ -4480,6 +4487,7 @@ std/move_non_movable.k	move.check	move.copy,life.special-members
 std/move_places_run.k	lib.std	move.check,life.destruction
 std/move_run.k	lib.std	life.destruction,cxx.headers
 std/move_tracking.k	move.check	lib.std,life.destruction
+unit/arena_list.k	compiler.base	tooling.api
 unit/doc_comment.k	kals.features	tooling.api,parse.comments
 unit/host_cpu.k	cg.target-cpu	tooling.api
 unit/macro_const.k	cxx.macro-const	tooling.api

@@ -1683,12 +1683,6 @@ pub class Formatter {
     /// Comment annotations are not counted; the token stream owns comments.
     priv fn _decl_start(self, d: *Decl) -> u32 {
         var a = d->range.start.raw()
-        // `virtual interface I`: the range starts at `interface`; left out,
-        // `virtual` is uncovered code on a line of its own and won't parse
-        if isa<InterfaceDecl>(d) && cast<InterfaceDecl>(d)->is_virtual {
-            a = self._lead_kw(a, TokenKind::KwVirtual)
-        }
-
         if d->has_visibility() {
             var v = d->_visibility_range.start.raw()
             if v != 0 && v < a {

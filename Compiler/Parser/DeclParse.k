@@ -502,15 +502,7 @@ pub class <T: type> DeclParse {
             } case TokenKind::KwEnum {
                 return self._parse_enum()
             } case TokenKind::KwInterface {
-                var *iface = self._parse_interface()
-                // `virtual interface`: the lead `virtual` is the interface's.
-                if lead.abi == Declarations::AbiKind::Virtual
-                    && iface != &null
-                    && isa<Declarations::InterfaceDecl>(iface) {
-                    cast<Declarations::InterfaceDecl>(iface)->is_virtual = true
-                }
-
-                return iface
+                return self._parse_interface(&lead)
             } case TokenKind::KwUnion {
                 return self._parse_record(TokenKind::KwUnion, &lead)
             } case TokenKind::KwExtend {
@@ -5051,8 +5043,8 @@ pub class <T: type> DeclParse {
     /// parses an interface declaration.
     /// Grammar:  'interface' generics? name (derives ...)? '{' sig* '}'
     /// sig := method/operator/ctor/static signature (no body)
-    priv fn _parse_interface(self) -> *Decl {
-        var start = self._cur_range()
+    priv fn _parse_interface(self, lead: *Self::LeadMods) -> *Decl {
+        var start = if (lead->any) => (lead->range) else => self._cur_range()
 
         if !self.dyn()->enter_depth() {
             return Declarations::InterfaceDecl::create_error(
@@ -5093,6 +5085,9 @@ pub class <T: type> DeclParse {
             name,
             self.dyn()->scope.current_dc(),
         )
+
+        // `virtual interface`: the lead `virtual` is the interface's.
+        id->is_virtual = lead->abi == Declarations::AbiKind::Virtual
 
         if has_generics {
             id->generic_params.from_buf(

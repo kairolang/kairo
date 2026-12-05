@@ -2365,7 +2365,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
             // `fn <T> Box<T>::get`: `T` is Box's (_check_owner_args), seen
             // as from a method written in Box.
-            if NameLookup::names_owner_params(n) {
+            if NameLookup::sees_owner_params(n) {
                 owner_frames = self._open_owner_generics(home, n->range)
             }
         } else {
@@ -2523,13 +2523,20 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         self.locals.push(LocalScope())
         self.sc->trace.open_scope(TraceScopeKind::Block, owner, at, home)
+        // `owner` is another file's for `fn <T> Box<T>::get` written beside
+        // an imported Box: its names key through its own table.
+        var *oc? = NameLookup::ctx_of(owner)
         for var i: usize = 0; i < gps.size(); ++i {
             var *gp = gps[i]
             if gp == &null {
                 continue
             }
 
-            self._declare_local(self._name_imm(gp->name), gp, gp->range)
+            self._declare_local(
+                NameLookup::imm_in(self.sc->ctx, oc, gp->name),
+                gp,
+                gp->range,
+            )
         }
 
         return true

@@ -56,6 +56,7 @@ import AST::Node::PrimaryExpressions::{
 }
 import AST::OperatorFacts::op_decl_name
 import Lexer::Immediate::ImmediateTable
+import Token::Token::Token
 
 /// One lookup's outcome: the frozen cell + where it was found.
 /// Ephemeral by law (see file header).
@@ -609,11 +610,32 @@ pub class NameLookup {
         return false
     }
 
+    /// Whether `d` sees the type parameters of the scopes around its home,
+    /// as a member written there does. Only an out-of-line definition can
+    /// fail to: `fn <T> Box<T>::get` sees Box's `T` (names_owner_params),
+    /// a plain `fn Box::get` does not, since the parameters are declared
+    /// again after `fn`. The walk and every out-of-order entry
+    /// (scope_owners, TypeResolution::_enter_scope) ask this, so a `T` in
+    /// a plain definition is R021E whatever order resolves it.
+    pub static fn sees_owner_params(d: *Decl?) -> bool {
+        var *f? = dyn_cast_if_present<FunctionDecl>(d)
+        if f == &null || !f->is_out_of_line() {
+            return true
+        }
+
+        return NameLookup::names_owner_params(f)
+    }
+
     /// The declarations owning the scopes from `home` out to the file or
     /// module, innermost first: every type, and every function a local
     /// scope sits in (Block and Lambda scopes are passed, not stopped at).
     /// These are the generic frames a declaration homed at `home` sees.
     /// True when `home` is inside a function.
+    ///
+    /// An out-of-line definition's own scope parents to the file it is
+    /// written in; one that sees its home's parameters (sees_owner_params)
+    /// goes on from its home, so a local declaration in
+    /// `fn <T> Box<T>::get` sees Box's `T` out of order as the walk does.
     pub static fn scope_owners(home: *DeclContext?, out: *[*Decl]) -> bool {
         var local = false
         var *c?   = home
@@ -633,10 +655,37 @@ pub class NameLookup {
                 local = true
             }
 
+            var *of? = if (c->is_function()) => (dyn_cast_if_present<FunctionDecl>(o)) else => &null
+            if of != &null
+                && unwrap!(of)->is_out_of_line()
+                && unwrap!(of)->semantic_dc != &null
+                && NameLookup::sees_owner_params(of) {
+                c = unwrap!(of)->semantic_dc
+                continue
+            }
+
             c = c->dc_parent
         }
 
         return local
+    }
+
+    /// The imm that `tok`, a name token of a declaration whose names live
+    /// in `there`, has in `here`'s table. Names are interned per file, so
+    /// a token from another file is keyed by its spelling (a probe, never
+    /// interned): u32::MAX when `here` never interned that name, and then
+    /// no use in `here` can spell it anyway.
+    pub static fn imm_in(here: *ASTContext, there: *ASTContext?, tok: Token) -> u32 {
+        if there == &null || there == here {
+            return here->get_ident_imm(tok)
+        }
+
+        var *tbl? = here->get_imm_table()
+        if tbl == &null {
+            return u32::MAX
+        }
+
+        return unwrap!(tbl)->find_ident(unwrap!(there)->get_spelling(tok))
     }
 
     /// The decl that REPRESENTS the entity `d` belongs to: the chain's

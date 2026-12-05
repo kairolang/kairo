@@ -18,6 +18,7 @@ ffi "c" import "stddef.h" // max_align_t
 
 import Memory::ArenaAllocator::ArenaAllocator
 import std
+import std::io
 
 /// Initial capacity of an ArenaList's chunk-descriptor table. Module scope
 /// rather than a static member: Kairo has no class-level constant.
@@ -92,8 +93,10 @@ pub class <T> ArenaList {
         var capacity: usize
     }
 
-    priv var _owned_arena: ArenaAllocator                 ///< only used when arena is internal
-    priv var _arena:       unsafe *ArenaAllocator = &null ///< non-null = external (not owned)
+    priv var _owned_arena: ArenaAllocator ///< only used when arena is internal
+    /// The arena in use: &_owned_arena when the list owns it, else a borrowed
+    /// one; null only after destroy().
+    priv var _arena:       unsafe *ArenaAllocator = &null
     priv var _chunks:      unsafe *Self::Chunk    = &null
     priv var _chunk_count: usize                  = 0
     priv var _total:       usize                  = 0
@@ -131,6 +134,33 @@ pub class <T> ArenaList {
         // and an f-string per node: ~7.5M of each on the self-host graph.
         self._owned_arena.init_lazy(arena_sz)
         self._arena = unsafe &self._owned_arena
+    }
+
+    // Move-only (the owned arena is). An owning list's _arena points into
+    // itself, so the target re-points it at its own _owned_arena or it would
+    // keep the source's: dangling once the source dies, and destroy() would
+    // skip the arena it now holds. Slabs and the chunk table live in arena
+    // blocks, not in the list, so they move as plain pointers. The source is
+    // left an empty list over the arena it had (its own, emptied, or the
+    // borrowed one): its destructor frees nothing and a push still works.
+    @move fn ArenaList(self, other: Self) {
+        var owned = other._arena == unsafe &other._owned_arena
+        self._owned_arena = std::move(other._owned_arena)
+        self._arena       = other._arena
+        if owned {
+            self._arena = unsafe &self._owned_arena
+        }
+
+        self._chunks      = other._chunks
+        self._chunk_count = other._chunk_count
+        self._total       = other._total
+        self._chunk_cap   = other._chunk_cap
+        self._slab_size   = other._slab_size
+
+        other._chunks      = &null
+        other._chunk_count = 0
+        other._total       = 0
+        other._chunk_cap   = 0
     }
 
     /// External-arena constructor does NOT own the arena.
@@ -430,4 +460,238 @@ pub class <T> ArenaList {
         self._chunk_cap   = cap
         self._chunk_count = 0
     }
+}
+
+// --- Test() ------------------------------------------------------------------
+// Moves of a list: returned from a callee, pushed into a vector that then
+// grows, assigned over a live list, and handed off through a pointer. Each
+// moved list is pushed to afterwards, and every element counts its own
+// destruction.
+
+class ArenaListChecks {
+    var failed: i32 = 0
+
+    fn that(self, ok: bool, what: string) {
+        if !ok {
+            io::println(f"ArenaList: {what}")
+            self.failed += 1
+        }
+    }
+}
+
+/// Counts its destructions into `hits`. A move leaves the source counting
+/// nothing, so `hits` is the number of elements destroyed.
+class ArenaListCounted {
+    var hits:  *i32? = null
+    var value: i32   = 0
+
+    fn ArenaListCounted(self) = default
+
+    fn ArenaListCounted(self, hits: *i32, value: i32) {
+        self.hits  = hits
+        self.value = value
+    }
+
+    @move
+    fn ArenaListCounted(self, other: Self) {
+        self.hits  = other.hits
+        self.value = other.value
+        other.hits = null
+    }
+
+    fn op finally(self) {
+        var *h? = self.hits
+        if h? {
+            *h += 1
+        }
+    }
+}
+
+fn arena_list_test_owns(l: *ArenaList<ArenaListCounted>) -> bool {
+    return l->_arena == unsafe &l->_owned_arena
+}
+
+fn arena_list_test_fill(l: *ArenaList<ArenaListCounted>, hits: *i32, from: i32, n: i32) {
+    for var i: i32 = 0; i < n; ++i {
+        l->push(ArenaListCounted(hits, from + i))
+    }
+}
+
+fn arena_list_test_sum(l: *ArenaList<ArenaListCounted>) -> i32 {
+    var sum: i32 = 0
+    for var i: usize = 0; i < l->size(); ++i {
+        sum += l->get(i)->value
+    }
+
+    return sum
+}
+
+/// Two candidates, so the returned list cannot be built in the caller's
+/// place: the return moves it.
+fn arena_list_test_make(hits: *i32, second: bool) -> ArenaList<ArenaListCounted> {
+    var a = ArenaList<ArenaListCounted>(4)
+    var b = ArenaList<ArenaListCounted>(4)
+    arena_list_test_fill(&a, hits, 0, 10)
+    arena_list_test_fill(&b, hits, 100, 10)
+    if second {
+        return b
+    }
+
+    return a
+}
+
+fn arena_list_test_returned(c: *ArenaListChecks) {
+    var hits: i32 = 0
+    {
+        var l = arena_list_test_make(&hits, true)
+        c->that(hits == 10, "the list the callee kept is destroyed there")
+        c->that(
+            arena_list_test_owns(&l),
+            "a returned owning list points at its own arena",
+        )
+
+        c->that(
+            l.size() == 10 && arena_list_test_sum(&l) == 1045,
+            "a returned list keeps its elements",
+        )
+
+        arena_list_test_fill(&l, &hits, 200, 10)
+        c->that(
+            l.size() == 20 && arena_list_test_sum(&l) == 3090,
+            "a returned list grows after the callee's frame is gone",
+        )
+
+        l.destroy()
+        c->that(hits == 30, "destroy() destroys each element once")
+        c->that(
+            l._owned_arena.head == &null,
+            "destroy() releases the arena the returned list owns",
+        )
+    }
+
+    c->that(hits == 30, "the end of scope after destroy() destroys nothing")
+}
+
+fn arena_list_test_container(c: *ArenaListChecks) {
+    var hits: i32 = 0
+    {
+        var v: [ArenaList<ArenaListCounted>] = []
+        for var k: i32 = 0; k < 5; ++k {
+            var l = ArenaList<ArenaListCounted>(4)
+            arena_list_test_fill(&l, &hits, k * 100, 10)
+            v.push(l)
+        }
+
+        c->that(hits == 0, "moving a list into a vector destroys no element")
+        for var k: usize = 0; k < v.size(); ++k {
+            var *l = &v[k]
+            c->that(
+                arena_list_test_owns(l),
+                "a list moved into a growing vector points at its own arena",
+            )
+
+            arena_list_test_fill(l, &hits, 1000, 6)
+            c->that(
+                l->size() == 16,
+                "a list in a vector grows after its source is gone",
+            )
+        }
+    }
+
+    c->that(
+        hits == 80,
+        "each element of each list in a vector is destroyed once",
+    )
+}
+
+fn arena_list_test_assign(c: *ArenaListChecks) {
+    var hits: i32 = 0
+    {
+        var a = ArenaList<ArenaListCounted>(4)
+        arena_list_test_fill(&a, &hits, 0, 5)
+        var b = ArenaList<ArenaListCounted>(4)
+        arena_list_test_fill(&b, &hits, 10, 5)
+        a = b
+        c->that(
+            hits == 5,
+            "assigning over a list destroys its old elements once",
+        )
+
+        c->that(
+            arena_list_test_owns(&a),
+            "an assigned list points at its own arena",
+        )
+
+        arena_list_test_fill(&a, &hits, 20, 5)
+        c->that(
+            a.size() == 10 && arena_list_test_sum(&a) == 170,
+            "an assigned list keeps the moved elements and grows",
+        )
+    }
+
+    c->that(hits == 15, "each element is destroyed once after an assignment")
+}
+
+/// A hand-off through a pointer does not end the source, so its destructor
+/// still runs at the end of the scope: it must destroy nothing the target
+/// now holds.
+fn arena_list_test_handoff(c: *ArenaListChecks) {
+    var hits: i32 = 0
+    {
+        var src = ArenaList<ArenaListCounted>(4)
+        arena_list_test_fill(&src, &hits, 0, 10)
+        var *p  = &src
+        var dst = std::move(*p)
+        c->that(
+            arena_list_test_owns(&dst) && dst._owned_arena.head != &null,
+            "the target of a hand-off owns the source's blocks",
+        )
+
+        arena_list_test_fill(&dst, &hits, 10, 10)
+        c->that(
+            dst.size() == 20 && arena_list_test_sum(&dst) == 190,
+            "the target of a hand-off grows",
+        )
+    }
+
+    c->that(
+        hits == 20,
+        "after a hand-off each element is destroyed once, by the target",
+    )
+}
+
+fn arena_list_test_borrowed(c: *ArenaListChecks) {
+    var arena     = ArenaAllocator(64 * 1024)
+    var *a        = &arena
+    var hits: i32 = 0
+    {
+        var v: [ArenaList<ArenaListCounted>] = []
+        var l                                = ArenaList<ArenaListCounted>(a, 4)
+        arena_list_test_fill(&l, &hits, 0, 10)
+        v.push(l)
+        var *m = &v[0]
+        c->that(
+            m->_arena == unsafe (a as unsafe *ArenaAllocator),
+            "a moved borrowing list keeps the borrowed arena",
+        )
+
+        arena_list_test_fill(m, &hits, 10, 10)
+        c->that(arena_list_test_sum(m) == 190, "a moved borrowing list grows")
+    }
+
+    c->that(hits == 20, "each element of a borrowing list is destroyed once")
+    c->that(
+        arena.head != &null,
+        "a borrowing list leaves the borrowed arena alive",
+    )
+}
+
+pub fn Test() -> i32 {
+    var checks = ArenaListChecks()
+    arena_list_test_returned(&checks)
+    arena_list_test_container(&checks)
+    arena_list_test_assign(&checks)
+    arena_list_test_handoff(&checks)
+    arena_list_test_borrowed(&checks)
+    return checks.failed
 }

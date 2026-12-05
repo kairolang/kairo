@@ -115,9 +115,8 @@ pub class <T> ListBuilder {
     pub fn ListBuilder(self, ctx: *ASTContext) {
         self._arena = &ctx->ast_alloc
         // Slabs of 16, not ArenaList's 256: the buffer is copied out by
-        // freeze_into and its slabs stay in the context's arena for good (a
-        // builder is returned by value, so it cannot own an arena of its
-        // own), and a lowering's list is a handful of elements. 256 slots
+        // freeze_into and its slabs stay in the context's arena for good,
+        // and a lowering's list is a handful of elements. 256 slots
         // per builder would leave ~2 KB of dead arena per lowered f-string or
         // operator.
         self._buf.set_allocator(self._arena, 16)
@@ -336,10 +335,7 @@ pub class <D: type> ASTWriter {
     /// The rebuild buffers below are scratch: from_list copies them into the
     /// context's arena, so they stay in the list's own arena, freed on
     /// return. In ast_alloc each would be a 256-slot slab left behind for
-    /// good, per list changed per pass. Load-bearing:
-    /// `var buf = ArenaList<T>()` must construct in place. A default-built
-    /// list points at its own member arena, so a moved one would point into
-    /// the dead temporary and its blocks would leak.
+    /// good, per list changed per pass.
     fn rebuild_stmt_list(self, old: *FrozenList<*Stmt>) {
         var buf     = ArenaList<*Stmt>()
         var changed = false
