@@ -83,6 +83,10 @@ import Native::Shims::{
     f32_literal_exact,
     f8_literal_bits,
 }
+import Sema::Foreign::MacroConst::CTypes::{
+    CIntType,
+    CRank,
+}
 import Support::Escape::c_string_literal
 import Token::TokenKind::TokenKind
 
@@ -219,6 +223,14 @@ extend EmitIR {
             return
         }
 
+        // A C macro use: its token is the `NAME!` marker, whose imm is no
+        // payload, so the value is the node's own (_c_macro_int_lit). At a
+        // float it took the path above: its slot holds the magnitude.
+        if n->foreign != u32::MAX {
+            self._c_macro_int_lit(n)
+            return
+        }
+
         if n->is_big() || n->get_value_hi() != 0 {
             if n->type_ == &null {
                 self._ice(
@@ -323,6 +335,44 @@ extend EmitIR {
         }
 
         return BuiltinKind::COUNT
+    }
+
+    /// A C macro use (`NAME!`), always exactly typed: its value at the type
+    /// Sema gave it. Where that is the macro's own Kairo kind and its C type
+    /// is an integer alias (`long long` on LP64, `long` on LLP64: is_int_alias),
+    /// the cast is spelled from its C rank, not from the kind: a C `1LL` is
+    /// `static_cast<signed long long>(1)`, so clang binds the `f(long long)`
+    /// overload Sema picked for it and not `f(long)`.
+    priv fn _c_macro_int_lit(self, n: *IntegerLiteralExpr) {
+        var t = n->token
+        if n->type_ == &null || n->imm == &null || n->is_big() {
+            self._ice(
+                t.range,
+                "EmitIR: a C macro literal reached codegen untyped or without a value",
+            )
+        }
+
+        var hi  = n->get_value_hi()
+        var lo  = n->get_value_lo()
+        var *c? = canon_unqual(n->type_)
+        if n->c_alias && n->c_rank != 255 && c != &null && isa<BuiltinType>(c) {
+            var *info = cast<BuiltinType>(c)->info()
+            if (cast<BuiltinType>(c)->builtin as u8) == n->pinned_kind && info->is_integer() {
+                var ct = CIntType()
+                ct.bits      = info->bits as u32
+                ct.is_signed = info->is_signed()
+                ct.rank      = n->c_rank as CRank
+                var v = self._int_text(&null, hi, lo, false)
+                self._cg->out()->spell(
+                    t.range,
+                    f"(static_cast<{ct.keywords(true)}>({v}))",
+                )
+
+                return
+            }
+        }
+
+        self._cg->out()->spell(t.range, self._int_text(n->type_, hi, lo, false))
     }
 
     /// Whether a literal's own bytes are a C++ integer literal: no `_`

@@ -34,6 +34,8 @@ import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import AST::Context::ImportOverlay::ImportOverlay
 import AST::Context::TranslationUnit::{
     DeferredMacroError,
+    ForeignMacroState,
+    ForeignMacroUse,
     ImportEdge,
     TranslationUnit,
 }
@@ -192,6 +194,19 @@ fn io_deferred_macro_error(ar: *ASTArchive, e: *DeferredMacroError) {
     ar->str(&e->message)
 }
 
+// move-only too (its name); the state is the preprocessor's at this point,
+// Pending or Poisoned
+fn io_foreign_macro_use(ar: *ASTArchive, u: *ForeignMacroUse) {
+    ar->str(&u->name)
+    ar->range(&u->site)
+    ar->range(&u->written)
+    var st = u->state as u8 as u32
+    ar->num32(&st)
+    if ar->reading() {
+        u->state = st as u8 as ForeignMacroState
+    }
+}
+
 /// The TU's own fields, in both directions. What is here is what the
 /// preprocessor and the parser wrote; everything Sema, the driver or a
 /// later stage writes on a TU is listed in the checks at the end (`_stage`
@@ -269,6 +284,18 @@ fn io_tu(ar: *ASTArchive, tu: *TranslationUnit) {
         var e = DeferredMacroError{}
         io_deferred_macro_error(ar, &e)
         tu->deferred_macro_errors.push(e)
+    }
+
+    var uses = ar->len_(tu->foreign_macro_uses.size())
+    for var i: usize = 0; i < uses; ++i {
+        if !ar->reading() {
+            io_foreign_macro_use(ar, tu->foreign_macro_uses.get(i))
+            continue
+        }
+
+        var u = ForeignMacroUse{}
+        io_foreign_macro_use(ar, &u)
+        tu->foreign_macro_uses.push(u)
     }
 
     ar->decl<Decl>(&tu->global_alloc)

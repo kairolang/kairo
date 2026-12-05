@@ -1515,6 +1515,19 @@ docs = ["language/c-cpp-calling.mdx", "language/c-cpp-memory.mdx"]
 spec = ["Compiler/Spec/Interop.md"]
 
 [[area]]
+id = "cxx.macro-const"
+title = "C macros as integer constants"
+summary = "Object-like C and C++ macros read as integer constants with C semantics: literal typing per target, the constant-expression evaluator, and flattening of macro bodies."
+pick_when = "Pick when a test evaluates a C macro body as an integer constant or checks why one is not importable."
+sources = ["Compiler/Sema/Foreign/MacroConst/*.k"]
+tests = ["unit/macro_const.k", "sema/ffi/macro_const/**"]
+codes = []
+neighbours = ["cxx.headers", "cxx.types", "pp.macros"]
+breadth = "narrow"
+docs = ["language/c-cpp.mdx"]
+spec = ["Compiler/Spec/Interop.md"]
+
+[[area]]
 id = "cxx.templates"
 title = "C++ templates"
 summary = "Using C++ templates from Kairo: class and function template instances filled by clang, template arguments, deduction, SFINAE and enable_if, and template errors."

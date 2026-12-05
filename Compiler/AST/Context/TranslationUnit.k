@@ -247,6 +247,27 @@ pub struct DeferredMacroError {
     pub var message: string ///< a compile_* macro's message; "" for R013E, whose text names the macro.
 }
 
+/// What became of a C macro use. Pending until Sema's resolve stage; the
+/// preprocessor writes Poisoned in a file with no ffi import, where the
+/// name is an unknown macro (R013E) exactly as before C macros existed.
+pub enum ForeignMacroState derives u8 {
+    Pending = 0,
+    Poisoned,
+    Resolved,
+    Failed, ///< not importable; reported once for the entry, not per copy
+}
+
+/// A bare `NAME!` no Kairo macro table knew, in a file with an ffi import:
+/// a C macro use. The marker token (TkForeignMacro) carries this entry's
+/// index, and so does every copy a Kairo macro's substitution makes of it,
+/// so one written use is one entry however many literals it becomes.
+pub struct ForeignMacroUse {
+    pub var name:    string ///< NAME, without the `!`
+    pub var site:    SourceRange ///< where it is reported: the outermost invocation this file wrote.
+    pub var written: SourceRange ///< `NAME!` as written; differs from `site` inside an expansion.
+    pub var state:   ForeignMacroState = ForeignMacroState::Pending
+}
+
 /// Root of a parsed file's AST. Derives DeclContext so it participates in
 /// name lookup like any other scope.
 pub class TranslationUnit derives DeclContext {
@@ -299,6 +320,11 @@ pub class TranslationUnit derives DeclContext {
     /// branches, in source order. One writer: the PP walk. One reader:
     /// EvalIfFolding, which reports those outside every branch it discards.
     pub var deferred_macro_errors: ArenaList<DeferredMacroError>
+
+    /// C macro uses (`NAME!` in a file with an ffi import), in the order
+    /// the walk met them. One writer of the list: the PP walk; Sema's
+    /// resolve stage writes each entry's state.
+    pub var foreign_macro_uses: ArenaList<ForeignMacroUse>
 
     /// A C++ header imported through Sema/Foreign: decls come from clang,
     /// there is no Kairo token stream behind this fid. Set by
@@ -501,6 +527,13 @@ pub class TranslationUnit derives DeclContext {
         self.no_extensions   = false
         self.has_eval_string = false
         self.panic_sites.clear()
+        // the resolve stage's verdicts; the preprocessor's Poisoned stays
+        for var i: usize = 0; i < self.foreign_macro_uses.size(); ++i {
+            var *u = self.foreign_macro_uses.get(i)
+            if u->state != ForeignMacroState::Poisoned {
+                u->state = ForeignMacroState::Pending
+            }
+        }
 
         // codegen's: decls of the dropped tree, and the flag that stops the
         // next EmitPlan from finding the new tree's set

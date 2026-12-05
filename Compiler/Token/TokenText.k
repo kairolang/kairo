@@ -259,6 +259,8 @@ pub class TokenText {
                 return create("$macro_expand$")
             } case TokenKind::TkCodeComplete {
                 return create("$IDE_COMPL$")
+            } case TokenKind::TkForeignMacro {
+                return create("$c_macro$")
             } case TokenKind::BiFile {
                 return create("__file__")
             } case TokenKind::BiLine {

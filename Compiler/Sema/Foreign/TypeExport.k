@@ -1334,32 +1334,7 @@ pub class TypeExport {
             return self.cctx->getBitIntType(sgn == 0, bits as u32)
         }
 
-        return self._int_of(bits as u32, sgn)
-    }
-
-    /// The clang integer of `bits` and sign. 64 bits is the TARGET's int64_t /
-    /// uint64_t, the type CanonicalTypes spells i64 / u64 as (Int64Type). Width
-    /// alone does not pick it: Darwin's int64_t is `long long`, not `long`, so
-    /// a u64 is spelled `unsigned long long` there and a `long` element would
-    /// not convert to it. Other widths are the target's integer of that width.
-    priv fn _int_of(self, bits: u32, sgn: u32) -> clang::QualType {
-        if bits == 64 {
-            // getFromTargetType is private to ASTContext: pick the field by hand.
-            var ll = self.cctx->getTargetInfo().getInt64Type() == clang::TargetInfo::SignedLongLong
-            if ll {
-                return clang::QualType::getFromOpaquePtr(
-                    (if (sgn != 0) => (self.cctx->LongLongTy)
-                     else => self.cctx->UnsignedLongLongTy).getAsOpaquePtr(),
-                )
-            }
-
-            return clang::QualType::getFromOpaquePtr(
-                (if (sgn != 0) => (self.cctx->LongTy)
-                 else => self.cctx->UnsignedLongTy).getAsOpaquePtr(),
-            )
-        }
-
-        return self.cctx->getIntTypeForBitwidth(bits, sgn)
+        return TypeImport::natural_int(self.cctx, bits as u32, sgn)
     }
 
     /// usize / isize are the target's size_t / ptrdiff_t, the types the backend

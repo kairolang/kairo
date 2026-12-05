@@ -4293,6 +4293,7 @@ std/move_run.k	lib.std	life.destruction,cxx.headers
 std/move_tracking.k	move.check	lib.std,life.destruction
 unit/doc_comment.k	kals.features	tooling.api,parse.comments
 unit/host_cpu.k	cg.target-cpu	tooling.api
+unit/macro_const.k	cxx.macro-const	tooling.api
 unit/parse_release.k	tooling.api	incr.sema
 unit/unit_tests.k	tooling.api	build.infra
 cli/driver/diag_codes_cli_values.k	drv.info	drv.cli
@@ -4322,3 +4323,7 @@ codegen/eval/nested_generic_construct_extent.k	eval.constants	arrays,generics.in
 sema/eval/nested_generic_construct_no_list.k	eval.constants	arrays,generics.instantiation,resolve.types
 sema/eval/nested_generic_path_no_list.k	eval.constants	arrays,generics.instantiation,resolve.types
 codegen/eval/self_generic_call_extent.k	eval.constants	arrays,generics.instantiation,resolve.types
+sema/ffi/macro_const/typing_context.k	cxx.macro-const	conv.primitive,expr.literals
+sema/ffi/macro_const/typing_context_errors.k	cxx.macro-const	conv.primitive,expr.literals,expr.overloads
+sema/ffi/macro_const/typing_overload_rank.k	cxx.macro-const	cxx.calls,expr.overloads,expr.literals
+sema/ffi/macro_const/typing_spelling.k	cxx.macro-const	cxx.types,expr.literals,types.primitives

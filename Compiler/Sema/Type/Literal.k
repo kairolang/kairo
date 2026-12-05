@@ -189,6 +189,13 @@ pub class <T: type> LiteralTyping {
             a->lit_bits = n->big_bits()
             a->lit_neg  = neg
             a->lit_text = n->imm->float_text()
+            // A resolved C macro is untyped like any literal, but its C type
+            // is what C++ ranks an imported overload set by.
+            if n->foreign != u32::MAX && n->is_pinned() {
+                a->lit_nat       = n->pinned_kind
+                a->lit_nat_alias = n->c_alias
+            }
+
             return true
         }
 
@@ -348,6 +355,13 @@ pub class <T: type> LiteralTyping {
         return self.literal_shape(e, &a)
     }
 
+    /// `e` is an untyped literal from a resolved C macro (through parens and
+    /// a leading minus): it has a C type of its own to fall back on.
+    fn is_c_macro_literal(self, e: *Expr) -> bool {
+        var a = ArgInfo()
+        return self.literal_shape(e, &a) && a.lit_nat != 255
+    }
+
     /// `e` has no type of its own: whatever it is typed against decides it.
     /// The shapes arg_info defers to selection: an untyped scalar literal
     /// (`1`, `-1`, `2.5`, `null`, `&null`), a list literal, or `.V`. Until
@@ -504,9 +518,16 @@ pub class <T: type> LiteralTyping {
         }
 
         // Minted (`u64::MAX`): its type is fixed, and its value is right by
-        // construction, the magnitude of a MIN under its `-` included.
-        if n->is_pinned() {
+        // construction, the magnitude of a MIN under its `-` included. A C
+        // macro's pinned kind is only its default: in context it converts
+        // as an unsuffixed literal does (below).
+        if n->is_pinned() && n->foreign == u32::MAX {
             return self.dyn()->tu.builtin(n->pinned_kind as BuiltinKind)
+        }
+
+        // A C macro use whose resolution failed has no value and no type.
+        if n->foreign != u32::MAX && !n->is_pinned() {
+            return &null
         }
 
         var usize_t: *Type? = self.dyn()->tu.builtin(BuiltinKind::USize)
@@ -701,6 +722,12 @@ pub class <T: type> LiteralTyping {
 
                 return &null
             }
+        }
+
+        // default for a C macro: its C type, which already holds its value
+        // (`DEV_MASK!` is 0xFFFFFFFF, a u32 as in C, not an i64).
+        if n->foreign != u32::MAX {
+            return self.dyn()->tu.builtin(n->pinned_kind as BuiltinKind)
         }
 
         // default: i32, widening only when it does not fit.

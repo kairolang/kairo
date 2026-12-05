@@ -1370,6 +1370,26 @@ pub class <T: type> OperatorTyping {
             )
 
             lt = next_lt
+        } else if l_lit
+            && r_lit
+            && numeric_ctx
+            && pass_down == &null
+            && !self._is_shift(k)
+            && self.dyn()->is_c_macro_literal(n->rhs)
+            && !self.dyn()->is_c_macro_literal(n->lhs) {
+            // `1 + DEV_MASK!`: the C macro has a type of its own, as `1u32`
+            // would, so it is typed first and the plain literal takes it
+            // (C's usual arithmetic conversions give the same unsigned int).
+            // Typed left first, 0xFFFFFFFF would not fit the left's i32.
+            var next_rt: *Type? = self.dyn()->type_of(n->rhs, &null)
+            rt = next_rt
+
+            var next_lt: *Type? = self.dyn()->type_of(
+                n->lhs,
+                self._ref_value(rt),
+            )
+
+            lt = next_lt
         } else if r_lit && !l_lit {
             var next_lt: *Type? = self.dyn()->type_of(
                 n->lhs,

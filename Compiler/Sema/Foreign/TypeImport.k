@@ -1306,12 +1306,38 @@ pub class TypeImport {
         return NameLookup::representative(kd)
     }
 
+    /// The clang integer the target spells a Kairo integer of `bits` and sign
+    /// with, the one TypeExport maps it to and is_int_alias measures against.
+    /// 64 bits is the target's int64_t / uint64_t (Int64Type): width alone
+    /// would say `long` on Darwin, whose int64_t is `long long`, and a u64
+    /// would not convert to a `long` element there. Other widths are the
+    /// target's integer of that width. Null where the target has none.
+    pub static fn natural_int(cctx: unsafe *clang::ASTContext,
+                              bits: u32,
+                              sgn:  u32) -> clang::QualType {
+        if bits == 64 {
+            // getFromTargetType is private to ASTContext: pick the field by hand.
+            var ll = cctx->getTargetInfo().getInt64Type() == clang::TargetInfo::SignedLongLong
+            if ll {
+                return clang::QualType::getFromOpaquePtr(
+                    (if (sgn != 0) => (cctx->LongLongTy)
+                     else => cctx->UnsignedLongLongTy).getAsOpaquePtr(),
+                )
+            }
+
+            return clang::QualType::getFromOpaquePtr(
+                (if (sgn != 0) => (cctx->LongTy) else => cctx->UnsignedLongTy).getAsOpaquePtr(),
+            )
+        }
+
+        return cctx->getIntTypeForBitwidth(bits, sgn)
+    }
+
     /// Whether `qt` (through a reference) is a C integer that is NOT the one
     /// the target spells its width with: _builtin maps by width alone, so on
     /// LLP64 `long` and `int` are both i32 and on LP64 `long long` and `long`
-    /// are both i64. The natural one is getIntTypeForBitwidth's: `int` for
-    /// 32 bits, int64_t's type for 64, which is how TypeExport spells the
-    /// Kairo type back. An argument binding an alias exactly is, to C++,
+    /// are both i64. The natural one is natural_int's, the type TypeExport
+    /// spells the Kairo type back as. An argument binding an alias exactly is, to C++,
     /// an integral conversion, so a tie prefers the natural parameter.
     /// usize/isize typedefs are their own Kairo types and never aliases.
     fn is_int_alias(self, qt: clang::QualType) -> bool {
@@ -1337,24 +1363,7 @@ pub class TypeImport {
 
         var bits     = (self.cctx->getTypeSize(c) as u32)
         var sgn: u32 = if (bt->isSignedInteger()) => (1) else => 0
-        // 64 bits: the target's int64_t type, as TypeExport::_int_of spells i64/u64
-        // (by width alone it was `long` on Darwin, whose int64_t is `long long`).
-        var nat = self.cctx->getIntTypeForBitwidth(bits, sgn)
-        if bits == 64 {
-            var ll = self.cctx->getTargetInfo().getInt64Type() == clang::TargetInfo::SignedLongLong
-            if ll {
-                nat = clang::QualType::getFromOpaquePtr(
-                    (if (sgn != 0) => (self.cctx->LongLongTy)
-                     else => self.cctx->UnsignedLongLongTy).getAsOpaquePtr(),
-                )
-            } else {
-                nat = clang::QualType::getFromOpaquePtr(
-                    (if (sgn != 0) => (self.cctx->LongTy)
-                     else => self.cctx->UnsignedLongTy).getAsOpaquePtr(),
-                )
-            }
-        }
-
+        var nat      = TypeImport::natural_int(self.cctx, bits, sgn)
         if nat.isNull() {
             return false
         }

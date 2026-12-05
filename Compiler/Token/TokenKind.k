@@ -32,6 +32,7 @@ pub enum TokenKind derives u32 {
     TkGenerated    = 0x009, // (generated code marker)
     TkMacroExpand  = 0x00a, // (macro expansion marker)
     TkCodeComplete = 0x00b, // (code completion marker)
+    TkForeignMacro = 0x00c, // (C macro use `NAME!`; imm: its TU's foreign_macro_uses index)
 
     /// # Special tokens Continued        (Reserved values = 0x24 - 0xFE)
     LitIdentifier = 0x024, // <identifier>
@@ -551,7 +552,7 @@ pub fn is_valid_token_kind(kind: u32) -> bool {
              TokenKind::AtI512,                TokenKind::AtF256,
              TokenKind::BiSelf,                TokenKind::KwRequires,
              TokenKind::KwUnion,               TokenKind::KwVirtual,
-             TokenKind::TkCodeComplete {
+             TokenKind::TkCodeComplete,        TokenKind::TkForeignMacro {
             return true
         } default {
             return false
@@ -587,6 +588,8 @@ pub fn token_kind_to_string(kind: TokenKind) -> string {
             return "tk-macro-expand"
         } case TokenKind::TkCodeComplete {
             return "tk-code-complete"
+        } case TokenKind::TkForeignMacro {
+            return "tk-foreign-macro"
         } case TokenKind::LitIdentifier {
             return "lit-identifier"
         } case TokenKind::LitNull {
@@ -977,6 +980,8 @@ pub fn token_kind_to_readable_string(kind: TokenKind) -> string {
             return "MACRO EXPANDED"
         } case TokenKind::TkCodeComplete {
             return "CODE COMPLETION"
+        } case TokenKind::TkForeignMacro {
+            return "C MACRO"
         } case TokenKind::LitIdentifier {
             return "identifier"
         } case TokenKind::LitNull {
@@ -1618,10 +1623,11 @@ pub fn is_builtin(kind: TokenKind) -> bool {
 
 pub fn is_special(kind: TokenKind) -> bool {
     match kind {
-        case TokenKind::KwSelf,       TokenKind::TkUnknown,     TokenKind::TkEof,
-             TokenKind::TkError,      TokenKind::AtComment,     TokenKind::TkNewLine,
-             TokenKind::TkWhitespace, TokenKind::TkFileStart,   TokenKind::TkFileEnd,
-             TokenKind::TkGenerated,  TokenKind::TkMacroExpand, TokenKind::TkCodeComplete {
+        case TokenKind::KwSelf,         TokenKind::TkUnknown,     TokenKind::TkEof,
+             TokenKind::TkError,        TokenKind::AtComment,     TokenKind::TkNewLine,
+             TokenKind::TkWhitespace,   TokenKind::TkFileStart,   TokenKind::TkFileEnd,
+             TokenKind::TkGenerated,    TokenKind::TkMacroExpand, TokenKind::TkCodeComplete,
+             TokenKind::TkForeignMacro {
             return true
         } default {
             return false
@@ -1633,7 +1639,7 @@ pub fn is_internal(kind: TokenKind) -> bool {
     match kind {
         case TokenKind::TkUnknown,     TokenKind::TkEof,          TokenKind::TkError,
              TokenKind::TkFileStart,   TokenKind::TkFileEnd,      TokenKind::TkGenerated,
-             TokenKind::TkMacroExpand, TokenKind::TkCodeComplete {
+             TokenKind::TkMacroExpand, TokenKind::TkCodeComplete, TokenKind::TkForeignMacro {
             return true
         } default {
             return false

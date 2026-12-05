@@ -447,6 +447,18 @@ pub class IntegerLiteralExpr derives Expr {
     /// `u64::MAX`), which has no suffix to read. Stored as u8 because
     /// CanonicalNodes sits above this file. One writer: the minting pass.
     pub var pinned_kind: u8 = 255
+    /// A C macro use (`NAME!`): its index in the TU's foreign_macro_uses,
+    /// else u32::MAX. The parser mints the literal with value 0 and the
+    /// resolve stage writes the value through `imm`.
+    pub var foreign: u32 = u32::MAX
+    /// The C rank of a resolved C macro's type (CRank: bool, char, short,
+    /// int, long, long long), else 255. Two C types share one Kairo kind
+    /// (long and long long are both i64 on LP64): overload ranking and the
+    /// emitted spelling read the rank to keep them apart.
+    pub var c_rank: u8 = 255
+    /// The C type is an integer alias (is_int_alias): the tiebreak that
+    /// picks `long` over `long long` for a C `long` value.
+    pub var c_alias: bool = false
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
@@ -464,6 +476,9 @@ pub class IntegerLiteralExpr derives Expr {
         )
 
         node->pinned_kind = 255
+        node->foreign     = u32::MAX
+        node->c_rank      = 255
+        node->c_alias     = false
         node->init_annotations(&ctx->ast_alloc)
         return node
     }

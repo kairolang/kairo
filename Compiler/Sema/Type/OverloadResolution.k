@@ -325,6 +325,12 @@ pub class ArgInfo {
     pub var lit_big:    bool        = false
     pub var lit_bits:   u32         = 0 ///< Big_bits of a literal wider than 128 bits.
     pub var lit_neg:    bool        = false
+    /// LitKind::Int from a resolved C macro (`NAME!`) only: the BuiltinKind
+    /// of its C type, else 255 (a plain literal, whose C type is `int`), and
+    /// whether that C type is an integer alias (is_int_alias). Read only by
+    /// the imported-overload tiebreak (_ilit_code) and operand typing order.
+    pub var lit_nat:       u8   = 255
+    pub var lit_nat_alias: bool = false
     /// LitKind::Variant only: the name written after the dot. Written by
     /// ControlTyping::dotted_variant_shape.
     pub var lit_name: string = ""
@@ -368,31 +374,33 @@ pub class ArgInfo {
 
     fn copy(const self) -> ArgInfo {
         var r = ArgInfo()
-        r.expr        = self.expr
-        r.carrier     = self.carrier
-        r.ty          = self.ty
-        r.range       = self.range
-        r.name        = self.name.copy()
-        r.name_range  = self.name_range
-        r.lit         = self.lit
-        r.lit_lo      = self.lit_lo
-        r.lit_hi      = self.lit_hi
-        r.lit_big     = self.lit_big
-        r.lit_bits    = self.lit_bits
-        r.lit_neg     = self.lit_neg
-        r.lit_name    = self.lit_name.copy()
-        r.lit_text    = self.lit_text.copy()
-        r.elems_lo    = self.elems_lo
-        r.elems_n     = self.elems_n
-        r.dependent   = self.dependent
-        r.cat         = self.cat
-        r.is_const    = self.is_const
-        r.pass_moves  = self.pass_moves
-        r.if_lvalue   = self.if_lvalue
-        r.marked      = self.marked
-        r.inner_ty    = self.inner_ty
-        r.inner_cat   = self.inner_cat
-        r.inner_const = self.inner_const
+        r.expr          = self.expr
+        r.carrier       = self.carrier
+        r.ty            = self.ty
+        r.range         = self.range
+        r.name          = self.name.copy()
+        r.name_range    = self.name_range
+        r.lit           = self.lit
+        r.lit_lo        = self.lit_lo
+        r.lit_hi        = self.lit_hi
+        r.lit_big       = self.lit_big
+        r.lit_bits      = self.lit_bits
+        r.lit_neg       = self.lit_neg
+        r.lit_nat       = self.lit_nat
+        r.lit_nat_alias = self.lit_nat_alias
+        r.lit_name      = self.lit_name.copy()
+        r.lit_text      = self.lit_text.copy()
+        r.elems_lo      = self.elems_lo
+        r.elems_n       = self.elems_n
+        r.dependent     = self.dependent
+        r.cat           = self.cat
+        r.is_const      = self.is_const
+        r.pass_moves    = self.pass_moves
+        r.if_lvalue     = self.if_lvalue
+        r.marked        = self.marked
+        r.inner_ty      = self.inner_ty
+        r.inner_cat     = self.inner_cat
+        r.inner_const   = self.inner_const
         return r
     }
 }
@@ -2070,10 +2078,17 @@ pub class OverloadResolution {
     }
 
     /// ArgJudgment::flit_kind code for an int literal ranked Exact against an
-    /// imported `pt`: Natural C's `int` (i32 spelled `int`, not LLP64's
-    /// `long` alias), Alias any other type (a conversion to C++). Dependent:
-    /// not judged.
-    priv fn _ilit_code(self, pt: *Type?, alias: bool) -> ExactFit {
+    /// imported `pt`: Natural the literal's own C type, Alias any other type
+    /// (a conversion to C++). Dependent: not judged. The literal's C type is
+    /// `nat` with alias bit `nat_alias`: (I32, false) for a plain literal,
+    /// C's `int` (i32 spelled `int`, not LLP64's `long` alias); a C macro's
+    /// own type otherwise, so a `long` one takes `f(long)` over `f(long
+    /// long)` although both are i64 on LP64.
+    priv fn _ilit_code(self,
+                       pt:        *Type?,
+                       alias:     bool,
+                       nat:       BuiltinKind,
+                       nat_alias: bool) -> ExactFit {
         if pt == &null || pt->is_dependent() {
             return ExactFit::Unjudged
         }
@@ -2090,7 +2105,7 @@ pub class OverloadResolution {
             return ExactFit::Unjudged
         }
 
-        if (!alias) && self.tu.kind_of(t) == BuiltinKind::I32 {
+        if alias == nat_alias && self.tu.kind_of(t) == nat {
             return ExactFit::Natural
         }
 
@@ -3864,7 +3879,14 @@ pub class OverloadResolution {
             // tiebreak as a float literal. Kairo's own overloads keep the
             // documented closed list of tiebreaks: none orders an int literal.
             if r == ImplicitRank::Exact && a->lit == LitKind::Int && unwrap!(f)->is_imported() {
-                c->judged[i].flit_kind = self._ilit_code(pt, p->cxx_int_alias)
+                var nat = if (a->lit_nat == 255) => (BuiltinKind::I32)
+                          else => (a->lit_nat as BuiltinKind)
+                c->judged[i].flit_kind = self._ilit_code(
+                    pt,
+                    p->cxx_int_alias,
+                    nat,
+                    a->lit_nat_alias,
+                )
             }
 
             if mode == ParamMode::Inout && !a->marked {
