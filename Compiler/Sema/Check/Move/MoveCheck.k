@@ -158,6 +158,10 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// The function whose body is being walked; null in a closure body and
     /// at file scope.
     prot var _fn: *FunctionDecl? = null
+    /// The closure whose body is being walked; null in a function body and
+    /// at file scope. Its parameters and locals are the body's own
+    /// (_returned_local); a capture is the enclosing body's.
+    prot var _closure: *Expressions::ClosureExpr? = null
     /// Function and closure bodies being walked (_enter_body). 0 at file
     /// scope, whose statements have no body to settle their locals'
     /// storage (_settle_locals).

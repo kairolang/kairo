@@ -25,6 +25,8 @@ import AST::Node::Base::{
     Decl,
     Type,
 }
+import AST::Node::Declarations::FunctionDecl
+import AST::Node::Expressions
 import AST::Node::Statements
 import Optimize::LocalDisposition::LocalEnds
 import Sema::Check::Move::State::{
@@ -142,4 +144,18 @@ pub struct BodyFlow {
     pub var ends:      LocalEnds
     pub var leaves:    usize                        = 0
     pub var list_mark: usize                        = usize::MAX
+    /// The body's owner and its exit records (MoveCheck::_fn, _closure,
+    /// _caps, _out and its parallel rows, _exits, _body_panics,
+    /// _body_refusal).
+    pub var owner_fn: *FunctionDecl?             = null
+    pub var closure:  *Expressions::ClosureExpr? = null
+    pub var caps:     [*Decl]
+    pub var out:      [MovedPart]
+    pub var out_hits: [usize]
+    pub var out_when: [u8]
+    pub var out_pty:  [[*Type]]
+    pub var out_pany: [u8]
+    pub var exits:    usize                      = 0
+    pub var panics:   bool                       = false
+    pub var refusal:  string
 }

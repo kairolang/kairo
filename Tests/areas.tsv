@@ -658,6 +658,7 @@ cli/init/init_project.k	drv.init	mod.paths
 cli/kals/bridge_atomic.k	kals.server	kals.features
 cli/kals/cxx_completion_memo.k	kals.features	kals.server,kals.protocol,cxx.std-containers
 cli/kals/eval_if_interface.k	kals.features	iface.conformance,eval.if
+cli/kals/live_teardown_frees_tokens.k	kals.server	incr.sema,lex.tokens,pp.macros
 cli/kals/macro_completion_compiler_path.k	kals.features	pp.macros,mod.import-forms
 cli/kals/macro_completion_default_vis.k	kals.features	pp.macros,resolve.visibility
 cli/kals/macro_completion_prot_import.k	kals.features	pp.macros,resolve.visibility,mod.import-forms
@@ -4155,6 +4156,8 @@ sema/move_check/binder_borrows_generic_return.k	move.copy	generics.instantiation
 sema/move_check/binder_borrows_move_only.k	sema.const	move.copy,expr.overloads
 sema/move_check/binder_copy_readonly_pointer_note.k	move.copy	iter.for-loops,ptr.kinds
 sema/move_check/borrow_and_move_distinct_places_run.k	move.check	expr.calls
+sema/move_check/closure_local_moves_reject.k	move.check	closures,null.operators,move.copy
+sema/move_check/closure_local_moves_run.k	move.check	closures,null.operators,move.copy
 sema/move_check/closure_move_capture_copy.k	move.copy	closures,move.check
 sema/move_check/coalesce_move_only.k	move.check	null.operators,move.copy
 sema/move_check/coalesce_move_only_refused.k	move.copy	null.operators,move.check
@@ -4649,3 +4652,5 @@ sema/check/bodyless_generic_spec_use.k	generics.specialization	eval.constants,ge
 sema/expr_typer/generic_fn_target_deduce.k	generics.instantiation	expr.overloads,closures,expr.calls
 unit/arena_cleanups.k	compiler.base	tooling.api
 unit/arena_heap_owners.k	compiler.base	tooling.api,ast.core
+parser/expr/match_pointer_binder_refused.k	parse.expr.control	match.patterns
+sema/ffi/subst_cv_on_reference.k	cxx.templates	cxx.calls,expr.overloads

@@ -40,6 +40,7 @@ import AST::Node::Declarations::{
     MOVE_ON_RETURN,
     ParamOwner,
 }
+import AST::Node::Expressions::ClosureExpr
 import Optimize::LocalDisposition::{
     LocalEnds,
     destructive_type,
@@ -66,32 +67,15 @@ extend MoveCheck {
 
         self._walked.insert(n as usize as u64)
         var refusal     = self._fn_refusal(n)
-        var saved_bp    = self._body_panics
-        var *saved_fn?  = self._fn
-        var saved_caps  = move(self._caps)
-        var saved_out   = move(self._out)
-        var saved_hits  = move(self._out_hits)
-        var saved_when  = move(self._out_when)
-        var saved_pty   = self._out_pty.copy()
-        var saved_pany  = move(self._out_pany)
-        var saved_exits = self._exits
+        var saved       = self._enter_body(n, &null)
         var *saved_asg? = self._assigning
         var saved_hl    = self._pending_has_label
         var saved_label = self._pending_label
         var *saved_ret? = self._ret_expr
-        var saved_br    = self._body_refusal.copy()
         var saved_nh    = self._no_hand
         self._body_refusal = refusal
         self._no_hand = n->is_async() || n->is_eval() || n->is_constexpr() || !n->no_unwind
-        self._fn          = n
-        self._body_panics = n->is_panic()
-        self._caps        = []
-        self._out         = []
-        self._out_hits    = []
-        self._out_when    = []
-        self._out_pty.clear()
-        self._out_pany          = []
-        self._exits             = 0
+        self._body_panics       = n->is_panic()
         self._assigning         = &null
         self._pending_has_label = false
         self._ret_expr          = &null
@@ -106,7 +90,6 @@ extend MoveCheck {
             self._ret_expr = n->body_expr
         }
 
-        var saved    = self._enter_body()
         var saved_rs = self._reuse_site.copy()
         var saved_rr = self._reuse_read.copy()
         var saved_rd = move(self._reuse_decl)
@@ -121,17 +104,7 @@ extend MoveCheck {
         self._exit(MOVE_ON_RETURN)
         self._record_out(n)
         self._settle_locals(n)
-        self._body_refusal      = saved_br
         self._no_hand           = saved_nh
-        self._body_panics       = saved_bp
-        self._fn                = saved_fn
-        self._caps              = saved_caps
-        self._out               = saved_out
-        self._out_hits          = saved_hits
-        self._out_when          = saved_when
-        self._out_pty           = saved_pty
-        self._out_pany          = saved_pany
-        self._exits             = saved_exits
         self._assigning         = saved_asg
         self._pending_has_label = saved_hl
         self._pending_label     = saved_label
@@ -209,10 +182,33 @@ extend MoveCheck {
         }
     }
 
-    /// A body starts clean: the enclosing body's flow, handed back for
-    /// _leave_body, and a fresh one in its place.
-    prot fn _enter_body(self) -> BodyFlow {
+    /// A body starts clean: the enclosing body's flow and exit records,
+    /// handed back for _leave_body, and fresh ones in their place. `f` or
+    /// `c` (one of them) owns the body: its parameters and locals are the
+    /// ones a read for the last time moves (_returned_local). The caller
+    /// sets _body_panics and _body_refusal; both are restored here.
+    prot fn _enter_body(self, f: *FunctionDecl?, c: *ClosureExpr?) -> BodyFlow {
         var saved = BodyFlow{}
+        saved.owner_fn = self._fn
+        saved.closure  = self._closure
+        saved.caps     = move(self._caps)
+        saved.out      = move(self._out)
+        saved.out_hits = move(self._out_hits)
+        saved.out_when = move(self._out_when)
+        saved.out_pty  = self._out_pty.copy()
+        saved.out_pany = move(self._out_pany)
+        saved.exits    = self._exits
+        saved.panics   = self._body_panics
+        saved.refusal  = self._body_refusal.copy()
+        self._fn       = f
+        self._closure  = c
+        self._caps     = []
+        self._out      = []
+        self._out_hits = []
+        self._out_when = []
+        self._out_pty.clear()
+        self._out_pany     = []
+        self._exits        = 0
         saved.st           = move(self._st)
         saved.loops        = move(self._loops)
         saved.blocks       = move(self._blocks)
@@ -246,6 +242,17 @@ extend MoveCheck {
         self._ends         = move(saved.ends)
         self._leaves       = saved.leaves
         self._list_mark    = saved.list_mark
+        self._fn           = saved.owner_fn
+        self._closure      = saved.closure
+        self._caps         = move(saved.caps)
+        self._out          = move(saved.out)
+        self._out_hits     = move(saved.out_hits)
+        self._out_when     = move(saved.out_when)
+        self._out_pty      = saved.out_pty.copy()
+        self._out_pany     = move(saved.out_pany)
+        self._exits        = saved.exits
+        self._body_panics  = saved.panics
+        self._body_refusal = saved.refusal.copy()
         self._bodies -= 1
     }
 

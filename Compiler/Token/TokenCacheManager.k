@@ -77,6 +77,12 @@ pub class TokenCacheManager {
     priv var _diag:    *DiagEngine
 
     fn op finally (self) {
+        // Every slot release() never got: a file of an import cycle
+        // (release_set refuses a file another live file imports), a header's
+        // identifier table. An owner that makes instance after instance in
+        // one process (a live check) otherwise leaks them per instance.
+        // CompilerInstance destroys the trees first, as release() requires.
+        self.reset()
         for var i: usize = 0; i < 1024; ++i {
             var unsafe *page = self._imm_dir[i].load(
                 kairo::std::MemoryOrder::relaxed,
@@ -321,29 +327,33 @@ pub class TokenCacheManager {
     fn reset(self) {
         var wlock = kairo::std::UniqueLock(self._lex_mu)
         for var f: usize = 0; f < self._slots.size(); ++f {
-            if self._slots[f].imm != &null {
-                self._publish_imm(f as u32, &null)
-            }
-        }
-
-        for *slot in self._slots {
-            if slot->lexer != &null {
-                @destroy unwrap!(slot->lexer)
-                slot->lexer = &null
-            }
-
-            if slot->tokens != &null {
-                @destroy unwrap!(slot->tokens)
-                slot->tokens = &null
-            }
-
-            if slot->imm != &null {
-                @destroy unwrap!(slot->imm)
-                slot->imm = &null
-            }
+            self._free_slot(f as u32)
         }
 
         self._slots.clear()
+    }
+
+    /// Frees slot `fid`'s lexer, tokens and imm table (the imm unpublished
+    /// first) and leaves it NotLexed. Caller holds _lex_mu exclusively.
+    priv fn _free_slot(self, fid: u32) {
+        var *slot = &self._slots[fid as usize]
+        if slot->lexer != &null {
+            @destroy unwrap!(slot->lexer)
+            slot->lexer = &null
+        }
+
+        if slot->tokens != &null {
+            @destroy unwrap!(slot->tokens)
+            slot->tokens = &null
+        }
+
+        if slot->imm != &null {
+            self._publish_imm(fid, &null)
+            @destroy unwrap!(slot->imm)
+            slot->imm = &null
+        }
+
+        slot->state = Self::SlotState::NotLexed
     }
 
     /// drops one fid's lex products: tokens, lexer, and imm table.
@@ -387,23 +397,7 @@ pub class TokenCacheManager {
             || slot->tokens != &null
             || slot->imm != &null
 
-        if slot->lexer != &null {
-            @destroy unwrap!(slot->lexer)
-            slot->lexer = &null
-        }
-
-        if slot->tokens != &null {
-            @destroy unwrap!(slot->tokens)
-            slot->tokens = &null
-        }
-
-        if slot->imm != &null {
-            self._publish_imm(fid, &null)
-            @destroy unwrap!(slot->imm)
-            slot->imm = &null
-        }
-
-        slot->state = Self::SlotState::NotLexed
+        self._free_slot(fid)
         return had
     }
 

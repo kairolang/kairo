@@ -2844,6 +2844,9 @@ pub class PPWalker {
         // not change the call's arity (C semantics). Value-position builtins
         // deliberately differ; see _parse_expanded_builtin_arguments.
         var args = self._parse_builtin_arguments(inv) // splits on top-level commas
+        finally {
+            self._free_args(args)
+        }
 
         for var k: usize = 0; k < args.size(); ++k {
             if self._buf_has_invocation(args[k]) {
@@ -3739,6 +3742,18 @@ pub class PPWalker {
     ///
     /// `invoke.arg_toks` already excludes the outer `(` and `)`. There is no
     /// whole-file buffer and therefore no args_start/args_end arithmetic.
+    /// Frees what an argument split returned (_parse_builtin_arguments,
+    /// _parse_expanded_builtin_arguments). Every caller copies the tokens it
+    /// needs out of the buffers and keeps none: without this each macro use
+    /// leaked its argument buffers for the life of the process.
+    priv fn _free_args(self, const args: [*TokenBuffer<512>]) {
+        for b in args {
+            if b != &null {
+                @destroy b
+            }
+        }
+    }
+
     priv fn _parse_builtin_arguments(self, invoke: *Self::InvocationInfo) -> [*TokenBuffer<512>] {
         var args: [*TokenBuffer<512>]
 
@@ -3962,6 +3977,9 @@ pub class PPWalker {
         }
 
         var args = self._parse_expanded_builtin_arguments(invoke)
+        finally {
+            self._free_args(args)
+        }
 
         out->append(self.make_int_token(args.size() as u64, invoke->range))
 
@@ -3971,6 +3989,9 @@ pub class PPWalker {
     priv fn _builtin_first(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
         var args = self._parse_expanded_builtin_arguments(invoke)
+        finally {
+            self._free_args(args)
+        }
 
         if args.size() == 0 {
             self._builtin_report(
@@ -3989,6 +4010,9 @@ pub class PPWalker {
     priv fn _builtin_last(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
         var args = self._parse_expanded_builtin_arguments(invoke)
+        finally {
+            self._free_args(args)
+        }
 
         if args.size() == 0 {
             self._builtin_report(
@@ -4007,6 +4031,9 @@ pub class PPWalker {
     priv fn _builtin_rest(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
         var args = self._parse_expanded_builtin_arguments(invoke)
+        finally {
+            self._free_args(args)
+        }
 
         for var k: usize = 1; k < args.size(); ++k {
             if k > 1 {
@@ -4022,6 +4049,9 @@ pub class PPWalker {
     priv fn _builtin_butlast(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
         var args = self._parse_expanded_builtin_arguments(invoke)
+        finally {
+            self._free_args(args)
+        }
 
         if args.size() == 0 {
             return out
@@ -4046,6 +4076,9 @@ pub class PPWalker {
     priv fn _builtin_paste(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
         var args = self._parse_expanded_builtin_arguments(invoke)
+        finally {
+            self._free_args(args)
+        }
 
         if args.size() == 0 {
             self._builtin_report(
@@ -4205,6 +4238,9 @@ pub class PPWalker {
     priv fn _builtin_unstringify(self, invoke: *Self::InvocationInfo) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
         var args = self._parse_expanded_builtin_arguments(invoke)
+        finally {
+            self._free_args(args)
+        }
 
         if args.size() != 1 || args[0]->size() != 1 {
             self._builtin_report(
@@ -4333,6 +4369,9 @@ pub class PPWalker {
         var *out       = @create TokenBuffer<512>()
         var found: u64 = 0
         var args       = self._parse_builtin_arguments(invoke)
+        finally {
+            self._free_args(args)
+        }
 
         if args.size() == 1 && args[0]->size() == 1 {
             var *name_tok = args[0]->get(0)
@@ -4484,6 +4523,9 @@ pub class PPWalker {
 
         if invoke->has_args {
             var args = self._parse_builtin_arguments(invoke)
+            finally {
+                self._free_args(args)
+            }
 
             var valid = args.size() == 1
                 && args[0]->size() == 1
@@ -4552,6 +4594,9 @@ pub class PPWalker {
                           level:  DiagSeverity) -> *(TokenBuffer<512>) {
         var *out = @create TokenBuffer<512>()
         var args = self._parse_builtin_arguments(invoke)
+        finally {
+            self._free_args(args)
+        }
 
         if args.size() == 0 {
             return out

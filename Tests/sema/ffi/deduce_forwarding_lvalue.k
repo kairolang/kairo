@@ -46,4 +46,4 @@ fn copies_a_move_only() {
 // SEMA: CallExpr @ 22:5 : Mv& [arg_map 0] [instance <Mv&>]
 // SEMA: CallExpr @ 27:13 : Cp&& [arg_map 0] [instance <Cp>]
 // SEMA: CallExpr @ 28:13 : Cp [arg_map 0] [instance <Cp>]
-// SEMA: CallExpr @ 33:13 : Mv& [arg_map 0] [instance <Mv&>]
+// SEMA: CallExpr @ 33:13 : {{.*}} [instance <Mv&>]

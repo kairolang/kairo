@@ -185,31 +185,13 @@ extend MoveCheck {
 
         // A closure's demoted moves stay on the enclosing function's reuse
         // rows: the function, not the closure, is what an instance judges.
-        var saved       = self._enter_body()
-        var *saved_fn?  = self._fn
-        var saved_caps  = move(self._caps)
-        var saved_out   = move(self._out)
-        var saved_hits  = move(self._out_hits)
-        var saved_when  = move(self._out_when)
-        var saved_pty   = self._out_pty.copy()
-        var saved_pany  = move(self._out_pany)
-        var saved_exits = self._exits
-        var saved_bp    = self._body_panics
-        var saved_cbr   = self._body_refusal.copy()
+        var saved = self._enter_body(&null, n)
         self._body_panics = ((n->modifiers as u16) & (FnModifier::IsPanic as u16)) != 0
         // As _fn_refusal: no exit is walked at an `await`.
         if ((n->modifiers as u16) & (FnModifier::IsAsync as u16)) != 0 {
             self._body_refusal = "it is a local of an 'async' closure"
         }
 
-        self._fn       = &null
-        self._caps     = []
-        self._out      = []
-        self._out_hits = []
-        self._out_when = []
-        self._out_pty.clear()
-        self._out_pany = []
-        self._exits    = 0
         if n->caps_resolved {
             for var i: usize = 0; i < n->held.size(); ++i {
                 var cm = n->held[i].mode
@@ -240,16 +222,7 @@ extend MoveCheck {
         self._returning = &null
         self._settle_locals(&null)
         var left = move(self._out)
-        self._fn           = saved_fn
-        self._caps         = saved_caps
-        self._out          = saved_out
-        self._out_hits     = saved_hits
-        self._out_when     = saved_when
-        self._out_pty      = saved_pty
-        self._out_pany     = saved_pany
-        self._exits        = saved_exits
-        self._body_panics  = saved_bp
-        self._body_refusal = saved_cbr
+        self._out = []
         self._leave_body(saved)
         // The closure may run at any time from here on, and its body leaves
         // these moved-from: the captured storage is moved-from once the

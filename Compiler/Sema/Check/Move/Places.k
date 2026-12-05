@@ -131,9 +131,11 @@ extend MoveCheck {
     }
 
     /// `x` names a local variable or a by-value parameter of the function
-    /// being checked: what C++ moves from when it is returned by name.
+    /// or closure being checked: what C++ moves from when it is returned by
+    /// name. In a closure body a capture names the enclosing body's
+    /// binding, never one of the closure's own.
     prot fn _returned_local(self, x: *Expr?) -> bool {
-        if !isa_and_present<NamedIdentExpr>(x) || self._fn == &null {
+        if !isa_and_present<NamedIdentExpr>(x) || (self._fn == &null && self._closure == &null) {
             return false
         }
 
@@ -144,17 +146,35 @@ extend MoveCheck {
 
         if isa<ParamDecl>(d) {
             var *p = cast<ParamDecl>(d)
-            return !p->is_self && p->mode == ParamMode::Value
+            if p->is_self || p->mode != ParamMode::Value {
+                return false
+            }
+
+            if self._closure == &null {
+                return true
+            }
+
+            var *c = unwrap!(self._closure)
+            for var i: usize = 0; i < c->params.size(); ++i {
+                if *c->params.get(i) == p {
+                    return true
+                }
+            }
+
+            return false
         }
 
         // A borrowing binder (VariableDecl::borrows, borrow_inst) holds no
-        // value of its own to move.
+        // value of its own to move. The body's range holds its own locals
+        // and none it captures, which are declared before it.
         if isa<VariableDecl>(d) {
             var *v = cast<VariableDecl>(d)
+            var range = if (self._closure != &null) => (unwrap!(self._closure)->range)
+                        else => unwrap!(self._fn)->range
             return v->storage == StorageClass::Var
                 && !v->borrows
                 && !v->borrow_inst
-                && self._fn->range.contains(v->range.start)
+                && range.contains(v->range.start)
         }
 
         return false

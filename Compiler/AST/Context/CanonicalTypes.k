@@ -438,13 +438,20 @@ pub class CanonicalTypeStore {
     /// qualified(CONST, qualified(VOLATILE, T)) is ONE node carrying both
     /// bits and a QualifiedType never wraps a QualifiedType. Layout is the
     /// inner's: a qualifier changes what may be done with the object, not
-    /// its bytes.
+    /// its bytes. A C++ reference type takes no qualifier: it is returned
+    /// as is.
     pub fn qualified(self, inner: *Type?, quals: u8) -> *Type? {
         if inner == &null {
             return &null
         }
 
         if quals == 0 {
+            return inner
+        }
+
+        // cv on a reference is ignored ([dcl.ref]/1): `const S` over S := U&
+        // is U&. A written `const T&` qualifies the referee, never the ref.
+        if isa<CXXLValueRefType>(inner) || isa<CXXRValueRefType>(inner) {
             return inner
         }
 
