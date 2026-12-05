@@ -2339,6 +2339,12 @@ pub class TypeCastExpr derives Expr {
     /// not one.
     pub var identity: bool = false
 
+    /// `x as T?` from an x of type T: the implicit T -> T? written out.
+    /// Written by CastTyping; MoveCheck transfers the operand into the
+    /// nullable as it does at an implicit site, so a MOVE x is moved, not
+    /// copied, and is moved-from after the cast.
+    pub var nullable_wrap: bool = false
+
     /// `p as (*D)?` from a `*B` with D below B: the CHECKED downcast
     /// (casting.md), null when the dynamic type is not a D. Written by
     /// CastTyping; EmitIR spells it as a dynamic_cast whose null pointer

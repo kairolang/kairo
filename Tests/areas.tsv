@@ -977,6 +977,7 @@ codegen/arrays/eval_extent_for_in_run.k	iter.for-loops	arrays,lib.slice,eval.con
 codegen/arrays/optional_chain_members_run.k	arrays	lib.slice,null.operators,eval.constants
 codegen/arrays/fixed_array_members_ir.k	arrays	lib.slice
 codegen/arrays/fixed_array_eq_conformance_run.k	arrays	iface.conformance,iface.witnesses,lib.slice,lib.vector,ops.overloading
+codegen/arrays/fixed_array_fill_copyable_run.k	arrays	requires,iface.witnesses,iface.conformance,lib.slice
 codegen/arrays/fixed_array_in_list_run.k	arrays	lib.vector,iface.conformance
 codegen/arrays/fixed_array_literal_compare_run.k	arrays	lib.slice,ops.overloading,conv.primitive,generics.instantiation,expr.literals
 codegen/arrays/generic_array_by_value.k	arrays	stmt.bindings,generics.unbounded,move.copy
@@ -1037,6 +1038,7 @@ codegen/casts/int_to_bf16_targets.k	conv.primitive	cg.backend,target.freestandin
 codegen/casts/nullable_raw_pointer_cast_run.k	conv.casts	null.operators,ptr.kinds
 codegen/casts/ptr_to_usize_shapes.k	conv.casts	ptr.kinds,layout.records
 codegen/casts/ptr_usize_roundtrip.k	conv.casts	ptr.kinds,generics.instantiation
+codegen/casts/value_as_own_nullable_run.k	conv.casts	null.operators,move.check
 codegen/clang_builtins.k	intrinsics	panic.crash
 codegen/clang_diag_noise_dropped.k	diag.clang	diag.rendering,cxx.view,diag.registry
 codegen/class_template_nested_enum_enumerator.k	generics.instantiation	enum.plain,resolve.members
@@ -2929,6 +2931,7 @@ preprocessor/errors/arity_both_directions.k	pp.macros	-
 preprocessor/errors/builtin_multiline_body_discarded.k	pp.macros	-
 preprocessor/errors/duplicate_macro.k	pp.macros	-
 preprocessor/errors/eval_if_open_branch_unknown_macro.k	pp.macros	eval.if
+preprocessor/errors/eval_if_sema_branch_unknown_macro.k	pp.macros	eval.if
 preprocessor/errors/import_in_macro_body.k	pp.macros	mod.import-forms
 preprocessor/errors/macro_block_scope_ends.k	pp.macros	-
 preprocessor/errors/macro_ffi_block_scope.k	pp.macros	ffi.declarations
@@ -2953,6 +2956,8 @@ preprocessor/eval_if_kept_branch_compile_error.k	pp.macros	eval.if
 preprocessor/eval_if_kept_branch_errors.k	pp.macros	eval.if
 preprocessor/eval_if_taken_compile_error.k	eval.if	pp.macros
 preprocessor/eval_if_untaken_compile_error.k	eval.if	pp.macros,layout.records
+preprocessor/eval_if_instance_compile_error.k	eval.if	pp.macros,generics.instantiation
+preprocessor/eval_if_instance_compile_error_run.k	eval.if	pp.macros,generics.instantiation
 preprocessor/expand.k	pp.macros	expr.literals,parse.expr
 preprocessor/ffi_import_angle_header.k	ffi.declarations	cxx.headers
 preprocessor/ffi_import_angle_header_quoted.k	cxx.headers	ffi.declarations
@@ -4250,6 +4255,7 @@ sema/move_check/use_after_ctor_cast.k	move.check	conv.casts,null.narrowing
 sema/move_check/use_after_move_copy_hint.k	move.check	move.copy,diag.rendering
 sema/move_check/use_after_move_into_init_field.k	move.check	enum.adt,life.destruction
 sema/move_check/init_field_use_after_move.k	move.check	life.init,enum.adt,generics.instantiation
+sema/move_check/value_as_own_nullable_moves.k	move.check	conv.casts
 sema/move_check/variadic_enum_reuse.k	move.check	enum.adt,packs,generics.instantiation
 sema/move_check/yield_const_element_move_only.k	move.copy	generators,lib.vector,sema.const
 sema/move_check/yield_const_move_only.k	move.copy	generators,sema.const,diag.clang
@@ -4690,6 +4696,7 @@ codegen/nullable/safe_call_args_chain_run.k	null.operators	null.narrowing,expr.c
 sema/nullable/safe_call_args_narrowing.k	null.narrowing	null.operators,expr.calls
 parser/expr/try_arm_order_recovery.k	parse.expr.control	panic.try-catch
 sema/check/assoc_bound_priv_member.k	iface.assoc-types	iface.conformance,resolve.visibility
+sema/ffi/cxx_template_errors/priv_ctor_make_shared.k	cxx.templates	resolve.visibility,cxx.calls
 sema/ffi/cxx_template_errors/priv_ctor_make_unique.k	cxx.templates	resolve.visibility,cxx.calls
 sema/redecl_merge/kairo-only/cxx-sig-collision-safety-args.k	resolve.redecl	ptr.kinds,cxx.types,generics.instantiation
 sema/redecl_merge/kairo-only/cxx-sig-collision-safety-class-spec.k	resolve.redecl	ptr.kinds,cxx.types,generics.specialization

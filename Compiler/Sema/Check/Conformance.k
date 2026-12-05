@@ -708,10 +708,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return
         }
 
-        var rt: *Type? = null
-        if ch->steps.size() >= 2 {
+        // a member found on a fixed array's slice view or an `@implicit op
+        // as` result is called on hop_type, not on the receiver: reading the
+        // receiver (`[u8; 4]`, no record) skips the clause, and the
+        // primitive's Copyable witness its row carries is never emitted
+        var rt: *Type? = ch->steps.get(ch->steps.size() - 1)->hop_type
+        if rt == &null && ch->steps.size() >= 2 {
             rt = ch->steps.get(ch->steps.size() - 2)->resolved_type
-        } else if ch->base != &null {
+        } else if rt == &null && ch->base != &null {
             rt = unwrap!(ch->base)->type_
         }
 

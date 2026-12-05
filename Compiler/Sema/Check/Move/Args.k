@@ -267,12 +267,29 @@ extend MoveCheck {
         self._operator_panics(opd)
     }
 
-    /// `x as T` through a converting constructor is the construction
-    /// `T(x)` (OperatorLowering): `x` is its one argument, so a MOVE `x`
-    /// moves into a by-value parameter exactly as in a written `T(x)`.
-    prot fn _ctor_cast_operand(self, n: *Expressions::TypeCastExpr) {
+    /// The operand of a cast that takes it by value. `x as T` through a
+    /// converting constructor is the construction `T(x)` (OperatorLowering):
+    /// `x` is its one argument, so a MOVE `x` moves into a by-value
+    /// parameter exactly as in a written `T(x)`. `x as T?` from a `T`
+    /// (TypeCastExpr::nullable_wrap) is the implicit wrap, so `x` transfers
+    /// into the nullable as in `var y: T? = x`.
+    prot fn _cast_operand(self, n: *Expressions::TypeCastExpr) {
+        if n->operand == &null || n->is_poisoned() {
+            return
+        }
+
+        if n->nullable_wrap {
+            self._transfer(
+                n->operand,
+                f"into the '{self._tu.str(n->type_)}' of the cast",
+                n->type_,
+            )
+
+            return
+        }
+
         var *f? = dyn_cast_if_present<FunctionDecl>(n->resolved_ctor)
-        if f == &null || n->operand == &null || n->is_poisoned() {
+        if f == &null {
             return
         }
 

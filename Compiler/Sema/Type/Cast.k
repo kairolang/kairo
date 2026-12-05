@@ -9,6 +9,9 @@
 ///                                            pointee too, by [conv.qual].
 ///                                            A drop at any level is an
 ///                                            error naming `as unsafe *`
+///       1a'. `T as T?`                       the implicit wrap; MoveCheck
+///                                            moves the operand in
+///                                            (TypeCastExpr::nullable_wrap)
 ///       1c. `T? as U?`, no conversion of     judged as `T as U?`; null kept
 ///           the nullable's own               (TypeCastExpr::null_lift)
 ///       2. target is `unsafe *X`             reinterpret; U: needs unsafe ctx
@@ -320,6 +323,20 @@ pub class <T: type> CastTyping {
             )
 
             return &null
+        }
+
+        // 1a'. `T as T?`: the implicit T -> T? (type-system.mdx) written
+        //      out, for any T: a record, an enum, a pointer, a generic
+        //      parameter. must come before the rungs below, they strip the
+        //      `?` and judge `T as T`, which a record has no conversion
+        //      for (the ctor rung reads it as `T(x)`, a bounds-checked T
+        //      asks its bounds). Lowered as the implicit site is, and
+        //      MoveCheck moves the operand into the nullable as it does
+        //      there (TypeCastExpr::nullable_wrap).
+        if mode != CastMode::Unsafe && self._wraps(unwrap!(src), unwrap!(target)) {
+            n->nullable_wrap = true
+            self._lint_widening(n, src, target, expected)
+            return target
         }
 
         // 1c. `T? as U?` that the nullable itself does not convert (no
@@ -1076,6 +1093,18 @@ pub class <T: type> CastTyping {
         }
 
         return self.dyn()->tu.str_apart(src, against)
+    }
+
+    /// `src as target` is `T as T?`: the target is a nullable whose inner
+    /// the implicit rules take `src` to exactly (cv and a C++ reference
+    /// read through), so the one conversion left is the wrap.
+    priv fn _wraps(self, src: *Type, target: *Type) -> bool {
+        if self.dyn()->tu.nullable_inner(canon_unqual(src)) != &null {
+            return false
+        }
+
+        var *inner? = self.dyn()->tu.nullable_inner(canon_unqual(target))
+        return inner != &null && self.dyn()->conv.implicit(src, inner) == ImplicitRank::Exact
     }
 
     /// `src as target` is a `T? as U?` whose nullable has no conversion

@@ -838,6 +838,7 @@ fn io_type_cast_expr(ar: *ASTArchive, n: *Expressions::TypeCastExpr) {
         ar->sema_none<Decl>(n->resolved_ctor, "TypeCastExpr::resolved_ctor")
         ar->sema_false(n->widening, "TypeCastExpr::widening")
         ar->sema_false(n->identity, "TypeCastExpr::identity")
+        ar->sema_false(n->nullable_wrap, "TypeCastExpr::nullable_wrap")
         ar->sema_false(n->checked_downcast, "TypeCastExpr::checked_downcast")
         ar->sema_false(n->null_lift, "TypeCastExpr::null_lift")
         ar->sema_false(

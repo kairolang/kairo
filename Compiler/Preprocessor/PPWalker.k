@@ -220,9 +220,9 @@ const COND_SEMA:  u8 = 3
 /// other text; BRANCH_OPEN is walked, and an unknown macro in it is an
 /// error only if Sema keeps the branch; BRANCH_DEAD is not walked at all;
 /// BRANCH_SEMA is walked as BRANCH_LIVE, but whether it is kept is Sema's
-/// to decide (a condition without `defined!`). A `compile_error!`,
-/// `compile_warn!` or `compile_note!` in an OPEN or SEMA branch is reported
-/// only if Sema keeps the branch.
+/// to decide (a condition without `defined!`). An unknown macro, an
+/// ambiguous one, a `compile_error!`, `compile_warn!` or `compile_note!` in
+/// an OPEN or SEMA branch is reported only if Sema keeps the branch.
 const BRANCH_LIVE: u8 = 0
 const BRANCH_OPEN: u8 = 1
 const BRANCH_DEAD: u8 = 2
@@ -2643,7 +2643,7 @@ pub class PPWalker {
 
             // In a branch only Sema can decide, the name is unknown only if
             // the branch is kept: Sema reports it then.
-            if self._open_depth > 0 && self._tu != &null {
+            if self._undecided() && self._tu != &null {
                 self._defer_to_sema(inv, DiagID::R013E, "")
                 self._emit_poison(inv)
                 return
@@ -3687,6 +3687,12 @@ pub class PPWalker {
         )->emit()
     }
 
+    /// The walk is inside an OPEN or SEMA branch: whether it is kept is
+    /// Sema's call, so what the branch alone makes an error waits for it.
+    priv fn _undecided(self) -> bool {
+        return self._open_depth > 0 || self._sema_depth > 0
+    }
+
     /// `code` at `inv`, inside an `eval if` branch only Sema decides: filed
     /// for EvalIfFolding, which reports it if the branch is kept.
     priv fn _defer_to_sema(self, inv: *Self::InvocationInfo, code: DiagID, const message: string) {
@@ -3714,7 +3720,7 @@ pub class PPWalker {
 
         // Filed now, not at _finalize: deferred_macro_errors stays in source
         // order with the compile_* diagnostics the rest of the walk files.
-        var open = self._open_depth > 0
+        var open = self._undecided()
         self._foreign_open.push(open)
         if open {
             self._foreign_deferred.push(self._tu->deferred_macro_errors.size())
@@ -4617,7 +4623,7 @@ pub class PPWalker {
 
         // In a branch only Sema decides, the diagnostic belongs to the
         // branch: Sema reports it if the branch is kept.
-        if (self._open_depth > 0 || self._sema_depth > 0) && self._tu != &null {
+        if self._undecided() && self._tu != &null {
             self._defer_to_sema(invoke, code, message)
             return out
         }
@@ -4779,7 +4785,7 @@ pub class PPWalker {
         var message = f"ambiguous import: macro '{nm}!' is brought by more than one wildcard import"
         // In a branch only Sema decides, the use is an error only if the
         // branch is kept: Sema reports it then, without the notes.
-        if self._open_depth > 0 && self._tu != &null {
+        if self._undecided() && self._tu != &null {
             self._defer_to_sema(inv, DiagID::R016E, message)
             return
         }
@@ -4834,10 +4840,10 @@ pub class PPWalker {
 
     /// Each C macro use this walk made, once the walk knows whether the file
     /// imports a C or C++ header. With one, every entry stays Pending for
-    /// Sema's resolve stage, and an OPEN branch's R013E filed for it is
+    /// Sema's resolve stage, and an undecided branch's R013E filed for it is
     /// withdrawn. With none, the name is an unknown macro: Poisoned (the
     /// parser recovers silently at the marker) and R013E, in source order,
-    /// unless its OPEN branch already filed the R013E for Sema.
+    /// unless its undecided branch already filed the R013E for Sema.
     priv fn _decide_foreign_uses(self) {
         if self._ffi_headers.size() > 0 {
             self._withdraw_foreign_deferred()

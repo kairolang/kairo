@@ -163,6 +163,7 @@ import AST::Node::PrimaryExpressions::{
     ChainExpr,
     IntegerLiteralExpr,
     NamedIdentExpr,
+    StringLiteralExpr,
 }
 import AST::Node::Program::{
     TopLevelItem,
@@ -175,7 +176,10 @@ import AST::Node::Statements::{
     StaticAssertStmt,
 }
 import AST::Node::Types::FixedArrayType
-import AST::Visitor::ASTWriter::ASTWriter
+import AST::Visitor::ASTWriter::{
+    ASTWriter,
+    ListBuilder,
+}
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::named_declared_here
@@ -203,6 +207,7 @@ import Sema::SemaContext::{
     SemaContext,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::FlagSet::FlagSet
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
@@ -400,6 +405,9 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     priv var _folded: [SourceRange]
     /// E only: the range of each `eval if` left to the late fold.
     priv var _waits_at: [SourceRange]
+    /// Each `eval if` of this run that stays `if constexpr` in a generic
+    /// body: each instance instantiates only the branch it takes.
+    priv var _per_instance: [*ConditionalStmt]
     /// Each condition the last _choose decided, and its truth, in chain
     /// order: what a late body fold pins (_body_pins).
     priv var _decided:     [*Expr]
@@ -483,7 +491,9 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 continue
             }
 
-            self._report_deferred(i)
+            if !self._per_instance_error(i) {
+                self._report_deferred(i)
+            }
         }
     }
 
@@ -494,7 +504,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         for var k: usize = 0; k < self.sc->held_macro_diags.size(); ++k {
             var i  = self.sc->held_macro_diags[k]
             var at = unwrap!(self.sc->tu)->deferred_macro_errors.get(i)->site.start
-            if !self._discarded(at) {
+            if !self._discarded(at) && !self._per_instance_error(i) {
                 self._report_deferred(i)
             }
         }
@@ -523,6 +533,140 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         }
 
         return false
+    }
+
+    /// Entry `i`, a compile_error!, when it sits in a branch of an `eval if`
+    /// that stays `if constexpr` in a generic body (_per_instance): becomes
+    /// `assert static false, "msg"` at the head of that branch instead of
+    /// an error now. An instance instantiates only the branch it takes
+    /// ([stmt.if]/2) and an assertion that names no parameter is checked
+    /// only when instantiated, so the error is reported by the backend at
+    /// each instance that takes the branch and at no other. False when `i`
+    /// is no such entry: it is reported now. compile_warn! / compile_note!
+    /// have no per-instance form and are reported now.
+    priv fn _per_instance_error(self, i: usize) -> bool {
+        var *entry = unwrap!(self.sc->tu)->deferred_macro_errors.get(i)
+        if entry->code != (DiagID::R010E as u32) || self.ctx->sm == &null {
+            return false
+        }
+
+        var at                     = entry->site.start
+        var branch: *CompoundStmt? = null
+        for var k: usize = 0; k < self._per_instance.size(); ++k {
+            var *b? = self._branch_at(self._per_instance[k], at)
+            if b == &null || b == branch {
+                continue
+            }
+
+            // the innermost: an outer branch holds an inner one's range
+            if branch == &null || unwrap!(branch)->range.contains(b->range.start) {
+                branch = b
+            }
+        }
+
+        if branch == &null {
+            return false
+        }
+
+        var *cond = BooleanLiteralExpr::create(self.sc->ctx, entry->site, false)
+        var *sa = StaticAssertStmt::create(
+            self.sc->ctx,
+            entry->site,
+            cond,
+            self._message_literal(entry->written, entry->message),
+        )
+
+        var b = ListBuilder<*Stmt>(self.sc->ctx)
+        b.push(sa)
+        for var k: usize = 0; k < unwrap!(branch)->body.size(); ++k {
+            b.push(unwrap!(branch)->body[k])
+        }
+
+        b.freeze_into(&unwrap!(branch)->body)
+        return true
+    }
+
+    /// The branch of chain `n` that holds `at`; null when none does, or when
+    /// more than one does (a chain a macro made shares the invocation's
+    /// range in every branch, so the location names none of them).
+    priv fn _branch_at(self, n: *ConditionalStmt, at: SourceLocation) -> *CompoundStmt? {
+        var found: *CompoundStmt? = null
+        var hits:  u32            = 0
+        var *c?                   = n
+        while c != &null {
+            if c->then_ != &null && c->then_->range.contains(at) {
+                found = c->then_
+                hits += 1
+            }
+
+            if c->else_ == &null {
+                break
+            }
+
+            if isa_and_present<ConditionalStmt>(c->else_) {
+                c = cast<ConditionalStmt>(unwrap!(c->else_))
+                continue
+            }
+
+            var *eb? = dyn_cast_if_present<CompoundStmt>(c->else_)
+            if eb != &null && eb->range.contains(at) {
+                found = eb
+                hits += 1
+            }
+
+            break
+        }
+
+        return if (hits == 1) => (found) else => &null
+    }
+
+    /// The literal a compile_error! was written with, as the message of an
+    /// `assert static`: its source range inside `written`, the invocation
+    /// as written, found by `text` (the literal's spelling). The backend
+    /// spells an assertion's message from its source, so the node carries
+    /// no immediate. Null when the text is not spelled there (a message a
+    /// macro argument supplies): the assertion then has no message.
+    priv fn _message_literal(self, written: SourceRange, const text: string) -> *Expr? {
+        if text.size() < 2 {
+            return &null
+        }
+
+        var src = self.ctx->sm->get_text(written)
+        var n   = text.size()
+        if src.size() < n {
+            return &null
+        }
+
+        for var k: usize = 0; k + n <= src.size(); ++k {
+            var same = true
+            for var j: usize = 0; j < n; ++j {
+                if src.data()[k + j] != text.data()[j] {
+                    same = false
+                    break
+                }
+            }
+
+            if !same {
+                continue
+            }
+
+            var r = SourceRange(
+                written.start.with_offset(k as i64),
+                written.start.with_offset((k + n) as i64),
+            )
+
+            var t = Token()
+            t.kind  = TokenKind::LitString
+            t.range = r
+            return StringLiteralExpr::create(
+                self.sc->ctx,
+                r,
+                t,
+                FlagSet<StringLiteralExpr::StringKind, u8>(),
+            )
+        }
+
+        return &null
     }
 
     /// Entry `i` of TranslationUnit::deferred_macro_errors, reported as the
@@ -738,10 +882,16 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             if self._body_depth > 0 {
                 self._body_undecided(n, r)
                 // `if constexpr`: both branches stay, and are resolved and typed.
-                return ASTWriter<EvalIfFolding>::transform_conditional_stmt(
+                var out = ASTWriter<EvalIfFolding>::transform_conditional_stmt(
                     self,
                     n,
                 )
+
+                if !n->eval_deferred && self._generic_owner(false) != &null {
+                    self._per_instance.push(n)
+                }
+
+                return out
             }
 
             // A type fact (r == 2) waits; anything else was reported, and the
@@ -1095,7 +1245,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         )
 
         b.first(at->range)
-        var *owner? = self._generic_owner()
+        var *owner? = self._generic_owner(true)
         // An interface has no partial specializations to select a member
         // set with, so it gets no note.
         if owner != &null && isa<Declarations::ExtensionDecl>(owner) {
@@ -1122,13 +1272,15 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         b.emit()
     }
 
-    /// The innermost generic record around the `eval if` being reported.
-    priv fn _generic_owner(self) -> *Decl? {
+    /// The innermost generic declaration around the `eval if` being
+    /// walked: with `records_only`, a generic record (or extension or
+    /// interface); else a generic function too.
+    priv fn _generic_owner(self, records_only: bool) -> *Decl? {
         var i = self._dcs.size()
         while i > 0 {
             i -= 1
             var *dc = self._dcs[i]
-            if dc == &null || !dc->is_type_scope() {
+            if dc == &null || (records_only && !dc->is_type_scope()) {
                 continue
             }
 

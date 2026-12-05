@@ -25,7 +25,8 @@ ffi "c++" import "Native/Types.hh"
 /// (`X(X&)`, C++ of a Kairo `@copy fn X(self, other: Self)`) that forces it,
 /// and `field` the by-value field of `rec` (or of a record it holds) through
 /// which `ctor`'s record is reached, null when `ctor` is `rec`'s own. All
-/// null: no such record.
+/// null: no such record. For CopyFault::PrivateCtor `ctor` is the
+/// constructor that is not public and `field` stays null.
 pub struct MutableCopyCause {
     pub var rec:   unsafe *const clang::CXXRecordDecl      = &null
     pub var ctor:  unsafe *const clang::CXXConstructorDecl = &null
@@ -51,6 +52,9 @@ pub enum CopyFault derives u8 {
     /// Has no copy from a const object at all: the copy constructor is
     /// deleted, or implicitly deleted by a user-declared move.
     Deleted,
+    /// Declares a constructor that is not public (C++ of a Kairo `priv fn
+    /// X(self, ...)`), which a library template cannot call.
+    PrivateCtor,
 }
 
 module detail {
@@ -194,10 +198,44 @@ module detail {
         return rd->needsImplicitCopyConstructor() && rd->defaultedCopyConstructorIsDeleted()
     }
 
+    /// The first constructor `rd_in` declares that is not public, or null.
+    /// Implicit and deleted ones are skipped: no source declares them.
+    pub fn private_ctor(rd_in: unsafe *const clang::CXXRecordDecl) -> unsafe *const clang::CXXConstructorDecl {
+        if rd_in == &null {
+            return &null
+        }
+
+        var unsafe *rd = rd_in->getDefinition()
+        if rd == &null {
+            return &null
+        }
+
+        for c in rd->ctors() {
+            if c->isImplicit() || c->isDeleted() || c->getAccess() == clang::AS_public {
+                continue
+            }
+
+            return c
+        }
+
+        return &null
+    }
+
     /// Fills `out` when `rd` itself has the fault `kind`.
     pub fn fault_of_record(rd:         unsafe *const clang::CXXRecordDecl,
                            @inout out: MutableCopyCause,
                            kind:       CopyFault) -> bool {
+        if kind == CopyFault::PrivateCtor {
+            var unsafe *pc = private_ctor(rd)
+            if pc == &null {
+                return false
+            }
+
+            out.rec  = rd
+            out.ctor = pc
+            return true
+        }
+
         if kind == CopyFault::Deleted {
             var by = CopyDeletedBy::Declared
             if !copy_deleted(rd, unsafe &by) {

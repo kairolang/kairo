@@ -113,6 +113,11 @@ pub class ClangDiagGroup {
     /// The record clang's text says it could not copy ("call to deleted
     /// constructor of 'X'"), as clang names it.
     pub var nocopy_said: string = ""
+    /// A Kairo record of the group with a constructor that is not public
+    /// (CopyFault::PrivateCtor): its qualified C++ name and where that
+    /// constructor is declared.
+    pub var hidden_qual: string      = ""
+    pub var hidden_at:   SourceRange = SourceRange::invalid()
 
     fn ClangDiagGroup(self) { }
 
@@ -137,6 +142,8 @@ pub class ClangDiagGroup {
         self.nocopy_at    = SourceRange::invalid()
         self.nocopy_self  = false
         self.nocopy_said  = ""
+        self.hidden_qual  = ""
+        self.hidden_at    = SourceRange::invalid()
     }
 
     /// The group names a Kairo record that copies only from a non-const
@@ -1100,9 +1107,11 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         var explained = self._g.explained()
         var nocopy    = !explained && self._g.cannot_copy()
         var code      = DiagCode(DiagID::CL002E)
-        var text      = f"instantiating {what} here does not compile in C++: {self._g.msg}"
-        var first     = at
-        var on_arg    = false
+        var access    = self._access_reason()
+        var reason = if access.is_empty() => self._g.msg.copy() else => access.copy()
+        var text   = f"instantiating {what} here does not compile in C++: {reason}"
+        var first  = at
+        var on_arg = false
         if explained {
             code = DiagCode(DiagID::SC302E)
             text = f"'{self._g.why_rec}' cannot be copied here: instantiating {what} copies it from a const object or a temporary, and {self._copy_cause()}"
@@ -1149,6 +1158,10 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
             if self.cxx_chain || (!frame && !explained && !nocopy) {
                 self._note_into(b, i)
             }
+        }
+
+        if !explained && !nocopy && !access.is_empty() {
+            self._note_hidden_ctor(b, access)
         }
 
         if frames > 1 && !self.cxx_chain {
@@ -1495,6 +1508,106 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         )
     }
 
+    /// The first Kairo record among `info`'s arguments with a constructor
+    /// that is not public (hidden_qual, hidden_at), read while clang's AST is
+    /// alive: the frames that name it come before the candidate note whose
+    /// substitution failure says the constructor is private.
+    priv fn _note_private_ctor(self, const info: clang::Diagnostic) {
+        if self._g.hidden_at.is_valid() {
+            return
+        }
+
+        var c = clang_diag_copy_fault(info, CopyFault::PrivateCtor)
+        if c.rec == &null || c.ctor == &null {
+            return
+        }
+
+        var unsafe *csm = unsafe &info.getSourceManager()
+        var name = kairo::std::from_std_string<string>(c.rec->getNameAsString())
+        var at   = self._kairo_range_at(c.ctor->getLocation(), csm, name.size())
+        if !at.is_valid() || !self._in_kairo_source(at) {
+            return
+        }
+
+        self._g.hidden_qual = kairo::std::from_std_string<string>(
+            c.rec->getQualifiedNameAsString(),
+        )
+
+        self._g.hidden_at = at
+    }
+
+    /// The access refusal behind a call with no viable function, or "": the
+    /// group's only candidate was dropped by a substitution failure whose
+    /// reason is a constructor that is not public. make_shared and
+    /// emplace_back reach a Kairo `priv` constructor this way, through
+    /// `std::__construct_at`'s SFINAE check, so clang's primary only says
+    /// "no matching function"; make_unique calls the constructor directly
+    /// and clang's primary is the access error itself. Any other failure,
+    /// or several candidates, keeps clang's message.
+    priv fn _access_reason(self) -> string {
+        if !self._g.msg.starts_with("no matching function for call to ") {
+            return ""
+        }
+
+        var reason       = ""
+        var cands: usize = 0
+        for var i: usize = 0; i < self._g.notes.size(); ++i {
+            var *n = &self._g.notes[i]
+            if n->frame || !n->msg.starts_with("candidate ") {
+                continue
+            }
+
+            cands += 1
+            var sf = find(n->msg, "substitution failure", 0)
+            if sf == usize::MAX {
+                continue
+            }
+
+            var at = find(
+                n->msg,
+                "calling a private constructor of class '",
+                sf,
+            )
+
+            if at == usize::MAX {
+                at = find(
+                    n->msg,
+                    "calling a protected constructor of class '",
+                    sf,
+                )
+            }
+
+            if at != usize::MAX {
+                reason = n->msg[at..n->msg.size()].copy()
+            }
+        }
+
+        return if cands == 1 => reason else => ""
+    }
+
+    /// The note at the Kairo constructor `access` (_access_reason) refuses,
+    /// when the group found it (hidden_at) for the class the reason names.
+    priv fn _note_hidden_ctor(self, b: *DiagBuilder, const access: string) {
+        if !self._g.hidden_at.is_valid() || !access.ends_with("'") {
+            return
+        }
+
+        var q = find(access, "'", 0)
+        if q == usize::MAX || q + 2 > access.size() {
+            return
+        }
+
+        var said = access[q + 1..access.size() - 1].copy()
+        if said != self._g.hidden_qual {
+            return
+        }
+
+        var level = if self._has(access, "protected") => "protected" else => "private"
+        b->note(self._g.hidden_at.start, f"declared {level} here")->child_first(
+            self._g.hidden_at,
+        )
+    }
+
     /// The function the frame just added names: where it is declared and,
     /// once the group's record that cannot be copied is known, which
     /// parameter takes it (ClangNote::arg_index). Read here, while clang's
@@ -1567,6 +1680,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
         }
 
         self._note_no_copy(info)
+        self._note_private_ctor(info)
         if !self._g.why_rec.is_empty() {
             return
         }

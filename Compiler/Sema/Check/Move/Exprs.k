@@ -186,7 +186,7 @@ extend MoveCheck {
                     cast<Expressions::TypeCastExpr>(e)->resolved_op,
                 )
 
-                self._ctor_cast_operand(cast<Expressions::TypeCastExpr>(e))
+                self._cast_operand(cast<Expressions::TypeCastExpr>(e))
                 return tout
             } case ExprKind::SubscriptExpr {
                 var *sx = cast<Expressions::SubscriptExpr>(e)
