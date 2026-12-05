@@ -1866,7 +1866,7 @@ group = "format-strings"
     """
 
 [SC082]
-brief = "slice literal outlives its temporary array"
+brief = "slice view outlives the temporary it views"
 group = "literals"
 
     [SC082.E]
@@ -1880,9 +1880,19 @@ group = "literals"
     end of the full-expression. passing it as an argument or comparing it is fine; initializing a
     variable, returning it, storing it in a field or assigning it to a slice is not.
 
+    a temporary vector (`make_vec()`, `mk().items`) viewed as a slice is the same: its buffer is freed
+    at the end of the full-expression.
+
+    ```kairo
+    var s: [i32;] = make_vec();   // error
+    var v = make_vec();
+    var t: [i32;] = v;            // fine: `v` outlives the view
+    ```
+
     ## how to fix
 
-    use `[T]` to own the elements, or keep the array in a `var` that outlives the view and view that.
+    use `[T]` to own the elements, or keep the array or vector in a `var` that outlives the view and
+    view that.
     """
 
 [SC083]

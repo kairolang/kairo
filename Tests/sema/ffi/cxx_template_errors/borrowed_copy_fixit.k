@@ -38,14 +38,15 @@ fn main() -> i32 {
 // --- lit wiring ---
 // A borrowed value of a Kairo record that cannot be copied, handed to
 // push_back's `const T&`, which copies it: type checking passes, and the
-// build reports SC182E at the argument with the `.copy()` fix-it, since each
-// record has a `copy` method. The fixed file compiles and runs.
+// build reports SC182E at the argument, and each record has a `copy`
+// method, so the note naming it carries the `.copy()` fix-it (applied with
+// --notes). The fixed file compiles and runs.
 // RUN: rm -rf %t && mkdir -p %t
 // RUN: cp %s %t/cp.k
 // RUN: %kairo %t/cp.k --type-check-only
 // RUN: { %kairo %t/cp.k -o %t/cp.exe --cache-dir %t/c1 2>&1 || true; } > %t/diag.txt
 // RUN: %FileCheck %s --input-file=%t/diag.txt --implicit-check-not="error [" --implicit-check-not="in instantiation of"
-// RUN: python3 %S/../../../../Scripts/apply_fixits.py --from %t/diag.txt 2>&1 | %FileCheck %s --check-prefix=APPLIED
+// RUN: python3 %S/../../../../Scripts/apply_fixits.py --notes --from %t/diag.txt 2>&1 | %FileCheck %s --check-prefix=APPLIED
 // RUN: %kairo %t/cp.k -o %t/fixed.exe --cache-dir %t/c2
 // RUN: %t/fixed.exe
 //

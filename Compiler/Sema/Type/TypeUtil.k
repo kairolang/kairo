@@ -27,6 +27,7 @@ import AST::Context::DeclContext::{
 }
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
+    decl_extension_of,
     decl_generic_params,
     decl_is_imported,
     decl_is_instance,
@@ -2219,17 +2220,29 @@ pub class TypeUtil {
 
     /// Is `t` the vector/set/map/string lang record, or its structural form.
     fn is_lang(self, t: *Type?, k: WellKnownType) -> bool {
-        var *d? = self.sc->well_known->get(k)
-        if d == &null {
-            return false
-        }
+        return self.is_lang_decl(self.record_decl(t), k)
+    }
 
-        var *rd? = self.record_decl(t)
-        if rd == &null {
+    /// `rd` is the well-known record `k` or an instance of it.
+    fn is_lang_decl(self, rd: *Decl?, k: WellKnownType) -> bool {
+        var *d? = self.sc->well_known->get(k)
+        if d == &null || rd == &null {
             return false
         }
 
         return self.pattern_of(rd) == NameLookup::representative(d)
+    }
+
+    /// The record `f` is a method of: the one whose body declares it, or
+    /// the one the `extend` it is written in extends (the pattern of a
+    /// generic one). Null for a free function.
+    pub fn method_record(self, f: *Declarations::FunctionDecl?) -> *Decl? {
+        var *ext? = decl_extension_of(f)
+        if ext != &null {
+            return self.extended_record(ext)
+        }
+
+        return decl_type_owner(f)
     }
 
     /// A generator's declared return: `-> yield T`, as WRITTEN (the
@@ -2291,7 +2304,14 @@ pub class TypeUtil {
             return false
         }
 
-        if self.is_slice_literal(e_in) || self.is_temp_array_view(e_in, to) {
+        return self.is_slice_literal(e_in) || self.views_temp_storage(e_in, to)
+    }
+
+    /// `views_temporary` minus the slice literal, whose backing array a
+    /// `var` initializer extends: a temporary array or vector viewed as the
+    /// slice `to` dies at the end of the full-expression wherever it lands.
+    fn views_temp_storage(self, e_in: *Expr?, to: *Type?) -> bool {
+        if self.is_temp_array_view(e_in, to) {
             return true
         }
 
@@ -2300,6 +2320,7 @@ pub class TypeUtil {
             && !e->is_poisoned()
             && ExprFacts::is_temporary(e)
             && self.is_vector_like(e->type_)
+            && self.is_slice(self.strip_nullable(to))
     }
 
     pub fn is_string(self, t: *Type?) -> bool {

@@ -3653,8 +3653,6 @@ pub class <T: type> ExprParse {
     /// Bar<i32>  -> NamedIdentExpr("Bar", generic_args=[i32])
     /// self      -> NamedIdentExpr("self")
     priv inline fn _parse_ident_expr(self) -> *Expr {
-        type ASTTentativeGuard = T::TentativeGuard
-
         var id_ptr   = self.dyn()->current_ptr()
         var id_range = id_ptr->range
         var id_tok   = *id_ptr
@@ -3685,40 +3683,15 @@ pub class <T: type> ExprParse {
 
                 nte->range = id_range | self.dyn()->prev().range
             } else if verdict == Self::GenericVerdict::Unknown { // no evidence tentative parse
-                var t = ASTTentativeGuard(self.dyn())
                 var generic_args: llvm::SmallVector<ChainType::GenericArg, 4>
-                var ok = self.dyn()->_parse_generic_args(&generic_args)
+                if self.try_generic_args(&generic_args, false) {
+                    nte->generic_args.from_buf(
+                        generic_args.data(),
+                        generic_args.size(),
+                        self.dyn()->ctx,
+                    )
 
-                self.dyn()->forgive_close()
-
-                if ok && !generic_args.empty() {
-                    // check what follows: must be a valid postfix continuation
-                    var k = self.dyn()->ig_kind()
-                    if k == TokenKind::OpLParen
-                        || k == TokenKind::OpDot
-                        || k == TokenKind::OpArrow
-                        || k == TokenKind::OpColonColon
-                        || k == TokenKind::OpQuestionDot
-                        || k == TokenKind::OpQuestionArrow
-                        || k == TokenKind::OpLSquare
-                        || k == TokenKind::OpLBrace
-                        || k == TokenKind::OpComma
-                        || k == TokenKind::OpSemicolon
-                        || k == TokenKind::OpRParen
-                        || k == TokenKind::OpRSquare
-                        || k == TokenKind::OpRBrace
-                        || k == TokenKind::TkNewLine
-                        || k == TokenKind::TkEof {
-                        // commit
-                        nte->generic_args.from_buf(
-                            generic_args.data(),
-                            generic_args.size(),
-                            self.dyn()->ctx,
-                        )
-
-                        nte->range = id_range | self.dyn()->prev().range
-                        t.commit()
-                    }
+                    nte->range = id_range | self.dyn()->prev().range
                 }
             }
         }

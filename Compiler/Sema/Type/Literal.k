@@ -2535,19 +2535,23 @@ pub class <T: type> LiteralTyping {
         return true
     }
 
-    /// A non-lvalue array viewed as the slice `to`: the view points into a
-    /// temporary that dies at the end of the full-expression, so only an
-    /// argument or an operand may view one. A `var` initializer lands here
-    /// directly, since a literal there is extended and an array is not.
+    /// A non-lvalue array or vector viewed as the slice `to`: the view
+    /// points into a temporary that dies at the end of the full-expression,
+    /// so only an argument or an operand may view one. A `var` initializer
+    /// lands here directly, since a literal there is extended and an array
+    /// or a vector is not.
     fn reject_temp_array_view(self, e_in: *Expr, to: *Type?, const what: string) -> bool {
-        if !self.dyn()->tu.is_temp_array_view(e_in, to) {
+        if !self.dyn()->tu.views_temp_storage(e_in, to) {
             return false
         }
 
+        var *e = unwrap!(self.dyn()->tu.strip_parens(e_in))
+        var kind: string = if (self.dyn()->tu.is_vector_like(e->type_)) => ("vector")
+                           else => "array"
         self.dyn()->fail(
-            self.dyn()->tu.strip_parens(e_in),
+            e,
             DiagID::SC082E,
-            f"a view of a temporary array {what} would outlive the array; keep the array in a 'var' that outlives the view, or use '[T]' to own the elements",
+            f"a view of a temporary {kind} {what} would outlive the {kind}; keep the {kind} in a 'var' that outlives the view, or use '[T]' to own the elements",
         )
 
         return true

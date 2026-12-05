@@ -29,6 +29,7 @@ import AST::DeclFacts::{
     decl_bases,
     decl_fields,
     decl_methods,
+    decl_pattern,
 }
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::LowerTargets
@@ -1686,7 +1687,13 @@ extend EmitIR {
             return false
         }
 
-        var *en? = dyn_cast_if_present<EnumDecl>(rc->decl)
+        // variants live on the pattern: an instance's enum shell is minted
+        // with none (InstantiationRegistry::_new_instance), so `Null<int[3]>`
+        // itself has no present variant to find
+        var *en? = dyn_cast_if_present<EnumDecl>(
+            Speller::rep(decl_pattern(Speller::rep(rc->decl))),
+        )
+
         if en == &null || !unwrap!(en)->is_adt {
             return false
         }

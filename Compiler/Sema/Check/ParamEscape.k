@@ -25,6 +25,13 @@
 ///     on. A value that lands in a slot of an owning type (a slice
 ///     returned as `[T]`, a string) is a copy, and the flow ends there.
 ///
+///     A view of a vector or an array that `self` or an `@inout` parameter
+///     owns (`return self.items` as `[T;]`) borrows that object, as a
+///     returned generator over it does. A builtin vector, map or set
+///     method with a non-`const` `self` (`push`, `insert`) stores each
+///     argument of an element type in the container: its body writes
+///     through raw pointers the walk does not follow.
+///
 ///   Phase: CHECK (after ExprTyper: reads resolved callees, `arg_map`,
 ///          `is_generator` and expression types; before every lowering, so
 ///          it sees only what the user wrote)
@@ -48,6 +55,7 @@ import AST::ExprFacts::{
     CalleeOpt,
     callee_decl,
 }
+import AST::LangItems::WellKnownType
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -61,6 +69,7 @@ import AST::Node::Casting::{
     cast,
     dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     AbiKind,
@@ -79,6 +88,7 @@ import AST::Node::PrimaryExpressions::{
     NamedIdentExpr,
 }
 import AST::Node::Statements::ReturnStmt
+import AST::Node::Types::GenericParamType
 import AST::ParamMode::ParamMode
 import AST::Visitor::RecursiveASTVisitor::{
     RecursiveASTVisitor,
@@ -183,6 +193,19 @@ pub fn call_param_arg(c: *CallExpr, f: *FunctionDecl, i: usize, receiver: *bool)
     return &null
 }
 
+/// The index of `f`'s `self` parameter; 64 when it has none (or it is
+/// past the 64th).
+pub fn self_index(f: *FunctionDecl) -> usize {
+    for var i: usize = 0; i < f->params.size() && i < 64; ++i {
+        var *p? = f->params[i]
+        if p != &null && p->is_self {
+            return i
+        }
+    }
+
+    return 64
+}
+
 /// A parameter whose argument the callee may keep a reference to:
 /// `self`, `@inout`.
 pub fn param_by_ref(p: *ParamDecl?) -> bool {
@@ -257,6 +280,7 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
 
         self._at[key] = at
         if n == 0 || f->is_poisoned() || !self._followed(f) {
+            self._container_stores(f, at)
             return at
         }
 
@@ -302,10 +326,45 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             self._flows[(at - 1) as usize + i] = self._cur[i]
         }
 
+        self._container_stores(f, at)
         self._f      = s_f
         self._cur    = s_cur
         self._locals = s_locals
         return at
+    }
+
+    /// A builtin vector, map or set method with a non-`const` `self` keeps
+    /// each argument of an element type (`push(v: T)`, `insert(k: K, v:
+    /// V)`) in the container, `self`'s object: the summary at `at` says so.
+    priv fn _container_stores(self, f: *FunctionDecl, at: u64) {
+        var *rd? = self._tu.method_record(f)
+        if rd == &null
+            || !(self._tu.is_lang_decl(rd, WellKnownType::Vector)
+                || self._tu.is_lang_decl(rd, WellKnownType::HashMap)
+                || self._tu.is_lang_decl(rd, WellKnownType::HashSet)) {
+            return
+        }
+
+        var si = self_index(f)
+        if si >= f->params.size() || f->params[si]->is_const {
+            return
+        }
+
+        for var i: usize = 0; i < f->params.size(); ++i {
+            var *p? = f->params[i]
+            var k   = (at - 1) as usize + i
+            if i == si
+                || p == &null
+                || p->is_pack
+                || p->type_ == &null
+                || self._flows[k].sink != SINK_NONE {
+                continue
+            }
+
+            if isa_and_present<GenericParamType>(self._canon(p->type_)) {
+                self._flows[k].sink = si as i32
+            }
+        }
     }
 
     /// A body this compilation has, run by a direct call: not a virtual
@@ -556,6 +615,16 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
             return Carried {}
         }
 
+        // A vector or an array `self` or an `@inout` parameter owns, landing
+        // in a borrowing slot (the caller checked), is viewed in place: the
+        // view borrows that object.
+        if self._tu.is_vector_like(e->type_) || self._tu.viewable_array(e->type_) != &null {
+            var q = self._object_param(e, false)
+            if q < 64 {
+                return Carried { objs: (1 as u64) << (q as u64) }
+            }
+        }
+
         if isa<NamedIdentExpr>(e) {
             var *d? = cast<NamedIdentExpr>(e)->resolved_decl
             var pi  = self._param_index(d)
@@ -647,15 +716,7 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
     }
 
     priv fn _self_index(self) -> usize {
-        var *f = unwrap!(self._f)
-        for var i: usize = 0; i < f->params.size() && i < 64; ++i {
-            var *p? = f->params[i]
-            if p != &null && p->is_self {
-                return i
-            }
-        }
-
-        return 64
+        return self_index(unwrap!(self._f))
     }
 
     /// The index of `d` among the summarized function's parameters, the

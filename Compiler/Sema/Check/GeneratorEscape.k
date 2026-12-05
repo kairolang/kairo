@@ -26,9 +26,10 @@
 ///     local), or the call of a generator handed such a value as a plain
 ///     argument, which its frame then owns. A call's result is followed
 ///     through the callee's summary (ParamEscapes): a function that returns
-///     a generator over its `self` or `@inout` argument, or returns the
-///     value of a parameter, passes the argument's borrow on, so a slice or
-///     another value kept from such a call is judged like a generator. A
+///     a generator over its `self` or `@inout` argument, a view of a vector
+///     or an array that argument owns (`make().view()`), or the value of a
+///     parameter, passes the argument's borrow on, so a slice or another
+///     value kept from such a call is judged like a generator. A
 ///     temporary also stands behind a slice argument made from a slice
 ///     literal, a temporary array or a temporary vector, and behind the
 ///     receiver of a method found through a conversion (`v.windows(2)` on

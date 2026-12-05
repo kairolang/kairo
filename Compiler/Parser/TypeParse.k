@@ -122,8 +122,9 @@ pub class <T: type> TypeParse {
 
     /// The `>>` debt. The lexer gives `>>` as one token, so a nested generic
     /// whose `>` is the first half closes itself and owes the second half to
-    /// the list around it. owe_close() is the one writer that sets it,
-    /// pay_close() settles it (test and clear), forgive_close() drops one
+    /// the list around it. close_shift() consumes the `>>` and sets it
+    /// through owe_close(), the one writer; pay_close() settles it (test
+    /// and clear, and closes the owed list), forgive_close() drops one
     /// nobody is owed, owes_close() looks without settling. Only 0 or 1:
     /// `>>>` reaches the parser as `>>` then `>`, so it needs no more, and
     /// owing twice is owing one. `>>=` is a token of its own and is not
@@ -138,7 +139,23 @@ pub class <T: type> TypeParse {
         self._angle_debt = 1
     }
 
-    /// settles the debt if there is one.
+    /// consumes the `>>` under the cursor as the closer of the current
+    /// list (its newline guard pops here) and of the list around it,
+    /// which is owed its `>`. The newline after the `>>` is left for
+    /// pay_close or forgive_close to settle: the guard of the list
+    /// around is still pushed, and skipping on it read the next line as
+    /// the token after the generic arguments (`var e = f<i32, B<i32>>`
+    /// newline `return 0` rolled back to a comparison).
+    pub inline fn close_shift(self) {
+        self.owe_close()
+        self.dyn()->nl_pop()
+        self.dyn()->advance_raw(1)
+    }
+
+    /// settles the debt if there is one: the caller's list is closed,
+    /// so its newline guard pops here, and the newline after the `>>`
+    /// is skipped only when a bracket around the list suppresses it,
+    /// as after a `>` (ASTParse::advance_raw).
     ///
     /// ### Returns
     /// true if a `>` was owed (the caller's list is closed).
@@ -148,14 +165,20 @@ pub class <T: type> TypeParse {
         }
 
         self._angle_debt = 0
+        self.dyn()->nl_pop()
+        self.dyn()->settle_nl()
         return true
     }
 
     /// drops a debt without using it: after a list nothing encloses
-    /// (a `>>` there owes no one), and the defensive clears at a list's
-    /// start, where a debt can only be stale.
+    /// (a `>>` there owes no one, and its newline is settled here), and
+    /// the defensive clears at a list's start, where a debt can only be
+    /// stale.
     pub inline fn forgive_close(self) {
-        self._angle_debt = 0
+        if self._angle_debt != 0 {
+            self._angle_debt = 0
+            self.dyn()->settle_nl()
+        }
     }
 
     /// is a `>` owed? Settles nothing.
@@ -2182,7 +2205,6 @@ pub class <T: type> TypeParse {
 
         // a prior nested generic consumed >> and left one > for us
         if self.pay_close() {
-            self.dyn()->nl_pop()
             return true
         }
 
@@ -2267,7 +2289,11 @@ pub class <T: type> TypeParse {
             // below test the newline token and wrongly fall through to the
             // "expected ',' or '>'" error -> whole generic list bails -> the
             // tentative guard rolls back -> `Lookup < string` reparses as `<`.
-            self.dyn()->advance(T::SkipNL::Only) // skip NLs, do not move past real tokens
+            // not while a nested `>>` owes this list its `>`: the list closed
+            // with it, and the newline after it is the caller's.
+            if !self.owes_close() {
+                self.dyn()->advance(T::SkipNL::Only) // skip NLs, do not move past real tokens
+            }
 
             // `<T..>`: `..` for the expansion's `...`. Taken before the
             // value-continuation check, which would read it as a range.
@@ -2325,7 +2351,6 @@ pub class <T: type> TypeParse {
             // *vec<u8>)` read `, b: *vec<u8>` as more arguments of the
             // outer `vec` (S049E).
             if self.pay_close() {
-                self.dyn()->nl_pop()
                 return true
             }
 
@@ -2342,7 +2367,6 @@ pub class <T: type> TypeParse {
 
             // a nested generic consumed >> and left a > for us
             if self.pay_close() {
-                self.dyn()->nl_pop()
                 return true
             }
 
@@ -2368,8 +2392,11 @@ pub class <T: type> TypeParse {
     /// enclosing list, which owe_close records for it.
     priv inline fn _close_generic_args(self) -> bool {
         if self.dyn()->check(TokenKind::OpGreaterGreater) {
-            self.owe_close()
-        } else if !self.dyn()->check(TokenKind::OpGreater) {
+            self.close_shift()
+            return true
+        }
+
+        if !self.dyn()->check(TokenKind::OpGreater) {
             return false
         }
 

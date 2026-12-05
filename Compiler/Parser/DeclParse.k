@@ -1105,7 +1105,6 @@ pub class <T: type> DeclParse {
             if ty == &null || is_recovery(ty) {
                 self._sync_decl_progress(Self::DeclSyncCtx::Generics)
                 if self.dyn()->pay_close() {
-                    self.dyn()->nl_pop()
                     return false
                 }
 
@@ -1123,7 +1122,6 @@ pub class <T: type> DeclParse {
 
             // A nested `>>` may have been split, leaving us owing one `>`.
             if self.dyn()->pay_close() {
-                self.dyn()->nl_pop()
                 return true
             }
 
@@ -1150,9 +1148,7 @@ pub class <T: type> DeclParse {
         }
 
         if self.dyn()->check(TokenKind::OpGreaterGreater) {
-            self.dyn()->owe_close()
-            self.dyn()->nl_pop()
-            self.dyn()->advance_raw()
+            self.dyn()->close_shift()
             return true
         }
 
@@ -1335,7 +1331,6 @@ pub class <T: type> DeclParse {
                 self._sync_decl_progress(Self::DeclSyncCtx::Generics)
                 // honor a pending close-angle during recovery too
                 if self.dyn()->pay_close() {
-                    self.dyn()->nl_pop()
                     return false
                 }
 
@@ -1355,7 +1350,6 @@ pub class <T: type> DeclParse {
             // A bound type on this param (`T: Vec<U>`) may have consumed a
             // `>>` and left us owing one `>`. That closes THIS list.
             if self.dyn()->pay_close() {
-                self.dyn()->nl_pop()
                 return true
             }
 
@@ -1388,9 +1382,7 @@ pub class <T: type> DeclParse {
         // comma path can land us on `>>`). Consume one level, leave the other
         // for an enclosing list via the pending flag mirroring TypeParse.
         if self.dyn()->check(TokenKind::OpGreaterGreater) {
-            self.dyn()->owe_close()
-            self.dyn()->nl_pop()
-            self.dyn()->advance_raw()
+            self.dyn()->close_shift()
             return true
         }
 

@@ -4508,3 +4508,9 @@ codegen/sequence/operand_written_local.k	lower.sequencing	expr.calls,ops.semanti
 sema/eval/plain_record_args_eval_constant.k	eval.constants	generics.instantiation,expr.calls
 sema/eval/plain_record_args_value_argument.k	eval.constants	generics.instantiation,arrays
 codegen/eval/generic_record_args_eval_constant_run.k	eval.constants	generics.instantiation,expr.calls
+parser/disambiguation/shift_close_value_use.k	parse.disambiguation	parse.types,parse.expr
+parser/disambiguation/qualified_shift_close_run.k	parse.disambiguation	mod.paths,generics.instantiation
+sema/ffi/cxx_template_value_shift_close.k	cxx.templates	parse.disambiguation,cxx.names
+sema/check/temp_vector_view_escape_errors.k	lib.slice	lib.vector,expr.literals
+sema/check/view_of_temp_receiver.k	lib.slice	generators,lib.vector,arrays
+sema/check/slice_pushed_by_callee.k	lib.slice	generators,lib.vector,lib.map-set

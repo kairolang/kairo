@@ -4498,9 +4498,20 @@ pub class ASTParse
     /// last parameter `seen: vec<u8>` newline `)`), while the same
     /// code with a bare operand parsed. Under
     /// suppression the cursor never rests on a newline.
-    pub inline fn advance_raw(self) {
+    ///
+    /// `still_open`: guards this closer also closes that have not popped
+    /// yet. A `>>` closes the list around it too, which pops later
+    /// (TypeParse::pay_close): skipping here on that list's guard ate
+    /// the newline that ends the statement after `f<i32, B<i32>>`.
+    pub inline fn advance_raw(self, still_open: u32 = 0) {
         self._advance()
-        if self.nl_depth > 0 {
+        self.settle_nl(still_open)
+    }
+
+    /// skips the newlines under the cursor when a bracket beyond the
+    /// `still_open` innermost guards suppresses them.
+    pub inline fn settle_nl(self, still_open: u32 = 0) {
+        if self.nl_depth > still_open {
             self._skip_nl_fwd()
         }
     }
