@@ -1984,20 +1984,27 @@ pub class <T: type> OperatorTyping {
                 return ut
             }
 
-            // Derived: `!=` from `op ==`.
-            if self._is_inequality(k) {
+            // Derived comparisons (OperatorFacts::derived_source): `!=` from
+            // `op ==`, a relational from `op <=>`, and `==` / `!=` from
+            // `op <=>` when no `op ==` answered: `(a <=> b) == 0`. Kairo's
+            // rule, not C++20's: C++ never derives equality from a user
+            // `<=>`, so an imported record keeps exactly what C++ declares.
+            var cxx_rec = self._is_imported_record(lt) || self._is_imported_record(rt)
+            for var d: usize = 0; OperatorFacts::derived_source(k, d, cxx_rec) != TokenKind::TkUnknown; ++d {
+                var src = OperatorFacts::derived_source(k, d, cxx_rec)
+                var eq_from_cmp = src == TokenKind::OpLessEqualGreater && self._is_equality(k)
                 ut = self.resolve_user_op(
                     n,
-                    TokenKind::OpEqualEqual,
+                    src,
                     TokenKind::TkUnknown,
                     n->lhs,
                     lt,
                     rt,
                     args,
                     -1,
-                    "op ==",
+                    if (src == TokenKind::OpEqualEqual) => ("op ==") else => "op <=>",
                     &found,
-                    cxx_enum,
+                    cxx_enum && !eq_from_cmp,
                 )
 
                 if found {
@@ -2005,63 +2012,8 @@ pub class <T: type> OperatorTyping {
                         return &null
                     }
 
-                    n->op_rewrite = OpRewrite::Not
-                    return self.dyn()->tu.builtin(BuiltinKind::Bool)
-                }
-            }
-
-            // Derived: `<` `<=` `>` `>=` from `op <=>`.
-            if self._is_relational(k) {
-                ut = self.resolve_user_op(
-                    n,
-                    TokenKind::OpLessEqualGreater,
-                    TokenKind::TkUnknown,
-                    n->lhs,
-                    lt,
-                    rt,
-                    args,
-                    -1,
-                    "op <=>",
-                    &found,
-                    cxx_enum,
-                )
-
-                if found {
-                    if ut == &null {
-                        return &null
-                    }
-
-                    n->op_rewrite = OpRewrite::Cmp
-                    return self.dyn()->tu.builtin(BuiltinKind::Bool)
-                }
-            }
-
-            // Derived: `==` `!=` from `op <=>`, when no `op ==` answered
-            // (`!=` tried it above): `(a <=> b) == 0`. Kairo's rule, not
-            // C++20's rule: C++ never derives equality from a user `<=>`, so an
-            // imported record keeps exactly what C++ declares.
-            if self._is_equality(k)
-                && !self._is_imported_record(lt)
-                && !self._is_imported_record(rt) {
-                ut = self.resolve_user_op(
-                    n,
-                    TokenKind::OpLessEqualGreater,
-                    TokenKind::TkUnknown,
-                    n->lhs,
-                    lt,
-                    rt,
-                    args,
-                    -1,
-                    "op <=>",
-                    &found,
-                )
-
-                if found {
-                    if ut == &null {
-                        return &null
-                    }
-
-                    n->op_rewrite = OpRewrite::Cmp
+                    n->op_rewrite = if (src == TokenKind::OpEqualEqual) => (OpRewrite::Not)
+                                    else => OpRewrite::Cmp
                     return self.dyn()->tu.builtin(BuiltinKind::Bool)
                 }
             }

@@ -1252,4 +1252,34 @@ pub class OperatorFacts {
     pub static fn is_compound(k: TokenKind) -> bool {
         return OperatorFacts::compound_base(k) != TokenKind::TkUnknown
     }
+
+    /// The `i`th operator a comparison `k` the type does not declare is
+    /// derived from, in the order they are tried, or TkUnknown past the
+    /// last: `!=` from `op ==` then `op <=>`, `<` `<=` `>` `>=` from
+    /// `op <=>`, `==` from `op <=>`. Equality from `op <=>` is Kairo's
+    /// own rule and is skipped for an imported record (`cxx`): C++ never
+    /// derives `==` from a user `<=>`, so it keeps what C++ declares.
+    /// OperatorTyping derives the use and ConformanceChecking the witness
+    /// from this one list.
+    pub static fn derived_source(k: TokenKind, i: usize, cxx: bool) -> TokenKind {
+        var ne = k == TokenKind::OpExclaimEqual || k == TokenKind::KwNotEq
+        var rel = k == TokenKind::OpLess
+            || k == TokenKind::OpGreater
+            || k == TokenKind::OpLessEqual
+            || k == TokenKind::OpGreaterEqual
+        var eq = k == TokenKind::OpEqualEqual
+        if ne && i == 0 {
+            return TokenKind::OpEqualEqual
+        }
+
+        if rel && i == 0 {
+            return TokenKind::OpLessEqualGreater
+        }
+
+        if !cxx && ((ne && i == 1) || (eq && i == 0)) {
+            return TokenKind::OpLessEqualGreater
+        }
+
+        return TokenKind::TkUnknown
+    }
 }

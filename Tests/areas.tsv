@@ -4718,3 +4718,5 @@ codegen/tuples/vector_no_default_element_run.k	tuples	lib.vector,life.init
 codegen/iter/const_pointer_binder_writes_run.k	iter.for-loops	sema.const,generators,ptr.kinds
 sema/check/const_pointer_binder_reseat.k	iter.for-loops	sema.const,generators
 sema/types/partial_spec_twins.k	generics.specialization	resolve.redecl,ptr.kinds,cxx.types
+codegen/witness/eq_from_spaceship_run.k	iface.witnesses	ops.overloading,iface.conformance,extend
+sema/check/eq_from_spaceship_reject.k	iface.conformance	ops.overloading

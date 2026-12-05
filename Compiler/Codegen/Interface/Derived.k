@@ -45,6 +45,7 @@ import Codegen::Interface::InterfaceEmitter::InterfaceEmitter
 import Codegen::Interface::Records
 import Codegen::Plan::EmitPlan::PlanTier
 import Codegen::Spell::Spell::Speller
+import Codegen::WrapForms::WrapForms
 import Location::SourceRange::SourceRange
 import Token::TokenKind::TokenKind
 
@@ -344,7 +345,6 @@ extend InterfaceEmitter {
         syms.push_back("!=")
 
         var acc = cur
-        var sc8 = builtin_info(BuiltinKind::I8)->cxx.copy()
         for var i: usize = 0; i < methods.size(); ++i {
             var *m = methods[i]
             if m == &null || !m->is_operator || !m->is_method() {
@@ -392,9 +392,7 @@ extend InterfaceEmitter {
 
             // Forwarded as the `<=>` takes it: a by-value or `&&` operand
             // is an lvalue `o` here and must be moved on.
-            var call = "static_cast<" + sc8 + ">(this->" + self._spell->leaf(
-                m,
-            ) + "(static_cast<decltype(o)&&>(o)))"
+            var call = "this->" + self._spell->leaf(m) + "(static_cast<decltype(o)&&>(o))"
             for var j: usize = 0; j < ops.size(); ++j {
                 var k    = ops[j]
                 var mine = false
@@ -416,7 +414,11 @@ extend InterfaceEmitter {
                 acc = self._access(acc, self._cxx_vis(m), false, at)
                 self._cg->out()->spell(
                     mat,
-                    "bool operator" + syms[j] + "(" + param + ")" + quals + " { return " + call + " " + syms[j] + " 0; }",
+                    "bool operator" + syms[j] + "(" + param + ")" + quals + " { return " + WrapForms::derived_cmp(
+                        TokenKind::OpLessEqualGreater,
+                        k,
+                        call,
+                    ) + "; }",
                 )
             }
         }

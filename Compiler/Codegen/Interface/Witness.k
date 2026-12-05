@@ -329,6 +329,12 @@ pub class EmitWitness {
                 return true
             }
 
+            // A derived witness (`op <=>` meeting `op ==`): the call is
+            // compared, which no forwarding primary member does.
+            if w->is_operator && OperatorFacts::op_kind(w) != OperatorFacts::op_kind(m) {
+                return true
+            }
+
             // The requirement as its own witness: the primary's member
             // forwards to a member the conformer does not have.
             if decl_is_requirement(w) {
@@ -966,6 +972,17 @@ pub class EmitWitness {
                 if (fa != &null) => (self._spell->_type(unwrap!(row)->view)) else => "",
                 fa,
             )
+
+            // A comparison met through the operator a use derives it from
+            // (ConformanceChecking::_derived_implementation) compares the
+            // call as the use does.
+            if m->is_operator && w->is_operator {
+                call = WrapForms::derived_cmp(
+                    OperatorFacts::op_kind(w),
+                    OperatorFacts::op_kind(m),
+                    call,
+                )
+            }
 
             // A conformer met structurally keeps its own result: a
             // smaller set's panic result, or a plain value when it does not

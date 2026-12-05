@@ -28,6 +28,10 @@
 ffi "c++" import "clang/Basic/TokenKinds.h"
 
 import AST::LangItems::LowerTargets
+import AST::Node::CanonicalNodes::{
+    BuiltinKind,
+    builtin_info,
+}
 import AST::OperatorFacts::OperatorFacts
 import Codegen::Sink::EmitSink::EmitSink
 import Location::SourceRange::SourceRange
@@ -204,6 +208,28 @@ pub class WrapForms {
             || k == TokenKind::OpGreater
             || k == TokenKind::OpLessEqual
             || k == TokenKind::OpGreaterEqual
+    }
+
+    /// Comparison `k` derived from `call`, a call of operator `src` on the
+    /// same operands (OperatorFacts::derived_source), as Kairo derives the
+    /// use: `static_cast<signed char>(call) < 0` from `op <=>` (its
+    /// `Ordering` is a scoped enum, so C++ reads it only through the
+    /// cast), `!(call)` for `!=` from `op ==`. `call` itself for any
+    /// other pair, e.g. `not_eq` met by `op !=`, one operator.
+    pub static fn derived_cmp(src: TokenKind, k: TokenKind, const call: string) -> string {
+        if src == TokenKind::OpLessEqualGreater && WrapForms::_is_cmp(k) {
+            var sc8 = builtin_info(BuiltinKind::I8)->cxx.copy()
+            return "static_cast<" + sc8 + ">(" + call + ") " + OperatorFacts::cxx_symbol(
+                k,
+            ) + " 0"
+        }
+
+        if src == TokenKind::OpEqualEqual
+            && (k == TokenKind::OpExclaimEqual || k == TokenKind::KwNotEq) {
+            return "!(" + call + ")"
+        }
+
+        return call.copy()
     }
 
     /// The C++ test that `S` (a witness's `Self`) has op `k` of

@@ -2181,6 +2181,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             // type argument decides.
             if dep
                 && (self._named_member(x, m) != &null
+                    || self._names_derived_source(x, m)
                     || self._is_copy_requirement(
                         self._iface_decl(
                             if (srcs[i] != &null) => (srcs[i]) else => iface,
@@ -2401,9 +2402,15 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// A member of `x` with the name of method requirement `m`, whatever
     /// its signature: an own or inherited member or an extension member,
     /// never the interface's own requirement. Null when there is none.
-    priv fn _named_member(self, x: *Type, m: *Declarations::FunctionDecl) -> *Decl? {
+    /// `src` names an operator to look up in place of `m`'s own name.
+    priv fn _named_member(self,
+                          x:   *Type,
+                          m:   *Declarations::FunctionDecl,
+                          src: TokenKind = TokenKind::TkUnknown) -> *Decl? {
         var cands: [*Decl]
-        self.ml.lookup(x, self._name_of(m), &cands)
+        var name = if (src != TokenKind::TkUnknown) => (DeclName::op_name(src))
+                   else => self._name_of(m)
+        self.ml.lookup(x, name, &cands)
         for var i: usize = 0; i < cands.size(); ++i {
             var *f? = dyn_cast<Declarations::FunctionDecl>(cands[i])
             if f == &null || f->is_poisoned() || f->is_implicit {
@@ -2416,6 +2423,32 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         return &null
+    }
+
+    /// Generic conformer `x` has a member named as an operator comparison
+    /// requirement `m` is derived from (_derived_implementation), whatever
+    /// its signature, which only an instance can check.
+    priv fn _names_derived_source(self, x: *Type, m: *Declarations::FunctionDecl) -> bool {
+        if !m->is_operator || m->op_token.size() != 1 || m->panic_result != &null {
+            return false
+        }
+
+        var k = m->op_token[0].kind
+        if !OperatorFacts::returns_bool(k) {
+            return false
+        }
+
+        for var d: usize = 0; OperatorFacts::derived_source(k, d, false) != TokenKind::TkUnknown; ++d {
+            if self._named_member(
+                x,
+                m,
+                OperatorFacts::derived_source(k, d, false),
+            ) != &null {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// `x` declares an alias named as associated type `ta`.
@@ -7111,39 +7144,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
         }
 
-        for var i: usize = 0; i < cands.size(); ++i {
-            var *f? = dyn_cast<Declarations::FunctionDecl>(cands[i])
-            if f == &null || f->is_poisoned() {
-                continue
-            }
-
-            if self._owned_by_interface(f) { // a bound's own requirement, never a witness.
-                continue
-            }
-
-            if !self._signature_matches(f, m, unwrap!(x), iface, idecl, h) {
-                continue
-            }
-
-            // A member of an extension whose bounds `x` does not meet does
-            // not exist for `x`: `extend <T impl I> Box<T> impl I` makes
-            // `Box<A>` an `I` only where `A` is one.
-            if self.unmet_extension_bound(f, h) != &null {
-                continue
-            }
-
-            // An extension this TU does not import implements nothing here
-            // (the extension-visibility rule); kept for the diagnostic.
-            if !self._sees(f) {
-                if self._hidden == &null {
-                    self._hidden = NameLookup::representative(f)
-                }
-
-                continue
-            }
-
-            self._found_on = h
-            return NameLookup::representative(f)
+        var *own? = self._meeting(&cands, m, x, iface, idecl, h)
+        if own != &null {
+            return own
         }
 
         // The view's members of another shape are not the array's own: the
@@ -7180,7 +7183,127 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             return m
         }
 
+        // A comparison the type does not declare is met by the operator a
+        // use derives it from, as `a == b` reaches `op <=>`. Only with no
+        // member of the requirement's name: a declared `op ==` of another
+        // shape is a real mismatch, and one in a hidden extension keeps
+        // its "import it" diagnostic.
+        if cands.size() == 0 && self._hidden == &null {
+            var *dw? = self._derived_implementation(x, iface, idecl, m)
+            if dw != &null {
+                return dw
+            }
+        }
+
         return self._native_implementation(x, iface, idecl, m)
+    }
+
+    /// The first of `cands` (members of `x` found on `h`) that implements
+    /// requirement `m`: its signature, the bounds of its extension, and
+    /// the extension's visibility here. `ret` replaces the requirement's
+    /// result for a derived witness (_derived_implementation). Sets
+    /// _found_on to `h` on a hit, and _hidden to the first match this TU
+    /// cannot see (the extension-visibility rule), kept for the diagnostic.
+    priv fn _meeting(self,
+                     cands: *[*Decl],
+                     m:     *Declarations::FunctionDecl,
+                     x:     *Type?,
+                     iface: *Type,
+                     idecl: *Declarations::InterfaceDecl?,
+                     h:     *Type?,
+                     ret:   *Type? = null) -> *Decl? {
+        for var i: usize = 0; i < cands->size(); ++i {
+            var *f? = dyn_cast<Declarations::FunctionDecl>((*cands)[i])
+            if f == &null || f->is_poisoned() {
+                continue
+            }
+
+            if self._owned_by_interface(f) { // a bound's own requirement, never a witness.
+                continue
+            }
+
+            if !self._signature_matches(f, m, unwrap!(x), iface, idecl, h, ret) {
+                continue
+            }
+
+            // A member of an extension whose bounds `x` does not meet does
+            // not exist for `x`: `extend <T impl I> Box<T> impl I` makes
+            // `Box<A>` an `I` only where `A` is one.
+            if self.unmet_extension_bound(f, h) != &null {
+                continue
+            }
+
+            // An extension this TU does not import implements nothing here
+            // (the extension-visibility rule); kept for the diagnostic.
+            if !self._sees(f) {
+                if self._hidden == &null {
+                    self._hidden = NameLookup::representative(f)
+                }
+
+                continue
+            }
+
+            self._found_on = h
+            return NameLookup::representative(f)
+        }
+
+        return &null
+    }
+
+    /// The member that meets comparison requirement `m` through the
+    /// operator a use of it is derived from (OperatorFacts::derived_source):
+    /// `op ==` of Eq met by `op <=>`, `!=` by `op ==`. The source's operands
+    /// are the requirement's and its result is `bool` for `op ==` and
+    /// `Ordering` for `op <=>`; EmitWitness compares the call as the use
+    /// does. Null for a requirement whose result is not `bool` (only a
+    /// `bool` comparison is derived) or that declares a panic set (its
+    /// panic result cannot be compared against 0).
+    priv fn _derived_implementation(self,
+                                    x:     *Type?,
+                                    iface: *Type,
+                                    idecl: *Declarations::InterfaceDecl?,
+                                    m:     *Declarations::FunctionDecl) -> *Decl? {
+        if !m->is_operator
+            || !m->is_method()
+            || m->op_token.size() != 1
+            || m->generic_params.size() > 0
+            || m->panic_result != &null {
+            return &null
+        }
+
+        var *r? = self._canon(self._as_conformer(m->return_type, unwrap!(x), iface, idecl, m, m))
+        if r == &null || !self.tu.is_builtin(r, BuiltinKind::Bool) {
+            return &null
+        }
+
+        var *c? = self._canon(x)
+        var cxx = false
+        if c != &null {
+            var *rd? = self.tu.record_decl(c)
+            cxx = rd != &null && decl_is_imported(NameLookup::representative(rd))
+        }
+
+        var k = m->op_token[0].kind
+        for var d: usize = 0; OperatorFacts::derived_source(k, d, cxx) != TokenKind::TkUnknown; ++d {
+            var src    = OperatorFacts::derived_source(k, d, cxx)
+            var *want? = r
+            if src == TokenKind::OpLessEqualGreater {
+                var a: [*Type]
+                want = self.tu.lang_record(WellKnownType::Ordering, &a)
+                if want == &null {
+                    continue
+                }
+            }
+
+            var cands: [*Decl]
+            self.ml.lookup(x, DeclName::op_name(src), &cands)
+            var *w? = self._meeting(&cands, m, x, iface, idecl, x, want)
+            if w != &null {
+                return w
+            }
+        }
+
+        return &null
     }
 
     /// The type whose members fixed array `x` has: its const slice view
@@ -7769,7 +7892,11 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                                x:     *Type,
                                iface: *Type,
                                idecl: *Declarations::InterfaceDecl?,
-                               h:     *Type? = null) -> bool {
+                               h:     *Type? = null,
+                               ret:   *Type? = null) -> bool {
+        // `ret`, when given, is the result `f` must have in place of `m`'s:
+        // a derived witness returns its source operator's (`Ordering` for
+        // `op <=>` meeting `op ==`).
         // `h` is the type `f` was found on: `x`, or the slice view of an
         // array `x` (_implementation). A view member's parameter that is the
         // view meets a requirement's `Self`: the array converts to it.
@@ -7830,6 +7957,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                      && Conversion(self.sc).array_views_as(unwrap!(mt), ct)) {
                 return false
             }
+        }
+
+        if ret != &null {
+            return self._as_candidate(f->return_type, f, fh) == self._canon(ret)
         }
 
         return self._as_candidate(f->return_type, f, fh) == self._as_conformer(
