@@ -1509,23 +1509,8 @@ pub class TypeUtil {
     }
 
     priv fn _checked_param(self, t: *Type?, with_bases: bool) -> *Declarations::GenericParamDecl? {
-        var *c? = canon_unqual(t)
-        if c == &null || !isa<Types::GenericParamType>(c) {
-            return &null
-        }
-
-        var *g = cast<Types::GenericParamType>(c)
-        if g->owner == &null {
-            return &null
-        }
-
-        var gps = decl_generic_params(g->owner)
-        if (g->param_index as usize) >= gps.size() {
-            return &null
-        }
-
-        var *gp = gps[g->param_index as usize]
-        if gp == &null || gp->kind_bound == Declarations::GenericParamKindBound::Duck {
+        var *gp? = self.param_decl(t)
+        if gp == &null || unwrap!(gp)->kind_bound == Declarations::GenericParamKindBound::Duck {
             return &null
         }
 
@@ -1533,6 +1518,7 @@ pub class TypeUtil {
             return gp
         }
 
+        var *g = cast<Types::GenericParamType>(unwrap!(canon_unqual(t)))
         var it = self.sc->bounds.find((if (g->owner != null) => (unwrap!(g->owner) as usize) else => (0 as usize)) as u64)
         if it == self.sc->bounds.end() {
             return gp
@@ -1548,6 +1534,35 @@ pub class TypeUtil {
         }
 
         return gp
+    }
+
+    /// The declaration of the bare type parameter `t` names (cv ignored),
+    /// or null for anything else, a dependent composite (`*T`, `[T]`)
+    /// included: no one declaration to ask.
+    fn param_decl(self, t: *Type?) -> *Declarations::GenericParamDecl? {
+        var *c? = canon_unqual(t)
+        if c == &null || !isa<Types::GenericParamType>(c) {
+            return &null
+        }
+
+        var *g = cast<Types::GenericParamType>(c)
+        if g->owner == &null {
+            return &null
+        }
+
+        var gps = decl_generic_params(g->owner)
+        if (g->param_index as usize) >= gps.size() {
+            return &null
+        }
+
+        return gps[g->param_index as usize]
+    }
+
+    /// `t` is a bare `: type` parameter: the regime the backend checks per
+    /// instance, so what its values convert to is each instance's question.
+    fn duck_param(self, t: *Type?) -> bool {
+        var *gp? = self.param_decl(t)
+        return gp != &null && unwrap!(gp)->kind_bound == Declarations::GenericParamKindBound::Duck
     }
 
     /// checked_param, for any dependent head a body may use only through

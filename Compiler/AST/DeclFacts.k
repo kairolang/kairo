@@ -689,6 +689,14 @@ pub fn decl_owner_is_imported(d: *Decl?) -> bool {
     return decl_is_imported(unwrap!(dc)->owner_decl())
 }
 
+/// Named by a header: an imported decl, or a field of an imported record.
+/// Its name was interned in the table of the file its range lies in
+/// (DeclImport::_tok), which a codegen read must pick before the index.
+pub fn decl_named_by_header(d: *Decl?) -> bool {
+    return decl_is_imported(d)
+        || (isa_and_present<Declarations::FieldDecl>(d) && decl_owner_is_imported(d))
+}
+
 /// Imported from a header: the FFILinkage kinds, plus an enumerator of an
 /// imported enum (EnumVariantDecl carries no mixin of its own).
 pub fn decl_is_ffi(d: *Decl?) -> bool {

@@ -2545,11 +2545,11 @@ pub class <T: type> LiteralTyping {
             return false
         }
 
-        var *e = unwrap!(self.dyn()->tu.strip_parens(e_in))
-        var kind: string = if (self.dyn()->tu.is_vector_like(e->type_)) => ("vector")
+        // parens keep the inner type; no unwrap! of a dyn() call here, the seed's codegen dies on it
+        var kind: string = if (self.dyn()->tu.is_vector_like(e_in->type_)) => ("vector")
                            else => "array"
         self.dyn()->fail(
-            e,
+            self.dyn()->tu.strip_parens(e_in),
             DiagID::SC082E,
             f"a view of a temporary {kind} {what} would outlive the {kind}; keep the {kind} in a 'var' that outlives the view, or use '[T]' to own the elements",
         )

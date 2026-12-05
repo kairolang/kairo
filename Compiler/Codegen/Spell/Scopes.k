@@ -88,11 +88,11 @@ extend Speller {
             && self._cg->ctx->sm != &null
             && t.range.is_valid() {
             nfid = self._cg->ctx->sm->get_fid(t.range)
-        } else if DeclFacts::decl_is_imported(d)
+        } else if DeclFacts::decl_named_by_header(d)
             && self._cg->ctx->sm != &null
             && self._cg->ctx->tcm != &null
             && t.range.is_valid() {
-            // Any imported member, for the same reason: a class template
+            // Any imported member or field, for the same reason: a class template
             // forward-declared in one header and defined in another (libc++'s
             // `<__fwd/string.h>` and `<string>`) has its members' names in
             // the defining header's table, so `basic_string<char>::npos` read

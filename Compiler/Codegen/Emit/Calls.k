@@ -39,7 +39,10 @@ import AST::DeclFacts::{
     param_type_pack_param,
 }
 import AST::Kind::TypeKind::TypeKind
-import AST::LangItems::LowerTargets
+import AST::LangItems::{
+    LowerTargets,
+    cxx_root_name,
+}
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -151,7 +154,7 @@ extend EmitIR {
 
         // An overload set of imported templates that only an instance can
         // split (`on_default(x)` with `x: T`: which `enable_if` holds is
-        // T's question, see OverloadResolution::_sfinae_pending). Left
+        // T's question, see OverloadResolution::_instance_pending). Left
         // unpromoted by decision; it goes out as the dependent call it is,
         // by the set's one C++ name, and clang resolves it per instance.
         var dset = self._dependent_imported_set(n->callee)
@@ -1230,11 +1233,46 @@ extend EmitIR {
             if i == 0 {
                 name = s.copy()
             } else if s != name {
-                return ""
+                // one scope's name for members declared in several:
+                // `cxx::std::abs` is `::abs` and `::std::__math::abs`, and
+                // only `::std::abs` reaches both
+                return self._written_cxx_path(c)
             }
         }
 
         return name
+    }
+
+    /// `cxx::a::f` as C++ names it, `::a::f`, built from the names written;
+    /// "" for any other callee. Generic arguments are the caller's to add
+    /// (_written_targs).
+    priv fn _written_cxx_path(self, c: *Expr) -> string {
+        var *ch? = dyn_cast<ChainExpr>(c)
+        if ch == &null || ch->base == &null {
+            return ""
+        }
+
+        var *root? = dyn_cast<NamedIdentExpr>(unwrap!(ch->base))
+        if root == &null
+            || self._spell.tok_name(root->name, self._owning_fid()) != cxx_root_name() {
+            return ""
+        }
+
+        var path = ""
+        for var i: usize = 0; i < ch->steps.size(); ++i {
+            var *st = ch->steps.get(i)
+            if st->access_kind != ChainExpr::AccessKind::ColonColon || st->name == &null {
+                return ""
+            }
+
+            if st->generic_args.size() > 0 && i + 1 != ch->steps.size() {
+                return ""
+            }
+
+            path += "::" + self._spell.tok_name(unwrap!(st->name)->name, self._owning_fid())
+        }
+
+        return path
     }
 
     /// The one C++ name of an UNPROMOTED plain callee whose candidates are Kairo

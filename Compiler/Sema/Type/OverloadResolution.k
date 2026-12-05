@@ -521,9 +521,11 @@ pub enum Verdict derives u8 {
     /// defer mode: some argument was ASSUMED viable, not ranked. `rank` is
     /// then a lower bound: the instance can only make it worse.
     Assumed,
-    /// An imported template clang could not judge because an argument is a
-    /// generic body's dependent type: its SFINAE verdict is the instance's.
-    SfinaeDeferred,
+    /// An imported candidate whose viability is the instance's because an
+    /// argument is a generic body's dependent type: a template's SFINAE
+    /// verdict (_clang_substitute), or the conversion of a `: type`
+    /// parameter's value to a concrete parameter of a non-template one.
+    InstanceDeferred,
     /// Clang removed this imported template, but over a Kairo record's
     /// stand-in, which has the record's fields and none of its methods: the
     /// removal may be the stand-in's. Viable, and loses any tie to a
@@ -605,7 +607,7 @@ pub class Candidate {
     /// _clang_substitute's deduction found them; null when it was not asked.
     pub var cxx_spec:     unsafe *void = &null
     pub var cxx_spec_set: unsafe *void = &null
-    /// SfinaeDeferred, and the dependent argument is a dereference (`*slot`
+    /// InstanceDeferred, and the dependent argument is a dereference (`*slot`
     /// on `slot: *T`): see OvlResult::deref_dep.
     pub var deref_dep: bool = false
     /// An imported function's enable_if state (EnableIfState): Failed is
@@ -1238,11 +1240,13 @@ pub class OverloadResolution {
             return out
         }
 
-        // A tie only among imported templates whose substitution waits on a
-        // generic body's parameter: SFINAE may well split it at every
-        // instance (`on_default(x)` with `x: T`), so it is no ambiguity yet.
+        // Imported candidates whose viability waits on a generic body's
+        // parameter: SFINAE may well split a tie of templates at every
+        // instance (`on_default(x)` with `x: T`), and a non-template takes
+        // a `: type` value only if the instance's type converts
+        // (`cxx::std::abs(x)`), so neither is an ambiguity or a mismatch yet.
         // Dependent, as a dependent argument is: decided per instance.
-        if winners.size() > 1 && self._sfinae_pending(cs, winners) {
+        if self._instance_pending(cs, winners) {
             out.outcome = OvlOutcome::Dependent
             return out
         }
@@ -1642,16 +1646,23 @@ pub class OverloadResolution {
         return viable > 1
     }
 
-    /// Every one of `winners` is an imported template whose substitution
-    /// waits on a dependent argument (Verdict::SfinaeDeferred).
-    priv fn _sfinae_pending(self, const cs: [Candidate], const winners: [usize]) -> bool {
+    /// `winners` leave the choice to the instance (Verdict::InstanceDeferred):
+    /// a non-template among them was not ranked on the deferred argument, so
+    /// any instance may rank it differently, even alone (no conversion from
+    /// the instance's type, at the instance); a tie of templates is one only
+    /// when every winner waits.
+    priv fn _instance_pending(self, const cs: [Candidate], const winners: [usize]) -> bool {
+        var all = true
         for var i: usize = 0; i < winners.size(); ++i {
-            if (cs)[(((winners)[i]))].verdict() != Verdict::SfinaeDeferred {
-                return false
+            var *c = &cs[winners[i]]
+            if c->verdict() != Verdict::InstanceDeferred {
+                all = false
+            } else if !c->generic {
+                return true
             }
         }
 
-        return true
+        return all && winners.size() > 1
     }
 
     /// The winners no other winner beats on reference kind.
@@ -2559,6 +2570,19 @@ pub class OverloadResolution {
         return RefBind::None
     }
 
+    /// `a` is a value of a `: type` parameter (`x`, or `&x` as a marker),
+    /// passed to concrete parameter type `pt` of imported function `f`.
+    /// Checked bodies (`<T>`, `<T impl I>`) never reach this: their values
+    /// convert by their bounds, at the definition.
+    priv fn _duck_cxx_arg(self, f: *FunctionDecl, a: *ArgInfo, pt: *Type) -> bool {
+        if !f->is_imported() || pt->is_dependent() || a->lit != LitKind::None {
+            return false
+        }
+
+        var t: *Type? = if (a->marked) => (a->inner_ty) else => a->ty
+        return self.tu.duck_param(self.tu.as_value(t))
+    }
+
     priv fn _any_dependent(self, args: unsafe *[ArgInfo]) -> bool {
         if args == &null {
             return false
@@ -2783,7 +2807,7 @@ pub class OverloadResolution {
             // each instance's question, exactly as for a dependent call in a
             // C++ template. Flagged, so a tie it leaves defers (resolve_mixed).
             if t->is_dependent() || t->is_instantiation_dependent() {
-                c->note(Verdict::SfinaeDeferred)
+                c->note(Verdict::InstanceDeferred)
                 var *ue? = dyn_cast_if_present<UnaryOperatorExpr>(a->expr)
                 if ue != &null && ue->op_token.kind == TokenKind::OpStar {
                     c->deref_dep = true
@@ -3518,6 +3542,15 @@ pub class OverloadResolution {
                 c->reject()
                 c->reason = "parameter type is unresolved"
                 return
+            }
+
+            // A `: type` parameter's value at a concrete parameter of a C or
+            // C++ function (`cxx::std::abs(x)`): which overload takes it is
+            // the instance's question, as SFINAE is for an imported template
+            // (_clang_substitute). Not ranked, so _instance_pending defers.
+            if !c->defer && !c->generic && !p->is_self && self._duck_cxx_arg(unwrap!(f), a, unwrap!(pt)) {
+                c->note(Verdict::InstanceDeferred)
+                continue
             }
 
             // The parameter's mode. A pack tail ranks by value; the receiver

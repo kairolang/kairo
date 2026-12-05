@@ -1496,6 +1496,8 @@ codegen/generics/dependent_record_operator.k	ops.overloading	generics.instantiat
 codegen/generics/dependent_record_operator_local_run.k	ops.overloading	stmt.bindings
 codegen/generics/dependent_record_operator_reject.k	ops.overloading	generics.instantiation
 codegen/generics/dependent_value_args.k	eval.constants	generics.instantiation
+codegen/generics/duck_cxx_overload_reject.k	cxx.calls	generics.unbounded,expr.overloads
+codegen/generics/duck_cxx_overload_run.k	cxx.calls	generics.unbounded,expr.overloads
 codegen/generics/duck_deduced_local.k	generics.unbounded	stmt.bindings,resolve.members
 codegen/generics/duck_deduced_local_reject.k	generics.unbounded	stmt.bindings,resolve.members
 codegen/generics/duck_null_argument.k	generics.unbounded	ptr.kinds,expr.calls
@@ -3715,6 +3717,7 @@ sema/ffi/map_class_field_reject.k	cxx.std-containers	cxx.templates,expr.overload
 sema/ffi/member_miss_type_name.k	resolve.members	cxx.types
 sema/ffi/member_miss_type_name_call.k	resolve.members	cxx.types
 sema/ffi/member_miss_type_name_reject.k	resolve.members	cxx.types
+sema/ffi/field_name_defining_header.k	cxx.headers	cxx.templates,resolve.members,cg.core
 sema/ffi/member_name_defining_header.k	cxx.headers	cxx.templates,resolve.members
 sema/ffi/module_named_like_c_fn/errors.k	resolve.members	resolve.names,cxx.headers,mod.paths
 sema/ffi/module_named_like_c_fn/main.k	resolve.members	resolve.names,cxx.headers,mod.paths
