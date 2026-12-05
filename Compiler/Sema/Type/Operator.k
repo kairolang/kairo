@@ -1449,7 +1449,8 @@ pub class <T: type> OperatorTyping {
         // type is the expected one, so `.North == d` is `d == .North` and
         // `[1, 2] == a` is `a == [1, 2]`. Typing order only: the operands
         // stay where they are and are evaluated left to right as written.
-        // Both sides context-typed keep their defaults (`1 + 2` is i32).
+        // Two number literals both take the wider of their defaults (`1 + 2`
+        // is i32, `1 + 3000000000` i64); other context-typed pairs keep theirs.
         var l_lit        = self.dyn()->is_context_typed(n->lhs)
         var r_lit        = self.dyn()->is_context_typed(n->rhs)
         var lt:   *Type? = null
@@ -1467,6 +1468,10 @@ pub class <T: type> OperatorTyping {
         // takes the expected type (`var m: u8 = 1 << 3` is a u8 shift, as `^^`'s
         // base is); the count stays its own integer.
         var lhs_down: *Type? = if (self._is_shift(k)) => (expected) else => pass_down
+        var pair: *Type? = null
+        if l_lit && r_lit && numeric_ctx && pass_down == &null && !self._is_shift(k) {
+            pair = self._literal_pair_type(n->lhs, n->rhs)
+        }
 
         // The literal side takes the other side's VALUE type: a C++ element
         // read (`v[0] - 1` with `v[0]: u32&`) is a u32, and handed the
@@ -1505,6 +1510,15 @@ pub class <T: type> OperatorTyping {
             )
 
             lt = next_lt
+        } else if pair != &null {
+            // Two untyped number literals give each other no type; both take
+            // the one their defaults join to, in either order: `1.0 + 1e400`
+            // and `1e400 + 1.0` are both f80.
+            var next_lt: *Type? = self.dyn()->type_of(n->lhs, pair)
+            lt = next_lt
+
+            var next_rt: *Type? = self.dyn()->type_of(n->rhs, pair)
+            rt = next_rt
         } else if r_lit && !l_lit {
             var next_lt: *Type? = self.dyn()->type_of(
                 n->lhs,
@@ -2787,37 +2801,30 @@ pub class <T: type> OperatorTyping {
         return true
     }
 
-    /// Two untyped literal operands where the right one is typed first and
-    /// the left takes its type. Neither gives the other a type (primitives
-    /// §5), so this is only typing order: the right one's own type is the
-    /// one the pair unifies to anyway.
-    ///   `1 + DEV_MASK!`  the C macro has a C type of its own, as `1u32`
-    ///                    would (C's usual arithmetic conversions give the
-    ///                    same unsigned int)
-    ///   `1 + 3000000000` the right one's default is i64, the left's i32:
-    ///                    an i64 sum (lattice §6)
-    /// Typed left first, 0xFFFFFFFF and 3000000000 would not fit the left's
-    /// i32 (SC075E). A right literal past i64 is left alone: its default is
-    /// extended width, which no i32 widens to.
+    /// `1 + DEV_MASK!`: the C macro on the right has a C type of its own, as
+    /// `1u32` would, so it is typed first and the plain literal on the left
+    /// takes it (C's usual arithmetic conversions give the same unsigned
+    /// int). Typed left first, 0xFFFFFFFF would not fit the left's i32.
     priv fn _literal_rhs_first(self, lhs: *Expr, rhs: *Expr) -> bool {
-        if self.dyn()->is_c_macro_literal(rhs) {
-            return !self.dyn()->is_c_macro_literal(lhs)
-        }
+        return self.dyn()->is_c_macro_literal(rhs) && !self.dyn()->is_c_macro_literal(lhs)
+    }
 
+    /// The type two untyped number literal operands both take
+    /// (OverloadResolution::literal_join), or null when either is no such
+    /// literal or the two have none.
+    priv fn _literal_pair_type(self, lhs: *Expr, rhs: *Expr) -> *Type? {
         var l = ArgInfo()
         var r = ArgInfo()
-        if !self.dyn()->literal_shape(lhs, &l)
-            || !self.dyn()->literal_shape(rhs, &r)
-            || l.lit != LitKind::Int
-            || r.lit != LitKind::Int {
-            return false
+        if !self.dyn()->literal_shape(lhs, &l) || !self.dyn()->literal_shape(rhs, &r) {
+            return &null
         }
 
-        var i32t = self.dyn()->tu.builtin(BuiltinKind::I32)
-        var i64t = self.dyn()->tu.builtin(BuiltinKind::I64)
-        return self.dyn()->ovl.literal_takes(&l, i32t, false)
-            && !self.dyn()->ovl.literal_takes(&r, i32t, false)
-            && self.dyn()->ovl.literal_takes(&r, i64t, false)
+        var pk = self.dyn()->ovl.literal_join(
+            self.dyn()->ovl.literal_default_kind(&l),
+            &r,
+        )
+
+        return if (pk == BuiltinKind::COUNT) => (&null) else => self.dyn()->tu.builtin(pk)
     }
 
     /// `t`, or its referee when it is a C++ reference.

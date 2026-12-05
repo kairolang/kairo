@@ -2761,6 +2761,9 @@ pub class PPWalker {
         //    callee is NOT yet on the stack, square!(square!(x)) is legal.
         var *bound? = self._bind_and_substitute(entry, inv)
         if bound == &null {
+            // the arity error is reported; poison keeps the parser from
+            // adding "expected expression" where the expansion would be
+            self._emit_poison(inv)
             return
         }
 

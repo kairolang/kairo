@@ -116,6 +116,7 @@ import Sema::Type::Conversion::{
     literal_fits_int,
     round_literal_at,
     untyped_float_kind,
+    untyped_int_kind,
 }
 import Sema::Type::FormatRule::FormatRule
 import Sema::Type::OverloadResolution::{
@@ -783,22 +784,17 @@ pub class <T: type> LiteralTyping {
         }
 
         // default: i32, widening only when it does not fit.
-        var order: [BuiltinKind]
-        order.push(BuiltinKind::I32)
-        order.push(BuiltinKind::I64)
-        order.push(BuiltinKind::I128)
-        for var i: usize = 0; i < order.size(); ++i {
-            if literal_fits_int(
-                n->get_value_lo(),
-                n->get_value_hi(),
-                n->is_big(),
-                negative,
-                order[i],
-                pb,
-                n->big_bits(),
-            ) {
-                return self.dyn()->tu.builtin(order[i])
-            }
+        var dk = untyped_int_kind(
+            n->get_value_lo(),
+            n->get_value_hi(),
+            n->is_big(),
+            negative,
+            pb,
+            n->big_bits(),
+        )
+
+        if dk != BuiltinKind::COUNT {
+            return self.dyn()->tu.builtin(dk)
         }
 
         self.dyn()->fail(

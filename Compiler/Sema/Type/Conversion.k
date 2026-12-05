@@ -413,6 +413,28 @@ pub fn untyped_float_kind(ctx: *ASTContext?, const text: string) -> BuiltinKind 
            else => BuiltinKind::F512
 }
 
+/// The integer an untyped integer literal takes where no type is expected
+/// (primitives.mdx §5 rule 2): i32 when it fits, else the first of i64 and
+/// i128 that holds it. COUNT when none does. Arguments as literal_fits_int.
+pub fn untyped_int_kind(lo:       u64,
+                        hi:       u64,
+                        big:      bool,
+                        negative: bool,
+                        ptr_bits: usize,
+                        big_bits: u32) -> BuiltinKind {
+    var order: [BuiltinKind]
+    order.push(BuiltinKind::I32)
+    order.push(BuiltinKind::I64)
+    order.push(BuiltinKind::I128)
+    for var i: usize = 0; i < order.size(); ++i {
+        if literal_fits_int(lo, hi, big, negative, order[i], ptr_bits, big_bits) {
+            return order[i]
+        }
+    }
+
+    return BuiltinKind::COUNT
+}
+
 /// Can an untyped integer literal of the given magnitude take builtin `bk`?
 /// `negative` is the unary-minus fold; the magnitude then may reach 2^(bits-1).
 pub fn literal_fits_int(lo:       u64,

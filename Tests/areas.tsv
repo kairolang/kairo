@@ -1560,6 +1560,8 @@ codegen/generics/method_explicit_args_reject.k	expr.overloads	expr.calls,generic
 codegen/generics/module_block_bounds_run.k	iface.conformance	mod.import-forms,requires
 codegen/generics/pack_slice_dependent.k	packs	generics.instantiation
 codegen/generics/partial_const_instance_reach.k	generics.specialization	cxx.templates,sema.const
+codegen/generics/partial_spec_imported_pattern/main.k	generics.specialization	cg.plan,mod.import-forms,cxx.templates
+codegen/generics/partial_spec_tuple_pattern_run.k	generics.specialization	tuples,cg.plan,cxx.templates
 codegen/generics/size_type_one_instance.k	generics.instantiation	cxx.templates,types.primitives
 codegen/generics/static_member_value.k	generics.instantiation	iface.conformance,cxx.calls
 codegen/generics/static_requirement_self_value.k	iface.conformance	sema.core,generics.instantiation
@@ -2981,6 +2983,7 @@ preprocessor/macro_int_literal_import.k	pp.macros	expr.literals,mod.import-forms
 preprocessor/macro_payload_import.k	pp.macros	strings.literals,lex.literals
 preprocessor/macro_reexport.k	pp.macros	mod.import-forms
 preprocessor/macro_self_argument.k	pp.macros	resolve.names
+preprocessor/macro_empty_middle_arg.k	pp.macros	parse.expr
 preprocessor/macro_trailing_comma.k	pp.macros	parse.expr
 preprocessor/macro_wildcard_collision.k	pp.macros	mod.import-forms
 preprocessor/module_leaf_intern_race.k	mod.paths	pp.macros,parse.expr
@@ -4638,6 +4641,8 @@ codegen/generics/deduce_slice_view_vector_run.k	expr.overloads	lib.slice,lib.vec
 codegen/specialization_self_static_run.k	generics.specialization	cg.core,resolve.members
 sema/operators/finally_visibility.k	ops.overloading	life.destruction,resolve.visibility,parse.decl
 sema/operators/finally_visibility_pub.k	life.finally-call	ops.overloading,life.destruction,resolve.visibility
+sema/operators/untyped_literal_pair_wider.k	expr.literals	ops.builtin,expr.control
+sema/operators/untyped_literal_pair_wider_arms.k	expr.control	expr.literals
 codegen/generics/deduce_slice_const_not_dropped.k	expr.overloads	lib.slice,sema.const
 codegen/generics/bodyless_member_spec_run.k	generics.specialization	generics.instantiation,extend
 codegen/generics/bodyless_spec_xmod.k	generics.specialization	mod.import-forms,extend

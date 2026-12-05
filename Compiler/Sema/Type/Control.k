@@ -292,10 +292,18 @@ pub class <T: type> ControlTyping {
         var acc: *Type? = null
         var ok          = true
         self.dyn()->flow.env = null_env_copy(c.t)
-        var *t?      = self._arm_value(n->then_expr, expected)
-        var dep_seen = t == &null && !n->then_expr->is_poisoned()
-        var out      = null_env_copy(self.dyn()->flow.env)
-        var rest     = null_env_copy(c.f)
+        var arms: [*Expr?]
+        arms.push(n->then_expr)
+        for var i: usize = 0; i < n->else_ifs.size(); ++i {
+            arms.push(n->else_ifs.get(i)->body)
+        }
+
+        arms.push(n->else_expr)
+        var down:    *Type? = self._literal_arms_type(&arms, expected)
+        var *t?             = self._arm_value(n->then_expr, down)
+        var dep_seen        = t == &null && !n->then_expr->is_poisoned()
+        var out             = null_env_copy(self.dyn()->flow.env)
+        var rest            = null_env_copy(c.f)
         ok = self._join_into(&acc, t, n->then_expr, "the 'if' branch") && ok
         for var i: usize = 0; i < n->else_ifs.size(); ++i {
             var *arm = n->else_ifs.get(i)
@@ -309,7 +317,7 @@ pub class <T: type> ControlTyping {
             } else {
                 at = self._arm_value(
                     arm->body,
-                    if (expected != &null) => (expected) else => acc,
+                    if (down != &null) => (down) else => acc,
                 )
             }
 
@@ -328,7 +336,7 @@ pub class <T: type> ControlTyping {
         if !self._dependent_null_arm(n->else_expr, expected, acc, dep_seen) {
             et = self._arm_value(
                 n->else_expr,
-                if (expected != &null) => (expected) else => acc,
+                if (down != &null) => (down) else => acc,
             )
         }
 
@@ -353,6 +361,36 @@ pub class <T: type> ControlTyping {
 
         self.dyn()->check_convertible(n->else_expr, acc)
         return acc
+    }
+
+    /// The type every value arm (`if`, `match`, `try`/`catch`) takes when
+    /// each one is an untyped number literal: they join as two literal
+    /// operands do (OverloadResolution::literal_join), so `if c => 1.0 else
+    /// => 1e400` is f80 and `if c => 1 else => 2.5` f64, whichever arm comes
+    /// first. `expected` wins when there is one. Null when any arm is
+    /// something else (a block arm is null here) or the literals have no
+    /// such type; then the first arm's type is the others' expected type.
+    priv fn _literal_arms_type(self, arms: *[*Expr?], expected: *Type?) -> *Type? {
+        if expected != &null {
+            return expected
+        }
+
+        var k = BuiltinKind::COUNT
+        for var i: usize = 0; i < arms->size(); ++i {
+            var a         = ArgInfo()
+            var e: *Expr? = (*arms)[i]
+            if e == &null || !self.dyn()->literal_shape(unwrap!(e), &a) {
+                return &null
+            }
+
+            k = if (i == 0) => (self.dyn()->ovl.literal_default_kind(&a))
+                else => self.dyn()->ovl.literal_join(k, &a)
+            if k == BuiltinKind::COUNT {
+                return &null
+            }
+        }
+
+        return self.dyn()->tu.builtin(k)
     }
 
     /// An arm of a value-producing `if`: a nullable place its condition
@@ -755,8 +793,14 @@ pub class <T: type> ControlTyping {
             )
         }
 
-        var bad_null = self.match_null_missed(n->null_arm, st)
-        var fl       = self.dyn()->flow.dead_env()
+        var bad_null          = self.match_null_missed(n->null_arm, st)
+        var fl                = self.dyn()->flow.dead_env()
+        var arms:    [*Expr?]
+        for var i: usize = 0; i < n->cases.size(); ++i {
+            arms.push(n->cases.get(i)->expression)
+        }
+
+        var down: *Type? = self._literal_arms_type(&arms, expected)
         for var i: usize = 0; i < n->cases.size(); ++i {
             var *mc = n->cases.get(i)
             if i > 0 {
@@ -786,7 +830,7 @@ pub class <T: type> ControlTyping {
             if mc->expression != &null {
                 var t: *Type? = self.dyn()->type_of(
                     mc->expression,
-                    if (expected != &null) => (expected) else => acc,
+                    if (down != &null) => (down) else => acc,
                 )
 
                 ok = self._join_into(&acc, t, unwrap!(mc->expression), "this 'case' value") && ok
@@ -833,8 +877,15 @@ pub class <T: type> ControlTyping {
         // the state before it, with every global forgotten (calls).
         var entry = null_env_copy(self.dyn()->flow.env)
         var arm_entry = self.dyn()->flow.try_entry(&entry, &null, n->try_expr)
-        var t: *Type? = self.dyn()->type_of(n->try_expr, expected)
-        var fl        = null_env_copy(self.dyn()->flow.env)
+        var arms: [*Expr?]
+        arms.push(n->try_expr)
+        for var i: usize = 0; i < n->catch_arms.size(); ++i {
+            arms.push(n->catch_arms.get(i)->body)
+        }
+
+        var down: *Type? = self._literal_arms_type(&arms, expected)
+        var t:    *Type? = self.dyn()->type_of(n->try_expr, down)
+        var fl           = null_env_copy(self.dyn()->flow.env)
         ok = self._join_into(&acc, t, n->try_expr, "the 'try' value") && ok
         for var i: usize = 0; i < n->catch_arms.size(); ++i {
             var *arm = n->catch_arms.get(i)
@@ -842,7 +893,7 @@ pub class <T: type> ControlTyping {
             self.dyn()->flow.env = null_env_copy(arm_entry)
             var at: *Type? = self.dyn()->type_of(
                 arm->body,
-                if (expected != &null) => (expected) else => acc,
+                if (down != &null) => (down) else => acc,
             )
 
             var arm_end = null_env_copy(self.dyn()->flow.env)

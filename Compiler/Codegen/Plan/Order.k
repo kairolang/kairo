@@ -21,11 +21,13 @@ ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::DeclFacts
 import AST::Kind::DeclKind::DeclKind
+import AST::Kind::TypeKind::TypeKind
 import AST::Node::Base::{
     Decl,
     Type,
 }
 import AST::Node::CanonicalNodes::{
+    QualifiedType,
     RecordType,
     canon_unqual,
 }
@@ -37,7 +39,12 @@ import AST::Node::Casting::{
     isa_and_present,
 }
 import AST::Node::Declarations
-import AST::Node::Types::TypeExpr
+import AST::Node::Types::{
+    FixedArrayType,
+    FunctionPointerType,
+    PointerType,
+    TypeExpr,
+}
 import Codegen::Interface::Witness::{
     EmitWitness,
     WitnessPiece,
@@ -743,8 +750,12 @@ extend EmitPlan {
     /// Tier 0 is (fid, offset) order, which puts a specialization written
     /// above its primary, or in a file sorting before the primary's, ahead of
     /// the primary's declaration: C++ rejects a specialization of an
-    /// undeclared template. Each such entry moves to just after its primary;
-    /// everything else keeps its place.
+    /// undeclared template. The same goes for every record template its
+    /// pattern names (`Box<(T, i32)>` names the builtin root's Tuple2,
+    /// `Box<Pair<T>>` an imported module's Pair, both ranked after the
+    /// TU's own file): the head's argument list is parsed against them.
+    /// Each such entry moves to just after the last of those; everything
+    /// else keeps its place.
     priv fn _specs_after_primary(self, @inout v: [PlanEntry]) {
         var moved        = true
         var guard: usize = 0
@@ -760,12 +771,38 @@ extend EmitPlan {
                 }
 
                 var *prim? = Speller::rep(DeclFacts::decl_instantiated_from(d))
+                var named: [*Decl?]
+                var sargs           = DeclFacts::decl_spec_args(d)
+                for var k: usize = 0; k < sargs.size(); ++k {
+                    if sargs[k] != &null {
+                        self._templates_named(sargs[k]->canonical, &named, 0)
+                    }
+                }
 
                 var at = usize::MAX
                 for var j: usize = i + 1; j < v.size(); ++j {
-                    if (v)[j].scope == &null && (v)[j].witness == &null && (v)[j].decl == prim {
+                    if (v)[j].scope != &null || (v)[j].witness != &null {
+                        continue
+                    }
+
+                    var *dj? = (v)[j].decl
+                    if dj == prim {
                         at = j
-                        break
+                        continue
+                    }
+
+                    // Only a primary counts: a specialization needs the
+                    // templates declared, never another specialization.
+                    if named.size() == 0 || Speller::is_record_spec(dj) || Speller::is_fn_spec(dj) {
+                        continue
+                    }
+
+                    var *tj? = self._template_of(dj)
+                    for var k: usize = 0; k < named.size(); ++k {
+                        if named[k] == tj {
+                            at = j
+                            break
+                        }
                     }
                 }
 
@@ -782,6 +819,60 @@ extend EmitPlan {
                 moved   = true
                 break
             }
+        }
+    }
+
+    /// The record templates `t` names at any depth, into `out`: a record's
+    /// own, its outer's and its arguments', through a qualifier, a pointer,
+    /// an array's element, a function pointer's signature and a `T?`'s
+    /// record. A canonical tuple or `[T]` is its builtin record, so it is
+    /// a record here too.
+    priv fn _templates_named(self, t: *Type?, out: *[*Decl?], depth: u32) {
+        if t == &null || depth > 32 {
+            return
+        }
+
+        var *c? = t->canonical
+        if c == &null {
+            c = t
+        }
+
+        match c->kind {
+            case TypeKind::RecordType {
+                var *r = cast<RecordType>(c)
+                out->push(self._template_of(r->decl))
+                self._templates_named(r->outer, out, depth + 1)
+                for var i: usize = 0; i < r->args.size(); ++i {
+                    self._templates_named(*r->args.get(i), out, depth + 1)
+                }
+            } case TypeKind::QualifiedType {
+                self._templates_named(
+                    cast<QualifiedType>(c)->inner,
+                    out,
+                    depth + 1,
+                )
+            } case TypeKind::PointerType {
+                self._templates_named(
+                    cast<PointerType>(c)->pointee,
+                    out,
+                    depth + 1,
+                )
+            } case TypeKind::NullableType {
+                self._templates_named(self._nullable_record(c), out, depth + 1)
+            } case TypeKind::FixedArrayType {
+                self._templates_named(
+                    cast<FixedArrayType>(c)->element,
+                    out,
+                    depth + 1,
+                )
+            } case TypeKind::FunctionPointerType {
+                var *f = cast<FunctionPointerType>(c)
+                for var i: usize = 0; i < f->params.size(); ++i {
+                    self._templates_named(f->params[i], out, depth + 1)
+                }
+
+                self._templates_named(f->return_type, out, depth + 1)
+            } default { }
         }
     }
 

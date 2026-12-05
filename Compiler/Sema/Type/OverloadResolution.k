@@ -170,6 +170,7 @@ import Sema::Type::Conversion::{
     literal_fits_float,
     literal_fits_int,
     untyped_float_kind,
+    untyped_int_kind,
 }
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
@@ -4528,6 +4529,63 @@ pub class OverloadResolution {
     fn literal_takes(self, a: *ArgInfo, t: *Type?, viable: bool) -> bool {
         var r = self._rank_literal(a, t, false)
         return if (viable) => (r != ImplicitRank::None) else => r == ImplicitRank::Exact
+    }
+
+    /// The type untyped number literal `a` takes with nothing expected
+    /// (primitives §5 rule 2). COUNT for anything else: no number, a C macro
+    /// (its C type is its own), an integer past i128.
+    fn literal_default_kind(self, a: *ArgInfo) -> BuiltinKind {
+        if a->lit_nat != 255 {
+            return BuiltinKind::COUNT
+        }
+
+        if a->lit == LitKind::Float {
+            return untyped_float_kind(self.sc->ctx, a->lit_text)
+        }
+
+        if a->lit != LitKind::Int {
+            return BuiltinKind::COUNT
+        }
+
+        return untyped_int_kind(
+            a->lit_lo,
+            a->lit_hi,
+            a->lit_big,
+            a->lit_neg,
+            unwrap!(self.tu.builtin(BuiltinKind::USize))->size_bits,
+            a->lit_bits,
+        )
+    }
+
+    /// Untyped number literals that meet with nothing expected (two operands
+    /// of one operator, the arms of an `if`) all take one type: `k`, the one
+    /// the literals so far take, joined with literal `a`. COUNT: no such type.
+    ///   same kind      the wider of the two defaults, either order:
+    ///                  `1.0 + 1e400` is f80 (f128 where there is no f80),
+    ///                  `1 + 3000000000` i64
+    ///   int and float  the float's default when the int fits it (rounds to
+    ///                  a finite value there): `1.0 + 3000000000` is f64
+    /// The defaults sit on one chain each (i32 i64 i128; f64 f80 f128 f256
+    /// f512) and a literal's default is the first that holds it, so a
+    /// literal that does not fit `k` has the wider default. Every integer
+    /// default fits every float default, so int-then-float never fails.
+    fn literal_join(self, k: BuiltinKind, a: *ArgInfo) -> BuiltinKind {
+        var ak = self.literal_default_kind(a)
+        if k == BuiltinKind::COUNT || ak == BuiltinKind::COUNT {
+            return BuiltinKind::COUNT
+        }
+
+        var k_float = builtin_info(k)->is_float()
+        if k_float != builtin_info(ak)->is_float() {
+            if !k_float {
+                return ak
+            }
+
+            return if (self.literal_takes(a, self.tu.builtin(k), false)) => (k)
+                   else => BuiltinKind::COUNT
+        }
+
+        return if (self.literal_takes(a, self.tu.builtin(k), false)) => (k) else => ak
     }
 
     /// `cxx`: the candidate is imported (_rank_float_fit).
