@@ -96,6 +96,7 @@ import Sema::Check::WhereGuard::WhereGuardCheck
 import Sema::Expand::AllocSugar::AllocSugarDesugar
 import Sema::Expand::DeclaredQuery::DeclaredQueryFolding
 import Sema::Expand::EvalIfFolding::EvalIfFolding
+import Sema::Expand::ForeignMacro::ForeignMacroResolve
 import Sema::Expand::PrimitiveLimit::PrimitiveLimitDesugar
 import Sema::Expand::Requires::RequiresDesugar
 import Sema::Expand::ScopedAllocator::ScopedAllocatorExpand
@@ -589,6 +590,8 @@ pub class Sema {
         // Before it: `eval if i32::MAX > N` folds a literal, as every later
         // pass reads one.
         self._pass<PrimitiveLimitDesugar>("PrimitiveLimits")
+        // `NAME!`: a C macro's value, for the same reason (`eval if W! > 8`)
+        self._pass<ForeignMacroResolve>("ForeignMacros")
 
         // `@create` / `@destroy` are calls of alloc.k's create / destroy:
         // rewritten before N, so the minted callee binds as a written

@@ -390,6 +390,9 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     priv var _why_at: *Expr? = null
     /// The declaration the reason is about (a non-eval name), for a note.
     priv var _why_decl: *Decl? = null
+    /// The condition failed on a C macro use whose own error is already
+    /// out: SC230E would be a second error for one mistake.
+    priv var _why_said: bool = false
     /// The branch the last _choose took.
     priv var _taken: *CompoundStmt? = null
     /// Per folded `eval if`, two entries: its whole range, then the range
@@ -959,6 +962,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             self._why          = ""
             self._why_at       = &null
             self._why_decl     = &null
+            self._why_said     = false
             self._pending_name = false
             self._dep          = false
             var v = self._fold(c->cond, 0)
@@ -967,7 +971,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             }
 
             if !fold_ok(v) {
-                if self._body_depth == 0 {
+                if self._body_depth == 0 && !self._why_said {
                     self._report(c)
                 }
 
@@ -1516,6 +1520,8 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         if isa_and_present<IntegerLiteralExpr>(e) {
             var r = self._ce.eval_int(e)
             if !r.ok {
+                // a C macro use that failed (ConstEval reported it)
+                self._why_said = self._why_said || self._ce.quiet()
                 return self._no(e, "this literal has no value")
             }
 

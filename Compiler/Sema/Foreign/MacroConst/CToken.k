@@ -48,6 +48,27 @@ pub fn c_token(kind: CTokenKind, const text: string) -> CToken {
     return t
 }
 
+/// `toks[from..to)` as one string, spellings joined by a space. With
+/// `mark_no_expand` a no_expand name gets a leading `!` (Flatten's tests
+/// compare against that); a message shows the tokens as written.
+pub fn spell_tokens(const toks: [CToken], from: usize, to: usize, mark_no_expand: bool) -> string {
+    var s   = ""
+    var end = if (to < toks.size()) => (to) else => (toks.size())
+    for var i = from; i < end; ++i {
+        if i > from {
+            s.push(' ' as u8)
+        }
+
+        if mark_no_expand && toks[i].no_expand {
+            s.push('!' as u8)
+        }
+
+        s.push_str(toks[i].text)
+    }
+
+    return s
+}
+
 extend CToken impl Copyable {
     pub fn copy(const self) -> CToken {
         return CToken { kind: self.kind, text: self.text.copy(), no_expand: self.no_expand }

@@ -54,6 +54,7 @@ import Sema::Foreign::MacroConst::CLiteral::{
 import Sema::Foreign::MacroConst::CToken::{
     CToken,
     CTokenKind,
+    spell_tokens,
 }
 import Sema::Foreign::MacroConst::CTypeName::{
     is_type_keyword,
@@ -341,10 +342,11 @@ class CEvaluator {
                     )
                 }
 
+                // the whole type name: `void *`, never its first word
                 if tn.kind == CTypeLookupKind::NonInteger {
                     return CEvalResult::bad(
                         MacroFailReason::CastNonInteger,
-                        self.toks[self.pos + 1].text,
+                        spell_tokens(self.toks, self.pos + 1, tn.end, false),
                     )
                 }
 

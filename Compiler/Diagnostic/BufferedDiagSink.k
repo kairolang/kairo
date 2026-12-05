@@ -123,13 +123,13 @@ pub class BufferedDiagSink derives DiagEngineVBase {
     /// a region checked once on purpose (the branch of a generic `eval if
     /// typeof T == U`): dropping it left a poisoned node for codegen to ICE
     /// on with no diagnostic at all.
-    fn lift_suppress(self) -> u32 {
+    pub fn lift_suppress(self) -> u32 {
         var d = self._suppress_depth
         self._suppress_depth = 0
         return d
     }
 
-    fn restore_suppress(self, d: u32) {
+    pub fn restore_suppress(self, d: u32) {
         self._suppress_depth = d
     }
 

@@ -112,6 +112,7 @@ import Diagnostic::Registry::DiagID
 import Lexer::Immediate::Immediate
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
+import Sema::Foreign::MacroConst::Report::report_foreign_use
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::Resolve::NameLookup::SemaLookupResult
 import Sema::SemaContext::LiteralCalls
@@ -525,8 +526,11 @@ pub class <T: type> LiteralTyping {
             return self.dyn()->tu.builtin(n->pinned_kind as BuiltinKind)
         }
 
-        // A C macro use whose resolution failed has no value and no type.
-        if n->foreign != u32::MAX && !n->is_pinned() {
+        // A C macro use reports on its first read (report_foreign_use); one
+        // that failed has no value and no type, and its error is the one
+        // error for the mistake.
+        if n->foreign != u32::MAX && !report_foreign_use(self.dyn()->sc, n) {
+            n->poison()
             return &null
         }
 

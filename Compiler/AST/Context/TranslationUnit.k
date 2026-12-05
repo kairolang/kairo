@@ -268,6 +268,26 @@ pub struct ForeignMacroUse {
     pub var site:    SourceRange ///< where it is reported: the outermost invocation this file wrote.
     pub var written: SourceRange ///< `NAME!` as written; differs from `site` inside an expansion.
     pub var state:   ForeignMacroState = ForeignMacroState::Pending
+    /// Sema's, from the resolve stage, and never serialized (the tree is
+    /// serialized before Sema; rewind clears them). What the use reports the
+    /// first time anything reads its literal: the error of a Failed use, or
+    /// a Resolved use's redefinition warnings. A literal only an untaken
+    /// `eval if` branch holds is never read, so it never reports.
+    pub var diags:    [ForeignMacroDiag]
+    pub var reported: bool               = false
+}
+
+/// A note under a C macro use's diagnostic.
+pub struct ForeignMacroNote {
+    pub var at:   SourceRange ///< invalid: no place to point at (a predefined macro)
+    pub var text: string
+}
+
+/// One diagnostic a C macro use reports at its site.
+pub struct ForeignMacroDiag {
+    pub var code:    u32                = 0 ///< the DiagID
+    pub var message: string
+    pub var notes:   [ForeignMacroNote]
 }
 
 /// Root of a parsed file's AST. Derives DeclContext so it participates in
@@ -552,6 +572,9 @@ pub class TranslationUnit derives DeclContext {
             if u->state != ForeignMacroState::Poisoned {
                 u->state = ForeignMacroState::Pending
             }
+
+            u->diags.clear()
+            u->reported = false
         }
 
         // codegen's: decls of the dropped tree, and the flag that stops the

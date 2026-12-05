@@ -4335,3 +4335,15 @@ sema/ffi/macro_const/typing_context.k	cxx.macro-const	conv.primitive,expr.litera
 sema/ffi/macro_const/typing_context_errors.k	cxx.macro-const	conv.primitive,expr.literals,expr.overloads
 sema/ffi/macro_const/typing_overload_rank.k	cxx.macro-const	cxx.calls,expr.overloads,expr.literals
 sema/ffi/macro_const/typing_spelling.k	cxx.macro-const	cxx.types,expr.literals,types.primitives
+sema/ffi/macro_const/values.k	cxx.macro-const	expr.literals,conv.casts,fmt.fstrings
+sema/ffi/macro_const/values_msvc.k	cxx.macro-const	target.windows,expr.literals,types.primitives
+sema/ffi/macro_const/use_shapes.k	cxx.macro-const	eval.constants,eval.if,arrays,generics.instantiation,match.patterns,fmt.fstrings,pp.macros
+sema/ffi/macro_const/errors.k	cxx.macro-const	diag.rendering,expr.literals
+sema/ffi/macro_const/errors_eval_if.k	cxx.macro-const	eval.if,sema.const
+sema/ffi/macro_const/errors_array_len.k	cxx.macro-const	arrays,sema.const
+sema/ffi/macro_const/views_a.k	cxx.macro-const	cxx.headers,drv.caches
+sema/ffi/macro_const/visibility.k	cxx.macro-const	cxx.headers,pp.macros
+sema/ffi/macro_const/reexport.k	cxx.macro-const	pp.macros,eval.constants,mod.import-forms
+sema/ffi/macro_const/consistency.k	cxx.macro-const	cxx.headers,cxx.types
+sema/ffi/macro_const/consistency_per_list.k	cxx.macro-const	cxx.headers,cxx.types
+sema/ffi/macro_const/incremental.k	cxx.macro-const	drv.caches,incr.sema

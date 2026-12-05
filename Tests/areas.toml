@@ -1517,9 +1517,9 @@ spec = ["Compiler/Spec/Interop.md"]
 [[area]]
 id = "cxx.macro-const"
 title = "C macros as integer constants"
-summary = "Object-like C and C++ macros read as integer constants with C semantics: literal typing per target, the constant-expression evaluator, and flattening of macro bodies."
+summary = "Object-like C and C++ macros used as NAME! and read as integer constants with C semantics: literal typing per target, the constant-expression evaluator, flattening of macro bodies, the per-file copy-out from the header set, and the uses' values and diagnostics."
 pick_when = "Pick when a test evaluates a C macro body as an integer constant or checks why one is not importable."
-sources = ["Compiler/Sema/Foreign/MacroConst/*.k"]
+sources = ["Compiler/Sema/Foreign/MacroConst/*.k", "Compiler/Sema/Expand/ForeignMacro.k"]
 tests = ["unit/macro_const.k", "sema/ffi/macro_const/**"]
 codes = []
 neighbours = ["cxx.headers", "cxx.types", "pp.macros"]

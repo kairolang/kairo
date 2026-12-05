@@ -97,6 +97,7 @@ import AST::Node::Types::{
     TypeExpr,
     ValueOp,
 }
+import Sema::Foreign::MacroConst::Report::report_foreign_use
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
@@ -875,6 +876,11 @@ pub class ConstEval {
 
         if isa<IntegerLiteralExpr>(e) {
             var *lit = cast<IntegerLiteralExpr>(e)
+            // a C macro use that failed: its own error is out
+            if lit->foreign != u32::MAX && !report_foreign_use(self.sc, lit) {
+                return self._quiet()
+            }
+
             if lit->imm == &null {
                 return self._fail(e, "this literal has no value")
             }

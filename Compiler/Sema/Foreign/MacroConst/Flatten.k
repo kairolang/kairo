@@ -35,6 +35,7 @@
 import Sema::Foreign::MacroConst::CToken::{
     CToken,
     CTokenKind,
+    spell_tokens,
 }
 import Sema::Foreign::MacroConst::Lookup::{
     MacroDef,
@@ -133,23 +134,9 @@ pub fn flatten_macro(const name: string, lookup: MacroLookupFn) -> FlattenResult
     return flatten_body(name, d.body, lookup)
 }
 
-/// The flattened tokens as one string: spellings joined by a space, a
-/// no_expand name marked with a leading `!`.
+/// The flattened tokens as one string, a no_expand name marked `!`.
 priv fn spell(const toks: [CToken]) -> string {
-    var s = ""
-    for var i: usize = 0; i < toks.size(); ++i {
-        if i > 0 {
-            s.push(' ' as u8)
-        }
-
-        if toks[i].no_expand {
-            s.push('!' as u8)
-        }
-
-        s.push_str(toks[i].text)
-    }
-
-    return s
+    return spell_tokens(toks, 0, toks.size(), true)
 }
 
 priv fn expect(const name: string, lookup: MacroLookupFn, const want: string) -> i32 {

@@ -893,7 +893,11 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var known       = false
         if n->size_expr != &null && isa_and_present<IntegerLiteralExpr>(n->size_expr) {
             var *lit = cast<IntegerLiteralExpr>(unwrap!(n->size_expr))
-            if lit->imm != &null && !lit->is_big() && !lit->is_negative() {
+            // a C macro use goes through ConstEval, which reports it
+            if lit->foreign == u32::MAX
+                && lit->imm != &null
+                && !lit->is_big()
+                && !lit->is_negative() {
                 extent = lit->get_value_lo()
                 known  = true
             }
