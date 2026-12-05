@@ -38,13 +38,13 @@ Compiler/
 │   │               redeclaration merge, access checks
 │   ├── Type/       expression typing, calls, casts, conversions, overloads,
 │   │               argument deduction, substitution, nullness flow, panic sets
-│   ├── Check/      conformance, lifecycle, init/move, control flow, patterns,
-│   │               attributes, scope escape and allocator-scope escape
-│   │               (ScopePlace, ArenaEscape), a generator, slice or
+│   ├── Check/      conformance, lifecycle, init/move (Move/: MoveCheck.k is
+│   │               the class, one file per phase or concern), control flow,
+│   │               patterns, attributes, scope escape and allocator-scope
+│   │               escape (ScopePlace, ArenaEscape), a generator, slice or
 │   │               pointer-capturing closure outliving what it borrows,
-│   │               through a call too (GeneratorEscape,
-│   │               ParamEscape), where guards, the lints (field
-│   │               order: FieldOrderLint; near-miss overloads:
+│   │               through a call too (GeneratorEscape, ParamEscape), where
+│   │               guards, the lints (field order: FieldOrderLint; near-miss overloads:
 │   │               ParamNearMiss), effect propagation and panic effects, eval
 │   │               usage, feature and flag gates
 │   ├── Verify/     structural checks between expansion and name resolution

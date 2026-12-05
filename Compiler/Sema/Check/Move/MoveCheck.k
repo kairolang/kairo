@@ -4,154 +4,77 @@
 /// not be read again until it is reassigned.
 ///
 ///   \detail
-///     (a) At a call whose parameter is `@move`, the argument's type must be
-///         movable (lifecycle_of(sc)->facts_of). Error naming the type and why.
+///     MoveCheck decides every move (SemaContext::move_sites, for
+///     CopyMoveLowering), the pending moves of generic values and
+///     forwarding packs, use after move, the copies a type cannot make,
+///     what a function leaves moved-from in storage it does not own
+///     (FunctionDecl::move_out), `x.finally()` and delayed initialization,
+///     and the sites a local's destructor mode is decided from (LocalEnds).
+///     Each rule is stated in the header of the part that enforces it.
 ///
-///     (b) What moves. An argument to a `@move` parameter, whatever its
-///         type. And a MOVE value (moves_on_pass) wherever it is
-///         transferred (Doc: Ownership, Function Parameters): passed to a
-///         by-value parameter or a C++ `T&&`, initializing a variable,
-///         assigned, or returned when it is not a bare local. A C++ `T&` or
-///         `const T&` borrows; a const value cannot be moved from; a
-///         temporary is moved by C++ on its own. Each transfer is recorded in
-///         SemaContext::move_sites, and CopyMoveLowering casts exactly those
-///         to `T&&`: what C++ moves is what this pass counts. A user
-///         operator's operands are its arguments (binary, compound
-///         assignment and subscript alike), and an expression body's value
-///         is returned.
-///
-///     (b') Pending. Two transfers move only if the binding is not read
-///         again (PendingMove): one of a value whose category its generic
-///         instance decides (`var y = x`, `x: T`), and an expansion `xs...`
-///         of a forwarding pack. A later read on any path, the next
-///         iteration of a loop included, leaves the earlier one a copy.
-///         Neither marks the binding moved-from: the pattern does not know
-///         whether the instance is MOVE. Neither moves a binding whose
-///         address is taken anywhere in the body (`&x`, `&x.f`, a pointer
-///         capture, a C++ `T&` or `@inout` argument, `&a` of a `for` binding
-///         over it): a read through that pointer is no read of the binding.
-///         A transfer of such a value out of storage the body does not own
-///         (`*p`, `p->f`, `*f()`, a part of `self` or of a reference
-///         parameter) is not pending: it moves at an instance that cannot
-///         copy the value and copies at every other (MoveKind::Instance),
-///         as the transfer of a MOVE value does in a body that is not
-///         generic. A later read of that storage, and a transfer out of a
-///         const place, are judged per instance too. So is a transfer of a
-///         pack element (`for a in args { one(a) }`), which copies at every
-///         instance: one that cannot copy the element reports SC182E. A
-///         value of a record over the pack (`o: Outcome<i32, E...>`) is no
-///         element and is pending like any other.
-///
-///     (b'') Match binders. A `case var x` binder of a type that cannot be
-///         copied borrows what it matched (PatternTyping). A transfer of
-///         one inside a constructor pattern (`case .Found(var x)`), as
-///         the arm's value, a return, a by-value argument or an initializer,
-///         takes the payload by move when the match owns its scrutinee:
-///         a temporary, or a local or by-value parameter of the body
-///         (_owned_scrutinee). That scrutinee is then moved-from, from the
-///         transfer on, so a later read of it is a use after move. Over any
-///         other scrutinee the transfer is a copy the type cannot make
-///         (d). The binder stays read-only either way; once every body is
-///         walked it names the payload by `T&` (VariableDecl::moves_payload),
-///         and each of its transfers moves the payload out at that point.
-///
-///     (c) Use after move. A moved local or parameter (`self` included), or
-///         a part of one, is MOVED-FROM from that point. A part is a field
-///         path (`p.a.b`, `self.r`) or what a pointer on the path points at
-///         (`p->r`, `*p`, `h.link->a`). A later READ that touches it (the
-///         part, something inside it, or storage that holds it by value)
-///         in the same function body is an error; the pointer itself stays
-///         readable. An assignment to it, or to something enclosing it,
-///         clears it; at a join, moved on either path means moved. A `var`
-///         declaration starts a new binding. A move out of an element
-///         (`v[i]`) leaves the container moved-from: which element is gone
-///         is not tracked. `p[i]` on a pointer is not tracked at all.
-///
-///     (d) Copies it cannot make. A transfer that copies a value whose type
-///         cannot be copied is SC182E here rather than in clang: a MOVE value
-///         out of a place const by its type or root (place_has_const_root:
-///         `self.r` in a `const self` method, `p.r` of a `const p`), an
-///         element reached through a C++ `T&` (never moved from), a MOVE
-///         value reached through a pointer or a reference (`p->f`, `*p`, a
-///         reference a call returns: _unowned_move; `std::move(...)`
-///         is the explicit hand-off and moves), a deleted
-///         or constraint-dropped `@copy`, `v[i] = v[j]` of a MOVE element (a
-///         move out of `x[i]` is not decided), and four copies the language
-///         makes on its own: `yield` of a const place, a plain `for` binder,
-///         the left operand of an `op +` derived from `op +=`, and the
-///         elements of a vector, set or map literal.
-///
-///     Storage the body does not own (`self`, an `@inout` parameter, what
-///     a parameter points at, a `|*x|` capture inside its closure) that is
-///     still moved-from at a return is recorded on the function
-///     (FunctionDecl::move_out, _exit), and a call marks the same part of
-///     its argument moved-from (_call_leaves). Only the called declaration
-///     is consulted: a call through an interface, a virtual method, a
-///     function pointer or a stored closure marks nothing. A C++ function's
-///     body is read instead (_call_cxx): a MOVE argument it moves out of
-///     through a `T&` / `T*` is moved-from, and one it cannot be inspected
-///     for is an unchecked assumption.
-///
-///     Each record says on which outcomes of the call the part is
-///     moved-from (MoveOut::when), from the exits that leave it so: `return
-///     true` / `return false` of a `bool` function, `return null` / a return
-///     of a value that cannot be null of a `T?` function, any other return,
-///     and a panic that leaves the body (a `panic`, or a call that may panic
-///     outside a `try` that catches it). A call that is a condition (of an
-///     `if`, an `else if`, a `while` or a C-style `for`, alone or under `!`,
-///     `&&`, `||`, a postfix `?`, or `== null` / `!= null`) marks each
-///     branch with the outcomes that reach it (_cond). A `return` of such
-///     a condition from a `bool` function, or of a call of the function's
-///     own `T?` type, leaves once per outcome of the call from the state
-///     that outcome reaches, so the function's record carries its callee's
-///     (_return); an expression body is that `return`. A local
-///     initialised from a call (`var ok = q.push(&t)`) holds the call's
-///     outcome (CondLink): its marks stand on every outcome until a test of
-///     the local, which splits them as a test of the call would, as long as
-///     nothing else has used the local or moved the part. A call anywhere
-///     else, its result passed on, marks what any return leaves.
-///     The path a panic takes from a call marks what a panic leaves: the
-///     catch arms of the enclosing `try`, or the caller's own panic exit.
-///     A part moved on the way to a panic is recorded with the panic's
-///     type when that is known statically (a `panic X`, a call with a
-///     declared set, a callee's own record), and the path is taken once
-///     per such type: a typed catch arm receives only the panics it
-///     catches (_arm_entry_of), and one that catches the type stops it.
-///
-///     By name only. A second pointer to the same object does not see a
-///     move made through the first; that stays AMT's (Stage 2).
-///
-///     Path-insensitive by design: the right operand of `&&` moves on one
-///     path only, so after `if a && f(x) { return }` x is maybe-moved, and a
-///     read under `if !a` is reported. Proving it unreachable would need the
-///     values of conditions, which this dataflow does not track.
-///
-///   \par Flow
+///   \par The walk
 ///     The walk is the RAV's, with dispatch_expr / dispatch_stmt overridden
 ///     for the constructs that fork or end a path: if/match/try (stmt and
 ///     expr forms), `&&`/`||`, loops, return/break/continue/panic, and a
 ///     call typed `!` (`-> !`, `__builtin_trap()`, an imported
-///     `[[noreturn]]`). Everything else falls through to the base
-///     traversal, whose children route back here. A loop body is walked
-///     TWICE, the second time with the back edge joined in, so a move on
-///     iteration one that is read on iteration two is seen; diagnostics are
-///     deduplicated by (binding, use). A path that has returned is `dead`
-///     and contributes nothing to a join.
+///     `[[noreturn]]`). Other hooks take function bodies, closures,
+///     variables, initializers, literals, patterns and `yield`. Everything
+///     else falls through to the base traversal, whose children route back
+///     here. A path that has returned is `dead` and contributes nothing to
+///     a join. Each hook stays in this class and forwards to its part's
+///     `_walk_*`: an `extend MoveCheck` member is never the override the
+///     base calls. The parts call the base's own traversal through the
+///     methods under "The base traversal" here, since an extension is no
+///     class that derives from RecursiveASTVisitor and its prot members are
+///     out of reach there.
 ///
-///     A `finally` body is NOT walked where it is written. It runs when its
-///     block is LEFT, so it is recorded as pending on that block and walked
-///     at every exit of it over the state at that exit: the block's end,
-///     and each return, break, continue or panic that leaves it (return and
-///     panic after their operand; every open block, innermost first; break
-///     and continue down to the loop body's). A call that does not return
-///     leaves no block: the process ends and no destructor runs, so no
-///     body is walked on that path. The body's own moves and clears persist
-///     past a fallthrough, break or continue, which is where they happen.
+///   \par Where its parts are
+///     This file holds the class: its fields, grouped by the part that
+///     owns them, construction, `run`, the hooks and the base traversal.
+///     The rest are `extend MoveCheck` blocks, one file per phase or
+///     concern, reaching the fields as `prot` (Sema/module.k makes Sema/
+///     one module); a helper only its own part calls stays `priv` there.
+///     Each part's header says what it owns, what it writes and who calls
+///     it.
+///       State.k        MoveState and its join, moved parts, pending moves
+///       Frames.k       loop, try and body frames, call marks
+///       Places.k       the storage an expression names (MovePlace)
+///       Bodies.k       function bodies: entry, parameters, their locals
+///       Exits.k        leaving a body, and what it leaves moved-from
+///       Returns.k      `return` and an expression body
+///       Stmts.k        the statement walk
+///       Flow.k         arms, `if` values, loops, finally bodies at exits
+///       Exprs.k        the expression walk
+///       Assign.k       assignments and stores
+///       Conds.k        conditions and a call's outcomes (CondLink)
+///       Panics.k       panic paths and `try`
+///       Calls.k        one call: order, borrows, hand-offs
+///       Args.k         one argument and its parameter
+///       Callees.k      what a callee leaves moved-from; C++ bodies
+///       Inits.k        variables, initializers, `@create`
+///       Transfers.k    what moves, and out of what it may not
+///       Marks.k        moved-from marks and taken addresses
+///       Pending.k      moves decided once every body is walked
+///       Reads.k        use after move
+///       Copies.k       copies a type cannot make
+///       Report.k       note text, explicit-copy fix-its, deprecated copies
+///       Binders.k      copies of `yield` values and `for` binders
+///       Operands.k     derived `op +` and `??` operands
+///       Literals.k     container and tuple literals
+///       Lifecycle.k    finally(), delayed initialization, remakes
+///       Disarm.k       the sites the LocalEnds providers count
+///       Closures.k     closures, captures, move-only `fn` values
+///       Patterns.k     patterns, match arms and binders
+///       Scans.k        the small visitors
 ///
-///   \par Which parameter is `@move`
-///     The callee is the promoted decl (CallTyping wrote it) or a
-///     fn-pointer type. Arguments map positionally, skipping a bound
-///     receiver, by name for named arguments; a pack tail is by value.
+///   \par Order
+///     run walks the TU's items. For one function Bodies.k enters the
+///     body, Stmts.k and Exprs.k walk it, and every exit goes through
+///     Exits.k. A transfer goes through Transfers.k, which asks Copies.k
+///     and Pending.k, then Marks.k, which feeds Disarm.k. Once every body
+///     is walked, run settles what waited on the whole walk, in a fixed
+///     order: addresses (Marks.k) first, since pending moves, hand sites
+///     and derived operands read them.
 ///
 ///   Phase: CHECK, after ClassLifecycle, which it reads.
 ///
@@ -220,50 +143,140 @@ import Sema::Type::TypeUtil::TypeUtil
 import Token::Token::Token
 
 pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
+    /// ## Shared by every part
+
     pub var  sc:     *SemaContext
     prot var _tu:    TypeUtil
     prot var _synth: LowerSynth
-    prot var _st:    MoveState
-    prot var _loops: [LoopFrame]
-    /// Pending finally bodies per open block, innermost block last (file
-    /// header, Flow). Per body: saved and cleared across a nested function
-    /// or closure like _st is.
-    prot var _blocks: [[*Statements::FinallyStmt]]
-    /// The `try` bodies open in this body, innermost last; per body like
-    /// _blocks.
-    prot var _tries: [TryFrame]
-    /// Parallel to _blocks: the locals each open block has declared so far,
-    /// whose scope an exit of the block leaves (_exit_check). Per body.
-    prot var _block_locals: [[*Decl]]
-    /// The body's locals and what ends them (Optimize/LocalDisposition.k).
-    /// Per body; settled when its walk ends (_settle_locals).
-    prot var _ends: LocalEnds
-    /// The DeclStmt being dispatched is a C-style `for`'s init.
-    prot var _for_init: bool = false
-    /// The blocks being walked, innermost last, across bodies: the one a
-    /// DeclStmt stands in is the scope of the local it declares
-    /// (_delays_init).
-    prot var _open: [*Statements::CompoundStmt]
+    /// The state of the path being walked (State.k).
+    prot var _st:       MoveState
+    pub var  n_moves:   usize     = 0
+    pub var  n_errored: usize     = 0
+
+    /// ## Bodies.k: per body, saved and restored around a nested one
+
+    /// The function whose body is being walked; null in a closure body and
+    /// at file scope.
+    prot var _fn: *FunctionDecl? = null
     /// Function and closure bodies being walked (_enter_body). 0 at file
     /// scope, whose statements have no body to settle their locals'
     /// storage (_settle_locals).
     prot var _bodies: usize = 0
-    /// Finally bodies being walked: a panic met inside one does not walk
-    /// the pending bodies again, its own among them.
-    prot var _fin_depth: usize = 0
-    /// The local a `return` being left returns by a disarmed move
-    /// (_return_value), null outside one: at that return's exits the
-    /// local is moved, though no mark says so.
-    prot var _returning: *Decl? = null
     /// Why no local of the body being walked may have a move disarmed
     /// ("" when they may): a constructor (CtorInitLowering may carry a local
     /// across its split as a slot), an `eval` or constexpr function (the
     /// union storage's destructor is not constexpr). A closure keeps its
     /// enclosing function's.
     prot var _body_refusal: string = ""
+    /// The body being walked is marked `panic`: a panic that no enclosing
+    /// `try` stops leaves it. False at file scope.
+    prot var _body_panics: bool = false
+    /// The expression body of the function being walked, until
+    /// dispatch_expr meets it and walks it as the body's return (_return).
+    prot var _ret_expr: *Expr? = null
+    /// The current body's plain binders whose mode each instance decides
+    /// (VariableDecl::borrow_inst): their writes are recorded on the
+    /// function when its walk ends (FunctionDecl::binder_write_site).
+    prot var _inst_binders: [*Decl]
+
+    /// ## Exits.k and Returns.k
+
+    /// What the exits met so far leave moved-from in storage the body does
+    /// not own (_exit).
+    prot var _out: [MovedPart]
+    /// Returns of the body met so far, and at how many each `_out` entry
+    /// was moved-from (MoveOut::always).
+    prot var _exits:    usize   = 0
+    prot var _out_hits: [usize]
+    /// Parallel to `_out`: the outcomes of the exits it was moved-from at
+    /// (MoveOut::when).
+    prot var _out_when: [u8]
+    /// Parallel to `_out`: the types of the panics it was moved-from at,
+    /// and whether one of them was not known statically (MoveOut::pcount).
+    prot var _out_pty:  [[*Type]]
+    prot var _out_pany: [u8]
+    /// The local a `return` being left returns by a disarmed move
+    /// (_return_value), null outside one: at that return's exits the
+    /// local is moved, though no mark says so.
+    prot var _returning: *Decl? = null
+
+    /// ## Stmts.k and Flow.k: blocks, loops, arms
+
+    prot var _loops: [LoopFrame]
+    /// Pending finally bodies per open block, innermost block last (Flow.k,
+    /// Finally bodies). Per body: saved and cleared across a nested function
+    /// or closure like _st is.
+    prot var _blocks: [[*Statements::FinallyStmt]]
+    /// Parallel to _blocks: the locals each open block has declared so far,
+    /// whose scope an exit of the block leaves (_exit_check). Per body.
+    prot var _block_locals: [[*Decl]]
+    /// The blocks being walked, innermost last, across bodies: the one a
+    /// DeclStmt stands in is the scope of the local it declares
+    /// (_delays_init).
+    prot var _open: [*Statements::CompoundStmt]
+    /// The DeclStmt being dispatched is a C-style `for`'s init.
+    prot var _for_init: bool = false
+    /// Finally bodies being walked: a panic met inside one does not walk
+    /// the pending bodies again, its own among them.
+    prot var _fin_depth: usize = 0
+    /// The label of the LabeledStmt being entered, for the loop it wraps
+    /// to take onto its frame (_loop); cleared there.
+    prot var _pending_has_label: bool  = false
+    prot var _pending_label:     Token
+    /// A match expression whose value is discarded (an expression
+    /// statement): it yields nothing, so no arm transfers its value.
+    prot var _discarded_match: *Expr? = null
+    /// `for a in xs`: the binding (a) and what it iterates (xs), so an
+    /// address of an element makes the iterated binding aliased too.
+    prot var _for_bind:  [*Decl]
+    prot var _for_over:  [*Decl?]
+    prot var _arm_entry: [MoveState] ///< stack: entry state per open arm set.
+    prot var _arm_acc:   [MoveState] ///< stack: accumulated exit per open arm set.
+    prot var _arm_any:   [u8]
+
+    /// ## Exprs.k
+
     /// Operands being walked that C++ never evaluates (`typeof e`): a move
     /// there is not made, so none of the local's moves may disarm.
     prot var _uneval: usize = 0
+    /// The tuple literal that is the scrutinee of the match being walked.
+    prot var _unbuilt_tuple: *Expr? = null
+
+    /// ## Assign.k
+
+    /// The assignment whose right-hand side is the transfer being checked
+    /// (_uncopyable_place leaves one ClassLifecycle refuses to its SC071E).
+    prot var _assigning: *Expressions::AssignOperatorExpr? = null
+    /// Whole assignments met in this run: the first visit clears what an
+    /// earlier check wrote (AssignOperatorExpr::remake).
+    prot var _remake_seen: llvm::DenseSet<u64>
+
+    /// ## Conds.k
+
+    /// The call being dispatched is a condition (_cond): it leaves its
+    /// marks in `_split` for the branches instead of applying them, and
+    /// sets `_split_done`.
+    prot var _split_req:  bool      = false
+    prot var _split_done: bool      = false
+    prot var _split:      CallMarks
+    /// The call that initialises the local being declared, when a test of
+    /// the local can split its marks (_link_target); `_link` is what it
+    /// marked, filled by _call once `_link_got` is that call.
+    prot var _link_call: *Expressions::CallExpr? = null
+    prot var _link_got:  *Expressions::CallExpr? = null
+    prot var _link:      CondLink
+
+    /// ## Panics.k
+
+    /// The `try` bodies open in this body, innermost last; per body like
+    /// _blocks.
+    prot var _tries: [TryFrame]
+    /// The bindings of bare catch arms met: `panic e` of one rethrows a
+    /// panic whose type is not known statically.
+    prot var _bare_binds: llvm::DenseSet<u64>
+
+    /// ## Calls.k and Args.k
+
     /// Points met so far, in the body being walked (saved and restored
     /// around a nested one, _enter_body), where the walk leaves the
     /// expression it is in: a
@@ -278,7 +291,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// lowering or C++ may run one operand of such a list ahead of a move
     /// written before it, so a whole assignment met in the list to a
     /// local moved since then may run on a live object: that local keeps
-    /// its destructor (dispatch_expr), and the assignment its value.
+    /// its destructor (_assign), and the assignment its value.
     prot var _list_mark: usize = usize::MAX
     /// No call of the body being walked hands storage to its callee
     /// (SemaContext::hand_sites): its frame can be destroyed at a point the
@@ -303,93 +316,40 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// on some paths only (the arguments of a `?.` call): a real transfer
     /// there is not added to MoveState::disarmed.
     prot var _no_must: usize = 0
-    /// Whole assignments met in this run: the first visit clears what an
-    /// earlier check wrote (AssignOperatorExpr::remake).
-    prot var _remake_seen: llvm::DenseSet<u64>
-    /// The body being walked is marked `panic`: a panic that no enclosing
-    /// `try` stops leaves it. False at file scope.
-    prot var _body_panics: bool = false
-    /// The call being dispatched is a condition (_cond): it leaves its
-    /// marks in `_split` for the branches instead of applying them, and
-    /// sets `_split_done`.
-    prot var _split_req:  bool      = false
-    prot var _split_done: bool      = false
-    prot var _split:      CallMarks
-    /// The call that initialises the local being declared, when a test of
-    /// the local can split its marks (_link_target); `_link` is what it
-    /// marked, filled by _call once `_link_got` is that call.
-    prot var _link_call: *Expressions::CallExpr? = null
-    /// The variable whose initializer is being walked: a literal that is
-    /// that whole initializer fills it (TypeUtil::literal_fills).
-    prot var _init_owner: *VariableDecl? = null
-    /// The tuple literal that is the scrutinee of the match being walked.
-    prot var _unbuilt_tuple: *Expr? = null
-    /// The scrutinee of the match whose case patterns are being walked:
-    /// each binder they declare inside a constructor pattern
-    /// (`.Found(var v)`, `_ctor_depth`) is recorded against it.
-    prot var _pattern_scrut: *Expr? = null
-    prot var _ctor_depth:    usize  = 0
-    /// A match expression whose value is discarded (an expression
-    /// statement): it yields nothing, so no arm transfers its value.
-    prot var _discarded_match: *Expr? = null
-    /// Every payload binder seen, to its match's scrutinee (both as u64),
-    /// and every match binder seen.
-    prot var _binder_scrut:  llvm::DenseMap<u64, u64>
-    prot var _match_binders: llvm::DenseSet<u64>
-    /// The borrowing binders an arm moves out of a match that owns its
-    /// scrutinee (_take_payload). They take the payload by move: written
-    /// to the binders once every body is walked (run).
-    prot var _taken:    [*VariableDecl]
-    prot var _link_got: *Expressions::CallExpr? = null
-    prot var _link:     CondLink
-    /// The expression body of the function being walked, until
-    /// dispatch_expr meets it and walks it as the body's return (_return).
-    prot var _ret_expr: *Expr? = null
-    /// The label of the LabeledStmt being entered, for the loop it wraps
-    /// to take onto its frame (_loop); cleared there.
-    /// The assignment whose right-hand side is the transfer being checked
-    /// (_uncopyable_place leaves one ClassLifecycle refuses to its SC071E).
-    prot var _assigning: *Expressions::AssignOperatorExpr? = null
     /// The arguments being passed are those of `cxx::std::move` /
     /// `cxx::std::forward`: an explicit hand-off, which may move out of any
     /// place it names (_unowned_move).
     prot var _handoff: bool = false
-    /// The variable a transfer initializes (traverse_variable_decl), for the
-    /// borrow fix-it of _unowned_move.
-    prot var _init_var: *VariableDecl? = null
-    /// Where an implicit copy through a deprecated constructor was reported
-    /// (_deprecated_copy): one warning a place, however many checks see it.
-    prot var _copy_warned: [SourceLocation]
-    /// The function whose body is being walked; null in a closure body and
-    /// at file scope. `_caps` is the by-pointer captures of the closure
-    /// being walked. `_out` is what the exits met so far leave moved-from
-    /// in storage the body does not own (_exit).
-    prot var _fn:   *FunctionDecl? = null
-    prot var _caps: [*Decl]
-    prot var _out:  [MovedPart]
-    /// Returns of the body met so far, and at how many each `_out` entry
-    /// was moved-from (MoveOut::always).
-    prot var _exits:    usize   = 0
-    prot var _out_hits: [usize]
-    /// Parallel to `_out`: the outcomes of the exits it was moved-from at
-    /// (MoveOut::when).
-    prot var _out_when: [u8]
-    /// Parallel to `_out`: the types of the panics it was moved-from at,
-    /// and whether one of them was not known statically (MoveOut::pcount).
-    prot var _out_pty:  [[*Type]]
-    prot var _out_pany: [u8]
-    /// The bindings of bare catch arms met: `panic e` of one rethrows a
-    /// panic whose type is not known statically.
-    prot var _bare_binds: llvm::DenseSet<u64>
+
+    /// ## Callees.k
+
     /// Functions whose walk has started. A call into one of this TU's not
     /// yet walked walks it first (_walk_callee), so what it leaves
     /// moved-from is known at the call; `_depth` bounds that nesting.
-    prot var _walked:            llvm::DenseSet<u64>
-    prot var _depth:             usize               = 0
-    prot var _pending_has_label: bool                = false
-    prot var _pending_label:     Token
-    pub var  n_moves:            usize               = 0
-    pub var  n_errored:          usize               = 0
+    prot var _walked: llvm::DenseSet<u64>
+    prot var _depth:  usize               = 0
+
+    /// ## Inits.k
+
+    /// The variable whose initializer is being walked: a literal that is
+    /// that whole initializer fills it (TypeUtil::literal_fills).
+    prot var _init_owner: *VariableDecl? = null
+    /// The variable a transfer initializes (traverse_variable_decl), for the
+    /// borrow fix-it of _unowned_move.
+    prot var _init_var: *VariableDecl? = null
+
+    /// ## Marks.k
+
+    /// Bindings whose address is taken somewhere (`&x`, `&x.f`, `&x[i]`, a
+    /// pointer capture, a C++ `T&` / `@inout` argument). A pending move out
+    /// of one stays a copy whatever the order: a pointer taken before the
+    /// transfer and read after it is no read of the BINDING, so the
+    /// last-use test cannot see it. Decided at the end of run, over the
+    /// whole body.
+    prot var _addr: llvm::DenseSet<u64>
+
+    /// ## Pending.k
+
     /// Every non-pack PendingMove site seen, in order, and the ones a later
     /// read demoted. What is left once every body is walked moves (run).
     prot var _tentative:      [*Expr]
@@ -398,13 +358,39 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// Every forwarding-pack expansion seen, and its pack.
     prot var _pack_sites: [*Expr]
     prot var _pack_decl:  [*Decl]
-    /// Bindings whose address is taken somewhere (`&x`, `&x.f`, `&x[i]`, a
-    /// pointer capture, a C++ `T&` / `@inout` argument). A pending move out
-    /// of one stays a copy whatever the order: a pointer taken before the
-    /// transfer and read after it is no read of the BINDING, so the
-    /// last-use test cannot see it. Decided at the end of run, over the
-    /// whole body.
-    prot var _addr: llvm::DenseSet<u64>
+    /// The current function body's demoted pending moves, one per binding:
+    /// the transfer, the read that followed it, and the binding. Written to
+    /// the function (FunctionDecl::move_reuse_site) when its walk ends, for
+    /// each instance to judge: the pattern does not know whether the value
+    /// can be copied, an instance does.
+    prot var _reuse_site: [*Expr]
+    prot var _reuse_read: [*Expr]
+    prot var _reuse_decl: [*Decl?]
+
+    /// ## Report.k
+
+    /// Where an implicit copy through a deprecated constructor was reported
+    /// (_deprecated_copy): one warning a place, however many checks see it.
+    prot var _copy_warned: [SourceLocation]
+
+    /// ## Operands.k
+
+    /// The derived `a + b` whose left operand moves into the result if
+    /// nothing reads it again (_derived_operand), and for each demoted one
+    /// the read that followed it (site -> read, as u64).
+    prot var _derived_sites: [*Expressions::BinaryOperatorExpr]
+    prot var _derived_read:  llvm::DenseMap<u64, u64>
+
+    /// ## Disarm.k
+
+    /// The body's locals and what ends them (Optimize/LocalDisposition.k).
+    /// Per body; settled when its walk ends (_settle_locals).
+    prot var _ends: LocalEnds
+
+    /// ## Closures.k
+
+    /// The by-pointer captures of the closure being walked.
+    prot var _caps: [*Decl]
     /// Parallel: a local of MoveState::move_fns and the closure it was
     /// last seen to take (the note's capture).
     prot var _mfn_d: [*Decl]
@@ -414,27 +400,22 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// to it traps there, which only the call site can see.
     prot var _pcopy_p: [*ParamDecl]
     prot var _pcopy_e: [*Expr]
-    /// `for a in xs`: the binding (a) and what it iterates (xs), so an
-    /// address of an element makes the iterated binding aliased too.
-    prot var _for_bind: [*Decl]
-    prot var _for_over: [*Decl?]
-    /// The current function body's demoted pending moves, one per binding:
-    /// the transfer, the read that followed it, and the binding. Written to
-    /// the function (FunctionDecl::move_reuse_site) when its walk ends, for
-    /// each instance to judge: the pattern does not know whether the value
-    /// can be copied, an instance does.
-    prot var _reuse_site: [*Expr]
-    prot var _reuse_read: [*Expr]
-    prot var _reuse_decl: [*Decl?]
-    /// The current body's plain binders whose mode each instance decides
-    /// (VariableDecl::borrow_inst): their writes are recorded on the
-    /// function when its walk ends (FunctionDecl::binder_write_site).
-    prot var _inst_binders: [*Decl]
-    /// The derived `a + b` whose left operand moves into the result if
-    /// nothing reads it again (_derived_operand), and for each demoted one
-    /// the read that followed it (site -> read, as u64).
-    prot var _derived_sites: [*Expressions::BinaryOperatorExpr]
-    prot var _derived_read:  llvm::DenseMap<u64, u64>
+
+    /// ## Patterns.k
+
+    /// The scrutinee of the match whose case patterns are being walked:
+    /// each binder they declare inside a constructor pattern
+    /// (`.Found(var v)`, `_ctor_depth`) is recorded against it.
+    prot var _pattern_scrut: *Expr? = null
+    prot var _ctor_depth:    usize  = 0
+    /// Every payload binder seen, to its match's scrutinee (both as u64),
+    /// and every match binder seen.
+    prot var _binder_scrut:  llvm::DenseMap<u64, u64>
+    prot var _match_binders: llvm::DenseSet<u64>
+    /// The borrowing binders an arm moves out of a match that owns its
+    /// scrutinee (_take_payload). They take the payload by move: written
+    /// to the binders once every body is walked (run).
+    prot var _taken: [*VariableDecl]
 
     fn MoveCheck(self, sc: *SemaContext) {
         self.sc     = sc
@@ -492,6 +473,99 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         self._settle_taken()
     }
 
+    /// # The walk's hooks
+    ///
+    /// Each forwards to the part that walks its construct (file header).
+
+    /// Bodies.k, _walk_function.
+    fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
+        return self._walk_function(n)
+    }
+
+    /// Closures.k, _walk_closure.
+    fn traverse_closure_expr(self, n: *Expressions::ClosureExpr) -> *Expressions::ClosureExpr {
+        return self._walk_closure(n)
+    }
+
+    /// Stmts.k, _walk_stmt.
+    fn dispatch_stmt(self, sn: *Stmt?) -> *Stmt? {
+        return self._walk_stmt(sn)
+    }
+
+    /// Exprs.k, _walk_expr.
+    fn dispatch_expr(self, en: *Expr?) -> *Expr? {
+        return self._walk_expr(en)
+    }
+
+    /// Inits.k, _walk_variable.
+    fn traverse_variable_decl(self, n: *VariableDecl) -> *VariableDecl {
+        return self._walk_variable(n)
+    }
+
+    /// Inits.k, _walk_named_init.
+    fn traverse_named_initializer_expr(self,
+                                       n: *Expressions::NamedInitializerExpr) -> *Expressions::NamedInitializerExpr {
+        return self._walk_named_init(n)
+    }
+
+    /// Inits.k, _walk_anon_init.
+    fn traverse_anon_initializer_expr(self,
+                                      n: *Expressions::AnonInitializerExpr) -> *Expressions::AnonInitializerExpr {
+        return self._walk_anon_init(n)
+    }
+
+    /// Inits.k, _walk_cxx_new.
+    fn traverse_cxx_new_expr(self, n: *Expressions::CxxNewExpr) -> *Expressions::CxxNewExpr {
+        return self._walk_cxx_new(n)
+    }
+
+    /// Literals.k, _walk_list_literal.
+    fn traverse_list_literal_expr(self,
+                                  n: *Expressions::ListLiteralExpr) -> *Expressions::ListLiteralExpr {
+        return self._walk_list_literal(n)
+    }
+
+    /// Literals.k, _walk_tuple_literal.
+    fn traverse_tuple_literal_expr(self,
+                                   n: *Expressions::TupleLiteralExpr) -> *Expressions::TupleLiteralExpr {
+        return self._walk_tuple_literal(n)
+    }
+
+    /// Literals.k, _walk_set_literal.
+    fn traverse_set_literal_expr(self,
+                                 n: *Expressions::SetLiteralExpr) -> *Expressions::SetLiteralExpr {
+        return self._walk_set_literal(n)
+    }
+
+    /// Literals.k, _walk_map_literal.
+    fn traverse_map_literal_expr(self,
+                                 n: *Expressions::MapLiteralExpr) -> *Expressions::MapLiteralExpr {
+        return self._walk_map_literal(n)
+    }
+
+    /// Patterns.k, _walk_destructuring.
+    fn traverse_destructuring_decl_stmt(self,
+                                        n: *Statements::DestructuringDeclStmt) -> *Statements::DestructuringDeclStmt {
+        return self._walk_destructuring(n)
+    }
+
+    /// Patterns.k, _walk_constructor_pattern.
+    fn traverse_constructor_pattern(self, n: *ConstructorPattern) -> *ConstructorPattern {
+        return self._walk_constructor_pattern(n)
+    }
+
+    /// Patterns.k, _walk_binding_pattern.
+    fn traverse_binding_pattern(self, n: *BindingPattern) -> *BindingPattern {
+        return self._walk_binding_pattern(n)
+    }
+
+    /// Binders.k, _walk_yield.
+    fn traverse_yield_stmt(self, n: *Statements::YieldStmt) -> *Statements::YieldStmt {
+        return self._walk_yield(n)
+    }
+
+    /// # The base traversal
+
     /// RecursiveASTVisitor's own traverse_function_decl. The parts of
     /// MoveCheck reach the base's prot members through these: an `extend
     /// MoveCheck` is no class that derives from RecursiveASTVisitor.
@@ -538,112 +612,5 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
 
     prot fn _dispatch_pattern(self, p: *AstPattern?) -> *AstPattern? {
         return self.dyn()->dispatch_pattern(p)
-    }
-
-    /// # bodies
-
-    /// Bodies.k, _walk_function.
-    fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
-        return self._walk_function(n)
-    }
-
-    /// Closures.k, _walk_closure.
-    fn traverse_closure_expr(self, n: *Expressions::ClosureExpr) -> *Expressions::ClosureExpr {
-        return self._walk_closure(n)
-    }
-
-    /// Inits.k, _walk_variable.
-    fn traverse_variable_decl(self, n: *VariableDecl) -> *VariableDecl {
-        return self._walk_variable(n)
-    }
-
-    /// Patterns.k, _walk_destructuring.
-    fn traverse_destructuring_decl_stmt(self,
-                                        n: *Statements::DestructuringDeclStmt) -> *Statements::DestructuringDeclStmt {
-        return self._walk_destructuring(n)
-    }
-
-    /// Patterns.k, _walk_constructor_pattern.
-    fn traverse_constructor_pattern(self, n: *ConstructorPattern) -> *ConstructorPattern {
-        return self._walk_constructor_pattern(n)
-    }
-
-    /// Patterns.k, _walk_binding_pattern.
-    fn traverse_binding_pattern(self, n: *BindingPattern) -> *BindingPattern {
-        return self._walk_binding_pattern(n)
-    }
-
-    /// Inits.k, _walk_named_init.
-    fn traverse_named_initializer_expr(self,
-                                       n: *Expressions::NamedInitializerExpr) -> *Expressions::NamedInitializerExpr {
-        return self._walk_named_init(n)
-    }
-
-    /// Inits.k, _walk_anon_init.
-    fn traverse_anon_initializer_expr(self,
-                                      n: *Expressions::AnonInitializerExpr) -> *Expressions::AnonInitializerExpr {
-        return self._walk_anon_init(n)
-    }
-
-    /// Inits.k, _walk_cxx_new.
-    fn traverse_cxx_new_expr(self, n: *Expressions::CxxNewExpr) -> *Expressions::CxxNewExpr {
-        return self._walk_cxx_new(n)
-    }
-
-    /// # expressions
-
-    /// Exprs.k, _walk_expr.
-    fn dispatch_expr(self, en: *Expr?) -> *Expr? {
-        return self._walk_expr(en)
-    }
-
-    prot var _arm_entry: [MoveState] ///< stack: entry state per open arm set.
-    prot var _arm_acc:   [MoveState] ///< stack: accumulated exit per open arm set.
-    prot var _arm_any:   [u8]
-
-    /// # statements
-
-    /// Stmts.k, _walk_stmt.
-    fn dispatch_stmt(self, sn: *Stmt?) -> *Stmt? {
-        return self._walk_stmt(sn)
-    }
-
-    /// # closures with a MOVE capture
-    ///
-    /// A closure that captures a MOVE value by copy holds it by move, and a
-    /// copy of the `fn` value holding it traps at run time: the type
-    /// `fn() -> T` is COPY and cannot say the value is not. A copy this walk
-    /// can see is SC182E with the `std::move(...)` fix-it; one it cannot (a
-    /// value from a field, a call, another TU) still traps.
-
-    /// Binders.k, _walk_yield.
-    fn traverse_yield_stmt(self, n: *Statements::YieldStmt) -> *Statements::YieldStmt {
-        return self._walk_yield(n)
-    }
-
-    /// # literals
-
-    /// Literals.k, _walk_list_literal.
-    fn traverse_list_literal_expr(self,
-                                  n: *Expressions::ListLiteralExpr) -> *Expressions::ListLiteralExpr {
-        return self._walk_list_literal(n)
-    }
-
-    /// Literals.k, _walk_tuple_literal.
-    fn traverse_tuple_literal_expr(self,
-                                   n: *Expressions::TupleLiteralExpr) -> *Expressions::TupleLiteralExpr {
-        return self._walk_tuple_literal(n)
-    }
-
-    /// Literals.k, _walk_set_literal.
-    fn traverse_set_literal_expr(self,
-                                 n: *Expressions::SetLiteralExpr) -> *Expressions::SetLiteralExpr {
-        return self._walk_set_literal(n)
-    }
-
-    /// Literals.k, _walk_map_literal.
-    fn traverse_map_literal_expr(self,
-                                 n: *Expressions::MapLiteralExpr) -> *Expressions::MapLiteralExpr {
-        return self._walk_map_literal(n)
     }
 }

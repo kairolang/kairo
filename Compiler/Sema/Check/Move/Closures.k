@@ -8,10 +8,10 @@
 ///
 ///   \par Copies of a move-only fn value
 ///     A closure that captures a MOVE value by copy holds it by move, and a
-///     copy of the `fn` value holding it traps at run time: the type `fn() ->
-///     T` is COPY and cannot say the value is not. A copy this walk can see is
-///     SC182E with the `std::move(...)` fix-it; one it cannot (a value from a
-///     field, a call, another TU) still traps.
+///     copy of the `fn` value holding it traps at run time: the type
+///     `fn() -> T` is COPY and cannot say the value is not. A copy this walk
+///     can see is SC182E with the `std::move(...)` fix-it; one it cannot (a
+///     value from a field, a call, another TU) still traps.
 ///
 ///   \par Boundary
 ///     Called by the class's traverse_closure_expr hook, Calls.k, Inits.k,
