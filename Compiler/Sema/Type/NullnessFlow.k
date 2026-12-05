@@ -34,6 +34,8 @@
 ///                              the state from the value (§3.2)
 ///       cond_of / store_cond   a condition's true and false sets (§3.3);
 ///                              `&&` / `||` store theirs while typed
+///       safe_call_enter/leave  a `?.` call: its arguments are typed with
+///                              the receiver chain's `?.` prefixes NonNull
 ///       join / diverge         control-flow merges, and `return` /
 ///                              `break` / `continue` / `panic` / a `-> !`
 ///                              call (the env becomes unreachable, which a
@@ -854,7 +856,9 @@ pub fn null_place_of(e: *Expr?) -> [*Decl] {
 }
 
 /// The place `c.base` + steps 0..=`upto` names, or an empty one.
-pub fn null_chain_place(c: *ChainExpr, upto: usize) -> [*Decl] {
+/// `through_safe`: a `?.` step counts as `.`, for a safe call's arguments,
+/// which run only once every `?.` prefix held a value (`a?.b?.f(a.b.d)`).
+pub fn null_chain_place(c: *ChainExpr, upto: usize, through_safe: bool = false) -> [*Decl] {
     var out: [*Decl]
     if c->base == &null || upto >= c->steps.size() {
         return out
@@ -868,7 +872,8 @@ pub fn null_chain_place(c: *ChainExpr, upto: usize) -> [*Decl] {
     for var i: usize = 0; i <= upto; ++i {
         var *st = c->steps.get(i)
         if st == &null
-            || st->access_kind != ChainExpr::AccessKind::Dot
+            || (st->access_kind != ChainExpr::AccessKind::Dot
+                && !(through_safe && st->access_kind == ChainExpr::AccessKind::QuestionDot))
             || st->is_operator()
             || st->is_tuple_index() {
             return []
@@ -3392,14 +3397,8 @@ pub class NullnessFlow {
                 return c
             }
 
-            var yes = NullFact{}
-            yes.place  = place.copy()
-            yes.state  = Nullness::NonNull
-            yes.why    = NullWhy::Tested
-            yes.at     = x->range
-            yes.global = self._shared(place[0])
-            var no = yes.copy()
-            no.state = Nullness::Null
+            var yes = self._tested(&place, Nullness::NonNull, x->range)
+            var no  = self._tested(&place, Nullness::Null, x->range)
             if nt.present {
                 null_env_put(&c.t, yes)
                 null_env_put(&c.f, no)
@@ -3467,13 +3466,18 @@ pub class NullnessFlow {
             return
         }
 
+        null_env_put(env, self._tested(&place, state, at))
+    }
+
+    /// The fact the test at `at` decided: `place` (not empty) holds `state`.
+    priv fn _tested(self, place: *[*Decl], state: Nullness, at: SourceRange) -> NullFact {
         var f = NullFact{}
-        f.place  = place.copy()
+        f.place  = (*place).copy()
         f.state  = state
         f.why    = NullWhy::Tested
         f.at     = at
-        f.global = self._shared(place[0])
-        null_env_put(env, f)
+        f.global = self._shared((*place)[0])
+        return f
     }
 
     /// After a match on `e` that does not answer null first (SC254E): its
@@ -3517,13 +3521,54 @@ pub class NullnessFlow {
             return
         }
 
-        var f = NullFact{}
-        f.place  = place.copy()
-        f.state  = Nullness::NonNull
-        f.why    = NullWhy::Tested
-        f.at     = at
-        f.global = self._shared(place[0])
-        null_env_put(&self.env, f)
+        null_env_put(&self.env, self._tested(&place, Nullness::NonNull, at))
+    }
+
+    /// `c` is a safe call's callee, just typed (`x?.f(args)`): the call,
+    /// arguments included, runs only when every `?.` / `?->` prefix holds a
+    /// value (Compiler/Spec/Nullables.md#safe-access), so each prefix that
+    /// is a place is NonNull while the arguments are typed. A prefix that
+    /// is no place (`make()?.f(..)`, `xs[i]?.f(..)`) proves nothing: it is
+    /// not read again. An argument's own write (`@inout`, a call weakening
+    /// a global) lands on top of this, as anywhere. Returns the env before,
+    /// for safe_call_leave.
+    fn safe_call_enter(self, c: *ChainExpr) -> NullEnv {
+        var before = self.env.copy()
+        if self.env.dead {
+            return before
+        }
+
+        for var i: usize = 0; i < c->steps.size(); ++i {
+            var *st = c->steps.get(i)
+            if st->access_kind != ChainExpr::AccessKind::QuestionDot
+                && st->access_kind != ChainExpr::AccessKind::QuestionArrow {
+                continue
+            }
+
+            var place: [*Decl]
+            if i == 0 {
+                place = null_place_of(c->base)
+            } else {
+                place = null_chain_place(c, i - 1, true)
+            }
+
+            if place.size() > 0 {
+                null_env_put(
+                    &self.env,
+                    self._tested(&place, Nullness::NonNull, st->range),
+                )
+            }
+        }
+
+        return before
+    }
+
+    /// The safe call whose callee safe_call_enter saw `before` at is typed:
+    /// past it, the call ran or (a prefix null) nothing did, so the state is
+    /// the join of both. The receiver is not proven after it.
+    fn safe_call_leave(self, before: *NullEnv) {
+        var ran = self.env.copy()
+        self.env = self.join(&ran, before)
     }
 
     /// Record `e`'s sets (an `&&` / `||`, computed while it was typed).

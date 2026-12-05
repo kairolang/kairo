@@ -125,6 +125,7 @@ import AST::Node::Expressions::{
     ConstraintExpr,
     FinalizeKind,
     IfExpr,
+    ListLiteralExpr,
     NamedArgExpr,
     PackExpansionExpr,
     SizeOfExpr,
@@ -132,6 +133,7 @@ import AST::Node::Expressions::{
     TypeCastExpr,
     TypeTraitExpr,
     UnaryOperatorExpr,
+    UnsafeExpr,
 }
 import AST::Node::PrimaryExpressions::{
     BooleanLiteralExpr,
@@ -2359,6 +2361,10 @@ pub class <T: type> CallTyping {
             return &null
         }
 
+        if self._called_vector_type(n, callee) {
+            return &null
+        }
+
         /// ## name
         if isa_and_present<NamedIdentExpr>(callee) {
             var *id = cast_present<NamedIdentExpr>(callee)
@@ -2558,145 +2564,16 @@ pub class <T: type> CallTyping {
             }
 
             self.dyn()->type_of(callee, &null)
-            if callee->is_poisoned() {
-                self.dyn()->poison_only(n)
-                return &null
+            if !ce->has_optional_chaining() {
+                return self._chain_call(n, ce, callee)
             }
 
-            var info_or: *ChainInfo? = self.dyn()->chain_info(ce)
-            // No method to settle a receiver subscript against (a `fn`
-            // value called through a field, an unknown callee): it is read.
-            if info_or == &null {
-                self.dyn()->settle_receiver_subscript(ce, &null)
-                self.dyn()->mark_unknown(n)
-                self._type_args_blind(n)
-                return &null
-            }
-
-            var info:   *ChainInfo = unwrap!(info_or)
-            var ccands: *[*Decl]   = &info->callable_cands
-            if ccands->size() == 0 {
-                self.dyn()->settle_receiver_subscript(ce, &null)
-            }
-
-            if info->last_is_type {
-                var rec: *Type? = self.dyn()->denoted_type(callee)
-                if rec == &null {
-                    self.dyn()->poison_only(n)
-                    return &null
-                }
-
-                return self._ctor_call(n, rec)
-            }
-
-            if ccands->size() > 0 {
-                var *last = ce->steps.get(ce->steps.size() - 1)
-                var nm    = "<operator>"
-                if last->name != &null {
-                    nm = self.dyn()->sc->ctx->get_spelling(unwrap!(last->name)->name)
-                }
-
-                self._set_explicit(&last->generic_args)
-                self.dyn()->ovl.recv_cat = info->receiver_cat
-                var r: *Type? = self._call_candidates(
-                    n,
-                    ccands,
-                    info->has_receiver,
-                    info->receiver,
-                    nm,
-                    &null,
-                    last,
-                )
-
-                var eargs: *[*Type] = &self.dyn()->ovl.explicit_args
-                eargs->clear()
-                self.dyn()->ovl.recv_cat = Expr::ValueCategory::LValue
-                if !n->is_poisoned() {
-                    self.dyn()->settle_receiver_subscript(
-                        ce,
-                        last->resolved_decl,
-                    )
-
-                    // A subscript receiver typed as its place form for the
-                    // call (`v[1..3]` on a mutable `[T;]`) and moved to its
-                    // read form by a method that reads (`[const T;]`): the
-                    // call is resolved again on the read form, so a generic
-                    // extension's parameters are deduced from the receiver
-                    // C++ is handed (`T := const X`), not from the place.
-                    // Only for an extension's member: an extension of
-                    // `Slice<T>` applies to the read form as it is, while a
-                    // record's own members were looked up on the place
-                    // form's record, which the read form may specialize.
-                    // Not for a member reached through a conversion or an
-                    // array's view (hop_type): its receiver is that result,
-                    // never the subscript's own type.
-                    // A C++ subscript (`m[k]` on a DenseMap) is a `V&`: the
-                    // chain's receiver is its referee (MemberTyping peels
-                    // it), and so is the form compared and resolved here,
-                    // or `[T]&` never unifies with an `extend <T> [T]`.
-                    var rb:  *Expr? = self.dyn()->tu.strip_parens(ce->base)
-                    var rbt: *Type? = null
-                    if rb != &null {
-                        rbt = peel_ref(rb->type_)
-                    }
-
-                    var sel:    *Decl?        = last->resolved_decl
-                    var sel_dc: *DeclContext? = null
-                    if sel != &null {
-                        sel_dc = unwrap!(sel)->semantic_dc
-                    }
-
-                    if ce->steps.size() == 1
-                        && last->hop_type == &null
-                        && sel_dc != &null
-                        && sel_dc->dc_kind == DeclContextKind::Extension
-                        && rb != &null
-                        && isa<SubscriptExpr>(rb)
-                        && rbt != &null
-                        && info->receiver != &null
-                        && canon_unqual(rbt) != canon_unqual(info->receiver) {
-                        self._set_explicit(&last->generic_args)
-                        self.dyn()->ovl.recv_cat = info->receiver_cat
-                        r = self._call_candidates(
-                            n,
-                            ccands,
-                            info->has_receiver,
-                            rbt,
-                            nm,
-                            &null,
-                            last,
-                        )
-
-                        eargs->clear()
-                        self.dyn()->ovl.recv_cat = Expr::ValueCategory::LValue
-                    }
-                }
-
-                if ce->has_optional_chaining() {
-                    return self._safe_call_result(n, r)
-                }
-
-                return r
-            }
-
-            if info->unknown {
-                self.dyn()->mark_unknown(n)
-                self._type_args_dependent(n)
-                return &null
-            }
-
-            // `x?.cb(args)`, `cb` a function-pointer field: the chain's `T?`
-            // is the null `?.` adds, so the call runs on the field's own
-            // type and the result is the safe call's. A field that is itself
-            // nullable keeps its null, and calling it is the nullness error.
-            if ce->has_optional_chaining() && ce->steps.size() > 0 {
-                var *own? = ce->steps.get(ce->steps.size() - 1)->resolved_type
-                if own != &null && self.dyn()->tu.nullable_inner(own) == &null {
-                    return self._safe_call_result(n, self._call_through(n, own))
-                }
-            }
-
-            return self._call_through(n, callee->type_)
+            // `x?.f(args)`: the arguments run only once the receiver chain
+            // held a value, so they are typed under its `?.` prefixes.
+            var before = self.dyn()->flow.safe_call_enter(ce)
+            var *r?    = self._chain_call(n, ce, callee)
+            self.dyn()->flow.safe_call_leave(&before)
+            return r
         }
 
         /// ## anything else: a fn-pointer value
@@ -2707,6 +2584,146 @@ pub class <T: type> CallTyping {
         }
 
         return self._call_through(n, t)
+    }
+
+    /// A call whose callee is the chain `ce` (`callee`), just typed.
+    priv fn _chain_call(self, n: *CallExpr, ce: *ChainExpr, callee: *Expr) -> *Type? {
+        if callee->is_poisoned() {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
+        var info_or: *ChainInfo? = self.dyn()->chain_info(ce)
+        // No method to settle a receiver subscript against (a `fn`
+        // value called through a field, an unknown callee): it is read.
+        if info_or == &null {
+            self.dyn()->settle_receiver_subscript(ce, &null)
+            self.dyn()->mark_unknown(n)
+            self._type_args_blind(n)
+            return &null
+        }
+
+        var info:   *ChainInfo = unwrap!(info_or)
+        var ccands: *[*Decl]   = &info->callable_cands
+        if ccands->size() == 0 {
+            self.dyn()->settle_receiver_subscript(ce, &null)
+        }
+
+        if info->last_is_type {
+            var rec: *Type? = self.dyn()->denoted_type(callee)
+            if rec == &null {
+                self.dyn()->poison_only(n)
+                return &null
+            }
+
+            return self._ctor_call(n, rec)
+        }
+
+        if ccands->size() > 0 {
+            var *last = ce->steps.get(ce->steps.size() - 1)
+            var nm    = "<operator>"
+            if last->name != &null {
+                nm = self.dyn()->sc->ctx->get_spelling(unwrap!(last->name)->name)
+            }
+
+            self._set_explicit(&last->generic_args)
+            self.dyn()->ovl.recv_cat = info->receiver_cat
+            var r: *Type? = self._call_candidates(
+                n,
+                ccands,
+                info->has_receiver,
+                info->receiver,
+                nm,
+                &null,
+                last,
+            )
+
+            var eargs: *[*Type] = &self.dyn()->ovl.explicit_args
+            eargs->clear()
+            self.dyn()->ovl.recv_cat = Expr::ValueCategory::LValue
+            if !n->is_poisoned() {
+                self.dyn()->settle_receiver_subscript(ce, last->resolved_decl)
+
+                // A subscript receiver typed as its place form for the
+                // call (`v[1..3]` on a mutable `[T;]`) and moved to its
+                // read form by a method that reads (`[const T;]`): the
+                // call is resolved again on the read form, so a generic
+                // extension's parameters are deduced from the receiver
+                // C++ is handed (`T := const X`), not from the place.
+                // Only for an extension's member: an extension of
+                // `Slice<T>` applies to the read form as it is, while a
+                // record's own members were looked up on the place
+                // form's record, which the read form may specialize.
+                // Not for a member reached through a conversion or an
+                // array's view (hop_type): its receiver is that result,
+                // never the subscript's own type.
+                // A C++ subscript (`m[k]` on a DenseMap) is a `V&`: the
+                // chain's receiver is its referee (MemberTyping peels
+                // it), and so is the form compared and resolved here,
+                // or `[T]&` never unifies with an `extend <T> [T]`.
+                var rb:  *Expr? = self.dyn()->tu.strip_parens(ce->base)
+                var rbt: *Type? = null
+                if rb != &null {
+                    rbt = peel_ref(rb->type_)
+                }
+
+                var sel:    *Decl?        = last->resolved_decl
+                var sel_dc: *DeclContext? = null
+                if sel != &null {
+                    sel_dc = unwrap!(sel)->semantic_dc
+                }
+
+                if ce->steps.size() == 1
+                    && last->hop_type == &null
+                    && sel_dc != &null
+                    && sel_dc->dc_kind == DeclContextKind::Extension
+                    && rb != &null
+                    && isa<SubscriptExpr>(rb)
+                    && rbt != &null
+                    && info->receiver != &null
+                    && canon_unqual(rbt) != canon_unqual(info->receiver) {
+                    self._set_explicit(&last->generic_args)
+                    self.dyn()->ovl.recv_cat = info->receiver_cat
+                    r = self._call_candidates(
+                        n,
+                        ccands,
+                        info->has_receiver,
+                        rbt,
+                        nm,
+                        &null,
+                        last,
+                    )
+
+                    eargs->clear()
+                    self.dyn()->ovl.recv_cat = Expr::ValueCategory::LValue
+                }
+            }
+
+            if ce->has_optional_chaining() {
+                return self._safe_call_result(n, r)
+            }
+
+            return r
+        }
+
+        if info->unknown {
+            self.dyn()->mark_unknown(n)
+            self._type_args_dependent(n)
+            return &null
+        }
+
+        // `x?.cb(args)`, `cb` a function-pointer field: the chain's `T?`
+        // is the null `?.` adds, so the call runs on the field's own
+        // type and the result is the safe call's. A field that is itself
+        // nullable keeps its null, and calling it is the nullness error.
+        if ce->has_optional_chaining() && ce->steps.size() > 0 {
+            var *own? = ce->steps.get(ce->steps.size() - 1)->resolved_type
+            if own != &null && self.dyn()->tu.nullable_inner(own) == &null {
+                return self._safe_call_result(n, self._call_through(n, own))
+            }
+        }
+
+        return self._call_through(n, callee->type_)
     }
 
     /// ## a class's own allocator
@@ -2902,6 +2919,70 @@ pub class <T: type> CallTyping {
         }
 
         return &null
+    }
+
+    /// `[X]()`, `[unsafe *M::T](3)`: a list literal of one element that
+    /// names a type (under any `unsafe`, prefix `*`, postfix `?`), then
+    /// called. That is a vector type written as a constructor, which Kairo
+    /// has no form for; left alone the element is SC094E with a `()` fix-it
+    /// that gives `[X()]()`. Reported once at the call, the empty form
+    /// rewritten to `[X]::with_capacity(0)`; with arguments no form says the
+    /// same thing, so no fix-it.
+    priv fn _called_vector_type(self, n: *CallExpr, callee: *Expr?) -> bool {
+        var *ll? = dyn_cast_if_present<ListLiteralExpr>(callee)
+        if ll == &null || ll->elements.size() != 1 {
+            return false
+        }
+
+        var x: *Expr? = ll->elements[0]
+        while x != &null {
+            x = self.dyn()->tu.strip_parens(x)
+            var *u? = dyn_cast_if_present<UnsafeExpr>(x)
+            if u != &null {
+                x = u->operand
+                continue
+            }
+
+            var *un? = dyn_cast_if_present<UnaryOperatorExpr>(x)
+            if un == &null {
+                break
+            }
+
+            var k = un->op_token.kind
+            if (un->is_prefix() && k == TokenKind::OpStar)
+                || (un->is_postfix() && k == TokenKind::OpQuestion) {
+                x = un->operand
+                continue
+            }
+
+            break
+        }
+
+        if x == &null || x->is_poisoned() || self.dyn()->denoted_type(x) == &null {
+            return false
+        }
+
+        var vt = self.dyn()->sc->ctx->get_spelling(ll->range)
+        var b = self.dyn()->sc->diag->report(
+            DiagID::SC094E,
+            n->range.start,
+            f"'{vt}' is a vector type, not a constructor; an empty vector is '{vt}::with_capacity(0)'",
+        )
+
+        b.first(n->range, "a vector type called as a constructor")
+        if n->args.size() == 0 {
+            b.fix(
+                SourceRange::from_bounds(ll->range.end, n->range.end),
+                "::with_capacity(0)",
+                f"make an empty '{vt}'",
+            )
+        }
+
+        b.emit()
+        self._type_args_blind(n)
+        ll->poison()
+        n->poison()
+        return true
     }
 
     priv fn _type_args_blind(self, n: *CallExpr) {

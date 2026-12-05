@@ -1327,9 +1327,20 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// (SeqPlan::extend_receiver_temp), so the call's block is noted in _temp_blocks.
     priv var _bound_temp: bool = false
     /// Call blocks holding such a prvalue: their result points into it, so a
-    /// call made on that result is moved INTO the block (_sink_into_temp_block)
-    /// rather than run after the block, and the prvalue, has ended.
+    /// call made on that result, a `*` or field read through it, or a call
+    /// it is passed to is moved INTO the block (_sink, _sink_arg) rather than
+    /// run after the block, and the prvalue, has ended. A block bound to a
+    /// local of another block has its statements spliced in there (_hoist).
     priv var _temp_blocks: [*Expressions::StmtExpr]
+    /// Set when the block being built holds a temporary its call's result
+    /// may point into: a record prvalue bound for a borrowing parameter, or
+    /// such a block's locals spliced in by _hoist. Notes the block in
+    /// _temp_blocks only when the call's result is a pointer.
+    priv var _held_temp: bool = false
+    /// Expressions that are places (an assignment's target, the operand of
+    /// `&`, `++`, `--`, a callee, an argument to a reference parameter): a
+    /// statement expression yields a prvalue, so none is sunk into a block.
+    priv var _places: [*Expr]
     /// How many arms of an `if`, `&&` or `||` of a `for` header
     /// _lift_header is inside: a temporary there is built only when its
     /// arm runs, so it is bound to storage that starts empty (_bind_arm).
@@ -1901,12 +1912,16 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     fn transform_call_expr(self, n: *Expressions::CallExpr) -> *Expr {
         // Children first: an inner call `f(g(h(), k()))` is sequenced on its
         // own, and this call then sees it as one impure argument.
-        var mark = self._raw_ok.size()
+        var mark  = self._raw_ok.size()
+        var pmark = self._places.size()
         self._raw_borrowed_args(n)
+        self._mark_call_places(n)
         var *out = ASTWriter<SequenceLowering>::transform_call_expr(self, n)
         while self._raw_ok.size() > mark {
             self._raw_ok.pop()
         }
+
+        self._places.truncate(pmark)
 
         // `({ B t = make(); B* p = t.first(1); p->note(..) })->emit()`
         // would run emit after `t` ended. A call on such a block's result is
@@ -1916,17 +1931,195 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         var *host? = self._temp_block_recv(n)
         var *r     = self._sequence_call(n, out)
         if host == &null {
-            return r
+            return self._sink_arg(n, r)
         }
 
-        var *last = cast<ExpressionStmt>(
-            host->body->body[host->body->body.size() - 1],
-        )
-
+        var *last = self._tail(unwrap!(host))
         last->expr           = r
         host->type_          = r->type_
         host->value_category = Expr::ValueCategory::RValue
         return host
+    }
+
+    /// The callee of `n` and its arguments to a reference parameter (an
+    /// imported `T&`, an `inout`) onto _places while `n`'s operands are
+    /// written.
+    priv fn _mark_call_places(self, n: *Expressions::CallExpr) {
+        if n->callee != &null {
+            self._places.push(unwrap!(self.tu.strip_parens(n->callee)))
+        }
+
+        if n->is_poisoned() {
+            return
+        }
+
+        var lrefs = self._lref_params(n, self._member_recv(n) != &null)
+        for var i: usize = 0; i < n->args.size() && i < lrefs.size(); ++i {
+            if lrefs[i] != 0 && n->args[i] != &null {
+                self._places.push(unwrap!(self.tu.strip_parens(n->args[i])))
+            }
+        }
+    }
+
+    /// `e`, parens aside, when it is a block in _temp_blocks: a block whose
+    /// locals hold a temporary its value may point into.
+    priv fn _temp_block(self, e: *Expr?) -> *Expressions::StmtExpr? {
+        var *se? = dyn_cast_if_present<Expressions::StmtExpr>(
+            self.tu.strip_parens(e),
+        )
+
+        if se == &null {
+            return &null
+        }
+
+        for var i: usize = 0; i < self._temp_blocks.size(); ++i {
+            if self._temp_blocks[i] == se {
+                return se
+            }
+        }
+
+        return &null
+    }
+
+    /// The statement whose value a block in _temp_blocks yields: its last,
+    /// an expression (_sequence_call writes every one so).
+    priv fn _tail(self, se: *Expressions::StmtExpr) -> *ExpressionStmt {
+        return cast<ExpressionStmt>(se->body->body[se->body->body.size() - 1])
+    }
+
+    /// `e` is used where it is: an assignment's target, an operand of `&`,
+    /// `++` or `--`, a callee, an argument to a reference parameter.
+    priv fn _is_place(self, e: *Expr) -> bool {
+        for var i: usize = 0; i < self._places.size(); ++i {
+            if self._places[i] == e {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// A value of `t` can be a statement expression's value as it is: a
+    /// builtin (void included) or a pointer. A record would be copied out
+    /// of the block, a copy its type may not have.
+    priv fn _sinkable(self, t: *Type?) -> bool {
+        if t == &null || unwrap!(t)->is_dependent() || unwrap!(t)->is_instantiation_dependent() {
+            return false
+        }
+
+        var *c? = canon_unqual(t)
+        return c != &null && (isa<BuiltinType>(c) || isa<PointerType>(c))
+    }
+
+    /// `use`, whose operand that was the block `se` is now `se`'s tail
+    /// value, moved into `se` as its tail: `*({ R t = make(); first(t) })`
+    /// becomes `({ R t = make(); *first(t) })`, so `t` lives until `use` has
+    /// read through the pointer. The order is unchanged: `se`'s statements
+    /// ran first before as well. `se` stays in _temp_blocks only while its
+    /// value can still point into `t`.
+    priv fn _sink(self, se: *Expressions::StmtExpr, use: *Expr) -> *Expr {
+        self._tail(se)->expr = use
+        se->type_            = use->type_
+        se->value_category   = Expr::ValueCategory::RValue
+        se->expr_flags       = use->expr_flags
+        if use->type_ == &null || !self.plan.pointer_typed(use) {
+            for var i: usize = 0; i < self._temp_blocks.size(); ++i {
+                if self._temp_blocks[i] == se {
+                    self._temp_blocks.swap_remove(i)
+                    break
+                }
+            }
+        }
+
+        return se
+    }
+
+    /// `n` (sequenced into `r`) passes a block in _temp_blocks as an
+    /// argument: `use(first(make(), side()))` would read through the
+    /// pointer after `make()`'s temporary ended. `n` is moved into that
+    /// block, or the block's statements into `r` ahead of `n`, so the
+    /// temporary lives until `n` returns. Every operand before it then runs
+    /// after the block's statements: each is one _sequence_call bound in
+    /// `r`, or one that has no effect and reads no state an effect could
+    /// change (SeqPlan::observes). Otherwise nothing is moved.
+    priv fn _sink_arg(self, n: *Expressions::CallExpr, r: *Expr) -> *Expr {
+        if n->is_poisoned() || !self._sinkable(n->type_) {
+            return r
+        }
+
+        // `r` is `n`, or `({ <operands bound ahead>; n })`.
+        var *rs? = dyn_cast_if_present<Expressions::StmtExpr>(r)
+        if r != n && (rs == &null || !self._yields(unwrap!(rs), n)) {
+            return r
+        }
+
+        var *recv? = self._member_recv(n)
+        if recv != &null && recv->base != &null && self.plan.observes(unwrap!(recv->base)) {
+            return r
+        }
+
+        var at = usize::MAX
+        for var i: usize = 0; i < n->args.size() && at == usize::MAX; ++i {
+            var *a? = n->args[i]
+            if a == &null {
+                return r
+            }
+
+            if self._temp_block(a) != &null {
+                at = i
+            } else if self.plan.observes(unwrap!(a)) {
+                return r
+            }
+        }
+
+        if at == usize::MAX {
+            return r
+        }
+
+        var *se  = unwrap!(self._temp_block(n->args[at]))
+        var args = self.list_builder<*Expr>()
+        for var i: usize = 0; i < n->args.size(); ++i {
+            args.push(if (i == at) => (self._tail(se)->expr) else => n->args[i])
+        }
+
+        args.freeze_into(&n->args)
+        if r == n {
+            return self._sink(se, n)
+        }
+
+        // The block's statements go ahead of `n`, after the operands bound
+        // before it.
+        var *blk  = unwrap!(rs)
+        var stmts = self.list_builder<*Stmt>()
+        var nr    = blk->body->body.size()
+        for var i: usize = 0; i + 1 < nr; ++i {
+            stmts.push(blk->body->body[i])
+        }
+
+        var ns = se->body->body.size()
+        for var i: usize = 0; i + 1 < ns; ++i {
+            stmts.push(se->body->body[i])
+        }
+
+        stmts.push(blk->body->body[nr - 1])
+        stmts.freeze_into(&blk->body->body)
+        if self.plan.pointer_typed(n) && self._temp_block(blk) == &null {
+            self._temp_blocks.push(blk)
+        }
+
+        return r
+    }
+
+    /// The block `se`'s value is the expression `e`, written as its last
+    /// statement.
+    priv fn _yields(self, se: *Expressions::StmtExpr, e: *Expr) -> bool {
+        var nb = se->body->body.size()
+        if nb == 0 {
+            return false
+        }
+
+        var *last? = dyn_cast<ExpressionStmt>(se->body->body[nb - 1])
+        return last != &null && last->expr == e
     }
 
     /// `n`'s receiver, when it is a block in _temp_blocks whose result is a
@@ -1942,31 +2135,15 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return &null
         }
 
-        var *se? = dyn_cast_if_present<Expressions::StmtExpr>(
-            self.tu.strip_parens(ch->base),
+        var *se? = self._temp_block(ch->base)
+        if se == &null || se->body->body.size() == 0 {
+            return &null
+        }
+
+        var *last? = dyn_cast<ExpressionStmt>(
+            se->body->body[se->body->body.size() - 1],
         )
 
-        if se == &null {
-            return &null
-        }
-
-        var found = false
-        for var i: usize = 0; i < self._temp_blocks.size(); ++i {
-            if self._temp_blocks[i] == se {
-                found = true
-            }
-        }
-
-        if !found {
-            return &null
-        }
-
-        var nb = se->body->body.size()
-        if nb == 0 {
-            return &null
-        }
-
-        var *last? = dyn_cast<ExpressionStmt>(se->body->body[nb - 1])
         if last == &null || last->expr == &null {
             return &null
         }
@@ -2003,7 +2180,9 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         var stmts             = self.list_builder<*Stmt>()
         var k:          usize = 0
         var saved_bound       = self._bound_temp
+        var saved_held        = self._held_temp
         self._bound_temp = false
+        self._held_temp  = false
         if recv != &null {
             if hoist[0] != 0 {
                 // A record prvalue receiver (`make().first(1, <default>)`) is
@@ -2025,6 +2204,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             k = 1
         }
 
+        var held = self._lref_params(n, recv != &null, true)
         var args = self.list_builder<*Expr>()
         for var i: usize = 0; i < n->args.size(); ++i {
             var *a = n->args[i]
@@ -2032,6 +2212,13 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 a,
                 i < lrefs.size() && lrefs[i] != 0,
             )
+
+            // A record prvalue passed to a `const` parameter is bound by
+            // value in this block, and the result may point into it, as it
+            // may into a receiver's.
+            if hoist[k + i] != 0 && i < held.size() && held[i] != 0 && self.plan.record_prvalue(a) {
+                self._held_temp = true
+            }
 
             args.push(
                 if (hoist[k + i] != 0) => (self._hoist(a, &stmts, true, ref_call)) else => a,
@@ -2049,11 +2236,12 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         se->type_          = n->type_
         se->value_category = Expr::ValueCategory::RValue
         se->expr_flags     = n->expr_flags
-        if self._bound_temp {
+        if self._bound_temp || self._held_temp && n->type_ != &null && self.plan.pointer_typed(n) {
             self._temp_blocks.push(se)
         }
 
         self._bound_temp = saved_bound
+        self._held_temp  = saved_held
         return se
     }
 
@@ -2071,7 +2259,65 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             self._raw_ok.pop()
         }
 
-        return out
+        // `first(make(), side())->v`: the field is read inside the block
+        // whose local the pointer points into (_sink).
+        if out != n || n->steps.size() == 0 || self._is_place(n) || !self._sinkable(n->type_) {
+            return out
+        }
+
+        for var i: usize = 0; i < n->steps.size(); ++i {
+            var ak = n->steps.get(i)->access_kind
+            if ak != ChainExpr::AccessKind::Arrow && ak != ChainExpr::AccessKind::Dot {
+                return out
+            }
+        }
+
+        var *se? = self._temp_block(n->base)
+        if se == &null {
+            return out
+        }
+
+        n->base = self._tail(unwrap!(se))->expr
+        return self._sink(unwrap!(se), n)
+    }
+
+    /// `*first(make(), side())`: the pointer is read inside the block whose
+    /// local it points into (_sink). The operand of `&`, `++` and `--` is a
+    /// place, and so is a mode marker's.
+    fn transform_unary_operator_expr(self, n: *Expressions::UnaryOperatorExpr) -> *Expr {
+        var pmark = self._places.size()
+        var k     = n->op_token.kind
+        if n->is_mode_marker
+            || n->resolved_op == &null
+                && (k == TokenKind::OpAmp
+                    || k == TokenKind::OpPlusPlus
+                    || k == TokenKind::OpMinusMinus) {
+            self._places.push(unwrap!(self.tu.strip_parens(n->operand)))
+        }
+
+        var *out = ASTWriter<SequenceLowering>::transform_unary_operator_expr(
+            self,
+            n,
+        )
+
+        self._places.truncate(pmark)
+        if out != n
+            || !n->is_prefix()
+            || n->resolved_op != &null
+            || n->materialize
+            || k != TokenKind::OpStar
+            || self._is_place(n)
+            || !self._sinkable(n->type_) {
+            return out
+        }
+
+        var *se? = self._temp_block(n->operand)
+        if se == &null {
+            return out
+        }
+
+        n->operand = self._tail(unwrap!(se))->expr
+        return self._sink(unwrap!(se), n)
     }
 
     /// `x in xs` through a user `op in`: the call is `xs.op_in(x)` (or
@@ -2173,10 +2419,14 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// after the value. A compound assignment EmitIR orders itself
     /// (wrap_ordered) is left to it.
     fn transform_assign_operator_expr(self, n: *Expressions::AssignOperatorExpr) -> *Expr {
+        var pmark = self._places.size()
+        self._places.push(unwrap!(self.tu.strip_parens(n->lhs)))
         var *out = ASTWriter<SequenceLowering>::transform_assign_operator_expr(
             self,
             n,
         )
+
+        self._places.truncate(pmark)
 
         if n->is_poisoned() || n->lhs->type_ == &null {
             return out
@@ -2728,6 +2978,22 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         if mk != &null && mk->is_mode_marker {
             mk->operand = self._hoist(mk->operand, stmts, false, true)
             return e
+        }
+
+        // A block holding a temporary its value points into
+        // (`({ R t = make(); first(t) })`) bound to a local here would end
+        // `t` at its own `}`, before this block reads through the local. Its
+        // statements run here instead, ahead of the binding, in the same
+        // order, and its value is what is bound.
+        var *tb? = self._temp_block(e)
+        if tb != &null {
+            var nb = tb->body->body.size()
+            for var i: usize = 0; i + 1 < nb; ++i {
+                stmts->push(tb->body->body[i])
+            }
+
+            self._held_temp = true
+            return self._hoist(self._tail(unwrap!(tb))->expr, stmts, consumed, place)
         }
 
         // An array literal is bound by its elements (SeqPlan::array_literal),

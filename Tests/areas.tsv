@@ -2179,6 +2179,7 @@ codegen/sequence/args.k	lower.sequencing	expr.calls
 codegen/sequence/assign_target_first_run.k	lower.sequencing	ops.semantics
 codegen/sequence/assign_target_first_run_reject.k	lower.sequencing	ops.semantics
 codegen/sequence/borrowed_arg_temp_lifetime.k	lower.sequencing	life.destruction
+codegen/sequence/const_arg_temp_pointer_run.k	lower.sequencing	life.destruction,expr.calls
 codegen/sequence/dependent_init_field_order_run.k	lower.sequencing	move.check,life.destruction,generics.instantiation,alloc.create
 codegen/sequence/generic_move_operand_run.k	lower.sequencing	generics.instantiation,move.copy
 codegen/sequence/init_field_no_transfer_reject.k	lower.sequencing	move.copy,life.init
@@ -3504,6 +3505,7 @@ sema/expr_typer/bounds_methods.k	iface.conformance	resolve.members,generics.inst
 sema/expr_typer/bounds_opaque.k	generics.unbounded	iface.conformance,resolve.members
 sema/expr_typer/bounds_subscript.k	ops.subscript	iface.conformance,generics.unbounded
 sema/expr_typer/byte_literal_conversion.k	expr.literals	conv.primitive,types.primitives
+sema/expr_typer/called_vector_type.k	expr.calls	sema.core,lib.vector,expr.literals
 sema/expr_typer/callable_member_base.k	resolve.members	expr.calls
 sema/expr_typer/callable_value_note_cap.k	cxx.calls	diag.rendering,expr.overloads,sema.core
 sema/expr_typer/casts.k	conv.casts	conv.primitive,ptr.kinds
@@ -4663,3 +4665,5 @@ unit/arena_heap_owners.k	compiler.base	tooling.api,ast.core
 parser/expr/match_pointer_binder_refused.k	parse.expr.control	match.patterns
 sema/ffi/subst_cv_on_reference.k	cxx.templates	cxx.calls,expr.overloads
 sema/expr_typer/float_remainder_reject.k	ops.builtin	iface.conformance,ops.semantics
+codegen/nullable/safe_call_args_chain_run.k	null.operators	null.narrowing,expr.calls
+sema/nullable/safe_call_args_narrowing.k	null.narrowing	null.operators,expr.calls
