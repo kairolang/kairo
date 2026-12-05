@@ -1248,12 +1248,8 @@ pub class FlagTranslator {
             _fx_push2(&o, "-I", d)
         }
 
-        for *d in inv.cxx_defines {
-            _fx_push(&o, f"-D{(*d)}")
-        }
-
-        for *d in inv.cxx_undefines {
-            _fx_push(&o, f"-U{(*d)}")
+        for *m in inv.cxx_macros {
+            _fx_push(&o, *m)
         }
 
         return o

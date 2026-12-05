@@ -188,6 +188,10 @@ pub class FlagDef {
     /// Parsed like any flag but left out of --help (Command::mark_hidden):
     /// an internal switch for the compiler's own build, not a user option.
     pub var hidden: bool = false
+    /// StringList only: put before every value this spelling adds. Two
+    /// spellings that share one key fill one list in command-line order, and
+    /// the prefix keeps telling them apart (`--cxx-define X` is `-DX`).
+    pub var list_prefix: string = ""
 
     /// A copy of every field; the strings and the vectors are not
     /// copyable by assignment.
@@ -209,6 +213,7 @@ pub class FlagDef {
         d.bare_         = self.bare_.copy()
         d.unimplemented = self.unimplemented
         d.hidden        = self.hidden
+        d.list_prefix   = self.list_prefix.copy()
         return d
     }
 
@@ -376,6 +381,18 @@ pub class FlagDef {
         d.kind     = FlagKind::StringList
         d.help     = help.copy()
         d.default_ = FlagValue::empty_list(FlagKind::StringList)
+        return d
+    }
+
+    /// repeatable string list sharing its key with other spellings: each
+    /// value goes in as `prefix` + value (FlagDef::list_prefix)
+    static fn list_p(const key:    string,
+                     const short_: string,
+                     const long_:  string,
+                     const help:   string,
+                     const prefix: string) -> FlagDef {
+        var d = FlagDef::list_(key, short_, long_, help)
+        d.list_prefix = prefix.copy()
         return d
     }
 

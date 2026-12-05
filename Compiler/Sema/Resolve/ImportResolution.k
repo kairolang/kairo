@@ -333,7 +333,7 @@ pub class ImportResolution {
         }
 
         if id->is_wildcard {
-            self._fold_wildcard(id, overlay, src_syms, fid)
+            self._fold_wildcard(id, overlay, src_syms, fid, null)
             // Re-export: the source's own pub/prot imports are part of its
             // surface (Compiler/Spec/Pipeline.md#sema-pass-order, two walls). DAG order guarantees the
             // source overlay is complete, and transitively closed, by now.
@@ -349,7 +349,16 @@ pub class ImportResolution {
         }
 
         if id->has_items {
-            self._fold_selective(id, overlay, src_syms, src_imms, fid, src_tu)
+            self._fold_selective(
+                id,
+                overlay,
+                src_syms,
+                src_imms,
+                fid,
+                src_tu,
+                null,
+            )
+
             return
         }
 
@@ -510,6 +519,28 @@ pub class ImportResolution {
             first     = false
         }
 
+        // `import a::inner::*` / `import a::inner::{f}` over a module block:
+        // the block is the module whose declarations the import takes
+        // (Compiler/Spec/Imports.md#import-forms, forms 5 and 6), not a name
+        // to bind. The block's own `pub import`s are not folded here.
+        if (id->is_wildcard || id->has_items) && self._is_block_cell(unwrap!(cell), fid) {
+            if id->is_wildcard {
+                self._fold_wildcard(id, overlay, src_syms, fid, cell)
+            } else {
+                self._fold_selective(
+                    id,
+                    overlay,
+                    src_syms,
+                    src_imms,
+                    fid,
+                    src_tu,
+                    cell,
+                )
+            }
+
+            return
+        }
+
         var visible = last_name.copy()
         if id->has_alias {
             visible = self.sc->ctx->get_spelling(id->alias)
@@ -665,19 +696,12 @@ pub class ImportResolution {
                             src_syms: *SymbolTable,
                             src_imms: *ImmediateTable,
                             fid:      u32,
-                            src_tu:   *TranslationUnit) {
+                            src_tu:   *TranslationUnit,
+                            block:    *OverloadCell?) {
         for var j: usize = 0; j < id->items.size(); ++j {
             var it = id->items[j]
             if it.is_wildcard {
-                self._fold_all_cells(
-                    id,
-                    overlay,
-                    src_syms,
-                    fid,
-                    false,
-                    ImportRoute::Wildcard,
-                )
-
+                self._fold_wildcard(id, overlay, src_syms, fid, block)
                 continue
             }
 
@@ -698,9 +722,17 @@ pub class ImportResolution {
             // A multi-segment item (`import foo::{x::Y}`) walks exactly the
             // same way a symbol-path import does; a single-segment item is
             // that walk with one step.
+            // Inside a module block the walk starts at the block, as the
+            // walk of `import a::inner::f` does after its `inner` step.
             var prev_name                = self._module_display_name(id)
             var first                    = true
-            var cell:     *OverloadCell? = null
+            var cell:     *OverloadCell? = block
+            if block != &null {
+                prev_name = self.sc->ctx->get_spelling(
+                    id->path_segments[id->path_segments.size() - 1],
+                )
+            }
+
             for var s: usize = 0; s < it.sub_path.size(); ++s {
                 var tok = it.sub_path[s]
                 var nm  = self.sc->ctx->get_spelling(tok)
@@ -731,19 +763,43 @@ pub class ImportResolution {
         }
     }
 
+    /// `block` null: every name of the file's own table. Otherwise the
+    /// module block a symbol path named: each opening of it in the file is
+    /// one of its scopes (Compiler/Spec/Imports.md#reopened-namespaces).
     priv fn _fold_wildcard(self,
                            id:       *ImportDecl,
                            overlay:  *ImportOverlay,
                            src_syms: *SymbolTable,
-                           fid:      u32) {
-        self._fold_all_cells(
-            id,
-            overlay,
-            src_syms,
-            fid,
-            false,
-            ImportRoute::Wildcard,
-        )
+                           fid:      u32,
+                           block:    *OverloadCell?) {
+        if block == &null {
+            self._fold_all_cells(
+                id,
+                overlay,
+                src_syms,
+                fid,
+                false,
+                ImportRoute::Wildcard,
+            )
+
+            return
+        }
+
+        for var i: usize = 0; i < unwrap!(block)->size(); ++i {
+            var *dc? = NameLookup::context_of(unwrap!(block)->get(i))
+            if dc == &null || unwrap!(dc)->dc_symbols == &null {
+                continue
+            }
+
+            self._fold_all_cells(
+                id,
+                overlay,
+                unwrap!(unwrap!(dc)->dc_symbols),
+                fid,
+                false,
+                ImportRoute::Wildcard,
+            )
+        }
     }
 
     /// ### Parameters
@@ -908,6 +964,24 @@ pub class ImportResolution {
     priv fn _is_module_cell(self, cell: *OverloadCell) -> bool {
         for var i: usize = 0; i < cell->size(); ++i {
             if !isa_and_present<ModuleDecl>(cell->get(i)) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// Module blocks the file `fid` declares. A module handle the file
+    /// re-exports is another file's: its names are spelled in that file's
+    /// interner, which _fold_all_cells, keyed by `fid`, cannot read.
+    priv fn _is_block_cell(self, cell: *OverloadCell, fid: u32) -> bool {
+        if !self._is_module_cell(cell) {
+            return false
+        }
+
+        for var i: usize = 0; i < cell->size(); ++i {
+            var *c? = NameLookup::ctx_of(cell->get(i))
+            if c == &null || unwrap!(c)->fid != fid {
                 return false
             }
         }
@@ -2054,9 +2128,13 @@ pub class ImportResolution {
                 || t.kind == OverlayTargetKind::ModuleHandle {
                 // A module handle is a real ModuleDecl (a Kairo file's, or a
                 // C++ header's under an ffi alias): a legitimate lookup answer,
-                // a name denoting a scope.
-                if t.decl != &null {
-                    entry->merged.append(t.decl)
+                // a name denoting a scope. One entity reached by two routes
+                // (`import b::*` with b's `pub import a::*`, beside
+                // `import a::*`) holds two targets, either of which a `pub`
+                // edge may re-export; the cell lists it once, or lookup
+                // reads a constant as a two-candidate overload set.
+                if t.decl != &null && !entry->merged.holds(unwrap!(t.decl)) {
+                    entry->merged.append(unwrap!(t.decl))
                 }
             }
         }

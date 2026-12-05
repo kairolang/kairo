@@ -64,13 +64,15 @@ pub class CompilerInvocation {
     /// Parallel to input_files: the -x language each was given under ("" =
     /// classify by extension). May be SHORTER than input_files on the
     /// programmatic path; input_lang() treats a missing entry as "".
-    pub var input_langs:   [string]
-    pub var include_dirs:  [string]
-    pub var ffi_includes:  [string]
-    pub var cxx_includes:  [string]
-    pub var cxx_defines:   [string] ///< --cxx-define: clang -D
-    pub var cxx_undefines: [string] ///< --cxx-undefine: clang -U
-    pub var macro_paths:   [string]
+    pub var input_langs:  [string]
+    pub var include_dirs: [string]
+    pub var ffi_includes: [string]
+    pub var cxx_includes: [string]
+    /// --cxx-define / --cxx-undefine as clang's `-DNAME[=VALUE]` / `-UNAME`
+    /// words, in command-line order: a later word overrides an earlier one
+    /// for the same name, so the two must never be split into two lists.
+    pub var cxx_macros:  [string]
+    pub var macro_paths: [string]
 
     /// # provenance
 
@@ -179,12 +181,8 @@ pub class CompilerInvocation {
             inv.cxx_includes.push(s.copy())
         }
 
-        for s in *args.get_list("cxx-define") {
-            inv.cxx_defines.push(s.copy())
-        }
-
-        for s in *args.get_list("cxx-undefine") {
-            inv.cxx_undefines.push(s.copy())
+        for s in *args.get_list("cxx-macros") {
+            inv.cxx_macros.push(s.copy())
         }
 
         for s in *args.get_list("macro-search-path") {

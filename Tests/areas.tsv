@@ -535,6 +535,9 @@ cli/driver/case_pair_files.k	mod.paths	drv.target
 cli/driver/cmax_threads.k	drv.pipeline	drv.info,cg.backend
 cli/driver/compile_only_output.k	drv.pipeline	drv.caches
 cli/driver/cwd_removed.k	drv.pipeline	drv.cli
+cli/driver/cxx_macro_order/no_ffi.k	drv.cli	pp.options,eval.if
+cli/driver/cxx_macro_order/with_ffi.k	drv.cli	pp.options,eval.if,cxx.headers
+cli/driver/cxx_define_redefined_once.k	diag.clang	drv.caches,drv.link
 cli/driver/cxx_template_ref_marker.k	cxx.calls	cxx.templates,cxx.args
 cli/driver/debug_macros_macho.k	tools.kcc	cg.options
 cli/driver/default_opt_flags.k	cg.options	opt.devirt,drv.target
@@ -687,6 +690,7 @@ cli/kcc/kcc_cxx_delete_virtual.k	alloc.global	class.virtual,cxx.view,alloc.creat
 cli/kcc/kcc_cxx_new_delete.k	cxx.args	alloc.create,alloc.global
 cli/kcc/kcc_cxx_programs.k	tools.kcc	drv.link,cxx.native-inputs
 cli/kcc/kcc_dash_dash_inputs.k	tools.kcc	drv.cli,target.windows
+cli/kcc/kcc_define_undefine_order.k	tools.kcc	drv.cli,pp.options
 cli/kcc/kcc_derives_cxx_base.k	class.virtual	cxx.args,cxx.calls
 cli/kcc/kcc_derives_kairo_abstract.k	class.virtual	cxx.view,cxx.calls
 cli/kcc/kcc_driver.k	tools.kcc	drv.info,drv.pipeline,cg.options,diag.registry
@@ -2610,6 +2614,7 @@ parser/expr/eof_missing_arrow_then.k	parse.expr.control	parse.recovery
 parser/expr/exponentiation_basic.k	parse.expr	ops.builtin
 parser/expr/exponentiation_right_assoc.k	parse.expr	ops.builtin
 parser/expr/fstring_hole_poison_no_cascade.k	parse.recovery	fmt.fstrings,pp.macros
+parser/expr/fstring_hole_no_double_s052e.k	parse.recovery	fmt.fstrings
 parser/expr/fstring_interpolation.k	parse.expr	fmt.fstrings
 parser/expr/generics_multiline_comma_nl.k	parse.disambiguation	parse.expr
 parser/expr/generics_multiline_comma_tight.k	parse.disambiguation	parse.expr
@@ -4005,6 +4010,10 @@ sema/imports/wide_float_user.k	mod.prelude	lib.num
 sema/imports/wildcard_collision_at_use.k	mod.import-forms	resolve.names
 sema/imports/wildcard_collision_named_wins.k	mod.import-forms	pp.macros,resolve.names
 sema/imports/wildcard_collision_unused.k	mod.import-forms	resolve.names
+sema/imports/two_route_wildcard/block_reject.k	mod.import-forms	resolve.visibility,resolve.names
+sema/imports/two_route_wildcard/block_run.k	mod.import-forms	resolve.names
+sema/imports/two_route_wildcard/distinct.k	mod.import-forms	resolve.names
+sema/imports/two_route_wildcard/run.k	mod.import-forms	resolve.names,resolve.visibility
 sema/incremental/dumps.k	incr.sema	-
 sema/incremental/manifest_tab_name.k	incr.sema	drv.caches
 sema/incremental/oracle.k	incr.sema	expr.overloads,resolve.members
@@ -4585,3 +4594,8 @@ codegen/generics/deduce_literal_follows_typed_arg_reject.k	expr.overloads	expr.l
 codegen/packs/forward_range_literal_param_run.k	packs	expr.literals,expr.overloads
 sema/expr_typer/closure_errored_return_poisoned.k	closures	sema.core,expr.calls
 sema/imports/module_symlink_one_file.k	mod.paths	source.locations,mod.prelude
+codegen/lifecycle/finally_join_remake.k	life.finally-call	move.check,finally,life.destruction
+codegen/sanitizers/asan_finally_join_run.k	life.finally-call	cg.options,life.destruction,move.check
+sema/check/finally_join_errors.k	life.finally-call	finally,move.check
+sema/check/finally_block_remake_errors.k	life.finally-call	finally,move.check
+codegen/script/finally_in_block.k	script	life.finally-call,move.check

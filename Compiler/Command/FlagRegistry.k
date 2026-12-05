@@ -586,19 +586,27 @@ pub fn register_kairo_flags(cmd: *Command) {
     )
 
     // kairo -D and -U are Kairo macros; these are clang's, for C/C++ inputs
-    // and the ffi headers. What kcc makes of a clang -D/-U.
-    cmd->define<FlagKind::StringList>(
-        "cxx-define",
-        "",
-        "cxx-define",
-        "define a macro for clang (C/C++ inputs and ffi headers): NAME or NAME=VALUE (repeatable)",
+    // and the ffi headers. What kcc makes of a clang -D/-U. One key, so both
+    // land in one list as clang's -D / -U words in command-line order: clang
+    // applies them in order, `-UX -DX` leaves X defined.
+    cmd->define(
+        FlagDef::list_p(
+            "cxx-macros",
+            "",
+            "cxx-define",
+            "define a macro for clang (C/C++ inputs and ffi headers): NAME or NAME=VALUE (repeatable, in order with --cxx-undefine)",
+            "-D",
+        ),
     )
 
-    cmd->define<FlagKind::StringList>(
-        "cxx-undefine",
-        "",
-        "cxx-undefine",
-        "undefine a macro for clang (C/C++ inputs and ffi headers) (repeatable)",
+    cmd->define(
+        FlagDef::list_p(
+            "cxx-macros",
+            "",
+            "cxx-undefine",
+            "undefine a macro for clang (C/C++ inputs and ffi headers) (repeatable, in order with --cxx-define)",
+            "-U",
+        ),
     )
 
     cmd->define<FlagKind::StringList>(

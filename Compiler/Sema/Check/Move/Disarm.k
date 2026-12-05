@@ -57,11 +57,15 @@ extend MoveCheck {
         // disarms (disarm_storage_refusal reads the mark).
         self._delays_init(vd)
 
+        // A local of a script's top-level statements (no body open) never
+        // disarms: only `finally()` gives it union storage (MoveCheck::run
+        // settles them).
         self._ends.declare(
             vd,
             if (self._for_init) => ("it is a C-style for's variable") else => "",
             self.sc->opts.destructive_moves
                 && self._body_refusal.size() == 0
+                && self._bodies > 0
                 && disarm_refusal(self.sc, vd).size() == 0,
             self.sc->opts.destructive_moves
                 && self._body_refusal.size() == 0

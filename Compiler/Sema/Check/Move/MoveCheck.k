@@ -462,6 +462,14 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
             }
         }
 
+        // A script's top-level statements are the body of the `main`
+        // ScriptLowering writes, walked here outside any body: their
+        // locals get modes as a body's do, or a `finally()` in one of
+        // their blocks reaches EmitIR on a local with no union storage.
+        // Always flagged (may_unwind): this walk is not a body's, so no
+        // exit of that `main` is known to be seen.
+        self._ends.settle(self.sc, true)
+
         // Decided only now: a loop's second pass, or a read in a later
         // branch, can still demote a site recorded early, and an address
         // taken anywhere in the body demotes every pending move out of it.

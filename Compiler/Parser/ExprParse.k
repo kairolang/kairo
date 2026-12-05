@@ -4436,7 +4436,8 @@ pub class <T: type> ExprParse {
 
             // swap the cursor onto the hole's TokenBuffer<16>, parse one expr,
             // restore. No TentativeGuard may outlive this scope.
-            var hole_expr: *Expr? = null
+            var hole_expr:  *Expr? = null
+            var errs_before        = self.dyn()->diag->error_count()
             {
                 var g = _StreamGuard(self.dyn(), hole_span)
                 hole_expr = self.dyn()->parse_expr()
@@ -4450,7 +4451,14 @@ pub class <T: type> ExprParse {
                 continue
             }
 
+            // a hole whose own tokens already reported (`f"{)}"`) failed once;
+            // only an empty or silently failed hole gets the hole's S052E
             if hole_expr == &null || is_recovery(hole_expr) {
+                if self.dyn()->diag->error_count() != errs_before {
+                    parts.push_back(self._error_expr(hole_range))
+                    continue
+                }
+
                 self.dyn()->diag->report(
                     DiagID::S052E,
                     hole_range.start,

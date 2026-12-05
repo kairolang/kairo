@@ -876,7 +876,7 @@ pub class Command {
                 cell->set_string(raw)
             } case FlagKind::StringList {
                 if def->choices.size() == 0 {
-                    cell->push(raw)
+                    cell->push(f"{def->list_prefix}{raw}")
                     return
                 }
 

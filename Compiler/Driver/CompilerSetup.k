@@ -1643,10 +1643,8 @@ extend CompilerInstance {
                 if !sys {
                     inv->linker.lib_dirs.push(val)
                 }
-            } else if kind == "D" {
-                inv->cxx_defines.push(val)
-            } else if kind == "U" {
-                inv->cxx_undefines.push(val)
+            } else if kind == "D" || kind == "U" {
+                inv->cxx_macros.push(f"-{kind}{val}")
             } else if kind == "l" {
                 inv->linker.link_libs.push(val)
             } else {

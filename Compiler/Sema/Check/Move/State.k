@@ -510,12 +510,13 @@ pub class MoveState {
     /// second move of a part a link holds, from anywhere but the link's
     /// call, is one a test of the local cannot take back: the link goes.
     ///
-    /// A local declared with no object in it (MoveKind::Unbuilt) keeps
-    /// that mark over a move of the whole of it met on another path: at a
-    /// join the storage may still be empty, which is what a whole
-    /// assignment after it has to know (_remake builds there, after
-    /// destroying what the `live` flag says is in it). A move's mark alone
-    /// would make that assignment an `op =` on storage with no object.
+    /// A mark saying the storage holds no object (move_kind_empty: ended
+    /// by `finally()`, or not built yet) wins over a move of the whole
+    /// local met on another path, whichever side of the join it is on: the
+    /// storage may be empty there, which is what a whole assignment after
+    /// it has to know (_remake builds there, after destroying what the
+    /// `live` flag says is in it). A move's mark alone would make that
+    /// assignment an `op =` on storage with no object.
     fn mark(self, const p: MovedPart) {
         var at = self.index_of(p.d, p.path)
         if at == usize::MAX {
@@ -523,7 +524,7 @@ pub class MoveState {
             return
         }
 
-        if p.kind == MoveKind::Unbuilt && !move_kind_empty(self.moved[at].kind) {
+        if move_kind_empty(p.kind) && !move_kind_empty(self.moved[at].kind) {
             self.moved.remove(at)
             self.moved.push(p.copy())
         }

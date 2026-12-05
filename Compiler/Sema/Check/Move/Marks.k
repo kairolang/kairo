@@ -53,8 +53,8 @@ extend MoveCheck {
     /// kind of move, a part, a capture, what a callee leaves) may leave
     /// the object moved-from where no flag says so: its guard could not
     /// tell, so the row is the caller's (LocalEndRow::dirty). Said here,
-    /// where the mark is made, since a join keeps only the first mark of
-    /// a place. A mark made where a real transfer has moved the parameter
+    /// where the mark is made, since a join keeps only one mark of a
+    /// place (MoveState::mark). A mark made where a real transfer has moved the parameter
     /// on every path says nothing new: what a callee leaves moved-from in
     /// an argument it was handed is that transfer.
     prot fn _mark_part(self, const mp: MovedPart) {

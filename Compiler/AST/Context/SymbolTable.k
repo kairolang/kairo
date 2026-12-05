@@ -246,6 +246,17 @@ pub class OverloadCell {
         return self.first != &null && self.rest.is_empty()
     }
 
+    /// `d` itself is in the cell (identity, not redeclaration).
+    pub fn holds(self, d: *Decl) -> bool {
+        for var i: usize = 0; i < self.size(); ++i {
+            if self.get(i) == d {
+                return true
+            }
+        }
+
+        return false
+    }
+
     pub fn is_overloaded(self) -> bool {
         return !self.rest.is_empty()
     }

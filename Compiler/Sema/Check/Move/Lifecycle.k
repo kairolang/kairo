@@ -386,6 +386,13 @@ extend MoveCheck {
     /// kept on the local's row, for settle to write once it knows whether
     /// the moves are disarmed. False for anything else: a write to a part
     /// of a finalized or unbuilt local stays an error.
+    ///
+    /// In a `finally { }` body neither construction can be written: the
+    /// body is a guard's destructor that reaches the local through a
+    /// pointer to its object, with no `live` flag in reach. After a move
+    /// the local's moves stay plain instead (spoil), so the moved-from
+    /// object is there and `op =` runs on it; after `finally()` no object
+    /// is there for an `op =`, so that is SC116E.
     prot fn _remake(self,
                     asn:      *Expressions::AssignOperatorExpr,
                     const pl: MovePlace,
@@ -396,6 +403,10 @@ extend MoveCheck {
 
         var fi = self._st.empty_at(pl.d)
         if fi == usize::MAX && !self._st.dead && moved != 0 {
+            if self._fin_depth > 0 {
+                self._ends.spoil(pl.d)
+            }
+
             self._ends.move_remade_at(pl.d, asn, moved)
             return true
         }
@@ -405,8 +416,14 @@ extend MoveCheck {
             return fi == usize::MAX
         }
 
-        asn->remake = asn->remake | (if (self._st.is_ended(pl.d)) => (Expressions::REMAKE_DEAD)
-                                     else => Expressions::REMAKE_MAYBE)
+        if self._fin_depth > 0 {
+            self._remake_in_finally(asn, self._st.moved[fi])
+        } else {
+            asn->remake = asn->remake | (if (self._st.is_ended(pl.d)) => (Expressions::REMAKE_DEAD)
+                                         else => Expressions::REMAKE_MAYBE)
+            self._ends.remade_at(pl.d, asn)
+        }
+
         self._st.moved.remove(fi)
         var k: usize = 0
         while k < self._st.ended.size() {
@@ -418,8 +435,31 @@ extend MoveCheck {
             k += 1
         }
 
-        self._ends.remade_at(pl.d, asn)
         return true
+    }
+
+    /// `asn`, a whole assignment to the local `mp` names, in a `finally {
+    /// }` body on a path where `finally()` may have ended it (_remake):
+    /// SC116E, once, though the body is walked at every exit of its block.
+    priv fn _remake_in_finally(self, asn: *Expressions::AssignOperatorExpr, const mp: MovedPart) {
+        if asn->is_poisoned() {
+            return
+        }
+
+        var b = self.sc->diag->report(
+            DiagID::SC116E,
+            asn->range.start,
+            f"assigning '{mp.shown}' after finally() ended it: an assignment inside a 'finally' block that builds the local again is not supported yet",
+        )
+
+        b.first(asn->range)
+        b.note(
+            mp.at.start,
+            f"'{mp.shown}' was finalized here, on a path that reaches the 'finally' block",
+        )->child_first(mp.at)
+        b.emit()
+        asn->poison()
+        self.n_errored += 1
     }
 
     /// A read of, or a store into a part of, `n` while its storage may
