@@ -1231,8 +1231,9 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return
         }
 
-        var group: [*Decl]
-        var all_fn         = true
+        var group:    [*Decl]
+        var all_fn            = true
+        var discards: u32     = 0
 
         for var i: usize = 0; i < n; ++i {
             var *d? = e.cell->get(i)
@@ -1256,6 +1257,16 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             }
 
             if seen {
+                continue
+            }
+
+            // file-scope `var _` binds no name, so it redefines nothing;
+            // each after the first gets a rebind number so the backend
+            // spells the globals apart (Speller::leaf)
+            if self._is_scope_discard(dc, d) {
+                var *dv = cast<Declarations::VariableDecl>(d)
+                dv->rebind = discards
+                discards += 1
                 continue
             }
 
@@ -2170,7 +2181,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             )
         }
 
-        if !r.found() {
+        if !r.found() || self._only_scope_discards(r) {
             return NameHit::miss()
         }
 
@@ -2884,6 +2895,39 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
 
         return false
+    }
+
+    /// `d` is a `var _` declared in `dc`, a file or a `module { }` block (a
+    /// script's top level included): a global that binds no name. A static
+    /// member `_` of a type is a member, left to the redefinition rule.
+    priv fn _is_scope_discard(self, dc: *DeclContext?, d: *Decl?) -> bool {
+        if dc == &null || !isa_and_present<Declarations::VariableDecl>(d) {
+            return false
+        }
+
+        if !dc->is_translation_unit() && dc->dc_kind != DeclContextKind::Module {
+            return false
+        }
+
+        return self._is_discard(d)
+    }
+
+    /// Lookup answered only with file-scope discards: `_` names nothing
+    /// there, so a read of it is R020E as after a body `var _`.
+    priv fn _only_scope_discards(self, r: SemaLookupResult) -> bool {
+        if !r.found() {
+            return false
+        }
+
+        var *c = unwrap!(r.cell)
+        for var i: usize = 0; i < c->size(); ++i {
+            var *d? = c->get(i)
+            if d == &null || !self._is_scope_discard(d->semantic_dc, d) {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// ## shadowing (trace-only)

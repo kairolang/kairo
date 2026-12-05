@@ -67,8 +67,9 @@ pub class BuiltinsSet {
     /// instead of holding a second copy, and id_of probes with a StringRef
     /// rather than building a std::string per lookup.
     priv var _ids: llvm::StringMap<u32>
-    /// The target's predefined macros (`__linux__`, `__x86_64__`), by name:
-    /// what `defined!` answers in a file with no ffi header (Compiler/Spec/Eval.md#defined).
+    /// The target's predefined macros (`__linux__`, `__x86_64__`) after
+    /// --cxx-define / --cxx-undefine, by name: what `defined!` answers in a
+    /// file with no ffi header (Compiler/Spec/Eval.md#defined).
     priv var _predef: llvm::StringMap<u32>
     /// Every builtin the target and language register, sorted by name;
     /// keys view _ids' entries.
@@ -146,29 +147,42 @@ pub class BuiltinsSet {
 
         // createPreprocessor wrote the predefines buffer (`#define __linux__
         // 1` ...) but no main file is entered, so none is defined in the
-        // preprocessor: read the names off the buffer instead.
+        // preprocessor: read the names off the buffer instead. The buffer
+        // also carries --cxx-define / --cxx-undefine as `#define` / `#undef`
+        // lines, so both apply in order: the set must agree with what a
+        // header set's preprocessor holds after reading the same buffer.
         var pd  = pp->getPredefines()
         var all = llvm::StringRef(pd.data(), pd.size())
         // The spellings outlive their views: sref of a temporary dangles.
-        var def_s  = "#define "
-        var nl_s   = "\n"
-        var stop_s = " ("
-        var def    = kairo::sref(def_s)
-        var nl     = kairo::sref(nl_s)
-        var stop   = kairo::sref(stop_s)
+        var def_s   = "#define "
+        var undef_s = "#undef "
+        var nl_s    = "\n"
+        var stop_s  = " ("
+        var def     = kairo::sref(def_s)
+        var undef   = kairo::sref(undef_s)
+        var nl      = kairo::sref(nl_s)
+        var stop    = kairo::sref(stop_s)
         while !all.empty() {
             var pr   = all.split(nl)
             var line = pr.first
             all = pr.second
-            if !line.starts_with(def) {
+            var is_def = line.starts_with(def)
+            if !is_def && !line.starts_with(undef) {
                 continue
             }
 
-            var rest = line.drop_front(def.size())
-            self._predef.try_emplace(
-                rest.substr(0, rest.find_first_of(stop)),
-                1 as u32,
-            )
+            var skip = def.size()
+            if !is_def {
+                skip = undef.size()
+            }
+
+            var rest = line.drop_front(skip)
+            var name = rest.substr(0, rest.find_first_of(stop))
+            if is_def {
+                self._predef.try_emplace(name, 1 as u32)
+            } else {
+                self._predef.erase(name)
+            }
         }
 
         // Read back what got an ID. Iterating the table rather than the ID

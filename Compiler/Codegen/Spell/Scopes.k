@@ -117,6 +117,13 @@ extend Speller {
             return self._local_leaf(named, nm)
         }
 
+        // file-scope `var _` after the first: a discard binds no name, but
+        // C++ would see two globals `_` (NameResolution numbers them)
+        var *gv? = dyn_cast_if_present<Declarations::VariableDecl>(d)
+        if gv != &null && gv->rebind > 0 && !Speller::in_function_scope(d) {
+            return LowerTargets::rebound_local(nm, gv->rebind)
+        }
+
         // A member specialization is named apart from every other member of
         // its scope struct, from the position of its own name: the same in
         // every TU, and unique in its file.

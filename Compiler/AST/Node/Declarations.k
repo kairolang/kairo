@@ -1231,7 +1231,10 @@ pub class VariableDecl derives Decl, FFILinkage<VariableDecl> {
     /// (variables.mdx, Shadowing): one more than the binding it hides, 0
     /// otherwise. C++ allows no rebinding in one scope and reads a shadowing
     /// initializer's name as the new binding itself, so EmitIR spells this
-    /// one apart (LowerTargets::rebound_local). Written by NameResolution.
+    /// one apart (LowerTargets::rebound_local). Also the position, from 0,
+    /// of a file-scope `var _` among the discards of its scope: they bind
+    /// no name, but each is a global of its own (Speller::leaf). Written by
+    /// NameResolution.
     pub var rebind: u32 = 0
     /// `var x? = e`, the nullable shorthand (variables.md, Declaration
     /// Shorthands): the type is inferred from `init` and then made nullable,

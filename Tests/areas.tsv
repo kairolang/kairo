@@ -562,6 +562,7 @@ cli/driver/incremental_clang_warnings.k	drv.caches	incr.sema
 cli/driver/incremental_cpu.k	drv.caches	cg.target-cpu
 cli/driver/incremental_cycle_purity.k	purity	drv.caches
 cli/driver/incremental_ffi_c_system_header.k	drv.caches	cxx.headers
+cli/driver/incremental_header_roots_moved.k	drv.caches	cxx.headers
 cli/driver/incremental_iface_pch_failed.k	cg.pch	drv.caches
 cli/driver/incremental_iface_pch_relocatable.k	cg.pch	layout.relocatable
 cli/driver/incremental_iface_pch_static.k	cg.pch	storage.globals
@@ -1012,6 +1013,7 @@ codegen/c_char/wide_chars.k	cxx.types	cxx.std-containers,lib.string
 codegen/c_char/xmod/main.k	cxx.types	mod.import-forms,generics.instantiation
 codegen/callconv.k	callconv	cg.options,cg.backend
 codegen/callee_name_keeps_its_byte.k	cg.core	diag.clang,cxx.templates
+codegen/casts/ctor_cast_move_only_arg_run.k	conv.casts	move.check,null.narrowing
 codegen/casts/float_int_saturate_forms.k	conv.primitive	eval.constants,ops.semantics
 codegen/casts/float_int_saturate_run.k	conv.primitive	ops.semantics,lib.num
 codegen/casts/float_int_saturate_run_reject.k	conv.primitive	ops.semantics
@@ -1258,6 +1260,10 @@ codegen/eval/cxx_constexpr_var/use.k	eval.constants	cxx.headers,eval.if
 codegen/eval/qualified_value_arg/run.k	eval.constants	resolve.types,generics.instantiation,cxx.headers
 codegen/eval/decl_extent/use.k	eval.constants	arrays,cxx.view
 codegen/eval/decl_extent_more.k	eval.constants	arrays
+codegen/eval/defined_cxx_undefine/no_ffi.k	eval.if	pp.options,intrinsics
+codegen/eval/defined_cxx_undefine/target_predefine.k	eval.if	pp.options,intrinsics
+codegen/eval/defined_cxx_undefine/target_predefine_ffi.k	eval.if	pp.options,cxx.headers
+codegen/eval/defined_cxx_undefine/with_ffi.k	eval.if	pp.options,cxx.headers
 codegen/eval/defined_ffi/use.k	eval.if	cxx.headers
 codegen/eval/defined_predefined.k	eval.if	pp.macros,pp.options
 codegen/eval/early_sig_order.k	eval.constants	arrays
@@ -2100,6 +2106,7 @@ codegen/script/array_global_constant.k	script	arrays,storage.globals
 codegen/script/deferred_const.k	script	sema.const,storage.globals
 codegen/script/deferred_const_write.k	sema.const	script
 codegen/script/destruction_order.k	script	life.destruction,finally
+codegen/script/discard_globals.k	script	stmt.bindings,storage.globals,life.destruction,cg.core
 codegen/script/fstring_cxx_string_toplevel.k	fmt.fstrings	script,cxx.std-containers
 codegen/script/guarded_read.k	script	panic.crash,storage.globals
 codegen/script/imported_module/app.k	script	mod.import-forms
@@ -4047,6 +4054,8 @@ sema/lookup/member_type_two_cxx_bases_llp64.k	resolve.members	cxx.types,target.w
 sema/lookup/name_resolution.k	resolve.names	resolve.types
 sema/lookup/nameres_discard_var_errors.k	resolve.names	stmt.bindings,resolve.redecl
 sema/lookup/nameres_discard_var_run.k	resolve.names	stmt.bindings,life.destruction
+sema/lookup/nameres_discard_global_errors.k	resolve.names	stmt.bindings,resolve.redecl,script
+sema/lookup/nameres_discard_global_run.k	resolve.names	stmt.bindings,storage.globals,cg.core
 codegen/emit_headers_discard_param.k	cxx.view	cxx.names,params.passing
 codegen/record_field_default_run.k	life.init	life.special-members,layout.records
 sema/lookup/nameres_discard_param_errors.k	resolve.names	stmt.bindings,resolve.redecl
@@ -4150,6 +4159,7 @@ sema/move_check/ported/patterns_and_binders.k	move.check	match.patterns,iter.for
 sema/move_check/ported/reinitialization.k	move.check	life.init,life.destruction
 sema/move_check/ported/straight_line.k	move.check	expr.calls,tuples,arrays,life.init
 sema/move_check/return_const_move_only.k	move.copy	sema.const,move.check,lib.vector
+sema/move_check/use_after_ctor_cast.k	move.check	conv.casts,null.narrowing
 sema/move_check/use_after_move_copy_hint.k	move.check	move.copy,diag.rendering
 sema/move_check/use_after_move_into_init_field.k	move.check	enum.adt,life.destruction
 sema/move_check/init_field_use_after_move.k	move.check	life.init,enum.adt,generics.instantiation

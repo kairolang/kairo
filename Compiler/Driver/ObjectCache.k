@@ -264,8 +264,9 @@ pub class ObjectCache {
                      merged_ok: bool,
                      mods:      [const u32;],
                      edges:     [const [u32];]) {
-        // Each header file once, by path, in path order: the key's lines
-        // must not follow which set or which graph listed a file first.
+        // Each header file once, by path, in path order: an index must not
+        // follow which set or which graph listed a file first (tu_headers
+        // sorts its lines on its own, path order is no key's).
         var paths: [string]
         var kfids: [u32]
         var sys:   [u8]
@@ -418,9 +419,10 @@ pub class ObjectCache {
     /// everything the stream can name a header declaration through.
     /// Each line: the file's name (its whole path under -g, where
     /// debug info records it), its content hash, and `c` when it is
-    /// imported as C. A header no such module reaches is not in the
-    /// key even though the merged PCH holds it
-    /// (Compiler/Spec/Incremental.md, deviation 3).
+    /// imported as C; the lines are hashed sorted, so without -g the key
+    /// does not depend on where any include root sits. A header no such
+    /// module reaches is not in the key even though the merged PCH holds
+    /// it (Compiler/Spec/Incremental.md, deviation 3).
     pub fn tu_headers(self, fid: u32, const files: [u32]) -> string {
         var hmark: [u8]
         hmark.resize(self._hdr_path.size(), 0 as u8)
@@ -466,8 +468,8 @@ pub class ObjectCache {
             }
         }
 
-        var h         = self._hdr_global.copy()
-        var last: u32 = u32::MAX
+        var lines: [string]
+        var last:  u32      = u32::MAX
         for var i: usize = 0; i < hmark.size(); ++i {
             if hmark[i] == (0 as u8) {
                 continue
@@ -475,20 +477,30 @@ pub class ObjectCache {
 
             var name = if (self.with_locs) => (self._hdr_path[i].copy())
                        else => LinkFS::filename(self._hdr_path[i])
-            h += name + " " + self._content_of(i)
+            var line = name + " " + self._content_of(i)
             // A system header declares its own C linkage, so the extern "C"
             // an `ffi "c"` import wraps it in changes nothing it emits; only
             // a user header's line says how it was imported.
             if self._hdr_c[i] != (0 as u8) && self._hdr_sys[i] == (0 as u8) {
-                h += " c"
+                line += " c"
             }
 
-            h += "\n"
+            lines.push(line)
             if self.with_locs && i < self._hdr_pos.size() && self._hdr_pos[i] != u32::MAX {
                 if last == u32::MAX || self._hdr_pos[i] > last {
                     last = self._hdr_pos[i]
                 }
             }
+        }
+
+        // hashed in line order, not _hdr_path's: path order moves with where
+        // each include root sits (the compiler's own headers against the
+        // project's), so a moved tree would miss every key without -g
+        lines.sort()
+        var h = self._hdr_global.copy()
+        for *l in lines {
+            h += *l
+            h += "\n"
         }
 
         // -g: debug info names the FIRST declaration of a header entity

@@ -6,7 +6,8 @@
 ///   value passed to a by-value parameter or a C++ `T&&` is a transfer
 ///   (Transfers.k); a C++ `T&` or `const T&` borrows, and its address is taken
 ///   (Marks.k). A user operator's operands are its arguments: binary, compound
-///   assignment and subscript alike.
+///   assignment and subscript alike; so is the operand of a cast through a
+///   converting constructor.
 ///
 ///   \par Boundary
 ///     Called by Calls.k, Assign.k, Exprs.k (operators) and Callees.k
@@ -51,6 +52,7 @@ import AST::Node::Declarations::{
     FunctionDecl,
     ParamDecl,
 }
+import AST::Node::Expressions
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
@@ -255,6 +257,33 @@ extend MoveCheck {
             return
         }
 
+        var ops: [*Expr]
+        if via_free || !f->is_method() {
+            ops.push(lhs)
+        }
+
+        ops.push(rhs)
+        self._pass_operands(unwrap!(f), ops)
+        self._operator_panics(opd)
+    }
+
+    /// `x as T` through a converting constructor is the construction
+    /// `T(x)` (OperatorLowering): `x` is its one argument, so a MOVE `x`
+    /// moves into a by-value parameter exactly as in a written `T(x)`.
+    prot fn _ctor_cast_operand(self, n: *Expressions::TypeCastExpr) {
+        var *f? = dyn_cast_if_present<FunctionDecl>(n->resolved_ctor)
+        if f == &null || n->operand == &null || n->is_poisoned() {
+            return
+        }
+
+        var ops: [*Expr]
+        ops.push(n->operand)
+        self._pass_operands(unwrap!(f), ops)
+    }
+
+    /// Each of `ops` passed to the parameter of `f` at its position, `self`
+    /// not counted: the operands of a call that has no argument list.
+    priv fn _pass_operands(self, f: *FunctionDecl, const ops: [*Expr]) {
         var view: [*ParamDecl]
         for var i: usize = 0; i < f->params.size(); ++i {
             if f->params[i] != &null && !f->params[i]->is_self {
@@ -262,19 +291,11 @@ extend MoveCheck {
             }
         }
 
-        var ops: [*Expr]
-        if via_free || !f->is_method() {
-            ops.push(lhs)
-        }
-
-        ops.push(rhs)
         for var i: usize = 0; i < ops.size() && i < view.size(); ++i {
             if ops[i] != &null {
                 self._pass(ops[i], view[i], view[i]->mode, f)
             }
         }
-
-        self._operator_panics(opd)
     }
 
     /// `p` reaches the caller's object by reference: an `@inout` or a C++

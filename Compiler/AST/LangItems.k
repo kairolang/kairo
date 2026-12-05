@@ -3468,7 +3468,8 @@ pub class LowerTargets {
     }
 
     /// `__kairo_rebind<n>_<name>`: a body local that shadows a visible one
-    /// of the same name (VariableDecl::rebind, writer: EmitIR), at its
+    /// of the same name (VariableDecl::rebind, writer: EmitIR), or the n-th
+    /// file-scope `var _` after the first (writer: Speller::leaf), at its
     /// declaration and every use. A digit follows `rebind`, so no user name
     /// makes two of them collide.
     pub static fn rebound_local(const name: string, n: u32) -> string {
