@@ -4509,7 +4509,14 @@ pub class OverloadResolution {
             }
 
             var *lref? = self.sc->types->cxx_lref(pt)
-            return unwrap!(self.conv)->implicit_arg(ty, lref, cat, cst)
+            var r      = unwrap!(self.conv)->implicit_arg(ty, lref, cat, cst)
+            // `&a` for `@inout x: [T;]` binds a view of a's storage: a
+            // conversion, so an overload taking the array itself wins.
+            if r == ImplicitRank::None && a->marked && unwrap!(self.conv)->inout_slice_view(ty, pt, cat, cst) {
+                return ImplicitRank::Converted
+            }
+
+            return r
         }
 
         // Pack element: the param's canonical is the pack's generic param

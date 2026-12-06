@@ -336,9 +336,38 @@ extend EmitIR {
         self._bind_depth = d
     }
 
+    /// The `@inout` marker's argument: its operand, the place itself; or,
+    /// where Sema bound a view of an array or vector (the marker typed as
+    /// the slice, Conversion::inout_slice_view), a slice over the operand's
+    /// storage materialized for the call. The slice lives to the `;`, and
+    /// the callee's `T&` binds it.
+    prot fn _mode_marker_arg(self, n: *UnaryOperatorExpr) {
+        var *have? = if (n->operand->type_ != &null) => (canon_unqual(
+                         n->operand->type_,
+                     ))
+                     else => &null
+        var *want? = if (n->type_ != &null) => (canon_unqual(n->type_)) else => &null
+        if have == &null || want == &null || have == want {
+            self.emit(n->operand)
+            return
+        }
+
+        // static_cast names the slice: the helper deduces from its
+        // argument, and a vector converts only through its `op as`
+        self._cg->out()->spell(
+            n->range,
+            "(*::" + LowerTargets::tmp_addr() + "(static_cast<" + self._spell._type(
+                want,
+            ) + ">(",
+        )
+
+        self._value(n->operand, want)
+        self._cg->out()->spell(n->range, ")))")
+    }
+
     prot fn _unary(self, n: *UnaryOperatorExpr) {
         if n->is_mode_marker {
-            self.emit(n->operand)
+            self._mode_marker_arg(n)
             return
         }
 

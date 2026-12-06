@@ -129,6 +129,13 @@ pub struct MacroFacts {
     pub var macros: [MacroFact]
     /// One per identifier a copied body reaches, and per `enum E` in one.
     pub var idents: [IdentFact]
+    /// Name -> first index in `macros` / `idents`, filled up to
+    /// `macros_seen` / `idents_seen` entries on demand (a lookup is O(1),
+    /// the facts are only ever appended to).
+    var macro_at:    {string: usize}
+    var ident_at:    {string: usize}
+    var macros_seen: usize
+    var idents_seen: usize
 }
 
 extend CSite impl Copyable {
@@ -151,23 +158,37 @@ extend CDirective impl Copyable {
 extend MacroFacts {
     /// The fact for `name`; null for a name nothing asked for or reached.
     pub fn macro_fact(self, const name: string) -> *MacroFact? {
-        for var i: usize = 0; i < self.macros.size(); ++i {
-            if self.macros[i].name == name {
-                return &self.macros[i]
+        for ; self.macros_seen < self.macros.size(); ++self.macros_seen {
+            var *m = &self.macros[self.macros_seen]
+            if self.macro_at.get(m->name) == null {
+                self.macro_at.insert(m->name.copy(), self.macros_seen)
             }
         }
 
-        return null
+        var hit? = self.macro_at.get(name)
+        if hit == null {
+            return null
+        }
+
+        const at: *const usize = hit
+        return &self.macros[*at]
     }
 
     pub fn ident_fact(self, const name: string) -> *IdentFact? {
-        for var i: usize = 0; i < self.idents.size(); ++i {
-            if self.idents[i].name == name {
-                return &self.idents[i]
+        for ; self.idents_seen < self.idents.size(); ++self.idents_seen {
+            var *d = &self.idents[self.idents_seen]
+            if self.ident_at.get(d->name) == null {
+                self.ident_at.insert(d->name.copy(), self.idents_seen)
             }
         }
 
-        return null
+        var hit? = self.ident_at.get(name)
+        if hit == null {
+            return null
+        }
+
+        const at: *const usize = hit
+        return &self.idents[*at]
     }
 
     /// The macro callback: only an object-like or function-like definition

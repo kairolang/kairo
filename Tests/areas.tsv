@@ -2286,6 +2286,8 @@ codegen/slices/ext_const_element.k	lib.slice	extend,sema.const
 codegen/slices/ext_self_subscript_const.k	lib.slice	extend,ops.subscript
 codegen/slices/generic_const_view_reject.k	lib.slice	sema.const,generics.instantiation
 codegen/slices/generic_const_view_run.k	lib.slice	sema.const,generics.instantiation
+codegen/slices/inout_view_arg_reject.k	lib.slice	params.modes,expr.overloads
+codegen/slices/inout_view_arg_run.k	lib.slice	params.modes,expr.overloads
 codegen/slices/namespace_scope.k	storage.globals	lib.slice
 codegen/slices/namespace_scope_reject.k	lib.slice	conv.primitive,storage.globals
 codegen/slices/static_local.k	storage.globals	lib.slice
@@ -3965,6 +3967,7 @@ sema/ffi/macro_const/errors_array_len.k	cxx.macro-const	arrays,sema.const
 sema/ffi/macro_const/errors_eval_if.k	cxx.macro-const	eval.if,sema.const
 sema/ffi/macro_const/fixit.k	cxx.macro-const	resolve.names,diag.rendering
 sema/ffi/macro_const/incremental.k	cxx.macro-const	drv.caches,incr.sema
+sema/ffi/macro_const/many_names.k	cxx.macro-const	expr.literals,fmt.fstrings
 sema/ffi/macro_const/marker/shapes.k	cxx.macro-const	pp.macros,parse.expr,parse.stmt,ast.printer
 sema/ffi/macro_const/reexport.k	cxx.macro-const	pp.macros,eval.constants,mod.import-forms
 sema/ffi/macro_const/typing_context.k	cxx.macro-const	conv.primitive,expr.literals

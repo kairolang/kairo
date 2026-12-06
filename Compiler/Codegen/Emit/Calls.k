@@ -105,6 +105,7 @@ import Codegen::Emit::EmitIR::{
 import Codegen::Emit::Exprs
 import Codegen::Emit::Locals
 import Codegen::Emit::Names
+import Codegen::Emit::Operators
 import Codegen::Emit::Stmts
 import Codegen::Plan::EmitPlan::{
     plan_agree_swap,
@@ -1834,7 +1835,7 @@ extend EmitIR {
         // `&x` bound to an @inout parameter is the mode marker, not address-of.
         var *u? = dyn_cast<UnaryOperatorExpr>(a)
         if u != &null && u->is_mode_marker {
-            self.emit(u->operand)
+            self._mode_marker_arg(unwrap!(u))
             return
         }
 
@@ -2244,7 +2245,7 @@ extend EmitIR {
             var m   = *f->modes.get(i)
             var *u? = dyn_cast<UnaryOperatorExpr>(a)
             if u != &null && u->is_mode_marker {
-                self.emit(u->operand)
+                self._mode_marker_arg(unwrap!(u))
                 continue
             }
 

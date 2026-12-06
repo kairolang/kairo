@@ -91,11 +91,13 @@ priv struct NameVerdict {
 /// entry of foreign_macro_uses, by index). False when the file has no use
 /// to decide, so the caller skips its walk.
 pub fn resolve_foreign_uses(sc: *SemaContext, tu: *TranslationUnit, out: *[ForeignValue]) -> bool {
-    var *uses           = &tu->foreign_macro_uses
+    var *uses                  = &tu->foreign_macro_uses
     var names: [string]
+    var slots: {string: usize} // name -> its place in names, so a repeat is O(1)
     for var i: usize = 0; i < uses->size(); ++i {
         var *u = uses->get(i)
-        if u->state == ForeignMacroState::Pending && !_has(&names, u->name) {
+        if u->state == ForeignMacroState::Pending && slots.get(u->name) == null {
+            slots.insert(u->name.copy(), names.size())
             names.push(u->name.copy())
         }
     }
@@ -121,7 +123,7 @@ pub fn resolve_foreign_uses(sc: *SemaContext, tu: *TranslationUnit, out: *[Forei
         var *u = uses->get(i)
         var v  = ForeignValue{}
         if u->state == ForeignMacroState::Pending {
-            var *nv = &verdicts[_index(&names, u->name)]
+            var *nv = &verdicts[_slot(&slots, u->name)]
             v        = nv->value
             u->state = if (v.ok) => (ForeignMacroState::Resolved) else => ForeignMacroState::Failed
             u->diags.clear()
@@ -439,15 +441,11 @@ priv fn _file(s: *CSite) -> string {
     return Path(s->path).filename()
 }
 
-priv fn _has(names: *[string], const n: string) -> bool {
-    return n in *names
-}
-
-priv fn _index(names: *[string], const n: string) -> usize {
-    for var i: usize = 0; i < names->size(); ++i {
-        if (*names)[i] == n {
-            return i
-        }
+priv fn _slot(slots: *{string: usize}, const n: string) -> usize {
+    var hit? = slots->get(n)
+    if hit != null {
+        const at: *const usize = hit
+        return *at
     }
 
     return 0

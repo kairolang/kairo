@@ -654,6 +654,19 @@ pub class <T: type> CallTyping {
             self._const_lvalue(_op),
         )
 
+        // `&a` for `@inout x: [T;]`: the marker stands for a view of a's
+        // storage, typed as the slice it binds; codegen builds it.
+        if r == ImplicitRank::None
+            && self.dyn()->conv.inout_slice_view(
+                _op->type_,
+                pt,
+                _op->value_category,
+                self._const_lvalue(_op),
+            ) {
+            u->type_ = canon_unqual(pt)
+            return
+        }
+
         if r == ImplicitRank::None {
             self.dyn()->fail(
                 u,
@@ -4676,6 +4689,7 @@ pub class <T: type> CallTyping {
                     ub.emit()
                 }
 
+                var view: *Type? = null
                 if target->type_ != &null {
                     var lref: *Type? = self.dyn()->sc->types->cxx_lref(
                         canon_unqual(pt),
@@ -4687,6 +4701,20 @@ pub class <T: type> CallTyping {
                         target->value_category,
                         self._const_lvalue(target),
                     )
+
+                    // `&a` for `@inout x: [T;]`: a view of a's storage, as
+                    // _commit_marker binds it.
+                    if r == ImplicitRank::None
+                        && _op != &null
+                        && self.dyn()->conv.inout_slice_view(
+                            target->type_,
+                            pt,
+                            target->value_category,
+                            self._const_lvalue(target),
+                        ) {
+                        r    = ImplicitRank::Converted
+                        view = canon_unqual(pt)
+                    }
 
                     if r == ImplicitRank::None {
                         self.dyn()->fail(
@@ -4707,7 +4735,10 @@ pub class <T: type> CallTyping {
                     var *u = cast<UnaryOperatorExpr>(a)
                     u->is_mode_marker = true
                     u->value_category = Expr::ValueCategory::LValue
-                    self.dyn()->finish(a, _op->type_)
+                    self.dyn()->finish(
+                        a,
+                        if (view != &null) => (view) else => _op->type_,
+                    )
                 }
 
                 var marker: *Expr? = null

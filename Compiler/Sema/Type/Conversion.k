@@ -1410,6 +1410,43 @@ pub class Conversion {
         return !canon_has_const(from) && !canon_has_const(elem)
     }
 
+    /// `&a` / `&v` for an `@inout x: [T;]` parameter: a mutable array or
+    /// vector lvalue binds a view of its own storage, the one a by-value
+    /// argument converts to. The view is a temporary, so element writes
+    /// reach the source and a reassignment of `x` stays in the call; a
+    /// vector's length can't change through it. Concrete slices only: a
+    /// generic `[T;]` deduces from the argument itself.
+    fn inout_slice_view(self,
+                        from:       *Type?,
+                        to:         *Type?,
+                        cat:        Expr::ValueCategory,
+                        from_const: bool) -> bool {
+        var *fu? = canon_unqual(from)
+        var *tq? = canon_unqual(to)
+        if fu == &null
+            || tq == &null
+            || cat != Expr::ValueCategory::LValue
+            || from_const
+            || canon_has_const(from) {
+            return false
+        }
+
+        if tq->is_dependent() || !self.tu.is_slice(tq) {
+            return false
+        }
+
+        var args = self.tu.record_args(tq)
+        if args.size() != 1 || canon_has_const(args[0]) {
+            return false
+        }
+
+        if self.tu.element_of(fu) == &null && !self.tu.is_vector_like(fu) {
+            return false
+        }
+
+        return self.implicit(fu, tq) != ImplicitRank::None
+    }
+
     /// The `@implicit op as` on `from` whose result is exactly `to`, or
     /// null. EXACT: no second conversion rides on the result, so `A -> B`
     /// and `B -> C` never chain into `A -> C`. A const source needs a

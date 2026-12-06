@@ -192,10 +192,12 @@ class MacroSource {
     var closure: [u32]
     var out:     *MacroFacts
     /// Names whose macro facts are owed, in the order they were reached.
-    var macro_q: [string]
+    var macro_q:  [string]
+    var macro_in: {string: usize} ///< names in macro_q, for the repeat check
     /// Identifier facts owed: the fact's name, and whether it is an
     /// elaborated `enum E` (only enum tags answer it).
     var id_q:    [string]
+    var id_in:   {string: usize} ///< names in id_q, for the repeat check
     var id_enum: [bool]
 
     fn MacroSource(self,
@@ -238,14 +240,16 @@ class MacroSource {
     }
 
     priv fn _want_macro(self, const name: string) {
-        if !(name in self.macro_q) {
+        if self.macro_in.get(name) == null {
+            self.macro_in.insert(name.copy(), self.macro_q.size())
             self.macro_q.push(name.copy())
         }
     }
 
     priv fn _want_ident(self, const word: string, elaborated: bool) {
         var name = if (elaborated) => ("enum " + word) else => (word.copy())
-        if !(name in self.id_q) {
+        if self.id_in.get(name) == null {
+            self.id_in.insert(name.copy(), self.id_q.size())
             self.id_q.push(name.copy())
             self.id_enum.push(elaborated)
         }
