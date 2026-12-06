@@ -45,5 +45,5 @@ fn main() -> i32 {
 // CHECK-DAG: duck_body_type_check_only.k:18:58: error [SC265E]: 'p' may be null here
 // CHECK-DAG: duck_body_type_check_only.k:19:54: error [R025E]: no member named 'nope' in 'X'
 // CHECK-DAG: duck_body_type_check_only.k:22:30: error [SC265E]: 'p' may be null here
-// CHECK-DAG: duck_body_type_check_only.k:26:82: error [SC265E]: 'p' may be null here
 // CHECK-DAG: duck_body_type_check_only.k:27:77: error [SC265E]: 'p' may be null here
+// CHECK-DAG: duck_body_type_check_only.k:28:85: error [SC265E]: 'p' may be null here

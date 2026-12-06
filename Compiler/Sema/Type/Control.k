@@ -2343,10 +2343,21 @@ pub class <T: type> ControlTyping {
         return t
     }
 
+    /// The operand is unsafe context for raw operations, and a call written
+    /// directly after the prefix is the one call that may select an
+    /// unsafe overload (OverloadResolution::unsafe_target).
     fn type_unsafe(self, n: *Expressions::UnsafeExpr, expected: *Type?) -> *Type? {
-        self.dyn()->unsafe_depth += 1
+        var outer_target: *Expr? = self.dyn()->ovl.unsafe_target
+        var target:       *Expr? = null
+        if !n->grouped {
+            target = n->operand
+        }
+
+        self.dyn()->ovl.unsafe_target = target
+        self.dyn()->ovl.unsafe_depth += 1
         var t: *Type? = self.dyn()->type_of(n->operand, expected)
-        self.dyn()->unsafe_depth -= 1
+        self.dyn()->ovl.unsafe_depth -= 1
+        self.dyn()->ovl.unsafe_target = outer_target
         if self.dyn()->propagate(n, n->operand) {
             return &null
         }

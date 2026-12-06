@@ -256,6 +256,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         fr.outer_clauses = clauses
         var frames: *[TyperFrame] = &self.dyn()->frames
         frames->push(fr)
+        self._sync_unsafe_fn()
         self.dyn()->flow.enter() // a body starts knowing nothing about any nullable.
     }
 
@@ -270,6 +271,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         var frames: *[TyperFrame] = &self.dyn()->frames
         frames->push(fr)
+        self._sync_unsafe_fn()
         // A closure may run anywhere: what it captures is Maybe inside it
         // (Compiler/Spec/Nullables.md#aliases-and-closures), which a fresh state says.
         self.dyn()->flow.enter(c)
@@ -309,6 +311,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             }
 
             frames->truncate(frames->size() - 1)
+            self._sync_unsafe_fn()
             self.dyn()->flow.leave()
         }
     }
@@ -347,16 +350,14 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     fn in_unsafe(self) -> bool {
-        if self.dyn()->unsafe_depth > 0 {
-            return true
-        }
+        return self.dyn()->ovl.in_unsafe_scope()
+    }
 
+    /// ovl.unsafe_fn follows the innermost frame: an unsafe fn's body is
+    /// unsafe scope, a closure's frame is not.
+    priv fn _sync_unsafe_fn(self) {
         var fr: *TyperFrame? = self.cur_frame()
-        if fr != &null && fr->fn_decl != &null && unwrap!(fr->fn_decl)->is_unsafe() {
-            return true
-        }
-
-        return false
+        self.dyn()->ovl.unsafe_fn = fr != &null && fr->fn_decl != &null && unwrap!(fr->fn_decl)->is_unsafe()
     }
 
     /// # return type on demand
@@ -417,14 +418,14 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         self.push_fn_frame(f, &null)
-        var saved_unsafe = self.dyn()->unsafe_depth
-        self.dyn()->unsafe_depth = 0
+        var saved_unsafe = self.dyn()->ovl.unsafe_depth
+        self.dyn()->ovl.unsafe_depth = 0
         var t: *Type? = self.dyn()->type_of(f->body_expr, &null)
         if t == &null {
             self.dyn()->reject_non_value(unwrap!(f->body_expr))
         }
 
-        self.dyn()->unsafe_depth = saved_unsafe
+        self.dyn()->ovl.unsafe_depth = saved_unsafe
         self.pop_frame()
 
         var ok = t != &null && !unwrap!(f->body_expr)->is_poisoned()
@@ -1195,8 +1196,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             }
 
             self.push_fn_frame(n, declared)
-            var saved_unsafe_e = self.dyn()->unsafe_depth
-            self.dyn()->unsafe_depth = 0
+            var saved_unsafe_e = self.dyn()->ovl.unsafe_depth
+            self.dyn()->ovl.unsafe_depth = 0
             var *want?        = unwrap!(self.cur_frame())->declared
             var bt:    *Type? = self.dyn()->type_of(n->body_expr, want)
             self.dyn()->reject_slice_literal(
@@ -1219,7 +1220,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 self.dyn()->check_convertible(n->body_expr, want)
             }
 
-            self.dyn()->unsafe_depth = saved_unsafe_e
+            self.dyn()->ovl.unsafe_depth = saved_unsafe_e
             self.pop_frame()
             return n
         }
@@ -1227,13 +1228,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         self._reject_array_return(n, declared)
 
         self.push_fn_frame(n, declared)
-        var saved_unsafe = self.dyn()->unsafe_depth
-        self.dyn()->unsafe_depth = 0
+        var saved_unsafe = self.dyn()->ovl.unsafe_depth
+        self.dyn()->ovl.unsafe_depth = 0
         if n->body_block != &null {
             self.dyn()->dispatch_stmt(unwrap!(n->body_block))
         }
 
-        self.dyn()->unsafe_depth = saved_unsafe
+        self.dyn()->ovl.unsafe_depth = saved_unsafe
         self.pop_frame()
         return n
     }
@@ -4386,12 +4387,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return n
         }
 
-        self.dyn()->unsafe_depth += 1
+        self.dyn()->ovl.unsafe_depth += 1
         if n->body != &null {
             self.dyn()->dispatch_stmt(n->body)
         }
 
-        self.dyn()->unsafe_depth -= 1
+        self.dyn()->ovl.unsafe_depth -= 1
         return n
     }
 

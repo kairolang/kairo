@@ -2,8 +2,8 @@
 // still gets: a name no imported header declares (R015E, with a note at the
 // header imports), a member of `cxx` other than `std`, a path through a
 // class, `cxx` alone (R053E), a path binding `std` (bare `std` is Kairo's),
-// `*` over a C++ namespace, and a `pub` re-export. The last two still bind
-// the names they spell, for this file only.
+// and `*` over a C++ namespace. A `pub` one re-exports like any other; a
+// brace list with a `*` item still binds its other names.
 
 ffi "c++" import "vector"
 
@@ -24,7 +24,6 @@ import cxx::std
 import cxx::std::*
 // CHECK: cxx_overlay_import_errors.k:[[@LINE+1]]:{{[0-9]+}}: error [R001E]: 'cxx::std' is a C++ namespace and cannot be imported with '*'
 import cxx::std::{vector as V3, *}
-// CHECK: cxx_overlay_import_errors.k:[[@LINE+1]]:{{[0-9]+}}: error [R001E]: a C++ name cannot be re-exported: 'pub import cxx::std::vector' would hand it to every importer
 pub import cxx::std::vector as V2
 
 fn sizes() -> usize {

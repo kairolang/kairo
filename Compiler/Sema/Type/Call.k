@@ -3411,8 +3411,10 @@ pub class <T: type> CallTyping {
         // the context, so restoring call_syntax alone is the whole restore.
         var outer_cs     = self.dyn()->ovl.call_syntax
         var outer_callee = self.dyn()->ovl.call_callee
+        var outer_call   = self.dyn()->ovl.call_expr
         self.dyn()->ovl.call_syntax = true
         self.dyn()->ovl.call_callee = n->callee
+        self.dyn()->ovl.call_expr   = n
         var r: OvlResult = self.dyn()->ovl.resolve_mixed(
             &all,
             &args,
@@ -3428,6 +3430,7 @@ pub class <T: type> CallTyping {
 
         self.dyn()->ovl.call_syntax = outer_cs
         self.dyn()->ovl.call_callee = outer_callee
+        self.dyn()->ovl.call_expr   = outer_call
         if r.outcome == OvlOutcome::Dependent || r.outcome == OvlOutcome::Deferred {
             self._check_forwarded_pack(n, all, args)
             // A range, list, set, map or tuple literal waited for its parameter
@@ -4187,6 +4190,8 @@ pub class <T: type> CallTyping {
 
         var r = OvlResult()
         if dep {
+            var _ctx = OvlCallScope(&self.dyn()->ovl)
+            self.dyn()->ovl.call_expr = n
             r = self.dyn()->ovl.resolve_deferred(
                 &cands,
                 &args,
@@ -4198,6 +4203,7 @@ pub class <T: type> CallTyping {
         } else {
             var _ctx = OvlCallScope(&self.dyn()->ovl)
             self.dyn()->ovl.call_syntax = true
+            self.dyn()->ovl.call_expr   = n
             r = self.dyn()->ovl.resolve(
                 &cands,
                 &args,

@@ -6,8 +6,9 @@
 @packed struct PB { var a: u8; var b: i64; var c: u8 }
 
 // Each function exists only when its record has the size named: the
-// rejected `@packed` leaves P at 24 bytes, the bare one packs PB to 10.
-eval if sizeof P == 24 { fn p_natural() -> i32 { return 0 } }
+// rejected `@packed` leaves P stored as any record is (b, a, c: 16 bytes),
+// the bare one packs PB to 10.
+eval if sizeof P == 16 { fn p_natural() -> i32 { return 0 } }
 
 eval if sizeof PB == 10 { fn pb_packed() -> i32 { return 0 } }
 

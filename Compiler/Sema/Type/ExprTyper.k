@@ -383,8 +383,9 @@ pub class ExprTyper
 
     /// ## scope state
 
-    pub var frames:       [TyperFrame]
-    pub var unsafe_depth: u32          = 0
+    /// The unsafe scope (`unsafe` blocks and operands, an unsafe fn's
+    /// body) is ovl's: overload resolution reads it (in_unsafe_scope).
+    pub var frames: [TyperFrame]
     /// Generators typed ahead of the walk, for a `for *x` above them
     /// (StmtTyping::type_generator_early): the walk skips each. `early_now`
     /// is the one being typed that way, which its own traversal must not skip.

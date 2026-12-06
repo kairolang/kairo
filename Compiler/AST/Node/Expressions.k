@@ -2064,6 +2064,10 @@ pub class EvalExpr derives Expr {
 ///
 pub class UnsafeExpr derives Expr {
     pub var operand: *Expr
+    /// The operand was written in parentheses or braces: `unsafe (f(x))`.
+    /// The prefix still covers the raw operations inside, but only a call
+    /// written directly after it (`unsafe f(x)`) selects an unsafe overload.
+    pub var grouped: bool = false
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, operand: *Expr) -> *UnsafeExpr {
         var *node = unsafe (ctx->alloc<UnsafeExpr>() as *UnsafeExpr)

@@ -3432,6 +3432,9 @@ sema/check/union_member_bodies.k	class.unions	conv.primitive,resolve.names
 sema/check/union_requires_instances.k	iface.conformance	class.unions,requires
 sema/check/union_two_defaults.k	class.unions	life.special-members
 sema/check/unreachable_code.k	flow.control	stmt.bindings
+sema/check/unsafe_call_both_overloads_in_scope.k	expr.overloads	ptr.kinds
+sema/check/unsafe_call_needs_prefix.k	expr.overloads	ptr.kinds,expr.calls
+sema/check/unsafe_call_prefixed.k	expr.overloads	ptr.kinds,expr.calls
 sema/check/unsafe_cast.k	conv.casts	ptr.kinds,conv.primitive
 sema/check/variadic_enum_errors.k	packs	enum.adt,match.patterns
 sema/check/virtual_dtor.k	class.virtual	life.destruction,life.special-members
@@ -3995,6 +3998,7 @@ sema/imports/extension_visibility/ext_first.k	mod.import-forms	resolve.members,o
 sema/imports/extension_visibility/user_first.k	mod.import-forms	resolve.members,ops.builtin
 sema/imports/f128_methods_lazy.k	mod.prelude	lib.num
 sema/imports/f128_methods_user.k	mod.prelude	lib.num
+sema/imports/ffi_reexport/cxx_reexport.k	mod.import-forms	ffi.declarations,cxx.headers
 sema/imports/ffi_reexport/deps_surface.k	incr.sema	mod.import-forms,ffi.declarations
 sema/imports/ffi_reexport/missing_member.k	mod.import-forms	ffi.declarations
 sema/imports/ffi_reexport/plain_not_reexported.k	mod.import-forms	ffi.declarations,resolve.visibility

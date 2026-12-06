@@ -803,6 +803,7 @@ fn io_eval_expr(ar: *ASTArchive, n: *Expressions::EvalExpr) {
 
 fn io_unsafe_expr(ar: *ASTArchive, n: *Expressions::UnsafeExpr) {
     ar->expr<Expr>(&n->operand)
+    ar->flag(&n->grouped)
 }
 
 fn io_delete_expr(ar: *ASTArchive, n: *Expressions::DeleteExpr) {

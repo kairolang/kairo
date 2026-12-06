@@ -744,9 +744,11 @@ pub class OvlCallScope {
     priv var _call_syntax: bool
     priv var _explicit:    [*Type]
     priv var _recv_cat:    Expr::ValueCategory
+    priv var _call_expr:   *Expr?
 
     fn OvlCallScope(self, ovl: *OverloadResolution) {
         self._ovl         = ovl
+        self._call_expr   = ovl->call_expr
         self._call_syntax = ovl->call_syntax
         self._explicit    = ovl->explicit_args.copy()
         self._recv_cat    = ovl->recv_cat
@@ -761,10 +763,12 @@ pub class OvlCallScope {
     fn own_call(self) {
         var eargs: *[*Type] = &self._ovl->explicit_args
         eargs->clear()
-        self._ovl->recv_cat = Expr::ValueCategory::LValue
+        self._ovl->recv_cat  = Expr::ValueCategory::LValue
+        self._ovl->call_expr = &null
     }
 
     fn op finally (self) {
+        self._ovl->call_expr     = self._call_expr
         self._ovl->call_syntax   = self._call_syntax
         self._ovl->explicit_args = self._explicit.copy()
         self._ovl->recv_cat      = self._recv_cat
@@ -782,10 +786,24 @@ pub class OverloadResolution {
     /// The callee of the call being resolved (`x.bump` of `x.bump()`), so a
     /// failure on a borrowing binder's constness can say why it is const
     /// (BinderBorrow). Set by CallTyping around its resolution only.
-    pub var call_callee: *Expr?       = null
-    pub var sc:          *SemaContext
-    pub var conv:        *Conversion?
-    pub var tu:          TypeUtil
+    pub var call_callee: *Expr? = null
+    /// The call being resolved, when it is call syntax (`f(x)`, `obj.m(x)`,
+    /// `T(x)`); null for an operator, a cast, an implicit call. Set by
+    /// CallTyping around its resolution only.
+    pub var call_expr: *Expr? = null
+    /// The operand of the innermost `unsafe e` prefix being typed, null
+    /// outside one or when the operand is parenthesized. The call that IS
+    /// this node is prefixed: it ranks on the unsafe axis (_unsafe_axis).
+    /// Calls inside it (arguments, a chain's receiver) are not.
+    pub var unsafe_target: *Expr? = null
+    /// Open `unsafe { }` blocks and `unsafe e` operands around the
+    /// expression being typed; a function body starts at 0.
+    pub var unsafe_depth: u32 = 0
+    /// The innermost body being typed is an unsafe fn's.
+    pub var unsafe_fn: bool         = false
+    pub var sc:        *SemaContext
+    pub var conv:      *Conversion?
+    pub var tu:        TypeUtil
 
     /// Every list literal's element shapes, for this TU. Append-only, and
     /// indices into it are stable for exactly that reason: an ArgInfo names
@@ -811,6 +829,14 @@ pub class OverloadResolution {
         self.sc   = sc
         self.conv = conv
         self.tu   = TypeUtil(sc)
+    }
+
+    /// Unsafe scope: inside an `unsafe { }` block, an `unsafe e` operand
+    /// (parenthesized or not) or an unsafe fn's body. Raw operations are
+    /// legal there, and a bare call may reach a function whose only
+    /// overload is unsafe.
+    fn in_unsafe_scope(self) -> bool {
+        return self.unsafe_depth > 0 || self.unsafe_fn
     }
 
     /// ### Parameters
@@ -1172,6 +1198,10 @@ pub class OverloadResolution {
         }
 
         self._requires_filter(&cs)
+        if self._unsafe_axis(&cs, at, name) {
+            out.outcome = OvlOutcome::NoViable
+            return out
+        }
 
         // best rank among viable
         var best: u8 = CAND_NO_VIABLE
@@ -1364,6 +1394,100 @@ pub class OverloadResolution {
         out.cxx_spec_set   = w->cxx_spec_set
         out.deref_dep      = w->deref_dep
         return out
+    }
+
+    /// `unsafe` on a function is its own overload axis, orthogonal to the
+    /// parameters. A call written directly after an `unsafe` prefix
+    /// (`unsafe f(x)`, not `unsafe (f(x))`) takes the viable unsafe
+    /// candidates when there are any, else the safe ones. A bare call takes
+    /// the safe ones; when there are none it may take the unsafe ones only
+    /// in unsafe scope (in_unsafe_scope), and outside it is an error,
+    /// reported here, with true returned: the call has no winner. A bare
+    /// call in unsafe scope that has both sides is the safe one, warned:
+    /// with two candidates the choice must be written.
+    priv fn _unsafe_axis(self, cs: *[Candidate], at: SourceRange, const name: string) -> bool {
+        var prefixed = self.call_expr != &null && self.call_expr == self.unsafe_target
+        var safe                         = 0 as usize
+        var unsafe_n                     = 0 as usize
+        var first_unsafe: *FunctionDecl? = null
+        for var i: usize = 0; i < cs->size(); ++i {
+            var *c = &(*cs)[i]
+            if !c->viable() || c->f == &null {
+                continue
+            }
+
+            if unwrap!(c->f)->is_unsafe() {
+                unsafe_n += 1
+                if first_unsafe == &null {
+                    first_unsafe = c->f
+                }
+            } else {
+                safe += 1
+            }
+        }
+
+        if unsafe_n == 0 || (safe == 0 && (prefixed || self.in_unsafe_scope())) {
+            return false
+        }
+
+        if safe == 0 {
+            var b = self.sc->diag->report(
+                DiagID::SC001E,
+                at.start,
+                f"'{name}' is declared 'unsafe': the call must be prefixed with 'unsafe'",
+            )
+
+            b.first(at)
+            if self.call_expr != &null {
+                b.insert(at.start, "unsafe ", "prefix the call with 'unsafe'")
+            }
+
+            for var i: usize = 0; i < cs->size(); ++i {
+                var *c = &(*cs)[i]
+                if c->viable() && c->f != &null && unwrap!(c->f)->is_unsafe() {
+                    b.note(DiagCode(DiagID::SC001N), unwrap!(c->f)->range.start, "declared 'unsafe' here")
+                }
+            }
+
+            b.emit()
+            return true
+        }
+
+        // both sides viable: the prefix picks the unsafe side, its absence
+        // the safe one
+        for var i: usize = 0; i < cs->size(); ++i {
+            var *c = &(*cs)[i]
+            if !c->viable() || c->f == &null || unwrap!(c->f)->is_unsafe() == prefixed {
+                continue
+            }
+
+            c->reject()
+            c->reason = if (prefixed) => ("a safe overload; the call is prefixed 'unsafe'")
+                        else => "an unsafe overload; only a call prefixed 'unsafe' selects it"
+        }
+
+        if !prefixed && self.in_unsafe_scope() {
+            var w = self.sc->diag->report(
+                DiagID::SC001W,
+                at.start,
+                f"'{name}' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one",
+            )
+
+            w.first(at)
+            if self.call_expr != &null {
+                w.insert(at.start, "unsafe ", "select the unsafe overload")
+            }
+
+            w.note(
+                DiagCode(DiagID::SC001N),
+                unwrap!(first_unsafe)->range.start,
+                "the unsafe overload is declared here",
+            )
+
+            w.emit()
+        }
+
+        return false
     }
 
     /// A generic candidate whose `requires` clause is known false for its

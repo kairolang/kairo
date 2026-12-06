@@ -1810,11 +1810,14 @@ pub class <T: type> ExprParse {
                     Self::BraceArm::UnsafeOperand,
                 )
 
-                return Expressions::UnsafeExpr::create(
+                var *braced = Expressions::UnsafeExpr::create(
                     self.dyn()->ctx,
                     kw_range | inner->range,
                     inner,
                 )
+
+                braced->grouped = true
+                return braced
             }
 
             self.dyn()->advance()
@@ -1831,11 +1834,16 @@ pub class <T: type> ExprParse {
                 )
             }
 
-            return Expressions::UnsafeExpr::create(
+            var *ue = Expressions::UnsafeExpr::create(
                 self.dyn()->ctx,
                 kw_range | operand->range,
                 unwrap!(operand),
             )
+
+            // parens leave no node and no range: a `)` after the operand's
+            // end is the one that closed `unsafe (e)`
+            ue->grouped = self.dyn()->prev().range.end.raw() != operand->range.end.raw()
+            return ue
         }
 
         /// # keyword prefix: delete (removed in 0.2.0). `@destroy p` frees

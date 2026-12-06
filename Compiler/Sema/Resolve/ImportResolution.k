@@ -1348,24 +1348,8 @@ pub class ImportResolution {
     /// `ffi_orig` is the TU's first ffi import, for the notes.
     priv fn _resolve_cxx(self, id: *ImportDecl, overlay: *ImportOverlay, ffi_orig: *ImportDecl?) {
         var path = self._cxx_path(id, id->path_segments.size())
-        // a `cxx::` path is not re-exported (a `pub ffi import` is); refused,
-        // the import still binds for this file
-        if id->is_public() || id->is_protected() {
-            var vw = if (id->is_public()) => ("pub") else => "prot"
-            var b = self.sc->diag->report(
-                DiagID::R001E,
-                id->range.start,
-                f"a C++ name cannot be re-exported: '{vw} import {path}' would hand it to every importer",
-            )
-
-            b.first(id->range)
-            if id->visibility_range().is_valid() {
-                b.remove(id->visibility_range(), f"remove '{vw}'")
-            }
-
-            b.emit()
-        }
-
+        // `pub` / `prot` re-export what the path binds, as on any import
+        // (target_reexports_to); `cxx` itself stays the file's
         var *md? = unwrap!(self.sc->tu)->cxx_module
         if md == &null {
             var b = self.sc->diag->report(
