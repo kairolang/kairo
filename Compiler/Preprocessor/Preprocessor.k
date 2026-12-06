@@ -40,6 +40,7 @@ import Config::Invocation::CompilerInvocation
 import Config::Preprocessor::PreprocessorOptions
 import Diagnostic::Engine::DiagEngine
 import Diagnostic::Registry::DiagID
+import Interop::Clang::ClangBackend::ClangBackend
 import Interop::Clang::HeaderSetCache::HeaderSetCache
 import Lexer::Lexer::Lexer
 import Location::SourceManager::SourceManager
@@ -129,7 +130,10 @@ pub class PreProcessor {
     priv var _gscope:   *GlobalDisambigTable ///< owns per-fid ASTContext/TU
     priv var _inv:      *CompilerInvocation
     priv var _headers:  *HeaderSetCache?         = null ///< borrowed from CompilerInstance; handed to every walker.
-    priv var _opts:     PreprocessorOptions
+    /// The headers' backend, kept when drop_headers() drops them: a walker
+    /// reads the target's predefined macros off it (PPWalker::set_backend).
+    priv var _backend: *ClangBackend?      = null
+    priv var _opts:    PreprocessorOptions
     /// Fid sets/maps here are keyed `fid as u64`: a u32 key would reserve
     /// u32(-1)/(-2) as DenseMap's empty/tombstone keys. None is iterated
     /// where the order shows (_prelexed only to free it).
@@ -173,7 +177,11 @@ pub class PreProcessor {
                         inv:        *CompilerInvocation,
                         const opts: PreprocessorOptions = PreprocessorOptions(),
                         headers:    *HeaderSetCache? = null) {
-        self._headers  = headers
+        self._headers = headers
+        if headers != &null {
+            self._backend = unwrap!(headers)->backend()
+        }
+
         self._sym      = @create PreprocessorSymbolTable()
         self._macros   = @create MacroTable()
         self._sm       = sm
@@ -554,6 +562,8 @@ pub class PreProcessor {
             @destroy walker
         }
 
+        walker->set_backend(self._backend)
+
         if self._prelude_fid != u32::MAX && !self._prelude_files.contains(fid as u64) {
             walker->set_prelude_scope(self._prelude_scope)
         }
@@ -709,6 +719,7 @@ pub class PreProcessor {
                     self._headers,
                 )
 
+                walker->set_backend(self._backend)
                 walker->set_replay(toks)
                 walker->collect_macros()
                 @destroy walker

@@ -421,7 +421,45 @@ pub class DepScanner {
         return 0
     }
 
-    priv fn _skip_ffi_stream(self, src: *TokenSource) {
+    /// Whether `fid` writes an `ffi "lang" import` anywhere, a branch the
+    /// walk drops included. A lex of its own: the walk asks before it has
+    /// read the rest of the file, and a header imported below a `defined!`
+    /// still answers it. True when the file cannot be read, which leaves
+    /// that `defined!` undecided.
+    pub static fn has_ffi_import(tcm: *TokenCacheManager, fid: u32) -> bool {
+        var stream = tcm->open_scan_stream(fid)
+        if stream.lexer == &null {
+            return true
+        }
+
+        finally {
+            tcm->close_scan_stream(&stream)
+        }
+
+        var src = TokenSource(unwrap!(stream.lexer))
+        while !src.at_eof() {
+            var k = src.peek(0).kind
+            if k == TokenKind::TkEof {
+                break
+            }
+
+            if k == TokenKind::KwFfi {
+                if DepScanner::_ffi_head(&src) == TokenKind::KwImport {
+                    return true
+                }
+
+                continue
+            }
+
+            src.next()
+        }
+
+        return false
+    }
+
+    /// Consumes `ffi` and its language string; the kind of what they apply
+    /// to is then peek(0).
+    priv static fn _ffi_head(src: *TokenSource) -> TokenKind {
         src->next() // ffi
         if src->peek(0).kind == TokenKind::LitString { // "lang"
             src->next()
@@ -432,7 +470,11 @@ pub class DepScanner {
             }
         }
 
-        var k = src->peek(0).kind
+        return src->peek(0).kind
+    }
+
+    priv fn _skip_ffi_stream(self, src: *TokenSource) {
+        var k = DepScanner::_ffi_head(src)
         if k == TokenKind::KwImport {
             // ffi "lang" import "hdr" ; no fid dep, drop to terminator
             while !src->at_eof() {

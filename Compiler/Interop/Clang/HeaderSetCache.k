@@ -68,6 +68,11 @@ pub class HeaderSetCache {
         self._shared_mode = shared
     }
 
+    /// The backend whose invocation every set parses on.
+    pub fn backend(self) -> *ClangBackend {
+        return self._be
+    }
+
     fn op finally (self) {
         for var it = self._sets.begin(); it != self._sets.end(); ++it {
             if it->second != &null {

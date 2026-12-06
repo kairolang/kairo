@@ -58,6 +58,8 @@ import Diagnostic::Code::DiagCode
 import Diagnostic::Engine::DiagEngine
 import Diagnostic::Registry::DiagID
 import Diagnostic::Severity::DiagSeverity
+import Interop::Clang::BuiltinsSet::BuiltinsSet
+import Interop::Clang::ClangBackend::ClangBackend
 import Interop::Clang::HeaderSet::HeaderSet
 import Interop::Clang::HeaderSetCache::HeaderSetCache
 import Lexer::Immediate::{
@@ -88,6 +90,7 @@ import Parser::Shared::StringOperand::{
     refused_prefix_message,
     refused_suffix_message,
 }
+import Preprocessor::DepScanner::DepScanner
 import Preprocessor::FileImportIndex::FileImportIndex
 import Preprocessor::MacroTable::{
     MacroEntry,
@@ -206,15 +209,31 @@ const BRACE_BLOCK:  u8 = 2
 const BRACE_GROUP:  u8 = 3
 
 /// What the preprocessor knows of an `eval if` condition before Sema folds
-/// it. Only a condition that asks `defined!` is the preprocessor's to
-/// decide: any other is COND_SEMA, and its branches are walked as plain
-/// text. One that asks is COND_OPEN when it also reads anything but
-/// `true`, `false`, `!`, `&&`, `||` and parentheses, or when the name is no
-/// Kairo macro: such a name may still be one of clang's.
+/// it. A condition made of `true`, `false`, `!`, `&&`, `||`, parentheses
+/// and `defined!` is the preprocessor's to decide. One that reads anything
+/// else is COND_SEMA, or COND_OPEN when it also asks `defined!`, and its
+/// branches are walked as plain text. A `defined!` is decided when the name
+/// is a Kairo macro, and in a file with no ffi import by the target's
+/// predefined macros, which is all Sema asks there; else it is COND_OPEN:
+/// one of the file's headers may define the name.
 const COND_FALSE: u8 = 0
 const COND_TRUE:  u8 = 1
 const COND_OPEN:  u8 = 2
 const COND_SEMA:  u8 = 3
+
+/// Why a condition is undecided in the walk, for S109N: it reads more than
+/// the preprocessor folds; a `defined!` that an ffi header may answer; a
+/// `defined!` with no target to answer it (no clang); a `defined!` a
+/// cycle's collecting read leaves to the walk.
+const WHY_SEMA:   u8 = 1
+const WHY_FFI:    u8 = 2
+const WHY_TARGET: u8 = 3
+const WHY_CYCLE:  u8 = 4
+
+/// PPWalker::_ffi_scan: not read yet, no ffi import, one or more.
+const FFI_UNREAD: u8 = 0
+const FFI_NONE:   u8 = 1
+const FFI_SOME:   u8 = 2
 
 /// An `eval if` branch as the walk treats it: BRANCH_LIVE is walked as any
 /// other text; BRANCH_OPEN is walked, and an unknown macro in it is an
@@ -223,6 +242,14 @@ const COND_SEMA:  u8 = 3
 /// to decide (a condition without `defined!`). An unknown macro, an
 /// ambiguous one, a `compile_error!`, `compile_warn!` or `compile_note!` in
 /// an OPEN or SEMA branch is reported only if Sema keeps the branch.
+///
+/// A branch has one BRANCH_* for its text and one for its macros. The text's
+/// is decided only by a `defined!` of a Kairo macro or a -D name: a branch
+/// decided by a literal or by the target's macros keeps its statements for
+/// the parser, Sema and kfmt, and Sema drops them. Its macros' is decided
+/// by every rule _cond_value knows: a `macro` in a branch DEAD for macros
+/// defines nothing, and one in an OPEN or SEMA one is S109E: macros expand
+/// before Sema folds, so it would exist whether the branch is kept or not.
 const BRANCH_LIVE: u8 = 0
 const BRANCH_OPEN: u8 = 1
 const BRANCH_DEAD: u8 = 2
@@ -247,6 +274,30 @@ priv fn branch_of_chain(chain: u8) -> u8 {
     }
 
     return BRANCH_LIVE
+}
+
+/// The BRANCH_* of a branch whose condition is `v` (COND_*), in a chain
+/// that is `chain` so far, and the chain's bits after it into `after`. A
+/// chain already taken makes every later branch dead, whatever its
+/// condition.
+priv fn branch_of_cond(v: u8, chain: u8, @inout after: u8) -> u8 {
+    after = chain
+    if (chain & CHAIN_TAKEN) != 0 || v == COND_FALSE {
+        return BRANCH_DEAD
+    }
+
+    if v == COND_SEMA {
+        after = chain | CHAIN_SEMA
+        return branch_of_chain(after)
+    }
+
+    if v == COND_TRUE {
+        after = chain | CHAIN_TAKEN
+        return branch_of_chain(chain)
+    }
+
+    after = chain | CHAIN_OPEN
+    return BRANCH_OPEN
 }
 
 /// A branch guard is the `#if` expression under which the branch is taken,
@@ -345,17 +396,43 @@ pub class PPWalker {
     /// One entry per BRACE_BRANCH in _braces, innermost last: the branch's
     /// BRANCH_* in the low two bits, its chain's CHAIN_* bits above them.
     priv var _branches: [u8]
+    /// The same for the branch's macros (see BRANCH_LIVE): parallel to
+    /// _branches, and the next branch's, read with _next_branch.
+    priv var _mbranches:    [u8]
+    priv var _next_mbranch: u8   = BRANCH_LIVE
+    priv var _next_mchain:  u8   = 0
+    priv var _mdead_depth:  i32  = 0           ///< branches DEAD for macros the walk is inside.
     /// The next branch's guard and its chain's guard after it, read with
     /// _next_branch (guard_and says what a guard is).
     priv var _next_guard: string = "1"
     priv var _next_prior: string = "0"
     /// Parallel to _branches: each branch's guard, and its chain's guard for
     /// the branch after it (no earlier condition held).
-    priv var _guards:      [string]
-    priv var _priors:      [string]
-    priv var _open_depth:  i32           = 0 ///< BRANCH_OPEN branches the walk is inside.
-    priv var _sema_depth:  i32           = 0 ///< BRANCH_SEMA branches the walk is inside.
-    priv var _skip_dead:   bool          = false ///< the `{` just emitted opened a BRANCH_DEAD branch.
+    priv var _guards: [string]
+    priv var _priors: [string]
+    /// Parallel to _branches: the condition that leaves the branch
+    /// undecided (an earlier one of its chain first), invalid when it is
+    /// decided, and that condition's WHY_*. The next branch's, read with
+    /// _next_branch. S109E's note points here.
+    priv var _conds:     [SourceRange]
+    priv var _whys:      [u8]
+    priv var _next_cond: SourceRange   = SourceRange::invalid()
+    priv var _next_why:  u8            = 0
+    /// _cond_value's verdict on the condition it read, when undecided: the
+    /// operand (a `defined!`) or the whole condition, and its WHY_*.
+    priv var _cu_at:  SourceRange = SourceRange::invalid()
+    priv var _cu_why: u8          = 0
+    /// _cond_value reads with every rule (the macros' verdict) rather than
+    /// only Kairo macros and -D names (the text's).
+    priv var _cu_full: bool = true
+    /// The target's clang, for its predefined macros (_target_macro). Null
+    /// in tooling runs with no clang: a `defined!` of a name that is no
+    /// Kairo macro then stays undecided.
+    priv var _backend:     *ClangBackend? = null
+    priv var _ffi_scan:    u8             = FFI_UNREAD ///< _file_imports_ffi's answer, once read.
+    priv var _open_depth:  i32            = 0 ///< BRANCH_OPEN branches the walk is inside.
+    priv var _sema_depth:  i32            = 0 ///< BRANCH_SEMA branches the walk is inside.
+    priv var _skip_dead:   bool           = false ///< the `{` just emitted opened a BRANCH_DEAD branch.
     priv var _block_owned: [*MacroEntry] ///< every block macro of the walk; freed with it.
 
     /// ffi headers this file imports, spelled as HeaderSet::unquote does,
@@ -491,6 +568,12 @@ pub class PPWalker {
         )
 
         self._sink = self._out
+    }
+
+    /// The backend whose target answers `defined!` of a name that is no
+    /// Kairo macro, in a file with no ffi import. Set before the read.
+    fn set_backend(self, be: *ClangBackend?) {
+        self._backend = be
     }
 
     /// the prelude for macros: the file behaves as though it wrote
@@ -731,10 +814,11 @@ pub class PPWalker {
         self._macros_known = true
     }
 
-    /// A macro definition collect_macros() already registered: its tokens,
-    /// consumed exactly as _handle_macro_def consumes them, and nothing else:
-    /// no second MacroDecl, no duplicate-definition error, no diagnostic
-    /// the first read already gave.
+    /// A macro definition collect_macros() already registered, or one in a
+    /// branch dead for macros: its tokens, consumed exactly as
+    /// _handle_macro_def consumes them, and nothing else: no second
+    /// MacroDecl, no duplicate-definition error, no diagnostic the first
+    /// read already gave.
     priv fn _skip_macro_def(self) {
         var kw = self._src->next() // `macro`
         if self._src->peek(0).kind == TokenKind::OpAt {
@@ -752,6 +836,12 @@ pub class PPWalker {
         var builtin = self._is_builtin_name(
             TokenText::spelling(hdr.name, self._tcm),
         )
+
+        // collect registered it unchecked: its read may see a branch
+        // undecided that this walk decides.
+        if !builtin {
+            self._check_undecided_def(hdr.name)
+        }
 
         if self._src->peek(0).kind != TokenKind::OpLBrace {
             if builtin {
@@ -1087,8 +1177,18 @@ pub class PPWalker {
             } else if self._branch_next {
                 kind = BRACE_BRANCH
                 self._branches.push(self._next_branch | (self._next_chain << 2))
+                self._mbranches.push(
+                    self._next_mbranch | (self._next_mchain << 2),
+                )
+
+                if self._next_mbranch == BRANCH_DEAD {
+                    self._mdead_depth += 1
+                }
+
                 self._guards.push(self._next_guard.copy())
                 self._priors.push(self._next_prior.copy())
+                self._conds.push(self._next_cond)
+                self._whys.push(self._next_why)
 
                 if self._next_branch == BRANCH_OPEN {
                     self._open_depth += 1
@@ -1101,12 +1201,16 @@ pub class PPWalker {
                 self._skip_dead = self._next_branch == BRANCH_DEAD
             }
 
-            self._branch_next = false
-            self._group_next  = false
-            self._next_branch = BRANCH_LIVE
-            self._next_chain  = 0
-            self._next_guard  = "1"
-            self._next_prior  = "0"
+            self._branch_next  = false
+            self._group_next   = false
+            self._next_branch  = BRANCH_LIVE
+            self._next_chain   = 0
+            self._next_mbranch = BRANCH_LIVE
+            self._next_mchain  = 0
+            self._next_guard   = "1"
+            self._next_prior   = "0"
+            self._next_cond    = SourceRange::invalid()
+            self._next_why     = 0
             self._braces.push(kind)
         }
 
@@ -1127,11 +1231,30 @@ pub class PPWalker {
                     self._branches.pop()
                 }
 
+                var minfo: u8 = 0
+                if !self._mbranches.is_empty() {
+                    minfo = self._mbranches[self._mbranches.size() - 1]
+                    self._mbranches.pop()
+                }
+
+                if (minfo & 3) == BRANCH_DEAD {
+                    self._mdead_depth -= 1
+                }
+
                 var prior: string = "0"
                 if !self._priors.is_empty() {
                     prior = self._priors[self._priors.size() - 1].copy()
                     self._priors.pop()
                     self._guards.pop()
+                }
+
+                var cond    = SourceRange::invalid()
+                var why: u8 = 0
+                if !self._conds.is_empty() {
+                    cond = self._conds[self._conds.size() - 1]
+                    why  = self._whys[self._whys.size() - 1]
+                    self._conds.pop()
+                    self._whys.pop()
                 }
 
                 if (info & 3) == BRANCH_OPEN {
@@ -1146,7 +1269,14 @@ pub class PPWalker {
                 }
 
                 if self._src->peek(at).kind == TokenKind::KwElse {
-                    self._else_branch(at, info >> 2, prior)
+                    self._else_branch(
+                        at,
+                        info >> 2,
+                        minfo >> 2,
+                        prior,
+                        cond,
+                        why,
+                    )
                 }
             }
 
@@ -1160,11 +1290,19 @@ pub class PPWalker {
     }
 
     /// The `else` at peek(`at`), after a branch whose chain is `chain`.
-    /// Once a condition of the chain is known true the rest of it is dead
-    /// text, conditions included, and is dropped here; Sema then sees the
-    /// chain end at the branch before. `prior` is the chain's guard for the
-    /// branch after the one that closed.
-    priv fn _else_branch(self, at: usize, chain: u8, const prior: string) {
+    /// Once a condition of the chain is known true for its text the rest of
+    /// it is dead text, conditions included, and is dropped here; Sema then
+    /// sees the chain end at the branch before. `mchain` is the chain as its
+    /// macros see it. `prior` is the chain's guard for the branch after the
+    /// one that closed, `cond` and `why` the condition that left the chain
+    /// undecided so far (invalid when none did).
+    priv fn _else_branch(self,
+                         at:          usize,
+                         chain:       u8,
+                         mchain:      u8,
+                         const prior: string,
+                         cond:        SourceRange,
+                         why:         u8) {
         if (chain & CHAIN_TAKEN) != 0 {
             self._drop_else_chain()
             return
@@ -1172,44 +1310,56 @@ pub class PPWalker {
 
         self._branch_next = true
         if self._src->peek(at + 1).kind == TokenKind::KwIf {
-            self._note_cond(at + 2, chain, prior)
+            self._note_cond(at + 2, chain, mchain, prior, cond, why)
             return
         }
 
-        self._next_chain  = chain
-        self._next_branch = branch_of_chain(chain)
-        self._next_guard  = prior.copy()
-        self._next_prior  = "0"
+        // a plain `else` holds when no earlier condition did: true
+        self._next_branch = branch_of_cond(COND_TRUE, chain, &self._next_chain)
+        self._next_mbranch = branch_of_cond(
+            COND_TRUE,
+            mchain,
+            &self._next_mchain,
+        )
+
+        self._next_guard = prior.copy()
+        self._next_prior = "0"
+        self._next_cond  = cond
+        self._next_why   = why
     }
 
-    /// The condition at peek(`at`) of a chain that is `chain` so far, and
-    /// whose guard is `prior` there: what its branch is, into _next_branch
-    /// and _next_chain, and its guards into _next_guard and _next_prior.
-    priv fn _note_cond(self, at: usize, chain: u8, const prior: string) {
+    /// The condition at peek(`at`) of a chain that is `chain` so far for
+    /// its text and `mchain` for its macros, and whose guard is `prior`
+    /// there: what its branch is, into _next_branch and _next_chain and
+    /// _next_mbranch and _next_mchain, and its guards into _next_guard and
+    /// _next_prior. `cond` and `why` are the chain's undecided condition so
+    /// far (invalid when none), which names the branch's into _next_cond and
+    /// _next_why before this condition's own does.
+    priv fn _note_cond(self,
+                       at:          usize,
+                       chain:       u8,
+                       mchain:      u8,
+                       const prior: string,
+                       cond:        SourceRange,
+                       why:         u8) {
+        // text first: the macros' read leaves _cu_at and _cu_why for S109E.
+        // The guards are the text's, so an ffi import is included under the
+        // same `#if` whether or not a literal decides its branch.
         var text: string = ""
-        var v            = self._cond_value(at, &text)
+        var tv           = self._cond_value(at, &text, false)
+        var full: string = ""
+        var v            = self._cond_value(at, &full, true)
         self._next_guard = guard_and(prior, text)
         self._next_prior = guard_and(prior, guard_not(text))
-        self._next_chain = chain
-        if v == COND_SEMA {
-            self._next_chain  = chain | CHAIN_SEMA
-            self._next_branch = branch_of_chain(chain | CHAIN_SEMA)
-            return
+        self._next_cond  = cond
+        self._next_why   = why
+        if !cond.is_valid() && (v == COND_OPEN || v == COND_SEMA) {
+            self._next_cond = self._cu_at
+            self._next_why  = self._cu_why
         }
 
-        if v == COND_FALSE {
-            self._next_branch = BRANCH_DEAD
-            return
-        }
-
-        if v == COND_TRUE {
-            self._next_chain  = chain | CHAIN_TAKEN
-            self._next_branch = branch_of_chain(chain)
-            return
-        }
-
-        self._next_chain  = chain | CHAIN_OPEN
-        self._next_branch = BRANCH_OPEN
+        self._next_branch  = branch_of_cond(tv, chain, &self._next_chain)
+        self._next_mbranch = branch_of_cond(v, mchain, &self._next_mchain)
     }
 
     /// COND_* of the condition whose first token is peek(`at`): the
@@ -1217,21 +1367,27 @@ pub class PPWalker {
     /// and not consumed. They are expanded and emitted as any other text
     /// afterwards, so Sema folds the same condition to the same value.
     /// `text` gets the condition's `#if` form (guard_and says what that
-    /// is), "" when it has none.
-    priv fn _cond_value(self, at: usize, @inout text: string) -> u8 {
-        text = ""
+    /// is), "" when it has none. An undecided condition leaves _cu_at and
+    /// _cu_why saying why. With `full` false only a condition that asks
+    /// `defined!` of Kairo macros and -D names is decided: the branch's
+    /// text (see BRANCH_LIVE).
+    priv fn _cond_value(self, at: usize, @inout text: string, full: bool) -> u8 {
+        text          = ""
+        self._cu_at   = SourceRange::invalid()
+        self._cu_why  = 0
+        self._cu_full = full
         var toks: [Token]
         var paren         = 0
         var n             = at
         var asks          = false
         while true {
             if self._src->peek_leaves_frame(n) || toks.size() > 256 {
-                return if (asks) => (COND_OPEN) else => COND_SEMA
+                return self._cond_unread(&toks, at, asks)
             }
 
             var t = self._src->peek(n)
             if t.kind == TokenKind::TkEof {
-                return if (asks) => (COND_OPEN) else => COND_SEMA
+                return self._cond_unread(&toks, at, asks)
             }
 
             if t.kind == TokenKind::LitIdentifier
@@ -1257,18 +1413,34 @@ pub class PPWalker {
             n += 1
         }
 
-        if !asks {
-            return COND_SEMA
+        // Without `defined!` only literals and `!`, `&&`, `||` decide
+        // here, and only for macros; whatever else is read leaves the
+        // condition to Sema.
+        if !asks && !full {
+            return self._cond_unread(&toks, at, asks)
         }
 
         var pos: usize = 0
         var v          = self._cond_or(&toks, &pos, &text)
         if pos != toks.size() {
             text = ""
-            return COND_OPEN
+            return self._cond_unread(&toks, at, asks)
         }
 
         return v
+    }
+
+    /// A condition the preprocessor does not fold (`toks`, starting at
+    /// peek(`at`)): COND_OPEN when it asks `defined!`, else COND_SEMA,
+    /// with the whole condition as the reason.
+    priv fn _cond_unread(self, toks: *[Token], at: usize, asks: bool) -> u8 {
+        self._cu_why = WHY_SEMA
+        self._cu_at  = self._src->peek(at).range
+        if !toks->is_empty() {
+            self._cu_at = (*toks)[0].range | (*toks)[toks->size() - 1].range
+        }
+
+        return if (asks) => (COND_OPEN) else => COND_SEMA
     }
 
     priv fn _cond_or(self, toks: *[Token], @inout pos: usize, @inout text: string) -> u8 {
@@ -1363,6 +1535,7 @@ pub class PPWalker {
             && (*toks)[pos + 3].kind == TokenKind::LitIdentifier
             && (*toks)[pos + 4].kind == TokenKind::OpRParen {
             var name  = (*toks)[pos + 3]
+            var whole = t.range | (*toks)[pos + 4].range
             var probe = Self::InvocationInfo()
             probe.name = name
             probe.name_sym = self._sym->intern(
@@ -1377,6 +1550,30 @@ pub class PPWalker {
                 return COND_TRUE
             }
 
+            var why: u8 = WHY_TARGET
+            var v:   u8 = COND_OPEN
+            if self._cu_full {
+                v = self._target_macro(
+                    TokenText::spelling(name, self._tcm),
+                    &why,
+                )
+            }
+
+            if v == COND_TRUE {
+                text.push_str("1")
+                return COND_TRUE
+            }
+
+            if v == COND_FALSE {
+                text.push_str("0")
+                return COND_FALSE
+            }
+
+            if !self._cu_at.is_valid() {
+                self._cu_at  = whole
+                self._cu_why = why
+            }
+
             text.push_str("defined(")
             text.push_str(TokenText::spelling(name, self._tcm))
             text.push_str(")")
@@ -1387,10 +1584,62 @@ pub class PPWalker {
         return COND_OPEN
     }
 
+    /// `defined!(name)` for a name that is no Kairo macro: clang's answer,
+    /// read before the walk goes on. In a file with no ffi import Sema asks
+    /// only the target's predefined macros (EvalIfFolding::_macro), so the
+    /// same set decides it here. Otherwise COND_OPEN, with `why`: a header
+    /// may define the name, or no clang is there to ask. A collecting read
+    /// never answers false: a cycle-mate collected later may define the
+    /// name, and the walk would then keep a branch collect dropped.
+    priv fn _target_macro(self, const name: string, @inout why: u8) -> u8 {
+        if self._file_imports_ffi() {
+            why = WHY_FFI
+            return COND_OPEN
+        }
+
+        why = WHY_TARGET
+        if self._backend == &null {
+            return COND_OPEN
+        }
+
+        // Started on the pool before the walk; a walk that gets here first
+        // starts it itself (locked, idempotent).
+        var *be = unwrap!(self._backend)
+        be->startup()
+        var o: unsafe *BuiltinsSet = be->oracle()
+        if o == &null {
+            return COND_OPEN
+        }
+
+        if o->predefined(name) {
+            return COND_TRUE
+        }
+
+        if self._phase != WalkPhase::Walking {
+            why = WHY_CYCLE
+            return COND_OPEN
+        }
+
+        return COND_FALSE
+    }
+
+    /// Whether this file writes an ffi import anywhere: a header below the
+    /// condition still answers its `defined!`. Read once, on first use.
+    priv fn _file_imports_ffi(self) -> bool {
+        if self._ffi_scan == FFI_UNREAD {
+            self._ffi_scan = FFI_NONE
+            if DepScanner::has_ffi_import(self._tcm, self._fid) {
+                self._ffi_scan = FFI_SOME
+            }
+        }
+
+        return self._ffi_scan == FFI_SOME
+    }
+
     /// The text of a dead branch, from after its `{` to before its `}`:
     /// consumed and not emitted, so nothing in it is expanded, imported or
-    /// defined. A `macro` there defines nothing, which is what lets a
-    /// fallback sit under `eval if !defined!(NAME)` beside a -D NAME.
+    /// defined. A branch dead for its macros only is walked instead, and
+    /// _handle_macro_def drops its `macro`s.
     priv fn _skip_branch_body(self) {
         var depth = 0
         while !self._src->at_eof() {
@@ -1486,7 +1735,7 @@ pub class PPWalker {
     priv fn _note_eval_if(self, k: TokenKind) {
         if k == TokenKind::KwEval && self._src->peek(1).kind == TokenKind::KwIf {
             self._branch_next = true
-            self._note_cond(2, 0, "1")
+            self._note_cond(2, 0, 0, "1", SourceRange::invalid(), 0)
             return
         }
 
@@ -2076,6 +2325,13 @@ pub class PPWalker {
     priv fn _handle_macro_def(self, vis: VisibilityKind, vis_kw: SourceRange) {
         var _t = TimeRegion("MacroDef")
 
+        // a branch decided false defines nothing; its other text is still
+        // walked when only a literal or the target decided it
+        if self._mdead_depth > 0 {
+            self._skip_macro_def()
+            return
+        }
+
         var kw = self._src->next() // `macro`
 
         // proc macro `macro @name` copy through, not ours
@@ -2125,6 +2381,7 @@ pub class PPWalker {
             return
         }
 
+        self._check_undecided_def(hdr.name)
         if self._src->peek(0).kind != TokenKind::OpLBrace {
             self._diag->report(
                 DiagCode(DiagID::S038E),
@@ -2300,6 +2557,62 @@ pub class PPWalker {
         }
 
         // NOTHING emitted.
+    }
+
+    /// S109E for a `macro` named `name` when an `eval if` branch that its
+    /// scope outlives is undecided here: macros expand before Sema folds that
+    /// condition, so the macro would exist whether or not the branch is
+    /// kept. A branch inside the block that owns the macro takes it along
+    /// when dropped, so only the branches from that block outward count.
+    /// The walk's verdict alone: a cycle's collecting read may see a branch
+    /// undecided that its walk decides.
+    priv fn _check_undecided_def(self, name: Token) {
+        // under a branch dead for macros it defines nothing either way
+        if self._phase != WalkPhase::Walking || self._quiet || self._mdead_depth > 0 {
+            return
+        }
+
+        // _mbranches has one entry per BRACE_BRANCH of _braces, in order;
+        // those below the owning block enclose the block, not the macro.
+        var owner        = self._block_depth() as usize
+        var first: usize = 0
+        for var i: usize = 0; i < owner && i < self._braces.size(); ++i {
+            if self._braces[i] == BRACE_BRANCH {
+                first += 1
+            }
+        }
+
+        for var i: usize = first; i < self._mbranches.size(); ++i {
+            var b = self._mbranches[i] & 3
+            if b != BRANCH_OPEN && b != BRANCH_SEMA {
+                continue
+            }
+
+            var nm = TokenText::spelling(name, self._tcm)
+            var d = self._diag->report(
+                DiagCode(DiagID::S109E),
+                name.range.start,
+                f"macro '{nm}!' is defined in an 'eval if' branch that is decided only after macros are expanded",
+            )
+
+            d.first(name.range, "defined whether or not the branch is kept")
+            if i < self._conds.size() && self._conds[i].is_valid() {
+                var why = self._whys[i]
+                var msg = "the preprocessor decides only `true`, `false`, `!`, `&&`, `||` and `defined!`: the rest of this condition is folded after macros are expanded"
+                if why == WHY_FFI {
+                    msg = "no Kairo macro has this name, and a header this file imports with ffi may define it: the condition is decided after macros are expanded"
+                } else if why == WHY_TARGET || why == WHY_CYCLE {
+                    msg = "no Kairo macro has this name, and the target's predefined macros are not known here: the condition is decided after macros are expanded"
+                }
+
+                d.note(DiagCode(DiagID::S109N), self._conds[i].start, msg)->child_first(
+                    self._conds[i],
+                )
+            }
+
+            d.emit()
+            return
+        }
     }
 
     //  Invocation detection + expansion

@@ -22,8 +22,9 @@ eval if !defined!(ON) {
     macro LATE! { 300 }
 }
 
-// Without -D SIZE the name may be one of clang's: the branch is undecided
-// and walked, so SIZE! is 64. With -D SIZE=128 the branch is dead.
+// Without -D SIZE, in a file with no ffi import, SIZE is defined only if
+// the target predefines it: the branch is taken, so SIZE! is 64. With
+// -D SIZE=128 the branch is dead.
 eval if !defined!(SIZE) {
     macro SIZE! { 64 }
 }

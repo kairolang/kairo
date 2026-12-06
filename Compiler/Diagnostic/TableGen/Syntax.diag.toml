@@ -2528,3 +2528,48 @@ group = "syntax"
     write `...`, before the name where the pack is declared and after it where it is expanded;
     the fix-it does this.
     """
+
+[S109]
+brief = "macro defined in an 'eval if' branch decided after expansion"
+group = "preprocessor"
+
+    [S109.E]
+    explain = """
+    # a macro in an 'eval if' branch that is decided after expansion
+
+    macros are expanded before an `eval if` condition is folded. a `macro` in a branch whose
+    condition is not decided by then would exist whether the branch is kept or not, so it is an
+    error. a condition is decided before expansion when it is made of `true`, `false`, `!`, `&&`,
+    `||`, parentheses and `defined!`, and each `defined!` names a Kairo macro, a `-D` name, or,
+    in a file with no `ffi` import, any other name: that one is defined when it is a predefined
+    macro of the target and undefined otherwise. in a file with an `ffi` import, `defined!` of a
+    name that is no Kairo macro is decided after the headers are read, since a header may define
+    it. a condition that reads an `eval` constant, a comparison or a type fact is folded later.
+
+    ```kairo
+    eval if !defined!(SIZE) {       // decided: SIZE is a -D name, or undefined
+        macro SIZE! { 64 }          // ok: a fallback for -D SIZE=<n>
+    }
+
+    eval if sizeof usize == 8 {     // folded after expansion
+        macro WORD! { 8 }           // error
+    }
+    ```
+
+    a macro defined in a block that lies inside the branch, such as the body of a function the
+    branch declares, is not affected: the block goes with the branch.
+
+    ## how to fix
+
+    test the condition with `defined!` and literals only, or define the macro outside the branch
+    and select its value with an `eval` constant in the branch.
+    """
+
+    [S109.N]
+    explain = """
+    # why the condition is decided after expansion
+
+    the note points at the condition, or the part of it, that the preprocessor cannot decide: an
+    operand other than `true`, `false`, `!`, `&&`, `||`, parentheses and `defined!`, or a
+    `defined!` of a name that is no Kairo macro in a file that imports a header with `ffi`.
+    """

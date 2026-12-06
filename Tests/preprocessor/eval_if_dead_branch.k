@@ -1,14 +1,11 @@
 // A dead branch of an `eval if` whose condition asks `defined!` is dead
 // text: no macro in it is expanded and no `compile_error!` fires. The
 // preprocessor decides such a condition when the rest of it is `true`,
-// `false`, `!`, `&&`, `||` and parentheses and each name is a Kairo macro
-// or a `-D` name. Once a condition of an else-if chain is known true, the
-// rest of the chain goes, conditions included. A macro a dead branch
-// defines is not defined.
-//
-// A name that is no Kairo macro may be one of clang's, so its branch is
-// decided by Sema: a macro nobody defined is an error there only if the
-// branch is kept (the SIZE! below, without -D SIZE).
+// `false`, `!`, `&&`, `||` and parentheses. In this file, which has no ffi
+// import, every name is decided: a Kairo macro or a `-D` name is defined,
+// and any other name is defined only when the target predefines it. Once a
+// condition of an else-if chain is known true, the rest of the chain goes,
+// conditions included. A macro a dead branch defines is not defined.
 
 import std::io::println
 
@@ -30,7 +27,7 @@ eval if !defined!(ON) || false {
     eval B: i32 = 2
 }
 
-// File scope, left to Sema: SIZE is a -D name or nothing.
+// File scope, decided: SIZE is a -D name or nothing.
 eval if defined!(SIZE) {
     priv eval N: usize = SIZE!
 } else {
@@ -45,7 +42,7 @@ class Box {
         fn decided(self) -> i32 { return 3 }
     }
 
-    // Class body, left to Sema: the name is no macro of anyone's.
+    // Class body, decided: the name is no macro of anyone's.
     eval if defined!(__KAIRO_TEST_NO_SUCH_MACRO__) {
         fn open(self) -> i32 { return __KAIRO_TEST_NO_SUCH_MACRO__! }
     }
@@ -66,7 +63,7 @@ fn body() -> i32 {
 }
 
 fn open_body() -> i32 {
-    // Function body, left to Sema.
+    // Function body, decided.
     eval if defined!(__KAIRO_TEST_NO_SUCH_MACRO__) && defined!(ON) {
         return dead_g!(1)
     }
@@ -85,7 +82,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only -D SIZE=128 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: {{error|warning}}
 
-// The dead text is not in the preprocessor's output; an undecided branch is.
+// The dead text is not in the preprocessor's output.
 // RUN: %kairo %s --dump-preprocessed | %FileCheck %s --check-prefix=PP
 // PP-NOT: dead_
 // PP: eval if true {

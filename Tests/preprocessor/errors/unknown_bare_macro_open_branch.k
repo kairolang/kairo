@@ -3,7 +3,7 @@
 // it discards it, in source order with the branch's other deferred
 // diagnostics.
 
-eval if defined!(__KAIRO_TEST_NO_SUCH_MACRO__) {
+eval if defined!(__KAIRO_TEST_NO_SUCH_MACRO__) || 1 == 2 {
     eval A: i32 = discarded_a!
 } else {
     eval A: i32 = kept_a!

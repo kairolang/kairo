@@ -17,7 +17,7 @@ eval if 1 == 2 { compile_error!("literal") }
 eval WIDE: bool = false
 eval if WIDE { compile_warn!("eval constant") }
 
-eval if defined!(__KAIRO_TEST_NO_SUCH_MACRO__) { compile_error!("open") }
+eval if defined!(__KAIRO_TEST_NO_SUCH_MACRO__) || 1 == 2 { compile_error!("open") }
 
 eval if sizeof Q == 16 {
     eval QS: i32 = 24
