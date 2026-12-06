@@ -52,7 +52,26 @@ extend Speller {
     /// `operator+`, `operator[]`, `operator<=>`; `op as` -> `operator T`;
     /// `op finally` -> `~Owner`; operators C++ cannot spell -> LowerTargets.
     /// l/r on ++/-- is fixity, not part of the name (see op_is_postfix).
+    /// An unsafe operator is a named member (DeclFacts::
+    /// decl_unsafe_named_apart): `operator+` takes no prefix, so its name
+    /// starts from the extension mnemonic.
     fn operator_name(self, f: *Declarations::FunctionDecl) -> string {
+        var nm = self._operator_name(f)
+        if !DeclFacts::decl_unsafe_named_apart(f) {
+            return nm
+        }
+
+        if nm.starts_with("operator") {
+            nm = LowerTargets::ext_op(self._ext_op_key(f))
+            if nm.size() == 0 { // member-only operators (`()`, `[]`): no row
+                nm = LowerTargets::ext_op_prefix() + f"k{OperatorFacts::single_kind(f) as u32}"
+            }
+        }
+
+        return LowerTargets::unsafe_overload(nm)
+    }
+
+    priv fn _operator_name(self, f: *Declarations::FunctionDecl) -> string {
         var sym = self._op_symbol(f)
         var k   = OperatorFacts::single_kind(f)
         if k == TokenKind::KwFinally {
@@ -105,12 +124,7 @@ extend Speller {
         // The member-only set never gets here from an extension;
         // OperatorSignatureCheck rejects it.
         if DeclFacts::decl_extension_of(f) != &null {
-            var key = sym.copy()
-            if k == TokenKind::OpPlusPlus || k == TokenKind::OpMinusMinus {
-                key = (if (Speller::op_is_postfix(f)) => ("r") else => "l") + sym
-            }
-
-            var m = LowerTargets::ext_op(key)
+            var m = LowerTargets::ext_op(self._ext_op_key(f))
             if m.size() == 0 {
                 self._ice(
                     f->range,
@@ -161,12 +175,7 @@ extend Speller {
             return LowerTargets::witness_conversion(Speller::cxx_segment(rt))
         }
 
-        var key = sym.copy()
-        if k == TokenKind::OpPlusPlus || k == TokenKind::OpMinusMinus {
-            key = (if (Speller::op_is_postfix(f)) => ("r") else => "l") + sym
-        }
-
-        var m = LowerTargets::ext_op(key)
+        var m = LowerTargets::ext_op(self._ext_op_key(f))
         if m.size() == 0 {
             self._ice(
                 f->range,
@@ -177,12 +186,24 @@ extend Speller {
         return m
     }
 
+    /// ext_op's key for `f`: its C++ symbol, with `l`/`r` on `++`/`--`.
+    priv fn _ext_op_key(self, f: *Declarations::FunctionDecl) -> string {
+        var sym = self._op_symbol(f)
+        var k   = OperatorFacts::single_kind(f)
+        if k == TokenKind::OpPlusPlus || k == TokenKind::OpMinusMinus {
+            return (if (Speller::op_is_postfix(f)) => ("r") else => "l") + sym
+        }
+
+        return sym
+    }
+
     /// The namespace-scope `operator<sym>` an extension operator is forwarded
     /// from, or "" when it has none: the operators named by LowerTargets
-    /// (`in`, `^^`, ...) are not C++ operators, and are only static members.
+    /// (`in`, `^^`, ...) are not C++ operators, and are only static members;
+    /// an unsafe one is never reached by operator syntax.
     fn ext_forwarder_name(self, f: *Declarations::FunctionDecl) -> string {
         var sym = self._op_symbol(f)
-        if Speller::named_operator(f).size() > 0 {
+        if Speller::named_operator(f).size() > 0 || DeclFacts::decl_unsafe_named_apart(f) {
             return ""
         }
 

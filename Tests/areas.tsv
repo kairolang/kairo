@@ -3437,8 +3437,11 @@ sema/check/unsafe_call_chain_receiver.k	expr.overloads	ptr.kinds,expr.calls
 sema/check/unsafe_call_needs_prefix.k	expr.overloads	ptr.kinds,expr.calls
 sema/check/unsafe_call_prefixed.k	expr.overloads	ptr.kinds,expr.calls
 sema/check/unsafe_cast.k	conv.casts	ptr.kinds,conv.primitive
+sema/check/unsafe_operator_calls.k	ops.overloading	expr.overloads,ptr.kinds
+sema/check/unsafe_operator_pair_run.k	ops.overloading	expr.overloads,ptr.kinds
 sema/check/unsafe_overload_ffi_export.k	resolve.redecl	ffi.declarations,expr.overloads
 sema/check/unsafe_overload_same_params.k	expr.overloads	resolve.redecl,class.virtual
+sema/check/unsafe_overload_where_guard.k	expr.overloads	where,resolve.redecl
 sema/check/variadic_enum_errors.k	packs	enum.adt,match.patterns
 sema/check/virtual_dtor.k	class.virtual	life.destruction,life.special-members
 sema/check/virtual_interface_call_forms.k	sema.unsupported	iface.witnesses,class.virtual

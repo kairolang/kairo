@@ -1818,14 +1818,24 @@ pub fn decl_is_ctor_of(f:        *Declarations::FunctionDecl?,
 /// parameters alone, so an unsafe function sharing a name with a safe one
 /// it could rank against would take calls Sema bound across the unsafe
 /// axis. Named apart: an unsafe function with a safe namesake
-/// (decl_safe_namesake_of), and every unsafe virtual, so a base and its
+/// (decl_safe_namesake_of); every unsafe virtual, so a base and its
 /// overrides (unsafe on both sides, EffectPropagation::overridden_at)
-/// agree whatever their classes hold. A ctor and an operator keep the one
-/// name C++ gives them, and an `ffi` export the name it exports: a safe
-/// namesake beside one of those is RedeclMerge's error.
+/// agree whatever their classes hold; and every unsafe operator, which
+/// operator syntax never calls (only `unsafe x.op+(y)` does), so the
+/// backend's own operator lookup must never find it. A ctor keeps the one
+/// name C++ gives it, an `ffi` export the name it exports (a safe namesake
+/// beside one is RedeclMerge's error), and so do the operators C++ calls
+/// implicitly: `op as`, `op finally` and a split subscript's forms.
 pub fn decl_unsafe_named_apart(f: *Declarations::FunctionDecl?) -> bool {
     if f == &null || f->has_ffi_linkage() || !_may_name_apart(f) {
         return false
+    }
+
+    if f->is_operator {
+        var k = OperatorFacts::single_kind(f)
+        return k != TokenKind::KwAs
+            && k != TokenKind::KwFinally
+            && !OperatorFacts::in_split_subscript(f)
     }
 
     if f->abi == Declarations::AbiKind::Virtual
@@ -1837,13 +1847,13 @@ pub fn decl_unsafe_named_apart(f: *Declarations::FunctionDecl?) -> bool {
     return decl_safe_namesake_of(f) != &null
 }
 
-/// An unsafe Kairo function that is not a ctor or an operator.
+/// An unsafe Kairo function that is not a ctor.
 priv fn _may_name_apart(f: *Declarations::FunctionDecl) -> bool {
-    return f->is_unsafe() && !f->is_operator && !decl_is_imported(f) && !decl_is_ctor(f)
+    return f->is_unsafe() && !decl_is_imported(f) && !decl_is_ctor(f)
 }
 
-/// The first safe function, not an operator, spelled as the unsafe `f`
-/// is, in `f`'s scope or, for a method, in a base of its class (C++ would
+/// The first safe function spelled as the unsafe `f` is (for an
+/// operator: the same operator, fixity included), in `f`'s scope or, for a method, in a base of its class (C++ would
 /// let `f` override or hide it); null when there is none.
 pub fn decl_safe_namesake_of(f: *Declarations::FunctionDecl?) -> *Declarations::FunctionDecl? {
     if f == &null || !_may_name_apart(f) {
@@ -1903,11 +1913,21 @@ pub fn decl_safe_namesake_of(f: *Declarations::FunctionDecl?) -> *Declarations::
     return &null
 }
 
-/// `d` as a safe function, not an operator, spelled as `f` is; else null.
+/// `d` as a safe function spelled as `f` is (an operator: the same
+/// operator, fixity included); else null.
 priv fn _safe_namesake(f: *Declarations::FunctionDecl, d: *Decl?) -> *Declarations::FunctionDecl? {
     var *g? = dyn_cast_if_present<Declarations::FunctionDecl>(d)
-    if g == &null || g == f || g->is_unsafe() || g->is_operator {
+    if g == &null || g == f || g->is_unsafe() || g->is_operator != f->is_operator {
         return &null
+    }
+
+    if f->is_operator {
+        if OperatorFacts::symbol(f) != OperatorFacts::symbol(unwrap!(g))
+            || OperatorFacts::is_postfix(f) != OperatorFacts::is_postfix(unwrap!(g)) {
+            return &null
+        }
+
+        return g
     }
 
     var *fc? = decl_ctx(f)

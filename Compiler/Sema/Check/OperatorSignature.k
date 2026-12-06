@@ -59,6 +59,7 @@ import AST::DeclFacts::{
     decl_bases,
     decl_is_imported,
     decl_pattern,
+    decl_safe_namesake_of,
     derives_comparisons,
 }
 import AST::LangItems::LangAttrs
@@ -133,6 +134,32 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         }
     }
 
+    /// # unsafe operators
+
+    /// Operator syntax never calls an unsafe operator (unsafe.mdx), in any
+    /// scope; only the explicit `unsafe x.op+(y)` does. Said at the
+    /// declaration, where the operator looks usable as one.
+    priv fn _warn_unsafe_operator(self, f: *FunctionDecl) {
+        var sym = OperatorFacts::symbol(f)
+        var b = self.sc->diag->report(
+            DiagID::SC001W,
+            f->range.start,
+            f"an unsafe operator is not called by operator syntax, not even in an unsafe block or 'unsafe (a {sym} b)': call it as 'unsafe a.op{sym}(b)', or 'a.op{sym}(b)' inside an unsafe block",
+        )
+
+        b.first(f->range)
+        var *g? = decl_safe_namesake_of(f)
+        if g != &null {
+            b.note(
+                DiagCode(DiagID::SC001N),
+                unwrap!(g)->range.start,
+                f"operator syntax calls this safe 'op {sym}'",
+            )->child_first(unwrap!(g)->range)
+        }
+
+        b.emit()
+    }
+
     /// # one declaration
 
     fn visit_function_decl(self, f: *FunctionDecl) -> bool {
@@ -160,6 +187,10 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
 
         if decl_is_imported(f) { // C++'s own rules applied already.
             return true
+        }
+
+        if f->is_unsafe() {
+            self._warn_unsafe_operator(f)
         }
 
         var sym = OperatorFacts::symbol(f)      // for the messages; identity is by kind.

@@ -1408,8 +1408,19 @@ pub class OverloadResolution {
     /// in unsafe scope (in_unsafe_scope), and outside it is an error,
     /// reported here, with true returned: the call has no winner. A bare
     /// call in unsafe scope that has both sides is the safe one, warned:
-    /// with two candidates the choice must be written.
+    /// with two candidates the choice must be written. Operator syntax
+    /// (`a + b`, no written call) never takes an unsafe operator, in any
+    /// scope: only the explicit `unsafe a.op+(b)` does (_operator_axis).
     priv fn _unsafe_axis(self, cs: *[Candidate], at: SourceRange, const name: string) -> bool {
+        if self.call_expr == &null {
+            for var i: usize = 0; i < cs->size(); ++i {
+                var *c = &(*cs)[i]
+                if c->viable() && c->f != &null && unwrap!(c->f)->is_operator {
+                    return self._operator_axis(cs, at)
+                }
+            }
+        }
+
         var prefixed = self.call_expr != &null && self.call_expr == self.unsafe_target
         var safe                         = 0 as usize
         var unsafe_n                     = 0 as usize
@@ -1434,11 +1445,17 @@ pub class OverloadResolution {
             return false
         }
 
+        // an explicit `x.op+(y)` names its callee by the operator
+        var label = name.copy()
+        if unwrap!(first_unsafe)->is_operator {
+            label = "op " + OperatorFacts::symbol(unwrap!(first_unsafe))
+        }
+
         if safe == 0 {
             var b = self.sc->diag->report(
                 DiagID::SC001E,
                 at.start,
-                f"'{name}' is declared 'unsafe': the call must be prefixed with 'unsafe'",
+                f"'{label}' is declared 'unsafe': the call must be prefixed with 'unsafe'",
             )
 
             b.first(at)
@@ -1472,7 +1489,7 @@ pub class OverloadResolution {
             var w = self.sc->diag->report(
                 DiagID::SC001W,
                 at.start,
-                f"'{name}' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one",
+                f"'{label}' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one",
             )
 
             w.first(at)
@@ -1488,6 +1505,54 @@ pub class OverloadResolution {
         }
 
         return false
+    }
+
+    /// Operator syntax and unsafe operators: every viable unsafe operator
+    /// is rejected. With no safe one left that is an error naming the
+    /// explicit form, true returned: the operator has no winner.
+    priv fn _operator_axis(self, cs: *[Candidate], at: SourceRange) -> bool {
+        var safe                         = 0 as usize
+        var first_unsafe: *FunctionDecl? = null
+        for var i: usize = 0; i < cs->size(); ++i {
+            var *c = &(*cs)[i]
+            if !c->viable() || c->f == &null {
+                continue
+            }
+
+            if !unwrap!(c->f)->is_unsafe() || !unwrap!(c->f)->is_operator {
+                safe += 1
+                continue
+            }
+
+            if first_unsafe == &null {
+                first_unsafe = c->f
+            }
+
+            c->reject()
+            c->reason = "an unsafe operator; operator syntax never selects it"
+        }
+
+        if first_unsafe == &null || safe > 0 {
+            return false
+        }
+
+        var sym = OperatorFacts::symbol(unwrap!(first_unsafe))
+        var b = self.sc->diag->report(
+            DiagID::SC001E,
+            at.start,
+            f"'op {sym}' is declared 'unsafe': operator syntax never calls it, not even in unsafe scope; call it as 'unsafe x.op{sym}(...)'",
+        )
+
+        b.first(at)
+        for var i: usize = 0; i < cs->size(); ++i {
+            var *c = &(*cs)[i]
+            if c->f != &null && unwrap!(c->f)->is_unsafe() && unwrap!(c->f)->is_operator {
+                b.note(DiagCode(DiagID::SC001N), unwrap!(c->f)->range.start, "declared 'unsafe' here")
+            }
+        }
+
+        b.emit()
+        return true
     }
 
     /// The edit that prefixes the call at `at` with `unsafe`: in front of

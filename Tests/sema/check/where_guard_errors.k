@@ -88,8 +88,8 @@ fn two(x: i32) -> i32 { return 1 }                 // [redecl]
 fn two(x: i32) -> i32 where x > 1 { return 2 }     // [redecl]
 fn two(x: i32) -> i32 { return 3 }                 // [redecl]
 
-// An unsafe overload never joins the group; beside the fallback it is the
-// unsafe-overload rule's today (R039E: unsafe overloads cannot coexist yet).
+// An unsafe overload never joins the group; beside the fallback it is a
+// second entity, reached only through `unsafe ua(x)`.
 fn ua(x: i32) -> i32 where x > 1 { return 2 }      // [redecl]
 fn ua(x: i32) -> i32 { return 3 }                  // [redecl]
 fn ua(x: i32) unsafe -> i32 { return 4 }           // [redecl]
@@ -144,10 +144,6 @@ fn use_closure() -> i32 {                          // [parse]
 //
 // REDECL:     :89:1: error [R029E]: redefinition of 'two'
 // REDECL-NEXT: :87:1: note [R029N]: previous definition of 'two' is here
-// REDECL:     :95:1: error [R039E]: 'ua' redeclared with a different 'unsafe' qualifier; the parameter types are identical, so this is one function
-// REDECL-NEXT: :94:1: note [R039N]: previously declared here
-// REDECL:     :95:1: error [R029E]: redefinition of 'ua'
-// REDECL-NEXT: :94:1: note [R029N]: previous definition of 'ua' is here
 
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=PARSE --implicit-check-not="error [" --implicit-check-not="warning ["
 //
