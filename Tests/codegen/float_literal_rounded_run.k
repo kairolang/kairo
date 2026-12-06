@@ -20,7 +20,6 @@ fn main() -> i32 {
     var e: f32    = 1e-50
     var f: f64    = 1e-400
     var g         = 1e-400
-    var h: f80    = 1e-5000
     var i: f128   = 1e-5000
     var l: f16    = 0x1p-30
     var m         = 1e-10f16
@@ -29,7 +28,7 @@ fn main() -> i32 {
         bad += 1
     }
 
-    if h != 0.0 || i != 0.0 || l != 0.0 || m != 0.0 || E != 0.0 || d() != 0.0 {
+    if i != 0.0 || l != 0.0 || m != 0.0 || E != 0.0 || d() != 0.0 {
         io::println("zero wide")
         bad += 1
     }

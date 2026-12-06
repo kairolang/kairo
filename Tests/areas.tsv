@@ -1474,6 +1474,7 @@ codegen/finally/captures.k	finally	life.finally-call,lower.sequencing,resolve.na
 codegen/finally/exits.k	finally	flow.control,panic.lowering
 codegen/finally/panic.k	finally	panic.lowering,panic.try-catch
 codegen/finally/scope.k	finally	life.destruction,life.finally-call
+codegen/float_literal_rounded_f80_run.k	expr.literals	types.primitives,diag.clang
 codegen/float_literal_rounded_run.k	expr.literals	types.primitives,diag.clang
 codegen/float_methods/cross.k	lib.num	drv.target,cg.options,intrinsics
 codegen/float_methods/half_oracle.k	lib.num	types.primitives,cg.options

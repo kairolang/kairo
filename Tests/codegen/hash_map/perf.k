@@ -50,7 +50,9 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: clang, llvm-objdump, sysroot-x86_64-linux-musl, run-x86_64-linux-musl
 // RUN: rm -rf %t.d
-// RUN: %kairo %s --target=x86_64-linux-musl -O2 -o %t.exe --cache-dir %t.d
+// the measured functions in one section, as the counts below were taken: split per function
+// (the -O2 default) the link folds k_iter into the identical k_entries and pads each body
+// RUN: %kairo %s --target=x86_64-linux-musl -O2 -fno-gc-sections -o %t.exe --cache-dir %t.d
 // RUN: %t.exe; test $? -eq 111
 // RUN: %objdump -d --no-show-raw-insn %t.exe > %t.asm
 // RUN: %FileCheck %s < %t.asm

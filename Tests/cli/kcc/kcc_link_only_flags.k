@@ -8,18 +8,20 @@
 fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: kcc, default-sysroot
+// REQUIRES: kcc, default-sysroot, sysroot-x86_64-linux-musl
 // RUN: rm -rf %t.d && mkdir -p %t.d
 // RUN: echo 'int main(void) { return 3; }' > %t.d/m.c
 
 // No warning for any of them, each planned on its own.
-// RUN: %kcc %t.d/m.c -pie -o %t.d/a -### > %t.d/pie.out 2>&1
-// RUN: %kcc %t.d/m.c -no-pie -o %t.d/a -### > %t.d/nopie.out 2>&1
-// RUN: %kcc %t.d/m.c -static-pie -o %t.d/a -### > %t.d/spie.out 2>&1
-// RUN: %kcc %t.d/m.c -rtlib=libgcc -o %t.d/a -### > %t.d/rtlib.out 2>&1
-// RUN: %kcc %t.d/m.c --rtlib=compiler-rt -unwindlib=libunwind -o %t.d/a -### > %t.d/uw.out 2>&1
-// RUN: %kcc %t.d/m.c -static-libgcc -o %t.d/a -### > %t.d/slg.out 2>&1
-// RUN: %kcc %t.d/m.c -shared-libgcc -o %t.d/a -### > %t.d/shlg.out 2>&1
+// The plans are for one ELF target: a -static-pie link needs rcrt1.o, which not every
+// host's default sysroot carries, and -pie / -no-pie only reach an ELF link.
+// RUN: %kcc --target=x86_64-linux-musl %t.d/m.c -pie -o %t.d/a -### > %t.d/pie.out 2>&1
+// RUN: %kcc --target=x86_64-linux-musl %t.d/m.c -no-pie -o %t.d/a -### > %t.d/nopie.out 2>&1
+// RUN: %kcc --target=x86_64-linux-musl %t.d/m.c -static-pie -o %t.d/a -### > %t.d/spie.out 2>&1
+// RUN: %kcc --target=x86_64-linux-musl %t.d/m.c -rtlib=libgcc -o %t.d/a -### > %t.d/rtlib.out 2>&1
+// RUN: %kcc --target=x86_64-linux-musl %t.d/m.c --rtlib=compiler-rt -unwindlib=libunwind -o %t.d/a -### > %t.d/uw.out 2>&1
+// RUN: %kcc --target=x86_64-linux-musl %t.d/m.c -static-libgcc -o %t.d/a -### > %t.d/slg.out 2>&1
+// RUN: %kcc --target=x86_64-linux-musl %t.d/m.c -shared-libgcc -o %t.d/a -### > %t.d/shlg.out 2>&1
 // RUN: not grep 'argument unused' %t.d/pie.out %t.d/nopie.out %t.d/spie.out %t.d/rtlib.out %t.d/uw.out %t.d/slg.out %t.d/shlg.out
 
 // What each does to the link.

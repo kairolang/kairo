@@ -38,3 +38,5 @@ pub fn load(k: i32) panic(Loud) -> i32 {
 // CHECK-NEXT: dlopen 1
 // CHECK-NEXT: after dlclose site {{.*}}kcc_panic_shared_lib.k:19:16
 // CHECK-EMPTY:
+// the host loads the library with dlopen and links with -ldl and an rpath: POSIX only
+// UNSUPPORTED: host-windows

@@ -41,7 +41,7 @@ fn main() -> i32 {
 
 
 // --- lit wiring ---
-// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="warning [" --implicit-check-not="error ["
+// RUN: { %kairo %s --target=x86_64-linux-gnu --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="warning [" --implicit-check-not="error ["
 // CHECK:      {{.*}}float_literal_round_warn.k:9:15: warning [SC001W]: literal '1e-10' rounds to 0.0 at 'f16': it is too small for 'f16'
 // CHECK-NEXT: fix-it:"{{.*}}float_literal_round_warn.k":{9:15-9:20}:"0.0"
 // CHECK:      {{.*}}float_literal_round_warn.k:11:15: warning [SC001W]: literal '1e-50' rounds to 0.0 at 'f32': it is too small for 'f32'

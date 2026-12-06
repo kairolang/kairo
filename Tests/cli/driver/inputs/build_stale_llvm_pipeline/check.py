@@ -33,8 +33,8 @@ print("raw fresh:", build.stale_llvm_choice(T, build.cross_llvm_built_commit(T),
 seed = scratch / "seed"
 seed.mkdir(parents=True, exist_ok=True)
 for exe in ("kairo", "kcc"):
-    (seed / exe).write_text("")
-build.find_kairo = lambda k, host: seed / "kairo"
+    (seed / (exe + build.EXE)).write_text("")
+build.find_kairo = lambda k, host: seed / ("kairo" + build.EXE)
 
 
 def fake_run(cmd, **kw):
