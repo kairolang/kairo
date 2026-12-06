@@ -514,7 +514,7 @@ pub class <T: type> LiteralTyping {
 
         var kids: [ListShape]
         var form: u32         = 0
-        var ends: [*Expr]
+        var ends: [*Expr?]
         ends.push(n->begin)
         ends.push(n->end)
         for var i: usize = 0; i < ends.size(); ++i {
@@ -522,8 +522,9 @@ pub class <T: type> LiteralTyping {
                 continue
             }
 
-            var el = ArgInfo()
-            if !self.literal_shape(ends[i], &el) && !self.literal_expr_shape(ends[i], &el) {
+            var *end = unwrap!(ends[i])
+            var el   = ArgInfo()
+            if !self.literal_shape(end, &el) && !self.literal_expr_shape(end, &el) {
                 return false
             }
 

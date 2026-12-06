@@ -55,26 +55,26 @@ fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only -Wfield-order 2>&1 || true; } | %FileCheck %s
-// CHECK: field_order_fires.k:5:8: warning [OPT003W]: 'S' is 24 bytes in declaration order; its fields are stored reordered, in 16
-// CHECK: field_order_fires.k:5:16: note [OPT003N]: stored in the order b, a, c
-// CHECK: field_order_fires.k:7:7: warning [OPT003W]: 'Node' is 24 bytes in declaration order; its fields are stored reordered, in 16
-// CHECK: field_order_fires.k:8:9: note [OPT003N]: stored in the order id, hash, tag, flag
-// CHECK: field_order_fires.k:17:8: warning [OPT003W]: 'Outer' is 32 bytes in declaration order; its fields are stored reordered, in 24
-// CHECK: field_order_fires.k:17:20: note [OPT003N]: stored in the order i, a, b
-// CHECK: field_order_fires.k:20:8: warning [OPT003W]: 'Ties' is 16 bytes in declaration order; its fields are stored reordered, in 12
-// CHECK: field_order_fires.k:20:19: note [OPT003N]: stored in the order p, q, a, b
-// CHECK: field_order_fires.k:25:5: warning [OPT003W]: the payload of 'Shape::Tri' is 24 bytes in declaration order; its fields are stored reordered, in 16
-// CHECK: field_order_fires.k:25:11: note [OPT003N]: stored in the order x, z, y
-// CHECK: field_order_fires.k:32:5: warning [OPT003W]: the payload of 'Msg::Big' is 40 bytes in declaration order; its fields are stored reordered, in 32
-// CHECK: field_order_fires.k:32:11: note [OPT003N]: stored in the order a, e, b, d, c
-// CHECK: field_order_fires.k:38:5: warning [OPT003W]: the payload of 'Two::A' is 24 bytes in declaration order; its fields are stored reordered, in 16
-// CHECK: field_order_fires.k:38:9: note [OPT003N]: stored in the order x, y
-// CHECK: field_order_fires.k:44:8: warning [OPT003W]: 'Fwd' is 24 bytes in declaration order; its fields are stored reordered, in 16
-// CHECK: field_order_fires.k:44:18: note [OPT003N]: stored in the order b, a, c
-// CHECK: field_order_fires.k:49:5: warning [OPT003W]: the payload of 'Both::A' is 24 bytes in declaration order; its fields are stored reordered, in 16
-// CHECK: field_order_fires.k:49:9: note [OPT003N]: stored in the order x, z, y
-// CHECK: field_order_fires.k:50:5: warning [OPT003W]: the payload of 'Both::B' is 24 bytes in declaration order; its fields are stored reordered, in 16
-// CHECK: field_order_fires.k:50:9: note [OPT003N]: stored in the order p, r, q
+// CHECK: field_order_fires.k:6:8: warning [OPT003W]: 'S' is 24 bytes in declaration order; its fields are stored reordered, in 16
+// CHECK: field_order_fires.k:6:16: note [OPT003N]: stored in the order b, a, c
+// CHECK: field_order_fires.k:8:7: warning [OPT003W]: 'Node' is 24 bytes in declaration order; its fields are stored reordered, in 16
+// CHECK: field_order_fires.k:9:9: note [OPT003N]: stored in the order id, hash, tag, flag
+// CHECK: field_order_fires.k:18:8: warning [OPT003W]: 'Outer' is 32 bytes in declaration order; its fields are stored reordered, in 24
+// CHECK: field_order_fires.k:18:20: note [OPT003N]: stored in the order i, a, b
+// CHECK: field_order_fires.k:21:8: warning [OPT003W]: 'Ties' is 16 bytes in declaration order; its fields are stored reordered, in 12
+// CHECK: field_order_fires.k:21:19: note [OPT003N]: stored in the order p, q, a, b
+// CHECK: field_order_fires.k:26:5: warning [OPT003W]: the payload of 'Shape::Tri' is 24 bytes in declaration order; its fields are stored reordered, in 16
+// CHECK: field_order_fires.k:26:11: note [OPT003N]: stored in the order x, z, y
+// CHECK: field_order_fires.k:33:5: warning [OPT003W]: the payload of 'Msg::Big' is 40 bytes in declaration order; its fields are stored reordered, in 32
+// CHECK: field_order_fires.k:33:11: note [OPT003N]: stored in the order a, e, b, d, c
+// CHECK: field_order_fires.k:39:5: warning [OPT003W]: the payload of 'Two::A' is 24 bytes in declaration order; its fields are stored reordered, in 16
+// CHECK: field_order_fires.k:39:9: note [OPT003N]: stored in the order x, y
+// CHECK: field_order_fires.k:45:8: warning [OPT003W]: 'Fwd' is 24 bytes in declaration order; its fields are stored reordered, in 16
+// CHECK: field_order_fires.k:45:18: note [OPT003N]: stored in the order b, a, c
+// CHECK: field_order_fires.k:50:5: warning [OPT003W]: the payload of 'Both::A' is 24 bytes in declaration order; its fields are stored reordered, in 16
+// CHECK: field_order_fires.k:50:9: note [OPT003N]: stored in the order x, z, y
+// CHECK: field_order_fires.k:51:5: warning [OPT003W]: the payload of 'Both::B' is 24 bytes in declaration order; its fields are stored reordered, in 16
+// CHECK: field_order_fires.k:51:9: note [OPT003N]: stored in the order p, r, q
 // CHECK-NOT: OPT003
 
 // The code explains itself.

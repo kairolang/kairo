@@ -1873,8 +1873,8 @@ pub class <T: type> TypeParse {
     /// - `modes`: parallel to `out`: one entry pushed with every type, so a
     ///   parameter dropped in recovery drops its mode too.
     priv inline fn _parse_fn_ptr_params(self,
-                                        out:         unsafe *llvm::SmallVector<*Type, 8>,
-                                        modes:       unsafe *llvm::SmallVector<ParamMode, 8>,
+                                        out:         *llvm::SmallVector<*Type, 8>,
+                                        modes:       *llvm::SmallVector<ParamMode, 8>,
                                         start_range: SourceRange) {
         while !self.dyn()->is_eof() {
             if self.dyn()->check(TokenKind::OpRParen) {

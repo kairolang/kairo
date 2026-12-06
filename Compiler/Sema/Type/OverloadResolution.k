@@ -4559,7 +4559,7 @@ pub class OverloadResolution {
             a->lit_hi,
             a->lit_big,
             a->lit_neg,
-            unwrap!(self.tu.builtin(BuiltinKind::USize))->size_bits,
+            unwrap!(self.tu.builtin(BuiltinKind::USize))->size_bits as usize,
             a->lit_bits,
         )
     }

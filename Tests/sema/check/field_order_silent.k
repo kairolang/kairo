@@ -74,9 +74,9 @@ enum Tie {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s
 // CHECK-NOT: error
 // CHECK-NOT: OPT003
-// CHECK: field_order_silent.k:22:8: warning [OPT003W]: 'Aligned' is 32 bytes; ordered by alignment it would be 16
-// CHECK: field_order_silent.k:22:22: note [OPT003N]: order the fields b, a, c
-// CHECK: field_order_silent.k:24:8: warning [OPT003W]: 'FieldAlign' is 16 bytes; ordered by alignment it would be 8
-// CHECK: field_order_silent.k:24:25: note [OPT003N]: order the fields b, a, c
+// CHECK: field_order_silent.k:25:8: warning [OPT003W]: 'Aligned' is 32 bytes; ordered by alignment it would be 16
+// CHECK: field_order_silent.k:25:22: note [OPT003N]: order the fields b, a, c
+// CHECK: field_order_silent.k:27:8: warning [OPT003W]: 'FieldAlign' is 16 bytes; ordered by alignment it would be 8
+// CHECK: field_order_silent.k:27:25: note [OPT003N]: order the fields b, a, c
 // CHECK-NOT: error
 // CHECK-NOT: OPT003

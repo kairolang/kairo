@@ -2703,7 +2703,7 @@ pub class <T: type> ExprParse {
     /// `tok` is the index token as the stream holds it, wrapped or not: a
     /// wrapped one's imm is its expansion record, and its payload is in the
     /// table of the file that wrote the literal (ASTContext::get_payload_table).
-    priv fn _read_tuple_index(self, raw: Token, out: unsafe *u32, too_large: unsafe *bool) -> bool {
+    priv fn _read_tuple_index(self, raw: Token, out: *u32, too_large: *bool) -> bool {
         var imm_tbl: *ImmediateTable? = self.dyn()->ctx->get_payload_table(raw)
         if imm_tbl == &null {
             return false
@@ -4918,7 +4918,7 @@ pub class <T: type> ExprParse {
     /// form, which has none (_parse_dotted_variant).
     ///
     /// precondition: current token is `{`.
-    priv fn _parse_init_braces(self, path: *Expr, start_range: SourceRange) -> *Expr {
+    priv fn _parse_init_braces(self, path: *Expr?, start_range: SourceRange) -> *Expr {
         if !self.dyn()->enter_expr_depth() {
             return Expressions::NamedInitializerExpr::create_error(
                 self.dyn()->ctx,
