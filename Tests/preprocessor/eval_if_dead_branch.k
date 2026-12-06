@@ -4,7 +4,7 @@
 // `false`, `!`, `&&`, `||` and parentheses and each name is a Kairo macro
 // or a `-D` name. Once a condition of an else-if chain is known true, the
 // rest of the chain goes, conditions included. A macro a dead branch
-// defines is still defined: a branch is no scope for a macro.
+// defines is not defined.
 //
 // A name that is no Kairo macro may be one of clang's, so its branch is
 // decided by Sema: a macro nobody defined is an error there only if the
@@ -27,7 +27,7 @@ eval if !defined!(ON) || false {
     eval B: i32 = dead_c!(1, 2)
     macro FROM_DEAD!() { 7 }
 } else {
-    eval B: i32 = 2 + FROM_DEAD!() - 7
+    eval B: i32 = 2
 }
 
 // File scope, left to Sema: SIZE is a -D name or nothing.
@@ -92,7 +92,7 @@ fn main() -> i32 {
 // PP-NEXT: eval A : i32 = 1
 // PP-NEXT: }
 // PP-NEXT: eval if ! true || false { } else {
-// PP-NEXT: eval B : i32 = 2 + 7 - 7
+// PP-NEXT: eval B : i32 = 2
 // PP: eval if defined ! ( SIZE ) {
 // PP: fn open ( self ) -> i32 { return 4 }
 

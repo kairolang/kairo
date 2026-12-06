@@ -644,6 +644,12 @@ pub class PPWalker {
             }
 
             self._note_eval_if(k)
+            if self._skip_dead {
+                self._skip_dead = false
+                self._skip_branch_body()
+                continue
+            }
+
             if k == TokenKind::KwImport {
                 {
                     var cur = self._silent_cursor()
@@ -1090,10 +1096,9 @@ pub class PPWalker {
                     self._sema_depth += 1
                 }
 
-                // Only the walk drops text: a collecting read registers the
-                // macros of every branch.
+                // A collecting read drops it too: a dead branch defines no
+                // macro, so collect must not register what the walk skips.
                 self._skip_dead = self._next_branch == BRANCH_DEAD
-                    && self._phase == WalkPhase::Walking
             }
 
             self._branch_next = false
@@ -1160,7 +1165,7 @@ pub class PPWalker {
     /// chain end at the branch before. `prior` is the chain's guard for the
     /// branch after the one that closed.
     priv fn _else_branch(self, at: usize, chain: u8, const prior: string) {
-        if (chain & CHAIN_TAKEN) != 0 && self._phase == WalkPhase::Walking {
+        if (chain & CHAIN_TAKEN) != 0 {
             self._drop_else_chain()
             return
         }
@@ -1383,19 +1388,15 @@ pub class PPWalker {
     }
 
     /// The text of a dead branch, from after its `{` to before its `}`:
-    /// consumed and not emitted, so nothing in it is expanded or imported.
-    /// A macro the branch itself defines is still registered: an `eval if`
-    /// branch is no scope for a macro, taken or not.
+    /// consumed and not emitted, so nothing in it is expanded, imported or
+    /// defined. A `macro` there defines nothing, which is what lets a
+    /// fallback sit under `eval if !defined!(NAME)` beside a -D NAME.
     priv fn _skip_branch_body(self) {
         var depth = 0
         while !self._src->at_eof() {
             var k = self._src->peek(0).kind
             if k == TokenKind::TkEof {
                 return
-            }
-
-            if depth == 0 && self._dead_macro_def(k) {
-                continue
             }
 
             if k == TokenKind::OpLBrace {
@@ -1410,33 +1411,6 @@ pub class PPWalker {
 
             self._src->next()
         }
-    }
-
-    /// A macro definition at peek(0), kind `k`, in dead text: defined as
-    /// the walk defines one in live text. False when peek(0) starts none.
-    priv fn _dead_macro_def(self, k: TokenKind) -> bool {
-        var vis = VisibilityKind::None
-        var vr  = SourceRange::invalid()
-        if k == TokenKind::KwPub || k == TokenKind::KwPriv || k == TokenKind::KwProt {
-            if self._src->peek(1).kind != TokenKind::KwMacro {
-                return false
-            }
-
-            vis =      if (k == TokenKind::KwPub) => (VisibilityKind::Public)
-                  else if (k == TokenKind::KwPriv) => (VisibilityKind::Private)
-                  else => VisibilityKind::Protected
-            vr = self._src->next().range
-        } else if k != TokenKind::KwMacro {
-            return false
-        }
-
-        if self._macros_known && !self._in_block() {
-            self._skip_macro_def()
-        } else {
-            self._handle_macro_def(vis, vr)
-        }
-
-        return true
     }
 
     /// Every `else` branch from peek(0) on, with its condition: consumed

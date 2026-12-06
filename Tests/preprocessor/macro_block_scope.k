@@ -1,7 +1,8 @@
 // A macro defined in a block is visible to the end of that block: two
 // function bodies each define their own `arm!`, a nested block sees the
 // enclosing block's macro, and a type body's macro stays in the type. An
-// `eval if` branch is no block: its macro is the enclosing scope's.
+// `eval if` branch is no block: the taken branch's macro is the enclosing
+// scope's.
 fn low() -> i32 {
     macro arm!(K) { K + 1 }
     return arm!(1)
@@ -34,7 +35,7 @@ else {
 
 fn main() -> i32 {
     var s = Sized()
-    return if low() + high() + s.w + WIDE! + NARROW! == 121 => 0 else => 1
+    return if low() + high() + s.w + WIDE! == 120 => 0 else => 1
 }
 
 // --- lit wiring ---
