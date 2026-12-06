@@ -19,11 +19,17 @@
 
 <br>
 
-Kairo is a **statically typed compiled general purpose language**, built for systems programming and high-performance applications. Designed with native bi-directional C++ interoperability. Kairo aims to combine the power and control of low-level languages with the safety and clarity of high-level design. The language is maximalist in what it can express, but minimalist in what it requires the programmer to express.
+### TLDR;
 
-Why give a shit?
+Kairo is a **statically typed, compiled, general-purpose programming language**, built for systems programming and high-performance applications, with native bidirectional C and C++ interoperability.
 
-- C and C++ run most of the world's software, and both leave a long list of behavior undefined. The usual way out is a rewrite in a language that cannot talk to the C++ you already have. Kairo takes the other way: it lives either by-itself (*pretty, and fast, language standalone) or inside any C and C++ codebases. New or old code can be written in Kairo, where a long list of undefined behavior (ISO C++) is [well defined or rejected at compile time](#kairos-ub-surface-vs-c), and it sits next to the existing code with no bindings: C++ `#include`s a `.k` file, and Kairo can import C and C++ headers directly. The point is replace one file at a  at a time instead of rewriting everything.
+Kairo combines the control of a systems language with the expressiveness of a scripting language, transferring as much responsibility as possible from the programmer to the compiler, while minimizing the introduction of hidden control flow.
+
+The language is maximalist in what it can express, but minimalist in what it requires the programmer to express.
+
+#### Why give a shit?
+
+C and C++ run most of the world's software, and both leave a long list of behavior undefined. The usual way out is a rewrite in a language that cannot talk to the C++ you already have. Kairo takes the other way: it lives either by-itself (*pretty, and fast, language standalone) or inside any C and C++ codebases. New or old code can be written in Kairo, where a long list of undefined behavior (ISO C++) is [well defined or rejected at compile time](#kairos-ub-surface-vs-c), and it sits next to the existing code with no bindings: C++ `#include`s a `.k` file, and Kairo can import C and C++ headers directly. The point is replace one file at a  at a time instead of rewriting everything.
 
 ### The goals of Kairo
 
@@ -37,12 +43,12 @@ Why give a shit?
 
 ### Current Status
 
-The **Stage 1 compiler**, written in Kairo, is fully self hosted (since 2026-11-06), and it rebuilds itself twice in every release gate. A release build is bootstrapped by the previous release, and having a seed kairo compiler is a requirement. 0.3.1 is built on LLVM 23.1.6. The toolchain (compiler, language server, linker, sysroot generator and formatter) is about 470,000 lines of Kairo, and there's a lit suite of more than 3,700 tests. Releases ship prebuilt for 14 host platforms, and every one of them cross-compiles to 48 targets out of the box: Linux (glibc 2.17 to 2.42, and musl) on up to 19 architectures, Windows, macOS, FreeBSD, NetBSD and WebAssembly.
+The **Stage 1 compiler**, written in Kairo, is fully self hosted (since 2026-11-06), and it rebuilds itself twice in every release gate. A release build is bootstrapped by the previous release, and having a seed kairo compiler is a requirement. 0.3.1 is built on LLVM 23.1.6. The toolchain (compiler, language server, linker, sysroot generator and formatter) is about 495,971 lines of Kairo, and there's a lit suite of more than 3,700 tests. Releases ship prebuilt for 14 host platforms, and every one of them cross-compiles to 48 targets out of the box: Linux (glibc 2.17 to 2.42, and musl) on up to 19 architectures, Windows, macOS, FreeBSD, NetBSD and WebAssembly.
 
 What does not work yet is listed on the [Implementation Status](https://www.kairolang.org/docs/status/) page.
 
 > [!WARNING]
-> The compiler is **not** yet ready for production use *yet*. If you want to help with anything, please reach out to us on [Discord](https://discord.gg/VHCnPccDc) or Github Discussions.
+> The compiler is not *yet* ready for production use. If you want to help with anything, please reach out to us on [Discord](https://discord.gg/VHCnPccDc) or Github Discussions.
 
 <!--
 ##### Think of programming languages like making coffee
@@ -74,7 +80,7 @@ Kairo is built to work perfectly within C **and** C++ codebases, offering a expr
 - Nullable types (`T?`) instead of null pointers, and `match` instead of `switch`.
 - One toolchain: `kairo` (the compiler), `kcc` (a drop-in `clang++`), `kld` (linker), `ksys` (sysroots), `kfmt` (formatter) and `kals` (language server). It cross-compiles out of the box, with no network access needed.
 - Every diagnostic code has a long explanation: `kairo --explain <CODE>`.
-- No runtime, no garbage collector, no hidden costs.
+- No mandatory GC or managed runtime, predictable costs.
 
 ### Example
 
@@ -83,7 +89,7 @@ This builds today with the Stage 1 compiler. Grab a prebuilt release with the on
 C++ includes a `.k` file directly. There is no generated header and no binding layer:
 
 <div align="left">
-  <img src="Assets/main-cpp.png" alt="Main.cpp code">
+  <img src="Assets/main-cpp.png" alt="Main.cpp code"
 </div>
 
 <details>
@@ -234,7 +240,7 @@ fn first(v: cxx::std::vector<i32>?) -> i32 {
   <img src="Assets/err-ex.png" alt="Error example">
 </div>
 
-### Kairo's UB Surface vs C++
+### Kairo's Safety and Semantic Guarantees vs C++
 
 This is where each one stands as of 0.3.2. "C++" is the ISO C++ behaviour; "Kairo" is what Kairo code gets, without modifying any C++ it interops with.
 
@@ -242,7 +248,7 @@ This is where each one stands as of 0.3.2. "C++" is the ISO C++ behaviour; "Kair
 
 Overhead is the extra instructions on the path that runs, against the same code compiled as C++ by Clang (x86-64, `-O2`); a failure branch is out of line and runs only when the check fails. "None" means the same instructions as C++, within one. A rejected construct costs nothing at run time.
 
-| Undefined in C++                                                                                                                                                                                                                                                   | In Kairo                                                                                                                                                                                                                                | Overhead (In Instruction count on `x86_64-linux-any`) compared to C++ |
+| Undefined/Unspecified Behavior in C++                                                                                                                                                                                                                              | In Kairo                                                                                                                                                                                                                                | Overhead (In Instruction count on `x86_64-linux-any`) compared to C++ |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | Signed integer overflow (`+`, `-`, `*`, unary `-`)                                                                                                                                                                                                                 | Two's complement wrapping                                                                                                                                                                                                               | None                                                                  |
 | Shift by a count >= the width, or negative                                                                                                                                                                                                                         | For run-time it's masked to the width; Constant is rejected (compile error `[SC262E]`)                                                                                                                                                  | None                                                                  |
