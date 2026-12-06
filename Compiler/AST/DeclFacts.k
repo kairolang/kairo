@@ -1860,27 +1860,49 @@ pub fn decl_safe_namesake_of(f: *Declarations::FunctionDecl?) -> *Declarations::
         return &null
     }
 
-    var *dc? = f->semantic_dc
-    if dc == &null {
-        return &null
-    }
-
-    for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-        var *g? = _safe_namesake(f, *dc->dc_decls.get(i))
-        if g != &null {
-            return g
+    var *ext? = decl_extension_of(f)
+    var *dc?  = f->semantic_dc
+    if ext == &null {
+        if dc == &null {
+            return &null
         }
-    }
 
-    if !dc->is_type_scope() {
-        return &null
+        for var i: usize = 0; i < dc->dc_decls.size(); ++i {
+            var *g? = _safe_namesake(f, *dc->dc_decls.get(i))
+            if g != &null {
+                return g
+            }
+        }
+
+        if !dc->is_type_scope() {
+            return &null
+        }
     }
 
     // the record's own methods (a type scope's dc_decls need not hold
     // them), then its bases', breadth first; a cycle is RedeclMerge's
-    // error, the cap only keeps this from looping on one
+    // error, the cap only keeps this from looping on one. An extension
+    // member looks through its block, then the extended record.
     var todo: [*Decl]
-    if dc->dc_owner != &null {
+    if ext != &null {
+        for var j: usize = 0; j < ext->methods.size(); ++j {
+            var *g? = _safe_namesake(f, ext->methods[j])
+            if g != &null {
+                return g
+            }
+        }
+
+        var *et? = ext->target
+        if et != &null && et->canonical != &null {
+            var *xt? = dyn_cast_if_present<RecordType>(
+                canon_unqual(et->canonical),
+            )
+
+            if xt != &null && xt->decl != &null {
+                todo.push(unwrap!(xt->decl))
+            }
+        }
+    } else if dc != &null && dc->dc_owner != &null {
         todo.push(unwrap!(dc->dc_owner))
     }
 
