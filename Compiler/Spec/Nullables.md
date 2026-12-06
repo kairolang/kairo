@@ -8,7 +8,7 @@ The `?` suffix is the only spelling of a nullable type. Any `T` may be wrapped: 
 
 ### Conversions
 
-`T` converts implicitly to `T?`, and `null` converts to every `T?`. `&null` typed as a `(*T)?` is the null of that type, and `&null` against a plain pointer is the null pointer. An implicit conversion from `T?` to `U?` between inner types that convert, as in `i32?` to `i64?` or `*D?` to `*B?`, tests the source once, keeps its null and converts only the value. A conversion between inner types that are themselves nullable is left to the backend. The explicit `x as U?` is specified in [Casts](#casts).
+`T` converts implicitly to `T?`, and `null` converts to every `T?`. `&null` typed as a `(*T)?` is the null of that type, and `&null` against a plain pointer is the null pointer. An implicit conversion from `T?` to `U?` between inner types that convert, as in `i32?` to `i64?` or `*D?` to `*B?`, tests the source once, keeps its null and converts only the value. A conversion between inner types that are themselves nullable is left to the backend. The explicit `x as U?` is specified in [Casts](#casts).The explicit `x as U?` is specified in [Casts](#casts). In a `: type` body a value whose type only the instance knows converts to a declared `*U?` as a concrete one does.
 
 ### Layout
 
@@ -32,7 +32,7 @@ The `?` suffix is the only spelling of a nullable type. Any `T` may be wrapped: 
 - `var *y = e` with `e` of type `(*T)?` and no `?` is SC266E, with a fix-it that inserts the `?`, unless `e` is a place proven non-null, which is read as its value. `var *y? = e` is the nullable pointer, and wraps once when `e` is a `*T`.
 - In a generic body the shorthand is checked against the type as written. When the visible pointer prefix ends in a type parameter, more stars than are visible are accepted and are not checked again.
 
-`var *y: T` and a field `var *f` are S058E. The binder shorthand in destructuring and in `for`, as in `for var *x in xs`, is a different feature: it reshapes the binder to point at the element.
+`var *y: T` and a field `var *f` are S058E. The binder shorthand in destructuring and in `for`, as in `for var *x in xs`, is a different feature: it reshapes the binder to point at the element. A binder takes one star; `for **x in xs` is S058E. The initializer of a C-style `for` is a declaration and takes the declaration shorthand at any depth.
 
 A `var x = e`, `const x = e` or `static x = e` with no annotation and no shorthand is SC226W when `e` is nullable, a pointer, or both. The fix-it inserts `?` after the name for a nullable, and the stars for a pointer, with `unsafe *` for an unsafe pointer. A partial shorthand, as in `var c? = &n`, is not reported. The initializer of a C-style `for` and the locals inside a closure are reported. Captures, destructuring and `for` binders, dependent types, implicit declarations and `eval` declarations are not. Library files are checked as user files are.
 
@@ -65,7 +65,9 @@ The present tests are `x?`, `x != null` and `null != x`. The absent tests are `!
 
 `x?.m` is `M?` for a member of type `M`, and stays `M?` when `M` is already nullable: this is the one flattening. A call `x?.f()` is `R?`, or `R` when `R` is nullable, and `void` for a method that returns `void` or is `-> !`. `?->` is the same over a nullable pointer. `?.` or `?->` on a non-nullable is SC260E, with a note at the declaration and a fix-it that removes the `?`. The result is an rvalue: `f?.v = 3` is SC071E.
 
-Steps after a `?.`, up to the next one, act on the value, so `f?.inner.w` is the type of `w` made nullable. A call ends the chain: `f?.me().v` reads `.v` on a `Foo?` and is R025E. `a?.b?.c` tests each nullable prefix from left to right and is null at the first one that is null: it is equivalent to `if a? && a.b? => a.b.c else => null`. A base is evaluated once. The arguments of a call are evaluated only when the receiver holds a value; they are typed before the call, with nothing assumed about the receiver.
+The value of `x?.m` is the field taken out of `x` as an `if` arm takes a field: a field whose type cannot be copied is SC182E, and `x?.m.copy()` copies it.
+
+Steps after a `?.`, up to the next one, act on the value, so `f?.inner.w` is the type of `w` made nullable. A call ends the chain: `f?.me().v` reads `.v` on a `Foo?` and is R025E. `a?.b?.c` tests each nullable prefix from left to right and is null at the first one that is null: it is equivalent to `if a? && a.b? => a.b.c else => null`. A base is evaluated once. The arguments of a call are evaluated only when every prefix before a `?.` holds a value, and they are typed with each such prefix that is a place known non-null: `x?.f(x.v)` reads `x.v` as a value. A prefix that is not a place (a call's result) proves nothing. After the call the prefixes are as they were before it.
 
 ### Unwrap
 
@@ -101,7 +103,7 @@ A `const` pointer, a call with `const self` and a pass by value weaken nothing. 
 
 ### Loops
 
-The body of a loop is typed once, so what holds at the head must hold on every back edge: the end of the body, each `continue`, and then the update of a `for`. A place that is NonNull at the head stays NonNull in the body only if every path to a back edge either leaves it alone or gives it a value known to be non-null. A place that is Null at the head stays Null only if every path leaves it alone. Known to be non-null means one of: a literal, `&e`, a constructor, a call of a function declared `-> T` for every candidate, a place declared `T`, a builtin operator on scalars, a cast to `T`, `unwrap!`, a null test, `??` with a non-null fallback, or an `if` expression of those. Globals and escaped places are Maybe at every head.
+The body of a loop is typed once, so what holds at the head must hold on every back edge: the end of the body, each `continue`, and then the update of a `for`. A place that is NonNull at the head stays NonNull in the body only if every path to a back edge either leaves it alone or gives it a value known to be non-null. A place that is Null at the head stays Null only if every path leaves it alone. Known to be non-null means one of: a literal, `&e`, a constructor, a call of a function declared `-> T` for every candidate, a place declared `T`, a builtin operator on scalars, a cast to `T`, `unwrap!`, a null test, `??` with a non-null fallback, an `if` expression of those, or a local declared in the loop body, read in that same loop, that holds such a value on every path to the read. Globals and escaped places are Maybe at every head.
 
 The condition is typed at the head, so `while x?` proves `x` at the top of the body whatever the body does. After a `while`, the state is its false set joined with each `break`. After a ranged `for`, it is the head joined with each `break`, and after a C-style `for` with a condition, the false set of the condition joined with each `break`. After a `loop`, it is the breaks. A labeled `break` joins into the loop it names. A `catch` arm starts from the state before the `try`, less what the body may change; every global is dropped there, and every escaped place is weakened.
 
@@ -145,6 +147,8 @@ A read is narrowed by its consumer, and the name itself only records the state i
 Uses that need no value never ask: assigning the whole nullable, passing it to a `T?` parameter, `x?`, `== null`, `??`, `?.`, `===` and `unwrap!()`. So `var y = x` stays a `T?`. A member access on a nullable that is no place, as in `mk().v`, is R025E. A narrowed read is the value in place, so a write through a narrowed record writes the value that the nullable holds.
 
 ### Casts
+
+`x as T?` from a `T` is the implicit wrap ([ExprTyping.md](ExprTyping.md#casts)).
 
 `x as U?` with `x` of type `T?` keeps null: it is equivalent to `if x? => x as U? else => null`. This applies when the nullable has no conversion of its own to `U?` (no implicit one, and no `op as` that an `extend T?` declares) and neither side is dependent. The cast is then judged as `T as U?`, so every conversion of the value applies: a numeric conversion, the `op as` of the value, a converting constructor of `U`, a closed enum, and the checked downcast `p as *D?` from a `(*B)?`. With a generic pointee the checked downcast is checked per instance by the backend. A conversion that `T as U?` lacks is SC027E, which names the `T?` as written. The operand needs no proof. A dependent source, `T?` or `Wrap<T>?` in a generic body, is SC027E.
 

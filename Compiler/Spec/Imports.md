@@ -27,6 +27,8 @@ Sema runs per file in the order of the import graph, so the overlay of an import
 | 8 | ffi bare | `ffi "c++" import "h.hh"` | see [Interop.md](Interop.md) |
 | 9 | ffi aliased | `ffi "c++" import "h.hh" as my_h` | see [Interop.md](Interop.md) |
 
+The path of a selective or wildcard import may end at a module block of the file: the import takes the declarations of the block, from every opening of it in the file, and does not bind the block's name.
+
 A mixed form, `import foo::{*, A as B}`, is form 5 with a wildcard item. An anchor combines with every native form: `import self::json::{a, b}`, `import module::x as y`, `import self::j::*`. The keyword `self` or `module` is not a segment of the path, so an anchored path binds the same name as a plain one. `pub` or `prot` on any form makes it a [re-export](#re-exports).
 
 `import module foo`, with a space, is S089E, with a fix-it that deletes `module`; the line then parses as the plain `import foo`. `import self` or `import module::` with no path after the `::` is S046E.
@@ -46,6 +48,8 @@ The current directory and every `-I dir` (and `--macro-search-path dir`) are sea
 A directory given twice (`-I inc -I inc`, an `-I` that names the current directory, a symlink and its target) is one search dir.
 
 The module path of a file, and so its identity, is a function of the set of search dirs. Every TU of one build must therefore be compiled with the same `-I` list. R018E catches two files that claim one path within one run; it does not catch two runs that disagree about one file.
+
+A file reached under two spellings in one run (through a symlink to it or to a directory on its path, and through its real path) is one file and one module; diagnostics name it by the spelling it was first reached through.
 
 ### One place per form
 
@@ -147,12 +151,13 @@ An entry of the overlay holds the targets that were folded under one name:
 | a module, or the module of a header under an `ffi` alias | its declaration: a name that denotes a scope is an answer |
 | a function set | the set, united with the other function sets of the name: overloads across imports |
 
-Two distinct entities under one name that are not functions are R016E at the import, with one note R016N per candidate. Modules do not count, and one entity that arrives twice, as with `import foo::MyClass` beside `import foo::*`, counts once. The error is contained: every use of the name is marked where it is looked up, so the signatures of the TU still resolve. A collision among entities of headers only is reported at the use ([Interop.md](Interop.md)).
+Two distinct entities under one name that are not functions are ambiguous. When both arrive through named imports (a symbol path or an item of a selective import), the import is R016E, with one note R016N per candidate. When every candidate arrives through a wildcard import or from a header, the imports are well-formed and each use of the name is R016E with the same notes. A target a named import folds beats a target of another entity that a wildcard folds, whatever the order of the imports. A target the importing file cannot name (a private declaration of another file, a protected one of another module) is no candidate: it yields to a target of another entity and is kept only when it is the name's sole target, so its use is R047E. Two such targets never collide. A declaration in the file shadows every import, so a collision it shadows is never reported. Modules do not count, and one entity that arrives twice, as with `import foo::MyClass` beside `import foo::*`, counts once. The error is contained: every use of the name is marked where it is looked up, so the signatures of the TU still resolve. A collision among entities of headers only is reported at the use ([Interop.md](Interop.md)).
 
 ### Visibility
 
 - A declaration that is folded into an overlay keeps its own visibility. One that writes none has the default of its file: `priv`, or `prot` when a `module.k` is above the file; in the builtin and standard libraries it is `pub`.
 - A name reached through the overlay with no visible target is R047E: a private target never is visible, and a protected one only from a file of the same module. The report says why, has a note at the declaration, offers `pub`, and adds SC272W when a `prot` failed for want of a `module.k`.
+- Each step of an import path (the `cache` of `import a::cache::f`, and the block of `import a::cache::*` or `import a::cache::{f}`) must be visible from the importing file under the same rule; otherwise the import is R047E at the step and nothing is imported through it. A `pub` member does not make its scope visible.
 - The same rule for a declaration reached through a module, as in `geo::area`, or named as a type is specified in [SemanticChecks.md](SemanticChecks.md#access).
 
 The module of a file is the directory tree under the nearest `module.k` at or above it, pinned or not.
@@ -180,6 +185,10 @@ A `pub` or `prot` import is part of the surface of its file. There are three way
 An import re-exports to an importer when it is `pub`, or when it is `prot` and the importer is a file of the module of the source. A wildcard import accepts a target only when the import that brought it into the source file re-exports to the importer. A re-export that is folded into an importer is surface there only if the importer's own import is `pub` or `prot` as well.
 
 A form re-exports what it bound. `pub import bar` re-exports the name `bar`, so an importer of `foo` writes `foo::bar::f()`. `pub import bar::*` re-exports the contents of `bar`, so the importer writes `foo::f()`.
+
+An `ffi` import re-exports the same way. `pub ffi "c++" import "h.hh"` re-exports the names it binds in its own file, every top-level name of the header and of the headers it includes, so an importer of `foo` writes `foo::kos::f()` or reaches them with `import foo::*` and `import foo::kos::f`; `prot` re-exports them to the files of the module of the source. `pub ffi "c++" import "h.hh" as h` re-exports `h`. The `cxx` name that a file's ffi imports bind is never re-exported: `cxx::std` is there only in a file that imports a C++ header ([Interop.md](Interop.md)). A `pub` or `prot` `import cxx::...` re-exports the entity it binds the same way, with the same `prot` limit. A declaration of one header reached through two re-exporting files is one entity; names that two different headers declare follow [Overlay entries](#overlay-entries). A visibility keyword before `ffi` belongs to the import and never to the declaration after it.
+
+An import written inside a `module Name { }` block is part of the surface of its file and of that block. A `::` step on the block finds only re-exports written in the block itself, outside any named block nested in it; a re-export of the file is not a member of its blocks.
 
 A re-export also carries the `extend` blocks of its target onward, whatever its form ([MemberLookup.md](MemberLookup.md#visibility)).
 

@@ -18,7 +18,7 @@ A row records, for a conformer `X` and an interface instance `I`, the declaratio
 
 The match is exact on canonical types, after `Self` is replaced by `X` and the interface's parameters by the arguments of the bound: the same receiver constness, parameter count, modes and types, the same return type and the same calling convention. A method does not match a free function, and prefix `++` or `--` does not match postfix. The generic parameters of a requirement are matched by position, so `fn <U> put(u: U)` and `fn <V> put(v: V)` are one signature. An own member of a generic record is matched at the arguments of the instance.
 
-A class, a struct or a union may declare `impl I`, and so may an extension. An array is not copyable.
+A class, a struct or a union may declare `impl I`, and so may an extension. An array is not copyable. A fixed array conforms structurally through its slice view ([MemberLookup.md](MemberLookup.md#fixed-array-members)).
 
 Rows are keyed on the arguments of the interface, so `impl VectorI<i32>` and `impl VectorI<string>` on one type coexist. An interface bound must name every interface argument, as in `T impl VectorI<U>`; a bound that names none is R032E when a parameter of the interface has no default. There is one row per key.
 
@@ -136,5 +136,7 @@ A builtin type meets an operator requirement through its native operator. The re
 | unary `-` | signed integers, floats |
 | unary `+` | integers, floats |
 | a compound assignment | wherever its binary operator gives back `Self` |
+
+A comparison requirement is also met through the operator it derives from: `a == b` on a type with only `op <=>` is `(a <=> b) == Equal`, so such a type meets `Eq` and `Ord`, and an `op !=` or `op <` requirement is met by `op ==` or `op <=>`. A declared operator of another shape still wins.
 
 Not granted: `%` on a float, `^^`, anything on `byte` beyond `==` and `!=`, `++` and `--`, and every operator but `==` and `!=` on a float that the library implements as a class (`f8e4m3`, `f8e5m2`, `f256`, `f512`). `!` cannot be a requirement, since it is not overloadable (S045E). A requirement that is not in the table fails with SC162E, as a missing member does. The other requirements of the same interface still need a member or an extension member. An imported C++ record keeps only the `==` grant; its other operators are its members.

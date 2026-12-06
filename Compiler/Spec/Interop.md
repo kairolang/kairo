@@ -11,12 +11,15 @@ An `ffi` import imports real declarations. Clang parses the header, each of its 
 | `ffi "c++" import "h.hh"` | the names of `h.hh` and of every header that it includes, directly or not, except `std` |
 | `ffi "c++" import "h.hh" as my_h` | `my_h`, through which those names are reached as `my_h::name` |
 | `ffi "c" import ...` | as above, with the header included inside `extern "C"` |
+| `pub ffi "c++" import "h.hh"` | as above, and an importer of the file reaches those names through it ([Imports.md](Imports.md#re-exports)) |
 
 An ffi import names exactly one header string, optionally followed by `as name`, on one line. Anything else after `import` is S064E at the first stray token, and the line then imports nothing: a brace list, two header strings, `as` with no name, no header. The language string follows `ffi` on the same line.
 
 The language word is matched without case. `"c"` is C. `"c++"`, `"cpp"`, `"cxx"` and the C++ source and header extensions, such as `"hpp"`, `"hh"` and `"cc"`, are C++.
 
-The headers that the Kairo files of a build import are parsed together, all those of one file in one C++ translation unit at the least. Two imports whose headers both define one `struct Base` are therefore a redefinition error from clang, and its note names both files. One program sees one definition of each C or C++ entity whichever Kairo files import the headers, so importing the two from different Kairo files is still an error; the ways out are to import only one of the headers, to put one definition in a namespace, or to give it a different name.
+One header that two Kairo files import under different macros (a macro the header tests is defined before it in one file's list and not in the other's) defines its entities two ways; a record, enum, function or typedef whose definition differs between the two is R077E at type check, with notes at the other definition and at the macro that differs.
+
+The headers that the Kairo files of a build import are parsed together, all those of one file in one C++ translation unit at the least. Two imports whose headers both define one `struct Base` are therefore a redefinition error from clang, and its note names both files. One program sees one definition of each C or C++ entity whichever Kairo files import the headers, so importing the two from different Kairo files is still an error; the ways out are to import only one of the headers, to put one definition in a namespace, or to give it a different name. When the two headers are imported by different Kairo files, a definition that differs is R073E and an identical one is R001E at type check, for a struct, an enum, a class template, a function or a variable, internal-linkage ones included. Any other clash between two headers' declarations is reported by the build.
 
 A function or variable that an imported header defines without `inline` is defined by each Kairo file that imports the header, as by each C++ file that includes it. A file that reaches it only through another module references it. Two files that import such a header define it twice, a duplicate symbol at the link.
 
@@ -28,11 +31,15 @@ When the headers of several import lists are parsed together and the parse fails
 
 Clang's offsets into a header map to Kairo locations only while the compiler holds exactly as many bytes for that header as clang's offsets cover. A header whose size differs (it was rewritten during the compile) is I102F at the import that names it, and the set imports nothing, as for a set clang rejected. A clang diagnostic located in such a file is reported without a location. A rewrite that keeps the size is not detected.
 
+Whichever way the lists are parsed, every object of the program is compiled against one parse of all of them, in import graph order. When each list parses alone and that parse fails (two headers that cannot be included together), its errors are reported at type check, once.
+
 ### `cxx::std`
 
 A bare `std` is Kairo's standard library ([Imports.md](Imports.md#the-std-and-builtin-roots)), so the `std` of C++ is spelled `cxx::std`. In a TU whose imported headers declare the namespace `std`, `cxx` is a module whose one member, `std`, is that namespace. In a TU with no ffi import, `cxx::std` is an ordinary miss. `cxx` alone, as a value or as a type, is R053E.
 
 Every other top-level C++ name is bound under its own name: `cxx` is an alias for one name and not a general prefix. A conditional extension ([Generics.md](Generics.md#conditional-extensions)) may name a path such as `cxx::std::string` in a file that imports no header, when another file of the build imports it.
+
+An import whose path starts with `cxx` names a declaration reached through the overlay. Each `::` step searches every opening of the namespace before it, and only a namespace can be stepped through. The declaration is bound under the path's last segment or its `as` name, with the rules of a named import ([Imports.md](Imports.md)), and never under `std`. A wildcard over a C++ namespace and a `pub` or `prot` on such an import are errors. In a TU with no ffi import, the path does not resolve.
 
 ### Tags and ordinary names
 
@@ -112,6 +119,7 @@ A C or C++ type is mapped through its canonical type, so two spellings of one C+
 |---|---|
 | `T*` | `unsafe *T`: a C pointer carries none of the guarantees of a Kairo pointer |
 | a `const T&` parameter | a const parameter of type `T` |
+| a by-value parameter of an imported class that Kairo reads and never mutates | passed as `const T&` when the function is `priv` or local, as for a Kairo class; the rule needs the class to be copyable and not trivially copyable, which clang answers for a C++ class; SC224W warns |
 | a `T&` parameter | an `@inout` parameter; a Kairo lvalue binds it as a borrow ([Ownership.md](Ownership.md#copy-and-move)) |
 | a `T&&` parameter that is not a forwarding reference | an `@move` parameter |
 | a reference to an array | `const T (&)[N]` is a const parameter that takes the array; `T (&)[N]` is an `@inout` one |
@@ -126,7 +134,9 @@ A C or C++ type is mapped through its canonical type, so two spellings of one C+
 | the nullable type of the builtin library | `T?` |
 | anything else | an opaque type: usable as a value, never looked into |
 
-Integers map by width and signedness, and never by the keyword of C. In the other direction `i64` and `u64` are the `int64_t` and `uint64_t` of the target. A C integer type of the same width that is not that type (`long` beside `int` on a 64-bit Windows target, `unsigned long` beside `uint64_t` on Darwin) is an alias: overload resolution prefers the natural parameter on a tie, and an argument that is passed by pointer or by non-const reference to an alias parameter is converted to the type of the parameter at the call.
+Integers map by width and signedness, and never by the keyword of C. In the other direction `i64` and `u64` are the `int64_t` and `uint64_t` of the target. A C integer type of the same width that is not that type (`long` beside `int` on a 64-bit Windows target, `unsigned long` beside `uint64_t` on Darwin) is an alias: overload resolution prefers the natural parameter on a tie, and an argument that is passed by pointer or by non-const reference to an alias parameter is converted to the type of the parameter at the call. An argument whose type is written with a std::ctypes name is that C type: it prefers the parameter of that C type, and is passed as that type.
+
+`std::ctypes` names each C scalar type by its C name. A name is the Kairo type the mapping above gives that C type on the target (`ctypes::long` is `i64` on LP64 and `i32` on LLP64, `ctypes::longdouble` is `f80`, `f64` or `f128` by the target's format), so a value of it and of the imported C type convert without `as`. A body-less `ffi "c"` function declared with these names has its parameters and return declared as those C types.
 
 `usize` and `isize` reach C++ as the target's `size_t` and `ptrdiff_t` on every target, as C++ template arguments too. Where `size_t` is not the fixed-width integer (Darwin, wasm32), `C<usize>` and `C<u64>` are two specializations.
 
@@ -192,7 +202,7 @@ A header that defines a `@relocatable` record refuses a C++ compiler other than 
 | Kairo | What C++ sees |
 |---|---|
 | a function | a function in the namespace of the module; under default flags it is `noexcept`, unless it is `@unwind` or is written with `ffi "c"` |
-| a class or a struct | a class of the same name; a generic one is a class template, with its bodies in the header |
+| a class or a struct | a class of the same name, its members declared in the order the compiler stores them, which for a record that is not `ffi`, `@packed`, `@align` or `@layout(declared)` is the order that leaves the least padding; a generic one is a class template, with its bodies in the header |
 | a method | a member function |
 | a method of an `extend` block | a static function of the companion struct `__kairo_ext_<Type>`, with the receiver as its first parameter: `geo::vec::__kairo_ext_Vec2::len(&v)` |
 | a plain enum | an `enum class` over its underlying type |
@@ -204,6 +214,9 @@ A header that defines a `@relocatable` record refuses a C++ compiler other than 
 | `@inout x: T`, `@move x: T` | `T&`, `T&&` |
 | a parameter or a field of type `fn(A) -> R` | `::__kairo_fn<R(A)>` |
 | a `type` alias in a class | a member alias of the same name |
+| a global built in place | a reference to its type, `T &name;` (`T const &name;` for a `const` global), bound by constant initialization to storage the defining translation unit owns; the object is built before `main` in the global's position among the file's globals and destroyed after `main`; `decltype(name)` is `T &`; the storage and the function that builds the object are not part of the header |
+
+A Kairo function's `*T` parameter is a `T*` that must not be null. Under `-fnonnull-safe-pointers` a C++ caller that passes `nullptr` has undefined behavior; `ffi "c"` and `@export` entry points are exempt.
 
 ### Visibility
 
@@ -326,5 +339,6 @@ When an included `.k` is found, every Kairo input runs through Sema even if the 
 - The default dialect is C++23. A user may go lower, down to C++20, which an included `.k` requires.
 - `--version` prints the banner of clang with `kcc-` joined to its first word and the version of `kcc` after it, so that build systems that look for `clang version` recognize it.
 - Under `--driver-mode=cl`, or a program name that ends in `-cl`, `kcc` reads the line with the options of clang-cl.
+- `-Wl,` and `-Xlinker` words are linker inputs: a line with no other input runs the target's link with only those words.
 - A C++ file that includes Kairo sees `i256` and `u512` as `_BitInt(256)` and `unsigned _BitInt(512)`.
 - Separate compilation works as with clang: `kcc -c x.cc; kcc -c y.k; kcc x.o y.o -o main`. `--emit-scope=inputs` and `--kairo-lib` are specified in [Driver.md](Driver.md#outputs-and-the-object-directory).

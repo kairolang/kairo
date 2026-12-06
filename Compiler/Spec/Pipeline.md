@@ -48,6 +48,8 @@ The pipeline stops at a stage's gate when the TU has by then reported an error t
 | the typed checks, the late checks | keep going; poisoned nodes carry the state. An error still keeps the TU out of lowering. |
 | instance enumeration, instance facts | stop |
 
+A syntax error stops the run after the parse, unless every syntax error of every file is an exact repair: the parser built the tree that the error's fix-it spells. Then the checks run too, the action fails after them, and no output is written.
+
 Running checks or lowering over a tree whose names or types did not resolve produces cascade noise, so the resolution stages stop the pipeline. A construct that lowering cannot render is reported by a check, which keeps the TU out of lowering, so a failure to render inside lowering is an internal error. Lowering itself reports the errors of script statements (SC234E to SC237E) and the lints on values that are never mutated (SC224W, SC273W, SC274W, SC360W). This applies under `--type-check-only` too, which runs through lowering and instance enumeration.
 
 ### The typed barrier

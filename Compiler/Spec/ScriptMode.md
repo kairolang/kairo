@@ -24,6 +24,8 @@ Each command-line input may be a script. When the inputs are linked, two scripts
 
 Two top-level bindings of one name are R029E ([NameResolution.md](NameResolution.md#declaration-validation)). When both are variables at file scope, the error carries a fix-it that renames the second to the first `<name>N`, with N from 2, that names nothing in the file. This applies to every file, a script or otherwise.
 
+A top-level `var _`, `const _` or `static _` is a discard: it binds no name and redefines nothing, so a file may hold any number of them. Each is still a global with its own storage and initializer, and `_` cannot be read (R020E).
+
 ### Constant and deferred initializers
 
 A top-level binding of a script is deferred when its initializer has to run at its source line. A binding is not deferred when it is `eval`, when it is `thread`, when it has no initializer, or when its initializer is constant:

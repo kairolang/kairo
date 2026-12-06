@@ -24,7 +24,7 @@ Each error type has an identifier that every TU agrees on. A dependent type, a r
 
 ### Sites
 
-A panic result records the `panic` statement that raised the error. The record is set at the `panic` and is never rewritten: propagation, widening and a re-panic keep it. Site identifiers are unique within a TU. Those of different TUs may collide, which affects messages only.
+A panic result records the `panic` statement that raised the error. The record is set at the `panic` and is never rewritten: propagation, widening and a re-panic keep it. Site identifiers are unique within a TU. Those of different TUs may collide, which affects messages only.Those of different TUs may collide, which affects messages only. Sites that print the same location share an identifier.
 
 ### Error types
 
@@ -36,7 +36,7 @@ Any type can be an error type. An error is returned and propagated by value, so 
 
 A crash ends the process at once. It joins no set, and no `try` catches it. The crash family is `crash!()`, a failed `assert`, `unwrap!` on null, a checked `as` into a closed enum that misses, a script global read before its line ran, the asserting downcast `p as *D`, an integer division by zero, an index of a slice or a string that is out of bounds, and a missing map key. Programmer errors are kept out of sets because they would otherwise make every function that holds one `panic`.
 
-`crash!` takes an optional message and adds no location. The messages of `unwrap!`, of the closed-enum `as`, of the script global and of the asserting downcast name what failed and the `file:line:col`. The messages of a division by zero and of a bounds check carry no location. A crash writes its message to standard error and aborts; a failed `assert` exits with status 134. Some checks of the builtin containers trap with no message.
+`crash!` is expanded by the compiler, and its callee is the library's crash function whatever names are in scope: a function or a local named `crash_with` is not called. A macro named `crash!` that the file declares or imports takes precedence. `crash!` takes an optional message and adds no location. The messages of `unwrap!`, of the closed-enum `as`, of the script global and of the asserting downcast name what failed and the `file:line:col`. The messages of a division by zero and of a bounds check carry no location. A crash writes its message to standard error and aborts; a failed `assert` exits with status 134. Some checks of the builtin containers trap with no message.
 
 The asserting downcast `p as *D` needs a polymorphic source (SC025E). It always warns, SC253W, with a fix-it that inserts `?`: the checked form `p as *D?` is the recoverable one. A null `p` stays null. With a dependent pointee the asserting form is SC091E; the checked form `p as *T?` is accepted there and checked per instance by the backend.
 
@@ -154,17 +154,38 @@ SC116E marks what panics do not cover:
 
 - a generic closure;
 - a `fn` type whose set names a generic parameter, since deduction never reads the effect of a `fn` type;
-- generators, and `async` functions and closures;
+- `async` functions and closures;
+- a generator that may panic in one of the forms listed under [Generators](#generators);
 - a stored panic result;
-- a `for` over a panicking `op in`, a panicking place `op []`, a panicking `op as`, and `===` through a panicking `op ==`;
+- a panicking place `op []`, a panicking `op as`, and `===` through a panicking `op ==`;
 - the panic set of an interface requirement that names `Self`, and a panicking method requirement (not static) whose result names `Self` or an interface type;
 - a pack-expanded variant constructed or matched at a dependent type.
 
-In a generic closure, a generator and an `async` body, every panicking site is reported, caught or not.
+In a generic closure and an `async` body, every panicking site is reported, caught or not.
 
 A panicking static requirement whose result names `Self` is accepted: the result of a conformer is that of the requirement with `Self` replaced by the conformer, the same match as for a requirement that does not panic.
 
 In an unchecked generic body ([Generics.md](Generics.md#body-regimes)) Sema does not see that a member call panics. A panic result that such a call would discard is rejected by the backend.
+
+## Generators
+
+A generator has a panic set like any function: declared, or inferred from its body. A call of a generator returns the generator and never an error. The error surfaces where the generator is resumed.
+
+The site is the ranged `for` that makes the generator and drives it: a loop over a record whose `op in` may panic, or a loop whose iterable is a call of a generator function that may panic. Each step of the loop is a call that may panic with the set of the generator. What leaves a step leaves the loop as a panic of the body the loop is in, under the rules of [Where nothing may leave](#where-nothing-may-leave) and [`try` and arms](#try-and-arms).
+
+A `panic` in a generator, or an error that leaves a call in its body, ends the generator. The step that was running yields no value: the loop binds nothing and its body does not run again. The generator is destroyed when control leaves the loop, as it is when the loop ends or breaks, so its locals are destroyed and its `finally` bodies run exactly once. A generator that panicked is never resumed.
+
+A generator that cannot panic is unchanged by these rules.
+
+SC116E marks the forms that are not supported:
+
+| Form | Reason |
+|---|---|
+| a call of a generator that may panic anywhere but the header of a `for` (held in a variable, passed as an argument, wrapped in a `try` expression) | only a loop tests a step |
+| a generator that may panic, used as a `fn` value | a `fn` type has no such generator |
+| a `panic` generator that is an interface requirement or a `virtual` method | every implementation would have to give its error the same way |
+| a generator whose panic set names a generic parameter | the error type differs per instance |
+| a `panic` `eval` generator | it runs at compile time, where nothing may panic |
 
 ## Propagation
 

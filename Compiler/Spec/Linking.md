@@ -27,6 +27,8 @@ After a successful link in the floor mode ([Driver.md](Driver.md#sysroot-selecti
 
 An optimized build, `-O1` and above, links with safe identical code folding by default, except on WebAssembly targets. On ELF and COFF targets the objects record which addresses are significant, and only functions whose address is not are folded. `--no-icf` turns it off. At `-O0` it is off by default.
 
+An optimized build also drops unreferenced sections: `-fgc-sections` is on by default at `-O1`, `-O2`, `-O3`, `-Os` and `-Oz` and off at `-O0` and `-Og`, and `-fno-gc-sections` turns it off. It is `--gc-sections` on ELF, MinGW and WebAssembly, `-dead_strip` on Mach-O and `-opt:ref` on COFF. While it is on, a Kairo file is compiled with a section per function and per global, because a file in one section has nothing to drop; C and C++ inputs keep clang's layout.
+
 A program file that writes `@set_global_allocator(A)` defines the C symbols of the global allocator ([Interop.md](Interop.md)). The runtime's own definitions of them are weak, so the program's win the link. A second file of the program that sets the global allocator, when no earlier check caught it ([Driver.md](Driver.md#batch-execution)), is reported at the link as one L002E error, "the global allocator is set twice".
 
 ### Output shapes

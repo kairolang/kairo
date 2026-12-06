@@ -106,9 +106,11 @@ The site of a completion is read from the text of the buffer at the cursor, sinc
 
 At a name site the position (a statement, an expression, a type, a declaration, a parameter) decides which keywords are offered. In a type position the names offered are types, modules and type parameters.
 
-The answer is as a rule the whole set for the position, with `isIncomplete: false`: the client filters it as the word grows or shrinks and does not ask again. A member list that is too long is cut and sent with `isIncomplete: true`. The range that an item replaces is stated by the server, and the documentation of an item is read by `completionItem/resolve`.
+The answer is as a rule the whole set for the position, with `isIncomplete: false`: the client filters it as the word grows or shrinks and does not ask again. A request whose marked buffer (the text with the word under the cursor replaced by the marker) and other buffers are those of the last compiler answer is answered from that answer, cut and ordered for the new word; the `$/kals/completed` notice says `memo`. A request arriving while one is being computed waits for it. A member list that is too long is cut and sent with `isIncomplete: true`. The range that an item replaces is stated by the server, and the documentation of an item is read by `completionItem/resolve`.
 
 The trigger characters are `.`, `:` and `>` for a member, `@` for an attribute, and `"` and `/` for the path of a header. A request that a trigger character sent is answered only where the character means its trigger: `/` is also a division, and `>` a comparison.
+
+Destroying a compiler instance frees every file's tokens and identifier table, including files of an import cycle.
 
 ## Freshness
 

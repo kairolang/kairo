@@ -45,13 +45,17 @@ The grammar has ambiguities that tokens alone cannot settle. The parser settles 
 When `<` follows a name in expression position:
 
 1. A lexical binding (a parameter, a local) shadows everything. A type parameter of the enclosing function or type, or a `var` bound to a generic closure, is generic. Any other binding is a value, so `<` is a comparison: a value parameter followed by `<` compares, and `T<>` with `T` a type parameter is a written empty list.
-2. Otherwise the index of the file decides. Any generic entry for the name makes it generic, whichever overload is first. If every entry is a variable, `<` is a comparison. A known function or type that is not generic gives no verdict, so `foo<a>(10)` can still report that `foo` takes no generic arguments while `foo < limit` is a comparison.
+2. Otherwise the index of the file decides, looked up from the innermost enclosing named module out to the file's top level; the first level that has the name decides. Any generic entry for the name makes it generic, whichever overload is first. If every entry is a variable, `<` is a comparison. A known function or type that is not generic gives no verdict, so `foo<a>(10)` can still report that `foo` takes no generic arguments while `foo < limit` is a comparison.
 3. When the index of the file does not have the name, the indexes of the files it imports are asked: a wildcard import with the name as written, and a selective import through the visible name of the item (its alias, if it has one). A plain import of a module contributes nothing to an unqualified name. A hit makes the name generic.
 4. Without a verdict, generic arguments are parsed tentatively and kept only if the list parsed, is not empty (an empty list is kept where the name is known generic, by rules 1 to 3), and the next token can follow a generic name: `(`, `.`, `->`, `::`, `?.`, `?->`, `[`, `{`, `,`, `;`, `)`, `]`, `}`, a newline or the end of the file. Otherwise `<` is a comparison.
 
 `Self` never takes generic arguments, and `<` after it is always a comparison.
 
-A generic list that is closed by `>>` or `>>>` splits the token between the lists it closes. The lexer already splits `>=>` and `>>=>` ([Lexing.md](Lexing.md#operators-and-punctuation)).
+A generic argument that starts with `(` is a grouped or tuple type when its contents parse as a type, and a value expression otherwise: `Arr<(2 + 1)>` passes the value 3, `Box<(*i32)?>` the nullable pointer type. A list parsed tentatively reads an argument that starts with `(` only as a type, so `x.f < (1) || y > (2)` stays a comparison; after a name known to be generic such an argument may be a value.
+
+After a qualified name (`a::b::f<`), the same rule applies at the scope the qualifier names when the file declares it (a module block, a nested module, a type); a qualifier the file does not declare, or a name that scope lacks, falls back to rules 2 to 4 for the bare name. A qualified name `a::b<` is decided by rules 2 to 4 at the scope `a` names: a module or type of the file, or, for a handle that a plain, aliased or symbol-path import or a selective item binds, the module or type it names in the imported file. A wildcard import, a name two imports bind and a name a lexical binding shadows give no scope, and rule 3 then applies to the last name.
+
+A generic list that is closed by `>>` or `>>>` splits the token between the lists it closes. The token after a list closed that way is read as it is after a single `>`: a newline after `f<i32, B<i32>>` ends the statement. The lexer already splits `>=>` and `>>=>` ([Lexing.md](Lexing.md#operators-and-punctuation)).
 
 ### Declaration or statement
 
@@ -93,7 +97,7 @@ An allocation attribute ([NameResolution.md](NameResolution.md#allocation-attrib
 - An operator declaration in a macro body may take its operator from a parameter: `fn op t (...)` with `t` bound to `<` declares `op <`. `op []`, `op []=` and `op ()` are recognized there as well.
 - In a pattern, `(` at the start is always a tuple pattern. A literal or a path is classified by what follows it. The first segment of a path is looked up in the index: a type found there makes a constructor pattern, and a miss is left for Sema to resolve or to report. The dotted form `.Variant` is never looked up.
 - A `[` or `{` in primary position whose matching closer is directly followed by `::` opens a container type that heads a path: `[T]::make()`, `{T}::make()`, `{K: V}::make()`. It names the vector, set or map type of the builtin library, whatever names are in scope. No list, set or map literal is followed by `::`, so the literals are unaffected. A fixed array or a slice in that position is S094E.
-- The heads of classes, structs and unions share one grammar: generic parameters or a specialization intro, the name, specialization arguments, heritage, and an optional `requires` clause. A `where` there is S045E. A class reads its lead modifiers and its `derives` and `impl` lists in either order, and each may open a continuation line. A struct or a union reads `impl` lists only. A missing body is a forward declaration. The body of a struct or a union admits constructors and operators and no named method (S048E).
+- The heads of classes, structs and unions share one grammar: generic parameters or a specialization intro, the name, specialization arguments, heritage, and an optional `requires` clause. A `where` there is S045E. A class reads its lead modifiers and its `derives` and `impl` lists in either order, and each may open a continuation line. A struct or a union reads `impl` lists only. A missing body is a forward declaration. A `requires` clause ends before the declaration's body `{`. The body of a struct or a union admits constructors and operators and no named method (S048E).
 - `else eval if c { }` is a link of a conditional chain: it is the nested `else { eval if c { } }` written as one. The conditional after `else` is an `eval if`, and the rest of its chain is `eval` as well. After a run-time `if`, the `eval` part is decided inside that `else` branch.
 - `t.0` and `.5` are told apart by the lexer ([Lexing.md](Lexing.md#operators-and-punctuation)).
 - An inline foreign block as a statement accepts only `inline "asm"`. Any other language, `"c++"` and `"c"` included, is S095E at the block. Kairo does not embed C or C++ source; declarations come in through `ffi "c++" import` ([Interop.md](Interop.md)).
@@ -106,6 +110,10 @@ An allocation attribute ([NameResolution.md](NameResolution.md#allocation-attrib
 A production that fails reports a diagnostic, leaves a recovery node in the tree, and resynchronizes. A recovery node records which kind of node was intended and keeps what was parsed of it.
 
 Resynchronization skips tokens, balancing `()`, `[]` and `{}`, and stops at the boundary of the construct that failed.
+
+A macro use the preprocessor rejected (an unknown macro, a wrong argument count, a cyclic expansion) leaves a recovery node with no further diagnostic, inside an f-string hole as well as anywhere else in an expression.
+
+An exact repair is a syntax error whose fix-it spells exactly the tree the parser built: S106E, S107E, S108E, S082E, S087E, S076E, S081E, S096E, and the S045E, S047E and S058E forms that drop or move a token the tree already ignores. Only exact repairs let the checks run in the same run.
 
 ### What recovery never consumes
 

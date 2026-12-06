@@ -31,7 +31,7 @@ Not compared, and why:
 | a free imported operator written infix, `__builtin_expect`, `__builtin_assume`, `__builtin_unpredictable` | not written as a call |
 | dependent, in a body that the build parses once for several TUs | its instances are made in TUs, which hold no record of the body's calls |
 | to an operator, an implicit member, or a function whose C++ name is not its Kairo name | there is no proof of where the backend's callee is written; the call counts as agreed only when the callee's location falls inside Kairo's declaration, and as unchecked otherwise |
-| bound to one of several declarations made by one macro invocation | those declarations share one position, so the call agrees with the backend binding it to another of them |
+| bound to one of several declarations made by one macro invocation | functions one macro invocation declares share one position; a call bound to one of them carries the function's name, and among overloads its rank in the order the translation unit declares them, so a call the backend bound to another of them is reported |
 
 Which specialization serves an instance is the backend's choice ([Generics.md](Generics.md)). A callee that is an explicit specialization of a function agrees with its primary template. Inside a generic instance, a callee that is a member of an explicit specialization of a class, or of an instance of a partial one, is counted as chosen per instance and is not a disagreement.
 
@@ -39,9 +39,9 @@ Implicit conversions are not compared: the conversion the backend applies to an 
 
 ## Diagnostic
 
-I012W is reported at the call. For a callee disagreement it names the backend's callee, qualified and with its parameter types, and Kairo's by name, with a note at each declaration that has a source location. The label says whether the call was re-pointed or why not, and whether the backend found its callee by argument-dependent lookup. A finding of kind `adl` has its own message and one note. A finding is reported once per TU.
+I012W is reported at the call. For a callee disagreement it names the backend's callee, qualified and with its parameter types, and Kairo's by name, with a note at each declaration that has a source location. The label says whether the call was re-pointed or why not, and whether the backend found its callee by argument-dependent lookup. A finding of kind `adl` has its own message and one note. A finding is reported once per TU, and once per build for a call that several TUs walk (a generic or `inline` body written in each): when any of them left the call as the backend resolved it, the label says so.
 
-A call whose callees differ is either re-pointed at Kairo's declaration or left as the backend resolved it. The label of I012W says which, and why a call was left. Kairo's declaration is searched for at most 8 times per TU; a later disagreement is reported and left. A finding of kind `adl` is never re-pointed. `-fno-sema-agreement-repair` turns re-pointing off ([Flags](#flags)).
+A call whose callees differ is either re-pointed at Kairo's declaration or left as the backend resolved it. The label of I012W says which, and why a call was left. Kairo's declaration is searched for at most 8 times per TU; a later disagreement is reported and left. Its label says the search limit was reached. A finding of kind `adl` is never re-pointed. `-fno-sema-agreement-repair` turns re-pointing off ([Flags](#flags)).
 
 A TU's findings are stored with its object and replayed by a build that reuses the object.
 

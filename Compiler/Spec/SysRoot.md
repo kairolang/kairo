@@ -84,10 +84,12 @@ A generated sysroot also holds `.kairo-sysroot.json`, with the facts of its buil
 
 `ksys validate DIR` checks a sysroot, and a generated sysroot is checked in the same way before it is published. The checks run in order, and a failure exits with a nonzero status:
 
-1. structure: the manifest, and the directories that it names;
+1. structure: the manifest, the directories that it names, and the linker scripts in its library directories, each of whose files must be found inside the sysroot: an absolute path is read inside the sysroot, a bare name beside the script or in a library directory;
 2. the toolchain accepts the sysroot;
 3. C, C++ and Kairo test programs are built against it, from the manifest alone;
 4. the programs are run where the host can run them: natively, under an emulator found on `PATH`, or not at all. A program that is not run is printed as skipped and never as passed.
+
+Before the builtins are compiled, each `assert_compiles` entry of every quirk that applies to the target is compiled for it at -O0 and at -O2; one that does not compile fails the build (P010E) with the quirk and the entry. A quirk with `post_archive` is refused (P009E) for a generated sysroot.
 
 ## Cache
 

@@ -90,7 +90,7 @@ Verification runs structural checks over the expanded tree. They need no names a
 | a `catch` arm after a bare `catch` in the statement form; two bare `catch` arms | SC008E, SC240E |
 | every `jump!` names a `label!` in the same function; no label is declared twice | SC006E, SC007E |
 | every alternative of a pattern binds the same names; no name is bound twice in one alternative or in one destructuring | SC010E, SC011E |
-| a declared name that is a C++ keyword (SC004E), that uses a prefix the compiler reserves (SC017E), or that is the name of a primitive type (SC331E); a name in a pattern that C++ reserves is a warning (SC005W) | SC004E, SC005W, SC017E, SC331E |
+| a declared name that is a C++ keyword (SC004E; a top-level type alias in a library file named `short`, `int`, `long`, `float` or `double` is not), that uses a prefix the compiler reserves (SC017E), or that is the name of a primitive type (SC331E); a name in a pattern that C++ reserves is a warning (SC005W) | SC004E, SC005W, SC017E, SC331E |
 | a bare `module a::b` pin stands where it has a meaning | R064E |
 
 The patterns of SC005W are `__x` and `_Upper` on every name, and a plain `_lower` on a declaration that C++ code can name. The name of a primitive type always denotes the type. The reason for the naming rules is interop: every Kairo declaration can be named from C++, so its name has to be one that C++ can spell ([Interop.md](Interop.md)).
@@ -111,6 +111,8 @@ The declarations of one name in one scope are examined together:
 
 A record that is named with two of `class`, `struct` and `union` across a forward declaration and its definition is R063E at each forward declaration that disagrees, with a fix-it to the keyword of the definition, or of the first forward declaration when there is no definition. There is no fix-it on a declaration that starts with `final` or `abstract`. The declarations that agree are still linked. A `struct S` or `union U` with no body is a forward declaration, as `class C` is, outside `ffi` too. Two bodies are R029E. A record that is only ever forward-declared is complete nowhere: holding it by value is SC227E.
 
+Generic parameters of a declaration and its definition align by position. A type pack aligns only with a type pack, and the two declarations are one function up to the names of their parameters.
+
 Specializations take no part: they are linked during type resolution, on their arguments. Redeclarations of functions are merged there as well ([TypeResolution.md](TypeResolution.md#redeclaration-merging)).
 
 Modules reopen. Every `module Foo { }` block is a definition, so a module may have several, where a type may have one. Unqualified lookup treats a module scope as all of its blocks. A type name that two blocks of one module share is judged as one name: a forward declaration in one block is linked to its definition in another. This covers the blocks of one TU.
@@ -128,6 +130,8 @@ Every name head is bound to a declaration or to an overload set. The lookup orde
 3. the target of an enclosing `extend`;
 4. the compiler builtins ([Compiler builtins](#compiler-builtins));
 5. otherwise the name is R020E.
+
+A type's header (its generic parameters and their bounds, its `requires` clause, an extension's target, its inherit and impl lists, an enum's underlying type) is looked up from the scope that encloses the declaration, with the header's own generic parameters in scope. The members of its body are not in scope there, and `Self` in a header is the type. In `extend <E impl Item> X<E> impl Iterator { type Item = E }` the header's `Item` is the enclosing scope's, and the body's `Item` is the alias.
 
 The redeclarations of one entity count as one declaration. Specializations never compete for a name. A true overload set is bound as a whole, and call typing chooses from it.
 
