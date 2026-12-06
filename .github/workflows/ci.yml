@@ -8,8 +8,17 @@
 # Runs on every push except to main (main only ever fast-forwards to release
 # commits that already ran) and on pull requests. A pull request from a branch
 # of this repository is covered by that branch's push run, whose checks GitHub
-# shows on the pull request. A pull request from a fork cannot run: the build
-# reads the private ci-deps repo and a fork's pull request gets no secrets.
+# shows on the pull request. A pull request from a fork gets no secrets, and
+# the build reads the private ci-deps repo, so its own run tests nothing: a
+# maintainer reads the change, then runs this workflow with `pr` and `sha`
+#
+#     gh workflow run ci.yml --ref <release branch> -f pr=<number> -f sha=<head commit read>
+#
+# which tests that commit and reports on the pull request as the commit
+# status "ci (fork PR)". The run refuses a head that moved since `sha`, so
+# what runs with the secrets is what was read. Only the trigger and gate
+# jobs may write a status; the jobs that run the pull request's code keep the
+# read-only token and never save a cache.
 
 name: ci
 
@@ -18,31 +27,63 @@ on:
     branches-ignore: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      pr:
+        description: 'A pull request from a fork to test: its number (empty tests the chosen branch)'
+        required: false
+        default: ''
+      sha:
+        description: 'With pr: the head commit that was read, all 40 hex digits; any other head is refused'
+        required: false
+        default: ''
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}-${{ inputs.pr }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  # Whether this event runs the suite: a push does; a pull request from a
-  # branch of this repository is covered by that branch's push run; a fork's
-  # cannot run.
+  # Whether this event runs the suite, and on which commit: a push does, on
+  # its own; a pull request from a branch of this repository is covered by
+  # that branch's push run; a fork's waits for a maintainer's run, which tests
+  # the fork's head (`ref`) only if it is still the `sha` that was read.
   trigger:
     name: 'trigger: push, same-repo PR or fork'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
     outputs:
       run: ${{ steps.m.outputs.run }}
       reason: ${{ steps.m.outputs.reason }}
+      ref: ${{ steps.m.outputs.ref }}
     steps:
       - id: m
         env:
           EVENT: ${{ github.event_name }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR: ${{ inputs.pr }}
+          SHA: ${{ inputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          if [ "$EVENT" != pull_request ]; then
+          set -euo pipefail
+          if [ "$EVENT" = workflow_dispatch ] && [ -n "$PR" ]; then
+            [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::pr must be a pull request number"; exit 1; }
+            [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be the head commit that was read, all 40 hex digits"; exit 1; }
+            read -r head state < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '"\(.head.sha) \(.state)"')
+            [ "$state" = open ] || { echo "::error::pull request #$PR is $state"; exit 1; }
+            [ "$head" = "$SHA" ] || { echo "::error::pull request #$PR's head is $head, not $SHA: read the new commits, then run again with that sha"; exit 1; }
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "reason=fork-pr" >> "$GITHUB_OUTPUT"
+            echo "ref=$SHA" >> "$GITHUB_OUTPUT"
+            gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=pending -f context='ci (fork PR)' \
+              -f description='running, started by a maintainer' -f target_url="$RUN_URL" > /dev/null
+          elif [ "$EVENT" != pull_request ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           elif [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -50,6 +91,7 @@ jobs:
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "reason=fork" >> "$GITHUB_OUTPUT"
+            echo "::notice::a fork's pull request gets no secrets, so this run tests nothing. A maintainer reads the change and runs: gh workflow run ci.yml --ref <release branch> -f pr=$PR_NUMBER -f sha=<the head commit read>; the result shows here as the status 'ci (fork PR)'"
           fi
 
   # Shard counts: keep `expect` in the gate equal to their sum.
@@ -57,35 +99,35 @@ jobs:
     needs: trigger
     if: needs.trigger.outputs.run == 'true'
     uses: ./.github/workflows/ci-target.yml
-    with: {target: linux-x64, triple: x86_64-linux-musl, runner: ubuntu-24.04, shards: 13, seed: kairo-0.3.0-x86_64-linux-musl.tar.xz}
+    with: {ref: '${{ needs.trigger.outputs.ref }}', target: linux-x64, triple: x86_64-linux-musl, runner: ubuntu-24.04, shards: 13, seed: kairo-0.3.0-x86_64-linux-musl.tar.xz}
     secrets: {CI_DEPS_TOKEN: '${{ secrets.CI_DEPS_TOKEN }}'}
 
   linux-arm64:
     needs: trigger
     if: needs.trigger.outputs.run == 'true'
     uses: ./.github/workflows/ci-target.yml
-    with: {target: linux-arm64, triple: aarch64-linux-musl, runner: ubuntu-24.04-arm, shards: 13, seed: kairo-0.3.0-aarch64-linux-musl.tar.xz}
+    with: {ref: '${{ needs.trigger.outputs.ref }}', target: linux-arm64, triple: aarch64-linux-musl, runner: ubuntu-24.04-arm, shards: 13, seed: kairo-0.3.0-aarch64-linux-musl.tar.xz}
     secrets: {CI_DEPS_TOKEN: '${{ secrets.CI_DEPS_TOKEN }}'}
 
   win-x64:
     needs: trigger
     if: needs.trigger.outputs.run == 'true'
     uses: ./.github/workflows/ci-target.yml
-    with: {target: win-x64, triple: x86_64-windows-gnu, runner: windows-2025, shards: 13, seed: kairo-0.3.0-x86_64-windows-gnu.zip, exe: '.exe'}
+    with: {ref: '${{ needs.trigger.outputs.ref }}', target: win-x64, triple: x86_64-windows-gnu, runner: windows-2025, shards: 13, seed: kairo-0.3.0-x86_64-windows-gnu.zip, exe: '.exe'}
     secrets: {CI_DEPS_TOKEN: '${{ secrets.CI_DEPS_TOKEN }}'}
 
   win-arm64:
     needs: trigger
     if: needs.trigger.outputs.run == 'true'
     uses: ./.github/workflows/ci-target.yml
-    with: {target: win-arm64, triple: aarch64-windows-gnu, runner: windows-11-arm, shards: 13, seed: kairo-0.3.0-aarch64-windows-gnu.zip, exe: '.exe'}
+    with: {ref: '${{ needs.trigger.outputs.ref }}', target: win-arm64, triple: aarch64-windows-gnu, runner: windows-11-arm, shards: 13, seed: kairo-0.3.0-aarch64-windows-gnu.zip, exe: '.exe'}
     secrets: {CI_DEPS_TOKEN: '${{ secrets.CI_DEPS_TOKEN }}'}
 
   mac-arm64:
     needs: trigger
     if: needs.trigger.outputs.run == 'true'
     uses: ./.github/workflows/ci-target.yml
-    with: {target: mac-arm64, triple: arm64-apple-macosx11.0, runner: macos-15, shards: 5, sysroot: arm64-apple-macosx}
+    with: {ref: '${{ needs.trigger.outputs.ref }}', target: mac-arm64, triple: arm64-apple-macosx11.0, runner: macos-15, shards: 5, sysroot: arm64-apple-macosx}
     secrets: {CI_DEPS_TOKEN: '${{ secrets.CI_DEPS_TOKEN }}'}
 
   # Compiler/Spec/SelfHosting.md, "Fixed point": the seed-built compiler (A,
@@ -105,6 +147,9 @@ jobs:
       TRIPLE: x86_64-linux-musl
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.trigger.outputs.ref }}
+          persist-credentials: ${{ needs.trigger.outputs.ref == '' }}
 
       - uses: actions/setup-python@v5
         with:
@@ -148,21 +193,22 @@ jobs:
             exit 1
           }
 
+  # A fork's own pull request run has no gate: it tested nothing, and its
+  # result comes from the maintainer's run as the status "ci (fork PR)". The
+  # gate checks out this workflow's own commit, never the pull request's: it
+  # can write a status, and it reads the shards' results only as data.
   gate:
     name: gate
     needs: [trigger, linux-x64, linux-arm64, win-x64, win-arm64, mac-arm64, selfhost]
-    if: always()
+    if: ${{ always() && needs.trigger.result == 'success' && needs.trigger.outputs.reason != 'fork' }}
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      statuses: write
     steps:
       - name: Pull request covered by the push run
         if: needs.trigger.outputs.reason == 'same-repo'
         run: echo "::notice::this branch's push run tests the same commit; its checks are on this pull request"
-
-      - name: Fork pull requests cannot run
-        if: needs.trigger.outputs.reason == 'fork'
-        run: |
-          echo "::error::the build reads the private ci-deps repo, and a fork's pull request gets no secrets: a maintainer pushes the branch to kairolang/kairo to run CI"
-          exit 1
 
       - uses: actions/checkout@v4
         if: needs.trigger.outputs.run == 'true'
@@ -205,6 +251,19 @@ jobs:
           name: badges
           path: badges/*.json
           retention-days: 7
+
+      - name: Report the result on the pull request
+        if: ${{ always() && needs.trigger.outputs.reason == 'fork-pr' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.trigger.outputs.ref }}
+          STATUS: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          state=failure
+          if [ "$STATUS" = success ]; then state=success; fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context='ci (fork PR)' \
+            -f description="gate: $state" -f target_url="$RUN_URL" > /dev/null
 
   # The README's badges read shields.io endpoint files from the badges branch,
   # which holds only those files. Only a push to a release branch updates it,

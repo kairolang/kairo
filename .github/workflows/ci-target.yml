@@ -23,6 +23,10 @@ on:
       seed: {type: string, default: ''}            # seed archive that carries the sysroot
       sysroot: {type: string, default: ''}         # else: the ci-deps sysroot release's root
       exe: {type: string, default: ''}
+      # A fork pull request's head commit (ci.yml checks it is the one that
+      # was read); empty checks out the event's own commit. With a ref, the
+      # jobs keep no git credentials and only restore caches.
+      ref: {type: string, default: ''}
     secrets:
       CI_DEPS_TOKEN: {required: true}
 
@@ -62,6 +66,9 @@ jobs:
       GH_TOKEN: ${{ secrets.CI_DEPS_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: ${{ inputs.ref == '' }}
 
       - uses: actions/setup-python@v5
         with:
@@ -81,7 +88,10 @@ jobs:
       # build/objcache holds the Kairo TUs and the registry; .native-objs the
       # one native object, clang's cc1as_main.cpp, which the TU cache does not hold.
       # The objects' own keys decide reuse; the cache key only picks the newest.
-      - uses: actions/cache@v4
+      # A fork pull request's run only restores: a cache it saved would be
+      # read by the trusted runs of this branch.
+      - id: objcache
+        uses: actions/cache/restore@v4
         with:
           path: |
             build/objcache
@@ -154,6 +164,14 @@ jobs:
       - id: shards
         run: echo "list=$(python3 -c 'import json;print(json.dumps(list(range(1, ${{ inputs.shards }} + 1))))')" >> "$GITHUB_OUTPUT"
 
+      - uses: actions/cache/save@v4
+        if: ${{ inputs.ref == '' && steps.objcache.outputs.cache-hit != 'true' }}
+        with:
+          path: |
+            build/objcache
+            build/.native-objs
+          key: ${{ steps.objcache.outputs.cache-primary-key }}
+
   lit:
     name: lit ${{ matrix.shard }}/${{ inputs.shards }}
     needs: build
@@ -178,6 +196,9 @@ jobs:
         run: git config --global core.autocrlf false
 
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: ${{ inputs.ref == '' }}
 
       - uses: actions/setup-python@v5
         with:
