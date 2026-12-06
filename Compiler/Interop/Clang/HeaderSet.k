@@ -945,6 +945,53 @@ pub class HeaderSet {
         return self.kfid_for(csm->getDecomposedExpansionLoc(loc).first)
     }
 
+    /// The Kairo range of clang's `b` .. `e`, `e` naming the start of the
+    /// last token: the extent runs to that token's end. Invalid when `b`'s
+    /// file has no Kairo fid (a header no declaration was imported from);
+    /// one byte when `e` is in another file or before `b`.
+    pub fn token_range(self,
+                       csm: unsafe *clang::SourceManager,
+                       ksm: *SourceManager,
+                       lo:  unsafe *const clang::LangOptions,
+                       b:   clang::SourceLocation,
+                       e:   clang::SourceLocation) -> SourceRange {
+        if !b.isValid() {
+            return SourceRange::invalid()
+        }
+
+        var db = csm->getDecomposedExpansionLoc(b)
+        var kb = self.kfid_for(db.first)
+        if kb == 0 {
+            return SourceRange::invalid()
+        }
+
+        var len: usize = 1
+        if e.isValid() {
+            var de = csm->getDecomposedExpansionLoc(e)
+            if de.first == db.first && de.second >= db.second {
+                var el = clang::Lexer::MeasureTokenLength(
+                    csm->getExpansionLoc(e),
+                    *csm,
+                    *lo,
+                )
+
+                len = ((de.second - db.second) as usize) + (el as usize)
+            }
+        }
+
+        var buf = csm->getBufferData(db.first)
+        var off = db.second as usize
+        if off >= buf.size() {
+            return SourceRange::invalid()
+        }
+
+        if len == 0 || off + len > buf.size() {
+            len = 1
+        }
+
+        return ksm->get_range(kb, off, len)
+    }
+
     /// The Kairo range of `name` as written at `loc`, or invalid when its
     /// file has no Kairo fid (scratch buffers, <built-in>).
     pub fn name_range_at(self,

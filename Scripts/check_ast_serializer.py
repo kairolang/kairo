@@ -57,6 +57,7 @@ NOT_AST = {
     "MoveOut": "FunctionDecl::move_out, written by MoveCheck",
     "ClosureExpr::Held": "ClosureExpr::held, written by ClosureCaptures",
     "ForeignLayout": "FFILinkage::layout, written by Sema/Foreign",
+    "CxxDefault": "ParamDecl::cxx_default, written by Sema/Foreign (DeclImport)",
     "FloatLayout": "a builtin type's description, not a node",
     "BuiltinInfo": "a builtin type's description, not a node",
     "ExtensionGate": "Sema's fact about a conditional extension (ExtensionDecl::gate), not a node",

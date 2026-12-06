@@ -829,6 +829,13 @@ pub class CompilerInstance {
         return self.invocation()->ok
     }
 
+    /// Whether the flags themselves parsed: false for an unknown or
+    /// malformed flag, true for a run only short of its inputs, which an
+    /// info query does not need. The info queries gate on this.
+    pub fn flags_ok(self) -> bool {
+        return self.invocation()->args.flags_ok
+    }
+
     /// The exit status of a run args_ok() rejected: 1, or the sysroot
     /// generator's own 2 (refusal) / 3 (failure).
     pub fn failure_status(self) -> i32 {

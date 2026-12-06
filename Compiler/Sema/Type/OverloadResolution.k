@@ -114,6 +114,7 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations::{
     ClassDecl,
+    CxxDefaultKind,
     EnumDecl,
     FunctionDecl,
     InheritEdge,
@@ -145,6 +146,7 @@ import AST::Node::Types::{
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
 import Diagnostic::Code::DiagCode
+import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::NoteText::declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceLocation::SourceLocation
@@ -595,6 +597,9 @@ pub class Candidate {
     /// is exactly ONE candidate; with an overload set the specific rule is a
     /// property of one candidate, not of the call, so it stays a note.
     pub var reason_code: DiagID = DiagID::SC001E
+    /// SC107E only: the parameter carrying the skipped C++ default that did
+    /// not fold to a constant, for the note naming it.
+    pub var unfolded: *ParamDecl? = null
     /// per arg: param index, ARG_PACK_TAIL for the Kairo pack tail,
     /// ARG_C_VARARG for a C `...` tail (no parameter at all;
     /// finish_call_args finds none and types a literal there with its
@@ -3543,19 +3548,29 @@ pub class OverloadResolution {
         }
 
         // 3b. A C++ function's defaults are clang's, applied by omission, and a
-        //     C++ call can only omit TRAILING arguments. A named argument that
-        //     fills a parameter after an unfilled defaulted one has no C++
-        //     spelling.
+        //     C++ call can only omit TRAILING arguments. An unfilled slot before
+        //     a filled one is passed the constant clang folded its default to
+        //     (CallLowering); one that did not fold has no C++ spelling. The
+        //     folded slot is no argument, so it ranks nothing.
         if unwrap!(f)->is_imported() {
             var skipped: *ParamDecl? = null
+            var skip_d:  *ParamDecl? = null
             for var j: usize = 0; j < nparams; ++j {
                 if j == pack_at {
                     continue
                 }
 
                 if filled[j] == 0 {
-                    if skipped == &null {
+                    var *pd? = self.tu.param_default(
+                        f,
+                        self.tu.param_index(unwrap!(f), params[j]),
+                    )
+
+                    if skipped == &null
+                        && (pd == &null
+                            || unwrap!(pd)->cxx_default.kind == CxxDefaultKind::None) {
                         skipped = params[j]
+                        skip_d  = pd
                     }
 
                     continue
@@ -3565,6 +3580,7 @@ pub class OverloadResolution {
                     c->reject()
                     c->reason_code = DiagID::SC107E
                     c->reason = f"parameter '{self.tu.param_name(params[j])}' is given but '{self.tu.param_name(skipped)}' before it is left to its C++ default; a C++ call can only leave out trailing defaults"
+                    c->unfolded = skip_d
                     return
                 }
             }
@@ -5522,6 +5538,20 @@ pub class OverloadResolution {
         return &null
     }
 
+    /// SC107E's note: the skipped C++ default, spelled, at its parameter.
+    priv fn _note_unfolded(self, b: *DiagBuilder, p: *ParamDecl?) {
+        if p == &null || !unwrap!(p)->cxx_default.at.is_valid() {
+            return
+        }
+
+        var *pd  = unwrap!(p)
+        var text = self.sc->ctx->sm->get_text(pd->cxx_default.at)
+        b->note(
+            pd->cxx_default.at.start,
+            f"'{self.tu.param_name(pd)}' defaults to '{text}', which is not a constant Kairo can pass in its place; pass it explicitly",
+        )->child_first(pd->cxx_default.at)
+    }
+
     priv fn _report_no_viable(self,
                               cs:         *[Candidate],
                               at:         SourceRange,
@@ -5546,6 +5576,7 @@ pub class OverloadResolution {
                     unwrap!(only->f)->range,
                 )
 
+                self._note_unfolded(&sb, only->unfolded)
                 if bb != &null {
                     note_borrowed_binder(self.sc, &sb, bb)
                 }

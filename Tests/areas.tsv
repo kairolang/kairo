@@ -1180,6 +1180,8 @@ codegen/defaults/dependent_generic_call.k	expr.default-args	generics.instantiati
 codegen/defaults/dependent_method_call.k	expr.default-args	generics.instantiation,expr.calls
 codegen/defaults/ffi_defaults.k	expr.default-args	cxx.calls,cxx.headers
 codegen/defaults/ffi_defaults_skip.k	expr.default-args	cxx.calls
+codegen/defaults/ffi_skip_const.k	expr.default-args	cxx.calls,cxx.headers
+codegen/defaults/ffi_skip_nonconst.k	expr.default-args	cxx.calls
 codegen/defaults/generic_sibling_default.k	sema.unsupported	expr.default-args,generics.instantiation
 codegen/defaults/order.k	expr.default-args	lower.sequencing,expr.calls
 codegen/defaults/packs.k	packs	expr.default-args,expr.calls
@@ -4741,3 +4743,6 @@ codegen/witness/eq_from_spaceship_run.k	iface.witnesses	ops.overloading,iface.co
 sema/check/eq_from_spaceship_reject.k	iface.conformance	ops.overloading
 sema/expr_typer/overload_set_target_pick.k	expr.overloads	expr.calls,generics.instantiation,cxx.calls
 codegen/functions/overload_set_as_value_run.k	expr.overloads	expr.calls,closures,cg.core
+sema/check/safe_pointer_no_default.k	life.init	ptr.kinds,stmt.bindings,tuples
+codegen/nullable/pointer_no_initializer_run.k	ptr.kinds	null.operators,life.init
+cli/driver/info_query_bad_flag.k	drv.cli	drv.info,diag.rendering

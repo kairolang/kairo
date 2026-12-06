@@ -1353,58 +1353,19 @@ pub class ForeignInstantiate {
         v.blocker     = a.blocker_name()
         v.in_top      = a.inside == &null || a.in_is(fd)
         v.blocker_top = a.blocker == &null || a.blocker_is(fd)
-        v.at          = self._header_range(hs, a.begin, a.end)
-        return v
-    }
-
-    /// The Kairo range of clang's `b` .. `e` in `hs`, invalid when the
-    /// file has no Kairo fid (a header no declaration was imported from).
-    /// Under the set's sema_lock().
-    priv fn _header_range(self,
-                          hs: unsafe *HeaderSet,
-                          b:  clang::SourceLocation,
-                          e:  clang::SourceLocation) -> SourceRange {
-        if !b.isValid() {
-            return SourceRange::invalid()
-        }
-
         var unsafe *csm = hs->csm()
-        if csm == &null {
-            return SourceRange::invalid()
+        var unsafe *hc  = hs->ast()
+        if csm != &null && hc != &null {
+            v.at = hs->token_range(
+                csm,
+                self._hindex->ksm(),
+                unsafe &hc->getLangOpts(),
+                a.begin,
+                a.end,
+            )
         }
 
-        var db = csm->getDecomposedExpansionLoc(b)
-        var kb = hs->kfid_for(db.first)
-        if kb == 0 {
-            return SourceRange::invalid()
-        }
-
-        var        len:  usize = 1
-        var unsafe *cctx       = hs->ast()
-        if e.isValid() && cctx != &null {
-            var de = csm->getDecomposedExpansionLoc(e)
-            if de.first == db.first && de.second >= db.second {
-                var el = clang::Lexer::MeasureTokenLength(
-                    csm->getExpansionLoc(e),
-                    *csm,
-                    cctx->getLangOpts(),
-                )
-
-                len = ((de.second - db.second) as usize) + (el as usize)
-            }
-        }
-
-        var buf = csm->getBufferData(db.first)
-        var off = db.second as usize
-        if off >= buf.size() {
-            return SourceRange::invalid()
-        }
-
-        if len == 0 || off + len > buf.size() {
-            len = 1
-        }
-
-        return self._hindex->ksm()->get_range(kb, off, len)
+        return v
     }
 
     /// The return type clang deduces for the imported non-template `f`

@@ -1287,6 +1287,8 @@ pub class Command {
             result.ok = false
         }
 
+        result.flags_ok = result.ok
+
         for var t: usize = 0; t < self._table.size(); ++t {
             var *def = &self._table[t]
             if !def->default_.is_required {

@@ -508,6 +508,12 @@ pub class ParamDecl derives Decl {
     pub var index:       u32    = 0 ///< position in the parameter list.
     pub var unname:      bool   = false ///< true for the `unnamed` parameter.
     pub var has_default: bool   = false ///< imported C++ param with a default arg; no Kairo expr to carry.
+    /// has_default only: the value clang folded the default to, when it is a
+    /// constant Kairo can pass in its slot. A named argument after an
+    /// unfilled slot needs it: C++ can omit only trailing arguments, so
+    /// CallLowering passes this value there. None: not folded, and the skip
+    /// stays SC107E.
+    pub var cxx_default: CxxDefault
     /// Imported C++ param whose C integer type maps to the same Kairo integer
     /// as another C type but is not the one the target spells that width
     /// with (`long` on LLP64 is i32, as `int` is). TypeImport::is_int_alias
@@ -1953,6 +1959,24 @@ pub class ExtensionDecl
     static fn decl_kind() -> DeclKind {
         return DeclKind::ExtensionDecl
     }
+}
+
+pub enum CxxDefaultKind derives u8 {
+    None = 0,
+    Int,   ///< an integer, enumerator or character: `int_v`, at the parameter's type
+    Bool,  ///< `int_v.mag` is 0 or 1
+    Float, ///< `float_v`, exact for a `float` or `double` parameter
+    Null,  ///< a null pointer
+}
+
+/// An imported C++ parameter's default as clang folded it (ParamDecl::
+/// cxx_default). `at` is the default's own text, for the note when it does
+/// not fold; invalid when clang gave no location in a tracked file.
+pub struct CxxDefault {
+    pub var kind:    CxxDefaultKind = CxxDefaultKind::None
+    pub var int_v:   IntConst
+    pub var float_v: f64            = 0.0
+    pub var at:      SourceRange
 }
 
 /// An integer constant: what Sema's constant evaluator (Sema/Check/

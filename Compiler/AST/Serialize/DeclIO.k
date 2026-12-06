@@ -414,6 +414,11 @@ fn io_param_decl(ar: *ASTArchive, n: *Declarations::ParamDecl) {
     ar->range(&n->mode_range)
     eval if defined!(DEBUG) {
         ar->sema_false(n->has_default, "ParamDecl::has_default")
+        ar->sema_false(
+            n->cxx_default.kind != Declarations::CxxDefaultKind::None,
+            "ParamDecl::cxx_default",
+        )
+
         ar->sema_false(n->cxx_int_alias, "ParamDecl::cxx_int_alias")
         ar->sema_false(n->cxx_float_alias, "ParamDecl::cxx_float_alias")
         ar->sema_false(n->cxx_alias_ptr, "ParamDecl::cxx_alias_ptr")

@@ -39,9 +39,11 @@
 ///     body it came from.
 ///
 ///     An imported C++ default (`has_default`, no expression) has no thunk:
-///     the argument is omitted and clang applies it. The one headroom this
-///     layer gives clang, on purpose; X rejects a call that would need a
-///     non-trailing omission (SC107E).
+///     a trailing one is omitted and clang applies it, the one headroom this
+///     layer gives clang, on purpose. One before a passed slot cannot be
+///     omitted: it is passed the constant clang folded it to
+///     (ParamDecl::cxx_default); X rejects the call when it did not fold
+///     (SC107E).
 ///
 ///   \par Order
 ///     Explicit arguments evaluate left to right as written; defaults after
@@ -128,6 +130,7 @@ import AST::Node::Casting::{
     isa,
 }
 import AST::Node::Declarations::{
+    CxxDefaultKind,
     FunctionDecl,
     ParamDecl,
 }
@@ -142,6 +145,7 @@ import AST::Node::Expressions::{
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
+    NullLiteralExpr,
 }
 import AST::Node::Statements::{
     CompoundStmt,
@@ -182,9 +186,10 @@ pub class ThunkSlot {
 
 pub enum PlanKind derives u8 {
     Arg = 0, ///< an explicit argument, `index` into args.
-    Thunk,   ///< a Kairo default, `index` into f->params.
-    Omit,    ///< an imported C++ default: nothing emitted.
-    Pack,    ///< args[index .. index + len) as one slice.
+    Thunk, ///< a Kairo default, `index` into f->params.
+    Omit, ///< an imported C++ default: nothing emitted.
+    Folded, ///< an imported C++ default before a passed slot: its folded constant, `index` into f->params.
+    Pack, ///< args[index .. index + len) as one slice.
 }
 
 pub class PlanSlot {
@@ -702,7 +707,6 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         var plan:    [PlanSlot]
         var identity            = !named
         var next:    i32        = 0
-        var omitted             = false
         for var i: usize = 0; i < np; ++i {
             var *p = f->params[i]
             var m  = n->arg_map[i]
@@ -738,17 +742,29 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                 next          = m + 1
             }
 
-            if omitted && s.kind != PlanKind::Omit {
-                kairo::std::ice_fail(
-                    "CallLowering: an argument follows an omitted C++ default; OverloadResolution should have rejected it (SC107E)",
-                )
-            }
-
-            if s.kind == PlanKind::Omit {
-                omitted = true
-            }
-
             plan.push(s)
+        }
+
+        // C++ omits only trailing arguments: an omitted C++ default before a
+        // slot that is passed takes the constant clang folded it to. An
+        // empty type pack passes nothing, so it does not end the tail.
+        var tail = true
+        for var i = plan.size(); i > 0; --i {
+            var *s = &plan[i - 1]
+            if s->kind == PlanKind::Omit {
+                if !tail {
+                    var *pd? = self.tu.param_default(f, s->index)
+                    if pd == &null || unwrap!(pd)->cxx_default.kind == CxxDefaultKind::None {
+                        kairo::std::ice_fail(
+                            "CallLowering: an argument follows an omitted C++ default that did not fold; OverloadResolution should have rejected it (SC107E)",
+                        )
+                    }
+
+                    s->kind = PlanKind::Folded
+                }
+            } else if s->kind != PlanKind::Pack || s->len > 0 || !param_is_type_pack(s->param) {
+                tail = false
+            }
         }
 
         if identity {
@@ -773,7 +789,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                 continue
             }
 
-            if s->kind == PlanKind::Omit {
+            if s->kind == PlanKind::Omit || s->kind == PlanKind::Folded {
                 continue
             }
 
@@ -866,6 +882,8 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                     out.push(self._thunk_call(n, f, s))
                 } case PlanKind::Omit {
                     0
+                } case PlanKind::Folded {
+                    out.push(self._folded_arg(n, f, s))
                 } case PlanKind::Pack {
                     // A type pack is a C++ parameter pack: its run stays one
                     // argument per element, in place (param_is_type_pack).
@@ -908,6 +926,46 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     priv fn _imported_default(self, f: *FunctionDecl, i: usize) -> bool {
         var *p? = self.tu.param_default(f, i)
         return p != &null && p->has_default && p->default_val == &null && p->default_thunk == &null
+    }
+
+    /// The constant a skipped C++ default folded to (ParamDecl::cxx_default),
+    /// typed as the parameter. A constant has no effect, so passing it in
+    /// place keeps "defaults run after every explicit argument" true.
+    priv fn _folded_arg(self, n: *CallExpr, f: *FunctionDecl, s: *PlanSlot) -> *Expr {
+        var *pd? = self.tu.param_default(f, s->index)
+        if pd == &null || s->param == &null || unwrap!(s->param)->type_ == &null {
+            kairo::std::ice_fail(
+                "CallLowering: a folded C++ default has no parameter type",
+            )
+        }
+
+        var *d  = &unwrap!(pd)->cxx_default
+        var *ty = unwrap!(unwrap!(s->param)->type_)
+        match d->kind {
+            case CxxDefaultKind::Int {
+                var v = d->int_v.mag
+                if d->int_v.neg {
+                    v = (~v) + 1
+                }
+
+                return self.synth.typed_int_literal(n->range, v, ty)
+            } case CxxDefaultKind::Bool {
+                return self.synth.bool_literal(n->range, d->int_v.mag != 0)
+            } case CxxDefaultKind::Float {
+                return self.synth.float_literal(n->range, d->float_v, ty)
+            } case CxxDefaultKind::Null {
+                var *z = NullLiteralExpr::create(self.ctx, n->range, true)
+                z->type_          = ty
+                z->value_category = Expr::ValueCategory::RValue
+                return z
+            } default {
+                kairo::std::ice_fail(
+                    "CallLowering: a C++ default that did not fold",
+                )
+            }
+        }
+
+        return n
     }
 
     /// `__kairo_default_f_x()`, resolved, typed, and for a generic callee

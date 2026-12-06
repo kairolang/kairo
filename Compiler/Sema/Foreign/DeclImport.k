@@ -1921,6 +1921,90 @@ pub class DeclImport {
         }
     }
 
+    /// The constant an imported parameter's default folds to, for a call
+    /// that names a later parameter: C++ omits only trailing arguments, so
+    /// that slot gets the value itself (ParamDecl::cxx_default). Folded by
+    /// clang's evaluator, as _define_constexpr_var's value is. A default
+    /// that is dependent, has an effect, or is no integer, enumerator, bool,
+    /// `float` / `double` or null pointer stays unfolded. A class template
+    /// instance's default is the pattern's, uninstantiated: its value holds
+    /// for every instance only when it already has this parameter's type.
+    priv fn _fold_default(self, p: unsafe *clang::ParmVarDecl, kp: *Declarations::ParamDecl) {
+        if !p->hasDefaultArg() || p->hasUnparsedDefaultArg() {
+            return
+        }
+
+        var dr = p->getDefaultArgRange()
+        kp->cxx_default.at = self._set->token_range(
+            self.csm,
+            self.ksm,
+            unsafe &self.cctx->getLangOpts(),
+            dr.getBegin(),
+            dr.getEnd(),
+        )
+
+        var        pt   = p->getType()
+        var        inst = p->hasUninstantiatedDefaultArg()
+        var unsafe *e   = p->getInit()
+        if inst {
+            e = p->getUninstantiatedDefaultArg()
+        } else {
+            e = p->getDefaultArg()
+        }
+
+        if e == &null
+            || pt->isReferenceType()
+            || pt->isDependentType()
+            || e->isValueDependent()
+            || e->isTypeDependent()
+            || e->containsErrors() {
+            return
+        }
+
+        if inst && !self.cctx->hasSameUnqualifiedType(e->getType(), pt) {
+            return
+        }
+
+        var er = clang::Expr::EvalResult()
+        if !e->EvaluateAsRValue(&er, *self.cctx, true) || er.HasSideEffects {
+            return
+        }
+
+        var *d = &kp->cxx_default
+        if pt->isBooleanType() && er.Val.isInt() {
+            d->int_v = TypeImport::int_const(er.Val.getInt())
+            d->kind  = Declarations::CxxDefaultKind::Bool
+        } else if pt->isIntegralOrEnumerationType() && er.Val.isInt() {
+            // negative values are passed as their 64-bit two's complement
+            // cast to the parameter's type: no wider type takes that form
+            var c = TypeImport::int_const(er.Val.getInt())
+            if c.ok && (!c.neg || self.cctx->getTypeSize(pt) <= 64) {
+                d->int_v = c
+                d->kind  = Declarations::CxxDefaultKind::Int
+            }
+        } else if pt->isRealFloatingType() && er.Val.isFloat() {
+            // 32 and 64 bits are IEEE single and double on every target;
+            // anything else (long double, half) has no exact f64 form here
+            var bits = self.cctx->getTypeSize(pt)
+            var v    = 0.0
+            if bits == 64 {
+                v = er.Val.getFloat().convertToDouble()
+            } else if bits == 32 {
+                v = er.Val.getFloat().convertToFloat()
+            } else {
+                return
+            }
+
+            // NaN and infinities have no literal
+            if v == v && v - v == 0.0 {
+                d->float_v = v
+                d->kind    = Declarations::CxxDefaultKind::Float
+            }
+        } else if pt->isPointerType() && er.Val.isLValue() && er.Val.isNullPointer() {
+            d->kind = Declarations::CxxDefaultKind::Null
+        }
+    }
+
     /// Every Kairo decl owning a template parameter list that encloses `d`
     /// (`d`'s own included), outermost first: index = clang depth. A method
     /// of a class template sees the class at depth 0; a member template of
@@ -2723,8 +2807,9 @@ pub class DeclImport {
                 unnamed,
             )
 
-            kp->is_pack         = is_pack
-            kp->has_default     = p->hasDefaultArg()                  // read by OverloadResolution.
+            kp->is_pack     = is_pack
+            kp->has_default = p->hasDefaultArg() // read by OverloadResolution.
+            self._fold_default(p, kp)
             kp->cxx_int_alias   = ti->is_int_alias(p->getType())
             kp->cxx_float_alias = ti->is_float_alias(p->getType())
             kp->cxx_alias_ptr   = ti->is_alias_indirect(p->getType())

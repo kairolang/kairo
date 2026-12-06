@@ -639,6 +639,15 @@ extend EmitIR {
             }
         }
 
+        // LowerSynth::float_literal: no digits behind it, the value is all
+        if d != &null
+            && !wrapped
+            && !d->body.is_valid()
+            && d->has_flag(Immediate::FloatFlags::IsHex) {
+            self._minted_float(t.range, n->type_, d->value_ieee as f64)
+            return
+        }
+
         if d == &null || !d->body.is_valid() {
             self._cg->out()->synth(t, clang::tok::numeric_constant)
             return
@@ -672,6 +681,62 @@ extend EmitIR {
         }
 
         self._float_text_at(t.range, n->type_, k, &digits)
+    }
+
+    /// `v` as a hex float of the float type `ty`: an integer mantissa and a
+    /// power of two, both exact, so `v` is the value clang reads at any
+    /// width that holds it. Negative (-0.0 included) is `(-L)`.
+    priv fn _minted_float(self, at: SourceRange, ty: *Type?, v: f64) {
+        var k   = BuiltinKind::COUNT
+        var *c? = canon_unqual(ty)
+        if c != &null && isa<BuiltinType>(c) {
+            k = cast<BuiltinType>(c)->builtin
+        }
+
+        var neg     = v < 0.0 || (v == 0.0 && 1.0 / v < 0.0)
+        var m       = if (neg) => (-v) else => v
+        var e:  i64 = 0
+        // a double of 2^64 or more is an even integer: halving it is exact
+        while m >= 18446744073709551616.0 {
+            m = m / 2.0
+            e += 1
+        }
+
+        // below 2^53 once it has a fraction, so doubling ends exact
+        while ((m as u64) as f64) != m {
+            m = m * 2.0
+            e -= 1
+        }
+
+        var u         = m as u64
+        var rev: [u8]
+        while u != 0 {
+            var nib = (u & 0xF) as u8
+            rev.push(
+                if (nib < 10) => (('0' as u8) + nib) else => (('a' as u8) + (nib - 10)),
+            )
+
+            u = u >> 4
+        }
+
+        var digits = "0x"
+        if rev.size() == 0 {
+            digits.push('0' as u8)
+        }
+
+        for var i = rev.size(); i > 0; --i {
+            digits.push(rev[i - 1])
+        }
+
+        digits += f"p{e}"
+        if neg {
+            self._cg->out()->spell(at, "(-")
+        }
+
+        self._float_text_at(at, ty, k, &digits)
+        if neg {
+            self._cg->out()->spell(at, ")")
+        }
     }
 
     /// Number text `digits` (FloatData::number_text, or IntData::float_text

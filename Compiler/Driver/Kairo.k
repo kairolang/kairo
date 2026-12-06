@@ -212,6 +212,11 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     ///   Most are stubs until their subsystems exist. run_info_query() handles
     ///   the implemented subset (currently --print-cfg).
     if unwrap!(ci)->wants_info_query() {
+        if !unwrap!(ci)->flags_ok() {
+            unwrap!(ci)->flush_errors()
+            return unwrap!(ci)->failure_status()
+        }
+
         return unwrap!(ci)->run_info_query()
     }
 

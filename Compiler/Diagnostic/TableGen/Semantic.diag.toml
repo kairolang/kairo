@@ -2415,25 +2415,29 @@ group = "type-check"
     """
 
 [SC107]
-brief = "a C++ call can only leave out trailing default arguments"
+brief = "a named argument skips a C++ default that is not a constant"
 group = "type-check"
 
     [SC107.E]
     explain = """
-    # named argument skips a C++ default
+    # named argument skips a C++ default that is not a constant
 
-    an imported C++ function's defaults are applied by clang, and a C++ call can only leave out
-    TRAILING arguments. naming a later parameter while an earlier defaulted one is left out has no
-    C++ spelling.
+    an imported C++ function's trailing defaults are left out of the call and applied by clang. a
+    defaulted parameter BEFORE one that is given cannot be left out: it is passed its default's
+    value instead, which needs a default clang folds to a constant (an integer, an enumerator, a
+    bool, a `float` or `double`, or a null pointer). any other default (a function call, a string,
+    one that depends on a template parameter) has no value to pass, and naming a later parameter
+    is an error. the note shows the default.
 
     ```kairo
-    // C++: void open(const char* path, int mode = 0, int flags = 0);
-    open("f", flags: 1);   // error: `mode` is skipped but `flags` after it is given
+    // C++: int next_mode();
+    //      void open(const char* path, int mode = next_mode(), int flags = 0);
+    open("f", flags: 1);   // error: `mode` is skipped and its default is no constant
     ```
 
     ## how to fix
 
-    pass every parameter up to the last one you name, writing the default value out explicitly.
+    pass every parameter up to the last one you name, writing the skipped default out explicitly.
     """
 
 [SC108]

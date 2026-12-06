@@ -98,6 +98,7 @@ import AST::Node::Expressions::{
 import AST::Node::PrimaryExpressions::{
     BooleanLiteralExpr,
     ChainExpr,
+    FloatingLiteralExpr,
     IntegerLiteralExpr,
     NamedIdentExpr,
     StringLiteralExpr,
@@ -116,6 +117,7 @@ import AST::Visitor::ASTWriter::ListBuilder
 import Codegen::CodegenICE::codegen_ice
 import Codegen::Spell::Spell::Speller
 import Lexer::Immediate::{
+    ImmFloat,
     Immediate,
     string_chain_bytes,
 }
@@ -181,6 +183,34 @@ pub class LowerSynth {
     /// An integer literal typed `kind`, its IntData slot minted and written
     /// straight in: no source text, so EmitIR spells it from the value.
     pub fn int_literal(self, range: SourceRange, value: u64, kind: BuiltinKind) -> *Expr {
+        return self._int_lit(
+            range,
+            value,
+            self.sc->builtin(kind),
+            FlagSet<Immediate::IntFlags, u8>(),
+        )
+    }
+
+    /// An integer literal typed `ty`, an integer or enum type, holding the
+    /// 64 bits `value`: the suffixed form, so EmitIR spells it cast to `ty`
+    /// (`static_cast<T>(v)`) and a negative value's two's complement lands
+    /// on the value itself.
+    pub fn typed_int_literal(self, range: SourceRange, value: u64, ty: *Type) -> *Expr {
+        return self._int_lit(
+            range,
+            value,
+            ty,
+            FlagSet<Immediate::IntFlags, u8>().plus(
+                Immediate::IntFlags::HasSuffix,
+            ),
+        )
+    }
+
+    priv fn _int_lit(self,
+                     range: SourceRange,
+                     value: u64,
+                     ty:    *Type?,
+                     flags: FlagSet<Immediate::IntFlags, u8>) -> *Expr {
         var        *tbl = self.sc->imm_table()
         var        idx  = tbl->create<Immediate::IntData>()
         var unsafe *d   = tbl->get<Immediate::IntData>(idx)
@@ -188,7 +218,7 @@ pub class LowerSynth {
         d->value_hi = 0
         d->bits     = 0
         d->base     = 10
-        d->assign_flags(FlagSet<Immediate::IntFlags, u8>())
+        d->assign_flags(flags)
 
         var t = Token()
         t.kind  = TokenKind::LitInt
@@ -196,7 +226,34 @@ pub class LowerSynth {
         t.imm   = idx
 
         var *lit = IntegerLiteralExpr::create(self.sc->ctx, range, t)
-        lit->type_          = self.sc->builtin(kind)
+        lit->type_          = ty
+        lit->value_category = Expr::ValueCategory::RValue
+        return lit
+    }
+
+    /// A float literal typed `ty` (f32 or f64) holding `value`, exact at
+    /// that type. No source text: the body stays invalid and IsHex marks it
+    /// minted, so EmitIR spells value_ieee as a hex float, which is exact.
+    pub fn float_literal(self, range: SourceRange, value: f64, ty: *Type) -> *Expr {
+        var        *tbl = self.sc->imm_table()
+        var        idx  = tbl->create<Immediate::FloatData>()
+        var unsafe *d   = tbl->get<Immediate::FloatData>(idx)
+        d->value_ieee = value as ImmFloat
+        d->bits       = 0
+        d->base       = 16
+        d->assign_flags(
+            FlagSet<Immediate::FloatFlags, u8>().plus(
+                Immediate::FloatFlags::IsHex,
+            ),
+        )
+
+        var t = Token()
+        t.kind  = TokenKind::LitFloat
+        t.range = range
+        t.imm   = idx
+
+        var *lit = FloatingLiteralExpr::create(self.sc->ctx, range, t)
+        lit->type_          = ty
         lit->value_category = Expr::ValueCategory::RValue
         return lit
     }

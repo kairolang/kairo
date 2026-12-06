@@ -466,6 +466,11 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
     }
 
     if ci->wants_info_query() {
+        if !ci->flags_ok() {
+            ci->flush_errors()
+            return EXIT_FAILURE
+        }
+
         return ci->run_info_query()
     }
 
