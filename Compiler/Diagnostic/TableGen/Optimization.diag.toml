@@ -52,9 +52,13 @@ group = "optimization"
     explain = """
     # field order wastes padding
 
-    a struct, class or enum variant payload is laid out in declaration order, each field at its alignment, so a narrow field before a wider one leaves a gap. the same fields ordered by alignment, widest first, would make the record smaller.
+    a struct, class or enum variant payload is laid out field by field, each at its alignment, so a narrow field before a wider one leaves a gap. the compiler stores the fields of most records in the order that leaves the least padding, whatever order they are declared in. this record keeps an order the compiler may not change, and as stored it is larger than the same fields ordered by alignment, widest first.
 
-    not reported for a union, an `@packed` or `@align` record, a record with an `@align` field, an `ffi` or imported record, a generic record, a class with a base or a virtual method, or a record with a field whose size is not known.
+    a record keeps its declared order when it carries `@layout(declared)`, when it or a field carries `@align`, when a field has a type with a constructor or a destructor, and when a field's size is not known where the order is decided (an enum with payloads, a `T?` that is no pointer). no field moves across a field whose default runs code. an enum payload keeps its declared order when the enum carries `@layout(declared)` or a field is not plain bytes.
+
+    not reported for a union, an `@packed` record, an `ffi` or imported record, a generic record, a class with a base or a virtual method, or a record with a field whose size is not known.
+
+    with `-Wfield-order` the warning is also given for a record the compiler stores in a better order than declared; it then says the size in declaration order and the size as stored.
 
     ## how to fix
 
@@ -65,5 +69,5 @@ group = "optimization"
     explain = """
     # suggested field order
 
-    the record's fields ordered by alignment, then size, both widest first; fields that tie keep their declared order. for an enum payload that starts after its tag, the narrowest-first order is suggested when it is smaller, since it fills the gap behind the tag.
+    the record's fields in the order that leaves the least padding: by alignment, then size, both widest first; fields that tie keep their declared order. an enum payload that starts after its tag fills the gap behind the tag first. under `-Wfield-order`, on a record the compiler stores in a better order than declared, the note lists the order the fields are stored in.
     """

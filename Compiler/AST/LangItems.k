@@ -1419,6 +1419,19 @@ pub class LangAttrs {
         return "relocatable"
     }
 
+    /// `@layout(declared)` on a class, a struct or an enum with payloads:
+    /// its fields (an enum's payload fields) are stored in the order they
+    /// are declared in. AttrFacts::keeps_declared_order reads it for the
+    /// layout (EnumLayoutQuery::field_plan, payload_order).
+    pub static fn layout() -> string {
+        return "layout"
+    }
+
+    /// The one layout `@layout` names.
+    pub static fn layout_declared() -> string {
+        return "declared"
+    }
+
     /// `@deprecated` / `@deprecated(msg)` on any declaration: a warning at
     /// every use (AttributeCheck::run_uses).
     pub static fn deprecated() -> string {
@@ -1522,6 +1535,8 @@ pub class LangAttrs {
                 return LangAttrs::try_resize_in_place()
             } case 35 {
                 return LangAttrs::export_fn()
+            } case 36 {
+                return LangAttrs::layout()
             } default {
                 return ""
             }
@@ -1540,6 +1555,10 @@ pub class LangAttrs {
 
         if word == LangAttrs::align() {
             return "align(N)"
+        }
+
+        if word == LangAttrs::layout() {
+            return "layout(declared)"
         }
 
         if word == LangAttrs::deprecated() {
@@ -1686,6 +1705,10 @@ pub class LangAttrs {
             return "type field var"
         }
 
+        if word == LangAttrs::layout() {
+            return "type enum"
+        }
+
         if word == LangAttrs::deprecated() {
             return "any"
         }
@@ -1810,6 +1833,10 @@ pub class LangAttrs {
 
         if word == LangAttrs::align() {
             return "Set the minimum alignment to N bytes"
+        }
+
+        if word == LangAttrs::layout() {
+            return "Store the fields in the order they are declared in"
         }
 
         if word == LangAttrs::deprecated() {

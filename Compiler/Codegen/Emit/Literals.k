@@ -30,6 +30,7 @@ import AST::DeclFacts::{
     decl_fields,
     decl_methods,
     decl_pattern,
+    decl_stored_fields,
 }
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::LowerTargets
@@ -860,7 +861,7 @@ extend EmitIR {
         self._cg->out()->spell(n->range, "}")
     }
 
-    /// `T{ .a = x, .b = y }` in declaration order. Designated init needs an
+    /// `T{ .a = x, .b = y }` in storage order. Designated init needs an
     /// aggregate; a record with a user constructor is a ctor call and is
     /// OperatorLowering/CopyMoveLowering's to rewrite.
     prot fn _init(self, e: *Expr, fields: FrozenList<InitField>) {
@@ -881,7 +882,7 @@ extend EmitIR {
             )
         }
 
-        // A prvalue runs its fields in declaration order, which is not the
+        // A prvalue runs its fields in storage order, which is not the
         // order this one's were written in: silently wrong, so never spelled.
         // A borrowed temporary is built in storage of its own instead.
         if raw_ordered(e) {
@@ -922,8 +923,10 @@ extend EmitIR {
         }
 
         self._cg->out()->spell(e->range, self._spell._type(e->type_) + "{")
-        // Declaration order: C++ designated initializers may not reorder.
-        var lfields = decl_fields(layout)
+        // The order the class declares its members in, which is the order
+        // the record stores them: C++ designated initializers may not
+        // reorder.
+        var lfields = decl_stored_fields(layout)
         var first   = true
         for var fi: usize = 0; fi < lfields.size(); ++fi {
             var *fd = lfields[fi]

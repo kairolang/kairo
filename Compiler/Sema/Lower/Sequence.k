@@ -93,6 +93,7 @@ import AST::DeclFacts::{
     decl_fields,
     decl_is_ctor,
     decl_is_imported,
+    decl_stored_fields,
 }
 import AST::Kind::ExprKind::ExprKind
 import AST::Kind::TypeKind::TypeKind
@@ -1656,7 +1657,8 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             return
         }
 
-        var declared = decl_fields(layout)
+        // The list declared_positions indexes.
+        var declared = decl_stored_fields(layout)
         for var i: usize = 0; i < fields.size(); ++i {
             var fd: *FieldDecl? = declared[at[i]]
             if fd != &null {

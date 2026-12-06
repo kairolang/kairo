@@ -1359,6 +1359,27 @@ pub fn pointer_shorthand_spelling(depth: u32, is_unsafe: bool) -> string {
     return s
 }
 
+/// StructDecl::order_state / ClassDecl::order_state: the record's field
+/// order is decided, and every reader gets that answer from here on.
+pub fn fields_decided() -> u8 {
+    return 1
+}
+
+/// order_state: the fields are stored in another order than declared, the
+/// one `stored` holds.
+pub fn fields_reordered() -> u8 {
+    return 2
+}
+
+/// order_state: a value of the record is plain bytes and building one by
+/// default runs no code: no constructor or operator of its own, every
+/// field a number, a pointer, a plain enum or such a record, each with no
+/// default or a constant one. A field of such a type has no order to keep
+/// in the record that holds it.
+pub fn fields_quiet() -> u8 {
+    return 4
+}
+
 /// What FieldInitLowering made of a field's initializer, for the emitter's
 /// default member initializer. None: no initializer was lowered (none was
 /// written, or a gate kept it). Int / True / False / Null: a constant the
@@ -1540,6 +1561,16 @@ pub class StructDecl
     /// Codegen has no route to well_known, hence a flag. One writer:
     /// NameResolution::fill_lang_items.
     pub var is_null_type: bool = false
+    /// `fields` in the order they are stored, when that is not the order
+    /// declared (fields_reordered); empty otherwise. Storage order is what
+    /// C++ sees: the class body, a braced initializer, the order members
+    /// are built and destroyed in. Everything a program can observe reads
+    /// `fields`. Read through decl_stored_fields. One writer:
+    /// EnumLayoutQuery::field_plan.
+    pub var stored: FrozenList<*FieldDecl>
+    /// What field_plan decided for this record (fields_decided,
+    /// fields_reordered, fields_quiet); 0 before.
+    pub var order_state: u8 = 0
 
     pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
@@ -1565,6 +1596,8 @@ pub class StructDecl
         node->assign_form       = AssignForm::Implicit
         node->implicit_transfer = ImplicitTransfer::None
         node->is_null_type      = false
+        node->stored            = create_empty_frozen_list<*FieldDecl>()
+        node->order_state       = 0
         return unsafe (node as *StructDecl)
     }
 
@@ -1588,6 +1621,8 @@ pub class StructDecl
         node->assign_from       = &null
         node->assign_form       = AssignForm::Implicit
         node->implicit_transfer = ImplicitTransfer::None
+        node->stored            = create_empty_frozen_list<*FieldDecl>()
+        node->order_state       = 0
         return unsafe (node as *StructDecl)
     }
 
@@ -1651,6 +1686,9 @@ pub class ClassDecl
     /// well_known, hence a flag. One writer:
     /// NameResolution::_spell_builtin_as.
     pub var formats_self: bool = false
+    /// As StructDecl::stored and StructDecl::order_state.
+    pub var stored:      FrozenList<*FieldDecl>
+    pub var order_state: u8                     = 0
 
     pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,
@@ -1674,6 +1712,8 @@ pub class ClassDecl
         node->implicit_transfer = ImplicitTransfer::None
         node->destructive       = DestructiveFact::Unset
         node->formats_self      = false
+        node->stored            = create_empty_frozen_list<*FieldDecl>()
+        node->order_state       = 0
         return unsafe (node as *ClassDecl)
     }
 
@@ -1696,6 +1736,8 @@ pub class ClassDecl
         node->implicit_transfer = ImplicitTransfer::None
         node->destructive       = DestructiveFact::Unset
         node->formats_self      = false
+        node->stored            = create_empty_frozen_list<*FieldDecl>()
+        node->order_state       = 0
         return unsafe (node as *ClassDecl)
     }
 
@@ -1956,6 +1998,11 @@ pub class EnumVariantDecl derives Decl {
     /// and never written for an imported C++ enum: clang owns those values,
     /// and codegen never emits the enum.
     pub var value: IntConst
+    /// `payload` in the order the payload struct stores it, when that is
+    /// not the order declared; empty otherwise. A construction, a pattern
+    /// and the C++ factory all read `payload`. Read through
+    /// variant_stored_payload. One writer: EnumLayoutLowering.
+    pub var stored: FrozenList<*FieldDecl>
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
@@ -1973,6 +2020,7 @@ pub class EnumVariantDecl derives Decl {
         node->is_pack_expansion = false
         node->pack_range        = range
         node->value             = IntConst{}
+        node->stored            = create_empty_frozen_list<*FieldDecl>()
         return unsafe (node as *EnumVariantDecl)
     }
 
@@ -1986,6 +2034,7 @@ pub class EnumVariantDecl derives Decl {
         node->is_pack_expansion = false
         node->pack_range        = range
         node->value             = IntConst{}
+        node->stored            = create_empty_frozen_list<*FieldDecl>()
         return unsafe (node as *EnumVariantDecl)
     }
 

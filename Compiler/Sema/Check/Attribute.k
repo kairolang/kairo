@@ -579,6 +579,72 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         )
     }
 
+    /// `@layout(declared)`: on a class, a struct or an enum with payloads,
+    /// with its one argument. A union has one offset for every field and a
+    /// plain enum has no fields, so there is no order to keep. A record
+    /// with ffi linkage keeps declared order already (decl_has_ffi_linkage
+    /// pins it in EnumLayoutQuery), so there the attribute says nothing.
+    priv fn _check_layout(self, d: *Decl, e: *AnnotationEntry) {
+        var nm   = LangAttrs::layout()
+        var *en? = dyn_cast<EnumDecl>(d)
+        if isa<UnionDecl>(d) {
+            self._misplaced(
+                e,
+                nm,
+                "does not apply to a union: its fields all start at offset 0",
+                d->range,
+                "declaration",
+            )
+
+            return
+        }
+
+        if (!isa<ClassDecl>(d)) && (!isa<StructDecl>(d)) && (en == &null || !en->is_adt) {
+            self._misplaced(
+                e,
+                nm,
+                "applies only to a class, a struct or an enum with payloads",
+                d->range,
+                "declaration",
+            )
+
+            return
+        }
+
+        if !AttrFacts::layout_is_declared(e) {
+            var at = e->range
+            if e->args.size() == 1 {
+                var *a = self._arg(e, 0)
+                if a != &null {
+                    at = a->range
+                }
+            }
+
+            var form = LangAttrs::at(LangAttrs::usage(nm))
+            self._bad_arg(
+                e,
+                at,
+                f"{LangAttrs::quoted(nm)} names the layout to keep, and '{LangAttrs::layout_declared()}' is the only one: '{form}'",
+            )
+
+            return
+        }
+
+        if decl_has_ffi_linkage(d) {
+            var an = LangAttrs::quoted(nm)
+            var b = self.sc->diag->report(
+                DiagID::SC001W,
+                e->range.start,
+                an.copy() + " has no effect on a record with ffi linkage: its fields are stored in declared order already",
+            )
+
+            b.first(e->range)
+            b.note(d->range.start, "the record is declared with ffi linkage")
+            b.remove(e->range, "remove " + an)
+            b.emit()
+        }
+    }
+
     priv fn _check_deprecated(self, e: *AnnotationEntry) {
         if e->args.size() == 0 {
             return
@@ -1165,6 +1231,11 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 )
             }
 
+            return
+        }
+
+        if nm == LangAttrs::layout() {
+            self._check_layout(d, e)
             return
         }
 

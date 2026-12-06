@@ -677,6 +677,8 @@ fn io_struct_decl(ar: *ASTArchive, n: *Declarations::StructDecl) {
 
         ar->sema_zero(n->tuple_arity as u64, "StructDecl::tuple_arity")
         ar->sema_false(n->is_null_type, "StructDecl::is_null_type")
+        ar->sema_zero(n->stored.size() as u64, "StructDecl::stored")
+        ar->sema_zero(n->order_state as u64, "StructDecl::order_state")
     }
 }
 
@@ -715,6 +717,8 @@ fn io_class_decl(ar: *ASTArchive, n: *Declarations::ClassDecl) {
 
         ar->sema_zero(n->ffi_usings.size() as u64, "ClassDecl::ffi_usings")
         ar->sema_false(n->formats_self, "ClassDecl::formats_self")
+        ar->sema_zero(n->stored.size() as u64, "ClassDecl::stored")
+        ar->sema_zero(n->order_state as u64, "ClassDecl::order_state")
     }
 }
 
@@ -776,6 +780,7 @@ fn io_enum_variant_decl(ar: *ASTArchive, n: *Declarations::EnumVariantDecl) {
         ar->sema_false(n->value.neg, "EnumVariantDecl::value")
         ar->sema_zero(n->value.mag, "EnumVariantDecl::value")
         ar->sema_false(n->value.overflow, "EnumVariantDecl::value")
+        ar->sema_zero(n->stored.size() as u64, "EnumVariantDecl::stored")
     }
 }
 

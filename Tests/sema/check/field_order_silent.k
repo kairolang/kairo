@@ -1,6 +1,9 @@
 // No OPT003W where the declared order is already the smallest, where
-// the padding only moves, or where the layout is not the compiler's to
-// judge: unions, @packed and @align, generics, C++ types, FFI records.
+// the padding only moves, where the compiler stores the fields in a
+// better order itself, or where the layout is not the compiler's to
+// judge: unions, @packed, generics, C++ types, FFI records. An @align
+// record keeps its declared order and is reported when that order wastes
+// padding.
 
 ffi "c++" import "string"
 
@@ -46,7 +49,7 @@ struct FwdPacked
 @packed
 struct FwdPacked { var a: u8; var b: u64; var c: u8 }
 
-// The one record here that is warned: the pass ran on this file.
+// Stored b, a, c by the compiler: silent.
 struct Control { var a: u8; var b: u64; var c: u8 }
 
 fn main() -> i32 {
@@ -71,6 +74,9 @@ enum Tie {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s
 // CHECK-NOT: error
 // CHECK-NOT: OPT003
-// CHECK: field_order_silent.k:50:8: warning [OPT003W]: 'Control' is 24 bytes; ordered by alignment it would be 16
+// CHECK: field_order_silent.k:22:8: warning [OPT003W]: 'Aligned' is 32 bytes; ordered by alignment it would be 16
+// CHECK: field_order_silent.k:22:22: note [OPT003N]: order the fields b, a, c
+// CHECK: field_order_silent.k:24:8: warning [OPT003W]: 'FieldAlign' is 16 bytes; ordered by alignment it would be 8
+// CHECK: field_order_silent.k:24:25: note [OPT003N]: order the fields b, a, c
 // CHECK-NOT: error
-// CHECK-NOT: OPT003W
+// CHECK-NOT: OPT003

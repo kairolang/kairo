@@ -19,7 +19,7 @@ eval if WIDE { compile_warn!("eval constant") }
 
 eval if defined!(__KAIRO_TEST_NO_SUCH_MACRO__) { compile_error!("open") }
 
-eval if sizeof Q == 24 {
+eval if sizeof Q == 16 {
     eval QS: i32 = 24
 } else {
     eval QS: i32 = 0
@@ -28,7 +28,7 @@ eval if sizeof Q == 24 {
 
 eval if alignof Q == 1 {
     compile_error!("first link")
-} else if sizeof Q == 24 {
+} else if sizeof Q == 16 {
     eval R: i32 = 2
 } else {
     eval R: i32 = 0
@@ -41,7 +41,7 @@ eval if sizeof Q == 8 {
     eval if 1 < 2 { compile_error!("inner of a dead outer") }
 }
 
-eval if sizeof Q == 24 {
+eval if sizeof Q == 16 {
     eval if 2 < 1 { compile_error!("dead inner of a kept outer") }
 }
 
@@ -54,7 +54,7 @@ class Box {
 
 fn body() -> i32 {
     eval if sizeof Q == 10 { compile_error!("function body") }
-    eval if sizeof Q != 24 {
+    eval if sizeof Q != 16 {
         compile_warn!("function body warning")
     } else {
         return 4

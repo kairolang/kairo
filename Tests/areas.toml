@@ -913,10 +913,10 @@ spec = ["Compiler/Spec/Ownership.md", "Compiler/Spec/SemanticChecks.md"]
 [[area]]
 id = "layout.records"
 title = "Record layout"
-summary = "Field layout of classes and structs: field order and padding lints, packed and layout attributes, dynamic layout and function fields."
-pick_when = "Pick when a test checks a record's size, field offsets, padding, packing or field order lint; pick layout.relocatable for trivially relocatable records."
-sources = ["Compiler/Sema/Check/FieldOrderLint.k", "Compiler/Codegen/Plan/Layout.k", "Compiler/Codegen/Interface/Fields.k"]
-tests = ["sema/check/field_order_*", "sema/check/rejected_packed_*", "codegen/layout_attrs*", "codegen/dynamic_layout.k", "codegen/fn_field_layout.k", "codegen/adt/packed_*"]
+summary = "Field layout of classes and structs: the order fields are stored in, the padding lint, packed and layout attributes, dynamic layout and function fields."
+pick_when = "Pick when a test checks a record's size, field offsets, stored field order, padding, packing or the field order lint; pick layout.relocatable for trivially relocatable records."
+sources = ["Compiler/Sema/Check/FieldOrderLint.k", "Compiler/Optimize/FieldOrder.k", "Compiler/Codegen/Plan/Layout.k", "Compiler/Codegen/Interface/Fields.k"]
+tests = ["sema/check/field_order_*", "sema/check/rejected_packed_*", "codegen/field_order/*", "codegen/layout_attrs*", "codegen/dynamic_layout.k", "codegen/fn_field_layout.k", "codegen/adt/packed_*", "cli/kcc/kcc_field_order.k"]
 codes = ["OPT003W"]
 neighbours = ["layout.relocatable", "cg.core"]
 breadth = "narrow"

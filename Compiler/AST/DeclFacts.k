@@ -1362,6 +1362,41 @@ pub fn decl_fields(d: *Decl?) -> FrozenList<*Declarations::FieldDecl> {
     return create_empty_frozen_list<*Declarations::FieldDecl>()
 }
 
+/// decl_fields in the order the record stores them: what C++ sees, in the
+/// class body, a braced initializer and the order members are built and
+/// destroyed in. Declaration order unless EnumLayoutQuery::field_plan
+/// reordered the record. Only an emitter of storage, or a reader of the
+/// order C++ runs a record's parts in, asks for this; everything a program
+/// can observe reads decl_fields.
+pub fn decl_stored_fields(d: *Decl?) -> FrozenList<*Declarations::FieldDecl> {
+    if isa_and_present<Declarations::ClassDecl>(d) {
+        var *c = cast<Declarations::ClassDecl>(unwrap!(d))
+        if c->stored.size() > 0 {
+            return c->stored
+        }
+    }
+
+    if isa_and_present<Declarations::StructDecl>(d) {
+        var *s = cast<Declarations::StructDecl>(unwrap!(d))
+        if s->stored.size() > 0 {
+            return s->stored
+        }
+    }
+
+    return decl_fields(d)
+}
+
+/// A variant's payload fields in the order its payload struct stores them
+/// (EnumVariantDecl::stored); declaration order unless EnumLayoutLowering
+/// reordered them.
+pub fn variant_stored_payload(v: *Declarations::EnumVariantDecl) -> FrozenList<*Declarations::FieldDecl> {
+    if v->stored.size() > 0 {
+        return v->stored
+    }
+
+    return v->payload
+}
+
 /// The clang layout facts of a class, struct or union (ForeignLayout;
 /// `known` is false on one not imported or not complete), or null for
 /// every other kind.

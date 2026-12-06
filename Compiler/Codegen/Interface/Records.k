@@ -436,10 +436,10 @@ extend InterfaceEmitter {
             }
         }
 
-        var fields  = DeclFacts::decl_fields(d)
+        // The fields in the order the record stores them: C++ lays a class
+        // out in the order its members are declared.
+        var fields  = DeclFacts::decl_stored_fields(d)
         var methods = DeclFacts::decl_methods(d)
-
-
 
         var union_first = true
         // An ADT payload is only ever built whole, from its variant's

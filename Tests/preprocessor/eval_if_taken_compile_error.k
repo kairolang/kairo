@@ -7,7 +7,7 @@ struct Q { var a: u8; var b: i64; var c: u8 }
 
 macro guard!() { compile_error!("from a macro") }
 
-eval if sizeof Q == 24 { compile_error!("taken sizeof") }
+eval if sizeof Q == 16 { compile_error!("taken sizeof") }
 
 eval if 1 == 2 {
     eval A: i32 = 1
@@ -15,7 +15,7 @@ eval if 1 == 2 {
     compile_warn!("taken else")
 }
 
-eval if sizeof Q == 24 { guard!() }
+eval if sizeof Q == 16 { guard!() }
 
 class Box {
     var x: i32 = 3
@@ -23,7 +23,7 @@ class Box {
 }
 
 fn body() -> i32 {
-    eval if sizeof Q == 24 { compile_error!("function body") }
+    eval if sizeof Q == 16 { compile_error!("function body") }
     return 0
 }
 

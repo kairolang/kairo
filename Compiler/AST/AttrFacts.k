@@ -57,6 +57,7 @@ import AST::Node::Casting::{
 import AST::Node::Declarations::FunctionDecl
 import AST::Node::PrimaryExpressions::{
     IntegerLiteralExpr,
+    NamedIdentExpr,
     StringLiteralExpr,
 }
 import Lexer::Immediate::ImmediateTable
@@ -233,6 +234,35 @@ pub class AttrFacts {
     /// `@relocatable` on `d` (a record).
     pub static fn is_relocatable(d: *Decl?) -> bool {
         return AttrFacts::bare(AttrFacts::find(d, LangAttrs::relocatable()))
+    }
+
+    /// `e` is `@layout(declared)` as it must be written: one argument, the
+    /// bare word. Anything else is no layout request (AttributeCheck
+    /// reports it), so a misspelt one never pins a record.
+    pub static fn layout_is_declared(e: *AnnotationEntry?) -> bool {
+        if e == &null || e->args.size() != 1 {
+            return false
+        }
+
+        var *a = e->args[0]
+        if a == &null || !isa<NamedIdentExpr>(a) {
+            return false
+        }
+
+        var *id = cast<NamedIdentExpr>(a)
+        if id->generic_args.size() != 0 || id->empty_arg_list {
+            return false
+        }
+
+        return id->ctx->get_spelling(id->name) == LangAttrs::layout_declared()
+    }
+
+    /// `@layout(declared)` on `d` (a class, a struct or an enum with
+    /// payloads): its fields are stored in declared order.
+    pub static fn keeps_declared_order(d: *Decl?) -> bool {
+        return AttrFacts::layout_is_declared(
+            AttrFacts::find(d, LangAttrs::layout()),
+        )
     }
 
     /// `t` is a record that is `@relocatable` itself (the attribute on it,

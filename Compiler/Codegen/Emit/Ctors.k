@@ -26,6 +26,7 @@ import AST::ASTSupport::FrozenList
 import AST::DeclFacts::{
     decl_fields,
     decl_pattern,
+    decl_stored_fields,
 }
 import AST::LangItems::LowerTargets
 import AST::Node::Base::{
@@ -191,9 +192,32 @@ extend EmitIR {
         ) + "(static_cast<" + ci + "&&>(" + sa + ")" + args + ")"
         var pre_run = false
         var first   = !self._mem_inits(m, owner, &pre_blk->body, false)
+        // In the order the fields are stored, which is the order C++ runs
+        // mem-initializers in whatever order they are written: the first
+        // one written must be the first one run, since it runs S_pre.
+        var stored         = decl_stored_fields(owner)
+        var dense: [usize]
+        for var k: usize = 0; k < stored.size(); ++k {
+            var sf: *Decl? = stored[k]
+            for var i: usize = 0; i < m->ci_slots.size(); ++i {
+                if m->ci_dense[i] && sf != &null && m->ci_slots[i] == sf {
+                    dense.push(i)
+                }
+            }
+        }
+
+        // A slot of a field `owner` does not list keeps its place after
+        // them, in slot order.
         for var i: usize = 0; i < m->ci_slots.size(); ++i {
+            if m->ci_dense[i] && isa<FieldDecl>(m->ci_slots[i]) && !(i in dense) {
+                dense.push(i)
+            }
+        }
+
+        for var di: usize = 0; di < dense.size(); ++di {
+            var i   = dense[di]
             var *f? = dyn_cast<FieldDecl>(m->ci_slots[i])
-            if f == &null || !m->ci_dense[i] {
+            if f == &null {
                 continue
             }
 

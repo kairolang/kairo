@@ -35,6 +35,7 @@ import AST::DeclFacts::{
     decl_instantiated_from,
     decl_pattern,
     decl_spec_kind,
+    decl_stored_fields,
 }
 import AST::Kind::ExprKind::{
     ExprKind,
@@ -450,9 +451,9 @@ pub class LowerSynth {
     }
 
     /// `fields`, the fields of the initializer `n`, are written in an order
-    /// other than the one its record or variant declares them in, which is
-    /// the order C++ runs them in. False when that cannot be told
-    /// (_field_order).
+    /// other than the one C++ runs them in: the order its variant declares
+    /// them in, or its record stores them in (declared_positions). False
+    /// when that cannot be told (_field_order).
     fn out_of_order(self, n: *Expr, fields: FrozenList<InitField>) -> bool {
         return self._field_order(n, fields) == FIELDS_REORDERED
     }
@@ -621,9 +622,15 @@ pub class LowerSynth {
         return true
     }
 
-    /// `at` gets each of `fields`' position in the declaration of what the
-    /// initializer `n` builds, in written order. False when one cannot be
-    /// told (_field_order's Unknown).
+    /// `at` gets each of `fields`' position in the order C++ runs the
+    /// parts of what the initializer `n` builds, in written order: a
+    /// variant's payload as declared (its constructor's parameters), a
+    /// record's fields as stored (decl_stored_fields: a braced
+    /// initializer runs them in the order the class declares them, which
+    /// is declaration order unless the record was reordered; the order is
+    /// on every record an initializer of this TU builds once
+    /// EnumLayoutLowering has run). False when one cannot be told
+    /// (_field_order's Unknown).
     fn declared_positions(self,
                           n:         *Expr,
                           fields:    FrozenList<InitField>,
@@ -640,13 +647,13 @@ pub class LowerSynth {
 
         return self._positions_in(
             fields,
-            decl_fields(Speller::layout_of(rt->decl, self.sc->instances)),
+            decl_stored_fields(Speller::layout_of(rt->decl, self.sc->instances)),
             false,
             &at,
         )
     }
 
-    /// `fields` against `declared`, the fields in declaration order; a
+    /// `fields` against `declared`, the fields in the order they run; a
     /// written field is found by the declaration it was bound to
     /// (`by_decl`) or by its name.
     priv fn _positions_in(self,

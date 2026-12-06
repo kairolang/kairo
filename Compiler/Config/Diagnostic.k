@@ -118,6 +118,11 @@ pub class DiagnosticOptions {
     /// (ParamPassInference). Off by default: the user turns it on for a
     /// pass over a tree, then decides whether it becomes the default.
     pub var wconst_self: bool = false
+    /// -Wfield-order: OPT003W also on a record whose declared field order
+    /// wastes padding the compiler removes by storing the fields in
+    /// another order (FieldOrderLint). Off by default: such a record
+    /// costs nothing.
+    pub var wfield_order: bool = false
 
 
     static fn from_args(@inout args: ParsedArgs) -> DiagnosticOptions {
@@ -143,6 +148,7 @@ pub class DiagnosticOptions {
         o.wall                  = args.get_bool("Wall")
         o.wshift_count_unproven = args.get_bool("Wshift-count-unproven")
         o.wconst_self           = args.get_bool("Wconst-self")
+        o.wfield_order          = args.get_bool("Wfield-order")
         o.wextra                = args.get_bool("Wextra")
         o.wpedantic             = args.get_bool("Wpedantic")
         for s in *args.get_list("warn") {

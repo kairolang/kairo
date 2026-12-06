@@ -149,14 +149,21 @@ import AST::DeclFacts::{
     adt_pack_variant,
     adt_variant_at,
     adt_variant_pos,
+    decl_fields,
     decl_generic_params,
+    decl_has_ffi_linkage,
+    decl_is_ctor_of,
     decl_is_imported,
     decl_is_instance,
     decl_layout,
+    decl_methods,
     decl_pattern,
     decl_requires_clause,
+    decl_stored_fields,
+    decl_type_owner,
     field_list_init_refused,
     field_zero_by_default,
+    variant_stored_payload,
     visibility_decl,
 }
 import AST::EnumNiche::{
@@ -199,16 +206,22 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations
 import AST::Node::Expressions::{
+    AnonInitializerExpr,
     BinaryOperatorExpr,
     CallExpr,
     CastMode,
+    NamedInitializerExpr,
     PanicOp,
     PanicOpExpr,
+    ParenExpr,
+    TypeCastExpr,
     UnaryOperatorExpr,
     VariantInitExpr,
 }
 import AST::Node::PrimaryExpressions::{
+    BooleanLiteralExpr,
     ChainExpr,
+    CharacterLiteralExpr,
     FloatingLiteralExpr,
     IntegerLiteralExpr,
     NamedIdentExpr,
@@ -241,6 +254,13 @@ import Diagnostic::Registry::DiagID
 import Interop::Clang::HeaderSet::HeaderSet
 import Location::SourceRange::SourceRange
 import Native::Thread::sema_mint_rank
+import Optimize::FieldOrder::{
+    field_barrier,
+    field_free,
+    field_order_declared,
+    field_order_pick,
+    field_order_size,
+}
 import Sema::Check::ClassLifecycle::{
     LifecycleCategory,
     LifecycleTri,
@@ -275,6 +295,24 @@ pub enum AdtShape derives u8 {
     Tagged = 0,
     Niche,
     Opaque,
+}
+
+/// How a record stores its fields (EnumLayoutQuery::field_plan).
+///   fields     its per-object fields, in declaration order
+///   order      the positions of `fields` in the order stored
+///   reordered  `order` is not declaration order
+///   quiet      Declarations::fields_quiet holds for the record
+///   sized      `size` and `align` are known from the declarations alone
+pub class FieldPlan {
+    pub var fields:    [*Declarations::FieldDecl]
+    pub var order:     [usize]
+    pub var reordered: bool                       = false
+    pub var quiet:     bool                       = false
+    pub var sized:     bool                       = false
+    pub var size:      u64                        = 0
+    pub var align:     u64                        = 1
+
+    fn FieldPlan(self) = default
 }
 
 /// One layout-twin query's memo (EnumLayoutQuery::_twin_record): each
@@ -960,11 +998,13 @@ pub class EnumLayoutQuery {
                 nel = args.size() - pp
             }
 
+            // In the order the payload struct stores them.
+            var stored = variant_stored_payload(v)
             for var e: usize = 0; e < nel; ++e {
                 var off: u64 = if (prefix) => (ts) else => 0
                 var sal: u64 = if (prefix) => (ta) else => 1
-                for var j: usize = 0; j < v->payload.size(); ++j {
-                    var *ft? = v->payload[j]->type_
+                for var j: usize = 0; j < stored.size(); ++j {
+                    var *ft? = stored[j]->type_
                     var *pg? = dyn_cast_if_present<GenericParamType>(
                         canon_unqual(unwrap!(ft)->canonical),
                     )
@@ -1137,63 +1177,634 @@ pub class EnumLayoutQuery {
     }
 
     /// A plain Kairo struct or class laid out as C++ lays out its fields:
-    /// in declaration order, each at its alignment, the whole rounded to
-    /// the widest; empty is one byte. Only the shape _plain_fields admits;
-    /// anything else is not answered. What reads this pins it: an ADT
-    /// instance's predicted size is a static_assert beside it.
+    /// in the order they are stored (field_plan), each at its alignment,
+    /// the whole rounded to the widest; empty is one byte. Only the shape
+    /// _plain_fields admits; anything else is not answered. What reads this
+    /// pins it: an ADT instance's predicted size is a static_assert beside
+    /// it.
     priv fn _plain_record_size(self, d_in: *Decl?, size: *u64, align: *u64) -> bool {
-        var *fields? = self._plain_fields(d_in)
-        if fields == &null {
+        if self._plain_fields(d_in) == &null {
             return false
         }
 
-        var *d? = NameLookup::representative(d_in)
+        var *d            = unwrap!(NameLookup::representative(d_in))
+        var plan          = self.field_plan(d)
+        var sizes:  [u64]
+        var aligns: [u64]
+        for var i: usize = 0; i < plan.fields.size(); ++i {
+            var fs: u64 = 0
+            var fa: u64 = 0
+            if !self.size_of(plan.fields[i]->type_, &fs, &fa) {
+                return false
+            }
 
-        // `@packed` / `@align(N)` (AttrFacts), as clang lays out the
-        // `__attribute__((packed, aligned(N)))` Speller writes: a packed
-        // record's members sit at alignment 1 unless a member's own
-        // `@align` says otherwise; a member's `@align` raises its alignment
-        // (in a packed record it IS its alignment); the record's `@align`
-        // raises the whole, and the size rounds up to it.
+            sizes.push(fs)
+            aligns.push(fa)
+        }
+
+        self._record_extent(
+            d,
+            plan.fields,
+            plan.order,
+            sizes,
+            aligns,
+            size,
+            align,
+        )
+
+        return true
+    }
+
+    /// The size and alignment of the plain record `d`, its per-object
+    /// `fields` laid out in `order`, each with its own size and natural
+    /// alignment. `@packed` / `@align(N)` (AttrFacts) apply as clang lays
+    /// out the `__attribute__((packed, aligned(N)))` Speller writes: a
+    /// packed record's members sit at alignment 1 unless a member's own
+    /// `@align` says otherwise; a member's `@align` raises its alignment
+    /// (in a packed record it IS its alignment); the record's `@align`
+    /// raises the whole, and the size rounds up to it.
+    priv fn _record_extent(self,
+                           d:            *Decl,
+                           const fields: [*Declarations::FieldDecl],
+                           const order:  [usize],
+                           const sizes:  [u64],
+                           const aligns: [u64],
+                           size:         *u64,
+                           align:        *u64) {
         var packed     = AttrFacts::is_packed(d)
         var want       = AttrFacts::align_of(d)
         var off:   u64 = 0
         var al:    u64 = 1
-        var any        = false
-        for var i: usize = 0; i < fields->size(); ++i {
-            var *f = (*fields)[i]
-            if f == &null || f->is_static() {
-                continue
-            }
-
-            var fs: u64 = 0
-            var fa: u64 = 0
-            if !self.size_of(f->type_, &fs, &fa) {
-                return false
-            }
-
-            var fal = AttrFacts::align_of(f)
+        for var i: usize = 0; i < order.size(); ++i {
+            var k   = order[i]
+            var fa  = aligns[k]
+            var fal = AttrFacts::align_of(fields[k])
             if packed {
                 fa = if (fal != 0) => (fal) else => 1
             } else if fal > fa {
                 fa = fal
             }
 
-            off = self._round(off, fa) + fs
+            off = self._round(off, fa) + sizes[k]
             if fa > al {
                 al = fa
             }
-
-            any = true
         }
 
         if want > al {
             al = want
         }
 
-        *size  = if (any) => (self._round(off, al)) else => self._round(1, al)
+        *size = if (order.size() > 0) => (self._round(off, al)) else => self._round(1, al)
         *align = al
+    }
+
+    /// # field order
+
+    /// How the record `d` stores its fields: `fields`, its per-object
+    /// fields as declared, and `order`, the positions of `fields` in the
+    /// order stored. The one decision every reader of a record's layout
+    /// shares: the size above, the emitters (through
+    /// DeclFacts::decl_stored_fields, which reads what this writes on the
+    /// declaration), the order an initializer's fields run in, and the
+    /// padding lint.
+    ///
+    /// A record is reordered when all of these hold, and keeps its declared
+    /// order otherwise:
+    ///
+    ///   - it is a Kairo struct or class the user wrote, with no generic
+    ///     parameter of its own or around it, no base and no virtual
+    ///     method (_plain_fields): one C++ lays out field by field, the
+    ///     same in every use. A union's members overlap, an imported or
+    ///     `ffi` record's order is the C or C++ declaration's, and a
+    ///     generic record is one C++ template for every instance;
+    ///   - neither it nor a field carries `@packed` or `@align`: that
+    ///     layout is the one asked for;
+    ///   - every field has a size known from its declaration alone
+    ///     (_stable_size) and a type whose values are plain bytes
+    ///     (Declarations::fields_quiet). A field with a constructor or a
+    ///     destructor is built and destroyed in storage order, which a
+    ///     program can observe, and an initializer's value of such a type
+    ///     may have no local to wait in while the fields before it run;
+    ///   - the picked order (field_order_pick) is smaller than the
+    ///     declared one. A field whose default runs code is a barrier no
+    ///     field crosses: defaults run in storage order and may read the
+    ///     fields declared before them.
+    ///
+    /// The answer is a function of the declaration and of the declarations
+    /// of its fields' types, never of what a pass has computed by the time
+    /// of asking: every TU, in any order, and a compile of another set of
+    /// files reach the same layout. It is written on the declaration once
+    /// Sema is past its parallel front (SemaPhase::Typed); before that it
+    /// is computed per call. EnumLayoutLowering asks for every record of
+    /// its TU, so a record's order is on it before FieldInitLowering takes
+    /// the initializers the barrier rule reads.
+    pub fn field_plan(self, d: *Decl?) -> FieldPlan {
+        var stack: [*Decl]
+        return self._plan(d, &stack)
+    }
+
+    /// field_plan under `stack`, the records being planned around this
+    /// one: a record met again holds itself by value (reported elsewhere)
+    /// and has no size.
+    priv fn _plan(self, d_in: *Decl?, stack: *[*Decl]) -> FieldPlan {
+        var plan = FieldPlan()
+        var *d?  = NameLookup::representative(d_in)
+        var *sd? = dyn_cast_if_present<Declarations::StructDecl>(d)
+        var *cd? = dyn_cast_if_present<Declarations::ClassDecl>(d)
+        if d == &null || (sd == &null && cd == &null) {
+            return plan
+        }
+
+        var all = decl_fields(d)
+        for var i: usize = 0; i < all.size(); ++i {
+            if all[i] != &null && !all[i]->is_static() {
+                plan.fields.push(all[i])
+            }
+        }
+
+        plan.order = field_order_declared(plan.fields.size())
+        var state   = if (sd != &null) => (sd->order_state) else => unwrap!(cd)->order_state
+        var decided = (state & Declarations::fields_decided()) != 0
+        for var i: usize = 0; i < stack->size(); ++i {
+            if (*stack)[i] == d {
+                return plan
+            }
+        }
+
+        // Not a record this rule orders: nothing is written on it either
+        // (an imported record, a generic pattern and an instance are read
+        // by every TU, the ones in their parallel front too).
+        if self._plain_fields(d) == &null {
+            return plan
+        }
+
+        // What keeps the declared order whatever the sizes are.
+        var movable = !d->is_implicit
+            && !decl_has_ffi_linkage(d)
+            && !AttrFacts::is_packed(d)
+            && AttrFacts::align_of(d) == 0
+            && !AttrFacts::keeps_declared_order(d)
+            && !self._in_generic(d)
+            && (sd == &null || !sd->is_adt_payload)
+        var quiet         = !self._own_special(d)
+        var known         = true
+        var sizes:  [u64]
+        var aligns: [u64]
+        var kinds:  [u8]
+        stack->push(d)
+        for var i: usize = 0; i < plan.fields.size(); ++i {
+            var *f      = plan.fields[i]
+            var fs: u64 = 0
+            var fa: u64 = 0
+            var fq      = false
+            if f->is_anonymous_union || !self._stable_size(f->type_, &fs, &fa, &fq, stack) {
+                known = false
+                break
+            }
+
+            if AttrFacts::align_of(f) != 0 {
+                movable = false
+            }
+
+            // A field of a type with a constructor or a destructor pins
+            // the record; one whose default runs code only stays put.
+            var free = fq && self._default_constant(f)
+            if !fq {
+                movable = false
+            }
+
+            if !free {
+                quiet = false
+            }
+
+            sizes.push(fs)
+            aligns.push(fa)
+            kinds.push(if (free) => (field_free()) else => field_barrier())
+        }
+
+        stack->pop()
+        if !known {
+            self._plan_keep(d, &plan, decided)
+            return plan
+        }
+
+        if decided {
+            self._plan_stored(d, &plan)
+        } else if movable {
+            var pick = field_order_pick(kinds, sizes, aligns, 0)
+            if field_order_size(pick, sizes, aligns, 0, 1) < field_order_size(
+                plan.order,
+                sizes,
+                aligns,
+                0,
+                1,
+            ) {
+                plan.order     = pick
+                plan.reordered = true
+            }
+        }
+
+        // A decided record's `quiet` is the one written with its order:
+        // FieldInitLowering has since taken the defaults it was read from.
+        plan.sized = !self._packed_record_member(d)
+        if !decided {
+            plan.quiet = quiet && plan.sized
+        }
+
+        if plan.sized {
+            self._record_extent(
+                d,
+                plan.fields,
+                plan.order,
+                sizes,
+                aligns,
+                &plan.size,
+                &plan.align,
+            )
+        }
+
+        if !decided {
+            self._plan_write(d, &plan)
+        }
+
+        return plan
+    }
+
+    /// `plan` for a record that keeps its declared order: the order
+    /// already written on `d`, else that verdict written.
+    priv fn _plan_keep(self, d: *Decl, plan: *FieldPlan, decided: bool) {
+        if decided {
+            self._plan_stored(d, plan)
+        } else {
+            self._plan_write(d, plan)
+        }
+    }
+
+    /// `plan` takes the order and the facts written on `d`.
+    priv fn _plan_stored(self, d: *Decl, plan: *FieldPlan) {
+        var *sd? = dyn_cast<Declarations::StructDecl>(d)
+        var state = if (sd != &null) => (sd->order_state)
+                    else => cast<Declarations::ClassDecl>(d)->order_state
+        plan->quiet = (state & Declarations::fields_quiet()) != 0
+        if (state & Declarations::fields_reordered()) == 0 {
+            return
+        }
+
+        var stored         = decl_stored_fields(d)
+        var order: [usize]
+        for var i: usize = 0; i < stored.size(); ++i {
+            for var k: usize = 0; k < plan->fields.size(); ++k {
+                if plan->fields[k] == stored[i] {
+                    order.push(k)
+                    break
+                }
+            }
+        }
+
+        if order.size() == plan->fields.size() {
+            plan->order     = order
+            plan->reordered = true
+        }
+    }
+
+    /// `plan` written on `d`, for every later reader. Not before
+    /// SemaPhase::Typed: until then other TUs' Sema runs beside this one
+    /// and a field's type may still be unresolved, so the plan is computed
+    /// per call. A per-object field moves to its place in storage order; a
+    /// static one keeps its place in the list.
+    priv fn _plan_write(self, d: *Decl, plan: *FieldPlan) {
+        if (self.sc->phase as u8) < (SemaPhase::Typed as u8) {
+            return
+        }
+
+        var state = Declarations::fields_decided()
+        if plan->quiet {
+            state = state | Declarations::fields_quiet()
+        }
+
+        var out: [*Declarations::FieldDecl]
+        if plan->reordered {
+            state = state | Declarations::fields_reordered()
+            var all         = decl_fields(d)
+            var next: usize = 0
+            for var i: usize = 0; i < all.size(); ++i {
+                if all[i] == &null || all[i]->is_static() {
+                    out.push(all[i])
+                    continue
+                }
+
+                out.push(plan->fields[plan->order[next]])
+                next += 1
+            }
+        }
+
+        // In the record's own arena: it may outlive the TU that asked.
+        var *ctx? = NameLookup::ctx_of(d)
+        if ctx == &null {
+            ctx = self.sc->ctx
+        }
+
+        var *sd? = dyn_cast<Declarations::StructDecl>(d)
+        if sd != &null {
+            sd->stored.from_vec(const &out, unwrap!(ctx))
+            sd->order_state = state
+        } else {
+            var *cd = cast<Declarations::ClassDecl>(d)
+            cd->stored.from_vec(const &out, unwrap!(ctx))
+            cd->order_state = state
+        }
+    }
+
+    /// `d` is declared inside a generic record: a member of a C++ template.
+    priv fn _in_generic(self, d: *Decl) -> bool {
+        var *o? = decl_type_owner(d)
+        while o != &null {
+            if decl_generic_params(o).size() > 0 || decl_is_instance(o) {
+                return true
+            }
+
+            o = decl_type_owner(o)
+        }
+
+        return false
+    }
+
+    /// `d` declares a constructor or an operator (`op finally` among them;
+    /// both are members of the body, never an extension's): building,
+    /// copying or destroying a value of it may run code.
+    priv fn _own_special(self, d: *Decl) -> bool {
+        var ms = decl_methods(d)
+        for var i: usize = 0; i < ms.size(); ++i {
+            var *m = ms[i]
+            if m != &null && (m->is_operator || decl_is_ctor_of(m, d, self.sc->ctx)) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// `f` has no default, or one that is a constant: building it runs no
+    /// code and reads no other field. Read off the initializer as written
+    /// (a literal, a variant of a plain enum, a `::` path), so the answer
+    /// is the same before and after the lowerings that rewrite an
+    /// expression; once FieldInitLowering has taken the initializer, off
+    /// what it left. A field of record or array type counts only with no
+    /// default at all.
+    priv fn _default_constant(self, f: *Declarations::FieldDecl) -> bool {
+        var *c? = if (f->type_ != &null && unwrap!(f->type_)->canonical != &null) => (canon_unqual(
+                      unwrap!(f->type_)->canonical,
+                  ))
+                  else => &null
+        var scalar = c != &null
+            && (isa<BuiltinType>(c)
+                || isa<PointerType>(c)
+                || isa<NullableType>(c)
+                || isa_and_present<Declarations::EnumDecl>(
+                    if (isa<RecordType>(c)) => (cast<RecordType>(c)->decl) else => &null,
+                ))
+
+        if f->init == &null {
+            if f->init_fold == Declarations::FieldFold::None {
+                return true
+            }
+
+            return scalar
+                && f->init_fold != Declarations::FieldFold::Thunk
+                && f->init_fold != Declarations::FieldFold::Elems
+        }
+
+        if !scalar {
+            return false
+        }
+
+        var *e? = f->init
+        while e != &null {
+            if isa<ParenExpr>(e) {
+                e = cast<ParenExpr>(e)->inner
+            } else if isa<TypeCastExpr>(e) {
+                e = cast<TypeCastExpr>(e)->operand
+            } else if isa<UnaryOperatorExpr>(e)
+                && (cast<UnaryOperatorExpr>(e)->op_token.kind == TokenKind::OpMinus
+                    || cast<UnaryOperatorExpr>(e)->op_token.kind == TokenKind::OpPlus) {
+                e = cast<UnaryOperatorExpr>(e)->operand
+            } else {
+                break
+            }
+        }
+
+        if e == &null {
+            return false
+        }
+
+        if isa<IntegerLiteralExpr>(e)
+            || isa<FloatingLiteralExpr>(e)
+            || isa<BooleanLiteralExpr>(e)
+            || isa<CharacterLiteralExpr>(e)
+            || isa<NullLiteralExpr>(e) {
+            return true
+        }
+
+        // `&null`
+        if isa<UnaryOperatorExpr>(e) && isa<NullLiteralExpr>(cast<UnaryOperatorExpr>(e)->operand) {
+            return true
+        }
+
+        // `.V`
+        var *ni? = dyn_cast<NamedInitializerExpr>(e)
+        if ni != &null {
+            return ni->is_dotted && ni->fields.size() == 0
+        }
+
+        // A variant named bare, which is also what `.V` and `E::V` of a
+        // plain enum are once VariantInitLowering has run.
+        var *id? = dyn_cast<NamedIdentExpr>(e)
+        if id != &null {
+            return isa_and_present<Declarations::EnumVariantDecl>(
+                id->resolved_decl,
+            )
+        }
+
+        // `E::V`, `Limits::MAX`: a path names no field of this object.
+        var *ch? = dyn_cast<ChainExpr>(e)
+        if ch == &null || !isa_and_present<NamedIdentExpr>(ch->base) {
+            return false
+        }
+
+        for var i: usize = 0; i < ch->steps.size(); ++i {
+            var *st = ch->steps.get(i)
+            if st->access_kind != ChainExpr::AccessKind::ColonColon
+                || st->target != ChainExpr::StepTarget::Name
+                || st->has_arg_list() {
+                return false
+            }
+        }
+
+        return ch->steps.size() > 0
+    }
+
+    /// The size and alignment of a value of type `t` as its declaration
+    /// alone gives them, and `quiet`: whether such a value is plain bytes
+    /// that building by default runs no code for (Declarations::
+    /// fields_quiet). Narrower than size_of on purpose: field_plan reads
+    /// only this, so a record's order never depends on which lowering has
+    /// run. Answered: a builtin, a pointer, a nullable pointer (the
+    /// pointer alone, its null the null value), a plain enum, a fixed
+    /// array of these, and a plain record of these (_plan). Not answered:
+    /// an ADT and any other `T?` (their layout is EnumLayoutLowering's, and
+    /// a `T?`'s record is minted by whichever TU lowers it first), a
+    /// generic instance, a C++ type.
+    priv fn _stable_size(self,
+                         t:     *Type?,
+                         size:  *u64,
+                         align: *u64,
+                         quiet: *bool,
+                         stack: *[*Decl]) -> bool {
+        if t == &null || t->canonical == &null {
+            return false
+        }
+
+        var *c? = canon_unqual(t->canonical)
+        if c == &null {
+            return false
+        }
+
+        if isa<NullableType>(c) {
+            var *inner = cast<NullableType>(c)->inner
+            if !self._nullable_is_pointer(inner) {
+                return false
+            }
+
+            *quiet = true
+            return self.size_of(inner, size, align)
+        }
+
+        if isa<BuiltinType>(c) || isa<PointerType>(c) {
+            *quiet = true
+            return self.size_of(c, size, align)
+        }
+
+        if isa<FixedArrayType>(c) {
+            var *fa = cast<FixedArrayType>(c)
+            if fa->is_incomplete || fa->extent_param != &null {
+                return false
+            }
+
+            var es: u64 = 0
+            var ea: u64 = 0
+            if !self._stable_size(fa->element, &es, &ea, quiet, stack) {
+                return false
+            }
+
+            *size  = es * (fa->size_bits as u64)
+            *align = ea
+            return true
+        }
+
+        if !isa<RecordType>(c) || c->is_dependent() || c->is_instantiation_dependent() {
+            return false
+        }
+
+        var *d? = NameLookup::representative(cast<RecordType>(c)->decl)
+        if d == &null || decl_is_imported(d) || decl_is_instance(d) {
+            return false
+        }
+
+        var *en? = dyn_cast<Declarations::EnumDecl>(d)
+        if en != &null {
+            if en->is_adt {
+                return false
+            }
+
+            *quiet = true
+            return self.size_of(
+                self.sc->builtin(enum_niche_kind(en)),
+                size,
+                align,
+            )
+        }
+
+        var plan = self._plan(d, stack)
+        if !plan.sized {
+            return false
+        }
+
+        *size  = plan.size
+        *align = plan.align
+        *quiet = plan.quiet
         return true
+    }
+
+    /// `inner?` is the pointer `inner` alone, null its null value: the
+    /// Null lang item is niche-filled over a field with a spare bit
+    /// pattern (niche_verdict), which a pointer has.
+    priv fn _nullable_is_pointer(self, inner: *Type?) -> bool {
+        if inner == &null || inner->canonical == &null {
+            return false
+        }
+
+        if !isa_and_present<PointerType>(canon_unqual(inner->canonical)) {
+            return false
+        }
+
+        var *nd? = self.sc->nullable_enum()
+        return nd != &null
+            && self.has_layout(nd)
+            && nd->adt_niche_shape
+            && self.niche_verdict(nd, inner) == LifecycleTri::Yes
+    }
+
+    /// The order `v`'s payload struct stores its fields in, as positions
+    /// in `v->payload`, when that is smaller than the declared order;
+    /// empty otherwise, and for every variant of an `@layout(declared)`
+    /// enum `en`. `start` and `sal`: where the payload starts in its
+    /// struct and the alignment that start imposes (a tag in the common
+    /// prefix). Only for a variant built whole from its fields' values
+    /// (AdtCtorForm::Fields: every field moves as its bytes and is
+    /// destroyed as nothing), whose order no program observes.
+    fn payload_order(self,
+                     en:    *Declarations::EnumDecl,
+                     v:     *Declarations::EnumVariantDecl,
+                     start: u64,
+                     sal:   u64) -> [usize] {
+        var none: [usize]
+        if AttrFacts::keeps_declared_order(en) {
+            return none
+        }
+
+        var sizes:  [u64]
+        var aligns: [u64]
+        var kinds:  [u8]
+        var stack:  [*Decl]
+        for var j: usize = 0; j < v->payload.size(); ++j {
+            var *f      = v->payload[j]
+            var fs: u64 = 0
+            var fa: u64 = 0
+            var fq      = false
+            if f == &null
+                || AttrFacts::align_of(f) != 0
+                || !self._stable_size(f->type_, &fs, &fa, &fq, &stack) {
+                return none
+            }
+
+            sizes.push(fs)
+            aligns.push(fa)
+            kinds.push(field_free())
+        }
+
+        var pick = field_order_pick(kinds, sizes, aligns, start)
+        if field_order_size(pick, sizes, aligns, start, sal) >= field_order_size(
+            field_order_declared(sizes.size()),
+            sizes,
+            aligns,
+            start,
+            sal,
+        ) {
+            return none
+        }
+
+        return pick
     }
 
     /// Foreign mode: `d_in` is an imported record (or a filled instance
@@ -2041,20 +2652,9 @@ pub class EnumLayoutQuery {
         return false
     }
 
+    /// The fields a twin of `d` declares, in the order `d` stores them.
     priv fn _twin_fields_of(self, d: *Decl) -> FrozenList<*Declarations::FieldDecl> {
-        if isa<Declarations::ClassDecl>(d) {
-            return cast<Declarations::ClassDecl>(d)->fields
-        }
-
-        if isa<Declarations::StructDecl>(d) {
-            return cast<Declarations::StructDecl>(d)->fields
-        }
-
-        if isa<Declarations::UnionDecl>(d) {
-            return cast<Declarations::UnionDecl>(d)->fields
-        }
-
-        return create_empty_frozen_list<*Declarations::FieldDecl>()
+        return decl_stored_fields(d)
     }
 
     /// Every generic ADT instance the registry holds gets the shape and size
@@ -2840,6 +3440,58 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
         return out
     }
 
+    /// Every record of the TU has its field order on it from here
+    /// (EnumLayoutQuery::field_plan): before FieldInitLowering takes the
+    /// field initializers the order is decided from.
+    fn transform_struct_decl(self, n: *Declarations::StructDecl) -> [*Decl] {
+        var out = ASTWriter<EnumLayoutLowering>::transform_struct_decl(self, n)
+        EnumLayoutQuery(self.sc).field_plan(n)
+        return out
+    }
+
+    fn transform_class_decl(self, n: *Declarations::ClassDecl) -> [*Decl] {
+        var out = ASTWriter<EnumLayoutLowering>::transform_class_decl(self, n)
+        EnumLayoutQuery(self.sc).field_plan(n)
+        return out
+    }
+
+    /// An initializer's record has its field order on it too, wherever it
+    /// is declared: SequenceLowering and EmitIR read the order off the
+    /// declaration, and a record of another TU of this import cycle may
+    /// not have been reached by that TU's own walk yet.
+    fn transform_named_initializer_expr(self, n: *NamedInitializerExpr) -> *Expr {
+        var *out = ASTWriter<EnumLayoutLowering>::transform_named_initializer_expr(
+            self,
+            n,
+        )
+
+        self._plan_built(n->type_)
+        return out
+    }
+
+    fn transform_anon_initializer_expr(self, n: *AnonInitializerExpr) -> *Expr {
+        var *out = ASTWriter<EnumLayoutLowering>::transform_anon_initializer_expr(
+            self,
+            n,
+        )
+
+        self._plan_built(n->type_)
+        return out
+    }
+
+    priv fn _plan_built(self, t: *Type?) {
+        if t == &null || t->is_dependent() || t->is_instantiation_dependent() {
+            return
+        }
+
+        var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(t))
+        if rt != &null && rt->decl != &null {
+            EnumLayoutQuery(self.sc).field_plan(
+                Speller::layout_of(rt->decl, self.sc->instances),
+            )
+        }
+    }
+
     /// A construction: a generic variant built both ways (AdtCtorForm::Both)
     /// calls its field constructor where the instance is concrete and every
     /// field moves. The layout is built first if the walk has not reached
@@ -3317,6 +3969,13 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
             }
 
             var vn = self.tu.decl_name(v)
+            var form = if (v->is_pack_expansion
+                           || knobs.void_payload) => (Declarations::AdtCtorForm::Lambda)
+                       else => self._ctor_form(v, generic)
+            if form == Declarations::AdtCtorForm::Fields {
+                self._store_payload(en, v, prefix)
+            }
+
             var *ps = self._payload_struct(
                 v,
                 vn,
@@ -3347,9 +4006,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
             members.push(m)
             mvec.push(m)
             v->adt_member = m
-            v->adt_ctor = if (v->is_pack_expansion
-                              || knobs.void_payload) => (Declarations::AdtCtorForm::Lambda)
-                          else => self._ctor_form(v, generic)
+            v->adt_ctor   = form
         }
 
         var fields = self.list_builder<*Declarations::FieldDecl>()
@@ -3900,6 +4557,42 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
             && f.trivial_dtor == LifecycleTri::Yes
     }
 
+    /// The order `v`'s payload is stored in, written on it
+    /// (EnumVariantDecl::stored) when it is smaller than the declared one
+    /// (EnumLayoutQuery::payload_order). `prefix`: the payload struct
+    /// starts with the enum's tag. Before the payload struct is minted:
+    /// its fields are in this order.
+    priv fn _store_payload(self,
+                           en:     *Declarations::EnumDecl,
+                           v:      *Declarations::EnumVariantDecl,
+                           prefix: bool) {
+        var q          = EnumLayoutQuery(self.sc)
+        var start: u64 = 0
+        var sal:   u64 = 1
+        if prefix && !q.size_of(self.sc->builtin(self._tag_kind(en)), &start, &sal) {
+            return
+        }
+
+        var order = q.payload_order(en, v, start, sal)
+        if order.size() == 0 {
+            return
+        }
+
+        var out: [*Declarations::FieldDecl]
+        for var i: usize = 0; i < order.size(); ++i {
+            out.push(v->payload[order[i]])
+        }
+
+        // In the enum's own arena, as its layout record's parts are not:
+        // this list is read long after, by every TU that sizes the enum.
+        var *ctx? = NameLookup::ctx_of(en)
+        if ctx == &null {
+            ctx = self.sc->ctx
+        }
+
+        v->stored.from_vec(const &out, unwrap!(ctx))
+    }
+
     /// `struct __kairo_<V>_t` over the variant's own payload FieldDecls (file
     /// header). is_adt_payload is what gives it its placement operator new.
     /// A prefix-tagged ADT's (`prefix_tag`, the tag enum's type) starts
@@ -3938,8 +4631,9 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
             fs.push(pt)
         }
 
-        for var j: usize = 0; j < v->payload.size(); ++j {
-            var *f = v->payload[j]
+        var stored = variant_stored_payload(v)
+        for var j: usize = 0; j < stored.size(); ++j {
+            var *f = stored[j]
             fs.push(f)
             // A variant is not a DeclContext, so the parser leaves its
             // payload fields with no scope at all. To C++ they are members

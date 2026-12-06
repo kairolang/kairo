@@ -1743,6 +1743,14 @@ pub fn register_kairo_flags(cmd: *Command) {
     )
 
     cmd->define<FlagKind::Bool>(
+        "Wfield-order",
+        "",
+        "Wfield-order",
+        "warn on every record whose declared field order wastes padding (OPT003W), the ones stored in a better order too; off by default",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
         "Werror",
         "",
         "Werror",

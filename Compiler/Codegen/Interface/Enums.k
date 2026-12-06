@@ -1212,13 +1212,29 @@ extend InterfaceEmitter {
             var t   = self._spell->decl(f->type_, "", &null, d)
             ps += ", " + self._spell->decl(f->type_, fn_, &null, d)
             if i > 0 {
-                vals += ", "
                 moves += " && "
             }
 
-            vals += if (self._scalar(f->type_)) => (fn_)
-                    else => "static_cast<" + t + "&&>(" + fn_ + ")"
             moves += "__is_constructible(" + t + ", " + t + "&&) && __is_trivially_copyable(" + t + ") && __is_trivially_destructible(" + t + ")"
+        }
+
+        // The parameters are the fields as declared; the payload struct's
+        // braced list takes them in the order it stores them.
+        var stored = DeclFacts::variant_stored_payload(v)
+        for var i: usize = 0; i < stored.size(); ++i {
+            var *f  = stored[i]
+            var fn_ = self._spell->leaf(f)
+            if i > 0 {
+                vals += ", "
+            }
+
+            vals += if (self._scalar(f->type_)) => (fn_)
+                    else => "static_cast<" + self._spell->decl(
+                        f->type_,
+                        "",
+                        &null,
+                        d,
+                    ) + "&&>(" + fn_ + ")"
         }
 
         var req = if (constrained) => (" requires (" + moves + ")") else => ""

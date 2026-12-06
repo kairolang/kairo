@@ -703,6 +703,7 @@ cli/kcc/kcc_dynamiclib_framework_rdynamic.k	tools.kcc	link.elf,link.macho
 cli/kcc/kcc_eq_hash_key.k	ops.overloading	cxx.std-containers,cxx.args
 cli/kcc/kcc_errors.k	tools.kcc	diag.rendering,drv.link,cxx.args
 cli/kcc/kcc_ext_conversion.k	conv.user	cxx.args,cxx.view
+cli/kcc/kcc_field_order.k	layout.records	cxx.view,tools.kcc
 cli/kcc/kcc_finally_layout.k	life.finally-call	layout.records,cxx.view
 cli/kcc/kcc_fn_sig_complete.k	cxx.view	cxx.args,interop.include-k
 cli/kcc/kcc_generic_extension_host.k	extend	cxx.view,tools.kcc,interop.include-k,generics.instantiation
@@ -1374,6 +1375,13 @@ codegen/f256_ops.k	lib.num	ops.semantics,conv.primitive
 codegen/f512_ops.k	lib.num	ops.semantics,conv.primitive
 codegen/f8_ops.k	lib.num	ops.semantics,fmt.fstrings,expr.literals
 codegen/ffi_c_block_ctypes.k	ffi.declarations	cxx.types,lib.std
+codegen/field_order/compare_run.k	layout.records	ops.overloading,enum.adt
+codegen/field_order/ctor_run.k	layout.records	life.init
+codegen/field_order/defaults_run.k	layout.records	life.init,lower.sequencing
+codegen/field_order/init_order_run.k	layout.records	lower.sequencing
+codegen/field_order/layout_declared_run.k	layout.records	attrs,enum.adt,eval.if
+codegen/field_order/pinned_run.k	layout.records	attrs,life.destruction,enum.adt,generics.instantiation
+codegen/field_order/sizes_run.k	layout.records	enum.adt,eval.if
 codegen/float_literal_rounded_run.k	expr.literals	types.primitives,diag.clang
 codegen/f8_widening.k	conv.primitive	lib.num
 codegen/ffi_block_in_body_unsupported.k	sema.unsupported	ffi.declarations
@@ -3198,8 +3206,11 @@ sema/check/feature_gate_destructure.k	sema.unsupported	tuples
 sema/check/feature_gate_eval_stmt.k	sema.unsupported	eval.if
 sema/check/feature_gate_iter.k	iter.for-loops	lib.vector
 sema/check/field_init_order.k	life.init	resolve.names,class.virtual
+sema/check/field_order_all_flag.k	layout.records	diag.rendering
 sema/check/field_order_fires.k	layout.records	diag.rendering,ast.core
+sema/check/field_order_kept.k	layout.records	diag.rendering,attrs
 sema/check/field_order_silent.k	layout.records	-
+sema/check/layout_declared_misuse.k	attrs	layout.records,diag.rendering
 sema/check/field_without_type.k	parse.stmt	parse.decl,diag.rendering
 sema/check/field_without_type_accept.k	parse.decl	stmt.bindings,class.out-of-line
 sema/check/field_without_type_forms.k	parse.stmt	parse.decl,storage.globals,eval.constants

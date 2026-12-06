@@ -1,24 +1,35 @@
 /// --- The Kairo Project ------------------- Sema/Check/FieldOrderLint.k --- ///
 ///
-/// Warn when a record's declared field order wastes padding that another
-/// order removes, and name that order.
+/// Warn when a record's stored field order wastes padding that another
+/// order removes and the compiler may not pick that order itself, and
+/// name the order.
 ///
 ///   \detail
-///     A struct, class or enum variant payload is laid out as C++ lays out
-///     its fields: in declaration order, each at its alignment. A field
-///     after a narrower one can leave a gap:
+///     A struct, class or enum variant payload is laid out field by field,
+///     each at its alignment. A field after a narrower one can leave a gap:
 ///
-///         struct S { var a: u8; var b: u64; var c: u8 }   // 24 bytes
+///         struct S { var a: u8; var b: u64; var c: u8 }   // 24 bytes as declared
 ///
-///     The same fields ordered by alignment, then size, both descending
-///     (a stable sort, so equal fields keep their order), have no gap
-///     between them, which no order beats: the size is the fields' sum
-///     rounded up to the record's alignment. The warning fires when that
-///     order is smaller than the declared one, says both sizes, and its
-///     note lists the order:
+///     The compiler stores the fields of most records in the order that
+///     leaves the least padding (EnumLayoutQuery::field_plan, payload_order;
+///     `S` above is stored b, a, c: 16 bytes), so such a record needs no
+///     warning. Some records keep an order the compiler may not change:
+///     one with `@align` on it or on a field, one with a field whose
+///     default runs code (no field crosses it), one with a field of a type
+///     that has a constructor or a destructor, or a field the order is not
+///     decided over (an ADT, a `T?` that is no pointer), and an enum
+///     payload with a field that is not plain bytes. Where such a record,
+///     as stored, is larger than its fields in the order
+///     field_order_pick gives them when all may move, the warning says
+///     both sizes and its note lists that order:
 ///
 ///         'S' is 24 bytes; ordered by alignment it would be 16
 ///         note: order the fields b, a, c
+///
+///     Both orders come from the one picker the layout uses
+///     (Optimize/FieldOrder.k), and the stored order from the one plan
+///     every emitter reads, so the warning measures the record as it is
+///     laid out.
 ///
 ///     Both sizes are multiples of the record's alignment, so any saving
 ///     is at least one alignment step; padding the better order only moves
@@ -26,19 +37,25 @@
 ///
 ///     An ADT variant's payload whose tag sits in the payloads' common
 ///     prefix starts after the tag (EnumLayoutQuery::payload_start), so
-///     every order is measured from there, and the narrowest-first order,
-///     which fills the gap behind the tag, is tried as well; the smaller
-///     is suggested.
+///     every order is measured from there.
 ///
 ///     An enum is as large as its widest payload, so a payload is reported
 ///     only when reordering lowers that maximum: each payload wider than
 ///     the smallest maximum the better orders reach is reported, and a
 ///     narrower payload whose own size would drop is not.
 ///
+///   \par -Wfield-order
+///     Reports every record whose declared order wastes padding, the ones
+///     the compiler stores in a better order too: for those the warning
+///     says the declared size and the stored one, and its note the stored
+///     order.
+///
+///         'S' is 24 bytes in declaration order; its fields are stored reordered, in 16
+///         note: stored in the order b, a, c
+///
 ///   \par What is NOT warned
 ///     - A union: its members overlap; order is no layout.
-///     - `@packed` or `@align` on the record or any field: the layout is
-///       the one asked for.
+///     - `@packed`: the record has no padding.
 ///     - An FFI record (`ffi "c"` / `ffi "c++"`, or one imported from a
 ///       header): its order is the C or C++ declaration's.
 ///     - A generic record or enum, and a pack-expanded variant: field
@@ -75,6 +92,7 @@ import AST::DeclFacts::{
     dc_of,
     decl_generic_params,
     decl_is_imported,
+    variant_stored_payload,
 }
 import AST::Node::Base::Decl
 import AST::Node::Casting::dyn_cast
@@ -90,32 +108,23 @@ import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Optimize::EnumLayout::EnumLayoutQuery
+import Optimize::FieldOrder::{
+    field_free,
+    field_order_declared,
+    field_order_pick,
+    field_order_size,
+}
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Token::Token::Token
-
-/// Field `a` goes before field `b` in the better order: wider alignment
-/// first, then the larger size.
-fn before(a: usize, b: usize, const sizes: [u64], const aligns: [u64]) -> bool {
-    if aligns[a] != aligns[b] {
-        return aligns[a] > aligns[b]
-    }
-
-    return sizes[a] > sizes[b]
-}
-
-fn round_up(n: u64, a: u64) -> u64 {
-    if a <= 1 {
-        return n
-    }
-
-    return (n + a - 1) / a * a
-}
 
 /// The pass. Read-only: emits warnings, writes nothing to the AST.
 pub class FieldOrderLint {
     pub var  sc: *SemaContext
     priv var _q: EnumLayoutQuery
+    /// -Wfield-order: the records the compiler reorders itself are
+    /// reported too.
+    priv var _all: bool = false
 
     fn FieldOrderLint(self, sc: *SemaContext) {
         self.sc = sc
@@ -132,6 +141,8 @@ pub class FieldOrderLint {
             return
         }
 
+        var *ci = self.sc->ctx->ci
+        self._all = ci != &null && ci->diag.wfield_order
         var *items = &unwrap!(tu->program)->items
         for var i: usize = 0; i < items->size(); ++i {
             var item = *items->get(i)
@@ -167,19 +178,15 @@ pub class FieldOrderLint {
         }
     }
 
-    /// `d` itself, or any of its fields, asks for a layout of its own.
-    priv fn _pinned(self, d: *Decl, const fields: [*FieldDecl]) -> bool {
-        if AttrFacts::is_packed(d) || AttrFacts::align_of(d) != 0 {
-            return true
-        }
-
+    /// Each field's alignment raised to its own `@align`, as the layout
+    /// raises it (EnumLayoutQuery::_record_extent).
+    priv fn _field_aligns(self, const fields: [*FieldDecl], @inout aligns: [u64]) {
         for var i: usize = 0; i < fields.size(); ++i {
-            if AttrFacts::align_of(unsafe (fields[i] as *Decl)) != 0 {
-                return true
+            var fal = AttrFacts::align_of(unsafe (fields[i] as *Decl))
+            if fal > aligns[i] {
+                aligns[i] = fal
             }
         }
-
-        return false
     }
 
     priv fn _check_record(self, d: *Decl, name: Token) {
@@ -193,6 +200,11 @@ pub class FieldOrderLint {
             return
         }
 
+        // A packed record has no padding to save.
+        if AttrFacts::is_packed(d) {
+            return
+        }
+
         var fields: [*FieldDecl]
         var sizes:  [u64]
         var aligns: [u64]
@@ -200,12 +212,20 @@ pub class FieldOrderLint {
             return
         }
 
-        if self._pinned(d, fields) {
-            return
-        }
-
-        var nm = self.sc->ctx->get_spelling(name)
-        self._judge(f"'{nm}'", name.range, fields, sizes, aligns, 0, 1)
+        self._field_aligns(fields, &aligns)
+        var want = AttrFacts::align_of(d)
+        var plan = self._q.field_plan(d)
+        var nm   = self.sc->ctx->get_spelling(name)
+        self._judge(
+            f"'{nm}'",
+            name.range,
+            fields,
+            sizes,
+            aligns,
+            0,
+            if (want > 1) => (want) else => 1,
+            plan.order,
+        )
     }
 
     priv fn _check_enum(self, en: *EnumDecl) {
@@ -233,8 +253,9 @@ pub class FieldOrderLint {
 
         // The enum is as large as its widest payload, so a payload's better
         // order pays only when it lowers that maximum. Every payload is
-        // measured first, as declared and in its best order; one whose size
+        // measured first, as stored and in its best order; one whose size
         // the compiler does not compute leaves the enum's size unknown.
+        // Under -Wfield-order the declared order is what is measured.
         var was_of:     [u64]
         var widest:     u64   = 0
         var widest_now: u64   = 0
@@ -247,16 +268,19 @@ pub class FieldOrderLint {
                 return
             }
 
-            var declared: [usize]
-            for var j: usize = 0; j < fields.size(); ++j {
-                declared.push(j)
-            }
-
-            var was = self._size(declared, sizes, aligns, start, sal)
+            var as_is = if (self._all) => (field_order_declared(fields.size()))
+                        else => self._stored(v, fields)
+            var was = field_order_size(as_is, sizes, aligns, start, sal)
             var now = was
-            if self._may_gain(fields.size(), start) && !self._pinned(v, fields) {
-                var best = self._best(sizes, aligns, start, sal)
-                var size = self._size(best, sizes, aligns, start, sal)
+            if self._may_gain(fields.size(), start) && !self._pinned(fields) {
+                var size = field_order_size(
+                    self._best(sizes, aligns, start),
+                    sizes,
+                    aligns,
+                    start,
+                    sal,
+                )
+
                 if size < now {
                     now = size
                 }
@@ -301,8 +325,41 @@ pub class FieldOrderLint {
                 aligns,
                 start,
                 sal,
+                self._stored(v, fields),
             )
         }
+    }
+
+    /// A payload field asks for a layout of its own.
+    priv fn _pinned(self, const fields: [*FieldDecl]) -> bool {
+        for var i: usize = 0; i < fields.size(); ++i {
+            if AttrFacts::align_of(unsafe (fields[i] as *Decl)) != 0 {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// The order `v`'s payload struct stores `fields` (its payload, as
+    /// declared) in, as positions in `fields`.
+    priv fn _stored(self, v: *EnumVariantDecl, const fields: [*FieldDecl]) -> [usize] {
+        var out:   [usize]
+        var stored         = variant_stored_payload(v)
+        for var i: usize = 0; i < stored.size(); ++i {
+            for var k: usize = 0; k < fields.size(); ++k {
+                if fields[k] == stored[i] {
+                    out.push(k)
+                    break
+                }
+            }
+        }
+
+        if out.size() != fields.size() {
+            return field_order_declared(fields.size())
+        }
+
+        return out
     }
 
     /// A variant's payload fields with their sizes and alignments; false
@@ -341,68 +398,32 @@ pub class FieldOrderLint {
         return n >= 3 || (n == 2 && start > 0)
     }
 
-    /// The order the warning suggests: alignment, then size, both
-    /// descending (stable, so equal fields keep their order). After a tag
-    /// in the common prefix, the widest-first order leaves the gap behind
-    /// the tag and narrowest-first fills it; the smaller of the two is
-    /// returned, widest-first on a tie.
-    priv fn _best(self, const sizes: [u64], const aligns: [u64], start: u64, sal: u64) -> [usize] {
-        var better: [usize]
+    /// The order the warning suggests: the one the layout picks for these
+    /// fields when every one of them may move (field_order_pick).
+    priv fn _best(self, const sizes: [u64], const aligns: [u64], start: u64) -> [usize] {
+        var kinds: [u8]
         for var i: usize = 0; i < sizes.size(); ++i {
-            var at = better.size()
-            while at > 0 && before(i, better[at - 1], sizes, aligns) {
-                at -= 1
-            }
-
-            better.insert(at, i)
+            kinds.push(field_free())
         }
 
-        if start > 0 {
-            var rising: [usize]
-            for var i: usize = 0; i < sizes.size(); ++i {
-                var at = rising.size()
-                while at > 0 && aligns[i] < aligns[rising[at - 1]] {
-                    at -= 1
-                }
-
-                rising.insert(at, i)
-            }
-
-            if self._size(rising, sizes, aligns, start, sal) < self._size(
-                better,
-                sizes,
-                aligns,
-                start,
-                sal,
-            ) {
-                return rising
-            }
-        }
-
-        return better
+        return field_order_pick(kinds, sizes, aligns, start)
     }
 
-    /// Lay `fields` out in `order` from offset `start` at alignment `sal`,
-    /// as C++ does: each at its alignment, the whole rounded to the widest.
-    priv fn _size(self,
-                  const order:  [usize],
-                  const sizes:  [u64],
-                  const aligns: [u64],
-                  start:        u64,
-                  sal:          u64) -> u64 {
-        var off = start
-        var al  = sal
+    priv fn _names(self, const fields: [*FieldDecl], const order: [usize]) -> string {
+        var list = ""
         for var i: usize = 0; i < order.size(); ++i {
-            var k = order[i]
-            off = round_up(off, aligns[k]) + sizes[k]
-            if aligns[k] > al {
-                al = aligns[k]
+            if i > 0 {
+                list.push_str(", ")
             }
+
+            list.push_str(self.sc->ctx->get_spelling(fields[order[i]]->name))
         }
 
-        return round_up(off, al)
+        return list
     }
 
+    /// `stored`: the order the fields are stored in, as positions in
+    /// `fields`.
     priv fn _judge(self,
                    const what:   string,
                    name:         SourceRange,
@@ -410,44 +431,65 @@ pub class FieldOrderLint {
                    const sizes:  [u64],
                    const aligns: [u64],
                    start:        u64,
-                   sal:          u64) {
+                   sal:          u64,
+                   const stored: [usize]) {
         if !self._may_gain(fields.size(), start) {
             return
         }
 
-        var declared: [usize]
-        for var i: usize = 0; i < fields.size(); ++i {
-            declared.push(i)
-        }
+        var better = self._best(sizes, aligns, start)
+        var was = field_order_size(
+            field_order_declared(fields.size()),
+            sizes,
+            aligns,
+            start,
+            sal,
+        )
 
-        var better = self._best(sizes, aligns, start, sal)
-        var was    = self._size(declared, sizes, aligns, start, sal)
-        var now    = self._size(better, sizes, aligns, start, sal)
-        if now >= was {
+        var held = field_order_size(stored, sizes, aligns, start, sal)
+        var now  = field_order_size(better, sizes, aligns, start, sal)
+        var *f0  = fields[0]
+        if held > now {
+            // The stored order still wastes padding the compiler may not
+            // remove itself.
+            var b = self.sc->diag->report(
+                DiagID::OPT003W,
+                name.start,
+                f"{what} is {held} bytes; ordered by alignment it would be {now}",
+            )
+
+            var list = self._names(fields, better)
+            b.first(
+                name,
+                f"{held - now} bytes smaller with the fields reordered",
+            )
+
+            b.note(
+                DiagCode(DiagID::OPT003N),
+                f0->name.range.start,
+                f"order the fields {list}",
+            )->child_first(f0->name.range)
+
+            b.emit()
             return
         }
 
-        var list = ""
-        for var i: usize = 0; i < better.size(); ++i {
-            if i > 0 {
-                list.push_str(", ")
-            }
-
-            list.push_str(self.sc->ctx->get_spelling(fields[better[i]]->name))
+        if !self._all || held >= was {
+            return
         }
 
         var b = self.sc->diag->report(
             DiagID::OPT003W,
             name.start,
-            f"{what} is {was} bytes; ordered by alignment it would be {now}",
+            f"{what} is {was} bytes in declaration order; its fields are stored reordered, in {held}",
         )
 
-        b.first(name, f"{was - now} bytes smaller with the fields reordered")
-        var *f0 = fields[0]
+        var list = self._names(fields, stored)
+        b.first(name, f"{was - held} bytes saved by the stored order")
         b.note(
             DiagCode(DiagID::OPT003N),
             f0->name.range.start,
-            f"order the fields {list}",
+            f"stored in the order {list}",
         )->child_first(f0->name.range)
 
         b.emit()
