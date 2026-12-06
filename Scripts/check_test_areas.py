@@ -124,7 +124,9 @@ def lit_tests():
         # lit.cfg.py refuses to load without a compiler path, and --show-tests never runs it:
         # with no build (a CI runner) any path does
         env["KAIRO_BIN"] = max(found, key=os.path.getmtime) if found else os.path.join(ROOT, "build", "none", "kairo")
-    run = subprocess.run([lit, "--show-tests", os.path.join(ROOT, "Tests")], capture_output=True, text=True, env=env)
+    # nor does it run FileCheck, which a runner with no LLVM does not have
+    params = ["--param", "filecheck=" + os.path.join(ROOT, "build", "none", "FileCheck")]
+    run = subprocess.run([lit, "--show-tests", *params, os.path.join(ROOT, "Tests")], capture_output=True, text=True, env=env)
     tests = {ln.split(" :: ", 1)[1].strip() for ln in run.stdout.splitlines() if " :: " in ln}
     # lit scans the disk: an ignored leftover is not part of the tree, a new untracked test is
     known = {f[len("Tests/"):] for f in git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "Tests").split("\0")}
