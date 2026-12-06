@@ -6,7 +6,7 @@ import os
 import os::*
 fn main() -> i32 {
     var t: linux::c::timespec
-    return os::linux::c::kos::err()
+    return os::linux::c::os::err()
 }
 
 // --- lit wiring -----------------------------------------------------------

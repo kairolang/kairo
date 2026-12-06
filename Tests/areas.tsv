@@ -2629,6 +2629,7 @@ lexer/utf8/truncated_3byte.k	lex.utf8	parse.recovery
 lexer/utf8/valid_multibyte.k	lex.utf8	strings.literals
 location/get_text_utf8.k	source.locations	strings.literals
 location/get_text_utf8_reject.k	source.locations	strings.literals
+os/area_import.k	os.raw	mod.import-forms
 os/containment_run.k	os.raw	eval.if,mod.import-forms
 os/darwin/arm64.k	os.raw	cxx.macro-const,ffi.declarations
 os/darwin/arm64e.k	os.raw	cxx.macro-const,ffi.declarations
@@ -2638,6 +2639,7 @@ os/exit_never_returns.k	os.raw	ffi.declarations
 os/ffi_alias_hidden.k	os.raw	resolve.visibility,ffi.declarations
 os/freebsd/aarch64.k	os.raw	cxx.macro-const,ffi.declarations
 os/freebsd/x86_64.k	os.raw	cxx.macro-const,ffi.declarations
+os/gen_selftest.k	os.raw	-
 os/import_order.k	os.raw	ffi.declarations
 os/linux/consts_oracle.k	os.raw	cxx.macro-const
 os/linux/layout.k	os.raw	cxx.headers
@@ -2688,6 +2690,9 @@ os/linux/sys_process_run.k	os.raw	-
 os/linux/sys_sockets_run.k	os.raw	-
 os/linux/sys_wait_run.k	os.raw	-
 os/linux/union_leak_linux.k	os.raw	ffi.declarations
+os/linux/user_stat_first.k	os.raw	ffi.declarations
+os/linux/user_stat_layout.k	os.raw	ffi.declarations
+os/linux/user_stat_mix.k	os.raw	ffi.declarations
 os/module_depth.k	os.raw	-
 os/netbsd/x86_64.k	os.raw	cxx.macro-const,ffi.declarations
 os/windows/consts_oracle_mingw.k	os.raw	cxx.macro-const,target.windows

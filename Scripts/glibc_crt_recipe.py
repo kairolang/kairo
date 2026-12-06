@@ -143,7 +143,8 @@ if "-S" in a:
     a = ["-fno-integrated-as"] + a
 elif not any(x in ("-c", "-E", "-M", "-MM") for x in a):
     a = ["-fuse-ld=lld"] + a
-os.execvp("clang", ["clang"] + a)
+clang = os.environ.get("KAIRO_CLANG", "clang")      # the bundled clang has every backend the arches need
+os.execvp(clang, [clang] + a)
 """)
     w.chmod(0o755)
     return w
@@ -158,9 +159,11 @@ PATCHES = [
 ]
 
 
-def patch(src: Path) -> None:
+def patch(src: Path, headers_only: bool = False) -> None:
     for rel, old, new in PATCHES:
         f = src / rel
+        if headers_only and not f.is_file():
+            continue        # a release that keeps the file elsewhere: no header install compiles it
         t = f.read_text()
         if new in t:
             continue
@@ -169,7 +172,7 @@ def patch(src: Path) -> None:
         f.write_text(t.replace(old, new))
 
 
-def source(git: Path, tag: str, work: Path) -> Path:
+def source(git: Path, tag: str, work: Path, headers_only: bool = False) -> Path:
     s = work / "src" / f"glibc-{tag}"
     if not (s / "configure").is_file():
         shutil.rmtree(s, ignore_errors=True)
@@ -178,7 +181,7 @@ def source(git: Path, tag: str, work: Path) -> Path:
                               capture_output=True, check=True).stdout
         with tarfile.open(fileobj=io.BytesIO(data)) as tf:
             tf.extractall(s.parent, filter="tar")
-    patch(s)        # idempotent: an extracted tree is patched once
+    patch(s, headers_only)        # idempotent: an extracted tree is patched once
     return s
 
 
@@ -192,7 +195,7 @@ def uapi(linux: Path, karch: str, work: Path) -> Path:
     return out / "include"
 
 
-def configure(src: Path, b: Path, arch: str, inc: Path, cc: Path) -> None:
+def configure(src: Path, b: Path, arch: str, inc: Path, cc: Path, extra: tuple = ()) -> None:
     host, tgt, _, _ = ARCHES[arch]
     if (b / "config.make").is_file():
         return
@@ -202,7 +205,7 @@ def configure(src: Path, b: Path, arch: str, inc: Path, cc: Path) -> None:
            f"CC={cc} --target={tgt}", "CXX=no", "LD=ld.lld", "AR=llvm-ar", "NM=llvm-nm", "OBJCOPY=llvm-objcopy",
            "OBJDUMP=llvm-objdump", "READELF=llvm-readelf", "RANLIB=llvm-ranlib", "STRIP=llvm-strip",
            f"AS=clang --target={tgt} -c", *CACHE, f"--with-headers={inc}", "--disable-werror",
-           "--enable-kernel=3.2"]
+           "--enable-kernel=3.2", *extra]
     if run(cmd, b / "cfg.log", cwd=b):
         raise RuntimeError(f"configure {arch} failed, see {b}/cfg.log")
 

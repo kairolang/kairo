@@ -23,48 +23,51 @@
 /// ------------------------------------------------------------------------ ///
 
 eval if defined!(__linux__) {
-    ffi "c++" import "../include/kos/linux.hh" as c
+    ffi "c++" import "../include/linux.hh" as c
 
-    pub import self::consts::*
-    pub import self::nr::*
+    import self::ioctls::*
+    import self::nr::*
+    import os::posix::libc::*
+    import os::posix::types::*
+    import self::shim::*
     import std::ctypes::c_char
-    pub import self::types::*
+    import self::types::*
 
     // register conversions: an argument reaches the kernel as one `sarg`;
-    // sizes and pointers are zero-extended (c::kos::zext), which only x32's
+    // sizes and pointers are zero-extended (c::os::zext), which only x32's
     // 64-bit registers under a 32-bit usize can tell apart
-    inline fn n(nr: isize) -> c::kos::sarg {
-        return nr as c::kos::sarg
+    inline fn n(nr: isize) -> c::os::sarg {
+        return nr as c::os::sarg
     }
 
-    inline fn u(x: usize) -> c::kos::sarg {
-        return c::kos::zext(x)
+    inline fn u(x: usize) -> c::os::sarg {
+        return c::os::zext(x)
     }
 
-    inline fn p(x: unsafe *const void) -> c::kos::sarg {
-        return c::kos::zext(x as usize)
+    inline fn p(x: unsafe *const void) -> c::os::sarg {
+        return c::os::zext(x as usize)
     }
 
-    inline fn r(x: c::kos::sarg) -> isize {
+    inline fn r(x: c::os::sarg) -> isize {
         return x as isize
     }
 
     // --- handles ----------------------------------------------------------
 
     pub inline fn read(fd: i32, buf: unsafe *void, count: usize) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_READ), fd, p(buf), u(count)))
+        return r(c::os::sys3(n(NR_READ), fd, p(buf), u(count)))
     }
 
     pub inline fn write(fd: i32, buf: unsafe *const void, count: usize) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_WRITE), fd, p(buf), u(count)))
+        return r(c::os::sys3(n(NR_WRITE), fd, p(buf), u(count)))
     }
 
     pub inline fn close(fd: i32) unsafe -> isize {
-        return r(c::kos::sys1(n(NR_CLOSE), fd))
+        return r(c::os::sys1(n(NR_CLOSE), fd))
     }
 
     pub inline fn dup3(oldfd: i32, newfd: i32, flags: i32) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_DUP3), oldfd, newfd, flags))
+        return r(c::os::sys3(n(NR_DUP3), oldfd, newfd, flags))
     }
 
     /// `arg` is the int or the pointer the command takes, as an integer.
@@ -73,13 +76,13 @@ eval if defined!(__linux__) {
     /// libc's values: musl's are the 64-bit-offset commands everywhere, but
     /// 32-bit glibc's take a `struct flock` with a 32-bit offset.
     pub inline fn fcntl(fd: i32, cmd: i32, arg: usize) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_FCNTL), fd, cmd, u(arg)))
+        return r(c::os::sys3(n(NR_FCNTL), fd, cmd, u(arg)))
     }
 
     /// Linux 5.9.
     pub inline fn close_range(first: u32, last: u32, flags: u32) unsafe -> isize {
         return r(
-            c::kos::sys3(
+            c::os::sys3(
                 n(NR_CLOSE_RANGE),
                 first as i32,
                 last as i32,
@@ -89,8 +92,14 @@ eval if defined!(__linux__) {
     }
 
     /// `arg` is the int or the pointer the request takes, as an integer.
-    pub inline fn ioctl(fd: i32, request: u32, arg: usize) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_IOCTL), fd, request as i32, u(arg)))
+    pub inline fn ioctl(fd: i32, request: u64, arg: usize) unsafe -> isize {
+        return ioctl_cmd(fd, request, arg)
+    }
+
+    // the calls below name this, not ioctl: the glob import of posix brings
+    // libc's ioctl into the same overload set
+    inline fn ioctl_cmd(fd: i32, request: u64, arg: usize) unsafe -> isize {
+        return r(c::os::sys3(n(NR_IOCTL), fd, request as i32, u(arg)))
     }
 
     // --- memory -----------------------------------------------------------
@@ -104,20 +113,20 @@ eval if defined!(__linux__) {
                        fd:         i32,
                        offset:     i64) unsafe -> isize {
         return r(
-            c::kos::sys_mmap(p(addr), u(len), protection, flags, fd, offset),
+            c::os::sys_mmap(p(addr), u(len), protection, flags, fd, offset),
         )
     }
 
     pub inline fn munmap(addr: unsafe *void, len: usize) unsafe -> isize {
-        return r(c::kos::sys2(n(NR_MUNMAP), p(addr), u(len)))
+        return r(c::os::sys2(n(NR_MUNMAP), p(addr), u(len)))
     }
 
     pub inline fn mprotect(addr: unsafe *void, len: usize, protection: i32) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_MPROTECT), p(addr), u(len), protection))
+        return r(c::os::sys3(n(NR_MPROTECT), p(addr), u(len), protection))
     }
 
     pub inline fn madvise(addr: unsafe *void, len: usize, advice: i32) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_MADVISE), p(addr), u(len), advice))
+        return r(c::os::sys3(n(NR_MADVISE), p(addr), u(len), advice))
     }
 
     /// `new_addr` is read only with MREMAP_FIXED.
@@ -127,7 +136,7 @@ eval if defined!(__linux__) {
                          flags:    i32,
                          new_addr: unsafe *void) unsafe -> isize {
         return r(
-            c::kos::sys5(
+            c::os::sys5(
                 n(NR_MREMAP),
                 p(old),
                 u(old_len),
@@ -147,33 +156,33 @@ eval if defined!(__linux__) {
                          flags: i32,
                          mode:  u32) unsafe -> isize {
         return r(
-            c::kos::sys4(
+            c::os::sys4(
                 n(NR_OPENAT),
                 dirfd,
                 p(path),
-                c::kos::open_flags(flags),
+                c::os::open_flags(flags),
                 mode as i32,
             ),
         )
     }
 
     pub inline fn pread64(fd: i32, buf: unsafe *void, count: usize, offset: i64) unsafe -> isize {
-        return r(c::kos::sys_ll3(n(NR_PREAD64), fd, p(buf), u(count), offset))
+        return r(c::os::sys_ll3(n(NR_PREAD64), fd, p(buf), u(count), offset))
     }
 
     pub inline fn pwrite64(fd:     i32,
                            buf:    unsafe *const void,
                            count:  usize,
                            offset: i64) unsafe -> isize {
-        return r(c::kos::sys_ll3(n(NR_PWRITE64), fd, p(buf), u(count), offset))
+        return r(c::os::sys_ll3(n(NR_PWRITE64), fd, p(buf), u(count), offset))
     }
 
     pub inline fn readv(fd: i32, iov: unsafe *const IoVec, iovcnt: i32) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_READV), fd, p(iov), iovcnt))
+        return r(c::os::sys3(n(NR_READV), fd, p(iov), iovcnt))
     }
 
     pub inline fn writev(fd: i32, iov: unsafe *const IoVec, iovcnt: i32) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_WRITEV), fd, p(iov), iovcnt))
+        return r(c::os::sys3(n(NR_WRITEV), fd, p(iov), iovcnt))
     }
 
     /// An `offset` of -1 reads at the file position.
@@ -183,7 +192,7 @@ eval if defined!(__linux__) {
                           offset: i64,
                           flags:  i32) unsafe -> isize {
         return r(
-            c::kos::sys_hilo(n(NR_PREADV2), fd, p(iov), iovcnt, offset, flags),
+            c::os::sys_hilo(n(NR_PREADV2), fd, p(iov), iovcnt, offset, flags),
         )
     }
 
@@ -194,29 +203,29 @@ eval if defined!(__linux__) {
                            offset: i64,
                            flags:  i32) unsafe -> isize {
         return r(
-            c::kos::sys_hilo(n(NR_PWRITEV2), fd, p(iov), iovcnt, offset, flags),
+            c::os::sys_hilo(n(NR_PWRITEV2), fd, p(iov), iovcnt, offset, flags),
         )
     }
 
     /// The new 64-bit position, or -errno (_llseek on 32-bit arches).
     pub inline fn lseek(fd: i32, offset: i64, whence: i32) unsafe -> i64 {
-        return c::kos::sys_lseek(fd, offset, whence)
+        return c::os::sys_lseek(fd, offset, whence)
     }
 
     pub inline fn fsync(fd: i32) unsafe -> isize {
-        return r(c::kos::sys1(n(NR_FSYNC), fd))
+        return r(c::os::sys1(n(NR_FSYNC), fd))
     }
 
     pub inline fn fdatasync(fd: i32) unsafe -> isize {
-        return r(c::kos::sys1(n(NR_FDATASYNC), fd))
+        return r(c::os::sys1(n(NR_FDATASYNC), fd))
     }
 
     pub inline fn ftruncate(fd: i32, length: i64) unsafe -> isize {
-        return r(c::kos::sys_ll1(n(NR_FTRUNCATE), fd, length))
+        return r(c::os::sys_ll1(n(NR_FTRUNCATE), fd, length))
     }
 
     pub inline fn fallocate(fd: i32, mode: i32, offset: i64, length: i64) unsafe -> isize {
-        return r(c::kos::sys_ll23(n(NR_FALLOCATE), fd, mode, offset, length))
+        return r(c::os::sys_ll23(n(NR_FALLOCATE), fd, mode, offset, length))
     }
 
     pub inline fn statx(dirfd: i32,
@@ -225,21 +234,14 @@ eval if defined!(__linux__) {
                         mask:  u32,
                         buf:   unsafe *Statx) unsafe -> isize {
         return r(
-            c::kos::sys5(
-                n(NR_STATX),
-                dirfd,
-                p(path),
-                flags,
-                mask as i32,
-                p(buf),
-            ),
+            c::os::sys5(n(NR_STATX), dirfd, p(path), flags, mask as i32, p(buf)),
         )
     }
 
     /// Fills `buf` with `LinuxDirent64` records; returns the bytes written,
     /// 0 at the end of the directory.
     pub inline fn getdents64(fd: i32, buf: unsafe *void, count: usize) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_GETDENTS64), fd, p(buf), u(count)))
+        return r(c::os::sys3(n(NR_GETDENTS64), fd, p(buf), u(count)))
     }
 
     pub inline fn renameat2(olddirfd: i32,
@@ -248,7 +250,7 @@ eval if defined!(__linux__) {
                             newpath:  unsafe *const c_char,
                             flags:    u32) unsafe -> isize {
         return r(
-            c::kos::sys5(
+            c::os::sys5(
                 n(NR_RENAMEAT2),
                 olddirfd,
                 p(oldpath),
@@ -260,19 +262,17 @@ eval if defined!(__linux__) {
     }
 
     pub inline fn unlinkat(dirfd: i32, path: unsafe *const c_char, flags: i32) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_UNLINKAT), dirfd, p(path), flags))
+        return r(c::os::sys3(n(NR_UNLINKAT), dirfd, p(path), flags))
     }
 
     pub inline fn mkdirat(dirfd: i32, path: unsafe *const c_char, mode: u32) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_MKDIRAT), dirfd, p(path), mode as i32))
+        return r(c::os::sys3(n(NR_MKDIRAT), dirfd, p(path), mode as i32))
     }
 
     pub inline fn symlinkat(target:   unsafe *const c_char,
                             newdirfd: i32,
                             linkpath: unsafe *const c_char) unsafe -> isize {
-        return r(
-            c::kos::sys3(n(NR_SYMLINKAT), p(target), newdirfd, p(linkpath)),
-        )
+        return r(c::os::sys3(n(NR_SYMLINKAT), p(target), newdirfd, p(linkpath)))
     }
 
     pub inline fn linkat(olddirfd: i32,
@@ -281,7 +281,7 @@ eval if defined!(__linux__) {
                          newpath:  unsafe *const c_char,
                          flags:    i32) unsafe -> isize {
         return r(
-            c::kos::sys5(
+            c::os::sys5(
                 n(NR_LINKAT),
                 olddirfd,
                 p(oldpath),
@@ -297,13 +297,11 @@ eval if defined!(__linux__) {
                              path:  unsafe *const c_char,
                              buf:   unsafe *c_char,
                              size:  usize) unsafe -> isize {
-        return r(
-            c::kos::sys4(n(NR_READLINKAT), dirfd, p(path), p(buf), u(size)),
-        )
+        return r(c::os::sys4(n(NR_READLINKAT), dirfd, p(path), p(buf), u(size)))
     }
 
     pub inline fn fchmodat(dirfd: i32, path: unsafe *const c_char, mode: u32) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_FCHMODAT), dirfd, p(path), mode as i32))
+        return r(c::os::sys3(n(NR_FCHMODAT), dirfd, p(path), mode as i32))
     }
 
     pub inline fn fchownat(dirfd: i32,
@@ -312,7 +310,7 @@ eval if defined!(__linux__) {
                            group: u32,
                            flags: i32) unsafe -> isize {
         return r(
-            c::kos::sys5(
+            c::os::sys5(
                 n(NR_FCHOWNAT),
                 dirfd,
                 p(path),
@@ -328,12 +326,12 @@ eval if defined!(__linux__) {
                             path:  unsafe *const c_char,
                             times: unsafe *const KernelTimespec,
                             flags: i32) unsafe -> isize {
-        return r(c::kos::sys4(n(NR_UTIMENSAT), dirfd, p(path), p(times), flags))
+        return r(c::os::sys4(n(NR_UTIMENSAT), dirfd, p(path), p(times), flags))
     }
 
     /// The kernel's faccessat has no flags; see `faccessat2`.
     pub inline fn faccessat(dirfd: i32, path: unsafe *const c_char, mode: i32) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_FACCESSAT), dirfd, p(path), mode))
+        return r(c::os::sys3(n(NR_FACCESSAT), dirfd, p(path), mode))
     }
 
     /// Linux 5.8.
@@ -341,11 +339,11 @@ eval if defined!(__linux__) {
                              path:  unsafe *const c_char,
                              mode:  i32,
                              flags: i32) unsafe -> isize {
-        return r(c::kos::sys4(n(NR_FACCESSAT2), dirfd, p(path), mode, flags))
+        return r(c::os::sys4(n(NR_FACCESSAT2), dirfd, p(path), mode, flags))
     }
 
     pub inline fn flock(fd: i32, operation: i32) unsafe -> isize {
-        return r(c::kos::sys2(n(NR_FLOCK), fd, operation))
+        return r(c::os::sys2(n(NR_FLOCK), fd, operation))
     }
 
     pub inline fn copy_file_range(fd_in:   i32,
@@ -355,7 +353,7 @@ eval if defined!(__linux__) {
                                   len:     usize,
                                   flags:   u32) unsafe -> isize {
         return r(
-            c::kos::sys6(
+            c::os::sys6(
                 n(NR_COPY_FILE_RANGE),
                 fd_in,
                 p(off_in),
@@ -373,46 +371,46 @@ eval if defined!(__linux__) {
                            offset: unsafe *i64,
                            count:  usize) unsafe -> isize {
         return r(
-            c::kos::sys4(n(NR_SENDFILE), out_fd, in_fd, p(offset), u(count)),
+            c::os::sys4(n(NR_SENDFILE), out_fd, in_fd, p(offset), u(count)),
         )
     }
 
     /// Returns the length written, NUL included.
     pub inline fn getcwd(buf: unsafe *c_char, size: usize) unsafe -> isize {
-        return r(c::kos::sys2(n(NR_GETCWD), p(buf), u(size)))
+        return r(c::os::sys2(n(NR_GETCWD), p(buf), u(size)))
     }
 
     pub inline fn chdir(path: unsafe *const c_char) unsafe -> isize {
-        return r(c::kos::sys1(n(NR_CHDIR), p(path)))
+        return r(c::os::sys1(n(NR_CHDIR), p(path)))
     }
 
     pub inline fn fchdir(fd: i32) unsafe -> isize {
-        return r(c::kos::sys1(n(NR_FCHDIR), fd))
+        return r(c::os::sys1(n(NR_FCHDIR), fd))
     }
 
     /// Returns the previous mask; cannot fail.
     pub inline fn umask(mask: u32) unsafe -> isize {
-        return r(c::kos::sys1(n(NR_UMASK), mask as i32))
+        return r(c::os::sys1(n(NR_UMASK), mask as i32))
     }
 
     // --- pipes ------------------------------------------------------------
 
     /// `fds` points at two ints: the read end, then the write end.
     pub inline fn pipe2(fds: unsafe *i32, flags: i32) unsafe -> isize {
-        return r(c::kos::sys2(n(NR_PIPE2), p(fds), flags))
+        return r(c::os::sys2(n(NR_PIPE2), p(fds), flags))
     }
 
     // --- polling ----------------------------------------------------------
 
     pub inline fn epoll_create1(flags: i32) unsafe -> isize {
-        return r(c::kos::sys1(n(NR_EPOLL_CREATE1), flags))
+        return r(c::os::sys1(n(NR_EPOLL_CREATE1), flags))
     }
 
     pub inline fn epoll_ctl(epfd:      i32,
                             operation: i32,
                             fd:        i32,
                             event:     unsafe *EpollEvent) unsafe -> isize {
-        return r(c::kos::sys4(n(NR_EPOLL_CTL), epfd, operation, fd, p(event)))
+        return r(c::os::sys4(n(NR_EPOLL_CTL), epfd, operation, fd, p(event)))
     }
 
     /// `timeout` in milliseconds, -1 to block. `sigmask` may be null.
@@ -422,7 +420,7 @@ eval if defined!(__linux__) {
                               timeout:   i32,
                               sigmask:   unsafe *const KernelSigset) unsafe -> isize {
         return r(
-            c::kos::sys6(
+            c::os::sys6(
                 n(NR_EPOLL_PWAIT),
                 epfd,
                 p(events),
@@ -441,7 +439,7 @@ eval if defined!(__linux__) {
                                timeout:   unsafe *const KernelTimespec,
                                sigmask:   unsafe *const KernelSigset) unsafe -> isize {
         return r(
-            c::kos::sys6(
+            c::os::sys6(
                 n(NR_EPOLL_PWAIT2),
                 epfd,
                 p(events),
@@ -454,11 +452,11 @@ eval if defined!(__linux__) {
     }
 
     pub inline fn eventfd2(initval: u32, flags: i32) unsafe -> isize {
-        return r(c::kos::sys2(n(NR_EVENTFD2), initval as i32, flags))
+        return r(c::os::sys2(n(NR_EVENTFD2), initval as i32, flags))
     }
 
     pub inline fn timerfd_create(clockid: i32, flags: i32) unsafe -> isize {
-        return r(c::kos::sys2(n(NR_TIMERFD_CREATE), clockid, flags))
+        return r(c::os::sys2(n(NR_TIMERFD_CREATE), clockid, flags))
     }
 
     pub inline fn timerfd_settime(fd:        i32,
@@ -466,7 +464,7 @@ eval if defined!(__linux__) {
                                   new_value: unsafe *const KernelItimerspec,
                                   old_value: unsafe *KernelItimerspec) unsafe -> isize {
         return r(
-            c::kos::sys4(
+            c::os::sys4(
                 n(NR_TIMERFD_SETTIME),
                 fd,
                 flags,
@@ -477,7 +475,7 @@ eval if defined!(__linux__) {
     }
 
     pub inline fn timerfd_gettime(fd: i32, curr_value: unsafe *KernelItimerspec) unsafe -> isize {
-        return r(c::kos::sys2(n(NR_TIMERFD_GETTIME), fd, p(curr_value)))
+        return r(c::os::sys2(n(NR_TIMERFD_GETTIME), fd, p(curr_value)))
     }
 
     /// A null `timeout` blocks; `sigmask` may be null.
@@ -486,7 +484,7 @@ eval if defined!(__linux__) {
                         timeout: unsafe *const KernelTimespec,
                         sigmask: unsafe *const KernelSigset) unsafe -> isize {
         return r(
-            c::kos::sys5(
+            c::os::sys5(
                 n(NR_PPOLL),
                 p(fds),
                 nfds as i32,
@@ -508,7 +506,7 @@ eval if defined!(__linux__) {
                         uaddr2:    unsafe *u32,
                         val3:      u32) unsafe -> isize {
         return r(
-            c::kos::sys6(
+            c::os::sys6(
                 n(NR_FUTEX),
                 p(uaddr),
                 operation,
@@ -526,7 +524,7 @@ eval if defined!(__linux__) {
                              expected: u32,
                              timeout:  unsafe *const KernelTimespec) unsafe -> isize {
         return r(
-            c::kos::sys4(
+            c::os::sys4(
                 n(NR_FUTEX),
                 p(uaddr),
                 FUTEX_WAIT_PRIVATE,
@@ -542,7 +540,7 @@ eval if defined!(__linux__) {
                                     expected: u32,
                                     deadline: unsafe *const KernelTimespec) unsafe -> isize {
         return r(
-            c::kos::sys6(
+            c::os::sys6(
                 n(NR_FUTEX),
                 p(uaddr),
                 FUTEX_WAIT_BITSET_PRIVATE,
@@ -556,17 +554,17 @@ eval if defined!(__linux__) {
 
     /// Wakes at most `count` waiters; returns how many woke. Process-private.
     pub inline fn futex_wake(uaddr: unsafe *u32, count: i32) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_FUTEX), p(uaddr), FUTEX_WAKE_PRIVATE, count))
+        return r(c::os::sys3(n(NR_FUTEX), p(uaddr), FUTEX_WAKE_PRIVATE, count))
     }
 
     // --- time -------------------------------------------------------------
 
     pub inline fn clock_gettime(clockid: i32, tp: unsafe *KernelTimespec) unsafe -> isize {
-        return r(c::kos::sys2(n(NR_CLOCK_GETTIME), clockid, p(tp)))
+        return r(c::os::sys2(n(NR_CLOCK_GETTIME), clockid, p(tp)))
     }
 
     pub inline fn clock_getres(clockid: i32, res: unsafe *KernelTimespec) unsafe -> isize {
-        return r(c::kos::sys2(n(NR_CLOCK_GETRES), clockid, p(res)))
+        return r(c::os::sys2(n(NR_CLOCK_GETRES), clockid, p(res)))
     }
 
     /// After -EINTR, `remain` (may be null) holds the time left of a relative
@@ -576,7 +574,7 @@ eval if defined!(__linux__) {
                                   request: unsafe *const KernelTimespec,
                                   remain:  unsafe *KernelTimespec) unsafe -> isize {
         return r(
-            c::kos::sys4(
+            c::os::sys4(
                 n(NR_CLOCK_NANOSLEEP),
                 clockid,
                 flags,
@@ -590,51 +588,51 @@ eval if defined!(__linux__) {
 
     /// Returns the bytes written; may be short for len > 256 or on a signal.
     pub inline fn getrandom(buf: unsafe *void, len: usize, flags: u32) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_GETRANDOM), p(buf), u(len), flags as i32))
+        return r(c::os::sys3(n(NR_GETRANDOM), p(buf), u(len), flags as i32))
     }
 
     // --- sockets ----------------------------------------------------------
 
     pub inline fn socket(domain: i32, kind: i32, protocol: i32) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_SOCKET), domain, kind, protocol))
+        return r(c::os::sys3(n(NR_SOCKET), domain, kind, protocol))
     }
 
     pub inline fn socketpair(domain:   i32,
                              kind:     i32,
                              protocol: i32,
                              sv:       unsafe *i32) unsafe -> isize {
-        return r(c::kos::sys4(n(NR_SOCKETPAIR), domain, kind, protocol, p(sv)))
+        return r(c::os::sys4(n(NR_SOCKETPAIR), domain, kind, protocol, p(sv)))
     }
 
     pub inline fn bind(fd: i32, addr: unsafe *const SockAddr, addrlen: u32) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_BIND), fd, p(addr), addrlen as i32))
+        return r(c::os::sys3(n(NR_BIND), fd, p(addr), addrlen as i32))
     }
 
     pub inline fn listen(fd: i32, backlog: i32) unsafe -> isize {
-        return r(c::kos::sys2(n(NR_LISTEN), fd, backlog))
+        return r(c::os::sys2(n(NR_LISTEN), fd, backlog))
     }
 
     pub inline fn accept4(fd:      i32,
                           addr:    unsafe *SockAddr,
                           addrlen: unsafe *u32,
                           flags:   i32) unsafe -> isize {
-        return r(c::kos::sys4(n(NR_ACCEPT4), fd, p(addr), p(addrlen), flags))
+        return r(c::os::sys4(n(NR_ACCEPT4), fd, p(addr), p(addrlen), flags))
     }
 
     pub inline fn connect(fd: i32, addr: unsafe *const SockAddr, addrlen: u32) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_CONNECT), fd, p(addr), addrlen as i32))
+        return r(c::os::sys3(n(NR_CONNECT), fd, p(addr), addrlen as i32))
     }
 
     pub inline fn getsockname(fd:      i32,
                               addr:    unsafe *SockAddr,
                               addrlen: unsafe *u32) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_GETSOCKNAME), fd, p(addr), p(addrlen)))
+        return r(c::os::sys3(n(NR_GETSOCKNAME), fd, p(addr), p(addrlen)))
     }
 
     pub inline fn getpeername(fd:      i32,
                               addr:    unsafe *SockAddr,
                               addrlen: unsafe *u32) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_GETPEERNAME), fd, p(addr), p(addrlen)))
+        return r(c::os::sys3(n(NR_GETPEERNAME), fd, p(addr), p(addrlen)))
     }
 
     pub inline fn sendto(fd:      i32,
@@ -644,7 +642,7 @@ eval if defined!(__linux__) {
                          addr:    unsafe *const SockAddr,
                          addrlen: u32) unsafe -> isize {
         return r(
-            c::kos::sys6(
+            c::os::sys6(
                 n(NR_SENDTO),
                 fd,
                 p(buf),
@@ -663,7 +661,7 @@ eval if defined!(__linux__) {
                            addr:    unsafe *SockAddr,
                            addrlen: unsafe *u32) unsafe -> isize {
         return r(
-            c::kos::sys6(
+            c::os::sys6(
                 n(NR_RECVFROM),
                 fd,
                 p(buf),
@@ -676,20 +674,18 @@ eval if defined!(__linux__) {
     }
 
     pub inline fn sendmsg(fd: i32, msg: unsafe *const MsgHdr, flags: i32) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_SENDMSG), fd, p(msg), flags))
+        return r(c::os::sys3(n(NR_SENDMSG), fd, p(msg), flags))
     }
 
     pub inline fn recvmsg(fd: i32, msg: unsafe *MsgHdr, flags: i32) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_RECVMSG), fd, p(msg), flags))
+        return r(c::os::sys3(n(NR_RECVMSG), fd, p(msg), flags))
     }
 
     pub inline fn sendmmsg(fd:     i32,
                            msgvec: unsafe *MMsgHdr,
                            vlen:   u32,
                            flags:  i32) unsafe -> isize {
-        return r(
-            c::kos::sys4(n(NR_SENDMMSG), fd, p(msgvec), vlen as i32, flags),
-        )
+        return r(c::os::sys4(n(NR_SENDMMSG), fd, p(msgvec), vlen as i32, flags))
     }
 
     pub inline fn recvmmsg(fd:      i32,
@@ -698,7 +694,7 @@ eval if defined!(__linux__) {
                            flags:   i32,
                            timeout: unsafe *KernelTimespec) unsafe -> isize {
         return r(
-            c::kos::sys5(
+            c::os::sys5(
                 n(NR_RECVMMSG),
                 fd,
                 p(msgvec),
@@ -710,7 +706,7 @@ eval if defined!(__linux__) {
     }
 
     pub inline fn shutdown(fd: i32, how: i32) unsafe -> isize {
-        return r(c::kos::sys2(n(NR_SHUTDOWN), fd, how))
+        return r(c::os::sys2(n(NR_SHUTDOWN), fd, how))
     }
 
     pub inline fn setsockopt(fd:    i32,
@@ -719,14 +715,7 @@ eval if defined!(__linux__) {
                              value: unsafe *const void,
                              len:   u32) unsafe -> isize {
         return r(
-            c::kos::sys5(
-                n(NR_SETSOCKOPT),
-                fd,
-                level,
-                name,
-                p(value),
-                len as i32,
-            ),
+            c::os::sys5(n(NR_SETSOCKOPT), fd, level, name, p(value), len as i32),
         )
     }
 
@@ -736,30 +725,30 @@ eval if defined!(__linux__) {
                              value: unsafe *void,
                              len:   unsafe *u32) unsafe -> isize {
         return r(
-            c::kos::sys5(n(NR_GETSOCKOPT), fd, level, name, p(value), p(len)),
+            c::os::sys5(n(NR_GETSOCKOPT), fd, level, name, p(value), p(len)),
         )
     }
 
     // --- process ----------------------------------------------------------
 
     pub inline fn getpid() unsafe -> isize {
-        return r(c::kos::sys0(n(NR_GETPID)))
+        return r(c::os::sys0(n(NR_GETPID)))
     }
 
     pub inline fn gettid() unsafe -> isize {
-        return r(c::kos::sys0(n(NR_GETTID)))
+        return r(c::os::sys0(n(NR_GETTID)))
     }
 
     pub inline fn getppid() unsafe -> isize {
-        return r(c::kos::sys0(n(NR_GETPPID)))
+        return r(c::os::sys0(n(NR_GETPPID)))
     }
 
     pub inline fn kill(pid: i32, sig: i32) unsafe -> isize {
-        return r(c::kos::sys2(n(NR_KILL), pid, sig))
+        return r(c::os::sys2(n(NR_KILL), pid, sig))
     }
 
     pub inline fn tgkill(tgid: i32, tid: i32, sig: i32) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_TGKILL), tgid, tid, sig))
+        return r(c::os::sys3(n(NR_TGKILL), tgid, tid, sig))
     }
 
     /// `status` and `rusage` may be null. -ENOSYS on riscv32 (no wait4 there):
@@ -768,7 +757,7 @@ eval if defined!(__linux__) {
                         status:  unsafe *i32,
                         options: i32,
                         rusage:  unsafe *KernelRusage) unsafe -> isize {
-        return r(c::kos::sys4(n(NR_WAIT4), pid, p(status), options, p(rusage)))
+        return r(c::os::sys4(n(NR_WAIT4), pid, p(status), options, p(rusage)))
     }
 
     pub inline fn waitid(idtype:  i32,
@@ -777,13 +766,13 @@ eval if defined!(__linux__) {
                          options: i32,
                          rusage:  unsafe *KernelRusage) unsafe -> isize {
         return r(
-            c::kos::sys5(n(NR_WAITID), idtype, id, p(info), options, p(rusage)),
+            c::os::sys5(n(NR_WAITID), idtype, id, p(info), options, p(rusage)),
         )
     }
 
     /// Linux 5.3.
     pub inline fn pidfd_open(pid: i32, flags: u32) unsafe -> isize {
-        return r(c::kos::sys2(n(NR_PIDFD_OPEN), pid, flags as i32))
+        return r(c::os::sys2(n(NR_PIDFD_OPEN), pid, flags as i32))
     }
 
     /// Linux 5.1. `info` may be null.
@@ -792,7 +781,7 @@ eval if defined!(__linux__) {
                                     info:  unsafe *SigInfo,
                                     flags: u32) unsafe -> isize {
         return r(
-            c::kos::sys4(
+            c::os::sys4(
                 n(NR_PIDFD_SEND_SIGNAL),
                 pidfd,
                 sig,
@@ -807,13 +796,13 @@ eval if defined!(__linux__) {
     pub inline fn execve(path: unsafe *const c_char,
                          argv: unsafe *const unsafe *const c_char,
                          envp: unsafe *const unsafe *const c_char) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_EXECVE), p(path), p(argv), p(envp)))
+        return r(c::os::sys3(n(NR_EXECVE), p(path), p(argv), p(envp)))
     }
 
     /// Ends every thread of the process; does not return. Runs no exit
     /// handlers and flushes nothing.
     pub inline fn exit_group(status: i32) unsafe -> isize {
-        return r(c::kos::sys1(n(NR_EXIT_GROUP), status))
+        return r(c::os::sys1(n(NR_EXIT_GROUP), status))
     }
 
     /// `new_limit` and `old_limit` may be null; pid 0 is the caller.
@@ -822,7 +811,7 @@ eval if defined!(__linux__) {
                             new_limit: unsafe *const KernelRlimit64,
                             old_limit: unsafe *KernelRlimit64) unsafe -> isize {
         return r(
-            c::kos::sys4(
+            c::os::sys4(
                 n(NR_PRLIMIT64),
                 pid,
                 resource,
@@ -833,45 +822,41 @@ eval if defined!(__linux__) {
     }
 
     pub inline fn sched_yield() unsafe -> isize {
-        return r(c::kos::sys0(n(NR_SCHED_YIELD)))
+        return r(c::os::sys0(n(NR_SCHED_YIELD)))
     }
 
     /// Returns the bytes of mask the kernel wrote, not 0.
     pub inline fn sched_getaffinity(pid: i32, size: usize, mask: unsafe *CpuSet) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_SCHED_GETAFFINITY), pid, u(size), p(mask)))
+        return r(c::os::sys3(n(NR_SCHED_GETAFFINITY), pid, u(size), p(mask)))
     }
 
     pub inline fn sched_setaffinity(pid:  i32,
                                     size: usize,
                                     mask: unsafe *const CpuSet) unsafe -> isize {
-        return r(c::kos::sys3(n(NR_SCHED_SETAFFINITY), pid, u(size), p(mask)))
+        return r(c::os::sys3(n(NR_SCHED_SETAFFINITY), pid, u(size), p(mask)))
     }
 
     // --- tty and system info ----------------------------------------------
 
     pub inline fn tcgets(fd: i32, t: unsafe *KernelTermios) unsafe -> isize {
-        return ioctl(fd, TCGETS, t as usize)
+        return ioctl_cmd(fd, TCGETS, t as usize)
     }
 
     pub inline fn tcsets(fd: i32, t: unsafe *const KernelTermios) unsafe -> isize {
-        return ioctl(fd, TCSETS, t as usize)
+        return ioctl_cmd(fd, TCSETS, t as usize)
     }
 
     /// TCSETSW: waits for pending output to drain first.
     pub inline fn tcsetsw(fd: i32, t: unsafe *const KernelTermios) unsafe -> isize {
-        return ioctl(fd, TCSETSW, t as usize)
-    }
-
-    pub inline fn tiocgwinsz(fd: i32, ws: unsafe *Winsize) unsafe -> isize {
-        return ioctl(fd, TIOCGWINSZ, ws as usize)
+        return ioctl_cmd(fd, TCSETSW, t as usize)
     }
 
     pub inline fn uname(buf: unsafe *Utsname) unsafe -> isize {
-        return r(c::kos::sys1(n(NR_UNAME), p(buf)))
+        return r(c::os::sys1(n(NR_UNAME), p(buf)))
     }
 
     pub inline fn sysinfo(info: unsafe *Sysinfo) unsafe -> isize {
-        return r(c::kos::sys1(n(NR_SYSINFO), p(info)))
+        return r(c::os::sys1(n(NR_SYSINFO), p(info)))
     }
 
     // --- signals ----------------------------------------------------------
@@ -882,7 +867,7 @@ eval if defined!(__linux__) {
                                  set:    unsafe *const KernelSigset,
                                  oldset: unsafe *KernelSigset) unsafe -> isize {
         return r(
-            c::kos::sys4(
+            c::os::sys4(
                 n(NR_RT_SIGPROCMASK),
                 how,
                 p(set),
@@ -893,6 +878,6 @@ eval if defined!(__linux__) {
     }
 
     pub inline fn sigaltstack(ss: unsafe *const StackT, old: unsafe *StackT) unsafe -> isize {
-        return r(c::kos::sys2(n(NR_SIGALTSTACK), p(ss), p(old)))
+        return r(c::os::sys2(n(NR_SIGALTSTACK), p(ss), p(old)))
     }
 }

@@ -15,7 +15,7 @@
 /// ------------------------------------------------------------------------ ///
 
 eval if defined!(_WIN32) {
-    ffi "c++" import "../include/kos/windows.hh" as c
+    ffi "c++" import "../include/windows.hh" as c
 
     // integers
 
@@ -108,12 +108,12 @@ eval if defined!(_WIN32) {
     // trampolines call them, so they are plain Kairo functions on every arch
 
     /// `fn(arg: unsafe *void) -> u32`, the start routine of a THREAD_START.
-    pub type LPTHREAD_START_ROUTINE = c::kos::thread_start_routine
+    pub type LPTHREAD_START_ROUTINE = c::os::thread_start_routine
     /// `fn(ctrl_type: u32) -> i32`, SetConsoleCtrlHandler's handler.
-    pub type PHANDLER_ROUTINE = c::kos::handler_routine
+    pub type PHANDLER_ROUTINE = c::os::handler_routine
     /// `fn(info: unsafe *EXCEPTION_POINTERS) -> i32`.
-    pub type PVECTORED_EXCEPTION_HANDLER = c::kos::vectored_exception_handler
+    pub type PVECTORED_EXCEPTION_HANDLER = c::os::vectored_exception_handler
     /// CreateThread's context: the thread runs `start(arg)` and exits with its
     /// result. Owned by the caller, valid until the thread returns from start.
-    pub type THREAD_START = c::kos::thread_start
+    pub type THREAD_START = c::os::thread_start
 }

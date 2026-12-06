@@ -14,12 +14,19 @@
 /// ------------------------------------------------------------------------ ///
 
 eval if defined!(__FreeBSD__) {
-    ffi "c++" import "../include/kos/freebsd.hh" as c
+    ffi "c++" import "../include/freebsd.hh" as c
 
-    pub import self::consts::*
-    import os::posix::*
+    import os::posix::types::*
     import std::ctypes::c_char
-    pub import self::types::*
+    import self::types::*
+
+    /// `struct kevent`. Its field types differ per OS (`udata` is `void*`
+    /// everywhere, `filter` and `flags` are 32-bit on NetBSD).
+    pub type Kevent = c::os::kevent_t
+
+    pub inline fn kqueue() -> i32 {
+        return c::kqueue()
+    }
 
     // --- handles ----------------------------------------------------------
 

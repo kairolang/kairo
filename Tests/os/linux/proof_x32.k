@@ -14,7 +14,7 @@
 // REQUIRES: kcc, sysroot-x86_64-linux-muslx32
 // The builtin library assumes 8-byte pointers on x86_64 (its static_asserts
 // fail for x32), so no Kairo program builds for x32, and kcc cannot validate an
-// x32 sysroot either: x32's constants oracle and kos/linux.hh layout check are
+// x32 sysroot either: x32's constants oracle and linux.hh layout check are
 // here, not in consts_oracle.k and layout.k.
 // XFAIL: *
 // RUN: rm -f %t.proof %t.pair
@@ -26,5 +26,5 @@
 // RUN: python3 %S/../../../Scripts/os_consts.py oracle %S/../../../Lib/os/linux/consts.k -o %t.d/oracle.cpp
 // RUN: %kairo %S/../../../Lib/os/linux/consts.k --type-check-only --target x86_64-linux-muslx32 --emit-headers %t.d/x86_64-linux-muslx32
 // RUN: %kcc --target=x86_64-linux-muslx32 -std=c++20 -fsyntax-only -I %t.d/x86_64-linux-muslx32 -I %S/../../../Lib/os/include %t.d/oracle.cpp
-// RUN: echo '#include "kos/linux.hh"' > %t.d/layout.cpp
+// RUN: echo '#include "linux.hh"' > %t.d/layout.cpp
 // RUN: %kcc --target=x86_64-linux-muslx32 -std=c++20 -fsyntax-only -Werror -I %S/../../../Lib/os/include %t.d/layout.cpp

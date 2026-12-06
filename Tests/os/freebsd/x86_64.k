@@ -7,12 +7,8 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: kcc, sysroot-x86_64-freebsd
 // RUN: rm -rf %t && mkdir -p %t
-// RUN: echo '#include "kos/freebsd.hh"' | %kcc --target=x86_64-unknown-freebsd -x c++ -std=c++20 -fsyntax-only -I %S/../../../Lib/os/include -
-// RUN: python3 %S/../../../Scripts/os_consts.py oracle %S/../../../Lib/os/posix/consts.k -o %t/posix.cpp
-// RUN: %kairo %S/../../../Lib/os/posix/consts.k --type-check-only --target x86_64-unknown-freebsd --emit-headers %t/h
-// RUN: %kcc --target=x86_64-unknown-freebsd -std=c++20 -fsyntax-only -I %t/h -I %S/../../../Lib/os/include %t/posix.cpp
-// RUN: python3 %S/../../../Scripts/os_consts.py oracle %S/../../../Lib/os/freebsd/consts.k -o %t/freebsd.cpp
-// RUN: %kairo %S/../../../Lib/os/freebsd/consts.k --type-check-only --target x86_64-unknown-freebsd --emit-headers %t/h
-// RUN: %kcc --target=x86_64-unknown-freebsd -std=c++20 -fsyntax-only -I %t/h -I %S/../../../Lib/os/include %t/freebsd.cpp
+// RUN: echo '#include "freebsd.hh"' | %kcc --target=x86_64-unknown-freebsd -x c++ -std=c++20 -fsyntax-only -I %S/../../../Lib/os/include -
+// RUN: python3 %S/../../../Scripts/os_gen.py oracle --family posix --target x86_64-unknown-freebsd --tmp %t --kairo %kairo_bin
+// RUN: python3 %S/../../../Scripts/os_gen.py oracle --family freebsd --target x86_64-unknown-freebsd --tmp %t --kairo %kairo_bin
 // RUN: %kairo %S/../../../Tests/os/posix/smoke.k --target x86_64-unknown-freebsd -o %t/posix.exe
 // RUN: %kairo %S/smoke.k --target x86_64-unknown-freebsd -o %t/freebsd.exe

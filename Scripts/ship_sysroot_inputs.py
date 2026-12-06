@@ -93,12 +93,18 @@ MINGW_FROM_RUNTIMES = {"libc++.a", "libc++abi.a", "libc++experimental.a", "libun
 BSD = {"freebsd": ("14.4", ["x86_64", "aarch64"]), "netbsd": ("10.1", ["x86_64"])}
 # From-source inputs (Zig-style: the libc built from shipped sources + tables, no prebuilt
 # per-target base). Registered whenever their dir exists, so a run that skips them keeps them.
-EXTRA_KEYS = ["mingw-crt", "wasi-libc", "runtimes-template"]
+EXTRA_KEYS = ["mingw-crt", "wasi-libc", "runtimes-template", "linux-syscalls", "glibc/api-headers"]
+# What Scripts/os_gen.py harvests from and no sysroot is built from: the syscall table, and the
+# headers of the glibc releases named here as each release installs them (the floor and the
+# default; the newest is glibc/headers). Steps of their own, run by name with --only.
+OS_STEPS = ["linux-syscalls", "glibc-api"]
+GLIBC_API_TAGS = ["2.17", "2.31"]
 
 LICENSES = {   # input key prefix -> SPDX (sources.toml in kairo-sysroots)
     "musl": "MIT",
     "linux-uapi": "GPL-2.0-only WITH Linux-syscall-note",
     "glibc": "LGPL-2.1-or-later",
+    "linux-syscalls": "GPL-2.0-only WITH Linux-syscall-note",   # the kernel's syscall*.tbl files + a table derived from them
     "mingw": "ZPL-2.1 AND LicenseRef-mingw-w64-public-domain",
     "freebsd": "BSD-2-Clause",
     "netbsd": "BSD-2-Clause",
@@ -1699,6 +1705,44 @@ def build_glibc(c: Ctx) -> None:
         sweep_links(g / k.split("/", 1)[1], c.dropped_links.setdefault(k, []))
 
 
+def build_linux_syscalls(c: Ctx) -> None:
+    """linux-syscalls/: the kernel's syscall tables and the per-ABI table derived from them
+    (Scripts/os_syscalls.py). include/linux/syscalls.h is read for parameter types and not
+    copied: it is GPL-2.0-only without the syscall note."""
+    import os_syscalls
+    if not (c.linux_src / "Makefile").is_file():
+        die(f"linux-syscalls: no Linux source tree at {c.linux_src} (--linux-src)")
+    st = os_syscalls.derive(c.linux_src, c.share / "linux-syscalls")
+    c.prov["linux-syscalls"] = [
+        f"Linux {os_syscalls.kernel_release(c.linux_src)}: tables/ = every arch syscall*.tbl and "
+        "scripts/syscall.tbl, verbatim",
+        f"syscalls.tsv, signatures.tsv, index.toml: Scripts/os_syscalls.py over those tables, "
+        f"arch/*/kernel/Makefile.syscalls, include/linux/syscalls.h, arch/*/include/asm/syscalls.h and "
+        f"SYSCALL_DEFINE in arch/ (read, not copied): {st['abis']} ABIs, {st['rows']} rows, "
+        f"{st['entries']} entry points, {st['unsigned']} without a prototype"]
+
+
+def build_glibc_api(c: Ctx) -> None:
+    """glibc/api-headers/<release>/: the installed headers of each GLIBC_API_TAGS release, per
+    arch, as that release's own install-headers leaves them. ksys builds no sysroot from
+    them: they tell the os generator which names an old release lacks."""
+    work = c.scratch / "glibc"
+    work.mkdir(parents=True, exist_ok=True)
+    abilists = c.share / "glibc" / "abilists"
+    if not abilists.is_dir():
+        abilists = ROOT / "build" / "sysroot-share" / "glibc" / "abilists"
+    out = fresh(c.share / "glibc" / "api-headers")
+    subprocess.run([sys.executable, str(ROOT / "Scripts/glibc_headers.py"), "api", "--git", str(c.glibc_git),
+                    "--abilists", str(abilists), "--linux", str(c.linux_src), "--work", str(work / "build"),
+                    "--out", str(out), "--tags", *GLIBC_API_TAGS], check=True)
+    c.prov["glibc/api-headers"] = [
+        "glibc git tags " + ", ".join(f"glibc-{t}" for t in GLIBC_API_TAGS) + ": configure + make "
+        "install-headers per arch the release has, clang as CC, against Linux UAPI from "
+        "the Linux UAPI of the share (work dir only); generic/ + <arch>/ + [omit] by majority vote, no version gates; "
+        "index.toml `failed` names the arches whose install did not run"]
+    sweep_links(out, c.dropped_links.setdefault("glibc/api-headers", []))
+
+
 def glibc_stub_parity(c: Ctx) -> list:
     """The 2.31 proof: every stub DSO rebuilt from the SHIPPED glibc/abilists projected at 2.31
     and compared with the curated focal DSO: SONAME and the public versioned dynsym (name,
@@ -2064,6 +2108,8 @@ def write_registry(c: Ctx, rt_hash: str) -> None:
     if (c.share / "runtimes-recipe" / "index.toml").is_file():
         keys.append("runtimes-recipe")
     keys += [k for k in EXTRA_KEYS if (c.share / k).is_dir()]
+    if rt_hash is None:
+        keys = [k for k in keys if (c.share / k).is_dir()]     # --inputs-only: what the tree holds
     keys = sorted(keys)
     hazards = []
     for k in keys:
@@ -2073,7 +2119,8 @@ def write_registry(c: Ctx, rt_hash: str) -> None:
     if hazards:
         die("names a Windows extract cannot create: " + ", ".join(hazards[:10]))
     hashes = {k: tree_sha256(c.share / k, legacy=SCHEMA == 1) for k in keys}
-    hashes["runtimes"] = rt_hash
+    if rt_hash is not None:
+        hashes["runtimes"] = rt_hash
     keys = sorted(hashes)
     w = max(len(k) for k in keys) + 2
     lines = ["# generated by Scripts/ship_sysroot_inputs.py; do not edit. Format: FORMAT.md.",
@@ -2089,7 +2136,8 @@ def write_provenance(c: Ctx, rev: str, merge: bool = False) -> None:
     def q(s: str) -> str:
         return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
     lines = ["# where every input came from; generated by Scripts/ship_sysroot_inputs.py", ""]
-    c.prov["runtimes"] = [f"not copied: share/kairo/runtimes as Scripts/package_release.py stages it (REVISION {rev})"]
+    if rev is not None:
+        c.prov["runtimes"] = [f"not copied: share/kairo/runtimes as Scripts/package_release.py stages it (REVISION {rev})"]
     old = {}
     if merge and (c.share / "provenance.toml").is_file():
         # --only: keep every section this run did not rebuild, as the last run wrote it
@@ -2399,7 +2447,13 @@ def main() -> int:
                          "(UAPI_KERNEL: headers_install out of tree, O= under the scratch dir)")
     ap.add_argument("--glibc-git", type=Path, default=ROOT / "build" / "sysgen" / "glibc",
                     help="glibc step: glibc git clone with the release tags (abilists, headers, crt sources)")
-    ap.add_argument("--only", nargs="+", choices=STEPS + ["glibc-own"],
+    ap.add_argument("--keep-runtimes", action="store_true",
+                    help="with --only over a finished share: rewrite the registry and provenance without restaging "
+                         "the runtimes; the runtimes entry stays as the registry holds it")
+    ap.add_argument("--inputs-only", action="store_true",
+                    help="a tree that holds only the inputs this run builds (the os generator's staging "
+                         "share): the registry lists what is there and no runtimes hash")
+    ap.add_argument("--only", nargs="+", choices=STEPS + ["glibc-own"] + OS_STEPS,
                     help="rebuild only these inputs (registry is always rewritten); glibc-own re-applies "
                          "Scripts/glibc-own/ to the glibc inputs already in <out>, without rebuilding glibc")
     ap.add_argument("--report", action="store_true", help="size report + parity check into <scratch>/")
@@ -2425,7 +2479,8 @@ def main() -> int:
     fn = {"data": build_data, "musl": build_musl, "uapi": build_uapi, "glibc": build_glibc, "glibc-own": build_glibc_own,
           "mingw": build_mingw, "bsd": build_bsd, "runtimes-recipe": build_runtimes_recipe,
           "runtimes-template": build_runtimes_template,
-          "mingw-crt": build_mingw_crt, "wasi-libc": build_wasi_libc, "licenses": build_licenses}
+          "mingw-crt": build_mingw_crt, "wasi-libc": build_wasi_libc, "licenses": build_licenses,
+          "linux-syscalls": build_linux_syscalls, "glibc-api": build_glibc_api}
     for s in steps:
         log(f"== {s}")
         fn[s](c)
@@ -2434,6 +2489,19 @@ def main() -> int:
         for arch in MINGW_ARCHES:
             for d in sorted((c.share / "mingw" / "def" / arch).glob("*.def")) if (c.share / "mingw" / "def").is_dir() else []:
                 c.mingw_defs.setdefault(arch, {})[f"lib{d.stem}.a"] = d.name
+    if a.inputs_only:
+        write_registry(c, None)
+        write_provenance(c, None, merge=True)
+        log(f"registry: {c.share / 'registry.toml'}")
+        return 0
+    if a.keep_runtimes:
+        # an additive run over a finished share: the runtimes entry is the one the registry already holds
+        import tomllib
+        old = tomllib.loads((c.share / "registry.toml").read_text())["inputs"]["runtimes"]
+        write_registry(c, old)
+        write_provenance(c, None, merge=True)
+        log(f"registry: {c.share / 'registry.toml'} (runtimes entry kept)")
+        return 0
     log("== runtimes (hash only)")
     rev, rt_hash, rt = stage_runtimes(c)
     write_registry(c, rt_hash)

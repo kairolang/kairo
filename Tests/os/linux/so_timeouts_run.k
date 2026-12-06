@@ -8,20 +8,30 @@
 // no value for the timeout getsockopt, and ENOPROTOOPT for SO_TIMESTAMPNS,
 // SO_TIMESTAMPING and a 32-bit arch's SO_TIMESTAMP (SO_TIMESTAMP_NEW).
 
-import os::*
+eval if defined!(__linux__) {
+    import os::linux::misc as linux_misc
+    import os::linux::socket as linux_socket
+    import os::linux::sys as linux_sys
+    import os::linux::types as linux_types
+}
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+    import os::posix::errno as posix_errno
+    import os::posix::misc as posix_misc
+    import os::posix::socket as posix_socket
+}
 fn set_timeout(fd: i32, name: i32, sec: i64, usec: i64) unsafe -> bool {
-    var tv: linux::KernelSockTimeval
+    var tv: linux_types::KernelSockTimeval
     tv.tv_sec  = sec
     tv.tv_usec = usec
-    return linux::setsockopt(fd, linux::SOL_SOCKET, name, &tv as unsafe *const void, 16) == 0
+    return linux_sys::setsockopt(fd, posix_socket::SOL_SOCKET, name, &tv as unsafe *const void, 16) == 0
 }
 
 fn reads_back(fd: i32, name: i32, sec: i64, usec: i64) unsafe -> bool {
-    var got: linux::KernelSockTimeval
+    var got: linux_types::KernelSockTimeval
     var len: u32                  = 16
-    if linux::getsockopt(
+    if linux_sys::getsockopt(
         fd,
-        linux::SOL_SOCKET,
+        posix_socket::SOL_SOCKET,
         name,
         &got as unsafe *void,
         &len as unsafe *u32,
@@ -34,15 +44,15 @@ fn reads_back(fd: i32, name: i32, sec: i64, usec: i64) unsafe -> bool {
 
 fn flag_on(fd: i32, name: i32) unsafe -> bool {
     var one: i32 = 1
-    if linux::setsockopt(fd, linux::SOL_SOCKET, name, &one as unsafe *const void, 4) != 0 {
+    if linux_sys::setsockopt(fd, posix_socket::SOL_SOCKET, name, &one as unsafe *const void, 4) != 0 {
         return false
     }
 
     var v:   i32 = 0
     var len: u32 = 4
-    if linux::getsockopt(
+    if linux_sys::getsockopt(
         fd,
-        linux::SOL_SOCKET,
+        posix_socket::SOL_SOCKET,
         name,
         &v as unsafe *void,
         &len as unsafe *u32,
@@ -54,8 +64,8 @@ fn flag_on(fd: i32, name: i32) unsafe -> bool {
 }
 
 fn now_ns() unsafe -> i64 {
-    var ts: linux::KernelTimespec
-    if linux::clock_gettime(linux::CLOCK_MONOTONIC, &ts as unsafe *linux::KernelTimespec) != 0 {
+    var ts: linux_types::KernelTimespec
+    if linux_sys::clock_gettime(posix_misc::CLOCK_MONOTONIC, &ts as unsafe *linux_types::KernelTimespec) != 0 {
         return -1
     }
 
@@ -65,26 +75,26 @@ fn now_ns() unsafe -> i64 {
 fn main(argc: i32) -> i32 {
     unsafe {
         var sv: [i32; 2]
-        if linux::socketpair(
-            linux::AF_UNIX,
-            linux::SOCK_STREAM | linux::SOCK_CLOEXEC,
+        if linux_sys::socketpair(
+            posix_socket::AF_UNIX,
+            posix_misc::SOCK_STREAM | linux_misc::SOCK_CLOEXEC,
             0,
             &sv[0] as unsafe *i32,
         ) != 0 {
             return 1
         }
 
-        if !set_timeout(sv[0], linux::SO_RCVTIMEO, 0, 200000) {
+        if !set_timeout(sv[0], linux_socket::SO_RCVTIMEO, 0, 200000) {
             return 2
         }
 
-        if !set_timeout(sv[0], linux::SO_SNDTIMEO, 3, 500000) {
+        if !set_timeout(sv[0], linux_socket::SO_SNDTIMEO, 3, 500000) {
             return 3
         }
 
         var buf: [u8; 1]
         var t0           = now_ns()
-        if linux::read(sv[0], &buf[0] as unsafe *void, 1) != -(linux::EAGAIN as isize) {
+        if linux_sys::read(sv[0], &buf[0] as unsafe *void, 1) != -(posix_errno::EAGAIN as isize) {
             return 4
         }
 
@@ -94,36 +104,36 @@ fn main(argc: i32) -> i32 {
         }
 
         if argc > 1 {
-            if !flag_on(sv[0], linux::SO_TIMESTAMP) {
+            if !flag_on(sv[0], linux_socket::SO_TIMESTAMP) {
                 return 6
             }
 
-            if !flag_on(sv[0], linux::SO_TIMESTAMPNS) {
+            if !flag_on(sv[0], linux_socket::SO_TIMESTAMPNS) {
                 return 7
             }
 
             var zero: i32 = 0
-            if linux::setsockopt(
+            if linux_sys::setsockopt(
                 sv[0],
-                linux::SOL_SOCKET,
-                linux::SO_TIMESTAMPING,
+                posix_socket::SOL_SOCKET,
+                linux_socket::SO_TIMESTAMPING,
                 &zero as unsafe *const void,
                 4,
             ) != 0 {
                 return 8
             }
 
-            if !reads_back(sv[0], linux::SO_RCVTIMEO, 0, 200000) {
+            if !reads_back(sv[0], linux_socket::SO_RCVTIMEO, 0, 200000) {
                 return 9
             }
 
-            if !reads_back(sv[0], linux::SO_SNDTIMEO, 3, 500000) {
+            if !reads_back(sv[0], linux_socket::SO_SNDTIMEO, 3, 500000) {
                 return 10
             }
         }
 
-        linux::close(sv[0])
-        linux::close(sv[1])
+        linux_sys::close(sv[0])
+        linux_sys::close(sv[1])
     }
 
     return 0

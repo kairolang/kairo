@@ -1,9 +1,10 @@
 /// --- The Kairo Project ---------------------------- Lib/os/module.k --- ///
 ///
-///   os: the raw platform layer, one module per OS, each present only
-///   when compiling for that OS. It returns what the OS returns (an error
-///   code, never a panic or an allocation) and leaves policy to its callers.
-///   Freestanding targets and wasm get no os.
+///   os: the raw platform layer, one folder per OS family, each present only
+///   when compiling for that OS. A family's module holds nothing: its areas are
+///   submodules, os::<family>::<area>::<name> (os::linux::fcntl::AT_EMPTY_PATH).
+///   It returns what the OS returns (an error code, never a panic or an
+///   allocation) and leaves policy to its callers. Freestanding targets get no os.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -16,12 +17,12 @@
 module kairo::os
 
 eval if defined!(__linux__) {
-    /// Linux: raw syscalls, libc, constants and types, all as `linux::name`.
+    /// Linux: raw syscalls, libc, constants and types, as `linux::<area>::name`.
     pub import self::linux
 }
 
-eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
-    /// What macOS, FreeBSD and NetBSD share, through their libc.
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+    /// What Linux (glibc and musl), macOS, FreeBSD and NetBSD share, through their libc.
     pub import self::posix
 }
 
@@ -41,8 +42,13 @@ eval if defined!(__NetBSD__) {
 }
 
 eval if defined!(_WIN32) {
-    /// Windows: the Win32, NT and Winsock API, as `windows::name`.
+    /// Windows: the Win32, NT and Winsock API, as `windows::<area>::name`.
     pub import self::windows
     /// The CRT calls that must go through the C runtime (err, set_err, exit).
     pub import self::windows_crt
+}
+
+eval if defined!(__wasi__) {
+    /// WASI: the raw preview1 imports, as `wasi::<area>::name`.
+    pub import self::wasi
 }

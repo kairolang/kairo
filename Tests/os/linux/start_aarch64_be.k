@@ -1,4 +1,4 @@
-// kos/start.hh as the process entry on aarch64_be: the aarch64 entry, big-endian
+// start.hh as the process entry on aarch64_be: the aarch64 entry, big-endian
 // data.
 // start_program.k is built --freestanding with _start as the entry, so it
 // links no C runtime and no C library. _start must be the file's entry and
@@ -9,7 +9,7 @@
 // ELF-NOT: INTERP
 // ELF: [[ENTRY]] W _start
 
-// OUT: start 3 two KOS_START=yes
+// OUT: start 3 two OS_START=yes
 // OUT-NEXT: exit 42
 
 // --- lit wiring -----------------------------------------------------------
@@ -19,4 +19,4 @@
 // RUN: rm -f %t
 // RUN: %kairo %S/start_program.k --target=aarch64_be-linux-musl --freestanding --entry=_start --sysroot="$(%kairo %S/start_program.k --target=aarch64_be-linux-musl --print-dirs | sed -n 's/^sysroot: *\([^ ]*\).*/\1/p')" --ffi-include=%S/../../../Lib/os/include -o %t
 // RUN: { %objdump -f %t; %objdump -p %t; %nm %t; } | %FileCheck %s --check-prefix=ELF
-// RUN: %if run-aarch64_be-linux-musl %{ { env -i KOS_START=yes %t one two; echo "exit $?"; } | %FileCheck %s --check-prefix=OUT %}
+// RUN: %if run-aarch64_be-linux-musl %{ { env -i OS_START=yes %t one two; echo "exit $?"; } | %FileCheck %s --check-prefix=OUT %}

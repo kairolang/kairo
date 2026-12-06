@@ -1,0 +1,588 @@
+[kairo]
+eval ADVICE_DONTNEED: i32
+eval ADVICE_NOREUSE: i32
+eval ADVICE_NORMAL: i32
+eval ADVICE_RANDOM: i32
+eval ADVICE_SEQUENTIAL: i32
+eval ADVICE_WILLNEED: i32
+eval CLOCKID_MONOTONIC: u32
+eval CLOCKID_PROCESS_CPUTIME_ID: u32
+eval CLOCKID_REALTIME: u32
+eval CLOCKID_THREAD_CPUTIME_ID: u32
+eval DIRCOOKIE_START: u32
+eval ERRNO_2BIG: i32
+eval ERRNO_ACCES: i32
+eval ERRNO_ADDRINUSE: i32
+eval ERRNO_ADDRNOTAVAIL: i32
+eval ERRNO_AFNOSUPPORT: i32
+eval ERRNO_AGAIN: i32
+eval ERRNO_ALREADY: i32
+eval ERRNO_BADF: i32
+eval ERRNO_BADMSG: i32
+eval ERRNO_BUSY: i32
+eval ERRNO_CANCELED: i32
+eval ERRNO_CHILD: i32
+eval ERRNO_CONNABORTED: i32
+eval ERRNO_CONNREFUSED: i32
+eval ERRNO_CONNRESET: i32
+eval ERRNO_DEADLK: i32
+eval ERRNO_DESTADDRREQ: i32
+eval ERRNO_DOM: i32
+eval ERRNO_DQUOT: i32
+eval ERRNO_EXIST: i32
+eval ERRNO_FAULT: i32
+eval ERRNO_FBIG: i32
+eval ERRNO_HOSTUNREACH: i32
+eval ERRNO_IDRM: i32
+eval ERRNO_ILSEQ: i32
+eval ERRNO_INPROGRESS: i32
+eval ERRNO_INTR: i32
+eval ERRNO_INVAL: i32
+eval ERRNO_IO: i32
+eval ERRNO_ISCONN: i32
+eval ERRNO_ISDIR: i32
+eval ERRNO_LOOP: i32
+eval ERRNO_MFILE: i32
+eval ERRNO_MLINK: i32
+eval ERRNO_MSGSIZE: i32
+eval ERRNO_MULTIHOP: i32
+eval ERRNO_NAMETOOLONG: i32
+eval ERRNO_NETDOWN: i32
+eval ERRNO_NETRESET: i32
+eval ERRNO_NETUNREACH: i32
+eval ERRNO_NFILE: i32
+eval ERRNO_NOBUFS: i32
+eval ERRNO_NODEV: i32
+eval ERRNO_NOENT: i32
+eval ERRNO_NOEXEC: i32
+eval ERRNO_NOLCK: i32
+eval ERRNO_NOLINK: i32
+eval ERRNO_NOMEM: i32
+eval ERRNO_NOMSG: i32
+eval ERRNO_NOPROTOOPT: i32
+eval ERRNO_NOSPC: i32
+eval ERRNO_NOSYS: i32
+eval ERRNO_NOTCAPABLE: i32
+eval ERRNO_NOTCONN: i32
+eval ERRNO_NOTDIR: i32
+eval ERRNO_NOTEMPTY: i32
+eval ERRNO_NOTRECOVERABLE: i32
+eval ERRNO_NOTSOCK: i32
+eval ERRNO_NOTSUP: i32
+eval ERRNO_NOTTY: i32
+eval ERRNO_NXIO: i32
+eval ERRNO_OVERFLOW: i32
+eval ERRNO_OWNERDEAD: i32
+eval ERRNO_PERM: i32
+eval ERRNO_PIPE: i32
+eval ERRNO_PROTO: i32
+eval ERRNO_PROTONOSUPPORT: i32
+eval ERRNO_PROTOTYPE: i32
+eval ERRNO_RANGE: i32
+eval ERRNO_ROFS: i32
+eval ERRNO_SPIPE: i32
+eval ERRNO_SRCH: i32
+eval ERRNO_STALE: i32
+eval ERRNO_SUCCESS: i32
+eval ERRNO_TIMEDOUT: i32
+eval ERRNO_TXTBSY: i32
+eval ERRNO_XDEV: i32
+eval EVENTRWFLAGS_FD_READWRITE_HANGUP: u32
+eval EVENTTYPE_CLOCK: i32
+eval EVENTTYPE_FD_READ: i32
+eval EVENTTYPE_FD_WRITE: i32
+eval FDFLAGS_APPEND: u32
+eval FDFLAGS_DSYNC: u32
+eval FDFLAGS_NONBLOCK: u32
+eval FDFLAGS_RSYNC: u32
+eval FDFLAGS_SYNC: u32
+eval FILETYPE_BLOCK_DEVICE: i32
+eval FILETYPE_CHARACTER_DEVICE: i32
+eval FILETYPE_DIRECTORY: i32
+eval FILETYPE_REGULAR_FILE: i32
+eval FILETYPE_SOCKET_DGRAM: i32
+eval FILETYPE_SOCKET_STREAM: i32
+eval FILETYPE_SYMBOLIC_LINK: i32
+eval FILETYPE_UNKNOWN: i32
+eval FSTFLAGS_ATIM: u32
+eval FSTFLAGS_ATIM_NOW: u32
+eval FSTFLAGS_MTIM: u32
+eval FSTFLAGS_MTIM_NOW: u32
+eval LOOKUPFLAGS_SYMLINK_FOLLOW: u32
+eval OFLAGS_CREAT: u32
+eval OFLAGS_DIRECTORY: u32
+eval OFLAGS_EXCL: u32
+eval OFLAGS_TRUNC: u32
+eval PREOPENTYPE_DIR: i32
+eval RIFLAGS_RECV_PEEK: u32
+eval RIFLAGS_RECV_WAITALL: u32
+eval RIGHTS_FD_ADVISE: u32
+eval RIGHTS_FD_ALLOCATE: u32
+eval RIGHTS_FD_DATASYNC: u32
+eval RIGHTS_FD_FDSTAT_SET_FLAGS: u32
+eval RIGHTS_FD_FILESTAT_GET: u32
+eval RIGHTS_FD_FILESTAT_SET_SIZE: u32
+eval RIGHTS_FD_FILESTAT_SET_TIMES: u32
+eval RIGHTS_FD_READ: u32
+eval RIGHTS_FD_READDIR: u32
+eval RIGHTS_FD_SEEK: u32
+eval RIGHTS_FD_SYNC: u32
+eval RIGHTS_FD_TELL: u32
+eval RIGHTS_FD_WRITE: u32
+eval RIGHTS_PATH_CREATE_DIRECTORY: u32
+eval RIGHTS_PATH_CREATE_FILE: u32
+eval RIGHTS_PATH_FILESTAT_GET: u32
+eval RIGHTS_PATH_FILESTAT_SET_SIZE: u32
+eval RIGHTS_PATH_FILESTAT_SET_TIMES: u32
+eval RIGHTS_PATH_LINK_SOURCE: u32
+eval RIGHTS_PATH_LINK_TARGET: u32
+eval RIGHTS_PATH_OPEN: u32
+eval RIGHTS_PATH_READLINK: u32
+eval RIGHTS_PATH_REMOVE_DIRECTORY: u32
+eval RIGHTS_PATH_RENAME_SOURCE: u32
+eval RIGHTS_PATH_RENAME_TARGET: u32
+eval RIGHTS_PATH_SYMLINK: u32
+eval RIGHTS_PATH_UNLINK_FILE: u32
+eval RIGHTS_POLL_FD_READWRITE: u32
+eval RIGHTS_SOCK_ACCEPT: u32
+eval RIGHTS_SOCK_SHUTDOWN: u32
+eval ROFLAGS_RECV_DATA_TRUNCATED: u32
+eval SDFLAGS_RD: u32
+eval SDFLAGS_WR: u32
+eval SUBCLOCKFLAGS_SUBSCRIPTION_CLOCK_ABSTIME: u32
+eval WHENCE_CUR: i32
+eval WHENCE_END: i32
+eval WHENCE_SET: i32
+fn Chars(self, Self) -> void
+fn Drain(self, Self) -> void
+fn FmtBuf(self) -> void
+fn FmtBuf(self, usize) -> void
+fn HashMap(self) -> void
+fn HashMap(self, Self) -> void
+fn HashSet(self) -> void
+fn HashSet(self, Self) -> void
+fn Hasher(self, u64) -> void
+fn Slice(self) -> void
+fn Slice(self, Self) -> void
+fn Slice(self, unsafe *T, usize) -> void
+fn Slice(self, unsafe *const T, usize) -> void
+fn SliceIter(self, Self) -> void
+fn SliceIter(self, unsafe *const T, usize) -> void
+fn SliceIterMut(self, Self) -> void
+fn SliceIterMut(self, unsafe *T, usize) -> void
+fn SortFnLess(self, fn(*const T, *const T) -> Ordering) -> void
+fn SortKeyLess(self, fn(*const T) -> K) -> void
+fn SortOrdLess(self) -> void
+fn Vector(self) -> void
+fn Vector(self, Self) -> void
+fn Yield(self, unsafe *void) -> void
+fn __builtin_abort() -> !
+fn __builtin_assume(bool) -> void
+fn __builtin_assume_aligned(unsafe *u8, usize) -> unsafe *u8
+fn __builtin_atomic_fence(MemoryOrder) -> void
+fn __builtin_atomic_signal_fence(MemoryOrder) -> void
+fn __builtin_compare_mem(unsafe *const u8, unsafe *const u8, usize) -> i32
+fn __builtin_copy(unsafe *u8, unsafe *const u8, usize) -> void
+fn __builtin_crash(*const u8, usize, i32) -> !
+fn __builtin_debugtrap() -> void
+fn __builtin_expect(bool, bool) -> bool
+fn __builtin_expect_prob(bool, bool, f64) -> bool
+fn __builtin_is_constant_evaluated() -> bool
+fn __builtin_move_mem(unsafe *u8, unsafe *const u8, usize) -> void
+fn __builtin_panic_site() -> u32
+fn __builtin_prefetch(unsafe *const u8, i32 = 0, i32 = 3) -> void
+fn __builtin_set_mem(unsafe *u8, byte, usize) -> void
+fn __builtin_set_scoped_allocator(self) -> void
+fn __builtin_set_scoped_allocator(self, Self) -> void
+fn __builtin_signal(*const u8, usize, SIGNAL) -> !
+fn __builtin_target_info() -> TargetInfo
+fn __builtin_trap() -> !
+fn __builtin_unpredictable(bool) -> bool
+fn __builtin_unreachable() -> !
+fn abs(const self) -> bf16
+fn abs(const self) -> f16
+fn abs(const self) -> f32
+fn abs(const self) -> f64
+fn abs(const self) -> f80
+fn align(const self) -> usize
+fn align_up(usize, usize) -> usize
+fn alloc(usize, usize) -> unsafe *u8
+fn alloc_raw(usize, usize) -> unsafe *u8
+fn alloc_zeroed(usize, usize) -> unsafe *u8
+fn append(self, [T]) -> void
+fn args_get(unsafe *unsafe *u8, unsafe *u8) -> u16
+fn args_sizes_get(unsafe *u32, unsafe *u32) -> u16
+fn as_ptr(const self) -> *const u8
+fn as_slice(const self) -> [const T; ]
+fn at(const self, isize) -> *const T?
+fn await_ready(self) -> bool
+fn await_resume(self) -> void
+fn back(self) -> *T
+fn begin(const self) -> *const T?
+fn binary_search(const self, T) -> (bool, usize) -> void
+fn byte_offset(const self, usize) -> usize?
+fn bytes(const self) -> [const u8; ]
+fn c_str(self) -> unsafe *const __builtin_c_char
+fn capacity(const self) -> usize
+fn char_at(const self, usize) -> char?
+fn char_indices(const self) -> yield (usize, char) -> void
+fn chars(const self) -> Chars
+fn chunks(const self, usize) -> yield [const T; ]
+fn clear(self) -> void
+fn clock_time_get(u32, u64, unsafe *u64) -> u16
+fn codepoints(const self) -> usize
+fn concat(const self, string) -> string
+fn contains(const self, K) -> bool
+fn contains(const self, T) -> bool
+fn conv_(u64) -> u8
+fn copy(const self) -> Self
+fn copy(const self) -> string
+fn copysign(const self, bf16) -> bf16
+fn copysign(const self, f16) -> f16
+fn copysign(const self, f32) -> f32
+fn copysign(const self, f64) -> f64
+fn copysign(const self, f80) -> f80
+fn crash_with(string = "") -> !
+fn current(self) -> *T
+fn dangling(usize) -> unsafe *u8
+fn data(const self) -> *const T?
+fn data(const self) -> *const u8
+fn data_mut(self) -> *T?
+fn dedup(self) -> void
+fn drain(self, Range<usize>) -> Drain<T>
+fn emplace(self, K, V) -> bool
+fn empty(const self) -> bool
+fn end(const self) -> *const T?
+fn end_ptr(const self) -> unsafe *const T
+fn ends_with(const self, [const T; ]) -> bool
+fn entries(const self) -> [const MapEntry<K, V>; ]
+fn environ_get(unsafe *unsafe *u8, unsafe *u8) -> u16
+fn environ_sizes_get(unsafe *u32, unsafe *u32) -> u16
+fn eq_ignore_ascii_case(const self, string) -> bool
+fn erase(self, K) -> bool
+fn erase(self, T) -> bool
+fn erase_ordered(self, K) -> bool
+fn erase_ordered(self, T) -> bool
+fn extend_from(self, [const (K, V); ]) -> void
+fn extend_from(self, [const T; ]) -> void
+fn fd_close(i32) -> u16
+fn fd_read(i32, unsafe *const IoVec, usize, unsafe *u32) -> u16
+fn fd_seek(i32, i64, u8, unsafe *u64) -> u16
+fn fd_write(i32, unsafe *const CIoVec, usize, unsafe *u32) -> u16
+fn fields(const self) -> yield string
+fn fill(self, T) -> void
+fn filled(usize, T) -> [T]
+fn final_suspend(self) -> Suspend
+fn finish(const self) -> u64
+fn finish(self) -> string
+fn first(const self) -> *const MapEntry<K, V>?
+fn first(const self) -> *const T?
+fn first(const self) -> char?
+fn first_ptr(const self) -> unsafe *const T
+fn fma(const self, bf16, bf16) -> bf16
+fn fma(const self, f16, f16) -> f16
+fn fma(const self, f32, f32) -> f32
+fn fma(const self, f64, f64) -> f64
+fn fma(const self, f80, f80) -> f80
+fn free(unsafe *u8, usize, usize) -> void
+fn free_raw(unsafe *u8, usize, usize) -> void
+fn from_bytes_unchecked(*const u8, usize) -> string
+fn from_slice([const (K, V); ]) -> Self
+fn from_slice([const T; ]) -> Self
+fn from_slice([const T; ]) -> [T]
+fn from_utf8([const u8; ]) -> string?
+fn front(self) -> *T
+fn get(const self, K) -> *const V?
+fn get(const self, T) -> *const T?
+fn get(const self, usize) -> *const T?
+fn get(const self, usize) -> char?
+fn get_entry(const self, K) -> *const MapEntry<K, V>?
+fn get_mut(self, K) -> *V?
+fn get_mut(self, usize) -> *T?
+fn get_or(const self, K, V) -> V
+fn get_or_default(self, K) -> *V
+fn get_or_insert(self, K, V) -> *V
+fn get_or_insert_with(self, K, fn() -> V) -> *V
+fn get_return_object(self) -> Yield<T>
+fn get_return_object_on_allocation_failure() -> Yield<T>
+fn index_of(const self, T) -> usize?
+fn initial_suspend(self) -> Suspend
+fn insert(self, K, V) -> V?
+fn insert(self, T) -> bool
+fn insert(self, usize, T) -> void
+fn insert(self, usize, string) -> void
+fn insert_new(self, K, V) -> V?
+fn into_cxx(self) -> cxx::std::unordered_map<K, V>
+fn into_cxx(self) -> cxx::std::unordered_set<T>
+fn into_cxx(self) -> cxx::std::vector<T>
+fn is_64bit(const self) -> bool
+fn is_apple(const self) -> bool
+fn is_ascii(const self) -> bool
+fn is_bsd(const self) -> bool
+fn is_char_boundary(const self, usize) -> bool
+fn is_disjoint(const self, Self) -> bool
+fn is_empty(const self) -> bool
+fn is_finite(const self) -> bool
+fn is_infinite(const self) -> bool
+fn is_linux(const self) -> bool
+fn is_macos(const self) -> bool
+fn is_musl(const self) -> bool
+fn is_nan(const self) -> bool
+fn is_normal(const self) -> bool
+fn is_owned(const self) -> bool
+fn is_pow2(usize) -> bool
+fn is_sign_negative(const self) -> bool
+fn is_sorted(const self) -> bool
+fn is_static(const self) -> bool
+fn is_subnormal(const self) -> bool
+fn is_subset(const self, Self) -> bool
+fn is_superset(const self, Self) -> bool
+fn is_unix(const self) -> bool
+fn is_unordered(const self, bf16) -> bool
+fn is_unordered(const self, f16) -> bool
+fn is_unordered(const self, f32) -> bool
+fn is_unordered(const self, f64) -> bool
+fn is_unordered(const self, f80) -> bool
+fn is_view(const self) -> bool
+fn is_wasm(const self) -> bool
+fn is_windows(const self) -> bool
+fn is_zero(const self) -> bool
+fn items(const self) -> [const T; ]
+fn iter(const self) -> SliceIter<T>
+fn iter_mut(self) -> SliceIterMut<T>
+fn keep_first(self, usize) -> void
+fn keep_last(self, usize) -> void
+fn keys(const self) -> yield *const K
+fn last(const self) -> *const MapEntry<K, V>?
+fn last(const self) -> *const T?
+fn last(const self) -> char?
+fn last_index_of(const self, T) -> usize?
+fn length(const self) -> usize
+fn lines(const self) -> yield string
+fn lt(const self, *const T, *const T) -> bool
+fn merge(self, Self, fn(V, V) -> V) -> void
+fn number_at_(self, usize, usize, bool, u64) -> void
+fn number_slot_(self, u64, usize) -> usize
+fn of(usize, usize) -> AllocError
+fn oom(usize, usize) -> !
+fn pad_end(const self, usize, char = ' ') -> string
+fn pad_start(const self, usize, char = ' ') -> string
+fn partition_point(const self, fn(*const T) -> bool) -> usize
+fn path_open(i32, u32, unsafe *const c_char, u16, u64, u64, u16, unsafe *i32) -> u16
+fn poll_oneoff(unsafe *const Subscription, unsafe *Event, usize, unsafe *u32) -> u16
+fn pop(self) -> (K, V)?
+fn pop(self) -> T?
+fn pop(self) -> char?
+fn pop_back(self) -> void
+fn prec_(u64) -> isize
+fn proc_exit(u32) -> !
+fn push(self, T) -> void
+fn push(self, char) -> void
+fn push_back(self, T) -> void
+fn push_str(self, string) -> void
+fn put_bf16(self, bf16, u64) -> void
+fn put_bool(self, bool, u64) -> void
+fn put_byte(self, byte, u64) -> void
+fn put_char(self, char, u64) -> void
+fn put_f128(self, f128, u64) -> void
+fn put_f16(self, f16, u64) -> void
+fn put_f32(self, f32, u64) -> void
+fn put_f64(self, f64, u64) -> void
+fn put_f80(self, f80, u64) -> void
+fn put_i128(self, i128, u64) -> void
+fn put_i16(self, i16, u64) -> void
+fn put_i256(self, i256, u64) -> void
+fn put_i32(self, i32, u64) -> void
+fn put_i512(self, i512, u64) -> void
+fn put_i64(self, i64, u64) -> void
+fn put_i8(self, i8, u64) -> void
+fn put_isize(self, isize, u64) -> void
+fn put_ptr(self, usize, *const u8, usize, u64) -> void
+fn put_str(self, string, u64) -> void
+fn put_u128(self, u128, u64) -> void
+fn put_u16(self, u16, u64) -> void
+fn put_u256(self, u256, u64) -> void
+fn put_u32(self, u32, u64) -> void
+fn put_u512(self, u512, u64) -> void
+fn put_u64(self, u64, u64) -> void
+fn put_u8(self, u8, u64) -> void
+fn put_usize(self, usize, u64) -> void
+fn random_get(unsafe *u8, usize) -> u16
+fn realloc(unsafe *u8, usize, usize, usize) -> unsafe *u8
+fn remove(self, usize) -> T
+fn remove_range(self, Range<usize>) -> void
+fn repeat(const self, usize) -> string
+fn replace(self, T) -> T?
+fn reserve(self, usize) -> void
+fn resize(self, usize) -> void
+fn resize(self, usize, T) -> void
+fn resize(unsafe *u8, usize, usize, usize) -> bool
+fn resize_raw(unsafe *u8, usize, usize, usize) -> unsafe *u8
+fn resume(self) -> bool
+fn retain(self, fn(*const K, *V) -> bool) -> void
+fn retain(self, fn(*const T) -> bool) -> void
+fn return_void(self) -> void
+fn reverse(self) -> void
+fn rotate(self, isize) -> void
+fn set_difference(const self, Self) -> yield *const T
+fn set_intersection(const self, Self) -> yield *const T
+fn set_oom_handler(fn(usize, usize) -> !) -> void
+fn set_union(const self, Self) -> yield *const T
+fn set_xor(const self, Self) -> yield *const T
+fn shift_remove(self, K) -> V?
+fn shift_remove(self, T) -> bool
+fn shrink_to_fit(self) -> void
+fn size(const self) -> usize
+fn sort(self) -> void
+fn sort_by(self, fn(*const T, *const T) -> Ordering) -> void
+fn sort_unstable(self) -> void
+fn split_at(const self, usize) -> ([const T; ], [const T; ]) -> void
+fn split_at_mut(self, usize) -> ([T; ], [T; ]) -> void
+fn sqrt(const self) -> bf16
+fn sqrt(const self) -> f16
+fn sqrt(const self) -> f32
+fn sqrt(const self) -> f64
+fn sqrt(const self) -> f80
+fn starts_with(const self, [const T; ]) -> bool
+fn string(self) -> void
+fn string(self, *const u8) -> void
+fn string(self, *const u8, usize) -> void
+fn string(self, Self) -> void
+fn string(self, [const u8; ]) -> void
+fn string(self, char, usize) -> void
+fn string(self, unsafe *__builtin_c_char) -> void
+fn string(self, unsafe *const __builtin_c_char) -> void
+fn subslice(const self, usize, usize) -> string
+fn swap(self, usize, usize) -> void
+fn swap_remove(self, K) -> V?
+fn swap_remove(self, T) -> bool
+fn swap_remove(self, usize) -> T
+fn take(self, T) -> T?
+fn text(self, *const u8, usize, usize) -> void
+fn to_ascii_lower(const self) -> string
+fn to_ascii_upper(const self) -> string
+fn to_bits(const self) -> u128
+fn to_bits(const self) -> u16
+fn to_bits(const self) -> u32
+fn to_bits(const self) -> u64
+fn to_vec(const self) -> [T]
+fn trim(const self) -> string
+fn trim_end(const self) -> string
+fn trim_start(const self) -> string
+fn truncate(self, usize) -> void
+fn try_c_str(const self) -> unsafe *const __builtin_c_char?
+fn try_from_str(string) panic(ParseError) -> bool
+fn try_from_str(string) panic(ParseError) -> f32
+fn try_from_str(string) panic(ParseError) -> f64
+fn try_from_str(string) panic(ParseError) -> i16
+fn try_from_str(string) panic(ParseError) -> i32
+fn try_from_str(string) panic(ParseError) -> i64
+fn try_from_str(string) panic(ParseError) -> i8
+fn try_from_str(string) panic(ParseError) -> isize
+fn try_from_str(string) panic(ParseError) -> prim_text!(char) -> void
+fn try_from_str(string) panic(ParseError) -> u16
+fn try_from_str(string) panic(ParseError) -> u32
+fn try_from_str(string) panic(ParseError) -> u64
+fn try_from_str(string) panic(ParseError) -> u8
+fn try_from_str(string) panic(ParseError) -> usize
+fn try_from_utf8([const u8; ]) panic(Utf8Error) -> string
+fn try_insert(self, K, V) panic(KeyExists) -> *V
+fn unhandled_exception(self) -> void
+fn unwrap_failed(*const u8, usize) -> !
+fn values(const self) -> yield *const V
+fn values_mut(self) -> yield *V
+fn view(const self) -> string
+fn view(self) -> string
+fn windows(const self, usize) -> yield [const T; ]
+fn with_capacity(usize) -> Self
+fn with_capacity(usize) -> [T]
+fn with_capacity(usize) -> string
+fn with_len(usize) -> [T]
+fn write(self, [const u8; ]) -> void
+fn write(self, string) -> void
+fn write_u64(self, u64) -> void
+fn write_usize(self, usize) -> void
+fn yield_value(self, T) -> Suspend
+type CIoVec
+type Event
+type Global
+type IoVec
+type Subscription
+type __builtin_c_char
+type __builtin_c_char16
+type __builtin_c_char8
+type __builtin_c_wchar
+type c_char
+type c_char16
+type c_char8
+type c_wchar
+type double
+type float
+type int
+type intptr_t
+type long
+type longdouble
+type longlong
+type promise_type
+type ptrdiff_t
+type schar
+type short
+type size_t
+type ssize_t
+type uchar
+type uint
+type uintptr_t
+type ulong
+type ulonglong
+type ushort
+
+[c]
+ macro INT16_C(1)
+ macro INT32_C(1)
+ macro INT64_C(1)
+ macro INT8_C(1)
+ macro INTMAX_C(1)
+ macro UINT16_C(1)
+ macro UINT32_C(1)
+ macro UINT64_C(1)
+ macro UINT8_C(1)
+ macro UINTMAX_C(1)
+ macro _ALIGNAS(1)
+ macro _ALIGNAS_TYPE(1)
+ macro _LIBCPP_ACQUIRE_CAPABILITY(1)
+ macro _LIBCPP_ALIGNOF(1)
+ macro _LIBCPP_ATTRIBUTE_FORMAT(3)
+ macro _LIBCPP_CAPABILITY(1)
+ macro _LIBCPP_CLANG_DIAGNOSTIC_IGNORED(1)
+ macro _LIBCPP_CONCAT(2)
+ macro _LIBCPP_CONCAT3(3)
+ macro _LIBCPP_CONCAT_IMPL(2)
+ macro _LIBCPP_CTAD_SUPPORTED_FOR_TYPE(1)
+ macro _LIBCPP_DECLARE_STRONG_ENUM(1)
+ macro _LIBCPP_DECLARE_STRONG_ENUM_EPILOG(1)
+ macro _LIBCPP_DEPRECATED_(1)
+ macro _LIBCPP_DEPRECATED_IN_CXX26_(1)
+ macro _LIBCPP_DIAGNOSE_IF(1)
+ macro _LIBCPP_DIAGNOSE_NULLPTR_IF(2)
+ macro _LIBCPP_DIAGNOSE_WARNING(1)
+ macro _LIBCPP_GCC_DIAGNOSTIC_IGNORED(1)
+ macro _LIBCPP_GLIBC_PREREQ(2)
+ macro _LIBCPP_IF_WIDE_CHARACTERS(1)
+ macro _LIBCPP_NO_SANITIZE(1)
+ macro _LIBCPP_PREFERRED_ALIGNOF(1)
+ macro _LIBCPP_PREFERRED_NAME(1)
+ macro _LIBCPP_REQUIRES_CAPABILITY(1)
+ macro _LIBCPP_TOSTRING(1)
+ macro _LIBCPP_TOSTRING2(1)
+ macro _LIBCPP_TRY_ACQUIRE_CAPABILITY(1)
+ macro _LIBCPP_TRY_ACQUIRE_SHARED_CAPABILITY(1)
+ macro _LIBCPP_VISIBILITY(1)
+ macro _NOEXCEPT_(1)
+ macro _PSTL_PRAGMA(1)
+ macro _PSTL_PRAGMA_DECLARE_REDUCTION(2)
+ macro _PSTL_PRAGMA_SIMD_EXCLUSIVE_SCAN(1)
+ macro _PSTL_PRAGMA_SIMD_INCLUSIVE_SCAN(1)
+ macro _PSTL_PRAGMA_SIMD_REDUCTION(1)
+ macro _PSTL_PRAGMA_SIMD_SCAN(1)
+ macro __has_keyword(1)
+ macro offsetof(2)

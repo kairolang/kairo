@@ -16,7 +16,15 @@
 // RUN: %if sysroot-aarch64-windows-gnu %{ %kairo %s --type-check-only --target aarch64-windows-gnu %}
 // RUN: %if sysroot-armv7-windows-gnu %{ %kairo %s --type-check-only --target armv7-windows-gnu %}
 
-import os
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+    import os::posix::libc as posix_libc
+}
+eval if defined!(_WIN32) {
+    import os::windows::sys as windows_sys
+}
+eval if defined!(_WIN32) {
+    import os::windows_crt::crt as windows_crt_crt
+}
 
 fn or_exit(x: i32) -> i32 {
     if x > 0 {
@@ -24,15 +32,15 @@ fn or_exit(x: i32) -> i32 {
     }
 
     eval if defined!(__linux__) {
-        os::linux::exit(1)
+        posix_libc::exit(1)
     }
 
     eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
-        os::posix::exit(1)
+        posix_libc::exit(1)
     }
 
     eval if defined!(_WIN32) {
-        os::windows_crt::exit(1)
+        windows_crt_crt::exit(1)
     }
 }
 
@@ -42,15 +50,15 @@ fn or_exit_now(x: i32) -> i32 {
     }
 
     eval if defined!(__linux__) {
-        os::linux::exit_now(1)
+        posix_libc::exit_now(1)
     }
 
     eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
-        os::posix::exit_now(1)
+        posix_libc::exit_now(1)
     }
 
     eval if defined!(_WIN32) {
-        os::windows::ExitProcess(1)
+        windows_sys::ExitProcess(1)
     }
 }
 
@@ -60,15 +68,15 @@ fn or_abort(x: i32) -> i32 {
     }
 
     eval if defined!(__linux__) {
-        os::linux::abort()
+        posix_libc::abort()
     }
 
     eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
-        os::posix::abort()
+        posix_libc::abort()
     }
 
     eval if defined!(_WIN32) {
-        os::windows_crt::exit(3)
+        windows_crt_crt::exit(3)
     }
 }
 

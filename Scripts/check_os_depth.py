@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Check that no public path under Lib/os is deeper than os::<module>::<name>.
+"""Check the shape of Lib/os: os::<family>::<area>::<name> and no deeper.
 
-A module directory (Lib/os/<m>/module.k) re-exports each of its files with
-`priv import self::<f>` and `pub import self::<f>::*`: the glob lifts the
-file's names into <m>, and the private import keeps `os::<m>::<f>` from
-naming the file. A bare `pub import self::<f>` would make <f> a public
-member of <m> and every name in it three segments deep.
+Each family is a folder (Lib/os/<family>/) whose module.k holds only comments; each
+area is one file beside it. A name is therefore four segments deep at most, which is
+the depth the cap allows os (the cap is not enforced for os alone). The check fails on
+  - a nested directory under a family (a fifth segment),
+  - a family module.k with code in it,
+  - a re-export (`pub import self::...`) in a family's files: a path would exist twice,
+  - 500 files or more under Lib/os.
 
     python3 Scripts/check_os_depth.py [Lib/os]
 """
@@ -16,23 +18,30 @@ import sys
 
 root = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", "Lib", "os")
 bad = []
+count = 0
+for dirpath, dirs, files in os.walk(root):
+    count += len(files)
+    rel = os.path.relpath(dirpath, root)
+    depth = 0 if rel == "." else rel.count(os.sep) + 1
+    if depth >= 2:
+        bad.append("%s: nested directory: os::%s::<area> would be a fifth segment" % (dirpath, rel.replace(os.sep, "::")))
 for d in sorted(os.listdir(root)):
-    mod = os.path.join(root, d, "module.k")
-    if not os.path.isfile(mod):
+    fam = os.path.join(root, d)
+    if not os.path.isdir(fam) or d == "include":
         continue
-    text = open(mod).read()
-    for m in re.finditer(r"^\s*(pub|prot|priv)?\s*import\s+self::(\w+)(::\*)?\s*$", text, re.M):
-        vis, name, glob = m.groups()
-        if vis == "pub" and not glob:
-            bad.append("%s: `pub import self::%s` exposes %s::%s" % (mod, name, d, name))
-    for name in set(re.findall(r"^\s*pub import self::(\w+)::\*\s*$", text, re.M)):
-        if not re.search(r"^\s*priv import self::%s\s*$" % name, text, re.M):
-            bad.append("%s: `pub import self::%s::*` has no `priv import self::%s`" % (mod, name, name))
-    for f in os.listdir(os.path.join(root, d)):
-        p = os.path.join(root, d, f)
-        if os.path.isdir(p):
-            bad.append("%s: nested directory %s is a path deeper than os::%s" % (root, p, d))
-
+    mod = os.path.join(fam, "module.k")
+    if not os.path.isfile(mod):
+        bad.append("%s: a family needs a module.k" % fam)
+    else:
+        code = [l for l in open(mod).read().splitlines() if l.strip() and not l.lstrip().startswith("//")]
+        if code:
+            bad.append("%s: module.k must hold only comments (found: %s)" % (mod, code[0].strip()))
+    for f in sorted(os.listdir(fam)):
+        if f.endswith(".k") and f != "module.k":
+            for m in re.finditer(r"^\s*pub\s+import\s+self::", open(os.path.join(fam, f)).read(), re.M):
+                bad.append("%s: `pub import self::` re-exports a second path" % os.path.join(fam, f))
+if count >= 500:
+    bad.append("%s: %d files; the limit is under 500" % (root, count))
 for b in bad:
     print(b)
 print("os depth: %s" % ("FAIL" if bad else "ok"))

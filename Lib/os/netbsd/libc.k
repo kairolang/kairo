@@ -14,11 +14,18 @@
 /// ------------------------------------------------------------------------ ///
 
 eval if defined!(__NetBSD__) {
-    ffi "c++" import "../include/kos/netbsd.hh" as c
+    ffi "c++" import "../include/netbsd.hh" as c
 
-    pub import self::consts::*
-    import os::posix::*
+    import os::posix::types::*
     import std::ctypes::c_char
+
+    /// `struct kevent`. Its field types differ per OS (`udata` is `void*`
+    /// everywhere, `filter` and `flags` are 32-bit on NetBSD).
+    pub type Kevent = c::os::kevent_t
+
+    pub inline fn kqueue() -> i32 {
+        return c::kqueue()
+    }
 
     // --- handles ----------------------------------------------------------
 
@@ -88,7 +95,7 @@ eval if defined!(__NetBSD__) {
                         uaddr2:    unsafe *i32,
                         val2:      i32,
                         val3:      i32) unsafe -> i32 {
-        return c::kos::futex(uaddr, operation, val, timeout, uaddr2, val2, val3)
+        return c::os::futex(uaddr, operation, val, timeout, uaddr2, val2, val3)
     }
 
     // --- time -------------------------------------------------------------

@@ -1,0 +1,1932 @@
+[kairo]
+eval AF_APPLETALK: i32
+eval AF_INET6: i32
+eval AF_INET: i32
+eval AF_IPX: i32
+eval AF_ISDN: i32
+eval AF_LOCAL: i32
+eval AF_MAX: i32
+eval AF_ROUTE: i32
+eval AF_SNA: i32
+eval AF_UNIX: i32
+eval AF_UNSPEC: i32
+eval AI_ADDRCONFIG: i32
+eval AI_CANONNAME: i32
+eval AI_NUMERICHOST: i32
+eval AI_NUMERICSERV: i32
+eval AI_PASSIVE: i32
+eval AT_EACCESS: i32
+eval AT_FDCWD: i32
+eval AT_REMOVEDIR: i32
+eval AT_SYMLINK_FOLLOW: i32
+eval AT_SYMLINK_NOFOLLOW: i32
+eval B0: u32
+eval B110: u32
+eval B115200: u32
+eval B1200: u32
+eval B134: u32
+eval B150: u32
+eval B1800: u32
+eval B19200: u32
+eval B200: u32
+eval B230400: u32
+eval B2400: u32
+eval B300: u32
+eval B38400: u32
+eval B4800: u32
+eval B50: u32
+eval B57600: u32
+eval B600: u32
+eval B75: u32
+eval B9600: u32
+eval BIG_ENDIAN: i32
+eval BRKINT: TcFlag
+eval BUFSIZ: i32
+eval BUS_ADRALN: i32
+eval BUS_ADRERR: i32
+eval BUS_OBJERR: i32
+eval BYTE_ORDER: i32
+eval CLD_CONTINUED: i32
+eval CLD_DUMPED: i32
+eval CLD_EXITED: i32
+eval CLD_KILLED: i32
+eval CLD_STOPPED: i32
+eval CLD_TRAPPED: i32
+eval CLOCAL: TcFlag
+eval CLOCKS_PER_SEC: u32
+eval CLOCK_MONOTONIC: ClockId
+eval CLOCK_PROCESS_CPUTIME_ID: ClockId
+eval CLOCK_REALTIME: ClockId
+eval CLOCK_THREAD_CPUTIME_ID: ClockId
+eval CREAD: TcFlag
+eval CRTSCTS: u32
+eval CS5: TcFlag
+eval CS6: TcFlag
+eval CS7: TcFlag
+eval CS8: TcFlag
+eval CSIZE: TcFlag
+eval CSTOPB: TcFlag
+eval CS_PATH: i32
+eval DT_BLK: u8
+eval DT_CHR: u8
+eval DT_DIR: u8
+eval DT_FIFO: u8
+eval DT_LNK: u8
+eval DT_REG: u8
+eval DT_SOCK: u8
+eval DT_UNKNOWN: u8
+eval DT_WHT: u8
+eval E2BIG: i32
+eval EACCES: i32
+eval EADDRINUSE: i32
+eval EADDRNOTAVAIL: i32
+eval EAFNOSUPPORT: i32
+eval EAGAIN: i32
+eval EAI_ADDRFAMILY: i32
+eval EAI_AGAIN: i32
+eval EAI_BADFLAGS: i32
+eval EAI_FAIL: i32
+eval EAI_FAMILY: i32
+eval EAI_MEMORY: i32
+eval EAI_NODATA: i32
+eval EAI_NONAME: i32
+eval EAI_OVERFLOW: i32
+eval EAI_SERVICE: i32
+eval EAI_SOCKTYPE: i32
+eval EAI_SYSTEM: i32
+eval EALREADY: i32
+eval EBADF: i32
+eval EBADMSG: i32
+eval EBUSY: i32
+eval ECANCELED: i32
+eval ECHILD: i32
+eval ECHO: TcFlag
+eval ECHOCTL: u32
+eval ECHOE: TcFlag
+eval ECHOK: TcFlag
+eval ECHOKE: u32
+eval ECHONL: TcFlag
+eval ECHOPRT: u32
+eval ECONNABORTED: i32
+eval ECONNREFUSED: i32
+eval ECONNRESET: i32
+eval EDEADLK: i32
+eval EDESTADDRREQ: i32
+eval EDOM: i32
+eval EDQUOT: i32
+eval EEXIST: i32
+eval EFAULT: i32
+eval EFBIG: i32
+eval EHOSTDOWN: i32
+eval EHOSTUNREACH: i32
+eval EIDRM: i32
+eval EILSEQ: i32
+eval EINPROGRESS: i32
+eval EINTR: i32
+eval EINVAL: i32
+eval EIO: i32
+eval EISCONN: i32
+eval EISDIR: i32
+eval ELOOP: i32
+eval EMFILE: i32
+eval EMLINK: i32
+eval EMSGSIZE: i32
+eval EMULTIHOP: i32
+eval ENAMETOOLONG: i32
+eval ENETDOWN: i32
+eval ENETRESET: i32
+eval ENETUNREACH: i32
+eval ENFILE: i32
+eval ENOBUFS: i32
+eval ENODATA: i32
+eval ENODEV: i32
+eval ENOENT: i32
+eval ENOEXEC: i32
+eval ENOLCK: i32
+eval ENOLINK: i32
+eval ENOMEM: i32
+eval ENOMSG: i32
+eval ENOPROTOOPT: i32
+eval ENOSPC: i32
+eval ENOSR: i32
+eval ENOSTR: i32
+eval ENOSYS: i32
+eval ENOTBLK: i32
+eval ENOTCONN: i32
+eval ENOTDIR: i32
+eval ENOTEMPTY: i32
+eval ENOTRECOVERABLE: i32
+eval ENOTSOCK: i32
+eval ENOTSUP: i32
+eval ENOTTY: i32
+eval ENXIO: i32
+eval EOF: i32
+eval EOPNOTSUPP: i32
+eval EOVERFLOW: i32
+eval EOWNERDEAD: i32
+eval EPERM: i32
+eval EPFNOSUPPORT: i32
+eval EPIPE: i32
+eval EPROTO: i32
+eval EPROTONOSUPPORT: i32
+eval EPROTOTYPE: i32
+eval ERANGE: i32
+eval EREMOTE: i32
+eval EROFS: i32
+eval ESHUTDOWN: i32
+eval ESOCKTNOSUPPORT: i32
+eval ESPIPE: i32
+eval ESRCH: i32
+eval ESTALE: i32
+eval ETIME: i32
+eval ETIMEDOUT: i32
+eval ETOOMANYREFS: i32
+eval ETXTBSY: i32
+eval EUSERS: i32
+eval EWOULDBLOCK: i32
+eval EXDEV: i32
+eval EXIT_FAILURE: i32
+eval EXIT_SUCCESS: i32
+eval EXTA: u32
+eval EXTB: u32
+eval EXTPROC: u32
+eval FAPPEND: i32
+eval FASYNC: i32
+eval FD_CLOEXEC: i32
+eval FD_SETSIZE: i32
+eval FILENAME_MAX: i32
+eval FIOASYNC: u32
+eval FIOCLEX: u64
+eval FIOGETOWN: u32
+eval FIONBIO: u64
+eval FIONCLEX: u32
+eval FIONREAD: u64
+eval FIOSETOWN: u32
+eval FLUSHO: u32
+eval FNDELAY: i32
+eval FOPEN_MAX: i32
+eval FPE_FLTDIV: i32
+eval FPE_FLTINV: i32
+eval FPE_FLTOVF: i32
+eval FPE_FLTRES: i32
+eval FPE_FLTSUB: i32
+eval FPE_FLTUND: i32
+eval FPE_INTDIV: i32
+eval FPE_INTOVF: i32
+eval F_DUPFD: i32
+eval F_DUPFD_CLOEXEC: i32
+eval F_GETFD: i32
+eval F_GETFL: i32
+eval F_GETLK: i32
+eval F_GETOWN: i32
+eval F_LOCK: i32
+eval F_OK: i32
+eval F_RDLCK: i32
+eval F_SETFD: i32
+eval F_SETFL: i32
+eval F_SETLK: i32
+eval F_SETLKW: i32
+eval F_SETOWN: i32
+eval F_TEST: i32
+eval F_TLOCK: i32
+eval F_ULOCK: i32
+eval F_UNLCK: i32
+eval F_WRLCK: i32
+eval HOST_NOT_FOUND: i32
+eval HUPCL: TcFlag
+eval ICANON: TcFlag
+eval ICRNL: TcFlag
+eval IEXTEN: TcFlag
+eval IGNBRK: TcFlag
+eval IGNCR: TcFlag
+eval IGNPAR: TcFlag
+eval ILL_BADSTK: i32
+eval ILL_COPROC: i32
+eval ILL_ILLADR: i32
+eval ILL_ILLOPC: i32
+eval ILL_ILLOPN: i32
+eval ILL_ILLTRP: i32
+eval ILL_PRVOPC: i32
+eval ILL_PRVREG: i32
+eval IMAXBEL: TcFlag
+eval INADDR_ALLHOSTS_GROUP: u32
+eval INADDR_ALLRTRS_GROUP: u32
+eval INADDR_ANY: u32
+eval INADDR_BROADCAST: u32
+eval INADDR_LOOPBACK: u32
+eval INADDR_MAX_LOCAL_GROUP: u32
+eval INADDR_NONE: u32
+eval INADDR_UNSPEC_GROUP: u32
+eval INET6_ADDRSTRLEN: i32
+eval INET_ADDRSTRLEN: i32
+eval INLCR: TcFlag
+eval INPCK: TcFlag
+eval IN_CLASSA_HOST: u32
+eval IN_CLASSA_MAX: i32
+eval IN_CLASSA_NET: u32
+eval IN_CLASSA_NSHIFT: i32
+eval IN_CLASSB_HOST: u32
+eval IN_CLASSB_MAX: i32
+eval IN_CLASSB_NET: u32
+eval IN_CLASSB_NSHIFT: i32
+eval IN_CLASSC_HOST: u32
+eval IN_CLASSC_NET: u32
+eval IN_CLASSC_NSHIFT: i32
+eval IN_LOOPBACKNET: i32
+eval IPPORT_RESERVED: i32
+eval IPPROTO_AH: i32
+eval IPPROTO_DSTOPTS: i32
+eval IPPROTO_EGP: i32
+eval IPPROTO_ENCAP: i32
+eval IPPROTO_ESP: i32
+eval IPPROTO_FRAGMENT: i32
+eval IPPROTO_GRE: i32
+eval IPPROTO_HOPOPTS: i32
+eval IPPROTO_ICMP: i32
+eval IPPROTO_ICMPV6: i32
+eval IPPROTO_IDP: i32
+eval IPPROTO_IGMP: i32
+eval IPPROTO_IP: i32
+eval IPPROTO_IPIP: i32
+eval IPPROTO_IPV6: i32
+eval IPPROTO_NONE: i32
+eval IPPROTO_PIM: i32
+eval IPPROTO_PUP: i32
+eval IPPROTO_RAW: i32
+eval IPPROTO_ROUTING: i32
+eval IPPROTO_RSVP: i32
+eval IPPROTO_SCTP: i32
+eval IPPROTO_TCP: i32
+eval IPPROTO_TP: i32
+eval IPPROTO_UDP: i32
+eval IPV6_CHECKSUM: i32
+eval IPV6_IPSEC_POLICY: i32
+eval IPV6_JOIN_GROUP: i32
+eval IPV6_LEAVE_GROUP: i32
+eval IPV6_MULTICAST_HOPS: i32
+eval IPV6_MULTICAST_IF: i32
+eval IPV6_MULTICAST_LOOP: i32
+eval IPV6_RECVTCLASS: i32
+eval IPV6_RTHDR_LOOSE: i32
+eval IPV6_RTHDR_STRICT: i32
+eval IPV6_RTHDR_TYPE_0: i32
+eval IPV6_TCLASS: i32
+eval IPV6_UNICAST_HOPS: i32
+eval IPV6_V6ONLY: i32
+eval IP_ADD_MEMBERSHIP: i32
+eval IP_DEFAULT_MULTICAST_LOOP: i32
+eval IP_DEFAULT_MULTICAST_TTL: i32
+eval IP_DROP_MEMBERSHIP: i32
+eval IP_HDRINCL: i32
+eval IP_IPSEC_POLICY: i32
+eval IP_MAX_MEMBERSHIPS: i32
+eval IP_MULTICAST_IF: i32
+eval IP_MULTICAST_LOOP: i32
+eval IP_MULTICAST_TTL: i32
+eval IP_OPTIONS: i32
+eval IP_RECVOPTS: i32
+eval IP_RECVRETOPTS: i32
+eval IP_RECVTTL: i32
+eval IP_RETOPTS: i32
+eval IP_TOS: i32
+eval IP_TTL: i32
+eval ISIG: TcFlag
+eval ISTRIP: TcFlag
+eval ITIMER_PROF: i32
+eval ITIMER_REAL: i32
+eval ITIMER_VIRTUAL: i32
+eval IXANY: TcFlag
+eval IXOFF: TcFlag
+eval IXON: TcFlag
+eval LITTLE_ENDIAN: i32
+eval LOCK_EX: i32
+eval LOCK_NB: i32
+eval LOCK_SH: i32
+eval LOCK_UN: i32
+eval L_INCR: i32
+eval L_SET: i32
+eval L_XTND: i32
+eval MADV_DONTNEED: i32
+eval MADV_NORMAL: i32
+eval MADV_RANDOM: i32
+eval MADV_SEQUENTIAL: i32
+eval MADV_WILLNEED: i32
+eval MAP_ANON: i32
+eval MAP_ANONYMOUS: i32
+eval MAP_FILE: i32
+eval MAP_FIXED: i32
+eval MAP_PRIVATE: i32
+eval MAP_SHARED: i32
+eval MCL_CURRENT: i32
+eval MCL_FUTURE: i32
+eval MSG_CTRUNC: i32
+eval MSG_DONTROUTE: i32
+eval MSG_DONTWAIT: i32
+eval MSG_EOR: i32
+eval MSG_NOSIGNAL: i32
+eval MSG_OOB: i32
+eval MSG_PEEK: i32
+eval MSG_TRUNC: i32
+eval MSG_WAITALL: i32
+eval MS_ASYNC: i32
+eval MS_INVALIDATE: i32
+eval MS_SYNC: i32
+eval NCCS: i32
+eval NFDBITS: u32
+eval NI_DGRAM: i32
+eval NI_MAXHOST: i32
+eval NI_MAXSERV: i32
+eval NI_NAMEREQD: i32
+eval NI_NOFQDN: i32
+eval NI_NUMERICHOST: i32
+eval NI_NUMERICSERV: i32
+eval NOFLSH: TcFlag
+eval NO_ADDRESS: i32
+eval NO_DATA: i32
+eval NO_RECOVERY: i32
+eval NSIG: i32
+eval OCRNL: u32
+eval ONLCR: TcFlag
+eval ONLRET: u32
+eval ONOCR: u32
+eval OPOST: TcFlag
+eval O_ACCMODE: i32
+eval O_APPEND: i32
+eval O_ASYNC: i32
+eval O_CLOEXEC: i32
+eval O_CREAT: i32
+eval O_DIRECTORY: i32
+eval O_DSYNC: i32
+eval O_EXCL: i32
+eval O_NDELAY: i32
+eval O_NOCTTY: i32
+eval O_NOFOLLOW: i32
+eval O_NONBLOCK: i32
+eval O_RDONLY: i32
+eval O_RDWR: i32
+eval O_SYNC: i32
+eval O_TRUNC: i32
+eval O_WRONLY: i32
+eval PARENB: TcFlag
+eval PARMRK: TcFlag
+eval PARODD: TcFlag
+eval PC_CHOWN_RESTRICTED: i32
+eval PC_FILESIZEBITS: i32
+eval PC_LINK_MAX: i32
+eval PC_MAX_CANON: i32
+eval PC_MAX_INPUT: i32
+eval PC_NAME_MAX: i32
+eval PC_NO_TRUNC: i32
+eval PC_PATH_MAX: i32
+eval PC_PIPE_BUF: i32
+eval PC_SYMLINK_MAX: i32
+eval PC_SYNC_IO: i32
+eval PC_VDISABLE: i32
+eval PDP_ENDIAN: i32
+eval PENDIN: u32
+eval PF_APPLETALK: i32
+eval PF_INET6: i32
+eval PF_INET: i32
+eval PF_IPX: i32
+eval PF_ISDN: i32
+eval PF_KEY: i32
+eval PF_LOCAL: i32
+eval PF_MAX: i32
+eval PF_ROUTE: i32
+eval PF_SNA: i32
+eval PF_UNIX: i32
+eval PF_UNSPEC: i32
+eval POLLERR: i16
+eval POLLHUP: i16
+eval POLLIN: i16
+eval POLLNVAL: i16
+eval POLLOUT: i16
+eval POLLPRI: i16
+eval POLLRDBAND: i16
+eval POLLRDNORM: i16
+eval POLLWRBAND: i16
+eval POLLWRNORM: i16
+eval POLL_ERR: i32
+eval POLL_HUP: i32
+eval POLL_IN: i32
+eval POLL_MSG: i32
+eval POLL_OUT: i32
+eval POLL_PRI: i32
+eval POSIX_MADV_DONTNEED: i32
+eval POSIX_MADV_NORMAL: i32
+eval POSIX_MADV_RANDOM: i32
+eval POSIX_MADV_SEQUENTIAL: i32
+eval POSIX_MADV_WILLNEED: i32
+eval POSIX_SPAWN_RESETIDS: i16
+eval POSIX_SPAWN_SETPGROUP: i16
+eval POSIX_SPAWN_SETSIGDEF: i16
+eval POSIX_SPAWN_SETSIGMASK: i16
+eval PRIO_MAX: i32
+eval PRIO_MIN: i32
+eval PRIO_PGRP: i32
+eval PRIO_PROCESS: i32
+eval PRIO_USER: i32
+eval PROT_EXEC: i32
+eval PROT_NONE: i32
+eval PROT_READ: i32
+eval PROT_WRITE: i32
+eval PTHREAD_CANCEL_ASYNCHRONOUS: i32
+eval PTHREAD_CANCEL_DEFERRED: i32
+eval PTHREAD_CANCEL_DISABLE: i32
+eval PTHREAD_CANCEL_ENABLE: i32
+eval PTHREAD_CREATE_DETACHED: i32
+eval PTHREAD_CREATE_JOINABLE: i32
+eval PTHREAD_EXPLICIT_SCHED: i32
+eval PTHREAD_INHERIT_SCHED: i32
+eval PTHREAD_PROCESS_PRIVATE: i32
+eval PTHREAD_PROCESS_SHARED: i32
+eval PTHREAD_SCOPE_PROCESS: i32
+eval PTHREAD_SCOPE_SYSTEM: i32
+eval RAND_MAX: i32
+eval RLIMIT_AS: i32
+eval RLIMIT_CORE: i32
+eval RLIMIT_CPU: i32
+eval RLIMIT_DATA: i32
+eval RLIMIT_FSIZE: i32
+eval RLIMIT_MEMLOCK: i32
+eval RLIMIT_NOFILE: i32
+eval RLIMIT_NPROC: i32
+eval RLIMIT_RSS: i32
+eval RLIMIT_STACK: i32
+eval RLIM_INFINITY: u64
+eval RLIM_NLIMITS: i32
+eval RLIM_SAVED_CUR: u64
+eval RLIM_SAVED_MAX: u64
+eval RTLD_GLOBAL: i32
+eval RTLD_LAZY: i32
+eval RTLD_LOCAL: i32
+eval RTLD_NODELETE: i32
+eval RTLD_NOLOAD: i32
+eval RTLD_NOW: i32
+eval RUSAGE_CHILDREN: i32
+eval RUSAGE_SELF: i32
+eval R_OK: i32
+eval SA_NOCLDSTOP: i32
+eval SA_NOCLDWAIT: i32
+eval SA_NODEFER: i32
+eval SA_ONSTACK: i32
+eval SA_RESETHAND: i32
+eval SA_RESTART: i32
+eval SA_SIGINFO: i32
+eval SCHED_FIFO: i32
+eval SCHED_OTHER: i32
+eval SCHED_RR: i32
+eval SCM_RIGHTS: i32
+eval SCM_TIMESTAMP: i32
+eval SC_2_CHAR_TERM: i32
+eval SC_2_C_BIND: i32
+eval SC_2_C_DEV: i32
+eval SC_2_FORT_DEV: i32
+eval SC_2_FORT_RUN: i32
+eval SC_2_LOCALEDEF: i32
+eval SC_2_PBS: i32
+eval SC_2_PBS_ACCOUNTING: i32
+eval SC_2_PBS_CHECKPOINT: i32
+eval SC_2_PBS_LOCATE: i32
+eval SC_2_PBS_MESSAGE: i32
+eval SC_2_PBS_TRACK: i32
+eval SC_2_SW_DEV: i32
+eval SC_2_UPE: i32
+eval SC_2_VERSION: i32
+eval SC_AIO_LISTIO_MAX: i32
+eval SC_AIO_MAX: i32
+eval SC_ARG_MAX: i32
+eval SC_ASYNCHRONOUS_IO: i32
+eval SC_ATEXIT_MAX: i32
+eval SC_BARRIERS: i32
+eval SC_BC_BASE_MAX: i32
+eval SC_BC_DIM_MAX: i32
+eval SC_BC_SCALE_MAX: i32
+eval SC_BC_STRING_MAX: i32
+eval SC_CHILD_MAX: i32
+eval SC_CLK_TCK: i32
+eval SC_CLOCK_SELECTION: i32
+eval SC_COLL_WEIGHTS_MAX: i32
+eval SC_CPUTIME: i32
+eval SC_DELAYTIMER_MAX: i32
+eval SC_EXPR_NEST_MAX: i32
+eval SC_FSYNC: i32
+eval SC_GETGR_R_SIZE_MAX: i32
+eval SC_GETPW_R_SIZE_MAX: i32
+eval SC_HOST_NAME_MAX: i32
+eval SC_IOV_MAX: i32
+eval SC_JOB_CONTROL: i32
+eval SC_LINE_MAX: i32
+eval SC_LOGIN_NAME_MAX: i32
+eval SC_MAPPED_FILES: i32
+eval SC_MEMLOCK: i32
+eval SC_MEMLOCK_RANGE: i32
+eval SC_MEMORY_PROTECTION: i32
+eval SC_MESSAGE_PASSING: i32
+eval SC_MONOTONIC_CLOCK: i32
+eval SC_MQ_OPEN_MAX: i32
+eval SC_MQ_PRIO_MAX: i32
+eval SC_NGROUPS_MAX: i32
+eval SC_NPROCESSORS_CONF: i32
+eval SC_NPROCESSORS_ONLN: i32
+eval SC_OPEN_MAX: i32
+eval SC_PAGESIZE: i32
+eval SC_PAGE_SIZE: i32
+eval SC_PHYS_PAGES: i32
+eval SC_PRIORITY_SCHEDULING: i32
+eval SC_READER_WRITER_LOCKS: i32
+eval SC_REALTIME_SIGNALS: i32
+eval SC_REGEXP: i32
+eval SC_RE_DUP_MAX: i32
+eval SC_RTSIG_MAX: i32
+eval SC_SAVED_IDS: i32
+eval SC_SEMAPHORES: i32
+eval SC_SEM_NSEMS_MAX: i32
+eval SC_SHARED_MEMORY_OBJECTS: i32
+eval SC_SHELL: i32
+eval SC_SIGQUEUE_MAX: i32
+eval SC_SPAWN: i32
+eval SC_SPIN_LOCKS: i32
+eval SC_STREAM_MAX: i32
+eval SC_SYMLOOP_MAX: i32
+eval SC_SYNCHRONIZED_IO: i32
+eval SC_THREADS: i32
+eval SC_THREAD_ATTR_STACKADDR: i32
+eval SC_THREAD_ATTR_STACKSIZE: i32
+eval SC_THREAD_CPUTIME: i32
+eval SC_THREAD_DESTRUCTOR_ITERATIONS: i32
+eval SC_THREAD_KEYS_MAX: i32
+eval SC_THREAD_PRIORITY_SCHEDULING: i32
+eval SC_THREAD_PRIO_INHERIT: i32
+eval SC_THREAD_PRIO_PROTECT: i32
+eval SC_THREAD_PROCESS_SHARED: i32
+eval SC_THREAD_SAFE_FUNCTIONS: i32
+eval SC_THREAD_STACK_MIN: i32
+eval SC_THREAD_THREADS_MAX: i32
+eval SC_TIMERS: i32
+eval SC_TIMER_MAX: i32
+eval SC_TTY_NAME_MAX: i32
+eval SC_TZNAME_MAX: i32
+eval SC_V6_ILP32_OFF32: i32
+eval SC_V6_ILP32_OFFBIG: i32
+eval SC_V6_LP64_OFF64: i32
+eval SC_V6_LPBIG_OFFBIG: i32
+eval SC_VERSION: i32
+eval SC_XOPEN_SHM: i32
+eval SEEK_CUR: i32
+eval SEEK_END: i32
+eval SEEK_SET: i32
+eval SEGV_ACCERR: i32
+eval SEGV_MAPERR: i32
+eval SHUT_RD: i32
+eval SHUT_RDWR: i32
+eval SHUT_WR: i32
+eval SIGABRT: i32
+eval SIGALRM: i32
+eval SIGBUS: i32
+eval SIGCHLD: i32
+eval SIGCONT: i32
+eval SIGEV_NONE: i32
+eval SIGEV_SIGNAL: i32
+eval SIGEV_THREAD: i32
+eval SIGFPE: i32
+eval SIGHUP: i32
+eval SIGILL: i32
+eval SIGINT: i32
+eval SIGIO: i32
+eval SIGIOT: i32
+eval SIGKILL: i32
+eval SIGPIPE: i32
+eval SIGPROF: i32
+eval SIGQUIT: i32
+eval SIGSEGV: i32
+eval SIGSTOP: i32
+eval SIGSYS: i32
+eval SIGTERM: i32
+eval SIGTRAP: i32
+eval SIGTSTP: i32
+eval SIGTTIN: i32
+eval SIGTTOU: i32
+eval SIGURG: i32
+eval SIGUSR1: i32
+eval SIGUSR2: i32
+eval SIGVTALRM: i32
+eval SIGWINCH: i32
+eval SIGXCPU: i32
+eval SIGXFSZ: i32
+eval SIG_BLOCK: i32
+eval SIG_SETMASK: i32
+eval SIG_UNBLOCK: i32
+eval SIOCATMARK: u32
+eval SIOCGPGRP: u32
+eval SIOCSPGRP: u32
+eval SI_ASYNCIO: i32
+eval SI_MESGQ: i32
+eval SI_QUEUE: i32
+eval SI_TIMER: i32
+eval SI_USER: i32
+eval SOCK_DGRAM: i32
+eval SOCK_RAW: i32
+eval SOCK_RDM: i32
+eval SOCK_SEQPACKET: i32
+eval SOCK_STREAM: i32
+eval SOL_SOCKET: i32
+eval SOMAXCONN: i32
+eval SO_ACCEPTCONN: i32
+eval SO_BROADCAST: i32
+eval SO_DEBUG: i32
+eval SO_DONTROUTE: i32
+eval SO_ERROR: i32
+eval SO_KEEPALIVE: i32
+eval SO_LINGER: i32
+eval SO_OOBINLINE: i32
+eval SO_RCVBUF: i32
+eval SO_RCVLOWAT: i32
+eval SO_REUSEADDR: i32
+eval SO_REUSEPORT: i32
+eval SO_SNDBUF: i32
+eval SO_SNDLOWAT: i32
+eval SO_TYPE: i32
+eval SS_DISABLE: i32
+eval SS_ONSTACK: i32
+eval STDERR_FILENO: i32
+eval STDIN_FILENO: i32
+eval STDOUT_FILENO: i32
+eval S_IEXEC: i32
+eval S_IFBLK: ModeT
+eval S_IFCHR: ModeT
+eval S_IFDIR: ModeT
+eval S_IFIFO: ModeT
+eval S_IFLNK: ModeT
+eval S_IFMT: ModeT
+eval S_IFREG: ModeT
+eval S_IFSOCK: ModeT
+eval S_IREAD: i32
+eval S_IRGRP: ModeT
+eval S_IROTH: ModeT
+eval S_IRUSR: ModeT
+eval S_IRWXG: ModeT
+eval S_IRWXO: ModeT
+eval S_IRWXU: ModeT
+eval S_ISGID: ModeT
+eval S_ISUID: ModeT
+eval S_ISVTX: ModeT
+eval S_IWGRP: ModeT
+eval S_IWOTH: ModeT
+eval S_IWRITE: i32
+eval S_IWUSR: ModeT
+eval S_IXGRP: ModeT
+eval S_IXOTH: ModeT
+eval S_IXUSR: ModeT
+eval TCIFLUSH: i32
+eval TCIOFF: i32
+eval TCIOFLUSH: i32
+eval TCION: i32
+eval TCOFLUSH: i32
+eval TCOOFF: i32
+eval TCOON: i32
+eval TCPOLEN_MAXSEG: i32
+eval TCPOLEN_SACK_PERMITTED: i32
+eval TCPOLEN_TIMESTAMP: i32
+eval TCPOLEN_WINDOW: i32
+eval TCPOPT_EOL: i32
+eval TCPOPT_MAXSEG: i32
+eval TCPOPT_NOP: i32
+eval TCPOPT_SACK: i32
+eval TCPOPT_SACK_PERMITTED: i32
+eval TCPOPT_TIMESTAMP: i32
+eval TCPOPT_WINDOW: i32
+eval TCP_KEEPCNT: i32
+eval TCP_KEEPINTVL: i32
+eval TCP_MAXSEG: i32
+eval TCP_NODELAY: i32
+eval TCSADRAIN: i32
+eval TCSAFLUSH: i32
+eval TCSANOW: i32
+eval TIME_UTC: i32
+eval TIOCCBRK: u32
+eval TIOCCONS: u32
+eval TIOCEXCL: u32
+eval TIOCGETD: u32
+eval TIOCGPGRP: u32
+eval TIOCGWINSZ: u64
+eval TIOCMBIC: u32
+eval TIOCMBIS: u32
+eval TIOCMGET: u32
+eval TIOCMSET: u32
+eval TIOCM_CAR: i32
+eval TIOCM_CD: i32
+eval TIOCM_CTS: i32
+eval TIOCM_DSR: i32
+eval TIOCM_DTR: i32
+eval TIOCM_LE: i32
+eval TIOCM_RI: i32
+eval TIOCM_RNG: i32
+eval TIOCM_RTS: i32
+eval TIOCM_SR: i32
+eval TIOCM_ST: i32
+eval TIOCNOTTY: u32
+eval TIOCNXCL: u32
+eval TIOCOUTQ: u32
+eval TIOCPKT: u32
+eval TIOCPKT_DATA: i32
+eval TIOCPKT_DOSTOP: i32
+eval TIOCPKT_FLUSHREAD: i32
+eval TIOCPKT_FLUSHWRITE: i32
+eval TIOCPKT_IOCTL: i32
+eval TIOCPKT_NOSTOP: i32
+eval TIOCPKT_START: i32
+eval TIOCPKT_STOP: i32
+eval TIOCSBRK: u32
+eval TIOCSCTTY: u32
+eval TIOCSETD: u32
+eval TIOCSIG: u32
+eval TIOCSPGRP: u32
+eval TIOCSTI: u32
+eval TIOCSWINSZ: u32
+eval TMP_MAX: i32
+eval TOSTOP: TcFlag
+eval TRAP_BRKPT: i32
+eval TRAP_TRACE: i32
+eval TRY_AGAIN: i32
+eval UTIME_NOW: i32
+eval UTIME_OMIT: i32
+eval VDISCARD: i32
+eval VEOF: usize
+eval VEOL2: i32
+eval VEOL: usize
+eval VERASE: usize
+eval VINTR: usize
+eval VKILL: usize
+eval VLNEXT: i32
+eval VMIN: usize
+eval VQUIT: usize
+eval VREPRINT: i32
+eval VSTART: usize
+eval VSTOP: usize
+eval VSUSP: usize
+eval VTIME: usize
+eval VWERASE: i32
+eval WCONTINUED: i32
+eval WEXITED: i32
+eval WNOHANG: i32
+eval WNOWAIT: i32
+eval WSTOPPED: i32
+eval WUNTRACED: i32
+eval W_OK: i32
+eval X_OK: i32
+fn Chars(self, Self) -> void
+fn Drain(self, Self) -> void
+fn FmtBuf(self) -> void
+fn FmtBuf(self, usize) -> void
+fn HashMap(self) -> void
+fn HashMap(self, Self) -> void
+fn HashSet(self) -> void
+fn HashSet(self, Self) -> void
+fn Hasher(self, u64) -> void
+fn Slice(self) -> void
+fn Slice(self, Self) -> void
+fn Slice(self, unsafe *T, usize) -> void
+fn Slice(self, unsafe *const T, usize) -> void
+fn SliceIter(self, Self) -> void
+fn SliceIter(self, unsafe *const T, usize) -> void
+fn SliceIterMut(self, Self) -> void
+fn SliceIterMut(self, unsafe *T, usize) -> void
+fn SortFnLess(self, fn(*const T, *const T) -> Ordering) -> void
+fn SortKeyLess(self, fn(*const T) -> K) -> void
+fn SortOrdLess(self) -> void
+fn Vector(self) -> void
+fn Vector(self, Self) -> void
+fn Yield(self, unsafe *void) -> void
+fn __builtin_abort() -> !
+fn __builtin_assume(bool) -> void
+fn __builtin_assume_aligned(unsafe *u8, usize) -> unsafe *u8
+fn __builtin_atomic_fence(MemoryOrder) -> void
+fn __builtin_atomic_signal_fence(MemoryOrder) -> void
+fn __builtin_compare_mem(unsafe *const u8, unsafe *const u8, usize) -> i32
+fn __builtin_copy(unsafe *u8, unsafe *const u8, usize) -> void
+fn __builtin_crash(*const u8, usize, i32) -> !
+fn __builtin_debugtrap() -> void
+fn __builtin_expect(bool, bool) -> bool
+fn __builtin_expect_prob(bool, bool, f64) -> bool
+fn __builtin_is_constant_evaluated() -> bool
+fn __builtin_move_mem(unsafe *u8, unsafe *const u8, usize) -> void
+fn __builtin_panic_site() -> u32
+fn __builtin_prefetch(unsafe *const u8, i32 = 0, i32 = 3) -> void
+fn __builtin_set_mem(unsafe *u8, byte, usize) -> void
+fn __builtin_set_scoped_allocator(self) -> void
+fn __builtin_set_scoped_allocator(self, Self) -> void
+fn __builtin_signal(*const u8, usize, SIGNAL) -> !
+fn __builtin_target_info() -> TargetInfo
+fn __builtin_trap() -> !
+fn __builtin_unpredictable(bool) -> bool
+fn __builtin_unreachable() -> !
+fn abort() -> !
+fn abs(const self) -> bf16
+fn abs(const self) -> f16
+fn abs(const self) -> f32
+fn abs(const self) -> f64
+fn abs(const self) -> f80
+fn accept(i32, unsafe *SockAddr, unsafe *SockLen) -> i32
+fn align(const self) -> usize
+fn align_up(usize, usize) -> usize
+fn alloc(usize, usize) -> unsafe *u8
+fn alloc_raw(usize, usize) -> unsafe *u8
+fn alloc_zeroed(usize, usize) -> unsafe *u8
+fn append(self, [T]) -> void
+fn as_ptr(const self) -> *const u8
+fn as_slice(const self) -> [const T; ]
+fn at(const self, isize) -> *const T?
+fn await_ready(self) -> bool
+fn await_resume(self) -> void
+fn back(self) -> *T
+fn begin(const self) -> *const T?
+fn binary_search(const self, T) -> (bool, usize) -> void
+fn bind(i32, unsafe *const SockAddr, SockLen) -> i32
+fn byte_offset(const self, usize) -> usize?
+fn bytes(const self) -> [const u8; ]
+fn c_str(self) -> unsafe *const __builtin_c_char
+fn capacity(const self) -> usize
+fn char_at(const self, usize) -> char?
+fn char_indices(const self) -> yield (usize, char) -> void
+fn chars(const self) -> Chars
+fn chdir(unsafe *const c_char) -> i32
+fn chunks(const self, usize) -> yield [const T; ]
+fn clear(self) -> void
+fn clock_getres(ClockId, unsafe *Timespec) -> i32
+fn clock_gettime(ClockId, unsafe *Timespec) -> i32
+fn close(i32) -> i32
+fn closedir(unsafe *Dir) -> i32
+fn cmsg_data(unsafe *CMsgHdr) -> unsafe *u8
+fn cmsg_firsthdr(unsafe *MsgHdr) -> unsafe *CMsgHdr
+fn cmsg_len(usize) -> usize
+fn cmsg_nxthdr(unsafe *MsgHdr, unsafe *CMsgHdr) -> unsafe *CMsgHdr
+fn cmsg_space(usize) -> usize
+fn codepoints(const self) -> usize
+fn concat(const self, string) -> string
+fn connect(i32, unsafe *const SockAddr, SockLen) -> i32
+fn contains(const self, K) -> bool
+fn contains(const self, T) -> bool
+fn conv_(u64) -> u8
+fn copy(const self) -> Self
+fn copy(const self) -> string
+fn copysign(const self, bf16) -> bf16
+fn copysign(const self, f16) -> f16
+fn copysign(const self, f32) -> f32
+fn copysign(const self, f64) -> f64
+fn copysign(const self, f80) -> f80
+fn crash_with(string = "") -> !
+fn current(self) -> *T
+fn dangling(usize) -> unsafe *u8
+fn data(const self) -> *const T?
+fn data(const self) -> *const u8
+fn data_mut(self) -> *T?
+fn dedup(self) -> void
+fn dirfd(unsafe *Dir) -> i32
+fn dlclose(unsafe *void) -> i32
+fn dlerror() -> unsafe *c_char
+fn dlopen(unsafe *const c_char, i32) -> unsafe *void
+fn dlsym(unsafe *void, unsafe *const c_char) -> unsafe *void
+fn drain(self, Range<usize>) -> Drain<T>
+fn dup(i32) -> i32
+fn dup2(i32, i32) -> i32
+fn emplace(self, K, V) -> bool
+fn empty(const self) -> bool
+fn end(const self) -> *const T?
+fn end_ptr(const self) -> unsafe *const T
+fn ends_with(const self, [const T; ]) -> bool
+fn entries(const self) -> [const MapEntry<K, V>; ]
+fn eq_ignore_ascii_case(const self, string) -> bool
+fn erase(self, K) -> bool
+fn erase(self, T) -> bool
+fn erase_ordered(self, K) -> bool
+fn erase_ordered(self, T) -> bool
+fn err() -> i32
+fn execve(unsafe *const c_char, unsafe *const unsafe *c_char, unsafe *const unsafe *c_char) -> i32
+fn exit(i32) -> !
+fn exit_now(i32) -> !
+fn extend_from(self, [const (K, V); ]) -> void
+fn extend_from(self, [const T; ]) -> void
+fn faccessat(i32, unsafe *const c_char, i32, i32) -> i32
+fn fchdir(i32) -> i32
+fn fchmodat(i32, unsafe *const c_char, ModeT, i32) -> i32
+fn fchownat(i32, unsafe *const c_char, UidT, GidT, i32) -> i32
+fn fcntl(i32, i32, i32) -> i32
+fn fcntl_ptr(i32, i32, unsafe *void) -> i32
+fn fdopendir(i32) -> unsafe *Dir
+fn fields(const self) -> yield string
+fn fill(self, T) -> void
+fn filled(usize, T) -> [T]
+fn final_suspend(self) -> Suspend
+fn finish(const self) -> u64
+fn finish(self) -> string
+fn first(const self) -> *const MapEntry<K, V>?
+fn first(const self) -> *const T?
+fn first(const self) -> char?
+fn first_ptr(const self) -> unsafe *const T
+fn flock(i32, i32) -> i32
+fn fma(const self, bf16, bf16) -> bf16
+fn fma(const self, f16, f16) -> f16
+fn fma(const self, f32, f32) -> f32
+fn fma(const self, f64, f64) -> f64
+fn fma(const self, f80, f80) -> f80
+fn free(unsafe *u8, usize, usize) -> void
+fn free_raw(unsafe *u8, usize, usize) -> void
+fn freeaddrinfo(unsafe *AddrInfo) -> void
+fn from_bytes_unchecked(*const u8, usize) -> string
+fn from_slice([const (K, V); ]) -> Self
+fn from_slice([const T; ]) -> Self
+fn from_slice([const T; ]) -> [T]
+fn from_utf8([const u8; ]) -> string?
+fn front(self) -> *T
+fn fstat(i32, unsafe *Stat) -> i32
+fn fstatat(i32, unsafe *const c_char, unsafe *Stat, i32) -> i32
+fn fsync(i32) -> i32
+fn ftruncate(i32, i64) -> i32
+fn gai_strerror(i32) -> unsafe *const c_char
+fn get(const self, K) -> *const V?
+fn get(const self, T) -> *const T?
+fn get(const self, usize) -> *const T?
+fn get(const self, usize) -> char?
+fn get_entry(const self, K) -> *const MapEntry<K, V>?
+fn get_mut(self, K) -> *V?
+fn get_mut(self, usize) -> *T?
+fn get_or(const self, K, V) -> V
+fn get_or_default(self, K) -> *V
+fn get_or_insert(self, K, V) -> *V
+fn get_or_insert_with(self, K, fn() -> V) -> *V
+fn get_return_object(self) -> Yield<T>
+fn get_return_object_on_allocation_failure() -> Yield<T>
+fn getaddrinfo(unsafe *const c_char, unsafe *const c_char, unsafe *const AddrInfo, unsafe *unsafe *AddrInfo) -> i32
+fn getcwd(unsafe *c_char, usize) -> unsafe *c_char
+fn gethostname(unsafe *c_char, usize) -> i32
+fn getpagesize() -> i32
+fn getpeername(i32, unsafe *SockAddr, unsafe *SockLen) -> i32
+fn getpid() -> PidT
+fn getppid() -> PidT
+fn getsockname(i32, unsafe *SockAddr, unsafe *SockLen) -> i32
+fn getsockopt(i32, i32, i32, unsafe *void, unsafe *SockLen) -> i32
+fn index_of(const self, T) -> usize?
+fn initial_suspend(self) -> Suspend
+fn insert(self, K, V) -> V?
+fn insert(self, T) -> bool
+fn insert(self, usize, T) -> void
+fn insert(self, usize, string) -> void
+fn insert_new(self, K, V) -> V?
+fn into_cxx(self) -> cxx::std::unordered_map<K, V>
+fn into_cxx(self) -> cxx::std::unordered_set<T>
+fn into_cxx(self) -> cxx::std::vector<T>
+fn ioctl(i32, u64, unsafe *void) -> i32
+fn is_64bit(const self) -> bool
+fn is_apple(const self) -> bool
+fn is_ascii(const self) -> bool
+fn is_bsd(const self) -> bool
+fn is_char_boundary(const self, usize) -> bool
+fn is_disjoint(const self, Self) -> bool
+fn is_empty(const self) -> bool
+fn is_finite(const self) -> bool
+fn is_infinite(const self) -> bool
+fn is_linux(const self) -> bool
+fn is_macos(const self) -> bool
+fn is_musl(const self) -> bool
+fn is_nan(const self) -> bool
+fn is_normal(const self) -> bool
+fn is_owned(const self) -> bool
+fn is_pow2(usize) -> bool
+fn is_sign_negative(const self) -> bool
+fn is_sorted(const self) -> bool
+fn is_static(const self) -> bool
+fn is_subnormal(const self) -> bool
+fn is_subset(const self, Self) -> bool
+fn is_superset(const self, Self) -> bool
+fn is_unix(const self) -> bool
+fn is_unordered(const self, bf16) -> bool
+fn is_unordered(const self, f16) -> bool
+fn is_unordered(const self, f32) -> bool
+fn is_unordered(const self, f64) -> bool
+fn is_unordered(const self, f80) -> bool
+fn is_view(const self) -> bool
+fn is_wasm(const self) -> bool
+fn is_windows(const self) -> bool
+fn is_zero(const self) -> bool
+fn isatty(i32) -> i32
+fn items(const self) -> [const T; ]
+fn iter(const self) -> SliceIter<T>
+fn iter_mut(self) -> SliceIterMut<T>
+fn keep_first(self, usize) -> void
+fn keep_last(self, usize) -> void
+fn keys(const self) -> yield *const K
+fn kill(PidT, i32) -> i32
+fn last(const self) -> *const MapEntry<K, V>?
+fn last(const self) -> *const T?
+fn last(const self) -> char?
+fn last_index_of(const self, T) -> usize?
+fn length(const self) -> usize
+fn lines(const self) -> yield string
+fn linkat(i32, unsafe *const c_char, i32, unsafe *const c_char, i32) -> i32
+fn listen(i32, i32) -> i32
+fn lseek(i32, i64, i32) -> i64
+fn lt(const self, *const T, *const T) -> bool
+fn madvise(unsafe *void, usize, i32) -> i32
+fn map_failed() -> unsafe *void
+fn merge(self, Self, fn(V, V) -> V) -> void
+fn mkdirat(i32, unsafe *const c_char, ModeT) -> i32
+fn mmap(unsafe *void, usize, i32, i32, i32, i64) -> unsafe *void
+fn mprotect(unsafe *void, usize, i32) -> i32
+fn munmap(unsafe *void, usize) -> i32
+fn nanosleep(unsafe *const Timespec, unsafe *Timespec) -> i32
+fn number_at_(self, usize, usize, bool, u64) -> void
+fn number_slot_(self, u64, usize) -> usize
+fn of(usize, usize) -> AllocError
+fn oom(usize, usize) -> !
+fn openat(i32, unsafe *const c_char, i32, ModeT) -> i32
+fn pad_end(const self, usize, char = ' ') -> string
+fn pad_start(const self, usize, char = ' ') -> string
+fn partition_point(const self, fn(*const T) -> bool) -> usize
+fn pipe(unsafe *i32) -> i32
+fn poll(unsafe *PollFd, NfdsT, i32) -> i32
+fn pop(self) -> (K, V)?
+fn pop(self) -> T?
+fn pop(self) -> char?
+fn pop_back(self) -> void
+fn posix_spawn(unsafe *PidT, unsafe *const c_char, unsafe *const PosixSpawnFileActions, unsafe *const PosixSpawnAttr, unsafe *const unsafe *c_char, unsafe *const unsafe *c_char) -> i32
+fn posix_spawn_file_actions_addclose(unsafe *PosixSpawnFileActions, i32) -> i32
+fn posix_spawn_file_actions_adddup2(unsafe *PosixSpawnFileActions, i32, i32) -> i32
+fn posix_spawn_file_actions_addopen(unsafe *PosixSpawnFileActions, i32, unsafe *const c_char, i32, ModeT) -> i32
+fn posix_spawn_file_actions_destroy(unsafe *PosixSpawnFileActions) -> i32
+fn posix_spawn_file_actions_init(unsafe *PosixSpawnFileActions) -> i32
+fn posix_spawnattr_destroy(unsafe *PosixSpawnAttr) -> i32
+fn posix_spawnattr_init(unsafe *PosixSpawnAttr) -> i32
+fn posix_spawnattr_setflags(unsafe *PosixSpawnAttr, i16) -> i32
+fn posix_spawnattr_setpgroup(unsafe *PosixSpawnAttr, PidT) -> i32
+fn posix_spawnattr_setsigdefault(unsafe *PosixSpawnAttr, unsafe *const SigSet) -> i32
+fn posix_spawnattr_setsigmask(unsafe *PosixSpawnAttr, unsafe *const SigSet) -> i32
+fn posix_spawnp(unsafe *PidT, unsafe *const c_char, unsafe *const PosixSpawnFileActions, unsafe *const PosixSpawnAttr, unsafe *const unsafe *c_char, unsafe *const unsafe *c_char) -> i32
+fn pread(i32, unsafe *void, usize, i64) -> isize
+fn prec_(u64) -> isize
+fn pthread_attr_destroy(unsafe *PthreadAttr) -> i32
+fn pthread_attr_init(unsafe *PthreadAttr) -> i32
+fn pthread_attr_setguardsize(unsafe *PthreadAttr, usize) -> i32
+fn pthread_attr_setstacksize(unsafe *PthreadAttr, usize) -> i32
+fn pthread_create(unsafe *PthreadT, unsafe *const PthreadAttr, unsafe fn(unsafe *void) -> unsafe *void, arg: unsafe *void) -> i32
+fn pthread_detach(PthreadT) -> i32
+fn pthread_join(PthreadT, unsafe *unsafe *void) -> i32
+fn pthread_self() -> PthreadT
+fn push(self, T) -> void
+fn push(self, char) -> void
+fn push_back(self, T) -> void
+fn push_str(self, string) -> void
+fn put_bf16(self, bf16, u64) -> void
+fn put_bool(self, bool, u64) -> void
+fn put_byte(self, byte, u64) -> void
+fn put_char(self, char, u64) -> void
+fn put_f128(self, f128, u64) -> void
+fn put_f16(self, f16, u64) -> void
+fn put_f32(self, f32, u64) -> void
+fn put_f64(self, f64, u64) -> void
+fn put_f80(self, f80, u64) -> void
+fn put_i128(self, i128, u64) -> void
+fn put_i16(self, i16, u64) -> void
+fn put_i256(self, i256, u64) -> void
+fn put_i32(self, i32, u64) -> void
+fn put_i512(self, i512, u64) -> void
+fn put_i64(self, i64, u64) -> void
+fn put_i8(self, i8, u64) -> void
+fn put_isize(self, isize, u64) -> void
+fn put_ptr(self, usize, *const u8, usize, u64) -> void
+fn put_str(self, string, u64) -> void
+fn put_u128(self, u128, u64) -> void
+fn put_u16(self, u16, u64) -> void
+fn put_u256(self, u256, u64) -> void
+fn put_u32(self, u32, u64) -> void
+fn put_u512(self, u512, u64) -> void
+fn put_u64(self, u64, u64) -> void
+fn put_u8(self, u8, u64) -> void
+fn put_usize(self, usize, u64) -> void
+fn pwrite(i32, unsafe *const void, usize, i64) -> isize
+fn raise(i32) -> i32
+fn read(i32, unsafe *void, usize) -> isize
+fn readdir(unsafe *Dir) -> unsafe *Dirent
+fn readlinkat(i32, unsafe *const c_char, unsafe *c_char, usize) -> isize
+fn readv(i32, unsafe *const IoVec, i32) -> isize
+fn realloc(unsafe *u8, usize, usize, usize) -> unsafe *u8
+fn realpath(unsafe *const c_char, unsafe *c_char) -> unsafe *c_char
+fn recvfrom(i32, unsafe *void, usize, i32, unsafe *SockAddr, unsafe *SockLen) -> isize
+fn recvmsg(i32, unsafe *MsgHdr, i32) -> isize
+fn remove(self, usize) -> T
+fn remove_range(self, Range<usize>) -> void
+fn renameat(i32, unsafe *const c_char, i32, unsafe *const c_char) -> i32
+fn repeat(const self, usize) -> string
+fn replace(self, T) -> T?
+fn reserve(self, usize) -> void
+fn resize(self, usize) -> void
+fn resize(self, usize, T) -> void
+fn resize(unsafe *u8, usize, usize, usize) -> bool
+fn resize_raw(unsafe *u8, usize, usize, usize) -> unsafe *u8
+fn resume(self) -> bool
+fn retain(self, fn(*const K, *V) -> bool) -> void
+fn retain(self, fn(*const T) -> bool) -> void
+fn return_void(self) -> void
+fn reverse(self) -> void
+fn rotate(self, isize) -> void
+fn rtld_default() -> unsafe *void
+fn rtld_next() -> unsafe *void
+fn sendmsg(i32, unsafe *const MsgHdr, i32) -> isize
+fn sendto(i32, unsafe *const void, usize, i32, unsafe *const SockAddr, SockLen) -> isize
+fn set_difference(const self, Self) -> yield *const T
+fn set_err(i32) -> void
+fn set_intersection(const self, Self) -> yield *const T
+fn set_oom_handler(fn(usize, usize) -> !) -> void
+fn set_union(const self, Self) -> yield *const T
+fn set_xor(const self, Self) -> yield *const T
+fn setsockopt(i32, i32, i32, unsafe *const void, SockLen) -> i32
+fn shift_remove(self, K) -> V?
+fn shift_remove(self, T) -> bool
+fn shrink_to_fit(self) -> void
+fn shutdown(i32, i32) -> i32
+fn sig_dfl() -> SigHandler
+fn sig_err() -> SigHandler
+fn sig_ign() -> SigHandler
+fn sigaction(i32, unsafe *const Sigaction, unsafe *Sigaction) -> i32
+fn sigaddset(unsafe *SigSet, i32) -> i32
+fn sigaltstack(unsafe *const StackT, unsafe *StackT) -> i32
+fn sigdelset(unsafe *SigSet, i32) -> i32
+fn sigemptyset(unsafe *SigSet) -> i32
+fn sigfillset(unsafe *SigSet) -> i32
+fn sigismember(unsafe *const SigSet, i32) -> i32
+fn sigprocmask(i32, unsafe *const SigSet, unsafe *SigSet) -> i32
+fn size(const self) -> usize
+fn socket(i32, i32, i32) -> i32
+fn socketpair(i32, i32, i32, unsafe *i32) -> i32
+fn sort(self) -> void
+fn sort_by(self, fn(*const T, *const T) -> Ordering) -> void
+fn sort_unstable(self) -> void
+fn split_at(const self, usize) -> ([const T; ], [const T; ]) -> void
+fn split_at_mut(self, usize) -> ([T; ], [T; ]) -> void
+fn sqrt(const self) -> bf16
+fn sqrt(const self) -> f16
+fn sqrt(const self) -> f32
+fn sqrt(const self) -> f64
+fn sqrt(const self) -> f80
+fn starts_with(const self, [const T; ]) -> bool
+fn string(self) -> void
+fn string(self, *const u8) -> void
+fn string(self, *const u8, usize) -> void
+fn string(self, Self) -> void
+fn string(self, [const u8; ]) -> void
+fn string(self, char, usize) -> void
+fn string(self, unsafe *__builtin_c_char) -> void
+fn string(self, unsafe *const __builtin_c_char) -> void
+fn subslice(const self, usize, usize) -> string
+fn swap(self, usize, usize) -> void
+fn swap_remove(self, K) -> V?
+fn swap_remove(self, T) -> bool
+fn swap_remove(self, usize) -> T
+fn symlinkat(unsafe *const c_char, i32, unsafe *const c_char) -> i32
+fn sysconf(i32) -> i64
+fn take(self, T) -> T?
+fn text(self, *const u8, usize, usize) -> void
+fn to_ascii_lower(const self) -> string
+fn to_ascii_upper(const self) -> string
+fn to_bits(const self) -> u128
+fn to_bits(const self) -> u16
+fn to_bits(const self) -> u32
+fn to_bits(const self) -> u64
+fn to_vec(const self) -> [T]
+fn trim(const self) -> string
+fn trim_end(const self) -> string
+fn trim_start(const self) -> string
+fn truncate(self, usize) -> void
+fn try_c_str(const self) -> unsafe *const __builtin_c_char?
+fn try_from_str(string) panic(ParseError) -> bool
+fn try_from_str(string) panic(ParseError) -> f32
+fn try_from_str(string) panic(ParseError) -> f64
+fn try_from_str(string) panic(ParseError) -> i16
+fn try_from_str(string) panic(ParseError) -> i32
+fn try_from_str(string) panic(ParseError) -> i64
+fn try_from_str(string) panic(ParseError) -> i8
+fn try_from_str(string) panic(ParseError) -> isize
+fn try_from_str(string) panic(ParseError) -> prim_text!(char) -> void
+fn try_from_str(string) panic(ParseError) -> u16
+fn try_from_str(string) panic(ParseError) -> u32
+fn try_from_str(string) panic(ParseError) -> u64
+fn try_from_str(string) panic(ParseError) -> u8
+fn try_from_str(string) panic(ParseError) -> usize
+fn try_from_utf8([const u8; ]) panic(Utf8Error) -> string
+fn try_insert(self, K, V) panic(KeyExists) -> *V
+fn umask(ModeT) -> ModeT
+fn uname(unsafe *Utsname) -> i32
+fn unhandled_exception(self) -> void
+fn unlinkat(i32, unsafe *const c_char, i32) -> i32
+fn unwrap_failed(*const u8, usize) -> !
+fn utimensat(i32, unsafe *const c_char, unsafe *const Timespec, i32) -> i32
+fn values(const self) -> yield *const V
+fn values_mut(self) -> yield *V
+fn view(const self) -> string
+fn view(self) -> string
+fn waitpid(PidT, unsafe *i32, i32) -> PidT
+fn wexitstatus(i32) -> i32
+fn wifexited(i32) -> bool
+fn wifsignaled(i32) -> bool
+fn wifstopped(i32) -> bool
+fn windows(const self, usize) -> yield [const T; ]
+fn with_capacity(usize) -> Self
+fn with_capacity(usize) -> [T]
+fn with_capacity(usize) -> string
+fn with_len(usize) -> [T]
+fn write(i32, unsafe *const void, usize) -> isize
+fn write(self, [const u8; ]) -> void
+fn write(self, string) -> void
+fn write_u64(self, u64) -> void
+fn write_usize(self, usize) -> void
+fn writev(i32, unsafe *const IoVec, i32) -> isize
+fn wstopsig(i32) -> i32
+fn wtermsig(i32) -> i32
+fn yield_value(self, T) -> Suspend
+type AddrInfo
+type CMsgHdr
+type ClockId
+type Dir
+type Dirent
+type GidT
+type Global
+type IoVec
+type ModeT
+type MsgHdr
+type NfdsT
+type PidT
+type PollFd
+type PosixSpawnAttr
+type PosixSpawnFileActions
+type PthreadAttr
+type PthreadT
+type SigHandler
+type SigSet
+type Sigaction
+type SockAddr
+type SockAddrIn
+type SockAddrIn6
+type SockAddrStorage
+type SockAddrUn
+type SockLen
+type StackT
+type Stat
+type TcFlag
+type Termios
+type Timespec
+type UidT
+type Utsname
+type Winsize
+type __builtin_c_char
+type __builtin_c_char16
+type __builtin_c_char8
+type __builtin_c_wchar
+type c_char
+type c_char16
+type c_char8
+type c_wchar
+type double
+type float
+type int
+type intptr_t
+type long
+type longdouble
+type longlong
+type promise_type
+type ptrdiff_t
+type schar
+type short
+type size_t
+type ssize_t
+type uchar
+type uint
+type uintptr_t
+type ulong
+type ulonglong
+type ushort
+
+[c]
+ fn a64l long (const char *) | long (const char *) throw()
++fn abort void () | void () throw()
+ fn abs int (int) | int (int) throw()
++fn accept int (int, struct sockaddr *, socklen_t *)
+ fn access int (const char *, int) | int (const char *, int) throw()
+ fn acct int (const char *) | int (const char *) throw()
+ fn adjtime int (const struct timeval *, struct timeval *) | int (const struct timeval *, struct timeval *) throw()
+ fn alarm unsigned int (unsigned int) | unsigned int (unsigned int) throw()
+ fn aligned_alloc void *(size_t, size_t) | void *(size_t, size_t) throw()
+ fn alphasort int (const struct dirent **, const struct dirent **) | int (const struct dirent **, const struct dirent **) throw()
+ fn asctime char *(const struct tm *) | char *(const struct tm *) throw()
+ fn asctime_r char *(const struct tm *, char *) | char *(const struct tm *, char *) throw()
+ fn asprintf int (char **, const char *, ...) | int (char **, const char *, ...) throw()
+ fn at_quick_exit int (void (*)()) | int (void (*)()) throw()
+ fn atexit int (void (*)()) | int (void (*)()) throw()
+ fn atof double (const char *) | double (const char *) throw()
+ fn atoi int (const char *) | int (const char *) throw()
+ fn atol long (const char *) | long (const char *) throw()
+ fn atoll long long (const char *) | long long (const char *) throw()
++fn bind int (int, const struct sockaddr *, socklen_t) | int (int, const struct sockaddr *, socklen_t) throw()
+ fn brk int (const void *) | int (void *) | int (void *) throw() | void *(const void *)
+ fn bsearch void *(const void *, const void *, size_t, size_t, compar_fn_t) | void *(const void *, const void *, size_t, size_t, int (*)(const void *, const void *))
+ fn calloc void *(size_t, size_t) | void *(size_t, size_t) throw()
+ fn cfgetispeed speed_t (const struct termios *) | speed_t (const struct termios *) throw()
+ fn cfgetospeed speed_t (const struct termios *) | speed_t (const struct termios *) throw()
+ fn cfmakeraw void (struct termios *) | void (struct termios *) throw()
+ fn cfsetispeed int (struct termios *, speed_t) | int (struct termios *, speed_t) throw()
+ fn cfsetospeed int (struct termios *, speed_t) | int (struct termios *, speed_t) throw()
+ fn cfsetspeed int (struct termios *, speed_t) | int (struct termios *, speed_t) throw()
++fn chdir int (const char *) | int (const char *) throw()
+ fn chmod int (const char *, mode_t) | int (const char *, mode_t) throw()
+ fn chown int (const char *, uid_t, gid_t) | int (const char *, uid_t, gid_t) throw()
+ fn chroot int (const char *) | int (const char *) throw()
+ fn clearerr void (FILE *) | void (FILE *) throw()
+ fn clock clock_t () | clock_t () throw()
++fn clock_getres int (clockid_t, struct timespec *) | int (clockid_t, struct timespec *) throw()
++fn clock_gettime int (clockid_t, struct timespec *) | int (clockid_t, struct timespec *) throw()
+ fn clock_settime int (clockid_t, const struct timespec *) | int (clockid_t, const struct timespec *) throw()
++fn close int (int)
++fn closedir int (DIR *)
+ fn confstr size_t (int, char *, size_t) | size_t (int, char *, size_t) throw()
++fn connect int (int, const struct sockaddr *, socklen_t)
+ fn creat int (const char *, mode_t)
+ fn crypt char *(const char *, const char *) | char *(const char *, const char *) throw()
+ fn ctermid char *(char *) | char *(char *) throw()
+ fn ctime char *(const time_t *) | char *(const time_t *) throw()
+ fn ctime_r char *(const time_t *, char *) | char *(const time_t *, char *) throw()
+ fn daemon int (int, int) | int (int, int) throw()
+ fn difftime double (time_t, time_t) | double (time_t, time_t) throw()
+ fn div div_t (int, int) | div_t (int, int) throw()
+ fn dladdr int (const void *, Dl_info *) | int (const void *, Dl_info *) throw()
++fn dlclose int (void *) | int (void *) throw()
++fn dlerror char *() | char *() throw()
++fn dlopen void *(const char *, int) | void *(const char *, int) throw()
++fn dlsym void *(void *, const char *) | void *(void *, const char *) throw()
+ fn dprintf int (int, const char *, ...)
+ fn drand48 double () | double () throw()
++fn dup int (int) | int (int) throw()
++fn dup2 int (int, int) | int (int, int) throw()
+ fn endhostent void ()
+ fn endnetent void ()
+ fn endprotoent void ()
+ fn endservent void ()
+ fn endusershell void () | void () throw()
+ fn erand48 double (unsigned short *) | double (unsigned short *) throw()
+ fn execl int (const char *, const char *, ...) | int (const char *, const char *, ...) throw()
+ fn execle int (const char *, const char *, ...) | int (const char *, const char *, ...) throw()
+ fn execlp int (const char *, const char *, ...) | int (const char *, const char *, ...) throw()
+ fn execv int (const char *, char *const *) | int (const char *, char *const *) throw()
++fn execve int (const char *, char *const *, char *const *) | int (const char *, char *const *, char *const *) throw()
+ fn execvp int (const char *, char *const *) | int (const char *, char *const *) throw()
++fn exit void (int) | void (int) throw()
++fn faccessat int (int, const char *, int, int) | int (int, const char *, int, int) throw()
++fn fchdir int (int) | int (int) throw()
+ fn fchmod int (int, mode_t) | int (int, mode_t) throw()
++fn fchmodat int (int, const char *, mode_t, int) | int (int, const char *, mode_t, int) throw()
+ fn fchown int (int, uid_t, gid_t) | int (int, uid_t, gid_t) throw()
++fn fchownat int (int, const char *, uid_t, gid_t, int) | int (int, const char *, uid_t, gid_t, int) throw()
+ fn fclose int (FILE *)
++fn fcntl int (int, int, ...)
+ fn fdopen FILE *(int, const char *) | FILE *(int, const char *) throw()
++fn fdopendir DIR *(int)
+ fn feof int (FILE *) | int (FILE *) throw()
+ fn ferror int (FILE *) | int (FILE *) throw()
+ fn fflush int (FILE *)
+ fn fgetc int (FILE *)
+ fn fgetpos int (FILE *, fpos_t *)
+ fn fgets char *(char *, int, FILE *)
+ fn fileno int (FILE *) | int (FILE *) throw()
++fn flock int (int, int) | int (int, int) throw()
+ fn flockfile void (FILE *) | void (FILE *) throw()
+ fn fmemopen FILE *(void *, size_t, const char *) | FILE *(void *, size_t, const char *) throw()
+ fn fopen FILE *(const char *, const char *)
+ fn fork pid_t () | pid_t () throw()
+ fn fpathconf long (int, int) | long (int, int) throw()
+ fn fprintf int (FILE *, const char *, ...)
+ fn fputc int (int, FILE *)
+ fn fputs int (const char *, FILE *)
+ fn fread size_t (void *, size_t, size_t, FILE *)
+ fn free void (void *) | void (void *) throw()
++fn freeaddrinfo void (struct addrinfo *) | void (struct addrinfo *) throw()
+ fn freopen FILE *(const char *, const char *, FILE *)
+ fn fscanf int (FILE *, const char *, ...)
+ fn fseek int (FILE *, long, int)
+ fn fseeko int (FILE *, off_t, int)
+ fn fsetpos int (FILE *, const fpos_t *)
+ fn fstat int (int, struct stat *) | int (int, struct stat *) throw()
+ fn fstatat int (int, const char *, struct stat *, int) | int (int, const char *, struct stat *, int) throw()
++fn fsync int (int)
+ fn ftell long (FILE *)
+ fn ftello off_t (FILE *)
+ fn ftruncate int (int, off_t) | int (int, off_t) throw()
+ fn ftrylockfile int (FILE *) | int (FILE *) throw()
+ fn funlockfile void (FILE *) | void (FILE *) throw()
+ fn futimens int (int, const struct timespec *) | int (int, const struct timespec *) throw()
+ fn futimes int (int, const struct timeval *) | int (int, const struct timeval *) throw()
+ fn fwrite size_t (const void *, size_t, size_t, FILE *)
++fn gai_strerror const char *(int) | const char *(int) throw()
++fn getaddrinfo int (const char *, const char *, const struct addrinfo *, struct addrinfo **)
+ fn getc int (FILE *)
+ fn getc_unlocked int (FILE *)
+ fn getchar int ()
+ fn getchar_unlocked int ()
++fn getcwd char *(char *, size_t) | char *(char *, size_t) throw()
+ fn getdelim ssize_t (char **, size_t *, int, FILE *)
+ fn getdomainname int (char *, int) | int (char *, size_t) | int (char *, size_t) throw()
+ fn getdtablesize int () | int () throw()
+ fn getegid gid_t () | gid_t () throw()
+ fn getenv char *(const char *) | char *(const char *) throw()
+ fn geteuid uid_t () | uid_t () throw()
+ fn getgid gid_t () | gid_t () throw()
+ fn getgroups int (int, gid_t *) | int (int, gid_t *) throw()
+ fn gethostbyaddr struct hostent *(const void *, socklen_t, int)
+ fn gethostbyname struct hostent *(const char *)
+ fn gethostbyname2 struct hostent *(const char *, int)
+ fn gethostent struct hostent *()
+ fn gethostid long ()
++fn gethostname int (char *, size_t) | int (char *, size_t) throw()
+ fn getitimer int (int, struct itimerval *) | int (itimer_which_t, struct itimerval *) | int (itimer_which_t, struct itimerval *) throw()
+ fn getline ssize_t (char **, size_t *, FILE *)
+ fn getloadavg int (double *, int) | int (double *, int) throw()
+ fn getlogin char *()
+ fn getlogin_r int (char *, size_t)
+ fn getnameinfo int (const struct sockaddr *, socklen_t, char *, size_t, char *, size_t, int) | int (const struct sockaddr *, socklen_t, char *, socklen_t, char *, socklen_t, int)
+ fn getnetbyaddr struct netent *(uint32_t, int)
+ fn getnetbyname struct netent *(const char *)
+ fn getnetent struct netent *()
+ fn getopt int (int, char *const *, const char *) | int (int, char *const *, const char *) throw()
++fn getpagesize int () | int () throw()
+ fn getpass char *(const char *)
++fn getpeername int (int, struct sockaddr *, socklen_t *) | int (int, struct sockaddr *, socklen_t *) throw()
+ fn getpgid int (pid_t) | pid_t (pid_t) | pid_t (pid_t) throw()
+ fn getpgrp pid_t () | pid_t () throw()
++fn getpid pid_t () | pid_t () throw()
++fn getppid pid_t () | pid_t () throw()
+ fn getpriority int (int, id_t) | int (int, int) | int (priority_which_t, id_t) | int (priority_which_t, id_t) throw()
+ fn getprotobyname struct protoent *(const char *)
+ fn getprotobynumber struct protoent *(int)
+ fn getprotoent struct protoent *()
+ fn getrlimit int (int, struct rlimit *) | int (rlimit_resource_t, struct rlimit *) | int (rlimit_resource_t, struct rlimit *) throw()
+ fn getrusage int (int, struct rusage *) | int (rusage_who_t, struct rusage *) | int (rusage_who_t, struct rusage *) throw()
+ fn getservbyname struct servent *(const char *, const char *)
+ fn getservbyport struct servent *(int, const char *)
+ fn getservent struct servent *()
+ fn getsid int (pid_t) | pid_t (pid_t) | pid_t (pid_t) throw()
++fn getsockname int (int, struct sockaddr *, socklen_t *) | int (int, struct sockaddr *, socklen_t *) throw()
++fn getsockopt int (int, int, int, void *, socklen_t *) | int (int, int, int, void *, socklen_t *) throw()
+ fn getsubopt int (char **, char *const *, char **) | int (char **, char *const *, char **) throw()
+ fn gettimeofday int (struct timeval *, struct timezone *) | int (struct timeval *, timezone_ptr_t) throw() | int (struct timeval *, void *) | int (struct timeval *, void *) throw()
+ fn getuid uid_t () | uid_t () throw()
+ fn getusershell char *() | char *() throw()
+ fn getw int (FILE *)
+ fn gmtime struct tm *(const time_t *) | struct tm *(const time_t *) throw()
+ fn gmtime_r struct tm *(const time_t *, struct tm *) | struct tm *(const time_t *, struct tm *) throw()
+ fn grantpt int (int) | int (int) throw()
+ fn herror void (const char *) | void (const char *) throw()
+ fn hstrerror const char *(int) | const char *(int) throw()
+ fn initstate char *(unsigned int, char *, size_t) | char *(unsigned int, char *, size_t) throw()
+ fn ioctl int (int, int, ...) | int (int, unsigned long, ...) | int (int, unsigned long, ...) throw()
++fn isatty int (int) | int (int) throw()
+ fn jrand48 long (unsigned short *) | long (unsigned short *) throw()
++fn kill int (pid_t, int) | int (pid_t, int) throw()
+ fn killpg int (pid_t, int) | int (pid_t, int) throw()
+ fn l64a char *(long) | char *(long) throw()
+ fn labs long (long) | long (long) throw()
+ fn lchmod int (const char *, mode_t) | int (const char *, mode_t) throw()
+ fn lchown int (const char *, uid_t, gid_t) | int (const char *, uid_t, gid_t) throw()
+ fn lcong48 void (unsigned short *) | void (unsigned short *) throw()
+ fn ldiv ldiv_t (long, long) | ldiv_t (long, long) throw()
+ fn link int (const char *, const char *) | int (const char *, const char *) throw()
++fn linkat int (int, const char *, int, const char *, int) | int (int, const char *, int, const char *, int) throw()
++fn listen int (int, int) | int (int, int) throw()
+ fn llabs long long (long long) | long long (long long) throw()
+ fn lldiv lldiv_t (long long, long long) | lldiv_t (long long, long long) throw()
+ fn localtime struct tm *(const time_t *) | struct tm *(const time_t *) throw()
+ fn localtime_r struct tm *(const time_t *, struct tm *) | struct tm *(const time_t *, struct tm *) throw()
+ fn lockf int (int, int, off_t)
+ fn lrand48 long () | long () throw()
+ fn lseek off_t (int, off_t, int) | off_t (int, off_t, int) throw()
+ fn lstat int (const char *, struct stat *) | int (const char *, struct stat *) throw()
+ fn lutimes int (const char *, const struct timeval *) | int (const char *, const struct timeval *) throw()
++fn madvise int (void *, size_t, int) | int (void *, size_t, int) throw()
+ fn malloc void *(size_t) | void *(size_t) throw()
+ fn mblen int (const char *, size_t) | int (const char *, size_t) throw()
+ fn mbstowcs size_t (wchar_t *, const char *, size_t) | size_t (wchar_t *, const char *, size_t) throw()
+ fn mbtowc int (wchar_t *, const char *, size_t) | int (wchar_t *, const char *, size_t) throw()
+ fn mincore int (const void *, size_t, char *) | int (void *, size_t, char *) | int (void *, size_t, unsigned char *) | int (void *, size_t, unsigned char *) throw()
+ fn mkdir int (const char *, mode_t) | int (const char *, mode_t) throw()
++fn mkdirat int (int, const char *, mode_t) | int (int, const char *, mode_t) throw()
+ fn mkdtemp char *(char *) | char *(char *) throw()
+ fn mkfifo int (const char *, mode_t) | int (const char *, mode_t) throw()
+ fn mkfifoat int (int, const char *, mode_t) | int (int, const char *, mode_t) throw()
+ fn mknod int (const char *, mode_t, dev_t) | int (const char *, mode_t, dev_t) throw()
+ fn mknodat int (int, const char *, mode_t, dev_t) | int (int, const char *, mode_t, dev_t) throw()
+ fn mkostemp int (char *, int)
+ fn mkostemps int (char *, int, int)
+ fn mkstemp int (char *)
+ fn mkstemps int (char *, int)
+ fn mktemp char *(char *) | char *(char *) throw()
+ fn mktime time_t (struct tm *) | time_t (struct tm *) throw()
+ fn mlock int (const void *, size_t) | int (const void *, size_t) throw()
+ fn mlockall int (int) | int (int) throw()
+ fn mmap void *(void *, size_t, int, int, int, off_t) | void *(void *, size_t, int, int, int, off_t) throw()
++fn mprotect int (void *, size_t, int) | int (void *, size_t, int) throw()
+ fn mrand48 long () | long () throw()
+ fn msync int (void *, size_t, int)
+ fn munlock int (const void *, size_t) | int (const void *, size_t) throw()
+ fn munlockall int () | int () throw()
++fn munmap int (void *, size_t) | int (void *, size_t) throw()
++fn nanosleep int (const struct timespec *, struct timespec *)
+ fn nice int (int) | int (int) throw()
+ fn nrand48 long (unsigned short *) | long (unsigned short *) throw()
+ fn open int (const char *, int, ...)
+ fn open_memstream FILE *(char **, size_t *) | FILE *(char **, size_t *) throw()
++fn openat int (int, const char *, int, ...)
+ fn opendir DIR *(const char *)
+ fn pathconf long (const char *, int) | long (const char *, int) throw()
+ fn pause int ()
+ fn pclose int (FILE *)
+ fn perror void (const char *)
++fn pipe int (int *) | int (int *) throw()
++fn poll int (struct pollfd *, nfds_t, int)
+ fn popen FILE *(const char *, const char *)
+ fn posix_madvise int (void *, size_t, int) | int (void *, size_t, int) throw()
+ fn posix_memalign int (void **, size_t, size_t) | int (void **, size_t, size_t) throw()
+ fn posix_openpt int (int)
++fn posix_spawn int (pid_t *, const char *, const posix_spawn_file_actions_t *, const posix_spawnattr_t *, char *const *, char *const *)
++fn posix_spawn_file_actions_addclose int (posix_spawn_file_actions_t *, int) | int (posix_spawn_file_actions_t *, int) throw()
++fn posix_spawn_file_actions_adddup2 int (posix_spawn_file_actions_t *, int, int) | int (posix_spawn_file_actions_t *, int, int) throw()
++fn posix_spawn_file_actions_addopen int (posix_spawn_file_actions_t *, int, const char *, int, mode_t) | int (posix_spawn_file_actions_t *, int, const char *, int, mode_t) throw()
++fn posix_spawn_file_actions_destroy int (posix_spawn_file_actions_t *) | int (posix_spawn_file_actions_t *) throw()
++fn posix_spawn_file_actions_init int (posix_spawn_file_actions_t *) | int (posix_spawn_file_actions_t *) throw()
++fn posix_spawnattr_destroy int (posix_spawnattr_t *) | int (posix_spawnattr_t *) throw()
+ fn posix_spawnattr_getflags int (const posix_spawnattr_t *, short *) | int (const posix_spawnattr_t *, short *) throw()
+ fn posix_spawnattr_getpgroup int (const posix_spawnattr_t *, pid_t *) | int (const posix_spawnattr_t *, pid_t *) throw()
+ fn posix_spawnattr_getsigdefault int (const posix_spawnattr_t *, sigset_t *) | int (const posix_spawnattr_t *, sigset_t *) throw()
+ fn posix_spawnattr_getsigmask int (const posix_spawnattr_t *, sigset_t *) | int (const posix_spawnattr_t *, sigset_t *) throw()
++fn posix_spawnattr_init int (posix_spawnattr_t *) | int (posix_spawnattr_t *) throw()
++fn posix_spawnattr_setflags int (posix_spawnattr_t *, short) | int (posix_spawnattr_t *, short) throw()
++fn posix_spawnattr_setpgroup int (posix_spawnattr_t *, pid_t) | int (posix_spawnattr_t *, pid_t) throw()
++fn posix_spawnattr_setsigdefault int (posix_spawnattr_t *, const sigset_t *) | int (posix_spawnattr_t *, const sigset_t *) throw()
++fn posix_spawnattr_setsigmask int (posix_spawnattr_t *, const sigset_t *) | int (posix_spawnattr_t *, const sigset_t *) throw()
++fn posix_spawnp int (pid_t *, const char *, const posix_spawn_file_actions_t *, const posix_spawnattr_t *, char *const *, char *const *)
+ fn pread ssize_t (int, void *, size_t, off_t)
+ fn preadv ssize_t (int, const struct iovec *, int, off_t)
+ fn printf int (const char *, ...)
+ fn pselect int (int, fd_set *, fd_set *, fd_set *, const struct timespec *, const sigset_t *)
+ fn psignal void (int, const char *)
+ fn pthread_atfork int (void (*)(), void (*)(), void (*)()) | int (void (*)(), void (*)(), void (*)()) throw()
++fn pthread_attr_destroy int (pthread_attr_t *) | int (pthread_attr_t *) throw()
+ fn pthread_attr_getdetachstate int (const pthread_attr_t *, int *) | int (const pthread_attr_t *, int *) throw()
+ fn pthread_attr_getguardsize int (const pthread_attr_t *, size_t *) | int (const pthread_attr_t *, size_t *) throw()
+ fn pthread_attr_getinheritsched int (const pthread_attr_t *, int *) | int (const pthread_attr_t *, int *) throw()
+ fn pthread_attr_getschedparam int (const pthread_attr_t *, struct sched_param *) | int (const pthread_attr_t *, struct sched_param *) throw()
+ fn pthread_attr_getschedpolicy int (const pthread_attr_t *, int *) | int (const pthread_attr_t *, int *) throw()
+ fn pthread_attr_getscope int (const pthread_attr_t *, int *) | int (const pthread_attr_t *, int *) throw()
+ fn pthread_attr_getstack int (const pthread_attr_t *, void * *, size_t *) | int (const pthread_attr_t *, void **, size_t *) | int (const pthread_attr_t *, void **, size_t *) throw()
+ fn pthread_attr_getstacksize int (const pthread_attr_t *, size_t *) | int (const pthread_attr_t *, size_t *) throw()
++fn pthread_attr_init int (pthread_attr_t *) | int (pthread_attr_t *) throw()
+ fn pthread_attr_setdetachstate int (pthread_attr_t *, int) | int (pthread_attr_t *, int) throw()
++fn pthread_attr_setguardsize int (pthread_attr_t *, size_t) | int (pthread_attr_t *, size_t) throw()
+ fn pthread_attr_setinheritsched int (pthread_attr_t *, int) | int (pthread_attr_t *, int) throw()
+ fn pthread_attr_setschedparam int (pthread_attr_t *, const struct sched_param *) | int (pthread_attr_t *, const struct sched_param *) throw()
+ fn pthread_attr_setschedpolicy int (pthread_attr_t *, int) | int (pthread_attr_t *, int) throw()
+ fn pthread_attr_setscope int (pthread_attr_t *, int) | int (pthread_attr_t *, int) throw()
+ fn pthread_attr_setstack int (pthread_attr_t *, void *, size_t) | int (pthread_attr_t *, void *, size_t) throw()
++fn pthread_attr_setstacksize int (pthread_attr_t *, size_t) | int (pthread_attr_t *, size_t) throw()
+ fn pthread_cancel int (pthread_t)
+ fn pthread_cond_broadcast int (pthread_cond_t *) | int (pthread_cond_t *) throw()
+ fn pthread_cond_destroy int (pthread_cond_t *) | int (pthread_cond_t *) throw()
+ fn pthread_cond_init int (pthread_cond_t *, const pthread_condattr_t *) | int (pthread_cond_t *, const pthread_condattr_t *) throw()
+ fn pthread_cond_signal int (pthread_cond_t *) | int (pthread_cond_t *) throw()
+ fn pthread_cond_timedwait int (pthread_cond_t *, pthread_mutex_t *, const struct timespec *)
+ fn pthread_cond_wait int (pthread_cond_t *, pthread_mutex_t *)
+ fn pthread_condattr_destroy int (pthread_condattr_t *) | int (pthread_condattr_t *) throw()
+ fn pthread_condattr_init int (pthread_condattr_t *) | int (pthread_condattr_t *) throw()
++fn pthread_create int (pthread_t *, const pthread_attr_t *, void * (*)(void *), void *) | int (pthread_t *, const pthread_attr_t *, void *(*)(void *), void *) | int (pthread_t *, const pthread_attr_t *, void *(*)(void *), void *) throw()
++fn pthread_detach int (pthread_t) | int (pthread_t) throw()
+ fn pthread_equal int (pthread_t, pthread_t) | int (pthread_t, pthread_t) throw()
+ fn pthread_exit void (void *)
+ fn pthread_getname_np int (pthread_t, char *, size_t) | int (pthread_t, char *, size_t) throw()
+ fn pthread_getschedparam int (pthread_t, int *, struct sched_param *) | int (pthread_t, int *, struct sched_param *) throw()
+ fn pthread_getspecific void * (pthread_key_t) | void *(pthread_key_t) | void *(pthread_key_t) throw()
++fn pthread_join int (pthread_t, void * *) | int (pthread_t, void **)
+ fn pthread_key_create int (pthread_key_t *, void (*)(void *)) | int (pthread_key_t *, void (*)(void *)) throw()
+ fn pthread_key_delete int (pthread_key_t) | int (pthread_key_t) throw()
+ fn pthread_kill int (pthread_t, int) | int (pthread_t, int) throw()
+ fn pthread_mutex_destroy int (pthread_mutex_t *) | int (pthread_mutex_t *) throw()
+ fn pthread_mutex_getprioceiling int (const pthread_mutex_t *, int *) | int (const pthread_mutex_t *, int *) throw()
+ fn pthread_mutex_init int (pthread_mutex_t *, const pthread_mutexattr_t *) | int (pthread_mutex_t *, const pthread_mutexattr_t *) throw()
+ fn pthread_mutex_lock int (pthread_mutex_t *) | int (pthread_mutex_t *) throw()
+ fn pthread_mutex_setprioceiling int (pthread_mutex_t *, int, int *) | int (pthread_mutex_t *, int, int *) throw()
+ fn pthread_mutex_trylock int (pthread_mutex_t *) | int (pthread_mutex_t *) throw()
+ fn pthread_mutex_unlock int (pthread_mutex_t *) | int (pthread_mutex_t *) throw()
+ fn pthread_mutexattr_destroy int (pthread_mutexattr_t *) | int (pthread_mutexattr_t *) throw()
+ fn pthread_mutexattr_getprioceiling int (const pthread_mutexattr_t *, int *) | int (const pthread_mutexattr_t *, int *) throw()
+ fn pthread_mutexattr_getprotocol int (const pthread_mutexattr_t *, int *) | int (const pthread_mutexattr_t *, int *) throw()
+ fn pthread_mutexattr_gettype int (const pthread_mutexattr_t *, int *) | int (const pthread_mutexattr_t *, int *) throw()
+ fn pthread_mutexattr_init int (pthread_mutexattr_t *) | int (pthread_mutexattr_t *) throw()
+ fn pthread_mutexattr_setprioceiling int (pthread_mutexattr_t *, int) | int (pthread_mutexattr_t *, int) throw()
+ fn pthread_mutexattr_setprotocol int (pthread_mutexattr_t *, int) | int (pthread_mutexattr_t *, int) throw()
+ fn pthread_mutexattr_settype int (pthread_mutexattr_t *, int) | int (pthread_mutexattr_t *, int) throw()
+ fn pthread_once int (pthread_once_t *, void (*)())
+ fn pthread_rwlock_destroy int (pthread_rwlock_t *) | int (pthread_rwlock_t *) throw()
+ fn pthread_rwlock_init int (pthread_rwlock_t *, const pthread_rwlockattr_t *) | int (pthread_rwlock_t *, const pthread_rwlockattr_t *) throw()
+ fn pthread_rwlock_rdlock int (pthread_rwlock_t *) | int (pthread_rwlock_t *) throw()
+ fn pthread_rwlock_tryrdlock int (pthread_rwlock_t *) | int (pthread_rwlock_t *) throw()
+ fn pthread_rwlock_trywrlock int (pthread_rwlock_t *) | int (pthread_rwlock_t *) throw()
+ fn pthread_rwlock_unlock int (pthread_rwlock_t *) | int (pthread_rwlock_t *) throw()
+ fn pthread_rwlock_wrlock int (pthread_rwlock_t *) | int (pthread_rwlock_t *) throw()
+ fn pthread_rwlockattr_destroy int (pthread_rwlockattr_t *) | int (pthread_rwlockattr_t *) throw()
+ fn pthread_rwlockattr_init int (pthread_rwlockattr_t *) | int (pthread_rwlockattr_t *) throw()
++fn pthread_self pthread_t () | pthread_t () throw()
+ fn pthread_setcancelstate int (int, int *)
+ fn pthread_setcanceltype int (int, int *)
+ fn pthread_setname_np int (const char *) | int (pthread_t, const char *) | int (pthread_t, const char *) throw() | int (pthread_t, const char *, void *)
+ fn pthread_setschedparam int (pthread_t, int, const struct sched_param *) | int (pthread_t, int, const struct sched_param *) throw()
+ fn pthread_setspecific int (pthread_key_t, const void *) | int (pthread_key_t, const void *) throw()
+ fn pthread_sigmask int (int, const sigset_t *, sigset_t *) | int (int, const sigset_t *, sigset_t *) throw()
+ fn pthread_testcancel void ()
+ fn ptsname char *(int) | char *(int) throw()
+ fn ptsname_r int (int, char *, size_t) | int (int, char *, size_t) throw()
+ fn putc int (int, FILE *)
+ fn putc_unlocked int (int, FILE *)
+ fn putchar int (int)
+ fn putchar_unlocked int (int)
+ fn putenv int (char *) | int (char *) throw()
+ fn puts int (const char *)
+ fn putw int (int, FILE *)
+ fn pwrite ssize_t (int, const void *, size_t, off_t)
+ fn pwritev ssize_t (int, const struct iovec *, int, off_t)
+ fn qsort void (void *, size_t, size_t, compar_fn_t) | void (void *, size_t, size_t, int (*)(const void *, const void *))
+ fn quick_exit void (int) | void (int) throw()
++fn raise int (int) | int (int) throw()
+ fn rand int () | int () throw()
+ fn rand_r int (unsigned int *) | int (unsigned int *) throw()
+ fn random long () | long () throw()
++fn read ssize_t (int, void *, size_t)
++fn readdir struct dirent *(DIR *)
+ fn readdir_r int (DIR *, struct dirent *, struct dirent **)
+ fn readlink ssize_t (const char *, char *, size_t) | ssize_t (const char *, char *, size_t) throw()
++fn readlinkat ssize_t (int, const char *, char *, size_t) | ssize_t (int, const char *, char *, size_t) throw()
++fn readv ssize_t (int, const struct iovec *, int)
+ fn realloc void *(void *, size_t) | void *(void *, size_t) throw()
++fn realpath char *(const char *, char *) | char *(const char *, char *) throw()
+ fn recv ssize_t (int, void *, size_t, int)
++fn recvfrom ssize_t (int, void *, size_t, int, struct sockaddr *, socklen_t *)
++fn recvmsg ssize_t (int, struct msghdr *, int)
+ fn remove int (const char *) | int (const char *) throw()
+ fn rename int (const char *, const char *) | int (const char *, const char *) throw()
++fn renameat int (int, const char *, int, const char *) | int (int, const char *, int, const char *) throw()
+ fn rewind void (FILE *)
+ fn rewinddir void (DIR *) | void (DIR *) throw()
+ fn rmdir int (const char *) | int (const char *) throw()
+ fn sbrk void *(int) | void *(intptr_t) | void *(intptr_t) throw()
+ fn scandir int (const char *, struct dirent ***, int (*)(const struct dirent *), int (*)(const struct dirent **, const struct dirent **))
+ fn scanf int (const char *, ...)
+ fn sched_get_priority_max int (int) | int (int) throw()
+ fn sched_get_priority_min int (int) | int (int) throw()
+ fn sched_yield int () | int () throw()
+ fn seed48 unsigned short *(unsigned short *) | unsigned short *(unsigned short *) throw()
+ fn seekdir void (DIR *, long) | void (DIR *, long) throw()
+ fn select int (int, fd_set *, fd_set *, fd_set *, struct timeval *)
+ fn send ssize_t (int, const void *, size_t, int)
++fn sendmsg ssize_t (int, const struct msghdr *, int)
++fn sendto ssize_t (int, const void *, size_t, int, const struct sockaddr *, socklen_t)
+ fn setbuf void (FILE *, char *) | void (FILE *, char *) throw()
+ fn setbuffer void (FILE *, char *, int) | void (FILE *, char *, size_t) | void (FILE *, char *, size_t) throw()
+ fn setdomainname int (const char *, int) | int (const char *, size_t) | int (const char *, size_t) throw()
+ fn setegid int (gid_t) | int (gid_t) throw()
+ fn setenv int (const char *, const char *, int) | int (const char *, const char *, int) throw()
+ fn seteuid int (uid_t) | int (uid_t) throw()
+ fn setgid int (gid_t) | int (gid_t) throw()
+ fn sethostent void (int)
+ fn sethostname int (const char *, int) | int (const char *, size_t) | int (const char *, size_t) throw()
+ fn setitimer int (int, const struct itimerval *, struct itimerval *) | int (itimer_which_t, const struct itimerval *, struct itimerval *) | int (itimer_which_t, const struct itimerval *, struct itimerval *) throw()
+ fn setlinebuf int (FILE *) | void (FILE *) | void (FILE *) throw()
+ fn setnetent void (int)
+ fn setpgid int (pid_t, pid_t) | int (pid_t, pid_t) throw()
+ fn setpgrp int () | int () throw() | int (pid_t, pid_t) | pid_t ()
+ fn setpriority int (int, id_t, int) | int (int, int, int) | int (priority_which_t, id_t, int) | int (priority_which_t, id_t, int) throw()
+ fn setprotoent void (int)
+ fn setregid int (gid_t, gid_t) | int (gid_t, gid_t) throw()
+ fn setreuid int (uid_t, uid_t) | int (uid_t, uid_t) throw()
+ fn setrlimit int (int, const struct rlimit *) | int (rlimit_resource_t, const struct rlimit *) | int (rlimit_resource_t, const struct rlimit *) throw()
+ fn setservent void (int)
+ fn setsid pid_t () | pid_t () throw()
++fn setsockopt int (int, int, int, const void *, socklen_t) | int (int, int, int, const void *, socklen_t) throw()
+ fn setstate char *(char *) | char *(char *) throw() | char *(const char *)
+ fn settimeofday int (const struct timeval *, const struct timezone *) | int (const struct timeval *, const struct timezone *) throw() | int (const struct timeval *, const void *)
+ fn setuid int (uid_t) | int (uid_t) throw()
+ fn setusershell void () | void () throw()
+ fn setvbuf int (FILE *, char *, int, size_t) | int (FILE *, char *, int, size_t) throw()
+ fn shm_open int (const char *, int, ...) | int (const char *, int, mode_t)
+ fn shm_unlink int (const char *)
++fn shutdown int (int, int) | int (int, int) throw()
++fn sigaction int (int, const struct sigaction *, struct sigaction *) | int (int, const struct sigaction *, struct sigaction *) throw()
+ fn sigaddset int (sigset_t *, int) | int (sigset_t *, int) throw()
++fn sigaltstack int (const stack_t *, stack_t *) | int (const stack_t *, stack_t *) throw() | int (const struct sigaltstack *, struct sigaltstack *) throw()
+ fn sigdelset int (sigset_t *, int) | int (sigset_t *, int) throw()
+ fn sigemptyset int (sigset_t *) | int (sigset_t *) throw()
+ fn sigfillset int (sigset_t *) | int (sigset_t *) throw()
+ fn sighold int (int) | int (int) throw()
+ fn sigignore int (int) | int (int) throw()
+ fn siginterrupt int (int, int) | int (int, int) throw()
+ fn sigismember int (const sigset_t *, int) | int (const sigset_t *, int) throw()
+ fn signal sighandler_t (int, sighandler_t) | sighandler_t (int, sighandler_t) throw() | sighandler_t *(int, sighandler_t *) | void (*(int, void (*)(int)))(int)
+ fn sigpause int (int)
+ fn sigpending int (sigset_t *) | int (sigset_t *) throw()
++fn sigprocmask int (int, const sigset_t *, sigset_t *) | int (int, const sigset_t *, sigset_t *) throw()
+ fn sigrelse int (int) | int (int) throw()
+ fn sigset sighandler_t (int, sighandler_t) | sighandler_t (int, sighandler_t) throw() | void (* (int, void (*)(int)))(int) | void (*(int, void (*)(int)))(int)
+ fn sigsuspend int (const sigset_t *)
+ fn sigwait int (const sigset_t *, int *)
+ fn sleep unsigned int (unsigned int)
+ fn snprintf int (char *, size_t, const char *, ...) | int (char *, size_t, const char *, ...) throw()
+ fn sockatmark int (int) | int (int) throw()
++fn socket int (int, int, int) | int (int, int, int) throw()
++fn socketpair int (int, int, int, int *) | int (int, int, int, int *) throw()
+ fn sprintf int (char *, const char *, ...) | int (char *, const char *, ...) throw()
+ fn srand void (unsigned int) | void (unsigned int) throw()
+ fn srand48 void (long) | void (long) throw()
+ fn srandom void (unsigned int) | void (unsigned int) throw()
+ fn sscanf int (const char *, const char *, ...) | int (const char *, const char *, ...) throw()
+ fn stat int (const char *, struct stat *) | int (const char *, struct stat *) throw()
+ fn strftime size_t (char *, size_t, const char *, const struct tm *) | size_t (char *, size_t, const char *, const struct tm *) throw()
+ fn strptime char *(const char *, const char *, struct tm *) | char *(const char *, const char *, struct tm *) throw()
+ fn strtod double (const char *, char **) | double (const char *, char **) throw()
+ fn strtof float (const char *, char **) | float (const char *, char **) throw()
+ fn strtol long (const char *, char **, int) | long (const char *, char **, int) throw()
+ fn strtold long double (const char *, char **) | long double (const char *, char **) throw()
+ fn strtoll long long (const char *, char **, int) | long long (const char *, char **, int) throw()
+ fn strtoul unsigned long (const char *, char **, int) | unsigned long (const char *, char **, int) throw()
+ fn strtoull unsigned long long (const char *, char **, int) | unsigned long long (const char *, char **, int) throw()
+ fn swab void (const void *, void *, ssize_t) | void (const void *, void *, ssize_t) throw()
+ fn symlink int (const char *, const char *) | int (const char *, const char *) throw()
++fn symlinkat int (const char *, int, const char *) | int (const char *, int, const char *) throw()
+ fn sync void () | void () throw()
+ fn syscall int (int, ...) | long (long, ...) | long (long, ...) throw()
++fn sysconf long (int) | long (int) throw()
+ fn system int (const char *)
+ fn tcdrain int (int)
+ fn tcflow int (int, int) | int (int, int) throw()
+ fn tcflush int (int, int) | int (int, int) throw()
+ fn tcgetattr int (int, struct termios *) | int (int, struct termios *) throw()
+ fn tcgetpgrp pid_t (int) | pid_t (int) throw()
+ fn tcgetsid pid_t (int) | pid_t (int) throw()
+ fn tcsendbreak int (int, int) | int (int, int) throw()
+ fn tcsetattr int (int, int, const struct termios *) | int (int, int, const struct termios *) throw()
+ fn tcsetpgrp int (int, pid_t) | int (int, pid_t) throw()
+ fn telldir long (DIR *) | long (DIR *) throw()
+ fn tempnam char *(const char *, const char *) | char *(const char *, const char *) throw()
+ fn time time_t (time_t *) | time_t (time_t *) throw()
+ fn timegm time_t (struct tm *) | time_t (struct tm *) throw() | time_t (struct tm *const)
+ fn timespec_get int (struct timespec *, int) | int (struct timespec *, int) throw()
+ fn tmpfile FILE *()
+ fn tmpnam char *(char *) | char *(char *) throw()
+ fn truncate int (const char *, off_t) | int (const char *, off_t) throw()
+ fn ttyname char *(int) | char *(int) throw()
+ fn ttyname_r int (int, char *, size_t) | int (int, char *, size_t) throw()
+ fn tzset void () | void () throw()
+ fn ualarm unsigned int (unsigned int, unsigned int) | useconds_t (useconds_t, useconds_t) | useconds_t (useconds_t, useconds_t) throw()
++fn umask mode_t (mode_t) | mode_t (mode_t) throw()
++fn uname int (struct utsname *) | int (struct utsname *) throw()
+ fn ungetc int (int, FILE *)
+ fn unlink int (const char *) | int (const char *) throw()
++fn unlinkat int (int, const char *, int) | int (int, const char *, int) throw()
+ fn unlockpt int (int) | int (int) throw()
+ fn unsetenv int (const char *) | int (const char *) throw()
+ fn usleep int (unsigned int) | int (useconds_t)
++fn utimensat int (int, const char *, const struct timespec *, int) | int (int, const char *, const struct timespec *, int) throw()
+ fn utimes int (const char *, const struct timeval *) | int (const char *, const struct timeval *) throw()
+ fn valloc void *(size_t) | void *(size_t) throw()
+ fn vasprintf int (char **, const char *, __gnuc_va_list) | int (char **, const char *, __gnuc_va_list) throw() | int (char **, const char *, __isoc_va_list) | int (char **, const char *, __va_list) | int (char **, const char *, __va_list_tag *) | int (char **, const char *, __va_list_tag *) throw() | int (char **, const char *, va_list)
+ fn vdprintf int (int, const char *, __gnuc_va_list) | int (int, const char *, __isoc_va_list) | int (int, const char *, __va_list) | int (int, const char *, __va_list_tag *) | int (int, const char *, va_list)
+ fn vfork pid_t () | pid_t () throw()
+ fn vfprintf int (FILE *, const char *, __gnuc_va_list) | int (FILE *, const char *, __isoc_va_list) | int (FILE *, const char *, __va_list) | int (FILE *, const char *, __va_list_tag *) | int (FILE *, const char *, va_list)
+ fn vfscanf int (FILE *, const char *, __gnuc_va_list) | int (FILE *, const char *, __isoc_va_list) | int (FILE *, const char *, __va_list) | int (FILE *, const char *, __va_list_tag *) | int (FILE *, const char *, va_list)
+ fn vprintf int (const char *, __gnuc_va_list) | int (const char *, __isoc_va_list) | int (const char *, __va_list) | int (const char *, __va_list_tag *) | int (const char *, va_list)
+ fn vscanf int (const char *, __gnuc_va_list) | int (const char *, __isoc_va_list) | int (const char *, __va_list) | int (const char *, __va_list_tag *) | int (const char *, va_list)
+ fn vsnprintf int (char *, size_t, const char *, __gnuc_va_list) | int (char *, size_t, const char *, __gnuc_va_list) throw() | int (char *, size_t, const char *, __isoc_va_list) | int (char *, size_t, const char *, __va_list) | int (char *, size_t, const char *, __va_list_tag *) | int (char *, size_t, const char *, __va_list_tag *) throw() | int (char *, size_t, const char *, va_list)
+ fn vsprintf int (char *, const char *, __gnuc_va_list) | int (char *, const char *, __gnuc_va_list) throw() | int (char *, const char *, __isoc_va_list) | int (char *, const char *, __va_list) | int (char *, const char *, __va_list_tag *) | int (char *, const char *, __va_list_tag *) throw() | int (char *, const char *, va_list)
+ fn vsscanf int (const char *, const char *, __gnuc_va_list) | int (const char *, const char *, __gnuc_va_list) throw() | int (const char *, const char *, __isoc_va_list) | int (const char *, const char *, __va_list) | int (const char *, const char *, __va_list_tag *) | int (const char *, const char *, __va_list_tag *) throw() | int (const char *, const char *, va_list)
+ fn wait pid_t (int *) | pid_t (void *)
+ fn wait3 pid_t (int *, int, struct rusage *) | pid_t (int *, int, struct rusage *) throw() | pid_t (void *, int, struct rusage *) throw()
+ fn wait4 pid_t (pid_t, int *, int, struct rusage *) | pid_t (pid_t, int *, int, struct rusage *) throw() | pid_t (pid_t, void *, int, struct rusage *) throw()
+ fn waitid int (idtype_t, id_t, siginfo_t *, int) | int (idtype_t, id_t, struct __siginfo *, int)
++fn waitpid pid_t (pid_t, int *, int)
+ fn wcstombs size_t (char *, const wchar_t *, size_t) | size_t (char *, const wchar_t *, size_t) throw()
+ fn wctomb int (char *, wchar_t) | int (char *, wchar_t) throw()
++fn write ssize_t (int, const void *, size_t)
++fn writev ssize_t (int, const struct iovec *, int)
+ macro CMSG_DATA(1)
+ macro CMSG_FIRSTHDR(1)
+ macro CMSG_LEN(1)
+ macro CMSG_NXTHDR(2)
+ macro CMSG_SPACE(1)
+ macro DTTOIF(1)
+ macro FD_CLR(2)
+ macro FD_ISSET(2)
+ macro FD_SET(2)
+ macro FD_ZERO(1)
+ macro IFTODT(1)
+ macro IN6_ARE_ADDR_EQUAL(2)
+ macro IN6_IS_ADDR_LINKLOCAL(1)
+ macro IN6_IS_ADDR_LOOPBACK(1)
+ macro IN6_IS_ADDR_MC_GLOBAL(1)
+ macro IN6_IS_ADDR_MC_LINKLOCAL(1)
+ macro IN6_IS_ADDR_MC_NODELOCAL(1)
+ macro IN6_IS_ADDR_MC_ORGLOCAL(1)
+ macro IN6_IS_ADDR_MC_SITELOCAL(1)
+ macro IN6_IS_ADDR_MULTICAST(1)
+ macro IN6_IS_ADDR_SITELOCAL(1)
+ macro IN6_IS_ADDR_UNSPECIFIED(1)
+ macro IN6_IS_ADDR_V4COMPAT(1)
+ macro IN6_IS_ADDR_V4MAPPED(1)
+ macro INT16_C(1)
+ macro INT32_C(1)
+ macro INT64_C(1)
+ macro INT8_C(1)
+ macro INTMAX_C(1)
+ macro IN_BADCLASS(1)
+ macro IN_CLASSA(1)
+ macro IN_CLASSB(1)
+ macro IN_CLASSC(1)
+ macro IN_CLASSD(1)
+ macro IN_EXPERIMENTAL(1)
+ macro IN_MULTICAST(1)
+ macro SUN_LEN(1)
+ macro S_ISBLK(1)
+ macro S_ISCHR(1)
+ macro S_ISDIR(1)
+ macro S_ISFIFO(1)
+ macro S_ISLNK(1)
+ macro S_ISREG(1)
+ macro S_ISSOCK(1)
+ macro TIMESPEC_TO_TIMEVAL(2)
+ macro TIMEVAL_TO_TIMESPEC(2)
+ macro UINT16_C(1)
+ macro UINT32_C(1)
+ macro UINT64_C(1)
+ macro UINT8_C(1)
+ macro UINTMAX_C(1)
+ macro WCOREDUMP(1)
+ macro WEXITSTATUS(1)
+ macro WIFCONTINUED(1)
+ macro WIFEXITED(1)
+ macro WIFSIGNALED(1)
+ macro WIFSTOPPED(1)
+ macro WSTOPSIG(1)
+ macro WTERMSIG(1)
+ macro _IO(2)
+ macro _IOC(4)
+ macro _IOR(3)
+ macro _IOW(3)
+ macro _IOWR(3)
+ macro offsetof(2)
+ macro pthread_cleanup_pop(1)
+ macro pthread_cleanup_push(2)
+ macro timeradd(3)
+ macro timerclear(1)
+ macro timercmp(3)
+ macro timerisset(1)
+ macro timersub(3)

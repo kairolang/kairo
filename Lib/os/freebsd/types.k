@@ -12,24 +12,24 @@
 /// ------------------------------------------------------------------------ ///
 
 eval if defined!(__FreeBSD__) {
-    ffi "c++" import "../include/kos/freebsd.hh" as c
+    ffi "c++" import "../include/freebsd.hh" as c
 
     /// `cpuset_t`, for cpuset_getaffinity.
     pub type CpuSet = c::cpuset_t
 
     pub inline fn cpu_count(set: unsafe *const CpuSet) unsafe -> i32 {
-        return c::kos::cpu_count(set)
+        return c::os::cpu_count(set)
     }
 
     pub inline fn cpu_zero(set: unsafe *CpuSet) unsafe {
-        c::kos::cpu_zero(set)
+        c::os::cpu_zero(set)
     }
 
     pub inline fn cpu_set(cpu: i32, set: unsafe *CpuSet) unsafe {
-        c::kos::cpu_set(cpu, set)
+        c::os::cpu_set(cpu, set)
     }
 
     pub inline fn cpu_isset(cpu: i32, set: unsafe *const CpuSet) unsafe -> bool {
-        return c::kos::cpu_isset(cpu, set)
+        return c::os::cpu_isset(cpu, set)
     }
 }

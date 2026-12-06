@@ -15,22 +15,21 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
-    ffi "c++" import "../include/kos/posix.hh" as c
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+    ffi "c++" import "../include/posix.hh" as c
 
-    pub import self::consts::*
     import std::ctypes::c_char
-    pub import self::types::*
+    import self::types::*
 
     // --- errno ------------------------------------------------------------
 
     /// errno of the calling thread.
     pub inline fn err() -> i32 {
-        return c::kos::err()
+        return c::os::err()
     }
 
     pub inline fn set_err(e: i32) {
-        c::kos::set_err(e)
+        c::os::set_err(e)
     }
 
     // --- handles ----------------------------------------------------------
@@ -68,12 +67,12 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
                        flags:      i32,
                        fd:         i32,
                        off:        i64) unsafe -> unsafe *void {
-        return c::mmap(addr, len, protection, flags, fd, off)
+        return c::os::mmap(addr, len, protection, flags, fd, off)
     }
 
     /// mmap's failure result, `(void *)-1`.
     pub inline fn map_failed() unsafe -> unsafe *void {
-        return c::kos::map_failed()
+        return c::os::map_failed()
     }
 
     pub inline fn munmap(addr: unsafe *void, len: usize) unsafe -> i32 {
@@ -116,11 +115,11 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     }
 
     pub inline fn pread(fd: i32, buf: unsafe *void, len: usize, off: i64) unsafe -> isize {
-        return c::pread(fd, buf, len, off)
+        return c::os::pread_off(fd, buf, len, off)
     }
 
     pub inline fn pwrite(fd: i32, buf: unsafe *const void, len: usize, off: i64) unsafe -> isize {
-        return c::pwrite(fd, buf, len, off)
+        return c::os::pwrite_off(fd, buf, len, off)
     }
 
     pub inline fn readv(fd: i32, iov: unsafe *const IoVec, count: i32) unsafe -> isize {
@@ -132,7 +131,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     }
 
     pub inline fn lseek(fd: i32, off: i64, whence: i32) -> i64 {
-        return c::lseek(fd, off, whence)
+        return c::os::lseek_off(fd, off, whence)
     }
 
     pub inline fn fsync(fd: i32) -> i32 {
@@ -140,18 +139,18 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     }
 
     pub inline fn ftruncate(fd: i32, len: i64) -> i32 {
-        return c::ftruncate(fd, len)
+        return c::os::ftruncate_off(fd, len)
     }
 
     pub inline fn fstat(fd: i32, st: unsafe *Stat) unsafe -> i32 {
-        return c::fstat(fd, st)
+        return c::os::fstat(fd, st)
     }
 
     pub inline fn fstatat(dirfd: i32,
                           path:  unsafe *const c_char,
                           st:    unsafe *Stat,
                           flags: i32) unsafe -> i32 {
-        return c::fstatat(dirfd, path, st, flags)
+        return c::os::fstatat(dirfd, path, st, flags)
     }
 
     pub inline fn renameat(fromfd: i32,
@@ -268,7 +267,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     }
 
     pub inline fn dirfd(dir: unsafe *Dir) unsafe -> i32 {
-        return c::kos::dir_fd(dir)
+        return c::os::dir_fd(dir)
     }
 
     // --- pipes ------------------------------------------------------------
@@ -282,10 +281,6 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
 
     pub inline fn poll(fds: unsafe *PollFd, count: NfdsT, timeout_ms: i32) unsafe -> i32 {
         return c::poll(fds, count, timeout_ms)
-    }
-
-    pub inline fn kqueue() -> i32 {
-        return c::kqueue()
     }
 
     // --- time -------------------------------------------------------------
@@ -591,37 +586,37 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     }
 
     pub inline fn sigemptyset(set: unsafe *SigSet) unsafe -> i32 {
-        return c::kos::sigset_empty(set)
+        return c::os::sigset_empty(set)
     }
 
     pub inline fn sigfillset(set: unsafe *SigSet) unsafe -> i32 {
-        return c::kos::sigset_fill(set)
+        return c::os::sigset_fill(set)
     }
 
     pub inline fn sigaddset(set: unsafe *SigSet, sig: i32) unsafe -> i32 {
-        return c::kos::sigset_add(set, sig)
+        return c::os::sigset_add(set, sig)
     }
 
     pub inline fn sigdelset(set: unsafe *SigSet, sig: i32) unsafe -> i32 {
-        return c::kos::sigset_del(set, sig)
+        return c::os::sigset_del(set, sig)
     }
 
     /// 1 if `sig` is in `set`, 0 if not.
     pub inline fn sigismember(set: unsafe *const SigSet, sig: i32) unsafe -> i32 {
-        return c::kos::sigset_has(set, sig)
+        return c::os::sigset_has(set, sig)
     }
 
     /// SIG_DFL, SIG_IGN and SIG_ERR: casts of integers to a handler pointer.
     pub inline fn sig_dfl() -> SigHandler {
-        return c::kos::sig_dfl()
+        return c::os::sig_dfl()
     }
 
     pub inline fn sig_ign() -> SigHandler {
-        return c::kos::sig_ign()
+        return c::os::sig_ign()
     }
 
     pub inline fn sig_err() -> SigHandler {
-        return c::kos::sig_err()
+        return c::os::sig_err()
     }
 
     // --- dynamic loading --------------------------------------------------
@@ -645,11 +640,11 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
 
     /// The RTLD_DEFAULT and RTLD_NEXT pseudo-handles for dlsym.
     pub inline fn rtld_default() unsafe -> unsafe *void {
-        return c::kos::rtld_default()
+        return c::os::rtld_default()
     }
 
     pub inline fn rtld_next() unsafe -> unsafe *void {
-        return c::kos::rtld_next()
+        return c::os::rtld_next()
     }
 
     // --- terminals and system information ---------------------------------
@@ -661,7 +656,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     /// ioctl with a pointer argument; `request` is one of the ioctl
     /// constants (TIOCGETA, TIOCGWINSZ, FIONREAD, ...).
     pub inline fn ioctl(fd: i32, request: u64, arg: unsafe *void) unsafe -> i32 {
-        return c::ioctl(fd, request, arg)
+        return c::os::ioctl_ptr(fd, request, arg)
     }
 
     pub inline fn uname(info: unsafe *Utsname) unsafe -> i32 {

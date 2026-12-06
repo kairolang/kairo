@@ -26,12 +26,11 @@
 /// ------------------------------------------------------------------------ ///
 
 eval if defined!(_WIN32) {
-    ffi "c++" import "../include/kos/windows.hh" as c
+    ffi "c++" import "../include/windows.hh" as c
 
-    pub import self::consts::*
     import std::ctypes::c_char
     import std::ctypes::c_wchar
-    pub import self::types::*
+    import self::types::*
 
     // --- errors ------------------------------------------------------------
 
@@ -86,7 +85,7 @@ eval if defined!(_WIN32) {
     /// INVALID_HANDLE_VALUE: what CreateFileW and the other handle-returning
     /// calls give on failure. A pointer made from -1, so no constant holds it.
     pub inline fn invalid_handle_value() -> HANDLE {
-        return c::kos::invalid_handle_value()
+        return c::os::invalid_handle_value()
     }
 
     pub inline fn GetStdHandle(std_handle: DWORD) -> HANDLE {
@@ -517,7 +516,7 @@ eval if defined!(_WIN32) {
 
     /// MAKEWORD(lo, hi): WSAStartup's version, `makeword(2, 2)` for 2.2.
     pub inline fn makeword(lo: BYTE, hi: BYTE) -> WORD {
-        return c::kos::makeword(lo, hi)
+        return c::os::makeword(lo, hi)
     }
 
     pub inline fn WSAStartup(version_requested: WORD, wsa_data: unsafe *WSADATA) unsafe -> i32 {
@@ -712,7 +711,7 @@ eval if defined!(_WIN32) {
                            remote_address_length: DWORD,
                            bytes_received:        unsafe *DWORD,
                            overlapped:            unsafe *OVERLAPPED) unsafe -> BOOL {
-        return c::kos::accept_ex(
+        return c::os::accept_ex(
             fn_ptr,
             listen_socket,
             accept_socket,
@@ -733,7 +732,7 @@ eval if defined!(_WIN32) {
                             send_length: DWORD,
                             bytes_sent:  unsafe *DWORD,
                             overlapped:  unsafe *OVERLAPPED) unsafe -> BOOL {
-        return c::kos::connect_ex(
+        return c::os::connect_ex(
             fn_ptr,
             s,
             name,
@@ -754,7 +753,7 @@ eval if defined!(_WIN32) {
                                        local_length:          unsafe *i32,
                                        remote:                unsafe *unsafe *SOCKADDR,
                                        remote_length:         unsafe *i32) unsafe {
-        c::kos::get_accept_ex_sockaddrs(
+        c::os::get_accept_ex_sockaddrs(
             fn_ptr,
             output,
             receive_length,
@@ -900,7 +899,7 @@ eval if defined!(_WIN32) {
                                context:           unsafe *THREAD_START,
                                creation_flags:    DWORD,
                                thread_id:         unsafe *DWORD) unsafe -> HANDLE {
-        return c::kos::create_thread(
+        return c::os::create_thread(
             thread_attributes,
             stack_size,
             context,
@@ -943,7 +942,7 @@ eval if defined!(_WIN32) {
     /// knows its type: a raw address carries no calling convention.
     pub inline fn GetProcAddress(hmodule:   HMODULE,
                                  proc_name: unsafe *const c_char) unsafe -> unsafe *void {
-        return c::kos::get_proc_address(hmodule, proc_name)
+        return c::os::get_proc_address(hmodule, proc_name)
     }
 
     pub inline fn FreeLibrary(lib_module: HMODULE) -> BOOL {
@@ -1011,7 +1010,7 @@ eval if defined!(_WIN32) {
     /// handler is passed to the OS as is (add: ignore CTRL+C).
     pub inline fn SetConsoleCtrlHandler(handler_routine: PHANDLER_ROUTINE,
                                         add:             BOOL) unsafe -> BOOL {
-        return c::kos::set_console_ctrl_handler(handler_routine, add)
+        return c::os::set_console_ctrl_handler(handler_routine, add)
     }
 
     pub inline fn GenerateConsoleCtrlEvent(ctrl_event: DWORD, process_group_id: DWORD) -> BOOL {
@@ -1023,13 +1022,13 @@ eval if defined!(_WIN32) {
     /// RemoveVectoredExceptionHandler, after which an add may register again.
     pub inline fn AddVectoredExceptionHandler(first:   ULONG,
                                               handler: PVECTORED_EXCEPTION_HANDLER) unsafe -> unsafe *void {
-        return c::kos::add_vectored_exception_handler(first, handler)
+        return c::os::add_vectored_exception_handler(first, handler)
     }
 
     /// Takes only the handle the live AddVectoredExceptionHandler returned;
     /// any other returns 0.
     pub inline fn RemoveVectoredExceptionHandler(handle: unsafe *void) unsafe -> ULONG {
-        return c::kos::remove_vectored_exception_handler(handle)
+        return c::os::remove_vectored_exception_handler(handle)
     }
 
     pub inline fn RaiseException(exception_code:      DWORD,

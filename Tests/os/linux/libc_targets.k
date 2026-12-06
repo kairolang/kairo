@@ -24,10 +24,12 @@
 // RUN: %if sysroot-mips64-linux-musl %{ %kairo --type-check-only --target=mips64-linux-musl %s %}
 // RUN: %if sysroot-mips64el-linux-musl %{ %kairo --type-check-only --target=mips64el-linux-musl %s %}
 
-import os::*
-import os::*
+eval if defined!(__linux__) {
+    import os::linux::elf_misc as linux_elf_misc
+    import os::linux::libc as linux_libc
+}
 fn main() -> i32 {
-    if linux::getauxval(linux::AT_PAGESZ) < 4096 {
+    if linux_libc::getauxval(linux_elf_misc::AT_PAGESZ) < 4096 {
         return 1
     }
 

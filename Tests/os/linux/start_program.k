@@ -1,4 +1,4 @@
-// A program with no C runtime and no C library: kos/start.hh is its entry
+// A program with no C runtime and no C library: start.hh is its entry
 // and the raw syscall primitive is its only way to the kernel. It checks
 // that argv ends in a null at argv[argc] and that exactly one environment
 // string follows it, writes "start <argc> <last argument> <environment>"
@@ -7,10 +7,10 @@
 // Each byte goes out by itself: an array initializer may become a memcpy
 // call, and no memcpy is linked.
 
-ffi "c++" import "kos/start.hh" as c
+ffi "c++" import "start.hh" as c
 
 fn put(s: unsafe *const void, n: usize) -> bool {
-    return unsafe c::kos::sys3(__NR_write!, 1, c::kos::zext(s as usize), c::kos::zext(n)) == n as c::kos::sarg
+    return unsafe c::os::sys3(__NR_write!, 1, c::os::zext(s as usize), c::os::zext(n)) == n as c::os::sarg
 }
 
 fn put_byte(b: u8) -> bool {
@@ -29,9 +29,9 @@ fn cstr_len(s: unsafe *const void) -> usize {
 }
 
 fn main() -> i32 {
-    var        argc   = c::kos::start_argc
-    var unsafe **argv = c::kos::start_argv
-    var unsafe **envp = c::kos::start_envp
+    var        argc   = c::os::start_argc
+    var unsafe **argv = c::os::start_argv
+    var unsafe **envp = c::os::start_envp
     if argc < 1 || unsafe argv[0] == &null {
         return 11
     }

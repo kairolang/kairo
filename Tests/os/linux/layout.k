@@ -1,4 +1,4 @@
-// kos/linux.hh, the C++ side of os::linux, compiles for every Linux
+// linux.hh, the C++ side of os::linux, compiles for every Linux
 // target: its syscall primitive exists for the arch, and every static_assert
 // pinning a kernel struct (kernel_sigset, kernel_sigaction, kernel_termios,
 // statx, linux_dirent64, epoll_event, the socket addresses) holds against
@@ -7,7 +7,7 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: kcc
 // RUN: rm -rf %t && mkdir -p %t
-// RUN: echo '#include "kos/linux.hh"' > %t/layout.cpp
+// RUN: echo '#include "linux.hh"' > %t/layout.cpp
 // RUN: %if sysroot-x86_64-linux-gnu %{ %kcc --target=x86_64-linux-gnu -std=c++20 -fsyntax-only -Werror -I %S/../../../Lib/os/include %t/layout.cpp %}
 // RUN: %if sysroot-x86_64-linux-musl %{ %kcc --target=x86_64-linux-musl -std=c++20 -fsyntax-only -Werror -I %S/../../../Lib/os/include %t/layout.cpp %}
 // RUN: %if sysroot-i686-linux-gnu %{ %kcc --target=i686-linux-gnu -std=c++20 -fsyntax-only -Werror -I %S/../../../Lib/os/include %t/layout.cpp %}

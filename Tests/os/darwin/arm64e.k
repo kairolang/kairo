@@ -9,12 +9,8 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: kcc, sysroot-arm64e-macosx
 // RUN: rm -rf %t && mkdir -p %t
-// RUN: echo '#include "kos/darwin.hh"' | %kcc --target=arm64e-apple-macosx -x c++ -std=c++20 -fsyntax-only -I %S/../../../Lib/os/include -
-// RUN: python3 %S/../../../Scripts/os_consts.py oracle %S/../../../Lib/os/posix/consts.k -o %t/posix.cpp
-// RUN: %kairo %S/../../../Lib/os/posix/consts.k --type-check-only --target arm64e-apple-macosx --emit-headers %t/h
-// RUN: %kcc --target=arm64e-apple-macosx -std=c++20 -fsyntax-only -I %t/h -I %S/../../../Lib/os/include %t/posix.cpp
-// RUN: python3 %S/../../../Scripts/os_consts.py oracle %S/../../../Lib/os/darwin/consts.k -o %t/darwin.cpp
-// RUN: %kairo %S/../../../Lib/os/darwin/consts.k --type-check-only --target arm64e-apple-macosx --emit-headers %t/h
-// RUN: %kcc --target=arm64e-apple-macosx -std=c++20 -fsyntax-only -I %t/h -I %S/../../../Lib/os/include %t/darwin.cpp
+// RUN: echo '#include "darwin.hh"' | %kcc --target=arm64e-apple-macosx -x c++ -std=c++20 -fsyntax-only -I %S/../../../Lib/os/include -
+// RUN: python3 %S/../../../Scripts/os_gen.py oracle --family posix --target arm64e-apple-macosx --tmp %t --kairo %kairo_bin
+// RUN: python3 %S/../../../Scripts/os_gen.py oracle --family darwin --target arm64e-apple-macosx --tmp %t --kairo %kairo_bin
 // RUN: %kairo %S/../../../Tests/os/posix/smoke.k --target arm64e-apple-macosx -c -o %t/posix.o
 // RUN: %kairo %S/smoke.k --target arm64e-apple-macosx -c -o %t/darwin.o

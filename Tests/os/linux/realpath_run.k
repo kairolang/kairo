@@ -1,4 +1,4 @@
-// os::linux::realpath on the host: a path through "." and ".." comes
+// os::posix::realpath on the host: a path through "." and ".." comes
 // back canonical, a symlink is resolved to its target, and a missing path
 // fails with null and errno ENOENT.
 
@@ -7,7 +7,10 @@
 // RUN: %t/run %t
 
 import std::ctypes::c_char
-import os::*
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+    import os::posix::errno as posix_errno
+    import os::posix::libc as posix_libc
+}
 fn same(a: unsafe *const c_char, b: unsafe *const c_char) -> bool {
     var i: usize = 0
     while true {
@@ -34,12 +37,12 @@ fn main(argc: i32, argv: unsafe *unsafe *c_char) -> i32 {
     want.push_str("/dir")
     var via = root.copy()
     via.push_str("/dir/./../dir")
-    if linux::realpath(via.c_str(), unsafe &buf[0]) == &null {
+    if posix_libc::realpath(via.c_str(), unsafe &buf[0]) == &null {
         return 2
     }
 
     var canon: [c_char; 4096]
-    if linux::realpath(want.c_str(), unsafe &canon[0]) == &null {
+    if posix_libc::realpath(want.c_str(), unsafe &canon[0]) == &null {
         return 3
     }
 
@@ -49,7 +52,7 @@ fn main(argc: i32, argv: unsafe *unsafe *c_char) -> i32 {
 
     var link = root.copy()
     link.push_str("/link")
-    if linux::realpath(link.c_str(), unsafe &buf[0]) == &null {
+    if posix_libc::realpath(link.c_str(), unsafe &buf[0]) == &null {
         return 5
     }
 
@@ -59,11 +62,11 @@ fn main(argc: i32, argv: unsafe *unsafe *c_char) -> i32 {
 
     var missing = root.copy()
     missing.push_str("/no-such-file")
-    if linux::realpath(missing.c_str(), unsafe &buf[0]) != &null {
+    if posix_libc::realpath(missing.c_str(), unsafe &buf[0]) != &null {
         return 7
     }
 
-    if linux::err() != linux::ENOENT {
+    if posix_libc::err() != posix_errno::ENOENT {
         return 8
     }
 

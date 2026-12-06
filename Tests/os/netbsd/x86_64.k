@@ -7,12 +7,8 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: kcc, sysroot-x86_64-netbsd
 // RUN: rm -rf %t && mkdir -p %t
-// RUN: echo '#include "kos/netbsd.hh"' | %kcc --target=x86_64-unknown-netbsd -x c++ -std=c++20 -fsyntax-only -I %S/../../../Lib/os/include -
-// RUN: python3 %S/../../../Scripts/os_consts.py oracle %S/../../../Lib/os/posix/consts.k -o %t/posix.cpp
-// RUN: %kairo %S/../../../Lib/os/posix/consts.k --type-check-only --target x86_64-unknown-netbsd --emit-headers %t/h
-// RUN: %kcc --target=x86_64-unknown-netbsd -std=c++20 -fsyntax-only -I %t/h -I %S/../../../Lib/os/include %t/posix.cpp
-// RUN: python3 %S/../../../Scripts/os_consts.py oracle %S/../../../Lib/os/netbsd/consts.k -o %t/netbsd.cpp
-// RUN: %kairo %S/../../../Lib/os/netbsd/consts.k --type-check-only --target x86_64-unknown-netbsd --emit-headers %t/h
-// RUN: %kcc --target=x86_64-unknown-netbsd -std=c++20 -fsyntax-only -I %t/h -I %S/../../../Lib/os/include %t/netbsd.cpp
+// RUN: echo '#include "netbsd.hh"' | %kcc --target=x86_64-unknown-netbsd -x c++ -std=c++20 -fsyntax-only -I %S/../../../Lib/os/include -
+// RUN: python3 %S/../../../Scripts/os_gen.py oracle --family posix --target x86_64-unknown-netbsd --tmp %t --kairo %kairo_bin
+// RUN: python3 %S/../../../Scripts/os_gen.py oracle --family netbsd --target x86_64-unknown-netbsd --tmp %t --kairo %kairo_bin
 // RUN: %kairo %S/../../../Tests/os/posix/smoke.k --target x86_64-unknown-netbsd -o %t/posix.exe
 // RUN: %kairo %S/smoke.k --target x86_64-unknown-netbsd -o %t/netbsd.exe
