@@ -171,9 +171,11 @@ In an unchecked generic body ([Generics.md](Generics.md#body-regimes)) Sema does
 
 A generator has a panic set like any function: declared, or inferred from its body. A call of a generator returns the generator and never an error. The error surfaces where the generator is resumed.
 
-The site is the ranged `for` that makes the generator and drives it: a loop over a record whose `op in` may panic, or a loop whose iterable is a call of a generator function that may panic. Each step of the loop is a call that may panic with the set of the generator. What leaves a step leaves the loop as a panic of the body the loop is in, under the rules of [Where nothing may leave](#where-nothing-may-leave) and [`try` and arms](#try-and-arms).
+A generator whose set is declared returns a handle that carries it: a call of `fn f() panic(A, B) -> yield T` has the type `PanicYield<T, A, B>`, with the set in the canonical order of a panic result's. The handle is held in a variable or a field, passed as an argument and returned like any value. It is move-only, and dropping it destroys the generator. A call makes the handle and cannot panic; `try` around it catches nothing. A generator whose set is inferred (a bare `panic`) has no handle that carries it: its call is made in the header of a `for` loop and nowhere else.
 
-A `panic` in a generator, or an error that leaves a call in its body, ends the generator. The step that was running yields no value: the loop binds nothing and its body does not run again. The generator is destroyed when control leaves the loop, as it is when the loop ends or breaks, so its locals are destroyed and its `finally` bodies run exactly once. A generator that panicked is never resumed.
+A step of a generator is a call that may panic with the set of the generator. The steps are the turns of a ranged `for` that drives it, and a call of `next()` on a handle, which returns the next value as `T?` and may panic with the set of the handle. The loop drives a generator it makes (a record whose `op in` may panic, or a call of a generator function), or a handle it is given (a variable, a field, a call of a function that returns one). What leaves a step leaves the loop, or the call of `next()`, as a panic of the body it is in, under the rules of [Where nothing may leave](#where-nothing-may-leave) and [`try` and arms](#try-and-arms).
+
+A `panic` in a generator, or an error that leaves a call in its body, ends the generator. The step that was running yields no value: the loop binds nothing and its body does not run again, and `next()` returns no value. A generator that panicked is never resumed: a later `next()` returns null and no error. The generator is destroyed when its handle is, or when control leaves the loop that made it, as it is when the loop ends or breaks, so its locals are destroyed and its `finally` bodies run exactly once.
 
 A generator that cannot panic is unchanged by these rules.
 
@@ -181,7 +183,7 @@ SC116E marks the forms that are not supported:
 
 | Form | Reason |
 |---|---|
-| a call of a generator that may panic anywhere but the header of a `for` (held in a variable, passed as an argument, wrapped in a `try` expression) | only a loop tests a step |
+| a call of a generator whose set is inferred, anywhere but the header of a `for` | an inferred set has no handle type that carries it |
 | a generator that may panic, used as a `fn` value | a `fn` type has no such generator |
 | a `panic` generator that is an interface requirement or a `virtual` method | every implementation would have to give its error the same way |
 | a generator whose panic set names a generic parameter | the error type differs per instance |

@@ -92,6 +92,22 @@ __attribute__((noreturn)) static void kairo_rt_crash_die_(void) {
     __builtin_trap();
 }
 
+#if defined(KAIRO_RT_CRASH_WIN_)
+/* std::terminate (an uncaught C++ exception, a throw through a noexcept
+ * frame) writes its message and calls abort(). UCRT's abort() raises SIGABRT
+ * before anything else and would then end with 3, or 127 on some hosts, so a
+ * C++ abort gets the crash path's 134 here, the message already written.
+ * Every Kairo link compiles this file, so every program installs it. */
+static void kairo_rt_crash_on_abort_(int sig) {
+    (void)sig;
+    kairo_rt_crash_die_();
+}
+
+__attribute__((constructor)) static void kairo_rt_crash_install_(void) {
+    (void)signal(SIGABRT, kairo_rt_crash_on_abort_);
+}
+#endif
+
 /* The re-entry guard and the one write, shared by every entry below. */
 static void kairo_rt_crash_say_(const unsigned char *msg, size_t len) {
     if (__atomic_exchange_n(&kairo_rt_crashing_, 1, __ATOMIC_SEQ_CST) != 0) {
