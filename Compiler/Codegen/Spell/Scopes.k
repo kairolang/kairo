@@ -124,6 +124,10 @@ extend Speller {
             return LowerTargets::rebound_local(nm, gv->rebind)
         }
 
+        if f != &null && DeclFacts::decl_unsafe_named_apart(f) {
+            return LowerTargets::unsafe_overload(nm)
+        }
+
         // A member specialization is named apart from every other member of
         // its scope struct, from the position of its own name: the same in
         // every TU, and unique in its file.

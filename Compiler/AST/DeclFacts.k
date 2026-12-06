@@ -1813,6 +1813,112 @@ pub fn decl_is_ctor_of(f:        *Declarations::FunctionDecl?,
     return _ctor_named(f, decl_name_tok(owner), decl_ctx(owner), fallback)
 }
 
+/// `f` is an unsafe Kairo function the backend names apart
+/// (LowerTargets::unsafe_overload). The backend ranks a call by its
+/// parameters alone, so an unsafe function sharing a name with a safe one
+/// it could rank against would take calls Sema bound across the unsafe
+/// axis. Named apart: an unsafe function with a safe namesake
+/// (decl_safe_namesake_of), and every unsafe virtual, so a base and its
+/// overrides (unsafe on both sides, EffectPropagation::overridden_at)
+/// agree whatever their classes hold. A ctor and an operator keep the one
+/// name C++ gives them, and an `ffi` export the name it exports: a safe
+/// namesake beside one of those is RedeclMerge's error.
+pub fn decl_unsafe_named_apart(f: *Declarations::FunctionDecl?) -> bool {
+    if f == &null || f->has_ffi_linkage() || !_may_name_apart(f) {
+        return false
+    }
+
+    if f->abi == Declarations::AbiKind::Virtual
+        || f->abi == Declarations::AbiKind::Override
+        || f->overrides_virtual {
+        return true
+    }
+
+    return decl_safe_namesake_of(f) != &null
+}
+
+/// An unsafe Kairo function that is not a ctor or an operator.
+priv fn _may_name_apart(f: *Declarations::FunctionDecl) -> bool {
+    return f->is_unsafe() && !f->is_operator && !decl_is_imported(f) && !decl_is_ctor(f)
+}
+
+/// The first safe function, not an operator, spelled as the unsafe `f`
+/// is, in `f`'s scope or, for a method, in a base of its class (C++ would
+/// let `f` override or hide it); null when there is none.
+pub fn decl_safe_namesake_of(f: *Declarations::FunctionDecl?) -> *Declarations::FunctionDecl? {
+    if f == &null || !_may_name_apart(f) {
+        return &null
+    }
+
+    var *dc? = f->semantic_dc
+    if dc == &null {
+        return &null
+    }
+
+    for var i: usize = 0; i < dc->dc_decls.size(); ++i {
+        var *g? = _safe_namesake(f, *dc->dc_decls.get(i))
+        if g != &null {
+            return g
+        }
+    }
+
+    if !dc->is_type_scope() {
+        return &null
+    }
+
+    // the record's own methods (a type scope's dc_decls need not hold
+    // them), then its bases', breadth first; a cycle is RedeclMerge's
+    // error, the cap only keeps this from looping on one
+    var todo: [*Decl]
+    if dc->dc_owner != &null {
+        todo.push(unwrap!(dc->dc_owner))
+    }
+
+    for var k: usize = 0; k < todo.size() && k < 256; ++k {
+        var ms = decl_methods(todo[k])
+        for var j: usize = 0; j < ms.size(); ++j {
+            var *g? = _safe_namesake(f, ms[j])
+            if g != &null {
+                return g
+            }
+        }
+
+        var bases = decl_bases(todo[k])
+        for var i: usize = 0; i < bases.size(); ++i {
+            var *e = bases.get(i)
+            if e == &null || e->base == &null || e->base->canonical == &null {
+                continue
+            }
+
+            var *rt? = dyn_cast_if_present<RecordType>(
+                canon_unqual(e->base->canonical),
+            )
+
+            if rt != &null && rt->decl != &null {
+                todo.push(unwrap!(rt->decl))
+            }
+        }
+    }
+
+    return &null
+}
+
+/// `d` as a safe function, not an operator, spelled as `f` is; else null.
+priv fn _safe_namesake(f: *Declarations::FunctionDecl, d: *Decl?) -> *Declarations::FunctionDecl? {
+    var *g? = dyn_cast_if_present<Declarations::FunctionDecl>(d)
+    if g == &null || g == f || g->is_unsafe() || g->is_operator {
+        return &null
+    }
+
+    var *fc? = decl_ctx(f)
+    var *gc? = decl_ctx(g)
+    if fc == &null || gc == &null || fc->get_spelling(f->name) != gc->get_spelling(g->name) {
+        return &null
+    }
+
+    return g
+}
+
 /// `f` is written as a constructor: decl_is_ctor, or a method of an
 /// extension named after the type the extension names (`extend S { fn
 /// S(self) }`, which is SC376E). Read off the written target, so it holds

@@ -26,6 +26,7 @@ import AST::DeclFacts::{
     decl_generic_params,
     decl_is_imported,
     decl_named_by_header,
+    decl_unsafe_named_apart,
 }
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::LowerTargets
@@ -1010,11 +1011,13 @@ extend EmitIR {
     /// `s.#type` is the C++ field `type`, the `#` only lets Kairo source
     /// write a keyword there, and the use token's own spelling (`__x23type`,
     /// Speller::ident_safe) names no member. A Kairo member keeps the
-    /// spelling its declaration and every use share.
+    /// spelling its declaration and every use share, unless its declaration
+    /// is named apart (an unsafe overload, DeclFacts::decl_unsafe_named_apart).
     prot fn _member_name(self, st: *ChainExpr::Step) {
         var t   = unwrap!(st->name)->name
         var *d? = st->resolved_decl
-        if decl_named_by_header(d) {
+        if decl_named_by_header(d)
+            || decl_unsafe_named_apart(dyn_cast_if_present<FunctionDecl>(d)) {
             var nm = self._spell.leaf(d)
             if nm != "<?>" {
                 self._cg->out()->create_ident(t.range, nm)

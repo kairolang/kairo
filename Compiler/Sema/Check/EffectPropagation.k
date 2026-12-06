@@ -1044,6 +1044,13 @@ pub fn overridden_at(tu:       *TypeUtil,
                 continue
             }
 
+            // `unsafe` is an overload axis (unsafe.mdx): an unsafe method
+            // never overrides a safe virtual nor a safe one an unsafe, as
+            // `const self` above
+            if !loose && m->is_unsafe() != b->is_unsafe() {
+                continue
+            }
+
             var same = true
             for var p: usize = 0; !loose && p < m->params.size(); ++p {
                 var *x = m->params[p]

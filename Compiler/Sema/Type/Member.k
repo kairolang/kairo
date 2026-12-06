@@ -356,7 +356,10 @@ pub class <T: type> MemberTyping {
             self.dyn()->note_module_expr(unwrap!(n->base))
             cur_kind = ChainKind::Module
         } else {
+            var outer_recv: *Expr? = self.dyn()->ovl.chain_receiver
+            self.dyn()->ovl.chain_receiver = n->base
             var bt: *Type? = self.dyn()->type_of(n->base, &null)
+            self.dyn()->ovl.chain_receiver = outer_recv
             if unwrap!(n->base)->is_poisoned() {
                 self.dyn()->poison_only(n)
                 return &null
@@ -1941,7 +1944,10 @@ pub class <T: type> MemberTyping {
             ri->as_index = true
         }
 
+        var outer_recv: *Expr? = self.dyn()->ovl.chain_receiver
+        self.dyn()->ovl.chain_receiver = n->base
         var bt: *Type? = self.dyn()->type_of(n->base, &null)
+        self.dyn()->ovl.chain_receiver = outer_recv
         // An unknown base (`self.dyn()->xs[i]`, a field of a duck parameter)
         // still has an index to type: left alone, a call inside it
         // (`xs[xs.size() - 1]`) reaches codegen untyped and ICEs "unbound

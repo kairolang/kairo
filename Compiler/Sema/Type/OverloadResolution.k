@@ -796,6 +796,10 @@ pub class OverloadResolution {
     /// this node is prefixed: it ranks on the unsafe axis (_unsafe_axis).
     /// Calls inside it (arguments, a chain's receiver) are not.
     pub var unsafe_target: *Expr? = null
+    /// The receiver of the chain or subscript being typed (`a.f()` of
+    /// `a.f().g()`): a call that is it takes the prefix inside parentheses,
+    /// `(unsafe a.f()).g()`, since `unsafe a.f().g()` prefixes `g`.
+    pub var chain_receiver: *Expr? = null
     /// Open `unsafe { }` blocks and `unsafe e` operands around the
     /// expression being typed; a function body starts at 0.
     pub var unsafe_depth: u32 = 0
@@ -1438,9 +1442,7 @@ pub class OverloadResolution {
             )
 
             b.first(at)
-            if self.call_expr != &null {
-                b.insert(at.start, "unsafe ", "prefix the call with 'unsafe'")
-            }
+            self._prefix_fixit(&b, at, "prefix the call with 'unsafe'")
 
             for var i: usize = 0; i < cs->size(); ++i {
                 var *c = &(*cs)[i]
@@ -1474,9 +1476,7 @@ pub class OverloadResolution {
             )
 
             w.first(at)
-            if self.call_expr != &null {
-                w.insert(at.start, "unsafe ", "select the unsafe overload")
-            }
+            self._prefix_fixit(&w, at, "select the unsafe overload")
 
             w.note(
                 DiagCode(DiagID::SC001N),
@@ -1488,6 +1488,23 @@ pub class OverloadResolution {
         }
 
         return false
+    }
+
+    /// The edit that prefixes the call at `at` with `unsafe`: in front of
+    /// it, or around it when it is a chain's receiver (chain_receiver). None
+    /// for an operator or an implicit call, which have no call to prefix.
+    priv fn _prefix_fixit(self, b: *DiagBuilder, at: SourceRange, const msg: string) {
+        if self.call_expr == &null {
+            return
+        }
+
+        if self.call_expr == self.chain_receiver {
+            b->insert(at.start, "(unsafe ", msg)
+            b->insert(at.end, ")", "close the parentheses")
+            return
+        }
+
+        b->insert(at.start, "unsafe ", msg)
     }
 
     /// A generic candidate whose `requires` clause is known false for its
@@ -2551,6 +2568,11 @@ pub class OverloadResolution {
         }
 
         if unwrap!(fx)->is_method() != unwrap!(fy)->is_method() {
+            return false
+        }
+
+        // two sides of the unsafe axis are two entities: neither hides
+        if unwrap!(fx)->is_unsafe() != unwrap!(fy)->is_unsafe() {
             return false
         }
 

@@ -102,6 +102,12 @@
 ///                            `op in (self)` or `op in (const self)` by
 ///                            the iterable's const.
 ///
+///     `unsafe` is INCLUDED: it is an overload axis of its own
+///     (unsafe.mdx), so `fn f(x: i32)` beside `fn f(x: i32) unsafe` is two
+///     entities, and `unsafe f(x)` at the call picks the second (X). The
+///     backend names the unsafe one apart (DeclFacts::
+///     decl_unsafe_named_apart).
+///
 ///     Fixity is INCLUDED: `op l++` and `op r++` share a name cell
 ///     (OperatorFacts::key) and X picks between them by is_postfix, so the
 ///     pair is two entities, not one declared twice.
@@ -127,7 +133,7 @@
 ///   \par What one entity must AGREE on
 ///     Return type, default arguments (specified once per parameter across
 ///     the whole chain), ABI / FFI linkage, and the semantic modifiers
-///     (const, unsafe, async, eval, panic, noreturn). A disagreement is an
+///     (const, async, eval, panic, noreturn). A disagreement is an
 ///     error at the later declaration; the chain still links, so a use site
 ///     resolves to the canonical instead of cascading.
 ///
@@ -209,8 +215,10 @@ import AST::DeclFacts::{
     decl_methods,
     decl_name_tok,
     decl_requires_clause,
+    decl_safe_namesake_of,
     decl_set_instantiated_from,
     decl_unbounded,
+    decl_unsafe_named_apart,
     for_each_unwrapped_decl,
 }
 import AST::Kind::DeclKind::DeclKind
@@ -496,6 +504,43 @@ pub class RedeclMerge {
         }
 
         self._stamp_where_groups(group)
+        self._check_unsafe_exports(name, group)
+    }
+
+    /// An `ffi` export keeps the name it exports, so an unsafe one cannot
+    /// be named apart from a safe namesake (DeclFacts::
+    /// decl_unsafe_named_apart), and C++ would rank a call between the two
+    /// by parameters alone, across the unsafe axis Sema chose on.
+    priv fn _check_unsafe_exports(self,
+                                  const name:  string,
+                                  const group: [*Declarations::FunctionDecl]) {
+        for var i: usize = 0; i < group.size(); ++i {
+            var *f = (group)[i]
+            if !f->is_unsafe() || !f->has_ffi_linkage() || f->is_poisoned() || self._foreign(f) {
+                continue
+            }
+
+            var *g? = decl_safe_namesake_of(f)
+            if g == &null {
+                continue
+            }
+
+            var b = self.sc->diag->report(
+                DiagID::R001E,
+                f->range.start,
+                f"'{name}' is an unsafe 'ffi' export beside a safe function of its name: C++ callers could not tell the two apart",
+            )
+
+            b.first(f->range)
+            b.note(
+                DiagCode(DiagID::R001N),
+                unwrap!(g)->range.start,
+                "the safe function is declared here",
+            )->child_first(unwrap!(g)->range)
+
+            b.emit()
+            f->poison()
+        }
     }
 
     /// # R(a) across extension blocks
@@ -2405,6 +2450,11 @@ pub class RedeclMerge {
             return false
         }
 
+        // `unsafe` is part of identity (see header)
+        if a->is_unsafe() != b->is_unsafe() {
+            return false
+        }
+
         var fa = self._foreign(a)
         var fb = self._foreign(b)
         // Const-ness participates in signature identity for FOREIGN decls
@@ -2862,6 +2912,14 @@ pub class RedeclMerge {
             return
         }
 
+        // the two sides of the unsafe axis: two C++ names when the unsafe
+        // one is named apart; a ctor, an operator or an ffi export is not,
+        // and its pair collides like any other
+        if a->is_unsafe() != b->is_unsafe()
+            && (decl_unsafe_named_apart(a) || decl_unsafe_named_apart(b)) {
+            return
+        }
+
         if a->generic_params.size() != b->generic_params.size() {
             return
         }
@@ -3201,8 +3259,6 @@ pub class RedeclMerge {
         var what = ""
         if !self._foreign(prev) && !self._foreign(cur) && prev->is_const() != cur->is_const() {
             what = "const"
-        } else if prev->is_unsafe() != cur->is_unsafe() {
-            what = "unsafe"
         } else if prev->is_async() != cur->is_async() {
             what = "async"
         } else if prev->is_eval() != cur->is_eval() {

@@ -3551,6 +3551,15 @@ pub class LowerTargets {
         return f"__kairo_rebind{n}_" + name
     }
 
+    /// `__kairo_unsafe_<name>`: an unsafe function the backend must not
+    /// rank against the safe ones of its name (DeclFacts::
+    /// decl_unsafe_named_apart, writer: Speller::leaf). The backend ranks
+    /// a call by parameters alone; Sema already chose across the unsafe
+    /// axis, so the two sides never share a backend name.
+    pub static fn unsafe_overload(const name: string) -> string {
+        return "__kairo_unsafe_" + name
+    }
+
     /// # Source spellings (readers: Codegen/Debug/NameMap.k, Optimize/DebugHide.k)
 
     /// The digits at `at` in `s` as a number, `at` left after them. False
@@ -3588,11 +3597,16 @@ pub class LowerTargets {
         return LowerTargets::source_name(name)
     }
 
-    /// The name the source gave a declaration that local_decl, member_spec
-    /// or rebound_local spelled `name`, or "" when none of them did. Each
-    /// candidate is checked by spelling it again, so this follows the three
-    /// builders above.
+    /// The name the source gave a declaration that unsafe_overload,
+    /// local_decl, member_spec or rebound_local spelled `name`, or "" when
+    /// none of them did. Each positional candidate is checked by spelling
+    /// it again, so this follows the builders above.
     pub static fn source_name(const name: string) -> string {
+        var uo = LowerTargets::unsafe_overload("")
+        if name.starts_with(uo) && name.size() > uo.size() {
+            return name.subslice(uo.size(), name.size() - uo.size())
+        }
+
         var probe = LowerTargets::rebound_local("", 0)
         var stem  = probe.subslice(0, probe.size() - 2)
         if name.starts_with(stem) {
