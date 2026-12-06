@@ -8,7 +8,7 @@ Kairo is a production-grade compiler and toolchain. Contributions are expected t
 
 ## Before You Start
 
-- Read this document fully
+- Read this document fully, and `AI_POLICY.md` if you use AI tools
 - Ensure your contribution aligns with the project's architecture
 - For large changes, open an issue first
 
@@ -142,30 +142,25 @@ Messy PRs will be rejected.
 
 ---
 
-## Licensing (Required)
+## Licensing
 
-By contributing, you agree that:
+There is no agreement to sign and no sign-off: opening a pull request is enough. A contribution is licensed under the license of the files it changes, which is the license the project distributes it under:
 
-- Code and other material: **Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception**
-- Documentation under `Compiler/Spec/`: **CC BY 4.0**
+- Code and other material: **Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception** (`LICENSE`)
+- Documentation under `Compiler/Spec/` and in the `kairo-docs` repository: **CC BY 4.0**
+- Third-party material in a directory with its own `LICENSE` file: that license
 
-See `CLA.md` for full terms.
+By submitting a contribution, you confirm that you have the right to license it under these terms. You keep the copyright in your contribution.
 
----
+The runtime exception applies to every file licensed with it, wherever the file sits in the tree, in its current version or any later one (section 4 of the exception). A new source file starts with the SPDX identifier of its license, as the existing files do.
 
-## Contributor License Agreement (CLA)
-
-All contributors must agree to the Kairo CLA.
-
-By submitting a contribution, you confirm that you have read and agreed to the terms in `CLA.md`. The CLA bot will ask you to accept on your first pull request.
-
-Forks must not use the Kairo name; see `TRADEMARKS.md`.
+Forks must not use the Kairo name; see `TRADEMARKS`.
 
 ---
 
 ## Security
 
-Do not open public issues for vulnerabilities. Report them as described in `SECURITY.md`.
+Do not open public issues for vulnerabilities. Report them as described in `SECURITY`.
 
 ---
 

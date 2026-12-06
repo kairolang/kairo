@@ -1,5 +1,7 @@
 # Kairo Contributor License Agreement (CLA)
 
+Contributions to Kairo are licensed as `CONTRIBUTING` describes; no agreement is required. This agreement remains in effect, on its own terms, for every contributor who accepted it.
+
 Thank you for contributing to the Kairo Project.
 
 To accept contributions, all contributors must agree to the following terms.

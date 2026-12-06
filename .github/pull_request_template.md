@@ -39,6 +39,6 @@ One paragraph. What this PR changes and why.
 
 ## Checklist
 
-- [ ] I have read and agree to the terms in [CLA.md](../CLA.md)
-- [ ] Commits are signed off where required
+- [ ] I have the right to submit this change under the licenses in [CONTRIBUTING](https://github.com/kairolang/kairo/blob/main/CONTRIBUTING)
+- [ ] Any substantial AI assistance is noted in the summary ([AI policy](https://github.com/kairolang/kairo/blob/main/AI_POLICY.md))
 - [ ] No `TODO` / `FIXME` left in the diff that should be tracked as an issue instead

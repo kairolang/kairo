@@ -39,7 +39,7 @@ that do not exist, or that come from C++, Rust or Swift.
 ## Code and tests
 
 - AI-assisted code meets the same bar as any other: the standards in
-  [CONTRIBUTING.md](CONTRIBUTING.md), tests that you ran and that fail without your change,
+  [CONTRIBUTING](CONTRIBUTING), tests that you ran and that fail without your change,
   and commits you can explain.
 - Do not submit large generated changes (mass refactors, rewrites, "cleanups" across many
   files) that no one asked for. Open an issue first.
@@ -53,7 +53,7 @@ that do not exist, or that come from C++, Rust or Swift.
 - A bug report must describe a problem you reproduced yourself, on a released or current
   compiler, with the smallest input that shows it. Do not file issues found by an AI
   reading the source that you have not confirmed.
-- Security reports ([SECURITY.md](SECURITY.md)) follow the same rule, and must include a
+- Security reports ([SECURITY](SECURITY)) follow the same rule, and must include a
   reproduction. Unverified, AI-generated vulnerability reports cost the maintainers real
   time and will be closed.
 
