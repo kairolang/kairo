@@ -19,8 +19,8 @@ fn main() -> i32 {
 // REQUIRES: default-sysroot
 // RUN: rm -rf %t.c %t.d && mkdir -p %t.c/lib %t.d
 // RUN: python3 %S/inputs/library_cache_copy_leftover/seed.py %t.c/lib
-// RUN: env KAIRO_CACHE_DIR=%t.c %kairo %s -c --emit-scope=inputs -o %t.d/main.o
-// RUN: env KAIRO_CACHE_DIR=%t.c %kairo %t.d/main.o --kairo-lib -o %t.d/lib.exe
+// RUN: env KAIRO_CACHE_DIR=%t.c env KAIRO_NO_CACHE=0 %kairo %s -c --emit-scope=inputs -o %t.d/main.o
+// RUN: env KAIRO_CACHE_DIR=%t.c env KAIRO_NO_CACHE=0 %kairo %t.d/main.o --kairo-lib -o %t.d/lib.exe
 // RUN: %t.d/lib.exe; test $? -eq 7
 // RUN: test ! -e %t.c/lib/lib-1.copy-904
 // RUN: test ! -e %t.c/lib/lib-1.copy-901

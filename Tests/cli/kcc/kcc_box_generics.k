@@ -12,7 +12,7 @@ fn main() -> i32 { return 0 }
 // REQUIRES: kcc, default-sysroot
 // RUN: rm -rf %t.d && mkdir -p %t.d && cd %t.d
 
-// RUN: %kcc %S/inputs/box_runner.cpp -o %t.d/cxx
+// RUN: env KAIRO_NO_CACHE=0 %kcc %S/inputs/box_runner.cpp -o %t.d/cxx
 // RUN: %t.d/cxx | %FileCheck %s --check-prefix=CXX --match-full-lines
 // CXX:      Inspecting Box with val = 42
 // CXX-NEXT: C++ lambda got Combined: {42, 3.14}
@@ -23,18 +23,18 @@ fn main() -> i32 { return 0 }
 
 // The same program from separate runs: the .cpp's own instances
 // (Box<int>::combine<double>, Combined<int, double>) are its to make.
-// RUN: %kcc -c %S/inputs/box_runner.cpp -o %t.d/runner.o
-// RUN: %kcc -c %S/inputs/box.k -o %t.d/box.o
-// RUN: %kcc %t.d/runner.o %t.d/box.o -o %t.d/cxx_sep
+// RUN: env KAIRO_NO_CACHE=0 %kcc -c %S/inputs/box_runner.cpp -o %t.d/runner.o
+// RUN: env KAIRO_NO_CACHE=0 %kcc -c %S/inputs/box.k -o %t.d/box.o
+// RUN: env KAIRO_NO_CACHE=0 %kcc %t.d/runner.o %t.d/box.o -o %t.d/cxx_sep
 // RUN: %t.d/cxx_sep | %FileCheck %s --check-prefix=CXX --match-full-lines
 
 // And through kairo itself.
-// RUN: %kairo %S/inputs/box_runner.cpp -o %t.d/cxx_kairo --cache-dir %t.d/ko
+// RUN: env KAIRO_NO_CACHE=0 %kairo %S/inputs/box_runner.cpp -o %t.d/cxx_kairo --cache-dir %t.d/ko
 // RUN: %t.d/cxx_kairo | %FileCheck %s --check-prefix=CXX --match-full-lines
 
 // Objective-C++ with blocks. The runner stubs the GNU ObjC and blocks ABI
 // symbols itself: the musl sysroot has no libobjc.
-// RUN: %kcc -fblocks %S/inputs/box_runner.mm -o %t.d/objcxx
+// RUN: env KAIRO_NO_CACHE=0 %kcc -fblocks %S/inputs/box_runner.mm -o %t.d/objcxx
 // RUN: %t.d/objcxx | %FileCheck %s --check-prefix=OBJC --match-full-lines
 // OBJC:      Obj-C++ block got Combined: {42, 3.14}
 // OBJC-NEXT: Box::~Box()

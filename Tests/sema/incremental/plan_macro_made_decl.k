@@ -13,15 +13,15 @@
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -rf %t.d && mkdir -p %t.d && cp -r %S/inputs/plan_macro_made %t.d/s
-// RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
 // RUN: %FileCheck %s --check-prefix=NONE --input-file=%t.d/o
 // NONE: incremental: plan: re-check all {{[0-9]+}} modules (no record)
 //
 // The default deleted in mk!'s body: b.k's f changed, and main.k reads it.
 // RUN: sed -e 's/x: i32 = 1/x: i32/' %t.d/s/a.k > %t.d/u && mv %t.d/u %t.d/s/a.k
-// RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
 // RUN: %FileCheck %s --check-prefix=DEL --input-file=%t.d/o
-// RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only > /dev/null 2> clean || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only > /dev/null 2> clean || true; }
 // RUN: cmp %t.d/e %t.d/clean
 // RUN: %FileCheck %s --check-prefix=DIAG --input-file=%t.d/e
 // DEL-NOT: verify FAILED
@@ -34,9 +34,9 @@
 //
 // The default written again: main.k's call is fine once more.
 // RUN: sed -e 's/x: i32)/x: i32 = 1)/' %t.d/s/a.k > %t.d/u && mv %t.d/u %t.d/s/a.k
-// RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
 // RUN: %FileCheck %s --check-prefix=ADD --input-file=%t.d/o
-// RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only > /dev/null 2> clean || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only > /dev/null 2> clean || true; }
 // RUN: cmp %t.d/e %t.d/clean
 // ADD-NOT: verify FAILED
 // ADD: incremental: plan: re-check 3 of {{[0-9]+}} modules

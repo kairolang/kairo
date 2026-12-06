@@ -8,12 +8,12 @@
 // plan_oracle.k's, on CRLF copies.
 
 // RUN: rm -rf %t.r && python3 %S/../../crlf_copy.py %S/inputs/free %t.r/p/s && python3 %S/../../crlf_copy.py %S/inputs/free.replay %t.r/free.replay
-// RUN: python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.r/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --overlay --script %t.r/free.replay --scratch %t.r/scratch | %FileCheck %s --check-prefix=REPLAY --implicit-check-not=DIFFERS
+// RUN: env KAIRO_NO_CACHE=0 python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.r/p --entry s/main.k --flag=-I --flag=s --flag=--threads=2 --flag=--incr-replay-in-place --overlay --script %t.r/free.replay --scratch %t.r/scratch | %FileCheck %s --check-prefix=REPLAY --implicit-check-not=DIFFERS
 // REPLAY: step 6 witness_renamed: refresh {{.*}} ok
 // REPLAY: modes: full 1, refresh 15; 16 steps
 
 // RUN: rm -rf %t.o && python3 %S/../../crlf_copy.py %S/inputs/proj %t.o/proj
-// RUN: python3 %S/../../../Scripts/incr_oracle.py --kairo %kairo_bin --root %t.o/proj --scenarios %t.o/proj/scenarios.json --flag=--threads=2 --scratch %t.o/scratch --compiler-plan --only body_plain --only signature --only overload_unpicked | %FileCheck %s --check-prefix=PLAN --implicit-check-not=HOLE --implicit-check-not=UNEXPECTED --implicit-check-not=DIFFERS
+// RUN: env KAIRO_NO_CACHE=0 python3 %S/../../../Scripts/incr_oracle.py --kairo %kairo_bin --root %t.o/proj --scenarios %t.o/proj/scenarios.json --flag=--threads=2 --scratch %t.o/scratch --compiler-plan --only body_plain --only signature --only overload_unpicked | %FileCheck %s --check-prefix=PLAN --implicit-check-not=HOLE --implicit-check-not=UNEXPECTED --implicit-check-not=DIFFERS
 // PLAN: body_plain 1 1 0 ok plan-agrees
 // PLAN: signature {{.*}} ok plan-agrees
 // PLAN: overload_unpicked 2 2 0 ok plan-agrees

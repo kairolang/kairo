@@ -9,7 +9,7 @@
 // scenarios make go away and come back.
 
 // RUN: rm -rf %t.d && mkdir -p %t.d && cp -r %S/inputs/proj %t.d/proj
-// RUN: python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.d/proj --from-scenarios %t.d/proj/scenarios.json --flag=--threads=2 --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
+// RUN: env KAIRO_NO_CACHE=0 python3 %S/../../../Scripts/incr_replay_check.py --kairo %kairo_bin --root %t.d/proj --from-scenarios %t.d/proj/scenarios.json --flag=--threads=2 --scratch %t.d/scratch | %FileCheck %s --implicit-check-not=DIFFERS
 
 // CHECK: step 0 initial: full (the first check) {{.*}} ok
 // CHECK: body_plain: full {{.*}} ok

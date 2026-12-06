@@ -19,7 +19,7 @@ fn main() -> i32 { return 7 }
 
 // Runtime cache: the cold link stores every runtime object.
 // RUN: python3 %S/inputs/library_cache_cap/seed.py file %t.c/rt
-// RUN: env KAIRO_CACHE_DIR=%t.c %kairo %s -o %t.exe -v 2>&1 | %FileCheck %s --check-prefix=COLD
+// RUN: env KAIRO_CACHE_DIR=%t.c env KAIRO_NO_CACHE=0 %kairo %s -o %t.exe -v 2>&1 | %FileCheck %s --check-prefix=COLD
 // COLD: runtime cache miss: {{.*}}/rt/mimalloc-
 // RUN: %t.exe; test $? -eq 7
 // RUN: test ! -e %t.c/rt/fakeold-1-1.o
@@ -29,8 +29,8 @@ fn main() -> i32 { return 7 }
 
 // Library cache: a link of separately compiled objects builds the library.
 // RUN: python3 %S/inputs/library_cache_cap/seed.py tree %t.c/lib
-// RUN: env KAIRO_CACHE_DIR=%t.c %kairo %s -c --emit-scope=inputs -o %t.d/main.o
-// RUN: env KAIRO_CACHE_DIR=%t.c %kairo %t.d/main.o --kairo-lib -o %t.d/lib.exe
+// RUN: env KAIRO_CACHE_DIR=%t.c env KAIRO_NO_CACHE=0 %kairo %s -c --emit-scope=inputs -o %t.d/main.o
+// RUN: env KAIRO_CACHE_DIR=%t.c env KAIRO_NO_CACHE=0 %kairo %t.d/main.o --kairo-lib -o %t.d/lib.exe
 // RUN: %t.d/lib.exe; test $? -eq 7
 // RUN: test ! -e %t.c/lib/fakeold-1
 // RUN: test ! -e %t.c/lib/fakeolder-1

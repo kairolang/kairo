@@ -5,7 +5,7 @@
 // --- lit wiring ---
 // REQUIRES: kcc
 // RUN: rm -rf %t.d && mkdir -p %t.d && cd %t.d
-// RUN: %kcc -std=c++23 -c %S/inputs/kcc_include/host.cc -o %t.d/host.o
-// RUN: %kcc -c %S/inputs/kcc_include/coll.k -o %t.d/coll.o
-// RUN: %kcc %t.d/host.o %t.d/coll.o -o %t.d/app
+// RUN: env KAIRO_NO_CACHE=0 %kcc -std=c++23 -c %S/inputs/kcc_include/host.cc -o %t.d/host.o
+// RUN: env KAIRO_NO_CACHE=0 %kcc -c %S/inputs/kcc_include/coll.k -o %t.d/coll.o
+// RUN: env KAIRO_NO_CACHE=0 %kcc %t.d/host.o %t.d/coll.o -o %t.d/app
 // RUN: %t.d/app

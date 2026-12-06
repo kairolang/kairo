@@ -17,13 +17,13 @@ pub fn first() -> i32 { return 1 }
 // RUN: rm -rf %t.c %t.d && mkdir -p %t.d
 // RUN: printf 'pub fn second() -> i32 { return 2 }\n' > %t.d/second.k
 // The first compile creates the store for this compiler and flags.
-// RUN: %kairo %s -c -o %t.d/a.o --cache-dir %t.c
+// RUN: env KAIRO_NO_CACHE=0 %kairo %s -c -o %t.d/a.o --cache-dir %t.c
 // RUN: O=$(echo %t.c/kairo-cache-v5/*/objects); test -d "$O"; echo "$O" > %t.d/objects
 // RUN: ls "$(cat %t.d/objects)" | wc -l > %t.d/before
 // RUN: python3 %S/inputs/library_cache_cap/seed.py file "$(cat %t.d/objects)"
 // RUN: ls "$(cat %t.d/objects)" | grep -c '^fake' | grep -x 3 > /dev/null
 // A different TU stores, which runs the sweep.
-// RUN: %kairo %t.d/second.k -c -o %t.d/b.o --cache-dir %t.c
+// RUN: env KAIRO_NO_CACHE=0 %kairo %t.d/second.k -c -o %t.d/b.o --cache-dir %t.c
 // RUN: test ! -e "$(cat %t.d/objects)"/fakeold-1-1.o
 // RUN: test ! -e "$(cat %t.d/objects)"/fakeolder-1-1.o
 // RUN: test -e "$(cat %t.d/objects)"/fakerecent-1-1.o

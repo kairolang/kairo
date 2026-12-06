@@ -19,18 +19,18 @@
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -rf %t.d && mkdir -p %t.d && cp -r %S/inputs/op_other_file %t.d/s
-// RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
 // RUN: %FileCheck %s --check-prefix=NONE --input-file=%t.d/o
 //
 // RUN: sed -e 's/    self.v += o/    self.v -= o/' %t.d/s/defs.k > %t.d/u && mv %t.d/u %t.d/s/defs.k
-// RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
 // RUN: %FileCheck %s --check-prefix=BODY --input-file=%t.d/o
 //
 // RUN: sed -e 's/panic E1 {}/panic E2 {}/' %t.d/s/defs.k > %t.d/u && mv %t.d/u %t.d/s/defs.k
-// RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
 // RUN: %FileCheck %s --check-prefix=PANIC --input-file=%t.d/o
 // RUN: %FileCheck %s --check-prefix=DIAG --input-file=%t.d/e
-// RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only > /dev/null 2> clean || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only > /dev/null 2> clean || true; }
 // RUN: cmp %t.d/e %t.d/clean
 //
 // NONE: incremental: plan: re-check all {{[0-9]+}} modules (no record)

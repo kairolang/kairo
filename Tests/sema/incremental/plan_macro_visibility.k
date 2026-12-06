@@ -13,7 +13,7 @@
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -rf %t.d && mkdir -p %t.d && cp -r %S/inputs/plan_macro_vis %t.d/s
 // RUN: sed -e 's/^pub macro/macro/' %t.d/s/b.k > %t.d/u && mv %t.d/u %t.d/s/b.k
-// RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
 // RUN: %FileCheck %s --check-prefix=NONE --input-file=%t.d/o
 // RUN: %FileCheck %s --allow-empty --check-prefix=QUIET --input-file=%t.d/e
 // NONE: incremental: plan: re-check all {{[0-9]+}} modules (no record)
@@ -23,9 +23,9 @@
 // `priv`, and b.k's is in reach.
 // RUN: sed -e 's/^pub macro/macro/' %t.d/s/a.k > %t.d/u && mv %t.d/u %t.d/s/a.k
 // RUN: sed -e 's/^macro/pub macro/' %t.d/s/b.k > %t.d/u && mv %t.d/u %t.d/s/b.k
-// RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
 // RUN: %FileCheck %s --check-prefix=DEL --input-file=%t.d/o
-// RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only > /dev/null 2> clean || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only > /dev/null 2> clean || true; }
 // RUN: cmp %t.d/e %t.d/clean
 // RUN: %FileCheck %s --check-prefix=DIAG --input-file=%t.d/e
 // DEL: incremental: plan: re-check 3 of {{[0-9]+}} modules
@@ -39,9 +39,9 @@
 // ambiguous. The preprocessor reports it, so the run stops before Sema and
 // keeps the last record.
 // RUN: sed -e 's/^macro/pub macro/' %t.d/s/a.k > %t.d/u && mv %t.d/u %t.d/s/a.k
-// RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
 // RUN: %FileCheck %s --check-prefix=ADD --input-file=%t.d/o
-// RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only > /dev/null 2> clean || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only > /dev/null 2> clean || true; }
 // RUN: cmp %t.d/e %t.d/clean
 // RUN: %FileCheck %s --check-prefix=AMB --input-file=%t.d/e
 // AMB: main.k:5:12: error [R016E]: ambiguous import: macro 'm!' is brought by more than one wildcard import
@@ -50,9 +50,9 @@
 // b.k's `pub` replaced by a written `priv`: the same as deleting it, so
 // a.k's m! is the one again.
 // RUN: sed -e 's/^pub macro/priv macro/' %t.d/s/b.k > %t.d/u && mv %t.d/u %t.d/s/b.k
-// RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
 // RUN: %FileCheck %s --check-prefix=PRIV --input-file=%t.d/o
-// RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only > /dev/null 2> clean || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only > /dev/null 2> clean || true; }
 // RUN: cmp %t.d/e %t.d/clean
 // RUN: %FileCheck %s --allow-empty --check-prefix=QUIET --input-file=%t.d/e
 // PRIV: incremental: plan: re-check 3 of {{[0-9]+}} modules

@@ -512,11 +512,32 @@ if os.path.isdir(_clang_tests) and os.path.isfile(_bundled_clang):
     config.available_features.add("clang-corpus")
     config.substitutions.append(("%clang_tests", _sh(_clang_tests)))
     config.substitutions.append(("%musl_sysroot", _sh(_musl_sysroot)))
-# A kcc link builds and caches the Kairo library (builtin, std, the runtime)
-# on first use. One cache for the suite, under the build tree, never the
-# user cache directory; parallel tests that race to build it are safe (the
-# library is renamed into place).
-config.environment["KAIRO_CACHE_DIR"] = os.path.join(_lit_state, "lit-kairo-cache")
+# Caches are off for every test by default (KAIRO_NO_CACHE=1: a stale entry
+# cannot pass or fail a test), and --param cache=1 / KAIRO_LIT_CACHE=1 turns
+# them on to test the caches themselves. Either way each run gets its own
+# KAIRO_CACHE_DIR under the build tree, never the user cache directory, and
+# removes it at exit. Parallel tests that race to build the library in it are
+# safe (the library is renamed into place).
+_cache_param = lit_config.params.get("cache", os.environ.get("KAIRO_LIT_CACHE", ""))
+if str(_cache_param) in ("", "0", "false", "no"):
+    config.environment["KAIRO_NO_CACHE"] = "1"
+else:
+    config.available_features.add("caches")
+import atexit
+import tempfile
+os.makedirs(_lit_state, exist_ok=True)
+_run_cache = tempfile.mkdtemp(prefix="lit-kairo-cache-", dir=_lit_state)
+_run_cache_pid = os.getpid()
+def _drop_run_cache():
+    # lit forks workers that inherit this handler; only the run's own
+    # process removes the directory.
+    if os.getpid() == _run_cache_pid:
+        shutil.rmtree(_run_cache, ignore_errors=True)
+atexit.register(_drop_run_cache)
+config.environment["KAIRO_CACHE_DIR"] = _run_cache
+# Built sysroots take minutes and are keyed by their inputs, so one directory
+# serves every run; with caches off only a directory named outright counts.
+config.environment["KAIRO_SYSROOT_CACHE"] = os.path.join(_lit_state, "lit-kairo-cache", "sysroot")
 
 # --- C data model of the default target ---------------------------------------
 # C `long` is 64-bit on LP64 (64-bit Linux, macOS) and 32-bit on LLP64

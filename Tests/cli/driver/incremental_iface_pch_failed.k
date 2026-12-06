@@ -10,9 +10,9 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: default-sysroot
 // RUN: rm -rf %t.d && mkdir -p %t.d
-// RUN: cd %t.d && %kairo -I %S/inputs/iface_pch_failed %S/inputs/iface_pch_failed/main.k -o %t.d/a1 --cache-dir %t.d/c --interface-pch=on --print-stats 2>&1 | %FileCheck %s --check-prefix=ONE
+// RUN: cd %t.d && env KAIRO_NO_CACHE=0 %kairo -I %S/inputs/iface_pch_failed %S/inputs/iface_pch_failed/main.k -o %t.d/a1 --cache-dir %t.d/c --interface-pch=on --print-stats 2>&1 | %FileCheck %s --check-prefix=ONE
 // ONE: [stats] incremental: 0 reused, {{[0-9]+}} compiled, {{[0-9]+}} stored
 // RUN: %t.d/a1; test $? -eq 12
-// RUN: cd %t.d && %kairo -I %S/inputs/iface_pch_failed %S/inputs/iface_pch_failed/main.k -o %t.d/a2 --cache-dir %t.d/c --interface-pch=on --print-stats 2>&1 | %FileCheck %s --check-prefix=TWO
+// RUN: cd %t.d && env KAIRO_NO_CACHE=0 %kairo -I %S/inputs/iface_pch_failed %S/inputs/iface_pch_failed/main.k -o %t.d/a2 --cache-dir %t.d/c --interface-pch=on --print-stats 2>&1 | %FileCheck %s --check-prefix=TWO
 // TWO: [stats] incremental: {{[0-9]+}} reused, 3 compiled, 0 stored
 // RUN: %t.d/a2; test $? -eq 12

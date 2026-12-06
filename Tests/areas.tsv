@@ -607,6 +607,12 @@ cli/driver/native_actions.k	cxx.native-inputs	tools.kcc,cg.options
 cli/driver/native_drift.k	cxx.native-inputs	drv.target,tools.kcc
 cli/driver/native_inputs.k	cxx.native-inputs	drv.cli,tools.kcc
 cli/driver/native_shared_pic.k	cxx.native-inputs	link.elf,tools.kcc,cg.options
+cli/driver/no_cache_conflict.k	drv.caches	drv.cli
+cli/driver/no_cache_env.k	drv.caches	drv.cli
+cli/driver/no_cache_flag.k	drv.caches	drv.cli
+cli/driver/no_cache_lit_default.k	drv.caches	drv.cli
+cli/driver/no_cache_lit_param.k	drv.caches	drv.cli
+cli/driver/no_cache_verbose.k	drv.caches	drv.cli
 cli/driver/no_stdlib.k	mod.prelude	mod.paths
 cli/driver/object_cache_cap.k	drv.caches	-
 cli/driver/output.k	drv.pipeline	diag.rendering

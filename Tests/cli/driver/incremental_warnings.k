@@ -9,8 +9,8 @@ ffi "c" fn shl(x: u32, n: u32) -> u32 = x << n
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: sysroot-armv7-linux-musl
 // RUN: rm -rf %t.d && mkdir -p %t.d
-// RUN: cd %t.d && { %kairo %s --freestanding --target thumbv7m-none-eabi -Wshift-count-unproven -c -o %t.d/a.o --cache-dir %t.d/c --print-stats > %t.d/one 2>&1 || true; }
-// RUN: cd %t.d && { %kairo %s --freestanding --target thumbv7m-none-eabi -Wshift-count-unproven -c -o %t.d/b.o --cache-dir %t.d/c --print-stats > %t.d/two 2>&1 || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo %s --freestanding --target thumbv7m-none-eabi -Wshift-count-unproven -c -o %t.d/a.o --cache-dir %t.d/c --print-stats > %t.d/one 2>&1 || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo %s --freestanding --target thumbv7m-none-eabi -Wshift-count-unproven -c -o %t.d/b.o --cache-dir %t.d/c --print-stats > %t.d/two 2>&1 || true; }
 // RUN: %FileCheck %s --input-file=%t.d/one
 // RUN: %FileCheck %s --input-file=%t.d/two
 // CHECK: incremental_warnings.k:7:41: warning [SC241W]

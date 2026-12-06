@@ -14,16 +14,16 @@ fn main() -> i32 { return 0 }
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: kcc, default-sysroot, host-linux
 // RUN: rm -rf %t.d && mkdir -p %t.d
-// RUN: %kcc -heaplib=libc %S/inputs/heaplib/host.cc -I %S/inputs/heaplib -o %t.d/one
+// RUN: env KAIRO_NO_CACHE=0 %kcc -heaplib=libc %S/inputs/heaplib/host.cc -I %S/inputs/heaplib -o %t.d/one
 // RUN: %t.d/one | %FileCheck %s --check-prefix=LIBC
-// RUN: %kcc -c %S/inputs/heaplib/host.cc -I %S/inputs/heaplib -o %t.d/host.o
-// RUN: cd %S/inputs/heaplib && %kcc -c blk.k -o %t.d/blk.o
-// RUN: %kcc -heaplib=libc %t.d/host.o %t.d/blk.o -o %t.d/two
+// RUN: env KAIRO_NO_CACHE=0 %kcc -c %S/inputs/heaplib/host.cc -I %S/inputs/heaplib -o %t.d/host.o
+// RUN: cd %S/inputs/heaplib && env KAIRO_NO_CACHE=0 %kcc -c blk.k -o %t.d/blk.o
+// RUN: env KAIRO_NO_CACHE=0 %kcc -heaplib=libc %t.d/host.o %t.d/blk.o -o %t.d/two
 // RUN: %t.d/two | %FileCheck %s --check-prefix=LIBC
 // LIBC:      malloc {{kairo|foreign}}
 // LIBC-NEXT: new {{kairo|foreign}}
 // LIBC-NEXT: kairo kairo
-// RUN: %kcc %S/inputs/heaplib/host.cc -I %S/inputs/heaplib -o %t.d/dflt
+// RUN: env KAIRO_NO_CACHE=0 %kcc %S/inputs/heaplib/host.cc -I %S/inputs/heaplib -o %t.d/dflt
 // RUN: %t.d/dflt | %FileCheck %s --check-prefix=DFLT --match-full-lines
 // DFLT:      malloc kairo
 // DFLT-NEXT: new kairo

@@ -56,6 +56,7 @@ ffi "c++" import "atomic"
 ffi "c++" import "thread"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 
+import API::EnvNames::no_cache
 import AST::ASTSupport::FrozenList
 import AST::Context::ASTContext::ASTContext
 import AST::Context::DeclContext::DeclContext
@@ -4118,6 +4119,7 @@ pub class FrontendAction {
             && kinds[0] == EmitKind::Obj
             && !fe->print_cg
             && !fe->print_ir
+            && !no_cache()
             && ocache.setup(be, self._ci->invocation()->linker.cache_dir)
         if caching {
             var _tk = TimeRegion("CacheKeys")

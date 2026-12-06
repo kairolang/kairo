@@ -9,11 +9,11 @@
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -rf %t.d && mkdir -p %t.d/x && cp -r %S/inputs/plan %t.d/s && cp %t.d/s/main.k %t.d/x/main2.k
-// RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema > /dev/null 2>&1 || true; }
-// RUN: cd %t.d && { %kairo -I s x/main2.k --type-check-only --cache-dir c --incremental-sema > /dev/null 2>&1 || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema > /dev/null 2>&1 || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s x/main2.k --type-check-only --cache-dir c --incremental-sema > /dev/null 2>&1 || true; }
 // RUN: sed -e 's/sum(p: Point) -> i32/sum(p: Point, k: i32) -> i32/' %t.d/s/geo.k > %t.d/u && mv %t.d/u %t.d/s/geo.k
-// RUN: cd %t.d && { %kairo -I s x/main2.k --type-check-only --cache-dir c --incremental-sema > /dev/null 2>&1 || true; }
-// RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s x/main2.k --type-check-only --cache-dir c --incremental-sema > /dev/null 2>&1 || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
 // RUN: %FileCheck %s --input-file=%t.d/o
 // CHECK: incremental: plan: re-check 2 of {{[0-9]+}} modules
 // CHECK-NEXT: incremental: plan: geo: R0 edited

@@ -19,11 +19,11 @@ fn main() -> i32 {
 //
 // REQUIRES: clang
 // RUN: rm -rf %t.d && mkdir -p %t.d
-// RUN: %kairo %s -O3 -fgc-sections -o %t.d/direct.exe
+// RUN: env KAIRO_NO_CACHE=0 %kairo %s -O3 -fgc-sections -o %t.d/direct.exe
 // RUN: %t.d/direct.exe | %FileCheck %s --check-prefix=RUNS
 // RUN: %FileCheck %s --input-file=%t.d/direct.exe
-// RUN: %kairo %s -c -O3 --emit-scope=inputs -o %t.d/main.o
-// RUN: %kairo %t.d/main.o --kairo-lib -O3 -fgc-sections -o %t.d/lazy.exe
+// RUN: env KAIRO_NO_CACHE=0 %kairo %s -c -O3 --emit-scope=inputs -o %t.d/main.o
+// RUN: env KAIRO_NO_CACHE=0 %kairo %t.d/main.o --kairo-lib -O3 -fgc-sections -o %t.d/lazy.exe
 // RUN: %t.d/lazy.exe | %FileCheck %s --check-prefix=RUNS
 // RUN: %FileCheck %s --input-file=%t.d/lazy.exe
 

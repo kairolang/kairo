@@ -9,9 +9,9 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: default-sysroot
 // RUN: rm -rf %t.d && mkdir -p %t.d
-// RUN: cd %t.d && %kairo -I %S/inputs/shared_extern_order/app -I %S/inputs/shared_extern_order/lib %S/inputs/shared_extern_order/app/One.k -o %t.d/a1 --cache-dir %t.d/c
+// RUN: cd %t.d && env KAIRO_NO_CACHE=0 %kairo -I %S/inputs/shared_extern_order/app -I %S/inputs/shared_extern_order/lib %S/inputs/shared_extern_order/app/One.k -o %t.d/a1 --cache-dir %t.d/c
 // RUN: %t.d/a1; test $? -eq 10
-// RUN: cd %t.d && { %kairo -I %S/inputs/shared_extern_order/app -I %S/inputs/shared_extern_order/lib %S/inputs/shared_extern_order/app/Two.k -o %t.d/a2 --cache-dir %t.d/c -v 2>&1 || true; } | %FileCheck %s
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I %S/inputs/shared_extern_order/app -I %S/inputs/shared_extern_order/lib %S/inputs/shared_extern_order/app/Two.k -o %t.d/a2 --cache-dir %t.d/c -v 2>&1 || true; } | %FileCheck %s
 // CHECK-NOT: error [
 // CHECK: incremental: reused Mid (
 // CHECK-NOT: error [

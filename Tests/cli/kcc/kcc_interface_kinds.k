@@ -12,14 +12,14 @@ fn main() -> i32 { return 0 }
 // REQUIRES: kcc, default-sysroot
 // RUN: rm -rf %t.d && mkdir -p %t.d && cd %t.d
 
-// RUN: %kcc %S/inputs/kinds/use_feat.cc -o %t.d/one 2>&1 | %FileCheck %s --check-prefix=QUIET --allow-empty
+// RUN: env KAIRO_NO_CACHE=0 %kcc %S/inputs/kinds/use_feat.cc -o %t.d/one 2>&1 | %FileCheck %s --check-prefix=QUIET --allow-empty
 // QUIET-NOT: {{warning|error}}
 // RUN: %t.d/one | %FileCheck %s --match-full-lines
-// RUN: %kcc -c %S/inputs/kinds/use_feat.cc -o %t.d/use.o
-// RUN: %kcc -c %S/inputs/kinds/feat.k -o %t.d/feat.o
-// RUN: %kcc %t.d/use.o %t.d/feat.o -o %t.d/sep
+// RUN: env KAIRO_NO_CACHE=0 %kcc -c %S/inputs/kinds/use_feat.cc -o %t.d/use.o
+// RUN: env KAIRO_NO_CACHE=0 %kcc -c %S/inputs/kinds/feat.k -o %t.d/feat.o
+// RUN: env KAIRO_NO_CACHE=0 %kcc %t.d/use.o %t.d/feat.o -o %t.d/sep
 // RUN: %t.d/sep | %FileCheck %s --match-full-lines
-// RUN: %kairo %S/inputs/kinds/use_feat.cc -o %t.d/kairo --cache-dir %t.d/ko
+// RUN: env KAIRO_NO_CACHE=0 %kairo %S/inputs/kinds/use_feat.cc -o %t.d/kairo --cache-dir %t.d/ko
 // RUN: %t.d/kairo | %FileCheck %s --match-full-lines
 
 // CHECK:      color 4

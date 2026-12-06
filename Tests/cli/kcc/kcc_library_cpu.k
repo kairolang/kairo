@@ -25,9 +25,9 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: kcc, default-sysroot, host-x86_64, llvm-objdump
 // RUN: rm -rf %t.d && mkdir -p %t.d
-// RUN: cd %t.d && env KAIRO_CACHE_DIR=%t.d/cache %kcc -O2 -c %s -o %t.d/x.o
-// RUN: cd %t.d && env KAIRO_CACHE_DIR=%t.d/cache %kcc -O2 -march=x86-64-v3 %t.d/x.o -o %t.d/v3
-// RUN: cd %t.d && env KAIRO_CACHE_DIR=%t.d/cache %kcc -O2 %t.d/x.o -o %t.d/base
+// RUN: cd %t.d && env KAIRO_CACHE_DIR=%t.d/cache env KAIRO_NO_CACHE=0 %kcc -O2 -c %s -o %t.d/x.o
+// RUN: cd %t.d && env KAIRO_CACHE_DIR=%t.d/cache env KAIRO_NO_CACHE=0 %kcc -O2 -march=x86-64-v3 %t.d/x.o -o %t.d/v3
+// RUN: cd %t.d && env KAIRO_CACHE_DIR=%t.d/cache env KAIRO_NO_CACHE=0 %kcc -O2 %t.d/x.o -o %t.d/base
 // RUN: %t.d/base | %FileCheck %s
 // CHECK: 463 bytes in 40 strings
 // RUN: test $(ls %t.d/cache/lib | wc -l) -eq 2

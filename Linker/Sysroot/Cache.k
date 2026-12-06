@@ -109,6 +109,9 @@ pub class SysCache {
         return "1"
     }
 
+    /// With caches off, cache_root() is "" so only a directory
+    /// $KAIRO_SYSROOT_CACHE names outright is a root: no sysroot is read
+    /// from or built into the toolchain cache.
     pub static fn default_root() -> string {
         var r = LinkFS::env(EnvNames::kairo_sysroot_cache())
         if !r.is_empty() {

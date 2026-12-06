@@ -207,7 +207,7 @@ pub class SysGen {
         if c.root.is_empty() {
             return out.refuse(
                 "no cache directory for sysroots",
-                "set KAIRO_SYSROOT_CACHE (or KAIRO_CACHE_DIR, XDG_CACHE_HOME, HOME)",
+                "set KAIRO_SYSROOT_CACHE (or KAIRO_CACHE_DIR, XDG_CACHE_HOME, HOME, none of which count while KAIRO_NO_CACHE is set)",
             )
         }
 

@@ -1919,6 +1919,14 @@ pub fn register_kairo_flags(cmd: *Command) {
     )
 
     cmd->define<FlagKind::Bool>(
+        "no-cache",
+        "",
+        "no-cache",
+        "bypass every persistent cache and precompiled library, for reads and writes: the Kairo library, runtime and LTO objects, the incremental object cache, incremental Sema records and sysroots under the toolchain cache (also KAIRO_NO_CACHE=1, which kcc, kld and ksys honour)",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
         "force-recompile",
         "",
         "force-recompile",

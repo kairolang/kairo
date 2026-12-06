@@ -17,8 +17,8 @@
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: default-sysroot
 // RUN: rm -rf %t.d && mkdir -p %t.d
-// RUN: cd %t.d && %kairo %S/inputs/builtin_key_import/Plain.k -o %t.d/plain --cache-dir %t.d/c
-// RUN: cd %t.d && { %kairo %S/inputs/builtin_key_import/Imports.k -o %t.d/imports --cache-dir %t.d/c -v 2>&1 || true; } | %FileCheck %s
+// RUN: cd %t.d && env KAIRO_NO_CACHE=0 %kairo %S/inputs/builtin_key_import/Plain.k -o %t.d/plain --cache-dir %t.d/c
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo %S/inputs/builtin_key_import/Imports.k -o %t.d/imports --cache-dir %t.d/c -v 2>&1 || true; } | %FileCheck %s
 // CHECK-NOT: error [
 // CHECK-NOT: incremental: compiling builtin::
 // CHECK: linked {{.*}}imports

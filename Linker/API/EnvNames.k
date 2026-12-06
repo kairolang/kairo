@@ -30,6 +30,13 @@ pub class EnvNames {
         return "KAIRO_CACHE_DIR"
     }
 
+    /// Set (and not "0"): every persistent cache and precompiled library is
+    /// bypassed for reads and writes. `--no-cache` sets it for the process
+    /// so child tools inherit it (see no_cache()).
+    pub static fn kairo_no_cache() -> string {
+        return "KAIRO_NO_CACHE"
+    }
+
     pub static fn xdg_cache_home() -> string {
         return "XDG_CACHE_HOME"
     }
@@ -168,12 +175,25 @@ pub class EnvNames {
     }
 }
 
+/// True when caches are off: $KAIRO_NO_CACHE set to anything but "" or "0".
+/// The one test every cache site asks, in the compiler and in kcc, kld and
+/// ksys, which only see the environment form.
+pub fn no_cache() -> bool {
+    var v = LinkFS::env(EnvNames::kairo_no_cache())
+    return !v.is_empty() && v != "0"
+}
+
 /// the toolchain's cache root, shared by the Kairo library, the
 /// runtime and LTO objects (Driver/CompilerCache.k) and the sysroot
 /// cache (Sysroot/Cache.k): $KAIRO_CACHE_DIR, else
 /// $XDG_CACHE_HOME/kairo, else ~/.cache/kairo, else
-/// %LOCALAPPDATA%/kairo. "" when none is set: nothing is cached.
+/// %LOCALAPPDATA%/kairo. "" when none is set or caches are off (no_cache()):
+/// nothing is cached.
 pub fn cache_root() -> string {
+    if no_cache() {
+        return ""
+    }
+
     var root = LinkFS::env(EnvNames::kairo_cache_dir())
     if root.is_empty() {
         var xdg = LinkFS::env(EnvNames::xdg_cache_home())

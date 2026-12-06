@@ -11,17 +11,17 @@ fn main() -> i32 { return 0 }
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: kcc, default-sysroot, host-linux
 // RUN: rm -rf %t.d && mkdir -p %t.d
-// RUN: %kcc %S/inputs/kairo_heap_link/heap.cc -o %t.d/pure
+// RUN: env KAIRO_NO_CACHE=0 %kcc %S/inputs/kairo_heap_link/heap.cc -o %t.d/pure
 // RUN: %t.d/pure | %FileCheck %s --check-prefix=PURE --match-full-lines
 // PURE:      malloc c-library
 // PURE-NEXT: new c-library
 
-// RUN: %kcc %S/inputs/kairo_heap_link/heap.cc %S/inputs/kairo_heap_link/anchor.k -o %t.d/one
+// RUN: env KAIRO_NO_CACHE=0 %kcc %S/inputs/kairo_heap_link/heap.cc %S/inputs/kairo_heap_link/anchor.k -o %t.d/one
 // RUN: %t.d/one | %FileCheck %s --check-prefix=KAIRO --match-full-lines
 
-// RUN: %kcc -c %S/inputs/kairo_heap_link/heap.cc -o %t.d/heap.o
-// RUN: %kcc -c %S/inputs/kairo_heap_link/anchor.k -o %t.d/anchor.o
-// RUN: %kcc %t.d/heap.o %t.d/anchor.o -o %t.d/two
+// RUN: env KAIRO_NO_CACHE=0 %kcc -c %S/inputs/kairo_heap_link/heap.cc -o %t.d/heap.o
+// RUN: env KAIRO_NO_CACHE=0 %kcc -c %S/inputs/kairo_heap_link/anchor.k -o %t.d/anchor.o
+// RUN: env KAIRO_NO_CACHE=0 %kcc %t.d/heap.o %t.d/anchor.o -o %t.d/two
 // RUN: %t.d/two | %FileCheck %s --check-prefix=KAIRO --match-full-lines
 // KAIRO:      malloc kairo
 // KAIRO-NEXT: new kairo

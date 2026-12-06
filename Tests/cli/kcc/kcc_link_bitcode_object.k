@@ -16,9 +16,9 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: kcc, default-sysroot
 // RUN: rm -rf %t.d && mkdir -p %t.d
-// RUN: %kcc -c -emit-llvm %s -o %t.d/q.bc.o
+// RUN: env KAIRO_NO_CACHE=0 %kcc -c -emit-llvm %s -o %t.d/q.bc.o
 // RUN: od -An -tx1 -N4 %t.d/q.bc.o | %FileCheck %s --check-prefix=MAGIC
 // MAGIC: {{42 43 c0 de|de c0 17 0b}}
-// RUN: %kcc -c %s -o %t.d/q.o
-// RUN: %kcc %t.d/q.bc.o -o %t.d/bc.exe && %t.d/bc.exe; test $? -eq 42
-// RUN: %kcc %t.d/q.o -o %t.d/native.exe && %t.d/native.exe; test $? -eq 42
+// RUN: env KAIRO_NO_CACHE=0 %kcc -c %s -o %t.d/q.o
+// RUN: env KAIRO_NO_CACHE=0 %kcc %t.d/q.bc.o -o %t.d/bc.exe && %t.d/bc.exe; test $? -eq 42
+// RUN: env KAIRO_NO_CACHE=0 %kcc %t.d/q.o -o %t.d/native.exe && %t.d/native.exe; test $? -eq 42

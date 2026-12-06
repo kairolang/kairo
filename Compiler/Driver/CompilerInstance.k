@@ -151,7 +151,10 @@ ffi "c++" import "set"
 ffi "c++" import "atomic"
 ffi "c++" import "thread"
 
-import API::EnvNames::EnvNames
+import API::EnvNames::{
+    EnvNames,
+    no_cache,
+}
 import API::FS::LinkFS
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import AST::DeclFacts::PackSetOrder
@@ -1037,6 +1040,19 @@ pub class CompilerInstance {
     /// ### Returns
     /// false after reporting; the caller must stop.
     fn apply_input_options(self) -> bool {
+        // --no-cache is the environment form for this process, so every
+        // cache site (cache_root(), the object cache, the records) and the
+        // child tools (kcc's clang, kld, ksys) see one switch.
+        if self.invocation()->args.get_bool("no-cache") {
+            LinkFS::set_env(EnvNames::kairo_no_cache(), "1")
+        }
+
+        if no_cache() && self.invocation()->frontend.verbose {
+            io::eprintln(
+                "caches off: persistent caches and precompiled libraries are bypassed",
+            )
+        }
+
         var enc = self.invocation()->input_encoding.copy()
         var is_utf8 = enc.is_empty()
             || enc == "utf-8"
@@ -1304,6 +1320,20 @@ pub class CompilerInstance {
     /// frontend is skipped (a hit, without --incr-verify).
     priv fn _incr_begin(self, order: *[InputKind]) -> bool {
         var *fe = &self.invocation()->frontend
+        if no_cache() {
+            // The flag asked for records and --no-cache for none: say so
+            // when both are on the command line, drop the records either way.
+            var args = &self.invocation()->args
+            if args->get_bool("no-cache") && args->get_bool("incremental-sema") {
+                self._diag->report(
+                    DiagID::U001W,
+                    "--incremental-sema ignored: --no-cache bypasses every persistent cache",
+                ).emit()
+            }
+
+            return false
+        }
+
         if LinkFS::env(EnvNames::kairo_incr_sema()) == "1" {
             fe->incremental_sema = true
         }

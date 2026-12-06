@@ -24,8 +24,8 @@ fn main() -> i32 {
 // RUN: cp %s %t.d/main.k
 //
 // The first home: the header is there, a record, then a hit.
-// RUN: cd %t.d && env -u KAIRO_CACHE_DIR -u KAIRO_SYSROOT_CACHE -u XDG_CACHE_HOME -u LOCALAPPDATA HOME=%t.d/h1 %kairo main.k --target=powerpc64le-linux-musl --no-sysroot-build --type-check-only --cache-dir c --incremental-sema --print-incr-status > o1 2>&1
-// RUN: cd %t.d && env -u KAIRO_CACHE_DIR -u KAIRO_SYSROOT_CACHE -u XDG_CACHE_HOME -u LOCALAPPDATA HOME=%t.d/h1 %kairo main.k --target=powerpc64le-linux-musl --no-sysroot-build --type-check-only --cache-dir c --incremental-sema --print-incr-status > o2 2>&1
+// RUN: cd %t.d && env -u KAIRO_CACHE_DIR -u KAIRO_SYSROOT_CACHE -u XDG_CACHE_HOME -u LOCALAPPDATA HOME=%t.d/h1 env KAIRO_NO_CACHE=0 %kairo main.k --target=powerpc64le-linux-musl --no-sysroot-build --type-check-only --cache-dir c --incremental-sema --print-incr-status > o1 2>&1
+// RUN: cd %t.d && env -u KAIRO_CACHE_DIR -u KAIRO_SYSROOT_CACHE -u XDG_CACHE_HOME -u LOCALAPPDATA HOME=%t.d/h1 env KAIRO_NO_CACHE=0 %kairo main.k --target=powerpc64le-linux-musl --no-sysroot-build --type-check-only --cache-dir c --incremental-sema --print-incr-status > o2 2>&1
 // RUN: %FileCheck %s --check-prefix=MISS0 --input-file=%t.d/o1
 // RUN: %FileCheck %s --check-prefix=HIT --input-file=%t.d/o2
 // MISS0: incremental: miss: no record
@@ -34,14 +34,14 @@ fn main() -> i32 {
 // HIT-NOT: error
 //
 // The second home: a miss, and the header is not found.
-// RUN: cd %t.d && { env -u KAIRO_CACHE_DIR -u KAIRO_SYSROOT_CACHE -u XDG_CACHE_HOME -u LOCALAPPDATA HOME=%t.d/h2 %kairo main.k --target=powerpc64le-linux-musl --no-sysroot-build --type-check-only --cache-dir c --incremental-sema --print-incr-status > o3 2>&1 || true; }
+// RUN: cd %t.d && { env -u KAIRO_CACHE_DIR -u KAIRO_SYSROOT_CACHE -u XDG_CACHE_HOME -u LOCALAPPDATA HOME=%t.d/h2 env KAIRO_NO_CACHE=0 %kairo main.k --target=powerpc64le-linux-musl --no-sysroot-build --type-check-only --cache-dir c --incremental-sema --print-incr-status > o3 2>&1 || true; }
 // RUN: %FileCheck %s --check-prefix=HOME2 --input-file=%t.d/o3
 // HOME2: incremental: miss: environment changed
 // HOME2: main.k:10:16: error [CL001E]: 'kprobe.h' file not found
 //
 // XDG_CACHE_HOME ahead of HOME: the root with the header again, a miss
 // against the second home's record, and clean.
-// RUN: cd %t.d && env -u KAIRO_CACHE_DIR -u KAIRO_SYSROOT_CACHE -u LOCALAPPDATA HOME=%t.d/h2 XDG_CACHE_HOME=%t.d/x %kairo main.k --target=powerpc64le-linux-musl --no-sysroot-build --type-check-only --cache-dir c --incremental-sema --print-incr-status > o4 2>&1
+// RUN: cd %t.d && env -u KAIRO_CACHE_DIR -u KAIRO_SYSROOT_CACHE -u LOCALAPPDATA HOME=%t.d/h2 XDG_CACHE_HOME=%t.d/x env KAIRO_NO_CACHE=0 %kairo main.k --target=powerpc64le-linux-musl --no-sysroot-build --type-check-only --cache-dir c --incremental-sema --print-incr-status > o4 2>&1
 // RUN: %FileCheck %s --check-prefix=XDG --input-file=%t.d/o4
 // XDG: incremental: miss: environment changed
 // XDG-NOT: error

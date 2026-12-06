@@ -24,7 +24,7 @@
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -rf %t.d && mkdir -p %t.d && cp -r %S/inputs/fixity %t.d/s
-// RUN: cd %t.d && %kairo -I s s/main.k --type-check-only --dump-interface=%t.d/i.json
+// RUN: cd %t.d && env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only --dump-interface=%t.d/i.json
 // RUN: %FileCheck %s --check-prefix=IFACE --input-file=%t.d/i.json
 //
 // IFACE: {"id": "lib#class:C/fn:op l++(self)", "scope": "lib#class:C", "name": "op#[[K:[0-9]+]]", "kind": "fn"
@@ -33,12 +33,12 @@
 // IFACE-NEXT: {"id": "lib#class:C/fn:op r++(self)", "scope": "lib#class:C", "name": "op#[[K]]", "kind": "fn"
 // IFACE: {"scope": "lib#class:C", "ext": "", "names": ["<ctor>", "op#[[K]]", "v"]}
 //
-// RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
 // RUN: %FileCheck %s --check-prefix=NONE --input-file=%t.d/o
 // RUN: sed -e 's/self.v += 1/self.v += 2/' %t.d/s/lib.k > %t.d/u && mv %t.d/u %t.d/s/lib.k
-// RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only --cache-dir c --incremental-sema --incr-verify --print-incr-plan > o 2> e || true; }
 // RUN: %FileCheck %s --check-prefix=PLAN --input-file=%t.d/o
-// RUN: cd %t.d && { %kairo -I s s/main.k --type-check-only > /dev/null 2> clean || true; }
+// RUN: cd %t.d && { env KAIRO_NO_CACHE=0 %kairo -I s s/main.k --type-check-only > /dev/null 2> clean || true; }
 // RUN: cmp %t.d/e %t.d/clean
 //
 // NONE: incremental: plan: re-check all {{[0-9]+}} modules (no record)
