@@ -84,6 +84,11 @@ def load_table():
     return areas
 
 
+def owners(path, areas):
+    """The areas whose `sources` name PATH, a repository path."""
+    return [a for a in areas if any(r.fullmatch(path) for r in a["_src"])]
+
+
 def load_tags():
     rows = {}
     if not os.path.exists(TAGS):
@@ -212,7 +217,7 @@ def source_files(paths=None):
 
 def check_sources(areas, files, errors):
     for f in files:
-        if not any(r.fullmatch(f) for a in areas for r in a["_src"]):
+        if not owners(f, areas):
             errors.append(f"{f}: no area in Tests/areas.toml lists it in `sources`")
 
 

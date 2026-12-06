@@ -16,6 +16,11 @@
 # its text (label-issue.yml), as is platform:*. A new issue from someone
 # outside the project gets needs-triage. A description is at most 100
 # characters.
+#
+# [areas] adds one label per area of Tests/areas.toml: named by the area's id,
+# described by its title, all in [areas].color. label-pr.yml puts them on a
+# pull request from the paths it changes (Scripts/ci/label_pr.py), with the
+# same rule CI uses to pick a change's tests.
 
 retired = [
   "In Progress",
@@ -31,6 +36,9 @@ retired = [
   "User Experience (UX)",
   "Cross-Platform",
 ]
+
+[areas]
+color = "e1ecf9"
 
 # types
 

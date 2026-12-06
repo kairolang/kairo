@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Makes the repository's labels match .github/labels.toml (labels.yml).
+"""Makes the repository's labels match .github/labels.toml and the areas of Tests/areas.toml
+(labels.yml).
 
     sync_labels.py [--apply] [--file PATH]
 
@@ -9,9 +10,12 @@ file does is described at the top of the file.
 Environment: GITHUB_TOKEN (issues: write and pull-requests: write for
 --apply), GITHUB_REPOSITORY.
 """
-import argparse, re, sys, tomllib
+import argparse, os, re, sys, tomllib
 
 from gh_api import call, paged, q
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from check_test_areas import load_table  # noqa: E402
 
 DESCRIPTION_MAX = 100
 
@@ -21,6 +25,9 @@ def load(path):
     with open(path, "rb") as f:
         d = tomllib.load(f)
     labels, retired, errors, seen = d.get("label", []), d.get("retired", []), [], {}
+    if "areas" in d:
+        labels = labels + [{"name": a["id"], "color": d["areas"]["color"], "description": a.get("title", "")}
+                           for a in load_table()]
 
     def claim(name, what):
         k = name.lower()

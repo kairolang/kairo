@@ -23,7 +23,7 @@ import sys
 import tomllib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from check_test_areas import ROOT, TABLE, changed_files, glob_re, load_table, load_tags  # noqa: E402
+from check_test_areas import ROOT, TABLE, changed_files, glob_re, load_table, load_tags, owners  # noqa: E402
 
 LIT_CONFIG = ("Tests/lit.cfg.py", "Tests/lit.site.cfg.py")
 # describe the tests, never change what one does
@@ -61,6 +61,20 @@ def fixture_tests(rel, rows):
     return got
 
 
+def areas_of(files):
+    """The area ids FILES (repository paths) belong to: the areas a file is a source of, and a
+    lit test's primary area."""
+    areas, rows = load_table(), load_tags()
+    out = set()
+    for f in files:
+        rel = f[len("Tests/"):] if f.startswith("Tests/") else None
+        if rel in rows:
+            out.add(rows[rel][1])
+        else:
+            out |= {a["id"] for a in owners(f, areas)}
+    return out
+
+
 def select(files, strict=False):
     """What FILES (repository paths) need: a dict with
         full      True when the whole suite runs
@@ -75,7 +89,7 @@ def select(files, strict=False):
     quiet = no_tests()
     hit, broad, tests, unmapped, why_full = set(), set(), set(), [], []
     for f in files:
-        owners = [a for a in areas if any(r.fullmatch(f) for r in a["_src"])]
+        own = owners(f, areas)
         if f.startswith("Tests/"):
             rel = f[len("Tests/"):]
             if rel in rows:
@@ -89,14 +103,14 @@ def select(files, strict=False):
                 continue
             if f in TESTS_META:
                 continue
-            if not owners:
+            if not own:
                 tests |= fixture_tests(rel, rows)
                 continue
-        elif not owners:
+        elif not own:
             if not any(r.fullmatch(f) for r in quiet):
                 unmapped.append(f)
             continue
-        for a in owners:
+        for a in own:
             hit.add(a["id"])
             if a.get("breadth") == "broad":
                 broad.add(a["id"])

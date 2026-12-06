@@ -6,7 +6,7 @@ name: Sync repository labels
 on:
   push:
     branches: [main, 'release/**']
-    paths: [.github/labels.toml]
+    paths: [.github/labels.toml, Tests/areas.toml]
   workflow_dispatch:
     inputs:
       apply:
@@ -33,6 +33,8 @@ jobs:
           sparse-checkout: |
             .github/labels.toml
             Scripts/ci/
+            Scripts/check_test_areas.py
+            Tests/areas.toml
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Sync the labels

@@ -1,9 +1,11 @@
 name: Label pull requests
 
-# area:* labels from the paths a pull request changes (.github/labeler.yml).
+# area:* labels from the paths a pull request changes (.github/labeler.yml),
+# and one label per area of Tests/areas.toml it touches (Scripts/ci/label_pr.py).
 # pull_request_target, so a fork's pull request is labeled too: safe because
-# nothing from the pull request is checked out or run, and actions/labeler
-# reads labeler.yml from the base branch. Labels are only added, so a
+# nothing from the pull request is checked out or run: actions/labeler reads
+# labeler.yml from the base branch, the checkout below is the base branch, and
+# the pull request's file list comes from the API. Labels are only added, so a
 # maintainer's own labels stay. Needs an Actions policy (Settings, Actions,
 # Rules) allowing pull_request_target for this file, as welcome.yml does.
 on:
@@ -24,3 +26,16 @@ jobs:
         with:
           configuration-path: .github/labeler.yml
           sync-labels: false
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            Scripts/
+            Tests/areas.toml
+            Tests/areas.tsv
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Area labels
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: python3 Scripts/ci/label_pr.py --pr "$PR"
