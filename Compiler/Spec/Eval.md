@@ -37,7 +37,9 @@ In the condition of a function-body `eval if`, the iterable of an `eval for` and
 
 ### Generic value parameters
 
-A value parameter is written `<eval N: T>`, as in `fn <eval N: i32>` and `class <eval N: usize>`. `<const N: T>` is an error, with a fix-it that rewrites `const` to `eval`. A value argument must be eval-able: a literal, an `eval` name, a value parameter, the binding of an `eval for`, an enum variant, a call of an `eval fn` or of an eval constructor, or an expression of those. A `const` name that is not `eval` is an error, with a fix-it that adds `eval` at its declaration when the declaration is in the user's code.
+A value parameter is written `<eval N: T>`, as in `fn <eval N: i32>` and `class <eval N: usize>`. `<const N: T>` is an error, with a fix-it that rewrites `const` to `eval`. A value argument must be eval-able: a literal, an `eval` name, a value parameter, the binding of an `eval for`, an enum variant, a call of an `eval fn` or of an eval constructor, or an expression of those. A `const` name that is not `eval` is an error, with a fix-it that adds `eval` at its declaration when the declaration is in the user's code. A value argument may be written as a `::` path to any of these, through a record, an alias or a generic record's instance (`Buf<Grid::W>`, `Buf<Box<i16>::K>`).
+
+A loop over an array whose length is an eval call or expression over no generic parameter iterates by the array's run-time length; one over a generic parameter is SC116E.
 
 The type of a value parameter is an integer, a plain enum, or a structural eval class ([Eval classes](#eval-classes)). A class that is not structural is SC183E, and any other type, such as `bool` or a float, is SC116E. A default for a value parameter, `<eval N: usize = 4>`, does not parse. A value parameter used as a type is R023E.
 
@@ -93,7 +95,7 @@ With `WIDE` true, the declarations of the first branch stand where the `eval if`
 
 A condition folds from literals, `!`, `&&`, `||`, comparisons, integer arithmetic, parentheses, an `eval` name whose initializer folds, a C macro use ([Interop.md](Interop.md#macro-constants)), `defined!` and `__builtin_is_declared`. `~`, an `as` cast and a `const` name do not fold in a condition (SC230E), and a shift there is exact. A local of a function body is not visible to the fold, so a body `eval if` on a local eval constant does not fold.
 
-An unknown macro in an untaken branch is no error: the deferred R013E reports ([Lexing.md](Lexing.md)) are issued only outside discarded branches. A `compile_error!`, `compile_warn!` or `compile_note!` in an `eval if` branch is reported only if the branch is kept; in an `eval if` decided by a type fact it is reported once that fact is decided.
+A branch the preprocessor decides false defines no macro, and a macro defined in a branch it cannot decide is S109E ([Lexing.md](Lexing.md#expansion)). An unknown macro in an untaken branch is no error: the deferred R013E reports ([Lexing.md](Lexing.md)) are issued only outside discarded branches. A `compile_error!`, `compile_warn!` or `compile_note!` in an `eval if` branch is reported only if the branch is kept; in an `eval if` decided by a type fact it is reported once that fact is decided. A `compile_error!` in a branch of a per-instance `eval if` is checked by the backend at each instance that takes the branch.
 
 A condition that does not fold is SC230E at declaration scope, at the sub-expression that fails and with the reason. In a function body, a condition on a type fact of a concrete type is deferred ([Deferred conditions](#deferred-conditions)). A body condition that cannot be folded otherwise is left for the backend to decide: both branches are resolved and typed, the declarations of each branch are local to it, and the condition must still be eval-able. A condition on a type parameter is decided per instance.
 
@@ -103,7 +105,7 @@ An interface body and an extension body are declaration scopes too. In an interf
 
 ### `defined!`
 
-`defined!(NAME)` answers from Kairo's macro table and from the macros of the C and C++ headers the file imports. A file with no such headers gets the target's predefined macros. The result is a `bool`; `defined!(X) as i32` gives the integer. A platform test is written `defined!(__linux__)`.
+`defined!(NAME)` answers from Kairo's macro table and from the macros of the C and C++ headers the file imports. A file with no such headers gets the target's predefined macros, after `--cxx-define` and `--cxx-undefine`, applied in order. The result is a `bool`; `defined!(X) as i32` gives the integer. A platform test is written `defined!(__linux__)`.
 
 An `ffi import` inside an `eval if` branch whose condition uses only `defined!`, `true`, `false`, `!`, `&&`, `||` and parentheses is read only for the targets where the branch is taken. The condition is decided as the C preprocessor decides `#if`: from the target's predefined macros, Kairo and `-D` macros, and the macros of every `ffi` import of the file that is not under such a condition, wherever those imports sit in the file. An `else` branch takes the negation of the earlier conditions, and nested branches combine their conditions. A header imported under several conditions is read where any of them holds. Under any other condition the import is unconditional.
 

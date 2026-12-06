@@ -110,6 +110,8 @@ A diagnostic of the backend ([Codegen.md](Codegen.md#model)) is reported through
 - A location in a file that Kairo does not know stays in the message, as `file:line:col:`, and the diagnostic has no location.
 - An access error that the backend raises in a Kairo file, on code that Kairo's own access check admitted, is I003E, a compiler bug.
 
+When the backend's message is that no function matches and its only candidate was removed because a constructor is not accessible, the reason given is that access refusal, and a note is placed at the constructor.
+
 An error inside the body of a C++ template that was instantiated for a use in Kairo code is reported at that use. It is CL002E at the outermost instantiation step that lies in a Kairo file outside the builtin and standard libraries. Its message names what is instantiated and gives the backend's message as the reason. A note is placed at the backend's location in the header, and several instantiation steps are folded into a single note with their count; `--diag-cxx-chain` prints the steps. A further error at the same use, reported right after the first, is folded into it as a note. A second use of the same failing template instance gets no error of its own until the first is fixed. An error whose instantiation steps never reach such a Kairo file is reported at the backend's location.
 
 When such an error is about building or copying a value of a Kairo record that copies only from a source that is not const ([Ownership.md](Ownership.md#copy-and-move)), it is SC302E, stated in Kairo's terms, with the backend's message as a note. A note points at the copy constructor, and where the source parameter is found the error carries a fix-it that inserts `const` before it.

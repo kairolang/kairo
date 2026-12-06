@@ -94,6 +94,7 @@ Several letters have meanings of Kairo's own:
 
 - `-I` is an import search dir and also a header search path ([Imports.md](Imports.md#search-dirs)).
 - `-D` defines a Kairo macro and is not passed to C and C++ compiles; `--cxx-define` is.
+- `--cxx-define` and `--cxx-undefine` apply in command-line order, as clang's `-D` and `-U` do: the last one for a name wins.
 - `-E`, `-A`, `-F` and `-W <code>` are the diagnostic policy flags ([Diagnostics.md](Diagnostics.md#policy)). `--preprocess` is the spelling for preprocessing.
 
 `--linker-arg` and `--ld-flags` are two spellings of one list, so their words reach the linker in the order of the command line.
@@ -227,7 +228,7 @@ An unknown extension is an error.
 
 ### C and C++ inputs
 
-A C or C++ input is compiled by clang for the target of the build, against the sysroot of the build and at its optimization level, so that its objects match the Kairo objects of the same link. The words of `--cxx-flags` reach only these compiles. The language standard is that of [Portability.md](Portability.md#c-dialect). In a hermetic build, `CPATH`, `C_INCLUDE_PATH`, `CPLUS_INCLUDE_PATH` and `OBJC_INCLUDE_PATH` are not read. The errors of a C or C++ input are rendered as Kairo's are ([Diagnostics.md](Diagnostics.md#backend-diagnostics)), and one bad input does not fail the next. Kairo's linker is the only linker: no C or C++ compile links.
+A C or C++ input is compiled by clang for the target of the build, against the sysroot of the build and at its optimization level, so that its objects match the Kairo objects of the same link. The words of `--cxx-flags` reach only these compiles. The language standard is that of [Portability.md](Portability.md#c-dialect). In a hermetic build, `CPATH`, `C_INCLUDE_PATH`, `CPLUS_INCLUDE_PATH` and `OBJC_INCLUDE_PATH` are not read. The errors of a C or C++ input are rendered as Kairo's are ([Diagnostics.md](Diagnostics.md#backend-diagnostics)), and one bad input does not fail the next. Kairo's linker is the only linker: no C or C++ compile links. In a `--shared` link on an ELF target, a C or C++ input is compiled position independent unless a PIC model was chosen (`-fpic`, `-fno-pic`, `--pic-level`, or a `--cxx-flags` word). The runtime a link carries compiles without the user's `--ffi-include`, `--cxx-define` and `--cxx-undefine`. `-nostdinc`, `-nostdlibinc` and `-nostdinc++` among the `--cxx-flags` words remove the standard roots as clang does: all of them, all but clang's builtin headers, or libc++. On a run that links, `-fuse-ld=lld` belongs to the link and does not reach the compiles.
 
 ### Actions and output naming
 

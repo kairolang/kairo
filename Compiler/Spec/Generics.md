@@ -19,7 +19,7 @@ A generic parameter's regime is its declaration's. Some generic bodies in the bu
 
 An opaque parameter is written `<T>`. A member step on `T` is R051E "'T' has no members", and its note suggests a bound. An operator, a conversion, an f-string, a `match` or a null test on it is an error at the definition, R051E; an f-string hole defers to the instance.
 
-A bounded parameter is written `<T impl I>` or `<T derives B>`. A member step on `T` binds the requirement of the bound or the member of the base. An operator, a conversion, an f-string, a `match` or a null test uses the requirements of the bounds, interfaces first and then bases, and is R025E otherwise; an f-string hole that no bound formats defers to the instance.
+A bounded parameter is written `<T impl I>` or `<T derives B>`. A member step on `T` binds the requirement of the bound or the member of the base. An operator, a conversion, an f-string, a `match` or a null test uses the requirements of the bounds, interfaces first and then bases, and is R025E otherwise; an f-string hole that no bound formats defers to the instance. A pointer to a `derives`-bounded parameter converts to a pointer to the base the bound names or reaches, implicitly and by `as`.
 
 The rules below apply to a checked `T`: a bare type parameter with no `derives` bound. A pack element is checked too, against the bounds that every element meets. For operators a `derives`-bounded parameter is checked the same way, and so is an associated type where the table says so. A dependent composite (`*T`, `[T]`, `Holder<T>`) keeps its own rules.
 
@@ -29,13 +29,15 @@ The rules below apply to a checked `T`: a bare type parameter with no `derives` 
 | `===` on `T?` | the `op ==` of the bounds; the pointee rule never applies through `T` | R051E or R025E; never-nullable operands SC034E |
 | `t?`, `t == null`, `unwrap!(t)` | a checked `T` is never nullable | the ordinary non-nullable errors |
 | `as X` | `op as`, looked up in the bounds | R051E or R025E |
-| f-string hole | `repr`, then `op as` returning `string`, in the bounds; with neither, the hole is deferred and each instance picks its formatter ([FormatStrings.md](FormatStrings.md#lowering)) | none at the definition; an instance with no formatter fails in the backend |
+| f-string hole | `repr`, then `op as` returning `string`, in the bounds; with neither, the hole is deferred and each instance picks its formatter ([FormatStrings.md](FormatStrings.md#lowering)) | none at the definition; an instance with no formatter is SC081E (SC063E for a const value whose `repr` or `op as` takes a mutable `self`) at the use that makes it ([Instance diagnostics](#instance-diagnostics)) |
 | `match` | only a binder, `_`, `default` and `where` guards; the domain is opaque, and the match is exhaustive when an unguarded binder, `_` or `default` ends it | other patterns SC257E; not exhaustive SC120E |
 | `T{}`, `T(args)` on an associated type | needs a constructor requirement of that arity in the bounds of the associated type; a field list is always an error | SC251E; a field list SC088E |
 
 A generic ADT at dependent arguments is not opaque: a `match` on `Rep<T>` resolves against the variants of `Rep` and is checked for exhaustiveness. `==` on two values of one such instance, whose enum declares no `op ==` and no `op <=>`, compares the variants. A pack-expanded variant at a dependent type is SC116E.
 
 `T{}`, `T()` and `var x: T` on a plain parameter with no constructor bound are accepted with no check.
+
+In an unchecked generic body (a `: type` parameter) a member call reaches the extension methods of the instance's type as well as its own members; its own member is preferred.
 
 ### Substitution
 
@@ -44,7 +46,7 @@ Every per-instance fact is the result of substituting an instance's arguments, o
 - A default argument that names earlier parameters is substituted: with `<K, V = K>`, `Pair<i32>` is `Pair<i32, i32>`.
 - Derived-to-base conversion on types follows a generic base through its arguments, hop by hop, so `Const<i32>` of `derives Source<T>` reaches `Source<i32>`.
 - A constructor, a static member or a method of a primary that is called on a concrete instance is ranked with the instance's arguments bound, as the members of a selected partial specialization are. An inherited member of a generic base is ranked with the arguments of the base instance.
-- A generic alias application such as `Mat<i32>` is the aliased type substituted at the arguments, concrete or dependent. An empty argument list `<>` is an argument list: it is checked against the parameters like any other, so a type with no generic parameters, a type parameter or a non-generic alias refuses it (R032E). For a type whose parameters are all a pack it names the instance with an empty pack, the same type that a bare name denotes in a type position; in an expression the bare name is the generic type itself and `Seq<>` is the instance. Substituting an empty pack into `Seq<T...>` yields that instance. A primary type's type pack must be its last generic parameter (SC116E), as a partial specialization's already must.
+- A generic alias application such as `Mat<i32>` is the aliased type substituted at the arguments, concrete or dependent. An empty argument list `<>` is an argument list: it is checked against the parameters like any other, so a type with no generic parameters, a type parameter or a non-generic alias refuses it (R032E). For a type whose parameters are all a pack it names the instance with an empty pack, the same type that a bare name denotes in a type position; in an expression the bare name is the generic type itself and `Seq<>` is the instance. Substituting an empty pack into `Seq<T...>` yields that instance. A primary type's or a generic function's type pack must be its last generic parameter (SC116E), as a partial specialization's already must.
 - The result of a call bound through an interface bound is an ordinary value: members bind on it, initializers and returns are checked, and arguments are ranked against the types of the bound. With no written qualifier, the interface parameters of the requirement are taken from the first interface bound of the receiver's parameter that reaches the requirement, `derives` chain included. When two bounds declare one requirement at different arguments, the first bound wins.
 
 #### A base that is a type parameter
@@ -65,6 +67,8 @@ Each `::` step of such a path is read at the instance the path has reached, and 
 
 A type alias that an `extend` block declares is a member type of the instances its target matches, named through `::` like a body's own (`Seq::A`, `Wrap<Box<i32>>::U` for `extend <T> Wrap<Box<T>> { type U = T }`, which is `i32`). A block whose target does not match the instance contributes nothing, so `Wrap<i32>::U` is R025E. The alias is read with the binding of the target. The block's bounds are checked at the use, as for a method: `Bag<i32>::G` with `extend <T impl Named> Bag<T>` is SC162E at the member.
 
+Inside its generic owner's body a nested record names the owner's current instantiation. A generic type or call whose argument holds such a record is dependent, and its instances are formed per instance of the owner.
+
 ### Where groups on generic functions
 
 A `where` group whose members are generic becomes one dispatcher. Every guard is an ordinary run-time `if`, including a guard that reads only the types of the parameters, such as `sizeof T > 4`. Every candidate is checked against the shared bounds and is well formed for every argument they admit, so a run-time test of a per-instance constant is correct.
@@ -77,11 +81,15 @@ A `where` group whose members are generic becomes one dispatcher. Every guard is
 
 An explicit full specialization of a record, `class <> Foo<i32> { ... }`, is its own declaration, checked as such, and never an instance. A record specialization is written in the module of its primary. Anywhere else no primary is visible to it (R042E), and the record is extended there.
 
+The primary may have no body. A use at arguments a specialization covers runs it; a use at any other arguments is SC001E at the use, for a free generic function or a member template of a class that is not generic. A specialization in a module the using file does not import counts by name at that use.
+
 A full function specialization, `fn <> p<u8>() -> i32`, is paired with its primary. With no primary in its own scope, one written at the top level of a file is paired against the generic functions of that name that the file's imports bring in, so a module may specialize another module's function. Such a specialization holds for the whole compilation: a TU that calls `p<u8>()` without importing the specializing module still runs the specialization's body.
 
 Code compiled in another compilation than the specializing module does not see it. A library compiled without the specializing module, and a C++ translation unit that includes the header of the primary and not that of the specializing module, use the body of the primary for those arguments. Two modules that specialize one primary at the same arguments are not diagnosed by Kairo.
 
 ### Member specializations
+
+The class need not be generic: in an extension of a class that is not generic, `fn <> m<i32>(self)` is a C form. The method may have no body of its own; then each instance a specialization covers runs that specialization, and any other is an error.
 
 A method of a generic class is specialized from an extension of the class, never in the class body, where it is SC116E. Three forms are paired with a class-body method `m` of the same name:
 
@@ -119,6 +127,8 @@ The partial specialization that serves an instance is selected when the instance
 
 A qualified argument is a pattern: `<P> V<const P>` is a partial specialization, and matching strips the qualifier it matched, so `V<const i32>` against it binds `P = i32`, and `V<i32>` never matches it. A pattern list that ends with an expansion of the partial's own type pack matches its leading patterns one to one and binds the pack to every argument left, none included. The pack must be the partial's last generic parameter. A pack bound twice must be bound to the same arguments, and a parameter that is not a pack never binds an expansion. Any other expansion in a pattern is SC116E at that expansion, and a pack named without `...` is SC203E.
 
+Every generic parameter of a partial specialization must appear in its pattern, directly or inside another argument; a parameter that does not is never bound, so the partial could never be selected. Such a parameter is an error at its declaration (SC001E), with a note at the pattern. A pattern may hold any type form, tuples and `[T]` included, at any depth.
+
 A partial with a `requires` clause is a candidate only where the clause holds at the bindings. The clause is decided for integer and bool literals, `sizeof` and `alignof` of builtins, of pointers and of fixed arrays of them (through a bound parameter too), `+ - * / %`, comparisons, `!`, and short-circuit `&&` and `||`, where a decided side can settle an undecided one.
 
 | Outcome | Diagnostic |
@@ -131,6 +141,8 @@ A partial with a `requires` clause is a candidate only where the clause holds at
 A conjunct `P impl I` on one of the partial's own type parameters, as a bound or in the clause, is decided by the conformance check. Where an instantiation's member is named in a type, before conformance can be tested, the conjunct is taken to hold and tested afterwards; one that does not hold is SC158E at that type. Inside a partial, its own `Self` is that partial.
 
 An instance takes its body from the partial selected for it, else from the primary. When that declaration has no body, the instance is only forward-declared: it can be named and pointed to, and holding it by value, building it or naming one of its members is an error at the use, with a note at the declaration that has no body (the partial that serves the instance, when a partial does). A partial written without a body is a forward declaration.
+
+Two partial specializations of one primary whose patterns are the same over renamed parameters are a redefinition (R029E). Two whose patterns differ only in what the backend does not tell apart (pointer safety; `usize` against its fixed-width integer where the target fixes it) are R052E. Partials with bounds or a `requires` clause are ordered by constraint and are not compared.
 
 Of two equivalent patterns, the one with a `requires` clause is more specialized. Two with clauses are unordered and tie: Kairo reports an ambiguity, and never selects by comparing the clauses.
 
@@ -150,6 +162,8 @@ An error about an instance (an unmet bound, a failed lifecycle rule, an undecide
 
 A list literal whose array type has a value parameter as its extent is counted at each instance that takes the body: a wrong element count is SC079E at the use. An instance with several such literals gets one report, the first literal's message with a note at it, and one note for each further bad literal.
 
+A deferred f-string hole ([FormatStrings.md](FormatStrings.md)) is checked at each live instance, under `--type-check-only` as well: an instance whose hole has no formatter is SC081E, and one whose const value has a `repr` or `op as` with a mutable `self` is SC063E, at the use that makes the instance.
+
 A failing instance is reported once: a second use of it, or a second chain that reaches it, reports nothing. The depth error names its chain in the message and has no hop notes.
 
 ## Generics across modules
@@ -158,7 +172,7 @@ Each enumerated instance has a home TU, where it is compiled once. Which TU is t
 
 ### Checks at the instantiation site
 
-Value predicates, kind bounds and conformance are checked by Kairo at the instantiation site. A top-level `P impl I` that fails is SC162E, or SC161E when only an associated type is missing; `P derives B` is SC156E, and a kind bound is SC292E. Every other conjunct of the clause of a function or of a record is evaluated at the instance's arguments, and one that is known false is SC300E at the use, with a note on the conjunct that says why.
+Value predicates, kind bounds and conformance are checked by Kairo at the instantiation site. A bound on a type pack is checked for each element of the pack there. A top-level `P impl I` that fails is SC162E, or SC161E when only an associated type is missing; `P derives B` is SC156E, and a kind bound is SC292E. Every other conjunct of the clause of a function or of a record is evaluated at the instance's arguments, and one that is known false is SC300E at the use, with a note on the conjunct that says why.
 
 The evaluation decides literals, `sizeof` and `alignof` of builtins and pointers, arithmetic, comparisons, `!`, `&&`, `||`, parentheses, the triviality facts, and `P impl I` and `P derives B` as truth values. Three cases are not decided as false:
 
@@ -200,7 +214,7 @@ A tie that remains among candidates whose clauses test a parameter of the enclos
 
 A conformance whose witness the calling file cannot use is undecided, and not false: the witness exists for the backend whether or not the file can use it. This covers a member that is not `pub`, in a type whose file declares no `impl`, and an extension that is not imported. When such a conformance is what keeps candidates tied, the call is SC162E. It names the member and the interface it would implement, with a note on the test that tells the overloads apart and a fix-it that makes the member `pub`; for an extension the note names the file to import. An extension member that member lookup does not return at all leaves no hidden witness: the conformance is false.
 
-A member's `requires P impl I`, with `P` a parameter of its record, is the member's own. The member's body has the members of `I` on `P`. An instance that does not conform has no such member, and a call of the member on such an instance, or a subscript through a constrained `op []` or `op []=`, is SC153E. SC153E also covers a false value predicate of the member's clause and a cast through a constrained `op as`. A call from a generic body whose own bounds do not promise the clause is not checked by Kairo; the backend rejects that instance.
+A member's `requires P impl I`, with `P` a parameter of its record, is the member's own. The member's body has the members of `I` on `P`. An instance that does not conform has no such member, and a call of the member on such an instance, or a subscript through a constrained `op []` or `op []=`, is SC153E. SC153E also covers a false value predicate of the member's clause and a cast through a constrained `op as`. A call from a generic body is checked against the body's bounds: the receiver's arguments bind the record's parameters, and a conjunct on one the bounds do not grant is R051E (an unbounded parameter) or R025E, as for a generic callee.
 
 The same grant holds for the `X impl I` conjuncts of the clause of an extension member, of an extension and of a free function, with `X` a parameter of an enclosing record or an associated type. At a call the clause is checked against the receiver's arguments and the call's own, associated-type conjuncts included, and the failing conjunct is named in a note on the SC153E. A record instance whose arguments do not meet a member's clause does not reach the instances that the member's body uses, so a class instantiated for a non-conforming type compiles as long as the bounded member is not called.
 

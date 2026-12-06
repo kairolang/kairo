@@ -65,6 +65,10 @@ The original indirect call stays as the fallback, so the rewrite needs no closed
 
 A call site with one possible target is left to LLVM's own speculative pass, which Kairo TUs enable above `-O0` (`-fdevirtualize-speculatively`). `--disable-kairo-pass=spec-devirt` turns off both, so neither kind of site is versioned.
 
+## Safe pointers never null
+
+With `-fnonnull-safe-pointers`, a safe `*T` parameter, a returned `*T` and a `*T` read from a field are handed to the backend as never null, so a null test on one folds away above `-O0`; at `-O0` a null reaching one of these traps there. `*T?`, `unsafe *T` and types that depend on a generic parameter are unchanged. The flag is off by default.
+
 ## Kairo passes
 
 Kairo runs LLVM passes of its own at fixed points of LLVM's pipeline. `--print-kairo-passes` lists them, and `--disable-kairo-pass=<name>` removes one.
@@ -80,6 +84,10 @@ The language rule this implements: above `-O0`, an allocation whose block nothin
 
 `alloc-split` runs at the peephole point, above `-O0` and not under `-Os` or `-Oz`. It skips generator bodies and functions optimized for size. It makes those facts reach a plain `@create` and `@destroy` and the rest of the family that uses the current allocator. Each of them takes the global heap when no allocator scope is open, so an allocation and its free in one function are two tests of the scope stack. The pass copies the path on which no scope is open, and on that copy the allocation and its free are one annotated pair, which LLVM can remove. The path with a scope open is unchanged.
 
+`guard-hoist` runs at the peephole point, above `-O0` and at every size level. Where both successors of a conditional branch hold nothing but a guard, a test of one condition whose failing side ends the program the same way in both (the same instructions on the same operands, ending in `unreachable`), the guard is tested once, before the branch. A bounds-checked access written in both arms of an `if`, such as `arr[k] = a` in one and `arr[k] = b` in the other, then has one check, and LLVM can merge the arms and turn the branch into a select. Both arms fail the same way under the same condition, so a failing access reports the same index and length. The failure kept for both arms has the two arms' merged debug location.
+
 The pass relies on allocator entry points returning with the scope stack as they found it. That holds for the program's global allocator as a requirement: the `kairo_global_*` functions of a `@set_global_allocator` allocator must leave the stack as they found it. A call of unknown effect between the two tests ends the copy, because a callee may return with a scope open.
 
 The size of a split is limited, per split and per function. A copied path holds an annotated allocation and no loop, and a test inside a loop is split within one iteration. The pass does not reach an allocation whose size is not a compile-time constant, an allocation and a free in different functions (the containers), or any pair with an unknown call between the two.
+
+`strip-mine` runs at the vectorizer start, from `-O2` and not when optimising for size or with loop unrolling off. A counted loop with one exit, a constant start and step 1, whose index `i % N` or `i & (N - 1)` (N from 2 to 16) selects an element of a small local array, is unrolled by N with a remainder loop for the last `n % N` iterations. In each unrolled copy the remainder is the constant lane. A signed remainder requires an index that is never negative.

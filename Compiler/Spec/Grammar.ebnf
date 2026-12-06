@@ -13,7 +13,7 @@
 // regular expression over characters, and ε is the empty sequence.
 //
 // Not expressed here: operator precedence and associativity, which the tree-sitter
-// grammar encodes with prec annotations; and its 63 declared GLR conflicts.
+// grammar encodes with prec annotations; and its 64 declared GLR conflicts.
 // The start symbol is `source_file`. Keywords are lexed as the word token
 // `identifier`.
 //
@@ -247,7 +247,7 @@ storage_head ::= "var"
                | "thread" "const"?
                | "eval" "const"?
 
-pointer_shorthand ::= "unsafe"? "*"+
+pointer_shorthand ::= "unsafe"? ( "*" | "**" )+
 
 destructuring_decl ::= decl_modifiers? ( "var" | "const" ) ( "(" binding ( "," binding )* ","? ")" | "{" binding ( "," binding )* ","? "}" ) ( ":" _type )? "=" _expression
 
@@ -287,7 +287,7 @@ loop_stmt ::= "loop" block
 
 for_stmt ::= "eval"? "for" ( ( "var" | _binding_const )? ( binding | "(" binding ( "," binding )* ","? ")" ) "in" _expression | for_init ";" _expression? ";" _expression? ) block
 
-for_init ::= ( "var" | "const" ) binding ( "=" _expression )?
+for_init ::= ( "var" | _binding_const ) pointer_shorthand? identifier "?"? ( ":" _type )? ( "=" _expression )?
 
 labeled_stmt ::= identifier ":" ( while_stmt | loop_stmt | for_stmt )
 
@@ -550,7 +550,7 @@ _pattern ::= wildcard_pattern
 
 wildcard_pattern ::= "_"
 
-binding_pattern ::= ( "var" | _binding_const ) ( "unsafe"? "*" )? ( identifier | "_" ) "?"? ( ":" _type )?
+binding_pattern ::= ( "var" | _binding_const ) ( identifier | "_" ) "?"? ( ":" _type )?
 
 tuple_pattern ::= "(" ( _pattern ( "," _pattern )* ","? )? ")"
 
