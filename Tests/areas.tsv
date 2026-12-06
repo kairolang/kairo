@@ -4336,6 +4336,10 @@ sema/operators/builtin_declared_subscript.k	ops.subscript	lib.vector,lib.string
 sema/operators/builtin_ops_fallback.k	ops.builtin	ops.subscript,iter.for-loops
 sema/operators/byte_shift.k	ops.semantics	types.primitives
 sema/operators/byte_shift_rejected.k	ops.builtin	ops.semantics
+sema/operators/cmp_result_any_type.k	ops.overloading	ops.semantics
+sema/operators/cmp_result_derives_pin.k	ops.overloading	ops.semantics
+sema/operators/cmp_result_needs_bool.k	ops.overloading	flow.control,match.patterns
+sema/operators/cmp_result_no_derive.k	ops.overloading	ops.semantics
 sema/operators/const_overload.k	resolve.redecl	ops.overloading,sema.const
 sema/operators/context_typed_left_operand.k	ops.builtin	expr.literals
 sema/operators/context_typed_left_operand_errors.k	expr.literals	ops.builtin,resolve.members

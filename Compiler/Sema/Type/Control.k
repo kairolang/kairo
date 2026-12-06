@@ -245,10 +245,11 @@ pub class <T: type> ControlTyping {
             return false
         }
 
-        self.dyn()->fail(
+        self.dyn()->fail_needing_bool(
             e,
             DiagID::SC084E,
             f"{what} must be 'bool', not '{ts}'",
+            e,
         )
 
         return false

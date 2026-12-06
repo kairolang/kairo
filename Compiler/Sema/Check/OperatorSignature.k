@@ -14,8 +14,9 @@
 ///       `delete`, `await`, `spawn`, `thread`, `panic`, `~` unary, `->` unary,
 ///       everything else binary.
 ///       A free operator's first parameter is the receiver.
-///     - Results: comparisons and `in` containment return bool, `<=>` returns
-///       Ordering, a compound assignment returns nothing (it is a statement).
+///     - Results: `in` containment returns bool, a compound assignment
+///       returns nothing (it is a statement). A comparison and `<=>` return
+///       any type.
 ///       `[]` returning a safe `*T` / `*const T` is a place
 ///       (C++ gets `T&`); any other result makes it a value operator, so a
 ///       pointer returned BY VALUE from one is not expressible. `unsafe *T`
@@ -58,11 +59,9 @@ import AST::DeclFacts::{
     decl_bases,
     decl_is_imported,
     decl_pattern,
+    derives_comparisons,
 }
-import AST::LangItems::{
-    LangAttrs,
-    WellKnownType,
-}
+import AST::LangItems::LangAttrs
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
     Decl,
@@ -923,30 +922,14 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
             return
         }
 
-        var wants_bool = OperatorFacts::returns_bool(k) || k == TokenKind::KwIn && nargs == 1
-        if wants_bool {
+        // A comparison (`<=>` too) may return any type: a bool is required
+        // where one is read (a condition, `&&`, `!`), and the derived
+        // comparisons need a bool / Ordering result (derives_comparisons).
+        // Containment answers `if x in c`, so it stays bool.
+        if k == TokenKind::KwIn && nargs == 1 {
             if rt == &null || canon_unqual(rt) != self.sc->builtin(BuiltinKind::Bool) {
                 self._err(f, f"'op {sym}' must return 'bool'")
             }
-
-            return
-        }
-
-        if k == TokenKind::OpLessEqualGreater {
-            var *ord? = self.sc->well_known->get(WellKnownType::Ordering)
-            var *d? = if (rt != &null && isa_and_present<RecordType>(canon_unqual(rt))) => (cast<RecordType>(
-                          unwrap!(canon_unqual(rt)),
-                      )->decl)
-                      else => &null
-            if ord == &null
-                || d == &null
-                || NameLookup::representative(d) != NameLookup::representative(
-                    ord,
-                ) {
-                self._err(f, "'op <=>' must return 'Ordering'")
-            }
-
-            return
         }
     }
 
@@ -1153,6 +1136,24 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
 
         var *g? = cmp->get(0)
         if g == &null || decl_is_imported(g) {
+            return
+        }
+
+        // An `op <=>` known not to return Ordering derives nothing to
+        // shadow. An expression body's result is not typed yet: warned.
+        var *gf?        = dyn_cast_if_present<FunctionDecl>(g)
+        var gr:  *Type? = null
+        if gf != &null && gf->return_type != &null {
+            gr = unwrap!(gf->return_type)->canonical
+        }
+
+        if gr != &null
+            && !gr->is_dependent()
+            && !derives_comparisons(
+                self.sc->well_known,
+                TokenKind::OpLessEqualGreater,
+                gr,
+            ) {
             return
         }
 

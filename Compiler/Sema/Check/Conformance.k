@@ -2434,7 +2434,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         var k = m->op_token[0].kind
-        if !OperatorFacts::returns_bool(k) {
+        if !OperatorFacts::is_comparison(k) {
             return false
         }
 

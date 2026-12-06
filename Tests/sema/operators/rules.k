@@ -42,7 +42,6 @@ fn t(v: V, w: W, p: *i32, q: *i32, n: i32) {
 // DIAG: error [SC055E]: '===' is not overloadable
 // DIAG: error [SC055E]: '=' is not overloadable
 // DIAG: error [SC055E]: 'op -' takes no default arguments
-// DIAG: error [SC055E]: 'op <' must return 'bool'
 // DIAG: error [SC055E]: 'op -=' returns nothing
 // DIAG: error [SC114E]: 'op []' cannot return 'unsafe *T'
 // DIAG: error [SC055E]: 'op []' cannot be declared in an extension

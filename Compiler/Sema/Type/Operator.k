@@ -96,6 +96,7 @@ import AST::DeclFacts::{
     decl_is_instance,
     decl_pattern,
     decl_written_type,
+    derives_comparisons,
 }
 import AST::ExprFacts::{
     callee_decl,
@@ -1954,6 +1955,33 @@ pub class <T: type> OperatorTyping {
         // user operator on a record / extended type.
         var lb = self.dyn()->tu.kind_of(lt) != BuiltinKind::COUNT
         var rb = self.dyn()->tu.kind_of(rt) != BuiltinKind::COUNT
+
+        // `&&` `||` read bools. Asked before the user operators: a
+        // comparison whose declared operator gives a record is this error,
+        // with that operator noted, not a missing `op &&`.
+        if self._is_logical(k) {
+            var bad: *Expr? = null
+            if !self.dyn()->tu.is_bool(lt) {
+                bad = n->lhs
+            }
+
+            if !self.dyn()->tu.is_bool(rt)
+                && (bad == &null || self.dyn()->non_bool_comparison(bad) == &null) {
+                bad = n->rhs
+            }
+
+            if bad != &null && ((lb && rb) || self.dyn()->non_bool_comparison(bad) != &null) {
+                self.dyn()->fail_needing_bool(
+                    n,
+                    DiagID::SC067E,
+                    "logical operators require 'bool' operands; use a comparison or an explicit cast",
+                    bad,
+                )
+
+                return &null
+            }
+        }
+
         if !(lb && rb) {
             var found         = false
             var args: [*Expr]
@@ -2008,7 +2036,14 @@ pub class <T: type> OperatorTyping {
                 )
 
                 if found {
-                    if ut == &null {
+                    if ut == &null
+                        || !self._derives(
+                            n,
+                            src,
+                            unwrap!(ut),
+                            lt,
+                            rt,
+                        ) {
                         return &null
                     }
 
@@ -2098,27 +2133,12 @@ pub class <T: type> OperatorTyping {
                 }
             }
 
-            self.dyn()->fail(
-                n,
-                DiagID::SC066E,
-                f"no operator '{self.dyn()->sc->ctx->get_spelling(n->op_token)}' for operands '{self.dyn()->tu.str(lt)}' and '{self.dyn()->tu.str(rt)}'",
-            )
-
+            self.dyn()->fail(n, DiagID::SC066E, self._no_operator(n, lt, rt))
             return &null
         }
 
-        // builtins
+        // builtins (a non-bool `&&` / `||` operand failed above)
         if self._is_logical(k) {
-            if !self.dyn()->tu.is_bool(lt) || !self.dyn()->tu.is_bool(rt) {
-                self.dyn()->fail(
-                    n,
-                    DiagID::SC067E,
-                    "logical operators require 'bool' operands; use a comparison or an explicit cast",
-                )
-
-                return &null
-            }
-
             return self.dyn()->tu.builtin(BuiltinKind::Bool)
         }
 
@@ -2999,7 +3019,14 @@ pub class <T: type> OperatorTyping {
             )
 
             if found {
-                if ut == &null {
+                if ut == &null
+                    || !self._derives(
+                        n,
+                        TokenKind::OpLessEqualGreater,
+                        unwrap!(ut),
+                        li,
+                        ri,
+                    ) {
                     return false
                 }
 
@@ -3902,15 +3929,75 @@ pub class <T: type> OperatorTyping {
         n->poison()
     }
 
+    /// SC066E's message for a binary operator nothing declares or derives.
+    priv fn _no_operator(self, n: *BinaryOperatorExpr, lt: *Type?, rt: *Type?) -> string {
+        var sym = self.dyn()->sc->ctx->get_spelling(n->op_token)
+        return f"no operator '{sym}' for operands '{self.dyn()->tu.str(lt)}' and '{self.dyn()->tu.str(rt)}'"
+    }
+
+    /// `n` derived from the declared `from` (`op ==` or `op <=>`) just bound
+    /// on it, whose result is `ut`: only when `ut` is what the derived form
+    /// reads (derives_comparisons). Otherwise the comparison is missing:
+    /// the missing-operator error for operands `lt` / `rt`, with a note at
+    /// `from`. An imported operator keeps C++'s rewrite (its `<=>` answers a
+    /// comparison category, never Ordering), and a dependent result is the
+    /// instance's. False after the error.
+    priv fn _derives(self,
+                     n:    *BinaryOperatorExpr,
+                     from: TokenKind,
+                     ut:   *Type,
+                     lt:   *Type?,
+                     rt:   *Type?) -> bool {
+        var *f? = dyn_cast_if_present<FunctionDecl>(n->resolved_op)
+        if f == &null
+            || decl_is_imported(f)
+            || ut->is_dependent()
+            || derives_comparisons(self.dyn()->sc->well_known, from, ut) {
+            return true
+        }
+
+        if n->is_poisoned() {
+            return false
+        }
+
+        var want = "bool"
+        if from == TokenKind::OpLessEqualGreater {
+            want = "Ordering"
+        }
+
+        var msg = self._no_operator(n, lt, rt)
+        if n->op_token.kind == TokenKind::OpEqualEqualEqual {
+            msg = f"'===' compares the values with their 'op ==', and '{self.dyn()->tu.str(lt)}' has none"
+        }
+
+        var spell = self.dyn()->sc->ctx->get_spelling(n->op_token)
+        var sym   = OperatorFacts::symbol(unwrap!(f))
+        var b = self.dyn()->sc->diag->report(
+            DiagID::SC066E,
+            n->range.start,
+            msg.copy(),
+        )
+
+        b.first(n->range)
+        b.note(
+            f->range.start,
+            f"'op {sym}' returns '{self.dyn()->tu.str(ut)}'; '{spell}' is derived from it only when it returns '{want}'",
+        )->child_first(f->range)
+        b.emit()
+        n->poison()
+        return false
+    }
+
     priv fn _unary_bool(self, n: *UnaryOperatorExpr, ot: *Type) -> *Type? {
         if self.dyn()->tu.is_bool(ot) {
             return canon_unqual(ot)
         }
 
-        self.dyn()->fail(
+        self.dyn()->fail_needing_bool(
             n,
             DiagID::SC067E,
             f"'!' requires a 'bool' operand, not '{self.dyn()->tu.str(ot)}'",
+            n->operand,
         )
 
         return &null

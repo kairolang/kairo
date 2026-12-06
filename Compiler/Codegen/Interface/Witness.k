@@ -1216,7 +1216,7 @@ pub class EmitWitness {
         var k = m->op_token[0].kind
         if !OperatorFacts::is_compound(k)
             && k != TokenKind::OpLessEqualGreater
-            && !OperatorFacts::returns_bool(k)
+            && !OperatorFacts::is_comparison(k)
             && !self._self_typed(m, m->return_type) {
             return ""
         }

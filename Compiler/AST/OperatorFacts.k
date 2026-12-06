@@ -59,29 +59,29 @@ import Token::TokenKind::TokenKind
 /// `op []` is a place are facts of a declaration: OperatorFacts::is_postfix
 /// and OperatorFacts::is_place answer those.
 pub class OperatorRow {
-    pub var kind:         TokenKind
-    pub var cxx:          string ///< the C++ spelling; a keyword form's is its symbol (`and` is `&&`). "" where C++ has none.
-    pub var compound:     TokenKind ///< a binary operator's compound assignment (`+` has `+=`), else TkUnknown.
-    pub var base:         TokenKind ///< a compound assignment's binary operator (`+=` has `+`), else TkUnknown.
-    pub var ext:          string ///< the suffix of the function an extension's operator is named (LowerTargets::ext_op), or "".
-    pub var unary_only:   bool ///< no operand besides the receiver.
-    pub var returns_bool: bool ///< a comparison: its result is bool.
+    pub var kind:       TokenKind
+    pub var cxx:        string ///< the C++ spelling; a keyword form's is its symbol (`and` is `&&`). "" where C++ has none.
+    pub var compound:   TokenKind ///< a binary operator's compound assignment (`+` has `+=`), else TkUnknown.
+    pub var base:       TokenKind ///< a compound assignment's binary operator (`+=` has `+`), else TkUnknown.
+    pub var ext:        string ///< the suffix of the function an extension's operator is named (LowerTargets::ext_op), or "".
+    pub var unary_only: bool ///< no operand besides the receiver.
+    pub var comparison: bool ///< `==` `!=` `<` `<=` `>` `>=`: bool on builtins, a declared one's result is its own.
 
     fn OperatorRow(self,
-                   kind:         TokenKind,
-                   cxx_v:        string,
-                   compound:     TokenKind,
-                   base:         TokenKind,
-                   ext:          string,
-                   unary_only:   bool,
-                   returns_bool: bool) {
-        self.kind         = kind
-        self.cxx          = cxx_v.copy()
-        self.compound     = compound
-        self.base         = base
-        self.ext          = ext.copy()
-        self.unary_only   = unary_only
-        self.returns_bool = returns_bool
+                   kind:       TokenKind,
+                   cxx_v:      string,
+                   compound:   TokenKind,
+                   base:       TokenKind,
+                   ext:        string,
+                   unary_only: bool,
+                   comparison: bool) {
+        self.kind       = kind
+        self.cxx        = cxx_v.copy()
+        self.compound   = compound
+        self.base       = base
+        self.ext        = ext.copy()
+        self.unary_only = unary_only
+        self.comparison = comparison
     }
 }
 
@@ -1086,11 +1086,11 @@ pub class OperatorFacts {
         return r != &null && r->unary_only
     }
 
-    /// Comparisons, which must return bool (`in` too, with an operand: see
-    /// OperatorSignatureCheck).
-    pub static fn returns_bool(k: TokenKind) -> bool {
+    /// `==` `!=` `<` `<=` `>` `>=` (not `<=>`). A builtin one is a bool; a
+    /// declared one returns what it declares.
+    pub static fn is_comparison(k: TokenKind) -> bool {
         var *r? = operator_row(k)
-        return r != &null && r->returns_bool
+        return r != &null && r->comparison
     }
 
     /// `%`, `<<` and `>>`: built in on integers only, never on a float (a

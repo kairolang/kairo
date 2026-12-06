@@ -366,6 +366,26 @@ extend InterfaceEmitter {
                 continue
             }
 
+            // Only an Ordering result derives the comparisons, in Kairo and
+            // so for a C++ host (derives_comparisons). An expression body's
+            // result is its body's type.
+            var res: *Type? = null
+            if m->return_type != &null {
+                res = unwrap!(m->return_type)->canonical
+            } else if m->body_expr != &null {
+                res = unwrap!(m->body_expr)->type_
+            }
+
+            if self._cg->tu == &null
+                || unwrap!(self._cg->tu)->global_scope == &null
+                || !DeclFacts::derives_comparisons(
+                    unwrap!(self._cg->tu)->global_scope->well_known(),
+                    TokenKind::OpLessEqualGreater,
+                    res,
+                ) {
+                continue
+            }
+
             var other: *Declarations::ParamDecl? = null
             for var j: usize = 0; j < m->params.size(); ++j {
                 var *p = m->params[j]

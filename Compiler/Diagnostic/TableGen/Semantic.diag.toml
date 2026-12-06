@@ -1234,11 +1234,12 @@ group = "operators"
     an `op` declaration breaks one of the operator rules: the operator is not overloadable (`=`,
     `===`, ...), it has the wrong number of operands, it takes default arguments or a pack, it is
     declared in an extension when it must be a member, or its return type is wrong for the
-    operator (comparisons return `bool`, `<=>` returns `Ordering`, a subscript returns something,
-    compound assignments return nothing). the message names the rule.
+    operator (a containment `op in` returns `bool`, a subscript returns something, compound
+    assignments return nothing). the message names the rule. a comparison and `<=>` may return
+    any type.
 
     ```kairo
-    fn op ==(self, o: Self) -> int { ... }    // must return bool
+    fn op -=(self, o: Self) -> Self { ... }    // a compound assignment returns nothing
     ```
 
     ## how to fix

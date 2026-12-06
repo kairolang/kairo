@@ -41,6 +41,8 @@ import AST::Context::DeclContext::{
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
+    WellKnownDecls,
+    WellKnownType,
     cxx_root_name,
     entry_point_name,
 }
@@ -56,6 +58,8 @@ import AST::Node::Base::{
     Type,
 }
 import AST::Node::CanonicalNodes::{
+    BuiltinKind,
+    BuiltinType,
     QualifiedType,
     RecordType,
     canon_has_const,
@@ -1250,6 +1254,34 @@ pub fn representative(d: *Decl?) -> *Decl? {
     }
 
     return c
+}
+
+/// `t` is lang item `k`'s record: its canonical record's decl and `k`'s
+/// are one entity. False when `k` is unbound (`--no-prelude`).
+pub fn is_lang_record(wk: *WellKnownDecls?, t: *Type?, k: WellKnownType) -> bool {
+    var *ct? = canon_unqual(t)
+    if wk == &null || !isa_and_present<RecordType>(ct) {
+        return false
+    }
+
+    var *want? = wk->get(k)
+    return want != &null
+        && representative(cast<RecordType>(unwrap!(ct))->decl) == representative(want)
+}
+
+/// An operator `from` (`op ==` or `op <=>`) whose result is `t` derives the
+/// comparisons only when `t` is what the derived form reads: `!=` negates
+/// an `op ==`'s bool, `<` `<=` `>` `>=` (and `==` / `!=` without an
+/// `op ==`) test an `op <=>`'s Ordering against 0. Any other result
+/// derives nothing, and those comparisons are missing.
+pub fn derives_comparisons(wk: *WellKnownDecls?, from: TokenKind, t: *Type?) -> bool {
+    if from == TokenKind::OpLessEqualGreater {
+        return is_lang_record(wk, t, WellKnownType::Ordering)
+    }
+
+    var *u? = canon_unqual(t)
+    return isa_and_present<BuiltinType>(u)
+        && cast<BuiltinType>(unwrap!(u))->builtin == BuiltinKind::Bool
 }
 
 /// The declaration that says how visible `d`'s entity is: the link of its

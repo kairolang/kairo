@@ -161,6 +161,7 @@ import AST::Node::Types::{
     FunctionPointerType,
     NullableType,
 }
+import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
@@ -2407,17 +2408,69 @@ pub class ExprTyper
     /// # outcomes
 
     fn fail(self, e: *Expr?, id: DiagID, const msg: string) {
+        self.fail_needing_bool(e, id, msg, &null)
+    }
+
+    /// `fail`, where a bool was needed from `operand`: when that is a
+    /// comparison whose declared operator returns another type, the note
+    /// names the operator, since the use alone does not show why.
+    fn fail_needing_bool(self, e: *Expr?, id: DiagID, const msg: string, operand: *Expr?) {
         if e == &null {
             return
         }
 
         if !e->is_poisoned() {
-            self.sc->diag->report(id, e->range.start, msg.copy()).first(
-                e->range,
-            )->emit()
+            var b = self.sc->diag->report(id, e->range.start, msg.copy())
+            b.first(e->range)
+            self.note_comparison_result(&b, operand)
+            b.emit()
         }
 
         e->poison()
+    }
+
+    /// The declared operator `e` calls when `e` is a comparison and that
+    /// operator's result is no bool (a comparison returns whatever its
+    /// operator declares), else null. A derived comparison is a bool. Kairo
+    /// operators only.
+    fn non_bool_comparison(self, e: *Expr?) -> *FunctionDecl? {
+        var *c? = dyn_cast_if_present<Expressions::BinaryOperatorExpr>(
+            self.tu.strip_parens(e),
+        )
+
+        if c == &null
+            || c->op_rewrite != Expressions::OpRewrite::None
+            || c->type_ == &null
+            || self.tu.is_bool(c->type_) {
+            return &null
+        }
+
+        // An imported operator keeps C++'s rules (its result may convert,
+        // and C++ may declare `operator&&` on it): not this note's case.
+        var *f? = dyn_cast_if_present<FunctionDecl>(c->resolved_op)
+        if f == &null
+            || !f->is_operator
+            || decl_is_imported(f)
+            || !OperatorFacts::is_comparison(OperatorFacts::op_kind(f)) {
+            return &null
+        }
+
+        return f
+    }
+
+    /// A note at the operator non_bool_comparison finds for `e`, if any.
+    fn note_comparison_result(self, b: *DiagBuilder, e: *Expr?) {
+        var *f? = self.non_bool_comparison(e)
+        if f == &null {
+            return
+        }
+
+        var sym = OperatorFacts::symbol(unwrap!(f))
+        var ts  = self.tu.str(unwrap!(self.tu.strip_parens(e))->type_)
+        b->note(
+            f->range.start,
+            f"'op {sym}' is declared here returning '{ts}'; a comparison is a 'bool' only when its operator returns one",
+        )->child_first(f->range)
     }
 
     fn warn(self, e: *Expr?, id: DiagID, const msg: string) {

@@ -317,8 +317,8 @@ pub class <T: type> PatternTyping {
             sc->ctx->make_token(p->range, TokenKind::OpEqualEqual, "=="),
         )
 
-        self.dyn()->type_of(eq, &null)
-        if eq->is_poisoned() {
+        // The test is read as a bool, which a declared `op ==` need not give.
+        if !self.dyn()->require_bool(eq, "a constant pattern's '=='") || eq->is_poisoned() {
             p->poison()
             return
         }
