@@ -35,7 +35,8 @@
 ///     Mode by value (not `@inout` / `@move`), not `self`, not already
 ///     `const`, not a pack, named, of a concrete RECORD type whose category
 ///     is COPY and which is not trivially copyable: a string, a vector, a
-///     map, a class with a copy constructor. A MOVE record keeps its value
+///     map, a class with a copy constructor, Kairo's or an imported C++
+///     one (its lifecycle facts come from clang). A MOVE record keeps its value
 ///     (taking ownership is the point of the parameter); a trivially
 ///     copyable record keeps it too (a register pair beats a pointer, and
 ///     Sema has no record layout yet for a size threshold); a scalar, a
@@ -866,7 +867,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         }
 
         var *rd? = self._tu.record_decl(c)
-        if rd == &null || isa<InterfaceDecl>(rd) || decl_is_imported(rd) {
+        if rd == &null || isa<InterfaceDecl>(rd) {
             return false
         }
 

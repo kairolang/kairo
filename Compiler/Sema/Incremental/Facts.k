@@ -1505,7 +1505,11 @@ priv fn _incr_name_row(const mod_name: string, const scope: string, const name: 
 }
 
 /// The files whose file scope `tu`'s overlay can hold names of: everything
-/// it imports, and from there on only what is re-exported.
+/// it imports, and from there on only what is re-exported. A header is
+/// listed only as the header of a `pub` / `prot` ffi import, `ffi:<module>`,
+/// and never walked: header content is keyed whole, but whether a file
+/// re-exports it is the file's surface, so flipping the `pub` re-checks the
+/// readers of that file's overlay (R2).
 priv fn _incr_surface(tu:   *TranslationUnit?,
                       g:    *GlobalDisambigTable,
                       psym: *PreprocessorSymbolTable?,
@@ -1518,10 +1522,15 @@ priv fn _incr_surface(tu:   *TranslationUnit?,
     while work.size() > 0 {
         var *cur        = work.remove(work.size() - 1)
         var fids: [u32]
+        // parallel to fids: reached through a re-exporting import. An
+        // ffi import's closure edges carry it as well, so only the
+        // import's own header (resolved_fid) is marked.
+        var reexp: [bool]
         for var i: usize = 0; i < cur->import_edges.size(); ++i {
             var *e = cur->import_edges.get(i)
             if first || e->decl == &null || unwrap!(e->decl)->is_public() || unwrap!(e->decl)->is_protected() {
                 fids.push(e->target_fid)
+                reexp.push(false)
             }
         }
 
@@ -1532,15 +1541,25 @@ priv fn _incr_surface(tu:   *TranslationUnit?,
                 continue
             }
 
-            if first || imp->is_public() || imp->is_protected() || imp->is_prelude {
+            var re = imp->is_public() || imp->is_protected()
+            if first || re || imp->is_prelude {
                 fids.push(imp->resolved_fid)
+                reexp.push(re)
             }
         }
 
         first = false
         for var i: usize = 0; i < fids.size(); ++i {
             var *c? = g->get_context(fids[i])
-            if c == &null || c->tu == &null || unwrap!(c->tu)->is_foreign {
+            if c == &null || c->tu == &null {
+                continue
+            }
+
+            if unwrap!(c->tu)->is_foreign {
+                if reexp[i] {
+                    out->push("ffi:" + incr_module(c, psym))
+                }
+
                 continue
             }
 

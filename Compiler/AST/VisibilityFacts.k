@@ -195,6 +195,24 @@ pub fn reexports_to(edge: *Decl?, src: *TranslationUnit, importer: *TranslationU
     return edge->is_protected() && same_module(src, importer)
 }
 
+/// Target `t` of `src`'s overlay is surface to `importer`: the import that
+/// brought it re-exports there (reexports_to). Never src's `cxx`, which is
+/// bound per file from all its ffi imports with the first as origin:
+/// `cxx::std` exists only in a file that imports a C++ header itself.
+pub fn target_reexports_to(t:        *OverlayTarget?,
+                           src:      *TranslationUnit,
+                           importer: *TranslationUnit?) -> bool {
+    if t == &null {
+        return false
+    }
+
+    if t->decl != &null && t->decl == src->cxx_module {
+        return false
+    }
+
+    return reexports_to(t->origin, src, importer)
+}
+
 /// The visibility an unmarked top-level declaration of `tu` has: Public
 /// under the old rule (-fdefault-visibility=pub, builtin, std, a C/C++
 /// header), else Protected in a module and Private outside one.

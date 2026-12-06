@@ -95,7 +95,7 @@ import AST::VisibilityFacts::{
     overlay_target_decl,
     overlay_target_tu,
     overlay_target_visible,
-    reexports_to,
+    target_reexports_to,
     tu_module_dir,
 }
 import Diagnostic::Code::DiagCode
@@ -375,7 +375,7 @@ pub class ImportResolution {
     /// cell/decl and src_fid: what is re-exported is the original thing, not
     /// a copy of it. A target whose origin import is private is never folded
     /// (wall 1), nor one whose origin is a `prot import` when this TU is not
-    /// in the source's module (VisibilityFacts::reexports_to).
+    /// in the source's module (VisibilityFacts::target_reexports_to).
     priv fn _fold_reexports(self,
                             id:      *ImportDecl,
                             overlay: *ImportOverlay?,
@@ -410,13 +410,8 @@ pub class ImportResolution {
             }
 
             for var i: usize = 0; i < e->targets.size(); ++i {
-                var t   = e->targets[i]
-                var *o? = dyn_cast_if_present<ImportDecl>(t.origin)
-                if o == &null {
-                    continue
-                }
-
-                if !reexports_to(o, src_tu, self.sc->tu) {
+                var t = e->targets[i]
+                if !target_reexports_to(&t, src_tu, self.sc->tu) {
                     continue
                 }
 
@@ -585,10 +580,11 @@ pub class ImportResolution {
                           const name:      string,
                           at:              SourceRange,
                           src_tu:          *TranslationUnit) -> *OverloadCell? {
-        var disp  = if (prev_is_module) => (f"module '{prev_name}'") else => f"'{prev_name}'"
-        var *syms = src_syms
-
-        if prev != &null {
+        var disp = if (prev_is_module) => (f"module '{prev_name}'") else => f"'{prev_name}'"
+        var cell: *OverloadCell? = null
+        if prev == &null {
+            cell = SymbolTable::lookup_foreign(src_syms, src_imms, name)
+        } else {
             var *d? = prev->get(0)
             if d == &null {
                 return &null
@@ -620,10 +616,23 @@ pub class ImportResolution {
                 return &null
             }
 
-            syms = unwrap!(dc->dc_symbols)
+            // probed in the scope's own TU, never src's: a re-exported
+            // header's namespace or `as` handle is keyed in the header's
+            // table. A module or namespace is every opening in the cell; any
+            // other step is the first decl's scope only.
+            var cands: [*Decl]
+            cands.push(unwrap!(d))
+            if isa<ModuleDecl>(d) {
+                for var i: usize = 1; i < prev->size(); ++i {
+                    if isa_and_present<ModuleDecl>(prev->get(i)) {
+                        cands.push(unwrap!(prev->get(i)))
+                    }
+                }
+            }
+
+            cell = self._member_cell(cands, name)
         }
 
-        var *cell? = SymbolTable::lookup_foreign(syms, src_imms, name)
         if cell == &null && prev == &null {
             // Top level of the source FILE: its pub/prot imports are part of
             // its surface (two walls). They live in its overlay, not its
@@ -700,8 +709,7 @@ pub class ImportResolution {
         }
 
         for var i: usize = 0; i < entry->targets.size(); ++i {
-            var *o? = dyn_cast_if_present<ImportDecl>(entry->targets[i].origin)
-            if o != &null && reexports_to(o, src_tu, self.sc->tu) {
+            if target_reexports_to(&entry->targets[i], src_tu, self.sc->tu) {
                 return &entry->merged
             }
         }
@@ -1340,8 +1348,8 @@ pub class ImportResolution {
     /// `ffi_orig` is the TU's first ffi import, for the notes.
     priv fn _resolve_cxx(self, id: *ImportDecl, overlay: *ImportOverlay, ffi_orig: *ImportDecl?) {
         var path = self._cxx_path(id, id->path_segments.size())
-        // re-exporting a C++ name is open (pub ffi import has the same
-        // question); refused, the import still binds for this file
+        // a `cxx::` path is not re-exported (a `pub ffi import` is); refused,
+        // the import still binds for this file
         if id->is_public() || id->is_protected() {
             var vw = if (id->is_public()) => ("pub") else => "prot"
             var b = self.sc->diag->report(
@@ -1465,9 +1473,7 @@ pub class ImportResolution {
                       const at_path: string,
                       tok:           Token,
                       ffi_orig:      *ImportDecl?) -> bool {
-        var name                   = self.sc->ctx->get_spelling(tok)
-        var scopes: [*DeclContext]
-        var have                   = llvm::DenseSet<u64>()
+        var name = self.sc->ctx->get_spelling(tok)
         for var i: usize = 0; i < cands.size(); ++i {
             if !isa<ModuleDecl>(cands[i]) {
                 var b = self.sc->diag->report(
@@ -1487,14 +1493,10 @@ pub class ImportResolution {
                 b.emit()
                 return false
             }
-
-            NameLookup::module_scopes_once(cands[i], &have, &scopes)
         }
 
-        var imm           = self.sc->imm_table()->intern_ident_copy(name)
         var next: [*Decl]
-        var ml            = MemberLookup(self.sc)
-        ml.in_scopes(scopes, DeclName::ident(imm), name, &next)
+        self._members_in(cands, name, &next)
         if next.size() > 0 {
             cands = next
             return true
@@ -1518,6 +1520,65 @@ pub class ImportResolution {
 
         b.emit()
         return false
+    }
+
+    /// `name` in the scopes `cands` denote, each decl once, into `out`: every
+    /// opening of a module or namespace (NameLookup::module_scopes_once),
+    /// else the one scope the decl owns. Each scope is probed in its own
+    /// TU's identifier space (MemberLookup::in_scope).
+    ///
+    /// ### Returns
+    /// the frozen cell when exactly one scope answered, else null.
+    priv fn _members_in(self,
+                        const cands: [*Decl],
+                        const name:  string,
+                        @inout out:  [*Decl]) -> *OverloadCell? {
+        var scopes: [*DeclContext]
+        var have                   = llvm::DenseSet<u64>()
+        for var i: usize = 0; i < cands.size(); ++i {
+            if isa<ModuleDecl>(cands[i]) {
+                NameLookup::module_scopes_once(cands[i], &have, &scopes)
+                continue
+            }
+
+            var *dc? = NameLookup::context_of(
+                NameLookup::representative(cands[i]),
+            )
+
+            if dc != &null && have.insert(dc as usize as u64).second {
+                scopes.push(unwrap!(dc))
+            }
+        }
+
+        var imm = self.sc->imm_table()->intern_ident_copy(name)
+        var ml  = MemberLookup(self.sc)
+        return ml.in_scopes(scopes, DeclName::ident(imm), name, &out)
+    }
+
+    /// _members_in as one cell: the frozen one when a single scope answered,
+    /// a new one holding the union when several did, null on a miss.
+    priv fn _member_cell(self, const cands: [*Decl], const name: string) -> *OverloadCell? {
+        var found:   [*Decl]
+        var *frozen?         = self._members_in(cands, name, &found)
+        if frozen != &null {
+            return frozen
+        }
+
+        if found.size() == 0 {
+            return &null
+        }
+
+        return self._new_cell(found)
+    }
+
+    /// A fresh cell holding `decls`, in order.
+    priv fn _new_cell(self, const decls: [*Decl]) -> *OverloadCell {
+        var *cell = unsafe (self.sc->ctx->alloc_init_cleanup<OverloadCell>() as *OverloadCell)
+        for var i: usize = 0; i < decls.size(); ++i {
+            cell->append(decls[i])
+        }
+
+        return cell
     }
 
     /// Bind what a cxx path named under `vis`. Never under `std`: a bare
@@ -1547,13 +1608,9 @@ pub class ImportResolution {
             return
         }
 
-        var *cell = unsafe (self.sc->ctx->alloc_init_cleanup<OverloadCell>() as *OverloadCell)
-        for var i: usize = 0; i < cands.size(); ++i {
-            cell->append(cands[i])
-        }
-
-        var fid  = self.sc->ctx->fid
-        var *tu? = NameLookup::tu_of(cands[0]->lexical_dc)
+        var *cell = self._new_cell(cands)
+        var fid   = self.sc->ctx->fid
+        var *tu?  = NameLookup::tu_of(cands[0]->lexical_dc)
         if tu != &null {
             fid = tu->fid
         }

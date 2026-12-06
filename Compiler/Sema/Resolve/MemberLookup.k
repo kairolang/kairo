@@ -103,7 +103,7 @@ import AST::Node::Types::{
     PointerType,
 }
 import AST::OperatorFacts::op_decl_name
-import AST::VisibilityFacts::reexports_to
+import AST::VisibilityFacts::target_reexports_to
 import Diagnostic::Code::DiagCode
 import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
@@ -665,7 +665,7 @@ pub class MemberLookup {
     /// table. So `foo::f` has to ask foo's overlay, which is what this does.
     ///
     /// Returns null unless some target under that key came in through an
-    /// import that re-exports to this TU (VisibilityFacts::reexports_to): a
+    /// import that re-exports to this TU (VisibilityFacts::target_reexports_to): a
     /// PRIVATE import edge in the source is never surface (wall 1), and a
     /// `prot` one only for files of the source's module.
     ///
@@ -729,7 +729,7 @@ pub class MemberLookup {
                 continue
             }
 
-            if reexports_to(o, tu, self.sc->tu) {
+            if target_reexports_to(&entry->targets[i], tu, self.sc->tu) {
                 surface = true
                 break
             }

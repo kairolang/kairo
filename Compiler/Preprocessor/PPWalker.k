@@ -813,7 +813,7 @@ pub class PPWalker {
             }
 
             if k == TokenKind::KwFfi {
-                self._handle_ffi()
+                self._handle_ffi(VisibilityKind::None, SourceRange::invalid())
                 continue
             }
 
@@ -843,6 +843,15 @@ pub class PPWalker {
                 if nk == TokenKind::KwImport {
                     self._src->next() // consume visibility keyword
                     self._handle_import(vis)
+                    continue
+                }
+
+                // the keyword is the import's: emitted, it landed on the
+                // next declaration of the file, since the import's own
+                // tokens never reach the parser
+                if self._ffi_import_at(1) {
+                    var vr = self._src->next().range
+                    self._handle_ffi(vis, vr)
                     continue
                 }
 
@@ -1543,7 +1552,27 @@ pub class PPWalker {
         return if (g == "1") => ("") else => g
     }
 
-    priv fn _handle_ffi(self) {
+    /// line breaks between an `ffi "lang"` at peek(at) and what it applies to
+    priv fn _ffi_breaks(self, at: usize) -> usize {
+        var nl: usize = 0
+        while self._src->peek(at + 2 + nl).kind == TokenKind::TkNewLine {
+            nl += 1
+        }
+
+        return nl
+    }
+
+    /// peek(at) starts `ffi "lang" import`, line breaks before `import`
+    /// included (_handle_ffi reports and joins them)
+    priv fn _ffi_import_at(self, at: usize) -> bool {
+        return self._src->peek(at).kind == TokenKind::KwFfi
+            && self._src->peek(at + 1).kind == TokenKind::LitString
+            && self._src->peek(at + 2 + self._ffi_breaks(at)).kind == TokenKind::KwImport
+    }
+
+    /// `vis` / `vis_range`: a `pub`, `prot` or `priv` written before the
+    /// `ffi`, already consumed; None for none. Only an import takes one here.
+    priv fn _handle_ffi(self, vis: VisibilityKind, vis_range: SourceRange) {
         // Decide form by lookahead BEFORE emitting anything.
         //   peek0 = ffi, peek1 = "lang", peek2 = import | { | decl-lead
         var p2 = self._src->peek(2).kind
@@ -1564,11 +1593,7 @@ pub class PPWalker {
         // Every documented form (imports.mdx, c-cpp-calling.mdx)
         // keeps `ffi "lang"` and what it applies to on one line. Reported
         // once, then read as the joined line, so nothing cascades.
-        var nl: usize = 0
-        while self._src->peek(2 + nl).kind == TokenKind::TkNewLine {
-            nl += 1
-        }
-
+        var nl = self._ffi_breaks(0)
         if nl > 0 {
             var lang = self._src->peek(1)
             var what = self._src->peek(2 + nl)
@@ -1782,6 +1807,11 @@ pub class PPWalker {
                 lang_tok,
                 fr,
             )
+
+            // `pub` / `prot` make it a re-export (Imports.md#re-exports)
+            if vis != VisibilityKind::None {
+                fid_node->set_visibility(vis, vis_range)
+            }
 
             self._tu->imports.push(fid_node)
 

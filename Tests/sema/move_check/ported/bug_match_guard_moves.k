@@ -18,7 +18,7 @@ fn second_guard_moves_again(v: i32) -> i32 {
     var a = Tok(1)
     match v {
         case 1 where take_true(a) { return 1 }
-        case 2 where take_true(a) { return 2 } //! SC052E
+        case 1 where take_true(a) { return 2 } //! SC052E
         default { return 3 }
     }
 }
@@ -31,9 +31,6 @@ fn default_reads_after_failed_guard(v: i32) -> i32 {
     }
 }
 
-// XFAIL: *
-
-// XFAIL: *
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 // CHECK: bug_match_guard_moves.k:21:{{[0-9]+}}: error [SC052E]:
