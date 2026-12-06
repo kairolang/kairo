@@ -367,6 +367,14 @@ pub class Path {
         return t
     }
 
+    /// whether `p` is spelled absolute: rooted at `/` (the generic form Path
+    /// stores on every host), or absolute for the host, which on Windows
+    /// adds a drive (`D:/x`) or a UNC root.
+    pub static fn is_absolute_str(const p: string) -> bool {
+        return (p.size() > 0 && p.data()[0] == ('/' as u8))
+            || llvm::sys::path::is_absolute(llvm::Twine(kairo::sref(p)))
+    }
+
     /// whether `p` names something on disk. One stat, no Path built,
     /// for probes that only need the answer.
     pub static fn exists_at(const p: string) -> bool {

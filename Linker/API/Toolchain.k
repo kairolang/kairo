@@ -321,9 +321,9 @@ pub class Toolchain {
             self.has_manifest = true
             self._layout_manifest(&msgs)
         } else if darwin {
-            self._layout_sdk(&msgs)
+            self._layout_sdk(o->no_sysroot_files(), &msgs)
         } else if coff && self.libc == "mingw" {
-            self._layout_mingw(t->arch_name, &msgs)
+            self._layout_mingw(t->arch_name, o->no_sysroot_files(), &msgs)
         } else if coff {
             self._layout_msvc(&msgs)
         } else if wasm {
@@ -461,8 +461,9 @@ pub class Toolchain {
 
     /// An Apple SDK. lld searches <sdk>/usr/lib itself through -syslibroot;
     /// the directory is recorded so static archive lookups and --print-dirs
-    /// see it.
-    priv fn _layout_sdk(self, @inout msgs: [LinkMessage]) {
+    /// see it. A link that reads nothing from the sysroot (`unused`) takes
+    /// an SDK without usr/lib.
+    priv fn _layout_sdk(self, unused: bool, @inout msgs: [LinkMessage]) {
         self.style        = "sdk"
         self.pass_sysroot = false
         if !LinkFS::is_dir(self.sysroot) {
@@ -477,7 +478,7 @@ pub class Toolchain {
         }
 
         self._add_dir(LinkText::join(self.sysroot.copy(), "usr/lib"))
-        if self.lib_dirs.is_empty() {
+        if self.lib_dirs.is_empty() && !unused {
             msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,
@@ -543,8 +544,12 @@ pub class Toolchain {
     /// A mingw-w64 install without a manifest: a distro's
     /// /usr/<arch>-w64-mingw32, or an llvm-mingw / MSYS2 root that keeps
     /// <arch>-w64-mingw32/ inside. A lib dir counts only if it holds the
-    /// mingw runtime.
-    priv fn _layout_mingw(self, const spelled_arch: string, @inout msgs: [LinkMessage]) {
+    /// mingw runtime. A link that reads nothing from the sysroot (`unused`)
+    /// needs no runtime.
+    priv fn _layout_mingw(self,
+                          const spelled_arch: string,
+                          unused:             bool,
+                          @inout msgs:        [LinkMessage]) {
         self.style        = "prefix"
         self.pass_sysroot = false
 
@@ -566,7 +571,7 @@ pub class Toolchain {
             }
         }
 
-        if self.lib_dirs.is_empty() {
+        if self.lib_dirs.is_empty() && !unused {
             msgs.push(
                 LinkDiag::make(
                     LinkSeverity::Error,

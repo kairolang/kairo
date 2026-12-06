@@ -164,9 +164,9 @@ pub class EmitCXXHeader {
         ie.split_cycle = group != 0
         ie.cycle_tail  = group != 0 && ts.line_mode
         ie.cycle_defs  = group != 0 && !ts.layout
-        // kals' bridge headers keep every line where #line and the layout
-        // put it, so only a plain header gets the guard
-        ie.macro_guard = !ts.line_mode
+        // every header gets the guard: guard_macros keeps a #line header's
+        // attribution and a layout header's physical lines where they are
+        ie.macro_guard = true
         ie.run()
         if ie.cycle_tail {
             // The tail includes the whole header of every module the plan
@@ -268,13 +268,28 @@ pub class EmitCXXHeader {
             self.tail_text = ts.tail_out.copy()
         }
 
-        self.decl_text = EmitCXXHeader::guard_macros(self.decl_text)
-        return EmitCXXHeader::guard_macros(ts.out)
+        self.decl_text = EmitCXXHeader::guard_macros(self.decl_text, "", "")
+        if ts.layout {
+            // The mark is in the prelude, whose lines are free; the header's
+            // are pinned to the Kairo file, so its pops follow its last line.
+            var header = ts.out.copy()
+            var pops   = EmitCXXHeader::guard_pops(self.prelude, header)
+            self.prelude = EmitCXXHeader::guard_macros(self.prelude, header, "")
+            if !pops.is_empty() {
+                header = EmitCXXHeader::_drop_mark(header)
+            }
+
+            return EmitCXXHeader::guard_macros(header, "", "") + pops
+        }
+
+        return EmitCXXHeader::guard_macros(ts.out, "", ts.self_path)
     }
 
     /// `text` with its EmitPlan::macro_guard_mark line replaced by
     /// `#pragma push_macro("N")` and `#undef N` for every name N spelled
-    /// after it, `#undef N` again after each later `#include`, and
+    /// after it (and in `extra`, the header's own text when `text` is its
+    /// layout prelude), `#undef N` again after each later run of `#include`
+    /// and conditional lines, and
     /// `#pragma pop_macro("N")` for each at the end; text with no mark comes
     /// back as is. A C++ file may include the header with a
     /// macro of a name the header declares or uses defined (windows.h's
@@ -283,7 +298,14 @@ pub class EmitCXXHeader {
     /// either. Keywords and names reserved to the implementation
     /// ([lex.name]/3) are left alone: the header's own `__KAIRO_` guards and
     /// the compiler's predefined macros are macros it means.
-    pub static fn guard_macros(const text: string) -> string {
+    /// The lines added move every line after them, so with `self_path` (a
+    /// #line header's own file) each `#line` that names it is renumbered;
+    /// one that names a Kairo file does not depend on the physical line.
+    /// A layout prelude has no pops here: guard_pops writes them for the end
+    /// of its header.
+    pub static fn guard_macros(const text:      string,
+                               const extra:     string,
+                               const self_path: string) -> string {
         var mark = EmitPlan::macro_guard_mark() + "\n"
         var at   = find(text, mark, 0)
         if at == usize::MAX {
@@ -291,7 +313,7 @@ pub class EmitCXXHeader {
         }
 
         var body  = at + mark.size()
-        var names = EmitCXXHeader::_spelled_names(text, body)
+        var names = EmitCXXHeader::_guard_names(text, body, extra)
         var out   = text.subslice(0, at)
         var undef = ""
         for *n in names {
@@ -300,20 +322,36 @@ pub class EmitCXXHeader {
         }
 
         out += undef
+        // lines written in place of the mark line
+        var shift = names.size() * 2
         // an include after the mark (<exception> in the panic helpers) may
-        // define a name again: undefined again after it
-        var i = body
+        // define a name again: undefined again where its run of directives
+        // ends, no code sits inside one, and a cycle tail's #ifdef block
+        // stays one block
+        var again = false
+        var i     = body
         while i < text.size() {
             var e    = find(text, "\n", i)
             var end  = if (e == usize::MAX) => text.size() else => e + 1
             var line = text.subslice(i, end - i)
-            out += line
-            if line.starts_with("#include") {
-                if e == usize::MAX {
-                    out.push('\n' as u8)
-                }
-
+            if again && !EmitCXXHeader::_in_include_run(line) {
                 out += undef
+                shift += names.size()
+                again = false
+            }
+
+            if !self_path.is_empty() && line.starts_with("#line ") {
+                out += EmitCXXHeader::_shift_line_directive(
+                    line,
+                    self_path,
+                    shift,
+                )
+            } else {
+                out += line
+            }
+
+            if line.starts_with("#include") {
+                again = true
             }
 
             i = end
@@ -323,11 +361,96 @@ pub class EmitCXXHeader {
             out.push('\n' as u8)
         }
 
-        for *n in names {
+        if again {
+            out += undef
+        }
+
+        if extra.is_empty() {
+            out += EmitCXXHeader::_pops(names)
+        }
+
+        return out
+    }
+
+    /// The pops of the guard `prelude` opens for a layout `header`: empty
+    /// when the prelude has no mark.
+    pub static fn guard_pops(const prelude: string, const header: string) -> string {
+        var mark = EmitPlan::macro_guard_mark() + "\n"
+        var at   = find(prelude, mark, 0)
+        if at == usize::MAX {
+            return ""
+        }
+
+        return EmitCXXHeader::_pops(
+            EmitCXXHeader::_guard_names(prelude, at + mark.size(), header),
+        )
+    }
+
+    /// Whether `line` may sit between an `#include` and the `#undef`s that
+    /// follow it: an include or a conditional, neither of which expands a
+    /// guarded name.
+    priv static fn _in_include_run(const line: string) -> bool {
+        return line.starts_with("#include")
+            || line.starts_with("#if")
+            || line.starts_with("#el")
+            || line.starts_with("#endif")
+    }
+
+    /// `text` with a leftover mark line blanked: the layout keeps the line.
+    priv static fn _drop_mark(const text: string) -> string {
+        var mark = EmitPlan::macro_guard_mark() + "\n"
+        var at   = find(text, mark, 0)
+        if at == usize::MAX {
+            return text.copy()
+        }
+
+        return text.subslice(0, at) + "\n" + text.subslice(
+            at + mark.size(),
+            text.size() - at - mark.size(),
+        )
+    }
+
+    priv static fn _pops(const names: [string]) -> string {
+        var out = ""
+        for const *n in names {
             out += "#pragma pop_macro(\"" + *n + "\")\n"
         }
 
         return out
+    }
+
+    /// The names guarded: those `text` spells from `from` on and those of
+    /// `extra`.
+    priv static fn _guard_names(const text: string, from: usize, const extra: string) -> [string] {
+        if extra.is_empty() {
+            return EmitCXXHeader::_spelled_names(text, from)
+        }
+
+        return EmitCXXHeader::_spelled_names(
+            text.subslice(from, text.size() - from) + "\n" + extra,
+            0,
+        )
+    }
+
+    /// `line`, a `#line N "file"` directive, moved when it names `self_path`
+    /// by `written` less one: the lines written in place of the one mark line.
+    /// N is at least 1, so N + written - 1 never wraps.
+    priv static fn _shift_line_directive(const line:      string,
+                                         const self_path: string,
+                                         written:         usize) -> string {
+        var i: usize = 6
+        var n: usize = 0
+        while i < line.size() && is_digit(line.data()[i]) {
+            n = n * 10 + ((line.data()[i] - ('0' as u8)) as usize)
+            i += 1
+        }
+
+        var rest = line.subslice(i, line.size() - i)
+        if rest != " \"" + self_path + "\"\n" {
+            return line.copy()
+        }
+
+        return f"#line {n + written - 1}" + rest
     }
 
     /// Every name `text` spells from byte `from` on, once, in the order first

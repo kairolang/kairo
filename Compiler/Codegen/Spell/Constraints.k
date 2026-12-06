@@ -553,9 +553,12 @@ extend Speller {
     /// virtual then, written or not). Such a class carries the hidden
     /// `__kairo_layout()` (InterfaceEmitter::_layout_virtual) that
     /// `__builtin_dynamic_size` / `_align` read. An imported base is not
-    /// looked into: it has no `__kairo_layout()` to override, and the
-    /// intrinsic's body refuses a polymorphic T without one.
-    static fn has_virtual_dtor(d0: *Decl?, depth: u32 = 0) -> bool {
+    /// looked into by default: it has no `__kairo_layout()` to override, and
+    /// the intrinsic's body refuses a polymorphic T without one. With
+    /// `through_imported` a virtual destructor an imported C++ base declares
+    /// counts too, for the reader that only needs to know C++ will run a
+    /// deleting destructor for the class.
+    static fn has_virtual_dtor(d0: *Decl?, depth: u32 = 0, through_imported: bool = false) -> bool {
         if d0 == &null || depth > 64 {
             return false
         }
@@ -564,7 +567,12 @@ extend Speller {
             Speller::rep(DeclFacts::decl_pattern(Speller::rep(d0))),
         )
 
-        if cd == &null || DeclFacts::decl_is_imported(cd) {
+        if cd == &null {
+            return false
+        }
+
+        var imported = DeclFacts::decl_is_imported(cd)
+        if imported && !through_imported {
             return false
         }
 
@@ -579,7 +587,8 @@ extend Speller {
             }
 
             if m->abi == Declarations::AbiKind::Virtual
-                || m->abi == Declarations::AbiKind::Override {
+                || m->abi == Declarations::AbiKind::Override
+                || (imported && m->ffi_virtual) {
                 return true
             }
         }
@@ -600,7 +609,7 @@ extend Speller {
                     cast<GenericParamType>(unwrap!(bc)),
                 )
 
-                if pb != &null && Speller::has_virtual_dtor(pb->decl, depth + 1) {
+                if pb != &null && Speller::has_virtual_dtor(pb->decl, depth + 1, through_imported) {
                     return true
                 }
 
@@ -611,7 +620,11 @@ extend Speller {
                 continue
             }
 
-            if Speller::has_virtual_dtor(cast<RecordType>(unwrap!(bc))->decl, depth + 1) {
+            if Speller::has_virtual_dtor(
+                cast<RecordType>(unwrap!(bc))->decl,
+                depth + 1,
+                through_imported,
+            ) {
                 return true
             }
         }

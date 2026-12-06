@@ -286,7 +286,7 @@ extend InterfaceEmitter {
             return true
         }
 
-        return Speller::has_virtual_dtor(d)
+        return Speller::has_virtual_dtor(d, 0, true)
     }
 
     /// What _cxx_alloc_ops calls, once per header or host TU: the allocator

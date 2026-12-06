@@ -484,7 +484,7 @@ def fix_ld_scripts(root: Path) -> list[Path]:
                     return m.group(0)
                 if (p.parent / Path(op).name).is_file():
                     return Path(op).name
-                bad.append(f"{p.relative_to(root)}: {op}")
+                bad.append(f"{p.relative_to(root).as_posix()}: {op}")
                 return op
 
             new = _LD_SCRIPT_ABS.sub(bare, text)
@@ -492,7 +492,7 @@ def fix_ld_scripts(root: Path) -> list[Path]:
                 write_new(p, new)
                 fixed.append(p)
     for p in fixed:
-        log(f"  linker script {p.relative_to(root)}: host paths made bare names")
+        log(f"  linker script {p.relative_to(root).as_posix()}: host paths made bare names")
     if bad:
         die(f"{root.name}: linker scripts name files that are not in the root: {', '.join(bad)}")
     return fixed

@@ -151,6 +151,13 @@ pub class LinkerOptions {
         return self.no_default_libs || self.freestanding
     }
 
+    /// The link takes neither startup objects nor default libraries
+    /// (-nostdlib), so nothing is read from the sysroot and a sysroot that
+    /// holds no runtime is no error.
+    pub fn no_sysroot_files(self) -> bool {
+        return (self.no_crt || self.freestanding) && self.no_libs()
+    }
+
     /// inputs_only, plus each input's direct imports: --print-ir-imports-only.
     pub fn emits_direct_imports(self) -> bool {
         return self.print_scope == 2

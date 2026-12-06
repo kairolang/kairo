@@ -730,6 +730,7 @@ cli/kcc/kcc_multi_module.k	tools.kcc	mod.import-forms,interop.include-k,drv.link
 cli/kcc/kcc_niche_two_includes.k	null.layout	cxx.view,interop.include-k
 cli/kcc/kcc_no_unused_arg_warnings.k	tools.kcc	cxx.headers,drv.link
 cli/kcc/kcc_nostdlib_c_link.k	tools.kcc	drv.link,link.core
+cli/kcc/kcc_nostdlib_sdk_link.k	tools.kcc	drv.link,link.core
 cli/kcc/kcc_ns_collision.k	cxx.names	interop.include-k,cxx.calls
 cli/kcc/kcc_null_host.k	cxx.view	null.operators,cxx.args
 cli/kcc/kcc_nullable_host.k	cxx.view	null.operators,cxx.args
@@ -737,6 +738,7 @@ cli/kcc/kcc_outputs.k	tools.kcc	drv.pipeline
 cli/kcc/kcc_panic_cxx_view.k	cxx.view	panic.lowering,panic.sets
 cli/kcc/kcc_panic_remap_two_roots.k	panic.sets	cg.options,source.locations,cxx.view,tools.kcc
 cli/kcc/kcc_panic_shared_lib.k	cxx.view	panic.lowering,tools.kcc
+cli/kcc/kcc_panic_sites_coff.k	panic.lowering	tools.kcc,cxx.view
 cli/kcc/kcc_panic_two_headers.k	cxx.view	panic.lowering,tools.kcc
 cli/kcc/kcc_panic_two_includes.k	interop.include-k	panic.lowering,cxx.templates
 cli/kcc/kcc_preprocessor.k	interop.include-k	pp.macros,pp.options,diag.registry
@@ -1156,6 +1158,7 @@ codegen/ctor_field_no_default_type.k	life.init	generics.instantiation
 codegen/ctor_field_no_default_unwritten.k	life.init	generics.instantiation,diag.registry
 codegen/ctor_inherited_field_run.k	life.init	class.virtual,generics.instantiation,life.destruction
 codegen/cxx_aggregate_explicit_member_local.k	life.init	cxx.types,life.special-members
+codegen/cxx_alloc_ops_imported_virtual_base.k	class.virtual	cxx.view
 codegen/cxx_fn_template_arg.k	cxx.calls	cxx.templates,ops.overloading,expr.calls
 codegen/cxx_fn_template_arg_import.k	cxx.calls	cxx.templates,mod.import-forms
 codegen/cxx_forwarding_lvalue.k	cxx.calls	cxx.templates,cxx.ref-returns,move.check
@@ -1245,6 +1248,7 @@ codegen/emit_headers_layout_lines.k	cxx.view	kals.features,enum.adt
 codegen/emit_headers_line_directives.k	cxx.view	kals.features
 codegen/emit_headers_line_directives_cxx.k	cxx.view	diag.clang
 codegen/emit_headers_macro_guard.k	cxx.view	-
+codegen/emit_headers_macro_guard_bridge_modes.k	cxx.view	-
 codegen/emit_headers_plain_no_line.k	cxx.view	-
 codegen/emit_headers_scoped_class.k	cxx.view	alloc.scoped,alloc.create
 codegen/emit_headers_witness_bound.k	cxx.view	iface.witnesses,iface.conformance

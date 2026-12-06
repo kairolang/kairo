@@ -4311,9 +4311,25 @@ pub class LowerTargets {
         return "__DATA,__kairo_psite"
     }
 
+    /// COFF has no linker-defined bounds: the records go in `.kpsite$m`, and
+    /// a marker in `.kpsite$a` and one in `.kpsite$z` bracket them (the
+    /// linker orders grouped sections by the text after the `$`).
+    pub static fn panic_sites_section_coff() -> string {
+        return ".kpsite$m"
+    }
+
+    pub static fn panic_sites_first_marker() -> string {
+        return "__kairo_psites_first"
+    }
+
+    pub static fn panic_sites_last_marker() -> string {
+        return "__kairo_psites_last"
+    }
+
     /// The table's bounds, which the linker defines: `__start_<section>` /
     /// `__stop_<section>` on ELF (declared weak, so a program with no site
-    /// still links), `section$start$__DATA$__kairo_psite` on Mach-O.
+    /// still links), `section$start$__DATA$__kairo_psite` on Mach-O, the
+    /// markers on COFF (panic_sites_section_coff).
     pub static fn panic_sites_start() -> string {
         return "__start_" + LowerTargets::panic_sites_section()
     }

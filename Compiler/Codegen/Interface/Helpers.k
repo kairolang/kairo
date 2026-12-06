@@ -692,7 +692,7 @@ extend InterfaceEmitter {
         // The link unit's table bounds. ELF: the linker's __start_/__stop_,
         // weak so a program with no site links. Mach-O: section$start/end.
         // Unresolved: no target read yet (a hand-built invocation), taken
-        // as ELF. Any other format has no bounds: no site is ever found,
+        // as ELF. COFF: marker records. Any other format has no bounds: no site is ever found,
         // and nothing is registered.
         var fmt = ObjectFormat::Unresolved
         var *ci = self._cg->ctx->ci
@@ -723,6 +723,19 @@ extend InterfaceEmitter {
             self._cg->out()->spell(
                 at,
                 "extern const " + st + " " + b1 + "[] __asm(\"" + LowerTargets::panic_sites_stop_macho() + "\");",
+            )
+        } else if fmt == ObjectFormat::Coff {
+            // No linker-defined bounds: a marker record at each end of the
+            // grouped section (LowerTargets::panic_sites_section_coff). Inline,
+            // so every TU's copy folds to one; the table is what lies between.
+            reg = true
+            var ma = LowerTargets::panic_sites_first_marker()
+            var mz = LowerTargets::panic_sites_last_marker()
+            b0 = "(&::" + ma + " + 1)"
+            b1 = "(&::" + mz + ")"
+            self._cg->out()->spell(
+                at,
+                "[[gnu::used, gnu::section(\".kpsite$a\")]] inline const " + st + " " + ma + " = { 0u, 0u, 0u, nullptr }; " + "[[gnu::used, gnu::section(\".kpsite$z\")]] inline const " + st + " " + mz + " = { 0u, 0u, 0u, nullptr };",
             )
         }
 

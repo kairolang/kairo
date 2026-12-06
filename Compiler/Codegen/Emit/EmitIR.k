@@ -717,6 +717,8 @@ pub class EmitIR {
         var *ci = self._cg->ctx->ci
         if ci != &null && ci->target.object_format_kind == ObjectFormat::MachO {
             sec = LowerTargets::panic_sites_section_macho()
+        } else if ci != &null && ci->target.object_format_kind == ObjectFormat::Coff {
+            sec = LowerTargets::panic_sites_section_coff()
         }
 
         var *sm = self._cg->ctx->sm

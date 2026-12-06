@@ -26,6 +26,7 @@ import Command::FlagRegistry::{
 }
 import Command::ParsedArgs::ParsedArgs
 import Support::Ascii::glob_match
+import Support::FileIO::Path::Path
 
 /// Selects the highest-priority pipeline action.
 ///
@@ -332,7 +333,8 @@ pub class FrontendOptions {
     /// --print-ir prints the unit named `name` (a print name: builtin/...,
     /// std/..., or relative to the working directory) at absolute path
     /// `abs`: it matches some include, or none is given, and no exclude.
-    /// A glob that starts with `/` is matched against `abs` instead.
+    /// An absolute glob (rooted at `/`, or with a drive on Windows) is
+    /// matched against `abs` instead.
     pub fn prints_ir_of(self, const name: string, const abs: string) -> bool {
         if !self.print_ir {
             return false
@@ -348,7 +350,7 @@ pub class FrontendOptions {
 
     priv static fn _any_glob(const globs: [string], const name: string, const abs: string) -> bool {
         for const *g in globs {
-            if g->size() > 0 && g->data()[0] == ('/' as u8) {
+            if Path::is_absolute_str(*g) {
                 if glob_match(*g, abs) {
                     return true
                 }

@@ -197,16 +197,26 @@ fn usage() {
     )
 }
 
-pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
-    var args: [string]
+/// argv as strings. Called again after init_runtime in a worker: on Windows
+/// the words are in the ANSI code page until InitLLVM rewrites them as
+/// UTF-8, and a path with a non-ASCII character reaches the compiler mangled
+/// if it was read before.
+fn argv_words(argc: i32, argv: unsafe *(unsafe *c_char)) -> [string] {
+    var out: [string]
     for var i: i32 = 1; i < argc; ++i {
-        args.push(
+        out.push(
             string::from_bytes_unchecked(
                 unsafe ((argv[i] as unsafe *const u8) as *const u8),
                 strlen(argv[i]),
             ),
         )
     }
+
+    return out
+}
+
+pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
+    var args = argv_words(argc, argv)
 
     if (args.size() > 0) && ((args[0] == "--help") || (args[0] == "-h")) {
         usage()
@@ -238,8 +248,9 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         }
 
         var rest: [string]
-        for var i: usize = 1; i < args.size(); ++i {
-            rest.push(args[i].copy())
+        var words          = argv_words(argc, argv)
+        for var i: usize = 1; i < words.size(); ++i {
+            rest.push(words[i].copy())
         }
 
         if (rest.size() > 0) && (rest[0] == WA_INDEX_SERVER) {
