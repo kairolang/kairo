@@ -1,0 +1,51 @@
+name: Welcome new contributors
+
+# greets the author of a first pull request with the contribution policies.
+# pull_request_target, so the comment also lands on a fork's pull request: safe
+# because nothing from the pull request is checked out or run, and the text
+# comes from this file on the default branch. needs an Actions policy (Settings,
+# Actions, Rules) allowing pull_request_target for this file, or GitHub refuses
+# the run on a public repository.
+on:
+  pull_request_target:
+    types: [opened]
+
+permissions: {}
+
+jobs:
+  greet:
+    name: Greet a first contribution
+    # first PR only. same test as llvm's greeter: anyone GitHub does not already
+    # know as owner, member, collaborator or past contributor (FIRST_TIMER and
+    # FIRST_TIME_CONTRIBUTOR alone miss some first-timers)
+    if: >-
+      github.event.pull_request.user.type != 'Bot' &&
+      !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR", "MANNEQUIN"]'),
+                github.event.pull_request.author_association)
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Comment on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          # quoted heredoc: nothing in the text is expanded; only @AUTHOR@ is replaced
+          body=$(cat <<'EOF'
+          <!-- kairo-welcome -->
+          Hello @@AUTHOR@, and thank you for your first pull request to Kairo. Before review starts, please read:
+
+          - [CONTRIBUTING](https://github.com/kairolang/kairo/blob/main/CONTRIBUTING): building, testing, commit messages, review, and how contributions are licensed. There is no agreement to sign: opening this pull request licenses it as described there.
+          - [AI_POLICY.md](https://github.com/kairolang/kairo/blob/main/AI_POLICY.md): AI tools are welcome, but a person stands behind every contribution and writes its description and review replies. Say in the description when a substantial part was produced with AI assistance.
+          - [BUILD.md](https://github.com/kairolang/kairo/blob/main/BUILD.md): building the toolchain and running the test suite.
+
+          Please reply to this comment to confirm that you have read these, in particular the AI policy, and that any AI assistance is noted in the pull request description.
+
+          CI runs on a pull request after a maintainer has read the change and started it; its results show as the ci checks on this pull request.
+
+          If nobody has commented after a week, a short reply such as "ping" is welcome, at most once a week. Questions can go in a comment here or in [Discussions](https://github.com/kairolang/kairo/discussions).
+          EOF
+          )
+          printf '%s\n' "${body//@AUTHOR@/$AUTHOR}" | gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file -

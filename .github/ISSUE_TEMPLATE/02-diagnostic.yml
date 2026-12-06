@@ -1,7 +1,7 @@
 name: Diagnostic feedback
 description: An error or warning message is unclear, misleading, missing context, or fires when it shouldn't.
 title: "[diag] "
-labels: ["diagnostic", "triage"]
+labels: ["area:diagnostics"]
 body:
   - type: markdown
     attributes:

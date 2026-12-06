@@ -14,6 +14,8 @@ A file kfmt refuses (it does not parse) is reported and committed as it is.
 
 Then Scripts/check_test_areas.py --staged: a new lit test, source file or
 diagnostic code must be covered by Tests/areas.toml and Tests/areas.tsv.
+A staged Tests/areas.tsv is sorted first and the result staged, unless it
+also has unstaged changes; the check then stops an unsorted one.
 
 Install, once per clone:
     git config core.hooksPath Scripts/git-hooks
@@ -121,6 +123,14 @@ def check_areas():
     script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "check_test_areas.py")
     if not os.path.exists(script):
         return 0
+    tags = "Tests/areas.tsv"
+    staged = git("diff", "--cached", "--name-only", "--", tags).stdout.strip()
+    # same rule as kfmt above: never stage a file's unstaged changes along with the sort
+    if staged and not git("diff", "--name-only", "--", tags).stdout.strip():
+        subprocess.run([sys.executable, script, "--sort"], capture_output=True)
+        if git("diff", "--name-only", "--", tags).stdout.strip():
+            git("add", "--", tags)
+            print(f"pre-commit: sorted {tags}", file=sys.stderr)
     return subprocess.run([sys.executable, script, "--staged"]).returncode
 
 

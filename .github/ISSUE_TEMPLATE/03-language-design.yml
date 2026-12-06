@@ -1,7 +1,7 @@
 name: Language design proposal
 description: A change to syntax, semantics, or the type system. Substantive proposals only, small changes go in Discussions first.
 title: "[design] "
-labels: ["design", "needs-discussion"]
+labels: ["language-design", "needs-discussion"]
 body:
   - type: markdown
     attributes:

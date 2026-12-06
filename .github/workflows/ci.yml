@@ -1,41 +1,64 @@
 # Builds the toolchain for five targets and runs the lit suite on each
 # (ci-target.yml does one target). Each target is gated only by its own
-# build; the gate job is the one required check.
+# build; the summary job judges the run and is the one check to require.
 #
 # FAIL, UNRESOLVED and TIMEOUT fail the run. An XPASS is a warning: drop the
 # test's XFAIL line.
 #
+# A run tests what its changes can break (Scripts/ci/scope.py): the changed
+# files map to areas of Tests/areas.toml, and the tests of those areas, their
+# neighbours' and every changed test run. A broad area, the lit configuration
+# or a file in no area runs the whole suite; documentation alone runs nothing.
+# A push's changes are all of its commits since the branch's last push whose
+# tests ran, so commits whose run was cancelled by a later push are tested in
+# the next one; a pull request's are all of its commits. A narrow run uses a
+# share of each target's shards. Lit runs with -v on every target: the summary
+# job writes the long report (each failure's whole output) to the run's page,
+# and the short one to the pull request as one comment, edited by every later
+# run (Scripts/ci/gate.py, pr_comment.py).
+#
 # Runs on every push except to main (main only ever fast-forwards to release
-# commits that already ran) and on pull requests. A pull request from a branch
-# of this repository is covered by that branch's push run, whose checks GitHub
-# shows on the pull request. A pull request from a fork gets no secrets, and
-# the build reads the private ci-deps repo, so its own run tests nothing: a
-# maintainer reads the change, then runs this workflow with `pr` and `sha`
+# commits that already ran) and except a push that lands a merged pull
+# request: its CI ran on the pull request. A pull request from a branch of this
+# repository is covered by that branch's push run, whose checks GitHub shows on
+# the pull request. A pull request from a fork gets no secrets, and the build
+# reads the private ci-deps repo, so nothing runs for it on its own.
 #
-#     gh workflow run ci.yml --ref <release branch> -f pr=<number> -f sha=<head commit read>
+# A maintainer runs this workflow on any pull request, from a fork or not, by
+# commenting `/ci` (or `/ci full` for the whole suite) on it (ci-command.yml),
+# or directly:
 #
-# which tests that commit and reports on the pull request as the commit
-# status "ci (fork PR)". The run refuses a head that moved since `sha`, so
-# what runs with the secrets is what was read. Only the trigger and gate
-# jobs may write a status; the jobs that run the pull request's code keep the
-# read-only token and never save a cache.
+#     gh workflow run ci.yml --ref main -f pr=<number> [-f sha=<head commit read>] [-f full=true]
+#
+# That tests the pull request's head, and the run's checks (Build and Test /
+# <target>, / Self-rebuild (fixed point), / Results) show on the pull request
+# (Scripts/ci/pr_checks.py). Run it again after new commits: each run's checks
+# sit on the head it tested. With `sha`, a head that moved since is refused, so
+# what runs with the secrets is exactly what was read. Only the trigger and
+# summary jobs may write checks and comments; the jobs that run the pull
+# request's code keep the read-only token and never save a cache. A run on a
+# branch with no pull request (`gh workflow run ci.yml --ref <branch>`) runs the
+# whole suite; on a release branch it also updates the README's badges.
 
-name: ci
+name: Build and Test
 
 on:
   push:
     branches-ignore: [main]
-  pull_request:
   workflow_dispatch:
     inputs:
       pr:
-        description: 'A pull request from a fork to test: its number (empty tests the chosen branch)'
+        description: 'A pull request to test, from a fork or this repository: its number (empty tests the chosen branch)'
         required: false
         default: ''
       sha:
-        description: 'With pr: the head commit that was read, all 40 hex digits; any other head is refused'
+        description: 'With pr, optional: the head commit that was read, all 40 hex digits; any other head is refused'
         required: false
         default: ''
+      full:
+        description: 'With pr: run the whole suite, not only the tests the changes select'
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}-${{ inputs.pr }}
@@ -45,101 +68,187 @@ permissions:
   contents: read
 
 jobs:
-  # Whether this event runs the suite, and on which commit: a push does, on
-  # its own; a pull request from a branch of this repository is covered by
-  # that branch's push run; a fork's waits for a maintainer's run, which tests
-  # the fork's head (`ref`) only if it is still the `sha` that was read.
+  # Whether the run tests anything, and which commit: a push's own, unless the
+  # push lands a merged pull request; for a maintainer's run, the pull
+  # request's head (`ref`), and with `sha` only if the head is still that
+  # commit. Then which tests (scope.py; the ci-scope artifact holds lit's
+  # arguments) and how many shards each target uses. A maintainer's run also
+  # opens the pull request's checks. It checks out this workflow's own commit
+  # and reads a pull request's commits only as data (their file names, and
+  # Tests/ for the areas): nothing of the pull request runs here.
   trigger:
-    name: 'trigger: push, same-repo PR or fork'
+    name: Select tests
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       pull-requests: read
-      statuses: write
+      checks: write
+      actions: read          # scope.py: the branch's earlier runs
     outputs:
-      run: ${{ steps.m.outputs.run }}
+      run: ${{ steps.s.outputs.run }}
       reason: ${{ steps.m.outputs.reason }}
       ref: ${{ steps.m.outputs.ref }}
+      checks: ${{ steps.c.outputs.ids }}
+      scope: ${{ steps.s.outputs.scope }}
+      shards: ${{ steps.s.outputs.shards }}
+      targets: ${{ steps.s.outputs.targets }}
+      expect: ${{ steps.s.outputs.expect }}
+      rebuild: ${{ steps.s.outputs.rebuild }}
     steps:
       - id: m
         env:
           EVENT: ${{ github.event_name }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PUSHED: ${{ github.sha }}
           PR: ${{ inputs.pr }}
           SHA: ${{ inputs.sha }}
           GH_TOKEN: ${{ github.token }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           if [ "$EVENT" = workflow_dispatch ] && [ -n "$PR" ]; then
             [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::pr must be a pull request number"; exit 1; }
-            [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be the head commit that was read, all 40 hex digits"; exit 1; }
-            read -r head state < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '"\(.head.sha) \(.state)"')
+            [ -z "$SHA" ] || [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be the head commit that was read, all 40 hex digits"; exit 1; }
+            read -r head base state < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '"\(.head.sha) \(.base.sha) \(.state)"')
             [ "$state" = open ] || { echo "::error::pull request #$PR is $state"; exit 1; }
-            [ "$head" = "$SHA" ] || { echo "::error::pull request #$PR's head is $head, not $SHA: read the new commits, then run again with that sha"; exit 1; }
+            [ -z "$SHA" ] || [ "$head" = "$SHA" ] || { echo "::error::pull request #$PR's head is $head, not $SHA: read the new commits, then run again"; exit 1; }
             echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "reason=fork-pr" >> "$GITHUB_OUTPUT"
-            echo "ref=$SHA" >> "$GITHUB_OUTPUT"
-            gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=pending -f context='ci (fork PR)' \
-              -f description='running, started by a maintainer' -f target_url="$RUN_URL" > /dev/null
-          elif [ "$EVENT" != pull_request ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          elif [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; then
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "reason=same-repo" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "reason=fork" >> "$GITHUB_OUTPUT"
-            echo "::notice::a fork's pull request gets no secrets, so this run tests nothing. A maintainer reads the change and runs: gh workflow run ci.yml --ref <release branch> -f pr=$PR_NUMBER -f sha=<the head commit read>; the result shows here as the status 'ci (fork PR)'"
+            echo "reason=maintainer" >> "$GITHUB_OUTPUT"
+            echo "ref=$head" >> "$GITHUB_OUTPUT"
+            echo "base=$base" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          if [ "$EVENT" = push ]; then
+            # the merge's push can come before GitHub links its commits to the pull request
+            for wait in 0 5 10; do
+              sleep "$wait"
+              merged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$PUSHED/pulls" \
+                         --jq '[.[] | select(.merged_at != null) | .number][0] // empty')
+              [ -z "$merged" ] || break
+            done
+            if [ -n "$merged" ]; then
+              echo "::notice::${PUSHED::12} lands pull request #$merged, whose CI ran on the pull request; not run again"
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
 
-  # Shard counts: keep `expect` in the gate equal to their sum.
+      # this workflow's own commit, never the pull request's; the whole history
+      # without file contents, which the range's file names need
+      - uses: actions/checkout@v4
+        if: steps.m.outputs.run == 'true'
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      # Shards per target for the whole suite; a narrow run takes a share.
+      - id: s
+        if: steps.m.outputs.run == 'true'
+        env:
+          EVENT: ${{ github.event_name }}
+          REASON: ${{ steps.m.outputs.reason }}
+          HEAD_SHA: ${{ steps.m.outputs.ref }}
+          BASE_SHA: ${{ steps.m.outputs.base }}
+          PR: ${{ inputs.pr }}
+          FULL: ${{ inputs.full }}
+          BRANCH: ${{ github.ref_name }}
+          GITHUB_TOKEN: ${{ github.token }}
+          SHARDS: linux-x64:13,linux-arm64:13,win-x64:13,win-arm64:13,mac-arm64:5
+        run: |
+          set -euo pipefail
+          common=(--shards "$SHARDS" --out scope)
+          [ "$FULL" != true ] || common+=(--full)
+          if [ "$REASON" = maintainer ]; then
+            git fetch -q --no-tags --filter=blob:none origin "+refs/pull/$PR/head:refs/remotes/origin/pull/$PR" "$BASE_SHA"
+            python3 Scripts/ci/scope.py pr --head "$HEAD_SHA" --base "$BASE_SHA" "${common[@]}"
+          elif [ "$EVENT" = push ]; then
+            python3 Scripts/ci/scope.py push --sha "$GITHUB_SHA" --branch "$BRANCH" "${common[@]}"
+          else
+            python3 Scripts/ci/scope.py full --sha "$GITHUB_SHA" "${common[@]}"
+          fi
+          cat scope/scope.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.s.outputs.run == 'true'
+        with:
+          name: ci-scope
+          path: scope/
+          retention-days: 7
+
+      # a change no test reads: the pull request still gets its one check, passed
+      - if: steps.m.outputs.reason == 'maintainer' && steps.s.outputs.scope == 'none'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.m.outputs.ref }}
+        run: python3 Scripts/ci/pr_checks.py note --sha "$SHA" --check summary=Results --title "no test is affected" --summary scope/scope.md
+
+      # the order the pull request lists them in; each name is a job of this workflow
+      - id: c
+        if: steps.m.outputs.reason == 'maintainer' && steps.s.outputs.run == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.m.outputs.ref }}
+          REBUILD: ${{ steps.s.outputs.rebuild }}
+        run: |
+          set -euo pipefail
+          # JOB=its name: keep each in step with the job's `name:`
+          rebuild='self-rebuild=Self-rebuild (fixed point),'
+          [ "$REBUILD" = true ] || rebuild=
+          checks="linux-x64=Linux x64,linux-arm64=Linux arm64,win-x64=Windows x64,win-arm64=Windows arm64,mac-arm64=macOS arm64,${rebuild}summary=Results"
+          ids=$(python3 Scripts/ci/pr_checks.py start --sha "$SHA" --checks "$checks")
+          echo "ids=$ids" >> "$GITHUB_OUTPUT"
+
+  # Shard counts come from the trigger (its SHARDS, scaled to the run's tests).
   linux-x64:
+    name: Linux x64
     needs: trigger
     if: needs.trigger.outputs.run == 'true'
     uses: ./.github/workflows/ci-target.yml
-    with: {ref: '${{ needs.trigger.outputs.ref }}', target: linux-x64, triple: x86_64-linux-musl, runner: ubuntu-24.04, shards: 13, seed: kairo-0.3.0-x86_64-linux-musl.tar.xz}
+    with: {ref: '${{ needs.trigger.outputs.ref }}', target: linux-x64, triple: x86_64-linux-musl, runner: ubuntu-24.04, shards: "${{ fromJSON(needs.trigger.outputs.shards || '{}')['linux-x64'] || 1 }}", seed: kairo-0.3.0-x86_64-linux-musl.tar.xz}
     secrets: {CI_DEPS_TOKEN: '${{ secrets.CI_DEPS_TOKEN }}'}
 
   linux-arm64:
+    name: Linux arm64
     needs: trigger
     if: needs.trigger.outputs.run == 'true'
     uses: ./.github/workflows/ci-target.yml
-    with: {ref: '${{ needs.trigger.outputs.ref }}', target: linux-arm64, triple: aarch64-linux-musl, runner: ubuntu-24.04-arm, shards: 13, seed: kairo-0.3.0-aarch64-linux-musl.tar.xz}
+    with: {ref: '${{ needs.trigger.outputs.ref }}', target: linux-arm64, triple: aarch64-linux-musl, runner: ubuntu-24.04-arm, shards: "${{ fromJSON(needs.trigger.outputs.shards || '{}')['linux-arm64'] || 1 }}", seed: kairo-0.3.0-aarch64-linux-musl.tar.xz}
     secrets: {CI_DEPS_TOKEN: '${{ secrets.CI_DEPS_TOKEN }}'}
 
   win-x64:
+    name: Windows x64
     needs: trigger
     if: needs.trigger.outputs.run == 'true'
     uses: ./.github/workflows/ci-target.yml
-    with: {ref: '${{ needs.trigger.outputs.ref }}', target: win-x64, triple: x86_64-windows-gnu, runner: windows-2025, shards: 13, seed: kairo-0.3.0-x86_64-windows-gnu.zip, exe: '.exe'}
+    with: {ref: '${{ needs.trigger.outputs.ref }}', target: win-x64, triple: x86_64-windows-gnu, runner: windows-2025, shards: "${{ fromJSON(needs.trigger.outputs.shards || '{}')['win-x64'] || 1 }}", seed: kairo-0.3.0-x86_64-windows-gnu.zip, exe: '.exe'}
     secrets: {CI_DEPS_TOKEN: '${{ secrets.CI_DEPS_TOKEN }}'}
 
   win-arm64:
+    name: Windows arm64
     needs: trigger
     if: needs.trigger.outputs.run == 'true'
     uses: ./.github/workflows/ci-target.yml
-    with: {ref: '${{ needs.trigger.outputs.ref }}', target: win-arm64, triple: aarch64-windows-gnu, runner: windows-11-arm, shards: 13, seed: kairo-0.3.0-aarch64-windows-gnu.zip, exe: '.exe'}
+    with: {ref: '${{ needs.trigger.outputs.ref }}', target: win-arm64, triple: aarch64-windows-gnu, runner: windows-11-arm, shards: "${{ fromJSON(needs.trigger.outputs.shards || '{}')['win-arm64'] || 1 }}", seed: kairo-0.3.0-aarch64-windows-gnu.zip, exe: '.exe'}
     secrets: {CI_DEPS_TOKEN: '${{ secrets.CI_DEPS_TOKEN }}'}
 
   mac-arm64:
+    name: macOS arm64
     needs: trigger
     if: needs.trigger.outputs.run == 'true'
     uses: ./.github/workflows/ci-target.yml
-    with: {ref: '${{ needs.trigger.outputs.ref }}', target: mac-arm64, triple: arm64-apple-macosx11.0, runner: macos-15, shards: 5, sysroot: arm64-apple-macosx}
+    with: {ref: '${{ needs.trigger.outputs.ref }}', target: mac-arm64, triple: arm64-apple-macosx11.0, runner: macos-15, shards: "${{ fromJSON(needs.trigger.outputs.shards || '{}')['mac-arm64'] || 1 }}", sysroot: arm64-apple-macosx}
     secrets: {CI_DEPS_TOKEN: '${{ secrets.CI_DEPS_TOKEN }}'}
 
   # Compiler/Spec/SelfHosting.md, "Fixed point": the seed-built compiler (A,
   # linux-x64's tree) builds B, B builds C, and B and C must be bit-identical.
-  # Only linux-x64 runs where it is built, so only it is checked.
-  selfhost:
-    name: self-rebuild
+  # Only linux-x64 runs where it is built, so only it is checked, and only
+  # when a file outside Tests/ and the documentation changed.
+  self-rebuild:
+    name: Self-rebuild (fixed point)
     needs: [trigger, linux-x64]
     # linux-x64 fails when any of its lit shards does; this check needs only
     # its build, so it runs regardless and fails at the download when the
     # build failed.
-    if: ${{ !cancelled() && needs.trigger.outputs.run == 'true' }}
+    if: ${{ !cancelled() && needs.trigger.outputs.run == 'true' && needs.trigger.outputs.rebuild == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -193,85 +302,100 @@ jobs:
             exit 1
           }
 
-  # A fork's own pull request run has no gate: it tested nothing, and its
-  # result comes from the maintainer's run as the status "ci (fork PR)". The
-  # gate checks out this workflow's own commit, never the pull request's: it
-  # can write a status, and it reads the shards' results only as data.
-  gate:
-    name: gate
-    needs: [trigger, linux-x64, linux-arm64, win-x64, win-arm64, mac-arm64, selfhost]
-    if: ${{ always() && needs.trigger.result == 'success' && needs.trigger.outputs.reason != 'fork' }}
+  # Judges the whole run: the long report (every failure's output) on the
+  # run's page and in the ci-report artifact with the shards' lit -v logs, the
+  # short one as the pull request's comment and its summary check. It checks
+  # out this workflow's own commit, never the pull request's: it can write
+  # checks and comments, and it reads the shards' results only as data.
+  summary:
+    name: Results
+    needs: [trigger, linux-x64, linux-arm64, win-x64, win-arm64, mac-arm64, self-rebuild]
+    if: ${{ always() && needs.trigger.result == 'success' && needs.trigger.outputs.run == 'true' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      statuses: write
+      checks: write
+      actions: read
+      pull-requests: write   # the result comment
+    env:
+      SHA: ${{ needs.trigger.outputs.ref || github.sha }}
     steps:
-      - name: Pull request covered by the push run
-        if: needs.trigger.outputs.reason == 'same-repo'
-        run: echo "::notice::this branch's push run tests the same commit; its checks are on this pull request"
-
       - uses: actions/checkout@v4
-        if: needs.trigger.outputs.run == 'true'
 
       - uses: actions/download-artifact@v4
-        if: needs.trigger.outputs.run == 'true'
         with:
           pattern: results-*
           path: results
           merge-multiple: true
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-scope
+          path: scope
+
       # A target whose build failed has no results: the expected count makes
-      # that fail the gate instead of vanishing. A failed job with no results
-      # of its own (self-rebuild) fails it through the job check.
-      - name: Judge all shards
-        if: needs.trigger.outputs.run == 'true'
+      # that fail the run instead of vanishing. A failed job with no results
+      # of its own (self-rebuild) fails it through NEEDS.
+      - id: j
+        name: Judge all shards
         env:
-          JOBS: ${{ toJSON(needs) }}
+          NEEDS: ${{ toJSON(needs) }}
+          EXPECT: ${{ needs.trigger.outputs.expect }}
+          TARGETS: ${{ needs.trigger.outputs.targets }}
         run: |
-          jobs_ok=0
-          mkdir -p badges
-          python3 -c "
-          import json, os, sys
-          jobs = json.loads(os.environ['JOBS'])
-          bad = [n for n, j in jobs.items() if n != 'trigger' and j['result'] != 'success']
-          for n in bad:
-              print(f'::error title={n}::{n} did not succeed')
-          r = jobs['selfhost']['result']
-          msg, color = {'success': ('fixed point', 'brightgreen'), 'failure': ('failed', 'red')}.get(r, (r, 'lightgrey'))
-          json.dump({'schemaVersion': 1, 'label': 'self-rebuild', 'message': msg, 'color': color}, open('badges/self-rebuild.json', 'w'))
-          sys.exit(1 if bad else 0)
-          " || jobs_ok=1
-          python3 Scripts/ci/gate.py results --expect 57 --summary "$GITHUB_STEP_SUMMARY" \
-            --badges badges --targets linux-x64:13,linux-arm64:13,win-x64:13,win-arm64:13,mac-arm64:5 || exit 1
-          exit $jobs_ok
+          rc=0
+          python3 Scripts/ci/gate.py results --expect "$EXPECT" --needs "$NEEDS" --sha "$SHA" \
+            --scope scope/scope.md --comment comment.md --report report.md \
+            --badges badges --targets "$TARGETS" || rc=1
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          echo "failed=$([ "$rc" = 0 ] && echo false || echo true)" >> "$GITHUB_OUTPUT"
+          exit $rc
 
       - uses: actions/upload-artifact@v4
-        if: ${{ always() && needs.trigger.outputs.run == 'true' }}
+        if: ${{ !cancelled() && steps.j.outputs.failed != '' }}
+        with:
+          name: ci-report
+          path: |
+            report.md
+            comment.md
+            results/*.log
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.j.outputs.failed != '' }}
         with:
           name: badges
           path: badges/*.json
           retention-days: 7
 
-      - name: Report the result on the pull request
-        if: ${{ always() && needs.trigger.outputs.reason == 'fork-pr' }}
+      # a run that could not comment still judged the change
+      - name: Comment on the pull request
+        if: ${{ !cancelled() && steps.j.outputs.failed != '' }}
+        continue-on-error: true
         env:
-          GH_TOKEN: ${{ github.token }}
-          SHA: ${{ needs.trigger.outputs.ref }}
-          STATUS: ${{ job.status }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          state=failure
-          if [ "$STATUS" = success ]; then state=success; fi
-          gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context='ci (fork PR)' \
-            -f description="gate: $state" -f target_url="$RUN_URL" > /dev/null
+          GITHUB_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          FAILED: ${{ steps.j.outputs.failed }}
+        run: python3 Scripts/ci/pr_comment.py --body comment.md --failed "$FAILED" --pr "$PR" --sha "$SHA"
+
+      - name: Close the pull request's checks
+        if: ${{ always() && needs.trigger.outputs.reason == 'maintainer' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          IDS: ${{ needs.trigger.outputs.checks }}
+          NEEDS: ${{ toJSON(needs) }}
+          RESULT: ${{ job.status }}
+        run: python3 Scripts/ci/pr_checks.py finish --ids "$IDS" --needs "$NEEDS" --result "$RESULT" --summary comment.md
 
   # The README's badges read shields.io endpoint files from the badges branch,
-  # which holds only those files. Only a push to a release branch updates it,
-  # and a failure here never fails CI.
+  # which holds only those files. Only a whole-suite run of a release branch
+  # (a push that needs it, or `gh workflow run ci.yml --ref release/...`)
+  # updates it: a narrow run's counts are not the suite's. A failure here
+  # never fails CI.
   badges:
-    name: badges
-    needs: gate
-    if: ${{ !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/') }}
+    name: Update badges
+    needs: [trigger, summary]
+    if: ${{ !cancelled() && needs.summary.result != 'skipped' && needs.trigger.outputs.scope == 'full' && inputs.pr == '' && startsWith(github.ref, 'refs/heads/release/') }}
     runs-on: ubuntu-24.04
     continue-on-error: true
     permissions:

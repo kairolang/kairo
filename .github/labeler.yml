@@ -1,0 +1,173 @@
+# area:* labels of a pull request, from the paths it changes (label-pr.yml,
+# actions/labeler). Every label here is in labels.toml. Globs are minimatch,
+# from the repository root; a '!' glob excludes, and several entries under one
+# label match when any of them does. A sub-area (lowering, ownership, ...) is
+# kept out of the area around it, so a change gets the most specific label.
+
+area:lexer:
+  - changed-files:
+      - any-glob-to-any-file: ['Compiler/Lexer/**', 'Compiler/Token/**', 'Tests/lexer/**']
+
+area:preprocessor:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'Compiler/Preprocessor/**'
+          - 'Compiler/Macro/**'
+          - 'Tests/preprocessor/**'
+          - 'Tests/cli/preprocessor/**'
+
+area:parser:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'Compiler/Parser/**'
+          - 'Compiler/AST/**'
+          - 'Compiler/Spec/Grammar.ebnf'
+          - 'Tests/parser/**'
+          - 'Tests/cli/parse/**'
+
+area:sema:
+  - changed-files:
+      - any-glob-to-any-file: ['Compiler/Resolution/**']
+      - all-globs-to-any-file:
+          - 'Compiler/Sema/**'
+          - '!Compiler/Sema/Lower/**'
+          - '!Compiler/Sema/Expand/**'
+          - '!Compiler/Sema/Foreign/**'
+          - '!Compiler/Sema/Incremental/**'
+          - '!Compiler/Sema/SemaDump.k'
+          - '!Compiler/Sema/Check/Move/**'
+          - '!Compiler/Sema/Check/MoveSourceScan.k'
+          - '!Compiler/Sema/Check/ClassLifecycle.k'
+          - '!Compiler/Sema/Check/Destructible.k'
+          - '!Compiler/Sema/Check/*Escape.k'
+      - all-globs-to-any-file:
+          - 'Tests/sema/**'
+          - '!Tests/sema/ffi/**'
+          - '!Tests/sema/incremental/**'
+          - '!Tests/sema/move_check/**'
+
+area:lowering:
+  - changed-files:
+      - any-glob-to-any-file: ['Compiler/Sema/Lower/**', 'Compiler/Sema/Expand/**']
+
+area:ownership:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'Compiler/Sema/Check/Move/**'
+          - 'Compiler/Sema/Check/MoveSourceScan.k'
+          - 'Compiler/Sema/Check/ClassLifecycle.k'
+          - 'Compiler/Sema/Check/Destructible.k'
+          - 'Compiler/Sema/Check/*Escape.k'
+          - 'Tests/sema/move_check/**'
+
+area:codegen:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'Compiler/Codegen/**'
+          - 'Compiler/Optimize/**'
+          - 'Tests/codegen/**'
+          - 'Tests/cli/codegen/**'
+
+area:interop:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'Compiler/Interop/**'
+          - 'Compiler/Sema/Foreign/**'
+          - 'Compiler/Driver/Kcc.k'
+          - 'Tests/sema/ffi/**'
+          - 'Tests/cli/kcc/**'
+
+area:diagnostics:
+  - changed-files:
+      - any-glob-to-any-file: ['Compiler/Diagnostic/**', 'Tests/cli/diag/**']
+
+area:driver:
+  - changed-files:
+      - any-glob-to-any-file: ['Compiler/Command/**', 'Compiler/Config/**', 'Tests/driver/**']
+      - all-globs-to-any-file: ['Compiler/Driver/**', '!Compiler/Driver/Kcc.k']
+      - all-globs-to-any-file:
+          - 'Tests/cli/**'
+          - '!Tests/cli/codegen/**'
+          - '!Tests/cli/diag/**'
+          - '!Tests/cli/kals/**'
+          - '!Tests/cli/katar/**'
+          - '!Tests/cli/kcc/**'
+          - '!Tests/cli/linker/**'
+          - '!Tests/cli/parse/**'
+          - '!Tests/cli/preprocessor/**'
+          - '!Tests/cli/sysroot/**'
+
+area:linker:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'Linker/**'
+          - 'Lib/libc/**'
+          - 'Tests/cli/linker/**'
+          - 'Tests/cli/sysroot/**'
+
+area:language-server:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'Analyzer/**'
+          - 'Extras/LSPClients/**'
+          - 'Compiler/Sema/Incremental/**'
+          - 'Tests/analyzer/**'
+          - 'Tests/cli/kals/**'
+          - 'Tests/sema/incremental/**'
+
+area:formatter:
+  - changed-files:
+      - any-glob-to-any-file: ['Extras/Formatter/**', 'Tests/formatter/**']
+
+area:debugging:
+  - changed-files:
+      - any-glob-to-any-file: ['Extras/Debugger/**', 'Compiler/Sema/SemaDump.k', 'Tests/debugger/**']
+
+area:std:
+  - changed-files:
+      - any-glob-to-any-file: ['Lib/std/**', 'Lib/os/**', 'Tests/std/**']
+
+area:builtins:
+  - changed-files:
+      - any-glob-to-any-file: ['Lib/builtin/**', 'Lib/rt/**', 'Tests/builtins/**', 'Tests/alloc/**']
+
+area:build:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'build.py'
+          - 'vcpkg.json'
+          - '.gitmodules'
+          - '.patches/**'
+          - 'Lib/llvm-runtimes'
+          - 'Lib/llvm-runtimes/**'
+          - 'Lib/third_party/**'
+      - all-globs-to-any-file: ['Scripts/**', '!Scripts/ci/**']
+
+area:ci:
+  - changed-files:
+      - any-glob-to-any-file: ['.github/**', 'Scripts/ci/**']
+
+area:tests:
+  - changed-files:
+      - any-glob-to-any-file: ['Tests/*', 'Tests/lit-tools/**', '**/lit.local.cfg']
+
+area:tools:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'Extras/BuildTool/**'
+          - 'Extras/KaTAR/**'
+          - 'Extras/PackageManager/**'
+          - 'Extras/Templates/**'
+          - 'Tests/cli/katar/**'
+
+documentation:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'Docs/**'
+          - 'Compiler/Spec/**'
+          - '**/*.md'
+          - '**/README'
+          - '**/README.txt'
+          - 'CONTRIBUTING'
+          - 'SECURITY'
+          - 'TRADEMARKS'

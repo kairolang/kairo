@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""The tests a CI run needs (ci.yml's trigger job).
+
+    scope.py push --sha SHA --branch NAME [--base SHA]
+    scope.py pr --head SHA --base SHA
+    scope.py full [--sha SHA]
+    common: --shards TARGET:N,... --out DIR [--full]
+
+The changed files are every file a commit of the range touched, plus every file
+whose content differs across it (a merge brings changes no commit of the range
+lists). The range ends at the tested commit and starts at:
+
+  push  the commit of this branch's newest push run that tested something: every
+        build job passed, every lit job finished (passed or failed) and the
+        summary ran. A push whose run was cancelled by the next push, or whose
+        build failed, tested nothing, so its commits fall into the next range.
+        Failed tests count as tested: they run again when a change selects them.
+        With no such run, from where the branch left main or a release branch
+        (the nearest); with neither, the whole suite. --base names the start
+        instead (for a local try; no API call).
+  pr    the merge base of the head and the pull request's base: the whole pull
+        request, on every run.
+
+Selection is Scripts/test_scope.py's, strict: a changed file that no area of
+Tests/areas.toml names, other than its no_tests, runs the whole suite. The
+areas are read from the tested commit, so a new test's row counts.
+
+Writes DIR/scope.txt (lit's arguments, one per line: `Tests`, or each selected
+test) and DIR/scope.md (what was picked and why), and to $GITHUB_OUTPUT:
+
+  scope    full, narrow or none; run: false for none
+  count    the tests that run; total: the suite's
+  shards   {"TARGET": N, ...}, a narrow run's share of each target's shards
+           for the whole suite, at least one
+  targets  TARGET:N,... of the same; expect: their sum
+  rebuild  true when a file outside Tests/ and no_tests changed (self-rebuild)
+
+Environment: GITHUB_TOKEN (actions: read), GITHUB_REPOSITORY, GITHUB_RUN_ID
+for `push` without --base.
+"""
+import argparse, json, math, os, sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from check_test_areas import git  # noqa: E402
+from test_scope import no_tests, select  # noqa: E402
+
+WORKFLOW = "ci.yml"
+# push runs searched for the last one that tested something
+RUNS = 30
+
+
+# the `name:` of ci.yml's summary job, and of ci-target.yml's build and test jobs
+RESULTS_JOB = "Results"
+BUILD_JOB = " / Build "
+TEST_JOB = " / Test "
+
+
+def tested(run_id):
+    from gh_api import jobs
+    js = jobs(run_id)
+    summary = [j for j in js if j["name"] == RESULTS_JOB]
+    builds = [j for j in js if BUILD_JOB in j["name"]]
+    lits = [j for j in js if TEST_JOB in j["name"]]
+    return (bool(summary) and summary[0]["conclusion"] in ("success", "failure") and bool(builds) and bool(lits)
+            and all(j["conclusion"] == "success" for j in builds)
+            and all(j["conclusion"] in ("success", "failure") for j in lits))
+
+
+def has_commit(sha):
+    return git_ok("cat-file", "-e", f"{sha}^{{commit}}")
+
+
+def git_ok(*args):
+    import subprocess
+    from check_test_areas import ROOT
+    return subprocess.run(["git", "-C", ROOT, *args], capture_output=True).returncode == 0
+
+
+def last_tested(branch):
+    """(sha, run url) of this branch's newest push run that tested something, or None."""
+    from gh_api import call, q
+    runs = call("GET", f"actions/workflows/{WORKFLOW}/runs?branch={q(branch)}&event=push&per_page={RUNS}")
+    me = os.environ.get("GITHUB_RUN_ID")
+    for r in runs["workflow_runs"]:
+        if str(r["id"]) == me or r["status"] != "completed" or r["conclusion"] not in ("success", "failure"):
+            continue
+        if tested(r["id"]):
+            if not has_commit(r["head_sha"]):
+                git_ok("fetch", "--no-tags", "--filter=blob:none", "origin", r["head_sha"])
+            if has_commit(r["head_sha"]):
+                return r["head_sha"], r["html_url"]
+    return None
+
+
+def fork_point(sha, branch):
+    """(merge base, ref) with the nearest of origin/main and origin/release/*, other than BRANCH
+    and any that already contains SHA; None when there is none."""
+    best = None
+    refs = git("for-each-ref", "--format=%(refname:short)", "refs/remotes/origin/main",
+               "refs/remotes/origin/release/").split()
+    for ref in refs:
+        if ref == f"origin/{branch}" or git_ok("merge-base", "--is-ancestor", sha, ref):
+            continue
+        mb = git("merge-base", ref, sha).strip()
+        n = int(git("rev-list", "--count", f"{mb}..{sha}"))
+        if best is None or n < best[0]:
+            best = (n, mb, ref)
+    return best and best[1:]
+
+
+def changed(base, head, direct):
+    """(files, commits): every file a commit of merge-base(BASE, HEAD)..HEAD touched or the range
+    changes; with DIRECT also every file that differs between BASE and HEAD (BASE was tested, so
+    what a force push took away runs again too)."""
+    mb = git("merge-base", base, head).strip()
+    files = set(git("diff", "--name-only", "--no-renames", mb, head).splitlines())
+    files |= set(git("log", "--format=", "--name-only", "--no-renames", f"{mb}..{head}").splitlines())
+    if direct:
+        files |= set(git("diff", "--name-only", "--no-renames", base, head).splitlines())
+    return sorted(f for f in files if f), int(git("rev-list", "--count", f"{mb}..{head}"))
+
+
+def shares(spec, count, total, full):
+    out = {}
+    for item in spec.split(","):
+        t, n = item.split(":")
+        n = int(n)
+        out[t] = n if full else max(1, min(n, math.ceil(n * count / max(total, 1))))
+    return out
+
+
+def code(s):
+    return f"`{s}`"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("event", choices=["push", "pr", "full"])
+    ap.add_argument("--sha", help="push, full: the tested commit")
+    ap.add_argument("--head", help="pr: the pull request's head")
+    ap.add_argument("--base", help="pr: the pull request's base commit; push: the start of the range")
+    ap.add_argument("--branch", help="push: the pushed branch")
+    ap.add_argument("--full", action="store_true", help="the whole suite whatever changed")
+    ap.add_argument("--shards", required=True, help="TARGET:N,... for the whole suite")
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args()
+
+    head = a.head if a.event == "pr" else a.sha
+    files, why = None, []
+    if a.event == "pr":
+        files, commits = changed(a.base, head, direct=False)
+        since = f"{len(files)} changed files in the pull request's {commits} commits"
+    elif a.event == "push":
+        start = (a.base, None) if a.base else last_tested(a.branch)
+        if start:
+            files, commits = changed(start[0], head, direct=True)
+            run = f" ([run]({start[1]}))" if start[1] else ""
+            since = f"{len(files)} changed files in {commits} commits since {code(start[0][:12])}, the last tested push{run}"
+        else:
+            fp = fork_point(head, a.branch)
+            if fp:
+                files, commits = changed(fp[0], head, direct=False)
+                since = (f"{len(files)} changed files in {commits} commits since {code(fp[0][:12])}, where the "
+                         f"branch left {code(fp[1].removeprefix('origin/'))} (no earlier push of it was tested)")
+            else:
+                why.append("no earlier push of this branch was tested and it shares no history with main or a release branch")
+    else:
+        why.append("a run on a branch, not on a push or a pull request")
+    if a.full:
+        why.append("the whole suite was asked for")
+
+    if files is not None and not why:
+        # the tested commit's areas and tests, so a test the range adds has its row
+        if git("rev-parse", "HEAD").strip() != head:
+            # only on a runner: locally this would overwrite the checkout's own Tests/
+            if os.environ.get("GITHUB_ACTIONS") != "true":
+                sys.exit(f"scope.py: HEAD is not {head[:12]}; check it out first (CI checks out its Tests/)")
+            git("checkout", head, "--", "Tests")
+        s = select(files, strict=True)
+    else:
+        s = select([], strict=True)
+        s["full"], s["why_full"] = True, why
+    quiet = no_tests()
+    full = s["full"]
+    count = s["total"] if full else len(s["tests"])
+    scope = "full" if full else "narrow" if count else "none"
+    rebuild = full or any(not f.startswith("Tests/") and not any(r.fullmatch(f) for r in quiet) for f in files or [])
+    sh = shares(a.shards, count, s["total"], full)
+
+    os.makedirs(a.out, exist_ok=True)
+    with open(os.path.join(a.out, "scope.txt"), "w", newline="\n") as f:
+        f.write("Tests\n" if full else "".join(f"Tests/{t}\n" for t in s["tests"]))
+    if full:
+        lines = [f"Ran the whole suite ({count} tests): " + "; ".join(s["why_full"][:6])
+                 + (f"; and {len(s['why_full']) - 6} more" if len(s["why_full"]) > 6 else "") + "."]
+        if files is not None:
+            lines.append(f"From {since}.")
+    elif count:
+        lines = [f"Ran {count} of {s['total']} tests, from {since}."]
+        if s["areas"]:
+            lines.append(f"Areas changed: {', '.join(map(code, s['areas']))}; with their neighbours, "
+                         f"{len(s['selected'])} areas' tests run, and every changed test.")
+        else:
+            lines.append("No area's sources changed: the changed tests and the tests that read changed fixtures run.")
+    else:
+        lines = [f"No test is affected: {since}, all documentation or configuration that no test reads."]
+    with open(os.path.join(a.out, "scope.md"), "w") as f:
+        f.write("\n\n".join(lines) + "\n")
+
+    out = {"run": "false" if scope == "none" else "true", "scope": scope, "count": count, "total": s["total"], "shards": json.dumps(sh, separators=(",", ":")),
+           "targets": ",".join(f"{t}:{n}" for t, n in sh.items()), "expect": sum(sh.values()),
+           "rebuild": "true" if rebuild else "false"}
+    text = "".join(f"{k}={v}\n" for k, v in out.items())
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+            f.write(text)
+    print(text + "\n" + "\n\n".join(lines))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

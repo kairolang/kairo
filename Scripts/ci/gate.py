@@ -1,25 +1,43 @@
 #!/usr/bin/env python3
-"""Judge lit JSON results (`lit -o`).
+"""Judge lit JSON results (`lit -o`) and write the run's reports.
 
 FAIL, UNRESOLVED and TIMEOUT fail the gate. XPASS does not: it is reported as a
 warning because the test's XFAIL line is stale and has to be dropped.
 
-    gate.py [--expect-dirs] RESULTS... [--summary FILE]
+    gate.py RESULTS... [--expect N] [--needs JSON] [--sha SHA] [--scope FILE]
+                       [--comment FILE] [--report FILE]
+                       [--badges DIR --targets T:N,...]
 
-Each RESULTS is a lit JSON file, or a directory searched for `*.json`.
-With --expect N, fewer than N result files fail the gate (a shard that never
-reported must not read as green).
+Each RESULTS is a lit JSON file, or a directory searched for `*.json`; a file is
+named <target>-<shard>.json. Fewer than N result files fail the gate (a shard
+that never reported must not read as green). NEEDS is the summary job's `needs`
+context: a job other than trigger that neither succeeded nor was skipped fails
+it too.
+
+--comment writes the short form a pull request shows (the counts per target,
+each failed test with the end of its output, a link to the run); --report the
+long form, every failure's whole output as `lit -v` prints it, for the run's
+summary page. SCOPE (scope.py's scope.md) says which tests ran and why.
 
 With --badges DIR --targets T:N,..., it also writes one shields.io endpoint
-file per target, DIR/<target>.json, from the result files named
-<target>-<shard>.json, and DIR/tests.json for all of them. A target with fewer
-than N result files says so instead of showing a partial count as a result.
+file per target, DIR/<target>.json, DIR/tests.json for all of them, and
+DIR/self-rebuild.json from NEEDS. A target with fewer than N result files says
+so instead of showing a partial count as a result.
 """
-import argparse, json, os, sys
+import argparse, html, json, os, re, sys
 
 BAD = {"FAIL", "UNRESOLVED", "TIMEOUT"}
-LABELS = {"linux-x64": "linux x64", "linux-arm64": "linux arm64", "win-x64": "windows x64",
-          "win-arm64": "windows arm64", "mac-arm64": "macOS arm64"}
+# as ci.yml's target jobs are named
+LABELS = {"linux-x64": "Linux x64", "linux-arm64": "Linux arm64", "win-x64": "Windows x64",
+          "win-arm64": "Windows arm64", "mac-arm64": "macOS arm64"}
+# the comment's limits: GitHub refuses a body over 65536 characters. Whole entries are added
+# while they fit; the failures after that are listed by name only
+COMMENT_MAX = 60000
+TAIL_LINES = 30
+TAIL_CHARS = 2500
+LISTED = 100
+# the step summary's limit is 1 MiB
+REPORT_MAX = 900_000
 
 
 def badge(label, counts, files, want):
@@ -37,26 +55,6 @@ def badge(label, counts, files, want):
     return {"schemaVersion": 1, "label": label, "message": msg, "color": color}
 
 
-def write_badges(out, files, targets):
-    os.makedirs(out, exist_ok=True)
-    per = {t: ({}, 0) for t in targets}
-    total, nfiles = {}, 0
-    for f in files:
-        t = os.path.basename(f)[:-len(".json")].rsplit("-", 1)[0]
-        counts, n = per.get(t, ({}, 0))
-        for test in json.load(open(f)).get("tests", []):
-            counts[test["code"]] = counts.get(test["code"], 0) + 1
-            total[test["code"]] = total.get(test["code"], 0) + 1
-        per[t] = (counts, n + 1)
-        nfiles += 1
-    for t, want in targets.items():
-        counts, n = per[t]
-        with open(os.path.join(out, t + ".json"), "w") as fh:
-            json.dump(badge(LABELS.get(t, t), counts, n, want), fh)
-    with open(os.path.join(out, "tests.json"), "w") as fh:
-        json.dump(badge("tests", total, nfiles, sum(targets.values())), fh)
-
-
 def collect(paths):
     files = []
     for p in paths:
@@ -68,50 +66,218 @@ def collect(paths):
     return sorted(files)
 
 
+def target_of(path):
+    return os.path.basename(path)[:-len(".json")].rsplit("-", 1)[0]
+
+
+def load(files):
+    """{target: {"files": n, "counts": {code: n}, "tests": [(code, name, output)]}}"""
+    per = {}
+    for f in files:
+        t = per.setdefault(target_of(f), {"files": 0, "counts": {}, "tests": []})
+        t["files"] += 1
+        for test in json.load(open(f)).get("tests", []):
+            c = test["code"]
+            t["counts"][c] = t["counts"].get(c, 0) + 1
+            name = test["name"].split(" :: ", 1)[-1]
+            t["tests"].append((c, name, test.get("output") or ""))
+    return per
+
+
+def fence(text):
+    """A code fence longer than any backtick run in TEXT, so the output cannot close it."""
+    longest = max((len(m) for m in re.findall(r"`+", text)), default=0)
+    return "`" * max(3, longest + 1)
+
+
+def block(text):
+    f = fence(text)
+    return f"{f}text\n{text.rstrip()}\n{f}"
+
+
+def tail(text):
+    lines = text.rstrip().splitlines()
+    cut = lines[-TAIL_LINES:]
+    out = "\n".join(cut)
+    if len(out) > TAIL_CHARS:
+        out = out[-TAIL_CHARS:]
+    if len(cut) < len(lines) or len(out) < len("\n".join(cut)):
+        out = "(the end of the output)\n" + out
+    return out
+
+
+def label(t):
+    return LABELS.get(t, t)
+
+
+def judge(per, expect, needs):
+    """(failures, xpass, bad jobs, missing): failures {name: [(target, code, output)]}."""
+    fails, xpass = {}, {}
+    for t, d in sorted(per.items()):
+        for c, name, out in d["tests"]:
+            if c in BAD:
+                fails.setdefault(name, []).append((t, c, out))
+            elif c == "XPASS":
+                xpass.setdefault(name, []).append(t)
+    jobs = [(n, j["result"]) for n, j in (needs or {}).items()
+            if n != "trigger" and j["result"] not in ("success", "skipped")]
+    missing = max(0, expect - sum(d["files"] for d in per.values()))
+    return fails, xpass, jobs, missing
+
+
+def table(per, targets):
+    order = list(targets) or sorted(per)
+    rows = ["| Target | Passed | Failed | Expected to fail | Unsupported |", "| --- | ---: | ---: | ---: | ---: |"]
+    for t in order:
+        d = per.get(t)
+        if d is None:
+            rows.append(f"| {label(t)} | no results | | | |")
+            continue
+        c = d["counts"]
+        failed = sum(c.get(k, 0) for k in BAD)
+        rows.append(f"| {label(t)} | {c.get('PASS', 0) + c.get('FLAKYPASS', 0) + c.get('XPASS', 0)} | {failed} | "
+                    f"{c.get('XFAIL', 0)} | {c.get('UNSUPPORTED', 0)} |")
+    return "\n".join(rows)
+
+
+def headline(sha, fails, jobs, missing):
+    at = f" on `{sha[:12]}`" if sha else ""
+    if fails:
+        n = len(fails)
+        return f"### CI{at}: {n} test{'s' if n != 1 else ''} failed"
+    if jobs or missing:
+        return f"### CI{at}: failed"
+    return f"### CI{at}: passed"
+
+
+def problems(jobs, missing, expect):
+    out = []
+    if jobs:
+        out.append("Jobs that did not succeed: " + ", ".join(f"`{n}` ({r})" for n, r in jobs) + ".")
+    if missing:
+        out.append(f"{missing} of {expect} lit shards sent no results (a build failed or a shard did not finish).")
+    return out
+
+
+def where(entries):
+    return ", ".join(label(t) for t, _, _ in entries)
+
+
+def comment(per, targets, sha, scope, fails, xpass, jobs, missing, expect, run_url):
+    parts = [headline(sha, fails, jobs, missing)]
+    if scope:
+        parts.append(scope.strip())
+    parts.append(table(per, targets))
+    parts += problems(jobs, missing, expect)
+    end = []
+    if xpass:
+        end.append("Passed while marked XFAIL (drop the XFAIL line):\n"
+                   + "\n".join(f"- `{n}`: {', '.join(label(t) for t in ts)}" for n, ts in sorted(xpass.items())[:LISTED]))
+    if run_url:
+        end.append(f"Each failure's whole output, as `lit -v` prints it, is in the [run's report]({run_url}); "
+                   "the lit logs are in its `ci-report` artifact.")
+    if fails:
+        parts.append("Failed tests (open one for the end of its output):")
+        names = sorted(fails)
+        listed = "\n".join(f"- `{n}`: {where(fails[n])}" for n in names[:LISTED])
+        room = COMMENT_MAX - sum(len(p) + 2 for p in parts + end) - len(listed) - 200
+        shown = 0
+        for name in names:
+            entry = (f"<details>\n<summary><code>{html.escape(name)}</code>: {where(fails[name])}</summary>\n\n"
+                     f"{block(tail(fails[name][0][2]))}\n\n</details>")
+            if len(entry) + 2 > room:
+                break
+            parts.append(entry)
+            room -= len(entry) + 2
+            shown += 1
+        rest = names[shown:]
+        if rest:
+            parts.append("Also failed:\n" + "\n".join(f"- `{n}`: {where(fails[n])}" for n in rest[:LISTED])
+                         + (f"\n- and {len(rest) - LISTED} more" if len(rest) > LISTED else ""))
+    return "\n\n".join(parts + end) + "\n"
+
+
+def report(per, targets, sha, scope, fails, xpass, jobs, missing, expect):
+    parts = [headline(sha, fails, jobs, missing)]
+    if scope:
+        parts.append(scope.strip())
+    parts.append(table(per, targets))
+    parts += problems(jobs, missing, expect)
+    for name in sorted(fails):
+        for t, c, out in fails[name]:
+            parts.append(f"#### `{name}` on {label(t)}: {c}\n\n{block(out or '(no output)')}")
+    if xpass:
+        parts.append("#### Passed while marked XFAIL\n\n"
+                     + "\n".join(f"- `{n}`: {', '.join(label(t) for t in ts)}" for n, ts in sorted(xpass.items())))
+    text = "\n\n".join(parts) + "\n"
+    if len(text) > REPORT_MAX:
+        text = text[:REPORT_MAX] + "\n\n(cut here; every failure's output is in the `ci-report` artifact's lit logs)\n"
+    return text
+
+
+def write_badges(out, per, targets, needs):
+    os.makedirs(out, exist_ok=True)
+    total, nfiles = {}, 0
+    for t, want in targets.items():
+        d = per.get(t, {"counts": {}, "files": 0})
+        for c, n in d["counts"].items():
+            total[c] = total.get(c, 0) + n
+        nfiles += d["files"]
+        with open(os.path.join(out, t + ".json"), "w") as fh:
+            json.dump(badge(label(t), d["counts"], d["files"], want), fh)
+    with open(os.path.join(out, "tests.json"), "w") as fh:
+        json.dump(badge("tests", total, nfiles, sum(targets.values())), fh)
+    r = (needs or {}).get("self-rebuild", {}).get("result")
+    if r:
+        msg, color = {"success": ("fixed point", "brightgreen"), "failure": ("failed", "red")}.get(r, (r, "lightgrey"))
+        with open(os.path.join(out, "self-rebuild.json"), "w") as fh:
+            json.dump({"schemaVersion": 1, "label": "self-rebuild", "message": msg, "color": color}, fh)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("paths", nargs="+")
     ap.add_argument("--expect", type=int, default=0, help="minimum number of result files")
-    ap.add_argument("--summary", help="append a markdown summary to this file")
+    ap.add_argument("--needs", help="toJSON(needs) of the summary job")
+    ap.add_argument("--sha", default="", help="the tested commit")
+    ap.add_argument("--scope", help="scope.py's scope.md")
+    ap.add_argument("--comment", help="write the pull request's comment here")
+    ap.add_argument("--report", help="write the long report here")
     ap.add_argument("--badges", help="write shields.io endpoint files to this directory")
-    ap.add_argument("--targets", default="", help="target:shards,... for --badges")
+    ap.add_argument("--targets", default="", help="target:shards,...")
     a = ap.parse_args()
 
-    files = collect(a.paths)
+    targets = {t: int(n) for t, n in (x.split(":") for x in a.targets.split(",") if x)}
+    needs = json.loads(a.needs) if a.needs else None
+    per = load(collect(a.paths))
+    fails, xpass, jobs, missing = judge(per, a.expect, needs)
     if a.badges:
-        targets = {t: int(n) for t, n in (x.split(":") for x in a.targets.split(",") if x)}
-        write_badges(a.badges, files, targets)
-    counts, bad, xpass = {}, [], []
-    for f in files:
-        for t in json.load(open(f)).get("tests", []):
-            c = t["code"]
-            counts[c] = counts.get(c, 0) + 1
-            if c in BAD:
-                bad.append((c, t["name"]))
-            elif c == "XPASS":
-                xpass.append(t["name"])
+        write_badges(a.badges, per, targets, needs)
 
-    short = max(0, a.expect - len(files))
-    for c, n in sorted(bad, key=lambda x: x[1]):
-        print(f"::error title={c}::{n}")
-    for n in sorted(xpass):
-        print(f"::warning title=XPASS::{n}: passes now, drop its XFAIL line")
-    if short:
-        print(f"::error title=missing results::{short} of {a.expect} result files absent")
+    for name in sorted(fails):
+        for t, c, _ in fails[name]:
+            print(f"::error title={c}::{name} ({label(t)})")
+    for name in sorted(xpass):
+        print(f"::warning title=XPASS::{name}: passes now, drop its XFAIL line")
+    for n, r in jobs:
+        print(f"::error title={n}::{n} did not succeed ({r})")
+    if missing:
+        print(f"::error title=missing results::{missing} of {a.expect} result files absent")
 
-    lines = [f"{len(files)} result file(s); " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items()))]
-    if bad:
-        lines += ["", "### Failing"] + [f"- `{c}` {n}" for c, n in sorted(bad, key=lambda x: x[1])]
-    if xpass:
-        lines += ["", "### XPASS: drop the XFAIL line"] + [f"- {n}" for n in sorted(xpass)]
-    if short:
-        lines += ["", f"**{short} of {a.expect} result files missing**"]
-    text = "\n".join(lines)
-    print(text)
-    if a.summary:
-        with open(a.summary, "a") as fh:
-            fh.write(text + "\n")
-    return 1 if bad or short else 0
+    scope = open(a.scope).read() if a.scope and os.path.exists(a.scope) else ""
+    e = os.environ
+    run_url = (f"{e['GITHUB_SERVER_URL']}/{e['GITHUB_REPOSITORY']}/actions/runs/{e['GITHUB_RUN_ID']}"
+               if "GITHUB_RUN_ID" in e else "")
+    short = comment(per, targets, a.sha, scope, fails, xpass, jobs, missing, a.expect, run_url)
+    if a.comment:
+        with open(a.comment, "w") as fh:
+            fh.write(short)
+    if a.report:
+        with open(a.report, "w") as fh:
+            fh.write(report(per, targets, a.sha, scope, fails, xpass, jobs, missing, a.expect))
+    print(short)
+    return 1 if fails or jobs or missing else 0
 
 
-sys.exit(main())
+if __name__ == "__main__":
+    sys.exit(main())

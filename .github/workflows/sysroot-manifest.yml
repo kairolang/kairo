@@ -1,4 +1,4 @@
-name: Sysroot manifest URLs
+name: Check sysroot manifest URLs
 
 # Every URL in the published kairo-sysroots manifest.json must resolve.
 # The v2-llvm22 manifest went out naming v1-llvm22 for every target, each one

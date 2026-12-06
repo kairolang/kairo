@@ -14,15 +14,9 @@ tree was built and staged with.
 Portable on purpose: it needs neither gh nor the zstd tool (the REST API with
 GH_TOKEN; zstd if on PATH, else the zstandard module).
 """
-import argparse, hashlib, io, json, os, shutil, subprocess, sys, tarfile, urllib.request
+import argparse, hashlib, io, json, os, shutil, subprocess, sys, tarfile
 
-
-def api(url, token, accept="application/vnd.github+json"):
-    req = urllib.request.Request(url, headers={"Accept": accept, "X-GitHub-Api-Version": "2022-11-28"})
-    # Not carried across the redirect to the storage URL, which refuses a second
-    # credential.
-    req.add_unredirected_header("Authorization", f"Bearer {token}")
-    return urllib.request.urlopen(req, timeout=300)
+from gh_api import api
 
 
 def download(repo, tag, name, token, dest):

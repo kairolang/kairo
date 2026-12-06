@@ -1,0 +1,67 @@
+name: Run CI from a /ci comment
+
+# `/ci` in a comment on a pull request, from someone with write access, runs
+# ci.yml on that pull request's head, from a fork or from this repository: the
+# tests the pull request's changes select, or with `/ci full` the whole suite.
+# Run it again after new commits: each run's checks sit on the head it tested,
+# and its result comment is edited in place, so the pull request shows the
+# newest result. The head is read when this job starts, seconds after the
+# comment; `/ci <commit>` (7 or more hex digits) instead refuses a head that is
+# not that commit, so what runs with ci.yml's secrets is exactly what was read.
+# The words after `/ci` come in any order. issue_comment runs this file from
+# the default branch; nothing here checks out the pull request, and the comment
+# reaches the script only through env.
+on:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  dispatch:
+    name: Start Build and Test on the pull request
+    if: github.event.issue.pull_request && startsWith(github.event.comment.body, '/ci')
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write        # gh workflow run ci.yml
+      pull-requests: write  # the reply
+    steps:
+      - name: Start ci.yml on the pull request's head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.issue.number }}
+          AUTHOR: ${{ github.event.comment.user.login }}
+          BODY: ${{ github.event.comment.body }}
+          REF: ${{ github.event.repository.default_branch }}
+          RUNS_URL: ${{ github.server_url }}/${{ github.repository }}/actions/workflows/ci.yml
+        run: |
+          set -euo pipefail
+          read -r -a words <<< "$(printf '%s\n' "$BODY" | head -n 1 | tr -d '\r')" || true
+          [ "${#words[@]}" -gt 0 ] && [ "${words[0],,}" = /ci ] || { echo "not a /ci command"; exit 0; }
+          want=
+          full=false
+          for w in "${words[@]:1}"; do
+            w=${w,,}
+            if [ "$w" = full ]; then full=true; elif [[ $w =~ ^[0-9a-f]{7,40}$ ]]; then want=$w; fi
+          done
+          # write access only: whoever starts it has read the code that runs with the secrets
+          perm=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$AUTHOR/permission" --jq .permission)
+          case "$perm" in
+            admin|write) ;;
+            *) echo "::notice::$AUTHOR has $perm access; /ci needs write"; exit 0 ;;
+          esac
+          reply() { gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "$1" > /dev/null; }
+          read -r head state < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '"\(.head.sha) \(.state)"')
+          if [ "$state" != open ]; then
+            reply "This pull request is $state; CI was not started."
+            exit 0
+          fi
+          # a word that looks like a commit pins it; any other word but `full` is ignored
+          if [ -n "$want" ] && [[ $head != "$want"* ]]; then
+            reply "The head of this pull request is ${head::12}, not ${want::12}; CI was not started. Comment \`/ci\` to run it on the head."
+            exit 0
+          fi
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$REF" -f pr="$PR" -f sha="$head" -f full="$full"
+          what="the tests its changes select (\`/ci full\` runs the whole suite)"
+          [ "$full" = false ] || what="the whole suite"
+          reply "CI started on ${head::12}: $what. Its checks (Build and Test / <target>, / Results) show on this pull request, and a failure is reported here ([runs]($RUNS_URL))."

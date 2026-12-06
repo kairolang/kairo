@@ -1,0 +1,28 @@
+name: Check test areas
+
+# Every lit test has a row in Tests/areas.tsv, the rows are sorted by path, and
+# every source file and diagnostic code has an area in Tests/areas.toml
+# (Scripts/check_test_areas.py; the pre-commit hook runs the same check on the
+# staged change). Needs no compiler and no secrets, so it runs on every pull
+# request, a fork's too, and on every push.
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Every test has its areas, rows sorted
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install lit
+        # lit lists the tests; the version matches the bundled LLVM's
+        run: python3 -m pip install --quiet lit==23.1.6
+      - name: Check Tests/areas.toml and Tests/areas.tsv
+        run: python3 Scripts/check_test_areas.py

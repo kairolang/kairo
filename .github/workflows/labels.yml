@@ -1,0 +1,47 @@
+name: Sync repository labels
+
+# Makes the repository's labels match .github/labels.toml
+# (Scripts/ci/sync_labels.py) on each push that changes it. A manual run
+# prints the plan, and changes the labels only with apply.
+on:
+  push:
+    branches: [main, 'release/**']
+    paths: [.github/labels.toml]
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Change the labels (off prints the plan only)
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: labels
+
+jobs:
+  sync:
+    name: Apply .github/labels.toml
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write        # create, rename, delete labels
+      pull-requests: write # label pull requests when an alias is merged
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github/labels.toml
+            Scripts/ci/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Sync the labels
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          APPLY: ${{ github.event_name == 'push' || inputs.apply }}
+        run: |
+          if [ "$APPLY" = true ]; then
+            python3 Scripts/ci/sync_labels.py --apply
+          else
+            python3 Scripts/ci/sync_labels.py
+          fi

@@ -11,7 +11,7 @@
 #     (SEED_*), except Darwin's, which holds Apple's SDK and is kept in its own
 #     release.
 
-name: ci-target
+name: Build and test one target
 
 on:
   workflow_call:
@@ -19,7 +19,7 @@ on:
       target: {type: string, required: true}       # artifact and job label, e.g. win-x64
       triple: {type: string, required: true}       # build.py --target
       runner: {type: string, required: true}       # native runner for the shards
-      shards: {type: number, required: true}
+      shards: {type: number, required: true}       # this run's: ci.yml's trigger scales them to its tests
       seed: {type: string, default: ''}            # seed archive that carries the sysroot
       sysroot: {type: string, default: ''}         # else: the ci-deps sysroot release's root
       exe: {type: string, default: ''}
@@ -53,7 +53,7 @@ jobs:
   # staged tree (clang, lld, Lib, sysroot, the test tools); the others add
   # their binary to it.
   build:
-    name: build ${{ matrix.tool }}
+    name: Build ${{ matrix.tool }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
@@ -173,7 +173,7 @@ jobs:
           key: ${{ steps.objcache.outputs.cache-primary-key }}
 
   lit:
-    name: lit ${{ matrix.shard }}/${{ inputs.shards }}
+    name: Test (shard ${{ matrix.shard }} of ${{ inputs.shards }})
     needs: build
     runs-on: ${{ inputs.runner }}
     # lit's own limits (below) end a shard first and still write its results;
@@ -213,6 +213,12 @@ jobs:
         with:
           pattern: build-${{ inputs.target }}-*
           merge-multiple: true
+
+      # lit's arguments from ci.yml's trigger: `Tests`, or the tests the change selects
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-scope
+          path: scope
 
       # kairo's output is the tree; each other tool's adds its binary.
       - name: Assemble the tree and install lit
@@ -294,21 +300,26 @@ jobs:
           sudo ln -sfn "$PWD/rel/sysroot/$(uname -m)-linux-gnu-glibc2.31/include/c++/v1" /usr/include/c++/v1
           ls /usr/include/c++/v1/__config_site /usr/local/include/llvm/ADT/DenseMap.h /usr/local/include/llvm/Config/llvm-config.h
 
+      # -v prints each failure's whole output into the log, which the summary
+      # job keeps in its ci-report artifact. The tests come from a file (lit
+      # reads `@file` as one argument per line): a narrow run's list is longer
+      # than a Windows command line.
       # --timeout (needs psutil) turns a hung test into TIMEOUT; --max-time
       # stops the shard before the job limit, so its results are written.
       # A shard cut by --max-time lists only the tests it ran; lit's "Skipped: N"
-      # line is the only trace of the rest, so it becomes a TIMEOUT row the gate
+      # line is the only trace of the rest, so it becomes a TIMEOUT row the summary
       # fails on.
       - name: Run shard
         run: |
           mkdir -p results
           out="results/${{ inputs.target }}-${{ matrix.shard }}.json"
+          log="results/${{ inputs.target }}-${{ matrix.shard }}.log"
           export KAIRO_BIN="$PWD/rel/bin/kairo${{ inputs.exe }}"
-          lit Tests -s -j "$(python3 -c 'import os;print(os.cpu_count())')" \
+          lit @scope/scope.txt -sv -j "$(python3 -c 'import os;print(os.cpu_count())')" \
             --timeout 600 --max-time 3900 --param "filecheck=$PWD/rel/test-tools/FileCheck${{ inputs.exe }}" \
             --num-shards=${{ inputs.shards }} --run-shard=${{ matrix.shard }} \
-            -o "$out" 2>&1 | tee lit.log || true
-          skipped=$(sed -n 's/^ *Skipped *: *\([0-9][0-9]*\).*/\1/p' lit.log | head -1)
+            -o "$out" 2>&1 | tee "$log" || true
+          skipped=$(sed -n 's/^ *Skipped *: *\([0-9][0-9]*\).*/\1/p' "$log" | head -1)
           if [ -n "$skipped" ]; then
             python3 - "$out" "$skipped" <<'PY'
           import json, os, sys
@@ -323,8 +334,10 @@ jobs:
         if: always()
         with:
           name: results-${{ inputs.target }}-${{ matrix.shard }}
-          path: results/*.json
+          path: |
+            results/*.json
+            results/*.log
           retention-days: 7
 
       - name: Judge shard
-        run: python3 Scripts/ci/gate.py results --expect 1 --summary "$GITHUB_STEP_SUMMARY"
+        run: python3 Scripts/ci/gate.py results --expect 1 --report "$GITHUB_STEP_SUMMARY"

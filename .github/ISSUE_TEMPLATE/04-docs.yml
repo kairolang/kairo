@@ -1,7 +1,7 @@
 name: Documentation issue
 description: A docs page is wrong, missing, outdated, or unclear.
 title: "[docs] "
-labels: ["docs"]
+labels: ["documentation"]
 body:
   - type: input
     id: page

@@ -1,7 +1,7 @@
 name: Bug report
 description: A compiler crash, miscompile, incorrect diagnostic, or other reproducible defect.
 title: "[bug] "
-labels: ["bug", "triage"]
+labels: ["bug"]
 body:
   - type: markdown
     attributes:

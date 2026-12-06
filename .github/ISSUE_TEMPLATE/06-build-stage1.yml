@@ -1,7 +1,7 @@
 name: Build issue (Stage 1)
 description: Kairo fails to build from source with build.py, or fails to link against a target sysroot.
 title: "[build/s1] "
-labels: ["build", "stage-1", "triage"]
+labels: ["area:build"]
 body:
   - type: markdown
     attributes:

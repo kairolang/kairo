@@ -1,0 +1,276 @@
+# Every label of this repository. labels.yml applies this file on each push
+# that changes it (Scripts/ci/sync_labels.py prints the plan without --apply):
+#
+#   - a label here is created, or updated to this name, color and description;
+#   - an alias that still exists is renamed to its label, which keeps it on
+#     every issue and pull request; when the label exists as well, the alias
+#     is merged into it (its issues and pull requests get the label, then the
+#     alias is deleted);
+#   - a retired label is deleted, which removes it from every issue and pull
+#     request;
+#   - a label named nowhere here is reported and left alone.
+#
+# Types (bug, enhancement, ...) and statuses (needs-triage, blocked, ...) are
+# set by hand and by the issue forms. area:* is set on a pull request from
+# the paths it changes (labeler.yml, label-pr.yml) and on a new issue from
+# its text (label-issue.yml), as is platform:*. A new issue from someone
+# outside the project gets needs-triage. A description is at most 100
+# characters.
+
+retired = [
+  "In Progress",
+  "Needs Review",
+  "Critical",
+  "High Priority",
+  "Medium Priority",
+  "Low Priority",
+  "Community",
+  "Refactor",
+  "Compiler",
+  "Embedded Systems",
+  "User Experience (UX)",
+  "Cross-Platform",
+]
+
+# types
+
+[[label]]
+name = "bug"
+color = "d73a4a"
+description = "Incorrect or broken behavior"
+
+[[label]]
+name = "crash"
+color = "b60205"
+description = "The compiler or a tool crashes, hangs, or stops with an internal error"
+
+[[label]]
+name = "miscompilation"
+color = "b60205"
+description = "The program compiles without an error but behaves wrongly"
+
+[[label]]
+name = "regression"
+color = "e99695"
+description = "Worked in an earlier release"
+
+[[label]]
+name = "enhancement"
+color = "a2eeef"
+description = "A new feature or an improvement to an existing one"
+aliases = ["Feature Request"]
+
+[[label]]
+name = "language-design"
+color = "5319e7"
+description = "A proposal that changes the language"
+
+[[label]]
+name = "performance"
+color = "0e8a16"
+description = "Compile time, memory use, or the speed of compiled programs"
+
+[[label]]
+name = "documentation"
+color = "0075ca"
+description = "The documentation, the specification, or a README"
+
+[[label]]
+name = "security"
+color = "ee0701"
+description = "Hardening; report a vulnerability privately, as SECURITY describes"
+
+[[label]]
+name = "internal"
+color = "bfdadc"
+description = "Compiler internals with no effect a user can see"
+
+# statuses
+
+[[label]]
+name = "needs-triage"
+color = "fbca04"
+description = "Not yet read by a maintainer"
+
+[[label]]
+name = "needs-discussion"
+color = "d4c5f9"
+description = "Needs discussion or a decision before work starts"
+aliases = ["Needs Discussion"]
+
+[[label]]
+name = "needs-reproduction"
+color = "f9d0c4"
+description = "Needs a small program that shows the problem"
+aliases = ["Needs Reproduction"]
+
+[[label]]
+name = "blocked"
+color = "e11d21"
+description = "Waits on another issue or pull request"
+
+[[label]]
+name = "good first issue"
+color = "7057ff"
+description = "A small, well-understood task for a first contribution"
+
+[[label]]
+name = "help wanted"
+color = "008672"
+description = "Open for anyone to pick up"
+
+[[label]]
+name = "duplicate"
+color = "cfd3d7"
+description = "Covered by another issue or pull request"
+
+[[label]]
+name = "invalid"
+color = "e4e669"
+description = "Not a problem in Kairo, or not enough information to act on"
+
+[[label]]
+name = "wontfix"
+color = "ffffff"
+description = "Will not be fixed or changed"
+
+# areas: the paths behind each are in labeler.yml
+
+[[label]]
+name = "area:lexer"
+color = "c5def5"
+description = "Lexing and tokens"
+aliases = ["Lexer"]
+
+[[label]]
+name = "area:preprocessor"
+color = "c5def5"
+description = "The preprocessor and macros"
+aliases = ["Preprocessor - PP", "Macro Expansion"]
+
+[[label]]
+name = "area:parser"
+color = "c5def5"
+description = "Parsing, the grammar, and the syntax tree"
+aliases = ["Parsing", "AST"]
+
+[[label]]
+name = "area:sema"
+color = "c5def5"
+description = "Name resolution, type checking, and the semantic checks"
+aliases = [
+  "Semantic Analysis",
+  "Sema - Resolve Pass",
+  "Sema - Type Pass",
+  "Sema - Check Pass",
+  "Sema - Mono Pass",
+  "Sema - Verify Pass",
+]
+
+[[label]]
+name = "area:lowering"
+color = "c5def5"
+description = "Lowering a checked program to the core"
+aliases = ["Sema - Lower Pass", "Sema - Expand Pass"]
+
+[[label]]
+name = "area:ownership"
+color = "c5def5"
+description = "Ownership: moves, copies, lifetimes, and value lifecycles"
+aliases = ["Memory Management"]
+
+[[label]]
+name = "area:codegen"
+color = "c5def5"
+description = "Code generation and optimization"
+aliases = ["Code Generation", "Codegen"]
+
+[[label]]
+name = "area:interop"
+color = "c5def5"
+description = "C and C++ interop: imported and exported headers, and kcc"
+aliases = ["Compatibility"]
+
+[[label]]
+name = "area:diagnostics"
+color = "c5def5"
+description = "Error messages, warnings, and fix-its"
+aliases = ["Diagnostics", "Error Handling"]
+
+[[label]]
+name = "area:driver"
+color = "c5def5"
+description = "The kairo command line, its flags, and the compile driver"
+aliases = ["CLI"]
+
+[[label]]
+name = "area:linker"
+color = "c5def5"
+description = "kld, ksys, and sysroots"
+aliases = ["Library Support"]
+
+[[label]]
+name = "area:language-server"
+color = "c5def5"
+description = "kals, the editor clients, and incremental analysis"
+
+[[label]]
+name = "area:formatter"
+color = "c5def5"
+description = "kfmt, the formatter"
+
+[[label]]
+name = "area:debugging"
+color = "c5def5"
+description = "Debugger support, debug info, and the compiler's dump flags"
+aliases = ["Debugging"]
+
+[[label]]
+name = "area:std"
+color = "c5def5"
+description = "The standard library"
+aliases = ["Standard Library"]
+
+[[label]]
+name = "area:builtins"
+color = "c5def5"
+description = "The builtin library and the runtime"
+
+[[label]]
+name = "area:build"
+color = "c5def5"
+description = "Building the toolchain: build.py, its scripts, and vendored dependencies"
+aliases = ["Build System"]
+
+[[label]]
+name = "area:ci"
+color = "c5def5"
+description = "GitHub workflows and the CI scripts"
+
+[[label]]
+name = "area:tests"
+color = "c5def5"
+description = "The test suite's harness and configuration"
+aliases = ["Testing"]
+
+[[label]]
+name = "area:tools"
+color = "c5def5"
+description = "Other tools: kbld, KaTAR, the package manager, and project templates"
+
+# platforms
+
+[[label]]
+name = "platform:linux"
+color = "fef2c0"
+description = "Happens on Linux"
+
+[[label]]
+name = "platform:macos"
+color = "fef2c0"
+description = "Happens on macOS"
+
+[[label]]
+name = "platform:windows"
+color = "fef2c0"
+description = "Happens on Windows"

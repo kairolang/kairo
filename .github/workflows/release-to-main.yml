@@ -1,11 +1,15 @@
 # Fast-forwards main to every push on a release/* branch, so main's history
-# stays linear and holds the same signed commits as the branch.
+# stays linear and holds the same commits as the branch.
 #
 # It only fast-forwards: a release branch has to contain main. When main has
-# a commit the branch lacks, rebase the branch onto main locally (so the
-# commits keep their signatures) and push it; the job then moves main.
+# a commit the branch lacks, bring the branch up to main (a fast-forward when
+# the branch has nothing new, else a rebase onto main) and push it; the job
+# then moves main.
+#
+# main's ruleset lets only a deploy key move it, so the push goes over SSH
+# with MAIN_PUSH_KEY, that key's private half; GITHUB_TOKEN is refused there.
 
-name: release to main
+name: Fast-forward main to the release branch
 
 on:
   push:
@@ -16,16 +20,18 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   fast-forward:
+    name: Fast-forward main
     runs-on: ubuntu-latest
     if: github.event.deleted == false
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ssh-key: ${{ secrets.MAIN_PUSH_KEY }}
       - name: Fast-forward main
         run: |
           git fetch --no-tags origin main
