@@ -2410,7 +2410,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             r.ded.bind_from_record(recv)
             var srt: *Type? = self.dyn()->call_result_type(unwrap!(r.decl), &r)
             *inst = r.instance
-            if srt != &null && self.dyn()->tu.is_lang(srt, WellKnownType::Yield) {
+            if srt != &null && self.dyn()->tu.is_generator_handle(srt) {
                 var sargs = self.dyn()->tu.record_args(srt)
                 if sargs.size() > 0 {
                     elem = sargs[0]
@@ -2547,7 +2547,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // A Yield<T> value is a generator already: a call of a `-> yield T`
         // function, or a variable holding one, so the loop drives it with
         // no `op in` to call (IterLowering::_user reads the null op).
-        if self.dyn()->tu.is_lang(t, WellKnownType::Yield) {
+        if self.dyn()->tu.is_generator_handle(t) {
             var yargs = self.dyn()->tu.record_args(t)
             if yargs.size() > 0 {
                 *kind = Statements::IterKind::User

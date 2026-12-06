@@ -64,7 +64,7 @@
 ///     has no slot for an error yet); a panicking site in any of those
 ///     bodies. A generator may panic (Compiler/Spec/Panic.md#generators);
 ///     gated are the forms its promise cannot carry (_generator_gate) and
-///     a call of one that no `for` loop drives.
+///     a call of one with an inferred set that no `for` loop drives.
 ///
 ///     `unwrap!`, `assert`, `crash!` and the asserting downcast add nothing:
 ///     they crash, and are in no set (§2.8).
@@ -174,6 +174,7 @@ import Sema::Check::EffectPropagation::{
     panic_overridden_at,
     panic_set_of_fn,
     panic_set_through,
+    panic_yield_step,
     pset_has,
     pset_names,
     pset_spelling,
@@ -1827,7 +1828,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     }
 
     /// What keeps the generator `f` from carrying a panic set, or "": the
-    /// error reaches the loop through the generator's own promise
+    /// error reaches the step through the generator's own promise and handle
     /// (Compiler/Spec/Panic.md#generators), which an `eval` generator does
     /// not have, a requirement or a virtual method cannot fix for every
     /// implementation, and one template cannot spell over a set that names
@@ -2406,10 +2407,11 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         // A loop over a generator has no call to wrap: the error leaves at
         // a step, and the `try` goes around the loop.
         if s->via_for
-            && panic_generator(
-                &self._tu,
-                dyn_cast_if_present<Declarations::FunctionDecl>(s->callee),
-            ) {
+            && (s->callee == &null
+                || panic_generator(
+                    &self._tu,
+                    dyn_cast_if_present<Declarations::FunctionDecl>(s->callee),
+                )) {
             b.note(
                 DiagCode(DiagID::SC221N),
                 s->range.start,
@@ -2510,6 +2512,10 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             return f"'{self._fn_name(cf)}' may panic with"
         }
 
+        if s->via_for {
+            return "this 'for' loop may panic with"
+        }
+
         return "this call may panic with"
     }
 
@@ -2548,7 +2554,9 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         }
 
         var *cf = cast<Declarations::FunctionDecl>(unwrap!(s->callee))
-        if !cf->range.is_valid() || self._alloc_attr_of(cf) != "" {
+        if !cf->range.is_valid()
+            || self._alloc_attr_of(cf) != ""
+            || panic_yield_step(&self._tu, cf) {
             return
         }
 

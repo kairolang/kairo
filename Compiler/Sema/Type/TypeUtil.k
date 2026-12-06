@@ -2397,6 +2397,12 @@ pub class TypeUtil {
         return self.is_lang_decl(self.record_decl(t), k)
     }
 
+    /// `t` is a generator handle: a `Yield<T>`, or the `PanicYield<T, E...>`
+    /// of a generator that may panic. Its first argument is the element.
+    fn is_generator_handle(self, t: *Type?) -> bool {
+        return self.is_lang(t, WellKnownType::Yield) || self.is_lang(t, WellKnownType::PanicYield)
+    }
+
     /// `rd` is the well-known record `k` or an instance of it.
     fn is_lang_decl(self, rd: *Decl?, k: WellKnownType) -> bool {
         var *d? = self.sc->well_known->get(k)

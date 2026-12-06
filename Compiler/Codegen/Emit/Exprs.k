@@ -1195,34 +1195,52 @@ extend EmitIR {
 
                 self._cg->out()->spell(
                     n->range,
-                    "co_yield ::" + LowerTargets::gen_panic_err() + "<" + self._spell._type(
-                        n->type_,
-                    ) + ">{",
+                    "co_yield " + LowerTargets::gen_panic_given() + "(" + LowerTargets::gen_panic_addr() + "(",
                 )
 
                 self._value(n->operand, n->type_)
-                self._cg->out()->spell(n->range, "}")
+                self._cg->out()->spell(n->range, "))")
             } case PanicOp::GenFailed {
-                self._gen_panic_read(n, LowerTargets::gen_panic_failed())
+                self._gen_panic_read(n, LowerTargets::gen_panic_failed(), false)
             } case PanicOp::GenTake {
-                self._gen_panic_read(n, LowerTargets::gen_panic_take())
+                self._gen_panic_read(n, LowerTargets::gen_panic_take(), true)
             } default {
                 0
             }
         }
     }
 
-    /// `operand.member()`, `operand` the loop's generator local.
-    priv fn _gen_panic_read(self, n: *PanicOpExpr, const member: string) {
-        if n->operand == &null {
+    /// `operand.member()`, `operand` the loop's generator local, or `->` when
+    /// the loop drives a generator the caller holds, through its address. With
+    /// `err`, the call gives the address of the error: read as the node's type
+    /// and moved from.
+    priv fn _gen_panic_read(self, n: *PanicOpExpr, const member: string, err: bool) {
+        if n->operand == &null || n->type_ == &null {
             self._ice(
                 n->range,
-                "EmitIR: a read of a generator's error with no generator; PanicLowering mints it",
+                "EmitIR: a read of a generator's error with no generator or type; PanicLowering mints both",
+            )
+        }
+
+        var *ot?  = canon_unqual(unwrap!(n->operand)->type_)
+        var arrow = ot != &null && isa<PointerType>(ot)
+        if err {
+            var et = self._spell._type(n->type_)
+            self._cg->out()->spell(
+                n->range,
+                "static_cast<" + et + "&&>(*static_cast<" + et + "*>(",
             )
         }
 
         self.emit(unwrap!(n->operand))
-        self._cg->out()->spell(n->range, "." + member + "()")
+        self._cg->out()->spell(
+            n->range,
+            (if (arrow) => "->" else => ".") + member + "()",
+        )
+
+        if err {
+            self._cg->out()->spell(n->range, "))")
+        }
     }
 
     /// # Types

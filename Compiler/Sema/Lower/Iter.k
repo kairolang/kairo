@@ -1003,6 +1003,17 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         var at      = n->range
         var *elem?  = n->iter_elem
         var *gen_ty = self._yield_of(elem)
+        var gk      = WellKnownType::Yield
+        if n->panic_it != &null {
+            // A generator that may panic: the handle PanicLowering typed the
+            // local with, or the pointer to it.
+            gk = WellKnownType::PanicYield
+            var *pt? = dyn_cast_if_present<PointerType>(
+                canon_unqual(unwrap!(n->panic_it)->type_),
+            )
+
+            gen_ty = if (pt != &null) => (pt->pointee) else => unwrap!(unwrap!(n->panic_it)->type_)
+        }
 
         // The generator the loop drives. A record's `op in` makes one from
         // the iterable; a Yield<T> value IS one (StmtTyping::_iter_classify
@@ -1024,10 +1035,10 @@ pub class IterLowering derives ASTWriter<IterLowering> {
 
                 addr->type_          = self.sc->types->pointer(gen_ty, false)
                 addr->value_category = Expr::ValueCategory::RValue
-                it      = self._local(pre, at, "gen", addr->type_, addr)
+                it      = self._gen_local(n, pre, at, "gen", unwrap!(addr->type_), addr, false)
                 by_addr = true
             } else {
-                it = self._gen_local(n, pre, at, gen_ty, unwrap!(src))
+                it = self._gen_local(n, pre, at, "it", gen_ty, unwrap!(src), true)
             }
 
             self._header(it, src)
@@ -1081,20 +1092,17 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             cast<CallExpr>(call)->recv_reads = opf != &null
                 && !opf->is_const()
                 && self._reads_through_const(n)
-            it = self._gen_local(n, pre, at, gen_ty, call)
+            it = self._gen_local(n, pre, at, "it", gen_ty, call, true)
             // An lvalue receiver is read in place, inside this call.
             self._header(it, recv)
         }
 
         var *next_d = self._lang_member(
-            WellKnownType::Yield,
+            gk,
             LangMembers::yield_step(self.sc->well_known->two_word()),
         )
 
-        var *cur_d = self._lang_member(
-            WellKnownType::Yield,
-            LangMembers::yield_current(),
-        )
+        var *cur_d = self._lang_member(gk, LangMembers::yield_current())
 
         var *gen_cur = if (by_addr) => (self._deref(self._use(it, at), gen_ty))
                        else => self._use(it, at)
@@ -1557,19 +1565,21 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     /// The local that holds the generator `init` makes for the loop `n`,
     /// declared on `pre`. Over a generator that may panic it is the local
     /// PanicLowering minted and built the loop's test on
-    /// (RangedForStmt::panic_it), declared with the type its initializer
-    /// has in C++: the generator under the promise that takes an error
-    /// (Compiler/Spec/Panic.md#generators), which the test reads. Such a
-    /// loop keeps its generator object: it is not marked `gen_iter`.
+    /// (RangedForStmt::panic_it), declared with the handle type it gave it
+    /// (`PanicYield<T, E...>`, or a pointer to one: Compiler/Spec/Panic.md#generators),
+    /// which the test reads. Such a loop keeps its generator object: it is not
+    /// marked `gen_iter`.
     priv fn _gen_local(self,
-                       n:      *RangedForStmt,
-                       pre:    *ListBuilder<*Stmt>,
-                       at:     SourceRange,
-                       gen_ty: *Type,
-                       init:   *Expr) -> *VariableDecl {
+                       n:          *RangedForStmt,
+                       pre:        *ListBuilder<*Stmt>,
+                       at:         SourceRange,
+                       const hint: string,
+                       gen_ty:     *Type,
+                       init:       *Expr,
+                       gen_iter:   bool) -> *VariableDecl {
         if n->panic_it == &null {
-            var *it = self._local(pre, at, "it", gen_ty, init)
-            it->gen_iter = true
+            var *it = self._local(pre, at, hint, gen_ty, init)
+            it->gen_iter = gen_iter
             return it
         }
 

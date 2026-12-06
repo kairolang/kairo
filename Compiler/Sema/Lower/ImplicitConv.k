@@ -148,27 +148,7 @@ pub class ImplicitConvLowering derives ASTWriter<ImplicitConvLowering> {
     pub fn through_hop(self, n: *ChainExpr) -> *Expr {
         var k      = n->steps.size() - 1
         var *mark  = n->steps.get(k)
-        var *recv? = n->base
-        if k > 0 {
-            var *last = n->steps.get(k - 1)
-            var *pre = ChainExpr::create(
-                self.ctx,
-                SourceRange(n->range.start, last->range.end),
-                n->base,
-            )
-
-            var psteps = ListBuilder<ChainExpr::Step>(self.ctx)
-            for var i: usize = 0; i < k; ++i {
-                psteps.push(*n->steps.get(i))
-            }
-
-            psteps.freeze_into(&pre->steps)
-            recv                 = pre
-            recv->expr_flags     = n->expr_flags
-            recv->type_          = last->resolved_type
-            recv->value_category = Expr::ValueCategory::LValue
-        }
-
+        var *recv? = self.synth.chain_receiver(n)
         if recv == &null || recv->type_ == &null {
             kairo::std::ice_fail(
                 "ImplicitConvLowering: a member reached through a conversion has an untyped receiver; MemberTyping types every step before it",

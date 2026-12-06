@@ -725,12 +725,12 @@ pub class FunctionDecl
     /// value is T. Null for a function that does not panic. Codegen spells
     /// the signature from this when it is set (Speller::return_spelling).
     pub var panic_result: *Type? = null
-    /// A generator that may panic: `Panic<void, E...>` over `panic_eff`,
-    /// the error a `panic` in its body gives the loop that drives it
-    /// (Compiler/Spec/Panic.md#generators). Formed by PanicLowering beside
-    /// `panic_result`, which stays null: a generator's call returns its
-    /// handle, never a panic result. Codegen spells the handle from this
-    /// (Speller::return_spelling).
+    /// A generator that may panic: the handle it returns, `PanicYield<T,
+    /// E...>` over `panic_eff` (Compiler/Spec/Panic.md#generators). Formed
+    /// by PanicLowering beside `panic_result`, which stays null: a
+    /// generator's call returns its handle, never a panic result. The error
+    /// a `panic` in its body gives is `Panic<void, E...>` over the same set.
+    /// Codegen spells the handle from this (Speller::return_spelling).
     pub var panic_gen: *Type? = null
     /// The body holds a borrowed temporary built in the order written
     /// (Expressions::raw_ordered on an initializer that is no local's): a

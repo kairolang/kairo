@@ -192,11 +192,15 @@ import Sema::Check::EffectPropagation::{
     panic_dep,
     panic_dep_args,
     panic_generator,
+    panic_handle_set,
     panic_home,
     panic_in_duck,
     panic_loop_generator,
+    panic_loop_handle,
     panic_overridden_at,
     panic_set_of_fn,
+    panic_yield_of,
+    panic_yield_step,
     pset_has,
 }
 import Sema::Lower::LowerStep::LowerStep
@@ -476,11 +480,9 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         return self._store(f, r)
     }
 
-    /// The error a generator `f` that may panic gives the loop that drives
-    /// it: `Panic<void, E...>` over its final set, or null (no generator,
-    /// or one that does not panic). Recorded on the decl when it is this
-    /// TU's (FunctionDecl::panic_gen).
-    priv fn _gen_result_of(self, f: *FunctionDecl?) -> *Type? {
+    /// The handle a generator `f` that may panic returns, `PanicYield<T, E...>`
+    /// over its final set, or null (no generator, or one that does not panic).
+    priv fn _gen_handle_of(self, f: *FunctionDecl?) -> *Type? {
         if f == &null || !panic_generator(&self.tu, f) {
             return &null
         }
@@ -498,18 +500,37 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             return &null
         }
 
+        return panic_yield_of(&self.tu, self.tu.fn_yielded(f), &set)
+    }
+
+    /// The error a generator `f` that may panic gives the one that steps it:
+    /// `Panic<void, E...>` over its final set, or null. The handle is
+    /// recorded on the decl when it is this TU's (FunctionDecl::panic_gen).
+    priv fn _gen_result_of(self, f: *FunctionDecl?) -> *Type? {
+        var *h? = self._gen_handle_of(f)
+        if f == &null || h == &null {
+            return &null
+        }
+
         var at = if (f->name.range.is_valid()) => (f->name.range) else => f->range
-        var *r? = PanicSets(self.sc).form(
+        var *r? = self._gen_error_of(at, unwrap!(h))
+        if r != &null && f->panic_gen == &null {
+            self._store(f, unwrap!(h), true)
+        }
+
+        return r
+    }
+
+    /// `Panic<void, E...>` over the set of the generator handle `h`, a
+    /// `PanicYield<T, E...>`.
+    priv fn _gen_error_of(self, at: SourceRange, h: *Type) -> *Type? {
+        var set: [*Type]
+        panic_handle_set(&self.tu, h, &set)
+        return PanicSets(self.sc).form(
             at,
             self.sc->builtin(BuiltinKind::Void),
             &set,
         )
-
-        if r == &null {
-            return &null
-        }
-
-        return self._store(f, r, true)
     }
 
     /// The interface requirement `f` implements, from the conformance rows
@@ -646,8 +667,8 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
     /// `r` as `f`'s result, on every link of its chain in this TU (a
     /// `where` group's links are distinct bodies: only `f`). Another TU's
-    /// decl wrote its own when that TU lowered. `gen`: `r` is a generator's
-    /// error (FunctionDecl::panic_gen).
+    /// decl wrote its own when that TU lowered. `gen`: `r` is the handle a
+    /// generator returns (FunctionDecl::panic_gen).
     priv fn _store(self, f: *FunctionDecl, r: *Type, gen: bool = false) -> *Type {
         var fid            = self.sc->ctx->fid
         var links: [*Decl]
@@ -1247,6 +1268,11 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         var *out = ASTWriter<PanicLowering>::transform_call_expr(self, n)
         if out != n {
             return out
+        }
+
+        var *nf? = self._callee_fn(n)
+        if nf != &null && panic_yield_step(&self.tu, nf) && !n->is_poisoned() {
+            return self._next_held(n, unwrap!(nf))
         }
 
         var pc = self._as_call(n)
@@ -1866,24 +1892,28 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         return out
     }
 
-    /// A `for` over a generator that may panic, which the loop itself makes
-    /// (panic_loop_generator): each step of the generator is the call that
-    /// may panic. The test of a step and the delivery of its error,
-    ///
-    ///     if failed(it) { var p = take(it); <deliver p> }
-    ///
-    /// are built here, where the targets are known, over the generator
-    /// local IterLowering will declare (RangedForStmt::panic_it), and put
-    /// at the head of the body, so every pass between this one and
-    /// IterLowering rewrites them with the body. IterLowering moves the
-    /// statement (RangedForStmt::panic_head) ahead of the binders: a step
-    /// that failed yielded no value to bind. The body is lowered before
-    /// the statement is built, or its `return` would be lowered twice.
+    /// A `for` over a generator that may panic: each step of the generator is
+    /// the call that may panic. The generator is one the loop makes
+    /// (panic_loop_generator), or a handle it drives (panic_loop_handle: a
+    /// variable, a field, a call of a function that returns one). The test of
+    /// a step and the delivery of its error (_gen_test) are built here, where
+    /// the targets are known, over the generator local IterLowering will
+    /// declare (RangedForStmt::panic_it), and put at the head of the body, so
+    /// every pass between this one and IterLowering rewrites them with the
+    /// body. IterLowering moves the statement (RangedForStmt::panic_head)
+    /// ahead of the binders: a step that failed yielded no value to bind. The
+    /// body is lowered before the statement is built, or its `return` would
+    /// be lowered twice.
     priv fn _gen_loop(self, n: *RangedForStmt) {
         var call: *Expressions::CallExpr? = null
         var *g? = panic_loop_generator(&self.tu, n, &call)
         var *p? = self._gen_result_of(g)
-        if p == &null {
+        var *h? = if (g != &null) => (self._gen_handle_of(g)) else => panic_loop_handle(&self.tu, n)
+        if g == &null && h != &null {
+            p = self._gen_error_of(n->range, unwrap!(h))
+        }
+
+        if p == &null || h == &null {
             return
         }
 
@@ -1893,17 +1923,37 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             )
         }
 
-        var at         = if (n->iterable != &null) => (unwrap!(n->iterable)->range) else => n->range
-        var a: [*Type]
-        a.push(unwrap!(n->iter_elem))
-        var *gen_ty? = self.sc->lang_record(WellKnownType::Yield, &a)
-        if gen_ty == &null {
-            kairo::std::ice_fail(
-                "PanicLowering: the Yield lang item is unbound",
-            )
+        var at = if (n->iterable != &null) => (unwrap!(n->iterable)->range) else => n->range
+        // A handle the caller holds is advanced in place, through its address
+        // (IterLowering::_user): the local is that pointer.
+        var by_addr = g == &null
+            && n->iter_op == &null
+            && n->iterable != &null
+            && unwrap!(n->iterable)->is_lvalue()
+
+        var ty: *Type? = h
+        if by_addr {
+            ty = self.sc->types->pointer(unwrap!(h), false)
         }
 
-        var *it = self.synth.local(at, "it", gen_ty, &null)
+        var *it   = self.synth.local(at, "it", ty, &null)
+        var *head = self._gen_test(at, it, unwrap!(p))
+        var nb    = self.list_builder<*Stmt>()
+        nb.push(head)
+        for var i: usize = 0; i < n->body->body.size(); ++i {
+            nb.push(n->body->body[i])
+        }
+
+        nb.freeze_into(&n->body->body)
+        n->panic_it   = it
+        n->panic_head = head
+    }
+
+    /// The test of a step of the generator `it` (a local that holds a
+    /// `PanicYield`, or a pointer to one) and the delivery of its error `p`:
+    ///
+    ///     if failed(it) { var e = take(it); <deliver e> }
+    priv fn _gen_test(self, at: SourceRange, it: *VariableDecl, p: *Type) -> *Stmt {
         var *take = self._fwd(
             at,
             Expressions::PanicOp::GenTake,
@@ -1928,16 +1978,80 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             self.synth.use_of(it, at, Expr::ValueCategory::LValue),
         )
 
-        var *head = ConditionalStmt::create(self.ctx, at, failed, blk, &null)
-        var nb    = self.list_builder<*Stmt>()
-        nb.push(head)
-        for var i: usize = 0; i < n->body->body.size(); ++i {
-            nb.push(n->body->body[i])
+        return ConditionalStmt::create(self.ctx, at, failed, blk, &null)
+    }
+
+    /// `g.next()` on a `PanicYield` may panic with the handle's set: a step.
+    ///
+    ///     ({ var g = &<receiver>; var v = g.next(); if failed(g) { ... } v })
+    ///
+    /// The receiver is evaluated once, through its address; a temporary handle
+    /// is held in a local for the statement.
+    priv fn _next_held(self, c: *Expressions::CallExpr, f: *FunctionDecl) -> *Expr {
+        var at     = c->range
+        var *ch    = cast<ChainExpr>(unwrap!(self.tu.strip_parens(c->callee)))
+        var *mark  = ch->steps.get(ch->steps.size() - 1)
+        var *recv? = self.synth.chain_receiver(ch)
+        var *rt?   = panic_call_receiver(&self.tu, c, f)
+        var *p?    = self._gen_error_of(at, unwrap!(rt))
+        if recv == &null || recv->type_ == &null || rt == &null || p == &null {
+            kairo::std::ice_fail(
+                "PanicLowering: a step of a generator handle with no receiver or set; PanicEffectChecking reports a set it cannot read",
+            )
         }
 
-        nb.freeze_into(&n->body->body)
-        n->panic_it   = it
-        n->panic_head = head
+        var lb = self.list_builder<*Stmt>()
+        if mark->access_kind == ChainExpr::AccessKind::Arrow {
+            var *pt? = dyn_cast_if_present<PointerType>(
+                canon_unqual(recv->type_),
+            )
+
+            if pt == &null {
+                kairo::std::ice_fail(
+                    "PanicLowering: `->` into a step of a generator handle on a non-pointer",
+                )
+            }
+
+            recv = self.synth.deref(at, recv, pt->pointee)
+        }
+
+        var addr: *Expr? = null
+        if canon_unqual(recv->type_) == rt {
+            if recv->is_lvalue() {
+                addr = self.synth.addr_of(recv)
+            } else {
+                var *tmp = self.synth.bind(at, "g", rt, recv, &lb)
+                addr = self.synth.addr_of(
+                    self.synth.use_of(tmp, at, Expr::ValueCategory::LValue),
+                )
+            }
+        } else {
+            addr = recv
+        }
+
+        var *it  = self.synth.bind(at, "g", unwrap!(addr)->type_, addr, &lb)
+        var step = *mark
+        step.access_kind = ChainExpr::AccessKind::Dot
+        var steps = ListBuilder<ChainExpr::Step>(self.ctx)
+        steps.push(step)
+        steps.freeze_into(&ch->steps)
+        ch->base = self.synth.deref(
+            at,
+            self.synth.use_of(it, at, Expr::ValueCategory::LValue),
+            rt,
+        )
+
+        var *vt? = c->type_
+        var *v   = self.synth.bind(at, "v", vt, c, &lb)
+        lb.push(self._gen_test(at, it, unwrap!(p)))
+        var *use = self.synth.use_of(v, at, Expr::ValueCategory::LValue)
+        var *cv? = canon_unqual(vt)
+        if self.synth.is_class_value(cv) {
+            use = self.synth.rref(at, use, cv)
+        }
+
+        lb.push(ExpressionStmt::create(self.ctx, at, use))
+        return self.synth.stmt_expr(c, &lb, vt)
     }
 
     priv fn _holder_of(self, d: *Decl?) -> *VariableDecl? {

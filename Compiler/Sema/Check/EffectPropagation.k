@@ -75,6 +75,7 @@ import AST::ExprFacts::{
     callee_decl,
 }
 import AST::Kind::TypeKind::TypeKind
+import AST::LangItems::WellKnownType
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -82,6 +83,7 @@ import AST::Node::Base::{
     Type,
 }
 import AST::Node::CanonicalNodes::{
+    BuiltinKind,
     RecordType,
     canon_has_const,
     canon_unqual,
@@ -500,6 +502,77 @@ pub fn panic_loop_generator(tu:       *TypeUtil,
     return f
 }
 
+/// The handle a generator that may panic with `set` returns, whose element
+/// is `elem`: `PanicYield<elem, E...>` with the set in its canonical order
+/// (the order of a `Panic` result's). Null when the item is unbound or no
+/// set is given.
+pub fn panic_yield_of(tu: *TypeUtil, elem: *Type?, set: *[*Type]) -> *Type? {
+    if elem == &null || set->size() == 0 {
+        return &null
+    }
+
+    var args: [*Type]
+    args.push(unwrap!(tu->sc->builtin(BuiltinKind::Void)))
+    for var i: usize = 0; i < set->size(); ++i {
+        args.push((*set)[i])
+    }
+
+    if !PanicSets(tu->sc).canonicalize(&args) {
+        return &null
+    }
+
+    var a: [*Type]
+    a.push(unwrap!(elem))
+    for var i: usize = 1; i < args.size(); ++i {
+        a.push(args[i])
+    }
+
+    return tu->sc->lang_record(WellKnownType::PanicYield, &a)
+}
+
+/// The panic set a `PanicYield<T, E...>` `t` carries, into `out`; false when
+/// `t` is no such handle.
+pub fn panic_handle_set(tu: *TypeUtil, t: *Type?, out: *[*Type]) -> bool {
+    if !tu->is_lang(t, WellKnownType::PanicYield) {
+        return false
+    }
+
+    var args = tu->record_args(t)
+    for var i: usize = 1; i < args.size(); ++i {
+        pset_add(tu, out, args[i])
+    }
+
+    return true
+}
+
+/// `f` is `next` of a `PanicYield`: a step of the generator a handle holds,
+/// which may panic with the handle's set (panic_call_set).
+pub fn panic_yield_step(tu: *TypeUtil, f: *Declarations::FunctionDecl?) -> bool {
+    var *nx? = tu->lang_member(WellKnownType::PanicYield, "next", true)
+    if f == &null || nx == &null {
+        return false
+    }
+
+    return tu->pattern_of(unsafe (f as *Decl)) == nx
+}
+
+/// The handle a `for` loop drives when it is neither a generator function's
+/// call nor a record's `op in` (panic_loop_generator): a variable, a field or
+/// a call of a function that returns one. Null over anything else.
+pub fn panic_loop_handle(tu: *TypeUtil, n: *RangedForStmt) -> *Type? {
+    if n->is_eval || n->iter_op != &null || n->iterable == &null {
+        return &null
+    }
+
+    var call: *CallExpr? = null
+    if panic_loop_generator(tu, n, &call) != &null {
+        return &null
+    }
+
+    var *t? = panic_recv_value(tu, unwrap!(n->iterable)->type_)
+    return if (tu->is_lang(t, WellKnownType::PanicYield)) => (t) else => &null
+}
+
 /// `t` has a component that names a type parameter.
 pub fn panic_dep(t: *Type?) -> bool {
     return t != &null && (t->is_dependent() || t->is_instantiation_dependent())
@@ -820,6 +893,12 @@ pub fn panic_call_set(tu:   *TypeUtil,
                       c:    *CallExpr?,
                       recv: *Type?,
                       out:  *[*Type]) -> PanicKnown {
+    // A step of a generator handle: its set is the handle's.
+    if panic_yield_step(tu, f) {
+        panic_handle_set(tu, recv, &*out)
+        return if (out->size() > 0) => (PanicKnown::Set) else => PanicKnown::No
+    }
+
     var raw: [*Type]
     var k            = panic_set_of_fn(tu, f, &raw)
     if k != PanicKnown::Set {
@@ -1487,7 +1566,14 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         if f != &null {
             // The call a `for` loop drives: the loop is the site.
             self._via_for = n == self._for_call
-            self._call(n->range, f, n, panic_call_receiver(&self.tu, n, f))
+            // A call of a generator with a declared set only makes the handle
+            // that carries it: its steps may panic (a loop, `next()`). An
+            // inferred set has no such handle, so that call stays a site, which
+            // PanicEffectChecking reports unless a loop drives it.
+            if self._via_for || !(panic_generator(&self.tu, f) && f->has_panic_set()) {
+                self._call(n->range, f, n, panic_call_receiver(&self.tu, n, f))
+            }
+
             self._via_for = false
 
             return true
@@ -1556,6 +1642,17 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
                 self._type_of(n->iterable),
             )
 
+            self._via_for = false
+        }
+
+        // A handle a loop drives (panic_loop_handle): each step is the call.
+        var *h? = panic_loop_handle(&self.tu, n)
+        if h != &null {
+            var s: [*Type]
+            panic_handle_set(&self.tu, h, &s)
+            var r = if (n->iterable != &null) => (unwrap!(n->iterable)->range) else => n->range
+            self._via_for = true
+            self._site(r, &null, &null, &s)
             self._via_for = false
         }
 
@@ -1643,14 +1740,14 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
 
         if self.keep_sites {
             var ps = PanicSite()
-            ps.range  = at
-            ps.callee = callee
-            ps.raise  = raise
-            ps.all    = all
-            ps.left   = left
+            ps.range   = at
+            ps.callee  = callee
+            ps.raise   = raise
+            ps.all     = all
+            ps.left    = left
+            ps.via_for = self._via_for
             if callee != &null {
                 ps.op_node = self._op_node
-                ps.via_for = self._via_for
             }
 
             self.sites.push(ps)

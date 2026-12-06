@@ -167,6 +167,12 @@ import Location::SourceRange::SourceRange
 import Sema::Check::CaptureAnalysis::script_top_var
 import Sema::Check::ClassLifecycle::moves_on_pass
 import Sema::Check::Conformance::ConformanceChecking
+import Sema::Check::EffectPropagation::{
+    canonical_set,
+    panic_dep,
+    panic_generator,
+    panic_yield_of,
+}
 import Sema::Foreign::ForeignInstantiate::ForeignInstantiate
 import Sema::Foreign::MacroConst::CTypes::{
     c_alias_value,
@@ -1581,7 +1587,41 @@ pub class <T: type> CallTyping {
             }
         }
 
-        return rt
+        return self._panic_handle(f, rt)
+    }
+
+    /// A call of a generator whose panic set is declared types as the handle
+    /// that carries the set, `PanicYield<T, E...>`, which a variable holds
+    /// and a function takes or returns; the call itself cannot panic, its
+    /// steps do (Compiler/Spec/Panic.md#generators). A set that is inferred,
+    /// names a parameter, or is on an `eval` generator keeps `Yield<T>`.
+    priv fn _panic_handle(self, f: *FunctionDecl, rt: *Type?) -> *Type? {
+        if rt == &null
+            || !f->has_panic_set()
+            || f->is_eval()
+            || !panic_generator(&self.dyn()->tu, f)
+            || !self.dyn()->tu.is_lang(rt, WellKnownType::Yield) {
+            return rt
+        }
+
+        var set: [*Type]
+        if !canonical_set(&self.dyn()->tu, &f->panic_set, &set) {
+            return rt
+        }
+
+        for var i: usize = 0; i < set.size(); ++i {
+            if panic_dep(set[i]) {
+                return rt
+            }
+        }
+
+        var args = self.dyn()->tu.record_args(rt)
+        if args.size() == 0 {
+            return rt
+        }
+
+        var *h? = panic_yield_of(&self.dyn()->tu, args[0], &set)
+        return if (h != &null) => (h) else => rt
     }
 
     /// `owner`'s deduced arguments, dependent ones included; false only on

@@ -403,14 +403,10 @@ extend Speller {
             return self._type(f->return_type, subst, scope)
         }
 
-        // A generator that may panic returns its generator under a promise
-        // that takes the error too (Compiler/Spec/Panic.md#generators).
+        // A generator that may panic returns the handle that carries its set
+        // (Compiler/Spec/Panic.md#generators).
         if f->panic_gen != &null {
-            return "::" + LowerTargets::gen_panic() + "<" + self._type(
-                f->return_type,
-                subst,
-                scope,
-            ) + ", " + self._type(f->panic_gen, subst, scope) + ">"
+            return self._type(f->panic_gen, subst, scope)
         }
 
         // An eval generator runs at compile time, where nothing suspends: it

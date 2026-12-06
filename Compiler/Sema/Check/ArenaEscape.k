@@ -703,8 +703,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
 
         // A generator or a future holds a coroutine frame, which no scope
         // serves; what a resumed body allocates is the body's own.
-        if self._tu.is_lang(recv_t, WellKnownType::Yield)
-            || self._tu.is_lang(recv_t, WellKnownType::Future) {
+        if self._tu.is_generator_handle(recv_t) || self._tu.is_lang(recv_t, WellKnownType::Future) {
             return false
         }
 

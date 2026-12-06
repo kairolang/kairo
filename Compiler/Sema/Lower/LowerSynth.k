@@ -856,6 +856,35 @@ pub class LowerSynth {
         return chain
     }
 
+    /// What the last step of the chain `n` is taken from: its base when it
+    /// has one step, else a chain over the steps before it, an lvalue of the
+    /// type the step before it resolved to. The steps are shared with `n`, so
+    /// `n` is dropped or rewritten after this.
+    pub fn chain_receiver(self, n: *ChainExpr) -> *Expr? {
+        var k = n->steps.size() - 1
+        if k <= 0 {
+            return n->base
+        }
+
+        var *last = n->steps.get(k - 1)
+        var *pre = ChainExpr::create(
+            self.sc->ctx,
+            SourceRange(n->range.start, last->range.end),
+            n->base,
+        )
+
+        var psteps = ListBuilder<ChainExpr::Step>(self.sc->ctx)
+        for var i: usize = 0; i < k; ++i {
+            psteps.push(*n->steps.get(i))
+        }
+
+        psteps.freeze_into(&pre->steps)
+        pre->expr_flags     = n->expr_flags
+        pre->type_          = last->resolved_type
+        pre->value_category = Expr::ValueCategory::LValue
+        return pre
+    }
+
     /// `recv.<method>(args)` typed `ty`. An operator method (`op as`) gets
     /// an Operator step spelled from the decl; a named one a Name step whose
     /// token spells the name in this file. Same shape OperatorLowering mints.

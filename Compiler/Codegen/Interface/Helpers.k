@@ -247,54 +247,14 @@ extend InterfaceEmitter {
         }
     }
 
-    /// `__kairo_pgen<Y, P>` (Compiler/Spec/Panic.md#generators): what a
-    /// generator that may panic returns. It is the generator `Y` with a
-    /// promise derived from Y's, which adds one overload of `yield_value`:
-    /// the error, as `__kairo_gerr<P>`. The error is a temporary of the
-    /// `co_yield` that gives it, so it lives in the frame until the frame
-    /// is destroyed, and the promise keeps only its address: the derived
-    /// promise has the alignment of Y's, which Y's own members compute the
-    /// frame from. A generator that suspended on an error is never resumed.
+    /// `__kairo_gaddr(e)` (Compiler/Spec/Panic.md#generators): the address of
+    /// the error a generator that may panic gives for its last suspension. The
+    /// error is a temporary of the `co_yield` that gives it, so it lives in
+    /// the frame until the frame is destroyed.
     priv fn _gen_panic_helpers(self) {
-        var at = self._tu_at()
-        var pg = LowerTargets::gen_panic()
-        var ge = LowerTargets::gen_panic_err()
         self._cg->out()->spell(
-            at,
-            "template <class P> struct " + ge + " { P p; };",
-        )
-
-        self._cg->out()->brk()
-        // The promise: Y's, and the error's address.
-        self._cg->out()->spell(
-            at,
-            "template <class Y, class P> struct " + pg + " : Y { struct promise_type : Y::promise_type { P* e = nullptr;",
-        )
-
-        self._cg->out()->spell(
-            at,
-            "auto get_return_object() noexcept { return " + pg + "(this->Y::promise_type::get_return_object(), this); }",
-        )
-
-        self._cg->out()->spell(
-            at,
-            "static " + pg + " get_return_object_on_allocation_failure() noexcept { __builtin_trap(); }",
-        )
-
-        self._cg->out()->spell(
-            at,
-            "using Y::promise_type::yield_value; auto yield_value(::" + ge + "<P>&& v) noexcept { e = &v.p; return this->initial_suspend(); } };",
-        )
-
-        // The handle: Y, and its promise for the loop's two reads.
-        self._cg->out()->spell(
-            at,
-            "promise_type* pr; " + pg + "(Y&& y, promise_type* p) noexcept : Y(static_cast<Y&&>(y)), pr(p) { static_assert(alignof(promise_type) == alignof(typename Y::promise_type)); }",
-        )
-
-        self._cg->out()->spell(
-            at,
-            "bool " + LowerTargets::gen_panic_failed() + "() const noexcept { return pr->e != nullptr; } P&& " + LowerTargets::gen_panic_take() + "() const noexcept { return static_cast<P&&>(*pr->e); } };",
+            self._tu_at(),
+            "template <class P> void* " + LowerTargets::gen_panic_addr() + "(P&& v) noexcept { return const_cast<void*>(static_cast<const void*>(&v)); }",
         )
 
         self._cg->out()->brk()

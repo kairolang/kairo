@@ -622,7 +622,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
             return "slice"
         }
 
-        if t == &null || self._tu.is_lang(t, WellKnownType::Yield) {
+        if t == &null || self._tu.is_generator_handle(t) {
             return "generator"
         }
 

@@ -82,8 +82,8 @@ fn outside_set(n: i32) panic(E1) -> yield i32 {
     for x in inferred(n) { yield x }
 }
 
-fn held() panic(E1) -> i32 {
-    var g = declared(3)
+fn held() panic(E1, E2) -> i32 {
+    var g = inferred(3)
     return 0
 }
 

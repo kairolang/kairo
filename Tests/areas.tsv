@@ -1151,6 +1151,7 @@ codegen/crossfile/opaque_cross_table/main.k	cg.plan	cg.core
 codegen/crossfile/open_transfer_instance/user.k	life.special-members	cg.plan,generics.instantiation
 codegen/crossfile/panicking/app.k	panic.lowering	cg.plan,panic.try-catch
 codegen/crossfile/panicking_generator/app.k	panic.lowering	generators,cg.plan,panic.try-catch
+codegen/crossfile/panicking_generator_stored/app.k	panic.lowering	generators,cg.plan,panic.try-catch
 codegen/crossfile/tuples/main.k	tuples	cg.plan,cxx.view
 codegen/crossfile/where_dispatch/main.k	where	cg.plan
 codegen/crtp_second_base_unsafe_cast.k	class.crtp	ptr.kinds,class.virtual
@@ -2099,6 +2100,7 @@ codegen/panic/fn_values.k	panic.lowering	closures
 codegen/panic/fn_values_nullable.k	panic.lowering	closures,null.operators
 codegen/panic/generators.k	panic.lowering	generators,iter.for-loops,panic.try-catch
 codegen/panic/generators_nested.k	panic.lowering	generators,iter.for-loops,panic.try-catch
+codegen/panic/generators_stored.k	panic.lowering	generators,iter.for-loops,panic.try-catch
 codegen/panic/generic_extension_result.k	panic.lowering	extend,generics.instantiation
 codegen/panic/generics.k	panic.sets	generics.instantiation,panic.lowering,iface.conformance
 codegen/panic/generics_tu.k	generics.instantiation	panic.lowering,cg.plan
@@ -4561,6 +4563,7 @@ sema/panic/declared_set.k	panic.sets	-
 sema/panic/finally_after_try.k	finally	panic.try-catch
 sema/panic/gates.k	sema.unsupported	panic.sets,generators
 sema/panic/generators.k	panic.sets	generators,sema.unsupported
+sema/panic/generators_stored.k	panic.sets	generators,sema.unsupported
 sema/panic/generics.k	panic.sets	generics.unbounded,generics.instantiation
 sema/panic/initializers.k	panic.sets	storage.globals
 sema/panic/jump_arms.k	panic.try-catch	expr.control,flow.control,conv.primitive

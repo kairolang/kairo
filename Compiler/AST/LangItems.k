@@ -191,6 +191,10 @@ pub enum WellKnownType derives u8 {
     CLongLong,
     CULongLong,
     CLongDouble,
+    /// `class <T, ...E> PanicYield` (coro/generator.k): what a generator
+    /// that may panic returns and a variable of it holds; the pack is its
+    /// panic set (Compiler/Spec/Panic.md#generators).
+    PanicYield,
 
     COUNT, ///< keep last.
 }
@@ -321,6 +325,8 @@ pub fn to_string(k: WellKnownType) -> string {
             return "ulonglong"
         } case WellKnownType::CLongDouble {
             return "longdouble"
+        } case WellKnownType::PanicYield {
+            return "PanicYield"
         } case WellKnownType::COUNT {
             return "<count>"
         }
@@ -4235,29 +4241,30 @@ pub class LowerTargets {
         return "__kairo_take"
     }
 
-    /// # a generator that may panic (writers: InterfaceEmitter, EmitIR)
+    /// # a generator that may panic (writers: Speller, EmitIR)
 
-    /// `template <class Y, class P> struct __kairo_pgen`: what a generator
-    /// that may panic returns, the generator `Y` with a promise that also
-    /// takes an error `P` (Compiler/Spec/Panic.md#generators).
-    pub static fn gen_panic() -> string {
-        return "__kairo_pgen"
+    /// `::builtin::coro::generator::PanicGiven`: what a generator that may
+    /// panic suspends on for the last time, holding the address of its error
+    /// (Compiler/Spec/Panic.md#generators; coro/generator.k).
+    pub static fn gen_panic_given() -> string {
+        return "::builtin::coro::generator::PanicGiven"
     }
 
-    /// `template <class P> struct __kairo_gerr`: the error a generator
-    /// suspends on for the last time, as its promise takes it.
-    pub static fn gen_panic_err() -> string {
-        return "__kairo_gerr"
+    /// `__kairo_gaddr(e)`: the address of the error `e`, a temporary of the
+    /// `co_yield` that gives it, which lives in the frame until the frame
+    /// is destroyed.
+    pub static fn gen_panic_addr() -> string {
+        return "__kairo_gaddr"
     }
 
-    /// `__kairo_pgen`'s members: the last step stopped at an error, and
-    /// that error.
+    /// `PanicYield`'s members the loop and `next()` read: the last step
+    /// stopped at an error, and the address of that error.
     pub static fn gen_panic_failed() -> string {
-        return "__kairo_gf"
+        return "failed"
     }
 
     pub static fn gen_panic_take() -> string {
-        return "__kairo_gt"
+        return "take_error_address"
     }
 
     /// A `fn` value whose set widens (EmitIR::_fn_effect_value): its call's
