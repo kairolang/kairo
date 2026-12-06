@@ -9,9 +9,9 @@
 //   (deduction never reads a `fn` type's effect);
 // - a panic result held in a variable (§1.1): a bare `catch e` binding is
 //   `Panic<void, L...>` (§3.6); re-panicking it is fine, `var c = e` not;
-// - generators and `async` (§2.7): the error surfaces at the resume site,
-//   which needs the coroutine frame. A `panic` generator or `async`
-//   function, and any panicking site in either body.
+// - `async` (§2.7): an `async` `panic` function, and any panicking site in
+//   its body. (A generator may panic, Tests/sema/panic/generators.k: here
+//   one that does not declare what leaves it is the ordinary SC221E.)
 
 struct E { var code: i32 }
 
@@ -58,8 +58,7 @@ fn bare_binding_read(x: i32) -> i32 {
 // CHECK: gates.k:25:16: error [SC116E]: a call that may panic inside a function under a '<T: type>' parameter (C++-checked generics) is not yet supported
 // CHECK: gates.k:30:18: error [SC116E]: a 'panic' function under a '<T: type>' parameter (C++-checked generics) is not yet supported
 // CHECK: gates.k:31:36: error [SC116E]: a call that may panic inside a function under a '<T: type>' parameter (C++-checked generics) is not yet supported
-// CHECK: gates.k:34:10: error [SC116E]: a 'panic' generator is not yet supported
-// CHECK: gates.k:37:11: error [SC116E]: a call that may panic inside a generator is not yet supported
+// CHECK: gates.k:37:11: error [SC221E]: unhandled panic: 'thrower' may panic with 'E', and 'gen_body' is not marked 'panic'
 // CHECK: gates.k:40:16: error [SC116E]: an 'async' 'panic' function is not yet supported
 // CHECK: gates.k:42:40: error [SC116E]: a 'fn' type's panic set that depends on a generic parameter is not yet supported
 // CHECK: gates.k:49:44: error [SC116E]: a stored panic result is not yet supported

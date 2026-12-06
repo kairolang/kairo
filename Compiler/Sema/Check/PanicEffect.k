@@ -60,9 +60,11 @@
 ///
 ///     Gates (SC116E): a `panic` function, or a panicking site, under a
 ///     `<T: type>` parameter (the C++-checked regime has no set
-///     to close), a generic closure, a generator or `async` (§2.7: the
-///     coroutine frame does not exist yet); a panicking site in any of
-///     those bodies.
+///     to close), a generic closure, an `async` function (§2.7: a task
+///     has no slot for an error yet); a panicking site in any of those
+///     bodies. A generator may panic (Compiler/Spec/Panic.md#generators);
+///     gated are the forms its promise cannot carry (_generator_gate) and
+///     a call of one that no `for` loop drives.
 ///
 ///     `unwrap!`, `assert`, `crash!` and the asserting downcast add nothing:
 ///     they crash, and are in no set (§2.8).
@@ -165,6 +167,7 @@ import Sema::Check::EffectPropagation::{
     effects_of,
     panic_dep,
     panic_dep_args,
+    panic_generator,
     panic_home,
     panic_in_duck,
     panic_in_generic,
@@ -1049,9 +1052,12 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             return
         }
 
-        if f->is_generator {
-            self._gate(at, "a 'panic' generator")
-            return
+        if panic_generator(&self._tu, f) {
+            var gg = self._generator_gate(f)
+            if gg.size() > 0 {
+                self._gate(at, gg)
+                return
+            }
         }
 
         if f->is_async() {
@@ -1643,6 +1649,13 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             return
         }
 
+        // A `fn` type has no generator that may panic: a call through the
+        // value would return the handle with nothing to test.
+        if panic_generator(&self._tu, f) {
+            self._gate(at, "a generator that may panic, used as a value,")
+            return
+        }
+
         var *h? = panic_home(f)
         if unwrap!(h)->has_panic_set() || f->has_panic_set() {
             return
@@ -1813,6 +1826,39 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         return ""
     }
 
+    /// What keeps the generator `f` from carrying a panic set, or "": the
+    /// error reaches the loop through the generator's own promise
+    /// (Compiler/Spec/Panic.md#generators), which an `eval` generator does
+    /// not have, a requirement or a virtual method cannot fix for every
+    /// implementation, and one template cannot spell over a set that names
+    /// its parameters.
+    priv fn _generator_gate(self, f: *Declarations::FunctionDecl) -> string {
+        if f->is_eval() {
+            return "a 'panic' 'eval' generator"
+        }
+
+        if self._in_interface(f) {
+            return "a 'panic' generator as an interface requirement"
+        }
+
+        if f->abi == Declarations::AbiKind::Virtual
+            || f->abi == Declarations::AbiKind::Override
+            || f->overrides_virtual {
+            return "a 'panic' virtual generator"
+        }
+
+        var set: [*Type]
+        if panic_set_of_fn(&self._tu, f, &set) == PanicKnown::Set {
+            for var i: usize = 0; i < set.size(); ++i {
+                if panic_dep(set[i]) {
+                    return "a generator whose panic set names a generic parameter"
+                }
+            }
+        }
+
+        return ""
+    }
+
     priv fn _gate(self, at: SourceRange, const what: string) {
         var b = self.sc->diag->report(
             DiagID::SC116E,
@@ -1842,8 +1888,6 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         if f != &null {
             if panic_in_duck(f) {
                 gate = "a function under a '<T: type>' parameter (C++-checked generics)"
-            } else if f->is_generator {
-                gate = "a generator"
             } else if f->is_async() {
                 gate = "an 'async' function"
             }
@@ -1894,12 +1938,29 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
                 s->callee,
             )
 
+            // A generator gives its error to the loop that drives it, at
+            // a step: a call anywhere else has no step to test.
+            var gen = panic_generator(&self._tu, cf)
+            if gen && !s->via_for {
+                self._gate(
+                    s->range,
+                    "a call of a generator that may panic, outside the header of a 'for' loop,",
+                )
+
+                continue
+            }
+
             if cf == &null || !cf->is_operator {
                 continue
             }
 
             if s->via_for {
-                self._gate(s->range, "a 'for' loop over a panicking 'op in'")
+                if !gen {
+                    self._gate(
+                        s->range,
+                        "a 'for' loop over a panicking 'op in'",
+                    )
+                }
             } else if OperatorFacts::is_place(cf) {
                 self._gate(
                     s->range,
@@ -2342,7 +2403,19 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             )
         }
 
-        if s->raise == &null {
+        // A loop over a generator has no call to wrap: the error leaves at
+        // a step, and the `try` goes around the loop.
+        if s->via_for
+            && panic_generator(
+                &self._tu,
+                dyn_cast_if_present<Declarations::FunctionDecl>(s->callee),
+            ) {
+            b.note(
+                DiagCode(DiagID::SC221N),
+                s->range.start,
+                "or put the loop in a 'try' and handle it there",
+            )
+        } else if s->raise == &null {
             var msg = if (kind == PanicBody::Main
                           || kind == PanicBody::Script
                           || kind == PanicBody::Ctor

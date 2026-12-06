@@ -1277,6 +1277,11 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                     PlanNeed::Complete,
                 )
 
+                self._admit_type( // a generator's error, which its promise names.
+                    cast<Declarations::FunctionDecl>(d)->panic_gen,
+                    PlanNeed::Complete,
+                )
+
                 if !self.needs_nopanic && plan_under_duck(d) {
                     self.needs_nopanic = true
                 }

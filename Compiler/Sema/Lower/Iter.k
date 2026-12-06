@@ -1027,8 +1027,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
                 it      = self._local(pre, at, "gen", addr->type_, addr)
                 by_addr = true
             } else {
-                it           = self._local(pre, at, "it", gen_ty, src)
-                it->gen_iter = true
+                it = self._gen_local(n, pre, at, gen_ty, unwrap!(src))
             }
 
             self._header(it, src)
@@ -1082,8 +1081,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             cast<CallExpr>(call)->recv_reads = opf != &null
                 && !opf->is_const()
                 && self._reads_through_const(n)
-            it           = self._local(pre, at, "it", gen_ty, call)
-            it->gen_iter = true
+            it = self._gen_local(n, pre, at, gen_ty, call)
             // An lvalue receiver is read in place, inside this call.
             self._header(it, recv)
         }
@@ -1113,6 +1111,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         )
 
         var body = self.list_builder<*Stmt>()
+        self._gen_panic_head(n, &body)
         var *got = self._deref(cur, elem)
         if n->iter_yield == IterYield::Pointer || n->iter_yield == IterYield::UnsafePointer {
             // `-> yield *T`: the element is what the yielded pointer points
@@ -1553,6 +1552,62 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         }
 
         return m
+    }
+
+    /// The local that holds the generator `init` makes for the loop `n`,
+    /// declared on `pre`. Over a generator that may panic it is the local
+    /// PanicLowering minted and built the loop's test on
+    /// (RangedForStmt::panic_it), declared with the type its initializer
+    /// has in C++: the generator under the promise that takes an error
+    /// (Compiler/Spec/Panic.md#generators), which the test reads. Such a
+    /// loop keeps its generator object: it is not marked `gen_iter`.
+    priv fn _gen_local(self,
+                       n:      *RangedForStmt,
+                       pre:    *ListBuilder<*Stmt>,
+                       at:     SourceRange,
+                       gen_ty: *Type,
+                       init:   *Expr) -> *VariableDecl {
+        if n->panic_it == &null {
+            var *it = self._local(pre, at, "it", gen_ty, init)
+            it->gen_iter = true
+            return it
+        }
+
+        var *pit = unwrap!(n->panic_it)
+        pit->init      = init
+        pit->auto_copy = true
+        pre->push(DeclStmt::create(self.ctx, at, pit))
+        return pit
+    }
+
+    /// The test PanicLowering put at the head of the body of a loop over a
+    /// generator that may panic (RangedForStmt::panic_head), moved to
+    /// `body`, ahead of the binders: it runs right after a step, and a step
+    /// that failed yielded nothing to bind.
+    priv fn _gen_panic_head(self, n: *RangedForStmt, body: *ListBuilder<*Stmt>) {
+        if n->panic_head == &null {
+            return
+        }
+
+        var rest  = self.list_builder<*Stmt>()
+        var found = false
+        for var i: usize = 0; i < n->body->body.size(); ++i {
+            if !found && n->body->body[i] == n->panic_head {
+                found = true
+                continue
+            }
+
+            rest.push(n->body->body[i])
+        }
+
+        if !found {
+            kairo::std::ice_fail(
+                "IterLowering: the test of a generator that may panic is not in the loop's body; a pass after PanicLowering replaced it",
+            )
+        }
+
+        rest.freeze_into(&n->body->body)
+        body->push(unwrap!(n->panic_head))
     }
 
     priv fn _yield_of(self, elem: *Type?) -> *Type {

@@ -198,6 +198,7 @@ extend EmitPlan {
 
         self._admit_type(n->return_type, PlanNeed::Complete)
         self._admit_type(n->panic_result, PlanNeed::Complete)
+        self._admit_type(n->panic_gen, PlanNeed::Complete)
     }
 
     /// File-scope `var`/`const`/`static`/`eval`. They parse as DeclStmts in
@@ -334,6 +335,10 @@ extend EmitPlan {
             self._scope_sig_dep(k, m->return_type)
             if m->panic_result != &null {
                 self._scope_sig_dep(k, m->panic_result)
+            }
+
+            if m->panic_gen != &null {
+                self._scope_sig_dep(k, m->panic_gen)
             }
 
             for var j: usize = 0; j < m->params.size(); ++j {

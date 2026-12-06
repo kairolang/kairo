@@ -1070,6 +1070,14 @@ pub class RangedForStmt derives Stmt {
     /// when the instance bound's type is the loop variable's.
     pub var inst_range: bool   = false
     pub var inst_elem:  *Type? = null
+    /// A loop over a generator that may panic (PanicLowering, for
+    /// IterLowering): `panic_it` is the hidden local that will hold the
+    /// generator, not yet declared, and `panic_head` the statement in
+    /// `body` that tests it and delivers the error. IterLowering declares
+    /// the local and runs the test after each step, ahead of the binders.
+    /// Both null otherwise.
+    pub var panic_it:   *VariableDecl? = null
+    pub var panic_head: *Stmt?         = null
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
@@ -1094,6 +1102,8 @@ pub class RangedForStmt derives Stmt {
         node->iter_yield        = IterYield::Free
         node->inst_range        = false
         node->inst_elem         = &null
+        node->panic_it          = &null
+        node->panic_head        = &null
         return node
     }
 
@@ -1109,6 +1119,8 @@ pub class RangedForStmt derives Stmt {
         node->binds_yielded_ptr = false
         node->iter_inst         = &null
         node->iter_yield        = IterYield::Free
+        node->panic_it          = &null
+        node->panic_head        = &null
         return node
     }
 

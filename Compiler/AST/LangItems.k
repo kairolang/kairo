@@ -4235,6 +4235,31 @@ pub class LowerTargets {
         return "__kairo_take"
     }
 
+    /// # a generator that may panic (writers: InterfaceEmitter, EmitIR)
+
+    /// `template <class Y, class P> struct __kairo_pgen`: what a generator
+    /// that may panic returns, the generator `Y` with a promise that also
+    /// takes an error `P` (Compiler/Spec/Panic.md#generators).
+    pub static fn gen_panic() -> string {
+        return "__kairo_pgen"
+    }
+
+    /// `template <class P> struct __kairo_gerr`: the error a generator
+    /// suspends on for the last time, as its promise takes it.
+    pub static fn gen_panic_err() -> string {
+        return "__kairo_gerr"
+    }
+
+    /// `__kairo_pgen`'s members: the last step stopped at an error, and
+    /// that error.
+    pub static fn gen_panic_failed() -> string {
+        return "__kairo_gf"
+    }
+
+    pub static fn gen_panic_take() -> string {
+        return "__kairo_gt"
+    }
+
     /// A `fn` value whose set widens (EmitIR::_fn_effect_value): its call's
     /// result as the wider panic result, and the wrapper's captured value
     /// and parameter names.

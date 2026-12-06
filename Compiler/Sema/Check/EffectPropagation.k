@@ -26,9 +26,9 @@
 ///         no driver table, PanicEffectChecking builds one for its own TU.
 ///
 ///     A set that cannot be known says nothing: a callee whose TU stopped
-///     before Typed, an undefined bare-`panic` prototype, a generator or
-///     `async` `panic` function, one with a `<T: type>` parameter (each
-///     gated where it is declared). A call to it adds nothing and is never
+///     before Typed, an undefined bare-`panic` prototype, an `async`
+///     `panic` function, one with a `<T: type>` parameter (each gated
+///     where it is declared). A call to it adds nothing and is never
 ///     reported unhandled. A `where` group's set is the union of its
 ///     members' (§2.8).
 ///
@@ -449,6 +449,56 @@ pub fn panic_set_of_fn(tu:   *TypeUtil,
 
 
 /// # a callee's set at the call
+
+/// `f` is a generator: its return type is written `-> yield T`. Asked of
+/// the type, since `is_generator` is set where the body is typed and a
+/// prototype has none.
+pub fn panic_generator(tu: *TypeUtil, f: *Declarations::FunctionDecl?) -> bool {
+    return f != &null && (f->is_generator || tu->is_generator_return(f->return_type))
+}
+
+/// The function a call selected, or null (CallLowering's rule).
+pub fn panic_callee_fn(c: *CallExpr) -> *Declarations::FunctionDecl? {
+    return dyn_cast_if_present<Declarations::FunctionDecl>(
+        callee_decl(
+            c,
+            FlagSet<CalleeOpt, u8>(CalleeOpt::CtorDecl).plus(
+                CalleeOpt::StepName,
+            ),
+        ),
+    )
+}
+
+/// The generator a `for` loop makes and drives: the `op in` it selected,
+/// or the generator function its iterable calls (`out_call` is that
+/// call). A panic in that generator leaves through the loop. Null over
+/// anything else, a generator held in a variable included.
+pub fn panic_loop_generator(tu:       *TypeUtil,
+                            n:        *RangedForStmt,
+                            out_call: *(*CallExpr?)) -> *Declarations::FunctionDecl? {
+    *out_call = &null
+    if n->is_eval {
+        return &null
+    }
+
+    if n->iter_op != &null {
+        var *opf? = dyn_cast_if_present<Declarations::FunctionDecl>(n->iter_op)
+        return if (panic_generator(tu, opf)) => (opf) else => &null
+    }
+
+    var *x? = tu->strip_parens(n->iterable)
+    if x == &null || !isa<CallExpr>(x) || x->is_poisoned() {
+        return &null
+    }
+
+    var *f? = panic_callee_fn(cast<CallExpr>(x))
+    if !panic_generator(tu, f) {
+        return &null
+    }
+
+    *out_call = cast<CallExpr>(x)
+    return f
+}
 
 /// `t` has a component that names a type parameter.
 pub fn panic_dep(t: *Type?) -> bool {
@@ -1241,7 +1291,8 @@ pub class PanicSite {
     /// `a as T`), or null; PanicLowering lowers it, and PanicEffectChecking
     /// reports the forms it cannot.
     pub var op_node: *Expr? = null
-    /// The call of `op in` a `for` loop makes over a record.
+    /// The call a `for` loop drives: of `op in` over a record, or of the
+    /// generator function its iterable calls.
     pub var via_for: bool = false
     fn PanicSite(self) { }
 }
@@ -1288,6 +1339,9 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
     /// via_for); set around one _call.
     priv var _op_node: *Expr? = null
     priv var _via_for: bool   = false
+    /// The call of a generator function that the `for` loop being walked
+    /// drives (panic_loop_generator).
+    priv var _for_call: *CallExpr? = null
 
     fn PanicWalk(self, sc: *SemaContext) {
         self.sc = sc
@@ -1429,9 +1483,12 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
             return true
         }
 
-        var *f? = self._callee_fn(n)
+        var *f? = panic_callee_fn(n)
         if f != &null {
+            // The call a `for` loop drives: the loop is the site.
+            self._via_for = n == self._for_call
             self._call(n->range, f, n, panic_call_receiver(&self.tu, n, f))
+            self._via_for = false
 
             return true
         }
@@ -1480,8 +1537,15 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         return true
     }
 
-    /// `for x in r` over a record's `op in`: the operator is called.
+    /// `for x in r` over a record's `op in`: the operator is called. Over
+    /// a call of a generator function, that call is the loop's
+    /// (visit_call_expr).
     fn visit_ranged_for_stmt(self, n: *RangedForStmt) -> bool {
+        var call: *CallExpr? = null
+        if panic_loop_generator(&self.tu, n, &call) != &null && call != &null {
+            self._for_call = call
+        }
+
         if n->iter_op != &null && isa_and_present<Declarations::FunctionDecl>(n->iter_op) {
             var r = if (n->iterable != &null) => (unwrap!(n->iterable)->range) else => n->range
             self._via_for = true
@@ -1537,18 +1601,6 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         }
 
         self._site(at, f, &null, &s)
-    }
-
-    /// The function a call selected, or null (CallLowering's rule).
-    priv fn _callee_fn(self, c: *CallExpr) -> *Declarations::FunctionDecl? {
-        return dyn_cast_if_present<Declarations::FunctionDecl>(
-            callee_decl(
-                c,
-                FlagSet<CalleeOpt, u8>(CalleeOpt::CtorDecl).plus(
-                    CalleeOpt::StepName,
-                ),
-            ),
-        )
     }
 
     /// Route one site's set through the open `try`s, innermost first: each
@@ -1745,8 +1797,8 @@ pub class EffectEntry {
 }
 
 /// A bare-`panic` function whose set can be inferred: it has a body, and
-/// it is not a generator, `async` or under a `<T: type>` parameter (each
-/// gated at its declaration by PanicEffectChecking). A generic one is
+/// it is not `async` or under a `<T: type>` parameter (each gated at its
+/// declaration by PanicEffectChecking). A generic one is
 /// inferred like any other, at its definition. A `where` member is its own body;
 /// its group's set is the union (panic_set_of_fn).
 pub fn panic_inferable_fn(f: *Declarations::FunctionDecl?) -> bool {
@@ -1762,7 +1814,7 @@ pub fn panic_inferable_fn(f: *Declarations::FunctionDecl?) -> bool {
         return false
     }
 
-    if f->is_generator || f->is_async() {
+    if f->is_async() {
         return false
     }
 

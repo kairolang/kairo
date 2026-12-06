@@ -1321,6 +1321,14 @@ pub class IfExpr derives Expr {
 ///    ErrorRef an lvalue of `elem`, the error `operand` holds, read at
 ///             `elem`'s place in the set C++ ordered, where Sema
 ///             cannot say which place that is.
+///    GenRaise in a generator that may panic: the error `operand` (the
+///             generator's `Panic<void, E...>`, the node's type) given to
+///             the loop that drives it, as a last suspension. void; a
+///             `return` follows it.
+///    GenFailed the generator `operand` (the loop's hidden local) stopped
+///             at a GenRaise on its last step (a bool).
+///    GenTake  the error that GenRaise gave, an rvalue of the node's type
+///             that the loop moves from. Read once, after GenFailed.
 ///
 ///  `operand` is an lvalue for Fwd / FwdAll when it names a held result
 ///  (`__kairo_p0`), which it moves from. EmitIR spells every name through
@@ -1333,6 +1341,9 @@ pub enum PanicOp derives u8 {
     SlotTake,
     Holds,
     ErrorRef,
+    GenRaise,
+    GenFailed,
+    GenTake,
 }
 
 pub fn panic_op_name(k: PanicOp) -> string {
@@ -1349,6 +1360,12 @@ pub fn panic_op_name(k: PanicOp) -> string {
             return "holds"
         } case PanicOp::ErrorRef {
             return "error_ref"
+        } case PanicOp::GenRaise {
+            return "gen_raise"
+        } case PanicOp::GenFailed {
+            return "gen_failed"
+        } case PanicOp::GenTake {
+            return "gen_take"
         }
     }
 }

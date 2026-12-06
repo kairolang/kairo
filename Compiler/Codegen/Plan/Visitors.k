@@ -1061,6 +1061,12 @@ pub fn generator_push_form(f0: *FunctionDecl?, reg: *InstantiationRegistry?) -> 
         return false
     }
 
+    // A generator that may panic gives its error through its promise
+    // (Compiler/Spec/Panic.md#generators), which a push form has none of.
+    if f->is_panic() {
+        return false
+    }
+
     var unsafe *c = f->canonical_decl()
     if c != &null && c->no_inline {
         return false

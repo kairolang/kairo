@@ -1180,10 +1180,49 @@ extend EmitIR {
 
                 self.emit(unwrap!(n->operand))
                 self._cg->out()->spell(n->range, ")")
+            }
+
+            // A generator that may panic (Compiler/Spec/Panic.md#generators):
+            // the error is the operand of a last `co_yield`, and the loop
+            // reads it through the generator it holds.
+            case PanicOp::GenRaise {
+                if n->operand == &null || n->type_ == &null {
+                    self._ice(
+                        n->range,
+                        "EmitIR: a generator's error with no value or type; PanicLowering mints both",
+                    )
+                }
+
+                self._cg->out()->spell(
+                    n->range,
+                    "co_yield ::" + LowerTargets::gen_panic_err() + "<" + self._spell._type(
+                        n->type_,
+                    ) + ">{",
+                )
+
+                self._value(n->operand, n->type_)
+                self._cg->out()->spell(n->range, "}")
+            } case PanicOp::GenFailed {
+                self._gen_panic_read(n, LowerTargets::gen_panic_failed())
+            } case PanicOp::GenTake {
+                self._gen_panic_read(n, LowerTargets::gen_panic_take())
             } default {
                 0
             }
         }
+    }
+
+    /// `operand.member()`, `operand` the loop's generator local.
+    priv fn _gen_panic_read(self, n: *PanicOpExpr, const member: string) {
+        if n->operand == &null {
+            self._ice(
+                n->range,
+                "EmitIR: a read of a generator's error with no generator; PanicLowering mints it",
+            )
+        }
+
+        self.emit(unwrap!(n->operand))
+        self._cg->out()->spell(n->range, "." + member + "()")
     }
 
     /// # Types

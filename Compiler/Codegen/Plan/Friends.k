@@ -1037,6 +1037,7 @@ extend EmitPlan {
 
             self._admit_type(f->return_type, PlanNeed::Fwd)
             self._admit_type(f->panic_result, PlanNeed::Fwd)
+            self._admit_type(f->panic_gen, PlanNeed::Fwd)
         }
 
         for var i: usize = 0; i < ff.ifaces.size(); ++i {

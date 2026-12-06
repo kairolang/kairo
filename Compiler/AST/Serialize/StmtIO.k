@@ -296,6 +296,8 @@ fn io_ranged_for_stmt(ar: *ASTArchive, n: *Statements::RangedForStmt) {
         ar->sema_none<Expr>(n->cxx_cond, "RangedForStmt::cxx_cond")
         ar->sema_none<Expr>(n->cxx_deref, "RangedForStmt::cxx_deref")
         ar->sema_none<Expr>(n->cxx_next, "RangedForStmt::cxx_next")
+        ar->sema_none<VariableDecl>(n->panic_it, "RangedForStmt::panic_it")
+        ar->sema_none<Stmt>(n->panic_head, "RangedForStmt::panic_head")
     }
 }
 
