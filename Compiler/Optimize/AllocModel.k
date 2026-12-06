@@ -22,17 +22,17 @@
 ///   Global calls when some file sets one with `@set_global_allocator(A)`:
 ///   a family of its own, "kairo_global", since its blocks are A's.
 ///
-///       mi_malloc_small mi_malloc        alloc, uninitialized   allocsize(0)
-///       mi_zalloc_small mi_zalloc        alloc, zeroed          allocsize(0)
-///       mi_malloc_aligned                alloc, uninitialized   allocsize(0) allocalign(1)
-///       mi_zalloc_aligned                alloc, zeroed          allocsize(0) allocalign(1)
-///       kairo_rt_heap_large_alloc        alloc                  allocsize(0) allocalign(1)
+///       mi_malloc_small mi_malloc        alloc, uninitialized
+///       mi_zalloc_small mi_zalloc        alloc, zeroed
+///       mi_malloc_aligned                alloc, uninitialized   allocalign(1)
+///       mi_zalloc_aligned                alloc, zeroed          allocalign(1)
+///       kairo_rt_heap_large_alloc        alloc                  allocalign(1)
 ///         (uninitialized or zeroed at a call whose third argument is the
 ///         constant 0 or 1)
 ///       mi_free mi_free_small_nonnull kairo_rt_heap_large_free
 ///                                        free                   allocptr(0)
-///       kairo_global_alloc               alloc, uninitialized   allocsize(0) allocalign(1)
-///       kairo_global_alloc_zeroed        alloc, zeroed          allocsize(0) allocalign(1)
+///       kairo_global_alloc               alloc, uninitialized   allocalign(1)
+///       kairo_global_alloc_zeroed        alloc, zeroed          allocalign(1)
 ///       kairo_global_free                free                   allocptr(0)
 ///
 ///   and every allocation returns noalias. A null return is the only
@@ -64,6 +64,17 @@
 ///       keeping the free's size; a realloc across a size class then hands
 ///       the block to the wrong free (a mapped block to the small-page
 ///       free).
+///     - The size of a block (allocsize), on every allocation above. To
+///       LLVM it is the block's exact size for as long as the pointer is
+///       used, not a lower bound: an access past it is undefined
+///       (llvm/llvm-project#249103). A resize in place grows a block that
+///       keeps its pointer, and any block above can be resized: mimalloc
+///       grows one within its size class, a large block grows within or
+///       past its mapping, a program's global allocator as it likes. With
+///       the size given, LLVM took an access of the grown size for one
+///       that cannot touch the block, and a copy of a grown block lost a
+///       store made into it (Tests/codegen/alloc/alloc_model_resize.k).
+///       Nothing in the first paragraph needs the size.
 ///
 ///   Where: at the start of the pipeline, before the inliner. The entry
 ///   points are external functions, never inlined, so the inliner copies
@@ -88,7 +99,6 @@ ffi "c++" import "llvm/IR/Function.h"
 ffi "c++" import "llvm/IR/InstrTypes.h"
 ffi "c++" import "llvm/IR/LLVMContext.h"
 ffi "c++" import "llvm/IR/Module.h"
-ffi "c++" import "optional"
 ffi "c++" import "Native/Types.hh"
 
 import Optimize::KairoPass::{
@@ -100,13 +110,13 @@ import Optimize::KairoPass::{
 /// `shape` is the return type then the parameters: `p` a pointer, `i` an
 /// integer, `v` no value (`p:ii` is a pointer from two integers); a
 /// declaration of another shape is not this function. The
-/// indices are parameter numbers, -1 for none.
+/// indices are parameter numbers, -1 for none. There is none for the
+/// size: no allocation gets allocsize (see the header).
 struct HeapEntry {
     var name:   string
     var shape:  string
     var family: string = "kairo"
     var kind:   u64    = 0
-    var size:   i32    = -1      ///< allocsize: the byte count
     var align:  i32    = -1      ///< allocalign: the alignment
     var freed:  i32    = -1      ///< allocptr: the block freed
     var zero:   i32    = -1      ///< 0 or 1 here makes a call uninitialized or zeroed
@@ -124,29 +134,26 @@ fn heap_entries() -> [HeapEntry] {
     var aligned = alloc_kind(llvm::AllocFnKind::Aligned)
     var free    = alloc_kind(llvm::AllocFnKind::Free)
     return [
-        HeapEntry { name: "mi_malloc_small", shape: "p:i", kind: alloc | uninit, size: 0 },
-        HeapEntry { name: "mi_malloc", shape: "p:i", kind: alloc | uninit, size: 0 },
-        HeapEntry { name: "mi_zalloc_small", shape: "p:i", kind: alloc | zeroed, size: 0 },
-        HeapEntry { name: "mi_zalloc", shape: "p:i", kind: alloc | zeroed, size: 0 },
+        HeapEntry { name: "mi_malloc_small", shape: "p:i", kind: alloc | uninit },
+        HeapEntry { name: "mi_malloc", shape: "p:i", kind: alloc | uninit },
+        HeapEntry { name: "mi_zalloc_small", shape: "p:i", kind: alloc | zeroed },
+        HeapEntry { name: "mi_zalloc", shape: "p:i", kind: alloc | zeroed },
         HeapEntry {
             name:  "mi_malloc_aligned",
             shape: "p:ii",
             kind:  alloc | uninit | aligned,
-            size:  0,
             align: 1,
         },
         HeapEntry {
             name:  "mi_zalloc_aligned",
             shape: "p:ii",
             kind:  alloc | zeroed | aligned,
-            size:  0,
             align: 1,
         },
         HeapEntry {
             name:  "kairo_rt_heap_large_alloc",
             shape: "p:iii",
             kind:  alloc | aligned,
-            size:  0,
             align: 1,
             zero:  2,
         },
@@ -158,7 +165,6 @@ fn heap_entries() -> [HeapEntry] {
             shape:  "p:ii",
             family: "kairo_global",
             kind:   alloc | uninit | aligned,
-            size:   0,
             align:  1,
         },
         HeapEntry {
@@ -166,7 +172,6 @@ fn heap_entries() -> [HeapEntry] {
             shape:  "p:ii",
             family: "kairo_global",
             kind:   alloc | zeroed | aligned,
-            size:   0,
             align:  1,
         },
         HeapEntry {
@@ -276,16 +281,6 @@ pub class AllocModel impl KairoPass {
         )
 
         fn_->addFnAttr(family)
-        if e.size >= 0 {
-            fn_->addFnAttr(
-                llvm::Attribute::getWithAllocSizeArgs(
-                    &*ctx,
-                    e.size as u32,
-                    cxx::std::optional<u32>(cxx::std::nullopt),
-                ),
-            )
-        }
-
         var returns_block = (e.kind & alloc_kind(llvm::AllocFnKind::Free)) == 0
         if returns_block {
             fn_->addRetAttr(llvm::Attribute::NoAlias)
@@ -314,16 +309,6 @@ pub class AllocModel impl KairoPass {
             )
 
             cb->addFnAttr(family)
-            if e.size >= 0 {
-                cb->addFnAttr(
-                    llvm::Attribute::getWithAllocSizeArgs(
-                        &*ctx,
-                        e.size as u32,
-                        cxx::std::optional<u32>(cxx::std::nullopt),
-                    ),
-                )
-            }
-
             if returns_block {
                 cb->addRetAttr(llvm::Attribute::NoAlias)
             }

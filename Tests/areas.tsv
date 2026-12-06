@@ -924,6 +924,7 @@ codegen/alias_template_ctad_codegen.k	cxx.templates	resolve.types,generics.insta
 codegen/alloc/alloc_model.k	opt.alloc	alloc.heap,alloc.global,opt.pipeline
 codegen/alloc/alloc_model_global.k	opt.alloc	alloc.global,opt.pipeline
 codegen/alloc/alloc_model_realloc.k	opt.alloc	alloc.heap
+codegen/alloc/alloc_model_resize.k	opt.alloc	alloc.heap
 codegen/alloc/alloc_split.k	opt.alloc	alloc.create,alloc.scoped,opt.pipeline
 codegen/alloc/alloc_split_shapes.k	opt.alloc	alloc.scoped,alloc.create
 codegen/alloc/alloc_sugar.k	alloc.create	attrs,life.destruction
