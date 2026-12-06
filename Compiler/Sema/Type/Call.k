@@ -3592,6 +3592,13 @@ pub class <T: type> CallTyping {
     priv fn _callee_fixed(self, const all: [*Decl], const args: [ArgInfo], recv: *Type?) -> bool {
         var any = false
         for var i: usize = 0; i < args.size(); ++i {
+            // `args...` stands for any number of arguments, so the arity is the instance's
+            if isa_and_present<PackExpansionExpr>(
+                self.dyn()->tu.strip_parens(args[i].expr),
+            ) {
+                return false
+            }
+
             if !args[i].dependent {
                 continue
             }

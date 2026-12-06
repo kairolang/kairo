@@ -84,7 +84,10 @@ struct HeaderEntity {
     pub var set:   usize                    = 0
     pub var decl:  unsafe *clang::NamedDecl = &null
     pub var kfid:  u32                      = 0
-    pub var told:  bool                     = false ///< R077E reported for this USR
+    pub var told:  bool                     = false ///< R077E reported for this USR, or the USR is ambiguous
+    /// the declaration the USR named in the newest set that read it
+    pub var last_set: usize                    = 0
+    pub var last:     unsafe *clang::NamedDecl = &null
 }
 
 pub class HeaderIndex {
@@ -764,17 +767,33 @@ pub class HeaderIndex {
             var it = at.find(usr.str())
             if it == at.end() {
                 var e = HeaderEntity{}
-                e.shape = shape
-                e.set   = si
-                e.kfid  = kf
-                e.decl  = nd
+                e.shape    = shape
+                e.set      = si
+                e.kfid     = kf
+                e.decl     = nd
+                e.last_set = si
+                e.last     = nd
                 at.try_emplace(usr.str(), seen.size() as u32)
                 seen.push(e)
                 continue
             }
 
             var *e = &seen[it->second as usize]
-            if e->set == si || e->kfid != kf || e->shape == shape || e->told {
+            if e->told {
+                continue
+            }
+
+            // one USR for two entities of one set: the USR leaves out a
+            // dependent argument (`__pointer_of<P, enable_if_t<...>>` beside
+            // another partial spec), so there's no one entity to compare
+            if e->last_set == si && e->last->getCanonicalDecl() != nd->getCanonicalDecl() {
+                e->told = true
+                continue
+            }
+
+            e->last_set = si
+            e->last     = nd
+            if e->set == si || e->kfid != kf || e->shape == shape {
                 continue
             }
 
@@ -808,6 +827,11 @@ pub class HeaderIndex {
             }
 
             HeaderIndex::_add_tag(&h, tag)
+        } else if d->getCanonicalDecl() != d {
+            // only the first declaration is compared: every set reads it
+            // first, and a later definition hashes differently anyway
+            // (libc++ declares `__copy` with unnamed params, defines it later)
+            return 0
         } else if llvm::isa<clang::FunctionDecl>(e) {
             h.AddFunctionDecl(llvm::cast<clang::FunctionDecl>(e), true)
         } else if llvm::isa<clang::TypedefNameDecl>(e) {

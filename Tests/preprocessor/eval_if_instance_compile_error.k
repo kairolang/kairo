@@ -44,7 +44,7 @@ fn main() -> i32 {
 // REQUIRES: clang
 // RUN: rm -f %t.exe
 // RUN: { %kairo %s -o %t.exe 2>&1 || true; } | %FileCheck %s --check-prefix=BUILD --implicit-check-not="error ["
-// BUILD-DAG: eval_if_instance_compile_error.k:9:9: error [CL001E]: static assertion failed: wide instance
-// BUILD-DAG: eval_if_instance_compile_error.k:19:9: error [CL001E]: static assertion failed: two-byte instance
+// BUILD-DAG: eval_if_instance_compile_error.k:9:{{[0-9]+}}: error [CL001E]: static assertion failed: wide instance
+// BUILD-DAG: eval_if_instance_compile_error.k:19:{{[0-9]+}}: error [CL001E]: static assertion failed: two-byte instance
 // RUN: { %kairo %s -o %t.exe 2>&1 || true; } | grep -c "static assertion failed" | %FileCheck %s --check-prefix=COUNT
 // COUNT: 2

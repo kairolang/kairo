@@ -1302,6 +1302,13 @@ extend EmitIR {
             }
         }
 
+        // `x as T?` from a T (TypeCastExpr::nullable_wrap): the implicit wrap
+        // written out, so it lowers as the implicit site does, for a record too
+        if n->nullable_wrap {
+            self._value(n->operand, n->target)
+            return
+        }
+
         var src_rec = self._record_operand(n->operand)
         // `null as T?`: OperatorLowering has turned the literal into the
         // Null<T> variant, which is already the target's null, so the
