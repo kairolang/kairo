@@ -1,4 +1,3 @@
-// XFAIL: *
 // Defect (compiler): a narrowed nullable move-only local (`var f? = string::from_utf8(b)`
 // inside `if f?`) cannot be returned by name from a function that returns the
 // plain type. The emitted C++ copies `f` and clang rejects it with CL001E

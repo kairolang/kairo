@@ -121,7 +121,7 @@ fn main() -> i32 {
 
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX:      if((!t.is_null())) {
-// CXX-NEXT:     return t.__value();
+// CXX-NEXT:     return static_cast<T &&>(t.__value());
 // CXX:      return(* p.__value());
 // CXX:      return p.__value()->get();
 // CXX:      return static_cast<signed int>(static_cast<unsigned int>( ::narrowed::g.__value()) + static_cast<unsigned int>(2));

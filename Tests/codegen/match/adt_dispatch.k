@@ -84,7 +84,7 @@ fn main() -> i32 {
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe; test $? -eq 7
 // RUN: %kairo %s -c -O2 --cache-dir %t.o2
-// RUN: %objdump -d --no-show-raw-insn --disassemble-symbols=$(%nm %t.o2/adt_dispatch.o | awk '$2=="T" && /9inst_cost/ {print $3}') %t.o2/adt_dispatch.o | grep -v nop > %t.cost.s
+// RUN: %objdump -d --no-show-raw-insn --disassemble-symbols=$(%nm %t.o2/adt_dispatch.o | awk '$2=="T" && /9inst_cost/ {print $3}') %t.o2/adt_dispatch.o | grep -v -e nop -e 'file format' > %t.cost.s
 // RUN: grep -q ret %t.cost.s
 // RUN: { ! grep -qE 'cmp|test|ud2|brk|unimp|call|[[:space:]]j[a-z]+[[:space:]]|[[:space:]]b\.' %t.cost.s; }
 // The hardened build keeps the range check in front of the load.

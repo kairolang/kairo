@@ -42,7 +42,7 @@ fn main() -> i32 {
 // builtin's own TU stays initial-exec (its objects serve --shared links too).
 // REQUIRES: clang, llvm-objdump, sysroot-x86_64-linux-musl, run-x86_64-linux-musl
 // RUN: rm -rf %t.d
-// RUN: %kairo %s --target=x86_64-linux-musl -O2 -o %t.exe --cache-dir %t.d
+// RUN: %kairo %s --target=x86_64-linux-musl -O2 -fno-gc-sections -o %t.exe --cache-dir %t.d
 // RUN: %t.exe
 // RUN: %objdump -d --no-show-raw-insn %t.exe > %t.asm
 // RUN: %FileCheck %s --check-prefix=TLS < %t.asm

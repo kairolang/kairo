@@ -1,4 +1,3 @@
-// XFAIL: *
 // `return f` of a narrowed move-only nullable copies the payload instead of
 // moving it: the program is rejected with CL001E ("call to implicitly-deleted
 // copy constructor"). ownership.mdx (MOVE types, Last-use move optimization):

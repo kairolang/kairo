@@ -73,6 +73,9 @@ pub class CodeGenOptions {
     pub var opt_level:  i32  = 0
     pub var opt_size:   bool = false
     pub var opt_size_z: bool = false
+    /// -Og: opt_level is 1, but the build is for debugging, so the
+    /// link keeps every section (gc_sections_by_default)
+    pub var opt_debug: bool = false
     /// `--unmatched`: "trap", "unreachable", or "" to follow -O; read it
     /// through unmatched_policy().
     pub var unmatched: string = ""
@@ -231,6 +234,7 @@ pub class CodeGenOptions {
 
         o.opt_size   = o_val == "s" || o_val == "z"
         o.opt_size_z = o_val == "z"
+        o.opt_debug  = o_val == "g"
         if o.opt_size {
             o.opt_level = 2
         } else if o_val == "1" || o_val == "g" {
@@ -430,6 +434,13 @@ pub class CodeGenOptions {
     /// still does.
     pub fn nonnull_ptrs(self) -> bool {
         return self.f_nonnull_ptrs == 1
+    }
+
+    /// whether a link drops unreferenced sections when neither
+    /// -fgc-sections nor -fno-gc-sections is given: at -O1 and up, not at
+    /// -O0 or -Og, where a debugger wants every function still there
+    pub fn gc_sections_by_default(self) -> bool {
+        return self.opt_level > 0 && !self.opt_debug
     }
 
     /// `--unmatched` when given; otherwise Trap at -O0 through -O2 and

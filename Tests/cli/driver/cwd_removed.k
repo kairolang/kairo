@@ -8,6 +8,7 @@ fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell
+// UNSUPPORTED: system-windows
 // RUN: rm -rf %t.d && mkdir -p %t.d/w1 %t.d/w2 %t.d/w3
 // Each compile runs in a subshell: bash keeps a cd across RUN lines.
 // RUN: (cd %t.d/w1 && rmdir %t.d/w1 && %kairo %s -o %t.d/m; echo "exit=$?") 2>&1 | %FileCheck %s

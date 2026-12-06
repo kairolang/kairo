@@ -166,10 +166,12 @@ pub class LinkerOptions {
 
     /// `emit` is the frontend's EmitKinds, so the two cannot read one
     /// --emit spelling two ways; `optimized` is CodeGenOptions' resolved
-    /// level above 0 (-O and --profile, resolved there once).
+    /// level above 0 (-O and --profile, resolved there once); `gc_default`
+    /// is its gc_sections_by_default(), what -fgc-sections is when unsaid.
     static fn from_args(@inout args: ParsedArgs,
                         const emit:  EmitKinds,
-                        optimized:   bool) -> LinkerOptions {
+                        optimized:   bool,
+                        gc_default:  bool) -> LinkerOptions {
         var o = LinkerOptions()
 
         /// ## output shape and inputs
@@ -258,6 +260,13 @@ pub class LinkerOptions {
         o.f_relro        = args.get_feature("relro")
         o.f_eh_frame_hdr = args.get_feature("eh-frame-hdr")
         o.f_gc_sections  = args.get_feature("gc-sections")
+        // Resolved here, so every flavor and the Kairo objects' section
+        // split (CompilerInvocation::splits_kairo_sections) read one value.
+        // Shared links are included: lld keeps every exported symbol as a
+        // root (ELF dynsym, Mach-O exports, COFF dllexport / .def).
+        if o.f_gc_sections == -1 && gc_default {
+            o.f_gc_sections = 1
+        }
 
         /// ## macOS / Darwin
         o.macos_version_min = args.get_string("macos-version-min")

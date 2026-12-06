@@ -56,4 +56,4 @@ fn main() -> i32 { return 0 }
 // RUN: test ! -e %t.d/never
 // HASH: clang -cc1
 // HASH: clang -cc1 {{.*}}std23.cc
-// HASH: ld.lld {{.*}} std23.o geo.o --start-lib '<kairo-library>/*.o' --end-lib
+// HASH: {{ld(64)?\.lld}} {{.*}} std23.o geo.o --start-lib '<kairo-library>/*.o' --end-lib

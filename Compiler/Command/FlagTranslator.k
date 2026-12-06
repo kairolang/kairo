@@ -684,11 +684,14 @@ pub class FlagTranslator {
             }
         }
 
-        if cgo->f_function_sections == 1 {
+        // cc1 is the Kairo TUs' spelling; their split follows the link's gc
+        // unless -f[no-]function-sections / -f[no-]data-sections was given.
+        var split = cc1 && inv.splits_kairo_sections()
+        if cgo->f_function_sections == 1 || cgo->f_function_sections == -1 && split {
             _fx_push(&o, "-ffunction-sections")
         }
 
-        if cgo->f_data_sections == 1 {
+        if cgo->f_data_sections == 1 || cgo->f_data_sections == -1 && split {
             _fx_push(&o, "-fdata-sections")
         }
 

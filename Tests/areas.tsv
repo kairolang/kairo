@@ -797,6 +797,7 @@ cli/linker/fgc_sections.k	link.elf	link.macho
 cli/linker/fpie.k	link.elf	-
 cli/linker/freestanding.k	target.freestanding	link.core
 cli/linker/frelro.k	link.elf	-
+cli/linker/gc_sections_default.k	link.elf	drv.link,cg.options,link.macho,link.coff
 cli/linker/hash_style.k	link.elf	-
 cli/linker/headerpad.k	drv.cli	link.macho
 cli/linker/help_text.k	drv.info	link.core
@@ -1851,6 +1852,7 @@ codegen/nullable/loops.k	null.narrowing	flow.control,iter.for-loops
 codegen/nullable/match.k	match.lowering	null.operators,match.patterns
 codegen/nullable/move_only_nullable_transfer_run.k	move.check	null.operators,life.special-members,closures
 codegen/nullable/narrowed.k	null.narrowing	null.operators,ptr.kinds
+codegen/nullable/narrowed_move_only_return_run.k	move.check	null.narrowing,life.destruction,lib.string
 codegen/nullable/narrowed_cast_else_if_loop.k	null.narrowing	conv.casts,flow.control
 codegen/nullable/narrowed_cast_match.k	null.narrowing	conv.casts,match.patterns
 codegen/nullable/narrowed_operands.k	null.narrowing	ops.builtin,expr.calls

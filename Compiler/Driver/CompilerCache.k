@@ -394,6 +394,9 @@ extend CompilerInstance {
         }
 
         key += f"\ndebug={FlagTranslator::debug_on(inv->codegen)}"
+        // The library is compiled with the cc1 spelling, where the section
+        // split follows the link's gc; the Driver words above never show it.
+        key += f"\nsplit-sections={inv->splits_kairo_sections()}"
         // Kairo's own passes are registered with the pipeline, not spelled
         // as cc1 words, so one turned off is named here.
         for *name in inv->codegen.kairo_pass_off {

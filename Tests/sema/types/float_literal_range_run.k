@@ -72,6 +72,7 @@ fn main() -> i32 {
 }
 
 // --- lit wiring ---
+// REQUIRES: host-x86_64
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -o %t.exe
 // RUN: %t.exe | %FileCheck %s

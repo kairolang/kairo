@@ -253,7 +253,10 @@ extend MoveCheck {
         // An `@inout` or C++ `T&` parameter is no local C++ moves on its
         // own: returning a MOVE one is a transfer out of the caller's
         // object, which the call then leaves moved-from (_record_out).
+        // A narrowed name isn't the bare name either: NarrowedAccessLowering
+        // spells it `x.__value()`, an lvalue C++ copies unless cast.
         if !isa_and_present<NamedIdentExpr>(self._tu.strip_parens(v))
+            || cast<NamedIdentExpr>(unwrap!(self._tu.strip_parens(v)))->narrowed_from != &null
             || self._returned_ref_param(unwrap!(v)) {
             self._transfer(
                 v,

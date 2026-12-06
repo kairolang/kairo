@@ -129,6 +129,15 @@ pub class CompilerInvocation {
         return !self.linker.compile_only && !self.frontend.stops_before_codegen()
     }
 
+    /// Kairo objects get a section per function and per variable when the
+    /// link drops unreferenced sections, or it has nothing smaller than a
+    /// whole object to drop. -c follows the same rule, so its objects are
+    /// ready for that link. Kairo's own TUs only: a C/C++ input keeps
+    /// clang's layout unless -ffunction-sections / -fdata-sections say so.
+    pub fn splits_kairo_sections(self) -> bool {
+        return self.linker.f_gc_sections == 1
+    }
+
     /// The -x language of input `i`, "" when none was given.
     pub fn input_lang(self, i: usize) -> string {
         if i < self.input_langs.size() {
@@ -159,6 +168,7 @@ pub class CompilerInvocation {
             &args,
             emit,
             inv.codegen.opt_level > 0,
+            inv.codegen.gc_sections_by_default(),
         )
 
         for *a in args.inputs {
