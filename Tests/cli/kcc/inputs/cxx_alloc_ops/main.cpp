@@ -1,6 +1,7 @@
 // main.cpp: C++ news and deletes Kairo records; every block must come from
 // (and go back to) shapes.k's Counting, the program's global allocator.
 #include "shapes.k"
+#include <cstdint>
 #include <iostream>
 #include <new>
 
@@ -26,7 +27,7 @@ int main() {
     show("delete-array");
 
     auto* w = new shapes::Wide;
-    std::cout << "wide-aligned " << ((reinterpret_cast<unsigned long>(w) % 64) == 0) << "\n";
+    std::cout << "wide-aligned " << ((reinterpret_cast<std::uintptr_t>(w) % 64) == 0) << "\n";
     show("new-wide");
     delete w;
     show("delete-wide");

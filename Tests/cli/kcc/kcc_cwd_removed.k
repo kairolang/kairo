@@ -16,3 +16,5 @@ fn main() -> i32 { return 0 }
 // CC: error [U001E]: cannot read the current directory '{{.*}}w2': it was removed or is not accessible
 // CHECK-NOT: Internal Compiler Error
 // CHECK: exit=1
+// a POSIX-only host state (a removed cwd, or `ln -s`, which the Windows shell copies)
+// UNSUPPORTED: host-windows

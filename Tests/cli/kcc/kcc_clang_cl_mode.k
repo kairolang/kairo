@@ -59,3 +59,5 @@ fn main() -> i32 { return 0 }
 // RUN: { cd %t.d && %kcc --target=x86_64-pc-windows-msvc -Xkairo --freestanding /nologo -c a.c 2>&1 || true; } | %FileCheck %s --check-prefix=GNU
 // RUN: { cd %t.d && %kcc --driver-mode=cl --driver-mode=gcc --target=x86_64-pc-windows-msvc -Xkairo --freestanding /nologo -c a.c 2>&1 || true; } | %FileCheck %s --check-prefix=GNU
 // GNU: error [U011E]: /nologo: input has no extension
+// a POSIX-only host state (a removed cwd, or `ln -s`, which the Windows shell copies)
+// UNSUPPORTED: host-windows

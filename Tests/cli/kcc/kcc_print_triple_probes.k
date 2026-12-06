@@ -18,5 +18,5 @@ fn main() -> i32 { return 0 }
 // TRIPLE: {{^}}aarch64-unknown-linux-musl{{$}}
 // DIRS: programs: ={{.*}}
 // DIRS: libraries: ={{.*}}
-// PROG: {{.*}}ld{{$}}
+// PROG: {{.*}}ld{{(\.exe)?$}}
 // FILE: {{^}}kairo-no-such-file.a{{$}}

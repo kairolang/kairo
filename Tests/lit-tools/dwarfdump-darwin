@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# %dwarfdump on macOS. A linked Mach-O executable holds no DWARF of its own,
+# only a map to the objects it was linked from, so llvm-dwarfdump finds
+# nothing in it: each input that is not an object file is first gathered into
+# a .dSYM by dsymutil, and that is dumped. Options and object files pass
+# through. KAIRO_REAL_DWARFDUMP names llvm-dwarfdump (set by lit.cfg.py).
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+args=()
+n=0
+for a in "$@"; do
+    if [ "${a#-}" = "$a" ] && [ -f "$a" ] && [ "${a%.o}" = "$a" ]; then
+        n=$((n + 1))
+        dsymutil "$a" -o "$tmp/$n.dSYM" > /dev/null || exit 1
+        a="$tmp/$n.dSYM"
+    fi
+    args+=("$a")
+done
+"${KAIRO_REAL_DWARFDUMP:?lit.cfg.py sets it}" "${args[@]}"

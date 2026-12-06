@@ -3,11 +3,14 @@
 
     check_test_areas.py            full check of the tree
     check_test_areas.py --staged   only what the staged change can break (pre-commit)
+    check_test_areas.py --sort     sort Tests/areas.tsv by path, in place
 
 An area names the sources that implement a feature, the diagnostic codes it owns and its
 neighbours; areas.tsv gives every lit test one primary area and up to four secondary ones.
 The check fails when:
   - a lit test has no row in areas.tsv, or a row names a file that is not a lit test
+  - areas.tsv does not start with its header row, or its rows are not sorted by path
+    (--sort fixes both)
   - a row or a neighbour names an unknown area id
   - a source file under the checked roots matches no area's `sources`
   - a diagnostic code in Compiler/Diagnostic/TableGen is owned by no area, or by two
@@ -26,6 +29,8 @@ import tomllib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TABLE = os.path.join(ROOT, "Tests", "areas.toml")
 TAGS = os.path.join(ROOT, "Tests", "areas.tsv")
+# areas.tsv's first line; a plain header row, so GitHub renders the file as a table
+TAGS_HEADER = "test\tprimary\tsecondary"
 SOURCE_ROOTS = ("Compiler/", "Analyzer/", "Linker/", "Extras/", "Lib/builtin/", "Lib/std/", "Lib/rt/")
 SOURCE_EXTS = (".k", ".h", ".hh", ".cpp", ".c", ".toml")
 # vendored trees under Lib/rt, nothing of ours to map
@@ -85,7 +90,7 @@ def load_tags():
         return rows
     with open(TAGS) as f:
         for n, line in enumerate(f, 1):
-            if not line.strip() or line.startswith("#"):
+            if not line.strip() or line.startswith("#") or line.rstrip("\n") == TAGS_HEADER:
                 continue
             cols = line.rstrip("\n").split("\t")
             sec = [] if len(cols) < 3 or cols[2].strip() in ("", "-") else [s.strip() for s in cols[2].split(",")]
@@ -108,6 +113,7 @@ def lit_tests():
     lits = [os.path.join(c, "build", "llvm", "bin", "llvm-lit") for c in _checkouts()]
     lit = next((p for p in lits if os.path.exists(p)), None) or shutil.which("llvm-lit") or shutil.which("lit")
     if not lit:
+        print("check_test_areas: no llvm-lit or lit found, test rows not checked", file=sys.stderr)
         return None
     # lit.cfg.py needs a compiler to load even for discovery; a worktree often has none built,
     # so take the newest one under either checkout unless KAIRO_BIN names one
@@ -115,10 +121,14 @@ def lit_tests():
     if "KAIRO_BIN" not in env:
         found = [p for c in _checkouts() for p in glob.glob(os.path.join(c, "build", "*", "*", "bin", "kairo"))
                  if os.path.basename(os.path.dirname(os.path.dirname(p))) in ("debug", "release")]
-        if found:
-            env["KAIRO_BIN"] = max(found, key=os.path.getmtime)
+        # lit.cfg.py refuses to load without a compiler path, and --show-tests never runs it:
+        # with no build (a CI runner) any path does
+        env["KAIRO_BIN"] = max(found, key=os.path.getmtime) if found else os.path.join(ROOT, "build", "none", "kairo")
     run = subprocess.run([lit, "--show-tests", os.path.join(ROOT, "Tests")], capture_output=True, text=True, env=env)
     tests = {ln.split(" :: ", 1)[1].strip() for ln in run.stdout.splitlines() if " :: " in ln}
+    # lit scans the disk: an ignored leftover is not part of the tree, a new untracked test is
+    known = {f[len("Tests/"):] for f in git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "Tests").split("\0")}
+    tests &= known
     if not tests:
         why = (run.stderr.strip().splitlines() or ["no output"])[-1]
         print(f"check_test_areas: lit found no tests, test rows not checked ({why})", file=sys.stderr)
@@ -131,7 +141,9 @@ def check_tags(areas, rows, errors, only=None):
     ids = {a["id"] for a in areas}
     tests = lit_tests()
     if tests is None:
-        print("check_test_areas: no llvm-lit found, test rows not checked", file=sys.stderr)
+        # the full check is what CI runs: there, no test list is a failure, not a skip
+        if only is None:
+            errors.append("Tests/: lit listed no tests, so no test row was checked (pip install lit)")
         return
     scope = (lambda s: s) if only is None else (lambda s: s & only)
     for t in sorted(scope(tests - rows.keys())):
@@ -143,6 +155,41 @@ def check_tags(areas, rows, errors, only=None):
         for a in [primary, *sec]:
             if a not in ids:
                 errors.append(f"Tests/areas.tsv:{n}: unknown area `{a}` for {t}")
+
+
+def split_tags():
+    """(header, rows) of areas.tsv: the lines before the first row, then every row line."""
+    with open(TAGS) as f:
+        lines = [ln.rstrip("\n") for ln in f]
+    n = 0
+    while n < len(lines) and (lines[n].startswith("#") or lines[n] == TAGS_HEADER):
+        n += 1
+    return lines[:n], [ln for ln in lines[n:] if ln.strip()]
+
+
+def sorted_rows(rows):
+    return sorted(rows, key=lambda ln: ln.split("\t", 1)[0])
+
+
+def sort_tags():
+    header, rows = split_tags()
+    if header == [TAGS_HEADER] and rows == sorted_rows(rows):
+        return False
+    with open(TAGS, "w", newline="\n") as f:
+        f.write("\n".join([TAGS_HEADER] + sorted_rows(rows)) + "\n")
+    return True
+
+
+def check_sorted(errors):
+    header, rows = split_tags()
+    if header != [TAGS_HEADER]:
+        errors.append(f"Tests/areas.tsv: the first line must be the header row `{TAGS_HEADER.replace(chr(9), '<TAB>')}` "
+                      "and nothing else may come before the rows (python3 Scripts/check_test_areas.py --sort)")
+    for a, b in zip(rows, sorted_rows(rows)):
+        if a != b:
+            errors.append(f"Tests/areas.tsv: rows not sorted by path, from `{a.split(chr(9), 1)[0]}` on "
+                          "(python3 Scripts/check_test_areas.py --sort)")
+            return
 
 
 def check_table(areas, errors):
@@ -189,6 +236,9 @@ def check_codes(areas, errors):
 
 
 def main():
+    if "--sort" in sys.argv[1:]:
+        print("Tests/areas.tsv: sorted" if sort_tags() else "Tests/areas.tsv: already sorted")
+        return 0
     staged = "--staged" in sys.argv[1:]
     errors = []
     areas = load_table()
@@ -205,6 +255,8 @@ def main():
                     if ln.startswith("+") and not ln.startswith("+++") and not ln.startswith("+#")}
         if touched:
             check_tags(areas, load_tags(), errors, only=touched)
+        if "Tests/areas.tsv" in paths:
+            check_sorted(errors)
         check_sources(areas, source_files() if table_changed else source_files(added), errors)
         if table_changed or any(p.startswith(DIAG_DIR) for p in paths):
             check_codes(areas, errors)
@@ -213,6 +265,7 @@ def main():
     else:
         check_table(areas, errors)
         check_tags(areas, load_tags(), errors)
+        check_sorted(errors)
         check_sources(areas, source_files(), errors)
         check_codes(areas, errors)
     for e in errors:

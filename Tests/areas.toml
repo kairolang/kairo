@@ -35,6 +35,17 @@
 #   docs        pages of the language reference (the kairo-docs repository)
 #   spec        pages of Compiler/Spec
 #
+# Tests/areas.tsv gives each lit test its areas, one row per test after the
+# header row: the path (relative to Tests/), the primary area, and the
+# secondary areas (comma-separated, or -). A change in any listed area
+# selects the test (Scripts/test_scope.py); Scripts/check_test_areas.py keeps
+# every lit test covered and the rows sorted by path.
+#
+# no_tests lists the paths whose changes select no tests: documentation,
+# editor configuration, the issue forms and the label automation. In CI
+# (test_scope.py --strict) any other changed file that no area's `sources`
+# name selects the whole suite.
+#
 # Globs match tracked paths: "*" stays inside one path segment and "**",
 # written as a whole segment, spans any number of segments, including none.
 #
@@ -46,6 +57,21 @@
 # =========================================================================
 # Lexing and source files
 # =========================================================================
+
+
+no_tests = [
+  "*.md", "**/*.md", "**/*.mdx", "**/README", "**/README.txt",
+  "Docs/**", "Compiler/Spec/**", "Assets/**", "LICENSES/**",
+  "LICENSE", "NOTICE", "CONTRIBUTING", "SECURITY", "TRADEMARKS",
+  ".clang-format", ".clang-tidy", ".clangd", ".vscode/**", "compile_flags.txt",
+  ".github/ISSUE_TEMPLATE/**", ".github/labels.toml", ".github/labeler.yml",
+  ".github/workflows/ci-command.yml", ".github/workflows/label-issue.yml",
+  ".github/workflows/label-pr.yml", ".github/workflows/labels.yml",
+  ".github/workflows/release-to-main.yml", ".github/workflows/test-areas.yml",
+  ".github/workflows/welcome.yml",
+  "Scripts/ci/label_issue.py", "Scripts/ci/sync_labels.py",
+  "Scripts/check_test_areas.py", "Scripts/test_scope.py", "Scripts/git-hooks/**",
+]
 
 [[area]]
 id = "lex.tokens"
@@ -2098,7 +2124,7 @@ id = "build.infra"
 title = "Build and test infrastructure"
 summary = "The staged toolchain tree beside the compiler and the lit configuration, generated check blocks, parity runner and helpers the suite calls."
 pick_when = "Pick only when a test checks the staged tree's layout or the suite's own machinery (lit substitutions, generated checks, parity runner)."
-sources = ["Scripts/stage_tree.py", "Tests/lit.cfg.py", "Tests/gen_checks.py", "Tests/parity_check.py", "Tests/overlay_builtins.py", "Tests/crlf_copy.py"]
+sources = ["Scripts/stage_tree.py", "Tests/lit.cfg.py", "Tests/gen_checks.py", "Tests/parity_check.py", "Tests/overlay_builtins.py", "Tests/crlf_copy.py", "Tests/lit-tools/**"]
 tests = ["cli/stage_tree/**"]
 codes = []
 neighbours = ["drv.target"]

@@ -26,3 +26,5 @@ fn main() -> i32 { return 0 }
 // CANON-NOT: 2.28
 // CANON:     -isysroot {{[^ ]*}}/cache/sysroots/k1
 // CANON-NOT: 2.28
+// a POSIX-only host state (a removed cwd, or `ln -s`, which the Windows shell copies)
+// UNSUPPORTED: host-windows
