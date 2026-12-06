@@ -281,6 +281,15 @@ def _find_resource_dir():
              if os.path.isfile(os.path.join(c, "include", "stddef.h"))]
     return os.path.normpath(cands[-1]) if cands else ""
 
+def _kairo_has_flag(name):
+    """Whether the compiler under test lists --<name> in its help."""
+    try:
+        out = subprocess.run([kairo_bin, "--help"], capture_output=True,
+                             text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return ("--" + name) in out.stdout + out.stderr
+
 def _clang_roots(with_builtins=True, with_std=True):
     sysroot = lit_config.params.get("sysroot", "")
     # A sysroot that does not exist is not an error to kairo (no system
@@ -312,6 +321,14 @@ def _clang_roots(with_builtins=True, with_std=True):
         os.path.join(config.test_source_root, "..", "Lib", "std"))
     if with_std and os.path.isdir(stdlib):
         roots += " --std-dir=%s" % _sh(stdlib)
+    # The os library, the same again: the checkout's Lib/os, registered
+    # under the root name `kairo::os` and spelled `os`. Only for a compiler
+    # that has the flag: an older one named by KAIRO_BIN would refuse every
+    # command over it.
+    oslib = os.path.normpath(
+        os.path.join(config.test_source_root, "..", "Lib", "os"))
+    if os.path.isdir(oslib) and _kairo_has_flag("os-dir"):
+        roots += " --os-dir=%s" % _sh(oslib)
     return roots
 
 kairo_roots = _clang_roots()
@@ -379,7 +396,7 @@ _SYSROOT_NAMES = (
     "arm64e-apple-macosx", "x86_64-apple-macosx", "x86_64-unknown-freebsd",
     "aarch64-unknown-freebsd", "x86_64-unknown-netbsd",
     # The other Linux arches std::os::linux has a syscall primitive for: its
-    # per-arch proofs (Tests/std/os/linux) build where ksys can make the musl
+    # per-arch proofs (Tests/os/linux) build where ksys can make the musl
     # sysroot and run where qemu-user can (_QEMU_ARCH below).
     "aarch64_be-linux-musl", "armv6-linux-musl", "thumbv7-linux-musl",
     "riscv32-linux-musl", "powerpc-linux-musl", "powerpc64-linux-musl",

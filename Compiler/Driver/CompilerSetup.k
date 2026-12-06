@@ -43,11 +43,7 @@ import API::LinkABI::LinkABI
 import API::SysrootManifest::SysrootManifest
 import API::Text::LinkText
 import API::Toolchain::Toolchain
-import AST::LangItems::{
-    LowerTargets,
-    builtin_root_name,
-    std_root_name,
-}
+import AST::LangItems::LowerTargets
 import AST::Node::CanonicalNodes::BuiltinKind
 import Command::FlagTranslator::{
     ClangSpelling,
@@ -57,6 +53,7 @@ import Config::Diagnostic::{
     ErrorFormat,
     renders_through_basic,
 }
+import Config::LibraryRoots::library_roots
 import Config::ResourceLayout::ResourceLayout
 import Config::Target::{
     ObjectFormat,
@@ -950,12 +947,7 @@ extend CompilerInstance {
             base,
         )
 
-        inv->pp.builtins_dir = Path::absolute_if_exists(
-            inv->pp.builtins_dir.copy(),
-            base,
-        )
-
-        inv->pp.std_dir = Path::absolute_if_exists(inv->pp.std_dir.copy(), base)
+        CompilerInstance::_absolutize_all(&inv->pp.root_dirs, base)
 
         inv->target.sysroot = Path::absolute_if_exists(
             inv->target.sysroot.copy(),
@@ -1023,32 +1015,35 @@ extend CompilerInstance {
         return pick
     }
 
-    /// Fills --resource-dir, --builtins-dir and --std-dir that were not
+    /// Fills --resource-dir and each library's directory (--builtins-dir,
+    /// --std-dir and the other flags of Config/LibraryRoots.k) that were not
     /// given from the toolchain layout beside this binary, so a staged tree
     /// (Scripts/stage_tree.py) runs with no flags:
     ///
     ///   --resource-dir   <prefix>/lib/clang/<ver>
     ///   --builtins-dir   <prefix>/lib/builtin
     ///   --std-dir        <prefix>/lib/std
+    ///   a row's flag     <prefix>/lib/<row's subdir>
     ///
     /// A flag always wins. A GIVEN --resource-dir keeps its old meaning as
-    /// well: its builtin/ and std/ are used when they exist, before the
-    /// layout, so an install that put them there still works.
+    /// well: a library's directory under it is used when it exists, before
+    /// the layout, so an install that put them there still works.
     ///
     /// Next after a flag comes the library an input belongs to
-    /// (_input_library_dir): a file inside a source copy of builtin or std
+    /// (_input_library_dir): a file inside a source copy of a library
     /// (a checkout's Lib/std/io.k) is checked against THAT copy, not the
     /// toolchain's. Otherwise the toolchain's copy and the source copy would
-    /// both claim the one root name, which is R018E. The directory beside
-    /// that copy pinning the OTHER library (Lib/builtin beside Lib/std) is
-    /// taken too (_sibling_library_dir), so a checkout is used as a whole.
-    /// A flag for either library still wins for that library.
+    /// both claim the one root name, which is R018E. The directories beside
+    /// that copy pinning the OTHER libraries (Lib/builtin beside Lib/std)
+    /// are taken too (_sibling_library_dir), so a checkout is used as a
+    /// whole. A flag for a library still wins for that library.
     ///
     /// A root that is still missing is a P008W (queued; initialize()
-    /// reports it): without the builtin tree every lang item is unbound and
-    /// `string` does not resolve, which otherwise reads as a sema bug rather
-    /// than a missing directory. No std warning under --no-stdlib, and no
-    /// builtin one under --no-prelude; --freestanding implies both.
+    /// reports it) when its row names one: without the builtin tree every
+    /// lang item is unbound and `string` does not resolve, which otherwise
+    /// reads as a sema bug rather than a missing directory. No warning for
+    /// a library the flags took out of the build (searches_root): std under
+    /// --no-stdlib, builtin under --no-prelude; --freestanding implies both.
     priv fn _discover_roots(self) {
         var *inv   = self.invocation()
         var prefix = CompilerInstance::_toolchain_prefix()
@@ -1075,87 +1070,69 @@ extend CompilerInstance {
         // (lib/rt: stdlib.h) into a bare-metal build; --builtins-dir still
         // adds the builtin root on purpose (never the runtime under
         // --freestanding: _runtime_sources).
-        // Each library an input lies in, found before either root is
-        // filled so the sibling rule below sees both.
-        var input_builtin = ""
-        var input_std     = ""
-        if inv->pp.builtins_dir.is_empty() && !inv->pp.no_prelude {
-            input_builtin = self._input_library_dir(builtin_root_name())
-        }
+        var *rows = library_roots()
+        var n     = rows->size()
 
-        if inv->pp.std_dir.is_empty() && !inv->pp.no_stdlib {
-            input_std = self._input_library_dir(std_root_name())
-        }
-
-        // A source copy of one library brings the directory beside it that
-        // pins the other, so a checkout's Lib/std is checked against that
-        // checkout's Lib/builtin and not against a toolchain copy.
-        if input_builtin.is_empty() && !input_std.is_empty() {
-            input_builtin = self._sibling_library_dir(
-                input_std,
-                builtin_root_name(),
+        // wanted[row]: no flag named it and the build takes it.
+        var wanted: [bool]
+        for var row: usize = 0; row < n; ++row {
+            wanted.push(
+                inv->pp.root_dir(row).is_empty() && inv->pp.searches_root(row),
             )
         }
 
-        if input_std.is_empty() && !input_builtin.is_empty() {
-            input_std = self._sibling_library_dir(
-                input_builtin,
-                std_root_name(),
+        // Each library an input lies in, found before any root is filled so
+        // the sibling rule below sees them all.
+        var by_input: [string]
+        for var row: usize = 0; row < n; ++row {
+            by_input.push(
+                if (wanted[row]) => (self._input_library_dir((*rows)[row].name)) else => (""),
             )
         }
 
-        if inv->pp.builtins_dir.is_empty() && !inv->pp.no_prelude {
-            inv->pp.builtins_dir = input_builtin.copy()
-        }
+        for var row: usize = 0; row < n; ++row {
+            if !wanted[row] {
+                continue
+            }
 
-        if inv->pp.builtins_dir.is_empty() && !inv->pp.no_prelude {
+            // A source copy of one library brings the directories beside it
+            // that pin the others, so a checkout's Lib/std is checked
+            // against that checkout's Lib/builtin and not against a
+            // toolchain copy. The first library an input lies in decides.
+            var found = by_input[row].copy()
+            for var other: usize = 0; other < n && found.is_empty(); ++other {
+                if !by_input[other].is_empty() {
+                    found = self._sibling_library_dir(
+                        by_input[other],
+                        (*rows)[row].name,
+                    )
+
+                    break
+                }
+            }
+
+            if !found.is_empty() {
+                inv->pp.set_root_dir(row, found)
+                continue
+            }
+
             var legacy = ""
             if rd_given {
                 legacy = LinkText::join(
                     inv->target.resource_dir.copy(),
-                    ResourceLayout::builtin_subdir(),
+                    (*rows)[row].subdir.copy(),
                 )
             }
 
-            var dir = LinkText::join(
-                lib.copy(),
-                ResourceLayout::builtin_subdir(),
-            )
-
+            var dir = LinkText::join(lib.copy(), (*rows)[row].subdir.copy())
             if !legacy.is_empty() && LinkFS::is_dir(legacy) {
-                inv->pp.builtins_dir = legacy.copy()
+                inv->pp.set_root_dir(row, legacy)
             } else if LinkFS::is_dir(dir) {
-                inv->pp.builtins_dir = dir.copy()
-            } else {
+                inv->pp.set_root_dir(row, dir)
+            } else if !(*rows)[row].missing.is_empty() {
                 self._queue_root_warning(
-                    f"builtin module tree not found: searched {dir}",
-                    "pass --builtins-dir=<dir> naming the directory that holds builtin's module.k; without it the prelude does not load and lang items such as `string` stay unbound",
-                )
-            }
-        }
-
-        if inv->pp.std_dir.is_empty() && !inv->pp.no_stdlib {
-            inv->pp.std_dir = input_std.copy()
-        }
-
-        if inv->pp.std_dir.is_empty() && !inv->pp.no_stdlib {
-            var legacy = ""
-            if rd_given {
-                legacy = LinkText::join(
-                    inv->target.resource_dir.copy(),
-                    ResourceLayout::std_subdir(),
-                )
-            }
-
-            var dir = LinkText::join(lib.copy(), ResourceLayout::std_subdir())
-            if !legacy.is_empty() && LinkFS::is_dir(legacy) {
-                inv->pp.std_dir = legacy.copy()
-            } else if LinkFS::is_dir(dir) {
-                inv->pp.std_dir = dir.copy()
-            } else {
-                self._queue_root_warning(
-                    f"standard library not found: searched {dir}",
-                    "pass --std-dir=<dir> naming the standard library tree, or --no-stdlib to build without it",
+                    f"{(*rows)[row].missing} not found: searched {dir}",
+                    (*rows)[row].missing_hint.copy(),
                 )
             }
         }
@@ -1844,13 +1821,10 @@ extend CompilerInstance {
         // that is one) left the lang items unbound and ICEd in
         // NullTestLowering; resolved, a debug run with no flags sees exactly
         // the roots lit passes.
-        var *ppo = &self.invocation()->pp
-        if !ppo->builtins_dir.is_empty() {
-            ppo->builtins_dir = LinkFS::real(ppo->builtins_dir.copy())
-        }
-
-        if !ppo->std_dir.is_empty() {
-            ppo->std_dir = LinkFS::real(ppo->std_dir.copy())
+        for *dir in self.invocation()->pp.root_dirs {
+            if !dir->is_empty() {
+                *dir = LinkFS::real(dir->copy())
+            }
         }
 
         // The host system: which mode, its dirs, --pkg-config. After the

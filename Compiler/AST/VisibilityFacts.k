@@ -81,8 +81,9 @@ pub fn module_dir_of_path(const file: string) -> string {
     )
 }
 
-/// `tu` is builtin or std: the library roots the compiler registers, whose
-/// unmarked declarations keep the old rule until they are marked.
+/// `tu` is in one of the toolchain's libraries (builtin, std and the other
+/// rows of Config/LibraryRoots.k), whose unmarked declarations keep the old
+/// rule until they are marked.
 priv fn _is_lib_tu(tu: *TranslationUnit?) -> bool {
     if tu == &null || tu->ctx == &null {
         return false
@@ -103,10 +104,10 @@ priv fn _is_lib_tu(tu: *TranslationUnit?) -> bool {
     // by path as well: the PP asks (macro defaults) before the driver marks
     // the builtin fids, and both answers must agree
     var file = tu->ctx->sm->get_filename(tu->fid)
-    return ResourceLayout::is_builtin_file(ci, file) || ResourceLayout::is_std_file(ci, file)
+    return ResourceLayout::is_library_file(ci, file)
 }
 
-/// `tu` is builtin or std (the library compiles in one fixed mode
+/// `tu` is in one of the toolchain's libraries (a library compiles in one fixed mode
 /// whatever the user passes). The stamp when the driver wrote it
 /// (FrontendAction::_sema, before any Sema pass); recomputed, never
 /// written, for a TU nothing stamped (tooling that drives Sema itself).

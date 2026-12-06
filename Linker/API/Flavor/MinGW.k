@@ -535,7 +535,7 @@ pub class MinGWArgs {
     ///   -lmingw32 -lmoldname -lmingwex -lmsvcrt
     ///   -ladvapi32 -lshell32 -luser32 -lkernel32
     ///   -lws2_32 -lsynchronization -lbcrypt -lntdll
-    /// The last four are what std::os::windows calls beyond kernel32
+    /// The last four are what os::windows calls beyond kernel32
     /// (Winsock, WaitOnAddress, BCryptGenRandom, the Rtl calls). MinGW ignores
     /// the `#pragma comment(lib)` that links them on the Windows SDK, and an
     /// import library nothing references adds nothing to the image.

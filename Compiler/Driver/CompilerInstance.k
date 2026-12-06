@@ -158,15 +158,11 @@ import API::EnvNames::{
 import API::FS::LinkFS
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import AST::DeclFacts::PackSetOrder
-import AST::LangItems::{
-    builtin_root_name,
-    std_root_name,
-    std_root_spelling,
-}
 import Command::Command::Command
 import Command::FlagRegistry::register_kairo_flags
 import Config::Diagnostic::renders_through_basic
 import Config::Invocation::CompilerInvocation
+import Config::LibraryRoots::library_roots
 import Config::ResourceLayout::ResourceLayout
 import Config::Target::TargetOptions
 import Diagnostic::BasicConsumer::BasicDiagConsumer
@@ -693,23 +689,13 @@ pub class CompilerInstance {
         return &self._inv
     }
 
-    /// the builtin root the import resolver registers: --builtins-dir
-    /// as given, else <resource-dir>/builtin (ResourceLayout) made
-    /// absolute; "" with neither.
-    prot fn _builtin_root(self) -> string {
-        var root = ResourceLayout::builtin_root_of(&self._inv)
-        if root.is_empty() || !self.invocation()->pp.builtins_dir.is_empty() {
-            return root
-        }
-
-        return Path(root).full_path()
-    }
-
-    /// the std root, as _builtin_root: --std-dir as given, else
-    /// <resource-dir>/std made absolute; "" with neither.
-    priv fn _std_root(self) -> string {
-        var root = ResourceLayout::std_root_of(&self._inv)
-        if root.is_empty() || !self.invocation()->pp.std_dir.is_empty() {
+    /// The root the import resolver registers for row `row` of
+    /// library_roots(): the directory its flag or root discovery gave, as
+    /// given, else <resource-dir>/<subdir> (ResourceLayout) made absolute;
+    /// "" with neither.
+    prot fn _library_root(self, row: usize) -> string {
+        var root = ResourceLayout::root_of(&self._inv, row)
+        if root.is_empty() || !self.invocation()->pp.root_dir(row).is_empty() {
             return root
         }
 
@@ -1111,37 +1097,40 @@ pub class CompilerInstance {
                 self._add_root(&rb, (*dir))
             }
 
-            // The builtin root, registered under the NAME `builtin` so every
-            // module beneath it carries that leading segment, since the lang-item
-            // fill addresses decls by qualified path, and an unnamed root would
-            // give them the directory's basename instead.
+            // The toolchain's libraries, one named root per row of
+            // library_roots(), in row order.
             //
-            // --builtins-dir wins; otherwise <resource-dir>/builtin. With
-            // neither there is no builtin root at all, the prelude resolves to
-            // nothing, and the lang items stay unbound, and that is diagnosed at
-            // USE by whichever pass needs one, never here.
-            var broot = self._builtin_root()
-            if !broot.is_empty() {
-                rb.add_include(Path(broot), builtin_root_name())
-            }
-
-            // The std root, NAMED `kairo::std` and SPELLED `std`. The name is
-            // its identity: `Lib/std/io.k` is `kairo::std::io` and emits into
+            // builtin is registered under the NAME `builtin` so every module
+            // beneath it carries that leading segment, since the lang-item
+            // fill addresses decls by qualified path, and an unnamed root
+            // would give them the directory's basename instead. With no
+            // builtin root at all the prelude resolves to nothing and the
+            // lang items stay unbound, and that is diagnosed at USE by
+            // whichever pass needs one, never here.
+            //
+            // std is NAMED `kairo::std` and SPELLED `std`. The name is its
+            // identity: `Lib/std/io.k` is `kairo::std::io` and emits into
             // `::kairo::std`, which can never collide with C++'s own `std`
             // (that one is reached through `cxx::std`). The spelling is what
-            // source writes, as in `import std::io`, and nothing reaches std
-            // without writing it: there is no prelude for std, only builtin.
+            // source writes, as in `import std::io`. Every later row is
+            // named and spelled the same way (`kairo::os`, `os`), and
+            // nothing reaches one without writing it: there is no prelude
+            // but builtin.
             //
-            // --std-dir wins; otherwise <resource-dir>/std. --no-stdlib skips
-            // the root entirely, and `import std::...` is then an ordinary
-            // unresolved import.
-            if !self.invocation()->pp.no_stdlib {
-                var sroot = self._std_root()
-                if !sroot.is_empty() {
+            // A row's flag wins; otherwise <resource-dir>/<subdir>. A row
+            // the flags took out (--no-stdlib and std) gets no root, and an
+            // import of it is then an ordinary unresolved import.
+            for var row: usize = 0; row < library_roots()->size(); ++row {
+                if !self.invocation()->pp.registers_root(row) {
+                    continue
+                }
+
+                var dir = self._library_root(row)
+                if !dir.is_empty() {
                     rb.add_include(
-                        Path(sroot),
-                        std_root_name(),
-                        std_root_spelling(),
+                        Path(dir),
+                        (*library_roots())[row].name,
+                        (*library_roots())[row].spelling,
                     )
                 }
             }

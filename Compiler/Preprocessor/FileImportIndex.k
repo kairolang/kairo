@@ -33,6 +33,10 @@ import AST::VisibilityFacts::{
     module_dir_of_path,
     not_visible_reason,
 }
+import Config::LibraryRoots::{
+    LibraryRootGate,
+    library_roots,
+}
 import Diagnostic::Code::DiagCode
 import Diagnostic::Engine::DiagEngine
 import Diagnostic::NoteText::named_declared_here
@@ -686,6 +690,23 @@ pub class FileImportIndex {
         // reports it once the header closure is indexed
         if segs.size() > 0 && import_names_cxx_overlay(id, segs[0]) {
             return
+        }
+
+        // A toolchain library (std, os, ...) the build has no directory for:
+        // name it and its flag instead of the bare path.
+        if id->import_kind == ImportKind::Native && segs.size() > 0 {
+            for *row in *library_roots() {
+                if row->gate == LibraryRootGate::Always
+                    && row->spelling == segs[0]
+                    && !self._res->has_root_spelled(row->spelling) {
+                    self._diag->report(
+                        DiagCode(DiagID::R001E),
+                        id->range.start,
+                        f"the '{row->spelling}' library is not available: no '{row->subdir}' directory was found for it; pass --{row->flag}=<dir>",
+                    ).first(id->range)->emit()
+                    return
+                }
+            }
         }
 
         var shown = join_import_segments(segs)

@@ -154,6 +154,7 @@ import Codegen::Sink::TextSink::TextSink
 import Codegen::Sink::TokenStreamPrinter::PrintedStreams
 import Codegen::Spell::Spell::Speller
 import Command::FlagTranslator::FlagTranslator
+import Config::LibraryRoots::library_roots
 import Config::ResourceLayout::ResourceLayout
 import Diagnostic::Code::DiagCode
 import Diagnostic::FileDiagnostics::FileDiagConsumer
@@ -3412,8 +3413,9 @@ pub class FrontendAction {
     }
 
     /// --print-ir prints TU `fid`: FrontendOptions::prints_ir_of on its
-    /// print name, builtin/<path> or std/<path> under the library roots,
-    /// else relative to the working directory, else absolute.
+    /// print name, <library's directory>/<path> under a library root
+    /// (builtin/<path>, std/<path>), else relative to the working
+    /// directory, else absolute.
     priv fn _prints_ir_of(self, fid: u32) -> bool {
         var *fe = &self._ci->invocation()->frontend
         if fe->print_ir_include.size() == 0 && fe->print_ir_exclude.size() == 0 {
@@ -3423,15 +3425,15 @@ pub class FrontendAction {
         var file = Path(self._ci->sm()->get_filename(fid))
         var abs  = file.full_path()
         var name = ""
-        var b    = ResourceLayout::builtin_root_of(self._ci->invocation())
-        var st   = ResourceLayout::std_root_of(self._ci->invocation())
-        var rb   = if (b.is_empty()) => ("") else => file.relative_to(Path(b))
-        var rs   = if (st.is_empty()) => ("") else => file.relative_to(Path(st))
-        if !rb.is_empty() {
-            name = "builtin/" + rb
-        } else if !rs.is_empty() {
-            name = "std/" + rs
-        } else {
+        for var row: usize = 0; row < library_roots()->size() && name.is_empty(); ++row {
+            var root = ResourceLayout::root_of(self._ci->invocation(), row)
+            var rel = if (root.is_empty()) => ("") else => file.relative_to(Path(root))
+            if !rel.is_empty() {
+                name = (*library_roots())[row].subdir.copy() + "/" + rel
+            }
+        }
+
+        if name.is_empty() {
             name = file.relative_to(Path::cwd())
             if name.is_empty() {
                 name = abs.copy()

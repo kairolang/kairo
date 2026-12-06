@@ -465,7 +465,7 @@ extend EmitIR {
         s->spell(at, "))")
     }
 
-    /// `at` lies in a file under the builtins or std root.
+    /// `at` lies in a file under one of the toolchain's library roots.
     priv fn _in_lib_root(self, at: SourceRange) -> bool {
         var *ctx = self._cg->ctx
         if ctx->sm == &null || ctx->ci == &null || !at.start.is_valid() {
@@ -474,13 +474,13 @@ extend EmitIR {
 
         var full: FullSourceLocation = ctx->sm->get_line_col(at.start)
         var path                     = full.path.full_path()
-        var b                        = ctx->ci->pp.builtins_dir.copy()
-        var d                        = ctx->ci->pp.std_dir.copy()
-        if !b.is_empty() && path.starts_with(b) {
-            return true
+        for *dir in ctx->ci->pp.root_dirs {
+            if !dir->is_empty() && path.starts_with(*dir) {
+                return true
+            }
         }
 
-        return !d.is_empty() && path.starts_with(d)
+        return false
     }
 
     /// -Wshift-count-unproven (SHIFT spec §5): a shift whose count is not

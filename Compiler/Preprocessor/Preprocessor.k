@@ -37,6 +37,7 @@ import AST::LangItems::{
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Declarations::MacroDecl
 import Config::Invocation::CompilerInvocation
+import Config::LibraryRoots::BUILTIN_ROOT
 import Config::Preprocessor::PreprocessorOptions
 import Diagnostic::Engine::DiagEngine
 import Diagnostic::Registry::DiagID
@@ -804,8 +805,8 @@ pub class PreProcessor {
         // a slice's `to_vec()` returns the vector whose file imports the
         // slice. Told by directory, since a builtin file compiled as the
         // entry has no prelude to be the closure of.
-        if !self._opts.builtins_dir.is_empty() {
-            var root = Path::real_path_of(self._opts.builtins_dir.copy())
+        if !self._opts.root_dir(BUILTIN_ROOT).is_empty() {
+            var root = Path::real_path_of(self._opts.root_dir(BUILTIN_ROOT))
             if !root.ends_with("/") {
                 root += "/"
             }

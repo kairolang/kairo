@@ -23,6 +23,10 @@ import Command::FlagRegistry::{
     DEFAULT_MAX_TOKEN_COUNT,
 }
 import Command::ParsedArgs::ParsedArgs
+import Config::LibraryRoots::{
+    LibraryRootGate,
+    library_roots,
+}
 import Support::Ascii::copy_strings
 
 /// Configuration passed directly into PreProcessor and MacroExpander.
@@ -66,12 +70,18 @@ pub class PreprocessorOptions {
 
     pub var prelude_path: string = ""    ///< --prelude
     pub var no_prelude:   bool   = false ///< --no-prelude / --freestanding
-    /// --builtins-dir: where the builtin module tree lives. Empty means
-    /// `<resource-dir>/builtin`; with neither, there is no builtin root and the
-    /// lang items stay unbound. Read by the DRIVER (it registers the search
-    /// root); the PP never needs it, because the prelude resolves by module
-    /// NAME through that root rather than by path.
-    pub var builtins_dir: string = "" ///< --builtins-dir
+    /// Where each of the toolchain's libraries lives: one directory per row
+    /// of library_roots(), in row order, from the row's flag (--builtins-dir,
+    /// --std-dir, ...) or from root discovery. A value no flags were read
+    /// into has fewer entries than the table: read through root_dir, write
+    /// through set_root_dir. An empty entry means `<resource-dir>/<row's subdir>`;
+    /// with neither the library has no root, and for builtin the lang items
+    /// stay unbound. Read by the DRIVER (it registers the search roots); the
+    /// PP never needs it, because the prelude resolves by module NAME through
+    /// the builtin root rather than by path. The std root is NAMED
+    /// `kairo::std` (identity, namespace) and SPELLED `std` (what source
+    /// imports). Nothing but builtin is pulled in implicitly.
+    pub var root_dirs: [string]
     /// --no-builtins: suppress the implicit `import builtin::*` injection.
     /// Distinct from --no-prelude, which also stops the builtin root being
     /// FOLDED into the import graph: the builtin TU's own tests need the root
@@ -79,12 +89,6 @@ pub class PreprocessorOptions {
     /// and a Tests/ case asserting the unbound-lang-item diagnostic needs the
     /// same shape.
     pub var no_builtins: bool = false ///< --no-builtins
-    /// --std-dir: where the Kairo standard library tree lives. Empty means
-    /// `<resource-dir>/std`; with neither there is no std root and
-    /// `import std::...` is an ordinary unresolved import. Read by the DRIVER,
-    /// which registers the root NAMED `kairo::std` (identity, namespace) and
-    /// SPELLED `std` (what source imports). Nothing pulls std in implicitly.
-    pub var std_dir: string = "" ///< --std-dir
     /// --no-stdlib: no std root. Distinct from --no-builtins: builtin
     /// DECLARES the lang items sema needs, std only extends them, so a
     /// freestanding TU can drop std and keep builtin.
@@ -104,6 +108,38 @@ pub class PreprocessorOptions {
     // diagnostics can point at the invocation site as well as the definition)
     // is unconditional, not a toggle: PPWalker::_wrap_origin always runs.
 
+    /// The directory of row `row` of library_roots(), or "".
+    pub fn root_dir(const self, row: usize) -> string {
+        if row >= self.root_dirs.size() {
+            return ""
+        }
+
+        return self.root_dirs[row].copy()
+    }
+
+    pub fn set_root_dir(self, row: usize, const dir: string) {
+        while self.root_dirs.size() <= row {
+            self.root_dirs.push("")
+        }
+
+        self.root_dirs[row] = dir.copy()
+    }
+
+    /// Root discovery looks for a copy of row `row` when no flag names one.
+    pub fn searches_root(const self, row: usize) -> bool {
+        var gate = (*library_roots())[row].gate
+        if gate == LibraryRootGate::Prelude {
+            return !self.no_prelude
+        }
+
+        return self.registers_root(row)
+    }
+
+    /// Row `row` gets a root when a directory is known for it.
+    pub fn registers_root(const self, row: usize) -> bool {
+        return !(self.no_stdlib && (*library_roots())[row].gate == LibraryRootGate::Stdlib)
+    }
+
     /// A copy of every field; the strings and string vectors are not
     /// copyable by assignment.
     pub fn copy(const self) -> PreprocessorOptions {
@@ -121,9 +157,8 @@ pub class PreprocessorOptions {
         o.trace_depth          = self.trace_depth
         o.prelude_path         = self.prelude_path.copy()
         o.no_prelude           = self.no_prelude
-        o.builtins_dir         = self.builtins_dir.copy()
+        o.root_dirs            = copy_strings(self.root_dirs)
         o.no_builtins          = self.no_builtins
-        o.std_dir              = self.std_dir.copy()
         o.no_stdlib            = self.no_stdlib
         o.macro_debug_filter   = self.macro_debug_filter.copy()
         o.macro_debug          = self.macro_debug
@@ -146,10 +181,11 @@ pub class PreprocessorOptions {
         o.macro_debug_filter = args.get_string("macro-debug-filter")
         o.prelude_path       = args.get_string("prelude")
         o.no_prelude = args.get_bool("no-prelude") || args.get_bool("freestanding")
-        o.builtins_dir = args.get_string("builtins-dir")
-        o.no_builtins  = args.get_bool("no-builtins")
-        o.std_dir      = args.get_string("std-dir")
+        o.no_builtins = args.get_bool("no-builtins")
         o.no_stdlib = args.get_bool("no-stdlib") || args.get_bool("freestanding")
+        for var i: usize = 0; i < library_roots()->size(); ++i {
+            o.set_root_dir(i, args.get_string((*library_roots())[i].flag))
+        }
 
         for *s in *args.get_list("define") {
             o.defines.push(s->copy())

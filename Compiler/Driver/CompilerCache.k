@@ -30,6 +30,7 @@ import Command::FlagTranslator::{
     ClangSpelling,
     FlagTranslator,
 }
+import Config::LibraryRoots::library_roots
 import Config::ResourceLayout::ResourceLayout
 import Diagnostic::Registry::DiagID
 import Driver::CompilerInstance::CompilerInstance
@@ -408,7 +409,10 @@ extend CompilerInstance {
             key += "\nnonnull-safe-pointers"
         }
 
-        key += "\n" + self.invocation()->pp.builtins_dir + "\n" + self.invocation()->pp.std_dir
+        for var row: usize = 0; row < library_roots()->size(); ++row {
+            key += "\n" + self.invocation()->pp.root_dir(row)
+        }
+
         // The one macro that does reach the library: the builtin's Global is
         // System inlined, or the kairo_global_* symbols (_settle_global_allocator).
         if self.invocation()->pp.global_allocator_set {

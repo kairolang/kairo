@@ -557,6 +557,17 @@ pub class ImportResolver {
         return root
     }
 
+    /// A root registered under `spelling` (what an import writes first).
+    pub fn has_root_spelled(self, const spelling: string) -> bool {
+        for r in self._roots {
+            if r->spelling.size() > 0 && r->spelling[0] == spelling {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// The R018E half of _add_root, also run when an explicit registration
     /// renames an existing root in place. `skip` is that root itself.
     priv fn _check_root_name(self,

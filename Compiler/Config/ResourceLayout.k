@@ -4,10 +4,10 @@
 ///   subdirectories of <prefix>, of <prefix>/lib and of a resource
 ///   directory), and the one answer to "is this file in std?".
 ///
-///   The layout words name directories, not modules: `builtin/` and `std/`
-///   share their spelling with the module roots (AST/LangItems.k
-///   builtin_root_name, std_root_spelling) by design, and are kept apart so
-///   a rename of either is one edit. Linker/API/Toolchain.k derives the
+///   The layout words name directories, not modules. A library's directory
+///   (`builtin/`, `std/`) shares its spelling with its module root by
+///   design; the two are separate columns of Config/LibraryRoots.k, so a
+///   rename of either is one edit. Linker/API/Toolchain.k derives the
 ///   prefix on its own (the Linker does not import Config).
 ///
 ///   The std test was copied into five passes (VisibilityFacts, SemaDump,
@@ -27,6 +27,11 @@
 /// ------------------------------------------------------------------------ ///
 
 import Config::Invocation::CompilerInvocation
+import Config::LibraryRoots::{
+    BUILTIN_ROOT,
+    STD_ROOT,
+    library_roots,
+}
 import Support::FileIO::Path::Path
 
 pub class ResourceLayout {
@@ -53,14 +58,9 @@ pub class ResourceLayout {
     }
 
     /// # <prefix>/lib/... or <resource-dir>/...
-
-    pub static fn builtin_subdir() -> string {
-        return "builtin"
-    }
-
-    pub static fn std_subdir() -> string {
-        return "std"
-    }
+    ///
+    /// The libraries' own directories are the `subdir` column of
+    /// library_roots().
 
     /// # <runtime root>/... (the builtin root's parent: Lib/ in the tree)
 
@@ -87,36 +87,19 @@ pub class ResourceLayout {
         return "KAIRO_RT_LIBC_HEAP"
     }
 
-    /// # builtin
+    /// # the libraries
 
-    /// the builtin root the import resolver loads the prelude from:
-    /// --builtins-dir, else <resource-dir>/builtin; "" with neither.
+    /// The directory of row `row` of library_roots(): the one its flag or
+    /// root discovery gave, else <resource-dir>/<subdir>; "" with neither.
     /// As spelled: the caller makes it absolute if it needs to.
-    pub static fn builtin_root_of(ci: *CompilerInvocation) -> string {
+    pub static fn root_of(ci: *CompilerInvocation, row: usize) -> string {
         if ci == &null {
             return ""
         }
 
-        var root = ci->pp.builtins_dir.copy()
+        var root = ci->pp.root_dir(row)
         if root.is_empty() && !ci->target.resource_dir.is_empty() {
-            root = ci->target.resource_dir.copy() + "/" + ResourceLayout::builtin_subdir()
-        }
-
-        return root
-    }
-
-    /// # std
-
-    /// the std root the library tests compare against: --std-dir,
-    /// else <resource-dir>/std; "" with neither.
-    pub static fn std_root_of(ci: *CompilerInvocation) -> string {
-        if ci == &null {
-            return ""
-        }
-
-        var root = ci->pp.std_dir.copy()
-        if root.is_empty() && !ci->target.resource_dir.is_empty() {
-            root = ci->target.resource_dir.copy() + "/" + ResourceLayout::std_subdir()
+            root = ci->target.resource_dir.copy() + "/" + (*library_roots())[row].subdir
         }
 
         return root
@@ -146,20 +129,35 @@ pub class ResourceLayout {
         return Path::real_path_of(file.copy()).starts_with(real_root)
     }
 
-    /// `file` is in std (under std_root_of).
+    /// `file` is in std: the library whose lang items a std TU binds.
     pub static fn is_std_file(ci: *CompilerInvocation, const file: string) -> bool {
         return ResourceLayout::_is_under_root(
-            ResourceLayout::std_root_of(ci),
+            ResourceLayout::root_of(ci, STD_ROOT),
             file,
         )
     }
 
-    /// `file` is in builtin (under builtin_root_of). Answers before the
-    /// driver marks the builtin fids, which happens after preprocessing.
+    /// `file` is in builtin. Answers before the driver marks the builtin
+    /// fids, which happens after preprocessing.
     pub static fn is_builtin_file(ci: *CompilerInvocation, const file: string) -> bool {
         return ResourceLayout::_is_under_root(
-            ResourceLayout::builtin_root_of(ci),
+            ResourceLayout::root_of(ci, BUILTIN_ROOT),
             file,
         )
+    }
+
+    /// `file` is in one of the toolchain's libraries: code the user cannot
+    /// edit, whichever row holds it.
+    pub static fn is_library_file(ci: *CompilerInvocation, const file: string) -> bool {
+        for var row: usize = 0; row < library_roots()->size(); ++row {
+            if ResourceLayout::_is_under_root(
+                ResourceLayout::root_of(ci, row),
+                file,
+            ) {
+                return true
+            }
+        }
+
+        return false
     }
 }

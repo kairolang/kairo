@@ -9,6 +9,7 @@
 #   <tree>/lib/   clang/<ver>   the clang resource dir (builtin headers)
 #                 builtin       Lib/builtin, the builtin module tree
 #                 std           Lib/std, the standard library tree
+#                 os            Lib/os, the os library tree (when present)
 #                 rt            Lib/rt, the runtime sources
 #   <tree>/share/kairo/templates/ Extras/Templates, the projects `kairo --init`
 #                 copies (Driver/CompilerInit.k finds them beside bin/)
@@ -153,6 +154,9 @@ OPTIONAL_LINKS = {"llvm-ar": ["llvm-ranlib", "llvm-lib", "llvm-dlltool"],
                   "llvm-symbolizer": ["llvm-addr2line"]}
 
 LIB_TREES = ["builtin", "std", "rt"]
+# Library roots the compiler looks for in lib/ and does not require: staged
+# when the checkout has them.
+LIB_TREES_IF_PRESENT = ["os"]
 
 
 # ---------------------------------------------------------------------------
@@ -374,11 +378,15 @@ def stage_tree(tree: Path, link_lib: bool) -> None:
     n = mirror(rd, clang_lib / rd.name, link=link_llvm(tree))
     log(f"{tree.name}: lib/clang/{rd.name} ({n} updated)")
 
-    for name in LIB_TREES:
+    for name in LIB_TREES + LIB_TREES_IF_PRESENT:
         src = LIB_SRC / name
-        if not src.is_dir():
-            die(f"{src} is missing")
         dst = lib / name
+        if not src.is_dir():
+            if name in LIB_TREES:
+                die(f"{src} is missing")
+            if dst.is_symlink() or dst.exists():
+                remove(dst)  # staged from a checkout that had it
+            continue
         if link_lib:
             rel = os.path.relpath(src, lib)
             if not dst.is_symlink() and dst.exists():

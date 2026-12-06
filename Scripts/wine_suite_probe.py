@@ -65,6 +65,8 @@ def kairo_flags(kairo):
         flags.append("--resource-dir=" + res[0])
     flags += ["--builtins-dir=" + os.path.join(lib, "builtin"),
               "--std-dir=" + os.path.join(lib, "std")]
+    if os.path.isdir(os.path.join(lib, "os")):
+        flags.append("--os-dir=" + os.path.join(lib, "os"))
     return flags
 
 

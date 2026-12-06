@@ -5072,7 +5072,9 @@ def library_files(exe, base):
     root = os.path.join(base, "libcopy")
     # rt/ too: builtin's ffi imports name its headers beside the builtin
     # root. Links are kept as links (a submodule there can be one).
-    for lib in ("builtin", "std", "rt"):
+    for lib in ("builtin", "std", "os", "rt"):
+        if lib == "os" and not os.path.isdir(os.path.join(ROOT, "Lib", lib)):
+            continue
         shutil.copytree(os.path.join(ROOT, "Lib", lib), os.path.join(root, "Lib", lib), symlinks=True)
     c = Client(exe, root)
     c.start()

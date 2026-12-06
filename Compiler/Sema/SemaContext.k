@@ -1006,7 +1006,8 @@ pub class SemaContext {
 
     /// ## The library's fixed mode
 
-    /// This TU is builtin or std. The one test every pass asks: a library
+    /// This TU is in one of the toolchain's libraries (builtin, std, ...).
+    /// The one test every pass asks: a library
     /// the user cannot edit is neither linted nor compiled in the user's
     /// dialect (VisibilityFacts::is_library_tu). No TU (a hand-built
     /// context) falls back to the builtin root by fid.

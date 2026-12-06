@@ -99,7 +99,7 @@ import Codegen::Sink::TokenStreamPrinter::{
     PrintedStreams,
     TokenStreamPrinter,
 }
-import Config::ResourceLayout::ResourceLayout
+import Config::LibraryRoots::library_roots
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::ClangDiagAdapter::ClangDiagAdapter
 import Interop::Clang::ClangBackend::{
@@ -923,18 +923,15 @@ pub class CodegenJob {
             // The library's own files are never the anchor: its root as the
             // resource layout places it, and the directories passed in its
             // place.
-            if !ci->target.resource_dir.is_empty() {
-                a->lib_roots.push(
-                    ci->target.resource_dir.copy() + "/" + ResourceLayout::builtin_subdir(),
-                )
+            for var row: usize = 0; row < library_roots()->size(); ++row {
+                if !ci->target.resource_dir.is_empty() {
+                    a->lib_roots.push(
+                        ci->target.resource_dir.copy() + "/" + (*library_roots())[row].subdir,
+                    )
+                }
 
-                a->lib_roots.push(
-                    ci->target.resource_dir.copy() + "/" + ResourceLayout::std_subdir(),
-                )
+                a->lib_roots.push(ci->pp.root_dir(row))
             }
-
-            a->lib_roots.push(ci->pp.builtins_dir.copy())
-            a->lib_roots.push(ResourceLayout::std_root_of(ci))
         }
 
         var cg = CodegenBackend(

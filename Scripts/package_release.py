@@ -84,6 +84,7 @@ SHIP_BIN = {
     "llvm-ar": ["llvm-ranlib", "llvm-lib"],
 }
 SHIP_LIB = ["builtin", "std", "rt", "debugger"]  # plus clang/<ver>
+SHIP_LIB_IF_STAGED = ["os"]  # as stage_tree.py's LIB_TREES_IF_PRESENT
 # bin/: scripts, shipped as the staged tree has them (stage_tree.py writes them), never stripped.
 SHIP_BIN_SCRIPTS = ["kairo-lldb", "kairo-gdb"]
 # Families that are never redistributable, whatever a root's own toml says.
@@ -227,9 +228,11 @@ def stage_lib(triple: str, dst: Path) -> None:
         die(f"{clang}: expected exactly one resource dir with builtin headers, found {[p.name for p in vers]}")
     (dst / "lib" / "clang").mkdir()
     copy_resolved(vers[0], dst / "lib" / "clang" / vers[0].name)
-    for name in SHIP_LIB:
+    for name in SHIP_LIB + SHIP_LIB_IF_STAGED:
         if not (src / name).is_dir():
-            die(f"{src / name} is missing")
+            if name in SHIP_LIB:
+                die(f"{src / name} is missing")
+            continue
         copy_resolved((src / name).resolve(), dst / "lib" / name)
     # A non-musl host tree bundles shared libraries into lib/ (stage_tree.bundle_tree);
     # they ship too, and collect_licenses fails on any it has no entry for.

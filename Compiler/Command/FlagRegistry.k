@@ -25,6 +25,7 @@ import Config::Diagnostic::{
     ErrorFormat,
     error_format_name,
 }
+import Config::LibraryRoots::library_roots
 import Diagnostic::Engine::DiagEngine
 import Support::Ascii::copy_strings
 import Support::Assert::Assert
@@ -655,21 +656,16 @@ pub fn register_kairo_flags(cmd: *Command) {
         "",
     )
 
-    cmd->define<FlagKind::String>(
-        "builtins-dir",
-        "",
-        "builtins-dir",
-        "builtin module tree, overrides <resource-dir>/builtin; its parent becomes the runtime root",
-        "",
-    )
-
-    cmd->define<FlagKind::String>(
-        "std-dir",
-        "",
-        "std-dir",
-        "directory holding Kairo's standard library tree; overrides <resource-dir>/std",
-        "",
-    )
+    // --builtins-dir, --std-dir, ...: one per library the toolchain ships.
+    for *root in *library_roots() {
+        cmd->define<FlagKind::String>(
+            root->flag.copy(),
+            "",
+            root->flag.copy(),
+            root->flag_help.copy(),
+            "",
+        )
+    }
 
     cmd->define<FlagKind::String>(
         "prelude",

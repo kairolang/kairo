@@ -33,12 +33,7 @@ import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts
 import AST::Kind::DeclKind::DeclKind
 import AST::Kind::TypeKind::TypeKind
-import AST::LangItems::{
-    LowerTargets,
-    builtin_root_name,
-    std_root_name,
-    std_root_spelling,
-}
+import AST::LangItems::LowerTargets
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
     Decl,
@@ -94,6 +89,7 @@ import Codegen::Spell::Spell::{
     vis_pub,
 }
 import Codegen::Spell::Types
+import Config::LibraryRoots::in_library_root
 import Location::SourceRange::SourceRange
 import Resolution::ModulePath::header_path_of
 import Support::Ascii::is_ident_char
@@ -1191,23 +1187,15 @@ extend Speller {
         return if (self._toolchain_tu(tu)) => (1 as u8) else => (0 as u8)
     }
 
-    /// The TU is builtin's or std's: the toolchain's own objects, which
-    /// --kairo-lib builds once and every later link reuses.
+    /// The TU is one of the toolchain's libraries' (builtin's, std's, ...):
+    /// the toolchain's own objects, which --kairo-lib builds once and every
+    /// later link reuses.
     priv fn _toolchain_tu(self, tu: *TranslationUnit?) -> bool {
         if tu == &null {
             return false
         }
 
-        var segs = self.module_segments(tu)
-        if segs.size() == 0 {
-            return false
-        }
-
-        if segs[0] == builtin_root_name() || segs[0] == std_root_name() {
-            return true
-        }
-
-        return segs.size() > 1 && segs[0] == "kairo" && segs[1] == std_root_spelling()
+        return in_library_root(self.module_segments(tu))
     }
 
     /// The TLS model attribute of a `thread` global, or "". Every object is

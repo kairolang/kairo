@@ -828,10 +828,11 @@ A staged tree runs with no root flags:
 
   build/x86_64-linux-gnu/debug/bin/kairo main.k -o main
 
-Without --resource-dir / --builtins-dir / --std-dir the driver takes
-<exe>/../lib/clang/<ver>, <exe>/../lib/builtin and <exe>/../lib/std
-(CompilerInstance::_discover_roots); a flag always wins. Each root it cannot
-find is a P008W with a P008N naming the flag. The sysroot is the bundled
+Without --resource-dir / --builtins-dir / --std-dir / --os-dir the driver
+takes <exe>/../lib/clang/<ver>, <exe>/../lib/builtin, <exe>/../lib/std and
+<exe>/../lib/os (CompilerInstance::_discover_roots; the libraries are the
+rows of Config/LibraryRoots.k); a flag always wins. The resource dir, builtin
+or std it cannot find is a P008W with a P008N naming the flag. The sysroot is the bundled
 <exe>/../sysroot/<target>, else one the sysroot generator (Linker/Sysroot,
 also the ksys tool) builds or has cached; having none is a P008W unless
 --freestanding (Compiler/Spec/Driver.md#sysroot-selection). lit passes the

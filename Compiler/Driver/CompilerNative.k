@@ -35,6 +35,7 @@ import Command::FlagTranslator::{
     ClangSpelling,
     FlagTranslator,
 }
+import Config::LibraryRoots::BUILTIN_ROOT
 import Config::ResourceLayout::ResourceLayout
 import Diagnostic::Engine::DiagEngine
 import Diagnostic::Registry::DiagID
@@ -828,7 +829,7 @@ extend CompilerInstance {
     /// builtin root is found as the import resolver finds it:
     /// --builtins-dir, else <resource-dir>/builtin. "" when none.
     prot fn _runtime_root(self) -> string {
-        var broot = self._builtin_root()
+        var broot = self._library_root(BUILTIN_ROOT)
         if broot.is_empty() {
             return ""
         }

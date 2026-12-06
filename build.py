@@ -1163,8 +1163,9 @@ def tree_visibility_args(kairo: Path) -> list:
     return ["-fdefault-visibility=spec"] if kairo_knows(kairo, "fdefault-visibility") else []
 
 
-def tree_library_args(src: Path, lib_dir=None) -> list:
-    """--builtins-dir / --std-dir naming the source tree's own Lib/builtin and Lib/std.
+def tree_library_args(src: Path, kairo: Path, lib_dir=None) -> list:
+    """--builtins-dir / --std-dir naming the source tree's own Lib/builtin and Lib/std,
+    and --os-dir naming its Lib/os when the tree has one and `kairo` has the flag.
     A compiler finds its library beside itself (<exe>/../lib), which for a release seed
     is the copy staged when that seed was built. The tree is written against the
     library it ships, so it is compiled against that one: a change to the library and
@@ -1175,7 +1176,11 @@ def tree_library_args(src: Path, lib_dir=None) -> list:
     std/ where it differs from the tree's; a root without std/ keeps the tree's."""
     lib = Path(lib_dir).resolve() if lib_dir else src / "Lib"
     std = lib / "std" if (lib / "std").is_dir() else src / "Lib" / "std"
-    return ["--builtins-dir", str(lib / "builtin"), "--std-dir", str(std)]
+    args = ["--builtins-dir", str(lib / "builtin"), "--std-dir", str(std)]
+    os_lib = lib / "os" if (lib / "os").is_dir() else src / "Lib" / "os"
+    if os_lib.is_dir() and kairo_has_flag(kairo, "--os-dir"):
+        args += ["--os-dir", str(os_lib)]
+    return args
 
 
 def find_kairo(arg, triple: str) -> Path:
@@ -1762,7 +1767,7 @@ def main() -> int:
         reg_extra = llvm_include_args(llvm_src, cross_dir(a.target) / "llvm" if a.target else llvm_build)
         reg_extra.append("-fduck-generics")  # internal; the compiler tree's own build (see `common`)
         reg_extra += tree_visibility_args(kairo)  # internal; see tree_visibility_args
-        reg_extra += tree_library_args(src, a.lib_dir)
+        reg_extra += tree_library_args(src, kairo, a.lib_dir)
         if a.target:
             reg_extra += ["--target", a.target, *floor_args(CROSS[a.target][1])]
         else:
@@ -1824,7 +1829,7 @@ def main() -> int:
         # flag, after native_common as above.
         common += tree_visibility_args(kairo)
         # The tree's own library, not the seed's staged copy (tree_library_args).
-        common += tree_library_args(src, a.lib_dir)
+        common += tree_library_args(src, kairo, a.lib_dir)
     # The Sema agreement pass's count for this build (agree_summary): asked of a
     # compiler that has the flag. A Kairo-only flag, after native_common as above.
     agree_flag = selfhost and not check_only and kairo_knows(kairo, "sema-agreement-summary")
