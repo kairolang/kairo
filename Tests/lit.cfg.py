@@ -183,9 +183,9 @@ from cross_llvm import host_tree as _host_tree  # noqa: E402
 _llvm_bin = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build",
                                           "cross-llvm", _host_tree() or "none", "llvm", "bin"))
 # LLVM's generated headers (llvm/Config/llvm-config.h, ...) for tests that import LLVM through FFI
-config.substitutions.append(("%llvm_gen_include", os.path.join(os.path.dirname(_llvm_bin), "include")))
+config.substitutions.append(("%llvm_gen_include", _sh(os.path.join(os.path.dirname(_llvm_bin), "include"))))
 # the same tree, for tests that need its other parts (lib/clang/<ver>)
-config.substitutions.append(("%llvm_tree", os.path.dirname(_llvm_bin)))
+config.substitutions.append(("%llvm_tree", _sh(os.path.dirname(_llvm_bin))))
 # Exposed for lit.local.cfg files (they do not see this module's globals).
 # A tool beside kairo is tool_dir + "/" + name + exe_suffix: Windows has no
 # file named bare "kfmt", so a lookup without the suffix quietly turns every
