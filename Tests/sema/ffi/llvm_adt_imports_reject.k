@@ -19,6 +19,6 @@ fn main() -> i32 {
 
 // --- lit wiring ---
 // The LLVM headers are the in-tree ones Compiler/ itself builds against.
-// RUN: { %kairo %s --type-check-only --ffi-include %S/../../../Lib/llvm-runtimes/llvm/include --ffi-include %S/../../../build/llvm/include 2>&1 || true; } | %FileCheck %s --implicit-check-not='error [' --implicit-check-not='I003E'
+// RUN: { %kairo %s --type-check-only --ffi-include %S/../../../Lib/llvm-runtimes/llvm/include --ffi-include %llvm_gen_include 2>&1 || true; } | %FileCheck %s --implicit-check-not='error [' --implicit-check-not='I003E'
 // CHECK: llvm_adt_imports_reject.k:13:5: error [SC063E]: no matching overload for call to 'insert'
 // CHECK: llvm_adt_imports_reject.k:16:21: error [SC028E]: cannot convert 'bool' to 'string'

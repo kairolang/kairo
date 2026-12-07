@@ -64,6 +64,6 @@ fn locks() {
 fn main() -> i32 { return 0 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --type-check-only -I %S/../../../Compiler --ffi-include %S/../../../Lib/llvm-runtimes/llvm/include --ffi-include %S/../../../build/llvm/include 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
+// RUN: { %kairo %s --type-check-only -I %S/../../../Compiler --ffi-include %S/../../../Lib/llvm-runtimes/llvm/include --ffi-include %llvm_gen_include 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // DIAG-NOT: error
 // DIAG-NOT: warning

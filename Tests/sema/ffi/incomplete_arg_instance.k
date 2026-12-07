@@ -10,4 +10,4 @@ ffi "c++" import "incomplete_arg_instance.h"
 pub fn f() -> i32 { var c = ns::mk(); return c.x }
 
 // --- lit wiring ---
-// RUN: { %kairo %s -I %S -I %S/../../../Lib/llvm-runtimes/llvm/include -I %S/../../../build/llvm/include --type-check-only --error-format=basic 2>&1 || true; } | %FileCheck %s --allow-empty
+// RUN: { %kairo %s -I %S -I %S/../../../Lib/llvm-runtimes/llvm/include -I %llvm_gen_include --type-check-only --error-format=basic 2>&1 || true; } | %FileCheck %s --allow-empty

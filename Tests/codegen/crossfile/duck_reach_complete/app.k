@@ -17,5 +17,5 @@ fn main() -> i32 {
 // --- lit wiring ---
 // REQUIRES: clang
 // RUN: rm -rf %t.d
-// RUN: %kairo -fduck-generics %s -o %t.exe --cache-dir %t.d --ffi-include %S/../../../../Lib/llvm-runtimes/llvm/include --ffi-include %S/../../../../build/llvm/include --cxx-define LLVM_DISABLE_ABI_BREAKING_CHECKS_ENFORCING=1
+// RUN: %kairo -fduck-generics %s -o %t.exe --cache-dir %t.d --ffi-include %S/../../../../Lib/llvm-runtimes/llvm/include --ffi-include %llvm_gen_include --cxx-define LLVM_DISABLE_ABI_BREAKING_CHECKS_ENFORCING=1
 // RUN: %t.exe; test $? -eq 5

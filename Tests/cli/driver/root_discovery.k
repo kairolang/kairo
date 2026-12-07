@@ -16,7 +16,7 @@ fn main() -> i32 { return 0 }
 // RUN: rm -rf %t && mkdir -p %t/bin %t/lib/clang %t/src
 // RUN: ln %kairo_bin %t/bin/kairo 2>/dev/null || cp %kairo_bin %t/bin/kairo
 // RUN: ln -s %S/../../../Lib/builtin %t/lib/builtin
-// RUN: ln -s %S/../../../build/llvm/lib/clang/* %t/lib/clang/
+// RUN: ln -s %llvm_tree/lib/clang/* %t/lib/clang/
 // RUN: ln -s "$(dirname %kairo_bin)/../sysroot" %t/sysroot
 // RUN: cp %s %t/src/a.k
 // RUN: printf 'import std::io\n\nfn main() -> i32 { return 0 }\n' > %t/src/b.k
@@ -47,7 +47,7 @@ fn main() -> i32 { return 0 }
 //
 // No sysroot: its warning alone. (The builtin tree's own C++ includes then
 // fail to resolve; those errors are not what this checks.)
-// RUN: ln -s %S/../../../build/llvm/lib/clang/* %t/lib/clang/
+// RUN: ln -s %llvm_tree/lib/clang/* %t/lib/clang/
 // RUN: rm %t/sysroot
 // RUN: { env LD_LIBRARY_PATH="$(dirname %kairo_bin)/../lib" %t/bin/kairo --error-format=basic --type-check-only a.k 2>&1 || true; } \
 // RUN:   | %FileCheck %s --check-prefix=NOSYS --implicit-check-not=warning

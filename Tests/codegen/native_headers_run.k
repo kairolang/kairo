@@ -44,7 +44,7 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: clang
 // RUN: rm -rf %t.d
-// RUN: %kairo %s -o %t.exe --cache-dir %t.d -I %S/../../Compiler --ffi-include %S/../../Lib/llvm-runtimes/llvm/include --ffi-include %S/../../build/llvm/include --cxx-define LLVM_DISABLE_ABI_BREAKING_CHECKS_ENFORCING=1 2>&1 | %FileCheck %s --check-prefix=BUILD --allow-empty
+// RUN: %kairo %s -o %t.exe --cache-dir %t.d -I %S/../../Compiler --ffi-include %S/../../Lib/llvm-runtimes/llvm/include --ffi-include %llvm_gen_include --cxx-define LLVM_DISABLE_ABI_BREAKING_CHECKS_ENFORCING=1 2>&1 | %FileCheck %s --check-prefix=BUILD --allow-empty
 // BUILD-NOT: {{error|warning}}
 // RUN: not --crash %t.exe > %t.out 2> %t.err
 // RUN: %FileCheck %s --check-prefix=OUT --match-full-lines < %t.out

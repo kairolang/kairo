@@ -176,8 +176,16 @@ kairo_bin = _find_kairo()
 # same toolchain the compiler does, on any host.
 _tree = os.path.dirname(os.path.dirname(kairo_bin))
 _exe = ".exe" if sys.platform == "win32" else ""
-_llvm_bin = os.path.normpath(os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "..", "build", "llvm", "bin"))
+# What the staged tree lacks comes from this host's shipping LLVM tree, the only LLVM
+# build kept (Scripts/cross_llvm.py host_tree).
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Scripts"))
+from cross_llvm import host_tree as _host_tree  # noqa: E402
+_llvm_bin = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build",
+                                          "cross-llvm", _host_tree() or "none", "llvm", "bin"))
+# LLVM's generated headers (llvm/Config/llvm-config.h, ...) for tests that import LLVM through FFI
+config.substitutions.append(("%llvm_gen_include", os.path.join(os.path.dirname(_llvm_bin), "include")))
+# the same tree, for tests that need its other parts (lib/clang/<ver>)
+config.substitutions.append(("%llvm_tree", os.path.dirname(_llvm_bin)))
 # Exposed for lit.local.cfg files (they do not see this module's globals).
 # A tool beside kairo is tool_dir + "/" + name + exe_suffix: Windows has no
 # file named bare "kfmt", so a lookup without the suffix quietly turns every
@@ -261,15 +269,14 @@ if os.path.isfile(os.path.join(_llvm_tools, "not.exe" if sys.platform == "win32"
 # _discover_roots), but the suite passes them explicitly anyway, so a test
 # never depends on discovery working and builtin/std are always the source
 # tree's (current without a re-stage). Defaults: the staged resource dir, else
-# build/llvm's; no --sysroot, so kairo picks the sysroot bundled for its
+# the host shipping tree's; no --sysroot, so kairo picks the sysroot bundled for its
 # default target. Override: --param sysroot=/path, --param resource_dir=/path.
 def _find_resource_dir():
     res = lit_config.params.get("resource_dir")
     if res:
         return res
     cands = sorted(glob.glob(os.path.join(_tree, "lib", "clang", "*"))) or \
-            sorted(glob.glob(os.path.join(
-                config.test_source_root, "..", "build", "llvm", "lib", "clang", "*")))
+            sorted(glob.glob(os.path.join(os.path.dirname(_llvm_bin), "lib", "clang", "*")))
     cands = [c for c in cands
              if os.path.isfile(os.path.join(c, "include", "stddef.h"))]
     return os.path.normpath(cands[-1]) if cands else ""
@@ -494,13 +501,13 @@ if os.path.isfile(ksys_bin):
 # its predefined macros (__VERSION__, __clang_version__) name the LLVM build
 # it comes from, so only the clang of the LLVM kcc links prints the same
 # text. A release tree links the cross LLVM (Scripts/cross_llvm.py), a debug
-# tree build/llvm, and the two are separate builds. The sysroot is the one kcc
+# tree the host shipping tree, and the two are separate builds. The sysroot is the one kcc
 # itself picks for the musl target, <tree>/sysroot/x86_64-linux-musl.
 _repo = os.path.dirname(config.test_source_root)
 _clang_tests = os.path.join(_repo, "Lib", "llvm-runtimes", "clang", "test")
 _bundled_clang = os.path.join(_tree, "bin", "clang" + _exe)
 if not os.path.isfile(_bundled_clang):
-    _bundled_clang = os.path.join(_repo, "build", "llvm", "bin", "clang")
+    _bundled_clang = os.path.join(_llvm_bin, "clang" + _exe)
 _musl_sysroot = os.path.join(_tree, "sysroot", "x86_64-linux-musl")
 if not os.path.isdir(_musl_sysroot):
     _musl_sysroot = os.path.join(_tree, "..", "release", "sysroot", "x86_64-linux-musl")

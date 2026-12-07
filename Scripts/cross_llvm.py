@@ -19,8 +19,10 @@ Shipping profile (max optimization, generic CPU, mimalloc):
     --gc-sections + --icf=safe, static, mimalloc replacing the libc allocator in every
     executable (musl's own malloc is the slow part of a static musl compiler).
 
-Host tools: tablegen comes from the native build (build/llvm/bin or build/llvm23-fork-build/bin, whichever matches the source; or --native-bin), so no
-native sub-build runs. The tablegens must be the same LLVM version as the source. Archives use llvm-ar from PATH (any LLVM >= ours reads our bitcode).
+Host tools: the tablegens and clang come from this host's own shipping tree
+(build/cross-llvm/<host_tree()>, linked into <out-root>/.tools/native; or --native-bin), so no
+native sub-build runs. The tablegens must be the same LLVM version as the source. Archives use the llvm-ar beside kcc:
+the objects are bitcode, and one from PATH may be an older LLVM that cannot index them.
 
 Every compile, C, C++ and assembly, goes through kcc (LLVM is always
 built by kcc; kcc assembles in-process). The default kcc is the one beside the
@@ -29,6 +31,7 @@ release run passes --kcc rather than reading that tree.
 """
 import argparse
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -43,11 +46,12 @@ from build_llvm import EXPERIMENTAL_TARGETS, TARGETS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 HOST_TRIPLE = "x86_64-linux-gnu"
-NATIVE_BIN = ROOT / "build" / "llvm" / "bin"
-# Host tablegen directories tried, in order, when --native-bin is not given: the first whose
-# llvm-tblgen matches the source tree's version wins (build/llvm is the host build, which
-# trails the fork by a major while the fork bumps).
-NATIVE_BIN_CANDIDATES = [NATIVE_BIN, ROOT / "build" / "llvm23-fork-build" / "bin"]
+# The shipping trees are the only LLVM builds kept: host tools come from the tree that runs here.
+SHIPPING_ROOT = ROOT / "build" / "cross-llvm"
+EXE = ".exe" if os.name == "nt" else ""
+# What the LLVM cmake takes from LLVM_NATIVE_TOOL_DIR when cross-compiling (CLANG, clang_exe,
+# the two TABLEGENs); with these present no NATIVE sub-build runs.
+NATIVE_TOOLS = ("llvm-tblgen", "clang-tblgen", "clang")
 # LLVM_BUILD_TOOLS=OFF and CLANG_BUILD_TOOLS=OFF leave every tool out of `all`, so each one
 # the release needs is named: the clang driver, the two tools the tests use (build_llvm.py's
 # TEST_TOOLS), llvm-ar (a tree archives with its own tools) and llvm-symbolizer, which
@@ -71,7 +75,7 @@ def tblgen_version(native_bin: Path) -> str:
     """The version `native_bin/llvm-tblgen` reports ("" when it cannot run)."""
     import re
     try:
-        r = subprocess.run([str(native_bin / "llvm-tblgen"), "--version"], stdout=subprocess.PIPE,
+        r = subprocess.run([str(native_bin / ("llvm-tblgen" + EXE)), "--version"], stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, text=True)
     except OSError:
         return ""
@@ -79,24 +83,55 @@ def tblgen_version(native_bin: Path) -> str:
     return m.group(1) if m else ""
 
 
-def native_tools_dir(src: Path, native_bin: "Path | None") -> Path:
-    """The host tablegen directory for building `src`. An explicit one must match the source
+def host_tree() -> "str | None":
+    """The FAMILIES triple whose tree runs on this machine, or None when no shipping tree
+    does. Its LLVM is the host's: tablegens for every cross build, lit's helper tools."""
+    s, m = platform.system(), platform.machine()
+    same = {m, {"arm64": "aarch64", "aarch64": "arm64"}.get(m, m)}
+    return next((t for t, (system, arch, *_) in FAMILIES.items() if system == s and arch in same), None)
+
+
+def native_tools_dir(src: Path, native_bin: "Path | None", out_root: Path) -> Path:
+    """The host tool directory for building `src`. An explicit one must match the source
     version (a tblgen of another major reconfigures and wrecks the tree: dies). With none
-    given, the first of NATIVE_BIN_CANDIDATES that matches."""
+    given, NATIVE_TOOLS of this host's shipping tree, linked into <out_root>/.tools/native."""
     want = src_llvm_version(src)
-    if native_bin is not None:
-        if not (native_bin / "llvm-tblgen").exists():
-            die(f"no llvm-tblgen in {native_bin}")
-        got = tblgen_version(native_bin)
-        if got != want:
-            die(f"{native_bin}/llvm-tblgen is LLVM {got or '?'} but {src} is LLVM {want}: "
-                "pass --native-bin with the tablegens built from that source")
-        return native_bin
-    for c in NATIVE_BIN_CANDIDATES:
-        if (c / "llvm-tblgen").exists() and tblgen_version(c) == want:
-            return c
-    die(f"no host llvm-tblgen of LLVM {want} for {src} (tried "
-        f"{', '.join(str(c) for c in NATIVE_BIN_CANDIDATES)}): pass --native-bin")
+    if native_bin is None:
+        t = host_tree()
+        have = SHIPPING_ROOT / t / "llvm" / "bin" if t else None
+        if have is None or not (have / ("llvm-tblgen" + EXE)).exists() or tblgen_version(have) != want:
+            die(f"no host llvm-tblgen of LLVM {want} for {src}: "
+                + (f"{have} is missing or another version" if have else "no shipping tree runs on this host")
+                + "; pass --native-bin")
+        # links, never the tree's own files: rebuilding the host tree relinks them (lld writes a
+        # new file and renames it), and the links keep the inodes a running tablegen reads
+        native_bin = out_root / ".tools" / "native"
+        native_bin.mkdir(parents=True, exist_ok=True)
+        for n in NATIVE_TOOLS:
+            s, d = have / (n + EXE), native_bin / (n + EXE)
+            if d.exists() or d.is_symlink():
+                d.unlink()
+            try:
+                os.link(s, d)
+            except OSError:
+                shutil.copy2(s, d)
+    if not (native_bin / ("llvm-tblgen" + EXE)).exists():
+        die(f"no llvm-tblgen in {native_bin}")
+    got = tblgen_version(native_bin)
+    if got != want:
+        die(f"{native_bin}/llvm-tblgen is LLVM {got or '?'} but {src} is LLVM {want}: "
+            "pass --native-bin with the tablegens built from that source")
+    return native_bin
+
+
+def point_link(link: Path, target: Path) -> None:
+    """Makes `link` a symlink to `target`, leaving it alone when it already is one."""
+    link.parent.mkdir(parents=True, exist_ok=True)
+    if link.is_symlink() and os.readlink(link) == str(target):
+        return
+    if link.is_symlink() or link.exists():
+        link.unlink()
+    link.symlink_to(target)
 
 
 def find_kcc() -> Path:
@@ -168,8 +203,7 @@ def run(argv, cwd=None, logfile=None) -> None:
 
 def write_toolchain(path: Path, triple: str, kcc: Path, cpu_flags: list, extra_exe_ld: str) -> None:
     system, proc, _, _ = FAMILIES[triple]
-    ar = shutil.which("llvm-ar") or die("llvm-ar not on PATH")
-    ranlib = shutil.which("llvm-ranlib") or die("llvm-ranlib not on PATH")
+    ar, ranlib = kcc.parent / ".tools" / "llvm-ar", kcc.parent / ".tools" / "llvm-ranlib"
     cpu = " ".join(cpu_flags)
     flags = f"{cpu} -ffunction-sections -fdata-sections".strip()
     ld = "-Wl,--gc-sections -Wl,--icf=safe" if system != "Darwin" else "-Wl,-dead_strip"
@@ -256,7 +290,7 @@ def build_deps(triple: str, out: Path, kcc: Path, march: list, jobs: int) -> Non
 
 
 def build_llvm(triple: str, out: Path, kcc: Path, march: list, jobs: int, link_jobs: int,
-               src: Path = ROOT / "Lib/llvm-runtimes", native_bin: Path = NATIVE_BIN,
+               src: Path, native_bin: Path,
                targets: list = None) -> None:
     system = FAMILIES[triple][0]
     prefix = out / "deps" / "prefix"
@@ -329,9 +363,9 @@ def main() -> None:
     ap.add_argument("--out-root", default=str(ROOT / "build" / "cross-llvm"),
                     help="where <triple>/ is built (default build/cross-llvm)")
     ap.add_argument("--native-bin", default=None,
-                    help="host llvm-tblgen / clang-tblgen / llvm-min-tblgen of the SAME LLVM version as "
-                         "--src; refused when the version differs (default: the first of build/llvm/bin, "
-                         "build/llvm23-fork-build/bin that matches --src)")
+                    help="host llvm-tblgen / clang-tblgen / clang of the SAME LLVM version as --src; refused "
+                         "when the version differs (default: this host's shipping tree, "
+                         "build/cross-llvm/<triple>/llvm/bin)")
     ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 8,
                     help="the TOTAL job budget; with --parallel N each build gets jobs/N")
     ap.add_argument("--link-jobs", type=int, default=None,
@@ -348,7 +382,7 @@ def main() -> None:
     a = ap.parse_args()
     out_root = Path(os.path.abspath(a.out_root))
     src = Path(os.path.abspath(a.src))
-    native_bin = native_tools_dir(src, Path(os.path.abspath(a.native_bin)) if a.native_bin else None)
+    native_bin = native_tools_dir(src, Path(os.path.abspath(a.native_bin)) if a.native_bin else None, out_root)
     if a.log_dir is None:
         a.log_dir = str(out_root / "logs")
     real = Path(os.path.abspath(a.kcc)) if a.kcc else Path(os.path.abspath(find_kcc()))
@@ -359,11 +393,14 @@ def main() -> None:
     # build goes through one fixed link instead, repointed at whichever kcc this run
     # uses; kcc finds its tree from the real binary, not the link.
     kcc = out_root / ".kcc"
-    kcc.parent.mkdir(parents=True, exist_ok=True)
-    if not (kcc.is_symlink() and os.readlink(kcc) == str(real)):
-        if kcc.is_symlink() or kcc.exists():
-            kcc.unlink()
-        kcc.symlink_to(real)
+    point_link(kcc, real)
+    # the archiver comes from kcc's own tree, through links fixed the same way; llvm-ar is
+    # ranlib when its name says so (stem, so a leading-dot name would not count)
+    ar = real.parent / ("llvm-ar" + (".exe" if real.suffix == ".exe" else ""))
+    if not ar.exists():
+        die(f"no llvm-ar beside {real}")
+    point_link(out_root / ".tools" / "llvm-ar", ar)
+    point_link(out_root / ".tools" / "llvm-ranlib", ar)
     log(f"kcc: {real}")
     triples = list(dict.fromkeys([a.triple] + a.triples))
     for t in triples:

@@ -1,4 +1,4 @@
-// RUN: { %kairo %s --type-check-only -I %S/../../../Lib/llvm-runtimes/llvm/include -I %S/../../../build/llvm/include 2>&1 || true; } | %FileCheck %s --allow-empty
+// RUN: { %kairo %s --type-check-only -I %S/../../../Lib/llvm-runtimes/llvm/include -I %llvm_gen_include 2>&1 || true; } | %FileCheck %s --allow-empty
 //
 // A Kairo generic with a VALUE parameter (`class <eval N: usize>`) gets a
 // C++ stand-in template with a non-type parameter, so a C++ template over an

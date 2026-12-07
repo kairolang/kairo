@@ -909,6 +909,7 @@ cli/sysroot/cache.k	ksys.core	drv.caches,drv.target
 cli/sysroot/glibc_mips_link.k	link.elf	ksys.providers,drv.target
 cli/sysroot/glibc_own_start_files.k	ksys.providers	ksys.core,build.infra
 cli/sysroot/glibc_rt_dir_clang_lookup.k	ksys.providers	drv.target,tools.kcc
+cli/sysroot/glibc_start_files_addrsig.k	ksys.core	link.elf
 cli/sysroot/glibc_static_ld_script.k	ksys.providers	link.elf,ksys.core
 cli/sysroot/glibc_stub_entry.k	ksys.core	link.elf,ksys.providers
 cli/sysroot/glibc_stub_versions.k	link.elf	ksys.core

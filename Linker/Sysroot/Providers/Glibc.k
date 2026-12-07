@@ -628,6 +628,10 @@ pub class GlibcProvider derives SysrootProvider {
 
             argv.push(f"-ffile-prefix-map={src}=glibc-{t.era}")
             argv.push(f"-ffile-prefix-map={gen}=glibc-gen")
+            // the `kld -r` below keeps .llvm_addrsig but can't point it at the merged
+            // symtab (sh_link 0), and --icf=safe then warns on every program linked
+            // against crt1.o; startup code has nothing ICF could fold anyway
+            argv.push("-fno-addrsig")
             LinkFS::make_dirs(LinkFS::parent(work.copy() + "/" + c->out))
             if !jobs.add(argv, f"{ctx->log_dir}/glibc-crt-{i}.log") {
                 break

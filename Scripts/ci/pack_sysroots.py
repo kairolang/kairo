@@ -7,10 +7,11 @@
                                                                  each (ci-target.yml's sysroot input)
 
 Every root must record the LLVM major Lib/llvm-runtimes pins (package_release.check_roots_version):
-a root from another LLVM links with the compiler under test and is refused by it. Archives hold
-regular files and directories only, symlinks resolved to files and no hard links, so a Windows
-runner unpacks them like a Linux one; a link with no target is left out and counted. Paths start
-at <root>/. Writes SHA256SUMS beside the archives.
+a root from another LLVM links with the compiler under test and is refused by it. Each root is
+staged the way a release copies it (package_release.copy_root: links made relative or dropped,
+ld scripts naming host paths rewritten), then archived as regular files and directories only,
+symlinks resolved to files and no hard links, so a Windows runner unpacks them like a Linux one.
+Paths start at <root>/. Writes SHA256SUMS beside the archives.
 """
 import argparse
 import hashlib
@@ -19,6 +20,7 @@ import os
 import subprocess
 import sys
 import tarfile
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -26,9 +28,8 @@ import package_release  # noqa: E402
 import cross_llvm  # noqa: E402
 
 
-def add_root(tar: tarfile.TarFile, base: Path, name: str) -> int:
-    """Adds base/name as regular files; returns the dangling links left out."""
-    dangling = 0
+def add_root(tar: tarfile.TarFile, base: Path, name: str) -> None:
+    """Adds base/name (a copy_root copy: no dangling links) as regular files."""
     for dirpath, dirnames, filenames in os.walk(base / name, followlinks=True):
         dirnames.sort()
         rel_dir = Path(dirpath).relative_to(base)
@@ -37,29 +38,28 @@ def add_root(tar: tarfile.TarFile, base: Path, name: str) -> int:
         tar.addfile(info)
         for f in sorted(filenames):
             p = Path(dirpath) / f
-            if not p.exists():
-                dangling += 1
-                continue
             data = p.read_bytes()
             info = tarfile.TarInfo((rel_dir / f).as_posix())
             info.size, info.mtime = len(data), 0
             info.mode = 0o755 if os.access(p, os.X_OK) else 0o644
             tar.addfile(info, io.BytesIO(data))
-    return dangling
 
 
 def pack(out: Path, base: Path, names: list[str]) -> None:
-    dangling = 0
-    with open(out, "wb") as f:
+    dropped = 0
+    # staged beside the output: copy_root hard-links, so the staging costs no copy on one disk
+    with tempfile.TemporaryDirectory(dir=out.parent, prefix=".stage-") as tmp, open(out, "wb") as f:
+        for n in names:
+            dropped += package_release.copy_root(base / n, Path(tmp) / n)
         z = subprocess.Popen(["zstd", "-19", "-T0", "-q", "-c"], stdin=subprocess.PIPE, stdout=f)
         with tarfile.open(fileobj=z.stdin, mode="w|", format=tarfile.PAX_FORMAT) as tar:
             for n in names:
-                dangling += add_root(tar, base, n)
+                add_root(tar, Path(tmp), n)
         z.stdin.close()
         if z.wait() != 0:
             sys.exit(f"zstd failed writing {out}")
     print(f"{out.name}: {len(names)} roots, {out.stat().st_size / (1 << 20):.1f} MiB, "
-          f"{dangling} dangling links left out")
+          f"{dropped} links with no target left out")
 
 
 def main() -> None:

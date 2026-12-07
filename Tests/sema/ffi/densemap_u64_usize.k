@@ -1,4 +1,4 @@
-// RUN: { %kairo %s --type-check-only --target=x86_64-linux-gnu -I %S/../../../Lib/llvm-runtimes/llvm/include -I %S/../../../build/llvm/include 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
+// RUN: { %kairo %s --type-check-only --target=x86_64-linux-gnu -I %S/../../../Lib/llvm-runtimes/llvm/include -I %llvm_gen_include 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 //
 // `DenseMap<u64, usize>`: key and mapped value are both `unsigned long` to
 // C++. The usize argument alone claimed that canonical type, so the KEY came

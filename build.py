@@ -1705,10 +1705,16 @@ def main() -> int:
     # OPT_reloc_section_sym). Only a cross LLVM is rebuilt at the pinned fork commit.
     if not a.target and not (a.print_jobs or a.print_command or a.emit_compile_json):
         src_major = fork_major(llvm_src)
-        if src_major and llvm_major(llvm_build) not in (0, src_major):
-            die(f"the host LLVM {llvm_build} is major {llvm_major(llvm_build)} but Lib/llvm-runtimes is "
-                f"major {src_major}; build against the bundled one: --target x86_64-linux-musl "
-                "--stale-llvm=use (needs build/cross-llvm; a worktree links it to the main checkout's)")
+        have = llvm_major(llvm_build)
+        ship = cross_llvm.host_tree()
+        # no build/llvm beside a shipping tree for this host: the checkout keeps only the
+        # shipping trees, and the prebuild below would otherwise build a host LLVM from scratch
+        if src_major and (have not in (0, src_major)
+                          or (have == 0 and ship and (cross_dir(ship) / "llvm" / "lib").is_dir())):
+            die(f"no host LLVM of major {src_major} at {llvm_build}"
+                + (f" (it is major {have})" if have else "")
+                + f"; build against this host's shipping one: --target {ship or 'x86_64-linux-musl'} "
+                "--stale-llvm=use (build/cross-llvm; a worktree links it to the main checkout's)")
     # The generated meta lives under --out: builds that run at once (two targets, two
     # tools' trees) would otherwise race on one shared file and compile each other's
     # text, whose section syntax is per object format. Reproducible: the out prefix is

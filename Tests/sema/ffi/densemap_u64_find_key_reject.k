@@ -18,9 +18,9 @@ fn main() -> i32 {
 }
 
 // --- lit wiring ---
-// RUN: { %kairo %s --type-check-only -I %S/../../../Lib/llvm-runtimes/llvm/include -I %S/../../../build/llvm/include 2>&1 || true; } | %FileCheck %s --implicit-check-not='error [' --implicit-check-not='<ffi type>'
+// RUN: { %kairo %s --type-check-only -I %S/../../../Lib/llvm-runtimes/llvm/include -I %llvm_gen_include 2>&1 || true; } | %FileCheck %s --implicit-check-not='error [' --implicit-check-not='<ffi type>'
 // RUN: rm -rf %t.d %t.o
-// RUN: { %kairo %s -c -o %t.o --cache-dir %t.d -I %S/../../../Lib/llvm-runtimes/llvm/include -I %S/../../../build/llvm/include 2>&1 || true; } | %FileCheck %s --implicit-check-not='error [' --implicit-check-not='<ffi type>'
+// RUN: { %kairo %s -c -o %t.o --cache-dir %t.d -I %S/../../../Lib/llvm-runtimes/llvm/include -I %llvm_gen_include 2>&1 || true; } | %FileCheck %s --implicit-check-not='error [' --implicit-check-not='<ffi type>'
 // CHECK: densemap_u64_find_key_reject.k:14:49: error [SC063E]: no matching overload for call to 'find'
 // CHECK: note [I900N]: candidate not viable: cannot convert argument of type 'string' to parameter 'Val' of type 'const u64&'
 // CHECK: densemap_u64_find_key_reject.k:16:49: error [SC063E]: no matching overload for call to 'find'
