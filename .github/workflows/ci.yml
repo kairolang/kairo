@@ -203,7 +203,7 @@ jobs:
     needs: trigger
     if: needs.trigger.outputs.run == 'true'
     uses: ./.github/workflows/ci-target.yml
-    with: {ref: '${{ needs.trigger.outputs.ref }}', target: linux-x64, triple: x86_64-linux-musl, runner: ubuntu-24.04, shards: "${{ fromJSON(needs.trigger.outputs.shards || '{}')['linux-x64'] || 1 }}", seed: kairo-0.3.0-x86_64-linux-musl.tar.xz}
+    with: {ref: '${{ needs.trigger.outputs.ref }}', target: linux-x64, triple: x86_64-linux-musl, runner: ubuntu-24.04, shards: "${{ fromJSON(needs.trigger.outputs.shards || '{}')['linux-x64'] || 1 }}", sysroot: x86_64-linux-musl x86_64-linux-gnu-glibc2.31}
     secrets: {CI_DEPS_TOKEN: '${{ secrets.CI_DEPS_TOKEN }}'}
 
   linux-arm64:
@@ -211,7 +211,7 @@ jobs:
     needs: trigger
     if: needs.trigger.outputs.run == 'true'
     uses: ./.github/workflows/ci-target.yml
-    with: {ref: '${{ needs.trigger.outputs.ref }}', target: linux-arm64, triple: aarch64-linux-musl, runner: ubuntu-24.04-arm, shards: "${{ fromJSON(needs.trigger.outputs.shards || '{}')['linux-arm64'] || 1 }}", seed: kairo-0.3.0-aarch64-linux-musl.tar.xz}
+    with: {ref: '${{ needs.trigger.outputs.ref }}', target: linux-arm64, triple: aarch64-linux-musl, runner: ubuntu-24.04-arm, shards: "${{ fromJSON(needs.trigger.outputs.shards || '{}')['linux-arm64'] || 1 }}", sysroot: aarch64-linux-musl aarch64-linux-gnu-glibc2.31}
     secrets: {CI_DEPS_TOKEN: '${{ secrets.CI_DEPS_TOKEN }}'}
 
   win-x64:
@@ -219,7 +219,7 @@ jobs:
     needs: trigger
     if: needs.trigger.outputs.run == 'true'
     uses: ./.github/workflows/ci-target.yml
-    with: {ref: '${{ needs.trigger.outputs.ref }}', target: win-x64, triple: x86_64-windows-gnu, runner: windows-2025, shards: "${{ fromJSON(needs.trigger.outputs.shards || '{}')['win-x64'] || 1 }}", seed: kairo-0.3.0-x86_64-windows-gnu.zip, exe: '.exe'}
+    with: {ref: '${{ needs.trigger.outputs.ref }}', target: win-x64, triple: x86_64-windows-gnu, runner: windows-2025, shards: "${{ fromJSON(needs.trigger.outputs.shards || '{}')['win-x64'] || 1 }}", sysroot: x86_64-windows-gnu, exe: '.exe'}
     secrets: {CI_DEPS_TOKEN: '${{ secrets.CI_DEPS_TOKEN }}'}
 
   win-arm64:
@@ -227,7 +227,7 @@ jobs:
     needs: trigger
     if: needs.trigger.outputs.run == 'true'
     uses: ./.github/workflows/ci-target.yml
-    with: {ref: '${{ needs.trigger.outputs.ref }}', target: win-arm64, triple: aarch64-windows-gnu, runner: windows-11-arm, shards: "${{ fromJSON(needs.trigger.outputs.shards || '{}')['win-arm64'] || 1 }}", seed: kairo-0.3.0-aarch64-windows-gnu.zip, exe: '.exe'}
+    with: {ref: '${{ needs.trigger.outputs.ref }}', target: win-arm64, triple: aarch64-windows-gnu, runner: windows-11-arm, shards: "${{ fromJSON(needs.trigger.outputs.shards || '{}')['win-arm64'] || 1 }}", sysroot: aarch64-windows-gnu, exe: '.exe'}
     secrets: {CI_DEPS_TOKEN: '${{ secrets.CI_DEPS_TOKEN }}'}
 
   mac-arm64:
@@ -278,8 +278,8 @@ jobs:
       - name: Fetch the cross LLVM
         run: |
           set -euo pipefail
-          llvm=$(python3 Scripts/ci/fetch_seed.py --repo kairolang/ci-deps --tag llvm-23.1.6-f71528dff6e1 \
-                   --archive "kairo-cross-llvm-$TRIPLE.tar.zst" --sums .github/ci/llvm-23.1.6.sha256 \
+          llvm=$(python3 Scripts/ci/fetch_seed.py --repo kairolang/ci-deps --tag llvm-23.1.6-f71528dff6e1-r2 \
+                   --archive "kairo-cross-llvm-$TRIPLE.tar.zst" --sums .github/ci/llvm-23.1.6-r2.sha256 \
                    --out "$RUNNER_TEMP/llvm" --raw)
           python3 Scripts/ci_deps.py unpack "$llvm" --root "$PWD"
           tar -xzf out-kairo.tar.gz
