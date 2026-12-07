@@ -28,10 +28,21 @@ import package_release  # noqa: E402
 import cross_llvm  # noqa: E402
 
 
-def add_root(tar: tarfile.TarFile, base: Path, name: str) -> None:
-    """Adds base/name (a copy_root copy: no dangling links) as regular files."""
+def add_root(tar: tarfile.TarFile, base: Path, name: str) -> int:
+    """Adds base/name (a copy_root copy: no dangling links) as regular files. A directory link
+    back to the directory holding it or an ancestor (an Apple SDK's Ruby.framework/Headers/ruby)
+    has no regular-file form, and walking it never ends: it is left out. Returns how many were."""
+    loops = 0
     for dirpath, dirnames, filenames in os.walk(base / name, followlinks=True):
-        dirnames.sort()
+        here = os.path.realpath(dirpath)
+        keep = []
+        for d in sorted(dirnames):
+            t = os.path.realpath(os.path.join(dirpath, d))
+            if here == t or here.startswith(t + os.sep):
+                loops += 1
+            else:
+                keep.append(d)
+        dirnames[:] = keep
         rel_dir = Path(dirpath).relative_to(base)
         info = tarfile.TarInfo(rel_dir.as_posix())
         info.type, info.mode, info.mtime = tarfile.DIRTYPE, 0o755, 0
@@ -43,6 +54,7 @@ def add_root(tar: tarfile.TarFile, base: Path, name: str) -> None:
             info.size, info.mtime = len(data), 0
             info.mode = 0o755 if os.access(p, os.X_OK) else 0o644
             tar.addfile(info, io.BytesIO(data))
+    return loops
 
 
 def pack(out: Path, base: Path, names: list[str]) -> None:
@@ -54,12 +66,12 @@ def pack(out: Path, base: Path, names: list[str]) -> None:
         z = subprocess.Popen(["zstd", "-19", "-T0", "-q", "-c"], stdin=subprocess.PIPE, stdout=f)
         with tarfile.open(fileobj=z.stdin, mode="w|", format=tarfile.PAX_FORMAT) as tar:
             for n in names:
-                add_root(tar, Path(tmp), n)
+                dropped += add_root(tar, Path(tmp), n)
         z.stdin.close()
         if z.wait() != 0:
             sys.exit(f"zstd failed writing {out}")
     print(f"{out.name}: {len(names)} roots, {out.stat().st_size / (1 << 20):.1f} MiB, "
-          f"{dropped} links with no target left out")
+          f"{dropped} links with no target, or looping back to an ancestor, left out")
 
 
 def main() -> None:
