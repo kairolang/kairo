@@ -430,7 +430,36 @@ def extract(t: Target, cfg: dict, src: Path, share: Path) -> dict:
             if p.is_file():
                 rel = p.relative_to(v1).as_posix()
                 headers[rel] = classify_file(p, src, rel)
+    patch_headers(t, src, headers, build_files)
     return {"runtimes": data, "build_files": build_files, "headers": headers}
+
+
+# Headers a family gets in a patched form: family -> [(path under libcxx/include, old, new)].
+# The patched file is a generated one in the tables (the build tree and the installed
+# include/c++/v1 both see it), and `old` must occur exactly once so a source bump that
+# moves it fails here and not at a user's compile.
+#   wasi: locale_base_api.h includes ibm.h for every platform without a locale support
+#   header of its own. ibm.h defines strtod_l/strtof_l/strtold_l, which wasi-libc's stdlib.h
+#   declares under _GNU_SOURCE (always on for C++), and clang refuses the abi_tag on the
+#   redeclaration: any TU that reaches <locale> fails. LLVM 22 included ibm.h only on z/OS,
+#   which is what wasi gets here too.
+HEADER_PATCHES = {
+    "wasi": [("__locale_dir/locale_base_api.h",
+              "#    include <__locale_dir/locale_base_api/ibm.h>\n",
+              "#    if !defined(__wasi__)\n#      include <__locale_dir/locale_base_api/ibm.h>\n#    endif\n")],
+}
+
+
+def patch_headers(t: Target, src: Path, headers: dict, build_files: dict) -> None:
+    for rel, old, new in HEADER_PATCHES.get(t.family, []):
+        text = (src / "libcxx" / "include" / rel).read_text()
+        if text.count(old) != 1:
+            die(f"{t.name}: libcxx/include/{rel} has no single `{old.strip()}` to patch")
+        data = text.replace(old, new).encode()
+        if rel in headers:
+            headers[rel] = ("gen", data)
+        if f"include/c++/v1/{rel}" in build_files:
+            build_files[f"include/c++/v1/{rel}"] = ("gen", data)
 
 
 SRC_HASH = {}
@@ -713,6 +742,9 @@ def derive(share: Path, src: Path, curated: Path, tree: Path, scratch: Path, onl
     import ship_sysroot_inputs as ship
     global HEADERS
     HEADERS = headers
+    # the header-generating ninja targets run python scripts that live in the runtimes source;
+    # their .pyc would land there and break the source's registry hash
+    os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
     kit = make_kit(tree, scratch / "kit")
     _src_index(src)             # once, before the worker threads read it
     targets = all_targets(ship, only)

@@ -4,12 +4,12 @@
 ///   built from the wasi-libc input (FORMAT.md "wasi-libc"; the reference
 ///   runner is Scripts/build_wasi_libc_direct.py): its headers laid out, its
 ///   sources compiled, its archives written, its shared libraries linked by
-///   kld's wasm flavor. libc++ (the eh/ and noeh/ trees beside the libc) is
-///   not built from source yet and comes from the wasi/<v> base, copied per
-///   [bundle_layout] as the bundle provider copies one.
+///   kld's wasm flavor. libc++, libc++abi and libunwind are the runtimes
+///   stage's, like every other family's.
 ///
-///   Without the wasi-libc input (an older share) the base is the whole
-///   root, as for the bundle provider.
+///   A recipe that still has a [bundle_layout] (an older share: libc++ and,
+///   before wasi-libc, the whole libc come from the wasi/<v> base) gets that
+///   base copied as the bundle provider copies one.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -48,8 +48,8 @@ pub class WasiProvider derives SysrootProvider {
         return "wasi"
     }
 
-    /// Stage libc-headers: the base per [bundle_layout] (libc++ and, from an
-    /// older share, a prebuilt libc), then wasi-libc's [headers] over it.
+    /// Stage libc-headers: the base per [bundle_layout] when the recipe has
+    /// one (an older share), then wasi-libc's [headers] over it.
     pub override fn headers(self,
                             ctx:        *StageCtx,
                             const dst:  string,

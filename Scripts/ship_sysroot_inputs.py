@@ -30,8 +30,6 @@ is fetched. Sources, in the order kairo-sysroots' curate/ scripts consumed them:
                   library exactly, and crt/<a>/ = every other archive and object of lib/
   freebsd/, netbsd/  build/sysgen/bsd-trim/<name> when bsd-trim/DONE exists, else the curated
                   root; minus libcxx/, compiler-rt/ and usr/include/c++ (built from runtimes)
-  wasi/33/        the curated wasm32-wasi root minus compiler-rt/ and minus what wasi-libc/
-                  builds: libc++ (eh/, noeh/) and the LTO libc
   runtimes-recipe/  Scripts/runtimes_recipe.py: per-runtime compile tables (sources, flags,
                   archive layout) + generated headers, from a CMake configure of each family
                   recipe; the generator's no-CMake runtimes stage (Scripts/build_runtimes_direct.py)
@@ -96,7 +94,6 @@ BSD = {"freebsd": ("14.4", ["x86_64", "aarch64"]), "netbsd": ("10.1", ["x86_64"]
 # From-source inputs (Zig-style: the libc built from shipped sources + tables, no prebuilt
 # per-target base). Registered whenever their dir exists, so a run that skips them keeps them.
 EXTRA_KEYS = ["mingw-crt", "wasi-libc", "runtimes-template"]
-WASI_VERSION = "33"
 
 LICENSES = {   # input key prefix -> SPDX (sources.toml in kairo-sysroots)
     "musl": "MIT",
@@ -105,7 +102,6 @@ LICENSES = {   # input key prefix -> SPDX (sources.toml in kairo-sysroots)
     "mingw": "ZPL-2.1 AND LicenseRef-mingw-w64-public-domain",
     "freebsd": "BSD-2-Clause",
     "netbsd": "BSD-2-Clause",
-    "wasi": "Apache-2.0 WITH LLVM-exception AND MIT AND CC0-1.0",
     "runtimes": "Apache-2.0 WITH LLVM-exception",
     "runtimes-recipe": "Apache-2.0 WITH LLVM-exception",   # tables + generated headers from it
     "runtimes-template": "Apache-2.0 WITH LLVM-exception",   # the rule the tables follow, same headers
@@ -893,9 +889,11 @@ run = "link-only"
 '''
 
 FAMILIES["wasi"] = '''\
-# WASI (wasi-sdk 33). Reference invocations: kairo-sysroots curate/wasi.sh (layout, [toml]),
-# build-wasi-builtins.sh (builtins). The libc is built from wasi-libc/ (sources + tables,
-# Scripts/wasi_libc_recipe.py); libc++ is wasi/<v>'s EH build (same fork commit, P624).
+# WASI (wasi-sdk 33's libc, built from source). Reference invocations: kairo-sysroots
+# curate/wasi.sh (layout, [toml]), build-wasi-builtins.sh (builtins). The libc is built from
+# wasi-libc/ (sources + tables, Scripts/wasi_libc_recipe.py); compiler-rt builtins and
+# libunwind, libc++abi, libc++ (the EH variant, -fwasm-exceptions) come from the runtimes
+# source like every other family. No prebuilt input: wasi-sdk's own libc++ is upstream LLVM.
 family       = "wasi"
 provider     = "wasi"
 arches       = ["wasm32"]
@@ -903,8 +901,8 @@ os_version   = "33"
 name         = "wasm32-wasi"
 triple       = "wasm32-wasi"
 clang_triple = "wasm32-unknown-wasi"
-inputs       = ["wasi/{os_version}", "wasi-libc"]
-runtimes     = []                                 # the builtins stage (4.5) still runs cmake
+inputs       = ["wasi-libc"]
+runtimes     = ["libunwind", "libcxxabi", "libcxx"]
 crt_objects  = false
 cxx_abi      = "libcxxabi"
 sysname      = "WASI"
@@ -914,20 +912,28 @@ baremetal    = true
 resource_layout = "compiler-rt/lib/wasm32-unknown-wasi"
 builtins_name   = "libclang_rt.builtins.a"
 
-[bundle_layout]
-"include" = "include"
-"lib"     = "lib"
-
 [builtins]                                        # build-wasi-builtins.sh:54-68
 source     = "compiler-rt/lib/builtins"
 cmake_defs = ["CMAKE_BUILD_TYPE=Release", "CMAKE_SYSTEM_NAME={sysname}", "CMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY", "COMPILER_RT_BAREMETAL_BUILD=ON", "COMPILER_RT_DEFAULT_TARGET_ONLY=ON", "COMPILER_RT_INCLUDE_TESTS=OFF", "COMPILER_RT_OS_DIR=wasi", "LLVM_ENABLE_PER_TARGET_RUNTIME_DIR=OFF"]
 c_flags    = ["-isystem", "{stage}/include/wasm32-wasi"]
 assert_cache_regex = ["COMPILER_RT_HAS_wasm32_BFLOAT16:INTERNAL=1"]   # build-wasi-builtins.sh:71
 
-[layout]
-include = ["include"]
-lib     = ["lib"]
-gather  = []
+[runtimes_cmake]                                  # the wasi-sdk 33 libc++ configuration, read off its
+# __config_site and archives: ABI version 2, threads and the pthread API (wasi-libc has the
+# stubs), filesystem / localization / unicode on, hardening none, silent terminate (no
+# "terminating" strings in its libc++abi), exceptions as wasm EH, static only. CMake's WASI
+# platform is not UNIX and LLVM's cmake refuses a platform it cannot place: UNIX=ON, as wasi-sdk.
+# Standard (exnref) EH encoding, as wasi-sdk's eh build: legacy try is refused by wasmtime.
+# libunwind spells its exports __declspec(dllexport) off ELF/Mach-O unless symbols are hidden.
+cmake_defs = ["CMAKE_BUILD_TYPE=Release", "CMAKE_SYSTEM_NAME={sysname}", "CMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY", "UNIX=ON", "LLVM_ENABLE_PER_TARGET_RUNTIME_DIR=OFF", "LLVM_INCLUDE_TESTS=OFF", "LIBUNWIND_ENABLE_SHARED=OFF", "LIBUNWIND_USE_COMPILER_RT=ON", "LIBUNWIND_HIDE_SYMBOLS=ON", "LIBCXXABI_ENABLE_SHARED=OFF", "LIBCXXABI_USE_LLVM_UNWINDER=ON", "LIBCXXABI_USE_COMPILER_RT=ON", "LIBCXXABI_SILENT_TERMINATE=ON", "LIBCXX_ENABLE_SHARED=OFF", "LIBCXX_CXX_ABI=libcxxabi", "LIBCXX_USE_COMPILER_RT=ON", "LIBCXX_ABI_VERSION=2", "LIBCXX_HAS_PTHREAD_API=ON", "LIBCXX_INCLUDE_BENCHMARKS=OFF", "LIBCXX_ENABLE_STATIC_ABI_LIBRARY=OFF"]
+c_flags    = ["-fwasm-exceptions", "-mllvm", "-wasm-use-legacy-eh=false"]
+cxx_flags  = ["-fwasm-exceptions", "-mllvm", "-wasm-use-legacy-eh=false"]
+asm_flags  = ["-fwasm-exceptions", "-mllvm", "-wasm-use-legacy-eh=false"]
+
+[layout]                                          # libc++ lands where SYSROOT.toml looks for it
+include = ["include/wasm32-wasi/eh"]
+lib     = ["lib/wasm32-wasi/eh"]
+gather  = ["lib/libc++.a", "lib/libc++abi.a", "lib/libunwind.a", "lib/libc++experimental.a", "include/c++/v1"]
 
 [toml]
 triple        = "{triple}"
@@ -1930,25 +1936,6 @@ def build_bsd(c: Ctx) -> None:
                            "-nostdinc++ and libcxx/ replace), usr/lib, lib"]
 
 
-def build_wasi(c: Ctx) -> None:
-    src = c.curated / "wasm32-wasi"
-    out = fresh(c.share / "wasi") / WASI_VERSION
-    # What wasi-libc/ builds (the libc headers and libraries) is not shipped twice. This
-    # skip only ever matched a top-level noeh/, so the noeh/ trees under wasm32-wasi/ ship.
-    built = wasi_libc_built(c)
-    for d in ("include", "lib"):
-        copy_tree(src / d, out / d, lambda r, d=d: r == "noeh" or f"{d}/{r}" in built)
-    remove_empty_dirs(out)
-    must = ["lib/wasm32-wasi/eh/libc++.a"] + ([] if built else ["lib/wasm32-wasi/crt1-command.o"])
-    for m in must:
-        if not (out / m).is_file():
-            die(f"wasi: no {m}")
-    c.prov[f"wasi/{WASI_VERSION}"] = [
-        "curated wasm32-wasi root (wasi-sdk 33 sysroot): include/ and lib/ minus compiler-rt/"
-        + (f", minus the {len(built)} libc headers and libraries wasi-libc/ builds: libc++ "
-           "(eh/, noeh/) and the LTO libc (lib/wasm32-wasi/llvm-lto/, not built from source: P626)" if built else "")]
-
-
 def build_licenses(c: Ctx) -> None:
     lt, out = ROOT / "Scripts" / "license-texts", fresh(c.share / "licenses")
     m = ROOT / "Lib" / "libc" / "mingw"
@@ -1964,7 +1951,6 @@ def build_licenses(c: Ctx) -> None:
         "mingw": [m / "COPYING", m / "DISCLAIMER", m / "DISCLAIMER.PD"],
         "freebsd": [lt / "FreeBSD-COPYRIGHT.txt"],
         "netbsd": [lt / "NetBSD-COPYRIGHT.txt"],
-        "wasi": sorted((ROOT / "Lib/libc/wasi").glob("LICENSE*")),
         "runtimes": [ROOT / "Lib/llvm-runtimes/LICENSE.TXT"],
         "runtimes-recipe": [ROOT / "Lib/llvm-runtimes/LICENSE.TXT"],
         "runtimes-template": [ROOT / "Lib/llvm-runtimes/LICENSE.TXT"],
@@ -2072,7 +2058,7 @@ def stage_runtimes(c: Ctx) -> tuple[str, str, Path]:
 
 
 def write_registry(c: Ctx, rt_hash: str) -> None:
-    keys = ["musl", "linux-uapi", f"wasi/{WASI_VERSION}", "mingw"]
+    keys = ["musl", "linux-uapi", "mingw"]
     keys += GLIBC_KEYS
     keys += [f"{o}/{v}/{a}" for o, (v, arches) in BSD.items() for a in arches]
     if (c.share / "runtimes-recipe" / "index.toml").is_file():
@@ -2152,7 +2138,7 @@ def mb(b: int) -> str:
 CURATED_FAMILY = {"linux-musl": "musl", "linux-gnu": "glibc", "windows-gnu": "mingw",
                   "freebsd": "freebsd", "netbsd": "netbsd", "wasi": "wasi"}
 SHARE_DIRS = {"musl": ["musl", "linux-uapi"], "glibc": ["glibc"], "mingw": ["mingw"],
-              "freebsd": ["freebsd"], "netbsd": ["netbsd"], "wasi": ["wasi"],
+              "freebsd": ["freebsd"], "netbsd": ["netbsd"], "wasi": ["wasi-libc"],
               "common": ["families", "quirks.toml", "shims", "validate", "licenses", "registry.toml", "provenance.toml"]}
 
 
@@ -2371,19 +2357,19 @@ def classify(c, fam, arch, env, root, rel, p, trim_reason, mcache):
             return "DROPPED", "dangling symlink"
         return "GAP", "not in bsd input"
     if fam == "wasi":
-        if "/noeh/" in rel or rel.endswith("/noeh"):
-            return "DROPPED", "noeh libc++ variant: the recipe links eh/"
+        if "/noeh/" in rel or rel.endswith("/noeh") or "/llvm-lto" in rel:
+            return "DROPPED", "wasi-sdk's noeh libc++ and LTO variants: the recipe links eh/, no LTO libc"
         if rel in wasi_libc_built(c):
             return "DERIVED", "wasi-libc/wasm32-wasi.toml (built from wasi-libc sources)"
-        if _same(p, S / "wasi" / WASI_VERSION / rel):
-            return "VERBATIM", f"wasi/{WASI_VERSION}"
-        return "GAP", "not in wasi input"
+        if top in ("include", "lib") and "/eh" in rel:
+            return "DERIVED", f"{rt}: runtimes stage (4.7)"
+        return "GAP", "not built by wasi-libc/ or the runtimes stage"
     return "GAP", "unknown family"
 
 
 # ---------------------------------------------------------------- main
 
-STEPS = ["data", "musl", "uapi", "glibc", "mingw", "bsd", "wasi", "runtimes-recipe", "runtimes-template",
+STEPS = ["data", "musl", "uapi", "glibc", "mingw", "bsd", "runtimes-recipe", "runtimes-template",
          "mingw-crt", "wasi-libc", "licenses"]
 
 
@@ -2437,7 +2423,7 @@ def main() -> int:
     c.scratch.mkdir(parents=True, exist_ok=True)
     steps = a.only or STEPS
     fn = {"data": build_data, "musl": build_musl, "uapi": build_uapi, "glibc": build_glibc, "glibc-own": build_glibc_own,
-          "mingw": build_mingw, "bsd": build_bsd, "wasi": build_wasi, "runtimes-recipe": build_runtimes_recipe,
+          "mingw": build_mingw, "bsd": build_bsd, "runtimes-recipe": build_runtimes_recipe,
           "runtimes-template": build_runtimes_template,
           "mingw-crt": build_mingw_crt, "wasi-libc": build_wasi_libc, "licenses": build_licenses}
     for s in steps:
