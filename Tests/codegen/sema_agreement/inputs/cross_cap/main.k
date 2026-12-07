@@ -3,5 +3,6 @@ import util::*
 import many::*
 
 fn main() -> i32 {
-    return many<i32>(1) + twice<i32>(1) + other(0) - 908
+    // & 255: the exit status the test reads is the low byte on every host
+    return (many<i32>(1) + twice<i32>(1) + other(0) - 908) & 255
 }

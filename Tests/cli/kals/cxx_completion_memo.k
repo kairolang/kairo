@@ -53,3 +53,7 @@ fn main() -> i32 { return 0 }
 // CHECK-NEXT: run asked again how: memo
 // CHECK-NEXT: run disk changed how: run has push_back: True
 // CHECK-NEXT: run clean shutdown: yes
+
+// the live index worker is started by kals_child_spawn, which Windows does not have yet
+// (Analyzer/kals_io.h): there kals answers by a process per request, `how: run`
+// XFAIL: host-windows

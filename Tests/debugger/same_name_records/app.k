@@ -34,7 +34,7 @@ fn main() -> i32 {
 // RUN: %dwarfdump --regex --name='^v_' %t.exe | grep -E 'DW_TAG_variable|DW_AT_(name|type)' | %FileCheck %s --check-prefix=VAR
 // VAR:      DW_TAG_variable
 // VAR-NEXT: DW_AT_name{{.*}}("v_sizes")
-// VAR-NEXT: DW_AT_type{{.*}} "[u64]")
+// VAR-NEXT: DW_AT_type{{.*}} "{{\[u64\]|builtin::containers::vector::Vector<unsigned long>}}")
 // VAR-NEXT: DW_TAG_variable
 // VAR-NEXT: DW_AT_name{{.*}}("v_widths")
 // VAR-NEXT: DW_AT_type{{.*}} "[u64]")

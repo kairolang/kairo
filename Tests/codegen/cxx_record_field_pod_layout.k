@@ -158,11 +158,19 @@ fn main() -> i32 {
 // RUN: rm -rf %t.d
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
-// RUN: %t.exe | %FileCheck %s
+// sizes by data model: `long` is 8 bytes on LP64, 4 on Windows (LLP64). PK3 also
+// by platform: a @packed record packs its non-POD member on Darwin, as clang lays it out
+// RUN: %t.exe | %FileCheck %s --check-prefixes=CHECK,%if host-windows %{LLP64,COFF%} %else %{LP64%} %if host-linux %{--check-prefix=ELF%} %if host-darwin %{--check-prefix=MACHO%}
 
-// CHECK: DP2 24 8
-// CHECK-NEXT: DP4 24 8
-// CHECK-NEXT: PK2 17 1
-// CHECK-NEXT: DP3 16 8
-// CHECK-NEXT: PK3 24 8
+// LP64: DP2 24 8
+// LLP64: DP2 12 4
+// LP64-NEXT: DP4 24 8
+// LLP64-NEXT: DP4 12 4
+// LP64-NEXT: PK2 17 1
+// LLP64-NEXT: PK2 9 1
+// LP64-NEXT: DP3 16 8
+// LLP64-NEXT: DP3 8 4
+// ELF-NEXT: PK3 24 8
+// MACHO-NEXT: PK3 17 1
+// COFF-NEXT: PK3 12 4
 // CHECK-NEXT: zero 0

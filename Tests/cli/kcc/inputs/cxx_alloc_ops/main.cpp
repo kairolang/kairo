@@ -40,7 +40,7 @@ int main() {
     auto* b = new shapes::Box<int>(5);
     std::cout << "box " << shapes::box_get(b) << "\n";
     delete b;
-    auto* bl = new shapes::Box<long>(6L);
+    auto* bl = new shapes::Box<std::int64_t>(6);
     std::cout << "boxl " << bl->get() << "\n";
     delete bl;
     show("box");

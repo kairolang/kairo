@@ -56,4 +56,7 @@ fn main() -> i32 { return 0 }
 // RUN: test ! -e %t.d/never
 // HASH: clang -cc1
 // HASH: clang -cc1 {{.*}}std23.cc
-// HASH: {{ld(64)?\.lld}} {{.*}} std23.o geo.o --start-lib '<kairo-library>/*.o' --end-lib
+// A MinGW link has no --start-lib: its lazy objects are an archive made at link time.
+// HASH: {{ld(64)?\.lld}} {{.*}} std23.o geo.o
+// RUN: %if !host-windows %{ %kcc -### %S/inputs/std23.cc %S/inputs/geo.k -o %t.d/never 2>&1 | %FileCheck %s --check-prefix=LAZY %}
+// LAZY: {{ld(64)?\.lld}} {{.*}} std23.o geo.o --start-lib '<kairo-library>/*.o' --end-lib

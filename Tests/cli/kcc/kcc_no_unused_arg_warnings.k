@@ -18,15 +18,16 @@ fn main() -> i32 { return 0 }
 // RUN: echo 'int main(void) { return 0; }' > %t.d/m.c
 // RUN: echo '#include <stdio.h>' > %t.d/libc.c
 // RUN: echo '#include <stddef.h>' > %t.d/builtin.c
+// RUN: echo '' > %t.d/empty.c
 
 // -nostdinc, C and C++: no warning for kcc's own isolation words.
-// RUN: %kcc -nostdinc -c -x c /dev/null -o %t.d/a.o 2> %t.d/nostdinc_c.err
+// RUN: %kcc -nostdinc -c -x c %t.d/empty.c -o %t.d/a.o 2> %t.d/nostdinc_c.err
 // RUN: not grep 'argument unused' %t.d/nostdinc_c.err
-// RUN: %kcc -nostdinc -c -x c++ /dev/null -o %t.d/b.o 2> %t.d/nostdinc_cxx.err
+// RUN: %kcc -nostdinc -c -x c++ %t.d/empty.c -o %t.d/b.o 2> %t.d/nostdinc_cxx.err
 // RUN: not grep 'argument unused' %t.d/nostdinc_cxx.err
-// RUN: %kcc -nostdlibinc -c -x c /dev/null -o %t.d/c.o 2> %t.d/nostdlibinc.err
+// RUN: %kcc -nostdlibinc -c -x c %t.d/empty.c -o %t.d/c.o 2> %t.d/nostdlibinc.err
 // RUN: not grep 'argument unused' %t.d/nostdlibinc.err
-// RUN: %kcc -nostdinc++ -c -x c++ /dev/null -o %t.d/d.o 2> %t.d/nostdincxx.err
+// RUN: %kcc -nostdinc++ -c -x c++ %t.d/empty.c -o %t.d/d.o 2> %t.d/nostdincxx.err
 // RUN: not grep 'argument unused' %t.d/nostdincxx.err
 
 // The roots each one turns off.

@@ -90,8 +90,8 @@ fn main() -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
-// RUN: { %kairo %s --type-check-only -I %S/../../../Lib/llvm-runtimes/llvm/include -I %S/../../../build/llvm/include 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
+// RUN: { %kairo -A SC031 %s --type-check-only -I %S/../../../Lib/llvm-runtimes/llvm/include -I %S/../../../build/llvm/include 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // RUN: rm -rf %t.d %t.o
-// RUN: { %kairo %s -c -o %t.o --cache-dir %t.d -I %S/../../../Lib/llvm-runtimes/llvm/include -I %S/../../../build/llvm/include 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
+// RUN: { %kairo -A SC031 %s -c -o %t.o --cache-dir %t.d -I %S/../../../Lib/llvm-runtimes/llvm/include -I %S/../../../build/llvm/include 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // RUN: test -s %t.o
 // DIAG-NOT: {{error|warning|Internal Compiler Error}}

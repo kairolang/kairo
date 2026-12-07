@@ -102,7 +102,7 @@ fn main() -> i32 {
 // RUN: %dwarfdump --regex --name='^(.*::)?count_up$' %t.exe | grep -o 'DW_AT_decl_line.*' | sort -u | %FileCheck %s --check-prefix=GENERATOR --implicit-check-not=DW_AT_decl_line
 // RUN: %dwarfdump --regex --name='^(.*::)?pick_or$' %t.exe | grep -o 'DW_AT_decl_line.*' | sort -u | %FileCheck %s --check-prefix=NULLABLE --implicit-check-not=DW_AT_decl_line
 // RUN: %dwarfdump --regex --name='^(.*::)?tally$' %t.exe | grep -o 'DW_AT_decl_line.*' | sort -u | %FileCheck %s --check-prefix=MATCH --implicit-check-not=DW_AT_decl_line
-// RUN: %dwarfdump --regex --name='^(.*::)?main$' %t.exe | grep -o 'DW_AT_decl_line.*' | sort -u | %FileCheck %s --check-prefix=MAIN --implicit-check-not=DW_AT_decl_line
+// RUN: %dwarfdump --regex --name='^(.*::)?main$' %t.exe | grep -o 'DW_AT_decl_line.*' | sort -u | %FileCheck %s --check-prefix=MAIN
 // ENUM:      DW_AT_decl_line (6)
 // METHOD:    DW_AT_decl_line (21)
 // DEEP:      DW_AT_decl_line (28)
@@ -111,4 +111,5 @@ fn main() -> i32 {
 // GENERATOR: DW_AT_decl_line (42)
 // NULLABLE:  DW_AT_decl_line (48)
 // MATCH:     DW_AT_decl_line (52)
+// A debug-info C runtime (llvm-mingw's crtexewin.c on Windows arm64) declares main too, at its own line.
 // MAIN:      DW_AT_decl_line (64)

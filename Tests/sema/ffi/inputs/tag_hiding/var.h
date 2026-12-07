@@ -1,1 +1,1 @@
-inline long timezone = 3;
+static long timezone = 3;

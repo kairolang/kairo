@@ -53,10 +53,11 @@ fn main(argc: i32) -> i32 {
 // RUN: %t.exe a b c 2> %t.e4; test $? -eq 134
 // RUN: %FileCheck %s --check-prefix=EMPTY --match-full-lines < %t.e4
 // RUN: %t.exe a b c d 2> %t.e5; test $? -eq 134
-// RUN: python3 -c "import sys; d=open(sys.argv[1],'rb').read(); print(len(d), d.count(b'x'), d.endswith(b'x\n'))" %t.e5 | %FileCheck %s --check-prefix=HUGE
+// RUN: python3 -c "import sys; d=open(sys.argv[1],'rb').read().replace(b'\r\n',b'\n'); print(len(d), d.count(b'x'), d.endswith(b'x\n'))" %t.e5 | %FileCheck %s --check-prefix=HUGE
 // PARAM: kairo: assertion failed at {{.*}}assert_message_forms_run.k:11:5: assert 1 > 2: from a parameter
 // CONCAT: kairo: assertion failed at {{.*}}assert_message_forms_run.k:15:5: assert 2 > 3: joined and more
 // FSTR: kairo: assertion failed at {{.*}}assert_message_forms_run.k:19:5: assert v == 0: v was 7
 // EMPTY: kairo: assertion failed at {{.*}}assert_message_forms_run.k:23:5: assert 3 > 4
-// The runtime writes at most 4096 bytes and then a newline.
+// The runtime writes at most 4096 bytes and then a newline (a Windows
+// stderr turns it into CR LF; the check reads the file with CR LF as LF).
 // HUGE: 4097 {{[0-9]+}} True

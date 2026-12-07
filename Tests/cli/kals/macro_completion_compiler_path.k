@@ -28,3 +28,7 @@ fn main() -> i32 { return 0 }
 // CHECK-NEXT: broken macros: ['mre_deep!', 'mre_own!']
 // CHECK-NEXT: broken builtin macro: yes
 // CHECK-NEXT: live clean shutdown: yes
+
+// the live index worker is started by kals_child_spawn, which Windows does not have yet
+// (Analyzer/kals_io.h): there kals answers by a process per request, `how: run`
+// XFAIL: host-windows

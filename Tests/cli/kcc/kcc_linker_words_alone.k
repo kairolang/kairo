@@ -17,7 +17,8 @@ fn main() -> i32 { return 0 }
 // RUN: test ! -s %t.d/ver.err
 // RUN: test "$(wc -l < %t.d/ver.out)" -eq 1
 // RUN: %FileCheck %s --check-prefix=LLD < %t.d/ver.out
-// LLD: {{^}}LLD {{[0-9]+\.[0-9]+\.[0-9]+}} {{.*}}(compatible with GNU linkers){{$}}
+// ld64.lld's banner has no "(compatible with GNU linkers)".
+// LLD: {{^}}LLD {{[0-9]+\.[0-9]+\.[0-9]+}} {{.*}}{{$}}
 
 // The other spellings of the same line.
 // RUN: cd %t.d && %kcc -Xlinker --version 2>&1 | %FileCheck %s --check-prefix=LLD
@@ -35,7 +36,8 @@ fn main() -> i32 { return 0 }
 // RUN: cd %t.d && not %kcc -Wl,-v > lv.out 2> lv.err
 // RUN: %FileCheck %s --check-prefix=LLD < %t.d/lv.out
 // RUN: %FileCheck %s --check-prefix=NOMAIN < %t.d/lv.err
-// NOMAIN: undefined symbol: main
+// The MinGW runtime's entry asks for WinMain, ld64.lld's symbols have a leading underscore.
+// NOMAIN: undefined symbol: {{_?(main|WinMain)}}
 
 // Nothing at all: still no input files.
 // RUN: cd %t.d && not %kcc > none.out 2> none.err

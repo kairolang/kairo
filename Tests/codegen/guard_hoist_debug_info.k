@@ -52,8 +52,9 @@ fn main() -> i32 {
 // RUN: %t.d/run.exe | %FileCheck %s --check-prefix=OUT
 
 // HOIST-LABEL: define {{.*}}@_ZN22guard_hoist_debug_info3subE
-// HOIST:       call void @_Z15__kairo_ix_failmbm(
-// HOIST-NOT:   call void @_Z15__kairo_ix_failmbm(
+// size_t mangles as m (LP64) or y (LLP64): the failure call is _Z15__kairo_ix_fail<size_t>b<size_t>.
+// HOIST:       call void @_Z15__kairo_ix_fail{{[a-z]b[a-z]}}(
+// HOIST-NOT:   call void @_Z15__kairo_ix_fail{{[a-z]b[a-z]}}(
 // HOIST:       {{^}}}
 
 // OUT: 4294967294 4294967294 8

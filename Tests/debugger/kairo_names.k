@@ -168,7 +168,7 @@ fn main() -> i32 {
 // VAR-NEXT: DW_AT_name{{.*}}("v_int")
 // VAR-NEXT: DW_AT_type{{.*}} "i32")
 // VAR-NEXT: DW_AT_name{{.*}}("v_size")
-// VAR-NEXT: DW_AT_type{{.*}} "u64")
+// VAR-NEXT: DW_AT_type{{.*}} "{{u64|unsigned long}}")
 // VAR-NEXT: DW_AT_name{{.*}}("v_wide")
 // VAR-NEXT: DW_AT_type{{.*}} "u64")
 // VAR-NEXT: DW_AT_name{{.*}}("v_small")

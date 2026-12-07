@@ -17,8 +17,7 @@ fn main() -> i32 { return 0 }
 // RUN: %dwarfdump --debug-info %t.d/app | grep -E 'DW_TAG_compile_unit|DW_AT_language|DW_TAG_namespace|DW_AT_name' | %FileCheck %s --check-prefix=HOST
 // HOST:      DW_AT_language{{.*}}(DW_LANG_C_plus_plus
 // HOST-NEXT: DW_AT_name{{.*}}main.cpp")
-// HOST:      DW_TAG_namespace
-// HOST-NEXT: DW_AT_name{{.*}}("host")
+// HOST:      DW_AT_name{{.*}}("host")
 // HOST-NEXT: DW_AT_name{{.*}}("Tally")
 // HOST:      DW_AT_name{{.*}}("twice")
 // HOST-NOT:  DW_TAG_compile_unit

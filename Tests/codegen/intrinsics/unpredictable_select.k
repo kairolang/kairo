@@ -68,9 +68,11 @@ fn main() -> i32 {
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe
 
-// REQUIRES: host-x86_64
+// REQUIRES: host-x86_64, sysroot-x86_64-linux-musl
+// the assembly is checked for one ELF target: the labels are Itanium manglings of the
+// LP64 `u64` and the registers are the SysV argument registers
 // RUN: rm -rf %t.dir && mkdir -p %t.dir
-// RUN: cd %t.dir && %kairo %s -O2 -S -o %t.dir/out.s
+// RUN: cd %t.dir && %kairo %s --target=x86_64-linux-musl -O2 -S -o %t.dir/out.s
 // RUN: %FileCheck %s --check-prefix=ASM --input-file=%t.dir/out.s
 // ASM-LABEL: 5plainEPKmmm:
 // ASM-NOT:   cmov

@@ -40,4 +40,4 @@ fn main() -> i32 {
 // IR-NOT:    struct timezone {
 // IR-NOT:    struct pair {
 // IR:        struct{{ ?}}::timezone * p = ::get_tz();
-// IR:        [[CXX_I64]] off = ::timezone;
+// IR:        [[CXX_I64]] off = {{(static_cast<[^>]*>\( )?}}::timezone{{\)?}};
