@@ -1,0 +1,36 @@
+name: Source checks
+
+# Every submodule path stays a submodule, and no added line names an absolute
+# path into one machine (a home directory or a mount): Scripts/source_checks.py, which
+# the pre-commit hook runs on the staged change. Needs no compiler and no
+# secrets, so it runs on every pull request, a fork's too, and on every push.
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Submodules and absolute paths
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Every submodule path is a submodule
+        run: python3 Scripts/source_checks.py submodules --tree HEAD
+
+      - name: No added line names an absolute path into one machine
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # a branch's first push has no before: its commits since it left main
+          if ! git cat-file -e "${BASE:-0}^{commit}" 2>/dev/null; then
+            BASE=$(git merge-base HEAD origin/main)
+          fi
+          python3 Scripts/source_checks.py paths --range "$BASE..HEAD"

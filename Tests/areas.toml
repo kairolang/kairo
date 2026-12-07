@@ -68,9 +68,10 @@ no_tests = [
   ".github/workflows/ci-command.yml", ".github/workflows/label-issue.yml",
   ".github/workflows/label-pr.yml", ".github/workflows/labels.yml",
   ".github/workflows/release-to-main.yml", ".github/workflows/test-areas.yml",
-  ".github/workflows/welcome.yml",
+  ".github/workflows/welcome.yml", ".github/workflows/source-checks.yml",
   "Scripts/ci/label_issue.py", "Scripts/ci/label_pr.py", "Scripts/ci/sync_labels.py",
   "Scripts/check_test_areas.py", "Scripts/test_scope.py", "Scripts/git-hooks/**",
+  "Scripts/source_checks.py",
 ]
 
 [[area]]

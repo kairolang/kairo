@@ -302,6 +302,37 @@ jobs:
             exit 1
           }
 
+  # kfmt from this run's own build, on the Kairo sources the change touches
+  # (scope.py's changed.txt; Scripts/source_checks.py format). Tests are left
+  # alone: many pin line:col positions.
+  format:
+    name: Formatted (kfmt)
+    needs: [trigger, linux-x64]
+    # needs only linux-x64's build, like self-rebuild: fails at the download
+    # when the build failed
+    if: ${{ !cancelled() && needs.trigger.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.trigger.outputs.ref }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-linux-x64-kfmt
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-scope
+          path: scope
+
+      - name: The changed Kairo sources are as kfmt writes them
+        run: |
+          tar -xzf out-kfmt.tar.gz
+          python3 Scripts/source_checks.py format --kfmt rel/bin/kfmt --files-from scope/changed.txt
+
   # Judges the whole run: the long report (every failure's output) on the
   # run's page and in the ci-report artifact with the shards' lit -v logs, the
   # short one as the pull request's comment and its summary check. It checks
@@ -309,7 +340,7 @@ jobs:
   # checks and comments, and it reads the shards' results only as data.
   summary:
     name: Results
-    needs: [trigger, linux-x64, linux-arm64, win-x64, win-arm64, mac-arm64, self-rebuild]
+    needs: [trigger, linux-x64, linux-arm64, win-x64, win-arm64, mac-arm64, self-rebuild, format]
     if: ${{ always() && needs.trigger.result == 'success' && needs.trigger.outputs.run == 'true' }}
     runs-on: ubuntu-24.04
     permissions:
@@ -346,7 +377,7 @@ jobs:
           rc=0
           python3 Scripts/ci/gate.py results --expect "$EXPECT" --needs "$NEEDS" --sha "$SHA" \
             --scope scope/scope.md --comment comment.md --report report.md \
-            --badges badges --targets "$TARGETS" || rc=1
+            --failed failed.txt --badges badges --targets "$TARGETS" || rc=1
           cat report.md >> "$GITHUB_STEP_SUMMARY"
           echo "failed=$([ "$rc" = 0 ] && echo false || echo true)" >> "$GITHUB_OUTPUT"
           exit $rc
@@ -360,6 +391,15 @@ jobs:
             comment.md
             results/*.log
           retention-days: 14
+
+      # scope.py reads it in the branch's next push run: these tests run again
+      # whatever that push changes. Kept long, since a branch can sit for weeks.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.j.outputs.failed != '' }}
+        with:
+          name: ci-failed
+          path: failed.txt
+          retention-days: 90
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.j.outputs.failed != '' }}

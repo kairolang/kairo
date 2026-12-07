@@ -5,7 +5,7 @@ FAIL, UNRESOLVED and TIMEOUT fail the gate. XPASS does not: it is reported as a
 warning because the test's XFAIL line is stale and has to be dropped.
 
     gate.py RESULTS... [--expect N] [--needs JSON] [--sha SHA] [--scope FILE]
-                       [--comment FILE] [--report FILE]
+                       [--comment FILE] [--report FILE] [--failed FILE]
                        [--badges DIR --targets T:N,...]
 
 Each RESULTS is a lit JSON file, or a directory searched for `*.json`; a file is
@@ -18,6 +18,8 @@ it too.
 each failed test with the end of its output, a link to the run); --report the
 long form, every failure's whole output as `lit -v` prints it, for the run's
 summary page. SCOPE (scope.py's scope.md) says which tests ran and why.
+--failed writes the name of every test that failed on any target, one a line
+after a `#` header line; scope.py runs them again in the next push run.
 
 With --badges DIR --targets T:N,..., it also writes one shields.io endpoint
 file per target, DIR/<target>.json, DIR/tests.json for all of them, and
@@ -243,6 +245,7 @@ def main():
     ap.add_argument("--scope", help="scope.py's scope.md")
     ap.add_argument("--comment", help="write the pull request's comment here")
     ap.add_argument("--report", help="write the long report here")
+    ap.add_argument("--failed", help="write the failed tests' names here (scope.py's carry)")
     ap.add_argument("--badges", help="write shields.io endpoint files to this directory")
     ap.add_argument("--targets", default="", help="target:shards,...")
     a = ap.parse_args()
@@ -275,6 +278,10 @@ def main():
     if a.report:
         with open(a.report, "w") as fh:
             fh.write(report(per, targets, a.sha, scope, fails, xpass, jobs, missing, a.expect))
+    if a.failed:
+        # the header keeps the file non-empty: a run with no failures still uploads one
+        with open(a.failed, "w", newline="\n") as fh:
+            fh.write(f"# failed tests of {a.sha or 'this run'}\n" + "".join(f"{n}\n" for n in sorted(fails)))
     print(short)
     return 1 if fails or jobs or missing else 0
 

@@ -88,6 +88,8 @@ No tests == no merge.
 
 ### Commits
 
+Install the repository's hooks once per clone with `git config core.hooksPath Scripts/git-hooks`: the pre-commit hook formats staged Kairo sources with kfmt and checks submodules, test areas and absolute local paths, the same checks CI runs.
+
 Each commit must:
 
 - Be atomic (one logical change)
