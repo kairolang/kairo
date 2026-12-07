@@ -582,7 +582,7 @@ pub class SysGen {
                 continue
             }
 
-            var dot  = LinkText::find(src->copy(), ".", 0)
+            var dot  = LinkText::find(*src, ".", 0)
             var stem = LinkText::slice(*src, 0, dot)
             var lang = LinkText::slice(*src, dot + 1, src->size())
             var bin = LinkText::join(
@@ -1372,7 +1372,7 @@ pub class SysGen {
 
         for *q in ctx->quirks {
             for *a in q->assert_file_contains {
-                var colon = LinkText::find(a->copy(), ":", 0)
+                var colon = LinkText::find(*a, ":", 0)
                 var file  = root.copy() + "/" + LinkText::slice(*a, 0, colon)
                 var want  = LinkText::slice(*a, colon + 1, a->size())
                 var text  = ""
@@ -1740,7 +1740,7 @@ pub class SysGen {
         while i < n {
             var c = text.data()[i]
             if c == ('/' as u8) && i + 1 < n && text.data()[i + 1] == ('*' as u8) {
-                var e = LinkText::find(text.copy(), "*/", i + 2)
+                var e = LinkText::find(text, "*/", i + 2)
                 i = if (e >= n) => (n) else => (e + 2)
                 continue
             }
@@ -1792,7 +1792,7 @@ pub class SysGen {
     priv static fn _sysroots_in(const text: string) -> [string] {
         var out: [string]
         var pat           = "--sysroot="
-        var i             = LinkText::find(text.copy(), pat.copy(), 0)
+        var i             = LinkText::find(text, pat, 0)
         while i < text.size() {
             var b = i + pat.size()
             var e = b
@@ -1808,7 +1808,7 @@ pub class SysGen {
                 out.push(r.copy())
             }
 
-            i = LinkText::find(text.copy(), pat.copy(), e)
+            i = LinkText::find(text, pat, e)
         }
 
         return out
@@ -1924,7 +1924,7 @@ pub class SysGen {
     /// `s` with the path prefix `from` (a stage's .tmp, renamed on
     /// failure) spelled `to`.
     priv static fn _moved(const s: string, const from: string, const to: string) -> string {
-        var at = LinkText::find(s.copy(), from.copy(), 0)
+        var at = LinkText::find(s, from, 0)
         if at >= s.size() {
             return s.copy()
         }

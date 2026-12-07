@@ -305,6 +305,8 @@ pub class SysrootManifest {
     /// sysroot named armv7-linux-musl). "" in roots older than ksys: the
     /// driver then derives it (FlagTranslator::clang_triple).
     pub var clang_triple: string
+    /// The LLVM the root's runtimes were built by. load() refuses a major
+    /// other than the toolchain's; "" (a root of the user's own) is not checked.
     pub var llvm_version: string
     pub var family:       string
     /// glibc_version: the glibc the sysroot's libc is (its "floor"), "" for
@@ -379,7 +381,23 @@ pub class SysrootManifest {
             return false
         }
 
+        // a root's prebuilt libc++, libunwind and compiler-rt builtins come from
+        // the LLVM it records; from another major they link without a word and
+        // compute garbage (f128 libcalls on windows-gnu). a root that records
+        // none is the user's own and is taken as is
+        var want = SysrootManifest::toolchain_llvm_version()
+        if !out.llvm_version.is_empty()
+            && SysrootManifest::_major(out.llvm_version) != SysrootManifest::_major(want) {
+            out.error = f"llvm_version {out.llvm_version} does not match this toolchain's LLVM {want}: the sysroot's runtimes were built by another LLVM; rebuild it with `ksys build {out.triple} --out <dir>`"
+            return false
+        }
+
         return true
+    }
+
+    // "23.1.6" -> "23"
+    priv static fn _major(const v: string) -> string {
+        return LinkText::slice(v, 0, LinkText::find(v, ".", 0))
     }
 
     priv fn _set(self, const key: string, @inout v: TomlValue) -> bool {

@@ -113,7 +113,7 @@ pub class LinkDiag {
                 fresh = true
             }
 
-            var obj      = LinkText::find(rest.copy(), ":(", 0)
+            var obj      = LinkText::find(rest, ":(", 0)
             var have_obj = obj < rest.size()
             if have_obj {
                 rest = LinkText::slice(rest, 0, obj)
@@ -136,9 +136,9 @@ pub class LinkDiag {
     /// stays a warning.
     priv static fn _classify(const line: string) -> LinkMessage {
         var n  = line.size()
-        var pe = LinkText::find(line.copy(), ": error: ", 0)
-        var pw = LinkText::find(line.copy(), ": warning: ", 0)
-        var pn = LinkText::find(line.copy(), ": note: ", 0)
+        var pe = LinkText::find(line, ": error: ", 0)
+        var pw = LinkText::find(line, ": warning: ", 0)
+        var pn = LinkText::find(line, ": note: ", 0)
 
         if pe < n && pe <= pw && pe <= pn {
             return LinkDiag::make(

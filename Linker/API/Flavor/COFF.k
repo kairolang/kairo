@@ -427,7 +427,7 @@ pub class COFFArgs {
                              @inout msgs: [LinkMessage]) {
         var name = spec.copy()
         var mode = ""
-        var c    = LinkText::find(spec.copy(), ":", 0)
+        var c    = LinkText::find(spec, ":", 0)
         if c < spec.size() {
             mode = LinkText::slice(spec, 0, c)
             name = LinkText::slice(spec, c + 1, spec.size())
@@ -565,7 +565,7 @@ pub class COFFArgs {
     priv static fn _user_links_crt(o: *LinkerOptions) -> bool {
         for *spec in o->link_libs {
             var n = spec->copy()
-            var c = LinkText::find(spec->copy(), ":", 0)
+            var c = LinkText::find(*spec, ":", 0)
             if c < spec->size() {
                 n = LinkText::slice(*spec, c + 1, spec->size())
             }

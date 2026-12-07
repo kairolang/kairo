@@ -527,6 +527,22 @@ HOST_ROOTS = {
 }
 
 
+def check_roots_version(sr: Path, names: list[str]) -> None:
+    """Dies unless each root's SYSROOT.toml records the LLVM major Lib/llvm-runtimes pins: its
+    libc++, libunwind and compiler-rt builtins are that LLVM's, and the shipped linker refuses a
+    root from another major at load (SysrootManifest::load)."""
+    want = cross_llvm.src_llvm_version(ROOT / "Lib" / "llvm-runtimes")
+    bad = []
+    for name in names:
+        with open(sr / name / "SYSROOT.toml", "rb") as f:
+            got = tomllib.load(f).get("llvm_version", "")
+        if got.split(".")[0] != want.split(".")[0]:
+            bad.append(f"{name} ({got or 'no llvm_version'})")
+    if bad:
+        die(f"{sr}: roots built for another LLVM than Lib/llvm-runtimes ({want}): {', '.join(bad)}; "
+            "regenerate them with ksys (ksys build <root> --out <dir>)")
+
+
 def stage_sysroots(triple: str, dst: Path, legacy: bool) -> None:
     """sysroot/: the host's HOST_ROOTS (default) or every redistributable root (legacy)."""
     sr = (tree_of(triple) / "sysroot").resolve()
@@ -556,6 +572,7 @@ def stage_sysroots(triple: str, dst: Path, legacy: bool) -> None:
     if not shipped:
         log("sysroot/: no prebuilt roots for this host (ksys builds every target)")
         return
+    check_roots_version(sr, sorted(shipped))
     (dst / "sysroot").mkdir()
     # The manifest names only what ships: a 0.2.0 reader took it as the list of roots on disk.
     kept = dict(manifest, targets={n: t for n, t in manifest["targets"].items() if n in shipped})

@@ -69,7 +69,7 @@ pub class LinkText {
     }
 
     /// First index of `p` in `s` at or after `from`; s.size() if absent.
-    pub static fn find(s: string, p: string, from: usize) -> usize {
+    pub static fn find(const s: string, const p: string, from: usize) -> usize {
         var n = s.size()
         var m = p.size()
         if from >= n {
@@ -106,7 +106,7 @@ pub class LinkText {
             return true
         }
 
-        return LinkText::find(s.copy(), p.copy(), 0) < s.size()
+        return LinkText::find(s, p, 0) < s.size()
     }
 
     pub static fn trim(const s: string) -> string {

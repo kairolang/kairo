@@ -275,7 +275,7 @@ pub class SysTemplate {
                     continue
                 }
 
-                var eq = LinkText::find(c->copy(), "=", 0)
+                var eq = LinkText::find(*c, "=", 0)
                 var vs = SysUtil::split(LinkText::slice(*c, eq + 1, c->size()), ('|' as u8))
                 if !SysUtil::contains(vs, p->get(LinkText::slice(*c, 0, eq))) {
                     all = false
@@ -299,13 +299,13 @@ pub class SysTemplate {
                          const sfx:  string,
                          @inout ref: string,
                          @inout why: string) -> bool {
-        var atp    = LinkText::find(e.copy(), "@", 0)
+        var atp    = LinkText::find(e, "@", 0)
         var body   = LinkText::slice(e, 0, atp)
         var pid    = LinkText::slice(e, atp + 1, e.size())
-        var col    = LinkText::find(body.copy(), ":", 0)
+        var col    = LinkText::find(body, ":", 0)
         var rt     = LinkText::slice(body, 0, col)
         var rest   = LinkText::slice(body, col + 1, body.size())
-        var eq     = LinkText::find(rest.copy(), "=", 0)
+        var eq     = LinkText::find(rest, "=", 0)
         var path   = LinkText::slice(rest, 0, eq)
         var member = LinkFS::filename(path) + sfx
         if eq < rest.size() {

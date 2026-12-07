@@ -658,7 +658,7 @@ pub class SysRuntimes {
             }
 
             var how   = m.raw_vals[i].text.copy()
-            var colon = LinkText::find(how.copy(), ":", 0)
+            var colon = LinkText::find(how, ":", 0)
             if colon >= how.size() {
                 return out.refuse(
                     f"{man}: {m.raw_keys[i]} = \x22{how}\x22 is neither src: nor gen:",
@@ -852,7 +852,7 @@ pub class SysRuntimes {
 
     /// The object a member ref `<runtime>:<entry>` was compiled to.
     priv static fn _obj(env: *RtEnv, const ref: string) -> string {
-        var colon = LinkText::find(ref.copy(), ":", 0)
+        var colon = LinkText::find(ref, ":", 0)
         var rt    = LinkText::slice(ref, 0, colon)
         var e     = LinkText::slice(ref, colon + 1, ref.size())
         return env->work.copy() + "/obj/" + rt + "/" + SysRuntimes::_entry_member(
@@ -862,13 +862,13 @@ pub class SysRuntimes {
 
     /// `<path>` or `<path>=<member>`: the source path.
     priv static fn _entry_path(const e: string) -> string {
-        var eq = LinkText::find(e.copy(), "=", 0)
+        var eq = LinkText::find(e, "=", 0)
         return if (eq >= e.size()) => (e.copy()) else => LinkText::slice(e, 0, eq)
     }
 
     /// The member (object) name: after `=`, else the file name + ".o".
     priv static fn _entry_member(const e: string) -> string {
-        var eq = LinkText::find(e.copy(), "=", 0)
+        var eq = LinkText::find(e, "=", 0)
         if eq < e.size() {
             return LinkText::slice(e, eq + 1, e.size())
         }

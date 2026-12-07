@@ -952,7 +952,7 @@ pub class SysSdk {
 
     /// `name` against `pat`, which holds at most one `*`.
     priv static fn _glob(const name: string, const pat: string) -> bool {
-        var star = LinkText::find(pat.copy(), "*", 0)
+        var star = LinkText::find(pat, "*", 0)
         if star >= pat.size() {
             return name == pat
         }

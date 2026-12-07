@@ -453,7 +453,7 @@ pub class GlibcProvider derives SysrootProvider {
         }
 
         var v     = ctx->target.libc_version.copy()
-        var dot   = LinkText::find(v.copy(), ".", 0)
+        var dot   = LinkText::find(v, ".", 0)
         var minor = LinkText::slice(v, dot + 1, v.size())
         var fixed = ""
         var hits  = 0
@@ -817,7 +817,7 @@ pub class GlibcProvider derives SysrootProvider {
     /// `v` is in it (a bare release means from it to the newest).
     pub static fn in_ranges(const spec: string, const v: string) -> bool {
         for *r in SysUtil::split(spec, (',' as u8)) {
-            var dash = LinkText::find(r->copy(), "-", 0)
+            var dash = LinkText::find(*r, "-", 0)
             var lo = if (dash < r->size()) => (LinkText::slice(*r, 0, dash)) else => r->copy()
             var hi = if (dash < r->size()) => (LinkText::slice(*r, dash + 1, r->size())) else => ""
             if SysUtil::version_less(v, lo) {

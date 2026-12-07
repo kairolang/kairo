@@ -2369,7 +2369,7 @@ pub class Toolchain {
     /// for SDKSettings.json, nothing more. "" when absent.
     static fn json_string(text: string, const key: string) -> string {
         var pat = "\"" + key + "\""
-        var i   = LinkText::find(text.copy(), pat.copy(), 0)
+        var i   = LinkText::find(text, pat, 0)
         while i < text.size() {
             var j = Toolchain::_skip_ws(text.copy(), i + pat.size())
             if j < text.size() && text.data()[j] == (':' as u8) {
@@ -2378,11 +2378,11 @@ pub class Toolchain {
                     return ""
                 }
 
-                var e = LinkText::find(text.copy(), "\"", j + 1)
+                var e = LinkText::find(text, "\"", j + 1)
                 return LinkText::slice(text, j + 1, e)
             }
 
-            i = LinkText::find(text.copy(), pat.copy(), i + 1)
+            i = LinkText::find(text, pat, i + 1)
         }
 
         return ""

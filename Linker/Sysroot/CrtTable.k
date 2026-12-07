@@ -299,7 +299,7 @@ pub class SysCrt {
             }
 
             for *e in g->sources {
-                var eq = LinkText::find(e->copy(), "=", 0)
+                var eq = LinkText::find(*e, "=", 0)
                 if eq >= e->size() {
                     jobs.wait_all()
                     return out.refuse(
@@ -378,7 +378,7 @@ pub class SysCrt {
                 end -= 1
             }
 
-            var sp = LinkText::find(l.copy(), " ", 0)
+            var sp = LinkText::find(l, " ", 0)
             var we = if (sp < l.size()) => (sp) else => end
             var at = we
             for var j: usize = 0; j < we; ++j {
@@ -424,7 +424,7 @@ pub class SysCrt {
                           const to:   string,
                           hard:       bool,
                           @inout err: string) -> bool {
-        var colon = LinkText::find(how.copy(), ":", 0)
+        var colon = LinkText::find(how, ":", 0)
         var kind = if (colon < how.size()) => (LinkText::slice(how, 0, colon)) else => ""
         if kind != "src" && kind != "gen" {
             err = f"\x27{how}\x27 is neither src: nor gen:"

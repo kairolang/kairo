@@ -189,7 +189,7 @@ pub class SysRecipe {
     pub fn expand(self, const tmpl: string, t: *SysTarget) -> string {
         var s = tmpl.copy()
         for var i: usize = 0; i < self.per_arch_keys.size(); ++i {
-            var dot = LinkText::find(self.per_arch_keys[i].copy(), ".", 0)
+            var dot = LinkText::find(self.per_arch_keys[i], ".", 0)
             var v   = LinkText::slice(self.per_arch_keys[i], 0, dot)
             var a = LinkText::slice(
                 self.per_arch_keys[i],

@@ -388,7 +388,7 @@ pub class MuslProvider derives SysrootProvider {
         LinkFS::read(src.copy() + "/arch/" + ma + "/bits/syscall.h.in", &text)
         var out = text.copy()
         for *l in MuslProvider::_lines(text) {
-            var at = LinkText::find(l->copy(), "__NR_", 0)
+            var at = LinkText::find(*l, "__NR_", 0)
             if at < l->size() {
                 out += LinkText::slice(*l, 0, at) + "SYS_" + LinkText::slice(
                     *l,
@@ -476,7 +476,7 @@ pub class MuslProvider derives SysrootProvider {
         var replaced: [string]
         var marker             = "/" + ma + "/"
         for *o in arch_objs {
-            var at = LinkText::find(o->copy(), marker.copy(), 0)
+            var at = LinkText::find(*o, marker, 0)
             if at < o->size() {
                 replaced.push(
                     LinkText::slice(*o, 0, at) + "/" + LinkText::slice(
@@ -585,7 +585,7 @@ pub class MuslProvider derives SysrootProvider {
         for *l in MuslProvider::_lines(text) {
             var t = LinkText::trim(*l)
             if LinkText::starts_with(t.copy(), "COMPAT_SRC_DIRS") {
-                var eq = LinkText::find(t.copy(), "=", 0)
+                var eq = LinkText::find(t, "=", 0)
                 for *w in SysUtil::split(LinkText::trim(LinkText::slice(t, eq + 1, t.size())), (' ' as u8)) {
                     if !w->is_empty() {
                         out.push(w->copy())

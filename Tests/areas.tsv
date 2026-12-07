@@ -915,6 +915,7 @@ cli/sysroot/glibc_stub_versions.k	link.elf	ksys.core
 cli/sysroot/hook.k	drv.target	ksys.core,drv.caches
 cli/sysroot/libc_only_keeps_symlinks.k	ksys.core	ksys.providers,drv.caches
 cli/sysroot/llvm_version_drift.k	ksys.core	build.infra
+cli/sysroot/llvm_version_mismatch.k	ksys.core	link.core
 cli/sysroot/newarch_musl.k	ksys.providers	ksys.core,drv.target
 cli/sysroot/newarch_musl_arm.k	ksys.providers	ksys.core,cg.target-cpu,drv.target
 cli/sysroot/parse.k	ksys.core	drv.target

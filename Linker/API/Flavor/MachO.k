@@ -356,7 +356,7 @@ pub class MachOArgs {
                              @inout msgs: [LinkMessage]) {
         var name = spec.copy()
         var mode = ""
-        var c    = LinkText::find(spec.copy(), ":", 0)
+        var c    = LinkText::find(spec, ":", 0)
         if c < spec.size() {
             mode = LinkText::slice(spec, 0, c)
             name = LinkText::slice(spec, c + 1, spec.size())

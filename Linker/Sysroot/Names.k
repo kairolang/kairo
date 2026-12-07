@@ -307,12 +307,12 @@ pub class SysNames {
         ver = ""
         var spelled = input.copy()
         // Zig's spelling, `<...>-gnu<env>.<X.Y>`: the same as -glibc<X.Y>.
-        var gnu = LinkText::find(spelled.copy(), "-gnu", 0)
+        var gnu = LinkText::find(spelled, "-gnu", 0)
         if gnu < spelled.size() {
             // The dot ends the environment component: -glibc2.31 has its own
             // dash first, and is not this spelling.
-            var dot  = LinkText::find(spelled.copy(), ".", gnu)
-            var dash = LinkText::find(spelled.copy(), "-", gnu + 1)
+            var dot  = LinkText::find(spelled, ".", gnu)
+            var dash = LinkText::find(spelled, "-", gnu + 1)
             var tail = LinkText::slice(spelled, dot + 1, spelled.size())
             if dot < spelled.size() && dash > dot && SysNames::_is_version(tail) {
                 ver = tail.copy()
@@ -321,7 +321,7 @@ pub class SysNames {
         }
 
         // `-glibc<X.Y>` is ours, not llvm's.
-        var at = LinkText::find(spelled.copy(), "-glibc", 0)
+        var at = LinkText::find(spelled, "-glibc", 0)
         if at < spelled.size() {
             ver = LinkText::slice(spelled, at + 6, spelled.size())
             return LinkText::slice(spelled, 0, at)
