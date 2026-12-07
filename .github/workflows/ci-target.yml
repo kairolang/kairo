@@ -267,17 +267,21 @@ jobs:
 
       # Some tests read what a local checkout has beside the sources: the LLVM
       # fork's headers in Lib/llvm-runtimes (a submodule the lit jobs do not
-      # clone) and build/llvm, the host LLVM build (its generated headers, its
-      # clang resource dir, and the llvm-objdump Scripts/stage_tree.py runs).
-      # Stand-ins from the tree under test.
+      # clone) and this host's shipping LLVM tree under build/cross-llvm (its
+      # generated headers, its clang resource dir, its llvm-objdump). Stand-ins
+      # from the tree under test, at the path Tests/lit.cfg.py reads: the
+      # directory comes from the same host_tree() call, so the two cannot differ.
       - name: Lay out the checkout's LLVM pieces the tests read
         run: |
           set -euo pipefail
-          mkdir -p Lib/llvm-runtimes/llvm/include build/llvm/include build/llvm/lib/clang build/llvm/bin
+          host=$(python3 -c 'import sys; sys.path.insert(0, "Scripts"); from cross_llvm import host_tree; print(host_tree() or "")')
+          [ -n "$host" ] || { echo "::error::no shipping LLVM tree runs on this host (Scripts/cross_llvm.py host_tree)"; exit 1; }
+          llvm=build/cross-llvm/$host/llvm
+          mkdir -p Lib/llvm-runtimes/llvm/include "$llvm/include" "$llvm/lib/clang" "$llvm/bin"
           cp -r rel/test-tools/llvm-include/. Lib/llvm-runtimes/llvm/include/
-          cp -r rel/test-tools/llvm-gen-include/. build/llvm/include/
-          cp -r rel/lib/clang/. build/llvm/lib/clang/
-          cp "rel/bin/llvm-objdump${{ inputs.exe }}" build/llvm/bin/
+          cp -r rel/test-tools/llvm-gen-include/. "$llvm/include/"
+          cp -r rel/lib/clang/. "$llvm/lib/clang/"
+          cp "rel/bin/llvm-objdump${{ inputs.exe }}" "$llvm/bin/"
 
       # On Linux the compiler searches the host's include dirs after its
       # sysroot, and the parity oracle (Tests/parity_check.py) asks clang for
