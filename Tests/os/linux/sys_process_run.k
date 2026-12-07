@@ -215,17 +215,17 @@ fn signals() unsafe -> i32 {
 }
 
 fn main() -> i32 {
-    var r = process()
+    var r = unsafe process()
     if r != 0 {
         return r
     }
 
-    r = info()
+    r = unsafe info()
     if r != 0 {
         return r
     }
 
-    return signals()
+    return unsafe signals()
 }
 
 // --- lit wiring -----------------------------------------------------------

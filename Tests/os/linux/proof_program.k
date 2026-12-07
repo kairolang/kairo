@@ -13,22 +13,22 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 }
 fn main() -> i32 {
     var msg = "hi\n"
-    var n   = linux_sys::write(1, unsafe (msg.data() as unsafe *const u8), 3)
+    var n   = unsafe linux_sys::write(1, unsafe (msg.data() as unsafe *const u8), 3)
     if n != 3 {
         return 1
     }
 
     var t: linux_types::KernelTimespec
-    if linux_sys::clock_gettime(posix_misc::CLOCK_MONOTONIC, unsafe &t) != 0 {
+    if unsafe linux_sys::clock_gettime(posix_misc::CLOCK_MONOTONIC, unsafe &t) != 0 {
         return 2
     }
 
     var buf: [u8; 16]
-    if linux_sys::getrandom(unsafe &buf[0], 16, 0) != 16 {
+    if unsafe linux_sys::getrandom(unsafe &buf[0], 16, 0) != 16 {
         return 3
     }
 
-    var fd = linux_sys::openat(
+    var fd = unsafe linux_sys::openat(
         posix_fcntl::AT_FDCWD,
         "/proc/self/exe".c_str(),
         posix_fcntl::O_RDONLY | posix_fcntl::O_CLOEXEC,
@@ -39,11 +39,11 @@ fn main() -> i32 {
         return 4
     }
 
-    if linux_sys::close(fd as i32) != 0 {
+    if unsafe linux_sys::close(fd as i32) != 0 {
         return 5
     }
 
-    var e = linux_sys::close(fd as i32)
+    var e = unsafe linux_sys::close(fd as i32)
     if e != -(posix_errno::EBADF as isize) {
         return 6
     }

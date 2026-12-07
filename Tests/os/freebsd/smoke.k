@@ -18,7 +18,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 fn main() -> i32 {
     // handles and pipes, close-on-exec from the start
     var fds: [i32; 2]
-    if freebsd_libc::pipe2(unsafe &fds[0], posix_fcntl::O_CLOEXEC) != 0 {
+    if unsafe freebsd_libc::pipe2(unsafe &fds[0], posix_fcntl::O_CLOEXEC) != 0 {
         return 1
     }
 
@@ -40,18 +40,18 @@ fn main() -> i32 {
     var zero: posix_types::Timespec
     zero.tv_sec  = 0
     zero.tv_nsec = 0
-    if kq < 0 || freebsd_libc::kevent(kq, &null, 0, unsafe &ev, 1, unsafe &zero) != 0 {
+    if kq < 0 || unsafe freebsd_libc::kevent(kq, &null, 0, unsafe &ev, 1, unsafe &zero) != 0 {
         return 4
     }
 
     posix_libc::close(kq)
     // wait/wake: nobody waits, a value that differs returns at once
     var word: u32 = 0
-    if freebsd_libc::umtx_op(unsafe &word, freebsd_umtx::UMTX_OP_WAKE_PRIVATE, 1, &null, &null) != 0 {
+    if unsafe freebsd_libc::umtx_op(unsafe &word, freebsd_umtx::UMTX_OP_WAKE_PRIVATE, 1, &null, &null) != 0 {
         return 5
     }
 
-    if freebsd_libc::umtx_op(unsafe &word, freebsd_umtx::UMTX_OP_WAIT_UINT_PRIVATE, 1, &null, &null) != 0 {
+    if unsafe freebsd_libc::umtx_op(unsafe &word, freebsd_umtx::UMTX_OP_WAIT_UINT_PRIVATE, 1, &null, &null) != 0 {
         return 6
     }
 
@@ -59,31 +59,31 @@ fn main() -> i32 {
     var ts: posix_types::Timespec
     ts.tv_sec  = 0
     ts.tv_nsec = 1000
-    if freebsd_libc::clock_nanosleep(posix_misc::CLOCK_MONOTONIC, 0, unsafe &ts, &null) != 0 {
+    if unsafe freebsd_libc::clock_nanosleep(posix_misc::CLOCK_MONOTONIC, 0, unsafe &ts, &null) != 0 {
         return 7
     }
 
     // random
     var buf: [u8; 16]
-    if freebsd_libc::getrandom(unsafe &buf[0], 16, 0) != 16 {
+    if unsafe freebsd_libc::getrandom(unsafe &buf[0], 16, 0) != 16 {
         return 8
     }
 
     // threads
-    if freebsd_libc::pthread_setname_np(posix_libc::pthread_self(), "os-test".c_str()) != 0 {
+    if unsafe freebsd_libc::pthread_setname_np(posix_libc::pthread_self(), "os-test".c_str()) != 0 {
         return 9
     }
 
     // system information: CPUs this process may use, and its own path
     var mask: freebsd_types::CpuSet
-    if freebsd_libc::cpuset_getaffinity(
+    if unsafe freebsd_libc::cpuset_getaffinity(
         freebsd_misc::CPU_LEVEL_WHICH,
         freebsd_misc::CPU_WHICH_PID,
         -1,
         sizeof(freebsd_types::CpuSet),
         unsafe &mask,
     ) != 0
-        || freebsd_types::cpu_count(unsafe &mask) < 1 {
+        || unsafe freebsd_types::cpu_count(unsafe &mask) < 1 {
         return 10
     }
 
@@ -94,7 +94,7 @@ fn main() -> i32 {
     mib[3] = -1
     var path: [u8; 1024]
     var len:  usize      = 1024
-    if freebsd_libc::sysctl(unsafe &mib[0], 4, unsafe &path[0], unsafe &len, &null, 0) != 0 {
+    if unsafe freebsd_libc::sysctl(unsafe &mib[0], 4, unsafe &path[0], unsafe &len, &null, 0) != 0 {
         return 11
     }
 

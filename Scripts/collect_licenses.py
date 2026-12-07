@@ -156,6 +156,14 @@ TABLE: list[Component] = [
                ("GPL-2.0-only.txt", [T("GPL-2.0-only.txt")]),
                ("ubuntu-linux-libc-dev-copyright", [DEB / "linux-libc-dev" / "copyright"])],
               families=("linux-musl", "linux-gnu")),
+    # one table (arch/arm64/tools/syscall_32.tbl) is GPL-2.0-only with no syscall note; the derived
+    # tables hold names, numbers and type-only signatures read from the kernel's declarations
+    Component("linux-syscalls", "Linux kernel syscall tables", "GPL-2.0-only WITH Linux-syscall-note",
+              "7.0.0",
+              "share/kairo/sysroot/linux-syscalls (every arch's syscall*.tbl verbatim, arch/arm64/tools/"
+              "syscall_32.tbl under GPL-2.0-only; syscalls.tsv, signatures.tsv, index.toml derived from them)",
+              [("COPYING-syscall-note", [T("Linux-syscall-note.txt")]),
+               ("GPL-2.0-only.txt", [T("GPL-2.0-only.txt")])]),
     Component("glibc", "GNU C Library headers, crt objects and link stubs (Ubuntu glibc 2.31)",
               "LGPL-2.1-or-later", "2.31",
               "sysroot/*-linux-gnu-glibc2.31 (headers, crt1.o, libc stubs); "
@@ -210,7 +218,8 @@ SYSROOT_META = {"manifest.json"}
 # share/kairo/sysroot input dirs (the first segment of a registry.toml [inputs] key) ->
 # the component that licenses them. A segment not here is an error: a new input is a decision.
 SHARE_INPUT_COMPONENTS = {
-    "musl": "musl", "linux-uapi": "linux-uapi", "glibc": "glibc", "mingw": "mingw-w64",
+    "musl": "musl", "linux-uapi": "linux-uapi", "linux-syscalls": "linux-syscalls", "glibc": "glibc",
+    "mingw": "mingw-w64",
     "freebsd": "freebsd", "netbsd": "netbsd", "wasi": "wasi-libc",
     "runtimes": "llvm", "runtimes-recipe": "llvm", "runtimes-template": "llvm",
     "mingw-crt": "mingw-w64", "wasi-libc": "wasi-libc",     # from-source inputs (Z1): same projects

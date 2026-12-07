@@ -1986,9 +1986,13 @@ def build_licenses(c: Ctx) -> None:
     # glibc's own notices from the newest tag the inputs come from (ZIG-STUDY 12.4); COPYING
     # (GPL-2.0) because LICENSES and some build scripts refer to it
     glibc_src = c.scratch / "glibc" / "build" / "src" / f"glibc-{GLIBC_VERSIONS[-1]}"
+    # the uapi headers and the syscall tables are both the kernel's: GPL-2.0 WITH Linux-syscall-note
+    # (one table is GPL-2.0-only)
+    kernel = [lt / "GPL-2.0-only.txt", lt / "Linux-syscall-note.txt"]
     files = {
         "musl": [ROOT / "Lib/libc/musl/COPYRIGHT"],
-        "linux-uapi": [lt / "GPL-2.0-only.txt", lt / "Linux-syscall-note.txt"],
+        "linux-uapi": kernel,
+        "linux-syscalls": kernel,
         "glibc": [lt / "LGPL-2.1-or-later.txt", (glibc_src / "COPYING.LIB", "COPYING.LIB"),
                   (glibc_src / "LICENSES", "LICENSES"), (glibc_src / "COPYING", "COPYING"),
                   *GLIBC_OWN_LICENSES],

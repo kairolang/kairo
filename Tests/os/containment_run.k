@@ -35,16 +35,16 @@ eval if defined!(_WIN32) {
 fn main() -> i32 {
     eval if defined!(__linux__) {
         var ts: linux_types::KernelTimespec
-        if linux_sys::clock_gettime(posix_misc::CLOCK_MONOTONIC, unsafe &ts) != 0 { return 1 }
+        if unsafe linux_sys::clock_gettime(posix_misc::CLOCK_MONOTONIC, unsafe &ts) != 0 { return 1 }
         if ts.tv_sec < 0 || ts.tv_nsec < 0 || ts.tv_nsec >= 1000000000 { return 2 }
-        if linux_sys::close(-1) != -(posix_errno::EBADF as isize) { return 3 }
+        if unsafe linux_sys::close(-1) != -(posix_errno::EBADF as isize) { return 3 }
         var set: posix_types::SigSet
-        if posix_libc::sigemptyset(unsafe &set) != 0 { return 4 }
+        if unsafe posix_libc::sigemptyset(unsafe &set) != 0 { return 4 }
         if posix_libc::isatty(-1) != 0 || posix_libc::err() != posix_errno::EBADF { return 5 }
     }
     eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         var ts: posix_types::Timespec
-        if posix_libc::clock_gettime(posix_misc::CLOCK_MONOTONIC, unsafe &ts) != 0 { return 11 }
+        if unsafe posix_libc::clock_gettime(posix_misc::CLOCK_MONOTONIC, unsafe &ts) != 0 { return 11 }
         if posix_libc::isatty(-1) != 0 || posix_libc::err() != posix_errno::EBADF { return 12 }
     }
     eval if defined!(__APPLE__) {
@@ -54,19 +54,19 @@ fn main() -> i32 {
         now.tv_sec = 0
         now.tv_nsec = 0
         var kq = darwin_libc::kqueue()
-        if kq < 0 || darwin_libc::kevent(kq, &null, 0, unsafe &ev, 1, unsafe &now) != 0 { return 21 }
+        if kq < 0 || unsafe darwin_libc::kevent(kq, &null, 0, unsafe &ev, 1, unsafe &now) != 0 { return 21 }
         posix_libc::close(kq)
         var buf: [u8; 16]
-        if darwin_libc::getentropy(unsafe &buf[0], 16) != 0 { return 22 }
+        if unsafe darwin_libc::getentropy(unsafe &buf[0], 16) != 0 { return 22 }
         if darwin_fcntl::F_FULLFSYNC == 0 { return 23 }
     }
     eval if defined!(__FreeBSD__) {
         var set: freebsd_types::CpuSet
-        freebsd_types::cpu_zero(unsafe &set)
-        freebsd_types::cpu_set(0, unsafe &set)
-        if freebsd_types::cpu_count(unsafe &set) != 1 { return 31 }
+        unsafe freebsd_types::cpu_zero(unsafe &set)
+        unsafe freebsd_types::cpu_set(0, unsafe &set)
+        if unsafe freebsd_types::cpu_count(unsafe &set) != 1 { return 31 }
         var buf: [u8; 16]
-        if freebsd_libc::getrandom(unsafe &buf[0], 16, freebsd_misc::GRND_NONBLOCK) != 16 { return 32 }
+        if unsafe freebsd_libc::getrandom(unsafe &buf[0], 16, freebsd_misc::GRND_NONBLOCK) != 16 { return 32 }
     }
     eval if defined!(__NetBSD__) {
         // netbsd declares no types of its own: its kevent takes posix's
@@ -75,14 +75,14 @@ fn main() -> i32 {
         now.tv_sec = 0
         now.tv_nsec = 0
         var kq = netbsd_libc::kqueue()
-        if kq < 0 || netbsd_libc::kevent(kq, &null, 0, unsafe &ev, 1, unsafe &now) != 0 { return 41 }
+        if kq < 0 || unsafe netbsd_libc::kevent(kq, &null, 0, unsafe &ev, 1, unsafe &now) != 0 { return 41 }
         posix_libc::close(kq)
         var buf: [u8; 16]
-        if netbsd_libc::getrandom(unsafe &buf[0], 16, netbsd_misc::GRND_NONBLOCK) != 16 { return 42 }
+        if unsafe netbsd_libc::getrandom(unsafe &buf[0], 16, netbsd_misc::GRND_NONBLOCK) != 16 { return 42 }
     }
     eval if defined!(_WIN32) {
         var count: windows_types::LARGE_INTEGER
-        if windows_sys::QueryPerformanceCounter(unsafe &count) == 0 { return 51 }
+        if unsafe windows_sys::QueryPerformanceCounter(unsafe &count) == 0 { return 51 }
         if windows_sys::CloseHandle(&null) != 0 { return 52 }
         if windows_sys::GetLastError() != windows_winerror_error::ERROR_INVALID_HANDLE { return 53 }
     }

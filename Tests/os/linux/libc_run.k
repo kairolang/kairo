@@ -252,22 +252,22 @@ fn rest() unsafe -> i32 {
 }
 
 fn main() -> i32 {
-    var r = threads()
+    var r = unsafe threads()
     if r != 0 {
         return r
     }
 
-    r = spawn_child()
+    r = unsafe spawn_child()
     if r != 0 {
         return r
     }
 
-    r = signals()
+    r = unsafe signals()
     if r != 0 {
         return r
     }
 
-    return rest()
+    return unsafe rest()
 }
 
 // --- lit wiring -----------------------------------------------------------

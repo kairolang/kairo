@@ -15,7 +15,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 }
 import std::ctypes::c_char
 fn say(s: string) {
-    linux_sys::write(1, unsafe (s.data() as unsafe *const u8), s.size())
+    unsafe linux_sys::write(1, unsafe (s.data() as unsafe *const u8), s.size())
 }
 
 fn main() -> i32 {
@@ -28,7 +28,7 @@ fn main() -> i32 {
         n += 1
     }
 
-    var pid              = linux_sys::getpid()
+    var pid              = unsafe linux_sys::getpid()
     var digits: [u8; 20]
     var nd:     usize    = 0
     while pid > 0 {
@@ -46,7 +46,7 @@ fn main() -> i32 {
     path[n] = 0
     var unsafe *cpath = unsafe (&path[0] as unsafe *const u8 as unsafe *const c_char)
 
-    var fd = linux_sys::openat(
+    var fd = unsafe linux_sys::openat(
         posix_fcntl::AT_FDCWD,
         cpath,
         posix_fcntl::O_RDWR | posix_fcntl::O_CREAT | posix_fcntl::O_EXCL | posix_fcntl::O_CLOEXEC,
@@ -67,35 +67,35 @@ fn main() -> i32 {
     var buf:  [u8; 8]
     var iov:  posix_types::IoVec
     var m:    isize        = 0
-    if linux_sys::pwrite64(
+    if unsafe linux_sys::pwrite64(
         f,
         unsafe (msg.data() as unsafe *const u8 as unsafe *const void),
         8,
         off,
     ) != 8 {
         rc = 11
-    } else if linux_sys::pread64(f, unsafe (&buf[0] as unsafe *void), 8, off) != 8 {
+    } else if unsafe linux_sys::pread64(f, unsafe (&buf[0] as unsafe *void), 8, off) != 8 {
         rc = 12
     } else if buf[0] != 112 || buf[7] != 116 {
         rc = 13
-    } else if linux_sys::pread64(f, unsafe (&buf[0] as unsafe *void), 2, off - 1) != 2 {
+    } else if unsafe linux_sys::pread64(f, unsafe (&buf[0] as unsafe *void), 2, off - 1) != 2 {
         rc = 14
     } else if buf[0] != 0 || buf[1] != 112 {
         rc = 15
-    } else if linux_sys::lseek(f, 0, posix_misc::SEEK_END) != off + 8 {
+    } else if unsafe linux_sys::lseek(f, 0, posix_misc::SEEK_END) != off + 8 {
         rc = 16
-    } else if linux_sys::lseek(f, off, posix_misc::SEEK_SET) != off {
+    } else if unsafe linux_sys::lseek(f, off, posix_misc::SEEK_SET) != off {
         rc = 17
-    } else if linux_sys::ftruncate(f, off + 4) != 0 {
+    } else if unsafe linux_sys::ftruncate(f, off + 4) != 0 {
         rc = 18
-    } else if linux_sys::lseek(f, 0, posix_misc::SEEK_END) != off + 4 {
+    } else if unsafe linux_sys::lseek(f, 0, posix_misc::SEEK_END) != off + 4 {
         rc = 19
-    } else if linux_sys::fallocate(f, 0, base + 1048576, 4096) != 0 {
+    } else if unsafe linux_sys::fallocate(f, 0, base + 1048576, 4096) != 0 {
         rc = 20
-    } else if linux_sys::lseek(f, 0, posix_misc::SEEK_END) != base + 1048576 + 4096 {
+    } else if unsafe linux_sys::lseek(f, 0, posix_misc::SEEK_END) != base + 1048576 + 4096 {
         rc = 21
     } else {
-        m = linux_sys::mmap(
+        m = unsafe linux_sys::mmap(
             unsafe (&null as unsafe *void),
             65536,
             posix_misc::PROT_READ,
@@ -112,7 +112,7 @@ fn main() -> i32 {
                 rc = 23
             }
 
-            linux_sys::munmap(unsafe (m as usize as unsafe *void), 65536)
+            unsafe linux_sys::munmap(unsafe (m as usize as unsafe *void), 65536)
         }
     }
 
@@ -120,7 +120,7 @@ fn main() -> i32 {
         buf[0]       = 0
         iov.iov_base = unsafe (&buf[0] as unsafe *void)
         iov.iov_len  = 4
-        var v = linux_sys::preadv2(f, unsafe &iov, 1, off, 0)
+        var v = unsafe linux_sys::preadv2(f, unsafe &iov, 1, off, 0)
         if v == -(posix_errno::ENOSYS as isize) {
             say("preadv2 ENOSYS\n")
         } else if v != 4 || buf[0] != 112 || buf[3] != 114 {
@@ -128,8 +128,8 @@ fn main() -> i32 {
         }
     }
 
-    linux_sys::close(f)
-    linux_sys::unlinkat(posix_fcntl::AT_FDCWD, cpath, 0)
+    unsafe linux_sys::close(f)
+    unsafe linux_sys::unlinkat(posix_fcntl::AT_FDCWD, cpath, 0)
     if rc == 0 {
         say("pair ok\n")
     }

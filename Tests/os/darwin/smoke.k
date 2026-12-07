@@ -21,19 +21,19 @@ fn main() -> i32 {
     var zero: posix_types::Timespec
     zero.tv_sec  = 0
     zero.tv_nsec = 0
-    if kq < 0 || darwin_libc::kevent(kq, &null, 0, unsafe &ev, 1, unsafe &zero) != 0 {
+    if kq < 0 || unsafe darwin_libc::kevent(kq, &null, 0, unsafe &ev, 1, unsafe &zero) != 0 {
         return 1
     }
 
     posix_libc::close(kq)
     // wait/wake: nobody waits, so -ENOENT
     var word: u32 = 0
-    if darwin_libc::ulock_wake(darwin_shim::UL_COMPARE_AND_WAIT | darwin_shim::ULF_NO_ERRNO, unsafe &word, 0) != -posix_errno::ENOENT {
+    if unsafe darwin_libc::ulock_wake(darwin_shim::UL_COMPARE_AND_WAIT | darwin_shim::ULF_NO_ERRNO, unsafe &word, 0) != -posix_errno::ENOENT {
         return 2
     }
 
     // a value that differs returns at once
-    if darwin_libc::ulock_wait(
+    if unsafe darwin_libc::ulock_wait(
         darwin_shim::UL_COMPARE_AND_WAIT | darwin_shim::ULF_NO_ERRNO,
         unsafe &word,
         1,
@@ -49,26 +49,26 @@ fn main() -> i32 {
 
     // random: 256 bytes is the most one call takes
     var buf: [u8; 257]
-    if darwin_libc::getentropy(unsafe &buf[0], 256) != 0 || darwin_libc::getentropy(unsafe &buf[0], 257) != -1 {
+    if unsafe darwin_libc::getentropy(unsafe &buf[0], 256) != 0 || unsafe darwin_libc::getentropy(unsafe &buf[0], 257) != -1 {
         return 5
     }
 
     // processes
     var path: [c_char; 1024]
     var size: u32            = 1024
-    if darwin_libc::ns_get_executable_path(unsafe &path[0], unsafe &size) != 0 {
+    if unsafe darwin_libc::ns_get_executable_path(unsafe &path[0], unsafe &size) != 0 {
         return 6
     }
 
     // threads
-    if darwin_libc::pthread_setname_np("os-test".c_str()) != 0 {
+    if unsafe darwin_libc::pthread_setname_np("os-test".c_str()) != 0 {
         return 7
     }
 
     // system information
     var ncpu: i32   = 0
     var len:  usize = 4
-    if darwin_libc::sysctlbyname(
+    if unsafe darwin_libc::sysctlbyname(
         "hw.activecpu".c_str(),
         unsafe &ncpu,
         unsafe &len,
@@ -80,7 +80,7 @@ fn main() -> i32 {
     }
 
     // files: the full flush
-    var fd = posix_libc::openat(posix_fcntl::AT_FDCWD, ".".c_str(), posix_fcntl::O_RDONLY, 0)
+    var fd = unsafe posix_libc::openat(posix_fcntl::AT_FDCWD, ".".c_str(), posix_fcntl::O_RDONLY, 0)
     posix_libc::fcntl(fd, darwin_fcntl::F_FULLFSYNC, 0)
     posix_libc::close(fd)
     return 0

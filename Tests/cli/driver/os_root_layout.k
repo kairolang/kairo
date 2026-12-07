@@ -20,7 +20,7 @@ fn main() -> i32 {
 // RUN: ln %kairo_bin %t/bin/kairo 2>/dev/null || cp %kairo_bin %t/bin/kairo
 // RUN: ln -s %S/../../../Lib/builtin %t/lib/builtin
 // RUN: ln -s %S/../../../Lib/std %t/lib/std
-// RUN: ln -s %S/../../../build/llvm/lib/clang/* %t/lib/clang/
+// RUN: ln -s %llvm_tree/lib/clang/* %t/lib/clang/
 // RUN: ln -s "$(dirname %kairo_bin)/../sysroot" %t/sysroot
 // RUN: cp %s %t/src/a.k
 // RUN: cd %t/src

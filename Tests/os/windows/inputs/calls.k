@@ -80,18 +80,18 @@ fn main() -> i32 {
     }
 
     var hflags: windows_types::DWORD = 0
-    if windows_sys::GetHandleInformation(out, unsafe &hflags) == 0 {
+    if unsafe windows_sys::GetHandleInformation(out, unsafe &hflags) == 0 {
         return 21
     }
 
     // memory
     var si: windows_types::SYSTEM_INFO
-    windows_sys::GetSystemInfo(unsafe &si)
+    unsafe windows_sys::GetSystemInfo(unsafe &si)
     if si.dwPageSize == 0 {
         return 30
     }
 
-    var mem: unsafe *void = windows_sys::VirtualAlloc(
+    var mem: unsafe *void = unsafe windows_sys::VirtualAlloc(
         &null,
         4096,
         windows_winnt_misc::MEM_COMMIT | windows_winnt_misc::MEM_RESERVE,
@@ -104,14 +104,14 @@ fn main() -> i32 {
 
     var bytes: unsafe *u8 = unsafe (mem as unsafe *u8)
     bytes[0] = 42
-    if windows_sys::VirtualFree(mem, 0, windows_winnt_misc::MEM_RELEASE) == 0 {
+    if unsafe windows_sys::VirtualFree(mem, 0, windows_winnt_misc::MEM_RELEASE) == 0 {
         return 32
     }
 
     // files: a missing path is INVALID_FILE_ATTRIBUTES and ERROR_FILE_NOT_FOUND
     var path: [c_wchar; 64]
-    widen("os-no-such-file.txt", unsafe &path[0])
-    if windows_sys::GetFileAttributesW(unsafe &path[0]) != windows_misc::INVALID_FILE_ATTRIBUTES {
+    unsafe widen("os-no-such-file.txt", unsafe &path[0])
+    if unsafe windows_sys::GetFileAttributesW(unsafe &path[0]) != windows_misc::INVALID_FILE_ATTRIBUTES {
         return 40
     }
 
@@ -122,13 +122,13 @@ fn main() -> i32 {
     // pipes
     var rd: windows_types::HANDLE = &null
     var wr: windows_types::HANDLE = &null
-    if windows_sys::CreatePipe(unsafe &rd, unsafe &wr, &null, 0) == 0 {
+    if unsafe windows_sys::CreatePipe(unsafe &rd, unsafe &wr, &null, 0) == 0 {
         return 50
     }
 
     var msg                = "pipe"
     var n:  windows_types::DWORD = 0
-    if windows_sys::WriteFile(
+    if unsafe windows_sys::WriteFile(
         wr,
         unsafe (msg.data() as unsafe *const u8),
         4,
@@ -140,7 +140,7 @@ fn main() -> i32 {
     }
 
     var buf: [u8; 8]
-    if windows_sys::ReadFile(rd, unsafe &buf[0], 8, unsafe &n, &null) == 0
+    if unsafe windows_sys::ReadFile(rd, unsafe &buf[0], 8, unsafe &n, &null) == 0
         || n != 4
         || buf[0] != 'p' as u8 {
         return 52
@@ -161,13 +161,13 @@ fn main() -> i32 {
         return 60
     }
 
-    if windows_sys::PostQueuedCompletionStatus(port, 5, 9, &null) == 0 {
+    if unsafe windows_sys::PostQueuedCompletionStatus(port, 5, 9, &null) == 0 {
         return 61
     }
 
     var entry:   windows_types::OVERLAPPED_ENTRY
     var removed: windows_types::ULONG            = 0
-    if windows_sys::GetQueuedCompletionStatusEx(
+    if unsafe windows_sys::GetQueuedCompletionStatusEx(
         port,
         unsafe &entry,
         1,
@@ -187,15 +187,15 @@ fn main() -> i32 {
     // wait/wake: the value differs from the undesired one, so no wait
     var word:      u32 = 1
     var undesired: u32 = 0
-    if windows_sys::WaitOnAddress(unsafe &word, unsafe &undesired, 4, 0) == 0 {
+    if unsafe windows_sys::WaitOnAddress(unsafe &word, unsafe &undesired, 4, 0) == 0 {
         return 70
     }
 
-    windows_sys::WakeByAddressSingle(unsafe &word)
+    unsafe windows_sys::WakeByAddressSingle(unsafe &word)
 
     // time
     var freq: windows_types::LARGE_INTEGER
-    if windows_sys::QueryPerformanceFrequency(unsafe &freq) == 0 || freq.QuadPart <= 0 {
+    if unsafe windows_sys::QueryPerformanceFrequency(unsafe &freq) == 0 || freq.QuadPart <= 0 {
         return 80
     }
 
@@ -203,7 +203,7 @@ fn main() -> i32 {
 
     // random
     var rnd: [u8; 16]
-    if windows_sys::BCryptGenRandom(
+    if unsafe windows_sys::BCryptGenRandom(
         &null,
         unsafe &rnd[0],
         16,
@@ -213,7 +213,7 @@ fn main() -> i32 {
     }
 
     // sockets: before WSAStartup every call is WSANOTINITIALISED
-    var s = windows_sys::WSASocketW(
+    var s = unsafe windows_sys::WSASocketW(
         windows_winsock2::AF_INET,
         windows_winsock2::SOCK_STREAM,
         windows_winsock2::IPPROTO_TCP,
@@ -231,11 +231,11 @@ fn main() -> i32 {
     }
 
     var wsa: windows_types::WSADATA
-    if windows_sys::WSAStartup(windows_sys::makeword(2, 2), unsafe &wsa) != 0 {
+    if unsafe windows_sys::WSAStartup(windows_sys::makeword(2, 2), unsafe &wsa) != 0 {
         return 102
     }
 
-    s = windows_sys::WSASocketW(
+    s = unsafe windows_sys::WSASocketW(
         windows_winsock2::AF_INET,
         windows_winsock2::SOCK_STREAM,
         windows_winsock2::IPPROTO_TCP,
@@ -249,14 +249,14 @@ fn main() -> i32 {
     }
 
     var nb: windows_types::ULONG = 1
-    if windows_sys::ioctlsocket(s, windows_winsock2::FIONBIO, unsafe &nb) != 0 {
+    if unsafe windows_sys::ioctlsocket(s, windows_winsock2::FIONBIO, unsafe &nb) != 0 {
         return 104
     }
 
     var guid                      = windows_shim::WSAID_CONNECTEX
     var connectex: unsafe *void   = &null
     var got:       windows_types::DWORD = 0
-    if windows_sys::WSAIoctl(
+    if unsafe windows_sys::WSAIoctl(
         s,
         windows_winsock2::SIO_GET_EXTENSION_FUNCTION_POINTER,
         unsafe &guid,
@@ -285,7 +285,7 @@ fn main() -> i32 {
     }
 
     var exe: [c_wchar; 260]
-    if windows_sys::GetModuleFileNameW(&null, unsafe &exe[0], 260) == 0 {
+    if unsafe windows_sys::GetModuleFileNameW(&null, unsafe &exe[0], 260) == 0 {
         return 111
     }
 
@@ -296,7 +296,7 @@ fn main() -> i32 {
     start.start = thread_main
     start.arg   = unsafe &seen
     var tid: windows_types::DWORD = 0
-    var th: windows_types::HANDLE = windows_sys::CreateThread(
+    var th: windows_types::HANDLE = unsafe windows_sys::CreateThread(
         &null,
         0,
         unsafe &start,
@@ -313,7 +313,7 @@ fn main() -> i32 {
     }
 
     var thread_code: windows_types::DWORD = 0
-    if windows_sys::GetExitCodeThread(th, unsafe &thread_code) == 0 || thread_code != 0x7a11 {
+    if unsafe windows_sys::GetExitCodeThread(th, unsafe &thread_code) == 0 || thread_code != 0x7a11 {
         return 124
     }
 
@@ -324,7 +324,7 @@ fn main() -> i32 {
     windows_sys::CloseHandle(th)
 
     var code: windows_types::DWORD = 0
-    if windows_sys::GetExitCodeProcess(windows_sys::GetCurrentProcess(), unsafe &code) == 0
+    if unsafe windows_sys::GetExitCodeProcess(windows_sys::GetCurrentProcess(), unsafe &code) == 0
         || code != windows_minwinbase::STILL_ACTIVE {
         return 122
     }
@@ -335,8 +335,8 @@ fn main() -> i32 {
 
     // dl
     var k32: [c_wchar; 16]
-    widen("kernel32.dll", unsafe &k32[0])
-    var lib: windows_types::HMODULE = windows_sys::LoadLibraryExW(
+    unsafe widen("kernel32.dll", unsafe &k32[0])
+    var lib: windows_types::HMODULE = unsafe windows_sys::LoadLibraryExW(
         unsafe &k32[0],
         &null,
         0,
@@ -346,7 +346,7 @@ fn main() -> i32 {
         return 130
     }
 
-    if windows_sys::GetProcAddress(lib, "GetTickCount".c_str()) == &null {
+    if unsafe windows_sys::GetProcAddress(lib, "GetTickCount".c_str()) == &null {
         return 131
     }
 
@@ -360,13 +360,13 @@ fn main() -> i32 {
 
     // signals: a zero size reads the current guarantee
     var guarantee: windows_types::ULONG = 0
-    if windows_sys::SetThreadStackGuarantee(unsafe &guarantee) == 0 {
+    if unsafe windows_sys::SetThreadStackGuarantee(unsafe &guarantee) == 0 {
         return 150
     }
 
     // signals: a vectored handler continues past a raised exception, once;
     // a second add while one is live registers nothing
-    var veh: unsafe *void = windows_sys::AddVectoredExceptionHandler(
+    var veh: unsafe *void = unsafe windows_sys::AddVectoredExceptionHandler(
         1,
         on_exception,
     )
@@ -375,38 +375,38 @@ fn main() -> i32 {
         return 151
     }
 
-    if windows_sys::AddVectoredExceptionHandler(0, on_exception) != &null {
+    if unsafe windows_sys::AddVectoredExceptionHandler(0, on_exception) != &null {
         return 152
     }
 
-    windows_sys::RaiseException(RAISED_CODE, 0, 0, &null)
+    unsafe windows_sys::RaiseException(RAISED_CODE, 0, 0, &null)
     if raised_count != 1 {
         return 153
     }
 
-    if windows_sys::RemoveVectoredExceptionHandler(veh) == 0 {
+    if unsafe windows_sys::RemoveVectoredExceptionHandler(veh) == 0 {
         return 154
     }
 
     // signals: console handler add and remove; the trampoline is registered
     // once, so a second add is not a second registration
-    if windows_sys::SetConsoleCtrlHandler(on_ctrl, 1) == 0
-        || windows_sys::SetConsoleCtrlHandler(on_ctrl, 1) == 0 {
+    if unsafe windows_sys::SetConsoleCtrlHandler(on_ctrl, 1) == 0
+        || unsafe windows_sys::SetConsoleCtrlHandler(on_ctrl, 1) == 0 {
         return 155
     }
 
-    if windows_sys::SetConsoleCtrlHandler(on_ctrl, 0) == 0 {
+    if unsafe windows_sys::SetConsoleCtrlHandler(on_ctrl, 0) == 0 {
         return 156
     }
 
-    if windows_sys::SetConsoleCtrlHandler(on_ctrl, 0) != 0 {
+    if unsafe windows_sys::SetConsoleCtrlHandler(on_ctrl, 0) != 0 {
         return 157
     }
 
     // info
     var vi: windows_types::RTL_OSVERSIONINFOW
     vi.dwOSVersionInfoSize = sizeof windows_types::RTL_OSVERSIONINFOW as windows_types::ULONG
-    if windows_sys::RtlGetVersion(unsafe &vi) != windows_shim::STATUS_SUCCESS || vi.dwMajorVersion < 6 {
+    if unsafe windows_sys::RtlGetVersion(unsafe &vi) != windows_shim::STATUS_SUCCESS || vi.dwMajorVersion < 6 {
         return 160
     }
 

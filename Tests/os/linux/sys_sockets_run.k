@@ -137,11 +137,11 @@ fn tcp() unsafe -> i32 {
 }
 
 fn main() -> i32 {
-    var r = pass_fd()
+    var r = unsafe pass_fd()
     if r != 0 { return r }
-    r = batches()
+    r = unsafe batches()
     if r != 0 { return r }
-    return tcp()
+    return unsafe tcp()
 }
 
 // --- lit wiring -----------------------------------------------------------
