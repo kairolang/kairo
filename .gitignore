@@ -47,6 +47,7 @@ EOF
 # Scratch at the repo root (agents and hand runs); never commit it.
 /tmp/
 .selfhosted
+.clangd
 /kairo_compile.json
 
 # kals: generated clangd headers and overlay (Analyzer/Server/ClangdBridge.k).

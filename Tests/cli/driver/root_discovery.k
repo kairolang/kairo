@@ -49,7 +49,7 @@ fn main() -> i32 { return 0 }
 // fail to resolve; those errors are not what this checks.)
 // RUN: ln -s %llvm_tree/lib/clang/* %t/lib/clang/
 // RUN: rm %t/sysroot
-// RUN: { env LD_LIBRARY_PATH="$(dirname %kairo_bin)/../lib" %t/bin/kairo --error-format=basic --type-check-only a.k 2>&1 || true; } \
+// RUN: { env LD_LIBRARY_PATH="$(dirname %kairo_bin)/../lib" KAIRO_SYSROOT_CACHE=%t/no-cache %t/bin/kairo --error-format=basic --type-check-only a.k 2>&1 || true; } \
 // RUN:   | %FileCheck %s --check-prefix=NOSYS --implicit-check-not=warning
 // NOSYS: warning [P008W]: no sysroot found for target '[[T:.+]]': searched {{.*}}/sysroot/[[T]]
 // NOSYS: note [P008N]: pass --sysroot=<dir>, or --freestanding to compile without system headers and libraries

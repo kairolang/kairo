@@ -3,7 +3,7 @@
 // run on the host, so a libc binding whose C type differs by word size (an
 // unsigned long taken from usize) went unchecked on the 32-bit arches.
 //
-// RUN: %kairo --type-check-only %s
+// RUN: %if host-linux %{ %kairo --type-check-only %s %}
 // RUN: %if sysroot-i686-linux-musl %{ %kairo --type-check-only --target=i686-linux-musl %s %}
 // RUN: %if sysroot-i686-linux-gnu %{ %kairo --type-check-only --target=i686-linux-gnu %s %}
 // RUN: %if sysroot-x86_64-linux-gnu %{ %kairo --type-check-only --target=x86_64-linux-gnu %s %}

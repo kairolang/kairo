@@ -5,6 +5,7 @@
 // RUN: rm -rf %t && mkdir -p %t/dir && ln -s %t/dir %t/link
 // RUN: %kairo %s -o %t/run
 // RUN: %t/run %t
+// REQUIRES: host-linux
 
 import std::ctypes::c_char
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {

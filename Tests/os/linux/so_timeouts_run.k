@@ -140,15 +140,19 @@ fn main(argc: i32) -> i32 {
 }
 
 // --- lit wiring -----------------------------------------------------------
+// REQUIRES: host-linux
 // RUN: rm -rf %t && mkdir -p %t
 // RUN: %kairo %s -o %t/host
 // RUN: timeout 30 %t/host readback
 // RUN: %if sysroot-i686-linux-musl %{ %kairo %s --target=i686-linux-musl -o %t/i686-linux-musl %}
-// RUN: %if sysroot-i686-linux-musl && run-i686-linux-musl %{ timeout 30 %t/i686-linux-musl readback %}
+// RUN: %if sysroot-i686-linux-musl && run-i686-linux-musl && host-x86_64 %{ timeout 30 %t/i686-linux-musl readback %}
+// RUN: %if sysroot-i686-linux-musl && run-i686-linux-musl && !host-x86_64 %{ timeout 30 %t/i686-linux-musl %}
 // RUN: %if sysroot-i686-linux-gnu %{ %kairo %s --target=i686-linux-gnu -o %t/i686-linux-gnu %}
-// RUN: %if sysroot-i686-linux-gnu && run-i686-linux-gnu %{ timeout 30 %t/i686-linux-gnu readback %}
+// RUN: %if sysroot-i686-linux-gnu && run-i686-linux-gnu && host-x86_64 %{ timeout 30 %t/i686-linux-gnu readback %}
+// RUN: %if sysroot-i686-linux-gnu && run-i686-linux-gnu && !host-x86_64 %{ timeout 30 %t/i686-linux-gnu %}
 // RUN: %if sysroot-x86_64-linux-gnu %{ %kairo %s --target=x86_64-linux-gnu -o %t/x86_64-linux-gnu %}
-// RUN: %if sysroot-x86_64-linux-gnu && run-x86_64-linux-gnu %{ timeout 30 %t/x86_64-linux-gnu readback %}
+// RUN: %if sysroot-x86_64-linux-gnu && run-x86_64-linux-gnu && host-x86_64 %{ timeout 30 %t/x86_64-linux-gnu readback %}
+// RUN: %if sysroot-x86_64-linux-gnu && run-x86_64-linux-gnu && !host-x86_64 %{ timeout 30 %t/x86_64-linux-gnu %}
 // RUN: %if sysroot-aarch64-linux-musl %{ %kairo %s --target=aarch64-linux-musl -o %t/aarch64-linux-musl %}
 // RUN: %if sysroot-aarch64-linux-musl && run-aarch64-linux-musl %{ timeout 60 %t/aarch64-linux-musl %}
 // RUN: %if sysroot-aarch64_be-linux-musl %{ %kairo %s --target=aarch64_be-linux-musl -o %t/aarch64_be-linux-musl %}

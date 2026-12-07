@@ -73,7 +73,7 @@ The runtime is the C and C++ sources in the `rt` directory beside the builtin li
 
 `--kairo-lib`, which `kcc` sets when it links, links builtin, std and the runtime from a library that the driver makes on first use, once per target and set of options, and kept under the cache root. Its objects are linked lazily, so a run's own copy of builtin wins ([Linking.md](Linking.md)).
 
-The cache root is `$KAIRO_CACHE_DIR`, else `$XDG_CACHE_HOME/kairo`, else `~/.cache/kairo`, else `%LOCALAPPDATA%/kairo`. With no root, nothing is cached.
+The cache root is `$KAIRO_CACHE_DIR`, else `$XDG_CACHE_HOME/kairo`, else `~/.cache/kairo`, else `%LOCALAPPDATA%/kairo`. With no root, nothing is cached. `--no-cache`, or `KAIRO_NO_CACHE=1` in the environment of `kairo`, `kcc`, `kld` or `ksys`, acts as no root and also skips the `--cache-dir` object cache and the incremental records: nothing persistent is read or written.
 
 ### The heap behind malloc and operator new
 

@@ -12,42 +12,42 @@ class Box {
 }
 
 fn field(b: Box) -> usize {
-    return (b.s ?? "").size()
+    var v = b.s ?? ""; return v.size()
 }
 
 fn through(b: *Box) -> usize {
-    return (b->s ?? "").size()
+    var v = b->s ?? ""; return v.size()
 }
 
 fn konst(const r: string?) -> usize {
-    return (r ?? "").size()
+    var v = r ?? ""; return v.size()
 }
 
 fn shown(const r: string?) -> string { return "" }
 
 fn reads_itself(r: string?) -> usize {
-    return (r ?? shown(r)).size()
+    var v = r ?? shown(r); return v.size()
 }
 
 fn next_turn(r: string?) -> usize {
     var n: usize = 0
     for var i = 0; i < 2; ++i {
-        n += (r ?? "").size()
+        var v = r ?? ""; n += v.size()
     }
     return n
 }
 
 fn address(r: string?) -> usize {
     var p = &r
-    return (r ?? "").size()
+    var v = r ?? ""; return v.size()
 }
 
 fn right_field(r: string?, b: Box) -> usize {
-    return (r ?? b.t).size()
+    var v = r ?? b.t; return v.size()
 }
 
 fn right_const(r: string?, const s: string) -> usize {
-    return (r ?? s).size()
+    var v = r ?? s; return v.size()
 }
 
 fn right_read_again(r: string?, s: string) -> usize {
@@ -76,9 +76,9 @@ fn main() -> i32 { return 0 }
 // CHECK-NEXT: coalesce_move_only_refused.k:23:13: note [I900N]: 'r' is const, so it cannot be moved into the result
 // CHECK:      coalesce_move_only_refused.k:29:13: error [SC182E]: {{.*}}'??' takes the value out of 'r'
 // CHECK-NEXT: coalesce_move_only_refused.k:29:13: note [I900N]: The right operand reads 'r' too
-// CHECK:      coalesce_move_only_refused.k:35:15: error [SC182E]: {{.*}}'??' takes the value out of 'r'
-// CHECK-NEXT: coalesce_move_only_refused.k:35:15: note [I900N]: 'r' is read again later
-// CHECK:      coalesce_move_only_refused.k:35:15: note [I900N]: read again here
+// CHECK:      coalesce_move_only_refused.k:35:17: error [SC182E]: {{.*}}'??' takes the value out of 'r'
+// CHECK-NEXT: coalesce_move_only_refused.k:35:17: note [I900N]: 'r' is read again later
+// CHECK:      coalesce_move_only_refused.k:35:17: note [I900N]: read again here
 // CHECK:      coalesce_move_only_refused.k:42:13: error [SC182E]: {{.*}}'??' takes the value out of 'r'
 // CHECK-NEXT: coalesce_move_only_refused.k:42:13: note [I900N]: The address of 'r' is taken in this function
 // CHECK:      coalesce_move_only_refused.k:46:18: error [SC182E]: cannot copy a value of type 'string': '??' yields its right operand 'b.t' when the left one is null, and that value cannot be copied

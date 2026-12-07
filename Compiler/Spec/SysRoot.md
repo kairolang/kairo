@@ -76,7 +76,7 @@ A generated sysroot is laid out by the family of its target:
 | `cc_defines` | array | the macros that the prebuilt C++ standard library was built with |
 | `redistributable`, `local_only` | bool, array | marks on a sysroot staged from an SDK ([Licensing](#licensing-of-generated-sysroots)); the compiler does not read them |
 
-The manifest also records `llvm_version`, `family`, `resource_dir`, `linker`, `has_libcxx`, `cc_isolation` and `extra_cflags`. A manifest whose `triple` names another target is rejected at the link.
+The manifest also records `llvm_version`, `family`, `resource_dir`, `linker`, `has_libcxx`, `cc_isolation` and `extra_cflags`. A manifest whose `triple` names another target is rejected at the link. A manifest whose `llvm_version` has another major than the toolchain's LLVM is rejected wherever it is read: at the link, by `ksys validate` and in the lookup of a bundled sysroot. A sysroot's prebuilt libc++, libunwind and compiler-rt builtins come from the LLVM it records, and runtimes of another major link without a diagnostic and compute wrong results. A manifest with no `llvm_version` is not checked.
 
 A generated sysroot also holds `.kairo-sysroot.json`, with the facts of its build: the inputs and their hashes, the components whose licence texts were copied, the clang triple, and the version of the generator. Two builds from the same inputs and the same toolchain write the same two files, byte for byte.
 
