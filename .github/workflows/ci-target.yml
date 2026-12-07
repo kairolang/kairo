@@ -34,9 +34,9 @@ permissions:
 
 env:
   DEPS_REPO: kairolang/ci-deps
-  HOST_SEED_TAG: seed-0.3.1-dev.20261205-r2
-  HOST_SEED_ARCHIVE: kairo-0.3.1-dev.20261205-r2-x86_64-linux-musl.tar.xz
-  HOST_SEED_SUMS: .github/ci/seed-0.3.1-dev.20261205-r2.sha256
+  HOST_SEED_TAG: seed-0.3.2
+  HOST_SEED_ARCHIVE: kairo-0.3.2-x86_64-linux-musl.tar.xz
+  HOST_SEED_SUMS: .github/ci/seed-0.3.2.sha256
   LLVM_TAG: llvm-23.1.6-f71528dff6e1-r2
   LLVM_SUMS: .github/ci/llvm-23.1.6-r2.sha256
   SYSROOTS_TAG: sysroots-llvm23-f71528dff6e1-r2
