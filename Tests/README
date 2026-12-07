@@ -9,148 +9,200 @@ No flags or environment needed, on any host. Any `lit` works: pip's, the
 distro's (lit 23 deprecated the external shell this suite uses; lit.cfg.py
 forces it), or the one in build/llvm. FileCheck, clang and the clang resource
 dir default to the toolchain staged beside the compiler (Scripts/
-stage_tree.py), then build/llvm, then PATH. builtin and std are always the
-source tree's Lib/. No --sysroot: the compiler picks the sysroot bundled for
+stage_tree.py), then build/llvm, then PATH. builtin and std are always this
+checkout's Lib/. No --sysroot: the compiler picks the sysroot bundled for
 its default target, as a bare `kairo` does. Every default can be overridden:
 --param filecheck= / clang= (or CLANG_BIN) / resource_dir= / sysroot=.
 
 Add `-v` to see the output of failing tests, or `-a` to see it for every test.
 
 Long tests (ksys sysroot builds, kcc and runtime-cache rebuilds, huge codegen
-cases; each carries `// REQUIRES: long-tests`) are skipped by default and shown
-as UNSUPPORTED, which keeps a normal run fast. Run them too with:
+cases; each is named *_long.k and carries `// REQUIRES: long-tests`) are
+skipped by default and shown as UNSUPPORTED, which keeps a normal run fast. Run
+them too with:
 
     lit Tests -s --param long=1     (or KAIRO_LIT_LONG=1 in the environment)
 
 
 WHICH COMPILER GETS TESTED
 
-These test STAGE 1, the self-hosted compiler built from Compiler/**/*.k -- the
-thing you are editing. lit resolves it in this order:
+The compiler built from Compiler/**/*.k, the thing you are editing. lit
+resolves it in this order:
 
     --param kairo=/abs/path        explicit, always wins
     KAIRO_BIN=/abs/path            environment
     build/<triple>/{debug,release}/bin/kairo, whichever was built LAST
 
-lit prints the binary it picked (`note: kairo: ...`). The newest build is
-the one you just made, so the edit loop (`kbld kairo --debug`) needs no
-KAIRO_BIN. An older binary as an A/B baseline (a release build from before
-your change) has to be named explicitly:
+lit prints the binary it picked (`note: kairo: ...`). The newest build is the
+one you just made, so the edit loop (`python3 build.py --debug kairo
+--no-prebuild`) needs no KAIRO_BIN. Any other binary, such as a release build
+from before your change used as a baseline, is named explicitly:
 
     KAIRO_BIN=$PWD/build/<triple>/release/bin/kairo lit Tests -s
 
-lit deliberately REFUSES to fall back to PATH. A bare `kairo` on PATH is stage
-0, the prebuilt C++ transpiler that acts as the build driver -- it will answer,
-lack the flags these tests use, and quietly test the wrong compiler. A missing
-binary is a loud error here rather than a silent pass.
+lit never falls back to a `kairo` on PATH: that is an installed release, not
+the tree under test, and testing it would pass or fail for the wrong reason. A
+missing binary is a loud error instead.
+
+The tests use the Lib/ of the checkout whose Tests/ lit runs, so a change to
+Lib/ in another worktree is tested by running that worktree's Tests/.
+
+A whole-suite run uses a release build: building release and running the
+suite finishes sooner than the same with a debug build. A debug build is for
+the edit loop and the tests around a change.
 
 
 READING THE RESULTS
 
-The suite does not currently go green, and is not expected to. A fresh debug
-build of the current tree gives:
+A clean tree passes every test except:
 
-    Total Discovered Tests: 250
-      Passed           : 118
-      Expectedly Failed:   1
-      Unresolved       :  77
-      Failed           :  54
+    XFAIL         expected to fail; each names the feature or bug it waits on
+    UNSUPPORTED   needs something this run lacks: a host, a sysroot, clang,
+                  kcc, wine, or --param long=1
 
-A bare `lit Tests` against the stale release binary gives 107 passed / 65 failed
-instead. Neither number is wrong; they are different compilers. Always know
-which one you ran before quoting a figure.
+Any FAIL, UNRESOLVED or TIMEOUT is a finding until shown otherwise. An XPASS
+means the awaited feature landed: replace the XFAIL with a real assertion. A
+test is never deleted to make a run pass.
 
-The 54 failures are unimplemented language features -- alignof, closures,
-f-string interpolation and similar -- not regressions. Before concluding that a
-change broke something, get the failure LIST before and after and diff them; the
-count alone is not informative, and neither is any individual failure without
-that baseline.
+To tell whether a change broke something, compare the failure LIST of a run
+before the change with one after it, never the counts. `--run-shard=K` picks a
+different set of tests on every run (lit orders by the last run's times before
+sharding), so a comparison of two builds on one shard needs
+`--order=lexical`.
 
-All 77 UNRESOLVED are files with no RUN line: support files that other tests
-import, and fixtures never converted to lit. lit reports them rather than
-skipping them. They are noise, not breakage.
+A file that lit collects and that has no RUN line is UNRESOLVED. Support files
+that other tests import (corpora, fixtures) are excluded instead, by a
+lit.local.cfg beside them that ADDS to the inherited set:
+
+    config.excludes = set(config.excludes) | {"helper.k", "inputs"}
+
+Assigning a new set drops the exclusions the suite sets at the top.
+
+
+TEST AREAS
+
+Tests/areas.toml names the suite's areas: each with the source files, the
+diagnostic codes and the neighbouring areas it covers. Tests/areas.tsv gives
+every lit test a primary area and secondary ones:
+
+    <test path under Tests/>  <primary area>  <secondary,areas>
+
+A new test needs its row in the same commit, and a new source file or
+diagnostic code needs an area that covers it. Scripts/check_test_areas.py
+checks both (the pre-commit hook runs it with --staged; CI runs it on every
+push), and sorts the table.
+
+Scripts/test_scope.py picks the tests a change needs from the same tables:
+
+    python3 Scripts/test_scope.py --base <branch or commit> --list
+
+It prints `Tests` (the whole suite) when a broad area or the lit config
+changed. CI runs only the tests it picks.
 
 
 LAYOUT
 
-The suite mirrors the compiler pipeline. PascalCase directories are
-categories; a lowercase directory is ONE multi-file fixture (a test plus the
-files it imports) or a documented role (parity/, kairo-only/).
+The suite mirrors the compiler pipeline. Directory names are lowercase
+snake_case, except a fixture that keeps the case of a name a test asserts
+on. A directory inside a category is ONE multi-file fixture (a test plus the
+files it imports, often under inputs/) or a documented role (parity/,
+kairo-only/).
 
+    lexer/              tokens, literals, comments
     preprocessor/       macro expansion, import scanning
-      Errors/           preprocessor diagnostics
-    parser/
-      Expr/             expression parsing, one construct per file
-      Stmt/             statement parsing, one file per Stmt kind
-        CompoundStmt/
-      Grammar/          declaration-level grammar rules
-      Disambiguation/   generic-vs-comparison and dependent-chain disambiguation
-      Modes/            parameter/binding modes in the grammar
-      Integration/      larger mixed-construct parser runs
+    parser/             expr/, stmt/, grammar/, disambiguation/, modes/,
+                        comments/, serialize/, integration/
     sema/
-      Lookup/           name resolution (phase N), qualified + member lookup
-      Types/            type resolution (phase T), aliases, cycles, lang items
-      Imports/          imports, the prelude and the std / cxx overlays
-        per_form/         one test per import form over a shared corpus
-        imports_all_forms/  every form in one TU (IMPORTS.md 1-9)
-        emit_plan/        which TUs get emitted (IMPORTS.md 11)
-        module_roots/     a pinned library beside the cwd, reached by name only (also via -I); `-I name=dir` is an error
-        module_pins/      libraries named by a module.k pin (`module geo`); a pin outside module.k is an error
-        module_pins_dup/  two pins with one name (R018E); its own cwd
-        search_dirs/      unnamed -I dirs: relative module paths; F20 (no R018E)
-        search_dirs_dup/  one module path from two search dirs (R017E at an import, R018E as two inputs); its own cwd
-        inputs/           corpora of the single-file tests beside it: module_walkup (a library found walking up
-                          from the file), module_pins_deep / _late / _symlink, std_dash_i
-      ExprTyper/        expression typing, overloads, call arguments
-      Conversions/      the primitive conversion matrix: every (S, T) in every context, verdicts from the
-                        spec (gen_matrix.py writes matrix_*.k, roundtrip_as*.k, xfail_as_*.k; run_*.k are
-                        hand-written edge values); inputs/module_generic is module_generic.k's corpus
-      Check/            post-resolution checks (lifecycle, C++ name clashes)
-      Operators/        operator declaration / use rules
-      Panic/            panic effects: sets, unhandled calls, try/catch arms (PANIC.md)
-        inputs/cross_tu/  a library whose sets are inferred, one that stops early, an importer
-      Modes/            argument modes; kairo-only/ has no C++ oracle
-      FFI/              C++ interop; parity/ is differential against clang
-        Builtins/         clang builtins as unqualified names (RESOLUTION.md 2.5)
-      RedeclMerge/      redeclaration merging; parity/ + kairo-only/, see README
-      Scenarios/        numbered end-to-end sema walkthroughs (+ runner script)
-    codegen/            code emission and link-and-run tests
-    builtins/           Lib/builtin and Lib/std: string, Vector, HashMap, HashSet,
-                        slices, iterators, fmt; ported/ holds cases taken from the
-                        libc++ and Rust test suites
-    std/                Lib/std modules, one link-and-run test per module
-                        (Lib/std/CONTRACT.txt 5): <module>_<what>.k
-    driver/             driver-level behaviour (--explain, --print-*, bundled sysroot)
-    cli/                one test per command-line flag, pinning what a LIVE flag
-                        does (mostly via --print-clang-args / --print-ld-args).
-                        Flags that are accepted but ignored have no test here on
-                        purpose; see HELP_AUDIT.md at the repo root.
+      lookup/           name resolution, qualified and member lookup
+      types/            type resolution, aliases, cycles, lang items
+      imports/          imports, the prelude, std and the cxx overlays;
+                        per_form/, imports_all_forms/, emit_plan/,
+                        module_roots/, module_pins/, search_dirs/ ...
+      expr_typer/       expression typing, overloads, call arguments
+      conversions/      the primitive conversion matrix: every (S, T) in every
+                        context (gen_matrix.py writes matrix_*.k,
+                        roundtrip_as*.k, xfail_as_*.k; run_*.k are
+                        hand-written edge values)
+      check/            post-resolution checks (lifecycle, C++ name clashes)
+      operators/        operator declaration and use rules
+      panic/            panic sets, unhandled calls, try/catch arms
+      modes/            argument modes; kairo-only/ has no C++ oracle
+      move_check/       moves and use after move
+      nullable/         T?, ?., ??, narrowing
+      ffi/              C and C++ interop; builtins/ are clang builtins
+      redecl_merge/     redeclaration merging; parity/ and kairo-only/
+      incremental/      incremental Sema records and plans
+      scenarios/        numbered end-to-end walkthroughs
+    codegen/            code generation, link-and-run tests (*_run.k run the
+                        program they build)
+    builtins/           Lib/builtin and Lib/std types: string, vector, map,
+                        slices, iterators, bounds checks, interop; ported/ holds
+                        cases adapted from external test suites
+    std/                Lib/std modules
+    alloc/              allocators
+    debugger/           debug info, checked with llvm-dwarfdump (through
+                        lit-tools/dwarfdump-darwin on macOS, which reads the
+                        dSYM)
+    driver/             driver behaviour (--explain, --print-*, sysroots)
+    cli/                one directory per tool or flag family: kcc/, kals/,
+                        linker/, sysroot/, driver/, katar/ ...; each test pins
+                        what a live flag does
+    analyzer/           the language server
+    formatter/          kfmt
+    unit/               the in-module `pub fn Test() -> i32` runner; runs
+                        when kunit is built beside the kairo under test,
+                        UNSUPPORTED otherwise
     bugs/
-      Snapshots/        characterization snapshots of reported bugs (lit-run;
-                        they pin today's output, they do not specify it)
-      Triage/           bug-reproducer corpus, EXCLUDED from lit in lit.cfg.py
+      snapshots/        characterization snapshots of reported bugs (they pin
+                        the output they were taken from; they do not
+                        specify it)
+      triage/           bug-reproducer corpus, EXCLUDED from lit in lit.cfg.py
       KNOWN_BUGS.md
 
-NOT lit suites -- lit never collects them, and they are not part of the test
-tree's categories:
+NOT lit suites: lit never collects them.
 
-    clang/        proof / oracle material for the clang interop (the path is
-                  hardcoded in Compiler/Interop/Clang/ClangLocMapTest.k)
-    manual/       run by hand, not by lit; personal scratch
-
+    clang/        proof and oracle material for the clang interop
+    manual/       run by hand
     numeric_conformance/
-                  Self-checking Kairo programs that assert their
-                  own arithmetic and report via exit code, so they stay valid
-                  the day stage 1 can emit a binary. A lit.local.cfg keeps lit
-                  from collecting them. Run with:
+                  self-checking Kairo programs that assert their own
+                  arithmetic and report through the exit code. Run with:
 
                       ./Tests/numeric_conformance/run.sh <path-to-kairo>
 
-                  See Tests/numeric_conformance/README -- it explains what those
-                  programs cover and why numeric bugs get their own directory.
+                  Tests/numeric_conformance/README says what they cover.
 
 Suite infrastructure lives at the top: lit.cfg.py, gen_checks.py (regenerates
-BEGIN/END-GENERATED-CHECKS blocks) and parity_check.py (the %parity driver).
+BEGIN/END-GENERATED-CHECKS blocks), parity_check.py (the %parity driver),
+areas.toml and areas.tsv, and lit-tools/.
+
+
+HOSTS AND TARGETS
+
+lit sets features a test can REQUIRE or be UNSUPPORTED on:
+
+    host-<os>, host-<arch>    the machine lit runs on (host-linux,
+                              host-darwin, host-windows; host-x86_64,
+                              host-aarch64)
+    system-<os>               the OS of the shell that runs the RUN lines
+    sysroot-<triple>          a sysroot for that target is bundled
+    default-sysroot           the default target's sysroot is bundled
+    default-musl, default-glibc
+    clang, kcc, ksys, wine, shell, long-tests, case-sensitive-fs
+
+A test that checks output for a target pins it with --target and requires
+its sysroot, so the check is exact on every host:
+
+    // REQUIRES: sysroot-x86_64-linux-musl
+    // RUN: %kcc --target=x86_64-linux-musl ... -### | %FileCheck %s
+
+Where the value differs by host (the size of C `long`, a mangled name),
+select check prefixes with %if, so every host's values stay exact:
+
+    // RUN: %t.exe | %FileCheck %s --check-prefixes=CHECK,%if host-windows %{LLP64%} %else %{LP64%}
+
+A test that runs a program is host-bound: it assumes nothing of the host
+beyond its REQUIRES (no /dev/null, no POSIX-only shell, no `.exe`-less names,
+no case-sensitive file names).
 
 
 ADDING A TEST
@@ -166,13 +218,23 @@ gen_checks.py write them from the compiler's current output:
 
 Modes: ast (--print-ast=tree), diag (every diagnostic, note and fix-it, plus
 --implicit-check-not so a new one fails), sema / lowered (named sections of the
-test's own TU), cxx (the test's own C++, shared runtime boilerplate dropped),
-run (compile, link, run: exit code and stdout). Generated output still has to
-be READ: it records what the compiler does today, not what it should do.
+test's own TU), cxx (the test's own backend form, shared runtime boilerplate
+dropped), run (compile, link, run: exit code and stdout). Generated output
+still has to be READ: it records what the compiler did when it was
+generated, which is not always what it should do. Never hand-edit a generated block; gen_checks.py refuses XFAIL
+files.
 
 `%kairo` expands to the resolved binary plus `--error-format=basic`,
 `--mcpu=baseline` and the --builtins-dir/--std-dir/--resource-dir roots, `%s`
-to the test file, `%t` to a scratch path.
+to the test file, `%t` to a scratch path. Expected diagnostics are therefore
+the one-line form:
+
+    file.k:34:16: error [R049E]: message
+
+lit runs RUN lines with pipefail, and the compiler exits nonzero on any
+error, so a compile expected to fail is wrapped:
+
+    // RUN: { %kairo %s 2>&1 || true; } | %FileCheck %s
 
 --mcpu=baseline: without --target kairo compiles for the CPU of the machine it
 runs on, and FP contraction follows the CPU, so a test that checked IR,
@@ -189,7 +251,26 @@ A test that compiles to `%t.exe` and then runs it starts with
 compile that fails (behind `|| true`) leaves the previous run's executable in
 place, and the test runs that one and passes.
 
+Prose in a test that contains a check prefix and a colon becomes a check:
+"in the AST: ..." under --check-prefix=AST. Write "in the tree" or use a
+dash.
+
+Several tests pin line:col from the compiler's output, so editing above such
+checks shifts them. RUN and CHECK lines and generated blocks go at the BOTTOM
+of the file, under `// --- lit wiring ---`.
+
 Tests whose expected behaviour is not implemented yet get `// XFAIL: *` and a
-comment saying what the CHECK lines describe and when to remove the marker --
-see sema/types/type_cycle_generic.k for the pattern. An
-XFAIL that starts XPASSing means the feature landed.
+comment saying what the CHECK lines describe and what they wait on; see
+sema/types/type_cycle_generic.k for the pattern. An XFAIL that starts
+XPASSing means the feature landed.
+
+Every new test is run before it lands: red before the change it covers,
+green after. It gets its row in Tests/areas.tsv in the same commit.
+
+Parity tests (sema/redecl_merge/parity/) are differential: each .k sits
+beside a .cpp oracle, and the test asserts that kairo and clang reach the same
+verdict (message text is not compared): `// RUN: %parity %s` with
+`// REQUIRES: clang`. On a divergence clang is right, unless the difference is
+a deliberate Kairo rule; then the case belongs in kairo-only/, which says per
+file why. Their `// EXPECT-ERROR: <line>: <rule>` annotations name absolute
+lines, which is why their lit wiring sits at the bottom.

@@ -9,7 +9,7 @@ What every file in std may assume, may not do, and must ship with. Every file in
 
   - std is an ordinary Kairo root, named "kairo::std". It is not part of the compiler.
 
-  - The root name has TWO segments on purpose. std's declarations are kairo::std::* and emit into the C++ namespace ::kairo::std, which can never collide with C++'s own std -- that one is reached from Kairo as cxx::std. Bare "std" in Kairo source is therefore not a root name at all: it is a TU-local alias the prelude binds (import kairo::std as std), which a file's own `module std { }` or a real import of the same name shadows by the ordinary rules.
+  - The root name has TWO segments on purpose. std's declarations are kairo::std::*, and a C++ includer sees them in the namespace ::kairo::std, which can never collide with C++'s own std; that one is reached from Kairo as cxx::std. Source spells the root `std`: `import std::io` binds `io`, `import std` binds `std`. There is no std prelude, so a bare `std` in a file that imported neither is an ordinary unresolved name (Compiler/Spec/Imports.md).
 
   - Builtin declares, std extends. A type sema needs a handle to (Slice, Vector, HashMap, HashSet, string, Range, Ordering, Null, Future, Yield, Panic, BigInt, BigFloat, the panic entry points) is declared in the compiler's Lib/builtin with fields and constructors only. std adds every method through extend. std never redeclares, wraps, or shadows a builtin type.
 
@@ -45,13 +45,13 @@ What every file in std may assume, may not do, and must ship with. Every file in
 
   May not:
 
-  - inline "c++" / inline "c" blocks. Stage 1 does not support them; a file that uses one does not compile.
+  - inline "c++" / inline "c" blocks. They are not part of the language; a file that uses one does not compile.
 
-  - Spell a C++ name, a mangled name, or a runtime symbol. std does not know it becomes C++.
+  - Spell a C++ name, a mangled name, or a runtime symbol. std does not depend on the backend form of anything it writes.
 
   - Depend on evaluation order, on [T; N] being a record, on T? layout, or on any lowering's output shape. Those are the compiler's; they change.
 
-  - Use a feature listed as red in section 7 in a way that lands on the default build. Red features are used only behind XFAIL tests that name the feature.
+  - Use a feature that is not implemented (section 7) in a way that lands on the default build. Such a feature is used only behind XFAIL tests that name it.
 
 
 4. FFI
@@ -67,17 +67,15 @@ What every file in std may assume, may not do, and must ship with. Every file in
 5. TESTS
 --------
 
-Every source file ships with a test file, and the tests are not small.
+Every source file ships with tests, and the tests are not small.
 
-  - Layout. foo.k has a sibling foo.test.k. The compiler treats foo.test.k as part of foo.k's translation unit when testing: same module, same scope, private access, as if its test blocks were written at the bottom of foo.k. Test code never ships in a build that is not a test build. Utility files (module.k, sys/*.k declarations) are the only files allowed to omit a test file, and sys/*.k wrappers still get one.
+  - Size. The tests cover every pub declaration of a source file: the documented behaviour, every documented edge (empty, one element, capacity boundary, negative, unicode, null), and every documented error. A pub fn with no test is a review reject.
 
-  - Size. A test file covers every pub declaration in its source file: the documented behaviour, every documented edge (empty, one element, capacity boundary, negative, unicode, null), and every documented error. A pub fn with no test is a review reject. A test file that is shorter than its source file needs a justification in its header comment.
+  - Executable. Every module has link-and-run tests: lit tests under Tests/std/ named <module>_<what>.k (Tests/builtins/ for the types std extends), each a main that exercises the module and checks its output or exit code. Tests that only type-check prove nothing about std.
 
-  - Shape. test "name" { ... } blocks with assert. One block per behaviour, named in plain words (test "push grows capacity by doubling"). A block that asserts one thing is fine; a block that asserts nothing is not a test.
+  - Shape. One test per behaviour, named in plain words. A test that asserts nothing is not a test.
 
-  - Executable. Every module also has one link test under Tests/std/<module>/: a main that exercises the module and exits with a computed code, built with kr -o + link + run. Tests that only type-check prove nothing about std.
-
-  - Goldens. Every module has a --print-cxx golden. It exists to catch ABI drift, not to be edited when it changes: a diff in the golden is a finding to explain in the PR, then regenerate.
+  - Waiting on the compiler. The intended layout is a sibling foo.test.k that the compiler reads as part of foo.k's translation unit when testing (same module, same scope, private access), with test "name" { ... } blocks, never shipped in a build that is not a test build; and a golden of each module's backend form, there to catch ABI drift. Neither exists yet; until they do, the lit tests above carry the whole requirement.
 
 
 6. REVIEW
@@ -87,7 +85,7 @@ A change to std is reviewed for, in this order:
 
   1. Does it break section 1 or section 3? Reject.
   2. Is every new pub decl tested per section 5? Reject if not.
-  3. Does the --print-cxx golden change, and is the change explained?
+  3. Once module goldens exist (section 5): does one change, and is the change explained?
   4. Does it read like the rest of std (section 2)?
 
 Correctness of the implementation is fourth on purpose: a correct function with no test or a private dependency is not landable.
@@ -96,32 +94,4 @@ Correctness of the implementation is fourth on purpose: a correct function with 
 7. FEATURE STATUS
 -----------------
 
-Kept current by the compiler side. A feature marked red is not usable in std's default build; tests that need it are XFAIL and name it here.
-
-| -------------------------------------------------- | --------------------------------------------- |
-|                      Feature                       |                     Status                    |
-| -------------------------------------------------- | --------------------------------------------- |
-| structs, classes, enums (C-like), extend, generics | OK                                            |
-| operators via `fn op`                              | OK (OperatorLowering, OperatorSignatureCheck) |
-| defaults, named args, packs                        | NO (CallLowering)                             |
-| list literals                                      | OK (ListLiteralLowering)                      |
-| ... vector literals                                | PARTIAL (no Vector ctor bodies: no link)      |
-| extension method calls                             | NO (ExtensionLowering)                        |
-| interfaces as bounds, witnesses                    | NO (ConformanceChecking / EmitWitness)        |
-| `T?`, `?.`, `??`                                   | NO (nullable) lowering                        |
-| `===` on nullables                                 | NO (nullable lowering)                        |
-| ranged `for`, ranges, slicing                      | NO (IterLowering)                             |
-| `match`                                            | NO (MatchLowering)                            |
-| `panic` / `try` / `finally` / `assert`             | NO (PanicLowering)                            |
-| `yield`                                            | NO (YieldLowering)                            |
-| f-strings                                          | NO (FStringLowering)                          |
-| destructors (`op delete`), copy/move               | NO (CopyMoveLowering / DestructorInsertion)   |
-| -------------------------------------------------- | --------------------------------------------- |
-
-  - operators: member, free and extension `fn op`; `!=`, `<`, `<=`, `>`, `>=` derived from `op ==` / `op <=>`; compound assignment declared as one of the pair (`op +=` or `op +`, the other derived); `^^`; containment `in`. OperatorSignatureCheck rejects the shapes the lowering assumes away. `===` is not overloadable: it is the nullable test, and waits on the nullable lowering.
-
-  - defaults, named args, packs: CallLowering is SPECIFIED, not written. Sema.k schedules OperatorLowering and ListLiteralLowering, and nothing else.
-
-  - list literals: [T; N] by default, [T;] or [T] by target, and in argument position ranked by shape. Vector literals type-check and EMIT, but do not link until the Vector constructor bodies land in builtin, so a module that uses one is not buildable yet.
-
-  - extension method calls: ExtensionLowering is not written. EmitIR's is_ufcs path emits the free-function call directly; that is the interim, not the contract.
+The status of each language feature is the Implementation Status page of the language reference (status.mdx in the documentation repository). A feature that page lists as not implemented, or implemented in part, is not used in std's default build, and the tests that need it are XFAIL and name it.

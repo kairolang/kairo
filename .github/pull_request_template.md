@@ -5,7 +5,8 @@ One paragraph. What this PR changes and why.
 ## Affected components
 
 <!-- Check all that apply -->
-- [ ] Compiler (kairo, kcc, kld, kfmt)
+- [ ] Compiler and tools (kairo, kcc, kld, ksys, kfmt)
+- [ ] Language server (kals)
 - [ ] build.py / build system
 - [ ] Standard library
 - [ ] Documentation

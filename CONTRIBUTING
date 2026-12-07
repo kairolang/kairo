@@ -120,7 +120,7 @@ Avoid vague messages like "fixed things".
 
 Before submitting:
 
-- Rebase onto latest `main`
+- Open it against the release branch in progress (`release/<major>.<minor>.x`, such as `release/0.3.x`) and rebase onto its latest commit. `main` is not a target: CI fast-forwards it to the release branch on every push there.
 - Ensure clean build
 - Ensure all tests pass. See BUILD.md for building and running the test suite (lit).
 
