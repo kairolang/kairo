@@ -595,9 +595,6 @@ SYSROOT_SHARE = ROOT / "build" / "sysroot-share"
 SHARE_META = {"registry.toml", "quirks.toml", "provenance.toml", "families", "shims", "validate",
               "licenses"}
 SHARE_SKIP = {"FORMAT.md"}
-# Share trees tried, in order, when --share is not given: the first whose families/*.toml
-# llvm_version is the one Lib/llvm-runtimes pins.
-SHARE_CANDIDATES = [SYSROOT_SHARE, ROOT / "build" / "sysroot-share-23"]
 
 
 def share_llvm_versions(share: Path) -> set:
@@ -612,10 +609,10 @@ def share_llvm_versions(share: Path) -> set:
 
 
 def default_share() -> Path:
-    """The first SHARE_CANDIDATES tree built for the pinned LLVM; build/sysroot-share when
-    none is (stage_share then refuses it, naming the mismatch)."""
-    want = cross_llvm.src_llvm_version(ROOT / "Lib" / "llvm-runtimes")
-    return next((c for c in SHARE_CANDIDATES if share_llvm_versions(c) == {want}), SYSROOT_SHARE)
+    """The share a release ships and the sysroot tests read. Reads nothing: lit's discovery
+    imports this on a checkout without submodules, where Lib/llvm-runtimes is empty;
+    check_share_version is the version check, at packaging time."""
+    return SYSROOT_SHARE
 
 
 def check_share_version(share: Path) -> None:
@@ -625,10 +622,9 @@ def check_share_version(share: Path) -> None:
     want = cross_llvm.src_llvm_version(ROOT / "Lib" / "llvm-runtimes")
     got = share_llvm_versions(share)
     if got != {want}:
-        hint = next((c for c in SHARE_CANDIDATES if share_llvm_versions(c) == {want}), None)
         die(f"{share}/families/*.toml llvm_version is {', '.join(sorted(got)) or 'unset'}, but "
-            f"Lib/llvm-runtimes is LLVM {want}"
-            + (f": use --share {hint}" if hint else ": generate a share tree for that LLVM"))
+            f"Lib/llvm-runtimes is LLVM {want}: generate a share tree for that LLVM "
+            "(Scripts/ship_sysroot_inputs.py)")
 
 
 def stage_share(dst: Path, src: Path) -> None:
@@ -1066,8 +1062,7 @@ def main() -> int:
                     help="prebuild all 18 redistributable roots (the 0.2.0 layout) instead of the host's HOST_ROOTS")
     ap.add_argument("--share", type=Path, default=None,
                     help="the ksys input tree to ship as share/kairo/sysroot; refused unless its families' "
-                         "llvm_version is the one Lib/llvm-runtimes pins (default: the first of "
-                         "build/sysroot-share, build/sysroot-share-23 that matches)")
+                         "llvm_version is the one Lib/llvm-runtimes pins (default: build/sysroot-share)")
     ap.add_argument("--tree", type=Path,
                     help="package this release tree instead of build/<triple>/release (one triple)")
     ap.add_argument("--stage-only", action="store_true",
