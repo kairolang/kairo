@@ -120,7 +120,7 @@ def host_triple() -> str:
 # The toolchain's version, one number for every binary (Stage 1.5 is
 # v0.2.0). Builds carry +dev.<date>; --version-kind rc gives +rc.<date>, and
 # release drops the suffix, so a shipped compiler reports the bare version.
-KAIRO_VERSION = "0.3.1"
+KAIRO_VERSION = "0.3.2"
 DEV = f"-{KAIRO_VERSION}+dev"
 VERSION_KINDS = {"dev": "+dev", "rc": "+rc", "release": ""}
 
