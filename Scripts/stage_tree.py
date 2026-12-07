@@ -128,9 +128,12 @@ TEMPLATES_SRC = Path(getenv("KBLD_TEMPLATES_SRC", str(ROOT / "Extras" / "Templat
 DEBUGGER_SRC = Path(getenv("KBLD_DEBUGGER_SRC", str(ROOT / "Extras" / "Debugger")))  # and this
 DEBUGGER_LAUNCHER = "kairo_debugger.py"
 DEBUGGER_LAUNCHER_NAMES = ["kairo-lldb", "kairo-gdb"]
-# The staged copy is always there after stage_tools(); it reads ELF, Mach-O
-# and PE alike, so the gates need no host binutils.
-OBJDUMP    = BUILD_DIR / "llvm" / "bin" / ("llvm-objdump" + HOST_EXE)
+# Runs on this machine, so it is this host's shipping LLVM tree's
+# (Scripts/cross_llvm.py host_tree, the tree lit reads too), never a cross
+# target's KAIRO_LLVM_BUILD; it reads ELF, Mach-O and PE alike, so the gates
+# need no host binutils.
+from cross_llvm import host_tree  # noqa: E402
+OBJDUMP    = BUILD_DIR / "cross-llvm" / (host_tree() or "none") / "llvm" / "bin" / ("llvm-objdump" + HOST_EXE)
 
 # (real binary, names that are symlinks to it). The real binaries are
 # required: without them there is no clang beside the compiler. clang's is
