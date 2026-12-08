@@ -37,7 +37,7 @@ pub struct RawHandle {
     pub var value: isize
     //@ raw linux, posix, wasi: i32 = value as i32 <- RawHandle { value: r as isize }
     //@ raw linux: isize = value <- RawHandle { value: r }
-    //@ raw windows: HANDLE = unsafe (value as usize as HANDLE) <- RawHandle { value: unsafe (r as usize) as isize }
+    //@ raw windows: HANDLE = unsafe ((value as usize) as unsafe *void) <- RawHandle { value: unsafe (r as usize) as isize }
     //@ raw windows: SOCKET = value as SOCKET <- RawHandle { value: r as isize }
     //@ raw else: isize = value <- RawHandle { value: r }
 }
@@ -49,7 +49,7 @@ pub class Handle {
     priv var _raw: RawHandle
     //@ raw linux, posix, wasi: i32 = Handle::release(self).value as i32 <- unsafe Handle::adopt(RawHandle { value: r as isize })
     //@ raw linux: isize = Handle::release(self).value <- unsafe Handle::adopt(RawHandle { value: r })
-    //@ raw windows: HANDLE = unsafe (Handle::release(self).value as usize as HANDLE) <- unsafe Handle::adopt(RawHandle { value: unsafe (r as usize) as isize })
+    //@ raw windows: HANDLE = unsafe ((Handle::release(self).value as usize) as unsafe *void) <- unsafe Handle::adopt(RawHandle { value: unsafe (r as usize) as isize })
     //@ raw else: isize = Handle::release(self).value <- unsafe Handle::adopt(RawHandle { value: r })
 
     priv fn Handle(self, raw: RawHandle) {
@@ -392,7 +392,7 @@ eval if defined!(_WIN32) {
     // first and put back.
     priv fn read_at_windows(h: RawHandle, @inout buf: [u8;], offset: u64) panic(FsError!) -> usize {
         if buf.size() == 0 { return 0 }
-        const unsafe *hh = unsafe (h.value as usize as win_types::HANDLE)
+        const unsafe *hh = unsafe ((h.value as usize) as unsafe *void)
         var ov = overlapped_at(offset)
         var n: win_types::DWORD = 0
         const was = position(hh, 0, false)
@@ -408,7 +408,7 @@ eval if defined!(_WIN32) {
 
     priv fn write_at_windows(h: RawHandle, bytes: [const u8;], offset: u64) panic(FsError!) -> usize {
         if bytes.size() == 0 { return 0 }
-        const unsafe *hh = unsafe (h.value as usize as win_types::HANDLE)
+        const unsafe *hh = unsafe ((h.value as usize) as unsafe *void)
         var ov = overlapped_at(offset)
         var n: win_types::DWORD = 0
         const was = position(hh, 0, false)

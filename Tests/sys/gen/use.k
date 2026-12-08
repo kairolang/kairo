@@ -5,14 +5,12 @@ import self::golden::env
 import self::golden::fs
 import self::golden::handle
 import self::golden::info
-import self::golden::once
 import self::golden::os_str::*
 import self::golden::rand
 import self::golden::scan
 import self::golden::tty
 
 fn main() -> i32 {
-    once::init()
     var bytes: [u8; 16]
     var buf: [u8;] = bytes[0..16]
     const h = handle::RawHandle { value: 0 }

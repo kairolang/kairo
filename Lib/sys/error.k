@@ -226,7 +226,7 @@ pub fn raise_io(e: IoError) panic(NetError!) {
 //@+   ERROR_NOT_SAME_DEVICE => kind .CrossesDevices, ERROR_CANT_RESOLVE_FILENAME => kind .FilesystemLoop,
 //@+   ERROR_BUSY | ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION | ERROR_PIPE_BUSY => kind .Busy,
 //@+   ERROR_TOO_MANY_OPEN_FILES | WSAEMFILE => kind .ResourceLimit,
-//@+   ERROR_BROKEN_PIPE | ERROR_NO_DATA => kind .BrokenPipe,
+//@+   ERROR_BROKEN_PIPE | ERROR_NO_DATA | WSAESHUTDOWN => kind .BrokenPipe,
 //@+   ERROR_PIPE_NOT_CONNECTED | WSAENOTCONN => kind .NotConnected, WSAEADDRINUSE => kind .AddrInUse,
 //@+   WSAEADDRNOTAVAIL => kind .AddrNotAvailable, ERROR_CONNECTION_ABORTED | WSAECONNABORTED => kind .ConnectionAborted,
 //@+   ERROR_NETWORK_UNREACHABLE | WSAENETUNREACH => kind .NetworkUnreachable,

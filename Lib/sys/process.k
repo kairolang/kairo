@@ -884,7 +884,7 @@ eval if defined!(_WIN32) {
     }
 
     priv fn close_owned(h: RawHandle) {
-        unsafe win::CloseHandle(unsafe (h.value as usize as win_types::HANDLE))
+        unsafe win::CloseHandle(unsafe ((h.value as usize) as unsafe *void))
     }
 
     priv fn close_owned_if(h: RawHandle) {
@@ -1076,7 +1076,7 @@ eval if defined!(_WIN32) {
         var   src: win_types::HANDLE  = &null
         match s {
             case .Given(var handle) {
-                src = unsafe (handle.value as usize as win_types::HANDLE)
+                src = unsafe ((handle.value as usize) as unsafe *void)
             }
             case .Null {
                 var sa: win_types::SECURITY_ATTRIBUTES
@@ -1258,7 +1258,7 @@ eval if defined!(_WIN32) {
     }
 
     priv fn reap(pid: u32, handle: RawHandle, block: bool) panic(SpawnError!) -> ExitStatus? {
-        const unsafe *h = unsafe (handle.value as usize as win_types::HANDLE)
+        const unsafe *h = unsafe ((handle.value as usize) as unsafe *void)
         var wait: u32 = 0
         if block {
             wait = win_base::INFINITE
@@ -1284,7 +1284,7 @@ eval if defined!(_WIN32) {
     // TerminateProcess on a process that has ended fails with
     // ERROR_ACCESS_DENIED: not an error here
     priv fn kill_child(pid: u32, handle: RawHandle) panic(SpawnError!) {
-        const unsafe *h = unsafe (handle.value as usize as win_types::HANDLE)
+        const unsafe *h = unsafe ((handle.value as usize) as unsafe *void)
         if win::TerminateProcess(h, 1) == 0 {
             const code = cold::win_code()
             var exit: win_types::DWORD = 0

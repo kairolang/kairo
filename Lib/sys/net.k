@@ -173,7 +173,8 @@ prot fn close_raw(s: RawHandle) panic(NetError!)
 /// A new socket of `family` and `kind`, not inherited by a program the
 /// process starts. On macOS it is also set not to raise SIGPIPE.
 //@ linux, freebsd, netbsd: socket(family_code(family), kind_code(kind) | SOCK_CLOEXEC, 0)
-//@ darwin, windows: hand
+//@ darwin:  hand
+//@ windows: WSASocketW(family_code(family), kind_code(kind), 0, null, 0, WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT)
 pub fn open(family: Family, kind: Kind) panic(NetError!) -> Socket
 
 /// Gives `s` the local address `addr`.
@@ -186,9 +187,10 @@ pub fn bind(s: RawHandle, const addr: OsAddr) panic(NetError!)
 pub fn listen(s: RawHandle, backlog: i32) panic(NetError!)
 
 /// Connects `s` to `addr` and waits until it is connected or refused. A
-/// signal does not cut it short. On a non-blocking socket a connect that
-/// has to wait raises (`IoError` with EINPROGRESS or WSAEWOULDBLOCK): use
-/// `sys::poll`'s `submit_connect` there.
+/// signal does not cut it short; a write timeout that runs out raises
+/// `TimedOut`. On a non-blocking socket a connect that has to wait raises
+/// (`IoError` with EINPROGRESS or WSAEWOULDBLOCK): use `sys::poll`'s
+/// `submit_connect` there.
 //@ posix:   hand
 //@ windows: connect(s, addr.os_ptr(), addr.os_size())
 pub fn connect(s: RawHandle, const addr: OsAddr) panic(NetError!)
@@ -198,6 +200,7 @@ pub fn connect(s: RawHandle, const addr: OsAddr) panic(NetError!)
 /// address.
 //@ linux, freebsd, netbsd: accept4(s, peer.os_space(), peer.os_len(), SOCK_CLOEXEC)
 //@ darwin, windows: hand
+//@ linux, freebsd, netbsd: on EAGAIN | EWOULDBLOCK => ran_out_accept(s, code)
 pub fn accept(s: RawHandle, @inout peer: OsAddr) panic(NetError!) -> Socket
 
 /// Ends one direction of `s`, or both. The other end reads 0 after a
@@ -209,22 +212,27 @@ pub fn shutdown(s: RawHandle, how: Shutdown) panic(NetError!)
 /// take fewer. Never raises SIGPIPE.
 //@ posix:   sendto(s, bytes, MSG_NOSIGNAL, null, 0)
 //@ windows: send(s, bytes, 0)
+//@ posix:   on EAGAIN | EWOULDBLOCK => ran_out(s, code)
 pub fn send(s: RawHandle, bytes: [const u8;]) panic(NetError!) -> usize
 
 /// Receives up to `buf.size()` bytes; 0 when the peer has shut down its
 /// sending side (or sent an empty datagram).
 //@ posix:   recvfrom(s, buf, 0, null, null)
-//@ windows: recv(s, buf, 0)
+//@ windows: hand
+//@ posix:   on EAGAIN | EWOULDBLOCK => ran_out(s, code)
 pub fn recv(s: RawHandle, @inout buf: [u8;]) panic(NetError!) -> usize
 
 /// Sends one datagram of `bytes` to `to`.
 //@ posix:   sendto(s, bytes, MSG_NOSIGNAL, to.os_ptr(), to.os_size())
 //@ windows: sendto(s, bytes, 0, to.os_ptr(), to.os_size())
+//@ posix:   on EAGAIN | EWOULDBLOCK => ran_out(s, code)
 pub fn send_to(s: RawHandle, bytes: [const u8;], const to: OsAddr) panic(NetError!) -> usize
 
 /// Receives one datagram into `buf` and returns its size (cut to
 /// `buf.size()`); `from` gets the sender's address.
-//@ posix, windows: recvfrom(s, buf, 0, from.os_space(), from.os_len())
+//@ posix:   recvfrom(s, buf, 0, from.os_space(), from.os_len())
+//@ windows: hand
+//@ posix:   on EAGAIN | EWOULDBLOCK => ran_out(s, code)
 pub fn recv_from(s: RawHandle, @inout buf: [u8;], @inout from: OsAddr) panic(NetError!) -> usize
 
 /// The address `s` is bound to.
@@ -258,7 +266,8 @@ pub fn set_reuse_address(s: RawHandle, on: bool) panic(NetError!)
 pub fn set_nonblocking(s: RawHandle, on: bool) panic(NetError!)
 
 /// How long a receive may wait, in nanoseconds (rounded up to what the OS
-/// counts in); null or 0: no limit. A receive that waits that long raises.
+/// counts in); null or 0: no limit. A receive on a blocking socket that
+/// waits that long raises `TimedOut` on every target.
 //@ posix, windows: hand
 pub fn set_read_timeout(s: RawHandle, ns: u64?) panic(NetError!)
 
@@ -283,11 +292,12 @@ pub fn lookup(const host: string, port: u16) panic(NetError!) -> [SocketAddr]
 // --- Winsock ----------------------------------------------------------------
 
 /// Whether the socket library has started: Winsock needs WSAStartup before
-/// any other call. Run by the init table; elsewhere always true.
+/// any other call. Its global starts Winsock before `main` in every program
+/// that imports sys::net (`//@ once`); nothing reads it off Windows.
 //@ windows: hand
 //@ else:    => true
 //@ once
-prot fn ready() -> bool
+pub fn ready() -> bool
 
 // --- by hand ----------------------------------------------------------------
 
@@ -1382,6 +1392,46 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         )
     }
 
+    // Whether `s` is in blocking mode.
+    priv fn blocking(s: RawHandle) -> bool {
+        eval if defined!(__linux__) {
+            const flags = unsafe linux_sys::fcntl(
+                s.value as i32,
+                posix_fcntl::F_GETFL,
+                0,
+            )
+
+            return (flags as usize) < cold::ERR_MIN
+                && ((flags as i32) & posix_fcntl::O_NONBLOCK) == 0
+        } else {
+            const flags = posix_libc::fcntl(
+                s.value as i32,
+                posix_fcntl::F_GETFL,
+                0,
+            )
+
+            return flags != -1 && (flags & posix_fcntl::O_NONBLOCK) == 0
+        }
+    }
+
+    // A blocking socket answers EAGAIN (or, for connect, EINPROGRESS) only
+    // when SO_RCVTIMEO or SO_SNDTIMEO ran out: that is TimedOut, as Windows'
+    // WSAETIMEDOUT is, so a program reads the same everywhere. A
+    // non-blocking socket keeps the code's own meaning.
+    priv fn ran_out(s: RawHandle, code: i32) panic(NetError!) -> usize {
+        if blocking(s) {
+            panic TimedOut { code: code }
+        }
+
+        cold::fail_net(code)
+        return 0
+    }
+
+    priv fn ran_out_accept(s: RawHandle, code: i32) panic(NetError!) -> Socket {
+        ran_out(s, code)
+        crash!("sys::net::accept: a would-block code was not raised")
+    }
+
     // Finishes a connect a signal cut short: the kernel goes on with it, so
     // it is waited for with poll and its result read from SO_ERROR.
     priv fn finish_connect(s: RawHandle) panic(NetError!) {
@@ -1435,6 +1485,10 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         if cold::interrupted(code) {
             finish_connect(s)
             return
+        }
+
+        if code == posix_errno::EINPROGRESS {
+            ran_out(s, code)
         }
 
         cold::trap_misuse(code)
@@ -1557,35 +1611,57 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         )
     }
 
-    // the socket starts not inherited (WSA_FLAG_NO_HANDLE_INHERIT) and overlapped, for sys::poll
-    priv static started: bool = false
-
     priv fn ready_windows() -> bool {
         var d: win_types::WSADATA
         return unsafe win::WSAStartup(win::makeword(2, 2), unsafe &d) == 0
     }
 
-    priv fn open_windows(family: Family, kind: Kind) panic(NetError!) -> Socket {
-        // the init table starts Winsock; until sys::start runs the table, the first open does
-        if !ready() && !started {
-            started = ready_windows()
+    // A datagram longer than the buffer: Windows fills the buffer and fails
+    // with WSAEMSGSIZE, where POSIX returns the cut size. The cut size it is,
+    // so a program reads the same everywhere.
+    priv fn received(r: i32, size: usize) panic(NetError!) -> usize {
+        if r != win_misc::SOCKET_ERROR {
+            return r as usize
         }
 
-        const flags = winsock::WSA_FLAG_OVERLAPPED | winsock::WSA_FLAG_NO_HANDLE_INHERIT
-        const s = unsafe win::WSASocketW(
-            family_code(family),
-            kind_code(kind),
-            0,
-            &null,
-            0,
-            flags,
+        const code = cold::wsa_code()
+        if code == wsaerror::WSAEMSGSIZE {
+            return size
+        }
+
+        cold::trap_misuse(code)
+        cold::fail_net(code)
+        return 0
+    }
+
+    priv fn recv_windows(s: RawHandle, @inout buf: [u8;]) panic(NetError!) -> usize {
+        const n                  = cold::clamp_i32(buf.size())
+        var   at: unsafe *c_char = &null
+        if n != 0 {
+            at = unsafe ((&buf[0]) as unsafe *u8 as unsafe *c_char)
+        }
+
+        return received(unsafe win::recv(sock(s), at, n, 0), n as usize)
+    }
+
+    priv fn recv_from_windows(s: RawHandle, @inout buf: [u8;], @inout from: OsAddr) panic(NetError!) -> usize {
+        const n                  = cold::clamp_i32(buf.size())
+        var   at: unsafe *c_char = &null
+        if n != 0 {
+            at = unsafe ((&buf[0]) as unsafe *u8 as unsafe *c_char)
+        }
+
+        return received(
+            unsafe win::recvfrom(
+                sock(s),
+                at,
+                n,
+                0,
+                from.os_space(),
+                from.os_len(),
+            ),
+            n as usize,
         )
-
-        if s == win_misc::INVALID_SOCKET {
-            cold::net_sentinel()
-        }
-
-        return unsafe Socket::adopt(RawHandle { value: s as isize })
     }
 
     priv fn accept_windows(s: RawHandle, @inout peer: OsAddr) panic(NetError!) -> Socket {
@@ -1597,7 +1673,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         // a socket accept makes is inherited unless told otherwise
         var out = unsafe Socket::adopt(RawHandle { value: n as isize })
         if win::SetHandleInformation(
-            unsafe (n as win_types::HANDLE),
+            unsafe ((n as usize) as unsafe *void),
             winbase::HANDLE_FLAG_INHERIT,
             0,
         ) == 0 {
@@ -1611,10 +1687,6 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         var name = WPath(OsStr::of(host), true)
         if name.invalid() {
             cold::fail_net(cold::invalid_input())
-        }
-
-        if !ready() && !started {
-            started = ready_windows()
         }
 
         var hints: win_types::ADDRINFOW
@@ -1731,7 +1803,15 @@ eval if defined!(__APPLE__) {
                 return unsafe Socket::adopt(RawHandle { value: fd as isize })
             }
 
-            cold::net_errno_trap_intr()
+            const code = cold::libc_code()
+            if cold::would_block(code) {
+                return ran_out_accept(s, code)
+            }
+
+            if !cold::interrupted(code) {
+                cold::trap_misuse(code)
+                cold::fail_net(code)
+            }
         }
     }
 }

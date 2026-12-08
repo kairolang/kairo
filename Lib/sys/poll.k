@@ -5,6 +5,12 @@
 ///   `Poller` reports each finished `Op` once, with its byte count or its
 ///   error, as a `Completion` in the list the caller passes to `wait`.
 ///
+///   Besides reads and writes, a socket's accept, connect, send and receive
+///   are operations of their own on the hosted targets (io_uring opcodes,
+///   epoll and kqueue readiness, AcceptEx and ConnectEx on the completion
+///   port). Addresses pass as the OS's bytes (`sys::net::OsAddr`), so this
+///   module does not import sys::net.
+///
 ///   Per target:
 ///     Linux      io_uring where the kernel has it and lets the process
 ///                use it (5.11 and later, asked once), else epoll
@@ -23,7 +29,11 @@
 ///
 ///   Written by hand. The ring handling follows liburing's and Zig's
 ///   std.os.linux.IoUring (one shared mapping, an identity index array,
-///   tail published with a release store).
+///   tail published with a release store). A connect on a readiness
+///   backend follows mio's (connect, then SO_ERROR and getpeername once
+///   writable), and the completion port's socket calls libuv's and mio's
+///   (AcceptEx and ConnectEx loaded through WSAIoctl); mio is under the MIT
+///   license, libuv under the MIT license.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -43,6 +53,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     import os::posix::libc as posix_libc
     import os::posix::misc as posix_misc
     import os::posix::types as posix_types
+    import os::posix::socket as posix_socket
 }
 
 eval if defined!(__linux__) {
@@ -54,18 +65,26 @@ eval if defined!(__linux__) {
 } else if defined!(__APPLE__) {
     import os::darwin::event as kq_event
     import os::darwin::libc as kq_libc
+    import os::darwin::socket as kq_socket
 } else if defined!(__FreeBSD__) {
     import os::freebsd::event as kq_event
     import os::freebsd::libc as kq_libc
+    import os::freebsd::socket as kq_socket
 } else if defined!(__NetBSD__) {
     import os::netbsd::event as kq_event
     import os::netbsd::libc as kq_libc
+    import os::netbsd::socket as kq_socket
 } else if defined!(_WIN32) && !defined!(__UEFI__) {
+    import builtin::ctypes::c_char
+    import os::windows::misc as win_misc
+    import os::windows::mswsock as win_mswsock
+    import os::windows::shim as win_shim
     import os::windows::sys as win
     import os::windows::types as win_types
     import os::windows::winbase as winbase
     import os::windows::winerror_error as winerror
     import os::windows::winerror_misc as winerror_misc
+    import os::windows::winsock2 as winsock
 } else if defined!(__wasi__) {
     import os::wasi::api as wasi
     import os::wasi::wasip1 as wasip1
@@ -108,6 +127,13 @@ priv eval EXIT:     u8 = 2
 priv eval READ:  usize = 0
 priv eval WRITE: usize = 1
 
+// what an Op does beside its direction: a read or write, a socket's receive
+// or send, an accept (on the read queue), a connect (on the write queue)
+priv eval PLAIN:   u8 = 0
+priv eval SOCK:    u8 = 1
+priv eval ACCEPT:  u8 = 2
+priv eval CONNECT: u8 = 3
+
 // what raw_io answers when the handle has nothing now; no errno is this large
 priv eval WOULD_BLOCK: isize = -0x40000000
 
@@ -115,7 +141,16 @@ priv eval WOULD_BLOCK: isize = -0x40000000
 eval if defined!(_WIN32) && !defined!(__UEFI__) {
     prot type OsOp   = win_types::OVERLAPPED
     prot type OsPost = win_types::WAIT_POST
+
+    // AcceptEx writes both addresses here, each with 16 bytes it reserves
+    prot struct OsArea {
+        pub var b: [u8; 288]
+    }
 } else {
+    prot struct OsArea {
+        priv var _unused: u8 = 0
+    }
+
     prot struct OsOp {
         priv var _unused: u8 = 0
     }
@@ -140,13 +175,37 @@ pub class Op {
     prot var dir:       usize          = 0
     prot var code:      i32            = 0
     prot var state:     u8             = 0
+    prot var how:       u8             = 0     // PLAIN, SOCK, ACCEPT or CONNECT
     prot var at:        bool           = false // `_offset` holds the caller's offset
     prot var cancelled: bool           = false
+    prot var alen:      u32            = 0     // accept: the peer's length; connect: 1 once it is under way
+    prot var sock:      isize          = -1    // the socket an accept made, until `take_socket`
+    prot var area:      OsArea
 
     pub fn Op(self) {}
 
     @copy fn Op(self, const other: Self) = delete
     @move fn Op(self, other: Self) = delete
+
+    eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || (defined!(_WIN32) && !defined!(__UEFI__)) {
+        pub fn op finally(self) {
+            unsafe drop_socket(unsafe &self)
+        }
+
+        /// The socket a finished `submit_accept` made, given to the caller;
+        /// null when there is none (not an accept, or taken already). A
+        /// socket not taken is closed when the Op is submitted again or
+        /// dropped.
+        pub fn take_socket(self) -> RawHandle? {
+            if self.sock == -1 {
+                return null
+            }
+
+            const r = RawHandle { value: self.sock }
+            self.sock = -1
+            return r
+        }
+    }
 }
 
 /// One attached handle, or one watched child. The caller owns it and keeps
@@ -307,6 +366,54 @@ pub class Poller {
         os_submit(&self._c, o)
     }
 
+    eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || (defined!(_WIN32) && !defined!(__UEFI__)) {
+        /// Starts accepting one connection on the listening socket of `src`.
+        /// `peer` gets the peer's address in the OS's form
+        /// (`sys::net::OsAddr::space()`), and the `Finished` completion's
+        /// `bytes` is its length; the new socket is `rec.take_socket()`. It
+        /// is blocking and not inherited. `peer` stays valid until then.
+        pub fn submit_accept(self, @inout src: Source, @inout rec: Op, @inout peer: [u8;]) unsafe panic(NetError!) {
+            const unsafe *o = unsafe &rec
+            load(unsafe &src, o, READ, null)
+            o->how  = ACCEPT
+            o->rbuf = peer
+            os_submit(&self._c, o)
+        }
+
+        /// Starts connecting the socket of `src` to `addr`, the OS's form of
+        /// an address (`sys::net::OsAddr::bytes()`); `Finished` when it is
+        /// connected. On Windows the socket is bound to the wildcard address
+        /// of its family first when it is not bound.
+        pub fn submit_connect(self, @inout src: Source, @inout rec: Op, addr: [const u8;]) unsafe panic(NetError!) {
+            const unsafe *o = unsafe &rec
+            load(unsafe &src, o, WRITE, null)
+            o->how  = CONNECT
+            o->wbuf = addr
+            os_submit(&self._c, o)
+        }
+
+        /// Starts receiving into `buf` from the socket of `src`; 0 bytes when
+        /// the peer has shut down its side.
+        pub fn submit_recv(self, @inout src: Source, @inout rec: Op, @inout buf: [u8;]) unsafe panic(NetError!) {
+            const unsafe *o = unsafe &rec
+            load(unsafe &src, o, READ, null)
+            o->how  = SOCK
+            o->rbuf = buf
+            os_submit(&self._c, o)
+        }
+
+        /// Starts sending `bytes` on the socket of `src`; the count may be
+        /// less. Never raises SIGPIPE: a peer that is gone fails the Op
+        /// with kind `BrokenPipe`.
+        pub fn submit_send(self, @inout src: Source, @inout rec: Op, bytes: [const u8;]) unsafe panic(NetError!) {
+            const unsafe *o = unsafe &rec
+            load(unsafe &src, o, WRITE, null)
+            o->how  = SOCK
+            o->wbuf = bytes
+            os_submit(&self._c, o)
+        }
+    }
+
     /// Asks for `rec` to finish early. It still completes, once: as
     /// `Cancelled`, or with its result if it finished first. An Op that is
     /// not pending is left alone.
@@ -383,9 +490,15 @@ priv fn load(src: unsafe *Source, o: unsafe *Op, dir: usize, offset: u64?) unsaf
         crash!("sys::poll: an Op was submitted again before its completion was taken")
     }
 
+    eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || (defined!(_WIN32) && !defined!(__UEFI__)) {
+        drop_socket(o)
+    }
+
     o->src       = src
     o->key       = src->key
     o->dir       = dir
+    o->how       = PLAIN
+    o->alen      = 0
     o->next      = &null
     o->bytes     = 0
     o->code      = 0
@@ -594,9 +707,158 @@ eval if !(defined!(_WIN32) && !defined!(__UEFI__)) {
 // --- Linux, macOS, the BSDs: the read or write itself -----------------------
 
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+    // A socket made by accept, in the state sys gives every socket: not
+    // inherited, and on macOS not raising SIGPIPE. macOS has no accept4,
+    // so a program started on another thread in between inherits it.
+    priv fn take_accepted(o: unsafe *Op, fd: i32) unsafe {
+        eval if defined!(__APPLE__) {
+            posix_libc::fcntl(fd, posix_fcntl::F_SETFD, posix_fcntl::FD_CLOEXEC)
+            var one: i32 = 1
+            posix_libc::setsockopt(fd, posix_socket::SOL_SOCKET, kq_socket::SO_NOSIGPIPE, (unsafe &one) as unsafe *const void, 4)
+        }
+
+        o->sock = fd as isize
+    }
+
+    // An accept: the peer's length, WOULD_BLOCK, or the code negated.
+    priv fn raw_accept(o: unsafe *Op) unsafe -> isize {
+        const fd = o->src->raw.value as i32
+        var addr: unsafe *posix_types::SockAddr = &null
+        var len:  u32                           = 0
+        var lenp: unsafe *u32                   = &null
+        if o->rbuf.size() != 0 {
+            addr = (unsafe &o->rbuf[0]) as unsafe *posix_types::SockAddr
+            len  = cold::clamp_u32(o->rbuf.size())
+            lenp = unsafe &len
+        }
+
+        loop {
+            var r: isize = 0
+            eval if defined!(__linux__) {
+                r = linux_sys::accept4(fd, addr, lenp, linux_misc::SOCK_CLOEXEC)
+            } else if defined!(__APPLE__) {
+                r = posix_libc::accept(fd, addr, lenp) as isize
+            } else {
+                r = kq_libc::accept4(fd, addr, lenp, kq_socket::SOCK_CLOEXEC) as isize
+            }
+
+            eval if !defined!(__linux__) {
+                if r == -1 {
+                    r = -(cold::libc_code() as isize)
+                }
+            }
+
+            if r >= 0 {
+                take_accepted(o, r as i32)
+                return len as isize
+            }
+
+            const code = (-r) as i32
+            if cold::interrupted(code) {
+                continue
+            }
+
+            if cold::would_block(code) {
+                return WOULD_BLOCK
+            }
+
+            return r
+        }
+    }
+
+    // A connect: 0 once connected, WOULD_BLOCK while under way, or the code
+    // negated. The first try starts it; a later one (the handle turned
+    // writable) reads SO_ERROR, and asks for the peer to tell a connect
+    // that is done from a wake that came early.
+    priv fn raw_connect(o: unsafe *Op) unsafe -> isize {
+        const fd = o->src->raw.value as i32
+        var r: isize = 0
+        if o->alen == 0 {
+            var at: unsafe *const posix_types::SockAddr = &null
+            if o->wbuf.size() != 0 {
+                at = (unsafe &o->wbuf[0]) as unsafe *const posix_types::SockAddr
+            }
+
+            eval if defined!(__linux__) {
+                r = linux_sys::connect(fd, at, cold::clamp_u32(o->wbuf.size()))
+            } else {
+                r = posix_libc::connect(fd, at, cold::clamp_u32(o->wbuf.size())) as isize
+                if r == -1 {
+                    r = -(cold::libc_code() as isize)
+                }
+            }
+
+            if r >= 0 {
+                return 0
+            }
+
+            // an interrupted connect goes on in the kernel, as one that is in progress
+            const code = (-r) as i32
+            if code == posix_errno::EINPROGRESS || cold::interrupted(code) {
+                o->alen = 1
+                return WOULD_BLOCK
+            }
+
+            return r
+        }
+
+        var err:  i32 = 0
+        var elen: u32 = 4
+        var peer: posix_types::SockAddrStorage
+        var plen: u32 = (sizeof posix_types::SockAddrStorage) as u32
+        eval if defined!(__linux__) {
+            r = linux_sys::getsockopt(fd, posix_socket::SOL_SOCKET, posix_socket::SO_ERROR, (unsafe &err) as unsafe *void, unsafe &elen)
+            if (r as usize) >= cold::ERR_MIN {
+                return r
+            }
+        } else {
+            if posix_libc::getsockopt(fd, posix_socket::SOL_SOCKET, posix_socket::SO_ERROR, (unsafe &err) as unsafe *void, unsafe &elen) == -1 {
+                return -(cold::libc_code() as isize)
+            }
+        }
+
+        if err != 0 {
+            return -(err as isize)
+        }
+
+        eval if defined!(__linux__) {
+            r = linux_sys::getpeername(fd, (unsafe &peer) as unsafe *posix_types::SockAddr, unsafe &plen)
+        } else {
+            r = posix_libc::getpeername(fd, (unsafe &peer) as unsafe *posix_types::SockAddr, unsafe &plen) as isize
+            if r == -1 {
+                r = -(cold::libc_code() as isize)
+            }
+        }
+
+        if r >= 0 {
+            return 0
+        }
+
+        if (-r) as i32 == posix_errno::ENOTCONN {
+            return WOULD_BLOCK
+        }
+
+        return r
+    }
+
+    priv fn drop_socket(o: unsafe *Op) unsafe {
+        if o->sock != -1 {
+            posix_libc::close(o->sock as i32)
+            o->sock = -1
+        }
+    }
+
     // The bytes done, WOULD_BLOCK, or the failure's code negated. An
     // interrupted call is made again.
     priv fn raw_io(o: unsafe *Op) unsafe -> isize {
+        if o->how == ACCEPT {
+            return raw_accept(o)
+        }
+
+        if o->how == CONNECT {
+            return raw_connect(o)
+        }
+
         const fd = o->src->raw.value as i32
         var at: unsafe *void = &null
         var n:  usize        = 0
@@ -619,7 +881,13 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         loop {
             var r: isize = 0
             eval if defined!(__linux__) {
-                if o->dir == WRITE {
+                if o->how == SOCK {
+                    if o->dir == WRITE {
+                        r = linux_sys::sendto(fd, at, n, posix_socket::MSG_NOSIGNAL, &null, 0)
+                    } else {
+                        r = linux_sys::recvfrom(fd, at, n, 0, &null, &null)
+                    }
+                } else if o->dir == WRITE {
                     if o->at {
                         r = linux_sys::pwrite64(fd, at, n, o->offset as i64)
                     } else {
@@ -633,7 +901,13 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             } else {
                 // macOS refuses a length past INT_MAX
                 const len = cold::clamp_max(n, 0x7FFFFFFF)
-                if o->dir == WRITE {
+                if o->how == SOCK {
+                    if o->dir == WRITE {
+                        r = posix_libc::sendto(fd, at, len, posix_socket::MSG_NOSIGNAL, &null, 0)
+                    } else {
+                        r = posix_libc::recvfrom(fd, at, len, 0, &null, &null)
+                    }
+                } else if o->dir == WRITE {
                     if o->at {
                         r = posix_libc::pwrite(fd, at, len, o->offset as i64)
                     } else {
@@ -863,14 +1137,60 @@ eval if defined!(__linux__) {
         return s
     }
 
-    // Writes `o`'s read or write into the ring. False: the ring is full.
+    // Writes `o` into the ring. False: the ring is full.
     priv fn ring_queue(@inout c: Core, o: unsafe *Op) unsafe -> bool {
         const unsafe *s = ring_sqe(&c)
         if s == &null {
             return false
         }
 
+        s->fd        = o->src->raw.value as i32
+        s->user_data = (o as usize) as u64
+        o->state     = FLIGHT
+        if o->how == ACCEPT {
+            // the kernel writes the peer's length into the Op as it finishes
+            s->opcode   = linux_shim::IORING_OP_ACCEPT
+            s->op_flags = linux_misc::SOCK_CLOEXEC as u32
+            o->alen     = cold::clamp_u32(o->rbuf.size())
+            if o->rbuf.size() != 0 {
+                s->addr = (((unsafe &o->rbuf[0]) as unsafe *void) as usize) as u64
+                s->off  = (((unsafe &o->alen) as unsafe *void) as usize) as u64
+            }
+
+            return true
+        }
+
+        if o->how == CONNECT {
+            s->opcode = linux_shim::IORING_OP_CONNECT
+            s->off    = o->wbuf.size() as u64
+            if o->wbuf.size() != 0 {
+                s->addr = (((unsafe &o->wbuf[0]) as unsafe *const void) as usize) as u64
+            }
+
+            return true
+        }
+
         var n: usize = 0
+        if o->how == SOCK {
+            if o->dir == WRITE {
+                s->opcode   = linux_shim::IORING_OP_SEND
+                s->op_flags = posix_socket::MSG_NOSIGNAL as u32
+                n           = o->wbuf.size()
+                if n != 0 {
+                    s->addr = (((unsafe &o->wbuf[0]) as unsafe *const void) as usize) as u64
+                }
+            } else {
+                s->opcode = linux_shim::IORING_OP_RECV
+                n         = o->rbuf.size()
+                if n != 0 {
+                    s->addr = (((unsafe &o->rbuf[0]) as unsafe *void) as usize) as u64
+                }
+            }
+
+            s->len = cold::clamp_i32(n) as u32
+            return true
+        }
+
         if o->dir == WRITE {
             s->opcode = linux_shim::IORING_OP_WRITE
             n         = o->wbuf.size()
@@ -885,7 +1205,6 @@ eval if defined!(__linux__) {
             }
         }
 
-        s->fd  = o->src->raw.value as i32
         s->len = cold::clamp_i32(n) as u32
         // -1: where the file stands
         s->off = 0xFFFFFFFFFFFFFFFF
@@ -893,8 +1212,6 @@ eval if defined!(__linux__) {
             s->off = o->offset
         }
 
-        s->user_data = (o as usize) as u64
-        o->state    = FLIGHT
         return true
     }
 
@@ -951,12 +1268,18 @@ eval if defined!(__linux__) {
             }
 
             const unsafe *o = (data as usize) as unsafe *Op
-            // cut short inside the kernel by a signal: asked again
-            if res == -posix_errno::EINTR && ring_queue(&c, o) {
+            // cut short inside the kernel by a signal: asked again; a
+            // connect goes on by itself and is not
+            if res == -posix_errno::EINTR && o->how != CONNECT && ring_queue(&c, o) {
                 continue
             }
 
-            if res >= 0 {
+            if res >= 0 && o->how == ACCEPT {
+                take_accepted(o, res)
+                o->bytes = o->alen as usize
+            } else if res >= 0 && o->how == CONNECT {
+                o->bytes = 0
+            } else if res >= 0 {
                 o->bytes = res as usize
             } else if res == -posix_errno::ECANCELED {
                 o->cancelled = true
@@ -1474,7 +1797,7 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
     priv eval EXIT_MARK: u32 = 1
 
     priv inline fn hnd(value: isize) -> win_types::HANDLE {
-        return unsafe (value as usize as win_types::HANDLE)
+        return unsafe ((value as usize) as unsafe *void)
     }
 
     // Records how an operation that did not succeed ended.
@@ -1491,6 +1814,161 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
 
         cold::trap_misuse(code)
         o->code = code
+    }
+
+    // --- sockets ---
+
+    // AcceptEx and ConnectEx, loaded once (a race stores the same pointer)
+    priv static accept_ex:  usize = 0
+    priv static connect_ex: usize = 0
+
+    // the room AcceptEx wants for each address: the largest sockaddr and 16
+    priv eval ACCEPT_ADDR: u32 = 144
+
+    priv inline fn sock(value: isize) -> win_types::SOCKET {
+        return value as win_types::SOCKET
+    }
+
+    // A Winsock extension function, through WSAIoctl; null when the
+    // provider has none (the code is in WSAGetLastError).
+    priv fn ext_fn(s: win_types::SOCKET, accept: bool) unsafe -> unsafe *void {
+        const have = if accept => accept_ex else => connect_ex
+        if have != 0 {
+            return have as unsafe *void
+        }
+
+        var guid = if accept => win_shim::WSAID_ACCEPTEX else => win_shim::WSAID_CONNECTEX
+        var p: unsafe *void = &null
+        var n: u32          = 0
+        if win::WSAIoctl(s, winsock::SIO_GET_EXTENSION_FUNCTION_POINTER, (unsafe &guid) as unsafe *void, sizeof win_types::GUID as u32,
+                         (unsafe &p) as unsafe *void, sizeof usize as u32, unsafe &n, &null) == win_misc::SOCKET_ERROR {
+            return &null
+        }
+
+        if accept {
+            accept_ex = p as usize
+        } else {
+            connect_ex = p as usize
+        }
+
+        return p
+    }
+
+    // The family of a sockaddr in its first two bytes (Windows is little-endian).
+    priv fn family_at(b: unsafe *const u8) unsafe -> i32 {
+        return (*b as i32) | ((*(b + 1) as i32) << 8)
+    }
+
+    priv fn drop_socket(o: unsafe *Op) unsafe {
+        if o->sock != -1 {
+            win::closesocket(sock(o->sock))
+            o->sock = -1
+        }
+    }
+
+    // What a socket call that finished needs after: an accepted socket takes
+    // the listener's state (so getpeername and shutdown work on it) and its
+    // peer goes into the caller's bytes; a connected one takes its own.
+    priv fn sock_done(o: unsafe *Op) unsafe {
+        const s = sock(o->src->raw.value)
+        if o->how == ACCEPT {
+            var listener = s
+            win::setsockopt(sock(o->sock), winsock::SOL_SOCKET, win_mswsock::SO_UPDATE_ACCEPT_CONTEXT, (unsafe &listener) as unsafe *const c_char, sizeof win_types::SOCKET as i32)
+            o->bytes = 0
+            if o->rbuf.size() != 0 {
+                var n = cold::clamp_i32(o->rbuf.size())
+                if win::getpeername(sock(o->sock), (unsafe &o->rbuf[0]) as unsafe *win_types::SOCKADDR, unsafe &n) == 0 {
+                    o->bytes = n as usize
+                }
+            }
+        } else if o->how == CONNECT {
+            win::setsockopt(s, winsock::SOL_SOCKET, win_mswsock::SO_UPDATE_CONNECT_CONTEXT, &null, 0)
+            o->bytes = 0
+        }
+    }
+
+    // Starts a socket call; true when it finished at once. False with
+    // `code` 0: pending. False with a code: refused.
+    priv fn sock_start(o: unsafe *Op, @inout code: i32) unsafe -> bool {
+        const s = sock(o->src->raw.value)
+        if o->how == SOCK {
+            var b:     win_types::WSABUF
+            var flags: u32             = 0
+            var r:     i32             = 0
+            if o->dir == WRITE {
+                b.len = cold::clamp_u32(o->wbuf.size())
+                if o->wbuf.size() != 0 {
+                    b.buf = (unsafe &o->wbuf[0]) as unsafe *const c_char as unsafe *c_char
+                }
+
+                r = win::WSASend(s, unsafe &b, 1, &null, 0, unsafe &o->os)
+            } else {
+                b.len = cold::clamp_u32(o->rbuf.size())
+                if o->rbuf.size() != 0 {
+                    b.buf = (unsafe &o->rbuf[0]) as unsafe *c_char
+                }
+
+                r = win::WSARecv(s, unsafe &b, 1, &null, unsafe &flags, unsafe &o->os)
+            }
+
+            if r == 0 {
+                return true
+            }
+        } else if o->how == ACCEPT {
+            // the new socket is made now, of the listener's family
+            var at: [u8; 128]
+            var n:  i32       = 128
+            const unsafe *fn_ptr = ext_fn(s, true)
+            if fn_ptr == &null || win::getsockname(s, (unsafe &at[0]) as unsafe *win_types::SOCKADDR, unsafe &n) == win_misc::SOCKET_ERROR {
+                code = cold::wsa_code()
+                return false
+            }
+
+            const flags = winsock::WSA_FLAG_OVERLAPPED | winsock::WSA_FLAG_NO_HANDLE_INHERIT
+            const n_sock = win::WSASocketW(family_at(unsafe &at[0]), winsock::SOCK_STREAM, 0, &null, 0, flags)
+            if n_sock == win_misc::INVALID_SOCKET {
+                code = cold::wsa_code()
+                return false
+            }
+
+            o->sock = n_sock as isize
+            if win::AcceptEx(fn_ptr, s, n_sock, (unsafe &o->area.b[0]) as unsafe *void, 0, ACCEPT_ADDR, ACCEPT_ADDR, &null, unsafe &o->os) != 0 {
+                return true
+            }
+        } else {
+            const unsafe *fn_ptr = ext_fn(s, false)
+            if fn_ptr == &null || o->wbuf.size() < 2 {
+                code = if fn_ptr == &null => cold::wsa_code() else => winerror_misc::WSAEINVAL
+                return false
+            }
+
+            // ConnectEx needs a bound socket: the wildcard of its family,
+            // unless the caller bound it (WSAEINVAL then, ignored)
+            const unsafe *to = unsafe &o->wbuf[0]
+            var any: [u8; 28]
+            for var i: usize = 0; i < 28; ++i {
+                any[i] = 0
+            }
+
+            any[0] = *to
+            any[1] = *(to + 1)
+            const fam = family_at(to)
+            if fam == winsock::AF_INET || fam == winsock::AF_INET6 {
+                const size = if fam == winsock::AF_INET => 16 else => 28
+                win::bind(s, (unsafe &any[0]) as unsafe *const win_types::SOCKADDR, size)
+            }
+
+            if win::ConnectEx(fn_ptr, s, to as unsafe *const win_types::SOCKADDR, cold::clamp_i32(o->wbuf.size()), &null, 0, &null, unsafe &o->os) != 0 {
+                return true
+            }
+        }
+
+        code = cold::win_code()
+        if code == winerror::ERROR_IO_PENDING as i32 {
+            code = 0
+        }
+
+        return false
     }
 
     priv fn os_create(@inout c: Core) unsafe panic(SpawnError!) {
@@ -1560,6 +2038,30 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
 
         *((words + 2 * sizeof usize) as unsafe *u64) = offset
         o->state = FLIGHT
+        if o->how != PLAIN {
+            var code: i32 = 0
+            if sock_start(o, &code) {
+                // done at once; without the skip mode its packet still comes
+                if src->skip {
+                    o->bytes = o->os.InternalHigh as usize
+                    sock_done(o)
+                    finish(&c, o)
+                }
+
+                return
+            }
+
+            if code == 0 {
+                return
+            }
+
+            // refused at once: no packet comes
+            settle(o, code)
+            drop_socket(o)
+            finish(&c, o)
+            return
+        }
+
         var ok: win_types::BOOL = 0
         if o->dir == WRITE {
             var at: unsafe *const void = &null
@@ -1649,8 +2151,10 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             const status = (o->os.Internal as usize) as i32
             if status >= 0 {
                 o->bytes = e->dwNumberOfBytesTransferred as usize
+                sock_done(o)
             } else {
                 settle(o, cold::nt_code(status))
+                drop_socket(o)
             }
 
             report(o, &out)
@@ -1670,7 +2174,7 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
 
         var ov: win_types::OVERLAPPED
         var n:  u32                   = 0
-        ov.hEvent = ((ev as usize) | 1) as win_types::HANDLE
+        ov.hEvent = unsafe (((ev as usize) | 1) as unsafe *void)
         var ok: win_types::BOOL = 0
         if write {
             ok = win::WriteFile(hh, at as unsafe *const void, cold::clamp_u32(size), unsafe &n, unsafe &ov)

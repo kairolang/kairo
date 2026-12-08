@@ -133,6 +133,7 @@ windows::sys::UnlockFileEx(HANDLE, DWORD, DWORD, DWORD, unsafe *OVERLAPPED) -> B
 windows::sys::VirtualAlloc(unsafe *void, SIZE_T, DWORD, DWORD) -> unsafe *void @null
 windows::sys::VirtualFree(unsafe *void, SIZE_T, DWORD) -> BOOL @bool
 windows::sys::VirtualProtect(unsafe *void, SIZE_T, DWORD, unsafe *DWORD) -> BOOL @bool
+windows::sys::WSASocketW(i32, i32, i32, unsafe *WSAPROTOCOL_INFOW, GROUP, DWORD) -> SOCKET @sentinel(INVALID_SOCKET)
 windows::sys::WriteFile(HANDLE, unsafe *const void, DWORD, unsafe *DWORD, unsafe *OVERLAPPED) -> BOOL @bool
 windows::sys::bind(SOCKET, unsafe *const SOCKADDR, i32) -> i32 @wsa
 windows::sys::closesocket(SOCKET) -> i32 @wsa
@@ -141,8 +142,6 @@ windows::sys::getpeername(SOCKET, unsafe *SOCKADDR, unsafe *i32) -> i32 @wsa
 windows::sys::getsockname(SOCKET, unsafe *SOCKADDR, unsafe *i32) -> i32 @wsa
 windows::sys::ioctlsocket(SOCKET, LONG, unsafe *ULONG) -> i32 @wsa
 windows::sys::listen(SOCKET, i32) -> i32 @wsa
-windows::sys::recv(SOCKET, unsafe *c_char, i32, i32) -> i32 @wsa
-windows::sys::recvfrom(SOCKET, unsafe *c_char, i32, i32, unsafe *SOCKADDR, unsafe *i32) -> i32 @wsa
 windows::sys::send(SOCKET, unsafe *const c_char, i32, i32) -> i32 @wsa
 windows::sys::sendto(SOCKET, unsafe *const c_char, i32, i32, unsafe *const SOCKADDR, i32) -> i32 @wsa
 windows::sys::shutdown(SOCKET, i32) -> i32 @wsa

@@ -167,7 +167,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             var w = WPath(OsStr::from_bytes(name), true)
             if !w.invalid() {
                 // GetCurrentThread's pseudo handle
-                unsafe win::SetThreadDescription(unsafe (-2 as isize as usize as win_types::HANDLE), unsafe w.c_ptr())
+                unsafe win::SetThreadDescription(unsafe ((-2 as isize as usize) as unsafe *void), unsafe w.c_ptr())
             }
         } else {
             var limit: usize = 15
@@ -332,7 +332,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         }
 
         priv fn join_value(v: usize) {
-            const unsafe *h = unsafe (v as win_types::HANDLE)
+            const unsafe *h = unsafe (v as unsafe *void)
             if win::WaitForSingleObject(h, win_base::INFINITE) != win_base::WAIT_OBJECT_0 {
                 crash!("sys::osthread: join failed: the handle is not a thread's")
             }
@@ -341,7 +341,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         }
 
         priv fn detach_value(v: usize) {
-            win::CloseHandle(unsafe (v as win_types::HANDLE))
+            win::CloseHandle(unsafe (v as unsafe *void))
         }
     }
 }

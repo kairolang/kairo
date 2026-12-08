@@ -10,7 +10,7 @@ pub inline fn page_size() -> usize {
     return page_size_once
 }
 
-static page_size_once: usize = 0
+static page_size_once: usize = page_size_init()
 
 priv fn page_size_init() -> usize {
     eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
@@ -19,9 +19,4 @@ priv fn page_size_init() -> usize {
     } else {
         return 4096
     }
-}
-
-/// Fills every value this file computes once. The init table calls it before `main`.
-pub fn init_once() {
-    page_size_once = page_size_init()
 }

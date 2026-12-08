@@ -1,11 +1,12 @@
-// Calls every function of sys::net that every hosted target has, so a type
-// check of this file checks each one's body for the target named on the
-// command line.
+// Calls every function of sys::net that every hosted target has, and the
+// socket operations of sys::poll, so a type check of this file checks each
+// one's body for the target named on the command line.
 
 import sys::error::*
 import sys::net
 import sys::net::OsAddr
 import sys::net::SocketAddr
+import sys::poll
 
 fn drive() panic(NetError!) -> usize {
     var n: usize = 0
@@ -46,6 +47,17 @@ fn drive() panic(NetError!) -> usize {
     const v4? = net::Ipv4::parse("1.2.3.4")
     const v6? = net::Ipv6::parse("::1")
     if v4 != null && v6 != null { n += v4.to_string().size() + v6.to_string().size() }
+    var p = poll::Poller::create()
+    var src = poll::Source()
+    var rec = poll::Op()
+    var space = peer.space()
+    unsafe p.attach(&src, s.raw(), 1)
+    unsafe p.submit_accept(&src, &rec, &space)
+    unsafe p.submit_connect(&src, &rec, here.bytes())
+    unsafe p.submit_recv(&src, &rec, &buf)
+    unsafe p.submit_send(&src, &rec, b"x")
+    const taken? = rec.take_socket()
+    if taken != null { n += 1 }
     net::close(c)
     return n
 }

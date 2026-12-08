@@ -1,6 +1,7 @@
-// sys::net type-checks on each hosted target: Linux (glibc and musl, x86_64
-// and aarch64), FreeBSD, NetBSD, Windows (MinGW and MSVC) and macOS (arm64
-// and x86_64). net_lib/use_net.k calls every function it has.
+// sys::net and the socket operations of sys::poll type-check on each hosted
+// target: Linux (glibc and musl, x86_64 and aarch64), FreeBSD, NetBSD,
+// Windows (MinGW and MSVC) and macOS (arm64 and x86_64). net_lib/use_net.k
+// calls every function they have.
 
 fn main() -> i32 {
     return 0

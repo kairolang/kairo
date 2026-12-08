@@ -124,7 +124,7 @@ eval if defined!(_WIN32) {
     }
 
     priv fn enable_vt_windows(h: RawHandle) panic(FsError!) {
-        const unsafe *hh = unsafe (h.value as usize as win_types::HANDLE)
+        const unsafe *hh = unsafe ((h.value as usize) as unsafe *void)
         var mode: u32 = 0
         if unsafe win::GetConsoleMode(hh, unsafe &mode) == 0 { cold::fs_bool_trap() }
         if (mode & win_misc::ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0 { return }
@@ -132,7 +132,7 @@ eval if defined!(_WIN32) {
     }
 
     priv fn enter_raw_windows(h: RawHandle) panic(FsError!) -> Mode {
-        const unsafe *hh = unsafe (h.value as usize as win_types::HANDLE)
+        const unsafe *hh = unsafe ((h.value as usize) as unsafe *void)
         var mode: u32 = 0
         if unsafe win::GetConsoleMode(hh, unsafe &mode) == 0 { cold::fs_bool_trap() }
         const off = win_misc::ENABLE_LINE_INPUT | win_misc::ENABLE_ECHO_INPUT | win_misc::ENABLE_PROCESSED_INPUT
@@ -142,7 +142,7 @@ eval if defined!(_WIN32) {
 
     priv fn write_text_windows(h: RawHandle, text: [const u8;]) panic(FsError!) -> usize {
         if text.size() == 0 { return 0 }
-        const unsafe *hh = unsafe (h.value as usize as win_types::HANDLE)
+        const unsafe *hh = unsafe ((h.value as usize) as unsafe *void)
         var mode: u32 = 0
         if unsafe win::GetConsoleMode(hh, unsafe &mode) == 0 { return handle::write(h, text) }
         // all of it or none: a console write does not stop inside a character

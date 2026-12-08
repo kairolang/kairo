@@ -74,7 +74,7 @@ def render(lines):
     return text, "".join(f"{n} {src}\n" for n, (_, src) in enumerate(lines, 1) if src)
 
 
-def tree_files(sys_dir: Path, os_dir: Path, cpu=False, init_priority=False):
+def tree_files(sys_dir: Path, os_dir: Path, cpu=False, init_priority=True):
     """({relative path: text} of the generated tree with its line maps, the Gen that made it)."""
     g = Gen(Path(sys_dir), Path(os_dir), cpu, init_priority)
     files = {}
@@ -83,10 +83,11 @@ def tree_files(sys_dir: Path, os_dir: Path, cpu=False, init_priority=False):
     return files, g
 
 
-def generate_tree(sys_dir, os_dir, out_dir, cpu=False, init_priority=False):
+def generate_tree(sys_dir, os_dir, out_dir, cpu=False, init_priority=True):
     """Write the generated tree into `out_dir`; a file whose text did not change is left alone, and a file the
     tree no longer has is removed. Returns the paths of the tree. This is the prebuild step's entry point.
-    `init_priority` writes `@init_priority(300)` on the init table, for a compiler that has the attribute."""
+    Without `init_priority` a `once` value's global has no `@init_priority(300)`, for a compiler that lacks
+    the attribute (the CI seed); it then initializes at the libraries' default priority."""
     files, _ = tree_files(sys_dir, os_dir, cpu, init_priority)
     out_dir = Path(out_dir)
     for rel, text in files.items():
@@ -174,7 +175,8 @@ def cmd_explain(a):
 
 
 def cmd_fixtures(a):
-    files, g = tree_files(FIXTURES / "sys", FIXTURES / "os", True)
+    # no @init_priority: the golden tree is type-checked as a program's own files, whose range starts at 401
+    files, g = tree_files(FIXTURES / "sys", FIXTURES / "os", True, init_priority=False)
     gold = FIXTURES / "golden"
     if a.check:
         have = {p.relative_to(gold).as_posix(): p.read_text() for p in gold.rglob("*") if p.is_file()}
@@ -200,7 +202,8 @@ def main():
     p = sub.add_parser("gen")
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--cpu-dispatch", choices=["static"], help="give functions with `cpu` lines a body")
-    p.add_argument("--init-priority", action="store_true", help="write @init_priority(300) on the init table")
+    p.add_argument("--no-init-priority", action="store_true",
+                   help="leave @init_priority(300) off the `once` globals, for a compiler without the attribute")
     sub.add_parser("check")
     sub.add_parser("explain").add_argument("fn")
     sub.add_parser("matrix")
@@ -210,7 +213,7 @@ def main():
     a = ap.parse_args()
     try:
         if a.cmd == "gen":
-            print(f"sys_gen: {len(generate_tree(a.sys, a.os, a.out, bool(a.cpu_dispatch), a.init_priority))} files in {a.out}")
+            print(f"sys_gen: {len(generate_tree(a.sys, a.os, a.out, bool(a.cpu_dispatch), not a.no_init_priority))} files in {a.out}")
         elif a.cmd == "lock":
             _, g = tree_files(a.sys, a.os, True)
             (a.sys / "api.lock").write_text(lock_text(g))

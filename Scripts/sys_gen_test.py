@@ -152,13 +152,14 @@ def run(fixtures: Path):
         ("if r == &null { return null }", env, "@opt: no value is null"),
         ('crash!(f"env::get: GetEnvironmentVariableW failed ({code})")', env, "on any => crash writes the message"),
         ("} else if defined!(__AVX2__) {\n            return find_byte_v3(hay, needle)", text(tree, "scan.k"), "cpu: the best variant of the baseline"),
-        ("    info::init_once()", text(tree, "once.k"), "the init table"),
-        ("\nstatic table: bool = init_table()", text(tree, "once.k"), "the init table is a global"),
+        ("\n@init_priority(300)\nstatic page_size_once: usize = page_size_init()", text(tree, "info.k"),
+         "a once value is its own module's global, set at priority 300"),
     ]:
         expect(want in where, f"emitter: {what}: no '{want}'")
-    expect("@init_priority" not in text(tree, "once.k"), "no init priority unless asked")
-    once = text(Gen(fixtures / "sys", fixtures / "os", init_priority=True).tree(), "once.k")
-    expect("\n@init_priority(300)\nstatic table: bool = init_table()" in once, "the init table runs at priority 300 when asked")
+    expect("once.k" not in tree, "no central init table: a module's once values run only where it is imported")
+    plain = text(Gen(fixtures / "sys", fixtures / "os", init_priority=False).tree(), "info.k")
+    expect("@init_priority" not in plain and "static page_size_once: usize = page_size_init()" in plain,
+           "without the attribute the global keeps the libraries' default priority")
     expect("    } else if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {" in handle, "targets with one body share a branch")
     expect("defined!(__wasi__)" not in handle, "a body equal to the last branch falls through to it")
     read_line = next(n for n, ln in enumerate(src_lines(fixtures, "sys/handle.k"), 1) if ln.startswith("//@ posix:   read"))
