@@ -61,20 +61,7 @@ eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !
         /// entry was written) or leaves `next` 0 (this entry was the last).
         /// Returns the number of bytes written into `entry`: 20 or 24.
         pub inline fn e820(entry: unsafe *E820Entry, next: unsafe *u32) unsafe -> u32 {
-            entry->attributes = E820_ATTR_ENABLED
-            var r = c::os::bios_call(0xE820)
-            r.ebx = *next
-            r.ecx = 24
-            r.edx = E820_SMAP
-            r.edi = entry as usize as u32
-            c::os::int15(&r)
-            if r.carry != 0 || r.eax != E820_SMAP {
-                *next = 0
-                return 0
-            }
-
-            *next = r.ebx
-            return r.ecx
+            return c::os::e820_next(entry, next)
         }
 
         /// Contiguous memory above 1 MiB in KiB, at most 64 MiB's worth

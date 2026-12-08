@@ -890,11 +890,12 @@ extend CompilerInstance {
         // hand-written one already covers it). A copy of the options, so
         // the invocation stays what the user asked for.
         var *lk_eff = &self.invocation()->linker
+        var mingw   = false
         if self._backend != &null {
-            var wnorm = llvm::Triple::normalize(
-                kairo::sref(self._backend->triple()),
-            )
+            mingw = Toolchain::is_mingw(self._backend->triple())
+        }
 
+        if mingw {
             var wants = false
             for *tr in result.tu_results {
                 if tr->ffi_pthread {
@@ -902,7 +903,7 @@ extend CompilerInstance {
                 }
             }
 
-            if wants && llvm::Triple(llvm::Twine(wnorm)).isWindowsGNUEnvironment() {
+            if wants {
                 var have = false
                 for *l in lk_eff->link_libs {
                     if LinkText::ends_with(l->copy(), "winpthread")
@@ -913,6 +914,16 @@ extend CompilerInstance {
 
                 if !have {
                     lk_eff->link_libs.push("winpthread")
+                }
+            }
+        }
+
+        // x86 with no OS: the os layer's start code runs main (it sets the
+        // heap and the fault vectors up and runs the constructors first)
+        if !lk_eff->entry_set {
+            for *o in self._rt_objs {
+                if Path::stem_of(*o) == "legacy_start" {
+                    lk_eff->entry = "os_legacy_start"
                 }
             }
         }
@@ -939,10 +950,12 @@ extend CompilerInstance {
             }
         }
 
-        for *tr in result.tu_results {
-            for *obj in tr->objects {
-                job.add_object(*obj)
-            }
+        // MinGW's CRT runs .ctors from the last entry to the first, so the
+        // objects go in reverse for one priority's to run in source order.
+        var kobjs = result.link_objects()
+        for var i: usize = 0; i < kobjs.size(); ++i {
+            var j = if (mingw) => (kobjs.size() - 1 - i) else => i
+            job.add_object(kobjs[j])
         }
 
         for *obj in self._native_objs {

@@ -45,6 +45,7 @@ import Resolution::FileExtensions::{
 }
 import Resolution::SearchRoot::{
     SearchRoot,
+    module_dir_at_or_above,
     read_module_pin_in,
     root_name_matches,
     root_names_equal,
@@ -91,6 +92,20 @@ pub class ModuleResolution {
     pub var cross_root: bool         = false ///< ambiguous between two unnamed search dirs.
     pub var file_dir:   bool         = false ///< `foo.k` AND `foo/module.k` matched the last segment in one place.
     pub var dir_path:   Path ///< that `foo/module.k`, iff file_dir.
+
+    pub fn copy(const self) -> ModuleResolution {
+        var o = ModuleResolution{}
+        o.found      = self.found
+        o.path       = self.path.copy()
+        o.canonical  = copy_strings(self.canonical)
+        o.origin     = self.origin
+        o.ambiguous  = self.ambiguous
+        o.other_path = self.other_path.copy()
+        o.cross_root = self.cross_root
+        o.file_dir   = self.file_dir
+        o.dir_path   = self.dir_path.copy()
+        return o
+    }
 }
 
 /// two files in one directory claiming a single module identity.
@@ -251,6 +266,20 @@ pub class ImportResolver {
     /// Symlink-resolved spellings, cached: identity comparisons ask the same
     /// directories again and again.
     priv var _real_paths: llvm::StringMap<string>
+
+    /// Every answer of resolve_module_rel / resolve_module_in, by its
+    /// arguments (_memo_key), and of module_dir_of, by directory. Under
+    /// `_memo_mu`, never `_mu`: the walk asks again what the dependency scan
+    /// resolved, from every file of a wave at once, and a hit must not wait
+    /// on another thread's filesystem probes. An answer is a function of
+    /// its arguments while the files do not change (the roots are fixed by
+    /// build_index, every lazy cache below fills deterministically, and
+    /// what a first resolution reports is queued once), so a hit is the
+    /// resolution the call would make.
+    priv var _rel_memo:    {string: ModuleResolution}
+    priv var _in_memo:     {string: ModuleResolution}
+    priv var _module_dirs: {string: string}
+    priv var _memo_mu:     kairo::std::SharedMutex
 
     /// One `-I`-style search directory as the Builder recorded it.
     struct IncludeDir {
@@ -707,6 +736,41 @@ pub class ImportResolver {
                               const segments: [string],
                               const from_dir: Path,
                               has_from:       bool) -> ModuleResolution {
+        var key = Self::_memo_key(segments, from_dir.full_path(), has_from)
+        {
+            var rlock = kairo::std::SharedLock(self._memo_mu)
+            var *hit? = self._rel_memo.get(key)
+            if hit != null {
+                return unwrap!(hit)->copy()
+            }
+        }
+
+        var out   = self._resolve_rel(segments, from_dir, has_from)
+        var wlock = kairo::std::UniqueLock(self._memo_mu)
+        self._rel_memo[key] = out.copy()
+        return out
+    }
+
+    /// `segments`, `dir` and `flag` as one memo key. A segment is an
+    /// identifier, so neither separator occurs in one.
+    priv static fn _memo_key(const segments: [string], const dir: string, flag: bool) -> string {
+        var k = ""
+        for var i: usize = 0; i < segments.size(); ++i {
+            k += segments[i]
+            k += "::"
+        }
+
+        k += "\n"
+        k += dir
+        k += if (flag) => ("\n1") else => "\n0"
+        return k
+    }
+
+    /// resolve_module_rel's resolution, under the resolver's lock.
+    priv fn _resolve_rel(self,
+                         const segments: [string],
+                         const from_dir: Path,
+                         has_from:       bool) -> ModuleResolution {
         var lock = kairo::std::LockGuard(self._mu)
         var out  = ModuleResolution{}
         if segments.size() == 0 {
@@ -934,6 +998,53 @@ pub class ImportResolver {
     /// - `segments`: the path as written after the anchor
     /// - `dir`: the anchor directory
     pub fn resolve_module_in(self, const segments: [string], const dir: Path) -> ModuleResolution {
+        var key = Self::_memo_key(segments, dir.full_path(), false)
+        {
+            var rlock = kairo::std::SharedLock(self._memo_mu)
+            var *hit? = self._in_memo.get(key)
+            if hit != null {
+                return unwrap!(hit)->copy()
+            }
+        }
+
+        var out   = self._resolve_in(segments, dir)
+        var wlock = kairo::std::UniqueLock(self._memo_mu)
+        self._in_memo[key] = out.copy()
+        return out
+    }
+
+    /// The MODULE ROOT at or above directory `dir` (SearchRoot.k
+    /// module_dir_at_or_above), memoized: the scan, the walk and Sema's
+    /// visibility facts ask it for every file. A module.k made or deleted
+    /// after the first answer is seen once forget_answers runs.
+    pub fn module_dir_of(self, const dir: string) -> string {
+        {
+            var rlock = kairo::std::SharedLock(self._memo_mu)
+            var *hit? = self._module_dirs.get(dir)
+            if hit != null {
+                return unwrap!(hit)->copy()
+            }
+        }
+
+        var out   = module_dir_at_or_above(dir)
+        var wlock = kairo::std::UniqueLock(self._memo_mu)
+        self._module_dirs[dir] = out.copy()
+        return out
+    }
+
+    /// Forgets every memoized answer (_rel_memo, _in_memo, _module_dirs),
+    /// so the next ones look at the files as they are now. For re-walking a file in place
+    /// (PreProcessor::preprocess_one): a file or module.k made since the
+    /// first answer may change one, as it does for a resolver with no memo.
+    pub fn forget_answers(self) {
+        var wlock = kairo::std::UniqueLock(self._memo_mu)
+        self._rel_memo.clear()
+        self._in_memo.clear()
+        self._module_dirs.clear()
+    }
+
+    /// resolve_module_in's resolution, under the resolver's lock.
+    priv fn _resolve_in(self, const segments: [string], const dir: Path) -> ModuleResolution {
         var lock = kairo::std::LockGuard(self._mu)
         var out  = ModuleResolution{}
         if segments.size() == 0 {
@@ -1451,6 +1562,110 @@ pub class ImportResolver {
         }
 
         return best
+    }
+
+    /// What an import path that resolved to nothing could have meant at the
+    /// level it went wrong: the module names (`.k` files and directories,
+    /// as module_ident spells them) beside the first segment of `segments`
+    /// that names no directory, looked for in `dir` when `anchored`
+    /// (`self::`, `module::`) and in every search root otherwise, where a
+    /// root's spelling (`std`) is a name of the first level. `out_at` is that
+    /// segment's index, the deepest any root reaches. A readdir per
+    /// directory reached, once (DirEntry::ensure_scanned): an error path
+    /// only.
+    pub fn names_near(self,
+                      const segments: [string],
+                      const dir:      Path,
+                      anchored:       bool,
+                      @inout out_at:  usize) -> [string] {
+        var lock          = kairo::std::LockGuard(self._mu)
+        var out: [string]
+        out_at = 0
+        if segments.size() == 0 {
+            return out
+        }
+
+        var roots: [*SearchRoot]
+        if anchored {
+            var *r? = self._sibling_root_for(dir)
+            if r != &null {
+                roots.push(unwrap!(r))
+            }
+        } else {
+            for var i: usize = 0; i < self._roots.size(); ++i {
+                if self._roots[i] != &null {
+                    roots.push(self._roots[i])
+                }
+            }
+        }
+
+        for var ri: usize = 0; ri < roots.size(); ++ri {
+            var *root       = roots[ri]
+            var k:    usize = 0
+            if root->spelling.size() > 0 {
+                // a named root answers only a path that starts with its name
+                if root->spelling.size() > segments.size() - 1 {
+                    if out_at == 0 {
+                        out.push(root->spelling[0].copy())
+                    }
+
+                    continue
+                }
+
+                var same = true
+                for var s: usize = 0; s < root->spelling.size(); ++s {
+                    if root->spelling[s] != segments[s] {
+                        same = false
+                        break
+                    }
+                }
+
+                if !same {
+                    if out_at == 0 {
+                        out.push(root->spelling[0].copy())
+                    }
+
+                    continue
+                }
+
+                k = root->spelling.size()
+            }
+
+            var *node? = root->root
+            while node != &null && k + 1 < segments.size() {
+                var *next? = unwrap!(node)->find_dir(segments[k])
+                if next == &null {
+                    break
+                }
+
+                node = next
+                k += 1
+            }
+
+            if node == &null || k < out_at {
+                continue
+            }
+
+            if k > out_at {
+                out.clear()
+                out_at = k
+            }
+
+            unwrap!(node)->ensure_scanned()
+            for child in unwrap!(node)->sorted_children() {
+                if child->name.size() == 0 || child->name == "module" {
+                    continue
+                }
+
+                if !child->is_dir && child->category != FileCategory::KairoSource {
+                    continue
+                }
+
+                out.push(self.module_ident(child->name))
+            }
+        }
+
+        return out
     }
 
     /// the module identity a filename claims: `-` folded to `_`.

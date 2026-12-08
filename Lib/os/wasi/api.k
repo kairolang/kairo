@@ -2,7 +2,7 @@
 ///
 ///   os::wasi::api: the WASI preview 1 imports os binds.
 ///   fd_read, fd_write, path_open, clock_time_get, random_get, poll_oneoff, proc_exit, args and environ, each
-///   returning the WASI errno. The constants are os::wasi::wasip1.
+///   returning the WASI errno, and errno itself for wasi-libc's calls. The constants are os::wasi::wasip1.
 ///
 ///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
 ///   Copyright (c) 2026 Dhruvan Kartik
@@ -81,6 +81,15 @@ eval if defined!(__wasi__) {
                               n:       usize,
                               nevents: unsafe *u32) unsafe -> u16 {
         return c::os::wasi_poll_oneoff(subs, out, n, nevents)
+    }
+
+    /// errno of the calling thread, which wasi-libc's calls set. Its values are the WASI errno codes.
+    pub inline fn err() -> i32 {
+        return c::os::err()
+    }
+
+    pub inline fn set_err(e: i32) {
+        c::os::set_err(e)
     }
 
     pub inline fn proc_exit(code: u32) -> ! {

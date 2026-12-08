@@ -54,7 +54,10 @@ import AST::Context::SymbolTable::{
     OverloadCell,
     SymbolTable,
 }
-import AST::Context::TranslationUnit::TranslationUnit
+import AST::Context::TranslationUnit::{
+    BlockOverlay,
+    TranslationUnit,
+}
 import AST::DeclFacts::{
     decl_ffi_hides_tag,
     decl_is_ffi,
@@ -91,8 +94,8 @@ import AST::Node::Declarations::{
 }
 import AST::VisibilityFacts::{
     default_visibility_of,
-    not_visible_reason,
     overlay_target_decl,
+    overlay_target_hidden_why,
     overlay_target_tu,
     overlay_target_visible,
     target_reexports_to,
@@ -104,7 +107,15 @@ import Diagnostic::Registry::DiagID
 import Lexer::Immediate::ImmediateTable
 import Location::SourceRange::SourceRange
 import Sema::Resolve::MemberLookup::MemberLookup
-import Sema::Resolve::NameLookup::NameLookup
+import Sema::Resolve::NameLookup::{
+    NameLookup,
+    QualifiedUse,
+}
+import Sema::Resolve::NameSuggest::{
+    NameSuggester,
+    SuggestWant,
+    insert_import_fixit,
+}
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
@@ -155,6 +166,7 @@ pub class ImportResolution {
 
         var overlay: *ImportOverlay = unsafe (self.sc->ctx->alloc_init_pp_cleanup<ImportOverlay>() as *ImportOverlay)
         tu->import_overlay = overlay
+        tu->block_overlays.clear()
         if self.sc->opts.log_import_uses {
             overlay->uses = unsafe (self.sc->ctx->alloc_init_pp_cleanup<ImportUseLog>() as *ImportUseLog?)
         }
@@ -176,8 +188,9 @@ pub class ImportResolution {
                 continue
             }
 
+            // an untaken import was only resolved: it binds nothing
             var *id? = dyn_cast<ImportDecl>(*slot)
-            if id == &null {
+            if id == &null || id->untaken {
                 continue
             }
 
@@ -190,7 +203,7 @@ pub class ImportResolution {
                 continue
             }
 
-            self._resolve_one(id, overlay, &cxx_std)
+            self._resolve_one(id, self._overlay_for(id, overlay), &cxx_std)
         }
 
         if cxx_std.size() > 0 && ffi_orig != &null {
@@ -198,7 +211,11 @@ pub class ImportResolution {
         }
 
         for var i: usize = 0; i < cxx_imps.size(); ++i {
-            self._resolve_cxx(cxx_imps[i], overlay, ffi_orig)
+            self._resolve_cxx(
+                cxx_imps[i],
+                self._overlay_for(cxx_imps[i], overlay),
+                ffi_orig,
+            )
         }
 
         if ffi_orig != &null {
@@ -207,7 +224,32 @@ pub class ImportResolution {
 
         self._flush_merged()
         overlay->freeze()
+        for var i: usize = 0; i < tu->block_overlays.size(); ++i {
+            unwrap!(tu->block_overlays[i].overlay)->freeze()
+        }
+
         return true
+    }
+
+    /// Where `id` folds: the file's overlay, or, for an import written in a
+    /// block, a new overlay of its own that answers only inside that block
+    /// (TranslationUnit::block_overlay_at).
+    priv fn _overlay_for(self, id: *ImportDecl, file: *ImportOverlay) -> *ImportOverlay {
+        if !id->block_scoped {
+            return file
+        }
+
+        var *tu = unwrap!(self.sc->tu)
+        var ov: *ImportOverlay = unsafe (self.sc->ctx->alloc_init_pp_cleanup<ImportOverlay>() as *ImportOverlay)
+        var b = BlockOverlay{}
+        b.from    = id->range.start.raw()
+        b.overlay = ov
+        if id->block_end.is_valid() {
+            b.to = id->block_end.start.raw()
+        }
+
+        tu->block_overlays.push(b)
+        return ov
     }
 
     /// One round of the re-export fixpoint of an import cycle. Phase I
@@ -257,8 +299,13 @@ pub class ImportResolution {
                 continue
             }
 
+            // a block's import re-exports nothing, so its overlay never grows
             var *id? = dyn_cast<ImportDecl>(*slot)
-            if id == &null || id->has_ffi_linkage() || !id->is_wildcard {
+            if id == &null
+                || id->has_ffi_linkage()
+                || !id->is_wildcard
+                || id->block_scoped
+                || id->untaken {
                 continue
             }
 
@@ -659,6 +706,22 @@ pub class ImportResolution {
                 )
 
                 b.insert(at.end, "!", f"import the macro '{name}!'")
+            } else {
+                // what the source scope declares that the name may mean
+                var ns = NameSuggester(name, SuggestWant::Member)
+                if prev == &null {
+                    ns.offer_table(src_tu, 0, self.sc->tu)
+                } else {
+                    ns.offer_table(
+                        NameLookup::context_of(
+                            NameLookup::representative(prev->get(0)),
+                        ),
+                        0,
+                        self.sc->tu,
+                    )
+                }
+
+                ns.emit(self.sc, &b, at)
             }
 
             b.emit()
@@ -2336,13 +2399,9 @@ pub fn report_not_visible(sc:         *SemaContext,
     var *home?    = overlay_target_tu(t)
     var in_module = !tu_module_dir(home).is_empty()
     var is_prot   = t->vis == OverlayVisibility::Protected
-    var written   = VisibilityKind::None
-    if d != &null {
-        written = d->visibility
-    }
 
     var msg = head.copy()
-    msg.push_str(not_visible_reason(written, is_prot, in_module))
+    msg.push_str(overlay_target_hidden_why(t))
     msg.push_str(tail)
 
     var b = sc->diag->report(DiagID::R047E, at.start, msg.copy())
@@ -2365,4 +2424,166 @@ pub fn report_not_visible(sc:         *SemaContext,
     }
 
     b.emit()
+}
+
+/// How many times a file may name one module by its full path, with no
+/// import of it, before R079W asks for the import.
+pub const QUALIFIED_USES_SILENT: usize = 3
+
+/// What qualified_head matched: the module a path names with no import.
+pub struct QualifiedHead {
+    var decl:   *Decl?       = null ///< the module's file (its module_self).
+    var origin: *ImportDecl? = null ///< the walk's import of it.
+    var count:  usize        = 0    ///< the leading names of the path the module spans.
+}
+
+/// `segs`, a `::` path as written (`std`, `io`, `println`), against the
+/// modules `sc`'s file names by full path without importing them (the
+/// walk's imports with a qualified_path): the longest whose path is a
+/// prefix of `segs`. N asks for an expression head nothing else binds, T
+/// for a type head; each binds the head and the module's other names to
+/// the module's file, and walks the rest as members of it.
+pub fn qualified_head(sc: *SemaContext, const segs: [string]) -> QualifiedHead {
+    var out  = QualifiedHead{}
+    var *tu? = sc->tu
+    if tu == &null || segs.size() < 2 {
+        return out
+    }
+
+    var prefixes: [string]
+    var prefix             = ""
+    for var i: usize = 0; i < segs.size(); ++i {
+        if i > 0 {
+            prefix += "::"
+        }
+
+        prefix += segs[i]
+        prefixes.push(prefix.copy())
+    }
+
+    for var i: usize = 0; i < tu->imports.size(); ++i {
+        var *id? = dyn_cast_if_present<ImportDecl>(*tu->imports.get(i))
+        if id == &null || id->qualified_path.is_empty() {
+            continue
+        }
+
+        for var j: usize = out.count; j < prefixes.size(); ++j {
+            if prefixes[j] != id->qualified_path {
+                continue
+            }
+
+            var *ctx? = sc->g->get_context(id->resolved_fid)
+            if ctx == &null || ctx->tu == &null {
+                break
+            }
+
+            var *mod? = unwrap!(ctx->tu)->module_self
+            if mod == &null {
+                break
+            }
+
+            out.decl   = mod
+            out.origin = id
+            out.count  = j + 1
+            break
+        }
+    }
+
+    return out
+}
+
+/// R079W: one module named by its full path, with no import of it, more
+/// than QUALIFIED_USES_SILENT times in `sc`'s file. One report per module,
+/// at the first use past the limit, with a note at each use before it. The
+/// fix-it adds the import and shortens every use it can, unless the name
+/// the import binds already means something at file scope, where the
+/// import would collide with it. Run once T has bound the type heads.
+pub fn report_qualified_uses(sc: *SemaContext) {
+    var *tu?  = sc->tu
+    var *uses = &sc->lookup.qualified_uses
+    if tu == &null || uses->size() <= QUALIFIED_USES_SILENT {
+        return
+    }
+
+    var done: [*ImportDecl?]
+    for var i: usize = 0; i < uses->size(); ++i {
+        var *o? = (*uses)[i].origin
+        if o == &null {
+            continue
+        }
+
+        var seen = false
+        for var k: usize = 0; k < done.size() && !seen; ++k {
+            seen = done[k] == o
+        }
+
+        if seen {
+            continue
+        }
+
+        done.push(o)
+
+        // this module's uses, in source order: N and T each record theirs
+        var mine: [usize]
+        for var j: usize = i; j < uses->size(); ++j {
+            if (*uses)[j].origin != o {
+                continue
+            }
+
+            mine.push(j)
+            var at = mine.size() - 1
+            while at > 0
+                && (*uses)[mine[at - 1]].at.start.raw() > (*uses)[mine[at]].at.start.raw() {
+                var t = mine[at - 1]
+                mine[at - 1] = mine[at]
+                mine[at]     = t
+                at -= 1
+            }
+        }
+
+        if mine.size() <= QUALIFIED_USES_SILENT {
+            continue
+        }
+
+        // the name `import <path>` binds: the path's last name
+        var path         = unwrap!(o)->qualified_path.copy()
+        var start: usize = 0
+        for var c: usize = 0; c + 1 < path.size(); ++c {
+            if path.data()[c] == (':' as u8) && path.data()[c + 1] == (':' as u8) {
+                start = c + 2
+            }
+        }
+
+        var name = ""
+        name += path[start..path.size()]
+
+        var *nth = &(*uses)[mine[QUALIFIED_USES_SILENT]]
+        var b = sc->diag->report(
+            DiagID::R079W,
+            nth->at.start,
+            f"'{path}' is named by its full path {mine.size()} times in this file, with no import of it",
+        )
+
+        b.first(nth->at)
+        for var k: usize = 0; k < QUALIFIED_USES_SILENT; ++k {
+            var *u = &(*uses)[mine[k]]
+            b.note(
+                DiagCode(DiagID::R079N),
+                u->at.start,
+                "named by its full path here",
+            )->child_first(u->at)
+        }
+
+        var file_dc: *DeclContext? = sc->tu
+        var imm                    = sc->imm_table()->find_ident(name)
+        var taken = imm != u32::MAX && sc->lookup.unqualified(file_dc, DeclName::ident(imm)).found()
+        if !taken {
+            insert_import_fixit(sc, &b, unwrap!(tu), f"import {path}")
+            for var k: usize = 0; k < mine.size(); ++k {
+                b.remove((*uses)[mine[k]].cut, f"write '{name}::'")
+            }
+        }
+
+        b.emit()
+    }
 }

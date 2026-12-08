@@ -97,13 +97,15 @@ __attribute__((noreturn)) static void kairo_rt_crash_die_(void) {
  * frame) writes its message and calls abort(). UCRT's abort() raises SIGABRT
  * before anything else and would then end with 3, or 127 on some hosts, so a
  * C++ abort gets the crash path's 134 here, the message already written.
- * Every Kairo link compiles this file, so every program installs it. */
+ * Every Kairo link compiles this file, so every program installs it, at
+ * the heap's priority (mimalloc.c): ahead of the libraries' initializers
+ * (400) and the program's (65535), so an abort in any of them exits 134. */
 static void kairo_rt_crash_on_abort_(int sig) {
     (void)sig;
     kairo_rt_crash_die_();
 }
 
-__attribute__((constructor)) static void kairo_rt_crash_install_(void) {
+__attribute__((constructor(101))) static void kairo_rt_crash_install_(void) {
     (void)signal(SIGABRT, kairo_rt_crash_on_abort_);
 }
 #endif

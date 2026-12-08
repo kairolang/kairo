@@ -1327,6 +1327,9 @@ extend Speller {
         // `@align(N)`: on the `extern` declaration and the definition alike,
         // which C++ requires to agree.
         s = AttrFacts::decl_align_attr(v) + s
+        // `@init_priority(N)`: an annotation the IR walk finds the global's
+        // initializer by (PassBridge.hh kairo_init_order).
+        s = AttrFacts::init_priority_attr(v) + s
         // The TLS model goes after the declarator, so it binds to the
         // variable whatever the type's shape (pointer, array), before an
         // `= init` either way.

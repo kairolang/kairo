@@ -15,6 +15,7 @@ ERRORS = [
     ("sys/handle.k", "//@ else:    nop\n", "", "'close' has no backend for wasi"),
     ("sys/handle.k", "//@ posix:   close(h)\n", "//@ posix:   close(h)\n//@ posix:   close(h)\n", "both name 'linux' with the same specificity"),
     ("sys/handle.k", "//@ else:    nop\n", "//@ else:    nop\n//@ wasi, legacy, freestanding: nop\n", "used by no target"),
+    ("sys/handle.k", "//@ posix:   close(h)\n", "//@ posix:   close(h)\n//@ wasi:    unavailable \"no\" | nop\n", "'unavailable' stands alone on its line"),
     # names
     ("sys/handle.k", "//@ posix:   close(h)", "//@ posix:   shut(h)", "no candidate of this line exists on linux"),
     ("sys/fs.k", "statx(AT_FDCWD, path", "statx(AT_NOWHERE, path", "constant 'AT_NOWHERE' is not defined for linux"),
@@ -172,6 +173,17 @@ def run(fixtures: Path):
         f.write_text(f.read_text().replace("/// The index", '@target("x86-64-v3")\n\n/// The index', 1))
         expect("eval if defined!(__x86_64__) {" in text(gen(root)[1], "scan_v3.k"),
                "a per-level file with a file-scope @target line needs the architecture only")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "fx"
+        shutil.copytree(fixtures, root, ignore=shutil.ignore_patterns("golden"))
+        f = root / "sys" / "handle.k"
+        f.write_text(f.read_text().replace("//@ posix:   close(h)\n", '//@ posix:   close(h)\n//@ wasi:    unavailable "the fixture says no"\n', 1))
+        g2, t2 = gen(root)
+        expect([c["call"] for c in g2.info[("handle", "close")]["wasi"]["cands"]] == ["unavailable"],
+               "unavailable: the target is in the matrix")
+        expect('} else {\n    @unavailable("the fixture says no")\n    pub inline fn close(@move h: Handle) panic(FsError!)\n}'
+               in text(t2, "handle.k") and "eval if !(defined!(__wasi__)) {" in text(t2, "handle.k"),
+               "unavailable: the other targets keep the function, the target gets an @unavailable signature")
     expect("once.k" not in tree, "no central init table: a module's once values run only where it is imported")
     plain = text(Gen(fixtures / "sys", fixtures / "os", init_priority=False).tree(), "info.k")
     expect("@init_priority" not in plain and "static page_size_once: usize = page_size_init()" in plain,

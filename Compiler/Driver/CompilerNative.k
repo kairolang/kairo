@@ -26,6 +26,10 @@ ffi "c++" import "system_error"
 
 import API::FS::LinkFS
 import API::Text::LinkText
+import AST::LangItems::{
+    HandlerKind,
+    LowerTargets,
+}
 import Codegen::Backend::CodegenAction::{
     EmitKind,
     sema_agree_reports,
@@ -45,6 +49,7 @@ import Diagnostic::Registry::DiagID
 import Driver::CompilerCache
 import Driver::CompilerInstance::CompilerInstance
 import Driver::CompilerLink
+import Driver::CompilerSetup
 import Driver::InputKinds::{
     InputClass,
     InputKind,
@@ -62,6 +67,7 @@ import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Support::Ascii::copy_strings
 import Support::FileIO::FileSystem::FileType
 import Support::FileIO::Path::Path
+import Sysroot::Share::ShareTree
 import std::env
 import std::io
 
@@ -297,6 +303,24 @@ extend CompilerInstance {
         // heap's: one line keeps the cache slots of a run in step.
         if self._rt_heap_keeps_libc() {
             extra.push("-D" + ResourceLayout::rt_libc_heap_macro())
+        }
+
+        // A bare x86 target's runtime is the whole C environment, compiler-rt's
+        // helpers included: nothing in it may turn into a call of a C library
+        // function it does not define, or of the helper it implements.
+        if self._bare_x86() && !self._os_include_dir().is_empty() {
+            extra.push("-ffreestanding")
+            extra.push("-fno-builtin")
+        }
+
+        // The handlers the runtime's C calls itself; settled before the batch
+        // starts (_settle_global_allocator), and part of the cc1 line, so the
+        // cache keeps the builds apart.
+        for var k: u8 = 0; k < (HandlerKind::COUNT as u8); ++k {
+            var m = LowerTargets::handler_rt_macro(k as HandlerKind)
+            if !m.is_empty() && (self.invocation()->pp.handlers_set & ((1 as u8) << k)) != 0 {
+                extra.push("-D" + m)
+            }
         }
 
         for *w in self._asan_heap_words() {
@@ -856,6 +880,9 @@ extend CompilerInstance {
     /// the runtime is hosted C (crash.c includes stdlib.h, mimalloc
     /// string.h) and a freestanding target has no C library to compile it
     /// against.
+    ///
+    /// A target whose os layer stands in for the C library (UEFI, x86 with
+    /// no OS: _os_include_dir) takes the os root's runtime in its place.
     prot fn _runtime_sources(self) -> [InputKind] {
         var out: [InputKind]
         var *inv             = self.invocation()
@@ -863,17 +890,66 @@ extend CompilerInstance {
             return out
         }
 
+        var inc  = self._os_include_dir()
         var uefi = inv->target.is_uefi()
-        if uefi {
-            // Firmware in place of a C library: the os root's runtime, and
-            // its start code when the image's entry is the default one.
-            var inc = self._uefi_include_dir()
+        if uefi || self._bare_x86() {
+            // Firmware or the bare machine in place of a C library: the os
+            // root's runtime, and its start code when the entry is the
+            // default one.
             if !inc.is_empty() {
-                out.push(classify_input(Path::join_str(inc, "uefi_rt.c"), ""))
-                if inv->linker.entry == "os_uefi_start" {
+                out.push(classify_input(Path::join_str(inc, "nolibc_rt.c"), ""))
+                if uefi {
                     out.push(
-                        classify_input(Path::join_str(inc, "uefi_start.c"), ""),
+                        classify_input(Path::join_str(inc, "uefi_rt.c"), ""),
                     )
+
+                    if inv->linker.entry == "os_uefi_start" {
+                        out.push(
+                            classify_input(
+                                Path::join_str(inc, "uefi_start.c"),
+                                "",
+                            ),
+                        )
+                    }
+                } else {
+                    out.push(
+                        classify_input(Path::join_str(inc, "legacy_rt.c"), ""),
+                    )
+
+                    if !inv->linker.entry_set {
+                        out.push(
+                            classify_input(
+                                Path::join_str(inc, "legacy_start.cc"),
+                                "",
+                            ),
+                        )
+                    }
+                }
+
+                if llvm::Triple(
+                    llvm::Triple::normalize(
+                        kairo::sref(self._effective_triple()),
+                    ),
+                ).isX86() {
+                    out.push(
+                        classify_input(Path::join_str(inc, "x86_rt.c"), ""),
+                    )
+                }
+
+                // compiler-rt's helpers, which a C library's toolchain
+                // brings and firmware's sysroot holds as an archive
+                if !uefi {
+                    var crt = self._builtins_src_dir()
+                    if !crt.is_empty() {
+                        for *name in ResourceLayout::bare_builtins_sources() {
+                            out.push(
+                                classify_input(
+                                    Path::join_str(crt, name->copy()),
+                                    "",
+                                ),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -884,7 +960,9 @@ extend CompilerInstance {
             }
 
             if !inc.is_empty() {
-                out.push(classify_input(Path::join_str(inc, "uefi_new.cc"), ""))
+                out.push(
+                    classify_input(Path::join_str(inc, "nolibc_new.cc"), ""),
+                )
             }
         }
 
@@ -919,12 +997,11 @@ extend CompilerInstance {
                 "",
             )
 
-            // Of Lib/rt a UEFI image takes the parts that are plain C: the
-            // formatter and the global allocator's default. The heap and the
-            // crash path are the os root's (uefi_rt.c).
-            if uefi {
-                var stem = Path(k.path).stem()
-                if !stem.starts_with("fmt_") && stem != "global_alloc" {
+            // Of Lib/rt an os-layer target takes the formatter, which is plain
+            // C. The heap, the global allocator's default and the crash path
+            // are the os root's (nolibc_rt.c and the target's own file).
+            if !inc.is_empty() {
+                if !Path(k.path).stem().starts_with("fmt_") {
                     continue
                 }
             }
@@ -939,11 +1016,12 @@ extend CompilerInstance {
         return out
     }
 
-    /// Lib/os/include for a UEFI target, "" for any other or with no os
-    /// root: the runtime's C sources, and the directory that stands in for
-    /// the C and C++ library headers the builtin library includes.
-    prot fn _uefi_include_dir(self) -> string {
-        if !self.invocation()->target.is_uefi() {
+    /// Lib/os/include for a target whose os layer stands in for the C
+    /// library (UEFI, _bare_x86), "" for any other or with no os root: the
+    /// runtime's C sources, and the directory that stands in for the C and
+    /// C++ library headers the builtin library includes.
+    prot fn _os_include_dir(self) -> string {
+        if !self.invocation()->target.is_uefi() && !self._bare_x86() {
             return ""
         }
 
@@ -954,7 +1032,7 @@ extend CompilerInstance {
 
         var inc = Path::join_str(root, "include")
         if !llvm::sys::fs::exists(
-            llvm::Twine(kairo::sref(Path::join_str(inc, "uefi_rt.c"))),
+            llvm::Twine(kairo::sref(Path::join_str(inc, "nolibc_rt.c"))),
         ) {
             return ""
         }
@@ -962,12 +1040,61 @@ extend CompilerInstance {
         return inc
     }
 
-    /// Lib/os/include/nolibc for a UEFI target, "" otherwise: the headers
-    /// standing in for the C and C++ library. A folder of their own, since
-    /// Lib/os/include is a -I path for the os shims, and a stdlib.h there
-    /// would shadow a real C library's for every target.
+    /// compiler-rt's builtins sources for a _bare_x86 target's runtime: the
+    /// runtimes tree beside the runtime root (Lib/llvm-runtimes in a source
+    /// tree), else the sysroot share's (share/kairo/runtimes, or the one
+    /// $KAIRO_SYSROOT_SHARE names). "" when neither has them: the link then
+    /// misses the helpers it needs.
+    prot fn _builtins_src_dir(self) -> string {
+        var cands: [string]
+        var rroot           = self._runtime_root()
+        if !rroot.is_empty() {
+            cands.push(
+                Path::join_str(
+                    Path::join_str(rroot, "llvm-runtimes"),
+                    ResourceLayout::builtins_src_subdir(),
+                ),
+            )
+        }
+
+        var share = ShareTree::locate("")
+        if ShareTree::present(share) {
+            var st = ShareTree()
+            if st.load(share) {
+                cands.push(
+                    Path::join_str(
+                        st.input_path("runtimes"),
+                        ResourceLayout::builtins_src_subdir(),
+                    ),
+                )
+            }
+        }
+
+        for *c in cands {
+            if LinkFS::is_file(Path::join_str(c->copy(), "int_lib.h")) {
+                return c->copy()
+            }
+        }
+
+        return ""
+    }
+
+    /// The os layer's runtime is linked (_runtime_sources): an
+    /// _os_include_dir target, not --freestanding. Its Kairo code is then
+    /// compiled with __KAIRO_SYSTEM_STATIC_HEAP__, so System is StaticHeap.
+    prot fn _os_runtime(self) -> bool {
+        var *inv = self.invocation()
+        return !inv->lang.freestanding
+            && !inv->linker.freestanding
+            && !self._os_include_dir().is_empty()
+    }
+
+    /// Lib/os/include/nolibc for an _os_include_dir target, "" otherwise:
+    /// the headers standing in for the C and C++ library. A folder of their
+    /// own, since Lib/os/include is a -I path for the os shims, and a
+    /// stdlib.h there would shadow a real C library's for every target.
     prot fn _nolibc_include_dir(self) -> string {
-        var inc = self._uefi_include_dir()
+        var inc = self._os_include_dir()
         return if inc.is_empty() => "" else => Path::join_str(inc, "nolibc")
     }
 

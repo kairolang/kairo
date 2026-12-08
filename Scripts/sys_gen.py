@@ -41,7 +41,8 @@ default 10 for an architecture's top level, 10 more per level below, 100 for `ba
 shorter than n to the named function first. The function, and each variant, takes no vector wider than 128 bits. A
 source named `<name>_<level>.k` exists only in a build at or above that level: it calls only functions it defines
 whose names end in `_<level>`, and intrinsics reached through a path with an `arch` segment. A candidate is a call by bare name or `area::name`, `=> expr`, `hand` (the
-file defines `<function>_<backend>` with the same signature) or `nop`. An argument is a parameter (converted by its
+file defines `<function>_<backend>` with the same signature), `nop`, or `unavailable "reason"` (alone on its line: the
+target has no such function, and the generated file declares it `@unavailable("reason")` there). An argument is a parameter (converted by its
 type's `raw`, `to` or `flags` line), `out`, `out name`, `out name = expr`, `out name[]` with `cap` (a buffer sized
 by the function's @sized protocol), or an expression.
 

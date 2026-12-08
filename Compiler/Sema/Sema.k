@@ -140,7 +140,11 @@ import Sema::Lower::VariantInit::VariantInitLowering
 import Sema::Lower::WhereDispatch::WhereDispatchLowering
 import Sema::Resolve::AccessCheck::AccessCheck
 import Sema::Resolve::ChainBinding::ChainBinding
-import Sema::Resolve::ImportResolution::ImportResolution
+import Sema::Resolve::ImportResolution::{
+    ImportResolution,
+    report_qualified_uses,
+}
+import Sema::Resolve::MemberLookup::extension_decls_in
 import Sema::Resolve::NameResolution::NameResolution
 import Sema::Resolve::RedeclMerge::RedeclMerge
 import Sema::Resolve::TypeResolve::TypeResolution
@@ -697,6 +701,8 @@ pub class Sema {
         self.sc.require_phase(SemaPhase::NamesResolved)
         self.resolve_types_pre()
         self._pass<ChainBinding>("ChainBinding")
+        // every module path N and T bound without an import is counted now
+        report_qualified_uses(&self.sc)
 
         self.sc.advance_phase(SemaPhase::TypesResolved)
         return !self._hard_stop()
@@ -807,7 +813,7 @@ pub class Sema {
 
         // An extend a visible `final extend` closes (SC393E). Reads T's
         // targets alone; builds the extension index only in a file that
-        // has an extend, which runs serially (MemberLookup::_index_dc).
+        // has an extend, which runs serially (MemberLookup::index_extensions).
         self._pass<FinalExtensionCheck>("FinalExtension")
 
         // Every attribute means something where it is written, or is an
@@ -1403,6 +1409,21 @@ pub class Sema {
         }
 
         self.sc.advance_phase(SemaPhase::Complete)
+        // tree is final from here: other TUs may share facts read off it
+        if self.sc.tu != &null {
+            // MemberLookup reads a finished file's extensions from here
+            unwrap!(self.sc.tu)->extension_decls.clear()
+            if !unwrap!(self.sc.tu)->no_extensions {
+                extension_decls_in(self.sc.tu, &unwrap!(self.sc.tu)->extension_decls)
+            }
+
+            __builtin_atomic_store(
+                &unwrap!(self.sc.tu)->sema_complete,
+                1 as u8,
+                MemoryOrder::Release,
+            )
+        }
+
         return !self._hard_stop()
     }
 }

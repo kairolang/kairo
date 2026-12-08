@@ -68,6 +68,33 @@ pub class ResourceLayout {
         return "rt"
     }
 
+    /// compiler-rt's builtins sources (lib/builtins of the runtimes tree)
+    /// the runtime of an x86 target with no OS compiles: the integer and
+    /// floating-point helpers the backend calls (64- and 128-bit division,
+    /// conversions, f16 and bf16). Plain arithmetic, no C library.
+    pub static fn bare_builtins_sources() -> [string] {
+        return [
+            "ashldi3.c",     "ashrdi3.c",     "lshrdi3.c",     "muldi3.c",      "divdi3.c",
+            "moddi3.c",      "udivdi3.c",     "umoddi3.c",     "divmoddi4.c",   "udivmoddi4.c",
+            "mulodi4.c",     "mulosi4.c",     "cmpdi2.c",      "ucmpdi2.c",     "ashlti3.c",
+            "ashrti3.c",     "lshrti3.c",     "multi3.c",      "divti3.c",      "modti3.c",
+            "udivti3.c",     "umodti3.c",     "divmodti4.c",   "udivmodti4.c",  "muloti4.c",
+            "cmpti2.c",      "ucmpti2.c",     "clzsi2.c",      "clzdi2.c",      "clzti2.c",
+            "ctzsi2.c",      "ctzdi2.c",      "ctzti2.c",      "popcountsi2.c", "popcountdi2.c",
+            "popcountti2.c", "bswapsi2.c",    "bswapdi2.c",    "fixdfdi.c",     "fixsfdi.c",
+            "fixunsdfdi.c",  "fixunssfdi.c",  "floatdidf.c",   "floatdisf.c",   "floatundidf.c",
+            "floatundisf.c", "fixdfti.c",     "fixsfti.c",     "fixunsdfti.c",  "fixunssfti.c",
+            "floattidf.c",   "floattisf.c",   "floatuntidf.c", "floatuntisf.c", "truncsfbf2.c",
+            "truncdfbf2.c",  "extendbfsf2.c", "extendhfsf2.c", "truncsfhf2.c",  "truncdfhf2.c",
+        ]
+    }
+
+    /// The builtins sources under a runtimes tree (Lib/llvm-runtimes,
+    /// share/kairo/runtimes).
+    pub static fn builtins_src_subdir() -> string {
+        return "compiler-rt/lib/builtins"
+    }
+
     pub static fn mimalloc_src_subdir() -> string {
         return "rt/mimalloc/src"
     }

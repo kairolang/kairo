@@ -58,11 +58,13 @@ ffi "c++" import "Optimize/PassBridge.hh"
 ffi "c++" import "vector"
 ffi "c++" import "memory"
 
+import AST::AttrFacts::AttrFacts
 import AST::Context::ASTContext::ASTContext
 import AST::Context::InstantiationRegistry::InstantiationRegistry
 import AST::Node::Base::Decl
 import AST::Node::Casting::dyn_cast
 import AST::Node::Declarations::ImportDecl
+import AST::VisibilityFacts::is_library_tu
 import Codegen::Backend::CodegenAction::{
     EmitKind,
     KairoEmitAsm,
@@ -119,6 +121,7 @@ import Native::ClangTime::{
 }
 import Native::Progress::ProgressMeter
 import Optimize::DebugContext::DebugPassContext
+import Optimize::KairoPass::PassPoint
 import Optimize::PassRegistry::{
     kairo_pass_runs,
     kairo_passes,
@@ -149,6 +152,28 @@ fn codegen_main_is_file(inv: unsafe *clang::CompilerInvocation) -> bool {
 /// CodegenRun::mount puts in the shared in-memory layer, never on disk.
 fn codegen_main_path() -> string {
     return f"{HeaderSet::vfs_root()}/codegen/main.cc"
+}
+
+/// A library TU's init order: its `@init_priority` globals at their N,
+/// every other dynamic initializer at AttrFacts::library_init_priority().
+/// Mach-O has no priority across objects, there BatchResult::link_objects
+/// puts library objects first.
+fn library_init_order(m:   unsafe *llvm::Module,
+                      f:   unsafe *llvm::Function,
+                      ctx: unsafe *void) -> bool {
+    return kairo_init_order(
+        m,
+        AttrFacts::library_init_priority(),
+        kairo::sref(AttrFacts::init_priority_tag()),
+    )
+}
+
+/// A program TU's: only its `@init_priority` globals move; the rest stay at
+/// the default and run in link order (FrontendAction::_init_order).
+fn program_init_order(m:   unsafe *llvm::Module,
+                      f:   unsafe *llvm::Function,
+                      ctx: unsafe *void) -> bool {
+    return kairo_init_order(m, 0, kairo::sref(AttrFacts::init_priority_tag()))
 }
 
 /// One TU's codegen. Each run() compiles on a CompilerInstance of its
@@ -600,6 +625,24 @@ pub class CodegenBackend derives TokenFiller {
             if kairo_pass_runs(*p, opt_level, size_level, pass_off, unroll) {
                 kairo_register_pass(&*cgo, (*p).point as u8, (*p).run, pass_ctx)
             }
+        }
+
+        // Outside the registry: the init order is a guarantee, so no
+        // --disable-kairo-pass or -O level turns it off.
+        if is_library_tu(self._ctx->tu) {
+            kairo_register_pass(
+                &*cgo,
+                PassPoint::PipelineStart as u8,
+                library_init_order,
+                &null,
+            )
+        } else {
+            kairo_register_pass(
+                &*cgo,
+                PassPoint::PipelineStart as u8,
+                program_init_order,
+                &null,
+            )
         }
 
         // Phase B: the headers were parsed once already (HeaderSet). Each TU

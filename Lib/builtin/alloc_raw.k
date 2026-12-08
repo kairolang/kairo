@@ -947,59 +947,108 @@ fn realloc_scoped(ptr: unsafe *u8, old_size: usize, new_size: usize, align: usiz
 // constants here, so the small-object paths below fold to one direct call
 // each.
 
-/// The default global allocator: mimalloc (`rt/mimalloc.c`), and on Linux a mapping of its own for
-/// each block of at least 128 KiB (`rt/heap.h`), grown with mremap.
-///
-/// On ELF and wasm targets mimalloc is also the C heap, so C, C++ and Kairo share one heap; a large
-/// block is the exception: C must not free one. Alignments up to 2 * `sizeof usize` use the plain
-/// malloc paths; larger ones use the aligned entry points.
-pub class System impl FullAllocator {
-    /// Allocates from mimalloc.
-    static inline fn alloc(size: usize, align: usize) -> unsafe *u8 {
-        @likely
-        if align <= MAX_ALIGN {
-            return kairo_rt_malloc(size)
+eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) {
+    // static_heap.k defines these when the macro is set: StaticHeap's
+    // functions by C name, since that file imports this one
+    ffi "c" {
+        fn kairo_static_heap_alloc(size: usize, align: usize) -> unsafe *u8
+        fn kairo_static_heap_alloc_zeroed(size: usize, align: usize) -> unsafe *u8
+        fn kairo_static_heap_free(ptr: unsafe *u8, size: usize, align: usize)
+        fn kairo_static_heap_resize(ptr:      unsafe *u8,
+                                    old_size: usize,
+                                    new_size: usize,
+                                    align:    usize) -> bool
+        fn kairo_static_heap_realloc(ptr:      unsafe *u8,
+                                     old_size: usize,
+                                     new_size: usize,
+                                     align:    usize) -> unsafe *u8
+    }
+
+    /// The default global allocator where the os layer supplies the runtime (UEFI, x86 with no
+    /// OS): `StaticHeap`, which starts with its static buffer and grows from what the firmware or
+    /// the boot loader hands over. C and C++ code allocates from the same heap.
+    pub class System impl FullAllocator {
+        static inline fn alloc(size: usize, align: usize) -> unsafe *u8 {
+            return kairo_static_heap_alloc(size, align)
         }
 
-        return kairo_rt_aligned_alloc(size, align)
-    }
-
-    /// Allocates zeroed memory from mimalloc.
-    static inline fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8 {
-        @likely
-        if align <= MAX_ALIGN {
-            return kairo_rt_calloc(size)
+        static inline fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8 {
+            return kairo_static_heap_alloc_zeroed(size, align)
         }
 
-        return kairo_rt_aligned_calloc(size, align)
-    }
-
-    /// Frees to mimalloc.
-    static inline fn free(ptr: unsafe *u8, size: usize, align: usize) {
-        @likely
-        if align <= MAX_ALIGN {
-            kairo_rt_free(ptr, size)
-            return
+        static inline fn free(ptr: unsafe *u8, size: usize, align: usize) {
+            kairo_static_heap_free(ptr, size, align)
         }
 
-        kairo_rt_aligned_free(ptr, size, align)
-    }
+        static inline fn resize(ptr:      unsafe *u8,
+                                old_size: usize,
+                                new_size: usize,
+                                align:    usize) -> bool {
+            return kairo_static_heap_resize(ptr, old_size, new_size, align)
+        }
 
-    /// Grows in place within mimalloc's block (or, on Linux, a large
-    /// block's mapping); a shrink keeps the block, except where the block
-    /// would change path (rt/heap.h, rt/alloc.h), which only realloc can do.
-    static inline fn resize(ptr:      unsafe *u8,
-                            old_size: usize,
-                            new_size: usize,
-                            align:    usize) -> bool {
-        return kairo_rt_heap_resize(ptr, old_size, new_size, align)
+        static inline fn realloc(ptr:      unsafe *u8,
+                                 old_size: usize,
+                                 new_size: usize,
+                                 align:    usize) -> unsafe *u8 {
+            return kairo_static_heap_realloc(ptr, old_size, new_size, align)
+        }
     }
+} else {
+    /// The default global allocator: mimalloc (`rt/mimalloc.c`), and on Linux a mapping of its own for
+    /// each block of at least 128 KiB (`rt/heap.h`), grown with mremap.
+    ///
+    /// On ELF and wasm targets mimalloc is also the C heap, so C, C++ and Kairo share one heap; a large
+    /// block is the exception: C must not free one. Alignments up to 2 * `sizeof usize` use the plain
+    /// malloc paths; larger ones use the aligned entry points.
+    pub class System impl FullAllocator {
+        /// Allocates from mimalloc.
+        static inline fn alloc(size: usize, align: usize) -> unsafe *u8 {
+            @likely
+            if align <= MAX_ALIGN {
+                return kairo_rt_malloc(size)
+            }
 
-    /// Reallocates through the runtime heap, moving the block if it has to.
-    static fn realloc(ptr:      unsafe *u8,
-                      old_size: usize,
-                      new_size: usize,
-                      align:    usize) -> unsafe *u8 {
-        return kairo_rt_heap_realloc(ptr, old_size, new_size, align)
+            return kairo_rt_aligned_alloc(size, align)
+        }
+
+        /// Allocates zeroed memory from mimalloc.
+        static inline fn alloc_zeroed(size: usize, align: usize) -> unsafe *u8 {
+            @likely
+            if align <= MAX_ALIGN {
+                return kairo_rt_calloc(size)
+            }
+
+            return kairo_rt_aligned_calloc(size, align)
+        }
+
+        /// Frees to mimalloc.
+        static inline fn free(ptr: unsafe *u8, size: usize, align: usize) {
+            @likely
+            if align <= MAX_ALIGN {
+                kairo_rt_free(ptr, size)
+                return
+            }
+
+            kairo_rt_aligned_free(ptr, size, align)
+        }
+
+        /// Grows in place within mimalloc's block (or, on Linux, a large
+        /// block's mapping); a shrink keeps the block, except where the block
+        /// would change path (rt/heap.h, rt/alloc.h), which only realloc can do.
+        static inline fn resize(ptr:      unsafe *u8,
+                                old_size: usize,
+                                new_size: usize,
+                                align:    usize) -> bool {
+            return kairo_rt_heap_resize(ptr, old_size, new_size, align)
+        }
+
+        /// Reallocates through the runtime heap, moving the block if it has to.
+        static fn realloc(ptr:      unsafe *u8,
+                          old_size: usize,
+                          new_size: usize,
+                          align:    usize) -> unsafe *u8 {
+            return kairo_rt_heap_realloc(ptr, old_size, new_size, align)
+        }
     }
 }

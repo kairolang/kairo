@@ -119,6 +119,28 @@ struct e820_entry {
 };
 static_assert(sizeof(e820_entry) == 24);
 
+#if defined(__i386__)
+/* One step of the E820 walk (AX=E820h), for os::legacy::int15::e820 and the
+ * start code (legacy_start.cc). `next` is 0 for the first call and is
+ * updated; 0 when no entry was written (and `next` is then 0), else the
+ * bytes written, 20 or 24. */
+static inline bios_u32 e820_next(e820_entry *entry, bios_u32 *next) {
+    entry->attributes = 1; /* E820_ATTR_ENABLED, for a BIOS that writes 20 bytes */
+    bios_regs r       = bios_call(0xE820);
+    r.ebx             = *next;
+    r.ecx             = 24;
+    r.edx             = 0x534D4150; /* "SMAP" */
+    r.edi             = (bios_u32)(unsigned long)entry;
+    int15(r);
+    if (r.carry != 0 || r.eax != 0x534D4150) {
+        *next = 0;
+        return 0;
+    }
+    *next = r.ebx;
+    return r.ecx;
+}
+#endif
+
 /* int 13h AH=42h: the disk address packet. */
 struct disk_address_packet {
     bios_u8  size; /* 16 */

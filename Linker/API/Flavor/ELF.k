@@ -419,7 +419,10 @@ pub class ELFArgs {
 
         // With crt, main is called by crt1 and the ELF entry is _start. The
         // entry flag only names the ELF entry when there is no crt to do it.
-        if no_crt && !shared && !o->no_entry && !o->entry.is_empty() {
+        // An --image script names its own (__kairo_start, the start code that
+        // calls the entry): -e would win over it, and a loader would jump past
+        // the start code.
+        if no_crt && !shared && !o->no_entry && !o->entry.is_empty() && o->image.is_empty() {
             argv.push("-e")
             argv.push(o->entry.copy())
         }

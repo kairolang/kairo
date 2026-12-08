@@ -3059,3 +3059,77 @@ pub fn type_may_be_destructive(t: *Type?) -> bool {
         }
     }
 }
+
+/// `d` can head a type: a record, interface, enum, alias or generic
+/// parameter, or a module (a scope a qualified type path steps through,
+/// rejected by type resolution when it ends the path).
+pub fn decl_heads_type(d: *Decl?) -> bool {
+    if d == &null {
+        return false
+    }
+
+    return isa<Declarations::ClassDecl>(d)
+        || isa<Declarations::StructDecl>(d)
+        || isa<Declarations::UnionDecl>(d)
+        || isa<Declarations::InterfaceDecl>(d)
+        || isa<Declarations::EnumDecl>(d)
+        || isa<Declarations::TypeAliasDecl>(d)
+        || isa<Declarations::GenericParamDecl>(d)
+        || isa<Declarations::ModuleDecl>(d)
+}
+
+/// What record, enum, interface or module `d` declares itself, in the
+/// order `.` and `::` offer them: its typed member lists, then what is
+/// nested in its scope. Not its bases' and not its extensions'.
+pub fn decl_own_members(d: *Decl, out: *[*Decl]) {
+    if isa<Declarations::ClassDecl>(d) {
+        var *c = cast<Declarations::ClassDecl>(d)
+        for var i: usize = 0; i < c->fields.size(); ++i {
+            out->push(c->fields[i])
+        }
+
+        for var i: usize = 0; i < c->methods.size(); ++i {
+            out->push(c->methods[i])
+        }
+    } else if isa<Declarations::StructDecl>(d) {
+        var *c = cast<Declarations::StructDecl>(d)
+        for var i: usize = 0; i < c->fields.size(); ++i {
+            out->push(c->fields[i])
+        }
+
+        for var i: usize = 0; i < c->methods.size(); ++i {
+            out->push(c->methods[i])
+        }
+    } else if isa<Declarations::UnionDecl>(d) {
+        var *c = cast<Declarations::UnionDecl>(d)
+        for var i: usize = 0; i < c->fields.size(); ++i {
+            out->push(c->fields[i])
+        }
+
+        for var i: usize = 0; i < c->methods.size(); ++i {
+            out->push(c->methods[i])
+        }
+    } else if isa<Declarations::EnumDecl>(d) {
+        var *c = cast<Declarations::EnumDecl>(d)
+        for var i: usize = 0; i < c->variants.size(); ++i {
+            out->push(c->variants[i])
+        }
+    } else if isa<Declarations::InterfaceDecl>(d) {
+        var *c = cast<Declarations::InterfaceDecl>(d)
+        for var i: usize = 0; i < c->methods.size(); ++i {
+            out->push(c->methods[i])
+        }
+    }
+
+    // an `extend` block's scope is its own, not the extended type's
+    if isa<Declarations::ExtensionDecl>(d) {
+        return
+    }
+
+    var *dc? = dc_of(d)
+    if dc != &null {
+        for var i: usize = 0; i < dc->dc_decls.size(); ++i {
+            out->push(*dc->dc_decls.get(i))
+        }
+    }
+}

@@ -64,21 +64,26 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations
 import Config::ResourceLayout::ResourceLayout
+import Resolution::ImportProbe::ImportResolver
 import Resolution::SearchRoot::module_dir_at_or_above
 import Support::FileIO::Path::Path
 
 /// The directory of the module `file` belongs to: the nearest directory at
 /// or above it that holds a `module.k`, or "" when none does. The walk is
 /// Resolution's (module_dir_at_or_above), so `import module::x` anchors at
-/// the same directory this answers for `prot`.
-pub fn module_dir_of_path(const file: string) -> string {
+/// the same directory this answers for `prot`; through `res`'s memo when
+/// there is a resolver.
+pub fn module_dir_of_path(const file: string, res: *ImportResolver?) -> string {
     if file.is_empty() || file.starts_with("<") {
         return ""
     }
 
-    return module_dir_at_or_above(
-        Path::parent_of(Path::real_path_of(file.copy())),
-    )
+    var dir = Path::parent_of(Path::real_path_of(file.copy()))
+    if res != &null {
+        return unwrap!(res)->module_dir_of(dir)
+    }
+
+    return module_dir_at_or_above(dir)
 }
 
 /// `tu` is in one of the toolchain's libraries (builtin, std and the other
@@ -138,6 +143,7 @@ pub fn stamp_tu_visibility(tu: *TranslationUnit?) {
     tu->is_lib_tu = _is_lib_tu(tu)
     tu->module_dir = if (tu->ctx->sm != &null) => (module_dir_of_path(
                          tu->ctx->sm->get_filename(tu->fid),
+                         tu->ctx->resolver,
                      ))
                      else => ""
     tu->vis_stamped = true
@@ -157,7 +163,10 @@ pub fn tu_module_dir(tu: *TranslationUnit?) -> string {
         return ""
     }
 
-    return module_dir_of_path(tu->ctx->sm->get_filename(tu->fid))
+    return module_dir_of_path(
+        tu->ctx->sm->get_filename(tu->fid),
+        tu->ctx->resolver,
+    )
 }
 
 /// `a` and `b` are files of one module. Never true for files in no
@@ -277,6 +286,24 @@ pub fn overlay_target_visible(t: *OverlayTarget, from: *TranslationUnit?) -> boo
     }
 
     return t->vis == OverlayVisibility::Protected && same_module(overlay_target_tu(t), from)
+}
+
+/// Why overlay target `t` is out of reach from a file it is not visible
+/// to, from "is" on (not_visible_reason with `t`'s facts): what R047E says
+/// at a use of the name, and what a near miss of it says instead of "did
+/// you mean".
+pub fn overlay_target_hidden_why(t: *OverlayTarget) -> string {
+    var *d?     = overlay_target_decl(t)
+    var written = VisibilityKind::None
+    if d != &null {
+        written = d->visibility
+    }
+
+    return not_visible_reason(
+        written,
+        t->vis == OverlayVisibility::Protected,
+        !tu_module_dir(overlay_target_tu(t)).is_empty(),
+    )
 }
 
 /// `d` is declared in builtin or std (is_library_tu of the file its

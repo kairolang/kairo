@@ -8454,3 +8454,66 @@ group = "extend"
 
     [SC393.N]
     explain = "Points at the `final extend` that closes the type."
+
+[SC395]
+brief = "init priority out of range"
+group = "attributes"
+
+    [SC395.E]
+    explain = """
+    # init priority out of range
+
+    `@init_priority(N)` orders a global's initializer by N: lower runs first, and a global
+    without the attribute runs after every global with one. Kairo's libraries' globals
+    initialize before any of the program's, so the range is split between them: a program's N
+    is from 401 to 65534, a library's from 102 to 399. 400 is the libraries' default, 65535
+    the program's.
+
+    ## example
+
+    ```kairo
+    @init_priority(300) var table = load()   // error: a program's N is from 401 to 65534
+    @init_priority(500) var early = load()   // runs before every global without the attribute
+    ```
+
+    ## how to fix
+
+    use an N in the range. to run ahead of another global of the program, give it a lower N
+    than that global's, or declare the two in one file in the order they must run.
+    """
+
+[SC396]
+brief = "use of an unavailable declaration"
+group = "attributes"
+
+    [SC396.E]
+    explain = """
+    # use of an unavailable declaration
+
+    the function or `eval` constant is marked `@unavailable("reason")`: it exists in the source,
+    and on this target or in this configuration it cannot be used. every use is this error: a
+    call, a function value of it, a reference to the constant. the message carries the reason
+    the author gave, and a note points at the attribute.
+
+    a use inside another `@unavailable` declaration is not reported, so a group of declarations
+    that depend on each other can be marked together. an `@unavailable` member meets no
+    interface requirement.
+
+    ## example
+
+    ```kairo
+    eval if defined!(HAS_DUP) {
+        fn dup(fd: i32) -> i32 { return sys_dup(fd) }
+    } else {
+        @unavailable("this target has no dup")
+        fn dup(fd: i32) -> i32
+    }
+
+    fn main() -> i32 { return dup(1) }   // error unless HAS_DUP is defined
+    ```
+
+    ## how to fix
+
+    use what the reason names in its place, or guard the use with the same `eval if` condition
+    that selects the declaration.
+    """

@@ -410,6 +410,22 @@ pub class MacroTable {
         return n
     }
 
+    /// Whether a macro named `name` is registered in any scope, whatever its
+    /// visibility: a -D, or a file walked already. The dependency scan asks
+    /// it of a `defined!` name, which a walk answers from these first.
+    fn defines_name(self, name: SymbolID) -> bool {
+        var rlock = kairo::std::SharedLock(self._mu)
+        for *fid_entry in self._by_fid {
+            for e in fid_entry->second {
+                if e != &null && e->name_sym == name {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
     /// the entries `fid` defined, in declaration order.
     ///
     /// A snapshot of borrowed pointers taken under the read lock, for

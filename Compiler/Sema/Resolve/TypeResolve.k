@@ -80,6 +80,7 @@ import AST::DeclFacts::{
     decl_enclosing_extension,
     decl_generic_params,
     decl_has_ffi_linkage,
+    decl_heads_type,
     decl_instantiated_from,
     decl_is_imported,
     decl_is_instance,
@@ -196,6 +197,7 @@ import AST::ParamMode::ParamMode
 import AST::VisibilityFacts::visibility_word
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
+import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::NoteText::{
     declared_here,
     named_declared_here,
@@ -215,12 +217,22 @@ import Sema::Foreign::MacroConst::CTypes::{
 }
 import Sema::Foreign::MacroConst::Suggest::suggest_macro_use
 import Sema::Resolve::GenericArgs::GenericArgs
+import Sema::Resolve::ImportResolution::{
+    QualifiedHead,
+    qualified_head,
+}
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::{
     NameLookup,
+    QualifiedUse,
     SemaLookupResult,
 }
 import Sema::Resolve::NameResolution::LocalScope
+import Sema::Resolve::NameSuggest::{
+    NameSuggester,
+    ReachedFiles,
+    SuggestWant,
+}
 import Sema::Resolve::ResolutionState::ResolveState
 import Sema::SemaContext::{
     FoldWaitingType,
@@ -341,6 +353,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// decls written at statement scope. They sit in no table and are not
     /// generic params, so no other lookup source finds them.
     var ltypes: [LocalScope]
+
+    /// The files this one reaches through its imports, for the import
+    /// suggestion on an unknown type name: walked on the first, then reused.
+    priv var _reached: ReachedFiles
 
     /// How many alias-through-alias expansions are in flight right now. The
     /// resolution stack cannot answer this: it counts EVERY decl T descends
@@ -2988,6 +3004,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // steps into the enclosing body exactly as `Foo::Inner` would.
         var head:       *Decl? = null
         var head_owner: *Decl? = null // set iff head is a generic param.
+        // A path to a module the file does not import (`std::io::File`):
+        // its names up to the module are the head, the walk starts after.
+        var q                 = QualifiedHead{}
+        var first_step: usize = 1
 
         // Every scope the CURRENT segment denotes when its cell is all
         // ModuleDecls. A namespace reopened across files, or across the
@@ -2998,7 +3018,16 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var mods: [*DeclContext]
 
         var utk = self.sc->ctx->unwrap_token(tok).kind // `Self` from a macro argument is wrapped
-        if utk == TokenKind::KwSelf || utk == TokenKind::BiSelf {
+        // `self::util::T`: a file beside this one, when the walk found one;
+        // otherwise `self` is the enclosing type, as `Self`.
+        if utk == TokenKind::KwSelf && n > 1 {
+            q = self._qualified_type_head(ct, n)
+        }
+
+        if q.decl != &null {
+            head       = q.decl
+            first_step = q.count
+        } else if utk == TokenKind::KwSelf || utk == TokenKind::BiSelf {
             var sp = self.sc->ctx->get_spelling(tok)
             if ChainType::seg_has_arg_list(seg0) {
                 self.sc->diag->report(
@@ -3113,7 +3142,15 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                         )
                     }
 
-                    if !r.found() {
+                    if !r.found() && !rooted && n > 1 {
+                        q = self._qualified_type_head(ct, n)
+                        if q.decl != &null {
+                            head       = q.decl
+                            first_step = q.count
+                        }
+                    }
+
+                    if !r.found() && q.decl == &null {
                         var nm = self.sc->ctx->get_spelling(tok)
                         // A member type of a base class is not in scope by
                         // its bare name; say which base holds it.
@@ -3167,13 +3204,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                             seg0->name->range,
                         )
 
-                        if !has_base {
-                            suggest_macro_use(
-                                self.sc,
-                                &b,
-                                nm,
-                                seg0->name->range,
-                            )
+                        if !has_base && !suggest_macro_use(self.sc, &b, nm, seg0->name->range) {
+                            self._suggest_type(&b, nm, from, seg0->name->range)
                         }
 
                         b.emit()
@@ -3181,63 +3213,65 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                         return
                     }
 
-                    // The use-site half of a header-only collision
-                    // (ImportResolution::_add), as N does for a value.
-                    if r.via_overlay
-                        && MemberLookup::report_lazy_ambiguity(
-                            self.sc,
-                            r.found_in,
-                            imm,
-                            self.sc->ctx->get_spelling(tok),
-                            seg0->name->range,
-                        ) {
-                        ct->poison()
-                        return
+                    if q.decl == &null {
+                        // The use-site half of a header-only collision
+                        // (ImportResolution::_add), as N does for a value.
+                        if r.via_overlay
+                            && MemberLookup::report_lazy_ambiguity(
+                                self.sc,
+                                r.found_in,
+                                imm,
+                                self.sc->ctx->get_spelling(tok),
+                                seg0->name->range,
+                            ) {
+                            ct->poison()
+                            return
+                        }
+
+                        // `Buf<W>`, `W` declared by each branch of an undecided
+                        // `eval if`: the argument waits for the late fold.
+                        if self._arg_top == ct
+                            && n == 1
+                            && !ChainType::seg_has_arg_list(seg0)
+                            && self._fold_waits(r.cell) {
+                            self._mark_waiting(ct)
+                            return
+                        }
+
+                        // A generic VALUE argument written as a name (`Ring<CAP>`).
+                        if self._arg_top == ct
+                            && n == 1
+                            && !ChainType::seg_has_arg_list(seg0)
+                            && unwrap!(r.cell)->size() == 1
+                            && self._value_arg_decl(
+                                ct,
+                                seg0,
+                                unwrap!(r.cell)->get(0),
+                                &null,
+                            ) {
+                            return
+                        }
+
+                        head = self._pick_type_candidate(r, seg0->name)
+                        if head == &null {
+                            ct->poison()
+                            return
+                        } // diagnosed inside.
+
+                        // The scope exception's readability lint: `-> Node`
+                        // resolves, and says `Self::Node` would read better.
+                        var *so? = self._self_owner()
+                        if MemberLookup::is_member_type_of(head, so) {
+                            MemberLookup::warn_unqualified_member_type(
+                                self.sc,
+                                seg0->name->range,
+                                head,
+                                so,
+                            )
+                        }
+
+                        self._append_module_scopes(r, &mods)
                     }
-
-                    // `Buf<W>`, `W` declared by each branch of an undecided
-                    // `eval if`: the argument waits for the late fold.
-                    if self._arg_top == ct
-                        && n == 1
-                        && !ChainType::seg_has_arg_list(seg0)
-                        && self._fold_waits(r.cell) {
-                        self._mark_waiting(ct)
-                        return
-                    }
-
-                    // A generic VALUE argument written as a name (`Ring<CAP>`).
-                    if self._arg_top == ct
-                        && n == 1
-                        && !ChainType::seg_has_arg_list(seg0)
-                        && unwrap!(r.cell)->size() == 1
-                        && self._value_arg_decl(
-                            ct,
-                            seg0,
-                            unwrap!(r.cell)->get(0),
-                            &null,
-                        ) {
-                        return
-                    }
-
-                    head = self._pick_type_candidate(r, seg0->name)
-                    if head == &null {
-                        ct->poison()
-                        return
-                    } // diagnosed inside.
-
-                    // The scope exception's readability lint: `-> Node`
-                    // resolves, and says `Self::Node` would read better.
-                    var *so? = self._self_owner()
-                    if MemberLookup::is_member_type_of(head, so) {
-                        MemberLookup::warn_unqualified_member_type(
-                            self.sc,
-                            seg0->name->range,
-                            head,
-                            so,
-                        )
-                    }
-
-                    self._append_module_scopes(r, &mods)
                 }
             }
 
@@ -3252,7 +3286,11 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // (`L<i32>` of `L<i32>::M::P`), outermost first.
         var through: [*Type]
 
-        for var i: usize = 1; i < n; ++i {
+        for var i: usize = 1; i < first_step; ++i {
+            ct->segments.get(i)->resolved_decl = head
+        }
+
+        for var i: usize = first_step; i < n; ++i {
             var *seg = ct->segments.get(i)
             if seg == &null || seg->name == &null {
                 ct->poison()
@@ -4783,7 +4821,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 continue
             }
 
-            if !self._is_type_decl(d) {
+            if !decl_heads_type(d) {
                 continue
             }
 
@@ -4845,28 +4883,86 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return best
     }
 
-    priv fn _is_type_decl(self, d: *Decl) -> bool {
-        match d->kind {
-            case DeclKind::ClassDecl {
-                return true
-            } case DeclKind::StructDecl {
-                return true
-            } case DeclKind::UnionDecl {
-                return true
-            } case DeclKind::InterfaceDecl {
-                return true
-            } case DeclKind::EnumDecl {
-                return true
-            } case DeclKind::TypeAliasDecl {
-                return true
-            } case DeclKind::GenericParamDecl {
-                return true
-            } case DeclKind::ModuleDecl { // a scope, not a type; rejected at the END.
-                return true
-            } default {
-                return false
+    /// "did you mean" for the unknown type name `nm` at `at`, looked up from
+    /// `from`: the local types, innermost first, then each enclosing
+    /// scope's table, the out-of-line definition's own file and the
+    /// imports, types only (NameSuggester); an exact match in a file reached
+    /// through the imports suggests importing it.
+    priv fn _suggest_type(self,
+                          b:        *DiagBuilder,
+                          const nm: string,
+                          from:     *DeclContext?,
+                          at:       SourceRange) {
+        var ns = NameSuggester(nm, SuggestWant::Type)
+        var nl = self.ltypes.size()
+        for var i: usize = 0; i < nl; ++i {
+            var *frame = &self.ltypes[nl - 1 - i]
+            for var k: usize = 0; k < frame->names.size(); ++k {
+                ns.offer_decl(
+                    self.sc->imm_table()->get_ident(frame->names[k]),
+                    frame->decls[k],
+                    i,
+                    "",
+                )
             }
         }
+
+        var depth               = nl
+        var dc:   *DeclContext? = from
+        while dc != &null {
+            ns.offer_table(dc, depth)
+            depth += 1
+            dc = dc->dc_parent
+        }
+
+        dc = self._ool_lexical
+        while dc != &null {
+            ns.offer_table(dc, depth)
+            depth += 1
+            dc = dc->dc_parent
+        }
+
+        ns.offer_overlay(self.sc->tu, depth)
+        ns.offer_unimported(self.sc, self._reached.of(self.sc))
+        ns.emit(self.sc, b, at)
+    }
+
+    /// qualified_head for `ct`'s first `n` names, recorded for R079W: the
+    /// module path as written and what shortening it to the module's own
+    /// name deletes (T asks only for a head nothing else names, so that
+    /// name is a type's only when the file declares one, which the lint's
+    /// file-scope check sees).
+    priv fn _qualified_type_head(self, ct: *ChainType, n: usize) -> QualifiedHead {
+        var segs: [string]
+        for var i: usize = 0; i < n; ++i {
+            var *seg = ct->segments.get(i)
+            if seg == &null || seg->name == &null {
+                break
+            }
+
+            segs.push(self.sc->ctx->get_spelling(seg->name->name))
+        }
+
+        var q = qualified_head(self.sc, segs)
+        if q.decl == &null {
+            return q
+        }
+
+        var *seg0 = ct->segments.get(0)
+        var u     = QualifiedUse{}
+        u.origin = q.origin
+        u.at     = seg0->name->range
+        if q.count > 1 {
+            var *last = ct->segments.get(q.count - 1)
+            u.at.end = last->name->range.end
+            u.cut = SourceRange(
+                seg0->name->range.start,
+                last->name->range.start,
+            )
+        }
+
+        self.sc->lookup.qualified_uses.push(u)
+        return q
     }
 
     /// Append the scope of every decl in `r`'s cell when ALL of them are
@@ -6670,7 +6766,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// `extend <T> [T; 2]`, `extend <T, eval N: usize> [T; N]`: the
     /// extension index keys a non-record target by its one exact canonical
-    /// (MemberLookup::_index_decl), so a pattern over arrays matched no
+    /// (MemberLookup::_index_ext), so a pattern over arrays matched no
     /// array and every member was "no member named" (R025E) at the use.
     /// Matching one needs an array arm in the index and in the receiver's
     /// deduction, and a generic static scope in codegen; until then the

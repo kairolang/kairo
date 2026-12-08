@@ -14,13 +14,23 @@
 ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "vector"
 
-import AST::LangItems::LangAttrs
+import AST::LangItems::{
+    LangAttrs,
+    LangIntrinsics,
+}
+import AST::Node::Declarations::ImportKind
+import Interop::Clang::BuiltinsSet::BuiltinsSet
+import Interop::Clang::ClangBackend::ClangBackend
 import Location::SourceManager::{
     FileID,
     SourceManager,
 }
 import Location::SourceRange::SourceRange
-import Preprocessor::ImportPlace::resolve_import_place
+import Preprocessor::ImportPlace::{
+    join_import_segments,
+    resolve_import_place,
+}
+import Preprocessor::MacroTable::MacroTable
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Preprocessor::StreamCursor::StreamCursor
 import Preprocessor::TokenSource::TokenSource
@@ -29,9 +39,11 @@ import Resolution::ImportProbe::{
     ModuleResolution,
 }
 import Resolution::ModulePath::ModulePath
+import Support::Ascii::copy_strings
 import Support::FileIO::Path::Path
 import Support::TimeReport::TimeRegion
 import Token::IdentifierToken::IdentifierToken
+import Token::Token::Token
 import Token::TokenCacheManager::TokenCacheManager
 import Token::TokenKind::TokenKind
 import Token::TokenText::TokenText
@@ -45,10 +57,299 @@ import Token::TokenText::TokenText
 //     efficient data structures (e.g. flat_hash_map) and by reusing memory
 //     where possible (e.g. string interning for module paths).
 
+/// What the preprocessor knows of an `eval if` condition before Sema folds
+/// it. A condition made of `true`, `false`, `!`, `&&`, `||`, parentheses
+/// and `defined!` is the preprocessor's to decide. One that reads anything
+/// else is COND_SEMA, or COND_OPEN when it also asks `defined!`, and its
+/// branches are walked as plain text. A `defined!` is decided when the name
+/// is a Kairo macro, and in a file with no ffi import by the target's
+/// predefined macros, which is all Sema asks there; else it is COND_OPEN:
+/// one of the file's headers may define the name.
+pub const COND_FALSE: u8 = 0
+pub const COND_TRUE:  u8 = 1
+pub const COND_OPEN:  u8 = 2
+pub const COND_SEMA:  u8 = 3
+
+/// An `eval if` branch as the walk treats it: BRANCH_LIVE is walked as any
+/// other text; BRANCH_OPEN is walked, and an unknown macro in it is an
+/// error only if Sema keeps the branch; BRANCH_DEAD is not walked at all;
+/// BRANCH_SEMA is walked as BRANCH_LIVE, but whether it is kept is Sema's
+/// to decide (a condition without `defined!`). An unknown macro, an
+/// ambiguous one, a `compile_error!`, `compile_warn!` or `compile_note!` in
+/// an OPEN or SEMA branch is reported only if Sema keeps the branch.
+///
+/// A branch has one BRANCH_* for its text and one for its macros. The text's
+/// is decided only by a `defined!` of a Kairo macro or a -D name: a branch
+/// decided by a literal or by the target's macros keeps its statements for
+/// the parser, Sema and kfmt, and Sema drops them. Its macros' is decided
+/// by every rule _cond_value knows: a `macro` in a branch DEAD for macros
+/// defines nothing, and one in an OPEN or SEMA one is S109E: macros expand
+/// before Sema folds, so it would exist whether the branch is kept or not.
+pub const BRANCH_LIVE: u8 = 0
+pub const BRANCH_OPEN: u8 = 1
+pub const BRANCH_DEAD: u8 = 2
+pub const BRANCH_SEMA: u8 = 3
+
+/// The else-if chain a branch belongs to, as bits: CHAIN_TAKEN when the
+/// condition of this branch or an earlier one is known true (every later
+/// branch is dead), CHAIN_OPEN when one of them is not known, CHAIN_SEMA
+/// when one of them is COND_SEMA.
+pub const CHAIN_TAKEN: u8 = 1
+pub const CHAIN_OPEN:  u8 = 2
+pub const CHAIN_SEMA:  u8 = 4
+
+/// The BRANCH_* of a branch of chain `chain` that is not known dead.
+pub fn branch_of_chain(chain: u8) -> u8 {
+    if (chain & CHAIN_OPEN) != 0 {
+        return BRANCH_OPEN
+    }
+
+    if (chain & CHAIN_SEMA) != 0 {
+        return BRANCH_SEMA
+    }
+
+    return BRANCH_LIVE
+}
+
+/// The BRANCH_* of a branch whose condition is `v` (COND_*), in a chain
+/// that is `chain` so far, and the chain's bits after it into `after`. A
+/// chain already taken makes every later branch dead, whatever its
+/// condition.
+pub fn branch_of_cond(v: u8, chain: u8, @inout after: u8) -> u8 {
+    after = chain
+    if (chain & CHAIN_TAKEN) != 0 || v == COND_FALSE {
+        return BRANCH_DEAD
+    }
+
+    if v == COND_SEMA {
+        after = chain | CHAIN_SEMA
+        return branch_of_chain(after)
+    }
+
+    if v == COND_TRUE {
+        after = chain | CHAIN_TAKEN
+        return branch_of_chain(chain)
+    }
+
+    after = chain | CHAIN_OPEN
+    return BRANCH_OPEN
+}
+
+/// The fold of an `eval if` condition made of `true`, `false`, `!`, `&&`,
+/// `||`, parentheses and `defined!(NAME)`, which the walk (PPWalker::
+/// _cond_value) and the dependency scan (DepScanner::_branch_cond) both
+/// run, each answering `defined!` its own way: `defined_of(name, call)`
+/// gives COND_TRUE, COND_FALSE or COND_OPEN. `text` gets the condition's
+/// `#if` form, a Kairo macro being `1` there: clang's preprocessor never
+/// sees it. A token outside the grammar, or no token at all, moves `pos`
+/// past the end, so the caller's "all tokens read" test fails and the
+/// condition is undecided.
+pub fn fold_cond_or(toks:        *[Token],
+                    @inout pos:  usize,
+                    @inout text: string,
+                    tcm:         *TokenCacheManager,
+                    defined_of:  fn(Token, SourceRange) -> u8) -> u8 {
+    var v = fold_cond_and(toks, &pos, &text, tcm, defined_of)
+    while pos < toks->size()
+        && ((*toks)[pos].kind == TokenKind::OpPipePipe || (*toks)[pos].kind == TokenKind::KwOr) {
+        pos += 1
+        text.push_str(" || ")
+        var r = fold_cond_and(toks, &pos, &text, tcm, defined_of)
+        if v == COND_TRUE || r == COND_TRUE {
+            v = COND_TRUE
+        } else if v == COND_OPEN || r == COND_OPEN {
+            v = COND_OPEN
+        }
+    }
+
+    return v
+}
+
+pub fn fold_cond_and(toks:        *[Token],
+                     @inout pos:  usize,
+                     @inout text: string,
+                     tcm:         *TokenCacheManager,
+                     defined_of:  fn(Token, SourceRange) -> u8) -> u8 {
+    var v = fold_cond_unary(toks, &pos, &text, tcm, defined_of)
+    while pos < toks->size()
+        && ((*toks)[pos].kind == TokenKind::OpAmpAmp || (*toks)[pos].kind == TokenKind::KwAnd) {
+        pos += 1
+        text.push_str(" && ")
+        var r = fold_cond_unary(toks, &pos, &text, tcm, defined_of)
+        if v == COND_FALSE || r == COND_FALSE {
+            v = COND_FALSE
+        } else if v == COND_OPEN || r == COND_OPEN {
+            v = COND_OPEN
+        }
+    }
+
+    return v
+}
+
+pub fn fold_cond_unary(toks:        *[Token],
+                       @inout pos:  usize,
+                       @inout text: string,
+                       tcm:         *TokenCacheManager,
+                       defined_of:  fn(Token, SourceRange) -> u8) -> u8 {
+    if pos >= toks->size() {
+        pos = toks->size() + 1
+        return COND_OPEN
+    }
+
+    var t = (*toks)[pos]
+    if t.kind == TokenKind::OpExclaim || t.kind == TokenKind::KwNot {
+        pos += 1
+        text.push_str("!")
+        var v = fold_cond_unary(toks, &pos, &text, tcm, defined_of)
+        if v == COND_OPEN {
+            return COND_OPEN
+        }
+
+        return if (v == COND_TRUE) => (COND_FALSE) else => COND_TRUE
+    }
+
+    if t.kind == TokenKind::KwTrue {
+        pos += 1
+        text.push_str("1")
+        return COND_TRUE
+    }
+
+    if t.kind == TokenKind::KwFalse {
+        pos += 1
+        text.push_str("0")
+        return COND_FALSE
+    }
+
+    if t.kind == TokenKind::OpLParen {
+        pos += 1
+        text.push_str("(")
+        var v = fold_cond_or(toks, &pos, &text, tcm, defined_of)
+        if pos >= toks->size() || (*toks)[pos].kind != TokenKind::OpRParen {
+            pos = toks->size() + 1
+            return COND_OPEN
+        }
+
+        pos += 1
+        text.push_str(")")
+        return v
+    }
+
+    // defined ! ( NAME )
+    if t.kind == TokenKind::LitIdentifier
+        && pos + 4 < toks->size()
+        && TokenText::spelling(t, tcm) == LangIntrinsics::defined()
+        && (*toks)[pos + 1].kind == TokenKind::OpExclaim
+        && (*toks)[pos + 2].kind == TokenKind::OpLParen
+        && (*toks)[pos + 3].kind == TokenKind::LitIdentifier
+        && (*toks)[pos + 4].kind == TokenKind::OpRParen {
+        var name = (*toks)[pos + 3]
+        var v    = defined_of(name, t.range | (*toks)[pos + 4].range)
+        pos += 5
+        if v == COND_TRUE {
+            text.push_str("1")
+            return COND_TRUE
+        }
+
+        if v == COND_FALSE {
+            text.push_str("0")
+            return COND_FALSE
+        }
+
+        text.push_str("defined(")
+        text.push_str(TokenText::spelling(name, tcm))
+        text.push_str(")")
+        return COND_OPEN
+    }
+
+    pos = toks->size() + 1
+    return COND_OPEN
+}
+
+/// `defined!(name)` as the target's predefined macros answer it, which is
+/// what Sema asks in a file with no ffi import (EvalIfFolding). COND_OPEN
+/// with no backend (tooling runs with no clang). Starts the backend if no
+/// pool task has yet (locked, idempotent).
+pub fn target_defines(be: *ClangBackend?, const name: string) -> u8 {
+    if be == &null {
+        return COND_OPEN
+    }
+
+    var *b = unwrap!(be)
+    b->startup()
+    var o: unsafe *BuiltinsSet = b->oracle()
+    if o == &null {
+        return COND_OPEN
+    }
+
+    return if (o->predefined(name)) => (COND_TRUE) else => COND_FALSE
+}
+
+/// A module a file names by its full path without importing it
+/// (`std::io::println`): the file, and the path as written up to it.
+pub struct QualifiedModule {
+    var fid:  u32
+    var path: string ///< `std::io`, `self::util`
+}
+
+/// An import in an `eval if` branch the scan decided false for the walk's
+/// macros, as the walk will (PPWalker::_handle_import), that lists no names:
+/// the walk only resolves it (language/eval.mdx, Eval If), so its module is
+/// no node of the graph for it. `names`: every `defined!` name the target
+/// answered false to in the conditions around it. A Kairo macro of one of
+/// them answers true in the walk, which may keep the branch (settle).
+pub struct UntakenImport {
+    var from_fid: u32
+    var to_fid:   u32
+    var mod_path: ModulePath
+    var depth:    u32
+    var names:    [string]
+    var revived:  bool       = false ///< settle made it an edge
+}
+
 pub struct DepEdge {
     var from_fid:       u32
     var to_fid:         u32
     var to_module_path: ModulePath
+}
+
+/// ScanEvent::kind: an import the graph takes (an edge, or a cycle), an
+/// UntakenImport, a `macro NAME` (DepGraph::macro_names).
+const SE_IMPORT:  u8 = 0
+const SE_UNTAKEN: u8 = 1
+const SE_MACRO:   u8 = 2
+
+/// One thing a file's scan did to the graph, in scan order.
+pub struct ScanEvent {
+    var kind:     u8         = SE_IMPORT
+    var to_fid:   u32        = 0
+    var mod_path: ModulePath             ///< the target's canonical path
+    var names:    [string]               ///< SE_UNTAKEN: UntakenImport::names; SE_MACRO: the name
+}
+
+/// ScanRecord::uses: the DepGraph sets the file is in.
+const USE_ALLOC: u8 = 1
+const USE_F256:  u8 = 2
+const USE_F512:  u8 = 4
+const USE_F128:  u8 = 8
+const USE_F8:    u8 = 16
+
+/// What a scan of one file found, so a later scan of the batch follows the
+/// file without lexing it (DepScanner::set_records): reach() scans the
+/// whole closure to order the inputs before preprocess() scans it again.
+/// A replay redoes everything that depends on the graph around the file
+/// (cycles, depth, recursion), so it is that later scan exactly, given the
+/// file's tokens and the resolver's answers, which a batch does not change.
+pub struct ScanRecord {
+    var events: [ScanEvent]
+    var paths:  [[string]]      ///< the paths _qualified_uses resolves
+    var uses:   u8          = 0 ///< USE_* bits
+    /// The file's ffi imports as has_ffi_import answers: 0 not known (an
+    /// import the scan could not parse may hide one), 1 none, 2 some.
+    var imports_ffi: u8 = 0
+    /// No `defined!` of the file was answered from the macros known at
+    /// the time, which a later scan may know more of: it asked none, or
+    /// the file has an ffi import (every answer is COND_OPEN then).
+    var replay: bool = false
 }
 
 /// `fids` in ascending order. A wave dispatches its files in this order, and
@@ -98,6 +399,18 @@ pub class DepGraph {
     /// std/rt/Float8.k, the two classes C++ spells them as, is added for
     /// them the same way.
     pub var f8_users: {u32}
+    /// Per file, the modules it names by a full path that starts with a
+    /// library's name or `self::`. Each is an edge of the graph as an import
+    /// is, except one that would close a cycle: its target is already in
+    /// the graph, and the walk gives the file no import of it
+    /// (_qualified_uses).
+    pub var qualified: {u32: [QualifiedModule]}
+    /// The imports the walk will only resolve (UntakenImport), in scan
+    /// order; settle() turns some back into edges.
+    pub var untaken: [UntakenImport]
+    /// Every name a scanned file writes after `macro`, anywhere in it: a
+    /// `defined!` of one is the walk's to answer, never the target's alone.
+    pub var macro_names: {string}
 
     fn add_node(self, fid: u32, const path: ModulePath) {
         if !self.all_fids.contains(fid) {
@@ -118,6 +431,55 @@ pub class DepGraph {
         }
     }
 
+    /// The files of an import chain from `from` to `to` in the graph, both
+    /// included, or none; `from` alone when they are one file.
+    fn path(self, from: u32, to: u32) -> [u32] {
+        var out: [u32]
+        if from == to {
+            out.push(from)
+            return out
+        }
+
+        var parent: {u32: u32}
+        var seen:   {u32}
+        var work:   [u32]
+        work.push(from)
+        seen.insert(from)
+        for var i: usize = 0; i < work.size(); ++i {
+            var *ds? = self.deps.get(work[i])
+            if ds == &null {
+                continue
+            }
+
+            for d in sorted_fids(*unwrap!(ds)) {
+                if d in seen {
+                    continue
+                }
+
+                seen.insert(d)
+                parent[d] = work[i]
+                if d != to {
+                    work.push(d)
+                    continue
+                }
+
+                var back: [u32]
+                for var c = to; c != from; c = parent[c] {
+                    back.push(c)
+                }
+
+                out.push(from)
+                for var j = back.size(); j > 0; --j {
+                    out.push(back[j - 1])
+                }
+
+                return out
+            }
+        }
+
+        return out
+    }
+
     fn roots(self) -> [u32] {
         var result: [u32]
         for fid in sorted_fids(self.all_fids) {
@@ -128,6 +490,37 @@ pub class DepGraph {
 
         return result
     }
+}
+
+/// What a `{` of a file's scan opens (ScanBranches::kinds): a plain
+/// block, an `eval if` branch not known dead, one dead for the walk's
+/// macros, or a macro's body, whose branches are read only where the macro
+/// expands, so none in it is decided here.
+const SB_PLAIN: u8 = 0
+const SB_LIVE:  u8 = 1
+const SB_DEAD:  u8 = 2
+const SB_MACRO: u8 = 3
+
+/// The `eval if` branches open at a point of one file's scan, read as the
+/// walk reads them for its macros (PPWalker::_track_scope, _else_branch):
+/// an import inside a dead one is an import the walk only resolves.
+struct ScanBranches {
+    var fid:         u32        = 0
+    var imports_ffi: u8         = 0        ///< 0 unread, 1 no ffi import, 2 one or more
+    var kinds:       [u8]                  ///< per open `{`, innermost last: SB_*
+    var chains:      [u8]                  ///< parallel: a branch's chain bits after it (CHAIN_*)
+    var names:       [[string]]            ///< parallel: the false `defined!` names its chain read
+    var dead:        i32        = 0        ///< SB_DEAD entries open
+    var in_macro:    i32        = 0        ///< SB_MACRO entries open
+    var next:        u8         = SB_PLAIN ///< what the next `{` opens
+    var next_chain:  u8         = 0
+    var next_names:  [string]
+    var macro_next:  bool       = false    ///< `macro` read: the next `{` is its body
+    var fold_false:  [string]              ///< _scan_defined's false answers, per condition
+    var asked:       bool       = false    ///< _scan_defined ran
+    var saw_ffi:     bool       = false    ///< an `ffi "lang" import` read
+    var bad_import:  bool       = false    ///< an import the scan could not parse
+    var rec:         ScanRecord            ///< what the scan did, for set_records
 }
 
 pub class DepScanner {
@@ -143,6 +536,14 @@ pub class DepScanner {
     /// rescan resolved its imports to itself: a self-edge, which no wave
     /// clears, so nothing that imports it was ever walked.
     priv var _known: *DepGraph? = null
+    /// The target and the macros a `defined!` is answered from
+    /// (set_target). With no backend a `defined!` of a name no macro
+    /// defines stays undecided, as in the walk.
+    priv var _backend: *ClangBackend? = null
+    priv var _macros:  *MacroTable?   = null
+    /// Each file a scan of the batch read, by fid (set_records): visit()
+    /// replays one instead of lexing the file again when it can.
+    priv var _records: *{u32: ScanRecord}? = null
 
     fn DepScanner(self,
                   sm:               *SourceManager,
@@ -159,6 +560,19 @@ pub class DepScanner {
 
     fn set_known(self, known: *DepGraph) {
         self._known = known
+    }
+
+    /// Where every file this scanner reads is recorded, and replayed from.
+    fn set_records(self, records: *{u32: ScanRecord}) {
+        self._records = records
+    }
+
+    /// What decides an `eval if` branch as the walk decides it for its
+    /// macros: the target `be`, and `macros`, whose names (a -D, a file
+    /// walked by an earlier input) the walk asks first.
+    fn set_target(self, be: *ClangBackend?, macros: *MacroTable?) {
+        self._backend = be
+        self._macros  = macros
     }
 
     /// entry point - builds the full dep graph rooted at entry_fid
@@ -250,6 +664,21 @@ pub class DepScanner {
             self._stack.pop()
         }
 
+        var sb = ScanBranches()
+        sb.fid = fid
+        if self._records != &null {
+            var *r? = unwrap!(self._records)->get(fid)
+            if r != null && unwrap!(r)->replay {
+                self._replay(fid, graph, depth)
+                return
+            }
+
+            // read again for its `defined!`s; its ffi imports are known
+            if r != null {
+                sb.imports_ffi = unwrap!(r)->imports_ffi
+            }
+        }
+
         var stream = self._tcm->open_scan_stream(fid)
         if stream.lexer == &null {
             return
@@ -269,8 +698,12 @@ pub class DepScanner {
                 break
             }
 
+            self._track_branch(&sb, &src, graph)
             if k == TokenKind::KwFfi {
-                self._skip_ffi_stream(&src)
+                if self._skip_ffi_stream(&src) {
+                    sb.saw_ffi = true
+                }
+
                 continue
             }
 
@@ -278,7 +711,7 @@ pub class DepScanner {
             if k == TokenKind::KwPub || k == TokenKind::KwPriv || k == TokenKind::KwProt {
                 if src.peek(1).kind == TokenKind::KwImport {
                     src.next() // drop vis keyword
-                    self._scan_one_import(&cur, fid, graph, depth)
+                    self._scan_one_import(&cur, fid, graph, depth, &sb)
                     continue
                 }
 
@@ -287,8 +720,19 @@ pub class DepScanner {
             }
 
             if k == TokenKind::KwImport {
-                self._scan_one_import(&cur, fid, graph, depth)
+                self._scan_one_import(&cur, fid, graph, depth, &sb)
                 continue
+            }
+
+            // a path in a dead branch is dropped with it, before Sema
+            // binds a name, so it needs no module
+            if (k == TokenKind::LitIdentifier || k == TokenKind::KwSelf)
+                && sb.dead == 0
+                && prev != TokenKind::OpColonColon
+                && prev != TokenKind::OpDot
+                && src.peek(1).kind == TokenKind::OpColonColon
+                && src.peek(2).kind == TokenKind::LitIdentifier {
+                self._note_path(&src, &sb.rec.paths)
             }
 
             // An allocation attribute (`@create`, `@free`, ...,
@@ -353,22 +797,110 @@ pub class DepScanner {
             src.next() // everything else: skip
         }
 
+        self._qualified_uses(fid, sb.rec.paths, graph, depth)
+        if self._records == &null {
+            return
+        }
+
+        if fid in graph->alloc_sugar {
+            sb.rec.uses |= USE_ALLOC
+        }
+
+        if fid in graph->f256_users {
+            sb.rec.uses |= USE_F256
+        }
+
+        if fid in graph->f512_users {
+            sb.rec.uses |= USE_F512
+        }
+
+        if fid in graph->f128_users {
+            sb.rec.uses |= USE_F128
+        }
+
+        if fid in graph->f8_users {
+            sb.rec.uses |= USE_F8
+        }
+
+        // what has_ffi_import would say: the scan read every token but those
+        // of an import it could not parse
+        if sb.saw_ffi || sb.imports_ffi == 2 {
+            sb.rec.imports_ffi = 2
+        } else if sb.imports_ffi == 1 || !sb.bad_import {
+            sb.rec.imports_ffi = 1
+        }
+
+        sb.rec.replay = !sb.asked || sb.rec.imports_ffi == 2
+        unwrap!(self._records)->insert(fid, move(sb.rec))
+
         // PERF: this loop runs to EOF, so every file is FULLY tokenized here
         // and fully tokenized again by the walk: two complete lexes of the
-        // same bytes, confirmed by DepScan.Lex and Walk.Lex reporting
-        // identical call counts under --time-passes. The scan's tokens are
-        // then discarded (open_scan_stream deliberately never touches _slots).
-        //
-        // Two ways out, neither taken here because both are decisions, not
-        // cleanups:
-        //   1. Stop at the first token that cannot begin an import. Costs
-        //      nothing, but only legal if the grammar pins imports to the file
-        //      prologue, which it currently does not, since PPWalker handles
-        //      `import` anywhere in its main loop.
+        // same bytes. A later scan of the batch replays the record instead
+        // (reach() then preprocess()), so it is one scan lex and one walk lex.
+        // The scan's tokens are then discarded (open_scan_stream deliberately
+        // never touches _slots). Neither way to the last one is a cleanup:
+        //   1. Stop at the first token that cannot begin an import: not
+        //      legal, an import may stand in any block and any `eval if`
+        //      branch, and the scan must see the `defined!`s and `::` paths
+        //      after it.
         //   2. Keep the scan's TokenBuffer + ImmediateTable and have the walk
         //      read from it instead of re-lexing. Needs the walk's macro
         //      expansion to write into a separate output buffer rather than
-        //      assuming it owns the input stream.
+        //      assuming it owns the input stream, holds every file's tokens
+        //      from the scan to its walk, and moves the lexer's diagnostics
+        //      from the walk's order to the scan's.
+    }
+
+    /// visit() of a file a scan of the batch recorded (ScanRecord::replay):
+    /// its imports, macro names, uses and paths, in scan order, through the
+    /// code the scan runs on them. visit() has made its node.
+    priv fn _replay(self, fid: u32, graph: *DepGraph, depth: u32) {
+        var *recs = unwrap!(self._records)
+        var n     = unwrap!(recs->get(fid))->events.size()
+        for var i: usize = 0; i < n; ++i {
+            // looked up per event: a file first scanned under it adds a record
+            var *r   = unwrap!(recs->get(fid))
+            var kind = r->events[i].kind
+            var to   = r->events[i].to_fid
+            var mp   = r->events[i].mod_path.copy()
+            var nm   = copy_strings(r->events[i].names)
+            if kind == SE_MACRO {
+                graph->macro_names.insert(nm[0].copy())
+            } else if kind == SE_UNTAKEN {
+                self._push_untaken(fid, to, mp, depth, nm, graph)
+            } else {
+                self._take_import(fid, to, mp, graph, depth)
+            }
+        }
+
+        var *r   = unwrap!(recs->get(fid))
+        var uses = r->uses
+        if (uses & USE_ALLOC) != 0 {
+            graph->alloc_sugar.insert(fid)
+        }
+
+        if (uses & USE_F256) != 0 {
+            graph->f256_users.insert(fid)
+        }
+
+        if (uses & USE_F512) != 0 {
+            graph->f512_users.insert(fid)
+        }
+
+        if (uses & USE_F128) != 0 {
+            graph->f128_users.insert(fid)
+        }
+
+        if (uses & USE_F8) != 0 {
+            graph->f8_users.insert(fid)
+        }
+
+        var paths: [[string]]
+        for var i: usize = 0; i < r->paths.size(); ++i {
+            paths.push(copy_strings(r->paths[i]))
+        }
+
+        self._qualified_uses(fid, paths, graph, depth)
     }
 
     /// 256 or 512 when `sp` is `F256` / `F512`, 8 when it is `F8E4M3` /
@@ -473,7 +1005,9 @@ pub class DepScanner {
         return src->peek(0).kind
     }
 
-    priv fn _skip_ffi_stream(self, src: *TokenSource) {
+    /// Skips an ffi declaration or block at peek(0). True when it is, or
+    /// holds, an `ffi "lang" import`, as has_ffi_import reads one.
+    priv fn _skip_ffi_stream(self, src: *TokenSource) -> bool {
         var k = DepScanner::_ffi_head(src)
         if k == TokenKind::KwImport {
             // ffi "lang" import "hdr" ; no fid dep, drop to terminator
@@ -491,12 +1025,18 @@ pub class DepScanner {
                 // delete this line
             }
 
-            return
+            return true
         }
 
+        var saw = false
         if k == TokenKind::OpLBrace {
             var depth: i32 = 0
             while !src->at_eof() {
+                if src->peek(0).kind == TokenKind::KwFfi {
+                    saw = DepScanner::_ffi_head(src) == TokenKind::KwImport || saw
+                    continue
+                }
+
                 var t = src->next()
                 if t.kind == TokenKind::OpLBrace {
                     depth += 1
@@ -505,15 +1045,16 @@ pub class DepScanner {
                 if t.kind == TokenKind::OpRBrace {
                     depth -= 1
                     if depth == 0 {
-                        return
+                        return saw
                     }
                 }
             }
 
-            return
+            return saw
         }
 
         // ffi "lang" <single decl> nothing here creates a dep; let the walk skip it
+        return false
     }
 
     /// drives the shared grammar, resolves, recurses, adds the edge.
@@ -521,9 +1062,11 @@ pub class DepScanner {
                              cur:      *StreamCursor,
                              from_fid: u32,
                              graph:    *DepGraph,
-                             depth:    u32) {
+                             depth:    u32,
+                             sb:       *ScanBranches) {
         var spec = cur->parse_import_spec()
         if !spec.ok {
+            sb->bad_import = true
             return
         }
 
@@ -581,6 +1124,65 @@ pub class DepScanner {
         dep.fid      = place.fid
         dep.mod_path = self.segments_to_module_path(place.canonical)
 
+        // One the walk only resolves (FileImportIndex::record, `untaken`):
+        // in a dead branch, and naming the module, its alias or all of it
+        // (`m::*`) rather than names in it. No edge, and no cycle either.
+        var ev = ScanEvent{}
+        ev.to_fid   = dep.fid
+        ev.mod_path = dep.mod_path.copy()
+        if sb->dead > 0
+            && !spec.has_items
+            && !spec.last_seg_is_macro
+            && place.seg_count == segs.size() {
+            for var i: usize = 0; i < sb->names.size(); ++i {
+                for *n in sb->names[i] {
+                    ev.names.push(n->copy())
+                }
+            }
+
+            ev.kind = SE_UNTAKEN
+            self._push_untaken(
+                from_fid,
+                dep.fid,
+                dep.mod_path,
+                depth,
+                ev.names,
+                graph,
+            )
+
+            sb->rec.events.push(ev)
+            return
+        }
+
+        sb->rec.events.push(ev)
+        self._take_import(from_fid, dep.fid, dep.mod_path, graph, depth)
+    }
+
+    /// An untaken import of `from_fid`'s, which visit() reached at `depth`.
+    priv fn _push_untaken(self,
+                          from_fid:       u32,
+                          to_fid:         u32,
+                          const mod_path: ModulePath,
+                          depth:          u32,
+                          const names:    [string],
+                          graph:          *DepGraph) {
+        var u = UntakenImport{}
+        u.from_fid = from_fid
+        u.to_fid   = to_fid
+        u.mod_path = mod_path.copy()
+        u.depth    = depth + 1
+        u.names    = copy_strings(names)
+        graph->untaken.push(u)
+    }
+
+    /// An import of `from_fid`'s (visited at `depth`) that the graph takes:
+    /// an edge to `to_fid`, scanned first, or the cycle it closes.
+    priv fn _take_import(self,
+                         from_fid:       u32,
+                         to_fid:         u32,
+                         const mod_path: ModulePath,
+                         graph:          *DepGraph,
+                         depth:          u32) {
         // A BACK edge (its target is still on the scan's stack, so this
         // import closes a cycle: `a` imports `b` imports `a`, or a file that
         // imports itself) is recorded and left out of the graph. A cycle
@@ -589,11 +1191,11 @@ pub class DepScanner {
         // waves still walk every file: with it, each file on the cycle waits
         // on another, none is ever walked, and the cycle would vanish
         // from the build with exit 0: no error, and no file to point one at.
-        if self._visiting.contains(dep.fid as u64) {
+        if self._visiting.contains(to_fid as u64) {
             var cyc: [u32]
             var on         = false
             for var i: usize = 0; i < self._stack.size(); ++i {
-                if self._stack[i] == dep.fid {
+                if self._stack[i] == to_fid {
                     on = true
                 }
 
@@ -606,8 +1208,396 @@ pub class DepScanner {
             return
         }
 
-        self.visit(dep.fid, dep.mod_path, graph, depth + 1)
-        graph->add_edge(from_fid, dep.fid)
+        self.visit(to_fid, mod_path, graph, depth + 1)
+        graph->add_edge(from_fid, to_fid)
+    }
+
+    /// Follows the `eval if` branch structure at peek(0), which it never
+    /// consumes: the `{` and `}` of each branch, and the condition of an
+    /// `eval if`, an `else if` and a plain `else`, as the walk reads them
+    /// for its macros (PPWalker::_note_eval_if, _track_scope, _else_branch).
+    /// A `defined!` the scan cannot answer as the walk will leaves the
+    /// branch live, so a dead one here is dead in the walk too.
+    priv fn _track_branch(self, sb: *ScanBranches, src: *TokenSource, graph: *DepGraph) {
+        var k = src->peek(0).kind
+        if k == TokenKind::KwEval && src->peek(1).kind == TokenKind::KwIf {
+            var none: [string]
+            self._branch_cond(sb, src, 2, 0, none, graph)
+            return
+        }
+
+        if k == TokenKind::KwMacro {
+            sb->macro_next = true
+            if src->peek(1).kind == TokenKind::LitIdentifier {
+                var ev = ScanEvent{}
+                ev.kind = SE_MACRO
+                ev.names.push(TokenText::spelling(src->peek(1), self._tcm))
+                graph->macro_names.insert(ev.names[0].copy())
+                sb->rec.events.push(ev)
+            }
+
+            return
+        }
+
+        if k == TokenKind::OpLBrace {
+            var kind = SB_PLAIN
+            if sb->macro_next {
+                kind = SB_MACRO
+                sb->in_macro += 1
+            } else if sb->next != SB_PLAIN {
+                kind = if (sb->in_macro > 0) => (SB_LIVE) else => sb->next
+            }
+
+            if kind == SB_DEAD {
+                sb->dead += 1
+            }
+
+            sb->kinds.push(kind)
+            sb->chains.push(sb->next_chain)
+            sb->names.push(sb->next_names.copy())
+            sb->macro_next = false
+            sb->next       = SB_PLAIN
+            sb->next_chain = 0
+            sb->next_names.clear()
+            return
+        }
+
+        if k != TokenKind::OpRBrace || sb->kinds.is_empty() {
+            return
+        }
+
+        var top   = sb->kinds.size() - 1
+        var kind  = sb->kinds[top]
+        var chain = sb->chains[top]
+        var prior = sb->names[top].copy()
+        sb->kinds.pop()
+        sb->chains.pop()
+        sb->names.pop()
+        if kind == SB_DEAD {
+            sb->dead -= 1
+        } else if kind == SB_MACRO {
+            sb->in_macro -= 1
+        }
+
+        if kind != SB_LIVE && kind != SB_DEAD {
+            return
+        }
+
+        // `} else {` and `} else if c {`, the `else` on this line or a later
+        // one; peek(0) is still the `}`
+        var at: usize = 1
+        while src->peek(at).kind == TokenKind::TkNewLine {
+            at += 1
+        }
+
+        if src->peek(at).kind != TokenKind::KwElse {
+            return
+        }
+
+        if src->peek(at + 1).kind == TokenKind::KwIf {
+            self._branch_cond(sb, src, at + 2, chain, prior, graph)
+            return
+        }
+
+        // a plain `else` holds when no earlier condition did
+        var after: u8 = 0
+        sb->next = DepScanner::_sb_kind(
+            branch_of_cond(COND_TRUE, chain, &after),
+        )
+
+        sb->next_chain = after
+        sb->next_names = prior
+    }
+
+    /// SB_DEAD for a BRANCH_DEAD branch, else SB_LIVE.
+    priv static fn _sb_kind(branch: u8) -> u8 {
+        return if (branch == BRANCH_DEAD) => (SB_DEAD) else => SB_LIVE
+    }
+
+    /// The condition at peek(`at`), up to the `{` of its branch, in a chain
+    /// that is `chain` so far and read `prior` false: what that `{` opens.
+    /// Read where it stands, not consumed: its tokens are scanned as any
+    /// other afterwards.
+    priv fn _branch_cond(self,
+                         sb:          *ScanBranches,
+                         src:         *TokenSource,
+                         at:          usize,
+                         chain:       u8,
+                         const prior: [string],
+                         graph:       *DepGraph) {
+        var toks: [Token]
+        var paren         = 0
+        var n             = at
+        var read          = true
+        while true {
+            var t = src->peek(n)
+            if t.kind == TokenKind::TkEof || toks.size() > 256 {
+                read = false
+                break
+            }
+
+            if t.kind == TokenKind::OpLBrace && paren == 0 {
+                break
+            }
+
+            if t.kind == TokenKind::OpLParen {
+                paren += 1
+            } else if t.kind == TokenKind::OpRParen {
+                paren -= 1
+            }
+
+            if t.kind != TokenKind::TkNewLine {
+                toks.push(t)
+            }
+
+            n += 1
+        }
+
+        var v = COND_SEMA
+        sb->fold_false.clear()
+        if read {
+            var text: string = ""
+            var pos:  usize  = 0
+            var r = fold_cond_or(
+                &toks,
+                &pos,
+                &text,
+                self._tcm,
+                fn(name: Token, whole: SourceRange) -> u8 {
+                    return self._scan_defined(sb, graph, name)
+                },
+            )
+
+            if pos == toks.size() {
+                v = r
+            }
+        }
+
+        var after: u8 = 0
+        sb->next       = DepScanner::_sb_kind(branch_of_cond(v, chain, &after))
+        sb->next_chain = after
+        sb->next_names = prior.copy()
+        for *f in sb->fold_false {
+            sb->next_names.push(f->copy())
+        }
+    }
+
+    /// `defined!(name)` as the walk answers it for its macros, or COND_OPEN
+    /// where the scan cannot know that answer: a name a Kairo macro or a -D
+    /// may define (the walk asks those first), a file with an ffi import (a
+    /// header may define it), no target. A false answer's name goes to
+    /// `sb->fold_false`.
+    priv fn _scan_defined(self, sb: *ScanBranches, graph: *DepGraph, name: Token) -> u8 {
+        sb->asked = true
+        var nm = TokenText::spelling(name, self._tcm)
+        if self._maybe_macro(nm, graph) {
+            return COND_OPEN
+        }
+
+        if sb->imports_ffi == 0 {
+            sb->imports_ffi = if (DepScanner::has_ffi_import(self._tcm, sb->fid)) => (2) else => 1
+        }
+
+        if sb->imports_ffi == 2 {
+            return COND_OPEN
+        }
+
+        var v = target_defines(self._backend, nm)
+        if v == COND_FALSE {
+            sb->fold_false.push(nm)
+        }
+
+        return v
+    }
+
+    /// A Kairo macro named `name` may be in reach of a walk: a file of the
+    /// graph writes `macro name`, or the table holds one (a -D, an earlier
+    /// input's walk).
+    priv fn _maybe_macro(self, const name: string, graph: *DepGraph) -> bool {
+        if name in graph->macro_names {
+            return true
+        }
+
+        if self._macros == &null {
+            return false
+        }
+
+        return unwrap!(self._macros)->defines_name(
+            self._sym_table->intern(name.copy()),
+        )
+    }
+
+    /// Makes an edge of every untaken import whose branch a Kairo macro may
+    /// decide the other way: a name its conditions read false that a file
+    /// of the graph defines as a macro, which the scan had not reached yet
+    /// when it read the condition. Its module joins the graph as if
+    /// imported there, and an edge that would close a cycle is recorded as
+    /// one. Call it once the graph is whole, and again while it returns
+    /// true: a module added here may define another such name.
+    ///
+    /// ### Returns
+    /// true when it made an edge.
+    fn settle(self, graph: *DepGraph) -> bool {
+        var any = false
+        for var i: usize = 0; i < graph->untaken.size(); ++i {
+            if graph->untaken[i].revived {
+                continue
+            }
+
+            var hit = false
+            for *n in graph->untaken[i].names {
+                if self._maybe_macro(*n, graph) {
+                    hit = true
+                    break
+                }
+            }
+
+            if !hit {
+                continue
+            }
+
+            // copied out: visit() may push to graph->untaken
+            graph->untaken[i].revived = true
+            any                       = true
+            var from     = graph->untaken[i].from_fid
+            var to       = graph->untaken[i].to_fid
+            var mod_path = graph->untaken[i].mod_path.copy()
+            var depth    = graph->untaken[i].depth
+            self.visit(to, mod_path, graph, depth)
+            var back = graph->path(to, from)
+            if back.is_empty() {
+                graph->add_edge(from, to)
+                continue
+            }
+
+            // `from` imports `to`, and `to` reaches back: the cycle in
+            // import order from `from`, as _scan_one_import records one
+            var cyc: [u32]
+            cyc.push(from)
+            for var j: usize = 0; j + 1 < back.size(); ++j {
+                cyc.push(back[j])
+            }
+
+            graph->cycles.push(cyc)
+        }
+
+        return any
+    }
+
+    /// The path at peek(0): its head and every `:: name` after it, once
+    /// per spelling. Only a head an import could resolve on its own is
+    /// kept: `self`, or the name of a library root.
+    priv fn _note_path(self, src: *TokenSource, @inout paths: [[string]]) {
+        var head = TokenText::spelling(src->peek(0), self._tcm)
+        if head != "self" && !self._resolver->has_root_spelled(head) {
+            return
+        }
+
+        var segs: [string]
+        segs.push(head)
+        var j: usize = 1
+        while src->peek(j).kind == TokenKind::OpColonColon
+            && src->peek(j + 1).kind == TokenKind::LitIdentifier {
+            segs.push(TokenText::spelling(src->peek(j + 1), self._tcm))
+            j += 2
+        }
+
+        var key = join_import_segments(segs)
+        for var i: usize = 0; i < paths.size(); ++i {
+            if join_import_segments(paths[i]) == key {
+                return
+            }
+        }
+
+        paths.push(segs)
+    }
+
+    /// Resolves each path of `paths` as an import of it would resolve
+    /// (resolve_import_place: the longest prefix that names a module), and
+    /// adds the module to the graph with an edge from `fid`. Silent: a path
+    /// that names no module is Sema's undeclared name. A head an import of
+    /// `fid` binds still gets its edge, into a module the graph reaches
+    /// anyway; Sema binds that head through the import and never counts it.
+    priv fn _qualified_uses(self, fid: u32, const paths: [[string]], graph: *DepGraph, depth: u32) {
+        if paths.size() == 0 {
+            return
+        }
+
+        var from_dir = self._sm->get_file_dir(fid)
+        var has_dir  = from_dir.full_path().size() > 0
+        for var p: usize = 0; p < paths.size(); ++p {
+            // `self::` anchors at the file's directory and is no segment.
+            var anchored       = paths[p][0] == "self"
+            var skip:    usize = 0
+            var kind           = ImportKind::Native
+            if anchored {
+                skip = 1
+                kind = ImportKind::SelfRelative
+            }
+
+            var segs: [string]
+            for var i: usize = skip; i < paths[p].size(); ++i {
+                segs.push(paths[p][i].copy())
+            }
+
+            if segs.size() == 0 {
+                continue
+            }
+
+            var place = resolve_import_place(
+                self._resolver,
+                self._sm,
+                kind,
+                segs,
+                from_dir,
+                has_dir,
+                &null,
+                SourceRange::invalid(),
+            )
+
+            // A legacy sibling is a plain path only the file's own
+            // directory answers: an import of it is an error (R068E).
+            if !place.found || place.legacy_sibling || place.fid == fid {
+                continue
+            }
+
+            // Closes a cycle: the target is on the scan's stack, so it is in
+            // the graph already, and an edge back to it would stall the walk.
+            if self._visiting.contains(place.fid as u64) {
+                continue
+            }
+
+            var spelled: [string]
+            for var i: usize = 0; i < place.seg_count + skip; ++i {
+                spelled.push(paths[p][i].copy())
+            }
+
+            var written = join_import_segments(spelled)
+
+            var dup   = false
+            var *have = graph->qualified.get_or_default(fid)
+            for var i: usize = 0; i < have->size() && !dup; ++i {
+                dup = (*have)[i].path == written
+            }
+
+            if dup {
+                continue
+            }
+
+            var m = QualifiedModule{}
+            m.fid  = place.fid
+            m.path = written
+            have->push(m)
+
+            self.visit(
+                place.fid,
+                self.segments_to_module_path(place.canonical),
+                graph,
+                depth + 1,
+            )
+
+            graph->add_edge(fid, place.fid)
+        }
     }
 
     struct DepResult {

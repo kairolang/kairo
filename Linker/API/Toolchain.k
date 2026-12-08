@@ -1974,7 +1974,7 @@ pub class Toolchain {
         return ""
     }
 
-    static fn is_mingw(const triple: string) -> bool {
+    pub static fn is_mingw(const triple: string) -> bool {
         var tr = llvm::Triple(llvm::Triple::normalize(kairo::sref(triple)))
         return tr.isWindowsGNUEnvironment()
     }

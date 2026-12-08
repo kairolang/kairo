@@ -190,7 +190,6 @@ import Sema::Check::EffectPropagation::{
     panic_call_set,
     panic_call_type,
     panic_dep,
-    panic_dep_args,
     panic_generator,
     panic_handle_set,
     panic_home,
@@ -3027,17 +3026,17 @@ pub class PanicInstances {
             return false
         }
 
+        // Only the entries no TU has claimed yet: a dependent one, which
+        // computes nothing here, is never handed out.
         var all: [*InstanceEntry]
-        self.sc->instances->collect(&all)
+        self.sc->instances->pending(InstanceLatch::PanicDone, &all)
         for var i: usize = 0; i < all.size(); ++i {
             var *e = all[i]
             if e == &null || e->depth == 0 || e->primary == &null {
                 continue
             }
 
-            // Claimed after the dependence test, as PanicEffectChecking: a
-            // dependent entry computes nothing here.
-            if panic_dep_args(e->args) || !self.sc->instances->claim(e, InstanceLatch::PanicDone) {
+            if !self.sc->instances->claim(e, InstanceLatch::PanicDone) {
                 continue
             }
 

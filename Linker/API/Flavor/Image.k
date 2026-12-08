@@ -8,10 +8,16 @@
 ///     boot-sector  a 512-byte flat binary at 0x7C00, 0xAA55 in its last two
 ///                  bytes, for 16-bit code. Start code runs before the entry.
 ///     multiboot2   an ELF at 1 MiB whose first bytes are a Multiboot2
-///                  header, for 32-bit code. Start code runs before the entry.
+///                  header and then a Multiboot header, so a loader of either
+///                  version boots it (QEMU's -kernel speaks the first), for
+///                  32-bit code. Start code runs before the entry.
 ///
 ///   The start code is machine code spelled as BYTE/SHORT/LONG: the link has
 ///   no assembler, and it must sit at a fixed place ahead of every object.
+///
+///   Every image keeps the static constructors (.init_array) between
+///   __init_array_start and __init_array_end, and defines _end past its last
+///   byte, for the os layer's start code (Lib/os/include/legacy_start.cc).
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -110,11 +116,18 @@ pub class ImageScript {
         msgs.push(LinkDiag::make(LinkSeverity::Error, text))
     }
 
+    // The constructors, highest priority first, bounded for the start code.
+    priv static fn _init_array() -> string {
+        return "    __init_array_start = .;\n    KEEP(*(SORT_BY_INIT_PRIORITY(.init_array.*))) KEEP(*(.init_array))\n    __init_array_end = .;\n"
+    }
+
     // What no loader reads (notes, unwind tables, debug info) is dropped, or
     // lld appends it as orphan sections: to the file of a raw binary, and
-    // ahead of a Multiboot2 header.
+    // ahead of a Multiboot2 header. _end is where the image ends, .bss
+    // included, as lld's default layout defines it (the start code keeps
+    // the heap above it).
     priv static fn _discard() -> string {
-        return "  /DISCARD/ : { *(.note*) *(.comment*) *(.eh_frame*) *(.debug*) *(" + abi_note_section_name() + ") }\n}\n"
+        return "  PROVIDE(_end = .);\n  /DISCARD/ : { *(.note*) *(.comment*) *(.eh_frame*) *(.debug*) *(" + abi_note_section_name() + ") }\n}\n"
     }
 
     priv static fn _flat(const at: string, code16: bool, const entry: string) -> string {
@@ -127,7 +140,9 @@ pub class ImageScript {
         }
 
         s += "    __kairo_text = .;\n"
-        s += "    *(.text .text.*) *(.rodata .rodata.*) *(.data .data.*) *(.bss .bss.* COMMON)\n  }\n"
+        s += "    *(.text .text.*) *(.rodata .rodata.*) *(.data .data.*)\n"
+        s += ImageScript::_init_array()
+        s += "    *(.bss .bss.* COMMON)\n  }\n"
         return s + ImageScript::_discard()
     }
 
@@ -152,7 +167,8 @@ pub class ImageScript {
         s += "    __kairo_ret = .;\n"
         s += "    BYTE(0xF4) BYTE(0xEB) BYTE(0xFD)\n" // hlt; jmp back to it
         s += "    __boot_drive = .;\n    BYTE(0)\n"
-        s += "    *(.text .text.*) *(.rodata .rodata.*) *(.data .data.*)\n  }\n"
+        s += "    *(.text .text.*) *(.rodata .rodata.*) *(.data .data.*)\n"
+        s += ImageScript::_init_array() + "  }\n"
         s += "  ASSERT(. <= 0x7DFE, \"the boot sector's code and data do not fit in 510 bytes\")\n"
         s += "  . = 0x7DFE;\n  .sig : { SHORT(0xAA55) }\n"
         s += "  .bss (NOLOAD) : { __bss_start = .; *(.bss .bss.* COMMON) __bss_end = .; }\n"
@@ -160,15 +176,18 @@ pub class ImageScript {
     }
 
     // A Multiboot2 loader enters in 32-bit protected mode with the magic in
-    // EAX, the information structure's address in EBX and no stack. The
-    // start code sets a 16 KiB stack and calls entry(magic, info); a return
-    // halts. The header is the minimal one: magic, i386, length, checksum,
-    // and the end tag.
+    // EAX, the information structure's address in EBX and no stack; a
+    // Multiboot loader the same way, with its own magic. The start code sets
+    // a 16 KiB stack and calls entry(magic, info); a return halts. The
+    // Multiboot2 header is the minimal one: magic, i386, length, checksum,
+    // and the end tag. The Multiboot header after it asks for the memory
+    // map (flags bit 1) and has the loader read the ELF's program headers.
     priv static fn _multiboot2(const entry: string) -> string {
         var s = "ENTRY(__kairo_start)\nSECTIONS {\n  . = 0x100000;\n"
         s += "  .multiboot2 : ALIGN(8) {\n"
         s += "    LONG(0xE85250D6) LONG(0) LONG(24) LONG(0x17ADAF12)\n"
-        s += "    SHORT(0) SHORT(0) LONG(8)\n  }\n"
+        s += "    SHORT(0) SHORT(0) LONG(8)\n"
+        s += "    LONG(0x1BADB002) LONG(0x00000002) LONG(0xE4524FFC)\n  }\n"
         s += "  .text : {\n    __kairo_start = .;\n"
         s += "    BYTE(0xBC) LONG(__stack_top)\n"                 // mov esp, __stack_top
         s += "    BYTE(0x53) BYTE(0x50)\n"                        // push ebx; push eax
@@ -177,7 +196,7 @@ pub class ImageScript {
         s += "    BYTE(0xF4) BYTE(0xEB) BYTE(0xFD)\n" // hlt; jmp back to it
         s += "    *(.text .text.*)\n  }\n"
         s += "  .rodata : { *(.rodata .rodata.*) }\n"
-        s += "  .data : { *(.data .data.*) }\n"
+        s += "  .data : {\n    *(.data .data.*)\n" + ImageScript::_init_array() + "  }\n"
         s += "  .bss : { *(.bss .bss.* COMMON) . = ALIGN(16); . += 0x4000; __stack_top = .; }\n"
         return s + ImageScript::_discard()
     }

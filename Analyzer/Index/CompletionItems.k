@@ -36,6 +36,7 @@ import AST::DeclFacts::{
     decl_is_ffi,
     decl_is_imported,
     decl_name_tok,
+    decl_own_members,
     decl_pattern,
 }
 import AST::DeclFacts::decl_requires_clause
@@ -552,60 +553,6 @@ extend IndexWalker {
         }
     }
 
-    /// What record, enum, interface or module `d` declares itself, in the
-    /// order it is offered: what `.` and `::` can name before its bases and
-    /// its extensions. The one list for a completion's items and for the
-    /// file's declaration table (Tables.k), so the two cannot differ.
-    fn own_members_(self, d: *Decl, out: *[*Decl]) {
-        // A type keeps its members in typed lists; its DeclContext holds
-        // what is nested in it. Both are what `.` and `::` can name.
-        if isa<Declarations::ClassDecl>(d) {
-            var *c = cast<Declarations::ClassDecl>(d)
-            for var i: usize = 0; i < c->fields.size(); ++i {
-                out->push(c->fields[i])
-            }
-
-            for var i: usize = 0; i < c->methods.size(); ++i {
-                out->push(c->methods[i])
-            }
-        } else if isa<Declarations::StructDecl>(d) {
-            var *c = cast<Declarations::StructDecl>(d)
-            for var i: usize = 0; i < c->fields.size(); ++i {
-                out->push(c->fields[i])
-            }
-
-            for var i: usize = 0; i < c->methods.size(); ++i {
-                out->push(c->methods[i])
-            }
-        } else if isa<Declarations::UnionDecl>(d) {
-            var *c = cast<Declarations::UnionDecl>(d)
-            for var i: usize = 0; i < c->fields.size(); ++i {
-                out->push(c->fields[i])
-            }
-
-            for var i: usize = 0; i < c->methods.size(); ++i {
-                out->push(c->methods[i])
-            }
-        } else if isa<Declarations::EnumDecl>(d) {
-            var *c = cast<Declarations::EnumDecl>(d)
-            for var i: usize = 0; i < c->variants.size(); ++i {
-                out->push(c->variants[i])
-            }
-        } else if isa<Declarations::InterfaceDecl>(d) {
-            var *c = cast<Declarations::InterfaceDecl>(d)
-            for var i: usize = 0; i < c->methods.size(); ++i {
-                out->push(c->methods[i])
-            }
-        }
-
-        var *dc? = self.context_of_decl_(d)
-        if dc != &null {
-            for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-                out->push(*dc->dc_decls.get(i))
-            }
-        }
-    }
-
     /// The methods of the `extend` blocks of `d` that this file sees
     /// (MemberLookup's index, which applies the extension-visibility rule,
     /// a conditional block's gate included). For a value of record type
@@ -665,7 +612,7 @@ extend IndexWalker {
         }
 
         var own: [*Decl]
-        self.own_members_(d, &own)
+        decl_own_members(d, &own)
         // An instance of a generic type holds the members a use has asked
         // of it so far; its pattern declares them all, under the same
         // names. (The methods of a generic base, `RecursiveASTVisitor<X>`,
@@ -674,7 +621,7 @@ extend IndexWalker {
         // instance is filled by clang, and its pattern may hold less.
         var *pat? = decl_pattern(d)
         if (pat != &null) && (pat != d) {
-            self.own_members_(pat, &own)
+            decl_own_members(pat, &own)
         }
 
         for var i: usize = 0; i < own.size(); ++i {
@@ -724,10 +671,10 @@ extend IndexWalker {
         }
 
         var own: [*Decl]
-        self.own_members_(d, &own)
+        decl_own_members(d, &own)
         var *pat? = decl_pattern(d)
         if (pat != &null) && (pat != d) {
-            self.own_members_(pat, &own)
+            decl_own_members(pat, &own)
         }
 
         for var i: usize = 0; i < own.size(); ++i {
@@ -1036,7 +983,17 @@ extend IndexWalker {
         // Imported names: the overlay is the table name resolution itself
         // reads, so this is exactly the set an unqualified name can reach.
         if tu->import_overlay != &null {
-            self.overlay_rows_(tu, true)
+            self.overlay_rows_(unwrap!(tu->import_overlay), true)
+        }
+
+        // and what an import written in a block holding the marker brings
+        if at != u32::MAX {
+            var loc = self.sm->get_loc(self.fid, at as usize).raw()
+            for var i: usize = 0; i < tu->block_overlays.size(); ++i {
+                if tu->block_holds(i, loc) {
+                    self.overlay_rows_(unwrap!(tu->block_overlays[i].overlay), true)
+                }
+            }
         }
     }
 }

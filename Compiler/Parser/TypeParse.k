@@ -541,6 +541,14 @@ pub class <T: type> TypeParse {
             return self._parse_generic_value_arg()
         }
 
+        // a macro use the preprocessor already reported (a bare `NAME!` no
+        // table knows, in a file with no ffi import): one error at the use,
+        // none here, as in the expression parser
+        if self.dyn()->_is_rejected_macro_use(self.dyn()->resolve_deep(cur_ptr)) {
+            self.dyn()->advance()
+            return self._error_type(cur_range)
+        }
+
         // no production matched; report error and attempt recovery.
         var resolved_kind = self.dyn()->resolve_kind_deep(cur_ptr)
         self.dyn()->report_tok(

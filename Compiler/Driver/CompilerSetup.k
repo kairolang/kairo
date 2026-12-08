@@ -638,6 +638,17 @@ extend CompilerInstance {
         return false
     }
 
+    /// x86 with no OS and no firmware interface: the BIOS targets
+    /// (`i686-unknown-none-elf`, `x86_64-unknown-none-elf`,
+    /// `i686-unknown-none-code16`), whose os layer is os::legacy.
+    prot fn _bare_x86(self) -> bool {
+        var tt = llvm::Triple(
+            llvm::Triple::normalize(kairo::sref(self._effective_triple())),
+        )
+
+        return tt.isX86() && tt.getOS() == llvm::Triple::UnknownOS && tt.isOSBinFormatELF()
+    }
+
     /// An x86 ELF triple with no OS (i686-unknown-none-elf,
     /// x86_64-unknown-none-elf, i686-unknown-none-code16) is bare metal: no
     /// C runtime startup object and no C library exist for it, so its link
@@ -648,11 +659,13 @@ extend CompilerInstance {
             return
         }
 
-        var t  = self._effective_triple()
-        var tt = llvm::Triple(llvm::Triple::normalize(kairo::sref(t)))
-        if !(tt.isX86() && tt.getOS() == llvm::Triple::UnknownOS && tt.isOSBinFormatELF()) {
+        if !self._bare_x86() {
             return
         }
+
+        var tt = llvm::Triple(
+            llvm::Triple::normalize(kairo::sref(self._effective_triple())),
+        )
 
         self.invocation()->linker.no_crt          = true
         self.invocation()->linker.no_default_libs = true
@@ -667,6 +680,16 @@ extend CompilerInstance {
         // has done at boot. i686 has none.
         if tt.getArch() == llvm::Triple::x86 && tg->mcpu.is_empty() && tg->march.is_empty() {
             tg->mcpu = "i686"
+            // The prelude's f16 and bf16 need SSE2 (clang has neither type
+            // without it). A build with the prelude links the os layer's
+            // start code, which turns SSE on before any compiled code runs
+            // (Lib/os/include/legacy_start.cc); the user's --mfeatures come
+            // after, so a -sse2 there still wins.
+            var *inv = self.invocation()
+            if !inv->lang.freestanding && !inv->linker.freestanding {
+                tg->mfeatures = if (tg->mfeatures.is_empty()) => ("+sse,+sse2")
+                                else => "+sse,+sse2," + tg->mfeatures
+            }
         }
     }
 
@@ -841,6 +864,12 @@ extend CompilerInstance {
         if !nolibc.is_empty() {
             bcfg.late_cc1.push("-isystem")
             bcfg.late_cc1.push(nolibc)
+        }
+
+        // System is StaticHeap where the os layer's runtime is linked
+        // (Lib/builtin/alloc_raw.k).
+        if self._os_runtime() {
+            bcfg.late_cc1.push("-D" + LowerTargets::system_static_heap_macro())
         }
 
         // The env search paths, where clang's driver puts them (Kairo's line
@@ -1291,6 +1320,14 @@ extend CompilerInstance {
         }
 
         if !inv->linker.macos_sdk.is_empty() {
+            return true
+        }
+
+        // x86 with no OS: the os layer stands in for the C library, so no
+        // sysroot is wanted
+        if inv->target.sysroot.is_empty()
+            && self._bare_x86()
+            && !self._os_include_dir().is_empty() {
             return true
         }
 

@@ -1558,15 +1558,12 @@ pub class CompilerInstance {
         var n1 = if (basic) => (self._basic->count()) else => self._pretty->count()
         var text = if (basic) => (self._basic->render_range(self.incr.diag0, n1))
                    else => self._pretty->render_range(self.incr.diag0, n1)
-        var warns          = self._diag->warn_count() - self.incr.warns0
-        var objs: [string]
-        var pth            = false
-        var done           = true
+        var warns = self._diag->warn_count() - self.incr.warns0
+        // in link order: a replay links these as one TU's, library_objects 0
+        var objs = result->link_objects()
+        var pth  = false
+        var done = true
         for *tr in result->tu_results {
-            for *o in tr->objects {
-                objs.push(o->copy())
-            }
-
             if tr->ffi_pthread {
                 pth = true
             }

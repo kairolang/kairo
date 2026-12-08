@@ -12715,6 +12715,7 @@ eval WIN_CERT_TYPE_PKCS_SIGNED_DATA: i32
 eval WriteTrap: c::EFI_MM_IO_TRAP_DISPATCH_TYPE
 eval X86_PROCESSOR_BLOCK_IDENTIFIER_USE_CONDITION_DATA: i32
 eval YES: i32
+fn exit_boot_services() -> c::EFI_STATUS
 fn image_handle() -> c::EFI_HANDLE
 fn system_table() -> unsafe *c::EFI_SYSTEM_TABLE
 type ACPI_ADR_DEVICE_PATH

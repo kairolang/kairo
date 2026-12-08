@@ -371,17 +371,27 @@ extend IndexWalker {
         self.globals_.push(d)
     }
 
-    /// The declaration an import binds under `bound`, recorded as a use at
+    /// The declaration import `im` binds under `bound`, recorded as a use at
     /// `shown` (and at the alias, when the two differ). False when the
-    /// overlay binds nothing there, or a module.
-    fn import_name_(self, bound: Token, shown: Token) -> bool {
-        if (self.sc == &null) || (self.sc->tu == &null) || (unwrap!(self.sc->tu)->import_overlay == &null) {
+    /// overlay binds nothing there, or a module. An import written in a
+    /// block binds in that block's overlay, not the file's.
+    fn import_name_(self, im: *Declarations::ImportDecl, bound: Token, shown: Token) -> bool {
+        if (self.sc == &null) || (self.sc->tu == &null) {
             return false
         }
 
-        var *cell? = unwrap!(unwrap!(self.sc->tu)->import_overlay)->lookup_ident(
-            self.ast_()->get_ident_imm(bound),
-        )
+        var *tu  = unwrap!(self.sc->tu)
+        var imm  = self.ast_()->get_ident_imm(bound)
+        var *ov? = tu->import_overlay
+        if im->block_scoped {
+            ov = tu->block_overlay_at(imm, im->range.start.raw())
+        }
+
+        if ov == &null {
+            return false
+        }
+
+        var *cell? = unwrap!(ov)->lookup_ident(imm)
 
         if (cell == &null) || (cell->size() == 0) {
             return false
@@ -438,6 +448,7 @@ extend IndexWalker {
                 && (!im->is_wildcard)
                 && (!im->last_seg_is_macro)
                 && self.import_name_(
+                    im,
                     if (im->has_alias) => (im->alias) else => t,
                     t,
                 ) {
@@ -473,6 +484,7 @@ extend IndexWalker {
             }
 
             if !self.import_name_(
+                im,
                 if (it.has_alias) => (it.alias) else => last,
                 last,
             ) {
@@ -900,11 +912,11 @@ extend IndexWalker {
     /// `as_items`: each is a completion item (the marker's list); else a
     /// scope row of the file's block (Tables.k), the same names in the same
     /// order.
-    fn overlay_rows_(self, tu: *TranslationUnit, as_items: bool) {
+    fn overlay_rows_(self, ov: *ImportOverlay, as_items: bool) {
         // A std::vector because ImportOverlay::collect_rows fills one: the
         // compiler's signature, not a choice made here.
         var all: [ImportOverlay::Row]
-        unwrap!(tu->import_overlay)->collect_rows(&all)
+        ov->collect_rows(&all)
         for var i: usize = 0; i < all.size(); ++i {
             var *e = all[i].entry
             if e == &null {

@@ -176,7 +176,6 @@ import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
-import Sema::Check::Attribute::AttributeCheck
 import Sema::Check::CallConv::call_conv_of_attr
 import Sema::Check::ClassLifecycle::{
     lifecycle_of,
@@ -194,6 +193,7 @@ import Sema::Expand::AllocAttrTable::{
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
+import Support::Spelling::edit_distance
 
 /// The first generic parameter `local` names that belongs to a declaration
 /// AROUND it, not to `local` or to anything declared in it. Types (a
@@ -1167,8 +1167,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
 
             // An abbreviation (`sz`, `algn`) is its keyword with letters
             // left out, which an edit distance counts as far away.
-            var d = if (self._is_subsequence(kw, w)) => (0 as usize)
-                    else => AttributeCheck::edit_distance(kw, w)
+            var d = if (self._is_subsequence(kw, w)) => (0 as usize) else => edit_distance(kw, w)
 
             if best.size() == 0 || d < best_d {
                 best   = w.copy()

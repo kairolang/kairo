@@ -254,7 +254,8 @@ pub class Path {
     }
 
     /// `p` with every symlink resolved, or `p` unchanged when it cannot
-    ///        be (it does not exist). One syscall.
+    ///        be (it does not exist). On Linux one lstat once `p`'s
+    ///        directory is known (_real_by_dir), else realpath(3).
     ///
     /// For IDENTITY comparisons only: "are these two spellings one
     /// directory?", never for a path that is printed or stored:
@@ -265,15 +266,98 @@ pub class Path {
             return p
         }
 
+        // Linux's realpath only resolves links and dots, so a path whose
+        // last part is no link is its directory's real path plus that part;
+        // macOS and Windows also fix the last part's case, so they ask the OS
+        var ok = false
+        eval if defined!(__linux__) {
+            return Path::_real_by_dir(p, &ok)
+        } else {
+            return Path::_real_path_os(p, &ok)
+        }
+    }
+
+    /// real_path_of on Linux: the real path of `p`'s directory, from
+    /// _real_dirs, plus its last part. One lstat of `p` per call, so a
+    /// file made, deleted or turned into a link since is seen as realpath
+    /// sees it: missing gives `p` back, a link is resolved whole. A
+    /// directory not cached yet is found the same way, one lstat per level.
+    /// `ok`: `p` exists (realpath answered).
+    priv static fn _real_by_dir(const p: string, @inout ok: bool) -> string {
+        ok = false
+        var dir  = Path::parent_of(p)
+        var leaf = Path::filename_of(p)
+        // relative (the cwd may move), `.`/`..`, a trailing `/`, the root
+        if !Path::is_absolute_str(dir)
+            || leaf.is_empty()
+            || leaf == "."
+            || leaf == ".."
+            || dir.size() >= p.size() {
+            return Path::_real_path_os(p, &ok)
+        }
+
+        var *c   = Path::_real_dirs()
+        var rdir = ""
+        var hit  = false
+        {
+            var rlock = kairo::std::SharedLock(c->mu)
+            var *got? = c->dirs.get(dir)
+            if got != null {
+                rdir = (*got).copy()
+                hit  = true
+            }
+        }
+
+        if !hit {
+            var dir_ok = false
+            rdir = Path::_real_by_dir(dir, &dir_ok)
+            if !dir_ok {
+                return p.copy() // no directory, so no `p`: realpath's failure answer
+            }
+
+            var wlock = kairo::std::UniqueLock(c->mu)
+            c->dirs[dir] = rdir.copy()
+        }
+
+        var t = llvm::sys::fs::get_file_type(llvm::Twine(kairo::sref(p)), false)
+        if t == FileType::file_not_found {
+            return p.copy()
+        }
+
+        if t == FileType::symlink_file || t == FileType::status_error {
+            return Path::_real_path_os(p, &ok)
+        }
+
+        ok = true
+        if rdir.ends_with("/") {
+            return rdir + leaf
+        }
+
+        return rdir + "/" + leaf
+    }
+
+    /// Directory spelling -> its real path, for _real_by_dir; shared by
+    /// every thread. Stale only if a directory above one is swapped for a
+    /// link, or a link above it retargeted, while the process runs.
+    priv static fn _real_dirs() -> *RealDirs {
+        static c: RealDirs
+        return &c
+    }
+
+    /// realpath(3): one readlink per part of `p`. `p` itself when it
+    /// fails, with `ok` false.
+    priv static fn _real_path_os(const p: string, @inout ok: bool) -> string {
+        ok = false
         var buf: llvm::SmallString<256>
         if llvm::sys::fs::real_path(llvm::Twine(kairo::sref(p)), &buf, false).value() != 0 {
-            return p
+            return p.copy()
         }
 
         var generic = llvm::sys::path::convert_to_slash(
             llvm::StringRef(buf.data(), buf.size()),
         )
 
+        ok = true
         return string::from_bytes_unchecked(
             unsafe ((generic.data() as unsafe *const u8) as *const u8),
             generic.size(),
@@ -609,4 +693,12 @@ pub class Path {
 
         return string_from_ref(acc.str())
     }
+}
+
+/// Path::_real_dirs's cache: what `mu` guards.
+class RealDirs {
+    pub var mu:   kairo::std::SharedMutex
+    pub var dirs: {string: string}
+
+    pub fn RealDirs(self) { }
 }

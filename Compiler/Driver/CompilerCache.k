@@ -26,6 +26,7 @@ ffi "c++" import "string"
 
 import API::EnvNames::cache_root
 import API::FS::LinkFS
+import API::Text::LinkText
 import Command::FlagTranslator::{
     ClangSpelling,
     FlagTranslator,
@@ -36,6 +37,7 @@ import Diagnostic::Registry::DiagID
 import Driver::CompilerInstance::CompilerInstance
 import Driver::CompilerLink
 import Driver::CompilerNative
+import Driver::CompilerSetup
 import Driver::FrontendAction::FrontendAction
 import Driver::ObjectCache::{
     CacheEntryStat,
@@ -140,12 +142,12 @@ extend CompilerInstance {
             out += CompilerInstance::_rt_stamp(*p)
         }
 
-        // A UEFI image's runtime is compiled from the os root's include dir
-        // too: its sources, and the headers standing in for a C library,
-        // which sit in their own folder (nolibc).
-        var uefi_inc = self._uefi_include_dir()
-        if !uefi_inc.is_empty() {
-            var dirs: [string] = [uefi_inc.copy(), self._nolibc_include_dir()]
+        // An os-layer target's runtime (UEFI, x86 with no OS) is compiled
+        // from the os root's include dir too: its sources, and the headers
+        // standing in for a C library, which sit in their own folder (nolibc).
+        var os_inc = self._os_include_dir()
+        if !os_inc.is_empty() {
+            var dirs: [string] = [os_inc.copy(), self._nolibc_include_dir()]
             for *dir in dirs {
                 var shims = LinkFS::list_dir(*dir)
                 shims.sort()
@@ -153,6 +155,27 @@ extend CompilerInstance {
                     out += CompilerInstance::_rt_stamp(
                         dir->copy() + "/" + *name,
                     )
+                }
+            }
+        }
+
+        // A bare x86 target's runtime takes compiler-rt's helpers too; the
+        // sources stamp their dir's headers with them.
+        if !os_inc.is_empty() && self._bare_x86() {
+            var crt = self._builtins_src_dir()
+            if !crt.is_empty() {
+                var names = LinkFS::list_dir(crt)
+                names.sort()
+                for *name in names {
+                    if LinkText::ends_with(name->copy(), ".h") {
+                        out += CompilerInstance::_rt_stamp(
+                            crt.copy() + "/" + *name,
+                        )
+                    }
+                }
+
+                for *name in ResourceLayout::bare_builtins_sources() {
+                    out += CompilerInstance::_rt_stamp(crt.copy() + "/" + *name)
                 }
             }
         }
@@ -440,6 +463,11 @@ extend CompilerInstance {
         // handlers, or the defaults.
         if self.invocation()->pp.handlers_set != 0 {
             key += f"\nhandlers-set={self.invocation()->pp.handlers_set as u32}"
+        }
+
+        // System is StaticHeap where the os layer's runtime is linked.
+        if self._os_runtime() {
+            key += "\nos-runtime"
         }
 
         // The runtime's heap object is built two ways (_start_runtime).

@@ -73,6 +73,7 @@ import Support::Ascii::{
     split,
     utf8_next,
 }
+import Support::Spelling::edit_distance
 import std::c_char
 import std::io
 
@@ -466,54 +467,6 @@ pub class Command {
 
 
 
-    /// classic two-row Levenshtein; only ever runs on a failed lookup, so the
-    /// O(n*m) over a CLI-sized table is free in practice
-    priv fn _edit_distance(self, const a: string, const b: string) -> usize {
-        var n = a.size()
-        var m = b.size()
-        if n == 0 {
-            return m
-        }
-
-        if m == 0 {
-            return n
-        }
-
-        var prev: [usize]
-        var cur:  [usize]
-        prev.resize(m + 1, 0 as usize)
-        cur.resize(m + 1, 0 as usize)
-
-        for var j: usize = 0; j <= m; ++j {
-            prev[j] = j
-        }
-
-        for var i: usize = 1; i <= n; ++i {
-            cur[0] = i
-            for var j: usize = 1; j <= m; ++j {
-                var cost: usize = (if a.data()[i - 1] == b.data()[j - 1] => (0) else => (1))
-                var best = prev[j] + 1        // deletion
-                var ins  = cur[j - 1] + 1     // insertion
-                var sub  = prev[j - 1] + cost // substitution
-                if ins < best {
-                    best = ins
-                }
-
-                if sub < best {
-                    best = sub
-                }
-
-                cur[j] = best
-            }
-
-            for var j: usize = 0; j <= m; ++j {
-                prev[j] = cur[j]
-            }
-        }
-
-        return prev[m]
-    }
-
     /// every spelling a user could legally type, as it would appear on the
     /// command line (prefix included)
     priv fn _spellings(self, @inout out_names: [string], @inout out_disp: [string]) {
@@ -599,7 +552,7 @@ pub class Command {
 
                 var wbest = self._no_match()
                 for var j: usize = 0; j < cw.size(); ++j {
-                    var d = self._edit_distance(nw[i], cw[j])
+                    var d = edit_distance(nw[i], cw[j])
                     if d < wbest {
                         wbest = d
                     }
@@ -627,7 +580,7 @@ pub class Command {
             limit = 2
         }
 
-        var d = self._edit_distance(name, cand)
+        var d = edit_distance(name, cand)
         if d <= limit && d < best {
             best = d
         }

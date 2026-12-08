@@ -29,6 +29,10 @@ pub class TUResult {
     pub var stage:       TUStage  ///< Last stage reached before halt or Done.
     pub var had_fatal:   bool     ///< True if this TU emitted a fatal diagnostic.
     pub var objects:     [string] ///< objects this TU's action emitted, in emission order
+    /// objects[0, library_objects) are the toolchain libraries' TUs', the
+    /// rest follow, each part in initialization order
+    /// (FrontendAction::_init_order, BatchResult::link_objects).
+    pub var library_objects: usize = 0
     /// The first top-level statement of the script this action lowered
     /// into `main` (SemaContext::script_at); invalid when it compiled no
     /// script. The batch reads it to reject two scripts in one link.

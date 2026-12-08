@@ -3,7 +3,8 @@
 // import. --os-dir names its directory, whatever that directory is called.
 //
 // - --os-dir: `import os::probe` resolves in the named tree.
-// - No prelude: a file that does not import it has no `os`.
+// - No prelude: a file that does not import it reaches `os` only by a full
+//   path (`os::probe::os_root_marker()`), which loads the module.
 // - The identity: a directory whose module.k pins another name is refused,
 //   and the message gives the name the root is registered under.
 // - --no-stdlib takes std out of the build and leaves os.
@@ -34,9 +35,8 @@ fn main() -> i32 {
 // RUN: %kairo_bin --error-format=basic %S/inputs/os_root/lib/std/beside.k --type-check-only 2>&1 \
 // RUN:   | %FileCheck %s --allow-empty --implicit-check-not=error --implicit-check-not=warning
 //
-// RUN: { %kairo_bin --error-format=basic %t/bare.k --type-check-only --os-dir=%S/inputs/os_root/lib/os 2>&1 || true; } \
-// RUN:   | %FileCheck %s --check-prefix=BARE
-// BARE: bare.k:2:12: error [R020E]: use of undeclared identifier 'os'
+// RUN: %kairo_bin --error-format=basic %t/bare.k --type-check-only --os-dir=%S/inputs/os_root/lib/os 2>&1 \
+// RUN:   | %FileCheck %s --allow-empty --implicit-check-not=error --implicit-check-not=warning
 //
 // RUN: { %kairo_bin --error-format=basic %s --type-check-only --os-dir=%S/inputs/os_root/wrong 2>&1 || true; } \
 // RUN:   | %FileCheck %s --check-prefix=WRONG
@@ -44,4 +44,4 @@ fn main() -> i32 {
 //
 // RUN: { %kairo_bin --error-format=basic %s --type-check-only 2>&1 || true; } \
 // RUN:   | %FileCheck %s --check-prefix=NOFLAG --implicit-check-not=warning
-// NOFLAG: os_root.k:18:12: error [R015E]: 'probe' is not declared in module 'os'
+// NOFLAG: os_root.k:19:12: error [R015E]: 'probe' is not declared in module 'os'

@@ -22,6 +22,10 @@
 ///                                 operator, a type segment), with a note at
 ///                                 the attribute. A use inside the deprecated
 ///                                 declaration itself is not reported.
+///                                 `@unavailable`: the same walk, an error
+///                                 (SC396E) in place of the warning; no use
+///                                 inside any `@unavailable` declaration is
+///                                 reported (a family is marked together).
 ///                                 The same walk reports a use of an `eval`
 ///                                 function or member template no file defines
 ///                                 (_undefined_use).
@@ -44,6 +48,11 @@
 ///       - `@deprecated` / `@deprecated("msg")`, `@no_warn(CODE, ...)`: any
 ///         declaration. A `@no_warn` code must name a warning: an unknown
 ///         code, or one of an error, is an error.
+///       - `@unavailable("reason")`: a function (a method, an extension
+///         member, a generic one) or an `eval` constant; exactly one string
+///         literal. Not on a virtual method or an override (run_uses): a
+///         call through the base reaches it unseen. A member that would
+///         witness an interface requirement meets none (Conformance).
 ///       - `@set_scoped_allocator(A)`: a function, a block, a class or
 ///         struct, or an `extend` (to be told it cannot); the rules are
 ///         ScopedAllocatorCheck's. Anywhere else, misplaced.
@@ -89,7 +98,10 @@
 ffi "c++" import "vector"
 
 import AST::AttrFacts::AttrFacts
-import AST::Context::DeclContext::DeclContext
+import AST::Context::DeclContext::{
+    DeclContext,
+    DeclContextKind,
+}
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts::{
     decl_extension_of,
@@ -130,12 +142,14 @@ import AST::Node::Casting::{
     isa_and_present,
 }
 import AST::Node::Declarations::{
+    AbiKind,
     ClassDecl,
     EnumDecl,
     FieldDecl,
     FunctionDecl,
     InterfaceDecl,
     ProcedureMacroDecl,
+    StorageClass,
     StructDecl,
     TransferKind,
     UnionDecl,
@@ -188,11 +202,75 @@ import Sema::Expand::ScopedAllocator::ScopedAllocatorExpand
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
+import Support::Spelling::{
+    edit_distance,
+    suggest_cap,
+}
 
-/// A `@deprecated` annotation and the declaration that carries it.
-struct Deprecation {
+/// A `@deprecated` / `@unavailable` annotation and the declaration that
+/// carries it.
+struct Marking {
     pub var entry:   *AnnotationEntry? = null
     pub var carrier: *Decl?            = null
+}
+
+/// The imm table of the file `d` is written in, for a decl no scope
+/// reaches (a local: AttrFacts::find).
+fn attr_local_table(sc: *SemaContext, d: *Decl) -> *ImmediateTable? {
+    var *tcm = sc->ctx->tcm
+    if tcm == &null {
+        return sc->imm_table()
+    }
+
+    return tcm->get_imm_table_for_fid(sc->ctx->sm->get_fid(d->range))
+}
+
+/// `d`'s attribute `nm`, read from whichever link carries it: the decl,
+/// its representative, its pattern (an instance), a function's canonical
+/// declaration. `entry` is null when none does.
+fn attr_marking(sc: *SemaContext, d: *Decl?, const nm: string) -> Marking {
+    if d == &null {
+        return Marking{}
+    }
+
+    var *e? = AttrFacts::find(d, nm, attr_local_table(sc, unwrap!(d)))
+    if e != &null {
+        return Marking { entry: e, carrier: d }
+    }
+
+    var *r? = NameLookup::representative(d)
+    if r != &null && r != d {
+        e = AttrFacts::find(r, nm)
+        if e != &null {
+            return Marking { entry: e, carrier: r }
+        }
+    }
+
+    var *p? = decl_pattern(d)
+    if p != &null && p != d {
+        e = AttrFacts::find(p, nm)
+        if e != &null {
+            return Marking { entry: e, carrier: p }
+        }
+    }
+
+    var *f? = dyn_cast<FunctionDecl>(d)
+    if f != &null {
+        var unsafe *c = f->canonical_decl()
+        if c != &null && (c as usize) != (f as usize) {
+            e = AttrFacts::find(unsafe (c as *FunctionDecl?), nm)
+            if e != &null {
+                return Marking { entry: e, carrier: unsafe (c as *FunctionDecl) }
+            }
+        }
+    }
+
+    return Marking{}
+}
+
+/// `d` carries `@unavailable` on any of its links (attr_marking).
+pub fn decl_is_unavailable(sc: *SemaContext, d: *Decl?) -> bool {
+    return attr_marking(sc, d, LangAttrs::unavailable()).entry != &null
 }
 
 pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
@@ -220,6 +298,9 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// The first valid handler of each kind in the TU, and its kind.
     priv var _hnd_fns:   [*FunctionDecl]
     priv var _hnd_kinds: [HandlerKind]
+    /// run_uses: every `@unavailable` declaration met so far. The walk is
+    /// pre-order, so one encloses a use before the use is reached.
+    priv var _unavail_at: [SourceRange]
 
     fn AttributeCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -283,71 +364,18 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 break
             }
 
-            var d = AttributeCheck::edit_distance(nm, k)
+            var d = edit_distance(nm, k)
             if best.size() == 0 || d < best_d {
                 best   = k.copy()
                 best_d = d
             }
         }
 
-        var lim = nm.size() / 3
-        if lim < 1 {
-            lim = 1
-        }
-
-        if best.size() == 0 || best_d > lim {
+        if best.size() == 0 || best_d > suggest_cap(nm.size()) {
             return ""
         }
 
         return best
-    }
-
-    /// Two-row Levenshtein (Command::_edit_distance); runs only on a name
-    /// that is already an error. FeatureGateCheck reads it for an
-    /// allocation attribute's keyword.
-    pub static fn edit_distance(const a: string, const b: string) -> usize {
-        var n = a.size()
-        var m = b.size()
-        if n == 0 {
-            return m
-        }
-
-        if m == 0 {
-            return n
-        }
-
-        var prev: [usize]
-        var cur:  [usize]
-        prev.resize(m + 1, 0 as usize)
-        cur.resize(m + 1, 0 as usize)
-        for var j: usize = 0; j <= m; ++j {
-            prev[j] = j
-        }
-
-        for var i: usize = 1; i <= n; ++i {
-            cur[0] = i
-            for var j: usize = 1; j <= m; ++j {
-                var cost: usize = if (a.data()[i - 1] == b.data()[j - 1]) => (0) else => (1)
-                var best = prev[j] + 1
-                var ins  = cur[j - 1] + 1
-                var sub  = prev[j - 1] + cost
-                if ins < best {
-                    best = ins
-                }
-
-                if sub < best {
-                    best = sub
-                }
-
-                cur[j] = best
-            }
-
-            for var j: usize = 0; j <= m; ++j {
-                prev[j] = cur[j]
-            }
-        }
-
-        return prev[m]
     }
 
     /// A user attribute macro the attribute names: the decl N bound it to
@@ -663,12 +691,18 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
     }
 
-    priv fn _check_deprecated(self, e: *AnnotationEntry) {
-        if e->args.size() == 0 {
+    /// `@deprecated`'s optional message, `@unavailable`'s required reason
+    /// (`required`): one plain string literal.
+    priv fn _check_message(self, e: *AnnotationEntry, const nm: string, required: bool) {
+        if e->args.size() == 0 && !required {
             return
         }
 
-        var *a = self._arg(e, 0)
+        var a: *Expr? = null
+        if e->args.size() > 0 {
+            a = self._arg(e, 0)
+        }
+
         var ok = e->args.size() == 1
             && a != &null
             && isa<StringLiteralExpr>(a)
@@ -678,13 +712,56 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
-        var at = if (a != &null) => (a->range) else => e->range
-        self._bad_arg(
+        var at  = if (a != &null) => (unwrap!(a)->range) else => e->range
+        var why = " takes no argument or one string literal, the message"
+        if required {
+            why = " takes one string literal, the reason"
+        }
+
+        self._bad_arg(e, at, LangAttrs::quoted(nm) + why)
+    }
+
+    /// `@unavailable("reason")`: a function or an `eval` constant. The
+    /// virtual-method rule needs CallConvCheck's overrides, so it is
+    /// run_uses' (_check_unavailable_virtual).
+    priv fn _check_unavailable(self, d: *Decl, e: *AnnotationEntry) {
+        var nm   = LangAttrs::unavailable()
+        var *v?  = dyn_cast<VariableDecl>(d)
+        var *fd? = dyn_cast<FieldDecl>(d)
+        var ok = isa<FunctionDecl>(d) || v != &null && v->is_eval() || fd != &null && fd->is_eval()
+        if !ok {
+            self._misplaced(
+                e,
+                nm,
+                "applies only to a function or an 'eval' constant",
+                d->range,
+                "declaration",
+            )
+
+            return
+        }
+
+        self._check_message(e, nm, true)
+    }
+
+    /// An `@unavailable` virtual method or override: a call through the
+    /// base binds the base's declaration, so no use of this one is seen.
+    priv fn _check_unavailable_virtual(self, d: *Decl, e: *AnnotationEntry) {
+        var *f? = dyn_cast<FunctionDecl>(d)
+        if f == &null {
+            return
+        }
+
+        if f->abi != AbiKind::Virtual && f->abi != AbiKind::Override && !f->overrides_virtual {
+            return
+        }
+
+        self._misplaced(
             e,
-            at,
-            LangAttrs::quoted(
-                LangAttrs::deprecated(),
-            ) + " takes no argument or one string literal, the message",
+            LangAttrs::unavailable(),
+            "does not apply to a virtual method or an override: a call through the base reaches it unseen",
+            d->range,
+            "method",
         )
     }
 
@@ -788,6 +865,78 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             LangAttrs::quoted(LangAttrs::export_fn()) + " is written here",
         )
 
+        b.emit()
+    }
+
+    /// `@init_priority(N)`: on a variable at file or module scope (a local
+    /// static is built on first use, a thread one per thread), N one
+    /// integer literal in the range of the TU's tier
+    /// (AttrFacts::init_priority_min / max): a program's above every
+    /// library's, so every library global initializes first.
+    priv fn _check_init_priority(self, d: *Decl, e: *AnnotationEntry) {
+        var nm  = LangAttrs::init_priority()
+        var *v? = dyn_cast<VariableDecl>(d)
+        var top = false
+        if v != &null && !v->is_thread && v->storage != StorageClass::Eval {
+            var *dc? = v->semantic_dc
+            top = dc != &null
+                && (dc->dc_kind == DeclContextKind::TranslationUnit
+                    || dc->dc_kind == DeclContextKind::Module)
+        }
+
+        if !top {
+            self._misplaced(
+                e,
+                nm,
+                "applies only to a variable at file or module scope that is not 'thread' or 'eval'",
+                d->range,
+                "declaration",
+            )
+
+            return
+        }
+
+        var at = e->range
+        if e->args.size() == 1 {
+            var *a = self._arg(e, 0)
+            if a != &null {
+                at = a->range
+            }
+        }
+
+        var n = AttrFacts::init_priority_value(e)
+        if n == u64::MAX {
+            self._bad_arg(
+                e,
+                at,
+                f"{LangAttrs::quoted(nm)} takes one integer literal, the priority: '{LangAttrs::at(nm)}(1000)'",
+            )
+
+            return
+        }
+
+        var lib = self.sc->in_library()
+        var lo  = AttrFacts::init_priority_min(lib)
+        var hi  = AttrFacts::init_priority_max(lib)
+        if n >= lo && n <= hi {
+            return
+        }
+
+        var tier  = AttrFacts::library_init_priority()
+        var whose = if (lib) => ("a library's") else => "a program's"
+        var why = if (lib) => (f"{tier} is the libraries' default and the program's globals come after it")
+                  else => f"{tier} and below order the libraries' globals, which initialize first"
+        var text = if (n == u64::MAX - 1) => ("the priority") else => f"{n}"
+        var b = self.sc->diag->report(
+            DiagID::SC395E,
+            at.start,
+            f"init priority {text} is out of range: {whose} is from {lo} to {hi}; {why}",
+        )
+
+        b.first(at, f"not from {lo} to {hi}")
+        b.note(d->range.start, "the global it orders")
+        var near = if (n < lo) => (lo) else => hi
+        b.fix(at, f"{near}", f"use {near}")
         b.emit()
     }
 
@@ -1552,7 +1701,12 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
 
         if nm == LangAttrs::deprecated() {
-            self._check_deprecated(e)
+            self._check_message(e, nm, false)
+            return
+        }
+
+        if nm == LangAttrs::unavailable() {
+            self._check_unavailable(d, e)
             return
         }
 
@@ -1569,6 +1723,11 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         var hk = LangAttrs::handler_kind(nm)
         if hk != HandlerKind::COUNT {
             self._check_handler(d, e, hk)
+            return
+        }
+
+        if nm == LangAttrs::init_priority() {
+            self._check_init_priority(d, e)
             return
         }
 
@@ -1642,7 +1801,22 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// # the walk
 
     fn visit_decl(self, n: *Decl) -> bool {
-        if n == &null || self._mode == 2 {
+        if n == &null {
+            return true
+        }
+
+        if self._mode == 2 {
+            var *ue? = AttrFacts::find(
+                n,
+                LangAttrs::unavailable(),
+                attr_local_table(self.sc, n),
+            )
+
+            if ue != &null {
+                self._unavail_at.push(n->range)
+                self._check_unavailable_virtual(n, unwrap!(ue))
+            }
+
             return true
         }
 
@@ -1758,62 +1932,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         return true
     }
 
-    /// # @deprecated uses
-
-    /// The imm table of the file `d` is written in, for a decl no scope
-    /// reaches (a local: AttrFacts::find).
-    priv fn _local_table(self, d: *Decl) -> *ImmediateTable? {
-        var *tcm = self.sc->ctx->tcm
-        if tcm == &null {
-            return self.sc->imm_table()
-        }
-
-        return tcm->get_imm_table_for_fid(self.sc->ctx->sm->get_fid(d->range))
-    }
-
-    /// `d`'s `@deprecated`, read from whichever link carries it: the decl,
-    /// its representative, its pattern (an instance), a function's
-    /// canonical declaration. `entry` is null when none does.
-    priv fn _deprecation(self, d: *Decl?) -> Deprecation {
-        if d == &null {
-            return Deprecation{}
-        }
-
-        var nm  = LangAttrs::deprecated()
-        var *e? = AttrFacts::find(d, nm, self._local_table(d))
-        if e != &null {
-            return Deprecation { entry: e, carrier: d }
-        }
-
-        var *r? = NameLookup::representative(d)
-        if r != &null && r != d {
-            e = AttrFacts::find(r, nm)
-            if e != &null {
-                return Deprecation { entry: e, carrier: r }
-            }
-        }
-
-        var *p? = decl_pattern(d)
-        if p != &null && p != d {
-            e = AttrFacts::find(p, nm)
-            if e != &null {
-                return Deprecation { entry: e, carrier: p }
-            }
-        }
-
-        var *f? = dyn_cast<FunctionDecl>(d)
-        if f != &null {
-            var unsafe *c = f->canonical_decl()
-            if c != &null && (c as usize) != (f as usize) {
-                e = AttrFacts::find(unsafe (c as *FunctionDecl?), nm)
-                if e != &null {
-                    return Deprecation { entry: e, carrier: unsafe (c as *FunctionDecl) }
-                }
-            }
-        }
-
-        return Deprecation{}
-    }
+    /// # @deprecated and @unavailable uses
 
     /// `name_at`: the member's name when the use is a chain step (the
     /// undefined-function error goes there); `at` otherwise.
@@ -1822,16 +1941,40 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
-        self._undefined_use(d, if (name_at.is_valid()) => (name_at) else => at)
-        var dep = self._deprecation(d)
-        var *e? = dep.entry
+        // Inside an `@unavailable` declaration nothing is compiled, so
+        // nothing there is a use.
+        for var i: usize = 0; i < self._unavail_at.size(); ++i {
+            if self._unavail_at[i].contains(at.start) {
+                return
+            }
+        }
+
+        var un = attr_marking(self.sc, d, LangAttrs::unavailable())
+        if un.entry != &null {
+            self._report_marked(un, at, DiagID::SC396E, "unavailable")
+            return
+        }
+
+        self._undefined_use(unwrap!(d), if (name_at.is_valid()) => (name_at) else => at)
+        self._report_marked(
+            attr_marking(self.sc, d, LangAttrs::deprecated()),
+            at,
+            DiagID::SC146W,
+            "deprecated",
+        )
+    }
+
+    /// A use at `at` of the declaration `m` marks: `id` ("'f' is `word`:
+    /// message"), with a note at the attribute. Once per location.
+    priv fn _report_marked(self, m: Marking, at: SourceRange, id: DiagID, const word: string) {
+        var *e? = m.entry
         if e == &null {
             return
         }
 
-        var *carrier? = dep.carrier
-        // Inside the deprecated declaration itself (recursion, its own
-        // members): not a use by anyone the warning is for.
+        var *carrier? = m.carrier
+        // Inside the marked declaration itself (recursion, its own
+        // members): not a use by anyone the diagnostic is for.
         if unwrap!(carrier)->range.contains(at.start) {
             return
         }
@@ -1844,7 +1987,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
         self._seen.push(at.start)
         var name = self._tu.decl_name(carrier)
-        var msg  = "'" + name + "' is deprecated"
+        var msg  = "'" + name + "' is " + word
         if e->args.size() == 1 {
             var *a = self._arg(e, 0)
             if a != &null && isa<StringLiteralExpr>(a) && !cast<StringLiteralExpr>(a)->is_format() {
@@ -1852,9 +1995,9 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             }
         }
 
-        var b = self.sc->diag->report(DiagID::SC146W, at.start, msg.copy())
+        var b = self.sc->diag->report(id, at.start, msg.copy())
         b.first(at)
-        b.note(e->range.start, "'" + name + "' was marked deprecated here")
+        b.note(e->range.start, "'" + name + "' was marked " + word + " here")
         b.emit()
     }
 

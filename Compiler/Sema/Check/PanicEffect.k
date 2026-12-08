@@ -166,7 +166,6 @@ import Sema::Check::EffectPropagation::{
     canonical_set,
     effects_of,
     panic_dep,
-    panic_dep_args,
     panic_generator,
     panic_home,
     panic_in_duck,
@@ -315,18 +314,17 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             return
         }
 
+        // Only the entries no TU has claimed yet: a dependent one is never
+        // handed out (it is checked at no instance).
         var all: [*InstanceEntry]
-        self.sc->instances->collect(&all)
+        self.sc->instances->pending(InstanceLatch::PanicChecked, &all)
         for var i: usize = 0; i < all.size(); ++i {
             var *e = all[i]
             if e == &null || e->depth == 0 || e->primary == &null {
                 continue
             }
 
-            // Claimed after the dependence test: a dependent entry is never
-            // checked, and must stay unclaimed for no one.
-            if panic_dep_args(e->args)
-                || !self.sc->instances->claim(e, InstanceLatch::PanicChecked) {
+            if !self.sc->instances->claim(e, InstanceLatch::PanicChecked) {
                 continue
             }
 

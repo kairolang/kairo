@@ -1,7 +1,8 @@
 /* --- The Kairo Project ----------------------- Lib/os/include/wasi.hh --- *
  *
  *   The C++ side of os::wasi: WASI preview 1's imports, from wasi-libc's
- *   <wasi/api.h>, under their plain names in namespace os. Each is a thin
+ *   <wasi/api.h>, under their plain names in namespace os, and the headers of
+ *   the POSIX calls wasi-libc has over the preopened directories. Each is a thin
  *   forwarder, so the Kairo side never names a `__wasi_` symbol. Every call
  *   returns the WASI errno (0 on success); results come back through the
  *   pointer arguments.
@@ -19,8 +20,15 @@
 #define __wasip1__ 1
 #endif
 
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
 #include <wasi/api.h>
 
 #include "wasi_values.hh"
@@ -32,6 +40,13 @@ using wasi_ciovec = __wasi_ciovec_t;
 using wasi_subscription = __wasi_subscription_t;
 using wasi_event = __wasi_event_t;
 using wasi_errno = __wasi_errno_t;
+
+/* Types Kairo names through os for wasi-libc's POSIX calls: an alias is always in view of this header. */
+using DIR_alias = ::DIR;
+using dirent_s = struct ::dirent;
+using mode_t_alias = ::mode_t;
+using stat_t = struct ::stat;
+using timespec_s = struct ::timespec;
 
 inline wasi_errno wasi_fd_read(int fd, const wasi_iovec *iovs, size_t n, __wasi_size_t *nread) {
     return __wasi_fd_read(fd, iovs, n, nread);
@@ -66,6 +81,10 @@ inline wasi_errno wasi_environ_get(uint8_t **environ_, uint8_t *environ_buf) {
 inline wasi_errno wasi_environ_sizes_get(__wasi_size_t *count, __wasi_size_t *buf_size) {
     return __wasi_environ_sizes_get(count, buf_size);
 }
+
+/* errno of the calling thread. wasi-libc's values are the WASI errno codes. */
+inline int err() { return errno; }
+inline void set_err(int e) { errno = e; }
 
 } // namespace os
 

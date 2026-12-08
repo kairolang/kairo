@@ -673,6 +673,20 @@ class Gen:
         self.seen_codes = set()
         targets = self.tiers.targets(fn.module)
         bodies = {}
+        absent, reasons = {}, {}       # target -> its `unavailable` line, and the reason it gives
+        for t in list(targets):
+            line = self.pick(fn.lines, t, src.path)
+            if line is not None and any(c.kind == "unavailable" for c in line.candidates):
+                if len(line.candidates) != 1:
+                    raise GenError(src.path, line.line, "'unavailable' stands alone on its line")
+                absent[t], reasons[t] = line.line, line.candidates[0].expr
+                self.info.setdefault((fn.module, fn.name), {})[t] = {"line": line.line, "cands": [
+                    {"call": "unavailable", "kind": "unavailable", "cost": 0, "probe": False}]}
+                targets.remove(t)
+        if not targets:
+            raise GenError(src.path, fn.sig_start, f"'{fn.name}' is unavailable on every target")
+        if absent and (fn.once or fn.pair):
+            raise GenError(src.path, fn.sig_start, "'unavailable' does not combine with 'once' or 'pair'")
         for t in targets:
             line = self.pick(fn.lines, t, src.path)
             if line is None:
@@ -693,7 +707,7 @@ class Gen:
                 if n not in ("any", "would_block") and (o.line, n) not in self.seen_codes:
                     raise GenError(src.path, o.line, f"'{n}' is defined on none of this line's targets")
         for ln in fn.lines:
-            if not any(bodies[t][2] == ln.line for t in targets):
+            if ln.line not in absent.values() and not any(bodies[t][2] == ln.line for t in targets):
                 raise GenError(src.path, ln.line, "this line is used by no target: a more specific line covers each one")
         groups = []     # ([targets], hot, cold, source line), a target with the guard `else` alone
         for t in targets:
@@ -749,6 +763,13 @@ class Gen:
                 if not every and self.tiers.backends[g[0][0]][1] != "else":
                     lines = [f"eval if {self.tiers.guard(g[0])} {{"] + ind(lines) + ["}"]
                 out += [("", 0)] + [(ln, g[3]) for ln in lines]
+        if absent:
+            # the function where the target has it; elsewhere an @unavailable signature that says why
+            why = "; ".join(dict.fromkeys(reasons.values()))
+            out = [(f"eval if !({self.tiers.guard(list(absent))}) {{", fn.sig_start)] \
+                + [(("    " + ln) if ln else ln, n) for ln, n in out] \
+                + [("} else {", fn.sig_start), (f'    @unavailable("{why}")', fn.sig_start),
+                   (f"    {fn.signature()}", fn.sig_start), ("}", fn.sig_start)]
         if fn.pair:
             out += [("", 0)] + [(ln, fn.sig_start) for ln in self.emit_pair(src, fn)]
         return out
@@ -831,14 +852,19 @@ class Gen:
         """An `eval if` chain with body(t, directive) in each branch."""
         branches, last = [], None
         for guard, ts, d in self.by_target(ds, src.module, src.path):
-            lines = body(ts[0], d)
-            for t in ts[1:]:
-                if body(t, d) != lines:
-                    raise GenError(src.path, d.line, f"this line means different things on {ts[0]} and {t}: give each its own line")
             if guard == "else":
-                last = lines
-            else:
-                branches.append((guard, lines))
+                last = body(ts[0], d)
+                continue
+            # one directive can name targets whose bodies differ in the families they qualify a constant with
+            parts = []
+            for t in ts:
+                lines = body(t, d)
+                part = next((p for p in parts if p[0] == lines), None)
+                if part:
+                    part[1].append(t)
+                else:
+                    parts.append((lines, [t]))
+            branches += [(self.tiers.guard(tt), lines) for lines, tt in parts]
         return chain(branches, last)
 
     def emit_types(self, src):

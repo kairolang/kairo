@@ -141,7 +141,10 @@ import AST::ASTSupport::{
 }
 import AST::AttrFacts::AttrFacts
 import AST::Context::DeclContext::DeclContext
-import AST::Context::InstantiationRegistry::InstanceEntry
+import AST::Context::InstantiationRegistry::{
+    InstanceEntry,
+    InstanceLatch,
+}
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
     adt_expansion_at,
@@ -2662,6 +2665,13 @@ pub class EnumLayoutQuery {
     /// InterfaceEmitter pins with static_asserts. Run once, after the last
     /// lowering: an instance minted late (a `T?` NullableTypeLowering gives
     /// its record) is in the registry by then.
+    ///
+    /// Once per entry for the build (InstanceLatch::LayoutSwept): an entry
+    /// is claimed when every fact it can get is written, and never laid out
+    /// again; one still missing a fact (no layout yet, an opaque shape, a
+    /// size or id this TU cannot know) is asked again by the next sweep.
+    /// The entries whose panic set was formed in this TU are swept here
+    /// whatever their latch: the register-cliff remark is this TU's.
     pub fn sweep(self) {
         if self.sc->instances == &null {
             return
@@ -2680,17 +2690,37 @@ pub class EnumLayoutQuery {
             cap = cap | 0xFFFFFFFF
         }
 
+        var *reg                  = self.sc->instances
         var all: [*InstanceEntry]
-        self.sc->instances->collect_upto(cap, &all)
+        reg->pending(
+            InstanceLatch::LayoutSwept,
+            &all,
+            cap,
+            &null,
+            self.sc->ctx->fid,
+        )
+
         for var i: usize = 0; i < all.size(); ++i {
             var *e   = all[i]
             var *en? = dyn_cast_if_present<Declarations::EnumDecl>(e->primary)
-            if en == &null || !self.has_layout(en) || e->decl == &null {
+            // Not an enum's instance: nothing to lay out, ever.
+            if en == &null {
+                reg->claim(e, InstanceLatch::LayoutSwept)
+                continue
+            }
+
+            if !self.has_layout(en) || e->decl == &null {
                 continue
             }
 
             var *t? = self.sc->types->record(e->decl, unsafe &e->args) // an instance's type names its shell and its arguments.
-            if t == &null || t->is_dependent() || t->is_instantiation_dependent() {
+            if t == &null {
+                continue
+            }
+
+            // Dependent for good: canonical args do not change.
+            if t->is_dependent() || t->is_instantiation_dependent() {
+                reg->claim(e, InstanceLatch::LayoutSwept)
                 continue
             }
 
@@ -2700,21 +2730,28 @@ pub class EnumLayoutQuery {
             }
 
             e->adt_shape = if (shape == AdtShape::Niche) => (2) else => 1
-            var sz: u64 = 0
-            var al: u64 = 0
-            if self.size_of(t, &sz, &al) {
+            var sz:  u64 = 0
+            var al:  u64 = 0
+            var done     = self.size_of(t, &sz, &al)
+            if done {
                 e->adt_size = sz
             }
 
-            if en->adt_explicit_tags {
-                self._sweep_type_ids(e, en, t, sz)
+            if en->adt_explicit_tags && !self._sweep_type_ids(e, en, t, sz) {
+                done = false
             }
 
             if en->adt_union_align > 0 {
                 var po: u64 = 0
                 if self.payload_offset(t, &po) {
                     e->payload_offset = po
+                } else {
+                    done = false
                 }
+            }
+
+            if done {
+                reg->claim(e, InstanceLatch::LayoutSwept)
             }
         }
     }
@@ -2725,18 +2762,19 @@ pub class EnumLayoutQuery {
     /// the register cliff (Compiler/Spec/Panic.md#layout): past 16 bytes the result is
     /// returned through memory, which only a remark tells the user, at the
     /// set's formation (InstanceEntry::formed_at), in that TU only.
+    /// False while an element has no id yet: a later sweep fills them.
     priv fn _sweep_type_ids(self,
                             e:    *InstanceEntry,
                             en:   *Declarations::EnumDecl,
                             t:    *Type,
-                            size: u64) {
+                            size: u64) -> bool {
         var p = adt_pack_param(en)
         if p == usize::MAX {
-            return
+            return true
         }
 
-        // Every TU's sweep visits every instance: the first fills the ids;
-        // the remark is the forming TU's, whichever sweeps first.
+        // The first sweep that knows every id fills them; the remark is the
+        // forming TU's, which sweeps the entry whether or not it is done.
         if e->type_ids.size() == 0 {
             var ps              = PanicSets(self.sc)
             var ids:   [u32]
@@ -2745,7 +2783,7 @@ pub class EnumLayoutQuery {
             for var i: usize = p; i < e->args.size(); ++i {
                 var id = ps.type_id(e->args[i])
                 if id == (0 as u32) {
-                    return
+                    return false
                 }
 
                 ids.push(id)
@@ -2757,7 +2795,7 @@ pub class EnumLayoutQuery {
         }
 
         if size <= 16 || e->formed_fid != self.sc->ctx->fid || !e->formed_at.is_valid() {
-            return
+            return true
         }
 
         // Not for a set first formed in a builtin library file
@@ -2766,7 +2804,7 @@ pub class EnumLayoutQuery {
         // program's own type forms its set at the program's call, and is
         // reported there.
         if self.sc->g != &null && self.sc->g->is_builtin_fid(e->formed_fid) {
-            return
+            return true
         }
 
         // The payload that pushed it over: the widest.
@@ -2801,6 +2839,7 @@ pub class EnumLayoutQuery {
 
         b.first(e->formed_at, "every payload at most 8 bytes keeps it at 16")
         b.emit()
+        return true
     }
 
     /// # reads and tests

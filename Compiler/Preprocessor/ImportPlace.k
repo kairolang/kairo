@@ -28,7 +28,6 @@ import Resolution::ImportProbe::{
     ImportResolver,
     ModuleResolution,
 }
-import Resolution::SearchRoot::module_dir_at_or_above
 import Support::FileIO::Path::Path
 
 /// The file an import path names, and how it was reached.
@@ -91,7 +90,7 @@ pub fn resolve_import_place(res:        *ImportResolver,
     var in_dir = kind != ImportKind::Native
     var anchor = dir.copy()
     if kind == ImportKind::ModuleRelative {
-        var mdir = if (has_dir) => (module_dir_at_or_above(dir.full_path())) else => ""
+        var mdir = if (has_dir) => (res->module_dir_of(dir.full_path())) else => ""
         if mdir.is_empty() {
             out.no_module_root = true
             return out

@@ -48,7 +48,9 @@
 ffi "c++" import "llvm/ADT/DenseMap.h"
 
 import AST::DeclFacts::{
+    decl_ctx,
     decl_is_ctor,
+    decl_is_instance,
     is_global_storage,
 }
 import AST::ExprFacts::{
@@ -112,6 +114,17 @@ pub eval SINK_NONE: i32 = -1
 /// ParamFlow::sink: stored to a static or `thread` variable.
 pub eval SINK_STATIC: i32 = -2
 
+/// A summary's kind, at its first row in ParamEscapes::_kind: its walk
+/// is still running (recursion), it is the same from every TU, or it reads
+/// a function whose tree may still change or a summary still being built.
+eval SUM_BUSY:  u8 = 0
+eval SUM_PURE:  u8 = 1
+eval SUM_LOCAL: u8 = 2
+
+/// The most parameters a summary shared on its FunctionDecl has: a byte
+/// each in FunctionDecl::escape_rows.
+eval SHARED_ROWS: usize = 8
+
 /// What a function does with one parameter's argument.
 pub struct ParamFlow {
     /// Where the argument's value is stored past the call: SINK_NONE,
@@ -145,6 +158,47 @@ struct Carried {
 struct CarryLocal {
     pub var decl: *Decl?  = null
     pub var held: Carried = Carried {}
+}
+
+/// One ParamFlow as a byte of FunctionDecl::escape_rows: bits 0-4 the
+/// sink (0 none, 1 static, 2 + the parameter's index), then held_val,
+/// held_obj, sink_via.
+fn _pack(const fl: ParamFlow) -> u64 {
+    var b: u64 = 0
+    if fl.sink == SINK_STATIC {
+        b = 1
+    } else if fl.sink >= 0 {
+        b = (fl.sink + 2) as u64
+    }
+
+    if fl.held_val {
+        b = b | 32
+    }
+
+    if fl.held_obj {
+        b = b | 64
+    }
+
+    if fl.sink_via {
+        b = b | 128
+    }
+
+    return b
+}
+
+fn _unpack(b: u64) -> ParamFlow {
+    var fl  = ParamFlow {}
+    var snk = b & 31
+    if snk == 1 {
+        fl.sink = SINK_STATIC
+    } else if snk >= 2 {
+        fl.sink = (snk - 2) as i32
+    }
+
+    fl.held_val = (b & 32) != 0
+    fl.held_obj = (b & 64) != 0
+    fl.sink_via = (b & 128) != 0
+    return fl
 }
 
 /// The function a call runs, its constructor for a construction; null for
@@ -225,6 +279,10 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
     /// one. Set before the walk, so a recursive call reads empty flows.
     priv var _at:    llvm::DenseMap<u64, u64>
     priv var _flows: [ParamFlow]
+    /// Parallel to _flows; an entry's SUM_* sits at its first row.
+    priv var _kind: [u8]
+    /// The walk in progress read a summary that is not SUM_PURE.
+    priv var _local_dep: bool = false
 
     /// The walk in progress: the function, its flows, and the locals that
     /// carry its parameters.
@@ -269,27 +327,41 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         var key = (f as usize) as u64
         var it  = self._at.find(key)
         if it != self._at.end() {
-            return it->second
+            var found = it->second
+            if f->params.size() > 0 && self._kind[(found - 1) as usize] != SUM_PURE {
+                self._local_dep = true
+            }
+
+            return found
         }
 
         var n  = f->params.size()
         var at = (self._flows.size() + 1) as u64
         for var i: usize = 0; i < n; ++i {
             self._flows.push(ParamFlow {})
+            self._kind.push(SUM_BUSY)
         }
 
         self._at[key] = at
+        var shared = self._shareable(f)
+        if shared && self._load(f, at) {
+            return at
+        }
+
         if n == 0 || f->is_poisoned() || !self._followed(f) {
             self._container_stores(f, at)
+            self._settle(f, at, shared)
             return at
         }
 
         var *s_f?    = self._f
         var s_cur    = move(self._cur)
         var s_locals = move(self._locals)
-        self._f      = f
-        self._cur    = []
-        self._locals = []
+        var s_dep    = self._local_dep
+        self._f         = f
+        self._cur       = []
+        self._locals    = []
+        self._local_dep = false
         for var i: usize = 0; i < n; ++i {
             var fl = ParamFlow {}
             if f->is_generator {
@@ -327,10 +399,112 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
         }
 
         self._container_stores(f, at)
-        self._f      = s_f
-        self._cur    = s_cur
-        self._locals = s_locals
+        var pure = shared && !self._local_dep
+        self._f         = s_f
+        self._cur       = s_cur
+        self._locals    = s_locals
+        self._local_dep = s_dep
+        self._settle(f, at, pure)
         return at
+    }
+
+    /// # sharing across TUs
+    ///
+    /// A summary reads only its function's own tree, the summaries of what
+    /// it calls, and build-wide tables (lang items, canonical types), so
+    /// once the function's TU has finished Sema it is the same from every
+    /// TU, except where it took an empty summary for a call back into a
+    /// walk still running: that one depends on which function the walk
+    /// started from, and so does everything that reads it (SUM_LOCAL).
+
+    /// `f`'s tree changes no more: its TU ran Sema to Complete, or is C or
+    /// C++ (no Kairo body). Not an instance, nor a function inside one,
+    /// whose body the TU that minted it fills after its home TU finished.
+    priv fn _shareable(self, f: *FunctionDecl) -> bool {
+        var *c? = decl_ctx(f)
+        if c == &null || unwrap!(c)->tu == &null {
+            return false
+        }
+
+        var *tu = unwrap!(unwrap!(c)->tu)
+        if !tu->is_foreign && __builtin_atomic_load(&tu->sema_complete, MemoryOrder::Acquire) == 0 {
+            return false
+        }
+
+        var d: *Decl? = f
+        while d != &null {
+            if decl_is_instance(d) {
+                return false
+            }
+
+            var *dc? = unwrap!(d)->semantic_dc
+            if dc == &null {
+                break
+            }
+
+            d = unwrap!(dc)->dc_owner
+        }
+
+        return true
+    }
+
+    /// The finished summary at `at` is SUM_PURE or SUM_LOCAL; a local one
+    /// makes the walk that asked for it local too. A pure one is published
+    /// on `f` for every other TU.
+    priv fn _settle(self, f: *FunctionDecl, at: u64, pure: bool) {
+        var n = f->params.size()
+        if n == 0 {
+            return
+        }
+
+        self._kind[(at - 1) as usize] = if (pure) => (SUM_PURE) else => (SUM_LOCAL)
+        if !pure {
+            self._local_dep = true
+            return
+        }
+
+        // shortcut: more than 8 parameters is never shared, rare enough
+        var expected: u8 = 0
+        if n > SHARED_ROWS
+            || !__builtin_atomic_cas(
+                &f->escape_state,
+                &expected,
+                1 as u8,
+                false,
+                MemoryOrder::Acquire,
+                MemoryOrder::Relaxed,
+            ) {
+            return
+        }
+
+        var rows: u64 = 0
+        for var i: usize = 0; i < n; ++i {
+            rows = rows | (_pack(self._flows[(at - 1) as usize + i]) << ((8 * i) as u64))
+        }
+
+        f->escape_rows = rows
+        __builtin_atomic_store(&f->escape_state, 2 as u8, MemoryOrder::Release)
+    }
+
+    /// Fill the rows at `at` from what another TU published on `f`; false
+    /// when nothing is published yet.
+    priv fn _load(self, f: *FunctionDecl, at: u64) -> bool {
+        var n = f->params.size()
+        if n == 0
+            || n > SHARED_ROWS
+            || __builtin_atomic_load(&f->escape_state, MemoryOrder::Acquire) != 2 {
+            return false
+        }
+
+        var rows = f->escape_rows
+        for var i: usize = 0; i < n; ++i {
+            self._flows[(at - 1) as usize + i] = _unpack(
+                (rows >> ((8 * i) as u64)) & 255,
+            )
+        }
+
+        self._kind[(at - 1) as usize] = SUM_PURE
+        return true
     }
 
     /// A builtin vector, map or set method with a non-`const` `self` keeps

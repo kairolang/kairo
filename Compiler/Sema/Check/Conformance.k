@@ -165,6 +165,7 @@ import Diagnostic::Code::DiagCode
 import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Sema::Check::Attribute::decl_is_unavailable
 import Sema::Check::ClassLifecycle::{
     LifecycleCategory,
     LifecycleFailure,
@@ -6425,6 +6426,12 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 // `copy` on `[Mv]` meets no `Copyable`.
                 var *mf? = dyn_cast_if_present<Declarations::FunctionDecl>(w)
                 if mf != &null && self._dropped_from(mf, wh) {
+                    w = &null
+                }
+
+                // An `@unavailable` member meets no requirement: a generic
+                // body's call through the requirement would reach it unseen.
+                if mf != &null && decl_is_unavailable(self.sc, mf) {
                     w = &null
                 }
 

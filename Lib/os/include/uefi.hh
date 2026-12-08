@@ -3,8 +3,9 @@
  *   The C++ side of os::uefi and of os::legacy's EFI 1.x areas: EDK2's
  *   Uefi.h with every protocol and GUID header (uefi_headers.hh), the
  *   constants a macro read cannot give (uefi_values.hh), the GUIDs as values
- *   (uefi_guids.hh), and the image's own handle and system table as the
- *   start code keeps them (uefi_start.c).
+ *   (uefi_guids.hh), the image's own handle and system table as the start
+ *   code keeps them (uefi_start.c), and the runtime's ExitBootServices
+ *   (uefi_rt.c).
  *
  *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
  *   Copyright (c) 2026 Dhruvan Kartik
@@ -25,6 +26,7 @@
 extern "C" {
 extern void *os_uefi_image;
 extern void *os_uefi_system_table;
+UINTN        os_uefi_exit_boot_services(void) noexcept;
 }
 
 namespace os {
@@ -33,6 +35,9 @@ namespace os {
  * fills them in. */
 inline EFI_HANDLE        image_handle() noexcept { return static_cast<EFI_HANDLE>(os_uefi_image); }
 inline EFI_SYSTEM_TABLE *system_table() noexcept { return static_cast<EFI_SYSTEM_TABLE *>(os_uefi_system_table); }
+
+/* uefi_rt.c: ExitBootServices, then the heap takes the free memory. */
+inline EFI_STATUS exit_boot_services() noexcept { return static_cast<EFI_STATUS>(os_uefi_exit_boot_services()); }
 
 } // namespace os
 

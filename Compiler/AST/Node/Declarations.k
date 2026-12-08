@@ -982,6 +982,15 @@ pub class FunctionDecl
     pub var ci_slots: FrozenList<*Decl>
     pub var ci_dense: FrozenList<bool>
     pub var ci_cut:   bool              = false
+    /// What the function does with each argument past a call, the rows of
+    /// ParamEscapes (Sema/Check/ParamEscape.k), one byte per parameter, for
+    /// a function of at most 8 parameters. Shared by every TU that calls
+    /// it, once the function's own TU has finished Sema. escape_state is 0
+    /// until then, 1 while the one thread that claimed it writes the rows,
+    /// 2 after; both are read and written only by ParamEscapes, through the
+    /// atomic builtins.
+    pub var escape_rows:  u64 = 0
+    pub var escape_state: u8  = 0
 
     pub fn has_where(self) -> bool {
         return self.where_clause != &null
@@ -2546,6 +2555,28 @@ pub class ImportDecl derives Decl, FFILinkage<ImportDecl>, HeapOwner {
     /// file), and the sema dump labels it. Phase I treats it as an ordinary
     /// private wildcard import, which is exactly what it means.
     pub var is_prelude: bool = false
+
+    /// A prelude-shaped import the walk adds for a file that names a module
+    /// by its full path (`std::io::println`) without importing it: the path
+    /// as written up to the module (`std::io`, `self::util`), else empty.
+    /// Binds no name; N and T match a qualified head against it
+    /// (ImportResolution::qualified_head).
+    pub var qualified_path: string
+
+    /// Written in a function body or another block (not a module block, an
+    /// `eval if` branch or an `ffi` / `eval` group): its names are seen from
+    /// the import to `block_end`, the `}` that closes that block, and
+    /// nowhere else. Phase I folds it into an overlay of its own
+    /// (TranslationUnit::block_overlays), never the file's.
+    pub var block_scoped: bool        = false
+    pub var block_end:    SourceRange = SourceRange::invalid() ///< invalid: the block never closed.
+
+    /// Written in an `eval if` branch decided false, naming a module, its
+    /// alias or all of it (`m::*`): only resolved (resolved_fid,
+    /// file_seg_count), never folded, and no ImportEdge, so its module is
+    /// loaded only when a live import reaches it too
+    /// (FileImportIndex::record).
+    pub var untaken: bool = false
 
     /// Source-module file id, resolved by the PP walk (FileImportIndex) at the
     /// point the import path resolves. 0 = unresolved. Written ONCE by the PP;

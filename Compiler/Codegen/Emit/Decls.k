@@ -485,7 +485,7 @@ extend EmitIR {
     /// out-of-line definition of its scope's static member, receiver first
     /// (`void __kairo_ext_Vec::push(Vec* self, ...)`; no `static` out of line).
     priv fn _free_fn(self, n: *FunctionDecl, ext: *ExtensionDecl?) {
-        if !n->has_body() {
+        if !n->has_body() || AttrFacts::is_unavailable(n) {
             return
         }
 
@@ -679,6 +679,10 @@ extend EmitIR {
         // the definition is the dispatch alone
         var only = !m->has_body() && Speller::dispatch_only(m, self._cg->instances)
         if !m->has_body() && !only {
+            return
+        }
+
+        if AttrFacts::is_unavailable(m) {
             return
         }
 

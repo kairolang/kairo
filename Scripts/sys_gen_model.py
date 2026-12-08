@@ -291,7 +291,7 @@ def read_floors(path: Path, tiers: Tiers):
 @dataclass
 class Candidate:
     line: int
-    kind: str                   # call | expr | hand | nop
+    kind: str                   # call | expr | hand | nop | unavailable
     cost: int = None
     name: str = ""              # call: [area::]name
     args: list = field(default_factory=list)
@@ -421,11 +421,14 @@ def parse_candidate(path, line, text):
         cost, text = int(m.group(1)), m.group(2)
     if text in ("hand", "nop"):
         return Candidate(line, text, cost)
+    m = re.fullmatch(r'unavailable\s+"([^"\\]*)"', text)
+    if m:
+        return Candidate(line, "unavailable", cost, expr=m.group(1))
     if text.startswith("=>"):
         return Candidate(line, "expr", cost, expr=check_expr(path, line, text[2:]))
     m = re.match(r"((?:\w+::)?\w+)\s*\(", text)
     if not m:
-        raise GenError(path, line, f"expected a call, '=> <expression>', 'hand' or 'nop', found '{text}'")
+        raise GenError(path, line, f"expected a call, '=> <expression>', 'hand', 'nop' or 'unavailable \"reason\"', found '{text}'")
     depth, i = 1, m.end()
     while i < len(text) and depth:
         depth += {"(": 1, ")": -1}.get(text[i], 0)

@@ -1,16 +1,17 @@
 /* --- The Kairo Project ------------------- Lib/os/include/uefi_start.c --- *
  *
  *   The entry of a UEFI image. Firmware calls it with the image handle and
- *   the system table; it keeps both where the runtime (uefi_rt.c: the heap
- *   over the boot services pool, crash output on the console) and os::uefi
- *   find them, runs the image's static constructors, since no loader does,
+ *   the system table; it keeps both where the runtime (uefi_rt.c: the heap's
+ *   pages, crash output on the console) and os::uefi find them, gives the
+ *   heap its grow hook, points the x86 fault vectors at the runtime's
+ *   handlers, runs the image's static constructors, since no loader does,
  *   then runs the program's efi_main with the same arguments and returns its
  *   status to firmware. Static destructors do not run: firmware reclaims
  *   the image.
  *
  *   Linked when the entry is the default. A program that names its own entry
  *   (--entry) gets no start code, and the runtime then has no system table:
- *   an allocation fails and a crash traps without a message.
+ *   the heap is the static buffer alone and a crash traps without a message.
  *
  *   The target's default calling convention is UEFI's on every arch, so
  *   neither function carries an attribute.
@@ -26,6 +27,12 @@ extern void *os_uefi_image;
 extern void *os_uefi_system_table;
 
 size_t efi_main(void *image, void *system_table);
+
+unsigned char *os_uefi_more(size_t min_bytes, size_t *len);
+void           kairo_static_heap_set_grow(unsigned char *(*hook)(size_t, size_t *));
+#if defined(__i386__) || defined(__x86_64__)
+void os_x86_faults_install(void);
+#endif
 
 typedef void (*os_uefi_ctor)(void);
 
@@ -58,6 +65,10 @@ static void os_uefi_ctors(void) {
 size_t os_uefi_start(void *image, void *system_table) {
     os_uefi_image        = image;
     os_uefi_system_table = system_table;
+    kairo_static_heap_set_grow(os_uefi_more);
+#if defined(__i386__) || defined(__x86_64__)
+    os_x86_faults_install();
+#endif
     os_uefi_ctors();
     return efi_main(image, system_table);
 }

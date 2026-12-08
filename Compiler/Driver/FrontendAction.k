@@ -118,7 +118,10 @@ import AST::Serialize::Serializer::{
     ASTBinWriter,
     write_ast_file,
 }
-import AST::VisibilityFacts::stamp_tu_visibility
+import AST::VisibilityFacts::{
+    is_library_tu,
+    stamp_tu_visibility,
+}
 import Codegen::Backend::CodegenAction::{
     EmitKind,
     sema_agree_checks,
@@ -224,6 +227,7 @@ import Sema::Resolve::NameLookup::NameLookup
 import Sema::Resolve::TypeResolve::TypeResolution
 import Sema::Sema::Sema
 import Sema::SemaContext::{
+    ImportReach,
     OnceMention,
     SemaContext,
     SemaPhase,
@@ -304,6 +308,9 @@ pub class FrontendAction {
     priv var _graph:          [u32]             ///< every fid of the graph, an earlier input's too
     pub var  result:          TUResult
     priv var _stage:          TUStage
+    /// The import closures of the Sema run in progress, rebuilt as each run
+    /// starts; every Sema of the run reads it (SemaContext::imports_reach).
+    priv var _reach: ImportReach
     /// The shared engine's counts this input is judged against (see run()):
     /// what the previous input left, 0 for the first. Set by execute().
     pub var errors_at_start: u32 = 0
@@ -1396,6 +1403,7 @@ pub class FrontendAction {
 
         var groups = ImportGroups()
         groups.build(order, self._global_scope)
+        self._reach.build(groups.fids, groups.starts, self._global_scope)
         // A header set nothing imported points into (HeaderSet::contributed is
         // false: 85 of the self-host graph's 115) is still each owning TU's
         // fallback for a fill or a deduction its first set cannot spell, and only during that TU's Sema. So it is freed once the last
@@ -1854,6 +1862,8 @@ pub class FrontendAction {
 
         var groups = ImportGroups()
         groups.build(order, self._global_scope)
+        // the edges may have changed since the last run: never a stale table
+        self._reach.build(groups.fids, groups.starts, self._global_scope)
         var effects:   EffectTable
         var ngroups                     = ((groups.starts.size() - 1) as u64)
         var *reg                        = self._global_scope->instances()
@@ -2624,73 +2634,271 @@ pub class FrontendAction {
     priv fn _import_order(self) -> [u32] {
         var n            = self._fids.size()
         var order: [u32]
-        // Membership only (order comes from the _fids walk). Keyed by the fid
-        // WIDENED: an import edge's target_fid can be u32(-1), DenseSet<u32>'s
-        // empty key, and even a find with it asserts.
-        var placed = llvm::DenseSet<u64>()
-        var in_set = llvm::DenseSet<u64>()
+        // Positions p in the reversed _fids walk (fid = _fids[n - 1 - p]).
+        // Keyed by the fid WIDENED: an import edge's target_fid can be
+        // u32(-1), DenseMap's empty key, and even a find with it asserts.
+        var at = llvm::DenseMap<u64, u64>()
         for var i: usize = 0; i < n; ++i {
-            in_set.insert(self._fids[i] as u64)
+            at[self._fids[n - 1 - i] as u64] = (i as u64)
         }
 
-        while order.size() < n {
-            var progressed = false
-            for var i: usize = 0; i < n; ++i {
-                var fid = self._fids[n - 1 - i]
-                if placed.contains(fid) {
-                    continue
-                }
+        // missing[p]: imports of p (in this graph, not itself) not placed yet.
+        // dep_of_at / dep_of: CSR of the reverse edges, dep_of[dep_of_at[q] ..
+        // dep_of_at[q + 1]) are the positions importing q.
+        var missing:   [usize]
+        var edge_dep:  [usize]
+        var edge_user: [usize]
+        var dep_of_at: [usize]
+        var done:      [u8]
+        for var i: usize = 0; i < n; ++i {
+            missing.push(0)
+            dep_of_at.push(0)
+            done.push(0)
+        }
 
-                var ready = true
-                var *ctx? = self._global_scope->get_context(fid)
-                var tu: *TranslationUnit? = null
-                if ctx != &null {
-                    tu = ctx->tu
-                }
+        dep_of_at.push(0)
 
-                if tu != &null {
-                    for var j: usize = 0; j < tu->import_edges.size(); ++j {
-                        var *e = tu->import_edges.get(j)
-                        if e == &null {
-                            continue
-                        }
-
-                        var t = e->target_fid
-                        if t == fid || !in_set.contains(t) {
-                            continue
-                        }
-
-                        if !placed.contains(t) {
-                            ready = false
-                            break
-                        }
-                    }
-                }
-
-                if !ready {
-                    continue
-                }
-
-                order.push(fid)
-                placed.insert(fid as u64)
-                progressed = true
+        for var i: usize = 0; i < n; ++i {
+            var *ctx? = self._global_scope->get_context(self._fids[n - 1 - i])
+            var tu: *TranslationUnit? = null
+            if ctx != &null {
+                tu = ctx->tu
             }
 
-            // Stuck on an import cycle: break it at ONE file and keep sorting.
-            // Placing every remaining file at once in list order would drop the
-            // dependency order for the whole rest of the program, and the
-            // builtin prelude has a cycle (module.k -> containers -> alloc.k ->
-            // module.k for Null), so every program would hit it.
-            // ImportGroups keeps each cycle's members together either way.
-            if !progressed {
-                for var i: usize = 0; i < n; ++i {
-                    var fid = self._fids[n - 1 - i]
-                    if placed.find(fid) == placed.end() {
-                        order.push(fid)
-                        placed.insert(fid)
-                        break
+            if tu == &null {
+                continue
+            }
+
+            for var j: usize = 0; j < tu->import_edges.size(); ++j {
+                var *e = tu->import_edges.get(j)
+                if e == &null {
+                    continue
+                }
+
+                var it = at.find(e->target_fid as u64)
+                if it == at.end() {
+                    continue
+                }
+
+                var q = (it->second as usize)
+                if q == i {
+                    continue
+                }
+
+                edge_dep.push(q)
+                edge_user.push(i)
+                missing[i] += 1
+                dep_of_at[q + 1] += 1
+            }
+        }
+
+        for var i: usize = 0; i < n; ++i {
+            dep_of_at[i + 1] += dep_of_at[i]
+        }
+
+        var fill:   [usize]
+        var dep_of: [usize]
+        for var i: usize = 0; i < n; ++i {
+            fill.push(dep_of_at[i])
+        }
+
+        for var k: usize = 0; k < edge_dep.size(); ++k {
+            dep_of.push(0)
+        }
+
+        for var k: usize = 0; k < edge_dep.size(); ++k {
+            dep_of[fill[edge_dep[k]]] = edge_user[k]
+            fill[edge_dep[k]] += 1
+        }
+
+        // One sweep of the reversed walk is one "pass": a ready position is
+        // placed in sweep order, and a position that becomes ready behind the
+        // cursor waits for the next sweep (next), one ahead of it is placed in
+        // this one (cur). Same order as sweeping repeatedly, in O(n + E log n).
+        var cur  = PosHeap()
+        var next = PosHeap()
+        for var i: usize = 0; i < n; ++i {
+            if missing[i] == 0 {
+                cur.push(i)
+            }
+        }
+
+        var scan: usize = 0
+        while order.size() < n {
+            var p:    usize = 0
+            var stuck       = false
+            if cur.empty() {
+                if !next.empty() {
+                    while !next.empty() {
+                        cur.push(next.pop())
+                    }
+
+                    continue
+                }
+
+                // Stuck on an import cycle: break it at ONE file and keep sorting.
+                // Placing every remaining file at once in list order would drop the
+                // dependency order for the whole rest of the program, and the
+                // builtin prelude has a cycle (module.k -> containers -> alloc.k ->
+                // module.k for Null), so every program would hit it.
+                // ImportGroups keeps each cycle's members together either way.
+                while done[scan] != 0 {
+                    ++scan
+                }
+
+                p     = scan
+                stuck = true
+            } else {
+                p = cur.pop()
+            }
+
+            done[p] = 1
+            order.push(self._fids[n - 1 - p])
+            for var a: usize = dep_of_at[p]; a < dep_of_at[p + 1]; ++a {
+                var d = dep_of[a]
+                missing[d] -= 1
+                if missing[d] != 0 || done[d] != 0 {
+                    continue
+                }
+
+                if stuck || d > p {
+                    cur.push(d)
+                } else {
+                    next.push(d)
+                }
+            }
+        }
+
+        return order
+    }
+
+    /// This action's fids in initialization order, the order their objects
+    /// link in (Compiler/Spec/Linking.md#initialization-order): a
+    /// depth-first walk from the entry file, each file after the files it
+    /// imports, a file's imports in the order it writes them (the implicit
+    /// prelude imports first, they sit at its start). An import back into
+    /// a file whose imports are still being walked (an import cycle) is
+    /// skipped, so a cycle's first file runs after the rest of the cycle.
+    /// Fids no import edge reaches (a builtin file the scan added for a
+    /// type a file names) go first. Unlike _import_order, which types
+    /// siblings in reverse discovery order, this one follows the source.
+    priv fn _init_order(self) -> [u32] {
+        // Keyed WIDENED: an edge's target can be u32(-1), DenseMap's empty
+        // key (_import_order has the same note).
+        var at = llvm::DenseMap<u64, u64>()
+        var n  = self._fids.size()
+        for var i: usize = 0; i < n; ++i {
+            at[self._fids[i] as u64] = (i as u64)
+        }
+
+        // Each fid's imports as indices: prelude edges, then written order.
+        var adj:    [usize]
+        var adj_at: [usize]
+        for var i: usize = 0; i < n; ++i {
+            adj_at.push(adj.size())
+            var *ctx? = self._global_scope->get_context(self._fids[i])
+            if ctx == &null || ctx->tu == &null {
+                continue
+            }
+
+            var *tu = unwrap!(ctx->tu)
+            for var pass: u8 = 0; pass < 2; ++pass {
+                for var j: usize = 0; j < tu->import_edges.size(); ++j {
+                    var *e = tu->import_edges.get(j)
+                    if e == &null {
+                        continue
+                    }
+
+                    var prelude = e->decl != &null && unwrap!(e->decl)->is_prelude
+                    if prelude != (pass == 0) {
+                        continue
+                    }
+
+                    var it = at.find(e->target_fid as u64)
+                    if it != at.end() && (it->second as usize) != i {
+                        adj.push(it->second as usize)
                     }
                 }
+            }
+        }
+
+        adj_at.push(adj.size())
+
+        var entry = n
+        var it0   = at.find(self._file_id as u64)
+        if it0 != at.end() {
+            entry = it0->second as usize
+        }
+
+        // Roots: what the entry's walk never reaches, in the old reverse
+        // tree order, then the entry.
+        var reached: [u8]
+        for var i: usize = 0; i < n; ++i {
+            reached.push(0 as u8)
+        }
+
+        if entry < n {
+            var stack: [usize]
+            stack.push(entry)
+            reached[entry] = (1 as u8)
+            while stack.size() > 0 {
+                var v = stack.remove(stack.size() - 1)
+                for var a: usize = adj_at[v]; a < adj_at[v + 1]; ++a {
+                    if reached[adj[a]] == (0 as u8) {
+                        reached[adj[a]] = (1 as u8)
+                        stack.push(adj[a])
+                    }
+                }
+            }
+        }
+
+        var roots: [usize]
+        for var i: usize = 0; i < n; ++i {
+            if reached[n - 1 - i] == (0 as u8) {
+                roots.push(n - 1 - i)
+            }
+        }
+
+        if entry < n {
+            roots.push(entry)
+        }
+
+        // 0 unseen, 1 on the walk's stack, 2 placed.
+        var state: [u8]
+        for var i: usize = 0; i < n; ++i {
+            state.push(0 as u8)
+        }
+
+        var order: [u32]
+        for var r: usize in roots {
+            if state[r] != (0 as u8) {
+                continue
+            }
+
+            var stack: [usize]
+            var next:  [usize] ///< the next import of stack[k] to walk
+            stack.push(r)
+            next.push(adj_at[r])
+            state[r] = (1 as u8)
+            while stack.size() > 0 {
+                var top = stack.size() - 1
+                var v   = stack[top]
+                if next[top] < adj_at[v + 1] {
+                    var w = adj[next[top]]
+                    next[top] += 1
+                    if state[w] == (0 as u8) {
+                        state[w] = (1 as u8)
+                        stack.push(w)
+                        next.push(adj_at[w])
+                    }
+
+                    continue
+                }
+
+                state[v] = (2 as u8)
+                order.push(self._fids[v])
+                stack.remove(top)
+                next.remove(top)
             }
         }
 
@@ -2749,6 +2957,7 @@ pub class FrontendAction {
             var unsafe *sem = unsafe (@create Sema(ctx, self._global_scope) as unsafe *Sema)
             sem->sc.foreign  = self._ci->foreign_instantiate() // before any pass captures &sem->sc.
             sem->sc.builtins = self._ci->builtins()
+            sem->sc.reach    = &self._reach
             // The file this action was asked to compile is a root, and may be a
             // script (Compiler/Spec/ScriptMode.md#which-file-is-a-script); a fid reached through its imports, or a
             // `.k` a C++ input includes (discovered), is a module, whose
@@ -4576,16 +4785,13 @@ pub class FrontendAction {
                 continue
             }
 
-            // Only objects are link inputs; the rest are outputs in their own right.
+            // Only objects are link inputs (pushed below, in init order); the
+            // rest are outputs in their own right.
             for var k: usize = 0; k < job->written.size(); ++k {
                 kairo::Logger::info(
                     kairo::Logger::Stage::Driver,
                     f"emitted {job->written[k]}",
                 )
-
-                if job->kinds[k] == EmitKind::Obj {
-                    self.result.objects.push(job->written[k].copy())
-                }
             }
 
             // A linking run's extra outputs are named, as the executable is not:
@@ -4597,6 +4803,63 @@ pub class FrontendAction {
                     }
 
                     io::eprintln(f"kairo: wrote {job->written[k]}")
+                }
+            }
+        }
+
+        // The objects in initialization order (_init_order), every library
+        // TU's ahead of the program's: the link keeps it, and it is the
+        // only order Mach-O runs their initializers in.
+        if all_ok {
+            var rank = llvm::DenseMap<u64, u64>()
+            var ord  = self._init_order()
+            for var i: usize = 0; i < ord.size(); ++i {
+                rank[ord[i] as u64] = (i as u64)
+            }
+
+            // A job's key: library TUs, then the program's, each by rank; a
+            // fid the walk did not place (none should be) after the ranked.
+            var keys: [u64]
+            var idx:  [usize]
+            for var i: usize = 0; i < jobs.size(); ++i {
+                var key = (1 as u64) << 40
+                var f   = rank.find(jobs[i]->fid as u64)
+                if f != rank.end() {
+                    key = f->second
+                }
+
+                if !is_library_tu(jobs[i]->ctx->tu) {
+                    key += (1 as u64) << 48
+                }
+
+                keys.push(key)
+                idx.push(i)
+            }
+
+            {
+                var *kp = &keys
+                idx.sort_by(
+                    fn (a: *const usize, b: *const usize) |kp| -> Ordering {
+                        if (*kp)[*a] != (*kp)[*b] {
+                            return (*kp)[*a] <=> (*kp)[*b]
+                        }
+
+                        return *a <=> *b
+                    },
+                )
+            }
+
+            for var i: usize in idx {
+                var *job = jobs[i]
+                for var k: usize = 0; k < job->written.size(); ++k {
+                    if job->kinds[k] != EmitKind::Obj {
+                        continue
+                    }
+
+                    self.result.objects.push(job->written[k].copy())
+                    if is_library_tu(job->ctx->tu) {
+                        self.result.library_objects += 1
+                    }
                 }
             }
         }
@@ -5015,36 +5278,68 @@ pub class FrontendAction {
                     continue
                 }
 
-                // path spelling: a::b::c
-                var path: string = ""
-                for var s: usize = 0; s < id->path_segments.size(); ++s {
-                    if s > 0 {
-                        path += "::"
-                    }
-
-                    path += ctx->get_spelling(id->path_segments[s])
-                }
-
-                // edge shape label
-                var kind: string = "plain"
-                if id->is_wildcard {
-                    kind = "wildcard"
-                } else if id->has_items {
-                    kind = "selective"
-                } else if id->last_seg_is_macro {
-                    kind = "macro"
-                }
-
-                var alias: string = ""
-                if id->has_alias {
-                    alias = f" as {ctx->get_spelling(id->alias)}"
-                }
-
                 io::println(
-                    f"  [{kind}] {path}{alias} -> fid {edge->target_fid}",
+                    f"  {Self::_import_label(unwrap!(ctx), unwrap!(id))} -> fid {edge->target_fid}",
                 )
             }
+
+            // only resolved, so no edge: the module is not loaded for it
+            for var i: usize = 0; i < tu->imports.size(); ++i {
+                var *id? = dyn_cast_if_present<Declarations::ImportDecl>(
+                    *tu->imports.get(i),
+                )
+
+                if id != &null && unwrap!(id)->untaken {
+                    io::println(
+                        f"  {Self::_import_label(unwrap!(ctx), unwrap!(id))} resolves to fid {unwrap!(id)->resolved_fid}",
+                    )
+                }
+            }
         }
+    }
+
+    /// `[kind] a::b::c as x` for --print-imports: the import's shape (plain,
+    /// wildcard, selective, macro, qualified; block and untaken appended)
+    /// and its path as written.
+    priv static fn _import_label(ctx: *ASTContext, id: *Declarations::ImportDecl) -> string {
+        // path spelling: a::b::c
+        var path: string = ""
+        for var s: usize = 0; s < id->path_segments.size(); ++s {
+            if s > 0 {
+                path += "::"
+            }
+
+            path += ctx->get_spelling(id->path_segments[s])
+        }
+
+        // edge shape label
+        var kind: string = "plain"
+        if !id->qualified_path.is_empty() {
+            // named by its full path, never written as an import
+            kind = "qualified"
+            path = id->qualified_path.copy()
+        } else if id->is_wildcard {
+            kind = "wildcard"
+        } else if id->has_items {
+            kind = "selective"
+        } else if id->last_seg_is_macro {
+            kind = "macro"
+        }
+
+        if id->block_scoped {
+            kind += ", block"
+        }
+
+        if id->untaken {
+            kind += ", untaken"
+        }
+
+        var alias: string = ""
+        if id->has_alias {
+            alias = f" as {ctx->get_spelling(id->alias)}"
+        }
+
+        return f"[{kind}] {path}{alias}"
     }
 
     /// Dump the built import overlays (phase I output): per fid, each folded name
@@ -5091,7 +5386,16 @@ pub class FrontendAction {
 
                 // One prelude: builtin's wildcard. std has none; it is imported
                 // by name (`import std::io`) like any other module. A plain one
-                // is the nameless edge to alloc.k for `@create`.
+                // is the nameless edge to alloc.k for `@create`, or to a
+                // module the file names by full path.
+                if !pimp->qualified_path.is_empty() {
+                    io::println(
+                        f"  <qualified> {pimp->qualified_path} (src=fid {pimp->resolved_fid})",
+                    )
+
+                    continue
+                }
+
                 if !pimp->is_wildcard {
                     io::println(
                         f"  <prelude> alloc edge for @create / @destroy (src=fid {pimp->resolved_fid})",
@@ -6147,7 +6451,8 @@ pub class SemaSlot {
             var unsafe *sem = self.sems[0]
             sem->split_conformance = true
             for var i: usize = 0; i < self.sems.size(); ++i {
-                self.sems[i]->sc.once_log = unsafe &self.once
+                self.sems[i]->sc.once_log   = unsafe &self.once
+                self.sems[i]->sc.ext_stable = true
             }
 
             sema_sub(0, 0)
@@ -6216,6 +6521,65 @@ pub class SemaSlot {
     static fn leave() {
         *sema_mint_rank()    = u64::MAX
         *sema_mint_counter() = &null
+    }
+}
+
+/// Min-heap of positions, for _import_order's sweep.
+priv class PosHeap {
+    priv var _a: [usize]
+
+    fn PosHeap(self) { }
+
+    fn empty(self) -> bool {
+        return self._a.size() == 0
+    }
+
+    fn push(self, v: usize) {
+        self._a.push(v)
+        var i = self._a.size() - 1
+        while i > 0 {
+            var up = (i - 1) / 2
+            if self._a[up] <= self._a[i] {
+                break
+            }
+
+            var t = self._a[up]
+            self._a[up] = self._a[i]
+            self._a[i]  = t
+            i           = up
+        }
+    }
+
+    fn pop(self) -> usize {
+        var top  = self._a[0]
+        var last = self._a.remove(self._a.size() - 1)
+        var n    = self._a.size()
+        if n > 0 {
+            self._a[0] = last
+            var i: usize = 0
+            while true {
+                var l = 2 * i + 1
+                var m = i
+                if l < n && self._a[l] < self._a[m] {
+                    m = l
+                }
+
+                if l + 1 < n && self._a[l + 1] < self._a[m] {
+                    m = l + 1
+                }
+
+                if m == i {
+                    break
+                }
+
+                var t = self._a[m]
+                self._a[m] = self._a[i]
+                self._a[i] = t
+                i          = m
+            }
+        }
+
+        return top
     }
 }
 

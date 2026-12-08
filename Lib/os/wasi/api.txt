@@ -5,11 +5,95 @@ eval ADVICE_NORMAL: i32
 eval ADVICE_RANDOM: i32
 eval ADVICE_SEQUENTIAL: i32
 eval ADVICE_WILLNEED: i32
+eval AT_EACCESS: i32
+eval AT_FDCWD: i32
+eval AT_REMOVEDIR: i32
+eval AT_SYMLINK_FOLLOW: i32
+eval AT_SYMLINK_NOFOLLOW: i32
 eval CLOCKID_MONOTONIC: u32
 eval CLOCKID_PROCESS_CPUTIME_ID: u32
 eval CLOCKID_REALTIME: u32
 eval CLOCKID_THREAD_CPUTIME_ID: u32
 eval DIRCOOKIE_START: u32
+eval DT_BLK: u8
+eval DT_CHR: u8
+eval DT_DIR: u8
+eval DT_FIFO: u8
+eval DT_LNK: u8
+eval DT_REG: u8
+eval DT_SOCK: u8
+eval DT_UNKNOWN: u8
+eval E2BIG: i32
+eval EACCES: i32
+eval EADDRINUSE: i32
+eval EADDRNOTAVAIL: i32
+eval EAFNOSUPPORT: i32
+eval EAGAIN: i32
+eval EALREADY: i32
+eval EBADF: i32
+eval EBADMSG: i32
+eval EBUSY: i32
+eval ECANCELED: i32
+eval ECHILD: i32
+eval ECONNABORTED: i32
+eval ECONNREFUSED: i32
+eval ECONNRESET: i32
+eval EDEADLK: i32
+eval EDESTADDRREQ: i32
+eval EDOM: i32
+eval EDQUOT: i32
+eval EEXIST: i32
+eval EFAULT: i32
+eval EFBIG: i32
+eval EHOSTUNREACH: i32
+eval EIDRM: i32
+eval EILSEQ: i32
+eval EINPROGRESS: i32
+eval EINTR: i32
+eval EINVAL: i32
+eval EIO: i32
+eval EISCONN: i32
+eval EISDIR: i32
+eval ELOOP: i32
+eval EMFILE: i32
+eval EMLINK: i32
+eval EMSGSIZE: i32
+eval EMULTIHOP: i32
+eval ENAMETOOLONG: i32
+eval ENETDOWN: i32
+eval ENETRESET: i32
+eval ENETUNREACH: i32
+eval ENFILE: i32
+eval ENOBUFS: i32
+eval ENODEV: i32
+eval ENOENT: i32
+eval ENOEXEC: i32
+eval ENOLCK: i32
+eval ENOLINK: i32
+eval ENOMEM: i32
+eval ENOMSG: i32
+eval ENOPROTOOPT: i32
+eval ENOSPC: i32
+eval ENOSYS: i32
+eval ENOTCAPABLE: i32
+eval ENOTCONN: i32
+eval ENOTDIR: i32
+eval ENOTEMPTY: i32
+eval ENOTRECOVERABLE: i32
+eval ENOTSOCK: i32
+eval ENOTSUP: i32
+eval ENOTTY: i32
+eval ENXIO: i32
+eval EOPNOTSUPP: i32
+eval EOVERFLOW: i32
+eval EOWNERDEAD: i32
+eval EPERM: i32
+eval EPIPE: i32
+eval EPROTO: i32
+eval EPROTONOSUPPORT: i32
+eval EPROTOTYPE: i32
+eval ERANGE: i32
+eval EROFS: i32
 eval ERRNO_2BIG: i32
 eval ERRNO_ACCES: i32
 eval ERRNO_ADDRINUSE: i32
@@ -87,15 +171,23 @@ eval ERRNO_SUCCESS: i32
 eval ERRNO_TIMEDOUT: i32
 eval ERRNO_TXTBSY: i32
 eval ERRNO_XDEV: i32
+eval ESPIPE: i32
+eval ESRCH: i32
+eval ESTALE: i32
+eval ETIMEDOUT: i32
+eval ETXTBSY: i32
 eval EVENTRWFLAGS_FD_READWRITE_HANGUP: u32
 eval EVENTTYPE_CLOCK: i32
 eval EVENTTYPE_FD_READ: i32
 eval EVENTTYPE_FD_WRITE: i32
+eval EWOULDBLOCK: i32
+eval EXDEV: i32
 eval FDFLAGS_APPEND: u32
 eval FDFLAGS_DSYNC: u32
 eval FDFLAGS_NONBLOCK: u32
 eval FDFLAGS_RSYNC: u32
 eval FDFLAGS_SYNC: u32
+eval FD_CLOEXEC: i32
 eval FILETYPE_BLOCK_DEVICE: i32
 eval FILETYPE_CHARACTER_DEVICE: i32
 eval FILETYPE_DIRECTORY: i32
@@ -108,11 +200,41 @@ eval FSTFLAGS_ATIM: u32
 eval FSTFLAGS_ATIM_NOW: u32
 eval FSTFLAGS_MTIM: u32
 eval FSTFLAGS_MTIM_NOW: u32
+eval F_GETFD: i32
+eval F_GETFL: i32
+eval F_OK: i32
+eval F_SETFD: i32
+eval F_SETFL: i32
 eval LOOKUPFLAGS_SYMLINK_FOLLOW: u32
 eval OFLAGS_CREAT: u32
 eval OFLAGS_DIRECTORY: u32
 eval OFLAGS_EXCL: u32
 eval OFLAGS_TRUNC: u32
+eval O_ACCMODE: i32
+eval O_APPEND: i32
+eval O_CLOEXEC: i32
+eval O_CREAT: i32
+eval O_DIRECTORY: i32
+eval O_DSYNC: i32
+eval O_EXCL: i32
+eval O_EXEC: i32
+eval O_NOCTTY: i32
+eval O_NOFOLLOW: i32
+eval O_NONBLOCK: i32
+eval O_RDONLY: i32
+eval O_RDWR: i32
+eval O_RSYNC: i32
+eval O_SEARCH: i32
+eval O_SYNC: i32
+eval O_TRUNC: i32
+eval O_TTY_INIT: i32
+eval O_WRONLY: i32
+eval POSIX_FADV_DONTNEED: i32
+eval POSIX_FADV_NOREUSE: i32
+eval POSIX_FADV_NORMAL: i32
+eval POSIX_FADV_RANDOM: i32
+eval POSIX_FADV_SEQUENTIAL: i32
+eval POSIX_FADV_WILLNEED: i32
 eval PREOPENTYPE_DIR: i32
 eval RIFLAGS_RECV_PEEK: u32
 eval RIFLAGS_RECV_WAITALL: u32
@@ -147,36 +269,192 @@ eval RIGHTS_POLL_FD_READWRITE: u32
 eval RIGHTS_SOCK_ACCEPT: u32
 eval RIGHTS_SOCK_SHUTDOWN: u32
 eval ROFLAGS_RECV_DATA_TRUNCATED: u32
+eval R_OK: i32
 eval SDFLAGS_RD: u32
 eval SDFLAGS_WR: u32
+eval SEEK_CUR: i32
+eval SEEK_END: i32
+eval SEEK_SET: i32
 eval SUBCLOCKFLAGS_SUBSCRIPTION_CLOCK_ABSTIME: u32
+eval S_IFBLK: ModeT
+eval S_IFCHR: ModeT
+eval S_IFDIR: ModeT
+eval S_IFIFO: ModeT
+eval S_IFLNK: ModeT
+eval S_IFMT: ModeT
+eval S_IFREG: ModeT
+eval S_IFSOCK: ModeT
+eval S_IRGRP: ModeT
+eval S_IROTH: ModeT
+eval S_IRUSR: ModeT
+eval S_IRWXG: ModeT
+eval S_IRWXO: ModeT
+eval S_IRWXU: ModeT
+eval S_ISGID: ModeT
+eval S_ISUID: ModeT
+eval S_ISVTX: ModeT
+eval S_IWGRP: ModeT
+eval S_IWOTH: ModeT
+eval S_IWUSR: ModeT
+eval S_IXGRP: ModeT
+eval S_IXOTH: ModeT
+eval S_IXUSR: ModeT
+eval UTIME_NOW: i32
+eval UTIME_OMIT: i32
 eval WHENCE_CUR: i32
 eval WHENCE_END: i32
 eval WHENCE_SET: i32
+eval W_OK: i32
+eval X_OK: i32
 fn args_get(unsafe *unsafe *u8, unsafe *u8) -> u16
 fn args_sizes_get(unsafe *u32, unsafe *u32) -> u16
+fn chdir(unsafe *const c_char) -> i32
 fn clock_time_get(u32, u64, unsafe *u64) -> u16
+fn close(i32) -> i32
+fn closedir(unsafe *Dir) -> i32
 fn environ_get(unsafe *unsafe *u8, unsafe *u8) -> u16
 fn environ_sizes_get(unsafe *u32, unsafe *u32) -> u16
+fn err() -> i32
+fn faccessat(i32, unsafe *const c_char, i32, i32) -> i32
 fn fd_close(i32) -> u16
 fn fd_read(i32, unsafe *const IoVec, usize, unsafe *u32) -> u16
 fn fd_seek(i32, i64, u8, unsafe *u64) -> u16
 fn fd_write(i32, unsafe *const CIoVec, usize, unsafe *u32) -> u16
+fn fdatasync(i32) -> i32
+fn fdopendir(i32) -> unsafe *Dir
+fn fstat(i32, unsafe *Stat) -> i32
+fn fstatat(i32, unsafe *const c_char, unsafe *Stat, i32) -> i32
+fn fsync(i32) -> i32
+fn ftruncate(i32, i64) -> i32
+fn futimens(i32, unsafe *const Timespec) -> i32
+fn getcwd(unsafe *c_char, usize) -> unsafe *c_char
+fn isatty(i32) -> i32
+fn linkat(i32, unsafe *const c_char, i32, unsafe *const c_char, i32) -> i32
+fn lseek(i32, i64, i32) -> i64
+fn mkdirat(i32, unsafe *const c_char, ModeT) -> i32
+fn openat(i32, unsafe *const c_char, i32, ModeT) -> i32
 fn path_open(i32, u32, unsafe *const c_char, u16, u64, u64, u16, unsafe *i32) -> u16
 fn poll_oneoff(unsafe *const Subscription, unsafe *Event, usize, unsafe *u32) -> u16
 fn proc_exit(u32) -> !
 fn random_get(unsafe *u8, usize) -> u16
+fn read(i32, unsafe *void, usize) -> isize
+fn readdir(unsafe *Dir) -> unsafe *Dirent
+fn readlinkat(i32, unsafe *const c_char, unsafe *c_char, usize) -> isize
+fn realpath(unsafe *const c_char, unsafe *c_char) -> unsafe *c_char
+fn renameat(i32, unsafe *const c_char, i32, unsafe *const c_char) -> i32
+fn set_err(i32) -> void
+fn symlinkat(unsafe *const c_char, i32, unsafe *const c_char) -> i32
+fn unlinkat(i32, unsafe *const c_char, i32) -> i32
+fn write(i32, unsafe *const void, usize) -> isize
 type CIoVec
+type Dir
+type Dirent
 type Event
 type IoVec
+type ModeT
+type Stat
 type Subscription
+type Timespec
 
 [c]
+ fn access int (const char *, int)
+ fn alphasort int (const struct dirent **, const struct dirent **)
++fn chdir int (const char *)
+ fn chmod int (const char *, mode_t)
++fn close int (int)
++fn closedir int (DIR *)
+ fn confstr size_t (int, char *, size_t)
+ fn creat int (const char *, mode_t)
+ fn crypt char *(const char *, const char *)
+ fn ctermid char *(char *)
+ fn dirfd int (DIR *)
+ fn encrypt void (char *, int)
++fn faccessat int (int, const char *, int, int)
+ fn fchmod int (int, mode_t)
+ fn fchmodat int (int, const char *, mode_t, int)
+ fn fcntl int (int, int, ...)
++fn fdatasync int (int)
+ fn fdclosedir int (DIR *)
++fn fdopendir DIR *(int)
+ fn fpathconf long (int, int)
++fn fstat int (int, struct stat *)
++fn fstatat int (int, const char *, struct stat *, int)
++fn fsync int (int)
++fn ftruncate int (int, off_t)
++fn futimens int (int, const struct timespec *)
++fn getcwd char *(char *, size_t)
+ fn getdents int (int, struct dirent *, size_t)
+ fn getentropy int (void *, size_t)
+ fn gethostid long ()
+ fn gethostname int (char *, size_t)
+ fn getlogin char *()
+ fn getlogin_r int (char *, size_t)
+ fn getopt int (int, char *const *, const char *)
+ fn getpagesize int ()
+ fn getpid pid_t ()
+ fn imaxabs intmax_t (intmax_t)
+ fn imaxdiv imaxdiv_t (intmax_t, intmax_t)
++fn isatty int (int)
+ fn link int (const char *, const char *)
++fn linkat int (int, const char *, int, const char *, int)
++fn lseek off_t (int, off_t, int)
+ fn lstat int (const char *, struct stat *)
+ fn mkdir int (const char *, mode_t)
++fn mkdirat int (int, const char *, mode_t)
+ fn open int (const char *, int, ...)
++fn openat int (int, const char *, int, ...)
+ fn opendir DIR *(const char *)
+ fn opendirat DIR *(int, const char *)
+ fn pathconf long (const char *, int)
+ fn posix_close int (int, int)
+ fn posix_fadvise int (int, off_t, off_t, int)
+ fn posix_fallocate int (int, off_t, off_t)
+ fn pread ssize_t (int, void *, size_t, off_t)
+ fn pwrite ssize_t (int, const void *, size_t, off_t)
++fn read ssize_t (int, void *, size_t)
++fn readdir struct dirent *(DIR *)
+ fn readlink ssize_t (const char *, char *, size_t)
++fn readlinkat ssize_t (int, const char *, char *, size_t)
++fn renameat int (int, const char *, int, const char *)
+ fn rewinddir void (DIR *)
+ fn rmdir int (const char *)
+ fn sbrk void *(intptr_t)
+ fn scandir int (const char *, struct dirent ***, int (*)(const struct dirent *), int (*)(const struct dirent **, const struct dirent **))
+ fn scandirat int (int, const char *, struct dirent ***, int (*)(const struct dirent *), int (*)(const struct dirent **, const struct dirent **))
+ fn seekdir void (DIR *, long)
+ fn sleep unsigned int (unsigned int)
+ fn stat int (const char *, struct stat *)
+ fn strtoimax intmax_t (const char *, char **, int)
+ fn strtoumax uintmax_t (const char *, char **, int)
+ fn swab void (const void *, void *, ssize_t)
+ fn symlink int (const char *, const char *)
++fn symlinkat int (const char *, int, const char *)
+ fn sysconf long (int)
+ fn telldir long (DIR *)
+ fn truncate int (const char *, off_t)
+ fn ualarm unsigned int (unsigned int, unsigned int)
+ fn unlink int (const char *)
++fn unlinkat int (int, const char *, int)
+ fn usleep int (unsigned int)
+ fn utimensat int (int, const char *, const struct timespec *, int)
+ fn versionsort int (const struct dirent **, const struct dirent **)
+ fn wcstoimax intmax_t (const wchar_t *, wchar_t **, int)
+ fn wcstoumax uintmax_t (const wchar_t *, wchar_t **, int)
++fn write ssize_t (int, const void *, size_t)
+ macro DTTOIF(1)
+ macro IFTODT(1)
  macro INT16_C(1)
  macro INT32_C(1)
  macro INT64_C(1)
  macro INT8_C(1)
  macro INTMAX_C(1)
+ macro S_ISBLK(1)
+ macro S_ISCHR(1)
+ macro S_ISDIR(1)
+ macro S_ISFIFO(1)
+ macro S_ISLNK(1)
+ macro S_ISREG(1)
+ macro S_ISSOCK(1)
  macro UINT16_C(1)
  macro UINT32_C(1)
  macro UINT64_C(1)
@@ -206,6 +484,7 @@ type Subscription
  macro _LIBCPP_NO_SANITIZE(1)
  macro _LIBCPP_PREFERRED_ALIGNOF(1)
  macro _LIBCPP_PREFERRED_NAME(1)
+ macro _LIBCPP_RELEASE_CAPABILITY(1)
  macro _LIBCPP_REQUIRES_CAPABILITY(1)
  macro _LIBCPP_TOSTRING(1)
  macro _LIBCPP_TOSTRING2(1)
@@ -219,5 +498,6 @@ type Subscription
  macro _PSTL_PRAGMA_SIMD_INCLUSIVE_SCAN(1)
  macro _PSTL_PRAGMA_SIMD_REDUCTION(1)
  macro _PSTL_PRAGMA_SIMD_SCAN(1)
+ macro __REDIR(2)
  macro __has_keyword(1)
  macro offsetof(2)

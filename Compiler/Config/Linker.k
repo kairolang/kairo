@@ -39,6 +39,7 @@ pub class LinkerOptions {
     pub var no_crt:          bool     = false ///< --no-crt
     pub var no_default_libs: bool     = false ///< --no-default-libs
     pub var entry:           string   = "main" ///< ELF entry only when there is no crt
+    pub var entry_set:       bool     = false ///< --entry given: no default start code (CompilerInstance::_runtime_sources)
     pub var cache_dir:       string   = "" ///< --cache-dir: where objects go
     pub var save_temps:      bool     = false ///< keep the object dir after linking
     pub var compile_only:    bool     = false ///< -c, -S, or an --emit set that does not link (EmitKinds::links)
@@ -202,7 +203,8 @@ pub class LinkerOptions {
         o.freestanding = args.get_bool("freestanding")
         o.no_crt       = args.get_bool("no-crt") || o.freestanding || uefi
         o.no_default_libs = args.get_bool("no-default-libs") || o.freestanding || uefi
-        o.entry = args.get_string("entry")
+        o.entry     = args.get_string("entry")
+        o.entry_set = args.is_set("entry")
         // Firmware calls the image's entry with (image, system_table): the os
         // root's start code, which keeps both and calls the program's efi_main.
         // --freestanding links no start code, so the program's own function

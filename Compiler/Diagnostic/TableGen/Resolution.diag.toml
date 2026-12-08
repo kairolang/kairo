@@ -1989,3 +1989,74 @@ group = "import"
 
     [R077.N]
     explain = "Points at the other definition, or at the macro that is defined differently for the two header lists."
+
+[R078]
+brief = "a similar name that the failed lookup may have meant"
+group = "name-lookup"
+
+    [R078.N]
+    explain = """
+    # did you mean
+
+    follows an error for a name, member, type or import path that does not exist: an undeclared
+    identifier (R020E), an unknown type name (R021E), a missing member (R025E), a name a selective
+    import does not find (R015E) or an import path that resolves to no file (R011E). it names the
+    declaration, member or module the misspelled one most likely means.
+
+    candidates are the names visible where the lookup failed (locals, parameters, members, the
+    file's declarations and imports), the members of the type for a member access, the files beside
+    the import path for an import, and, for an exact match only, a declaration in a file of the
+    program this file does not import. a candidate is offered when it differs only in case or
+    underscores, or when it is at most a third of the name's length in edits away (at least one); a
+    name of one letter is offered only for a case difference. among those, a function whose
+    parameters fit the call's argument count comes first, then the fewest edits, then the nearest
+    scope. a name the file cannot see (`priv`, or `prot` in another module) is named with the reason
+    instead.
+
+    ```kairo
+    fn f() -> i32 {
+        var count = 1
+        return coutn    // error R020E, note: did you mean 'count'?
+    }
+    ```
+
+    ## how to fix
+
+    apply the fix-it when there is one: it is given only when one candidate is clearly the best. for
+    a declaration in a file this one does not import, the fix-it adds the `import`. when several
+    candidates tie, they are listed and none is chosen.
+    """
+
+[R079]
+brief = "a module named by its full path many times with no import of it"
+group = "imports"
+
+    [R079.W]
+    explain = """
+    # a module named by its full path, again and again
+
+    a fully qualified path reaches a module the file does not import: `std::io::println("hi")` needs no
+    `import std::io`, and neither does `self::util::trim(s)` for the `util.k` beside the file. up to
+    three uses of one module in a file are fine. the fourth asks for the import: the warning is at the
+    fourth use, once per module, and a note points at each earlier use.
+
+    ```kairo
+    fn main() -> i32 {
+        std::io::println("a")
+        std::io::println("b")
+        std::io::println("c")
+        std::io::println("d")    // warning R079W: 'std::io' is named by its full path 4 times
+        return 0
+    }
+    ```
+
+    ## how to fix
+
+    import the module and use its name: `import std::io`, then `io::println("a")`. the fix-it adds the
+    import and shortens each use. it is not offered when the name the import would bind (`io`) already
+    names something in the file, since the import would collide with it; a use where that name means
+    something else keeps its full path.
+    """
+
+    [R079.N]
+    explain = "Points at an earlier use of the same module by its full path."

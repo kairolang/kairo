@@ -1148,7 +1148,9 @@ extend EmitIR {
             self._cg->out()->brk()
             self._cg->out()->spell(
                 at,
-                "static ::" + LowerTargets::union_global() + "<" + self._spell._type(
+                // `@init_priority`'s mark goes on the storage: its
+                // constructor is the dynamic initialization.
+                AttrFacts::init_priority_attr(d) + "static ::" + LowerTargets::union_global() + "<" + self._spell._type(
                     n->type_,
                 ) + "> " + store + "{&" + LowerTargets::global_init_thunk(leaf) + "};",
             )

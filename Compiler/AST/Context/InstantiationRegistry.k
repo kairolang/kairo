@@ -376,12 +376,17 @@ class PartialSelection {
 /// compute its panic facts. Every claim is the driver's, in group
 /// order: a parallel T front only records the mention, and the driver
 /// claims it at the group's turn (FrontendAction::_settle_once).
+///
+/// The last four are sweeps' latches: each TU's sweep asks
+/// InstantiationRegistry::pending for the entries still open for it
+/// instead of walking the whole registry, which grows with every TU.
 pub enum InstanceLatch derives u8 {
     Ambiguity = 0, ///< ambiguity_reported: SC157E at a naming site.
     Undecided,     ///< undecided_reported: SC158E at a naming site.
     PanicChecked,  ///< panic_checked: PanicEffectChecking asked its `try` arms.
     PanicDone,     ///< panic_done: PanicInstances computed its panic facts and fmt names.
     ExtentChecked, ///< extent_checked: ArrayIndexCheck sized its list literals.
+    LayoutSwept,   ///< layout_swept: EnumLayoutQuery::sweep wrote its final layout.
 }
 
 /// Where an InstanceEntry is in M1's discovery (Compiler/Spec/Generics.md#m1-enumeration):
@@ -553,6 +558,17 @@ pub class InstanceEntry derives HeapOwner {
     /// Its pattern's list literals over a value-parameter extent were
     /// counted against the extent at its arguments (ArrayIndexCheck).
     pub var extent_checked: bool = false
+    /// Its layout facts (adt_shape, adt_size, type_ids, payload_offset)
+    /// are final, or it is no generic ADT's instance: later sweeps skip it.
+    pub var layout_swept: bool = false
+    /// An argument names a type parameter (`Box<T>` inside a generic body):
+    /// a use at no instance of the program, which no sweep acts on. Fixed
+    /// at mint: args never change after.
+    pub var dep_args: bool = false
+    /// Bit `1 << l` while the entry sits in latch `l`'s pending queue
+    /// (InstantiationRegistry::pending), so it is queued once. Under the
+    /// registry's lock.
+    pub var queued: u8 = 0
     /// Its index in the registry's worklist when it was minted. Not kept up
     /// to date (a later mint can sort before it) and read by nothing; the
     /// order itself is `ord_rank` / `ord_seq`.
@@ -716,6 +732,17 @@ pub class InstantiationRegistry {
     /// Every ExtentLiteral, in record order. Few: only literals over a
     /// value-parameter extent.
     priv var _extent_lits: [ExtentLiteral]
+    /// Per InstanceLatch (indexed by its value), the entries its sweep may
+    /// still act on, by their primary's address: what pending() hands out.
+    /// The three live-entry sweeps' are queued by mark_live, LayoutSwept's
+    /// by the mint; an entry leaves at the first pending() after its latch
+    /// is taken. Ambiguity's and Undecided's stay empty (claimed at naming
+    /// sites, not swept).
+    priv var _pend: [llvm::DenseMap<u64, [*InstanceEntry]>; 6]
+    /// fid -> the entries note_formed gave that fid, in call order. A later
+    /// note_formed can move an entry to another fid: readers check
+    /// `formed_fid` again.
+    priv var _formed_in: llvm::DenseMap<u64, [*InstanceEntry]>
     /// When set (FrontendAction::refresh), every mark_live of an entry
     /// that is already live is recorded here with the use that asked: in a
     /// fresh run the FIRST use in the one-thread order owns the entry's
@@ -2349,9 +2376,9 @@ pub class InstantiationRegistry {
     /// writer of the latches, bar Retract's live-check re-arm,
     /// which runs with the pool quiescent.
     ///
-    /// A shared probe first: after the first TU every caller finds
-    /// the latch set, and the panic sweeps ask once per entry per
-    /// TU, so they should not queue on the exclusive lock.
+    /// No lock: the latch byte is exchanged atomically, so exactly one
+    /// caller sees it go from false to true. A plain load first, since
+    /// most callers find it taken.
     pub fn claim(self, e: *InstanceEntry?, l: InstanceLatch) -> bool {
         if self._frozen_now() {
             self._frozen_write("claim")
@@ -2365,14 +2392,11 @@ pub class InstantiationRegistry {
             return false
         }
 
-        var        lock = kairo::std::LockGuard(self._mu)
-        var unsafe *bit = self._latch(e, l)
-        if *bit {
-            return false
-        }
-
-        *bit = true
-        return true
+        return !__builtin_atomic_exchange(
+            unsafe (self._latch(e, l) as *bool),
+            true,
+            MemoryOrder::AcqRel,
+        )
     }
 
     /// `l` is already taken for `e`: a later claim is sure to lose. A
@@ -2383,8 +2407,10 @@ pub class InstantiationRegistry {
     }
 
     priv fn _latched(self, e: *InstanceEntry, l: InstanceLatch) -> bool {
-        var rlock = RegistryRead(self._read_mutex())
-        return *self._latch(e, l)
+        return __builtin_atomic_load(
+            unsafe (self._latch(e, l) as *const bool),
+            MemoryOrder::Acquire,
+        )
     }
 
     priv fn _latch(self, e: *InstanceEntry, l: InstanceLatch) -> unsafe *bool {
@@ -2399,10 +2425,167 @@ pub class InstantiationRegistry {
                 return unsafe &e->panic_done
             } case InstanceLatch::ExtentChecked {
                 return unsafe &e->extent_checked
+            } case InstanceLatch::LayoutSwept {
+                return unsafe &e->layout_swept
+            }
+        }
+    }
+
+    /// # Sweeps: what is still open for a latch
+
+    /// The entries latch `l`'s sweep may still act on, in worklist order
+    /// (collect()'s), appended to `out`, which comes in empty: every entry
+    /// queued for `l` whose latch is not taken. The PanicChecked,
+    /// PanicDone and ExtentChecked queues hold every entry made live whose
+    /// args are not dependent (dep_args), the LayoutSwept queue every entry
+    /// minted. An entry the sweep leaves unclaimed is handed out again by
+    /// the next call; a taken one leaves the queue here.
+    ///
+    /// `upto`: only entries keyed at or before that rank (collect_upto's
+    /// cut); later ones stay queued. `owners`: only entries whose body can
+    /// be one of these decls, by the instance_body rule: the entries of a
+    /// primary in `owners`, and of every primary with a registered partial
+    /// (whose body may be one of its partials, or whose selection may
+    /// still wait). `formed`: also every entry whose panic set note_formed
+    /// gave that fid, taken or not, keyed at or before `upto`.
+    ///
+    /// The driver thread's, between its groups' passes; the queues are
+    /// written under the lock by mark_live and the mint, which fronts
+    /// reach too.
+    pub fn pending(self,
+                   l:      InstanceLatch,
+                   out:    *[*InstanceEntry],
+                   upto:   u64          = u64::MAX,
+                   owners: *[*Decl]?    = null,
+                   formed: u32          = u32::MAX) {
+        if self._frozen_now() {
+            self._frozen_write("pending")
+        }
+
+        var lock = kairo::std::LockGuard(self._mu)
+        var *q   = &self._pend[l as u8 as usize]
+        if owners == &null {
+            var empty: [u64]
+            for var it = q->begin(); it != q->end(); ++it {
+                self._take(&it->second, l, upto, out)
+                if it->second.is_empty() {
+                    empty.push(it->first)
+                }
+            }
+
+            for var k: usize = 0; k < empty.size(); ++k {
+                q->erase(empty[k])
+            }
+        } else {
+            var seen        = llvm::DenseSet<u64>()
+            var keys: [u64]
+            for var i: usize = 0; i < owners->size(); ++i {
+                var k = (*owners)[i] as usize as u64
+                if !seen.contains(k) {
+                    seen.insert(k)
+                    keys.push(k)
+                }
+            }
+
+            for var it = self._partials.begin(); it != self._partials.end(); ++it {
+                if !seen.contains(it->first) {
+                    seen.insert(it->first)
+                    keys.push(it->first)
+                }
+            }
+
+            for var k: usize = 0; k < keys.size(); ++k {
+                var it = q->find(keys[k])
+                if it == q->end() {
+                    continue
+                }
+
+                self._take(&it->second, l, upto, out)
+                if it->second.is_empty() {
+                    q->erase(it)
+                }
             }
         }
 
-        return unsafe &e->panic_done
+        if formed != u32::MAX {
+            var it = self._formed_in.find(formed as u64)
+            if it != self._formed_in.end() {
+                for var i: usize = 0; i < it->second.size(); ++i {
+                    var *e = it->second[i]
+                    if e->formed_fid == formed && e->ord_rank <= upto {
+                        out->push(e)
+                    }
+                }
+            }
+        }
+
+        // The worklist is sorted by key and every key is one request's, so
+        // sorting by key is collect()'s order. An entry both queued and
+        // formed here comes out twice, side by side.
+        out->sort_by(
+            fn (a: *const *InstanceEntry, b: *const *InstanceEntry) -> Ordering {
+                if (*a)->ord_rank != (*b)->ord_rank {
+                    return (*a)->ord_rank <=> (*b)->ord_rank
+                }
+
+                return (*a)->ord_seq <=> (*b)->ord_seq
+            },
+        )
+
+        var n: usize = 0
+        for var i: usize = 0; i < out->size(); ++i {
+            if n > 0 && (*out)[n - 1] == (*out)[i] {
+                continue
+            }
+
+            (*out)[n] = (*out)[i]
+            n += 1
+        }
+
+        while out->size() > n {
+            out->pop()
+        }
+    }
+
+    /// Put `e` in `l`'s queue unless it is there or `l` is taken. Under the
+    /// lock.
+    priv fn _queue(self, e: *InstanceEntry, l: InstanceLatch) {
+        var bit = (1 as u8) << (l as u8)
+        if (e->queued & bit) != 0 || self._latched(e, l) {
+            return
+        }
+
+        e->queued = e->queued | bit
+        var key = (if (e->primary != null) => (unwrap!(e->primary) as usize) else => (0 as usize)) as u64
+        self._pend[l as u8 as usize][key].push(e)
+    }
+
+    /// One queue bucket: a taken entry leaves it, every other one stays and
+    /// goes to `out` when keyed at or before `upto`. Under the lock.
+    priv fn _take(self,
+                  list: *[*InstanceEntry],
+                  l:    InstanceLatch,
+                  upto: u64,
+                  out:  *[*InstanceEntry]) {
+        var bit       = (1 as u8) << (l as u8)
+        var n:  usize = 0
+        for var i: usize = 0; i < list->size(); ++i {
+            var *e = (*list)[i]
+            if self._latched(e, l) {
+                e->queued = e->queued & ~bit
+                continue
+            }
+
+            (*list)[n] = e
+            n += 1
+            if e->ord_rank <= upto {
+                out->push(e)
+            }
+        }
+
+        while list->size() > n {
+            list->pop()
+        }
     }
 
     pub fn mark_failed(self, e: *InstanceEntry?) {
@@ -2798,14 +2981,27 @@ pub class InstantiationRegistry {
 
         self._order = kept
         for var it = self._table.begin(); it != self._table.end(); ++it {
-            var list: *[*InstanceEntry] = &it->second
-            var *set                    = &gone
-            list->retain(
-                fn (x: *const *InstanceEntry) |set| -> bool {
-                    return !set->contains(*x as usize as u64)
-                },
-            )
+            Self::_without(&it->second, &gone)
         }
+
+        for var k: usize = 0; k < 6; ++k {
+            for var it = self._pend[k].begin(); it != self._pend[k].end(); ++it {
+                Self::_without(&it->second, &gone)
+            }
+        }
+
+        for var it = self._formed_in.begin(); it != self._formed_in.end(); ++it {
+            Self::_without(&it->second, &gone)
+        }
+    }
+
+    /// `list` without the entries whose address is in `gone`.
+    priv static fn _without(list: *[*InstanceEntry], gone: *llvm::DenseSet<u64>) {
+        list->retain(
+            fn (x: *const *InstanceEntry) |gone| -> bool {
+                return !gone->contains(*x as usize as u64)
+            },
+        )
     }
 
     /// # Enumeration (M1 / EmitPlan)
@@ -2898,6 +3094,14 @@ pub class InstantiationRegistry {
 
         e->liveness = InstLiveness::Live
         self._check_live(e)
+        // The sweeps over live entries see it from now on; a dependent
+        // one they never act on.
+        if !e->dep_args && e->primary != &null {
+            self._queue(e, InstanceLatch::PanicChecked)
+            self._queue(e, InstanceLatch::PanicDone)
+            self._queue(e, InstanceLatch::ExtentChecked)
+        }
+
         return true
     }
 
@@ -3077,6 +3281,7 @@ pub class InstantiationRegistry {
             e->args.push((args)[i])
         }
 
+        e->dep_args = self._any_dependent(args)
         if is_explicit {
             var unsafe **slot = unsafe &self._explicit[primary as usize as u64]
             if *slot == &null {
@@ -3093,6 +3298,7 @@ pub class InstantiationRegistry {
 
         // Every caller holds the lock: the worklist insert is the mint.
         self._insert_ordered(e)
+        self._queue(e, InstanceLatch::LayoutSwept)
         self._record(e, fid)
         return e
     }
@@ -3288,6 +3494,7 @@ pub class InstantiationRegistry {
         e->formed_at   = at
         e->formed_rank = kr
         e->formed_seq  = ks
+        self._formed_in[fid as u64].push(e)
     }
 
     /// `e`'s panic_types, assigned once: `types` copied into the arena

@@ -57,7 +57,14 @@ import builtin::base::intrinsics::*
 eval if defined!(KAIRO_STATIC_HEAP) {
     priv eval STATIC_HEAP_BYTES: usize = KAIRO_STATIC_HEAP!
 } else {
-    priv eval STATIC_HEAP_BYTES: usize = 65536
+    // 16-bit code reaches the first 64 KiB only, the image's own included:
+    // no buffer there, the heap is what the memory map leaves above the
+    // image (Lib/os/include/legacy_start.cc)
+    eval if defined!(__kairo_env_code16__) {
+        priv eval STATIC_HEAP_BYTES: usize = 0
+    } else {
+        priv eval STATIC_HEAP_BYTES: usize = 65536
+    }
 }
 
 priv eval WORD: usize = sizeof usize
@@ -456,10 +463,17 @@ priv fn audit() -> (bool, usize) {
 /// bounded number of steps whatever the heap holds.
 ///
 /// The static buffer is `-DKAIRO_STATIC_HEAP=<bytes>` large, 64 KiB by
-/// default. `add_region` adds memory the program owns (pages from the
-/// firmware, a range of the memory map), and `set_grow` installs a function
-/// the heap calls for more memory when a request does not fit. Memory that
-/// was added is never given back.
+/// default (none in 16-bit code, which reaches the first 64 KiB only).
+/// `add_region` adds memory the program owns (pages from the firmware, a
+/// range of the memory map), and `set_grow` installs a function the heap
+/// calls for more memory when a request does not fit. Memory that was added
+/// is never given back.
+///
+/// Where the os layer supplies the runtime (UEFI, x86 with no OS) this heap
+/// is the global allocator, and the start code feeds it: on UEFI a grow hook
+/// over the firmware's pages, and after `exit_boot_services` the free ranges
+/// of the memory map; on the BIOS targets the usable ranges of the memory
+/// map the boot loader or the BIOS reports.
 ///
 /// A block's size is rounded up to a multiple of two words and each block
 /// costs two more words of bookkeeping; each region costs six words.
@@ -676,5 +690,62 @@ pub class StaticHeap impl FullAllocator {
     /// Walks the whole heap; meant for tests and for finding a stray write.
     pub static fn check() -> bool {
         return audit().0
+    }
+}
+
+// The os layer's runtime (Lib/os/include) is linked: UEFI, and x86 with no
+// OS. The driver defines the macro there. System is then this heap
+// (alloc_raw.k), and the runtime's C (malloc, operator new, the memory map
+// it hands over) reaches it through the C names below.
+eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) {
+    // where the runtime's grow hook gets more memory: (min_bytes, &len) ->
+    // ptr, the tuple-free shape C can define
+    priv static grow_c: unsafe fn(usize, unsafe *usize) -> unsafe *u8 = no_grow_c
+
+    priv fn no_grow_c(min_bytes: usize, len: unsafe *usize) -> unsafe *u8 {
+        return &null
+    }
+
+    priv fn c_grow(min_bytes: usize) -> (unsafe *u8, usize) {
+        var n: usize = 0
+        var unsafe *p = grow_c(min_bytes, unsafe &n)
+        return (p, n)
+    }
+
+    ffi "c" fn kairo_static_heap_alloc(size: usize, align: usize) -> unsafe *u8 {
+        return StaticHeap::alloc(size, align)
+    }
+
+    ffi "c" fn kairo_static_heap_alloc_zeroed(size: usize, align: usize) -> unsafe *u8 {
+        return StaticHeap::alloc_zeroed(size, align)
+    }
+
+    ffi "c" fn kairo_static_heap_free(ptr: unsafe *u8, size: usize, align: usize) {
+        StaticHeap::free(ptr, size, align)
+    }
+
+    ffi "c" fn kairo_static_heap_resize(ptr:      unsafe *u8,
+                                        old_size: usize,
+                                        new_size: usize,
+                                        align:    usize) -> bool {
+        return StaticHeap::resize(ptr, old_size, new_size, align)
+    }
+
+    ffi "c" fn kairo_static_heap_realloc(ptr:      unsafe *u8,
+                                         old_size: usize,
+                                         new_size: usize,
+                                         align:    usize) -> unsafe *u8 {
+        return StaticHeap::realloc(ptr, old_size, new_size, align)
+    }
+
+    ffi "c" fn kairo_static_heap_add_region(ptr: unsafe *u8, len: usize) -> bool {
+        return StaticHeap::add_region(ptr, len)
+    }
+
+    // set_grow for C: `hook(min_bytes, &len)` returns the region and stores
+    // its length, or returns null
+    ffi "c" fn kairo_static_heap_set_grow(hook: unsafe fn(usize, unsafe *usize) -> unsafe *u8) {
+        grow_c = hook
+        StaticHeap::set_grow(c_grow)
     }
 }

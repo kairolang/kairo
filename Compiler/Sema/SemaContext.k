@@ -105,6 +105,37 @@ import Sema::Resolve::NameLookup::NameLookup
 import Sema::Resolve::ResolutionState::ResolutionState
 import Sema::Resolve::ResolutionTrace::ResolutionTrace
 
+/// MemberLookup's extension index for one TU: canonical target -> the
+/// `extend` blocks on it. MemberLookup builds and reads it; it lives here so
+/// every MemberLookup of a TU can share one (SemaContext::ext_stable).
+pub class ExtensionIndex {
+    /// record decl (canonical link) -> extensions targeting it. A key not in
+    /// split_decl holds EVERY resolved extension on it, seen or not, in walk
+    /// order, with fid_by_decl beside it; MemberLookup::_split then keeps the
+    /// seen ones here and moves the rest to hidden_by_decl. Every key exists
+    /// from the build on, so a split never inserts here: pointers the lookups
+    /// hand out into these values stay valid.
+    pub var by_decl:     llvm::DenseMap<u64, [*ExtensionDecl]>
+    pub var fid_by_decl: llvm::DenseMap<u64, [u32]>
+    pub var split_decl:  llvm::DenseSet<u64>
+    /// The same for canonical non-record targets (MemberLookup::_type_key).
+    pub var by_type:     llvm::DenseMap<u64, [*ExtensionDecl]>
+    pub var fid_by_type: llvm::DenseMap<u64, [u32]>
+    pub var split_type:  llvm::DenseSet<u64>
+    /// The extensions of a split key this TU does not see
+    /// (extension_visible): only read for the "import it to use it" note.
+    pub var hidden_by_decl: llvm::DenseMap<u64, [*ExtensionDecl]>
+    pub var hidden_by_type: llvm::DenseMap<u64, [*ExtensionDecl]>
+    /// Unseen extensions whose target T has not resolved yet (their file is
+    /// checked after this one): matched by the target's spelled leaf.
+    pub var hidden_unresolved: [*ExtensionDecl]
+    pub var built:             bool             = false
+
+    fn ExtensionIndex(self) { }
+
+    @move fn ExtensionIndex(self, other: Self) = default
+}
+
 /// Where the TU is in the Compiler/Spec/Pipeline.md pipeline. Monotonically
 /// advanced by the driver; passes ASSERT their preconditions against
 /// it instead of trusting the schedule ("one error, one home" only
@@ -388,6 +419,136 @@ pub struct LiteralCalls {
     var add_inst:     *InstanceEntry? = null
 }
 
+/// imports_reach's answers (`pub_only` off) for every file of one Sema run,
+/// one bitset per import group. Built by the driver before the run's first
+/// Sema: the edges are final by then, and a foreign TU made later has no
+/// edges, so the answers are the walk's. Read-only after build, so parallel
+/// fronts share it with no lock.
+pub class ImportReach {
+    priv var _group: llvm::DenseMap<u64, u64> ///< fid -> its group (fid widened: an edge target can be u32(-1)).
+    priv var _col:   llvm::DenseMap<u64, u64> ///< edge target fid -> its bit.
+    priv var _words: usize                    = 0
+    priv var _bits:  [u64] ///< every target group g reaches: _bits[g * _words .. (g + 1) * _words).
+    priv var _whole: [u8] ///< 0: group g reaches a TU outside the run, the walk answers.
+
+    fn ImportReach(self) { }
+
+    /// `fids` group by group, `starts` where each begins (ImportGroups):
+    /// strongly connected components, each after every group it imports, so
+    /// a group's imports outside it are done when it is reached.
+    pub fn build(self, const fids: [u32], const starts: [usize], g: *GlobalDisambigTable) {
+        self._group.clear()
+        self._col.clear()
+        self._bits.clear()
+        self._whole.clear()
+        var n = starts.size() - 1
+        for var gi: usize = 0; gi < n; ++gi {
+            for var k: usize = (starts[gi]); k < (starts[gi + 1]); ++k {
+                self._group[fids[k] as u64] = (gi as u64)
+            }
+        }
+
+        for var k: usize = 0; k < fids.size(); ++k {
+            var *tu? = _tu_of(g, fids[k])
+            if tu == &null {
+                continue
+            }
+
+            for var j: usize = 0; j < unwrap!(tu)->import_edges.size(); ++j {
+                var *e = unwrap!(tu)->import_edges.get(j)
+                if e != &null && self._col.find(e->target_fid as u64) == self._col.end() {
+                    var next = self._col.size() // before the insert grows it
+                    self._col[e->target_fid as u64] = next
+                }
+            }
+        }
+
+        var w = ((self._col.size() as usize) + 63) / 64
+        self._words = w
+        for var i: usize = 0; i < n * w; ++i {
+            self._bits.push(0)
+        }
+
+        for var gi: usize = 0; gi < n; ++gi {
+            var whole: u8 = 1
+            for var k: usize = (starts[gi]); k < (starts[gi + 1]); ++k {
+                var *tu? = _tu_of(g, fids[k])
+                if tu == &null {
+                    continue
+                }
+
+                for var j: usize = 0; j < unwrap!(tu)->import_edges.size(); ++j {
+                    var *e = unwrap!(tu)->import_edges.get(j)
+                    if e == &null {
+                        continue
+                    }
+
+                    var c = self._col.find(e->target_fid as u64)->second as usize
+                    self._bits[gi * w + c / 64] |= (1 as u64) << ((c % 64) as u64)
+                    var h = self._group.find(e->target_fid as u64)
+                    if h == self._group.end() {
+                        // a TU outside the run with edges of its own: its
+                        // closure is not here
+                        var *ot? = _tu_of(g, e->target_fid)
+                        if ot != &null && unwrap!(ot)->import_edges.size() > 0 {
+                            whole = 0
+                        }
+
+                        continue
+                    }
+
+                    var hg = h->second as usize
+                    if hg == gi {
+                        continue
+                    }
+
+                    if hg > gi || self._whole[hg] == 0 {
+                        whole = 0
+                        continue
+                    }
+
+                    for var x: usize = 0; x < w; ++x {
+                        self._bits[gi * w + x] |= self._bits[hg * w + x]
+                    }
+                }
+            }
+
+            self._whole.push(whole)
+        }
+    }
+
+    /// 1: `from` reaches `target`; 0: it does not; 2: not known here (a file
+    /// outside the run, or one whose closure leaves it), the caller walks.
+    pub fn answer(self, from: u32, target: u32) -> u8 {
+        var gi = self._group.find(from as u64)
+        if gi == self._group.end() {
+            return 2
+        }
+
+        var row = gi->second as usize
+        if self._whole[row] == 0 {
+            return 2
+        }
+
+        var c = self._col.find(target as u64)
+        if c == self._col.end() {
+            return 0
+        }
+
+        var b = c->second as usize
+        return ((self._bits[row * self._words + b / 64] >> ((b % 64) as u64)) & 1) as u8
+    }
+}
+
+priv fn _tu_of(g: *GlobalDisambigTable, fid: u32) -> *TranslationUnit? {
+    var *c? = g->get_context(fid)
+    if c == &null {
+        return &null
+    }
+
+    return c->tu
+}
+
 pub class SemaContext {
     pub var ctx:   *ASTContext
     pub var tu:    *TranslationUnit?
@@ -486,9 +647,17 @@ pub class SemaContext {
 
     /// Whether each conditional extension asked about so far exists in this
     /// TU (extension_gate_holds), keyed by the ExtensionDecl's address.
-    /// MemberLookup's index is rebuilt per MemberLookup, and the answer is
-    /// a lookup per path.
+    /// Asked when a lookup first reaches the extension's target, and the
+    /// answer is a lookup per path.
     pub var gate_answers: llvm::DenseMap<u64, bool>
+    /// No file MemberLookup's extension index reads changes while this TU's
+    /// Sema runs, so its MemberLookups share ext_index instead of each
+    /// building one. The driver sets it for a front group's TUs
+    /// (SemaSlot::run_front): they declare no extension, and a barrier
+    /// group, the only kind whose extensions change, never runs beside them.
+    /// The Semas die with their group, before any file is checked again.
+    pub var ext_stable: bool           = false
+    pub var ext_index:  ExtensionIndex
     /// Conditional extensions of this file whose paths the file does not
     /// declare itself (ExtensionGate::local false). Counted by
     /// DeclaredQueryFolding; ConditionalExtensionCheck walks the file only
@@ -671,6 +840,8 @@ pub class SemaContext {
     /// all ask it, so the three cannot disagree. Membership only.
     pub var ext_visible:       llvm::DenseSet<u64>
     pub var ext_visible_built: bool                = false
+    /// The run's import closures, set by the driver (null: imports_reach walks).
+    pub var reach: *ImportReach? = null
 
     /// Every `typeof e` written in a type position, in the order T met
     /// them. T cannot resolve one (no expression has a type yet); a
@@ -920,12 +1091,7 @@ pub class SemaContext {
             return &null
         }
 
-        var *c? = self.g->get_context(fid)
-        if c == &null {
-            return &null
-        }
-
-        return c->tu
+        return _tu_of(self.g, fid)
     }
 
     /// File `from` imports `target`, transitively. `pub_only`: through
@@ -934,6 +1100,13 @@ pub class SemaContext {
     pub fn imports_reach(self, from: u32, target: u32, pub_only: bool) -> bool {
         if from == u32::MAX {
             return false
+        }
+
+        if !pub_only && self.reach != &null {
+            var a = unwrap!(self.reach)->answer(from, target)
+            if a != 2 {
+                return a == 1
+            }
         }
 
         var *start? = self.tu_of_fid(from)

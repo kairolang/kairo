@@ -58,7 +58,6 @@ import Diagnostic::Code::DiagCode
 import Diagnostic::Engine::DiagEngine
 import Diagnostic::Registry::DiagID
 import Diagnostic::Severity::DiagSeverity
-import Interop::Clang::BuiltinsSet::BuiltinsSet
 import Interop::Clang::ClangBackend::ClangBackend
 import Interop::Clang::HeaderSet::HeaderSet
 import Interop::Clang::HeaderSetCache::HeaderSetCache
@@ -90,7 +89,21 @@ import Parser::Shared::StringOperand::{
     refused_prefix_message,
     refused_suffix_message,
 }
-import Preprocessor::DepScanner::DepScanner
+import Preprocessor::DepScanner::{
+    BRANCH_DEAD,
+    BRANCH_LIVE,
+    BRANCH_OPEN,
+    BRANCH_SEMA,
+    CHAIN_TAKEN,
+    COND_FALSE,
+    COND_OPEN,
+    COND_SEMA,
+    COND_TRUE,
+    DepScanner,
+    branch_of_cond,
+    fold_cond_or,
+    target_defines,
+}
 import Preprocessor::FileImportIndex::FileImportIndex
 import Preprocessor::MacroTable::{
     MacroEntry,
@@ -208,19 +221,6 @@ const BRACE_BRANCH: u8 = 1
 const BRACE_BLOCK:  u8 = 2
 const BRACE_GROUP:  u8 = 3
 
-/// What the preprocessor knows of an `eval if` condition before Sema folds
-/// it. A condition made of `true`, `false`, `!`, `&&`, `||`, parentheses
-/// and `defined!` is the preprocessor's to decide. One that reads anything
-/// else is COND_SEMA, or COND_OPEN when it also asks `defined!`, and its
-/// branches are walked as plain text. A `defined!` is decided when the name
-/// is a Kairo macro, and in a file with no ffi import by the target's
-/// predefined macros, which is all Sema asks there; else it is COND_OPEN:
-/// one of the file's headers may define the name.
-const COND_FALSE: u8 = 0
-const COND_TRUE:  u8 = 1
-const COND_OPEN:  u8 = 2
-const COND_SEMA:  u8 = 3
-
 /// Why a condition is undecided in the walk, for S109N: it reads more than
 /// the preprocessor folds; a `defined!` that an ffi header may answer; a
 /// `defined!` with no target to answer it (no clang); a `defined!` a
@@ -234,71 +234,6 @@ const WHY_CYCLE:  u8 = 4
 const FFI_UNREAD: u8 = 0
 const FFI_NONE:   u8 = 1
 const FFI_SOME:   u8 = 2
-
-/// An `eval if` branch as the walk treats it: BRANCH_LIVE is walked as any
-/// other text; BRANCH_OPEN is walked, and an unknown macro in it is an
-/// error only if Sema keeps the branch; BRANCH_DEAD is not walked at all;
-/// BRANCH_SEMA is walked as BRANCH_LIVE, but whether it is kept is Sema's
-/// to decide (a condition without `defined!`). An unknown macro, an
-/// ambiguous one, a `compile_error!`, `compile_warn!` or `compile_note!` in
-/// an OPEN or SEMA branch is reported only if Sema keeps the branch.
-///
-/// A branch has one BRANCH_* for its text and one for its macros. The text's
-/// is decided only by a `defined!` of a Kairo macro or a -D name: a branch
-/// decided by a literal or by the target's macros keeps its statements for
-/// the parser, Sema and kfmt, and Sema drops them. Its macros' is decided
-/// by every rule _cond_value knows: a `macro` in a branch DEAD for macros
-/// defines nothing, and one in an OPEN or SEMA one is S109E: macros expand
-/// before Sema folds, so it would exist whether the branch is kept or not.
-const BRANCH_LIVE: u8 = 0
-const BRANCH_OPEN: u8 = 1
-const BRANCH_DEAD: u8 = 2
-const BRANCH_SEMA: u8 = 3
-
-/// The else-if chain a branch belongs to, as bits: CHAIN_TAKEN when the
-/// condition of this branch or an earlier one is known true (every later
-/// branch is dead), CHAIN_OPEN when one of them is not known, CHAIN_SEMA
-/// when one of them is COND_SEMA.
-const CHAIN_TAKEN: u8 = 1
-const CHAIN_OPEN:  u8 = 2
-const CHAIN_SEMA:  u8 = 4
-
-/// The BRANCH_* of a branch of chain `chain` that is not known dead.
-priv fn branch_of_chain(chain: u8) -> u8 {
-    if (chain & CHAIN_OPEN) != 0 {
-        return BRANCH_OPEN
-    }
-
-    if (chain & CHAIN_SEMA) != 0 {
-        return BRANCH_SEMA
-    }
-
-    return BRANCH_LIVE
-}
-
-/// The BRANCH_* of a branch whose condition is `v` (COND_*), in a chain
-/// that is `chain` so far, and the chain's bits after it into `after`. A
-/// chain already taken makes every later branch dead, whatever its
-/// condition.
-priv fn branch_of_cond(v: u8, chain: u8, @inout after: u8) -> u8 {
-    after = chain
-    if (chain & CHAIN_TAKEN) != 0 || v == COND_FALSE {
-        return BRANCH_DEAD
-    }
-
-    if v == COND_SEMA {
-        after = chain | CHAIN_SEMA
-        return branch_of_chain(after)
-    }
-
-    if v == COND_TRUE {
-        after = chain | CHAIN_TAKEN
-        return branch_of_chain(chain)
-    }
-
-    after = chain | CHAIN_OPEN
-    return BRANCH_OPEN
-}
 
 /// A branch guard is the `#if` expression under which the branch is taken,
 /// as clang's preprocessor reads it: "1" always, "0" never, "" when the
@@ -380,6 +315,15 @@ pub class PPWalker {
     }
 
     priv var _block_macros: [Self::BlockMacro] ///< innermost block last.
+
+    /// An import a block writes (ImportDecl::block_scoped), until the `}`
+    /// that closes the block stamps its block_end.
+    struct BlockImport {
+        var decl:  *ImportDecl
+        var depth: i32         ///< the block's place in _braces, from 1.
+    }
+
+    priv var _block_imports: [Self::BlockImport] ///< innermost block last.
     /// Every `{` the walk has open, outermost first: BRACE_MODULE (a module's
     /// own), BRACE_BRANCH (an `eval if` branch: its declarations are the
     /// enclosing scope's, so it is no scope for a macro either), BRACE_GROUP
@@ -428,11 +372,15 @@ pub class PPWalker {
     /// The target's clang, for its predefined macros (_target_macro). Null
     /// in tooling runs with no clang: a `defined!` of a name that is no
     /// Kairo macro then stays undecided.
-    priv var _backend:     *ClangBackend? = null
-    priv var _ffi_scan:    u8             = FFI_UNREAD ///< _file_imports_ffi's answer, once read.
-    priv var _open_depth:  i32            = 0 ///< BRANCH_OPEN branches the walk is inside.
-    priv var _sema_depth:  i32            = 0 ///< BRANCH_SEMA branches the walk is inside.
-    priv var _skip_dead:   bool           = false ///< the `{` just emitted opened a BRANCH_DEAD branch.
+    priv var _backend: *ClangBackend? = null
+    /// The modules the dependency scan left out of the graph because only
+    /// untaken imports reach them (PreProcessor::_left_out); null in a run
+    /// with no scan.
+    priv var _left_out:    *{u32}?       = null
+    priv var _ffi_scan:    u8            = FFI_UNREAD ///< _file_imports_ffi's answer, once read.
+    priv var _open_depth:  i32           = 0 ///< BRANCH_OPEN branches the walk is inside.
+    priv var _sema_depth:  i32           = 0 ///< BRANCH_SEMA branches the walk is inside.
+    priv var _skip_dead:   bool          = false ///< the `{` just emitted opened a BRANCH_DEAD branch.
     priv var _block_owned: [*MacroEntry] ///< every block macro of the walk; freed with it.
 
     /// ffi headers this file imports, spelled as HeaderSet::unquote does,
@@ -547,7 +495,10 @@ pub class PPWalker {
 
         // before this file registers a macro or looks one up: `prot` is
         // checked against it on both sides
-        macros->set_module_dir(fid, module_dir_of_path(sm->get_filename(fid)))
+        macros->set_module_dir(
+            fid,
+            module_dir_of_path(sm->get_filename(fid), resolver),
+        )
 
         self._imports = @create FileImportIndex(
             sym,
@@ -577,6 +528,23 @@ pub class PPWalker {
         self._backend = be
     }
 
+    /// The modules the scan left out (PreProcessor::_left_out). Set before
+    /// the read.
+    fn set_left_out(self, left_out: *{u32}?) {
+        self._left_out = left_out
+    }
+
+    /// Whether this file has an ffi import, as the dependency scan read it
+    /// (ScanRecord::imports_ffi: 1 none, 2 some, 0 not known), so
+    /// _file_imports_ffi need not lex the file for it. Set before the read.
+    fn set_imports_ffi(self, known: u8) {
+        if known == 1 {
+            self._ffi_scan = FFI_NONE
+        } else if known == 2 {
+            self._ffi_scan = FFI_SOME
+        }
+    }
+
     /// the prelude for macros: the file behaves as though it wrote
     /// `import builtin::*`, searched after its own imports so an explicit
     /// import, or the file's own macro, of the same name wins.
@@ -596,7 +564,12 @@ pub class PPWalker {
     /// Sema (the class is typed first, its N binding the lang item),
     /// and it binds the class's names as the builtin root's
     /// re-export did when every program loaded it.
-    fn add_implicit_import(self, target: u32) {
+    ///
+    /// With `qualified`, the import is of a module the file names by that
+    /// full path without importing it (DepGraph::qualified): a plain one
+    /// that binds no name, for the edge, and that N and T match the path
+    /// against (ImportDecl::qualified_path).
+    fn add_implicit_import(self, target: u32, const qualified: string = "") {
         var rng = SourceRange::invalid()
         if self._sm != &null {
             var loc = self._sm->get_loc(self._fid, 0)
@@ -604,7 +577,8 @@ pub class PPWalker {
         }
 
         var *id = ImportDecl::create(self._ctx, rng, ImportKind::Native)
-        id->is_wildcard    = true
+        id->is_wildcard    = qualified.is_empty()
+        id->qualified_path = qualified.copy()
         id->is_prelude     = true
         id->resolved_fid   = target
         id->file_seg_count = 1
@@ -938,8 +912,8 @@ pub class PPWalker {
                           else => VisibilityKind::Protected
                 var nk = self._src->peek(1).kind
                 if nk == TokenKind::KwImport {
-                    self._src->next() // consume visibility keyword
-                    self._handle_import(vis)
+                    var kw = self._src->next() // consume visibility keyword
+                    self._handle_import(vis, kw.range)
                     continue
                 }
 
@@ -1285,6 +1259,12 @@ pub class PPWalker {
                 && (self._block_macros[self._block_macros.size() - 1].depth as usize) > self._braces.size() {
                 self._block_macros.pop()
             }
+
+            while !self._block_imports.is_empty()
+                && (self._block_imports[self._block_imports.size() - 1].depth as usize) > self._braces.size() {
+                self._block_imports[self._block_imports.size() - 1].decl->block_end = t.range
+                self._block_imports.pop()
+            }
         }
 
         return true
@@ -1422,7 +1402,16 @@ pub class PPWalker {
         }
 
         var pos: usize = 0
-        var v          = self._cond_or(&toks, &pos, &text)
+        var v = fold_cond_or(
+            &toks,
+            &pos,
+            &text,
+            self._tcm,
+            fn(name: Token, whole: SourceRange) -> u8 {
+                return self._defined_of(name, whole)
+            },
+        )
+
         if pos != toks.size() {
             text = ""
             return self._cond_unread(&toks, at, asks)
@@ -1444,145 +1433,33 @@ pub class PPWalker {
         return if (asks) => (COND_OPEN) else => COND_SEMA
     }
 
-    priv fn _cond_or(self, toks: *[Token], @inout pos: usize, @inout text: string) -> u8 {
-        var v = self._cond_and(toks, &pos, &text)
-        while pos < toks->size()
-            && ((*toks)[pos].kind == TokenKind::OpPipePipe
-                || (*toks)[pos].kind == TokenKind::KwOr) {
-            pos += 1
-            text.push_str(" || ")
-            var r = self._cond_and(toks, &pos, &text)
-            if v == COND_TRUE || r == COND_TRUE {
-                v = COND_TRUE
-            } else if v == COND_OPEN || r == COND_OPEN {
-                v = COND_OPEN
-            }
-        }
+    /// `defined!(name)` (`whole` the call) as this walk answers it: true for
+    /// a Kairo macro or a -D name in reach, else, reading with every rule,
+    /// the target's answer (_target_macro). An undecided one is the
+    /// condition's reason for S109N when it has none yet.
+    priv fn _defined_of(self, name: Token, whole: SourceRange) -> u8 {
+        var probe = Self::InvocationInfo()
+        probe.name     = name
+        probe.name_sym = self._sym->intern(TokenText::spelling(name, self._tcm))
 
-        return v
-    }
-
-    priv fn _cond_and(self, toks: *[Token], @inout pos: usize, @inout text: string) -> u8 {
-        var v = self._cond_unary(toks, &pos, &text)
-        while pos < toks->size()
-            && ((*toks)[pos].kind == TokenKind::OpAmpAmp || (*toks)[pos].kind == TokenKind::KwAnd) {
-            pos += 1
-            text.push_str(" && ")
-            var r = self._cond_unary(toks, &pos, &text)
-            if v == COND_FALSE || r == COND_FALSE {
-                v = COND_FALSE
-            } else if v == COND_OPEN || r == COND_OPEN {
-                v = COND_OPEN
-            }
-        }
-
-        return v
-    }
-
-    /// A token outside the grammar, or no token at all, moves `pos` past
-    /// the end, so the caller's "all tokens read" test fails, the condition
-    /// is open and has no `#if` form. A Kairo macro is `1` in `text`:
-    /// clang's preprocessor never sees it.
-    priv fn _cond_unary(self, toks: *[Token], @inout pos: usize, @inout text: string) -> u8 {
-        if pos >= toks->size() {
-            pos = toks->size() + 1
-            return COND_OPEN
-        }
-
-        var t = (*toks)[pos]
-        if t.kind == TokenKind::OpExclaim || t.kind == TokenKind::KwNot {
-            pos += 1
-            text.push_str("!")
-            var v = self._cond_unary(toks, &pos, &text)
-            if v == COND_OPEN {
-                return COND_OPEN
-            }
-
-            return if (v == COND_TRUE) => (COND_FALSE) else => COND_TRUE
-        }
-
-        if t.kind == TokenKind::KwTrue {
-            pos += 1
-            text.push_str("1")
+        probe.range = name.range
+        probe.found = true
+        if self._resolve(probe) != &null {
             return COND_TRUE
         }
 
-        if t.kind == TokenKind::KwFalse {
-            pos += 1
-            text.push_str("0")
-            return COND_FALSE
+        var why: u8 = WHY_TARGET
+        var v:   u8 = COND_OPEN
+        if self._cu_full {
+            v = self._target_macro(TokenText::spelling(name, self._tcm), &why)
         }
 
-        if t.kind == TokenKind::OpLParen {
-            pos += 1
-            text.push_str("(")
-            var v = self._cond_or(toks, &pos, &text)
-            if pos >= toks->size() || (*toks)[pos].kind != TokenKind::OpRParen {
-                pos = toks->size() + 1
-                return COND_OPEN
-            }
-
-            pos += 1
-            text.push_str(")")
-            return v
+        if v == COND_OPEN && !self._cu_at.is_valid() {
+            self._cu_at  = whole
+            self._cu_why = why
         }
 
-        // defined ! ( NAME )
-        if t.kind == TokenKind::LitIdentifier
-            && pos + 4 < toks->size()
-            && TokenText::spelling(t, self._tcm) == LangIntrinsics::defined()
-            && (*toks)[pos + 1].kind == TokenKind::OpExclaim
-            && (*toks)[pos + 2].kind == TokenKind::OpLParen
-            && (*toks)[pos + 3].kind == TokenKind::LitIdentifier
-            && (*toks)[pos + 4].kind == TokenKind::OpRParen {
-            var name  = (*toks)[pos + 3]
-            var whole = t.range | (*toks)[pos + 4].range
-            var probe = Self::InvocationInfo()
-            probe.name = name
-            probe.name_sym = self._sym->intern(
-                TokenText::spelling(name, self._tcm),
-            )
-
-            probe.range = name.range
-            probe.found = true
-            pos += 5
-            if self._resolve(probe) != &null {
-                text.push_str("1")
-                return COND_TRUE
-            }
-
-            var why: u8 = WHY_TARGET
-            var v:   u8 = COND_OPEN
-            if self._cu_full {
-                v = self._target_macro(
-                    TokenText::spelling(name, self._tcm),
-                    &why,
-                )
-            }
-
-            if v == COND_TRUE {
-                text.push_str("1")
-                return COND_TRUE
-            }
-
-            if v == COND_FALSE {
-                text.push_str("0")
-                return COND_FALSE
-            }
-
-            if !self._cu_at.is_valid() {
-                self._cu_at  = whole
-                self._cu_why = why
-            }
-
-            text.push_str("defined(")
-            text.push_str(TokenText::spelling(name, self._tcm))
-            text.push_str(")")
-            return COND_OPEN
-        }
-
-        pos = toks->size() + 1
-        return COND_OPEN
+        return v
     }
 
     /// `defined!(name)` for a name that is no Kairo macro: clang's answer,
@@ -1599,29 +1476,13 @@ pub class PPWalker {
         }
 
         why = WHY_TARGET
-        if self._backend == &null {
-            return COND_OPEN
-        }
-
-        // Started on the pool before the walk; a walk that gets here first
-        // starts it itself (locked, idempotent).
-        var *be = unwrap!(self._backend)
-        be->startup()
-        var o: unsafe *BuiltinsSet = be->oracle()
-        if o == &null {
-            return COND_OPEN
-        }
-
-        if o->predefined(name) {
-            return COND_TRUE
-        }
-
-        if self._phase != WalkPhase::Walking {
+        var v = target_defines(self._backend, name)
+        if v == COND_FALSE && self._phase != WalkPhase::Walking {
             why = WHY_CYCLE
             return COND_OPEN
         }
 
-        return COND_FALSE
+        return v
     }
 
     /// Whether this file writes an ffi import anywhere: a header below the
@@ -2207,12 +2068,29 @@ pub class PPWalker {
 
     //  Imports
 
-    priv fn _handle_import(self, default_vis: VisibilityKind) {
+    priv fn _handle_import(self,
+                           default_vis: VisibilityKind,
+                           vis_range:   SourceRange = SourceRange::invalid()) {
         var _t = TimeRegion("Import")
 
         // visibility already consumed by caller when prefixed; default_vis
         // carries Private unless caller saw pub/prot/priv.
         var vis = default_vis
+
+        // A block's import is seen in that block only, so nothing can
+        // re-export it: `pub` / `prot` there is dropped, with a warning.
+        var in_block = self._in_block()
+        if in_block && vis != VisibilityKind::Private {
+            if !self._quiet && vis_range.is_valid() {
+                self._diag->report(
+                    DiagCode(DiagID::R001W),
+                    vis_range.start,
+                    "an import inside a block is seen only in that block, so nothing re-exports it; the visibility is ignored",
+                ).first(vis_range)->remove(vis_range, "remove the visibility")->emit()
+            }
+
+            vis = VisibilityKind::Private
+        }
 
         var cur  = self._cursor()
         var spec = cur.parse_import_spec() // shared grammar (consumes stmt)
@@ -2224,6 +2102,13 @@ pub class PPWalker {
         // build the ImportDecl node into the TU (authority for klib)
         var *id = self._build_import_decl(&spec, vis)
         self._tu->imports.push(id)
+        if in_block {
+            id->block_scoped = true
+            var bi = Self::BlockImport{}
+            bi.decl  = id
+            bi.depth = self._block_depth()
+            self._block_imports.push(bi)
+        }
 
         // resolve NOW; errors HERE. record() stamps id->resolved_fid and hands
         // back the source-module fid; a resolved import becomes a TU import
@@ -2232,12 +2117,29 @@ pub class PPWalker {
         // Resolved is file_seg_count, not a non-zero fid: fid 0 is the first
         // input, which a module it imports may import back (an import cycle
         // through the entry file), and that edge must not be dropped with the rest.
+        //
+        // A branch dead for macros is one Sema drops too (the same target
+        // decides it): an import there that lists no names is only resolved
+        // and gets no edge (FileImportIndex::record, `untaken`). The
+        // dependency scan reads the branch the same way (DepScanner::
+        // _track_branch), so its module is in the graph only when a live
+        // import reaches it.
+        var untaken = self._mdead_depth > 0 && !id->has_items && !id->last_seg_is_macro
         var target_fid = self._imports->record(
             id,
             *self._tracker->current_scope(),
+            untaken,
         )
 
-        if id->file_seg_count > 0 {
+        if id->file_seg_count > 0 && !id->untaken {
+            if self._left_out != &null && target_fid in *unwrap!(self._left_out) {
+                self._diag->report(
+                    DiagCode(DiagID::I003E),
+                    id->range.start,
+                    "this import is in a branch the dependency scan read as not taken, so its module was never loaded",
+                ).first(id->range)->emit()
+            }
+
             var edge = ImportEdge{}
             edge.target_fid = target_fid
             edge.decl       = id

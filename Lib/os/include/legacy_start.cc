@@ -1,0 +1,216 @@
+/* --- The Kairo Project ----------------- Lib/os/include/legacy_start.cc --- *
+ *
+ *   The start code of an x86 program with no OS (BIOS), between the image's
+ *   own start (Linker/API/Flavor/Image.k) and main:
+ *
+ *     0. on 32-bit x86, SSE on (CR0.EM clear, CR0.MP, CR4.OSFXSR and
+ *        OSXMMEXCPT set): the prelude's f16 and bf16 have the program
+ *        built with SSE2, and an SSE instruction faults until this ran;
+ *     1. the fault vectors (x86_rt.c), in protected and long mode;
+ *     2. the heap: StaticHeap gets the usable ranges of the memory map,
+ *        each cut to what lies above the image and below what the code can
+ *        address. The map is the one a stage in real mode collected:
+ *          - 16-bit code is that stage itself and walks E820 (int 15h); it
+ *            reaches the first 64 KiB only;
+ *          - 32-bit code entered by a Multiboot or Multiboot2 loader reads
+ *            the loader's map (its EAX and EBX, passed here by the image's
+ *            start code); memory under the loader's own structures and
+ *            modules stays theirs;
+ *          - anything else starts with the static buffer alone.
+ *     3. the static constructors (.init_array), since no loader runs them;
+ *     4. main, whose status is returned to the image's start code.
+ *
+ *   Linked when the entry is the default one. A program that names its own
+ *   entry (--entry) gets none of this: its heap is the static buffer.
+ *
+ *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+ *   Copyright (c) 2026 Dhruvan Kartik
+ *
+ * ------------------------------------------------------------------------- */
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "legacy.hh"
+
+extern "C" {
+bool kairo_static_heap_add_region(unsigned char *ptr, size_t len) noexcept;
+void os_x86_faults_install(void) noexcept;
+/* the program's main; C++ does not let code name `main` itself */
+int os_legacy_main(void) noexcept __asm__("main");
+int os_legacy_start_c(uint32_t magic, uint32_t info) noexcept __attribute__((used));
+
+/* the end of the image, .bss included (lld defines it) */
+extern char _end[];
+
+typedef void (*os_legacy_ctor)(void);
+extern os_legacy_ctor __init_array_start[] __attribute__((weak));
+extern os_legacy_ctor __init_array_end[] __attribute__((weak));
+}
+
+namespace {
+
+/* the map, copied before any of it goes to the heap: the heap writes into
+ * the ranges it gets, and a loader's map may sit in one of them */
+struct range {
+    uint64_t base;
+    uint64_t len;
+};
+constexpr int MAX_RANGES = 32;
+range         ranges[MAX_RANGES];
+int           count;
+
+void keep(uint64_t base, uint64_t len) {
+    if (count < MAX_RANGES && len) {
+        ranges[count++] = {base, len};
+    }
+}
+
+/* the ranges, cut to [floor, ceil), to the heap */
+void give(uint64_t floor, uint64_t ceil) {
+    for (int i = 0; i < count; ++i) {
+        uint64_t lo = ranges[i].base;
+        uint64_t hi = lo + ranges[i].len < lo ? ~(uint64_t)0 : lo + ranges[i].len;
+        lo          = lo < floor ? floor : lo;
+        hi          = hi > ceil ? ceil : hi;
+        if (hi > lo) {
+            kairo_static_heap_add_region(reinterpret_cast<unsigned char *>(static_cast<uintptr_t>(lo)), static_cast<size_t>(hi - lo));
+        }
+    }
+}
+
+uint64_t past(uint64_t floor, uint64_t end) { return end > floor ? end : floor; }
+
+#if defined(__kairo_env_code16__)
+
+void map() {
+    os::e820_entry e;
+    os::bios_u32   next = 0;
+    do {
+        if (os::e820_next(&e, &next) == 0) {
+            break;
+        }
+        if (e.kind == 1 && (e.attributes & 1)) {
+            keep(e.base, e.length);
+        }
+    } while (next != 0);
+    give(reinterpret_cast<uintptr_t>(_end), 0x10000);
+}
+
+#elif defined(__i386__)
+
+constexpr uint32_t MB1_MAGIC = 0x2BADB002;
+constexpr uint32_t MB2_MAGIC = 0x36D76289;
+
+uint32_t u32(uint32_t at) { return *reinterpret_cast<const uint32_t *>(static_cast<uintptr_t>(at)); }
+uint64_t u64(uint32_t at) { return u32(at) | static_cast<uint64_t>(u32(at + 4)) << 32; }
+
+uint32_t cstr_end(uint32_t at) {
+    while (*reinterpret_cast<const char *>(static_cast<uintptr_t>(at))) {
+        ++at;
+    }
+    return at + 1;
+}
+
+/* Multiboot 1: flags, mods at 20/24 (bit 3), cmdline at 16 (bit 2), the
+ * map at 44/48 (bit 6), entries {size, base, len, type} each `size` + 4
+ * bytes long. */
+uint64_t map_mb1(uint32_t info) {
+    uint32_t flags = u32(info);
+    uint64_t floor = past(reinterpret_cast<uintptr_t>(_end), info + 120);
+    if (flags & (1 << 2)) {
+        floor = past(floor, cstr_end(u32(info + 16)));
+    }
+    if (flags & (1 << 3)) {
+        uint32_t n = u32(info + 20), at = u32(info + 24);
+        floor      = past(floor, at + 16 * n);
+        for (uint32_t i = 0; i < n; ++i) {
+            floor = past(floor, u32(at + 16 * i + 4));
+        }
+    }
+    if (flags & (1 << 6)) {
+        uint32_t len = u32(info + 44), at = u32(info + 48);
+        floor        = past(floor, at + len);
+        for (uint32_t p = at; p < at + len; p += u32(p) + 4) {
+            if (u32(p + 20) == 1) {
+                keep(u64(p + 4), u64(p + 12));
+            }
+        }
+    }
+    return floor;
+}
+
+/* Multiboot2: total size, then tags {type, size} on 8-byte boundaries;
+ * 3 a module {start, end, string}, 6 the map {entry size, version, then
+ * entries {base, len, type, reserved}}, 0 the end. */
+uint64_t map_mb2(uint32_t info) {
+    uint64_t floor = past(reinterpret_cast<uintptr_t>(_end), info + u32(info));
+    for (uint32_t t = info + 8; u32(t) != 0; t += (u32(t + 4) + 7) & ~7u) {
+        if (u32(t) == 3) {
+            floor = past(floor, u32(t + 12));
+        } else if (u32(t) == 6) {
+            uint32_t esize = u32(t + 8);
+            for (uint32_t p = t + 16; esize && p + esize <= t + u32(t + 4); p += esize) {
+                if (u32(p + 16) == 1) {
+                    keep(u64(p), u64(p + 8));
+                }
+            }
+        }
+    }
+    return floor;
+}
+
+void map(uint32_t magic, uint32_t info) {
+    uint64_t floor;
+    if (magic == MB1_MAGIC) {
+        floor = map_mb1(info);
+    } else if (magic == MB2_MAGIC) {
+        floor = map_mb2(info);
+    } else {
+        return;
+    }
+    give(floor, static_cast<uint64_t>(1) << 32);
+}
+
+#endif
+
+} // namespace
+
+#if defined(__i386__)
+/* os_legacy_start: SSE on, then the C half with the arguments as they came.
+ * In assembly, since compiled code may use SSE anywhere. The same text
+ * serves 16-bit code, where the assembler adds the operand-size prefixes. */
+__asm__(".text\n"
+        ".globl os_legacy_start\n"
+        "os_legacy_start:\n"
+        "  movl %cr0, %eax\n"
+        "  andl $-5, %eax\n"   /* EM off */
+        "  orl $2, %eax\n"     /* MP on */
+        "  movl %eax, %cr0\n"
+        "  movl %cr4, %eax\n"
+        "  orl $0x600, %eax\n" /* OSFXSR, OSXMMEXCPT */
+        "  movl %eax, %cr4\n"
+        "  jmp os_legacy_start_c\n");
+#else
+extern "C" int os_legacy_start(uint32_t magic, uint32_t info) noexcept { return os_legacy_start_c(magic, info); }
+#endif
+
+extern "C" int os_legacy_start_c(uint32_t magic, uint32_t info) noexcept {
+    os_x86_faults_install();
+#if defined(__kairo_env_code16__)
+    (void)magic;
+    (void)info;
+    map();
+#elif defined(__i386__)
+    map(magic, info);
+#else
+    (void)magic;
+    (void)info;
+#endif
+    if (__init_array_start) {
+        for (os_legacy_ctor *f = __init_array_start; f != __init_array_end; ++f) {
+            (*f)();
+        }
+    }
+    return os_legacy_main();
+}

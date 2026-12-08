@@ -1,8 +1,8 @@
 /* --- The Kairo Project ---------------------- Lib/os/include/stdlib.h --- *
  *
- *   <stdlib.h> for a UEFI target, which has no C library: the allocation
- *   functions, defined by uefi_rt.c over the firmware's pool, and abort.
- *   On the include path of a UEFI build only.
+ *   <stdlib.h> for a target with no C library (UEFI, x86 with no OS): the
+ *   allocation functions, defined by nolibc_rt.c over StaticHeap, and abort.
+ *   On the include path of such a build only.
  *
  *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
  *   Copyright (c) 2026 Dhruvan Kartik

@@ -1,7 +1,7 @@
 /* --- The Kairo Project --------------------------- Lib/os/include/new --- *
  *
- *   <new> for a UEFI target, which has no C++ library: placement new, the
- *   tag types, and std::terminate, which uefi_rt.c ends the image with.
+ *   <new> for a target with no C++ library (UEFI, x86 with no OS): placement
+ *   new, the tag types, and std::terminate.
  *
  *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
  *   Copyright (c) 2026 Dhruvan Kartik
@@ -24,7 +24,7 @@ template <class T> [[nodiscard]] constexpr T *launder(T *p) noexcept { return __
 [[noreturn]] inline void terminate() noexcept { __builtin_abort(); }
 } // namespace std
 
-/* uefi_new.cc defines these over the runtime's heap. A failed plain new
+/* nolibc_new.cc defines these over the runtime's heap. A failed plain new
  * is a crash: there are no exceptions to report it with. */
 [[nodiscard]] void *operator new(std::size_t size);
 [[nodiscard]] void *operator new[](std::size_t size);

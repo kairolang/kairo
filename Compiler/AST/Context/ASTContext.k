@@ -409,6 +409,10 @@ pub class ASTContext {
             // makes codegen refuse the file after a clean re-check
             self.sema_errored  = false
             self.refold_rounds = 0
+            if self.tu != &null {
+                unwrap!(self.tu)->sema_complete = 0
+                unwrap!(self.tu)->extension_decls.clear()
+            }
         }
 
         if (from as u8) <= (TUStage::Parsing as u8) {

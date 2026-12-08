@@ -1136,6 +1136,48 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
     /// # the diagnostic
 
+    /// SC242E's message for member `d` of `owner` being `v`: what a refused
+    /// use is told, and what a near miss of a hidden member is told instead
+    /// of "did you mean" (NameSuggest).
+    priv fn _refusal_message(self, d: *Decl, owner: *Decl, v: VisibilityKind) -> string {
+        var nm   = self._name(d)
+        var on   = self._tu.decl_name(owner)
+        var word = if (v == VisibilityKind::Private) => ("private") else => "protected"
+        var kind = self._kind_word(d)
+        if kind == "constructor" {
+            return f"this constructor of '{on}' is {word}"
+        }
+
+        return f"{kind} '{nm}' of '{on}' is {word}"
+    }
+
+    /// The SC242E message for member `d` when it is `priv` or `prot`, else
+    /// "": a member a file other than its type's may not name, by the
+    /// file-and-module half of the rule (a derived class's `prot` access is
+    /// not asked).
+    pub fn hidden_member_message(self, d: *Decl, from: *TranslationUnit?) -> string {
+        var *owner? = self._owner(d)
+        if owner == &null || decl_is_imported(owner) {
+            return ""
+        }
+
+        var v = self._effective(d, owner)
+        if v != VisibilityKind::Private && v != VisibilityKind::Protected {
+            return ""
+        }
+
+        var *home? = self._home(d, owner)
+        if v == VisibilityKind::Private && home == from {
+            return ""
+        }
+
+        if v == VisibilityKind::Protected && same_module(home, from) {
+            return ""
+        }
+
+        return self._refusal_message(d, owner, v)
+    }
+
     priv fn _report(self, d: *Decl, owner: *Decl, v: VisibilityKind, at: SourceRange) {
         if self._quiet {
             self._refused = true
@@ -1145,11 +1187,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         var nm   = self._name(d)
         var on   = self._tu.decl_name(owner)
         var word = if (v == VisibilityKind::Private) => ("private") else => "protected"
-        var kind = self._kind_word(d)
-        var msg  = f"{kind} '{nm}' of '{on}' is {word}"
-        if kind == "constructor" {
-            msg = f"this constructor of '{on}' is {word}"
-        }
+        var msg  = self._refusal_message(d, owner, v)
 
         var b = self.sc->diag->report(DiagID::SC242E, at.start, msg.copy())
         b.first(at, "not accessible here")

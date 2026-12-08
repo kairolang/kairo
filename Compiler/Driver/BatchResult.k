@@ -31,6 +31,29 @@ pub class BatchResult {
         self.tu_results.reserve(8)
     }
 
+    /// Every TU's objects in initialization order: every library object,
+    /// then the rest, each part input by input in the order each action
+    /// placed them (FrontendAction::_init_order). Mach-O runs static
+    /// constructors in link order whatever their priority, so there this
+    /// order is the only one; elsewhere it orders the initializers of one
+    /// priority (CompilerInstance::_link reverses it for MinGW).
+    pub fn link_objects(self) -> [string] {
+        var out: [string]
+        for *tr in self.tu_results {
+            for var i: usize = 0; i < tr->library_objects; ++i {
+                out.push(tr->objects[i].copy())
+            }
+        }
+
+        for *tr in self.tu_results {
+            for var i: usize = tr->library_objects; i < tr->objects.size(); ++i {
+                out.push(tr->objects[i].copy())
+            }
+        }
+
+        return out
+    }
+
     /// Returns true if the batch completed without errors or abort.
     fn ok(self) -> bool {
         return !self.aborted && self.total_errors == 0

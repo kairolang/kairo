@@ -27,6 +27,7 @@ import AST::Context::DeclContext::{
     DeclContext,
     DeclContextKind,
 }
+import AST::Context::ImportOverlay::ImportOverlay
 import AST::Context::SymbolTable::{
     DeclName,
     DeclNameKind,
@@ -45,6 +46,7 @@ import AST::Node::Declarations::{
     ClassDecl,
     EnumDecl,
     FunctionDecl,
+    ImportDecl,
     InterfaceDecl,
     ModuleDecl,
     StructDecl,
@@ -56,7 +58,20 @@ import AST::Node::PrimaryExpressions::{
 }
 import AST::OperatorFacts::op_decl_name
 import Lexer::Immediate::ImmediateTable
+import Location::SourceRange::SourceRange
 import Token::Token::Token
+
+/// One place a file names a module by its full path without importing it
+/// (`std::io` of `std::io::println`), for the lint at the end of T
+/// (ImportResolution::report_qualified_uses).
+pub struct QualifiedUse {
+    var origin: *ImportDecl? = null ///< the walk's import of the module (qualified_path)
+    var at:     SourceRange         ///< the module path as written
+    /// What the import's fix-it deletes to shorten this use (`std::` of
+    /// `std::io`); invalid when the path is one name, or when the shorter
+    /// spelling would mean something else here.
+    var cut: SourceRange
+}
 
 /// One lookup's outcome: the frozen cell + where it was found.
 /// Ephemeral by law (see file header).
@@ -64,6 +79,9 @@ pub class SemaLookupResult {
     pub var cell:        *OverloadCell? = null  ///< null = not found.
     pub var found_in:    *DeclContext?  = null  ///< scope that answered.
     pub var via_overlay: bool           = false ///< true if the TU import overlay answered.
+    /// The overlay that answered when via_overlay: the file's, or that of
+    /// an import written in a block (TranslationUnit::block_overlay_at).
+    pub var overlay: *ImportOverlay? = null
 
     static fn not_found() -> SemaLookupResult {
         var r = SemaLookupResult{}
@@ -117,6 +135,8 @@ pub class NameLookup {
     /// holding a token set it around their lookup, and a hit with 0 is a use
     /// no source text spells (the import lint must not try to rewrite it).
     pub var use_at: u32 = 0
+    /// Every qualified_head N and T matched, in the order they bound them.
+    pub var qualified_uses: [QualifiedUse]
 
     fn NameLookup(self) { }
 
@@ -216,6 +236,34 @@ pub class NameLookup {
     /// body locals are the caller's lexical stack, checked BEFORE calling
     /// this.
     fn unqualified(self, from: *DeclContext?, name: DeclName) -> SemaLookupResult {
+        // The overlay of the TU the walk STARTED in, not the pass's TU. They
+        // differ when T reads a node that lives in an imported file (alias body,
+        // default on a primary): `name` is keyed by THAT file's imms and only
+        // that file's overlay shares the key space. Probing self.tu's overlay
+        // with a foreign imm is a silent wrong answer or a false miss (#2).
+        var *home? = NameLookup::tu_of(from)
+        if home == &null {
+            home = self.tu
+        }
+
+        // An import written in a block holding the use is the innermost
+        // scope a name can come from: it shadows the file's declarations
+        // and imports. Only a use a caller placed (use_at) can be in one.
+        if home != &null
+            && self.use_at != 0
+            && name.is_ident()
+            && unwrap!(home)->block_overlays.size() > 0 {
+            var *bo? = unwrap!(home)->block_overlay_at(name.payload, self.use_at)
+            if bo != &null {
+                var r = SemaLookupResult{}
+                r.cell        = unwrap!(bo)->lookup_ident(name.payload)
+                r.found_in    = home
+                r.via_overlay = true
+                r.overlay     = bo
+                return r
+            }
+        }
+
         var dc: *DeclContext? = from
         while dc != &null {
             var r = self.in_context(dc, name)
@@ -247,16 +295,6 @@ pub class NameLookup {
             dc = dc->dc_parent
         }
 
-        // The overlay of the TU the walk STARTED in, not the pass's TU. They
-        // differ when T reads a node that lives in an imported file (alias body,
-        // default on a primary): `name` is keyed by THAT file's imms and only
-        // that file's overlay shares the key space. Probing self.tu's overlay
-        // with a foreign imm is a silent wrong answer or a false miss (#2).
-        var *home? = NameLookup::tu_of(from)
-        if home == &null {
-            home = self.tu
-        }
-
         if home != &null && home->import_overlay != &null && name.is_ident() {
             var *cell? = unwrap!(home->import_overlay)->lookup_ident(name.payload)
             if cell != &null {
@@ -271,6 +309,7 @@ pub class NameLookup {
                 r.cell        = cell
                 r.found_in    = home
                 r.via_overlay = true
+                r.overlay     = home->import_overlay
                 return r
             }
         }

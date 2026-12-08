@@ -57,6 +57,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "vector"
 
 import AST::Context::InstantiationRegistry::{
@@ -118,7 +119,6 @@ import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Registry::DiagID
 import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::ConstEval::ConstEval
-import Sema::Check::EffectPropagation::panic_dep_args
 import Sema::Check::Move::Scans::BinderWriteScan
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
@@ -672,19 +672,30 @@ pub class ExtentInstanceCheck {
         var ml   = MemberLookup(self.sc)
         var rule = FormatRule(self.sc, &self._tu, &ml, &ovl)
 
+        // Each owner's literals, in record order, found once per run.
+        var by_owner         = llvm::DenseMap<u64, [u64]>()
+        var owners:  [*Decl]
+        for var j: usize = 0; j < all_lits.size(); ++j {
+            var k = (if (all_lits[j].owner != null) => (unwrap!(all_lits[j].owner) as usize) else => (0 as usize)) as u64
+            var it = by_owner.find(k)
+            if it == by_owner.end() {
+                owners.push(unwrap!(all_lits[j].owner))
+                by_owner[k].push(j as u64)
+            } else {
+                it->second.push(j as u64)
+            }
+        }
+
+        // Only entries no TU has claimed whose body can own a literal; a
+        // dependent entry, a use inside a generic body at no instance of the
+        // program, is never handed out.
         var all: [*InstanceEntry]
-        reg->collect(&all)
+        reg->pending(InstanceLatch::ExtentChecked, &all, u64::MAX, &owners)
         for var i: usize = 0; i < all.size(); ++i {
             var *e = all[i]
             // An explicit specialization's body is its own, with no literal
-            // of the primary's; a dependent entry is a use inside a generic
-            // body, at no instance of the program.
-            if e == &null
-                || e->depth == 0
-                || e->primary == &null
-                || e->failed
-                || e->is_explicit
-                || panic_dep_args(e->args) {
+            // of the primary's.
+            if e == &null || e->depth == 0 || e->primary == &null || e->failed || e->is_explicit {
                 continue
             }
 
@@ -694,9 +705,12 @@ pub class ExtentInstanceCheck {
             var *body?                 = cc.instance_body(e, &pattern_args)
             var *owner?                = NameLookup::representative(body)
             var lits:         [usize]
-            for var j: usize = 0; j < all_lits.size(); ++j {
-                if owner != &null && all_lits[j].owner == owner {
-                    lits.push(j)
+            if owner != &null {
+                var it = by_owner.find(unwrap!(owner) as usize as u64)
+                if it != by_owner.end() {
+                    for var j: usize = 0; j < it->second.size(); ++j {
+                        lits.push(it->second[j] as usize)
+                    }
                 }
             }
 

@@ -19,7 +19,7 @@ HEADERS = {
     "netbsd": ["sys/event.h", "sys/sysctl.h", "sys/futex.h", "sys/random.h", "sys/syscall.h"],
     "windows": ["winsock2.h", "ws2tcpip.h", "mswsock.h", "windows.h", "winternl.h", "bcrypt.h", "synchapi.h",
                 "stddef.h", "stdlib.h", "errno.h", "signal.h"],
-    "wasi": ["wasi/api.h"],
+    "wasi": ["wasi/api.h", "errno.h", "fcntl.h", "unistd.h", "sys/stat.h", "dirent.h"],
     # UEFI's headers are the share's EDK2 input: Uefi.h and every protocol and GUID header (HEADER_GLOBS)
     "uefi": ["Uefi.h"],
 }
@@ -181,7 +181,7 @@ KAIRO_RESERVED = set()
 # `fcntl`; `um/winuser.h` is `winuser`): the file is os/<family>/<area>.k and the public path
 # os::<family>::<area>::<name>. A target's votes decide when its headers disagree. An area of fewer than MIN_AREA_NAMES
 # names joins `misc`; one of more than MAX_AREA_NAMES is split by the first word of the name.
-AREA_STRIP = [r"[-_]linux$", r"[-_]common$", r"[-_]generic$", r"[-_]base$", r"[-_]struct$", r"^bits_?"]
+AREA_STRIP = [r"^_*header_", r"[-_]linux$", r"[-_]common$", r"[-_]generic$", r"[-_]base$", r"[-_]struct$", r"^bits_?"]
 RESERVED_STEMS = {"sys", "libc", "types", "nr", "module", "misc", "shim", "api", "consts",     # hand-written or fixed names
                   # a Kairo keyword cannot name a module (netinet/in.h, net/if.h)
                   "in", "if", "else", "for", "while", "fn", "type", "let", "var", "import", "struct", "enum", "interface",
@@ -195,7 +195,7 @@ MIN_SPLIT_WORD = 150      # a first word of fewer names shares `<area>_misc`
 # Names the generator takes besides the lowercase/`__` rules: a prefix that is stripped from the Kairo name.
 WASI_PREFIX = "__WASI_"
 # Only names defined in a file matching this regex are taken, per family (wasi/api.h includes the C library).
-ONLY_FROM = {"wasi": r"wasi/wasip1\.h",
+ONLY_FROM = {"wasi": r"wasi/wasip1\.h|/(__errno_values|__mode_t|__seek|__header_(fcntl|unistd|sys_stat|dirent))\.h$",
              "uefi": r"/include/(?!Library/)"}     # EDK2's Library/ headers are its own helper libraries' API
 
 # --- the syscall number table -----------------------------------------------------------------------------------

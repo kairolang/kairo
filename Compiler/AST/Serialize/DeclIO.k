@@ -584,6 +584,8 @@ fn io_function_decl(ar: *ASTArchive, n: *Declarations::FunctionDecl) {
         ar->sema_zero(n->ci_slots.size() as u64, "FunctionDecl::ci_slots")
         ar->sema_zero(n->ci_dense.size() as u64, "FunctionDecl::ci_dense")
         ar->sema_false(n->ci_cut, "FunctionDecl::ci_cut")
+        ar->sema_zero(n->escape_rows, "FunctionDecl::escape_rows")
+        ar->sema_zero(n->escape_state as u64, "FunctionDecl::escape_state")
     }
 }
 
@@ -894,6 +896,10 @@ fn io_import_decl(ar: *ASTArchive, n: *Declarations::ImportDecl) {
     ar->flag(&n->has_items)
     ar->flag(&n->last_seg_is_macro)
     ar->flag(&n->is_prelude)
+    ar->str(&n->qualified_path)
+    ar->flag(&n->block_scoped)
+    ar->range(&n->block_end)
+    ar->flag(&n->untaken)
     ar->tok_list(&n->path_segments)
 
     var count = ar->list<Declarations::ImportItem>(&n->items)

@@ -1539,6 +1539,21 @@ pub class LangAttrs {
         }
     }
 
+    /// `@init_priority(N)` on a global variable: its dynamic initializer
+    /// runs at priority N, ahead of every global with a larger N or none
+    /// (AttrFacts::init_priority_value; the ranges are
+    /// AttrFacts::init_priority_min / max).
+    pub static fn init_priority() -> string {
+        return "init_priority"
+    }
+
+    /// `@unavailable("reason")` on a function or an `eval` constant: every
+    /// use is an error that names the reason (AttributeCheck::run_uses). The
+    /// error sibling of `@deprecated`; a function may be a bare signature.
+    pub static fn unavailable() -> string {
+        return "unavailable"
+    }
+
     /// Every attribute name above, one per index, then "" past the last.
     /// AttributeCheck's known-name test and its did-you-mean read this, so
     /// an attribute is not "unknown" once its row is listed HERE: a new row
@@ -1625,6 +1640,10 @@ pub class LangAttrs {
                 return LangAttrs::handler(HandlerKind::Crash)
             } case 39 {
                 return LangAttrs::handler(HandlerKind::Signal)
+            } case 40 {
+                return LangAttrs::init_priority()
+            } case 41 {
+                return LangAttrs::unavailable()
             } default {
                 return ""
             }
@@ -1703,6 +1722,14 @@ pub class LangAttrs {
 
         if word == LangAttrs::export_fn() {
             return "export(name)"
+        }
+
+        if word == LangAttrs::init_priority() {
+            return "init_priority(N)"
+        }
+
+        if word == LangAttrs::unavailable() {
+            return "unavailable(reason)"
         }
 
         return word.copy()
@@ -1839,6 +1866,14 @@ pub class LangAttrs {
 
         if LangAttrs::handler_kind(word) != HandlerKind::COUNT {
             return "fn"
+        }
+
+        if word == LangAttrs::init_priority() {
+            return "var"
+        }
+
+        if word == LangAttrs::unavailable() {
+            return "fn var"
         }
 
         return ""
@@ -2005,6 +2040,14 @@ pub class LangAttrs {
 
         if word == LangAttrs::handler(HandlerKind::Signal) {
             return "The program's fatal-signal handler: `fn (msg: *const u8, len: usize, signal: i32) -> !`, given the message bytes and the signal number"
+        }
+
+        if word == LangAttrs::init_priority() {
+            return "Initialize the global ahead of every global with a larger N or none: N from 401 to 65534"
+        }
+
+        if word == LangAttrs::unavailable() {
+            return "Make every use of the function or eval constant a compile error that names the reason"
         }
 
         return ""
@@ -5172,6 +5215,29 @@ pub class LowerTargets {
     /// builtin's Global tests it with `defined!`.
     pub static fn global_alloc_set_macro() -> string {
         return alloc_set_macro_name()
+    }
+
+    /// Defined for every Kairo file of a program on a target whose os layer
+    /// supplies the runtime (UEFI, x86 with no OS: CompilerInstance::
+    /// _os_runtime); the builtin's System is then StaticHeap.
+    pub static fn system_static_heap_macro() -> string {
+        return "__KAIRO_SYSTEM_STATIC_HEAP__"
+    }
+
+    /// Defined for the runtime's C sources of a program that defines handler
+    /// `k`, for the handlers C calls itself: the os layer's CPU fault vectors
+    /// call the program's `@signal_handler`, else its `@crash_handler`
+    /// (Lib/os/include/nolibc_rt.c). "" for a kind no runtime source calls.
+    pub static fn handler_rt_macro(k: HandlerKind) -> string {
+        match k {
+            case HandlerKind::Crash {
+                return "KAIRO_RT_CRASH_HANDLER"
+            } case HandlerKind::Signal {
+                return "KAIRO_RT_SIGNAL_HANDLER"
+            } case _ {
+                return ""
+            }
+        }
     }
 
     /// The C symbol a handler function is also defined as (AttrFacts::

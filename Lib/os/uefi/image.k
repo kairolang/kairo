@@ -8,6 +8,10 @@
 ///   two arguments passed down to it. A program that names its own entry
 ///   (--entry) has no start code, and both come back null.
 ///
+///   exit_boot_services ends boot services the way the runtime's heap
+///   expects: a program that calls ExitBootServices itself leaves the heap
+///   asking for pages from boot services that are gone.
+///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
 ///
@@ -28,5 +32,18 @@ eval if defined!(__UEFI__) {
     /// services fields are null; the runtime services stay.
     pub fn system_table() -> unsafe *c::EFI_SYSTEM_TABLE {
         return c::os::system_table()
+    }
+
+    /// Ends boot services: takes the memory map, calls ExitBootServices
+    /// with its key (again with a fresh map when firmware changed it in
+    /// between), and gives every EfiConventionalMemory range of the map to
+    /// the heap. From then on the program owns the machine: the console and
+    /// the boot services are gone, the heap grows no more, a crash writes to
+    /// the serial port (on x86) and halts, and the runtime services stay.
+    ///
+    /// Returns EFI_SUCCESS, also when boot services already ended, or the
+    /// firmware's error, with boot services still running.
+    pub fn exit_boot_services() -> c::EFI_STATUS {
+        return c::os::exit_boot_services()
     }
 }

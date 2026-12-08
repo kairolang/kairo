@@ -139,6 +139,12 @@ import Sema::Resolve::MemberLookup::{
     extension_file_visible,
 }
 import Sema::Resolve::NameLookup::NameLookup
+import Sema::Resolve::NameSuggest::{
+    NameSuggester,
+    SuggestWant,
+    import_spelling,
+    insert_import_fixit,
+}
 import Sema::Resolve::ResolutionTrace::MemberOutcome
 import Sema::SemaContext::{
     SemaContext,
@@ -1023,11 +1029,22 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 if cands.is_empty() {
                     var mn = if (a.decl == &null) => ("the global scope")
                              else => f"module '{decl_name(a.decl, self.sc->ctx)}'"
-                    self._err_contained(
+                    self.sc->contained_errors += 1
+                    self.n_errored += 1
+                    var b = self.sc->diag->report(
                         DiagID::R025E,
-                        at,
+                        at.start,
                         f"no member named '{spelled}' in {mn}",
                     )
+
+                    b.first(at)
+                    var ns = NameSuggester(spelled, SuggestWant::Member)
+                    for var si: usize = 0; si < a.scopes.size(); ++si {
+                        ns.offer_table(a.scopes[si], 0, self.sc->tu)
+                    }
+
+                    ns.emit(self.sc, &b, at)
+                    b.emit()
 
                     unwrap!(st->name)->poison()
                     self._record(loc, MemberOutcome::Errored, &null, 0, a.decl)
@@ -2841,6 +2858,12 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return
         }
 
+        if e == &null {
+            var ns = NameSuggester(spelled, SuggestWant::Member)
+            ns.offer_members(self.sc, &self.ml, ty)
+            ns.emit(self.sc, &b, at)
+        }
+
         if e != &null && sm != &null {
             var epath = Path(sm->get_filename(e->range.start))
             var file  = epath.filename()
@@ -2866,13 +2889,18 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                     efid,
                     true,
                 ) {
-                    var mp = self._import_spelling(
+                    var mp = import_spelling(
                         Path(sm->get_filename(at.start)),
                         Path(emod + ".k"),
                     )
 
                     if mp.size() > 0 {
-                        self._insert_import(&b, tu, f"import self::{mp}")
+                        insert_import_fixit(
+                            self.sc,
+                            &b,
+                            tu,
+                            f"import self::{mp}",
+                        )
                     } else {
                         b.note(
                             f"module '{mname}' exports '{file}'; import the module to use it",
@@ -2884,13 +2912,13 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                     )
                 }
             } else {
-                var mp = self._import_spelling(
+                var mp = import_spelling(
                     Path(sm->get_filename(at.start)),
                     epath,
                 )
 
                 if mp.size() > 0 && tu != &null {
-                    self._insert_import(&b, tu, f"import self::{mp}")
+                    insert_import_fixit(self.sc, &b, tu, f"import self::{mp}")
                 }
             }
         }
@@ -2944,142 +2972,6 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             body->range.start,
             f"'{ts}' is an instance of this specialization, which does not declare '{spelled}'",
         )
-    }
-
-    /// The fix-it that adds `line` to `tu`'s file: on a new line after
-    /// the import that ends last in the text, or, in a file with none,
-    /// after the comment block it opens with. Not after the last entry of
-    /// tu->imports: that list is not in source order, and its tail holds
-    /// the imports the file did not write (the prelude's, PPWalker::
-    /// add_implicit_import), whose range is the file's first byte, so the
-    /// insertion landed at the end of line 1, inside a header comment.
-    priv fn _insert_import(self, b: *DiagBuilder, tu: *TranslationUnit, const line: string) {
-        var *sm         = self.sc->ctx->sm
-        var fid         = tu->fid
-        var best: usize = 0
-        var found       = false
-        for var i: usize = 0; i < tu->imports.size(); ++i {
-            var *d = *tu->imports.get(i)
-            if d == &null || (!d->range.start.is_valid()) {
-                continue
-            }
-
-            var *id? = dyn_cast<Declarations::ImportDecl>(d)
-            if id != &null && id->is_prelude {
-                continue
-            }
-
-            if (sm->get_fid(d->range.start) as u32) != fid {
-                continue
-            }
-
-            // An ImportDecl's range may stop at its keyword: take its end
-            // when that is later in the same file.
-            var end = sm->get_offset(d->range.start)
-            if d->range.end.is_valid()
-                && sm->same_file(d->range.start, d->range.end)
-                && sm->get_offset(d->range.end) > end {
-                end = sm->get_offset(d->range.end)
-            }
-
-            if (!found) || end > best {
-                best  = end
-                found = true
-            }
-        }
-
-        if found {
-            var at  = sm->get_loc(fid, best)
-            var col = sm->get_line_col(at).column
-            var bol = best + 1 - col
-            var eol = sm->get_loc(
-                fid,
-                bol + sm->get_full_line(sm->get_loc(fid, bol)).size(),
-            )
-
-            b->insert(eol, "\n" + line, f"add \x27{line}\x27")
-            return
-        }
-
-        // No import: past the comment lines the file opens with, when a
-        // blank line ends them (a header); a block that runs straight into
-        // a declaration is its doc comment, so the import goes above it.
-        var size           = sm->get_file_size(fid)
-        var off:     usize = 0
-        var after:   usize = 0
-        var comments       = false
-        while off < size {
-            var text       = sm->get_full_line(sm->get_loc(fid, off))
-            var k:   usize = 0
-            while k < text.size()
-                && (text.data()[k] == (' ' as u8) || text.data()[k] == ('\t' as u8)) {
-                ++k
-            }
-
-            if k + 1 < text.size()
-                && text.data()[k] == ('/' as u8)
-                && text.data()[k + 1] == ('/' as u8) {
-                comments = true
-                after    = off + text.size()
-                off      = after + 1
-                // A line's text stops before a CRLF's `\r` too.
-                if after < size && sm->get_char_at(sm->get_loc(fid, after)) == 0x0D {
-                    off += 1
-                }
-
-                continue
-            }
-
-            if comments && k < text.size() && text.data()[k] != ('\r' as u8) {
-                comments = false
-            }
-
-            break
-        }
-
-        if comments {
-            b->insert(
-                sm->get_loc(fid, after),
-                "\n\n" + line,
-                f"add \x27{line}\x27",
-            )
-
-            return
-        }
-
-        b->insert(
-            sm->get_loc(fid, 0),
-            line.copy() + "\n",
-            f"add \x27{line}\x27",
-        )
-    }
-
-    /// The `a::b::c` that imports file `to` from `from`'s directory, or
-    /// "" when it is not under it (then no fix-it: a search-root spelling
-    /// would be a guess).
-    priv fn _import_spelling(self, const from: Path, const to: Path) -> string {
-        var here        = Path(from.parent_path())
-        var rel         = to.relative_to(here)
-        var o:   string = ""
-        var n           = rel.size()
-        if n > 2 && rel.data()[n - 2] == ('.' as u8) && rel.data()[n - 1] == ('k' as u8) {
-            n = n - 2
-        }
-
-        // Runs between separators are copied whole: a cut at an ASCII byte
-        // never splits a character.
-        var run: usize = 0
-        for var i: usize = 0; i < n; ++i {
-            var c = rel.data()[i]
-            if c == ('/' as u8) || c == ('\\' as u8) {
-                o += rel[run..i]
-                o += "::"
-                run = i + 1
-            }
-        }
-
-        o += rel[run..n]
-        return o
     }
 
     priv fn _name_imm(self, tok: Token) -> u32 {

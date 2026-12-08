@@ -49,6 +49,8 @@ import Location::SourceRange::SourceRange
 import Preprocessor::DepScanner::{
     DepGraph,
     DepScanner,
+    QualifiedModule,
+    ScanRecord,
     sorted_fids,
 }
 import Preprocessor::FileImportIndex::FileImportIndex
@@ -145,7 +147,12 @@ pub class PreProcessor {
     priv var _scanned: DepGraph
     /// What reach() has scanned this batch, followed by its later calls.
     priv var _reach_known: DepGraph
-    priv var _walked_mu:   kairo::std::SharedMutex // wave tasks are parallel
+    /// Every file a scan of this batch read, by fid (DepScanner::
+    /// set_records): preprocess() replays what reach() read, and a walk
+    /// takes its file's ffi imports from it. Written by the scans, on the
+    /// driver thread; only read while the waves run.
+    priv var _records:   {u32: ScanRecord}
+    priv var _walked_mu: kairo::std::SharedMutex // wave tasks are parallel
     /// The builtin module's scope and fid, and every fid in its own import
     /// closure (the builtin files): the macro prelude. Set by preprocess()
     /// when the real builtin root is folded in; read by _walk_one.
@@ -157,6 +164,14 @@ pub class PreProcessor {
     /// implicitly (_add_wide_floats). Written before the waves start and
     /// only read while they run (_walk_one).
     priv var _wide_imports: {u32: [u32]}
+    /// Per file, the modules it names by full path without an import
+    /// (DepGraph::qualified). Written before the waves start and only read
+    /// while they run (_walk_one).
+    priv var _qualified: {u32: [QualifiedModule]}
+    /// The modules only untaken imports reach (DepGraph::untaken), which
+    /// the graph leaves out. Written before the waves start and only read
+    /// while they run (PPWalker::set_left_out).
+    priv var _left_out: {u32}
     /// Files on an import cycle, lexed ahead of the waves. Written before
     /// the waves start and only read while they run (_walk_one).
     priv var _prelexed:       llvm::DenseMap<u64, PrelexedFile>
@@ -384,6 +399,7 @@ pub class PreProcessor {
     /// false if `fid` was neither walked nor had macros.
     pub fn forget(self, fid: u32) -> bool {
         var dropped = self._macros->forget_fid(fid)
+        self._records.swap_remove(fid) // read from the old text
 
         var wlock = kairo::std::UniqueLock(self._walked_mu)
         if !self._walked.erase(fid as u64) {
@@ -402,6 +418,7 @@ pub class PreProcessor {
     fn forget_all(self) {
         var wlock = kairo::std::UniqueLock(self._walked_mu)
         self._walked.clear()
+        self._records.clear()
     }
 
     /// every fid `entry_fid`'s own imports reach, itself included:
@@ -426,7 +443,10 @@ pub class PreProcessor {
         // path of its own, and preprocess() must still walk what only this
         // has seen.
         scanner.set_known(&self._reach_known)
+        scanner.set_records(&self._records)
+        scanner.set_target(self._backend, self._macros)
         var graph = scanner.build_graph(entry_fid, ModulePath())
+        while scanner.settle(&graph) { }
         for fid in graph.all_fids {
             if self._reach_known.all_fids.contains(fid) {
                 continue
@@ -564,6 +584,8 @@ pub class PreProcessor {
         }
 
         walker->set_backend(self._backend)
+        walker->set_left_out(&self._left_out)
+        self._known_ffi(walker, fid)
 
         if self._prelude_fid != u32::MAX && !self._prelude_files.contains(fid as u64) {
             walker->set_prelude_scope(self._prelude_scope)
@@ -579,6 +601,13 @@ pub class PreProcessor {
         if wit != null {
             for var i: usize = 0; i < wit->size(); ++i {
                 walker->add_implicit_import((*wit)[i])
+            }
+        }
+
+        var qit = self._qualified.get(fid)
+        if qit != null {
+            for var i: usize = 0; i < qit->size(); ++i {
+                walker->add_implicit_import((*qit)[i].fid, (*qit)[i].path)
             }
         }
 
@@ -721,6 +750,7 @@ pub class PreProcessor {
                 )
 
                 walker->set_backend(self._backend)
+                self._known_ffi(walker, fid)
                 walker->set_replay(toks)
                 walker->collect_macros()
                 @destroy walker
@@ -729,6 +759,14 @@ pub class PreProcessor {
                 pf.tokens                  = toks
                 self._prelexed[fid as u64] = pf
             }
+        }
+    }
+
+    /// What the scans read of `fid`'s ffi imports, for its walker.
+    priv fn _known_ffi(self, walker: *PPWalker, fid: u32) {
+        var *r? = self._records.get(fid)
+        if r != null {
+            walker->set_imports_ffi(unwrap!(r)->imports_ffi)
         }
     }
 
@@ -748,6 +786,9 @@ pub class PreProcessor {
     /// does this), otherwise the walked-set check refuses and this is a
     /// no-op returning false.
     pub fn preprocess_one(self, fid: u32, const mod_path: ModulePath) -> bool {
+        // the files may have changed since the graph was resolved (a language
+        // server's live check): this walk resolves its imports afresh
+        self._resolver->forget_answers()
         return self._walk_one(fid, mod_path.copy())
     }
 
@@ -905,14 +946,9 @@ pub class PreProcessor {
         // What an earlier input of the batch scanned (every input reaches
         // builtin) is followed through the edges recorded then, not rescanned.
         scanner.set_known(&self._scanned)
+        scanner.set_records(&self._records)
+        scanner.set_target(self._backend, self._macros)
         var graph = scanner.build_graph(entry_fid, entry_path)
-
-        if !graph.depth_exceeded_path.is_empty() {
-            self._diag->report(
-                DiagID::R019E,
-                f"import depth limit ({self._opts.max_import_depth}) exceeded at '{graph.depth_exceeded_path}'; raise it with --cmax-import-depth=N",
-            ).emit()
-        }
 
         // The PRELUDE: every TU behaves as though it wrote `import builtin::*`
         // before its first token. Folded HERE, beside --force-include, for the
@@ -972,77 +1008,104 @@ pub class PreProcessor {
             graph.add_edge(entry_fid, fi_fid)
         }
 
-        // `@create` / `@destroy`: alloc.k's create / destroy, with no
-        // import written. The graph must reach alloc.k for sema to type it
-        // (and fill its lang items) before the file using the sugar; the
-        // edge binds no name, and the driver's matching ImportEdge is
-        // nameless too (AllocSugarDesugar). Before the macro-prelude block
-        // below, so alloc.k gets its own edge to the builtin root there.
-        if !self._opts.no_builtins
-            && self._opts.prelude_path.size() == 0
-            && graph.alloc_sugar.size() > 0 {
-            var asegs: [string]
-            asegs.push(builtin_root_name())
-            asegs.push("base")
-            asegs.push("alloc")
-            var users: [u32]
-            for f in graph.alloc_sugar {
-                users.push(f)
-            }
+        // The modules the graph adds for what a file uses without an import
+        // (alloc.k, the wide floats), then the untaken imports a Kairo macro
+        // may take after all (DepScanner::settle), until neither adds a
+        // file: a file either adds may need the other.
+        while true {
+            // `@create` / `@destroy`: alloc.k's create / destroy, with no
+            // import written. The graph must reach alloc.k for sema to type it
+            // (and fill its lang items) before the file using the sugar; the
+            // edge binds no name, and the driver's matching ImportEdge is
+            // nameless too (AllocSugarDesugar). Before the macro-prelude block
+            // below, so alloc.k gets its own edge to the builtin root there.
+            if !self._opts.no_builtins
+                && self._opts.prelude_path.size() == 0
+                && graph.alloc_sugar.size() > 0 {
+                var asegs: [string]
+                asegs.push(builtin_root_name())
+                asegs.push("base")
+                asegs.push("alloc")
+                var users: [u32]
+                for f in graph.alloc_sugar {
+                    users.push(f)
+                }
 
-            var a_fid = scanner.add_module_dependency(asegs, &graph)
-            if a_fid != u32::MAX {
-                for var ui: usize = 0; ui < users.size(); ++ui {
-                    if users[ui] != a_fid {
-                        graph.add_edge(users[ui], a_fid)
+                var a_fid = scanner.add_module_dependency(asegs, &graph)
+                if a_fid != u32::MAX {
+                    for var ui: usize = 0; ui < users.size(); ++ui {
+                        if users[ui] != a_fid {
+                            graph.add_edge(users[ui], a_fid)
+                        }
                     }
                 }
             }
+
+            // `f256` / `f512`: num/f256_t.k and num/f512_t.k, which the
+            // builtin root does not re-export, for the files that name one;
+            // `f128`: num/f128_ext.k, its methods (sqrt and fma run the engine);
+            // `f8e4m3` / `f8e5m2`: std/rt/Float8.k, their classes.
+            self._wide_imports.clear()
+            if !self._opts.no_builtins && self._opts.prelude_path.size() == 0 {
+                self._add_wide_floats(
+                    &scanner,
+                    &graph,
+                    builtin_root_name(),
+                    "num",
+                    "f256_t",
+                    graph.f256_users,
+                )
+
+                self._add_wide_floats(
+                    &scanner,
+                    &graph,
+                    builtin_root_name(),
+                    "num",
+                    "f512_t",
+                    graph.f512_users,
+                )
+
+                self._add_wide_floats(
+                    &scanner,
+                    &graph,
+                    builtin_root_name(),
+                    "num",
+                    "f128_ext",
+                    graph.f128_users,
+                )
+
+                // `f8e4m3` / `f8e5m2`: std/rt/Float8.k, from std, which
+                // a builtin file cannot import either.
+                self._add_wide_floats(
+                    &scanner,
+                    &graph,
+                    std_root_spelling(),
+                    "rt",
+                    "Float8",
+                    graph.f8_users,
+                )
+            }
+
+            if !scanner.settle(&graph) {
+                break
+            }
         }
 
-        // `f256` / `f512`: num/f256_t.k and num/f512_t.k, which the
-        // builtin root does not re-export, for the files that name one;
-        // `f128`: num/f128_ext.k, its methods (sqrt and fma run the engine);
-        // `f8e4m3` / `f8e5m2`: std/rt/Float8.k, their classes.
-        self._wide_imports.clear()
-        if !self._opts.no_builtins && self._opts.prelude_path.size() == 0 {
-            self._add_wide_floats(
-                &scanner,
-                &graph,
-                builtin_root_name(),
-                "num",
-                "f256_t",
-                graph.f256_users,
-            )
+        if !graph.depth_exceeded_path.is_empty() {
+            self._diag->report(
+                DiagID::R019E,
+                f"import depth limit ({self._opts.max_import_depth}) exceeded at '{graph.depth_exceeded_path}'; raise it with --cmax-import-depth=N",
+            ).emit()
+        }
 
-            self._add_wide_floats(
-                &scanner,
-                &graph,
-                builtin_root_name(),
-                "num",
-                "f512_t",
-                graph.f512_users,
-            )
-
-            self._add_wide_floats(
-                &scanner,
-                &graph,
-                builtin_root_name(),
-                "num",
-                "f128_ext",
-                graph.f128_users,
-            )
-
-            // `f8e4m3` / `f8e5m2`: std/rt/Float8.k, from std, which
-            // a builtin file cannot import either.
-            self._add_wide_floats(
-                &scanner,
-                &graph,
-                std_root_spelling(),
-                "rt",
-                "Float8",
-                graph.f8_users,
-            )
+        // An import the walk only resolves leaves its module out of the
+        // graph; one the walk then reads in a live branch would be an edge
+        // to a file never walked (PPWalker::_handle_import reports it).
+        self._left_out.clear()
+        for *u in graph.untaken {
+            if !u->revived && !(u->to_fid in graph.all_fids) {
+                self._left_out.insert(u->to_fid)
+            }
         }
 
         // The macro prelude needs the builtin root WALKED before any file
@@ -1073,6 +1136,21 @@ pub class PreProcessor {
                 }
 
                 graph.add_edge(fid, self._prelude_fid)
+            }
+        }
+
+        self._qualified.clear()
+        for fid in graph.all_fids {
+            var q = graph.qualified.get(fid)
+            if q == null {
+                continue
+            }
+
+            for var i: usize = 0; i < q->size(); ++i {
+                var m = QualifiedModule{}
+                m.fid  = (*q)[i].fid
+                m.path = (*q)[i].path.copy()
+                self._qualified[fid].push(m)
             }
         }
 

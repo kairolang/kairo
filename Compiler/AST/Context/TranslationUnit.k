@@ -35,6 +35,7 @@ import AST::Node::Base::{
     Type,
 }
 import AST::Node::Declarations::{
+    ExtensionDecl,
     ImportDecl,
     ModuleDecl,
 }
@@ -290,6 +291,15 @@ pub struct ForeignMacroDiag {
     pub var notes:   [ForeignMacroNote]
 }
 
+/// An import written in a block (ImportDecl::block_scoped) and the overlay
+/// phase I folded it into: its names answer a lookup at a location in
+/// [from, to) of the file, and nowhere else.
+pub struct BlockOverlay {
+    pub var from:    u32             = 0 ///< the import (raw SourceLocation).
+    pub var to:      u32             = u32::MAX ///< the `}` closing its block; MAX when it never closed.
+    pub var overlay: *ImportOverlay? = null
+}
+
 /// Root of a parsed file's AST. Derives DeclContext so it participates in
 /// name lookup like any other scope.
 pub class TranslationUnit derives DeclContext {
@@ -317,6 +327,10 @@ pub class TranslationUnit derives DeclContext {
     pub var global_scope:   *GlobalDisambigTable
     pub var out_of_line:    ArenaList<*Decl>
     pub var import_overlay: *ImportOverlay?      ///< built by phase I; null until then.
+    /// The imports written in a block (ImportDecl::block_scoped), each in
+    /// an overlay of its own, in source order. Built by phase I beside
+    /// import_overlay; read through block_overlay_at.
+    pub var block_overlays: [BlockOverlay]
     /// What this TU's Sema read of other files, or null: only under
     /// --dump-deps / --dump-interface (SemaContext allocates it).
     pub var dep_log: unsafe *DepLog = &null
@@ -381,6 +395,17 @@ pub class TranslationUnit derives DeclContext {
     /// (Compiler/Spec/Eval.md#strings-at-compile-time), so InterfaceEmitter writes `__kairo_estr`. One writer:
     /// StringLowering.
     pub var has_eval_string: bool = false
+    /// Sema ran this file to Complete: nothing writes its tree after that,
+    /// so a fact read off one of its functions is the same from every TU
+    /// (ParamEscapes shares its summaries from here). A release store by
+    /// Sema, an acquire load by readers on other threads; a reparse and a
+    /// release of Sema clear it.
+    pub var sema_complete: u8 = 0
+    /// Every `extend` block of this file, in the order MemberLookup's index
+    /// walks them (extension_decls_in). Filled by Sema before the
+    /// sema_complete release store, so a reader that acquired a set
+    /// sema_complete reads it instead of walking the tree; cleared with it.
+    pub var extension_decls: [*ExtensionDecl]
 
     /// The HeaderSet this file's ffi imports requested (PPWalker::_finalize),
     /// or null. Typed *void: TranslationUnit cannot name Interop. Owned by the
@@ -484,6 +509,33 @@ pub class TranslationUnit derives DeclContext {
         self.global_alloc_at = SourceRange::invalid()
     }
 
+    /// The overlay of the import written in a block that binds `ident` at
+    /// `at` (a raw SourceLocation): the innermost such import, which is the
+    /// last in source order whose block holds `at`; null when none does.
+    pub fn block_overlay_at(self, ident: u32, at: u32) -> *ImportOverlay? {
+        var i = self.block_overlays.size()
+        while i > 0 {
+            i -= 1
+            if !self.block_holds(i, at) {
+                continue
+            }
+
+            var *ov? = self.block_overlays[i].overlay
+            if unwrap!(ov)->lookup_ident(ident) != &null {
+                return ov
+            }
+        }
+
+        return &null
+    }
+
+    /// `at`, a raw SourceLocation, is inside the block of block_overlays[i],
+    /// from its import on.
+    pub fn block_holds(self, i: usize, at: u32) -> bool {
+        var *b = &self.block_overlays[i]
+        return at >= b->from && at < b->to && b->overlay != &null
+    }
+
     pub fn stage(self) -> TUStage {
         return self._stage
     }
@@ -569,11 +621,14 @@ pub class TranslationUnit derives DeclContext {
 
         // Sema's and the driver's: the overlay and the dep log sit in
         // pp_alloc and die with it, but name decls of the dropped tree.
-        self.import_overlay  = &null
+        self.import_overlay = &null
+        self.block_overlays.clear()
         self.dep_log         = &null
         self.cxx_module      = &null
         self.no_extensions   = false
         self.has_eval_string = false
+        self.sema_complete   = 0
+        self.extension_decls.clear()
         self.panic_sites.clear()
         // the resolve stage's verdicts; the preprocessor's Poisoned stays
         for var i: usize = 0; i < self.foreign_macro_uses.size(); ++i {

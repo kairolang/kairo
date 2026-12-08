@@ -371,6 +371,16 @@ fn io_tu(ar: *ASTArchive, tu: *TranslationUnit) {
         ar->sema_false(tu->has_eval_string, "TranslationUnit::has_eval_string")
         ar->sema_false(tu->no_extensions, "TranslationUnit::no_extensions")
         ar->sema_zero(
+            tu->sema_complete as u64,
+            "TranslationUnit::sema_complete",
+        )
+
+        ar->sema_zero(
+            tu->extension_decls.size() as u64,
+            "TranslationUnit::extension_decls",
+        )
+
+        ar->sema_zero(
             tu->cxx_escaping.size() as u64,
             "TranslationUnit::cxx_escaping",
         )

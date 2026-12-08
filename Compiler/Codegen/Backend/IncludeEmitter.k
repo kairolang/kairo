@@ -322,7 +322,7 @@ pub class IncludeEmitter {
             name.size(),
         )
 
-        return module_dir_of_path(host) == dir
+        return module_dir_of_path(host, ctx->resolver) == dir
     }
 
     /// appends foo.k's interface to `out`.

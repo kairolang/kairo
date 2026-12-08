@@ -578,19 +578,6 @@ pub fn panic_dep(t: *Type?) -> bool {
     return t != &null && (t->is_dependent() || t->is_instantiation_dependent())
 }
 
-/// An instance's arguments (InstanceEntry::args) with one that is
-/// panic_dep: the entry is a use inside a generic body, at no instance of
-/// the program, and a check at instances skips it.
-pub fn panic_dep_args(const args: [*Type]) -> bool {
-    for var k: usize = 0; k < args.size(); ++k {
-        if panic_dep(args[k]) {
-            return true
-        }
-    }
-
-    return false
-}
-
 /// `t`'s value type: a pointer, a reference and a nullable stripped (a
 /// receiver read through `->`, `?.`).
 pub fn panic_recv_value(tu: *TypeUtil, t_in: *Type?) -> *Type? {

@@ -1538,7 +1538,7 @@ priv fn _incr_surface(tu:   *TranslationUnit?,
         for var i: usize = 0; i < cur->imports.size(); ++i {
             var *imp? = dyn_cast<Declarations::ImportDecl>(*cur->imports.get(i))
 
-            if imp == &null || imp->resolved_fid == 0 {
+            if imp == &null || imp->resolved_fid == 0 || imp->untaken {
                 continue
             }
 

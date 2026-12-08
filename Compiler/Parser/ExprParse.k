@@ -4295,7 +4295,7 @@ pub class <T: type> ExprParse {
     /// `resolved` is a macro use the preprocessor already reported: the
     /// poison sentinel, or a C macro use it marked poisoned (`NAME!` with no
     /// ffi import). Its parse leaves a recovery node and reports nothing.
-    priv fn _is_rejected_macro_use(self, resolved: Token) -> bool {
+    pub fn _is_rejected_macro_use(self, resolved: Token) -> bool {
         if is_poison_sentinel(resolved.kind, resolved.imm) {
             return true
         }

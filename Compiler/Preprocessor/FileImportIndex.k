@@ -36,6 +36,7 @@ import AST::VisibilityFacts::{
 import Config::LibraryRoots::library_roots
 import Config::Preprocessor::PreprocessorOptions
 import Diagnostic::Code::DiagCode
+import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Engine::DiagEngine
 import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Registry::DiagID
@@ -55,9 +56,12 @@ import Preprocessor::PreprocessorSymbolTable::{
 }
 import Resolution::ImportProbe::ImportResolver
 import Resolution::ModulePath::ModulePath
-import Resolution::SearchRoot::module_dir_at_or_above
 import Support::Ascii::copy_strings
 import Support::FileIO::Path::Path
+import Support::Spelling::{
+    closest_spellings,
+    quoted_alternatives,
+}
 import Token::IdentifierToken::IdentifierToken
 import Token::Token::Token
 import Token::TokenCacheManager::TokenCacheManager
@@ -145,7 +149,13 @@ pub class FileImportIndex {
     ///
     /// `from` is the scope the import is written in: a `pub` import's
     /// macros are re-exported under it (_reexport).
-    fn record(self, id: *ImportDecl, const from: ModulePath) -> u32 {
+    ///
+    /// `untaken`: the import is in an `eval if` branch decided false. One
+    /// that names a module, its alias or all of it (`m::*`) is then only
+    /// resolved, since it must still resolve (language/eval.mdx, Eval If),
+    /// binds nothing, and is marked ImportDecl::untaken. One that names
+    /// something in the module (`m::f`) is recorded in full.
+    fn record(self, id: *ImportDecl, const from: ModulePath, untaken: bool = false) -> u32 {
         /// ## base path segments -> strings
         var segs: [string]
         for var i: usize = 0; i < id->path_segments.size(); ++i {
@@ -159,6 +169,13 @@ pub class FileImportIndex {
         /// ## selective / wildcard / bare split
         if id->is_wildcard {
             var rr = self._resolve(segs, id)
+            if rr.found && untaken && rr.seg_count == segs.size() {
+                id->resolved_fid   = rr.target_fid
+                id->file_seg_count = (rr.seg_count as u32)
+                id->untaken        = true
+                return rr.target_fid
+            }
+
             if rr.found {
                 self._reexport(id, -1, from, rr.source_scope, 0, true)
                 self.wildcards.push(rr.source_scope)
@@ -255,6 +272,13 @@ pub class FileImportIndex {
         if !rr.found {
             self._unresolved(id, segs)
             return 0
+        }
+
+        if untaken && rr.seg_count == segs.size() {
+            id->resolved_fid   = rr.target_fid
+            id->file_seg_count = (rr.seg_count as u32)
+            id->untaken        = true
+            return rr.target_fid
         }
 
         // `import Foo::mac` reaching past the file: a symbol path, which
@@ -458,6 +482,7 @@ pub class FileImportIndex {
         var written = d->visibility
         var in_module = !module_dir_of_path(
             self._sm->get_filename(e->source_fid),
+            self._res,
         ).is_empty()
         var b = self._diag->report(
             DiagCode(DiagID::R047E),
@@ -727,14 +752,56 @@ pub class FileImportIndex {
             shown = "module::" + shown
         }
 
-        self._diag->report(
+        var b = self._diag->report(
             DiagCode(DiagID::R011E),
             id->range.start,
             f"failed to resolve import path '{shown}'",
-        ).first(id->range)->emit()
+        )
+
+        b.first(id->range)
+        self._suggest_path(&b, id, segs)
+        b.emit()
+    }
+
+    /// "did you mean" for an import path that names no file: the module
+    /// names beside the segment where the path went wrong (names_near),
+    /// ranked by spelling; the fix-it rewrites that segment when one name
+    /// is the clear best.
+    priv fn _suggest_path(self, b: *DiagBuilder, id: *ImportDecl, const segs: [string]) {
+        var anchored = id->import_kind != ImportKind::Native
+        var anchor   = self._dir.copy()
+        if id->import_kind == ImportKind::ModuleRelative {
+            anchor = Path(self._res->module_dir_of(self._dir.full_path()))
+        }
+
+        if anchored && !self._has_dir {
+            return
+        }
+
+        var at:  usize = 0
+        var near       = self._res->names_near(segs, anchor, anchored, &at)
+        if at >= segs.size() || at >= id->path_segments.size() {
+            return
+        }
+
+        var best = closest_spellings(segs[at], near)
+        if best.size() == 0 {
+            return
+        }
+
+        var seg_at = id->path_segments[at].range
+        b->note(
+            DiagCode(DiagID::R078N),
+            seg_at.start,
+            f"did you mean {quoted_alternatives(best)}?",
+        )
+
+        if best.size() == 1 {
+            b->fix(seg_at, best[0], f"replace '{segs[at]}' with '{best[0]}'")
+        }
     }
 
     priv fn _has_module_root(self) -> bool {
-        return self._has_dir && !module_dir_at_or_above(self._dir.full_path()).is_empty()
+        return self._has_dir && !self._res->module_dir_of(self._dir.full_path()).is_empty()
     }
 }

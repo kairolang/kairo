@@ -1,6 +1,6 @@
 /* --- The Kairo Project ----------------------- Lib/os/include/compare --- *
  *
- *   <compare> for a UEFI target, which has no C++ library: the three
+ *   <compare> for a target with no C++ library (UEFI, x86 with no OS): the three
  *   comparison category types the language's <=> yields, in the shape the
  *   compiler requires of them.
  *

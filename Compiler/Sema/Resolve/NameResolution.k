@@ -80,7 +80,10 @@ import AST::Context::DeclContext::{
     DeclContext,
     DeclContextKind,
 }
-import AST::Context::ImportOverlay::OverlayVisibility
+import AST::Context::ImportOverlay::{
+    ImportOverlay,
+    OverlayVisibility,
+}
 import AST::Context::SymbolTable::{
     DeclName,
     OverloadCell,
@@ -121,6 +124,7 @@ import AST::Mixin::Annotation::AnnotationKind
 import AST::Node::Base::{
     AstPattern,
     Decl,
+    Expr,
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
@@ -135,6 +139,7 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations
 import AST::Node::Expressions::{
+    CallExpr,
     ClosureExpr,
     TryCatchExpr,
 }
@@ -167,15 +172,25 @@ import AST::VisibilityFacts::overlay_target_visible
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Config::ResourceLayout::ResourceLayout
 import Diagnostic::Code::DiagCode
+import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Foreign::MacroConst::Suggest::suggest_macro_use
-import Sema::Resolve::ImportResolution::report_not_visible
+import Sema::Resolve::ImportResolution::{
+    qualified_head,
+    report_not_visible,
+}
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::{
     NameLookup,
+    QualifiedUse,
     SemaLookupResult,
+}
+import Sema::Resolve::NameSuggest::{
+    NameSuggester,
+    ReachedFiles,
+    SuggestWant,
 }
 import Sema::Resolve::ResolutionState::ResolveState
 import Sema::Resolve::ResolutionTrace::{
@@ -297,7 +312,9 @@ pub class NameHit {
     pub var decl:        *Decl?         = null
     pub var cell:        *OverloadCell? = null
     pub var via_overlay: bool           = false
-    pub var from_local:  bool           = false
+    /// The overlay that answered, when via_overlay (SemaLookupResult::overlay).
+    pub var overlay:    *ImportOverlay? = null
+    pub var from_local: bool            = false
 
     /// The TYPE scope that answered, when the answer is a member that a
     /// function body may not name bare (R049). Null for every other hit.
@@ -463,6 +480,16 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// how to write the binder the user probably meant.
     priv var _in_pattern_head: bool = false
 
+    /// The callee of the call being walked and its argument count, so a
+    /// miss of that name ranks the candidates that take as many arguments
+    /// first. Set before the callee is walked (visit_call_expr).
+    priv var _callee:      *Expr? = null
+    priv var _callee_args: usize  = 0
+
+    /// The files this one reaches through its imports, for the import
+    /// suggestion on a miss: walked on the first miss, then reused.
+    priv var _reached: ReachedFiles
+
     /// How many FUNCTION or CLOSURE bodies enclose the cursor. Nonzero means
     /// "inside executable code", which is the only place the explicit-qualifier
     /// rule applies: a field's at-decl default and an enum variant's value are
@@ -499,6 +526,9 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// the header is looked up from the enclosing scope (cur_dc), yet its
     /// `Self` is still that type.
     priv var _header_dc: *DeclContext? = null
+    /// The first names of the modules the file names by full path (the
+    /// walk's qualified imports): a chain head nothing binds may be one.
+    priv var _qualified_heads: [string]
 
     fn NameResolution(self, sc: *SemaContext) {
         self.sc = sc
@@ -526,6 +556,29 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         )
 
         self._discard_imm = self.sc->imm_table()->intern_ident_copy("_")
+
+        for var i: usize = 0; i < tu->imports.size(); ++i {
+            var *id? = dyn_cast_if_present<Declarations::ImportDecl>(
+                *tu->imports.get(i),
+            )
+
+            if id == &null || unwrap!(id)->qualified_path.is_empty() {
+                continue
+            }
+
+            var *qp = &unwrap!(id)->qualified_path
+            var end = qp->size()
+            for var c: usize = 0; c + 1 < qp->size(); ++c {
+                if qp->data()[c] == (':' as u8) {
+                    end = c
+                    break
+                }
+            }
+
+            var h = ""
+            h += (*qp)[0..end]
+            self._qualified_heads.push(h)
+        }
 
         self._validate_decls(tu) // N(a)
         self._bind(tu)           // N(b)
@@ -2216,6 +2269,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         var h = NameHit()
         h.found       = true
         h.via_overlay = r.via_overlay
+        h.overlay     = r.overlay
         h.found_in    = r.found_in
 
         // A TYPE scope answering a name used from executable code is a MEMBER
@@ -2282,6 +2336,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 o.cell        = cell
                 o.found_in    = tu
                 o.via_overlay = true
+                o.overlay     = tu->import_overlay
                 return o
             }
         }
@@ -3626,7 +3681,10 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             }
 
             MemberLookup::note_failed_headers(self.sc, &b, n->range)
-            suggest_macro_use(self.sc, &b, nm, n->range)
+            if !suggest_macro_use(self.sc, &b, nm, n->range) && !self._in_pattern_head {
+                self._suggest(&b, nm, n)
+            }
+
             b.emit()
             n->poison()
             // Contained: the name is poisoned, so every use of it is silent
@@ -3680,8 +3738,8 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return true
         }
 
-        if h.via_overlay && !self._overlay_access_ok(imm) {
-            self._report_overlay_access(imm, n)
+        if h.via_overlay && !self._overlay_access_ok(imm, h.overlay) {
+            self._report_overlay_access(imm, n, h.overlay)
             n->poison()
             self.sc->trace.use_site(
                 imm,
@@ -4014,6 +4072,83 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         return false
     }
 
+    /// The qualifier a member `d` takes when named from a body: `Self::`
+    /// for a static one or where no `self` is bound, else `self.`.
+    priv fn _member_prefix(self, d: *Decl?) -> string {
+        // Parenthesized on purpose; see the NOTE in _resolve_name.
+        if self._is_static_member(d) || !self._has_self_binding() {
+            return "Self::"
+        }
+
+        return "self."
+    }
+
+    /// "did you mean" for the undeclared `nm` at `n`: the names visible
+    /// here, innermost first (locals, then each enclosing scope's table,
+    /// the out-of-line definition's own file, the imports), ranked by
+    /// NameSuggester; an exact match in a file reached through the imports
+    /// suggests importing it. A member a body names bare gets the qualifier
+    /// R049E would ask for.
+    priv fn _suggest(self, b: *DiagBuilder, const nm: string, n: *NamedIdentExpr) {
+        var ns = NameSuggester(nm, SuggestWant::Value)
+        if self._callee == n {
+            ns.arity = self._callee_args
+        }
+
+        var nl = self.locals.size()
+        for var i: usize = 0; i < nl; ++i {
+            var *frame = &self.locals[nl - 1 - i]
+            for var k: usize = 0; k < frame->names.size(); ++k {
+                var j = frame->names.size() - 1 - k
+                if self._is_discard(frame->decls[j]) {
+                    continue
+                }
+
+                ns.offer_decl(
+                    self.sc->imm_table()->get_ident(frame->names[j]),
+                    frame->decls[j],
+                    i,
+                    "",
+                )
+            }
+        }
+
+        var depth               = nl
+        var dc:   *DeclContext? = self.cur_dc
+        while dc != &null {
+            ns.offer_table(dc, depth)
+            depth += 1
+            dc = dc->dc_parent
+        }
+
+        dc = self._ool_lexical
+        while dc != &null {
+            ns.offer_table(dc, depth)
+            depth += 1
+            dc = dc->dc_parent
+        }
+
+        ns.offer_overlay(self.sc->tu, depth)
+        ns.offer_unimported(self.sc, self._reached.of(self.sc))
+
+        for var i: usize = 0; i < ns.cands.size(); ++i {
+            var *c = &ns.cands[i]
+            if c->member && self._fn_depth > 0 && !self._is_scope_name(c->decl) {
+                c->text = self._member_prefix(c->decl) + c->name
+            }
+        }
+
+        ns.emit(self.sc, b, n->range)
+    }
+
+    /// Records the callee of `n` and how many arguments it is given, for
+    /// _suggest. The callee is walked right after this.
+    fn visit_call_expr(self, n: *CallExpr) -> bool {
+        self._callee      = n->callee
+        self._callee_args = n->args.size()
+        return true
+    }
+
     /// The error home for the rule. Poisons the use: leaving it bound would
     /// hand T a member reference with no receiver, and every later pass would
     /// have to re-derive that this name was rejected.
@@ -4021,11 +4156,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         var nm  = self.sc->ctx->get_spelling(n->name)
         var *d? = self._hit_decl(h)
         var st  = self._is_static_member(d)
-        var pfx = "self."
-        // Parenthesized on purpose; see the NOTE in _resolve_name.
-        if st || !self._has_self_binding() {
-            pfx = "Self::"
-        }
+        var pfx = self._member_prefix(d)
 
         var what = "member"
         if st {
@@ -4077,17 +4208,13 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// one never is (it is another file's), a protected one only from a
     /// file of its own module (AST/VisibilityFacts.k). The visibility is
     /// the decl's, its file's default applied (ImportResolution::_cell_vis).
-    priv fn _overlay_access_ok(self, imm: u32) -> bool {
+    priv fn _overlay_access_ok(self, imm: u32, ov: *ImportOverlay?) -> bool {
         var *tu? = self.sc->tu
-        if tu == &null {
+        if tu == &null || ov == &null {
             return true
         }
 
-        if tu->import_overlay == &null {
-            return true
-        }
-
-        var *entry? = unwrap!(tu->import_overlay)->entry(imm)
+        var *entry? = unwrap!(ov)->entry(imm)
         if entry == &null {
             return true
         }
@@ -4106,9 +4233,9 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     }
 
     /// R047E for a name every import of which is out of reach here.
-    priv fn _report_overlay_access(self, imm: u32, n: *NamedIdentExpr) {
+    priv fn _report_overlay_access(self, imm: u32, n: *NamedIdentExpr, ov: *ImportOverlay?) {
         var nm      = self.sc->ctx->get_spelling(n->name)
-        var *entry? = unwrap!(unwrap!(self.sc->tu)->import_overlay)->entry(imm)
+        var *entry? = unwrap!(ov)->entry(imm)
         report_not_visible(
             self.sc,
             &unwrap!(entry)->targets[0],
@@ -4133,6 +4260,10 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     fn traverse_chain_expr(self, n: *ChainExpr) -> *ChainExpr {
         if n == &null {
             return n
+        }
+
+        if self._qualified_heads.size() > 0 {
+            self._bind_qualified_head(n)
         }
 
         // Base first, so the base's own `use` row lands before the steps that
@@ -4183,6 +4314,83 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
 
         return out
+    }
+
+    /// `std::io::println(...)` in a file with no import that binds `std`:
+    /// the head, and each name of the module path after it, bound to the
+    /// module's file (ImportResolution::qualified_head); ChainBinding binds
+    /// the rest as its members. A `self::` head takes this path in a method
+    /// too, where `self` alone is the receiver: `::` never follows a value.
+    priv fn _bind_qualified_head(self, n: *ChainExpr) {
+        var *head? = dyn_cast_if_present<NamedIdentExpr>(n->base)
+        if head == &null || head->is_bound() || head->is_deferred() || head->is_poisoned() {
+            return
+        }
+
+        var segs: [string]
+        segs.push(self.sc->ctx->get_spelling(head->name))
+        for var i: usize = 0; i < n->steps.size(); ++i {
+            var *st = n->steps.get(i)
+            if st == &null
+                || st->name == &null
+                || st->access_kind != ChainExpr::AccessKind::ColonColon {
+                break
+            }
+
+            segs.push(self.sc->ctx->get_spelling(unwrap!(st->name)->name))
+        }
+
+        var known = false
+        for var i: usize = 0; i < self._qualified_heads.size() && !known; ++i {
+            known = self._qualified_heads[i] == segs[0]
+        }
+
+        if !known || segs.size() < 2 {
+            return
+        }
+
+        // placed at the head, so an import written in an enclosing block
+        // answers it (NameLookup::use_at)
+        var saved_at = self.sc->lookup.use_at
+        self.sc->lookup.use_at = head->range.start.id
+        finally {
+            self.sc->lookup.use_at = saved_at
+        }
+
+        if self.sc->ctx->unwrap_token(head->name).kind != TokenKind::KwSelf {
+            var imm = self._name_imm(head->name)
+            if imm == u32::MAX || self._resolve_name(imm).found {
+                return
+            }
+        }
+
+        var q = qualified_head(self.sc, segs)
+        if q.decl == &null {
+            return
+        }
+
+        head->resolved_decl = q.decl
+        var u = QualifiedUse{}
+        u.origin = q.origin
+        u.at     = head->range
+        for var i: usize = 0; i + 1 < q.count; ++i {
+            var *st = n->steps.get(i)
+            st->resolved_decl = q.decl
+            unwrap!(st->name)->resolved_decl = q.decl
+            u.at.end                           = unwrap!(st->name)->range.end
+            u.cut = SourceRange(head->range.start, unwrap!(st->name)->range.start)
+        }
+
+        // Shortened, the use starts at the module's own name: only where
+        // that name means nothing yet, or the import would capture a local.
+        if q.count > 1 {
+            var bound = self.sc->imm_table()->find_ident(segs[q.count - 1])
+            if bound != u32::MAX && self._resolve_name(bound).found {
+                u.cut = SourceRange::invalid()
+            }
+        }
+
+        self.sc->lookup.qualified_uses.push(u)
     }
 
     /// A named non-variable decl at statement scope (`fn inner`, `class

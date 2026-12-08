@@ -35,6 +35,7 @@ import AST::DeclFacts::{
     decl_is_ctor,
     decl_is_ffi,
     decl_name_tok,
+    decl_own_members,
     decl_requires_clause,
     for_each_unwrapped_decl,
 }
@@ -406,7 +407,7 @@ extend IndexWalker {
 
         var kids: [*Decl]
         if dc != &null {
-            self.own_members_(d, &kids)
+            decl_own_members(d, &kids)
             // A type's row: what a subscript of a value of it is, the
             // record its `op []` overloads agree on. Their rows are
             // not in the table (no completion offers an operator).
@@ -943,7 +944,7 @@ extend IndexWalker {
     fn build_scope_(self) {
         var *tu? = unwrap!(self.sc)->tu
         if unwrap!(tu)->import_overlay != &null {
-            self.overlay_rows_(unwrap!(tu), false)
+            self.overlay_rows_(unwrap!(unwrap!(tu)->import_overlay), false)
         }
 
         if unwrap!(self.sc)->g == &null {

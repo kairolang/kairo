@@ -26,19 +26,23 @@ import Location::SourceRange::SourceRange
 import Sema::SemaContext::SemaContext
 
 /// Adds "write 'NAME!'" to `b`, the error for the unknown name `name` at
-/// `at`, when `name` is a macro of the file's C headers.
-pub fn suggest_macro_use(sc: *SemaContext, b: *DiagBuilder, const name: string, at: SourceRange) {
+/// `at`, when `name` is a macro of the file's C headers. True when it did:
+/// the name exists, so no "did you mean" follows.
+pub fn suggest_macro_use(sc:         *SemaContext,
+                         b:          *DiagBuilder,
+                         const name: string,
+                         at:         SourceRange) -> bool {
     if sc->tu == &null || unwrap!(sc->tu)->header_set == &null || !at.is_valid() {
-        return
+        return false
     }
 
     var unsafe *hs = unsafe (unwrap!(sc->tu)->header_set as unsafe *HeaderSet)
     if !hs->macros_known() || !hs->macro_defined(name) {
-        return
+        return false
     }
 
     if sc->builtins != &null && unwrap!(sc->builtins)->macro_predefined(name) {
-        return
+        return false
     }
 
     b->insert(
@@ -46,4 +50,6 @@ pub fn suggest_macro_use(sc: *SemaContext, b: *DiagBuilder, const name: string, 
         "!",
         f"'{name}' is a C macro; write '{name}!' to use its value",
     )
+
+    return true
 }

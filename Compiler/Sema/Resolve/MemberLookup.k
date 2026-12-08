@@ -112,7 +112,10 @@ import Location::SourceRange::SourceRange
 import Memory::SmallList::push_small
 import Sema::Expand::DeclaredQuery::DeclaredQuery
 import Sema::Resolve::NameLookup::NameLookup
-import Sema::SemaContext::SemaContext
+import Sema::SemaContext::{
+    ExtensionIndex,
+    SemaContext,
+}
 import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
 
@@ -174,10 +177,10 @@ pub fn extension_file_visible(sc:   *SemaContext?,
     return rc != &null && rc->fid == efid
 }
 
-/// The `extend` blocks of `dc` and of the modules nested in it whose target
-/// resolved, appended to `out` in source order. An unresolved target is an
-/// error T already reported, so no check reads such a block.
-pub fn resolved_extensions_in(dc: *DeclContext?, out: *[*Declarations::ExtensionDecl]) {
+/// The `extend` blocks of `dc` and of the modules nested in it, appended to
+/// `out` in source order, through visibility groups and `eval` blocks: the
+/// walk MemberLookup's index makes of a file.
+pub fn extension_decls_in(dc: *DeclContext?, out: *[*Declarations::ExtensionDecl]) {
     if dc == &null {
         return
     }
@@ -190,23 +193,32 @@ pub fn resolved_extensions_in(dc: *DeclContext?, out: *[*Declarations::Extension
 
         for_each_unwrapped_decl(
             d,
-            fn (x: *Decl) { _resolved_extension_into(x, out) },
+            fn (x: *Decl) { _extension_decl_into(x, out) },
         )
     }
 }
 
-priv fn _resolved_extension_into(d: *Decl, out: *[*Declarations::ExtensionDecl]) {
+priv fn _extension_decl_into(d: *Decl, out: *[*Declarations::ExtensionDecl]) {
     if isa<Declarations::ExtensionDecl>(d) {
-        var *e = cast<Declarations::ExtensionDecl>(d)
-        if e->target != &null && unwrap!(e->target)->canonical != &null {
-            out->push(e)
-        }
-
+        out->push(cast<Declarations::ExtensionDecl>(d))
         return
     }
 
     if isa<Declarations::ModuleDecl>(d) {
-        resolved_extensions_in(NameLookup::context_of(d), out)
+        extension_decls_in(NameLookup::context_of(d), out)
+    }
+}
+
+/// extension_decls_in, only the blocks whose target resolved. An unresolved
+/// target is an error T already reported, so no check reads such a block.
+pub fn resolved_extensions_in(dc: *DeclContext?, out: *[*Declarations::ExtensionDecl]) {
+    var all: [*Declarations::ExtensionDecl]
+    extension_decls_in(dc, &all)
+    for var i: usize = 0; i < all.size(); ++i {
+        var *e = all[i]
+        if e->target != &null && unwrap!(e->target)->canonical != &null {
+            out->push(e)
+        }
     }
 }
 
@@ -235,31 +247,13 @@ pub fn extension_target_leaf(e: *Declarations::ExtensionDecl?) -> string {
 pub class MemberLookup {
     pub var sc: *SemaContext
 
-    /// record decl (canonical link) -> extensions targeting it.
-    // extensions_of_* hand out a pointer INTO these maps' values. Safe under
-    // DenseMap only because index_extensions() fills both once, behind
-    // _indexed, before the first pointer leaves: a mid-lookup insert would
-    // rehash and dangle every pointer a caller is holding. They build it
-    // themselves on first use, so a lookup can never answer from an index
-    // nobody built (Conversion and FnPurityCheck missed every
-    // extension operator).
-    priv var _ext_by_decl: llvm::DenseMap<u64, [*Declarations::ExtensionDecl]>
-    /// canonical non-record type -> extensions targeting it.
-    priv var _ext_by_type: llvm::DenseMap<u64, [*Declarations::ExtensionDecl]>
-    /// The same two indexes for the extensions this TU does NOT see
-    /// (extension_visible): never answered by a lookup, only read by
-    /// hidden_extension for the "import it to use it" note.
-    priv var _hidden_by_decl: llvm::DenseMap<u64, [*Declarations::ExtensionDecl]>
-    priv var _hidden_by_type: llvm::DenseMap<u64, [*Declarations::ExtensionDecl]>
-    /// Unseen extensions whose target T has not resolved yet (their file is
-    /// checked after this one): matched by the target's spelled leaf, so
-    /// the note does not depend on check order either.
-    priv var _hidden_unresolved: [*Declarations::ExtensionDecl]
-    priv var _indexed:           bool                           = false
+    /// This MemberLookup's own extension index, for a TU whose MemberLookups
+    /// cannot share sc->ext_index (_ix).
+    priv var _own: ExtensionIndex
 
-    // No _ext_by_shape index: `extend <T> [T]` targets
+    // No by-shape index: `extend <T> [T]` targets
     // record(Vector, [T]) and keys on the Vector primary through
-    // _ext_by_decl like any other generic extension on a record.
+    // ExtensionIndex::by_decl like any other generic extension on a record.
 
     fn MemberLookup(self) { }
 
@@ -271,19 +265,37 @@ pub class MemberLookup {
 
     /// # Extension index
 
-    /// Build the extension index over every TU the build knows. Cheap: one
-    /// pass over top-level decls per fid, no expression walking. Idempotent.
+    /// The index this lookup reads: the TU's shared one when every TU it
+    /// covers stays as it is for the TU's whole Sema (SemaContext::
+    /// ext_stable), else its own, built at its first use as before: a TU
+    /// whose extensions T is still resolving must not answer from an index
+    /// built before they resolved.
+    priv fn _ix(self) -> *ExtensionIndex {
+        if self.sc != &null && self.sc->ext_stable {
+            return &self.sc->ext_index
+        }
+
+        return &self._own
+    }
+
+    /// Build the extension index over every TU the build knows: one pass over
+    /// each file's `extend` blocks, a finished file's from the list its Sema
+    /// left (TranslationUnit::extension_decls). Idempotent. Visibility is not
+    /// asked here: _split asks it per target, when a lookup first reaches it,
+    /// so a gate (DeclaredQuery) is evaluated only for targets this TU uses.
     fn index_extensions(self) {
-        if self._indexed {
+        var *ix = self._ix()
+        if ix->built {
             return
         }
 
-        self._indexed = true
+        ix->built = true
         if self.sc == &null || self.sc->g == &null {
             return
         }
 
-        var fids = self.sc->g->all_fids()
+        var fids                                 = self.sc->g->all_fids()
+        var live: [*Declarations::ExtensionDecl]
         for var i: usize = 0; i < fids.size(); ++i {
             var *ctx? = self.sc->g->get_context(fids[i])
             if ctx == &null {
@@ -309,106 +321,139 @@ pub class MemberLookup {
                 continue
             }
 
-            self._index_dc(tu, fids[i])
+            // the acquire pairs with Sema's release store after it filled the list
+            var list: *[*Declarations::ExtensionDecl] = &tu->extension_decls
+            if __builtin_atomic_load(&tu->sema_complete, MemoryOrder::Acquire) == 0 {
+                live.clear()
+                extension_decls_in(tu, &live)
+                list = &live
+            }
+
+            for var j: usize = 0; j < list->size(); ++j {
+                self._index_ext(ix, (*list)[j], fids[i])
+            }
         }
     }
 
-    // Not a race: index_extensions reaches only TUs with
+    // Not a race: index_extensions walks only TUs with
     // no_extensions false, i.e. serial (barrier) groups, which run alone
-    // after every front in flight, and finished ones; a front's TU is
-    // skipped above. This is the extension index only: a header TU's
-    // tables can still grow under a fill on another thread (`_mu` only).
-    priv fn _index_dc(self, dc: *DeclContext?, fid: u32) {
-        if dc == &null {
+    // after every front in flight, and finished ones, read from their list;
+    // a front's TU is skipped above. This is the extension index only: a
+    // header TU's tables can still grow under a fill on another thread
+    // (`_mu` only).
+    priv fn _index_ext(self, ix: *ExtensionIndex, e: *Declarations::ExtensionDecl, fid: u32) {
+        if e->target == &null {
             return
         }
 
-        for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var *d = *dc->dc_decls.get(i)
-            if d == &null {
-                continue
+        if unwrap!(e->target)->canonical == &null { // errored, or a TU whose T has not run.
+            if !self.sc->sees_extension_file(fid) {
+                ix->hidden_unresolved.push(e)
             }
 
-            for_each_unwrapped_decl(
-                d,
-                fn (x: *Decl) { self._index_decl(x, fid) },
-            )
+            return
+        }
+
+        var *c? = canon_unqual(unwrap!(e->target)->canonical)
+        if isa_and_present<RecordType>(c) {
+            // Keyed by DECL: `extend <T> Vec<T>` contributes to every
+            // Vec<X> at name level. RecordType::decl for a dependent
+            // target is the primary (#12), which is the key we want.
+            var *key_decl? = cast<RecordType>(unwrap!(c))->decl
+            var key = (if (key_decl != null) => (unwrap!(key_decl) as usize) else => (0 as usize)) as u64
+            var list: *[*Declarations::ExtensionDecl] = &ix->by_decl[key]
+            push_small(list, e)
+            var at: *[u32] = &ix->fid_by_decl[key]
+            push_small(at, fid)
+        } else {
+            // `extend i32 { }`, `extend [u8] { }`: one exact canonical
+            // (a nullable of a record: its primary, _type_key).
+            var tk = MemberLookup::_type_key(c)
+            var list: *[*Declarations::ExtensionDecl] = &ix->by_type[tk]
+            push_small(list, e)
+            var at: *[u32] = &ix->fid_by_type[tk]
+            push_small(at, fid)
         }
     }
 
-    priv fn _index_decl(self, d: *Decl, fid: u32) {
-        if isa<Declarations::ExtensionDecl>(d) {
-            var *e = cast<Declarations::ExtensionDecl>(d)
-            if e->target == &null {
-                return
-            }
+    /// Splits target `key`'s extensions, once, into the ones this TU sees
+    /// (left in `all`, in walk order) and the rest (`hidden`, in walk order):
+    /// the visibility rule is here, once, so every reader of the index
+    /// (member and operator lookup, conformance, Substitution's associated
+    /// types) follows it. Inserts only into `hidden`, so a pointer into
+    /// `all` a caller holds stays valid.
+    priv fn _split(self,
+                   all:    *llvm::DenseMap<u64, [*Declarations::ExtensionDecl]>,
+                   fids:   *llvm::DenseMap<u64, [u32]>,
+                   done:   *llvm::DenseSet<u64>,
+                   hidden: *llvm::DenseMap<u64, [*Declarations::ExtensionDecl]>,
+                   key:    u64) {
+        if !done->insert(key).second {
+            return
+        }
 
-            if unwrap!(e->target)->canonical == &null { // errored, or a TU whose T has not run.
-                if self.sc != &null && !self.sc->sees_extension_file(fid) {
-                    self._hidden_unresolved.push(e)
-                }
+        var it = all->find(key)
+        var ft = fids->find(key)
+        if it == all->end() || ft == fids->end() {
+            return
+        }
 
-                return
-            }
-
-            var *c? = canon_unqual(unwrap!(e->target)->canonical)
-            // The filter is here, once, so every reader of the index (member
-            // and operator lookup, conformance, Substitution's associated
-            // types) follows the same visibility rule.
-            var seen = self.sc == &null || extension_visible(self.sc, e, fid)
-            if isa_and_present<RecordType>(c) {
-                // Keyed by DECL: `extend <T> Vec<T>` contributes to every
-                // Vec<X> at name level. RecordType::decl for a dependent
-                // target is the primary (#12), which is the key we want.
-                var *key_decl? = cast<RecordType>(unwrap!(c))->decl
-                var key = (if (key_decl != null) => (unwrap!(key_decl) as usize) else => (0 as usize)) as u64
-                if seen {
-                    var list: *[*Declarations::ExtensionDecl] = &self._ext_by_decl[key]
-                    push_small(list, e)
-                } else {
-                    var list: *[*Declarations::ExtensionDecl] = &self._hidden_by_decl[key]
-                    push_small(list, e)
-                }
-            } else if seen {
-                // `extend i32 { }`, `extend [u8] { }`: one exact canonical
-                // (a nullable of a record: its primary, _type_key).
-                var tk = MemberLookup::_type_key(c)
-                var list: *[*Declarations::ExtensionDecl] = &self._ext_by_type[tk]
-                push_small(list, e)
+        var seen: [*Declarations::ExtensionDecl]
+        for var i: usize = 0; i < it->second.size(); ++i {
+            var *e = it->second[i]
+            if extension_visible(self.sc, e, ft->second[i]) {
+                push_small(&seen, e)
             } else {
-                var tk = MemberLookup::_type_key(c)
-                var list: *[*Declarations::ExtensionDecl] = &self._hidden_by_type[tk]
+                var list: *[*Declarations::ExtensionDecl] = &(*hidden)[key]
                 push_small(list, e)
             }
-
-            return
         }
 
-        // Extensions may sit inside modules; the caller unwraps visibility
-        // groups and `eval` blocks.
-        if isa<Declarations::ModuleDecl>(d) {
-            self._index_dc(cast<Declarations::ModuleDecl>(d), fid)
-
-            return
-        }
+        it->second = seen
+        fids->erase(ft)
     }
 
+    priv fn _split_decl(self, ix: *ExtensionIndex, key: u64) {
+        self._split(
+            &ix->by_decl,
+            &ix->fid_by_decl,
+            &ix->split_decl,
+            &ix->hidden_by_decl,
+            key,
+        )
+    }
+
+    priv fn _split_type(self, ix: *ExtensionIndex, key: u64) {
+        self._split(
+            &ix->by_type,
+            &ix->fid_by_type,
+            &ix->split_type,
+            &ix->hidden_by_type,
+            key,
+        )
+    }
+
+    /// The `extend` blocks of record decl `d` this TU sees, in walk order,
+    /// or null. The pointer stays valid for this MemberLookup's life.
     pub fn extensions_of_decl(self, d: *Decl?) -> unsafe *[*Declarations::ExtensionDecl] {
         self.index_extensions()
-        var it = self._ext_by_decl.find((if (d != null) => (unwrap!(d) as usize) else => (0 as usize)) as u64)
-        if it == self._ext_by_decl.end() {
+        var *ix = self._ix()
+        var key = (if (d != null) => (unwrap!(d) as usize) else => (0 as usize)) as u64
+        self._split_decl(ix, key)
+        var it = ix->by_decl.find(key)
+        if it == ix->by_decl.end() || it->second.size() == 0 {
             return &null
         }
 
         return unsafe &it->second
     }
 
-    /// The _ext_by_type key of non-record canonical `c`: its address,
+    /// The ExtensionIndex::by_type key of non-record canonical `c`: its address,
     /// except a nullable of a record (`[T]?`, `Box<i32>?`), which keys on
     /// the record's primary, tagged so it can meet no type's address (decls
     /// and types are both 8-aligned): `extend <T> [T]?` then reaches every
     /// `[X]?` at name level, as `extend <T> [T]` reaches every `[X]` through
-    /// _ext_by_decl, and which instance runs is overload resolution's.
+    /// by_decl, and which instance runs is overload resolution's.
     priv static fn _type_key(c: *Type?) -> u64 {
         if c != &null && isa<NullableType>(c) && cast<NullableType>(c)->inner != &null {
             var *inner = cast<NullableType>(c)->inner
@@ -433,8 +478,11 @@ pub class MemberLookup {
     /// language server lists a primitive's statics from them), or null.
     pub fn extensions_of_type(self, c: *Type?) -> unsafe *[*Declarations::ExtensionDecl] {
         self.index_extensions()
-        var it = self._ext_by_type.find(MemberLookup::_type_key(c))
-        if it == self._ext_by_type.end() {
+        var *ix = self._ix()
+        var key = MemberLookup::_type_key(c)
+        self._split_type(ix, key)
+        var it = ix->by_type.find(key)
+        if it == ix->by_type.end() || it->second.size() == 0 {
             return &null
         }
 
@@ -447,12 +495,16 @@ pub class MemberLookup {
     /// dep_ext): which target, if any, matches is the instance's question.
     pub fn extension_members_named(self, name: DeclName, out: *[*Decl]) {
         self.index_extensions()
+        var *ix      = self._ix()
         var spelling = self._spell(name)
-        for var it = self._ext_by_decl.begin(); it != self._ext_by_decl.end(); ++it {
+        // a split writes values and `hidden`, never a key of the map walked
+        for var it = ix->by_decl.begin(); it != ix->by_decl.end(); ++it {
+            self._split_decl(ix, it->first)
             self._append_from_extensions(it->second, name, spelling, out)
         }
 
-        for var it = self._ext_by_type.begin(); it != self._ext_by_type.end(); ++it {
+        for var it = ix->by_type.begin(); it != ix->by_type.end(); ++it {
+            self._split_type(ix, it->first)
             self._append_from_extensions(it->second, name, spelling, out)
         }
     }
@@ -466,9 +518,14 @@ pub class MemberLookup {
             return &null
         }
 
+        var *ix = self._ix()
         var key = MemberLookup::_type_key(c)
-        var hit = self._hidden_by_type.find(key)
-        var end = self._hidden_by_type.end()
+        if !isa<RecordType>(c) {
+            self._split_type(ix, key)
+        }
+
+        var hit = ix->hidden_by_type.find(key)
+        var end = ix->hidden_by_type.end()
         if isa<RecordType>(c) {
             var *d? = cast<RecordType>(c)->decl
             if d != &null && decl_is_instance(d) && decl_instantiated_from(d) != &null {
@@ -476,8 +533,9 @@ pub class MemberLookup {
             }
 
             key = (if (d != null) => (unwrap!(d) as usize) else => (0 as usize)) as u64
-            hit = self._hidden_by_decl.find(key)
-            end = self._hidden_by_decl.end()
+            self._split_decl(ix, key)
+            hit = ix->hidden_by_decl.find(key)
+            end = ix->hidden_by_decl.end()
         }
 
         var spelled = self._spell(name)
@@ -490,7 +548,7 @@ pub class MemberLookup {
             }
         }
 
-        if !isa<RecordType>(c) || self._hidden_unresolved.size() == 0 {
+        if !isa<RecordType>(c) || ix->hidden_unresolved.size() == 0 {
             return &null
         }
 
@@ -501,8 +559,8 @@ pub class MemberLookup {
         }
 
         var leaf = rc->get_spelling(decl_name_tok(rd))
-        for var i: usize = 0; i < self._hidden_unresolved.size(); ++i {
-            var *e = self._hidden_unresolved[i]
+        for var i: usize = 0; i < ix->hidden_unresolved.size(); ++i {
+            var *e = ix->hidden_unresolved[i]
             if e->target == &null || extension_target_leaf(e) != leaf {
                 continue
             }

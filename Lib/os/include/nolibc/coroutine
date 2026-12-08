@@ -1,7 +1,7 @@
 /* --- The Kairo Project --------------------- Lib/os/include/coroutine --- *
  *
- *   <coroutine> for a UEFI target, which has no C++ library: the handle and
- *   traits the compiler's coroutine lowering names, over clang's builtins.
+ *   <coroutine> for a target with no C++ library (UEFI, x86 with no OS): the
+ *   handle and traits the compiler's coroutine lowering names, over clang's builtins.
  *
  *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
  *   Copyright (c) 2026 Dhruvan Kartik

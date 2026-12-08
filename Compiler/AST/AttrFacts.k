@@ -111,6 +111,14 @@ pub class AttrFacts {
         return &null
     }
 
+    /// `@unavailable` on `d` or, for an instance, on its pattern: such a
+    /// declaration is never emitted (every use is SC396E, so a program that
+    /// builds calls none).
+    pub static fn is_unavailable(d: *Decl?) -> bool {
+        var nm = LangAttrs::unavailable()
+        return AttrFacts::find(d, nm) != &null || AttrFacts::find(decl_pattern(d), nm) != &null
+    }
+
     /// The N of one `@align(N)`: a single integer literal that is a power
     /// of two no larger than attr_max_align(); 0 for anything else.
     pub static fn align_value(e: *AnnotationEntry?) -> u64 {
@@ -134,6 +142,81 @@ pub class AttrFacts {
         }
 
         return v
+    }
+
+    /// The N of an `@init_priority(N)` entry: its one integer literal,
+    /// u64::MAX when it has none (AttributeCheck reports that form), and
+    /// u64::MAX - 1 for a literal past 64 bits, which no range admits.
+    pub static fn init_priority_value(e: *AnnotationEntry?) -> u64 {
+        if e == &null || e->args.size() != 1 {
+            return u64::MAX
+        }
+
+        var *a = e->args[0]
+        if a == &null || !isa<IntegerLiteralExpr>(a) {
+            return u64::MAX
+        }
+
+        var *lit = cast<IntegerLiteralExpr>(a)
+        if lit->imm == &null {
+            return u64::MAX
+        }
+
+        if lit->imm->big != &null || lit->imm->value_hi != 0 {
+            return u64::MAX - 1
+        }
+
+        return lit->imm->value_lo
+    }
+
+    /// The priority of a toolchain library's dynamic initializers: below
+    /// every program initializer's, above the runtime heap's (101, Lib/rt).
+    /// 400 is the MSVC CRT's library segment (.CRT$XCL); ELF, wasm and
+    /// MinGW sort it by number.
+    pub static fn library_init_priority() -> u32 {
+        return 400
+    }
+
+    /// The N `@init_priority(N)` admits, inclusive: in a library TU below
+    /// library_init_priority (and above the runtime's 101), in a program
+    /// above it and below the default 65535, so every library global
+    /// initializes before any program global.
+    pub static fn init_priority_min(library: bool) -> u64 {
+        if library {
+            return 102
+        }
+
+        return (AttrFacts::library_init_priority() as u64) + 1
+    }
+
+    pub static fn init_priority_max(library: bool) -> u64 {
+        if library {
+            return (AttrFacts::library_init_priority() as u64) - 1
+        }
+
+        return 65534
+    }
+
+    /// The annotation `@init_priority(N)` reaches the backend as, with N
+    /// after it: the IR walk (PassBridge.hh kairo_init_order) finds the
+    /// global by it in llvm.global.annotations.
+    pub static fn init_priority_tag() -> string {
+        return "kairo.init_priority="
+    }
+
+    /// `d`'s `@init_priority(N)` as the attribute the C++ variable carries,
+    /// with its trailing space, or "". On the `extern` declaration too:
+    /// clang annotates only a definition.
+    pub static fn init_priority_attr(d: *Decl) -> string {
+        var n = AttrFacts::init_priority_value(
+            AttrFacts::find(d, LangAttrs::init_priority()),
+        )
+
+        if n >= u64::MAX - 1 {
+            return ""
+        }
+
+        return "__attribute__((annotate(\"" + AttrFacts::init_priority_tag() + f"{n}" + "\"))) "
     }
 
     /// The text of string literal `sl`: its decoded value, else its

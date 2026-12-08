@@ -1,7 +1,8 @@
 /* --- The Kairo Project ---------------------- Lib/os/include/string.h --- *
  *
- *   <string.h> for a UEFI target, which has no C library: the memory
- *   functions uefi_rt.c defines. On the include path of a UEFI build only.
+ *   <string.h> for a target with no C library (UEFI, x86 with no OS): the
+ *   memory functions nolibc_rt.c defines. On the include path of such a build
+ *   only.
  *
  *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
  *   Copyright (c) 2026 Dhruvan Kartik
