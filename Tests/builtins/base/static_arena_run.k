@@ -11,16 +11,10 @@ fn addr(p: unsafe *u8) -> usize = p as usize
 fn main() -> i32 {
     var bad = 0
 
-    // Alignment. Blocks are not handed out in address order: the space an
-    // aligned block skips is free and serves a later request.
+    // A fresh heap cuts `first`, x and y in address order from its one free
+    // block, so what follows y is free. The resize checks rely on that, so
+    // they run before the aligned requests leave free gaps between blocks.
     var unsafe *first = StaticHeap::alloc(1, 1)
-    for var a: usize = 1; a <= 4096; a = a * 2 {
-        var unsafe *p = StaticHeap::alloc(3, a)
-        if p == &null || addr(p) % a != 0 || addr(p) == addr(first) {
-            io::println(f"align {a}: bad block")
-            bad += 1
-        }
-    }
 
     // A freed block is handed out again, the older one and the newest alike.
     var unsafe *x = StaticHeap::alloc(64, 8)
@@ -40,7 +34,7 @@ fn main() -> i32 {
     }
 
     // Resize: refused when the block after is used (y follows z2), in place
-    // when it is free (nothing follows y).
+    // when it is free (the rest of the heap follows y).
     if StaticHeap::resize(z2, 64, 256, 8) {
         io::println("grow into a used block accepted")
         bad += 1
@@ -75,6 +69,16 @@ fn main() -> i32 {
                     bad += 1
                 }
             }
+        }
+    }
+
+    // Alignment. The space an aligned block skips is free and serves a later
+    // request, so blocks are not handed out in address order.
+    for var a: usize = 1; a <= 4096; a = a * 2 {
+        var unsafe *p = StaticHeap::alloc(3, a)
+        if p == &null || addr(p) % a != 0 || addr(p) == addr(first) {
+            io::println(f"align {a}: bad block")
+            bad += 1
         }
     }
 

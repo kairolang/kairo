@@ -331,8 +331,11 @@ priv inline fn ensure_ready() {
     @unlikely
     if !heap_ready {
         heap_ready = true
-        // a static buffer too small for a pool is fine, the heap then starts empty
-        add_pool(unsafe &heap_mem[0], STATIC_HEAP_BYTES)
+        // a static buffer too small for a pool is fine, the heap then starts
+        // empty; the guard keeps `heap_mem[0]` out of a 0-byte build
+        eval if STATIC_HEAP_BYTES >= POOL_MIN {
+            add_pool(unsafe &heap_mem[0], STATIC_HEAP_BYTES)
+        }
     }
 }
 

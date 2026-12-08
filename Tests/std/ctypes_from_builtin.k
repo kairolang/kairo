@@ -29,7 +29,9 @@ fn main() -> i32 {
     var n: ctypes::size_t = 3
     var l: bct::long = from_std(c, w, n)
     var r: ctypes::long = from_builtin(b, l)
-    return (r - 199) as i32 + (narrow(0) as i32)
+    // compared, never cast: `as i32` is a redundant cast where long is i32
+    if r != 199 || narrow(0) != 0 { return 1 }
+    return 0
 }
 
 // --- lit wiring -----------------------------------------------------------

@@ -97,10 +97,12 @@ builtins/base/prim_bounds.k	iface.conformance	lib.map-set,lib.root
 builtins/base/range_cxx.k	iface.conformance	cxx.std-containers,cxx.types
 builtins/base/static_arena_run.k	alloc.heap	alloc.scoped,lib.root
 builtins/base/static_heap_churn_program.k	alloc.global	alloc.heap,lib.string,lib.vector
+builtins/base/static_heap_edges_run.k	alloc.heap	alloc.scoped,lib.root
 builtins/base/static_heap_program.k	alloc.global	alloc.heap,lib.string,lib.vector
 builtins/base/static_heap_regions_run.k	alloc.heap	alloc.scoped,lib.root
 builtins/base/static_heap_reuse_run.k	alloc.heap	alloc.scoped,lib.root
 builtins/base/static_heap_stress_run.k	alloc.heap	alloc.scoped,lib.root
+builtins/base/static_heap_traps_run.k	alloc.heap	alloc.scoped,lib.root
 builtins/base/string_to_string.k	iface.conformance	lib.root
 builtins/base/text_char_bool.k	lib.text-numbers	lex.utf8,lib.string
 builtins/base/text_float_diff.k	lib.text-numbers	cxx.headers,lib.num

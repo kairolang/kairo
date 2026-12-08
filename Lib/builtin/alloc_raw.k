@@ -182,14 +182,24 @@ eval if defined!(__KAIRO_OOM_HANDLER_SET) {
 /// allocates again; it calls this again if that fails too. When it returns `false`, or the
 /// program has none, the handler `set_oom_handler` installed runs (the default crashes with
 /// `kairo: out of memory`), which never returns.
-pub fn oom_retry(size: usize, align: usize) {
-    eval if defined!(__KAIRO_OOM_HANDLER_SET) {
+///
+/// With no `@oom_handler` nothing can ask for another try, so this is `-> !`: LLVM then folds a
+/// caller's null test and may remove an allocation nothing reads. Every retry loop calls this
+/// last in its body, so neither form leaves code after a call that never returns.
+eval if defined!(__KAIRO_OOM_HANDLER_SET) {
+    @cold_path @no_inline
+    pub fn oom_retry(size: usize, align: usize) {
         if kairo_oom_handler(size, align) {
             return
         }
-    }
 
-    oom_handler(size, align)
+        oom_handler(size, align)
+    }
+} else {
+    @cold_path @no_inline
+    pub fn oom_retry(size: usize, align: usize) -> ! {
+        oom_handler(size, align)
+    }
 }
 
 /// Runs the out-of-memory path for a failed allocation of `size` bytes at `align`; never
@@ -339,13 +349,15 @@ fn scope_grow(c: unsafe *ScopeChunk) -> unsafe *ScopeChunk {
     unsafe {
         var unsafe *n = c->next
         if n == &null {
-            var unsafe *m = System::alloc(sizeof ScopeChunk, alignof ScopeChunk)
-            @unlikely
-            if m == &null {
-                while m == &null {
-                    oom_retry(sizeof ScopeChunk, alignof ScopeChunk)
-                    m = System::alloc(sizeof ScopeChunk, alignof ScopeChunk)
+            var m: unsafe *u8 = &null
+            while true {
+                m = System::alloc(sizeof ScopeChunk, alignof ScopeChunk)
+                @likely
+                if m != &null {
+                    break
                 }
+
+                oom_retry(sizeof ScopeChunk, alignof ScopeChunk)
             }
 
             n          = m as unsafe *ScopeChunk
@@ -644,34 +656,58 @@ pub inline fn alloc_raw(size: usize, align: usize) -> unsafe *u8 {
 
 /// What an allocation that does not report failure does after `alloc_raw` returned `&null`:
 /// runs the out-of-memory path (`oom_retry`) and allocates again, for as long as the program's
-/// `@oom_handler` asks. Returns the block; never `&null`.
+/// `@oom_handler` asks. Returns the block; never `&null`. Inline so that a program with no
+/// handler sees the `-> !` call and its null test folds; the loop stays out of line.
+pub inline fn alloc_raw_after_oom(size: usize, align: usize) -> unsafe *u8 {
+    oom_retry(size, align)
+    eval if defined!(__KAIRO_OOM_HANDLER_SET) {
+        return alloc_raw_retry(size, align)
+    }
+}
+
+/// `alloc_raw_after_oom`'s loop, after the first `oom_retry`.
 @cold_path @no_inline
-pub fn alloc_raw_after_oom(size: usize, align: usize) -> unsafe *u8 {
+pub fn alloc_raw_retry(size: usize, align: usize) -> unsafe *u8 {
     while true {
-        oom_retry(size, align)
         var unsafe *p = alloc_raw(size, align)
         if p != &null {
             return p
         }
+
+        oom_retry(size, align)
     }
 }
 
 /// What a block that must grow does after `resize_raw` returned `&null`: runs the out-of-memory
 /// path (`oom_retry`) and resizes again, for as long as the program's `@oom_handler` asks.
-/// Returns the (possibly new) pointer; never `&null`.
+/// Returns the (possibly new) pointer; never `&null`. Inline as `alloc_raw_after_oom` is.
+///
+/// \safety As `resize_raw`; `new_size` is not 0.
+pub inline fn resize_raw_after_oom(ptr:      unsafe *u8,
+                                   old_size: usize,
+                                   new_size: usize,
+                                   align:    usize) -> unsafe *u8 {
+    oom_retry(new_size, align)
+    eval if defined!(__KAIRO_OOM_HANDLER_SET) {
+        return resize_raw_retry(ptr, old_size, new_size, align)
+    }
+}
+
+/// `resize_raw_after_oom`'s loop, after the first `oom_retry`.
 ///
 /// \safety As `resize_raw`; `new_size` is not 0.
 @cold_path @no_inline
-pub fn resize_raw_after_oom(ptr:      unsafe *u8,
-                            old_size: usize,
-                            new_size: usize,
-                            align:    usize) -> unsafe *u8 {
+pub fn resize_raw_retry(ptr:      unsafe *u8,
+                        old_size: usize,
+                        new_size: usize,
+                        align:    usize) -> unsafe *u8 {
     while true {
-        oom_retry(new_size, align)
         var unsafe *p = resize_raw(ptr, old_size, new_size, align)
         if p != &null {
             return p
         }
+
+        oom_retry(new_size, align)
     }
 }
 

@@ -262,13 +262,6 @@ priv fn raw_table_too_large() -> ! {
     __builtin_trap()
 }
 
-/// No memory for a block of `bytes` at `align`: runs the out-of-memory path,
-/// and returns when the allocation is to be tried again (`oom_retry`).
-@cold_path @no_inline
-priv fn raw_table_alloc_fail(bytes: usize, align: usize) {
-    oom_retry(bytes, align)
-}
-
 /// Bytes of a block of `nbuckets` buckets; traps when the size does not
 /// fit.
 priv fn rt_block_bytes(nbuckets: usize, entry_size: usize, entry_align: usize) -> usize {
@@ -362,7 +355,7 @@ priv fn rt_block_new(nbuckets:    usize,
             break
         }
 
-        raw_table_alloc_fail(bytes, al)
+        oom_retry(bytes, al)
     }
 
     rt_fill_empty(block, nbuckets)
@@ -1243,16 +1236,24 @@ prot class RawTable {
 
             // seen[e]: entry e is named. mark[k]: 1 + the home whose probe
             // sequence was last walked over bucket k.
-            var unsafe *seen = alloc_zeroed_raw(self.len + 1, 1)
-            while seen == &null {
-                raw_table_alloc_fail(self.len + 1, 1)
+            var seen: unsafe *u8 = &null
+            while true {
                 seen = alloc_zeroed_raw(self.len + 1, 1)
+                if seen != &null {
+                    break
+                }
+
+                oom_retry(self.len + 1, 1)
             }
 
-            var unsafe *mark = alloc_zeroed_raw(n * sizeof usize, alignof usize) as unsafe *usize
-            while mark == &null {
-                raw_table_alloc_fail(n * sizeof usize, alignof usize)
+            var mark: unsafe *usize = &null
+            while true {
                 mark = alloc_zeroed_raw(n * sizeof usize, alignof usize) as unsafe *usize
+                if mark != &null {
+                    break
+                }
+
+                oom_retry(n * sizeof usize, alignof usize)
             }
 
             var fail: u32   = 0

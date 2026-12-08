@@ -43,13 +43,6 @@ priv fn vec_capacity_overflow() -> ! {
     __builtin_trap()
 }
 
-/// No memory for a block of `bytes` at `align`: runs the out-of-memory path,
-/// and returns when the allocation is to be tried again (`oom_retry`).
-@cold_path @no_inline
-priv fn vec_alloc_fail(bytes: usize, align: usize) {
-    oom_retry(bytes, align)
-}
-
 /// `H + cap * elem_size`; traps when it does not fit in a usize.
 priv inline fn vec_block_bytes(cap: usize, elem_size: usize, elem_align: usize) -> usize {
     var body: usize = 0
@@ -96,7 +89,7 @@ priv fn vec_alloc(cap: usize, elem_size: usize, elem_align: usize, zeroed: bool)
             return vec_adopt(blk, cap, elem_align)
         }
 
-        vec_alloc_fail(bytes, al)
+        oom_retry(bytes, al)
     }
 }
 
@@ -120,7 +113,7 @@ priv fn vec_alloc_like(old:        unsafe *u8,
             return vec_adopt(blk, cap, elem_align)
         }
 
-        vec_alloc_fail(bytes, al)
+        oom_retry(bytes, al)
     }
 }
 
@@ -194,7 +187,7 @@ priv fn vec_realloc(buf:        unsafe *u8,
             return vec_adopt(blk, new_cap, elem_align)
         }
 
-        vec_alloc_fail(bytes, al)
+        oom_retry(bytes, al)
     }
 }
 

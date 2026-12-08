@@ -227,6 +227,30 @@ pub inline fn <A impl Allocator> alloc_bytes(size: usize, align: usize) -> unsaf
     return A::alloc(size, align)
 }
 
+/// What an allocation from `A` that does not report failure does after `alloc_bytes` returned
+/// `&null`: runs the out-of-memory path (`oom_retry`) and allocates again, for as long as the
+/// program's `@oom_handler` asks. Returns the block; never `&null`. Inline as
+/// `alloc_raw_after_oom` is.
+pub inline fn <A impl Allocator> alloc_bytes_after_oom(size: usize, align: usize) -> unsafe *u8 {
+    oom_retry(size, align)
+    eval if defined!(__KAIRO_OOM_HANDLER_SET) {
+        return alloc_bytes_retry<A>(size, align)
+    }
+}
+
+/// `alloc_bytes_after_oom`'s loop, after the first `oom_retry`.
+@cold_path @no_inline
+pub fn <A impl Allocator> alloc_bytes_retry(size: usize, align: usize) -> unsafe *u8 {
+    while true {
+        var unsafe *p = alloc_bytes<A>(size, align)
+        if p != &null {
+            return p
+        }
+
+        oom_retry(size, align)
+    }
+}
+
 /// Frees a block to allocator `A`; a zero `size` is a no-op.
 ///
 /// \safety `ptr` must be a block `A` returned for this `size` and `align`.
@@ -362,10 +386,7 @@ pub inline fn <T, A impl Allocator> __builtin_create_storage_in() -> unsafe *u8 
     var unsafe *p = alloc_bytes<A>(sizeof T, alignof T)
     @unlikely
     if p == &null {
-        while p == &null {
-            oom_retry(sizeof T, alignof T)
-            p = alloc_bytes<A>(sizeof T, alignof T)
-        }
+        p = alloc_bytes_after_oom<A>(sizeof T, alignof T)
     }
 
     return p
