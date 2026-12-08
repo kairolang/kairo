@@ -33,15 +33,20 @@ import AST::LangItems::{
 import Resolution::SearchRoot::split_module_name
 import Support::Ascii::copy_strings
 
-/// Which flag takes a library out of a build.
+/// Which flag takes a library out of a build. The layers stack builtin <-
+/// os <- sys <- std, each built on the ones below it, so a flag that takes
+/// one out needs the flags of every layer above it (CompilerSetup's
+/// _check_library_flags).
 pub enum LibraryRootGate derives u8 {
-    /// --no-prelude: no copy is searched for (a found one would bring the
+    /// --no-builtins: no copy is searched for (a found one would bring the
     /// hosted runtime beside it), its flag still registers the root.
-    Prelude,
+    Builtins,
     /// --no-stdlib: no root at all, with or without its flag.
     Stdlib,
-    /// None. Nothing of the library enters a build that does not import it.
-    Always,
+    /// --no-syslib, as Stdlib.
+    Syslib,
+    /// --no-oslib, as Stdlib.
+    Oslib,
 }
 
 pub class LibraryRoot {
@@ -61,7 +66,7 @@ pub class LibraryRoot {
     /// import of it is an ordinary unresolved import.
     pub var missing:      string          = ""
     pub var missing_hint: string          = ""
-    pub var gate:         LibraryRootGate = LibraryRootGate::Always
+    pub var gate:         LibraryRootGate = LibraryRootGate::Stdlib
 
     /// `segs` (a module path) lies under this root.
     pub fn holds(const self, const segs: [string]) -> bool {
@@ -115,7 +120,7 @@ fn _make_library_roots() -> [LibraryRoot] {
     builtin.flag_help = "builtin module tree, overrides <resource-dir>/builtin; its parent becomes the runtime root"
     builtin.missing = "builtin module tree"
     builtin.missing_hint = "pass --builtins-dir=<dir> naming the directory that holds builtin's module.k; without it the prelude does not load and lang items such as `string` stay unbound"
-    builtin.gate = LibraryRootGate::Prelude
+    builtin.gate = LibraryRootGate::Builtins
     rows.push(builtin)
 
     // STD_ROOT
@@ -132,12 +137,20 @@ fn _make_library_roots() -> [LibraryRoot] {
     std_.gate = LibraryRootGate::Stdlib
     rows.push(std_)
 
-    // The host's own interfaces, one module per system. Under no gate: a
-    // program built without std or a C library is the one that calls the
-    // kernel through it.
+    // The host's own interfaces, one module per system. Only --no-oslib
+    // takes it out: a program built without std or a C library is the one
+    // that calls the kernel through it.
     var os = _library_root("kairo::os", "os", "os", "os-dir")
     os.flag_help = "directory holding the os library tree (the host's own interfaces); overrides <resource-dir>/os"
+    os.gate = LibraryRootGate::Oslib
     rows.push(os)
+
+    // The portable layer over os that std reaches the host through. A tree
+    // without it is complete, as one without os is.
+    var sys = _library_root("kairo::sys", "sys", "sys", "sys-dir")
+    sys.flag_help = "directory holding the sys library tree (the portable layer over os); overrides <resource-dir>/sys"
+    sys.gate = LibraryRootGate::Syslib
+    rows.push(sys)
 
     return rows
 }

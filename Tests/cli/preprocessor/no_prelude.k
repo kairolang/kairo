@@ -8,5 +8,5 @@ fn main() -> i32 { return 0 }
 // RUN: { %kairo --type-check-only %s 2>&1; echo "exit $?"; } | %FileCheck %s --check-prefix=DEFAULT
 // DEFAULT-NOT: error
 // DEFAULT: exit 0
-// RUN: { %kairo --type-check-only --no-prelude %s 2>&1 || true; } | %FileCheck %s --check-prefix=NOPRELUDE
+// RUN: { %kairo --type-check-only --no-builtins --no-oslib --no-syslib --no-stdlib %s 2>&1 || true; } | %FileCheck %s --check-prefix=NOPRELUDE
 // NOPRELUDE: error [R020E]: {{.*}}Ordering

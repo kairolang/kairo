@@ -181,11 +181,12 @@ pub enum WellKnownType derives u8 {
     CrashWith,
     Unreachable,
     /// `type long`, `ulong`, `longlong`, `ulonglong` and `longdouble`
-    /// (std/ctypes.k): the C types whose Kairo type or spelling follows the
-    /// target. TypeResolve gives each alias the target's Kairo type for it
-    /// (`long` is i32 where C's `long` is 32 bits), and a bodiless FFI
-    /// function written with one is declared with that C type. Bound in
-    /// std's TUs (NameResolution::_fill_std_lang_items).
+    /// (builtin/ctypes.k, re-exported by std::ctypes): the C types whose
+    /// Kairo type or spelling follows the target. TypeResolve gives each
+    /// alias the target's Kairo type for it (`long` is i32 where C's `long`
+    /// is 32 bits), and a bodiless FFI function written with one is declared
+    /// with that C type. Bound in builtin's TUs
+    /// (NameResolution::fill_lang_items).
     CLong,
     CULong,
     CLongLong,
@@ -737,7 +738,7 @@ pub class WellKnownDecls {
     }
 
     /// Overload `i` of the alloc.k function `k`, or null: past the last one,
-    /// or alloc.k is not in this build (`--no-prelude`, a custom builtins
+    /// or alloc.k is not in this build (`--no-builtins`, a custom builtins
     /// directory).
     pub fn alloc_fn(self, k: AllocFn, i: usize = 0) -> *Decl? {
         if i >= ALLOC_FN_OVERLOADS {

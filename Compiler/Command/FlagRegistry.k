@@ -691,19 +691,13 @@ pub fn register_kairo_flags(cmd: *Command) {
         "utf-8",
     )
 
-    cmd->define<FlagKind::Bool>(
-        "no-prelude",
-        "",
-        "no-prelude",
-        "no implicit prelude and builtin is not linked (--no-builtins only skips the import)",
-        false,
-    )
-
+    // The library layers stack builtin <- os <- sys <- std: taking one out
+    // needs the flags of every layer above it (U031E).
     cmd->define<FlagKind::Bool>(
         "no-builtins",
         "",
         "no-builtins",
-        "skip the implicit 'import builtin::*' only; builtin is still compiled and linked",
+        "no implicit prelude and builtin is not linked; needs --no-oslib --no-syslib --no-stdlib",
         false,
     )
 
@@ -716,10 +710,18 @@ pub fn register_kairo_flags(cmd: *Command) {
     )
 
     cmd->define<FlagKind::Bool>(
-        "no-default-libs",
+        "no-syslib",
         "",
-        "no-default-libs",
-        "do not link libc++, libc++abi, libm, the unwinder, compiler-rt builtins or libc",
+        "no-syslib",
+        "no sys root: sys is neither compiled nor importable; needs --no-stdlib",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "no-oslib",
+        "",
+        "no-oslib",
+        "no os root: os is neither compiled nor importable; needs --no-syslib --no-stdlib",
         false,
     )
 
@@ -732,10 +734,18 @@ pub fn register_kairo_flags(cmd: *Command) {
     )
 
     cmd->define<FlagKind::Bool>(
+        "no-default-libs",
+        "",
+        "no-default-libs",
+        "do not link libc++, libc++abi, libm, the unwinder, compiler-rt builtins or libc",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
         "freestanding",
         "",
         "freestanding",
-        "freestanding: implies --no-stdlib --no-crt --no-prelude --no-default-libs and -e main",
+        "freestanding: implies --no-builtins --no-stdlib --no-crt --no-default-libs and -e main",
         false,
     )
 

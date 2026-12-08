@@ -1257,7 +1257,7 @@ pub fn representative(d: *Decl?) -> *Decl? {
 }
 
 /// `t` is lang item `k`'s record: its canonical record's decl and `k`'s
-/// are one entity. False when `k` is unbound (`--no-prelude`).
+/// are one entity. False when `k` is unbound (`--no-builtins`).
 pub fn is_lang_record(wk: *WellKnownDecls?, t: *Type?, k: WellKnownType) -> bool {
     var *ct? = canon_unqual(t)
     if wk == &null || !isa_and_present<RecordType>(ct) {

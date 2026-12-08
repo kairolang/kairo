@@ -16,8 +16,8 @@
 eval if defined!(__FreeBSD__) {
     ffi "c++" import "../include/freebsd.hh" as c
 
+    import builtin::ctypes::c_char
     import os::posix::types::*
-    import std::ctypes::c_char
     import self::types::*
 
     /// `struct kevent`. Its field types differ per OS (`udata` is `void*`

@@ -28,8 +28,8 @@
 eval if defined!(_WIN32) {
     ffi "c++" import "../include/windows.hh" as c
 
-    import std::ctypes::c_char
-    import std::ctypes::c_wchar
+    import builtin::ctypes::c_char
+    import builtin::ctypes::c_wchar
     import self::types::*
 
     // --- errors ------------------------------------------------------------

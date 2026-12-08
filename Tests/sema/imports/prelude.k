@@ -1,6 +1,6 @@
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
 // RUN: { %kairo %s --type-check-only --print-sema 2>/dev/null || true; } | %FileCheck %s --check-prefix=SEMA
-// RUN: { %kairo %s --type-check-only --no-builtins 2>&1 || true; } | %FileCheck %s --check-prefix=NOBI
+// RUN: { %kairo %s --type-check-only --no-builtins --no-oslib --no-syslib --no-stdlib 2>&1 || true; } | %FileCheck %s --check-prefix=NOBI
 //
 // The PRELUDE. Every translation unit behaves as though it opened with
 // `import builtin::*`, so a lang-item type resolves with no import written

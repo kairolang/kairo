@@ -16,8 +16,8 @@
 eval if defined!(__NetBSD__) {
     ffi "c++" import "../include/netbsd.hh" as c
 
+    import builtin::ctypes::c_char
     import os::posix::types::*
-    import std::ctypes::c_char
 
     /// `struct kevent`. Its field types differ per OS (`udata` is `void*`
     /// everywhere, `filter` and `flags` are 32-bit on NetBSD).

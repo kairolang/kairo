@@ -33,10 +33,8 @@ import AST::VisibilityFacts::{
     module_dir_of_path,
     not_visible_reason,
 }
-import Config::LibraryRoots::{
-    LibraryRootGate,
-    library_roots,
-}
+import Config::LibraryRoots::library_roots
+import Config::Preprocessor::PreprocessorOptions
 import Diagnostic::Code::DiagCode
 import Diagnostic::Engine::DiagEngine
 import Diagnostic::NoteText::named_declared_here
@@ -106,14 +104,19 @@ pub class FileImportIndex {
     priv var _dir:     Path
     priv var _has_dir: bool = false
 
+    /// Per row of library_roots(): the flags took that library out of the
+    /// build, so an import of it is an ordinary unresolved import.
+    priv var _taken_out: [bool]
+
     fn FileImportIndex(self,
-                       sym:  *PreprocessorSymbolTable,
-                       sm:   *SourceManager,
-                       tcm:  *TokenCacheManager,
-                       res:  *ImportResolver,
-                       tbl:  *MacroTable,
-                       diag: *DiagEngine,
-                       fid:  u32) {
+                       sym:        *PreprocessorSymbolTable,
+                       sm:         *SourceManager,
+                       tcm:        *TokenCacheManager,
+                       res:        *ImportResolver,
+                       tbl:        *MacroTable,
+                       diag:       *DiagEngine,
+                       fid:        u32,
+                       const opts: PreprocessorOptions) {
         self._sym  = sym
         self._sm   = sm
         self._tcm  = tcm
@@ -121,6 +124,9 @@ pub class FileImportIndex {
         self._tbl  = tbl
         self._diag = diag
         self._fid  = fid
+        for *row in *library_roots() {
+            self._taken_out.push(opts.removes(row->gate))
+        }
 
         self._dir     = sm->get_file_dir(fid)
         self._has_dir = self._dir.full_path().size() > 0
@@ -692,11 +698,14 @@ pub class FileImportIndex {
             return
         }
 
-        // A toolchain library (std, os, ...) the build has no directory for:
-        // name it and its flag instead of the bare path.
+        // A toolchain library (os, sys) the build has no directory for:
+        // name it and its flag instead of the bare path. Not one discovery
+        // already warned about (`missing`), nor one the flags took out.
         if id->import_kind == ImportKind::Native && segs.size() > 0 {
-            for *row in *library_roots() {
-                if row->gate == LibraryRootGate::Always
+            for var i: usize = 0; i < library_roots()->size(); ++i {
+                var *row = &(*library_roots())[i]
+                if row->missing.is_empty()
+                    && !self._taken_out[i]
                     && row->spelling == segs[0]
                     && !self._res->has_root_spelled(row->spelling) {
                     self._diag->report(

@@ -13,6 +13,7 @@
 // RUN: python3 %S/../../check_emitted_headers.py --headers %t.d/h \
 // RUN:   --root builtin=%S/../../../Lib/builtin --root kairo/std=%S/../../../Lib/std \
 // RUN:   --no-header builtin/base/c_char.k --no-header builtin/base/ops.k \
+// RUN:   --no-header builtin/ctypes.k \
 // RUN:   --no-header builtin/interop/cxx_string.k \
 // RUN:   --no-header kairo/std/cchars.k --no-header kairo/std/ctypes.k \
 // RUN:   --no-header kairo/std/mem.k \

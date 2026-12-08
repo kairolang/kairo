@@ -18,7 +18,7 @@
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     ffi "c++" import "../include/posix.hh" as c
 
-    import std::ctypes::c_char
+    import builtin::ctypes::c_char
     import self::types::*
 
     // --- errno ------------------------------------------------------------

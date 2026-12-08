@@ -842,6 +842,16 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         self._bind_lang(root, WellKnownType::CWChar)
         self._bind_lang(root, WellKnownType::CChar16)
         self._bind_lang(root, WellKnownType::CChar8)
+
+        // builtin::ctypes' target-following C types. Bound before ctypes.k's
+        // own type resolution stamps each alias with the target's type, which
+        // a TU importing it reads off the alias (TypeResolve::_c_type_alias).
+        // std::ctypes re-exports these declarations.
+        self._bind_lang(root, WellKnownType::CLong)
+        self._bind_lang(root, WellKnownType::CULong)
+        self._bind_lang(root, WellKnownType::CLongLong)
+        self._bind_lang(root, WellKnownType::CULongLong)
+        self._bind_lang(root, WellKnownType::CLongDouble)
         self._bind_lang(root, WellKnownType::IsSafePointer)
         self._bind_lang(root, WellKnownType::IsUnsafePointer)
         self._bind_lang(root, WellKnownType::IsNullable)
@@ -1059,15 +1069,6 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         self._bind_lang(root, WellKnownType::F8E5M2)
         self._spell_builtin_as(BuiltinKind::F8E4M3, WellKnownType::F8E4M3)
         self._spell_builtin_as(BuiltinKind::F8E5M2, WellKnownType::F8E5M2)
-
-        // std::ctypes' target-following C types. Bound before ctypes.k's own
-        // type resolution stamps each alias with the target's type, which a
-        // TU importing it reads off the alias (TypeResolve::_c_type_alias).
-        self._bind_lang(root, WellKnownType::CLong)
-        self._bind_lang(root, WellKnownType::CULong)
-        self._bind_lang(root, WellKnownType::CLongLong)
-        self._bind_lang(root, WellKnownType::CULongLong)
-        self._bind_lang(root, WellKnownType::CLongDouble)
     }
 
     /// Builtin `b` is spelled in C++ as lang item `k`'s declaration
@@ -3535,7 +3536,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
     /// Bind `n` to lang item `k`, no lookup. An unbound item is R055E when
     /// `required`; otherwise false, and the caller looks `n` up as written:
-    /// a macro's callee under `--no-prelude`, or in a builtin file typed
+    /// a macro's callee under `--no-builtins`, or in a builtin file typed
     /// before the one that declares it, is an ordinary name.
     priv fn _bind_lang_head(self, n: *NamedIdentExpr, k: WellKnownType, required: bool) -> bool {
         var *d? = self.sc->well_known->get(k)

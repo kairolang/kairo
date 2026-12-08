@@ -1,4 +1,4 @@
-// A whole program on the static heap: `@set_global_allocator(StaticArena)`
+// A whole program on the static heap: `@set_global_allocator(StaticHeap)`
 // with `-DKAIRO_STATIC_HEAP=65536` sends string and vector storage to a
 // 64 KiB arena. The program runs; and growing a string past the arena
 // fails the allocation, which shows the arena is the heap.
@@ -7,7 +7,7 @@
 
 import std::io
 
-@set_global_allocator(StaticArena)
+@set_global_allocator(StaticHeap)
 
 fn main() -> i32 {
     var s = string()
@@ -34,7 +34,7 @@ fn main() -> i32 {
 // RUN: %t.exe | %FileCheck %s
 // CHECK: 190 3
 // RUN: %if host-linux %{ %nm -S %t.exe | %FileCheck %s --check-prefix=SYMS %}
-// SYMS: 0000000000010000 {{[bB]}} {{.*}}static_arena9arena_memE
+// SYMS: 0000000000010000 {{[bB]}} {{.*}}static_heap8heap_memE
 // RUN: %kairo %s -DKAIRO_STATIC_HEAP=65536 -DOVERFLOW_ARENA -o %t.full.exe --cache-dir %t.d2
 // RUN: not %t.full.exe 2>&1 | %FileCheck %s --check-prefix=FULL
 // FULL: out of memory
@@ -43,4 +43,4 @@ fn main() -> i32 {
 // RUN: %kairo %s -DKAIRO_STATIC_HEAP=131072 -o %t.big.exe --cache-dir %t.d3
 // RUN: %t.big.exe | %FileCheck %s
 // RUN: %if host-linux %{ %nm -S %t.big.exe | %FileCheck %s --check-prefix=BIG %}
-// BIG: 0000000000020000 {{[bB]}} {{.*}}static_arena9arena_memE
+// BIG: 0000000000020000 {{[bB]}} {{.*}}static_heap8heap_memE

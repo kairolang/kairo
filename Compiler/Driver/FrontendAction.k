@@ -705,9 +705,9 @@ pub class FrontendAction {
     /// Marks every file under the builtin root, the root included, before
     /// anything is parsed: the parser exempts library files from the user's
     /// --cmax-scope-depth (VisibilityFacts::is_library_tu), and Sema reads the
-    /// same marks. Not gated on --no-builtins: that flag suppresses the
-    /// implicit import, not the builtin root's own compilation, and an
-    /// unmarked builtin file resolves `[T;]` against an empty lang-item table.
+    /// same marks. Not gated on --no-builtins: a builtin root its flag names
+    /// is still compiled when a file imports it, and an unmarked builtin file
+    /// resolves `[T;]` against an empty lang-item table.
     priv fn _mark_builtin_tree(self, bfid: u32) {
         self._global_scope->mark_builtin_fid(bfid)
         var bsym = unwrap!(self._ci->pp())->get_symbol_table()->intern(
@@ -1326,7 +1326,7 @@ pub class FrontendAction {
         // loaded the same paths), so this re-derives the fids without PP state.
         {
             var xfids = llvm::SmallVector<u32, 2>()
-            if !self._ci->invocation()->pp.no_prelude
+            if !self._ci->invocation()->pp.no_builtins
                 && self._ci->invocation()->pp.prelude_path.size() > 0 {
                 xfids.push_back(
                     self._ci->sm()->load_file(
@@ -3961,7 +3961,7 @@ pub class FrontendAction {
             }
 
             var prelude: u32 = 0
-            if !self._ci->invocation()->pp.no_prelude
+            if !self._ci->invocation()->pp.no_builtins
                 && self._ci->invocation()->pp.prelude_path.size() > 0 {
                 prelude = self._ci->sm()->load_file(
                     Path(self._ci->invocation()->pp.prelude_path),

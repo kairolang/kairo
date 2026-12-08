@@ -545,3 +545,58 @@ group = "cli"
 
     clear the incremental cache and rerun. if the failure comes back, report it.
     """
+
+[U031]
+brief = "a library layer is taken out while a layer above it stays"
+group = "cli"
+
+    [U031.E]
+    explain = """
+    # a library layer is taken out while a layer above it stays
+
+    the toolchain's libraries are layers, each built on the ones below it: builtin, then os, then
+    sys, then std. a flag that takes one layer out of the build takes the ground from under every
+    layer above it, so each of those has to be taken out too:
+
+    - `--no-syslib` needs `--no-stdlib`;
+    - `--no-oslib` needs `--no-syslib --no-stdlib`;
+    - `--no-builtins` needs `--no-oslib --no-syslib --no-stdlib`.
+
+        kairo --no-oslib main.k                              // error: add --no-syslib --no-stdlib
+        kairo --no-oslib --no-syslib --no-stdlib main.k      // fine
+
+    ## how to fix
+
+    add the flags the message names, or drop the flag that takes the lower layer out.
+    """
+
+    [U031.N]
+    explain = "Names the flags to add."
+
+[U032]
+brief = "a link flag drops what a library layer of the build needs"
+group = "cli"
+
+    [U032.W]
+    explain = """
+    # a link flag drops what a library layer of the build needs
+
+    on a target with an operating system, the builtin library and its runtime are linked against
+    libc, libc++, libc++abi and the compiler-rt builtins, and os calls the C library.
+    `--no-default-libs` leaves all of them off the link line, and `--no-crt` leaves out the C
+    startup objects, which run static constructors before `main`. while a library layer is still in
+    the build, the program then needs them from somewhere else.
+
+        kairo --no-default-libs main.k -o main     // warning: supply libc, libc++, ...
+
+    on a target whose os layer supplies these itself (UEFI, the BIOS targets) there is no warning.
+
+    ## how to fix
+
+    name the libraries to link (`-l`, `-L`), and with `--no-crt` an entry point that runs the static
+    constructors; or take the layers out (`--no-builtins --no-oslib --no-syslib --no-stdlib`); or
+    drop the link flag.
+    """
+
+    [U032.N]
+    explain = "Names what the program has to supply."

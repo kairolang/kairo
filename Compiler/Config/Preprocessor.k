@@ -81,7 +81,7 @@ pub class PreprocessorOptions {
     /// # prelude
 
     pub var prelude_path: string = ""    ///< --prelude
-    pub var no_prelude:   bool   = false ///< --no-prelude / --freestanding
+    pub var no_builtins:  bool   = false ///< --no-builtins / --freestanding
     /// Where each of the toolchain's libraries lives: one directory per row
     /// of library_roots(), in row order, from the row's flag (--builtins-dir,
     /// --std-dir, ...) or from root discovery. A value no flags were read
@@ -94,17 +94,12 @@ pub class PreprocessorOptions {
     /// `kairo::std` (identity, namespace) and SPELLED `std` (what source
     /// imports). Nothing but builtin is pulled in implicitly.
     pub var root_dirs: [string]
-    /// --no-builtins: suppress the implicit `import builtin::*` injection.
-    /// Distinct from --no-prelude, which also stops the builtin root being
-    /// FOLDED into the import graph: the builtin TU's own tests need the root
-    /// loaded (it is what they compile) while having no prelude of their own,
-    /// and a Tests/ case asserting the unbound-lang-item diagnostic needs the
-    /// same shape.
-    pub var no_builtins: bool = false ///< --no-builtins
     /// --no-stdlib: no std root. Distinct from --no-builtins: builtin
     /// DECLARES the lang items sema needs, std only extends them, so a
     /// freestanding TU can drop std and keep builtin.
     pub var no_stdlib: bool = false ///< --no-stdlib / --freestanding
+    pub var no_syslib: bool = false ///< --no-syslib
+    pub var no_oslib:  bool = false ///< --no-oslib
     /// # debug / trace
 
     pub var macro_debug_filter: string = ""    ///< --macro-debug-filter
@@ -137,19 +132,33 @@ pub class PreprocessorOptions {
         self.root_dirs[row] = dir.copy()
     }
 
-    /// Root discovery looks for a copy of row `row` when no flag names one.
-    pub fn searches_root(const self, row: usize) -> bool {
-        var gate = (*library_roots())[row].gate
-        if gate == LibraryRootGate::Prelude {
-            return !self.no_prelude
+    /// The flags took the layer `gate` out of the build.
+    pub fn removes(const self, gate: LibraryRootGate) -> bool {
+        if gate == LibraryRootGate::Builtins {
+            return self.no_builtins
         }
 
-        return self.registers_root(row)
+        if gate == LibraryRootGate::Stdlib {
+            return self.no_stdlib
+        }
+
+        if gate == LibraryRootGate::Syslib {
+            return self.no_syslib
+        }
+
+        return self.no_oslib
     }
 
-    /// Row `row` gets a root when a directory is known for it.
+    /// Root discovery looks for a copy of row `row` when no flag names one.
+    pub fn searches_root(const self, row: usize) -> bool {
+        return !self.removes((*library_roots())[row].gate)
+    }
+
+    /// Row `row` gets a root when a directory is known for it. A builtin
+    /// root given by its flag is registered under --no-builtins too.
     pub fn registers_root(const self, row: usize) -> bool {
-        return !(self.no_stdlib && (*library_roots())[row].gate == LibraryRootGate::Stdlib)
+        var gate = (*library_roots())[row].gate
+        return gate == LibraryRootGate::Builtins || !self.removes(gate)
     }
 
     /// A copy of every field; the strings and string vectors are not
@@ -170,10 +179,11 @@ pub class PreprocessorOptions {
         o.max_backtrace        = self.max_backtrace
         o.trace_depth          = self.trace_depth
         o.prelude_path         = self.prelude_path.copy()
-        o.no_prelude           = self.no_prelude
-        o.root_dirs            = copy_strings(self.root_dirs)
         o.no_builtins          = self.no_builtins
+        o.root_dirs            = copy_strings(self.root_dirs)
         o.no_stdlib            = self.no_stdlib
+        o.no_syslib            = self.no_syslib
+        o.no_oslib             = self.no_oslib
         o.macro_debug_filter   = self.macro_debug_filter.copy()
         o.macro_debug          = self.macro_debug
         o.preserve_comments    = self.preserve_comments
@@ -194,9 +204,10 @@ pub class PreprocessorOptions {
         o.preserve_comments  = args.get_bool("preserve-comments")
         o.macro_debug_filter = args.get_string("macro-debug-filter")
         o.prelude_path       = args.get_string("prelude")
-        o.no_prelude = args.get_bool("no-prelude") || args.get_bool("freestanding")
-        o.no_builtins = args.get_bool("no-builtins")
+        o.no_builtins = args.get_bool("no-builtins") || args.get_bool("freestanding")
         o.no_stdlib = args.get_bool("no-stdlib") || args.get_bool("freestanding")
+        o.no_syslib = args.get_bool("no-syslib")
+        o.no_oslib  = args.get_bool("no-oslib")
         for var i: usize = 0; i < library_roots()->size(); ++i {
             o.set_root_dir(i, args.get_string((*library_roots())[i].flag))
         }

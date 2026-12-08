@@ -33,7 +33,7 @@
 ///     is spelled `__builtin_set_scoped_allocator` and minted already BOUND to alloc_raw.k's
 ///     class (WellKnownDecls::alloc_fn(AllocFn::Scope)), as
 ///     AllocSugarDesugar binds its callees, so the file needs no import.
-///     With no builtin library (`--no-prelude`) the name is left to ordinary
+///     With no builtin library (`--no-builtins`) the name is left to ordinary
 ///     lookup. A is read from the attribute's one argument as a type
 ///     (Parser::DeclParse::expr_as_type: a name, a `::` path or a generic
 ///     application) and resolves where the body starts. Every minted node

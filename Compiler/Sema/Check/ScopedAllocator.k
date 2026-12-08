@@ -232,7 +232,7 @@ pub class ScopedAllocatorCheck {
 
     /// SC366E when record `d` carries the attribute and has no arena
     /// fields: the build has no alloc.k to take __builtin_set_scoped_allocator_arena from
-    /// (`--no-prelude`, a builtins directory without it), and the attribute
+    /// (`--no-builtins`, a builtins directory without it), and the attribute
     /// would otherwise be accepted and do nothing.
     priv fn _no_arena_classes(self, d: *Decl, e: *AnnotationEntry) {
         if ScopedAllocatorExpand::record_attr(self.sc, d) != e

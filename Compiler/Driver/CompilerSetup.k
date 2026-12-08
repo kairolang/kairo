@@ -53,6 +53,7 @@ import Config::Diagnostic::{
     ErrorFormat,
     renders_through_basic,
 }
+import Config::Frontend::FrontendActionKind
 import Config::LibraryRoots::library_roots
 import Config::ResourceLayout::ResourceLayout
 import Config::Target::{
@@ -1042,8 +1043,9 @@ extend CompilerInstance {
     /// reports it) when its row names one: without the builtin tree every
     /// lang item is unbound and `string` does not resolve, which otherwise
     /// reads as a sema bug rather than a missing directory. No warning for
-    /// a library the flags took out of the build (searches_root): std under
-    /// --no-stdlib, builtin under --no-prelude; --freestanding implies both.
+    /// a library the flags took out of the build (searches_root): builtin,
+    /// os, sys, std under --no-builtins, --no-oslib, --no-syslib,
+    /// --no-stdlib; --freestanding implies --no-builtins and --no-stdlib.
     priv fn _discover_roots(self) {
         var *inv   = self.invocation()
         var prefix = CompilerInstance::_toolchain_prefix()
@@ -1065,7 +1067,7 @@ extend CompilerInstance {
             }
         }
 
-        // --no-prelude / --freestanding: "builtin is not linked", so none is
+        // --no-builtins / --freestanding: "builtin is not linked", so none is
         // looked for either. A found one would also bring the hosted runtime
         // (lib/rt: stdlib.h) into a bare-metal build; --builtins-dir still
         // adds the builtin root on purpose (never the runtime under
@@ -1332,6 +1334,113 @@ extend CompilerInstance {
                 "build without it (the default) to use the bundled sysroot, or name the system root with --sysroot (on macOS, --macos-sdk)",
             ).emit()
             return false
+        }
+
+        return true
+    }
+
+    /// The library layers stack builtin <- os <- sys <- std, each built on
+    /// the ones below it, so a flag that takes one out needs the flags of
+    /// every layer above it (U031E). --freestanding's own --no-builtins is
+    /// exempt: it keeps os, which its programs call the kernel through.
+    ///
+    /// A layer still in the build links against libc, libc++, libc++abi and
+    /// the compiler-rt builtins, and the C startup runs its static
+    /// constructors. On a target with an OS a run that links Kairo code
+    /// with --no-default-libs or --no-crt then has to supply them (U032W);
+    /// UEFI's and the BIOS targets' os layer supplies them itself. Every
+    /// layer is in the build whenever builtin is: the rule above holds the
+    /// rest, and --freestanding is not warned about.
+    priv fn _check_library_flags(self) -> bool {
+        var *inv = self.invocation()
+        var *pp  = &inv->pp
+        var fs   = inv->lang.freestanding
+
+        // bottom to top
+        var flags: [string]
+        flags.push("--no-builtins")
+        flags.push("--no-oslib")
+        flags.push("--no-syslib")
+        flags.push("--no-stdlib")
+        var names: [string]
+        names.push("builtin")
+        names.push("os")
+        names.push("sys")
+        names.push("std")
+        var off: [bool]
+        off.push(pp->no_builtins && !fs)
+        off.push(pp->no_oslib)
+        off.push(pp->no_syslib)
+        off.push(pp->no_stdlib)
+
+        for var i: usize = 0; i < off.size(); ++i {
+            if !off[i] {
+                continue
+            }
+
+            // the lowest layer taken out: every layer above it goes too
+            var add           = ""
+            var kept          = ""
+            var n_kept: usize = 0
+            for var j: usize = i + 1; j < off.size(); ++j {
+                if !off[j] {
+                    add = if (add.is_empty()) => (flags[j].copy()) else => (add + " " + flags[j])
+                    kept = if (kept.is_empty()) => (names[j].copy())
+                           else => (kept + ", " + names[j])
+                    n_kept += 1
+                }
+            }
+
+            if add.is_empty() {
+                break
+            }
+
+            self._diag->report(DiagID::U031E, f"{flags[i]} needs {add}").emit()
+            var verb = if (n_kept > 1) => ("are") else => ("is")
+            self._diag->report(
+                DiagID::U031N,
+                f"{kept} {verb} built on {names[i]} and cannot stay without it; add {add}",
+            ).emit()
+            return false
+        }
+
+        if fs || pp->no_builtins || !self._inputs_name_kairo() {
+            return true
+        }
+
+        if inv->linker.compile_only || inv->frontend.action != FrontendActionKind::EmitObj {
+            return true
+        }
+
+        var tt = llvm::Triple(
+            llvm::Triple::normalize(kairo::sref(self._effective_triple())),
+        )
+
+        if tt.getOS() == llvm::Triple::UnknownOS || tt.getOS() == llvm::Triple::UEFI {
+            return true
+        }
+
+        var layers_out = "or take the library layers out with --no-builtins --no-oslib --no-syslib --no-stdlib"
+        if inv->linker.no_default_libs {
+            self._diag->report(
+                DiagID::U032W,
+                "--no-default-libs leaves libc, libc++, libc++abi and the compiler-rt builtins off the link, and the builtin library, its runtime and os link against them",
+            ).emit()
+            self._diag->report(
+                DiagID::U032N,
+                f"supply them with -l and -L, {layers_out}",
+            ).emit()
+        }
+
+        if inv->linker.no_crt {
+            self._diag->report(
+                DiagID::U032W,
+                "--no-crt leaves the C startup objects off the link, and they run the static constructors of the library layers before main",
+            ).emit()
+            self._diag->report(
+                DiagID::U032N,
+                f"supply an entry point (-e) that runs the static constructors, {layers_out}",
+            ).emit()
         }
 
         return true
@@ -1779,7 +1888,7 @@ extend CompilerInstance {
         // Before _use_bundled_sysroot fills it: whether the user named the
         // root, which keeps a default build off the host's dirs.
         var sysroot_given = !self.invocation()->target.sysroot.is_empty()
-        if !self._check_host_flags() {
+        if !self._check_host_flags() || !self._check_library_flags() {
             self.invocation()->ok = false
             return
         }

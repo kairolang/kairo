@@ -7500,7 +7500,7 @@ group = "allocation"
       own declaration;
     - twice on one class or struct: an object owns one arena;
     - on a class or struct in a build without the builtin library's allocation module
-      (`--no-prelude`): the arena's classes are declared there;
+      (`--no-builtins`): the arena's classes are declared there;
     - when a method of the class or struct, or of an `extend` of it, has an expression body and no
       written return type: each method opens the arena in a block body.
 

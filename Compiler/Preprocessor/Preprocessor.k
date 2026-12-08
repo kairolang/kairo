@@ -922,10 +922,10 @@ pub class PreProcessor {
         // Resolved as a MODULE, not a path: the resolver answers with the
         // canonical `builtin` segments, which is what the lang-item fill keys
         // on. A custom --prelude REPLACES it (a plain file, folded like a
-        // force-include); --no-prelude and --freestanding turn it off; and a
+        // force-include); --no-builtins and --freestanding turn it off; and a
         // builtin file reached as the entry is part of its own prelude, so
         // it gets no edge to the root.
-        if !self._opts.no_prelude {
+        if !self._opts.no_builtins {
             var p_fid: u32 = u32::MAX
             if self._opts.prelude_path.size() > 0 {
                 p_fid = self._sm->load_file(Path(self._opts.prelude_path))
@@ -978,7 +978,7 @@ pub class PreProcessor {
         // edge binds no name, and the driver's matching ImportEdge is
         // nameless too (AllocSugarDesugar). Before the macro-prelude block
         // below, so alloc.k gets its own edge to the builtin root there.
-        if !self._opts.no_prelude
+        if !self._opts.no_builtins
             && self._opts.prelude_path.size() == 0
             && graph.alloc_sugar.size() > 0 {
             var asegs: [string]
@@ -1005,7 +1005,7 @@ pub class PreProcessor {
         // `f128`: num/f128_ext.k, its methods (sqrt and fma run the engine);
         // `f8e4m3` / `f8e5m2`: std/rt/Float8.k, their classes.
         self._wide_imports.clear()
-        if !self._opts.no_prelude && self._opts.prelude_path.size() == 0 {
+        if !self._opts.no_builtins && self._opts.prelude_path.size() == 0 {
             self._add_wide_floats(
                 &scanner,
                 &graph,

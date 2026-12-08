@@ -557,6 +557,7 @@ pub class PPWalker {
             macros,
             diag,
             fid,
+            opts,
         )
 
         self._tracker = @create ScopeTracker(

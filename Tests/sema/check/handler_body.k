@@ -49,8 +49,8 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s
 // CHECK-DAG: handler_body.k:27:{{[0-9]+}}: error [SC391E]: 'on_oom' is the program's '@oom_handler' and allocates (it {{.*}}): a handler must not allocate
-// CHECK-DAG: handler_body.k:28:5: error [SC391E]: 'on_oom' is the program's '@oom_handler' and allocates (it calls '{{.*}}'): a handler must not allocate
-// CHECK-DAG: note [SC391N]: the call above reaches a function that calls '{{.*}}' here
+// CHECK-DAG: handler_body.k:28:5: error [SC391E]: 'on_oom' is the program's '@oom_handler' and allocates (it uses '@cxx::new'): a handler must not allocate
+// CHECK-DAG: handler_body.k:19:14: note [SC391N]: the call above reaches a function that uses '@cxx::new' here
 // CHECK-DAG: handler_body.k:29:5: error [SC391E]: 'on_oom' is the program's '@oom_handler' and reaches 'bounce', which calls itself: a handler must not recurse
 // CHECK-DAG: handler_body.k:15:12: note [SC391N]: the call above reaches a function that calls 'bounce' here
 // CHECK-DAG: handler_body.k:30:12: error [SC391E]: 'on_oom' is the program's '@oom_handler' and calls itself: a handler must not recurse

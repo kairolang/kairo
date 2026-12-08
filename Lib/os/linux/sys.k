@@ -25,12 +25,12 @@
 eval if defined!(__linux__) {
     ffi "c++" import "../include/linux.hh" as c
 
+    import builtin::ctypes::c_char
     import self::ioctls::*
     import self::nr::*
     import os::posix::libc::*
     import os::posix::types::*
     import self::shim::*
-    import std::ctypes::c_char
     import self::types::*
 
     // register conversions: an argument reaches the kernel as one `sarg`;

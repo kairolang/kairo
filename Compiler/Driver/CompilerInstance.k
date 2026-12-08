@@ -1118,8 +1118,9 @@ pub class CompilerInstance {
             // but builtin.
             //
             // A row's flag wins; otherwise <resource-dir>/<subdir>. A row
-            // the flags took out (--no-stdlib and std) gets no root, and an
-            // import of it is then an ordinary unresolved import.
+            // the flags took out (--no-stdlib and std, --no-oslib and os)
+            // gets no root, and an import of it is then an ordinary
+            // unresolved import.
             for var row: usize = 0; row < library_roots()->size(); ++row {
                 if !self.invocation()->pp.registers_root(row) {
                     continue

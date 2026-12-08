@@ -18,8 +18,8 @@
 eval if defined!(__linux__) {
     ffi "c++" import "../include/linux.hh" as c
 
+    import builtin::ctypes::c_char
     import os::posix::types::*
-    import std::ctypes::c_char
     import self::sys::*
     import self::types::*
 

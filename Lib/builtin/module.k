@@ -29,7 +29,7 @@ pub import base::ops::*
 pub import base::pow::*
 pub import base::prim::*
 pub import base::range::*
-pub import base::static_arena::*
+pub import base::static_heap::*
 pub import num::bigfloat::*
 pub import num::bigint::*
 pub import num::float_ext::*

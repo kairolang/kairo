@@ -33,6 +33,9 @@ sees them, so a new file is listed there or nothing outside builtin sees it.
     base/hash.k               Hash, hash_bytes, mix64   a `{K: V}` / `{T}` key; the
                                                         primitives' and string's conformance
     base/c_char.k             __builtin_c_char          C's `char` (std::c_char)
+    ctypes.k                  c_char, long, size_t, ... the C types by their C names
+                              (not pub imported here: os imports it, std/ctypes.k
+                              re-exports it)
     base/alloc.k              create / destroy, Uninitialized, the class form
                               of @set_scoped_allocator (not pub imported here:
                               std/mem.k re-exports it)
@@ -177,7 +180,8 @@ namespace (and CanonicalNodes.k spells Byte's: "::builtin::base::byte_t::Byte").
     NicheOf         __builtin_niche_of       module.k
     TypeIdOf        __builtin_type_id        module.k
     PanicSiteOf     __builtin_panic_site     module.k
-    CChar           __builtin_c_char         base/c_char.k (std::c_char in std/ctypes.k)
+    CChar           __builtin_c_char         base/c_char.k (c_char in ctypes.k)
+    CLong .. CLongDouble  long .. longdouble  ctypes.k (std::ctypes re-exports it)
     (Array)         none: `[T; N]` stays a structural array
 
 Members found by name too (LangMembers in LangItems.k): Range's `begin`,

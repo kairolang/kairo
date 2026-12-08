@@ -183,7 +183,7 @@ pub class LangOptions {
         o.no_generics   = args.get_bool("no-generics")
         o.no_fp         = args.get_bool("no-fp")
 
-        // no-prelude / no-stdlib live in PreprocessorOptions and no-crt /
+        // no-builtins / no-stdlib live in PreprocessorOptions and no-crt /
         // no-default-libs in LinkerOptions, where their consumers read them;
         // a second copy here had no reader and could only drift.
         o.freestanding       = args.get_bool("freestanding")

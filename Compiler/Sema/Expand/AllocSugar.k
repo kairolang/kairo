@@ -50,7 +50,7 @@
 ///     that writes an allocation attribute, and the driver gives that TU an
 ///     import EDGE to it that binds no name (so alloc.k is typed first, and
 ///     a hand-written `destroy(p)` with no import is still R020E). With
-///     no alloc.k (`--no-prelude`, a custom builtins dir) the callee is
+///     no alloc.k (`--no-builtins`, a custom builtins dir) the callee is
 ///     left to ordinary lookup. A class cannot have its own allocator
 ///     (SC149E), so nothing reroutes the call.
 ///

@@ -96,7 +96,11 @@ builtins/base/iter_yield_bound.k	generators	iface.conformance,lib.iter
 builtins/base/prim_bounds.k	iface.conformance	lib.map-set,lib.root
 builtins/base/range_cxx.k	iface.conformance	cxx.std-containers,cxx.types
 builtins/base/static_arena_run.k	alloc.heap	alloc.scoped,lib.root
+builtins/base/static_heap_churn_program.k	alloc.global	alloc.heap,lib.string,lib.vector
 builtins/base/static_heap_program.k	alloc.global	alloc.heap,lib.string,lib.vector
+builtins/base/static_heap_regions_run.k	alloc.heap	alloc.scoped,lib.root
+builtins/base/static_heap_reuse_run.k	alloc.heap	alloc.scoped,lib.root
+builtins/base/static_heap_stress_run.k	alloc.heap	alloc.scoped,lib.root
 builtins/base/string_to_string.k	iface.conformance	lib.root
 builtins/base/text_char_bool.k	lib.text-numbers	lex.utf8,lib.string
 builtins/base/text_float_diff.k	lib.text-numbers	cxx.headers,lib.num
@@ -594,6 +598,8 @@ cli/driver/library_cache_cap.k	drv.caches	-
 cli/driver/library_cache_copy_leftover.k	drv.caches	-
 cli/driver/library_cache_lock.k	drv.caches	-
 cli/driver/library_cache_relative.k	drv.caches	drv.cli
+cli/driver/library_layer_flags.k	mod.prelude	drv.cli,pp.options
+cli/driver/library_layer_link_warnings.k	mod.prelude	drv.target,link.core
 cli/driver/link_objects_kairo_lib_note.k	drv.link	tools.kcc,link.core
 cli/driver/march_unknown_cpu.k	drv.target	cg.target-cpu
 cli/driver/mcpu_native.k	drv.target	cg.target-cpu
@@ -613,6 +619,7 @@ cli/driver/no_cache_flag.k	drv.caches	drv.cli
 cli/driver/no_cache_lit_default.k	drv.caches	drv.cli
 cli/driver/no_cache_lit_param.k	drv.caches	drv.cli
 cli/driver/no_cache_verbose.k	drv.caches	drv.cli
+cli/driver/no_oslib_no_syslib.k	mod.prelude	mod.paths,os.raw
 cli/driver/no_stdlib.k	mod.prelude	mod.paths
 cli/driver/object_cache_cap.k	drv.caches	-
 cli/driver/os_root.k	mod.prelude	drv.target,mod.paths
@@ -891,7 +898,6 @@ cli/preprocessor/force_include_visible.k	resolve.names	pp.options,mod.import-for
 cli/preprocessor/macro_debug.k	pp.options	pp.macros
 cli/preprocessor/macro_debug_filter.k	pp.options	pp.macros
 cli/preprocessor/macro_debug_no_verbose.k	pp.options	pp.macros
-cli/preprocessor/no_builtins.k	resolve.names	mod.prelude,pp.options
 cli/preprocessor/no_prelude.k	mod.prelude	pp.options,resolve.names
 cli/preprocessor/prelude.k	mod.prelude	source.locations
 cli/preprocessor/prelude_visible.k	mod.prelude	mod.import-forms
@@ -2712,6 +2718,7 @@ os/linux/user_stat_layout.k	os.raw	ffi.declarations
 os/linux/user_stat_mix.k	os.raw	ffi.declarations
 os/module_depth.k	os.raw	-
 os/netbsd/x86_64.k	os.raw	cxx.macro-const,ffi.declarations
+os/no_stdlib_os.k	os.raw	mod.prelude,cxx.types
 os/windows/consts_oracle_mingw.k	os.raw	cxx.macro-const,target.windows
 os/windows/consts_oracle_msvc.k	os.raw	cxx.macro-const,target.windows
 os/windows/layout_mingw.k	os.raw	target.windows
@@ -4896,6 +4903,7 @@ std/copy_errors.k	iface.conformance	move.copy,lib.std
 std/copy_hidden/app.k	iface.conformance	move.copy,resolve.visibility
 std/copy_hidden_member.k	iface.conformance	move.copy,resolve.visibility,diag.rendering
 std/copy_run.k	lib.std	move.copy,life.special-members
+std/ctypes_from_builtin.k	lib.std	cxx.types,target.windows
 std/env_exe_path.k	lib.std	-
 std/env_windows_header.k	lib.std	target.windows,cxx.headers
 std/io_print.k	lib.std	cxx.headers

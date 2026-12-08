@@ -23,7 +23,7 @@ fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
 // RUN: rm -rf %t.d && mkdir -p %t.d
 // RUN: %kairo %s --type-check-only --emit-headers %t.d/h
 // RUN: tr -d '[:space:]' < %t.d/h/cxx_ops_header.hh | %FileCheck %s
-// CHECK: extern"C"[[noreturn]]voidkairo_crash_handler(
+// CHECK: extern"C"{{\[\[}}noreturn{{\]\]}}voidkairo_crash_handler(
 // CHECK: extern"C"boolkairo_oom_handler(
 // CHECK: inlinevoid*__kairo_cxx_got(unsignedchar*p,decltype(sizeof(0))n,decltype(sizeof(0))a,boolnothrow)noexcept{while(
 // CHECK-SAME: if(!::kairo_oom_handler(n,a))::kairo_crash_handler(

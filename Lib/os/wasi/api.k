@@ -12,7 +12,7 @@
 eval if defined!(__wasi__) {
     ffi "c++" import "../include/wasi.hh" as c
 
-    import std::ctypes::c_char
+    import builtin::ctypes::c_char
 
     /// `__wasi_iovec_t`: a buffer fd_read fills.
     pub type IoVec = c::os::wasi_iovec
