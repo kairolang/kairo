@@ -1917,6 +1917,9 @@ pub class ExtensionDecl
     pub var target:     *Type?                    ///< the type being extended.
     pub var methods:    FrozenList<*FunctionDecl>
     pub var implements: FrozenList<InheritEdge>   ///< `extend X impl Y`.
+    /// `final extend`: every other extend of a target this block's pattern
+    /// matches is an error in a file that sees this block.
+    pub var is_final: bool = false
     /// Non-null on an extension that exists only in the files where the
     /// paths its `requires` clause asks about are declared.
     pub var gate: *ExtensionGate? = null

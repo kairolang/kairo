@@ -1181,7 +1181,15 @@ pub class <T: type> MemberTyping {
             return &null
         }
 
-        var r: OvlResult = self._resolve_subscript(n, cands, &args, label, obj, soft)
+        var r: OvlResult = self._resolve_subscript(
+            n,
+            cands,
+            &args,
+            label,
+            obj,
+            soft,
+        )
+
         if r.outcome == OvlOutcome::Dependent {
             self.dyn()->mark_unknown(n)
             return &null
@@ -1274,7 +1282,7 @@ pub class <T: type> MemberTyping {
                                obj:         *Type?,
                                soft:        bool) -> OvlResult {
         var outer_call: *Expr? = self.dyn()->ovl.call_expr
-        self.dyn()->ovl.call_expr = n
+        self.dyn()->ovl.call_expr      = n
         self.dyn()->ovl.soft_subscript = soft
         var r: OvlResult = self.dyn()->ovl.resolve(
             cands,
@@ -1285,7 +1293,7 @@ pub class <T: type> MemberTyping {
             obj,
         )
 
-        self.dyn()->ovl.call_expr = outer_call
+        self.dyn()->ovl.call_expr      = outer_call
         self.dyn()->ovl.soft_subscript = false
         return r
     }

@@ -350,7 +350,7 @@ pub inline fn <T> __builtin_create_storage() -> unsafe *u8 {
     var unsafe *p = alloc_raw(sizeof T, alignof T)
     @unlikely
     if p == &null {
-        oom(sizeof T, alignof T)
+        p = alloc_raw_after_oom(sizeof T, alignof T)
     }
 
     return p
@@ -362,7 +362,10 @@ pub inline fn <T, A impl Allocator> __builtin_create_storage_in() -> unsafe *u8 
     var unsafe *p = alloc_bytes<A>(sizeof T, alignof T)
     @unlikely
     if p == &null {
-        oom(sizeof T, alignof T)
+        while p == &null {
+            oom_retry(sizeof T, alignof T)
+            p = alloc_bytes<A>(sizeof T, alignof T)
+        }
     }
 
     return p

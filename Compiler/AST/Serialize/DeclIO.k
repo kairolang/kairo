@@ -756,6 +756,7 @@ fn io_extension_decl(ar: *ASTArchive, n: *Declarations::ExtensionDecl) {
     ar->type_<Type>(&n->target)
     ar->decl_list<Declarations::FunctionDecl>(&n->methods)
     io_inherit_edges(ar, &n->implements)
+    ar->flag(&n->is_final)
     eval if defined!(DEBUG) {
         // DeclaredQueryFolding's verdict on a conditional extension.
         ar->sema_is(n->gate == &null, "ExtensionDecl::gate")

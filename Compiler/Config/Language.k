@@ -42,7 +42,6 @@ pub class LangOptions {
     pub var borrow_check:    string = "" ///< warn|error|off
     pub var amt_mode:        string = "" ///< warn|error|silent
     pub var amt_report_file: string = "" ///< path for AMT audit log
-    pub var panic_handler:   string = "" ///< custom panic handler symbol
 
     /// # config flags (--cfg)
 
@@ -116,6 +115,13 @@ pub class LangOptions {
     pub var no_generics:   bool = false
     pub var no_fp:         bool = false
     pub var freestanding:  bool = false
+    /// The link takes a runtime that defines the crash entries (Lib/rt's
+    /// crash.h: kairo_rt_crash and its siblings): the C runtime of a hosted
+    /// target, or what a target with no operating system links in its
+    /// place. Without one a failing program has only the handlers it
+    /// defines (`@crash_handler`, `@oom_handler`, `@signal_handler`). The
+    /// driver's, from its runtime source list; true until it says otherwise.
+    pub var runtime_linked: bool = true
 
     /// # compiler test hooks (Compiler/Spec/Panic.md#type-ids)
 
@@ -156,7 +162,6 @@ pub class LangOptions {
         o.borrow_check    = args.get_string("borrow-check")
         o.amt_mode        = args.get_string("amt-mode")
         o.amt_report_file = args.get_string("amt-report-file")
-        o.panic_handler   = args.get_string("panic-handler")
 
         /// ## config flags
         for s in *args.get_list("cfg") {

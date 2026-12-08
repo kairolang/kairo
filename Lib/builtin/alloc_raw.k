@@ -157,7 +157,8 @@ fn default_oom(size: usize, align: usize) -> ! {
     __builtin_crash(&OOM_MSG[0], 20, 134)
 }
 
-/// Replaces what `create` does when the allocator returns `&null`.
+/// Replaces what `create` does when the allocator returns `&null` and the program's
+/// `@oom_handler`, if it has one, did not ask for another try.
 ///
 /// The handler never returns. The default writes `kairo: out of memory` to stderr and exits with
 /// code 134. The handler is process-wide, not per thread, and the call is not synchronized.
@@ -165,8 +166,41 @@ pub fn set_oom_handler(h: fn(usize, usize) -> !) {
     oom_handler = h
 }
 
-/// Runs the OOM handler for a failed allocation of `size` bytes at `align`; never returns.
+// The program's `@oom_handler` function, under the C name the compiler
+// defines it as. Declared only in a program one of whose files writes the
+// attribute: the driver then defines the macro for every file it compiles.
+eval if defined!(__KAIRO_OOM_HANDLER_SET) {
+    ffi "c" {
+        fn kairo_oom_handler(size: usize, align: usize) -> bool
+    }
+}
+
+/// Runs the out-of-memory path for a failed allocation of `size` bytes at `align`, and returns
+/// only when the allocation is to be tried again.
+///
+/// The program's `@oom_handler` runs first. When it returns `true` this returns, and the caller
+/// allocates again; it calls this again if that fails too. When it returns `false`, or the
+/// program has none, the handler `set_oom_handler` installed runs (the default crashes with
+/// `kairo: out of memory`), which never returns.
+pub fn oom_retry(size: usize, align: usize) {
+    eval if defined!(__KAIRO_OOM_HANDLER_SET) {
+        if kairo_oom_handler(size, align) {
+            return
+        }
+    }
+
+    oom_handler(size, align)
+}
+
+/// Runs the out-of-memory path for a failed allocation of `size` bytes at `align`; never
+/// returns. A caller that can allocate again uses `oom_retry`: here the program's `@oom_handler`
+/// runs and its answer is not read, since nothing is tried again, and the handler
+/// `set_oom_handler` installed follows.
 pub fn oom(size: usize, align: usize) -> ! {
+    eval if defined!(__KAIRO_OOM_HANDLER_SET) {
+        kairo_oom_handler(size, align)
+    }
+
     oom_handler(size, align)
 }
 
@@ -308,7 +342,10 @@ fn scope_grow(c: unsafe *ScopeChunk) -> unsafe *ScopeChunk {
             var unsafe *m = System::alloc(sizeof ScopeChunk, alignof ScopeChunk)
             @unlikely
             if m == &null {
-                oom(sizeof ScopeChunk, alignof ScopeChunk)
+                while m == &null {
+                    oom_retry(sizeof ScopeChunk, alignof ScopeChunk)
+                    m = System::alloc(sizeof ScopeChunk, alignof ScopeChunk)
+                }
             }
 
             n          = m as unsafe *ScopeChunk
@@ -602,6 +639,39 @@ pub inline fn alloc_raw(size: usize, align: usize) -> unsafe *u8 {
 
     unsafe {
         return f->alloc(size, align)
+    }
+}
+
+/// What an allocation that does not report failure does after `alloc_raw` returned `&null`:
+/// runs the out-of-memory path (`oom_retry`) and allocates again, for as long as the program's
+/// `@oom_handler` asks. Returns the block; never `&null`.
+@cold_path @no_inline
+pub fn alloc_raw_after_oom(size: usize, align: usize) -> unsafe *u8 {
+    while true {
+        oom_retry(size, align)
+        var unsafe *p = alloc_raw(size, align)
+        if p != &null {
+            return p
+        }
+    }
+}
+
+/// What a block that must grow does after `resize_raw` returned `&null`: runs the out-of-memory
+/// path (`oom_retry`) and resizes again, for as long as the program's `@oom_handler` asks.
+/// Returns the (possibly new) pointer; never `&null`.
+///
+/// \safety As `resize_raw`; `new_size` is not 0.
+@cold_path @no_inline
+pub fn resize_raw_after_oom(ptr:      unsafe *u8,
+                            old_size: usize,
+                            new_size: usize,
+                            align:    usize) -> unsafe *u8 {
+    while true {
+        oom_retry(new_size, align)
+        var unsafe *p = resize_raw(ptr, old_size, new_size, align)
+        if p != &null {
+            return p
+        }
     }
 }
 

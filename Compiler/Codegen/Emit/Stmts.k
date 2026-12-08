@@ -755,7 +755,7 @@ extend EmitIR {
     priv fn _assert(self, n: *RuntimeAssertStmt) {
         var *sm  = self._cg->ctx->sm
         var at   = f"kairo: assertion failed at {sm->program_location(n->range.start)}: "
-        var exit = LowerTargets::rt_crash_exit()
+        var exit = LowerTargets::crash_exit(self._cg->opts.crash_handler)
         if n->message == &null || _literal_message(n->message) {
             var lit = Speller::c_string(at + sm->get_text(n->range))
             self._cg->out()->spell(n->range, "if (!(")

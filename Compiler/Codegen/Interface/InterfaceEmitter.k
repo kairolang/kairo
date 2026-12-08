@@ -109,6 +109,7 @@ import AST::DeclFacts
 import AST::EnumNiche::enum_has_niche_trait
 import AST::Kind::DeclKind::DeclKind
 import AST::LangItems::{
+    ABORT_EXIT_CODE,
     LangMembers,
     LowerTargets,
     fmt_put_name,
@@ -552,10 +553,30 @@ pub class InterfaceEmitter {
             // Cold and noreturn: the check is one predicted branch, and in a
             // constant expression the call makes it non-constant, so an eval
             // division by zero is a compile error.
-            self._cg->out()->spell(
-                self._tu_at(),
-                "extern \"C\" [[noreturn, gnu::cold]] void " + LowerTargets::div_zero_fn() + "() noexcept;",
-            )
+            if self._cg->opts.crash_handler {
+                // The program's handler takes the runtime's place: declared
+                // for every crash this TU spells itself, and the division's
+                // entry is an inline function of the same name that calls
+                // it, so the checks are spelled one way in every program.
+                var dz = LowerTargets::div_zero_message()
+                self._cg->out()->spell(
+                    self._tu_at(),
+                    LowerTargets::crash_handler_decl(LowerTargets::cxx_size_t()),
+                )
+
+                self._cg->out()->brk()
+                self._cg->out()->spell(
+                    self._tu_at(),
+                    "[[noreturn, gnu::cold]] inline void " + LowerTargets::div_zero_fn() + "() noexcept { ::" + LowerTargets::crash_exit(
+                        true,
+                    ) + "(reinterpret_cast<const unsigned char*>(\"" + dz + "\"), " + f"{dz.size()}" + ", " + f"{ABORT_EXIT_CODE}" + "); }",
+                )
+            } else {
+                self._cg->out()->spell(
+                    self._tu_at(),
+                    "extern \"C\" [[noreturn, gnu::cold]] void " + LowerTargets::div_zero_fn() + "() noexcept;",
+                )
+            }
 
             self._cg->out()->brk()
 

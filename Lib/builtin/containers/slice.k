@@ -4,8 +4,8 @@ ffi "c" import "rt/crash.h"
 
 import alloc_raw::{
     alloc_raw,
+    alloc_raw_after_oom,
     free_raw,
-    oom,
 }
 import base::cmp::*
 import base::copy::*
@@ -97,7 +97,7 @@ prot fn index_fail(i: usize, len: usize) -> ! {
         at = fail_num(b, at, i)
         at = fail_text(b, at, " is out of bounds for length ")
         at = fail_num(b, at, len)
-        kairo_rt_crash(b as unsafe *const u8, at)
+        __builtin_crash_abort(b as *const u8, at)
     }
 }
 
@@ -113,7 +113,7 @@ prot fn range_fail(lo: usize, hi: usize, len: usize) -> ! {
         at = fail_num(b, at, hi)
         at = fail_text(b, at, " is out of bounds for length ")
         at = fail_num(b, at, len)
-        kairo_rt_crash(b as unsafe *const u8, at)
+        __builtin_crash_abort(b as *const u8, at)
     }
 }
 
@@ -128,7 +128,7 @@ prot fn char_boundary_fail(i: usize, len: usize) -> ! {
         at = fail_num(b, at, i)
         at = fail_text(b, at, " is not on a char boundary of text of length ")
         at = fail_num(b, at, len)
-        kairo_rt_crash(b as unsafe *const u8, at)
+        __builtin_crash_abort(b as *const u8, at)
     }
 }
 
@@ -140,7 +140,7 @@ prot fn key_missing_fail() -> ! {
     unsafe {
         var unsafe *b = &buf[0] as unsafe *u8
         var at        = fail_text(b, 0, "key is not in the map")
-        kairo_rt_crash(b as unsafe *const u8, at)
+        __builtin_crash_abort(b as *const u8, at)
     }
 }
 
@@ -2015,7 +2015,7 @@ priv fn <T, C impl SortLess<T>> sort_stable_alloc(base: unsafe *T, n: usize, con
     var bytes       = n / 2 * sizeof T
     var unsafe *raw = alloc_raw(bytes, alignof T)
     @unlikely if raw == &null {
-        oom(bytes, alignof T)
+        raw = alloc_raw_after_oom(bytes, alignof T)
     }
 
     unsafe {
@@ -2312,7 +2312,7 @@ priv fn <T> sort_radix_alloc(base: unsafe *T, n: usize) {
     var bytes       = n * sizeof T
     var unsafe *raw = alloc_raw(bytes, alignof T)
     @unlikely if raw == &null {
-        oom(bytes, alignof T)
+        raw = alloc_raw_after_oom(bytes, alignof T)
     }
 
     unsafe {

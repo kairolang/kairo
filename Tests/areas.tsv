@@ -1648,6 +1648,15 @@ codegen/globals/toolchain_const_hidden.k	storage.globals	cg.core
 codegen/guard_hoist_debug_info.k	opt.guard	dbg.info,lib.bounds
 codegen/guard_hoist_fail_run.k	opt.guard	lib.bounds,panic.crash
 codegen/guard_hoist_select.k	opt.guard	opt.pipeline,lib.bounds
+codegen/handlers/container_oom_run.k	attrs.handlers	alloc.global,lib.vector,lib.map-set
+codegen/handlers/crash_handler_inserted_run.k	attrs.handlers	panic.crash
+codegen/handlers/crash_handler_run.k	attrs.handlers	panic.crash
+codegen/handlers/cxx_ops_header.k	attrs.handlers	cxx.view,alloc.global
+codegen/handlers/freestanding_crash_object.k	attrs.handlers	target.freestanding,panic.crash
+codegen/handlers/oom_handler_never_returns_run.k	attrs.handlers	alloc.create
+codegen/handlers/oom_handler_run.k	attrs.handlers	alloc.create
+codegen/handlers/signal_handler_run.k	attrs.handlers	panic.crash
+codegen/handlers/two_files/main.k	attrs.handlers	link.core
 codegen/hash_map/composed_hash_witness.k	iface.witnesses	cxx.calls,lib.map-set
 codegen/hash_map/cxx_keys.k	lib.map-set	cxx.std-containers,cxx.args
 codegen/hash_map/keys.k	lib.map-set	iface.conformance,types.primitives
@@ -2571,6 +2580,7 @@ formatter/crlf.k	tools.kfmt	source.locations
 formatter/empty_arg_list_chain.k	tools.kfmt	parse.expr,packs
 formatter/eval_macro_init.k	tools.kfmt	eval.if,pp.macros
 formatter/ffi_ref_return.k	tools.kfmt	cxx.ref-returns
+formatter/final_extend.k	tools.kfmt	extend
 formatter/fn_expr_body_paren.k	tools.kfmt	parse.expr
 formatter/if_expr.k	tools.kfmt	parse.expr.control
 formatter/import_header_comment.k	tools.kfmt	mod.import-forms
@@ -2958,6 +2968,7 @@ parser/grammar/ffi_prefixed_strings.k	ffi.declarations	lex.literals
 parser/grammar/ffi_raw_header_path.k	cxx.headers	ffi.declarations
 parser/grammar/ffi_suffixed_strings.k	ffi.declarations	lex.literals
 parser/grammar/ffi_unknown_language_one_diag.k	ffi.declarations	-
+parser/grammar/final_extend.k	parse.decl	extend
 parser/grammar/fn_named_self.k	parse.decl	resolve.names
 parser/grammar/fn_partial_specialization_rejected.k	parse.decl	generics.specialization
 parser/grammar/fn_primitive_name.k	parse.decl	types.primitives,resolve.names
@@ -3384,6 +3395,7 @@ sema/check/export_attr_refused.k	attrs	cxx.view
 sema/check/expr_body_extension_member_type.k	conv.primitive	extend
 sema/check/extend_bounds_at_call.k	iface.conformance	extend
 sema/check/extend_bounds_conforming_call.k	extend	iface.conformance
+sema/check/extend_impl_each_module.k	extend	iface.conformance,mod.import-forms
 sema/check/extend_impl_missing.k	iface.conformance	extend
 sema/check/extend_other_file.k	extend	mod.import-forms
 sema/check/extend_pointer_target.k	extend	ptr.kinds
@@ -3450,6 +3462,14 @@ sema/check/generic_slice_ops_unbounded.k	iface.conformance	lib.slice,lib.vector,
 sema/check/generic_uninit_local.k	life.init	iface.conformance,generics.unbounded
 sema/check/global_allocator_conformance.k	alloc.global	iface.conformance
 sema/check/global_allocator_private_fn.k	alloc.global	resolve.visibility
+sema/check/handler_body.k	attrs.handlers	alloc.create,panic.crash
+sema/check/handler_conditional.k	attrs.handlers	eval.if
+sema/check/handler_container_reach.k	attrs.handlers	target.freestanding,lib.vector
+sema/check/handler_default_warn.k	attrs.handlers	target.freestanding
+sema/check/handler_opaque.k	attrs.handlers	attrs
+sema/check/handler_required.k	attrs.handlers	target.freestanding
+sema/check/handler_required_defined.k	attrs.handlers	target.freestanding
+sema/check/handler_signature.k	attrs.handlers	attrs
 sema/check/if_expr_move_const_arm.k	move.copy	expr.control,move.check
 sema/check/if_expr_move_field_arm.k	move.copy	expr.control,move.check,ptr.kinds
 sema/check/impl_declared_assoc_generic.k	iface.assoc-types	iface.conformance,generics.instantiation
@@ -3834,6 +3854,8 @@ sema/expr_typer/variant_init.k	enum.adt	expr.control
 sema/expr_typer/variant_init_err.k	enum.adt	match.patterns,resolve.members
 sema/expr_typer/vector_len_field_call.k	expr.calls	resolve.members,lib.vector
 sema/extend/ctor_in_extension.k	extend	life.special-members,diag.registry,diag.rendering
+sema/extend/final_extend.k	extend	generics.specialization
+sema/extend/final_extend_files.k	extend	mod.import-forms
 sema/extend/virtual_in_extension.k	extend	class.virtual,diag.registry,diag.rendering
 sema/ffi/abi_widen.k	cxx.types	conv.primitive,types.primitives
 sema/ffi/abi_widen_errors.k	cxx.types	conv.primitive,cxx.calls,diag.rendering,expr.overloads

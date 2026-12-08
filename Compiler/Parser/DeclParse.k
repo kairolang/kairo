@@ -515,7 +515,7 @@ pub class <T: type> DeclParse {
             } case TokenKind::KwUnion {
                 return self._parse_record(TokenKind::KwUnion, &lead)
             } case TokenKind::KwExtend {
-                return self._parse_extension()
+                return self._parse_extension(&lead)
             } case TokenKind::KwType {
                 return self._parse_type_alias()
             } case TokenKind::KwModule {
@@ -5163,9 +5163,11 @@ pub class <T: type> DeclParse {
     //  Extension
 
     /// parses an extension declaration.
-    /// Grammar:  'extend' generics? type (impl ...)? '{' (method|static)* '}'
-    priv fn _parse_extension(self) -> *Decl {
-        var start = self._cur_range()
+    /// Grammar:  'final'? 'extend' generics? type (impl ...)? '{' (method|static)* '}'
+    priv fn _parse_extension(self, lead: *Self::LeadMods) -> *Decl {
+        // a final block's range starts at its modifiers, as a record's does,
+        // so the formatter keeps `final` with the block.
+        var start = if (lead->is_final) => (lead->range) else => self._cur_range()
 
         if !self.dyn()->enter_depth() {
             return Declarations::ExtensionDecl::create_error(
@@ -5217,6 +5219,7 @@ pub class <T: type> DeclParse {
         }
 
         ed->spec_kind = ext_intro
+        ed->is_final  = lead->is_final
 
         var ilist: llvm::SmallVector<Declarations::InheritEdge, 4>
         while self.dyn()->check(TokenKind::KwImpl) {

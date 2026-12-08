@@ -8,6 +8,7 @@ import alloc_raw::{
     alloc_nz_raw,
     alloc_zeroed_raw,
     free_raw,
+    oom_retry,
     realloc_raw,
     resize_in_place_raw,
 }
@@ -42,9 +43,11 @@ priv fn vec_capacity_overflow() -> ! {
     __builtin_trap()
 }
 
+/// No memory for a block of `bytes` at `align`: runs the out-of-memory path,
+/// and returns when the allocation is to be tried again (`oom_retry`).
 @cold_path @no_inline
-priv fn vec_alloc_fail() -> ! {
-    __builtin_trap()
+priv fn vec_alloc_fail(bytes: usize, align: usize) {
+    oom_retry(bytes, align)
 }
 
 /// `H + cap * elem_size`; traps when it does not fit in a usize.
@@ -81,13 +84,20 @@ priv fn vec_alloc(cap: usize, elem_size: usize, elem_align: usize, zeroed: bool)
     var bytes            = vec_block_bytes(cap, elem_size, elem_align)
     var al               = vec_block_align(elem_align)
     var blk:  unsafe *u8 = &null
-    if zeroed {
-        blk = alloc_zeroed_raw(bytes, al)
-    } else {
-        blk = alloc_nz_raw(bytes, al)
-    }
+    while true {
+        if zeroed {
+            blk = alloc_zeroed_raw(bytes, al)
+        } else {
+            blk = alloc_nz_raw(bytes, al)
+        }
 
-    return vec_adopt(blk, cap, elem_align)
+        @likely
+        if blk != &null {
+            return vec_adopt(blk, cap, elem_align)
+        }
+
+        vec_alloc_fail(bytes, al)
+    }
 }
 
 /// As `vec_alloc`, for a block that replaces the one whose element 0 is
@@ -98,26 +108,25 @@ priv fn vec_alloc_like(old:        unsafe *u8,
                        elem_size:  usize,
                        elem_align: usize) -> unsafe *u8 {
     var bytes = vec_block_bytes(cap, elem_size, elem_align)
-    unsafe {
-        return vec_adopt(
-            alloc_like_raw(
-                old - vec_header(elem_align),
-                bytes,
-                vec_block_align(elem_align),
-            ),
-            cap,
-            elem_align,
-        )
+    var al    = vec_block_align(elem_align)
+    while true {
+        var blk: unsafe *u8 = &null
+        unsafe {
+            blk = alloc_like_raw(old - vec_header(elem_align), bytes, al)
+        }
+
+        @likely
+        if blk != &null {
+            return vec_adopt(blk, cap, elem_align)
+        }
+
+        vec_alloc_fail(bytes, al)
     }
 }
 
-/// Element 0 of a fresh block `blk` for `cap` elements, with the capacity
-/// word written; traps when the allocation failed.
+/// Element 0 of a fresh block `blk` (not null) for `cap` elements, with the
+/// capacity word written.
 priv inline fn vec_adopt(blk: unsafe *u8, cap: usize, elem_align: usize) -> unsafe *u8 {
-    if blk == &null {
-        vec_alloc_fail()
-    }
-
     unsafe {
         var nb: unsafe *u8 = blk + vec_header(elem_align)
         *((nb as unsafe *usize) - 1) = cap
@@ -171,26 +180,21 @@ priv fn vec_realloc(buf:        unsafe *u8,
         return buf
     }
 
-    var h                = vec_header(elem_align)
-    var bytes            = vec_block_bytes(new_cap, elem_size, elem_align)
-    var blk:  unsafe *u8 = &null
-    unsafe {
-        blk = realloc_raw(
-            buf - h,
-            h + old_cap * elem_size,
-            bytes,
-            vec_block_align(elem_align),
-        )
-    }
+    var h     = vec_header(elem_align)
+    var bytes = vec_block_bytes(new_cap, elem_size, elem_align)
+    var al    = vec_block_align(elem_align)
+    while true {
+        var blk: unsafe *u8 = &null
+        unsafe {
+            blk = realloc_raw(buf - h, h + old_cap * elem_size, bytes, al)
+        }
 
-    if blk == &null {
-        vec_alloc_fail()
-    }
+        @likely
+        if blk != &null {
+            return vec_adopt(blk, new_cap, elem_align)
+        }
 
-    unsafe {
-        var nb: unsafe *u8 = blk + h
-        *((nb as unsafe *usize) - 1) = new_cap
-        return nb
+        vec_alloc_fail(bytes, al)
     }
 }
 

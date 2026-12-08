@@ -31,9 +31,10 @@ ffi "c++" import "rt/fmt.h"
 
 import alloc_raw::{
     alloc_raw,
+    alloc_raw_after_oom,
     free_raw,
-    oom,
     resize_raw,
+    resize_raw_after_oom,
 }
 import base::intrinsics::__builtin_copy
 import string::*
@@ -170,7 +171,7 @@ pub class FmtBuf {
         var unsafe *p    = alloc_raw(total, alignof usize)
         @unlikely
         if p == &null {
-            oom(total, alignof usize)
+            p = alloc_raw_after_oom(total, alignof usize)
         }
 
         unsafe {
@@ -806,7 +807,14 @@ pub class FmtBuf {
 
             @unlikely
             if q == &null {
-                oom(hd + nc + 1, alignof usize)
+                unsafe {
+                    q = resize_raw_after_oom(
+                        (self.data as unsafe *u8) - hd,
+                        hd + self.cap + 1,
+                        hd + nc + 1,
+                        alignof usize,
+                    )
+                }
             }
 
             unsafe {

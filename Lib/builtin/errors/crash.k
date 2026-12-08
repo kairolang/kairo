@@ -1,7 +1,8 @@
 /// --- The Kairo Project ------------------- Lib/builtin/errors/crash.k --- ///
 ///
 ///   The crash path (PANIC.md §2.4, §2.8): the UnwrapFailed lang item and
-///   crash_with, both over rt/crash.c. Not a panic: no `try` catches
+///   crash_with, both over __builtin_crash_abort (rt/crash.c, or the
+///   program's @crash_handler). Not a panic: no `try` catches
 ///   either. The `crash!` macro that calls crash_with is in module.k: a
 ///   macro reaches the prelude only from the root file itself (the
 ///   preprocessor does not follow `pub import` re-exports).
@@ -13,6 +14,7 @@
 
 ffi "c" import "rt/crash.h"
 
+import base::intrinsics::__builtin_crash_abort
 import string::*
 
 /// Crashes with a compiler-built message; the `UnwrapFailed` lang item.
@@ -28,9 +30,7 @@ import string::*
 /// - `msg`: Pointer to `len` bytes of message.
 ///   \safety `msg` must be valid for reads of `len` bytes (a null `msg` is an empty message).
 pub fn unwrap_failed(msg: *const u8, len: usize) -> ! {
-    unsafe {
-        kairo_rt_crash(msg as unsafe *const u8, len)
-    }
+    __builtin_crash_abort(msg, len)
 }
 
 /// Writes `msg` and a newline to stderr (nothing when `msg` is empty), then aborts. This is what
@@ -43,7 +43,5 @@ pub fn unwrap_failed(msg: *const u8, len: usize) -> ! {
 ///
 /// See `crash!`.
 pub fn crash_with(msg: string = "") -> ! {
-    unsafe {
-        kairo_rt_crash(msg.data() as unsafe *const u8, msg.size())
-    }
+    __builtin_crash_abort(msg.data(), msg.size())
 }

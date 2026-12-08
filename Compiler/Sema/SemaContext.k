@@ -243,6 +243,21 @@ pub class SemaOptions {
     /// The build produces a library (--shared): the `pub` inferred-panic-set
     /// lint is on (Compiler/Spec/Panic.md#declared-sets). Off for an executable.
     pub var library_build: bool = false
+    /// The handlers the program defines (PreprocessorOptions::handlers_set),
+    /// and whether the driver read the program's files for them
+    /// (handlers_scanned).
+    pub var handlers_set:     u8   = 0
+    pub var handlers_scanned: bool = false
+    /// The target has no operating system: a failing program is ended by
+    /// the handlers it defines, or by `runtime_ends` below.
+    pub var no_os: bool = false
+    /// The link takes a runtime that defines the crash entries
+    /// (LangOptions::runtime_linked): on a target with no operating
+    /// system, the default a program that defines no handler gets.
+    pub var runtime_ends: bool = true
+    /// This run builds a program, or checks one, not an object for a later
+    /// link (-c): what the whole program needs is judged here.
+    pub var whole_program: bool = true
 
     fn SemaOptions(self) { }
 
@@ -279,6 +294,11 @@ pub class SemaOptions {
         }
 
         self.cxx_exceptions        = ci->lang.cxx_exceptions(hosted)
+        self.handlers_set          = ci->pp.handlers_set
+        self.handlers_scanned      = ci->pp.handlers_scanned
+        self.no_os                 = !hosted
+        self.runtime_ends          = ci->lang.runtime_linked
+        self.whole_program         = !ci->linker.compile_only
         self.no_fp                 = ci->lang.no_fp
         self.no_ffi                = ci->lang.no_ffi
         self.no_cxx                = ci->lang.no_cxx

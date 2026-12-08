@@ -54,6 +54,17 @@
 ///         walk, two exports of one name, or an export that takes the name
 ///         of an `ffi "c"` function defined in the same file, are SC370E
 ///         (_check_export_clashes): both would define the one C symbol.
+///       - `@oom_handler`, `@crash_handler`, `@signal_handler` (no
+///         arguments): a free function defined here, not the entry point,
+///         not generic, eval, async or `@unwind`, that cannot panic and
+///         carries no `@export`, with exactly its kind's signature
+///         (LangAttrs::handler_signature; an out-of-memory handler may
+///         return `bool` instead of never returning): SC389E, with a fix-it
+///         that writes the signature. So is a handler the driver's read
+///         of the program's files did not count (one inside an `eval if`,
+///         SemaOptions::handlers_scanned): the library would not call it.
+///         A second handler of one kind in the file is SC390E. What the
+///         body may do is HandlerCheck's.
 ///       - `@unreachable`: reserved, SC116E.
 ///       - a user attribute macro (`macro @name(...)`): SC116E: macro
 ///         expansion (Sema::_stage_expand) is not implemented, so the
@@ -84,11 +95,14 @@ import AST::DeclFacts::{
     decl_extension_of,
     decl_generic_params,
     decl_has_ffi_linkage,
+    decl_is_free_fn,
     decl_is_imported,
     decl_pattern,
 }
 import AST::LangItems::{
+    HandlerKind,
     LangAttrs,
+    LowerTargets,
     entry_point_name,
 }
 import AST::Mixin::Annotation::{
@@ -105,6 +119,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinKind,
     BuiltinType,
     RecordType,
+    canon_has_const,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -202,6 +217,9 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// Every `ffi "c"` function the TU defines: its C symbol is its name.
     priv var _cfn_names: [string]
     priv var _cfn_fns:   [*FunctionDecl]
+    /// The first valid handler of each kind in the TU, and its kind.
+    priv var _hnd_fns:   [*FunctionDecl]
+    priv var _hnd_kinds: [HandlerKind]
 
     fn AttributeCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -677,13 +695,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// outside every namespace and names the function through its module's,
     /// which reaches such a function whatever its visibility.
     priv fn _is_free_fn(self, f: *FunctionDecl) -> bool {
-        var d: *Decl = f
-        if f->is_method() || decl_extension_of(d) != &null {
-            return false
-        }
-
-        var *dc? = d->semantic_dc
-        return dc != &null && dc->is_translation_unit()
+        return decl_is_free_fn(f)
     }
 
     /// `t` crosses a C call as itself: `bool`, an integer of at most 64
@@ -1013,6 +1025,289 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         self._exp_fns.push(f)
     }
 
+    /// `t` is the builtin `k`, top-level qualifiers aside.
+    priv fn _is_builtin(self, t: *Type?, k: BuiltinKind) -> bool {
+        return t != &null
+            && self._tu.is_builtin(
+                if (t->canonical != &null) => (t->canonical) else => t,
+                k,
+            )
+    }
+
+    /// Parameter `i` of handler kind `k` has type `t`: `(usize, usize)` for
+    /// out of memory, `(*const u8, usize, i32)` for a crash and a signal.
+    priv fn _handler_param(self, k: HandlerKind, i: usize, t: *Type?) -> bool {
+        if k == HandlerKind::Oom {
+            return self._is_builtin(t, BuiltinKind::USize)
+        }
+
+        if i == 1 {
+            return self._is_builtin(t, BuiltinKind::USize)
+        }
+
+        if i == 2 {
+            return self._is_builtin(t, BuiltinKind::I32)
+        }
+
+        if t == &null {
+            return false
+        }
+
+        var *pt? = dyn_cast_if_present<PointerType>(
+            canon_unqual(if (t->canonical != &null) => (t->canonical) else => t),
+        )
+
+        return pt != &null
+            && !pt->is_unsafe_ptr
+            && canon_has_const(pt->pointee)
+            && self._is_builtin(pt->pointee, BuiltinKind::U8)
+    }
+
+    /// SC389E at `at`, with a note at the attribute. `sig`, when valid, is
+    /// what the fix-it replaces with the kind's signature.
+    priv fn _not_a_handler(self,
+                           e:         *AnnotationEntry,
+                           k:         HandlerKind,
+                           at:        SourceRange,
+                           const msg: string,
+                           sig:       SourceRange = SourceRange::invalid()) {
+        var an = LangAttrs::quoted(LangAttrs::handler(k))
+        var b  = self.sc->diag->report(DiagID::SC389E, at.start, msg.copy())
+        b.first(at)
+        b.note(
+            DiagCode(DiagID::SC389N),
+            e->range.start,
+            an.copy() + " is written here",
+        )->child_first(e->range)
+
+        if sig.is_valid() {
+            b.fix(
+                sig,
+                LangAttrs::handler_signature(k) + " ",
+                "write the signature " + an + " takes",
+            )
+        }
+
+        b.emit()
+    }
+
+    priv fn _check_handler(self, d: *Decl, e: *AnnotationEntry, k: HandlerKind) {
+        var nm  = LangAttrs::handler(k)
+        var *f? = dyn_cast<FunctionDecl>(d)
+        if f == &null || !self._is_free_fn(f) {
+            var why = "applies only to a free function"
+            if f != &null {
+                why += "; a method cannot be called without its object"
+            }
+
+            self._misplaced(e, nm, why, d->range, "declaration")
+            return
+        }
+
+        if !f->has_body() {
+            self._misplaced(
+                e,
+                nm,
+                "applies only to a function defined here, with a body",
+                d->range,
+                "declaration",
+            )
+
+            return
+        }
+
+        var fname = self._tu.decl_name(d)
+        if fname == entry_point_name() {
+            self._misplaced(
+                e,
+                nm,
+                "does not apply to the program's entry point",
+                d->range,
+                "declaration",
+            )
+
+            return
+        }
+
+        if e->args.size() != 0 {
+            self._bad_arg(
+                e,
+                e->range,
+                LangAttrs::quoted(nm) + " takes no arguments",
+            )
+
+            return
+        }
+
+        var who = "'" + fname + "'"
+        var an  = LangAttrs::quoted(nm)
+        var ok  = true
+        if AttrFacts::find(f, LangAttrs::export_fn()) != &null {
+            self._not_a_handler(
+                e,
+                k,
+                f->name.range,
+                who.copy() + " is a handler and carries " + LangAttrs::quoted(
+                    LangAttrs::export_fn(),
+                ) + ": the handler is already its one C name",
+            )
+
+            ok = false
+        }
+
+        var gps = decl_generic_params(d)
+        if gps.size() > 0 {
+            self._not_a_handler(
+                e,
+                k,
+                gps[0]->range,
+                "generic function " + who + " cannot be a handler: a program has one, and a generic function is one per instance",
+            )
+
+            ok = false
+        }
+
+        if f->is_eval() || f->is_async() {
+            var what = if (f->is_eval()) => ("eval") else => "async"
+            self._not_a_handler(
+                e,
+                k,
+                f->name.range,
+                what + " function " + who + " cannot be a handler: the runtime calls a handler as a plain function",
+            )
+
+            ok = false
+        }
+
+        if f->is_panic() || f->has_panic_set() {
+            var pat = if (f->panic_range.is_valid()) => (f->panic_range) else => f->name.range
+            self._not_a_handler(
+                e,
+                k,
+                pat,
+                who.copy() + " can panic, so it cannot be a handler: nothing called it that a panic could be handed to",
+            )
+
+            ok = false
+        }
+
+        if AttrFacts::find(f, LangAttrs::unwind()) != &null {
+            self._not_a_handler(
+                e,
+                k,
+                f->name.range,
+                who.copy() + " is " + LangAttrs::quoted(
+                    LangAttrs::unwind(),
+                ) + ", so it cannot be a handler: a handler does not unwind into the code that failed",
+            )
+
+            ok = false
+        }
+
+        // The signature, whole: the parameters by value and of the kind's
+        // types, and the result. The fix-it rewrites everything between the
+        // name and the body.
+        var want: usize = if (k == HandlerKind::Oom) => (2) else => 3
+        var good        = f->params.size() == want
+        for var i: usize = 0; good && i < f->params.size(); ++i {
+            var *p = f->params[i]
+            good = p != &null
+                && !p->is_self
+                && !p->is_pack
+                && p->mode == ParamMode::Value
+                && self._handler_param(k, i, p->type_)
+        }
+
+        if good && !f->is_noreturn {
+            good = k == HandlerKind::Oom && self._is_builtin(f->return_type, BuiltinKind::Bool)
+        }
+
+        if !good {
+            var sig = SourceRange::invalid()
+            if f->body_block != &null && gps.size() == 0 {
+                sig = SourceRange(
+                    f->name.range.end,
+                    unwrap!(f->body_block)->range.start,
+                )
+            }
+
+            var takes = "'fn " + fname + LangAttrs::handler_signature(k) + "'"
+            if k == HandlerKind::Oom {
+                takes += " (or '-> bool': true tries the allocation again)"
+            }
+
+            self._not_a_handler(
+                e,
+                k,
+                f->name.range,
+                who.copy() + " does not have the signature " + an + " takes: " + takes,
+                sig,
+            )
+
+            ok = false
+        }
+
+        if !ok {
+            return
+        }
+
+        // The builtin library calls a handler only in a build whose every
+        // file was compiled with the kind's macro, which the driver defines
+        // for a handler it found at file scope. This one it did not find:
+        // nothing would call it, so it is refused, never dropped silently.
+        var *o = &self.sc->opts
+        if o->handlers_scanned && (o->handlers_set & ((1 as u8) << (k as u8))) == 0 {
+            self._not_a_handler(
+                e,
+                k,
+                f->name.range,
+                who.copy() + " is a handler the build does not find: " + an + " is read at file scope only, not inside an 'eval if', so nothing would call it; write it at file scope, or build with -D" + LowerTargets::handler_set_macro(
+                    k,
+                ),
+            )
+
+            return
+        }
+
+        var first: *FunctionDecl? = null
+        for var i: usize = 0; i < self._hnd_fns.size(); ++i {
+            if self._hnd_kinds[i] == k {
+                first = self._hnd_fns[i]
+            }
+        }
+
+        if first == &null {
+            self._hnd_fns.push(f)
+            self._hnd_kinds.push(k)
+            return
+        }
+
+        if first == f {
+            self._bad_arg(
+                e,
+                e->range,
+                who.copy() + " is already the program's " + an,
+            )
+
+            return
+        }
+
+        var b = self.sc->diag->report(
+            DiagID::SC390E,
+            e->range.start,
+            "a program has one " + an + ", and '" + self._tu.decl_name(first) + "' is it already",
+        )
+
+        b.first(e->range)
+        b.note(
+            DiagCode(DiagID::SC390N),
+            first->name.range.start,
+            "the first " + an + " is here",
+        )->child_first(first->name.range)
+
+        b.emit()
+    }
+
     /// Two exports of one name, or an export named like an `ffi "c"`
     /// function this file defines (other than the exported function itself,
     /// which then keeps its one symbol): each pair defines one C symbol twice.
@@ -1268,6 +1563,12 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
         if nm == LangAttrs::export_fn() {
             self._check_export(d, e)
+            return
+        }
+
+        var hk = LangAttrs::handler_kind(nm)
+        if hk != HandlerKind::COUNT {
+            self._check_handler(d, e, hk)
             return
         }
 

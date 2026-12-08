@@ -1713,6 +1713,7 @@ pub class CompilerInstance {
 
         // Before the library: its objects are cached by this bit too.
         self._settle_global_allocator()
+        self.invocation()->lang.runtime_linked = self._runtime_sources().size() > 0
         if !self._link_out.is_empty() && self._links_kairo_lib() {
             if !self._kairo_lib() {
                 result.aborted = true

@@ -296,7 +296,8 @@ priv fn _incr_seg(ctx: *ASTContext, d: *Decl) -> string {
     if isa<Declarations::ExtensionDecl>(d) {
         var *e = cast<Declarations::ExtensionDecl>(d)
         var t = if (e->target != &null) => (incr_range_text(ctx, unwrap!(e->target)->range)) else => ""
-        return "ext:" + t
+        // `final` changes what other files may extend, so it is part of the id
+        return (if (e->is_final) => ("final-ext:") else => ("ext:")) + t
     }
 
     var s  = sema_dump_kind_str(d->kind) + ":" + sema_dump_decl_name(ctx, d)

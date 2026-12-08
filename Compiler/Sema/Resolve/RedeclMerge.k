@@ -264,7 +264,10 @@ import Diagnostic::NoteText::{
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
-import Sema::Resolve::MemberLookup::MemberLookup
+import Sema::Resolve::MemberLookup::{
+    MemberLookup,
+    resolved_extensions_in,
+}
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
@@ -316,8 +319,6 @@ pub class RedeclMerge {
     priv var _spec_sub: Substitution
     /// _member_owner's target record.
     priv var _mo_rt: *RecordType? = null
-    /// The TU's `extend` blocks in source order, for _merge_extensions.
-    priv var _exts: [*Declarations::ExtensionDecl]
 
     fn RedeclMerge(self, sc: *SemaContext) {
         self.sc = sc
@@ -553,48 +554,12 @@ pub class RedeclMerge {
     /// a member an imported file's extension also declares is an ambiguity
     /// at the use (SC064E), not an error here.
     priv fn _merge_extensions(self, tu: *TranslationUnit) {
-        self._exts = []
-        self._collect_extensions(tu)
-        for var i: usize = 0; i < self._exts.size(); ++i {
-            for var j: usize = i + 1; j < self._exts.size(); ++j {
-                self._merge_ext_pair(self._exts[i], self._exts[j])
+        var exts: [*Declarations::ExtensionDecl]
+        resolved_extensions_in(tu, &exts)
+        for var i: usize = 0; i < exts.size(); ++i {
+            for var j: usize = i + 1; j < exts.size(); ++j {
+                self._merge_ext_pair(exts[i], exts[j])
             }
-        }
-
-        self._exts = []
-    }
-
-    /// The extension blocks of `dc` and of the modules nested in it.
-    priv fn _collect_extensions(self, dc: *DeclContext?) {
-        if dc == &null {
-            return
-        }
-
-        for var i: usize = 0; i < dc->dc_decls.size(); ++i {
-            var *d = *dc->dc_decls.get(i)
-            if d == &null {
-                continue
-            }
-
-            for_each_unwrapped_decl(
-                d,
-                fn (x: *Decl) { self._collect_extension(x) },
-            )
-        }
-    }
-
-    priv fn _collect_extension(self, d: *Decl) {
-        if isa<Declarations::ExtensionDecl>(d) {
-            var *e = cast<Declarations::ExtensionDecl>(d)
-            if e->target != &null && unwrap!(e->target)->canonical != &null {
-                self._exts.push(e)
-            }
-
-            return
-        }
-
-        if isa<Declarations::ModuleDecl>(d) {
-            self._collect_extensions(NameLookup::context_of(d))
         }
     }
 

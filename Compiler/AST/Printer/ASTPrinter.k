@@ -2808,6 +2808,10 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     priv fn _d_extension(self, ed: *Declarations::ExtensionDecl) {
         var empty_fields: FrozenList<*Declarations::FieldDecl>
+        if ed->is_final {
+            self.p.paint(Color::Keyword, "final ")
+        }
+
         self.p.paint(Color::Keyword, "extend")
         self._generic_params(ed->generic_params)
         self.p.put(" ")
@@ -5839,6 +5843,10 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
     priv fn _dd_extension(self, ed: *Declarations::ExtensionDecl, is_last: bool) {
         self._head("ExtensionDecl", is_last)
+        if ed->is_final {
+            self._dim("final")
+        }
+
         self._dump_vis(ed)
         self._dump_ffi_linkage(ed)
         self.p.put(" ")

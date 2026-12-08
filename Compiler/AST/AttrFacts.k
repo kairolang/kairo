@@ -35,7 +35,11 @@ import AST::DeclFacts::{
     decl_pattern,
     tu_of,
 }
-import AST::LangItems::LangAttrs
+import AST::LangItems::{
+    HandlerKind,
+    LangAttrs,
+    LowerTargets,
+}
 import AST::Mixin::Annotation::{
     AnnotationEntry,
     AnnotationKind,
@@ -208,15 +212,42 @@ pub class AttrFacts {
 
     /// The C name `@export` gives function `f`, or "" when it has none (or
     /// an invalid one). Read from the definition's own annotations: the
-    /// attribute stands on a definition (AttributeCheck).
+    /// attribute stands on a definition (AttributeCheck). A handler
+    /// (handler_of) is exported under its kind's symbol, which is how the
+    /// builtin library reaches it.
     pub static fn export_name(f: *FunctionDecl?) -> string {
         if f == &null {
             return ""
         }
 
-        return AttrFacts::export_value(
+        var x = AttrFacts::export_value(
             AttrFacts::find(f, LangAttrs::export_fn()),
         )
+
+        if !x.is_empty() {
+            return x
+        }
+
+        var k = AttrFacts::handler_of(f)
+        if k != HandlerKind::COUNT {
+            return LowerTargets::handler_symbol(k)
+        }
+
+        return ""
+    }
+
+    /// The handler `f` is by its attribute (`@oom_handler`, ...), written
+    /// bare; COUNT when it is none. The first kind when it carries several,
+    /// which AttributeCheck rejects.
+    pub static fn handler_of(f: *FunctionDecl?) -> HandlerKind {
+        for var i: u8 = 0; i < (HandlerKind::COUNT as u8); ++i {
+            var k = i as HandlerKind
+            if AttrFacts::bare(AttrFacts::find(f, LangAttrs::handler(k))) {
+                return k
+            }
+        }
+
+        return HandlerKind::COUNT
     }
 
     /// `e` is a flag attribute written bare. `@packed(x)` and

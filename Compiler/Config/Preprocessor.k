@@ -48,6 +48,18 @@ pub class PreprocessorOptions {
     /// (CompilerInstance::_settle_global_allocator). EmitIR records its
     /// absence in each object's ABI note.
     pub var global_allocator_set: bool = false
+    /// The handlers some file of the program defines, one bit per
+    /// HandlerKind (`1 << kind`): every Kairo file is compiled with that
+    /// kind's macro defined (LowerTargets::handler_set_macro), and the
+    /// builtin library then calls the program's handler. From a -D naming
+    /// the macro, and set by the driver when a file it reaches writes the
+    /// attribute (CompilerInstance::_settle_global_allocator).
+    pub var handlers_set: u8 = 0
+    /// The driver read the program's files for `handlers_set`: a handler
+    /// that is in a file and not in the set was not counted (it stands
+    /// inside an `eval if`), which AttributeCheck reports. False where
+    /// nothing read them (a language server), and nothing is reported.
+    pub var handlers_scanned: bool = false
     /// # import / module limits
 
     pub var max_import_depth: i32 = DEFAULT_MAX_IMPORT_DEPTH ///< --cmax-import-depth
@@ -147,6 +159,8 @@ pub class PreprocessorOptions {
         o.defines              = copy_strings(self.defines)
         o.force_includes       = copy_strings(self.force_includes)
         o.global_allocator_set = self.global_allocator_set
+        o.handlers_set         = self.handlers_set
+        o.handlers_scanned     = self.handlers_scanned
         o.max_import_depth     = self.max_import_depth
         o.import_cycles        = self.import_cycles
         o.max_file_size_mb     = self.max_file_size_mb

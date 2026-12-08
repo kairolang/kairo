@@ -14,7 +14,7 @@ class P {
 }
 
 fn coalesced(p: P?) -> usize {
-    return (p?.name ?? "").size()
+    var v = p?.name ?? ""; return v.size()
 }
 
 fn bound(p: P?) -> i32 {
@@ -23,11 +23,11 @@ fn bound(p: P?) -> i32 {
 }
 
 fn nullable_field(p: P?) -> usize {
-    return (p?.alias ?? "").size()
+    var v = p?.alias ?? ""; return v.size()
 }
 
 fn through(p: *P?) -> usize {
-    return (p?->name ?? "").size()
+    var v = p?->name ?? ""; return v.size()
 }
 
 fn copied(p: P?) -> usize {

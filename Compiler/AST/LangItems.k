@@ -1124,6 +1124,12 @@ pub fn hex32(v: u32) -> string {
     return out
 }
 
+/// The program hooks a function is bound to by an attribute of its own
+/// (LangAttrs::handler): what runs when an infallible allocation fails,
+/// when the program crashes, and when it ends itself by a signal. Also the
+/// bit of each in PreprocessorOptions::handlers_set.
+pub enum HandlerKind derives u8 { Oom = 0, Crash, Signal, COUNT }
+
 /// The `@name` attributes the compiler gives a meaning. Neither a
 /// lang item (nothing declares them) nor a lower target (the user
 /// writes them): the one spelling the parser stamps from and every
@@ -1463,6 +1469,74 @@ pub class LangAttrs {
         return "export"
     }
 
+    /// `@oom_handler`, `@crash_handler`, `@signal_handler` on a free
+    /// function: the program's handler of that kind, one each per program.
+    /// The function is also defined as LowerTargets::handler_symbol, the C
+    /// symbol the builtin library calls in a program one of whose files
+    /// writes the attribute (LowerTargets::handler_set_macro).
+    /// AttributeCheck holds the signature, HandlerCheck what the body does.
+    pub static fn handler(k: HandlerKind) -> string {
+        match k {
+            case HandlerKind::Oom {
+                return "oom_handler"
+            } case HandlerKind::Crash {
+                return "crash_handler"
+            } case HandlerKind::Signal {
+                return "signal_handler"
+            } case HandlerKind::COUNT {
+                return ""
+            }
+        }
+    }
+
+    /// The kind `word` is the attribute of; COUNT for any other word.
+    pub static fn handler_kind(const word: string) -> HandlerKind {
+        for var i: u8 = 0; i < (HandlerKind::COUNT as u8); ++i {
+            if word == LangAttrs::handler(i as HandlerKind) {
+                return i as HandlerKind
+            }
+        }
+
+        return HandlerKind::COUNT
+    }
+
+    /// What every handler attribute's word ends in: the one byte search
+    /// that tells a file may write one (CompilerInstance::_program_attrs).
+    pub static fn handler_suffix() -> string {
+        return "_handler"
+    }
+
+    /// A handler to fill in, as a missing one is offered (HandlerCheck):
+    /// the attribute, the signature and a body that halts.
+    pub static fn handler_stub(k: HandlerKind) -> string {
+        var name = "on_oom"
+        if k == HandlerKind::Crash {
+            name = "on_crash"
+        } else if k == HandlerKind::Signal {
+            name = "on_signal"
+        }
+
+        return LangAttrs::at(LangAttrs::handler(k)) + "\nfn " + name + LangAttrs::handler_signature(
+            k,
+        ) + " {\n    while true { }\n}\n\n"
+    }
+
+    /// A handler's signature as it is written after `fn name`: the fix-it
+    /// of a wrong one, and the stub a missing handler is offered as.
+    pub static fn handler_signature(k: HandlerKind) -> string {
+        match k {
+            case HandlerKind::Oom {
+                return "(size: usize, align: usize) -> !"
+            } case HandlerKind::Crash {
+                return "(msg: *const u8, len: usize, code: i32) -> !"
+            } case HandlerKind::Signal {
+                return "(msg: *const u8, len: usize, signal: i32) -> !"
+            } case HandlerKind::COUNT {
+                return ""
+            }
+        }
+    }
+
     /// Every attribute name above, one per index, then "" past the last.
     /// AttributeCheck's known-name test and its did-you-mean read this, so
     /// an attribute is not "unknown" once its row is listed HERE: a new row
@@ -1543,6 +1617,12 @@ pub class LangAttrs {
                 return LangAttrs::export_fn()
             } case 36 {
                 return LangAttrs::layout()
+            } case 37 {
+                return LangAttrs::handler(HandlerKind::Oom)
+            } case 38 {
+                return LangAttrs::handler(HandlerKind::Crash)
+            } case 39 {
+                return LangAttrs::handler(HandlerKind::Signal)
             } default {
                 return ""
             }
@@ -1755,6 +1835,10 @@ pub class LangAttrs {
             return "fn"
         }
 
+        if LangAttrs::handler_kind(word) != HandlerKind::COUNT {
+            return "fn"
+        }
+
         return ""
     }
 
@@ -1907,6 +1991,18 @@ pub class LangAttrs {
 
         if word == LangAttrs::export_fn() {
             return "Also define the function as the unmangled C symbol `name`; on wasm, export it from the module under that name"
+        }
+
+        if word == LangAttrs::handler(HandlerKind::Oom) {
+            return "The program's out-of-memory handler: `fn (size: usize, align: usize) -> !`, or `-> bool` where true tries the allocation again"
+        }
+
+        if word == LangAttrs::handler(HandlerKind::Crash) {
+            return "The program's crash handler: `fn (msg: *const u8, len: usize, code: i32) -> !`, given the message bytes and the exit status"
+        }
+
+        if word == LangAttrs::handler(HandlerKind::Signal) {
+            return "The program's fatal-signal handler: `fn (msg: *const u8, len: usize, signal: i32) -> !`, given the message bytes and the signal number"
         }
 
         return ""
@@ -2097,6 +2193,27 @@ pub class AllocNames {
         }
     }
 
+    /// How many parameters member `k` takes: `(size, align)`, with the
+    /// block in front for `free`, and the block and its old size for
+    /// `resize` and `realloc`.
+    pub static fn global_alloc_arity(k: GlobalAllocFn) -> usize {
+        match k {
+            case GlobalAllocFn::Alloc {
+                return 2
+            } case GlobalAllocFn::Free {
+                return 3
+            } case GlobalAllocFn::Resize {
+                return 4
+            } case GlobalAllocFn::Realloc {
+                return 4
+            } case GlobalAllocFn::AllocZeroed {
+                return 2
+            } case GlobalAllocFn::COUNT {
+                return 0
+            }
+        }
+    }
+
     /// alloc.k's allocation calls, by spelling.
     pub static fn destroy() -> string {
         return "destroy"
@@ -2137,6 +2254,37 @@ pub class AllocNames {
 
     pub static fn alloc_raw_zeroed() -> string {
         return alloc_fn_name(AllocFn::AllocRawZeroed)
+    }
+
+    /// alloc_raw.k's out-of-memory path: what every allocation that does
+    /// not report failure calls when its block is null (`oom_retry`, which
+    /// returns for another try), and the form that never returns. A
+    /// function that reaches either can run out of memory (HandlerCheck).
+    pub static fn oom_retry() -> string {
+        return "oom_retry"
+    }
+
+    pub static fn oom() -> string {
+        return "oom"
+    }
+}
+
+/// The builtin library's crash entries (base/intrinsics.k), by name: every
+/// member of the crash family ends in one of the first two, and a program
+/// that ends itself by a signal in the third. Each calls the program's
+/// handler of its kind when it has one (HandlerCheck reads a call of one
+/// as "can crash" / "raises a signal").
+pub class CrashNames {
+    pub static fn crash() -> string {
+        return "__builtin_crash"
+    }
+
+    pub static fn crash_abort() -> string {
+        return "__builtin_crash_abort"
+    }
+
+    pub static fn signal() -> string {
+        return "__builtin_signal"
     }
 }
 
@@ -4972,6 +5120,45 @@ pub class LowerTargets {
         return "kairo_rt_crash_exit"
     }
 
+    /// The entry a compiler-inserted crash calls with the message, its
+    /// length and the exit status: the program's `@crash_handler` when it
+    /// has one (`user`), else the runtime's.
+    pub static fn crash_exit(user: bool) -> string {
+        if user {
+            return LowerTargets::handler_symbol(HandlerKind::Crash)
+        }
+
+        return LowerTargets::rt_crash_exit()
+    }
+
+    /// The program's `@crash_handler` as a prelude declares it, for the
+    /// crashes the compiler inserts itself. C linkage and no `noexcept`: the
+    /// builtin library's declaration and the handler's own definition have
+    /// none, and the three must agree. `[[noreturn]]`, the spelling the
+    /// builtin library's declaration gets: it comes later in the same text,
+    /// and clang refuses that attribute on a declaration whose first did
+    /// not carry it (the GNU spelling does not count). `size_t` is the
+    /// target's spelling.
+    pub static fn crash_handler_decl(const size_t: string) -> string {
+        return "extern \"C\" [[noreturn]] void " + LowerTargets::handler_symbol(
+            HandlerKind::Crash,
+        ) + "(const unsigned char* msg, " + size_t + " len, int code);"
+    }
+
+    /// The program's `@oom_handler` as a prelude declares it, for the C++
+    /// allocation operators: `bool (size, align)`, true for another try.
+    pub static fn oom_handler_decl(const size_t: string) -> string {
+        return "extern \"C\" bool " + LowerTargets::handler_symbol(
+            HandlerKind::Oom,
+        ) + "(" + size_t + " size, " + size_t + " align);"
+    }
+
+    /// What a division by zero says (Lib/rt/crash.c's text), for a program
+    /// whose `@crash_handler` is told instead of the runtime.
+    pub static fn div_zero_message() -> string {
+        return "kairo: division by zero"
+    }
+
     /// What an allocation that cannot be met prints before it exits with
     /// ABORT_EXIT_CODE. Lib/builtin/alloc_raw.k's default_oom spells the
     /// same bytes itself (it sits below the string lang item); the OOM run
@@ -4985,6 +5172,32 @@ pub class LowerTargets {
     /// builtin's Global tests it with `defined!`.
     pub static fn global_alloc_set_macro() -> string {
         return alloc_set_macro_name()
+    }
+
+    /// The C symbol a handler function is also defined as (AttrFacts::
+    /// export_name), which the builtin library declares and calls under
+    /// handler_set_macro: `bool kairo_oom_handler(size, align)`, and
+    /// `kairo_crash_handler` / `kairo_signal_handler`, both
+    /// `(msg, len, int) -> !`.
+    pub static fn handler_symbol(k: HandlerKind) -> string {
+        return "kairo_" + LangAttrs::handler(k)
+    }
+
+    /// Defined for every Kairo file of a program some file of which writes
+    /// handler `k`'s attribute (PreprocessorOptions::handlers_set); the
+    /// builtin library tests it with `defined!` and calls handler_symbol.
+    pub static fn handler_set_macro(k: HandlerKind) -> string {
+        match k {
+            case HandlerKind::Oom {
+                return "__KAIRO_OOM_HANDLER_SET"
+            } case HandlerKind::Crash {
+                return "__KAIRO_CRASH_HANDLER_SET"
+            } case HandlerKind::Signal {
+                return "__KAIRO_SIGNAL_HANDLER_SET"
+            } case HandlerKind::COUNT {
+                return ""
+            }
+        }
     }
 
     /// The ABI note's global-allocator record (EmitIR::_abi_note, LinkABI):

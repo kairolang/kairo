@@ -1292,9 +1292,9 @@ id = "extend"
 title = "Extensions"
 summary = "extend blocks: members added to existing types (including primitives and C++ classes), extension visibility across files, conditional and gated extensions, and what cannot be extended."
 pick_when = "Pick when a test extends a type and calls the added members or checks an extension rule."
-sources = ["Compiler/Sema/Lower/Extension.k", "Compiler/Sema/Check/ConditionalExtension.k", "Compiler/Sema/Resolve/TypeResolve.k"]
+sources = ["Compiler/Sema/Lower/Extension.k", "Compiler/Sema/Check/ConditionalExtension.k", "Compiler/Sema/Check/FinalExtension.k", "Compiler/Sema/Resolve/TypeResolve.k"]
 tests = ["codegen/extensions/**", "codegen/gated_extension/**", "sema/extend/**", "sema/ffi/extend/**", "sema/check/extend_*", "sema/check/extension_*", "codegen/extend_*", "codegen/extension_*", "sema/nullable/extension_*"]
-codes = ["SC282E", "SC283E", "SC284E", "SC343E", "SC361E", "SC376E", "SC380E"]
+codes = ["SC282E", "SC283E", "SC284E", "SC343E", "SC361E", "SC376E", "SC380E", "SC393E"]
 neighbours = ["resolve.members", "mod.import-forms", "conv.user"]
 breadth = "narrow"
 docs = ["language/extends.mdx"]
@@ -1358,6 +1358,19 @@ codes = ["SC143E", "SC144E", "SC145E", "SC146W", "SC147E", "SC148E", "SC267E", "
 neighbours = ["callconv", "ptr.kinds"]
 breadth = "narrow"
 docs = ["language/attributes.mdx", "language/attributes-builtin.mdx"]
+spec = ["Compiler/Spec/SemanticChecks.md"]
+
+[[area]]
+id = "attrs.handlers"
+title = "Program handlers"
+summary = "@oom_handler, @crash_handler and @signal_handler: the function each binds and its signature, one of each per program, what a handler's body may reach (no recursion, no allocation), the handlers a target with no operating system asks a program for, and the handlers at run time (an out-of-memory retry, a crash that ends the program's own way)."
+pick_when = "Pick when a test writes a handler attribute, or checks what runs when a program runs out of memory, crashes or ends by a signal because of one; pick panic.crash for the crash family's own messages and alloc.global for the allocator."
+sources = ["Compiler/Sema/Check/Handler.k"]
+tests = ["sema/check/handler_*", "codegen/handlers/**"]
+codes = ["SC389E", "SC390E", "SC391E", "SC392E"]
+neighbours = ["attrs", "panic.crash", "alloc.create", "target.freestanding"]
+breadth = "narrow"
+docs = ["language/attributes-builtin.mdx", "language/allocators.mdx", "language/panic.mdx"]
 spec = ["Compiler/Spec/SemanticChecks.md"]
 
 [[area]]

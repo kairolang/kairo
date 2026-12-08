@@ -2427,6 +2427,19 @@ pub fn decl_extension_of(d: *Decl?) -> *Declarations::ExtensionDecl? {
     return decl_enclosing_extension(d)
 }
 
+/// `f` is a function at file scope that is neither a method nor an
+/// extension member: one a C symbol can name (an `@export`, a program
+/// handler), and what the program's entry point is.
+pub fn decl_is_free_fn(f: *Declarations::FunctionDecl) -> bool {
+    var d: *Decl = f
+    if f->is_method() || decl_extension_of(d) != &null {
+        return false
+    }
+
+    var *dc? = d->semantic_dc
+    return dc != &null && dc->is_translation_unit()
+}
+
 /// The extension any member `d` was written in (a method, or a type alias
 /// `extend <T> Wrap<T> { type G = T }` declares), or null.
 pub fn decl_enclosing_extension(d: *Decl?) -> *Declarations::ExtensionDecl? {

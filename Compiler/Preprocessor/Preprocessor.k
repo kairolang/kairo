@@ -250,18 +250,18 @@ pub class PreProcessor {
 
     /// `NAME` as `-D NAME` would define it (to `1`), after
     /// construction: the driver's macros it decides on only once the
-    /// inputs are loaded (__KAIRO_GLOBAL_ALLOCATOR_SET). Must run before
+    /// inputs are loaded (__KAIRO_GLOBAL_ALLOCATOR_SET, a handler's). Must run before
     /// any file is walked, as _register_defines does, or the files
     /// already walked never saw it. The value is a member of its own,
     /// never _define_storage, whose growth would dangle the buffers
-    /// already handed to load_virtual; so this holds ONE such macro.
+    /// already handed to load_virtual; every such macro shares it, so it
+    /// is written once and never again.
     pub fn define_late(self, const name: string) {
-        if self._late_define_used {
-            return
+        if !self._late_define_used {
+            self._late_define_used  = true
+            self._late_define_value = "1"
         }
 
-        self._late_define_used  = true
-        self._late_define_value = "1"
         self._register_define(name, self._late_define_value)
     }
 

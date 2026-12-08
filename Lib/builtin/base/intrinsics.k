@@ -575,25 +575,80 @@ pub inline fn <F> __builtin_fn_speculatable(f: *const F) -> bool {
 
 // --- termination -------------------------------------------------------------
 
+// The program's `@crash_handler` and `@signal_handler` functions, under the C
+// names the compiler defines them as. Each is declared only in a program one
+// of whose files writes the attribute: the driver then defines the macro for
+// every file it compiles, and the functions below call the handler in place
+// of the runtime.
+eval if defined!(__KAIRO_CRASH_HANDLER_SET) {
+    ffi "c" {
+        fn kairo_crash_handler(msg: unsafe *const u8, len: usize, exit_code: i32) -> !
+    }
+}
+
+eval if defined!(__KAIRO_SIGNAL_HANDLER_SET) {
+    ffi "c" {
+        fn kairo_signal_handler(msg: unsafe *const u8, len: usize, signal: i32) -> !
+    }
+}
+
 /// Writes `msg[0..len)` and a newline to stderr, then terminates the process with `exit_code` via
 /// `_Exit` (no atexit handlers, no destructors). Never returns.
+///
+/// In a program with a `@crash_handler` the handler is called with the three arguments instead,
+/// and what is written and how the program ends are the handler's.
 ///
 /// ### Parameters
 /// - `exit_code`: The process exit status.
 ///   \safety `msg` must be valid for reads of `len` bytes.
 pub inline fn __builtin_crash(msg: *const u8, len: usize, exit_code: i32) -> ! {
-    unsafe {
-        kairo_rt_crash_exit(msg as unsafe *const u8, len, exit_code)
+    eval if defined!(__KAIRO_CRASH_HANDLER_SET) {
+        unsafe {
+            kairo_crash_handler(msg as unsafe *const u8, len, exit_code)
+        }
+    } else {
+        unsafe {
+            kairo_rt_crash_exit(msg as unsafe *const u8, len, exit_code)
+        }
+    }
+}
+
+/// Writes `msg[0..len)` and a newline to stderr (nothing when `len` is 0), then aborts: the
+/// crash every member of the crash family ends in (`crash!`, `unwrap!` on null, a checked index).
+/// Never returns.
+///
+/// In a program with a `@crash_handler` the handler is called instead, with 134 as the exit
+/// status, the status a shell shows for an abort.
+///
+/// \safety `msg` must be valid for reads of `len` bytes (a null `msg` is an empty message).
+pub inline fn __builtin_crash_abort(msg: *const u8, len: usize) -> ! {
+    eval if defined!(__KAIRO_CRASH_HANDLER_SET) {
+        unsafe {
+            kairo_crash_handler(msg as unsafe *const u8, len, 134)
+        }
+    } else {
+        unsafe {
+            kairo_rt_crash(msg as unsafe *const u8, len)
+        }
     }
 }
 
 /// Writes `msg[0..len)` and a newline to stderr, then raises `signal` at its default action.
 /// Never returns.
 ///
+/// In a program with a `@signal_handler` the handler is called with the message and the signal
+/// number instead.
+///
 /// \safety `msg` must be valid for reads of `len` bytes.
 pub inline fn __builtin_signal(msg: *const u8, len: usize, signal: SIGNAL) -> ! {
-    unsafe {
-        kairo_rt_signal(msg as unsafe *const u8, len, signal as i32)
+    eval if defined!(__KAIRO_SIGNAL_HANDLER_SET) {
+        unsafe {
+            kairo_signal_handler(msg as unsafe *const u8, len, signal as i32)
+        }
+    } else {
+        unsafe {
+            kairo_rt_signal(msg as unsafe *const u8, len, signal as i32)
+        }
     }
 }
 

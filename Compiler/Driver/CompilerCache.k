@@ -419,6 +419,12 @@ extend CompilerInstance {
             key += "\nglobal-allocator-set"
         }
 
+        // Likewise the handler macros: the library calls the program's
+        // handlers, or the defaults.
+        if self.invocation()->pp.handlers_set != 0 {
+            key += f"\nhandlers-set={self.invocation()->pp.handlers_set as u32}"
+        }
+
         // The runtime's heap object is built two ways (_start_runtime).
         if self._rt_heap_keeps_libc() {
             key += "\nheaplib=libc"

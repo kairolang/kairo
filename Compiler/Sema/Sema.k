@@ -75,9 +75,11 @@ import Sema::Check::EvalUsage::EvalUsageChecking
 import Sema::Check::FeatureGate::FeatureGateCheck
 import Sema::Check::FfiRefReturn::FfiRefReturnCheck
 import Sema::Check::FieldOrderLint::FieldOrderLint
+import Sema::Check::FinalExtension::FinalExtensionCheck
 import Sema::Check::FlagGates::FlagGates
 import Sema::Check::ForCopyLint::ForCopyLint
 import Sema::Check::GeneratorEscape::GeneratorEscapeCheck
+import Sema::Check::Handler::HandlerCheck
 import Sema::Check::Init::InitCheck
 import Sema::Check::InterfaceComposition::InterfaceComposition
 import Sema::Check::Move::MoveCheck::MoveCheck
@@ -803,6 +805,11 @@ pub class Sema {
         // as written statements.
         self._pass<ScopedArenaMethods>("ScopedArenaMethods")
 
+        // An extend a visible `final extend` closes (SC393E). Reads T's
+        // targets alone; builds the extension index only in a file that
+        // has an extend, which runs serially (MemberLookup::_index_dc).
+        self._pass<FinalExtensionCheck>("FinalExtension")
+
         // Every attribute means something where it is written, or is an
         // error (unknown, misplaced, a bad argument, not yet supported).
         // Before X: an error here is reported beside, not after, the
@@ -1027,6 +1034,13 @@ pub class Sema {
         // sets (EffectPropagation, at the barrier) and X's callee bindings.
         // Before FeatureGate, which stays last.
         self._pass<PanicEffectChecking>("PanicEffect")
+
+        // What a program handler (`@oom_handler`, `@crash_handler`,
+        // `@signal_handler`) reaches: no recursion, no allocation; and, on
+        // a target with no operating system, the handlers the program needs
+        // for what its entry point reaches. REQUIRES X's callee bindings in
+        // this TU and in every TU it imports, which the barrier gives.
+        self._pass<HandlerCheck>("HandlerCheck")
 
         // A list literal over a value-parameter extent, counted at each live
         // instance (SC079E). REQUIRES ArrayIndexCheck's records of every TU

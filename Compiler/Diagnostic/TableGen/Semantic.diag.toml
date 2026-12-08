@@ -8248,3 +8248,209 @@ group = "lint"
     to keep a name, put `@no_warn(SC388W)` on its declaration or on an enclosing one, or pass
     `-A SC388` to turn the warning off for the build.
     """
+
+[SC389]
+brief = "function cannot be a program handler"
+group = "handlers"
+
+    [SC389.E]
+    explain = """
+    # function cannot be a program handler
+
+    `@oom_handler`, `@crash_handler` and `@signal_handler` each bind one free function as the
+    program's handler of that kind. the runtime calls it as a C function with a fixed signature, on
+    a program that is already failing, so the function must be exactly:
+
+    - `@oom_handler fn name(size: usize, align: usize) -> !`, or `-> bool`, where `true` asks for
+      the allocation to be tried again and `false` goes on to the default out-of-memory crash;
+    - `@crash_handler fn name(msg: *const u8, len: usize, code: i32) -> !`: the message bytes and
+      the exit status;
+    - `@signal_handler fn name(msg: *const u8, len: usize, signal: i32) -> !`: the message bytes
+      and the signal number.
+
+    it is not generic, `eval` or `async`, it cannot panic (a handler has no caller to hand a panic
+    to), it is not `@unwind`, and it carries no `@export` (the handler is its C name).
+
+    a handler stands at file scope. the build reads every file of the program for the three
+    attributes before it compiles any of them, because the library is compiled to call a handler
+    only in a program that has one; an attribute inside an `eval if` is not read, since whether
+    its branch is taken is not known yet. a handler that depends on a condition is told to the
+    build by hand, with `-D__KAIRO_OOM_HANDLER_SET`, `-D__KAIRO_CRASH_HANDLER_SET` or
+    `-D__KAIRO_SIGNAL_HANDLER_SET` under the same condition.
+
+    ```kairo
+    @oom_handler
+    fn on_oom(size: usize) -> ! { ... }     // error: takes (size: usize, align: usize)
+    ```
+
+    ## how to fix
+
+    give the function the signature the message shows; the fix-it writes it.
+    """
+
+    [SC389.N]
+    explain = "Points at the handler attribute."
+
+[SC390]
+brief = "program handler set more than once"
+group = "handlers"
+
+    [SC390.E]
+    explain = """
+    # program handler set more than once
+
+    a program has at most one `@oom_handler`, one `@crash_handler` and one `@signal_handler`: each
+    is one C symbol the runtime calls, and this file has a second function of the same kind.
+
+    two handlers of one kind in two files of a program both define that symbol
+    (`kairo_oom_handler`, `kairo_crash_handler`, `kairo_signal_handler`), and the link reports it
+    as a duplicate symbol.
+
+    ## how to fix
+
+    keep one function of each kind, and call the others from it.
+    """
+
+    [SC390.N]
+    explain = "Points at the first handler of the kind."
+
+[SC391]
+brief = "program handler does something a handler may not"
+group = "handlers"
+
+    [SC391.E]
+    explain = """
+    # program handler does something a handler may not
+
+    an `@oom_handler`, `@crash_handler` or `@signal_handler` function runs when the program is out
+    of memory or has just proved itself wrong, so it, and every function it calls, must not:
+
+    - call itself, directly or through another function: a handler that fails again would run
+      without end;
+    - allocate: `@create`, a container that grows, building a string, an f-string, or any call
+      that reaches an allocator. the heap is what failed, or may be what is broken.
+
+    the compiler follows every call whose callee it can see (a Kairo function with a body) and
+    reports the first place on the way that breaks a rule.
+
+    ```kairo
+    @crash_handler
+    fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
+        var line = f"crashed with {code}"    // error: an f-string allocates
+        ...
+    }
+    ```
+
+    ## how to fix
+
+    write to a fixed buffer or straight to the output, and end by halting or exiting. free memory
+    in an out-of-memory handler if you can, but allocate none.
+    """
+
+    [SC391.N]
+    explain = "Points at the call or expression the handler reaches."
+
+    [SC391.W]
+    explain = """
+    # program handler calls a function the compiler cannot see through
+
+    the handler, or a function it calls, calls something whose body the compiler cannot read: a C
+    or C++ function, a function value, or an interface requirement. the rules of a handler (no
+    recursion, no allocation) are then yours to keep for that call.
+
+    ## how to fix
+
+    check that the callee neither allocates nor comes back to the handler. then silence the
+    warning for the handler with `@no_warn(SC391W)` on it, or for the build with `-A SC391`.
+    """
+
+[SC392]
+brief = "program has no handler for a failure it can reach"
+group = "handlers"
+
+    [SC392.E]
+    explain = """
+    # program has no handler for a failure it can reach
+
+    the target has no operating system and no runtime that ends a failing program, so the program
+    supplies the function that does. a program that can crash (`crash!`, `unwrap!`, `assert`, a
+    checked container index) needs a `@crash_handler`; one that can reach an allocation that does
+    not report failure (`@create`, a container that grows) needs an `@oom_handler`; one that ends
+    itself by a signal needs a `@signal_handler`. a program that reaches none of these needs no
+    handler. an `@oom_handler` that returns `bool` may answer `false`, and the default
+    out-of-memory path then crashes: a program with one needs a `@crash_handler` wherever it
+    allocates.
+
+    ```kairo
+    fn main() -> i32 {
+        var v: [i32]
+        v.push(1)            // can run out of memory, and nothing handles it
+        return 0
+    }
+    ```
+
+    ## how to fix
+
+    define the handler the message names; the fix-it inserts a stub to fill in:
+
+    ```kairo
+    @oom_handler
+    fn on_oom(size: usize, align: usize) -> ! {
+        while true { }
+    }
+    ```
+
+    or use only the forms that report failure (`@try_create`, `AllocError`).
+    """
+
+    [SC392.N]
+    explain = "Points at what the program reaches that needs the handler."
+
+    [SC392.W]
+    explain = """
+    # no handler defined: the target's default is used
+
+    the target has no operating system, and its runtime supplies the default for a failure this
+    program can reach: the message goes to the target's console and the machine halts. the program
+    defines no handler of its own for it.
+
+    ## how to fix
+
+    define the handler the message names if the default is not what the program should do.
+    otherwise silence the warning with `@no_warn(SC392W)` on the entry function, or `-A SC392`
+    for the build.
+    """
+
+[SC393]
+brief = "extend of a type a final extend closes"
+group = "extend"
+
+    [SC393.E]
+    explain = """
+    # extend of a type a final extend closes
+
+    a `final extend` closes the type it extends: no other `extend` block of that type may be
+    written in a file that sees the final one. that covers a plain extend and an `extend X impl I`,
+    in any file or module, before or after the final block. which files see an extend block is the
+    rule in [Which files see an extension](/docs/language/extends/#which-files-see-an-extension):
+    the block's own file, the files that import it, and every file that sees the type when the
+    final block sits beside the type.
+
+    a generic `final extend <T> Box<T>` closes every instance its pattern matches. a
+    `final extend Box<i32>` closes `Box<i32>` alone: an `extend Box<i64>` or an
+    `extend <T> Box<T>` is still allowed.
+
+    ```kairo
+    struct Point { var x: i32 = 0 }
+    final extend Point { pub fn len(const self) -> i32 { return self.x } }
+
+    extend Point { pub fn twice(const self) -> i32 { return self.x * 2 } }   // error
+    ```
+
+    ## how to fix
+
+    move the members into the final block, or remove `final` from it.
+    """
+
+    [SC393.N]
+    explain = "Points at the `final extend` that closes the type."

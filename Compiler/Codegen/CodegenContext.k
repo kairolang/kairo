@@ -27,6 +27,7 @@ ffi "c++" import "Native/Types.hh"
 import AST::Context::ASTContext::ASTContext
 import AST::Context::InstantiationRegistry::InstantiationRegistry
 import AST::Context::TranslationUnit::TranslationUnit
+import AST::LangItems::HandlerKind
 import Codegen::Sink::EmitSink::EmitSink
 import Config::Target::ObjectFormat
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
@@ -64,6 +65,14 @@ pub class EmitOptions {
     /// --freestanding: no runtime is linked, so a compiler-inserted check
     /// (an index, a null) traps instead of calling the runtime's crash.
     pub var freestanding: bool = false
+    /// The program has a `@crash_handler` (PreprocessorOptions::
+    /// handlers_set): a compiler-inserted crash (a failed `assert`, an
+    /// index, a division by zero, the C++ allocation operators' out of
+    /// memory) calls it in place of the runtime's entries.
+    pub var crash_handler: bool = false
+    /// The program has an `@oom_handler`: the C++ allocation operators ask
+    /// it before they give up, and allocate again when it says to.
+    pub var oom_handler: bool = false
     /// The triple the C++ is compiled for; "" before the driver resolved it.
     pub var target_triple: string = ""
     /// The objects are linked into an executable here (no --shared, no -c):
@@ -153,6 +162,8 @@ pub class CodegenContext {
             self.opts.check_assume  = ctx->ci->codegen.opt_level == 0
             self.opts.nonnull_ptrs  = ctx->ci->codegen.nonnull_ptrs()
             self.opts.freestanding  = ctx->ci->lang.freestanding
+            self.opts.crash_handler = (ctx->ci->pp.handlers_set & ((1 as u8) << (HandlerKind::Crash as u8))) != 0
+            self.opts.oom_handler = (ctx->ci->pp.handlers_set & ((1 as u8) << (HandlerKind::Oom as u8))) != 0
             var tt = ctx->ci->target.effective_triple.copy()
             self.opts.x32 = tt.starts_with("x86_64") && tt.ends_with("x32")
             self.opts.agree_no_adl = ctx->ci->codegen.test_sema_agreement_no_adl

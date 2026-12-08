@@ -37,6 +37,7 @@ import API::LinkJob::LinkJob
 import API::Text::LinkText
 import API::Toolchain::Toolchain
 import AST::LangItems::{
+    HandlerKind,
     LangAttrs,
     LowerTargets,
 }
@@ -550,27 +551,50 @@ extend CompilerInstance {
     /// On with --global-allocator-set or a -D naming the macro (same
     /// meaning), or when a linked object's ABI note says its file set it,
     /// else when a file the inputs reach writes `@set_global_allocator(` at
-    /// file scope (_sets_global_allocator).
+    /// file scope (_program_attrs).
+    ///
+    /// The handler macros (LowerTargets::handler_set_macro) are settled by
+    /// the same walk and for the same reason: the builtin library calls the
+    /// program's `@oom_handler`, `@crash_handler` or `@signal_handler` only
+    /// in a build that defines the kind's macro, and every TU must agree. On
+    /// with a -D naming the macro, else when a file the inputs reach writes
+    /// the attribute at file scope. One inside an `eval if` is not counted:
+    /// whether its branch is taken is not known here, and the macro defined
+    /// for a handler no file then defines is an undefined symbol at the
+    /// link. AttributeCheck reports a handler this walk did not count
+    /// (PreprocessorOptions::handlers_scanned), so the two cannot disagree
+    /// silently.
     ///
     /// The scan reads the import graph the preprocessor would walk, which is
     /// the whole program under --emit-scope=graph; under inputs (kcc -c) it
-    /// is only this run's share, and a file set apart needs the flag. The
-    /// ABI note check at the link catches a build that forgot it.
+    /// is only this run's share, and a file set apart needs the flag (a -D
+    /// for a handler). The ABI note check at the link catches a build that
+    /// forgot the allocator's.
     priv fn _settle_global_allocator(self) {
-        var *pp  = &self.invocation()->pp
-        var mac  = LowerTargets::global_alloc_set_macro()
-        var hand = false
+        var *pp = &self.invocation()->pp
+        // Bit 0 the allocator's macro, bit 1 + k handler k's.
+        var macs: [string]
+        macs.push(LowerTargets::global_alloc_set_macro())
+        for var k: u8 = 0; k < (HandlerKind::COUNT as u8); ++k {
+            macs.push(LowerTargets::handler_set_macro(k as HandlerKind))
+        }
+
+        var all:  u8 = ((1 as u8) << (macs.size() as u8)) - 1
+        var hand: u8 = 0
         for *d in pp->defines {
-            if *d == mac || LinkText::starts_with(d->copy(), mac.copy() + "=") {
-                hand = true
+            for var i: usize = 0; i < macs.size(); ++i {
+                if *d == macs[i] || LinkText::starts_with(d->copy(), macs[i].copy() + "=") {
+                    hand |= (1 as u8) << (i as u8)
+                }
             }
         }
 
-        if hand {
-            pp->global_allocator_set = true
+        var found = hand
+        if pp->global_allocator_set {
+            found |= 1
         }
 
-        if !pp->global_allocator_set && self._pp != &null {
+        if found != all && self._pp != &null {
             var nk: usize = 0
             for *k in self._inputs {
                 if k->cls == InputClass::LinkInput
@@ -595,7 +619,7 @@ extend CompilerInstance {
 
             var checked = llvm::DenseSet<u64>()
             for *k in self._inputs {
-                if pp->global_allocator_set {
+                if found == all {
                     break
                 }
 
@@ -604,7 +628,7 @@ extend CompilerInstance {
                 // with the define as much as a graph build does.
                 if k->cls == InputClass::LinkInput {
                     if LinkABI::sets_global_allocator(k->path) {
-                        pp->global_allocator_set = true
+                        found |= 1
                     }
 
                     continue
@@ -624,8 +648,8 @@ extend CompilerInstance {
                     continue
                 }
 
-                if self._sets_global_allocator(f) {
-                    pp->global_allocator_set = true
+                found |= self._program_attrs(f)
+                if found == all {
                     break
                 }
 
@@ -638,35 +662,46 @@ extend CompilerInstance {
                     }
 
                     checked.insert(g as u64)
-                    if self._sets_global_allocator(g) {
-                        pp->global_allocator_set = true
+                    found |= self._program_attrs(g)
+                    if found == all {
                         break
                     }
                 }
             }
         }
 
+        pp->global_allocator_set = (found & 1) != 0
+        pp->handlers_set         = found >> 1
+        pp->handlers_scanned     = self._pp != &null
         // A -D the user wrote is registered already, by the constructor.
-        if pp->global_allocator_set && !hand && self._pp != &null {
-            self._pp->define_late(mac)
+        for var i: usize = 0; i < macs.size(); ++i {
+            var bit = (1 as u8) << (i as u8)
+            if (found & bit) != 0 && (hand & bit) == 0 && self._pp != &null {
+                self._pp->define_late(macs[i])
+            }
         }
     }
 
-    /// true when the file `fid` writes `@set_global_allocator(` at file
-    /// scope, the one place ASTParse takes it: outside every brace, so a
-    /// comment, a string literal or a function body naming it does not
-    /// count. The bytes on disk are searched first, and only a file that
-    /// holds the name is lexed. A file with no bytes on disk (a virtual
-    /// buffer) is false.
-    priv fn _sets_global_allocator(self, fid: u32) -> bool {
-        var name = LangAttrs::set_global_allocator()
-        if !LinkFS::contains_bytes(self._sm->get_filename(fid), name) {
-            return false
+    /// What the file `fid` says of the whole program, as _settle_global_
+    /// allocator's bits: bit 0 when it writes `@set_global_allocator(` at
+    /// file scope, the one place ASTParse takes it (outside every brace);
+    /// bit 1 + k when it writes handler k's attribute there, where a
+    /// handler that is always part of the program stands. A comment or a
+    /// string literal naming one does not count. The bytes on disk are
+    /// searched first, and only a file that holds a name is lexed. A file
+    /// with no bytes on disk (a virtual buffer) says nothing.
+    priv fn _program_attrs(self, fid: u32) -> u8 {
+        var name   = LangAttrs::set_global_allocator()
+        var file   = self._sm->get_filename(fid)
+        var alloc  = LinkFS::contains_bytes(file, name)
+        var hooked = LinkFS::contains_bytes(file, LangAttrs::handler_suffix())
+        if !alloc && !hooked {
+            return 0
         }
 
         var stream = self._tcm->open_scan_stream(fid)
         if stream.lexer == &null {
-            return false
+            return 0
         }
 
         finally {
@@ -675,9 +710,11 @@ extend CompilerInstance {
 
         // The two tokens before this one, oldest first, comments and line
         // breaks skipped: a spelling the parser may still refuse counts,
-        // since a false positive costs only the define and a false negative
-        // is SC140E. The name is read from the source text, since the scan's
+        // since a false positive costs only the define (the file then fails
+        // to compile, for a handler) and a false negative is SC140E or
+        // SC389E. The name is read from the source text, since the scan's
         // own immediate table is not the one TokenText resolves through.
+        var out:       u8    = 0
         var prev2            = TokenKind::TkEof
         var prev1            = TokenKind::TkEof
         var prev1_tok: Token
@@ -689,12 +726,16 @@ extend CompilerInstance {
                 continue
             }
 
-            if k == TokenKind::OpLParen
-                && depth <= 0
-                && prev2 == TokenKind::OpAt
-                && prev1 == TokenKind::LitIdentifier
-                && self._sm->get_text(prev1_tok.range) == name {
-                return true
+            if prev2 == TokenKind::OpAt && prev1 == TokenKind::LitIdentifier {
+                var word = self._sm->get_text(prev1_tok.range)
+                if alloc && k == TokenKind::OpLParen && depth <= 0 && word == name {
+                    out |= 1
+                }
+
+                var hk = LangAttrs::handler_kind(word)
+                if hooked && depth <= 0 && hk != HandlerKind::COUNT {
+                    out |= (2 as u8) << (hk as u8)
+                }
             }
 
             if k == TokenKind::OpLBrace {
@@ -708,7 +749,7 @@ extend CompilerInstance {
             prev1_tok = tok
         }
 
-        return false
+        return out
     }
 
     /// A program has one global allocator: a second file of the link that

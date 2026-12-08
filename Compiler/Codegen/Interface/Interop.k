@@ -23,6 +23,7 @@ import AST::DeclFacts
 import AST::LangItems::{
     ABORT_EXIT_CODE,
     GlobalAllocFn,
+    HandlerKind,
     LowerTargets,
     cxx_std_name,
 }
@@ -194,7 +195,8 @@ extend InterfaceEmitter {
     /// noexcept, so the new-expression has no null test) and never throw:
     /// they crash with Kairo's out-of-memory message and exit code 134, as
     /// the default OOM hook does (`__kairo_cxx_got`); `new (std::nothrow)
-    /// X` returns null. The placement form is
+    /// X` returns null. A program's `@oom_handler` is asked first, and the
+    /// allocation tried again for as long as it says so. The placement form is
     /// declared too: a class-scope `operator new` hides the global ones, and
     /// `new (p) X(...)` (`__kairo_construct_at`, C++ users) must still work.
     ///
@@ -215,14 +217,7 @@ extend InterfaceEmitter {
         var z  = LowerTargets::cxx_size_t()
         var av = "::" + cxx_std_name() + "::" + LowerTargets::cxx_align_val_t()
         var nt = "const ::" + cxx_std_name() + "::" + LowerTargets::cxx_nothrow_t() + "&"
-        var x   = LowerTargets::attr_exclude_from_instantiation() + "static "
-        var got = "::" + LowerTargets::cxx_alloc_got()
-        // The allocator: always the program's global one. A class cannot
-        // declare its own (SC149E), so there is nothing to route to.
-        var alloc_fn = "::" + LowerTargets::global_alloc_symbol(
-            GlobalAllocFn::Alloc,
-        )
-
+        var x = LowerTargets::attr_exclude_from_instantiation() + "static "
         var free_fn = "::" + LowerTargets::global_alloc_symbol(
             GlobalAllocFn::Free,
         )
@@ -234,19 +229,31 @@ extend InterfaceEmitter {
             var fnm = if (k == 0) => ("operator new") else => "operator new[]"
             var al  = if (k == 0) => (one.copy()) else => arr.copy()
             forms.push_back(
-                x.copy() + "void* " + fnm + "(" + z + " n) { return " + got + "(" + alloc_fn + "(n ? n : 1, " + al + "), false); }",
+                x.copy() + "void* " + fnm + "(" + z + " n) { return " + self._cxx_alloc_call(
+                    al,
+                    "false",
+                ) + "; }",
             )
 
             forms.push_back(
-                x.copy() + "void* " + fnm + "(" + z + " n, " + av + " a) { return " + got + "(" + alloc_fn + "(n ? n : 1, static_cast<" + z + ">(a)), false); }",
+                x.copy() + "void* " + fnm + "(" + z + " n, " + av + " a) { return " + self._cxx_alloc_call(
+                    "static_cast<" + z + ">(a)",
+                    "false",
+                ) + "; }",
             )
 
             forms.push_back(
-                x.copy() + "void* " + fnm + "(" + z + " n, " + nt + ") noexcept { return " + got + "(" + alloc_fn + "(n ? n : 1, " + al + "), true); }",
+                x.copy() + "void* " + fnm + "(" + z + " n, " + nt + ") noexcept { return " + self._cxx_alloc_call(
+                    al,
+                    "true",
+                ) + "; }",
             )
 
             forms.push_back(
-                x.copy() + "void* " + fnm + "(" + z + " n, " + av + " a, " + nt + ") noexcept { return " + got + "(" + alloc_fn + "(n ? n : 1, static_cast<" + z + ">(a)), true); }",
+                x.copy() + "void* " + fnm + "(" + z + " n, " + av + " a, " + nt + ") noexcept { return " + self._cxx_alloc_call(
+                    "static_cast<" + z + ">(a)",
+                    "true",
+                ) + "; }",
             )
 
             forms.push_back(
@@ -269,6 +276,25 @@ extend InterfaceEmitter {
         for var i: usize = 0; i < forms.size(); ++i {
             self._cg->out()->spell(at, forms[i])
         }
+    }
+
+    /// What an `operator new` returns: `n` bytes (one for none) at `al` from
+    /// the program's global allocator, through the null test (_cxx_alloc_
+    /// helpers). A class cannot declare an allocator of its own (SC149E), so
+    /// there is nothing else to route to. In a program with an
+    /// `@oom_handler` the test is also given the size and the alignment: it
+    /// allocates again when the handler says to.
+    priv fn _cxx_alloc_call(self, const al: string, const nothrow: string) -> string {
+        var size = "n ? n : 1"
+        var s = "::" + LowerTargets::cxx_alloc_got() + "(::" + LowerTargets::global_alloc_symbol(
+            GlobalAllocFn::Alloc,
+        ) + "(" + size + ", " + al + "), "
+
+        if self._cg->opts.oom_handler {
+            s += size + ", " + al + ", "
+        }
+
+        return s + nothrow + ")"
     }
 
     /// Record `d` gets _cxx_alloc_ops in this text. Every record in C++-facing
@@ -336,19 +362,43 @@ extend InterfaceEmitter {
         )
 
         self._cg->out()->brk()
-        self._cg->out()->spell(
-            at,
-            "extern \"C\" __attribute__((noreturn)) void " + LowerTargets::rt_crash_exit() + "(const unsigned char* msg, " + z + " len, int code) noexcept;",
-        )
+        var user = self._cg->opts.crash_handler
+        var exit = LowerTargets::crash_exit(user)
+        if user {
+            self._cg->out()->spell(at, LowerTargets::crash_handler_decl(z))
+        } else {
+            self._cg->out()->spell(
+                at,
+                "extern \"C\" __attribute__((noreturn)) void " + exit + "(const unsigned char* msg, " + z + " len, int code) noexcept;",
+            )
+        }
 
         self._cg->out()->brk()
         // The default OOM hook's message and status (alloc_raw.k default_oom).
         // The message has no byte a C string literal must escape.
         var oom = LowerTargets::oom_message()
-        self._cg->out()->spell(
-            at,
-            "inline void* " + LowerTargets::cxx_alloc_got() + "(unsigned char* p, bool nothrow) noexcept { " + "if (" + LowerTargets::clang_expect() + "(p == nullptr, 0) && !nothrow) ::" + LowerTargets::rt_crash_exit() + "(reinterpret_cast<const unsigned char*>(\"" + oom + "\"), " + f"{oom.size()}" + ", " + f"{ABORT_EXIT_CODE}" + "); " + "return p; }",
-        )
+        var die = "::" + exit + "(reinterpret_cast<const unsigned char*>(\"" + oom + "\"), " + f"{oom.size()}" + ", " + f"{ABORT_EXIT_CODE}" + "); "
+        var failed = LowerTargets::clang_expect() + "(p == nullptr, 0) && !nothrow"
+        if self._cg->opts.oom_handler {
+            // The program's handler first, as an allocation in Kairo code
+            // has it (alloc_raw.k oom_retry): true is another try, with the
+            // size and alignment _cxx_alloc_call passes for it.
+            self._cg->out()->spell(at, LowerTargets::oom_handler_decl(z))
+            self._cg->out()->brk()
+            self._cg->out()->spell(
+                at,
+                "inline void* " + LowerTargets::cxx_alloc_got() + "(unsigned char* p, " + z + " n, " + z + " a, bool nothrow) noexcept { " + "while (" + failed + ") { if (!::" + LowerTargets::handler_symbol(
+                    HandlerKind::Oom,
+                ) + "(n, a)) " + die + "p = ::" + LowerTargets::global_alloc_symbol(
+                    GlobalAllocFn::Alloc,
+                ) + "(n, a); } return p; }",
+            )
+        } else {
+            self._cg->out()->spell(
+                at,
+                "inline void* " + LowerTargets::cxx_alloc_got() + "(unsigned char* p, bool nothrow) noexcept { " + "if (" + failed + ") " + die + "return p; }",
+            )
+        }
 
         self._cg->out()->brk()
         if header {
@@ -381,11 +431,19 @@ extend InterfaceEmitter {
         }
 
         // crash.h declares the same function; this matches it, noexcept
-        // included, so either may come first.
-        self._cg->out()->spell(
-            at,
-            "extern \"C\" __attribute__((noreturn)) void " + LowerTargets::rt_crash() + "(const unsigned char* msg, " + z + " len) noexcept;",
-        )
+        // included, so either may come first. In a program with a
+        // `@crash_handler` the failure goes to it instead.
+        var user = self._cg->opts.crash_handler
+        var die  = "::" + LowerTargets::rt_crash() + "(b, at);"
+        if user {
+            die = "::" + LowerTargets::crash_exit(true) + "(b, at, " + f"{ABORT_EXIT_CODE}" + ");"
+            self._cg->out()->spell(at, LowerTargets::crash_handler_decl(z))
+        } else {
+            self._cg->out()->spell(
+                at,
+                "extern \"C\" __attribute__((noreturn)) void " + LowerTargets::rt_crash() + "(const unsigned char* msg, " + z + " len) noexcept;",
+            )
+        }
 
         self._cg->out()->brk()
         var lead = "for (const char* p = \"index \"; *p; ++p) { b[at++] = static_cast<unsigned char>(*p); } "
@@ -394,9 +452,10 @@ extend InterfaceEmitter {
         // with no divide instruction links no runtime division helper.
         var di = "{ " + z + " pw[20]; int np = 0; " + z + " q = 1; pw[np++] = 1; while (q <= static_cast<" + z + ">(-1) / 10 && q * 10 <= i) { q *= 10; pw[np++] = q; } while (np > 0) { " + z + " w = pw[--np]; unsigned char c = 48; while (i >= w) { i -= w; ++c; } b[at++] = c; } } "
         var dn = "{ " + z + " pw[20]; int np = 0; " + z + " q = 1; pw[np++] = 1; while (q <= static_cast<" + z + ">(-1) / 10 && q * 10 <= n) { q *= 10; pw[np++] = q; } while (np > 0) { " + z + " w = pw[--np]; unsigned char c = 48; while (n >= w) { n -= w; ++c; } b[at++] = c; } } "
-        var fail_body = "unsigned char b[80]; " + z + " at = 0; " + lead + "if (neg) { b[at++] = 45; i = 0 - i; } " + di + mid + dn + "::" + LowerTargets::rt_crash() + "(b, at);"
-        // A freestanding image links no runtime: the check traps.
-        if self._cg->opts.freestanding {
+        var fail_body = "unsigned char b[80]; " + z + " at = 0; " + lead + "if (neg) { b[at++] = 45; i = 0 - i; } " + di + mid + dn + die
+        // A freestanding image links no runtime: with no handler of the
+        // program's to tell, the check traps.
+        if self._cg->opts.freestanding && !user {
             fail_body = "(void)i; (void)neg; (void)n; __builtin_trap();"
         }
 

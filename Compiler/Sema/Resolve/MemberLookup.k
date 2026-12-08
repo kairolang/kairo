@@ -174,6 +174,42 @@ pub fn extension_file_visible(sc:   *SemaContext?,
     return rc != &null && rc->fid == efid
 }
 
+/// The `extend` blocks of `dc` and of the modules nested in it whose target
+/// resolved, appended to `out` in source order. An unresolved target is an
+/// error T already reported, so no check reads such a block.
+pub fn resolved_extensions_in(dc: *DeclContext?, out: *[*Declarations::ExtensionDecl]) {
+    if dc == &null {
+        return
+    }
+
+    for var i: usize = 0; i < dc->dc_decls.size(); ++i {
+        var *d = *dc->dc_decls.get(i)
+        if d == &null {
+            continue
+        }
+
+        for_each_unwrapped_decl(
+            d,
+            fn (x: *Decl) { _resolved_extension_into(x, out) },
+        )
+    }
+}
+
+priv fn _resolved_extension_into(d: *Decl, out: *[*Declarations::ExtensionDecl]) {
+    if isa<Declarations::ExtensionDecl>(d) {
+        var *e = cast<Declarations::ExtensionDecl>(d)
+        if e->target != &null && unwrap!(e->target)->canonical != &null {
+            out->push(e)
+        }
+
+        return
+    }
+
+    if isa<Declarations::ModuleDecl>(d) {
+        resolved_extensions_in(NameLookup::context_of(d), out)
+    }
+}
+
 /// `a::b::Point<T>` -> `Point`: the name the written target of extension
 /// `e` ends with, read off its path node; "" for a target that is no path
 /// (`[T]`, `*T`, `T?`). Spelling only; for a note, never for lookup.
@@ -1004,6 +1040,22 @@ pub class MemberLookup {
             return
         }
 
+        var exts: [*Declarations::ExtensionDecl]
+        self.extensions_of_record(d, &exts)
+        for var i: usize = 0; i < exts.size(); ++i {
+            var *e     = exts[i]
+            var *cell? = self.in_scope(e, name, spelling)
+            if cell != &null && unwrap!(cell)->size() > 0 {
+                out->push(e)
+            }
+        }
+    }
+
+    /// Every `extend` block this TU sees on record `d`, appended to `out`:
+    /// `d`'s own, then the primary's when `d` is an instance of one. The
+    /// primary's list holds every block with a dependent target, so the
+    /// caller matches each target against `d`.
+    pub fn extensions_of_record(self, d: *Decl?, out: *[*Declarations::ExtensionDecl]) {
         for var k: usize = 0; k < 2; ++k {
             var *key? = if (k == 0) => (d) else => MemberLookup::_extended_pattern(d)
             if key == &null {
@@ -1016,11 +1068,7 @@ pub class MemberLookup {
             }
 
             for var i: usize = 0; i < exts->size(); ++i {
-                var *e     = (*exts)[i]
-                var *cell? = self.in_scope(e, name, spelling)
-                if cell != &null && unwrap!(cell)->size() > 0 {
-                    out->push(e)
-                }
+                out->push((*exts)[i])
             }
         }
     }

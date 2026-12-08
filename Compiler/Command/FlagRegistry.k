@@ -1050,14 +1050,6 @@ pub fn register_kairo_flags(cmd: *Command) {
         ),
     )
 
-    cmd->define<FlagKind::String>(
-        "panic-handler",
-        "",
-        "panic-handler",
-        "symbol name of a custom panic handler (for --no-stdlib targets)",
-        "",
-    )
-
     //  OPTIMISATION
 
     // ONE key for every -O spelling, so the last one given wins: -O2 -Os is
@@ -3707,12 +3699,11 @@ pub fn register_kairo_flags(cmd: *Command) {
     // target: --host is never read; the C++ ABI follows the triple.
     cmd->mark_unimplemented("host")
     cmd->mark_unimplemented("cxx-abi")
-    // borrow checker / AMT / cfg / panic handler: the subsystems do not exist.
+    // borrow checker / AMT / cfg: the subsystems do not exist.
     // --borrow-check and --amt-mode values are still validated.
     cmd->mark_unimplemented("borrow-check")
     cmd->mark_unimplemented("amt-mode")
     cmd->mark_unimplemented("amt-report-file")
-    cmd->mark_unimplemented("panic-handler")
     cmd->mark_unimplemented("cfg")
     cmd->mark_unimplemented("edition") // validated (2025|2026) but nothing reads it
     // language gates with no lowering or check point to hang them on.

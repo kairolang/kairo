@@ -42,6 +42,7 @@ import AST::Kind::ExprKind::to_string
 import AST::Kind::StmtKind::to_string
 import AST::Kind::TypeKind::to_string
 import AST::LangItems::{
+    HandlerKind,
     LowerTargets,
     to_string,
 }
@@ -650,12 +651,24 @@ extend EmitIR {
             args += self._spell.param_name(p, Speller::fid_of(n))
         }
 
+        // An out-of-memory handler is one C function, `bool (size, align)`,
+        // whichever of its two results the user's has: one that never
+        // returns is called and nothing follows. No `return` of any `-> !`
+        // callee: the forwarder is noreturn after a C declaration that says
+        // so, and clang warns on a return statement in one.
+        var ret = self._spell.declared_return(n)
+        if n->is_noreturn && AttrFacts::handler_of(n) == HandlerKind::Oom {
+            ret = "bool"
+        }
+
         var s = "namespace " + LowerTargets::export_ns() + " { extern \"C\" "
         s += LowerTargets::attr_export(xname, self._cg->opts.wasm)
-        s += self._spell.declared_return(n) + " " + xname + "("
+        s += ret + " " + xname + "("
         // No `noexcept`: a C declaration of the same function (an `ffi "c"`
         // one, a header's) has none, and the two must agree.
-        s += self._params_text(n, &null) + ") { return " + qual + "(" + args + "); } }"
+        s += self._params_text(n, &null) + ") { "
+        s += if (n->is_noreturn) => ("") else => "return "
+        s += qual + "(" + args + "); } }"
         self._cg->out()->spell(at, s)
         self._cg->out()->brk()
     }

@@ -24,9 +24,10 @@
 
 import alloc_raw::{
     alloc_raw,
+    alloc_raw_after_oom,
     free_raw,
-    oom,
     resize_raw,
+    resize_raw_after_oom,
 }
 import base::c_char::*
 import base::cmp::*
@@ -2118,7 +2119,7 @@ pub class string {
         var unsafe *b    = alloc_raw(total, W)
         @unlikely
         if b == &null {
-            oom(total, W)
+            b = alloc_raw_after_oom(total, W)
         }
 
         unsafe {
@@ -2244,7 +2245,7 @@ pub class string {
         var unsafe *b = alloc_raw(HDR + n + 1, W)
         @unlikely
         if b == &null {
-            string::block_fail_(n)
+            b = alloc_raw_after_oom(HDR + n + 1, W)
         }
 
         // ASCII text keeps its length and ASCII bit as they are. Any other
@@ -2292,12 +2293,6 @@ pub class string {
         }
 
         return string::make_(b, meta)
-    }
-
-    /// No memory for a block of capacity `cap`.
-    @cold_path @no_inline
-    priv static fn block_fail_(cap: usize) -> ! {
-        oom(HDR + cap + 1, W)
     }
 
     /// Frees the block. Heap only.
@@ -2366,7 +2361,12 @@ pub class string {
 
                 @unlikely
                 if nb == &null {
-                    oom(HDR + ncap + 1, W)
+                    nb = resize_raw_after_oom(
+                        self.raw_mut() - HDR,
+                        HDR + cap + 1,
+                        HDR + ncap + 1,
+                        W,
+                    )
                 }
 
                 *(nb as unsafe *usize) = ncap
