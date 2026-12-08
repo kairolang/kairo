@@ -61,7 +61,7 @@ eval if defined!(__wasi__) {
     pub import self::wasi
 }
 
-eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !defined!(_WIN32) && !defined!(__APPLE__) {
+eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !defined!(_WIN32) && !defined!(__APPLE__) && !defined!(__UEFI__) {
     /// x86 with no OS: the BIOS services and data, as `legacy::<area>::name`.
     pub import self::legacy
 }

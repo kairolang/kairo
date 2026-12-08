@@ -2681,6 +2681,14 @@ os/freebsd/aarch64.k	os.raw	cxx.macro-const,ffi.declarations
 os/freebsd/x86_64.k	os.raw	cxx.macro-const,ffi.declarations
 os/gen_selftest.k	os.raw	-
 os/import_order.k	os.raw	ffi.declarations
+os/legacy/boot_sector.k	os.raw	link.elf,target.freestanding
+os/legacy/e820_run.k	os.raw	target.freestanding
+os/legacy/flat_image.k	os.raw	link.elf,target.freestanding
+os/legacy/hello_run.k	os.raw	target.freestanding
+os/legacy/import_areas.k	os.raw	mod.import-forms,eval.if
+os/legacy/int13_run.k	os.raw	target.freestanding
+os/legacy/multiboot2.k	os.raw	link.elf,target.freestanding
+os/legacy/targets.k	os.raw	target.freestanding,drv.target
 os/linux/consts_oracle.k	os.raw	cxx.macro-const
 os/linux/layout.k	os.raw	cxx.headers
 os/linux/libc_run.k	os.raw	ffi.declarations

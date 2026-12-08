@@ -13,7 +13,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !defined!(_WIN32) && !defined!(__APPLE__) {
+eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !defined!(_WIN32) && !defined!(__APPLE__) && !defined!(__UEFI__) {
     ffi "c++" import "../include/legacy.hh" as c
 
     /// The packet EXT_READ, EXT_WRITE, EXT_VERIFY and EXT_SEEK take: 16 bytes.

@@ -615,7 +615,14 @@ def kairo_part(files):
         bound |= set(re.findall(r"\bc::(?!os::)([A-Za-z_]\w*)\s*\(", src))
         bound |= {"os::" + n for n in re.findall(r"\bc::os::([A-Za-z_]\w*)\s*\(", src)}
         r = sh([Env.kairo, "--type-check-only", "--print-ast=tree", f])
+        own = False
         for ln in r.stdout.splitlines():
+            # the dump has one section per file, the imports' (fid 1..) after this file's (fid 0)
+            if ln.startswith("=============="):
+                own = "for fid 0 =" in ln
+                continue
+            if not own:
+                continue
             m = re.search(r"FunctionDecl pub\s+(\w+)\((.*)\)(?: -> (.+))?$", ln)
             if m:
                 ents.add("fn %s(%s) -> %s" % (m.group(1), strip_names(m.group(2)), (m.group(3) or "void").strip()))
