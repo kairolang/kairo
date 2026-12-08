@@ -57,6 +57,13 @@ ERRORS = [
     ("sys/scan.k", "//@ cpu else:    base\n", "", "'find_byte' has no 'cpu else' line"),
     ("sys/scan.k", "//@ cpu x86_64:  v4 | v3 | v1", "//@ cpu x86_64:  v4 | v3", "no variant at x86_64's lowest level 'v1'"),
     ("sys/scan.k", "//@ cpu x86_64:  v4 | v3 | v1", "//@ cpu x86_64:  v4 | v9", "'v9' is not a level of x86_64"),
+    ("sys/scan.k", "//@ cpu x86_64:  v4 | v3 | v1", "//@ cpu x86_64:  v4 | v3 | v1\n//@ cpu x86_64:  v1", "two 'cpu x86_64' lines"),
+    ("sys/scan.k", "//@ cpu x86_64:  v4 | v3 | v1", "//@ cpu x86_64   v4 | v3 | v1", "expected 'cpu <architecture>: <level>"),
+    ("sys/scan.k", "//@ cpu x86_64:  v4 | v3 | v1", "//@ cpu sparc:   v4 | v3 | v1", "expected 'cpu <architecture>: <level>"),
+    ("sys/scan.k", "//@ cpu x86_64:  v4 | v3 | v1", "//@ cpu x86_64:  v4 [cheap] | v3 | v1", "'v4 [cheap]' is not a level of x86_64"),
+    ("sys/scan.k", "//@ below 16: find_byte_scalar", "//@ below sixteen: find_byte_scalar", "expected 'below <length>: <function>'"),
+    ("sys/scan.k", "pub fn find_byte(hay: [const u8;], needle: u8) -> usize?", "pub fn find_byte(hay: u64, needle: u8) -> usize?",
+     "'below' needs a slice parameter to measure"),
     # CPU-level boundaries
     ("sys/scan.k", "pub fn find_byte(hay: [const u8;], needle: u8) -> usize?", "pub fn find_byte(hay: u8x32, needle: u8) -> usize?",
      "'find_byte' is dispatched by CPU level and has 'u8x32' in its signature"),
@@ -92,7 +99,7 @@ def expect(cond, what):
 
 
 def gen(root):
-    g = Gen(root / "sys", root / "os", cpu=True)
+    g = Gen(root / "sys", root / "os")
     return g, g.tree()
 
 
@@ -151,11 +158,20 @@ def run(fixtures: Path):
         ("buf_cap = (r as usize) + 1", env, "@sized(needed) grows to the size asked for"),
         ("if r == &null { return null }", env, "@opt: no value is null"),
         ('crash!(f"env::get: GetEnvironmentVariableW failed ({code})")', env, "on any => crash writes the message"),
-        ("} else if defined!(__AVX2__) {\n            return find_byte_v3(hay, needle)", text(tree, "scan.k"), "cpu: the best variant of the baseline"),
+        ("} else if cpu::BASELINE_LEVEL >= 2 {\n            return find_byte_v3(hay, needle)", text(tree, "scan.k"), "cpu: the best variant of the baseline"),
+        ("eval if defined!(__x86_64__) && cpu::BASELINE_LEVEL >= 2 {\n    /// The index", text(tree, "scan_v3.k"),
+         "a per-level file exists only at or above its level"),
         ("\n@init_priority(300)\nstatic page_size_once: usize = page_size_init()", text(tree, "info.k"),
          "a once value is its own module's global, set at priority 300"),
     ]:
         expect(want in where, f"emitter: {what}: no '{want}'")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "fx"
+        shutil.copytree(fixtures, root, ignore=shutil.ignore_patterns("golden"))
+        f = root / "sys" / "scan_v3.k"
+        f.write_text(f.read_text().replace("/// The index", '@target("x86-64-v3")\n\n/// The index', 1))
+        expect("eval if defined!(__x86_64__) {" in text(gen(root)[1], "scan_v3.k"),
+               "a per-level file with a file-scope @target line needs the architecture only")
     expect("once.k" not in tree, "no central init table: a module's once values run only where it is imported")
     plain = text(Gen(fixtures / "sys", fixtures / "os", init_priority=False).tree(), "info.k")
     expect("@init_priority" not in plain and "static page_size_once: usize = page_size_init()" in plain,

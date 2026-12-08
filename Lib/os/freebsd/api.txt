@@ -1645,6 +1645,7 @@ fn cpu_set(i32, unsafe *CpuSet) -> void
 fn cpu_zero(unsafe *CpuSet) -> void
 fn cpuset_getaffinity(i32, i32, i64, usize, unsafe *CpuSet) -> i32
 fn dup3(i32, i32, i32) -> i32
+fn elf_aux_info(i32, unsafe *void, i32) -> i32
 fn fdatasync(i32) -> i32
 fn getrandom(unsafe *void, usize, u32) -> isize
 fn kevent(i32, unsafe *const Kevent, i32, unsafe *Kevent, i32, unsafe *const Timespec) -> i32

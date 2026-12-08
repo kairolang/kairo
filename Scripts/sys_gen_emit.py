@@ -11,9 +11,9 @@ TOKEN_RE = re.compile(r'"(?:[^"\\]|\\.)*"|(?<![\w.])([A-Za-z_]\w*)')
 LITERAL_RE = re.compile(r"null|true|false|-?\d\w*|\"(?:[^\"\\]|\\.)*\"")
 OWN_FAMILIES = {"linux": ["linux", "posix"], "darwin": ["darwin", "posix"], "freebsd": ["freebsd", "posix"],
                 "netbsd": ["netbsd", "posix"], "windows": ["windows", "windows_crt"]}
-# the compile-time predicate of each CPU level above an architecture's lowest
-LEVEL_GUARDS = {"v2": "__SSE4_2__", "v3": "__AVX2__", "v4": "__AVX512F__", "sve": "__ARM_FEATURE_SVE",
-                "sve2": "__ARM_FEATURE_SVE2", "v": "__riscv_v", "simd128": "__wasm_simd128__"}
+# A level's compile-time test reads sys::cpu's BASELINE_LEVEL (the index of the build's level in LEVELS), which
+# derives it from the target's feature macros: the features a level needs are stated there and nowhere else.
+BASELINE_LEVEL = "cpu::BASELINE_LEVEL"
 WORDS = {"as", "null", "true", "false", "self", "unsafe", "c", "bool", *INTS}
 CONTROL = {"if", "while", "for", "match", "return", "loop", "fn", "defined"}
 VECTOR_RE = re.compile(r"\b(?:__builtin_)?[iuf](8|16|32|64)x(\d+)\b")
@@ -91,8 +91,8 @@ class Gen:
     """One run over a sys tree. `emit_source` gives a generated file; `info` and `used` feed explain, matrix and
     the signature lock."""
 
-    def __init__(self, sys_root: Path, os_root: Path, cpu=False, init_priority=True):
-        self.sys_root, self.cpu, self.init_priority = sys_root, cpu, init_priority
+    def __init__(self, sys_root: Path, os_root: Path, init_priority=True):
+        self.sys_root, self.init_priority = sys_root, init_priority
         self.tiers = Tiers.read(sys_root / "TIERS")
         self.floors = read_floors(sys_root / "FLOORS", self.tiers)
         self.families = {d.name: Family(d.name, d) for d in sorted(os_root.iterdir()) if (d / "api.txt").is_file()}
@@ -774,8 +774,9 @@ class Gen:
         return docs + [f"{head}({ps}){' ' + tail if tail else ''} {{"] + ind(body) + ["}"]
 
     def emit_cpu(self, src, fn):
-        """A function with `cpu` lines: checked always, given a body (the best variant the build's baseline has)
-        only when asked."""
+        """A function with `cpu` lines: an `eval if` chain over the build's level that calls the cheapest variant at or
+        below it, which can inline. A variant above the build's level is left out: run-time dispatch to it waits on
+        a way to build one function for a higher level than its file."""
         archs = {}
         for line, arch, variants in fn.cpu:
             if arch in archs:
@@ -788,8 +789,6 @@ class Gen:
             archs[arch] = (line, levels, costs)
         if "else" not in archs:
             raise GenError(src.path, fn.sig_start, f"'{fn.name}' has no 'cpu else' line")
-        if not self.cpu:
-            return [(src.text[i], i + 1) for i in range(fn.sig_start - 1, fn.sig_end)]
         fwd = self.forward(fn)
         body = []
         if fn.below:
@@ -802,7 +801,7 @@ class Gen:
             steps = []
             for b in reversed(range(len(levels))):
                 best = min((costs[lv] for lv in levels[:b + 1] if lv in costs), key=lambda c: c[0])
-                steps.append((f"defined!({LEVEL_GUARDS[levels[b]]})" if b else "", [f"return {best[1]}({fwd})"]))
+                steps.append((f"{BASELINE_LEVEL} >= {b}" if b else "", [f"return {best[1]}({fwd})"]))
             steps = [s for n, s in enumerate(steps) if n + 1 == len(steps) or s[1] != steps[n + 1][1]]
             lines = chain([s for s in steps if s[0]], steps[-1][1])
             if arch == "else":
@@ -931,6 +930,9 @@ class Gen:
         rel = Path(src.path).relative_to(self.sys_root).as_posix()
         top = src.module.split("::")[0]
         # a hand-written file is copied as it is, unless TIERS loses its module somewhere: it needs the guard too
+        lv = LEVEL_FILE_RE.search(Path(src.path).stem)
+        if lv:
+            return self.emit_level_file(src, lv.group(1))
         if not src.functions and not src.types and not any(m == top for m, _ in self.tiers.lost):
             return [(ln, i + 1) for i, ln in enumerate(src.text)]
         fn_at = {f.sig_start - 1: f for f in src.functions}
@@ -964,6 +966,8 @@ class Gen:
                 head.append((f"import builtin::ctypes::{ty}", 0))
         if any("cold::" in ln for ln, _ in body) and not any(re.match(r"import .*\bcold\b", ln) for ln in src.text):
             head.append(("import module::cold", 0))
+        if any(BASELINE_LEVEL in ln for ln, _ in body) and src.module != "cpu":
+            head.append(("import module::cpu", 0))
         for (module, tier), reason in sorted(self.tiers.lost.items()):
             if module != top:
                 continue
@@ -980,6 +984,25 @@ class Gen:
         at += at < len(body) and not body[at][0].strip()
         head.append(("", 0))
         return [head[0]] + body[:at] + head[1:] + body[at:]
+
+    def emit_level_file(self, src, level):
+        """A file built for one CPU level: its declarations exist only where the build's level is at least that one,
+        so a build below it never compiles code for instructions its CPU may lack. A file whose source carries a
+        file-scope `@target(...)` line is built at its own level whatever the build's, so it needs the architecture
+        only: adding that line is the whole change that lets a variant above the build's level exist."""
+        arch = next(a for a, ls in LEVELS.items() if level in ls)
+        n = LEVELS[arch].index(level)
+        own = any(re.match(r"\s*@target\(", ln) for ln in src.text)
+        cond = ARCH_GUARDS[arch] + (f" && {BASELINE_LEVEL} >= {n}" if n and not own else "")
+        at = next((i for i, ln in enumerate(src.text) if ln.strip() and not ln.lstrip().startswith("//")), len(src.text))
+        while at and src.text[at - 1].lstrip().startswith("//"):     # the first declaration's own doc goes inside
+            at -= 1
+        rel = Path(src.path).relative_to(self.sys_root).as_posix()
+        out = [(f"// Generated by Scripts/sys_gen.py from {rel}. Do not edit: edit that file and regenerate.", 0)]
+        out += [(src.text[i], i + 1) for i in range(at)]
+        out += [("import module::cpu", 0), ("", 0), (f"eval if {cond} {{", 0)]
+        out += [(("    " + ln) if ln.strip() else "", i + 1) for i, ln in enumerate(src.text[at:], at)]
+        return out + [("}", 0)]
 
     def tree(self):
         """Every generated file: {relative path: [(line, source line)]}."""
@@ -1013,7 +1036,7 @@ class Gen:
                 bad = None
                 for c in re.finditer(r"(\.|::)?\b([a-z_]\w*)\s*(<[^<>()]*>)?\s*\(", ln):
                     sep, name = c.group(1), c.group(2)
-                    if name in WORDS or name in CONTROL or ln[c.end(2):c.end(2) + 1] == "!":
+                    if name in WORDS or name in CONTROL or ln[c.end(2):c.end(2) + 1] == "!" or ln[:c.start(2)].endswith("@"):
                         continue
                     if sep == "::" and re.search(r"\barch\w*(::\w+)*::$", ln[:c.start(2)]):
                         continue        # an architecture intrinsic

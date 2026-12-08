@@ -32,12 +32,15 @@ Function directives sit between a function's doc comment and its signature, whic
 
     //@ <backends>: [cost] call(args) [=> expr] | ... [; on CODES => result]...     a `//@+` line continues one
     //@ [<backends>:] on CODES | would_block | any => expr | crash | raise
-    //@ once | notrap | pair <name> [oom] | cpu <arch>: <level> [cost] [name] | ... | below <n>: <name>
+    //@ once | notrap | pair <name> [oom] | cpu <arch>: <level> [[cost]] [name] | ... | below <n>: <name>
 
 Backends: linux darwin freebsd netbsd, posix (those four), windows wasi uefi legacy freestanding, else. The most
-specific line that names a target wins. A function with `cpu` lines, and each variant, takes no vector wider than
-128 bits. A source named `<name>_<level>.k` is built on its own for that CPU level: it calls only functions it
-defines whose names end in `_<level>`, and intrinsics reached through a path with an `arch` segment. A candidate is a call by bare name or `area::name`, `=> expr`, `hand` (the
+specific line that names a target wins. A function with `cpu` lines calls the cheapest variant at or below the
+build's CPU level (sys::cpu's BASELINE_LEVEL), chosen at compile time; `[n]` is a variant's cost (lower wins; by
+default 10 for an architecture's top level, 10 more per level below, 100 for `base`), and `below <n>` sends inputs
+shorter than n to the named function first. The function, and each variant, takes no vector wider than 128 bits. A
+source named `<name>_<level>.k` exists only in a build at or above that level: it calls only functions it defines
+whose names end in `_<level>`, and intrinsics reached through a path with an `arch` segment. A candidate is a call by bare name or `area::name`, `=> expr`, `hand` (the
 file defines `<function>_<backend>` with the same signature) or `nop`. An argument is a parameter (converted by its
 type's `raw`, `to` or `flags` line), `out`, `out name`, `out name = expr`, `out name[]` with `cap` (a buffer sized
 by the function's @sized protocol), or an expression.
@@ -74,21 +77,21 @@ def render(lines):
     return text, "".join(f"{n} {src}\n" for n, (_, src) in enumerate(lines, 1) if src)
 
 
-def tree_files(sys_dir: Path, os_dir: Path, cpu=False, init_priority=True):
+def tree_files(sys_dir: Path, os_dir: Path, init_priority=True):
     """({relative path: text} of the generated tree with its line maps, the Gen that made it)."""
-    g = Gen(Path(sys_dir), Path(os_dir), cpu, init_priority)
+    g = Gen(Path(sys_dir), Path(os_dir), init_priority)
     files = {}
     for rel, lines in g.tree().items():
         files[rel], files[rel + ".map"] = render(lines)
     return files, g
 
 
-def generate_tree(sys_dir, os_dir, out_dir, cpu=False, init_priority=True):
+def generate_tree(sys_dir, os_dir, out_dir, init_priority=True):
     """Write the generated tree into `out_dir`; a file whose text did not change is left alone, and a file the
     tree no longer has is removed. Returns the paths of the tree. This is the prebuild step's entry point.
     Without `init_priority` a `once` value's global has no `@init_priority(300)`, for a compiler that lacks
     the attribute (the CI seed); it then initializes at the libraries' default priority."""
-    files, _ = tree_files(sys_dir, os_dir, cpu, init_priority)
+    files, _ = tree_files(sys_dir, os_dir, init_priority)
     out_dir = Path(out_dir)
     for rel, text in files.items():
         p = out_dir / rel
@@ -122,7 +125,7 @@ def unmapped(g):
 
 
 def cmd_check(a):
-    files, g = tree_files(a.sys, a.os, True)
+    files, g = tree_files(a.sys, a.os)
     lock = Path(a.sys) / "api.lock"
     if not lock.is_file():
         sys.exit(f"{lock}: missing; run `sys_gen.py lock`")
@@ -144,7 +147,7 @@ def cell(entry):
 
 
 def cmd_matrix(a):
-    _, g = tree_files(a.sys, a.os, True)
+    _, g = tree_files(a.sys, a.os)
     targets = list(g.tiers.backends)
     rows = [["function"] + targets]
     for (module, fn), per in sorted(g.info.items()):
@@ -155,7 +158,7 @@ def cmd_matrix(a):
 
 
 def cmd_explain(a):
-    _, g = tree_files(a.sys, a.os, True)
+    _, g = tree_files(a.sys, a.os)
     hits = [(k, v) for k, v in sorted(g.info.items()) if a.fn in (k[1], "::".join(k))]
     if not hits:
         sys.exit(f"sys_gen explain: no generated function named '{a.fn}'")
@@ -176,7 +179,7 @@ def cmd_explain(a):
 
 def cmd_fixtures(a):
     # no @init_priority: the golden tree is type-checked as a program's own files, whose range starts at 401
-    files, g = tree_files(FIXTURES / "sys", FIXTURES / "os", True, init_priority=False)
+    files, g = tree_files(FIXTURES / "sys", FIXTURES / "os", init_priority=False)
     gold = FIXTURES / "golden"
     if a.check:
         have = {p.relative_to(gold).as_posix(): p.read_text() for p in gold.rglob("*") if p.is_file()}
@@ -201,7 +204,6 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("gen")
     p.add_argument("--out", required=True, type=Path)
-    p.add_argument("--cpu-dispatch", choices=["static"], help="give functions with `cpu` lines a body")
     p.add_argument("--no-init-priority", action="store_true",
                    help="leave @init_priority(300) off the `once` globals, for a compiler without the attribute")
     sub.add_parser("check")
@@ -213,9 +215,9 @@ def main():
     a = ap.parse_args()
     try:
         if a.cmd == "gen":
-            print(f"sys_gen: {len(generate_tree(a.sys, a.os, a.out, bool(a.cpu_dispatch), not a.no_init_priority))} files in {a.out}")
+            print(f"sys_gen: {len(generate_tree(a.sys, a.os, a.out, not a.no_init_priority))} files in {a.out}")
         elif a.cmd == "lock":
-            _, g = tree_files(a.sys, a.os, True)
+            _, g = tree_files(a.sys, a.os)
             (a.sys / "api.lock").write_text(lock_text(g))
             print(f"sys_gen lock: {len(g.used)} os functions")
         elif a.cmd == "selftest":

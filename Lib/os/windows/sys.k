@@ -1073,6 +1073,12 @@ eval if defined!(_WIN32) {
         return c::GetActiveProcessorCount(group_number)
     }
 
+    /// Whether the processor has the feature `feature` (a PF_ constant) and
+    /// the OS lets a program use it.
+    pub inline fn IsProcessorFeaturePresent(feature: DWORD) -> BOOL {
+        return c::IsProcessorFeaturePresent(feature)
+    }
+
     // --- dl ----------------------------------------------------------------
 
     pub inline fn LoadLibraryExW(lib_file_name: unsafe *const c_wchar,

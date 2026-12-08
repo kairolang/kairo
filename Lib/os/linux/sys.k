@@ -244,6 +244,43 @@ eval if defined!(__linux__) {
         return r(c::os::sys3(n(NR_GETDENTS64), fd, p(buf), u(count)))
     }
 
+    // --- cpu --------------------------------------------------------------
+
+    /// riscv_hwprobe (Linux 6.4, riscv64): fills the `count` key and value
+    /// pairs at `pairs` (`struct riscv_hwprobe`: an i64 key, a u64 value)
+    /// with what every CPU of the `cpusetsize`-byte set `cpus` has (0 and
+    /// null: all of them). -ENOSYS on an older kernel or another architecture.
+    pub inline fn riscv_hwprobe(pairs:      unsafe *void,
+                                count:      usize,
+                                cpusetsize: usize,
+                                cpus:       unsafe *void,
+                                flags:      u32) unsafe -> isize {
+        return r(
+            c::os::sys5(
+                n(NR_RISCV_HWPROBE),
+                p(pairs),
+                u(count),
+                u(cpusetsize),
+                p(cpus),
+                flags as i32,
+            ),
+        )
+    }
+
+    // riscv64's asm/hwprobe.h and asm/hwcap.h: the base-extension key of
+    // riscv_hwprobe, its V bit, and V's bit in AT_HWCAP
+    eval if defined!(RISCV_HWPROBE_KEY_IMA_EXT_0) {
+        pub eval RISCV_HWPROBE_KEY_IMA_EXT_0: i64 = RISCV_HWPROBE_KEY_IMA_EXT_0!
+    }
+
+    eval if defined!(RISCV_HWPROBE_IMA_V) {
+        pub eval RISCV_HWPROBE_IMA_V: u64 = RISCV_HWPROBE_IMA_V!
+    }
+
+    eval if defined!(COMPAT_HWCAP_ISA_V) {
+        pub eval COMPAT_HWCAP_ISA_V: u64 = COMPAT_HWCAP_ISA_V!
+    }
+
     pub inline fn renameat2(olddirfd: i32,
                             oldpath:  unsafe *const c_char,
                             newdirfd: i32,

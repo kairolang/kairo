@@ -1,10 +1,9 @@
 /// --- The Kairo Project -------------------------- Lib/os/arch/cpu.k --- ///
 ///
-///   os::arch::cpu: the counters, CPUID and the hardware random sources, as
-///   the processor gives them. Each function exists only on the
-///   architectures that have the instruction. Nothing here checks that the
-///   running CPU has a feature: the caller reads CPUID or the build's
-///   baseline first.
+///   os::arch::cpu: the counters and the hardware random sources, as the
+///   processor gives them. Each function exists only on the architectures
+///   that have the instruction. Nothing here checks that the running CPU has
+///   a feature: the caller asks sys::cpu or the build's baseline first.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -20,12 +19,6 @@ eval if defined!(__x86_64__) || defined!(__i386__) {
     /// The time-stamp counter.
     pub inline fn rdtsc() -> u64 {
         return c::os::arch::rdtsc()
-    }
-
-    /// CPUID leaf `leaf`, subleaf `sub`: eax, ebx, ecx and edx into the four
-    /// words at `out`.
-    pub inline fn cpuid(leaf: u32, sub: u32, out: unsafe *u32) unsafe {
-        c::os::arch::cpuid(leaf, sub, out)
     }
 
     /// One RDRAND step into `out`. False: the source had nothing this time.

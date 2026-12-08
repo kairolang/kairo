@@ -5190,6 +5190,7 @@ fn recvfrom(i32, unsafe *void, usize, i32, unsafe *SockAddr, unsafe *u32) -> isi
 fn recvmmsg(i32, unsafe *MMsgHdr, u32, i32, unsafe *KernelTimespec) -> isize
 fn recvmsg(i32, unsafe *MsgHdr, i32) -> isize
 fn renameat2(i32, unsafe *const c_char, i32, unsafe *const c_char, u32) -> isize
+fn riscv_hwprobe(unsafe *void, usize, usize, unsafe *void, u32) -> isize
 fn rt_sigprocmask(i32, unsafe *const KernelSigset, unsafe *KernelSigset) -> isize
 fn sched_getaffinity(i32, usize, unsafe *CpuSet) -> isize
 fn sched_setaffinity(i32, usize, unsafe *const CpuSet) -> isize
@@ -6966,7 +6967,7 @@ type Sysinfo
  syscall request_key(const char*, const char*, const char*, key_serial_t)
  syscall restart_syscall()
  syscall riscv_flush_icache(uintptr_t, uintptr_t, uintptr_t)
- syscall riscv_hwprobe(struct riscv_hwprobe*, size_t, size_t, unsigned long*, unsigned int)
++syscall riscv_hwprobe(struct riscv_hwprobe*, size_t, size_t, unsigned long*, unsigned int)
  syscall rmdir(const char*)
  syscall rseq(struct rseq*, uint32_t, int, uint32_t)
  syscall rseq_slice_yield()

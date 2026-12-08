@@ -17,6 +17,7 @@
 /// ------------------------------------------------------------------------ ///
 
 import os::arch::cpu as arch_cpu
+import os::arch::x86 as x86
 
 // ticks per second; 0 until known
 priv static counter_hz: u64 = 0
@@ -44,11 +45,11 @@ priv fn ticks() -> u64 {
 priv fn find_hz() -> u64 {
     eval if defined!(__x86_64__) || defined!(__i386__) {
         var r: [u32; 4]
-        unsafe arch_cpu::cpuid(0, 0, unsafe &r[0])
+        unsafe x86::cpuid(0, 0, unsafe &r[0])
         const top = r[0]
         if top >= 0x15 {
             // leaf 15h: the counter runs at crystal * ebx / eax
-            unsafe arch_cpu::cpuid(0x15, 0, unsafe &r[0])
+            unsafe x86::cpuid(0x15, 0, unsafe &r[0])
             if r[0] != 0 && r[1] != 0 && r[2] != 0 {
                 return (r[2] as u64) * (r[1] as u64) / (r[0] as u64)
             }
@@ -56,7 +57,7 @@ priv fn find_hz() -> u64 {
 
         if top >= 0x16 {
             // leaf 16h: the base frequency in MHz, which the counter follows
-            unsafe arch_cpu::cpuid(0x16, 0, unsafe &r[0])
+            unsafe x86::cpuid(0x16, 0, unsafe &r[0])
             if (r[0] & 0xFFFF) != 0 {
                 return ((r[0] & 0xFFFF) as u64) * 1000000
             }

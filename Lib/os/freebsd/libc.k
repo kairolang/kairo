@@ -3,7 +3,8 @@
 ///   What FreeBSD's libc has beyond os::posix, or with a signature of
 ///   its own: kevent, the atomic-CLOEXEC descriptor calls, fdatasync and
 ///   preallocation, the absolute-deadline sleep, getrandom, the umtx wait and
-///   wake, process descriptors, CPU affinity, sysctl and thread names.
+///   wake, process descriptors, CPU affinity, sysctl, thread names and the aux
+///   vector.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -178,5 +179,52 @@ eval if defined!(__FreeBSD__) {
                                newval: unsafe *const void,
                                newlen: usize) unsafe -> i32 {
         return c::sysctlbyname(name, old, oldlen, newval, newlen)
+    }
+
+    /// The aux vector entry `aux` (AT_HWCAP ...) into the `buflen` bytes at
+    /// `buf`: 0, or an errno (ENOENT: the kernel gave no such entry).
+    pub inline fn elf_aux_info(aux: i32, buf: unsafe *void, buflen: i32) unsafe -> i32 {
+        return c::elf_aux_info(aux, buf, buflen)
+    }
+
+    /// The aux vector's hardware-capability entries, for `elf_aux_info`.
+    pub eval AT_HWCAP:  i32 = AT_HWCAP!
+    pub eval AT_HWCAP2: i32 = AT_HWCAP2!
+
+    // arm64's hardware-capability bits (sys/auxv.h), the values Linux uses
+    eval if defined!(HWCAP_ASIMD) {
+        pub eval HWCAP_ASIMD: u64 = HWCAP_ASIMD!
+    }
+
+    eval if defined!(HWCAP_AES) {
+        pub eval HWCAP_AES: u64 = HWCAP_AES!
+    }
+
+    eval if defined!(HWCAP_PMULL) {
+        pub eval HWCAP_PMULL: u64 = HWCAP_PMULL!
+    }
+
+    eval if defined!(HWCAP_SHA2) {
+        pub eval HWCAP_SHA2: u64 = HWCAP_SHA2!
+    }
+
+    eval if defined!(HWCAP_CRC32) {
+        pub eval HWCAP_CRC32: u64 = HWCAP_CRC32!
+    }
+
+    eval if defined!(HWCAP_ATOMICS) {
+        pub eval HWCAP_ATOMICS: u64 = HWCAP_ATOMICS!
+    }
+
+    eval if defined!(HWCAP_SVE) {
+        pub eval HWCAP_SVE: u64 = HWCAP_SVE!
+    }
+
+    eval if defined!(HWCAP2_SVE2) {
+        pub eval HWCAP2_SVE2: u64 = HWCAP2_SVE2!
+    }
+
+    eval if defined!(HWCAP2_RNG) {
+        pub eval HWCAP2_RNG: u64 = HWCAP2_RNG!
     }
 }

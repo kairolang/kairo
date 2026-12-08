@@ -4950,6 +4950,11 @@ std/move_non_movable.k	move.check	move.copy,life.special-members
 std/move_places_run.k	lib.std	move.check,life.destruction
 std/move_run.k	lib.std	life.destruction,cxx.headers
 std/move_tracking.k	move.check	lib.std,life.destruction
+sys/cpu_detect_run.k	sys.gen	os.raw
+sys/cpu_fold.k	sys.gen	os.raw
+sys/cpu_select_run.k	sys.gen	os.raw,eval.if
+sys/cpu_type_check.k	sys.gen	os.raw
+sys/cpu_type_check_uefi.k	sys.gen	os.raw
 sys/gen_fixtures.k	sys.gen	os.raw,eval.if
 sys/gen_lost_module.k	sys.gen	eval.if
 sys/gen_selftest.k	sys.gen	-

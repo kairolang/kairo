@@ -65,6 +65,14 @@ LEGACY_AREA_PREFIX = "efi_"
 # only the files that carry its mark there.
 HAND_AREAS = {"legacy"}
 
+# os::arch::<family>: the processor's own instructions, one area of os::arch per architecture (Lib/os/arch/<family>.k).
+# Read from the compiler's intrinsic headers, not a sysroot: `take` are the headers whose functions and function-like
+# macros api.txt lists, parsed for `triple`. The shim header (include/arch_<family>.hh) defines, in namespace
+# os::arch::<family>, every function the family exports; the generated <family>.k wraps each under `guard`.
+ARCH = {"x86": {"triple": "x86_64-linux-musl", "guard": "defined!(__x86_64__) || defined!(__i386__)",
+                "take": ["cpuid.h", "xsaveintrin.h"]},
+        "arm": {"triple": "aarch64-linux-musl", "guard": "defined!(__aarch64__)", "take": ["arm_acle.h"]}}
+
 
 # (label, triple, source, family list, arch, libc, glibc release or None). `source` is "ksys" (a
 # `ksys build --libc-only` tree) or "kcc" (the target's own sysroot from the share).

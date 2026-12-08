@@ -1,7 +1,7 @@
 /* --- The Kairo Project -------------------- Lib/os/include/arch.hh --- *
  *
- *   The processor's own instructions that os::arch binds: the cycle and
- *   timer counters, CPUID, and the hardware random sources. Header-only
+ *   The processor's own instructions that os::arch::cpu binds: the cycle
+ *   and timer counters and the hardware random sources. Header-only
  *   C++, everything in namespace os::arch. No operating system is involved,
  *   so this header also serves a target that has none.
  *
@@ -27,11 +27,6 @@ using u64 = __UINT64_TYPE__;
 
 /* The time-stamp counter. */
 inline u64 rdtsc() { return __builtin_ia32_rdtsc(); }
-
-/* CPUID leaf `leaf`, subleaf `sub`: eax, ebx, ecx, edx into out[0..3]. */
-inline void cpuid(u32 leaf, u32 sub, u32 *out) {
-    __asm__ volatile("cpuid" : "=a"(out[0]), "=b"(out[1]), "=c"(out[2]), "=d"(out[3]) : "a"(leaf), "c"(sub));
-}
 
 /* One RDRAND or RDSEED step. False: the source had nothing this time. The
  * target attribute lets the instruction be named whatever the build's CPU

@@ -56,6 +56,10 @@
 #include <sys/timerfd.h>
 #include <sys/types.h>
 #include <sys/uio.h>
+#if defined(__riscv) && __has_include(<asm/hwprobe.h>)
+#include <asm/hwcap.h>
+#include <asm/hwprobe.h>
+#endif
 #include <sys/un.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>

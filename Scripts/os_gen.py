@@ -695,6 +695,7 @@ def generate(libos_seed: Path, with_api=True, with_layout=True, partial=False) -
         layout_report = {"pinned": {a: len(v) for a, v in sizes.items()}, "disagree": disagree}
     if with_api:
         files.update(api_files(H, entries, tab, libos_seed, stems))
+    files.update(arch_files(libos_seed))
     files["Lib/os/gen.lock"] = lock_text(files, H, entries)
     rep["layout"] = layout_report
     rep["seconds"] = round(time.time() - t0, 1)
@@ -791,6 +792,112 @@ def api_files(H, entries, tab, libos, stems) -> dict:
                 sys_[name] = (tab["sig"].get(entry, "?"), "+" if f"NR_{name.upper()}" in src else " ")
         out[f"Lib/os/{mod}/api.txt"] = G.api_text(kents, bound, fns, macros, sys_)
     return out
+
+
+# --- os::arch -----------------------------------------------------------------------------------------------------
+
+KAIRO_OF = {c: k for k, c in reversed(G.C_OF.items())} | {"bool": "bool", "void": "void"}
+
+
+def kairo_of(cty: str) -> str:
+    """The Kairo spelling of a shim header's parameter or result type: a scalar, or a pointer to one."""
+    t = cty.replace("const ", "").strip()
+    if t.endswith("*"):
+        return "unsafe *" + kairo_of(t[:-1])
+    if t not in KAIRO_OF:
+        raise RuntimeError(f"os::arch: no Kairo type for C type '{cty}'")
+    return KAIRO_OF[t]
+
+
+def arch_ast(fam: str, libos: Path) -> list:
+    """[(file, node)] of every declaration the shim header of `fam` brings in, its namespaces' members included, in
+    source order. clang's JSON names a location's file only where it differs from the location before, so the file
+    is carried along the walk."""
+    hdr = libos / "include" / f"arch_{fam}.hh"
+    with tempfile.TemporaryDirectory(prefix="osgen-arch-") as td:
+        tu = Path(td, "tu.cc")
+        tu.write_text(f'#include "{hdr}"\n')
+        r = sh([Env.bin("kcc"), f"--target={M.ARCH[fam]['triple']}", "-fsyntax-only", "-Xclang", "-ast-dump=json", tu])
+    if r.returncode != 0:
+        raise RuntimeError(f"os::arch::{fam}: {hdr.name} does not compile: {(r.stdout + r.stderr)[-600:]}")
+    out, cur = [], [""]
+
+    def see(loc):
+        for part in (loc.get("spellingLoc"), loc.get("expansionLoc"), loc):
+            if part and "file" in part:
+                cur[0] = part["file"]
+
+    def walk(node, ns):
+        see(node.get("loc", {}))
+        here = cur[0]
+        for k in ("begin", "end"):
+            see(node.get("range", {}).get(k, {}))
+        if node.get("kind") == "FunctionDecl" and not node.get("isImplicit"):
+            out.append((here, ns, node))
+        inner_ns = ns + [node["name"]] if node.get("kind") == "NamespaceDecl" else ns
+        for ch in node.get("inner", []):
+            walk(ch, inner_ns)
+
+    walk(json.loads(r.stdout), [])
+    return out
+
+
+def arch_files(libos: Path) -> dict:
+    """Lib/os/arch/<family>.k for every architecture, os::arch's areas beside its hand-written cpu.k (an area, not a
+    folder: os is four segments deep at most), and Lib/os/arch/api.txt. <family>.k wraps each function the shim
+    header defines in namespace os::arch::<family>; api.txt's [c] lists the functions and function-like macros of
+    every family's intrinsic headers, `+` on those a shim header calls."""
+    files = {}
+    res = Env.resource()
+    all_kents, all_bound, all_fns, all_macros, stems = set(), set(), {}, {}, set()
+    for fam, a in M.ARCH.items():
+        hdr = libos / "include" / f"arch_{fam}.hh"
+        text = hdr.read_text()
+        decls = arch_ast(fam, libos)
+        cfns, macros, shims = {}, {}, []
+        for f, ns, n in decls:
+            if Path(f).name in a["take"] and not ns:
+                cfns.setdefault(n["name"], [])
+                if n["type"]["qualType"] not in cfns[n["name"]]:
+                    cfns[n["name"]].append(n["type"]["qualType"])
+            elif ns == ["os", "arch", fam] and Path(f).resolve() == hdr.resolve():
+                shims.append(n)
+        for h in a["take"]:
+            for m in re.finditer(r"^\s*#\s*define\s+(\w+)\(([^)]*)\)", (res / h).read_text(), re.M):
+                macros.setdefault(m.group(1), set()).add(len([x for x in m.group(2).split(",") if x.strip()]))
+        body = text.split("namespace " + fam, 1)[-1]
+        bound = {n for n in set(cfns) | set(macros) if re.search(rf"\b{re.escape(n)}\b", body)}
+        rows, kents = [], set()
+        for n in shims:
+            name = n["name"]
+            params = [(p.get("name", f"a{i}"), kairo_of(p["type"]["qualType"]))
+                      for i, p in enumerate(c for c in n.get("inner", []) if c.get("kind") == "ParmVarDecl")]
+            ret = kairo_of(n["type"]["qualType"].split("(", 1)[0])
+            unsafe = any(t.startswith("unsafe") for _, t in params)
+            doc = re.search(rf"((?:^[ \t]*///.*\n)+)(?:^.*\n)??^.*\b{re.escape(name)}\(", text, re.M)
+            rows += [f"    {d.strip()}" for d in (doc.group(1).splitlines() if doc else [])]
+            sig = ", ".join(f"{p}: {t}" for p, t in params)
+            tail = ("unsafe " if unsafe else "") + ("" if ret == "void" else f"-> {ret} ")
+            call = f"c::os::arch::{fam}::{name}({', '.join(p for p, _ in params)})"
+            rows += [f"    pub inline fn {name}({sig}) {tail}{{", f"        {'' if ret == 'void' else 'return '}{call}", "    }", ""]
+            kents.add(f"fn {name}({', '.join(t for _, t in params)}) -> {ret}")
+        path = f"Lib/os/arch/{fam}.k"
+        files[path] = G.banner(path, f"os::arch::{fam}: the functions of include/arch_{fam}.hh.",
+                               ["Generated by Scripts/os_gen.py from that header, which wraps the compiler's",
+                                "intrinsics; a function exists only on the architecture that has it. Do not",
+                                "edit: add the function to the header and regenerate."]) \
+            + "\n" + "\n".join([f"eval if {a['guard']} {{", f'    ffi "c++" import "../include/arch_{fam}.hh" as c', ""] + rows[:-1] + ["}"]) + "\n"
+        stems.add(fam)
+        all_kents |= kents
+        all_bound |= bound
+        for n, tys in cfns.items():
+            all_fns.setdefault(n, [])
+            all_fns[n] += [t for t in tys if t not in all_fns[n]]
+        for n, ar in macros.items():
+            all_macros.setdefault(n, set()).update(ar)
+    ents, hbound = kairo_part(hand_files(libos, "arch", stems))
+    files["Lib/os/arch/api.txt"] = G.api_text(all_kents | ents, all_bound | hbound, all_fns, all_macros, {})
+    return files
 
 
 def lock_text(files: dict, H: dict, entries: dict) -> str:

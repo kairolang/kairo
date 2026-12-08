@@ -25083,6 +25083,7 @@ fn GetStdHandle(DWORD) -> HANDLE
 fn GetSystemInfo(unsafe *SYSTEM_INFO) -> void
 fn GetSystemTimePreciseAsFileTime(unsafe *FILETIME) -> void
 fn InitializeProcThreadAttributeList(unsafe *PROC_THREAD_ATTRIBUTE_LIST, DWORD, DWORD, unsafe *SIZE_T) -> BOOL
+fn IsProcessorFeaturePresent(DWORD) -> BOOL
 fn LoadLibraryExW(unsafe *const c_wchar, HANDLE, DWORD) -> HMODULE
 fn LockFileEx(HANDLE, DWORD, DWORD, DWORD, DWORD, unsafe *OVERLAPPED) -> BOOL
 fn MoveFileExW(unsafe *const c_wchar, unsafe *const c_wchar, DWORD) -> BOOL
@@ -28287,7 +28288,7 @@ type WSAPROTOCOL_INFOW
  fn IsProcessCritical BOOL (HANDLE, PBOOL)
  fn IsProcessDPIAware BOOL ()
  fn IsProcessInJob BOOL (HANDLE, HANDLE, PBOOL)
- fn IsProcessorFeaturePresent BOOL (DWORD) | WINBOOL (DWORD)
++fn IsProcessorFeaturePresent BOOL (DWORD) | WINBOOL (DWORD)
  fn IsRectEmpty BOOL (const RECT *)
  fn IsSystemResumeAutomatic BOOL ()
  fn IsTextUnicode BOOL (const void *, int, LPINT)

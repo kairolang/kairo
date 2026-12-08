@@ -20,6 +20,7 @@
 #include "bsd.hh"
 
 #include <pthread_np.h>
+#include <sys/auxv.h>
 #include <sys/cpuset.h>
 #include <sys/procdesc.h>
 #include <sys/random.h>
