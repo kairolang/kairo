@@ -5039,6 +5039,8 @@ sys/net_type_check.k	sys.gen	os.raw
 sys/net_udp_run.k	sys.gen	os.raw
 sys/net_unix_run.k	sys.gen	os.raw
 sys/net_wine_run.k	sys.gen	os.raw
+sys/wasi_fs_tty_run.k	sys.gen	os.raw
+sys/wasi_fs_tty_unavailable.k	sys.gen	os.raw
 unit/arena_cleanups.k	compiler.base	tooling.api
 unit/arena_heap_owners.k	compiler.base	tooling.api,ast.core
 unit/arena_list.k	compiler.base	tooling.api

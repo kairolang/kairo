@@ -38,27 +38,29 @@ pub struct Size {
 
 /// Whether `h` is a terminal. A question, not an operation: a handle that
 /// is closed or is no terminal is simply not one.
-//@ posix:   isatty(h) => r == 1
+//@ posix, wasi: isatty(h) => r == 1
 //@ windows: GetConsoleMode(h, out) => true
 //@ on any => false
 pub fn is_terminal(h: RawHandle) -> bool
 
-/// The window size of terminal `h`, or null when `h` is not a terminal.
+/// The window size of terminal `h`, or null when `h` is not a terminal. Not
+/// on WASI.
 //@ posix:   hand
 //@ windows: GetConsoleScreenBufferInfo(h, out info) => window_size(info.srWindow.Left, info.srWindow.Top, info.srWindow.Right, info.srWindow.Bottom)
+//@ wasi:    unavailable "WASI cannot ask a terminal its size"
 //@ on any => null
 pub fn size(h: RawHandle) -> Size?
 
 /// Makes console `h` obey escape sequences (colours, cursor moves). Only a
 /// Windows console needs asking; everywhere else this does nothing.
-//@ posix:   nop
+//@ posix, wasi: nop
 //@ windows: hand
 pub fn enable_vt(h: RawHandle) panic(FsError!)
 
 /// Writes UTF-8 `text` to `h` and returns the bytes taken. A Windows
 /// console receives it as UTF-16, so it shows right in every code page;
 /// any other handle receives the bytes as they are.
-//@ posix:   write(h, text)
+//@ posix, wasi: write(h, text)
 //@ windows: hand
 pub fn write_text(h: RawHandle, text: [const u8;]) panic(FsError!) -> usize
 
@@ -71,14 +73,16 @@ pub struct Mode {
 /// `restore`. Each key then reaches the program as it is typed: no echo,
 /// no line editing, no signal from Ctrl-C. On a POSIX terminal output is
 /// no longer processed either, so a line ends with "\r\n". A Windows
-/// console sends arrow and function keys as escape sequences.
+/// console sends arrow and function keys as escape sequences. Not on WASI.
 //@ posix, windows: hand
+//@ wasi:    unavailable "WASI has no terminal modes"
 pub fn enter_raw(h: RawHandle) panic(FsError!) -> Mode
 
 /// Puts back the settings `enter_raw` returned. On a POSIX terminal input
 /// not yet read is dropped.
 //@ posix:   tcsetattr(h, TCSAFLUSH, unsafe &m._saved)
 //@ windows: SetConsoleMode(h, m._saved)
+//@ wasi:    unavailable "WASI has no terminal modes"
 pub fn restore(h: RawHandle, m: Mode) panic(FsError!)
 
 // --- by hand ----------------------------------------------------------------

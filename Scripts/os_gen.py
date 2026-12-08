@@ -22,6 +22,7 @@ Output goes through `layout()`: one function says which module and file a name l
 import argparse
 import collections
 import concurrent.futures as cf
+import contextlib
 import glob
 import hashlib
 import json
@@ -106,18 +107,40 @@ def newest_glibc() -> str:
     return tomllib.loads((Env.share / "glibc/headers/index.toml").read_text())["release"]
 
 
+@contextlib.contextmanager
+def tree_lock(dst: Path):
+    """Holds `<dst>.lock` exclusively while a tree is checked and built: a harvest, a check and the lit oracle
+    tests share the work dir, and a reader must never see a half-built tree."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    with open(dst.parent / (dst.name + ".lock"), "a+") as f:
+        if os.name == "nt":
+            import msvcrt
+            while True:
+                try:
+                    msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
+                    break
+                except OSError:  # LK_LOCK gives up after 10 s; keep waiting like flock
+                    continue
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+
 def ksys_tree(triple: str, glibc: str = "", full: bool = False) -> Path:
     """`ksys build <triple> --libc-only`: the include tree the harvest reads, built once into the work dir. With
     `full` the complete sysroot (libc++ and the runtime too), which `verify` compiles Kairo against."""
     out = Env.work / ("full" if full else "ksys") / (f"{triple}-{glibc}" if glibc else triple)
-    if not (out / "SYSROOT.toml").is_file():
-        out.parent.mkdir(parents=True, exist_ok=True)
-        args = [Env.bin("ksys"), "--share", Env.share, "-q", "build", triple] + ([] if full else ["--libc-only"]) + ["--out", out]
-        if glibc:
-            args.append(f"--glibc={glibc}")
-        r = sh(args)
-        if r.returncode != 0:
-            raise RuntimeError(f"ksys build {triple} failed: {r.stderr[-400:]}")
+    with tree_lock(out):
+        if not (out / "SYSROOT.toml").is_file():
+            shutil.rmtree(out, ignore_errors=True)  # a build that died part way left no marker
+            args = [Env.bin("ksys"), "--share", Env.share, "-q", "build", triple] + ([] if full else ["--libc-only"]) + ["--out", out]
+            if glibc:
+                args.append(f"--glibc={glibc}")
+            r = sh(args)
+            if r.returncode != 0:
+                raise RuntimeError(f"ksys build {triple} failed: {r.stderr[-400:]}")
     return out
 
 
@@ -130,11 +153,16 @@ def release_tree(label: str, triple: str, arch: str, release: str, full: bool = 
     if release == newest:
         return base
     dst = Env.work / ("trees-full" if full else "trees") / label
-    if (dst / "SYSROOT.toml").is_file():
-        return dst
+    with tree_lock(dst):
+        if not (dst / "SYSROOT.toml").is_file():
+            _build_release_tree(dst, base, triple, arch, release)
+    return dst
+
+
+def _build_release_tree(dst: Path, base: Path, triple: str, arch: str, release: str) -> None:
+    """release_tree's build, under its lock. SYSROOT.toml is the "built" marker, so it is copied last."""
     shutil.rmtree(dst, ignore_errors=True)
     dst.mkdir(parents=True)
-    shutil.copy(base / "SYSROOT.toml", dst / "SYSROOT.toml")
     # symlink forest of the base include tree, then take the glibc-owned files out of it
     subprocess.run(["cp", "-as", str(base / "include"), str(dst / "include")], check=True)
     owned = materialize(Env.share / "glibc/headers", arch)
@@ -155,7 +183,7 @@ def release_tree(label: str, triple: str, arch: str, release: str, full: bool = 
         d.parent.mkdir(parents=True, exist_ok=True)
         d.unlink(missing_ok=True)
         d.symlink_to(p.resolve())
-    return dst
+    shutil.copy(base / "SYSROOT.toml", dst / "SYSROOT.toml")
 
 
 def triple_dir(tree: Path):

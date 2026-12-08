@@ -113,8 +113,13 @@ OS_BLURBS = {
     "wasi": "The WASI preview 1 system interface.",
     "uefi": "The UEFI firmware interface: the system table, boot and runtime services, protocols and GUIDs.",
     "legacy": "The BIOS services a program with no OS calls, and the EFI 1.x names UEFI renamed.",
+    "arch": "Architecture instructions with no portable spelling (CPUID, XGETBV, the aarch64 ID registers), one area per architecture.",
 }
 OS_DEFAULT_BLURB = "The raw platform layer of the %s family."
+# When a family exists, where that is not "only when compiling for that OS".
+OS_FAMILY_SCOPE = {
+    "arch": "The family exists on every target; each area only when compiling for its architecture.",
+}
 # Section notes: the Operators section is the only one with prose.
 SECTION_NOTES = {"Operators": POW_NOTE}
 # Item kinds counted as "functions and types" in the os area tables.
@@ -1090,9 +1095,9 @@ def os_family_page(fam, files, order, links):
     intro = [blurb, "",
              "A family module declares nothing: import a name from one of its areas.", "",
              "```kairo", "import os::%s::%s::%s" % ((fam,) + ex), "```", "",
-             "The family exists only when compiling for that OS. Generated areas hold constants, "
-             "which are listed in `Lib/os/%s/api.txt` rather than here; hand-written areas are "
-             "documented below." % fam, "",
+             OS_FAMILY_SCOPE.get(fam, "The family exists only when compiling for that OS.")
+             + " Generated areas hold constants, which are listed in `Lib/os/%s/api.txt` rather "
+             "than here; hand-written areas are documented below." % fam, "",
              "## Areas", "", "| Area | Constants | Functions and types |", "| --- | --- | --- |"]
     intro += ["| `%s` | %d | %d |" % (r[1], r[2], r[3]) for r in rows] + [""]
     entries = []

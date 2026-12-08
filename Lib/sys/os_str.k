@@ -51,7 +51,7 @@ pub struct OsStr {
     priv var _bytes: [const u8;]
     // a zero byte follows the bytes and none is among them: an os call reads them in place
     priv var _term: bool = false
-    //@ raw linux, posix: unsafe *const c_char = CPath(self).c_ptr() <- unsafe OsStr::from_c(r)
+    //@ raw linux, posix, wasi: unsafe *const c_char = CPath(self).c_ptr() <- unsafe OsStr::from_c(r)
     //@ raw windows: unsafe *const c_wchar = WPath(self).c_ptr() <- OsStr::from_bytes(EMPTY[0..0])
     //@ raw windows: unsafe *const c_char = CPath(self).c_ptr() <- unsafe OsStr::from_c(r)
 }
@@ -113,8 +113,8 @@ pub class OsString {
     priv var _buf: [u8]
     // no zero byte among the bytes
     priv var _clean: bool = true
-    //@ raw linux, posix: unsafe *c_char = self <- unsafe OsString::from_c(r)
-    //@ raw linux, posix: [u8;] = self <- OsString::from_c_bytes(r)
+    //@ raw linux, posix, wasi: unsafe *c_char = self <- unsafe OsString::from_c(r)
+    //@ raw linux, posix, wasi: [u8;] = self <- OsString::from_c_bytes(r)
     //@ raw windows: [u16;] = self <- OsString::from_wide(r)
 
     pub fn OsString(self) { }

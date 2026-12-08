@@ -32,6 +32,7 @@ eval if defined!(_WIN32) {
 }
 
 eval if defined!(__wasi__) {
+    import os::wasi::api as os_wasi
     import os::wasi::wasip1 as os_wasip1
 }
 
@@ -125,8 +126,21 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         }
     }
 } else if defined!(__wasi__) {
+    /// errno of the wasi-libc call that just failed.
+    pub inline fn libc_code() -> i32 {
+        return os_wasi::err()
+    }
+
     pub inline fn invalid_input() -> i32 {
         return os_wasip1::ERRNO_INVAL
+    }
+
+    pub inline fn interrupted_errno() -> bool {
+        return libc_code() == os_wasip1::ERRNO_INTR
+    }
+
+    pub inline fn interrupted_null() -> bool {
+        return libc_code() == os_wasip1::ERRNO_INTR
     }
 
     pub inline fn interrupted(code: i32) -> bool {
@@ -366,7 +380,8 @@ eval if defined!(__linux__) {
     }
 }
 
-eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+// wasi-libc sets errno the same way, and its imports return the same codes (fs_ret takes them widened)
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(__wasi__) {
     @cold_path @no_inline
     pub fn fs_errno() panic(FsError!) {
         raise_fs(libc_code(), false, false)
@@ -837,67 +852,5 @@ eval if defined!(_WIN32) {
     @cold_path @no_inline
     pub fn net_bool_trap() panic(NetError!) {
         raise_net(win_code(), true, false)
-    }
-}
-
-eval if defined!(__wasi__) {
-    @cold_path @no_inline
-    pub fn fs_ret(r: u16) panic(FsError!) {
-        raise_fs(r, false, false)
-    }
-
-    @cold_path @no_inline
-    pub fn fs_ret_trap(r: u16) panic(FsError!) {
-        raise_fs(r, true, false)
-    }
-
-    @cold_path @no_inline
-    pub fn fs_ret_intr(r: u16) panic(FsError!) {
-        raise_fs(r, false, true)
-    }
-
-    @cold_path @no_inline
-    pub fn fs_ret_trap_intr(r: u16) panic(FsError!) {
-        raise_fs(r, true, true)
-    }
-
-    @cold_path @no_inline
-    pub fn mem_ret(r: u16) panic(MemError!) {
-        raise_mem(r, false, false)
-    }
-
-    @cold_path @no_inline
-    pub fn mem_ret_trap(r: u16) panic(MemError!) {
-        raise_mem(r, true, false)
-    }
-
-    @cold_path @no_inline
-    pub fn mem_ret_intr(r: u16) panic(MemError!) {
-        raise_mem(r, false, true)
-    }
-
-    @cold_path @no_inline
-    pub fn mem_ret_trap_intr(r: u16) panic(MemError!) {
-        raise_mem(r, true, true)
-    }
-
-    @cold_path @no_inline
-    pub fn spawn_ret(r: u16) panic(SpawnError!) {
-        raise_spawn(r, false, false)
-    }
-
-    @cold_path @no_inline
-    pub fn spawn_ret_trap(r: u16) panic(SpawnError!) {
-        raise_spawn(r, true, false)
-    }
-
-    @cold_path @no_inline
-    pub fn spawn_ret_intr(r: u16) panic(SpawnError!) {
-        raise_spawn(r, false, true)
-    }
-
-    @cold_path @no_inline
-    pub fn spawn_ret_trap_intr(r: u16) panic(SpawnError!) {
-        raise_spawn(r, true, true)
     }
 }

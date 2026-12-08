@@ -101,6 +101,23 @@ standin::heap::heap_release(usize, usize) -> void @nofail
 wasi::api::clock_time_get(u32, u64, unsafe *u64) -> u16 @ret
 wasi::api::fd_close(i32) -> u16 @ret
 wasi::api::random_get(unsafe *u8, usize) -> u16 @ret
+wasi::libc::chdir(unsafe *const c_char) -> i32 @errno
+wasi::libc::faccessat(i32, unsafe *const c_char, i32, i32) -> i32 @errno
+wasi::libc::fdatasync(i32) -> i32 @errno
+wasi::libc::fstat(i32, unsafe *Stat) -> i32 @errno
+wasi::libc::fstatat(i32, unsafe *const c_char, unsafe *Stat, i32) -> i32 @errno
+wasi::libc::fsync(i32) -> i32 @errno
+wasi::libc::ftruncate(i32, i64) -> i32 @errno
+wasi::libc::getcwd(unsafe *c_char, usize) -> unsafe *c_char @null @sized(code(ERANGE))
+wasi::libc::isatty(i32) -> i32 @errno
+wasi::libc::linkat(i32, unsafe *const c_char, i32, unsafe *const c_char, i32) -> i32 @errno
+wasi::libc::lseek(i32, i64, i32) -> i64 @errno
+wasi::libc::mkdirat(i32, unsafe *const c_char, ModeT) -> i32 @errno
+wasi::libc::openat(i32, unsafe *const c_char, i32, ModeT) -> i32 @errno
+wasi::libc::readlinkat(i32, unsafe *const c_char, unsafe *c_char, usize) -> isize @errno @sized(full)
+wasi::libc::symlinkat(unsafe *const c_char, i32, unsafe *const c_char) -> i32 @errno
+wasi::libc::unlinkat(i32, unsafe *const c_char, i32) -> i32 @errno
+wasi::libc::write(i32, unsafe *const void, usize) -> isize @errno
 windows::sys::BCryptGenRandom(BCRYPT_ALG_HANDLE, unsafe *UCHAR, ULONG, ULONG) -> NTSTATUS @status
 windows::sys::CloseHandle(HANDLE) -> BOOL @bool
 windows::sys::CreateDirectoryW(unsafe *const c_wchar, unsafe *SECURITY_ATTRIBUTES) -> BOOL @bool

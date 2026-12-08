@@ -6,7 +6,7 @@ backend netbsd        hosted        defined!(__NetBSD__)
 backend uefi          uefi          defined!(__UEFI__)
 backend windows       hosted        defined!(_WIN32)
 backend wasi          wasi          defined!(__wasi__)
-backend legacy        legacy        defined!(__KAIRO_LEGACY_BIOS__)
+backend legacy        legacy        (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !defined!(_WIN32) && !defined!(__APPLE__) && !defined!(__UEFI__)
 backend freestanding  freestanding  else
 
 # Lost by design: the tier has nothing the module could be built on.
@@ -20,9 +20,7 @@ lost net legacy: the BIOS has no network stack outside PXE's UNDI driver, which 
 lost net freestanding: a bare machine has no network device sys knows
 
 # Not written yet: each of these has a backend in the design. The line goes when it lands.
-lost fs wasi: its WASI backend (preopened directories, the path_ imports) is not written yet
 lost fs uefi, legacy: its firmware backend (SimpleFileSystem, int 13h) is not written yet
-lost tty wasi: its WASI backend (fd_fdstat_get) is not written yet
 lost tty uefi, legacy: its firmware backend (the text protocols, the BIOS data area) is not written yet
 lost net wasi: its WASI backend (wasi:sockets of preview 2) is not written yet; the shipped wasi-libc is preview 1, which cannot make a socket
 lost net uefi: its firmware backend (the TCP4, TCP6, UDP4, UDP6 and DNS4 protocols) is not written yet

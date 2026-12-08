@@ -39,6 +39,15 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     import os::posix::types as posix_types
 }
 
+// wasi-libc's calls, under the names the code shared with the POSIX targets uses
+eval if defined!(__wasi__) {
+    import os::wasi::errno_values as posix_errno
+    import os::wasi::libc as posix_libc
+    import os::wasi::misc as posix_fcntl
+    import os::wasi::misc as posix_misc
+    import os::wasi::types as posix_types
+}
+
 eval if defined!(__APPLE__) {
     import os::darwin::libc as darwin_libc
 }
@@ -64,7 +73,7 @@ eval if defined!(_WIN32) {
 
 /// What kind of object a path names.
 pub enum FileType derives u8 { File, Dir, Symlink, Other }
-//@ enum FileType from linux, posix: mode & S_IFMT: S_IFREG => .File, S_IFDIR => .Dir, S_IFLNK => .Symlink, _ => .Other
+//@ enum FileType from linux, posix, wasi: mode & S_IFMT: S_IFREG => .File, S_IFDIR => .Dir, S_IFLNK => .Symlink, _ => .Other
 
 /// What the file system records about a file. Times are nanoseconds since
 /// 1970-01-01 UTC.
@@ -75,11 +84,12 @@ pub struct Metadata {
     pub var accessed:  i64
     /// Null where the file system keeps no creation time.
     pub var created: i64?
-    /// The permission bits. On Windows 0o444 for a read-only file, else 0o666.
+    /// The permission bits. On Windows 0o444 for a read-only file, else 0o666;
+    /// WASI keeps none and reports 0.
     pub var mode: u16
     //@ from linux statx: file_type = file_type_from(stx_mode), size = stx_size, modified = statx_ns(stx_mtime),
     //@+   accessed = statx_ns(stx_atime), created = statx_created(stx_mask, stx_btime), mode = stx_mode & 0o7777
-    //@ from posix stat: file_type = file_type_from(st_mode), size = to_u64(st_size), modified = ts_ns(st_mtim),
+    //@ from posix, wasi stat: file_type = file_type_from(st_mode), size = to_u64(st_size), modified = ts_ns(st_mtim),
     //@+   accessed = ts_ns(st_atim), created = null, mode = low_mode(st_mode)
     //@ from darwin stat: file_type = file_type_from(st_mode), size = to_u64(st_size), modified = ts_ns(st_mtimespec),
     //@+   accessed = ts_ns(st_atimespec), created = ts_ns(st_birthtimespec), mode = low_mode(st_mode)
@@ -102,7 +112,7 @@ pub struct OpenOptions {
     pub var mode: u16 = 0o666
     /// Open for `sys::poll` (Windows; other targets need nothing at open).
     pub var overlapped: bool = false
-    //@ flags linux, posix: true => O_CLOEXEC, read & !write & !append => O_RDONLY, (write | append) & !read => O_WRONLY,
+    //@ flags linux, posix, wasi: true => O_CLOEXEC, read & !write & !append => O_RDONLY, (write | append) & !read => O_WRONLY,
     //@+   read & (write | append) => O_RDWR, append => O_APPEND, truncate => O_TRUNC, create => O_CREAT,
     //@+   create_new => O_CREAT | O_EXCL
     //@ flags windows access: read => GENERIC_READ, write & !append => GENERIC_WRITE,
@@ -118,13 +128,13 @@ pub enum Whence derives u8 { Start, Current, End }
 
 /// The handle that means "the current directory" in the `_at` calls.
 /// Borrowed: never close it.
-//@ posix:   => RawHandle { value: AT_FDCWD as isize }
+//@ posix, wasi: => RawHandle { value: AT_FDCWD as isize }
 //@ windows: => RawHandle { value: -100 }
 pub inline fn cwd() -> RawHandle
 
 /// Opens `path`, taken under directory `dir` unless it is absolute. The
 /// handle is not inherited by a program the process starts later.
-//@ posix:   openat(dir, path, opts, opts.mode)
+//@ posix, wasi: openat(dir, path, opts, opts.mode)
 //@ windows: hand
 pub fn open_at(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle
 
@@ -138,7 +148,7 @@ pub fn open(path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
 /// described.
 //@ linux:   statx(dir, path, nofollow(follow), STATX_BASIC_STATS | STATX_BTIME, out)
 //@+         | fstatat(dir, path, out, nofollow(follow))
-//@ posix:   fstatat(dir, path, out, nofollow(follow))
+//@ posix, wasi: fstatat(dir, path, out, nofollow(follow))
 //@ windows: hand
 pub fn metadata_at(dir: RawHandle, path: OsStr, follow: bool) panic(FsError!) -> Metadata
 
@@ -149,14 +159,14 @@ pub fn metadata(path: OsStr, follow: bool) panic(FsError!) -> Metadata {
 
 /// What the file system records about the open file `h`.
 //@ linux:   statx(h, empty_path(), AT_EMPTY_PATH, STATX_BASIC_STATS | STATX_BTIME, out) | fstat(h, out)
-//@ posix:   fstat(h, out)
+//@ posix, wasi: fstat(h, out)
 //@ windows: hand
 pub fn handle_metadata(h: RawHandle) panic(FsError!) -> Metadata
 
 /// Whether `path` names something. A question, not an operation: any
 /// failure, a refused search included, answers false.
 //@ linux:   faccessat(AT_FDCWD, path, F_OK) => true
-//@ posix:   faccessat(AT_FDCWD, path, F_OK, 0) => true
+//@ posix, wasi: faccessat(AT_FDCWD, path, F_OK, 0) => true
 //@ windows: GetFileAttributesW(path) => true
 //@ on any => false
 pub fn exists(path: OsStr) -> bool
@@ -164,7 +174,7 @@ pub fn exists(path: OsStr) -> bool
 /// What kind of object `path` names, asking the OS for nothing else.
 //@ linux:   statx(AT_FDCWD, path, nofollow(follow), STATX_TYPE, out st) => file_type_from(st.stx_mode)
 //@+         | fstatat(AT_FDCWD, path, out st, nofollow(follow)) => file_type_from(st.st_mode)
-//@ posix:   fstatat(AT_FDCWD, path, out st, nofollow(follow)) => file_type_from(st.st_mode)
+//@ posix, wasi: fstatat(AT_FDCWD, path, out st, nofollow(follow)) => file_type_from(st.st_mode)
 //@ windows: hand
 pub fn file_type(path: OsStr, follow: bool) panic(FsError!) -> FileType
 
@@ -172,43 +182,43 @@ pub fn file_type(path: OsStr, follow: bool) panic(FsError!) -> FileType
 /// else. A symbolic link is followed.
 //@ linux:   statx(AT_FDCWD, path, 0, STATX_SIZE, out st) => st.stx_size
 //@+         | fstatat(AT_FDCWD, path, out st, 0) => to_u64(st.st_size)
-//@ posix:   fstatat(AT_FDCWD, path, out st, 0) => to_u64(st.st_size)
+//@ posix, wasi: fstatat(AT_FDCWD, path, out st, 0) => to_u64(st.st_size)
 //@ windows: hand
 pub fn size(path: OsStr) panic(FsError!) -> u64
 
 /// Moves the position of `h` and returns the new one, counted from the start.
-//@ posix:   libc::lseek(h, offset, whence as u8) => to_u64(r)
+//@ posix, wasi: libc::lseek(h, offset, whence as u8) => to_u64(r)
 //@ windows: hand
 pub fn seek(h: RawHandle, offset: i64, whence: Whence) panic(FsError!) -> u64
 
 /// Makes the file `h` exactly `size` bytes long: cut, or grown with zeros.
-//@ posix:   ftruncate(h, size as i64)
+//@ posix, wasi: ftruncate(h, size as i64)
 //@ windows: hand
 pub fn set_len(h: RawHandle, size: u64) panic(FsError!)
 
 /// Waits until the contents and the metadata of `h` are on the device.
 /// On macOS this asks the drive to empty its own cache too.
 //@ darwin:  libc::fcntl(h, F_FULLFSYNC, 0)
-//@ posix:   fsync(h)
+//@ posix, wasi: fsync(h)
 //@ windows: FlushFileBuffers(h)
 pub fn sync_all(h: RawHandle) panic(FsError!)
 
 /// Waits until the contents of `h` are on the device; metadata that is not
 /// needed to read them back may wait.
 //@ darwin:  libc::fcntl(h, F_FULLFSYNC, 0)
-//@ posix:   fdatasync(h)
+//@ posix, wasi: fdatasync(h)
 //@ windows: FlushFileBuffers(h)
 pub fn sync_data(h: RawHandle) panic(FsError!)
 
 /// Makes the directory `path`. `mode` is its permission bits before the
 /// umask; Windows has none and ignores it.
-//@ posix:   mkdirat(AT_FDCWD, path, mode)
+//@ posix, wasi: mkdirat(AT_FDCWD, path, mode)
 //@ windows: CreateDirectoryW(path, null)
 pub fn create_dir(path: OsStr, mode: u16) panic(FsError!)
 
 /// Removes `path` under `dir`: a directory, which must be empty, when
 /// `is_dir` holds, else a file or a link.
-//@ posix:   unlinkat(dir, path, AT_REMOVEDIR * (is_dir as i32))
+//@ posix, wasi: unlinkat(dir, path, AT_REMOVEDIR * (is_dir as i32))
 //@ windows: hand
 pub fn remove_at(dir: RawHandle, path: OsStr, is_dir: bool) panic(FsError!)
 
@@ -228,7 +238,7 @@ pub fn remove_dir(path: OsStr) panic(FsError!) {
 /// 3.15 link the new name and remove the old one, which a directory cannot
 /// do: that raises `Unsupported`.
 //@ linux:   renameat2(from_dir, from, to_dir, to, RENAME_NOREPLACE * (no_replace as u32)) | hand
-//@ posix, windows: hand
+//@ posix, wasi, windows: hand
 pub fn rename_at(from_dir: RawHandle, from: OsStr, to_dir: RawHandle, to: OsStr, no_replace: bool) panic(FsError!)
 
 /// Renames `from` to `to`.
@@ -237,47 +247,49 @@ pub fn rename(from: OsStr, to: OsStr, no_replace: bool) panic(FsError!) {
 }
 
 /// Makes `link` a second name of the file `existing`.
-//@ posix:   linkat(AT_FDCWD, existing, AT_FDCWD, link, 0)
+//@ posix, wasi: linkat(AT_FDCWD, existing, AT_FDCWD, link, 0)
 //@ windows: CreateHardLinkW(link, existing, null)
 pub fn hard_link(existing: OsStr, link: OsStr) panic(FsError!)
 
 /// Makes `link` a symbolic link to `target`. Windows must be told whether
 /// the target is a directory, and refuses without developer mode or the
 /// privilege (`PermissionDenied`).
-//@ posix:   symlinkat(target, AT_FDCWD, link)
+//@ posix, wasi: symlinkat(target, AT_FDCWD, link)
 //@ windows: CreateSymbolicLinkW(link, target, SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE | SYMBOLIC_LINK_FLAG_DIRECTORY * (target_is_dir as u32))
 pub fn symlink(target: OsStr, link: OsStr, target_is_dir: bool) panic(FsError!)
 
 /// What the symbolic link `path` points at.
-//@ posix:   readlinkat(AT_FDCWD, path, out buf[], cap)
+//@ posix, wasi: readlinkat(AT_FDCWD, path, out buf[], cap)
 //@ windows: hand
 pub fn read_link(path: OsStr) panic(FsError!) -> OsString
 
 /// The absolute path of `path` with every link followed and every "." and
 /// ".." resolved. The path must exist.
-//@ posix, windows: hand
+//@ posix, wasi, windows: hand
 pub fn canonicalize(path: OsStr) panic(FsError!) -> OsString
 
 /// The current directory of the process.
-//@ posix:   getcwd(out buf[], cap)
+//@ posix, wasi: getcwd(out buf[], cap)
 //@ windows: GetCurrentDirectoryW(cap, out buf[])
 pub fn current_dir() panic(FsError!) -> OsString
 
 /// Makes `path` the current directory of the process.
-//@ posix:   chdir(path)
+//@ posix, wasi: chdir(path)
 //@ windows: SetCurrentDirectoryW(path)
 pub fn set_current_dir(path: OsStr) panic(FsError!)
 
 /// Sets the permission bits of `path`. Windows keeps one of them: a mode
-/// with no write bit makes the file read-only.
+/// with no write bit makes the file read-only. Not on WASI, which has no
+/// permission bits.
 //@ linux:   fchmodat(AT_FDCWD, path, mode)
 //@ posix:   fchmodat(AT_FDCWD, path, mode, 0)
 //@ windows: hand
+//@ wasi:    unavailable "WASI has no permission bits"
 pub fn set_mode(path: OsStr, mode: u16) panic(FsError!)
 
 /// Sets the access and modification times of the open file `h`, in
 /// nanoseconds since 1970-01-01 UTC. A null time is left as it is.
-//@ posix, windows: hand
+//@ posix, wasi, windows: hand
 pub fn set_times(h: RawHandle, accessed: i64?, modified: i64?) panic(FsError!)
 
 /// Whether a file lock lets other handles hold a shared lock beside it.
@@ -287,20 +299,24 @@ pub enum LockKind derives u8 { Shared, Exclusive }
 /// that conflicts. The lock belongs to the open file: a second handle in
 /// the same process conflicts too. It ends with `unlock` or when the last
 /// handle to the open file is closed. On POSIX targets it binds only
-/// programs that lock too; on Windows it also stops reads and writes.
+/// programs that lock too; on Windows it also stops reads and writes. Not on
+/// WASI, which has no file locks (`try_lock` and `unlock` neither).
 //@ posix:   flock(h, lock_op(kind, false))
 //@ windows: hand
+//@ wasi:    unavailable "WASI has no file locks"
 pub fn lock(h: RawHandle, kind: LockKind) panic(FsError!)
 
 /// Locks the whole file `h` as `lock` does, without waiting: false when
 /// another handle holds a lock that conflicts.
 //@ posix:   flock(h, lock_op(kind, true)) => true; on EWOULDBLOCK => false
 //@ windows: LockFileEx(h, lock_flags(kind, true), 0, 0xFFFFFFFF, 0xFFFFFFFF, out ov) => true; on ERROR_LOCK_VIOLATION => false
+//@ wasi:    unavailable "WASI has no file locks"
 pub fn try_lock(h: RawHandle, kind: LockKind) panic(FsError!) -> bool
 
 /// Gives up the lock `h` holds on its file.
 //@ posix:   flock(h, LOCK_UN)
 //@ windows: UnlockFileEx(h, 0, 0xFFFFFFFF, 0xFFFFFFFF, out ov)
+//@ wasi:    unavailable "WASI has no file locks"
 pub fn unlock(h: RawHandle) panic(FsError!)
 
 /// Copies up to `len` bytes from the position of `from` to the position of
@@ -311,7 +327,7 @@ pub fn unlock(h: RawHandle) panic(FsError!)
 //@ linux:   copy_file_range(from, null, to, null, len, 0) | sendfile(to, from, null, len)
 //@+         ; on EXDEV | EINVAL | EOPNOTSUPP => copy_by_rw(from, to, len)
 //@ freebsd: copy_file_range(from, null, to, null, len, 0); on EXDEV | EINVAL | EOPNOTSUPP => copy_by_rw(from, to, len)
-//@ posix, windows: => copy_by_rw(from, to, len)
+//@ posix, wasi, windows: => copy_by_rw(from, to, len)
 pub fn copy_range(from: RawHandle, to: RawHandle, len: usize) panic(FsError!) -> usize
 
 /// Copies the file `from` to `to`, whole, and returns the number of bytes.
@@ -324,7 +340,7 @@ pub fn copy_range(from: RawHandle, to: RawHandle, len: usize) panic(FsError!) ->
 /// the extended attributes and ACLs.
 //@ linux:   hand
 //@ darwin:  hand
-//@ posix:   hand
+//@ posix, wasi: hand
 //@ windows: hand
 pub fn copy(from: OsStr, to: OsStr) panic(FsError!) -> u64
 
@@ -442,7 +458,8 @@ priv fn is_dots(name: [const u8;]) -> bool {
         || (name.size() == 2 && name[0] == 0x2E && name[1] == 0x2E)
 }
 
-eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+// POSIX targets and WASI: wasi-libc has the same calls over its preopened directories
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(__wasi__) {
     priv inline fn nofollow(follow: bool) -> i32 {
         if follow {
             return 0
@@ -465,17 +482,19 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         return ts_ns(t)
     }
 
-    priv inline fn lock_op(kind: LockKind, now: bool) -> i32 {
-        var how = posix_misc::LOCK_SH
-        if kind == LockKind::Exclusive {
-            how = posix_misc::LOCK_EX
-        }
+    eval if !defined!(__wasi__) {
+        priv inline fn lock_op(kind: LockKind, now: bool) -> i32 {
+            var how = posix_misc::LOCK_SH
+            if kind == LockKind::Exclusive {
+                how = posix_misc::LOCK_EX
+            }
 
-        if now {
-            how = how | posix_misc::LOCK_NB
-        }
+            if now {
+                how = how | posix_misc::LOCK_NB
+            }
 
-        return how
+            return how
+        }
     }
 
     // a time for futimens: UTIME_OMIT leaves it as it is
@@ -495,8 +514,14 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             nsec += 1000000000
         }
 
-        t.tv_sec  = sec
-        t.tv_nsec = nsec
+        t.tv_sec = sec
+        eval if defined!(__wasi__) {
+            // a C long: 32 bits on wasm32
+            t.tv_nsec = nsec as i32
+        } else {
+            t.tv_nsec = nsec
+        }
+
         return t
     }
 
@@ -616,15 +641,17 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         }
 
         set_len(dst.raw(), 0)
-        // open set the mode only if it made the file
-        var p = CPath(to)
-        if unsafe posix_libc::fchmodat(
-            posix_fcntl::AT_FDCWD,
-            unsafe p.c_ptr(),
-            a.st_mode & 0o7777,
-            0,
-        ) == -1 {
-            cold::fs_errno()
+        // open set the mode only if it made the file; WASI has no modes
+        eval if !defined!(__wasi__) {
+            var p = CPath(to)
+            if unsafe posix_libc::fchmodat(
+                posix_fcntl::AT_FDCWD,
+                unsafe p.c_ptr(),
+                a.st_mode & 0o7777,
+                0,
+            ) == -1 {
+                cold::fs_errno()
+            }
         }
 
         return dst
@@ -769,7 +796,7 @@ eval if defined!(__linux__) {
             return true
         }
     }
-} else if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+} else if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(__wasi__) {
     priv fn dir_open(@inout r: DirReader, path: OsStr) panic(FsError!) {
         var p = CPath(path)
         if p.invalid() {
@@ -840,6 +867,24 @@ eval if defined!(__linux__) {
             r._type = dirent_type(unsafe e->d_type)
             return true
         }
+    }
+}
+
+eval if defined!(__wasi__) {
+    priv fn rename_at_wasi(from_dir: RawHandle, from: OsStr, to_dir: RawHandle, to: OsStr, no_replace: bool) panic(FsError!) {
+        rename_at_posix(from_dir, from, to_dir, to, no_replace)
+    }
+
+    priv fn canonicalize_wasi(path: OsStr) panic(FsError!) -> OsString {
+        return canonicalize_posix(path)
+    }
+
+    priv fn set_times_wasi(h: RawHandle, accessed: i64?, modified: i64?) panic(FsError!) {
+        set_times_posix(h, accessed, modified)
+    }
+
+    priv fn copy_wasi(from: OsStr, to: OsStr) panic(FsError!) -> u64 {
+        return copy_posix(from, to)
     }
 }
 
