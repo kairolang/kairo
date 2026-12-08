@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Boot a UEFI image under QEMU and print what it writes to the console.
 
-    uefi_run.py <arch> <image.efi> [--until TEXT] [--timeout SECONDS]
+    uefi_run.py <arch> <image.efi> [--until TEXT] [--timeout SECONDS] [--files DIR] [--keep DIR] [--send MARK KEYS]...
 
 The image is put on a FAT volume as the default boot file (EFI/BOOT/BOOT<arch>.EFI), which the
 firmware runs when it finds nothing else to boot. The console is the serial port, on stdout, with
@@ -11,9 +11,16 @@ status: 0 for either of those, 1 on a timeout, 2 when QEMU or the firmware is mi
 
 find(arch) answers whether this machine can boot that arch: the QEMU binary and the firmware
 files. KAIRO_UEFI_FIRMWARE_<ARCH> names a firmware file the lists below do not.
+
+--files DIR copies DIR's contents to the root of the FAT volume beside the image, which is the
+volume the image was loaded from; --keep DIR copies the volume out after the run, so a test can
+read what the image wrote. --send MARK KEYS types KEYS (Python escapes: \\r, \\x1b, \\x7f) on the serial
+port, which the firmware reads as the console's keyboard, once MARK has appeared in the output; each
+--send waits for its own MARK, in order.
 """
 
 import argparse
+import codecs
 import os
 import re
 import shutil
@@ -59,6 +66,9 @@ def main():
     ap.add_argument("image")
     ap.add_argument("--until")
     ap.add_argument("--timeout", type=float, default=180)
+    ap.add_argument("--files")
+    ap.add_argument("--keep")
+    ap.add_argument("--send", nargs=2, action="append", default=[], metavar=("MARK", "KEYS"))
     a = ap.parse_args()
     got = find(a.arch)
     if not got:
@@ -70,6 +80,8 @@ def main():
         esp = os.path.join(td, "esp", "EFI", "BOOT")
         os.makedirs(esp)
         shutil.copyfile(a.image, os.path.join(esp, boot))
+        if a.files:
+            shutil.copytree(a.files, os.path.join(td, "esp"), dirs_exist_ok=True)
         cmd = [exe, *machine, "-nographic", "-no-reboot", "-net", "none"]
         if vars_:
             # two flash units: the firmware, and a private copy of its variable store
@@ -86,7 +98,9 @@ def main():
             cmd += ["-bios", code, "-drive", f"format=raw,file=fat:rw:{os.path.join(td, 'esp')}"]
         log = os.path.join(td, "serial.log")
         with open(log, "wb") as out:
-            p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
+            sends = [(m, codecs.decode(k, "unicode_escape").encode("latin-1")) for m, k in a.send]
+            p = subprocess.Popen(cmd, stdin=subprocess.PIPE if sends else subprocess.DEVNULL, stdout=out,
+                                 stderr=subprocess.STDOUT)
             end, status = time.time() + a.timeout, 1
 
             def text():
@@ -97,6 +111,12 @@ def main():
                 if p.poll() is not None:
                     status = 0
                     break
+                if sends and sends[0][0] in text():
+                    # one key at a time: the firmware's serial input has a small buffer
+                    for k in sends.pop(0)[1]:
+                        p.stdin.write(bytes([k]))
+                        p.stdin.flush()
+                        time.sleep(0.05)
                 if a.until and a.until in text():
                     status = 0
                     break
@@ -105,6 +125,8 @@ def main():
                 p.kill()
                 p.wait()
         sys.stdout.write(text())
+        if a.keep:
+            shutil.copytree(os.path.join(td, "esp"), a.keep, dirs_exist_ok=True)
         if status:
             print(f"\nuefi_run: no exit{' and no ' + repr(a.until) if a.until else ''} within {a.timeout:.0f} s", file=sys.stderr)
         return status

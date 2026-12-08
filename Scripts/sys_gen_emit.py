@@ -764,12 +764,15 @@ class Gen:
                     lines = [f"eval if {self.tiers.guard(g[0])} {{"] + ind(lines) + ["}"]
                 out += [("", 0)] + [(ln, g[3]) for ln in lines]
         if absent:
-            # the function where the target has it; elsewhere an @unavailable signature that says why
-            why = "; ".join(dict.fromkeys(reasons.values()))
+            # the function where the target has it; elsewhere an @unavailable signature that says why,
+            # one branch per reason, so each target's error names its own
             out = [(f"eval if !({self.tiers.guard(list(absent))}) {{", fn.sig_start)] \
-                + [(("    " + ln) if ln else ln, n) for ln, n in out] \
-                + [("} else {", fn.sig_start), (f'    @unavailable("{why}")', fn.sig_start),
-                   (f"    {fn.signature()}", fn.sig_start), ("}", fn.sig_start)]
+                + [(("    " + ln) if ln else ln, n) for ln, n in out]
+            for why in dict.fromkeys(reasons.values()):
+                ts = [t for t in absent if reasons[t] == why]
+                out += [(f"}} else if {self.tiers.guard(ts)} {{", absent[ts[0]]), (f'    @unavailable("{why}")', absent[ts[0]]),
+                        (f"    {fn.signature()}", absent[ts[0]])]
+            out.append(("}", fn.sig_start))
         if fn.pair:
             out += [("", 0)] + [(ln, fn.sig_start) for ln in self.emit_pair(src, fn)]
         return out
@@ -1036,8 +1039,21 @@ class Gen:
         self.check_levels()
         for s in self.sources:
             rel = Path(s.path).relative_to(self.sys_root).as_posix()
-            out[rel] = self.emit_source(s)
+            out[rel] = [(self.backend_guards(s.path, ln, n), n) for ln, n in self.emit_source(s)]
         return out
+
+    def backend_guards(self, path, line, n):
+        """`line` with each `backend!(name, ...)` of hand-written code replaced by the TIERS guards of those targets,
+        so a condition that selects a target is written once, in TIERS."""
+        def guard(m):
+            names = [x.strip() for x in m.group(1).split(",")]
+            for x in names:
+                if x not in self.tiers.backends:
+                    raise GenError(path, n, f"backend!({x}): '{x}' is not a backend of TIERS")
+            if any(self.tiers.backends[x][1] == "else" for x in names):     # the target with no guard: not the others
+                return "!(" + " || ".join(g for t, (_, g) in self.tiers.backends.items() if t not in names) + ")"
+            return "(" + self.tiers.guard(names) + ")"
+        return re.sub(r"\bbackend!\(([^)]*)\)", guard, line) if "backend!(" in line else line
 
     def check_levels(self):
         """The rules at a CPU-level boundary, which the backend does not report on every target."""

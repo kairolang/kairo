@@ -16,6 +16,7 @@ ERRORS = [
     ("sys/handle.k", "//@ posix:   close(h)\n", "//@ posix:   close(h)\n//@ posix:   close(h)\n", "both name 'linux' with the same specificity"),
     ("sys/handle.k", "//@ else:    nop\n", "//@ else:    nop\n//@ wasi, legacy, freestanding: nop\n", "used by no target"),
     ("sys/handle.k", "//@ posix:   close(h)\n", "//@ posix:   close(h)\n//@ wasi:    unavailable \"no\" | nop\n", "'unavailable' stands alone on its line"),
+    ("sys/handle.k", "//@ posix:   close(h)\n", "eval if backend!(dos) {\n}\n//@ posix:   close(h)\n", "backend!(dos): 'dos' is not a backend of TIERS"),
     # names
     ("sys/handle.k", "//@ posix:   close(h)", "//@ posix:   shut(h)", "no candidate of this line exists on linux"),
     ("sys/fs.k", "statx(AT_FDCWD, path", "statx(AT_NOWHERE, path", "constant 'AT_NOWHERE' is not defined for linux"),
@@ -181,9 +182,20 @@ def run(fixtures: Path):
         g2, t2 = gen(root)
         expect([c["call"] for c in g2.info[("handle", "close")]["wasi"]["cands"]] == ["unavailable"],
                "unavailable: the target is in the matrix")
-        expect('} else {\n    @unavailable("the fixture says no")\n    pub inline fn close(@move h: Handle) panic(FsError!)\n}'
+        expect('} else if defined!(__wasi__) {\n    @unavailable("the fixture says no")\n    pub inline fn close(@move h: Handle) panic(FsError!)\n}'
                in text(t2, "handle.k") and "eval if !(defined!(__wasi__)) {" in text(t2, "handle.k"),
                "unavailable: the other targets keep the function, the target gets an @unavailable signature")
+        f.write_text(f.read_text().replace('//@ wasi:    unavailable "the fixture says no"\n',
+                                           '//@ wasi:    unavailable "the fixture says no"\n//@ legacy:  unavailable "nor here"\n', 1))
+        _, t3 = gen(root)
+        expect('} else if defined!(__wasi__) {\n    @unavailable("the fixture says no")' in text(t3, "handle.k")
+               and '!defined!(__UEFI__) {\n    @unavailable("nor here")' in text(t3, "handle.k"),
+               "unavailable: each target's signature gives its own reason")
+        f.write_text(f.read_text() + "\neval if backend!(uefi, legacy) {\n}\neval if backend!(wasi, freestanding) {\n}\n")
+        _, t4 = gen(root)
+        expect("eval if (defined!(__UEFI__) || (defined!(__i386__)" in text(t4, "handle.k")
+               and "eval if !(defined!(__linux__)" in text(t4, "handle.k") and "backend!" not in text(t4, "handle.k"),
+               "backend!: hand-written code gets the TIERS guards, the target with none as the others' negation")
     expect("once.k" not in tree, "no central init table: a module's once values run only where it is imported")
     plain = text(Gen(fixtures / "sys", fixtures / "os", init_priority=False).tree(), "info.k")
     expect("@init_priority" not in plain and "static page_size_once: usize = page_size_init()" in plain,

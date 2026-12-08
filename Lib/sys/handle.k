@@ -29,6 +29,16 @@ eval if defined!(__wasi__) {
     import os::wasi::api as wasi
     import os::wasi::wasip1 as wasip1
 }
+eval if backend!(uefi, legacy, freestanding) {
+    import module::standin::console as standin_console
+    import module::standin::pipe as standin_pipe
+}
+eval if defined!(__UEFI__) {
+    import os::uefi::image as efi_image
+    import os::uefi::misc as efi_misc
+    import os::uefi::uefibasetype as efi_base
+    import os::uefi::uefispec as efi_spec
+}
 import module::cold
 
 /// The OS's number for an open object: a file descriptor, or the bits of a
@@ -111,7 +121,7 @@ pub fn stderr() -> RawHandle
 //@ posix:   read(h, buf)
 //@ windows: ReadFile(h, buf, out, null); on ERROR_BROKEN_PIPE | ERROR_HANDLE_EOF => 0
 //@ wasi:    hand
-//@ else:    console_read(h, buf)
+//@ else:    hand
 pub inline fn read(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize
 
 /// Writes up to `bytes.size()` bytes and returns how many were taken, which
@@ -121,25 +131,23 @@ pub inline fn read(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize
 //@ posix:   write(h, bytes); on EBADF => discarded(h, bytes)
 //@ windows: WriteFile(h, bytes, out, null); on ERROR_INVALID_HANDLE => discarded(h, bytes)
 //@ wasi:    hand
-//@ else:    console_write(h, bytes)
+//@ else:    hand
 pub inline fn write(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize
 
 /// Reads at `offset` without moving the handle's position; 0 at the end.
 /// Files only: a pipe or terminal raises `IoError` with kind `InvalidInput`.
-/// With no OS the handle is a console slot, which has no offsets: the call
-/// reads as `read` does.
+/// With no OS a console slot or a pipe end has no offsets: the call reads
+/// as `read` does.
 //@ linux:   pread64(h, buf, offset as i64)
 //@ posix:   pread(h, buf, offset as i64)
-//@ windows, wasi: hand
-//@ else:    console_read(h, buf)
+//@ windows, wasi, else: hand
 pub inline fn read_at(h: RawHandle, @inout buf: [u8;], offset: u64) panic(FsError!) -> usize
 
 /// Writes at `offset` without moving the handle's position. Files only.
-/// With no OS the call writes as `write` does.
+/// With no OS a console slot or a pipe end writes as `write` does.
 //@ linux:   pwrite64(h, bytes, offset as i64)
 //@ posix:   pwrite(h, bytes, offset as i64)
-//@ windows, wasi: hand
-//@ else:    console_write(h, bytes)
+//@ windows, wasi, else: hand
 pub inline fn write_at(h: RawHandle, bytes: [const u8;], offset: u64) panic(FsError!) -> usize
 
 /// Reads into the buffers of `bufs` in order, as one read where the OS has
@@ -159,7 +167,7 @@ pub fn write_v(h: RawHandle, bufs: [[const u8;];]) panic(FsError!) -> usize
 //@ posix:   close(h)
 //@ windows: CloseHandle(h)
 //@ wasi:    fd_close(h)
-//@ else:    nop
+//@ else:    hand
 pub inline fn close(@move h: Handle) panic(FsError!)
 
 /// Closes the object `h` names. For an owner that holds a `RawHandle`: it
@@ -167,7 +175,7 @@ pub inline fn close(@move h: Handle) panic(FsError!)
 //@ posix:   close(h)
 //@ windows: CloseHandle(h)
 //@ wasi:    fd_close(h)
-//@ else:    nop
+//@ else:    hand
 //@ notrap
 prot fn close_raw(h: RawHandle) panic(FsError!)
 
@@ -420,5 +428,182 @@ eval if defined!(_WIN32) {
             cold::fail_fs(code)
         }
         return n as usize
+    }
+}
+
+// --- no OS: console slots, pipe ends and UEFI files ---------------------------
+
+eval if backend!(uefi, legacy, freestanding) {
+    // A handle here is a console slot (0 to 2), a pipe end (odd past 2, see
+    // standin/pipe.k) or, on UEFI, a file: the address of its EFI_FILE_PROTOCOL.
+    priv inline fn is_file(h: RawHandle) -> bool {
+        eval if defined!(__UEFI__) {
+            return h.value > 2 && !standin_pipe::is_pipe(h.value)
+        }
+        return false
+    }
+
+    priv fn read_else(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize {
+        if standin_pipe::is_pipe(h.value) {
+            const n = standin_pipe::pipe_read(h.value, &buf)
+            if n < 0 { cold::fail_would_block() }
+            return n as usize
+        }
+
+        eval if defined!(__UEFI__) {
+            if is_file(h) {
+                return efi_read(h, &buf)
+            }
+        }
+        return standin_console::console_read(h.value, &buf)
+    }
+
+    priv fn write_else(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize {
+        if standin_pipe::is_pipe(h.value) {
+            const n = standin_pipe::pipe_write(h.value, bytes)
+            if n == standin_pipe::BROKEN_PIPE { cold::fail_broken_pipe() }
+            if n < 0 { cold::fail_would_block() }
+            return n as usize
+        }
+
+        eval if defined!(__UEFI__) {
+            if is_file(h) {
+                // an append handle's every write goes to the end, wherever another handle left it
+                if (h.value & EFI_APPEND) != 0 {
+                    efi_position(h, EFI_END)
+                }
+
+                return efi_write(h, bytes)
+            }
+        }
+        return standin_console::console_write(h.value, bytes)
+    }
+
+    priv fn read_at_else(h: RawHandle, @inout buf: [u8;], offset: u64) panic(FsError!) -> usize {
+        eval if defined!(__UEFI__) {
+            if is_file(h) {
+                const was = efi_position(h, null)
+                efi_position(h, offset)
+                const n = efi_read(h, &buf)
+                efi_position(h, was)
+                return n
+            }
+        }
+        return read_else(h, &buf)
+    }
+
+    priv fn write_at_else(h: RawHandle, bytes: [const u8;], offset: u64) panic(FsError!) -> usize {
+        eval if defined!(__UEFI__) {
+            if is_file(h) {
+                const was = efi_position(h, null)
+                efi_position(h, offset)
+                const n = efi_write(h, bytes)
+                efi_position(h, was)
+                return n
+            }
+        }
+        return write_else(h, bytes)
+    }
+
+    priv fn close_raw_else(h: RawHandle) panic(FsError!) {
+        if standin_pipe::is_pipe(h.value) {
+            standin_pipe::pipe_close(h.value)
+            return
+        }
+
+        eval if defined!(__UEFI__) {
+            // after ExitBootServices the protocol's code may be gone: nothing to call
+            if is_file(h) && efi_boot() != &null {
+                const unsafe *f = efi_file(h)
+                unsafe f->Close(f)
+            }
+        }
+    }
+
+    priv fn close_else(@move h: Handle) panic(FsError!) {
+        close_raw_else(Handle::release(h))
+    }
+}
+
+eval if defined!(__UEFI__) {
+    /// The boot services, or null once ExitBootServices has run.
+    prot fn efi_boot() -> unsafe *efi_spec::EFI_BOOT_SERVICES {
+        const unsafe *st = efi_image::system_table()
+        if st == &null {
+            return &null
+        }
+
+        return unsafe st->BootServices
+    }
+
+    /// The bit of a file handle's value that marks it opened for appending.
+    /// The firmware has no append mode; an EFI_FILE_PROTOCOL comes from the
+    /// pool, 8-aligned, so the value's low 3 bits are free (bits 0 and 1
+    /// stay clear, which is how a file differs from a pipe end).
+    prot eval EFI_APPEND: isize = 4
+    /// SetPosition's end of file.
+    prot eval EFI_END: u64 = 0xFFFFFFFFFFFFFFFF
+
+    /// The file `h` names.
+    prot inline fn efi_file(h: RawHandle) -> unsafe *efi_misc::EFI_FILE_PROTOCOL {
+        return unsafe (((h.value & ~(7 as isize)) as usize) as unsafe *efi_misc::EFI_FILE_PROTOCOL)
+    }
+
+    /// Raises EFI status `r` unless it is a success.
+    prot fn efi_check(r: efi_base::EFI_STATUS) panic(FsError!) {
+        if (r as isize) < 0 {
+            cold::fail_fs(cold::efi_code(r as usize))
+        }
+    }
+
+    /// Raises when the file system is gone: after ExitBootServices a file
+    /// is run-time state that no longer exists.
+    prot fn efi_live() panic(FsError!) {
+        if efi_boot() == &null {
+            cold::fail_fs(cold::efi_code(efi_base::EFI_UNSUPPORTED as usize))
+        }
+    }
+
+    // One Read of file `h`.
+    priv fn efi_read(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize {
+        efi_live()
+        if buf.size() == 0 {
+            return 0
+        }
+
+        const unsafe *f = efi_file(h)
+        var n = cold::clamp_max(buf.size(), 0x7FFFFFFF) as cold::EfiUintn
+        efi_check(unsafe f->Read(f, unsafe &n, unsafe (&buf[0] as unsafe *void)))
+        return n as usize
+    }
+
+    // One Write of file `h`.
+    priv fn efi_write(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize {
+        efi_live()
+        if bytes.size() == 0 {
+            return 0
+        }
+
+        const unsafe *f = efi_file(h)
+        var n = cold::clamp_max(bytes.size(), 0x7FFFFFFF) as cold::EfiUintn
+        efi_check(unsafe f->Write(f, unsafe &n, unsafe (&bytes[0] as unsafe *const void as unsafe *void)))
+        return n as usize
+    }
+
+    /// The position of file `h`, or `to` once it is moved there. A
+    /// directory can be moved to 0 only and has no position to ask for.
+    prot fn efi_position(h: RawHandle, to: u64?) panic(FsError!) -> u64 {
+        efi_live()
+        const unsafe *f = efi_file(h)
+        if to != null {
+            efi_check(unsafe f->SetPosition(f, to))
+            if to != EFI_END {
+                return to
+            }
+        }
+
+        var at: u64 = 0
+        efi_check(unsafe f->GetPosition(f, unsafe &at))
+        return at
     }
 }

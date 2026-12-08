@@ -5010,6 +5010,9 @@ sys/cpu_type_check_uefi.k	sys.gen	os.raw
 sys/gen_fixtures.k	sys.gen	os.raw,eval.if
 sys/gen_lost_module.k	sys.gen	eval.if
 sys/gen_selftest.k	sys.gen	-
+sys/legacy/input_run.k	sys.gen	os.raw
+sys/legacy/tty_run.k	sys.gen	os.raw
+sys/legacy/type_check.k	sys.gen	os.raw
 sys/lib_args_run.k	sys.gen	os.raw
 sys/lib_env_run.k	sys.gen	os.raw
 sys/lib_env_set_run.k	sys.gen	os.raw
@@ -5039,6 +5042,11 @@ sys/net_type_check.k	sys.gen	os.raw
 sys/net_udp_run.k	sys.gen	os.raw
 sys/net_unix_run.k	sys.gen	os.raw
 sys/net_wine_run.k	sys.gen	os.raw
+sys/uefi/fs_run.k	sys.gen	os.raw,target.uefi
+sys/uefi/input_run.k	sys.gen	os.raw,target.uefi
+sys/uefi/pipe_run.k	sys.gen	os.raw,target.uefi
+sys/uefi/tty_run.k	sys.gen	os.raw,target.uefi
+sys/uefi/type_check.k	sys.gen	os.raw,target.uefi
 sys/wasi_fs_tty_run.k	sys.gen	os.raw
 sys/wasi_fs_tty_unavailable.k	sys.gen	os.raw
 unit/arena_cleanups.k	compiler.base	tooling.api

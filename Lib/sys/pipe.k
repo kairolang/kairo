@@ -29,6 +29,9 @@ eval if defined!(__FreeBSD__) {
 eval if defined!(__NetBSD__) {
     import os::netbsd::libc as bsd_libc
 }
+eval if backend!(uefi, legacy, freestanding) {
+    import module::standin::pipe as standin_pipe
+}
 eval if defined!(_WIN32) {
     import builtin::ctypes::c_wchar
     import os::windows::sys as win
@@ -57,8 +60,13 @@ pub class Pipe {
 }
 
 /// Makes a pipe. With `overlapped` both ends are opened for `sys::poll`:
-/// non-blocking on Linux, macOS and the BSDs, overlapped on Windows.
+/// non-blocking on Linux, macOS and the BSDs, overlapped on Windows. With no
+/// OS (UEFI, legacy BIOS, freestanding) the pipe joins two handles of this
+/// program through a ring buffer, and neither end ever waits: a read of an
+/// empty pipe whose write end is open, or a write to a full one, raises the
+/// would-block `IoError` whatever `overlapped` says.
 //@ posix, windows: hand
+//@ else: hand
 pub fn create(overlapped: bool) panic(SpawnError!) -> Pipe
 
 // --- by hand ----------------------------------------------------------------
@@ -141,5 +149,13 @@ eval if defined!(_WIN32) {
             }
             return Pipe(unsafe Handle::adopt(RawHandle { value: unsafe (r as usize) as isize }), unsafe Handle::adopt(RawHandle { value: unsafe (w as usize) as isize }))
         }
+    }
+}
+
+eval if backend!(uefi, legacy, freestanding) {
+    priv fn create_else(overlapped: bool) panic(SpawnError!) -> Pipe {
+        const r = standin_pipe::pipe_new()
+        if r == 0 { panic OutOfMemory { code: 0 } }
+        return Pipe(unsafe Handle::adopt(RawHandle { value: r }), unsafe Handle::adopt(RawHandle { value: r | 2 }))
     }
 }

@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
 """Boots a disk image under QEMU's SeaBIOS and prints what the BIOS wrote to the screen.
 
-    qemu_boot.py <qemu> <disk-out> <part>[@<lba>] ... [--until TEXT] [--timeout S]
+    qemu_boot.py <qemu> <disk-out> <part>[@<lba>] ... [--until TEXT] [--timeout S] [--send MARK KEYS]...
 
 The disk is the parts laid at their sectors (the first at 0), padded to whole sectors.
 QEMU runs with -nographic, where SeaBIOS copies int 10h output to the serial port, which
 is stdout. The run ends when the machine powers off, when TEXT has appeared, or after the
 timeout (60 s; exit 1). Only what follows SeaBIOS's "Booting from Hard Disk..." line is
 printed, with carriage returns dropped.
+
+--send MARK KEYS types KEYS (Python escapes: \\r, \\x1b, \\x7f) on the serial port, which SeaBIOS reads as
+the keyboard, once MARK has appeared in the output; each --send waits for its own MARK, in order.
 """
 
+import codecs
 import subprocess
 import sys
+import time
 import threading
 
 SECTOR = 512
@@ -19,10 +24,12 @@ SECTOR = 512
 
 def main(argv):
     qemu, disk, rest = argv[1], argv[2], argv[3:]
-    until, timeout, parts = None, 60.0, []
+    until, timeout, parts, sends = None, 60.0, [], []
     while rest:
         a = rest.pop(0)
-        if a == "--until":
+        if a == "--send":
+            sends.append((rest.pop(0).encode(), codecs.decode(rest.pop(0), "unicode_escape").encode("latin-1")))
+        elif a == "--until":
             until = rest.pop(0).encode()
         elif a == "--timeout":
             timeout = float(rest.pop(0))
@@ -44,7 +51,7 @@ def main(argv):
 
     p = subprocess.Popen(
         [qemu, "-nographic", "-no-reboot", "-net", "none", "-drive", "format=raw,file=" + disk],
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        stdin=subprocess.PIPE if sends else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     timer = threading.Timer(timeout, p.kill)
     timer.start()
     out = bytearray()
@@ -54,6 +61,12 @@ def main(argv):
         if not b:
             break
         out.extend(b)
+        if sends and sends[0][0] in out:
+            # one key at a time: the firmware's serial input has a small buffer
+            for k in sends.pop(0)[1]:
+                p.stdin.write(bytes([k]))
+                p.stdin.flush()
+                time.sleep(0.05)
         if until is not None and until in out:
             found = True
             p.kill()

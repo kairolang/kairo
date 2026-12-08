@@ -93,8 +93,6 @@ posix::libc::unlinkat(i32, unsafe *const c_char, i32) -> i32 @errno
 posix::libc::write(i32, unsafe *const void, usize) -> isize @eintr(retry) @errno @maxlen(darwin: INT_MAX)
 standin::clock::counter_ns() -> u64 @nofail
 standin::clock::spin_until(u64) -> void @nofail
-standin::console::console_read(isize, [u8;]) -> usize @nofail
-standin::console::console_write(isize, [const u8;]) -> usize @nofail
 standin::entropy::cpu_random([u8;]) -> usize @nofail
 standin::heap::heap_map(usize) -> usize @nofail
 standin::heap::heap_release(usize, usize) -> void @nofail

@@ -24,6 +24,18 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     import os::posix::misc as posix_misc
     import os::posix::termios as posix_termios
 }
+eval if defined!(__UEFI__) {
+    import os::uefi::image as efi_image
+}
+eval if backend!(legacy) {
+    eval if !defined!(__i386__) {
+        compile_error!("tty on legacy needs 32-bit x86 code: the BIOS is called in real mode")
+    }
+    import os::legacy::bda
+}
+eval if backend!(uefi, legacy) {
+    import module::standin::console as standin_console
+}
 eval if defined!(_WIN32) {
     import os::windows::sys as win
     import os::windows::types as win_types
@@ -40,6 +52,7 @@ pub struct Size {
 /// is closed or is no terminal is simply not one.
 //@ posix, wasi: isatty(h) => r == 1
 //@ windows: GetConsoleMode(h, out) => true
+//@ uefi, legacy: => h.value >= 0 && h.value <= 2
 //@ on any => false
 pub fn is_terminal(h: RawHandle) -> bool
 
@@ -47,20 +60,24 @@ pub fn is_terminal(h: RawHandle) -> bool
 /// on WASI.
 //@ posix:   hand
 //@ windows: GetConsoleScreenBufferInfo(h, out info) => window_size(info.srWindow.Left, info.srWindow.Top, info.srWindow.Right, info.srWindow.Bottom)
+//@ uefi, legacy: hand
 //@ wasi:    unavailable "WASI cannot ask a terminal its size"
 //@ on any => null
 pub fn size(h: RawHandle) -> Size?
 
 /// Makes console `h` obey escape sequences (colours, cursor moves). Only a
-/// Windows console needs asking; everywhere else this does nothing.
-//@ posix, wasi: nop
+/// Windows console needs asking; everywhere else this does nothing, and
+/// the UEFI and BIOS consoles show no escape sequence.
+//@ posix, wasi, uefi, legacy: nop
 //@ windows: hand
 pub fn enable_vt(h: RawHandle) panic(FsError!)
 
 /// Writes UTF-8 `text` to `h` and returns the bytes taken. A Windows
 /// console receives it as UTF-16, so it shows right in every code page;
-/// any other handle receives the bytes as they are.
+/// any other handle receives the bytes as they are. With no OS a console
+/// takes the text as handle's write does.
 //@ posix, wasi: write(h, text)
+//@ uefi, legacy: => handle::write(h, text)
 //@ windows: hand
 pub fn write_text(h: RawHandle, text: [const u8;]) panic(FsError!) -> usize
 
@@ -73,8 +90,11 @@ pub struct Mode {
 /// `restore`. Each key then reaches the program as it is typed: no echo,
 /// no line editing, no signal from Ctrl-C. On a POSIX terminal output is
 /// no longer processed either, so a line ends with "\r\n". A Windows
-/// console sends arrow and function keys as escape sequences. Not on WASI.
-//@ posix, windows: hand
+/// console sends arrow and function keys as escape sequences. With no OS
+/// the firmware or BIOS keyboard stops echoing and editing a line: keys
+/// come as typed, the cursor keys as escape sequences, as from a terminal.
+/// Not on WASI.
+//@ posix, windows, uefi, legacy: hand
 //@ wasi:    unavailable "WASI has no terminal modes"
 pub fn enter_raw(h: RawHandle) panic(FsError!) -> Mode
 
@@ -82,6 +102,7 @@ pub fn enter_raw(h: RawHandle) panic(FsError!) -> Mode
 /// not yet read is dropped.
 //@ posix:   tcsetattr(h, TCSAFLUSH, unsafe &m._saved)
 //@ windows: SetConsoleMode(h, m._saved)
+//@ uefi, legacy: hand
 //@ wasi:    unavailable "WASI has no terminal modes"
 pub fn restore(h: RawHandle, m: Mode) panic(FsError!)
 
@@ -157,5 +178,68 @@ eval if defined!(_WIN32) {
             cold::fs_bool_trap()
         }
         return text.size()
+    }
+}
+
+eval if backend!(uefi, legacy) {
+    priv fn enter_raw_uefi(h: RawHandle) panic(FsError!) -> Mode {
+        if h.value < 0 || h.value > 2 {
+            cold::fail_fs(cold::invalid_input())
+        }
+
+        return Mode { _saved: standin_console::console_raw(true) as u8 }
+    }
+
+    priv fn restore_uefi(h: RawHandle, m: Mode) panic(FsError!) {
+        standin_console::console_raw(m._saved != 0)
+    }
+
+    priv fn enter_raw_legacy(h: RawHandle) panic(FsError!) -> Mode {
+        return enter_raw_uefi(h)
+    }
+
+    priv fn restore_legacy(h: RawHandle, m: Mode) panic(FsError!) {
+        restore_uefi(h, m)
+    }
+}
+
+eval if defined!(__UEFI__) {
+    // the size of the text mode ConOut is in, from QueryMode
+    priv fn size_uefi(h: RawHandle) -> Size? {
+        const unsafe *st = efi_image::system_table()
+        if h.value < 0 || h.value > 2 || st == &null {
+            return null
+        }
+
+        unsafe {
+            const unsafe *out = st->ConOut
+            if out == &null {
+                return null
+            }
+
+            var cols: cold::EfiUintn = 0
+            var rows: cold::EfiUintn = 0
+            if out->QueryMode(out, out->Mode->Mode as cold::EfiUintn, unsafe &cols, unsafe &rows) != 0 {
+                return null
+            }
+
+            return Size { cols: cols as u16, rows: rows as u16 }
+        }
+    }
+}
+
+eval if backend!(legacy) {
+    // the BIOS data area: columns at 0x44A, rows less one at 0x484, which
+    // a BIOS older than the EGA leaves 0 for its 25 rows
+    priv fn size_legacy(h: RawHandle) -> Size? {
+        if h.value < 0 || h.value > 2 {
+            return null
+        }
+
+        unsafe {
+            const unsafe *area = bda::get()
+            const rows = if area->video_rows_minus_one == 0 => 25 as u16 else => area->video_rows_minus_one as u16 + 1
+            return Size { cols: area->video_columns, rows: rows }
+        }
     }
 }

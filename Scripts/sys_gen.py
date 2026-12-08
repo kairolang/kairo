@@ -52,6 +52,9 @@ keeps the `Type` value in a local for the call, and a function with a panic set 
 `from <backends> <C struct>: field = expr, ...`, `to <backends> <C struct>: field = expr, ...` and
 `translate <backends>: CODE | CODE => Type, CODE => kind .Kind, _ => kind .Other`.
 
+Hand-written code names a target's condition as `backend!(<name>[, <name>])`, which the generator replaces by the
+TIERS guards of those targets: the condition that selects a target is written in TIERS alone.
+
 Generated code calls the hand-written `cold` module of the sys tree: ERR_MIN, `<group>_<capture>[_trap][_intr]`
 (raise; `_trap` stops on a misused handle; `_intr` returns when the call was interrupted), `interrupted_<capture>`,
 `fail_<group>`, `trap_misuse`, `would_block`, `libc_code`, `win_code`, `nt_code`, `efi_code`, `wsa_code`,

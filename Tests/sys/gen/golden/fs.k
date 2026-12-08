@@ -17,10 +17,10 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     import os::posix::types as os_posix_types
 }
 import module::cold
-eval if !(defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(_WIN32) || defined!(__wasi__) || defined!(__UEFI__) || defined!(__KAIRO_LEGACY_BIOS__)) {
+eval if !(defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(_WIN32) || defined!(__wasi__) || defined!(__UEFI__) || (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !defined!(_WIN32) && !defined!(__APPLE__) && !defined!(__UEFI__)) {
     compile_error!("fs does not exist on freestanding: the fixture gives it no file system")
 }
-eval if defined!(__KAIRO_LEGACY_BIOS__) {
+eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !defined!(_WIN32) && !defined!(__APPLE__) && !defined!(__UEFI__) {
     compile_error!("fs does not exist on legacy: the fixture gives it no file system")
 }
 eval if defined!(__wasi__) {

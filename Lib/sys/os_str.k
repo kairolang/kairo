@@ -301,6 +301,49 @@ prot class CPath {
     }
 }
 
+/// Decodes the WTF-8 character at `b[at]` into `c` and returns its length
+/// in bytes, or 0 when the bytes there are not WTF-8 (a surrogate's three
+/// bytes are taken).
+prot fn decode_wtf8(b: [const u8;], at: usize, @inout c: u32) -> usize {
+    const n           = b.size()
+    var   v           = b[at] as u32
+    var   more: usize = 0
+    if v < 0x80 {
+        more = 0
+    } else if v >= 0xC2 && v < 0xE0 {
+        v    = v & 0x1F
+        more = 1
+    } else if v >= 0xE0 && v < 0xF0 {
+        v    = v & 0x0F
+        more = 2
+    } else if v >= 0xF0 && v < 0xF5 {
+        v    = v & 0x07
+        more = 3
+    } else {
+        return 0
+    }
+
+    if at + more >= n && more != 0 {
+        return 0
+    }
+
+    for var k: usize = 1; k <= more; ++k {
+        const t = b[at + k] as u32
+        if (t & 0xC0) != 0x80 {
+            return 0
+        }
+
+        v = (v << 6) | (t & 0x3F)
+    }
+
+    if v > 0x10FFFF {
+        return 0
+    }
+
+    c = v
+    return more + 1
+}
+
 // Units of a path Win32 opens without the long-path prefix: MAX_PATH less
 // the 12 that CreateDirectoryW keeps for an 8.3 name.
 priv eval LONG_PATH: usize = 248
@@ -309,9 +352,10 @@ priv inline fn is_sep(u: u16) -> bool {
     return u == 0x5C || u == 0x2F
 }
 
-/// A path as a Win32 call takes it: WTF-8 converted to UTF-16 and a zero
-/// unit, on the stack up to WIDE_STACK units, else on the heap. A zero byte
-/// inside the text, or bytes that are not WTF-8, make it `invalid()`.
+/// A path as a Win32 or UEFI call takes it: WTF-8 converted to UTF-16 and a
+/// zero unit, on the stack up to WIDE_STACK units, else on the heap; UEFI
+/// gets backslashes for slashes. A zero byte inside the text, or bytes that
+/// are not WTF-8, make it `invalid()`.
 ///
 /// A path too long for the Win32 limit (MAX_PATH, 248 units for a
 /// directory) is made absolute with GetFullPathNameW, which resolves ".",
@@ -349,47 +393,14 @@ prot class WPath {
 
         var i: usize = 0
         while i < n {
-            var c           = b[i] as u32
-            var more: usize = 0
-            if c == 0 {
-                self._bad = true
-                break
-            } else if c < 0x80 {
-                more = 0
-            } else if c >= 0xC2 && c < 0xE0 {
-                c    = c & 0x1F
-                more = 1
-            } else if c >= 0xE0 && c < 0xF0 {
-                c    = c & 0x0F
-                more = 2
-            } else if c >= 0xF0 && c < 0xF5 {
-                c    = c & 0x07
-                more = 3
-            } else {
+            var   c:   u32 = 0
+            const used     = decode_wtf8(b, i, &c)
+            if used == 0 || c == 0 {
                 self._bad = true
                 break
             }
 
-            if i + more >= n && more != 0 {
-                self._bad = true
-                break
-            }
-
-            for var k: usize = 1; k <= more; ++k {
-                const t = b[i + k] as u32
-                if (t & 0xC0) != 0x80 {
-                    self._bad = true
-                }
-
-                c = (c << 6) | (t & 0x3F)
-            }
-
-            if self._bad || c > 0x10FFFF {
-                self._bad = true
-                break
-            }
-
-            i += more + 1
+            i += used
             if c >= 0x10000 {
                 c -= 0x10000
                 self.put((0xD800 + (c >> 10)) as u16)
@@ -520,6 +531,17 @@ prot class WPath {
                 self._on_heap = true
                 self._len     = len + 1
                 return
+            }
+        } else if defined!(__UEFI__) {
+            // the firmware's separator is the backslash alone
+            for var i: usize = 0; i + 1 < self._len; ++i {
+                if self.unit(i) == 0x2F {
+                    if self._on_heap {
+                        self._heap[i] = 0x5C
+                    } else {
+                        self._stack[i] = 0x5C
+                    }
+                }
             }
         }
     }

@@ -36,6 +36,17 @@ eval if defined!(__wasi__) {
     import os::wasi::wasip1 as os_wasip1
 }
 
+eval if defined!(__UEFI__) {
+    import os::uefi::uefibasetype as os_efi
+
+    /// The firmware's UINTN: a size or count it reads or writes through a pointer.
+    eval if defined!(__i386__) {
+        pub type EfiUintn = u32
+    } else {
+        pub type EfiUintn = u64
+    }
+}
+
 // after the os families: on the musl targets a C struct loses its members when
 // another library's C headers are brought in ahead of the family's own
 import builtin::alloc_raw::oom_retry
@@ -160,8 +171,15 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         return r as i32 == os_wasip1::ERRNO_INTR
     }
 } else {
-    // no os: a stand-in raises its own errors, with these codes
+    // no os: a stand-in raises its own errors, with these codes. sys's own
+    // codes sit above every EFI status, so the two never meet
+    pub eval WOULD_BLOCK_CODE: i32 = 0x40000001
+    pub eval BROKEN_PIPE_CODE: i32 = 0x40000002
+
     pub inline fn invalid_input() -> i32 {
+        eval if defined!(__UEFI__) {
+            return efi_code(os_efi::EFI_INVALID_PARAMETER as usize)
+        }
         return 1
     }
 
@@ -170,10 +188,31 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     }
 
     pub inline fn would_block(code: i32) -> bool {
-        return false
+        return code == WOULD_BLOCK_CODE
     }
 
     pub fn trap_misuse(code: i32) {}
+
+    /// A pipe end that would have to wait: what a non-blocking handle of a
+    /// hosted target raises (EAGAIN), since nothing here could wake a wait.
+    @cold_path @no_inline
+    pub fn fail_would_block() panic(FsError!) {
+        panic IoError { kind: ErrorKind::ResourceLimit, code: WOULD_BLOCK_CODE }
+    }
+
+    /// A write to a pipe whose read end is closed (EPIPE).
+    @cold_path @no_inline
+    pub fn fail_broken_pipe() panic(FsError!) {
+        panic IoError { kind: ErrorKind::BrokenPipe, code: BROKEN_PIPE_CODE }
+    }
+
+    /// A condition the firmware gives no status for, found by sys itself:
+    /// an `IoError` of `kind` with `code`, or `AlreadyExists` when `exists`.
+    @cold_path @no_inline
+    pub fn fail_fs_kind(kind: ErrorKind, code: i32, exists: bool) panic(FsError!) {
+        if exists { panic AlreadyExists { code: code } }
+        panic IoError { kind: kind, code: code }
+    }
 }
 
 eval if defined!(__linux__) {
@@ -199,9 +238,10 @@ eval if defined!(__linux__) {
     }
 }
 
-/// The EFI status `r` as a code: the high bit cleared, so it fits `i32`.
+/// The EFI status `r` as a code: its low 32 bits, which is how the uefi
+/// translate table compares the EFI_ constants on 32- and 64-bit firmware.
 pub inline fn efi_code(r: usize) -> i32 {
-    return (r & 0x7FFFFFFF) as i32
+    return (r as u32) as i32
 }
 
 // --- lengths --------------------------------------------------------------

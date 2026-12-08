@@ -59,6 +59,13 @@ eval if defined!(__linux__) {
     import os::linux::types as linux_types
 }
 
+eval if defined!(__UEFI__) {
+    import os::uefi::image as efi_image
+    import os::uefi::misc as efi_misc
+    import os::uefi::uefibasetype as efi_base
+    import os::uefi::uefispec as efi_spec
+}
+
 eval if defined!(_WIN32) {
     import os::windows::minwinbase as minwinbase
     import os::windows::misc as win_misc
@@ -84,8 +91,8 @@ pub struct Metadata {
     pub var accessed:  i64
     /// Null where the file system keeps no creation time.
     pub var created: i64?
-    /// The permission bits. On Windows 0o444 for a read-only file, else 0o666;
-    /// WASI keeps none and reports 0.
+    /// The permission bits. On Windows and UEFI 0o444 for a read-only file,
+    /// else 0o666; WASI keeps none and reports 0.
     pub var mode: u16
     //@ from linux statx: file_type = file_type_from(stx_mode), size = stx_size, modified = statx_ns(stx_mtime),
     //@+   accessed = statx_ns(stx_atime), created = statx_created(stx_mask, stx_btime), mode = stx_mode & 0o7777
@@ -129,13 +136,13 @@ pub enum Whence derives u8 { Start, Current, End }
 /// The handle that means "the current directory" in the `_at` calls.
 /// Borrowed: never close it.
 //@ posix, wasi: => RawHandle { value: AT_FDCWD as isize }
-//@ windows: => RawHandle { value: -100 }
+//@ windows, uefi: => RawHandle { value: -100 }
 pub inline fn cwd() -> RawHandle
 
 /// Opens `path`, taken under directory `dir` unless it is absolute. The
 /// handle is not inherited by a program the process starts later.
 //@ posix, wasi: openat(dir, path, opts, opts.mode)
-//@ windows: hand
+//@ windows, uefi: hand
 pub fn open_at(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle
 
 /// Opens `path`.
@@ -149,7 +156,7 @@ pub fn open(path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
 //@ linux:   statx(dir, path, nofollow(follow), STATX_BASIC_STATS | STATX_BTIME, out)
 //@+         | fstatat(dir, path, out, nofollow(follow))
 //@ posix, wasi: fstatat(dir, path, out, nofollow(follow))
-//@ windows: hand
+//@ windows, uefi: hand
 pub fn metadata_at(dir: RawHandle, path: OsStr, follow: bool) panic(FsError!) -> Metadata
 
 /// What the file system records about `path`.
@@ -160,7 +167,7 @@ pub fn metadata(path: OsStr, follow: bool) panic(FsError!) -> Metadata {
 /// What the file system records about the open file `h`.
 //@ linux:   statx(h, empty_path(), AT_EMPTY_PATH, STATX_BASIC_STATS | STATX_BTIME, out) | fstat(h, out)
 //@ posix, wasi: fstat(h, out)
-//@ windows: hand
+//@ windows, uefi: hand
 pub fn handle_metadata(h: RawHandle) panic(FsError!) -> Metadata
 
 /// Whether `path` names something. A question, not an operation: any
@@ -168,6 +175,7 @@ pub fn handle_metadata(h: RawHandle) panic(FsError!) -> Metadata
 //@ linux:   faccessat(AT_FDCWD, path, F_OK) => true
 //@ posix, wasi: faccessat(AT_FDCWD, path, F_OK, 0) => true
 //@ windows: GetFileAttributesW(path) => true
+//@ uefi:    hand
 //@ on any => false
 pub fn exists(path: OsStr) -> bool
 
@@ -175,7 +183,7 @@ pub fn exists(path: OsStr) -> bool
 //@ linux:   statx(AT_FDCWD, path, nofollow(follow), STATX_TYPE, out st) => file_type_from(st.stx_mode)
 //@+         | fstatat(AT_FDCWD, path, out st, nofollow(follow)) => file_type_from(st.st_mode)
 //@ posix, wasi: fstatat(AT_FDCWD, path, out st, nofollow(follow)) => file_type_from(st.st_mode)
-//@ windows: hand
+//@ windows, uefi: hand
 pub fn file_type(path: OsStr, follow: bool) panic(FsError!) -> FileType
 
 /// The size of the file `path` names, in bytes, asking the OS for nothing
@@ -183,17 +191,17 @@ pub fn file_type(path: OsStr, follow: bool) panic(FsError!) -> FileType
 //@ linux:   statx(AT_FDCWD, path, 0, STATX_SIZE, out st) => st.stx_size
 //@+         | fstatat(AT_FDCWD, path, out st, 0) => to_u64(st.st_size)
 //@ posix, wasi: fstatat(AT_FDCWD, path, out st, 0) => to_u64(st.st_size)
-//@ windows: hand
+//@ windows, uefi: hand
 pub fn size(path: OsStr) panic(FsError!) -> u64
 
 /// Moves the position of `h` and returns the new one, counted from the start.
 //@ posix, wasi: libc::lseek(h, offset, whence as u8) => to_u64(r)
-//@ windows: hand
+//@ windows, uefi: hand
 pub fn seek(h: RawHandle, offset: i64, whence: Whence) panic(FsError!) -> u64
 
 /// Makes the file `h` exactly `size` bytes long: cut, or grown with zeros.
 //@ posix, wasi: ftruncate(h, size as i64)
-//@ windows: hand
+//@ windows, uefi: hand
 pub fn set_len(h: RawHandle, size: u64) panic(FsError!)
 
 /// Waits until the contents and the metadata of `h` are on the device.
@@ -201,6 +209,7 @@ pub fn set_len(h: RawHandle, size: u64) panic(FsError!)
 //@ darwin:  libc::fcntl(h, F_FULLFSYNC, 0)
 //@ posix, wasi: fsync(h)
 //@ windows: FlushFileBuffers(h)
+//@ uefi:    hand
 pub fn sync_all(h: RawHandle) panic(FsError!)
 
 /// Waits until the contents of `h` are on the device; metadata that is not
@@ -208,18 +217,20 @@ pub fn sync_all(h: RawHandle) panic(FsError!)
 //@ darwin:  libc::fcntl(h, F_FULLFSYNC, 0)
 //@ posix, wasi: fdatasync(h)
 //@ windows: FlushFileBuffers(h)
+//@ uefi:    => sync_all_uefi(h)
 pub fn sync_data(h: RawHandle) panic(FsError!)
 
 /// Makes the directory `path`. `mode` is its permission bits before the
-/// umask; Windows has none and ignores it.
+/// umask; Windows and UEFI have none and ignore it.
 //@ posix, wasi: mkdirat(AT_FDCWD, path, mode)
 //@ windows: CreateDirectoryW(path, null)
+//@ uefi:    hand
 pub fn create_dir(path: OsStr, mode: u16) panic(FsError!)
 
 /// Removes `path` under `dir`: a directory, which must be empty, when
 /// `is_dir` holds, else a file or a link.
 //@ posix, wasi: unlinkat(dir, path, AT_REMOVEDIR * (is_dir as i32))
-//@ windows: hand
+//@ windows, uefi: hand
 pub fn remove_at(dir: RawHandle, path: OsStr, is_dir: bool) panic(FsError!)
 
 /// Removes the file or link `path`.
@@ -238,7 +249,7 @@ pub fn remove_dir(path: OsStr) panic(FsError!) {
 /// 3.15 link the new name and remove the old one, which a directory cannot
 /// do: that raises `Unsupported`.
 //@ linux:   renameat2(from_dir, from, to_dir, to, RENAME_NOREPLACE * (no_replace as u32)) | hand
-//@ posix, wasi, windows: hand
+//@ posix, wasi, windows, uefi: hand
 pub fn rename_at(from_dir: RawHandle, from: OsStr, to_dir: RawHandle, to: OsStr, no_replace: bool) panic(FsError!)
 
 /// Renames `from` to `to`.
@@ -249,6 +260,7 @@ pub fn rename(from: OsStr, to: OsStr, no_replace: bool) panic(FsError!) {
 /// Makes `link` a second name of the file `existing`.
 //@ posix, wasi: linkat(AT_FDCWD, existing, AT_FDCWD, link, 0)
 //@ windows: CreateHardLinkW(link, existing, null)
+//@ uefi:    unavailable "UEFI's file systems (FAT) have no links"
 pub fn hard_link(existing: OsStr, link: OsStr) panic(FsError!)
 
 /// Makes `link` a symbolic link to `target`. Windows must be told whether
@@ -256,26 +268,30 @@ pub fn hard_link(existing: OsStr, link: OsStr) panic(FsError!)
 /// privilege (`PermissionDenied`).
 //@ posix, wasi: symlinkat(target, AT_FDCWD, link)
 //@ windows: CreateSymbolicLinkW(link, target, SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE | SYMBOLIC_LINK_FLAG_DIRECTORY * (target_is_dir as u32))
+//@ uefi:    unavailable "UEFI's file systems (FAT) have no links"
 pub fn symlink(target: OsStr, link: OsStr, target_is_dir: bool) panic(FsError!)
 
 /// What the symbolic link `path` points at.
 //@ posix, wasi: readlinkat(AT_FDCWD, path, out buf[], cap)
 //@ windows: hand
+//@ uefi:    unavailable "UEFI's file systems (FAT) have no links"
 pub fn read_link(path: OsStr) panic(FsError!) -> OsString
 
 /// The absolute path of `path` with every link followed and every "." and
 /// ".." resolved. The path must exist.
-//@ posix, wasi, windows: hand
+//@ posix, wasi, windows, uefi: hand
 pub fn canonicalize(path: OsStr) panic(FsError!) -> OsString
 
 /// The current directory of the process.
 //@ posix, wasi: getcwd(out buf[], cap)
 //@ windows: GetCurrentDirectoryW(cap, out buf[])
+//@ uefi:    hand
 pub fn current_dir() panic(FsError!) -> OsString
 
 /// Makes `path` the current directory of the process.
 //@ posix, wasi: chdir(path)
 //@ windows: SetCurrentDirectoryW(path)
+//@ uefi:    hand
 pub fn set_current_dir(path: OsStr) panic(FsError!)
 
 /// Sets the permission bits of `path`. Windows keeps one of them: a mode
@@ -285,11 +301,12 @@ pub fn set_current_dir(path: OsStr) panic(FsError!)
 //@ posix:   fchmodat(AT_FDCWD, path, mode, 0)
 //@ windows: hand
 //@ wasi:    unavailable "WASI has no permission bits"
+//@ uefi:    unavailable "UEFI keeps no permission bits: a file's EFI_FILE_READ_ONLY attribute is all it has"
 pub fn set_mode(path: OsStr, mode: u16) panic(FsError!)
 
 /// Sets the access and modification times of the open file `h`, in
 /// nanoseconds since 1970-01-01 UTC. A null time is left as it is.
-//@ posix, wasi, windows: hand
+//@ posix, wasi, windows, uefi: hand
 pub fn set_times(h: RawHandle, accessed: i64?, modified: i64?) panic(FsError!)
 
 /// Whether a file lock lets other handles hold a shared lock beside it.
@@ -304,6 +321,7 @@ pub enum LockKind derives u8 { Shared, Exclusive }
 //@ posix:   flock(h, lock_op(kind, false))
 //@ windows: hand
 //@ wasi:    unavailable "WASI has no file locks"
+//@ uefi:    unavailable "UEFI's file protocol has no locks"
 pub fn lock(h: RawHandle, kind: LockKind) panic(FsError!)
 
 /// Locks the whole file `h` as `lock` does, without waiting: false when
@@ -311,12 +329,14 @@ pub fn lock(h: RawHandle, kind: LockKind) panic(FsError!)
 //@ posix:   flock(h, lock_op(kind, true)) => true; on EWOULDBLOCK => false
 //@ windows: LockFileEx(h, lock_flags(kind, true), 0, 0xFFFFFFFF, 0xFFFFFFFF, out ov) => true; on ERROR_LOCK_VIOLATION => false
 //@ wasi:    unavailable "WASI has no file locks"
+//@ uefi:    unavailable "UEFI's file protocol has no locks"
 pub fn try_lock(h: RawHandle, kind: LockKind) panic(FsError!) -> bool
 
 /// Gives up the lock `h` holds on its file.
 //@ posix:   flock(h, LOCK_UN)
 //@ windows: UnlockFileEx(h, 0, 0xFFFFFFFF, 0xFFFFFFFF, out ov)
 //@ wasi:    unavailable "WASI has no file locks"
+//@ uefi:    unavailable "UEFI's file protocol has no locks"
 pub fn unlock(h: RawHandle) panic(FsError!)
 
 /// Copies up to `len` bytes from the position of `from` to the position of
@@ -327,7 +347,7 @@ pub fn unlock(h: RawHandle) panic(FsError!)
 //@ linux:   copy_file_range(from, null, to, null, len, 0) | sendfile(to, from, null, len)
 //@+         ; on EXDEV | EINVAL | EOPNOTSUPP => copy_by_rw(from, to, len)
 //@ freebsd: copy_file_range(from, null, to, null, len, 0); on EXDEV | EINVAL | EOPNOTSUPP => copy_by_rw(from, to, len)
-//@ posix, wasi, windows: => copy_by_rw(from, to, len)
+//@ posix, wasi, windows, uefi: => copy_by_rw(from, to, len)
 pub fn copy_range(from: RawHandle, to: RawHandle, len: usize) panic(FsError!) -> usize
 
 /// Copies the file `from` to `to`, whole, and returns the number of bytes.
@@ -341,7 +361,7 @@ pub fn copy_range(from: RawHandle, to: RawHandle, len: usize) panic(FsError!) ->
 //@ linux:   hand
 //@ darwin:  hand
 //@ posix, wasi: hand
-//@ windows: hand
+//@ windows, uefi: hand
 pub fn copy(from: OsStr, to: OsStr) panic(FsError!) -> u64
 
 /// One entry of a directory.
@@ -1565,6 +1585,592 @@ eval if defined!(_WIN32) {
                 }
 
                 keep(&r, &data)
+            }
+
+            if !is_dots(r._name.bytes()) {
+                return true
+            }
+        }
+    }
+}
+
+// --- UEFI: the Simple File System and File protocols ------------------------
+
+eval if defined!(__UEFI__) {
+    // The volume the image was loaded from, opened on first use, and the
+    // current directory: UEFI has none, so sys keeps one, absolute and
+    // "/"-separated, "" for the root.
+    priv static efi_root: isize    = 0
+    priv static efi_cwd:  OsString
+
+    priv eval EFI_READ:   u64 = efi_misc::EFI_FILE_MODE_READ
+    priv eval EFI_WRITE:  u64 = efi_misc::EFI_FILE_MODE_WRITE
+    priv eval EFI_CREATE: u64 = efi_misc::EFI_FILE_MODE_CREATE
+    priv eval EFI_DIR:    u64 = efi_misc::EFI_FILE_DIRECTORY
+
+    priv fn efi_fail(status: efi_base::EFI_STATUS) panic(FsError!) {
+        cold::fail_fs(cold::efi_code(status as usize))
+    }
+
+    priv fn root_dir() panic(FsError!) -> RawHandle {
+        handle::efi_live()
+        if efi_root != 0 {
+            return RawHandle { value: efi_root }
+        }
+
+        const unsafe *bs    = handle::efi_boot()
+        const unsafe *image = efi_image::image_handle()
+        // a program that names its own entry has no start code to keep the image handle
+        if image == &null {
+            efi_fail(efi_base::EFI_UNSUPPORTED)
+        }
+
+        var li_guid = efi_misc::EFI_LOADED_IMAGE_PROTOCOL_GUID
+        var sfs_guid = efi_misc::EFI_SIMPLE_FILE_SYSTEM_PROTOCOL_GUID
+        var li:   unsafe *efi_misc::EFI_LOADED_IMAGE_PROTOCOL       = &null
+        var sfs:  unsafe *efi_misc::EFI_SIMPLE_FILE_SYSTEM_PROTOCOL = &null
+        var root: unsafe *efi_misc::EFI_FILE_PROTOCOL               = &null
+        unsafe {
+            handle::efi_check(
+                bs->HandleProtocol(
+                    image,
+                    unsafe &li_guid,
+                    (unsafe &li) as unsafe *unsafe *void,
+                ),
+            )
+
+            handle::efi_check(
+                bs->HandleProtocol(
+                    li->DeviceHandle,
+                    unsafe &sfs_guid,
+                    (unsafe &sfs) as unsafe *unsafe *void,
+                ),
+            )
+
+            handle::efi_check(sfs->OpenVolume(sfs, unsafe &root))
+            efi_root = (root as usize) as isize
+        }
+
+        return RawHandle { value: efi_root }
+    }
+
+    // `path` made absolute against the current directory, "." and ".."
+    // resolved, "/"-separated; the root is "/"
+    priv fn absolute(path: OsStr) -> OsString {
+        var   parts: [[const u8;]]
+        const cwd                  = efi_cwd.bytes()
+        const b                    = path.bytes()
+        const rel = b.size() == 0 || (b[0] != 0x2F && b[0] != 0x5C)
+        for var pass: u32 = 0; pass < 2; ++pass {
+            const text         = if pass == 0 => (if rel => cwd else => b[0..0]) else => b
+            var   start: usize = 0
+            for var i: usize = 0; i <= text.size(); ++i {
+                if i < text.size() && text[i] != 0x2F && text[i] != 0x5C {
+                    continue
+                }
+
+                const part = text[start..i]
+                start = i + 1
+                if part.size() == 0 || (part.size() == 1 && part[0] == 0x2E) {
+                    continue
+                }
+
+                if part.size() == 2 && part[0] == 0x2E && part[1] == 0x2E {
+                    if parts.size() > 0 {
+                        parts.pop()
+                    }
+
+                    continue
+                }
+
+                parts.push(part)
+            }
+        }
+
+        var out: [u8]
+        for p in parts {
+            out.push(0x2F)
+            for c in p {
+                out.push(c)
+            }
+        }
+
+        if out.size() == 0 {
+            out.push(0x2F)
+        }
+
+        return OsString::from_bytes(out)
+    }
+
+    // Opens `path` under `dir` with `mode`; a file it makes gets `attrs`.
+    // The current directory is applied here: the firmware opens a relative
+    // name under the directory handle the call is made on.
+    priv fn efi_open(dir: RawHandle, path: OsStr, mode: u64, attrs: u64) panic(FsError!) -> RawHandle {
+        var base = dir
+        var full = OsString()
+        var name = path
+        if dir.value == -100
+            || (path.size() > 0 && (path.bytes()[0] == 0x2F || path.bytes()[0] == 0x5C)) {
+            base = root_dir()
+            full = absolute(path)
+            name = full.as_os_str()
+        } else {
+            handle::efi_live()
+        }
+
+        var wide = WPath(name)
+        if wide.invalid() {
+            cold::fail_fs(cold::invalid_input())
+        }
+
+        const unsafe *at = handle::efi_file(base)
+        var f: unsafe *efi_misc::EFI_FILE_PROTOCOL = &null
+        unsafe {
+            handle::efi_check(
+                at->Open(
+                    at,
+                    unsafe &f,
+                    unsafe (wide.c_ptr() as unsafe *const u16 as unsafe *u16),
+                    mode,
+                    attrs,
+                ),
+            )
+
+            return RawHandle { value: (f as usize) as isize }
+        }
+    }
+
+    // null when `path` cannot be opened for reading, for whatever reason
+    priv fn efi_probe(dir: RawHandle, path: OsStr) -> Handle? {
+        try {
+            return unsafe Handle::adopt(efi_open(dir, path, EFI_READ, 0))
+        } catch {
+            return null
+        }
+    }
+
+    // The EFI_FILE_INFO of `h`, in a buffer grown to fit its name.
+    priv fn get_info(h: RawHandle) panic(FsError!) -> [u64] {
+        handle::efi_live()
+        const unsafe *f   = handle::efi_file(h)
+        var          guid = efi_misc::EFI_FILE_INFO_ID
+        var          buf  = [u64]::with_len(64)
+        loop {
+            var n = (buf.size() * 8) as cold::EfiUintn
+            const r = unsafe f->GetInfo(
+                f,
+                unsafe &guid,
+                unsafe &n,
+                unsafe (&buf[0] as unsafe *void),
+            )
+
+            if r == efi_base::EFI_BUFFER_TOO_SMALL {
+                buf = [u64]::with_len((n as usize + 7) / 8)
+                continue
+            }
+
+            handle::efi_check(r)
+            return buf
+        }
+    }
+
+    priv fn set_info(h: RawHandle, @inout buf: [u64]) panic(FsError!) {
+        const unsafe *f    = handle::efi_file(h)
+        const unsafe *info = info_of(&buf)
+        var          guid  = efi_misc::EFI_FILE_INFO_ID
+        unsafe {
+            handle::efi_check(
+                f->SetInfo(
+                    f,
+                    unsafe &guid,
+                    info->Size as cold::EfiUintn,
+                    info as unsafe *void,
+                ),
+            )
+        }
+    }
+
+    priv inline fn info_of(@inout buf: [u64]) -> unsafe *efi_misc::EFI_FILE_INFO {
+        return unsafe (&buf[0] as unsafe *efi_misc::EFI_FILE_INFO)
+    }
+
+    priv inline fn is_dir_info(@inout buf: [u64]) -> bool {
+        return unsafe (info_of(&buf)->Attribute & EFI_DIR) != 0
+    }
+
+    // Days from 1970-01-01 to the civil date y-m-d, and back: Howard
+    // Hinnant's days_from_civil and civil_from_days
+    // (howardhinnant.github.io/date_algorithms.html).
+    priv fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+        const y   = if month <= 2 => year - 1 else => year
+        const era = (if y >= 0 => y else => y - 399) / 400
+        const yoe = y - era * 400
+        const doy = (153 * (if month > 2 => month - 3 else => month + 9) + 2) / 5 + day - 1
+        const doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        return era * 146097 + doe - 719468
+    }
+
+    // EFI_TIME as nanoseconds since 1970 UTC; null for the zero time a file
+    // system that keeps no such time reports. The local time it holds is
+    // UTC less TimeZone minutes; an unspecified zone (FAT's) is taken as UTC.
+    priv fn time_ns(t: efi_base::EFI_TIME) -> i64? {
+        if t.Year == 0 {
+            return null
+        }
+
+        const day     = days_from_civil(t.Year, t.Month, t.Day)
+        var   s:  i64 = day * 86400 + (t.Hour as i64) * 3600 + (t.Minute as i64) * 60 + t.Second
+        if (t.TimeZone as i32) != efi_spec::EFI_UNSPECIFIED_TIMEZONE {
+            s += (t.TimeZone as i64) * 60
+        }
+
+        return s * 1000000000 + (t.Nanosecond as i64)
+    }
+
+    priv fn efi_time(ns: i64, @inout t: efi_base::EFI_TIME) {
+        var s = ns / 1000000000
+        var n = ns % 1000000000
+        if n < 0 {
+            n += 1000000000
+            s -= 1
+        }
+
+        var days = s / 86400
+        var sec  = s % 86400
+        if sec < 0 {
+            sec += 86400
+            days -= 1
+        }
+
+        const z   = days + 719468
+        const era = (if z >= 0 => z else => z - 146096) / 146097
+        const doe = z - era * 146097
+        const yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+        const doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+        const mp  = (5 * doy + 2) / 153
+        const d   = doy - (153 * mp + 2) / 5 + 1
+        const m   = if mp < 10 => mp + 3 else => mp - 9
+        t.Year       = (yoe + era * 400 + (if m <= 2 => 1 else => 0)) as u16
+        t.Month      = m as u8
+        t.Day        = d as u8
+        t.Hour       = (sec / 3600) as u8
+        t.Minute     = ((sec / 60) % 60) as u8
+        t.Second     = (sec % 60) as u8
+        t.Nanosecond = n as u32
+        t.TimeZone   = efi_spec::EFI_UNSPECIFIED_TIMEZONE as i16
+    }
+
+    priv fn metadata_of(@inout buf: [u64]) -> Metadata {
+        const unsafe *info = info_of(&buf)
+        unsafe {
+            const modified? = time_ns(info->ModificationTime)
+            const accessed? = time_ns(info->LastAccessTime)
+            return Metadata {
+                file_type: if (info->Attribute & EFI_DIR) != 0 => FileType::Dir
+                           else => FileType::File,
+                size:      info->FileSize,
+                modified:  modified ?? 0,
+                accessed:  accessed ?? (modified ?? 0),
+                created:   time_ns(info->CreateTime),
+                mode:      if (info->Attribute & (efi_misc::EFI_FILE_READ_ONLY as u64)) != 0 => 0o444 as u16
+                           else => 0o666 as u16,
+            }
+        }
+    }
+
+    priv fn open_at_uefi(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
+        const writes = opts.write || opts.append || opts.truncate || opts.create || opts.create_new
+        if opts.create_new && efi_probe(dir, path) != null {
+            cold::fail_fs_kind(ErrorKind::Other, 0, true)
+        }
+
+        // the firmware opens for reading always, and makes a file only when it may write
+        var mode = EFI_READ
+        if writes {
+            mode = mode | EFI_WRITE
+        }
+
+        if opts.create || opts.create_new {
+            mode = mode | EFI_CREATE
+        }
+
+        var h = unsafe Handle::adopt(efi_open(dir, path, mode, 0))
+        if opts.truncate {
+            set_len_uefi(h.raw(), 0)
+        }
+
+        // the firmware has no append mode: the handle carries the mark, and
+        // handle's write moves to the end of file before each write
+        if opts.append {
+            return unsafe Handle::adopt(
+                RawHandle { value: Handle::release(h).value | handle::EFI_APPEND },
+            )
+        }
+
+        return h
+    }
+
+    priv fn metadata_at_uefi(dir: RawHandle, path: OsStr, follow: bool) panic(FsError!) -> Metadata {
+        var h   = unsafe Handle::adopt(efi_open(dir, path, EFI_READ, 0))
+        var buf = get_info(h.raw())
+        return metadata_of(&buf)
+    }
+
+    priv fn handle_metadata_uefi(h: RawHandle) panic(FsError!) -> Metadata {
+        var buf = get_info(h)
+        return metadata_of(&buf)
+    }
+
+    priv fn exists_uefi(path: OsStr) -> bool {
+        return efi_probe(cwd(), path) != null
+    }
+
+    priv fn file_type_uefi(path: OsStr, follow: bool) panic(FsError!) -> FileType {
+        return metadata_at_uefi(cwd(), path, follow).file_type
+    }
+
+    priv fn size_uefi(path: OsStr) panic(FsError!) -> u64 {
+        return metadata_at_uefi(cwd(), path, true).size
+    }
+
+    priv fn seek_uefi(h: RawHandle, offset: i64, whence: Whence) panic(FsError!) -> u64 {
+        var base: i64 = 0
+        if whence == Whence::Current {
+            base = handle::efi_position(h, null) as i64
+        } else if whence == Whence::End {
+            var buf = get_info(h)
+            base = (unsafe info_of(&buf)->FileSize) as i64
+        }
+
+        const to = base + offset
+        if to < 0 {
+            cold::fail_fs(cold::invalid_input())
+        }
+
+        return handle::efi_position(h, to as u64)
+    }
+
+    priv fn set_len_uefi(h: RawHandle, size: u64) panic(FsError!) {
+        var buf = get_info(h)
+        unsafe {
+            info_of(&buf)->FileSize = size
+        }
+
+        set_info(h, &buf)
+    }
+
+    priv fn sync_all_uefi(h: RawHandle) panic(FsError!) {
+        handle::efi_live()
+        const unsafe *f = handle::efi_file(h)
+        handle::efi_check(unsafe f->Flush(f))
+    }
+
+    priv fn create_dir_uefi(path: OsStr, mode: u16) panic(FsError!) {
+        // Open with CREATE opens what is there: the test comes first
+        if efi_probe(cwd(), path) != null {
+            cold::fail_fs_kind(ErrorKind::Other, 0, true)
+        }
+
+        var h = unsafe Handle::adopt(
+            efi_open(cwd(), path, EFI_READ | EFI_WRITE | EFI_CREATE, EFI_DIR),
+        )
+    }
+
+    // whether directory `h` holds anything besides "." and ".."
+    priv fn has_entries(h: RawHandle) panic(FsError!) -> bool {
+        var   r     = DirReader(h.value)
+        const found = dir_next(&r)
+        r._dir = -1
+        handle::efi_position(h, 0)
+        return found
+    }
+
+    priv fn remove_at_uefi(dir: RawHandle, path: OsStr, is_dir: bool) panic(FsError!) {
+        const h = efi_open(dir, path, EFI_READ | EFI_WRITE, 0)
+        try {
+            var buf = get_info(h)
+            if is_dir_info(&buf) != is_dir {
+                cold::fail_fs_kind(
+                    if is_dir => ErrorKind::NotADirectory else => ErrorKind::IsADirectory,
+                    0,
+                    false,
+                )
+            }
+
+            if is_dir && has_entries(h) {
+                cold::fail_fs_kind(ErrorKind::DirectoryNotEmpty, 0, false)
+            }
+        } catch e {
+            handle::close_raw(h)
+            panic e
+        }
+
+        // Delete closes the file whatever it answers
+        const unsafe *f = handle::efi_file(h)
+        const        r  = unsafe f->Delete(f)
+        if r != 0 {
+            efi_fail(
+                if r == efi_base::EFI_WARN_DELETE_FAILURE => efi_base::EFI_ACCESS_DENIED else => r,
+            )
+        }
+    }
+
+    priv fn rename_at_uefi(from_dir: RawHandle, from: OsStr, to_dir: RawHandle, to: OsStr, no_replace: bool) panic(FsError!) {
+        // SetInfo takes the new name as an absolute path when it starts with
+        // a separator: one is made from `to`, which therefore must not be
+        // under a directory handle
+        if to_dir.value != -100
+            && !(to.size() > 0 && (to.bytes()[0] == 0x2F || to.bytes()[0] == 0x5C)) {
+            cold::fail_fs(cold::invalid_input())
+        }
+
+        var target = absolute(to)
+        var old?   = efi_probe(to_dir, to)
+        if old != null {
+            if no_replace {
+                cold::fail_fs_kind(ErrorKind::Other, 0, true)
+            }
+
+            // the firmware will not rename over a file: the old one goes first
+            var   info = get_info(old.raw())
+            const dir  = is_dir_info(&info)
+            old = null
+            remove_at_uefi(to_dir, to, dir)
+        }
+
+        var h = unsafe Handle::adopt(
+            efi_open(from_dir, from, EFI_READ | EFI_WRITE, 0),
+        )
+
+        var buf  = get_info(h.raw())
+        var wide = WPath(target.as_os_str())
+        if wide.invalid() {
+            cold::fail_fs(cold::invalid_input())
+        }
+
+        // a new EFI_FILE_INFO: the fixed part as it was, the new name after it
+        const fixed = efi_misc::SIZE_OF_EFI_FILE_INFO as usize
+        var   next  = [u64]::with_len((fixed + wide.size() * 2 + 7) / 8)
+        unsafe {
+            const unsafe *src = &buf[0] as unsafe *u8
+            const unsafe *dst = &next[0] as unsafe *u8
+            for var i: usize = 0; i < fixed; ++i {
+                *(dst + i) = *(src + i)
+            }
+
+            const unsafe *name = wide.c_ptr() as unsafe *const u16
+            const unsafe *out  = (dst + fixed) as unsafe *u16
+            for var i: usize = 0; i < wide.size(); ++i {
+                *(out + i) = *(name + i)
+            }
+
+            info_of(&next)->Size = (fixed + wide.size() * 2) as u64
+        }
+
+        set_info(h.raw(), &next)
+    }
+
+    priv fn canonicalize_uefi(path: OsStr) panic(FsError!) -> OsString {
+        var full = absolute(path)
+        var h = unsafe Handle::adopt(
+            efi_open(cwd(), full.as_os_str(), EFI_READ, 0),
+        )
+
+        return full
+    }
+
+    priv fn current_dir_uefi() panic(FsError!) -> OsString {
+        if efi_cwd.size() == 0 {
+            return OsString::from_bytes(b"/")
+        }
+
+        return OsString::from_bytes(efi_cwd.bytes())
+    }
+
+    priv fn set_current_dir_uefi(path: OsStr) panic(FsError!) {
+        var full = absolute(path)
+        if metadata_at_uefi(cwd(), full.as_os_str(), true).file_type != FileType::Dir {
+            cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
+        }
+
+        efi_cwd = if full.size() == 1 => OsString() else => full
+    }
+
+    priv fn set_times_uefi(h: RawHandle, accessed: i64?, modified: i64?) panic(FsError!) {
+        var buf = get_info(h)
+        unsafe {
+            const unsafe *info = info_of(&buf)
+            if accessed != null {
+                efi_time(accessed, &info->LastAccessTime)
+            }
+
+            if modified != null {
+                efi_time(modified, &info->ModificationTime)
+            }
+        }
+
+        set_info(h, &buf)
+    }
+
+    priv fn copy_uefi(from: OsStr, to: OsStr) panic(FsError!) -> u64 {
+        var src = open(from, OpenOptions { read: true })
+        var dst = open(
+            to,
+            OpenOptions { write: true, create: true, truncate: true },
+        )
+
+        return copy_rest(src.raw(), dst.raw())
+    }
+
+    priv fn dir_open(@inout r: DirReader, path: OsStr) panic(FsError!) {
+        const h = efi_open(cwd(), path, EFI_READ, 0)
+        r._dir = h.value
+        var buf = get_info(h)
+        if !is_dir_info(&buf) {
+            cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
+        }
+    }
+
+    priv fn dir_close(dir: isize) {
+        try {
+            handle::close_raw(RawHandle { value: dir })
+        } catch { }
+    }
+
+    // A Read of a directory gives the next entry's EFI_FILE_INFO, nothing at the end.
+    priv fn dir_next(@inout r: DirReader) panic(FsError!) -> bool {
+        handle::efi_live()
+        const unsafe *f = handle::efi_file(RawHandle { value: r._dir })
+        loop {
+            if r._buf.size() < 512 {
+                r._buf = [u8]::with_len(512)
+            }
+
+            var n = r._buf.size() as cold::EfiUintn
+            const st = unsafe f->Read(
+                f,
+                unsafe &n,
+                unsafe (&r._buf[0] as unsafe *void),
+            )
+
+            if st == efi_base::EFI_BUFFER_TOO_SMALL {
+                r._buf = [u8]::with_len(n as usize)
+                continue
+            }
+
+            handle::efi_check(st)
+            if n == 0 {
+                return false
+            }
+
+            const unsafe *info = unsafe (&r._buf[0] as unsafe *efi_misc::EFI_FILE_INFO)
+            const        fixed = efi_misc::SIZE_OF_EFI_FILE_INFO as usize
+            unsafe {
+                const        units = ((info->Size as usize) - fixed) / 2
+                const unsafe *name = (&r._buf[0] as unsafe *u8 + fixed) as unsafe *const u16
+                r._name = OsString::from_wide(Slice<const u16>(name, units))
+                r._type = if (info->Attribute & EFI_DIR) != 0 => FileType::Dir
+                          else => FileType::File
             }
 
             if !is_dots(r._name.bytes()) {

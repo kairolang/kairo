@@ -238,4 +238,9 @@ pub fn raise_io(e: IoError) panic(NetError!) {
 //@+   ERRNO_INVAL => kind .InvalidInput, ERRNO_NAMETOOLONG | ERRNO_ILSEQ => kind .InvalidFilename,
 //@+   ERRNO_ROFS => kind .ReadOnlyFilesystem, ERRNO_NOSPC => kind .StorageFull, ERRNO_XDEV => kind .CrossesDevices,
 //@+   ERRNO_LOOP => kind .FilesystemLoop, ERRNO_BUSY => kind .Busy, ERRNO_PIPE => kind .BrokenPipe, _ => kind .Other
+//@ translate uefi: EFI_NOT_FOUND => NotFound, EFI_ACCESS_DENIED | EFI_SECURITY_VIOLATION => PermissionDenied,
+//@+   EFI_OUT_OF_RESOURCES => OutOfMemory, EFI_UNSUPPORTED => Unsupported, EFI_TIMEOUT => TimedOut,
+//@+   EFI_INVALID_PARAMETER | EFI_BAD_BUFFER_SIZE | EFI_BUFFER_TOO_SMALL => kind .InvalidInput,
+//@+   EFI_WRITE_PROTECTED => kind .ReadOnlyFilesystem, EFI_VOLUME_FULL => kind .StorageFull,
+//@+   EFI_NOT_READY => kind .Busy, EFI_END_OF_FILE => kind .UnexpectedEof, _ => kind .Other
 //@ translate else: _ => kind .Other
