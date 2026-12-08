@@ -58,8 +58,9 @@ priv static env_word: u32 = 0
 // spins before a waiter sleeps: a holder copies one value and lets go
 priv eval SPINS: u32 = 100
 
-// Holds the environment lock from its making to its end.
-priv class EnvLock {
+// Holds the environment lock from its making to its end. sys::process holds
+// it while a child is made from the environment.
+prot class EnvLock {
     pub fn EnvLock(self) {
         var free: u32 = 0
         if !__builtin_atomic_cas(&env_word, &free, 1, false, MemoryOrder::Acquire, MemoryOrder::Relaxed) {

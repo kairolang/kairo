@@ -61,6 +61,13 @@
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <crt_externs.h>
+#else
+/* POSIX leaves the declaration to the program; glibc and musl only make it
+ * under _GNU_SOURCE. */
+extern "C" char **environ;
+#endif
 
 #include "posix_values.hh"
 namespace os {
@@ -119,6 +126,15 @@ using sigaction_t = struct ::sigaction;
  * cannot name it. linux.hh defines the same function for Linux. */
 #if !defined(__linux__)
 inline void sigaction_set_handler(sigaction_t *a, sighandler h) { a->sa_handler = h; }
+#endif
+inline sighandler sigaction_handler(const sigaction_t *a) { return reinterpret_cast<sighandler>(a->sa_handler); }
+
+/* The process environment as execve takes it. A shared library on macOS
+ * cannot link `environ`: _NSGetEnviron is the way there. */
+#if defined(__APPLE__)
+inline char **environ_block() { return *_NSGetEnviron(); }
+#else
+inline char **environ_block() { return ::environ; }
 #endif
 #if defined(__GLIBC__) && __WORDSIZE == 32
 using stat_t = struct ::stat64;

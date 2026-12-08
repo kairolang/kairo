@@ -552,6 +552,11 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         return c::pthread_self()
     }
 
+    /// Gives up the CPU to another runnable thread, if there is one.
+    pub inline fn sched_yield() -> i32 {
+        return c::sched_yield()
+    }
+
     pub inline fn pthread_attr_init(attr: unsafe *PthreadAttr) unsafe -> i32 {
         return c::pthread_attr_init(attr)
     }
@@ -582,6 +587,12 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         pub inline fn sigaction_set_handler(act: unsafe *Sigaction, handler: SigHandler) unsafe {
             c::os::sigaction_set_handler(act, handler)
         }
+    }
+
+    /// `act`'s sa_handler: SIG_DFL, SIG_IGN or a handler (a macro over a
+    /// union member in libc, which Kairo cannot name).
+    pub inline fn sigaction_handler(act: unsafe *const Sigaction) unsafe -> SigHandler {
+        return c::os::sigaction_handler(act)
     }
 
     /// `how` is SIG_BLOCK, SIG_UNBLOCK or SIG_SETMASK; either set may be null.
@@ -648,6 +659,12 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     }
 
     // --- environment ------------------------------------------------------
+
+    /// The process environment: a null-terminated array of "NAME=value"
+    /// strings, as execve and posix_spawn take it. setenv may replace it.
+    pub inline fn environ_block() unsafe -> unsafe *unsafe *c_char {
+        return c::os::environ_block()
+    }
 
     /// The value of environment variable `name`, or null when it is not
     /// set. The pointer is into the environment block: a later setenv or

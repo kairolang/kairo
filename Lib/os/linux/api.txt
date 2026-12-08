@@ -1019,6 +1019,7 @@ eval FF0: i32
 eval FF1: i32
 eval FFDLY: i32
 eval FFSYNC: i32
+eval FICLONE: u32
 eval FIOQSIZE: u32
 eval FNONBLOCK: i32
 eval FPE_CONDTRAP: i32
@@ -5106,6 +5107,7 @@ fn chdir(unsafe *const c_char) -> isize
 fn clock_getres(i32, unsafe *KernelTimespec) -> isize
 fn clock_gettime(i32, unsafe *KernelTimespec) -> isize
 fn clock_nanosleep(i32, i32, unsafe *const KernelTimespec, unsafe *KernelTimespec) -> isize
+fn clone_vfork(CloneFn, unsafe *void, unsafe *void, unsafe *i32) -> i32
 fn close(i32) -> isize
 fn close_range(u32, u32, u32) -> isize
 fn connect(i32, unsafe *const SockAddr, u32) -> isize
@@ -5197,6 +5199,9 @@ fn shutdown(i32, i32) -> isize
 fn sigaction_set_handler(unsafe *Sigaction, SigHandler) -> void
 fn sigaction_set_sigaction(unsafe *Sigaction, SigInfoHandler) -> void
 fn sigaltstack(unsafe *const StackT, unsafe *StackT) -> isize
+fn siginfo_code(unsafe *const SigInfo) -> i32
+fn siginfo_pid(unsafe *const SigInfo) -> i32
+fn siginfo_status(unsafe *const SigInfo) -> i32
 fn sigrtmax() -> i32
 fn sigrtmin() -> i32
 fn socket(i32, i32, i32) -> isize
@@ -5219,6 +5224,7 @@ fn wait4(i32, unsafe *i32, i32, unsafe *KernelRusage) -> isize
 fn waitid(i32, i32, unsafe *SigInfo, i32, unsafe *KernelRusage) -> isize
 fn write(i32, unsafe *const void, usize) -> isize
 fn writev(i32, unsafe *const IoVec, i32) -> isize
+type CloneFn
 type CpuSet
 type EpollEvent
 type IoUringCqe

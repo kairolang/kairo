@@ -153,6 +153,7 @@ eval if defined!(__linux__) {
     eval if defined!(FPE_FLTUNK) { pub eval FPE_FLTUNK: i32 = FPE_FLTUNK! }
     eval if defined!(GAI_NOWAIT) { pub eval GAI_NOWAIT: i32 = GAI_NOWAIT! }
     eval if defined!(GAI_WAIT) { pub eval GAI_WAIT: i32 = GAI_WAIT! }
+    pub eval FICLONE: u32 = c::os::ficlone
     pub eval GRND_INSECURE: u32 = c::os::grnd_insecure
     pub eval GRND_NONBLOCK: u32 = c::os::grnd_nonblock
     pub eval GRND_RANDOM: u32 = c::os::grnd_random

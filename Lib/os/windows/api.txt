@@ -25025,6 +25025,7 @@ fn BCryptGenRandom(BCRYPT_ALG_HANDLE, unsafe *UCHAR, ULONG, ULONG) -> NTSTATUS
 fn CancelIoEx(HANDLE, unsafe *OVERLAPPED) -> BOOL
 fn CloseHandle(HANDLE) -> BOOL
 fn ConnectEx(unsafe *void, SOCKET, unsafe *const SOCKADDR, i32, unsafe *void, DWORD, unsafe *DWORD, unsafe *OVERLAPPED) -> BOOL
+fn CopyFileExW(unsafe *const c_wchar, unsafe *const c_wchar, unsafe *BOOL, DWORD) -> BOOL
 fn CreateDirectoryW(unsafe *const c_wchar, unsafe *SECURITY_ATTRIBUTES) -> BOOL
 fn CreateEventW(unsafe *SECURITY_ATTRIBUTES, BOOL, BOOL, unsafe *const c_wchar) -> HANDLE
 fn CreateFileW(unsafe *const c_wchar, DWORD, DWORD, unsafe *SECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE) -> HANDLE

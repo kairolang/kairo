@@ -123,6 +123,18 @@ eval if defined!(__NetBSD__) {
 
     // --- threads ----------------------------------------------------------
 
+    /// The calling LWP's id. C's `_lwp_self`, renamed because a Kairo name
+    /// with a leading underscore warns (SC005W) in every importer.
+    pub inline fn lwp_self() -> i32 {
+        return c::_lwp_self()
+    }
+
+    /// The child changes to `path` when the actions run (NetBSD 10).
+    pub inline fn posix_spawn_file_actions_addchdir(actions: unsafe *PosixSpawnFileActions,
+                                                    path:    unsafe *const c_char) unsafe -> i32 {
+        return c::posix_spawn_file_actions_addchdir(actions, path)
+    }
+
     /// `name` is a printf format with one `%s`/`%p`-style argument `arg`
     /// (null for none); the result is at most PTHREAD_MAX_NAMELEN_NP bytes.
     pub inline fn pthread_setname_np(handle: PthreadT,

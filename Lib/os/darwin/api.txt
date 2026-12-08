@@ -2877,13 +2877,17 @@ eval X86_LAST_BRANCH_STATE_COUNT: u32
 eval X86_PAGEIN_STATE_COUNT: u32
 eval XUCRED_VERSION: i32
 fn clock_gettime_nsec_np(ClockId) -> u64
+fn clonefile(unsafe *const c_char, unsafe *const c_char, u32) -> i32
+fn fcopyfile(i32, i32, unsafe *void, u32) -> i32
 fn getentropy(unsafe *void, usize) -> i32
 fn kevent(i32, unsafe *const Kevent, i32, unsafe *Kevent, i32, unsafe *const Timespec) -> i32
 fn kqueue() -> i32
 fn ns_get_argc() -> i32
 fn ns_get_argv() -> unsafe *unsafe *c_char
 fn ns_get_executable_path(unsafe *c_char, unsafe *u32) -> i32
+fn posix_spawn_file_actions_addchdir_np(unsafe *PosixSpawnFileActions, unsafe *const c_char) -> i32
 fn pthread_setname_np(unsafe *const c_char) -> i32
+fn pthread_threadid_np(PthreadT, unsafe *u64) -> i32
 fn sysctl(unsafe *i32, u32, unsafe *void, unsafe *usize, unsafe *void, usize) -> i32
 fn sysctlbyname(unsafe *const c_char, unsafe *void, unsafe *usize, unsafe *void, usize) -> i32
 fn ulock_wait(u32, unsafe *void, u64, u32) -> i32
@@ -3396,7 +3400,7 @@ type Kevent
  fn posix_openpt int (int)
  fn posix_spawn int (pid_t *, const char *, const posix_spawn_file_actions_t *, const posix_spawnattr_t *, char *const *, char *const *)
  fn posix_spawn_file_actions_addchdir int (posix_spawn_file_actions_t *, const char *)
- fn posix_spawn_file_actions_addchdir_np int (posix_spawn_file_actions_t *, const char *)
++fn posix_spawn_file_actions_addchdir_np int (posix_spawn_file_actions_t *, const char *)
  fn posix_spawn_file_actions_addclose int (posix_spawn_file_actions_t *, int)
  fn posix_spawn_file_actions_adddup2 int (posix_spawn_file_actions_t *, int, int)
  fn posix_spawn_file_actions_addfchdir int (posix_spawn_file_actions_t *, int)
@@ -3541,7 +3545,7 @@ type Kevent
  fn pthread_setugid_np int (uid_t, gid_t)
  fn pthread_sigmask int (int, const sigset_t *, sigset_t *)
  fn pthread_testcancel void ()
- fn pthread_threadid_np int (pthread_t, uint64_t *)
++fn pthread_threadid_np int (pthread_t, uint64_t *)
  fn pthread_yield_np void ()
  fn ptsname char *(int)
  fn ptsname_r int (int, char *, size_t)

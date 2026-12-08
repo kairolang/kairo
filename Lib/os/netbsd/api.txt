@@ -1336,9 +1336,11 @@ fn futex(unsafe *i32, i32, i32, unsafe *const Timespec, unsafe *i32, i32, i32) -
 fn getrandom(unsafe *void, usize, u32) -> isize
 fn kevent(i32, unsafe *const Kevent, usize, unsafe *Kevent, usize, unsafe *const Timespec) -> i32
 fn kqueue() -> i32
+fn lwp_self() -> i32
 fn paccept(i32, unsafe *SockAddr, unsafe *SockLen, unsafe *const SigSet, i32) -> i32
 fn pipe2(unsafe *i32, i32) -> i32
 fn posix_fallocate(i32, i64, i64) -> i32
+fn posix_spawn_file_actions_addchdir(unsafe *PosixSpawnFileActions, unsafe *const c_char) -> i32
 fn pthread_setname_np(PthreadT, unsafe *const c_char, unsafe *void) -> i32
 fn sysctl(unsafe *const i32, u32, unsafe *void, unsafe *usize, unsafe *const void, usize) -> i32
 fn sysctlbyname(unsafe *const c_char, unsafe *void, unsafe *usize, unsafe *const void, usize) -> i32
@@ -1764,7 +1766,7 @@ type Kevent
  fn posix_memalign int (void **, size_t, size_t)
  fn posix_openpt int (int)
  fn posix_spawn int (pid_t *, const char *, const posix_spawn_file_actions_t *, const posix_spawnattr_t *, char *const *, char *const *)
- fn posix_spawn_file_actions_addchdir int (posix_spawn_file_actions_t *, const char *)
++fn posix_spawn_file_actions_addchdir int (posix_spawn_file_actions_t *, const char *)
  fn posix_spawn_file_actions_addclose int (posix_spawn_file_actions_t *, int)
  fn posix_spawn_file_actions_adddup2 int (posix_spawn_file_actions_t *, int, int)
  fn posix_spawn_file_actions_addfchdir int (posix_spawn_file_actions_t *, int)

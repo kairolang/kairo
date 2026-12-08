@@ -9,10 +9,10 @@
 ///   those calls on it.
 ///
 ///   On Windows `open_at` opens through NtCreateFile, which takes the
-///   directory handle itself; NT resolves no "." or ".." there, so a path
-///   under a handle holding either is refused. The other `_at` calls turn
-///   the handle back into its path, since Win32 opens by path alone: they
-///   work, without the protection against a swap.
+///   directory handle itself. NT resolves no "." or ".." there, so a path
+///   holding either, like the other `_at` calls, is turned back into the
+///   handle's path joined with the name, since Win32 opens by path alone:
+///   it works, without the protection against a swap.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -37,6 +37,10 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     import os::posix::libc as posix_libc
     import os::posix::misc as posix_misc
     import os::posix::types as posix_types
+}
+
+eval if defined!(__APPLE__) {
+    import os::darwin::libc as darwin_libc
 }
 
 eval if defined!(__linux__) {
@@ -303,11 +307,25 @@ pub fn unlock(h: RawHandle) panic(FsError!)
 /// and FreeBSD copy inside the kernel, and share the blocks where the file
 /// system can; elsewhere, and between file systems the kernel will not
 /// copy across, the bytes pass through a buffer.
-//@ linux:   copy_file_range(from, null, to, null, len, 0) | => copy_by_rw(from, to, len)
+//@ linux:   copy_file_range(from, null, to, null, len, 0) | sendfile(to, from, null, len)
 //@+         ; on EXDEV | EINVAL | EOPNOTSUPP => copy_by_rw(from, to, len)
 //@ freebsd: copy_file_range(from, null, to, null, len, 0); on EXDEV | EINVAL | EOPNOTSUPP => copy_by_rw(from, to, len)
 //@ posix, windows: => copy_by_rw(from, to, len)
 pub fn copy_range(from: RawHandle, to: RawHandle, len: usize) panic(FsError!) -> usize
+
+/// Copies the file `from` to `to`, whole, and returns the number of bytes.
+/// `to` is made, or emptied when it is there, and gets the permission bits
+/// of `from`; `to` naming `from` itself is InvalidInput and leaves it
+/// alone. The file system's own copy is tried first: a clone that shares
+/// the blocks (FICLONE on Linux, clonefile on macOS), then a copy inside
+/// the kernel (copy_file_range, sendfile, fcopyfile, CopyFileExW), then a
+/// buffer. Windows also copies the attributes and alternate streams, macOS
+/// the extended attributes and ACLs.
+//@ linux:   hand
+//@ darwin:  hand
+//@ posix:   hand
+//@ windows: hand
+pub fn copy(from: OsStr, to: OsStr) panic(FsError!) -> u64
 
 /// One entry of a directory.
 pub struct DirEntry {
@@ -402,6 +420,19 @@ priv fn copy_by_rw(from: RawHandle, to: RawHandle, len: usize) panic(FsError!) -
     }
 
     return n
+}
+
+// The rest of `from` into `to`, from both positions; the bytes moved.
+priv fn copy_rest(from: RawHandle, to: RawHandle) panic(FsError!) -> u64 {
+    var total: u64 = 0
+    loop {
+        const n = copy_range(from, to, 1 << 30)
+        if n == 0 {
+            return total
+        }
+
+        total += n as u64
+    }
 }
 
 // "." or ".."
@@ -561,6 +592,49 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         }
     }
 
+    // The target of a whole-file copy, opened without truncation: emptying
+    // it first would destroy `src` when the two name one file.
+    priv fn copy_target(src: RawHandle, to: OsStr) panic(FsError!) -> Handle {
+        var a: posix_types::Stat
+        if unsafe posix_libc::fstat(src.value as i32, unsafe &a) == -1 {
+            cold::fs_errno_trap()
+        }
+
+        var dst = open(
+            to,
+            OpenOptions { read: false, write: true, create: true, mode: low_mode(a.st_mode) },
+        )
+
+        var b: posix_types::Stat
+        if unsafe posix_libc::fstat(dst.raw().value as i32, unsafe &b) == -1 {
+            cold::fs_errno_trap()
+        }
+
+        if a.st_dev == b.st_dev && a.st_ino == b.st_ino {
+            cold::fail_fs(cold::invalid_input())
+        }
+
+        set_len(dst.raw(), 0)
+        // open set the mode only if it made the file
+        var p = CPath(to)
+        if unsafe posix_libc::fchmodat(
+            posix_fcntl::AT_FDCWD,
+            unsafe p.c_ptr(),
+            a.st_mode & 0o7777,
+            0,
+        ) == -1 {
+            cold::fs_errno()
+        }
+
+        return dst
+    }
+
+    priv fn copy_posix(from: OsStr, to: OsStr) panic(FsError!) -> u64 {
+        var src = open(from, OpenOptions { read: true })
+        var dst = copy_target(src.raw(), to)
+        return copy_rest(src.raw(), dst.raw())
+    }
+
     // realpath writes at most PATH_MAX bytes, which is 4096 or less on every target here
     priv fn canonicalize_posix(path: OsStr) panic(FsError!) -> OsString {
         var p = CPath(path)
@@ -599,6 +673,23 @@ eval if defined!(__linux__) {
     // the path statx takes with AT_EMPTY_PATH: the descriptor itself is meant
     priv inline fn empty_path() -> unsafe *const c_char {
         return "".c_str()
+    }
+
+    // FICLONE shares the blocks (Btrfs, XFS, bcachefs, OCFS2); any failure
+    // (EOPNOTSUPP, EXDEV, EINVAL for a file system without it) leaves `to`
+    // empty for the copy.
+    priv fn copy_linux(from: OsStr, to: OsStr) panic(FsError!) -> u64 {
+        var src = open(from, OpenOptions { read: true })
+        var dst = copy_target(src.raw(), to)
+        if unsafe linux_sys::ioctl(
+            dst.raw().value as i32,
+            linux_misc::FICLONE,
+            src.raw().value as usize,
+        ) == 0 {
+            return handle_metadata(dst.raw()).size
+        }
+
+        return copy_rest(src.raw(), dst.raw())
     }
 
     // A kernel before 3.15 has no renameat2.
@@ -751,6 +842,36 @@ eval if defined!(__linux__) {
     }
 }
 
+eval if defined!(__APPLE__) {
+    // clonefile makes `to` sharing the blocks (APFS) when `to` is not there;
+    // otherwise (EEXIST, ENOTSUP, EXDEV) fcopyfile copies data, mode,
+    // extended attributes and ACLs into the emptied target.
+    priv fn copy_darwin(from: OsStr, to: OsStr) panic(FsError!) -> u64 {
+        var a = CPath(from)
+        var b = CPath(to)
+        if a.invalid() || b.invalid() {
+            cold::fail_fs(cold::invalid_input())
+        }
+
+        if unsafe darwin_libc::clonefile(unsafe a.c_ptr(), unsafe b.c_ptr(), 0) == 0 {
+            return size(to)
+        }
+
+        var src = open(from, OpenOptions { read: true })
+        var dst = copy_target(src.raw(), to)
+        if unsafe darwin_libc::fcopyfile(
+            src.raw().value as i32,
+            dst.raw().value as i32,
+            &null,
+            darwin_libc::COPYFILE_ALL,
+        ) == -1 {
+            cold::fs_errno()
+        }
+
+        return handle_metadata(dst.raw()).size
+    }
+}
+
 eval if defined!(_WIN32) {
     // FILE_INFO_BY_HANDLE_CLASS, FINDEX_INFO_LEVELS and FINDEX_SEARCH_OPS
     // values. An enum's backing type is the C compiler's choice: int for
@@ -882,9 +1003,19 @@ eval if defined!(_WIN32) {
         }
 
         if dir.value != -100 && !is_absolute(path.bytes()) {
-            return nt_open(dir, path, opts)
+            if !has_dot_part(path.bytes()) {
+                return nt_open(dir, path, opts)
+            }
+
+            // NT takes "." and ".." as names; Win32 resolves them in a full path
+            const full = under(dir, path)
+            return win32_open(full.as_os_str(), opts)
         }
 
+        return win32_open(path, opts)
+    }
+
+    priv fn win32_open(path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
         var w = WPath(path)
         if w.invalid() {
             cold::fail_fs(cold::invalid_input())
@@ -914,15 +1045,47 @@ eval if defined!(_WIN32) {
         )
     }
 
+    // CopyFileExW opens `from` shared for reading and `to` exclusively, so
+    // a copy of a file onto itself fails with a sharing violation.
+    priv fn copy_windows(from: OsStr, to: OsStr) panic(FsError!) -> u64 {
+        var a = WPath(from)
+        var b = WPath(to)
+        if a.invalid() || b.invalid() {
+            cold::fail_fs(cold::invalid_input())
+        }
+
+        if unsafe win::CopyFileExW(unsafe a.c_ptr(), unsafe b.c_ptr(), &null, 0) == 0 {
+            cold::fs_bool()
+        }
+
+        return size(to)
+    }
+
     // A drive path, a rooted path or a share: Win32 ignores the directory.
     priv fn is_absolute(b: [const u8;]) -> bool {
         return (b.size() >= 1 && (b[0] == 0x5C || b[0] == 0x2F)) || (b.size() >= 2 && b[1] == 0x3A)
     }
 
+    // Whether a part of `b` between separators is "." or "..".
+    priv fn has_dot_part(b: [const u8;]) -> bool {
+        var part: usize = 0
+        for var i: usize = 0; i <= b.size(); ++i {
+            if i == b.size() || b[i] == 0x5C || b[i] == 0x2F {
+                if is_dots(b[part..i]) {
+                    return true
+                }
+
+                part = i + 1
+            }
+        }
+
+        return false
+    }
+
     // Opens `path` under the directory `dir` with NtCreateFile, the call that
     // takes the handle (Rust std opens with it the same way in
     // remove_dir_all). The name is relative and NT's: "\\" between parts,
-    // no "." or "..", at most 32767 units.
+    // at most 32767 units; open_at sends a name with "." or ".." elsewhere.
     priv fn nt_open(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
         var w = WPath(path, true)
         if w.invalid() {
@@ -939,13 +1102,6 @@ eval if defined!(_WIN32) {
         var part: usize = 0
         for var i: usize = 0; i <= n; ++i {
             if i == n || units[i] == 0x5C || units[i] == 0x2F {
-                // the part from `part` to `i`: "." and ".." are NT's ordinary names, not steps
-                const len = i - part
-                if (len == 1 && units[part] == 0x2E)
-                    || (len == 2 && units[part] == 0x2E && units[part + 1] == 0x2E) {
-                    cold::fail_fs(winerror::ERROR_INVALID_NAME as i32)
-                }
-
                 part = i + 1
             } else {
                 // one separator before each part but the first; empty parts vanish

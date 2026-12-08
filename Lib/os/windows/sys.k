@@ -871,6 +871,18 @@ eval if defined!(_WIN32) {
         )
     }
 
+    /// Copies the file `existing` to `new_name` with its attributes and
+    /// streams, through the file system's own copy where it has one (block
+    /// cloning on ReFS, offload on SMB). With no progress routine: its
+    /// WINAPI convention differs on i686. `cancel` may be null;
+    /// COPY_FILE_FAIL_IF_EXISTS in `flags` keeps an existing file.
+    pub inline fn CopyFileExW(existing: unsafe *const c_wchar,
+                              new_name: unsafe *const c_wchar,
+                              cancel:   unsafe *BOOL,
+                              flags:    DWORD) unsafe -> BOOL {
+        return c::os::copy_file(existing, new_name, cancel, flags)
+    }
+
     pub inline fn GetExitCodeProcess(process: HANDLE, exit_code: unsafe *DWORD) unsafe -> BOOL {
         return c::GetExitCodeProcess(process, exit_code)
     }

@@ -23,6 +23,7 @@
 #include <sys/cpuset.h>
 #include <sys/procdesc.h>
 #include <sys/random.h>
+#include <sys/thr.h>
 #include <sys/umtx.h>
 
 #include "freebsd_values.hh"
@@ -33,6 +34,13 @@ inline int cpu_count(const cpuset_t *s) { return CPU_COUNT(s); }
 inline void cpu_zero(cpuset_t *s) { CPU_ZERO(s); }
 inline void cpu_set(int cpu, cpuset_t *s) { CPU_SET(cpu, s); }
 inline bool cpu_isset(int cpu, const cpuset_t *s) { return CPU_ISSET(cpu, s); }
+
+/* thr_self(2) writes a long; it cannot fail for a valid pointer. */
+inline long long thr_self_id() {
+    long id = 0;
+    thr_self(&id);
+    return id;
+}
 
 } // namespace os
 

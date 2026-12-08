@@ -1275,6 +1275,32 @@ constexpr int at_statx_dont_sync = 0x4000;
 static_assert(AT_EMPTY_PATH == at_empty_path, "libc AT_EMPTY_PATH");
 #endif
 
+/* include/uapi/linux/fs.h: FICLONE is _IOW(0x94, 9, int), which differs
+ * per arch through _IOW's direction bits (mips, powerpc, sparc). */
+constexpr unsigned ficlone = _IOW(0x94, 9, int);
+
+/* libc's clone, which switches the child onto `stack` and calls fn(arg)
+ * there (the stack switch clone3 would need written per arch in assembly).
+ * The flags are the ones posix_spawn uses (CLONE_VM | CLONE_VFORK, so the
+ * caller sleeps until the child execs or exits) plus CLONE_PIDFD
+ * (include/uapi/linux/sched.h, 0x1000; Linux 5.2): the kernel stores a
+ * pidfd at `pidfd`. A kernel before 5.2 ignores the bit and leaves *pidfd
+ * as it was. `stack` is the top of the child's stack. */
+using clone_fn = int (*)(void *) noexcept;
+constexpr int clone_pidfd = 0x00001000;
+#if defined(CLONE_PIDFD)
+static_assert(CLONE_PIDFD == clone_pidfd, "libc CLONE_PIDFD");
+#endif
+inline int clone_vfork(clone_fn fn, void *stack, void *arg, int *pidfd) {
+    return ::clone(reinterpret_cast<int (*)(void *)>(fn), stack, CLONE_VM | CLONE_VFORK | clone_pidfd | SIGCHLD, arg,
+                   pidfd);
+}
+
+/* si_pid and si_status are macros over union members in glibc. */
+inline int siginfo_pid(const siginfo_t *i) { return i->si_pid; }
+inline int siginfo_status(const siginfo_t *i) { return i->si_status; }
+inline int siginfo_code(const siginfo_t *i) { return i->si_code; }
+
 /* include/uapi/linux/pidfd.h (O_NONBLOCK is per-arch, so this reads
  * libc's) */
 constexpr int pidfd_nonblock = O_NONBLOCK;

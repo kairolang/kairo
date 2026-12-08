@@ -133,6 +133,18 @@ eval if defined!(__FreeBSD__) {
 
     // --- threads ----------------------------------------------------------
 
+    /// The calling thread's id, the one the kernel and debuggers show:
+    /// what thr_self(2) writes.
+    pub inline fn thr_self() -> i64 {
+        return c::os::thr_self_id()
+    }
+
+    /// The child changes to `path` when the actions run (FreeBSD 13.1).
+    pub inline fn posix_spawn_file_actions_addchdir_np(actions: unsafe *PosixSpawnFileActions,
+                                                       path:    unsafe *const c_char) unsafe -> i32 {
+        return c::posix_spawn_file_actions_addchdir_np(actions, path)
+    }
+
     /// `name` is truncated to 19 bytes (MAXCOMLEN) by the kernel.
     pub inline fn pthread_setname_np(handle: PthreadT, name: unsafe *const c_char) unsafe -> i32 {
         return c::pthread_setname_np(handle, name)

@@ -18,6 +18,7 @@
 
 #include "bsd.hh"
 
+#include <lwp.h>
 #include <sys/futex.h>
 #include <sys/random.h>
 #include <sys/syscall.h>

@@ -30,6 +30,23 @@ eval if defined!(__linux__) {
         return c::pthread_setname_np(handle, name)
     }
 
+    // --- processes --------------------------------------------------------
+
+    /// Starts a child that shares this process's memory and runs `child(arg)`
+    /// on `stack` (its top) while the caller sleeps, until the child calls
+    /// execve or exits: libc's clone with CLONE_VM | CLONE_VFORK |
+    /// CLONE_PIDFD | SIGCHLD. Returns the child's pid, or -1 with errno.
+    /// From Linux 5.2 the kernel stores a pidfd at `pidfd`; an older kernel
+    /// leaves it as it was. The child must touch nothing the parent uses:
+    /// raw syscalls only, no errno, no allocation, all signals blocked
+    /// until its handlers are reset.
+    pub inline fn clone_vfork(child: CloneFn,
+                              stack: unsafe *void,
+                              arg:   unsafe *void,
+                              pidfd: unsafe *i32) unsafe -> i32 {
+        return c::os::clone_vfork(child, stack, arg, pidfd)
+    }
+
     // --- signals ----------------------------------------------------------
 
     /// Sets `act`'s sa_handler (a macro over a union member in libc, which

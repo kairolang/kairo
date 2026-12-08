@@ -1652,9 +1652,11 @@ fn kqueue() -> i32
 fn pdfork(unsafe *i32, i32) -> PidT
 fn pipe2(unsafe *i32, i32) -> i32
 fn posix_fallocate(i32, i64, i64) -> i32
+fn posix_spawn_file_actions_addchdir_np(unsafe *PosixSpawnFileActions, unsafe *const c_char) -> i32
 fn pthread_setname_np(PthreadT, unsafe *const c_char) -> i32
 fn sysctl(unsafe *const i32, u32, unsafe *void, unsafe *usize, unsafe *const void, usize) -> i32
 fn sysctlbyname(unsafe *const c_char, unsafe *void, unsafe *usize, unsafe *const void, usize) -> i32
+fn thr_self() -> i64
 fn umtx_op(unsafe *void, i32, u64, unsafe *void, unsafe *void) -> i32
 type CpuSet
 type Kevent
@@ -2096,7 +2098,7 @@ type UmtxTime
  fn posix_memalign int (void **, size_t, size_t)
  fn posix_openpt int (int)
  fn posix_spawn int (pid_t *, const char *, const posix_spawn_file_actions_t *, const posix_spawnattr_t *, char *const *, char *const *)
- fn posix_spawn_file_actions_addchdir_np int (posix_spawn_file_actions_t *, const char *)
++fn posix_spawn_file_actions_addchdir_np int (posix_spawn_file_actions_t *, const char *)
  fn posix_spawn_file_actions_addclose int (posix_spawn_file_actions_t *, int)
  fn posix_spawn_file_actions_addclosefrom_np int (posix_spawn_file_actions_t *, int)
  fn posix_spawn_file_actions_adddup2 int (posix_spawn_file_actions_t *, int, int)

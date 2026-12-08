@@ -15,6 +15,7 @@ linux::sys::flock(i32, i32) -> isize @eintr(retry) @neg
 linux::sys::fsync(i32) -> isize @eintr(retry) @neg
 linux::sys::ftruncate(i32, i64) -> isize @eintr(retry) @neg
 linux::sys::getcwd(unsafe *c_char, usize) -> isize @neg @sized(code(ERANGE))
+linux::sys::getpid() -> isize @nofail
 linux::sys::getrandom(unsafe *void, usize, u32) -> isize @eintr(retry) @neg @probe(enosys) @since(3.17)
 linux::sys::linkat(i32, unsafe *const c_char, i32, unsafe *const c_char, i32) -> isize @neg
 linux::sys::mkdirat(i32, unsafe *const c_char, u32) -> isize @neg
@@ -27,6 +28,7 @@ linux::sys::pwrite64(i32, unsafe *const void, usize, i64) -> isize @eintr(retry)
 linux::sys::read(i32, unsafe *void, usize) -> isize @eintr(retry) @neg
 linux::sys::readlinkat(i32, unsafe *const c_char, unsafe *c_char, usize) -> isize @neg @sized(full)
 linux::sys::renameat2(i32, unsafe *const c_char, i32, unsafe *const c_char, u32) -> isize @neg @probe(enosys) @since(3.15)
+linux::sys::sendfile(i32, i32, unsafe *i64, usize) -> isize @neg
 linux::sys::statx(i32, unsafe *const c_char, i32, u32, unsafe *Statx) -> isize @neg @probe(enosys, eperm) @since(4.11)
 linux::sys::symlinkat(unsafe *const c_char, i32, unsafe *const c_char) -> isize @neg
 linux::sys::unlinkat(i32, unsafe *const c_char, i32) -> isize @neg
@@ -51,6 +53,7 @@ posix::libc::getcwd(unsafe *c_char, usize) -> unsafe *c_char @null @sized(code(E
 posix::libc::getenv(unsafe *const c_char) -> unsafe *c_char @opt
 posix::libc::gethostname(unsafe *c_char, usize) -> i32 @errno @sized(code(ENAMETOOLONG))
 posix::libc::getpagesize() -> i32 @nofail
+posix::libc::getpid() -> PidT @nofail
 posix::libc::isatty(i32) -> i32 @errno
 posix::libc::linkat(i32, unsafe *const c_char, i32, unsafe *const c_char, i32) -> i32 @errno
 posix::libc::lseek(i32, i64, i32) -> i64 @errno
@@ -90,8 +93,10 @@ windows::sys::GetActiveProcessorCount(WORD) -> DWORD @sentinel(0)
 windows::sys::GetConsoleMode(HANDLE, unsafe *DWORD) -> BOOL @bool
 windows::sys::GetConsoleScreenBufferInfo(HANDLE, unsafe *CONSOLE_SCREEN_BUFFER_INFO) -> BOOL @bool
 windows::sys::GetCurrentDirectoryW(DWORD, unsafe *c_wchar) -> DWORD @sentinel(0) @sized(needed)
+windows::sys::GetCurrentProcessId() -> DWORD @nofail
 windows::sys::GetEnvironmentVariableW(unsafe *const c_wchar, unsafe *c_wchar, DWORD) -> DWORD @clear @sentinel(0) @sized(needed)
 windows::sys::GetFileAttributesW(unsafe *const c_wchar) -> DWORD @sentinel(INVALID_FILE_ATTRIBUTES)
+windows::sys::GetModuleFileNameW(HMODULE, unsafe *c_wchar, DWORD) -> DWORD @sentinel(0) @sized(full)
 windows::sys::GetModuleHandleW(unsafe *const c_wchar) -> HMODULE @null
 windows::sys::GetProcAddress(HMODULE, unsafe *const c_char) -> unsafe *void @opt
 windows::sys::GetStdHandle(DWORD) -> HANDLE @nofail

@@ -82,6 +82,24 @@ eval if defined!(__linux__) {
     /// An SA_SIGINFO handler: `void (*)(int, siginfo_t *, void *)`.
     pub type SigInfoHandler = c::os::siginfo_handler
 
+    /// `fn(arg: unsafe *void) -> i32`, what `clone_vfork` runs in the child.
+    pub type CloneFn = c::os::clone_fn
+
+    // siginfo_t fields that are macros over a union in libc
+
+    pub inline fn siginfo_pid(info: unsafe *const SigInfo) unsafe -> i32 {
+        return c::os::siginfo_pid(info)
+    }
+
+    /// The exit code (CLD_EXITED) or the signal (CLD_KILLED, CLD_DUMPED).
+    pub inline fn siginfo_status(info: unsafe *const SigInfo) unsafe -> i32 {
+        return c::os::siginfo_status(info)
+    }
+
+    pub inline fn siginfo_code(info: unsafe *const SigInfo) unsafe -> i32 {
+        return c::os::siginfo_code(info)
+    }
+
     // wait statuses (wait4, waitpid)
 
     // control messages (sendmsg, recvmsg)

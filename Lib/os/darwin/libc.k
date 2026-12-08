@@ -108,7 +108,40 @@ eval if defined!(__APPLE__) {
         return c::os::ns_get_argv()
     }
 
+    /// As posix_spawn_file_actions_addchdir (macOS 10.15): the child
+    /// changes to `path` when the actions run.
+    pub inline fn posix_spawn_file_actions_addchdir_np(actions: unsafe *PosixSpawnFileActions,
+                                                       path:    unsafe *const c_char) unsafe -> i32 {
+        return c::posix_spawn_file_actions_addchdir_np(actions, path)
+    }
+
+    // --- files ------------------------------------------------------------
+
+    /// Makes `dst` a copy-on-write clone of `src` (APFS); `dst` must not
+    /// exist. ENOTSUP on a file system without clones, EXDEV across
+    /// volumes.
+    pub inline fn clonefile(src:   unsafe *const c_char,
+                            dst:   unsafe *const c_char,
+                            flags: u32) unsafe -> i32 {
+        return c::clonefile(src, dst, flags)
+    }
+
+    /// Copies what `flags` names (COPYFILE_DATA, COPYFILE_ALL, ...) from
+    /// the open file `from` to `to`. `state` may be null.
+    pub inline fn fcopyfile(from: i32, to: i32, state: unsafe *void, flags: u32) unsafe -> i32 {
+        return c::fcopyfile(from, to, state as c::copyfile_state_t, flags)
+    }
+
+    pub eval COPYFILE_ALL:   u32 = c::os::copyfile_all
+    pub eval COPYFILE_DATA:  u32 = c::os::copyfile_data
+    pub eval CLONE_NOFOLLOW: u32 = c::os::clone_nofollow
+
     // --- threads ----------------------------------------------------------
+
+    /// The system-wide id of thread `handle` (null: the caller).
+    pub inline fn pthread_threadid_np(handle: PthreadT, id: unsafe *u64) unsafe -> i32 {
+        return c::pthread_threadid_np(handle, id)
+    }
 
     /// Names the calling thread (macOS names only the caller); `name` is
     /// at most 63 bytes before its NUL.

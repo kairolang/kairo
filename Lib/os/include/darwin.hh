@@ -18,8 +18,10 @@
 
 #include "bsd.hh"
 
+#include <copyfile.h>
 #include <crt_externs.h>
 #include <mach-o/dyld.h>
+#include <sys/clonefile.h>
 #include <sys/random.h>
 
 #include "darwin_values.hh"
@@ -61,6 +63,12 @@ constexpr uint32_t ulf_no_errno = 0x01000000;
  * initializer runs, so they are readable from a library with no main. */
 inline int    ns_get_argc() { return *_NSGetArgc(); }
 inline char **ns_get_argv() { return *_NSGetArgv(); }
+
+/* copyfile.h and sys/clonefile.h flags (macros NAME! reads as int; the
+ * calls take uint32_t). */
+constexpr uint32_t copyfile_all = COPYFILE_ALL;
+constexpr uint32_t copyfile_data = COPYFILE_DATA;
+constexpr uint32_t clone_nofollow = CLONE_NOFOLLOW;
 
 } // namespace os
 

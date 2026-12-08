@@ -12,6 +12,7 @@ backend freestanding  freestanding  else
 # Lost by design: the tier has nothing the module could be built on.
 lost dl wasi, uefi, legacy, freestanding: a shared library needs a loader and a file system to load from
 lost process wasi, uefi, legacy, freestanding: the tier runs one program and cannot start another
+lost osthread wasi: WASI without wasi-threads runs one thread
 lost signal wasi: WASI delivers no signals
 lost fs freestanding: a bare machine has no file system
 lost tty freestanding: a bare machine has no console; handle's target hook is its only output
@@ -23,6 +24,8 @@ lost tty wasi: its WASI backend (fd_fdstat_get) is not written yet
 lost tty uefi, legacy: its firmware backend (the text protocols, the BIOS data area) is not written yet
 lost pipe wasi, uefi, legacy, freestanding: its stand-in (a ring buffer between two handles) is not written yet
 lost signal uefi, legacy, freestanding: its stand-in (the crash-handler hook) is not written yet
+lost osthread uefi: its backend (a core per thread through the MP services protocol) is not written yet
+lost osthread legacy, freestanding: its backend (a core per thread, started by INIT-SIPI on its own stack) is not written yet
 
 # A function a tier cannot have at all. Each waits for @unavailable("reason"), which makes a
 # call a compile error with the reason; until then the function is left out there.

@@ -150,6 +150,12 @@ inline DWORD WINAPI thread_trampoline(void *ctx) {
     return t->start(t->arg);
 }
 
+/* CopyFileExW with no progress routine: the routine's WINAPI convention
+ * differs on i686, and nothing in Kairo takes it. */
+inline BOOL copy_file(LPCWSTR existing, LPCWSTR new_name, LPBOOL cancel, DWORD flags) {
+    return CopyFileExW(existing, new_name, nullptr, nullptr, cancel, flags);
+}
+
 inline HANDLE create_thread(LPSECURITY_ATTRIBUTES attributes, SIZE_T stack_size, thread_start *ctx, DWORD flags,
                             LPDWORD thread_id) {
     return CreateThread(attributes, stack_size, thread_trampoline, ctx, flags, thread_id);

@@ -837,6 +837,7 @@ fn dlopen(unsafe *const c_char, i32) -> unsafe *void
 fn dlsym(unsafe *void, unsafe *const c_char) -> unsafe *void
 fn dup(i32) -> i32
 fn dup2(i32, i32) -> i32
+fn environ_block() -> unsafe *unsafe *c_char
 fn err() -> i32
 fn execve(unsafe *const c_char, unsafe *const unsafe *c_char, unsafe *const unsafe *c_char) -> i32
 fn exit(i32) -> !
@@ -916,6 +917,7 @@ fn recvmsg(i32, unsafe *MsgHdr, i32) -> isize
 fn renameat(i32, unsafe *const c_char, i32, unsafe *const c_char) -> i32
 fn rtld_default() -> unsafe *void
 fn rtld_next() -> unsafe *void
+fn sched_yield() -> i32
 fn sendmsg(i32, unsafe *const MsgHdr, i32) -> isize
 fn sendto(i32, unsafe *const void, usize, i32, unsafe *const SockAddr, SockLen) -> isize
 fn set_err(i32) -> void
@@ -926,6 +928,7 @@ fn sig_dfl() -> SigHandler
 fn sig_err() -> SigHandler
 fn sig_ign() -> SigHandler
 fn sigaction(i32, unsafe *const Sigaction, unsafe *Sigaction) -> i32
+fn sigaction_handler(unsafe *const Sigaction) -> SigHandler
 fn sigaction_set_handler(unsafe *Sigaction, SigHandler) -> void
 fn sigaddset(unsafe *SigSet, i32) -> i32
 fn sigaltstack(unsafe *const StackT, unsafe *StackT) -> i32
@@ -1368,7 +1371,7 @@ type Winsize
  fn scanf int (const char *, ...)
  fn sched_get_priority_max int (int) | int (int) throw()
  fn sched_get_priority_min int (int) | int (int) throw()
- fn sched_yield int () | int () throw()
++fn sched_yield int () | int () throw()
  fn seed48 unsigned short *(unsigned short *) | unsigned short *(unsigned short *) throw()
  fn seekdir void (DIR *, long) | void (DIR *, long) throw()
  fn select int (int, fd_set *, fd_set *, fd_set *, struct timeval *)
