@@ -1997,6 +1997,22 @@ pub fn register_kairo_flags(cmd: *Command) {
     )
 
     cmd->define<FlagKind::String>(
+        "image",
+        "",
+        "image",
+        "bare-metal x86 output: flat (a raw binary that starts at its first byte), boot-sector (512 bytes at 0x7C00 with the 0xAA55 signature; 16-bit code) or multiboot2 (an ELF with a Multiboot2 header; 32-bit code)",
+        "",
+    )
+
+    cmd->define<FlagKind::String>(
+        "image-base",
+        "",
+        "image-base",
+        "the address a --image=flat binary is loaded at (default: 0x7E00 for 16-bit code, else 0x100000)",
+        "",
+    )
+
+    cmd->define<FlagKind::String>(
         "version-script",
         "",
         "version-script",

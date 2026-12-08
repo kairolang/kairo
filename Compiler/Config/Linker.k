@@ -62,6 +62,8 @@ pub class LinkerOptions {
     /// # general linking
 
     pub var linker_script:  string   = ""
+    pub var image:          string   = "" ///< --image: flat | boot-sector | multiboot2; the link generates the script (ImageScript)
+    pub var image_base:     string   = "" ///< --image-base: where a flat image is loaded
     pub var version_script: string   = ""
     pub var map_file:       string   = ""
     pub var build_id:       string   = "fast"
@@ -69,11 +71,11 @@ pub class LinkerOptions {
     pub var dynamic_linker: string   = ""
     pub var emulation:      string   = ""
     pub var compress_debug: string   = "none"
-    pub var rpath:          [string]          ///< --rpath (repeatable)
-    pub var rpath_link:     [string]          ///< --rpath-link (repeatable)
-    pub var ld_flags:       [string]          ///< --ld-flags (repeatable)
+    pub var rpath:          [string] ///< --rpath (repeatable)
+    pub var rpath_link:     [string] ///< --rpath-link (repeatable)
+    pub var ld_flags:       [string] ///< --ld-flags (repeatable)
     pub var export_dynamic: bool     = false
-    pub var now:            bool     = false  ///< -z now (full RELRO)
+    pub var now:            bool     = false ///< -z now (full RELRO)
     pub var z_noexecstack:  bool     = false
 
     /// # ELF/Linux feature toggles
@@ -253,6 +255,8 @@ pub class LinkerOptions {
 
         /// ## general linking
         o.linker_script  = args.get_string("linker-script")
+        o.image          = args.get_string("image")
+        o.image_base     = args.get_string("image-base")
         o.version_script = args.get_string("version-script")
         o.map_file       = args.get_string("map-file")
         o.build_id       = args.get_string("build-id")

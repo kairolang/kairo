@@ -60,3 +60,8 @@ eval if defined!(__wasi__) {
     /// WASI: the raw preview1 imports, as `wasi::<area>::name`.
     pub import self::wasi
 }
+
+eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !defined!(_WIN32) && !defined!(__APPLE__) {
+    /// x86 with no OS: the BIOS services and data, as `legacy::<area>::name`.
+    pub import self::legacy
+}

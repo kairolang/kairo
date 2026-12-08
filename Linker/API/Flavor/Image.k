@@ -1,0 +1,184 @@
+/// --- The Kairo Project --------------------------- API/Flavor/Image.k --- ///
+///
+///   The linker scripts behind --image, for x86 targets with no OS:
+///
+///     flat         a flat binary at --image-base. Its first bytes jump to
+///                  the entry, so whoever loads it starts at byte 0. .bss is
+///                  part of the file, as zeros: nothing else would clear it.
+///     boot-sector  a 512-byte flat binary at 0x7C00, 0xAA55 in its last two
+///                  bytes, for 16-bit code. Start code runs before the entry.
+///     multiboot2   an ELF at 1 MiB whose first bytes are a Multiboot2
+///                  header, for 32-bit code. Start code runs before the entry.
+///
+///   The start code is machine code spelled as BYTE/SHORT/LONG: the link has
+///   no assembler, and it must sit at a fixed place ahead of every object.
+///
+///   Part of the Kairo Project, under the Apache License v2.0 with the
+///   Kairo Runtime Library Exception.
+///
+///   See: https://www.kairolang.org/LICENSE
+///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+///   Copyright (c) 2026 Dhruvan Kartik
+///
+/// ------------------------------------------------------------------------ ///
+
+import API::LinkABI::abi_note_section_name
+import API::LinkDiag::{
+    LinkDiag,
+    LinkMessage,
+    LinkSeverity,
+}
+
+pub class ImageScript {
+    /// Whether `kind` is written by lld as a raw binary instead of an ELF.
+    pub static fn is_binary(const kind: string) -> bool {
+        return kind == "flat" || kind == "boot-sector"
+    }
+
+    /// The script for `kind`, or "" with an error in `msgs`. `arch` is the
+    /// canonical arch (i386, x86_64), `code16` the triple's code16
+    /// environment, `base` --image-base ("" = the kind's default).
+    pub static fn text(const kind:  string,
+                       const arch:  string,
+                       code16:      bool,
+                       const entry: string,
+                       const base:  string,
+                       @inout msgs: [LinkMessage]) -> string {
+        if arch != "i386" && arch != "x86_64" {
+            ImageScript::_err(
+                &msgs,
+                f"--image={kind} is for x86 targets with no OS, and the target's arch is {arch}",
+            )
+
+            return ""
+        }
+
+        var e = if (entry.is_empty()) => ("main") else => entry.copy()
+        if kind == "flat" {
+            var at = base.copy()
+            if at.is_empty() {
+                at = if (code16) => ("0x7E00") else => "0x100000"
+            }
+
+            return ImageScript::_flat(at, code16, e)
+        }
+
+        if !base.is_empty() {
+            ImageScript::_err(
+                &msgs,
+                f"--image-base applies to --image=flat; a {kind} image has a fixed address",
+            )
+
+            return ""
+        }
+
+        if kind == "boot-sector" {
+            if !code16 {
+                ImageScript::_err(
+                    &msgs,
+                    "--image=boot-sector needs 16-bit code: the BIOS starts a boot sector in real mode; use --target=i686-unknown-none-code16",
+                )
+
+                return ""
+            }
+
+            return ImageScript::_boot_sector(e)
+        }
+
+        if kind == "multiboot2" {
+            if arch != "i386" || code16 {
+                ImageScript::_err(
+                    &msgs,
+                    "--image=multiboot2 needs 32-bit code: a Multiboot2 loader enters the kernel in 32-bit protected mode; use --target=i686-unknown-none-elf",
+                )
+
+                return ""
+            }
+
+            return ImageScript::_multiboot2(e)
+        }
+
+        ImageScript::_err(
+            &msgs,
+            f"unknown --image '{kind}'; expected flat, boot-sector or multiboot2",
+        )
+
+        return ""
+    }
+
+    priv static fn _err(@inout msgs: [LinkMessage], const text: string) {
+        msgs.push(LinkDiag::make(LinkSeverity::Error, text))
+    }
+
+    // What no loader reads (notes, unwind tables, debug info) is dropped, or
+    // lld appends it as orphan sections: to the file of a raw binary, and
+    // ahead of a Multiboot2 header.
+    priv static fn _discard() -> string {
+        return "  /DISCARD/ : { *(.note*) *(.comment*) *(.eh_frame*) *(.debug*) *(" + abi_note_section_name() + ") }\n}\n"
+    }
+
+    priv static fn _flat(const at: string, code16: bool, const entry: string) -> string {
+        var s = "ENTRY(__kairo_start)\nSECTIONS {\n  . = " + at + ";\n  .image : {\n    __kairo_start = .;\n"
+        // jmp entry: rel16 in 16-bit code, rel32 otherwise.
+        if code16 {
+            s += "    BYTE(0xE9) SHORT(" + entry + " - __kairo_text)\n"
+        } else {
+            s += "    BYTE(0xE9) LONG(" + entry + " - __kairo_text)\n"
+        }
+
+        s += "    __kairo_text = .;\n"
+        s += "    *(.text .text.*) *(.rodata .rodata.*) *(.data .data.*) *(.bss .bss.* COMMON)\n  }\n"
+        return s + ImageScript::_discard()
+    }
+
+    // The BIOS enters at 0000:7C00 or 07C0:0000 with the boot drive in DL
+    // and nothing else promised. The start code makes CS, DS, ES and SS 0,
+    // puts the stack under the sector, keeps DL in __boot_drive, clears
+    // .bss, and calls the entry; a return halts. ESP is set whole: 16-bit
+    // code from the backend addresses its frame through all 32 bits.
+    priv static fn _boot_sector(const entry: string) -> string {
+        var s = "ENTRY(__kairo_start)\nSECTIONS {\n  . = 0x7C00;\n  .boot : {\n    __kairo_start = .;\n"
+        s += "    BYTE(0xFA)\n"                             // cli
+        s += "    BYTE(0xEA) SHORT(__kairo_cs0) SHORT(0)\n" // jmp 0:next
+        s += "    __kairo_cs0 = .;\n"
+        s += "    BYTE(0x31) BYTE(0xC0)\n" // xor ax, ax
+        s += "    BYTE(0x8E) BYTE(0xD8) BYTE(0x8E) BYTE(0xC0) BYTE(0x8E) BYTE(0xD0)\n" // mov ds/es/ss, ax
+        s += "    BYTE(0x66) BYTE(0xBC) LONG(0x7C00)\n"        // mov esp, 0x7C00
+        s += "    BYTE(0x88) BYTE(0x16) SHORT(__boot_drive)\n" // mov [__boot_drive], dl
+        s += "    BYTE(0xFC)\n"                                // cld
+        s += "    BYTE(0xBF) SHORT(__bss_start) BYTE(0xB9) SHORT(__bss_end - __bss_start) BYTE(0xF3) BYTE(0xAA)\n" // mov di; mov cx; rep stosb
+        s += "    BYTE(0xFB)\n"                                              // sti
+        s += "    BYTE(0x66) BYTE(0xE8) LONG(" + entry + " - __kairo_ret)\n" // calll entry
+        s += "    __kairo_ret = .;\n"
+        s += "    BYTE(0xF4) BYTE(0xEB) BYTE(0xFD)\n" // hlt; jmp back to it
+        s += "    __boot_drive = .;\n    BYTE(0)\n"
+        s += "    *(.text .text.*) *(.rodata .rodata.*) *(.data .data.*)\n  }\n"
+        s += "  ASSERT(. <= 0x7DFE, \"the boot sector's code and data do not fit in 510 bytes\")\n"
+        s += "  . = 0x7DFE;\n  .sig : { SHORT(0xAA55) }\n"
+        s += "  .bss (NOLOAD) : { __bss_start = .; *(.bss .bss.* COMMON) __bss_end = .; }\n"
+        return s + ImageScript::_discard()
+    }
+
+    // A Multiboot2 loader enters in 32-bit protected mode with the magic in
+    // EAX, the information structure's address in EBX and no stack. The
+    // start code sets a 16 KiB stack and calls entry(magic, info); a return
+    // halts. The header is the minimal one: magic, i386, length, checksum,
+    // and the end tag.
+    priv static fn _multiboot2(const entry: string) -> string {
+        var s = "ENTRY(__kairo_start)\nSECTIONS {\n  . = 0x100000;\n"
+        s += "  .multiboot2 : ALIGN(8) {\n"
+        s += "    LONG(0xE85250D6) LONG(0) LONG(24) LONG(0x17ADAF12)\n"
+        s += "    SHORT(0) SHORT(0) LONG(8)\n  }\n"
+        s += "  .text : {\n    __kairo_start = .;\n"
+        s += "    BYTE(0xBC) LONG(__stack_top)\n"                 // mov esp, __stack_top
+        s += "    BYTE(0x53) BYTE(0x50)\n"                        // push ebx; push eax
+        s += "    BYTE(0xE8) LONG(" + entry + " - __kairo_ret)\n" // call entry
+        s += "    __kairo_ret = .;\n"
+        s += "    BYTE(0xF4) BYTE(0xEB) BYTE(0xFD)\n" // hlt; jmp back to it
+        s += "    *(.text .text.*)\n  }\n"
+        s += "  .rodata : { *(.rodata .rodata.*) }\n"
+        s += "  .data : { *(.data .data.*) }\n"
+        s += "  .bss : { *(.bss .bss.* COMMON) . = ALIGN(16); . += 0x4000; __stack_top = .; }\n"
+        return s + ImageScript::_discard()
+    }
+}

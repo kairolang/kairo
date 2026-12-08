@@ -34,6 +34,7 @@
 ffi "c++" import "vector"
 
 import API::FS::LinkFS
+import API::Flavor::Image::ImageScript
 import API::Flavor::LldWords::LldWords
 import API::HostSystem::HostSystem
 import API::LinkDiag::{
@@ -46,6 +47,58 @@ import API::Text::LinkText
 import API::Toolchain::Toolchain
 
 pub class ELFArgs {
+    /// --image: the generated linker script (ImageScript), written to a
+    /// temp file the link removes (LinkJob::temp_files), and lld's raw
+    /// binary output for the kinds that are one.
+    priv static fn _image(@inout job:  LinkJob,
+                          const tc:    Toolchain,
+                          @inout argv: [string],
+                          @inout msgs: [LinkMessage]) {
+        var *o = job.opts
+        if !o->linker_script.is_empty() {
+            msgs.push(
+                LinkDiag::make(
+                    LinkSeverity::Error,
+                    "--image generates the linker script; it cannot be combined with --linker-script",
+                ),
+            )
+
+            return
+        }
+
+        var text = ImageScript::text(
+            o->image,
+            tc.arch,
+            tc.env == "code16",
+            o->entry,
+            o->image_base,
+            &msgs,
+        )
+
+        if text.is_empty() {
+            return
+        }
+
+        var path = LinkFS::temp_file("kairo-image", "ld")
+        if path.is_empty() || !LinkFS::write(path, text) {
+            msgs.push(
+                LinkDiag::make(
+                    LinkSeverity::Error,
+                    "cannot write the linker script for --image",
+                ),
+            )
+
+            return
+        }
+
+        job.temp_files.push(path.copy())
+        argv.push("-T")
+        argv.push(path)
+        if ImageScript::is_binary(o->image) {
+            argv.push("--oformat=binary")
+        }
+    }
+
     static fn build(@inout job:  LinkJob,
                     @inout tc:   Toolchain,
                     @inout argv: [string],
@@ -139,7 +192,12 @@ pub class ELFArgs {
             bid = "fast"
         }
 
-        argv.push(f"--build-id={bid}")
+        // An image has no place for the note: a raw binary has no notes,
+        // and a Multiboot2 header must stay in the file's first bytes.
+        if o->image.is_empty() {
+            argv.push(f"--build-id={bid}")
+        }
+
         if o->f_eh_frame_hdr != 0 {
             argv.push("--eh-frame-hdr")
         }
@@ -341,6 +399,10 @@ pub class ELFArgs {
         if !o->linker_script.is_empty() {
             argv.push("-T")
             argv.push(o->linker_script.copy())
+        }
+
+        if !o->image.is_empty() {
+            ELFArgs::_image(&job, tc, &argv, &msgs)
         }
 
         if !o->version_script.is_empty() {

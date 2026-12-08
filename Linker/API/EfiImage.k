@@ -104,6 +104,24 @@ pub class EfiImage {
         return ""
     }
 
+    /// Rewrites the COFF machine field of the PE file at `path`; false when
+    /// the file is not one or cannot be rewritten.
+    pub static fn set_machine(const path: string, machine: u16) -> bool {
+        var d: [u8]
+        if !LinkFS::read_bytes(path, &d) || d.size() < 0x40 {
+            return false
+        }
+
+        var pe = (d[0x3c] as usize) | ((d[0x3d] as usize) << 8) | ((d[0x3e] as usize) << 16)
+        if pe + 6 > d.size() || d[pe] != ('P' as u8) || d[pe + 1] != ('E' as u8) {
+            return false
+        }
+
+        d[pe + 4] = (machine & 0xff) as u8
+        d[pe + 5] = (machine >> 8) as u8
+        return LinkFS::write_bytes(path, d)
+    }
+
     /// convert() on bytes: `e` is the ELF file, `img` receives the PE file.
     pub static fn build(const e: [u8], @inout img: [u8]) -> string {
         var n = e.size() as u64

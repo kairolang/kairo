@@ -1,0 +1,272 @@
+/* --- The Kairo Project ---------------------- Lib/os/include/legacy.hh --- *
+ *
+ *   The C++ side of os::legacy's BIOS areas: the software-interrupt
+ *   primitive and the structures the BIOS reads and writes.
+ *
+ *   A BIOS service is called with `int <n>` in real mode, arguments and
+ *   results in registers. os::intNN loads the six general registers from a
+ *   bios_regs, raises the interrupt and stores them back with the carry and
+ *   zero flags. The stubs exist for 32-bit x86 only and are correct only in
+ *   code built for 16-bit mode (a code16 triple).
+ *
+ *   Segments: the stubs load none. A service that takes a far pointer
+ *   (ES:BX, ES:DI, DS:SI) gets DS and ES as they are, which is 0 after the
+ *   start code of a boot-sector image, so a buffer is named by its address
+ *   and must lie below 64 KiB.
+ *
+ *   The layouts are those of the VBE 3.0 specification, the EDD
+ *   specification and the ACPI specification's address map; each has its
+ *   size asserted.
+ *
+ *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+ *   Copyright (c) 2026 Dhruvan Kartik
+ *
+ * ------------------------------------------------------------------------ */
+
+#pragma once
+
+namespace os {
+
+typedef unsigned char      bios_u8;
+typedef unsigned short     bios_u16;
+typedef unsigned int       bios_u32;
+typedef unsigned long long bios_u64;
+
+/* What a stub loads before the interrupt and stores after it. */
+struct bios_regs {
+    bios_u32 eax, ebx, ecx, edx, esi, edi;
+    bios_u8  carry; /* CF after the call: most services' error flag */
+    bios_u8  zero;  /* ZF after the call */
+};
+static_assert(__builtin_offsetof(bios_regs, carry) == 24); /* the stubs' offsets */
+
+/* An all-zero bios_regs with EAX set: how every wrapper starts. Not inlined:
+ * the zeroing is larger than a call, and a boot sector has 510 bytes. */
+__attribute__((noinline)) static inline bios_regs bios_call(bios_u32 eax) {
+    bios_regs r = {};
+    r.eax       = eax;
+    return r;
+}
+
+#if defined(__i386__)
+/* One stub serves every vector: it writes the vector into its own `int`
+ * instruction, which real-mode code may do (it runs from RAM), and is never
+ * inlined, so a 510-byte boot sector pays for it once.
+ *
+ * The registers are moved by the stub itself: six of them carry values, so
+ * none is left for the compiler to address the bios_regs through. EBP is
+ * saved by hand: some BIOSes return from int 10h and int 13h with it
+ * changed, and it cannot be named as clobbered where it is the frame
+ * pointer. Nothing between the interrupt and the two set instructions
+ * changes the flags. */
+__attribute__((noinline)) static inline void bios_int(bios_u8 vec, bios_regs *r) {
+    bios_regs *used_a;
+    bios_u32   used_d;
+    __asm__ volatile("movb %%dl, 1f+1\n\t"
+                     "pushl %%ebp\n\t"
+                     "pushl %%eax\n\t"
+                     "movl 4(%%eax), %%ebx\n\t"
+                     "movl 8(%%eax), %%ecx\n\t"
+                     "movl 12(%%eax), %%edx\n\t"
+                     "movl 16(%%eax), %%esi\n\t"
+                     "movl 20(%%eax), %%edi\n\t"
+                     "movl (%%eax), %%eax\n"
+                     "1:\tint $0\n\t"
+                     "xchgl %%eax, (%%esp)\n\t"
+                     "movl %%ebx, 4(%%eax)\n\t"
+                     "movl %%ecx, 8(%%eax)\n\t"
+                     "movl %%edx, 12(%%eax)\n\t"
+                     "movl %%esi, 16(%%eax)\n\t"
+                     "movl %%edi, 20(%%eax)\n\t"
+                     "setc 24(%%eax)\n\t"
+                     "setz 25(%%eax)\n\t"
+                     "popl (%%eax)\n\t"
+                     "popl %%ebp"
+                     : "=a"(used_a), "=d"(used_d)
+                     : "a"(r), "d"((bios_u32)vec)
+                     : "ebx", "ecx", "esi", "edi", "memory", "cc");
+    (void)used_a;
+    (void)used_d;
+}
+
+static inline void int10(bios_regs &r) { bios_int(0x10, &r); } /* video, VBE */
+static inline void int13(bios_regs &r) { bios_int(0x13, &r); } /* disk */
+static inline void int15(bios_regs &r) { bios_int(0x15, &r); } /* system: memory map, A20, APM */
+static inline void int16(bios_regs &r) { bios_int(0x16, &r); } /* keyboard */
+static inline void int1a(bios_regs &r) { bios_int(0x1A, &r); } /* time, PCI BIOS */
+
+/* The drive the BIOS booted from (DL at entry), kept by the start code of a
+ * boot-sector image; no other image defines the symbol. */
+extern "C" bios_u8 __boot_drive;
+static inline bios_u8 boot_drive() { return __boot_drive; }
+
+/* Leaves for code loaded at `address` and never returns, with `drive` in DL:
+ * how the BIOS itself enters a boot sector, so the next stage can be one. */
+[[noreturn]] static inline void bios_chain(bios_u32 address, bios_u8 drive) {
+    __asm__ volatile("jmp *%%eax" : : "a"(address), "d"((bios_u32)drive));
+    __builtin_unreachable();
+}
+#endif
+
+#pragma pack(push, 1)
+
+/* int 15h E820: one range of the address map. */
+struct e820_entry {
+    bios_u64 base;
+    bios_u64 length;
+    bios_u32 kind; /* the range type: E820_USABLE, ... (`type` is a Kairo keyword) */
+    bios_u32 attributes; /* ACPI 3.0 extended attributes; valid when the call returned 24 bytes */
+};
+static_assert(sizeof(e820_entry) == 24);
+
+/* int 13h AH=42h: the disk address packet. */
+struct disk_address_packet {
+    bios_u8  size; /* 16 */
+    bios_u8  reserved;
+    bios_u16 count;          /* sectors to transfer; the BIOS writes back the number done */
+    bios_u16 buffer_offset;  /* the buffer, as segment:offset */
+    bios_u16 buffer_segment;
+    bios_u64 lba;
+};
+static_assert(sizeof(disk_address_packet) == 16);
+
+/* int 13h AH=48h: the result buffer, EDD 1.x part. `size` is set by the
+ * caller to the buffer's size (26) before the call. */
+struct drive_parameters {
+    bios_u16 size;
+    bios_u16 flags;
+    bios_u32 cylinders;
+    bios_u32 heads;
+    bios_u32 sectors_per_track;
+    bios_u64 sectors;
+    bios_u16 bytes_per_sector;
+};
+static_assert(sizeof(drive_parameters) == 26);
+
+/* VBE function 00h. A caller that wants VBE 2.0+ fields writes "VBE2" into
+ * `signature` first; the BIOS answers "VESA". The four pointer fields are
+ * real-mode far pointers (offset in the low word, segment in the high). */
+struct vbe_info_block {
+    bios_u8  signature[4];
+    bios_u16 version; /* BCD: 0x0300 is 3.0 */
+    bios_u32 oem_string;
+    bios_u32 capabilities;
+    bios_u32 video_modes; /* a list of u16 mode numbers ended by 0xFFFF */
+    bios_u16 total_memory; /* in 64 KiB blocks */
+    bios_u16 oem_software_rev;
+    bios_u32 oem_vendor_name;
+    bios_u32 oem_product_name;
+    bios_u32 oem_product_rev;
+    bios_u8  reserved[222];
+    bios_u8  oem_data[256];
+};
+static_assert(sizeof(vbe_info_block) == 512);
+
+/* VBE function 01h. */
+struct vbe_mode_info_block {
+    bios_u16 mode_attributes;
+    bios_u8  win_a_attributes;
+    bios_u8  win_b_attributes;
+    bios_u16 win_granularity;
+    bios_u16 win_size;
+    bios_u16 win_a_segment;
+    bios_u16 win_b_segment;
+    bios_u32 win_func_ptr;
+    bios_u16 bytes_per_scan_line;
+    /* VBE 1.2 */
+    bios_u16 x_resolution;
+    bios_u16 y_resolution;
+    bios_u8  x_char_size;
+    bios_u8  y_char_size;
+    bios_u8  number_of_planes;
+    bios_u8  bits_per_pixel;
+    bios_u8  number_of_banks;
+    bios_u8  memory_model;
+    bios_u8  bank_size;
+    bios_u8  number_of_image_pages;
+    bios_u8  reserved1;
+    bios_u8  red_mask_size;
+    bios_u8  red_field_position;
+    bios_u8  green_mask_size;
+    bios_u8  green_field_position;
+    bios_u8  blue_mask_size;
+    bios_u8  blue_field_position;
+    bios_u8  rsvd_mask_size;
+    bios_u8  rsvd_field_position;
+    bios_u8  direct_color_mode_info;
+    /* VBE 2.0 */
+    bios_u32 phys_base_ptr; /* the linear framebuffer's physical address */
+    bios_u32 reserved2;
+    bios_u16 reserved3;
+    /* VBE 3.0 */
+    bios_u16 lin_bytes_per_scan_line;
+    bios_u8  bnk_number_of_image_pages;
+    bios_u8  lin_number_of_image_pages;
+    bios_u8  lin_red_mask_size;
+    bios_u8  lin_red_field_position;
+    bios_u8  lin_green_mask_size;
+    bios_u8  lin_green_field_position;
+    bios_u8  lin_blue_mask_size;
+    bios_u8  lin_blue_field_position;
+    bios_u8  lin_rsvd_mask_size;
+    bios_u8  lin_rsvd_field_position;
+    bios_u32 max_pixel_clock;
+    bios_u8  reserved4[190];
+};
+static_assert(sizeof(vbe_mode_info_block) == 256);
+static_assert(__builtin_offsetof(vbe_mode_info_block, phys_base_ptr) == 0x28);
+
+/* The BIOS data area, at physical 0x400 (0040:0000). */
+struct bios_data_area {
+    bios_u16 com_ports[4];        /* 0x00: I/O base of COM1..COM4, 0 = absent */
+    bios_u16 lpt_ports[3];        /* 0x08: I/O base of LPT1..LPT3 */
+    bios_u16 ebda_segment;        /* 0x0E: segment of the extended BIOS data area */
+    bios_u16 equipment;           /* 0x10: the int 11h equipment word */
+    bios_u8  reserved1;           /* 0x12 */
+    bios_u16 memory_size_kb;      /* 0x13: conventional memory, the int 12h value */
+    bios_u16 reserved2;           /* 0x15 */
+    bios_u8  keyboard_flags[2];   /* 0x17: shift state, the int 16h AH=02h/12h bytes */
+    bios_u8  alt_keypad;          /* 0x19 */
+    bios_u16 kbd_buffer_head;     /* 0x1A: offsets from segment 0x40 */
+    bios_u16 kbd_buffer_tail;     /* 0x1C */
+    bios_u8  kbd_buffer[32];      /* 0x1E */
+    bios_u8  floppy_recalibrate;  /* 0x3E */
+    bios_u8  floppy_motor;        /* 0x3F */
+    bios_u8  floppy_motor_timeout; /* 0x40 */
+    bios_u8  floppy_status;       /* 0x41 */
+    bios_u8  floppy_controller_status[7]; /* 0x42 */
+    bios_u8  video_mode;          /* 0x49 */
+    bios_u16 video_columns;       /* 0x4A */
+    bios_u16 video_page_size;     /* 0x4C */
+    bios_u16 video_page_offset;   /* 0x4E */
+    bios_u16 cursor_position[8];  /* 0x50: per page, column in the low byte, row in the high */
+    bios_u16 cursor_shape;        /* 0x60 */
+    bios_u8  active_page;         /* 0x62 */
+    bios_u16 crtc_port;           /* 0x63: 0x3D4 colour, 0x3B4 monochrome */
+    bios_u8  crt_mode_control;    /* 0x65 */
+    bios_u8  crt_palette;         /* 0x66 */
+    bios_u8  reserved3[5];        /* 0x67 */
+    bios_u32 timer_ticks;         /* 0x6C: ticks since midnight, about 18.2 a second */
+    bios_u8  timer_overflow;      /* 0x70 */
+    bios_u8  break_flag;          /* 0x71 */
+    bios_u16 reset_flag;          /* 0x72: 0x1234 asks for a warm boot */
+    bios_u8  hard_disk_status;    /* 0x74 */
+    bios_u8  hard_disk_count;     /* 0x75 */
+    bios_u8  hard_disk_control;   /* 0x76 */
+    bios_u8  hard_disk_port_offset; /* 0x77 */
+    bios_u8  lpt_timeout[4];      /* 0x78 */
+    bios_u8  com_timeout[4];      /* 0x7C */
+    bios_u16 kbd_buffer_start;    /* 0x80 */
+    bios_u16 kbd_buffer_end;      /* 0x82 */
+    bios_u8  video_rows_minus_one; /* 0x84 */
+    bios_u16 char_height;         /* 0x85 */
+    bios_u8  video_control;       /* 0x87 */
+    bios_u8  video_switches;      /* 0x88 */
+};
+static_assert(__builtin_offsetof(bios_data_area, video_mode) == 0x49);
+static_assert(__builtin_offsetof(bios_data_area, timer_ticks) == 0x6C);
+static_assert(sizeof(bios_data_area) == 0x89);
+
+#pragma pack(pop)
+
+} /* namespace os */

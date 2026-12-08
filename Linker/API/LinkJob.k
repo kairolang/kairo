@@ -47,6 +47,9 @@ pub class LinkJob {
     /// through LinkDiag::parse. Build-system probes (meson's `cc -Wl,-v`)
     /// match on the program prefix ("ld64.lld: ") that parsing drops.
     pub var verbatim_stderr: bool = false
+    /// Files the plan wrote for lld to read (a generated linker script);
+    /// removed once the link has run.
+    pub var temp_files: [string]
     /// Filled by the plan, read after the link (Link::execute): the shared
     /// libraries this link takes from outside the sysroot, and the sysroot's
     /// glibc ("floor" mode only; "" otherwise), which their GLIBC_ version
@@ -54,7 +57,11 @@ pub class LinkJob {
     /// Filled by the plan of a UEFI link whose arch has no COFF objects
     /// (RISC-V, LoongArch): the ELF image lld writes, which the link then
     /// rewrites into `output` as PE32+ (EfiImage). "" otherwise.
-    pub var efi_elf:     string
+    pub var efi_elf: string
+    /// The COFF machine a UEFI link stamps on the linked image, 0 for the
+    /// one lld wrote. 32-bit Arm: firmware loads ARMTHUMB_MIXED (0x01c2)
+    /// only, and lld writes ARMNT.
+    pub var efi_machine: u16
     pub var host_shared: [string]
     pub var glibc_floor: string
 

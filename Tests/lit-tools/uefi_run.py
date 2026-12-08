@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Boot a UEFI image under QEMU and print what it writes to the console.
+
+    uefi_run.py <arch> <image.efi> [--until TEXT] [--timeout SECONDS]
+
+The image is put on a FAT volume as the default boot file (EFI/BOOT/BOOT<arch>.EFI), which the
+firmware runs when it finds nothing else to boot. The console is the serial port, on stdout, with
+terminal escape sequences removed. The run ends when QEMU exits (the image shut the machine
+down), or as soon as the output holds TEXT (an image that returns to firmware never exits). Exit
+status: 0 for either of those, 1 on a timeout, 2 when QEMU or the firmware is missing.
+
+find(arch) answers whether this machine can boot that arch: the QEMU binary and the firmware
+files. KAIRO_UEFI_FIRMWARE_<ARCH> names a firmware file the lists below do not.
+"""
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+# arch -> (qemu binary, default boot file name, firmware code candidates, vars candidates, machine arguments)
+ARCHES = {
+    "x86_64": ("qemu-system-x86_64", "BOOTX64.EFI",
+               ["/usr/share/edk2/x64/OVMF.4m.fd", "/usr/share/edk2/x64/OVMF.fd", "/usr/share/OVMF/OVMF.fd",
+                "/usr/share/edk2-ovmf/x64/OVMF.fd", "/usr/share/ovmf/OVMF.fd", "/usr/share/qemu/OVMF.fd"],
+               [], ["-machine", "q35", "-m", "256"]),
+    "aarch64": ("qemu-system-aarch64", "BOOTAA64.EFI",
+                ["/usr/share/edk2/aarch64/QEMU_EFI.fd", "/usr/share/qemu-efi-aarch64/QEMU_EFI.fd",
+                 "/usr/share/edk2/aarch64/QEMU_EFI-pflash.raw", "/usr/share/AAVMF/AAVMF_CODE.fd"],
+                [], ["-machine", "virt", "-cpu", "cortex-a57", "-m", "256"]),
+    "riscv64": ("qemu-system-riscv64", "BOOTRISCV64.EFI",
+                ["/usr/share/edk2/riscv64/RISCV_VIRT_CODE.fd", "/usr/share/qemu-efi-riscv64/RISCV_VIRT_CODE.fd"],
+                ["/usr/share/edk2/riscv64/RISCV_VIRT_VARS.fd", "/usr/share/qemu-efi-riscv64/RISCV_VIRT_VARS.fd"],
+                ["-machine", "virt,acpi=off", "-m", "512"]),
+}
+
+
+def find(arch):
+    """(qemu, code firmware, vars firmware or None) when `arch` can be booted here, else None."""
+    if arch not in ARCHES:
+        return None
+    qemu, _, codes, varss, _ = ARCHES[arch]
+    exe = shutil.which(qemu)
+    env = os.environ.get("KAIRO_UEFI_FIRMWARE_" + arch.upper())
+    code = next((c for c in ([env] if env else []) + codes if os.path.isfile(c)), None)
+    vars_ = next((v for v in varss if os.path.isfile(v)), None)
+    if not exe or not code or (varss and not vars_):
+        return None
+    return exe, code, vars_
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("arch", choices=sorted(ARCHES))
+    ap.add_argument("image")
+    ap.add_argument("--until")
+    ap.add_argument("--timeout", type=float, default=180)
+    a = ap.parse_args()
+    got = find(a.arch)
+    if not got:
+        print(f"uefi_run: no QEMU or no UEFI firmware for {a.arch} on this machine", file=sys.stderr)
+        return 2
+    exe, code, vars_ = got
+    _, boot, _, _, machine = ARCHES[a.arch]
+    with tempfile.TemporaryDirectory(prefix="kairo-uefi-") as td:
+        esp = os.path.join(td, "esp", "EFI", "BOOT")
+        os.makedirs(esp)
+        shutil.copyfile(a.image, os.path.join(esp, boot))
+        cmd = [exe, *machine, "-nographic", "-no-reboot", "-net", "none"]
+        if vars_:
+            # two flash units: the firmware, and a private copy of its variable store
+            store = os.path.join(td, "vars.fd")
+            shutil.copyfile(vars_, store)
+            cmd += ["-blockdev", f"node-name=code,driver=file,read-only=on,filename={code}",
+                    "-blockdev", f"node-name=vars,driver=file,filename={store}"]
+            cmd[cmd.index("-machine") + 1] += ",pflash0=code,pflash1=vars"
+            cmd += ["-drive", f"format=raw,file=fat:rw:{os.path.join(td, 'esp')},if=virtio"]
+        elif a.arch == "x86_64":
+            cmd += ["-drive", f"if=pflash,format=raw,readonly=on,file={code}",
+                    "-drive", f"format=raw,file=fat:rw:{os.path.join(td, 'esp')}"]
+        else:
+            cmd += ["-bios", code, "-drive", f"format=raw,file=fat:rw:{os.path.join(td, 'esp')}"]
+        log = os.path.join(td, "serial.log")
+        with open(log, "wb") as out:
+            p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
+            end, status = time.time() + a.timeout, 1
+
+            def text():
+                raw = open(log, "rb").read().decode("utf-8", "replace")
+                raw = re.sub(r"\x1b\[[0-9;?=]*[A-Za-z]", "", raw).replace("\r", "")
+                return "".join(c for c in raw if c == "\n" or c >= " ")
+            while time.time() < end:
+                if p.poll() is not None:
+                    status = 0
+                    break
+                if a.until and a.until in text():
+                    status = 0
+                    break
+                time.sleep(0.2)
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+        sys.stdout.write(text())
+        if status:
+            print(f"\nuefi_run: no exit{' and no ' + repr(a.until) if a.until else ''} within {a.timeout:.0f} s", file=sys.stderr)
+        return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())

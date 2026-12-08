@@ -57,6 +57,7 @@ import API::LinkABI::{
     CALL_CONV_PRESERVE_ALL,
     CALL_CONV_PRESERVE_MOST,
     CALL_CONV_PRESERVE_NONE,
+    abi_note_section_name,
     alloc_set_macro_name,
     call_conv_word,
 }
@@ -5074,11 +5075,9 @@ pub class LowerTargets {
     }
 
     /// The object ABI note (EmitIR::_abi_note, read back by Linker::API::
-    /// LinkABI): a used, internal byte array in its own section. The ELF and
-    /// COFF name is a C identifier, so no `.note` prefix makes ELF give it
-    /// note semantics it does not have.
+    /// LinkABI): a used, internal byte array in its own section.
     pub static fn abi_note_section() -> string {
-        return "__kairo_abi"
+        return abi_note_section_name()
     }
 
     pub static fn abi_note_section_macho() -> string {

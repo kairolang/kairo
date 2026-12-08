@@ -201,6 +201,11 @@ pub class Toolchain {
         self.env    = t->env_name.copy()
         self.is64   = t->pointer_width == 0 || t->pointer_width == 64
         self.libc   = Toolchain::libc_of(self.os, self.env)
+        // No OS, no dynamic loader: every ELF link for it is static.
+        if fmt == ObjectFormat::Elf && !t->has_os {
+            self.static_only = true
+        }
+
         if t->host_mode == "native" {
             self.native_bundle = t->native_bundle.copy()
         }

@@ -1929,7 +1929,7 @@ spec = ["Compiler/Spec/Portability.md"]
 [[area]]
 id = "target.uefi"
 title = "UEFI targets"
-summary = "Building for <arch>-unknown-uefi: the freestanding defaults, the entry and output name, the PE image each arch links to, the ELF to PE32+ rewrite for RISC-V and LoongArch, the uefi sysroot, and images booted under QEMU."
+summary = "Building for <arch>-unknown-uefi: the target's defaults, the start code, the entry and output name, the PE image each arch links to, the ELF to PE32+ rewrite for RISC-V and LoongArch, the uefi sysroot, and images booted under QEMU."
 pick_when = "Pick when a test targets a *-unknown-uefi triple and checks the build, the image or a boot; pick os.raw for a test of the os::uefi modules themselves."
 sources = ["Linker/API/Flavor/UEFI.k", "Linker/API/EfiImage.k", "Linker/Sysroot/Providers/Uefi.k"]
 tests = ["driver/uefi/**"]
@@ -2194,7 +2194,7 @@ id = "link.elf"
 title = "ELF linking"
 summary = "Linking ELF objects: build ids, hash style, dynamic linker, eh_frame headers, relro, static and shared outputs, emulation and musl thread stacks."
 pick_when = "Pick when a linker test checks an ELF-only flag or output (build_id, elf_*, hash_style, dynamic_linker, emulation, z_noexecstack)."
-sources = ["Linker/API/Flavor/ELF.k"]
+sources = ["Linker/API/Flavor/ELF.k", "Linker/API/Flavor/Image.k"]
 tests = ["cli/linker/build_id.k", "cli/linker/elf_*", "cli/linker/hash_style.k", "cli/linker/dynamic_linker.k", "cli/linker/emulation.k", "cli/linker/feh_frame_hdr.k", "cli/linker/export_dynamic.k", "cli/linker/z_noexecstack.k", "cli/linker/musl_thread_stack_size.k", "cli/linker/compress_debug.k"]
 codes = []
 neighbours = ["link.core"]

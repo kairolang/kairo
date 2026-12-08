@@ -631,6 +631,38 @@ extend CompilerInstance {
         return false
     }
 
+    /// An x86 ELF triple with no OS (i686-unknown-none-elf,
+    /// x86_64-unknown-none-elf, i686-unknown-none-code16) is bare metal: no
+    /// C runtime startup object and no C library exist for it, so its link
+    /// takes neither. The builtin library and the prelude stay: the target
+    /// drops what the machine lacks, not what the language has.
+    prot fn _bare_metal_defaults(self) {
+        if self.invocation()->target.triple.is_empty() {
+            return
+        }
+
+        var t  = self._effective_triple()
+        var tt = llvm::Triple(llvm::Triple::normalize(kairo::sref(t)))
+        if !(tt.isX86() && tt.getOS() == llvm::Triple::UnknownOS && tt.isOSBinFormatELF()) {
+            return
+        }
+
+        self.invocation()->linker.no_crt          = true
+        self.invocation()->linker.no_default_libs = true
+        // Linked at a fixed address, with no loader to relocate it.
+        var *tg = &self.invocation()->target
+        if tg->pic_level == 0 && self.invocation()->codegen.f_pic == -1 {
+            self.invocation()->codegen.f_pic = 0
+        }
+
+        // The 32-bit default CPU has SSE2, and an SSE instruction faults
+        // until the program itself has enabled SSE in CR4, which nothing
+        // has done at boot. i686 has none.
+        if tt.getArch() == llvm::Triple::x86 && tg->mcpu.is_empty() && tg->march.is_empty() {
+            tg->mcpu = "i686"
+        }
+    }
+
     /// False, with P011E, when `has_kairo` (Kairo code is compiled or linked)
     /// and the target is one no Kairo program can be built for: a
     /// WebAssembly triple with no operating system (wasm32-unknown-unknown,
@@ -1886,6 +1918,7 @@ extend CompilerInstance {
         // the cc1 and driver triples, the env macro, the link) sees one
         // canonical spelling.
         self._canonical_target()
+        self._bare_metal_defaults()
         if !self._check_supported_target(self._inputs_name_kairo()) {
             self.invocation()->ok = false
             return

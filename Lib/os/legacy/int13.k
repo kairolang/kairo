@@ -1,0 +1,164 @@
+/// --- The Kairo Project -------------------- Lib/os/legacy/int13.k --- ///
+///
+///   os::legacy::int13: BIOS disk services (int 13h): CHS and LBA reads,
+///   drive parameters, the status codes.
+///   The calls exist for 32-bit x86 and work only in 16-bit real-mode code
+///   (--target=i686-unknown-none-code16) with DS and ES 0, which the start
+///   code of a boot-sector image sets: a buffer is named by its address and
+///   lies below 64 KiB. Each returns what the BIOS returns.
+///   A read returns the status byte (AH): 0 is success.
+///
+///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+///   Copyright (c) 2026 Dhruvan Kartik
+///
+/// ------------------------------------------------------------------------ ///
+
+eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !defined!(_WIN32) && !defined!(__APPLE__) {
+    ffi "c++" import "../include/legacy.hh" as c
+
+    /// The packet EXT_READ, EXT_WRITE, EXT_VERIFY and EXT_SEEK take: 16 bytes.
+    pub type DiskAddressPacket = c::os::disk_address_packet
+    /// What EXT_GET_PARAMETERS fills: 26 bytes.
+    pub type DriveParameters = c::os::drive_parameters
+
+    /// Function numbers (AH).
+    pub eval RESET:              u8 = 0x00
+    pub eval GET_STATUS:         u8 = 0x01
+    pub eval READ_SECTORS:       u8 = 0x02
+    pub eval WRITE_SECTORS:      u8 = 0x03
+    pub eval VERIFY_SECTORS:     u8 = 0x04
+    pub eval GET_PARAMETERS:     u8 = 0x08
+    pub eval GET_DISK_TYPE:      u8 = 0x15
+    pub eval EXT_CHECK:          u8 = 0x41
+    pub eval EXT_READ:           u8 = 0x42
+    pub eval EXT_WRITE:          u8 = 0x43
+    pub eval EXT_VERIFY:         u8 = 0x44
+    pub eval EXT_SEEK:           u8 = 0x47
+    pub eval EXT_GET_PARAMETERS: u8 = 0x48
+
+    /// Drive numbers (DL): floppies count from 0x00, hard disks from 0x80.
+    pub eval DRIVE_FLOPPY_A:    u8 = 0x00
+    pub eval DRIVE_HARD_DISK_0: u8 = 0x80
+
+    /// Status bytes (AH after a call, with the carry flag set on an error).
+    pub eval STATUS_OK:                     u8 = 0x00
+    pub eval STATUS_INVALID_COMMAND:        u8 = 0x01
+    pub eval STATUS_ADDRESS_MARK_NOT_FOUND: u8 = 0x02
+    pub eval STATUS_WRITE_PROTECTED:        u8 = 0x03
+    pub eval STATUS_SECTOR_NOT_FOUND:       u8 = 0x04
+    pub eval STATUS_RESET_FAILED:           u8 = 0x05
+    pub eval STATUS_DISK_CHANGED:           u8 = 0x06
+    pub eval STATUS_DMA_OVERRUN:            u8 = 0x08
+    pub eval STATUS_DMA_BOUNDARY:           u8 = 0x09
+    pub eval STATUS_CRC_ERROR:              u8 = 0x10
+    pub eval STATUS_CONTROLLER_FAILED:      u8 = 0x20
+    pub eval STATUS_SEEK_FAILED:            u8 = 0x40
+    pub eval STATUS_TIMEOUT:                u8 = 0x80
+    pub eval STATUS_NOT_READY:              u8 = 0xAA
+
+    /// EXT_CHECK: BX going in, BX coming back, and the interface bits in CX.
+    pub eval EXT_MAGIC_IN:          u16 = 0x55AA
+    pub eval EXT_MAGIC_OUT:         u16 = 0xAA55
+    pub eval EXT_FIXED_DISK_ACCESS: u16 = 0x0001
+    pub eval EXT_REMOVABLE:         u16 = 0x0002
+    pub eval EXT_EDD:               u16 = 0x0004
+
+    /// Bytes in the sector every BIOS disk call counts in, unless
+    /// DriveParameters::bytes_per_sector says otherwise.
+    pub eval SECTOR_SIZE: usize = 512
+
+    eval if defined!(__i386__) {
+        /// The drive the BIOS booted from. Only in a boot-sector image, whose
+        /// start code keeps it.
+        pub inline fn boot_drive() unsafe -> u8 {
+            return c::os::boot_drive()
+        }
+
+        /// Jumps to code loaded at `address`, with `drive` in DL as the BIOS
+        /// leaves it for a boot sector: the hand-over to a next stage.
+        pub inline fn chain(address: usize, drive: u8) unsafe -> ! {
+            c::os::bios_chain(address as u32, drive)
+        }
+
+        /// Resets the drive's controller (AH=00h). Returns the status.
+        pub inline fn reset(drive: u8) unsafe -> u8 {
+            var r = c::os::bios_call(0x0000)
+            r.edx = drive
+            c::os::int13(&r)
+            return (r.eax >> 8) as u8
+        }
+
+        /// Reads `count` sectors at cylinder/head/sector into `buf` (AH=02h).
+        /// `sector` counts from 1 and is at most 63; `cylinder` at most 1023.
+        pub inline fn read_chs(drive:    u8,
+                               cylinder: u16,
+                               head:     u8,
+                               sector:   u8,
+                               count:    u8,
+                               buf:      unsafe *void) unsafe -> u8 {
+            var r = c::os::bios_call(0x0200 | count as u32)
+            r.ebx = buf as usize as u32
+            r.ecx = ((cylinder as u32 & 0xFF) << 8) | ((cylinder as u32 >> 2) & 0xC0) | (sector as u32 & 0x3F)
+            r.edx = (head as u32) << 8 | drive as u32
+            c::os::int13(&r)
+            return (r.eax >> 8) as u8
+        }
+
+        /// Whether the drive has the extended (LBA) calls (AH=41h).
+        pub inline fn has_extensions(drive: u8) unsafe -> bool {
+            var r = c::os::bios_call(0x4100)
+            r.ebx = EXT_MAGIC_IN
+            r.edx = drive
+            c::os::int13(&r)
+            return r.carry == 0
+                && r.ebx as u16 == EXT_MAGIC_OUT
+                && (r.ecx & EXT_FIXED_DISK_ACCESS as u32) != 0
+        }
+
+        /// Fills a packet for `count` sectors at `lba` into `buf`.
+        pub inline fn packet(lba: u64, count: u16, buf: unsafe *void) unsafe -> DiskAddressPacket {
+            var p: DiskAddressPacket
+            p.size           = 16
+            p.reserved       = 0
+            p.count          = count
+            p.buffer_offset  = buf as usize as u16
+            p.buffer_segment = 0
+            p.lba            = lba
+            return p
+        }
+
+        /// Reads what `dap` describes (AH=42h). The BIOS writes the number of
+        /// sectors it transferred back into the packet.
+        pub inline fn read_ext(drive: u8, dap: unsafe *DiskAddressPacket) unsafe -> u8 {
+            var r = c::os::bios_call(0x4200)
+            r.edx = drive
+            r.esi = dap as usize as u32
+            c::os::int13(&r)
+            return (r.eax >> 8) as u8
+        }
+
+        /// The drive's CHS geometry (AH=08h), packed as the BIOS returns it:
+        /// CX in the low word (cylinder and sector limits), DX in the high
+        /// (DH the last head, DL the number of drives). 0 on failure.
+        pub inline fn parameters(drive: u8) unsafe -> u32 {
+            var r = c::os::bios_call(0x0800)
+            r.edx = drive
+            c::os::int13(&r)
+            if r.carry != 0 {
+                return 0
+            }
+
+            return (r.edx & 0xFFFF) << 16 | (r.ecx & 0xFFFF)
+        }
+
+        /// Fills `out` (AH=48h). Sets its size field first. Returns the status.
+        pub inline fn ext_parameters(drive: u8, out: unsafe *DriveParameters) unsafe -> u8 {
+            out->size = 26
+            var r = c::os::bios_call(0x4800)
+            r.edx = drive
+            r.esi = out as usize as u32
+            c::os::int13(&r)
+            return (r.eax >> 8) as u8
+        }
+    }
+}

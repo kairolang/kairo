@@ -2579,6 +2579,7 @@ driver/stdio_lf_newlines.k	drv.pipeline	diag.rendering
 driver/sysroot_exact_ignores_bundled.k	drv.target	-
 driver/sysroot_exact_print_dirs.k	drv.target	drv.info
 driver/sysroot_exact_version.k	drv.target	drv.info
+driver/uefi/link_images.k	target.uefi	link.coff,drv.target
 driver/unshipped_family_no_sysroot.k	drv.target	target.windows
 driver/wasm32_unknown_refused.k	target.wasm	drv.target
 driver/wasm_cache_dir_empty_main.k	drv.caches	target.wasm
@@ -2735,6 +2736,11 @@ os/linux/user_stat_mix.k	os.raw	ffi.declarations
 os/module_depth.k	os.raw	-
 os/netbsd/x86_64.k	os.raw	cxx.macro-const,ffi.declarations
 os/no_stdlib_os.k	os.raw	mod.prelude,cxx.types
+os/uefi/crash_x86_64.k	os.raw	target.uefi
+os/uefi/hello_aarch64.k	os.raw	target.uefi
+os/uefi/hello_riscv64.k	os.raw	target.uefi
+os/uefi/hello_x86_64.k	os.raw	target.uefi
+os/uefi/import_each_target.k	os.raw	target.uefi
 os/windows/consts_oracle_mingw.k	os.raw	cxx.macro-const,target.windows
 os/windows/consts_oracle_msvc.k	os.raw	cxx.macro-const,target.windows
 os/windows/layout_mingw.k	os.raw	target.windows

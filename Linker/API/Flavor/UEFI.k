@@ -126,6 +126,10 @@ pub class UEFIArgs {
             // walks, only in its MinGW mode.
             argv.push("-lldmingw")
             argv.push(f"/machine:{machine}")
+            if machine == "arm" {
+                job.efi_machine = 0x01c2
+            }
+
             // clang's objects for a non-MSVC environment carry no safe-SEH
             // mark, and firmware has no SEH to register handlers with.
             if machine == "x86" {

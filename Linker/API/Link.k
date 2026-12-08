@@ -64,6 +64,17 @@ pub class Link {
             return false
         }
 
+        if !job.opts->image.is_empty() && (tc.format != ObjectFormat::Elf || job.target->has_os) {
+            msgs.push(
+                LinkDiag::make(
+                    LinkSeverity::Error,
+                    f"--image={job.opts->image} is for x86 targets with no OS (--target=i686-unknown-none-elf), and {tc.triple} is not one",
+                ),
+            )
+
+            return false
+        }
+
         if tc.libc == "uefi" {
             return UEFIArgs::build(&job, &tc, &argv, &msgs)
         }
@@ -113,6 +124,10 @@ pub class Link {
         }
 
         var run = LLDRunner::run(&argv, job.kld_path, job.out_of_process)
+        for *f in job.temp_files {
+            LinkFS::remove(*f)
+        }
+
         if !run.spawn_error.is_empty() {
             res.messages.push(
                 LinkDiag::make(LinkSeverity::Fatal, run.spawn_error),
@@ -167,6 +182,17 @@ pub class Link {
 
                 res.ok = false
             }
+        }
+
+        if res.ok && job.efi_machine != 0 && !EfiImage::set_machine(job.output, job.efi_machine) {
+            res.messages.push(
+                LinkDiag::make(
+                    LinkSeverity::Error,
+                    f"{job.output}: cannot set the image's machine type",
+                ),
+            )
+
+            res.ok = false
         }
 
         if res.ok {

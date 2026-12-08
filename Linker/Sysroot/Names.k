@@ -372,7 +372,9 @@ pub class SysNames {
 
         var hits: [SysTarget]
         for *t in table {
-            if SysNames::same_target(spelled, t->clang_triple) {
+            // a uefi target compiles as another OS's triple, which names
+            // that OS's own target here
+            if t->family != "uefi" && SysNames::same_target(spelled, t->clang_triple) {
                 hits.push(t->copy())
             }
         }

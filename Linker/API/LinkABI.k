@@ -74,8 +74,14 @@ import std::c_char
 // --- The record's payload --------------------------------------------------
 // One definition for the writer (the compiler's EmitIR::_abi_note) and the
 // reader (_scan). It lives here because the Compiler imports Linker::API,
-// never the reverse. The section and symbol names are not here: the reader
-// scans bytes and never needs them (LowerTargets::abi_note_section).
+// never the reverse. The reader scans bytes and never needs the section's
+// name; a generated linker script (ImageScript) names it to drop it.
+
+/// The ELF and COFF section the record sits in. A C identifier, so no
+/// `.note` prefix makes ELF give it note semantics it does not have.
+pub fn abi_note_section_name() -> string {
+    return "__kairo_abi"
+}
 
 /// The bytes every record starts with: 0x7f 'K' 'A' 'B' 'I'.
 pub fn abi_note_magic() -> string {
