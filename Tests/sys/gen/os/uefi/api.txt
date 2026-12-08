@@ -1,0 +1,10 @@
+[kairo]
+eval EFI_BUFFER_TOO_SMALL: usize
+eval EFI_NOT_FOUND: usize
+fn Close(unsafe *EfiFile) -> usize
+fn GetVariable(unsafe *const u16, unsafe *const EfiGuid, unsafe *u32, unsafe *usize, unsafe *void) -> usize
+fn Read(unsafe *EfiFile, unsafe *usize, unsafe *void) -> usize
+type EfiFile
+type EfiGuid
+
+[c]

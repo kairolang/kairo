@@ -1,0 +1,8 @@
+# Facts about os::darwin functions (libSystem beyond os::posix) that sys reads.
+[default]                @errno
+
+clock_gettime_nsec_np    @nofail @cost(5)            # one read of the commpage; 0 only for a clock it lacks
+getentropy               @maxlen(256)                # more than 256 bytes is EIO
+ns_get_argc              @nofail
+ns_get_argv              @nofail
+kqueue                   @errno

@@ -1,0 +1,25 @@
+# The targets of sys, in chain order: name, tier, the condition that selects it.
+backend linux         hosted        defined!(__linux__)
+backend darwin        hosted        defined!(__APPLE__)
+backend freebsd       hosted        defined!(__FreeBSD__)
+backend netbsd        hosted        defined!(__NetBSD__)
+backend uefi          uefi          defined!(__UEFI__)
+backend windows       hosted        defined!(_WIN32)
+backend wasi          wasi          defined!(__wasi__)
+backend legacy        legacy        defined!(__KAIRO_LEGACY_BIOS__)
+backend freestanding  freestanding  else
+
+# Lost by design: the tier has nothing the module could be built on.
+lost dl wasi, uefi, legacy, freestanding: a shared library needs a loader and a file system to load from
+lost process wasi, uefi, legacy, freestanding: the tier runs one program and cannot start another
+lost signal wasi: WASI delivers no signals
+lost fs freestanding: a bare machine has no file system
+lost tty freestanding: a bare machine has no console; handle's target hook is its only output
+
+# Not written yet: each of these has a backend in the design. The line goes when it lands.
+lost fs wasi: its WASI backend (preopened directories, the path_ imports) is not written yet
+lost fs uefi, legacy: its firmware backend (SimpleFileSystem, int 13h) is not written yet
+lost tty wasi: its WASI backend (fd_fdstat_get) is not written yet
+lost tty uefi, legacy: its firmware backend (the text protocols, the BIOS data area) is not written yet
+lost pipe wasi, uefi, legacy, freestanding: its stand-in (a ring buffer between two handles) is not written yet
+lost signal uefi, legacy, freestanding: its stand-in (the crash-handler hook) is not written yet

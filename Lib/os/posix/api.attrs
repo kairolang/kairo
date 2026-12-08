@@ -1,0 +1,45 @@
+# Facts about os::posix functions (the libc of Linux, macOS, FreeBSD and NetBSD) that sys reads.
+[default]                @errno                      # -1 and errno
+[default types]          @nofail
+
+err                      @nofail
+set_err                  @nofail
+map_failed               @nofail
+rtld_default             @nofail
+rtld_next                @nofail
+sig_dfl                  @nofail
+sig_ign                  @nofail
+sig_err                  @nofail
+getpagesize              @nofail
+getpid                   @nofail
+getppid                  @nofail
+umask                    @nofail
+dlerror                  @nofail
+
+read                     @eintr(retry) @maxlen(darwin: INT_MAX)
+write                    @eintr(retry) @maxlen(darwin: INT_MAX)
+pread                    @eintr(retry) @maxlen(darwin: INT_MAX)
+pwrite                   @eintr(retry) @maxlen(darwin: INT_MAX)
+readv                    @eintr(retry)
+writev                   @eintr(retry)
+openat                   @eintr(retry)
+close                    @eintr(done)
+fsync                    @eintr(retry)
+ftruncate                @eintr(retry)
+nanosleep                @eintr(hand)                # a relative sleep resumes with the time left
+clock_gettime            @cost(10)                   # libc reads the clock without entering the kernel
+clock_getres             @cost(10)
+mmap                     @sentinel(MAP_FAILED)
+getenv                   @opt
+dlsym                    @opt
+dlopen                   @null
+dlclose                  @ret
+realpath                 @null
+fdopendir                @null
+readdir                  @null
+getcwd                   @null @sized(code(ERANGE))
+readlinkat               @sized(full)
+gethostname              @sized(code(ENAMETOOLONG))
+pthread_create           @ret
+pthread_join             @ret
+pthread_detach           @ret

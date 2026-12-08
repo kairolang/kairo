@@ -1,0 +1,3 @@
+# Facts about os::windows_crt functions that sys reads. sys calls Win32 for
+# everything it does on Windows, so the family is here for the capture alone.
+[default]                @errno                      # the C runtime sets errno, as a libc does

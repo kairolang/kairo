@@ -1,0 +1,1033 @@
+"""The sys generator's resolution and emitter: which os function each backend line means on each target, how its
+arguments and result convert, what a failed call does, and the Kairo text of the function."""
+
+import re
+from pathlib import Path
+
+from sys_gen_model import (ARCH_GUARDS, INTS, LEVELS, POSIX, Family, GenError, Tiers, alias, int_of, norm_type, read_floors,
+                           read_source, split_top, version)
+
+TOKEN_RE = re.compile(r'"(?:[^"\\]|\\.)*"|(?<![\w.])([A-Za-z_]\w*)')
+LITERAL_RE = re.compile(r"null|true|false|-?\d\w*|\"(?:[^\"\\]|\\.)*\"")
+OWN_FAMILIES = {"linux": ["linux", "posix"], "darwin": ["darwin", "posix"], "freebsd": ["freebsd", "posix"],
+                "netbsd": ["netbsd", "posix"], "windows": ["windows", "windows_crt"]}
+# the compile-time predicate of each CPU level above an architecture's lowest
+LEVEL_GUARDS = {"v2": "__SSE4_2__", "v3": "__AVX2__", "v4": "__AVX512F__", "sve": "__ARM_FEATURE_SVE",
+                "sve2": "__ARM_FEATURE_SVE2", "v": "__riscv_v", "simd128": "__wasm_simd128__"}
+WORDS = {"as", "null", "true", "false", "self", "unsafe", "c", "bool", *INTS}
+CONTROL = {"if", "while", "for", "match", "return", "loop", "fn", "defined"}
+VECTOR_RE = re.compile(r"\b(?:__builtin_)?[iuf](8|16|32|64)x(\d+)\b")
+# a source file named `<name>_<level>.k` is built on its own for that CPU level
+LEVEL_FILE_RE = re.compile(r"_(" + "|".join(sorted({lv for ls in LEVELS.values() for lv in ls} - {"base"}, key=len, reverse=True)) + r")$")
+WIDENED_TYPES = {"ModeT"}
+HOLDER_RE = re.compile(r"([A-Z]\w*\(.*\))\.(\w+\(\))")
+BK = "@@BK@@"       # stands for the backend in a per-function cold function's name until branches are grouped
+
+
+def rewrite(expr, fn):
+    """Replace identifiers outside string literals and paths: fn(name, text before, text after) -> text or None."""
+    out, pos = [], 0
+    for m in TOKEN_RE.finditer(expr):
+        if m.group(1) is None:
+            continue
+        before, after = expr[:m.start()], expr[m.end():]
+        if before.endswith("::") or after.lstrip().startswith("::"):
+            continue
+        new = fn(m.group(1), before, after)
+        if new is not None:
+            out.append(expr[pos:m.start()] + new)
+            pos = m.end()
+    out.append(expr[pos:])
+    return "".join(out)
+
+
+def ind(lines, n=1):
+    return ["    " * n + ln if ln else ln for ln in lines]
+
+
+def base_type(ty):
+    return ty.strip().rstrip("?").strip()
+
+
+def snake(name):
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower()
+
+
+def cast(text, src, dst, spelled=None):
+    """`text as dst`, or `text` when both are the same integer type."""
+    return text if int_of(src) and int_of(src) == int_of(dst) else f"({text} as {spelled or dst})"
+
+
+# C typedefs the os families export for pointers
+# the typedefs every loaded family's api.attrs lists under [pointer]
+POINTER_TYPES = set()
+
+
+def is_ptr(ct):
+    return "*" in ct or ct.strip() in POINTER_TYPES
+
+
+def ptr(ct):
+    """The declarator prefix of a binding that holds a value of C type `ct`: a raw pointer's name says so."""
+    return "unsafe *" if is_ptr(ct) else ""
+
+
+def code_eq(const, ty):
+    """The test of an i32 error code against an os constant of type `ty`."""
+    return f"code == {const}" + ("" if ty == "i32" else " as i32")
+
+
+def chain(branches, last=None, word="eval if"):
+    """`eval if G { ... } else if G { ... } else { last }` over (guard, lines) pairs."""
+    out = []
+    for n, (guard, lines) in enumerate(branches):
+        out += [f"{'} else if' if n else word} {guard} {{"] + ind(lines)
+    if last is not None and branches:
+        out += ["} else {"] + ind(last)
+    return out + ["}"] if branches else list(last or [])
+
+
+class Gen:
+    """One run over a sys tree. `emit_source` gives a generated file; `info` and `used` feed explain, matrix and
+    the signature lock."""
+
+    def __init__(self, sys_root: Path, os_root: Path, cpu=False, init_priority=False):
+        self.sys_root, self.cpu, self.init_priority = sys_root, cpu, init_priority
+        self.tiers = Tiers.read(sys_root / "TIERS")
+        self.floors = read_floors(sys_root / "FLOORS", self.tiers)
+        self.families = {d.name: Family(d.name, d) for d in sorted(os_root.iterdir()) if (d / "api.txt").is_file()}
+        self.families["standin"] = Family("standin", sys_root / "standin")
+        POINTER_TYPES.clear()
+        POINTER_TYPES.update(*(f.pointers for f in self.families.values()))
+        self.sources = []
+        for p in sorted(sys_root.rglob("*.k")):
+            rel = p.relative_to(sys_root).with_suffix("")
+            self.sources.append(read_source(p, "::".join(rel.parts)))
+        self.directives = {}        # kind -> owner -> [(source, directive)]
+        self.sys_consts, self.macros, self.members = set(), set(), {}
+        for s in self.sources:
+            self.sys_consts |= s.consts
+            self.macros |= s.macros
+            self.members.update(s.members)
+            for d in s.types:
+                self.directives.setdefault(d.kind, {}).setdefault(d.owner, []).append((s, d))
+        self.info = {}              # (module, function) -> {target: {...}}
+        self.used = {}              # os function signature key -> OsFn
+        self.imports = {}           # (family, area) -> set of targets, for the file being emitted
+        self.flags = []             # probe flags of the file being emitted
+        self.cur = None             # the source being emitted
+
+    # --- targets and names ----------------------------------------------------------------------------------
+
+    def fams(self, t):
+        return [self.families[f] for f in OWN_FAMILIES.get(t, [t]) + ["standin"] if f in self.families]
+
+    @staticmethod
+    def rank(backends, t):
+        return 3 if t in backends else 2 if t in POSIX and "posix" in backends else 1 if "else" in backends else 0
+
+    def pick(self, items, t, path):
+        """The most specific of `items` (each has .backends and .line) that names `t`, or None."""
+        best, top = None, 0
+        for it in items:
+            r = self.rank(it.backends, t)
+            if r and r == top:
+                raise GenError(path, it.line, f"this line and line {best.line} both name '{t}' with the same specificity")
+            if r > top:
+                best, top = it, r
+        return best
+
+    def use(self, t, family, area):
+        self.imports.setdefault((family, area), set()).add(t)
+
+    def const(self, t, name):
+        """(qualified text, type) of an os constant visible to `t`, or None."""
+        for fam in self.fams(t):
+            if name in fam.consts:
+                area, ty = fam.consts[name]
+                self.use(t, fam.name, area)
+                return f"{'standin' if fam.name == 'standin' else 'os_' + fam.name}_{area}::{name}", ty
+        return None
+
+    def need_const(self, t, name, path, line):
+        c = self.const(t, name)
+        if c is None:
+            raise GenError(path, line, f"constant '{name}' is not defined for {t}")
+        return c
+
+    def qual(self, t, expr, local, path, line):
+        """`expr` with every os constant qualified. An upper-case name nothing defines is an error."""
+        def one(name, before, after):
+            if name in local:
+                return None
+            c = self.const(t, name)
+            if c:
+                return c[0]
+            ty = self.qtype(t, name)
+            if ty != name:
+                return ty
+            if re.fullmatch(r"[A-Z][A-Z0-9_]+", name) and name not in self.sys_consts and not after.startswith("!"):
+                raise GenError(path, line, f"constant '{name}' is not defined for {t}")
+            return None
+        return rewrite(expr, one)
+
+    def qtype(self, t, ty):
+        """A C type from api.txt with the family's type names qualified."""
+        def one(name, before, after):
+            for fam in self.fams(t):
+                if name in fam.types:
+                    self.use(t, fam.name, fam.types[name])
+                    return f"os_{fam.name}_{fam.types[name]}::{name}"
+            return None
+        return rewrite(ty, one)
+
+    def os_type(self, t, name):
+        """The family type a `from` or `to` line names, matched without case: (declared name, qualified text)."""
+        for fam in self.fams(t):
+            for ty, area in fam.types.items():
+                if ty.lower() == name.lower():
+                    self.use(t, fam.name, area)
+                    return ty, f"os_{fam.name}_{area}::{ty}"
+        return None
+
+    def cost(self, f):
+        if "cost" in f.attrs:
+            return int(f.attrs["cost"])
+        return 30 if f.family == "standin" else 10 if (f.family, f.area) == ("linux", "sys") else 20
+
+    def resolve_fn(self, t, cand, fn, path):
+        """The os function a call means on `t`: the cheapest bound function of that name whose arity fits."""
+        area, _, bare = cand.name.rpartition("::")
+        found = []
+        for depth, fam in enumerate(self.fams(t)):
+            for f in fam.fns.get(bare, []):
+                if (not area or f.area == area) and self.fits(fn, cand, f):
+                    found.append((self.cost(f), depth, f))
+        found.sort(key=lambda x: x[:2])
+        if len(found) > 1 and found[0][:2] == found[1][:2]:
+            a, b = found[0][2], found[1][2]
+            raise GenError(path, cand.line, f"'{bare}' is ambiguous on {t}: write {a.area}::{bare} or {b.area}::{bare}")
+        return found[0][2] if found else None
+
+    def fits(self, fn, cand, f):
+        """Whether the call's arguments fill `f`'s parameters: a slice fills a pointer and the length after it."""
+        ci = 0
+        for a in cand.args:
+            ci += 2 if self.slice_param(fn, a) and ci < len(f.params) and "*" in f.params[ci] else 1
+        return ci == len(f.params)
+
+    @staticmethod
+    def slice_param(fn, arg):
+        p = next((p for p in fn.params if p.name == arg), None)
+        return p is not None and re.fullmatch(r"\[\s*(const\s+)?[\w:]+\s*;\s*\]", p.type) is not None
+
+    def floor(self, t, arch):
+        fl = self.floors.get(t, {})
+        return fl.get(arch, fl.get(""))
+
+    # --- conversions ----------------------------------------------------------------------------------------
+
+    def typed(self, kind, owner, t, path, match=lambda d: True):
+        cands = [d for _, d in self.directives.get(kind, {}).get(owner, []) if match(d)]
+        return self.pick(cands, t, path)
+
+    def to_c(self, t, p, ct, path, line):
+        """The text that passes parameter `p` where the os function takes `ct`, or (declaration, text)."""
+        owner = base_type(p.type)
+        d = self.typed("raw", owner, t, path, lambda d: norm_type(d.name) == norm_type(ct))
+        if d:
+            members = self.members.get(owner, [])
+
+            def one(name, before, after):
+                if name == "self":
+                    return p.name
+                return f"{p.name}.{name}" if name in members and not after.lstrip().startswith("(") else None
+            text = self.qual(t, rewrite(d.to_c, one), {p.name}, path, d.line)
+            held = HOLDER_RE.fullmatch(text)    # `Type(args).method()`: the value outlives the call (a path buffer)
+            return ("hold", held.group(1), held.group(2)) if held else text
+        pointee = re.sub(r"^(unsafe\s+)?\*\s*(const\s+)?", "", ct)
+        if pointee != ct and self.typed("to", owner, t, path, lambda d: d.name.lower() == pointee.lower()):
+            return (f"var {p.name}_c = {p.name}.to_{pointee.lower()}()", f"unsafe &{p.name}_c")
+        if int_of(ct) and self.typed("flags", owner, t, path, lambda d: not d.name):
+            return f"{p.name}.to_flags()"
+        if int_of(p.type) and int_of(ct):
+            return p.name if int_of(p.type) == int_of(ct) else f"{p.name} as {self.qtype(t, ct)}"
+        if int_of(p.type) and re.fullmatch(r"\w+", ct) and any(ct in fam.types for fam in self.fams(t)):
+            # an OS typedef: a cast, except where sys passes a narrower integer the compiler widens (mode_t)
+            return p.name if ct in WIDENED_TYPES else f"{p.name} as {self.qtype(t, ct)}"
+        if norm_type(p.type) == norm_type(ct):
+            return p.name
+        raise GenError(path, line, f"no conversion from '{p.type}' to '{ct}' on {t}: no 'raw' line of {owner} names '{ct}'")
+
+    def from_c(self, t, kt, value, ct, path, line):
+        """The text that turns `value`, of C type `ct`, into the declared return type `kt`."""
+        owner = base_type(kt)
+        if self.typed("from", owner, t, path, lambda d: d.name.lower() == ct.lower()):
+            return f"{owner}::from_{ct.lower()}({value})"
+        d = self.typed("raw", owner, t, path, lambda d: norm_type(d.name) == norm_type(ct))
+        if d:
+            return self.qual(t, rewrite(d.from_c, lambda n, b, a: value if n == "r" else None), {"r"}, path, d.line)
+        if int_of(owner) and int_of(ct):
+            return value if int_of(owner) == int_of(ct) else f"{value} as {owner}"
+        if norm_type(owner) == norm_type(ct):
+            return value
+        raise GenError(path, line, f"no conversion from '{ct}' to '{kt}' on {t}: no 'raw' or 'from' line of {owner} names '{ct}'")
+
+    # --- one candidate --------------------------------------------------------------------------------------
+
+    def capture(self, t, f, path, line):
+        """(failure test, success test, the code, whether the code needs r) of a fallible os function."""
+        cap, arg = f.capture, f.attrs[f.capture]
+        last = "cold::win_code()" if f.family.startswith("windows") else "cold::libc_code()"
+        if cap in ("invalid", "wsa", "sentinel"):
+            name = {"invalid": "INVALID_HANDLE_VALUE", "wsa": "SOCKET_ERROR"}.get(cap, arg)
+            getter = next((x for fam in self.fams(t) for x in fam.fns.get(name.lower(), [])), None)
+            if re.fullmatch(r"-?\d\w*", name):
+                x = name
+            elif self.const(t, name) is None and getter:    # a value os exports as a function
+                self.use(t, getter.family, getter.area)
+                x = f"(unsafe {getter.qual()}())"
+            else:
+                x = self.need_const(t, name, path, line)[0]
+        row = {"neg": ("(r as usize) >= cold::ERR_MIN", "(r as usize) < cold::ERR_MIN", "(-r) as i32", True),
+               "errno": ("r == -1", "r != -1", "cold::libc_code()", False),
+               "ret": ("r != 0", "r == 0", "r as i32", True),
+               "bool": ("r == 0", "r != 0", "cold::win_code()", False),
+               "null": ("r == &null", "r != &null", last, False),
+               "status": ("r < 0", "r >= 0", "cold::nt_code(r)", True),
+               "efi": ("(r as isize) < 0", "(r as isize) >= 0", "cold::efi_code(r)", True)}.get(cap)
+        if row is None:
+            row = (f"r == {x}", f"r != {x}", "cold::wsa_code()" if cap == "wsa" else last, False)
+        if "clear" in f.attrs:      # 0 is a failure and a valid result: a zero code after the call is success
+            row = (f"{row[0]} && {last} != 0", f"({row[1]} || {last} == 0)", row[2], row[3])
+        return row
+
+    def outcomes(self, fn, t, line, path):
+        """The outcome lines that apply on `t`, each with its codes resolved: (outcome, [(text, type)])."""
+        out = []
+        for o in fn.outcomes:
+            if o.backends and not (self.rank([b for b in o.backends if b != "else"], t)
+                                   or ("else" in o.backends and "else" in line.backends)):
+                continue
+            if o.codes[0] in ("any", "would_block"):
+                out.append((o, []))
+                continue
+            codes = [c for c in (self.const(t, n) for n in o.codes) if c]
+            self.seen_codes |= {(o.line, n) for n in o.codes if self.const(t, n)}
+            if codes:
+                out.append((o, codes))
+        return out
+
+    def candidate(self, src, fn, t, arch, line, cand, f, probe, note):
+        """(hot lines, cold function lines) of one candidate."""
+        path, names = src.path, {p.name for p in fn.params}
+        ret = (lambda v: f"return {v}") if fn.ret else (lambda v: "return")
+        if cand.kind == "hand":
+            word = max(line.backends, key=lambda b: self.rank([b], t))
+            hname = f"{fn.name}_{word}"
+            want = re.sub(r"\s+", " ", fn.signature().split(fn.name, 1)[1]).strip()
+            if src.decls.get(hname) != want:
+                raise GenError(path, cand.line, f"'hand' needs 'priv fn {hname}{want}' in this file"
+                               + (f"; found '{hname}{src.decls[hname]}'" if hname in src.decls else ""))
+            note["call"], note["kind"] = f"hand {hname}", "hand"
+            call = f"{hname}({self.forward(fn)})"
+            return [f"return {call}"] if fn.ret else [call, "return"], []
+        if cand.kind == "nop":
+            if fn.ret:
+                raise GenError(path, cand.line, f"'nop' in a function that returns '{fn.ret}': write '=> <expression>'")
+            note["call"], note["kind"] = "nop", "nop"
+            return ["return"], []
+        if cand.kind == "expr":
+            self.null_rule(fn, cand.expr, path, cand.line)
+            note["call"], note["kind"] = f"=> {cand.expr}", "expr"
+            return [ret(self.qual(t, cand.expr, names, path, cand.line))], []
+
+        cap = f.capture
+        self.used[f.sig().split("(")[0]] = f
+        self.use(t, f.family, f.area)
+        if len({a for a in cand.args if a.endswith("[]")}) > 1:
+            raise GenError(path, cand.line, "a call has at most one sized buffer")
+        hoist, args, outs, sized, ci = [], [], [], None, 0
+        local = set(names) | {"r"}
+        for n, a in enumerate(cand.args):
+            ct = f.params[ci]
+            m = re.fullmatch(r"out(?:\s+(\w+))?(\[\])?(?:\s*=\s*(.+))?", a)
+            if m:
+                pointee = re.sub(r"^(unsafe\s+)?\*\s*", "", ct)
+                if pointee == ct or pointee.startswith("const "):
+                    raise GenError(path, cand.line, f"'out' needs a writable pointer parameter; '{f.name}' takes '{ct}' here")
+                # a buffer is stored as plain integers: the C character types have no default value to fill it with
+                store = {"void": "u8", "c_char": "u8", "c_wchar": "u16"}.get(pointee, pointee) if m.group(2) else pointee
+                name, ty = m.group(1) or f"o{len(outs)}", self.qtype(t, store)
+                if m.group(2):
+                    if "sized" not in f.attrs:
+                        raise GenError(path, cand.line, f"'out {name}[]' needs @sized on '{f.name}' in api.attrs")
+                    sized = {"name": name, "elem": ty, "ct": f"[{store};]", "n": 260 if int_of(pointee) == "u16" else 512}
+                    if store == pointee or pointee == "void":
+                        args.append(f"{name}_p")
+                    else:
+                        self.ctypes.add(pointee)
+                        args.append(f"unsafe ({name}_p as unsafe *{pointee})")
+                    local |= {"cap"}
+                else:
+                    outs.append([name, ty, pointee, m.group(3) or ("0" if int_of(pointee) else "")])
+                    args.append(f"unsafe &{name}")
+                local.add(name)
+                ci += 1
+            elif a == "cap":
+                args.append(("cap", ct))
+                ci += 1
+            elif LITERAL_RE.fullmatch(a):
+                args.append("&null" if a == "null" and is_ptr(ct) else a)
+                ci += 1
+            elif a in names and norm_type(next(p for p in fn.params if p.name == a).type) == norm_type(ct):
+                args.append(("&" if next(p for p in fn.params if p.name == a).mode == "@inout" else "") + a)
+                ci += 1
+            elif self.slice_param(fn, a):
+                lt = f.params[ci + 1]
+                if not int_of(lt):
+                    raise GenError(path, cand.line, f"'{a}' is a slice: '{f.name}' must take a pointer then a length, not '{lt}'")
+                size = f"{a}.size()"
+                limit = self.maxlen(t, f, path, cand.line)
+                narrow = int_of(lt) != "usize"
+                if (narrow or limit) and base_type(fn.ret) != "usize":
+                    raise GenError(path, cand.line, f"'{f.name}' takes a shorter length than '{a}' may have: only a "
+                                   "function that returns the count done may pass a clamped length")
+                if limit:
+                    size = f"cold::clamp_max({size}, {limit})"
+                if narrow:
+                    size = f"cold::clamp_{int_of(lt)}({size})"
+                hoist += [f"const unsafe *a{n} = unsafe ({a}.data() as {self.qtype(t, ct)})", f"const a{n}n = {size}"]
+                args += [f"a{n}", f"a{n}n"]
+                ci += 2
+            elif a in names:
+                conv = self.to_c(t, next(p for p in fn.params if p.name == a), ct, path, cand.line)
+                if isinstance(conv, tuple) and conv[0] == "hold":
+                    hoist.append(f"var a{n}_h = {conv[1]}")
+                    if fn.panic:    # what the holder refused (a NUL inside a path) fails before the call
+                        group = snake(re.sub(r"Error$", "", fn.panic))
+                        hoist.append(f"@unlikely if a{n}_h.invalid() {{ cold::fail_{group}(cold::invalid_input()) }}")
+                    hoist.append(f"const unsafe *a{n} = unsafe a{n}_h.{conv[2]}")
+                    args.append(f"a{n}")
+                elif isinstance(conv, tuple):
+                    hoist.append(conv[0])
+                    args.append(conv[1])
+                else:
+                    hoist.append(f"const {ptr(ct)}a{n} = {conv}")
+                    args.append(f"a{n}")
+                ci += 1
+            else:
+                hoist.append(f"const {ptr(ct)}a{n} = {self.qual(t, a, local, path, cand.line)}")
+                args.append(f"a{n}")
+                ci += 1
+        if any(isinstance(a, tuple) for a in args) and not sized:
+            raise GenError(path, cand.line, "'cap' is the capacity of an 'out name[]' buffer: the call has none")
+        args = [cast(f"{sized['name']}_cap", "usize", a[1], self.qtype(t, a[1])) if isinstance(a, tuple) else a for a in args]
+        rlen = cast("r", f.ret, "usize")
+        call = f"{'' if f.family == 'standin' else 'unsafe '}{f.qual()}({', '.join(args)})"
+        callst = call if f.ret == "void" else f"const {ptr(f.ret)}r = {call}"
+        decl = [f"var {n}: {ty}" + (f" = {self.qual(t, init, local, path, cand.line)}" if init else "") for n, ty, _, init in outs]
+        if "clear" in f.attrs:
+            reset = "SetLastError" if f.family.startswith("windows") else "set_err"
+            rf = next((x for fam in self.fams(t) for x in fam.fns.get(reset, [])), None)
+            if rf is None:
+                raise GenError(path, cand.line, f"@clear on '{f.name}' needs '{reset}' in the os families of {t}")
+            self.use(t, rf.family, rf.area)
+            self.used[rf.sig().split("(")[0]] = rf
+            decl.append(f"unsafe {rf.qual()}(0)")
+        note.update(call=f"{f.family}::{f.area}::{f.name}", kind="stand-in" if f.family == "standin" else "os",
+                    capture=cap + (f"({f.attrs[cap]})" if f.attrs[cap] else ""), eintr=f.attrs.get("eintr", "none"),
+                    since=f.attrs.get("since", ""), args=hoist + decl)
+
+        # the result
+        def result(value=None, ct=None):
+            if cand.expr is not None:
+                self.null_rule(fn, cand.expr, path, cand.line)
+                return self.qual(t, cand.expr, local, path, cand.line)
+            if not fn.ret:
+                return ""
+            if value is None:
+                value, ct = (outs[0][0], outs[0][2]) if len(outs) == 1 else ("r", f.ret)
+            return self.from_c(t, fn.ret, value, ct, path, cand.line)
+
+        if cap == "nofail" or cap == "opt":
+            if sized:
+                raise GenError(path, cand.line, f"a sized buffer needs a call that can fail; '{f.name}' is @{cap}")
+            if cap == "opt" and not fn.ret.endswith("?"):
+                raise GenError(path, cand.line, f"'{f.name}' is @opt: '{fn.name}' must return 'T?'")
+            note["result"] = result()
+            absent = [f"if r == {'&null' if is_ptr(f.ret) else '0'} {{ return null }}"] if cap == "opt" else []
+            return hoist + decl + [callst] + absent + [ret(note["result"])], []
+
+        # what a failed call does
+        fail_t, ok_t, code, needs_r = self.capture(t, f, path, cand.line)
+        applies = self.outcomes(fn, t, line, path)
+        any_ = next((o for o, _ in applies if o.codes == ["any"]), None)
+        named = [(o, c) for o, c in applies if o.codes != ["any"]]
+        eintr = f.attrs.get("eintr", "")
+        trap = any(base_type(p.type) in ("RawHandle", "Handle") for p in fn.params) and not fn.notrap and not any_
+        if not fn.panic and not any_:
+            raise GenError(path, cand.line, f"'{fn.name}' has no panic set and '{f.name}' can fail on {t}: it must end in 'on any'")
+        if any_ and any_.result == "raise" and not fn.panic:
+            raise GenError(path, any_.line, f"'on any => raise' in '{fn.name}', which has no panic set")
+        for o, _ in applies:
+            if o.codes == ["would_block"] and not fn.ret.endswith("?"):
+                raise GenError(path, o.line, f"'on would_block' is for a function returning 'T?'; '{fn.name}' returns '{fn.ret or 'nothing'}'")
+            if o.result not in ("crash", "raise"):
+                self.null_rule(fn, o.result, path, o.line)
+                if not fn.ret:
+                    raise GenError(path, o.line, f"'{fn.name}' returns nothing: an outcome cannot give it a value")
+        group = snake(re.sub(r"Error$", "", fn.panic))
+        cargs = "r" if needs_r else ""
+        intr = eintr in ("retry", "done")
+        cold = []
+        if fn.panic and not named and (any_ is None or any_.result == "raise"):
+            fail = [f"cold::{group}_{cap}{'_trap' if trap else ''}{'_intr' if intr else ''}({cargs})"]
+            flows = True
+            note["outcomes"] = ([f"interrupted: {eintr}"] if eintr else []) + (["trap: trap_misuse"] if trap else []) \
+                + [f"default: raise ({fail[0]})"]
+        else:
+            body, uses_code, log = [], False, [f"interrupted: {eintr}"] if eintr else []
+            for o, codes in named:
+                res = self.qual(t, o.result, local, path, o.line)
+                if o.codes == ["would_block"]:
+                    body.append(f"if cold::would_block(code) {{ return {res} }}")
+                else:
+                    test = " || ".join(code_eq(q, ty) for q, ty in codes)
+                    body.append(f"if {test} {{ return {res} }}")
+                uses_code = True
+                log.append(f"on {' | '.join(o.codes)} => {o.result}")
+            if trap:
+                body.append("cold::trap_misuse(code)")
+                uses_code = True
+                log.append("trap: trap_misuse")
+            if any_ and any_.result == "crash":
+                body.append(f'crash!(f"{fn.module}::{fn.name}: {f.name} failed ({{code}})")')
+                uses_code = True
+                log.append("on any => crash")
+            elif any_ and any_.result != "raise":
+                body.append(f"return {self.qual(t, any_.result, local, path, any_.line)}")
+                log.append(f"on any => {any_.result}")
+            else:
+                body.append(f"cold::fail_{group}(code)")
+                if fn.ret:      # the fail helper always raises; a value-returning function still needs an end
+                    body.append(f'crash!("{fn.module}::{fn.name}: fail_{group} returned")')
+                uses_code = True
+                log.append(f"default: raise (cold::fail_{group})")
+            note["outcomes"] = log
+            if len(body) == 1 and body[0].startswith("return ") and not intr:
+                fail, flows = body, False
+            else:
+                text = " ".join(body)
+                want = [("r", self.qtype(t, f.ret))] if (uses_code and needs_r) or re.search(r"(?<![\w.])r(?!\w)", text.replace(code, "")) else []
+                for n, ty, _, _ in outs:
+                    if re.search(rf"(?<![\w.]){n}(?!\w)", text):
+                        want.append((n, ty))
+                for p in fn.params:
+                    if re.search(rf"(?<![\w.]){p.name}(?!\w)", text):
+                        if p.mode in ("@inout", "@move"):
+                            raise GenError(path, cand.line, f"an outcome reads the {p.mode} parameter '{p.name}': write this backend by hand")
+                        want.append((p.name, p.type))
+                cname = f"{fn.name}_cold_{BK}{'_' + arch if arch else ''}{'_' + f.name if probe else ''}"
+                sig = f"priv fn {cname}({', '.join(f'{n}: {ty}' for n, ty in want)})" \
+                    + (f" panic({fn.panic}!)" if fn.panic else "") + (f" -> {fn.ret}" if fn.ret else "")
+                cold = ["@cold_path", "@no_inline", sig + " {"] + ind(([f"const code = {code}"] if uses_code else []) + body) + ["}"]
+                own = f"{cname}({', '.join(n for n, _ in want)})"
+                own_st = [f"return {own}"] if fn.ret else [own, "return"]
+                fail = [f"if !cold::interrupted_{cap}({cargs}) {{"] + ind(own_st) + ["}"] if intr else own_st
+                flows = intr
+        if eintr == "done" and fn.ret:
+            raise GenError(path, cand.line, f"'{f.name}' is @eintr(done): an interrupted call is complete, so '{fn.name}' must return nothing")
+
+        # the hot path
+        if sized:
+            b, n, proto = sized["name"], sized["n"], f.attrs["sized"]
+
+            def retn(length):
+                conv = [result(f"{b}_{x}[0..{length}]", sized["ct"]) for x in "sh"]
+                return [f"if {b}_cap == {n} {{ return {conv[0]} }}", f"return {conv[1]}"]
+
+            def grow(new):
+                return [f"{b}_cap = {new}", f"{b}_h = [{sized['elem']}]::with_len({b}_cap)", f"{b}_p = unsafe &{b}_h[0]"]
+            if proto in ("needed", "full"):
+                fit = [f"if {rlen} < {b}_cap {{"] + ind(retn(rlen)) + ["}"] \
+                    + grow(f"{rlen} + 1" if proto == "needed" else f"{b}_cap * 2")
+                loop = [callst, f"if {ok_t} {{"] + ind(fit) + ["} else {"] + ind(fail) + ["}"]
+            elif proto == "efi":
+                plain = [o for o in outs]
+                if len(plain) != 1:
+                    raise GenError(path, cand.line, "@sized(efi) needs exactly one other 'out': the size")
+                size = cast(plain[0][0], plain[0][2], "usize")
+                decl = [f"var {plain[0][0]}: {plain[0][1]} = " + cast(f"{b}_cap", "usize", plain[0][2], plain[0][1])]
+                small = self.need_const(t, "EFI_BUFFER_TOO_SMALL", path, cand.line)[0]
+                loop = [callst, f"if {ok_t} {{"] + ind(retn(size)) + [f"}} else if r == {small} {{"] \
+                    + ind(grow(size)) + ["} else {"] + ind(fail) + ["}"]
+            else:
+                m = re.fullmatch(r"code\((\w+)\)", proto)
+                if not m:
+                    raise GenError(f.path, f.line, f"unknown @sized protocol '{proto}'")
+                loop = [callst, f"if {ok_t} {{"] + ind(retn(f"{b}_cap")) \
+                    + [f"}} else if {code} == {self.need_const(t, m.group(1), path, cand.line)[0]} {{"] \
+                    + ind(grow(f"{b}_cap * 2")) + ["} else {"] + ind(fail) + ["}"]
+            note["result"] = retn("n")[1][7:]
+            return hoist + [f"var {b}_s: [{sized['elem']}; {n}]", f"var {b}_h: [{sized['elem']}]",
+                            f"var {b}_p: unsafe *{sized['elem']} = unsafe &{b}_s[0]", f"var {b}_cap: usize = {n}",
+                            "loop {"] + ind(decl + loop) + ["}"], cold
+        res = result()
+        note["result"] = res
+        if not probe:
+            if eintr == "retry":
+                return hoist + ["loop {"] + ind(decl + [callst, f"if {ok_t} {{ {ret(res)} }}"] + fail) + ["}"], cold
+            return hoist + decl + [callst, f"@likely if {ok_t} {{ {ret(res)} }}"] + fail + ([ret(res)] if flows else []), cold
+        if (f.family, cap) != ("linux", "neg") or "enosys" not in f.attrs.get("probe", ""):
+            raise GenError(path, cand.line, f"'{f.name}' is newer than the floor of {t} and has no Linux @probe(enosys): "
+                           "this backend must be 'hand'")
+        flag = f"probe_{f.name}"
+        if flag not in self.flags:
+            self.flags.append(flag)
+        absent = "cold::probe_enosys(r)"
+        if "eperm" in f.attrs["probe"]:     # a blocked call answers EPERM; null arguments tell it from a real denial
+            nulls = ", ".join("&null" if is_ptr(p) else "0" for p in f.params)
+            absent += f" || (cold::probe_eperm(r) && cold::probe_blocked(unsafe {f.qual()}({nulls})))"
+        if eintr == "retry":
+            learn = [f"@unlikely if {flag} == 0 {{"] + ind([f"if {absent} {{", f"    {flag} = 2", "    break", "}", f"{flag} = 1"]) + ["}"]
+            inner = ["loop {"] + ind(decl + [callst, f"if {ok_t} {{ {ret(res)} }}"] + learn + fail) + ["}"]
+        else:
+            learn = [f"@unlikely if {flag} == 0 {{"] + ind([f"if {absent} {{", f"    {flag} = 2", "} else {", f"    {flag} = 1", "}"]) + ["}"]
+            inner = decl + [callst, f"if {ok_t} {{ {ret(res)} }}"] + learn + [f"if {flag} == 1 {{"] \
+                + ind(fail + ([ret(res)] if flows else [])) + ["}"]
+        return [f"if {flag} != 2 {{"] + ind(hoist + inner) + ["}"], cold
+
+    def maxlen(self, t, f, path, line):
+        """The length limit @maxlen gives `f` on `t`, as text, or ''."""
+        for part in split_top(f.attrs.get("maxlen", ""), ","):
+            if not part:
+                continue
+            target, _, n = part.rpartition(":")
+            if not target or target.strip() == t:
+                n = n.strip()
+                return n if n.isdigit() else f"{self.need_const(t, n, path, line)[0]} as usize"
+        return ""
+
+    @staticmethod
+    def null_rule(fn, expr, path, line):
+        if expr.strip() == "null" and not fn.ret.endswith("?"):
+            raise GenError(path, line, f"'=> null' is for a function returning 'T?'; '{fn.name}' returns '{fn.ret or 'nothing'}'")
+
+    @staticmethod
+    def forward(fn):
+        return ", ".join(("&" if p.mode == "@inout" else "") + p.name for p in fn.params)
+
+    # --- one function ---------------------------------------------------------------------------------------
+
+    def plan(self, src, fn, t, arch, line):
+        """(hot lines, cold lines) of `fn` on target `t` (and `arch`, where its floor differs)."""
+        cands = []
+        for pos, c in enumerate(line.candidates):
+            f, static, cost = None, True, c.cost if c.cost is not None else 30
+            if c.kind == "call":
+                f = self.resolve_fn(t, c, fn, src.path)
+                if f is None:
+                    continue
+                if f.capture is None:
+                    raise GenError(src.path, c.line, f"'{f.name}' ({f.family}::{f.area}) has no capture in api.attrs")
+                if f.attrs.get("eintr") == "hand":
+                    raise GenError(src.path, c.line, f"'{f.name}' is @eintr(hand): this backend must be 'hand'")
+                cost = c.cost if c.cost is not None else self.cost(f)
+                floor = self.floor(t, arch)
+                static = "since" not in f.attrs or (floor is not None and version(f.attrs["since"]) <= floor)
+            cands.append((cost + 10 * pos, pos, c, f, static))
+        if not cands:
+            raise GenError(src.path, line.line, f"no candidate of this line exists on {t}: "
+                           + ", ".join(c.name for c in line.candidates) + " is in none of its os families")
+        statics = [c for c in cands if c[4]]
+        if not statics:
+            raise GenError(src.path, line.line, f"every candidate is newer than the floor of {t}: one must be callable without a probe")
+        chosen = min(statics, key=lambda c: c[:2])
+        probes = sorted((c for c in cands if not c[4] and c[0] < chosen[0]), key=lambda c: c[:2])
+        hot, cold, notes = [], [], []
+        for cost, _, c, f, _ in probes + [chosen]:
+            note = {"cost": cost, "probe": c is not chosen[2]}
+            h, k = self.candidate(src, fn, t, arch, line, c, f, c is not chosen[2], note)
+            hot += h
+            cold += k
+            notes.append(note)
+        self.info.setdefault((fn.module, fn.name), {})[t + ("/" + arch if arch else "")] = {"line": line.line, "cands": notes}
+        return hot, cold
+
+    def emit_function(self, src, fn):
+        """The generated text of one function: [(line, source line)]."""
+        if fn.cpu:
+            return self.emit_cpu(src, fn)
+        if fn.below:
+            raise GenError(src.path, fn.below[0], "'below' belongs to a function with 'cpu' lines")
+        if fn.panic and fn.panic not in self.macros:
+            raise GenError(src.path, fn.sig_start, f"panic set '{fn.panic}!' is not one of the named sets: no 'macro {fn.panic}!' in the sys tree")
+        if not fn.lines:
+            raise GenError(src.path, fn.sig_start, f"'{fn.name}' has no backend line")
+        self.seen_codes = set()
+        targets = self.tiers.targets(fn.module)
+        bodies = {}
+        for t in targets:
+            line = self.pick(fn.lines, t, src.path)
+            if line is None:
+                raise GenError(src.path, fn.sig_start, f"'{fn.name}' has no backend for {t}: every function of a module "
+                               "exists on every target the module exists on")
+            hot, cold = self.plan(src, fn, t, "", line)
+            variants = []
+            for arch in sorted(a for a in self.floors.get(t, {}) if a):
+                v = self.plan(src, fn, t, arch, line)
+                if v[0] != hot:
+                    variants.append((ARCH_GUARDS[arch], v[0]))
+                    cold = cold + v[1]
+                else:
+                    del self.info[(fn.module, fn.name)][f"{t}/{arch}"]
+            bodies[t] = (tuple(chain(variants, hot)), tuple(cold), line.line)
+        for o in fn.outcomes:
+            for n in o.codes:
+                if n not in ("any", "would_block") and (o.line, n) not in self.seen_codes:
+                    raise GenError(src.path, o.line, f"'{n}' is defined on none of this line's targets")
+        for ln in fn.lines:
+            if not any(bodies[t][2] == ln.line for t in targets):
+                raise GenError(src.path, ln.line, "this line is used by no target: a more specific line covers each one")
+        groups = []     # ([targets], hot, cold, source line), a target with the guard `else` alone
+        for t in targets:
+            g = next((g for g in groups if g[1:3] == bodies[t][:2] and self.tiers.backends[t][1] != "else"
+                      and self.tiers.backends[g[0][0]][1] != "else"), None)
+            if g:
+                g[0].append(t)
+            else:
+                groups.append(([t], *bodies[t]))
+        tail = next((g for g in groups if self.tiers.backends[g[0][0]][1] == "else"), None)
+        if tail and not tail[2]:
+            groups = [g for g in groups if g is tail or g[1] != tail[1] or g[2]]
+        name = lambda g, lines: [ln.replace(BK, g[0][0]) for ln in lines]
+        out = []
+        sig = fn.signature()
+        if fn.once:
+            if fn.params or fn.panic or not (int_of(fn.ret) or fn.ret == "bool"):
+                raise GenError(src.path, fn.sig_start, f"'once' is for a function with no parameter and no panic set "
+                               f"that returns an integer or a bool; '{fn.name}' is not")
+            out += [(f"{sig} {{", fn.sig_start), (f"    return {fn.name}_once", fn.sig_start), ("}", fn.sig_start), ("", 0),
+                    (f"static {fn.name}_once: {fn.ret} = {'false' if fn.ret == 'bool' else '0'}", fn.sig_start), ("", 0)]
+            sig = f"priv fn {fn.name}_init() -> {fn.ret}"
+            self.once.append(fn.name)
+        out.append((f"{sig} {{", fn.sig_start))
+        every = len(groups) == 1 and len(targets) == len(self.tiers.backends)
+        if every:
+            out += [(ln, groups[0][3]) for ln in ind(name(groups[0], groups[0][1]))]
+        else:
+            last, last_line = [f'compile_error!("{fn.module}::{fn.name} has no backend for this target")'], fn.sig_start
+            branches = []
+            for g in groups:
+                if self.tiers.backends[g[0][0]][1] == "else":
+                    last = name(g, g[1])
+                    last_line = g[3]
+                else:
+                    branches.append((self.tiers.guard(g[0]), name(g, g[1]), g[3]))
+            n = 0
+            for i, (guard, lines, src_line) in enumerate(branches):
+                out.append((f"    {'} else if' if i else 'eval if'} {guard} {{", src_line))
+                out += [(ln, src_line) for ln in ind(lines, 2)]
+                n = src_line
+            out.append(("    } else {", n))
+            out += [(ln, last_line) for ln in ind(last, 2)]
+            out.append(("    }", n))
+        out.append(("}", fn.sig_start))
+        for g in groups:
+            if g[2]:
+                lines = name(g, g[2])
+                if not every and self.tiers.backends[g[0][0]][1] != "else":
+                    lines = [f"eval if {self.tiers.guard(g[0])} {{"] + ind(lines) + ["}"]
+                out += [("", 0)] + [(ln, g[3]) for ln in lines]
+        if fn.pair:
+            out += [("", 0)] + [(ln, fn.sig_start) for ln in self.emit_pair(src, fn)]
+        return out
+
+    def emit_pair(self, src, fn):
+        name, oom = fn.pair
+        if not fn.panic:
+            raise GenError(src.path, fn.sig_start, f"'pair' needs a panic set: '{fn.name}' cannot raise")
+        docs, i = [], fn.doc_start - 2
+        while i >= 0 and src.text[i].strip().startswith("///"):
+            docs.insert(0, src.text[i].strip())
+            i -= 1
+        tail = re.sub(r"\s*panic\([^)]*\)", "", fn.tail).strip()
+        ps = ", ".join(f"{p.mode + ' ' if p.mode else ''}{p.name}: {p.type}" for p in fn.params)
+        head = re.sub(rf"\b{fn.name}$", name, fn.head)
+        call = f"{'return ' if fn.ret else ''}{fn.name}({self.forward(fn)})"
+        if oom:
+            if any(p.mode == "@move" for p in fn.params):
+                raise GenError(src.path, fn.sig_start, "'pair ... oom' retries the call: it cannot take a @move parameter")
+            body = ["loop {"] + ind(["try {"] + ind([call] + ([] if fn.ret else ["return"])) + ["} catch {", "    cold::oom()", "}"]) + ["}"]
+        else:
+            body = ["try {"] + ind([call]) + ["} catch {", f'    crash!("{fn.module}::{name}: {fn.name} failed")', "}"]
+        return docs + [f"{head}({ps}){' ' + tail if tail else ''} {{"] + ind(body) + ["}"]
+
+    def emit_cpu(self, src, fn):
+        """A function with `cpu` lines: checked always, given a body (the best variant the build's baseline has)
+        only when asked."""
+        archs = {}
+        for line, arch, variants in fn.cpu:
+            if arch in archs:
+                raise GenError(src.path, line, f"two 'cpu {arch}' lines")
+            levels = LEVELS[arch]
+            costs = {lv: (cost if cost is not None else 100 if lv == "base" else 10 + 10 * (len(levels) - 1 - levels.index(lv)), nm)
+                     for lv, cost, nm in variants}
+            if levels[0] not in costs:
+                raise GenError(src.path, line, f"no variant at {arch}'s lowest level '{levels[0]}': the function would not exist there")
+            archs[arch] = (line, levels, costs)
+        if "else" not in archs:
+            raise GenError(src.path, fn.sig_start, f"'{fn.name}' has no 'cpu else' line")
+        if not self.cpu:
+            return [(src.text[i], i + 1) for i in range(fn.sig_start - 1, fn.sig_end)]
+        fwd = self.forward(fn)
+        body = []
+        if fn.below:
+            first = next((p.name for p in fn.params if self.slice_param(fn, p.name)), None)
+            if first is None:
+                raise GenError(src.path, fn.below[0], "'below' needs a slice parameter to measure")
+            body.append(f"if {first}.size() < {fn.below[1]} {{ return {fn.below[2]}({fwd}) }}")
+        branches, last = [], []
+        for arch, (line, levels, costs) in archs.items():
+            steps = []
+            for b in reversed(range(len(levels))):
+                best = min((costs[lv] for lv in levels[:b + 1] if lv in costs), key=lambda c: c[0])
+                steps.append((f"defined!({LEVEL_GUARDS[levels[b]]})" if b else "", [f"return {best[1]}({fwd})"]))
+            steps = [s for n, s in enumerate(steps) if n + 1 == len(steps) or s[1] != steps[n + 1][1]]
+            lines = chain([s for s in steps if s[0]], steps[-1][1])
+            if arch == "else":
+                last = lines
+            else:
+                branches.append((ARCH_GUARDS[arch], lines))
+        body += chain(branches, last)
+        return [(f"{fn.signature()} {{", fn.sig_start)] + [(ln, fn.sig_start) for ln in ind(body)] + [("}", fn.sig_start)]
+
+    # --- type-level directives ------------------------------------------------------------------------------
+
+    def by_target(self, ds, module, path):
+        """[(guard, [targets], directive)] for the targets of `module` that `ds` name, grouped by directive."""
+        groups = []
+        for t in self.tiers.targets(module):
+            d = self.pick(ds, t, path)
+            if d is None:
+                continue
+            g = next((g for g in groups if g[2] is d), None)
+            if g and self.tiers.backends[t][1] != "else":
+                g[1].append(t)
+            else:
+                groups.append((None, [t], d))
+        return [("else" if self.tiers.backends[ts[0]][1] == "else" else self.tiers.guard(ts), ts, d) for _, ts, d in groups]
+
+    def typed_chain(self, src, ds, body):
+        """An `eval if` chain with body(t, directive) in each branch."""
+        branches, last = [], None
+        for guard, ts, d in self.by_target(ds, src.module, src.path):
+            lines = body(ts[0], d)
+            for t in ts[1:]:
+                if body(t, d) != lines:
+                    raise GenError(src.path, d.line, f"this line means different things on {ts[0]} and {t}: give each its own line")
+            if guard == "else":
+                last = lines
+            else:
+                branches.append((guard, lines))
+        return chain(branches, last)
+
+    def emit_types(self, src):
+        out = []
+
+        def add(line, lines):
+            out.extend([("", 0)] + [(ln, line) for ln in lines])
+        mine = {}
+        for d in src.types:
+            if d.kind != "raw":
+                mine.setdefault((d.kind, d.owner, d.name), []).append(d)
+        for (kind, owner, name), ds in mine.items():
+            path = src.path
+            if kind == "translate":
+                def body(t, d):
+                    lines, default = [], None
+                    for left, right in d.arms:
+                        value = f"kind_of(ErrorKind::{right[4:].strip().lstrip('.')})" if right.startswith("kind ") else f"cond_of(Cond::{right})"
+                        if left == "_":
+                            default = value
+                            continue
+                        codes = [self.need_const(t, c, path, d.line) for c in split_top(left, "|")]
+                        lines.append(f"if {' || '.join(code_eq(q, ty) for q, ty in codes)} {{ return {value} }}")
+                    if default is None:
+                        raise GenError(path, d.line, "a translate line needs a '_ =>' arm")
+                    return ["prot fn translate(code: i32) -> Translated {"] + ind(lines + [f"return {default}"]) + ["}"]
+                add(ds[0].line, self.typed_chain(src, ds, body))
+            elif kind == "enum":
+                def body(t, d):
+                    lines, default, ty = [], None, None
+                    param = re.match(r"\w+", d.subject).group(0)
+                    for left, right in d.arms:
+                        if left == "_":
+                            default = right
+                            continue
+                        codes = [self.need_const(t, c, path, d.line) for c in split_top(left, "|")]
+                        ty = ty or self.qtype(t, codes[0][1])
+                        lines.append(f"if {' || '.join(f'v == {c}' for c, _ in codes)} {{ return {right} }}")
+                    if default is None or ty is None:
+                        raise GenError(path, d.line, "an enum line needs a constant arm and a '_ =>' arm")
+                    return [f"priv fn {snake(owner)}_from({param}: {ty}) -> {owner} {{"] \
+                        + ind([f"const v = {self.qual(t, d.subject, {param}, path, d.line)}"] + lines + [f"return {default}"]) + ["}"]
+                add(ds[0].line, self.typed_chain(src, ds, body))
+            elif kind == "flags":
+                members = self.members.get(owner, [])
+
+                def body(t, d):
+                    lines, default, ty = [], None, None
+                    for left, right in d.arms:
+                        if left == "_":
+                            default = self.qual(t, right, set(), path, d.line)
+                            continue
+                        cond = rewrite(left, lambda n, b, a: f"self.{n}" if n in members else None)
+                        cond = re.sub(r"(?<![&|])([&|])(?![&|])", r"\1\1", cond)
+                        ty = ty or next((self.const(t, n)[1] for n in re.findall(r"[A-Za-z_]\w*", right) if self.const(t, n)), None)
+                        value = self.qual(t, right, set(), path, d.line)
+                        lines.append(f"if {cond} {{ return {value} }}" if any(a == "_" for a, _ in d.arms) else f"if {cond} {{ f |= {value} }}")
+                    if ty is None:
+                        raise GenError(path, d.line, "a flags line needs an arm that names a constant")
+                    if default is not None:     # one value, the first arm that holds
+                        return [f"pub fn to_{name or 'flags'}(const self) -> {ty} {{"] + ind(lines + [f"return {default}"]) + ["}"]
+                    return [f"pub fn to_{name or 'flags'}(const self) -> {ty} {{"] + ind([f"var f: {ty} = 0"] + lines + ["return f"]) + ["}"]
+                add(ds[0].line, [f"extend {owner} {{"] + ind(self.typed_chain(src, ds, body)) + ["}"])
+            else:
+                members = self.members.get(owner, [])
+
+                def body(t, d):
+                    found = self.os_type(t, name)
+                    if found is None:
+                        raise GenError(path, d.line, f"'{name}' is not a type of the os families of {t}")
+                    if kind == "from":
+                        def field(n, before, after):
+                            if after.lstrip().startswith("(") or re.search(r"\bas\s+$", before) or n in WORDS or self.const(t, n):
+                                return None
+                            return f"c.{n}"
+                        fields = ", ".join(f"{k}: {self.qual(t, rewrite(v, field), {'c'}, path, d.line)}" for k, v in d.arms)
+                        return [f"pub static fn from_{name.lower()}(c: {found[1]}) -> {owner} {{", f"    return {owner} {{ {fields} }}", "}"]
+                    sets = [f"c.{k} = " + self.qual(t, rewrite(v, lambda n, b, a: f"self.{n}" if n in members else None), set(), path, d.line)
+                            for k, v in d.arms]
+                    return [f"pub fn to_{name.lower()}(const self) -> {found[1]} {{"] + ind([f"var c: {found[1]}"] + sets + ["return c"]) + ["}"]
+                add(ds[0].line, [f"extend {owner} {{"] + ind(self.typed_chain(src, ds, body)) + ["}"])
+        return out
+
+    # --- one file -------------------------------------------------------------------------------------------
+
+    def emit_source(self, src):
+        """A generated file: [(line, source line or 0)]."""
+        self.imports, self.flags, self.once, self.cur, self.ctypes = {}, [], [], src, set()
+        rel = Path(src.path).relative_to(self.sys_root).as_posix()
+        if not src.functions and not src.types:
+            return [(ln, i + 1) for i, ln in enumerate(src.text)]
+        fn_at = {f.sig_start - 1: f for f in src.functions}
+        body, i = [], 0
+        while i < len(src.text):
+            if i in fn_at:
+                body += self.emit_function(src, fn_at[i])
+                i = fn_at[i].sig_end
+            elif i in src.drop:
+                i += 1
+            else:
+                body.append((src.text[i], i + 1))
+                i += 1
+        body += self.emit_types(src)
+        if self.once:
+            body += [("", 0), ("/// Fills every value this file computes once. The init table calls it before `main`.", 0),
+                     ("pub fn init_once() {", 0)] + [(f"    {n}_once = {n}_init()", 0) for n in self.once] + [("}", 0)]
+        head = [(f"// Generated by Scripts/sys_gen.py from {rel}. Do not edit: edit that file and regenerate.", 0)]
+        every, guarded = set(self.tiers.backends), {}
+        for (family, area), ts in sorted(self.imports.items()):
+            path = f"module::standin::{area}" if family == "standin" else f"os::{family}::{area}"
+            if ts == every:
+                guard = ""
+            elif any(self.tiers.backends[t][1] == "else" for t in ts):     # the target with no guard: not the others
+                guard = "!(" + " || ".join(g for t, (_, g) in self.tiers.backends.items() if t not in ts) + ")"
+            else:
+                guard = self.tiers.guard(ts)
+            guarded.setdefault(guard, []).append(f"import {path} as {alias(family, area)}")
+        # stand-ins last: an os family's headers must be the first C headers the file brings in
+        for guard, lines in sorted(guarded.items(), key=lambda g: (any("module::standin" in ln for ln in g[1]), g[0])):
+            head += [(ln, 0) for ln in (chain([(guard, lines)]) if guard else lines)]
+        for ty in sorted(self.ctypes):     # the C character types a buffer's pointer is cast to
+            if not any(re.match(rf"import builtin::ctypes::(\*|{ty})$", ln.strip()) for ln in src.text):
+                head.append((f"import builtin::ctypes::{ty}", 0))
+        if any("cold::" in ln for ln, _ in body) and not any(re.match(r"import .*\bcold\b", ln) for ln in src.text):
+            head.append(("import module::cold", 0))
+        top = src.module.split("::")[0]
+        for (module, tier), reason in sorted(self.tiers.lost.items()):
+            if module != top:
+                continue
+            guards = [g for tr, g in self.tiers.backends.values() if tr == tier and g != "else"]
+            if len(guards) < sum(tr == tier for tr, _ in self.tiers.backends.values()):     # the target with no guard
+                guards.append("!(" + " || ".join(g for _, g in self.tiers.backends.values() if g != "else") + ")")
+            head += [(f"eval if {' || '.join(guards)} {{", 0),
+                     (f'    compile_error!("{module} does not exist on {tier}: {reason}")', 0), ("}", 0)]
+        head += [(f"static {flag}: u8 = 0", 0) for flag in self.flags]
+        # Before the file's own imports, os families first. On the musl targets a C struct loses its members when the
+        # first C header a file brings in is not the family's own (a header set that reaches libc's per-type guards
+        # through another header first), so the order here is load-bearing until the compiler shares header sets right.
+        at = next((n for n, (ln, _) in enumerate(body) if not ln.lstrip().startswith("//")), len(body))
+        at += at < len(body) and not body[at][0].strip()
+        head.append(("", 0))
+        return [head[0]] + body[:at] + head[1:] + body[at:]
+
+    def tree(self):
+        """Every generated file: {relative path: [(line, source line)]}."""
+        out, once = {}, []
+        self.check_levels()
+        for s in self.sources:
+            rel = Path(s.path).relative_to(self.sys_root).as_posix()
+            out[rel] = self.emit_source(s)
+            if self.once:
+                once.append(s.module)
+        if once:
+            out["once.k"] = [(ln, 0) for ln in
+                             ["// Generated by Scripts/sys_gen.py. Do not edit.", "//",
+                              "// The init table: every value a sys function computes once.", ""]
+                             + [f"import module::{m}" for m in once]
+                             + ["", "/// Fills every value. Safe to call again.",
+                                "pub fn init() {"] + [f"    {m.split('::')[-1]}::init_once()" for m in once]
+                             + ["}", "", "priv fn init_table() -> bool {", "    init()", "    return true", "}", "",
+                                "// a global, so the table also runs under a C++ `main`"]
+                             + (["// 300: before every other library global (400) and every program global",
+                                 "@init_priority(300)"] if self.init_priority else [])
+                             + ["static table: bool = init_table()"]]
+        return out
+
+    def check_levels(self):
+        """The rules at a CPU-level boundary, which the backend does not report on every target."""
+        for s in self.sources:
+            for fn in s.functions:
+                if not fn.cpu:
+                    continue
+                names = [fn.name] + [nm for _, _, vs in fn.cpu for _, _, nm in vs]
+                sigs = [fn.signature()] + [s.decls.get(nm, "") for nm in names[1:]]
+                for nm, sig in zip(names, sigs):
+                    wide = next((m.group(0) for m in VECTOR_RE.finditer(sig) if int(m.group(1)) * int(m.group(2)) > 128), None)
+                    if wide:
+                        raise GenError(s.path, fn.sig_start, f"'{nm}' is dispatched by CPU level and has '{wide}' in its signature: "
+                                       "a vector wider than 128 bits does not cross a level boundary; pass a pointer and a length")
+            m = LEVEL_FILE_RE.search(Path(s.path).stem)
+            if not m:
+                continue
+            level, own = m.group(1), set(s.decls)
+            for no, raw in enumerate(s.text, 1):
+                ln = re.sub(r'"(?:[^"\\]|\\.)*"', '""', raw.split("//")[0])
+                ln = re.sub(r"\bfn\s+\w+\s*\(", "fn(", ln)
+                bad = None
+                for c in re.finditer(r"(\.|::)?\b([a-z_]\w*)\s*(<[^<>()]*>)?\s*\(", ln):
+                    sep, name = c.group(1), c.group(2)
+                    if name in WORDS or name in CONTROL or ln[c.end(2):c.end(2) + 1] == "!":
+                        continue
+                    if sep == "::" and re.search(r"\barch\w*(::\w+)*::$", ln[:c.start(2)]):
+                        continue        # an architecture intrinsic
+                    if sep or c.group(3) or name not in own or not name.endswith("_" + level):
+                        bad = name
+                        break
+                if bad:
+                    raise GenError(s.path, no, f"'{bad}' is called from a file built for CPU level '{level}': such a file calls only "
+                                   f"functions it defines whose names end in '_{level}', and architecture intrinsics; an inline or "
+                                   "generic body shared with other files may be linked as this level's copy for every caller")

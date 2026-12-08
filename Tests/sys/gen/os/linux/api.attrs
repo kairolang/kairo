@@ -1,0 +1,4 @@
+[default sys]   @neg                    # a raw syscall returns -errno
+read            @eintr(retry)
+close           @eintr(done)
+statx           @since(4.11) @probe(enosys, eperm)

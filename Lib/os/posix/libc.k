@@ -570,6 +570,14 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         return c::sigaction(sig, act, oldact)
     }
 
+    eval if !defined!(__linux__) {
+        /// Sets `act`'s sa_handler, which libc spells as a macro over a union
+        /// member and Kairo cannot name. On Linux it is os::linux::libc's.
+        pub inline fn sigaction_set_handler(act: unsafe *Sigaction, handler: SigHandler) unsafe {
+            c::os::sigaction_set_handler(act, handler)
+        }
+    }
+
     /// `how` is SIG_BLOCK, SIG_UNBLOCK or SIG_SETMASK; either set may be null.
     pub inline fn sigprocmask(how: i32,
                               set: unsafe *const SigSet,
@@ -631,6 +639,15 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
     pub inline fn dlclose(handle: unsafe *void) unsafe -> i32 {
         return c::dlclose(handle)
+    }
+
+    // --- environment ------------------------------------------------------
+
+    /// The value of environment variable `name`, or null when it is not
+    /// set. The pointer is into the environment block: a later setenv or
+    /// putenv may move or free what it points at.
+    pub inline fn getenv(name: unsafe *const c_char) unsafe -> unsafe *c_char {
+        return c::getenv(name)
     }
 
     /// The last dl* error of this thread as a C string, or null; clears it.

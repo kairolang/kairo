@@ -1,0 +1,11 @@
+[kairo]
+eval AT_STATX_SYNC_AS_STAT: i32
+eval STATX_BASIC_STATS: u32
+eval STATX_BTIME: u32
+fn close(i32) -> isize
+fn newfstatat(i32, unsafe *const u8, unsafe *Stat, i32) -> isize
+fn read(i32, unsafe *void, usize) -> isize
+fn statx(i32, unsafe *const u8, i32, u32, unsafe *Statx) -> isize
+type Statx
+
+[c]

@@ -1,0 +1,23 @@
+[kairo]
+eval CREATE_ALWAYS: u32
+eval CREATE_NEW: u32
+eval ERROR_ACCESS_DENIED: u32
+eval ERROR_BROKEN_PIPE: u32
+eval ERROR_ENVVAR_NOT_FOUND: u32
+eval ERROR_FILE_NOT_FOUND: u32
+eval GENERIC_READ: u32
+eval GENERIC_WRITE: u32
+eval OPEN_ALWAYS: u32
+eval OPEN_EXISTING: u32
+fn CloseHandle(HANDLE) -> BOOL
+fn GetConsoleMode(HANDLE, unsafe *DWORD) -> BOOL
+fn GetEnvironmentVariableW(unsafe *const u16, unsafe *u16, DWORD) -> DWORD
+fn GetLastError() -> DWORD
+fn ReadFile(HANDLE, unsafe *void, DWORD, unsafe *DWORD, unsafe *OVERLAPPED) -> BOOL
+fn SetLastError(DWORD) -> void
+type BOOL
+type DWORD
+type HANDLE
+type OVERLAPPED
+
+[c]

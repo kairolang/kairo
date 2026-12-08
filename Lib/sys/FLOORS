@@ -1,0 +1,22 @@
+# The oldest OS version each target runs on: the oldest the shipped sysroots support.
+# A function newer than its target's floor is called behind a run-time probe.
+
+# Linux: the kernel version. The oldest glibc root is 2.17, whose programs run from Linux 3.2;
+# musl 1.2.6 runs on older kernels still, so 3.2 holds for both. An architecture the kernel
+# gained later starts at its first release.
+linux               3.2
+linux/aarch64       3.7
+linux/riscv64       4.15
+linux/loongarch64   5.19
+
+# macOS: the deployment minimum of the two release targets (x86_64-apple-macosx10.15,
+# arm64-apple-macosx11.0).
+darwin              10.15
+darwin/aarch64      11.0
+
+# FreeBSD and NetBSD: the first release of the base system each root is cut from (14.4, 10.1).
+freebsd             14.0
+netbsd              10.0
+
+# Windows: Windows 10, the oldest the MinGW (UCRT) and MSVC roots target.
+windows             10.0

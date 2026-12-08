@@ -823,6 +823,43 @@ eval if defined!(_WIN32) {
         return c::GetCurrentProcessId()
     }
 
+    /// The command line the process was started with, as one string. The
+    /// pointer is into the process's own block and stays valid.
+    pub inline fn GetCommandLineW() -> unsafe *c_wchar {
+        return c::GetCommandLineW()
+    }
+
+    /// The module whose file name is `name`, or this program's own for null.
+    /// The handle is not counted: it is never passed to FreeLibrary.
+    pub inline fn GetModuleHandleW(name: unsafe *const c_wchar) unsafe -> HMODULE {
+        return c::GetModuleHandleW(name)
+    }
+
+    pub inline fn SetFileAttributesW(name:       unsafe *const c_wchar,
+                                     attributes: DWORD) unsafe -> BOOL {
+        return c::SetFileAttributesW(name, attributes)
+    }
+
+    pub inline fn DeviceIoControl(device:     HANDLE,
+                                  code:       DWORD,
+                                  in_buf:     unsafe *void,
+                                  in_size:    DWORD,
+                                  out_buf:    unsafe *void,
+                                  out_size:   DWORD,
+                                  returned:   unsafe *DWORD,
+                                  overlapped: unsafe *OVERLAPPED) unsafe -> BOOL {
+        return c::DeviceIoControl(
+            device,
+            code,
+            in_buf,
+            in_size,
+            out_buf,
+            out_size,
+            returned,
+            overlapped,
+        )
+    }
+
     pub inline fn GetModuleFileNameW(hmodule:  HMODULE,
                                      filename: unsafe *c_wchar,
                                      size:     DWORD) unsafe -> DWORD {

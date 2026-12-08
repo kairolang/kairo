@@ -115,6 +115,11 @@ using winsize_s = struct ::winsize;
 /* libc names that are a struct and a function at once: Kairo reaches the
  * struct through these. */
 using sigaction_t = struct ::sigaction;
+/* sa_handler is a macro over a union member in every libc here, so Kairo
+ * cannot name it. linux.hh defines the same function for Linux. */
+#if !defined(__linux__)
+inline void sigaction_set_handler(sigaction_t *a, sighandler h) { a->sa_handler = h; }
+#endif
 #if defined(__GLIBC__) && __WORDSIZE == 32
 using stat_t = struct ::stat64;
 inline void *mmap(void *a, size_t l, int p, int f, int fd, long long o) { return ::mmap64(a, l, p, f, fd, o); }

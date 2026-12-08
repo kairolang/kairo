@@ -18,6 +18,7 @@
 
 #include "bsd.hh"
 
+#include <crt_externs.h>
 #include <mach-o/dyld.h>
 #include <sys/random.h>
 
@@ -55,6 +56,11 @@ constexpr uint32_t ulf_wake_all = 0x00000100;
 constexpr uint32_t ulf_wake_thread = 0x00000200;
 /* Return -errno instead of setting errno and returning -1. */
 constexpr uint32_t ulf_no_errno = 0x01000000;
+
+/* What the program was started with. dyld records both before any
+ * initializer runs, so they are readable from a library with no main. */
+inline int    ns_get_argc() { return *_NSGetArgc(); }
+inline char **ns_get_argv() { return *_NSGetArgv(); }
 
 } // namespace os
 

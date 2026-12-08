@@ -16,6 +16,10 @@
 
 module kairo::os
 
+/// The processor's own instructions (counters, CPUID, hardware random sources), as
+/// `arch::<area>::name`. No operating system is involved.
+pub import self::arch
+
 eval if defined!(__linux__) {
     /// Linux: raw syscalls, libc, constants and types, as `linux::<area>::name`.
     pub import self::linux

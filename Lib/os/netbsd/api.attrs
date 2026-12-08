@@ -1,0 +1,7 @@
+# Facts about os::netbsd functions (libc beyond os::posix) that sys reads.
+[default]                @errno
+
+arc4random_buf           @nofail @cost(5)            # user space, cannot fail
+getrandom                @eintr(retry)
+clock_nanosleep          @ret @eintr(retry)          # returns the error number, as pthread calls do
+posix_fallocate          @ret

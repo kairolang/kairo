@@ -1,0 +1,8 @@
+# The oldest OS version each target runs on. statx (4.11) is probed on Linux 3.2 and called
+# directly on riscv64, whose first kernel is newer.
+linux           3.2
+linux/riscv64   4.15
+darwin          11.0
+freebsd         13.0
+netbsd          9.0
+windows         10.0

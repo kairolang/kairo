@@ -1,0 +1,8 @@
+# Facts about os::freebsd functions (libc beyond os::posix) that sys reads.
+[default]                @errno
+[default types]          @nofail
+
+getrandom                @eintr(retry)
+clock_nanosleep          @ret @eintr(retry)          # returns the error number, as pthread calls do
+copy_file_range          @eintr(retry)
+posix_fallocate          @ret

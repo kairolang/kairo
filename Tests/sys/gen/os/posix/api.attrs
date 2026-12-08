@@ -1,0 +1,7 @@
+[default]       @errno
+read            @eintr(retry) @maxlen(darwin: INT_MAX)
+close           @eintr(done)
+getenv          @opt
+getpagesize     @nofail
+err             @nofail
+set_err         @nofail

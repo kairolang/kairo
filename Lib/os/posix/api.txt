@@ -856,6 +856,7 @@ fn ftruncate(i32, i64) -> i32
 fn gai_strerror(i32) -> unsafe *const c_char
 fn getaddrinfo(unsafe *const c_char, unsafe *const c_char, unsafe *const AddrInfo, unsafe *unsafe *AddrInfo) -> i32
 fn getcwd(unsafe *c_char, usize) -> unsafe *c_char
+fn getenv(unsafe *const c_char) -> unsafe *c_char
 fn gethostname(unsafe *c_char, usize) -> i32
 fn getpagesize() -> i32
 fn getpeername(i32, unsafe *SockAddr, unsafe *SockLen) -> i32
@@ -922,6 +923,7 @@ fn sig_dfl() -> SigHandler
 fn sig_err() -> SigHandler
 fn sig_ign() -> SigHandler
 fn sigaction(i32, unsafe *const Sigaction, unsafe *Sigaction) -> i32
+fn sigaction_set_handler(unsafe *Sigaction, SigHandler) -> void
 fn sigaddset(unsafe *SigSet, i32) -> i32
 fn sigaltstack(unsafe *const StackT, unsafe *StackT) -> i32
 fn sigdelset(unsafe *SigSet, i32) -> i32

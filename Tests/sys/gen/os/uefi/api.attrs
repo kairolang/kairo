@@ -1,0 +1,2 @@
+[default]       @efi
+GetVariable     @sized(efi)

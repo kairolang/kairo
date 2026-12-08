@@ -1,0 +1,41 @@
+# Facts about os::windows functions that sys reads. A Win32 call returns FALSE and leaves the
+# reason in GetLastError unless a line here says otherwise.
+[pointer] HANDLE HMODULE HINSTANCE BCRYPT_ALG_HANDLE PVOID LPVOID
+[default]                    @bool
+
+GetLastError                 @nofail
+SetLastError                 @nofail
+WSAGetLastError              @nofail
+RtlNtStatusToDosError        @nofail
+invalid_handle_value         @nofail
+GetStdHandle                 @nofail
+GetCurrentProcess            @nofail
+GetCurrentProcessId          @nofail
+GetCurrentThreadId           @nofail
+GetCommandLineW              @nofail
+GetSystemInfo                @nofail
+GetSystemTimePreciseAsFileTime @nofail
+GetLargePageMinimum          @nofail
+GetFileType                  @nofail
+Sleep                        @nofail
+ExitProcess                  @nofail
+
+CreateFileW                  @invalid
+CreateNamedPipeW             @invalid
+FindFirstFileExW             @invalid
+CreateWaitableTimerExW       @null
+CreateIoCompletionPort       @null
+VirtualAlloc                 @null
+LoadLibraryExW               @null
+GetModuleHandleW             @null
+GetProcAddress               @opt
+GetEnvironmentVariableW      @sentinel(0) @clear @sized(needed)   # 0 is also an empty value
+GetCurrentDirectoryW         @sentinel(0) @sized(needed)
+GetFullPathNameW             @sentinel(0) @sized(needed)
+GetFinalPathNameByHandleW    @sentinel(0) @sized(needed)
+GetModuleFileNameW           @sentinel(0) @sized(full)
+GetFileAttributesW           @sentinel(INVALID_FILE_ATTRIBUTES)
+GetActiveProcessorCount      @sentinel(0)
+WaitForSingleObject          @sentinel(WAIT_FAILED)
+BCryptGenRandom              @status
+RtlGetVersion                @status

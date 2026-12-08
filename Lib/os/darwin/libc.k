@@ -98,6 +98,16 @@ eval if defined!(__APPLE__) {
         return c::_NSGetExecutablePath(buf, bufsize)
     }
 
+    /// The argument count the program was started with. C's `*_NSGetArgc()`.
+    pub inline fn ns_get_argc() -> i32 {
+        return c::os::ns_get_argc()
+    }
+
+    /// The argument vector the program was started with. C's `*_NSGetArgv()`.
+    pub inline fn ns_get_argv() -> unsafe *unsafe *c_char {
+        return c::os::ns_get_argv()
+    }
+
     // --- threads ----------------------------------------------------------
 
     /// Names the calling thread (macOS names only the caller); `name` is

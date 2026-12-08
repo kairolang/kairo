@@ -4950,6 +4950,9 @@ std/move_non_movable.k	move.check	move.copy,life.special-members
 std/move_places_run.k	lib.std	move.check,life.destruction
 std/move_run.k	lib.std	life.destruction,cxx.headers
 std/move_tracking.k	move.check	lib.std,life.destruction
+sys/gen_fixtures.k	sys.gen	os.raw,eval.if
+sys/gen_lost_module.k	sys.gen	eval.if
+sys/gen_selftest.k	sys.gen	-
 unit/arena_cleanups.k	compiler.base	tooling.api
 unit/arena_heap_owners.k	compiler.base	tooling.api,ast.core
 unit/arena_list.k	compiler.base	tooling.api

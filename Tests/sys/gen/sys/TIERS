@@ -1,0 +1,12 @@
+# The targets of the fixture tree, in chain order: name, tier, the condition that selects it.
+backend linux         hosted        defined!(__linux__)
+backend darwin        hosted        defined!(__APPLE__)
+backend freebsd       hosted        defined!(__FreeBSD__)
+backend netbsd        hosted        defined!(__NetBSD__)
+backend windows       hosted        defined!(_WIN32)
+backend wasi          wasi          defined!(__wasi__)
+backend uefi          uefi          defined!(__UEFI__)
+backend legacy        legacy        defined!(__KAIRO_LEGACY_BIOS__)
+backend freestanding  freestanding  else
+
+lost fs wasi, legacy, freestanding: the fixture gives it no file system

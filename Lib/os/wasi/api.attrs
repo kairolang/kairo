@@ -1,0 +1,4 @@
+# Facts about os::wasi functions (the preview 1 imports) that sys reads.
+[default]                @ret                        # each import returns its errno, 0 for success
+
+proc_exit                @nofail

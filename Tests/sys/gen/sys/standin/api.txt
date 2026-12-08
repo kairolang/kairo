@@ -1,0 +1,4 @@
+[kairo]
+fn console_read(isize, [u8;]) -> usize
+
+[c]

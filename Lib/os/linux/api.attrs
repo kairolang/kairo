@@ -1,0 +1,30 @@
+# Facts about os::linux functions that sys reads: how failure shows (the capture), what an
+# interrupted call means, the first kernel with the call and how its absence shows, how a
+# caller's buffer is sized, and the cost that picks between same-named functions.
+[default sys]            @neg                        # a raw syscall returns -errno
+[default libc]           @nofail
+[default types]          @nofail
+
+read                     @eintr(retry)
+write                    @eintr(retry)
+pread64                  @eintr(retry)
+pwrite64                 @eintr(retry)
+readv                    @eintr(retry)
+writev                   @eintr(retry)
+openat                   @eintr(retry)               # a FIFO's open waits for the other end
+close                    @eintr(done)                # the descriptor is gone whatever close reports
+fsync                    @eintr(retry)
+fdatasync                @eintr(retry)
+ftruncate                @eintr(retry)
+statx                    @since(4.11) @probe(enosys, eperm)
+renameat2                @since(3.15) @probe(enosys)
+copy_file_range          @since(4.5) @probe(enosys)
+getrandom                @eintr(retry) @since(3.17) @probe(enosys)
+clock_gettime            @cost(50)                   # the raw syscall skips the vDSO
+clock_getres             @cost(50)
+clock_nanosleep          @eintr(retry)
+readlinkat               @sized(full)
+getcwd                   @sized(code(ERANGE))
+getpid                   @nofail
+gettid                   @nofail
+sched_yield              @nofail

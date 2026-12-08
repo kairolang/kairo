@@ -1,0 +1,4 @@
+[default]                   @bool
+GetEnvironmentVariableW     @sentinel(0) @clear @sized(needed)
+GetLastError                @nofail
+SetLastError                @nofail

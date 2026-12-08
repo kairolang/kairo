@@ -1,0 +1,34 @@
+[kairo]
+eval AT_FDCWD: i32
+eval EACCES: i32
+eval EAGAIN: i32
+eval EBADF: i32
+eval EEXIST: i32
+eval EINTR: i32
+eval ENOENT: i32
+eval ENOTDIR: i32
+eval EPERM: i32
+eval INT_MAX: i32
+eval O_APPEND: i32
+eval O_CREAT: i32
+eval O_EXCL: i32
+eval O_RDONLY: i32
+eval O_RDWR: i32
+eval O_TRUNC: i32
+eval O_WRONLY: i32
+eval S_IFDIR: u32
+eval S_IFLNK: u32
+eval S_IFMT: u32
+eval S_IFREG: u32
+fn close(i32) -> i32
+fn err() -> i32
+fn getentropy(unsafe *void, usize) -> i32
+fn getenv(unsafe *const u8) -> unsafe *u8
+fn getpagesize() -> i32
+fn isatty(i32) -> i32
+fn read(i32, unsafe *void, usize) -> isize
+fn set_err(i32) -> void
+fn stat(unsafe *const u8, unsafe *Stat) -> i32
+type Stat
+
+[c]
