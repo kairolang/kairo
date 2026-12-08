@@ -2913,7 +2913,7 @@ pub class RedeclMerge {
         }
 
         // the two sides of the unsafe axis: two C++ names when the unsafe
-        // one is named apart; a ctor, an operator or an ffi export is not,
+        // one is named apart; a ctor, an `op as` or an ffi export is not,
         // and its pair collides like any other
         if a->is_unsafe() != b->is_unsafe()
             && (decl_unsafe_named_apart(a) || decl_unsafe_named_apart(b)) {

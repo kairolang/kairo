@@ -1882,7 +1882,10 @@ codegen/nullable/builtin_type.k	null.operators	life.destruction,cxx.view,mod.pre
 codegen/nullable/capture_deref.k	null.narrowing	closures,null.operators
 codegen/nullable/carrier_test.k	null.narrowing	ptr.kinds,closures
 codegen/nullable/coalesce.k	null.operators	life.destruction,lower.sequencing,flow.control,parse.types
+codegen/nullable/coalesce_move_only_borrow_run.k	null.operators	move.check,move.copy,closures
 codegen/nullable/coalesce_move_only_moves.k	null.operators	move.check,move.copy
+codegen/nullable/coalesce_safe_access_borrow_run.k	null.operators	move.check,move.copy
+codegen/nullable/const_nullable_param_borrow_run.k	params.passing	null.operators,move.check
 codegen/nullable/dependent_call_narrowed.k	null.narrowing	generics.unbounded,cxx.args
 codegen/nullable/dependent_narrow_extension_move_run.k	null.narrowing	extend,requires,move.check
 codegen/nullable/dependent_narrow_run.k	null.narrowing	generics.instantiation,iface.assoc-types,requires
@@ -2043,6 +2046,7 @@ codegen/operators/arrow_const_pair.k	ops.overloading	sema.const
 codegen/operators/conformance_fixity.k	ops.overloading	iface.conformance
 codegen/operators/context_typed_left_operand_run.k	ops.semantics	expr.literals
 codegen/operators/dependent_op_in_run.k	ops.overloading	generics.instantiation
+codegen/operators/explicit_place_call_run.k	ops.subscript	expr.calls
 codegen/operators/implicit_conv.k	conv.user	arrays
 codegen/operators/macro_declared.k	ops.overloading	pp.macros
 codegen/operators/macro_declared_errors.k	resolve.redecl	pp.macros
@@ -2065,6 +2069,9 @@ codegen/operators/subscript_split_run.k	ops.subscript	ops.semantics,resolve.memb
 codegen/operators/subscript_split_settle.k	ops.subscript	lower.sequencing,ops.semantics
 codegen/operators/subscript_value.k	ops.subscript	ops.semantics,cxx.view
 codegen/operators/subscript_value_generic.k	ops.subscript	generics.instantiation,cxx.types
+codegen/operators/unsafe_subscript_header.k	ops.subscript	cxx.view,expr.overloads
+codegen/operators/unsafe_subscript_place_run.k	ops.subscript	expr.overloads,ptr.kinds
+codegen/operators/unsafe_subscript_run.k	ops.subscript	expr.overloads,ptr.kinds
 codegen/operators/untyped_literal_operands_wide_run.k	ops.semantics	expr.literals
 codegen/opt_level.k	cg.options	opt.pipeline,drv.cli
 codegen/packs/bound_conversions.k	packs	iface.conformance,conv.user
@@ -3631,6 +3638,9 @@ sema/check/unsafe_operator_pair_run.k	ops.overloading	expr.overloads,ptr.kinds
 sema/check/unsafe_overload_ffi_export.k	resolve.redecl	ffi.declarations,expr.overloads
 sema/check/unsafe_overload_same_params.k	expr.overloads	resolve.redecl,class.virtual
 sema/check/unsafe_overload_where_guard.k	expr.overloads	where,resolve.redecl
+sema/check/unsafe_subscript_place.k	ops.subscript	expr.overloads,ptr.kinds
+sema/check/unsafe_subscript_receiver.k	ops.subscript	expr.overloads,ptr.kinds
+sema/check/unsafe_subscript_selection.k	ops.subscript	expr.overloads,ptr.kinds
 sema/check/variadic_enum_errors.k	packs	enum.adt,match.patterns
 sema/check/view_of_temp_receiver.k	lib.slice	generators,lib.vector,arrays
 sema/check/virtual_dtor.k	class.virtual	life.destruction,life.special-members
@@ -4454,6 +4464,7 @@ sema/move_check/closure_local_moves_reject.k	move.check	closures,null.operators,
 sema/move_check/closure_local_moves_run.k	move.check	closures,null.operators,move.copy
 sema/move_check/closure_move_capture_copy.k	move.copy	closures,move.check
 sema/move_check/coalesce_move_only.k	move.check	null.operators,move.copy
+sema/move_check/coalesce_move_only_borrow_refused.k	move.copy	null.operators,move.check,closures
 sema/move_check/coalesce_move_only_refused.k	move.copy	null.operators,move.check
 sema/move_check/coalesce_right_operand_paths.k	move.check	null.operators,move.copy
 sema/move_check/const_param_container_no_move.k	move.copy	params.modes,lib.vector

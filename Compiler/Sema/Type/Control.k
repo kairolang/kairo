@@ -47,7 +47,10 @@ import AST::ASTSupport::{
 }
 import AST::Context::DeclContext::DeclContextKind
 import AST::Context::SymbolTable::DeclName
-import AST::ExprFacts::expr_instance_typed
+import AST::ExprFacts::{
+    expr_instance_typed,
+    subscript_of,
+}
 import AST::Kind::DeclKind::to_string
 import AST::Kind::ExprKind::to_string
 import AST::Kind::PatternKind::{
@@ -2343,23 +2346,32 @@ pub class <T: type> ControlTyping {
         return t
     }
 
-    /// The operand is unsafe context for raw operations, and a call written
-    /// directly after the prefix is the one call that may select an
-    /// unsafe overload (OverloadResolution::unsafe_target).
+    /// The operand is unsafe context for raw operations, and a call or a
+    /// subscript written directly after the prefix is the one that may
+    /// select an unsafe overload (OverloadResolution::unsafe_target).
     fn type_unsafe(self, n: *Expressions::UnsafeExpr, expected: *Type?) -> *Type? {
-        var outer_target: *Expr? = self.dyn()->ovl.unsafe_target
-        var target:       *Expr? = null
+        var target: *Expr? = null
         if !n->grouped {
             target = n->operand
         }
 
-        self.dyn()->ovl.unsafe_target = target
-        self.dyn()->ovl.unsafe_depth += 1
-        var t: *Type? = self.dyn()->type_of(n->operand, expected)
-        self.dyn()->ovl.unsafe_depth -= 1
-        self.dyn()->ovl.unsafe_target = outer_target
+        var outer_target: *Expr? = self.dyn()->ovl.enter_unsafe(target)
+        var t:            *Type? = self.dyn()->type_of(n->operand, expected)
+        self.dyn()->ovl.leave_unsafe(outer_target)
         if self.dyn()->propagate(n, n->operand) {
             return &null
+        }
+
+        // A subscript the prefix is written on, used as a place (`unsafe
+        // v[i] = x`, `&unsafe v[i]`, a receiver), is that place on its unsafe
+        // form. Read for its value, and for any other operand, the prefix
+        // makes a value. An address taken through the read form (`*const T`
+        // is the target) is marked no place: OperatorTyping::type_unary
+        // makes the prefix one. A receiver that settles on the read form is
+        // MemberTyping::_demote's.
+        var *s? = subscript_of(n)
+        if s != &null && s->place_ctx != (Expressions::PlaceCtx::Read as u8) {
+            n->value_category = s->value_category
         }
 
         // `unsafe &x` is how a safe binding becomes a raw pointer (c-c++.md):

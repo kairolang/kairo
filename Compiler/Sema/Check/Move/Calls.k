@@ -37,7 +37,10 @@ import AST::DeclFacts::{
     param_is_plain_value,
     type_may_be_destructive,
 }
-import AST::ExprFacts::callee_expr_decl
+import AST::ExprFacts::{
+    callee_expr_decl,
+    subscript_of,
+}
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -84,6 +87,8 @@ import Sema::Check::Move::Panics
 import Sema::Check::Move::Places
 import Sema::Check::Move::Report
 import Sema::Check::Move::Transfers
+import Sema::Lower::LowerSynth::LowerSynth
+import Sema::Resolve::ConversionHop::ConversionHop
 
 extend MoveCheck {
     /// An operand list opens here (_list_mark); returns what to put back
@@ -101,9 +106,13 @@ extend MoveCheck {
         // Only this call is the condition, not one inside its operands.
         var split = self._split_req
         self._split_req = false
+        var *saved_ip? = self._in_place
+        self._in_place = self._receiver_in_place(n)
         if n->callee != &null {
             self.dispatch_expr(n->callee)
         }
+
+        self._in_place = saved_ip
 
         var *f? = dyn_cast_if_present<FunctionDecl>(callee_expr_decl(n->callee))
         // A constructor call's callee names the TYPE; the constructor X
@@ -240,7 +249,14 @@ extend MoveCheck {
                 mode = ParamMode::Inout
             }
 
+            // A `const` parameter reads its argument where it is.
+            var *saved_arg_ip? = self._in_place
+            if p != &null && p->is_const {
+                self._in_place = self._tu.strip_parens(e)
+            }
+
             self.dispatch_expr(e) // reads inside the argument, in order.
+            self._in_place = saved_arg_ip
             // A call Sema could not resolve (SC064E ambiguous, no viable candidate)
             // has no selected parameter to bind: its by-value default would
             // report a copy that no parameter makes.
@@ -405,16 +421,41 @@ extend MoveCheck {
                 x = self._tu.strip_parens(
                     cast<Expressions::CallExpr>(x)->callee,
                 )
-            } else if isa<Expressions::SubscriptExpr>(x) {
-                x = self._tu.strip_parens(
-                    cast<Expressions::SubscriptExpr>(x)->base,
-                )
+            } else if subscript_of(x) != &null {
+                // through an `unsafe` prefix written on the subscript too
+                x = self._tu.strip_parens(unwrap!(subscript_of(x))->base)
             } else {
                 return false
             }
         }
 
         return false
+    }
+
+    /// The receiver `n` reads only in place, or null: the object of a
+    /// `const self` method called through `obj.m(...)`, reached from the
+    /// chain's base through field reads alone (`(a ?? b).f.m()`).
+    priv fn _receiver_in_place(self, n: *Expressions::CallExpr) -> *Expr? {
+        if n->callee == &null || n->ctor_decl != &null {
+            return &null
+        }
+
+        var *f? = dyn_cast_if_present<FunctionDecl>(callee_expr_decl(n->callee))
+        if f == &null || !f->is_method() || !ConversionHop::const_self(unwrap!(f)) {
+            return &null
+        }
+
+        var *ch? = dyn_cast_if_present<ChainExpr>(
+            self._tu.strip_parens(n->callee),
+        )
+
+        if ch == &null
+            || !self._callee_binds_receiver(n->callee)
+            || !LowerSynth::field_steps(unwrap!(ch), unwrap!(ch)->steps.size() - 1, false) {
+            return &null
+        }
+
+        return self._tu.strip_parens(unwrap!(ch)->base)
     }
 
     /// `e`, an argument the call borrows, is a live place of a MOVE type:

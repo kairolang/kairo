@@ -24,7 +24,10 @@
 /// ------------------------------------------------------------------------ ///
 
 import AST::DeclFacts::is_global_storage
-import AST::ExprFacts::strip_parens
+import AST::ExprFacts::{
+    strip_parens,
+    strip_place,
+}
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -156,21 +159,22 @@ pub fn address_operand(e_in: *Expr?) -> *Expr? {
     return u->operand
 }
 
-/// The declaration place `e` is rooted at, through parentheses, member
-/// steps, indexing and prefix `*`; null for anything else.
+/// The declaration place `e` is rooted at, through parentheses, an `unsafe`
+/// prefix written on a subscript, member steps, indexing and prefix `*`;
+/// null for anything else.
 pub fn place_root_decl(e: *Expr?) -> *Decl? {
-    var *x? = strip_parens(e)
+    var *x? = strip_place(e)
     while x != &null {
         if isa<NamedIdentExpr>(x) {
             return cast<NamedIdentExpr>(x)->resolved_decl
         }
 
         if isa<ChainExpr>(x) {
-            x = strip_parens(cast<ChainExpr>(x)->base)
+            x = strip_place(cast<ChainExpr>(x)->base)
         } else if isa<SubscriptExpr>(x) {
-            x = strip_parens(cast<SubscriptExpr>(x)->base)
+            x = strip_place(cast<SubscriptExpr>(x)->base)
         } else if is_deref(x) {
-            x = strip_parens(cast<UnaryOperatorExpr>(x)->operand)
+            x = strip_place(cast<UnaryOperatorExpr>(x)->operand)
         } else {
             return &null
         }
@@ -185,7 +189,7 @@ pub fn place_home(tu:          *TypeUtil,
                   e_in:        *Expr?,
                   const outer: [*Decl?],
                   const rules: PlaceRules) -> PlaceRoot {
-    var *e? = strip_parens(e_in)
+    var *e? = strip_place(e_in)
     if e == &null {
         return PlaceRoot {}
     }

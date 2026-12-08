@@ -101,6 +101,8 @@ import AST::DeclFacts::{
 import AST::ExprFacts::{
     callee_decl,
     setter_store_target,
+    subscript_of,
+    subscript_prefix,
 }
 import AST::Kind::DeclKind::to_string
 import AST::Kind::ExprKind::{
@@ -3490,6 +3492,13 @@ pub class <T: type> OperatorTyping {
             self.dyn()->mark_subscript_use(n->operand, SUB_SOFT)
         }
 
+        // A postfix `++` / `--` binds its operand before an `unsafe` prefix
+        // would: the prefix fix-it goes inside parentheses, `(unsafe v[i])++`.
+        var outer_recv: *Expr? = self.dyn()->ovl.chain_receiver
+        if !n->is_prefix() {
+            self.dyn()->ovl.chain_receiver = n->operand
+        }
+
         var ot: *Type? = self.dyn()->type_of(
             n->operand,
             self.cast_operand_expected(
@@ -3500,6 +3509,17 @@ pub class <T: type> OperatorTyping {
                 else => &null,
             ),
         )
+
+        self.dyn()->ovl.chain_receiver = outer_recv
+
+        // `&unsafe v[i]` is the address of the place `v[i]` is, on any form:
+        // where `*const T` is the target no mark names the place, and the
+        // prefix is typed a value.
+        var pre: *Expr?          = subscript_prefix(n->operand)
+        var sub: *SubscriptExpr? = subscript_of(n->operand)
+        if k == TokenKind::OpAmp && n->is_prefix() && pre != &null && sub != &null {
+            pre->value_category = sub->value_category
+        }
 
         // `*T` / `&T` written where a type was meant (`[unsafe *M::T]()`):
         // `*T()` would deref a temporary, so no `()` fix-it there.
@@ -4489,10 +4509,7 @@ pub class <T: type> OperatorTyping {
         // subscript's typing: a setter takes it as an argument.
         var store: *SubscriptExpr? = null
         if k == TokenKind::OpEqual {
-            store = dyn_cast_if_present<SubscriptExpr>(
-                self.dyn()->tu.strip_parens(n->lhs),
-            )
-
+            store = subscript_of(n->lhs)
             if store != &null && store->place_ctx != SUB_STORE {
                 store = &null
             }

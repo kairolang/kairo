@@ -245,6 +245,17 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     prot var _uneval: usize = 0
     /// The tuple literal that is the scrutinee of the match being walked.
     prot var _unbuilt_tuple: *Expr? = null
+    /// The operand its parent reads only in place, set just before the
+    /// parent walks it: the receiver of a `const self` method, an argument
+    /// to a `const` parameter, the base of a field read, a `string` hole of
+    /// an f-string. A `??` that is this borrows its operands
+    /// (_coalesce_borrows).
+    prot var _in_place: *Expr? = null
+    /// The left operand of the `??` being walked when that `??` borrows
+    /// (_coalesce_borrows): a `?.` chain there reads its field in place, so
+    /// _safe_access_copy has no copy to refuse. Unlike _in_place, a `const`
+    /// argument or a receiver never sets it: those take the chain's value.
+    prot var _borrowed_lhs: *Expr? = null
 
     /// ## Assign.k
 
@@ -446,6 +457,7 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
         self.sc->disarm_sites.clear()
         self.sc->hand_sites.clear()
         self.sc->kept_move_sites.clear()
+        self.sc->coalesce_borrows.clear()
         self._hand_log_e = []
         self._hand_log_d = []
         var *items = &unwrap!(tu->program)->items

@@ -788,18 +788,27 @@ pub class OverloadResolution {
     /// (BinderBorrow). Set by CallTyping around its resolution only.
     pub var call_callee: *Expr? = null
     /// The call being resolved, when it is call syntax (`f(x)`, `obj.m(x)`,
-    /// `T(x)`); null for an operator, a cast, an implicit call. Set by
-    /// CallTyping around its resolution only.
+    /// `T(x)`), or the subscript being resolved (`v[i]`, which ranks on the
+    /// unsafe axis as a call does); null for any other operator, a cast, an
+    /// implicit call. Set by CallTyping and MemberTyping around their
+    /// resolution only.
     pub var call_expr: *Expr? = null
     /// The operand of the innermost `unsafe e` prefix being typed, null
-    /// outside one or when the operand is parenthesized. The call that IS
-    /// this node is prefixed: it ranks on the unsafe axis (_unsafe_axis).
-    /// Calls inside it (arguments, a chain's receiver) are not.
+    /// outside one or when the operand is parenthesized. The call or
+    /// subscript that IS this node is prefixed: it ranks on the unsafe axis
+    /// (_unsafe_axis). Calls inside it (arguments, a chain's receiver) are
+    /// not.
     pub var unsafe_target: *Expr? = null
     /// The receiver of the chain or subscript being typed (`a.f()` of
-    /// `a.f().g()`): a call that is it takes the prefix inside parentheses,
-    /// `(unsafe a.f()).g()`, since `unsafe a.f().g()` prefixes `g`.
+    /// `a.f().g()`), or the operand of a postfix `++` / `--`: a call or
+    /// subscript that is it takes the prefix inside parentheses, `(unsafe
+    /// a.f()).g()`, since `unsafe a.f().g()` prefixes `g`.
     pub var chain_receiver: *Expr? = null
+    /// The subscript being resolved landed on an unsafe-only form from a use
+    /// that could have taken a safe form of the other kind (a soft use, a
+    /// store through a setter): the error has no fix-it, the use may be a
+    /// mistake.
+    pub var soft_subscript: bool = false
     /// Open `unsafe { }` blocks and `unsafe e` operands around the
     /// expression being typed; a function body starts at 0.
     pub var unsafe_depth: u32 = 0
@@ -841,6 +850,21 @@ pub class OverloadResolution {
     /// overload is unsafe.
     fn in_unsafe_scope(self) -> bool {
         return self.unsafe_depth > 0 || self.unsafe_fn
+    }
+
+    /// Enters the operand of an `unsafe` prefix: unsafe scope, with `target`
+    /// the call or subscript the prefix is written directly on (null for a
+    /// grouped operand). Returns the target it replaces, for leave_unsafe.
+    fn enter_unsafe(self, target: *Expr?) -> *Expr? {
+        var outer: *Expr? = self.unsafe_target
+        self.unsafe_target = target
+        self.unsafe_depth += 1
+        return outer
+    }
+
+    fn leave_unsafe(self, outer: *Expr?) {
+        self.unsafe_depth -= 1
+        self.unsafe_target = outer
     }
 
     /// ### Parameters
@@ -1408,9 +1432,11 @@ pub class OverloadResolution {
     /// in unsafe scope (in_unsafe_scope), and outside it is an error,
     /// reported here, with true returned: the call has no winner. A bare
     /// call in unsafe scope that has both sides is the safe one, warned:
-    /// with two candidates the choice must be written. Operator syntax
-    /// (`a + b`, no written call) never takes an unsafe operator, in any
-    /// scope: only the explicit `unsafe a.op+(b)` does (_operator_axis).
+    /// with two candidates the choice must be written. A subscript is a
+    /// call here: `unsafe v[i]` takes the unsafe `op []` or `op []=`. Any
+    /// other operator syntax (`a + b`, no written call) never takes an
+    /// unsafe operator, in any scope: only the explicit `unsafe a.op+(b)`
+    /// does (_operator_axis).
     priv fn _unsafe_axis(self, cs: *[Candidate], at: SourceRange, const name: string) -> bool {
         if self.call_expr == &null {
             for var i: usize = 0; i < cs->size(); ++i {
@@ -1451,6 +1477,13 @@ pub class OverloadResolution {
             label = "op " + OperatorFacts::symbol(unwrap!(first_unsafe))
         }
 
+        // a receiver is typed with the place form and may settle on the read
+        // form: both report under the read form's name, so once
+        var *recv? = dyn_cast_if_present<SubscriptExpr>(self.call_expr)
+        if recv != &null && recv->place_ctx == PlaceCtx::Recv as u8 {
+            label = "op []"
+        }
+
         if safe == 0 {
             var b = self.sc->diag->report(
                 DiagID::SC001E,
@@ -1459,7 +1492,9 @@ pub class OverloadResolution {
             )
 
             b.first(at)
-            self._prefix_fixit(&b, at, "prefix the call with 'unsafe'")
+            if !self.soft_subscript {
+                self._prefix_fixit(&b, at, "prefix the call with 'unsafe'")
+            }
 
             for var i: usize = 0; i < cs->size(); ++i {
                 var *c = &(*cs)[i]
@@ -1555,9 +1590,10 @@ pub class OverloadResolution {
         return true
     }
 
-    /// The edit that prefixes the call at `at` with `unsafe`: in front of
-    /// it, or around it when it is a chain's receiver (chain_receiver). None
-    /// for an operator or an implicit call, which have no call to prefix.
+    /// The edit that prefixes the call or subscript at `at` with `unsafe`:
+    /// in front of it, or around it when it is a chain's receiver
+    /// (chain_receiver). None for any other operator or an implicit call,
+    /// which have no call to prefix.
     priv fn _prefix_fixit(self, b: *DiagBuilder, at: SourceRange, const msg: string) {
         if self.call_expr == &null {
             return

@@ -51,6 +51,7 @@ import AST::DeclFacts::{
 import AST::ExprFacts::{
     callee_decl,
     expr_instance_typed,
+    subscript_of,
 }
 import AST::Kind::ExprKind::ExprKind
 import AST::LangItems::{
@@ -1624,10 +1625,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return
         }
 
-        var s: *SubscriptExpr? = dyn_cast_if_present<SubscriptExpr>(
-            self.dyn()->tu.strip_parens(n->init),
-        )
-
+        var s: *SubscriptExpr? = subscript_of(n->init)
         if s == &null
             || s->index == &null
             || !isa_and_present<RangeExpr>(
@@ -1807,10 +1805,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return
         }
 
-        var target: *SubscriptExpr? = dyn_cast_if_present<SubscriptExpr>(
-            self.dyn()->tu.strip_parens(asn->lhs),
-        )
-
+        var target: *SubscriptExpr? = subscript_of(asn->lhs)
         if target != &null {
             target->place_ctx = SUB_STORE
         }

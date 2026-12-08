@@ -28,6 +28,7 @@ import AST::Node::Base::{
     Expr,
     Type,
 }
+import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
     cast,
     dyn_cast_if_present,
@@ -59,6 +60,7 @@ import Sema::Check::Move::State::{
     MoveKind,
     PendingMove,
 }
+import Sema::Lower::LowerSynth::LowerSynth
 import Token::TokenKind::TokenKind
 
 extend MoveCheck {
@@ -170,6 +172,101 @@ extend MoveCheck {
         self._derived_sites.push(bo)
     }
 
+    /// `x ?? y` whose result is only read in place (_in_place: the
+    /// receiver of a `const self` method, an argument to a `const`
+    /// parameter, the base of a field read, a `string` hole of an
+    /// f-string) borrows its operands instead of
+    /// taking a value out of either, when its payload cannot be copied: the
+    /// value is the operand it picks, where it is, so neither moves and
+    /// neither is copied (CoalesceLowering reads the coalesce_borrows mark).
+    /// Only a left operand the lowering reads again in place (a name or a
+    /// field path, LowerSynth::rereadable_place; or a `?.` chain of fields
+    /// off a name, LowerSynth::safe_field_path, whose last field is the
+    /// payload or a `T?` of it) and a result of that payload's own type. Every other
+    /// `??` takes the value (_coalesce_operand, _coalesce_fallback).
+    prot fn _coalesce_borrows(self, bo: *Expressions::BinaryOperatorExpr) -> bool {
+        if self._in_place != bo
+            || bo->is_poisoned()
+            || bo->type_ == &null
+            || bo->lhs == &null
+            || bo->rhs == &null
+            || bo->lhs->type_ == &null
+            || bo->rhs->type_ == &null {
+            return false
+        }
+
+        var *x?  = self._tu.strip_parens(bo->lhs)
+        var safe = LowerSynth::safe_field_path(x)
+        if x == &null
+            || (!safe
+                && (x->value_category != Expr::ValueCategory::LValue
+                    || !LowerSynth::rereadable_place(x))) {
+            return false
+        }
+
+        var *inner? = self._tu.nullable_inner(self._tu.as_value(bo->lhs->type_))
+        if inner == &null || inner->is_dependent() || inner->is_instantiation_dependent() {
+            return false
+        }
+
+        // `x ?? y` with `y: T?` is a `T?` built from the payload: a copy.
+        var *pay? = canon_unqual(inner)
+        if canon_unqual(self._tu.as_value(bo->type_)) != pay
+            || canon_unqual(self._tu.as_value(bo->rhs->type_)) != pay {
+            return false
+        }
+
+        // The last field is the payload, or a `T?` of it the lowering tests
+        // like one more `?.` step.
+        if safe {
+            var *ch = cast<ChainExpr>(x)
+            var *f? = self._tu.as_value(
+                ch->steps.get(ch->steps.size() - 1)->resolved_type,
+            )
+
+            var *fi? = self._tu.nullable_inner(f)
+            if fi != &null {
+                f = fi
+            }
+
+            if canon_unqual(f) != pay {
+                return false
+            }
+        }
+
+        var tf         = LifecycleFacts()
+        var rd: *Decl? = null
+        if self._uncopyable_facts(inner, &tf, &rd) == &null {
+            return false
+        }
+
+        self.sc->coalesce_borrows.insert(bo as usize as u64)
+        return true
+    }
+
+    /// The base `(e).f.g` reads in place: every step a field read with `.`,
+    /// and the part read either itself read in place (_in_place) or of a
+    /// type that copies, so only the part is copied out. Null otherwise.
+    prot fn _field_read_base(self, ch: *ChainExpr) -> *Expr? {
+        var n = ch->steps.size()
+        if n == 0
+            || ch->base == &null
+            || ch->type_ == &null
+            || !LowerSynth::field_steps(ch, n, false) {
+            return &null
+        }
+
+        if self._in_place != ch {
+            var tf         = LifecycleFacts()
+            var rd: *Decl? = null
+            if self._uncopyable_facts(ch->type_, &tf, &rd) != &null {
+                return &null
+            }
+        }
+
+        return self._tu.strip_parens(ch->base)
+    }
+
     /// `x ?? y` takes the value out of `x` when it is not null
     /// (Compiler/Spec/Nullables.md#coalesce: `if x? => x else y`). A payload
     /// the type can copy is copied, so `x` is only read. A payload that
@@ -255,9 +352,15 @@ extend MoveCheck {
     /// into the value, and a payload that cannot be copied is SC182E here
     /// instead of a copy the backend refuses. A chain that ends in a method
     /// yields that call's result and reads the field only as its receiver.
+    /// The left operand of a `??` that borrows (_borrowed_lhs) takes no
+    /// value: the field is read where it is.
     prot fn _safe_access_copy(self, ch: *ChainExpr) {
         var n = ch->steps.size()
-        if self._uneval > 0 || ch->is_poisoned() || ch->type_ == &null || n == 0 {
+        if self._uneval > 0
+            || self._borrowed_lhs == ch
+            || ch->is_poisoned()
+            || ch->type_ == &null
+            || n == 0 {
             return
         }
 

@@ -1265,11 +1265,13 @@ extend EmitIR {
             return
         }
 
-        // A lowering's move: `x as T&&`. Never written by the user (Kairo has
-        // no reference types), always a record, always static_cast.
+        // A lowering's move, `x as T&&`, or borrow, `x as const T&` (a `??`
+        // read in place, CoalesceLowering). Never written by the user (Kairo
+        // has no reference types), always a record, always static_cast.
         if n->target != &null
             && n->target->canonical != &null
-            && isa_and_present<CXXRValueRefType>(n->target->canonical) {
+            && (isa_and_present<CXXRValueRefType>(n->target->canonical)
+                || isa_and_present<CXXLValueRefType>(n->target->canonical)) {
             self._cast_to(n->target, n->operand, "static_cast")
             return
         }

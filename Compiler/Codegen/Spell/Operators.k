@@ -54,21 +54,35 @@ extend Speller {
     /// l/r on ++/-- is fixity, not part of the name (see op_is_postfix).
     /// An unsafe operator is a named member (DeclFacts::
     /// decl_unsafe_named_apart): `operator+` takes no prefix, so its name
-    /// starts from the extension mnemonic.
+    /// starts from the extension mnemonic, and an unsafe subscript's from
+    /// the form's own member name, split or not.
     fn operator_name(self, f: *Declarations::FunctionDecl) -> string {
         var nm = self._operator_name(f)
         if !DeclFacts::decl_unsafe_named_apart(f) {
             return nm
         }
 
-        if nm.starts_with("operator") {
+        if OperatorFacts::is_subscript(f) {
+            nm = self._subscript_form(f)
+        } else if nm.starts_with("operator") {
             nm = LowerTargets::ext_op(self._ext_op_key(f))
-            if nm.size() == 0 { // member-only operators (`()`, `[]`): no row
+            if nm.size() == 0 { // member-only `()`: no row
                 nm = LowerTargets::ext_op_prefix() + f"k{OperatorFacts::single_kind(f) as u32}"
             }
         }
 
         return LowerTargets::unsafe_overload(nm)
+    }
+
+    /// The named member of subscript form `f`: the read form (`op []`),
+    /// the place form or the setter (`op []=`).
+    priv fn _subscript_form(self, f: *Declarations::FunctionDecl) -> string {
+        if OperatorFacts::is_subscript_setter(f) {
+            return LowerTargets::subscript_put()
+        }
+
+        return if (OperatorFacts::is_subscript_set(f)) => (LowerTargets::subscript_set())
+               else => LowerTargets::subscript_get()
     }
 
     priv fn _operator_name(self, f: *Declarations::FunctionDecl) -> string {
@@ -105,12 +119,7 @@ extend Speller {
         // forwarders (InterfaceEmitter::_subscript_forwarders). The setter
         // form takes the value too, so it is a named member only.
         if OperatorFacts::in_split_subscript(f) {
-            if OperatorFacts::is_subscript_setter(f) {
-                return LowerTargets::subscript_put()
-            }
-
-            return if (OperatorFacts::is_subscript_set(f)) => (LowerTargets::subscript_set())
-                   else => LowerTargets::subscript_get()
+            return self._subscript_form(f)
         }
 
         var named = Speller::named_operator(f)
@@ -277,9 +286,15 @@ extend Speller {
     /// none for a read form C++ would see as the same overload as a place
     /// form of its type (one constness, one operand type): the place form
     /// takes `operator[]`, since C++ writes through it, and the read form is
-    /// reached by its name.
+    /// reached by its name. None for an unsafe form, and an unsafe place
+    /// form takes no `operator[]` from a read form: C++ code subscripts
+    /// through the safe forms only.
     fn subscript_forwarded(self, f: *Declarations::FunctionDecl?) -> bool {
         if f == &null || f->is_poisoned() || !OperatorFacts::in_split_subscript(f) {
+            return false
+        }
+
+        if DeclFacts::decl_unsafe_named_apart(f) {
             return false
         }
 
@@ -325,7 +340,8 @@ extend Speller {
             if g == &null
                 || g->is_poisoned()
                 || g->is_const() != f->is_const()
-                || OperatorFacts::is_subscript_setter(g) {
+                || OperatorFacts::is_subscript_setter(g)
+                || DeclFacts::decl_unsafe_named_apart(g) {
                 continue
             }
 

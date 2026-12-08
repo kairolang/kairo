@@ -1821,11 +1821,11 @@ pub fn decl_is_ctor_of(f:        *Declarations::FunctionDecl?,
 /// (decl_safe_namesake_of); every unsafe virtual, so a base and its
 /// overrides (unsafe on both sides, EffectPropagation::overridden_at)
 /// agree whatever their classes hold; and every unsafe operator, which
-/// operator syntax never calls (only `unsafe x.op+(y)` does), so the
-/// backend's own operator lookup must never find it. A ctor keeps the one
-/// name C++ gives it, an `ffi` export the name it exports (a safe namesake
-/// beside one is RedeclMerge's error), and so do the operators C++ calls
-/// implicitly: `op as`, `op finally` and a split subscript's forms.
+/// operator syntax never calls (only `unsafe x.op+(y)` does, and `unsafe
+/// v[i]` for a subscript), so the backend's own operator lookup must never
+/// find it. A ctor keeps the one name C++ gives it, an `ffi` export the
+/// name it exports (a safe namesake beside one is RedeclMerge's error),
+/// and so do the operators C++ calls implicitly: `op as` and `op finally`.
 pub fn decl_unsafe_named_apart(f: *Declarations::FunctionDecl?) -> bool {
     if f == &null || f->has_ffi_linkage() || !_may_name_apart(f) {
         return false
@@ -1833,9 +1833,7 @@ pub fn decl_unsafe_named_apart(f: *Declarations::FunctionDecl?) -> bool {
 
     if f->is_operator {
         var k = OperatorFacts::single_kind(f)
-        return k != TokenKind::KwAs
-            && k != TokenKind::KwFinally
-            && !OperatorFacts::in_split_subscript(f)
+        return k != TokenKind::KwAs && k != TokenKind::KwFinally
     }
 
     if f->abi == Declarations::AbiKind::Virtual

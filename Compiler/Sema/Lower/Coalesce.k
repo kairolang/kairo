@@ -84,6 +84,7 @@ import AST::Node::Expressions::{
     CallExpr,
     IfExpr,
     MatchExpr,
+    ParenExpr,
     TypeCastExpr,
     UnaryOperatorExpr,
     UnwrapExpr,
@@ -158,6 +159,19 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// `x ?? y`, its operands lowered first (`a ?? b ?? c` is `a ?? (b ?? c)`,
     /// and `x?.m ?? y` holds an expansion of its own on the left).
     fn transform_binary_operator_expr(self, n: *BinaryOperatorExpr) -> *Expr {
+        // A `??` that borrows through a `?.` field path
+        // (MoveCheck::_coalesce_borrows) is one select: the chain's tests,
+        // then its field where it is, else the right operand. Expanding the
+        // chain first would make its field a `T?` value, a copy.
+        if n->op_token.kind == TokenKind::OpQuestionQuestion
+            && self.sc->coalesce_borrows.count(n as usize as u64) != 0 {
+            var *sp? = self.tu.strip_parens(n->lhs)
+            if sp != &null && LowerSynth::safe_field_path(sp) {
+                n->rhs = self.transform_child(n->rhs)
+                return self._safe(cast<ChainExpr>(sp), &null, n)
+            }
+        }
+
         var *out = ASTWriter<CoalesceLowering>::transform_binary_operator_expr(
             self,
             n,
@@ -204,15 +218,57 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
 
         var stmts = self.list_builder<*Stmt>()
         var opd   = self._operand(n->lhs, &stmts, "coal")
+        // Read only in place (MoveCheck::_coalesce_borrows): the left
+        // operand is a place read again, so both arms are lvalues and the
+        // `?:` is the operand it picks, neither copied nor moved.
+        var borrows = opd.decl == &null && self.sc->coalesce_borrows.count(n as usize as u64) != 0
+        var *other = if (borrows) => (self._borrowed(n->rhs, unwrap!(opd.value)->type_))
+                      else => n->rhs
         var *ie = self._select(
             n->range,
             unwrap!(opd.#test),
             opd.value,
-            n->rhs,
+            other,
             n->type_,
         )
 
+        if borrows {
+            ie->value_category = Expr::ValueCategory::LValue
+        }
+
         return self._wrap(n, opd, &stmts, ie)
+    }
+
+    /// `y as const T&`, the right operand of a `??` that borrows: an
+    /// lvalue whatever `y` is, so the `?:` joins it with the left payload
+    /// without a copy. A temporary `y` lives to the end of the
+    /// full-expression, or as long as the reference a hoisted operand binds
+    /// to the whole (C++ extends it through `?:` and the cast).
+    priv fn _borrowed(self, y: *Expr, t: *Type?) -> *Expr {
+        var *ct? = self.sc->types->qualified(canon_unqual(t), QUAL_CONST)
+        var *c = TypeCastExpr::create(
+            self.ctx,
+            y->range,
+            y,
+            self.sc->types->cxx_lref(ct),
+        )
+
+        c->type_          = ct
+        c->value_category = Expr::ValueCategory::LValue
+        return c
+    }
+
+    /// `(x ?? y)` takes the category its `??` lowers to. Typing gave the
+    /// parens the `??`'s RValue; a `??` that borrows is an lvalue select,
+    /// and parens left RValue make SequenceLowering bind a receiver
+    /// `(x ?? y).m()` by value, a copy of the move-only payload.
+    fn transform_paren_expr(self, n: *ParenExpr) -> *Expr {
+        var *out = ASTWriter<CoalesceLowering>::transform_paren_expr(self, n)
+        if n->inner != &null && n->inner->is_lvalue() {
+            n->value_category = Expr::ValueCategory::LValue
+        }
+
+        return out
     }
 
     /// # `===`
@@ -480,7 +536,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             return out
         }
 
-        return self._safe(n, &null)
+        return self._safe(n, &null, &null)
     }
 
     /// `x?.f(args)`: the call, arguments included, is the then-arm, so the
@@ -502,7 +558,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         }
 
         self.dyn()->rebuild_expr_list(&n->args)
-        return self._safe(ce, n)
+        return self._safe(ce, n, &null)
     }
 
     /// Compiler/Spec/Nullables.md#safe-access for the chain `c` (the callee of `call`, when not
@@ -518,10 +574,18 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// arguments run only when every test held. The prefixes are places
     /// read again (a field path off a name is pure); a base that is no name
     /// is bound once. A `void` call becomes `if c { call }`.
-    priv fn _safe(self, c: *ChainExpr, call: *CallExpr?) -> *Expr {
+    ///
+    /// `bo`, when not null, is a `c ?? y` that borrows (`c` a
+    /// LowerSynth::safe_field_path): the else arm is `y` as `const T&`
+    /// instead of null, and the select is the lvalue it picks.
+    priv fn _safe(self, c: *ChainExpr, call: *CallExpr?, bo: *BinaryOperatorExpr?) -> *Expr {
         var orig: *Expr = c
         if call? {
             orig = unwrap!(call)
+        }
+
+        if bo? {
+            orig = unwrap!(bo)
         }
 
         var stmts = self.list_builder<*Stmt>()
@@ -555,16 +619,15 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
 
                     base_marked = true
                 } else {
-                    var *held? = acc[i - 1].resolved_type
-                    tests.push(
-                        self._test(
-                            st.range,
-                            self._prefix(c, bvd, base_marked, acc, i, held),
-                        ),
+                    self._test_prefix(
+                        c,
+                        bvd,
+                        base_marked,
+                        &acc,
+                        i,
+                        st.range,
+                        &tests,
                     )
-
-                    acc[i - 1].narrowed_from = held
-                    acc[i - 1].resolved_type = self._inner(held)
                 }
 
                 st.access_kind = if (qa) => (ChainExpr::AccessKind::Arrow)
@@ -574,9 +637,24 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             acc.push(st)
         }
 
+        // A `??` that borrows a last field of type `T?` (`p?.nick ?? ""`)
+        // tests that field too and reads its value, as a `?.` after it would.
+        var last = acc.size() - 1
+        if bo? && self.tu.nullable_inner(self.tu.as_value(acc[last].resolved_type)) != &null {
+            self._test_prefix(
+                c,
+                bvd,
+                base_marked,
+                &acc,
+                acc.size(),
+                c->range,
+                &tests,
+            )
+        }
+
         var then_ty: *Type? = null
         if call == &null {
-            then_ty = acc[acc.size() - 1].resolved_type
+            then_ty = acc[last].resolved_type
         }
 
         var *path? = self._prefix(c, bvd, base_marked, acc, acc.size(), then_ty)
@@ -622,12 +700,32 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         }
 
         then->type_ = then_ty
-        var *none = NullLiteralExpr::create(self.ctx, orig->range, false)
-        none->type_          = ty
-        none->value_category = Expr::ValueCategory::RValue
-        var *ie = IfExpr::create(self.ctx, orig->range, unwrap!(cond), then, none)
+        var other: *Expr? = &null
+        if bo? {
+            other = self._borrowed(unwrap!(bo)->rhs, then_ty)
+        } else {
+            var *none = NullLiteralExpr::create(self.ctx, orig->range, false)
+            none->type_          = ty
+            none->value_category = Expr::ValueCategory::RValue
+            other                = none
+        }
+
+        var *ie = IfExpr::create(
+            self.ctx,
+            orig->range,
+            unwrap!(cond),
+            then,
+            unwrap!(other),
+        )
+
         ie->type_          = ty
         ie->value_category = Expr::ValueCategory::RValue
+        if bo? {
+            // Both arms are lvalues of the payload: the select is the one
+            // it picks.
+            ie->value_category = Expr::ValueCategory::LValue
+        }
+
         var *result = ie
         if bvd == &null {
             result->expr_flags = orig->expr_flags
@@ -737,6 +835,25 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         pe->type_          = ty
         pe->value_category = Expr::ValueCategory::LValue
         return pe
+    }
+
+    /// Tests `c`'s prefix through `acc[k - 1]`, a `T?`, and marks that
+    /// step as the value the test proved, so the reads after it see `T`.
+    priv fn _test_prefix(self,
+                         c:           *ChainExpr,
+                         bvd:         *VariableDecl?,
+                         base_marked: bool,
+                         acc:         *[ChainExpr::Step],
+                         k:           usize,
+                         at:          SourceRange,
+                         tests:       *[*Expr]) {
+        var *held? = (*acc)[k - 1].resolved_type
+        tests->push(
+            self._test(at, self._prefix(c, bvd, base_marked, *acc, k, held)),
+        )
+
+        (*acc)[k - 1].narrowed_from = held
+        (*acc)[k - 1].resolved_type = self._inner(held)
     }
 
     /// `T?` -> `T`, keeping a `const` on the nullable.
@@ -856,8 +973,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
         var *nt?    = self.tu.as_value(e->type_)
         var *inner? = self.tu.nullable_inner(nt)
         var *x?     = self.tu.strip_parens(e)
-        if LowerSynth::pure(x)
-            && (isa_and_present<NamedIdentExpr>(x) || isa_and_present<ChainExpr>(x)) {
+        if LowerSynth::rereadable_place(x) {
             out.#test = x
             out.value = self._marked_copy(unwrap!(x), nt, inner)
             return out

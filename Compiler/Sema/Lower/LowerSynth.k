@@ -37,6 +37,7 @@ import AST::DeclFacts::{
     decl_spec_kind,
     decl_stored_fields,
 }
+import AST::ExprFacts::strip_parens
 import AST::Kind::ExprKind::{
     ExprKind,
     to_string,
@@ -1235,6 +1236,54 @@ pub class LowerSynth {
     /// whether a compound assignment's left side is bound once first.
     static fn pure(e: *Expr?) -> bool {
         return LowerSynth::_pure(e, &null)
+    }
+
+    /// The first `n` steps of `ch` each read a field: from its base they
+    /// reach a part of it in place. With `optional`, a step may be `?.` /
+    /// `?->` but reaches no member through a conversion; without, every
+    /// step is a plain `.`. MoveCheck and CoalesceLowering both ask this.
+    static fn field_steps(ch: *ChainExpr, n: usize, optional: bool) -> bool {
+        if n > ch->steps.size() {
+            return false
+        }
+
+        for var i: usize = 0; i < n; ++i {
+            var *st = ch->steps.get(i)
+            if st->is_operator() || dyn_cast_if_present<FieldDecl>(st->resolved_decl) == &null {
+                return false
+            }
+
+            if (optional && st->hop_type != &null)
+                || (!optional && st->access_kind != ChainExpr::AccessKind::Dot) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// `e` (its parens stripped) is a name or a field path with no effect,
+    /// so a lowering reads it again where it is instead of binding it once
+    /// (CoalesceLowering's operands). A `?.` chain is a value, never one.
+    /// MoveCheck asks the same before it lets `??` borrow its left operand.
+    static fn rereadable_place(e: *Expr?) -> bool {
+        return LowerSynth::pure(e)
+            && (isa_and_present<NamedIdentExpr>(e) || isa_and_present<ChainExpr>(e))
+    }
+
+    /// `e` (its parens stripped) is a `?.` / `?->` chain off a name whose
+    /// every step reads a field (`p?.a.b`, `p?.a?.b`): CoalesceLowering
+    /// reads the name again for each test, so the field it reaches is a
+    /// place once every test held. MoveCheck lets `??` borrow such a left
+    /// operand and CoalesceLowering then expands the two as one select.
+    static fn safe_field_path(e: *Expr?) -> bool {
+        var *c? = dyn_cast_if_present<ChainExpr>(e)
+        if c == &null || !c->has_optional_chaining() || c->steps.size() == 0 {
+            return false
+        }
+
+        return isa_and_present<NamedIdentExpr>(strip_parens(c->base))
+            && LowerSynth::field_steps(unwrap!(c), c->steps.size(), true)
     }
 
     /// pure(), except that a call of a pure accessor (PureAccessors: a

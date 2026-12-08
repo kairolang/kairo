@@ -49,6 +49,7 @@ import AST::Node::Expressions::{
     ParenExpr,
     StmtExpr,
     SubscriptExpr,
+    UnsafeExpr,
 }
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
@@ -74,6 +75,44 @@ pub fn strip_parens(e: *Expr?) -> *Expr? {
     }
 
     return x
+}
+
+/// The `unsafe` prefix written directly on a subscript (`unsafe v[i]`;
+/// UnsafeExpr::grouped is false) that `e` is, parentheses aside. Null for a
+/// bare subscript and for anything else, `unsafe (v[i])` included.
+pub fn subscript_prefix(e: *Expr?) -> *UnsafeExpr? {
+    var *u? = dyn_cast_if_present<UnsafeExpr>(strip_parens(e))
+    if u == &null || u->grouped || !isa_and_present<SubscriptExpr>(u->operand) {
+        return &null
+    }
+
+    return u
+}
+
+/// The subscript `e` is, parentheses aside, with or without an `unsafe`
+/// prefix written directly on it (subscript_prefix): a write through the
+/// prefix marks, types and lowers the subscript under it. Null for
+/// anything else.
+pub fn subscript_of(e: *Expr?) -> *SubscriptExpr? {
+    var *u? = subscript_prefix(e)
+    if u != &null {
+        return dyn_cast_if_present<SubscriptExpr>(u->operand)
+    }
+
+    return dyn_cast_if_present<SubscriptExpr>(strip_parens(e))
+}
+
+/// `e` without its parentheses, and without an `unsafe` prefix that is the
+/// place its subscript is (`unsafe v[i] = x`, `&unsafe v[i]`; typed an
+/// lvalue): the expression a walk of a typed place steps from. A prefixed
+/// subscript read for its value is a value, and stays.
+pub fn strip_place(e: *Expr?) -> *Expr? {
+    var *u? = subscript_prefix(e)
+    if u != &null && u->is_lvalue() {
+        return u->operand
+    }
+
+    return strip_parens(e)
 }
 
 /// `e` is a temporary at the backend: a prvalue or a member of one. An
@@ -190,7 +229,7 @@ pub fn setter_store_target(asn: *AssignOperatorExpr?) -> *SubscriptExpr? {
         return &null
     }
 
-    var *s? = dyn_cast_if_present<SubscriptExpr>(strip_parens(asn->lhs))
+    var *s? = subscript_of(asn->lhs)
     if s == &null || s->resolved_op == &null {
         return &null
     }

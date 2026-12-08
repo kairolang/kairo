@@ -26,12 +26,14 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
 import AST::Kind::ExprKind::ExprKind
+import AST::LangItems::FormatKind
 import AST::Node::Base::Expr
 import AST::Node::Casting::cast
 import AST::Node::Expressions
 import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
+    StringLiteralExpr,
 }
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Sema::Check::Move::Args
@@ -95,10 +97,19 @@ extend MoveCheck {
                 // subscript is walked, and reads its container and index.
                 self._safe_access_copy(cast<ChainExpr>(e))
                 if !self._read_place(e) {
-                    return RecursiveASTVisitor<MoveCheck>::dispatch_expr(
+                    var *saved_ip? = self._in_place
+                    var *fb?       = self._field_read_base(cast<ChainExpr>(e))
+                    if fb != &null {
+                        self._in_place = fb
+                    }
+
+                    var *out? = RecursiveASTVisitor<MoveCheck>::dispatch_expr(
                         self,
                         e,
                     )
+
+                    self._in_place = saved_ip
+                    return out
                 }
 
                 return e
@@ -125,20 +136,40 @@ extend MoveCheck {
                 // `x ?? y` runs `y` only when `x` is null: a move in it, or
                 // a `-> !` call that ends the path, is on that path alone.
                 if k == TokenKind::OpQuestionQuestion && bo->resolved_op == &null {
+                    var borrows = self._coalesce_borrows(bo)
+                    self._in_place = &null
                     if bo->lhs != &null {
+                        var *saved_bl? = self._borrowed_lhs
+                        if borrows {
+                            self._borrowed_lhs = self._tu.strip_parens(bo->lhs)
+                        }
+
                         self.dispatch_expr(bo->lhs)
+                        self._borrowed_lhs = saved_bl
                     }
 
                     // The fallback is moved into the result on its own
-                    // path too.
+                    // path too, unless the result is read in place: then
+                    // so is the fallback (`(a ?? b ?? c).size()`).
                     var before = self._st.copy()
                     if bo->rhs != &null {
+                        if borrows {
+                            self._in_place = self._tu.strip_parens(bo->rhs)
+                        }
+
                         self.dispatch_expr(bo->rhs)
+                        self._in_place = &null
                     }
 
-                    self._coalesce_fallback(bo)
+                    if !borrows {
+                        self._coalesce_fallback(bo)
+                    }
+
                     self._st = move_join(before, self._st)
-                    self._coalesce_operand(bo)
+                    if !borrows {
+                        self._coalesce_operand(bo)
+                    }
+
                     return e
                 }
 
@@ -279,6 +310,29 @@ extend MoveCheck {
                 }
 
                 self._st = acc
+                return e
+            } case ExprKind::StringLiteralExpr {
+                // A `string` hole of an f-string is read where it is
+                // (FStringLowering binds it by reference), in source order.
+                var *sl = cast<StringLiteralExpr>(e)
+                for var i: usize = 0; i < sl->parts.size(); ++i {
+                    if self.stop {
+                        break
+                    }
+
+                    var *part      = *sl->parts.get(i)
+                    var *saved_ip? = self._in_place
+                    if i < sl->fmt_holes.size() {
+                        var *h = sl->fmt_holes.get(i)
+                        if h->kind == FormatKind::String && h->conv == &null && !h->deferred {
+                            self._in_place = self._tu.strip_parens(part)
+                        }
+                    }
+
+                    self.dispatch_expr(part)
+                    self._in_place = saved_ip
+                }
+
                 return e
             } default {
                 return RecursiveASTVisitor<MoveCheck>::dispatch_expr(self, e)

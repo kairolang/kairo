@@ -92,7 +92,7 @@ pub class ConversionHop {
         return self.other != &null
     }
 
-    /// The `op as` `f` takes a `const self`.
+    /// `f` (an `op as`, or any method) takes a `const self`.
     pub static fn const_self(f: *FunctionDecl) -> bool {
         return f->is_const() || f->params.size() > 0 && f->params[0]->is_const
     }

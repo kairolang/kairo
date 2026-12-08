@@ -23,7 +23,10 @@
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
-import AST::ExprFacts::setter_store_target
+import AST::ExprFacts::{
+    setter_store_target,
+    subscript_of,
+}
 import AST::Node::Base::Expr
 import AST::Node::Casting::{
     cast,
@@ -244,13 +247,12 @@ extend MoveCheck {
     }
 
     /// `e` is an element reached through a user or library `op []`
-    /// (`v[i]` of a `[T]` or a class), parens aside. A builtin array's or a
-    /// pointer's subscript is not one: `arr[0] = arr[1]` compiles
-    /// as a move, and is not refused here, like every other such move.
+    /// (`v[i]` of a `[T]` or a class, `unsafe v[i]`), parens aside. A
+    /// builtin array's or a pointer's subscript is not one: `arr[0] =
+    /// arr[1]` compiles as a move, and is not refused here, like every
+    /// other such move.
     priv fn _is_element(self, e: *Expr) -> bool {
-        var *x? = self._tu.strip_parens(e)
-        return x != &null
-            && isa<Expressions::SubscriptExpr>(x)
-            && cast<Expressions::SubscriptExpr>(x)->resolved_op != &null
+        var *s? = subscript_of(e)
+        return s != &null && s->resolved_op != &null
     }
 }

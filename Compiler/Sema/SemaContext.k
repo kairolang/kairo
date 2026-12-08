@@ -565,6 +565,12 @@ pub class SemaContext {
     /// clears it at the start of each run; CopyMoveLowering marks the
     /// move's cast with it (TypeCastExpr::kept).
     pub var kept_move_sites: llvm::DenseSet<u64>
+    /// The `x ?? y` (`*Expr` as u64) whose result is only read in place and
+    /// so borrows its operands: neither moves, and the value is whichever
+    /// operand is chosen, where it is. One writer, MoveCheck
+    /// (_coalesce_borrows), which clears it at the start of each run; one
+    /// reader, CoalesceLowering.
+    pub var coalesce_borrows: llvm::DenseSet<u64>
     /// The vector, set and map literals (`*Expr` as u64) whose elements
     /// cannot be copied, so each is moved in through
     /// TypeUtil::literal_build. One writer, MoveCheck, which records the

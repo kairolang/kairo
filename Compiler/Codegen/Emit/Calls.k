@@ -122,7 +122,11 @@ import Token::TokenKind::TokenKind
 
 extend EmitIR {
     /// A call of a `cxx_ref_return` function: C++ returns `T&`, Kairo typed
-    /// the call `*T`, so the reference's address is what the call is.
+    /// the call `*T`, so the reference's address is what the call is. So is
+    /// a written call of a place operator (`b.op[](i)`, `p->op []=(i)`): a
+    /// prvalue of the `*T` it declares. The call a subscript lowers to
+    /// (`b[i]`) is the place itself, an lvalue (or untyped until an
+    /// instance), and stays the reference.
     prot fn _call(self, n: *CallExpr) {
         if n->finalize != FinalizeKind::None {
             self._finally_site(n)
@@ -134,7 +138,10 @@ extend EmitIR {
             self._bound_callee(n->callee),
         )
 
-        if rf != &null && rf->cxx_ref_return {
+        if rf != &null
+            && (rf->cxx_ref_return
+                || (n->value_category == Expr::ValueCategory::RValue
+                    && Speller::is_place_operator(rf))) {
             self._cg->out()->spell(n->range, "(&")
             self._call_inner(n)
             self._cg->out()->spell(n->range, ")")

@@ -45,6 +45,10 @@ import AST::DeclFacts::{
     decl_is_generic,
     decl_is_imported,
 }
+import AST::ExprFacts::{
+    subscript_of,
+    subscript_prefix,
+}
 import AST::Kind::DeclKind::{
     DeclKind,
     to_string,
@@ -1157,7 +1161,8 @@ pub class <T: type> MemberTyping {
                                recv:        *Type?,
                                obj:         *Type?,
                                cands:       *[*Decl],
-                               const label: string = "op []") -> *Type? {
+                               const label: string = "op []",
+                               soft:        bool = false) -> *Type? {
         if cands->size() == 0 {
             self.dyn()->type_of(n->index, &null)
             self.dyn()->fail(
@@ -1176,15 +1181,7 @@ pub class <T: type> MemberTyping {
             return &null
         }
 
-        var r: OvlResult = self.dyn()->ovl.resolve(
-            cands,
-            &args,
-            true,
-            n->range,
-            label.copy(),
-            obj,
-        )
-
+        var r: OvlResult = self._resolve_subscript(n, cands, &args, label, obj, soft)
         if r.outcome == OvlOutcome::Dependent {
             self.dyn()->mark_unknown(n)
             return &null
@@ -1265,6 +1262,34 @@ pub class <T: type> MemberTyping {
         return rt
     }
 
+    /// Overload resolution of `n`'s operator among `cands`. A subscript
+    /// ranks on the unsafe axis as a call does (OverloadResolution::
+    /// call_expr): `unsafe v[i]`, the prefix written directly on it, takes
+    /// the unsafe form, and a bare one never does.
+    priv fn _resolve_subscript(self,
+                               n:           *SubscriptExpr,
+                               cands:       *[*Decl],
+                               args:        *[ArgInfo],
+                               const label: string,
+                               obj:         *Type?,
+                               soft:        bool) -> OvlResult {
+        var outer_call: *Expr? = self.dyn()->ovl.call_expr
+        self.dyn()->ovl.call_expr = n
+        self.dyn()->ovl.soft_subscript = soft
+        var r: OvlResult = self.dyn()->ovl.resolve(
+            cands,
+            args,
+            true,
+            n->range,
+            label.copy(),
+            obj,
+        )
+
+        self.dyn()->ovl.call_expr = outer_call
+        self.dyn()->ovl.soft_subscript = false
+        return r
+    }
+
     /// The receiver a subscript's `op []` is chosen against: `recv` (the
     /// container, unqualified) carrying the object's const `obj_q`, so a
     /// const container offers only its `const self` overload (the
@@ -1301,7 +1326,8 @@ pub class <T: type> MemberTyping {
 
     /// `e` is used as `ctx` (a SUB_* value): marks every subscript it
     /// reaches before it is typed, so a split subscript selects its form
-    /// once, when it is typed. Through parens, `.field` / `.0` steps and a
+    /// once, when it is typed. Through parens, an `unsafe` prefix written on
+    /// a subscript (subscript_of), `.field` / `.0` steps and a
     /// subscript's container: writing `x[i].a` or `x[i][j]` writes `x[i]`
     /// (the container of a place is a place), and a softer use only
     /// prefers the place form there. Not through `->`, `*p` or a call: what
@@ -1318,7 +1344,7 @@ pub class <T: type> MemberTyping {
 
             cur = next_cur
 
-            var s: *SubscriptExpr? = dyn_cast<SubscriptExpr>(cur)
+            var s: *SubscriptExpr? = subscript_of(cur)
             if s != &null {
                 // A STORE mark is the assignment statement's own: the write
                 // it is keeps it, and writes the container.
@@ -1381,6 +1407,17 @@ pub class <T: type> MemberTyping {
                                   value: *Expr?) -> *Type? {
         var ctx        = n->place_ctx
         var recv_const = canon_has_const(obj)
+        // A safe read form exists: a use that only prefers the place form (or
+        // stores through a setter) could have taken it, so an unsafe-only
+        // place form it lands on may be a mistake and gets no fix-it.
+        var read_safe = false
+        for var i: usize = 0; i < gets->size(); ++i {
+            var *gf? = dyn_cast<FunctionDecl>((*gets)[i])
+            if gf != &null && !gf->is_unsafe() {
+                read_safe = true
+            }
+        }
+
         // A setter that failed its own signature rules is left with the
         // place forms: it is no candidate for a store.
         var places:  [*Decl]
@@ -1441,6 +1478,7 @@ pub class <T: type> MemberTyping {
                         obj,
                         &setters,
                         &sargs,
+                        read_safe,
                     )
                 }
             }
@@ -1493,7 +1531,15 @@ pub class <T: type> MemberTyping {
                 return &null
             }
 
-            return self._type_subscript_op(n, bt, recv, obj, &places, "op []=")
+            return self._type_subscript_op(
+                n,
+                bt,
+                recv,
+                obj,
+                &places,
+                "op []=",
+                read_safe && ctx != SUB_WRITE,
+            )
         }
 
         if gets->size() == 0 {
@@ -1515,19 +1561,20 @@ pub class <T: type> MemberTyping {
                                   recv:    *Type,
                                   obj:     *Type,
                                   setters: *[*Decl],
-                                  args:    *[ArgInfo]) -> *Type? {
+                                  args:    *[ArgInfo],
+                                  soft:    bool) -> *Type? {
         if !self.dyn()->narrow_args(setters, args, true, obj) {
             self.dyn()->poison_only(n)
             return &null
         }
 
-        var r: OvlResult = self.dyn()->ovl.resolve(
+        var r: OvlResult = self._resolve_subscript(
+            n,
             setters,
             args,
-            true,
-            n->range,
             "op []=",
             obj,
+            soft,
         )
 
         if r.outcome == OvlOutcome::Dependent {
@@ -1792,10 +1839,10 @@ pub class <T: type> MemberTyping {
                 return
             }
 
-            var s: *SubscriptExpr? = dyn_cast<SubscriptExpr>(cur)
+            var s: *SubscriptExpr? = subscript_of(cur)
             if s != &null {
                 if self._holds_place_form(s) {
-                    self._demote(s)
+                    self._demote(s, subscript_prefix(cur))
                 }
 
                 cur = s->base
@@ -1825,14 +1872,15 @@ pub class <T: type> MemberTyping {
     /// Moves `s`, typed with the place form, to the read form: its
     /// container first when that was a receiver's container too
     /// (`x[i][j].get()` reads `x[i]` as well). In place: the base and the
-    /// index are typed already and stay so.
-    priv fn _demote(self, s: *SubscriptExpr) {
-        var bs: *SubscriptExpr? = dyn_cast_if_present<SubscriptExpr>(
-            self.dyn()->tu.strip_parens(s->base),
-        )
-
+    /// index are typed already and stay so. `pre`: the `unsafe` prefix `s`
+    /// is written under (subscript_prefix), null for a bare one. The read
+    /// form is chosen under that prefix again, and the prefix is what the
+    /// read form makes of `s`.
+    priv fn _demote(self, s: *SubscriptExpr, pre: *Expr?) {
+        var prefixed                 = pre != &null
+        var bs:      *SubscriptExpr? = subscript_of(s->base)
         if bs != &null && self._holds_place_form(unwrap!(bs)) {
-            self._demote(unwrap!(bs))
+            self._demote(unwrap!(bs), subscript_prefix(s->base))
         }
 
         s->place_ctx = SUB_READ
@@ -1912,7 +1960,17 @@ pub class <T: type> MemberTyping {
         }
 
         var obj: *Type? = if (array_range) => (recv) else => self._subscript_receiver(recv, obj_q)
+        var target:       *Expr? = s
+        var outer_target: *Expr? = null
+        if prefixed {
+            outer_target = self.dyn()->ovl.enter_unsafe(target)
+        }
+
         var *t? = self._type_subscript_op(s, unwrap!(bt), recv, obj, &gets, "op []")
+        if prefixed {
+            self.dyn()->ovl.leave_unsafe(outer_target)
+        }
+
         if t == &null {
             if !s->is_poisoned() {
                 self.dyn()->poison_only(s)
@@ -1922,6 +1980,10 @@ pub class <T: type> MemberTyping {
         }
 
         s->type_ = t
+        if pre != &null {
+            pre->type_          = t
+            pre->value_category = s->value_category
+        }
     }
 
     fn type_subscript(self, n: *SubscriptExpr, expected: *Type?) -> *Type? {

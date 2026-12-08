@@ -138,7 +138,8 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
 
     /// Operator syntax never calls an unsafe operator (unsafe.mdx), in any
     /// scope; only the explicit `unsafe x.op+(y)` does. Said at the
-    /// declaration, where the operator looks usable as one.
+    /// declaration, where the operator looks usable as one. Not said of a
+    /// subscript, which `unsafe v[i]` calls.
     priv fn _warn_unsafe_operator(self, f: *FunctionDecl) {
         var sym = OperatorFacts::symbol(f)
         var b = self.sc->diag->report(
@@ -189,13 +190,14 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
             return true
         }
 
-        if f->is_unsafe() {
-            self._warn_unsafe_operator(f)
-        }
-
         var sym = OperatorFacts::symbol(f)      // for the messages; identity is by kind.
         var k   = OperatorFacts::single_kind(f)
         var subs = OperatorFacts::is_subscript(f) || OperatorFacts::is_subscript_set(f)
+        // a subscript takes the prefix as a call does: `unsafe v[i]` calls it
+        if f->is_unsafe() && !subs {
+            self._warn_unsafe_operator(f)
+        }
+
         var *lex?  = f->lexical_dc
         var in_ext = lex != &null && lex->dc_kind == DeclContextKind::Extension
         var member = f->is_method() || in_ext

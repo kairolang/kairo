@@ -1027,14 +1027,7 @@ pub class TypeUtil {
     /// The type whose transfer a nullable's transfer is: a present `T?`
     /// copies or moves its payload as a `T` does.
     pub fn strip_nullables(self, t: *Type?) -> *Type? {
-        var *cur? = t
-        var *i?   = self.nullable_inner(cur)
-        while i != &null {
-            cur = i
-            i   = self.nullable_inner(cur)
-        }
-
-        return cur
+        return Types::strip_nullables(t)
     }
 
     /// `t`'s pointer levels, each pointee read canonical and unqualified:

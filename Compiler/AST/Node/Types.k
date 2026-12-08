@@ -46,6 +46,11 @@ import AST::Node::Base::{
     Expr,
     Type,
 }
+import AST::Node::CanonicalNodes::canon_unqual
+import AST::Node::Casting::{
+    cast,
+    isa,
+}
 import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::ParamMode::ParamMode
 import Location::SourceRange::SourceRange
@@ -412,6 +417,20 @@ pub class NullableType derives Type {
     static fn type_kind() -> TypeKind {
         return TypeKind::NullableType
     }
+}
+
+/// `T?` -> `T`, `(T?)?` -> `T`, every level, each read unqualified; a
+/// non-nullable is itself. The type a nullable's transfer is: a present
+/// `T?` copies, moves or is borrowed as its `T` is.
+pub fn strip_nullables(t: *Type?) -> *Type? {
+    var *cur? = t
+    var *u?   = canon_unqual(cur)
+    while u != &null && isa<NullableType>(u) {
+        cur = cast<NullableType>(u)->inner
+        u   = canon_unqual(cur)
+    }
+
+    return cur
 }
 
 ///

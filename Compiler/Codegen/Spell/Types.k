@@ -64,6 +64,7 @@ import AST::Node::Types::{
     PointerType,
     TypeExpr,
     ValueOp,
+    strip_nullables,
 }
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
@@ -1144,7 +1145,30 @@ extend Speller {
         }
 
         var *c? = unwrap!(p->type_)->canonical
-        return unwrap!(c)->kind == TypeKind::RecordType && !unwrap!(c)->is_dependent()
+        return Speller::const_record(c) && !unwrap!(c)->is_dependent()
+    }
+
+    /// A `const` parameter of canonical `c` is a `const T&`: a record, or a
+    /// `T?` whose payload is one or a type parameter. The `T?` is a record
+    /// in every instance and is handed on as its payload is, so by value a
+    /// move-only payload could not be passed at all. A generic record's own
+    /// instance type (`const other: Q<T>`) is a record in every instance too.
+    static fn const_record(c: *Type?) -> bool {
+        if c == &null {
+            return false
+        }
+
+        if c->kind == TypeKind::RecordType {
+            return true
+        }
+
+        var *pay? = strip_nullables(c)
+        if pay == c || pay == &null {
+            return false
+        }
+
+        return pay->kind == TypeKind::RecordType
+            || pay->kind == TypeKind::GenericParamType && !cast<GenericParamType>(pay)->is_pack
     }
 
     /// `type name` for a parameter, name folded into the declarator for
@@ -1294,11 +1318,7 @@ extend Speller {
                 return ParamPass::TypeParamRef
             }
 
-            // A generic record's own instance type (`const other: Q<T>`) is a
-            // record in every instance, so it is `const Q<T>&` as well: by
-            // value, a move-only Q (an ArenaList field) could not be passed
-            // at all.
-            if c != &null && c->kind == TypeKind::RecordType {
+            if Speller::const_record(c) {
                 return ParamPass::ConstRef
             }
 

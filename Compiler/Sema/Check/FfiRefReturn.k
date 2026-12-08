@@ -68,6 +68,7 @@ import AST::DeclFacts::{
     decl_is_imported,
     peel_ref,
 }
+import AST::ExprFacts::subscript_prefix
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -773,13 +774,20 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
 /// through a pointer or a reference, an `@inout` / `@move` parameter, a
 /// global, a dereference, a call that returns a reference. Walks the place
 /// down to its root through the steps that stay inside one object (`.`,
-/// `[i]` on a value, parentheses); a step through a pointer or a
-/// reference leaves it.
+/// `[i]` on a value, parentheses, an `unsafe` prefix on a subscript); a
+/// step through a pointer or a reference leaves it.
 pub fn ref_return_local_root(e: *Expr?) -> *Decl? {
     var *x? = e
     while x != &null {
         if isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
+            continue
+        }
+
+        // `unsafe v[i]` is the place `v[i]` is
+        var *pre? = subscript_prefix(x)
+        if pre != &null {
+            x = pre->operand
             continue
         }
 
