@@ -2,7 +2,7 @@
 ///
 ///   sys::process: this process (its id, its file, its end) and the
 ///   programs it starts. A started program is a `Child`, which owns what
-///   the OS identifies it by: a pidfd on Linux 5.2 and later, the process
+///   the OS identifies it by: a pidfd on Linux 5.3 and later, the process
 ///   handle on Windows, the pid elsewhere. The first wait that sees the
 ///   child end keeps its status, so a later wait, try_wait or kill never
 ///   reaches a pid the OS has handed to another process.
@@ -13,7 +13,8 @@
 ///     its execve, so nothing is copied; the caller sleeps meanwhile. It
 ///     resets every caught signal, sets up its standard handles and
 ///     directory, unblocks signals and execs. A kernel before 5.2 ignores
-///     CLONE_PIDFD: the child is then known by its pid.
+///     CLONE_PIDFD, and 5.2's pidfd cannot be polled: below 5.3 the child
+///     is known by its pid.
 ///   - macOS, FreeBSD, NetBSD: posix_spawnp with file actions.
 ///   - Windows: CreateProcessW, with exactly the three standard handles
 ///     inherited (PROC_THREAD_ATTRIBUTE_HANDLE_LIST).
@@ -57,6 +58,7 @@ eval if defined!(__linux__) {
     import os::linux::sys as linux_sys
     import os::linux::shim as linux_shim
     import os::linux::types as linux_types
+    import module::signal
 }
 
 eval if defined!(__APPLE__) {
@@ -210,6 +212,17 @@ pub class Child {
     /// without a pidfd: watch SIGCHLD).
     pub fn handle(const self) -> RawHandle {
         return self._handle
+    }
+
+    /// What `sys::poll::Poller::watch_exit` takes for this child: `handle`,
+    /// or the process id where there is none (macOS, the BSDs, Linux before
+    /// 5.3).
+    pub fn exit_watch(const self) -> RawHandle {
+        if self._handle.value != -1 {
+            return self._handle
+        }
+
+        return RawHandle { value: self._pid as isize }
     }
 
     /// Waits for the child to end and returns how it ended. On POSIX the
@@ -597,6 +610,12 @@ eval if defined!(__linux__) {
             cold::fail_spawn(code)
         }
 
+        // a pidfd poll cannot wait on is no use: the pid does everything
+        if pidfd != -1 && !signal::pidfd_pollable() {
+            unsafe linux_sys::close(pidfd)
+            pidfd = -1
+        }
+
         const handle = RawHandle { value: pidfd as isize }
         if args.err != 0 {
             // the child exited with 127 before exec: reap it, then report
@@ -629,23 +648,17 @@ eval if defined!(__linux__) {
         return ExitStatus::Signaled { signal: status }
     }
 
-    // waitid on the pidfd, or on the pid without one; `block`: wait for the end
+    // waitid on the pid, which stays this child's until it is reaped here
+    // (P_PIDFD would need 5.4); `block`: wait for the end
     priv fn reap(pid: u32, handle: RawHandle, block: bool) panic(SpawnError!) -> ExitStatus? {
         var options = posix_misc::WEXITED
         if !block {
             options = options | posix_misc::WNOHANG
         }
 
-        var kind = linux_shim::P_PIDFD
-        var id   = handle.value as i32
-        if handle.value == -1 {
-            kind = linux_shim::P_PID
-            id   = pid as i32
-        }
-
         loop {
             var info: linux_types::SigInfo
-            const r = unsafe linux_sys::waitid(kind, id, unsafe &info, options, &null)
+            const r = unsafe linux_sys::waitid(linux_shim::P_PID, pid as i32, unsafe &info, options, &null)
             if (r as usize) < cold::ERR_MIN {
                 return status_of(unsafe &info)
             }

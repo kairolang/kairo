@@ -45,6 +45,46 @@ __attribute__((target("xsave"))) inline unsigned long long xgetbv(unsigned int x
     return _xgetbv(xcr);
 }
 
+/// The byte at I/O port `port`. Ring 0 (or an I/O privilege level that
+/// allows it) only: user-mode code faults.
+inline unsigned char port_in8(unsigned short port) {
+    unsigned char v;
+    __asm__ volatile("inb %1, %0" : "=a"(v) : "Nd"(port));
+    return v;
+}
+
+/// Writes `value` to I/O port `port`. Ring 0 only, as port_in8.
+inline void port_out8(unsigned short port, unsigned char value) {
+    __asm__ volatile("outb %0, %1" ::"a"(value), "Nd"(port));
+}
+
+/// Device memory at `addr`: a load or store the compiler keeps exactly as
+/// written, never merged, split, reordered against another such access or
+/// dropped. For memory-mapped I/O such as the VGA text buffer.
+inline unsigned char mmio_read8(unsigned long long addr) {
+    return *(volatile unsigned char *)(__UINTPTR_TYPE__)addr;
+}
+
+inline unsigned short mmio_read16(unsigned long long addr) {
+    return *(volatile unsigned short *)(__UINTPTR_TYPE__)addr;
+}
+
+inline unsigned int mmio_read32(unsigned long long addr) {
+    return *(volatile unsigned int *)(__UINTPTR_TYPE__)addr;
+}
+
+inline void mmio_write8(unsigned long long addr, unsigned char value) {
+    *(volatile unsigned char *)(__UINTPTR_TYPE__)addr = value;
+}
+
+inline void mmio_write16(unsigned long long addr, unsigned short value) {
+    *(volatile unsigned short *)(__UINTPTR_TYPE__)addr = value;
+}
+
+inline void mmio_write32(unsigned long long addr, unsigned int value) {
+    *(volatile unsigned int *)(__UINTPTR_TYPE__)addr = value;
+}
+
 } // namespace x86
 } // namespace arch
 } // namespace os

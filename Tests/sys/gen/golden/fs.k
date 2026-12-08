@@ -117,7 +117,7 @@ priv fn metadata_uefi(path: OsStr) panic(FsError!) -> Metadata {
 }
 
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
-    priv fn file_type_from(mode: u32) -> FileType {
+    priv inline fn file_type_from(mode: u32) -> FileType {
         const v = mode & os_posix_fcntl::S_IFMT
         if v == os_posix_fcntl::S_IFREG { return .File }
         if v == os_posix_fcntl::S_IFDIR { return .Dir }
@@ -128,7 +128,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
 extend Metadata {
     eval if defined!(__linux__) {
-        pub static fn from_statx(c: os_linux_types::Statx) -> Metadata {
+        pub static inline fn from_statx(c: os_linux_types::Statx) -> Metadata {
             return Metadata { file_type: file_type_from(c.stx_mode), size: c.stx_size as u32 }
         }
     }
@@ -136,7 +136,7 @@ extend Metadata {
 
 extend Metadata {
     eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
-        pub static fn from_stat(c: os_posix_types::Stat) -> Metadata {
+        pub static inline fn from_stat(c: os_posix_types::Stat) -> Metadata {
             return Metadata { file_type: file_type_from(c.st_mode), size: c.st_size as u32 }
         }
     }
@@ -144,7 +144,7 @@ extend Metadata {
 
 extend OpenOptions {
     eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
-        pub fn to_flags(const self) -> i32 {
+        pub inline fn to_flags(const self) -> i32 {
             var f: i32 = 0
             if self.read && !self.write { f |= os_posix_fcntl::O_RDONLY }
             if self.write && !self.read { f |= os_posix_fcntl::O_WRONLY }
@@ -160,7 +160,7 @@ extend OpenOptions {
 
 extend OpenOptions {
     eval if defined!(_WIN32) {
-        pub fn to_access(const self) -> u32 {
+        pub inline fn to_access(const self) -> u32 {
             var f: u32 = 0
             if self.read { f |= os_windows_winerror::GENERIC_READ }
             if self.write { f |= os_windows_winerror::GENERIC_WRITE }
@@ -171,7 +171,7 @@ extend OpenOptions {
 
 extend OpenOptions {
     eval if defined!(_WIN32) {
-        pub fn to_disposition(const self) -> u32 {
+        pub inline fn to_disposition(const self) -> u32 {
             if self.create_new { return os_windows_winerror::CREATE_NEW }
             if self.create && self.truncate { return os_windows_winerror::CREATE_ALWAYS }
             if self.create { return os_windows_winerror::OPEN_ALWAYS }

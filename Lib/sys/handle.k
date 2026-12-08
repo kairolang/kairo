@@ -29,7 +29,7 @@ eval if defined!(__wasi__) {
     import os::wasi::api as wasi
     import os::wasi::wasip1 as wasip1
 }
-eval if backend!(uefi, legacy, freestanding) {
+eval if backend!(uefi, legacy16, legacy, freestanding) {
     import module::standin::console as standin_console
     import module::standin::pipe as standin_pipe
 }
@@ -62,17 +62,17 @@ pub class Handle {
     //@ raw windows: HANDLE = unsafe ((Handle::release(self).value as usize) as unsafe *void) <- unsafe Handle::adopt(RawHandle { value: unsafe (r as usize) as isize })
     //@ raw else: isize = Handle::release(self).value <- unsafe Handle::adopt(RawHandle { value: r })
 
-    priv fn Handle(self, raw: RawHandle) {
+    priv inline fn Handle(self, raw: RawHandle) {
         self._raw = raw
     }
 
     @move
-    pub fn Handle(self, other: Self) {
+    pub inline fn Handle(self, other: Self) {
         self._raw = other._raw
         other._raw = RawHandle { value: -1 }
     }
 
-    pub fn op finally(self) {
+    pub inline fn op finally(self) {
         if self._raw.value != -1 {
             try {
                 close_raw(self._raw)
@@ -83,17 +83,17 @@ pub class Handle {
 
     /// Takes ownership of `raw`. Unsafe: `raw` must be open and owned by
     /// nothing else.
-    pub static fn adopt(raw: RawHandle) unsafe -> Handle {
+    pub static inline fn adopt(raw: RawHandle) unsafe -> Handle {
         return Handle(raw)
     }
 
     /// The object's number, still owned by this handle.
-    pub fn raw(const self) -> RawHandle {
+    pub inline fn raw(const self) -> RawHandle {
         return self._raw
     }
 
     /// Gives up ownership without closing.
-    pub static fn release(@move h: Handle) -> RawHandle {
+    pub static inline fn release(@move h: Handle) -> RawHandle {
         const r = h._raw
         h._raw = RawHandle { value: -1 }
         return r
@@ -433,7 +433,7 @@ eval if defined!(_WIN32) {
 
 // --- no OS: console slots, pipe ends and UEFI files ---------------------------
 
-eval if backend!(uefi, legacy, freestanding) {
+eval if backend!(uefi, legacy16, legacy, freestanding) {
     // A handle here is a console slot (0 to 2), a pipe end (odd past 2, see
     // standin/pipe.k) or, on UEFI, a file: the address of its EFI_FILE_PROTOCOL.
     priv inline fn is_file(h: RawHandle) -> bool {

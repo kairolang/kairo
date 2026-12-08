@@ -13,7 +13,10 @@ class GenError(Exception):
 
 
 POSIX = ("linux", "darwin", "freebsd", "netbsd")
-BACKENDS = POSIX + ("posix", "windows", "wasi", "uefi", "legacy", "freestanding", "else")
+BACKENDS = POSIX + ("posix", "windows", "wasi", "uefi", "legacy16", "legacy", "freestanding", "else")
+# A backend a line names by its parent's name too, below its own: legacy16 is the legacy BIOS in 16-bit code,
+# where the BIOS can be called; a `legacy` line covers it unless a `legacy16` line says otherwise.
+PARENT = {"legacy16": "legacy"}
 CAPTURES = ("neg", "errno", "ret", "bool", "invalid", "null", "sentinel", "status", "efi", "wsa", "opt", "nofail")
 ATTRS = CAPTURES + ("clear", "eintr", "since", "probe", "sized", "maxlen", "cost")
 INTS = ("i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "isize", "usize")
@@ -257,6 +260,18 @@ class Tiers:
 
     def guard(self, backends):
         return " || ".join(self.backends[b][1] for b in self.backends if b in backends)
+
+    def exact(self, b):
+        """The guard of backend `b` alone: TIERS is a chain, so an earlier backend of the same tier whose guard also
+        holds (legacy16 before legacy) takes the target first."""
+        tier, g = self.backends[b]
+        before = []
+        for o, (t, og) in self.backends.items():
+            if o == b:
+                break
+            if t == tier:
+                before.append(og)
+        return f"({g}) && !({' || '.join(before)})" if before else g
 
 
 ARCH_GUARDS = {"x86_64": "defined!(__x86_64__)", "i686": "defined!(__i386__)", "aarch64": "defined!(__aarch64__)",

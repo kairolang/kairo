@@ -860,11 +860,13 @@ fn gai_strerror(i32) -> unsafe *const c_char
 fn getaddrinfo(unsafe *const c_char, unsafe *const c_char, unsafe *const AddrInfo, unsafe *unsafe *AddrInfo) -> i32
 fn getcwd(unsafe *c_char, usize) -> unsafe *c_char
 fn getenv(unsafe *const c_char) -> unsafe *c_char
+fn geteuid() -> UidT
 fn gethostname(unsafe *c_char, usize) -> i32
 fn getpagesize() -> i32
 fn getpeername(i32, unsafe *SockAddr, unsafe *SockLen) -> i32
 fn getpid() -> PidT
 fn getppid() -> PidT
+fn getpwuid_r(UidT, unsafe *Passwd, unsafe *c_char, usize, unsafe *unsafe *Passwd) -> i32
 fn getsockname(i32, unsafe *SockAddr, unsafe *SockLen) -> i32
 fn getsockopt(i32, i32, i32, unsafe *void, unsafe *SockLen) -> i32
 fn ioctl(i32, u64, unsafe *void) -> i32
@@ -968,6 +970,7 @@ type Linger
 type ModeT
 type MsgHdr
 type NfdsT
+type Passwd
 type PidT
 type PollFd
 type PosixSpawnAttr
@@ -1123,7 +1126,7 @@ type Winsize
  fn getdtablesize int () | int () throw()
  fn getegid gid_t () | gid_t () throw()
 +fn getenv char *(const char *) | char *(const char *) throw()
- fn geteuid uid_t () | uid_t () throw()
++fn geteuid uid_t () | uid_t () throw()
  fn getgid gid_t () | gid_t () throw()
  fn getgroups int (int, gid_t *) | int (int, gid_t *) throw()
  fn gethostbyaddr struct hostent *(const void *, socklen_t, int)

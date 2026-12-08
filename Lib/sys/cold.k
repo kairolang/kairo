@@ -54,7 +54,7 @@ import builtin::alloc_raw::oom_retry
 /// The lowest value a raw Linux syscall returns for a failure, as an
 /// unsigned number: -4095. Never test `r < 0`: a 32-bit mmap can return an
 /// address with the top bit set.
-pub const ERR_MIN: usize = (-4095 as isize) as usize
+pub eval ERR_MIN: usize = (-4095 as isize) as usize
 
 // --- codes ----------------------------------------------------------------
 

@@ -120,17 +120,17 @@ pub class Socket {
     //@ raw linux: isize = Socket::release(self).value <- unsafe Socket::adopt(RawHandle { value: r })
     //@ raw windows: SOCKET = Socket::release(self).value as SOCKET <- unsafe Socket::adopt(RawHandle { value: r as isize })
 
-    priv fn Socket(self, raw: RawHandle) {
+    priv inline fn Socket(self, raw: RawHandle) {
         self._raw = raw
     }
 
     @move
-    pub fn Socket(self, other: Self) {
+    pub inline fn Socket(self, other: Self) {
         self._raw  = other._raw
         other._raw = RawHandle { value: -1 }
     }
 
-    pub fn op finally(self) {
+    pub inline fn op finally(self) {
         if self._raw.value != -1 {
             try {
                 close_raw(self._raw)
@@ -140,17 +140,17 @@ pub class Socket {
 
     /// Takes ownership of `raw`. Unsafe: `raw` must be an open socket owned
     /// by nothing else.
-    pub static fn adopt(raw: RawHandle) unsafe -> Socket {
+    pub static inline fn adopt(raw: RawHandle) unsafe -> Socket {
         return Socket(raw)
     }
 
     /// The socket's number, still owned by this `Socket`.
-    pub fn raw(const self) -> RawHandle {
+    pub inline fn raw(const self) -> RawHandle {
         return self._raw
     }
 
     /// Gives up ownership without closing.
-    pub static fn release(@move s: Socket) -> RawHandle {
+    pub static inline fn release(@move s: Socket) -> RawHandle {
         const r = s._raw
         s._raw = RawHandle { value: -1 }
         return r
@@ -213,27 +213,27 @@ pub fn shutdown(s: RawHandle, how: Shutdown) panic(NetError!)
 //@ posix:   sendto(s, bytes, MSG_NOSIGNAL, null, 0)
 //@ windows: send(s, bytes, 0)
 //@ posix:   on EAGAIN | EWOULDBLOCK => ran_out(s, code)
-pub fn send(s: RawHandle, bytes: [const u8;]) panic(NetError!) -> usize
+pub inline fn send(s: RawHandle, bytes: [const u8;]) panic(NetError!) -> usize
 
 /// Receives up to `buf.size()` bytes; 0 when the peer has shut down its
 /// sending side (or sent an empty datagram).
 //@ posix:   recvfrom(s, buf, 0, null, null)
 //@ windows: hand
 //@ posix:   on EAGAIN | EWOULDBLOCK => ran_out(s, code)
-pub fn recv(s: RawHandle, @inout buf: [u8;]) panic(NetError!) -> usize
+pub inline fn recv(s: RawHandle, @inout buf: [u8;]) panic(NetError!) -> usize
 
 /// Sends one datagram of `bytes` to `to`.
 //@ posix:   sendto(s, bytes, MSG_NOSIGNAL, to.os_ptr(), to.os_size())
 //@ windows: sendto(s, bytes, 0, to.os_ptr(), to.os_size())
 //@ posix:   on EAGAIN | EWOULDBLOCK => ran_out(s, code)
-pub fn send_to(s: RawHandle, bytes: [const u8;], const to: OsAddr) panic(NetError!) -> usize
+pub inline fn send_to(s: RawHandle, bytes: [const u8;], const to: OsAddr) panic(NetError!) -> usize
 
 /// Receives one datagram into `buf` and returns its size (cut to
 /// `buf.size()`); `from` gets the sender's address.
 //@ posix:   recvfrom(s, buf, 0, from.os_space(), from.os_len())
 //@ windows: hand
 //@ posix:   on EAGAIN | EWOULDBLOCK => ran_out(s, code)
-pub fn recv_from(s: RawHandle, @inout buf: [u8;], @inout from: OsAddr) panic(NetError!) -> usize
+pub inline fn recv_from(s: RawHandle, @inout buf: [u8;], @inout from: OsAddr) panic(NetError!) -> usize
 
 /// The address `s` is bound to.
 //@ posix, windows: getsockname(s, addr.os_space(), addr.os_len())

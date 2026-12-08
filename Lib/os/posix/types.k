@@ -73,6 +73,8 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     pub type SockAddrStorage = c::os::sockaddr_storage_s
     /// `struct addrinfo`.
     pub type AddrInfo = c::os::addrinfo_s
+    /// `struct passwd`, a user database entry.
+    pub type Passwd = c::os::passwd_s
     /// `struct utsname`.
     pub type Utsname = c::os::utsname_s
     /// `DIR`, the directory stream of fdopendir and readdir.

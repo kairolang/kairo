@@ -29,7 +29,7 @@ eval if defined!(__FreeBSD__) {
 eval if defined!(__NetBSD__) {
     import os::netbsd::libc as bsd_libc
 }
-eval if backend!(uefi, legacy, freestanding) {
+eval if backend!(uefi, legacy16, legacy, freestanding) {
     import module::standin::pipe as standin_pipe
 }
 eval if defined!(_WIN32) {
@@ -152,7 +152,7 @@ eval if defined!(_WIN32) {
     }
 }
 
-eval if backend!(uefi, legacy, freestanding) {
+eval if backend!(uefi, legacy16, legacy, freestanding) {
     priv fn create_else(overlapped: bool) panic(SpawnError!) -> Pipe {
         const r = standin_pipe::pipe_new()
         if r == 0 { panic OutOfMemory { code: 0 } }

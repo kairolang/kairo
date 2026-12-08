@@ -66,7 +66,7 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
 /// `timeout_ns` nanoseconds (null: no limit). Returns false only when the
 /// time ran out; true when the word differed at the call, when a wake
 /// came, and on a wake with no cause. A bad address stops the program.
-pub fn wait(addr: *const u32, expected: u32, timeout_ns: u64?) -> bool {
+pub inline fn wait(addr: *const u32, expected: u32, timeout_ns: u64?) -> bool {
     eval if defined!(__linux__) {
         // an absolute deadline on CLOCK_MONOTONIC, the clock FUTEX_WAIT_BITSET reads
         var ts: linux_types::KernelTimespec
@@ -245,12 +245,12 @@ pub fn wait(addr: *const u32, expected: u32, timeout_ns: u64?) -> bool {
 }
 
 /// Wakes one thread waiting on `addr`, if one is.
-pub fn wake_one(addr: *const u32) {
+pub inline fn wake_one(addr: *const u32) {
     wake(addr, false)
 }
 
 /// Wakes every thread waiting on `addr`.
-pub fn wake_all(addr: *const u32) {
+pub inline fn wake_all(addr: *const u32) {
     wake(addr, true)
 }
 
@@ -277,7 +277,7 @@ priv fn bad_address() {
 
 // The monotonic time `timeout_ns` from now, or null for no limit; a sum
 // past the clock's range is no limit too.
-priv fn deadline_of(timeout_ns: u64?) -> u64? {
+priv inline fn deadline_of(timeout_ns: u64?) -> u64? {
     if timeout_ns == null {
         return null
     }
@@ -307,7 +307,7 @@ priv fn spin_wait(addr: *const u32, expected: u32, timeout_ns: u64?) -> bool {
     }
 }
 
-priv fn wake(addr: *const u32, all: bool) {
+priv inline fn wake(addr: *const u32, all: bool) {
     eval if defined!(__linux__) {
         var count: i32 = 1
         if all {

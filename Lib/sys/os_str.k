@@ -34,7 +34,7 @@ pub eval PATH_STACK: usize = 384
 pub eval WIDE_STACK: usize = 260
 
 /// The index of the first zero byte of `b`, or its size.
-prot fn nul_at(b: [const u8;]) -> usize {
+prot inline fn nul_at(b: [const u8;]) -> usize {
     const n = b.size()
     for var i: usize = 0; i < n; ++i {
         if b[i] == 0 {
@@ -57,13 +57,16 @@ pub struct OsStr {
 }
 
 extend OsStr {
-    /// A view of `s`. No copy.
-    pub static fn of(const s: string) -> OsStr {
-        return OsStr { _bytes: s.bytes(), _term: false }
+    /// A view of `s`. No copy. A literal or an owned string keeps a zero
+    /// byte after its text, so an os call reads it in place unless the text
+    /// holds a zero byte itself.
+    pub static inline fn of(const s: string) -> OsStr {
+        const b = s.bytes()
+        return OsStr { _bytes: b, _term: !s.is_view() && nul_at(b) == b.size() }
     }
 
     /// A view of `b`. No copy.
-    pub static fn from_bytes(b: [const u8;]) -> OsStr {
+    pub static inline fn from_bytes(b: [const u8;]) -> OsStr {
         return OsStr { _bytes: b, _term: false }
     }
 
@@ -82,17 +85,17 @@ extend OsStr {
     }
 
     /// The number of bytes.
-    pub fn size(const self) -> usize {
+    pub inline fn size(const self) -> usize {
         return self._bytes.size()
     }
 
     /// The bytes, without a terminator.
-    pub fn bytes(const self) -> [const u8;] {
+    pub inline fn bytes(const self) -> [const u8;] {
         return self._bytes
     }
 
     /// Whether an os call can read the bytes in place.
-    prot fn terminated(const self) -> bool {
+    prot inline fn terminated(const self) -> bool {
         return self._term
     }
 }
@@ -242,25 +245,35 @@ prot class CPath {
     // 0 in place, 1 stack, 2 heap, 3 invalid
     priv var _where: u8 = 0
 
-    pub fn CPath(self, s: OsStr) {
+    // inline so the stack copy is the whole cost on the path every call takes;
+    // the heap and the invalid case are out of line
+    pub inline fn CPath(self, s: OsStr) {
         self._src = s.bytes()
         if s.terminated() {
             return
         }
 
         const n = self._src.size()
-        if nul_at(self._src) != n {
-            self._where = 3
-            return
-        }
-
-        if n < PATH_STACK {
-            for var i: usize = 0; i < n; ++i {
-                self._stack[i] = self._src[i]
-            }
+        @likely
+        if n < PATH_STACK && nul_at(self._src) == n {
+            unsafe __builtin_copy(
+                unsafe (&self._stack[0] as unsafe *u8),
+                unsafe (self._src.data() as unsafe *const u8),
+                n,
+            )
 
             self._stack[n] = 0
             self._where    = 1
+            return
+        }
+
+        self.spill(n)
+    }
+
+    @cold_path @no_inline
+    priv fn spill(self, n: usize) {
+        if nul_at(self._src) != n {
+            self._where = 3
             return
         }
 
@@ -276,13 +289,13 @@ prot class CPath {
     @copy fn CPath(self, const other: Self) = delete
 
     /// Whether the text held a zero byte.
-    pub fn invalid(const self) -> bool {
+    pub inline fn invalid(const self) -> bool {
         return self._where == 3
     }
 
     /// The terminated bytes; an empty string when `invalid()`. Unsafe: the
     /// pointer is valid only while this object is.
-    pub fn c_ptr(const self) unsafe -> unsafe *const c_char {
+    pub inline fn c_ptr(const self) unsafe -> unsafe *const c_char {
         unsafe {
             if self._where == 1 {
                 return &self._stack[0] as unsafe *const u8 as unsafe *const c_char

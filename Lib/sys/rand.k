@@ -30,21 +30,38 @@ eval if defined!(__linux__) {
 //@ windows: BCryptGenRandom(null, buf, BCRYPT_USE_SYSTEM_PREFERRED_RNG) => cold::clamp_u32(buf.size()) as usize
 //@ wasi:    random_get(buf) => buf.size()
 //@ else:    cpu_random(buf)
-prot fn fill_some(@inout buf: [u8;]) panic(FsError!) -> usize
+prot inline fn fill_some(@inout buf: [u8;]) panic(FsError!) -> usize
 
 /// Fills `buf` with random bytes. Waits only where the host's source is
 /// not seeded yet (early in boot on Linux).
-pub fn try_fill(@inout buf: [u8;]) panic(FsError!) {
-    var rest = buf
-    while rest.size() != 0 {
-        const n = fill_some(&rest)
-        rest = rest.split_at_mut(n).1
+pub inline fn try_fill(@inout buf: [u8;]) panic(FsError!) {
+    // one call fills the buffer every time but past 256 bytes, or when a
+    // signal cuts the call short: the rest is out of line
+    const size = buf.size()
+    if size == 0 {
+        return
+    }
+
+    const n = fill_some(&buf)
+    @likely if n == size {
+        return
+    }
+
+    fill_rest(buf.split_at_mut(n).1)
+}
+
+@cold_path @no_inline
+priv fn fill_rest(rest: [u8;]) panic(FsError!) {
+    var left = rest
+    while left.size() != 0 {
+        const n = fill_some(&left)
+        left = left.split_at_mut(n).1
     }
 }
 
 /// Fills `buf` with random bytes; stops the program when the host has no
 /// working source. `try_fill` raises instead.
-pub fn fill(@inout buf: [u8;]) {
+pub inline fn fill(@inout buf: [u8;]) {
     try {
         try_fill(&buf)
     } catch {

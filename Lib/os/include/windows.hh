@@ -285,6 +285,16 @@ inline BOOL accept_ex(void *fn, SOCKET listen_socket, SOCKET accept_socket, PVOI
                                                overlapped);
 }
 
+/* Calls a function newer than Windows 10's first release, or in a DLL a
+ * program is not linked to, through the pointer GetProcAddress gave. */
+inline DWORD get_temp_path2(void *fn, DWORD length, LPWSTR buffer) {
+    return reinterpret_cast<DWORD(WINAPI *)(DWORD, LPWSTR)>(fn)(length, buffer);
+}
+
+inline BOOL get_user_profile_directory(void *fn, HANDLE token, LPWSTR buffer, LPDWORD size) {
+    return reinterpret_cast<BOOL(WINAPI *)(HANDLE, LPWSTR, LPDWORD)>(fn)(token, buffer, size);
+}
+
 inline BOOL connect_ex(void *fn, SOCKET s, const sockaddr *name, int name_length, PVOID send_buffer,
                        DWORD send_length, LPDWORD bytes_sent, LPOVERLAPPED overlapped) {
     return reinterpret_cast<LPFN_CONNECTEX>(fn)(s, name, name_length, send_buffer, send_length, bytes_sent,

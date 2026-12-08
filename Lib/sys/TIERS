@@ -6,6 +6,7 @@ backend netbsd        hosted        defined!(__NetBSD__)
 backend uefi          uefi          defined!(__UEFI__)
 backend windows       hosted        defined!(_WIN32)
 backend wasi          wasi          defined!(__wasi__)
+backend legacy16      legacy        defined!(__kairo_env_code16__)
 backend legacy        legacy        (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !defined!(_WIN32) && !defined!(__APPLE__) && !defined!(__UEFI__)
 backend freestanding  freestanding  else
 

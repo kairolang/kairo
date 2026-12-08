@@ -62,6 +62,7 @@ eval if defined!(__linux__) {
     import os::linux::shim as linux_shim
     import os::linux::sys as linux_sys
     import os::linux::types as linux_types
+    import module::signal
 } else if defined!(__APPLE__) {
     import os::darwin::event as kq_event
     import os::darwin::libc as kq_libc
@@ -238,7 +239,8 @@ prot struct Core {
     pub var wake:      isize          = -1    // Linux: the eventfd `wake` writes
     pub var done_head: unsafe *Op     = &null // finished Ops `wait` has not reported yet
     pub var done_tail: unsafe *Op     = &null
-    pub var sources:   unsafe *Source = &null // WASI, no OS: every attached Source
+    pub var sources:   unsafe *Source = &null // WASI, no OS: every attached Source; Linux: the exit watches by SIGCHLD
+    pub var chld:      bool           = false // Linux: `wake` is on the SIGCHLD list (signal::child_wake_add)
     pub var ring:      Ring
 }
 
@@ -262,6 +264,7 @@ pub class Poller {
         other._c.wake = -1
         eval if defined!(__linux__) {
             other._c.ring.on = false
+            other._c.chld    = false
         }
     }
 
@@ -302,9 +305,11 @@ pub class Poller {
 
     eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || (defined!(_WIN32) && !defined!(__UEFI__)) {
         /// Reports one `ChildExited` with `key` when `child` ends. `child`
-        /// is what the OS watches a process by: its pidfd on Linux, its
-        /// process id on macOS and the BSDs, its process handle on Windows.
-        /// The child is not reaped. Unsafe as `attach` is. On Windows an
+        /// is what the OS watches a process by, which
+        /// `process::Child::exit_watch` gives: its pidfd on Linux, its
+        /// process id on macOS and the BSDs and on Linux before 5.3 (seen
+        /// through SIGCHLD there, which wakes the poller), its process handle
+        /// on Windows. The child is not reaped. Unsafe as `attach` is. On Windows an
         /// exit that was already on its way may still be reported after
         /// `detach`.
         pub fn watch_exit(self, @inout src: Source, child: RawHandle, key: usize) unsafe panic(SpawnError!) {
@@ -468,13 +473,13 @@ eval if defined!(__linux__) && defined!(KAIRO_SYS_TEST) {
 /// overlapped handle. With no OS a console that has nothing answers null.
 //@ posix:   read(h, buf); on would_block => null
 //@ windows, wasi, else: hand
-pub fn read_nonblocking(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize?
+pub inline fn read_nonblocking(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize?
 
 /// Writes what `h` takes now of `bytes` and returns how many; null when a
 /// write would have to wait. On Windows `h` must be an overlapped handle.
 //@ posix:   write(h, bytes); on would_block => null
 //@ windows, wasi, else: hand
-pub fn write_nonblocking(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize?
+pub inline fn write_nonblocking(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize?
 
 // --- by hand ----------------------------------------------------------------
 
@@ -1308,6 +1313,41 @@ eval if defined!(__linux__) {
         return ms as i32
     }
 
+    // Reports each child on the SIGCHLD list that has ended (not reaped:
+    // WNOWAIT), and takes it off the list, while `out` has room.
+    priv fn reap_exits(@inout c: Core, @inout out: [Completion]) unsafe {
+        var unsafe *at = c.sources
+        while at != &null && out.size() < out.capacity() {
+            const unsafe *src = at
+            at = src->next
+            var info: linux_types::SigInfo
+            const r = linux_sys::waitid(linux_shim::P_PID, src->raw.value as i32, unsafe &info, posix_misc::WEXITED | posix_misc::WNOHANG | posix_misc::WNOWAIT, &null)
+            // ECHILD: reaped already, so it has ended
+            if (failed(r) && r == neg(posix_errno::ECHILD)) || (!failed(r) && linux_types::siginfo_pid(unsafe &info) != 0) {
+                unlink_exit(&c, src)
+                out.push(Completion::ChildExited { key: src->key })
+            }
+        }
+    }
+
+    priv fn unlink_exit(@inout c: Core, src: unsafe *Source) unsafe {
+        if c.sources == src {
+            c.sources = src->next
+        } else {
+            var unsafe *at = c.sources
+            while at != &null && at->next != src {
+                at = at->next
+            }
+
+            if at != &null {
+                at->next = src->next
+            }
+        }
+
+        src->next  = &null
+        src->armed = false
+    }
+
     priv fn epoll_add(@inout c: Core, fd: i32, events: u32, data: u64) unsafe -> isize {
         var e: linux_types::EpollEvent
         e.events = events
@@ -1322,7 +1362,9 @@ eval if defined!(__linux__) {
         }
 
         c.wake = ev
-        if uring_state != URING_ABSENT {
+        // the ring needs 5.11; without a pollable pidfd (5.3) the kernel is
+        // older, or a test forces the SIGCHLD path, which is epoll's
+        if uring_state != URING_ABSENT && signal::pidfd_pollable() {
             const fd = ring_open(&c.ring)
             if !failed(fd) {
                 uring_state = URING_PRESENT
@@ -1352,6 +1394,12 @@ eval if defined!(__linux__) {
     }
 
     priv fn os_close(@inout c: Core) unsafe {
+        if c.chld {
+            // before the close: no handler may write to a reused fd
+            signal::child_wake_remove(c.wake as i32)
+            c.chld = false
+        }
+
         if c.ring.on {
             linux_sys::munmap(c.ring.sqes as unsafe *void, c.ring.sqes_len)
             linux_sys::munmap(c.ring.map, c.ring.map_len)
@@ -1402,6 +1450,21 @@ eval if defined!(__linux__) {
 
     priv fn os_watch_exit(@inout c: Core, src: unsafe *Source) unsafe panic(SpawnError!) {
         const fd = src->raw.value as i32
+        if !signal::pidfd_pollable() {
+            // `raw` is the pid. Every SIGCHLD adds to this poller's wake
+            // eventfd, and each wait looks at every child on the list: at
+            // its start (one that ended before the watch) and on each wake.
+            if !c.chld {
+                signal::child_wake_add(c.wake as i32)
+                c.chld = true
+            }
+
+            src->next  = c.sources
+            c.sources  = src
+            src->armed = true
+            return
+        }
+
         if c.ring.on {
             const unsafe *s = ring_sqe(&c)
             if s == &null {
@@ -1423,6 +1486,11 @@ eval if defined!(__linux__) {
     }
 
     priv fn os_detach(@inout c: Core, src: unsafe *Source) unsafe panic(NetError!) {
+        if src->kind == EXIT && !signal::pidfd_pollable() {
+            unlink_exit(&c, src)
+            return
+        }
+
         if !c.ring.on {
             var e: linux_types::EpollEvent
             // ENOENT, EPERM: a regular file was never in the set
@@ -1540,6 +1608,10 @@ eval if defined!(__linux__) {
 
         var events: [linux_types::EpollEvent; 64]
         var ms = epoll_ms(timeout_ns)
+        if c.sources != &null {
+            reap_exits(&c, &out)
+        }
+
         if out.size() > 0 {
             ms = 0
         }
@@ -1560,6 +1632,11 @@ eval if defined!(__linux__) {
             const data = linux_types::epoll_data_u64(e)
             if data == 0 {
                 wake_drain(c.wake)
+                // a SIGCHLD, or a `wake` call: either way look again
+                if c.sources != &null {
+                    reap_exits(&c, &out)
+                }
+
                 continue
             }
 

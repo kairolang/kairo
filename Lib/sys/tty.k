@@ -27,13 +27,10 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 eval if defined!(__UEFI__) {
     import os::uefi::image as efi_image
 }
-eval if backend!(legacy) {
-    eval if !defined!(__i386__) {
-        compile_error!("tty on legacy needs 32-bit x86 code: the BIOS is called in real mode")
-    }
+eval if backend!(legacy16, legacy) {
     import os::legacy::bda
 }
-eval if backend!(uefi, legacy) {
+eval if backend!(uefi, legacy16, legacy) {
     import module::standin::console as standin_console
 }
 eval if defined!(_WIN32) {
@@ -181,7 +178,7 @@ eval if defined!(_WIN32) {
     }
 }
 
-eval if backend!(uefi, legacy) {
+eval if backend!(uefi, legacy16, legacy) {
     priv fn enter_raw_uefi(h: RawHandle) panic(FsError!) -> Mode {
         if h.value < 0 || h.value > 2 {
             cold::fail_fs(cold::invalid_input())
@@ -228,7 +225,7 @@ eval if defined!(__UEFI__) {
     }
 }
 
-eval if backend!(legacy) {
+eval if backend!(legacy16, legacy) {
     // the BIOS data area: columns at 0x44A, rows less one at 0x484, which
     // a BIOS older than the EGA leaves 0 for its 25 rows
     priv fn size_legacy(h: RawHandle) -> Size? {

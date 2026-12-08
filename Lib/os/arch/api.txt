@@ -6,8 +6,16 @@ fn id_aa64isar0() -> u64
 fn id_aa64pfr0() -> u64
 fn id_aa64zfr0() -> u64
 fn memory_grow(usize) -> usize
+fn mmio_read16(u64) -> u16
+fn mmio_read32(u64) -> u32
+fn mmio_read8(u64) -> u8
+fn mmio_write16(u64, u16) -> void
+fn mmio_write32(u64, u32) -> void
+fn mmio_write8(u64, u8) -> void
 fn notify(unsafe *u32, u32) -> u32
 fn pause() -> void
+fn port_in8(u16) -> u8
+fn port_out8(u16, u8) -> void
 fn rdrand(unsafe *u64) -> bool
 fn rdseed(unsafe *u64) -> bool
 fn rdtsc() -> u64

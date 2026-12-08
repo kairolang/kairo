@@ -20,7 +20,6 @@ port, which the firmware reads as the console's keyboard, once MARK has appeared
 """
 
 import argparse
-import codecs
 import os
 import re
 import shutil
@@ -28,6 +27,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+import serial_keys
 
 # arch -> (qemu binary, default boot file name, firmware code candidates, vars candidates, machine arguments)
 ARCHES = {
@@ -98,7 +99,9 @@ def main():
             cmd += ["-bios", code, "-drive", f"format=raw,file=fat:rw:{os.path.join(td, 'esp')}"]
         log = os.path.join(td, "serial.log")
         with open(log, "wb") as out:
-            sends = [(m, codecs.decode(k, "unicode_escape").encode("latin-1")) for m, k in a.send]
+            sends = []
+            for m, k in a.send:
+                serial_keys.take("--send", [m, k], sends)
             p = subprocess.Popen(cmd, stdin=subprocess.PIPE if sends else subprocess.DEVNULL, stdout=out,
                                  stderr=subprocess.STDOUT)
             end, status = time.time() + a.timeout, 1
@@ -111,12 +114,7 @@ def main():
                 if p.poll() is not None:
                     status = 0
                     break
-                if sends and sends[0][0] in text():
-                    # one key at a time: the firmware's serial input has a small buffer
-                    for k in sends.pop(0)[1]:
-                        p.stdin.write(bytes([k]))
-                        p.stdin.flush()
-                        time.sleep(0.05)
+                serial_keys.pump(p, text().encode("latin-1", "replace"), sends)
                 if a.until and a.until in text():
                     status = 0
                     break

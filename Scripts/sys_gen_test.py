@@ -193,9 +193,16 @@ def run(fixtures: Path):
                "unavailable: each target's signature gives its own reason")
         f.write_text(f.read_text() + "\neval if backend!(uefi, legacy) {\n}\neval if backend!(wasi, freestanding) {\n}\n")
         _, t4 = gen(root)
-        expect("eval if (defined!(__UEFI__) || (defined!(__i386__)" in text(t4, "handle.k")
+        expect("eval if ((defined!(__UEFI__)) || ((defined!(__i386__)" in text(t4, "handle.k")
                and "eval if !(defined!(__linux__)" in text(t4, "handle.k") and "backend!" not in text(t4, "handle.k"),
                "backend!: hand-written code gets the TIERS guards, the target with none as the others' negation")
+        tiers = root / "sys" / "TIERS"
+        tiers.write_text(tiers.read_text().replace("backend legacy ", "backend legacy16 legacy defined!(__kairo_env_code16__)\nbackend legacy ", 1))
+        f.write_text(f.read_text() + "\neval if backend!(legacy) {\n}\n")
+        g5, t5 = gen(root)
+        expect("&& !(defined!(__kairo_env_code16__)))) {" in text(t5, "handle.k")
+               and [c["call"] for c in g5.info[("handle", "close")]["legacy16"]["cands"]] == ["unavailable"],
+               "legacy16: a legacy line covers it, and backend!(legacy) leaves it out")
     expect("once.k" not in tree, "no central init table: a module's once values run only where it is imported")
     plain = text(Gen(fixtures / "sys", fixtures / "os", init_priority=False).tree(), "info.k")
     expect("@init_priority" not in plain and "static page_size_once: usize = page_size_init()" in plain,

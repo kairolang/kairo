@@ -1,7 +1,11 @@
-// sys::tty on a legacy BIOS: text goes out through int 10h's teletype call,
-// which SeaBIOS also copies to the serial port the test reads; the window
-// size comes from the BIOS data area; the standard handles are terminals
-// and nothing else is. A boot sector loads the program from the disk.
+// sys::tty on a legacy BIOS. In 16-bit code text goes out through int 10h's
+// teletype call, which SeaBIOS also copies to the serial port the test
+// reads; a boot sector loads the program from the disk. In protected mode,
+// where the BIOS cannot be called, it goes to the VGA text buffer and to
+// COM1; QEMU's Multiboot loader starts the kernel. In 64-bit code, which
+// no loader here starts, the program builds. The window size comes from
+// the BIOS data area; the standard handles are terminals and nothing else
+// is.
 
 import sys::error::*
 import sys::handle
@@ -35,7 +39,7 @@ fn main() -> i32 {
 // CHECK: legacy tty: terminals ok
 // CHECK-NEXT: size 80x25
 // CHECK-NEXT: raw mode ok
-// CHECK-NEXT: ? is not in code page 437
+// CHECK-NEXT: {{.+}} is not in code page 437
 // CHECK-NEXT: legacy done
 
 // --- lit wiring -----------------------------------------------------------
@@ -45,3 +49,7 @@ fn main() -> i32 {
 // RUN: %kairo %S/inputs/stage1.k --target=i686-unknown-none-code16 --freestanding -Oz --image=boot-sector -o %t.s1
 // RUN: %kairo --sys-dir %t.sys %s --target=i686-unknown-none-code16 -Oz --image=flat -o %t.s2
 // RUN: %qemu_boot %t.disk %t.s1 %t.s2@1 --until "legacy done" | %FileCheck %s
+// RUN: rm -f %t.elf %t.x64
+// RUN: %kairo --sys-dir %t.sys %s --target=i686-unknown-none-elf --image=multiboot2 -o %t.elf
+// RUN: python3 %S/../../os/legacy/inputs/qemu_kernel.py %t.elf --until "legacy done" | %FileCheck %s
+// RUN: %kairo --sys-dir %t.sys %s --target=x86_64-unknown-none-elf --image=flat -o %t.x64

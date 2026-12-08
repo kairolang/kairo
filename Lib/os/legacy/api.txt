@@ -48,12 +48,14 @@ fn parameters(u8) -> u32
 fn pci_last_bus() -> i32
 fn pci_read_config(u8, u8, u16) -> u32
 fn peek_key() -> u16
+fn read_byte() -> u8?
 fn read_chs(u8, u16, u8, u8, u8, unsafe *void) -> u8
 fn read_ext(u8, unsafe *DiskAddressPacket) -> u8
 fn read_key() -> u16
 fn reset(u8) -> u8
 fn rtc_date() -> u32
 fn rtc_time() -> u32
+fn say(unsafe *const u8, usize) -> void
 fn set_cursor(u8, u8, u8) -> void
 fn set_mode(u16) -> u16
 fn set_mode(u8) -> void

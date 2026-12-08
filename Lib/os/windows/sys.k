@@ -921,6 +921,43 @@ eval if defined!(_WIN32) {
         return c::TerminateProcess(process, exit_code)
     }
 
+    pub inline fn OpenProcessToken(process:        HANDLE,
+                                   desired_access: DWORD,
+                                   token:          unsafe *HANDLE) unsafe -> BOOL {
+        return c::OpenProcessToken(process, desired_access, token)
+    }
+
+    /// The user this thread runs as; `size` is in and out, in wide
+    /// characters with the terminator. Too small: ERROR_INSUFFICIENT_BUFFER,
+    /// with the size needed in `size`.
+    pub inline fn GetUserNameW(buffer: unsafe *c_wchar, size: unsafe *DWORD) unsafe -> BOOL {
+        return c::GetUserNameW(buffer, size)
+    }
+
+    /// The temporary directory, with a trailing separator; the length
+    /// without the terminator, or the size needed when `length` is too small.
+    pub inline fn GetTempPathW(length: DWORD, buffer: unsafe *c_wchar) unsafe -> DWORD {
+        return c::GetTempPathW(length, buffer)
+    }
+
+    /// GetTempPath2W (Windows 10 build 20348 and Windows 11), called through
+    /// `fn_ptr` from GetProcAddress on kernel32: it is missing before.
+    pub inline fn GetTempPath2W(fn_ptr: unsafe *void,
+                                length: DWORD,
+                                buffer: unsafe *c_wchar) unsafe -> DWORD {
+        return c::os::get_temp_path2(fn_ptr, length, buffer)
+    }
+
+    /// userenv.dll's GetUserProfileDirectoryW, called through `fn_ptr` from
+    /// GetProcAddress, so a program is not linked to userenv. `size` is in
+    /// and out, as GetUserNameW's.
+    pub inline fn GetUserProfileDirectoryW(fn_ptr: unsafe *void,
+                                           token:  HANDLE,
+                                           buffer: unsafe *c_wchar,
+                                           size:   unsafe *DWORD) unsafe -> BOOL {
+        return c::os::get_user_profile_directory(fn_ptr, token, buffer, size)
+    }
+
     pub inline fn GetCurrentProcess() -> HANDLE {
         return c::GetCurrentProcess()
     }

@@ -9,14 +9,15 @@ is stdout. The run ends when the machine powers off, when TEXT has appeared, or 
 timeout (60 s; exit 1). Only what follows SeaBIOS's "Booting from Hard Disk..." line is
 printed, with carriage returns dropped.
 
---send MARK KEYS types KEYS (Python escapes: \\r, \\x1b, \\x7f) on the serial port, which SeaBIOS reads as
-the keyboard, once MARK has appeared in the output; each --send waits for its own MARK, in order.
+--send MARK KEYS types on the serial port, which SeaBIOS reads as the keyboard (serial_keys.py).
 """
 
-import codecs
+import os
 import subprocess
 import sys
-import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "lit-tools"))
+import serial_keys  # noqa: E402
 import threading
 
 SECTOR = 512
@@ -27,8 +28,8 @@ def main(argv):
     until, timeout, parts, sends = None, 60.0, [], []
     while rest:
         a = rest.pop(0)
-        if a == "--send":
-            sends.append((rest.pop(0).encode(), codecs.decode(rest.pop(0), "unicode_escape").encode("latin-1")))
+        if serial_keys.take(a, rest, sends):
+            pass
         elif a == "--until":
             until = rest.pop(0).encode()
         elif a == "--timeout":
@@ -61,12 +62,7 @@ def main(argv):
         if not b:
             break
         out.extend(b)
-        if sends and sends[0][0] in out:
-            # one key at a time: the firmware's serial input has a small buffer
-            for k in sends.pop(0)[1]:
-                p.stdin.write(bytes([k]))
-                p.stdin.flush()
-                time.sleep(0.05)
+        serial_keys.pump(p, out, sends)
         if until is not None and until in out:
             found = True
             p.kill()

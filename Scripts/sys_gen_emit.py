@@ -4,13 +4,13 @@ arguments and result convert, what a failed call does, and the Kairo text of the
 import re
 from pathlib import Path
 
-from sys_gen_model import (ARCH_GUARDS, INTS, LEVELS, POSIX, Family, GenError, Tiers, alias, int_of, norm_type, read_floors,
+from sys_gen_model import (ARCH_GUARDS, INTS, LEVELS, PARENT, POSIX, Family, GenError, Tiers, alias, int_of, norm_type, read_floors,
                            read_source, split_top, version)
 
 TOKEN_RE = re.compile(r'"(?:[^"\\]|\\.)*"|(?<![\w.])([A-Za-z_]\w*)')
 LITERAL_RE = re.compile(r"null|true|false|-?\d\w*|\"(?:[^\"\\]|\\.)*\"")
 OWN_FAMILIES = {"linux": ["linux", "posix"], "darwin": ["darwin", "posix"], "freebsd": ["freebsd", "posix"],
-                "netbsd": ["netbsd", "posix"], "windows": ["windows", "windows_crt"]}
+                "netbsd": ["netbsd", "posix"], "windows": ["windows", "windows_crt"], "legacy16": ["legacy"]}
 # A level's compile-time test reads sys::cpu's BASELINE_LEVEL (the index of the build's level in LEVELS), which
 # derives it from the target's feature macros: the features a level needs are stated there and nowhere else.
 BASELINE_LEVEL = "cpu::BASELINE_LEVEL"
@@ -124,7 +124,8 @@ class Gen:
 
     @staticmethod
     def rank(backends, t):
-        return 3 if t in backends else 2 if t in POSIX and "posix" in backends else 1 if "else" in backends else 0
+        return 3 if t in backends else 2 if (t in POSIX and "posix" in backends) or PARENT.get(t) in backends \
+            else 1 if "else" in backends else 0
 
     def pick(self, items, t, path):
         """The most specific of `items` (each has .backends and .line) that names `t`, or None."""
@@ -908,7 +909,7 @@ class Gen:
                         lines.append(f"if {' || '.join(f'v == {c}' for c, _ in codes)} {{ return {right} }}")
                     if default is None or ty is None:
                         raise GenError(path, d.line, "an enum line needs a constant arm and a '_ =>' arm")
-                    return [f"priv fn {snake(owner)}_from({param}: {ty}) -> {owner} {{"] \
+                    return [f"priv inline fn {snake(owner)}_from({param}: {ty}) -> {owner} {{"] \
                         + ind([f"const v = {self.qual(t, d.subject, {param}, path, d.line)}"] + lines + [f"return {default}"]) + ["}"]
                 add(ds[0].line, self.typed_chain(src, ds, body))
             elif kind == "flags":
@@ -928,8 +929,8 @@ class Gen:
                     if ty is None:
                         raise GenError(path, d.line, "a flags line needs an arm that names a constant")
                     if default is not None:     # one value, the first arm that holds
-                        return [f"pub fn to_{name or 'flags'}(const self) -> {ty} {{"] + ind(lines + [f"return {default}"]) + ["}"]
-                    return [f"pub fn to_{name or 'flags'}(const self) -> {ty} {{"] + ind([f"var f: {ty} = 0"] + lines + ["return f"]) + ["}"]
+                        return [f"pub inline fn to_{name or 'flags'}(const self) -> {ty} {{"] + ind(lines + [f"return {default}"]) + ["}"]
+                    return [f"pub inline fn to_{name or 'flags'}(const self) -> {ty} {{"] + ind([f"var f: {ty} = 0"] + lines + ["return f"]) + ["}"]
                 add(ds[0].line, [f"extend {owner} {{"] + ind(self.typed_chain(src, ds, body)) + ["}"])
             else:
                 members = self.members.get(owner, [])
@@ -944,10 +945,10 @@ class Gen:
                                 return None
                             return f"c.{n}"
                         fields = ", ".join(f"{k}: {self.qual(t, rewrite(v, field), {'c'}, path, d.line)}" for k, v in d.arms)
-                        return [f"pub static fn from_{name.lower()}(c: {found[1]}) -> {owner} {{", f"    return {owner} {{ {fields} }}", "}"]
+                        return [f"pub static inline fn from_{name.lower()}(c: {found[1]}) -> {owner} {{", f"    return {owner} {{ {fields} }}", "}"]
                     sets = [f"c.{k} = " + self.qual(t, rewrite(v, lambda n, b, a: f"self.{n}" if n in members else None), set(), path, d.line)
                             for k, v in d.arms]
-                    return [f"pub fn to_{name.lower()}(const self) -> {found[1]} {{"] + ind([f"var c: {found[1]}"] + sets + ["return c"]) + ["}"]
+                    return [f"pub inline fn to_{name.lower()}(const self) -> {found[1]} {{"] + ind([f"var c: {found[1]}"] + sets + ["return c"]) + ["}"]
                 add(ds[0].line, [f"extend {owner} {{"] + ind(self.typed_chain(src, ds, body)) + ["}"])
         return out
 
@@ -1052,7 +1053,7 @@ class Gen:
                     raise GenError(path, n, f"backend!({x}): '{x}' is not a backend of TIERS")
             if any(self.tiers.backends[x][1] == "else" for x in names):     # the target with no guard: not the others
                 return "!(" + " || ".join(g for t, (_, g) in self.tiers.backends.items() if t not in names) + ")"
-            return "(" + self.tiers.guard(names) + ")"
+            return "(" + " || ".join(f"({self.tiers.exact(x)})" for x in self.tiers.backends if x in names) + ")"
         return re.sub(r"\bbackend!\(([^)]*)\)", guard, line) if "backend!(" in line else line
 
     def check_levels(self):

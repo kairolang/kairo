@@ -25082,12 +25082,17 @@ fn GetQueuedCompletionStatusEx(HANDLE, unsafe *OVERLAPPED_ENTRY, ULONG, unsafe *
 fn GetStdHandle(DWORD) -> HANDLE
 fn GetSystemInfo(unsafe *SYSTEM_INFO) -> void
 fn GetSystemTimePreciseAsFileTime(unsafe *FILETIME) -> void
+fn GetTempPath2W(unsafe *void, DWORD, unsafe *c_wchar) -> DWORD
+fn GetTempPathW(DWORD, unsafe *c_wchar) -> DWORD
+fn GetUserNameW(unsafe *c_wchar, unsafe *DWORD) -> BOOL
+fn GetUserProfileDirectoryW(unsafe *void, HANDLE, unsafe *c_wchar, unsafe *DWORD) -> BOOL
 fn InitializeProcThreadAttributeList(unsafe *PROC_THREAD_ATTRIBUTE_LIST, DWORD, DWORD, unsafe *SIZE_T) -> BOOL
 fn IsProcessorFeaturePresent(DWORD) -> BOOL
 fn LoadLibraryExW(unsafe *const c_wchar, HANDLE, DWORD) -> HMODULE
 fn LockFileEx(HANDLE, DWORD, DWORD, DWORD, DWORD, unsafe *OVERLAPPED) -> BOOL
 fn MoveFileExW(unsafe *const c_wchar, unsafe *const c_wchar, DWORD) -> BOOL
 fn NtCreateFile(unsafe *HANDLE, ACCESS_MASK, unsafe *OBJECT_ATTRIBUTES, unsafe *IO_STATUS_BLOCK, unsafe *LARGE_INTEGER, ULONG, ULONG, ULONG, ULONG, unsafe *void, ULONG) -> NTSTATUS
+fn OpenProcessToken(HANDLE, DWORD, unsafe *HANDLE) -> BOOL
 fn PostQueuedCompletionStatus(HANDLE, DWORD, ULONG_PTR, unsafe *OVERLAPPED) -> BOOL
 fn QueryPerformanceCounter(unsafe *LARGE_INTEGER) -> BOOL
 fn QueryPerformanceFrequency(unsafe *LARGE_INTEGER) -> BOOL
@@ -27416,7 +27421,7 @@ type WSAPROTOCOL_INFOW
  fn GetTempPath2A DWORD (DWORD, LPSTR)
  fn GetTempPath2W DWORD (DWORD, LPWSTR)
  fn GetTempPathA DWORD (DWORD, LPSTR)
- fn GetTempPathW DWORD (DWORD, LPWSTR)
++fn GetTempPathW DWORD (DWORD, LPWSTR)
  fn GetTextAlign UINT (HDC)
  fn GetTextCharacterExtra int (HDC)
  fn GetTextCharset int (HDC)
@@ -27480,7 +27485,7 @@ type WSAPROTOCOL_INFOW
  fn GetUserDefaultUILanguage LANGID ()
  fn GetUserGeoID GEOID (GEOCLASS)
  fn GetUserNameA BOOL (LPSTR, LPDWORD)
- fn GetUserNameW BOOL (LPWSTR, LPDWORD)
++fn GetUserNameW BOOL (LPWSTR, LPDWORD)
  fn GetUserObjectInformationA BOOL (HANDLE, int, PVOID, DWORD, LPDWORD)
  fn GetUserObjectInformationW BOOL (HANDLE, int, PVOID, DWORD, LPDWORD)
  fn GetUserObjectSecurity BOOL (HANDLE, PSECURITY_INFORMATION, PSECURITY_DESCRIPTOR, DWORD, LPDWORD)
@@ -28858,7 +28863,7 @@ type WSAPROTOCOL_INFOW
  fn OpenPrivateNamespaceA HANDLE (LPVOID, LPCSTR)
  fn OpenPrivateNamespaceW HANDLE (LPVOID, LPCWSTR)
  fn OpenProcess HANDLE (DWORD, BOOL, DWORD)
- fn OpenProcessToken BOOL (HANDLE, DWORD, PHANDLE)
++fn OpenProcessToken BOOL (HANDLE, DWORD, PHANDLE)
  fn OpenSCManagerA SC_HANDLE (LPCSTR, LPCSTR, DWORD)
  fn OpenSCManagerW SC_HANDLE (LPCWSTR, LPCWSTR, DWORD)
  fn OpenSemaphoreA HANDLE (DWORD, BOOL, LPCSTR)

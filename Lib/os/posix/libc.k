@@ -412,6 +412,20 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         return c::getpid()
     }
 
+    pub inline fn geteuid() -> UidT {
+        return c::geteuid()
+    }
+
+    /// The user database's entry for `uid`, its strings in `buf`. 0 with
+    /// `*result` null: no such user; ERANGE: `buf` is too small.
+    pub inline fn getpwuid_r(uid:    UidT,
+                             pwd:    unsafe *Passwd,
+                             buf:    unsafe *c_char,
+                             len:    usize,
+                             result: unsafe *unsafe *Passwd) unsafe -> i32 {
+        return c::getpwuid_r(uid, pwd, buf, len, result)
+    }
+
     pub inline fn getppid() -> PidT {
         return c::getppid()
     }

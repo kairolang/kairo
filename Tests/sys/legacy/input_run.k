@@ -1,8 +1,10 @@
-// Keyboard input on a legacy BIOS through int 16h: a cooked read echoes
-// the keys, lets Backspace take one back and ends at Enter with "\n"; a raw
-// read gives the keys as typed, Enter as "\r" and the cursor keys as escape
-// sequences. The keys are typed on the serial port, which SeaBIOS reads as
-// the keyboard.
+// Keyboard input on a legacy BIOS: a cooked read echoes the keys, lets
+// Backspace take one back and ends at Enter with "\n"; a raw read gives the
+// keys as typed, Enter as "\r" and the cursor keys as escape sequences.
+// In 16-bit code the keys come through int 16h, typed on the serial port,
+// which SeaBIOS reads as the keyboard. In protected mode they come from
+// COM1 and from the PS/2 controller, whose keys QEMU's monitor presses
+// (sendkey). In 64-bit code, which no loader here starts, the program builds.
 
 import sys::handle
 import sys::tty
@@ -60,6 +62,10 @@ fn main() -> i32 {
 // Raw: "x", Enter, then the up arrow as ESC [ A.
 // CHECK-NEXT: raw> [78 0d 1b 5b 41 ]
 // CHECK-NEXT: input done
+// The PS/2 run: "a", "b" taken back, Shift-C, Enter; then "x", Enter, Up.
+// PS2: [61 43 0a ]
+// PS2: [78 0d 1b 5b 41 ]
+// PS2: input done
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, qemu-system-x86
@@ -68,3 +74,8 @@ fn main() -> i32 {
 // RUN: %kairo %S/inputs/stage1.k --target=i686-unknown-none-code16 --freestanding -Oz --image=boot-sector -o %t.s1
 // RUN: %kairo --sys-dir %t.sys %s --target=i686-unknown-none-code16 -Oz --image=flat -o %t.s2
 // RUN: %qemu_boot %t.disk %t.s1 %t.s2@1 --send "cooked> " 'ab\x7fc\r' --send "raw> " 'x\r\x1b[A' --until "input done" | %FileCheck %s
+// RUN: rm -f %t.elf %t.x64
+// RUN: %kairo --sys-dir %t.sys %s --target=i686-unknown-none-elf --image=multiboot2 -o %t.elf
+// RUN: python3 %S/../../os/legacy/inputs/qemu_kernel.py %t.elf --send "cooked> " 'ab\x7fc\r' --send "raw> " 'x\r\x1b[A' --until "input done" | %FileCheck %s
+// RUN: python3 %S/../../os/legacy/inputs/qemu_kernel.py %t.elf --send "cooked> " '\x01csendkey a\nsendkey b\nsendkey backspace\nsendkey shift-c\nsendkey ret\n\x01c' --send "raw> " '\x01csendkey x\nsendkey ret\nsendkey up\n\x01c' --until "input done" | %FileCheck %s --check-prefix=PS2
+// RUN: %kairo --sys-dir %t.sys %s --target=x86_64-unknown-none-elf --image=flat -o %t.x64

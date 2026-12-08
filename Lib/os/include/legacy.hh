@@ -31,6 +31,7 @@ typedef unsigned char      bios_u8;
 typedef unsigned short     bios_u16;
 typedef unsigned int       bios_u32;
 typedef unsigned long long bios_u64;
+typedef __SIZE_TYPE__      bios_size;
 
 /* What a stub loads before the interrupt and stores after it. */
 struct bios_regs {
@@ -292,3 +293,7 @@ static_assert(sizeof(bios_data_area) == 0x89);
 #pragma pack(pop)
 
 } /* namespace os */
+
+/* The runtime's console (x86_rt.c, linked into every x86 program with no
+ * OS): COM1 and port 0xE9, "\n" as "\r\n"; its first call sets COM1 up. */
+extern "C" void os_x86_say(const unsigned char *msg, os::bios_size len);

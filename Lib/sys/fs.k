@@ -143,10 +143,10 @@ pub inline fn cwd() -> RawHandle
 /// handle is not inherited by a program the process starts later.
 //@ posix, wasi: openat(dir, path, opts, opts.mode)
 //@ windows, uefi: hand
-pub fn open_at(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle
+pub inline fn open_at(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle
 
 /// Opens `path`.
-pub fn open(path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
+pub inline fn open(path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
     return open_at(cwd(), path, opts)
 }
 
@@ -157,10 +157,10 @@ pub fn open(path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
 //@+         | fstatat(dir, path, out, nofollow(follow))
 //@ posix, wasi: fstatat(dir, path, out, nofollow(follow))
 //@ windows, uefi: hand
-pub fn metadata_at(dir: RawHandle, path: OsStr, follow: bool) panic(FsError!) -> Metadata
+pub inline fn metadata_at(dir: RawHandle, path: OsStr, follow: bool) panic(FsError!) -> Metadata
 
 /// What the file system records about `path`.
-pub fn metadata(path: OsStr, follow: bool) panic(FsError!) -> Metadata {
+pub inline fn metadata(path: OsStr, follow: bool) panic(FsError!) -> Metadata {
     return metadata_at(cwd(), path, follow)
 }
 
@@ -168,7 +168,7 @@ pub fn metadata(path: OsStr, follow: bool) panic(FsError!) -> Metadata {
 //@ linux:   statx(h, empty_path(), AT_EMPTY_PATH, STATX_BASIC_STATS | STATX_BTIME, out) | fstat(h, out)
 //@ posix, wasi: fstat(h, out)
 //@ windows, uefi: hand
-pub fn handle_metadata(h: RawHandle) panic(FsError!) -> Metadata
+pub inline fn handle_metadata(h: RawHandle) panic(FsError!) -> Metadata
 
 /// Whether `path` names something. A question, not an operation: any
 /// failure, a refused search included, answers false.
@@ -177,7 +177,7 @@ pub fn handle_metadata(h: RawHandle) panic(FsError!) -> Metadata
 //@ windows: GetFileAttributesW(path) => true
 //@ uefi:    hand
 //@ on any => false
-pub fn exists(path: OsStr) -> bool
+pub inline fn exists(path: OsStr) -> bool
 
 /// What kind of object `path` names, asking the OS for nothing else.
 //@ linux:   statx(AT_FDCWD, path, nofollow(follow), STATX_TYPE, out st) => file_type_from(st.stx_mode)
@@ -197,7 +197,7 @@ pub fn size(path: OsStr) panic(FsError!) -> u64
 /// Moves the position of `h` and returns the new one, counted from the start.
 //@ posix, wasi: libc::lseek(h, offset, whence as u8) => to_u64(r)
 //@ windows, uefi: hand
-pub fn seek(h: RawHandle, offset: i64, whence: Whence) panic(FsError!) -> u64
+pub inline fn seek(h: RawHandle, offset: i64, whence: Whence) panic(FsError!) -> u64
 
 /// Makes the file `h` exactly `size` bytes long: cut, or grown with zeros.
 //@ posix, wasi: ftruncate(h, size as i64)

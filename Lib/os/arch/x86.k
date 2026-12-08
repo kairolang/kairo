@@ -24,4 +24,42 @@ eval if defined!(__x86_64__) || defined!(__i386__) {
     pub inline fn xgetbv(xcr: u32) -> u64 {
         return c::os::arch::x86::xgetbv(xcr)
     }
+
+    /// The byte at I/O port `port`. Ring 0 (or an I/O privilege level that
+    /// allows it) only: user-mode code faults.
+    pub inline fn port_in8(port: u16) -> u8 {
+        return c::os::arch::x86::port_in8(port)
+    }
+
+    /// Writes `value` to I/O port `port`. Ring 0 only, as port_in8.
+    pub inline fn port_out8(port: u16, value: u8) {
+        c::os::arch::x86::port_out8(port, value)
+    }
+
+    /// Device memory at `addr`: a load or store the compiler keeps exactly as
+    /// written, never merged, split, reordered against another such access or
+    /// dropped. For memory-mapped I/O such as the VGA text buffer.
+    pub inline fn mmio_read8(addr: u64) -> u8 {
+        return c::os::arch::x86::mmio_read8(addr)
+    }
+
+    pub inline fn mmio_read16(addr: u64) -> u16 {
+        return c::os::arch::x86::mmio_read16(addr)
+    }
+
+    pub inline fn mmio_read32(addr: u64) -> u32 {
+        return c::os::arch::x86::mmio_read32(addr)
+    }
+
+    pub inline fn mmio_write8(addr: u64, value: u8) {
+        c::os::arch::x86::mmio_write8(addr, value)
+    }
+
+    pub inline fn mmio_write16(addr: u64, value: u16) {
+        c::os::arch::x86::mmio_write16(addr, value)
+    }
+
+    pub inline fn mmio_write32(addr: u64, value: u32) {
+        c::os::arch::x86::mmio_write32(addr, value)
+    }
 }
