@@ -1658,6 +1658,7 @@ fn sysctlbyname(unsafe *const c_char, unsafe *void, unsafe *usize, unsafe *const
 fn umtx_op(unsafe *void, i32, u64, unsafe *void, unsafe *void) -> i32
 type CpuSet
 type Kevent
+type UmtxTime
 
 [c]
  fn a64l long (const char *)

@@ -4955,10 +4955,16 @@ sys/gen_lost_module.k	sys.gen	eval.if
 sys/gen_selftest.k	sys.gen	-
 sys/lib_args_run.k	sys.gen	os.raw
 sys/lib_env_run.k	sys.gen	os.raw
+sys/lib_env_set_run.k	sys.gen	os.raw
+sys/lib_fs_times_locks_run.k	sys.gen	os.raw
 sys/lib_handle_fs_run.k	sys.gen	os.raw
 sys/lib_rand_run.k	sys.gen	os.raw
+sys/lib_std_handle_discard_run.k	sys.gen	os.raw
+sys/lib_sync_run.k	sys.gen	os.raw
 sys/lib_time_run.k	sys.gen	os.raw
+sys/lib_tty_raw_run.k	sys.gen	os.raw
 sys/lib_type_check.k	sys.gen	os.raw
+sys/lib_type_check_more.k	sys.gen	os.raw
 unit/arena_cleanups.k	compiler.base	tooling.api
 unit/arena_heap_owners.k	compiler.base	tooling.api,ast.core
 unit/arena_list.k	compiler.base	tooling.api

@@ -51,6 +51,17 @@ eval if defined!(__linux__) {
     /// `struct flock64`, for the F_OFD_* fcntl commands.
     pub type KernelFlock64 = c::os::kernel_flock64
 
+    /// `struct io_uring_sqe`, 64 bytes, its unions flattened to `off`, `addr`
+    /// and `op_flags`.
+    pub type IoUringSqe = c::os::io_uring_sqe
+    /// `struct io_uring_cqe`.
+    pub type IoUringCqe = c::os::io_uring_cqe
+    /// `struct io_uring_params`, for io_uring_setup.
+    pub type IoUringParams = c::os::io_uring_params
+    /// `struct io_uring_getevents_arg`, io_uring_enter's argument under
+    /// IORING_ENTER_EXT_ARG.
+    pub type IoUringGeteventsArg = c::os::io_uring_getevents_arg
+
     // libc layouts the kernel shares (pinned against it in linux.hh)
 
     /// `struct mmsghdr`.

@@ -17,6 +17,10 @@ eval if defined!(__FreeBSD__) {
     /// `cpuset_t`, for cpuset_getaffinity.
     pub type CpuSet = c::cpuset_t
 
+    /// `struct _umtx_time`, the timeout of a umtx wait: a timespec, UMTX_ABSTIME
+    /// or 0, and the clock.
+    pub type UmtxTime = c::_umtx_time
+
     pub inline fn cpu_count(set: unsafe *const CpuSet) unsafe -> i32 {
         return c::os::cpu_count(set)
     }

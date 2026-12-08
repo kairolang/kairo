@@ -214,6 +214,12 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         return c::utimensat(dirfd, path, times, flags)
     }
 
+    /// The times of the open file `fd`: two timespecs (access, modification),
+    /// UTIME_OMIT in tv_nsec leaving one as it is, or null for the current time.
+    pub inline fn futimens(fd: i32, times: unsafe *const Timespec) unsafe -> i32 {
+        return c::futimens(fd, times)
+    }
+
     pub inline fn faccessat(dirfd: i32,
                             path:  unsafe *const c_char,
                             mode:  i32,
@@ -650,6 +656,19 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         return c::getenv(name)
     }
 
+    /// Sets `name` to `value`, replacing a value it has only when `overwrite`
+    /// is nonzero. Not thread-safe against getenv: the caller serializes.
+    pub inline fn setenv(name:      unsafe *const c_char,
+                         value:     unsafe *const c_char,
+                         overwrite: i32) unsafe -> i32 {
+        return c::setenv(name, value, overwrite)
+    }
+
+    /// Removes `name` from the environment; a name that is not set is no error.
+    pub inline fn unsetenv(name: unsafe *const c_char) unsafe -> i32 {
+        return c::unsetenv(name)
+    }
+
     /// The last dl* error of this thread as a C string, or null; clears it.
     pub inline fn dlerror() unsafe -> unsafe *c_char {
         return c::dlerror()
@@ -668,6 +687,21 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
     pub inline fn isatty(fd: i32) -> i32 {
         return c::isatty(fd)
+    }
+
+    pub inline fn tcgetattr(fd: i32, termios: unsafe *Termios) unsafe -> i32 {
+        return c::tcgetattr(fd, termios)
+    }
+
+    /// `when` is TCSANOW, TCSADRAIN or TCSAFLUSH.
+    pub inline fn tcsetattr(fd: i32, when: i32, termios: unsafe *const Termios) unsafe -> i32 {
+        return c::tcsetattr(fd, when, termios)
+    }
+
+    /// Turns `termios` into raw mode: no echo, no line editing, no signals
+    /// from keys, no output processing, 8-bit characters, one byte a read.
+    pub inline fn cfmakeraw(termios: unsafe *Termios) unsafe {
+        c::cfmakeraw(termios)
     }
 
     /// ioctl with a pointer argument; `request` is one of the ioctl

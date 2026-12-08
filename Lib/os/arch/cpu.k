@@ -66,4 +66,26 @@ eval if defined!(__x86_64__) || defined!(__i386__) {
     pub inline fn memory_grow(pages: usize) -> usize {
         return c::os::arch::memory_grow(pages as u32) as usize
     }
+
+    eval if defined!(__wasm_atomics__) {
+        /// memory.atomic.wait32: sleeps while `*addr == expected`, at most
+        /// `timeout_ns` (negative: forever). 0 woken, 1 the value differed, 2
+        /// timed out. Unsafe: `addr` must be in shared memory, and the calling
+        /// thread must be one that may block.
+        pub inline fn wait32(addr: unsafe *u32, expected: u32, timeout_ns: i64) unsafe -> i32 {
+            return c::os::arch::wait32(addr, expected, timeout_ns)
+        }
+
+        /// memory.atomic.notify: wakes at most `count` waiters on `addr` and
+        /// returns how many woke.
+        pub inline fn notify(addr: unsafe *u32, count: u32) unsafe -> u32 {
+            return c::os::arch::notify(addr, count)
+        }
+    }
+}
+
+/// A hint inside a spin loop: the core may slow down or let its other
+/// thread run. Does nothing on an architecture without such a hint.
+pub inline fn pause() {
+    c::os::arch::pause()
 }

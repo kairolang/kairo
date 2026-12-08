@@ -1357,6 +1357,19 @@ eval IOCSIZE_SHIFT: i32
 eval IOC_IN: u32
 eval IOC_INOUT: u32
 eval IOC_OUT: u32
+eval IORING_ENTER_EXT_ARG: u32
+eval IORING_ENTER_GETEVENTS: u32
+eval IORING_FEAT_EXT_ARG: u32
+eval IORING_FEAT_FAST_POLL: u32
+eval IORING_FEAT_NODROP: u32
+eval IORING_FEAT_RW_CUR_POS: u32
+eval IORING_FEAT_SINGLE_MMAP: u32
+eval IORING_OFF_SQES: i64
+eval IORING_OFF_SQ_RING: i64
+eval IORING_OP_ASYNC_CANCEL: u8
+eval IORING_OP_POLL_ADD: u8
+eval IORING_OP_READ: u8
+eval IORING_OP_WRITE: u8
 eval IPPROTO_BEETPH: i32
 eval IPPROTO_COMP: i32
 eval IPPROTO_DCCP: i32
@@ -5139,6 +5152,8 @@ fn getrandom(unsafe *void, usize, u32) -> isize
 fn getsockname(i32, unsafe *SockAddr, unsafe *u32) -> isize
 fn getsockopt(i32, i32, i32, unsafe *void, unsafe *u32) -> isize
 fn gettid() -> isize
+fn io_uring_enter(i32, u32, u32, u32, unsafe *const void, usize) -> isize
+fn io_uring_setup(u32, unsafe *IoUringParams) -> isize
 fn ioctl(i32, u64, usize) -> isize
 fn kill(i32, i32) -> isize
 fn libc_clock_gettime(i32, unsafe *Timespec) -> i32
@@ -5206,6 +5221,10 @@ fn write(i32, unsafe *const void, usize) -> isize
 fn writev(i32, unsafe *const IoVec, i32) -> isize
 type CpuSet
 type EpollEvent
+type IoUringCqe
+type IoUringGeteventsArg
+type IoUringParams
+type IoUringSqe
 type KernelFlock64
 type KernelItimerspec
 type KernelRlimit64
@@ -6784,9 +6803,9 @@ type Sysinfo
  syscall io_pgetevents_time64(aio_context_t, long, long, struct io_event*, struct __kernel_timespec*, const struct __aio_sigset*)
  syscall io_setup(unsigned nr_reqs, aio_context_t*)
  syscall io_submit(aio_context_t, long, struct iocb**)
- syscall io_uring_enter(unsigned int, u32, u32, u32, const void*, size_t)
++syscall io_uring_enter(unsigned int, u32, u32, u32, const void*, size_t)
  syscall io_uring_register(unsigned int, unsigned int, void*, unsigned int)
- syscall io_uring_setup(u32, struct io_uring_params*)
++syscall io_uring_setup(u32, struct io_uring_params*)
 +syscall ioctl(unsigned int, unsigned int, unsigned long)
  syscall ioperm(unsigned long, unsigned long, int)
  syscall iopl(unsigned int)

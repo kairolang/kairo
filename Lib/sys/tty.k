@@ -22,6 +22,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     import os::posix::libc as posix_libc
     import os::posix::types as posix_types
     import os::posix::misc as posix_misc
+    import os::posix::termios as posix_termios
 }
 eval if defined!(_WIN32) {
     import os::windows::sys as win
@@ -61,13 +62,59 @@ pub fn enable_vt(h: RawHandle) panic(FsError!)
 //@ windows: hand
 pub fn write_text(h: RawHandle, text: [const u8;]) panic(FsError!) -> usize
 
+/// The settings of a terminal as `enter_raw` found them, for `restore`.
+pub struct Mode {
+    priv var _saved: SavedMode
+}
+
+/// Puts terminal `h` in raw mode and returns the settings it replaced, for
+/// `restore`. Each key then reaches the program as it is typed: no echo,
+/// no line editing, no signal from Ctrl-C. On a POSIX terminal output is
+/// no longer processed either, so a line ends with "\r\n". A Windows
+/// console sends arrow and function keys as escape sequences.
+//@ posix, windows: hand
+pub fn enter_raw(h: RawHandle) panic(FsError!) -> Mode
+
+/// Puts back the settings `enter_raw` returned. On a POSIX terminal input
+/// not yet read is dropped.
+//@ posix:   tcsetattr(h, TCSAFLUSH, unsafe &m._saved)
+//@ windows: SetConsoleMode(h, m._saved)
+pub fn restore(h: RawHandle, m: Mode) panic(FsError!)
+
 // --- by hand ----------------------------------------------------------------
+
+eval if defined!(_WIN32) {
+    priv type SavedMode = u32
+} else if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+    priv type SavedMode = posix_types::Termios
+} else {
+    priv type SavedMode = u8
+}
 
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     priv fn size_posix(h: RawHandle) -> Size? {
         var ws: posix_types::Winsize
         if unsafe posix_libc::ioctl(h.value as i32, posix_misc::TIOCGWINSZ, unsafe (&ws as unsafe *void)) != 0 { return null }
         return Size { cols: ws.ws_col, rows: ws.ws_row }
+    }
+
+    priv fn enter_raw_posix(h: RawHandle) panic(FsError!) -> Mode {
+        var saved: posix_types::Termios
+        if unsafe posix_libc::tcgetattr(h.value as i32, unsafe &saved) == -1 {
+            cold::fs_errno_trap()
+        }
+
+        var raw = saved
+        unsafe posix_libc::cfmakeraw(unsafe &raw)
+        loop {
+            if unsafe posix_libc::tcsetattr(h.value as i32, posix_termios::TCSAFLUSH, unsafe &raw) != -1 {
+                break
+            }
+
+            cold::fs_errno_trap_intr()
+        }
+
+        return Mode { _saved: saved }
     }
 }
 
@@ -84,13 +131,22 @@ eval if defined!(_WIN32) {
         if unsafe win::SetConsoleMode(hh, mode | win_misc::ENABLE_VIRTUAL_TERMINAL_PROCESSING) == 0 { cold::fs_bool_trap() }
     }
 
+    priv fn enter_raw_windows(h: RawHandle) panic(FsError!) -> Mode {
+        const unsafe *hh = unsafe (h.value as usize as win_types::HANDLE)
+        var mode: u32 = 0
+        if unsafe win::GetConsoleMode(hh, unsafe &mode) == 0 { cold::fs_bool_trap() }
+        const off = win_misc::ENABLE_LINE_INPUT | win_misc::ENABLE_ECHO_INPUT | win_misc::ENABLE_PROCESSED_INPUT
+        if unsafe win::SetConsoleMode(hh, (mode & ~off) | win_misc::ENABLE_VIRTUAL_TERMINAL_INPUT) == 0 { cold::fs_bool_trap() }
+        return Mode { _saved: mode }
+    }
+
     priv fn write_text_windows(h: RawHandle, text: [const u8;]) panic(FsError!) -> usize {
         if text.size() == 0 { return 0 }
         const unsafe *hh = unsafe (h.value as usize as win_types::HANDLE)
         var mode: u32 = 0
         if unsafe win::GetConsoleMode(hh, unsafe &mode) == 0 { return handle::write(h, text) }
         // all of it or none: a console write does not stop inside a character
-        var wide = WPath(OsStr::from_bytes(text))
+        var wide = WPath(OsStr::from_bytes(text), true)
         if wide.invalid() { return handle::write(h, text) }
         var done: u32 = 0
         if unsafe win::WriteConsoleW(hh, unsafe (wide.c_ptr() as unsafe *const void), wide.size() as u32, unsafe &done, &null) == 0 {

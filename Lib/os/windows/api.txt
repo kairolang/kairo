@@ -25026,6 +25026,7 @@ fn CancelIoEx(HANDLE, unsafe *OVERLAPPED) -> BOOL
 fn CloseHandle(HANDLE) -> BOOL
 fn ConnectEx(unsafe *void, SOCKET, unsafe *const SOCKADDR, i32, unsafe *void, DWORD, unsafe *DWORD, unsafe *OVERLAPPED) -> BOOL
 fn CreateDirectoryW(unsafe *const c_wchar, unsafe *SECURITY_ATTRIBUTES) -> BOOL
+fn CreateEventW(unsafe *SECURITY_ATTRIBUTES, BOOL, BOOL, unsafe *const c_wchar) -> HANDLE
 fn CreateFileW(unsafe *const c_wchar, DWORD, DWORD, unsafe *SECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE) -> HANDLE
 fn CreateHardLinkW(unsafe *const c_wchar, unsafe *const c_wchar, unsafe *SECURITY_ATTRIBUTES) -> BOOL
 fn CreateIoCompletionPort(HANDLE, HANDLE, ULONG_PTR, DWORD) -> HANDLE
@@ -25074,6 +25075,7 @@ fn GetLargePageMinimum() -> SIZE_T
 fn GetLastError() -> DWORD
 fn GetModuleFileNameW(HMODULE, unsafe *c_wchar, DWORD) -> DWORD
 fn GetModuleHandleW(unsafe *const c_wchar) -> HMODULE
+fn GetOverlappedResult(HANDLE, unsafe *OVERLAPPED, unsafe *DWORD, BOOL) -> BOOL
 fn GetProcAddress(HMODULE, unsafe *const c_char) -> unsafe *void
 fn GetQueuedCompletionStatusEx(HANDLE, unsafe *OVERLAPPED_ENTRY, ULONG, unsafe *ULONG, DWORD, BOOL) -> BOOL
 fn GetStdHandle(DWORD) -> HANDLE
@@ -25083,12 +25085,14 @@ fn InitializeProcThreadAttributeList(unsafe *PROC_THREAD_ATTRIBUTE_LIST, DWORD, 
 fn LoadLibraryExW(unsafe *const c_wchar, HANDLE, DWORD) -> HMODULE
 fn LockFileEx(HANDLE, DWORD, DWORD, DWORD, DWORD, unsafe *OVERLAPPED) -> BOOL
 fn MoveFileExW(unsafe *const c_wchar, unsafe *const c_wchar, DWORD) -> BOOL
+fn NtCreateFile(unsafe *HANDLE, ACCESS_MASK, unsafe *OBJECT_ATTRIBUTES, unsafe *IO_STATUS_BLOCK, unsafe *LARGE_INTEGER, ULONG, ULONG, ULONG, ULONG, unsafe *void, ULONG) -> NTSTATUS
 fn PostQueuedCompletionStatus(HANDLE, DWORD, ULONG_PTR, unsafe *OVERLAPPED) -> BOOL
 fn QueryPerformanceCounter(unsafe *LARGE_INTEGER) -> BOOL
 fn QueryPerformanceFrequency(unsafe *LARGE_INTEGER) -> BOOL
 fn RaiseException(DWORD, DWORD, DWORD, unsafe *const ULONG_PTR) -> void
 fn ReadConsoleW(HANDLE, unsafe *void, DWORD, unsafe *DWORD, unsafe *CONSOLE_READCONSOLE_CONTROL) -> BOOL
 fn ReadFile(HANDLE, unsafe *void, DWORD, unsafe *DWORD, unsafe *OVERLAPPED) -> BOOL
+fn RegisterWaitForSingleObject(unsafe *HANDLE, HANDLE, unsafe *WAIT_POST) -> BOOL
 fn RemoveDirectoryW(unsafe *const c_wchar) -> BOOL
 fn RemoveVectoredExceptionHandler(unsafe *void) -> ULONG
 fn RtlGetVersion(unsafe *RTL_OSVERSIONINFOW) -> NTSTATUS
@@ -25112,6 +25116,7 @@ fn SleepEx(DWORD, BOOL) -> DWORD
 fn SwitchToThread() -> BOOL
 fn TerminateProcess(HANDLE, UINT) -> BOOL
 fn UnlockFileEx(HANDLE, DWORD, DWORD, DWORD, unsafe *OVERLAPPED) -> BOOL
+fn UnregisterWaitEx(HANDLE, HANDLE) -> BOOL
 fn UpdateProcThreadAttribute(unsafe *PROC_THREAD_ATTRIBUTE_LIST, DWORD, DWORD_PTR, unsafe *void, SIZE_T, unsafe *void, unsafe *SIZE_T) -> BOOL
 fn VirtualAlloc(unsafe *void, SIZE_T, DWORD, DWORD) -> unsafe *void
 fn VirtualFree(unsafe *void, SIZE_T, DWORD) -> BOOL
@@ -25145,6 +25150,7 @@ fn listen(SOCKET, i32) -> i32
 fn makeword(BYTE, BYTE) -> WORD
 fn setsockopt(SOCKET, i32, i32, unsafe *const c_char, i32) -> i32
 fn shutdown(SOCKET, i32) -> i32
+type ACCESS_MASK
 type ADDRINFOW
 type BCRYPT_ALG_HANDLE
 type BOOL
@@ -25174,11 +25180,13 @@ type GUID
 type HANDLE
 type HMODULE
 type HRESULT
+type IO_STATUS_BLOCK
 type LARGE_INTEGER
 type LONG
 type LPTHREAD_START_ROUTINE
 type MEMORY_BASIC_INFORMATION
 type NTSTATUS
+type OBJECT_ATTRIBUTES
 type OVERLAPPED
 type OVERLAPPED_ENTRY
 type PHANDLER_ROUTINE
@@ -25201,6 +25209,8 @@ type UCHAR
 type UINT
 type ULONG
 type ULONG_PTR
+type UNICODE_STRING
+type WAIT_POST
 type WIN32_FIND_DATAW
 type WORD
 type WSABUF
@@ -25953,7 +25963,7 @@ type WSAPROTOCOL_INFOW
  fn CreateEventA HANDLE (LPSECURITY_ATTRIBUTES, BOOL, BOOL, LPCSTR)
  fn CreateEventExA HANDLE (LPSECURITY_ATTRIBUTES, LPCSTR, DWORD, DWORD)
  fn CreateEventExW HANDLE (LPSECURITY_ATTRIBUTES, LPCWSTR, DWORD, DWORD)
- fn CreateEventW HANDLE (LPSECURITY_ATTRIBUTES, BOOL, BOOL, LPCWSTR)
++fn CreateEventW HANDLE (LPSECURITY_ATTRIBUTES, BOOL, BOOL, LPCWSTR)
  fn CreateFiber LPVOID (SIZE_T, LPFIBER_START_ROUTINE, LPVOID)
  fn CreateFiberEx LPVOID (SIZE_T, SIZE_T, DWORD, LPFIBER_START_ROUTINE, LPVOID)
  fn CreateFile2 HANDLE (LPCWSTR, DWORD, DWORD, DWORD, LPCREATEFILE2_EXTENDED_PARAMETERS)
@@ -27196,7 +27206,7 @@ type WSAPROTOCOL_INFOW
  fn GetOsSafeBootMode BOOL (PDWORD)
  fn GetOutlineTextMetricsA UINT (HDC, UINT, LPOUTLINETEXTMETRICA)
  fn GetOutlineTextMetricsW UINT (HDC, UINT, LPOUTLINETEXTMETRICW)
- fn GetOverlappedResult BOOL (HANDLE, LPOVERLAPPED, LPDWORD, BOOL)
++fn GetOverlappedResult BOOL (HANDLE, LPOVERLAPPED, LPDWORD, BOOL)
  fn GetOverlappedResultEx BOOL (HANDLE, LPOVERLAPPED, LPDWORD, DWORD, BOOL)
  fn GetPaletteEntries UINT (HPALETTE, UINT, UINT, LPPALETTEENTRY)
  fn GetParent HWND (HWND)
@@ -28703,7 +28713,7 @@ type WSAPROTOCOL_INFOW
  fn NotifyUILanguageChange BOOL (DWORD, PCWSTR, PCWSTR, DWORD, PDWORD)
  fn NotifyWinEvent void (DWORD, HWND, LONG, LONG)
  fn NtClose NTSTATUS (HANDLE)
- fn NtCreateFile NTSTATUS (PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES, PIO_STATUS_BLOCK, PLARGE_INTEGER, ULONG, ULONG, ULONG, ULONG, PVOID, ULONG)
++fn NtCreateFile NTSTATUS (PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES, PIO_STATUS_BLOCK, PLARGE_INTEGER, ULONG, ULONG, ULONG, ULONG, PVOID, ULONG)
  fn NtCurrentTeb struct _TEB *()
  fn NtDeviceIoControlFile NTSTATUS (HANDLE, HANDLE, PIO_APC_ROUTINE, PVOID, PIO_STATUS_BLOCK, ULONG, PVOID, ULONG, PVOID, ULONG)
  fn NtFsControlFile NTSTATUS (HANDLE, HANDLE, PIO_APC_ROUTINE, PVOID, PIO_STATUS_BLOCK, ULONG, PVOID, ULONG, PVOID, ULONG)
@@ -29184,7 +29194,7 @@ type WSAPROTOCOL_INFOW
  fn RegisterTouchWindow BOOL (HWND, ULONG)
  fn RegisterTypeLib HRESULT (ITypeLib *, LPCOLESTR, LPCOLESTR)
  fn RegisterTypeLibForUser HRESULT (ITypeLib *, OLECHAR *, OLECHAR *)
- fn RegisterWaitForSingleObject BOOL (PHANDLE, HANDLE, WAITORTIMERCALLBACK, PVOID, ULONG, ULONG)
++fn RegisterWaitForSingleObject BOOL (PHANDLE, HANDLE, WAITORTIMERCALLBACK, PVOID, ULONG, ULONG)
  fn RegisterWindowMessageA UINT (LPCSTR)
  fn RegisterWindowMessageW UINT (LPCWSTR)
  fn ReleaseActCtx void (HANDLE)
@@ -30279,7 +30289,7 @@ type WSAPROTOCOL_INFOW
  fn UnregisterSuspendResumeNotification BOOL (HPOWERNOTIFY)
  fn UnregisterTouchWindow BOOL (HWND)
  fn UnregisterWait BOOL (HANDLE)
- fn UnregisterWaitEx BOOL (HANDLE, HANDLE)
++fn UnregisterWaitEx BOOL (HANDLE, HANDLE)
  fn UnsignedMultiply128 DWORD64 (DWORD64, DWORD64, DWORD64 *)
  fn UnsignedMultiplyExtract128 DWORD64 (DWORD64, DWORD64, BYTE)
  fn UnsubscribeServiceChangeNotifications void (PSC_NOTIFICATION_REGISTRATION)

@@ -50,6 +50,36 @@ eval if defined!(_WIN32) {
         return c::RtlNtStatusToDosError(status)
     }
 
+    /// Opens or makes a file, named by `object_attributes`: an NT path, or a
+    /// path under the directory handle its RootDirectory holds, which the
+    /// Win32 calls cannot take. ntdll. The status is the answer; GetLastError
+    /// is not set.
+    pub inline fn NtCreateFile(file_handle:        unsafe *HANDLE,
+                               desired_access:     ACCESS_MASK,
+                               object_attributes:  unsafe *OBJECT_ATTRIBUTES,
+                               io_status_block:    unsafe *IO_STATUS_BLOCK,
+                               allocation_size:    unsafe *LARGE_INTEGER,
+                               file_attributes:    ULONG,
+                               share_access:       ULONG,
+                               create_disposition: ULONG,
+                               create_options:     ULONG,
+                               ea_buffer:          unsafe *void,
+                               ea_length:          ULONG) unsafe -> NTSTATUS {
+        return c::NtCreateFile(
+            file_handle,
+            desired_access,
+            object_attributes,
+            io_status_block,
+            allocation_size,
+            file_attributes,
+            share_access,
+            create_disposition,
+            create_options,
+            ea_buffer,
+            ea_length,
+        )
+    }
+
     // --- handles -----------------------------------------------------------
 
     pub inline fn CloseHandle(object: HANDLE) -> BOOL {
@@ -321,6 +351,15 @@ eval if defined!(_WIN32) {
         )
     }
 
+    /// The result of overlapped I/O on `file`: the bytes moved into
+    /// `transferred`, waiting for it to finish when `wait` is nonzero.
+    pub inline fn GetOverlappedResult(file:        HANDLE,
+                                      overlapped:  unsafe *OVERLAPPED,
+                                      transferred: unsafe *DWORD,
+                                      wait:        BOOL) unsafe -> BOOL {
+        return c::GetOverlappedResult(file, overlapped, transferred, wait)
+    }
+
     pub inline fn UnlockFileEx(file:                           HANDLE,
                                reserved:                       DWORD,
                                number_of_bytes_to_unlock_low:  DWORD,
@@ -426,8 +465,37 @@ eval if defined!(_WIN32) {
         return c::CancelIoEx(file, overlapped)
     }
 
+    /// Waits once, on a thread-pool thread, for `object` to be signalled, then
+    /// posts `context`'s packet to its port through a CALLBACK trampoline in
+    /// the shim. The caller owns `context`: it must stay valid until
+    /// UnregisterWaitEx has returned for the handle written to `wait`.
+    pub inline fn RegisterWaitForSingleObject(wait:    unsafe *HANDLE,
+                                              object:  HANDLE,
+                                              context: unsafe *WAIT_POST) unsafe -> BOOL {
+        return c::os::register_wait_post(wait, object, context)
+    }
+
+    /// With `completion_event` INVALID_HANDLE_VALUE, returns after any running
+    /// callback has returned.
+    pub inline fn UnregisterWaitEx(wait: HANDLE, completion_event: HANDLE) unsafe -> BOOL {
+        return c::UnregisterWaitEx(wait, completion_event)
+    }
+
     pub inline fn SetFileCompletionNotificationModes(file_handle: HANDLE, flags: UCHAR) -> BOOL {
         return c::SetFileCompletionNotificationModes(file_handle, flags)
+    }
+
+    /// An unnamed event when `name` is null.
+    pub inline fn CreateEventW(event_attributes: unsafe *SECURITY_ATTRIBUTES,
+                               manual_reset:     BOOL,
+                               initial_state:    BOOL,
+                               name:             unsafe *const c_wchar) unsafe -> HANDLE {
+        return c::CreateEventW(
+            event_attributes,
+            manual_reset,
+            initial_state,
+            name,
+        )
     }
 
     pub inline fn CreateWaitableTimerExW(timer_attributes: unsafe *SECURITY_ATTRIBUTES,

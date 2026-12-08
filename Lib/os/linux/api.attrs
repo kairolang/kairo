@@ -16,6 +16,7 @@ close                    @eintr(done)                # the descriptor is gone wh
 fsync                    @eintr(retry)
 fdatasync                @eintr(retry)
 ftruncate                @eintr(retry)
+flock                    @eintr(retry)
 statx                    @since(4.11) @probe(enosys, eperm)
 renameat2                @since(3.15) @probe(enosys)
 copy_file_range          @since(4.5) @probe(enosys)

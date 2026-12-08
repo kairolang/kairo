@@ -818,6 +818,7 @@ eval X_OK: i32
 fn abort() -> !
 fn accept(i32, unsafe *SockAddr, unsafe *SockLen) -> i32
 fn bind(i32, unsafe *const SockAddr, SockLen) -> i32
+fn cfmakeraw(unsafe *Termios) -> void
 fn chdir(unsafe *const c_char) -> i32
 fn clock_getres(ClockId, unsafe *Timespec) -> i32
 fn clock_gettime(ClockId, unsafe *Timespec) -> i32
@@ -853,6 +854,7 @@ fn fstat(i32, unsafe *Stat) -> i32
 fn fstatat(i32, unsafe *const c_char, unsafe *Stat, i32) -> i32
 fn fsync(i32) -> i32
 fn ftruncate(i32, i64) -> i32
+fn futimens(i32, unsafe *const Timespec) -> i32
 fn gai_strerror(i32) -> unsafe *const c_char
 fn getaddrinfo(unsafe *const c_char, unsafe *const c_char, unsafe *const AddrInfo, unsafe *unsafe *AddrInfo) -> i32
 fn getcwd(unsafe *c_char, usize) -> unsafe *c_char
@@ -917,6 +919,7 @@ fn rtld_next() -> unsafe *void
 fn sendmsg(i32, unsafe *const MsgHdr, i32) -> isize
 fn sendto(i32, unsafe *const void, usize, i32, unsafe *const SockAddr, SockLen) -> isize
 fn set_err(i32) -> void
+fn setenv(unsafe *const c_char, unsafe *const c_char, i32) -> i32
 fn setsockopt(i32, i32, i32, unsafe *const void, SockLen) -> i32
 fn shutdown(i32, i32) -> i32
 fn sig_dfl() -> SigHandler
@@ -935,9 +938,12 @@ fn socket(i32, i32, i32) -> i32
 fn socketpair(i32, i32, i32, unsafe *i32) -> i32
 fn symlinkat(unsafe *const c_char, i32, unsafe *const c_char) -> i32
 fn sysconf(i32) -> i64
+fn tcgetattr(i32, unsafe *Termios) -> i32
+fn tcsetattr(i32, i32, unsafe *const Termios) -> i32
 fn umask(ModeT) -> ModeT
 fn uname(unsafe *Utsname) -> i32
 fn unlinkat(i32, unsafe *const c_char, i32) -> i32
+fn unsetenv(unsafe *const c_char) -> i32
 fn utimensat(i32, unsafe *const c_char, unsafe *const Timespec, i32) -> i32
 fn waitpid(PidT, unsafe *i32, i32) -> PidT
 fn wexitstatus(i32) -> i32
@@ -1008,7 +1014,7 @@ type Winsize
  fn calloc void *(size_t, size_t) | void *(size_t, size_t) throw()
  fn cfgetispeed speed_t (const struct termios *) | speed_t (const struct termios *) throw()
  fn cfgetospeed speed_t (const struct termios *) | speed_t (const struct termios *) throw()
- fn cfmakeraw void (struct termios *) | void (struct termios *) throw()
++fn cfmakeraw void (struct termios *) | void (struct termios *) throw()
  fn cfsetispeed int (struct termios *, speed_t) | int (struct termios *, speed_t) throw()
  fn cfsetospeed int (struct termios *, speed_t) | int (struct termios *, speed_t) throw()
  fn cfsetspeed int (struct termios *, speed_t) | int (struct termios *, speed_t) throw()
@@ -1097,7 +1103,7 @@ type Winsize
  fn ftruncate int (int, off_t) | int (int, off_t) throw()
  fn ftrylockfile int (FILE *) | int (FILE *) throw()
  fn funlockfile void (FILE *) | void (FILE *) throw()
- fn futimens int (int, const struct timespec *) | int (int, const struct timespec *) throw()
++fn futimens int (int, const struct timespec *) | int (int, const struct timespec *) throw()
  fn futimes int (int, const struct timeval *) | int (int, const struct timeval *) throw()
  fn fwrite size_t (const void *, size_t, size_t, FILE *)
 +fn gai_strerror const char *(int) | const char *(int) throw()
@@ -1373,7 +1379,7 @@ type Winsize
  fn setbuffer void (FILE *, char *, int) | void (FILE *, char *, size_t) | void (FILE *, char *, size_t) throw()
  fn setdomainname int (const char *, int) | int (const char *, size_t) | int (const char *, size_t) throw()
  fn setegid int (gid_t) | int (gid_t) throw()
- fn setenv int (const char *, const char *, int) | int (const char *, const char *, int) throw()
++fn setenv int (const char *, const char *, int) | int (const char *, const char *, int) throw()
  fn seteuid int (uid_t) | int (uid_t) throw()
  fn setgid int (gid_t) | int (gid_t) throw()
  fn sethostent void (int)
@@ -1447,11 +1453,11 @@ type Winsize
  fn tcdrain int (int)
  fn tcflow int (int, int) | int (int, int) throw()
  fn tcflush int (int, int) | int (int, int) throw()
- fn tcgetattr int (int, struct termios *) | int (int, struct termios *) throw()
++fn tcgetattr int (int, struct termios *) | int (int, struct termios *) throw()
  fn tcgetpgrp pid_t (int) | pid_t (int) throw()
  fn tcgetsid pid_t (int) | pid_t (int) throw()
  fn tcsendbreak int (int, int) | int (int, int) throw()
- fn tcsetattr int (int, int, const struct termios *) | int (int, int, const struct termios *) throw()
++fn tcsetattr int (int, int, const struct termios *) | int (int, int, const struct termios *) throw()
  fn tcsetpgrp int (int, pid_t) | int (int, pid_t) throw()
  fn telldir long (DIR *) | long (DIR *) throw()
  fn tempnam char *(const char *, const char *) | char *(const char *, const char *) throw()
@@ -1471,7 +1477,7 @@ type Winsize
  fn unlink int (const char *) | int (const char *) throw()
 +fn unlinkat int (int, const char *, int) | int (int, const char *, int) throw()
  fn unlockpt int (int) | int (int) throw()
- fn unsetenv int (const char *) | int (const char *) throw()
++fn unsetenv int (const char *) | int (const char *) throw()
  fn usleep int (unsigned int) | int (useconds_t)
 +fn utimensat int (int, const char *, const struct timespec *, int) | int (int, const char *, const struct timespec *, int) throw()
  fn utimes int (const char *, const struct timeval *) | int (const char *, const struct timeval *) throw()

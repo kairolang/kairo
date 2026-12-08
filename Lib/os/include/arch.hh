@@ -113,7 +113,35 @@ inline u64 counter() {
  * call, or all ones when the memory cannot grow. */
 inline u32 memory_grow(u32 pages) { return __builtin_wasm_memory_grow(0, pages); }
 
+#if defined(__wasm_atomics__)
+/* memory.atomic.wait32: sleeps while *addr == expected, at most `timeout_ns`
+ * (negative: forever). 0 woken, 1 the value differed, 2 timed out. Traps on
+ * the browser's main thread and on memory that is not shared. */
+inline int wait32(u32 *addr, u32 expected, long long timeout_ns) {
+    return __builtin_wasm_memory_atomic_wait32(reinterpret_cast<int *>(addr), static_cast<int>(expected), timeout_ns);
+}
+
+/* memory.atomic.notify: wakes at most `count` waiters; how many woke. */
+inline u32 notify(u32 *addr, u32 count) {
+    return __builtin_wasm_memory_atomic_notify(reinterpret_cast<int *>(addr), count);
+}
 #endif
+
+#endif
+
+/* A hint inside a spin loop: the core may slow down or let its sibling run.
+ * Nothing on an architecture without such a hint. */
+inline void pause() {
+#if defined(__x86_64__) || defined(__i386__)
+    __builtin_ia32_pause();
+#elif defined(__aarch64__)
+    /* isb, not yield: yield is a no-op on most cores, isb waits measurably */
+    __asm__ volatile("isb sy" ::: "memory");
+#elif defined(__riscv)
+    /* the Zihintpause encoding, a plain fence hint on a core without it */
+    __asm__ volatile(".insn i 0x0F, 0, x0, x0, 0x010");
+#endif
+}
 
 } // namespace arch
 } // namespace os

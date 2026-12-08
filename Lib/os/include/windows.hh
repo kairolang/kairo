@@ -155,6 +155,24 @@ inline HANDLE create_thread(LPSECURITY_ATTRIBUTES attributes, SIZE_T stack_size,
     return CreateThread(attributes, stack_size, thread_trampoline, ctx, flags, thread_id);
 }
 
+/* What RegisterWaitForSingleObject's trampoline does when the object is
+ * signalled: one packet to `port`, with no OVERLAPPED. The caller owns this
+ * and keeps it valid until UnregisterWaitEx has returned. */
+struct wait_post {
+    HANDLE port;
+    ULONG_PTR key;
+    DWORD bytes;
+};
+
+inline VOID CALLBACK wait_post_trampoline(PVOID ctx, BOOLEAN) {
+    wait_post *w = static_cast<wait_post *>(ctx);
+    PostQueuedCompletionStatus(w->port, w->bytes, w->key, nullptr);
+}
+
+inline BOOL register_wait_post(PHANDLE wait, HANDLE object, wait_post *ctx) {
+    return RegisterWaitForSingleObject(wait, object, wait_post_trampoline, ctx, INFINITE, WT_EXECUTEONLYONCE);
+}
+
 /* A slot the OS-facing trampoline reads on every call. The OS may call the
  * trampoline on any thread while another thread swaps the handler, hence
  * acquire/release. A trampoline that finds the slot empty (a call racing the

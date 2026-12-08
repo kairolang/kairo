@@ -15,6 +15,7 @@
 import module::error::*
 
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+    import os::posix::errno as posix_errno
     import os::posix::libc as posix_libc
     import os::posix::types as posix_types
 }
@@ -113,9 +114,11 @@ pub fn stderr() -> RawHandle
 pub inline fn read(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize
 
 /// Writes up to `bytes.size()` bytes and returns how many were taken, which
-/// may be fewer. An interrupted write is repeated.
-//@ posix:   write(h, bytes)
-//@ windows: WriteFile(h, bytes, out, null)
+/// may be fewer. An interrupted write is repeated. A standard handle that is
+/// closed, or null as in a Windows program with no console, takes the bytes
+/// and drops them: printing never stops a program.
+//@ posix:   write(h, bytes); on EBADF => discarded(h, bytes)
+//@ windows: WriteFile(h, bytes, out, null); on ERROR_INVALID_HANDLE => discarded(h, bytes)
 //@ wasi:    hand
 //@ else:    console_write(h, bytes)
 pub inline fn write(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize
@@ -176,6 +179,27 @@ prot fn close_raw(h: RawHandle) panic(FsError!)
 pub fn set_inheritable(h: RawHandle, on: bool) panic(SpawnError!)
 
 // --- by hand ----------------------------------------------------------------
+
+// What a write to a handle that is not open answers: every byte taken for a
+// standard handle (fds 0 to 2; on Windows the null and invalid values
+// GetStdHandle gives a program with no console), else the misuse trap.
+priv fn discarded(h: RawHandle, bytes: [const u8;]) -> usize {
+    eval if defined!(_WIN32) {
+        if h.value == 0 || h.value == -1 {
+            return bytes.size()
+        }
+
+        cold::trap_misuse(winerror::ERROR_INVALID_HANDLE as i32)
+    } else if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+        if h.value >= 0 && h.value <= 2 {
+            return bytes.size()
+        }
+
+        cold::trap_misuse(posix_errno::EBADF)
+    }
+
+    return 0
+}
 
 // buffers one vectored call takes; the rest wait for the caller's next call
 priv eval V_MAX: usize = 16

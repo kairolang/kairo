@@ -1291,6 +1291,103 @@ constexpr unsigned long at_hwcap = AT_HWCAP;
 static_assert(sizeof(unsigned long) == sizeof(size_t), "auxv word is size_t");
 inline size_t auxval(size_t kind) { return getauxval(kind); }
 
+/* ---------------------------------------------------------------------------
+ * io_uring, include/uapi/linux/io_uring.h
+ *
+ * The oldest libc roots have no <linux/io_uring.h>, so the layouts are
+ * written here. An sqe's unions are flattened to the member a read, write,
+ * poll, cancel or timeout request uses: `off`, `addr`, `op_flags`.
+ * ------------------------------------------------------------------------ */
+
+struct io_uring_sqe {
+    unsigned char opcode;
+    unsigned char flags;
+    unsigned short ioprio;
+    int fd;
+    unsigned long long off;
+    unsigned long long addr;
+    unsigned len;
+    unsigned op_flags;
+    unsigned long long user_data;
+    unsigned short buf_index;
+    unsigned short personality;
+    int splice_fd_in;
+    unsigned long long addr3;
+    unsigned long long pad2;
+};
+static_assert(sizeof(io_uring_sqe) == 64, "io_uring_sqe size");
+static_assert(offsetof(io_uring_sqe, user_data) == 32, "io_uring_sqe.user_data");
+
+struct io_uring_cqe {
+    unsigned long long user_data;
+    int res;
+    unsigned flags;
+};
+static_assert(sizeof(io_uring_cqe) == 16, "io_uring_cqe size");
+
+struct io_sqring_offsets {
+    unsigned head;
+    unsigned tail;
+    unsigned ring_mask;
+    unsigned ring_entries;
+    unsigned flags;
+    unsigned dropped;
+    unsigned array;
+    unsigned resv1;
+    unsigned long long user_addr;
+};
+
+struct io_cqring_offsets {
+    unsigned head;
+    unsigned tail;
+    unsigned ring_mask;
+    unsigned ring_entries;
+    unsigned overflow;
+    unsigned cqes;
+    unsigned flags;
+    unsigned resv1;
+    unsigned long long user_addr;
+};
+
+struct io_uring_params {
+    unsigned sq_entries;
+    unsigned cq_entries;
+    unsigned flags;
+    unsigned sq_thread_cpu;
+    unsigned sq_thread_idle;
+    unsigned features;
+    unsigned wq_fd;
+    unsigned resv[3];
+    io_sqring_offsets sq_off;
+    io_cqring_offsets cq_off;
+};
+static_assert(sizeof(io_uring_params) == 120, "io_uring_params size");
+static_assert(offsetof(io_uring_params, cq_off) == 80, "io_uring_params.cq_off");
+
+/* io_uring_enter's argument under IORING_ENTER_EXT_ARG; `ts` is the address
+ * of a kernel_timespec, or 0. */
+struct io_uring_getevents_arg {
+    unsigned long long sigmask;
+    unsigned sigmask_sz;
+    unsigned min_wait_usec;
+    unsigned long long ts;
+};
+static_assert(sizeof(io_uring_getevents_arg) == 24, "io_uring_getevents_arg size");
+
+constexpr unsigned char ioring_op_poll_add = 6;
+constexpr unsigned char ioring_op_async_cancel = 14;
+constexpr unsigned char ioring_op_read = 22;
+constexpr unsigned char ioring_op_write = 23;
+constexpr unsigned ioring_enter_getevents = 1u << 0;
+constexpr unsigned ioring_enter_ext_arg = 1u << 3;
+constexpr unsigned ioring_feat_single_mmap = 1u << 0;
+constexpr unsigned ioring_feat_nodrop = 1u << 1;
+constexpr unsigned ioring_feat_rw_cur_pos = 1u << 3;
+constexpr unsigned ioring_feat_fast_poll = 1u << 5;
+constexpr unsigned ioring_feat_ext_arg = 1u << 8;
+constexpr long long ioring_off_sq_ring = 0;
+constexpr long long ioring_off_sqes = 0x10000000;
+
 /* Named through os for the reason posix.hh does (musl's bits/alltypes.h). */
 using pthread_key_t = ::pthread_key_t;
 

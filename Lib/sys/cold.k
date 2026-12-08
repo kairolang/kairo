@@ -251,6 +251,12 @@ pub fn fail_spawn(code: i32) panic(SpawnError!) {
     panic IoError { kind: demoted(t), code: code }
 }
 
+/// Raises `code` as the net set: every condition that has a type.
+@cold_path @no_inline
+pub fn fail_net(code: i32) panic(NetError!) {
+    raise_io(io_error(code))
+}
+
 // The steps after a failed call, in order: an interrupted call returns to be
 // repeated (or to count as done), a misused handle stops the program, and
 // anything else is raised.

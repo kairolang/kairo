@@ -8,9 +8,11 @@
 ///   the handle that means the current directory, and the plain forms are
 ///   those calls on it.
 ///
-///   On Windows a directory handle is turned back into its path for each
-///   call, since Win32 opens by path alone: the calls work, without the
-///   protection against a swap.
+///   On Windows `open_at` opens through NtCreateFile, which takes the
+///   directory handle itself; NT resolves no "." or ".." there, so a path
+///   under a handle holding either is refused. The other `_at` calls turn
+///   the handle back into its path, since Win32 opens by path alone: they
+///   work, without the protection against a swap.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -24,6 +26,7 @@ import builtin::ctypes::c_char
 import builtin::ctypes::c_wchar
 import module::cold
 import module::error::*
+import module::handle
 import module::handle::Handle
 import module::handle::RawHandle
 import module::os_str::*
@@ -51,6 +54,7 @@ eval if defined!(_WIN32) {
     import os::windows::winerror_error as winerror
     import os::windows::winioctl as winioctl
     import os::windows::winnt_misc as winnt
+    import os::windows::winternl as winternl
 }
 
 /// What kind of object a path names.
@@ -74,8 +78,8 @@ pub struct Metadata {
     //@+   accessed = ts_ns(st_atim), created = null, mode = low_mode(st_mode)
     //@ from darwin stat: file_type = file_type_from(st_mode), size = to_u64(st_size), modified = ts_ns(st_mtimespec),
     //@+   accessed = ts_ns(st_atimespec), created = ts_ns(st_birthtimespec), mode = low_mode(st_mode)
-    //@ from freebsd stat: file_type = file_type_from(st_mode), size = to_u64(st_size), modified = ts_ns(st_mtim),
-    //@+   accessed = ts_ns(st_atim), created = ts_ns(st_birthtim), mode = low_mode(st_mode)
+    //@ from freebsd, netbsd stat: file_type = file_type_from(st_mode), size = to_u64(st_size), modified = ts_ns(st_mtim),
+    //@+   accessed = ts_ns(st_atim), created = birth_ns(st_birthtim), mode = low_mode(st_mode)
 }
 
 /// How a file is opened.
@@ -100,6 +104,8 @@ pub struct OpenOptions {
     //@+   append => FILE_GENERIC_WRITE & ~FILE_WRITE_DATA
     //@ flags windows disposition: create_new => CREATE_NEW, create & truncate => CREATE_ALWAYS, create => OPEN_ALWAYS,
     //@+   truncate => TRUNCATE_EXISTING, _ => OPEN_EXISTING
+    //@ flags windows nt_disposition: create_new => FILE_CREATE, create & truncate => FILE_OVERWRITE_IF, create => FILE_OPEN_IF,
+    //@+   truncate => FILE_OVERWRITE, _ => FILE_OPEN
 }
 
 /// Where `seek` counts from.
@@ -264,6 +270,45 @@ pub fn set_current_dir(path: OsStr) panic(FsError!)
 //@ windows: hand
 pub fn set_mode(path: OsStr, mode: u16) panic(FsError!)
 
+/// Sets the access and modification times of the open file `h`, in
+/// nanoseconds since 1970-01-01 UTC. A null time is left as it is.
+//@ posix, windows: hand
+pub fn set_times(h: RawHandle, accessed: i64?, modified: i64?) panic(FsError!)
+
+/// Whether a file lock lets other handles hold a shared lock beside it.
+pub enum LockKind derives u8 { Shared, Exclusive }
+
+/// Locks the whole file `h`, waiting while another handle holds a lock
+/// that conflicts. The lock belongs to the open file: a second handle in
+/// the same process conflicts too. It ends with `unlock` or when the last
+/// handle to the open file is closed. On POSIX targets it binds only
+/// programs that lock too; on Windows it also stops reads and writes.
+//@ posix:   flock(h, lock_op(kind, false))
+//@ windows: hand
+pub fn lock(h: RawHandle, kind: LockKind) panic(FsError!)
+
+/// Locks the whole file `h` as `lock` does, without waiting: false when
+/// another handle holds a lock that conflicts.
+//@ posix:   flock(h, lock_op(kind, true)) => true; on EWOULDBLOCK => false
+//@ windows: LockFileEx(h, lock_flags(kind, true), 0, 0xFFFFFFFF, 0xFFFFFFFF, out ov) => true; on ERROR_LOCK_VIOLATION => false
+pub fn try_lock(h: RawHandle, kind: LockKind) panic(FsError!) -> bool
+
+/// Gives up the lock `h` holds on its file.
+//@ posix:   flock(h, LOCK_UN)
+//@ windows: UnlockFileEx(h, 0, 0xFFFFFFFF, 0xFFFFFFFF, out ov)
+pub fn unlock(h: RawHandle) panic(FsError!)
+
+/// Copies up to `len` bytes from the position of `from` to the position of
+/// `to`, moves both, and returns how many; 0 at the end of `from`. Linux
+/// and FreeBSD copy inside the kernel, and share the blocks where the file
+/// system can; elsewhere, and between file systems the kernel will not
+/// copy across, the bytes pass through a buffer.
+//@ linux:   copy_file_range(from, null, to, null, len, 0) | => copy_by_rw(from, to, len)
+//@+         ; on EXDEV | EINVAL | EOPNOTSUPP => copy_by_rw(from, to, len)
+//@ freebsd: copy_file_range(from, null, to, null, len, 0); on EXDEV | EINVAL | EOPNOTSUPP => copy_by_rw(from, to, len)
+//@ posix, windows: => copy_by_rw(from, to, len)
+pub fn copy_range(from: RawHandle, to: RawHandle, len: usize) panic(FsError!) -> usize
+
 /// One entry of a directory.
 pub struct DirEntry {
     /// The entry's name, with no directory in front. Valid until the
@@ -336,6 +381,29 @@ priv inline fn low_mode(m: u32) -> u16 {
     return (m & 0o7777) as u16
 }
 
+// what one copy_range call moves through memory, on the stack
+priv eval COPY_CHUNK: usize = 16384
+
+// copy_range where the kernel does not copy: one read, then writes until
+// all of it is out, since what was read is gone from `from`
+priv fn copy_by_rw(from: RawHandle, to: RawHandle, len: usize) panic(FsError!) -> usize {
+    var bytes: [u8; 16384]
+    var want               = len
+    if want > COPY_CHUNK {
+        want = COPY_CHUNK
+    }
+
+    var   part: [u8;]       = bytes[0..want]
+    const n                 = handle::read(from, &part)
+    var   view: [const u8;] = bytes[0..n]
+    var   done: usize       = 0
+    while done < n {
+        done += handle::write(to, view[done..n])
+    }
+
+    return n
+}
+
 // "." or ".."
 priv fn is_dots(name: [const u8;]) -> bool {
     return (name.size() == 1 && name[0] == 0x2E)
@@ -353,6 +421,60 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
     priv inline fn ts_ns(t: posix_types::Timespec) -> i64 {
         return wide_ns(t.tv_sec, t.tv_nsec)
+    }
+
+    // FreeBSD gives a birth time of -1 seconds, NetBSD of 0, where the file
+    // system keeps none
+    priv inline fn birth_ns(t: posix_types::Timespec) -> i64? {
+        if t.tv_sec <= 0 && t.tv_nsec == 0 {
+            return null
+        }
+
+        return ts_ns(t)
+    }
+
+    priv inline fn lock_op(kind: LockKind, now: bool) -> i32 {
+        var how = posix_misc::LOCK_SH
+        if kind == LockKind::Exclusive {
+            how = posix_misc::LOCK_EX
+        }
+
+        if now {
+            how = how | posix_misc::LOCK_NB
+        }
+
+        return how
+    }
+
+    // a time for futimens: UTIME_OMIT leaves it as it is
+    priv fn timespec_of(ns: i64?) -> posix_types::Timespec {
+        var t: posix_types::Timespec
+        if ns == null {
+            t.tv_sec  = 0
+            t.tv_nsec = posix_misc::UTIME_OMIT
+            return t
+        }
+
+        // floored, so a time before 1970 keeps its nanoseconds positive
+        var sec  = ns / 1000000000
+        var nsec = ns % 1000000000
+        if nsec < 0 {
+            sec -= 1
+            nsec += 1000000000
+        }
+
+        t.tv_sec  = sec
+        t.tv_nsec = nsec
+        return t
+    }
+
+    priv fn set_times_posix(h: RawHandle, accessed: i64?, modified: i64?) panic(FsError!) {
+        var t: [posix_types::Timespec; 2]
+        t[0] = timespec_of(accessed)
+        t[1] = timespec_of(modified)
+        if unsafe posix_libc::futimens(h.value as i32, unsafe &t[0]) == -1 {
+            cold::fs_errno_trap()
+        }
     }
 
     // the fields are narrower than 64 bits on some targets: passing them here widens them
@@ -635,11 +757,13 @@ eval if defined!(_WIN32) {
     // MSVC, unsigned for MinGW.
     eval if defined!(_MSC_VER) {
         priv eval ATTRIBUTE_TAG_INFO: i32 = 9
+        priv eval BASIC_INFO:         i32 = 0
         priv eval END_OF_FILE_INFO:   i32 = 6
         priv eval FIND_INFO_BASIC:    i32 = 1
         priv eval FIND_NAME_MATCH:    i32 = 0
     } else {
         priv eval ATTRIBUTE_TAG_INFO: u32 = 9
+        priv eval BASIC_INFO:         u32 = 0
         priv eval END_OF_FILE_INFO:   u32 = 6
         priv eval FIND_INFO_BASIC:    u32 = 1
         priv eval FIND_NAME_MATCH:    u32 = 0
@@ -684,9 +808,7 @@ eval if defined!(_WIN32) {
     // is the current directory or `path` is absolute, else the two joined.
     priv fn under(dir: RawHandle, path: OsStr) panic(FsError!) -> OsString {
         const b = path.bytes()
-        const absolute = (b.size() >= 1 && (b[0] == 0x5C || b[0] == 0x2F))
-            || (b.size() >= 2 && b[1] == 0x3A)
-        if dir.value == -100 || absolute {
+        if dir.value == -100 || is_absolute(b) {
             return OsString::from_bytes(b)
         }
 
@@ -759,8 +881,11 @@ eval if defined!(_WIN32) {
             cold::fail_fs(winerror::ERROR_INVALID_PARAMETER as i32)
         }
 
-        const full = under(dir, path)
-        var   w    = WPath(full.as_os_str())
+        if dir.value != -100 && !is_absolute(path.bytes()) {
+            return nt_open(dir, path, opts)
+        }
+
+        var w = WPath(path)
         if w.invalid() {
             cold::fail_fs(cold::invalid_input())
         }
@@ -782,6 +907,94 @@ eval if defined!(_WIN32) {
 
         if h == win::invalid_handle_value() {
             cold::fs_invalid_trap()
+        }
+
+        return unsafe Handle::adopt(
+            RawHandle { value: unsafe (h as usize) as isize },
+        )
+    }
+
+    // A drive path, a rooted path or a share: Win32 ignores the directory.
+    priv fn is_absolute(b: [const u8;]) -> bool {
+        return (b.size() >= 1 && (b[0] == 0x5C || b[0] == 0x2F)) || (b.size() >= 2 && b[1] == 0x3A)
+    }
+
+    // Opens `path` under the directory `dir` with NtCreateFile, the call that
+    // takes the handle (Rust std opens with it the same way in
+    // remove_dir_all). The name is relative and NT's: "\\" between parts,
+    // no "." or "..", at most 32767 units.
+    priv fn nt_open(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
+        var w = WPath(path, true)
+        if w.invalid() {
+            cold::fail_fs(cold::invalid_input())
+        }
+
+        const n = w.size()
+        const units = unsafe Slice<const u16>(
+            unsafe (w.c_ptr() as unsafe *const u16),
+            n,
+        )
+
+        var name: [u16]
+        var part: usize = 0
+        for var i: usize = 0; i <= n; ++i {
+            if i == n || units[i] == 0x5C || units[i] == 0x2F {
+                // the part from `part` to `i`: "." and ".." are NT's ordinary names, not steps
+                const len = i - part
+                if (len == 1 && units[part] == 0x2E)
+                    || (len == 2 && units[part] == 0x2E && units[part + 1] == 0x2E) {
+                    cold::fail_fs(winerror::ERROR_INVALID_NAME as i32)
+                }
+
+                part = i + 1
+            } else {
+                // one separator before each part but the first; empty parts vanish
+                if i == part && name.size() != 0 {
+                    name.push(0x5C)
+                }
+
+                name.push(units[i])
+            }
+        }
+
+        if name.size() == 0 || name.size() > 32767 {
+            cold::fail_fs(winerror::ERROR_INVALID_NAME as i32)
+        }
+
+        var us: win_types::UNICODE_STRING
+        us.Length        = (name.size() * 2) as u16
+        us.MaximumLength = us.Length
+        us.Buffer        = unsafe (&name[0] as unsafe *u16 as unsafe *c_wchar)
+
+        var oa: win_types::OBJECT_ATTRIBUTES
+        oa.Length        = sizeof win_types::OBJECT_ATTRIBUTES as u32
+        oa.RootDirectory = unsafe (dir.value as usize as win_types::HANDLE)
+        oa.ObjectName    = unsafe &us
+        oa.Attributes    = winternl::OBJ_CASE_INSENSITIVE as u32
+
+        var options = winternl::FILE_OPEN_FOR_BACKUP_INTENT as u32
+        if !opts.overlapped {
+            options = options | winternl::FILE_SYNCHRONOUS_IO_NONALERT as u32
+        }
+
+        var io: win_types::IO_STATUS_BLOCK
+        var h:  win_types::HANDLE          = &null
+        const status = unsafe win::NtCreateFile(
+            unsafe &h,
+            opts.to_access() | winnt::SYNCHRONIZE | winnt::FILE_READ_ATTRIBUTES,
+            unsafe &oa,
+            unsafe &io,
+            &null,
+            winnt::FILE_ATTRIBUTE_NORMAL,
+            SHARE_ALL,
+            opts.to_nt_disposition() as u32,
+            options,
+            &null,
+            0,
+        )
+
+        if status < 0 {
+            cold::fail_fs(cold::nt_code(status))
         }
 
         return unsafe Handle::adopt(
@@ -846,6 +1059,73 @@ eval if defined!(_WIN32) {
         }
 
         return to_u64(got.QuadPart)
+    }
+
+    priv inline fn lock_flags(kind: LockKind, now: bool) -> u32 {
+        var flags: u32 = 0
+        if kind == LockKind::Exclusive {
+            flags = minwinbase::LOCKFILE_EXCLUSIVE_LOCK
+        }
+
+        if now {
+            flags = flags | minwinbase::LOCKFILE_FAIL_IMMEDIATELY
+        }
+
+        return flags
+    }
+
+    priv fn lock_windows(h: RawHandle, kind: LockKind) panic(FsError!) {
+        const unsafe *hh                       = unsafe (h.value as usize as win_types::HANDLE)
+        var          ov: win_types::OVERLAPPED
+        if unsafe win::LockFileEx(
+            hh,
+            lock_flags(kind, false),
+            0,
+            0xFFFFFFFF,
+            0xFFFFFFFF,
+            unsafe &ov,
+        ) != 0 {
+            return
+        }
+
+        // a handle opened for overlapped I/O starts the wait and returns
+        if cold::win_code() != winerror::ERROR_IO_PENDING as i32 {
+            cold::fs_bool_trap()
+        }
+
+        var moved: u32 = 0
+        if unsafe win::GetOverlappedResult(hh, unsafe &ov, unsafe &moved, 1) == 0 {
+            cold::fs_bool_trap()
+        }
+    }
+
+    // A FILETIME counts 100 ns steps from 1601-01-01; 0 means "leave it".
+    priv fn filetime_of(ns: i64?) -> i64 {
+        if ns == null {
+            return 0
+        }
+
+        var steps = ns / 100
+        if ns % 100 < 0 {
+            steps -= 1
+        }
+
+        return steps + 116444736000000000
+    }
+
+    priv fn set_times_windows(h: RawHandle, accessed: i64?, modified: i64?) panic(FsError!) {
+        const unsafe *hh = unsafe (h.value as usize as win_types::HANDLE)
+        var info: win_types::FILE_BASIC_INFO
+        info.LastAccessTime.QuadPart = filetime_of(accessed)
+        info.LastWriteTime.QuadPart  = filetime_of(modified)
+        if unsafe win::SetFileInformationByHandle(
+            hh,
+            unsafe (BASIC_INFO as win_types::FILE_INFO_BY_HANDLE_CLASS),
+            unsafe (&info as unsafe *void),
+            sizeof win_types::FILE_BASIC_INFO as u32,
+        ) == 0 {
+            cold::fs_bool_trap()
+        }
     }
 
     priv fn set_len_windows(h: RawHandle, size: u64) panic(FsError!) {

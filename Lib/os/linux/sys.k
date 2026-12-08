@@ -770,6 +770,32 @@ eval if defined!(__linux__) {
         )
     }
 
+    /// Linux 5.1. Returns the ring's fd.
+    pub inline fn io_uring_setup(entries: u32, params: unsafe *IoUringParams) unsafe -> isize {
+        return r(c::os::sys2(n(NR_IO_URING_SETUP), entries as i32, p(params)))
+    }
+
+    /// Linux 5.1. `arg` is a signal mask, or an `IoUringGeteventsArg` under
+    /// IORING_ENTER_EXT_ARG (5.11); `argsz` is its size.
+    pub inline fn io_uring_enter(fd:           i32,
+                                 to_submit:    u32,
+                                 min_complete: u32,
+                                 flags:        u32,
+                                 arg:          unsafe *const void,
+                                 argsz:        usize) unsafe -> isize {
+        return r(
+            c::os::sys6(
+                n(NR_IO_URING_ENTER),
+                fd,
+                to_submit as i32,
+                min_complete as i32,
+                flags as i32,
+                p(arg),
+                u(argsz),
+            ),
+        )
+    }
+
     /// Linux 5.3.
     pub inline fn pidfd_open(pid: i32, flags: u32) unsafe -> isize {
         return r(c::os::sys2(n(NR_PIDFD_OPEN), pid, flags as i32))

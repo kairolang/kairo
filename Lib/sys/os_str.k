@@ -21,6 +21,10 @@
 import builtin::ctypes::c_char
 import builtin::ctypes::c_wchar
 
+eval if defined!(_WIN32) && !defined!(__UEFI__) {
+    import os::windows::sys as win
+}
+
 // what a pointer to an empty string points at
 const EMPTY: [u8; 2] = [0, 0]
 
@@ -297,9 +301,23 @@ prot class CPath {
     }
 }
 
+// Units of a path Win32 opens without the long-path prefix: MAX_PATH less
+// the 12 that CreateDirectoryW keeps for an 8.3 name.
+priv eval LONG_PATH: usize = 248
+
+priv inline fn is_sep(u: u16) -> bool {
+    return u == 0x5C || u == 0x2F
+}
+
 /// A path as a Win32 call takes it: WTF-8 converted to UTF-16 and a zero
 /// unit, on the stack up to WIDE_STACK units, else on the heap. A zero byte
 /// inside the text, or bytes that are not WTF-8, make it `invalid()`.
+///
+/// A path too long for the Win32 limit (MAX_PATH, 248 units for a
+/// directory) is made absolute with GetFullPathNameW, which resolves ".",
+/// ".." and "/", and then given the `\\?\` prefix that lifts the limit:
+/// `\\?\C:\...` for a drive, `\\?\UNC\server\share\...` for a share. A
+/// path that already starts with `\\?\` or `\??\` is passed as written.
 prot class WPath {
     priv var _stack:   [u16; 260]
     priv var _heap:    [u16]
@@ -308,6 +326,19 @@ prot class WPath {
     priv var _bad:     bool       = false
 
     pub fn WPath(self, s: OsStr) {
+        self.convert(s)
+        self.lengthen()
+    }
+
+    /// Text for a console, not a path: converted, never made absolute.
+    pub fn WPath(self, s: OsStr, text: bool) {
+        self.convert(s)
+        if !text {
+            self.lengthen()
+        }
+    }
+
+    priv fn convert(self, s: OsStr) {
         const b = s.bytes()
         const n = b.size()
         // a UTF-16 form never has more units than the WTF-8 form has bytes
@@ -376,6 +407,122 @@ prot class WPath {
     }
 
     @copy fn WPath(self, const other: Self) = delete
+
+    priv fn unit(const self, i: usize) -> u16 {
+        if self._on_heap {
+            return self._heap[i]
+        }
+
+        return self._stack[i]
+    }
+
+    // The long-path rule of Rust std's get_long_path
+    // (library/std/src/sys/path/windows.rs).
+    priv fn lengthen(self) {
+        eval if defined!(_WIN32) && !defined!(__UEFI__) {
+            const n = self._len - 1
+            if self._bad || n == 0 {
+                return
+            }
+
+            const a = self.unit(0)
+            // \\?\ and \??\ are verbatim already
+            if n >= 4
+                && a == 0x5C
+                && self.unit(3) == 0x5C
+                && ((self.unit(1) == 0x5C && self.unit(2) == 0x3F)
+                    || (self.unit(1) == 0x3F && self.unit(2) == 0x3F)) {
+                return
+            }
+
+            // short, and absolute already: a drive path, or one starting with two separators
+            if n < LONG_PATH {
+                if n >= 2
+                    && self.unit(1) == 0x3A
+                    && !is_sep(a)
+                    && (n == 2 || is_sep(self.unit(2))) {
+                    return
+                }
+
+                if n >= 2 && is_sep(a) && is_sep(self.unit(1)) {
+                    return
+                }
+            }
+
+            // the absolute form goes after 8 free units, room for the longest prefix
+            var cap: u32 = 300
+            loop {
+                var full = [u16]::with_len((cap as usize) + 8)
+                const got = unsafe win::GetFullPathNameW(
+                    unsafe self.c_ptr(),
+                    cap,
+                    unsafe (&full[8] as unsafe *u16 as unsafe *c_wchar),
+                    &null,
+                )
+
+                if got == 0 {
+                    // a path Windows cannot make absolute: the call it is for reports why
+                    return
+                }
+
+                if got >= cap {
+                    cap = got
+                    continue
+                }
+
+                // where the result starts in `full`, and whether \\?\ goes there
+                var   start: usize = 8
+                var   mark         = false
+                const m            = got as usize
+                if m + 1 >= LONG_PATH {
+                    if m >= 3 && full[9] == 0x3A && full[10] == 0x5C {
+                        start = 4
+                        mark  = true
+                    } else if m >= 4
+                        && full[8] == 0x5C
+                        && full[9] == 0x5C
+                        && full[10] == 0x2E
+                        && full[11] == 0x5C {
+                        // \\.\ becomes \\?\
+                        mark = true
+                    } else if m >= 4
+                        && full[8] == 0x5C
+                        && (full[9] == 0x5C || full[9] == 0x3F)
+                        && full[10] == 0x3F
+                        && full[11] == 0x5C {
+                        // verbatim already
+                    } else if m >= 2 && full[8] == 0x5C && full[9] == 0x5C {
+                        // \\server becomes \\?\UNC\server: UNC\ takes the place of the two separators
+                        start   = 2
+                        mark    = true
+                        full[6] = 0x55
+                        full[7] = 0x4E
+                        full[8] = 0x43
+                        full[9] = 0x5C
+                    }
+
+                    if mark {
+                        full[start]     = 0x5C
+                        full[start + 1] = 0x5C
+                        full[start + 2] = 0x3F
+                        full[start + 3] = 0x5C
+                    }
+                }
+
+                const end = 8 + m
+                const len = end - start
+                for var i: usize = 0; i < len; ++i {
+                    full[i] = full[start + i]
+                }
+
+                full[len]     = 0
+                self._heap    = full
+                self._on_heap = true
+                self._len     = len + 1
+                return
+            }
+        }
+    }
 
     priv fn put(self, u: u16) {
         if self._on_heap {

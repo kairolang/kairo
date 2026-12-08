@@ -29,6 +29,8 @@ eval if defined!(_WIN32) {
     pub type LONG = c::LONG
     pub type ULONG = c::ULONG
     /// Pointer-sized: 8 bytes on 64-bit targets, 4 on i686 and armv7.
+    /// The rights asked of an object: GENERIC_*, FILE_* and standard rights.
+    pub type ACCESS_MASK = c::ACCESS_MASK
     pub type ULONG_PTR = c::ULONG_PTR
     pub type DWORD_PTR = c::DWORD_PTR
     pub type SIZE_T = c::SIZE_T
@@ -73,6 +75,16 @@ eval if defined!(_WIN32) {
     pub type EXCEPTION_POINTERS = c::EXCEPTION_POINTERS
     pub type EXCEPTION_RECORD = c::EXCEPTION_RECORD
 
+    // NtCreateFile's arguments (winternl.h)
+
+    /// A counted UTF-16 string: `Length` and `MaximumLength` in bytes, no
+    /// terminator needed.
+    pub type UNICODE_STRING = c::UNICODE_STRING
+    /// What NtCreateFile opens: `ObjectName`, under `RootDirectory` when that
+    /// is not null.
+    pub type OBJECT_ATTRIBUTES = c::OBJECT_ATTRIBUTES
+    pub type IO_STATUS_BLOCK = c::IO_STATUS_BLOCK
+
     // GetFileInformationByHandleEx / SetFileInformationByHandle buffers
 
     pub type FILE_INFO_BY_HANDLE_CLASS = c::FILE_INFO_BY_HANDLE_CLASS
@@ -116,4 +128,8 @@ eval if defined!(_WIN32) {
     /// CreateThread's context: the thread runs `start(arg)` and exits with its
     /// result. Owned by the caller, valid until the thread returns from start.
     pub type THREAD_START = c::os::thread_start
+    /// RegisterWaitForSingleObject's context: when the object is signalled, one
+    /// packet (`bytes`, `key`, no OVERLAPPED) is posted to `port`. Owned by the
+    /// caller, valid until UnregisterWaitEx has returned.
+    pub type WAIT_POST = c::os::wait_post
 }

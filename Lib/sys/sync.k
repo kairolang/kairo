@@ -1,8 +1,21 @@
-/// --- The Kairo Project ------------------------- Lib/sys/sync.k --- ///
+/// --- The Kairo Project ----------------------------- Lib/sys/sync.k --- ///
 ///
-///   sys::sync: waiting and waking on a 32-bit word. Written by hand, not
-///   generated, and not written yet: importing it fails the build, so no
-///   program runs on a half of it.
+///   sys::sync: waiting and waking on a 32-bit word, the one thing every
+///   lock, condition and event above it needs from the OS. Each target
+///   uses its own address wait (futex, __ulock, _umtx_op, WaitOnAddress,
+///   memory.atomic.wait32); none keeps a table of waiters in the process.
+///   A target with no OS, or WASI without threads, spins on the word with
+///   a pause hint: with one thread nothing else can change it, so only an
+///   interrupt handler or the deadline ends the wait.
+///
+///   Written by hand: the generator's directives describe a call that
+///   fails, and nothing here fails. A wait returns early on a signal and
+///   for no reason at all; the caller reads the word again after every
+///   return. Waits are private to the process: a word in memory shared
+///   with another process is not woken.
+///
+///   The calls and their timeout handling follow Rust std's futex code
+///   (library/std/src/sys/pal/unix/futex.rs, sys/pal/windows/futex.rs).
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -12,4 +25,352 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-compile_error!("sys::sync is not written yet")
+import os::arch::cpu as arch_cpu
+import module::time
+
+eval if defined!(__linux__) {
+    import os::linux::sys as linux_sys
+    import os::linux::types as linux_types
+}
+
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+    import os::posix::errno as posix_errno
+    import os::posix::libc as posix_libc
+    import os::posix::misc as posix_misc
+    import os::posix::types as posix_types
+}
+
+eval if defined!(__APPLE__) {
+    import os::darwin::libc as darwin_libc
+    import os::darwin::shim as darwin_shim
+}
+
+eval if defined!(__FreeBSD__) {
+    import os::freebsd::libc as freebsd_libc
+    import os::freebsd::types as freebsd_types
+    import os::freebsd::umtx as freebsd_umtx
+}
+
+eval if defined!(__NetBSD__) {
+    import os::netbsd::libc as netbsd_libc
+    import os::netbsd::misc as netbsd_misc
+}
+
+eval if defined!(_WIN32) && !defined!(__UEFI__) {
+    import os::windows::sys as win
+    import os::windows::winbase as win_base
+    import os::windows::winerror_error as winerror
+}
+
+/// Sleeps while the word at `addr` holds `expected`, for at most
+/// `timeout_ns` nanoseconds (null: no limit). Returns false only when the
+/// time ran out; true when the word differed at the call, when a wake
+/// came, and on a wake with no cause. A bad address stops the program.
+pub fn wait(addr: *const u32, expected: u32, timeout_ns: u64?) -> bool {
+    eval if defined!(__linux__) {
+        // an absolute deadline on CLOCK_MONOTONIC, the clock FUTEX_WAIT_BITSET reads
+        var ts: linux_types::KernelTimespec
+        var at: unsafe *const linux_types::KernelTimespec = &null
+        const deadline? = deadline_of(timeout_ns)
+        if deadline != null {
+            ts.tv_sec  = (deadline / 1000000000) as i64
+            ts.tv_nsec = (deadline % 1000000000) as i64
+            at         = unsafe &ts
+        }
+
+        const r = unsafe linux_sys::futex_wait_bitset(raw(addr), expected, at)
+        if r == -(posix_errno::ETIMEDOUT as isize) {
+            return false
+        }
+
+        if r == -(posix_errno::EFAULT as isize) {
+            bad_address()
+        }
+
+        return true
+    } else if defined!(__APPLE__) {
+        const how = darwin_shim::UL_COMPARE_AND_WAIT | darwin_shim::ULF_NO_ERRNO
+        eval if defined!(__aarch64__) {
+            // __ulock_wait2 is macOS 11, the oldest arm64 release
+            var ns: u64 = 0
+            if timeout_ns != null {
+                ns = max_u64(timeout_ns, 1)
+            }
+
+            const r = unsafe darwin_libc::ulock_wait2(
+                how,
+                unsafe (raw(addr) as unsafe *void),
+                expected,
+                ns,
+                0,
+            )
+
+            if r == -posix_errno::ETIMEDOUT {
+                return false
+            }
+
+            if r == -posix_errno::EFAULT {
+                bad_address()
+            }
+
+            return true
+        } else {
+            // __ulock_wait counts in whole microseconds, 0 meaning no limit: a
+            // longer timeout is cut, and its end reported as a wake, not a time-out
+            var us: u32 = 0
+            var cut     = false
+            if timeout_ns != null {
+                const want = (timeout_ns + 999) / 1000
+                if want > 0xFFFFFFFF {
+                    us  = 0xFFFFFFFF
+                    cut = true
+                } else {
+                    us = max_u64(want, 1) as u32
+                }
+            }
+
+            const r = unsafe darwin_libc::ulock_wait(
+                how,
+                unsafe (raw(addr) as unsafe *void),
+                expected,
+                us,
+            )
+
+            if r == -posix_errno::ETIMEDOUT {
+                return cut
+            }
+
+            if r == -posix_errno::EFAULT {
+                bad_address()
+            }
+
+            return true
+        }
+    } else if defined!(__FreeBSD__) {
+        var   t:        freebsd_types::UmtxTime
+        var   size:     usize                   = 0
+        var   at:       unsafe *void            = &null
+        const deadline?                         = deadline_of(timeout_ns)
+        if deadline != null {
+            t._timeout.tv_sec  = (deadline / 1000000000) as i64
+            t._timeout.tv_nsec = (deadline % 1000000000) as i64
+            t._flags           = freebsd_umtx::UMTX_ABSTIME as u32
+            t._clockid         = posix_misc::CLOCK_MONOTONIC as u32
+            size               = sizeof freebsd_types::UmtxTime
+            at                 = unsafe (&t as unsafe *void)
+        }
+
+        // the timeout's size goes in uaddr, as an integer
+        if unsafe freebsd_libc::umtx_op(
+            unsafe (raw(addr) as unsafe *void),
+            freebsd_umtx::UMTX_OP_WAIT_UINT_PRIVATE,
+            expected,
+            unsafe (size as unsafe *void),
+            at,
+        ) == -1 {
+            const code = posix_libc::err()
+            if code == posix_errno::ETIMEDOUT {
+                return false
+            }
+
+            if code == posix_errno::EFAULT {
+                bad_address()
+            }
+        }
+
+        return true
+    } else if defined!(__NetBSD__) {
+        // FUTEX_WAIT's timeout is relative, on CLOCK_MONOTONIC
+        var ts: posix_types::Timespec
+        var at: unsafe *const posix_types::Timespec = &null
+        if timeout_ns != null {
+            ts.tv_sec  = (timeout_ns / 1000000000) as i64
+            ts.tv_nsec = (timeout_ns % 1000000000) as i64
+            at         = unsafe &ts
+        }
+
+        if unsafe netbsd_libc::futex(
+            unsafe (raw(addr) as unsafe *i32),
+            netbsd_misc::FUTEX_WAIT | netbsd_misc::FUTEX_PRIVATE_FLAG,
+            expected as i32,
+            at,
+            &null,
+            0,
+            0,
+        ) == -1 {
+            const code = posix_libc::err()
+            if code == posix_errno::ETIMEDOUT {
+                return false
+            }
+
+            if code == posix_errno::EFAULT {
+                bad_address()
+            }
+        }
+
+        return true
+    } else if defined!(__UEFI__) {
+        return spin_wait(addr, expected, timeout_ns)
+    } else if defined!(_WIN32) {
+        // whole milliseconds, rounded up; past INFINITE - 1 there is no limit
+        var ms = win_base::INFINITE
+        if timeout_ns != null {
+            const want = (timeout_ns + 999999) / 1000000
+            if want < (win_base::INFINITE as u64) {
+                ms = want as u32
+            }
+        }
+
+        var seen = expected
+        if unsafe win::WaitOnAddress(
+            unsafe (raw(addr) as unsafe *void),
+            unsafe (&seen as unsafe *void),
+            4,
+            ms,
+        ) == 0 {
+            return win::GetLastError() != winerror::ERROR_TIMEOUT
+        }
+
+        return true
+    } else if defined!(__wasi__) && defined!(__wasm_atomics__) {
+        var ns: i64 = -1
+        if timeout_ns != null && timeout_ns < 0x7FFFFFFFFFFFFFFF {
+            ns = timeout_ns as i64
+        }
+
+        return unsafe arch_cpu::wait32(raw(addr), expected, ns) != 2
+    } else {
+        return spin_wait(addr, expected, timeout_ns)
+    }
+}
+
+/// Wakes one thread waiting on `addr`, if one is.
+pub fn wake_one(addr: *const u32) {
+    wake(addr, false)
+}
+
+/// Wakes every thread waiting on `addr`.
+pub fn wake_all(addr: *const u32) {
+    wake(addr, true)
+}
+
+// --- by hand ----------------------------------------------------------------
+
+// the address as the OS calls take it; they only compare and read the word
+priv inline fn raw(addr: *const u32) -> unsafe *u32 {
+    const n: *const u32? = addr
+    return unsafe (n as unsafe *const u32 as unsafe *u32)
+}
+
+priv inline fn max_u64(a: u64, b: u64) -> u64 {
+    if a > b {
+        return a
+    }
+
+    return b
+}
+
+@cold_path @no_inline
+priv fn bad_address() {
+    crash!("sys::sync: a wait was given an address outside the program")
+}
+
+// The monotonic time `timeout_ns` from now, or null for no limit; a sum
+// past the clock's range is no limit too.
+priv fn deadline_of(timeout_ns: u64?) -> u64? {
+    if timeout_ns == null {
+        return null
+    }
+
+    const now = time::monotonic_ns()
+    if timeout_ns > 0xFFFFFFFFFFFFFFFF - now {
+        return null
+    }
+
+    return now + timeout_ns
+}
+
+// The wait of a target where nothing else runs while this does: an
+// interrupt handler is the only thing that can change the word.
+priv fn spin_wait(addr: *const u32, expected: u32, timeout_ns: u64?) -> bool {
+    const deadline? = deadline_of(timeout_ns)
+    loop {
+        if __builtin_atomic_load(addr, MemoryOrder::Acquire) != expected {
+            return true
+        }
+
+        if deadline != null && time::monotonic_ns() >= deadline {
+            return false
+        }
+
+        arch_cpu::pause()
+    }
+}
+
+priv fn wake(addr: *const u32, all: bool) {
+    eval if defined!(__linux__) {
+        var count: i32 = 1
+        if all {
+            count = 0x7FFFFFFF
+        }
+
+        unsafe linux_sys::futex_wake(raw(addr), count)
+    } else if defined!(__APPLE__) {
+        var how = darwin_shim::UL_COMPARE_AND_WAIT | darwin_shim::ULF_NO_ERRNO
+        if all {
+            how = how | darwin_shim::ULF_WAKE_ALL
+        }
+
+        // -ENOENT: nobody waits; a wake cut short by a signal is made again
+        while unsafe darwin_libc::ulock_wake(
+            how,
+            unsafe (raw(addr) as unsafe *void),
+            0,
+        ) == -posix_errno::EINTR { }
+    } else if defined!(__FreeBSD__) {
+        var count: u64 = 1
+        if all {
+            count = 0x7FFFFFFF
+        }
+
+        unsafe freebsd_libc::umtx_op(
+            unsafe (raw(addr) as unsafe *void),
+            freebsd_umtx::UMTX_OP_WAKE_PRIVATE,
+            count,
+            &null,
+            &null,
+        )
+    } else if defined!(__NetBSD__) {
+        var count: i32 = 1
+        if all {
+            count = 0x7FFFFFFF
+        }
+
+        unsafe netbsd_libc::futex(
+            unsafe (raw(addr) as unsafe *i32),
+            netbsd_misc::FUTEX_WAKE | netbsd_misc::FUTEX_PRIVATE_FLAG,
+            count,
+            &null,
+            &null,
+            0,
+            0,
+        )
+    } else if defined!(__UEFI__) {
+        // a spinning waiter sees the word change by itself
+    } else if defined!(_WIN32) {
+        if all {
+            unsafe win::WakeByAddressAll(unsafe (raw(addr) as unsafe *void))
+        } else {
+            unsafe win::WakeByAddressSingle(unsafe (raw(addr) as unsafe *void))
+        }
+    } else if defined!(__wasi__) && defined!(__wasm_atomics__) {
+        var count: u32 = 1
+        if all {
+            count = 0xFFFFFFFF
+        }
+
+        unsafe arch_cpu::notify(raw(addr), count)
+    } else {
+        // a spinning waiter sees the word change by itself
+    }
+}

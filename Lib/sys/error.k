@@ -148,6 +148,51 @@ prot fn demoted(t: Translated) -> ErrorKind {
     return ErrorKind::Unsupported
 }
 
+/// The `IoError` of a platform code: its kind, and the code.
+prot fn io_error(code: i32) -> IoError {
+    return IoError { kind: demoted(translate(code)), code: code }
+}
+
+/// Raises a failure recorded as an `IoError` (a `sys::poll` completion's)
+/// the way its call would have: as the condition's own type where the code
+/// has one, else `e` as it is.
+pub fn raise_io(e: IoError) panic(NetError!) {
+    const t = translate(e.code)
+    if t.cond == Cond::NotFound {
+        panic NotFound { code: e.code }
+    }
+
+    if t.cond == Cond::AlreadyExists {
+        panic AlreadyExists { code: e.code }
+    }
+
+    if t.cond == Cond::PermissionDenied {
+        panic PermissionDenied { code: e.code }
+    }
+
+    if t.cond == Cond::ConnectionRefused {
+        panic ConnectionRefused { code: e.code }
+    }
+
+    if t.cond == Cond::ConnectionReset {
+        panic ConnectionReset { code: e.code }
+    }
+
+    if t.cond == Cond::TimedOut {
+        panic TimedOut { code: e.code }
+    }
+
+    if t.cond == Cond::OutOfMemory {
+        panic OutOfMemory { code: e.code }
+    }
+
+    if t.cond == Cond::Unsupported {
+        panic Unsupported { code: e.code }
+    }
+
+    panic e
+}
+
 //@ translate linux, posix: ENOENT => NotFound, EEXIST => AlreadyExists, EACCES | EPERM => PermissionDenied,
 //@+   ECONNREFUSED => ConnectionRefused, ECONNRESET => ConnectionReset, ETIMEDOUT => TimedOut, ENOMEM => OutOfMemory,
 //@+   ENOSYS | ENOTSUP | EOPNOTSUPP | EAFNOSUPPORT | EPROTONOSUPPORT => Unsupported,

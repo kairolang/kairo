@@ -26,6 +26,8 @@ openat                   @eintr(retry)
 close                    @eintr(done)
 fsync                    @eintr(retry)
 ftruncate                @eintr(retry)
+flock                    @eintr(retry)               # a lock that waits is interrupted by a signal
+tcsetattr                @eintr(retry)               # TCSAFLUSH waits for the output to drain
 nanosleep                @eintr(hand)                # a relative sleep resumes with the time left
 clock_gettime            @cost(10)                   # libc reads the clock without entering the kernel
 clock_getres             @cost(10)
