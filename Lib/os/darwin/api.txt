@@ -2880,6 +2880,8 @@ fn clock_gettime_nsec_np(ClockId) -> u64
 fn getentropy(unsafe *void, usize) -> i32
 fn kevent(i32, unsafe *const Kevent, i32, unsafe *Kevent, i32, unsafe *const Timespec) -> i32
 fn kqueue() -> i32
+fn ns_get_argc() -> i32
+fn ns_get_argv() -> unsafe *unsafe *c_char
 fn ns_get_executable_path(unsafe *c_char, unsafe *u32) -> i32
 fn pthread_setname_np(unsafe *const c_char) -> i32
 fn sysctl(unsafe *i32, u32, unsafe *void, unsafe *usize, unsafe *void, usize) -> i32

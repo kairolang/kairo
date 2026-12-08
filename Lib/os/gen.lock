@@ -90,7 +90,7 @@ wasi = 154
 windows = 25020
 
 [outputs]
-"Lib/os/darwin/api.txt" = "799e4ca6dbec715bed3a4d619fac984ce40d0a5d3dc78d9e37c38afe3b1358f8"
+"Lib/os/darwin/api.txt" = "6179a7883af9fdb3c49c9621095ab247ba8e6546881d6039bd47b3e67d363f87"
 "Lib/os/darwin/audit.k" = "e6adebf2d8722eb83d87c2dcc90964ad038af3f80d87dae73242417473250972"
 "Lib/os/darwin/availabilityversions.k" = "17a60d4b89acb0cbb1d5a69b066b632f096eabfeffb024c2ada3295c94d095b8"
 "Lib/os/darwin/event.k" = "837c77bc6bdb6404ce35cd3cee06729063cad04a165466dba251bb456241cd86"
@@ -185,7 +185,7 @@ windows = 25020
 "Lib/os/netbsd/proc.k" = "3ab00198567f0ac1968851422149eddf5ef701d582b08b1725312ce4b62ab3df"
 "Lib/os/netbsd/socket.k" = "c16dbb09cfe9189eeb9daa772a070a94e9dd06b3401f0b53ac17f26ebd02274a"
 "Lib/os/netbsd/sysctl.k" = "cdb16f5e4c2fbc2beea296663f5ed241aa46dd39f27f750e8d6e5be8fd932490"
-"Lib/os/posix/api.txt" = "675341499f410b8d622c7d3ad9fe3c6184a3be9dacbfe4a994924fc1ed24ea0c"
+"Lib/os/posix/api.txt" = "72ed0ee54789901d034cba2cae640aaa6602b97dac39180bcf32142968b51c3f"
 "Lib/os/posix/confname.k" = "fb5ce7549ff107946d998b360447c181faaafdb1be0cd5e2b0cc096e843bd353"
 "Lib/os/posix/errno.k" = "bed278376fb563af24b893dc9dae9ec39ff1edbb2e6482503bb900a941576ec9"
 "Lib/os/posix/fcntl.k" = "6208c6cdfb1121284b9ab25ffb537164c0d88099d43763066a7782f44db71b32"
@@ -269,7 +269,7 @@ windows = 25020
 "Lib/os/wasi/api.txt" = "2e4049d74859204539ca3624d9aa763ee2b7d393f8ae51b83297c313638291fd"
 "Lib/os/wasi/module.k" = "fa47be8bda52232ba0a773e26eb3702b37416508e1943056c41a62d01920a641"
 "Lib/os/wasi/wasip1.k" = "b2ccb4718599e90f996cecdda1efcd4f9ffa19713b987bbc6932c87fd1ee086a"
-"Lib/os/windows/api.txt" = "a4544f1f4f023adb4bc5615871f2658e5cadefa9fec2bc4e840b2da502c3ee54"
+"Lib/os/windows/api.txt" = "9e8832491a27f23f90dc1761108f8be69205db14612184def6e9209dab9571a3"
 "Lib/os/windows/bcrypt.k" = "2e9d57f4bde370cc3aee8c2ea20ee78e06480c5dcb3d4411cee42a44379d9526"
 "Lib/os/windows/commdlg.k" = "ec21595e72754655844e40890cb6465fe587871076dc193f114f532e6541ffb2"
 "Lib/os/windows/ddeml.k" = "ae45ca6e3b5a5db8118871f5299ed8cd269a65233eb54ae6c884e203593d9331"

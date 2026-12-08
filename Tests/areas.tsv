@@ -4953,6 +4953,12 @@ std/move_tracking.k	move.check	lib.std,life.destruction
 sys/gen_fixtures.k	sys.gen	os.raw,eval.if
 sys/gen_lost_module.k	sys.gen	eval.if
 sys/gen_selftest.k	sys.gen	-
+sys/lib_args_run.k	sys.gen	os.raw
+sys/lib_env_run.k	sys.gen	os.raw
+sys/lib_handle_fs_run.k	sys.gen	os.raw
+sys/lib_rand_run.k	sys.gen	os.raw
+sys/lib_time_run.k	sys.gen	os.raw
+sys/lib_type_check.k	sys.gen	os.raw
 unit/arena_cleanups.k	compiler.base	tooling.api
 unit/arena_heap_owners.k	compiler.base	tooling.api,ast.core
 unit/arena_list.k	compiler.base	tooling.api

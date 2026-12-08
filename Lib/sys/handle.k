@@ -1,0 +1,399 @@
+/// --- The Kairo Project --------------------------- Lib/sys/handle.k --- ///
+///
+///   sys::handle: an open OS object and the I/O every kind of handle has.
+///   `RawHandle` is the OS's number for the object and owns nothing;
+///   `Handle` owns one, moves and never copies, and closes it when dropped.
+///
+///   Part of the Kairo Project, under the Apache License v2.0 with the
+///   Kairo Runtime Library Exception.
+///
+///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+///   Copyright (c) 2026 Dhruvan Kartik
+///
+/// ------------------------------------------------------------------------ ///
+
+import module::error::*
+
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+    import os::posix::libc as posix_libc
+    import os::posix::types as posix_types
+}
+eval if defined!(_WIN32) {
+    import os::windows::sys as win
+    import os::windows::types as win_types
+    import os::windows::winerror_error as winerror
+    import os::windows::winbase as winbase
+}
+eval if defined!(__wasi__) {
+    import os::wasi::api as wasi
+    import os::wasi::wasip1 as wasip1
+}
+import module::cold
+
+/// The OS's number for an open object: a file descriptor, or the bits of a
+/// Windows HANDLE. A plain value: copying it copies no ownership.
+pub struct RawHandle {
+    pub var value: isize
+    //@ raw linux, posix, wasi: i32 = value as i32 <- RawHandle { value: r as isize }
+    //@ raw linux: isize = value <- RawHandle { value: r }
+    //@ raw windows: HANDLE = unsafe (value as usize as HANDLE) <- RawHandle { value: unsafe (r as usize) as isize }
+    //@ raw else: isize = value <- RawHandle { value: r }
+}
+
+/// Owns an open object. Moves, never copies; dropping it closes the object
+/// and ignores what the OS says, so a caller that needs the answer calls
+/// `close`.
+pub class Handle {
+    priv var _raw: RawHandle
+    //@ raw linux, posix, wasi: i32 = Handle::release(self).value as i32 <- unsafe Handle::adopt(RawHandle { value: r as isize })
+    //@ raw linux: isize = Handle::release(self).value <- unsafe Handle::adopt(RawHandle { value: r })
+    //@ raw windows: HANDLE = unsafe (Handle::release(self).value as usize as HANDLE) <- unsafe Handle::adopt(RawHandle { value: unsafe (r as usize) as isize })
+    //@ raw else: isize = Handle::release(self).value <- unsafe Handle::adopt(RawHandle { value: r })
+
+    priv fn Handle(self, raw: RawHandle) {
+        self._raw = raw
+    }
+
+    @move
+    pub fn Handle(self, other: Self) {
+        self._raw = other._raw
+        other._raw = RawHandle { value: -1 }
+    }
+
+    pub fn op finally(self) {
+        if self._raw.value != -1 {
+            try {
+                close_raw(self._raw)
+            } catch {
+            }
+        }
+    }
+
+    /// Takes ownership of `raw`. Unsafe: `raw` must be open and owned by
+    /// nothing else.
+    pub static fn adopt(raw: RawHandle) unsafe -> Handle {
+        return Handle(raw)
+    }
+
+    /// The object's number, still owned by this handle.
+    pub fn raw(const self) -> RawHandle {
+        return self._raw
+    }
+
+    /// Gives up ownership without closing.
+    pub static fn release(@move h: Handle) -> RawHandle {
+        const r = h._raw
+        h._raw = RawHandle { value: -1 }
+        return r
+    }
+}
+
+/// The standard input of the process. Borrowed: never close it through a `Handle`.
+//@ windows: GetStdHandle(STD_INPUT_HANDLE)
+//@ else:    => RawHandle { value: 0 }
+pub fn stdin() -> RawHandle
+
+/// The standard output of the process.
+//@ windows: GetStdHandle(STD_OUTPUT_HANDLE)
+//@ else:    => RawHandle { value: 1 }
+pub fn stdout() -> RawHandle
+
+/// The standard error output of the process.
+//@ windows: GetStdHandle(STD_ERROR_HANDLE)
+//@ else:    => RawHandle { value: 2 }
+pub fn stderr() -> RawHandle
+
+/// Reads up to `buf.size()` bytes into `buf` and returns how many; 0 at the
+/// end of input. An interrupted read is repeated. On a target with no OS the
+/// handle is a console slot and the bytes come from the installed console.
+//@ posix:   read(h, buf)
+//@ windows: ReadFile(h, buf, out, null); on ERROR_BROKEN_PIPE | ERROR_HANDLE_EOF => 0
+//@ wasi:    hand
+//@ else:    console_read(h, buf)
+pub inline fn read(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize
+
+/// Writes up to `bytes.size()` bytes and returns how many were taken, which
+/// may be fewer. An interrupted write is repeated.
+//@ posix:   write(h, bytes)
+//@ windows: WriteFile(h, bytes, out, null)
+//@ wasi:    hand
+//@ else:    console_write(h, bytes)
+pub inline fn write(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize
+
+/// Reads at `offset` without moving the handle's position; 0 at the end.
+/// Files only: a pipe or terminal raises `IoError` with kind `InvalidInput`.
+/// With no OS the handle is a console slot, which has no offsets: the call
+/// reads as `read` does.
+//@ linux:   pread64(h, buf, offset as i64)
+//@ posix:   pread(h, buf, offset as i64)
+//@ windows, wasi: hand
+//@ else:    console_read(h, buf)
+pub inline fn read_at(h: RawHandle, @inout buf: [u8;], offset: u64) panic(FsError!) -> usize
+
+/// Writes at `offset` without moving the handle's position. Files only.
+/// With no OS the call writes as `write` does.
+//@ linux:   pwrite64(h, bytes, offset as i64)
+//@ posix:   pwrite(h, bytes, offset as i64)
+//@ windows, wasi: hand
+//@ else:    console_write(h, bytes)
+pub inline fn write_at(h: RawHandle, bytes: [const u8;], offset: u64) panic(FsError!) -> usize
+
+/// Reads into the buffers of `bufs` in order, as one read where the OS has
+/// one, and returns the bytes read; 0 at the end of input. At most the
+/// first 16 buffers are used in one call.
+//@ posix, windows, wasi, else: hand
+pub fn read_v(h: RawHandle, bufs: [[u8;];]) panic(FsError!) -> usize
+
+/// Writes the buffers of `bufs` in order, as one write where the OS has
+/// one, and returns the bytes taken, which may be fewer than the total. At
+/// most the first 16 buffers are used in one call.
+//@ posix, windows, wasi, else: hand
+pub fn write_v(h: RawHandle, bufs: [[const u8;];]) panic(FsError!) -> usize
+
+/// Closes `h` and reports what the OS said. The handle is gone either way:
+/// a close is never repeated.
+//@ posix:   close(h)
+//@ windows: CloseHandle(h)
+//@ wasi:    fd_close(h)
+//@ else:    nop
+pub inline fn close(@move h: Handle) panic(FsError!)
+
+/// Closes the object `h` names. For an owner that holds a `RawHandle`: it
+/// raises what the OS said and never stops the program.
+//@ posix:   close(h)
+//@ windows: CloseHandle(h)
+//@ wasi:    fd_close(h)
+//@ else:    nop
+//@ notrap
+prot fn close_raw(h: RawHandle) panic(FsError!)
+
+/// Whether a program this process starts later receives the handle. Every
+/// handle sys opens starts as not inherited. Does nothing on a target that
+/// starts no programs.
+//@ posix:   libc::fcntl(h, F_SETFD, FD_CLOEXEC * (1 - on as i32))
+//@ windows: SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT * (on as u32))
+//@ else:    nop
+pub fn set_inheritable(h: RawHandle, on: bool) panic(SpawnError!)
+
+// --- by hand ----------------------------------------------------------------
+
+// buffers one vectored call takes; the rest wait for the caller's next call
+priv eval V_MAX: usize = 16
+
+priv fn read_v_posix(h: RawHandle, bufs: [[u8;];]) panic(FsError!) -> usize {
+    eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+        var iov: [posix_types::IoVec; 16]
+        var n: usize = 0
+        while n < bufs.size() && n < V_MAX {
+            unsafe {
+                iov[n].iov_base = bufs[n].data() as unsafe *void
+                iov[n].iov_len = bufs[n].size()
+            }
+            ++n
+        }
+        const unsafe *v = unsafe &iov[0]
+        loop {
+            const r = unsafe posix_libc::readv(h.value as i32, v, n as i32)
+            if r != -1 { return r as usize }
+            cold::fs_errno_trap_intr()
+        }
+    } else {
+        return 0
+    }
+}
+
+priv fn write_v_posix(h: RawHandle, bufs: [[const u8;];]) panic(FsError!) -> usize {
+    eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+        var iov: [posix_types::IoVec; 16]
+        var n: usize = 0
+        while n < bufs.size() && n < V_MAX {
+            unsafe {
+                iov[n].iov_base = bufs[n].data() as unsafe *const void as unsafe *void
+                iov[n].iov_len = bufs[n].size()
+            }
+            ++n
+        }
+        const unsafe *v = unsafe &iov[0]
+        loop {
+            const r = unsafe posix_libc::writev(h.value as i32, v, n as i32)
+            if r != -1 { return r as usize }
+            cold::fs_errno_trap_intr()
+        }
+    } else {
+        return 0
+    }
+}
+
+// Windows has no vectored call for a synchronous handle (ReadFileScatter
+// needs page-sized buffers and an unbuffered, overlapped file): one call per
+// buffer, stopping at the first short one.
+priv fn read_v_windows(h: RawHandle, bufs: [[u8;];]) panic(FsError!) -> usize {
+    var total: usize = 0
+    for var i: usize = 0; i < bufs.size() && i < V_MAX; ++i {
+        var b = bufs[i]
+        const n = read(h, &b)
+        total += n
+        if n < b.size() { break }
+    }
+    return total
+}
+
+priv fn write_v_windows(h: RawHandle, bufs: [[const u8;];]) panic(FsError!) -> usize {
+    var total: usize = 0
+    for var i: usize = 0; i < bufs.size() && i < V_MAX; ++i {
+        const n = write(h, bufs[i])
+        total += n
+        if n < bufs[i].size() { break }
+    }
+    return total
+}
+
+priv fn read_v_else(h: RawHandle, bufs: [[u8;];]) panic(FsError!) -> usize {
+    return read_v_windows(h, bufs)
+}
+
+priv fn write_v_else(h: RawHandle, bufs: [[const u8;];]) panic(FsError!) -> usize {
+    return write_v_windows(h, bufs)
+}
+
+eval if defined!(__wasi__) {
+    // WASI reads and writes take a vector of buffers, so one buffer is a vector of one.
+    priv fn read_wasi(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize {
+        if buf.size() == 0 { return 0 }
+        var iov: wasi::IoVec
+        var n: u32 = 0
+        iov.buf = unsafe &buf[0]
+        iov.buf_len = buf.size() as u32
+        const r = unsafe wasi::fd_read(h.value as i32, unsafe &iov, 1, unsafe &n)
+        if r != 0 { cold::fs_ret_trap(r) }
+        return n as usize
+    }
+
+    priv fn write_wasi(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize {
+        if bytes.size() == 0 { return 0 }
+        var iov: wasi::CIoVec
+        var n: u32 = 0
+        iov.buf = unsafe &bytes[0]
+        iov.buf_len = bytes.size() as u32
+        const r = unsafe wasi::fd_write(h.value as i32, unsafe &iov, 1, unsafe &n)
+        if r != 0 { cold::fs_ret_trap(r) }
+        return n as usize
+    }
+
+    priv fn read_v_wasi(h: RawHandle, bufs: [[u8;];]) panic(FsError!) -> usize {
+        var iov: [wasi::IoVec; 16]
+        var k: usize = 0
+        var n: u32 = 0
+        for var i: usize = 0; i < bufs.size() && k < V_MAX; ++i {
+            if bufs[i].size() == 0 { continue }
+            iov[k].buf = unsafe &bufs[i][0]
+            iov[k].buf_len = bufs[i].size() as u32
+            ++k
+        }
+        if k == 0 { return 0 }
+        const r = unsafe wasi::fd_read(h.value as i32, unsafe &iov[0], k, unsafe &n)
+        if r != 0 { cold::fs_ret_trap(r) }
+        return n as usize
+    }
+
+    priv fn write_v_wasi(h: RawHandle, bufs: [[const u8;];]) panic(FsError!) -> usize {
+        var iov: [wasi::CIoVec; 16]
+        var k: usize = 0
+        var n: u32 = 0
+        for var i: usize = 0; i < bufs.size() && k < V_MAX; ++i {
+            if bufs[i].size() == 0 { continue }
+            iov[k].buf = unsafe &bufs[i][0]
+            iov[k].buf_len = bufs[i].size() as u32
+            ++k
+        }
+        if k == 0 { return 0 }
+        const r = unsafe wasi::fd_write(h.value as i32, unsafe &iov[0], k, unsafe &n)
+        if r != 0 { cold::fs_ret_trap(r) }
+        return n as usize
+    }
+
+    // Moves the position of `h` to `to` and returns where it was. Preview 1
+    // as bound has no positioned read or write: seek, do it, seek back. A
+    // WASI program has one thread, so nothing moves the position between.
+    priv fn seek_wasi(h: RawHandle, to: u64) panic(FsError!) -> u64 {
+        var was: u64 = 0
+        var at: u64 = 0
+        var r = unsafe wasi::fd_seek(h.value as i32, 0, wasip1::WHENCE_CUR as u8, unsafe &was)
+        if r != 0 { cold::fs_ret_trap(r) }
+        r = unsafe wasi::fd_seek(h.value as i32, to as i64, wasip1::WHENCE_SET as u8, unsafe &at)
+        if r != 0 { cold::fs_ret_trap(r) }
+        return was
+    }
+
+    priv fn read_at_wasi(h: RawHandle, @inout buf: [u8;], offset: u64) panic(FsError!) -> usize {
+        const was = seek_wasi(h, offset)
+        const n = read_wasi(h, &buf)
+        seek_wasi(h, was)
+        return n
+    }
+
+    priv fn write_at_wasi(h: RawHandle, bytes: [const u8;], offset: u64) panic(FsError!) -> usize {
+        const was = seek_wasi(h, offset)
+        const n = write_wasi(h, bytes)
+        seek_wasi(h, was)
+        return n
+    }
+}
+
+eval if defined!(_WIN32) {
+    // An OVERLAPPED that carries `offset`. Its two offset words sit after
+    // two pointer-sized words, low half first.
+    priv fn overlapped_at(offset: u64) -> win_types::OVERLAPPED {
+        var ov: win_types::OVERLAPPED
+        unsafe {
+            const unsafe *words = (unsafe &ov) as unsafe *void as unsafe *u8
+            *((words + 2 * sizeof usize) as unsafe *u64) = offset
+        }
+        return ov
+    }
+
+    // The file position of `hh`, set to `to` when `set` holds.
+    priv fn position(hh: win_types::HANDLE, to: i64, set: bool) panic(FsError!) -> i64 {
+        var want: win_types::LARGE_INTEGER
+        var got: win_types::LARGE_INTEGER
+        want.QuadPart = to
+        const how = if set => winbase::FILE_BEGIN else => winbase::FILE_CURRENT
+        if unsafe win::SetFilePointerEx(hh, want, unsafe &got, how) == 0 { cold::fs_bool_trap() }
+        return got.QuadPart
+    }
+
+    // ReadFile and WriteFile take the offset in an OVERLAPPED. On a
+    // synchronous handle that also moves the file position, so it is read
+    // first and put back.
+    priv fn read_at_windows(h: RawHandle, @inout buf: [u8;], offset: u64) panic(FsError!) -> usize {
+        if buf.size() == 0 { return 0 }
+        const unsafe *hh = unsafe (h.value as usize as win_types::HANDLE)
+        var ov = overlapped_at(offset)
+        var n: win_types::DWORD = 0
+        const was = position(hh, 0, false)
+        const ok = unsafe win::ReadFile(hh, unsafe &buf[0], cold::clamp_u32(buf.size()), unsafe &n, unsafe &ov)
+        const code = cold::win_code()
+        position(hh, was, true)
+        if ok == 0 && code != winerror::ERROR_HANDLE_EOF as i32 {
+            cold::trap_misuse(code)
+            cold::fail_fs(code)
+        }
+        return n as usize
+    }
+
+    priv fn write_at_windows(h: RawHandle, bytes: [const u8;], offset: u64) panic(FsError!) -> usize {
+        if bytes.size() == 0 { return 0 }
+        const unsafe *hh = unsafe (h.value as usize as win_types::HANDLE)
+        var ov = overlapped_at(offset)
+        var n: win_types::DWORD = 0
+        const was = position(hh, 0, false)
+        const ok = unsafe win::WriteFile(hh, unsafe &bytes[0], cold::clamp_u32(bytes.size()), unsafe &n, unsafe &ov)
+        const code = cold::win_code()
+        position(hh, was, true)
+        if ok == 0 {
+            cold::trap_misuse(code)
+            cold::fail_fs(code)
+        }
+        return n as usize
+    }
+}

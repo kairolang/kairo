@@ -1,0 +1,195 @@
+/// --- The Kairo Project ---------------------------- Lib/sys/error.k --- ///
+///
+///   sys::error: how every sys function reports failure. Failure is a panic
+///   with one of four fixed sets; absence is `T?`. A condition callers handle
+///   by name has its own type; every other one is an `IoError` with a kind.
+///   Each error is 8 bytes or less and carries the platform's code: an errno,
+///   a Win32 or Winsock code, a WASI errno.
+///
+///   Part of the Kairo Project, under the Apache License v2.0 with the
+///   Kairo Runtime Library Exception.
+///
+///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+///   Copyright (c) 2026 Dhruvan Kartik
+///
+/// ------------------------------------------------------------------------ ///
+
+/// The thing named does not exist.
+pub struct NotFound { pub var code: i32 }
+/// The thing to create is already there.
+pub struct AlreadyExists { pub var code: i32 }
+/// The OS refused: access rights, a privilege, a policy.
+pub struct PermissionDenied { pub var code: i32 }
+/// Nothing listens at the address.
+pub struct ConnectionRefused { pub var code: i32 }
+/// The peer closed the connection abruptly.
+pub struct ConnectionReset { pub var code: i32 }
+/// The operation's own deadline passed.
+pub struct TimedOut { pub var code: i32 }
+/// The OS has no memory or address space left for the request.
+pub struct OutOfMemory { pub var code: i32 }
+/// This file system, device or object cannot do the operation. Run-time state
+/// only: what a target cannot do at all fails the build.
+pub struct Unsupported { pub var code: i32 }
+
+/// What an `IoError` is about.
+pub enum ErrorKind derives u8 {
+    NotADirectory,
+    IsADirectory,
+    DirectoryNotEmpty,
+    InvalidInput,
+    InvalidFilename,
+    UnexpectedEof,
+    ReadOnlyFilesystem,
+    StorageFull,
+    FileTooLarge,
+    CrossesDevices,
+    FilesystemLoop,
+    Busy,
+    ResourceLimit,
+    BrokenPipe,
+    NotConnected,
+    AddrInUse,
+    AddrNotAvailable,
+    ConnectionAborted,
+    NetworkUnreachable,
+    HostUnreachable,
+    Deadlock,
+    ArgumentListTooLong,
+    // a condition with its own type, raised by a function whose set lacks that type
+    NotFound,
+    AlreadyExists,
+    PermissionDenied,
+    ConnectionRefused,
+    ConnectionReset,
+    TimedOut,
+    OutOfMemory,
+    Unsupported,
+    Other,
+}
+
+/// Every failure with no type of its own.
+pub struct IoError {
+    pub var kind: ErrorKind
+    pub var code: i32
+}
+
+/// Files, handles, rand, dl, info, tty, env.
+pub macro FsError! { NotFound, AlreadyExists, PermissionDenied, Unsupported, IoError }
+/// Address space.
+pub macro MemError! { OutOfMemory, PermissionDenied, Unsupported, IoError }
+/// Processes, threads, pipes, signals.
+pub macro SpawnError! { NotFound, PermissionDenied, OutOfMemory, Unsupported, IoError }
+/// Polling and sockets: every condition that has a type.
+pub macro NetError! { NotFound, AlreadyExists, PermissionDenied, ConnectionRefused, ConnectionReset, TimedOut, OutOfMemory, Unsupported, IoError }
+
+/// A code's condition: one of the types above, or a kind.
+prot enum Cond derives u8 {
+    NotFound,
+    AlreadyExists,
+    PermissionDenied,
+    ConnectionRefused,
+    ConnectionReset,
+    TimedOut,
+    OutOfMemory,
+    Unsupported,
+    Kind,
+}
+
+/// What `translate` says about a code.
+prot struct Translated {
+    pub var cond: Cond
+    pub var kind: ErrorKind
+}
+
+prot fn kind_of(k: ErrorKind) -> Translated {
+    return Translated { cond: Cond::Kind, kind: k }
+}
+
+prot fn cond_of(c: Cond) -> Translated {
+    return Translated { cond: c, kind: ErrorKind::Other }
+}
+
+/// The kind an `IoError` carries for a condition whose type the raising
+/// function's set does not hold.
+prot fn demoted(t: Translated) -> ErrorKind {
+    if t.cond == Cond::Kind {
+        return t.kind
+    }
+
+    if t.cond == Cond::NotFound {
+        return ErrorKind::NotFound
+    }
+
+    if t.cond == Cond::AlreadyExists {
+        return ErrorKind::AlreadyExists
+    }
+
+    if t.cond == Cond::PermissionDenied {
+        return ErrorKind::PermissionDenied
+    }
+
+    if t.cond == Cond::ConnectionRefused {
+        return ErrorKind::ConnectionRefused
+    }
+
+    if t.cond == Cond::ConnectionReset {
+        return ErrorKind::ConnectionReset
+    }
+
+    if t.cond == Cond::TimedOut {
+        return ErrorKind::TimedOut
+    }
+
+    if t.cond == Cond::OutOfMemory {
+        return ErrorKind::OutOfMemory
+    }
+
+    return ErrorKind::Unsupported
+}
+
+//@ translate linux, posix: ENOENT => NotFound, EEXIST => AlreadyExists, EACCES | EPERM => PermissionDenied,
+//@+   ECONNREFUSED => ConnectionRefused, ECONNRESET => ConnectionReset, ETIMEDOUT => TimedOut, ENOMEM => OutOfMemory,
+//@+   ENOSYS | ENOTSUP | EOPNOTSUPP | EAFNOSUPPORT | EPROTONOSUPPORT => Unsupported,
+//@+   ENOTDIR => kind .NotADirectory, EISDIR => kind .IsADirectory, ENOTEMPTY => kind .DirectoryNotEmpty,
+//@+   EINVAL | ESPIPE => kind .InvalidInput, ENAMETOOLONG | EILSEQ => kind .InvalidFilename,
+//@+   EROFS => kind .ReadOnlyFilesystem, ENOSPC | EDQUOT => kind .StorageFull, EFBIG => kind .FileTooLarge,
+//@+   EXDEV => kind .CrossesDevices, ELOOP => kind .FilesystemLoop, EBUSY | ETXTBSY => kind .Busy,
+//@+   EAGAIN | EMFILE | ENFILE | EMLINK => kind .ResourceLimit, EPIPE => kind .BrokenPipe,
+//@+   ENOTCONN => kind .NotConnected, EADDRINUSE => kind .AddrInUse, EADDRNOTAVAIL => kind .AddrNotAvailable,
+//@+   ECONNABORTED => kind .ConnectionAborted, ENETUNREACH => kind .NetworkUnreachable,
+//@+   EHOSTUNREACH => kind .HostUnreachable, EDEADLK => kind .Deadlock, E2BIG => kind .ArgumentListTooLong,
+//@+   _ => kind .Other
+//@ translate windows: ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND | ERROR_INVALID_DRIVE | ERROR_BAD_NETPATH
+//@+   | ERROR_BAD_NET_NAME | ERROR_MOD_NOT_FOUND | ERROR_ENVVAR_NOT_FOUND | ERROR_NOT_FOUND => NotFound,
+//@+   ERROR_ALREADY_EXISTS | ERROR_FILE_EXISTS => AlreadyExists,
+//@+   ERROR_ACCESS_DENIED | ERROR_NETWORK_ACCESS_DENIED | ERROR_PRIVILEGE_NOT_HELD | ERROR_ELEVATION_REQUIRED
+//@+   | WSAEACCES => PermissionDenied,
+//@+   ERROR_CONNECTION_REFUSED | WSAECONNREFUSED => ConnectionRefused,
+//@+   ERROR_NETNAME_DELETED | WSAECONNRESET => ConnectionReset,
+//@+   ERROR_TIMEOUT | ERROR_SEM_TIMEOUT | WAIT_TIMEOUT | WSAETIMEDOUT => TimedOut,
+//@+   ERROR_NOT_ENOUGH_MEMORY | ERROR_OUTOFMEMORY | ERROR_COMMITMENT_LIMIT | ERROR_NOT_ENOUGH_QUOTA
+//@+   | WSAENOBUFS => OutOfMemory,
+//@+   ERROR_NOT_SUPPORTED | ERROR_CALL_NOT_IMPLEMENTED | WSAEOPNOTSUPP | WSAEAFNOSUPPORT => Unsupported,
+//@+   ERROR_DIRECTORY => kind .NotADirectory, ERROR_DIR_NOT_EMPTY => kind .DirectoryNotEmpty,
+//@+   ERROR_INVALID_PARAMETER | ERROR_NEGATIVE_SEEK | WSAEINVAL => kind .InvalidInput,
+//@+   ERROR_INVALID_NAME | ERROR_BAD_PATHNAME | ERROR_FILENAME_EXCED_RANGE
+//@+   | ERROR_NO_UNICODE_TRANSLATION => kind .InvalidFilename,
+//@+   ERROR_HANDLE_EOF => kind .UnexpectedEof, ERROR_WRITE_PROTECT => kind .ReadOnlyFilesystem,
+//@+   ERROR_DISK_FULL | ERROR_HANDLE_DISK_FULL => kind .StorageFull, ERROR_FILE_TOO_LARGE => kind .FileTooLarge,
+//@+   ERROR_NOT_SAME_DEVICE => kind .CrossesDevices, ERROR_CANT_RESOLVE_FILENAME => kind .FilesystemLoop,
+//@+   ERROR_BUSY | ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION | ERROR_PIPE_BUSY => kind .Busy,
+//@+   ERROR_TOO_MANY_OPEN_FILES | WSAEMFILE => kind .ResourceLimit,
+//@+   ERROR_BROKEN_PIPE | ERROR_NO_DATA => kind .BrokenPipe,
+//@+   ERROR_PIPE_NOT_CONNECTED | WSAENOTCONN => kind .NotConnected, WSAEADDRINUSE => kind .AddrInUse,
+//@+   WSAEADDRNOTAVAIL => kind .AddrNotAvailable, ERROR_CONNECTION_ABORTED | WSAECONNABORTED => kind .ConnectionAborted,
+//@+   ERROR_NETWORK_UNREACHABLE | WSAENETUNREACH => kind .NetworkUnreachable,
+//@+   ERROR_HOST_UNREACHABLE | WSAEHOSTUNREACH => kind .HostUnreachable,
+//@+   ERROR_POSSIBLE_DEADLOCK => kind .Deadlock, _ => kind .Other
+//@ translate wasi: ERRNO_NOENT => NotFound, ERRNO_EXIST => AlreadyExists, ERRNO_ACCES | ERRNO_PERM => PermissionDenied,
+//@+   ERRNO_NOMEM => OutOfMemory, ERRNO_NOSYS | ERRNO_NOTSUP => Unsupported,
+//@+   ERRNO_NOTDIR => kind .NotADirectory, ERRNO_ISDIR => kind .IsADirectory, ERRNO_NOTEMPTY => kind .DirectoryNotEmpty,
+//@+   ERRNO_INVAL => kind .InvalidInput, ERRNO_NAMETOOLONG | ERRNO_ILSEQ => kind .InvalidFilename,
+//@+   ERRNO_ROFS => kind .ReadOnlyFilesystem, ERRNO_NOSPC => kind .StorageFull, ERRNO_XDEV => kind .CrossesDevices,
+//@+   ERRNO_LOOP => kind .FilesystemLoop, ERRNO_BUSY => kind .Busy, ERRNO_PIPE => kind .BrokenPipe, _ => kind .Other
+//@ translate else: _ => kind .Other

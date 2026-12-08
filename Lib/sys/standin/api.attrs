@@ -1,0 +1,2 @@
+# A stand-in is Kairo: it raises its caller's set itself, so sys sees a call that cannot fail.
+[default]       @nofail

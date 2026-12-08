@@ -25037,6 +25037,7 @@ fn CreateThread(unsafe *SECURITY_ATTRIBUTES, SIZE_T, unsafe *THREAD_START, DWORD
 fn CreateWaitableTimerExW(unsafe *SECURITY_ATTRIBUTES, unsafe *const c_wchar, DWORD, DWORD) -> HANDLE
 fn DeleteFileW(unsafe *const c_wchar) -> BOOL
 fn DeleteProcThreadAttributeList(unsafe *PROC_THREAD_ATTRIBUTE_LIST) -> void
+fn DeviceIoControl(HANDLE, DWORD, unsafe *void, DWORD, unsafe *void, DWORD, unsafe *DWORD, unsafe *OVERLAPPED) -> BOOL
 fn DuplicateHandle(HANDLE, HANDLE, HANDLE, unsafe *HANDLE, DWORD, BOOL, DWORD) -> BOOL
 fn ExitProcess(UINT) -> !
 fn FindClose(HANDLE) -> BOOL
@@ -25050,6 +25051,7 @@ fn GenerateConsoleCtrlEvent(DWORD, DWORD) -> BOOL
 fn GetAcceptExSockaddrs(unsafe *void, unsafe *void, DWORD, DWORD, DWORD, unsafe *unsafe *SOCKADDR, unsafe *i32, unsafe *unsafe *SOCKADDR, unsafe *i32) -> void
 fn GetActiveProcessorCount(WORD) -> DWORD
 fn GetAddrInfoW(unsafe *const c_wchar, unsafe *const c_wchar, unsafe *const ADDRINFOW, unsafe *unsafe *ADDRINFOW) -> i32
+fn GetCommandLineW() -> unsafe *c_wchar
 fn GetComputerNameExW(COMPUTER_NAME_FORMAT, unsafe *c_wchar, unsafe *DWORD) -> BOOL
 fn GetConsoleMode(HANDLE, unsafe *DWORD) -> BOOL
 fn GetConsoleScreenBufferInfo(HANDLE, unsafe *CONSOLE_SCREEN_BUFFER_INFO) -> BOOL
@@ -25071,6 +25073,7 @@ fn GetHandleInformation(HANDLE, unsafe *DWORD) -> BOOL
 fn GetLargePageMinimum() -> SIZE_T
 fn GetLastError() -> DWORD
 fn GetModuleFileNameW(HMODULE, unsafe *c_wchar, DWORD) -> DWORD
+fn GetModuleHandleW(unsafe *const c_wchar) -> HMODULE
 fn GetProcAddress(HMODULE, unsafe *const c_char) -> unsafe *void
 fn GetQueuedCompletionStatusEx(HANDLE, unsafe *OVERLAPPED_ENTRY, ULONG, unsafe *ULONG, DWORD, BOOL) -> BOOL
 fn GetStdHandle(DWORD) -> HANDLE
@@ -25095,6 +25098,7 @@ fn SetConsoleMode(HANDLE, DWORD) -> BOOL
 fn SetCurrentDirectoryW(unsafe *const c_wchar) -> BOOL
 fn SetEndOfFile(HANDLE) -> BOOL
 fn SetEnvironmentVariableW(unsafe *const c_wchar, unsafe *const c_wchar) -> BOOL
+fn SetFileAttributesW(unsafe *const c_wchar, DWORD) -> BOOL
 fn SetFileCompletionNotificationModes(HANDLE, UCHAR) -> BOOL
 fn SetFileInformationByHandle(HANDLE, FILE_INFO_BY_HANDLE_CLASS, unsafe *void, DWORD) -> BOOL
 fn SetFilePointerEx(HANDLE, LARGE_INTEGER, unsafe *LARGE_INTEGER, DWORD) -> BOOL
@@ -26379,7 +26383,7 @@ type WSAPROTOCOL_INFOW
  fn DeviceDsmValidateInput BOOLEAN (PDEVICE_DSM_DEFINITION, PDEVICE_DSM_INPUT, DWORD)
  fn DeviceDsmValidateOutput BOOLEAN (PDEVICE_DSM_DEFINITION, PDEVICE_DSM_OUTPUT, DWORD)
  fn DeviceDsmValidateOutputLength BOOLEAN (PDEVICE_DSM_DEFINITION, DWORD)
- fn DeviceIoControl BOOL (HANDLE, DWORD, LPVOID, DWORD, LPVOID, DWORD, LPDWORD, LPOVERLAPPED)
++fn DeviceIoControl BOOL (HANDLE, DWORD, LPVOID, DWORD, LPVOID, DWORD, LPDWORD, LPOVERLAPPED)
  fn DialogBoxIndirectParamA INT_PTR (HINSTANCE, LPCDLGTEMPLATEA, HWND, DLGPROC, LPARAM)
  fn DialogBoxIndirectParamW INT_PTR (HINSTANCE, LPCDLGTEMPLATEW, HWND, DLGPROC, LPARAM)
  fn DialogBoxParamA INT_PTR (HINSTANCE, LPCSTR, HWND, DLGPROC, LPARAM)
@@ -26846,7 +26850,7 @@ type WSAPROTOCOL_INFOW
  fn GetCommState BOOL (HANDLE, LPDCB)
  fn GetCommTimeouts BOOL (HANDLE, LPCOMMTIMEOUTS)
  fn GetCommandLineA LPSTR ()
- fn GetCommandLineW LPWSTR ()
++fn GetCommandLineW LPWSTR ()
  fn GetComponentIDFromCLSSPEC HRESULT (uCLSSPEC *, LPSTR *)
  fn GetCompressedFileSizeA DWORD (LPCSTR, LPDWORD)
  fn GetCompressedFileSizeTransactedA DWORD (LPCSTR, LPDWORD, HANDLE)
@@ -27139,7 +27143,7 @@ type WSAPROTOCOL_INFOW
  fn GetModuleHandleA HMODULE (LPCSTR)
  fn GetModuleHandleExA BOOL (DWORD, LPCSTR, HMODULE *)
  fn GetModuleHandleExW BOOL (DWORD, LPCWSTR, HMODULE *)
- fn GetModuleHandleW HMODULE (LPCWSTR)
++fn GetModuleHandleW HMODULE (LPCWSTR)
  fn GetMonitorInfoA BOOL (HMONITOR, LPMONITORINFO)
  fn GetMonitorInfoW BOOL (HMONITOR, LPMONITORINFO)
  fn GetMouseMovePointsEx int (UINT, LPMOUSEMOVEPOINT, LPMOUSEMOVEPOINT, int, DWORD)
@@ -29873,7 +29877,7 @@ type WSAPROTOCOL_INFOW
  fn SetFileAttributesFromAppW BOOL (LPCWSTR, DWORD)
  fn SetFileAttributesTransactedA BOOL (LPCSTR, DWORD, HANDLE)
  fn SetFileAttributesTransactedW BOOL (LPCWSTR, DWORD, HANDLE)
- fn SetFileAttributesW BOOL (LPCWSTR, DWORD)
++fn SetFileAttributesW BOOL (LPCWSTR, DWORD)
  fn SetFileBandwidthReservation BOOL (HANDLE, DWORD, DWORD, BOOL, LPDWORD, LPDWORD)
 +fn SetFileCompletionNotificationModes BOOL (HANDLE, UCHAR)
 +fn SetFileInformationByHandle BOOL (HANDLE, FILE_INFO_BY_HANDLE_CLASS, LPVOID, DWORD)

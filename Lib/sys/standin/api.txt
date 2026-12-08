@@ -1,0 +1,10 @@
+[kairo]
+fn console_read(isize, [u8;]) -> usize
+fn console_write(isize, [const u8;]) -> usize
+fn counter_ns() -> u64
+fn spin_until(u64) -> void
+fn cpu_random([u8;]) -> usize
+fn heap_map(usize) -> usize
+fn heap_release(usize, usize) -> void
+
+[c]

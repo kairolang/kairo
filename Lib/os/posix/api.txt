@@ -1111,7 +1111,7 @@ type Winsize
  fn getdomainname int (char *, int) | int (char *, size_t) | int (char *, size_t) throw()
  fn getdtablesize int () | int () throw()
  fn getegid gid_t () | gid_t () throw()
- fn getenv char *(const char *) | char *(const char *) throw()
++fn getenv char *(const char *) | char *(const char *) throw()
  fn geteuid uid_t () | uid_t () throw()
  fn getgid gid_t () | gid_t () throw()
  fn getgroups int (int, gid_t *) | int (int, gid_t *) throw()
