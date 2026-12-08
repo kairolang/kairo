@@ -1,0 +1,86 @@
+[kairo]
+eval BLOCK_IO_PROTOCOL: c::EFI_GUID
+eval DEVICE_IO_PROTOCOL: c::EFI_GUID
+eval DEVICE_PATH_PROTOCOL: c::EFI_GUID
+eval DISK_IO_PROTOCOL: c::EFI_GUID
+eval EFI_1_02_SYSTEM_TABLE_REVISION: i32
+eval EFI_1_10_SYSTEM_TABLE_REVISION: i32
+eval EFI_BLOCK_IO_INTERFACE_REVISION: i32
+eval EFI_COMPONENT_NAME_PROTOCOL_GUID: c::EFI_GUID
+eval EFI_DEVICE_IO_PROTOCOL_GUID: c::EFI_GUID
+eval EFI_DISK_IO_INTERFACE_REVISION: i32
+eval EFI_DRIVER_CONFIGURATION_PROTOCOL_GUID: c::EFI_GUID
+eval EFI_DRIVER_DIAGNOSTICS_PROTOCOL_GUID: c::EFI_GUID
+eval EFI_FILE_IO_INTERFACE_REVISION: i32
+eval EFI_FILE_REVISION: i32
+eval EFI_LOADED_IMAGE_INFORMATION_REVISION: i32
+eval EFI_NETWORK_INTERFACE_IDENTIFIER_INTERFACE_REVISION: i32
+eval EFI_PXE_BASE_CODE_CALLBACK_INTERFACE_REVISION: i32
+eval EFI_PXE_BASE_CODE_INTERFACE_REVISION: i32
+eval EFI_SCSI_PASS_THRU_PROTOCOL_GUID: c::EFI_GUID
+eval EFI_SIMPLE_NETWORK_INTERFACE_REVISION: i32
+eval LOADED_IMAGE_PROTOCOL: c::EFI_GUID
+eval LOAD_FILE_PROTOCOL: c::EFI_GUID
+eval SERIAL_IO_PROTOCOL: c::EFI_GUID
+eval SIMPLE_FILE_SYSTEM_PROTOCOL: c::EFI_GUID
+eval SIMPLE_INPUT_PROTOCOL: c::EFI_GUID
+eval SIMPLE_TEXT_OUTPUT_PROTOCOL: c::EFI_GUID
+eval UNICODE_COLLATION_PROTOCOL: c::EFI_GUID
+fn a20_disable() -> bool
+fn a20_enable() -> bool
+fn a20_status() -> i32
+fn apm_power_off() -> void
+fn boot_drive() -> u8
+fn chain(usize, u8) -> !
+fn e820(unsafe *E820Entry, unsafe *u32) -> u32
+fn ext_memory_kb() -> u16
+fn ext_parameters(u8, unsafe *DriveParameters) -> u8
+fn get() -> unsafe *Bda
+fn get_cursor(u8) -> u16
+fn get_info(unsafe *VbeInfoBlock) -> u16
+fn get_mode() -> u16
+fn get_mode() -> u8
+fn get_mode_info(u16, unsafe *ModeInfoBlock) -> u16
+fn has_extensions(u8) -> bool
+fn memory_e801() -> u32
+fn packet(u64, u16, unsafe *void) -> DiskAddressPacket
+fn parameters(u8) -> u32
+fn pci_last_bus() -> i32
+fn pci_read_config(u8, u8, u16) -> u32
+fn peek_key() -> u16
+fn read_chs(u8, u16, u8, u8, u8, unsafe *void) -> u8
+fn read_ext(u8, unsafe *DiskAddressPacket) -> u8
+fn read_key() -> u16
+fn reset(u8) -> u8
+fn rtc_date() -> u32
+fn rtc_time() -> u32
+fn set_cursor(u8, u8, u8) -> void
+fn set_mode(u16) -> u16
+fn set_mode(u8) -> void
+fn shift_flags() -> u8
+fn teletype(u8) -> void
+fn ticks() -> u32
+type Bda
+type DiskAddressPacket
+type DriveParameters
+type E820Entry
+type EFI_BLOCK_IO
+type EFI_COMPONENT_NAME_PROTOCOL
+type EFI_DEVICE_PATH
+type EFI_DISK_IO
+type EFI_FILE_IO_INTERFACE
+type EFI_LOADED_IMAGE
+type EFI_LOAD_FILE_INTERFACE
+type EFI_NETWORK_INTERFACE_IDENTIFIER_INTERFACE
+type EFI_PXE_BASE_CODE
+type EFI_PXE_BASE_CODE_CALLBACK
+type EFI_SIMPLE_NETWORK
+type ModeInfoBlock
+type SERIAL_IO_INTERFACE
+type SIMPLE_INPUT_INTERFACE
+type SIMPLE_TEXT_OUTPUT_INTERFACE
+type VbeInfoBlock
+
+[c]
+ fn EFI_COMPONENT_NAME_PROTOCOL.GetControllerName EFI_STATUS (EFI_COMPONENT_NAME_PROTOCOL *, EFI_HANDLE, EFI_HANDLE, CHAR8 *, CHAR16 **)
+ fn EFI_COMPONENT_NAME_PROTOCOL.GetDriverName EFI_STATUS (EFI_COMPONENT_NAME_PROTOCOL *, CHAR8 *, CHAR16 **)

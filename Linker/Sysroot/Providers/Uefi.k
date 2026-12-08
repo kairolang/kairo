@@ -8,9 +8,9 @@
 ///   The builtins archive is built here and not by the runtimes tables:
 ///   those describe hosted targets, and firmware has neither their C
 ///   library nor their thread and unwind support. The recipe names the
-///   compiler-rt sources that are plain arithmetic ([builtins] sources, and
-///   sources_<cpu> for one CPU family); each is compiled freestanding for
-///   the target's clang triple and archived as <out>/<builtins_name>.
+///   compiler-rt sources that are plain arithmetic ([builtins] sources); each
+///   is compiled freestanding for the target's clang triple and archived as
+///   <out>/<builtins_name>.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -25,7 +25,6 @@ ffi "c++" import "vector"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import API::FS::LinkFS
-import Sysroot::Names::SysNames
 import Sysroot::Outcome::SysOutcome
 import Sysroot::Provider::StageCtx
 import Sysroot::Providers::Bundle::BundleProvider
@@ -52,11 +51,7 @@ pub class UefiProvider derives BundleProvider {
         }
 
         var src  = rt.copy() + "/" + ctx->recipe.str("builtins", "dir")
-        var cpu  = SysNames::cpu_of(ctx->target.arch)
         var list = ctx->recipe.list("builtins", "sources")
-        for *s in ctx->recipe.list("builtins", "sources_" + cpu) {
-            list.push(s->copy())
-        }
 
         var work = ctx->stage.copy() + "/obj"
         if !LinkFS::make_dirs(work) {

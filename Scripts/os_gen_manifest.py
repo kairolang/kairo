@@ -134,7 +134,6 @@ TARGETS = _glibc() + _musl() + _extra() + [
     ("uefi-x86_64", "x86_64-unknown-uefi", "kcc", ["uefi"], "x86_64", "uefi", None),
     ("uefi-i686", "i686-unknown-uefi", "kcc", ["uefi"], "i686", "uefi", None),
     ("uefi-aarch64", "aarch64-unknown-uefi", "kcc", ["uefi"], "aarch64", "uefi", None),
-    ("uefi-armv7", "armv7-unknown-uefi", "kcc", ["uefi"], "armv7", "uefi", None),
     ("uefi-riscv64", "riscv64-unknown-uefi", "kcc", ["uefi"], "riscv64", "uefi", None),
     ("uefi-loongarch64", "loongarch64-unknown-uefi", "kcc", ["uefi"], "loongarch64", "uefi", None),
 ]

@@ -57,11 +57,7 @@ pub class LinkJob {
     /// Filled by the plan of a UEFI link whose arch has no COFF objects
     /// (RISC-V, LoongArch): the ELF image lld writes, which the link then
     /// rewrites into `output` as PE32+ (EfiImage). "" otherwise.
-    pub var efi_elf: string
-    /// The COFF machine a UEFI link stamps on the linked image, 0 for the
-    /// one lld wrote. 32-bit Arm: firmware loads ARMTHUMB_MIXED (0x01c2)
-    /// only, and lld writes ARMNT.
-    pub var efi_machine: u16
+    pub var efi_elf:     string
     pub var host_shared: [string]
     pub var glibc_floor: string
 

@@ -1990,9 +1990,8 @@ pub class Toolchain {
     /// back unchanged. The COFF arches compile as windows-gnu: the PE object
     /// format and the Microsoft calling convention UEFI specifies, with no
     /// MSVC language mode, and on x86 the x87 `long double` that clang's own
-    /// x86_64 UEFI target lacks, which would take `f80` away. AArch32 is
-    /// Thumb-2, which UEFI requires. LLVM writes no COFF for RISC-V or
-    /// LoongArch: those compile as bare-metal ELF, and the link converts
+    /// x86_64 UEFI target lacks, which would take `f80` away. LLVM writes no COFF for
+    /// RISC-V or LoongArch: those compile as bare-metal ELF, and the link converts
     /// the image (EfiImage).
     pub static fn backend_triple(triple: string) -> string {
         if !Toolchain::is_uefi(triple) {
@@ -2002,10 +2001,6 @@ pub class Toolchain {
         var a = LinkText::slice(triple, 0, LinkText::find(triple, "-", 0))
         if a == "riscv64" || a == "loongarch64" {
             return a + "-unknown-none-elf"
-        }
-
-        if LinkText::starts_with(a.copy(), "arm") || LinkText::starts_with(a.copy(), "thumb") {
-            return "thumbv7-unknown-windows-gnu"
         }
 
         if a == "arm64" {

@@ -511,10 +511,10 @@ extend CompilerInstance {
             }
         }
 
-        var uefi_inc = self._uefi_include_dir()
-        if k.needs_headers() && !uefi_inc.is_empty() {
+        var nolibc = self._nolibc_include_dir()
+        if k.needs_headers() && !nolibc.is_empty() {
             self._native_arg(&w, "-isystem")
-            self._native_arg(&w, uefi_inc)
+            self._native_arg(&w, nolibc)
         }
 
         return w
@@ -879,7 +879,7 @@ extend CompilerInstance {
 
             // Only the builtin library calls into Lib/rt or allocates
             // through operator new.
-            if inv->pp.no_prelude {
+            if inv->pp.no_builtins {
                 return out
             }
 
@@ -960,6 +960,15 @@ extend CompilerInstance {
         }
 
         return inc
+    }
+
+    /// Lib/os/include/nolibc for a UEFI target, "" otherwise: the headers
+    /// standing in for the C and C++ library. A folder of their own, since
+    /// Lib/os/include is a -I path for the os shims, and a stdlib.h there
+    /// would shadow a real C library's for every target.
+    prot fn _nolibc_include_dir(self) -> string {
+        var inc = self._uefi_include_dir()
+        return if inc.is_empty() => "" else => Path::join_str(inc, "nolibc")
     }
 
     /// every file the runtime's sources include from the vendored

@@ -184,17 +184,6 @@ pub class Link {
             }
         }
 
-        if res.ok && job.efi_machine != 0 && !EfiImage::set_machine(job.output, job.efi_machine) {
-            res.messages.push(
-                LinkDiag::make(
-                    LinkSeverity::Error,
-                    f"{job.output}: cannot set the image's machine type",
-                ),
-            )
-
-            res.ok = false
-        }
-
         if res.ok {
             Link::_check_glibc_floor(job, &res.messages)
         }

@@ -99,10 +99,10 @@ EXTRA_KEYS = ["mingw-crt", "wasi-libc", "runtimes-template", "linux-syscalls", "
 # headers of the glibc releases named here as each release installs them (the floor and the
 # default; the newest is glibc/headers). Steps of their own, run by name with --only.
 OS_STEPS = ["linux-syscalls", "glibc-api", "edk2"]
-# The UEFI interface headers: EDK2's MdePkg/Include at this tag, the last one with a ProcessorBind.h
-# for every arch the uefi family builds (32-bit Arm left EDK2 after it).
-EDK2_TAG = "edk2-stable202508"
-EDK2_COMMIT = "d46aa46c8361194521391aa581593e556c707c6e"
+# The UEFI interface headers: EDK2's MdePkg/Include at this tag, which has a ProcessorBind.h for
+# every arch the uefi family builds.
+EDK2_TAG = "edk2-stable202611"
+EDK2_COMMIT = "556dcfb466e9f05affeaff881d738807f8156d3c"
 GLIBC_API_TAGS = ["2.17", "2.31"]
 
 LICENSES = {   # input key prefix -> SPDX (sources.toml in kairo-sysroots)
@@ -974,7 +974,7 @@ FAMILIES["uefi"] = '''\
 # no C++ runtimes, no crt: an image is the program's objects and its entry is efi_main.
 family       = "uefi"
 provider     = "uefi"
-arches       = ["x86_64", "i686", "aarch64", "armv7", "riscv64", "loongarch64"]
+arches       = ["x86_64", "i686", "aarch64", "riscv64", "loongarch64"]
 name         = "{arch}-unknown-uefi"
 triple       = "{arch}-unknown-uefi"
 inputs       = ["edk2"]
@@ -989,7 +989,6 @@ builtins_name   = "libclang_rt.builtins.a"
 x86_64      = "X64"
 i686        = "Ia32"
 aarch64     = "AArch64"
-armv7       = "Arm"
 riscv64     = "RiscV64"
 loongarch64 = "LoongArch64"
 
@@ -998,8 +997,6 @@ source  = "provider"
 dir     = "compiler-rt/lib/builtins"
 c_flags = ["-O2", "-ffreestanding", "-fno-builtin", "-fpic", "-fvisibility=hidden", "-DVISIBILITY_HIDDEN", "-fno-stack-protector", "-mno-stack-arg-probe", "-Wno-unused-command-line-argument"]
 sources = ["ashldi3.c", "ashrdi3.c", "lshrdi3.c", "muldi3.c", "divdi3.c", "moddi3.c", "udivdi3.c", "umoddi3.c", "divmoddi4.c", "udivmoddi4.c", "mulodi4.c", "mulosi4.c", "cmpdi2.c", "ucmpdi2.c", "ashlti3.c", "ashrti3.c", "lshrti3.c", "multi3.c", "divti3.c", "modti3.c", "udivti3.c", "umodti3.c", "divmodti4.c", "udivmodti4.c", "muloti4.c", "cmpti2.c", "ucmpti2.c", "clzsi2.c", "clzdi2.c", "clzti2.c", "ctzsi2.c", "ctzdi2.c", "ctzti2.c", "popcountsi2.c", "popcountdi2.c", "popcountti2.c", "bswapsi2.c", "bswapdi2.c", "fixdfdi.c", "fixsfdi.c", "fixunsdfdi.c", "fixunssfdi.c", "floatdidf.c", "floatdisf.c", "floatundidf.c", "floatundisf.c", "fixdfti.c", "fixsfti.c", "fixunsdfti.c", "fixunssfti.c", "floattidf.c", "floattisf.c", "floatuntidf.c", "floatuntisf.c", "truncsfbf2.c", "truncdfbf2.c", "extendbfsf2.c"]
-# AArch32 divides through the run-time ABI helpers (__rt_udiv and the rest on a PE target)
-sources_arm = ["arm/aeabi_idivmod.S", "arm/aeabi_uidivmod.S", "arm/aeabi_ldivmod.S", "arm/aeabi_uldivmod.S", "arm/divmodsi4.S", "arm/udivmodsi4.S", "arm/aeabi_div0.c"]
 
 [bundle_layout]                                   # input subdir = root subdir, copied verbatim
 "Include" = "include"

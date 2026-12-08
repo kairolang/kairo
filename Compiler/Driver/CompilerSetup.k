@@ -390,6 +390,13 @@ extend CompilerInstance {
             return true
         }
 
+        // no OS and no firmware interface: no C library to link, so no
+        // sysroot to build (the os layer supplies what the program needs)
+        var tt = llvm::Triple(llvm::Triple::normalize(kairo::sref(want)))
+        if tt.getOS() == llvm::Triple::UnknownOS && !tg->is_uefi() {
+            return true
+        }
+
         var tgt             = SysTarget{}
         var cands: [string]
         var why             = ""
@@ -830,10 +837,10 @@ extend CompilerInstance {
             bcfg.late_cc1.push(rt_root)
         }
 
-        var uefi_inc = self._uefi_include_dir()
-        if !uefi_inc.is_empty() {
+        var nolibc = self._nolibc_include_dir()
+        if !nolibc.is_empty() {
             bcfg.late_cc1.push("-isystem")
-            bcfg.late_cc1.push(uefi_inc)
+            bcfg.late_cc1.push(nolibc)
         }
 
         // The env search paths, where clang's driver puts them (Kairo's line

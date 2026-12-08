@@ -2,11 +2,11 @@
 ///
 ///   Renders a LinkJob and Toolchain to the link of a UEFI application.
 ///
-///   A UEFI image is a PE32 (IA32, AArch32) or PE32+ file with subsystem
+///   A UEFI image is a PE32 (IA32) or PE32+ file with subsystem
 ///   EFI application, an entry `efi_main(image, system_table)`, no imports
 ///   and a base relocation table, since firmware loads it at any address.
 ///
-///     x86_64, i686, aarch64, armv7   COFF objects, linked by lld-link:
+///     x86_64, i686, aarch64          COFF objects, linked by lld-link:
 ///                                    /subsystem:efi_application /entry
 ///                                    /nodefaultlib /machine
 ///     riscv64, loongarch64           ELF objects. ld.lld links a static
@@ -55,10 +55,6 @@ pub class UEFIArgs {
 
         if arch == "aarch64" {
             return "arm64"
-        }
-
-        if arch == "arm" {
-            return "arm"
         }
 
         return ""
@@ -126,10 +122,6 @@ pub class UEFIArgs {
             // walks, only in its MinGW mode.
             argv.push("-lldmingw")
             argv.push(f"/machine:{machine}")
-            if machine == "arm" {
-                job.efi_machine = 0x01c2
-            }
-
             // clang's objects for a non-MSVC environment carry no safe-SEH
             // mark, and firmware has no SEH to register handlers with.
             if machine == "x86" {

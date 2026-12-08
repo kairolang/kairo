@@ -141,15 +141,19 @@ extend CompilerInstance {
         }
 
         // A UEFI image's runtime is compiled from the os root's include dir
-        // too: its sources and the headers standing in for a C library.
+        // too: its sources, and the headers standing in for a C library,
+        // which sit in their own folder (nolibc).
         var uefi_inc = self._uefi_include_dir()
         if !uefi_inc.is_empty() {
-            var shims = LinkFS::list_dir(uefi_inc)
-            shims.sort()
-            for *name in shims {
-                out += CompilerInstance::_rt_stamp(
-                    uefi_inc.copy() + "/" + *name,
-                )
+            var dirs: [string] = [uefi_inc.copy(), self._nolibc_include_dir()]
+            for *dir in dirs {
+                var shims = LinkFS::list_dir(*dir)
+                shims.sort()
+                for *name in shims {
+                    out += CompilerInstance::_rt_stamp(
+                        dir->copy() + "/" + *name,
+                    )
+                }
             }
         }
 

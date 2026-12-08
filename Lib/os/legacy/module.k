@@ -1,4 +1,4 @@
-/// --- The Kairo Project ------------------- Lib/os/legacy/module.k --- ///
+/// --- The Kairo Project --------------------- Lib/os/legacy/module.k --- ///
 ///
 ///   os::legacy: the family's modules, one per area (os::legacy::<area>::<name>).
 ///   The module itself holds nothing; a program imports the area it uses.

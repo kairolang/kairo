@@ -184,7 +184,6 @@ pub class SysNames {
             out.push("x86_64")
             out.push("i686")
             out.push("aarch64")
-            out.push("armv7")
             out.push("riscv64")
             out.push("loongarch64")
         }

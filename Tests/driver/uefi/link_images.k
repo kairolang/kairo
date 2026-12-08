@@ -15,12 +15,11 @@ ffi "c" fn efi_main(image: unsafe *void, system_table: unsafe *void) -> usize {
 // X8664: machine=0x8664 format=PE32+ subsystem=10
 // I686: machine=0x014c format=PE32 subsystem=10
 // AARCH64: machine=0xaa64 format=PE32+ subsystem=10
-// ARMV7: machine=0x01c2 format=PE32 subsystem=10
 // RISCV64: machine=0x5064 format=PE32+ subsystem=10
 // LOONGARCH64: machine=0x6264 format=PE32+ subsystem=10
 
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: sysroot-x86_64-uefi, sysroot-i686-uefi, sysroot-aarch64-uefi, sysroot-armv7-uefi, sysroot-riscv64-uefi, sysroot-loongarch64-uefi
+// REQUIRES: sysroot-x86_64-uefi, sysroot-i686-uefi, sysroot-aarch64-uefi, sysroot-riscv64-uefi, sysroot-loongarch64-uefi
 // RUN: rm -f %t-x86_64.efi
 // RUN: %kairo %s --target=x86_64-unknown-uefi -o %t-x86_64.efi
 // RUN: %pe_header %t-x86_64.efi | %FileCheck %s --check-prefix=X8664
@@ -30,9 +29,6 @@ ffi "c" fn efi_main(image: unsafe *void, system_table: unsafe *void) -> usize {
 // RUN: rm -f %t-aarch64.efi
 // RUN: %kairo %s --target=aarch64-unknown-uefi -o %t-aarch64.efi
 // RUN: %pe_header %t-aarch64.efi | %FileCheck %s --check-prefix=AARCH64
-// RUN: rm -f %t-armv7.efi
-// RUN: %kairo %s --target=armv7-unknown-uefi -o %t-armv7.efi
-// RUN: %pe_header %t-armv7.efi | %FileCheck %s --check-prefix=ARMV7
 // RUN: rm -f %t-riscv64.efi
 // RUN: %kairo %s --target=riscv64-unknown-uefi -o %t-riscv64.efi
 // RUN: %pe_header %t-riscv64.efi | %FileCheck %s --check-prefix=RISCV64

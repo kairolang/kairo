@@ -15,7 +15,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import uefi_run  # noqa: E402
 
-ARCHES = ("x86_64", "i686", "aarch64", "armv7", "riscv64", "loongarch64")
+ARCHES = ("x86_64", "i686", "aarch64", "riscv64", "loongarch64")
 
 
 def configure(config):

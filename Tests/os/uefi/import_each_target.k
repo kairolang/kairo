@@ -28,10 +28,9 @@ ffi "c" fn efi_main(image: EFI_HANDLE, st: unsafe *EFI_SYSTEM_TABLE) -> EFI_STAT
 }
 
 // --- lit wiring -----------------------------------------------------------
-// REQUIRES: sysroot-x86_64-uefi, sysroot-i686-uefi, sysroot-aarch64-uefi, sysroot-armv7-uefi, sysroot-riscv64-uefi, sysroot-loongarch64-uefi
+// REQUIRES: sysroot-x86_64-uefi, sysroot-i686-uefi, sysroot-aarch64-uefi, sysroot-riscv64-uefi, sysroot-loongarch64-uefi
 // RUN: %kairo %s --target=x86_64-unknown-uefi --type-check-only
 // RUN: %kairo %s --target=i686-unknown-uefi --type-check-only
 // RUN: %kairo %s --target=aarch64-unknown-uefi --type-check-only
-// RUN: %kairo %s --target=armv7-unknown-uefi --type-check-only
 // RUN: %kairo %s --target=riscv64-unknown-uefi --type-check-only
 // RUN: %kairo %s --target=loongarch64-unknown-uefi --type-check-only

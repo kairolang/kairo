@@ -23,7 +23,8 @@ for dirpath, dirs, files in os.walk(root):
     count += len(files)
     rel = os.path.relpath(dirpath, root)
     depth = 0 if rel == "." else rel.count(os.sep) + 1
-    if depth >= 2:
+    # include/ holds C headers, not modules: a folder there adds no path segment
+    if depth >= 2 and not rel.startswith("include" + os.sep):
         bad.append("%s: nested directory: os::%s::<area> would be a fifth segment" % (dirpath, rel.replace(os.sep, "::")))
 for d in sorted(os.listdir(root)):
     fam = os.path.join(root, d)
