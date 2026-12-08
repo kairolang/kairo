@@ -1401,9 +1401,13 @@ struct io_uring_getevents_arg {
 static_assert(sizeof(io_uring_getevents_arg) == 24, "io_uring_getevents_arg size");
 
 constexpr unsigned char ioring_op_poll_add = 6;
+constexpr unsigned char ioring_op_accept = 13;
 constexpr unsigned char ioring_op_async_cancel = 14;
+constexpr unsigned char ioring_op_connect = 16;
 constexpr unsigned char ioring_op_read = 22;
 constexpr unsigned char ioring_op_write = 23;
+constexpr unsigned char ioring_op_send = 26;
+constexpr unsigned char ioring_op_recv = 27;
 constexpr unsigned ioring_enter_getevents = 1u << 0;
 constexpr unsigned ioring_enter_ext_arg = 1u << 3;
 constexpr unsigned ioring_feat_single_mmap = 1u << 0;

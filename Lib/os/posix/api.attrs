@@ -29,6 +29,11 @@ ftruncate                @eintr(retry)
 flock                    @eintr(retry)               # a lock that waits is interrupted by a signal
 tcsetattr                @eintr(retry)               # TCSAFLUSH waits for the output to drain
 nanosleep                @eintr(hand)                # a relative sleep resumes with the time left
+connect                  @eintr(hand)                # the connect goes on in the kernel: wait with poll, then SO_ERROR
+accept                   @eintr(retry)
+sendto                   @eintr(retry)
+recvfrom                 @eintr(retry)
+poll                     @eintr(retry)
 clock_gettime            @cost(10)                   # libc reads the clock without entering the kernel
 clock_getres             @cost(10)
 mmap                     @sentinel(MAP_FAILED)

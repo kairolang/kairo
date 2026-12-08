@@ -45,6 +45,7 @@ eval if defined!(__APPLE__) {
 
 eval if defined!(__linux__) {
     import os::linux::misc as linux_misc
+    import os::linux::shim as linux_shim
     import os::linux::sys as linux_sys
     import os::linux::types as linux_types
 }
@@ -683,7 +684,7 @@ eval if defined!(__linux__) {
         var dst = copy_target(src.raw(), to)
         if unsafe linux_sys::ioctl(
             dst.raw().value as i32,
-            linux_misc::FICLONE,
+            linux_shim::FICLONE,
             src.raw().value as usize,
         ) == 0 {
             return handle_metadata(dst.raw()).size

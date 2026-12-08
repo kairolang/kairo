@@ -39,3 +39,26 @@ GetActiveProcessorCount      @sentinel(0)
 WaitForSingleObject          @sentinel(WAIT_FAILED)
 BCryptGenRandom              @status
 RtlGetVersion                @status
+
+# Winsock: SOCKET_ERROR and WSAGetLastError; a call that makes a socket returns INVALID_SOCKET
+WSAStartup                   @ret                                # returns the error itself
+WSASocketW                   @sentinel(INVALID_SOCKET)
+accept                       @sentinel(INVALID_SOCKET)
+closesocket                  @wsa
+bind                         @wsa
+listen                       @wsa
+connect                      @wsa
+getsockname                  @wsa
+getpeername                  @wsa
+setsockopt                   @wsa
+getsockopt                   @wsa
+shutdown                     @wsa
+ioctlsocket                  @wsa
+send                         @wsa
+recv                         @wsa
+sendto                       @wsa
+recvfrom                     @wsa
+WSAIoctl                     @wsa
+WSASend                      @wsa
+WSARecv                      @wsa
+GetAddrInfoW                 @ret

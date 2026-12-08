@@ -720,6 +720,32 @@ eval if defined!(_WIN32) {
         )
     }
 
+    pub inline fn send(s: SOCKET, buf: unsafe *const c_char, len: i32, flags: i32) unsafe -> i32 {
+        return c::send(s, buf, len, flags)
+    }
+
+    pub inline fn recv(s: SOCKET, buf: unsafe *c_char, len: i32, flags: i32) unsafe -> i32 {
+        return c::recv(s, buf, len, flags)
+    }
+
+    pub inline fn sendto(s:     SOCKET,
+                         buf:   unsafe *const c_char,
+                         len:   i32,
+                         flags: i32,
+                         to:    unsafe *const SOCKADDR,
+                         tolen: i32) unsafe -> i32 {
+        return c::sendto(s, buf, len, flags, to, tolen)
+    }
+
+    pub inline fn recvfrom(s:       SOCKET,
+                           buf:     unsafe *c_char,
+                           len:     i32,
+                           flags:   i32,
+                           from:    unsafe *SOCKADDR,
+                           fromlen: unsafe *i32) unsafe -> i32 {
+        return c::recvfrom(s, buf, len, flags, from, fromlen)
+    }
+
     pub inline fn shutdown(s: SOCKET, how: i32) -> i32 {
         return c::shutdown(s, how)
     }

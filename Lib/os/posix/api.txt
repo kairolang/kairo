@@ -964,6 +964,7 @@ type Dir
 type Dirent
 type GidT
 type IoVec
+type Linger
 type ModeT
 type MsgHdr
 type NfdsT
@@ -987,6 +988,7 @@ type Stat
 type TcFlag
 type Termios
 type Timespec
+type Timeval
 type UidT
 type Utsname
 type Winsize

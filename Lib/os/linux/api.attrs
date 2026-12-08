@@ -24,6 +24,10 @@ getrandom                @eintr(retry) @since(3.17) @probe(enosys)
 clock_gettime            @cost(50)                   # the raw syscall skips the vDSO
 clock_getres             @cost(50)
 clock_nanosleep          @eintr(retry)
+connect                  @eintr(hand)                # the connect goes on in the kernel: wait with poll, then SO_ERROR
+accept4                  @eintr(retry)
+sendto                   @eintr(retry)
+recvfrom                 @eintr(retry)
 readlinkat               @sized(full)
 getcwd                   @sized(code(ERANGE))
 getpid                   @nofail

@@ -25149,6 +25149,10 @@ fn invalid_handle_value() -> HANDLE
 fn ioctlsocket(SOCKET, LONG, unsafe *ULONG) -> i32
 fn listen(SOCKET, i32) -> i32
 fn makeword(BYTE, BYTE) -> WORD
+fn recv(SOCKET, unsafe *c_char, i32, i32) -> i32
+fn recvfrom(SOCKET, unsafe *c_char, i32, i32, unsafe *SOCKADDR, unsafe *i32) -> i32
+fn send(SOCKET, unsafe *const c_char, i32, i32) -> i32
+fn sendto(SOCKET, unsafe *const c_char, i32, i32, unsafe *const SOCKADDR, i32) -> i32
 fn setsockopt(SOCKET, i32, i32, unsafe *const c_char, i32) -> i32
 fn shutdown(SOCKET, i32) -> i32
 type ACCESS_MASK
@@ -25183,6 +25187,7 @@ type HMODULE
 type HRESULT
 type IO_STATUS_BLOCK
 type LARGE_INTEGER
+type LINGER
 type LONG
 type LPTHREAD_START_ROUTINE
 type MEMORY_BASIC_INFORMATION
@@ -29195,7 +29200,7 @@ type WSAPROTOCOL_INFOW
  fn RegisterTouchWindow BOOL (HWND, ULONG)
  fn RegisterTypeLib HRESULT (ITypeLib *, LPCOLESTR, LPCOLESTR)
  fn RegisterTypeLibForUser HRESULT (ITypeLib *, OLECHAR *, OLECHAR *)
-+fn RegisterWaitForSingleObject BOOL (PHANDLE, HANDLE, WAITORTIMERCALLBACK, PVOID, ULONG, ULONG)
+ fn RegisterWaitForSingleObject BOOL (PHANDLE, HANDLE, WAITORTIMERCALLBACK, PVOID, ULONG, ULONG)
  fn RegisterWindowMessageA UINT (LPCSTR)
  fn RegisterWindowMessageW UINT (LPCWSTR)
  fn ReleaseActCtx void (HANDLE)
@@ -31151,11 +31156,11 @@ type WSAPROTOCOL_INFOW
  fn raise int (int)
  fn rand int ()
  fn realloc void *(void *, size_t)
- fn recv int (SOCKET, char *, int, int)
- fn recvfrom int (SOCKET, char *, int, int, struct sockaddr *, int *)
++fn recv int (SOCKET, char *, int, int)
++fn recvfrom int (SOCKET, char *, int, int, struct sockaddr *, int *)
  fn select int (int, fd_set *, fd_set *, fd_set *, const struct timeval *)
- fn send int (SOCKET, const char *, int, int)
- fn sendto int (SOCKET, const char *, int, int, const struct sockaddr *, int)
++fn send int (SOCKET, const char *, int, int)
++fn sendto int (SOCKET, const char *, int, int, const struct sockaddr *, int)
  fn setipv4sourcefilter int (SOCKET, IN_ADDR, IN_ADDR, MULTICAST_MODE_TYPE, ULONG, const IN_ADDR *)
 +fn setsockopt int (SOCKET, int, int, const char *, int)
  fn setsourcefilter int (SOCKET, ULONG, const SOCKADDR *, int, MULTICAST_MODE_TYPE, ULONG, const SOCKADDR_STORAGE *)

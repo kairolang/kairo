@@ -3,5 +3,6 @@
 
 arc4random_buf           @nofail @cost(5)            # user space, cannot fail
 getrandom                @eintr(retry)
+accept4                  @eintr(retry)
 clock_nanosleep          @ret @eintr(retry)          # returns the error number, as pthread calls do
 posix_fallocate          @ret

@@ -44,6 +44,11 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     pub type Stat = c::os::stat_t
     /// `struct timespec`.
     pub type Timespec = c::os::timespec_s
+    /// `struct timeval`, for SO_RCVTIMEO and SO_SNDTIMEO off Linux (os::linux
+    /// has the kernel's own).
+    pub type Timeval = c::os::timeval_s
+    /// `struct linger`, for SO_LINGER.
+    pub type Linger = c::os::linger_s
     /// `struct pollfd`.
     pub type PollFd = c::os::pollfd_s
     /// `struct winsize`, for TIOCGWINSZ.

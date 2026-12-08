@@ -16,12 +16,16 @@ lost osthread wasi: WASI without wasi-threads runs one thread
 lost signal wasi: WASI delivers no signals
 lost fs freestanding: a bare machine has no file system
 lost tty freestanding: a bare machine has no console; handle's target hook is its only output
+lost net legacy: the BIOS has no network stack outside PXE's UNDI driver, which sys does not drive
+lost net freestanding: a bare machine has no network device sys knows
 
 # Not written yet: each of these has a backend in the design. The line goes when it lands.
 lost fs wasi: its WASI backend (preopened directories, the path_ imports) is not written yet
 lost fs uefi, legacy: its firmware backend (SimpleFileSystem, int 13h) is not written yet
 lost tty wasi: its WASI backend (fd_fdstat_get) is not written yet
 lost tty uefi, legacy: its firmware backend (the text protocols, the BIOS data area) is not written yet
+lost net wasi: its WASI backend (wasi:sockets of preview 2) is not written yet; the shipped wasi-libc is preview 1, which cannot make a socket
+lost net uefi: its firmware backend (the TCP4, TCP6, UDP4, UDP6 and DNS4 protocols) is not written yet
 lost pipe wasi, uefi, legacy, freestanding: its stand-in (a ring buffer between two handles) is not written yet
 lost signal uefi, legacy, freestanding: its stand-in (the crash-handler hook) is not written yet
 lost osthread uefi: its backend (a core per thread through the MP services protocol) is not written yet
@@ -31,3 +35,5 @@ lost osthread legacy, freestanding: its backend (a core per thread, started by I
 # call a compile error with the reason; until then the function is left out there.
 # TODO(@unavailable) env::set wasi, uefi, legacy, freestanding: the environment is the host's copy (WASI) or there is none
 # TODO(@unavailable) poll::Poller::watch_exit wasi, uefi, legacy, freestanding: the tier runs one program and cannot start another
+# TODO(@unavailable) poll::Poller::submit_accept, submit_connect, submit_recv, submit_send wasi, uefi, legacy, freestanding: the tier has no sockets
+# TODO(@unavailable) net::OsAddr::unix_abstract darwin, freebsd, netbsd, windows: abstract Unix names are Linux's

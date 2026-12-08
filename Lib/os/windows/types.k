@@ -115,6 +115,7 @@ eval if defined!(_WIN32) {
     pub type SOCKADDR_IN6 = c::SOCKADDR_IN6
     pub type SOCKADDR_STORAGE = c::SOCKADDR_STORAGE
     pub type ADDRINFOW = c::ADDRINFOW
+    pub type LINGER = c::LINGER
 
     // callbacks into Kairo, in Kairo's own function shape; the shim's WINAPI
     // trampolines call them, so they are plain Kairo functions on every arch

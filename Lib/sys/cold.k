@@ -278,6 +278,12 @@ priv fn raise_spawn(code: i32, trap: bool, intr: bool) panic(SpawnError!) {
     fail_spawn(code)
 }
 
+priv fn raise_net(code: i32, trap: bool, intr: bool) panic(NetError!) {
+    if intr && interrupted(code) { return }
+    if trap { trap_misuse(code) }
+    fail_net(code)
+}
+
 eval if defined!(__linux__) {
     @cold_path @no_inline
     pub fn fs_neg(r: isize) panic(FsError!) {
@@ -337,6 +343,26 @@ eval if defined!(__linux__) {
     @cold_path @no_inline
     pub fn spawn_neg_trap_intr(r: isize) panic(SpawnError!) {
         raise_spawn((-r) as i32, true, true)
+    }
+
+    @cold_path @no_inline
+    pub fn net_neg(r: isize) panic(NetError!) {
+        raise_net((-r) as i32, false, false)
+    }
+
+    @cold_path @no_inline
+    pub fn net_neg_trap(r: isize) panic(NetError!) {
+        raise_net((-r) as i32, true, false)
+    }
+
+    @cold_path @no_inline
+    pub fn net_neg_intr(r: isize) panic(NetError!) {
+        raise_net((-r) as i32, false, true)
+    }
+
+    @cold_path @no_inline
+    pub fn net_neg_trap_intr(r: isize) panic(NetError!) {
+        raise_net((-r) as i32, true, true)
     }
 }
 
@@ -519,6 +545,26 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     @cold_path @no_inline
     pub fn spawn_errno_trap_intr() panic(SpawnError!) {
         raise_spawn(libc_code(), true, true)
+    }
+
+    @cold_path @no_inline
+    pub fn net_errno() panic(NetError!) {
+        raise_net(libc_code(), false, false)
+    }
+
+    @cold_path @no_inline
+    pub fn net_errno_trap() panic(NetError!) {
+        raise_net(libc_code(), true, false)
+    }
+
+    @cold_path @no_inline
+    pub fn net_errno_intr() panic(NetError!) {
+        raise_net(libc_code(), false, true)
+    }
+
+    @cold_path @no_inline
+    pub fn net_errno_trap_intr() panic(NetError!) {
+        raise_net(libc_code(), true, true)
     }
 
     @cold_path @no_inline
@@ -761,6 +807,36 @@ eval if defined!(_WIN32) {
     @cold_path @no_inline
     pub fn spawn_wsa_trap() panic(SpawnError!) {
         raise_spawn(wsa_code(), true, false)
+    }
+
+    @cold_path @no_inline
+    pub fn net_wsa() panic(NetError!) {
+        raise_net(wsa_code(), false, false)
+    }
+
+    @cold_path @no_inline
+    pub fn net_wsa_trap() panic(NetError!) {
+        raise_net(wsa_code(), true, false)
+    }
+
+    @cold_path @no_inline
+    pub fn net_sentinel() panic(NetError!) {
+        raise_net(win_code(), false, false)
+    }
+
+    @cold_path @no_inline
+    pub fn net_sentinel_trap() panic(NetError!) {
+        raise_net(win_code(), true, false)
+    }
+
+    @cold_path @no_inline
+    pub fn net_bool() panic(NetError!) {
+        raise_net(win_code(), false, false)
+    }
+
+    @cold_path @no_inline
+    pub fn net_bool_trap() panic(NetError!) {
+        raise_net(win_code(), true, false)
     }
 }
 

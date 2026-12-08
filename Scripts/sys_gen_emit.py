@@ -397,7 +397,12 @@ class Gen:
                     size = f"cold::clamp_max({size}, {limit})"
                 if narrow:
                     size = f"cold::clamp_{int_of(lt)}({size})"
-                hoist += [f"const unsafe *a{n} = unsafe ({a}.data() as {self.qtype(t, ct)})", f"const a{n}n = {size}"]
+                cptr = self.qtype(t, ct)
+                if re.search(r"\bc_w?char$", ct.strip()):     # a nullable u8 view reaches a character pointer through its own pointee
+                    cptr = f"{'unsafe *const' if 'const' in ct else 'unsafe *'} u8) as {cptr}".replace("unsafe * u8", "unsafe *u8")
+                    hoist += [f"const unsafe *a{n} = unsafe (({a}.data() as {cptr})", f"const a{n}n = {size}"]
+                else:
+                    hoist += [f"const unsafe *a{n} = unsafe ({a}.data() as {cptr})", f"const a{n}n = {size}"]
                 args += [f"a{n}", f"a{n}n"]
                 ci += 2
             elif a in names:
@@ -920,7 +925,9 @@ class Gen:
         """A generated file: [(line, source line or 0)]."""
         self.imports, self.flags, self.once, self.cur, self.ctypes = {}, [], [], src, set()
         rel = Path(src.path).relative_to(self.sys_root).as_posix()
-        if not src.functions and not src.types:
+        top = src.module.split("::")[0]
+        # a hand-written file is copied as it is, unless TIERS loses its module somewhere: it needs the guard too
+        if not src.functions and not src.types and not any(m == top for m, _ in self.tiers.lost):
             return [(ln, i + 1) for i, ln in enumerate(src.text)]
         fn_at = {f.sig_start - 1: f for f in src.functions}
         body, i = [], 0
@@ -956,7 +963,6 @@ class Gen:
                 head.append((f"import builtin::ctypes::{ty}", 0))
         if any("cold::" in ln for ln, _ in body) and not any(re.match(r"import .*\bcold\b", ln) for ln in src.text):
             head.append(("import module::cold", 0))
-        top = src.module.split("::")[0]
         for (module, tier), reason in sorted(self.tiers.lost.items()):
             if module != top:
                 continue

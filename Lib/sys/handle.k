@@ -38,6 +38,7 @@ pub struct RawHandle {
     //@ raw linux, posix, wasi: i32 = value as i32 <- RawHandle { value: r as isize }
     //@ raw linux: isize = value <- RawHandle { value: r }
     //@ raw windows: HANDLE = unsafe (value as usize as HANDLE) <- RawHandle { value: unsafe (r as usize) as isize }
+    //@ raw windows: SOCKET = value as SOCKET <- RawHandle { value: r as isize }
     //@ raw else: isize = value <- RawHandle { value: r }
 }
 

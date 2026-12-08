@@ -43,11 +43,6 @@ import module::handle::Handle
 import module::handle::RawHandle
 import module::os_str::*
 
-// fs is lost where process is: importing it there would report fs first
-eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(_WIN32) {
-    import module::fs
-}
-
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     import os::posix::errno as posix_errno
     import os::posix::fcntl as posix_fcntl
@@ -128,9 +123,9 @@ pub fn abort() -> ! {
 
 /// The path of the file this process runs. Linux reads /proc/self/exe,
 /// which names the file even after a rename; macOS gives the path it was
-/// started by, resolved; FreeBSD and NetBSD ask the kernel; Windows gives
-/// the module's path.
-//@ linux:   hand
+/// started by, which may hold a symbolic link or ".."; FreeBSD and NetBSD
+/// ask the kernel; Windows gives the module's path.
+//@ linux:   readlinkat(AT_FDCWD, proc_self_exe(), out buf[], cap)
 //@ darwin:  hand
 //@ freebsd: hand
 //@ netbsd:  hand
@@ -677,12 +672,22 @@ eval if defined!(__linux__) {
         }
     }
 
-    priv fn exe_path_linux() panic(SpawnError!) -> OsString {
-        try {
-            return fs::read_link(OsStr::of("/proc/self/exe"))
-        } catch e: AlreadyExists {
-            panic IoError { kind: ErrorKind::AlreadyExists, code: e.code }
-        }
+    priv inline fn proc_self_exe() -> unsafe *const c_char {
+        return "/proc/self/exe".c_str()
+    }
+}
+
+// The tiers TIERS marks lost: the module's guard has failed the build, and
+// these only keep Child's bodies from adding errors of their own.
+eval if !(defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(_WIN32)) {
+    priv fn close_owned(h: RawHandle) {
+    }
+
+    priv fn reap(pid: u32, handle: RawHandle, block: bool) panic(SpawnError!) -> ExitStatus? {
+        return null
+    }
+
+    priv fn kill_child(pid: u32, handle: RawHandle) panic(SpawnError!) {
     }
 }
 
@@ -844,8 +849,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
 }
 
 eval if defined!(__APPLE__) {
-    // _NSGetExecutablePath gives the path the program was started by,
-    // which may hold symlinks and ".."; resolved, as Rust std does.
+    // the size first: a path may be longer than PATH_MAX
     priv fn exe_path_darwin() panic(SpawnError!) -> OsString {
         var size: u32 = 0
         unsafe darwin_libc::ns_get_executable_path(&null, unsafe &size)
@@ -855,12 +859,7 @@ eval if defined!(__APPLE__) {
         }
 
         var view: [const u8;] = buf
-        const raw = OsString::from_c_bytes(view)
-        try {
-            return fs::canonicalize(raw.as_os_str())
-        } catch e: AlreadyExists {
-            panic IoError { kind: ErrorKind::AlreadyExists, code: e.code }
-        }
+        return OsString::from_c_bytes(view)
     }
 }
 
