@@ -1,0 +1,89 @@
+/* --- The Kairo Project ----------------------- Lib/os/include/compare --- *
+ *
+ *   <compare> for a UEFI target, which has no C++ library: the three
+ *   comparison category types the language's <=> yields, in the shape the
+ *   compiler requires of them.
+ *
+ *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+ *   Copyright (c) 2026 Dhruvan Kartik
+ *
+ * ------------------------------------------------------------------------ */
+
+#pragma once
+
+namespace std {
+
+namespace os_compare {
+/* only the literal 0 converts to it */
+struct zero {
+    consteval zero(int z) {
+        if (z != 0) {
+            __builtin_unreachable();
+        }
+    }
+};
+} // namespace os_compare
+
+#define OS_COMPARE_OPS(T, lt, gt)                                                            \
+    friend constexpr bool operator==(T a, T b) noexcept = default;                           \
+    friend constexpr bool operator==(T a, os_compare::zero) noexcept { return a.v_ == 0; }   \
+    friend constexpr bool operator<(T a, os_compare::zero) noexcept { return a.v_ == lt; }   \
+    friend constexpr bool operator>(T a, os_compare::zero) noexcept { return a.v_ == gt; }   \
+    friend constexpr bool operator<=(T a, os_compare::zero) noexcept { return a.v_ == lt || a.v_ == 0; } \
+    friend constexpr bool operator>=(T a, os_compare::zero) noexcept { return a.v_ == gt || a.v_ == 0; }
+
+class partial_ordering {
+    signed char v_;
+    constexpr explicit partial_ordering(signed char v) noexcept : v_(v) {}
+    friend class weak_ordering;
+    friend class strong_ordering;
+
+  public:
+    static const partial_ordering less;
+    static const partial_ordering equivalent;
+    static const partial_ordering greater;
+    static const partial_ordering unordered;
+    OS_COMPARE_OPS(partial_ordering, -1, 1)
+};
+inline constexpr partial_ordering partial_ordering::less{-1};
+inline constexpr partial_ordering partial_ordering::equivalent{0};
+inline constexpr partial_ordering partial_ordering::greater{1};
+inline constexpr partial_ordering partial_ordering::unordered{-127};
+
+class weak_ordering {
+    signed char v_;
+    constexpr explicit weak_ordering(signed char v) noexcept : v_(v) {}
+    friend class strong_ordering;
+
+  public:
+    static const weak_ordering less;
+    static const weak_ordering equivalent;
+    static const weak_ordering greater;
+    constexpr operator partial_ordering() const noexcept { return partial_ordering(v_); }
+    OS_COMPARE_OPS(weak_ordering, -1, 1)
+};
+inline constexpr weak_ordering weak_ordering::less{-1};
+inline constexpr weak_ordering weak_ordering::equivalent{0};
+inline constexpr weak_ordering weak_ordering::greater{1};
+
+class strong_ordering {
+    signed char v_;
+    constexpr explicit strong_ordering(signed char v) noexcept : v_(v) {}
+
+  public:
+    static const strong_ordering less;
+    static const strong_ordering equal;
+    static const strong_ordering equivalent;
+    static const strong_ordering greater;
+    constexpr operator partial_ordering() const noexcept { return partial_ordering(v_); }
+    constexpr operator weak_ordering() const noexcept { return weak_ordering(v_); }
+    OS_COMPARE_OPS(strong_ordering, -1, 1)
+};
+inline constexpr strong_ordering strong_ordering::less{-1};
+inline constexpr strong_ordering strong_ordering::equal{0};
+inline constexpr strong_ordering strong_ordering::equivalent{0};
+inline constexpr strong_ordering strong_ordering::greater{1};
+
+#undef OS_COMPARE_OPS
+
+} // namespace std

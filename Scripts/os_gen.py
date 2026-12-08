@@ -208,10 +208,21 @@ def run_clang(t, args, inp):
     return sh(clang_cmd(t, args, inp), timeout=1800)
 
 
+def family_headers(f) -> list:
+    """The headers of family `f`: the manifest's list, then the share files its HEADER_GLOBS take."""
+    out = list(M.HEADERS[f])
+    g = M.HEADER_GLOBS.get(f)
+    if g:
+        root = Env.share / g["input"]
+        for pat in g["take"]:
+            out += [str(p.relative_to(root)) for p in sorted(root.glob(pat)) if str(p.relative_to(root)) not in g["skip"]]
+    return out
+
+
 def header_body(fams, defines_for=None):
     seen, out = set(), []
     for f in fams:
-        for h in M.HEADERS[f]:
+        for h in family_headers(f):
             if h not in seen:
                 seen.add(h)
                 out.append(h)
@@ -269,7 +280,8 @@ def probe_ints(t, td, body, names, depth=0) -> dict:
         idx = int(re.match(r"(\d+):", blk).group(1))
         decided.add(idx)
         if m and idx not in rejected:
-            out[names[idx]] = (re.findall(r"'([^']+)'", m.group(2))[-1].replace("const ", ""), int(m.group(3)))
+            q = [x.replace("const ", "") for x in re.findall(r"'([^']+)'", m.group(2))]
+            out[names[idx]] = (q[-1], int(m.group(3)), q[0])       # desugared type, value, type as written
     todo = [n for i, n in enumerate(names) if i not in decided]
     if todo and len(todo) == len(names) and len(names) == 1:
         return out                      # a single name nothing was said about: not an integer constant
@@ -333,6 +345,75 @@ def c_functions(t, td, body) -> dict:
         if nt not in fns[name]:
             fns[name].append(nt)
     return fns
+
+
+TOP = re.compile(r"^[|`]-(\w+) 0x[0-9a-f]+ (?:prev 0x[0-9a-f]+ )?<[^>]*> (?:\S+:\d+(?::\d+)? )?(.*)$")
+ANON = "\0"            # the struct of a `typedef struct { ... } NAME;`, until NAME is read
+TYPE_NAME = re.compile(r"[A-Z][A-Z0-9_]*$")
+ENUM_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*$")
+
+
+def c_types(t, td, body) -> dict:
+    """For a TYPES_FROM family: {"types": {name: file}, "enums": {name: [enum type, file]}, "members": {"Struct.Field":
+    type}} of the family's headers: file-scope typedefs with an all-capitals name, the enumerators of an enum that has
+    such a name, and the function-pointer fields of each struct (a protocol's member functions)."""
+    tu = os.path.join(td, "types.cc")
+    Path(tu).write_text(body)
+    r = run_clang(t, ["-x", "c++", "-fsyntax-only", "-w", "-std=c++20", "-Xclang", "-ast-dump", "-fno-color-diagnostics"], tu)
+    types, enums, members, cur, rec = {}, {}, {}, "", None
+    only = M.ONLY_FROM.get(t[3][-1])
+
+    def rel(f):
+        return re.sub(r"^.*?/(include|mingw|usr)/", "", f)
+
+    def ok(name, rx):
+        return rx.match(name) and "__" not in name and name not in M.TYPE_EXCLUDE
+
+    for ln in r.stdout.splitlines():
+        mf = LOC_FILE.findall(ln)
+        if mf:
+            cur = mf[-1]
+        if "/clang/" in cur or not cur or (only and not re.search(only, cur)):
+            continue
+        top = TOP.match(ln)
+        if top:
+            kind, rest = top.groups()
+            rec = None
+            words = [w for w in rest.split(" '")[0].split() if w not in ("referenced", "used", "implicit")]
+            if kind == "TypedefDecl" and "implicit" not in rest.split(" '")[0].split() and words and ok(words[-1], TYPE_NAME):
+                types[words[-1]] = rel(cur)
+                # `typedef struct { ... } NAME;`: the fields just read belong to this name
+                for k in [k for k in members if k.startswith(ANON)]:
+                    members[words[-1] + k[len(ANON):]] = members.pop(k)
+            elif kind == "CXXRecordDecl" and "definition" in words and "struct" in words:
+                nm = words[words.index("struct") + 1]
+                rec = ANON if nm == "definition" else nm.lstrip("_")
+            for k in [k for k in members if k.startswith(ANON)] if kind != "CXXRecordDecl" else []:
+                del members[k]
+            continue
+        m = re.match(r"^\| [|`]-EnumConstantDecl 0x[0-9a-f]+ <[^>]*> \S+ (?:referenced )?(\w+) '(\w+)'", ln)
+        if m and ok(m.group(1), ENUM_NAME) and ok(m.group(2), TYPE_NAME):
+            enums[m.group(1)] = [m.group(2), rel(cur)]
+            continue
+        m = re.match(r"^\| [|`]-FieldDecl 0x[0-9a-f]+ <[^>]*> \S+ (?:referenced )?(\w+) '.*?'(?::'(.*)')?$", ln)
+        if m and rec and "(*)" in ln:
+            ty = (m.group(2) or re.findall(r"'([^']*)'", ln)[-1]).replace("(*)", "")
+            members[f"{rec}.{m.group(1)}"] = norm_type(re.sub(r"\b(EFIAPI|__cdecl)\s*", "", ty))
+    return {"types": types, "enums": enums, "members": members}
+
+
+def guid_macros(t, td, body, macros, ints) -> dict:
+    """{name: file} of the object-like macros that initialize a GUID: any that is no integer and compiles as one
+    (a braced body, or the older name of such a macro)."""
+    only = M.ONLY_FROM.get(t[3][-1])
+    names = sorted(n for n, (f, v) in macros.items() if v and n not in ints and NAME_RE.match(n) and excluded(n) is None
+                   and (only is None or re.search(only, f)))
+    tu = os.path.join(td, "guids.cc")
+    base = body.count("\n") + 1
+    Path(tu).write_text(body + "".join(f"constexpr {M.GUID_TYPE} kg_{i} = {n};\n" for i, n in enumerate(names)))
+    r = run_clang(t, ["-x", "c++", "-fsyntax-only", "-w", "-ferror-limit=0", "-std=c++20", "-fno-color-diagnostics"], tu)
+    bad = {int(m.group(1)) - base for m in re.finditer(r"guids\.cc:(\d+):\d+: error", r.stderr)}
+    return {n: re.sub(r"^.*?/(include|mingw|usr)/", "", macros[n][0]) for i, n in enumerate(names) if i not in bad}
 
 
 def kairo_cmd(t, files, extra=(), tree_sysroot=True, full=False):
@@ -441,14 +522,23 @@ def harvest_target(t) -> dict:
                  and not re.search(M.EXCLUDE_FILES, v[0]) and (only is None or re.search(only, v[0]))}
         raw = probe_ints(t, td, body, sorted(cands))
         ints = {}
-        for n, (ctype, val) in raw.items():
+        typed = fams[-1] in M.TYPES_FROM
+        for n, (ctype, val, sugar) in raw.items():
             f, _ = cands[n]
             ints[n] = {"t": ctype, "v": val, "f": re.sub(r"^.*?/(include|mingw|usr)/", "", f),
                        "h": spelled(owner_of.get(f)) or "?"}
+            if typed:
+                ints[n]["s"] = sugar
         defined = sorted(n for n in cands)
         refused = namebang_refused(t, td, body, ints)
-        fns = c_functions(t, td, body)
-    return {"label": label, "defined": defined, "ints": ints, "fmacros": fmacros, "refused": refused, "fns": fns}
+        # a typed family's functions are its structs' members; what its headers declare beside them are helper
+        # libraries of the header's own project, which no image can link
+        fns = {} if typed else c_functions(t, td, body)
+        out = {"label": label, "defined": defined, "ints": ints, "fmacros": fmacros, "refused": refused, "fns": fns}
+        if typed:
+            out.update(c_types(t, td, body))
+            out["guids"] = guid_macros(t, td, body, macros, ints)
+    return out
 
 
 def harvest_cmd(a):
@@ -559,7 +649,7 @@ def generate(libos_seed: Path, with_api=True, with_layout=True, partial=False) -
     targets = [t for t in M.TARGETS if not partial or (HARVEST_DIR() / f"{t[0]}.json").is_file()]
     H = load_harvest([t[0] for t in targets])
     seed = G.read_seed(libos_seed)
-    entries, rep = G.build_model(H, seed, targets)
+    entries, rep = G.build_model(H, seed, targets, legacy_names())
     G.split_areas(entries)
     files = {}
     stems = collections.defaultdict(set)
@@ -575,9 +665,19 @@ def generate(libos_seed: Path, with_api=True, with_layout=True, partial=False) -
             files[f"Lib/os/{m}/{stem}.k"] = G.area_file(m, stem, es, M.SHIM[m], type_imports)
             stems[m].add(stem)
         files[f"Lib/os/{mod}/module.k"] = G.blank_module(mod)
-        vals = [e for e in d.values() if e.value]
+    # one values and one GUID header per shim: os::legacy's EFI areas read os::uefi's
+    for shim in sorted(set(M.SHIM[m] for m in entries)):
+        mods = [m for m in sorted(entries) if M.SHIM[m] == shim]
+        stem = shim.rsplit(".", 1)[0]
+        vals = [e for m in mods for e in entries[m].values() if e.value]
         if vals:
-            files[f"Lib/os/include/{mod}_values.hh"] = G.values_header(mod, vals, M.SHIM[mod])
+            files[f"Lib/os/include/{stem}_values.hh"] = G.values_header(stem, vals, shim)
+        guids = [e for m in mods for e in entries[m].values() if e.kind == "guid"]
+        if guids:
+            files[f"Lib/os/include/{stem}_guids.hh"] = G.guids_header(stem, guids, shim)
+    for mod in sorted(M.TYPES_FROM):
+        if mod in entries:
+            files[f"Lib/os/include/{mod}_headers.hh"] = G.headers_header(mod, family_headers(mod), M.SHIM[mod])
     tab = os_syscalls.load(SYSCALLS_DIR())
     files["Lib/os/linux/nr.k"] = G.nr_file(tab["abi"])
     stems["linux"].add("nr")
@@ -595,6 +695,35 @@ def generate(libos_seed: Path, with_api=True, with_layout=True, partial=False) -
     return files, rep, entries
 
 
+def legacy_names() -> set:
+    """The C names of the LEGACY_FROM family that EDK2 marks as EFI 1.1's: defined in a header whose description
+    carries LEGACY_MARK, or in the statement right under a comment that does."""
+    out = set()
+    mark = re.compile(M.LEGACY_MARK)
+    g = M.HEADER_GLOBS[M.LEGACY_FROM]
+    root = Env.share / g["input"]
+    for h in family_headers(M.LEGACY_FROM):
+        f = root / h
+        if not f.is_file():
+            continue
+        lines = f.read_text(errors="replace").splitlines()
+        head = "\n".join(lines[: next((i for i, l in enumerate(lines) if l.strip().startswith("**/")), 0)])
+        whole = bool(mark.search(head))
+        hot = False
+        for l in lines:
+            s = l.strip()
+            if s.startswith("//"):
+                hot = hot or bool(mark.search(s))
+                continue
+            if not s:
+                continue
+            m = re.match(r"#define\s+(\w+)", s) or re.match(r"typedef\s+[\w\s\*]+?\b(\w+)\s*;", s)
+            if m and (hot or whole):
+                out.add(m.group(1))
+            hot = False
+    return out
+
+
 def SYSCALLS_DIR():
     """The share's derived syscall table: beside the api-headers of the staging share, else in the share itself."""
     near = Env.api_headers.parent.parent / "linux-syscalls"
@@ -604,8 +733,8 @@ def SYSCALLS_DIR():
 def api_files(H, entries, tab, libos, stems) -> dict:
     """Lib/os/<module>/api.txt for every module."""
     members = {"posix": [t[0] for t in M.TARGETS if "posix" in t[3]]}
-    for f in ("linux", "darwin", "freebsd", "netbsd", "windows", "wasi"):
-        members[f] = [t[0] for t in M.TARGETS if f in t[3]]
+    for f in M.FAMILIES[1:]:
+        members[f] = [t[0] for t in M.TARGETS if (M.LEGACY_FROM if f == "legacy" else f) in t[3]]
     out = {}
     sig = tab["sig"]
     for mod, labels in members.items():
@@ -631,8 +760,19 @@ def api_files(H, entries, tab, libos, stems) -> dict:
                 macros.setdefault(n, set()).add(m[n])
         hand = hand_files(libos, mod, stems.get(mod, set()))
         kents, bound = kairo_part(hand)
+        if mod not in entries:
+            continue
         for e in entries.get(mod, {}).values():
-            kents.add(f"eval {e.name}: {e.ty}")
+            kents.add(f"type {e.name}" if e.kind == "type" else f"eval {e.name}: {e.ty}")
+        # a typed family's functions are its structs' members; each lands in the module that exports the struct
+        if any(m in M.TYPES_FROM for m in (mod, M.LEGACY_FROM if mod == "legacy" else mod)):
+            mine = {e.name for e in entries[mod].values() if e.kind == "type"}
+            fns = {}
+            for l in labels:
+                for k, ty in H.get(l, {}).get("members", {}).items():
+                    if k.split(".")[0] in mine and ty not in fns.setdefault(k, []):
+                        fns[k].append(ty)
+            macros = {} if mod == "legacy" else macros
         sys_ = {}
         if mod == "linux":
             src = "".join(f.read_text() for f in hand)
@@ -847,7 +987,7 @@ def verify_cmd(a):
     kairo = Env.kairo
     seed = G.read_seed(libos)
     H = load_harvest([t[0] for t in M.TARGETS])
-    entries, _ = G.build_model(H, seed)
+    entries, _ = G.build_model(H, seed, legacy=legacy_names())
     G.split_areas(entries)
     todo = [LABELS[l] for l in a.targets] if a.targets else [t for t in M.TARGETS if t[0] in H]
     bad = 0
@@ -855,7 +995,7 @@ def verify_cmd(a):
         label, triple, source, fams, arch, libc, release = t
         by = collections.defaultdict(list)
         count = 0
-        for mod in fams:
+        for mod in fams + (["legacy"] if M.LEGACY_FROM in fams else []):
             for e in entries.get(mod, {}).values():
                 if label in e.members or e.extra:
                     m, stem = G.layout(e)

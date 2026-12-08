@@ -37,6 +37,7 @@ is fetched. Sources, in the order kairo-sysroots' curate/ scripts consumed them:
                   (EXTRA targets' tables): the rule the tables follow, which ksys compiles from
   mingw-crt/, wasi-libc/  sources + tables the mingw and wasi providers build the libc from
                   (Scripts/mingw_crt_recipe.py, Scripts/wasi_libc_recipe.py)
+  edk2/           MdePkg/Include of EDK2 at EDK2_TAG (--edk2-src), verbatim: the uefi family's headers
   families/ quirks.toml shims/ validate/   written from the tables in this file; each recipe
                   renders the curated SYSROOT.toml byte for byte (checked by --report)
 
@@ -93,11 +94,15 @@ MINGW_FROM_RUNTIMES = {"libc++.a", "libc++abi.a", "libc++experimental.a", "libun
 BSD = {"freebsd": ("14.4", ["x86_64", "aarch64"]), "netbsd": ("10.1", ["x86_64"])}
 # From-source inputs (Zig-style: the libc built from shipped sources + tables, no prebuilt
 # per-target base). Registered whenever their dir exists, so a run that skips them keeps them.
-EXTRA_KEYS = ["mingw-crt", "wasi-libc", "runtimes-template", "linux-syscalls", "glibc/api-headers"]
+EXTRA_KEYS = ["mingw-crt", "wasi-libc", "runtimes-template", "linux-syscalls", "glibc/api-headers", "edk2"]
 # What Scripts/os_gen.py harvests from and no sysroot is built from: the syscall table, and the
 # headers of the glibc releases named here as each release installs them (the floor and the
 # default; the newest is glibc/headers). Steps of their own, run by name with --only.
-OS_STEPS = ["linux-syscalls", "glibc-api"]
+OS_STEPS = ["linux-syscalls", "glibc-api", "edk2"]
+# The UEFI interface headers: EDK2's MdePkg/Include at this tag, the last one with a ProcessorBind.h
+# for every arch the uefi family builds (32-bit Arm left EDK2 after it).
+EDK2_TAG = "edk2-stable202508"
+EDK2_COMMIT = "d46aa46c8361194521391aa581593e556c707c6e"
 GLIBC_API_TAGS = ["2.17", "2.31"]
 
 LICENSES = {   # input key prefix -> SPDX (sources.toml in kairo-sysroots)
@@ -113,6 +118,7 @@ LICENSES = {   # input key prefix -> SPDX (sources.toml in kairo-sysroots)
     "runtimes-template": "Apache-2.0 WITH LLVM-exception",   # the rule the tables follow, same headers
     "mingw-crt": "ZPL-2.1 AND LicenseRef-mingw-w64-public-domain",   # mingw-w64-crt sources + tables
     "wasi-libc": "Apache-2.0 WITH LLVM-exception AND MIT AND CC0-1.0",   # wasi-libc sources + tables
+    "edk2": "BSD-2-Clause-Patent",   # MdePkg/Include, headers only
 }
 
 # glibc/src is glibc's files (LGPL, each with its link exception) plus Kairo's own replacements
@@ -963,6 +969,61 @@ resource_dir  = "compiler-rt"
 run = "wasmtime-or-node-if-present"
 '''
 
+FAMILIES["uefi"] = '''\
+# UEFI firmware as the platform: EDK2's interface headers and a builtins archive. No C library,
+# no C++ runtimes, no crt: an image is the program's objects and its entry is efi_main.
+family       = "uefi"
+provider     = "uefi"
+arches       = ["x86_64", "i686", "aarch64", "armv7", "riscv64", "loongarch64"]
+name         = "{arch}-unknown-uefi"
+triple       = "{arch}-unknown-uefi"
+inputs       = ["edk2"]
+runtimes     = []
+crt_objects  = false
+static_only  = true
+baremetal    = true
+resource_layout = "lib"
+builtins_name   = "libclang_rt.builtins.a"
+
+[per_arch.edk2]                                   # MdePkg/Include/<dir>/ProcessorBind.h
+x86_64      = "X64"
+i686        = "Ia32"
+aarch64     = "AArch64"
+armv7       = "Arm"
+riscv64     = "RiscV64"
+loongarch64 = "LoongArch64"
+
+[builtins]                                        # compiled by the provider, one kcc -c per source
+source  = "provider"
+dir     = "compiler-rt/lib/builtins"
+c_flags = ["-O2", "-ffreestanding", "-fno-builtin", "-fpic", "-fvisibility=hidden", "-DVISIBILITY_HIDDEN", "-fno-stack-protector", "-mno-stack-arg-probe", "-Wno-unused-command-line-argument"]
+sources = ["ashldi3.c", "ashrdi3.c", "lshrdi3.c", "muldi3.c", "divdi3.c", "moddi3.c", "udivdi3.c", "umoddi3.c", "divmoddi4.c", "udivmoddi4.c", "mulodi4.c", "mulosi4.c", "cmpdi2.c", "ucmpdi2.c", "ashlti3.c", "ashrti3.c", "lshrti3.c", "multi3.c", "divti3.c", "modti3.c", "udivti3.c", "umodti3.c", "divmodti4.c", "udivmodti4.c", "muloti4.c", "cmpti2.c", "ucmpti2.c", "clzsi2.c", "clzdi2.c", "clzti2.c", "ctzsi2.c", "ctzdi2.c", "ctzti2.c", "popcountsi2.c", "popcountdi2.c", "popcountti2.c", "bswapsi2.c", "bswapdi2.c", "fixdfdi.c", "fixsfdi.c", "fixunsdfdi.c", "fixunssfdi.c", "floatdidf.c", "floatdisf.c", "floatundidf.c", "floatundisf.c", "fixdfti.c", "fixsfti.c", "fixunsdfti.c", "fixunssfti.c", "floattidf.c", "floattisf.c", "floatuntidf.c", "floatuntisf.c", "truncsfbf2.c", "truncdfbf2.c", "extendbfsf2.c"]
+# AArch32 divides through the run-time ABI helpers (__rt_udiv and the rest on a PE target)
+sources_arm = ["arm/aeabi_idivmod.S", "arm/aeabi_uidivmod.S", "arm/aeabi_ldivmod.S", "arm/aeabi_uldivmod.S", "arm/divmodsi4.S", "arm/udivmodsi4.S", "arm/aeabi_div0.c"]
+
+[bundle_layout]                                   # input subdir = root subdir, copied verbatim
+"Include" = "include"
+
+[toml]
+triple        = "{triple}"
+llvm_version  = "23.1.6"
+family        = "uefi"
+sysroot       = "."
+include_dirs  = ["include/{per_arch.edk2}", "include"]
+lib_dirs      = ["lib"]
+has_libcxx    = false
+static        = true
+crt_startup   = []
+crt_end       = []
+libc_link     = []
+libcxx_link   = []
+rtlib         = "compiler-rt"
+linker        = "lld"
+
+[validate]
+run = "structure"
+'''
+
 FAMILIES["msvc"] = '''\
 # Windows / MSVC. User provider: the Microsoft CRT + Windows SDK come from --input (an xwin
 # splat) and are never shipped. Reference invocation: kairo-sysroots curate/msvc.sh
@@ -1444,6 +1505,7 @@ class Ctx:
         self.mingw_defs = {}    # arch -> {lib name: def name}
         self.glibc_stub_ok = {}  # arch -> {curated DSO file name: abilist stem} (stubs proven equal)
         self.glibc_git = a.glibc_git.resolve()
+        self.edk2_src = a.edk2_src.resolve()
 
 
 def build_data(c: Ctx) -> None:
@@ -1980,6 +2042,34 @@ def build_bsd(c: Ctx) -> None:
                            "-nostdinc++ and libcxx/ replace), usr/lib, lib"]
 
 
+def edk2_checkout(c: Ctx) -> Path:
+    """The EDK2 source tree at the pinned commit (--edk2-src); only MdePkg/Include and License.txt are read."""
+    src = c.edk2_src
+    head = subprocess.run(["git", "-C", str(src), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    if head != EDK2_COMMIT:
+        die(f"edk2: {src} is not EDK2 at {EDK2_TAG} ({EDK2_COMMIT}); make it with\n"
+            f"  git clone --depth 1 --branch {EDK2_TAG} --filter=blob:none --sparse https://github.com/tianocore/edk2 {src}\n"
+            f"  git -C {src} sparse-checkout set MdePkg/Include")
+    return src
+
+
+def edk2_license(c: Ctx, out: Path) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(edk2_checkout(c) / "License.txt", out / "License.txt")
+
+
+def build_edk2(c: Ctx) -> None:
+    """edk2/Include/: MdePkg/Include of the pinned EDK2 tag, verbatim: the UEFI and PI interface
+    headers and one ProcessorBind.h per arch. No sysroot code is built from it."""
+    src = edk2_checkout(c)
+    out = fresh(c.share / "edk2")
+    copy_tree(src / "MdePkg" / "Include", out / "Include")
+    sweep_links(out, c.dropped_links.setdefault("edk2", []))
+    edk2_license(c, c.share / "licenses" / "edk2")
+    n = sum(1 for p in (out / "Include").rglob("*") if p.is_file())
+    c.prov["edk2"] = [f"tianocore/edk2 tag {EDK2_TAG} (commit {EDK2_COMMIT}): MdePkg/Include, {n} files, verbatim"]
+
+
 def build_licenses(c: Ctx) -> None:
     lt, out = ROOT / "Scripts" / "license-texts", fresh(c.share / "licenses")
     m = ROOT / "Lib" / "libc" / "mingw"
@@ -2021,6 +2111,8 @@ def build_licenses(c: Ctx) -> None:
             (out / comp / f"{n}.txt").write_bytes(txt)
     for f in (ROOT / "Lib/libc/wasi/libc-top-half/musl").glob("COPYRIGHT"):
         shutil.copyfile(f, out / "wasi-libc" / "musl-COPYRIGHT")
+    if (c.share / "edk2").is_dir():
+        edk2_license(c, out / "edk2")
 
 
 def build_runtimes_recipe(c: Ctx) -> None:
@@ -2451,6 +2543,8 @@ def main() -> int:
                          "(UAPI_KERNEL: headers_install out of tree, O= under the scratch dir)")
     ap.add_argument("--glibc-git", type=Path, default=ROOT / "build" / "sysgen" / "glibc",
                     help="glibc step: glibc git clone with the release tags (abilists, headers, crt sources)")
+    ap.add_argument("--edk2-src", type=Path, default=ROOT / "build" / "sysgen" / "edk2",
+                    help=f"an EDK2 checkout at {EDK2_TAG}, for the edk2 step")
     ap.add_argument("--keep-runtimes", action="store_true",
                     help="with --only over a finished share: rewrite the registry and provenance without restaging "
                          "the runtimes; the runtimes entry stays as the registry holds it")
@@ -2484,7 +2578,7 @@ def main() -> int:
           "mingw": build_mingw, "bsd": build_bsd, "runtimes-recipe": build_runtimes_recipe,
           "runtimes-template": build_runtimes_template,
           "mingw-crt": build_mingw_crt, "wasi-libc": build_wasi_libc, "licenses": build_licenses,
-          "linux-syscalls": build_linux_syscalls, "glibc-api": build_glibc_api}
+          "linux-syscalls": build_linux_syscalls, "glibc-api": build_glibc_api, "edk2": build_edk2}
     for s in steps:
         log(f"== {s}")
         fn[s](c)

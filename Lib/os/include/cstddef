@@ -1,0 +1,21 @@
+/* --- The Kairo Project ----------------------- Lib/os/include/cstddef --- *
+ *
+ *   <cstddef> for a UEFI target, which has no C++ library: the names of
+ *   <stddef.h> in namespace std. On the include path of a UEFI build only.
+ *
+ *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+ *   Copyright (c) 2026 Dhruvan Kartik
+ *
+ * ------------------------------------------------------------------------ */
+
+#pragma once
+
+#include <stddef.h>
+
+namespace std {
+using ::max_align_t;
+using ::ptrdiff_t;
+using ::size_t;
+using nullptr_t = decltype(nullptr);
+enum class byte : unsigned char {};
+} // namespace std

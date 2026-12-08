@@ -623,6 +623,56 @@ pub class FlagTranslator {
     /// ### Parameters
     /// - `missing_plugins`: receives each --pass-plugin path that is not a
     ///   file; the caller reports them (this file reports nothing).
+    /// What a UEFI target adds to a clang line whose triple is `triple`
+    /// (Toolchain::backend_triple), which does not say UEFI to clang.
+    ///
+    /// - `__UEFI__`, and none of the Windows macros a windows-gnu triple
+    ///   predefines: the code is for firmware, and a header that tests
+    ///   _WIN32 must not take its Windows branch.
+    /// - no stack probes: nothing defines __chkstk, and firmware commits its
+    ///   whole stack.
+    /// - on the ELF arches, position-independent code for a self-relocating
+    ///   image, and the 16-bit wchar_t of UEFI's CHAR16.
+    /// - C and C++ inputs are freestanding (their <stdint.h> is clang's own).
+    ///   A Kairo TU's line is not: its lowered form relies on the builtins
+    ///   -ffreestanding turns off.
+    pub static fn uefi(const triple: string, cc1: bool) -> [string] {
+        var o: [string]
+        var tr = llvm::Triple(llvm::Triple::normalize(kairo::sref(triple)))
+        if !cc1 {
+            _fx_push(&o, "-ffreestanding")
+        }
+
+        if tr.isOSBinFormatCOFF() {
+            _fx_push(&o, "-mno-stack-arg-probe")
+        } else if cc1 {
+            _fx_push2(&o, "-mrelocation-model", "pic")
+            _fx_push2(&o, "-pic-level", "2")
+            _fx_push(&o, "-pic-is-pie")
+            _fx_push(&o, "-fwchar-type=short")
+            _fx_push(&o, "-fno-signed-wchar")
+        } else {
+            _fx_push(&o, "-fpie")
+            _fx_push(&o, "-fshort-wchar")
+        }
+
+        if tr.isOSWindows() {
+            var win: [string] = [
+                "_WIN32",      "_WIN64",  "WIN32",     "WIN64",   "WINNT",     "__WIN32",
+                "__WIN32__",   "__WIN64", "__WIN64__", "__WINNT", "__WINNT__", "__MINGW32__",
+                "__MINGW64__",
+            ]
+
+            for *m in win {
+                _fx_push(&o, f"-U{*m}")
+            }
+        }
+
+        _fx_push(&o, "-D__UEFI__=1")
+
+        return o
+    }
+
     pub static fn codegen(@inout inv:      CompilerInvocation,
                           const triple:    string,
                           sp:              ClangSpelling,
@@ -941,6 +991,12 @@ pub class FlagTranslator {
             }
         }
 
+        if tgt->is_uefi() {
+            for *w in FlagTranslator::uefi(triple, cc1) {
+                _fx_push(&o, *w)
+            }
+        }
+
         // After --kernel-mode's own -mcmodel=kernel: the last one wins.
         if !cgo->mcmodel.is_empty() {
             _fx_push(&o, f"-mcmodel={cgo->mcmodel}")
@@ -957,7 +1013,7 @@ pub class FlagTranslator {
         /// has them off, so it needs both switches when they are on; RTTI
         /// is on by default, so only -fno-rtti does. The driver turns
         /// exceptions on for C++ by itself, so it needs both directions.
-        var hosted = !(lg->freestanding || cgo->kernel_mode)
+        var hosted = !(lg->freestanding || cgo->kernel_mode || tgt->is_uefi())
         if hosted && triple.size() > 0 {
             var etri = llvm::Triple(
                 llvm::Triple::normalize(kairo::sref(triple)),
@@ -1171,6 +1227,11 @@ pub class FlagTranslator {
         var o: [string]
         if !tgt.march.is_empty() {
             _fx_push(&o, f"-march={tgt.march}")
+        } else if tgt.is_uefi() && tgt.triple.starts_with("riscv64") {
+            // clang's bare-metal default is rv64imac; UEFI's RISC-V binding
+            // is RV64GC, with the integer calling convention (lp64).
+            _fx_push(&o, "-march=rv64gc")
+            _fx_push(&o, "-mabi=lp64")
         }
 
         if !tgt.driver_mcpu.is_empty() {

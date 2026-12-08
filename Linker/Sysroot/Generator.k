@@ -464,6 +464,11 @@ pub class SysGen {
         }
 
         rep += "structure:    ok" + "\n"
+        // A root with no C library has no program to build against it.
+        if recipe->str("validate", "run") == "structure" {
+            return true
+        }
+
         if share.is_empty() {
             return out.refuse(
                 "validation needs the share tree: its validate/ programs and the family recipe",
@@ -1058,6 +1063,8 @@ pub class SysGen {
         // the builtins stage, after the libc stages: refuse it before them.
         if self.libc_only {
             p.row("runtimes_from", "none (--libc-only)")
+        } else if p.recipe.str("builtins", "source") == "provider" && p.recipe.runtimes.is_empty() {
+            p.row("runtimes_from", "none (the provider builds the builtins)")
         } else if SysUtil::contains(p.inputs, "runtimes-template") {
             var t = SysTemplate()
             if !t.load(p.share.input_path("runtimes-template")) {
@@ -1160,7 +1167,8 @@ pub class SysGen {
             } else if name == "libc-libs" {
                 ok = unwrap!(prov)->libs(&ctx, dst, &out)
             } else if name == "builtins" {
-                ok = SysGen::_stage_builtins(&ctx, &out)
+                ok = if (ctx.recipe.str("builtins", "source") == "provider") => (unwrap!(prov)->builtins(&ctx, dst, &out))
+                     else => SysGen::_stage_builtins(&ctx, &out)
             } else if name == "runtimes" {
                 ok = SysGen::_stage_runtimes(&ctx, &out)
             } else if name == "assemble" {

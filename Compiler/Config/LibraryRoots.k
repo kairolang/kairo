@@ -92,6 +92,7 @@ pub class LibraryRoot {
 /// Rows of library_roots() the compiler names.
 pub const BUILTIN_ROOT: usize = 0
 pub const STD_ROOT:     usize = 1
+pub const OS_ROOT:      usize = 2
 
 fn _library_root(const name:     string,
                  const spelling: string,

@@ -187,6 +187,11 @@ pub class TargetOptions {
     /// not `triple`, is what a diagnostic should name.
     pub var effective_triple: string = ""
 
+    /// The triple the backend compiles for. effective_triple everywhere but
+    /// on a UEFI target, where it is what clang calls the same machine code
+    /// (Toolchain::backend_triple). Only what is handed to clang reads this.
+    pub var backend_triple: string = ""
+
     pub var arch_name:   string = "" ///< first component, e.g. "x86_64".
     pub var vendor_name: string = "" ///< second component, e.g. "pc".
     pub var os_name:     string = "" ///< third component, e.g. "linux".
@@ -330,6 +335,19 @@ pub class TargetOptions {
         }
 
         return out
+    }
+
+    /// Whether `triple` names a UEFI target (`<arch>-<vendor>-uefi`). By
+    /// text, so the option parsers can ask before any triple is resolved.
+    pub static fn triple_is_uefi(const triple: string) -> bool {
+        return triple.ends_with("-uefi") || "-uefi-" in triple
+    }
+
+    /// The target is UEFI firmware: no C runtime start files and no host C
+    /// library, entry efi_main, a PE image as output. The language and the
+    /// builtin library stay whole; the os root supplies their runtime.
+    pub fn is_uefi(const self) -> bool {
+        return TargetOptions::triple_is_uefi(self.triple)
     }
 
     pub static fn from_args(@inout args: ParsedArgs) -> TargetOptions {

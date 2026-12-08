@@ -70,7 +70,7 @@ pub struct SysTarget {
     /// The share tree's recipe id (families/<recipe>.toml, quirks'
     /// match_family): musl glibc mingw freebsd netbsd wasi msvc darwin.
     pub var recipe:       string
-    pub var provider:     string         ///< musl | glibc | mingw | wasi | bundle | user
+    pub var provider:     string         ///< musl | glibc | mingw | wasi | uefi | bundle | user
     pub var libc_version: string         ///< glibc only
     pub var host_only:    bool   = false ///< darwin: built on a macOS host only
 }
@@ -139,6 +139,7 @@ pub class SysNames {
         out.push("wasi")
         out.push("windows-msvc")
         out.push("darwin")
+        out.push("uefi")
         return out
     }
 
@@ -178,6 +179,14 @@ pub class SysNames {
             out.push("x86_64")
             out.push("arm64")
             out.push("arm64e")
+        } else if family == "uefi" {
+            // Every arch with a UEFI binding and an LLVM backend.
+            out.push("x86_64")
+            out.push("i686")
+            out.push("aarch64")
+            out.push("armv7")
+            out.push("riscv64")
+            out.push("loongarch64")
         }
 
         return out
@@ -220,8 +229,8 @@ pub class SysNames {
             return "user"
         }
 
-        if family == "wasi" {
-            return "wasi"
+        if family == "wasi" || family == "uefi" {
+            return family.copy()
         }
 
         return "bundle"
@@ -280,6 +289,9 @@ pub class SysNames {
             t.name         = f"{arch}-apple-macosx"
             t.clang_triple = f"{arch}-apple-macosx{ver}"
             t.host_only    = true
+        } else if family == "uefi" {
+            t.name         = f"{arch}-unknown-uefi"
+            t.clang_triple = Toolchain::backend_triple(t.name.copy())
         }
 
         return t
@@ -460,6 +472,8 @@ pub class SysNames {
             // macOS only: iOS / tvOS / watchOS are Darwin too, and a macOS
             // root for them would be the wrong SDK under the right name.
             fam = "darwin"
+        } else if os == "uefi" {
+            fam = "uefi"
         } else {
             return false
         }

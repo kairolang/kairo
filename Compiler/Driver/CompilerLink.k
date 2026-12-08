@@ -321,9 +321,14 @@ extend CompilerInstance {
         return true
     }
 
-    /// What a link writes: -o, else a.out, as clang names it.
+    /// What a link writes: -o, else a.out, as clang names it (a.efi for
+    /// a UEFI image, which firmware loads by that extension).
     prot fn _link_output(self) -> string {
         var out = self.invocation()->frontend.output.copy()
+        if out.is_empty() && self.invocation()->target.is_uefi() {
+            return "a.efi"
+        }
+
         return if (!out.is_empty()) => (out) else => "a.out"
     }
 

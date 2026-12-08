@@ -20,23 +20,51 @@ HEADERS = {
     "windows": ["winsock2.h", "ws2tcpip.h", "mswsock.h", "windows.h", "winternl.h", "bcrypt.h", "synchapi.h",
                 "stddef.h", "stdlib.h", "errno.h", "signal.h"],
     "wasi": ["wasi/api.h"],
+    # UEFI's headers are the share's EDK2 input: Uefi.h and every protocol and GUID header (HEADER_GLOBS)
+    "uefi": ["Uefi.h"],
 }
+# A family whose header list is also every file of the share matching these globs (relative to the input dir),
+# minus `skip`: the PI firmware-volume and MM headers need PI types Uefi.h does not bring.
+HEADER_GLOBS = {"uefi": {"input": "edk2/Include", "take": ["Protocol/*.h", "Guid/*.h"],
+                         "skip": ["Protocol/RestEx.h", "Protocol/MmAccess.h", "Protocol/FirmwareVolumeBlock.h",
+                                  "Protocol/FirmwareVolume2.h"]}}
 DEFINES = {"windows": {"NOMINMAX": "1"}, "wasi": {"__wasip1__": "1"}}     # wasi/api.h picks wasip1 only when told
 
 # Posix members. A name every member defines goes to posix; anything else to the families that have it.
 POSIX_MEMBERS = ["linux", "darwin", "freebsd", "netbsd"]
-FAMILIES = ["posix", "linux", "darwin", "freebsd", "netbsd", "windows", "wasi"]
+FAMILIES = ["posix", "linux", "darwin", "freebsd", "netbsd", "windows", "wasi", "uefi", "legacy"]
 # Families whose every name is guarded: macOS and MSVC SDKs are the user's, unseen here, posix's names are all
 # guarded (OSGEN-4 A), and a Linux sysroot a user supplies can carry older kernel headers than the share's.
 ALWAYS_GUARDED = {"posix", "linux", "darwin", "windows"}   # linux: kernel headers vary with the sysroot a user builds against
 
 # The shim header each family's generated files import (Lib/os/include).
 SHIM = {"posix": "posix.hh", "linux": "linux.hh", "darwin": "darwin.hh", "freebsd": "freebsd.hh",
-        "netbsd": "netbsd.hh", "windows": "windows.hh", "wasi": "wasi.hh"}
+        "netbsd": "netbsd.hh", "windows": "windows.hh", "wasi": "wasi.hh", "uefi": "uefi.hh", "legacy": "uefi.hh"}
 # The `defined!` guard that says "this family's constants exist on the target being compiled".
 FAMILY_GUARD = {"posix": "defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__)",
                 "linux": "defined!(__linux__)", "darwin": "defined!(__APPLE__)", "freebsd": "defined!(__FreeBSD__)",
-                "netbsd": "defined!(__NetBSD__)", "windows": "defined!(_WIN32)", "wasi": "defined!(__wasi__)"}
+                "netbsd": "defined!(__NetBSD__)", "windows": "defined!(_WIN32)", "wasi": "defined!(__wasi__)",
+                "uefi": "defined!(__UEFI__)", "legacy": "defined!(__UEFI__)"}
+
+# Families that export more than integer macros: the typedefs and enumerators of their headers, and the macros
+# that are GUID initializers. Their constants keep the C typedef a macro is cast to (EFI_STATUS is 32 or 64 bits
+# wide with the target), read from the harvest's `s`.
+TYPES_FROM = {"uefi"}
+GUID_TYPE = "EFI_GUID"
+# Names such a family never exports: C's own spellings and the compiler's.
+TYPE_EXCLUDE = {"VOID", "CONST", "STATIC", "TRUE", "FALSE", "NULL", "IN", "OUT", "OPTIONAL", "EFIAPI", "VA_LIST"}
+
+# os::legacy's EFI 1.x areas are carved out of the uefi harvest: a name EDK2 marks as EFI 1.1's (a comment
+# matching LEGACY_MARK right above its definition, or in the header's own description) and the 1.x revision
+# numbers. Such a name is os::legacy::efi_<area>::<name> and not os::uefi's.
+LEGACY_FROM = "uefi"
+LEGACY_MARK = r"EFI ?1\.1"
+LEGACY_NAMES = [r"EFI_1_\d+_\w*REVISION"]
+LEGACY_AREA_PREFIX = "efi_"
+# Families whose folder also holds hand-written areas (os::legacy's BIOS services): the generator reads and writes
+# only the files that carry its mark there.
+HAND_AREAS = {"legacy"}
+
 
 # (label, triple, source, family list, arch, libc, glibc release or None). `source` is "ksys" (a
 # `ksys build --libc-only` tree) or "kcc" (the target's own sysroot from the share).
@@ -103,6 +131,12 @@ TARGETS = _glibc() + _musl() + _extra() + [
     ("windows-msvc-i686", "i686-windows-msvc", "kcc", ["windows"], "i686", "msvc", None),
     ("windows-msvc-aarch64", "aarch64-windows-msvc", "kcc", ["windows"], "aarch64", "msvc", None),
     ("wasi-wasm32", "wasm32-wasi", "kcc", ["wasi"], "wasm32", "wasi", None),
+    ("uefi-x86_64", "x86_64-unknown-uefi", "kcc", ["uefi"], "x86_64", "uefi", None),
+    ("uefi-i686", "i686-unknown-uefi", "kcc", ["uefi"], "i686", "uefi", None),
+    ("uefi-aarch64", "aarch64-unknown-uefi", "kcc", ["uefi"], "aarch64", "uefi", None),
+    ("uefi-armv7", "armv7-unknown-uefi", "kcc", ["uefi"], "armv7", "uefi", None),
+    ("uefi-riscv64", "riscv64-unknown-uefi", "kcc", ["uefi"], "riscv64", "uefi", None),
+    ("uefi-loongarch64", "loongarch64-unknown-uefi", "kcc", ["uefi"], "loongarch64", "uefi", None),
 ]
 
 
@@ -154,7 +188,8 @@ MIN_SPLIT_WORD = 150      # a first word of fewer names shares `<area>_misc`
 # Names the generator takes besides the lowercase/`__` rules: a prefix that is stripped from the Kairo name.
 WASI_PREFIX = "__WASI_"
 # Only names defined in a file matching this regex are taken, per family (wasi/api.h includes the C library).
-ONLY_FROM = {"wasi": r"wasi/wasip1\.h"}
+ONLY_FROM = {"wasi": r"wasi/wasip1\.h",
+             "uefi": r"/include/(?!Library/)"}     # EDK2's Library/ headers are its own helper libraries' API
 
 # --- the syscall number table -----------------------------------------------------------------------------------
 # (Kairo name, [table names]): the first candidate the ABI defines wins; -1 where none does. A WIDE name lists the

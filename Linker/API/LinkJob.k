@@ -51,6 +51,10 @@ pub class LinkJob {
     /// libraries this link takes from outside the sysroot, and the sysroot's
     /// glibc ("floor" mode only; "" otherwise), which their GLIBC_ version
     /// needs are checked against.
+    /// Filled by the plan of a UEFI link whose arch has no COFF objects
+    /// (RISC-V, LoongArch): the ELF image lld writes, which the link then
+    /// rewrites into `output` as PE32+ (EfiImage). "" otherwise.
+    pub var efi_elf:     string
     pub var host_shared: [string]
     pub var glibc_floor: string
 

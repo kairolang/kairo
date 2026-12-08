@@ -1,0 +1,41 @@
+/* --- The Kairo Project --------------------------- Lib/os/include/new --- *
+ *
+ *   <new> for a UEFI target, which has no C++ library: placement new, the
+ *   tag types, and std::terminate, which uefi_rt.c ends the image with.
+ *
+ *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+ *   Copyright (c) 2026 Dhruvan Kartik
+ *
+ * ------------------------------------------------------------------------ */
+
+#pragma once
+
+#include <compare>
+#include <stddef.h>
+
+namespace std {
+using ::size_t;
+enum class align_val_t : size_t {};
+struct nothrow_t {
+    explicit nothrow_t() = default;
+};
+inline constexpr nothrow_t nothrow{};
+template <class T> [[nodiscard]] constexpr T *launder(T *p) noexcept { return __builtin_launder(p); }
+[[noreturn]] inline void terminate() noexcept { __builtin_abort(); }
+} // namespace std
+
+/* uefi_new.cc defines these over the runtime's heap. A failed plain new
+ * is a crash: there are no exceptions to report it with. */
+[[nodiscard]] void *operator new(std::size_t size);
+[[nodiscard]] void *operator new[](std::size_t size);
+[[nodiscard]] void *operator new(std::size_t size, const std::nothrow_t &) noexcept;
+[[nodiscard]] void *operator new[](std::size_t size, const std::nothrow_t &) noexcept;
+void operator delete(void *p) noexcept;
+void operator delete[](void *p) noexcept;
+void operator delete(void *p, std::size_t) noexcept;
+void operator delete[](void *p, std::size_t) noexcept;
+
+[[nodiscard]] inline void *operator new(std::size_t, void *p) noexcept { return p; }
+[[nodiscard]] inline void *operator new[](std::size_t, void *p) noexcept { return p; }
+inline void operator delete(void *, void *) noexcept {}
+inline void operator delete[](void *, void *) noexcept {}

@@ -132,7 +132,7 @@ pub class SysrootProvider {
 
     virtual fn op finally(self) { }
 
-    /// "musl" | "glibc" | "mingw" | "wasi" | "bundle" | "user"
+    /// "musl" | "glibc" | "mingw" | "wasi" | "uefi" | "bundle" | "user"
     pub virtual fn id(self) -> string {
         return ""
     }
@@ -163,6 +163,19 @@ pub class SysrootProvider {
     pub virtual fn libs(self, ctx: *StageCtx, const dst: string, @inout out: SysOutcome) -> bool {
         return out.refuse(
             f"the {self.id()} provider cannot build libraries yet",
+            "",
+        )
+    }
+
+    /// Stage builtins, for a recipe whose [builtins] source is "provider":
+    /// the builtins archive at <dst>/<builtins_name>. Every other recipe's
+    /// comes from the runtimes tables.
+    pub virtual fn builtins(self,
+                            ctx:        *StageCtx,
+                            const dst:  string,
+                            @inout out: SysOutcome) -> bool {
+        return out.refuse(
+            f"the {self.id()} provider builds no builtins of its own",
             "",
         )
     }

@@ -205,6 +205,10 @@ pub class Toolchain {
             self.native_bundle = t->native_bundle.copy()
         }
 
+        if Toolchain::is_uefi(self.triple) {
+            return self._resolve_uefi(t, &msgs)
+        }
+
         if darwin {
             self.libc     = "libsystem"
             self.platform = Toolchain::darwin_platform(self.os, self.env)
@@ -1968,6 +1972,86 @@ pub class Toolchain {
     static fn is_mingw(const triple: string) -> bool {
         var tr = llvm::Triple(llvm::Triple::normalize(kairo::sref(triple)))
         return tr.isWindowsGNUEnvironment()
+    }
+
+    /// A UEFI target: `<arch>-<vendor>-uefi`. Firmware is the whole
+    /// platform, so the target is freestanding, its entry is efi_main and its
+    /// output a PE32(+) EFI application.
+    pub static fn is_uefi(const triple: string) -> bool {
+        return TargetOptions::triple_is_uefi(triple)
+    }
+
+    /// The triple clang compiles a UEFI target as; any other triple comes
+    /// back unchanged. The COFF arches compile as windows-gnu: the PE object
+    /// format and the Microsoft calling convention UEFI specifies, with no
+    /// MSVC language mode, and on x86 the x87 `long double` that clang's own
+    /// x86_64 UEFI target lacks, which would take `f80` away. AArch32 is
+    /// Thumb-2, which UEFI requires. LLVM writes no COFF for RISC-V or
+    /// LoongArch: those compile as bare-metal ELF, and the link converts
+    /// the image (EfiImage).
+    pub static fn backend_triple(triple: string) -> string {
+        if !Toolchain::is_uefi(triple) {
+            return triple
+        }
+
+        var a = LinkText::slice(triple, 0, LinkText::find(triple, "-", 0))
+        if a == "riscv64" || a == "loongarch64" {
+            return a + "-unknown-none-elf"
+        }
+
+        if LinkText::starts_with(a.copy(), "arm") || LinkText::starts_with(a.copy(), "thumb") {
+            return "thumbv7-unknown-windows-gnu"
+        }
+
+        if a == "arm64" {
+            a = "aarch64"
+        } else if a == "amd64" {
+            a = "x86_64"
+        }
+
+        return a + "-unknown-windows-gnu"
+    }
+
+    /// A UEFI link takes nothing from a host or a C library: the sysroot,
+    /// when there is one, supplies the builtins archive and nothing else.
+    priv fn _resolve_uefi(self, t: *TargetOptions, @inout msgs: [LinkMessage]) -> bool {
+        self.libc        = "uefi"
+        self.rtlib       = "compiler-rt"
+        self.unwindlib   = "none"
+        self.static_only = true
+        var sr = LinkText::strip_slash(t->sysroot.copy())
+        if sr.is_empty() {
+            self.ok = true
+            return true
+        }
+
+        self.sysroot = sr.copy()
+        var mpath = LinkText::join(sr.copy(), SysrootManifest::file_name())
+        if !LinkFS::is_file(mpath) {
+            self.ok = true
+            return true
+        }
+
+        if !SysrootManifest::load(mpath, &self.manifest) {
+            msgs.push(
+                LinkDiag::make(
+                    LinkSeverity::Fatal,
+                    f"{mpath}: {self.manifest.error}",
+                ),
+            )
+
+            return false
+        }
+
+        self.has_manifest = true
+        self.style        = "manifest"
+        for *d in self.manifest.lib_dirs {
+            self._add_dir(LinkText::join(sr.copy(), d->copy()))
+        }
+
+        self.builtins = self.find_lib_file("libclang_rt.builtins.a")
+        self.ok       = true
+        return true
     }
 
     /// The -m that routes a GNU-flavor lld link to its MinGW driver.

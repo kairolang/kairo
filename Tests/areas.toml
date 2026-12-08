@@ -1927,6 +1927,19 @@ docs = ["install.mdx"]
 spec = ["Compiler/Spec/Portability.md"]
 
 [[area]]
+id = "target.uefi"
+title = "UEFI targets"
+summary = "Building for <arch>-unknown-uefi: the freestanding defaults, the entry and output name, the PE image each arch links to, the ELF to PE32+ rewrite for RISC-V and LoongArch, the uefi sysroot, and images booted under QEMU."
+pick_when = "Pick when a test targets a *-unknown-uefi triple and checks the build, the image or a boot; pick os.raw for a test of the os::uefi modules themselves."
+sources = ["Linker/API/Flavor/UEFI.k", "Linker/API/EfiImage.k", "Linker/Sysroot/Providers/Uefi.k"]
+tests = ["driver/uefi/**"]
+codes = []
+neighbours = ["link.coff", "drv.target", "os.raw"]
+breadth = "narrow"
+docs = ["toolchain/kairo.mdx", "toolchain/ksys.mdx"]
+spec = ["Compiler/Spec/Portability.md"]
+
+[[area]]
 id = "target.wasm"
 title = "WebAssembly targets"
 summary = "Building for wasm32: refused targets, empty mains, optimised builds and the WASI sysroot."

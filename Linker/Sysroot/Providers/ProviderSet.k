@@ -18,6 +18,7 @@ import Sysroot::Providers::Bundle::BundleProvider
 import Sysroot::Providers::Glibc::GlibcProvider
 import Sysroot::Providers::Mingw::MingwProvider
 import Sysroot::Providers::Musl::MuslProvider
+import Sysroot::Providers::Uefi::UefiProvider
 import Sysroot::Providers::User::UserProvider
 import Sysroot::Providers::Wasi::WasiProvider
 
@@ -39,6 +40,10 @@ pub class ProviderSet {
 
         if id == "wasi" {
             return @create WasiProvider()
+        }
+
+        if id == "uefi" {
+            return @create UefiProvider()
         }
 
         if id == "bundle" {

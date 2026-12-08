@@ -48,6 +48,14 @@ eval if defined!(_WIN32) {
     pub import self::windows_crt
 }
 
+eval if defined!(__UEFI__) {
+    /// What EFI 1.x called things UEFI 2.x renamed, as `legacy::efi_<area>::name`.
+    pub import self::legacy
+    /// UEFI: the firmware interface (system table, boot and runtime services,
+    /// protocols, GUIDs), as `uefi::<area>::name`.
+    pub import self::uefi
+}
+
 eval if defined!(__wasi__) {
     /// WASI: the raw preview1 imports, as `wasi::<area>::name`.
     pub import self::wasi

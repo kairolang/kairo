@@ -178,6 +178,14 @@ pub class LinkFS {
         return write_file_exact(kairo::sref(path), kairo::sref(text))
     }
 
+    /// write() for bytes that need not be UTF-8 (an image, an object).
+    pub static fn write_bytes(const path: string, const bytes: [u8]) -> bool {
+        return LinkFS::write(
+            path,
+            string::from_bytes_unchecked(unwrap!(bytes.data()), bytes.size()),
+        )
+    }
+
     /// Creates an empty temp file and returns its path; "" on failure.
     pub static fn temp_file(const prefix: string, const suffix: string) -> string {
         var out: llvm::SmallString<256>

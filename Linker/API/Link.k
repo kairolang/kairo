@@ -23,11 +23,13 @@
 
 ffi "c++" import "vector"
 
+import API::EfiImage::EfiImage
 import API::FS::LinkFS
 import API::Flavor::COFF::COFFArgs
 import API::Flavor::ELF::ELFArgs
 import API::Flavor::MachO::MachOArgs
 import API::Flavor::MinGW::MinGWArgs
+import API::Flavor::UEFI::UEFIArgs
 import API::Flavor::Wasm::WasmArgs
 import API::HostSystem::HostSystem
 import API::LLDRunner::LLDRunner
@@ -60,6 +62,10 @@ pub class Link {
                        @inout msgs: [LinkMessage]) -> bool {
         if !tc.resolve(job.target, job.opts, &msgs) {
             return false
+        }
+
+        if tc.libc == "uefi" {
+            return UEFIArgs::build(&job, &tc, &argv, &msgs)
         }
 
         if tc.format == ObjectFormat::MachO {
@@ -148,6 +154,21 @@ pub class Link {
         }
 
         res.ok = run.ret == 0 && LinkDiag::error_count(res.messages) == errs0
+        if res.ok && !job.efi_elf.is_empty() {
+            var why = EfiImage::convert(job.efi_elf, job.output)
+            LinkFS::remove(job.efi_elf)
+            if !why.is_empty() {
+                res.messages.push(
+                    LinkDiag::make(
+                        LinkSeverity::Error,
+                        f"{job.output}: cannot write the PE32+ image: {why}",
+                    ),
+                )
+
+                res.ok = false
+            }
+        }
+
         if res.ok {
             Link::_check_glibc_floor(job, &res.messages)
         }

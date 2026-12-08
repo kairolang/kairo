@@ -19,6 +19,7 @@ import Command::FlagRegistry::{
 }
 import Command::ParsedArgs::ParsedArgs
 import Config::Frontend::EmitKinds
+import Config::Target::TargetOptions
 
 /// Linker behaviour, ELF/Mach-O/PE/WASM platform flags, and embedded
 /// target settings.
@@ -190,15 +191,26 @@ pub class LinkerOptions {
             o.link_libs.push(s.copy())
         }
 
-        o.shared          = args.get_bool("shared") || args.get_bool("dll")
-        o.static_link     = args.get_bool("static")
-        o.no_entry        = args.get_bool("no-entry")
-        o.freestanding    = args.get_bool("freestanding")
-        o.no_crt          = args.get_bool("no-crt") || o.freestanding
-        o.no_default_libs = args.get_bool("no-default-libs") || o.freestanding
-        o.entry           = args.get_string("entry")
-        o.cache_dir       = args.get_string("cache-dir")
-        o.save_temps      = args.get_bool("save-temps")
+        o.shared      = args.get_bool("shared") || args.get_bool("dll")
+        o.static_link = args.get_bool("static")
+        o.no_entry    = args.get_bool("no-entry")
+        // A UEFI image has no C runtime start files and links no host C
+        // library; it is otherwise an ordinary program.
+        var uefi = TargetOptions::triple_is_uefi(args.get_string("target"))
+        o.freestanding = args.get_bool("freestanding")
+        o.no_crt       = args.get_bool("no-crt") || o.freestanding || uefi
+        o.no_default_libs = args.get_bool("no-default-libs") || o.freestanding || uefi
+        o.entry = args.get_string("entry")
+        // Firmware calls the image's entry with (image, system_table): the os
+        // root's start code, which keeps both and calls the program's efi_main.
+        // --freestanding links no start code, so the program's own function
+        // is the entry.
+        if !args.is_set("entry") && uefi {
+            o.entry = if (o.freestanding) => ("efi_main") else => "os_uefi_start"
+        }
+
+        o.cache_dir  = args.get_string("cache-dir")
+        o.save_temps = args.get_bool("save-temps")
         // -S stops at assembly even beside an explicit --emit
         // (`--emit=obj -S`), as -c stops at objects.
         o.compile_only = args.get_bool("compile-only")

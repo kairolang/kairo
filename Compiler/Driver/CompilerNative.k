@@ -35,7 +35,10 @@ import Command::FlagTranslator::{
     ClangSpelling,
     FlagTranslator,
 }
-import Config::LibraryRoots::BUILTIN_ROOT
+import Config::LibraryRoots::{
+    BUILTIN_ROOT,
+    OS_ROOT,
+}
 import Config::ResourceLayout::ResourceLayout
 import Diagnostic::Engine::DiagEngine
 import Diagnostic::Registry::DiagID
@@ -508,6 +511,12 @@ extend CompilerInstance {
             }
         }
 
+        var uefi_inc = self._uefi_include_dir()
+        if k.needs_headers() && !uefi_inc.is_empty() {
+            self._native_arg(&w, "-isystem")
+            self._native_arg(&w, uefi_inc)
+        }
+
         return w
     }
 
@@ -854,6 +863,31 @@ extend CompilerInstance {
             return out
         }
 
+        var uefi = inv->target.is_uefi()
+        if uefi {
+            // Firmware in place of a C library: the os root's runtime, and
+            // its start code when the image's entry is the default one.
+            var inc = self._uefi_include_dir()
+            if !inc.is_empty() {
+                out.push(classify_input(Path::join_str(inc, "uefi_rt.c"), ""))
+                if inv->linker.entry == "os_uefi_start" {
+                    out.push(
+                        classify_input(Path::join_str(inc, "uefi_start.c"), ""),
+                    )
+                }
+            }
+
+            // Only the builtin library calls into Lib/rt or allocates
+            // through operator new.
+            if inv->pp.no_prelude {
+                return out
+            }
+
+            if !inc.is_empty() {
+                out.push(classify_input(Path::join_str(inc, "uefi_new.cc"), ""))
+            }
+        }
+
         var rroot = self._runtime_root()
         if rroot.is_empty() {
             return out
@@ -885,6 +919,16 @@ extend CompilerInstance {
                 "",
             )
 
+            // Of Lib/rt a UEFI image takes the parts that are plain C: the
+            // formatter and the global allocator's default. The heap and the
+            // crash path are the os root's (uefi_rt.c).
+            if uefi {
+                var stem = Path(k.path).stem()
+                if !stem.starts_with("fmt_") && stem != "global_alloc" {
+                    continue
+                }
+            }
+
             if k.cls == InputClass::Source {
                 out.push(k)
             }
@@ -893,6 +937,29 @@ extend CompilerInstance {
         out.sort_by(input_kind_before)
 
         return out
+    }
+
+    /// Lib/os/include for a UEFI target, "" for any other or with no os
+    /// root: the runtime's C sources, and the directory that stands in for
+    /// the C and C++ library headers the builtin library includes.
+    prot fn _uefi_include_dir(self) -> string {
+        if !self.invocation()->target.is_uefi() {
+            return ""
+        }
+
+        var root = self._library_root(OS_ROOT)
+        if root.is_empty() {
+            return ""
+        }
+
+        var inc = Path::join_str(root, "include")
+        if !llvm::sys::fs::exists(
+            llvm::Twine(kairo::sref(Path::join_str(inc, "uefi_rt.c"))),
+        ) {
+            return ""
+        }
+
+        return inc
     }
 
     /// every file the runtime's sources include from the vendored

@@ -1,0 +1,84 @@
+/* --- The Kairo Project --------------------- Lib/os/include/coroutine --- *
+ *
+ *   <coroutine> for a UEFI target, which has no C++ library: the handle and
+ *   traits the compiler's coroutine lowering names, over clang's builtins.
+ *
+ *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+ *   Copyright (c) 2026 Dhruvan Kartik
+ *
+ * ------------------------------------------------------------------------ */
+
+#pragma once
+
+#include <stddef.h>
+
+namespace std {
+
+template <class R, class...> struct coroutine_traits {
+    using promise_type = typename R::promise_type;
+};
+
+template <class Promise = void> struct coroutine_handle;
+
+template <> struct coroutine_handle<void> {
+    constexpr coroutine_handle() noexcept = default;
+    constexpr coroutine_handle(decltype(nullptr)) noexcept {}
+    constexpr void *address() const noexcept { return ptr_; }
+    static constexpr coroutine_handle from_address(void *p) noexcept {
+        coroutine_handle h;
+        h.ptr_ = p;
+        return h;
+    }
+    constexpr explicit operator bool() const noexcept { return ptr_ != nullptr; }
+    bool done() const noexcept { return __builtin_coro_done(ptr_); }
+    void operator()() const { resume(); }
+    void resume() const { __builtin_coro_resume(ptr_); }
+    void destroy() const { __builtin_coro_destroy(ptr_); }
+
+  private:
+    void *ptr_ = nullptr;
+};
+
+template <class Promise> struct coroutine_handle {
+    constexpr coroutine_handle() noexcept = default;
+    constexpr coroutine_handle(decltype(nullptr)) noexcept {}
+    static coroutine_handle from_promise(Promise &p) {
+        coroutine_handle h;
+        h.ptr_ = __builtin_coro_promise(__builtin_addressof(p), alignof(Promise), true);
+        return h;
+    }
+    constexpr void *address() const noexcept { return ptr_; }
+    static constexpr coroutine_handle from_address(void *p) noexcept {
+        coroutine_handle h;
+        h.ptr_ = p;
+        return h;
+    }
+    constexpr operator coroutine_handle<>() const noexcept { return coroutine_handle<>::from_address(ptr_); }
+    constexpr explicit operator bool() const noexcept { return ptr_ != nullptr; }
+    bool done() const noexcept { return __builtin_coro_done(ptr_); }
+    void operator()() const { resume(); }
+    void resume() const { __builtin_coro_resume(ptr_); }
+    void destroy() const { __builtin_coro_destroy(ptr_); }
+    Promise &promise() const {
+        return *static_cast<Promise *>(__builtin_coro_promise(ptr_, alignof(Promise), false));
+    }
+
+  private:
+    void *ptr_ = nullptr;
+};
+
+constexpr bool operator==(coroutine_handle<> a, coroutine_handle<> b) noexcept { return a.address() == b.address(); }
+
+struct suspend_never {
+    constexpr bool await_ready() const noexcept { return true; }
+    constexpr void await_suspend(coroutine_handle<>) const noexcept {}
+    constexpr void await_resume() const noexcept {}
+};
+
+struct suspend_always {
+    constexpr bool await_ready() const noexcept { return false; }
+    constexpr void await_suspend(coroutine_handle<>) const noexcept {}
+    constexpr void await_resume() const noexcept {}
+};
+
+} // namespace std

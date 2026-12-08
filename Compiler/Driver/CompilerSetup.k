@@ -706,7 +706,7 @@ extend CompilerInstance {
     /// it; --print-clang-args prints what it makes.
     prot fn _backend_config(self) -> ClangBackendConfig {
         var bcfg = ClangBackendConfig{}
-        bcfg.triple = self._effective_triple()
+        bcfg.triple = Toolchain::backend_triple(self._effective_triple())
         bcfg.wargs = FlagTranslator::warnings(
             self.invocation()->diag,
             ClangSpelling::CC1,
@@ -796,6 +796,12 @@ extend CompilerInstance {
         if !rt_root.is_empty() {
             bcfg.late_cc1.push("-I")
             bcfg.late_cc1.push(rt_root)
+        }
+
+        var uefi_inc = self._uefi_include_dir()
+        if !uefi_inc.is_empty() {
+            bcfg.late_cc1.push("-isystem")
+            bcfg.late_cc1.push(uefi_inc)
         }
 
         // The env search paths, where clang's driver puts them (Kairo's line
@@ -1959,6 +1965,20 @@ extend CompilerInstance {
             tt = tt.get64BitArchVariant()
         }
 
+        // The names below are the target's own; everything measured (width,
+        // object format, type layout, the registered backend) is read off
+        // the triple clang compiles it as, which differs on UEFI only.
+        var ut = tt
+        tt = llvm::Triple(
+            llvm::Triple::normalize(
+                kairo::sref(
+                    Toolchain::backend_triple(
+                        kairo::std::from_std_string<string>(ut.getTriple()),
+                    ),
+                ),
+            ),
+        )
+
         var w = tt.getArchPointerBitWidth()
         if w != 0 {
             width = (w as usize)
@@ -1969,16 +1989,17 @@ extend CompilerInstance {
         // The rest of the derived target facts, off the SAME Triple, so
         // pointer width and ISA can never disagree about which target this
         // is. Sema reads these; Config/ still never sees LLVM.
-        var full: string = kairo::std::from_std_string<string>(tt.getTriple())
-        var arch: llvm::StringRef = tt.getArchName()
-        var vend: llvm::StringRef = tt.getVendorName()
-        var osn:  llvm::StringRef = tt.getOSName()
-        var env:  llvm::StringRef = tt.getEnvironmentName()
+        var full: string = kairo::std::from_std_string<string>(ut.getTriple())
+        var arch: llvm::StringRef = ut.getArchName()
+        var vend: llvm::StringRef = ut.getVendorName()
+        var osn:  llvm::StringRef = ut.getOSName()
+        var env:  llvm::StringRef = ut.getEnvironmentName()
 
         var objfmt = CompilerInstance::_object_format_of(tt)
 
         var *t = &self.invocation()->target
         t->effective_triple = full.copy()
+        t->backend_triple = kairo::std::from_std_string<string>(tt.getTriple())
         t->arch_name = string(
             unsafe ((arch.data() as unsafe *const u8) as *const u8),
             arch.size(),
@@ -2003,7 +2024,8 @@ extend CompilerInstance {
         t->object_format      = object_format_name(objfmt)
         t->is_little_endian   = tt.isLittleEndian()
         t->is_x86             = tt.isX86()
-        t->has_os             = tt.getOS() != llvm::Triple::UnknownOS
+        // Firmware is no OS in this sense: it has no unwinder.
+        t->has_os = tt.getOS() != llvm::Triple::UnknownOS && !t->is_uefi()
         self._fill_clang_type_facts(tt)
         t->resolved = true
 

@@ -1,0 +1,22 @@
+/* --- The Kairo Project ----------------------- Lib/os/include/cstdlib --- *
+ *
+ *   <cstdlib> for a UEFI target, which has no C++ library: the names of
+ *   this directory's <stdlib.h> in namespace std.
+ *
+ *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+ *   Copyright (c) 2026 Dhruvan Kartik
+ *
+ * ------------------------------------------------------------------------ */
+
+#pragma once
+
+#include <stdlib.h>
+
+namespace std {
+using ::abort;
+using ::calloc;
+using ::free;
+using ::malloc;
+using ::realloc;
+using ::size_t;
+} // namespace std
