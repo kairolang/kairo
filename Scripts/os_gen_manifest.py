@@ -19,7 +19,8 @@ HEADERS = {
     "netbsd": ["sys/event.h", "sys/sysctl.h", "sys/futex.h", "sys/random.h", "sys/syscall.h"],
     "windows": ["winsock2.h", "ws2tcpip.h", "mswsock.h", "windows.h", "winternl.h", "bcrypt.h", "synchapi.h",
                 "stddef.h", "stdlib.h", "errno.h", "signal.h"],
-    "wasi": ["wasi/api.h", "errno.h", "fcntl.h", "unistd.h", "sys/stat.h", "dirent.h"],
+    "wasi": ["wasi/api.h", "errno.h", "fcntl.h", "unistd.h", "sys/stat.h", "dirent.h", "sys/socket.h", "netinet/in.h",
+             "netinet/tcp.h", "netdb.h", "poll.h"],
     # UEFI's headers are the share's EDK2 input: Uefi.h and every protocol and GUID header (HEADER_GLOBS)
     "uefi": ["Uefi.h"],
 }
@@ -28,7 +29,12 @@ HEADERS = {
 HEADER_GLOBS = {"uefi": {"input": "edk2/Include", "take": ["Protocol/*.h", "Guid/*.h"],
                          "skip": ["Protocol/RestEx.h", "Protocol/MmAccess.h", "Protocol/FirmwareVolumeBlock.h",
                                   "Protocol/FirmwareVolume2.h"]}}
-DEFINES = {"windows": {"NOMINMAX": "1"}, "wasi": {"__wasip1__": "1"}}     # wasi/api.h picks wasip1 only when told
+# A define is `name: value`, or `name: (value, unless)` to leave it out where the macro `unless` is defined: wasi/api.h
+# picks wasip1 only when told, and a preview 2 target must not be told.
+DEFINES = {"windows": {"NOMINMAX": "1"}, "wasi": {"__wasip1__": ("1", "__wasip2__")}}
+# Text after the family's headers. On preview 2, <wasi/wasip1.h> read with __wasip1__ set for its values and types:
+# the preview 1 imports sys keeps calling there (wasm-component-ld adapts them), as include/wasi.hh reads it.
+EPILOGUE = {"wasi": "#ifdef __wasip2__\n#define __wasip1__ 1\n#include <wasi/wasip1.h>\n#undef __wasip1__\n#endif\n"}
 
 # Posix members. A name every member defines goes to posix; anything else to the families that have it.
 POSIX_MEMBERS = ["linux", "darwin", "freebsd", "netbsd"]
@@ -139,6 +145,7 @@ TARGETS = _glibc() + _musl() + _extra() + [
     ("windows-msvc-i686", "i686-windows-msvc", "kcc", ["windows"], "i686", "msvc", None),
     ("windows-msvc-aarch64", "aarch64-windows-msvc", "kcc", ["windows"], "aarch64", "msvc", None),
     ("wasi-wasm32", "wasm32-wasi", "kcc", ["wasi"], "wasm32", "wasi", None),
+    ("wasip2-wasm32", "wasm32-wasip2", "kcc", ["wasi"], "wasm32", "wasi", None),
     ("uefi-x86_64", "x86_64-unknown-uefi", "kcc", ["uefi"], "x86_64", "uefi", None),
     ("uefi-i686", "i686-unknown-uefi", "kcc", ["uefi"], "i686", "uefi", None),
     ("uefi-aarch64", "aarch64-unknown-uefi", "kcc", ["uefi"], "aarch64", "uefi", None),
@@ -198,7 +205,8 @@ MIN_SPLIT_WORD = 150      # a first word of fewer names shares `<area>_misc`
 # Names the generator takes besides the lowercase/`__` rules: a prefix that is stripped from the Kairo name.
 WASI_PREFIX = "__WASI_"
 # Only names defined in a file matching this regex are taken, per family (wasi/api.h includes the C library).
-ONLY_FROM = {"wasi": r"wasi/wasip1\.h|/(__errno_values|__mode_t|__seek|__header_(fcntl|unistd|sys_stat|dirent))\.h$",
+ONLY_FROM = {"wasi": r"wasi/wasip1\.h|/(__errno_values|__mode_t|__seek|__header_(fcntl|unistd|sys_stat|dirent|sys_socket"
+                    r"|netinet_in|poll)|netdb|netinet/tcp)\.h$",
              "uefi": r"/include/(?!Library/)"}     # EDK2's Library/ headers are its own helper libraries' API
 
 # --- the syscall number table -----------------------------------------------------------------------------------

@@ -233,11 +233,17 @@ pub fn raise_io(e: IoError) panic(NetError!) {
 //@+   ERROR_HOST_UNREACHABLE | WSAEHOSTUNREACH => kind .HostUnreachable,
 //@+   ERROR_POSSIBLE_DEADLOCK => kind .Deadlock, _ => kind .Other
 //@ translate wasi: ERRNO_NOENT => NotFound, ERRNO_EXIST => AlreadyExists, ERRNO_ACCES | ERRNO_PERM => PermissionDenied,
-//@+   ERRNO_NOMEM => OutOfMemory, ERRNO_NOSYS | ERRNO_NOTSUP => Unsupported,
+//@+   ERRNO_CONNREFUSED => ConnectionRefused, ERRNO_CONNRESET => ConnectionReset, ERRNO_TIMEDOUT => TimedOut,
+//@+   ERRNO_NOMEM => OutOfMemory, ERRNO_NOSYS | ERRNO_NOTSUP | ERRNO_AFNOSUPPORT | ERRNO_PROTONOSUPPORT => Unsupported,
 //@+   ERRNO_NOTDIR => kind .NotADirectory, ERRNO_ISDIR => kind .IsADirectory, ERRNO_NOTEMPTY => kind .DirectoryNotEmpty,
-//@+   ERRNO_INVAL => kind .InvalidInput, ERRNO_NAMETOOLONG | ERRNO_ILSEQ => kind .InvalidFilename,
-//@+   ERRNO_ROFS => kind .ReadOnlyFilesystem, ERRNO_NOSPC => kind .StorageFull, ERRNO_XDEV => kind .CrossesDevices,
-//@+   ERRNO_LOOP => kind .FilesystemLoop, ERRNO_BUSY => kind .Busy, ERRNO_PIPE => kind .BrokenPipe, _ => kind .Other
+//@+   ERRNO_INVAL | ERRNO_SPIPE => kind .InvalidInput, ERRNO_NAMETOOLONG | ERRNO_ILSEQ => kind .InvalidFilename,
+//@+   ERRNO_ROFS => kind .ReadOnlyFilesystem, ERRNO_NOSPC | ERRNO_DQUOT => kind .StorageFull,
+//@+   ERRNO_FBIG => kind .FileTooLarge, ERRNO_XDEV => kind .CrossesDevices, ERRNO_LOOP => kind .FilesystemLoop,
+//@+   ERRNO_BUSY | ERRNO_TXTBSY => kind .Busy, ERRNO_AGAIN | ERRNO_MFILE | ERRNO_NFILE | ERRNO_MLINK => kind .ResourceLimit,
+//@+   ERRNO_PIPE => kind .BrokenPipe, ERRNO_NOTCONN => kind .NotConnected, ERRNO_ADDRINUSE => kind .AddrInUse,
+//@+   ERRNO_ADDRNOTAVAIL => kind .AddrNotAvailable, ERRNO_CONNABORTED => kind .ConnectionAborted,
+//@+   ERRNO_NETUNREACH => kind .NetworkUnreachable, ERRNO_HOSTUNREACH => kind .HostUnreachable,
+//@+   ERRNO_DEADLK => kind .Deadlock, ERRNO_2BIG => kind .ArgumentListTooLong, _ => kind .Other
 //@ translate uefi: EFI_NOT_FOUND => NotFound, EFI_ACCESS_DENIED | EFI_SECURITY_VIOLATION => PermissionDenied,
 //@+   EFI_OUT_OF_RESOURCES => OutOfMemory, EFI_UNSUPPORTED => Unsupported, EFI_TIMEOUT => TimedOut,
 //@+   EFI_INVALID_PARAMETER | EFI_BAD_BUFFER_SIZE | EFI_BUFFER_TOO_SMALL => kind .InvalidInput,

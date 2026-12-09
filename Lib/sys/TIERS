@@ -5,28 +5,29 @@ backend freebsd       hosted        defined!(__FreeBSD__)
 backend netbsd        hosted        defined!(__NetBSD__)
 backend uefi          uefi          defined!(__UEFI__)
 backend windows       hosted        defined!(_WIN32)
-backend wasi          wasi          defined!(__wasi__)
+backend wasip2        wasip2        defined!(__wasip2__)
+backend wasi          wasi          defined!(__wasip1__)
 backend legacy16      legacy        defined!(__kairo_env_code16__)
 backend legacy        legacy        (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !defined!(_WIN32) && !defined!(__APPLE__) && !defined!(__UEFI__)
 backend freestanding  freestanding  else
 
 # Lost by design: the tier has nothing the module could be built on.
-lost dl wasi, uefi, legacy, freestanding: a shared library needs a loader and a file system to load from
-lost process wasi, uefi, legacy, freestanding: the tier runs one program and cannot start another
-lost osthread wasi: WASI without wasi-threads runs one thread
+lost dl wasi, wasip2, uefi, legacy, freestanding: a shared library needs a loader and a file system to load from
+lost process wasi, wasip2, uefi, legacy, freestanding: the tier runs one program and cannot start another
+lost osthread wasi, wasip2: WASI without wasi-threads runs one thread
 lost user uefi, legacy, freestanding: the tier has no user database, since it runs one program for no one in particular
-lost signal wasi: WASI delivers no signals
+lost signal wasi, wasip2: WASI delivers no signals
 lost fs freestanding: a bare machine has no file system
 lost tty freestanding: a bare machine has no console; handle's target hook is its only output
 lost net legacy: the BIOS has no network stack outside PXE's UNDI driver, which sys does not drive
 lost net freestanding: a bare machine has no network device sys knows
 lost watch wasi: WASI has no call that reports a change to a file or a directory, and the host changes the same directories, so nothing in the program can stand in for one
 lost watch freestanding: a bare machine has no file system to watch
+lost net wasi: WASI preview 1 cannot create, bind or connect a socket, nor look up a name; target wasm32-wasip2, whose wasi:sockets can
 
 # Not written yet: each of these has a backend in the design. The line goes when it lands.
-lost net wasi: its WASI backend (wasi:sockets of preview 2) is not written yet; the shipped wasi-libc is preview 1, which cannot make a socket
 lost net uefi: its firmware backend (the TCP4, TCP6, UDP4, UDP6 and DNS4 protocols) is not written yet
-lost pipe wasi: its stand-in (a ring buffer between two handles) is not written yet
+lost pipe wasi, wasip2: its stand-in (a ring buffer between two handles) is not written yet
 lost signal uefi, legacy, freestanding: its stand-in (the crash-handler hook) is not written yet
 lost osthread freestanding: its stand-in (the no-OS scheduler on bare aarch64 and riscv64, with cores from PSCI and SBI HSM) is not written yet
 # osthread on uefi and legacy runs every thread on the boot core; still to come there: the other

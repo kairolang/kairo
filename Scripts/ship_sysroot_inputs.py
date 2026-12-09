@@ -969,6 +969,12 @@ resource_dir  = "compiler-rt"
 run = "wasmtime-or-node-if-present"
 '''
 
+# WASI preview 2: the wasi recipe for wasm32-wasip2, whose wasi-libc table (Scripts/wasi_libc_recipe.py) is the
+# preview 2 build with wasi:sockets. Its programs are components, which wasmtime runs and node's WASI cannot.
+FAMILIES["wasip2"] = re.sub(r'(family\s*=\s*)"wasi"', r'\1"wasip2"',
+                            re.sub(r"wasm32-(unknown-)?wasi\b", r"wasm32-\1wasip2", FAMILIES["wasi"])) \
+    .replace('run = "wasmtime-or-node-if-present"', 'run = "wasmtime-if-present"')
+
 FAMILIES["uefi"] = '''\
 # UEFI firmware as the platform: EDK2's interface headers and a builtins archive. No C library,
 # no C++ runtimes, no crt: an image is the program's objects and its entry is efi_main.
@@ -1226,7 +1232,7 @@ target_rewrite = "sparcv9-unknown-linux-gnu"
 # build-glibc-runtimes.sh:19-22,72, build-bsd-runtimes.sh:130,138. The scripts pass it on
 # every arch; it only changes anything where __int128 is not native, hence the probe.
 [quirk.int128-software]
-match_family  = ["musl", "glibc", "mingw", "freebsd", "netbsd", "wasi"]
+match_family  = ["musl", "glibc", "mingw", "freebsd", "netbsd", "wasi", "wasip2"]
 match_probe   = ["!int128"]
 cflags_stages = ["builtins", "runtimes"]
 cflags_add    = ["-fforce-enable-int128"]

@@ -48,6 +48,17 @@ import module::cold
 import module::error::*
 import module::handle::RawHandle
 
+// WASI preview 2: wasi-libc's POSIX calls (its poll waits on wasi:io
+// pollables), under the names the hosted read, accept and connect use
+eval if defined!(__wasip2__) {
+    import os::wasi::errno_values as posix_errno
+    import os::wasi::libc as posix_libc
+    import os::wasi::misc as posix_fcntl
+    import os::wasi::misc as posix_misc
+    import os::wasi::misc as posix_socket
+    import os::wasi::types as posix_types
+}
+
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     import os::posix::errno as posix_errno
     import os::posix::fcntl as posix_fcntl
@@ -150,7 +161,15 @@ priv eval WOULD_BLOCK: isize = -0x40000000
 // neither zeroes an array on the stack nor allocates. WASI: what one wait
 // hands poll_oneoff, two subscriptions per attached Source and the clock's,
 // with room for each event; `attach` grows it.
-eval if defined!(__wasi__) {
+eval if backend!(wasip2) {
+    // WASI preview 2: one pollfd per attached Source that has work, and the
+    // Source each stands for; `attach` grows both
+    prot struct Table {
+        pub var fds:   [posix_types::PollFd]
+        pub var srcs:  [unsafe *Source]
+        pub var count: usize                 = 0 // attached Sources
+    }
+} else if defined!(__wasi__) {
     prot struct Table {
         pub var subs:  [wasi::Subscription]
         pub var evs:   [wasi::Event]
@@ -224,7 +243,7 @@ pub class Op {
     @copy fn Op(self, const other: Self) = delete
     @move fn Op(self, other: Self) = delete
 
-    eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || (defined!(_WIN32) && !defined!(__UEFI__)) {
+    eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || (defined!(_WIN32) && !defined!(__UEFI__)) || defined!(__wasip2__) {
         pub fn op finally(self) {
             unsafe drop_socket(unsafe &self)
         }
@@ -443,7 +462,7 @@ pub class Poller {
         os_submit(&self._c, o)
     }
 
-    eval if backend!(linux, darwin, freebsd, netbsd, windows) {
+    eval if backend!(linux, darwin, freebsd, netbsd, windows, wasip2) {
         /// Starts accepting one connection on the listening socket of `src`.
         /// `peer` gets the peer's address in the OS's form
         /// (`sys::net::OsAddr::space()`), and the `Finished` completion's
@@ -633,13 +652,13 @@ eval if defined!(__linux__) && defined!(KAIRO_SYS_TEST) {
 /// input, null when a read would have to wait. On Windows `h` must be an
 /// overlapped handle. With no OS a console that has nothing answers null.
 //@ posix:   read(h, buf); on would_block => null
-//@ windows, wasi, else: hand
+//@ windows, wasi, wasip2, else: hand
 pub inline fn read_nonblocking(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize?
 
 /// Writes what `h` takes now of `bytes` and returns how many; null when a
 /// write would have to wait. On Windows `h` must be an overlapped handle.
 //@ posix:   write(h, bytes); on would_block => null
-//@ windows, wasi, else: hand
+//@ windows, wasi, wasip2, else: hand
 pub inline fn write_nonblocking(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize?
 
 // --- by hand ----------------------------------------------------------------
@@ -653,7 +672,7 @@ priv inline fn load(src: unsafe *Source, o: unsafe *Op, dir: usize, offset: u64?
         misuse(src, o)
     }
 
-    eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || (defined!(_WIN32) && !defined!(__UEFI__)) {
+    eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || (defined!(_WIN32) && !defined!(__UEFI__)) || defined!(__wasip2__) {
         @unlikely
         if o->sock != -1 {
             drop_socket(o)
@@ -952,7 +971,63 @@ eval if !(defined!(_WIN32) && !defined!(__UEFI__)) {
 
 // --- Linux, macOS, the BSDs: the read or write itself -----------------------
 
-eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(__wasip2__) {
+    // A plain read or write. On WASI preview 2 a socket's does not wait:
+    // wasi-libc's poll can call a stream ready before it is, and a read
+    // that waited there would hold the poller. Its stdin, files and pipes
+    // read as they are: their readiness is exact, and wasi-libc has no
+    // O_NONBLOCK for stdio.
+    priv fn posix_io(fd: i32, write: bool, at: unsafe *void, len: usize) unsafe -> isize {
+        eval if defined!(__wasip2__) {
+            var r: isize = 0
+            if write {
+                r = posix_libc::sendto(
+                    fd,
+                    at,
+                    len,
+                    posix_socket::MSG_DONTWAIT,
+                    &null,
+                    0,
+                )
+            } else {
+                r = posix_libc::recvfrom(
+                    fd,
+                    at,
+                    len,
+                    posix_socket::MSG_DONTWAIT,
+                    &null,
+                    &null,
+                )
+            }
+
+            // not a socket: wasi-libc answers EOPNOTSUPP (it has no recvfrom there)
+            if r != -1
+                || (cold::libc_code() != posix_errno::EOPNOTSUPP
+                    && cold::libc_code() != posix_errno::ENOTSOCK) {
+                return r
+            }
+        }
+
+        if write {
+            return posix_libc::write(fd, at, len)
+        }
+
+        return posix_libc::read(fd, at, len)
+    }
+
+    // The flags of a send and a receive. A send raises no SIGPIPE. On WASI
+    // preview 2, which has no signals (and whose UDP refuses the flag),
+    // neither waits: wasi-libc's poll can call a socket readable before it
+    // is (the first wait on a stream), so a call there that would block
+    // leaves the Op queued for the next wait.
+    eval if defined!(__wasip2__) {
+        priv eval SEND_FLAGS: i32 = posix_socket::MSG_DONTWAIT
+        priv eval RECV_FLAGS: i32 = posix_socket::MSG_DONTWAIT
+    } else {
+        priv eval SEND_FLAGS: i32 = posix_socket::MSG_NOSIGNAL
+        priv eval RECV_FLAGS: i32 = 0
+    }
+
     // A socket made by accept, in the state sys gives every socket: not
     // inherited, and on macOS not raising SIGPIPE. macOS has no accept4,
     // so a program started on another thread in between inherits it.
@@ -990,6 +1065,9 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
                 r = linux_sys::accept4(fd, addr, lenp, linux_misc::SOCK_CLOEXEC)
             } else if defined!(__APPLE__) {
                 r = posix_libc::accept(fd, addr, lenp) as isize
+            } else if defined!(__wasip2__) {
+                // no program to inherit it: nothing to close on exec
+                r = posix_libc::accept4(fd, addr, lenp, 0) as isize
             } else {
                 r = kq_libc::accept4(fd, addr, lenp, kq_socket::SOCK_CLOEXEC) as isize
             }
@@ -1219,23 +1297,30 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
                             fd,
                             at,
                             len,
-                            posix_socket::MSG_NOSIGNAL,
+                            SEND_FLAGS,
                             &null,
                             0,
                         )
                     } else {
-                        r = posix_libc::recvfrom(fd, at, len, 0, &null, &null)
+                        r = posix_libc::recvfrom(
+                            fd,
+                            at,
+                            len,
+                            RECV_FLAGS,
+                            &null,
+                            &null,
+                        )
                     }
                 } else if o->dir == WRITE {
                     if o->at {
                         r = posix_libc::pwrite(fd, at, len, o->offset as i64)
                     } else {
-                        r = posix_libc::write(fd, at, len)
+                        r = posix_io(fd, true, at, len)
                     }
                 } else if o->at {
                     r = posix_libc::pread(fd, at, len, o->offset as i64)
                 } else {
-                    r = posix_libc::read(fd, at, len)
+                    r = posix_io(fd, false, at, len)
                 }
 
                 if r == -1 {
@@ -3442,9 +3527,148 @@ eval if !(defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) ||
     }
 }
 
-// --- WASI: poll_oneoff ------------------------------------------------------
+// --- WASI preview 2: wasi-libc's poll ---------------------------------------
 
-eval if defined!(__wasi__) {
+eval if backend!(wasip2) {
+    // A blocking handle is never tried before poll says it is ready, as on
+    // preview 1; a connect starts at once, and a non-blocking one is then
+    // waited for as writable.
+    priv fn os_submit(@inout c: Core, o: unsafe *Op) unsafe panic(NetError!) {
+        if o->how == CONNECT {
+            submit_ready(&c, o)
+        } else {
+            enqueue(o)
+        }
+    }
+
+    // Room for every attached Source's pollfd. It only grows.
+    priv fn table_fit(@inout c: Core) unsafe {
+        const need = c.table.count + 1
+        if c.table.fds.size() < need {
+            var fd:   posix_types::PollFd
+            var none: unsafe *Source      = &null
+            c.table.fds.resize(need, fd)
+            c.table.srcs.resize(need, none)
+        }
+    }
+
+    priv fn os_wait(@inout c: Core, @inout out: [Completion], timeout_ns: u64?) unsafe panic(NetError!) {
+        var        n:   usize = 0
+        var unsafe *src       = c.sources
+        while src != &null {
+            var ev: i16 = 0
+            if src->rhead != &null {
+                ev = ev | posix_misc::POLLIN
+            }
+
+            if src->whead != &null {
+                ev = ev | posix_misc::POLLOUT
+            }
+
+            if ev != 0 {
+                c.table.fds[n].fd      = src->raw.value as i32
+                c.table.fds[n].events  = ev
+                c.table.fds[n].revents = 0
+                c.table.srcs[n]        = src
+                n                      = n + 1
+            }
+
+            src = src->next
+        }
+
+        var limit? = timeout_ns
+        if out.size() > 0 || take_wake() {
+            limit = 0
+        }
+
+        // nothing queued and no limit: only a wake could end this wait, and
+        // with one thread none can come
+        if n == 0 && limit == null {
+            return
+        }
+
+        // whole milliseconds, rounded up so a wait is never cut short
+        var ms: i32 = -1
+        if limit != null {
+            var whole = limit / 1000000
+            if limit % 1000000 != 0 {
+                whole = whole + 1
+            }
+
+            ms = cold::clamp_i32(whole as usize)
+        }
+
+        if posix_libc::poll(unsafe &c.table.fds[0], n as posix_types::NfdsT, ms) == -1 {
+            const code = cold::libc_code()
+            if cold::interrupted(code) {
+                return
+            }
+
+            cold::fail_net(code)
+        }
+
+        const done = posix_misc::POLLERR | posix_misc::POLLHUP | posix_misc::POLLNVAL
+        for var i: usize = 0; i < n; ++i {
+            const        re = c.table.fds[i].revents
+            const unsafe *s = c.table.srcs[i]
+            if (re & (posix_misc::POLLIN | done)) != 0 {
+                pump(&c, s, READ, true, &out)
+            }
+
+            if (re & (posix_misc::POLLOUT | done)) != 0 {
+                pump(&c, s, WRITE, true, &out)
+            }
+        }
+
+        drain(&c, &out)
+    }
+
+    // Once, as posix_io does it: a socket's does not wait.
+    priv fn read_nonblocking_wasip2(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize? {
+        var at: unsafe *void = &null
+        if buf.size() != 0 {
+            at = unsafe ((unsafe &buf[0]) as unsafe *void)
+        }
+
+        return unsafe nonblocking_wasip2(h, false, at, buf.size())
+    }
+
+    priv fn write_nonblocking_wasip2(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize? {
+        var at: unsafe *void = &null
+        if bytes.size() != 0 {
+            at = unsafe ((unsafe &bytes[0]) as unsafe *const void as unsafe *void)
+        }
+
+        return unsafe nonblocking_wasip2(h, true, at, bytes.size())
+    }
+
+    priv fn nonblocking_wasip2(h: RawHandle, write: bool, at: unsafe *void, len: usize) unsafe panic(FsError!) -> usize? {
+        if len == 0 {
+            return 0
+        }
+
+        loop {
+            const r = posix_io(h.value as i32, write, at, len)
+            if r >= 0 {
+                return r as usize
+            }
+
+            const code = cold::libc_code()
+            if cold::would_block(code) {
+                return null
+            }
+
+            if !cold::interrupted(code) {
+                cold::trap_misuse(code)
+                cold::fail_fs(code)
+            }
+        }
+    }
+}
+
+// --- WASI preview 1: poll_oneoff --------------------------------------------
+
+eval if backend!(wasi) {
     // A WASI handle cannot be switched to non-blocking without losing its
     // other flags, so nothing is tried before poll_oneoff says the handle is
     // ready, and one Op is made per ready event.

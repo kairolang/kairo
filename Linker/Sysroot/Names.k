@@ -68,7 +68,7 @@ pub struct SysTarget {
     pub var arch:         string ///< as the name spells it: x86_64 aarch64 armv7 i686 riscv64 ...
     pub var family:       string ///< SYSROOT.toml `family`: linux-musl linux-gnu windows-gnu ...
     /// The share tree's recipe id (families/<recipe>.toml, quirks'
-    /// match_family): musl glibc mingw freebsd netbsd wasi msvc darwin.
+    /// match_family): musl glibc mingw freebsd netbsd wasi wasip2 msvc darwin.
     pub var recipe:       string
     pub var provider:     string         ///< musl | glibc | mingw | wasi | uefi | bundle | user
     pub var libc_version: string         ///< glibc only
@@ -137,6 +137,7 @@ pub class SysNames {
         out.push("freebsd")
         out.push("netbsd")
         out.push("wasi")
+        out.push("wasip2")
         out.push("windows-msvc")
         out.push("darwin")
         out.push("uefi")
@@ -169,7 +170,7 @@ pub class SysNames {
             out.push("aarch64")
         } else if family == "netbsd" {
             out.push("x86_64")
-        } else if family == "wasi" {
+        } else if SysNames::is_wasi(family) {
             out.push("wasm32")
         } else if family == "windows-msvc" {
             out.push("x86_64")
@@ -189,6 +190,12 @@ pub class SysNames {
         }
 
         return out
+    }
+
+    /// Whether `family` is WASI: preview 1 (wasi) or preview 2 (wasip2), one
+    /// provider and one libc source.
+    pub static fn is_wasi(const family: string) -> bool {
+        return family == "wasi" || family == "wasip2"
     }
 
     pub static fn recipe_of(const family: string) -> string {
@@ -228,7 +235,11 @@ pub class SysNames {
             return "user"
         }
 
-        if family == "wasi" || family == "uefi" {
+        if SysNames::is_wasi(family) {
+            return "wasi"
+        }
+
+        if family == "uefi" {
             return family.copy()
         }
 
@@ -279,6 +290,10 @@ pub class SysNames {
             // in; the driver turns -wasi into -wasip1 on the way to clang.
             t.name         = f"{arch}-wasi"
             t.clang_triple = f"{arch}-unknown-wasi"
+        } else if family == "wasip2" {
+            // Preview 2: wasi-libc's wasip2 build, wasi:sockets included.
+            t.name         = f"{arch}-wasip2"
+            t.clang_triple = f"{arch}-unknown-wasip2"
         } else if family == "windows-msvc" {
             t.name         = f"{arch}-windows-msvc"
             t.clang_triple = f"{arch}-pc-windows-msvc"
@@ -467,6 +482,8 @@ pub class SysNames {
             fam = "freebsd"
         } else if LinkText::starts_with(os.copy(), "netbsd") {
             fam = "netbsd"
+        } else if os == "wasip2" {
+            fam = "wasip2"
         } else if LinkText::starts_with(os.copy(), "wasi") {
             fam = "wasi"
         } else if tt.getOS() == llvm::Triple::Darwin || tt.getOS() == llvm::Triple::MacOSX {

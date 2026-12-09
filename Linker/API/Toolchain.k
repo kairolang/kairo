@@ -58,10 +58,10 @@
 ///     directories, where llvm-mingw and ksys keep it.
 ///
 ///   \par WebAssembly
-///     WASI preview 1 (wasm32-wasip1, wasm32-wasi) and bare
-///     (wasm32-unknown-unknown). Preview 2 is a component built around a
-///     core module by wasm-component-ld, and emscripten owns its own link;
-///     both are rejected. A wasi-sdk sysroot keeps wasi-libc and libc++ in
+///     WASI preview 1 (wasm32-wasip1, wasm32-wasi), preview 2
+///     (wasm32-wasip2, a component: Flavor/Wasm.k) and bare
+///     (wasm32-unknown-unknown). emscripten owns its own link and is
+///     rejected. A wasi-sdk sysroot keeps wasi-libc and libc++ in
 ///     <sr>/lib/<arch>-<os>[-<env>]; the builtins come from the resource
 ///     directory (lib/wasi or lib/<triple>) or the sysroot's library dirs.
 ///
@@ -107,6 +107,7 @@ import Config::Target::{
     TargetOptions,
     object_format_name,
 }
+import std::env
 
 pub class Toolchain {
     pub var ok:     bool         = false
@@ -148,8 +149,15 @@ pub class Toolchain {
     /// order; empty when no sanitizer is on or the output is a shared library.
     pub var sanitizer_rt: [string]
 
-    pub var emulation:      string ///< ELF, MinGW (i386pep ...), Wasm (wasm32 | wasm64)
-    pub var dynamic_linker: string ///< ELF
+    pub var emulation: string ///< ELF, MinGW (i386pep ...), Wasm (wasm32 | wasm64)
+    /// WASI preview 2: the component linker and the wasm-ld it runs ("" when
+    /// not found: the link, not the render, fails), where they were looked
+    /// for, and the WIT dir that types a command's run export ("" without).
+    pub var component_ld:      string
+    pub var component_wasm_ld: string
+    pub var component_where:   string
+    pub var component_type:    string
+    pub var dynamic_linker:    string ///< ELF
 
     pub var platform:    string ///< Mach-O: -platform_version name
     pub var darwin_arch: string ///< Mach-O: -arch spelling
@@ -252,17 +260,6 @@ pub class Toolchain {
         }
 
         if wasm {
-            if self.os == "wasip2" {
-                msgs.push(
-                    LinkDiag::make(
-                        LinkSeverity::Fatal,
-                        f"{self.triple}: WASI preview 2 output is a component, which wasm-component-ld builds around a core module; link for wasm32-wasip1 and componentize the result",
-                    ),
-                )
-
-                return false
-            }
-
             if LinkText::starts_with(self.os.copy(), "emscripten") {
                 msgs.push(
                     LinkDiag::make(
@@ -339,6 +336,10 @@ pub class Toolchain {
             self._layout_wasm(&msgs)
         } else {
             self._layout_host(t->arch_name)
+        }
+
+        if wasm && self.os == "wasip2" {
+            self._component_tools()
         }
 
         self._pick_runtimes(o, &msgs)
@@ -698,6 +699,36 @@ pub class Toolchain {
                 ),
             )
         }
+    }
+
+    /// The tools a WASI preview 2 link runs (Flavor/Wasm.k renders them).
+    priv fn _component_tools(self) {
+        self.component_ld      = Toolchain::component_linker()
+        self.component_wasm_ld = LinkFS::find_tool("wasm-ld")
+        self.component_where   = Toolchain::component_linker_where()
+        var world = self.find_lib_file("wit/command.wit")
+        if !world.is_empty() {
+            self.component_type = LinkFS::parent(world)
+        }
+    }
+
+    /// wasm-component-ld: $KAIRO_WASM_COMPONENT_LD when it names a file,
+    /// else beside the running binary, else on PATH. "" when none has it.
+    /// One lookup for the link and for ksys's validation.
+    pub static fn component_linker() -> string {
+        var named = LinkFS::env(EnvNames::wasm_component_ld())
+        if !named.is_empty() && LinkFS::is_file(named) {
+            return named
+        }
+
+        return LinkFS::find_tool("wasm-component-ld")
+    }
+
+    /// Where component_linker looked, for the error when it found nothing.
+    pub static fn component_linker_where() -> string {
+        var dir  = LinkFS::parent(env::exe_path())
+        var path = LinkFS::env("PATH")
+        return f"${EnvNames::wasm_component_ld()} (unset or not a file), {dir}, or PATH ({path})"
     }
 
     /// wasi-sdk layout: <sr>/lib/<arch>-<os>[-<env>]. wasip1 and the older

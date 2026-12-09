@@ -2,9 +2,9 @@
 ///
 ///   Renders a LinkJob and Toolchain to wasm-ld arguments (wasm).
 ///
-///   For wasm32/wasm64 targets: WASI preview 1 (wasm32-wasip1, wasm32-wasi) and
-///   bare (wasm32-unknown-unknown). Decides nothing the Toolchain did not
-///   resolve and runs nothing.
+///   For wasm32/wasm64 targets: WASI preview 1 (wasm32-wasip1, wasm32-wasi),
+///   preview 2 (wasm32-wasip2) and bare (wasm32-unknown-unknown). Decides
+///   nothing the Toolchain did not resolve and runs nothing.
 ///
 ///   Order is clang's WebAssembly linker order, so a line from here lines
 ///   up against `clang++ --target=wasm32-wasip1 --sysroot=<s> -###`:
@@ -14,6 +14,12 @@
 ///   Output shape:
 ///     wasi        a command module: crt1-command.o (crt1.o on older
 ///                 wasi-libc) supplies _start, which calls main
+///     wasip2      a component: the same line goes to wasm-component-ld,
+///                 which runs wasm-ld on it and builds the component around
+///                 the core module. Its crt exports wasi:cli/run's run, whose
+///                 type comes from the sysroot's wit/command.wit world
+///                 (--component-type). The tools are the Toolchain's
+///                 (Toolchain::component_linker); nothing here probes.
 ///     bare        a library module: no crt, --no-entry unless --entry
 ///                 names one; exports go through ld flags (--export=...)
 ///     --shared    rejected. wasm dynamic linking is emscripten's ABI.
@@ -232,7 +238,54 @@ pub class WasmArgs {
             }
         }
 
+        if tc.os == "wasip2" {
+            WasmArgs::_component(&tc, !no_crt, &argv, &msgs)
+        }
+
         return LinkDiag::error_count(msgs) == errs0
+    }
+
+    /// A WASI preview 2 program is a component: the wasm-ld line goes to
+    /// wasm-component-ld, with the wasm-ld it runs and, for a command, the
+    /// type of the run export the crt defines. The tools are the
+    /// Toolchain's; one it did not find is named bare, and the link (not
+    /// this render) fails on it (Link::execute), so a dry run still prints.
+    priv static fn _component(@inout tc:   Toolchain,
+                              command:     bool,
+                              @inout argv: [string],
+                              @inout msgs: [LinkMessage]) {
+        var head: [string]
+        head.push(
+            if (tc.component_ld.is_empty()) => ("wasm-component-ld") else => tc.component_ld.copy(),
+        )
+
+        head.push("--wasm-ld-path")
+        head.push(
+            if (tc.component_wasm_ld.is_empty()) => ("wasm-ld") else => tc.component_wasm_ld.copy(),
+        )
+
+        if command {
+            // without the type the run export is not one, and no host can start the program
+            if tc.component_type.is_empty() {
+                msgs.push(
+                    LinkDiag::make(
+                        LinkSeverity::Error,
+                        f"{tc.triple}: the sysroot has no wit/command.wit, the type of the program's run export",
+                    ),
+                )
+
+                return
+            }
+
+            head.push("--component-type")
+            head.push(tc.component_type.copy())
+        }
+
+        for var i: usize = 1; i < argv.size(); ++i {
+            head.push(argv[i].copy())
+        }
+
+        argv = head
     }
 
     /// Memory layout and exports. Sizes are emitted only when given: the

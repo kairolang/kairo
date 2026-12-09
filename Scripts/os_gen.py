@@ -254,8 +254,13 @@ def header_body(fams, defines_for=None):
             if h not in seen:
                 seen.add(h)
                 out.append(h)
-    pre = "".join(f"#define {k} {v}\n" for f in fams for k, v in M.DEFINES.get(f, {}).items())
-    return pre + "".join(f"#if __has_include(<{h}>)\n#include <{h}>\n#endif\n" for h in out), out
+    pre = ""
+    for f in fams:
+        for k, v in M.DEFINES.get(f, {}).items():
+            v, unless = v if isinstance(v, tuple) else (v, None)
+            pre += f"#ifndef {unless}\n#define {k} {v}\n#endif\n" if unless else f"#define {k} {v}\n"
+    post = "".join(M.EPILOGUE.get(f, "") for f in fams)
+    return pre + "".join(f"#if __has_include(<{h}>)\n#include <{h}>\n#endif\n" for h in out) + post, out
 
 
 # --- the harvest ------------------------------------------------------------------------------------------------

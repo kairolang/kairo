@@ -44,6 +44,7 @@ import API::SysrootManifest::{
     TomlValue,
 }
 import API::Text::LinkText
+import API::Toolchain::Toolchain
 import Native::Shims::kairo_version
 import Sysroot::Cache::{
     SysCache,
@@ -256,17 +257,30 @@ pub class SysGen {
         if SysUtil::contains(p.inputs, "runtimes-template") {
             var why  = ""
             var tmpl = p.share.input_path("runtimes-template")
-            if !SysRuntimes::from_template(
+            var from = SysRuntimes::source_of(
                 &p.target,
-                &p.recipe,
                 tmpl,
-                out_dir,
+                SysGen::_registered(&p, "runtimes-recipe"),
                 &why,
-            ) {
+            )
+
+            if from.is_empty() {
                 return out.refuse(why, "")
             }
 
-            return true
+            if from == "template" {
+                if !SysRuntimes::from_template(
+                    &p.target,
+                    &p.recipe,
+                    tmpl,
+                    out_dir,
+                    &why,
+                ) {
+                    return out.refuse(why, "")
+                }
+
+                return true
+            }
         }
 
         if !SysUtil::contains(p.inputs, "runtimes-recipe") {
@@ -532,8 +546,20 @@ pub class SysGen {
         var ext              = ""
         if t->family == "windows-gnu" || t->family == "windows-msvc" {
             ext = ".exe"
-        } else if t->family == "wasi" {
+        } else if SysNames::is_wasi(t->family) {
             ext = ".wasm"
+        }
+
+        // A preview 2 program is a component, which only wasm-component-ld
+        // links (Flavor/Wasm.k): without one the root is proven by compiling
+        // each program, and the link is left to a machine that has it.
+        var no_link = ""
+        if t->family == "wasip2" {
+            if Toolchain::component_linker().is_empty() {
+                no_link = f"no wasm-component-ld in {Toolchain::component_linker_where()}"
+            } else if LinkFS::find_tool("wasm-ld").is_empty() {
+                no_link = "no wasm-ld beside the toolchain or on PATH"
+            }
         }
 
         var progs: [string]
@@ -553,6 +579,12 @@ pub class SysGen {
         var lack: [string]
         for *src in progs {
             var want = SysGen::_expected(exp, *src)
+            // a preview 2 program's run export answers ok or err, and wasmtime
+            // exits 0 or 1 for them: any other code is err there
+            if t->family == "wasip2" && !want.is_empty() && want != "0" {
+                want = "1"
+            }
+
             var need = ""
             for *e in exp {
                 if LinkText::starts_with(e->copy(), "types/" + *src + "=") {
@@ -592,7 +624,7 @@ pub class SysGen {
             var lang = LinkText::slice(*src, dot + 1, src->size())
             var bin = LinkText::join(
                 work.copy(),
-                stem.copy() + "-" + lang + ext,
+                stem.copy() + "-" + lang + (if no_link.is_empty() => ext.copy() else => ".o"),
             )
 
             var argv: [string]
@@ -604,6 +636,10 @@ pub class SysGen {
                 argv.push("--sysroot")
                 argv.push(root.copy())
                 argv.push("--sysroot-exact")
+                if !no_link.is_empty() {
+                    argv.push("-c")
+                }
+
                 argv.push("-o")
                 argv.push(bin.copy())
             } else {
@@ -618,6 +654,10 @@ pub class SysGen {
                 KccArgv::push_target(&argv, m.triple, root)
 
                 argv.push(LinkText::join(vdir.copy(), src->copy()))
+                if !no_link.is_empty() {
+                    argv.push("-c")
+                }
+
                 argv.push("-o")
                 argv.push(bin.copy())
             }
@@ -642,6 +682,11 @@ pub class SysGen {
                 )
             }
 
+            if !no_link.is_empty() {
+                rep += f"{pad}compiled; link SKIP ({no_link})" + "\n"
+                continue
+            }
+
             if !skip.is_empty() {
                 rep += f"{pad}built; run SKIP ({skip})" + "\n"
                 continue
@@ -663,6 +708,12 @@ pub class SysGen {
             }
 
             rep += f"{pad}built, ran, exit {got}" + "\n"
+        }
+
+        // the verdict says it too: a root whose programs were only compiled
+        // is not proven to link
+        if !no_link.is_empty() {
+            rep += f"link:         NOT PROVEN for {t->name} ({no_link})" + "\n"
         }
 
         return true
@@ -960,7 +1011,7 @@ pub class SysGen {
         tools.push("kld")
         tools.push("llvm-ar")
         for *t in tools {
-            var at = SysGen::find_tool(*t)
+            var at = LinkFS::find_tool(*t)
             if at.is_empty() {
                 p.row("tools", f"{*t} missing")
                 return out.refuse(
@@ -1065,28 +1116,25 @@ pub class SysGen {
             p.row("runtimes_from", "none (--libc-only)")
         } else if p.recipe.str("builtins", "source") == "provider" && p.recipe.runtimes.is_empty() {
             p.row("runtimes_from", "none (the provider builds the builtins)")
-        } else if SysUtil::contains(p.inputs, "runtimes-template") {
-            var t = SysTemplate()
-            if !t.load(p.share.input_path("runtimes-template")) {
-                return out.refuse(t.error, "")
-            }
-
+        } else if SysUtil::contains(p.inputs, "runtimes-template")
+            || SysUtil::contains(p.inputs, "runtimes-recipe") {
             var why = ""
-            if !t.fits(&p.target, &props, &why) {
+            var from = SysRuntimes::source_of(
+                &p.target,
+                SysGen::_registered(&p, "runtimes-template"),
+                SysGen::_registered(&p, "runtimes-recipe"),
+                &why,
+            )
+
+            if from.is_empty() {
                 return out.refuse(
                     why,
-                    "runtimes-template/index.toml [domain] lists what its rules were derived over",
+                    "runtimes-template/index.toml [domain] lists what its rules were derived over, runtimes-recipe/index.toml the targets it has tables for",
                 )
             }
 
-            p.row("runtimes_from", "template")
-        } else if SysUtil::contains(p.inputs, "runtimes-recipe") {
-            var rdir = p.share.input_path("runtimes-recipe")
-            if !LinkFS::is_file(f"{rdir}/targets/{p.target.name}.toml") {
-                return out.refuse(
-                    f"no runtimes recipe for {p.target.name} in {rdir}",
-                    "runtimes-recipe/index.toml lists the targets it was derived for",
-                )
+            if from == "template" {
+                p.row("runtimes_from", "template")
             }
         }
 
@@ -1130,7 +1178,7 @@ pub class SysGen {
         ctx.inputs      = SysUtil::to_cxx(p->in_paths)
         ctx.input       = self.input.copy()
         ctx.tools       = p->tools.copy()
-        ctx.ar          = SysGen::find_tool("llvm-ar")
+        ctx.ar          = LinkFS::find_tool("llvm-ar")
         ctx.jobs        = self.jobs
         ctx.input_names = p->inputs.copy()
 
@@ -1543,7 +1591,7 @@ pub class SysGen {
 
     /// The dir the toolchain binaries are in: kcc's, as plan() finds it.
     priv static fn _tools_dir() -> string {
-        var k = SysGen::find_tool("kcc")
+        var k = LinkFS::find_tool("kcc")
         return if (k.is_empty()) => (LinkFS::parent(env::exe_path())) else => LinkFS::parent(k)
     }
 
@@ -1848,7 +1896,7 @@ pub class SysGen {
         }
 
         if mode == "wine-if-present" {
-            var wine = SysGen::find_tool("wine")
+            var wine = LinkFS::find_tool("wine")
             if wine.is_empty() {
                 return "no wine on PATH"
             }
@@ -1857,11 +1905,25 @@ pub class SysGen {
             return ""
         }
 
+        // a component (WASI preview 2): wasmtime runs it, node cannot
+        if mode == "wasmtime-if-present" {
+            var wtc = LinkFS::find_tool("wasmtime")
+            if wtc.is_empty() {
+                return "no wasmtime on PATH"
+            }
+
+            argv.push(wtc.copy())
+            argv.push("run")
+            argv.push("-W")
+            argv.push("exceptions=y")
+            return ""
+        }
+
         if mode == "wasmtime-or-node-if-present" {
             // node first: clang's -fwasm-exceptions emits the legacy EH
             // encoding, which node runs (behind its exnref flag) and
             // wasmtime rejects.
-            var node = SysGen::find_tool("node")
+            var node = LinkFS::find_tool("node")
             if !node.is_empty() {
                 var js   = LinkText::join(work.copy(), "run-wasi.mjs")
                 var q    = "\x27"
@@ -1879,7 +1941,7 @@ pub class SysGen {
                 return ""
             }
 
-            var wt = SysGen::find_tool("wasmtime")
+            var wt = LinkFS::find_tool("wasmtime")
             if wt.is_empty() {
                 return "no wasmtime or node on PATH"
             }
@@ -1910,7 +1972,7 @@ pub class SysGen {
             qa = "ppc" + LinkText::slice(qa, 7, qa.size())
         }
 
-        var qemu = SysGen::find_tool("qemu-" + qa)
+        var qemu = LinkFS::find_tool("qemu-" + qa)
         if qemu.is_empty() {
             return f"no qemu-{qa} on PATH"
         }
@@ -1944,27 +2006,14 @@ pub class SysGen {
         )
     }
 
-    /// kcc, kld, llvm-ar, cmake, ninja: beside the running binary first (a
-    /// release tree's own), then PATH. "" when neither has it.
-    pub static fn find_tool(const name: string) -> string {
-        var exe = name.copy()
-        eval if defined!(_WIN32) {
-            exe = name.copy() + ".exe"
-        }
-
-        var beside = LinkText::join(LinkFS::parent(env::exe_path()), exe.copy())
-        if LinkFS::is_file(beside) {
-            return beside
-        }
-
-        var found = llvm::sys::findProgramByName(kairo::sref(name))
-        if found.getError().value() != 0 {
+    /// The dir of the share input `key` when the plan's share registers it,
+    /// else "".
+    priv static fn _registered(p: *SysPlan, const key: string) -> string {
+        if !SysUtil::contains(p->inputs, key) {
             return ""
         }
 
-        return string(
-            unsafe ((found.get().c_str() as unsafe *const u8) as *const u8),
-        )
+        return p->share.input_path(key)
     }
 
     /// The canonical key object (section 7). `stage` "" is the sysroot's
@@ -2094,7 +2143,7 @@ pub class SysGen {
         bins.push(LinkText::join(bin.copy(), "kairo"))
         bins.push(LinkText::join(tools_dir.copy(), "kcc"))
         bins.push(LinkText::join(tools_dir.copy(), "kld"))
-        bins.push(SysGen::find_tool("llvm-ar"))
+        bins.push(LinkFS::find_tool("llvm-ar"))
         // The generator's code shapes every stage and is linked into both
         // kairo (the driver's hook) and ksys: both are in the id, whichever
         // runs, so the two key a target alike.

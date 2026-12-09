@@ -67,9 +67,14 @@ pub struct LLDRun {
 }
 
 pub class LLDRunner {
-    /// `argv[0]` carries the flavor: ld.lld, ld64.lld, lld-link, wasm-ld.
+    /// `argv[0]` carries the flavor: ld.lld, ld64.lld, lld-link, wasm-ld; or
+    /// it is the path of a linker that wraps lld (wasm-component-ld), which
+    /// always runs as its own process.
     static fn run(@inout argv: [string], const kld_path: string, force_process: bool) -> LLDRun {
-        if force_process || LLDRunner::poisoned() || LLDRunner::needs_process(argv) {
+        if force_process
+            || LLDRunner::poisoned()
+            || LLDRunner::needs_process(argv)
+            || LLDRunner::is_wrapper(argv[0]) {
             return LLDRunner::_spawn(argv, kld_path.copy())
         }
 
@@ -100,7 +105,21 @@ pub class LLDRunner {
         return false
     }
 
+    /// Whether `argv0` is a linker that wraps lld, not an lld flavor: one
+    /// named by its path, or wasm-component-ld (bare when the Toolchain did
+    /// not find it; Link::execute refuses that one).
+    static fn is_wrapper(const argv0: string) -> bool {
+        return LinkText::contains(argv0, "/")
+            || LinkText::contains(argv0, "\\")
+            || argv0 == "wasm-component-ld"
+    }
+
     static fn flavor_of(const argv0: string) -> string {
+        // wasm-component-ld takes wasm-ld's flags and response files
+        if LLDRunner::is_wrapper(argv0) {
+            return "wasm"
+        }
+
         if argv0 == "ld64.lld" {
             return "darwin"
         }
@@ -183,6 +202,11 @@ pub class LLDRunner {
     priv static fn _spawn(const argv: [string], kld_path: string) -> LLDRun {
         var res = LLDRun{}
         res.in_process = false
+        // a wrapper runs as itself, with no -flavor: kld_path names it
+        var wrapper = LLDRunner::is_wrapper(argv[0])
+        if wrapper {
+            kld_path = argv[0].copy()
+        }
 
         if kld_path.is_empty() || !LinkFS::is_file(kld_path) {
             var _where = if (kld_path.is_empty()) => ("<unset>") else => kld_path
@@ -217,8 +241,11 @@ pub class LLDRunner {
 
         var args: [string]
         args.push(kld_path.copy())
-        args.push("-flavor")
-        args.push(flavor.copy())
+        if !wrapper {
+            args.push("-flavor")
+            args.push(flavor.copy())
+        }
+
         for *a in rest {
             args.push(a->copy())
         }
@@ -238,8 +265,11 @@ pub class LLDRunner {
 
             args.clear()
             args.push(kld_path.copy())
-            args.push("-flavor")
-            args.push(flavor.copy())
+            if !wrapper {
+                args.push("-flavor")
+                args.push(flavor.copy())
+            }
+
             // quote_rsp escapes backslashes GNU-style. lld-link defaults to
             // Windows tokenization, which would keep both of them. lld's
             // MinGW driver has no --rsp-quoting and rejects it; it reads a

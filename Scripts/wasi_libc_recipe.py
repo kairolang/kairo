@@ -14,6 +14,16 @@ the sysroot target runs, in order) parsed into TOML (build/sysroot-share/FORMAT.
 rules can never fire) whose generated headers are shipped and which the runner is checked
 against. The reference runner is Scripts/build_wasi_libc_direct.py.
 
+wasm32-wasip2 is the same recipe with wasi-sdk's own switches for it (BUILD_SHARED=OFF: the family is
+static only, and a preview 2 shared library is a component; USE_WASM_COMPONENT_LD=OFF: the libc build links
+nothing else). Its crt1-command.o is the plain object, as preview 1's: wasi-libc runs `wasm-tools component
+embed` on it to attach the type of wasi:cli/run, which needs a tool the share does not carry; the link step's
+wasm-component-ld builds the run export from `_start` instead. The generator stands in for wasm-tools with a
+copy (`embed_standin`), so the configure stays offline and the table records an install of the object. The
+type it would have attached goes into the root instead, as lib/<name>/wit/: command.wit, a world that includes
+wasi:cli/command (the world wasi-libc embeds), and wasi-libc's vendored WIT packages it resolves against. kld
+hands that directory to wasm-component-ld (--component-type) when it links a program.
+
 Source: Lib/libc/wasi at tag wasi-sdk-33 (git archive: the sparse checkout lacks cmake/,
 dlmalloc/, ...), the wasi-libc the curated wasm32-wasi root (wasi-sdk 33) was built from.
 WASI_SDK_VERSION = "33.0+m", the string that root's wasi/version.h carries; with it all 206
@@ -36,9 +46,13 @@ sys.path.insert(0, str(ROOT / "Scripts"))
 
 TAG = "wasi-sdk-33"
 SDK_VERSION = "33.0+m"
-TARGETS = {"wasm32-wasi": "wasm32-unknown-wasi"}     # sysroot name -> clang triple (FORMAT recipe)
-LIBDIR = "lib/wasm32-wasi"
-INCDIR = "include/wasm32-wasi"
+TARGETS = {"wasm32-wasi": "wasm32-unknown-wasi",     # sysroot name -> clang triple (FORMAT recipe)
+           "wasm32-wasip2": "wasm32-unknown-wasip2"}
+FAMILY = {"wasm32-wasi": "wasi", "wasm32-wasip2": "wasip2"}      # the ship_sysroot_inputs recipe of each
+# The world whose type a target's crt1-command.o export needs, and the WIT tree (in the source) it resolves in
+COMPONENT_WORLD = {"wasm32-wasip2": ("wasi:cli/command@0.2.0", "wasi/p2/wit/deps")}
+# CMake switches a target adds to wasi-sdk's own options (see the module doc)
+EXTRA_DEFS = {"wasm32-wasip2": ["-DBUILD_SHARED=OFF", "-DUSE_WASM_COMPONENT_LD=OFF"]}
 
 
 def log(m: str) -> None:
@@ -80,7 +94,16 @@ def source(scratch: Path) -> Path:
     return out
 
 
-def configure_and_build(name: str, src: Path, scratch: Path, kit: Path, builtins: Path) -> Path:
+def embed_standin(scratch: Path) -> Path:
+    """`wasm-tools component embed <wit> <obj> --world <w> -o <out>` as a copy of <obj> (see the module doc)."""
+    f = scratch / "wasm-tools-standin.py"
+    f.write_text("#!/usr/bin/env python3\nimport shutil, sys\na = sys.argv[1:]\n"
+                 "assert a[:2] == ['component', 'embed'], a\nshutil.copyfile(a[3], a[a.index('-o') + 1])\n")
+    f.chmod(0o755)
+    return f
+
+
+def configure_and_build(name: str, src: Path, scratch: Path, kit: Path, builtins: Path, tree: Path) -> Path:
     """CMake configure (wasi-sdk's options) and a real offline `ninja sysroot`. The configure
     runs with clang, not kcc: CMake and builtins.cmake query -dumpversion,
     --print-libgcc-file-name and -print-resource-dir, which kcc does not answer. Only the
@@ -88,7 +111,7 @@ def configure_and_build(name: str, src: Path, scratch: Path, kit: Path, builtins
     b = scratch / f"b-{name}"
     if b.exists():
         shutil.rmtree(b)
-    clang = ROOT / "build" / "relcand" / "bin" / "clang"
+    clang = tree / "bin" / "clang"
     stub = scratch / f"stub-{name}"         # replaced by {sysroot} in the tables
     stub.mkdir(parents=True, exist_ok=True)
     k = kit / "bin"
@@ -98,7 +121,8 @@ def configure_and_build(name: str, src: Path, scratch: Path, kit: Path, builtins
            "-DCMAKE_C_COMPILER_WORKS=1", "-DCMAKE_ASM_COMPILER_WORKS=1",
            "-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY", f"-DTARGET_TRIPLE={name}",
            f"-DBUILTINS_LIB={builtins}", f"-DWASI_SDK_VERSION={SDK_VERSION}", "-DBINDINGS_TARGET=OFF",
-           "-DCMAKE_BUILD_TYPE=Release"]
+           "-DCMAKE_BUILD_TYPE=Release", f"-DWASM_TOOLS_EXECUTABLE={embed_standin(scratch)}"] \
+        + EXTRA_DEFS.get(name, [])
     offline = ["unshare", "-rn"] if shutil.which("unshare") else []
     r = subprocess.run(offline + cmd, capture_output=True, text=True)
     (scratch / f"cmake-{name}.log").write_text(r.stdout + r.stderr)
@@ -166,7 +190,10 @@ def parse(name: str, b: Path, src: Path, scratch: Path, builtins: Path) -> dict:
         if parts[0].startswith("cd "):
             parts = parts[1:]
         p0 = shlex.split(parts[0])
-        if p0[0].endswith("/clang") and "-c" in p0:
+        if p0[0].endswith("wasm-tools-standin.py"):
+            o = p0[p0.index("-o") + 1]
+            install[os.path.relpath(o, sysroot)] = os.path.relpath(p0[4], b)     # component embed <wit> <obj>
+        elif p0[0].endswith("/clang") and "-c" in p0:
             o, s = p0[p0.index("-o") + 1], p0[p0.index("-c") + 1]
             lang = {"c": "c", "s": "asm", "S": "asm"}[s.rsplit(".", 1)[1]]
             compiles.append({"source": tp(s), "obj": o, "lang": lang,
@@ -207,7 +234,8 @@ def parse(name: str, b: Path, src: Path, scratch: Path, builtins: Path) -> dict:
             a = shlex.split(parts[1])
             if a[1:3] != ["--format=gnu", "qc"]:
                 die(f"{name}: archive {parts[1][:120]}")
-            archives.append({"out": a[3], "members": a[4:]})
+            # an object wasi-libc ships prebuilt (wasip2_component_type.o) is a {src} path
+            archives.append({"out": a[3], "members": [tp(m) if os.path.isabs(m) else m for m in a[4:]]})
         elif p0[0].endswith("cmake") and p0[1:3] == ["-E", "copy"]:
             s, d = p0[3], p0[4]
             if d.startswith(tmp_rd):
@@ -232,6 +260,8 @@ def parse(name: str, b: Path, src: Path, scratch: Path, builtins: Path) -> dict:
                 die(f"{name}: unhandled {line[:200]}")
         else:
             die(f"{name}: unhandled {line[:200]}")
+    if name in COMPONENT_WORLD:
+        component_wit(name, src, b, headers)
     # configure_file outputs: in the built sysroot, produced by no command
     for d, _, fs in os.walk(b / "sysroot"):
         for f in fs:
@@ -242,6 +272,19 @@ def parse(name: str, b: Path, src: Path, scratch: Path, builtins: Path) -> dict:
                 headers[rel] = "gen:" + rel
     return {"compiles": compiles, "archives": archives, "links": links, "headers": headers,
             "install": install, "empty": empty}
+
+
+def component_wit(name: str, src: Path, b: Path, headers: dict) -> None:
+    """lib/<name>/wit/: the world of COMPONENT_WORLD (gen:) and the WIT packages it needs (src:)."""
+    world, deps = COMPONENT_WORLD[name]
+    root = f"lib/{name}/wit"
+    w = b / "sysroot" / root / "command.wit"
+    w.parent.mkdir(parents=True, exist_ok=True)
+    w.write_text(f"// the type of crt1-command.o's export: wasi-libc embeds world {world} there\n"
+                 f"package kairo:crt;\n\nworld command {{\n    include {world};\n}}\n")
+    headers[f"{root}/command.wit"] = f"gen:{root}/command.wit"
+    for f in sorted((src / deps).rglob("*.wit")):
+        headers[f"{root}/deps/{f.relative_to(src / deps).as_posix()}"] = "src:" + f.relative_to(src).as_posix()
 
 
 def common_prefix(lists):
@@ -292,7 +335,7 @@ def write_target(out: Path, name: str, t: dict, b: Path) -> None:
     (out / f"{name}.toml").write_text("\n".join(L) + "\n")
 
 
-def derive(share: Path, scratch: Path, kit: Path, builtins: Path) -> dict:
+def derive(share: Path, scratch: Path, kit: Path, builtins: Path, tree: Path) -> dict:
     src = source(scratch)
     out = share / "wasi-libc"
     if out.exists():
@@ -300,7 +343,7 @@ def derive(share: Path, scratch: Path, kit: Path, builtins: Path) -> dict:
     out.mkdir(parents=True)
     res = {}
     for name in TARGETS:
-        b = configure_and_build(name, src, scratch, kit, builtins)
+        b = configure_and_build(name, src, scratch, kit, builtins, tree)
         t = parse(name, b, src, scratch, builtins)
         write_target(out, name, t, b)
         res[name] = (t, b)
@@ -323,21 +366,23 @@ def ship_src(share: Path, src: Path, files: set[str]) -> None:
         shutil.copyfile(src / r, out / r)
 
 
-def make_all(share: Path, scratch: Path, tree: Path, jobs: int = 16) -> None:
+def make_all(share: Path, scratch: Path, tree: Path, jobs: int = 16, builtins: Path | None = None) -> None:
     import build_wasi_libc_direct as run
     import runtimes_recipe
     kit = runtimes_recipe.make_kit(tree, scratch / "kit")
-    builtins = next((ROOT / "build" / "x86_64-linux-gnu" / "release" / "sysroot" / "wasm32-wasi" /
-                     "compiler-rt" / "lib").glob("*/libclang_rt.builtins.a"))
-    res = derive(share, scratch, kit, builtins)
+    builtins = builtins or next((ROOT / "build" / "x86_64-linux-gnu" / "release" / "sysroot" / "wasm32-wasi" /
+                                 "compiler-rt" / "lib").glob("*/libclang_rt.builtins.a"))
+    res = derive(share, scratch, kit, builtins, tree)
     src = source(scratch)
     files = set()
     for name, (t, b) in res.items():
         work = scratch / "ref" / f"{name}.work"
-        run.build(share, name, scratch / "ref" / name, kit, work, builtins, jobs, deps=True, src=src)
+        run.build(share, name, scratch / "ref" / name, kit, work, builtins, jobs, deps=True, src=src,
+                  wasm_ld=tree / "bin" / "wasm-ld")
         files |= run.deps_files(work, src)
         files |= {v[4:] for v in t["headers"].values() if v.startswith("src:")}
         files |= {c["source"][6:] for c in t["compiles"] if c["source"].startswith("{src}/")}
+        files |= {m[6:] for a in t["archives"] for m in a["members"] if m.startswith("{src}/")}
         for l in t["links"]:
             files |= {f.split("{src}/", 1)[1] for f in l["ld"] if "{src}/" in f}
         shutil.rmtree(work)
@@ -359,8 +404,11 @@ def main() -> int:
     ap.add_argument("--share", type=Path, default=ROOT / "build" / "sysroot-share")
     ap.add_argument("--scratch", type=Path, default=ROOT / "build" / "sysgen" / "z1" / "wasi-libc")
     ap.add_argument("--tree", type=Path, default=ROOT / "build" / "relcand")
+    ap.add_argument("--builtins", type=Path, help="wasm builtins archive (default: the curated root's)")
+    ap.add_argument("-j", "--jobs", type=int, default=16)
     a = ap.parse_args()
-    make_all(a.share.resolve(), a.scratch.resolve(), a.tree.resolve())
+    make_all(a.share.resolve(), a.scratch.resolve(), a.tree.resolve(), a.jobs,
+             a.builtins.resolve() if a.builtins else None)
     return 0
 
 

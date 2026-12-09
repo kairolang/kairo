@@ -11,3 +11,16 @@ readlinkat               @sized(full)
 realpath                 @null
 fdopendir                @null
 readdir                  @null
+
+# preview 2 (wasm32-wasip2): wasi-libc's calls over wasi:sockets and wasi:io
+read                     @eintr(retry)
+write                    @eintr(retry)
+pread                    @eintr(retry)
+pwrite                   @eintr(retry)
+readv                    @eintr(retry)
+writev                   @eintr(retry)
+connect                  @eintr(hand)                # a connect under way goes on: wait with poll, then SO_ERROR
+accept4                  @eintr(retry)
+sendto                   @eintr(retry)
+recvfrom                 @eintr(retry)
+poll                     @eintr(retry)

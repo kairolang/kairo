@@ -16,7 +16,8 @@ The reference runner for share/kairo/sysroot/wasi-libc/ (build/sysroot-share/FOR
         kcc --target=<clang_triple> --sysroot={sysroot} <[flags].<lang>> <group flags>
             -ffile-prefix-map=<src>=wasi-libc -ffile-prefix-map=<build>=kairo-work
             -c <source> -o {build}/<obj>
-  4. archive every [archive.*] (`llvm-ar --format=gnu qc` + symbol table), write each
+  4. archive every [archive.*] (`llvm-ar --format=gnu qc` + symbol table; a member is
+     {build}-relative or a `{src}/` template), write each
      `empty` archive, and copy every [install] entry whose source now exists into {sysroot};
   5. link every [link.*] in order with wasm-ld (ksys: its lld, `kld -flavor wasm`; NOT a kcc
      link, which injects the Kairo runtime): `ld` with {members} replaced by the members
@@ -82,7 +83,8 @@ def build(share: Path, name: str, out: Path, kit: Path, work: Path, builtins: Pa
         s = src / p if kind == "src" else share / "wasi-libc" / "gen" / p
         (sysroot / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(s, sysroot / rel)
-    rec = ship.load_recipe(ship.FAMILIES["wasi"])
+    import wasi_libc_recipe
+    rec = ship.load_recipe(ship.FAMILIES[wasi_libc_recipe.FAMILY[name]])
     (sysroot / "SYSROOT.toml").write_text(ship.render_toml(rec, ship.target_env(rec, name.split("-")[0])))
     rt = sysroot / "compiler-rt" / "lib" / t["clang_triple"] / "libclang_rt.builtins.a"
     rt.parent.mkdir(parents=True)
@@ -110,7 +112,9 @@ def build(share: Path, name: str, out: Path, kit: Path, work: Path, builtins: Pa
     for a in t.get("archive", {}).values():
         o = work / a["out"]
         o.unlink(missing_ok=True)
-        subprocess.run([ar, "--format=gnu", "qc", str(o), *[str(work / m) for m in a["members"]]], check=True)
+        # a member is {build}-relative, or a {src} template (an object wasi-libc ships prebuilt)
+        objs = [sub(m) if m.startswith("{") else str(work / m) for m in a["members"]]
+        subprocess.run([ar, "--format=gnu", "qc", str(o), *objs], check=True)
         subprocess.run([ar, "s", str(o)], check=True)
     for e in t.get("empty", []):
         (sysroot / e).parent.mkdir(parents=True, exist_ok=True)

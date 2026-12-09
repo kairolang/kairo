@@ -34,8 +34,9 @@ Function directives sit between a function's doc comment and its signature, whic
     //@ [<backends>:] on CODES | would_block | any => expr | crash | raise
     //@ once | notrap | pair <name> [oom] | cpu <arch>: <level> [[cost]] [name] | ... | below <n>: <name>
 
-Backends: linux darwin freebsd netbsd, posix (those four), windows wasi uefi legacy freestanding, else. The most
-specific line that names a target wins. A function with `cpu` lines calls the cheapest variant at or below the
+Backends: linux darwin freebsd netbsd, posix (those four), windows wasip2 wasi uefi legacy16 legacy freestanding,
+else. The most specific line that names a target wins; a `wasi` line covers wasip2 and a `legacy` line legacy16
+below their own lines. A function with `cpu` lines calls the cheapest variant at or below the
 build's CPU level (sys::cpu's BASELINE_LEVEL), chosen at compile time; `[n]` is a variant's cost (lower wins; by
 default 10 for an architecture's top level, 10 more per level below, 100 for `base`), and `below <n>` sends inputs
 shorter than n to the named function first. The function, and each variant, takes no vector wider than 128 bits. A

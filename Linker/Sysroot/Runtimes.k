@@ -363,6 +363,40 @@ pub class SysRuntimes {
         return true
     }
 
+    /// Where `tgt`'s runtimes tables come from: "template" when the template
+    /// `tmpl` fits it, else "recipe" when the tables dir `recipe` has its
+    /// own (a target the template was not derived over: wasm32-wasip2).
+    /// "" with `why` set when neither serves it. Either dir may be "" (not
+    /// registered).
+    pub static fn source_of(tgt:          *SysTarget,
+                            const tmpl:   string,
+                            const recipe: string,
+                            @inout why:   string) -> string {
+        if !tmpl.is_empty() {
+            var t = SysTemplate()
+            if !t.load(tmpl) {
+                why = t.error.copy()
+                return ""
+            }
+
+            var p = SysNames::properties(tgt)
+            if t.fits(tgt, &p, &why) {
+                return "template"
+            }
+        }
+
+        if !recipe.is_empty() && LinkFS::is_file(f"{recipe}/targets/{tgt->name}.toml") {
+            why = ""
+            return "recipe"
+        }
+
+        if why.is_empty() {
+            why = f"no runtimes recipe for {tgt->name} in {recipe}"
+        }
+
+        return ""
+    }
+
     /// The template `tmpl` instantiated for the stage's target into `dst`
     /// (targets/ and <runtime>/, the runtimes-recipe/ layout). False with
     /// `why` set when the template cannot serve the target.
@@ -452,18 +486,31 @@ pub class SysRuntimes {
 
         if !tmpl.is_empty() {
             var why = ""
-            if !SysRuntimes::from_template(
+            var from = SysRuntimes::source_of(
                 &ctx->target,
-                &ctx->recipe,
                 tmpl,
-                env.work.copy() + "/tables",
+                ctx->input_dir("runtimes-recipe"),
                 &why,
-            ) {
+            )
+
+            if from.is_empty() {
                 return out.refuse(why, "")
             }
 
-            env.tables = env.work.copy() + "/tables"
-            env.trees  = tmpl.copy()
+            if from == "template" {
+                if !SysRuntimes::from_template(
+                    &ctx->target,
+                    &ctx->recipe,
+                    tmpl,
+                    env.work.copy() + "/tables",
+                    &why,
+                ) {
+                    return out.refuse(why, "")
+                }
+
+                env.tables = env.work.copy() + "/tables"
+                env.trees  = tmpl.copy()
+            }
         }
 
         var tpath = f"{env.tables}/targets/{ctx->target.name}.toml"
@@ -546,7 +593,7 @@ pub class SysRuntimes {
 
         var skip: [string]
         skip.push("c++")
-        if ctx->target.family == "wasi" {
+        if SysNames::is_wasi(ctx->target.family) {
             skip.push("eh")
             skip.push("noeh")
         }

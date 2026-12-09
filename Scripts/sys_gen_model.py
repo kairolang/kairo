@@ -13,10 +13,11 @@ class GenError(Exception):
 
 
 POSIX = ("linux", "darwin", "freebsd", "netbsd")
-BACKENDS = POSIX + ("posix", "windows", "wasi", "uefi", "legacy16", "legacy", "freestanding", "else")
+BACKENDS = POSIX + ("posix", "windows", "wasip2", "wasi", "uefi", "legacy16", "legacy", "freestanding", "else")
 # A backend a line names by its parent's name too, below its own: legacy16 is the legacy BIOS in 16-bit code,
-# where the BIOS can be called; a `legacy` line covers it unless a `legacy16` line says otherwise.
-PARENT = {"legacy16": "legacy"}
+# where the BIOS can be called; a `legacy` line covers it unless a `legacy16` line says otherwise. wasip2 is WASI
+# preview 2, which keeps every preview 1 call (wasm-component-ld adapts them): a `wasi` line covers it too.
+PARENT = {"legacy16": "legacy", "wasip2": "wasi"}
 CAPTURES = ("neg", "errno", "ret", "bool", "invalid", "null", "sentinel", "status", "efi", "wsa", "opt", "nofail")
 ATTRS = CAPTURES + ("clear", "eintr", "since", "probe", "sized", "maxlen", "cost")
 INTS = ("i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "isize", "usize")
@@ -540,7 +541,7 @@ def parse_function_directive(path, line, text, fn):
     elif word == "on":
         fn.outcomes.append(parse_outcome(path, line, [], text))
     else:
-        m = re.match(r"([a-z_]+(?:\s*,\s*[a-z_]+)*)\s*:\s*(.*)$", text)
+        m = re.match(r"([a-z_][a-z0-9_]*(?:\s*,\s*[a-z_][a-z0-9_]*)*)\s*:\s*(.*)$", text)
         if not m:
             raise GenError(path, line, f"unknown directive '{word}'")
         backends = parse_backends(path, line, m.group(1))

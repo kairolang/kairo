@@ -32,6 +32,15 @@ eval if defined!(__wasi__) {
     import os::wasi::wasip1 as wasip1
 }
 
+// Preview 2: a descriptor is wasi-libc's (one table for files and sockets),
+// so it is read, written and closed through libc's POSIX calls, as on the
+// hosted tiers. Preview 1's fd_* would look in another table.
+eval if defined!(__wasip2__) {
+    import os::wasi::errno_values as posix_errno
+    import os::wasi::libc as posix_libc
+    import os::wasi::types as posix_types
+}
+
 eval if backend!(uefi, legacy16, legacy, freestanding) {
     import module::standin::console as standin_console
     import module::standin::pipe as standin_pipe
@@ -123,7 +132,7 @@ pub fn stderr() -> RawHandle
 /// Reads up to `buf.size()` bytes into `buf` and returns how many; 0 at the
 /// end of input. An interrupted read is repeated. On a target with no OS the
 /// handle is a console slot and the bytes come from the installed console.
-//@ posix:   read(h, buf)
+//@ posix, wasip2: read(h, buf)
 //@ windows: ReadFile(h, buf, out, null); on ERROR_BROKEN_PIPE | ERROR_HANDLE_EOF => 0
 //@ wasi:    hand
 //@ else:    hand
@@ -133,7 +142,7 @@ pub inline fn read(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize
 /// may be fewer. An interrupted write is repeated. A standard handle that is
 /// closed, or null as in a Windows program with no console, takes the bytes
 /// and drops them: printing never stops a program.
-//@ posix:   write(h, bytes); on EBADF => discarded(h, bytes)
+//@ posix, wasip2: write(h, bytes); on EBADF => discarded(h, bytes)
 //@ windows: WriteFile(h, bytes, out, null); on ERROR_INVALID_HANDLE => discarded(h, bytes)
 //@ wasi:    hand
 //@ else:    hand
@@ -144,14 +153,14 @@ pub inline fn write(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize
 /// With no OS a console slot or a pipe end has no offsets: the call reads
 /// as `read` does.
 //@ linux:   pread64(h, buf, offset as i64)
-//@ posix:   pread(h, buf, offset as i64)
+//@ posix, wasip2: pread(h, buf, offset as i64)
 //@ windows, wasi, else: hand
 pub inline fn read_at(h: RawHandle, @inout buf: [u8;], offset: u64) panic(FsError!) -> usize
 
 /// Writes at `offset` without moving the handle's position. Files only.
 /// With no OS a console slot or a pipe end writes as `write` does.
 //@ linux:   pwrite64(h, bytes, offset as i64)
-//@ posix:   pwrite(h, bytes, offset as i64)
+//@ posix, wasip2: pwrite(h, bytes, offset as i64)
 //@ windows, wasi, else: hand
 pub inline fn write_at(h: RawHandle, bytes: [const u8;], offset: u64) panic(FsError!) -> usize
 
@@ -159,17 +168,19 @@ pub inline fn write_at(h: RawHandle, bytes: [const u8;], offset: u64) panic(FsEr
 /// one, and returns the bytes read; 0 at the end of input. At most the
 /// first 16 buffers are used in one call.
 //@ posix, windows, wasi, else: hand
+//@ wasip2:  hand
 pub fn read_v(h: RawHandle, bufs: [[u8;];]) panic(FsError!) -> usize
 
 /// Writes the buffers of `bufs` in order, as one write where the OS has
 /// one, and returns the bytes taken, which may be fewer than the total. At
 /// most the first 16 buffers are used in one call.
 //@ posix, windows, wasi, else: hand
+//@ wasip2:  hand
 pub fn write_v(h: RawHandle, bufs: [[const u8;];]) panic(FsError!) -> usize
 
 /// Closes `h` and reports what the OS said. The handle is gone either way:
 /// a close is never repeated.
-//@ posix:   close(h)
+//@ posix, wasip2: close(h)
 //@ windows: CloseHandle(h)
 //@ wasi:    fd_close(h)
 //@ else:    hand
@@ -177,7 +188,7 @@ pub inline fn close(@move h: Handle) panic(FsError!)
 
 /// Closes the object `h` names. For an owner that holds a `RawHandle`: it
 /// raises what the OS said and never stops the program.
-//@ posix:   close(h)
+//@ posix, wasip2: close(h)
 //@ windows: CloseHandle(h)
 //@ wasi:    fd_close(h)
 //@ else:    hand
@@ -209,7 +220,7 @@ priv fn discarded(h: RawHandle, bytes: [const u8;]) -> usize {
         }
 
         cold::trap_misuse(winerror::ERROR_INVALID_HANDLE as i32)
-    } else if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+    } else if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(__wasip2__) {
         if h.value >= 0 && h.value <= 2 {
             return bytes.size()
         }
@@ -224,7 +235,7 @@ priv fn discarded(h: RawHandle, bytes: [const u8;]) -> usize {
 priv eval V_MAX: usize = 16
 
 priv fn read_v_posix(h: RawHandle, bufs: [[u8;];]) panic(FsError!) -> usize {
-    eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+    eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(__wasip2__) {
         var iov: [posix_types::IoVec; 16]
         var n:   usize                    = 0
         while n < bufs.size() && n < V_MAX {
@@ -251,7 +262,7 @@ priv fn read_v_posix(h: RawHandle, bufs: [[u8;];]) panic(FsError!) -> usize {
 }
 
 priv fn write_v_posix(h: RawHandle, bufs: [[const u8;];]) panic(FsError!) -> usize {
-    eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+    eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(__wasip2__) {
         var iov: [posix_types::IoVec; 16]
         var n:   usize                    = 0
         while n < bufs.size() && n < V_MAX {
@@ -315,7 +326,8 @@ priv fn write_v_else(h: RawHandle, bufs: [[const u8;];]) panic(FsError!) -> usiz
     return write_v_windows(h, bufs)
 }
 
-eval if defined!(__wasi__) {
+// preview 1's own calls; preview 2 reads and writes through libc (above)
+eval if backend!(wasi) {
     // WASI reads and writes take a vector of buffers, so one buffer is a vector of one.
     priv fn read_wasi(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize {
         if buf.size() == 0 {
@@ -470,6 +482,16 @@ eval if defined!(__wasi__) {
         const n   = write_wasi(h, bytes)
         seek_wasi(h, was)
         return n
+    }
+}
+
+eval if backend!(wasip2) {
+    priv fn read_v_wasip2(h: RawHandle, bufs: [[u8;];]) panic(FsError!) -> usize {
+        return read_v_posix(h, bufs)
+    }
+
+    priv fn write_v_wasip2(h: RawHandle, bufs: [[const u8;];]) panic(FsError!) -> usize {
+        return write_v_posix(h, bufs)
     }
 }
 

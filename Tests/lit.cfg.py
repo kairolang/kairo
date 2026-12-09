@@ -396,7 +396,7 @@ _SYSROOT_NAMES = (
     "armv7-linux-gnueabihf", "riscv64-linux-musl", "riscv64-linux-gnu",
     "x86_64-windows-gnu", "i686-windows-gnu", "aarch64-windows-gnu",
     "armv7-windows-gnu", "x86_64-windows-msvc", "i686-windows-msvc",
-    "aarch64-windows-msvc", "wasm32-wasi", "arm64-apple-macosx",
+    "aarch64-windows-msvc", "wasm32-wasi", "wasm32-wasip2", "arm64-apple-macosx",
     "arm64e-apple-macosx", "x86_64-apple-macosx", "x86_64-unknown-freebsd",
     "aarch64-unknown-freebsd", "x86_64-unknown-netbsd",
     # The other Linux arches std::os::linux has a syscall primitive for: its
@@ -515,6 +515,39 @@ if os.path.isfile(kcc_bin):
     config.available_features.add("kcc")
     _kcc_x = "".join(" -Xkairo " + _sh(w) for w in ["--error-format=basic", _kairo_threads.strip()] + _shlex.split(_kairo_naming) + _shlex.split(kairo_roots))
     config.substitutions.append(("%kcc", _sh(kcc_bin) + _kcc_x))
+# --- wasm-component-ld, wasmtime ----------------------------------------------
+# kld links a wasm32-wasip2 program into a component with wasm-component-ld
+# (Toolchain::component_linker: $KAIRO_WASM_COMPONENT_LD, beside the
+# compiler, PATH); wasmtime runs it. Each is found beside the compiler, on
+# PATH, then where cargo and the wasmtime installer put them, and given to
+# the tests by absolute path alone: `env KAIRO_WASM_COMPONENT_LD=
+# %wasm_component_ld %kairo ...` and `%wasmtime`. No test's PATH changes, so
+# nothing shadows the system's tools. `bundled-wasm-component-ld`: the one
+# beside the compiler, which a link finds with no help.
+def _find_program(name, extra=()):
+    exe = name + _exe
+    beside = os.path.join(os.path.dirname(kairo_bin), exe)
+    if os.path.isfile(beside):
+        return beside, True
+    found = shutil.which(name)
+    if found:
+        return found, False
+    for d in extra:
+        if os.path.isfile(os.path.join(d, exe)):
+            return os.path.join(d, exe), False
+    return None, False
+
+_home = os.path.expanduser("~")
+_wcl, _wcl_beside = _find_program("wasm-component-ld", [os.path.join(_home, ".cargo", "bin")])
+if _wcl:
+    config.available_features.add("wasm-component-ld")
+    config.substitutions.append(("%wasm_component_ld", _sh(_wcl)))
+    if _wcl_beside:
+        config.available_features.add("bundled-wasm-component-ld")
+_wasmtime, _ = _find_program("wasmtime", [os.path.join(_home, ".cargo", "bin"), os.path.join(_home, ".wasmtime", "bin")])
+if _wasmtime:
+    config.available_features.add("wasmtime")
+    config.substitutions.append(("%wasmtime", _sh(_wasmtime)))
 # --- long-tests ----------------------------------------------------------------
 # Tests that take more than ~30 s (ksys sysroot builds, kcc/runtime-cache
 # rebuilds, huge codegen cases) say `// REQUIRES: long-tests`, so a normal

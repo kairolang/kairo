@@ -52,7 +52,8 @@ BUNDLED = {"musl": ["x86_64", "i686", "aarch64", "armv7", "riscv64"],
 EXTRA = {"musl": ["armv6", "riscv32", "powerpc", "powerpc64", "powerpc64le", "s390x", "mips", "mipsel",
                   "mips64", "mips64el", "loongarch64", "x32"],
          "glibc": ["x32", "powerpc", "powerpc64", "powerpc64le", "s390x", "mips", "mipsel", "mips64",
-                   "mips64el", "loongarch64", "sparc64"]}
+                   "mips64el", "loongarch64", "sparc64"],
+         "wasip2": ["wasm32"]}
 # The glibc version a table is named for: the bundled roots' (what the 18 shipped tables say),
 # and for an EXTRA arch the newest the share builds, whose headers the derivation reads (Z5).
 GLIBC_BUNDLED_VERSION = "2.31"
@@ -137,7 +138,8 @@ def all_targets(ship, only=None) -> list[Target]:
     import tomllib
     quirks = tomllib.loads(ship.QUIRKS).get("quirk", {})
     out = []
-    for fam, arches in BUNDLED.items():
+    for fam in list(BUNDLED) + [f for f in EXTRA if f not in BUNDLED]:
+        arches = BUNDLED.get(fam, [])
         rec = ship.load_recipe(ship.FAMILIES[fam])
         for a in arches + EXTRA.get(fam, []):
             t = Target(fam, rec, a, quirks, ship)
@@ -174,7 +176,7 @@ def header_stage(curated: Path, t: Target, dst: Path) -> Path:
         s = src / d
         def ign(dirpath, names):
             # c++/ = an old libc++; eh/ noeh/ = wasi's libc++ variants (c++ only)
-            return [n for n in names if n == "c++" or (n in ("eh", "noeh") and t.family == "wasi")]
+            return [n for n in names if n == "c++" or (n in ("eh", "noeh") and t.family in ("wasi", "wasip2"))]
         shutil.copytree(s, dst / d, symlinks=True, ignore=ign)
     return dst
 
@@ -448,6 +450,7 @@ HEADER_PATCHES = {
               "#    include <__locale_dir/locale_base_api/ibm.h>\n",
               "#    if !defined(__wasi__)\n#      include <__locale_dir/locale_base_api/ibm.h>\n#    endif\n")],
 }
+HEADER_PATCHES["wasip2"] = HEADER_PATCHES["wasi"]       # the same libc++ and wasi-libc, preview 2
 
 
 def patch_headers(t: Target, src: Path, headers: dict, build_files: dict) -> None:

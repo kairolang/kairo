@@ -12,8 +12,10 @@
 ///   and never raises SIGPIPE: a send to a peer that is gone raises
 ///   `IoError` with kind `BrokenPipe`.
 ///
-///   Exists on the hosted tiers. The poll side of sockets (accept,
-///   connect, send, recv as completions) is in `sys::poll`.
+///   Exists on the hosted tiers and on WASI preview 2 (wasm32-wasip2),
+///   whose sockets are wasi:sockets through wasi-libc. The poll side of
+///   sockets (accept, connect, send, recv as completions) is in
+///   `sys::poll`.
 ///
 ///   Address parsing follows Rust's core::net::parser and its IPv6
 ///   formatting (RFC 5952), both under the MIT or Apache-2.0 license.
@@ -30,6 +32,20 @@ import module::cold
 import module::error::*
 import module::handle::RawHandle
 import module::os_str::*
+
+// WASI preview 2: wasi-libc's POSIX socket calls over wasi:sockets, under
+// the names the hosted code below uses
+eval if defined!(__wasip2__) {
+    import os::wasi::errno_values as posix_errno
+    import os::wasi::libc as posix_libc
+    import os::wasi::misc as bsd_socket
+    import os::wasi::misc as posix_fcntl
+    import os::wasi::misc as posix_in
+    import os::wasi::misc as posix_misc
+    import os::wasi::misc as posix_socket
+    import os::wasi::types as posix_types
+    import module::time
+}
 
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     import os::posix::errno as posix_errno
@@ -61,11 +77,30 @@ eval if defined!(__linux__) {
     import os::windows::winsock2 as winsock
 }
 
-/// What a socket speaks: IPv4, IPv6 or a Unix socket's names.
-pub enum Family derives u8 {
-    V4,
-    V6,
-    Unix,
+/// Whether the tier's sockets have a Unix family. Not on WASI preview 2
+/// (wasi:sockets) nor UEFI (its TCP and UDP protocols): there no `Unix`
+/// family exists, and naming it, or anything that makes a Unix address, is
+/// a compile error. The one condition every Unix-only path is gated on.
+eval if backend!(wasip2, uefi) {
+    pub eval UNIX_SOCKETS: bool = false
+} else {
+    pub eval UNIX_SOCKETS: bool = true
+}
+
+eval if !UNIX_SOCKETS {
+    /// What a socket speaks: IPv4 or IPv6. The tier's sockets have no Unix
+    /// family (`UNIX_SOCKETS`): naming one is a compile error.
+    pub enum Family derives u8 {
+        V4,
+        V6,
+    }
+} else {
+    /// What a socket speaks: IPv4, IPv6 or a Unix socket's names.
+    pub enum Family derives u8 {
+        V4,
+        V6,
+        Unix,
+    }
 }
 
 /// A byte stream (TCP, or a stream Unix socket) or datagrams (UDP).
@@ -116,12 +151,16 @@ pub struct OsAddr {
 /// `closesocket`, not `CloseHandle`.
 pub class Socket {
     priv var _raw: RawHandle
-    //@ raw linux, posix: i32 = Socket::release(self).value as i32 <- unsafe Socket::adopt(RawHandle { value: r as isize })
+    //@ raw linux, posix, wasip2: i32 = Socket::release(self).value as i32 <- unsafe Socket::adopt(RawHandle { value: r as isize })
     //@ raw linux: isize = Socket::release(self).value <- unsafe Socket::adopt(RawHandle { value: r })
     //@ raw windows: SOCKET = Socket::release(self).value as SOCKET <- unsafe Socket::adopt(RawHandle { value: r as isize })
 
     priv inline fn Socket(self, raw: RawHandle) {
         self._raw = raw
+        // a descriptor number is reused: a new socket starts with no limits
+        eval if backend!(wasip2) {
+            forget_limits(raw)
+        }
     }
 
     @move
@@ -160,12 +199,12 @@ pub class Socket {
 // --- sockets ------------------------------------------------------------------
 
 /// Closes `s` and reports what the OS said. The socket is gone either way.
-//@ posix:   close(s)
+//@ posix, wasip2: close(s)
 //@ windows: closesocket(s)
 pub fn close(@move s: Socket) panic(NetError!)
 
 /// Closes the socket `r` names, for an owner that holds a `RawHandle`.
-//@ posix:   close(s)
+//@ posix, wasip2: close(s)
 //@ windows: closesocket(s)
 //@ notrap
 prot fn close_raw(s: RawHandle) panic(NetError!)
@@ -175,15 +214,16 @@ prot fn close_raw(s: RawHandle) panic(NetError!)
 //@ linux, freebsd, netbsd: socket(family_code(family), kind_code(kind) | SOCK_CLOEXEC, 0)
 //@ darwin:  hand
 //@ windows: WSASocketW(family_code(family), kind_code(kind), 0, null, 0, WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT)
+//@ wasip2:  socket(family_code(family), kind_code(kind), 0)
 pub fn open(family: Family, kind: Kind) panic(NetError!) -> Socket
 
 /// Gives `s` the local address `addr`.
-//@ posix, windows: bind(s, addr.os_ptr(), addr.os_size())
+//@ posix, windows, wasip2: bind(s, addr.os_ptr(), addr.os_size())
 pub fn bind(s: RawHandle, const addr: OsAddr) panic(NetError!)
 
 /// Makes `s` accept connections, with room for `backlog` that are not
 /// accepted yet (the OS may cap it).
-//@ posix, windows: listen(s, backlog)
+//@ posix, windows, wasip2: listen(s, backlog)
 pub fn listen(s: RawHandle, backlog: i32) panic(NetError!)
 
 /// Connects `s` to `addr` and waits until it is connected or refused. A
@@ -191,7 +231,7 @@ pub fn listen(s: RawHandle, backlog: i32) panic(NetError!)
 /// `TimedOut`. On a non-blocking socket a connect that has to wait raises
 /// (`IoError` with EINPROGRESS or WSAEWOULDBLOCK): use `sys::poll`'s
 /// `submit_connect` there.
-//@ posix:   hand
+//@ posix, wasip2: hand
 //@ windows: connect(s, addr.os_ptr(), addr.os_size())
 pub fn connect(s: RawHandle, const addr: OsAddr) panic(NetError!)
 
@@ -199,86 +239,93 @@ pub fn connect(s: RawHandle, const addr: OsAddr) panic(NetError!)
 /// socket is blocking and not inherited; `peer` gets the other end's
 /// address.
 //@ linux, freebsd, netbsd: accept4(s, peer.os_space(), peer.os_len(), SOCK_CLOEXEC)
+//@ wasip2:  accept4(s, peer.os_space(), peer.os_len(), 0)
 //@ darwin, windows: hand
-//@ linux, freebsd, netbsd: on EAGAIN | EWOULDBLOCK => ran_out_accept(s, code)
+//@ linux, freebsd, netbsd, wasip2: on EAGAIN | EWOULDBLOCK => ran_out_accept(s, code)
 pub fn accept(s: RawHandle, @inout peer: OsAddr) panic(NetError!) -> Socket
 
 /// Ends one direction of `s`, or both. The other end reads 0 after a
 /// `Shutdown::Write`.
-//@ posix, windows: shutdown(s, shutdown_code(how))
+//@ posix, windows, wasip2: shutdown(s, shutdown_code(how))
 pub fn shutdown(s: RawHandle, how: Shutdown) panic(NetError!)
 
 /// Sends what `s` takes now of `bytes` and returns how many; a stream may
 /// take fewer. Never raises SIGPIPE.
 //@ posix:   sendto(s, bytes, MSG_NOSIGNAL, null, 0)
 //@ windows: send(s, bytes, 0)
+//@ wasip2:  hand
 //@ posix:   on EAGAIN | EWOULDBLOCK => ran_out(s, code)
 pub inline fn send(s: RawHandle, bytes: [const u8;]) panic(NetError!) -> usize
 
 /// Receives up to `buf.size()` bytes; 0 when the peer has shut down its
 /// sending side (or sent an empty datagram).
 //@ posix:   recvfrom(s, buf, 0, null, null)
-//@ windows: hand
+//@ windows, wasip2: hand
 //@ posix:   on EAGAIN | EWOULDBLOCK => ran_out(s, code)
 pub inline fn recv(s: RawHandle, @inout buf: [u8;]) panic(NetError!) -> usize
 
 /// Sends one datagram of `bytes` to `to`.
 //@ posix:   sendto(s, bytes, MSG_NOSIGNAL, to.os_ptr(), to.os_size())
 //@ windows: sendto(s, bytes, 0, to.os_ptr(), to.os_size())
+//@ wasip2:  hand
 //@ posix:   on EAGAIN | EWOULDBLOCK => ran_out(s, code)
 pub inline fn send_to(s: RawHandle, bytes: [const u8;], const to: OsAddr) panic(NetError!) -> usize
 
 /// Receives one datagram into `buf` and returns its size (cut to
 /// `buf.size()`); `from` gets the sender's address.
 //@ posix:   recvfrom(s, buf, 0, from.os_space(), from.os_len())
-//@ windows: hand
+//@ windows, wasip2: hand
 //@ posix:   on EAGAIN | EWOULDBLOCK => ran_out(s, code)
 pub inline fn recv_from(s: RawHandle, @inout buf: [u8;], @inout from: OsAddr) panic(NetError!) -> usize
 
 /// The address `s` is bound to.
-//@ posix, windows: getsockname(s, addr.os_space(), addr.os_len())
+//@ posix, windows, wasip2: getsockname(s, addr.os_space(), addr.os_len())
 pub fn local_addr(s: RawHandle, @inout addr: OsAddr) panic(NetError!)
 
 /// The address of the other end of the connected socket `s`.
-//@ posix, windows: getpeername(s, addr.os_space(), addr.os_len())
+//@ posix, windows, wasip2: getpeername(s, addr.os_space(), addr.os_len())
 pub fn peer_addr(s: RawHandle, @inout addr: OsAddr) panic(NetError!)
 
 // --- options ----------------------------------------------------------------
 
 /// Sends small writes at once instead of gathering them (TCP_NODELAY).
 //@ posix, windows: hand
+//@ wasip2:  unavailable "wasi:sockets has no TCP_NODELAY: the host decides when a stream's bytes go"
 pub fn set_nodelay(s: RawHandle, on: bool) panic(NetError!)
 
 /// Whether small writes go at once (TCP_NODELAY).
 //@ posix, windows: hand
+//@ wasip2:  unavailable "wasi:sockets has no TCP_NODELAY: the host decides when a stream's bytes go"
 pub fn nodelay(s: RawHandle) panic(NetError!) -> bool
 
 /// Lets `bind` take a local address that a closed connection still holds
 /// (SO_REUSEADDR). Does nothing on Windows: there SO_REUSEADDR lets another
-/// socket take a port in use, and binding after a close already works.
+/// socket take a port in use, and binding after a close already works. Does
+/// nothing on WASI preview 2 either, where wasi:sockets always binds so.
 //@ posix:   hand
-//@ windows: nop
+//@ windows, wasip2: nop
 pub fn set_reuse_address(s: RawHandle, on: bool) panic(NetError!)
 
 /// Makes calls on `s` return at once instead of waiting.
-//@ posix:   hand
+//@ posix, wasip2: hand
 //@ windows: ioctlsocket(s, FIONBIO as i32, out v = on as u32)
 pub fn set_nonblocking(s: RawHandle, on: bool) panic(NetError!)
 
 /// How long a receive may wait, in nanoseconds (rounded up to what the OS
 /// counts in); null or 0: no limit. A receive on a blocking socket that
 /// waits that long raises `TimedOut` on every target.
-//@ posix, windows: hand
+//@ posix, windows, wasip2: hand
 pub fn set_read_timeout(s: RawHandle, ns: u64?) panic(NetError!)
 
 /// How long a send may wait; as `set_read_timeout`.
-//@ posix, windows: hand
+//@ posix, windows, wasip2: hand
 pub fn set_write_timeout(s: RawHandle, ns: u64?) panic(NetError!)
 
 /// What `close` does with data not yet sent: with `seconds`, wait up to
 /// that long for it to go (0: drop it and reset the connection); null: the
 /// default, close at once and send it in the background.
 //@ posix, windows: hand
+//@ wasip2:  unavailable "wasi:sockets has no SO_LINGER: a close always sends the rest in the background"
 pub fn set_linger(s: RawHandle, seconds: u32?) panic(NetError!)
 
 // --- name lookup ------------------------------------------------------------
@@ -286,7 +333,7 @@ pub fn set_linger(s: RawHandle, seconds: u32?) panic(NetError!)
 /// The addresses `host` names, in the order to try them, each with `port`.
 /// An IP literal gives itself. Raises `NotFound` when the name has no
 /// address, `TimedOut` when the resolver did not answer.
-//@ posix, windows: hand
+//@ posix, windows, wasip2: hand
 pub fn lookup(const host: string, port: u16) panic(NetError!) -> [SocketAddr]
 
 // --- Winsock ----------------------------------------------------------------
@@ -317,9 +364,15 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     priv eval SUN_PATH: usize = 108
 }
 
-priv eval STORE:     usize = 128
-priv eval SIN_SIZE:  usize = 16
-priv eval SIN6_SIZE: usize = 28
+priv eval STORE:    usize = 128
+priv eval SIN_SIZE: usize = 16
+// WASI aligns every sockaddr to 16 bytes: its sockaddr_in6 is 32, and
+// wasi-libc refuses a shorter length
+eval if defined!(__wasip2__) {
+    priv eval SIN6_SIZE: usize = 32
+} else {
+    priv eval SIN6_SIZE: usize = 28
+}
 
 eval if defined!(_WIN32) {
     priv fn af_inet() -> i32 {
@@ -333,7 +386,7 @@ eval if defined!(_WIN32) {
     priv fn af_unix() -> i32 {
         return winsock::AF_UNIX
     }
-} else if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+} else if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(__wasip2__) {
     priv fn af_inet() -> i32 {
         return posix_socket::AF_INET
     }
@@ -353,11 +406,15 @@ priv fn family_code(f: Family) -> i32 {
         return af_inet()
     }
 
-    if f == Family::V6 {
+    eval if !UNIX_SOCKETS {
         return af_inet6()
-    }
+    } else {
+        if f == Family::V6 {
+            return af_inet6()
+        }
 
-    return af_unix()
+        return af_unix()
+    }
 }
 
 eval if defined!(_WIN32) {
@@ -380,7 +437,7 @@ eval if defined!(_WIN32) {
 
         return winsock::SD_BOTH
     }
-} else if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+} else if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(__wasip2__) {
     priv fn kind_code(k: Kind) -> i32 {
         if k == Kind::Stream {
             return posix_misc::SOCK_STREAM
@@ -442,37 +499,45 @@ extend OsAddr {
         return o
     }
 
-    /// The Unix socket at `path`. Raises `IoError` with kind `InvalidInput`
-    /// for an empty path, a zero byte inside it, or a path longer than the
-    /// OS takes (107 bytes on Linux and Windows, 103 on macOS and the BSDs,
-    /// plus the zero byte; Linux also takes exactly 108 with none).
-    pub static fn unix(path: [const u8;]) panic(NetError!) -> OsAddr {
-        const n = path.size()
-        if n == 0 || n > SUN_PATH {
-            cold::fail_net(cold::invalid_input())
-        }
-
-        var o: OsAddr
-        for var i: usize = 0; i < n; ++i {
-            if path[i] == 0 {
+    eval if UNIX_SOCKETS {
+        /// The Unix socket at `path`. Raises `IoError` with kind `InvalidInput`
+        /// for an empty path, a zero byte inside it, or a path longer than the
+        /// OS takes (107 bytes on Linux and Windows, 103 on macOS and the BSDs,
+        /// plus the zero byte; Linux also takes exactly 108 with none).
+        pub static fn unix(path: [const u8;]) panic(NetError!) -> OsAddr {
+            const n = path.size()
+            if n == 0 || n > SUN_PATH {
                 cold::fail_net(cold::invalid_input())
             }
 
-            o._store[2 + i] = path[i]
-        }
+            var o: OsAddr
+            for var i: usize = 0; i < n; ++i {
+                if path[i] == 0 {
+                    cold::fail_net(cold::invalid_input())
+                }
 
-        var size = 2 + n
-        if n < SUN_PATH {
-            o._store[2 + n] = 0
-            size += 1
-        } else {
-            eval if SIN_LEN || defined!(_WIN32) {
-                cold::fail_net(cold::invalid_input())
+                o._store[2 + i] = path[i]
             }
-        }
 
-        o.put_family(af_unix(), size)
-        return o
+            var size = 2 + n
+            if n < SUN_PATH {
+                o._store[2 + n] = 0
+                size += 1
+            } else {
+                eval if SIN_LEN || defined!(_WIN32) {
+                    cold::fail_net(cold::invalid_input())
+                }
+            }
+
+            o.put_family(af_unix(), size)
+            return o
+        }
+    } else {
+        /// The tier's sockets have no Unix family (`UNIX_SOCKETS`).
+        @unavailable("the tier's sockets have no Unix family")
+        pub static fn unix(path: [const u8;]) panic(NetError!) -> OsAddr {
+            crash!("sys::net: a Unix socket address on a tier with none")
+        }
     }
 
     eval if !backend!(linux) {
@@ -504,7 +569,11 @@ extend OsAddr {
 
     /// Whether this is a Linux abstract Unix name.
     pub fn is_abstract(const self) -> bool {
-        return family(self) == Family::Unix && self._len > 2 && self._store[2] == 0
+        eval if !UNIX_SOCKETS {
+            return false
+        } else {
+            return family(self) == Family::Unix && self._len > 2 && self._store[2] == 0
+        }
     }
 
     /// The address as text: `1.2.3.4:80`, `[::1]:80`, a Unix path as it
@@ -641,8 +710,10 @@ pub fn family(const a: OsAddr) -> Family? {
         return Family::V6
     }
 
-    if f == af_unix() {
-        return Family::Unix
+    eval if UNIX_SOCKETS {
+        if f == af_unix() {
+            return Family::Unix
+        }
     }
 
     return null
@@ -686,31 +757,35 @@ pub fn ip(const a: OsAddr) -> SocketAddr? {
 /// leading zero byte; empty for an unnamed socket. Null for an IP
 /// address.
 pub fn unix_name(const a: OsAddr) -> [const u8;]? {
-    if family(a) != Family::Unix {
+    eval if !UNIX_SOCKETS {
         return null
-    }
+    } else {
+        if family(a) != Family::Unix {
+            return null
+        }
 
-    const n = a._len as usize
-    if n <= 2 {
-        return a._store[0..0]
-    }
+        const n = a._len as usize
+        if n <= 2 {
+            return a._store[0..0]
+        }
 
-    if a._store[2] == 0 {
-        return a._store[3..n]
-    }
+        if a._store[2] == 0 {
+            return a._store[3..n]
+        }
 
-    // the path ends at its zero byte, or at the length the OS gave
-    var end: usize = 2
-    while end < n && a._store[end] != 0 {
-        ++end
-    }
+        // the path ends at its zero byte, or at the length the OS gave
+        var end: usize = 2
+        while end < n && a._store[end] != 0 {
+            ++end
+        }
 
-    return a._store[2..end]
+        return a._store[2..end]
+    }
 }
 
 // What the generated calls pass the OS: the address, its length, and for a
 // call that fills one the whole store and a length it overwrites.
-eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(__wasip2__) {
     extend OsAddr {
         prot fn os_ptr(const self) -> unsafe *const posix_types::SockAddr {
             return unsafe ((&self._store[0]) as unsafe *const posix_types::SockAddr)
@@ -1199,7 +1274,7 @@ eval if defined!(__linux__) {
             cold::net_neg_trap(r)
         }
     }
-} else if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+} else if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(__wasip2__) {
     priv fn set_raw(s: RawHandle, level: i32, name: i32, at: unsafe *const void, size: u32) unsafe panic(NetError!) {
         if posix_libc::setsockopt(s.value as i32, level, name, at, size) == -1 {
             cold::net_errno_trap()
@@ -1262,17 +1337,19 @@ priv fn whole_us(ns: u64?) -> u64 {
     return ns / 1000 + (if ns % 1000 != 0 => 1 else => 0)
 }
 
-eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
-    priv fn tcp_level() -> i32 {
-        return posix_in::IPPROTO_TCP
-    }
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(__wasip2__) {
+    eval if !defined!(__wasip2__) {
+        priv fn tcp_level() -> i32 {
+            return posix_in::IPPROTO_TCP
+        }
 
-    priv fn set_nodelay_posix(s: RawHandle, on: bool) panic(NetError!) {
-        set_int(s, tcp_level(), posix_misc::TCP_NODELAY, on as i32)
-    }
+        priv fn set_nodelay_posix(s: RawHandle, on: bool) panic(NetError!) {
+            set_int(s, tcp_level(), posix_misc::TCP_NODELAY, on as i32)
+        }
 
-    priv fn nodelay_posix(s: RawHandle) panic(NetError!) -> bool {
-        return get_int(s, tcp_level(), posix_misc::TCP_NODELAY) != 0
+        priv fn nodelay_posix(s: RawHandle) panic(NetError!) -> bool {
+            return get_int(s, tcp_level(), posix_misc::TCP_NODELAY) != 0
+        }
     }
 
     priv fn set_reuse_address_posix(s: RawHandle, on: bool) panic(NetError!) {
@@ -1373,29 +1450,31 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         set_timeout(s, ns, true)
     }
 
-    priv fn set_linger_posix(s: RawHandle, seconds: u32?) panic(NetError!) {
-        var l: posix_types::Linger
-        l.l_onoff  = 0
-        l.l_linger = 0
-        if seconds != null {
-            l.l_onoff  = 1
-            l.l_linger = cold::clamp_i32(seconds as usize)
-        }
+    eval if !defined!(__wasip2__) {
+        priv fn set_linger_posix(s: RawHandle, seconds: u32?) panic(NetError!) {
+            var l: posix_types::Linger
+            l.l_onoff  = 0
+            l.l_linger = 0
+            if seconds != null {
+                l.l_onoff  = 1
+                l.l_linger = cold::clamp_i32(seconds as usize)
+            }
 
-        // macOS counts SO_LINGER in clock ticks; SO_LINGER_SEC is seconds
-        eval if defined!(__APPLE__) {
-            const name = bsd_socket::SO_LINGER_SEC as i32
-        } else {
-            const name = posix_socket::SO_LINGER as i32
-        }
+            // macOS counts SO_LINGER in clock ticks; SO_LINGER_SEC is seconds
+            eval if defined!(__APPLE__) {
+                const name = bsd_socket::SO_LINGER_SEC as i32
+            } else {
+                const name = posix_socket::SO_LINGER as i32
+            }
 
-        unsafe set_raw(
-            s,
-            posix_socket::SOL_SOCKET,
-            name,
-            (unsafe &l) as unsafe *const void,
-            sizeof posix_types::Linger as u32,
-        )
+            unsafe set_raw(
+                s,
+                posix_socket::SOL_SOCKET,
+                name,
+                (unsafe &l) as unsafe *const void,
+                sizeof posix_types::Linger as u32,
+            )
+        }
     }
 
     // Whether `s` is in blocking mode.
@@ -1562,6 +1641,283 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
         unsafe posix_libc::freeaddrinfo(res)
         return out
+    }
+
+    // WASI preview 2 runs the code above on wasi-libc's calls. Its
+    // sockets have no receive or send limit on UDP (wasi-libc keeps
+    // SO_RCVTIMEO for TCP alone), so sys keeps both limits itself, per
+    // descriptor, and every send, receive and connect of a blocking socket
+    // waits for readiness within them: one rule for TCP and UDP. 0: none.
+    eval if defined!(__wasip2__) {
+        priv static read_limits:  [u64]
+        priv static write_limits: [u64]
+
+        priv fn put_limit(@inout t: [u64], s: RawHandle, ns: u64) {
+            const fd = s.value as usize
+            if t.size() <= fd {
+                if ns == 0 {
+                    return
+                }
+
+                t.resize(fd + 1, 0)
+            }
+
+            t[fd] = ns
+        }
+
+        priv fn limit_of(const t: [u64], s: RawHandle) -> u64 {
+            const fd = s.value as usize
+            return if fd < t.size() => t[fd] else => 0
+        }
+
+        prot fn forget_limits(s: RawHandle) {
+            if s.value >= 0 {
+                put_limit(&read_limits, s, 0)
+                put_limit(&write_limits, s, 0)
+            }
+        }
+
+        // The deadline of a call on `s` that waits for `write`, or null when
+        // it never times out: no limit, or a non-blocking socket.
+        priv fn deadline_of(s: RawHandle, write: bool) -> u64? {
+            const ns = if write => limit_of(write_limits, s) else => limit_of(read_limits, s)
+            if ns == 0 || !blocking(s) {
+                return null
+            }
+
+            return time::monotonic_ns() + ns
+        }
+
+        // Waits until `s` is ready for `write`, or `deadline` passes: TimedOut.
+        priv fn wait_ready(s: RawHandle, write: bool, deadline: u64) panic(NetError!) {
+            var p: posix_types::PollFd
+            p.fd     = s.value as i32
+            p.events = if write => posix_misc::POLLOUT else => posix_misc::POLLIN
+            loop {
+                const now = time::monotonic_ns()
+                if now >= deadline {
+                    panic TimedOut { code: posix_errno::ETIMEDOUT }
+                }
+
+                // whole milliseconds, rounded up so the limit is never cut short
+                const left = deadline - now
+                var   ms   = left / 1000000
+                if left % 1000000 != 0 {
+                    ms = ms + 1
+                }
+
+                p.revents = 0
+                const r = unsafe posix_libc::poll(
+                    unsafe &p,
+                    1,
+                    cold::clamp_i32(ms as usize),
+                )
+
+                if r > 0 {
+                    return
+                }
+
+                if r == -1 {
+                    const code = cold::libc_code()
+                    if !cold::interrupted(code) {
+                        cold::trap_misuse(code)
+                        cold::fail_net(code)
+                    }
+                }
+            }
+        }
+
+        // One send or receive, `addr` / `len` as sendto and recvfrom take
+        // them. Within a deadline the call does not wait (poll may call a
+        // stream ready before it is) and readiness is waited for between
+        // tries.
+        priv fn transfer(s:     RawHandle,
+                         write: bool,
+                         at:    unsafe *void,
+                         n:     usize,
+                         addr:  unsafe *posix_types::SockAddr,
+                         alen:  unsafe *posix_types::SockLen) unsafe panic(NetError!) -> usize {
+            const deadline? = deadline_of(s, write)
+            const flags = if deadline == null => 0 else => posix_misc::MSG_DONTWAIT
+            var to_len: posix_types::SockLen = 0
+            if alen != &null {
+                to_len = *alen
+            }
+
+            loop {
+                var r: isize = 0
+                if write {
+                    r = posix_libc::sendto(
+                        s.value as i32,
+                        at,
+                        n,
+                        flags,
+                        addr,
+                        to_len,
+                    )
+                } else {
+                    r = posix_libc::recvfrom(
+                        s.value as i32,
+                        at,
+                        n,
+                        flags,
+                        addr,
+                        alen,
+                    )
+                }
+
+                if r >= 0 {
+                    return r as usize
+                }
+
+                const code = cold::libc_code()
+                if cold::interrupted(code) {
+                    continue
+                }
+
+                if cold::would_block(code) && deadline != null {
+                    wait_ready(s, write, deadline)
+                    continue
+                }
+
+                if cold::would_block(code) {
+                    return ran_out(s, code)
+                }
+
+                cold::trap_misuse(code)
+                cold::fail_net(code)
+            }
+        }
+
+        priv fn send_wasip2(s: RawHandle, bytes: [const u8;]) panic(NetError!) -> usize {
+            if bytes.size() == 0 {
+                return 0
+            }
+
+            return unsafe transfer(
+                s,
+                true,
+                (unsafe &bytes[0]) as unsafe *const void as unsafe *void,
+                bytes.size(),
+                &null,
+                &null,
+            )
+        }
+
+        priv fn recv_wasip2(s: RawHandle, @inout buf: [u8;]) panic(NetError!) -> usize {
+            if buf.size() == 0 {
+                return 0
+            }
+
+            return unsafe transfer(
+                s,
+                false,
+                (unsafe &buf[0]) as unsafe *void,
+                buf.size(),
+                &null,
+                &null,
+            )
+        }
+
+        priv fn send_to_wasip2(s: RawHandle, bytes: [const u8;], const to: OsAddr) panic(NetError!) -> usize {
+            var len: posix_types::SockLen = to.os_size()
+            var at:  unsafe *void         = &null
+            if bytes.size() != 0 {
+                at = unsafe ((unsafe &bytes[0]) as unsafe *const void as unsafe *void)
+            }
+
+            return unsafe transfer(
+                s,
+                true,
+                at,
+                bytes.size(),
+                to.os_ptr() as unsafe *posix_types::SockAddr,
+                unsafe &len,
+            )
+        }
+
+        priv fn recv_from_wasip2(s: RawHandle, @inout buf: [u8;], @inout from: OsAddr) panic(NetError!) -> usize {
+            var at: unsafe *void = &null
+            if buf.size() != 0 {
+                at = unsafe ((unsafe &buf[0]) as unsafe *void)
+            }
+
+            return unsafe transfer(
+                s,
+                false,
+                at,
+                buf.size(),
+                from.os_space(),
+                from.os_len(),
+            )
+        }
+
+        // A connect within the write limit: started without waiting, then
+        // waited for as writable, as the kernel does with SO_SNDTIMEO.
+        priv fn connect_wasip2(s: RawHandle, const addr: OsAddr) panic(NetError!) {
+            const deadline? = deadline_of(s, true)
+            if deadline == null {
+                connect_posix(s, addr)
+                return
+            }
+
+            set_nonblocking_posix(s, true)
+            try {
+                if unsafe posix_libc::connect(
+                    s.value as i32,
+                    addr.os_ptr(),
+                    addr.os_size(),
+                ) != 0 {
+                    const code = cold::libc_code()
+                    if code != posix_errno::EINPROGRESS && !cold::interrupted(code) {
+                        cold::trap_misuse(code)
+                        cold::fail_net(code)
+                    }
+
+                    wait_ready(s, true, deadline)
+                    const err = get_int(
+                        s,
+                        posix_socket::SOL_SOCKET,
+                        posix_socket::SO_ERROR,
+                    )
+
+                    if err != 0 {
+                        cold::fail_net(err)
+                    }
+                }
+            } catch e {
+                set_nonblocking_posix(s, false)
+                panic e
+            }
+
+            set_nonblocking_posix(s, false)
+        }
+
+        priv fn set_nonblocking_wasip2(s: RawHandle, on: bool) panic(NetError!) {
+            set_nonblocking_posix(s, on)
+        }
+
+        priv fn set_read_timeout_wasip2(s: RawHandle, ns: u64?) panic(NetError!) {
+            var v: u64 = 0
+            if ns != null {
+                v = ns
+            }
+
+            put_limit(&read_limits, s, v)
+        }
+
+        priv fn set_write_timeout_wasip2(s: RawHandle, ns: u64?) panic(NetError!) {
+            var v: u64 = 0
+            if ns != null {
+                v = ns
+            }
+
+            put_limit(&write_limits, s, v)
+        }
+
+        priv fn lookup_wasip2(const host: string, port: u16) panic(NetError!) -> [SocketAddr] {
+            return lookup_posix(host, port)
+        }
     }
 } else if defined!(_WIN32) {
     priv fn set_nodelay_windows(s: RawHandle, on: bool) panic(NetError!) {

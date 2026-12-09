@@ -69,6 +69,12 @@ pub class EnvNames {
         return "KAIRO_SYSROOT_SHARE"
     }
 
+    /// The wasm-component-ld a WASI preview 2 link runs, ahead of the one
+    /// beside the toolchain and PATH (Toolchain::component_linker).
+    pub static fn wasm_component_ld() -> string {
+        return "KAIRO_WASM_COMPONENT_LD"
+    }
+
     /// Apple SDKs (Toolchain::find_sdk).
     pub static fn sdkroot() -> string {
         return "SDKROOT"

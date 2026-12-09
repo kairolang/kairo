@@ -1,6 +1,7 @@
 /// --- The Kairo Project ----------------------------- Providers/Wasi.k --- ///
 ///
-///   The wasi provider: wasm32-wasi (SysRoot.md 4.4, 4.6). The C library is
+///   The wasi provider: wasm32-wasi and wasm32-wasip2, each with its own
+///   wasi-libc table (SysRoot.md 4.4, 4.6). The C library is
 ///   built from the wasi-libc input (FORMAT.md "wasi-libc"; the reference
 ///   runner is Scripts/build_wasi_libc_direct.py): its headers laid out, its
 ///   sources compiled, its archives written, its shared libraries linked by
@@ -176,8 +177,14 @@ pub class WasiProvider derives SysrootProvider {
 
         for *a in t.archives {
             var objs = llvm::SmallVector<string, 8>()
+            // {build}-relative, or a {src} template: an object wasi-libc
+            // ships prebuilt (wasip2_component_type.o)
             for *m in a->members {
-                objs.push_back(env.build.copy() + "/" + *m)
+                if LinkText::starts_with(m->copy(), "{") {
+                    objs.push_back(SysCrt::expand(&env, *m))
+                } else {
+                    objs.push_back(env.build.copy() + "/" + *m)
+                }
             }
 
             var o = env.build.copy() + "/" + a->out

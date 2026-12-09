@@ -10,7 +10,8 @@ from sys_gen_model import (ARCH_GUARDS, INTS, LEVELS, PARENT, POSIX, Family, Gen
 TOKEN_RE = re.compile(r'"(?:[^"\\]|\\.)*"|(?<![\w.])([A-Za-z_]\w*)')
 LITERAL_RE = re.compile(r"null|true|false|-?\d\w*|\"(?:[^\"\\]|\\.)*\"")
 OWN_FAMILIES = {"linux": ["linux", "posix"], "darwin": ["darwin", "posix"], "freebsd": ["freebsd", "posix"],
-                "netbsd": ["netbsd", "posix"], "windows": ["windows", "windows_crt"], "legacy16": ["legacy"]}
+                "netbsd": ["netbsd", "posix"], "windows": ["windows", "windows_crt"], "legacy16": ["legacy"],
+                "wasip2": ["wasi"]}
 # A level's compile-time test reads sys::cpu's BASELINE_LEVEL (the index of the build's level in LEVELS), which
 # derives it from the target's feature macros: the features a level needs are stated there and nowhere else.
 BASELINE_LEVEL = "cpu::BASELINE_LEVEL"

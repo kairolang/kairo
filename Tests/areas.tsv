@@ -5312,6 +5312,13 @@ sys/uefi/watch_separation.k	sys.gen	os.raw,target.uefi
 sys/wasi_fs_tty_run.k	sys.gen	os.raw
 sys/wasi_fs_tty_unavailable.k	sys.gen	os.raw
 sys/wasi_poll_many_run.k	sys.gen	os.raw
+sys/wasip2_errors_run.k	sys.gen	os.raw,link.wasm
+sys/wasip2_fs_run.k	sys.gen	os.raw,link.wasm,ksys.providers
+sys/wasip2_link_no_tool.k	link.wasm	link.core,target.wasm
+sys/wasip2_lost.k	sys.gen	eval.if,target.wasm
+sys/wasip2_net_run.k	sys.gen	os.raw,link.wasm,ksys.providers
+sys/wasip2_poll_run.k	sys.gen	os.raw,link.wasm
+sys/wasip2_type_check.k	sys.gen	os.raw,target.wasm,ksys.providers
 sys/watch_lost_tiers.k	sys.gen	eval.if
 sys/win_fs_run.k	sys.gen	os.raw
 sys/win_os_str_run.k	sys.gen	os.raw

@@ -5,6 +5,17 @@ eval ADVICE_NORMAL: i32
 eval ADVICE_RANDOM: i32
 eval ADVICE_SEQUENTIAL: i32
 eval ADVICE_WILLNEED: i32
+eval AF_INET6: i32
+eval AF_INET: i32
+eval AF_UNIX: i32
+eval AF_UNSPEC: i32
+eval AI_ADDRCONFIG: i32
+eval AI_ALL: i32
+eval AI_CANONNAME: i32
+eval AI_NUMERICHOST: i32
+eval AI_NUMERICSERV: i32
+eval AI_PASSIVE: i32
+eval AI_V4MAPPED: i32
 eval AT_EACCESS: i32
 eval AT_FDCWD: i32
 eval AT_REMOVEDIR: i32
@@ -29,6 +40,24 @@ eval EADDRINUSE: i32
 eval EADDRNOTAVAIL: i32
 eval EAFNOSUPPORT: i32
 eval EAGAIN: i32
+eval EAI_ADDRFAMILY: i32
+eval EAI_AGAIN: i32
+eval EAI_ALLDONE: i32
+eval EAI_BADFLAGS: i32
+eval EAI_CANCELED: i32
+eval EAI_FAIL: i32
+eval EAI_FAMILY: i32
+eval EAI_IDN_ENCODE: i32
+eval EAI_INPROGRESS: i32
+eval EAI_INTR: i32
+eval EAI_MEMORY: i32
+eval EAI_NODATA: i32
+eval EAI_NONAME: i32
+eval EAI_NOTCANCELED: i32
+eval EAI_OVERFLOW: i32
+eval EAI_SERVICE: i32
+eval EAI_SOCKTYPE: i32
+eval EAI_SYSTEM: i32
 eval EALREADY: i32
 eval EBADF: i32
 eval EBADMSG: i32
@@ -205,7 +234,30 @@ eval F_GETFL: i32
 eval F_OK: i32
 eval F_SETFD: i32
 eval F_SETFL: i32
+eval HOST_NOT_FOUND: i32
+eval IPPROTO_ICMP: i32
+eval IPPROTO_IP: i32
+eval IPPROTO_IPV6: i32
+eval IPPROTO_RAW: i32
+eval IPPROTO_TCP: i32
+eval IPPROTO_UDP: i32
 eval LOOKUPFLAGS_SYMLINK_FOLLOW: u32
+eval MSG_DONTWAIT: i32
+eval MSG_NOSIGNAL: i32
+eval MSG_PEEK: i32
+eval MSG_TRUNC: i32
+eval MSG_WAITALL: i32
+eval NI_DGRAM: i32
+eval NI_MAXHOST: i32
+eval NI_MAXSERV: i32
+eval NI_NAMEREQD: i32
+eval NI_NOFQDN: i32
+eval NI_NUMERICHOST: i32
+eval NI_NUMERICSCOPE: i32
+eval NI_NUMERICSERV: i32
+eval NO_ADDRESS: i32
+eval NO_DATA: i32
+eval NO_RECOVERY: i32
 eval OFLAGS_CREAT: u32
 eval OFLAGS_DIRECTORY: u32
 eval OFLAGS_EXCL: u32
@@ -229,6 +281,17 @@ eval O_SYNC: i32
 eval O_TRUNC: i32
 eval O_TTY_INIT: i32
 eval O_WRONLY: i32
+eval PF_INET6: i32
+eval PF_INET: i32
+eval PF_UNSPEC: i32
+eval POLLERR: i16
+eval POLLHUP: i16
+eval POLLIN: i16
+eval POLLNVAL: i16
+eval POLLOUT: i16
+eval POLLPRI: i16
+eval POLLRDNORM: i16
+eval POLLWRNORM: i16
 eval POSIX_FADV_DONTNEED: i32
 eval POSIX_FADV_NOREUSE: i32
 eval POSIX_FADV_NORMAL: i32
@@ -275,6 +338,30 @@ eval SDFLAGS_WR: u32
 eval SEEK_CUR: i32
 eval SEEK_END: i32
 eval SEEK_SET: i32
+eval SHUT_RD: i32
+eval SHUT_RDWR: i32
+eval SHUT_WR: i32
+eval SOCK_CLOEXEC: i32
+eval SOCK_DGRAM: i32
+eval SOCK_NONBLOCK: i32
+eval SOCK_STREAM: i32
+eval SOL_IP: i32
+eval SOL_IPV6: i32
+eval SOL_SOCKET: i32
+eval SOL_TCP: i32
+eval SOL_UDP: i32
+eval SOMAXCONN: i32
+eval SO_ACCEPTCONN: i32
+eval SO_DOMAIN: i32
+eval SO_ERROR: i32
+eval SO_KEEPALIVE: i32
+eval SO_PROTOCOL: i32
+eval SO_RCVBUF: i32
+eval SO_RCVTIMEO: i32
+eval SO_REUSEADDR: i32
+eval SO_SNDBUF: i32
+eval SO_SNDTIMEO: i32
+eval SO_TYPE: i32
 eval SUBCLOCKFLAGS_SUBSCRIPTION_CLOCK_ABSTIME: u32
 eval S_IFBLK: ModeT
 eval S_IFCHR: ModeT
@@ -299,6 +386,84 @@ eval S_IWUSR: ModeT
 eval S_IXGRP: ModeT
 eval S_IXOTH: ModeT
 eval S_IXUSR: ModeT
+eval TCPI_OPT_ECN: i32
+eval TCPI_OPT_SACK: i32
+eval TCPI_OPT_TIMESTAMPS: i32
+eval TCPI_OPT_WSCALE: i32
+eval TCPOLEN_MAXSEG: i32
+eval TCPOLEN_SACK_PERMITTED: i32
+eval TCPOLEN_TIMESTAMP: i32
+eval TCPOLEN_WINDOW: i32
+eval TCPOPT_EOL: i32
+eval TCPOPT_MAXSEG: i32
+eval TCPOPT_NOP: i32
+eval TCPOPT_SACK: i32
+eval TCPOPT_SACK_PERMITTED: i32
+eval TCPOPT_TIMESTAMP: i32
+eval TCPOPT_WINDOW: i32
+eval TCP_CA_CWR: i32
+eval TCP_CC_INFO: i32
+eval TCP_CLOSE: i32
+eval TCP_CLOSE_WAIT: i32
+eval TCP_CLOSING: i32
+eval TCP_CM_INQ: i32
+eval TCP_CONGESTION: i32
+eval TCP_CORK: i32
+eval TCP_DEFER_ACCEPT: i32
+eval TCP_ESTABLISHED: i32
+eval TCP_FASTOPEN: i32
+eval TCP_FASTOPEN_CONNECT: i32
+eval TCP_FASTOPEN_KEY: i32
+eval TCP_FASTOPEN_NO_COOKIE: i32
+eval TCP_FIN_WAIT1: i32
+eval TCP_FIN_WAIT2: i32
+eval TCP_INFO: i32
+eval TCP_INQ: i32
+eval TCP_KEEPCNT: i32
+eval TCP_KEEPIDLE: i32
+eval TCP_KEEPINTVL: i32
+eval TCP_LAST_ACK: i32
+eval TCP_LINGER2: i32
+eval TCP_LISTEN: i32
+eval TCP_MAXSEG: i32
+eval TCP_MD5SIG: i32
+eval TCP_MD5SIG_EXT: i32
+eval TCP_MD5SIG_FLAG_IFINDEX: i32
+eval TCP_MD5SIG_FLAG_PREFIX: i32
+eval TCP_MD5SIG_MAXKEYLEN: i32
+eval TCP_NODELAY: i32
+eval TCP_NOTSENT_LOWAT: i32
+eval TCP_QUEUE_SEQ: i32
+eval TCP_QUICKACK: i32
+eval TCP_RECEIVE_ZEROCOPY_FLAG_TLB_CLEAN_HINT: i32
+eval TCP_REPAIR: i32
+eval TCP_REPAIR_OFF: i32
+eval TCP_REPAIR_OFF_NO_WP: i32
+eval TCP_REPAIR_ON: i32
+eval TCP_REPAIR_OPTIONS: i32
+eval TCP_REPAIR_QUEUE: i32
+eval TCP_REPAIR_WINDOW: i32
+eval TCP_SAVED_SYN: i32
+eval TCP_SAVE_SYN: i32
+eval TCP_SYNCNT: i32
+eval TCP_SYN_RECV: i32
+eval TCP_SYN_SENT: i32
+eval TCP_THIN_DUPACK: i32
+eval TCP_THIN_LINEAR_TIMEOUTS: i32
+eval TCP_TIMESTAMP: i32
+eval TCP_TIME_WAIT: i32
+eval TCP_TX_DELAY: i32
+eval TCP_ULP: i32
+eval TCP_USER_TIMEOUT: i32
+eval TCP_WINDOW_CLAMP: i32
+eval TCP_ZEROCOPY_RECEIVE: i32
+eval TH_ACK: i32
+eval TH_FIN: i32
+eval TH_PUSH: i32
+eval TH_RST: i32
+eval TH_SYN: i32
+eval TH_URG: i32
+eval TRY_AGAIN: i32
 eval UTIME_NOW: i32
 eval UTIME_OMIT: i32
 eval WHENCE_CUR: i32
@@ -306,116 +471,286 @@ eval WHENCE_END: i32
 eval WHENCE_SET: i32
 eval W_OK: i32
 eval X_OK: i32
+fn accept4(i32, unsafe *SockAddr, unsafe *SockLen, i32) -> i32
 fn args_get(unsafe *unsafe *u8, unsafe *u8) -> u16
 fn args_sizes_get(unsafe *u32, unsafe *u32) -> u16
+fn bind(i32, unsafe *const SockAddr, SockLen) -> i32
 fn chdir(unsafe *const c_char) -> i32
 fn clock_time_get(u32, u64, unsafe *u64) -> u16
 fn close(i32) -> i32
 fn closedir(unsafe *Dir) -> i32
+fn connect(i32, unsafe *const SockAddr, SockLen) -> i32
 fn environ_get(unsafe *unsafe *u8, unsafe *u8) -> u16
 fn environ_sizes_get(unsafe *u32, unsafe *u32) -> u16
 fn err() -> i32
 fn faccessat(i32, unsafe *const c_char, i32, i32) -> i32
+fn fcntl(i32, i32, i32) -> i32
 fn fd_close(i32) -> u16
 fn fd_read(i32, unsafe *const IoVec, usize, unsafe *u32) -> u16
 fn fd_seek(i32, i64, u8, unsafe *u64) -> u16
 fn fd_write(i32, unsafe *const CIoVec, usize, unsafe *u32) -> u16
 fn fdatasync(i32) -> i32
 fn fdopendir(i32) -> unsafe *Dir
+fn freeaddrinfo(unsafe *AddrInfo) -> void
 fn fstat(i32, unsafe *Stat) -> i32
 fn fstatat(i32, unsafe *const c_char, unsafe *Stat, i32) -> i32
 fn fsync(i32) -> i32
 fn ftruncate(i32, i64) -> i32
 fn futimens(i32, unsafe *const Timespec) -> i32
+fn getaddrinfo(unsafe *const c_char, unsafe *const c_char, unsafe *const AddrInfo, unsafe *unsafe *AddrInfo) -> i32
 fn getcwd(unsafe *c_char, usize) -> unsafe *c_char
+fn getpeername(i32, unsafe *SockAddr, unsafe *SockLen) -> i32
+fn getsockname(i32, unsafe *SockAddr, unsafe *SockLen) -> i32
+fn getsockopt(i32, i32, i32, unsafe *void, unsafe *SockLen) -> i32
 fn isatty(i32) -> i32
 fn linkat(i32, unsafe *const c_char, i32, unsafe *const c_char, i32) -> i32
+fn listen(i32, i32) -> i32
 fn lseek(i32, i64, i32) -> i64
 fn mkdirat(i32, unsafe *const c_char, ModeT) -> i32
 fn openat(i32, unsafe *const c_char, i32, ModeT) -> i32
 fn path_open(i32, u32, unsafe *const c_char, u16, u64, u64, u16, unsafe *i32) -> u16
+fn poll(unsafe *PollFd, NfdsT, i32) -> i32
 fn poll_oneoff(unsafe *const Subscription, unsafe *Event, usize, unsafe *u32) -> u16
+fn pread(i32, unsafe *void, usize, i64) -> isize
 fn proc_exit(u32) -> !
+fn pwrite(i32, unsafe *const void, usize, i64) -> isize
 fn random_get(unsafe *u8, usize) -> u16
 fn read(i32, unsafe *void, usize) -> isize
 fn readdir(unsafe *Dir) -> unsafe *Dirent
 fn readlinkat(i32, unsafe *const c_char, unsafe *c_char, usize) -> isize
+fn readv(i32, unsafe *const IoVec, i32) -> isize
 fn realpath(unsafe *const c_char, unsafe *c_char) -> unsafe *c_char
+fn recvfrom(i32, unsafe *void, usize, i32, unsafe *SockAddr, unsafe *SockLen) -> isize
 fn renameat(i32, unsafe *const c_char, i32, unsafe *const c_char) -> i32
+fn sendto(i32, unsafe *const void, usize, i32, unsafe *const SockAddr, SockLen) -> isize
 fn set_err(i32) -> void
+fn setsockopt(i32, i32, i32, unsafe *const void, SockLen) -> i32
+fn shutdown(i32, i32) -> i32
+fn socket(i32, i32, i32) -> i32
 fn symlinkat(unsafe *const c_char, i32, unsafe *const c_char) -> i32
 fn timespec_set(unsafe *Timespec, i64, i64) -> bool
 fn unlinkat(i32, unsafe *const c_char, i32) -> i32
 fn write(i32, unsafe *const void, usize) -> isize
+fn writev(i32, unsafe *const IoVec, i32) -> isize
+type AddrInfo
 type CIoVec
 type Dir
 type Dirent
 type Event
 type IoVec
 type ModeT
+type NfdsT
+type PollFd
+type SockAddr
+type SockAddrStorage
+type SockLen
 type Stat
 type Subscription
 type Timespec
+type Timeval
 
 [c]
+ fn FD_CLR void (int, fd_set *)
+ fn FD_COPY void (const fd_set *, fd_set *)
+ fn FD_ISSET bool (int, const fd_set *)
+ fn FD_SET void (int, fd_set *)
+ fn FD_ZERO void (fd_set *)
+ fn accept int (int, struct sockaddr *, socklen_t *)
++fn accept4 int (int, struct sockaddr *, socklen_t *, int)
  fn access int (const char *, int)
  fn alphasort int (const struct dirent **, const struct dirent **)
++fn bind int (int, const struct sockaddr *, socklen_t)
 +fn chdir int (const char *)
  fn chmod int (const char *, mode_t)
 +fn close int (int)
 +fn closedir int (DIR *)
  fn confstr size_t (int, char *, size_t)
++fn connect int (int, const struct sockaddr *, socklen_t)
  fn creat int (const char *, mode_t)
  fn crypt char *(const char *, const char *)
  fn ctermid char *(char *)
  fn dirfd int (DIR *)
  fn encrypt void (char *, int)
+ fn endhostent void ()
+ fn endnetent void ()
+ fn endprotoent void ()
+ fn endservent void ()
+ fn environment_get_arguments void (wasip2_list_string_t *)
+ fn environment_get_environment void (wasip2_list_tuple2_string_string_t *)
+ fn environment_initial_cwd bool (wasip2_string_t *)
+ fn exit_exit void (exit_result_void_void_t *)
+ fn exit_result_void_void_free void (exit_result_void_void_t *)
 +fn faccessat int (int, const char *, int, int)
  fn fchmod int (int, mode_t)
  fn fchmodat int (int, const char *, mode_t, int)
- fn fcntl int (int, int, ...)
++fn fcntl int (int, int, ...)
 +fn fdatasync int (int)
  fn fdclosedir int (DIR *)
 +fn fdopendir DIR *(int)
+ fn filesystem_borrow_descriptor filesystem_borrow_descriptor_t (filesystem_own_descriptor_t)
+ fn filesystem_borrow_directory_entry_stream filesystem_borrow_directory_entry_stream_t (filesystem_own_directory_entry_stream_t)
+ fn filesystem_descriptor_drop_own void (filesystem_own_descriptor_t)
+ fn filesystem_descriptor_stat_free void (filesystem_descriptor_stat_t *)
+ fn filesystem_directory_entry_free void (filesystem_directory_entry_t *)
+ fn filesystem_directory_entry_stream_drop_own void (filesystem_own_directory_entry_stream_t)
+ fn filesystem_filesystem_error_code bool (filesystem_borrow_error_t, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_advise bool (filesystem_borrow_descriptor_t, filesystem_filesize_t, filesystem_filesize_t, filesystem_advice_t, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_append_via_stream bool (filesystem_borrow_descriptor_t, filesystem_own_output_stream_t *, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_create_directory_at bool (filesystem_borrow_descriptor_t, wasip2_string_t *, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_get_flags bool (filesystem_borrow_descriptor_t, filesystem_descriptor_flags_t *, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_get_type bool (filesystem_borrow_descriptor_t, filesystem_descriptor_type_t *, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_is_same_object bool (filesystem_borrow_descriptor_t, filesystem_borrow_descriptor_t)
+ fn filesystem_method_descriptor_link_at bool (filesystem_borrow_descriptor_t, filesystem_path_flags_t, wasip2_string_t *, filesystem_borrow_descriptor_t, wasip2_string_t *, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_metadata_hash bool (filesystem_borrow_descriptor_t, filesystem_metadata_hash_value_t *, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_metadata_hash_at bool (filesystem_borrow_descriptor_t, filesystem_path_flags_t, wasip2_string_t *, filesystem_metadata_hash_value_t *, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_open_at bool (filesystem_borrow_descriptor_t, filesystem_path_flags_t, wasip2_string_t *, filesystem_open_flags_t, filesystem_descriptor_flags_t, filesystem_own_descriptor_t *, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_read bool (filesystem_borrow_descriptor_t, filesystem_filesize_t, filesystem_filesize_t, wasip2_tuple2_list_u8_bool_t *, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_read_directory bool (filesystem_borrow_descriptor_t, filesystem_own_directory_entry_stream_t *, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_read_via_stream bool (filesystem_borrow_descriptor_t, filesystem_filesize_t, filesystem_own_input_stream_t *, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_readlink_at bool (filesystem_borrow_descriptor_t, wasip2_string_t *, wasip2_string_t *, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_remove_directory_at bool (filesystem_borrow_descriptor_t, wasip2_string_t *, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_rename_at bool (filesystem_borrow_descriptor_t, wasip2_string_t *, filesystem_borrow_descriptor_t, wasip2_string_t *, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_set_size bool (filesystem_borrow_descriptor_t, filesystem_filesize_t, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_set_times bool (filesystem_borrow_descriptor_t, filesystem_new_timestamp_t *, filesystem_new_timestamp_t *, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_set_times_at bool (filesystem_borrow_descriptor_t, filesystem_path_flags_t, wasip2_string_t *, filesystem_new_timestamp_t *, filesystem_new_timestamp_t *, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_stat bool (filesystem_borrow_descriptor_t, filesystem_descriptor_stat_t *, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_stat_at bool (filesystem_borrow_descriptor_t, filesystem_path_flags_t, wasip2_string_t *, filesystem_descriptor_stat_t *, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_symlink_at bool (filesystem_borrow_descriptor_t, wasip2_string_t *, wasip2_string_t *, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_sync bool (filesystem_borrow_descriptor_t, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_sync_data bool (filesystem_borrow_descriptor_t, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_unlink_file_at bool (filesystem_borrow_descriptor_t, wasip2_string_t *, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_write bool (filesystem_borrow_descriptor_t, wasip2_list_u8_t *, filesystem_filesize_t, filesystem_filesize_t *, filesystem_error_code_t *)
+ fn filesystem_method_descriptor_write_via_stream bool (filesystem_borrow_descriptor_t, filesystem_filesize_t, filesystem_own_output_stream_t *, filesystem_error_code_t *)
+ fn filesystem_method_directory_entry_stream_read_directory_entry bool (filesystem_borrow_directory_entry_stream_t, filesystem_option_directory_entry_t *, filesystem_error_code_t *)
+ fn filesystem_new_timestamp_free void (filesystem_new_timestamp_t *)
+ fn filesystem_option_datetime_free void (filesystem_option_datetime_t *)
+ fn filesystem_option_directory_entry_free void (filesystem_option_directory_entry_t *)
+ fn filesystem_option_error_code_free void (filesystem_option_error_code_t *)
+ fn filesystem_preopens_get_directories void (filesystem_preopens_list_tuple2_own_descriptor_string_t *)
+ fn filesystem_preopens_list_tuple2_own_descriptor_string_free void (filesystem_preopens_list_tuple2_own_descriptor_string_t *)
+ fn filesystem_preopens_tuple2_own_descriptor_string_free void (filesystem_preopens_tuple2_own_descriptor_string_t *)
+ fn filesystem_result_descriptor_flags_error_code_free void (filesystem_result_descriptor_flags_error_code_t *)
+ fn filesystem_result_descriptor_stat_error_code_free void (filesystem_result_descriptor_stat_error_code_t *)
+ fn filesystem_result_descriptor_type_error_code_free void (filesystem_result_descriptor_type_error_code_t *)
+ fn filesystem_result_filesize_error_code_free void (filesystem_result_filesize_error_code_t *)
+ fn filesystem_result_metadata_hash_value_error_code_free void (filesystem_result_metadata_hash_value_error_code_t *)
+ fn filesystem_result_option_directory_entry_error_code_free void (filesystem_result_option_directory_entry_error_code_t *)
+ fn filesystem_result_own_descriptor_error_code_free void (filesystem_result_own_descriptor_error_code_t *)
+ fn filesystem_result_own_directory_entry_stream_error_code_free void (filesystem_result_own_directory_entry_stream_error_code_t *)
+ fn filesystem_result_own_input_stream_error_code_free void (filesystem_result_own_input_stream_error_code_t *)
+ fn filesystem_result_own_output_stream_error_code_free void (filesystem_result_own_output_stream_error_code_t *)
+ fn filesystem_result_string_error_code_free void (filesystem_result_string_error_code_t *)
+ fn filesystem_result_tuple2_list_u8_bool_error_code_free void (filesystem_result_tuple2_list_u8_bool_error_code_t *)
+ fn filesystem_result_void_error_code_free void (filesystem_result_void_error_code_t *)
  fn fpathconf long (int, int)
++fn freeaddrinfo void (struct addrinfo *)
 +fn fstat int (int, struct stat *)
 +fn fstatat int (int, const char *, struct stat *, int)
 +fn fsync int (int)
 +fn ftruncate int (int, off_t)
 +fn futimens int (int, const struct timespec *)
+ fn gai_strerror const char *(int)
++fn getaddrinfo int (const char *, const char *, const struct addrinfo *, struct addrinfo **)
 +fn getcwd char *(char *, size_t)
  fn getdents int (int, struct dirent *, size_t)
  fn getentropy int (void *, size_t)
+ fn gethostbyaddr struct hostent *(const void *, socklen_t, int)
+ fn gethostbyaddr_r int (const void *, socklen_t, int, struct hostent *, char *, size_t, struct hostent **, int *)
+ fn gethostbyname struct hostent *(const char *)
+ fn gethostbyname2 struct hostent *(const char *, int)
+ fn gethostbyname2_r int (const char *, int, struct hostent *, char *, size_t, struct hostent **, int *)
+ fn gethostbyname_r int (const char *, struct hostent *, char *, size_t, struct hostent **, int *)
+ fn gethostent struct hostent *()
  fn gethostid long ()
  fn gethostname int (char *, size_t)
  fn getlogin char *()
  fn getlogin_r int (char *, size_t)
+ fn getnameinfo int (const struct sockaddr *, socklen_t, char *, socklen_t, char *, socklen_t, int)
+ fn getnetbyaddr struct netent *(uint32_t, int)
+ fn getnetbyname struct netent *(const char *)
+ fn getnetent struct netent *()
  fn getopt int (int, char *const *, const char *)
  fn getpagesize int ()
++fn getpeername int (int, struct sockaddr *, socklen_t *)
  fn getpid pid_t ()
+ fn getprotobyname struct protoent *(const char *)
+ fn getprotobynumber struct protoent *(int)
+ fn getprotoent struct protoent *()
+ fn getservbyname struct servent *(const char *, const char *)
+ fn getservbyname_r int (const char *, const char *, struct servent *, char *, size_t, struct servent **)
+ fn getservbyport struct servent *(int, const char *)
+ fn getservbyport_r int (int, const char *, struct servent *, char *, size_t, struct servent **)
+ fn getservent struct servent *()
++fn getsockname int (int, struct sockaddr *, socklen_t *)
++fn getsockopt int (int, int, int, void *, socklen_t *)
+ fn herror void (const char *)
+ fn hstrerror const char *(int)
+ fn htonl uint32_t (uint32_t)
+ fn htons uint16_t (uint16_t)
  fn imaxabs intmax_t (intmax_t)
  fn imaxdiv imaxdiv_t (intmax_t, intmax_t)
+ fn instance_network_instance_network instance_network_own_network_t ()
+ fn io_error_borrow_error io_error_borrow_error_t (io_error_own_error_t)
+ fn io_error_error_drop_own void (io_error_own_error_t)
+ fn io_error_method_error_to_debug_string void (io_error_borrow_error_t, wasip2_string_t *)
+ fn ip_name_lookup_borrow_resolve_address_stream ip_name_lookup_borrow_resolve_address_stream_t (ip_name_lookup_own_resolve_address_stream_t)
+ fn ip_name_lookup_ip_address_free void (ip_name_lookup_ip_address_t *)
+ fn ip_name_lookup_method_resolve_address_stream_resolve_next_address bool (ip_name_lookup_borrow_resolve_address_stream_t, ip_name_lookup_option_ip_address_t *, ip_name_lookup_error_code_t *)
+ fn ip_name_lookup_method_resolve_address_stream_subscribe ip_name_lookup_own_pollable_t (ip_name_lookup_borrow_resolve_address_stream_t)
+ fn ip_name_lookup_option_ip_address_free void (ip_name_lookup_option_ip_address_t *)
+ fn ip_name_lookup_resolve_address_stream_drop_own void (ip_name_lookup_own_resolve_address_stream_t)
+ fn ip_name_lookup_resolve_addresses bool (ip_name_lookup_borrow_network_t, wasip2_string_t *, ip_name_lookup_own_resolve_address_stream_t *, ip_name_lookup_error_code_t *)
+ fn ip_name_lookup_result_option_ip_address_error_code_free void (ip_name_lookup_result_option_ip_address_error_code_t *)
+ fn ip_name_lookup_result_own_resolve_address_stream_error_code_free void (ip_name_lookup_result_own_resolve_address_stream_error_code_t *)
 +fn isatty int (int)
  fn link int (const char *, const char *)
 +fn linkat int (int, const char *, int, const char *, int)
++fn listen int (int, int)
 +fn lseek off_t (int, off_t, int)
  fn lstat int (const char *, struct stat *)
  fn mkdir int (const char *, mode_t)
 +fn mkdirat int (int, const char *, mode_t)
+ fn monotonic_clock_now monotonic_clock_instant_t ()
+ fn monotonic_clock_resolution monotonic_clock_duration_t ()
+ fn monotonic_clock_subscribe_duration monotonic_clock_own_pollable_t (monotonic_clock_duration_t)
+ fn monotonic_clock_subscribe_instant monotonic_clock_own_pollable_t (monotonic_clock_instant_t)
+ fn network_borrow_network network_borrow_network_t (network_own_network_t)
+ fn network_ip_address_free void (network_ip_address_t *)
+ fn network_ip_socket_address_free void (network_ip_socket_address_t *)
+ fn network_network_drop_own void (network_own_network_t)
+ fn ntohl uint32_t (uint32_t)
+ fn ntohs uint16_t (uint16_t)
  fn open int (const char *, int, ...)
 +fn openat int (int, const char *, int, ...)
  fn opendir DIR *(const char *)
  fn opendirat DIR *(int, const char *)
  fn pathconf long (const char *, int)
++fn poll int (struct pollfd *, nfds_t, int)
+ fn poll_borrow_pollable poll_borrow_pollable_t (poll_own_pollable_t)
+ fn poll_list_borrow_pollable_free void (poll_list_borrow_pollable_t *)
+ fn poll_method_pollable_block void (poll_borrow_pollable_t)
+ fn poll_method_pollable_ready bool (poll_borrow_pollable_t)
+ fn poll_poll void (poll_list_borrow_pollable_t *, wasip2_list_u32_t *)
+ fn poll_pollable_drop_own void (poll_own_pollable_t)
  fn posix_close int (int, int)
  fn posix_fadvise int (int, off_t, off_t, int)
  fn posix_fallocate int (int, off_t, off_t)
- fn pread ssize_t (int, void *, size_t, off_t)
- fn pwrite ssize_t (int, const void *, size_t, off_t)
+ fn ppoll int (struct pollfd *, nfds_t, const struct timespec *, const sigset_t *)
++fn pread ssize_t (int, void *, size_t, off_t)
+ fn pselect int (int, fd_set *, fd_set *, fd_set *, const struct timespec *, const sigset_t *)
++fn pwrite ssize_t (int, const void *, size_t, off_t)
+ fn random_get_random_bytes void (uint64_t, wasip2_list_u8_t *)
+ fn random_get_random_u64 uint64_t ()
+ fn random_insecure_get_insecure_random_bytes void (uint64_t, wasip2_list_u8_t *)
+ fn random_insecure_get_insecure_random_u64 uint64_t ()
+ fn random_insecure_seed_insecure_seed void (wasip2_tuple2_u64_u64_t *)
 +fn read ssize_t (int, void *, size_t)
 +fn readdir struct dirent *(DIR *)
  fn readlink ssize_t (const char *, char *, size_t)
 +fn readlinkat ssize_t (int, const char *, char *, size_t)
+ fn recv ssize_t (int, void *, size_t, int)
++fn recvfrom ssize_t (int, void *, size_t, int, struct sockaddr *, socklen_t *)
+ fn recvmmsg int (int, struct mmsghdr *, unsigned int, unsigned int, struct timespec *)
 +fn renameat int (int, const char *, int, const char *)
  fn rewinddir void (DIR *)
  fn rmdir int (const char *)
@@ -423,32 +758,198 @@ type Timespec
  fn scandir int (const char *, struct dirent ***, int (*)(const struct dirent *), int (*)(const struct dirent **, const struct dirent **))
  fn scandirat int (int, const char *, struct dirent ***, int (*)(const struct dirent *), int (*)(const struct dirent **, const struct dirent **))
  fn seekdir void (DIR *, long)
+ fn select int (int, fd_set *, fd_set *, fd_set *, struct timeval *)
+ fn send ssize_t (int, const void *, size_t, int)
+ fn sendmmsg int (int, struct mmsghdr *, unsigned int, unsigned int)
++fn sendto ssize_t (int, const void *, size_t, int, const struct sockaddr *, socklen_t)
+ fn sethostent void (int)
+ fn setnetent void (int)
+ fn setprotoent void (int)
+ fn setservent void (int)
++fn setsockopt int (int, int, int, const void *, socklen_t)
++fn shutdown int (int, int)
  fn sleep unsigned int (unsigned int)
++fn socket int (int, int, int)
  fn stat int (const char *, struct stat *)
+ fn stderr_get_stderr stderr_own_output_stream_t ()
+ fn stdin_get_stdin stdin_own_input_stream_t ()
+ fn stdout_get_stdout stdout_own_output_stream_t ()
+ fn streams_borrow_input_stream streams_borrow_input_stream_t (streams_own_input_stream_t)
+ fn streams_borrow_output_stream streams_borrow_output_stream_t (streams_own_output_stream_t)
+ fn streams_input_stream_drop_own void (streams_own_input_stream_t)
+ fn streams_method_input_stream_blocking_read bool (streams_borrow_input_stream_t, uint64_t, wasip2_list_u8_t *, streams_stream_error_t *)
+ fn streams_method_input_stream_blocking_skip bool (streams_borrow_input_stream_t, uint64_t, uint64_t *, streams_stream_error_t *)
+ fn streams_method_input_stream_read bool (streams_borrow_input_stream_t, uint64_t, wasip2_list_u8_t *, streams_stream_error_t *)
+ fn streams_method_input_stream_skip bool (streams_borrow_input_stream_t, uint64_t, uint64_t *, streams_stream_error_t *)
+ fn streams_method_input_stream_subscribe streams_own_pollable_t (streams_borrow_input_stream_t)
+ fn streams_method_output_stream_blocking_flush bool (streams_borrow_output_stream_t, streams_stream_error_t *)
+ fn streams_method_output_stream_blocking_splice bool (streams_borrow_output_stream_t, streams_borrow_input_stream_t, uint64_t, uint64_t *, streams_stream_error_t *)
+ fn streams_method_output_stream_blocking_write_and_flush bool (streams_borrow_output_stream_t, wasip2_list_u8_t *, streams_stream_error_t *)
+ fn streams_method_output_stream_blocking_write_zeroes_and_flush bool (streams_borrow_output_stream_t, uint64_t, streams_stream_error_t *)
+ fn streams_method_output_stream_check_write bool (streams_borrow_output_stream_t, uint64_t *, streams_stream_error_t *)
+ fn streams_method_output_stream_flush bool (streams_borrow_output_stream_t, streams_stream_error_t *)
+ fn streams_method_output_stream_splice bool (streams_borrow_output_stream_t, streams_borrow_input_stream_t, uint64_t, uint64_t *, streams_stream_error_t *)
+ fn streams_method_output_stream_subscribe streams_own_pollable_t (streams_borrow_output_stream_t)
+ fn streams_method_output_stream_write bool (streams_borrow_output_stream_t, wasip2_list_u8_t *, streams_stream_error_t *)
+ fn streams_method_output_stream_write_zeroes bool (streams_borrow_output_stream_t, uint64_t, streams_stream_error_t *)
+ fn streams_output_stream_drop_own void (streams_own_output_stream_t)
+ fn streams_result_list_u8_stream_error_free void (streams_result_list_u8_stream_error_t *)
+ fn streams_result_u64_stream_error_free void (streams_result_u64_stream_error_t *)
+ fn streams_result_void_stream_error_free void (streams_result_void_stream_error_t *)
+ fn streams_stream_error_free void (streams_stream_error_t *)
  fn strtoimax intmax_t (const char *, char **, int)
  fn strtoumax uintmax_t (const char *, char **, int)
  fn swab void (const void *, void *, ssize_t)
  fn symlink int (const char *, const char *)
 +fn symlinkat int (const char *, int, const char *)
  fn sysconf long (int)
+ fn tcp_borrow_tcp_socket tcp_borrow_tcp_socket_t (tcp_own_tcp_socket_t)
+ fn tcp_create_socket_create_tcp_socket bool (tcp_create_socket_ip_address_family_t, tcp_create_socket_own_tcp_socket_t *, tcp_create_socket_error_code_t *)
+ fn tcp_create_socket_result_own_tcp_socket_error_code_free void (tcp_create_socket_result_own_tcp_socket_error_code_t *)
+ fn tcp_ip_socket_address_free void (tcp_ip_socket_address_t *)
+ fn tcp_method_tcp_socket_accept bool (tcp_borrow_tcp_socket_t, tcp_tuple3_own_tcp_socket_own_input_stream_own_output_stream_t *, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_address_family tcp_ip_address_family_t (tcp_borrow_tcp_socket_t)
+ fn tcp_method_tcp_socket_finish_bind bool (tcp_borrow_tcp_socket_t, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_finish_connect bool (tcp_borrow_tcp_socket_t, tcp_tuple2_own_input_stream_own_output_stream_t *, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_finish_listen bool (tcp_borrow_tcp_socket_t, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_hop_limit bool (tcp_borrow_tcp_socket_t, uint8_t *, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_is_listening bool (tcp_borrow_tcp_socket_t)
+ fn tcp_method_tcp_socket_keep_alive_count bool (tcp_borrow_tcp_socket_t, uint32_t *, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_keep_alive_enabled bool (tcp_borrow_tcp_socket_t, bool *, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_keep_alive_idle_time bool (tcp_borrow_tcp_socket_t, tcp_duration_t *, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_keep_alive_interval bool (tcp_borrow_tcp_socket_t, tcp_duration_t *, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_local_address bool (tcp_borrow_tcp_socket_t, tcp_ip_socket_address_t *, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_receive_buffer_size bool (tcp_borrow_tcp_socket_t, uint64_t *, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_remote_address bool (tcp_borrow_tcp_socket_t, tcp_ip_socket_address_t *, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_send_buffer_size bool (tcp_borrow_tcp_socket_t, uint64_t *, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_set_hop_limit bool (tcp_borrow_tcp_socket_t, uint8_t, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_set_keep_alive_count bool (tcp_borrow_tcp_socket_t, uint32_t, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_set_keep_alive_enabled bool (tcp_borrow_tcp_socket_t, bool, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_set_keep_alive_idle_time bool (tcp_borrow_tcp_socket_t, tcp_duration_t, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_set_keep_alive_interval bool (tcp_borrow_tcp_socket_t, tcp_duration_t, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_set_listen_backlog_size bool (tcp_borrow_tcp_socket_t, uint64_t, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_set_receive_buffer_size bool (tcp_borrow_tcp_socket_t, uint64_t, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_set_send_buffer_size bool (tcp_borrow_tcp_socket_t, uint64_t, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_shutdown bool (tcp_borrow_tcp_socket_t, tcp_shutdown_type_t, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_start_bind bool (tcp_borrow_tcp_socket_t, tcp_borrow_network_t, tcp_ip_socket_address_t *, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_start_connect bool (tcp_borrow_tcp_socket_t, tcp_borrow_network_t, tcp_ip_socket_address_t *, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_start_listen bool (tcp_borrow_tcp_socket_t, tcp_error_code_t *)
+ fn tcp_method_tcp_socket_subscribe tcp_own_pollable_t (tcp_borrow_tcp_socket_t)
+ fn tcp_result_bool_error_code_free void (tcp_result_bool_error_code_t *)
+ fn tcp_result_duration_error_code_free void (tcp_result_duration_error_code_t *)
+ fn tcp_result_ip_socket_address_error_code_free void (tcp_result_ip_socket_address_error_code_t *)
+ fn tcp_result_tuple2_own_input_stream_own_output_stream_error_code_free void (tcp_result_tuple2_own_input_stream_own_output_stream_error_code_t *)
+ fn tcp_result_tuple3_own_tcp_socket_own_input_stream_own_output_stream_error_code_free void (tcp_result_tuple3_own_tcp_socket_own_input_stream_own_output_stream_error_code_t *)
+ fn tcp_result_u32_error_code_free void (tcp_result_u32_error_code_t *)
+ fn tcp_result_u64_error_code_free void (tcp_result_u64_error_code_t *)
+ fn tcp_result_u8_error_code_free void (tcp_result_u8_error_code_t *)
+ fn tcp_result_void_error_code_free void (tcp_result_void_error_code_t *)
+ fn tcp_tcp_socket_drop_own void (tcp_own_tcp_socket_t)
  fn telldir long (DIR *)
+ fn terminal_input_borrow_terminal_input terminal_input_borrow_terminal_input_t (terminal_input_own_terminal_input_t)
+ fn terminal_input_terminal_input_drop_own void (terminal_input_own_terminal_input_t)
+ fn terminal_output_borrow_terminal_output terminal_output_borrow_terminal_output_t (terminal_output_own_terminal_output_t)
+ fn terminal_output_terminal_output_drop_own void (terminal_output_own_terminal_output_t)
+ fn terminal_stderr_get_terminal_stderr bool (terminal_stderr_own_terminal_output_t *)
+ fn terminal_stderr_option_own_terminal_output_free void (terminal_stderr_option_own_terminal_output_t *)
+ fn terminal_stdin_get_terminal_stdin bool (terminal_stdin_own_terminal_input_t *)
+ fn terminal_stdin_option_own_terminal_input_free void (terminal_stdin_option_own_terminal_input_t *)
+ fn terminal_stdout_get_terminal_stdout bool (terminal_stdout_own_terminal_output_t *)
+ fn terminal_stdout_option_own_terminal_output_free void (terminal_stdout_option_own_terminal_output_t *)
  fn truncate int (const char *, off_t)
  fn ualarm unsigned int (unsigned int, unsigned int)
+ fn udp_borrow_incoming_datagram_stream udp_borrow_incoming_datagram_stream_t (udp_own_incoming_datagram_stream_t)
+ fn udp_borrow_outgoing_datagram_stream udp_borrow_outgoing_datagram_stream_t (udp_own_outgoing_datagram_stream_t)
+ fn udp_borrow_udp_socket udp_borrow_udp_socket_t (udp_own_udp_socket_t)
+ fn udp_create_socket_create_udp_socket bool (udp_create_socket_ip_address_family_t, udp_create_socket_own_udp_socket_t *, udp_create_socket_error_code_t *)
+ fn udp_create_socket_result_own_udp_socket_error_code_free void (udp_create_socket_result_own_udp_socket_error_code_t *)
+ fn udp_incoming_datagram_free void (udp_incoming_datagram_t *)
+ fn udp_incoming_datagram_stream_drop_own void (udp_own_incoming_datagram_stream_t)
+ fn udp_ip_socket_address_free void (udp_ip_socket_address_t *)
+ fn udp_list_incoming_datagram_free void (udp_list_incoming_datagram_t *)
+ fn udp_list_outgoing_datagram_free void (udp_list_outgoing_datagram_t *)
+ fn udp_method_incoming_datagram_stream_receive bool (udp_borrow_incoming_datagram_stream_t, uint64_t, udp_list_incoming_datagram_t *, udp_error_code_t *)
+ fn udp_method_incoming_datagram_stream_subscribe udp_own_pollable_t (udp_borrow_incoming_datagram_stream_t)
+ fn udp_method_outgoing_datagram_stream_check_send bool (udp_borrow_outgoing_datagram_stream_t, uint64_t *, udp_error_code_t *)
+ fn udp_method_outgoing_datagram_stream_send bool (udp_borrow_outgoing_datagram_stream_t, udp_list_outgoing_datagram_t *, uint64_t *, udp_error_code_t *)
+ fn udp_method_outgoing_datagram_stream_subscribe udp_own_pollable_t (udp_borrow_outgoing_datagram_stream_t)
+ fn udp_method_udp_socket_address_family udp_ip_address_family_t (udp_borrow_udp_socket_t)
+ fn udp_method_udp_socket_finish_bind bool (udp_borrow_udp_socket_t, udp_error_code_t *)
+ fn udp_method_udp_socket_local_address bool (udp_borrow_udp_socket_t, udp_ip_socket_address_t *, udp_error_code_t *)
+ fn udp_method_udp_socket_receive_buffer_size bool (udp_borrow_udp_socket_t, uint64_t *, udp_error_code_t *)
+ fn udp_method_udp_socket_remote_address bool (udp_borrow_udp_socket_t, udp_ip_socket_address_t *, udp_error_code_t *)
+ fn udp_method_udp_socket_send_buffer_size bool (udp_borrow_udp_socket_t, uint64_t *, udp_error_code_t *)
+ fn udp_method_udp_socket_set_receive_buffer_size bool (udp_borrow_udp_socket_t, uint64_t, udp_error_code_t *)
+ fn udp_method_udp_socket_set_send_buffer_size bool (udp_borrow_udp_socket_t, uint64_t, udp_error_code_t *)
+ fn udp_method_udp_socket_set_unicast_hop_limit bool (udp_borrow_udp_socket_t, uint8_t, udp_error_code_t *)
+ fn udp_method_udp_socket_start_bind bool (udp_borrow_udp_socket_t, udp_borrow_network_t, udp_ip_socket_address_t *, udp_error_code_t *)
+ fn udp_method_udp_socket_stream bool (udp_borrow_udp_socket_t, udp_ip_socket_address_t *, udp_tuple2_own_incoming_datagram_stream_own_outgoing_datagram_stream_t *, udp_error_code_t *)
+ fn udp_method_udp_socket_subscribe udp_own_pollable_t (udp_borrow_udp_socket_t)
+ fn udp_method_udp_socket_unicast_hop_limit bool (udp_borrow_udp_socket_t, uint8_t *, udp_error_code_t *)
+ fn udp_option_ip_socket_address_free void (udp_option_ip_socket_address_t *)
+ fn udp_outgoing_datagram_free void (udp_outgoing_datagram_t *)
+ fn udp_outgoing_datagram_stream_drop_own void (udp_own_outgoing_datagram_stream_t)
+ fn udp_result_ip_socket_address_error_code_free void (udp_result_ip_socket_address_error_code_t *)
+ fn udp_result_list_incoming_datagram_error_code_free void (udp_result_list_incoming_datagram_error_code_t *)
+ fn udp_result_tuple2_own_incoming_datagram_stream_own_outgoing_datagram_stream_error_code_free void (udp_result_tuple2_own_incoming_datagram_stream_own_outgoing_datagram_stream_error_code_t *)
+ fn udp_result_u64_error_code_free void (udp_result_u64_error_code_t *)
+ fn udp_result_u8_error_code_free void (udp_result_u8_error_code_t *)
+ fn udp_result_void_error_code_free void (udp_result_void_error_code_t *)
+ fn udp_udp_socket_drop_own void (udp_own_udp_socket_t)
  fn unlink int (const char *)
 +fn unlinkat int (int, const char *, int)
  fn usleep int (unsigned int)
  fn utimensat int (int, const char *, const struct timespec *, int)
  fn versionsort int (const struct dirent **, const struct dirent **)
+ fn wall_clock_now void (wall_clock_datetime_t *)
+ fn wall_clock_resolution void (wall_clock_datetime_t *)
+ fn wasip2_list_string_free void (wasip2_list_string_t *)
+ fn wasip2_list_tuple2_string_string_free void (wasip2_list_tuple2_string_string_t *)
+ fn wasip2_list_u32_free void (wasip2_list_u32_t *)
+ fn wasip2_list_u8_free void (wasip2_list_u8_t *)
+ fn wasip2_option_string_free void (wasip2_option_string_t *)
+ fn wasip2_string_dup void (wasip2_string_t *, const char *)
+ fn wasip2_string_dup_n void (wasip2_string_t *, const char *, size_t)
+ fn wasip2_string_free void (wasip2_string_t *)
+ fn wasip2_string_set void (wasip2_string_t *, const char *)
+ fn wasip2_tuple2_string_string_free void (wasip2_tuple2_string_string_t *)
  fn wcstoimax intmax_t (const wchar_t *, wchar_t **, int)
  fn wcstoumax uintmax_t (const wchar_t *, wchar_t **, int)
 +fn write ssize_t (int, const void *, size_t)
  macro DTTOIF(1)
+ macro FD_CLR(2)
+ macro FD_COPY(2)
+ macro FD_ISSET(2)
+ macro FD_SET(2)
+ macro FD_ZERO(1)
+ macro GROUP_FILTER_SIZE(1)
  macro IFTODT(1)
+ macro IN6_ARE_ADDR_EQUAL(2)
+ macro IN6_IS_ADDR_LINKLOCAL(1)
+ macro IN6_IS_ADDR_LOOPBACK(1)
+ macro IN6_IS_ADDR_MC_GLOBAL(1)
+ macro IN6_IS_ADDR_MC_LINKLOCAL(1)
+ macro IN6_IS_ADDR_MC_NODELOCAL(1)
+ macro IN6_IS_ADDR_MC_ORGLOCAL(1)
+ macro IN6_IS_ADDR_MC_SITELOCAL(1)
+ macro IN6_IS_ADDR_MULTICAST(1)
+ macro IN6_IS_ADDR_SITELOCAL(1)
+ macro IN6_IS_ADDR_UNSPECIFIED(1)
+ macro IN6_IS_ADDR_V4COMPAT(1)
+ macro IN6_IS_ADDR_V4MAPPED(1)
  macro INT16_C(1)
  macro INT32_C(1)
  macro INT64_C(1)
  macro INT8_C(1)
  macro INTMAX_C(1)
+ macro IN_BADCLASS(1)
+ macro IN_CLASSA(1)
+ macro IN_CLASSB(1)
+ macro IN_CLASSC(1)
+ macro IN_CLASSD(1)
+ macro IN_EXPERIMENTAL(1)
+ macro IN_MULTICAST(1)
+ macro IP_MSFILTER_SIZE(1)
  macro S_ISBLK(1)
  macro S_ISCHR(1)
  macro S_ISDIR(1)
@@ -499,6 +1000,25 @@ type Timespec
  macro _PSTL_PRAGMA_SIMD_INCLUSIVE_SCAN(1)
  macro _PSTL_PRAGMA_SIMD_REDUCTION(1)
  macro _PSTL_PRAGMA_SIMD_SCAN(1)
+ macro __ARE_4_EQUAL(2)
  macro __REDIR(2)
  macro __has_keyword(1)
+ macro be16toh(1)
+ macro be32toh(1)
+ macro be64toh(1)
+ macro betoh16(1)
+ macro betoh32(1)
+ macro betoh64(1)
+ macro htobe16(1)
+ macro htobe32(1)
+ macro htobe64(1)
+ macro htole16(1)
+ macro htole32(1)
+ macro htole64(1)
+ macro le16toh(1)
+ macro le32toh(1)
+ macro le64toh(1)
+ macro letoh16(1)
+ macro letoh32(1)
+ macro letoh64(1)
  macro offsetof(2)

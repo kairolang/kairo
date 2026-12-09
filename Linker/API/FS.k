@@ -519,6 +519,29 @@ pub class LinkFS {
         }
     }
 
+    /// kcc, kld, llvm-ar, wasm-component-ld: beside the running binary
+    /// first (a release tree's own), then PATH. "" when neither has it.
+    pub static fn find_tool(const name: string) -> string {
+        var exe = name.copy()
+        eval if defined!(_WIN32) {
+            exe = name.copy() + ".exe"
+        }
+
+        var beside = LinkFS::parent(env::exe_path()) + "/" + exe
+        if LinkFS::is_file(beside) {
+            return beside
+        }
+
+        var found = llvm::sys::findProgramByName(kairo::sref(name))
+        if found.getError().value() != 0 {
+            return ""
+        }
+
+        return string(
+            unsafe ((found.get().c_str() as unsafe *const u8) as *const u8),
+        )
+    }
+
     /// Points LLVM_SYMBOLIZER_PATH at the llvm-symbolizer beside the running
     /// executable, unless the user already set it. Must run before
     /// llvm::InitLLVM: that is when the crash handler reads the variable, and

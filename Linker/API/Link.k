@@ -124,6 +124,19 @@ pub class Link {
             return false
         }
 
+        // a wrapper the Toolchain did not find: the line was rendered with
+        // its bare name, and nothing runs
+        if argv.size() > 0 && LLDRunner::is_wrapper(argv[0]) && !LinkFS::is_file(argv[0]) {
+            res.messages.push(
+                LinkDiag::make(
+                    LinkSeverity::Error,
+                    f"a WASI preview 2 program is a component, which {argv[0]} builds, and it is not in {Toolchain::component_linker_where()}",
+                ),
+            )
+
+            return false
+        }
+
         var run = LLDRunner::run(&argv, job.kld_path, job.out_of_process)
         for *f in job.temp_files {
             LinkFS::remove(*f)
