@@ -34,6 +34,7 @@ prot inline fn fill_some(@inout buf: [u8;]) panic(FsError!) -> usize
 
 /// Fills `buf` with random bytes. Waits only where the host's source is
 /// not seeded yet (early in boot on Linux).
+@always_inline
 pub inline fn try_fill(@inout buf: [u8;]) panic(FsError!) {
     // one call fills the buffer every time but past 256 bytes, or when a
     // signal cuts the call short: the rest is out of line
@@ -61,6 +62,7 @@ priv fn fill_rest(rest: [u8;]) panic(FsError!) {
 
 /// Fills `buf` with random bytes; stops the program when the host has no
 /// working source. `try_fill` raises instead.
+@always_inline
 pub inline fn fill(@inout buf: [u8;]) {
     try {
         try_fill(&buf)

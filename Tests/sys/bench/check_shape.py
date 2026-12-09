@@ -27,7 +27,10 @@ import sys
 # the return through a phi, so the backend calls the retry instead of jumping
 # to it. Inside a caller's loop those saves leave the loop and the cost is the
 # test and the branch alone (Tests/sys/bench/run.py).
-BUDGET = {"read": 9, "write": 6, "monotonic_ns": 2, "map": 12, "send": 13, "recv": 15}
+# read and recv are @always_inline, which leaves the empty-buffer arm of the
+# slice a branch, not a select: that arm is as long as the non-empty one, which
+# is the path a real call takes.
+BUDGET = {"read": 10, "write": 6, "monotonic_ns": 2, "map": 12, "send": 13, "recv": 16}
 # the os call itself, which both sides make
 OS_CALL = re.compile(r"^syscall\b")
 OS_FN = "clock_gettime"

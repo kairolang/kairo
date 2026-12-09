@@ -265,8 +265,14 @@ fn run(@inout p: poll::Poller) panic(NetError!) {
     }
 
     pump(&p, &w, &log, 300)
-    // a buffer smaller than one burst: the records are lost as one Rescan, or fit
-    check(32, "a burst past the buffer", has(log, f"{small} S ") || names(log, "f399"), log)
+    // a buffer smaller than one burst: what does not fit is lost as one
+    // Rescan; else every name came
+    var every = true
+    for var i: i32 = 0; i < 400; ++i {
+        every = every && (has(log, f"{small} C f{i}") || has(log, f"{small} M f{i}"))
+    }
+
+    check(32, "a burst past the buffer: every name, or a Rescan", has(log, f"{small} S ") || every, log)
     check(40, "close then open again", shut(&p, &w) == 1, log)
     unsafe w.open(&p, 3, watch::Limits())
     mkdir("gone")

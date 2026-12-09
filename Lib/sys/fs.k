@@ -150,6 +150,7 @@ pub inline fn cwd() -> RawHandle
 pub inline fn open_at(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle
 
 /// Opens `path`.
+@always_inline
 pub inline fn open(path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
     return open_at(cwd(), path, opts)
 }
@@ -164,6 +165,7 @@ pub inline fn open(path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
 pub inline fn metadata_at(dir: RawHandle, path: OsStr, follow: bool) panic(FsError!) -> Metadata
 
 /// What the file system records about `path`.
+@always_inline
 pub inline fn metadata(path: OsStr, follow: bool) panic(FsError!) -> Metadata {
     return metadata_at(cwd(), path, follow)
 }

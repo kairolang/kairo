@@ -5117,6 +5117,7 @@ sys/lib_user_lost.k	sys.gen	eval.if
 sys/lib_user_lost_uefi.k	sys.gen	eval.if
 sys/lib_user_run.k	sys.gen	os.raw
 sys/lib_user_windows_run.k	sys.gen	os.raw
+sys/lib_watch_cores_run.k	sys.gen
 sys/lib_watch_misuse_run.k	sys.gen
 sys/lib_watch_portable_run.k	sys.gen	os.raw
 sys/lib_watch_run.k	sys.gen	os.raw

@@ -57,6 +57,7 @@ pub class Handle {
 }
 
 /// Reads up to `buf.size()` bytes; 0 at end of file.
+@always_inline
 pub inline fn read(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize {
     eval if defined!(__linux__) {
         const a0 = h.value as i32
@@ -154,6 +155,7 @@ eval if defined!(_WIN32) {
 }
 
 /// Closes `h` and reports what the OS said. The handle is gone either way.
+@always_inline
 pub inline fn close(@move h: Handle) panic(FsError!) {
     eval if defined!(__linux__) {
         const a0 = Handle::release(h).value as i32

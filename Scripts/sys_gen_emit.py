@@ -783,6 +783,10 @@ class Gen:
                 out.append(("@init_priority(300)", fn.sig_start))
             out += [(f"static {fn.name}_once: {fn.ret} = {fn.name}_init()", fn.sig_start), ("", 0)]
             sig = f"priv fn {fn.name}_init() -> {fn.ret}"
+        elif re.search(r"\binline\b", fn.head) and "@always_inline" not in fn.head:
+            # R3: an `inline` function's body is the hot part (7.2), inlined at every call or a compile error;
+            # the optimizer's cost model declines it where a path conversion makes the body big
+            out.append(("@always_inline", fn.sig_start))
         out.append((f"{sig} {{", fn.sig_start))
         every = len(groups) == 1 and len(targets) == len(self.tiers.backends)
         if every:

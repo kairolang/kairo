@@ -69,7 +69,7 @@ def check_instr(exe, budgets):
         what, most = b.split("=")
         n = OPS[what]
         si = per_op(lambda k: instructions(exe, what, "sys", k, True), n)
-        ok = si <= float(most)
+        ok = round(si) <= float(most)     # the count is whole: a few start-up instructions differ between the runs
         print("%s: %s %s" % (what, "within" if ok else "over", most) + ("" if ok else "  FAIL (%.1f)" % si))
         bad |= not ok
     return 1 if bad else 0

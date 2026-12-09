@@ -556,33 +556,38 @@ fn new_dirs(@inout p: poll::Poller) panic(NetError!) {
     open_watcher(&p, &w, watch::Limits())
     const id = add(&p, &w, "t7", Scope::Tree, all())
     var log: [string]
-    // 26: mkdir -p a/b/c and a file in c at once; after Created(a), a walk
-    // plus the events after it must see the file
+    // 26: mkdir -p a/b/c and a file in c at once; after Created(a) the
+    // whole of a is covered: a file written in c then has its event
     var good = true
-    for var i: i32 = 0; i < 300 && good; ++i {
+    for var i: i32 = 0; i < 1000 && good; ++i {
         log.clear()
         mkdir(f"t7/a{i}")
         mkdir(f"t7/a{i}/b")
         mkdir(f"t7/a{i}/b/c")
         touch(f"t7/a{i}/b/c/f")
-        pump(&p, &w, &log, 3)
         var tries = 0
-        while !has(log, f"{id} C a{i}/") && tries < 50 {
-            pump(&p, &w, &log, 2)
+        while !has(log, f"{id} C a{i}/") && tries < 200 {
+            pump(&p, &w, &log, 1)
             tries += 1
         }
 
-        // what the program would walk now, plus any later event
-        good = has(log, f"{id} C a{i}/") && fs::exists(OsStr::of(f"t7/a{i}/b/c/f"))
+        touch(f"t7/a{i}/b/c/g")
+        tries = 0
+        while !has(log, f"{id} C a{i}/b/c/g") && tries < 200 {
+            pump(&p, &w, &log, 1)
+            tries += 1
+        }
+
+        good = has(log, f"{id} C a{i}/") && has(log, f"{id} C a{i}/b/c/g") && fs::exists(OsStr::of(f"t7/a{i}/b/c/f"))
         for const l in log {
             if l.starts_with(f"{id} C a{i}/b") {
-                // inside a directory whose Created came: allowed after it only
+                // nothing inside a comes before a's Created
                 good = good && at(log, l) > at(log, f"{id} C a{i}/")
             }
         }
     }
 
-    check(26, "cover before deliver, 300 times", good, log)
+    check(26, "cover before deliver, 1000 times", good, log)
     // 27: made and removed before it is covered
     const before = w.test_nodes()
     for var i: i32 = 0; i < 50; ++i {
@@ -1159,7 +1164,56 @@ fn moved_pending(@inout p: poll::Poller) panic(NetError!) {
         // x's Created came after everything under it was covered
         touch("tm/x/c/f")
         pump(&p, &w, &log, 30)
-        good = has(log, f"{id} C a/") && has(log, f"{id} C x/") && has(log, f"{id} C x/c/f")
+        good = has(log, f"{id} C a/") && has(log, f"{id} C x/") && has(log, f"{id} C x/c/f") && w.test_open() == 0
+        shut(&p, &w)
+    }
+
+    // a covered directory whose own Created waits for its subtree moved
+    // into a directory whose origin waits too: that origin's Created comes
+    // only after the moved subtree is covered and reports it, so the moved
+    // directory gets no Created of its own
+    for var round: i32 = 0; round < 3 && good; ++round {
+        fresh("tq")
+        var w = watch::Watcher()
+        open_watcher(&p, &w, watch::Limits())
+        const id = add(&p, &w, "tq", Scope::Tree, all())
+        // the first walk covers a, q, a/p and q/r; a/p's 500 children keep
+        // a waiting, and q/r/s waits behind them
+        mkdir("tq/a")
+        mkdir("tq/a/p")
+        for var i: i32 = 0; i < 500; ++i {
+            mkdir(f"tq/a/p/d{i}")
+        }
+
+        mkdir("tq/q")
+        mkdir("tq/q/r")
+        mkdir("tq/q/r/s")
+        var got: [Completion] = []
+        var b = watch::Batch()
+        var walked = false
+        for var turn: i32 = 0; turn < 20 && !walked; ++turn {
+            p.wait(&got, 50000000)
+            for const c in got {
+                unsafe w.take(&p, c, &b)
+                walked = walked || w.test_walked() != 0
+            }
+        }
+
+        mv("tq/q", "tq/a/p/q")
+        log.clear()
+        for e in b {
+            log.push(word(e))
+        }
+
+        var tries = 0
+        while !has(log, f"{id} C a/") && tries < 100 {
+            pump(&p, &w, &log, 5)
+            tries += 1
+        }
+
+        touch("tq/a/p/q/r/s/f")
+        pump(&p, &w, &log, 30)
+        good = has(log, f"{id} C a/") && !has(log, f"{id} C a/p/q/") && has(log, f"{id} C a/p/q/r/s/f") && w.test_open() == 0
         shut(&p, &w)
     }
 

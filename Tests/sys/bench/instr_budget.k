@@ -11,3 +11,11 @@
 // RUN: python3 %S/run.py --check-instr --exe %t/hot_t poll=260 poll_epoll=290 | %FileCheck %s
 // CHECK: poll: within 260{{$}}
 // CHECK: poll_epoll: within 290{{$}}
+
+// fs::open_at, fs::metadata and rand::fill are @always_inline: an open and
+// close, a metadata and a 16-byte fill each take exactly the measured count.
+// Left out of line they take 125, 163 and 44 (baseline CPU, as %kairo builds).
+// RUN: python3 %S/run.py --check-instr --exe %t/hot_t open_close=24 metadata=73 rand=24 | %FileCheck --check-prefix=INL %s
+// INL: open_close: within 24{{$}}
+// INL: metadata: within 73{{$}}
+// INL: rand: within 24{{$}}

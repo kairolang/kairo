@@ -30,7 +30,7 @@
 ///                directory each time it changes
 ///     Windows    ReadDirectoryChangesExW on the completion port, or
 ///                ReadDirectoryChangesW where the Ex call is missing
-///     UEFI, legacy BIOS   the changes this program makes through sys::fs
+///     UEFI, legacy BIOS   not yet: the build fails there with the reason
 ///   Where targets differ:
 ///     - Windows reports a content change when the data reaches the disk,
 ///       FSEvents after up to 10 ms; Linux and kqueue at once.
@@ -45,12 +45,11 @@
 ///       lives, so the watch follows it when a directory above it is
 ///       renamed; the file system it is on cannot be unmounted, except
 ///       lazily, until the watch ends. macOS follows it too, and does not
-///       keep the volume from unmounting. A Linux anchor whose parent cannot be watched is not
-///       held: after a directory above it is renamed, the watch ends with
-///       `Stopped` the next time it must cover a new directory.
+///       keep the volume from unmounting. A Linux anchor whose parent
+///       cannot be watched is not held: after a directory above it is
+///       renamed, the watch ends with `Stopped` the next time it must cover
+///       a new directory.
 ///     - kqueue sees the content of a file only when it can open it.
-///     - UEFI and legacy BIOS see only this program's changes made through
-///       sys::fs.
 ///     - A directory inside a `Tree` that the process may not read stays
 ///       uncovered, and its parent gets one `Rescan`.
 ///
@@ -1313,6 +1312,43 @@ pub class Watcher {
         pub fn test_walked(const self) -> usize {
             return self.e.walked
         }
+
+        /// Test builds only: the covers every origin still waits for, all
+        /// counted; zero once nothing is pending.
+        pub fn test_open(const self) -> usize {
+            var sum: usize = 0
+            for var i: usize = 0; i < self.e.nodes.size(); ++i {
+                sum += self.e.nodes[i].open as usize
+            }
+
+            return sum
+        }
+    }
+}
+
+// One completion's parts. A ChildExited is never a watcher's.
+prot struct Done {
+    pub var key:   usize    = 0
+    pub var token: usize    = 0
+    pub var bytes: usize    = 0
+    pub var err:   IoError? = null
+    pub var gone:  bool     = false // cancelled
+}
+
+priv fn decode(c: Completion) -> Done {
+    match c {
+        case .Finished(const key, const token, const bytes) {
+            return Done { key: key, token: token, bytes: bytes }
+        }
+        case .Failed(const key, const token, const error) {
+            return Done { key: key, token: token, err: error }
+        }
+        case .Cancelled(const key, const token) {
+            return Done { key: key, token: token, gone: true }
+        }
+        default {
+            crash!("sys::watch: take of a completion that is not the watcher's")
+        }
     }
 }
 
@@ -1353,6 +1389,81 @@ priv fn flush_held(@inout w: Watcher, @inout out: Batch, owner: u32, name: [cons
     }
 }
 
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+    // The path of node `n` below its watch's root, then `name`, into `out`
+    // (the Linux and kqueue backends' nodes alike).
+    priv fn put_path(@inout w: Watcher, @inout out: Batch, n: u32, name: [const u8;]) {
+        const start = out.mark()
+        w.e.pathv.clear()
+        var x = n
+        while x != NONE && w.e.nodes[x as usize].parent != NONE {
+            w.e.pathv.push(x)
+            x = w.e.nodes[x as usize].parent
+        }
+
+        var k = w.e.pathv.size()
+        while k > 0 {
+            k -= 1
+            if out.mark() != start {
+                out.put_byte(0x2F)
+            }
+
+            out.put(w.e.nodes[w.e.pathv[k] as usize].name)
+        }
+
+        if name.size() != 0 {
+            if out.mark() != start {
+                out.put_byte(0x2F)
+            }
+
+            out.put(name)
+        }
+    }
+}
+
+// The anchor of an `Entry` watch: `path`'s directory, resolved. Its last
+// name is the entry, kept in the watch; a path with no name (empty, "." or
+// "..", or a Windows drive) is InvalidInput. Windows takes "\" beside "/".
+priv fn entry_anchor(@inout w: Watcher, wi: usize, path: OsStr) panic(FsError!) -> OsString {
+    eval if defined!(_WIN32) {
+        const windows = true
+    } else {
+        const windows = false
+    }
+
+    var b = path.bytes()
+    var end = b.size()
+    while end > 1 && (b[end - 1] == 0x2F || (windows && b[end - 1] == 0x5C)) {
+        end -= 1
+    }
+
+    b = b[0..end]
+    var i = end
+    while i > 0 && b[i - 1] != 0x2F && !(windows && b[i - 1] == 0x5C) {
+        i -= 1
+    }
+
+    const name = b[i..end]
+    if name.size() == 0 || same_bytes(name, b".") || same_bytes(name, b"..") || (windows && name.size() == 2 && name[1] == 0x3A) {
+        panic IoError { kind: ErrorKind::InvalidInput, code: cold::invalid_input() }
+    }
+
+    for var k: usize = 0; k < name.size(); ++k {
+        w.ws[wi].name.push(name[k])
+    }
+
+    if i == 0 {
+        return fs::canonicalize(OsStr::of("."))
+    }
+
+    // the separator stays where the directory is a root ("/", "C:\")
+    if i == 1 || windows {
+        return fs::canonicalize(OsStr::from_bytes(b[0..i]))
+    }
+
+    return fs::canonicalize(OsStr::from_bytes(b[0..(i - 1)]))
+}
+
 // A view of `n` bytes at `p`. Unsafe: they stay unchanged while it is used.
 priv inline fn bytes_at(p: unsafe *const u8, n: usize) unsafe -> [const u8;] {
     return Slice<const u8>(p, n)
@@ -1390,6 +1501,7 @@ eval if defined!(__linux__) {
         pub var same:   u32  = NONE // the next node with the same descriptor
         pub var origin: u32  = NONE // PENDING: the node whose event waits for this one
         pub var open:   u32  = 0    // an origin: the nodes still PENDING for it
+        pub var outer:  u32  = NONE // an origin moved under a waiting one: that one counts it in `open`
         pub var wd:     i32  = -1   // -1: no inotify watch
         pub var dev:    u64  = 0
         pub var ino:    u64  = 0    // 0: not known yet
@@ -1528,31 +1640,12 @@ eval if defined!(__linux__) {
     }
 
     priv fn os_take(@inout w: Watcher, @inout p: Poller, c: Completion, @inout out: Batch) unsafe -> bool {
-        var ck:   usize    = 0
-        var ct:   usize    = 0
-        var cb:   usize    = 0
-        var err:  IoError? = null
-        var gone: bool     = false
-        match c {
-            case .Finished(const key, const token, const bytes) {
-                ck = key
-                ct = token
-                cb = bytes
-            }
-            case .Failed(const key, const token, const error) {
-                ck  = key
-                ct  = token
-                err = error
-            }
-            case .Cancelled(const key, const token) {
-                ck   = key
-                ct   = token
-                gone = true
-            }
-            default {
-                crash!("sys::watch: take of a completion that is not the watcher's")
-            }
-        }
+        const d    = decode(c)
+        const ck   = d.key
+        const ct   = d.token
+        const cb   = d.bytes
+        const err? = d.err
+        const gone = d.gone
 
         const ino = unsafe (&w.e.iop as unsafe *poll::Op) as usize
         const tim = unsafe (&w.e.top as unsafe *poll::Op) as usize
@@ -1710,6 +1803,7 @@ eval if defined!(__linux__) {
         w.e.nodes[i].same   = NONE
         w.e.nodes[i].origin = NONE
         w.e.nodes[i].open   = 0
+        w.e.nodes[i].outer  = NONE
         w.e.nodes[i].wd     = -1
         w.e.nodes[i].dev    = 0
         w.e.nodes[i].ino    = 0
@@ -1875,11 +1969,14 @@ eval if defined!(__linux__) {
         if w.e.nodes[i].state == PENDING {
             const o = w.e.nodes[i].origin
             if o != NONE && o != n {
-                w.e.nodes[ix(o)].open -= 1
-                if w.e.nodes[ix(o)].open == 0 && !w.e.nodes[ix(o)].dying && w.e.nodes[ix(o)].state != FREE {
-                    lx_deliver(&w, &out, o)
-                }
+                lx_release(&w, &out, o)
             }
+        }
+
+        const up = w.e.nodes[i].outer
+        w.e.nodes[i].outer = NONE
+        if up != NONE {
+            lx_release(&w, &out, up)
         }
 
         lx_forget_unread(&w, n)
@@ -2004,6 +2101,26 @@ eval if defined!(__linux__) {
         var done: [u32]
         for var i: usize = base; i < w.e.stack.size(); ++i {
             const x = w.e.stack[i]
+            // an origin in the subtree reports through its own event: `o`
+            // counts it as one, or `o`'s Created could come before it (I2)
+            const root = (w.e.nodes[ix(x)].state == PENDING && w.e.nodes[ix(x)].origin == x) || (w.e.nodes[ix(x)].state != PENDING && w.e.nodes[ix(x)].open != 0)
+            const up = w.e.nodes[ix(x)].outer
+            if (root || x == o) && up != o && (up == NONE || !w.e.nodes[ix(up)].mark) {
+                if x == o {
+                    w.e.nodes[ix(x)].outer = NONE
+                } else {
+                    w.e.nodes[ix(x)].outer = o
+                    w.e.nodes[ix(o)].open += 1
+                }
+
+                if up != NONE {
+                    w.e.nodes[ix(up)].open -= 1
+                    if w.e.nodes[ix(up)].open == 0 {
+                        done.push(up)
+                    }
+                }
+            }
+
             const old = w.e.nodes[ix(x)].origin
             if w.e.nodes[ix(x)].state != PENDING || old == o || (old != NONE && w.e.nodes[ix(old)].mark) {
                 continue
@@ -2035,6 +2152,15 @@ eval if defined!(__linux__) {
         }
     }
 
+    // One node `o` waited for is done: `o`'s event is delivered when it was
+    // the last.
+    priv fn lx_release(@inout w: Watcher, @inout out: Batch, o: u32) unsafe {
+        w.e.nodes[ix(o)].open -= 1
+        if w.e.nodes[ix(o)].open == 0 && !w.e.nodes[ix(o)].dying && w.e.nodes[ix(o)].state != FREE {
+            lx_deliver(&w, &out, o)
+        }
+    }
+
     // `n` is covered: its origin's event is delivered when it was the last.
     priv fn lx_settle(@inout w: Watcher, @inout out: Batch, n: u32) unsafe {
         const o = w.e.nodes[ix(n)].origin
@@ -2043,13 +2169,8 @@ eval if defined!(__linux__) {
             w.e.nodes[ix(n)].state = COVERED
         }
 
-        if o == NONE {
-            return
-        }
-
-        w.e.nodes[ix(o)].open -= 1
-        if w.e.nodes[ix(o)].open == 0 && w.e.nodes[ix(o)].state != FREE {
-            lx_deliver(&w, &out, o)
+        if o != NONE {
+            lx_release(&w, &out, o)
         }
     }
 
@@ -2093,8 +2214,10 @@ eval if defined!(__linux__) {
     priv fn lx_deliver(@inout w: Watcher, @inout out: Batch, o: u32) unsafe {
         const wi = ix(w.e.nodes[ix(o)].watch)
         const rescan = w.e.nodes[ix(o)].rescan
+        const up = w.e.nodes[ix(o)].outer
         w.e.nodes[ix(o)].rescan = false
         w.e.nodes[ix(o)].relist = false
+        w.e.nodes[ix(o)].outer  = NONE
         if !w.ws[wi].live {
             return
         }
@@ -2110,7 +2233,11 @@ eval if defined!(__linux__) {
 
         var k: usize = 0
         while k + 1 < w.e.unread.size() {
-            if w.e.unread[k] == o {
+            if w.e.unread[k] == o && up != NONE {
+                // the outer origin's event covers it: its rescans wait with it
+                w.e.unread[k] = up
+                k += 2
+            } else if w.e.unread[k] == o {
                 const d = w.e.unread[k + 1]
                 w.e.unread[k]     = w.e.unread[w.e.unread.size() - 2]
                 w.e.unread[k + 1] = w.e.unread[w.e.unread.size() - 1]
@@ -2122,6 +2249,10 @@ eval if defined!(__linux__) {
             } else {
                 k += 2
             }
+        }
+
+        if up != NONE {
+            lx_release(&w, &out, up)
         }
     }
 
@@ -2592,39 +2723,10 @@ eval if defined!(__linux__) {
 
     // --- events ---
 
-    // The path of `n` below its watch's root, then `name`, into `out`.
-    priv fn lx_put_path(@inout w: Watcher, @inout out: Batch, n: u32, name: [const u8;]) {
-        const start = out.mark()
-        w.e.pathv.clear()
-        var x = n
-        while x != NONE && w.e.nodes[ix(x)].parent != NONE && w.e.nodes[ix(x)].kind == DIR {
-            w.e.pathv.push(x)
-            x = w.e.nodes[ix(x)].parent
-        }
-
-        var k = w.e.pathv.size()
-        while k > 0 {
-            k -= 1
-            if out.mark() != start {
-                out.put_byte(0x2F)
-            }
-
-            out.put(w.e.nodes[ix(w.e.pathv[k])].name)
-        }
-
-        if name.size() != 0 {
-            if out.mark() != start {
-                out.put_byte(0x2F)
-            }
-
-            out.put(name)
-        }
-    }
-
     priv fn lx_emit(@inout w: Watcher, @inout out: Batch, kind: u8, wi: usize, n: u32, name: [const u8;], ty: FileType?) {
         const a = out.mark()
         if w.ws[wi].scope != Scope::Entry {
-            lx_put_path(&w, &out, n, name)
+            put_path(&w, &out, n, name)
         }
 
         out.push(kind, w.ws[wi].id, ty, a, a)
@@ -2632,9 +2734,9 @@ eval if defined!(__linux__) {
 
     priv fn lx_emit_rename(@inout w: Watcher, @inout out: Batch, wi: usize, from: u32, fname: [const u8;], to: u32, tname: [const u8;], ty: FileType?) {
         const a = out.mark()
-        lx_put_path(&w, &out, from, fname)
+        put_path(&w, &out, from, fname)
         const b = out.mark()
-        lx_put_path(&w, &out, to, tname)
+        put_path(&w, &out, to, tname)
         out.push(K_RENAMED, w.ws[wi].id, ty, a, b)
     }
 
@@ -2701,9 +2803,7 @@ eval if defined!(__linux__) {
             for var k: usize = 0; k < w.e.copy.size(); ++k {
                 const x = w.e.copy[k]
                 const wi = ix(w.e.nodes[ix(x)].watch)
-                if w.ws[wi].live && w.ws[wi].scope != Scope::Entry {
-                    lx_emit(&w, &out, K_RESCAN, wi, x, b"", null)
-                } else if w.ws[wi].live {
+                if w.ws[wi].live {
                     lx_emit(&w, &out, K_RESCAN, wi, x, b"", null)
                 }
             }
@@ -3218,31 +3318,7 @@ eval if defined!(__linux__) {
         const scope = w.ws[wi].scope
         var anchor = OsString()
         if scope == Scope::Entry {
-            var b = path.bytes()
-            var end = b.size()
-            while end > 1 && b[end - 1] == 0x2F {
-                end -= 1
-            }
-
-            b = b[0..end]
-            const i = split_last(b, 0x2F)
-            const name = b[i..b.size()]
-            if name.size() == 0 || same_bytes(name, b".") || same_bytes(name, b"..") {
-                panic IoError { kind: ErrorKind::InvalidInput, code: posix_errno::EINVAL }
-            }
-
-            for var k: usize = 0; k < name.size(); ++k {
-                w.ws[wi].name.push(name[k])
-            }
-
-            if i == 0 {
-                anchor = fs::canonicalize(OsStr::of("."))
-            } else if i == 1 {
-                anchor = fs::canonicalize(OsStr::of("/"))
-            } else {
-                anchor = fs::canonicalize(OsStr::from_bytes(b[0..(i - 1)]))
-            }
-        } else {
+            anchor = entry_anchor(&w, wi, path)        } else {
             anchor = fs::canonicalize(path)
         }
 
@@ -3554,29 +3630,7 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         const what  = w.ws[wi].what
         var anchor = OsString()
         if scope == Scope::Entry {
-            var b = path.bytes()
-            var end = b.size()
-            while end > 1 && (b[end - 1] == 0x5C || b[end - 1] == 0x2F) {
-                end -= 1
-            }
-
-            b = b[0..end]
-            var i = end
-            while i > 0 && b[i - 1] != 0x5C && b[i - 1] != 0x2F {
-                i -= 1
-            }
-
-            const name = b[i..end]
-            if name.size() == 0 || same_bytes(name, b".") || same_bytes(name, b"..") || (name.size() == 2 && name[1] == 0x3A) {
-                panic IoError { kind: ErrorKind::InvalidInput, code: winerror::ERROR_INVALID_NAME as i32 }
-            }
-
-            for var k: usize = 0; k < name.size(); ++k {
-                w.ws[wi].name.push(name[k])
-            }
-
-            anchor = fs::canonicalize(if i == 0 => OsStr::of(".") else => OsStr::from_bytes(b[0..i]))
-        } else {
+            anchor = entry_anchor(&w, wi, path)        } else {
             anchor = fs::canonicalize(path)
         }
 
@@ -3750,31 +3804,12 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
     }
 
     priv fn os_take(@inout w: Watcher, @inout p: Poller, c: Completion, @inout out: Batch) unsafe -> bool {
-        var ck:   usize    = 0
-        var ct:   usize    = 0
-        var cb:   usize    = 0
-        var err:  IoError? = null
-        var gone: bool     = false
-        match c {
-            case .Finished(const key, const token, const bytes) {
-                ck = key
-                ct = token
-                cb = bytes
-            }
-            case .Failed(const key, const token, const error) {
-                ck  = key
-                ct  = token
-                err = error
-            }
-            case .Cancelled(const key, const token) {
-                ck   = key
-                ct   = token
-                gone = true
-            }
-            default {
-                crash!("sys::watch: take of a completion that is not the watcher's")
-            }
-        }
+        const d    = decode(c)
+        const ck   = d.key
+        const ct   = d.token
+        const cb   = d.bytes
+        const err? = d.err
+        const gone = d.gone
 
         if ck == w.key && ct == (&w.e.lrec as unsafe *poll::Op) as usize {
             // the life read ends only when close cancels it (no one writes the pipe)
@@ -4010,7 +4045,7 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             if r->ex {
                 const unsafe *x = rec as unsafe *const win_types::FILE_NOTIFY_EXTENDED_INFORMATION
                 nlen = (x->FileNameLength / 2) as usize
-                nat  = (rec + 84) as unsafe *const u16
+                nat  = (&x->FileName) as unsafe *const void as unsafe *const u16
                 ty   = win_type(x->FileAttributes, x->ReparsePointTag)
             } else {
                 nlen = (*((rec + 8) as unsafe *const u32) / 2) as usize
@@ -4168,15 +4203,6 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
 // --- macOS, FreeBSD, NetBSD: kqueue, and FSEvents on macOS ---------------------
 
 eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
-    // kqueue's types of a record's filter and flags: NetBSD's are wider
-    eval if defined!(__NetBSD__) {
-        priv type KqFilter = u32
-        priv type KqFlags  = u32
-    } else {
-        priv type KqFilter = i16
-        priv type KqFlags  = u16
-    }
-
     // the private kqueue's own idents
     priv eval KQ_USER:  usize = 1 // FSEvents records are waiting
     priv eval KQ_TIMER: usize = 2 // a held rename half is due
@@ -4242,50 +4268,13 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         }
     }
 
-    priv fn kq_kev(ident: usize, filter: KqFilter, flags: KqFlags, fflags: u32, data: i64, udata: usize) unsafe -> kq_libc::Kevent {
-        var k: kq_libc::Kevent
-        k.filter = filter
-        k.flags  = flags
-        k.fflags = fflags
-        eval if defined!(__APPLE__) {
-            k.data = data as isize
-        } else {
-            k.data = data
-        }
-
-        k.udata  = udata as unsafe *void
-        eval if defined!(__FreeBSD__) {
-            k.ident = ident as u64
-        } else {
-            k.ident = ident
-        }
-
-        return k
-    }
-
-    // kevent with the count types of the target. sys::poll keeps its own
-    // wrapper beside the poller's kqueue; this one serves the watcher's.
-    priv fn kq_call(kq: i32, changes: unsafe *const kq_libc::Kevent, nchanges: usize, events: unsafe *kq_libc::Kevent, nevents: usize, timeout: unsafe *const posix_types::Timespec) unsafe -> i32 {
-        eval if defined!(__NetBSD__) {
-            return kq_libc::kevent(kq, changes, nchanges, events, nevents, timeout)
-        } else {
-            return kq_libc::kevent(kq, changes, nchanges as i32, events, nevents as i32, timeout)
-        }
-    }
+    // poll's kevent helpers, for the watcher's own kqueue
+    priv type KqFilter = poll::KqFilter
+    priv type KqFlags  = poll::KqFlags
 
     // One change to the private kqueue: 0, or the errno.
-    priv fn kq_change(kq: i32, ident: usize, filter: KqFilter, flags: KqFlags, fflags: u32, data: i64, udata: usize) unsafe -> i32 {
-        const k = kq_kev(ident, filter, flags, fflags, data, udata)
-        loop {
-            if kq_call(kq, unsafe &k, 1, &null, 0, &null) == 0 {
-                return 0
-            }
-
-            const code = cold::libc_code()
-            if !cold::interrupted(code) {
-                return code
-            }
-        }
+    priv inline fn kq_change(kq: i32, ident: usize, filter: KqFilter, flags: KqFlags, fflags: u32, udata: usize) unsafe -> i32 {
+        return poll::kq_change(kq as isize, ident, filter, flags, fflags, udata)
     }
 
     priv fn os_open(@inout w: Watcher, @inout p: Poller) unsafe panic(SpawnError!) {
@@ -4295,7 +4284,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         }
 
         posix_libc::fcntl(kq, posix_fcntl::F_SETFD, posix_fcntl::FD_CLOEXEC)
-        var code = kq_change(kq, KQ_USER, kq_event::EVFILT_USER, kq_event::EV_ADD | kq_event::EV_CLEAR, 0, 0, 0)
+        var code = kq_change(kq, KQ_USER, kq_event::EVFILT_USER, kq_event::EV_ADD | kq_event::EV_CLEAR, 0, 0)
         if code != 0 {
             posix_libc::close(kq)
             cold::fail_spawn(code)
@@ -4305,7 +4294,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         w.e.timed = 0
         w.e.evs.clear()
         for var i: usize = 0; i < 64; ++i {
-            w.e.evs.push(kq_kev(0, 0, 0, 0, 0, 0))
+            w.e.evs.push(poll::kev(0, 0, 0, 0, 0))
         }
 
         // the descriptors a watcher may hold: what the caller gives, else all
@@ -4382,25 +4371,9 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     }
 
     priv fn os_take(@inout w: Watcher, @inout p: Poller, c: Completion, @inout out: Batch) unsafe -> bool {
-        var ct: usize = 0
-        var ck: usize = 0
-        match c {
-            case .Finished(const key, const token, const bytes) {
-                ck = key
-                ct = token
-            }
-            case .Failed(const key, const token, const error) {
-                ck = key
-                ct = token
-            }
-            case .Cancelled(const key, const token) {
-                ck = key
-                ct = token
-            }
-            default {
-                crash!("sys::watch: take of a completion that is not the watcher's")
-            }
-        }
+        const d  = decode(c)
+        const ck = d.key
+        const ct = d.token
 
         if ck != w.key || ct != unsafe (&w.e.rec as unsafe *poll::Op) as usize {
             crash!("sys::watch: take of a completion that is not the watcher's")
@@ -4436,7 +4409,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
                 return
             }
 
-            const n = kq_call(w.e.kq, &null, 0, unsafe &w.e.evs[0], 64, unsafe &zero)
+            const n = poll::kq_call(w.e.kq, &null, 0, unsafe &w.e.evs[0], 64, unsafe &zero)
             if n <= 0 {
                 return
             }
@@ -4811,7 +4784,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
 
         if fd != -1 {
             w.e.nodes[kx(n)].fd = fd
-            const code = kq_change(w.e.kq, fd as usize, kq_event::EVFILT_VNODE, kq_event::EV_ADD | kq_event::EV_CLEAR, KQ_NOTES, 0, n as usize)
+            const code = kq_change(w.e.kq, fd as usize, kq_event::EVFILT_VNODE, kq_event::EV_ADD | kq_event::EV_CLEAR, KQ_NOTES, n as usize)
             if code != 0 {
                 stop_watch(&w, &out, wi, io_error(code))
                 return NONE
@@ -4865,7 +4838,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
 
     priv fn kq_rescan(@inout w: Watcher, @inout out: Batch, wi: usize, x: u32) {
         const a = out.mark()
-        kq_put_path(&w, &out, x)
+        put_path(&w, &out, x, b"")
         out.push(K_RESCAN, w.ws[wi].id, null, a, a)
     }
 
@@ -4957,7 +4930,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             }
 
             const a = out.mark()
-            kq_put_path(&w, &out, n)
+            put_path(&w, &out, n, b"")
             const b = out.mark()
             kq_unlink(&w, n)
             w.e.nodes[kx(n)].name.clear()
@@ -4966,7 +4939,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             }
 
             kq_link(&w, n, x)
-            kq_put_path(&w, &out, n)
+            put_path(&w, &out, n, b"")
             out.push(K_RENAMED, w.ws[wi].id, kq_type_of(w.e.nodes[kx(n)].ty), a, b)
             return
         }
@@ -4992,7 +4965,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             }
 
             const a = out.mark()
-            kq_put_path(&w, &out, n)
+            put_path(&w, &out, n, b"")
             var path: [u8]
             const t: [const u8;] = out.text_view(a)
             for var k: usize = 0; k < t.size(); ++k {
@@ -5031,7 +5004,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             }
 
             kq_link(&w, n, x)
-            kq_put_path(&w, &out, n)
+            put_path(&w, &out, n, b"")
             out.push(K_RENAMED, w.ws[wi].id, kq_type_of(cur[e].ty), a, b)
             return
         }
@@ -5060,7 +5033,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     // into `w.e.text`.
     priv fn kq_path_of(@inout w: Watcher, x: u32, name: [const u8;]) {
         var b = Batch()
-        kq_put_path(&w, &b, x)
+        put_path(&w, &b, x, b"")
         w.e.text.clear()
         const t = b.text_view(0)
         for var k: usize = 0; k < t.size(); ++k {
@@ -5124,7 +5097,15 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             ms = ((d - now + 999999) / 1000000) as i64
         }
 
-        kq_change(w.e.kq, KQ_TIMER, kq_event::EVFILT_TIMER, kq_event::EV_ADD | kq_event::EV_ONESHOT, 0, ms, 0)
+        // a one-shot timer of `ms` milliseconds, the unit all three default to
+        var k = poll::kev(KQ_TIMER, kq_event::EVFILT_TIMER, kq_event::EV_ADD | kq_event::EV_ONESHOT, 0, 0)
+        eval if defined!(__APPLE__) {
+            k.data = ms as isize
+        } else {
+            k.data = ms
+        }
+
+        poll::kq_call(w.e.kq, unsafe &k, 1, &null, 0, &null)
         w.e.timed = d
     }
 
@@ -5145,7 +5126,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             const fd = kq_open_at(w.e.nodes[kx(x)].fd, e.name, e.ty)
             if fd != -1 {
                 w.e.nodes[kx(n)].fd = fd
-                kq_change(w.e.kq, fd as usize, kq_event::EVFILT_VNODE, kq_event::EV_ADD | kq_event::EV_CLEAR, KQ_NOTES, 0, n as usize)
+                kq_change(w.e.kq, fd as usize, kq_event::EVFILT_VNODE, kq_event::EV_ADD | kq_event::EV_CLEAR, KQ_NOTES, n as usize)
             }
         }
 
@@ -5165,30 +5146,10 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
 
     // --- events ---
 
-    priv fn kq_put_path(@inout w: Watcher, @inout out: Batch, n: u32) {
-        const start = out.mark()
-        w.e.pathv.clear()
-        var x = n
-        while x != NONE && w.e.nodes[kx(x)].parent != NONE {
-            w.e.pathv.push(x)
-            x = w.e.nodes[kx(x)].parent
-        }
-
-        var k = w.e.pathv.size()
-        while k > 0 {
-            k -= 1
-            if out.mark() != start {
-                out.put_byte(0x2F)
-            }
-
-            out.put(w.e.nodes[kx(w.e.pathv[k])].name)
-        }
-    }
-
     priv fn kq_emit(@inout w: Watcher, @inout out: Batch, kind: u8, wi: usize, n: u32, ty: FileType?) {
         const a = out.mark()
         if w.ws[wi].scope != Scope::Entry {
-            kq_put_path(&w, &out, n)
+            put_path(&w, &out, n, b"")
         }
 
         out.push(kind, w.ws[wi].id, ty, a, a)
@@ -5200,25 +5161,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         const scope = w.ws[wi].scope
         var anchor = OsString()
         if scope == Scope::Entry {
-            var b = path.bytes()
-            var end = b.size()
-            while end > 1 && b[end - 1] == 0x2F {
-                end -= 1
-            }
-
-            b = b[0..end]
-            const i = split_last(b, 0x2F)
-            const name = b[i..b.size()]
-            if name.size() == 0 || same_bytes(name, b".") || same_bytes(name, b"..") {
-                panic IoError { kind: ErrorKind::InvalidInput, code: posix_errno::EINVAL }
-            }
-
-            for var k: usize = 0; k < name.size(); ++k {
-                w.ws[wi].name.push(name[k])
-            }
-
-            anchor = fs::canonicalize(if i == 0 => OsStr::of(".") else => (if i == 1 => OsStr::of("/") else => OsStr::from_bytes(b[0..(i - 1)])))
-        } else {
+            anchor = entry_anchor(&w, wi, path)        } else {
             anchor = fs::canonicalize(path)
         }
 
@@ -5265,7 +5208,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         w.e.nodes[kx(r)].dev = kq_dev(st)
         w.e.nodes[kx(r)].ino = st.st_ino
         w.ws[wi].root = r
-        const code = kq_change(w.e.kq, fd as usize, kq_event::EVFILT_VNODE, kq_event::EV_ADD | kq_event::EV_CLEAR, KQ_NOTES, 0, r as usize)
+        const code = kq_change(w.e.kq, fd as usize, kq_event::EVFILT_VNODE, kq_event::EV_ADD | kq_event::EV_CLEAR, KQ_NOTES, r as usize)
         if code != 0 {
             kq_drop(&w, r)
             w.ws[wi].root = NONE
@@ -5300,7 +5243,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         // what the add queued (a Rescan of a directory it could not read)
         // needs a take: the private kqueue's user event makes one
         if w.late.count() != 0 {
-            kq_change(w.e.kq, KQ_USER, kq_event::EVFILT_USER, 0, kq_event::NOTE_TRIGGER, 0, 0)
+            kq_change(w.e.kq, KQ_USER, kq_event::EVFILT_USER, 0, kq_event::NOTE_TRIGGER, 0)
         }
     }
 }
@@ -5402,7 +5345,7 @@ eval if defined!(__APPLE__) {
             const wake = was_empty && (f->ring.size() != 0 || f->anylost)
             fse_unlock(&*f)
             if wake {
-                kq_change(f->kq, KQ_USER, kq_event::EVFILT_USER, 0, kq_event::NOTE_TRIGGER, 0, 0)
+                kq_change(f->kq, KQ_USER, kq_event::EVFILT_USER, 0, kq_event::NOTE_TRIGGER, 0)
             }
         }
     }

@@ -2053,16 +2053,17 @@ eval if defined!(__linux__) {
 // --- macOS, FreeBSD, NetBSD: kqueue -----------------------------------------
 
 eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
-    // the types of a kevent record's filter and flags: NetBSD's are wider
+    // the types of a kevent record's filter and flags: NetBSD's are wider.
+    // prot, with kev, kq_call and kq_change: sys::watch drives a kqueue too
     eval if defined!(__NetBSD__) {
-        priv type KqFilter = u32
-        priv type KqFlags  = u32
+        prot type KqFilter = u32
+        prot type KqFlags  = u32
     } else {
-        priv type KqFilter = i16
-        priv type KqFlags  = u16
+        prot type KqFilter = i16
+        prot type KqFlags  = u16
     }
 
-    priv fn kev(ident: usize, filter: KqFilter, flags: KqFlags, fflags: u32, udata: usize) unsafe -> kq_libc::Kevent {
+    prot fn kev(ident: usize, filter: KqFilter, flags: KqFlags, fflags: u32, udata: usize) unsafe -> kq_libc::Kevent {
         var k: kq_libc::Kevent
         k.filter = filter
         k.flags  = flags
@@ -2077,7 +2078,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         return k
     }
 
-    priv fn kq_call(kq:       i32,
+    prot fn kq_call(kq:       i32,
                     changes:  unsafe *const kq_libc::Kevent,
                     nchanges: usize,
                     events:   unsafe *kq_libc::Kevent,
@@ -2092,7 +2093,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
 
     // Makes one change. Returns 0, or the errno. An interrupted call has
     // made its change already.
-    priv fn kq_change(kq: isize, ident: usize, filter: KqFilter, flags: KqFlags, fflags: u32, udata: usize) unsafe -> i32 {
+    prot fn kq_change(kq: isize, ident: usize, filter: KqFilter, flags: KqFlags, fflags: u32, udata: usize) unsafe -> i32 {
         const k = kev(ident, filter, flags, fflags, udata)
         if kq_call(kq as i32, unsafe &k, 1, &null, 0, &null) == 0 {
             return 0
