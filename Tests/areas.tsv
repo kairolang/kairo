@@ -2687,6 +2687,7 @@ os/exit_never_returns.k	os.raw	ffi.declarations
 os/ffi_alias_hidden.k	os.raw	resolve.visibility,ffi.declarations
 os/freebsd/aarch64.k	os.raw	cxx.macro-const,ffi.declarations
 os/freebsd/x86_64.k	os.raw	cxx.macro-const,ffi.declarations
+os/gen_oracle_verdicts.k	os.raw	cxx.macro-const
 os/gen_selftest.k	os.raw	-
 os/import_order.k	os.raw	ffi.declarations
 os/legacy/boot_sector.k	os.raw	link.elf,target.freestanding
@@ -5022,6 +5023,7 @@ sys/legacy_fs/type_check.k	sys.gen	os.raw
 sys/lib_args_run.k	sys.gen	os.raw
 sys/lib_env_run.k	sys.gen	os.raw
 sys/lib_env_set_run.k	sys.gen	os.raw
+sys/lib_exe_path_run.k	sys.gen	os.raw
 sys/lib_fs_copy_run.k	sys.gen	os.raw
 sys/lib_fs_nul_run.k	sys.gen	os.raw
 sys/lib_fs_times_locks_run.k	sys.gen	os.raw
@@ -5032,6 +5034,8 @@ sys/lib_poll_exit_fallback_run.k	sys.gen	os.raw
 sys/lib_poll_full_ring_run.k	sys.gen	os.raw
 sys/lib_poll_many_handles_run.k	sys.gen	os.raw
 sys/lib_poll_run.k	sys.gen	os.raw
+sys/lib_poll_sub_ms_run.k	sys.gen	os.raw
+sys/lib_poll_sub_ms_wine_run.k	sys.gen	os.raw
 sys/lib_poll_timeout_ns_run.k	sys.gen	os.raw
 sys/lib_poll_wine_run.k	sys.gen	os.raw
 sys/lib_process_run.k	sys.gen	os.raw
@@ -5047,6 +5051,14 @@ sys/lib_type_check_gaps.k	sys.gen	os.raw
 sys/lib_type_check_more.k	sys.gen	os.raw
 sys/lib_type_check_poll.k	sys.gen	os.raw
 sys/lib_type_check_proc.k	sys.gen	os.raw
+sys/lib_type_check_user.k	sys.gen	os.raw
+sys/lib_unavailable_noos.k	sys.gen	eval.if
+sys/lib_unavailable_uefi.k	sys.gen	eval.if
+sys/lib_unavailable_unix_abstract.k	sys.gen	eval.if
+sys/lib_user_lost.k	sys.gen	eval.if
+sys/lib_user_lost_uefi.k	sys.gen	eval.if
+sys/lib_user_run.k	sys.gen	os.raw
+sys/lib_user_windows_run.k	sys.gen	os.raw
 sys/net_addr_text_run.k	sys.gen	os.raw
 sys/net_lookup_run.k	sys.gen	os.raw
 sys/net_lost_tiers.k	sys.gen	eval.if

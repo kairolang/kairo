@@ -58,6 +58,7 @@
 #include <sys/un.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
+#include <grp.h>
 #include <pwd.h>
 #include <termios.h>
 #include <time.h>
@@ -116,6 +117,7 @@ using socklen_t_alias = ::socklen_t;
 using stack_t_alias = ::stack_t;
 using tcflag_t_alias = ::tcflag_t;
 using termios_s = struct ::termios;
+using group_s = struct ::group;
 using passwd_s = struct ::passwd;
 using timeval_s = struct ::timeval;
 using timespec_s = struct ::timespec;

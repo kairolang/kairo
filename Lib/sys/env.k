@@ -117,10 +117,7 @@ priv fn spin() -> u32 {
     }
 }
 
-eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(_WIN32) {
-    // TODO(@unavailable): set is missing on wasi, uefi, legacy and
-    // freestanding (TIERS says why) until the attribute exists.
-
+eval if backend!(linux, darwin, freebsd, netbsd, windows) {
     /// Sets environment variable `name` to `value`, or removes it when
     /// `value` is null. Unsafe: C code in the same process may hold a value
     /// it read from the environment without this module's lock, and setting
@@ -172,6 +169,12 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
                 cold::spawn_errno()
             }
         }
+    }
+} else {
+    /// Not on WASI, whose environment is the host's copy, nor with no OS.
+    @unavailable("WASI's environment is the host's copy, and a target with no OS has none")
+    pub fn set(name: OsStr, value: OsStr?) unsafe panic(SpawnError!) {
+        crash!("sys::env: set on a target that has no such function")
     }
 }
 

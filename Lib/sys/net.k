@@ -475,7 +475,13 @@ extend OsAddr {
         return o
     }
 
-    eval if defined!(__linux__) {
+    eval if !backend!(linux) {
+        /// Abstract Unix names are Linux's.
+        @unavailable("abstract Unix names are Linux's")
+        pub static fn unix_abstract(name: [const u8;]) panic(NetError!) -> OsAddr {
+            crash!("sys::net: unix_abstract off Linux")
+        }
+    } else {
         /// The Linux abstract Unix socket `name`: a name in no file system,
         /// gone when the last socket bound to it closes. Up to 107 bytes,
         /// any of them zero.

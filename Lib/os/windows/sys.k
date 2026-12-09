@@ -958,6 +958,168 @@ eval if defined!(_WIN32) {
         return c::os::get_user_profile_directory(fn_ptr, token, buffer, size)
     }
 
+    /// The SID, the domain and the kind of the account `name` names (a bare
+    /// name or DOMAIN\name); `server` null is this machine. Each size is
+    /// in and out: bytes for the SID, characters with the terminator for
+    /// the domain. ERROR_INSUFFICIENT_BUFFER gives the sizes needed.
+    pub inline fn LookupAccountNameW(server:      unsafe *const c_wchar,
+                                     name:        unsafe *const c_wchar,
+                                     sid:         unsafe *void,
+                                     sid_size:    unsafe *DWORD,
+                                     domain:      unsafe *c_wchar,
+                                     domain_size: unsafe *DWORD,
+                                     kind:        unsafe *SID_NAME_USE) unsafe -> BOOL {
+        return c::LookupAccountNameW(
+            server,
+            name,
+            sid,
+            sid_size,
+            domain,
+            domain_size,
+            kind,
+        )
+    }
+
+    /// The name, the domain and the kind of the account `sid` names, as
+    /// LookupAccountNameW's sizes.
+    pub inline fn LookupAccountSidW(server:      unsafe *const c_wchar,
+                                    sid:         unsafe *void,
+                                    name:        unsafe *c_wchar,
+                                    name_size:   unsafe *DWORD,
+                                    domain:      unsafe *c_wchar,
+                                    domain_size: unsafe *DWORD,
+                                    kind:        unsafe *SID_NAME_USE) unsafe -> BOOL {
+        return c::LookupAccountSidW(
+            server,
+            sid,
+            name,
+            name_size,
+            domain,
+            domain_size,
+            kind,
+        )
+    }
+
+    pub inline fn GetTokenInformation(token:      HANDLE,
+                                      info_class: TOKEN_INFORMATION_CLASS,
+                                      info:       unsafe *void,
+                                      info_size:  DWORD,
+                                      needed:     unsafe *DWORD) unsafe -> BOOL {
+        return c::GetTokenInformation(
+            token,
+            info_class,
+            info,
+            info_size,
+            needed,
+        )
+    }
+
+    /// netapi32's NetUserGetInfo, called through `fn_ptr` from
+    /// GetProcAddress, so a program is not linked to netapi32. `buffer`
+    /// gets a block NetApiBufferFree frees; 0 is success.
+    pub inline fn NetUserGetInfo(fn_ptr: unsafe *void,
+                                 server: unsafe *const c_wchar,
+                                 name:   unsafe *const c_wchar,
+                                 level:  DWORD,
+                                 buffer: unsafe *unsafe *u8) unsafe -> DWORD {
+        return c::os::net_user_get_info(fn_ptr, server, name, level, buffer)
+    }
+
+    /// netapi32's NetLocalGroupGetMembers, through `fn_ptr` as
+    /// NetUserGetInfo; `resume` is the continuation handle, 0 at the start.
+    pub inline fn NetLocalGroupGetMembers(fn_ptr:     unsafe *void,
+                                          server:     unsafe *const c_wchar,
+                                          group:      unsafe *const c_wchar,
+                                          level:      DWORD,
+                                          buffer:     unsafe *unsafe *u8,
+                                          max_length: DWORD,
+                                          entries:    unsafe *DWORD,
+                                          total:      unsafe *DWORD,
+                                          resume:     unsafe *DWORD_PTR) unsafe -> DWORD {
+        return c::os::net_local_group_get_members(
+            fn_ptr,
+            server,
+            group,
+            level,
+            buffer,
+            max_length,
+            entries,
+            total,
+            resume,
+        )
+    }
+
+    /// netapi32's NetApiBufferFree, through `fn_ptr`.
+    pub inline fn NetApiBufferFree(fn_ptr: unsafe *void, buffer: unsafe *void) unsafe -> DWORD {
+        return c::os::net_api_buffer_free(fn_ptr, buffer)
+    }
+
+    /// A string value of HKEY_LOCAL_MACHINE, REG_EXPAND_SZ expanded. `size`
+    /// is in and out, in bytes with the terminator. 0 is success.
+    pub inline fn RegGetValueLocalMachineW(subkey: unsafe *const c_wchar,
+                                           value:  unsafe *const c_wchar,
+                                           data:   unsafe *void,
+                                           size:   unsafe *DWORD) unsafe -> i32 {
+        return c::os::reg_get_machine_string(subkey, value, data, size)
+    }
+
+    // ntdll's wait completion packets (Windows 8), each called through
+    // `fn_ptr` from GetProcAddress on ntdll: no import library declares
+    // them, and Wine lacks them.
+
+    /// A packet that posts to a completion port when the object it is
+    /// associated with is signaled.
+    pub inline fn NtCreateWaitCompletionPacket(fn_ptr:            unsafe *void,
+                                               packet:            unsafe *HANDLE,
+                                               desired_access:    ACCESS_MASK,
+                                               object_attributes: unsafe *OBJECT_ATTRIBUTES) unsafe -> NTSTATUS {
+        return c::os::nt_create_wait_completion_packet(
+            fn_ptr,
+            packet,
+            desired_access,
+            object_attributes,
+        )
+    }
+
+    /// Posts `packet` to `port` once, when `target` is signaled, as the
+    /// entry (`key`, `apc_context` as its OVERLAPPED, `information` as its
+    /// byte count). `already_signaled` is set when `target` was signaled at
+    /// the call.
+    pub inline fn NtAssociateWaitCompletionPacket(fn_ptr:           unsafe *void,
+                                                  packet:           HANDLE,
+                                                  port:             HANDLE,
+                                                  target:           HANDLE,
+                                                  key:              unsafe *void,
+                                                  apc_context:      unsafe *void,
+                                                  status:           NTSTATUS,
+                                                  information:      ULONG_PTR,
+                                                  already_signaled: unsafe *BOOLEAN) unsafe -> NTSTATUS {
+        return c::os::nt_associate_wait_completion_packet(
+            fn_ptr,
+            packet,
+            port,
+            target,
+            key,
+            apc_context,
+            status,
+            information,
+            already_signaled,
+        )
+    }
+
+    /// Takes back the association of `packet`. With `remove_signaled_packet`
+    /// a packet already posted and not yet dequeued is removed too.
+    /// STATUS_PENDING: the packet is being posted and still comes.
+    pub inline fn NtCancelWaitCompletionPacket(fn_ptr:                 unsafe *void,
+                                               packet:                 HANDLE,
+                                               remove_signaled_packet: BOOLEAN) unsafe -> NTSTATUS {
+        return c::os::nt_cancel_wait_completion_packet(
+            fn_ptr,
+            packet,
+            remove_signaled_packet,
+        )
+    }
+
     pub inline fn GetCurrentProcess() -> HANDLE {
         return c::GetCurrentProcess()
     }

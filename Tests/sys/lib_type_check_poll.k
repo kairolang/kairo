@@ -29,4 +29,4 @@ fn main() -> i32 {
 // MATRIX: poll::write_nonblocking
 // CLEAN-NOT: error
 // CLEAN-NOT: warning
-// NOWATCH: error [R025E]: no member named 'watch_exit' in 'Poller'
+// NOWATCH: error [SC396E]: 'watch_exit' is unavailable: the tier runs one program and cannot start another, so there is no child to watch

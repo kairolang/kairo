@@ -14,6 +14,7 @@ backend freestanding  freestanding  else
 lost dl wasi, uefi, legacy, freestanding: a shared library needs a loader and a file system to load from
 lost process wasi, uefi, legacy, freestanding: the tier runs one program and cannot start another
 lost osthread wasi: WASI without wasi-threads runs one thread
+lost user uefi, legacy, freestanding: the tier has no user database, since it runs one program for no one in particular
 lost signal wasi: WASI delivers no signals
 lost fs freestanding: a bare machine has no file system
 lost tty freestanding: a bare machine has no console; handle's target hook is its only output
@@ -27,10 +28,3 @@ lost pipe wasi: its stand-in (a ring buffer between two handles) is not written 
 lost signal uefi, legacy, freestanding: its stand-in (the crash-handler hook) is not written yet
 lost osthread uefi: its backend (a core per thread through the MP services protocol) is not written yet
 lost osthread legacy, freestanding: its backend (a core per thread, started by INIT-SIPI on its own stack) is not written yet
-
-# A function a tier cannot have at all. Each waits for @unavailable("reason"), which makes a
-# call a compile error with the reason; until then the function is left out there.
-# TODO(@unavailable) env::set wasi, uefi, legacy, freestanding: the environment is the host's copy (WASI) or there is none
-# TODO(@unavailable) poll::Poller::watch_exit wasi, uefi, legacy, freestanding: the tier runs one program and cannot start another
-# TODO(@unavailable) poll::Poller::submit_accept, submit_connect, submit_recv, submit_send wasi, uefi, legacy, freestanding: the tier has no sockets
-# TODO(@unavailable) net::OsAddr::unix_abstract darwin, freebsd, netbsd, windows: abstract Unix names are Linux's

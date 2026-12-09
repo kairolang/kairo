@@ -38,6 +38,7 @@
 #include <windows.h>
 #include <winternl.h>
 #include <bcrypt.h>
+#include <lm.h>
 #include <synchapi.h>
 // clang-format on
 
@@ -58,6 +59,7 @@
 #if defined(_MSC_VER)
 #pragma comment(lib, "ws2_32")
 #pragma comment(lib, "synchronization")
+#pragma comment(lib, "advapi32")
 #pragma comment(lib, "bcrypt")
 #pragma comment(lib, "ntdll")
 #endif
@@ -293,6 +295,50 @@ inline DWORD get_temp_path2(void *fn, DWORD length, LPWSTR buffer) {
 
 inline BOOL get_user_profile_directory(void *fn, HANDLE token, LPWSTR buffer, LPDWORD size) {
     return reinterpret_cast<BOOL(WINAPI *)(HANDLE, LPWSTR, LPDWORD)>(fn)(token, buffer, size);
+}
+
+/* netapi32's account functions, called through the pointer GetProcAddress
+ * gave, so a program is not linked to netapi32. */
+inline DWORD net_user_get_info(void *fn, LPCWSTR server, LPCWSTR name, DWORD level, LPBYTE *buffer) {
+    return reinterpret_cast<NET_API_STATUS(NET_API_FUNCTION *)(LPCWSTR, LPCWSTR, DWORD, LPBYTE *)>(fn)(
+        server, name, level, buffer);
+}
+
+inline DWORD net_local_group_get_members(void *fn, LPCWSTR server, LPCWSTR group, DWORD level, LPBYTE *buffer,
+                                         DWORD max_length, LPDWORD entries, LPDWORD total, PDWORD_PTR resume) {
+    return reinterpret_cast<NET_API_STATUS(NET_API_FUNCTION *)(LPCWSTR, LPCWSTR, DWORD, LPBYTE *, DWORD, LPDWORD,
+                                                             LPDWORD, PDWORD_PTR)>(fn)(
+        server, group, level, buffer, max_length, entries, total, resume);
+}
+
+inline DWORD net_api_buffer_free(void *fn, void *buffer) {
+    return reinterpret_cast<NET_API_STATUS(NET_API_FUNCTION *)(LPVOID)>(fn)(buffer);
+}
+
+/* A string value under HKEY_LOCAL_MACHINE, a REG_EXPAND_SZ one expanded.
+ * The hive is a macro of a pointer cast, which no value of the binding can
+ * be. */
+inline LONG reg_get_machine_string(LPCWSTR subkey, LPCWSTR value, void *data, LPDWORD size) {
+    return RegGetValueW(HKEY_LOCAL_MACHINE, subkey, value, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, data, size);
+}
+
+/* ntdll's wait completion packets (Windows 8). No import library a
+ * windows-gnu link has declares them, and Wine lacks them. */
+inline NTSTATUS nt_create_wait_completion_packet(void *fn, PHANDLE packet, ACCESS_MASK access,
+                                                 POBJECT_ATTRIBUTES attributes) {
+    return reinterpret_cast<NTSTATUS(NTAPI *)(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES)>(fn)(packet, access,
+                                                                                             attributes);
+}
+
+inline NTSTATUS nt_associate_wait_completion_packet(void *fn, HANDLE packet, HANDLE port, HANDLE target, PVOID key,
+                                                    PVOID apc_context, NTSTATUS status, ULONG_PTR information,
+                                                    PBOOLEAN already_signaled) {
+    return reinterpret_cast<NTSTATUS(NTAPI *)(HANDLE, HANDLE, HANDLE, PVOID, PVOID, NTSTATUS, ULONG_PTR, PBOOLEAN)>(
+        fn)(packet, port, target, key, apc_context, status, information, already_signaled);
+}
+
+inline NTSTATUS nt_cancel_wait_completion_packet(void *fn, HANDLE packet, BOOLEAN remove_signaled_packet) {
+    return reinterpret_cast<NTSTATUS(NTAPI *)(HANDLE, BOOLEAN)>(fn)(packet, remove_signaled_packet);
 }
 
 inline BOOL connect_ex(void *fn, SOCKET s, const sockaddr *name, int name_length, PVOID send_buffer,

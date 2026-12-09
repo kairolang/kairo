@@ -1009,53 +1009,79 @@ def oracle_cpp(fam: str, stem: str, rows: list) -> str:
     return "\n".join(out) + "\n"
 
 
+def oracle_prepare(fam: str, f: Path, rows: list, hdr: Path):
+    """The rows of one constants file the emitted header at `hdr` carries a value for, and how many were left out.
+    A constant the header only declares (`extern T const NAME;`: a negative bound such as INT_MIN is not folded to
+    a literal) has no value for the C++ side to compare. None when the file folds to no header at all."""
+    if not hdr.is_file():                  # nothing in the file folds to a literal
+        return None
+    text = hdr.read_text()
+    declared = set(re.findall(r"extern [\w ]+ const (\w+);", text))
+    defined = set(re.findall(r"inline constexpr [\w ]+ const (\w+) ?=", text))
+    # a negative bound written as -(cast of its magnitude) overflows in C++: left out of the header too
+    badneg = set(re.findall(r"constexpr [\w ]+ const (\w+) ?=\(\(-\(static_cast<[^>]+>\(\d+\)\)\)\);", text))
+    if badneg:
+        hdr.write_text("".join(l for l in text.splitlines(keepends=True) if not any(f" {b} =" in l for b in badneg)))
+    opaque = (declared - defined) | badneg
+    emitted = set(re.findall(r"const (\w+)\s*(?:=|;)", text))
+    opaque |= {r[0] for r in rows if r[0] not in emitted}      # the header does not carry the name
+    return [r for r in rows if r[0] not in opaque], len([r for r in rows if r[0] in opaque])
+
+
 def oracle_cmd(a):
     """Every constants file of a family against clang on one target: emit the file's header with kairo and
-    static_assert each constant against the macro it reads, converted to the constant's C type."""
+    static_assert each constant against the macro it reads, converted to the constant's C type.
+
+    One kairo compile emits the headers of every file (an entry that imports them all: the C headers are parsed
+    once, not once per file), and the C++ sides are checked in parallel. A failed combined compile is redone one
+    file at a time, so the diagnostic names the file."""
     libos = (a.libos or ROOT / "Lib/os").resolve()
     fam = a.family
     tgt = a.target
-    tmp = Path(a.tmp)
     kcc = a.kcc or Env.bin("kcc")
+    work = [(f, rows) for f in sorted((libos / fam).glob("*.k")) if (rows := oracle_rows(f))]
     n_rows = bad = skipped = 0
-    for f in sorted((libos / fam).glob("*.k")):
-        rows = oracle_rows(f)
-        if not rows:
-            continue
-        d = tmp / tgt / f.stem
+    hd = Path(a.tmp) / tgt / fam                     # per --tmp, so concurrent lit tests never share a file
+    hd.mkdir(parents=True, exist_ok=True)
+
+    def emit(entry, d):
         d.mkdir(parents=True, exist_ok=True)
-        r = sh([Env.kairo, f, "--type-check-only", f"--target={tgt}", "--emit-headers", d])
-        if r.returncode != 0:
-            print(f"{f}: kairo failed on {tgt}: {(r.stdout + r.stderr)[-600:]}")
-            bad += 1
-            continue
-        # a constant the emitted header only declares (`extern T const NAME;`: a negative bound such as INT_MIN is not
-        # folded to a literal) has no value for the C++ side to compare
-        hdr = d / "kairo/os" / fam / f"{f.stem}.hh"
-        opaque = set()
-        if hdr.is_file():
-            text = hdr.read_text()
-            declared = set(re.findall(r"extern [\w ]+ const (\w+);", text))
-            defined = set(re.findall(r"inline constexpr [\w ]+ const (\w+) ?=", text))
-            # a negative bound written as -(cast of its magnitude) overflows in C++: left out of the header too
-            badneg = set(re.findall(r"constexpr [\w ]+ const (\w+) ?=\(\(-\(static_cast<[^>]+>\(\d+\)\)\)\);", text))
-            if badneg:
-                hdr.write_text("".join(l for l in text.splitlines(keepends=True) if not any(f" {b} =" in l for b in badneg)))
-            opaque = (declared - defined) | badneg
-            emitted = set(re.findall(r"const (\w+)\s*(?:=|;)", text))
-            opaque |= {r[0] for r in rows if r[0] not in emitted}      # the header does not carry the name
-        if not hdr.is_file():                  # nothing in the file folds to a literal
+        return sh([Env.kairo, entry, "--type-check-only", f"--target={tgt}", "--os-dir", libos, "--emit-headers", d])
+
+    entry = hd / "all.k"
+    entry.write_text("".join(f"import os::{fam}::{f.stem} as m{i}\n" for i, (f, _) in enumerate(work)) + "fn main() {}\n")
+    combined = emit(entry, hd).returncode == 0
+    prepared = []
+    for f, rows in work:
+        if combined:
+            d = hd
+        else:
+            d = hd / f.stem
+            r = emit(f, d)
+            if r.returncode != 0:
+                print(f"{f}: kairo failed on {tgt}: {(r.stdout + r.stderr)[-600:]}")
+                bad += 1
+                continue
+        p = oracle_prepare(fam, f, rows, d / "kairo/os" / fam / f"{f.stem}.hh")
+        if p is None:
             skipped += len(rows)
             continue
-        skipped += len([r for r in rows if r[0] in opaque])
-        rows = [r for r in rows if r[0] not in opaque]
-        cpp = d / "oracle.cpp"
+        rows, n_opaque = p
+        skipped += n_opaque
+        cpp = d / f"{f.stem}.oracle.cpp"
         cpp.write_text(oracle_cpp(fam, f.stem, rows))
-        r = sh([kcc, f"--target={tgt}", "-std=c++20", "-fsyntax-only", "-I", d, "-I", libos / "include", cpp])
-        if r.returncode != 0:
-            print(f"{f}: oracle failed on {tgt}: {(r.stdout + r.stderr)[-800:]}")
-            bad += 1
-        n_rows += len(rows)
+        prepared.append((f, d, cpp, len(rows)))
+
+    def syntax(job):
+        f, d, cpp, n = job
+        return job, sh([kcc, f"--target={tgt}", "-std=c++20", "-fsyntax-only", "-I", d, "-I", libos / "include", cpp])
+
+    with cf.ThreadPoolExecutor(max_workers=max(1, a.j)) as ex:
+        for (f, d, cpp, n), r in ex.map(syntax, prepared):
+            if r.returncode != 0:
+                print(f"{f}: oracle failed on {tgt}: {(r.stdout + r.stderr)[-800:]}")
+                bad += 1
+            n_rows += n
     print(f"oracle {fam} {tgt}: {n_rows} constants checked, {skipped} left out (declared, not folded), {bad} files failed")
     return 1 if bad else 0
 

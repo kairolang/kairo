@@ -416,6 +416,36 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         return c::geteuid()
     }
 
+    /// The user database's entry for the user `name`, its strings in `buf`.
+    /// As `getpwuid_r`.
+    pub inline fn getpwnam_r(name:   unsafe *const c_char,
+                             pwd:    unsafe *Passwd,
+                             buf:    unsafe *c_char,
+                             len:    usize,
+                             result: unsafe *unsafe *Passwd) unsafe -> i32 {
+        return c::getpwnam_r(name, pwd, buf, len, result)
+    }
+
+    /// The group database's entry for `gid`, its strings and member list
+    /// in `buf`. 0 with `*result` null: no such group; ERANGE: `buf` is too
+    /// small.
+    pub inline fn getgrgid_r(gid:    GidT,
+                             grp:    unsafe *Group,
+                             buf:    unsafe *c_char,
+                             len:    usize,
+                             result: unsafe *unsafe *Group) unsafe -> i32 {
+        return c::getgrgid_r(gid, grp, buf, len, result)
+    }
+
+    /// The group database's entry for the group `name`. As `getgrgid_r`.
+    pub inline fn getgrnam_r(name:   unsafe *const c_char,
+                             grp:    unsafe *Group,
+                             buf:    unsafe *c_char,
+                             len:    usize,
+                             result: unsafe *unsafe *Group) unsafe -> i32 {
+        return c::getgrnam_r(name, grp, buf, len, result)
+    }
+
     /// The user database's entry for `uid`, its strings in `buf`. 0 with
     /// `*result` null: no such user; ERANGE: `buf` is too small.
     pub inline fn getpwuid_r(uid:    UidT,

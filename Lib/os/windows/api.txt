@@ -25084,14 +25084,23 @@ fn GetSystemInfo(unsafe *SYSTEM_INFO) -> void
 fn GetSystemTimePreciseAsFileTime(unsafe *FILETIME) -> void
 fn GetTempPath2W(unsafe *void, DWORD, unsafe *c_wchar) -> DWORD
 fn GetTempPathW(DWORD, unsafe *c_wchar) -> DWORD
+fn GetTokenInformation(HANDLE, TOKEN_INFORMATION_CLASS, unsafe *void, DWORD, unsafe *DWORD) -> BOOL
 fn GetUserNameW(unsafe *c_wchar, unsafe *DWORD) -> BOOL
 fn GetUserProfileDirectoryW(unsafe *void, HANDLE, unsafe *c_wchar, unsafe *DWORD) -> BOOL
 fn InitializeProcThreadAttributeList(unsafe *PROC_THREAD_ATTRIBUTE_LIST, DWORD, DWORD, unsafe *SIZE_T) -> BOOL
 fn IsProcessorFeaturePresent(DWORD) -> BOOL
 fn LoadLibraryExW(unsafe *const c_wchar, HANDLE, DWORD) -> HMODULE
 fn LockFileEx(HANDLE, DWORD, DWORD, DWORD, DWORD, unsafe *OVERLAPPED) -> BOOL
+fn LookupAccountNameW(unsafe *const c_wchar, unsafe *const c_wchar, unsafe *void, unsafe *DWORD, unsafe *c_wchar, unsafe *DWORD, unsafe *SID_NAME_USE) -> BOOL
+fn LookupAccountSidW(unsafe *const c_wchar, unsafe *void, unsafe *c_wchar, unsafe *DWORD, unsafe *c_wchar, unsafe *DWORD, unsafe *SID_NAME_USE) -> BOOL
 fn MoveFileExW(unsafe *const c_wchar, unsafe *const c_wchar, DWORD) -> BOOL
+fn NetApiBufferFree(unsafe *void, unsafe *void) -> DWORD
+fn NetLocalGroupGetMembers(unsafe *void, unsafe *const c_wchar, unsafe *const c_wchar, DWORD, unsafe *unsafe *u8, DWORD, unsafe *DWORD, unsafe *DWORD, unsafe *DWORD_PTR) -> DWORD
+fn NetUserGetInfo(unsafe *void, unsafe *const c_wchar, unsafe *const c_wchar, DWORD, unsafe *unsafe *u8) -> DWORD
+fn NtAssociateWaitCompletionPacket(unsafe *void, HANDLE, HANDLE, HANDLE, unsafe *void, unsafe *void, NTSTATUS, ULONG_PTR, unsafe *BOOLEAN) -> NTSTATUS
+fn NtCancelWaitCompletionPacket(unsafe *void, HANDLE, BOOLEAN) -> NTSTATUS
 fn NtCreateFile(unsafe *HANDLE, ACCESS_MASK, unsafe *OBJECT_ATTRIBUTES, unsafe *IO_STATUS_BLOCK, unsafe *LARGE_INTEGER, ULONG, ULONG, ULONG, ULONG, unsafe *void, ULONG) -> NTSTATUS
+fn NtCreateWaitCompletionPacket(unsafe *void, unsafe *HANDLE, ACCESS_MASK, unsafe *OBJECT_ATTRIBUTES) -> NTSTATUS
 fn OpenProcessToken(HANDLE, DWORD, unsafe *HANDLE) -> BOOL
 fn PostQueuedCompletionStatus(HANDLE, DWORD, ULONG_PTR, unsafe *OVERLAPPED) -> BOOL
 fn QueryPerformanceCounter(unsafe *LARGE_INTEGER) -> BOOL
@@ -25099,6 +25108,7 @@ fn QueryPerformanceFrequency(unsafe *LARGE_INTEGER) -> BOOL
 fn RaiseException(DWORD, DWORD, DWORD, unsafe *const ULONG_PTR) -> void
 fn ReadConsoleW(HANDLE, unsafe *void, DWORD, unsafe *DWORD, unsafe *CONSOLE_READCONSOLE_CONTROL) -> BOOL
 fn ReadFile(HANDLE, unsafe *void, DWORD, unsafe *DWORD, unsafe *OVERLAPPED) -> BOOL
+fn RegGetValueLocalMachineW(unsafe *const c_wchar, unsafe *const c_wchar, unsafe *void, unsafe *DWORD) -> i32
 fn RegisterWaitForSingleObject(unsafe *HANDLE, HANDLE, unsafe *WAIT_POST) -> BOOL
 fn RemoveDirectoryW(unsafe *const c_wchar) -> BOOL
 fn RemoveVectoredExceptionHandler(unsafe *void) -> ULONG
@@ -25207,6 +25217,7 @@ type PROC_THREAD_ATTRIBUTE_LIST
 type PVECTORED_EXCEPTION_HANDLER
 type RTL_OSVERSIONINFOW
 type SECURITY_ATTRIBUTES
+type SID_NAME_USE
 type SIZE_T
 type SOCKADDR
 type SOCKADDR_IN
@@ -25217,11 +25228,15 @@ type STARTUPINFOEXW
 type STARTUPINFOW
 type SYSTEM_INFO
 type THREAD_START
+type TOKEN_INFORMATION_CLASS
+type TOKEN_PRIMARY_GROUP
+type TOKEN_USER
 type UCHAR
 type UINT
 type ULONG
 type ULONG_PTR
 type UNICODE_STRING
+type USER_INFO_4
 type WAIT_POST
 type WIN32_FIND_DATAW
 type WORD
@@ -27468,7 +27483,7 @@ type WSAPROTOCOL_INFOW
  fn GetTimeZoneInformation DWORD (LPTIME_ZONE_INFORMATION)
  fn GetTimeZoneInformationForYear BOOL (USHORT, PDYNAMIC_TIME_ZONE_INFORMATION, LPTIME_ZONE_INFORMATION) | WINBOOL (USHORT, PDYNAMIC_TIME_ZONE_INFORMATION, LPTIME_ZONE_INFORMATION)
  fn GetTitleBarInfo BOOL (HWND, PTITLEBARINFO)
- fn GetTokenInformation BOOL (HANDLE, TOKEN_INFORMATION_CLASS, LPVOID, DWORD, PDWORD)
++fn GetTokenInformation BOOL (HANDLE, TOKEN_INFORMATION_CLASS, LPVOID, DWORD, PDWORD)
  fn GetTopWindow HWND (HWND)
  fn GetTouchInputInfo BOOL (HTOUCHINPUT, UINT, PTOUCHINPUT, int)
  fn GetUILanguageInfo BOOL (DWORD, PCZZWSTR, PZZWSTR, PDWORD, PDWORD)
@@ -28423,11 +28438,11 @@ type WSAPROTOCOL_INFOW
  fn LookupAccountNameA BOOL (LPCSTR, LPCSTR, PSID, LPDWORD, LPSTR, LPDWORD, PSID_NAME_USE)
  fn LookupAccountNameLocalA BOOL (LPCSTR, PSID, LPDWORD, LPSTR, LPDWORD, PSID_NAME_USE)
  fn LookupAccountNameLocalW BOOL (LPCWSTR, PSID, LPDWORD, LPWSTR, LPDWORD, PSID_NAME_USE)
- fn LookupAccountNameW BOOL (LPCWSTR, LPCWSTR, PSID, LPDWORD, LPWSTR, LPDWORD, PSID_NAME_USE)
++fn LookupAccountNameW BOOL (LPCWSTR, LPCWSTR, PSID, LPDWORD, LPWSTR, LPDWORD, PSID_NAME_USE)
  fn LookupAccountSidA BOOL (LPCSTR, PSID, LPSTR, LPDWORD, LPSTR, LPDWORD, PSID_NAME_USE)
  fn LookupAccountSidLocalA BOOL (PSID, LPSTR, LPDWORD, LPSTR, LPDWORD, PSID_NAME_USE)
  fn LookupAccountSidLocalW BOOL (PSID, LPWSTR, LPDWORD, LPWSTR, LPDWORD, PSID_NAME_USE)
- fn LookupAccountSidW BOOL (LPCWSTR, PSID, LPWSTR, LPDWORD, LPWSTR, LPDWORD, PSID_NAME_USE)
++fn LookupAccountSidW BOOL (LPCWSTR, PSID, LPWSTR, LPDWORD, LPWSTR, LPDWORD, PSID_NAME_USE)
  fn LookupIconIdFromDirectory int (PBYTE, BOOL)
  fn LookupIconIdFromDirectoryEx int (PBYTE, BOOL, int, int, UINT)
  fn LookupPrivilegeDisplayNameA BOOL (LPCSTR, LPCSTR, LPSTR, LPDWORD, LPDWORD)

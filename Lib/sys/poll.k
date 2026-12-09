@@ -78,6 +78,7 @@ eval if defined!(__linux__) {
     import os::netbsd::socket as kq_socket
 } else if defined!(_WIN32) && !defined!(__UEFI__) {
     import builtin::ctypes::c_char
+    import builtin::ctypes::c_wchar
     import os::windows::misc as win_misc
     import os::windows::mswsock as win_mswsock
     import os::windows::shim as win_shim
@@ -86,6 +87,7 @@ eval if defined!(__linux__) {
     import os::windows::winbase as winbase
     import os::windows::winerror_error as winerror
     import os::windows::winerror_misc as winerror_misc
+    import os::windows::winnt_misc as winnt
     import os::windows::winsock2 as winsock
 } else if defined!(__wasi__) {
     import os::wasi::api as wasi
@@ -269,7 +271,9 @@ pub class Source {
 prot struct Core {
     pub var raw:       isize          = -1    // the ring, the epoll set, the kqueue or the port
     pub var wake:      isize          = -1    // Linux: the eventfd `wake` writes
-    pub var timer:     isize          = -1    // Linux epoll before 5.11: the timerfd that ends a wait between two milliseconds
+    pub var timer:     isize          = -1    // Linux epoll before 5.11: the timerfd that ends a wait between two milliseconds; Windows: the waitable timer that does
+    pub var packet:    isize          = -1    // Windows: the wait completion packet that posts `timer` to the port
+    pub var tstate:    u8             = 0     // Windows: whether `packet` is associated (TIMER_ARMED) or still comes from a past wait (TIMER_STALE)
     pub var done_head: unsafe *Op     = &null // finished Ops `wait` has not reported yet
     pub var done_tail: unsafe *Op     = &null
     pub var exits:     unsafe *Source = &null // ended children `wait` had no room for, through `next`
@@ -300,10 +304,12 @@ pub class Poller {
     pub fn Poller(self, other: Self) {
         const raw   = other._c.raw
         const wake  = other._c.wake
-        const timer = other._c.timer
-        other._c.raw   = -1
-        other._c.wake  = -1
-        other._c.timer = -1
+        const timer  = other._c.timer
+        const packet = other._c.packet
+        other._c.raw    = -1
+        other._c.wake   = -1
+        other._c.timer  = -1
+        other._c.packet = -1
         eval if defined!(__linux__) {
             const on   = other._c.ring.on
             const chld = other._c.chld
@@ -316,9 +322,10 @@ pub class Poller {
             self._c = other._c
         }
 
-        self._c.raw   = raw
-        self._c.wake  = wake
-        self._c.timer = timer
+        self._c.raw    = raw
+        self._c.wake   = wake
+        self._c.timer  = timer
+        self._c.packet = packet
     }
 
     pub fn op finally(self) {
@@ -356,7 +363,7 @@ pub class Poller {
         }
     }
 
-    eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || (defined!(_WIN32) && !defined!(__UEFI__)) {
+    eval if backend!(linux, darwin, freebsd, netbsd, windows) {
         /// Reports one `ChildExited` with `key` when `child` ends. `child`
         /// is what the OS watches a process by, which
         /// `process::Child::exit_watch` gives: its pidfd on Linux, its
@@ -380,6 +387,12 @@ pub class Poller {
                 s->kind = DETACHED
                 panic e
             }
+        }
+    } else {
+        /// Not where the tier runs one program and cannot start another.
+        @unavailable("the tier runs one program and cannot start another, so there is no child to watch")
+        pub fn watch_exit(self, @inout src: Source, child: RawHandle, key: usize) unsafe panic(SpawnError!) {
+            crash!("sys::poll: watch_exit on a tier that starts no program")
         }
     }
 
@@ -428,7 +441,7 @@ pub class Poller {
         os_submit(&self._c, o)
     }
 
-    eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || (defined!(_WIN32) && !defined!(__UEFI__)) {
+    eval if backend!(linux, darwin, freebsd, netbsd, windows) {
         /// Starts accepting one connection on the listening socket of `src`.
         /// `peer` gets the peer's address in the OS's form
         /// (`sys::net::OsAddr::space()`), and the `Finished` completion's
@@ -473,6 +486,26 @@ pub class Poller {
             o->how  = SOCK
             o->wbuf = bytes
             os_submit(&self._c, o)
+        }
+    } else {
+        @unavailable("the tier has no sockets")
+        pub fn submit_accept(self, @inout src: Source, @inout rec: Op, @inout peer: [u8;]) unsafe panic(NetError!) {
+            crash!("sys::poll: submit_accept on a tier with no sockets")
+        }
+
+        @unavailable("the tier has no sockets")
+        pub fn submit_connect(self, @inout src: Source, @inout rec: Op, addr: [const u8;]) unsafe panic(NetError!) {
+            crash!("sys::poll: submit_connect on a tier with no sockets")
+        }
+
+        @unavailable("the tier has no sockets")
+        pub fn submit_recv(self, @inout src: Source, @inout rec: Op, @inout buf: [u8;]) unsafe panic(NetError!) {
+            crash!("sys::poll: submit_recv on a tier with no sockets")
+        }
+
+        @unavailable("the tier has no sockets")
+        pub fn submit_send(self, @inout src: Source, @inout rec: Op, bytes: [const u8;]) unsafe panic(NetError!) {
+            crash!("sys::poll: submit_send on a tier with no sockets")
         }
     }
 
@@ -2311,6 +2344,123 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         return false
     }
 
+    // --- a timeout between two milliseconds ---
+    //
+    // GetQueuedCompletionStatusEx takes whole milliseconds. A wait whose limit
+    // is no whole number of them arms the poller's waitable timer (high
+    // resolution from Windows 10 1803) to the limit, in 100 ns steps rounded
+    // up, and associates it with the poller's wait completion packet, which
+    // posts a TIMER_MARK packet to the port when the timer fires. The rounded
+    // up milliseconds stay as the wait's own limit behind it. A wait that ends
+    // first takes the association back; one the timer is firing during
+    // (STATUS_PENDING) leaves TIMER_STALE, and that packet is swallowed when
+    // it comes. After Go's runtime (netpoll_windows.go).
+
+    // the byte count of the packet the timer posts
+    priv eval TIMER_MARK: u32 = 2
+
+    priv eval TIMER_IDLE:  u8 = 0
+    priv eval TIMER_ARMED: u8 = 1
+    priv eval TIMER_STALE: u8 = 2
+
+    // ntdll's wait completion packet calls, looked up once (a race stores the
+    // same pointers): Windows 8 has them, Wine does not, and without them a
+    // limit is kept in whole milliseconds, rounded up
+    priv eval PACKETS_UNKNOWN: u8    = 0
+    priv eval PACKETS_PRESENT: u8    = 1
+    priv eval PACKETS_ABSENT:  u8    = 2
+    priv static packets:       u8    = 0
+    priv static nt_create:     usize = 0
+    priv static nt_associate:  usize = 0
+    priv static nt_cancel:     usize = 0
+
+    @cold_path @no_inline
+    priv fn packets_find() unsafe {
+        // "ntdll.dll"
+        var name: [u16; 10] = [0x6E, 0x74, 0x64, 0x6C, 0x6C, 0x2E, 0x64, 0x6C, 0x6C, 0]
+        const unsafe *nt = win::GetModuleHandleW((unsafe &name[0]) as unsafe *const c_wchar)
+        var found = PACKETS_ABSENT
+        if nt != &null {
+            const unsafe *create    = win::GetProcAddress(nt, "NtCreateWaitCompletionPacket".c_str())
+            const unsafe *associate = win::GetProcAddress(nt, "NtAssociateWaitCompletionPacket".c_str())
+            const unsafe *cancel    = win::GetProcAddress(nt, "NtCancelWaitCompletionPacket".c_str())
+            if create != &null && associate != &null && cancel != &null {
+                nt_create    = create as usize
+                nt_associate = associate as usize
+                nt_cancel    = cancel as usize
+                found        = PACKETS_PRESENT
+            }
+        }
+
+        packets = found
+    }
+
+    // The timer and its packet, where ntdll has the packet calls. A timer
+    // without the high-resolution flag (Windows 10 before 1803) still fires
+    // between two milliseconds, at the system timer's resolution.
+    @cold_path @no_inline
+    priv fn timer_make(@inout c: Core) unsafe panic(SpawnError!) {
+        if packets == PACKETS_UNKNOWN {
+            packets_find()
+        }
+
+        if packets != PACKETS_PRESENT {
+            return
+        }
+
+        var unsafe *timer = win::CreateWaitableTimerExW(&null, &null, win_misc::CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, winnt::TIMER_ALL_ACCESS)
+        if timer == &null {
+            timer = win::CreateWaitableTimerExW(&null, &null, 0, winnt::TIMER_ALL_ACCESS)
+        }
+
+        if timer == &null {
+            cold::spawn_null()
+        }
+
+        c.timer = (timer as usize) as isize
+        var packet: win_types::HANDLE = &null
+        const status = win::NtCreateWaitCompletionPacket(nt_create as unsafe *void, unsafe &packet, winnt::TIMER_ALL_ACCESS, &null)
+        if status < 0 {
+            cold::spawn_status(status)
+        }
+
+        c.packet = (packet as usize) as isize
+    }
+
+    // Arms the timer to `ns` from now. False: it could not be armed, and the
+    // wait keeps whole milliseconds. `fired` is set when the limit was over
+    // before the packet was associated.
+    priv fn timer_arm(@inout c: Core, ns: u64, @inout fired: bool) unsafe -> bool {
+        var due: win_types::LARGE_INTEGER
+        // negative: relative, in 100 ns steps, rounded up
+        var steps = ns / 100
+        if ns % 100 != 0 {
+            steps += 1
+        }
+
+        due.QuadPart = -(steps as i64)
+        if win::SetWaitableTimer(hnd(c.timer), unsafe &due, 0, 0) == 0 {
+            return false
+        }
+
+        var signaled: win_types::BOOLEAN = 0
+        const status = win::NtAssociateWaitCompletionPacket(nt_associate as unsafe *void, hnd(c.packet), hnd(c.raw), hnd(c.timer), &null, &null, 0, TIMER_MARK, unsafe &signaled)
+        if status < 0 {
+            return false
+        }
+
+        c.tstate = TIMER_ARMED
+        fired    = signaled != 0
+        return true
+    }
+
+    // Takes back an association the wait did not use. A packet already
+    // posted is removed with it.
+    priv fn timer_disarm(@inout c: Core) unsafe {
+        const status = win::NtCancelWaitCompletionPacket(nt_cancel as unsafe *void, hnd(c.packet), 1)
+        c.tstate = if status == winnt::STATUS_PENDING => TIMER_STALE else => TIMER_IDLE
+    }
+
     priv fn os_create(@inout c: Core) unsafe panic(SpawnError!) {
         const unsafe *port = win::CreateIoCompletionPort(win::invalid_handle_value(), &null, 0, 0)
         if port == &null {
@@ -2318,9 +2468,26 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         }
 
         c.raw = (port as usize) as isize
+        try {
+            timer_make(&c)
+        } catch e {
+            os_close(&c)
+            panic e
+        }
     }
 
     priv fn os_close(@inout c: Core) unsafe {
+        // closing the packet takes back its association
+        if c.packet != -1 {
+            win::CloseHandle(hnd(c.packet))
+            c.packet = -1
+        }
+
+        if c.timer != -1 {
+            win::CloseHandle(hnd(c.timer))
+            c.timer = -1
+        }
+
         if c.raw != -1 {
             win::CloseHandle(hnd(c.raw))
             c.raw = -1
@@ -2455,48 +2622,80 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             return
         }
 
-        // whole milliseconds, rounded up; past INFINITE - 1 there is no limit
-        var ms = winbase::INFINITE
-        if out.size() > 0 {
-            ms = 0
-        } else if timeout_ns != null && whole_ms(timeout_ns) < (winbase::INFINITE as u64) {
-            ms = whole_ms(timeout_ns) as u32
-        }
-
-        var got:     u32                              = 0
-        if win::GetQueuedCompletionStatusEx(hnd(c.raw), unsafe &c.table.entries[0], max as u32, unsafe &got, ms, 0) == 0 {
-            const code = cold::win_code()
-            if code == winerror_misc::WAIT_TIMEOUT as i32 {
-                return
-            }
-
-            cold::trap_misuse(code)
-            cold::fail_net(code)
-        }
-
-        for var i: usize = 0; i < (got as usize); ++i {
-            const unsafe *e = unsafe &c.table.entries[i]
-            if e->lpOverlapped == &null {
-                // an exit watch's packet; a wake's has no bytes and says nothing
-                if e->dwNumberOfBytesTransferred == EXIT_MARK {
-                    out.push(Completion::ChildExited { key: e->lpCompletionKey as usize })
+        loop {
+            // past INFINITE - 1 milliseconds there is no limit; between two
+            // milliseconds the timer ends the wait, and the milliseconds,
+            // rounded up, stay behind it
+            var ms = winbase::INFINITE
+            if out.size() > 0 {
+                ms = 0
+            } else if timeout_ns != null {
+                if whole_ms(timeout_ns) < (winbase::INFINITE as u64) {
+                    ms = whole_ms(timeout_ns) as u32
                 }
 
-                continue
+                @unlikely
+                if timeout_ns % 1000000 != 0 && c.packet != -1 && c.tstate == TIMER_IDLE {
+                    var fired = false
+                    if timer_arm(&c, timeout_ns, &fired) && fired {
+                        ms = 0
+                    }
+                }
             }
 
-            const unsafe *o = ((e->lpOverlapped as usize) - os_at) as unsafe *Op
-            // the operation's NTSTATUS; negative is a failure
-            const status = (o->os.Internal as usize) as i32
-            if status >= 0 {
-                o->bytes = e->dwNumberOfBytesTransferred as usize
-                sock_done(o)
-            } else {
-                settle(o, cold::nt_code(status))
-                drop_socket(o)
+            var got:   u32  = 0
+            var stale: bool = false // the only packet was one a past wait could not take back
+            if win::GetQueuedCompletionStatusEx(hnd(c.raw), unsafe &c.table.entries[0], max as u32, unsafe &got, ms, 0) == 0 {
+                const code = cold::win_code()
+                if code != winerror_misc::WAIT_TIMEOUT as i32 {
+                    cold::trap_misuse(code)
+                    cold::fail_net(code)
+                }
+
+                got = 0
             }
 
-            report(o, &out)
+            for var i: usize = 0; i < (got as usize); ++i {
+                const unsafe *e = unsafe &c.table.entries[i]
+                if e->lpOverlapped == &null {
+                    // an exit watch's packet, the timer's, or a wake's (no
+                    // bytes, says nothing)
+                    const bytes = e->dwNumberOfBytesTransferred
+                    if bytes == EXIT_MARK {
+                        out.push(Completion::ChildExited { key: e->lpCompletionKey as usize })
+                    } else if bytes == TIMER_MARK && c.tstate == TIMER_STALE {
+                        c.tstate = TIMER_IDLE
+                        stale    = got == 1
+                    } else if bytes == TIMER_MARK {
+                        c.tstate = TIMER_IDLE
+                    }
+
+                    continue
+                }
+
+                const unsafe *o = ((e->lpOverlapped as usize) - os_at) as unsafe *Op
+                // the operation's NTSTATUS; negative is a failure
+                const status = (o->os.Internal as usize) as i32
+                if status >= 0 {
+                    o->bytes = e->dwNumberOfBytesTransferred as usize
+                    sock_done(o)
+                } else {
+                    settle(o, cold::nt_code(status))
+                    drop_socket(o)
+                }
+
+                report(o, &out)
+            }
+
+            @unlikely
+            if c.tstate == TIMER_ARMED {
+                timer_disarm(&c)
+            }
+
+            // a stale timer packet ended nothing the caller asked for: wait again
+            if !stale {
+                return
+            }
         }
     }
 

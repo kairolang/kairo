@@ -73,6 +73,8 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     pub type SockAddrStorage = c::os::sockaddr_storage_s
     /// `struct addrinfo`.
     pub type AddrInfo = c::os::addrinfo_s
+    /// `struct group`, a group database entry.
+    pub type Group = c::os::group_s
     /// `struct passwd`, a user database entry.
     pub type Passwd = c::os::passwd_s
     /// `struct utsname`.

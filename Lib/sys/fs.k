@@ -698,25 +698,37 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         return copy_rest(src.raw(), dst.raw())
     }
 
-    // realpath writes at most PATH_MAX bytes, which is 4096 or less on every target here
+    /// The realpath of the NUL-terminated `path`: null with errno left set
+    /// when the call fails. realpath writes at most PATH_MAX bytes, which is
+    /// 4096 or less on every target here.
+    pub fn realpath_c(path: unsafe *const c_char) unsafe -> OsString? {
+        var out: [u8; 4096]
+        const unsafe *r = unsafe posix_libc::realpath(
+            path,
+            unsafe (&out[0] as unsafe *u8 as unsafe *c_char),
+        )
+
+        if r == &null {
+            return null
+        }
+
+        var view: [const u8;] = out[0..4096]
+        return OsString::from_c_bytes(view)
+    }
+
     priv fn canonicalize_posix(path: OsStr) panic(FsError!) -> OsString {
         var p = CPath(path)
         if p.invalid() {
             cold::fail_fs(cold::invalid_input())
         }
 
-        var out: [u8; 4096]
-        const unsafe *r = unsafe posix_libc::realpath(
-            unsafe p.c_ptr(),
-            unsafe (&out[0] as unsafe *u8 as unsafe *c_char),
-        )
-
-        if r == &null {
+        var real? = unsafe realpath_c(unsafe p.c_ptr())
+        if real == null {
             cold::fs_errno()
         }
 
-        var view: [const u8;] = out[0..4096]
-        return OsString::from_c_bytes(view)
+        // the call above raised
+        return unwrap!(real)
     }
 }
 

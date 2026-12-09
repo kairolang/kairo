@@ -62,6 +62,7 @@ eval if defined!(__linux__) {
 }
 
 eval if defined!(__APPLE__) {
+    import module::fs
     import os::darwin::libc as darwin_libc
 }
 
@@ -125,8 +126,8 @@ pub fn abort() -> ! {
 
 /// The path of the file this process runs. Linux reads /proc/self/exe,
 /// which names the file even after a rename; macOS gives the path it was
-/// started by, which may hold a symbolic link or ".."; FreeBSD and NetBSD
-/// ask the kernel; Windows gives the module's path.
+/// started by, resolved with realpath so no link or ".." is left; FreeBSD
+/// and NetBSD ask the kernel; Windows gives the module's path.
 //@ linux:   readlinkat(AT_FDCWD, proc_self_exe(), out buf[], cap)
 //@ darwin:  hand
 //@ freebsd: hand
@@ -871,8 +872,14 @@ eval if defined!(__APPLE__) {
             cold::fail_spawn(posix_errno::ENAMETOOLONG)
         }
 
-        var view: [const u8;] = buf
-        return OsString::from_c_bytes(view)
+        // as Linux's /proc/self/exe is: no link and no ".." left in it
+        var real? = unsafe fs::realpath_c(unsafe (&buf[0] as unsafe *u8 as unsafe *const c_char))
+        if real == null {
+            cold::spawn_errno()
+        }
+
+        // the call above raised
+        return unwrap!(real)
     }
 }
 
