@@ -5302,6 +5302,7 @@ sys/lib_watch_cores_run.k	sys.gen
 sys/lib_watch_misuse_run.k	sys.gen
 sys/lib_watch_portable_run.k	sys.gen	os.raw
 sys/lib_watch_run.k	sys.gen	os.raw
+sys/lib_watch_unmount_run.k	sys.gen	os.raw
 sys/lib_watch_wine_run.k	sys.gen	os.raw
 sys/linux_fallback/rand_wait_seeded_run.k	sys.gen	os.raw
 sys/net_addr_text_run.k	sys.gen	os.raw

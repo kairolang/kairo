@@ -47,14 +47,14 @@
 ///       watch is not seen on Linux or kqueue.
 ///     - A file system mounted inside a watch after `add` is not covered on
 ///       Linux and kqueue.
-///     - Linux, FreeBSD and NetBSD hold each anchor open while its watch
-///       lives, so the watch follows it when a directory above it is
-///       renamed; the file system it is on cannot be unmounted, except
-///       lazily, until the watch ends. macOS follows it too, and does not
-///       keep the volume from unmounting. A Linux anchor whose parent
-///       cannot be watched is not held: after a directory above it is
-///       renamed, the watch ends with `Stopped` the next time it must cover
-///       a new directory.
+///     - FreeBSD and NetBSD hold each anchor open while its watch lives, so
+///       the watch follows it when a directory above it is renamed; the
+///       file system it is on cannot be unmounted until the watch ends.
+///       macOS follows it too, and does not keep the volume from
+///       unmounting. Linux holds no descriptor, so an unmount is never
+///       blocked: after a directory above the anchor is renamed, events
+///       from directories already covered go on, and the first new directory
+///       the old path cannot reach ends the watch with `Stopped(NotFound)`.
 ///     - kqueue sees the content of a file only when it can open it.
 ///     - A directory inside a `Tree` that the process may not read stays
 ///       uncovered, and its parent gets one `Rescan`.
@@ -1219,12 +1219,10 @@ prot struct Watch {
     pub var scope: Scope = Scope::Tree
     pub var what:  What
     pub var live:  bool  = false
-    pub var root:  u32   = NONE // Linux, kqueue: the anchor's node
-    pub var entry: u32   = NONE // Linux, kqueue: the node of an `Entry` watch's entry
-    pub var name:  [u8] // `Entry`: the entry's name
-    pub var path:  [u8] // the anchor's resolved path
-    pub var fd:    i32   = -1 // Linux: the anchor, held open (O_PATH) while the watch lives
-    pub var up:    u32   = NONE // Linux: the node of the anchor's parent
+    pub var root:  u32   = NONE        // Linux, kqueue: the anchor's node
+    pub var entry: u32   = NONE        // Linux, kqueue: the node of an `Entry` watch's entry
+    pub var name:  [u8]                // `Entry`: the entry's name
+    pub var path:  [u8]                // the anchor's resolved path
 }
 
 /// Reports changes under the paths it is given, through one `Poller`. It
@@ -1646,7 +1644,6 @@ eval if defined!(__linux__) {
     // a node's kind
     priv eval DIR:   u8 = 0 // a directory of a `Children` or `Tree` watch, or an anchor
     priv eval ENTRY: u8 = 1 // the entry of an `Entry` watch
-    priv eval UP:    u8 = 2 // the anchor's parent, for the anchor's removal or rename away
 
     // a descriptor's map value after inotify_rm_watch, until its IN_IGNORED is read
     priv eval RETIRING: u32 = 0xFFFFFFFE
@@ -1959,13 +1956,6 @@ eval if defined!(__linux__) {
         linux_sys::close(w.e.tfd)
         w.e.ifd = -1
         w.e.tfd = -1
-        for var wi: usize = 0; wi < w.ws.size(); ++wi {
-            if w.ws[wi].fd != -1 {
-                linux_sys::close(w.ws[wi].fd)
-                w.ws[wi].fd = -1
-            }
-        }
-
         w.e.nodes.clear()
         w.e.free  = NONE
         w.e.count = 0
@@ -2226,32 +2216,18 @@ eval if defined!(__linux__) {
 
     // Whether nothing of the backend's refers to watch `wi` any more.
     priv fn os_released(const w: Watcher, wi: usize) -> bool {
-        return w.ws[wi].root == NONE
-            && w.ws[wi].entry == NONE
-            && w.ws[wi].up == NONE
-            && w.ws[wi].fd == -1
+        return w.ws[wi].root == NONE && w.ws[wi].entry == NONE
     }
 
     // Drops every node of watch `wi`, and lets its anchor go.
     priv fn os_drop(@inout w: Watcher, wi: usize) {
         unsafe {
-            if w.ws[wi].fd != -1 {
-                linux_sys::close(w.ws[wi].fd)
-                w.ws[wi].fd = -1
-            }
-
             const r  = w.ws[wi].root
             const en = w.ws[wi].entry
-            const up = w.ws[wi].up
             w.ws[wi].root  = NONE
             w.ws[wi].entry = NONE
-            w.ws[wi].up    = NONE
             if en != NONE {
                 lx_free(&w, &w.late, en)
-            }
-
-            if up != NONE {
-                lx_free(&w, &w.late, up)
             }
 
             lx_drop(&w, &w.late, r)
@@ -2821,52 +2797,6 @@ eval if defined!(__linux__) {
         }
     }
 
-    // The last name of watch `wi`'s anchor path.
-    priv fn lx_anchor_name(const w: Watcher, wi: usize) -> [const u8;] {
-        const p: [const u8;] = w.ws[wi].path
-        return p[split_last(p, 0x2F)..p.size()]
-    }
-
-    // Watches the anchor's parent for the anchor's removal or rename away:
-    // a held anchor (`fd`) gets no IN_DELETE_SELF until the descriptor
-    // closes, and the parent's watch follows the parent through renames.
-    // Without it the anchor is not held, and is reopened by its path.
-    priv fn lx_watch_up(@inout w: Watcher, wi: usize) unsafe {
-        const p:  [const u8;] = w.ws[wi].path
-        const cut             = split_last(p, 0x2F)
-        if cut <= 1 {
-            // the root directory: it has no parent and cannot go away
-            return
-        }
-
-        var cp = CPath(OsStr::from_bytes(p[0..(cut - 1)]))
-        const pfd = linux_sys::openat(
-            posix_fcntl::AT_FDCWD,
-            unsafe cp.c_ptr(),
-            linux_fcntl::O_PATH | posix_fcntl::O_DIRECTORY | posix_fcntl::O_CLOEXEC,
-            0,
-        )
-
-        var ok = false
-        if (pfd as usize) < cold::ERR_MIN {
-            const up = lx_new(&w, wi, NONE, b"", UP)
-            const mask = linux_shim::IN_DELETE | linux_shim::IN_MOVED_FROM | linux_shim::IN_ONLYDIR | linux_shim::IN_MASK_ADD | linux_shim::IN_EXCL_UNLINK
-            if lx_add_watch(&w, up, pfd as i32, mask) == 0 {
-                w.ws[wi].up = up
-                ok          = true
-            } else {
-                lx_free(&w, &w.late, up)
-            }
-
-            linux_sys::close(pfd as i32)
-        }
-
-        if !ok {
-            linux_sys::close(w.ws[wi].fd)
-            w.ws[wi].fd = -1
-        }
-    }
-
     // Opens node `n` with `flags`, one name at a time from the anchor's
     // descriptor and never following a link, each directory checked against
     // the device and inode its node recorded. The descriptor, or -errno.
@@ -2890,53 +2820,35 @@ eval if defined!(__linux__) {
         var   k          = w.e.chain.size() - 1
         const root       = w.e.chain[k]
         var   fd:  isize = 0
-        if w.ws[wi].fd != -1 {
-            // from the anchor's own descriptor: a rename of a directory above
-            // the anchor moves the watch with it, and no path leads elsewhere
-            w.e.text.clear()
-            w.e.text.push(0x2E)
-            w.e.text.push(0)
-            fd = linux_sys::openat(
-                w.ws[wi].fd,
-                unsafe (&w.e.text[0] as unsafe *u8 as unsafe *const c_char),
-                if k == 0 => flags else => step,
-                0,
-            )
+        // by the anchor's path, never a held descriptor: a directory above it
+        // renamed leaves the watch unable to reach it, which ends the watch
+        w.e.text.clear()
+        for var i: usize = 0; i < w.ws[wi].path.size(); ++i {
+            w.e.text.push(w.ws[wi].path[i])
+        }
 
-            if (fd as usize) >= cold::ERR_MIN {
-                return (fd as i32)
-            }
-        } else {
-            // by the anchor's path: a directory above it renamed leaves the
-            // watch unable to reach it
-            w.e.text.clear()
-            for var i: usize = 0; i < w.ws[wi].path.size(); ++i {
-                w.e.text.push(w.ws[wi].path[i])
-            }
+        w.e.text.push(0)
+        fd = linux_sys::openat(
+            posix_fcntl::AT_FDCWD,
+            unsafe (&w.e.text[0] as unsafe *u8 as unsafe *const c_char),
+            if k == 0 => flags else => step,
+            0,
+        )
 
-            w.e.text.push(0)
-            fd = linux_sys::openat(
-                posix_fcntl::AT_FDCWD,
-                unsafe (&w.e.text[0] as unsafe *u8 as unsafe *const c_char),
-                if k == 0 => flags else => step,
-                0,
-            )
+        if (fd as usize) >= cold::ERR_MIN {
+            const code = (-fd) as i32
+            return if code == posix_errno::ENOENT || code == posix_errno::ENOTDIR => -MOVED
+                   else => -code
+        }
 
-            if (fd as usize) >= cold::ERR_MIN {
-                const code = (-fd) as i32
-                return if code == posix_errno::ENOENT || code == posix_errno::ENOTDIR => -MOVED
-                       else => -code
-            }
-
-            if w.e.nodes[ix(root)].ino != 0
-                && !lx_same(
-                    fd as i32,
-                    w.e.nodes[ix(root)].dev,
-                    w.e.nodes[ix(root)].ino,
-                ) {
-                linux_sys::close(fd as i32)
-                return -MOVED
-            }
+        if w.e.nodes[ix(root)].ino != 0
+            && !lx_same(
+                fd as i32,
+                w.e.nodes[ix(root)].dev,
+                w.e.nodes[ix(root)].ino,
+            ) {
+            linux_sys::close(fd as i32)
+            return -MOVED
         }
 
         while k > 0 {
@@ -3112,26 +3024,6 @@ eval if defined!(__linux__) {
             return
         }
 
-        // the anchor's parent: the anchor itself removed or renamed away
-        if name.size() != 0 && (mask & (linux_shim::IN_DELETE | linux_shim::IN_MOVED_FROM)) != 0 {
-            for var k: usize = 0; k < w.e.copy.size(); ++k {
-                const x  = w.e.copy[k]
-                const wi = ix(w.e.nodes[ix(x)].watch)
-                if w.e.nodes[ix(x)].kind == UP
-                    && w.ws[wi].live
-                    && same_bytes(name, lx_anchor_name(w, wi)) {
-                    stop_watch(
-                        &w,
-                        &out,
-                        wi,
-                        IoError { kind: ErrorKind::NotFound, code: posix_errno::ENOENT },
-                    )
-                }
-            }
-
-            lx_chain(&w, w.e.wds.get(wd as u64) ?? NONE)
-        }
-
         if name.size() != 0 && (mask & (linux_shim::IN_MOVED_FROM | linux_shim::IN_MOVED_TO)) != 0 {
             lx_move(&w, &out, wd, mask, cookie, name)
             return
@@ -3219,10 +3111,6 @@ eval if defined!(__linux__) {
         const what            = w.ws[wi].what
         const isdir           = (mask & linux_shim::IN_ISDIR) != 0
         const ty:   FileType? = if isdir => FileType::Dir else => null
-        if w.e.nodes[ix(x)].kind == UP {
-            return
-        }
-
         if w.e.nodes[ix(x)].kind == ENTRY {
             if name.size() != 0 {
                 return
@@ -3698,9 +3586,8 @@ eval if defined!(__linux__) {
             w.ws[wi].path.push(ab[k])
         }
 
-        // the anchor: a directory, opened by its resolved path and held
-        // while the watch lives, so the watch follows it wherever a rename
-        // of a directory above it takes it
+        // the anchor: a directory, opened by its resolved path only to add the
+        // watch; no descriptor stays open, so its file system can unmount
         var cp = CPath(anchor.as_os_str())
         const fd = linux_sys::openat(
             posix_fcntl::AT_FDCWD,
@@ -3713,8 +3600,6 @@ eval if defined!(__linux__) {
             cold::fs_neg(fd)
         }
 
-        w.ws[wi].fd = fd as i32
-
         const root = lx_new(&w, wi, NONE, b"", DIR)
         w.ws[wi].root = root
         const code = lx_add_watch(&w, root, fd as i32, lx_mask(w, wi, DIR))
@@ -3723,7 +3608,6 @@ eval if defined!(__linux__) {
         if code != 0 {
             w.ws[wi].root = NONE
             linux_sys::close(fd as i32)
-            w.ws[wi].fd = -1
             lx_free(&w, &w.late, root)
             if code == posix_errno::ENOSPC {
                 panic limit_error(code)
@@ -3734,7 +3618,7 @@ eval if defined!(__linux__) {
 
         w.e.nodes[ix(root)].dev = st.st_dev
         w.e.nodes[ix(root)].ino = st.st_ino
-        lx_watch_up(&w, wi)
+        linux_sys::close(fd as i32)
         if scope == Scope::Tree {
             // the whole tree is covered before add returns
             lx_pend(&w, root, root)

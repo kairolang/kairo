@@ -854,7 +854,8 @@ fn lifetime(@inout p: poll::Poller) panic(NetError!) {
     mv("tb/root", "tb/moved")
     pump(&p, &w, &log, 30)
     check(43, "anchor renamed: Stopped", has(log, f"{r2} X 22"), log)
-    // 45: a parent of the root renamed: the watch goes on
+    // 45: a parent of the root renamed: covered directories go on, the first new
+    // directory the old path cannot reach ends the watch with Stopped(NotFound)
     fresh("tc")
     mkdir("tc/p")
     mkdir("tc/p/root")
@@ -868,7 +869,7 @@ fn lifetime(@inout p: poll::Poller) panic(NetError!) {
     pump(&p, &w, &log, 30)
     touch("tc/q/tree/new/f")
     pump(&p, &w, &log, 30)
-    check(45, "a parent of the anchor renamed: events go on", has(log, f"{r3} C y") && has(log, f"{t3} C new/") && has(log, f"{t3} C new/f") && !has(log, f"{t3} X 22"), log)
+    check(45, "a parent of the anchor renamed: Stopped(NotFound) at the first new directory", has(log, f"{r3} C y") && has(log, f"{t3} X 22") && !has(log, f"{t3} C new/f"), log)
     // 41: close with a walk pending and a held half
     fresh("td")
     const r4 = add(&p, &w, "td", Scope::Tree, all())
