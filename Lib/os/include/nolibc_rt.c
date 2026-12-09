@@ -1,8 +1,8 @@
 /* --- The Kairo Project -------------------- Lib/os/include/nolibc_rt.c --- *
  *
  *   What the builtin library and the backend expect of a C library, on a
- *   target whose os layer stands in for one (UEFI, x86 with no OS). The
- *   firmware or machine specific half is uefi_rt.c or legacy_rt.c.
+ *   target whose os layer stands in for one (UEFI, a machine with no OS). The
+ *   firmware or machine specific half is uefi_rt.c, legacy_rt.c or virt_rt.c.
  *
  *     memory functions   memcpy, memmove, memset, memcmp, strlen. The backend
  *                        calls them on its own (a struct copy is a memcpy).

@@ -1,14 +1,13 @@
 // RUN: cp %s %t.k
-// RUN: not %kfmt --write %t.k 2>&1 | FileCheck %s
+// RUN: env KFMT_DEDENT_LINE=15 not %kfmt --write %t.k 2>&1 | FileCheck %s
 // RUN: diff %s %t.k
 //
 // Output whose indentation hides its nesting is refused and the file left
-// untouched, even when its tokens and tree match the input's. The input is
-// the smallest one known to make kfmt lay a block out at the wrong depth: a
-// doc comment on the first member of an extend inside a macro body. An input
-// kfmt lays out at the right depth does not reach the check.
+// untouched, even when its tokens and tree match the input's.
+// $KFMT_DEDENT_LINE strips one output line's indentation before the checks,
+// so the test does not depend on a layout bug.
 //
-// CHECK: refused, output line 16 is indented less than the blocks it is in; left unchanged
+// CHECK: refused, output line 15 is indented less than the blocks it is in; left unchanged
 
 priv macro m!(T) {
     extend T {

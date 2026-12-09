@@ -2686,6 +2686,7 @@ formatter/imports_module.k	tools.kfmt	mod.paths
 formatter/lists.k	tools.kfmt	expr.literals
 formatter/literals.k	tools.kfmt	lex.literals
 formatter/logical.k	tools.kfmt	parse.expr
+formatter/macro_body_comments.k	tools.kfmt	pp.macros
 formatter/macro_in_body.k	tools.kfmt	pp.macros,eval.if
 formatter/match_expr.k	tools.kfmt	expr.control
 formatter/named_init.k	tools.kfmt	parse.expr
@@ -2698,6 +2699,8 @@ formatter/params.k	tools.kfmt	parse.decl
 formatter/paren_callee.k	tools.kfmt	parse.expr
 formatter/paren_nullable_type.k	tools.kfmt	parse.types
 formatter/refuse.k	tools.kfmt	parse.recovery
+formatter/refuse_dedent.k	tools.kfmt	-
+formatter/refuse_dedent_tabs.k	tools.kfmt	-
 formatter/refuse_ragged.k	tools.kfmt	pp.macros
 formatter/refuse_ragged_tabs.k	tools.kfmt	pp.macros
 formatter/semicolons.k	tools.kfmt	parse.stmt
@@ -2891,6 +2894,8 @@ os/uefi/threads_wake_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/tls_aarch64.k	os.raw	target.uefi
 os/uefi/tls_riscv64.k	os.raw	target.uefi
 os/uefi/tls_x86_64.k	os.raw	target.uefi
+os/virt/prelude_run.k	os.raw	target.freestanding,alloc.global,link.elf
+os/virt/targets.k	os.raw	target.freestanding,drv.target
 os/windows/consts_oracle_mingw.k	os.raw	cxx.macro-const,target.windows
 os/windows/consts_oracle_msvc.k	os.raw	cxx.macro-const,target.windows
 os/windows/layout_mingw.k	os.raw	target.windows
@@ -4660,6 +4665,7 @@ sema/incremental/replay_scenarios.k	incr.sema	generics.instantiation,eval.consta
 sema/incremental/replay_two_tier.k	incr.sema	-
 sema/lanes/conversions.k	types.lanes	conv.casts,match.patterns,ops.subscript
 sema/lanes/decl_reserved.k	types.lanes	names.style,cxx.names
+sema/lanes/diag_texts.k	types.lanes	ops.builtin,conv.casts
 sema/lanes/eval_errors.k	types.lanes	eval.constants
 sema/lanes/form_instances.k	types.lanes	generics.instantiation
 sema/lanes/forms.k	types.lanes	intrinsics
@@ -4675,6 +4681,7 @@ sema/lanes/query_eval_if.k	types.lanes	eval.if
 sema/lanes/query_instances.k	types.lanes	generics.instantiation
 sema/lanes/query_types.k	types.lanes	resolve.types,intrinsics
 sema/lanes/query_values.k	types.lanes	intrinsics
+sema/lanes/reserved_name_code.k	types.lanes	cxx.names,diag.registry
 sema/lanes/shuffle_instances.k	types.lanes	generics.instantiation,eval.constants
 sema/lanes/value_forms.k	types.lanes	intrinsics
 sema/lookup/base_member_type_bare_name.k	resolve.members	resolve.types,class.virtual

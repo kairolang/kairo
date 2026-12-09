@@ -942,12 +942,13 @@ extend CompilerInstance {
             }
         }
 
-        // x86 with no OS: the os layer's start code runs main (it sets the
-        // heap and the fault vectors up and runs the constructors first)
+        // No OS: the os layer's start code runs main (it sets the heap and
+        // the fault vectors up and runs the constructors first)
         if !lk_eff->entry_set {
             for *o in self._rt_objs {
-                if Path::stem_of(*o) == "legacy_start" {
-                    lk_eff->entry = "os_legacy_start"
+                var stem = Path::stem_of(*o)
+                if stem == "legacy_start" || stem == "virt_start" {
+                    lk_eff->entry = "os_" + stem
                 }
             }
         }

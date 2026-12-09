@@ -12,31 +12,35 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+import module::cold
 import module::error::*
 import module::handle
 import module::handle::RawHandle
 import module::os_str::*
-import module::cold
 
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     import os::posix::libc as posix_libc
-    import os::posix::types as posix_types
     import os::posix::misc as posix_misc
     import os::posix::termios as posix_termios
+    import os::posix::types as posix_types
 }
+
 eval if defined!(__UEFI__) {
     import os::uefi::image as efi_image
 }
+
 eval if backend!(legacy16, legacy) {
     import os::legacy::bda
 }
+
 eval if backend!(uefi, legacy16, legacy) {
     import module::standin::console as standin_console
 }
+
 eval if defined!(_WIN32) {
+    import os::windows::misc as win_misc
     import os::windows::sys as win
     import os::windows::types as win_types
-    import os::windows::misc as win_misc
     import os::windows::winbase as win_base
     import os::windows::winerror_error as winerror
 }
@@ -118,7 +122,14 @@ eval if defined!(_WIN32) {
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     priv fn size_posix(h: RawHandle) -> Size? {
         var ws: posix_types::Winsize
-        if unsafe posix_libc::ioctl(h.value as i32, posix_misc::TIOCGWINSZ, unsafe (&ws as unsafe *void)) != 0 { return null }
+        if unsafe posix_libc::ioctl(
+            h.value as i32,
+            posix_misc::TIOCGWINSZ,
+            unsafe (&ws as unsafe *void),
+        ) != 0 {
+            return null
+        }
+
         return Size { cols: ws.ws_col, rows: ws.ws_row }
     }
 
@@ -131,7 +142,11 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         var raw = saved
         unsafe posix_libc::cfmakeraw(unsafe &raw)
         loop {
-            if unsafe posix_libc::tcsetattr(h.value as i32, posix_termios::TCSAFLUSH, unsafe &raw) != -1 {
+            if unsafe posix_libc::tcsetattr(
+                h.value as i32,
+                posix_termios::TCSAFLUSH,
+                unsafe &raw,
+            ) != -1 {
                 break
             }
 
@@ -160,41 +175,75 @@ eval if defined!(_WIN32) {
 
     // Nothing to do for a handle that is no console, as on POSIX.
     priv fn enable_vt_windows(h: RawHandle) panic(FsError!) {
-        const unsafe *hh = unsafe ((h.value as usize) as unsafe *void)
-        var mode: u32 = 0
+        const unsafe *hh       = unsafe ((h.value as usize) as unsafe *void)
+        var          mode: u32 = 0
         if unsafe win::GetConsoleMode(hh, unsafe &mode) == 0 {
-            if no_console(hh) { return }
+            if no_console(hh) {
+                return
+            }
         }
 
-        if (mode & win_misc::ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0 { return }
-        if unsafe win::SetConsoleMode(hh, mode | win_misc::ENABLE_VIRTUAL_TERMINAL_PROCESSING) == 0 { cold::fs_bool_trap() }
+        if (mode & win_misc::ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0 {
+            return
+        }
+
+        if unsafe win::SetConsoleMode(
+            hh,
+            mode | win_misc::ENABLE_VIRTUAL_TERMINAL_PROCESSING,
+        ) == 0 {
+            cold::fs_bool_trap()
+        }
     }
 
     // A handle that is no console raises, as tcgetattr's ENOTTY does.
     priv fn enter_raw_windows(h: RawHandle) panic(FsError!) -> Mode {
-        const unsafe *hh = unsafe ((h.value as usize) as unsafe *void)
-        var mode: u32 = 0
+        const unsafe *hh       = unsafe ((h.value as usize) as unsafe *void)
+        var          mode: u32 = 0
         if unsafe win::GetConsoleMode(hh, unsafe &mode) == 0 {
-            if no_console(hh) { cold::fail_fs(winerror::ERROR_INVALID_FUNCTION as i32) }
+            if no_console(hh) {
+                cold::fail_fs(winerror::ERROR_INVALID_FUNCTION as i32)
+            }
         }
 
         const off = win_misc::ENABLE_LINE_INPUT | win_misc::ENABLE_ECHO_INPUT | win_misc::ENABLE_PROCESSED_INPUT
-        if unsafe win::SetConsoleMode(hh, (mode & ~off) | win_misc::ENABLE_VIRTUAL_TERMINAL_INPUT) == 0 { cold::fs_bool_trap() }
+        if unsafe win::SetConsoleMode(
+            hh,
+            (mode & ~off) | win_misc::ENABLE_VIRTUAL_TERMINAL_INPUT,
+        ) == 0 {
+            cold::fs_bool_trap()
+        }
+
         return Mode { _saved: mode }
     }
 
     priv fn write_text_windows(h: RawHandle, text: [const u8;]) panic(FsError!) -> usize {
-        if text.size() == 0 { return 0 }
-        const unsafe *hh = unsafe ((h.value as usize) as unsafe *void)
-        var mode: u32 = 0
-        if unsafe win::GetConsoleMode(hh, unsafe &mode) == 0 { return handle::write(h, text) }
+        if text.size() == 0 {
+            return 0
+        }
+
+        const unsafe *hh       = unsafe ((h.value as usize) as unsafe *void)
+        var          mode: u32 = 0
+        if unsafe win::GetConsoleMode(hh, unsafe &mode) == 0 {
+            return handle::write(h, text)
+        }
+
         // all of it or none: a console write does not stop inside a character
         var wide = WPath(OsStr::from_bytes(text), true)
-        if wide.invalid() { return handle::write(h, text) }
+        if wide.invalid() {
+            return handle::write(h, text)
+        }
+
         var done: u32 = 0
-        if unsafe win::WriteConsoleW(hh, unsafe (wide.c_ptr() as unsafe *const void), wide.size() as u32, unsafe &done, &null) == 0 {
+        if unsafe win::WriteConsoleW(
+            hh,
+            unsafe (wide.c_ptr() as unsafe *const void),
+            wide.size() as u32,
+            unsafe &done,
+            &null,
+        ) == 0 {
             cold::fs_bool_trap()
         }
+
         return text.size()
     }
 }
@@ -240,9 +289,17 @@ eval if defined!(__UEFI__) {
             const unsafe *cp                  = unsafe &cols
             const unsafe *rp                  = unsafe &rows
             var          ok                   = false
-            cold::firmware(fn ()|out, cp, rp, *ok| {
-                *ok = unsafe out->QueryMode(out, out->Mode->Mode as cold::EfiUintn, cp, rp) == 0
-            })
+            cold::firmware(
+                fn ()|out, cp, rp, *ok| {
+                    *ok = unsafe out->QueryMode(
+                        out,
+                        out->Mode->Mode as cold::EfiUintn,
+                        cp,
+                        rp,
+                    ) == 0
+                },
+            )
+
             if !ok {
                 return null
             }
@@ -262,7 +319,8 @@ eval if backend!(legacy16, legacy) {
 
         unsafe {
             const unsafe *area = bda::get()
-            const rows = if area->video_rows_minus_one == 0 => 25 as u16 else => area->video_rows_minus_one as u16 + 1
+            const rows = if area->video_rows_minus_one == 0 => 25 as u16
+                         else => area->video_rows_minus_one as u16 + 1
             return Size { cols: area->video_columns, rows: rows }
         }
     }

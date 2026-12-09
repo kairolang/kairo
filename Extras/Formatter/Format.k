@@ -1846,6 +1846,8 @@ pub class Formatter {
         var on      = false
         var g0: u32 = 0
         var g1: u32 = 0
+        // brackets the gap opened and has not closed
+        var gd: u32 = 0
 
         while i < n && self.toks[i].start < b {
             var t = self.toks[i]
@@ -1858,6 +1860,15 @@ pub class Formatter {
             if t.kind == TokenKind::AtComment {
                 var cl = self._line(t.start)
                 var ce = self._line(t.end - 1)
+
+                // inside a bracket the gap opened (a token macro's body, which
+                // has no node): the comment is the gap's text. Split there, each
+                // piece would be re-based on its own first line and the rest of
+                // the body would lose its indentation.
+                if on && gd > 0 {
+                    g1 = t.end
+                    continue
+                }
 
                 if on {
                     // on the gap's last line: trails the gap
@@ -1924,6 +1935,13 @@ pub class Formatter {
                 }
 
                 on = true
+                gd = 0
+            }
+
+            if Formatter::_is_open(t.kind) {
+                gd += 1
+            } else if Formatter::_is_close(t.kind) && gd > 0 {
+                gd -= 1
             }
 
             g1 = t.end

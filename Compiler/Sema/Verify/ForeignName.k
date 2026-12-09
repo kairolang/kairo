@@ -192,7 +192,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
         // in every file, the builtin root's included.
         if is_reserved_lane_name(s) {
             var b = self.sc->diag->report(
-                DiagID::SC017E,
+                DiagID::SC402E,
                 name.range.start,
                 f"'{s}' is a compiler builtin and cannot be declared",
             )
@@ -258,7 +258,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
         }
 
         var s = self.sc->ctx->get_spelling(name)
-        // A reserved lane name is already SC017E (_check).
+        // A reserved lane name is already SC402E (_check).
         if is_reserved_lane_name(s) {
             return
         }

@@ -63,7 +63,7 @@ pub class LinkerOptions {
     /// # general linking
 
     pub var linker_script:  string   = ""
-    pub var image:          string   = "" ///< --image: flat | boot-sector | multiboot2; the link generates the script (ImageScript)
+    pub var image:          string   = "" ///< --image: flat | boot-sector | multiboot2 | virt; the link generates the script (ImageScript)
     pub var image_base:     string   = "" ///< --image-base: where a flat image is loaded
     pub var version_script: string   = ""
     pub var map_file:       string   = ""

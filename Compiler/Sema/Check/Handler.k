@@ -63,11 +63,11 @@
 ///     crash is reachable (SC392E, no note): nothing else ends the program
 ///     on a fault or a crash the walk does not see.
 ///
-///     The os layer of UEFI and of x86 with no OS is such a runtime, under
-///     --freestanding too: its crash family writes the message to the
-///     console or the serial port. Every other target with no OS (aarch64,
-///     RISC-V or Arm with no OS, any target under --no-oslib, a hosted
-///     triple under --freestanding) has none.
+///     The os layer of UEFI and of x86, aarch64 and riscv64 with no OS is
+///     such a runtime, under --freestanding too: its crash family writes the
+///     message to the console or the serial port. Every other target with
+///     no OS (32-bit Arm or RISC-V with no OS, any target under --no-oslib,
+///     a hosted triple under --freestanding) has none.
 ///
 ///     A hosted target is not checked, nor is a run that builds an object
 ///     for a later link (-c): what the whole program defines is not known

@@ -313,10 +313,11 @@ extend CompilerInstance {
             extra.push("-D" + LowerTargets::system_static_heap_macro())
         }
 
-        // A bare x86 target's runtime is the whole C environment, compiler-rt's
-        // helpers included: nothing in it may turn into a call of a C library
-        // function it does not define, or of the helper it implements.
-        if self._bare_x86() && !self._os_include_dir().is_empty() {
+        // A bare-metal target's runtime is the whole C environment,
+        // compiler-rt's helpers included: nothing in it may turn into a call
+        // of a C library function it does not define, or of the helper it
+        // implements.
+        if self._bare_metal() && !self._os_include_dir().is_empty() {
             extra.push("-ffreestanding")
             extra.push("-fno-builtin")
         }
@@ -906,8 +907,8 @@ extend CompilerInstance {
     /// <runtime root>/rt. No root, no runtime. Sorted, so object
     /// order does not follow readdir.
     ///
-    /// A target whose os layer stands in for the C library (UEFI, x86 with
-    /// no OS: _os_include_dir) takes the os root's runtime in its place.
+    /// A target whose os layer stands in for the C library (UEFI, a machine
+    /// with no OS: _os_include_dir) takes the os root's runtime in its place.
     ///
     /// Under --freestanding Lib/rt is never compiled, even with an explicit
     /// --builtins-dir: it is hosted C (crash.c includes stdlib.h, mimalloc
@@ -932,7 +933,10 @@ extend CompilerInstance {
         }
 
         var uefi = inv->target.is_uefi()
-        if uefi || self._bare_x86() {
+        var x86 = llvm::Triple(
+            llvm::Triple::normalize(kairo::sref(self._effective_triple())),
+        ).isX86()
+        if uefi || self._bare_metal() {
             // Firmware or the bare machine in place of a C library: the os
             // root's runtime, and its start code when the entry is the
             // default one.
@@ -952,25 +956,27 @@ extend CompilerInstance {
                         )
                     }
                 } else {
+                    // The BIOS's runtime and start code on x86, QEMU's virt
+                    // board's on aarch64 and riscv64.
+                    var stem = if (x86) => ("legacy") else => "virt"
                     out.push(
-                        classify_input(Path::join_str(inc, "legacy_rt.c"), ""),
+                        classify_input(
+                            Path::join_str(inc, stem.copy() + "_rt.c"),
+                            "",
+                        ),
                     )
 
                     if !free && !inv->linker.entry_set {
                         out.push(
                             classify_input(
-                                Path::join_str(inc, "legacy_start.cc"),
+                                Path::join_str(inc, stem + "_start.cc"),
                                 "",
                             ),
                         )
                     }
                 }
 
-                if llvm::Triple(
-                    llvm::Triple::normalize(
-                        kairo::sref(self._effective_triple()),
-                    ),
-                ).isX86() {
+                if x86 {
                     out.push(
                         classify_input(Path::join_str(inc, "x86_rt.c"), ""),
                     )
@@ -1086,10 +1092,10 @@ extend CompilerInstance {
 
     /// Lib/os/include when the runtime takes the argument record
     /// (start_hosted.cc): a target with a C library entry. UEFI's entry
-    /// (uefi_start.c) keeps what firmware passes, and a _bare_x86 target
+    /// (uefi_start.c) keeps what firmware passes, and a _bare_metal target
     /// enters through the os layer's start code. "" with no os root.
     prot fn _start_record_dir(self) -> string {
-        if self.invocation()->target.is_uefi() || self._bare_x86() {
+        if self.invocation()->target.is_uefi() || self._bare_metal() {
             return ""
         }
 
@@ -1126,18 +1132,18 @@ extend CompilerInstance {
     }
 
     /// Lib/os/include for a target whose os layer stands in for the C
-    /// library (UEFI, _bare_x86), "" for any other or with no os root: the
+    /// library (UEFI, _bare_metal), "" for any other or with no os root: the
     /// runtime's C sources, and the directory that stands in for the C and
     /// C++ library headers the builtin library includes.
     prot fn _os_include_dir(self) -> string {
-        if !self.invocation()->target.is_uefi() && !self._bare_x86() {
+        if !self.invocation()->target.is_uefi() && !self._bare_metal() {
             return ""
         }
 
         return self._os_include_with("nolibc_rt.c")
     }
 
-    /// compiler-rt's builtins sources for a _bare_x86 target's runtime: the
+    /// compiler-rt's builtins sources for a _bare_metal target's runtime: the
     /// runtimes tree beside the runtime root (Lib/llvm-runtimes in a source
     /// tree), else the sysroot share's (share/kairo/runtimes, or the one
     /// $KAIRO_SYSROOT_SHARE names). "" when neither has them: the link then

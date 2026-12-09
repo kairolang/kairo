@@ -14,6 +14,7 @@ eval fn pick(v: F4, i: i32) -> f32 {
 }
 
 eval GOOD: f32 = pick(A, 3)
-// CHECK: eval_index.k:[[@LINE+2]]:18: error [CL001E]: call to consteval function '{{.*}}pick' is not a constant expression
-// CHECK: note [I900N]: in call to '__kairo_ix<int>(5, 4)'
+// CHECK: eval_index.k:[[@LINE+3]]:18: error [CL001E]: call to consteval function '{{.*}}pick' is not a constant expression
+// CHECK: eval_index.k:13:{{[0-9]+}}: note [I900N]: in call to
+// CHECK: note [I900N]: in call to 'pick({{.*}}, 5)'
 eval BAD: f32 = pick(A, 5)

@@ -155,7 +155,7 @@ extend CompilerInstance {
             )
         }
 
-        // An os-layer target's runtime (UEFI, x86 with no OS) is compiled
+        // An os-layer target's runtime (UEFI, a machine with no OS) is compiled
         // from the os root's include dir too: its sources, and the headers
         // standing in for a C library, which sit in their own folder (nolibc).
         var os_inc = self._os_include_dir()
@@ -172,9 +172,9 @@ extend CompilerInstance {
             }
         }
 
-        // A bare x86 target's runtime takes compiler-rt's helpers too; the
+        // A bare-metal target's runtime takes compiler-rt's helpers too; the
         // sources stamp their dir's headers with them.
-        if !os_inc.is_empty() && self._bare_x86() {
+        if !os_inc.is_empty() && self._bare_metal() {
             var crt = self._builtins_src_dir()
             if !crt.is_empty() {
                 var names = LinkFS::list_dir(crt)

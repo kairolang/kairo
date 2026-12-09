@@ -638,15 +638,21 @@ extend CompilerInstance {
         return false
     }
 
-    /// x86 with no OS and no firmware interface: the BIOS targets
-    /// (`i686-unknown-none-elf`, `x86_64-unknown-none-elf`,
-    /// `i686-unknown-none-code16`), whose os layer is os::legacy.
-    prot fn _bare_x86(self) -> bool {
+    /// An ELF target with no OS and no firmware interface whose machine the
+    /// os layer's runtime knows: x86 (the BIOS targets
+    /// `i686-unknown-none-elf`, `x86_64-unknown-none-elf`,
+    /// `i686-unknown-none-code16`, whose os layer is os::legacy), and
+    /// `aarch64-unknown-none-elf` and `riscv64-unknown-none-elf` (QEMU's
+    /// virt board).
+    prot fn _bare_metal(self) -> bool {
         var tt = llvm::Triple(
             llvm::Triple::normalize(kairo::sref(self._effective_triple())),
         )
 
-        return tt.isX86() && tt.getOS() == llvm::Triple::UnknownOS && tt.isOSBinFormatELF()
+        var arch = tt.isX86()
+            || tt.getArch() == llvm::Triple::aarch64
+            || tt.getArch() == llvm::Triple::riscv64
+        return arch && tt.getOS() == llvm::Triple::UnknownOS && tt.isOSBinFormatELF()
     }
 
     /// 16-bit x86 code (`i686-unknown-none-code16`): no thread register, and
@@ -660,17 +666,16 @@ extend CompilerInstance {
         return tt.getEnvironment() == llvm::Triple::CODE16
     }
 
-    /// An x86 ELF triple with no OS (i686-unknown-none-elf,
-    /// x86_64-unknown-none-elf, i686-unknown-none-code16) is bare metal: no
-    /// C runtime startup object and no C library exist for it, so its link
-    /// takes neither. The builtin library and the prelude stay: the target
-    /// drops what the machine lacks, not what the language has.
+    /// A _bare_metal triple has no C runtime startup object and no C
+    /// library, so its link takes neither. The builtin library and the
+    /// prelude stay: the target drops what the machine lacks, not what the
+    /// language has.
     prot fn _bare_metal_defaults(self) {
         if self.invocation()->target.triple.is_empty() {
             return
         }
 
-        if !self._bare_x86() {
+        if !self._bare_metal() {
             return
         }
 
@@ -684,6 +689,22 @@ extend CompilerInstance {
         var *tg = &self.invocation()->target
         if tg->pic_level == 0 && self.invocation()->codegen.f_pic == -1 {
             self.invocation()->codegen.f_pic = 0
+        }
+
+        // riscv64's default code model reaches the low 2 GiB only, and RAM
+        // starts at 2 GiB on the boards it boots on (0x80000000 on QEMU's
+        // virt, --image=virt). Any address, PC-relative: medany, which clang
+        // spells medium.
+        if tt.getArch() == llvm::Triple::riscv64 && self.invocation()->codegen.mcmodel.is_empty() {
+            self.invocation()->codegen.mcmodel = "medium"
+        }
+
+        // clang's bare riscv64 default is rv64imac, soft float: every f32 and
+        // f64 operation a call into compiler-rt. rv64gc (with lp64d) is
+        // what riscv64 Linux targets and QEMU's virt harts have, and the
+        // image's start code turns the FPU on (--image=virt).
+        if tt.getArch() == llvm::Triple::riscv64 && tg->march.is_empty() {
+            tg->march = "rv64gc"
         }
 
         // The 32-bit default CPU has SSE2, and an SSE instruction faults
@@ -1344,10 +1365,10 @@ extend CompilerInstance {
             return true
         }
 
-        // x86 with no OS: the os layer stands in for the C library, so no
-        // sysroot is wanted
+        // no OS: the os layer stands in for the C library, so no sysroot is
+        // wanted
         if inv->target.sysroot.is_empty()
-            && self._bare_x86()
+            && self._bare_metal()
             && !self._os_include_dir().is_empty() {
             return true
         }

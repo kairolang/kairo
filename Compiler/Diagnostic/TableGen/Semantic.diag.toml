@@ -617,6 +617,16 @@ group = "casts"
     let s = 3.5 as string;   // error
     ```
 
+    between lane vector types, `as` converts a vector to another vector of the same lane count,
+    and a mask to integer lanes or another mask of the same count. a different count, a float
+    vector from a mask, a vector to or from a scalar, and an array or slice to a vector are
+    refused; `__builtin_bitcast` reinterprets bits between types of the same size.
+
+    ```kairo
+    var i: __builtin_i32x4
+    var r = i as __builtin_i64x2;         // error: 4 lanes and 2 lanes
+    ```
+
     ## how to fix
 
     use a library function that performs the conversion you mean.
@@ -802,6 +812,9 @@ group = "format-strings"
     ```kairo
     f"{name:x}"   // error: hex on a string
     ```
+
+    a lane vector or mask prints each lane as `v[i]` would, so a spec the lane type does not take
+    (`x` on float lanes) is this error.
 
     ## how to fix
 
@@ -1541,6 +1554,20 @@ group = "operators"
     let same = p1 == p2;   // error: no `op ==` on `P`
     ```
 
+    a lane vector (`__builtin_f32x4` and the other builtin lane types) takes another operand of its
+    own type, and a lane type has no `op` to declare. a scalar beside a lane vector is not
+    broadcast, a vector of another lane type or count is not converted, and `==` on a nullable
+    lane vector has no `op ==`: `==` on a vector compares lanes and gives a mask, not a `bool`.
+    a shift takes a scalar integer count or an integer lane vector of the same count and lane
+    width. the fix-it wraps a scalar in `__builtin_simd_splat` or converts the right operand with
+    `as`, where that conversion exists.
+
+    ```kairo
+    var a: __builtin_f32x4
+    var b = a + 1.0                       // error: a scalar is not broadcast
+    var c = a + __builtin_simd_splat<__builtin_f32x4>(1.0)   // fine
+    ```
+
     ## how to fix
 
     declare the matching `op` on the type, or convert the operands to types that have it.
@@ -1563,6 +1590,15 @@ group = "operators"
 
     ```kairo
     let b = 1 && true;   // error: `&&` needs `bool` operands
+    ```
+
+    a lane vector takes the operators of its lane kind: integer lanes have no `/` or `%`, float
+    lanes have no `%`, bitwise operators or shifts, and a mask has the bitwise operators and `==`
+    only. `__builtin_bitcast` gives a float vector's bits.
+
+    ```kairo
+    var a: __builtin_f32x4
+    var r = a % a;                        // error: float lanes have no '%'
     ```
 
     ## how to fix
@@ -1654,6 +1690,9 @@ group = "operators"
     ```kairo
     f() = 3;   // error
     ```
+
+    a lane `v[i]` is assignable when the vector `v` is a variable. on a `const` vector or on a
+    temporary, a write to a lane is this error.
 
     ## how to fix
 
@@ -1861,6 +1900,8 @@ group = "format-strings"
     f"{n}"   // error: test it and format the inner value
     ```
 
+    a nullable lane vector is rejected too: test it, then format the inner value.
+
     ## how to fix
 
     unwrap a nullable first, or format a field or conversion of the value that has a formatter.
@@ -1928,6 +1969,16 @@ group = "type-check"
 
     ```kairo
     if n { }        // error: n is i32
+    ```
+
+    a comparison of lane vectors gives a mask, which is not a `bool` either. reduce it with
+    `__builtin_simd_all` (every lane is true) or `__builtin_simd_any` (some lane is); the fix-it
+    suggests `__builtin_simd_all`.
+
+    ```kairo
+    var a: __builtin_f32x4
+    if a < a { }                          // error: a lane comparison gives a mask
+    if __builtin_simd_all(a < a) { }      // fine
     ```
 
     ## how to fix
@@ -2710,6 +2761,9 @@ group = "unimplemented"
     `for`, and a call written inside a `finally { }` block. arrays, slices, ranges and types with `fn op in (self) -> yield T` are
     supported. also reported for an out-of-line Kairo definition of a function a C++ header declares
     when it is a constructor, a destructor, a function template or a member of a class template.
+
+    a lane vector or mask as the type of a generic value parameter (`<eval V: __builtin_f32x4>`)
+    is also not supported yet, as a float is not.
 
     ## how to fix
 
@@ -6017,6 +6071,9 @@ group = "type-check"
     return a[1]       // fine
     ```
 
+    a lane vector or mask has a fixed lane count too: a constant index outside `0 .. count` in
+    `v[i]` is this error.
+
     ## how to fix
 
     use an index from `0` to `N - 1`, or make the array longer.
@@ -8739,3 +8796,26 @@ group = "attributes"
 
     [SC401.N]
     explain = "Points at the '@always_inline' attribute."
+
+[SC402]
+brief = "name is reserved by the compiler"
+group = "names"
+
+    [SC402.E]
+    explain = """
+    # reserved compiler name
+
+    the lane vector and mask types (`__builtin_f32x4`, `__builtin_m8x16`, and every other
+    `__builtin_<lane>x<count>`) and the `__builtin_simd_` forms are part of the language. every
+    such spelling is reserved in every file, so declaring a type, function or variable with one
+    of them would make the name mean two things.
+
+    ```kairo
+    struct __builtin_f32x8 { }            // error: a compiler builtin
+    ```
+
+    ## how to fix
+
+    pick another name. an alias to a lane type may be written `__builtin_f32x4` without the
+    prefix, for example `f32x4`.
+    """

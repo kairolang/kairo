@@ -1,5 +1,5 @@
 // RUN: cp %s %t.k
-// RUN: not %kfmt --write %t.k 2>&1 | FileCheck %s
+// RUN: env KFMT_DEDENT_LINE=14 not %kfmt --write %t.k 2>&1 | FileCheck %s
 // RUN: diff %s %t.k
 //
 // refuse_ragged.k with tab indentation: a tab counts as --tab-size columns,

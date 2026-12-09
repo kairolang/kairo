@@ -113,6 +113,7 @@ import AST::Node::Expressions::{
     BinaryOperatorExpr,
     CastMode,
     IfExpr,
+    ListLiteralExpr,
     TypeCastExpr,
     UnaryOperatorExpr,
 }
@@ -277,6 +278,18 @@ pub class <T: type> CastTyping {
             }
 
             n->identity = true
+            // A list literal takes its lane type from the cast: without it the literal is an array.
+            if isa_and_present<ListLiteralExpr>(
+                self.dyn()->tu.strip_parens(n->operand),
+            )
+                && as_lane(target) != &null {
+                if expected != &null && canon_unqual(expected) == canon_unqual(target) {
+                    self._lint_redundant(n, unwrap!(src), target)
+                }
+
+                return target
+            }
+
             self._lint_redundant(n, unwrap!(src), target)
             return target
         }

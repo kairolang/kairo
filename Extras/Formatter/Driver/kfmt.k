@@ -660,13 +660,8 @@ fn verify(ci:             *CompilerInstance,
     var again = f2.run(unwrap!(v.tu->program))
     if again != out {
         *why = "not idempotent: formatting the output changes it again"
-        var unsafe *dir = getenv(r"KFMT_REFUSED_DIR")
-        if dir != &null {
-            var d = string::from_bytes_unchecked(
-                unsafe ((dir as unsafe *const u8) as *const u8),
-                strlen(dir),
-            )
-
+        var d = env_text(getenv(r"KFMT_REFUSED_DIR"))
+        if d.size() > 0 {
             Path::write_file(
                 Path::join_str(d, Path::filename_of(name) + ".kfmt-again"),
                 again,
@@ -677,6 +672,63 @@ fn verify(ci:             *CompilerInstance,
     }
 
     return true
+}
+
+/// The text of a `getenv` result; "" when the variable is unset.
+fn env_text(p: unsafe *c_char) -> string {
+    if p == &null {
+        return ""
+    }
+
+    return string::from_bytes_unchecked(
+        unsafe ((p as unsafe *const u8) as *const u8),
+        strlen(p),
+    )
+}
+
+/// `s` as a decimal number; -1 when it is empty, holds a non-digit or has
+/// more than 9 digits (so the value always fits).
+fn digits_value(const s: string) -> i64 {
+    if s.size() == 0 || s.size() > 9 {
+        return -1
+    }
+
+    var v: i64 = 0
+    for var k: usize = 0; k < s.size(); ++k {
+        var c = s.data()[k]
+        if c < ('0' as u8) || c > ('9' as u8) {
+            return -1
+        }
+
+        v = v * 10 + ((c - ('0' as u8)) as i64)
+    }
+
+    return v
+}
+
+/// `s` with the blanks at the start of line `line` (1-based) removed; `s`
+/// when it has fewer lines.
+fn dedent_line(const s: string, line: usize) -> string {
+    var i: usize = 0
+    var l: usize = 1
+    while l < line && i < s.size() {
+        if s.data()[i] == ('\n' as u8) {
+            l += 1
+        }
+
+        i += 1
+    }
+
+    if l < line {
+        return s.copy()
+    }
+
+    var e = i
+    while e < s.size() && (s.data()[e] == (' ' as u8) || s.data()[e] == ('\t' as u8)) {
+        e += 1
+    }
+
+    return s.subslice(0, i) + s.subslice(e, s.size() - e)
 }
 
 /// 0 unchanged, 1 changed (reformatted, or would be), 2 refused or failed.
@@ -721,6 +773,12 @@ fn format_one_file(ci:          *CompilerInstance,
 
     var out  = fmt.run(unwrap!(u.tu->program))
     var orig = fmt.source()
+    // A test hook, not a knob: $KFMT_DEDENT_LINE=N strips the indentation of
+    // output line N, the one way a test reaches check 6 without a layout bug.
+    var dl = digits_value(env_text(getenv(r"KFMT_DEDENT_LINE")))
+    if dl > 0 {
+        out = dedent_line(out, dl as usize)
+    }
 
     if out == orig {
         if mode == FmtMode::Stdout {
@@ -740,13 +798,8 @@ fn format_one_file(ci:          *CompilerInstance,
         // A developer aid, not a knob: $KFMT_REFUSED_DIR gets the refused
         // output, so a kfmt bug can be read off a diff. Its own suffix, so
         // pointing the variable at a source directory overwrites nothing.
-        var unsafe *dir = getenv(r"KFMT_REFUSED_DIR")
-        if dir != &null {
-            var d = string::from_bytes_unchecked(
-                unsafe ((dir as unsafe *const u8) as *const u8),
-                strlen(dir),
-            )
-
+        var d = env_text(getenv(r"KFMT_REFUSED_DIR"))
+        if d.size() > 0 {
             Path::write_file(
                 Path::join_str(d, Path::filename_of(name) + ".kfmt-refused"),
                 out,
@@ -889,19 +942,8 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
 
         var ts = flag_value(a, "--tab-size")
         if ts.size() > 0 {
-            var v: i32 = 0
-            var ok     = ts.size() <= 2
-            for var k: usize = 0; k < ts.size(); ++k {
-                var c = ts.data()[k]
-                if c < ('0' as u8) || c > ('9' as u8) {
-                    ok = false
-                    break
-                }
-
-                v = v * 10 + ((c - ('0' as u8)) as i32)
-            }
-
-            if !ok || v < 1 || v > 16 {
+            var v = digits_value(ts)
+            if ts.size() > 2 || v < 1 || v > 16 {
                 io::eprintln(
                     f"kfmt: --tab-size takes a number from 1 to 16, not '{ts}\x27",
                 )
@@ -909,7 +951,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
                 return 1
             }
 
-            set.tab_size   = v
+            set.tab_size   = v as i32
             tab_size_given = true
             continue
         }
@@ -917,19 +959,8 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
         // 2.8: the compiler tree's pass uses 100 (the full line width)
         var cw = flag_value(a, "--call-width")
         if cw.size() > 0 {
-            var v: i32 = 0
-            var ok     = cw.size() <= 3
-            for var k: usize = 0; k < cw.size(); ++k {
-                var c = cw.data()[k]
-                if c < ('0' as u8) || c > ('9' as u8) {
-                    ok = false
-                    break
-                }
-
-                v = v * 10 + ((c - ('0' as u8)) as i32)
-            }
-
-            if !ok || v < 40 || v > line_width() {
+            var v = digits_value(cw)
+            if cw.size() > 3 || v < 40 || v > (line_width() as i64) {
                 io::eprintln(
                     f"kfmt: --call-width takes a number from 40 to {line_width()}, not '{cw}'",
                 )
@@ -937,7 +968,7 @@ pub fn main(argc: i32, argv: unsafe *(unsafe *c_char)) -> i32 {
                 return 1
             }
 
-            set.call_width = v
+            set.call_width = v as i32
             continue
         }
 

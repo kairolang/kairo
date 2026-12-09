@@ -61,12 +61,14 @@ import AST::Node::Declarations::{
 import AST::Node::Expressions::{
     BinaryOperatorExpr,
     CallExpr,
+    IfExpr,
     ListLiteralExpr,
     SubscriptExpr,
     TypeCastExpr,
     UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
+    FloatingLiteralExpr,
     IntegerLiteralExpr,
     NamedIdentExpr,
 }
@@ -75,11 +77,13 @@ import AST::Node::Types::{
     FunctionPointerType,
     NullableType,
     PointerType,
+    TypeExpr,
     ValueOp,
 }
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
+import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Sema::Check::ConstEval::ConstEval
 import Sema::SemaContext::SemaContext
@@ -613,11 +617,20 @@ pub class LaneOps {
             || ck == LaneCast::MaskToMask
             || ck == LaneCast::MaskToInt
             || ck == LaneCast::IntToMask {
-            b.insert(
-                r->range.end,
-                f" as {ls}",
-                f"convert the right operand to '{ls}'",
-            )
+            // `as` binds tighter than a binary or prefix operator, a compound operand needs parens.
+            if isa<BinaryOperatorExpr>(r) || isa<UnaryOperatorExpr>(r) || isa<IfExpr>(r) {
+                b.fix(
+                    r->range,
+                    f"({self.sc->ctx->get_spelling(r->range)}) as {ls}",
+                    f"convert the right operand to '{ls}'",
+                )
+            } else {
+                b.insert(
+                    r->range.end,
+                    f" as {ls}",
+                    f"convert the right operand to '{ls}'",
+                )
+            }
         } else {
             b.note(
                 at.start,
@@ -629,25 +642,65 @@ pub class LaneOps {
         n->poison()
     }
 
-    /// The scalar-operand error: a scalar beside a lane vector; the fix-it wraps the scalar
-    /// in a splat.
+    /// The scalar-operand error: a scalar beside a lane vector.
     priv fn _scalar_operand(self, n: *Expr, tok: Token, v: *Type, s: *Expr, st: *Type?) {
+        self._scalar_error(
+            n,
+            self._op(tok),
+            tok.range.start,
+            n->range,
+            v,
+            s,
+            st,
+        )
+    }
+
+    /// The scalar-operand error for the operator or form `name`, at `at` with its label on
+    /// `label`: the vector type `v` beside the operand `s` of type `st`. The fix-it wraps a
+    /// number or bool in a splat; any other operand (a pointer, a nullable, an array) has
+    /// no lane value to broadcast, so it gets a note instead.
+    priv fn _scalar_error(self,
+                          n:          *Expr,
+                          const name: string,
+                          at:         SourceLocation,
+                          label:      SourceRange,
+                          v:          *Type,
+                          s:          *Expr,
+                          st:         *Type?) {
         var vs = self.tu->str(v)
         var b = self.sc->diag->report(
             DiagID::SC066E,
-            tok.range.start,
-            f"'{self._op(tok)}' mixes '{vs}' and '{self.tu->str(st)}': a scalar is not broadcast",
+            at,
+            f"'{name}' mixes '{vs}' and '{self.tu->str(st)}': a scalar is not broadcast",
         )
 
-        b.first(n->range)
-        var text = self.sc->ctx->get_spelling(s->range)
-        b.fix(
-            s->range,
-            f"__builtin_simd_splat<{vs}>({text})",
-            "broadcast the scalar to every lane",
-        )
+        b.first(label)
+        if self.tu->is_integer(st) || self.tu->is_float(st) || self.tu->is_bool(st) {
+            var text = self.sc->ctx->get_spelling(s->range)
+            b.fix(
+                s->range,
+                f"__builtin_simd_splat<{vs}>({text})",
+                "broadcast the scalar to every lane",
+            )
+        } else {
+            b.note(
+                at,
+                f"only a number or a bool is broadcast; '{self.tu->str(st)}' is neither",
+            )
+        }
 
         b.emit()
+        n->poison()
+    }
+
+    /// The shift-count error: the count of a shift of `a` is an integer or an integer lane
+    /// vector of its own count and lane width; `rt` is what was written.
+    priv fn _shift_count_error(self, n: *Expr, a: *LaneVectorType, r: *Expr, rt: *Type?) {
+        self.sc->diag->report(
+            DiagID::SC066E,
+            r->range.start,
+            f"the shift count of '{a->spelling()}' is an integer or an integer lane vector of {a->lanes} lanes of {a->lane_bits()} bits; found '{self.tu->str(rt)}'",
+        ).first(r->range)->emit()
         n->poison()
     }
 
@@ -683,6 +736,12 @@ pub class LaneOps {
                 return o
             }
 
+            // `v << f` with a float or other scalar count is the count's error, not a broadcast.
+            if _is_shift(k) && a != &null {
+                self._shift_count_error(n, unwrap!(a), r, rt)
+                return o
+            }
+
             if a != &null {
                 self._scalar_operand(n, tok, lt, r, rt)
             } else {
@@ -694,12 +753,7 @@ pub class LaneOps {
 
         if _is_shift(k) {
             if !b->is_int_lanes() || b->lanes != a->lanes || b->lane_bits() != a->lane_bits() {
-                self.sc->diag->report(
-                    DiagID::SC066E,
-                    r->range.start,
-                    f"the shift count of '{a->spelling()}' is an integer or an integer lane vector of {a->lanes} lanes of {a->lane_bits()} bits; found '{self.tu->str(rt)}'",
-                ).first(r->range)->emit()
-                n->poison()
+                self._shift_count_error(n, unwrap!(a), r, rt)
                 return o
             }
 
@@ -1209,6 +1263,14 @@ pub fn lane_form_fault(tu:         *TypeUtil,
         return out
     }
 
+    // A value written where the type goes (`splat<4>(x)`): the spelling rule, not the lane-kind one.
+    var *te? = dyn_cast_if_present<TypeExpr>(t)
+    if te != &null && te->is_value {
+        out.msg  = f"'{name}' takes a type argument; '{tu->str(t)}' is a value"
+        out.note = f"'{name}' is written '{name}{_form_syntax(k)}'"
+        return out
+    }
+
     var *v?       = as_lane(t)
     var mask_form = k == LaneFormKind::Any || k == LaneFormKind::All || k == LaneFormKind::Bitmask
     if v == &null || (mask_form && !v->is_mask) {
@@ -1460,28 +1522,12 @@ extend LaneOps {
             return true
         }
 
-        var ws = self.tu->str(want)
         if as_lane(at) == &null {
-            var b = self.sc->diag->report(
-                DiagID::SC066E,
-                a->range.start,
-                f"'{name}' mixes '{ws}' and '{self.tu->str(at)}': a scalar is not broadcast",
-            )
-
-            b.first(a->range)
-            var text = self.sc->ctx->get_spelling(a->range)
-            b.fix(
-                a->range,
-                f"__builtin_simd_splat<{ws}>({text})",
-                "broadcast the scalar to every lane",
-            )
-
-            b.emit()
+            self._scalar_error(n, name, a->range.start, a->range, want, a, at)
         } else {
             self._mismatch_at(n, name, a->range, a->range, a, want, unwrap!(at))
         }
 
-        n->poison()
         return false
     }
 
@@ -1638,6 +1684,9 @@ extend LaneOps {
             out.code = unwrap!(first)->code.copy()
             if unwrap!(first)->children.size() > 0 {
                 out.note = unwrap!(first)->children[0]->message.copy()
+            } else if unwrap!(first)->fixits.size() > 0 {
+                // An instance has no source to edit: the fix-it's advice is its note.
+                out.note = unwrap!(first)->fixits[0].message.copy()
             }
         }
 
@@ -1876,10 +1925,20 @@ extend LaneOps {
             return false
         }
 
+        var text = self.sc->ctx->get_spelling(e->range)
+        if isa_and_present<FloatingLiteralExpr>(strip_parens(e)) || self.tu->is_float(e->type_) {
+            self.sc->diag->report(
+                DiagID::SC001E,
+                e->range.start,
+                f"a shuffle index is an integer constant; '{text}' is a float",
+            ).first(e->range)->emit()
+            return false
+        }
+
         var b = self.sc->diag->report(
             DiagID::SC001E,
             e->range.start,
-            f"a shuffle index is an integer constant; '{self.sc->ctx->get_spelling(e->range)}' is a run-time value",
+            f"a shuffle index is an integer constant; '{text}' is a run-time value",
         )
 
         b.first(e->range)
