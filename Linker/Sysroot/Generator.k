@@ -1895,6 +1895,14 @@ pub class SysGen {
             return "link-only target"
         }
 
+        // wasm runs stay off: tfbf.k traps under wasmtime until
+        // compiler-rt's __truncsfbf2 matches the wasm backend's call. The
+        // runners below are kept for when it does; the verdict says SKIP,
+        // so the run is not proven.
+        if mode == "wasmtime-if-present" || mode == "wasmtime-or-node-if-present" {
+            return "wasm runs are off: tfbf.k traps until compiler-rt\x27s __truncsfbf2 matches the wasm backend\x27s call"
+        }
+
         if mode == "wine-if-present" {
             var wine = LinkFS::find_tool("wine")
             if wine.is_empty() {
