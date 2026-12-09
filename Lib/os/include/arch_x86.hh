@@ -58,6 +58,30 @@ inline void port_out8(unsigned short port, unsigned char value) {
     __asm__ volatile("outb %0, %1" ::"a"(value), "Nd"(port));
 }
 
+/// The 16-bit word at I/O port `port`. Ring 0 only, as port_in8.
+inline unsigned short port_in16(unsigned short port) {
+    unsigned short v;
+    __asm__ volatile("inw %1, %0" : "=a"(v) : "Nd"(port));
+    return v;
+}
+
+/// Writes the word `value` to I/O port `port`. Ring 0 only, as port_in8.
+inline void port_out16(unsigned short port, unsigned short value) {
+    __asm__ volatile("outw %0, %1" ::"a"(value), "Nd"(port));
+}
+
+/// Reads `count` words from I/O port `port` into `to` with `rep insw`: an
+/// ATA data register's sector moves as one string instruction, which is
+/// the transfer the drive's PIO timing is specified for.
+inline void port_in16_rep(unsigned short port, unsigned short *to, unsigned int count) {
+    __asm__ volatile("cld\n\trep insw" : "+D"(to), "+c"(count) : "d"(port) : "memory");
+}
+
+/// Writes `count` words at `from` to I/O port `port` with `rep outsw`.
+inline void port_out16_rep(unsigned short port, const unsigned short *from, unsigned int count) {
+    __asm__ volatile("cld\n\trep outsw" : "+S"(from), "+c"(count) : "d"(port) : "memory");
+}
+
 /// Device memory at `addr`: a load or store the compiler keeps exactly as
 /// written, never merged, split, reordered against another such access or
 /// dropped. For memory-mapped I/O such as the VGA text buffer.

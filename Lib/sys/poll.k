@@ -23,9 +23,10 @@
 ///   `wait`: the caller sees the same completions either way.
 ///
 ///   The poller keeps the addresses of every `Source`, `Op` and buffer it is
-///   given until the operation is reported or the source detached, and it
-///   allocates nothing: the queues of pending operations run through the
-///   `Op`s themselves.
+///   given until the operation is reported or the source detached. The
+///   queues of pending operations run through the `Op`s themselves, so it
+///   allocates nothing but, on WASI, the table of what one wait watches,
+///   which `attach` grows.
 ///
 ///   Written by hand. The ring handling follows liburing's and Zig's
 ///   std.os.linux.IoUring (one shared mapping, an identity index array,
@@ -90,6 +91,9 @@ eval if defined!(__linux__) {
     import os::wasi::api as wasi
     import os::wasi::wasip1 as wasip1
     import module::time
+    eval if defined!(__wasm_atomics__) {
+        import module::sync
+    }
 } else {
     import os::arch::cpu as arch_cpu
     import module::standin::console
@@ -137,6 +141,34 @@ priv eval CONNECT: u8 = 3
 
 // what raw_io answers when the handle has nothing now; no errno is this large
 priv eval WOULD_BLOCK: isize = -0x40000000
+
+// Where the OS writes the events of one wait. It is the poller's, so a wait
+// neither zeroes an array on the stack nor allocates. WASI: what one wait
+// hands poll_oneoff, two subscriptions per attached Source and the clock's,
+// with room for each event; `attach` grows it.
+eval if defined!(__wasi__) {
+    prot struct Table {
+        pub var subs:  [wasi::Subscription]
+        pub var evs:   [wasi::Event]
+        pub var count: usize = 0 // attached Sources
+    }
+} else if defined!(__linux__) {
+    prot struct Table {
+        pub var events: [linux_types::EpollEvent; 64]
+    }
+} else if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+    prot struct Table {
+        pub var events: [kq_libc::Kevent; 64]
+    }
+} else if defined!(_WIN32) && !defined!(__UEFI__) {
+    prot struct Table {
+        pub var entries: [win_types::OVERLAPPED_ENTRY; 64]
+    }
+} else {
+    prot struct Table {
+        priv var _unused: u8 = 0
+    }
+}
 
 // the OS's own record of one operation, and of one exit watch
 eval if defined!(_WIN32) && !defined!(__UEFI__) {
@@ -237,19 +269,24 @@ pub class Source {
 prot struct Core {
     pub var raw:       isize          = -1    // the ring, the epoll set, the kqueue or the port
     pub var wake:      isize          = -1    // Linux: the eventfd `wake` writes
+    pub var timer:     isize          = -1    // Linux epoll before 5.11: the timerfd that ends a wait between two milliseconds
     pub var done_head: unsafe *Op     = &null // finished Ops `wait` has not reported yet
     pub var done_tail: unsafe *Op     = &null
+    pub var exits:     unsafe *Source = &null // ended children `wait` had no room for, through `next`
     pub var sources:   unsafe *Source = &null // WASI, no OS: every attached Source; Linux: the exit watches by SIGCHLD
     pub var chld:      bool           = false // Linux: `wake` is on the SIGCHLD list (signal::child_wake_add)
     pub var ring:      Ring
+    pub var table:     Table
 }
 
 /// One event queue. Move-only: it owns the ring, the epoll set, the kqueue
 /// or the completion port. Every `Op` must have been reported, and every
 /// `Source` detached, before it is dropped. One thread uses a poller at a
 /// time; only `wake` may be called from another.
-/// On Linux it is larger than two words: it holds the addresses of the mapped
-/// ring, so that a submit touches no other memory.
+/// It is larger than two words: it holds the array the OS writes a wait's
+/// events into (on WASI, a table `attach` grows), so a wait neither zeroes
+/// nor allocates, and on Linux the addresses of the mapped ring, so a submit
+/// touches no other memory.
 pub class Poller {
     priv var _c: Core
 
@@ -257,15 +294,31 @@ pub class Poller {
         self._c = c
     }
 
+    // `other` keeps none of the handles: they are cleared in it before the
+    // move, since a WASI Core moves its table and is not read after.
     @move
     pub fn Poller(self, other: Self) {
-        self._c       = other._c
-        other._c.raw  = -1
-        other._c.wake = -1
+        const raw   = other._c.raw
+        const wake  = other._c.wake
+        const timer = other._c.timer
+        other._c.raw   = -1
+        other._c.wake  = -1
+        other._c.timer = -1
         eval if defined!(__linux__) {
+            const on   = other._c.ring.on
+            const chld = other._c.chld
             other._c.ring.on = false
             other._c.chld    = false
+            self._c          = other._c
+            self._c.ring.on  = on
+            self._c.chld     = chld
+        } else {
+            self._c = other._c
         }
+
+        self._c.raw   = raw
+        self._c.wake  = wake
+        self._c.timer = timer
     }
 
     pub fn op finally(self) {
@@ -345,6 +398,10 @@ pub class Poller {
         }
 
         os_detach(&self._c, s)
+        if s->kind == EXIT {
+            unlink_exit_ready(&self._c, s)
+        }
+
         s->kind  = DETACHED
         s->armed = false
     }
@@ -354,7 +411,7 @@ pub class Poller {
     /// stay valid and in place until the Op's `Completion` is returned.
     /// Raises only when the request cannot be queued; a failure of the read
     /// itself is a `Failed` completion.
-    pub fn submit_read(self, @inout src: Source, @inout rec: Op, @inout buf: [u8;], offset: u64?) unsafe panic(NetError!) {
+    pub inline fn submit_read(self, @inout src: Source, @inout rec: Op, @inout buf: [u8;], offset: u64?) unsafe panic(NetError!) {
         const unsafe *o = unsafe &rec
         load(unsafe &src, o, READ, offset)
         o->rbuf = buf
@@ -364,7 +421,7 @@ pub class Poller {
     /// Starts writing `bytes`, at `offset` for a file (null: where the
     /// handle stands; on Windows, the end of a file). The completion's
     /// count may be less than `bytes.size()`.
-    pub fn submit_write(self, @inout src: Source, @inout rec: Op, bytes: [const u8;], offset: u64?) unsafe panic(NetError!) {
+    pub inline fn submit_write(self, @inout src: Source, @inout rec: Op, bytes: [const u8;], offset: u64?) unsafe panic(NetError!) {
         const unsafe *o = unsafe &rec
         load(unsafe &src, o, WRITE, offset)
         o->wbuf = bytes
@@ -434,10 +491,11 @@ pub class Poller {
     /// Waits for completions, at most `timeout_ns` (null: no limit). `out`
     /// is cleared, then filled with up to `out.capacity()` completions;
     /// with no capacity it first reserves `DEFAULT_BATCH`, the only
-    /// allocation a poller ever makes. Empty after: the time passed, `wake`
+    /// allocation a wait ever makes. Empty after: the time passed, `wake`
     /// was called, or the wait was interrupted.
-    pub fn wait(self, @inout out: [Completion], timeout_ns: u64?) panic(NetError!) {
+    pub inline fn wait(self, @inout out: [Completion], timeout_ns: u64?) panic(NetError!) {
         out.clear()
+        @unlikely
         if out.capacity() == 0 {
             out.reserve(DEFAULT_BATCH)
         }
@@ -466,6 +524,13 @@ eval if defined!(__linux__) && defined!(KAIRO_SYS_TEST) {
             uring_state = URING_ABSENT
         }
     }
+
+    /// Test builds only: epoll waits from now on take the kernel to lack
+    /// epoll_pwait2 (false), and end a wait between two milliseconds with a
+    /// timerfd, or ask the kernel again (true).
+    pub fn test_allow_epoll_pwait2(allow: bool) {
+        __builtin_atomic_store(&pwait2_state, if allow => PROBE_UNKNOWN else => PROBE_ABSENT, MemoryOrder::Relaxed)
+    }
 }
 
 /// Reads what `h` has now, up to `buf.size()` bytes; 0 at the end of
@@ -486,17 +551,17 @@ pub inline fn write_nonblocking(h: RawHandle, bytes: [const u8;]) panic(FsError!
 // --- every target: the list of finished Ops ---------------------------------
 
 // Readies `o` for a submit on `src`.
-priv fn load(src: unsafe *Source, o: unsafe *Op, dir: usize, offset: u64?) unsafe {
-    if src->kind != IO {
-        crash!("sys::poll: submit on a Source that is not attached")
-    }
-
-    if o->state != IDLE {
-        crash!("sys::poll: an Op was submitted again before its completion was taken")
+priv inline fn load(src: unsafe *Source, o: unsafe *Op, dir: usize, offset: u64?) unsafe {
+    @unlikely
+    if src->kind != IO || o->state != IDLE {
+        misuse(src, o)
     }
 
     eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || (defined!(_WIN32) && !defined!(__UEFI__)) {
-        drop_socket(o)
+        @unlikely
+        if o->sock != -1 {
+            drop_socket(o)
+        }
     }
 
     o->src       = src
@@ -517,8 +582,17 @@ priv fn load(src: unsafe *Source, o: unsafe *Op, dir: usize, offset: u64?) unsaf
     src->pending = src->pending + 1
 }
 
+@cold_path @no_inline
+priv fn misuse(src: unsafe *Source, o: unsafe *Op) unsafe {
+    if src->kind != IO {
+        crash!("sys::poll: submit on a Source that is not attached")
+    }
+
+    crash!("sys::poll: an Op was submitted again before its completion was taken")
+}
+
 // Puts a finished Op on the list `wait` reports from.
-priv fn finish(@inout c: Core, o: unsafe *Op) unsafe {
+priv inline fn finish(@inout c: Core, o: unsafe *Op) unsafe {
     o->state = DONE
     o->next  = &null
     if c.done_tail == &null {
@@ -531,22 +605,35 @@ priv fn finish(@inout c: Core, o: unsafe *Op) unsafe {
 }
 
 // Reports `o`. Nothing reads the Op after this: the caller may reuse it.
-priv fn report(o: unsafe *Op, @inout out: [Completion]) unsafe {
-    const token = o as usize
-    const key   = o->key
+priv inline fn report(o: unsafe *Op, @inout out: [Completion]) unsafe {
     o->state         = IDLE
     o->src->pending = o->src->pending - 1
+    @likely
+    if !o->cancelled && o->code == 0 {
+        out.push(Completion::Finished { key: o->key, token: o as usize, bytes: o->bytes })
+        return
+    }
+
+    report_other(o, &out)
+}
+
+@no_inline
+priv fn report_other(o: unsafe *Op, @inout out: [Completion]) unsafe {
     if o->cancelled {
-        out.push(Completion::Cancelled { key: key, token: token })
-    } else if o->code != 0 {
-        out.push(Completion::Failed { key: key, token: token, error: io_error(o->code) })
+        out.push(Completion::Cancelled { key: o->key, token: o as usize })
     } else {
-        out.push(Completion::Finished { key: key, token: token, bytes: o->bytes })
+        out.push(Completion::Failed { key: o->key, token: o as usize, error: io_error(o->code) })
     }
 }
 
-// Reports finished Ops while `out` has room.
-priv fn drain(@inout c: Core, @inout out: [Completion]) unsafe {
+// Reports finished Ops, then ended children, while `out` has room.
+priv inline fn drain(@inout c: Core, @inout out: [Completion]) unsafe {
+    if c.done_head != &null || c.exits != &null {
+        drain_lists(&c, &out)
+    }
+}
+
+priv fn drain_lists(@inout c: Core, @inout out: [Completion]) unsafe {
     while c.done_head != &null && out.size() < out.capacity() {
         const unsafe *o = c.done_head
         c.done_head = o->next
@@ -556,6 +643,48 @@ priv fn drain(@inout c: Core, @inout out: [Completion]) unsafe {
 
         report(o, &out)
     }
+
+    while c.exits != &null && out.size() < out.capacity() {
+        const unsafe *src = c.exits
+        c.exits   = src->next
+        src->next = &null
+        out.push(Completion::ChildExited { key: src->key })
+    }
+}
+
+// Reports that the child `src` watches ended; with no room in `out`, the
+// next `wait` does.
+priv fn exit_ready(@inout c: Core, src: unsafe *Source, @inout out: [Completion]) unsafe {
+    if out.size() < out.capacity() {
+        out.push(Completion::ChildExited { key: src->key })
+        return
+    }
+
+    src->next = c.exits
+    c.exits   = src
+}
+
+// A detached watch reports nothing after: its end is taken back if `wait`
+// had no room for it yet.
+priv fn unlink_exit_ready(@inout c: Core, src: unsafe *Source) unsafe {
+    var prev: unsafe *Source = &null
+    var unsafe *at = c.exits
+    while at != &null && at != src {
+        prev = at
+        at   = at->next
+    }
+
+    if at == &null {
+        return
+    }
+
+    if prev == &null {
+        c.exits = src->next
+    } else {
+        prev->next = src->next
+    }
+
+    src->next = &null
 }
 
 // How many OS events `wait` may take: one per free slot of `out`, at most `max`.
@@ -581,7 +710,7 @@ priv fn whole_ms(ns: u64) -> u64 {
 
 eval if !(defined!(_WIN32) && !defined!(__UEFI__)) {
     // One try of `o`. False: the handle has nothing now, and `o` is as it was.
-    priv fn attempt(o: unsafe *Op) unsafe -> bool {
+    priv inline fn attempt(o: unsafe *Op) unsafe -> bool {
         const r = raw_io(o)
         if r == WOULD_BLOCK {
             return false
@@ -620,8 +749,10 @@ eval if !(defined!(_WIN32) && !defined!(__UEFI__)) {
     }
 
     // Makes the queued Ops of one direction, oldest first, until one would
-    // wait; with `once`, at most one, for a handle that blocks.
-    priv fn pump(@inout c: Core, src: unsafe *Source, dir: usize, once: bool) unsafe {
+    // wait; with `once`, at most one, for a handle that blocks. A finished
+    // Op goes into `out` when it has room and no older one waits on the
+    // poller's list, else onto that list.
+    priv fn pump(@inout c: Core, src: unsafe *Source, dir: usize, once: bool, @inout out: [Completion]) unsafe {
         loop {
             var unsafe *o = src->rhead
             if dir == WRITE {
@@ -644,7 +775,12 @@ eval if !(defined!(_WIN32) && !defined!(__UEFI__)) {
                 }
             }
 
-            finish(&c, o)
+            if c.done_head == &null && out.size() < out.capacity() {
+                report(o, &out)
+            } else {
+                finish(&c, o)
+            }
+
             if once {
                 return
             }
@@ -653,7 +789,7 @@ eval if !(defined!(_WIN32) && !defined!(__UEFI__)) {
 
     // A submit where the handle does not block: made now when nothing is
     // queued ahead of it, else queued.
-    priv fn submit_ready(@inout c: Core, o: unsafe *Op) unsafe {
+    priv inline fn submit_ready(@inout c: Core, o: unsafe *Op) unsafe {
         var unsafe *head = o->src->rhead
         if o->dir == WRITE {
             head = o->src->whead
@@ -856,10 +992,12 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     // The bytes done, WOULD_BLOCK, or the failure's code negated. An
     // interrupted call is made again.
     priv fn raw_io(o: unsafe *Op) unsafe -> isize {
+        @unlikely
         if o->how == ACCEPT {
             return raw_accept(o)
         }
 
+        @unlikely
         if o->how == CONNECT {
             return raw_connect(o)
         }
@@ -1070,7 +1208,7 @@ eval if defined!(__linux__) {
     // Tells the kernel of the sqes written since the last call and, with
     // `min` above 0, sleeps until that many completions are there or
     // `timeout_ns` passes. A wait that a signal or its time ends answers 0.
-    priv fn ring_enter(@inout c: Core, min: u32, timeout_ns: u64?) unsafe -> isize {
+    priv inline fn ring_enter(@inout c: Core, min: u32, timeout_ns: u64?) unsafe -> isize {
         __builtin_atomic_store(c.ring.sq_tail as *u32, (c.ring.tail & 0xFFFFFFFF) as u32, MemoryOrder::Release)
         var ts:    linux_types::KernelTimespec
         var arg:   linux_types::IoUringGeteventsArg
@@ -1078,15 +1216,15 @@ eval if defined!(__linux__) {
         var argp:  unsafe *const void = &null
         var argsz: usize              = 0
         if min != 0 {
-            flags = linux_shim::IORING_ENTER_GETEVENTS | linux_shim::IORING_ENTER_EXT_ARG
+            flags = linux_shim::IORING_ENTER_GETEVENTS
             if timeout_ns != null {
+                flags      = flags | linux_shim::IORING_ENTER_EXT_ARG
                 ts.tv_sec  = (timeout_ns / 1000000000) as i64
                 ts.tv_nsec = (timeout_ns % 1000000000) as i64
                 arg.ts     = (((unsafe &ts) as unsafe *void) as usize) as u64
+                argp       = (unsafe &arg) as unsafe *const void
+                argsz      = sizeof linux_types::IoUringGeteventsArg
             }
-
-            argp  = (unsafe &arg) as unsafe *const void
-            argsz = sizeof linux_types::IoUringGeteventsArg
         }
 
         loop {
@@ -1113,11 +1251,12 @@ eval if defined!(__linux__) {
         }
     }
 
-    // A free sqe, zeroed. Null when the ring is full and the kernel takes
-    // no more until completions are reaped.
-    priv fn ring_sqe(@inout c: Core) unsafe -> unsafe *linux_types::IoUringSqe {
+    // A free sqe, zeroed. Null only when the kernel refuses the sqes
+    // queued even with every completion taken off the ring.
+    priv inline fn ring_sqe(@inout c: Core) unsafe -> unsafe *linux_types::IoUringSqe {
+        @unlikely
         if c.ring.tail - c.ring.sent >= (c.ring.entries as u64) {
-            ring_enter(&c, 0, null)
+            ring_full(&c)
             if c.ring.tail - c.ring.sent >= (c.ring.entries as u64) {
                 return &null
             }
@@ -1143,8 +1282,9 @@ eval if defined!(__linux__) {
     }
 
     // Writes `o` into the ring. False: the ring is full.
-    priv fn ring_queue(@inout c: Core, o: unsafe *Op) unsafe -> bool {
+    priv inline fn ring_queue(@inout c: Core, o: unsafe *Op) unsafe -> bool {
         const unsafe *s = ring_sqe(&c)
+        @unlikely
         if s == &null {
             return false
         }
@@ -1152,50 +1292,13 @@ eval if defined!(__linux__) {
         s->fd        = o->src->raw.value as i32
         s->user_data = (o as usize) as u64
         o->state     = FLIGHT
-        if o->how == ACCEPT {
-            // the kernel writes the peer's length into the Op as it finishes
-            s->opcode   = linux_shim::IORING_OP_ACCEPT
-            s->op_flags = linux_misc::SOCK_CLOEXEC as u32
-            o->alen     = cold::clamp_u32(o->rbuf.size())
-            if o->rbuf.size() != 0 {
-                s->addr = (((unsafe &o->rbuf[0]) as unsafe *void) as usize) as u64
-                s->off  = (((unsafe &o->alen) as unsafe *void) as usize) as u64
-            }
-
-            return true
-        }
-
-        if o->how == CONNECT {
-            s->opcode = linux_shim::IORING_OP_CONNECT
-            s->off    = o->wbuf.size() as u64
-            if o->wbuf.size() != 0 {
-                s->addr = (((unsafe &o->wbuf[0]) as unsafe *const void) as usize) as u64
-            }
-
+        @unlikely
+        if o->how != PLAIN {
+            ring_sock(s, o)
             return true
         }
 
         var n: usize = 0
-        if o->how == SOCK {
-            if o->dir == WRITE {
-                s->opcode   = linux_shim::IORING_OP_SEND
-                s->op_flags = posix_socket::MSG_NOSIGNAL as u32
-                n           = o->wbuf.size()
-                if n != 0 {
-                    s->addr = (((unsafe &o->wbuf[0]) as unsafe *const void) as usize) as u64
-                }
-            } else {
-                s->opcode = linux_shim::IORING_OP_RECV
-                n         = o->rbuf.size()
-                if n != 0 {
-                    s->addr = (((unsafe &o->rbuf[0]) as unsafe *void) as usize) as u64
-                }
-            }
-
-            s->len = cold::clamp_i32(n) as u32
-            return true
-        }
-
         if o->dir == WRITE {
             s->opcode = linux_shim::IORING_OP_WRITE
             n         = o->wbuf.size()
@@ -1220,8 +1323,54 @@ eval if defined!(__linux__) {
         return true
     }
 
+    // The sqe of a socket's accept, connect, send or receive.
+    @no_inline
+    priv fn ring_sock(s: unsafe *linux_types::IoUringSqe, o: unsafe *Op) unsafe {
+        if o->how == ACCEPT {
+            // the kernel writes the peer's length into the Op as it finishes
+            s->opcode   = linux_shim::IORING_OP_ACCEPT
+            s->op_flags = linux_misc::SOCK_CLOEXEC as u32
+            o->alen     = cold::clamp_u32(o->rbuf.size())
+            if o->rbuf.size() != 0 {
+                s->addr = (((unsafe &o->rbuf[0]) as unsafe *void) as usize) as u64
+                s->off  = (((unsafe &o->alen) as unsafe *void) as usize) as u64
+            }
+
+            return
+        }
+
+        if o->how == CONNECT {
+            s->opcode = linux_shim::IORING_OP_CONNECT
+            s->off    = o->wbuf.size() as u64
+            if o->wbuf.size() != 0 {
+                s->addr = (((unsafe &o->wbuf[0]) as unsafe *const void) as usize) as u64
+            }
+
+            return
+        }
+
+        var n: usize = 0
+        if o->dir == WRITE {
+            s->opcode   = linux_shim::IORING_OP_SEND
+            s->op_flags = posix_socket::MSG_NOSIGNAL as u32
+            n           = o->wbuf.size()
+            if n != 0 {
+                s->addr = (((unsafe &o->wbuf[0]) as unsafe *const void) as usize) as u64
+            }
+        } else {
+            s->opcode = linux_shim::IORING_OP_RECV
+            n         = o->rbuf.size()
+            if n != 0 {
+                s->addr = (((unsafe &o->rbuf[0]) as unsafe *void) as usize) as u64
+            }
+        }
+
+        s->len = cold::clamp_i32(n) as u32
+    }
+
     // Keeps one poll request on the wake eventfd in the ring.
-    priv fn ring_arm(@inout c: Core) unsafe {
+    priv inline fn ring_arm(@inout c: Core) unsafe {
+        @likely
         if c.ring.armed {
             return
         }
@@ -1243,16 +1392,70 @@ eval if defined!(__linux__) {
         linux_sys::read(fd as i32, (unsafe &count) as unsafe *void, 8)
     }
 
-    // Reports the ring's completions while `out` has room.
-    priv fn ring_reap(@inout c: Core, @inout out: [Completion]) unsafe {
+    // The sqes have no room: send them. A kernel that holds completions
+    // back (the completion ring full) takes none until the ring is read,
+    // so every completion goes to the side lists first.
+    @cold_path @no_inline
+    priv fn ring_full(@inout c: Core) unsafe {
+        var none: [Completion] = []
+        ring_reap(&c, &none, 0)
+        ring_enter(&c, 0, null)
+    }
+
+    // `ring_reap` for a wait: a read, write, send or receive that finished,
+    // as most are, is reported here; at the first completion of any other
+    // kind (a wake, an exit, an accept or connect, a failure, a signal) or
+    // with `out` full, ring_reap takes that one and the rest.
+    priv inline fn ring_reap_fast(@inout c: Core, @inout out: [Completion]) unsafe {
         var   head = *c.ring.cq_head
         const tail = __builtin_atomic_load(c.ring.cq_tail as *const u32, MemoryOrder::Acquire)
-        while head != tail && out.size() < out.capacity() {
+        while head != tail {
             const unsafe *e = c.ring.cqes + ((head & c.ring.cq_mask) as usize)
             const data = e->user_data
             const res  = e->res
+            // an Op's address has its two low bits clear; WAKE_TAG and an
+            // exit's tag do not, and 0 is a cancel's
+            @unlikely
+            if data == 0 || (data & 3) != 0 || res < 0 || out.size() >= out.capacity() || ((data as usize) as unsafe *Op)->how > SOCK {
+                __builtin_atomic_store(c.ring.cq_head as *u32, head, MemoryOrder::Release)
+                ring_reap(&c, &out, 0)
+                return
+            }
+
             head = (((head as u64) + 1) & 0xFFFFFFFF) as u32
+            const unsafe *o = (data as usize) as unsafe *Op
+            o->state         = IDLE
+            o->src->pending = o->src->pending - 1
+            out.push(Completion::Finished { key: o->key, token: o as usize, bytes: res as usize })
+        }
+
+        __builtin_atomic_store(c.ring.cq_head as *u32, head, MemoryOrder::Release)
+    }
+
+    // Takes every completion off the ring: into `out` while it has room,
+    // else onto the side lists the next `wait` reports from, so a ring left
+    // full never holds one back. The completion of the request tagged `drop`
+    // is thrown away; true when it was there.
+    priv fn ring_reap(@inout c: Core, @inout out: [Completion], drop: u64) unsafe -> bool {
+        var found = false
+        loop {
+            // read again each time: a request asked again below may take
+            // completions itself when the sqes are full
+            const head = *c.ring.cq_head
+            if head == __builtin_atomic_load(c.ring.cq_tail as *const u32, MemoryOrder::Acquire) {
+                return found
+            }
+
+            const unsafe *e = c.ring.cqes + ((head & c.ring.cq_mask) as usize)
+            const data = e->user_data
+            const res  = e->res
+            __builtin_atomic_store(c.ring.cq_head as *u32, (((head as u64) + 1) & 0xFFFFFFFF) as u32, MemoryOrder::Release)
             if data == 0 {
+                continue
+            }
+
+            if data == drop {
+                found = true
                 continue
             }
 
@@ -1266,7 +1469,7 @@ eval if defined!(__linux__) {
                 const unsafe *src = ((data - 1) as usize) as unsafe *Source
                 src->armed = false
                 if res >= 0 {
-                    out.push(Completion::ChildExited { key: src->key })
+                    exit_ready(&c, src, &out)
                 }
 
                 continue
@@ -1293,24 +1496,87 @@ eval if defined!(__linux__) {
                 o->code = -res
             }
 
-            report(o, &out)
+            if out.size() < out.capacity() {
+                report(o, &out)
+            } else {
+                finish(&c, o)
+            }
         }
-
-        __builtin_atomic_store(c.ring.cq_head as *u32, head, MemoryOrder::Release)
     }
 
-    // Whole milliseconds for epoll, rounded up; -1 for no limit.
-    priv fn epoll_ms(timeout_ns: u64?) -> i32 {
-        if timeout_ns == null {
-            return -1
+    // whether the kernel has epoll_pwait2 (5.11); asked once
+    priv eval PROBE_UNKNOWN: u8 = 0
+    priv eval PROBE_PRESENT: u8 = 1
+    priv eval PROBE_ABSENT:  u8 = 2
+    priv static pwait2_state: u8 = 0
+
+    // the epoll data of the timer; Sources are aligned and the wake is 0
+    priv eval TIMER_TAG: u64 = 1
+
+    // Waits in the epoll set for at most `limit` (null: no limit), to the
+    // nanosecond: epoll_pwait's milliseconds where they say it exactly.
+    priv inline fn epoll_sleep(@inout c: Core, ev: unsafe *linux_types::EpollEvent, max: i32, limit: u64?) unsafe -> isize {
+        if limit == null {
+            return linux_sys::epoll_pwait(c.raw as i32, ev, max, -1, &null)
         }
 
-        const ms = whole_ms(timeout_ns)
-        if ms >= 0x7FFFFFFF {
-            return 0x7FFFFFFF
+        if limit == 0 {
+            return linux_sys::epoll_pwait(c.raw as i32, ev, max, 0, &null)
         }
 
-        return ms as i32
+        if limit % 1000000 == 0 && limit / 1000000 <= 0x7FFFFFFF {
+            return linux_sys::epoll_pwait(c.raw as i32, ev, max, (limit / 1000000) as i32, &null)
+        }
+
+        return epoll_sleep_ns(&c, ev, max, limit)
+    }
+
+    // A wait whose limit is no whole number of milliseconds: epoll_pwait2
+    // takes it; before 5.11 a timerfd in the set ends the wait.
+    @no_inline
+    priv fn epoll_sleep_ns(@inout c: Core, ev: unsafe *linux_types::EpollEvent, max: i32, limit: u64) unsafe -> isize {
+        var it: linux_types::KernelItimerspec
+        it.it_value.tv_sec  = (limit / 1000000000) as i64
+        it.it_value.tv_nsec = (limit % 1000000000) as i64
+        if __builtin_atomic_load(const &pwait2_state, MemoryOrder::Relaxed) != PROBE_ABSENT {
+            const r = linux_sys::epoll_pwait2(c.raw as i32, ev, max, unsafe &it.it_value, &null)
+            // EPERM: a seccomp profile older than the call
+            if !cold::probe_enosys(r) && !cold::probe_eperm(r) {
+                __builtin_atomic_store(&pwait2_state, PROBE_PRESENT, MemoryOrder::Relaxed)
+                return r
+            }
+
+            __builtin_atomic_store(&pwait2_state, PROBE_ABSENT, MemoryOrder::Relaxed)
+        }
+
+        if c.timer == -1 {
+            const t = linux_sys::timerfd_create(posix_misc::CLOCK_MONOTONIC, linux_misc::TFD_CLOEXEC | linux_misc::TFD_NONBLOCK)
+            if failed(t) {
+                return t
+            }
+
+            const r = epoll_add(&c, t as i32, linux_misc::EPOLLIN, TIMER_TAG)
+            if failed(r) {
+                linux_sys::close(t as i32)
+                return r
+            }
+
+            c.timer = t
+        }
+
+        const set = linux_sys::timerfd_settime(c.timer as i32, 0, unsafe &it, &null)
+        if failed(set) {
+            return set
+        }
+
+        const n = linux_sys::epoll_pwait(c.raw as i32, ev, max, -1, &null)
+        // Disarmed whether it fired or not: one left running would end a
+        // later wait early. Disarming also drops a tick not read, so its
+        // event, if `n` holds it, is only skipped.
+        it.it_value.tv_sec  = 0
+        it.it_value.tv_nsec = 0
+        linux_sys::timerfd_settime(c.timer as i32, 0, unsafe &it, &null)
+        return n
     }
 
     // Reports each child on the SIGCHLD list that has ended (not reaped:
@@ -1415,6 +1681,11 @@ eval if defined!(__linux__) {
             linux_sys::close(c.wake as i32)
             c.wake = -1
         }
+
+        if c.timer != -1 {
+            linux_sys::close(c.timer as i32)
+            c.timer = -1
+        }
     }
 
     priv fn os_attach(@inout c: Core, src: unsafe *Source) unsafe panic(SpawnError!) {
@@ -1513,42 +1784,25 @@ eval if defined!(__linux__) {
 
         s->opcode = linux_shim::IORING_OP_ASYNC_CANCEL
         s->addr   = tag
-        loop {
-            var   head  = *c.ring.cq_head
-            const tail  = __builtin_atomic_load(c.ring.cq_tail as *const u32, MemoryOrder::Acquire)
-            var   found = false
-            var   there: u32 = 0
-            while head != tail {
-                const unsafe *e = c.ring.cqes + ((head & c.ring.cq_mask) as usize)
-                if e->user_data == tag {
-                    e->user_data = 0
-                    found        = true
-                }
-
-                head  = (((head as u64) + 1) & 0xFFFFFFFF) as u32
-                there = there + 1
-            }
-
-            if found {
-                return
-            }
-
-            // The request is cancelled or was finished already: either way
-            // its completion comes. Wait for one more than is there now.
-            // shortcut: a ring left full of unreaped completions holds this one back; reap into a side list if that is ever seen
-            const r = ring_enter(&c, there + 1, null)
+        // The request is cancelled or was finished already: either way its
+        // completion comes. Every other completion goes to the side lists,
+        // so the ring is empty before each sleep and has room for it.
+        var none: [Completion] = []
+        while !ring_reap(&c, &none, tag) {
+            const r = ring_enter(&c, 1, null)
             if failed(r) && r != neg(posix_errno::EBUSY) {
                 cold::fail_net((-r) as i32)
             }
         }
     }
 
-    priv fn os_submit(@inout c: Core, o: unsafe *Op) unsafe panic(NetError!) {
+    priv inline fn os_submit(@inout c: Core, o: unsafe *Op) unsafe panic(NetError!) {
         if !c.ring.on {
             submit_ready(&c, o)
             return
         }
 
+        @unlikely
         if !ring_queue(&c, o) {
             o->src->pending = o->src->pending - 1
             cold::fail_net(posix_errno::EBUSY)
@@ -1579,7 +1833,8 @@ eval if defined!(__linux__) {
         unsafe linux_sys::write(wake as i32, (unsafe &one) as unsafe *const void, 8)
     }
 
-    priv fn os_wait(@inout c: Core, @inout out: [Completion], timeout_ns: u64?) unsafe panic(NetError!) {
+    priv inline fn os_wait(@inout c: Core, @inout out: [Completion], timeout_ns: u64?) unsafe panic(NetError!) {
+        @likely
         if c.ring.on {
             ring_arm(&c)
             // what is there already needs no sleep, only the queued sqes sent
@@ -1592,32 +1847,37 @@ eval if defined!(__linux__) {
             }
 
             // EBUSY, EAGAIN: the kernel wants completions reaped first, which is next
+            @unlikely
             if failed(r) && r != neg(posix_errno::EBUSY) && r != neg(posix_errno::EAGAIN) {
                 cold::trap_misuse((-r) as i32)
                 cold::fail_net((-r) as i32)
             }
 
-            ring_reap(&c, &out)
+            ring_reap_fast(&c, &out)
             return
         }
 
+        epoll_wait(&c, &out, timeout_ns)
+    }
+
+    // A wait on epoll.
+    @no_inline
+    priv fn epoll_wait(@inout c: Core, @inout out: [Completion], timeout_ns: u64?) unsafe panic(NetError!) {
         const max = room(out, 64)
         if max == 0 {
             return
         }
 
-        var events: [linux_types::EpollEvent; 64]
-        var ms = epoll_ms(timeout_ns)
+        var limit? = timeout_ns
         if c.sources != &null {
             reap_exits(&c, &out)
         }
 
         if out.size() > 0 {
-            ms = 0
+            limit = 0
         }
 
-        // shortcut: whole milliseconds; epoll_pwait2 (5.11) takes nanoseconds, but a kernel that new runs the ring unless a sandbox forbids it
-        const n = linux_sys::epoll_pwait(c.raw as i32, unsafe &events[0], max as i32, ms, &null)
+        const n = epoll_sleep(&c, unsafe &c.table.events[0], max as i32, limit)
         if failed(n) {
             if cold::interrupted_neg(n) {
                 return
@@ -1628,8 +1888,12 @@ eval if defined!(__linux__) {
         }
 
         for var i: usize = 0; i < (n as usize); ++i {
-            const unsafe *e = unsafe &events[i]
+            const unsafe *e = unsafe &c.table.events[i]
             const data = linux_types::epoll_data_u64(e)
+            if data == TIMER_TAG {
+                continue
+            }
+
             if data == 0 {
                 wake_drain(c.wake)
                 // a SIGCHLD, or a `wake` call: either way look again
@@ -1643,17 +1907,17 @@ eval if defined!(__linux__) {
             const unsafe *src = (data as usize) as unsafe *Source
             if src->kind == EXIT {
                 src->armed = false
-                out.push(Completion::ChildExited { key: src->key })
+                exit_ready(&c, src, &out)
                 continue
             }
 
             const what = e->events
             if (what & (linux_misc::EPOLLIN | linux_misc::EPOLLRDHUP | linux_misc::EPOLLHUP | linux_misc::EPOLLERR)) != 0 {
-                pump(&c, src, READ, false)
+                pump(&c, src, READ, false, &out)
             }
 
             if (what & (linux_misc::EPOLLOUT | linux_misc::EPOLLHUP | linux_misc::EPOLLERR)) != 0 {
-                pump(&c, src, WRITE, false)
+                pump(&c, src, WRITE, false, &out)
             }
         }
 
@@ -1820,7 +2084,6 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             return
         }
 
-        var events: [kq_libc::Kevent; 64]
         var ts:     posix_types::Timespec
         var limit:  unsafe *const posix_types::Timespec = &null
         if out.size() > 0 {
@@ -1831,7 +2094,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             limit      = unsafe &ts
         }
 
-        const n = kq_call(c.raw as i32, &null, 0, unsafe &events[0], max, limit)
+        const n = kq_call(c.raw as i32, &null, 0, unsafe &c.table.events[0], max, limit)
         if n == -1 {
             const code = cold::libc_code()
             if cold::interrupted(code) {
@@ -1843,7 +2106,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         }
 
         for var i: usize = 0; i < (n as usize); ++i {
-            const unsafe *e   = unsafe &events[i]
+            const unsafe *e   = unsafe &c.table.events[i]
             const filter      = e->filter
             const unsafe *src = (e->udata as usize) as unsafe *Source
             if src == &null {
@@ -1854,9 +2117,9 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
                 src->armed = false
                 out.push(Completion::ChildExited { key: src->key })
             } else if filter == kq_event::EVFILT_READ {
-                pump(&c, src, READ, false)
+                pump(&c, src, READ, false, &out)
             } else if filter == kq_event::EVFILT_WRITE {
-                pump(&c, src, WRITE, false)
+                pump(&c, src, WRITE, false, &out)
             }
         }
 
@@ -2200,9 +2463,8 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             ms = whole_ms(timeout_ns) as u32
         }
 
-        var entries: [win_types::OVERLAPPED_ENTRY; 64]
         var got:     u32                              = 0
-        if win::GetQueuedCompletionStatusEx(hnd(c.raw), unsafe &entries[0], max as u32, unsafe &got, ms, 0) == 0 {
+        if win::GetQueuedCompletionStatusEx(hnd(c.raw), unsafe &c.table.entries[0], max as u32, unsafe &got, ms, 0) == 0 {
             const code = cold::win_code()
             if code == winerror_misc::WAIT_TIMEOUT as i32 {
                 return
@@ -2213,7 +2475,7 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         }
 
         for var i: usize = 0; i < (got as usize); ++i {
-            const unsafe *e = unsafe &entries[i]
+            const unsafe *e = unsafe &c.table.entries[i]
             if e->lpOverlapped == &null {
                 // an exit watch's packet; a wake's has no bytes and says nothing
                 if e->dwNumberOfBytesTransferred == EXIT_MARK {
@@ -2238,17 +2500,46 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         }
     }
 
-    // One read or write that is taken back at once when it would wait. The
-    // event's low bit keeps the result off a completion port the handle is
-    // bound to.
-    // shortcut: an event is made per call; keep one per thread if this is ever hot
-    priv fn now_windows(h: RawHandle, at: unsafe *void, size: usize, write: bool) unsafe panic(FsError!) -> usize? {
-        const unsafe *hh = hnd(h.value)
+    // The event `now_windows` waits on, one per thread: made at the
+    // thread's first call, closed when the thread ends. ReadFile and
+    // WriteFile reset it as they start, so it serves every call.
+    priv class NowEvent {
+        pub var h: usize = 0
+
+        pub fn NowEvent(self) {}
+
+        @copy fn NowEvent(self, const other: Self) = delete
+        @move fn NowEvent(self, other: Self) = delete
+
+        pub fn op finally(self) {
+            if self.h != 0 {
+                unsafe win::CloseHandle(hnd(self.h as isize))
+            }
+        }
+    }
+
+    priv thread now_event: NowEvent
+
+    @cold_path @no_inline
+    priv fn now_event_make() unsafe panic(FsError!) {
         const unsafe *ev = win::CreateEventW(&null, 1, 0, &null)
         if ev == &null {
             cold::fs_null()
         }
 
+        now_event.h = ev as usize
+    }
+
+    // One read or write that is taken back at once when it would wait. The
+    // event's low bit keeps the result off a completion port the handle is
+    // bound to.
+    priv fn now_windows(h: RawHandle, at: unsafe *void, size: usize, write: bool) unsafe panic(FsError!) -> usize? {
+        const unsafe *hh = hnd(h.value)
+        if now_event.h == 0 {
+            now_event_make()
+        }
+
+        const unsafe *ev = hnd(now_event.h as isize)
         var ov: win_types::OVERLAPPED
         var n:  u32                   = 0
         ov.hEvent = unsafe (((ev as usize) | 1) as unsafe *void)
@@ -2272,7 +2563,6 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             }
         }
 
-        win::CloseHandle(ev)
         if code == 0 {
             return n as usize
         }
@@ -2318,13 +2608,21 @@ eval if !(defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) ||
         return __builtin_atomic_exchange(&woken, 0, MemoryOrder::AcqRel) != 0
     }
 
-    priv fn os_create(@inout c: Core) unsafe panic(SpawnError!) {}
+    priv fn os_create(@inout c: Core) unsafe panic(SpawnError!) {
+        eval if defined!(__wasi__) {
+            table_fit(&c)
+        }
+    }
 
     priv fn os_close(@inout c: Core) unsafe {}
 
     priv fn os_attach(@inout c: Core, src: unsafe *Source) unsafe panic(SpawnError!) {
         src->next = c.sources
         c.sources  = src
+        eval if defined!(__wasi__) {
+            c.table.count = c.table.count + 1
+            table_fit(&c)
+        }
     }
 
     priv fn os_detach(@inout c: Core, src: unsafe *Source) unsafe panic(NetError!) {
@@ -2344,6 +2642,10 @@ eval if !(defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) ||
         } else {
             prev->next = src->next
         }
+
+        eval if defined!(__wasi__) {
+            c.table.count = c.table.count - 1
+        }
     }
 
     priv fn os_cancel(@inout c: Core, src: unsafe *Source, o: unsafe *Op) unsafe {
@@ -2352,6 +2654,9 @@ eval if !(defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) ||
 
     priv fn os_wake(raw: isize, wake: isize) {
         __builtin_atomic_store(&woken, 1, MemoryOrder::Release)
+        eval if defined!(__wasi__) && defined!(__wasm_atomics__) {
+            sync::wake_all(const &woken)
+        }
     }
 }
 
@@ -2422,25 +2727,37 @@ eval if defined!(__wasi__) {
         return -(r as isize)
     }
 
+    // Room in the table for every attached Source's two subscriptions and
+    // the clock's. It only grows.
+    priv fn table_fit(@inout c: Core) unsafe {
+        const need = 2 * c.table.count + 1
+        if c.table.subs.size() < need {
+            var sub: wasi::Subscription
+            var ev:  wasi::Event
+            c.table.subs.resize(need, sub)
+            c.table.evs.resize(need, ev)
+        }
+    }
+
     priv fn os_wait(@inout c: Core, @inout out: [Completion], timeout_ns: u64?) unsafe panic(NetError!) {
-        var subs: [wasi::Subscription; 64]
-        var evs:  [wasi::Event; 64]
-        var n:    usize                    = 0
+        const unsafe *subs = unsafe &c.table.subs[0]
+        var n: usize = 0
         var unsafe *src = c.sources
-        // shortcut: 63 waiting handles a call, the rest wait for the next; grow the arrays if a program has more
-        while src != &null && n + 2 < 64 {
+        while src != &null {
             if src->rhead != &null {
-                subs[n].userdata                       = (src as usize) as u64
-                subs[n].u.tag                          = wasip1::EVENTTYPE_FD_READ as u8
-                subs[n].u.u.fd_read.file_descriptor    = src->raw.value as i32
-                n                                      = n + 1
+                const unsafe *s = subs + n
+                s->userdata                    = (src as usize) as u64
+                s->u.tag                       = wasip1::EVENTTYPE_FD_READ as u8
+                s->u.u.fd_read.file_descriptor = src->raw.value as i32
+                n                              = n + 1
             }
 
             if src->whead != &null {
-                subs[n].userdata                       = ((src as usize) as u64) | 1
-                subs[n].u.tag                          = wasip1::EVENTTYPE_FD_WRITE as u8
-                subs[n].u.u.fd_write.file_descriptor   = src->raw.value as i32
-                n                                      = n + 1
+                const unsafe *s = subs + n
+                s->userdata                     = ((src as usize) as u64) | 1
+                s->u.tag                        = wasip1::EVENTTYPE_FD_WRITE as u8
+                s->u.u.fd_write.file_descriptor = src->raw.value as i32
+                n                               = n + 1
             }
 
             src = src->next
@@ -2452,20 +2769,35 @@ eval if defined!(__wasi__) {
         }
 
         eval if defined!(__wasm_atomics__) {
-            // shortcut: poll_oneoff cannot be woken by another thread, so a wait is cut to a millisecond and ends empty; the caller waits again
+            // Nothing queued: the wait is on the wake word alone, to the
+            // nanosecond, and another thread's `wake` ends it at once.
+            if n == 0 {
+                if limit == null || limit != 0 {
+                    sync::wait(const &woken, 0, limit)
+                    take_wake()
+                }
+
+                return
+            }
+
+            // poll_oneoff takes no wake from another thread, and WASI
+            // preview 1 makes no handle a thread could write to end it, so
+            // a wait on handles is cut into 1 ms slices: a wake ends it
+            // within one, as an empty list.
             if limit == null || limit > 1000000 {
                 limit = 1000000
             }
         }
 
         if limit != null {
-            subs[n].userdata            = 0
-            subs[n].u.tag               = wasip1::EVENTTYPE_CLOCK as u8
-            subs[n].u.u.clock.id        = wasip1::CLOCKID_MONOTONIC
-            subs[n].u.u.clock.timeout   = limit
-            subs[n].u.u.clock.precision = 1
-            subs[n].u.u.clock.flags     = 0
-            n                           = n + 1
+            const unsafe *s = subs + n
+            s->userdata            = 0
+            s->u.tag               = wasip1::EVENTTYPE_CLOCK as u8
+            s->u.u.clock.id        = wasip1::CLOCKID_MONOTONIC
+            s->u.u.clock.timeout   = limit
+            s->u.u.clock.precision = 1
+            s->u.u.clock.flags     = 0
+            n                      = n + 1
         }
 
         // nothing queued and no limit: only a wake could end this wait, and
@@ -2474,8 +2806,9 @@ eval if defined!(__wasi__) {
             return
         }
 
+        const unsafe *evs = unsafe &c.table.evs[0]
         var got: u32 = 0
-        const r = wasi::poll_oneoff(unsafe &subs[0], unsafe &evs[0], n, unsafe &got)
+        const r = wasi::poll_oneoff(subs, evs, n, unsafe &got)
         if r != 0 {
             if cold::interrupted_ret(r) {
                 return
@@ -2485,12 +2818,12 @@ eval if defined!(__wasi__) {
         }
 
         for var i: usize = 0; i < (got as usize); ++i {
-            const data = evs[i].userdata
+            const data = (evs + i)->userdata
             if data == 0 {
                 continue
             }
 
-            pump(&c, ((data & ~(1 as u64)) as usize) as unsafe *Source, (data & 1) as usize, true)
+            pump(&c, ((data & ~(1 as u64)) as usize) as unsafe *Source, (data & 1) as usize, true, &out)
         }
 
         drain(&c, &out)
@@ -2578,8 +2911,8 @@ eval if !(defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) ||
         loop {
             var unsafe *src = c.sources
             while src != &null {
-                pump(&c, src, READ, false)
-                pump(&c, src, WRITE, false)
+                pump(&c, src, READ, false, &out)
+                pump(&c, src, WRITE, false, &out)
                 src = src->next
             }
 

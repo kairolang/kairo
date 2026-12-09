@@ -1,6 +1,6 @@
 /// --- The Kairo Project -------------------- Lib/os/legacy/int13.k --- ///
 ///
-///   os::legacy::int13: BIOS disk services (int 13h): CHS and LBA reads,
+///   os::legacy::int13: BIOS disk services (int 13h): CHS and LBA reads and writes,
 ///   drive parameters, the status codes.
 ///   The calls exist for 32-bit x86 and work only in 16-bit real-mode code
 ///   (--target=i686-unknown-none-code16) with DS and ES 0, which the start
@@ -133,6 +133,32 @@ eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !
             var r = c::os::bios_call(0x4200)
             r.edx = drive
             r.esi = dap as usize as u32
+            c::os::int13(&r)
+            return (r.eax >> 8) as u8
+        }
+
+        /// Writes what `dap` describes (AH=43h, AL=0: no verify). The BIOS
+        /// writes the number of sectors it transferred back into the packet.
+        pub inline fn write_ext(drive: u8, dap: unsafe *DiskAddressPacket) unsafe -> u8 {
+            var r = c::os::bios_call(0x4300)
+            r.edx = drive
+            r.esi = dap as usize as u32
+            c::os::int13(&r)
+            return (r.eax >> 8) as u8
+        }
+
+        /// Writes `count` sectors from `buf` at cylinder/head/sector
+        /// (AH=03h), with read_chs's limits.
+        pub inline fn write_chs(drive:    u8,
+                                cylinder: u16,
+                                head:     u8,
+                                sector:   u8,
+                                count:    u8,
+                                buf:      unsafe *void) unsafe -> u8 {
+            var r = c::os::bios_call(0x0300 | count as u32)
+            r.ebx = buf as usize as u32
+            r.ecx = ((cylinder as u32 & 0xFF) << 8) | ((cylinder as u32 >> 2) & 0xC0) | (sector as u32 & 0x3F)
+            r.edx = (head as u32) << 8 | drive as u32
             c::os::int13(&r)
             return (r.eax >> 8) as u8
         }

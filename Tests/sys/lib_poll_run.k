@@ -14,6 +14,7 @@ eval if defined!(__linux__) {
     import os::posix::types as posix_types
 }
 import std::ctypes::c_char
+import sys::args
 import sys::error::*
 import sys::fs
 import sys::handle
@@ -22,6 +23,7 @@ import sys::os_str::*
 import sys::pipe
 import sys::poll
 import sys::poll::Completion
+import sys::process
 import sys::signal
 import sys::time
 
@@ -126,6 +128,51 @@ fn timer(@inout p: poll::Poller) panic(NetError!) -> i32 {
     return 0
 }
 
+eval if defined!(_WIN32) {
+// A process is the program itself started again, by its first argument.
+fn start_self(mode: string) -> process::Child? {
+    try {
+        const me = process::exe_path()
+        const mode_args: [OsStr; 1] = [OsStr::of(mode)]
+        return process::start(process::Command { program: me.as_os_str(), args: mode_args[0..1], env: null, cwd: null })
+    } catch {
+        return null
+    }
+}
+
+fn child(@inout p: poll::Poller) panic(NetError!) -> i32 {
+    var c? = start_self("exit3")
+    if c == null { return 30 }
+    var src = poll::Source()
+    unsafe p.watch_exit(&src, c.handle(), 77)
+    var t: Tally
+    if !gather(&p, &t, 1) { return 32 }
+    if t.exited != 1 || t.keys != 77 { return 33 }
+    // the watch reaps nothing: the status is still there to take
+    try {
+        match c.wait() {
+            case .Exited(var code) { if code != 3 { return 35 } }
+            default { return 34 }
+        }
+    } catch {
+        return 34
+    }
+    unsafe p.detach(&src)
+
+    // a watch taken back while the child still runs reports nothing after
+    var slow? = start_self("sleep")
+    if slow == null { return 36 }
+    var watch = poll::Source()
+    unsafe p.watch_exit(&watch, slow.handle(), 78)
+    unsafe p.detach(&watch)
+    try { slow.kill() } catch { return 37 }
+    try { slow.wait() } catch { return 37 }
+    var got: [Completion] = []
+    p.wait(&got, 20000000)
+    if got.size() != 0 { return 38 }
+    return 0
+}
+} else {
 // Starts `sh -c <script>`; its process id, or -1.
 fn start_sh(script: string) unsafe -> i32 {
     var argv: [unsafe *c_char; 4]
@@ -180,6 +227,7 @@ fn child(@inout p: poll::Poller) panic(NetError!) -> i32 {
     if got.size() != 0 { return 38 }
     unsafe linux_sys::close(slow_fd as i32)
     return 0
+}
 }
 
 eval PIPES: usize = 150
@@ -246,9 +294,17 @@ fn cancel(@inout p: poll::Poller) panic(NetError!) -> i32 {
     return 0
 }
 
-// /dev/null is a handle epoll refuses: its Ops finish without an event.
+// /dev/null is a handle epoll refuses: its Ops finish without an event. On
+// Windows the null device is that handle, opened for overlapped I/O.
 fn unpolled(@inout p: poll::Poller) panic(NetError!) -> i32 {
-    var h = fs::open(OsStr::of("/dev/null"), fs::OpenOptions { write: true })
+    eval if defined!(_WIN32) {
+        const null_name = "NUL"
+        const overlapped = true
+    } else {
+        const null_name = "/dev/null"
+        const overlapped = false
+    }
+    var h = fs::open(OsStr::of(null_name), fs::OpenOptions { write: true, overlapped: overlapped })
     var src = poll::Source()
     var rec = poll::Op()
     unsafe p.attach(&src, h.raw(), 6)
@@ -262,7 +318,9 @@ fn unpolled(@inout p: poll::Poller) panic(NetError!) -> i32 {
 
 // A write to a pipe nobody reads fails as a completion, not as a raise.
 fn broken(@inout p: poll::Poller) panic(NetError!) -> i32 {
-    try { signal::ignore(signal::Signal::Pipe) } catch { return 70 }
+    eval if !defined!(_WIN32) {
+        try { signal::ignore(signal::Signal::Pipe) } catch { return 70 }
+    }
     var pp = pipe::create(true)
     var src = poll::Source()
     var rec = poll::Op()
@@ -302,10 +360,14 @@ fn run() panic(NetError!) -> i32 {
     }
 
     var p = poll::Poller::create()
-    if p.test_on_io_uring() {
-        say(b"backend: io_uring\n")
+    eval if defined!(_WIN32) {
+        say(b"backend: os\n")
     } else {
-        say(b"backend: epoll\n")
+        if p.test_on_io_uring() {
+            say(b"backend: io_uring\n")
+        } else {
+            say(b"backend: epoll\n")
+        }
     }
 
     var r = pipe_read(&p)
@@ -321,6 +383,19 @@ fn run() panic(NetError!) -> i32 {
 }
 
 fn main() -> i32 {
+    eval if defined!(_WIN32) {
+        // started again by child(): the exit code the watch is for, or a sleep until killed
+        const mode: OsStr? = args::get(1)
+        if mode != null {
+            if mode.bytes()[0] == 0x73 {
+                time::sleep_ns(60000000000)
+                return 1
+            }
+
+            return 3
+        }
+    }
+
     try {
         return run()
     } catch {

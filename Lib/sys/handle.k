@@ -194,7 +194,8 @@ pub fn set_inheritable(h: RawHandle, on: bool) panic(SpawnError!)
 // GetStdHandle gives a program with no console), else the misuse trap.
 priv fn discarded(h: RawHandle, bytes: [const u8;]) -> usize {
     eval if defined!(_WIN32) {
-        if h.value == 0 || h.value == -1 {
+        // a closed standard handle keeps its value (Wine hands out a stale one)
+        if h.value == 0 || h.value == -1 || h.value == stdout().value || h.value == stderr().value || h.value == stdin().value {
             return bytes.size()
         }
 
@@ -435,9 +436,11 @@ eval if defined!(_WIN32) {
 
 eval if backend!(uefi, legacy16, legacy, freestanding) {
     // A handle here is a console slot (0 to 2), a pipe end (odd past 2, see
-    // standin/pipe.k) or, on UEFI, a file: the address of its EFI_FILE_PROTOCOL.
+    // standin/pipe.k) or a file: on UEFI the address of its
+    // EFI_FILE_PROTOCOL, on a legacy BIOS that of its FAT record
+    // (standin/fat.k); both are aligned.
     priv inline fn is_file(h: RawHandle) -> bool {
-        eval if defined!(__UEFI__) {
+        eval if backend!(uefi, legacy16, legacy) {
             return h.value > 2 && !standin_pipe::is_pipe(h.value)
         }
         return false
@@ -453,6 +456,13 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
         eval if defined!(__UEFI__) {
             if is_file(h) {
                 return efi_read(h, &buf)
+            }
+        }
+        eval if backend!(legacy16, legacy) {
+            const read? = fat_read
+            if read != null && is_file(h) {
+                if buf.size() == 0 { return 0 }
+                return (read ?? fat_read_none)(h.value, unsafe (&buf[0] as unsafe *u8), buf.size())
             }
         }
         return standin_console::console_read(h.value, &buf)
@@ -476,6 +486,14 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
                 return efi_write(h, bytes)
             }
         }
+        eval if backend!(legacy16, legacy) {
+            const write? = fat_write
+            if write != null && is_file(h) {
+                var p: unsafe *const u8 = &null
+                if bytes.size() != 0 { p = unsafe (&bytes[0] as unsafe *const u8) }
+                return (write ?? fat_write_none)(h.value, p, bytes.size(), true)
+            }
+        }
         return standin_console::console_write(h.value, bytes)
     }
 
@@ -489,6 +507,23 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
                 return n
             }
         }
+        eval if backend!(legacy16, legacy) {
+            const seek? = fat_seek
+            if seek != null && is_file(h) {
+                const at = seek ?? fat_seek_none
+                const was = at(h.value, null)
+                at(h.value, offset)
+                var n: usize = 0
+                try {
+                    n = read_else(h, &buf)
+                } catch e {
+                    at(h.value, was)
+                    panic e
+                }
+                at(h.value, was)
+                return n
+            }
+        }
         return read_else(h, &buf)
     }
 
@@ -499,6 +534,27 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
                 efi_position(h, offset)
                 const n = efi_write(h, bytes)
                 efi_position(h, was)
+                return n
+            }
+        }
+        eval if backend!(legacy16, legacy) {
+            const seek? = fat_seek
+            const write? = fat_write
+            if seek != null && write != null && is_file(h) {
+                const at = seek ?? fat_seek_none
+                const was = at(h.value, null)
+                at(h.value, offset)
+                var n: usize = 0
+                try {
+                    var p: unsafe *const u8 = &null
+                if bytes.size() != 0 { p = unsafe (&bytes[0] as unsafe *const u8) }
+                    // a positioned write ignores append
+                    n = (write ?? fat_write_none)(h.value, p, bytes.size(), false)
+                } catch e {
+                    at(h.value, was)
+                    panic e
+                }
+                at(h.value, was)
                 return n
             }
         }
@@ -518,11 +574,34 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
                 unsafe f->Close(f)
             }
         }
+        eval if backend!(legacy16, legacy) {
+            const close? = fat_close
+            if close != null && is_file(h) {
+                (close ?? fat_close_none)(h.value)
+            }
+        }
     }
 
     priv fn close_else(@move h: Handle) panic(FsError!) {
         close_raw_else(Handle::release(h))
     }
+}
+
+eval if backend!(legacy16, legacy) {
+    // The FAT driver's file calls (standin/fat.k), set when it mounts: the
+    // driver is reached through them only, so a program that never opens a
+    // file links none of it. A handle above 2 that is not a pipe end is a
+    // FAT record once they are set.
+    prot static fat_read:  (fn(isize, unsafe *u8, usize) panic(FsError!) -> usize)? = null
+    prot static fat_write: (fn(isize, unsafe *const u8, usize, bool) panic(FsError!) -> usize)? = null
+    prot static fat_seek:  (fn(isize, u64?) panic(FsError!) -> u64)? = null
+    prot static fat_close: (fn(isize) panic(FsError!))? = null
+
+    // what `??` needs on the far side of a hook that the test above set
+    priv fn fat_read_none(h: isize, p: unsafe *u8, n: usize) panic(FsError!) -> usize { return 0 }
+    priv fn fat_write_none(h: isize, p: unsafe *const u8, n: usize, append: bool) panic(FsError!) -> usize { return 0 }
+    priv fn fat_seek_none(h: isize, to: u64?) panic(FsError!) -> u64 { return 0 }
+    priv fn fat_close_none(h: isize) panic(FsError!) { }
 }
 
 eval if defined!(__UEFI__) {

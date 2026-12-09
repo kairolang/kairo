@@ -36,6 +36,28 @@ eval if defined!(__x86_64__) || defined!(__i386__) {
         c::os::arch::x86::port_out8(port, value)
     }
 
+    /// The 16-bit word at I/O port `port`. Ring 0 only, as port_in8.
+    pub inline fn port_in16(port: u16) -> u16 {
+        return c::os::arch::x86::port_in16(port)
+    }
+
+    /// Writes the word `value` to I/O port `port`. Ring 0 only, as port_in8.
+    pub inline fn port_out16(port: u16, value: u16) {
+        c::os::arch::x86::port_out16(port, value)
+    }
+
+    /// Reads `count` words from I/O port `port` into `to` with `rep insw`: an
+    /// ATA data register's sector moves as one string instruction, which is
+    /// the transfer the drive's PIO timing is specified for.
+    pub inline fn port_in16_rep(port: u16, to: unsafe *u16, count: u32) unsafe {
+        c::os::arch::x86::port_in16_rep(port, to, count)
+    }
+
+    /// Writes `count` words at `from` to I/O port `port` with `rep outsw`.
+    pub inline fn port_out16_rep(port: u16, from: unsafe *u16, count: u32) unsafe {
+        c::os::arch::x86::port_out16_rep(port, from, count)
+    }
+
     /// Device memory at `addr`: a load or store the compiler keeps exactly as
     /// written, never merged, split, reordered against another such access or
     /// dropped. For memory-mapped I/O such as the VGA text buffer.

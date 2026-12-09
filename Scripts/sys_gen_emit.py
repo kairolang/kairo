@@ -412,7 +412,7 @@ class Gen:
                     hoist.append(f"var a{n}_h = {conv[1]}")
                     if fn.panic:    # what the holder refused (a NUL inside a path) fails before the call
                         group = snake(re.sub(r"Error$", "", fn.panic))
-                        hoist.append(f"@unlikely if a{n}_h.invalid() {{ cold::fail_{group}(cold::invalid_input()) }}")
+                        hoist.append(f"@unlikely if a{n}_h.invalid() {{ cold::fail_{group}(cold::path_error(a{n}_h.nul())) }}")
                     hoist.append(f"const unsafe *a{n} = unsafe a{n}_h.{conv[2]}")
                     args.append(f"a{n}")
                 elif isinstance(conv, tuple):

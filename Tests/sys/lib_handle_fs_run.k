@@ -39,6 +39,10 @@ fn check(dir: OsStr) panic(FsError!) -> i32 {
     }
     if files != 1 || dirs != 1 { return 10 }
 
+    // Windows may keep a name that an open handle holds until the handle closes
+    eval if defined!(_WIN32) {
+        handle::close(r)
+    }
     fs::remove_dir(OsStr::of("sub"))
     fs::remove_at(fs::cwd(), OsStr::of("moved.txt"), false)
     if fs::exists(OsStr::of("moved.txt")) { return 11 }
@@ -48,6 +52,9 @@ fn check(dir: OsStr) panic(FsError!) -> i32 {
         var clash = fs::open(OsStr::of("twice.txt"), fs::OpenOptions { write: true, create_new: true })
         return 12
     } catch e: AlreadyExists {
+    }
+    eval if defined!(_WIN32) {
+        handle::close(again)
     }
     fs::remove_file(OsStr::of("twice.txt"))
     try {

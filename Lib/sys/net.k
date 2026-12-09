@@ -1686,7 +1686,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     priv fn lookup_windows(const host: string, port: u16) panic(NetError!) -> [SocketAddr] {
         var name = WPath(OsStr::of(host), true)
         if name.invalid() {
-            cold::fail_net(cold::invalid_input())
+            cold::fail_net(cold::path_error(name.nul()))
         }
 
         var hints: win_types::ADDRINFOW

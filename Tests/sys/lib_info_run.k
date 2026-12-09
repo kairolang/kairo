@@ -1,12 +1,30 @@
-// sys::info's user facts on the host, against the environment and the
+// sys::info on the host: at least one processor, an OS version whose major
+// number is not 0 where the OS gives one, and a host name that is not empty
+// and has no NUL; then the user facts, against the environment and the
 // user database as getent and id report them: HOME and TMPDIR win when set,
 // an empty one counts as unset, and without them the home directory is the
 // passwd entry's and the temporary directory /tmp; the user name is the
-// passwd entry's for the effective user.
+// passwd entry's for the effective user. The facts print only where the
+// checks hold, and the program runs under Wine too, where only its exit
+// code is looked at.
 
 import std::io
+import sys::error::*
 import sys::info
 import sys::os_str::*
+
+fn check() panic(FsError!) -> i32 {
+    if info::cpu_count() < 1 { return 1 }
+    if info::os_version().major == 0 { return 2 }
+    const name = info::hostname()
+    if name.size() == 0 { return 3 }
+    const b = name.bytes()
+    for var i: usize = 0; i < b.size(); ++i {
+        if b[i] == 0 { return 4 }
+    }
+
+    return 0
+}
 
 fn show(label: string, v: OsString?) {
     if v == null {
@@ -17,6 +35,13 @@ fn show(label: string, v: OsString?) {
 }
 
 fn main() -> i32 {
+    try {
+        const r = check()
+        if r != 0 { return r }
+    } catch {
+        return 100
+    }
+
     show("home", info::home_dir())
     show("user", info::user_name())
     try {

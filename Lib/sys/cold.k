@@ -64,6 +64,10 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         return os_libc::err()
     }
 
+    pub inline fn path_error(nul: bool) -> i32 {
+        return invalid_input()
+    }
+
     /// The code a library check raises for bad input.
     pub inline fn invalid_input() -> i32 {
         return os_errno::EINVAL
@@ -116,8 +120,15 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         return os_win::RtlNtStatusToDosError(status) as i32
     }
 
-    pub inline fn invalid_input() -> i32 {
+    /// The code for a path holder that is `invalid()`: a zero byte is bad
+    /// input, bytes that are not WTF-8 are a bad name.
+    pub inline fn path_error(nul: bool) -> i32 {
+        if nul { return os_winerror::ERROR_INVALID_PARAMETER as i32 }
         return os_winerror::ERROR_INVALID_NAME as i32
+    }
+
+    pub inline fn invalid_input() -> i32 {
+        return os_winerror::ERROR_INVALID_PARAMETER as i32
     }
 
     pub inline fn interrupted(code: i32) -> bool {
@@ -140,6 +151,10 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     /// errno of the wasi-libc call that just failed.
     pub inline fn libc_code() -> i32 {
         return os_wasi::err()
+    }
+
+    pub inline fn path_error(nul: bool) -> i32 {
+        return invalid_input()
     }
 
     pub inline fn invalid_input() -> i32 {
@@ -171,6 +186,10 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         return r as i32 == os_wasip1::ERRNO_INTR
     }
 } else {
+    pub inline fn path_error(nul: bool) -> i32 {
+        return invalid_input()
+    }
+
     // no os: a stand-in raises its own errors, with these codes. sys's own
     // codes sit above every EFI status, so the two never meet
     pub eval WOULD_BLOCK_CODE: i32 = 0x40000001
@@ -207,10 +226,14 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     }
 
     /// A condition the firmware gives no status for, found by sys itself:
-    /// an `IoError` of `kind` with `code`, or `AlreadyExists` when `exists`.
+    /// `AlreadyExists` when `exists`, a kind that has its own type in the fs
+    /// set as that type, else an `IoError` of `kind`, each with `code`.
     @cold_path @no_inline
     pub fn fail_fs_kind(kind: ErrorKind, code: i32, exists: bool) panic(FsError!) {
-        if exists { panic AlreadyExists { code: code } }
+        if exists || kind == ErrorKind::AlreadyExists { panic AlreadyExists { code: code } }
+        if kind == ErrorKind::NotFound { panic NotFound { code: code } }
+        if kind == ErrorKind::PermissionDenied { panic PermissionDenied { code: code } }
+        if kind == ErrorKind::Unsupported { panic Unsupported { code: code } }
         panic IoError { kind: kind, code: code }
     }
 }

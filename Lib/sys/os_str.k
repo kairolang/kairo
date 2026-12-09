@@ -293,6 +293,11 @@ prot class CPath {
         return self._where == 3
     }
 
+    /// Why the text is `invalid()`: a zero byte, the only reason here.
+    pub fn nul(const self) -> bool {
+        return true
+    }
+
     /// The terminated bytes; an empty string when `invalid()`. Unsafe: the
     /// pointer is valid only while this object is.
     pub inline fn c_ptr(const self) unsafe -> unsafe *const c_char {
@@ -381,6 +386,8 @@ prot class WPath {
     priv var _len:     usize      = 0
     priv var _on_heap: bool       = false
     priv var _bad:     bool       = false
+    // _bad because of a zero byte, not bad WTF-8
+    priv var _nul: bool = false
 
     pub fn WPath(self, s: OsStr) {
         self.convert(s)
@@ -409,6 +416,8 @@ prot class WPath {
             var   c:   u32 = 0
             const used     = decode_wtf8(b, i, &c)
             if used == 0 || c == 0 {
+                // a zero byte is bad input, anything else here is not WTF-8
+                self._nul = used != 0
                 self._bad = true
                 break
             }
@@ -572,6 +581,12 @@ prot class WPath {
     /// Whether the text held a zero byte or was not WTF-8.
     pub fn invalid(const self) -> bool {
         return self._bad
+    }
+
+    /// Why the text is `invalid()`: a zero byte (InvalidInput), else bytes
+    /// that are not WTF-8 (InvalidFilename on Windows).
+    pub fn nul(const self) -> bool {
+        return self._nul
     }
 
     /// The units before the terminator.

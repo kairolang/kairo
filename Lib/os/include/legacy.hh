@@ -12,7 +12,9 @@
  *   Segments: the stubs load none. A service that takes a far pointer
  *   (ES:BX, ES:DI, DS:SI) gets DS and ES as they are, which is 0 after the
  *   start code of a boot-sector image, so a buffer is named by its address
- *   and must lie below 64 KiB.
+ *   and must lie below 64 KiB. ES is kept across the call: a service that
+ *   returns a far pointer in ES (int 13h AH=08h for a floppy) would else
+ *   send every later call's buffer into that segment.
  *
  *   The layouts are those of the VBE 3.0 specification, the EDD
  *   specification and the ACPI specification's address map; each has its
@@ -58,12 +60,13 @@ __attribute__((noinline)) static inline bios_regs bios_call(bios_u32 eax) {
  * none is left for the compiler to address the bios_regs through. EBP is
  * saved by hand: some BIOSes return from int 10h and int 13h with it
  * changed, and it cannot be named as clobbered where it is the frame
- * pointer. Nothing between the interrupt and the two set instructions
- * changes the flags. */
+ * pointer. ES is saved by hand too (see the top). Nothing between the
+ * interrupt and the two set instructions changes the flags. */
 __attribute__((noinline)) static inline void bios_int(bios_u8 vec, bios_regs *r) {
     bios_regs *used_a;
     bios_u32   used_d;
     __asm__ volatile("movb %%dl, 1f+1\n\t"
+                     "pushw %%es\n\t"
                      "pushl %%ebp\n\t"
                      "pushl %%eax\n\t"
                      "movl 4(%%eax), %%ebx\n\t"
@@ -82,7 +85,8 @@ __attribute__((noinline)) static inline void bios_int(bios_u8 vec, bios_regs *r)
                      "setc 24(%%eax)\n\t"
                      "setz 25(%%eax)\n\t"
                      "popl (%%eax)\n\t"
-                     "popl %%ebp"
+                     "popl %%ebp\n\t"
+                     "popw %%es"
                      : "=a"(used_a), "=d"(used_d)
                      : "a"(r), "d"((bios_u32)vec)
                      : "ebx", "ecx", "esi", "edi", "memory", "cc");

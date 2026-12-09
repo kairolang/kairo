@@ -66,6 +66,10 @@ eval if defined!(__UEFI__) {
     import os::uefi::uefispec as efi_spec
 }
 
+eval if backend!(legacy16, legacy) {
+    import module::standin::fat as standin_fat
+}
+
 eval if defined!(_WIN32) {
     import os::windows::minwinbase as minwinbase
     import os::windows::misc as win_misc
@@ -91,7 +95,7 @@ pub struct Metadata {
     pub var accessed:  i64
     /// Null where the file system keeps no creation time.
     pub var created: i64?
-    /// The permission bits. On Windows and UEFI 0o444 for a read-only file,
+    /// The permission bits. On Windows, UEFI and a legacy BIOS 0o444 for a read-only file,
     /// else 0o666; WASI keeps none and reports 0.
     pub var mode: u16
     //@ from linux statx: file_type = file_type_from(stx_mode), size = stx_size, modified = statx_ns(stx_mtime),
@@ -136,13 +140,13 @@ pub enum Whence derives u8 { Start, Current, End }
 /// The handle that means "the current directory" in the `_at` calls.
 /// Borrowed: never close it.
 //@ posix, wasi: => RawHandle { value: AT_FDCWD as isize }
-//@ windows, uefi: => RawHandle { value: -100 }
+//@ windows, uefi, legacy: => RawHandle { value: -100 }
 pub inline fn cwd() -> RawHandle
 
 /// Opens `path`, taken under directory `dir` unless it is absolute. The
 /// handle is not inherited by a program the process starts later.
 //@ posix, wasi: openat(dir, path, opts, opts.mode)
-//@ windows, uefi: hand
+//@ windows, uefi, legacy: hand
 pub inline fn open_at(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle
 
 /// Opens `path`.
@@ -156,7 +160,7 @@ pub inline fn open(path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
 //@ linux:   statx(dir, path, nofollow(follow), STATX_BASIC_STATS | STATX_BTIME, out)
 //@+         | fstatat(dir, path, out, nofollow(follow))
 //@ posix, wasi: fstatat(dir, path, out, nofollow(follow))
-//@ windows, uefi: hand
+//@ windows, uefi, legacy: hand
 pub inline fn metadata_at(dir: RawHandle, path: OsStr, follow: bool) panic(FsError!) -> Metadata
 
 /// What the file system records about `path`.
@@ -167,7 +171,7 @@ pub inline fn metadata(path: OsStr, follow: bool) panic(FsError!) -> Metadata {
 /// What the file system records about the open file `h`.
 //@ linux:   statx(h, empty_path(), AT_EMPTY_PATH, STATX_BASIC_STATS | STATX_BTIME, out) | fstat(h, out)
 //@ posix, wasi: fstat(h, out)
-//@ windows, uefi: hand
+//@ windows, uefi, legacy: hand
 pub inline fn handle_metadata(h: RawHandle) panic(FsError!) -> Metadata
 
 /// Whether `path` names something. A question, not an operation: any
@@ -175,7 +179,7 @@ pub inline fn handle_metadata(h: RawHandle) panic(FsError!) -> Metadata
 //@ linux:   faccessat(AT_FDCWD, path, F_OK) => true
 //@ posix, wasi: faccessat(AT_FDCWD, path, F_OK, 0) => true
 //@ windows: GetFileAttributesW(path) => true
-//@ uefi:    hand
+//@ uefi, legacy: hand
 //@ on any => false
 pub inline fn exists(path: OsStr) -> bool
 
@@ -183,7 +187,7 @@ pub inline fn exists(path: OsStr) -> bool
 //@ linux:   statx(AT_FDCWD, path, nofollow(follow), STATX_TYPE, out st) => file_type_from(st.stx_mode)
 //@+         | fstatat(AT_FDCWD, path, out st, nofollow(follow)) => file_type_from(st.st_mode)
 //@ posix, wasi: fstatat(AT_FDCWD, path, out st, nofollow(follow)) => file_type_from(st.st_mode)
-//@ windows, uefi: hand
+//@ windows, uefi, legacy: hand
 pub fn file_type(path: OsStr, follow: bool) panic(FsError!) -> FileType
 
 /// The size of the file `path` names, in bytes, asking the OS for nothing
@@ -191,17 +195,17 @@ pub fn file_type(path: OsStr, follow: bool) panic(FsError!) -> FileType
 //@ linux:   statx(AT_FDCWD, path, 0, STATX_SIZE, out st) => st.stx_size
 //@+         | fstatat(AT_FDCWD, path, out st, 0) => to_u64(st.st_size)
 //@ posix, wasi: fstatat(AT_FDCWD, path, out st, 0) => to_u64(st.st_size)
-//@ windows, uefi: hand
+//@ windows, uefi, legacy: hand
 pub fn size(path: OsStr) panic(FsError!) -> u64
 
 /// Moves the position of `h` and returns the new one, counted from the start.
 //@ posix, wasi: libc::lseek(h, offset, whence as u8) => to_u64(r)
-//@ windows, uefi: hand
+//@ windows, uefi, legacy: hand
 pub inline fn seek(h: RawHandle, offset: i64, whence: Whence) panic(FsError!) -> u64
 
 /// Makes the file `h` exactly `size` bytes long: cut, or grown with zeros.
 //@ posix, wasi: ftruncate(h, size as i64)
-//@ windows, uefi: hand
+//@ windows, uefi, legacy: hand
 pub fn set_len(h: RawHandle, size: u64) panic(FsError!)
 
 /// Waits until the contents and the metadata of `h` are on the device.
@@ -209,7 +213,7 @@ pub fn set_len(h: RawHandle, size: u64) panic(FsError!)
 //@ darwin:  libc::fcntl(h, F_FULLFSYNC, 0)
 //@ posix, wasi: fsync(h)
 //@ windows: FlushFileBuffers(h)
-//@ uefi:    hand
+//@ uefi, legacy: hand
 pub fn sync_all(h: RawHandle) panic(FsError!)
 
 /// Waits until the contents of `h` are on the device; metadata that is not
@@ -218,22 +222,24 @@ pub fn sync_all(h: RawHandle) panic(FsError!)
 //@ posix, wasi: fdatasync(h)
 //@ windows: FlushFileBuffers(h)
 //@ uefi:    => sync_all_uefi(h)
+//@ legacy:  => sync_all_legacy(h)
 pub fn sync_data(h: RawHandle) panic(FsError!)
 
 /// Makes the directory `path`. `mode` is its permission bits before the
-/// umask; Windows and UEFI have none and ignore it.
+/// umask; Windows, UEFI and FAT on a legacy BIOS have none and ignore it.
 //@ posix, wasi: mkdirat(AT_FDCWD, path, mode)
 //@ windows: CreateDirectoryW(path, null)
-//@ uefi:    hand
+//@ uefi, legacy: hand
 pub fn create_dir(path: OsStr, mode: u16) panic(FsError!)
 
 /// Removes `path` under `dir`: a directory, which must be empty, when
 /// `is_dir` holds, else a file or a link.
 //@ posix, wasi: unlinkat(dir, path, AT_REMOVEDIR * (is_dir as i32))
-//@ windows, uefi: hand
+//@ windows, uefi, legacy: hand
 pub fn remove_at(dir: RawHandle, path: OsStr, is_dir: bool) panic(FsError!)
 
-/// Removes the file or link `path`.
+/// Removes the file or link `path`. Where a handle still has it open, Windows
+/// (older than 10 1903, and Wine) keeps the name until the last handle closes.
 pub fn remove_file(path: OsStr) panic(FsError!) {
     remove_at(cwd(), path, false)
 }
@@ -249,7 +255,7 @@ pub fn remove_dir(path: OsStr) panic(FsError!) {
 /// 3.15 link the new name and remove the old one, which a directory cannot
 /// do: that raises `Unsupported`.
 //@ linux:   renameat2(from_dir, from, to_dir, to, RENAME_NOREPLACE * (no_replace as u32)) | hand
-//@ posix, wasi, windows, uefi: hand
+//@ posix, wasi, windows, uefi, legacy: hand
 pub fn rename_at(from_dir: RawHandle, from: OsStr, to_dir: RawHandle, to: OsStr, no_replace: bool) panic(FsError!)
 
 /// Renames `from` to `to`.
@@ -261,6 +267,7 @@ pub fn rename(from: OsStr, to: OsStr, no_replace: bool) panic(FsError!) {
 //@ posix, wasi: linkat(AT_FDCWD, existing, AT_FDCWD, link, 0)
 //@ windows: CreateHardLinkW(link, existing, null)
 //@ uefi:    unavailable "UEFI's file systems (FAT) have no links"
+//@ legacy:  unavailable "FAT has no links"
 pub fn hard_link(existing: OsStr, link: OsStr) panic(FsError!)
 
 /// Makes `link` a symbolic link to `target`. Windows must be told whether
@@ -269,29 +276,31 @@ pub fn hard_link(existing: OsStr, link: OsStr) panic(FsError!)
 //@ posix, wasi: symlinkat(target, AT_FDCWD, link)
 //@ windows: CreateSymbolicLinkW(link, target, SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE | SYMBOLIC_LINK_FLAG_DIRECTORY * (target_is_dir as u32))
 //@ uefi:    unavailable "UEFI's file systems (FAT) have no links"
+//@ legacy:  unavailable "FAT has no links"
 pub fn symlink(target: OsStr, link: OsStr, target_is_dir: bool) panic(FsError!)
 
 /// What the symbolic link `path` points at.
 //@ posix, wasi: readlinkat(AT_FDCWD, path, out buf[], cap)
 //@ windows: hand
 //@ uefi:    unavailable "UEFI's file systems (FAT) have no links"
+//@ legacy:  unavailable "FAT has no links"
 pub fn read_link(path: OsStr) panic(FsError!) -> OsString
 
 /// The absolute path of `path` with every link followed and every "." and
 /// ".." resolved. The path must exist.
-//@ posix, wasi, windows, uefi: hand
+//@ posix, wasi, windows, uefi, legacy: hand
 pub fn canonicalize(path: OsStr) panic(FsError!) -> OsString
 
 /// The current directory of the process.
 //@ posix, wasi: getcwd(out buf[], cap)
 //@ windows: GetCurrentDirectoryW(cap, out buf[])
-//@ uefi:    hand
+//@ uefi, legacy: => current_dir_noos()
 pub fn current_dir() panic(FsError!) -> OsString
 
 /// Makes `path` the current directory of the process.
 //@ posix, wasi: chdir(path)
 //@ windows: SetCurrentDirectoryW(path)
-//@ uefi:    hand
+//@ uefi, legacy: hand
 pub fn set_current_dir(path: OsStr) panic(FsError!)
 
 /// Sets the permission bits of `path`. Windows keeps one of them: a mode
@@ -302,11 +311,13 @@ pub fn set_current_dir(path: OsStr) panic(FsError!)
 //@ windows: hand
 //@ wasi:    unavailable "WASI has no permission bits"
 //@ uefi:    unavailable "UEFI keeps no permission bits: a file's EFI_FILE_READ_ONLY attribute is all it has"
+//@ legacy:  unavailable "FAT keeps no permission bits: the read-only attribute is all it has"
 pub fn set_mode(path: OsStr, mode: u16) panic(FsError!)
 
 /// Sets the access and modification times of the open file `h`, in
-/// nanoseconds since 1970-01-01 UTC. A null time is left as it is.
-//@ posix, wasi, windows, uefi: hand
+/// nanoseconds since 1970-01-01 UTC. A null time is left as it is. Windows
+/// keeps 100 ns steps, so a time reads back rounded down to a multiple of 100.
+//@ posix, wasi, windows, uefi, legacy: hand
 pub fn set_times(h: RawHandle, accessed: i64?, modified: i64?) panic(FsError!)
 
 /// Whether a file lock lets other handles hold a shared lock beside it.
@@ -322,6 +333,7 @@ pub enum LockKind derives u8 { Shared, Exclusive }
 //@ windows: hand
 //@ wasi:    unavailable "WASI has no file locks"
 //@ uefi:    unavailable "UEFI's file protocol has no locks"
+//@ legacy:  unavailable "FAT has no file locks"
 pub fn lock(h: RawHandle, kind: LockKind) panic(FsError!)
 
 /// Locks the whole file `h` as `lock` does, without waiting: false when
@@ -330,6 +342,7 @@ pub fn lock(h: RawHandle, kind: LockKind) panic(FsError!)
 //@ windows: LockFileEx(h, lock_flags(kind, true), 0, 0xFFFFFFFF, 0xFFFFFFFF, out ov) => true; on ERROR_LOCK_VIOLATION => false
 //@ wasi:    unavailable "WASI has no file locks"
 //@ uefi:    unavailable "UEFI's file protocol has no locks"
+//@ legacy:  unavailable "FAT has no file locks"
 pub fn try_lock(h: RawHandle, kind: LockKind) panic(FsError!) -> bool
 
 /// Gives up the lock `h` holds on its file.
@@ -337,6 +350,7 @@ pub fn try_lock(h: RawHandle, kind: LockKind) panic(FsError!) -> bool
 //@ windows: UnlockFileEx(h, 0, 0xFFFFFFFF, 0xFFFFFFFF, out ov)
 //@ wasi:    unavailable "WASI has no file locks"
 //@ uefi:    unavailable "UEFI's file protocol has no locks"
+//@ legacy:  unavailable "FAT has no file locks"
 pub fn unlock(h: RawHandle) panic(FsError!)
 
 /// Copies up to `len` bytes from the position of `from` to the position of
@@ -347,7 +361,7 @@ pub fn unlock(h: RawHandle) panic(FsError!)
 //@ linux:   copy_file_range(from, null, to, null, len, 0) | sendfile(to, from, null, len)
 //@+         ; on EXDEV | EINVAL | EOPNOTSUPP => copy_by_rw(from, to, len)
 //@ freebsd: copy_file_range(from, null, to, null, len, 0); on EXDEV | EINVAL | EOPNOTSUPP => copy_by_rw(from, to, len)
-//@ posix, wasi, windows, uefi: => copy_by_rw(from, to, len)
+//@ posix, wasi, windows, uefi, legacy: => copy_by_rw(from, to, len)
 pub fn copy_range(from: RawHandle, to: RawHandle, len: usize) panic(FsError!) -> usize
 
 /// Copies the file `from` to `to`, whole, and returns the number of bytes.
@@ -361,7 +375,8 @@ pub fn copy_range(from: RawHandle, to: RawHandle, len: usize) panic(FsError!) ->
 //@ linux:   hand
 //@ darwin:  hand
 //@ posix, wasi: hand
-//@ windows, uefi: hand
+//@ windows: hand
+//@ uefi, legacy: => copy_noos(from, to)
 pub fn copy(from: OsStr, to: OsStr) panic(FsError!) -> u64
 
 /// One entry of a directory.
@@ -1018,7 +1033,7 @@ eval if defined!(_WIN32) {
     priv fn open_for_query(path: OsStr, follow: bool) panic(FsError!) -> Handle {
         var w = WPath(path)
         if w.invalid() {
-            cold::fail_fs(cold::invalid_input())
+            cold::fail_fs(cold::path_error(w.nul()))
         }
 
         var flags = winbase::FILE_FLAG_BACKUP_SEMANTICS
@@ -1084,7 +1099,7 @@ eval if defined!(_WIN32) {
     priv fn win32_open(path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
         var w = WPath(path)
         if w.invalid() {
-            cold::fail_fs(cold::invalid_input())
+            cold::fail_fs(cold::path_error(w.nul()))
         }
 
         var flags = winbase::FILE_FLAG_BACKUP_SEMANTICS
@@ -1111,13 +1126,48 @@ eval if defined!(_WIN32) {
         )
     }
 
-    // CopyFileExW opens `from` shared for reading and `to` exclusively, so
-    // a copy of a file onto itself fails with a sharing violation.
+    // Whether two names reach one file: the volume and the index agree.
+    priv fn same_file_windows(a: OsStr, b: OsStr) panic(FsError!) -> bool {
+        try {
+            var x = open_for_query(a, true)
+            var y = open_for_query(b, true)
+            var ix: win_types::BY_HANDLE_FILE_INFORMATION
+            var iy: win_types::BY_HANDLE_FILE_INFORMATION
+            if unsafe win::GetFileInformationByHandle(
+                unsafe ((x.raw().value as usize) as unsafe *void),
+                unsafe &ix,
+            ) == 0
+                || unsafe win::GetFileInformationByHandle(
+                    unsafe ((y.raw().value as usize) as unsafe *void),
+                    unsafe &iy,
+                ) == 0 {
+                cold::fs_bool_trap()
+            }
+
+            return ix.dwVolumeSerialNumber == iy.dwVolumeSerialNumber
+                && ix.nFileIndexHigh == iy.nFileIndexHigh
+                && ix.nFileIndexLow == iy.nFileIndexLow
+        } catch e: NotFound {
+            return false
+        }
+    }
+
+    // CopyFileExW opens `to` exclusively, so a copy of a file onto itself
+    // fails with a sharing violation: same_file_windows turns that into the
+    // InvalidInput the other targets give.
     priv fn copy_windows(from: OsStr, to: OsStr) panic(FsError!) -> u64 {
         var a = WPath(from)
         var b = WPath(to)
-        if a.invalid() || b.invalid() {
-            cold::fail_fs(cold::invalid_input())
+        if a.invalid() {
+            cold::fail_fs(cold::path_error(a.nul()))
+        }
+
+        if b.invalid() {
+            cold::fail_fs(cold::path_error(b.nul()))
+        }
+
+        if same_file_windows(from, to) {
+            cold::fail_fs(winerror::ERROR_INVALID_PARAMETER as i32)
         }
 
         if unsafe win::CopyFileExW(unsafe a.c_ptr(), unsafe b.c_ptr(), &null, 0) == 0 {
@@ -1155,7 +1205,7 @@ eval if defined!(_WIN32) {
     priv fn nt_open(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
         var w = WPath(path, true)
         if w.invalid() {
-            cold::fail_fs(cold::invalid_input())
+            cold::fail_fs(cold::path_error(w.nul()))
         }
 
         const n = w.size()
@@ -1367,7 +1417,7 @@ eval if defined!(_WIN32) {
         const full = under(dir, path)
         var   w    = WPath(full.as_os_str())
         if w.invalid() {
-            cold::fail_fs(cold::invalid_input())
+            cold::fail_fs(cold::path_error(w.nul()))
         }
 
         if is_dir {
@@ -1407,8 +1457,12 @@ eval if defined!(_WIN32) {
         const b  = under(to_dir, to)
         var   wa = WPath(a.as_os_str())
         var   wb = WPath(b.as_os_str())
-        if wa.invalid() || wb.invalid() {
-            cold::fail_fs(cold::invalid_input())
+        if wa.invalid() {
+            cold::fail_fs(cold::path_error(wa.nul()))
+        }
+
+        if wb.invalid() {
+            cold::fail_fs(cold::path_error(wb.nul()))
         }
 
         var flags: u32 = 0
@@ -1495,7 +1549,7 @@ eval if defined!(_WIN32) {
     priv fn set_mode_windows(path: OsStr, mode: u16) panic(FsError!) {
         var w = WPath(path)
         if w.invalid() {
-            cold::fail_fs(cold::invalid_input())
+            cold::fail_fs(cold::path_error(w.nul()))
         }
 
         const attrs = unsafe win::GetFileAttributesW(unsafe w.c_ptr())
@@ -1524,7 +1578,7 @@ eval if defined!(_WIN32) {
         var view: [const u8;] = pattern
         var w                 = WPath(OsStr::from_bytes(view))
         if w.invalid() {
-            cold::fail_fs(cold::invalid_input())
+            cold::fail_fs(cold::path_error(w.nul()))
         }
 
         var data: win_types::WIN32_FIND_DATAW
@@ -1594,14 +1648,149 @@ eval if defined!(_WIN32) {
     }
 }
 
+// --- no OS: what UEFI and a legacy BIOS share -------------------------------
+
+eval if backend!(uefi, legacy16, legacy) {
+    // The current directory: the firmware has none, so sys keeps one,
+    // absolute and "/"-separated, "" for the root.
+    priv static noos_cwd: OsString
+
+    // `path` made absolute against the current directory, "." and ".."
+    // resolved, "/"-separated; the root is "/"
+    priv fn absolute(path: OsStr) -> OsString {
+        return absolute_in(noos_cwd.bytes(), path)
+    }
+
+    // `path` made absolute against the absolute directory `cwd`
+    priv fn absolute_in(cwd: [const u8;], path: OsStr) -> OsString {
+        var   parts: [[const u8;]]
+        const b                    = path.bytes()
+        const rel = b.size() == 0 || (b[0] != 0x2F && b[0] != 0x5C)
+        for var pass: u32 = 0; pass < 2; ++pass {
+            const text         = if pass ==
+0
+=>(if rel => cwd else => b[0..0])
+else
+=>
+b
+var start: usize = 0
+for var i: usize = 0; i <= text.size(); ++i {
+    if i < text.size() && text[i] != 0x2F && text[i] != 0x5C {
+        continue
+    }
+
+    const part = text[start..i]
+    start = i + 1
+    if part.size() == 0 || (part.size() == 1 && part[0] == 0x2E) {
+        continue
+    }
+
+    if part.size() == 2 && part[0] == 0x2E && part[1] == 0x2E {
+        if parts.size() > 0 {
+            parts.pop()
+        }
+
+        continue
+    }
+
+    parts.push(part)
+}
+
+}
+
+var out: [u8]
+for p in parts {
+    out.push(0x2F)
+    for c in p {
+        out.push(c)
+    }
+}
+
+if out.size() == 0 {
+    out.push(0x2F)
+}
+
+return OsString::from_bytes(out)
+}
+
+// Days from 1970-01-01 to the civil date y-m-d, and back: Howard
+// Hinnant's days_from_civil and civil_from_days
+// (howardhinnant.github.io/date_algorithms.html).
+priv fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    const y   = if month <= 2 => year - 1 else => year
+    const era = (if y >= 0 => y else => y - 399) / 400
+    const yoe = y - era * 400
+    const doy = (153 * (if month > 2 => month - 3 else => month + 9) + 2) / 5 + day - 1
+    const doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    return era * 146097 + doe - 719468
+}
+
+// A time in nanoseconds since 1970 UTC as a civil date and time.
+priv struct Civil {
+    var year:   i64 = 0
+    var month:  i64 = 0
+    var day:    i64 = 0
+    var hour:   i64 = 0
+    var minute: i64 = 0
+    var second: i64 = 0
+    var nano:   i64 = 0
+}
+
+priv fn civil_of(ns: i64, @inout c: Civil) {
+    var s = ns / 1000000000
+    var n = ns % 1000000000
+    if n < 0 {
+        n += 1000000000
+        s -= 1
+    }
+
+    var days = s / 86400
+    var sec  = s % 86400
+    if sec < 0 {
+        sec += 86400
+        days -= 1
+    }
+
+    const z   = days + 719468
+    const era = (if z >= 0 => z else => z - 146096) / 146097
+    const doe = z - era * 146097
+    const yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    const doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    const mp  = (5 * doy + 2) / 153
+    c.day    = doy - (153 * mp + 2) / 5 + 1
+    c.month  = if mp < 10 => mp + 3 else => mp - 9
+    c.year   = yoe + era * 400 + (if c.month <= 2 => 1 else => 0)
+    c.hour   = sec / 3600
+    c.minute = (sec / 60) % 60
+    c.second = sec % 60
+    c.nano   = n
+}
+
+priv fn current_dir_noos() panic(FsError!) -> OsString {
+    if noos_cwd.size() == 0 {
+        return OsString::from_bytes(b"/")
+    }
+
+    return OsString::from_bytes(noos_cwd.bytes())
+}
+
+priv fn copy_noos(from: OsStr, to: OsStr) panic(FsError!) -> u64 {
+    var src = open(from, OpenOptions { read: true })
+    var dst = open(
+        to,
+        OpenOptions { write: true, create: true, truncate: true },
+    )
+
+    return copy_rest(src.raw(), dst.raw())
+}
+
+}
+
 // --- UEFI: the Simple File System and File protocols ------------------------
 
 eval if defined!(__UEFI__) {
-    // The volume the image was loaded from, opened on first use, and the
-    // current directory: UEFI has none, so sys keeps one, absolute and
-    // "/"-separated, "" for the root.
-    priv static efi_root: isize    = 0
-    priv static efi_cwd:  OsString
+    // The volume the image was loaded from, opened on first use.
+    priv static efi_root: isize = 0
 
     priv eval EFI_READ:   u64 = efi_misc::EFI_FILE_MODE_READ
     priv eval EFI_WRITE:  u64 = efi_misc::EFI_FILE_MODE_WRITE
@@ -1654,53 +1843,6 @@ eval if defined!(__UEFI__) {
         return RawHandle { value: efi_root }
     }
 
-    // `path` made absolute against the current directory, "." and ".."
-    // resolved, "/"-separated; the root is "/"
-    priv fn absolute(path: OsStr) -> OsString {
-        var   parts: [[const u8;]]
-        const cwd                  = efi_cwd.bytes()
-        const b                    = path.bytes()
-        const rel = b.size() == 0 || (b[0] != 0x2F && b[0] != 0x5C)
-        for var pass: u32 = 0; pass < 2; ++pass {
-            const text         = if pass == 0 => (if rel => cwd else => b[0..0]) else => b
-            var   start: usize = 0
-            for var i: usize = 0; i <= text.size(); ++i {
-                if i < text.size() && text[i] != 0x2F && text[i] != 0x5C {
-                    continue
-                }
-
-                const part = text[start..i]
-                start = i + 1
-                if part.size() == 0 || (part.size() == 1 && part[0] == 0x2E) {
-                    continue
-                }
-
-                if part.size() == 2 && part[0] == 0x2E && part[1] == 0x2E {
-                    if parts.size() > 0 {
-                        parts.pop()
-                    }
-
-                    continue
-                }
-
-                parts.push(part)
-            }
-        }
-
-        var out: [u8]
-        for p in parts {
-            out.push(0x2F)
-            for c in p {
-                out.push(c)
-            }
-        }
-
-        if out.size() == 0 {
-            out.push(0x2F)
-        }
-
-        return OsString::from_bytes(out)
-    }
 
     // Opens `path` under `dir` with `mode`; a file it makes gets `attrs`.
     // The current directory is applied here: the firmware opens a relative
@@ -1720,7 +1862,7 @@ eval if defined!(__UEFI__) {
 
         var wide = WPath(name)
         if wide.invalid() {
-            cold::fail_fs(cold::invalid_input())
+            cold::fail_fs(cold::path_error(wide.nul()))
         }
 
         const unsafe *at = handle::efi_file(base)
@@ -1798,17 +1940,6 @@ eval if defined!(__UEFI__) {
         return unsafe (info_of(&buf)->Attribute & EFI_DIR) != 0
     }
 
-    // Days from 1970-01-01 to the civil date y-m-d, and back: Howard
-    // Hinnant's days_from_civil and civil_from_days
-    // (howardhinnant.github.io/date_algorithms.html).
-    priv fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-        const y   = if month <= 2 => year - 1 else => year
-        const era = (if y >= 0 => y else => y - 399) / 400
-        const yoe = y - era * 400
-        const doy = (153 * (if month > 2 => month - 3 else => month + 9) + 2) / 5 + day - 1
-        const doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
-        return era * 146097 + doe - 719468
-    }
 
     // EFI_TIME as nanoseconds since 1970 UTC; null for the zero time a file
     // system that keeps no such time reports. The local time it holds is
@@ -1827,36 +1958,17 @@ eval if defined!(__UEFI__) {
         return s * 1000000000 + (t.Nanosecond as i64)
     }
 
+
     priv fn efi_time(ns: i64, @inout t: efi_base::EFI_TIME) {
-        var s = ns / 1000000000
-        var n = ns % 1000000000
-        if n < 0 {
-            n += 1000000000
-            s -= 1
-        }
-
-        var days = s / 86400
-        var sec  = s % 86400
-        if sec < 0 {
-            sec += 86400
-            days -= 1
-        }
-
-        const z   = days + 719468
-        const era = (if z >= 0 => z else => z - 146096) / 146097
-        const doe = z - era * 146097
-        const yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
-        const doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
-        const mp  = (5 * doy + 2) / 153
-        const d   = doy - (153 * mp + 2) / 5 + 1
-        const m   = if mp < 10 => mp + 3 else => mp - 9
-        t.Year       = (yoe + era * 400 + (if m <= 2 => 1 else => 0)) as u16
-        t.Month      = m as u8
-        t.Day        = d as u8
-        t.Hour       = (sec / 3600) as u8
-        t.Minute     = ((sec / 60) % 60) as u8
-        t.Second     = (sec % 60) as u8
-        t.Nanosecond = n as u32
+        var c = Civil()
+        civil_of(ns, &c)
+        t.Year       = c.year as u16
+        t.Month      = c.month as u8
+        t.Day        = c.day as u8
+        t.Hour       = c.hour as u8
+        t.Minute     = c.minute as u8
+        t.Second     = c.second as u8
+        t.Nanosecond = c.nano as u32
         t.TimeZone   = efi_spec::EFI_UNSPECIFIED_TIMEZONE as i16
     }
 
@@ -2045,7 +2157,7 @@ eval if defined!(__UEFI__) {
         var buf  = get_info(h.raw())
         var wide = WPath(target.as_os_str())
         if wide.invalid() {
-            cold::fail_fs(cold::invalid_input())
+            cold::fail_fs(cold::path_error(wide.nul()))
         }
 
         // a new EFI_FILE_INFO: the fixed part as it was, the new name after it
@@ -2079,13 +2191,6 @@ eval if defined!(__UEFI__) {
         return full
     }
 
-    priv fn current_dir_uefi() panic(FsError!) -> OsString {
-        if efi_cwd.size() == 0 {
-            return OsString::from_bytes(b"/")
-        }
-
-        return OsString::from_bytes(efi_cwd.bytes())
-    }
 
     priv fn set_current_dir_uefi(path: OsStr) panic(FsError!) {
         var full = absolute(path)
@@ -2093,7 +2198,7 @@ eval if defined!(__UEFI__) {
             cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
         }
 
-        efi_cwd = if full.size() == 1 => OsString() else => full
+        noos_cwd = if full.size() == 1 => OsString() else => full
     }
 
     priv fn set_times_uefi(h: RawHandle, accessed: i64?, modified: i64?) panic(FsError!) {
@@ -2112,15 +2217,6 @@ eval if defined!(__UEFI__) {
         set_info(h, &buf)
     }
 
-    priv fn copy_uefi(from: OsStr, to: OsStr) panic(FsError!) -> u64 {
-        var src = open(from, OpenOptions { read: true })
-        var dst = open(
-            to,
-            OpenOptions { write: true, create: true, truncate: true },
-        )
-
-        return copy_rest(src.raw(), dst.raw())
-    }
 
     priv fn dir_open(@inout r: DirReader, path: OsStr) panic(FsError!) {
         const h = efi_open(cwd(), path, EFI_READ, 0)
@@ -2178,4 +2274,239 @@ eval if defined!(__UEFI__) {
             }
         }
     }
+}
+
+// --- legacy BIOS: FAT over int 13h or ATA (standin/fat.k) ------------------
+
+eval if backend!(legacy16, legacy) {
+    // `path` under `dir` as the absolute path the FAT driver takes
+    priv fn fat_path(dir: RawHandle, path: OsStr) panic(FsError!) -> OsString {
+        const b = path.bytes()
+        for var i: usize = 0; i < b.size(); ++i {
+            if b[i] == 0 {
+                cold::fail_fs(cold::invalid_input())
+            }
+        }
+
+        if dir.value == -100 || (b.size() > 0 && (b[0] == 0x2F || b[0] == 0x5C)) {
+            return absolute(path)
+        }
+
+        if !standin_fat::is_dir(dir.value)
+{
+    cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
+}
+
+return absolute_in(standin_fat::dir_path(dir.value), path)
+}
+
+// FAT's date, time and hundredths as nanoseconds since 1970, the
+// local time FAT keeps read as UTC; null for the zero date of a time
+// never written
+priv fn fat_ns(date: u32, time: u32, cs: u32) -> i64? {
+    if date == 0 {
+        return null
+    }
+
+    const day = days_from_civil(
+        ((date >> 9) + 1980) as i64,
+        ((date >> 5) & 15) as i64,
+        (date & 31) as i64,
+    )
+
+    const s = day * 86400 + (time >> 11) as i64 * 3600 + ((time >> 5) & 63) as i64 * 60
+    +((time & 31) * 2 + cs / 100) as i64
+    return s * 1000000000 + (cs % 100) as i64 * 10000000
+}
+
+// `ns` as FAT's date and time, held to the years FAT has (1980-2107)
+priv fn fat_date(ns: i64, @inout date: u32, @inout time: u32) {
+    var c = Civil()
+    civil_of(ns, &c)
+    if c.year < 1980 {
+        date = (1 << 5) | 1
+        time = 0
+        return
+    }
+
+    if c.year > 2107 {
+        date = (127 << 9) | (12 << 5) | 31
+        time = (23 << 11) | (59 << 5) | 29
+        return
+    }
+
+    date = (((c.year - 1980) << 9) | (c.month << 5) | c.day) as u32
+    time = ((c.hour << 11) | (c.minute << 5) | (c.second / 2)) as u32
+}
+
+priv fn fat_metadata(i: standin_fat::Info) -> Metadata {
+    const modified? = fat_ns(i.wdate, i.wtime, 0)
+    const accessed? = fat_ns(i.adate, 0, 0)
+    return Metadata {
+        file_type: if (i.attr & standin_fat::ATTR_DIR) != 0 => FileType::Dir else => FileType::File,
+        size:      i.size as u64,
+        modified:  modified ?? 0,
+        accessed:  accessed ?? (modified ?? 0),
+        created:   fat_ns(i.cdate, i.ctime, i.ctenth),
+        mode:      if (i.attr & standin_fat::ATTR_RDONLY) != 0 => 0o444 as u16 else => 0o666 as u16,
+    }
+}
+
+priv fn open_at_legacy(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
+    var flags: u32 = 0
+    if opts.read {
+        flags = flags | standin_fat::O_READ
+    }
+
+    if opts.write {
+        flags = flags | standin_fat::O_WRITE
+    }
+
+    if opts.append {
+        flags = flags | standin_fat::O_APPEND
+    }
+
+    if opts.truncate {
+        flags = flags | standin_fat::O_TRUNC
+    }
+
+    if opts.create {
+        flags = flags | standin_fat::O_CREATE
+    }
+
+    if opts.create_new {
+        flags = flags | standin_fat::O_EXCL
+    }
+
+    var full = fat_path(dir, path)
+    return unsafe Handle::adopt(
+        RawHandle { value: standin_fat::open(full.bytes(), flags) },
+    )
+}
+
+priv fn metadata_at_legacy(dir: RawHandle, path: OsStr, follow: bool) panic(FsError!) -> Metadata {
+    var full = fat_path(dir, path)
+    return fat_metadata(standin_fat::stat(full.bytes()))
+}
+
+priv fn handle_metadata_legacy(h: RawHandle) panic(FsError!) -> Metadata {
+    return fat_metadata(standin_fat::info(h.value))
+}
+
+priv fn exists_legacy(path: OsStr) -> bool {
+    try {
+        metadata_at_legacy(cwd(), path, true)
+        return true
+    } catch {
+        return false
+    }
+}
+
+priv fn file_type_legacy(path: OsStr, follow: bool) panic(FsError!) -> FileType {
+    return metadata_at_legacy(cwd(), path, follow).file_type
+}
+
+priv fn size_legacy(path: OsStr) panic(FsError!) -> u64 {
+    return metadata_at_legacy(cwd(), path, true).size
+}
+
+priv fn seek_legacy(h: RawHandle, offset: i64, whence: Whence) panic(FsError!) -> u64 {
+    var base: i64 = 0
+    if whence == Whence::Current {
+        base = standin_fat::seek(h.value, null) as i64
+    } else if whence == Whence::End {
+        base = standin_fat::file_size(h.value) as i64
+    }
+
+    const to = base + offset
+    if to < 0 {
+        cold::fail_fs(cold::invalid_input())
+    }
+
+    return standin_fat::seek(h.value, to as u64)
+}
+
+priv fn set_len_legacy(h: RawHandle, size: u64) panic(FsError!) {
+    standin_fat::set_len(h.value, size)
+}
+
+priv fn sync_all_legacy(h: RawHandle) panic(FsError!) {
+    standin_fat::sync(h.value)
+}
+
+priv fn create_dir_legacy(path: OsStr, mode: u16) panic(FsError!) {
+    var full = fat_path(cwd(), path)
+    standin_fat::mkdir(full.bytes())
+}
+
+priv fn remove_at_legacy(dir: RawHandle, path: OsStr, is_dir: bool) panic(FsError!) {
+    var full = fat_path(dir, path)
+    standin_fat::remove(full.bytes(), is_dir)
+}
+
+priv fn rename_at_legacy(from_dir: RawHandle, from: OsStr, to_dir: RawHandle, to: OsStr, no_replace: bool) panic(FsError!) {
+    var a = fat_path(from_dir, from)
+    var b = fat_path(to_dir, to)
+    standin_fat::rename(a.bytes(), b.bytes(), no_replace)
+}
+
+priv fn canonicalize_legacy(path: OsStr) panic(FsError!) -> OsString {
+    var full = fat_path(cwd(), path)
+    standin_fat::stat(full.bytes())
+    return full
+}
+
+priv fn set_current_dir_legacy(path: OsStr) panic(FsError!) {
+    var full = fat_path(cwd(), path)
+    if fat_metadata(standin_fat::stat(full.bytes())).file_type != FileType::Dir {
+        cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
+    }
+
+    noos_cwd = if full.size() == 1 => OsString() else => full
+}
+
+priv fn set_times_legacy(h: RawHandle, accessed: i64?, modified: i64?) panic(FsError!) {
+    var adate: u32? = null
+    var wdate: u32? = null
+    var wtime: u32? = null
+    var d:     u32  = 0
+    var t:     u32  = 0
+    if accessed != null {
+        fat_date(accessed ?? 0, &d, &t)
+        adate = d
+    }
+
+    if modified != null {
+        fat_date(modified ?? 0, &d, &t)
+        wdate = d
+        wtime = t
+    }
+
+    standin_fat::set_times(h.value, adate, wdate, wtime)
+}
+
+priv fn dir_open(@inout r: DirReader, path: OsStr) panic(FsError!) {
+    var full = fat_path(cwd(), path)
+    r._dir = standin_fat::open(full.bytes(), standin_fat::O_READ)
+    if !standin_fat::is_dir(r._dir) {
+        cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
+    }
+}
+
+priv fn dir_close(dir: isize) {
+    try {
+        standin_fat::close(dir)
+    } catch { }
+}
+
+priv fn dir_next(@inout r: DirReader) panic(FsError!) -> bool {
+    var dir = false
+    if !standin_fat::dir_step(r._dir, &r._name, &dir) {
+        return false
+    }
+
+    r._type = if dir => FileType::Dir else => FileType::File
+    return true
+}
+
 }

@@ -12,15 +12,21 @@ import sys::os_str::*
 fn times() panic(FsError!) -> i32 {
     const name = OsStr::of("times.txt")
     var h = fs::open(name, fs::OpenOptions { write: true, create_new: true })
-    // 2001-09-09 01:46:40.000000123 UTC
-    const when: i64 = 1000000000000000123
+    // 2001-09-09 01:46:40.000000123 UTC; Windows keeps 100 ns steps
+    var step: i64 = 7
+    var extra: i64 = 123
+    eval if defined!(_WIN32) {
+        step  = 700
+        extra = 100
+    }
+    const when: i64 = 1000000000000000000 + extra
     fs::set_times(h.raw(), null, when)
     const m = fs::handle_metadata(h.raw())
     if m.modified != when { return 1 }
     const before = m.accessed
-    fs::set_times(h.raw(), when - 7, null)
+    fs::set_times(h.raw(), when - step, null)
     const n = fs::handle_metadata(h.raw())
-    if n.accessed != when - 7 || n.modified != when { return 2 }
+    if n.accessed != when - step || n.modified != when { return 2 }
     if before == n.accessed { return 3 }
     // before 1970: the nanoseconds stay positive
     fs::set_times(h.raw(), null, -1500000000)

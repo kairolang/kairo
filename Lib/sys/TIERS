@@ -21,7 +21,6 @@ lost net legacy: the BIOS has no network stack outside PXE's UNDI driver, which 
 lost net freestanding: a bare machine has no network device sys knows
 
 # Not written yet: each of these has a backend in the design. The line goes when it lands.
-lost fs legacy: its firmware backend (int 13h and a FAT driver) is not written yet
 lost net wasi: its WASI backend (wasi:sockets of preview 2) is not written yet; the shipped wasi-libc is preview 1, which cannot make a socket
 lost net uefi: its firmware backend (the TCP4, TCP6, UDP4, UDP6 and DNS4 protocols) is not written yet
 lost pipe wasi: its stand-in (a ring buffer between two handles) is not written yet

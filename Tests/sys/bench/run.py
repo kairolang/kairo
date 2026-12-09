@@ -5,6 +5,7 @@ syscalls per operation.
 
     python3 Tests/sys/bench/run.py --kairo <kairo> [--out DIR] [op ...]
     python3 Tests/sys/bench/run.py --check-calls --exe <hot> [op ...]
+    python3 Tests/sys/bench/run.py --check-instr --exe <hot> op=max ...
 
 The cost of one operation is (run of 2n - run of n) / n, so process start
 and the setup outside the loop cancel. Instructions come from
@@ -13,6 +14,10 @@ syscalls from `strace -f -c`. The table is Markdown on stdout.
 
 --check-calls counts syscalls only, on a hot.k built already, and exits 1
 when sys makes more per operation than the os calls do, past EXTRA.
+
+--check-instr counts user-space instructions per operation with perf, on a
+hot.k built already (with -D KAIRO_SYS_TEST for poll_epoll), and exits 1 when
+an operation takes more than its budget.
 """
 
 import argparse
@@ -53,6 +58,18 @@ def check_calls(exe, ops):
         ok = s <= d + EXTRA.get(what, 0) + 0.5     # join may or may not wait on the futex
         fmt = lambda c: " ".join("%s %.2g" % (k, v) for k, v in sorted(c.items())) or "-"
         print("%s: sys %.2g (%s) os %.2g (%s)%s" % (what, s, fmt(sc), d, fmt(dc), "" if ok else "  FAIL"))
+        bad |= not ok
+    return 1 if bad else 0
+
+
+def check_instr(exe, budgets):
+    bad = False
+    for b in budgets:
+        what, most = b.split("=")
+        n = OPS[what]
+        si = per_op(lambda k: instructions(exe, what, "sys", k, True), n)
+        ok = si <= float(most)
+        print("%s: %s %s" % (what, "within" if ok else "over", most) + ("" if ok else "  FAIL (%.1f)" % si))
         bad |= not ok
     return 1 if bad else 0
 
@@ -124,12 +141,15 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--kairo")
     ap.add_argument("--check-calls", action="store_true")
+    ap.add_argument("--check-instr", action="store_true")
     ap.add_argument("--exe")
     ap.add_argument("--out", default=os.path.join(ROOT, "build", "sys-bench"))
     ap.add_argument("ops", nargs="*")
     a = ap.parse_args()
     if a.check_calls:
         return check_calls(a.exe, a.ops or CALL_OPS)
+    if a.check_instr:
+        return check_instr(a.exe, a.ops)
     os.makedirs(a.out, exist_ok=True)
     exe = build(a.kairo, a.out, False)
     exe_t = build(a.kairo, a.out, True)

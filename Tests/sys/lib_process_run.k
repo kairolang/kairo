@@ -77,9 +77,17 @@ fn run(self_path: OsStr) panic(SpawnError!) -> i32 {
     var s = process::start(process::Command { program: self_path, args: sleep_args[0..1], env: null, cwd: null })
     if s.try_wait() != null { return 20 }
     s.kill()
-    match s.wait() {
-        case .Signaled(var signal) { if signal != 9 { return 21 } }
-        default { return 22 }
+    // Windows has no signals: TerminateProcess ends the child with code 1
+    eval if defined!(_WIN32) {
+        match s.wait() {
+            case .Exited(var code) { if code != 1 { return 21 } }
+            default { return 22 }
+        }
+    } else {
+        match s.wait() {
+            case .Signaled(var signal) { if signal != 9 { return 21 } }
+            default { return 22 }
+        }
     }
     if s.try_wait() == null { return 23 }
     // killing a child that has ended is no error

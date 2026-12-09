@@ -1161,12 +1161,15 @@ eval if defined!(_WIN32) {
         // NAME=value units, each ended by a zero, then one more zero
         var block: [u16]
         var bad = wline.invalid() || wprog.invalid() || wcwd.invalid()
+        // a zero byte is bad input; bytes that are not WTF-8 are a bad name
+        var bad_nul = (wline.invalid() && wline.nul()) || (wprog.invalid() && wprog.nul()) || (wcwd.invalid() && wcwd.nul())
         const envs: [const OsStr;]? = cmd.env
         if envs != null {
             const list: [const OsStr;] = envs
             for e in list {
                 var w = WPath(e, true)
                 bad = bad || w.invalid()
+                bad_nul = bad_nul || (w.invalid() && w.nul())
                 const units = unsafe Slice<const u16>(unsafe (w.c_ptr() as unsafe *const u16), w.size() + 1)
                 for u in units {
                     block.push(u)
@@ -1180,7 +1183,7 @@ eval if defined!(_WIN32) {
         }
 
         if bad {
-            cold::fail_spawn(winerror::ERROR_INVALID_PARAMETER as i32)
+            cold::fail_spawn(if bad_nul => winerror::ERROR_INVALID_PARAMETER as i32 else => winerror::ERROR_INVALID_NAME as i32)
         }
 
         var owned: [Handle]

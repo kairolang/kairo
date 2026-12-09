@@ -37,6 +37,8 @@ eval if defined!(_WIN32) {
     import os::windows::sys as win
     import os::windows::types as win_types
     import os::windows::misc as win_misc
+    import os::windows::winbase as win_base
+    import os::windows::winerror_error as winerror
 }
 
 /// A terminal window, in character cells.
@@ -145,18 +147,37 @@ eval if defined!(_WIN32) {
         return Size { cols: (right - left + 1) as u16, rows: (bottom - top + 1) as u16 }
     }
 
+    // Whether GetConsoleMode failed for a handle that is open but no console;
+    // else the handle is not open at all, which stops the program.
+    priv fn no_console(hh: unsafe *void) -> bool {
+        unsafe win::SetLastError(0)
+        if unsafe win::GetFileType(hh) == win_base::FILE_TYPE_UNKNOWN && cold::win_code() != 0 {
+            cold::trap_misuse(cold::win_code())
+        }
+
+        return true
+    }
+
+    // Nothing to do for a handle that is no console, as on POSIX.
     priv fn enable_vt_windows(h: RawHandle) panic(FsError!) {
         const unsafe *hh = unsafe ((h.value as usize) as unsafe *void)
         var mode: u32 = 0
-        if unsafe win::GetConsoleMode(hh, unsafe &mode) == 0 { cold::fs_bool_trap() }
+        if unsafe win::GetConsoleMode(hh, unsafe &mode) == 0 {
+            if no_console(hh) { return }
+        }
+
         if (mode & win_misc::ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0 { return }
         if unsafe win::SetConsoleMode(hh, mode | win_misc::ENABLE_VIRTUAL_TERMINAL_PROCESSING) == 0 { cold::fs_bool_trap() }
     }
 
+    // A handle that is no console raises, as tcgetattr's ENOTTY does.
     priv fn enter_raw_windows(h: RawHandle) panic(FsError!) -> Mode {
         const unsafe *hh = unsafe ((h.value as usize) as unsafe *void)
         var mode: u32 = 0
-        if unsafe win::GetConsoleMode(hh, unsafe &mode) == 0 { cold::fs_bool_trap() }
+        if unsafe win::GetConsoleMode(hh, unsafe &mode) == 0 {
+            if no_console(hh) { cold::fail_fs(winerror::ERROR_INVALID_FUNCTION as i32) }
+        }
+
         const off = win_misc::ENABLE_LINE_INPUT | win_misc::ENABLE_ECHO_INPUT | win_misc::ENABLE_PROCESSED_INPUT
         if unsafe win::SetConsoleMode(hh, (mode & ~off) | win_misc::ENABLE_VIRTUAL_TERMINAL_INPUT) == 0 { cold::fs_bool_trap() }
         return Mode { _saved: mode }

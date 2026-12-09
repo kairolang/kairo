@@ -52,7 +52,12 @@ fn check() panic(FsError!) -> i32 {
     fs::set_mode(a, 0o640)
     if fs::copy(a, b) != 100000 { return 1 }
     if !same(b, 100000) { return 2 }
-    if fs::metadata(b, true).mode != 0o640 { return 3 }
+    // Windows keeps the read-only bit alone, as 0o666 or 0o444
+    var want: u16 = 0o640
+    eval if defined!(_WIN32) {
+        want = 0o666
+    }
+    if fs::metadata(b, true).mode != want { return 3 }
 
     // onto a longer file: nothing of it is left
     fill(b, 300000)

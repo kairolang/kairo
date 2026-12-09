@@ -7,6 +7,9 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     import os::posix::libc as posix_libc
     import os::posix::types as posix_types
 }
+eval if defined!(_WIN32) {
+    import sys::osthread
+}
 import sys::sync
 import sys::time
 
@@ -23,15 +26,30 @@ fn waiter(arg: unsafe *void) -> unsafe *void {
     return arg
 }
 
-fn start() unsafe -> posix_types::PthreadT {
-    var th: posix_types::PthreadT
-    posix_libc::pthread_create(&th as unsafe *posix_types::PthreadT, &null, waiter, &null)
-    return th
-}
+eval if defined!(_WIN32) {
+    // no pthreads: sys::osthread starts the waiter
+    fn waiter_win(arg: unsafe *void) {
+        waiter(arg)
+    }
 
-fn join(th: posix_types::PthreadT) unsafe {
-    var back: unsafe *void = &null
-    posix_libc::pthread_join(th, &back as unsafe *unsafe *void)
+    fn start() unsafe -> osthread::Thread {
+        return try osthread::create(waiter_win, &null, osthread::Options {}) catch => crash!()
+    }
+
+    fn join(th: osthread::Thread) unsafe {
+        osthread::join(th)
+    }
+} else {
+    fn start() unsafe -> posix_types::PthreadT {
+        var th: posix_types::PthreadT
+        posix_libc::pthread_create(&th as unsafe *posix_types::PthreadT, &null, waiter, &null)
+        return th
+    }
+
+    fn join(th: posix_types::PthreadT) unsafe {
+        var back: unsafe *void = &null
+        posix_libc::pthread_join(th, &back as unsafe *unsafe *void)
+    }
 }
 
 fn main() -> i32 {
@@ -49,7 +67,7 @@ fn main() -> i32 {
     sync::wake_one(const &local)
     sync::wake_all(const &local)
 
-    const one = unsafe start()
+    var one = unsafe start()
     time::sleep_ns(10000000)
     __builtin_atomic_store(&word, 1, MemoryOrder::Release)
     sync::wake_one(const &word)
@@ -57,9 +75,9 @@ fn main() -> i32 {
     if __builtin_atomic_load(const &woken, MemoryOrder::Acquire) != 1 { return 4 }
 
     __builtin_atomic_store(&word, 0, MemoryOrder::Release)
-    const a = unsafe start()
-    const b = unsafe start()
-    const c = unsafe start()
+    var a = unsafe start()
+    var b = unsafe start()
+    var c = unsafe start()
     time::sleep_ns(10000000)
     __builtin_atomic_store(&word, 1, MemoryOrder::Release)
     sync::wake_all(const &word)

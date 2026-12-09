@@ -48,6 +48,7 @@ fn parameters(u8) -> u32
 fn pci_last_bus() -> i32
 fn pci_read_config(u8, u8, u16) -> u32
 fn peek_key() -> u16
+fn read(u8) -> u8
 fn read_byte() -> u8?
 fn read_chs(u8, u16, u8, u8, u8, unsafe *void) -> u8
 fn read_ext(u8, unsafe *DiskAddressPacket) -> u8
@@ -62,6 +63,9 @@ fn set_mode(u8) -> void
 fn shift_flags() -> u8
 fn teletype(u8) -> void
 fn ticks() -> u32
+fn write(u8, u8) -> void
+fn write_chs(u8, u16, u8, u8, u8, unsafe *void) -> u8
+fn write_ext(u8, unsafe *DiskAddressPacket) -> u8
 type Bda
 type DiskAddressPacket
 type DriveParameters

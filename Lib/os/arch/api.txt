@@ -14,7 +14,11 @@ fn mmio_write32(u64, u32) -> void
 fn mmio_write8(u64, u8) -> void
 fn notify(unsafe *u32, u32) -> u32
 fn pause() -> void
+fn port_in16(u16) -> u16
+fn port_in16_rep(u16, unsafe *u16, u32) -> void
 fn port_in8(u16) -> u8
+fn port_out16(u16, u16) -> void
+fn port_out16_rep(u16, unsafe *u16, u32) -> void
 fn port_out8(u16, u8) -> void
 fn rdrand(unsafe *u64) -> bool
 fn rdseed(unsafe *u64) -> bool

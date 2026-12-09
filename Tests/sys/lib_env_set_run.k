@@ -6,6 +6,9 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     import os::posix::libc as posix_libc
     import os::posix::types as posix_types
 }
+eval if defined!(_WIN32) {
+    import sys::osthread
+}
 import sys::env
 import sys::error::*
 import sys::os_str::*
@@ -64,6 +67,25 @@ fn check() panic(SpawnError!) -> i32 {
     return 0
 }
 
+eval if defined!(_WIN32) {
+    // no pthreads: sys::osthread starts the workers
+    fn worker_win(arg: unsafe *void) {
+        worker(arg)
+    }
+
+    fn threads() unsafe -> i32 {
+        var a = try osthread::create(worker_win, &null, osthread::Options {}) catch => crash!()
+        var b = try osthread::create(worker_win, &null, osthread::Options {}) catch => crash!()
+        var c = try osthread::create(worker_win, &null, osthread::Options {}) catch => crash!()
+        var d = try osthread::create(worker_win, &null, osthread::Options {}) catch => crash!()
+        osthread::join(a)
+        osthread::join(b)
+        osthread::join(c)
+        osthread::join(d)
+        if torn != 0 { return 11 }
+        return 0
+    }
+} else {
 fn threads() unsafe -> i32 {
     var th: [posix_types::PthreadT; 4]
     for var i: usize = 0; i < 4; ++i {
@@ -77,6 +99,7 @@ fn threads() unsafe -> i32 {
 
     if torn != 0 { return 11 }
     return 0
+}
 }
 
 fn main() -> i32 {

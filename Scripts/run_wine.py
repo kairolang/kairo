@@ -68,7 +68,8 @@ def main(argv):
         return 127
     env = make_env(files)
     os.makedirs(env["WINEPREFIX"], exist_ok=True)
-    sys.stdout.flush()
+    if sys.stdout:    # None when the caller closed fd 1
+        sys.stdout.flush()
     try:
         # Proton's wineserver prints a one-line banner on stderr when it
         # starts; it is not the program's output, so it is dropped. Only that
@@ -78,8 +79,9 @@ def main(argv):
         for line in p.stderr:
             if line.startswith(b"wineserver: using "):
                 continue
-            sys.stderr.buffer.write(line)
-            sys.stderr.buffer.flush()
+            if sys.stderr:
+                sys.stderr.buffer.write(line)
+                sys.stderr.buffer.flush()
         return p.wait()
     except OSError as e:
         sys.stderr.write("run_wine.py: cannot run %s: %s\n" % (wine, e))

@@ -90,9 +90,9 @@ wasi = 307
 windows = 25020
 
 [outputs]
-"Lib/os/arch/api.txt" = "9c41ce0c0d325a329c2970d4faa5f87713c58c05a2cd26804760bb1d3e171383"
+"Lib/os/arch/api.txt" = "5b60df50cb6b26280c2f5fa37e6879d4ca235c2551c348e72042e6bbcfdeba67"
 "Lib/os/arch/arm.k" = "ed842f5dfbb336ef53ed912fbca0a03627523adf6b3efa795bacdf7ed156f3b2"
-"Lib/os/arch/x86.k" = "84b736ad65e6aea64839fec74c45809f59ea5192d25868a089fc0d38c3159344"
+"Lib/os/arch/x86.k" = "47d924d7f099750b22dbd1b1ecca17e169d5987e33f8b37ed451b5e64410b1c3"
 "Lib/os/darwin/api.txt" = "7cb9869d03a0081148825c268557821ed19c8c54c00388aa46a18f07fd08c1dd"
 "Lib/os/darwin/audit.k" = "e6adebf2d8722eb83d87c2dcc90964ad038af3f80d87dae73242417473250972"
 "Lib/os/darwin/availabilityversions.k" = "17a60d4b89acb0cbb1d5a69b066b632f096eabfeffb024c2ada3295c94d095b8"
@@ -148,7 +148,7 @@ windows = 25020
 "Lib/os/include/uefi_values.hh" = "e40b280493b18efb34cfc532b5a7dfcac1def95b32d611a82184b26ae0f2e7a3"
 "Lib/os/include/wasi_values.hh" = "7b0c2b09885feb7f89f480e7c7a71d0ff4daabc283777d7f8d3ff445c34333c2"
 "Lib/os/include/windows_values.hh" = "5b0d66f3ee639943a024bfbfde7971aaec53ca8d1ffcfbd47b3501ab2d94201a"
-"Lib/os/legacy/api.txt" = "cbbdd389016801b3e16edbb013cdcc58ae1f995b925e9570d33efdd2aa89c203"
+"Lib/os/legacy/api.txt" = "3a0932b65de63aad2cda8a32333a450d0c113874ad2de61fc0297a86f72902e0"
 "Lib/os/legacy/efi_misc.k" = "ce1dca8f2c7787d3eb59a9e168d1fe6076e3cd5155053467bd597f190ec46bed"
 "Lib/os/legacy/module.k" = "ec63c65f1ad4846ecd4cbde42d6159bb10a46b3e1257c3b38b0a73eba91335d8"
 "Lib/os/legacy/shim.k" = "5ff822bbdf9f23ee2134d9a7428424bda8f891e8d4eae89f35a93742a1542bd9"

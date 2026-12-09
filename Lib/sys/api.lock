@@ -128,7 +128,6 @@ windows::sys::GetConsoleMode(HANDLE, unsafe *DWORD) -> BOOL @bool
 windows::sys::GetConsoleScreenBufferInfo(HANDLE, unsafe *CONSOLE_SCREEN_BUFFER_INFO) -> BOOL @bool
 windows::sys::GetCurrentDirectoryW(DWORD, unsafe *c_wchar) -> DWORD @sentinel(0) @sized(needed)
 windows::sys::GetCurrentProcessId() -> DWORD @nofail
-windows::sys::GetEnvironmentVariableW(unsafe *const c_wchar, unsafe *c_wchar, DWORD) -> DWORD @clear @sentinel(0) @sized(needed)
 windows::sys::GetFileAttributesW(unsafe *const c_wchar) -> DWORD @sentinel(INVALID_FILE_ATTRIBUTES)
 windows::sys::GetModuleFileNameW(HMODULE, unsafe *c_wchar, DWORD) -> DWORD @sentinel(0) @sized(full)
 windows::sys::GetModuleHandleW(unsafe *const c_wchar) -> HMODULE @null
@@ -143,7 +142,6 @@ windows::sys::ReadFile(HANDLE, unsafe *void, DWORD, unsafe *DWORD, unsafe *OVERL
 windows::sys::SetConsoleMode(HANDLE, DWORD) -> BOOL @bool
 windows::sys::SetCurrentDirectoryW(unsafe *const c_wchar) -> BOOL @bool
 windows::sys::SetHandleInformation(HANDLE, DWORD, DWORD) -> BOOL @bool
-windows::sys::SetLastError(DWORD) -> void @nofail
 windows::sys::UnlockFileEx(HANDLE, DWORD, DWORD, DWORD, unsafe *OVERLAPPED) -> BOOL @bool
 windows::sys::VirtualAlloc(unsafe *void, SIZE_T, DWORD, DWORD) -> unsafe *void @null
 windows::sys::VirtualFree(unsafe *void, SIZE_T, DWORD) -> BOOL @bool

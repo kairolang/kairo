@@ -30,6 +30,9 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 }
 eval if defined!(_WIN32) {
     import os::windows::sys as win
+    import os::windows::types as win_types
+    import os::windows::winerror_error as win_winerror
+    import builtin::ctypes::c_wchar
 }
 
 /// The value of environment variable `name`, or null when it is not set.
@@ -42,7 +45,7 @@ pub fn get(name: OsStr) -> OsString? {
 
 // get's lookup; the caller holds the lock
 //@ posix:   getenv(name)
-//@ windows: GetEnvironmentVariableW(name, out buf[], cap); on ERROR_ENVVAR_NOT_FOUND => null
+//@ windows: hand
 //@ wasi:    hand
 //@ else:    => null
 //@ on any => crash
@@ -125,9 +128,9 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     pub fn set(name: OsStr, value: OsStr?) unsafe panic(SpawnError!) {
         var held = EnvLock()
         eval if defined!(_WIN32) {
-            var n = WPath(name)
+            var n = WPath(name, true)
             if n.invalid() {
-                cold::fail_spawn(cold::invalid_input())
+                cold::fail_spawn(cold::path_error(n.nul()))
             }
 
             if value == null {
@@ -138,9 +141,9 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
                 return
             }
 
-            var v = WPath(value)
+            var v = WPath(value, true)
             if v.invalid() {
-                cold::fail_spawn(cold::invalid_input())
+                cold::fail_spawn(cold::path_error(v.nul()))
             }
 
             if unsafe win::SetEnvironmentVariableW(unsafe n.c_ptr(), unsafe v.c_ptr()) == 0 {
@@ -168,6 +171,41 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             if unsafe posix_libc::setenv(unsafe n.c_ptr(), unsafe v.c_ptr(), 1) == -1 {
                 cold::spawn_errno()
             }
+        }
+    }
+}
+
+eval if defined!(_WIN32) {
+    // A name is text, not a path: WPath(name) alone would make it absolute.
+    priv fn read_windows(name: OsStr) -> OsString? {
+        var n = WPath(name, true)
+        if n.invalid() {
+            return null
+        }
+
+        var buf_s: [u16; 260]
+        var buf_h: [u16]
+        var buf_p: unsafe *u16 = unsafe &buf_s[0]
+        var buf_cap: usize = 260
+        loop {
+            unsafe win::SetLastError(0)
+            const r = unsafe win::GetEnvironmentVariableW(unsafe n.c_ptr(), unsafe (buf_p as unsafe *c_wchar), (buf_cap as win_types::DWORD))
+            if r == 0 {
+                // zero with no error is a variable set to nothing
+                const code = cold::win_code()
+                if code == 0 { return OsString::from_wide(buf_s[0..0]) }
+                if code == win_winerror::ERROR_ENVVAR_NOT_FOUND as i32 { return null }
+                crash!(f"env::read: GetEnvironmentVariableW failed ({code})")
+            }
+
+            if (r as usize) < buf_cap {
+                if buf_cap == 260 { return OsString::from_wide(buf_s[0..(r as usize)]) }
+                return OsString::from_wide(buf_h[0..(r as usize)])
+            }
+
+            buf_cap = (r as usize) + 1
+            buf_h = [u16]::with_len(buf_cap)
+            buf_p = unsafe &buf_h[0]
         }
     }
 }
