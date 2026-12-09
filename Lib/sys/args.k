@@ -77,10 +77,7 @@ prot fn load(@inout out: [OsString])
 priv fn split_nul(block: [const u8;], @inout out: [OsString]) {
     var at: usize = 0
     while at < block.size() {
-        var end = at
-        while end < block.size() && block[end] != 0 {
-            ++end
-        }
+        const end = at + nul_at(block[at..block.size()])
 
         out.push(OsString::from_bytes(block[at..end]))
         at = end + 1

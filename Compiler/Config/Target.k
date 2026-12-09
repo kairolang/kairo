@@ -110,6 +110,9 @@ pub class TargetOptions {
     /// roots the user named can be told apart from them.
     pub var pkg_config_includes: [string]
 
+    /// --cpu-dispatch: auto, static or runtime; read it through cpu_dispatch()
+    pub var cpu_dispatch_mode: string = "auto"
+
     /// How much of the host system a build may see. DERIVED by
     /// CompilerInstance::_apply_host_system, once, from --target and
     /// --native; every consumer reads this instead of re-asking.
@@ -350,6 +353,19 @@ pub class TargetOptions {
         return TargetOptions::triple_is_uefi(self.triple)
     }
 
+    /// Whether a library function built per CPU level calls through a slot
+    /// chosen from the running CPU's level (sys's `cpu` lines). `auto`: only
+    /// where the build does not target the host's own CPU, since no level
+    /// above the host's runs on it; never in kernel mode, which builds no
+    /// vector code. Call after the host CPU default is applied (host_cpu).
+    pub fn cpu_dispatch(const self, kernel_mode: bool) -> bool {
+        if self.cpu_dispatch_mode == "runtime" {
+            return true
+        }
+
+        return self.cpu_dispatch_mode == "auto" && self.host_cpu.is_empty() && !kernel_mode
+    }
+
     pub static fn from_args(@inout args: ParsedArgs) -> TargetOptions {
         var o = TargetOptions()
         o.triple    = args.get_string("target")
@@ -362,6 +378,12 @@ pub class TargetOptions {
         o.m32       = args.get_bool("m32")
         o.m64       = args.get_bool("m64")
         o.native    = args.get_bool("native")
+
+        o.cpu_dispatch_mode = args.get_string("cpu-dispatch")
+        if o.cpu_dispatch_mode.is_empty() {
+            o.cpu_dispatch_mode = "auto"
+        }
+
         if o.mcpu == "baseline" {
             o.mcpu         = ""
             o.cpu_baseline = true

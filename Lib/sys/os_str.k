@@ -20,6 +20,7 @@
 
 import builtin::ctypes::c_char
 import builtin::ctypes::c_wchar
+import module::text
 
 eval if defined!(_WIN32) && !defined!(__UEFI__) {
     import os::windows::sys as win
@@ -35,14 +36,7 @@ pub eval WIDE_STACK: usize = 260
 
 /// The index of the first zero byte of `b`, or its size.
 prot inline fn nul_at(b: [const u8;]) -> usize {
-    const n = b.size()
-    for var i: usize = 0; i < n; ++i {
-        if b[i] == 0 {
-            return i
-        }
-    }
-
-    return n
+    return text::find_byte(b, 0)
 }
 
 /// Appends `s`, UTF-16 up to its first zero unit, to `out` as WTF-8. An
@@ -143,7 +137,16 @@ extend OsStr {
 /// `string` complete in a program that never names it, which the backend
 /// rejects.
 pub fn to_string(s: OsStr) -> string? {
-    return string::from_utf8(s.bytes())
+    const b = s.bytes()
+    if !text::utf8_valid(b) {
+        return null
+    }
+
+    if b.size() == 0 {
+        return string()
+    }
+
+    return string::from_bytes_unchecked(&b[0], b.size())
 }
 
 /// An owned platform string: what sys returns for a name the OS produced.
@@ -170,16 +173,17 @@ pub class OsString {
     pub static fn from_bytes(b: [const u8;]) -> OsString {
         var   s = OsString()
         const n = b.size()
-        s._buf.reserve(n + 1)
-        for var i: usize = 0; i < n; ++i {
-            if b[i] == 0 {
-                s._clean = false
-            }
-
-            s._buf.push(b[i])
+        // the zero byte after the copy comes from with_len
+        s._buf   = [u8]::with_len(n + 1)
+        s._clean = nul_at(b) == n
+        if n != 0 {
+            unsafe __builtin_copy(
+                unsafe (&s._buf[0] as unsafe *u8),
+                unsafe (&b[0] as unsafe *const u8),
+                n,
+            )
         }
 
-        s._buf.push(0)
         return s
     }
 
@@ -197,11 +201,98 @@ pub class OsString {
     /// Owns `s`, UTF-16 up to its first zero unit, as WTF-8. An unpaired
     /// surrogate is kept as its own three bytes.
     pub static fn from_wide(s: [const u16;]) -> OsString {
-        var out = OsString()
-        out._buf.reserve(s.size() + 1)
-        push_wtf8(&out._buf, s)
-        if out._buf.size() != 0 {
-            out._buf.push(0)
+        var   out = OsString()
+        const n   = s.size()
+        if n == 0 {
+            return out
+        }
+
+        // an all-ASCII name in one kernel call, into one byte per unit
+        var buf        = [u8]::with_len(n + 1)
+        var len: usize = 0
+        var i:   usize = 0
+        if s[0] != 0 && s[0] < 0x80 {
+            var rest: [u8;] = buf[0..n]
+            i   = text::narrow_ascii(s, rest)
+            len = i
+        }
+
+        // the rest has room for its longest form: two bytes below U+0800,
+        // three above (a surrogate pair, four bytes for two units, fits);
+        // one pass the optimizer vectorizes, and none of the writes below can
+        // then pass the end
+        var room = len + 1
+        for var k: usize = i; k < n; ++k {
+            const u = s[k]
+            room += 1
+            if u >= 0x80 {
+                room += 1
+            }
+
+            if u >= 0x800 {
+                room += 1
+            }
+        }
+
+        if room > buf.size() {
+            buf.resize(room)
+        }
+
+        unsafe {
+            const unsafe *d = &buf[0] as unsafe *u8
+            while i < n {
+                // the kernel only where an ASCII run starts: inside a run of
+                // other characters it would stop at once, a call per character
+                if s[i] != 0 && s[i] < 0x80 {
+                    var   rest: [u8;] = buf[len..room]
+                    const run         = text::narrow_ascii(s[i..n], rest)
+                    i += run
+                    len += run
+                    if i == n {
+                        break
+                    }
+                }
+
+                var c = s[i] as u32
+                if c == 0 {
+                    break
+                }
+
+                ++i
+                if c >= 0xD800 && c < 0xDC00 && i < n {
+                    const lo = s[i] as u32
+                    if lo >= 0xDC00 && lo < 0xE000 {
+                        c = 0x10000 + ((c - 0xD800) << 10) + (lo - 0xDC00)
+                        ++i
+                    }
+                }
+
+                if c < 0x80 {
+                    d[len] = c as u8
+                    len += 1
+                } else if c < 0x800 {
+                    d[len]     = (0xC0 | (c >> 6)) as u8
+                    d[len + 1] = (0x80 | (c & 0x3F)) as u8
+                    len += 2
+                } else if c < 0x10000 {
+                    d[len]     = (0xE0 | (c >> 12)) as u8
+                    d[len + 1] = (0x80 | ((c >> 6) & 0x3F)) as u8
+                    d[len + 2] = (0x80 | (c & 0x3F)) as u8
+                    len += 3
+                } else {
+                    d[len]     = (0xF0 | (c >> 18)) as u8
+                    d[len + 1] = (0x80 | ((c >> 12) & 0x3F)) as u8
+                    d[len + 2] = (0x80 | ((c >> 6) & 0x3F)) as u8
+                    d[len + 3] = (0x80 | (c & 0x3F)) as u8
+                    len += 4
+                }
+            }
+        }
+
+        if len != 0 {
+            // the zero byte after the text: with_len zeroed it
+            buf.truncate(len + 1)
+            out._buf = buf
         }
 
         return out
@@ -418,6 +509,25 @@ prot class WPath {
 
         var i: usize = 0
         while i < n {
+            // an ASCII run in bulk, straight into the units; the kernel only
+            // where one starts, not once per character of another run
+            if b[i] != 0 && b[i] < 0x80 {
+                var run: usize = 0
+                if self._on_heap {
+                    var room: [u16;] = self._heap[self._len..self._heap.size()]
+                    run = text::widen_ascii(b[i..n], room)
+                } else {
+                    var room: [u16;] = self._stack[self._len..WIDE_STACK]
+                    run = text::widen_ascii(b[i..n], room)
+                }
+
+                i += run
+                self._len += run
+                if i == n {
+                    break
+                }
+            }
+
             var   c:   u32 = 0
             const used     = decode_wtf8(b, i, &c)
             if used == 0 || c == 0 {

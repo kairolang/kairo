@@ -387,6 +387,7 @@ class Source:
     consts: set = field(default_factory=set)
     macros: set = field(default_factory=set)
     decls: dict = field(default_factory=dict)       # function name -> normalized signature text
+    lanes: dict = field(default_factory=dict)       # 0-based first line of a `lanes` item -> (end, directive line, instances)
 
 
 STATEMENT_RE = re.compile(r";|\b(if|else|for|while|loop|return|var|match|panic)\b")
@@ -394,6 +395,119 @@ SIG_RE = re.compile(r"^(?P<head>(?:@\w+\s+)*(?:(?:pub|prot|priv)\s+)?(?:inline\s
                     re.S)
 LEVELS = {"x86_64": ["v1", "v2", "v3", "v4"], "aarch64": ["neon", "sve", "sve2"], "riscv64": ["base", "v"],
           "wasm32": ["base", "simd128"], "else": ["base"]}
+# The `@set_file_target` string of a level, where a file can be built at it whatever the build's level: a level with
+# none here (wasm's, riscv64's base) exists only at or above the build's level, as wasm has no run-time detection.
+LEVEL_TARGET = {"x86_64": {"v1": "arch=x86-64", "v2": "arch=x86-64-v2", "v3": "arch=x86-64-v3", "v4": "arch=x86-64-v4"},
+                "aarch64": {"neon": "neon", "sve": "sve", "sve2": "sve2"}, "riscv64": {"v": "v"}}
+
+# --- lane templates ---------------------------------------------------------------------------------------------
+# Only in a `<name>.k.in` file, which the generator expands to `<name>.k`: the placeholders are not Kairo, and every
+# `.k` file of the tree stays one kfmt and the language server read. `//@ lanes <selector>` above a declaration with a body, or above one line, repeats it once per lane vector type the
+# selector names: the language's 30 types are one name per lane type and width, and an operation written once is
+# instantiated for each (SYSGEN-4 11.7). Selector words: a lane type (i8 ... f64), `int`, `sint`, `uint`, `float`,
+# `all`, `mask` (the 12 mask types instead), `wide` (lane types with a wider one: widen), `narrow` (lane types with
+# a narrower one: narrow), and widths `128` `256` `512` (default all three). In the item these words are replaced:
+#   V the vector type   L its lane type   M its mask type   N the lane count   B the lane's bits   $v `u8x16`
+#   VU / VS the unsigned / signed integer vector of V's shape   VW, LW the vector of lanes twice as wide with half the
+#   count, and its lane   VN, LN the vector of lanes half as wide with twice the count, and its lane   VX the vector of
+#   lanes twice as wide with the same count (up to 512 bits)   VH the vector of lanes half as wide with the same count
+#   VL / VD the vector of the same lanes with half / twice the count (128 to 512 bits)
+#   $[<python list expression over N and B>] a comma-separated list of integers (constant shuffle indices)
+
+LANE_TYPES = ["i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "f32", "f64"]
+LANE_GROUPS = {"all": LANE_TYPES, "int": LANE_TYPES[:8], "sint": LANE_TYPES[0:8:2], "uint": LANE_TYPES[1:8:2],
+               "float": ["f32", "f64"], "wide": ["i8", "u8", "i16", "u16", "i32", "u32", "f32"],
+               "narrow": ["i16", "u16", "i32", "u32", "i64", "u64", "f64"]}
+WIDER = {"i8": "i16", "u8": "u16", "i16": "i32", "u16": "u32", "i32": "i64", "u32": "u64", "f32": "f64"}
+NARROWER = {v: k for k, v in WIDER.items()}
+LANE_WORDS = ("VU", "VS", "VW", "LW", "VN", "LN", "VX", "VH", "VL", "VD", "V", "L", "M", "N", "B")
+
+
+def lane_bits(lane):
+    return int(lane[1:])
+
+
+def lane_instances(path, line, selector):
+    """[{placeholder: text}] for each type `selector` names, in a fixed order: width, then lane type."""
+    words = selector.split()
+    widths = [int(w) for w in words if w.isdigit()] or [128, 256, 512]
+    if any(w not in (128, 256, 512) for w in widths):
+        raise GenError(path, line, f"a lane vector is 128, 256 or 512 bits, not '{selector}'")
+    names = [w for w in words if not w.isdigit()]
+    if not names:
+        raise GenError(path, line, "'lanes' names the lane types: a lane type, int, sint, uint, float, all, wide, narrow or mask")
+    out = []
+    if names == ["mask"]:
+        for w in widths:
+            for b in (8, 16, 32, 64):
+                m = f"__builtin_m{b}x{w // b}"
+                out.append({"V": m, "M": m, "L": "bool", "N": str(w // b), "B": str(b), "$v": f"m{b}x{w // b}"})
+        return out
+    lanes = []
+    for n in names:
+        if n in LANE_GROUPS:
+            lanes += [x for x in LANE_GROUPS[n] if x not in lanes]
+        elif n in LANE_TYPES:
+            lanes += [n] if n not in lanes else []
+        else:
+            raise GenError(path, line, f"'{n}' is not a lane type or a lane group")
+    for w in widths:
+        for lane in sorted(lanes, key=LANE_TYPES.index):
+            b = lane_bits(lane)
+            n = w // b
+            d = {"V": f"__builtin_{lane}x{n}", "L": lane, "M": f"__builtin_m{b}x{n}", "N": str(n), "B": str(b),
+                 "VU": f"__builtin_u{b}x{n}", "VS": f"__builtin_i{b}x{n}", "$v": f"{lane}x{n}"}
+            if w > 128:
+                d["VL"] = f"__builtin_{lane}x{n // 2}"
+            if w < 512:
+                d["VD"] = f"__builtin_{lane}x{n * 2}"
+            if lane in WIDER:
+                d.update(VW=f"__builtin_{WIDER[lane]}x{n // 2}", LW=WIDER[lane])
+                if w < 512:
+                    d.update(VX=f"__builtin_{WIDER[lane]}x{n}")
+            if lane in NARROWER:
+                d.update(VN=f"__builtin_{NARROWER[lane]}x{n * 2}", LN=NARROWER[lane])
+                if w > 128:
+                    d.update(VH=f"__builtin_{NARROWER[lane]}x{n}")
+            out.append(d)
+    return out
+
+
+LANE_WORD_RE = re.compile(r'"(?:[^"\\]|\\.)*"|//.*|\$\[([^\]]*)\]|\$v\b|(?<![\w.$])(' + "|".join(LANE_WORDS) + r")(?!\w)")
+
+
+def expand_lanes(path, line, text, inst):
+    """`text` (one line of a `lanes` item) for one instance; comments are left alone, and strings but for `$v`."""
+    def one(m):
+        g = m.group(0)
+        if g.startswith('"'):
+            return g.replace("$v", inst["$v"])     # a type's name in a message
+        if g.startswith("//"):
+            return g
+        if g == "$v":
+            return inst["$v"]
+        if m.group(1) is not None:
+            try:
+                return ", ".join(str(int(x)) for x in eval("[" + m.group(1) + "]", {"__builtins__": {"range": range}},
+                                                           {"N": int(inst["N"]), "B": int(inst["B"])}))
+            except Exception as e:      # noqa: BLE001: any failure of the expression is the source's error
+                raise GenError(path, line, f"cannot compute '$[{m.group(1)}]': {e}")
+        if g not in inst:
+            raise GenError(path, line, f"'{g}' has no meaning for {inst['$v']}")
+        return inst[g]
+    return LANE_WORD_RE.sub(one, text)
+
+
+def item_end(lines, at):
+    """The 0-based end (exclusive) of the item starting at `at`: one line, or a declaration through its closing brace."""
+    depth, opened = 0, False
+    for i in range(at, len(lines)):
+        code = re.sub(r'"(?:[^"\\]|\\.)*"', '""', lines[i]).split("//")[0]
+        depth += code.count("{") - code.count("}")
+        opened |= "{" in code
+        if depth <= 0 and (opened or i == at):
+            return i + 1
+    return len(lines)
 
 
 def check_expr(path, line, expr):
@@ -625,6 +739,22 @@ def read_source(path: Path, module: str) -> Source:
                 block.append((i + 1, s[3:].strip()))
             src.drop.add(i)
             i += 1
+        if block[0][1].split(None, 1)[0] == "lanes":
+            if not str(path).endswith(".k.in"):
+                # its placeholders are not Kairo: a `.k` file stays one the formatter and the language server read
+                raise GenError(path, block[0][0], "a 'lanes' template lives in a '.k.in' file, which the generator expands to the '.k'")
+            if len(block) != 1:
+                raise GenError(path, block[0][0], "'lanes' stands alone above the item it repeats")
+            if i >= len(lines) or not lines[i].strip():
+                raise GenError(path, block[0][0], "'lanes' must be followed by the item it repeats")
+            # the item's doc comment, above the directive, is repeated with it
+            doc = start
+            while doc and lines[doc - 1].strip().startswith("///"):
+                doc -= 1
+            end = item_end(lines, i)
+            src.lanes[doc] = (end, block[0][0], lane_instances(path, block[0][0], block[0][1][5:].strip()))
+            i = end
+            continue
         typed = [b for b in block if b[1].split(None, 1)[0:1] and b[1].split(None, 1)[0] in TYPE_WORDS]
         for no, text in typed:
             src.types.append(parse_type_directive(path, no, text, owner))

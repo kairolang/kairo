@@ -75,6 +75,20 @@ ERRORS = [
     ("sys/scan_v3.k", "return tail_v3(hay, 0, len, needle)", "return helper(hay, len, needle)\n}\n\npriv fn helper(hay: unsafe *const u8, len: usize, needle: u8) -> usize {\n    return len",
      "'helper' is called from a file built for CPU level 'v3'"),
     ("sys/scan_v3.k", "var i = at", "var i = at + text.size()", "'size' is called from a file built for CPU level 'v3'"),
+    # kernels stamped per level, dispatch slots and lane templates
+    ("sys/kern.k", "//@ cpu x86_64:  v3 | v1", "//@ cpu x86_64:  v3 | v1 counter", "the variant 'counter' is declared neither"),
+    ("sys/kern.k", "pub inline fn count(b: [const u8;], x: u8) -> usize", "pub inline fn count(@inout b: [u8;], x: u8) -> usize",
+     "a slot takes plain and const parameters only"),
+    ("sys/kern_levels.k.in", "/// count, once per level", '@set_file_target("avx2")\n/// count, once per level',
+     "a '_levels' kernel has no '@set_file_target' line"),
+    ("sys/kern.k", "priv fn count_scalar(b: [const u8;], x: u8) -> usize", "//@ lanes u8\npriv fn count_scalar(b: [const u8;], x: u8) -> usize",
+     "a 'lanes' template lives in a '.k.in' file"),
+    ("sys/kern_levels.k.in", "//@ lanes u8 128", "//@ lanes u8 96", "a lane vector is 128, 256 or 512 bits"),
+    ("sys/kern_levels.k.in", "//@ lanes u8 128", "//@ lanes u7", "'u7' is not a lane type or a lane group"),
+    ("sys/kern_levels.k.in", "//@ lanes u8 128", "//@ lanes", "'lanes' names the lane types"),
+    ("sys/kern_levels.k.in", "//@ lanes u8 128", "//@ lanes u8 128\n//@ once", "'lanes' stands alone above the item it repeats"),
+    ("sys/kern_levels.k.in", "v == __builtin_simd_splat<V>(x)", "v == __builtin_simd_splat<VN>(x)", "'VN' has no meaning for u8x16"),
+    ("sys/kern_levels.k.in", "v == __builtin_simd_splat<V>(x)", "v == __builtin_simd_splat<V>(x) && $[nope]", "cannot compute '$[nope]'"),
     # grammar
     ("sys/info.k", "//@ once", "//@ retry", "unknown directive 'retry'"),
     ("sys/info.k", "//@ posix: getpagesize()", "//@ haiku: getpagesize()", "unknown backend 'haiku'"),
@@ -166,15 +180,35 @@ def run(fixtures: Path):
          "a per-level file exists only at or above its level"),
         ("\n@init_priority(300)\nstatic page_size_once: usize = page_size_init()", text(tree, "info.k"),
          "a once value is its own module's global, set at priority 300"),
+        ('@set_file_target("arch=x86-64-v3")\n\nimport module::cpu\n\neval if defined!(__x86_64__) {', text(tree, "kern_v3.k"),
+         "a stamped copy carries its level's target line and needs the architecture only"),
+        ("    pub fn count_v3(b: [const u8;], x: u8) -> usize {", text(tree, "kern_v3.k"), "a stamped copy's functions are renamed per level"),
+        ("priv fn lanes_u8x16_v3(v: __builtin_u8x16, x: u8) -> u32", text(tree, "kern_v3.k"), "a lanes item is expanded before stamping"),
+        ("eval if cpu::DISPATCH {\n                const f = __builtin_atomic_load(const &count_slot, MemoryOrder::Relaxed)\n                return unsafe f(b, x)\n"
+         "            } else {\n                return unsafe kern_v1::count_v1(b, x)",
+         text(tree, "kern.k"), "below the cheaper level the call goes through the slot, read atomically, where the build dispatches"),
+        ("__builtin_atomic_store(&count_slot, f, MemoryOrder::Relaxed)", text(tree, "kern.k"), "the resolver stores the slot atomically"),
+        ("    eval if defined!(__x86_64__) && defined!(__SSE2__) {\n        eval if cpu::BASELINE_LEVEL >= 2", text(tree, "kern.k"),
+         "a level's variants exist only where the build has the vector state (not in x86-64 kernel mode)"),
+        ("eval if cpu::BASELINE_LEVEL >= 2 {\n            return unsafe kern_v3::count_v3(b, x)", text(tree, "kern.k"),
+         "at the cheapest level the call is direct"),
+        ("if lv >= 2 { return unsafe kern_v3::count_v3 }\n            return unsafe kern_v1::count_v1", text(tree, "kern.k"),
+         "the pick takes the cheapest variant the running CPU has"),
+        ("eval if defined!(__aarch64__) && defined!(__ARM_NEON) {\n    import module::kern_neon\n} else if defined!(__x86_64__) && defined!(__SSE2__) {\n"
+         "    import module::kern_v1\n    import module::kern_v3\n}",
+         text(tree, "kern.k"), "a per-level module is imported on its architecture only"),
+        ("return find_byte_v3(hay, needle)", text(tree, "scan.k"), "a variant without its level in the source is called directly, never dispatched"),
     ]:
         expect(want in where, f"emitter: {what}: no '{want}'")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "fx"
         shutil.copytree(fixtures, root, ignore=shutil.ignore_patterns("golden"))
         f = root / "sys" / "scan_v3.k"
-        f.write_text(f.read_text().replace("/// The index", '@target("x86-64-v3")\n\n/// The index', 1))
-        expect("eval if defined!(__x86_64__) {" in text(gen(root)[1], "scan_v3.k"),
-               "a per-level file with a file-scope @target line needs the architecture only")
+        f.write_text(f.read_text().replace("/// The index", '@set_file_target("arch=x86-64-v3")\n\n/// The index', 1))
+        own = text(gen(root)[1], "scan_v3.k")
+        expect("eval if defined!(__x86_64__) {" in own
+               and own.index('@set_file_target("arch=x86-64-v3")') < own.index("import module::cpu"),
+               "a per-level file with a @set_file_target line stays its first item and needs the architecture only")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "fx"
         shutil.copytree(fixtures, root, ignore=shutil.ignore_patterns("golden"))

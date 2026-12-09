@@ -212,6 +212,14 @@ priv fn _fp_contract_choices() -> [string] {
     return c
 }
 
+priv fn _cpu_dispatch_choices() -> [string] {
+    var c: [string]
+    c.push("auto")
+    c.push("static")
+    c.push("runtime")
+    return c
+}
+
 priv fn _tls_model_choices() -> [string] {
     var c: [string]
     c.push("global-dynamic")
@@ -943,6 +951,18 @@ pub fn register_kairo_flags(cmd: *Command) {
         "mfeatures",
         "enable/disable target features: +avx2,+bmi2,-sse4.1",
         "",
+    )
+
+    cmd->define(
+        FlagDef::str_c(
+            "cpu-dispatch",
+            "",
+            "cpu-dispatch",
+            "run-time CPU dispatch of library kernels: auto|static|runtime (default: auto, static when the build targets the host's CPU, else runtime)",
+            "auto",
+            _cpu_dispatch_choices(),
+            "auto",
+        ),
     )
 
     cmd->define<FlagKind::Bool>(

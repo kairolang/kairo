@@ -1,0 +1,17 @@
+/// count, once per level: each copy is built at its level.
+
+//@ lanes u8 128
+priv fn lanes_$v(v: V, x: u8) -> u32 {
+    return __builtin_popcount(__builtin_simd_bitmask(v == __builtin_simd_splat<V>(x)))
+}
+
+pub fn count(b: [const u8;], x: u8) -> usize {
+    var n: usize = 0
+    for var i: usize = 0; i < b.size(); ++i {
+        if b[i] == x {
+            n += 1
+        }
+    }
+
+    return n
+}

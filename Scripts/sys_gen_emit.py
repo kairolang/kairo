@@ -4,8 +4,8 @@ arguments and result convert, what a failed call does, and the Kairo text of the
 import re
 from pathlib import Path
 
-from sys_gen_model import (ARCH_GUARDS, INTS, LEVELS, PARENT, POSIX, Family, GenError, Tiers, alias, int_of, norm_type, read_floors,
-                           read_source, split_top, version)
+from sys_gen_model import (ARCH_GUARDS, INTS, LEVEL_TARGET, LEVELS, PARENT, POSIX, Family, GenError, Tiers, alias, expand_lanes,
+                           int_of, norm_type, read_floors, read_source, split_top, version)
 
 TOKEN_RE = re.compile(r'"(?:[^"\\]|\\.)*"|(?<![\w.])([A-Za-z_]\w*)')
 LITERAL_RE = re.compile(r"null|true|false|-?\d\w*|\"(?:[^\"\\]|\\.)*\"")
@@ -15,10 +15,26 @@ OWN_FAMILIES = {"linux": ["linux", "posix"], "darwin": ["darwin", "posix"], "fre
 # A level's compile-time test reads sys::cpu's BASELINE_LEVEL (the index of the build's level in LEVELS), which
 # derives it from the target's feature macros: the features a level needs are stated there and nowhere else.
 BASELINE_LEVEL = "cpu::BASELINE_LEVEL"
+# sys::cpu's DISPATCH: whether the build calls a variant above its level through a slot (--cpu-dispatch)
+DISPATCH = "cpu::DISPATCH"
+# the architectures sys::cpu detects at run time; elsewhere (wasm) a `cpu` line selects at compile time only
+RUNTIME_ARCHS = ("x86_64", "aarch64", "riscv64")
+# a dispatch slot is filled before user globals (401 and up) and after sys::cpu's detection (300, a `once` value)
+SLOT_PRIORITY = 301
+# where the build has the vector state an architecture's lowest level needs; without it (x86-64 --kernel-mode, aarch64
+# general registers only) a `cpu` line falls to its `else` variant and no per-level file is imported
+VECTOR_STATE = {"x86_64": "defined!(__SSE2__)", "aarch64": "defined!(__ARM_NEON)"}
+
+
+def cpu_guard(arch):
+    """The condition under which a `cpu` line's variants for `arch` exist in a build."""
+    return ARCH_GUARDS[arch] + (f" && {VECTOR_STATE[arch]}" if arch in VECTOR_STATE else "")
 WORDS = {"as", "null", "true", "false", "self", "unsafe", "c", "bool", *INTS}
 CONTROL = {"if", "while", "for", "match", "return", "loop", "fn", "defined"}
 VECTOR_RE = re.compile(r"\b(?:__builtin_)?[iuf](8|16|32|64)x(\d+)\b")
-# a source file named `<name>_<level>.k` is built on its own for that CPU level
+# a source file named `<name>_<level>.k` is built on its own for that CPU level; `<name>_levels.k` is a kernel
+# written once and stamped into one such file per level a `cpu` line names one of its functions at
+TEMPLATE_RE = re.compile(r"_levels$")
 LEVEL_FILE_RE = re.compile(r"_(" + "|".join(sorted({lv for ls in LEVELS.values() for lv in ls} - {"base"}, key=len, reverse=True)) + r")$")
 WIDENED_TYPES = {"ModeT"}
 HOLDER_RE = re.compile(r"([A-Z]\w*\(.*\))\.(\w+\(\))")
@@ -83,6 +99,23 @@ def code_eq(const, ty):
     return f"code == {const}" + ("" if ty == "i32" else " as i32")
 
 
+def stem_of(path):
+    """A source's name without `.k` or `.k.in`: `text_levels` for text_levels.k.in."""
+    return re.sub(r"\.k(\.in)?$", "", Path(path).name)
+
+
+def out_rel(path, root):
+    """Where a source's generated file goes in the tree: a `.k.in` template becomes the `.k` it expands to."""
+    return re.sub(r"\.in$", "", Path(path).relative_to(root).as_posix())
+
+
+def file_target(text):
+    """The string of a file's `@set_file_target` line, its first item, or None."""
+    first = next((ln.strip() for ln in text if ln.strip() and not ln.lstrip().startswith("//")), "")
+    m = re.match(r'@set_file_target\("([^"]*)"\)', first)
+    return m.group(1) if m else None
+
+
 def chain(branches, last=None, word="eval if"):
     """`eval if G { ... } else if G { ... } else { last }` over (guard, lines) pairs."""
     out = []
@@ -106,8 +139,8 @@ class Gen:
         POINTER_TYPES.clear()
         POINTER_TYPES.update(*(f.pointers for f in self.families.values()))
         self.sources = []
-        for p in sorted(sys_root.rglob("*.k")):
-            rel = p.relative_to(sys_root).with_suffix("")
+        for p in sorted([*sys_root.rglob("*.k"), *sys_root.rglob("*.k.in")]):
+            rel = Path(re.sub(r"\.k(\.in)?$", "", p.relative_to(sys_root).as_posix()))
             self.sources.append(read_source(p, "::".join(rel.parts)))
         self.directives = {}        # kind -> owner -> [(source, directive)]
         self.sys_consts, self.macros, self.members = set(), set(), {}
@@ -122,6 +155,35 @@ class Gen:
         self.imports = {}           # (family, area) -> set of targets, for the file being emitted
         self.flags = []             # probe flags of the file being emitted
         self.cur = None             # the source being emitted
+        self.level_imports = set()  # (arch, module) of the per-level files the file being emitted calls
+        self.stamps, self.level_names = self.scan_levels()
+
+    # --- CPU levels -----------------------------------------------------------------------------------------
+
+    def scan_levels(self):
+        """({template source path: [levels]}, {variant name: (module, built at its own level, signature)}): the levels
+        each `<name>_levels.k` is stamped at, which are those a `cpu` line names one of its functions at, and every
+        function a per-level file declares."""
+        templates = [s for s in self.sources if TEMPLATE_RE.search(stem_of(s.path))]
+        stamps, names = {s.path: [] for s in templates}, {}
+        wanted = {(lv, nm) for s in self.sources for f in s.functions for _, _, vs in f.cpu for lv, _, nm in vs}
+        for s in templates:
+            decls = self.template_decls(s)
+            for lv, nm in sorted(wanted):
+                base = nm[:-len(lv) - 1] if nm.endswith("_" + lv) else None
+                if base in decls and lv not in stamps[s.path]:
+                    stamps[s.path].append(lv)
+            for lv in stamps[s.path]:
+                arch = next(a for a, ls in LEVELS.items() if lv in ls)
+                module = re.sub(r"_levels$", "_" + lv, s.module)
+                for d, sig in decls.items():
+                    names[f"{d}_{lv}"] = (module, lv in LEVEL_TARGET.get(arch, {}), sig)
+        for s in self.sources:
+            if LEVEL_FILE_RE.search(stem_of(s.path)):
+                own = file_target(s.text) is not None
+                for d, sig in s.decls.items():
+                    names.setdefault(d, (s.module, own, sig))
+        return stamps, names
 
     # --- targets and names ----------------------------------------------------------------------------------
 
@@ -880,10 +942,25 @@ class Gen:
             body = ["try {"] + ind([call]) + ["} catch {", f'    crash!("{fn.module}::{name}: {fn.name} failed")', "}"]
         return docs + [f"{head}({ps}){' ' + tail if tail else ''} {{"] + ind(body) + ["}"]
 
+    def variant_ref(self, src, name):
+        """(how `src` names the variant `name`, whether it is built at its own level whatever the build's, its module or
+        None when it is in `src`)."""
+        if name in src.decls:
+            own = re.search(r"@target\([^)]*\)\s*(?:@\w+(?:\([^)]*\))?\s*)*(?:(?:pub|prot|priv)\s+)?(?:inline\s+)?fn\s+"
+                            + re.escape(name) + r"\s*\(", "\n".join(src.text))
+            return name, bool(own), None
+        hit = self.level_names.get(name)
+        if not hit:
+            raise GenError(src.path, 0, f"the variant '{name}' is declared neither in {Path(src.path).name} nor in a per-level file")
+        module, own = hit[0], hit[1]
+        return f"{module.split('::')[-1]}::{name}", own, module
+
     def emit_cpu(self, src, fn):
         """A function with `cpu` lines: an `eval if` chain over the build's level that calls the cheapest variant at or
-        below it, which can inline. A variant above the build's level is left out: run-time dispatch to it waits on
-        a way to build one function for a higher level than its file."""
+        below it, which can inline (the static set, 11.4). Where a variant built at its own level is cheaper than that
+        and above the build's level (the run-time set), and the build dispatches (sys::cpu's DISPATCH), the call goes
+        through a slot instead: one load and one indirect call. The slot starts as a resolver, so a call before the
+        init table is still right; the init table fills it from the detected level."""
         archs = {}
         for line, arch, variants in fn.cpu:
             if arch in archs:
@@ -903,20 +980,74 @@ class Gen:
             if first is None:
                 raise GenError(src.path, fn.below[0], "'below' needs a slice parameter to measure")
             body.append(f"if {first}.size() < {fn.below[1]} {{ return {fn.below[2]}({fwd}) }}")
-        branches, last = [], []
+        branches, last, slots = [], [], []
         for arch, (line, levels, costs) in archs.items():
-            steps = []
+            refs = {}
+            for lv, (_, nm) in costs.items():
+                try:
+                    refs[lv] = self.variant_ref(src, nm)
+                except GenError as e:
+                    raise GenError(src.path, line, e.msg) from None
+                if refs[lv][2]:
+                    self.level_imports.add((arch, refs[lv][2]))
+            steps, picks = [], {}
             for b in reversed(range(len(levels))):
-                best = min((costs[lv] for lv in levels[:b + 1] if lv in costs), key=lambda c: c[0])
-                steps.append((f"{BASELINE_LEVEL} >= {b}" if b else "", [f"return {best[1]}({fwd})"]))
+                best = min((lv for lv in levels[:b + 1] if lv in costs), key=lambda lv: costs[lv][0])
+                # a variant built at its own level is a call that needs its features: the build's level has them where the
+                # branch is taken, and the compiler checks every branch of the chain
+                direct = [f"return {'unsafe ' if refs[best][1] else ''}{refs[best][0]}({fwd})"]
+                above = sorted((lv for lv in levels[b + 1:] if lv in costs and refs[lv][1] and costs[lv][0] < costs[best][0]),
+                               key=lambda lv: costs[lv][0]) if arch in RUNTIME_ARCHS else []
+                picks[b] = (above, best)
+                if above:
+                    direct = chain([(DISPATCH, [f"const f = __builtin_atomic_load(const &{fn.name}_slot, MemoryOrder::Relaxed)",
+                                                f"return unsafe f({fwd})"])], direct)
+                steps.append((f"{BASELINE_LEVEL} >= {b}" if b else "", direct))
             steps = [s for n, s in enumerate(steps) if n + 1 == len(steps) or s[1] != steps[n + 1][1]]
             lines = chain([s for s in steps if s[0]], steps[-1][1])
             if arch == "else":
                 last = lines
             else:
-                branches.append((ARCH_GUARDS[arch], lines))
+                branches.append((cpu_guard(arch), lines))
+            if any(above for above, _ in picks.values()):
+                slots.append(self.emit_slot(fn, arch, levels, refs, picks))
         body += chain(branches, last)
-        return [(f"{fn.signature()} {{", fn.sig_start)] + [(ln, fn.sig_start) for ln in ind(body)] + [("}", fn.sig_start)]
+        out = [(f"{fn.signature()} {{", fn.sig_start)] + [(ln, fn.sig_start) for ln in ind(body)] + [("}", fn.sig_start)]
+        for s in slots:
+            out += [("", 0)] + [(ln, fn.sig_start) for ln in s]
+        return out
+
+    def emit_slot(self, fn, arch, levels, refs, picks):
+        """The dispatch slot of `fn` on `arch`, in a build that dispatches: `picks` gives, per build level, the run-time
+        set cheapest first and the static set's best. A file-scope condition cannot read BASELINE_LEVEL (it folds
+        late), so at a build level with no run-time set the slot exists too, filled with the best, and no call uses it."""
+        if any(p.mode == "@inout" or p.mode == "@move" for p in fn.params):
+            raise GenError(fn.path, fn.sig_start, f"'{fn.name}' is dispatched by CPU level: a slot takes plain and const parameters only")
+        ty = f"unsafe fn({', '.join(p.type for p in fn.params)}){' -> ' + fn.ret if fn.ret else ''}"
+        ps = ", ".join(f"{p.mode + ' ' if p.mode else ''}{p.name}: {p.type}" for p in fn.params)
+        ret = f" -> {fn.ret}" if fn.ret else ""
+        fwd = self.forward(fn)
+        steps = []
+        for b in sorted(picks, reverse=True):
+            above, best = picks[b]
+            steps.append((f"{BASELINE_LEVEL} >= {b}" if b else "",
+                          [f"if lv >= {levels.index(lv)} {{ return unsafe {refs[lv][0]} }}" for lv in above]
+                          + [f"return unsafe {refs[best][0]}"]))
+        steps = [s for n, s in enumerate(steps) if n + 1 == len(steps) or s[1] != steps[n + 1][1]]
+        pick = ["const lv = cpu::level() as u8"] + chain([s for s in steps if s[0]], steps[-1][1])
+        prio = [f"@init_priority({SLOT_PRIORITY})"] if self.init_priority else []
+        inner = ([f"// the variant for the running CPU's level: the cheapest of the run-time set it has, else the build's best",
+                  f"priv fn {fn.name}_pick() -> {ty} {{"] + ind(pick) + ["}", "",
+                  "// the slot's first value: a call before the init table picks, stores and goes on; the slot is",
+                  "// read and written atomically (relaxed: a plain load and store), so threads racing here are defined",
+                  f"priv fn {fn.name}_resolve({ps}){ret} {{", f"    const f = {fn.name}_pick()",
+                  f"    __builtin_atomic_store(&{fn.name}_slot, f, MemoryOrder::Relaxed)",
+                  f"    {'return ' if fn.ret else ''}unsafe f({fwd})", "}", "",
+                  f"priv static {fn.name}_slot: {ty} = {fn.name}_resolve", ""]
+                 + prio + [f"priv static {fn.name}_ready: bool = {fn.name}_fill()", "",
+                           f"priv fn {fn.name}_fill() -> bool {{",
+                           f"    __builtin_atomic_store(&{fn.name}_slot, {fn.name}_pick(), MemoryOrder::Relaxed)", "    return true", "}"])
+        return [f"eval if {cpu_guard(arch)} && {DISPATCH} {{"] + ind(inner) + ["}"]
 
     # --- type-level directives ------------------------------------------------------------------------------
 
@@ -1038,19 +1169,25 @@ class Gen:
 
     def emit_source(self, src):
         """A generated file: [(line, source line or 0)]."""
-        self.imports, self.flags, self.cur, self.ctypes = {}, [], src, set()
+        self.imports, self.flags, self.cur, self.ctypes, self.level_imports = {}, [], src, set(), set()
         rel = Path(src.path).relative_to(self.sys_root).as_posix()
         top = src.module.split("::")[0]
         # a hand-written file is copied as it is, unless TIERS loses its module somewhere: it needs the guard too
-        lv = LEVEL_FILE_RE.search(Path(src.path).stem)
+        lv = LEVEL_FILE_RE.search(stem_of(src.path))
         if lv:
             return self.emit_level_file(src, lv.group(1))
-        if not src.functions and not src.types and not any(m == top for m, _ in self.tiers.lost):
+        if not src.functions and not src.types and not src.lanes and not any(m == top for m, _ in self.tiers.lost):
             return [(ln, i + 1) for i, ln in enumerate(src.text)]
         fn_at = {f.sig_start - 1: f for f in src.functions}
         body, i = [], 0
         while i < len(src.text):
-            if i in fn_at:
+            if i in src.lanes:
+                end, dline, insts = src.lanes[i]
+                for k, inst in enumerate(insts):
+                    body += [("", 0)] if k else []
+                    body += [(expand_lanes(src.path, n + 1, src.text[n], inst), n + 1) for n in range(i, end) if n + 1 != dline]
+                i = end
+            elif i in fn_at:
                 body += self.emit_function(src, fn_at[i])
                 i = fn_at[i].sig_end
             elif i in src.drop:
@@ -1078,8 +1215,13 @@ class Gen:
                 head.append((f"import builtin::ctypes::{ty}", 0))
         if any("cold::" in ln for ln, _ in body) and not any(re.match(r"import .*\bcold\b", ln) for ln in src.text):
             head.append(("import module::cold", 0))
-        if any(BASELINE_LEVEL in ln for ln, _ in body) and src.module != "cpu":
+        if any("cpu::" in ln for ln, _ in body) and src.module != "cpu":
             head.append(("import module::cpu", 0))
+        # a per-level file is imported on its architecture only: its target line names that architecture's features
+        by_arch = {}
+        for arch, module in sorted(self.level_imports):
+            by_arch.setdefault(arch, []).append(f"import module::{module}")
+        head += [(ln, 0) for ln in chain([(cpu_guard(a), ls) for a, ls in sorted(by_arch.items())])]
         for (module, tier), reason in sorted(self.tiers.lost.items()):
             if module != top:
                 continue
@@ -1097,31 +1239,81 @@ class Gen:
         head.append(("", 0))
         return [head[0]] + body[:at] + head[1:] + body[at:]
 
-    def emit_level_file(self, src, level):
-        """A file built for one CPU level: its declarations exist only where the build's level is at least that one,
-        so a build below it never compiles code for instructions its CPU may lack. A file whose source carries a
-        file-scope `@target(...)` line is built at its own level whatever the build's, so it needs the architecture
-        only: adding that line is the whole change that lets a variant above the build's level exist."""
+    def expanded(self, src):
+        """[(line, source line)] of `src` with its `lanes` items repeated per lane type and nothing else changed."""
+        out, i = [], 0
+        while i < len(src.text):
+            if i in src.lanes:
+                end, dline, insts = src.lanes[i]
+                for k, inst in enumerate(insts):
+                    out += [("", 0)] if k else []
+                    out += [(expand_lanes(src.path, n + 1, src.text[n], inst), n + 1) for n in range(i, end) if n + 1 != dline]
+                i = end
+            else:
+                out.append((src.text[i], i + 1))
+                i += 1
+        return out
+
+    def emit_level_file(self, src, level, pairs=None, note=""):
+        """A file built for one CPU level. A file with a `@set_file_target` line is built at its own level whatever the
+        build's: it exists on its architecture where the build is at that level or dispatches to it. One without the
+        line exists only where the build's level is at least that one, so a build below it never compiles code for
+        instructions its CPU may lack."""
+        pairs = self.expanded(src) if pairs is None else pairs
+        text = [ln for ln, _ in pairs]
         arch = next(a for a, ls in LEVELS.items() if level in ls)
         n = LEVELS[arch].index(level)
-        own = any(re.match(r"\s*@target\(", ln) for ln in src.text)
-        cond = ARCH_GUARDS[arch] + (f" && {BASELINE_LEVEL} >= {n}" if n and not own else "")
-        at = next((i for i, ln in enumerate(src.text) if ln.strip() and not ln.lstrip().startswith("//")), len(src.text))
-        while at and src.text[at - 1].lstrip().startswith("//"):     # the first declaration's own doc goes inside
+        at = next((i for i, ln in enumerate(text) if ln.strip() and not ln.lstrip().startswith("//")), len(text))
+        own = file_target(text)
+        # with the line the file is built at its own level on its architecture: a build that neither reaches that level
+        # nor dispatches calls none of it (a file-scope condition cannot read BASELINE_LEVEL, which folds late)
+        cond = ARCH_GUARDS[arch] + ("" if not n or own else f" && {BASELINE_LEVEL} >= {n}")
+        while not own and at and text[at - 1].lstrip().startswith("//"):     # the first declaration's own doc goes inside
             at -= 1
+        first = at + 1 if own else at       # the target line stays the file's first item
         rel = Path(src.path).relative_to(self.sys_root).as_posix()
-        out = [(f"// Generated by Scripts/sys_gen.py from {rel}. Do not edit: edit that file and regenerate.", 0)]
-        out += [(src.text[i], i + 1) for i in range(at)]
+        out = [(f"// Generated by Scripts/sys_gen.py from {rel}{note}. Do not edit: edit that file and regenerate.", 0)]
+        out += pairs[:first]
+        out += [("", 0)] if own else []
         out += [("import module::cpu", 0), ("", 0), (f"eval if {cond} {{", 0)]
-        out += [(("    " + ln) if ln.strip() else "", i + 1) for i, ln in enumerate(src.text[at:], at)]
+        out += [(("    " + ln) if ln.strip() else "", no) for ln, no in pairs[first:]]
         return out + [("}", 0)]
+
+    def emit_stamp(self, src, level):
+        """The `<name>_levels.k` kernel `src` for one level: its functions renamed `<function>_<level>`, and a
+        `@set_file_target` line for the level where the architecture has one."""
+        arch = next(a for a, ls in LEVELS.items() if level in ls)
+        pairs = self.expanded(src)
+        names = sorted(self.template_decls(src), key=len, reverse=True)
+        ren = re.compile(r'"(?:[^"\\]|\\.)*"|//.*|(?<![\w.:])(' + "|".join(map(re.escape, names)) + r")(?!\w)")
+        pairs = [(ren.sub(lambda m: m.group(0) if m.group(1) is None else f"{m.group(1)}_{level}", ln), no) for ln, no in pairs]
+        if file_target(src.text) is not None:
+            raise GenError(src.path, 1, "a '_levels' kernel has no '@set_file_target' line: the generator writes one per level")
+        target = LEVEL_TARGET.get(arch, {}).get(level)
+        if target:
+            at = next((i for i, (ln, _) in enumerate(pairs) if ln.strip() and not ln.lstrip().startswith("//")), len(pairs))
+            pairs = pairs[:at] + [(f'@set_file_target("{target}")', 0), ("", 0)] + pairs[at:]
+        return self.emit_level_file(src, level, pairs, f" for level {level}")
+
+    def template_decls(self, src):
+        """{name: signature} of the functions a `_levels` kernel declares, its `lanes` items expanded."""
+        whole = "\n".join(ln for ln, _ in self.expanded(src))
+        out = {}
+        for m in re.finditer(r"\bfn\s+(\w+)\s*\(", whole):
+            end = whole.find("{", m.end())
+            out[m.group(1)] = re.sub(r"\s+", " ", whole[m.end() - 1:end if end >= 0 else len(whole)]).strip()
+        return out
 
     def tree(self):
         """Every generated file: {relative path: [(line, source line)]}."""
         out = {}
         self.check_levels()
         for s in self.sources:
-            rel = Path(s.path).relative_to(self.sys_root).as_posix()
+            rel = out_rel(s.path, self.sys_root)
+            if s.path in self.stamps:
+                for lv in self.stamps[s.path]:
+                    out[re.sub(r"_levels\.k$", f"_{lv}.k", rel)] = [(self.backend_guards(s.path, ln, n), n) for ln, n in self.emit_stamp(s, lv)]
+                continue
             out[rel] = [(self.backend_guards(s.path, ln, n), n) for ln, n in self.emit_source(s)]
         return out
 
@@ -1145,16 +1337,26 @@ class Gen:
                 if not fn.cpu:
                     continue
                 names = [fn.name] + [nm for _, _, vs in fn.cpu for _, _, nm in vs]
-                sigs = [fn.signature()] + [s.decls.get(nm, "") for nm in names[1:]]
+                sigs = [fn.signature()] + [s.decls.get(nm, self.level_names.get(nm, ("", False, ""))[2]) for nm in names[1:]]
                 for nm, sig in zip(names, sigs):
                     wide = next((m.group(0) for m in VECTOR_RE.finditer(sig) if int(m.group(1)) * int(m.group(2)) > 128), None)
                     if wide:
                         raise GenError(s.path, fn.sig_start, f"'{nm}' is dispatched by CPU level and has '{wide}' in its signature: "
                                        "a vector wider than 128 bits does not cross a level boundary; pass a pointer and a length")
-            m = LEVEL_FILE_RE.search(Path(s.path).stem)
-            if not m:
+            # 11.6.6: a file without a target line shares the build's level; a file with one keeps the inline and generic
+            # bodies it compiles at their own file's level (the compiler's rule for the line), so only the former is held
+            # to calling what it defines. A template is checked once, for its stamps without a line.
+            m = LEVEL_FILE_RE.search(stem_of(s.path))
+            if s.path in self.stamps:
+                bare = [lv for lv in self.stamps[s.path]
+                        if lv not in LEVEL_TARGET.get(next(a for a, ls in LEVELS.items() if lv in ls), {})]
+                if not bare:
+                    continue
+                level, own, suffix = bare[0], set(self.template_decls(s)), ""
+            elif not m or file_target(s.text) is not None:
                 continue
-            level, own = m.group(1), set(s.decls)
+            else:
+                level, own, suffix = m.group(1), set(s.decls), "_" + m.group(1)
             for no, raw in enumerate(s.text, 1):
                 ln = re.sub(r'"(?:[^"\\]|\\.)*"', '""', raw.split("//")[0])
                 ln = re.sub(r"\bfn\s+\w+\s*\(", "fn(", ln)
@@ -1165,7 +1367,9 @@ class Gen:
                         continue
                     if sep == "::" and re.search(r"\barch\w*(::\w+)*::$", ln[:c.start(2)]):
                         continue        # an architecture intrinsic
-                    if sep or c.group(3) or name not in own or not name.endswith("_" + level):
+                    if not sep and name.startswith("__builtin_simd_"):
+                        continue        # a lane form: the compiler's own, with no body to share
+                    if sep or c.group(3) or name not in own or not name.endswith(suffix):
                         bad = name
                         break
                 if bad:

@@ -862,6 +862,14 @@ extend CompilerInstance {
             f"-D{LowerTargets::reserved_prefix()}env_{env_nm}__=1",
         )
 
+        // sys::cpu reads it (DISPATCH): whether `cpu` lines call through a
+        // dispatch slot or fold to the build level's variant
+        if tgt->cpu_dispatch(self.invocation()->codegen.kernel_mode) {
+            bcfg.late_cc1.push(
+                f"-D{LowerTargets::reserved_prefix()}cpu_dispatch__=1",
+            )
+        }
+
         // The runtime root, after the user's: `rt/fmt.h` names the same file
         // from Lib/builtin/fmt/fmt_buf.k (an ffi header set copies this
         // invocation) and from Lib/rt/fmt_*.c (native_invocation shares these
@@ -1392,6 +1400,25 @@ extend CompilerInstance {
         }
 
         return true
+    }
+
+    /// --cpu-dispatch=runtime asks for vector variants a kernel-mode build
+    /// cannot run: refused, never silently made static.
+    priv fn _check_dispatch_flags(self) -> bool {
+        if self.invocation()->target.cpu_dispatch_mode != "runtime"
+            || !self.invocation()->codegen.kernel_mode {
+            return true
+        }
+
+        self._diag->report(
+            DiagID::U001E,
+            "--cpu-dispatch=runtime cannot be combined with --kernel-mode",
+        ).emit()
+        self._diag->report(
+            DiagID::U001N,
+            "kernel mode builds no vector code and saves no vector state, so no variant above the baseline can run; drop --cpu-dispatch=runtime, or use --cpu-dispatch=static",
+        ).emit()
+        return false
     }
 
     /// --native's own rules, before any root is resolved: it cannot be
@@ -1984,7 +2011,9 @@ extend CompilerInstance {
         // Before _use_bundled_sysroot fills it: whether the user named the
         // root, which keeps a default build off the host's dirs.
         var sysroot_given = !self.invocation()->target.sysroot.is_empty()
-        if !self._check_host_flags() || !self._check_library_flags() {
+        if !self._check_host_flags()
+            || !self._check_library_flags()
+            || !self._check_dispatch_flags() {
             self.invocation()->ok = false
             return
         }

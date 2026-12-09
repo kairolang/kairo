@@ -48,6 +48,7 @@ import AST::AttrFacts::AttrFacts
 import AST::DeclFacts::{
     decl_generic_params,
     decl_is_imported,
+    is_global_storage,
     tu_of,
 }
 import AST::ExprFacts::strip_parens
@@ -231,8 +232,15 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
         b.emit()
     }
 
-    /// Declared by the file being checked, not imported into it.
+    /// Declared by the file being checked, not imported into it. A local
+    /// has no context to ask (no scope table indexes it), and is always
+    /// the checked file's own.
     priv fn _declared_here(self, d: *Decl) -> bool {
+        var *v? = dyn_cast_if_present<VariableDecl>(d)
+        if v != &null && unwrap!(v)->storage != StorageClass::Eval && !is_global_storage(v) {
+            return true
+        }
+
         var *tu? = tu_of(d->semantic_dc)
         if tu == &null {
             tu = tu_of(d->lexical_dc)

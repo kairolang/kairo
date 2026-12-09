@@ -1,0 +1,361 @@
+/// --- The Kairo Project ----------------------------- Lib/sys/simd.k.in --- ///
+///
+///   sys::simd: the primitive operations on lane vectors, one name per
+///   operation, lane type and width, for the layer above (std::simd) to be
+///   built on without reaching past sys. Each works on every target and at
+///   every CPU level. Where the level has an instruction for it, that is what
+///   runs; a width the level lacks is done as two halves, and an operation
+///   it lacks lane by lane, with the same result.
+///
+///   An operation the language's own lane forms already give is that form,
+///   and has no name here:
+///   - construction: `__builtin_simd_splat`, a list literal, `v[i]` to read
+///     and write a lane;
+///   - arithmetic: `+ - *` (wrapping), unary `-`, `__builtin_simd_abs`,
+///     and for float lanes `/`, `__builtin_simd_sqrt`, `__builtin_simd_fma`;
+///   - bitwise and shifts: `& | ^ ~`, `<< >>` by a scalar or per lane;
+///   - comparison: `== != < <= > >=`, each giving the mask type;
+///   - masks: `__builtin_simd_select`, `& | ^ ~` on masks,
+///     `__builtin_simd_bitmask`, `__builtin_simd_any`, `__builtin_simd_all`;
+///   - ordering: `__builtin_simd_min`, `__builtin_simd_max`;
+///   - reductions: `__builtin_simd_reduce_and`, `_or`, `_add`, `_min`,
+///     `_max`;
+///   - rearrangement: `__builtin_simd_shuffle` (constant),
+///     `__builtin_simd_lookup` (by run-time indices);
+///   - conversion: `as` between lane types of one count (integer to float
+///     and back, truncating), `__builtin_bitcast` to reinterpret.
+///
+///   The rest is here: unaligned, aligned and masked loads and stores, zero,
+///   saturating add and subtract, and-not, the first set lane and the count
+///   of a mask, interleave and reverse, widening and narrowing across counts
+///   (truncating and saturating), per-lane bit counts, gather and scatter,
+///   and native_bits(). Each is inline: it is built at its caller's level.
+///
+///   Part of the Kairo Project, under the Apache License v2.0 with the
+///   Kairo Runtime Library Exception.
+///
+///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+///   Copyright (c) 2026 Dhruvan Kartik
+///
+/// ------------------------------------------------------------------------ ///
+
+// x86-64 --kernel-mode turns the vector registers off, and a lane vector is
+// then never passed by value: every primitive here takes or gives one
+eval if defined!(__x86_64__) && !defined!(__SSE2__) {
+    compile_error!("simd does not exist with the vector registers off (x86-64 --kernel-mode): a lane vector cannot be passed by value there")
+}
+
+/// The widest lane vector, in bits, that the build's level has registers
+/// and instructions for: 512 with AVX-512 BW, 256 with AVX2, 128 with SSE2,
+/// NEON, WebAssembly's SIMD or RISC-V's V, else 0 (every operation is done
+/// lane by lane). A wider vector still works, as two halves.
+pub inline fn native_bits() -> u32 {
+    eval if defined!(__AVX512BW__) {
+        return 512
+    } else if defined!(__AVX2__) {
+        return 256
+    } else if defined!(__SSE2__) || defined!(__ARM_NEON) || defined!(__wasm_simd128__) || defined!(__riscv_vector) {
+        return 128
+    } else {
+        return 0
+    }
+}
+
+// --- memory -------------------------------------------------------------------
+
+/// The lanes at `p`, which need no alignment beyond the lane type's.
+//@ lanes u8
+pub inline fn load_$v(p: unsafe *const L) unsafe -> V {
+    var v: V
+    unsafe __builtin_copy(unsafe (&v as unsafe *u8), p, N)
+    return v
+}
+
+/// The lanes at `p`, which need no alignment beyond the lane type's.
+//@ lanes i8 i16 u16 i32 u32 i64 u64 f32 f64
+pub inline fn load_$v(p: unsafe *const L) unsafe -> V {
+    var v: V
+    unsafe __builtin_copy(unsafe (&v as unsafe *u8), unsafe (p as unsafe *const u8), N * B / 8)
+    return v
+}
+
+/// The lanes at `p`, which is aligned as the vector type is.
+//@ lanes all
+pub inline fn load_aligned_$v(p: unsafe *const L) unsafe -> V {
+    return unsafe *(p as unsafe *const V)
+}
+
+/// The lanes at `p` where `m` is true, and zero where it is false; a lane
+/// where it is false is not read, so it may be past the end of a buffer.
+//@ lanes all
+pub inline fn load_masked_$v(p: unsafe *const L, m: M) unsafe -> V {
+    var v: V
+    for var i: usize = 0; i < N; ++i {
+        if m[i] {
+            v[i] = unsafe p[i]
+        }
+    }
+
+    return v
+}
+
+/// Writes the lanes of `v` at `p`, which needs no alignment beyond the
+/// lane type's.
+//@ lanes u8
+pub inline fn store(p: unsafe *L, v: V) unsafe {
+    unsafe __builtin_copy(p, unsafe (&v as unsafe *const u8), N)
+}
+
+/// Writes the lanes of `v` at `p`, which needs no alignment beyond the
+/// lane type's.
+//@ lanes i8 i16 u16 i32 u32 i64 u64 f32 f64
+pub inline fn store(p: unsafe *L, v: V) unsafe {
+    unsafe __builtin_copy(unsafe (p as unsafe *u8), unsafe (&v as unsafe *const u8), N * B / 8)
+}
+
+/// Writes the lanes of `v` at `p`, which is aligned as the vector type is.
+//@ lanes all
+pub inline fn store_aligned(p: unsafe *L, v: V) unsafe {
+    unsafe {
+        const unsafe *q = p as unsafe *V
+        *q = v
+    }
+}
+
+/// Writes the lanes of `v` where `m` is true; the others are not touched.
+//@ lanes all
+pub inline fn store_masked(p: unsafe *L, v: V, m: M) unsafe {
+    for var i: usize = 0; i < N; ++i {
+        if m[i] {
+            unsafe {
+                p[i] = v[i]
+            }
+        }
+    }
+}
+
+/// Lane `i` is `base[idx[i]]`.
+//@ lanes all
+pub inline fn gather_$v(base: unsafe *const L, idx: VU) unsafe -> V {
+    var v: V
+    for var i: usize = 0; i < N; ++i {
+        v[i] = unsafe base[idx[i] as usize]
+    }
+
+    return v
+}
+
+/// Writes lane `i` of `v` at `base[idx[i]]`, in lane order: where two
+/// indices are equal, the higher lane's value stays.
+//@ lanes all
+pub inline fn scatter(base: unsafe *L, idx: VU, v: V) unsafe {
+    for var i: usize = 0; i < N; ++i {
+        unsafe {
+            base[idx[i] as usize] = v[i]
+        }
+    }
+}
+
+// --- construction and arithmetic ------------------------------------------------
+
+/// Every lane zero (+0.0 for float lanes).
+//@ lanes all
+pub inline fn zero_$v() -> V {
+    var v: V
+    return v
+}
+
+/// Lane-wise saturating add: a result past the lane type's range is its
+/// end of the range.
+//@ lanes uint
+pub inline fn add_sat(a: V, b: V) -> V {
+    const s = a + b
+    return __builtin_simd_select<V>(s < a, __builtin_simd_splat<V>(L::MAX), s)
+}
+
+//@ lanes sint
+pub inline fn add_sat(a: V, b: V) -> V {
+    const s    = a + b
+    const zero = __builtin_simd_splat<V>(0)
+    // overflow only where a and b have one sign and the sum the other
+    const over = ((a ^ s) & (b ^ s)) < zero
+    const end  = __builtin_simd_select<V>(a < zero, __builtin_simd_splat<V>(L::MIN), __builtin_simd_splat<V>(L::MAX))
+    return __builtin_simd_select<V>(over, end, s)
+}
+
+/// Lane-wise saturating subtract.
+//@ lanes uint
+pub inline fn sub_sat(a: V, b: V) -> V {
+    return __builtin_simd_max(a, b) - b
+}
+
+//@ lanes sint
+pub inline fn sub_sat(a: V, b: V) -> V {
+    const d    = a - b
+    const zero = __builtin_simd_splat<V>(0)
+    // overflow only where a and b have different signs and the difference has b's
+    const over = ((a ^ b) & (a ^ d)) < zero
+    const end  = __builtin_simd_select<V>(a < zero, __builtin_simd_splat<V>(L::MIN), __builtin_simd_splat<V>(L::MAX))
+    return __builtin_simd_select<V>(over, end, d)
+}
+
+/// `a & ~b`, lane-wise.
+//@ lanes int
+pub inline fn and_not(a: V, b: V) -> V {
+    return a & ~b
+}
+
+// --- masks ----------------------------------------------------------------------
+
+/// The index of the first true lane, or the lane count when none is.
+//@ lanes mask
+pub inline fn first_set(m: M) -> u32 {
+    const bits = __builtin_simd_bitmask(m)
+    if bits == 0 {
+        return N
+    }
+
+    return __builtin_ctz(bits)
+}
+
+/// The number of true lanes.
+//@ lanes mask
+pub inline fn count(m: M) -> u32 {
+    return __builtin_popcount(__builtin_simd_bitmask(m))
+}
+
+// --- rearrangement ----------------------------------------------------------------
+
+/// The low halves of `a` and `b`, lane by lane: `a[0], b[0], a[1], b[1], ...`.
+//@ lanes all
+pub inline fn interleave_lo(a: V, b: V) -> V {
+    return __builtin_simd_shuffle<V>(a, b, [$[i // 2 + (i % 2) * N for i in range(N)]])
+}
+
+/// The high halves of `a` and `b`, lane by lane: `a[N/2], b[N/2], ...`.
+//@ lanes all
+pub inline fn interleave_hi(a: V, b: V) -> V {
+    return __builtin_simd_shuffle<V>(a, b, [$[N // 2 + i // 2 + (i % 2) * N for i in range(N)]])
+}
+
+/// The lanes in reverse order.
+//@ lanes all
+pub inline fn reverse(v: V) -> V {
+    return __builtin_simd_shuffle<V>(v, v, [$[N - 1 - i for i in range(N)]])
+}
+
+// --- conversion -------------------------------------------------------------------
+
+/// The low half of the lanes, each widened to the lane type twice as wide
+/// (by value: sign-extended for signed lanes, exact for f32).
+//@ lanes wide 128
+pub inline fn widen_lo(v: V) -> VW {
+    const w = v as VX
+    return __builtin_simd_shuffle<VW>(w, w, [$[i for i in range(N // 2)]])
+}
+
+//@ lanes wide 256 512
+pub inline fn widen_lo(v: V) -> VW {
+    return __builtin_simd_shuffle<VL>(v, v, [$[i for i in range(N // 2)]]) as VW
+}
+
+/// The high half of the lanes, each widened.
+//@ lanes wide 128
+pub inline fn widen_hi(v: V) -> VW {
+    const w = v as VX
+    return __builtin_simd_shuffle<VW>(w, w, [$[N // 2 + i for i in range(N // 2)]])
+}
+
+//@ lanes wide 256 512
+pub inline fn widen_hi(v: V) -> VW {
+    return __builtin_simd_shuffle<VL>(v, v, [$[N // 2 + i for i in range(N // 2)]]) as VW
+}
+
+/// The lanes of `a` then `b`, each narrowed to the lane type half as wide
+/// as `as` does: integers truncate, f64 rounds to f32.
+//@ lanes narrow 128 256
+pub inline fn narrow(a: V, b: V) -> VN {
+    return __builtin_simd_shuffle<VD>(a, b, [$[i for i in range(2 * N)]]) as VN
+}
+
+//@ lanes narrow 512
+pub inline fn narrow(a: V, b: V) -> VN {
+    return __builtin_simd_shuffle<VN>(a as VH, b as VH, [$[i for i in range(2 * N)]])
+}
+
+/// The lanes of `a` then `b`, each clamped to the range of the integer type
+/// half as wide, then narrowed.
+//@ lanes i16 u16 i32 u32 i64 u64
+pub inline fn narrow_sat(a: V, b: V) -> VN {
+    const lo = __builtin_simd_splat<V>(LN::MIN)
+    const hi = __builtin_simd_splat<V>(LN::MAX)
+    return narrow(__builtin_simd_min(__builtin_simd_max(a, lo), hi), __builtin_simd_min(__builtin_simd_max(b, lo), hi))
+}
+
+// --- bit counts -------------------------------------------------------------------
+
+/// Lane-wise count of set bits.
+// the count is a u32: narrower lanes and i32 take it by `as`
+//@ lanes i8 u8 i16 u16 i32
+pub inline fn popcount(v: V) -> V {
+    var r: V
+    for var i: usize = 0; i < N; ++i {
+        r[i] = __builtin_popcount(v[i]) as L
+    }
+
+    return r
+}
+
+//@ lanes u32 i64 u64
+pub inline fn popcount(v: V) -> V {
+    var r: V
+    for var i: usize = 0; i < N; ++i {
+        r[i] = __builtin_popcount(v[i])
+    }
+
+    return r
+}
+
+/// Lane-wise count of leading zero bits; a zero lane gives the lane's width.
+// the count is a u32: narrower lanes and i32 take it by `as`
+//@ lanes i8 u8 i16 u16 i32
+pub inline fn leading_zeros(v: V) -> V {
+    var r: V
+    for var i: usize = 0; i < N; ++i {
+        r[i] = __builtin_clz(v[i]) as L
+    }
+
+    return r
+}
+
+//@ lanes u32 i64 u64
+pub inline fn leading_zeros(v: V) -> V {
+    var r: V
+    for var i: usize = 0; i < N; ++i {
+        r[i] = __builtin_clz(v[i])
+    }
+
+    return r
+}
+
+/// Lane-wise count of trailing zero bits; a zero lane gives the lane's width.
+// the count is a u32: narrower lanes and i32 take it by `as`
+//@ lanes i8 u8 i16 u16 i32
+pub inline fn trailing_zeros(v: V) -> V {
+    var r: V
+    for var i: usize = 0; i < N; ++i {
+        r[i] = __builtin_ctz(v[i]) as L
+    }
+
+    return r
+}
+
+//@ lanes u32 i64 u64
+pub inline fn trailing_zeros(v: V) -> V {
+    var r: V
+    for var i: usize = 0; i < N; ++i {
+        r[i] = __builtin_ctz(v[i])
+    }
+
+    return r
+}

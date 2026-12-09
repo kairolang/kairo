@@ -1,0 +1,377 @@
+/// sys::simd's primitives against a scalar oracle, lane by lane, for every
+/// lane type and width each takes: random lanes with the type's edges (0, 1,
+/// MIN, MAX, and for floats -0.0, infinities and NaN) mixed in, 64 rounds
+/// per type. Floats compare by bits, any NaN matching any NaN where the
+/// operation may round.
+
+import std::io
+import module::simd
+
+priv static seed: u64 = 0x2545F4914F6CDD1D
+
+priv fn next() -> u64 {
+    seed = seed * 6364136223846793005 + 1442695040888963407
+    return seed >> 11
+}
+
+priv static bad: u32 = 0
+
+priv fn fail(what: string, ty: string, lane: usize) {
+    if bad < 20 {
+        io::println(f"FAIL {what} {ty} lane {lane}")
+    }
+
+    bad += 1
+}
+
+//@ lanes int 128
+priv fn rnd(x: L) -> L {
+    const r = next()
+    match r % 8 {
+        case 0 { return 0 }
+        case 1 { return 1 }
+        case 2 { return L::MIN }
+        case 3 { return L::MAX }
+        default { return (r >> 3) as L }
+    }
+}
+
+//@ lanes float 128
+priv fn rnd(x: L) -> L {
+    const r = next()
+    match r % 10 {
+        case 0 { return 0.0 }
+        case 1 { return -0.0 }
+        case 2 { return L::MAX }
+        case 3 { return L::INFINITY }
+        case 4 { return L::NEG_INFINITY }
+        case 5 { return L::NAN }
+        default { return ((r >> 3) % 2000001) as L / 997.0 - 1000.0 }
+    }
+}
+
+// the lane's bits, or one value for every NaN when `nan` says the operation may round
+//@ lanes int 128
+priv fn bits(x: L, nan: bool) -> u64 {
+    return x as u64
+}
+
+//@ lanes float 128
+priv fn bits(x: L, nan: bool) -> u64 {
+    if nan && x != x {
+        return 1 << 63
+    }
+
+    return __builtin_bitcast<u$[B], L>(x) as u64
+}
+
+//@ lanes all
+priv fn rnd_$v() -> V {
+    var   v: V
+    const z: L = 0
+    for var i: usize = 0; i < N; ++i {
+        v[i] = rnd(z)
+    }
+
+    return v
+}
+
+//@ lanes all
+priv fn check_memory_$v() {
+    var   buf: [L; 3 * N]
+    var   out: [L; 3 * N]
+    const z:   L = 0
+    for var i: usize = 0; i < 3 * N; ++i {
+        buf[i] = rnd(z)
+    }
+
+    // at an odd lane: no alignment beyond the lane's
+    const a = unsafe simd::load_$v(unsafe &buf[1])
+    unsafe simd::store(unsafe &out[1], a)
+    for var i: usize = 0; i < N; ++i {
+        if bits(a[i], false) != bits(buf[1 + i], false) || bits(out[1 + i], false) != bits(buf[1 + i], false) {
+            fail("load/store", "$v", i)
+        }
+    }
+
+    var   al = rnd_$v()
+    const b  = unsafe simd::load_aligned_$v(unsafe (&al as unsafe *const L))
+    var   bl: V
+    unsafe simd::store_aligned(unsafe (&bl as unsafe *L), b)
+    for var i: usize = 0; i < N; ++i {
+        if bits(b[i], false) != bits(al[i], false) || bits(bl[i], false) != bits(al[i], false) {
+            fail("load_aligned/store_aligned", "$v", i)
+        }
+    }
+
+    const m = (rnd_u$[B]x$[N]() & __builtin_simd_splat<VU>(1)) == __builtin_simd_splat<VU>(0)
+    // the masked load reads lanes past the buffer's last N only where the mask allows
+    const c = unsafe simd::load_masked_$v(unsafe &buf[2 * N], m)
+    for var i: usize = 0; i < 3 * N; ++i {
+        out[i] = buf[i]
+    }
+
+    unsafe simd::store_masked(unsafe &out[0], a, m)
+    for var i: usize = 0; i < N; ++i {
+        const want: L = if (m[i]) => (buf[2 * N + i]) else => z
+        if bits(c[i], false) != bits(want, false) {
+            fail("load_masked", "$v", i)
+        }
+
+        const kept = if (m[i]) => (a[i]) else => buf[i]
+        if bits(out[i], false) != bits(kept, false) {
+            fail("store_masked", "$v", i)
+        }
+    }
+
+    var idx: VU
+    for var i: usize = 0; i < N; ++i {
+        idx[i] = (next() % (3 * N)) as u$[B]
+    }
+
+    const g = unsafe simd::gather_$v(unsafe &buf[0], idx)
+    for var i: usize = 0; i < 3 * N; ++i {
+        out[i] = buf[i]
+    }
+
+    unsafe simd::scatter(unsafe &out[0], idx, a)
+    var want: [L; 3 * N]
+    for var i: usize = 0; i < 3 * N; ++i {
+        want[i] = buf[i]
+    }
+
+    for var i: usize = 0; i < N; ++i {
+        want[idx[i] as usize] = a[i]
+        if bits(g[i], false) != bits(buf[idx[i] as usize], false) {
+            fail("gather", "$v", i)
+        }
+    }
+
+    for var i: usize = 0; i < 3 * N; ++i {
+        if bits(out[i], false) != bits(want[i], false) {
+            fail("scatter", "$v", i)
+        }
+    }
+
+    const zv = simd::zero_$v()
+    for var i: usize = 0; i < N; ++i {
+        if bits(zv[i], false) != 0 {
+            fail("zero", "$v", i)
+        }
+    }
+}
+
+//@ lanes all
+priv fn check_order_$v() {
+    const a  = rnd_$v()
+    const b  = rnd_$v()
+    const lo = simd::interleave_lo(a, b)
+    const hi = simd::interleave_hi(a, b)
+    const r  = simd::reverse(a)
+    for var i: usize = 0; i < N; ++i {
+        const from = if (i % 2 == 0) => (a) else => b
+        if bits(lo[i], false) != bits(from[i / 2], false) {
+            fail("interleave_lo", "$v", i)
+        }
+
+        if bits(hi[i], false) != bits(from[N / 2 + i / 2], false) {
+            fail("interleave_hi", "$v", i)
+        }
+
+        if bits(r[i], false) != bits(a[N - 1 - i], false) {
+            fail("reverse", "$v", i)
+        }
+    }
+}
+
+//@ lanes uint
+priv fn check_arith_$v() {
+    const a = rnd_$v()
+    const b = rnd_$v()
+    const s = simd::add_sat(a, b)
+    const d = simd::sub_sat(a, b)
+    const n = simd::and_not(a, b)
+    for var i: usize = 0; i < N; ++i {
+        const x = a[i]
+        const y = b[i]
+        const ws: L = if (x + y < x) => (L::MAX) else => x + y
+        const wd: L = if (x < y) => (0 as L) else => x - y
+        if s[i] != ws {
+            fail("add_sat", "$v", i)
+        }
+
+        if d[i] != wd {
+            fail("sub_sat", "$v", i)
+        }
+
+        if n[i] != (x & ~y) {
+            fail("and_not", "$v", i)
+        }
+    }
+}
+
+//@ lanes sint
+priv fn check_arith_$v() {
+    const a = rnd_$v()
+    const b = rnd_$v()
+    const s = simd::add_sat(a, b)
+    const d = simd::sub_sat(a, b)
+    const n = simd::and_not(a, b)
+    for var i: usize = 0; i < N; ++i {
+        const x     = a[i]
+        const y     = b[i]
+        var   ws: L = 0
+        if y > 0 && x > L::MAX - y {
+            ws = L::MAX
+        } else if y < 0 && x < L::MIN - y {
+            ws = L::MIN
+        } else {
+            ws = x + y
+        }
+
+        var wd: L = 0
+        if y < 0 && x > L::MAX + y {
+            wd = L::MAX
+        } else if y > 0 && x < L::MIN + y {
+            wd = L::MIN
+        } else {
+            wd = x - y
+        }
+
+        if s[i] != ws {
+            fail("add_sat", "$v", i)
+        }
+
+        if d[i] != wd {
+            fail("sub_sat", "$v", i)
+        }
+
+        if n[i] != (x & ~y) {
+            fail("and_not", "$v", i)
+        }
+    }
+}
+
+//@ lanes int
+priv fn check_bits_$v() {
+    const a  = rnd_$v()
+    const pc = simd::popcount(a)
+    const lz = simd::leading_zeros(a)
+    const tz = simd::trailing_zeros(a)
+    for var i: usize = 0; i < N; ++i {
+        const x = a[i] as u$[B] as u64
+        var   p: u32 = 0
+        var   l: u32 = 0
+        var   t: u32 = 0
+        var   seen = false
+        for var k: u32 = 0; k < B; ++k {
+            if ((x >> (B - 1 - k) as u64) & 1) != 0 {
+                p   += 1
+                seen = true
+            } else if !seen {
+                l += 1
+            }
+        }
+
+        for var k: u32 = 0; k < B; ++k {
+            if ((x >> k as u64) & 1) != 0 {
+                break
+            }
+
+            t += 1
+        }
+
+        if pc[i] as u32 != p || lz[i] as u32 != l || tz[i] as u32 != t {
+            fail("popcount/leading_zeros/trailing_zeros", "$v", i)
+        }
+    }
+}
+
+//@ lanes wide
+priv fn check_widen_$v() {
+    const a  = rnd_$v()
+    const lo = simd::widen_lo(a)
+    const hi = simd::widen_hi(a)
+    for var i: usize = 0; i < N / 2; ++i {
+        if bits(lo[i], false) != bits(a[i] as LW, false) || bits(hi[i], false) != bits(a[N / 2 + i] as LW, false) {
+            fail("widen", "$v", i)
+        }
+    }
+}
+
+//@ lanes narrow
+priv fn check_narrow_$v() {
+    const a = rnd_$v()
+    const b = rnd_$v()
+    const r = simd::narrow(a, b)
+    for var i: usize = 0; i < 2 * N; ++i {
+        const x = if (i < N) => (a[i]) else => b[i - N]
+        if bits(r[i], true) != bits(x as LN, true) {
+            fail("narrow", "$v", i)
+        }
+    }
+}
+
+//@ lanes i16 u16 i32 u32 i64 u64
+priv fn check_narrow_sat_$v() {
+    const a = rnd_$v()
+    const b = rnd_$v()
+    const r = simd::narrow_sat(a, b)
+    for var i: usize = 0; i < 2 * N; ++i {
+        var x = if (i < N) => (a[i]) else => b[i - N]
+        if x < LN::MIN {
+            x = LN::MIN
+        } else if x > LN::MAX {
+            x = LN::MAX
+        }
+
+        if r[i] != x as LN {
+            fail("narrow_sat", "$v", i)
+        }
+    }
+}
+
+//@ lanes mask
+priv fn check_mask_$v() {
+    const three = __builtin_simd_splat<__builtin_i$[B]x$[N]>(3)
+    const m     = (rnd_i$[B]x$[N]() & three) == (rnd_i$[B]x$[N]() & three)
+    var first: u32 = N
+    var count: u32 = 0
+    for var i: usize = 0; i < N; ++i {
+        if m[i] {
+            if first == N {
+                first = i as u32
+            }
+
+            count += 1
+        }
+    }
+
+    if simd::first_set(m) != first || simd::count(m) != count {
+        fail("first_set/count", "$v", 0)
+    }
+}
+
+/// Runs every check; prints the first failures and returns how many there were.
+pub fn run() -> u32 {
+    for var round: usize = 0; round < 64; ++round {
+        //@ lanes all
+        check_memory_$v()
+        //@ lanes all
+        check_order_$v()
+        //@ lanes int
+        check_arith_$v()
+        //@ lanes int
+        check_bits_$v()
+        //@ lanes wide
+        check_widen_$v()
+        //@ lanes narrow
+        check_narrow_$v()
+        //@ lanes i16 u16 i32 u32 i64 u64
+        check_narrow_sat_$v()
+        //@ lanes mask
+        check_mask_$v()
+    }
+
+    return bad
+}

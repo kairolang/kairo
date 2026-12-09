@@ -27,6 +27,7 @@ Inputs, all under --sys (default Lib/sys) and --os (default Lib/os):
   <sys>/FLOORS              `<backend>[/<arch>] <version>`: the oldest OS version a target runs on. A function whose
                             @since is newer is called behind a run-time probe, after which an older candidate runs.
   <sys>/**/*.k              the sources. A file with no directive is copied as it is.
+  <sys>/**/*.k.in           lane templates (`//@ lanes`), expanded to the `.k` of the same name.
 
 Function directives sit between a function's doc comment and its signature, which has no body:
 
@@ -39,9 +40,24 @@ else. The most specific line that names a target wins; a `wasi` line covers wasi
 below their own lines. A function with `cpu` lines calls the cheapest variant at or below the
 build's CPU level (sys::cpu's BASELINE_LEVEL), chosen at compile time; `[n]` is a variant's cost (lower wins; by
 default 10 for an architecture's top level, 10 more per level below, 100 for `base`), and `below <n>` sends inputs
-shorter than n to the named function first. The function, and each variant, takes no vector wider than 128 bits. A
-source named `<name>_<level>.k` exists only in a build at or above that level: it calls only functions it defines
-whose names end in `_<level>`, and intrinsics reached through a path with an `arch` segment. A candidate is a call by bare name or `area::name`, `=> expr`, `hand` (the
+shorter than n to the named function first. A variant above the build's level that is built at its own level (in a
+file with a `@set_file_target` line, or with `@target`) and cheaper than that is the run-time set: where the build
+dispatches (sys::cpu's DISPATCH, the compiler's --cpu-dispatch) the call goes through a slot that starts as a
+resolver and is filled at init priority 301 from sys::cpu's detected level; a call through it is one load and one
+indirect call. The function, and each variant, takes no vector wider than 128 bits.
+
+A source named `<name>_levels.k` (or `.k.in`) is a kernel written once: it is stamped into `<name>_<level>.k` for each level a `cpu`
+line names one of its functions at (`<function>_<level>`), every function it declares renamed with that suffix and the
+level's `@set_file_target` line first. A source named `<name>_<level>.k` is a per-level file: with a target line it is
+built at its level on its architecture; without one it exists only in a build at or above that level, and calls only
+functions it defines whose names end in `_<level>`, lane forms, and intrinsics reached through a path with an `arch`
+segment.
+
+`//@ lanes <selector>` above a declaration with a body, or above one line, repeats it once per lane vector type the
+selector names (sys_gen_model.py's lane templates give the selector words and the placeholders V, L, M, N, B, $v ...).
+Its placeholders are not Kairo, so it stands only in a `<name>.k.in` file, which becomes `<name>.k` in the tree: every
+`.k` file of the sys tree stays one kfmt and the language server read. A `cpu` line's variants for an architecture
+exist only where the build has that architecture's vector state (SSE2, NEON): x86-64 --kernel-mode takes `else`. A candidate is a call by bare name or `area::name`, `=> expr`, `hand` (the
 file defines `<function>_<backend>` with the same signature), `nop`, or `unavailable "reason"` (alone on its line: the
 target has no such function, and the generated file declares it `@unavailable("reason")` there). An argument is a parameter (converted by its
 type's `raw`, `to` or `flags` line), `out`, `out name`, `out name = expr`, `out name[]` with `cap` (a buffer sized

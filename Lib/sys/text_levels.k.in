@@ -1,0 +1,282 @@
+/// --- The Kairo Project ---------------------- Lib/sys/text_levels.k.in ///
+///
+///   The kernels of sys::text, written once and stamped by the generator
+///   into one file per CPU level a `cpu` line of text.k names (text_v3.k
+///   ...), each built at its level: `defined!` follows that level, so a copy
+///   takes the widest vector its level has, and the lane operators resolve
+///   to its instructions. A kernel reads and writes only inside its slices:
+///   a tail shorter than a vector is done lane by lane or by an overlapping
+///   load that stays in bounds.
+///
+///   UTF-8 validation is the lookup algorithm of simdutf
+///   (src/generic/utf8_validation/utf8_lookup4_algorithm.h, Keiser and
+///   Lemire, "Validating UTF-8 In Less Than One Instruction Per Byte",
+///   2021). The byte search follows the Rust memchr crate's vector loop.
+///
+///   Part of the Kairo Project, under the Apache License v2.0 with the
+///   Kairo Runtime Library Exception.
+///
+///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+///   Copyright (c) 2026 Dhruvan Kartik
+///
+/// ------------------------------------------------------------------------ ///
+
+// unaligned, by bytes: the lanes are in memory order
+//@ lanes u8 u16
+priv inline fn load_$v(p: unsafe *const u8) unsafe -> V {
+    var v: V
+    unsafe __builtin_copy(unsafe (&v as unsafe *u8), p, N * B / 8)
+    return v
+}
+
+//@ lanes u8 u16
+priv inline fn store_$v(p: unsafe *u8, v: V) unsafe {
+    unsafe __builtin_copy(p, unsafe (&v as unsafe *const u8), N * B / 8)
+}
+
+// --- find_byte ----------------------------------------------------------------
+
+// n >= N
+//@ lanes u8
+priv fn find_in_$v(p: unsafe *const u8, n: usize, needle: u8) unsafe -> usize {
+    const s           = __builtin_simd_splat<V>(needle)
+    var   i:    usize = 0
+    while i + N <= n {
+        const m = unsafe load_$v(unsafe (p + i)) == s
+        if __builtin_simd_any(m) {
+            return i + __builtin_ctz(__builtin_simd_bitmask(m)) as usize
+        }
+
+        i += N
+    }
+
+    if i < n {
+        // the last N bytes: the lanes that overlap the scanned ones did not match
+        const at   = n - N
+        const bits = __builtin_simd_bitmask(unsafe load_$v(unsafe (p + at)) == s)
+        if bits != 0 {
+            return at + __builtin_ctz(bits) as usize
+        }
+    }
+
+    return n
+}
+
+pub fn find_byte(hay: [const u8;], needle: u8) -> usize {
+    const n = hay.size()
+    unsafe {
+        const unsafe *p = hay.data() as unsafe *const u8
+        eval if defined!(__AVX512BW__) {
+            if n >= 64 {
+                return find_in_u8x64(p, n, needle)
+            }
+        }
+
+        eval if defined!(__AVX2__) {
+            if n >= 32 {
+                return find_in_u8x32(p, n, needle)
+            }
+        }
+
+        if n >= 16 {
+            return find_in_u8x16(p, n, needle)
+        }
+    }
+
+    for var i: usize = 0; i < n; ++i {
+        if hay[i] == needle {
+            return i
+        }
+    }
+
+    return n
+}
+
+// --- the ASCII runs of the WTF-8 and UTF-16 conversions -------------------------
+
+// Whole vectors while every byte is ASCII and not zero; a block is stored
+// before it is tested, so the units past the returned count may be written.
+//@ lanes u8 128 256
+priv fn widen_in_$v(s: unsafe *const u8, d: unsafe *u16, n: usize) unsafe -> usize {
+    const one         = __builtin_simd_splat<V>(1)
+    const top         = __builtin_simd_splat<V>(0x7F)
+    var   i:    usize = 0
+    while i + N <= n {
+        const v = unsafe load_$v(unsafe (s + i))
+        unsafe store_u16x$[N](unsafe ((d + i) as unsafe *u8), v as VX)
+        // a zero byte wraps to 0xFF, so one compare finds it and the non-ASCII ones
+        const bad = (v - one) >= top
+        if __builtin_simd_any(bad) {
+            return i + __builtin_ctz(__builtin_simd_bitmask(bad)) as usize
+        }
+
+        i += N
+    }
+
+    return i
+}
+
+pub fn widen_ascii(src: [const u8;], dst: [u16;]) -> usize {
+    var n = src.size()
+    if dst.size() < n {
+        n = dst.size()
+    }
+
+    var i: usize = 0
+    unsafe {
+        const unsafe *s = src.data() as unsafe *const u8
+        const unsafe *d = dst.data() as unsafe *u16
+        eval if defined!(__AVX2__) {
+            i = widen_in_u8x32(s, d, n)
+        } else {
+            i = widen_in_u8x16(s, d, n)
+        }
+    }
+
+    while i < n {
+        const c = src[i]
+        if c == 0 || c >= 0x80 {
+            return i
+        }
+
+        dst[i] = c
+        ++i
+    }
+
+    return n
+}
+
+//@ lanes u16 256 512
+priv fn narrow_in_$v(s: unsafe *const u16, d: unsafe *u8, n: usize) unsafe -> usize {
+    const one         = __builtin_simd_splat<V>(1)
+    const top         = __builtin_simd_splat<V>(0x7F)
+    var   i:    usize = 0
+    while i + N <= n {
+        const v = unsafe load_$v(unsafe ((s + i) as unsafe *const u8))
+        unsafe store_u8x$[N](unsafe (d + i), v as VH)
+        const bad = (v - one) >= top
+        if __builtin_simd_any(bad) {
+            return i + __builtin_ctz(__builtin_simd_bitmask(bad)) as usize
+        }
+
+        i += N
+    }
+
+    return i
+}
+
+pub fn narrow_ascii(src: [const u16;], dst: [u8;]) -> usize {
+    var n = src.size()
+    if dst.size() < n {
+        n = dst.size()
+    }
+
+    var i: usize = 0
+    unsafe {
+        const unsafe *s = src.data() as unsafe *const u16
+        const unsafe *d = dst.data() as unsafe *u8
+        eval if defined!(__AVX512BW__) {
+            i = narrow_in_u16x32(s, d, n)
+        } else {
+            i = narrow_in_u16x16(s, d, n)
+        }
+    }
+
+    while i < n {
+        const c = src[i]
+        if c == 0 || c >= 0x80 {
+            return i
+        }
+
+        dst[i] = c as u8
+        ++i
+    }
+
+    return n
+}
+
+// --- UTF-8 validation ------------------------------------------------------------
+// Each byte and the one before it select three error classes from three tables
+// (by the high and the low nibble of the previous byte, and the high nibble of
+// this one); a byte is valid where the classes have no bit in common. The
+// classes: TOO_SHORT 1, TOO_LONG 2, OVERLONG_3 4, TOO_LARGE 8, SURROGATE 16,
+// OVERLONG_2 32, TOO_LARGE_1000 and OVERLONG_4 64, TWO_CONTS 128. The third and
+// fourth bytes of a sequence are checked by the bytes two and three back, and a
+// block ending inside a sequence leaves it open for the next block.
+
+//@ lanes u8
+priv fn utf8_in_$v(p: unsafe *const u8, n: usize) unsafe -> bool {
+    const t1h: __builtin_u8x16 = [2, 2, 2, 2, 2, 2, 2, 2, 128, 128, 128, 128, 33, 1, 21, 73]
+    const t1l: __builtin_u8x16 = [231, 163, 131, 131, 139, 203, 203, 203, 203, 203, 203, 203, 203, 219, 203, 203]
+    const t2h: __builtin_u8x16 = [1, 1, 1, 1, 1, 1, 1, 1, 230, 174, 186, 186, 1, 1, 1, 1]
+    // each table repeated in every 16 lanes, so a lookup stays inside its 128 bits
+    const b1h      = __builtin_simd_shuffle<V>(t1h, t1h, [$[j % 16 for j in range(N)]])
+    const b1l      = __builtin_simd_shuffle<V>(t1l, t1l, [$[j % 16 for j in range(N)]])
+    const b2h      = __builtin_simd_shuffle<V>(t2h, t2h, [$[j % 16 for j in range(N)]])
+    const nib      = __builtin_simd_splat<V>(0x0F)
+    const high     = __builtin_simd_splat<V>(0x80)
+    const third    = __builtin_simd_splat<V>(0xE0 - 0x80)
+    const fourth   = __builtin_simd_splat<V>(0xF0 - 0x80)
+    const zero     = __builtin_simd_splat<V>(0)
+    // above these, the last three bytes start a sequence the block does not finish
+    var   last     = __builtin_simd_splat<V>(0xFF)
+    last[N - 3] = 0xEF
+    last[N - 2] = 0xDF
+    last[N - 1] = 0xBF
+    var err:  V
+    var prev: V
+    var open: V
+    var i:    usize = 0
+    while i < n {
+        var cur: V
+        if i + N <= n {
+            cur = unsafe load_$v(unsafe (p + i))
+        } else {
+            // the tail in a zeroed block: zero is ASCII and closes nothing
+            unsafe __builtin_copy(unsafe (&cur as unsafe *u8), unsafe (p + i), n - i)
+        }
+
+        if !__builtin_simd_any(cur >= high) {
+            err  = err | open
+            open = zero
+        } else {
+            const p1  = __builtin_simd_shuffle<V>(prev, cur, [$[N - 1 + j for j in range(N)]])
+            const p2  = __builtin_simd_shuffle<V>(prev, cur, [$[N - 2 + j for j in range(N)]])
+            const p3  = __builtin_simd_shuffle<V>(prev, cur, [$[N - 3 + j for j in range(N)]])
+            const h1  = p1 >> 4
+            const l1  = p1 & nib
+            const h2  = cur >> 4
+            const sc  = __builtin_simd_lookup<V>(b1h, h1) & __builtin_simd_lookup<V>(b1l, l1) & __builtin_simd_lookup<V>(b2h, h2)
+            // saturating subtracts: only 111_____ two back and 1111____ three back keep the top bit
+            const need = (__builtin_simd_max(p2, third) - third) | (__builtin_simd_max(p3, fourth) - fourth)
+            err  = err | ((need & high) ^ sc)
+            open = __builtin_simd_max(cur, last) - last
+        }
+
+        prev  = cur
+        i    += N
+    }
+
+    err = err | open
+    return !__builtin_simd_any(err != zero)
+}
+
+pub fn utf8_valid(b: [const u8;]) -> bool {
+    const n = b.size()
+    unsafe {
+        const unsafe *p = b.data() as unsafe *const u8
+        eval if defined!(__AVX512BW__) {
+            if n >= 64 {
+                return utf8_in_u8x64(p, n)
+            }
+        }
+
+        eval if defined!(__AVX2__) {
+            if n >= 32 {
+                return utf8_in_u8x32(p, n)
+            }
+        }
+
+        return utf8_in_u8x16(p, n)
+    }
+}

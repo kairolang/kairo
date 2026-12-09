@@ -432,6 +432,7 @@ builtins/vector/vector_fuzz_run.k	lib.vector	cxx.std-containers
 cli/codegen/cinline_cost_threshold.k	cg.options	tools.kcc
 cli/codegen/cmax_unroll_count.k	cg.options	tools.kcc
 cli/codegen/coverage_prefix_map.k	cg.options	tools.kcc
+cli/codegen/cpu_dispatch.k	cg.target-cpu	sys.gen
 cli/codegen/cxx_std.k	cg.options	tools.kcc
 cli/codegen/cxx_std_reject.k	cg.options	tools.kcc,lang.gates,drv.cli
 cli/codegen/data_sections.k	cg.options	tools.kcc
@@ -5075,6 +5076,8 @@ sema/target/intrinsics.k	attrs.target	ffi.declarations
 sema/target/lanes.k	attrs.target	types.lanes
 sema/target/lanes_implicit.k	attrs.target	types.lanes
 sema/target/layout/mac.k	attrs.target	types.lanes
+sema/target/layout/mac_locals.k	attrs.target	types.lanes
+sema/target/layout/s390x_locals.k	attrs.target	types.lanes
 sema/target/layout/transitive.k	attrs.target	types.lanes
 sema/target/layout/z.k	attrs.target	types.lanes
 sema/target/levels_table.k	attrs.target	cg.target-cpu
@@ -5208,6 +5211,7 @@ std/move_non_movable.k	move.check	move.copy,life.special-members
 std/move_places_run.k	lib.std	move.check,life.destruction
 std/move_run.k	lib.std	life.destruction,cxx.headers
 std/move_tracking.k	move.check	lib.std,life.destruction
+sys/bench/dispatch_cost.k	sys.gen	attrs.target
 sys/bench/hot_path_shape.k	sys.gen	os.raw
 sys/bench/instr_budget.k	sys.gen	os.raw
 sys/bench/instr_budget_probe.k	sys.gen	os.raw
@@ -5215,11 +5219,23 @@ sys/bench/osthread_glibc_mask.k	sys.gen	os.raw
 sys/bench/start_syscalls.k	sys.gen	os.raw
 sys/bench/syscall_budget.k	sys.gen	os.raw
 sys/bench/watch_budget.k	sys.gen	os.raw
+sys/bench/wide_cost.k	sys.gen
 sys/cpu_detect_run.k	sys.gen	os.raw
 sys/cpu_fold.k	sys.gen	os.raw
 sys/cpu_select_run.k	sys.gen	os.raw,eval.if
 sys/cpu_type_check.k	sys.gen	os.raw
 sys/cpu_type_check_uefi.k	sys.gen	os.raw
+sys/dispatch/kernel_mode.k	sys.gen	types.lanes,attrs.target
+sys/dispatch/select_aarch64_run.k	sys.gen	types.lanes,attrs.target
+sys/dispatch/select_run.k	sys.gen	types.lanes,attrs.target
+sys/dispatch/simd_primitives_aarch64_run.k	sys.gen	types.lanes,attrs.target
+sys/dispatch/simd_primitives_run.k	sys.gen	types.lanes,attrs.target
+sys/dispatch/simd_primitives_v4_run.k	sys.gen	types.lanes,attrs.target
+sys/dispatch/text_kernels_aarch64_run.k	sys.gen	types.lanes,attrs.target
+sys/dispatch/text_kernels_run.k	sys.gen	types.lanes,attrs.target
+sys/dispatch/text_kernels_v4_run.k	sys.gen	types.lanes,attrs.target
+sys/dispatch/type_check.k	sys.gen	types.lanes,attrs.target
+sys/dispatch/type_check_uefi.k	sys.gen	types.lanes,attrs.target
 sys/gen_fixtures.k	sys.gen	os.raw,eval.if
 sys/gen_lost_module.k	sys.gen	eval.if
 sys/gen_selftest.k	sys.gen	-

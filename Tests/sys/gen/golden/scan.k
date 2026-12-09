@@ -6,7 +6,7 @@ import module::cpu
 /// The index of the first `needle` in `hay`, or null.
 pub fn find_byte(hay: [const u8;], needle: u8) -> usize? {
     if hay.size() < 16 { return find_byte_scalar(hay, needle) }
-    eval if defined!(__x86_64__) {
+    eval if defined!(__x86_64__) && defined!(__SSE2__) {
         eval if cpu::BASELINE_LEVEL >= 3 {
             return find_byte_v4(hay, needle)
         } else if cpu::BASELINE_LEVEL >= 2 {
@@ -14,7 +14,7 @@ pub fn find_byte(hay: [const u8;], needle: u8) -> usize? {
         } else {
             return find_byte_v1(hay, needle)
         }
-    } else if defined!(__aarch64__) {
+    } else if defined!(__aarch64__) && defined!(__ARM_NEON) {
         eval if cpu::BASELINE_LEVEL >= 2 {
             return find_byte_sve2(hay, needle)
         } else {

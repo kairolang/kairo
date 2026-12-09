@@ -201,6 +201,13 @@ priv eval LEVEL_MASK: u64 = ones_over(ABOVE)
 /// generated `cpu` selection compiles in is chosen by.
 pub eval BASELINE_LEVEL: u8 = level_at(BASELINE_FEATURES)
 
+/// Whether a function with variants above the build's level reaches them
+/// through a dispatch slot filled from the running CPU's level: the
+/// compiler's --cpu-dispatch (by default, wherever the build does not
+/// target the host's own CPU). Without it, the build's best variant is
+/// called directly.
+pub eval DISPATCH: bool = defined!(__kairo_cpu_dispatch__)
+
 /// The level every CPU the build targets has.
 pub inline fn baseline() -> Level {
     return BASELINE_LEVEL as Level
