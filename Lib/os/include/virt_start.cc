@@ -11,8 +11,12 @@
  *        one, a1 on riscv64), else, on aarch64, the one QEMU puts at the
  *        base of RAM for a bare-metal image. With no tree the heap is the
  *        static buffer alone;
- *     3. the static constructors (.init_array), since no loader runs them;
- *     4. main, and then the power off with main's status (virt_rt.c).
+ *        The tree's /cpus timebase-frequency is the counter's rate
+ *        (riscv64's time CSR; aarch64 reads CNTFRQ_EL0 itself);
+ *     3. the main thread's thread-local storage (thread_rt.c);
+ *     4. the static constructors (.init_array), since no loader runs them;
+ *     5. main, every other thread stopped, and then the power off with
+ *        main's status (virt_rt.c).
  *
  *   Linked when the entry is the default one. A program that names its own
  *   entry (--entry) gets none of this: its heap is the static buffer. Nor
@@ -29,6 +33,9 @@
 extern "C" {
 bool kairo_static_heap_add_region(unsigned char *ptr, size_t len) noexcept;
 void os_virt_faults_install(void) noexcept;
+void os_thread_boot(void) noexcept;
+void os_thread_shutdown(void) noexcept;
+void os_thread_set_counter_hz(uint64_t hz) noexcept;
 [[noreturn]] void os_virt_off(int status) noexcept;
 /* the program's main; C++ does not let code name `main` itself */
 int os_virt_main(void) noexcept __asm__("main");
@@ -102,7 +109,8 @@ void give(uint64_t lo, uint64_t hi, uint64_t cut_lo, uint64_t cut_hi) {
 /* The memory nodes under the root: `reg` is (address, size) pairs of the
  * root's #address-cells and #size-cells, which come before any child node
  * (the tree's rule for properties). Each range above the image goes to the
- * heap, minus the tree, which may sit in it. */
+ * heap, minus the tree, which may sit in it. /cpus's timebase-frequency (one
+ * or two cells) goes to the scheduler and sys's clock. */
 void heap_from(uintptr_t fdt) {
     if (be32(fdt) != FDT_MAGIC) {
         return;
@@ -116,6 +124,7 @@ void heap_from(uintptr_t fdt) {
     uint32_t addr_cells = 2, size_cells = 1;
     int      depth  = 0;
     bool     memory = false;
+    bool     cpus   = false;
     for (uintptr_t p = structs; p < end;) {
         uint32_t tok = be32(p);
         p += 4;
@@ -128,9 +137,11 @@ void heap_from(uintptr_t fdt) {
             p += (n + 4) & ~static_cast<uintptr_t>(3);
             ++depth;
             memory = depth == 2 && memory_node(name);
+            cpus   = depth == 2 && same(name, "cpus");
         } else if (tok == FDT_END_NODE) {
             --depth;
             memory = false;
+            cpus   = false;
         } else if (tok == FDT_PROP) {
             uint32_t    len  = be32(p);
             const char *name = reinterpret_cast<const char *>(strings + be32(p + 4));
@@ -140,6 +151,8 @@ void heap_from(uintptr_t fdt) {
                 addr_cells = be32(val);
             } else if (depth == 1 && same(name, "#size-cells")) {
                 size_cells = be32(val);
+            } else if (cpus && same(name, "timebase-frequency") && (len == 4 || len == 8)) {
+                os_thread_set_counter_hz(cells(val, len / 4));
             } else if (memory && same(name, "reg") && addr_cells && addr_cells <= 2 && size_cells <= 2) {
                 uint32_t step = 4 * (addr_cells + size_cells);
                 for (uintptr_t r = val; r + step <= val + len; r += step) {
@@ -169,10 +182,14 @@ extern "C" [[noreturn]] void os_virt_start(uintptr_t a0, uintptr_t a1) noexcept 
         heap_from(a1);
     }
 #endif
+    os_thread_boot();
     if (__init_array_start) {
         for (os_virt_ctor *f = __init_array_start; f != __init_array_end; ++f) {
             (*f)();
         }
     }
-    os_virt_off(os_virt_main());
+    int status = os_virt_main();
+    /* every other thread stops with main */
+    os_thread_shutdown();
+    os_virt_off(status);
 }

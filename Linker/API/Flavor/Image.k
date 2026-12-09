@@ -253,6 +253,7 @@ pub class ImageScript {
         var s = "    *(.text .text.*)\n  }\n"
         s += "  .rodata : { *(.rodata .rodata.*) }\n"
         s += "  .data : {\n    *(.data .data.*)\n" + ImageScript::_init_array() + "  }\n"
+        s += ImageScript::_tls()
         s += "  .bss : { *(.bss .bss.* COMMON) . = ALIGN(16); . += 0x10000; __stack_top = .; }\n"
         return s + ImageScript::_discard()
     }

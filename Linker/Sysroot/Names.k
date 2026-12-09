@@ -304,8 +304,12 @@ pub class SysNames {
             t.clang_triple = f"{arch}-apple-macosx{ver}"
             t.host_only    = true
         } else if family == "uefi" {
+            // kcc maps the UEFI triple to its backend triple itself, with
+            // the target's settings: the backend triple here would be a
+            // bare-metal one (riscv64-unknown-none-elf), whose defaults
+            // (rv64gc, lp64d) differ from what UEFI code is compiled with.
             t.name         = f"{arch}-unknown-uefi"
-            t.clang_triple = Toolchain::backend_triple(t.name.copy())
+            t.clang_triple = t.name.copy()
         }
 
         return t

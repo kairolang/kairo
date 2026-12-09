@@ -1,6 +1,7 @@
 /* --- The Kairo Project ------------------- Lib/os/include/thread_rt.c --- *
  *
- *   Threads on a target with no OS (UEFI, x86 with no OS): thread-local
+ *   Threads on a target with no OS (UEFI, x86 with no OS, QEMU's virt board
+ *   on aarch64 and riscv64): thread-local
  *   storage and the thread register, the C library's thread pieces
  *   (nolibc/pthread.h, thread_local destructors), and the scheduler
  *   sys::osthread and sys::sync run on (see "the scheduler" below).
@@ -14,6 +15,8 @@
  *                             descriptor that GS selects.
  *     ELF, riscv64 and loongarch64 (variant I)
  *                             the copy starts at tp.
+ *     ELF, aarch64 (variant I) two reserved words at TP (TPIDR_EL0), then
+ *                             the copy.
  *     COFF (UEFI x86_64, i686, aarch64)
  *                             a stand-in TEB: its self pointer and its
  *                             ThreadLocalStoragePointer, a one-slot array
@@ -82,7 +85,15 @@ static void os_tls_image(struct os_tls_image *t) {
     t->init   = __kairo_tls_start;
     t->filesz = (size_t)(__kairo_tls_data_end - __kairo_tls_start);
     t->memsz  = (size_t)(__kairo_tls_end - __kairo_tls_start);
+#if defined(__riscv) && !defined(__UEFI__)
+    /* an absolute symbol: medany's PC-relative reach from the virt board's
+     * RAM at 2 GiB does not get to it */
+    uintptr_t align;
+    __asm__("lui %0, %%hi(__kairo_tls_align)\n  addi %0, %0, %%lo(__kairo_tls_align)" : "=r"(align));
+    t->align = (size_t)align;
+#else
     t->align  = (size_t)(uintptr_t)__kairo_tls_align;
+#endif
     if (t->align < OS_W) {
         t->align = OS_W;
     }
@@ -147,6 +158,10 @@ size_t os_tls_block_size(void) {
 #if defined(__ELF__) && (defined(__x86_64__) || defined(__i386__))
     /* slack to place the copy, the copy, then the TCB at TP */
     return os_tls.align + os_round(os_tls.memsz, os_tls.align) + 2 * OS_W;
+#elif defined(__ELF__) && defined(__aarch64__)
+    /* the record's word and its pad below tp, the TCB's two words, the pad
+     * that puts the copy congruent to the template, then the copy */
+    return 2 * OS_W + os_tls.align + 2 * OS_W + os_tls.align + os_tls.memsz;
 #elif defined(__ELF__)
     /* the record's word and its pad below tp, then the copy */
     return 2 * OS_W + os_tls.align + os_tls.mis + os_tls.memsz;
@@ -172,8 +187,15 @@ void *os_tls_block_init(unsigned char *mem) {
     ((uintptr_t *)tp)[1] = 0;
     return (void *)tp;
 #elif defined(__ELF__)
-    uintptr_t tp   = os_round((uintptr_t)mem + 2 * OS_W, os_tls.align);
+    uintptr_t tp = os_round((uintptr_t)mem + 2 * OS_W, os_tls.align);
+#if defined(__aarch64__)
+    /* where lld puts TP + 0: past the TCB, congruent to the template */
+    uintptr_t copy                 = tp + 2 * OS_W + ((os_tls.mis - 2 * OS_W) & (os_tls.align - 1));
+    ((uintptr_t *)tp)[0]           = 0;
+    ((uintptr_t *)tp)[1]           = 0;
+#else
     uintptr_t copy = tp + os_tls.mis;
+#endif
     memcpy((void *)copy, os_tls.init, os_tls.filesz);
     memset((void *)(copy + os_tls.filesz), 0, os_tls.memsz - os_tls.filesz);
     ((uintptr_t *)tp)[-1] = 0;
@@ -215,6 +237,8 @@ __attribute__((unused)) static inline void *os_self_raw(void) {
     __asm__ volatile("movl %%gs:4, %0" : "=r"(r));
 #elif defined(__i386__)
     __asm__ volatile("movl %%fs:0x14, %0" : "=r"(r));
+#elif defined(__aarch64__) && defined(__ELF__)
+    __asm__ volatile("mrs %0, tpidr_el0\n  ldr %0, [%0, #-8]" : "=r"(r));
 #elif defined(__aarch64__)
     __asm__ volatile("ldr %0, [x18, #0x28]" : "=r"(r));
 #elif defined(__riscv)
@@ -304,6 +328,8 @@ void os_tls_set(void *tp) {
 #elif defined(__i386__)
     os_tls_gdt[os_tls_sel / 8] = os_data_desc((uint32_t)(uintptr_t)tp);
     os_tls_seg_load(os_tls_sel);
+#elif defined(__aarch64__) && defined(__ELF__)
+    __asm__ volatile("msr tpidr_el0, %0" ::"r"(tp) : "memory");
 #elif defined(__aarch64__)
     __asm__ volatile("mov x18, %0" ::"r"(tp) : "memory");
 #elif defined(__riscv)
@@ -487,11 +513,23 @@ void os_tls_run_dtors(void) {
 #define OS_SCHED 1
 #endif
 
+/* The tier: UEFI firmware (the driver defines __UEFI__ on every UEFI arch,
+ * the ELF-linked ones included), x86 with no firmware (a BIOS or none), or
+ * QEMU's virt board (aarch64 and riscv64 with no OS), which has no firmware
+ * and no timer of the scheduler's. */
+#if defined(__UEFI__)
+#define OS_UEFI 1
+#elif defined(__x86_64__) || defined(__i386__)
+#define OS_BARE_X86 1
+#else
+#define OS_VIRT 1
+#endif
+
 void *mi_malloc_aligned(size_t size, size_t alignment);
 void *mi_zalloc_aligned(size_t size, size_t alignment);
 void  mi_thread_done(void);
 void  os_rt_say(const unsigned char *msg, size_t len);
-#if !defined(__ELF__) || !(defined(__x86_64__) || defined(__i386__))
+#if defined(OS_UEFI)
 int        os_uefi_stall(size_t us);
 extern int os_uefi_exited;
 #endif
@@ -501,7 +539,7 @@ int os_x86_irq_gate(unsigned int vec, void (*fn)(void));
 
 enum { OS_READY, OS_RUNNING, OS_BLOCKED, OS_DEAD };
 
-#if !defined(__ELF__) || !(defined(__x86_64__) || defined(__i386__))
+#if defined(OS_UEFI)
 /* the firmware gate's stack (below): what UEFI gives an application */
 #define OS_FW_STACK 131072u
 __attribute__((unused)) static unsigned char *os_fw_stack;
@@ -628,10 +666,6 @@ static inline uint64_t os_counter(void) {
 #endif
 }
 
-#if defined(__ELF__) && (defined(__x86_64__) || defined(__i386__))
-#define OS_BARE_X86 1
-#endif
-
 #if defined(__x86_64__) || defined(__i386__)
 static inline void os_outb(uint16_t port, uint8_t v) { __asm__ volatile("outb %0, %1" ::"a"(v), "Nd"(port)); }
 static inline uint8_t os_inb(uint16_t port) {
@@ -672,7 +706,7 @@ uint64_t os_thread_measure_hz(void) {
     if (hz) {
         return hz;
     }
-#if !defined(OS_BARE_X86)
+#if defined(OS_UEFI)
     uint64_t s0 = os_counter();
     if (os_uefi_stall(10000)) {
         return (os_counter() - s0) * 100;
@@ -1095,7 +1129,8 @@ static void os_timeouts(void);
 
 static void os_schedule(int requeue, os_spin *extra) {
 #if !defined(OS_BARE_X86)
-    /* No tick of the scheduler's ends the waits here (UEFI keeps the timer),
+    /* No tick of the scheduler's ends the waits here (UEFI keeps the timer,
+     * the virt board has none),
      * and a thread that only yields never lets idle run: every switch does.
      * Not from a wait, whose bucket lock (`extra`) the timeout path would
      * take again. */
@@ -1619,7 +1654,7 @@ static void os_idle_main(void *unused) {
             } else {
                 os_idle_halt();
             }
-#else
+#elif defined(OS_UEFI)
             /* the firmware's timer wakes a halt only while boot services
              * are up; after ExitBootServices no interrupt comes, and the
              * deadlines are polled */
@@ -1628,6 +1663,8 @@ static void os_idle_main(void *unused) {
             } else {
                 os_pause();
             }
+#else
+            os_pause(); /* the virt board: no interrupt would end a halt */
 #endif
         }
         os_irq_restore(f);
@@ -1692,7 +1729,7 @@ static int os_sched_start(void) {
     if (!os_heap_reserve(8)) {
         return 0;
     }
-#if !defined(OS_BARE_X86)
+#if defined(OS_UEFI)
     os_fw_stack = (unsigned char *)mi_malloc_aligned(OS_FW_STACK, 64);
     if (!os_fw_stack) {
         return 0;
@@ -1751,7 +1788,7 @@ __attribute__((used, noreturn)) void os_thread_start(void) {
  *   aarch64 x18 is set again after the call (the platform register). The
  *   firmware's own interrupts still run on the interrupted stack. */
 
-#if !defined(OS_BARE_X86)
+#if defined(OS_UEFI)
 static pthread_mutex_t os_fw_lock = PTHREAD_MUTEX_INITIALIZER;
 extern void           *os_main_tp;
 int                    os_crash_mine(void);
@@ -1960,6 +1997,9 @@ void os_thread_shutdown(void) {}
 /* one thread: every firmware call is the main thread's */
 void os_uefi_gate(void (*fn)(void *), void *arg) { fn(arg); }
 
+/* no scheduler, so nothing reads the counter's rate */
+void os_thread_keep_hz(void) {}
+
 /* one thread: a crash is always the owner's */
 int os_thread_crash_park(void) { return 0; }
 
@@ -1981,6 +2021,8 @@ void os_thread_boot(void) {
     if (!os_tls_seg_init()) {
         os_thr_die("kairo: thread-local storage: the GDT cannot be extended");
     }
+#elif defined(__aarch64__) && defined(__ELF__)
+    __asm__ volatile("mrs %0, tpidr_el0" : "=r"(os_fw_tp));
 #elif defined(__aarch64__)
     __asm__ volatile("mov %0, x18" : "=r"(os_fw_tp));
 #elif defined(__riscv)
@@ -2016,6 +2058,8 @@ void os_thread_boot_undo(void) {
         __asm__ volatile("lgdt %0" ::"m"(os_fw_gdtr) : "memory");
         os_tls_seg_load(os_fw_seg);
     }
+#elif defined(__aarch64__) && defined(__ELF__)
+    __asm__ volatile("msr tpidr_el0, %0" ::"r"(os_fw_tp) : "memory");
 #elif defined(__aarch64__)
     __asm__ volatile("mov x18, %0" ::"r"(os_fw_tp) : "memory");
 #elif defined(__riscv)

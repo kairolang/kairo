@@ -707,6 +707,15 @@ extend CompilerInstance {
             tg->march = "rv64gc"
         }
 
+        // aarch64 starts with the MMU off (--image=virt never turns it on),
+        // so every access is to Device memory, where an unaligned one is an
+        // alignment fault. The user's --mfeatures come after, so a
+        // -strict-align there still wins.
+        if tt.getArch() == llvm::Triple::aarch64 {
+            tg->mfeatures = if (tg->mfeatures.is_empty()) => ("+strict-align")
+                            else => "+strict-align," + tg->mfeatures
+        }
+
         // The 32-bit default CPU has SSE2, and an SSE instruction faults
         // until the program itself has enabled SSE in CR4, which nothing
         // has done at boot. i686 has none.

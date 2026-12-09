@@ -68,6 +68,9 @@ void os_virt_say(const unsigned char *msg, size_t len) {
     }
 }
 
+/* The runtime's console (thread_rt.c's messages). */
+void os_rt_say(const unsigned char *msg, size_t len) { os_virt_say(msg, len); }
+
 /* --- power off ----------------------------------------------------------- */
 
 __attribute__((noreturn)) void os_virt_off(int status) {
