@@ -256,6 +256,13 @@ fn run(@inout p: poll::Poller) panic(NetError!) {
     unsafe w.remove(&p, watch::WatchId { value: kids })
     unsafe w.remove(&p, watch::WatchId { value: 4242 })
     check(38, "remove of an unknown or dead id", true, log)
+    // a long name with `~` in it is no short alias: its removal is Removed
+    put("w/my~notes.txt", "x")
+    pump(&p, &w, &log, 100)
+    log.clear()
+    rm("w/my~notes.txt")
+    pump(&p, &w, &log, 100)
+    check(57, "a long name with ~ removed: Removed", has(log, f"{tree} D my~notes.txt"), log)
     check(39, "close: take false exactly once", shut(&p, &w) == 1, log)
     unsafe w.open(&p, 3, watch::Limits { buffer_bytes: 4096 })
     const small = add(&p, &w, "w", Scope::Tree)
@@ -291,6 +298,25 @@ fn run(@inout p: poll::Poller) panic(NetError!) {
     // a watcher with no watch still ends with one take that says false
     unsafe w.open(&p, 3, watch::Limits())
     check(39, "close of a watcher with no watch: take false once", shut(&p, &w) == 1, log)
+    eval if defined!(KAIRO_SYS_TEST) && defined!(_WIN32) {
+        // a handle whose next read cannot start ends its watch, and every
+        // other handle of that watch is given back at once
+        mkdir("wf")
+        var wf = watch::Watcher()
+        unsafe wf.open(&p, 4, watch::Limits())
+        const f = add(&p, &wf, "wf", Scope::Tree)
+        wf.test_fail_issue(5)
+        put("wf/a", "1")
+        log.clear()
+        pump(&p, &wf, &log, 200)
+        check(93, "a read that cannot start: Stopped, handles given back", has(log, f"{f} X") && wf.test_roots() == 0, log)
+        check(93, "and close: take false once", shut(&p, &wf) == 1, log)
+        // the life read ended in an error: close still ends in one false
+        unsafe wf.open(&p, 4, watch::Limits())
+        unsafe wf.test_end_life(&p)
+        pump(&p, &wf, &log, 50)
+        check(94, "close after the life read ended: take false once", shut(&p, &wf) == 1, log)
+    }
 }
 
 fn main() -> i32 {

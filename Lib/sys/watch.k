@@ -1194,9 +1194,8 @@ pub class Watcher {
         try {
             os_add(&self, &p, wi, path)
         } catch e {
-            self.ws[wi].live = false
-            os_drop(&self, wi)
-            self.adding      = 0xFFFFFFFF
+            drop_watch(&self, wi)
+            self.adding = 0xFFFFFFFF
             panic e
         }
 
@@ -1269,6 +1268,22 @@ pub class Watcher {
         /// Test builds only: whether ReadDirectoryChangesExW is in use.
         pub fn test_extended(const self) -> bool {
             return ex_fn != 0
+        }
+
+        /// Test builds only: the next read of a directory handle fails at
+        /// once with `code`.
+        pub fn test_fail_issue(self, code: i32) {
+            test_issue_fails = code
+        }
+
+        /// Test builds only: the directory handles the watcher holds.
+        pub fn test_roots(const self) -> usize {
+            return self.e.roots.size()
+        }
+
+        /// Test builds only: cancels the life read as if it had failed.
+        pub fn test_end_life(self, @inout p: Poller) unsafe {
+            p.cancel(&self.e.lsrc, &self.e.lrec)
         }
     }
 
@@ -1372,9 +1387,16 @@ priv fn stop_watch(@inout w: Watcher, @inout out: Batch, wi: usize, err: IoError
         return
     }
 
+    drop_watch(&w, wi)
     out.push_stopped(w.ws[wi].id, err)
+}
+
+// Watch `wi` is dead: its backend lets go of it, and what that made for it
+// outside a take is not delivered (`late` holds no event of a dead id).
+priv fn drop_watch(@inout w: Watcher, wi: usize) {
     w.ws[wi].live = false
     os_drop(&w, wi)
+    w.late.purge(w.ws[wi].id)
 }
 
 // Delivers alone, now, each held rename half of `owner` about `name`: no
@@ -2724,6 +2746,10 @@ eval if defined!(__linux__) {
     // --- events ---
 
     priv fn lx_emit(@inout w: Watcher, @inout out: Batch, kind: u8, wi: usize, n: u32, name: [const u8;], ty: FileType?) {
+        if !w.ws[wi].live {
+            return
+        }
+
         const a = out.mark()
         if w.ws[wi].scope != Scope::Entry {
             put_path(&w, &out, n, name)
@@ -2733,6 +2759,10 @@ eval if defined!(__linux__) {
     }
 
     priv fn lx_emit_rename(@inout w: Watcher, @inout out: Batch, wi: usize, from: u32, fname: [const u8;], to: u32, tname: [const u8;], ty: FileType?) {
+        if !w.ws[wi].live {
+            return
+        }
+
         const a = out.mark()
         put_path(&w, &out, from, fname)
         const b = out.mark()
@@ -3435,6 +3465,11 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         @move fn Engine(self, other: Self) = delete
     }
 
+    eval if defined!(KAIRO_SYS_TEST) {
+        // test builds: the code the next win_issue fails with at once, or 0
+        priv static test_issue_fails: i32 = 0
+    }
+
     // ReadDirectoryChangesExW, looked up once: 0 when kernel32 lacks it
     priv static ex_fn:     usize = 0
     priv static ex_probed: bool  = false
@@ -3479,15 +3514,23 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             panic e
         }
 
+        if !win_life(&w, &p) {
+            cold::fail_spawn(winerror::ERROR_INVALID_HANDLE as i32)
+        }
+    }
+
+    // Starts the life read; false when the poller refused it.
+    priv fn win_life(@inout w: Watcher, @inout p: Poller) unsafe -> bool {
         var view: [u8;] = w.e.lbuf[0..1]
         try {
             p.submit_read(&w.e.lsrc, &w.e.lrec, &view, null)
         } catch e {
-            cold::fail_spawn(winerror::ERROR_INVALID_HANDLE as i32)
+            return false
         }
 
         w.e.lflight = true
         w.flight += 1
+        return true
     }
 
     // Opens the directory `path` for change records.
@@ -3547,6 +3590,14 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
 
     // Starts the next read of `r`. 0, or the code it failed with at once.
     priv fn win_issue(@inout w: Watcher, @inout p: Poller, r: unsafe *Root) unsafe -> i32 {
+        eval if defined!(KAIRO_SYS_TEST) {
+            if test_issue_fails != 0 {
+                const code = test_issue_fails
+                test_issue_fails = 0
+                return code
+            }
+        }
+
         const len = r->buf.size() as u32
         const unsafe *at = (&r->buf[0]) as unsafe *u8 as unsafe *void
         var unsafe *ov = p.adopt(&r->src, &r->rec)
@@ -3759,6 +3810,12 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             }
         }
 
+        // the life read gives the last take even with no handle in flight;
+        // one that ended in an error is started again here to be cancelled
+        if !w.e.lflight && !win_life(&w, &p) && w.flight == 0 {
+            crash!("sys::watch: close could not start the read its last take needs")
+        }
+
         if w.e.lflight {
             p.cancel(&w.e.lsrc, &w.e.lrec)
         }
@@ -3812,14 +3869,20 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         const gone = d.gone
 
         if ck == w.key && ct == (&w.e.lrec as unsafe *poll::Op) as usize {
-            // the life read ends only when close cancels it (no one writes the pipe)
+            // no one writes the pipe: the life read ends when close cancels
+            // it, or in an error, and then it is started again
             w.e.lflight = false
             w.flight -= 1
-            if w.state == CLOSING && w.flight == 0 {
-                win_finish(&w, &p)
-                return false
+            if w.state == CLOSING {
+                if w.flight == 0 {
+                    win_finish(&w, &p)
+                    return false
+                }
+
+                return true
             }
 
+            win_life(&w, &p)
             return true
         }
 
@@ -3867,15 +3930,7 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             win_records(&w, &out, r, cb)
         }
 
-        // watches that ended in this take give their handles back
-        while w.e.kill.size() != 0 {
-            const unsafe *k = w.e.kill[w.e.kill.size() - 1]
-            w.e.kill.pop()
-            if k->flight {
-                p.cancel(&k->src, &k->rec)
-            }
-        }
-
+        win_kill(&w, &p, r)
         if r->dead || !w.ws[wi].live {
             if !r->flight {
                 win_free(&w, &p, r)
@@ -3888,10 +3943,26 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         if code != 0 {
             const there = win_anchor_here(w, wi)
             stop_watch(&w, &out, wi, if there => io_error(code) else => IoError { kind: ErrorKind::NotFound, code: code })
+            win_kill(&w, &p, r)
             win_free(&w, &p, r)
         }
 
         return true
+    }
+
+    // The watches that ended in this take give their handles back now: each
+    // in flight is cancelled, and freed when that completion is taken. `r`,
+    // whose completion is being taken, is left to the caller to free.
+    priv fn win_kill(@inout w: Watcher, @inout p: Poller, r: unsafe *Root) unsafe {
+        while w.e.kill.size() != 0 {
+            const unsafe *k = w.e.kill[w.e.kill.size() - 1]
+            w.e.kill.pop()
+            if k->flight {
+                p.cancel(&k->src, &k->rec)
+            } else if k != r {
+                win_free(&w, &p, k)
+            }
+        }
     }
 
     // The OS dropped records (its buffer overflowed): the handle still
@@ -3971,15 +4042,54 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         w.e.wide.push(0)
     }
 
-    // A name that may be a short (8.3) alias, `~` in some part: its long
-    // form, into `w.e.units`; false when the entry is gone and it cannot
-    // be expanded.
+    // Whether `part`, one name, has the shape of a short (8.3) alias the
+    // file system made: at most 8 units, then at most one dot and 3 more,
+    // `~` and digits ending the first part, no lowercase letter, space or
+    // character a short name cannot hold. A long name with `~` in it is
+    // taken as it is.
+    priv fn win_short_shape(part: [const u16;]) -> bool {
+        var dot = part.size()
+        for var i: usize = 0; i < part.size(); ++i {
+            const c = part[i]
+            if c == 0x2E {
+                if dot != part.size() {
+                    return false
+                }
+
+                dot = i
+            } else if (c >= 0x61 && c <= 0x7A) || c == 0x20 || c == 0x2B || c == 0x2C || c == 0x3B || c == 0x3D || c == 0x5B || c == 0x5D || c >= 0x80 {
+                return false
+            }
+        }
+
+        if dot == 0 || dot > 8 || part.size() - dot > 4 {
+            return false
+        }
+
+        var k = dot
+        while k > 0 && part[k - 1] >= 0x30 && part[k - 1] <= 0x39 {
+            k -= 1
+        }
+
+        return k < dot && k > 1 && part[k - 1] == 0x7E
+    }
+
+    // A name with a part shaped like a short (8.3) alias: its long form,
+    // into `w.e.units`; false when the entry is gone and it cannot be
+    // expanded.
     priv fn win_long(@inout w: Watcher, dir: [const u8;], name: [const u16;]) -> bool {
         w.e.units.clear()
         var alias = false
-        for var i: usize = 0; i < name.size(); ++i {
-            alias = alias || name[i] == 0x7E
-            w.e.units.push(name[i])
+        var at: usize = 0
+        for var i: usize = 0; i <= name.size(); ++i {
+            if i == name.size() || name[i] == 0x5C {
+                alias = alias || win_short_shape(name[at..i])
+                at = i + 1
+            }
+
+            if i < name.size() {
+                w.e.units.push(name[i])
+            }
         }
 
         if !alias {
@@ -5506,6 +5616,12 @@ eval if defined!(__APPLE__) {
         }
 
         w.e.fse.ring.truncate(keep)
+        // nor may its lost records: a watch in this slot later would get a
+        // Rescan for nothing
+        if wi < w.e.fse.lost.size() {
+            w.e.fse.lost[wi] = false
+        }
+
         fse_unlock(&w.e.fse)
         @destroy unsafe (w.e.fse.infos[wi] as *FseInfo)
         w.e.fse.streams[wi] = 0
