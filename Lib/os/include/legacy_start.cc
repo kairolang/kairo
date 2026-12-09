@@ -16,6 +16,10 @@
  *            the loader's map (its EAX and EBX, passed here by the image's
  *            start code); memory under the loader's own structures and
  *            modules stays theirs;
+ *          - 64-bit code reads the same map when it is entered with the
+ *            Multiboot magic and information address as its two arguments,
+ *            by a stage that entered long mode with the low 4 GiB mapped one
+ *            to one;
  *          - anything else starts with the static buffer alone.
  *     3. the static constructors (.init_array), since no loader runs them;
  *     4. main, whose status is returned to the image's start code.
@@ -37,6 +41,8 @@
 extern "C" {
 bool kairo_static_heap_add_region(unsigned char *ptr, size_t len) noexcept;
 void os_x86_faults_install(void) noexcept;
+void os_thread_boot(void) noexcept;
+void os_thread_shutdown(void) noexcept;
 /* the program's main; C++ does not let code name `main` itself */
 int os_legacy_main(void) noexcept __asm__("main");
 int os_legacy_start_c(uint32_t magic, uint32_t info) noexcept __attribute__((used));
@@ -98,7 +104,7 @@ void map() {
     give(reinterpret_cast<uintptr_t>(_end), 0x10000);
 }
 
-#elif defined(__i386__)
+#else
 
 constexpr uint32_t MB1_MAGIC = 0x2BADB002;
 constexpr uint32_t MB2_MAGIC = 0x36D76289;
@@ -202,16 +208,23 @@ extern "C" int os_legacy_start_c(uint32_t magic, uint32_t info) noexcept {
     (void)magic;
     (void)info;
     map();
-#elif defined(__i386__)
-    map(magic, info);
 #else
-    (void)magic;
-    (void)info;
+    map(magic, info);
+#endif
+#if !defined(__kairo_env_code16__)
+    os_thread_boot();
 #endif
     if (__init_array_start) {
         for (os_legacy_ctor *f = __init_array_start; f != __init_array_end; ++f) {
             (*f)();
         }
     }
+#if defined(__kairo_env_code16__)
     return os_legacy_main();
+#else
+    int status = os_legacy_main();
+    /* every other thread stops with main */
+    os_thread_shutdown();
+    return status;
+#endif
 }

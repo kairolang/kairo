@@ -17,7 +17,14 @@
 
 void os_x86_say(const unsigned char *msg, size_t len);
 
-__attribute__((noreturn)) void kairo_rt_crash(const unsigned char *msg, size_t len) {
+/* The runtime's console. */
+void os_rt_say(const unsigned char *msg, size_t len) { os_x86_say(msg, len); }
+
+void kairo_rt_crash_enter(void);
+
+/* The report: the message and a newline, then the end. Entered only after
+ * kairo_rt_crash_enter (nolibc_rt.c) gave this thread the crash. */
+__attribute__((noreturn)) static void os_crash_report(const unsigned char *msg, size_t len) {
     if (!msg) {
         len = 0;
     }
@@ -31,12 +38,19 @@ __attribute__((noreturn)) void kairo_rt_crash(const unsigned char *msg, size_t l
     }
 }
 
+__attribute__((noreturn)) void kairo_rt_crash(const unsigned char *msg, size_t len) {
+    kairo_rt_crash_enter();
+    os_crash_report(msg, len);
+}
+
 __attribute__((noreturn)) void kairo_rt_crash_exit(const unsigned char *msg, size_t len, int code) {
+    kairo_rt_crash_enter();
     (void)code;
-    kairo_rt_crash(msg, len);
+    os_crash_report(msg, len);
 }
 
 __attribute__((noreturn)) void kairo_rt_signal(const unsigned char *msg, size_t len, int sig) {
+    kairo_rt_crash_enter();
     (void)sig;
-    kairo_rt_crash(msg, len);
+    os_crash_report(msg, len);
 }

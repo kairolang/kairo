@@ -649,6 +649,17 @@ extend CompilerInstance {
         return tt.isX86() && tt.getOS() == llvm::Triple::UnknownOS && tt.isOSBinFormatELF()
     }
 
+    /// 16-bit x86 code (`i686-unknown-none-code16`): no thread register, and
+    /// what is left of 64 KiB for a heap, so its runtime has no threads and
+    /// keeps StaticHeap as the global allocator.
+    prot fn _x86_code16(self) -> bool {
+        var tt = llvm::Triple(
+            llvm::Triple::normalize(kairo::sref(self._effective_triple())),
+        )
+
+        return tt.getEnvironment() == llvm::Triple::CODE16
+    }
+
     /// An x86 ELF triple with no OS (i686-unknown-none-elf,
     /// x86_64-unknown-none-elf, i686-unknown-none-code16) is bare metal: no
     /// C runtime startup object and no C library exist for it, so its link
@@ -684,8 +695,10 @@ extend CompilerInstance {
             // without it). A build with the prelude links the os layer's
             // start code, which turns SSE on before any compiled code runs
             // (Lib/os/include/legacy_start.cc); the user's --mfeatures come
-            // after, so a -sse2 there still wins.
-            if !self._freestanding() {
+            // after, so a -sse2 there still wins. Not under --kernel-mode,
+            // which takes SSE away: its C (the os runtime's included) would
+            // get SSE back, since these come after its -mno-sse.
+            if !self._freestanding() && !self.invocation()->codegen.kernel_mode {
                 tg->mfeatures = if (tg->mfeatures.is_empty()) => ("+sse,+sse2")
                                 else => "+sse,+sse2," + tg->mfeatures
             }
@@ -865,7 +878,8 @@ extend CompilerInstance {
             bcfg.late_cc1.push(nolibc)
         }
 
-        // System is StaticHeap where the os layer's runtime is linked
+        // The os layer's runtime is linked: System is mimalloc over
+        // StaticHeap's pages, StaticHeap itself in 16-bit code
         // (Lib/builtin/alloc_raw.k).
         if self._os_runtime() {
             bcfg.late_cc1.push("-D" + LowerTargets::system_static_heap_macro())

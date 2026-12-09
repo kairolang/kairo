@@ -30,7 +30,9 @@
 ///                directory each time it changes
 ///     Windows    ReadDirectoryChangesExW on the completion port, or
 ///                ReadDirectoryChangesW where the Ex call is missing
-///     UEFI, legacy BIOS   not yet: the build fails there with the reason
+///     UEFI, legacy BIOS   a stand-in: sys::fs's changing calls (and
+///                writes, set_len and set_times through any handle) tell
+///                the open watchers, exactly and at once
 ///   Where targets differ:
 ///     - Windows reports a content change when the data reaches the disk,
 ///       FSEvents after up to 10 ms; Linux and kqueue at once.
@@ -52,6 +54,9 @@
 ///     - kqueue sees the content of a file only when it can open it.
 ///     - A directory inside a `Tree` that the process may not read stays
 ///       uncovered, and its parent gets one `Rescan`.
+///     - UEFI and a legacy BIOS see only the changes this program makes
+///       through sys::fs: another image, a driver or a swapped medium
+///       changes the volume unseen.
 ///
 ///   Written by hand: the event translation and every backend. The
 ///   descriptor-based add follows systemd's inotify_add_watch_fd; the
@@ -112,6 +117,11 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
     import os::windows::winbase as winbase
     import os::windows::winerror_error as winerror
     import os::windows::winnt_misc as winnt
+}
+
+eval if backend!(uefi, legacy16, legacy) {
+    import module::handle
+    import module::standin::pipe as standin_pipe
 }
 
 eval if defined!(__linux__) {
@@ -674,6 +684,67 @@ prot class Pairs {
     pub fn clear(self) {
         for var i: usize = 0; i < PAIR_SLOTS; ++i {
             self._h[i].used = false
+        }
+    }
+}
+
+// The directories a cover-before-deliver walk has yet to list, oldest
+// first, and the share of them one take lists (the Linux and kqueue
+// backends alike). A node queued twice, or no longer waiting, is skipped by
+// the backend and does not count.
+prot class Walk {
+    pub var queue:  [u32]
+    pub var at:     usize = 0
+    pub var dirs:   usize = 0 // listed in this share
+    pub var ents:   usize = 0
+    pub var walked: usize = 0 // the directories the last share listed
+
+    pub fn Walk(self) {}
+
+    @copy fn Walk(self, const other: Self) = delete
+    @move fn Walk(self, other: Self) = delete
+
+    pub fn push(self, n: u32) {
+        self.queue.push(n)
+    }
+
+    pub fn waiting(const self) -> bool {
+        return self.at < self.queue.size()
+    }
+
+    pub fn clear(self) {
+        self.queue.clear()
+        self.at = 0
+    }
+
+    // Starts a share.
+    pub fn start(self) {
+        self.dirs = 0
+        self.ents = 0
+    }
+
+    // The next queued node while the share has room for `dirs` directories
+    // and `ents` entries, else NONE.
+    pub fn next(self, dirs: usize, ents: usize) -> u32 {
+        if self.at >= self.queue.size() || self.dirs >= dirs || self.ents >= ents {
+            return NONE
+        }
+
+        self.at += 1
+        return self.queue[self.at - 1]
+    }
+
+    // One directory of the share was listed, with `listed` entries.
+    pub fn listed(self, listed: usize) {
+        self.dirs += 1
+        self.ents += listed
+    }
+
+    // Ends the share; an emptied queue gives its memory back to reuse.
+    pub fn end(self) {
+        self.walked = self.dirs
+        if self.at >= self.queue.size() {
+            self.clear()
         }
     }
 }
@@ -1325,7 +1396,7 @@ pub class Watcher {
 
         /// Test builds only: the directories the last take covered.
         pub fn test_walked(const self) -> usize {
-            return self.e.walked
+            return self.e.walk.walked
         }
 
         /// Test builds only: the covers every origin still waits for, all
@@ -1560,8 +1631,7 @@ eval if defined!(__linux__) {
         pub var wds:    Table         // descriptor -> first node, or RETIRING
         pub var kids:   Table         // (parent, name hash) -> node
         pub var amb:    Table         // descriptors reissued while their IN_IGNORED is unread
-        pub var queue:  [u32]         // PENDING nodes, oldest first; a stale entry is skipped
-        pub var qat:    usize = 0
+        pub var walk:   Walk          // PENDING nodes, oldest first; a stale entry is skipped
         pub var unread: [u32]         // (origin, node) pairs: a directory that could not be read
         pub var chain:  [u32]         // scratch: a node's ancestors
         pub var pathv:  [u32]         // scratch: a path's nodes
@@ -1570,7 +1640,6 @@ eval if defined!(__linux__) {
         pub var text:   [u8]          // scratch: a path for an os call
         pub var nm:     [u8]          // scratch: a name taken from a held half
         pub var fed:    [u8]          // KAIRO_SYS_TEST: records fed by test_feed
-        pub var walked: usize = 0     // the directories the last walk covered
 
         pub fn Engine(self) {}
 
@@ -1727,7 +1796,7 @@ eval if defined!(__linux__) {
     // deadline, else off.
     priv fn lx_rearm(@inout w: Watcher) unsafe {
         var at: u64 = 0
-        if w.e.at < w.e.end || w.e.qat < w.e.queue.size() || w.late.count() != 0 {
+        if w.e.at < w.e.end || w.e.walk.waiting() || w.late.count() != 0 {
             at = 1
         } else {
             const d? = w.pairs.earliest()
@@ -1796,8 +1865,7 @@ eval if defined!(__linux__) {
         w.e.wds.clear()
         w.e.kids.clear()
         w.e.amb.clear()
-        w.e.queue.clear()
-        w.e.qat = 0
+        w.e.walk.clear()
         w.e.unread.clear()
         w.e.at  = 0
         w.e.end = 0
@@ -2097,7 +2165,7 @@ eval if defined!(__linux__) {
         w.e.nodes[ix(n)].state  = PENDING
         w.e.nodes[ix(n)].origin = o
         w.e.nodes[ix(o)].open += 1
-        w.e.queue.push(n)
+        w.e.walk.push(n)
     }
 
     // The subtree `c` moved: each of its nodes still waiting for an origin
@@ -2295,25 +2363,19 @@ eval if defined!(__linux__) {
     // Covers pending directories until the queue is empty or the budget
     // is spent.
     priv fn lx_walk(@inout w: Watcher, @inout out: Batch, dirs: usize, ents: usize) unsafe {
-        var d: usize = 0
-        var n: usize = 0
-        while w.e.qat < w.e.queue.size() && d < dirs && n < ents {
-            const x = w.e.queue[w.e.qat]
-            w.e.qat += 1
-            if w.e.nodes[ix(x)].state != PENDING {
-                continue
+        w.e.walk.start()
+        loop {
+            const x = w.e.walk.next(dirs, ents)
+            if x == NONE {
+                break
             }
 
-            n += lx_cover(&w, &out, x)
-            d += 1
+            if w.e.nodes[ix(x)].state == PENDING {
+                w.e.walk.listed(lx_cover(&w, &out, x))
+            }
         }
 
-        w.e.walked = d
-
-        if w.e.qat >= w.e.queue.size() {
-            w.e.queue.clear()
-            w.e.qat = 0
-        }
+        w.e.walk.end()
     }
 
     // A directory `n` cannot read: it stays uncovered, and its parent gets
@@ -2447,7 +2509,7 @@ eval if defined!(__linux__) {
             if w.ws[wi].live && w.e.nodes[ix(n)].state == PENDING {
                 w.e.nodes[ix(n)].tries += 1
                 if w.e.nodes[ix(n)].tries < LIST_TRIES {
-                    w.e.queue.push(n)
+                    w.e.walk.push(n)
                     return listed
                 }
 
@@ -3336,7 +3398,7 @@ eval if defined!(__linux__) {
                     lx_pend(&w, r, r)
                 } else {
                     // a walk under way restarts from the root
-                    w.e.queue.push(r)
+                    w.e.walk.push(r)
                 }
             }
         }
@@ -3391,7 +3453,7 @@ eval if defined!(__linux__) {
         if scope == Scope::Tree {
             // the whole tree is covered before add returns
             lx_pend(&w, root, root)
-            while w.e.qat < w.e.queue.size() {
+            while w.e.walk.waiting() {
                 lx_walk(&w, &w.late, 0xFFFFFFFF, 0xFFFFFFFF)
             }
         } else if scope == Scope::Entry {
@@ -4335,8 +4397,17 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         pub var ty:     u8   = 0    // FileType + 1
         pub var live:   bool = false
         pub var held:   bool = false // out of its directory, its rename's other end not seen yet
+        pub var hq:     bool = false // held from where events were held back: its Removed is not owed
+        pub var pend:   bool = false // a directory registered and not listed yet
+        pub var owed:   bool = false // an origin: its Created waits for `open` to reach 0
+        pub var dying:  bool = false // in a subtree kq_drop is freeing
+        pub var origin: u32  = NONE // pending: the node whose Created waits for this one
+        pub var open:   u32  = 0    // an origin: the nodes still pending for it
         pub var name:   [u8]
     }
+
+    // kq_cover's origin for a directory that is its own
+    priv eval SELF: u32 = 0xFFFFFFFE
 
     prot class Engine {
         pub var kq:     i32   = -1
@@ -4355,6 +4426,8 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         pub var pathv:  [u32]
         pub var stack:  [u32]
         pub var fill:   [u32] // directories kq_fill has yet to list
+        pub var walk:   Walk  // new directories whose listing waits for a take's share
+        pub var ready:  [u32] // origins kq_drop left with nothing to wait for
         pub var text:   [u8]
         pub var fse:    Fse
 
@@ -4402,6 +4475,8 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
 
         w.e.kq    = kq
         w.e.timed = 0
+        w.e.walk.clear()
+        w.e.ready.clear()
         w.e.evs.clear()
         for var i: usize = 0; i < 64; ++i {
             w.e.evs.push(poll::kev(0, 0, 0, 0, 0))
@@ -4496,13 +4571,20 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             return false
         }
 
+        kq_walk(&w, &out)
         kq_drain(&w, &out)
         kq_expire(&w, &out)
+        kq_ready(&w, &out)
         if w.late.count() != 0 {
             out.take_from(&w.late)
         }
 
         kq_rearm(&w)
+        // the walk's rest is the next take's: the kqueue stays readable
+        if w.e.walk.waiting() {
+            kq_change(w.e.kq, KQ_USER, kq_event::EVFILT_USER, 0, kq_event::NOTE_TRIGGER, 0)
+        }
+
         kq_resubmit(&w, &p)
         return true
     }
@@ -4587,7 +4669,8 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         }
 
         if w.e.nodes[kx(x)].ty == (FileType::Dir as u8) + 1 {
-            if (notes & names) != 0 && scope == Scope::Tree {
+            // a directory not listed yet: its listing will see this change
+            if (notes & names) != 0 && scope == Scope::Tree && !w.e.nodes[kx(x)].pend {
                 kq_relist(&w, &out, x)
             }
 
@@ -4646,6 +4729,12 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         w.e.nodes[i].ty     = 0
         w.e.nodes[i].live   = true
         w.e.nodes[i].held   = false
+        w.e.nodes[i].hq     = false
+        w.e.nodes[i].pend   = false
+        w.e.nodes[i].owed   = false
+        w.e.nodes[i].dying  = false
+        w.e.nodes[i].origin = NONE
+        w.e.nodes[i].open   = 0
         w.e.nodes[i].name.clear()
         for var k: usize = 0; k < name.size(); ++k {
             w.e.nodes[i].name.push(name[k])
@@ -4700,6 +4789,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         w.e.stack.push(n)
         var k = base
         while k < w.e.stack.size() {
+            w.e.nodes[kx(w.e.stack[k])].dying = true
             var c = w.e.nodes[kx(w.e.stack[k])].child
             while c != NONE {
                 w.e.stack.push(c)
@@ -4712,6 +4802,20 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         while w.e.stack.size() > base {
             const x = kx(w.e.stack[w.e.stack.size() - 1])
             w.e.stack.pop()
+            // a pending node that goes is one less for an origin that stays
+            const o = w.e.nodes[x].origin
+            if w.e.nodes[x].pend && o != NONE && !w.e.nodes[kx(o)].dying {
+                w.e.nodes[kx(o)].open -= 1
+                if w.e.nodes[kx(o)].open == 0 {
+                    w.e.ready.push(o)
+                }
+            }
+
+            w.e.nodes[x].pend   = false
+            w.e.nodes[x].owed   = false
+            w.e.nodes[x].dying  = false
+            w.e.nodes[x].origin = NONE
+            w.e.nodes[x].open   = 0
             if w.e.nodes[x].fd != -1 {
                 posix_libc::close(w.e.nodes[x].fd)
             }
@@ -4873,7 +4977,10 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     // Covers the entry `e` under directory node `x`: a node, its descriptor
     // registered before anything is reported, and for a directory of a
     // `Tree` everything in it. The node, or NONE when a limit stopped the watch.
-    priv fn kq_cover(@inout w: Watcher, @inout out: Batch, x: u32, name: [const u8;], dev: u64, ino: u64, ty: u8, fill: bool) unsafe -> u32 {
+    // `o`: NONE covers a new directory's whole subtree now (`fill`) or
+    // through kq_fill's list; else the directory waits for a take's share
+    // of the walk, and origin `o`'s Created (SELF: its own) waits for it.
+    priv fn kq_cover(@inout w: Watcher, @inout out: Batch, x: u32, name: [const u8;], dev: u64, ino: u64, ty: u8, fill: bool, o: u32) unsafe -> u32 {
         const wi = kx(w.e.nodes[kx(x)].watch)
         if w.e.limit != 0 && w.e.count >= w.e.limit {
             stop_watch(&w, &out, wi, limit_error(0))
@@ -4905,6 +5012,8 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             if fd == -1 {
                 // a directory this process may not read stays uncovered
                 kq_rescan(&w, &out, wi, x)
+            } else if o != NONE {
+                kq_pend(&w, n, if o == SELF => n else => o)
             } else if fill {
                 kq_fill(&w, &out, n)
             } else {
@@ -4937,7 +5046,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             var mine: [Ent] = w.e.cur
             w.e.cur = []
             for var i: usize = 0; i < mine.size() && w.ws[wi].live; ++i {
-                kq_cover(&w, &out, x, mine[i].name, mine[i].dev, mine[i].ino, mine[i].ty, false)
+                kq_cover(&w, &out, x, mine[i].name, mine[i].dev, mine[i].ino, mine[i].ty, false, NONE)
             }
 
             w.e.cur = mine
@@ -4947,6 +5056,11 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     }
 
     priv fn kq_rescan(@inout w: Watcher, @inout out: Batch, wi: usize, x: u32) {
+        // under an origin that waits, its Created reports it
+        if kq_quiet(w, x) {
+            return
+        }
+
         const a = out.mark()
         put_path(&w, &out, x, b"")
         out.push(K_RESCAN, w.ws[wi].id, null, a, a)
@@ -5039,6 +5153,9 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
                 return
             }
 
+            // under an origin that waits, or one itself: its Created
+            // comes later, at the new name
+            const quiet = kq_quiet(w, n)
             const a = out.mark()
             put_path(&w, &out, n, b"")
             const b = out.mark()
@@ -5050,7 +5167,12 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
 
             kq_link(&w, n, x)
             put_path(&w, &out, n, b"")
-            out.push(K_RENAMED, w.ws[wi].id, kq_type_of(w.e.nodes[kx(n)].ty), a, b)
+            if quiet {
+                out.truncate_text(a)
+            } else {
+                out.push(K_RENAMED, w.ws[wi].id, kq_type_of(w.e.nodes[kx(n)].ty), a, b)
+            }
+
             return
         }
 
@@ -5083,8 +5205,10 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             }
 
             out.truncate_text(a)
+            const quiet = kq_quiet(w, n)
             kq_unlink(&w, n)
             w.e.nodes[kx(n)].held = true
+            w.e.nodes[kx(n)].hq   = quiet
             w.pairs.hold(s, w.e.nodes[kx(n)].ino, n, 0, path, time::monotonic_ns() + PAIR_WINDOW)
             return
         }
@@ -5101,7 +5225,14 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         // a held half with this inode: the other end of a rename across directories
         const e = d.cur
         const s? = w.pairs.find(cur[e].ino)
-        if s != null && w.pairs.b(s) == 0 && w.e.nodes[kx(w.pairs.a(s))].dev == cur[e].dev && w.e.nodes[kx(w.pairs.a(s))].watch == wi as u32 {
+        const quiet = kq_quiet(w, x)
+        if s != null && w.pairs.b(s) == 0 && w.e.nodes[kx(w.pairs.a(s))].dev == cur[e].dev && w.e.nodes[kx(w.pairs.a(s))].watch == wi as u32
+            && (quiet || w.e.nodes[kx(w.pairs.a(s))].hq || kq_waits(&w, w.pairs.a(s))) {
+            // one end where events are held back, or a subtree still being
+            // covered: the halves are not matched, and the entry is covered
+            // anew below (Removed, then Created when covered)
+            kq_flush(&w, &out, s)
+        } else if s != null && w.pairs.b(s) == 0 && w.e.nodes[kx(w.pairs.a(s))].dev == cur[e].dev && w.e.nodes[kx(w.pairs.a(s))].watch == wi as u32 {
             const n = w.pairs.a(s)
             const a = out.mark()
             out.put(w.pairs.name(s))
@@ -5119,9 +5250,162 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             return
         }
 
-        const n = kq_cover(&w, &out, x, cur[e].name, cur[e].dev, cur[e].ino, cur[e].ty, true)
-        if n != NONE && w.ws[wi].live {
+        // a new directory is listed by the walk, a share per take, and its
+        // Created waits for its whole subtree; under an origin that waits,
+        // it is one more node for that origin
+        var o = SELF
+        if quiet {
+            o = kq_origin_above(w, x)
+        }
+
+        const n = kq_cover(&w, &out, x, cur[e].name, cur[e].dev, cur[e].ino, cur[e].ty, false, o)
+        if n != NONE && w.ws[wi].live && !w.e.nodes[kx(n)].pend {
             kq_emit(&w, &out, K_CREATED, wi, n, kq_type_of(cur[e].ty))
+        }
+    }
+
+    // --- the walk: new directories covered a share per take ---
+
+    // Directory `n` waits to be listed; origin `o`'s Created waits for it.
+    priv fn kq_pend(@inout w: Watcher, n: u32, o: u32) {
+        w.e.nodes[kx(n)].pend   = true
+        w.e.nodes[kx(n)].origin = o
+        w.e.nodes[kx(o)].open  += 1
+        if o == n {
+            w.e.nodes[kx(n)].owed = true
+        }
+
+        w.e.walk.push(n)
+    }
+
+    // Whether an event at `n` is held back: `n` or a directory above it
+    // waits to be listed, or is an origin whose subtree is not covered yet.
+    priv fn kq_quiet(const w: Watcher, n: u32) -> bool {
+        var x = n
+        while x != NONE {
+            if w.e.nodes[kx(x)].pend || w.e.nodes[kx(x)].open != 0 {
+                return true
+            }
+
+            x = w.e.nodes[kx(x)].parent
+        }
+
+        return false
+    }
+
+    // The origin a directory appearing under the quiet `x` waits with.
+    priv fn kq_origin_above(const w: Watcher, x: u32) -> u32 {
+        var y = x
+        while y != NONE {
+            if w.e.nodes[kx(y)].pend {
+                return w.e.nodes[kx(y)].origin
+            }
+
+            if w.e.nodes[kx(y)].open != 0 {
+                return y
+            }
+
+            y = w.e.nodes[kx(y)].parent
+        }
+
+        return SELF
+    }
+
+    // Whether anything in the subtree of `n` waits for the walk.
+    priv fn kq_waits(@inout w: Watcher, n: u32) -> bool {
+        const base = w.e.stack.size()
+        w.e.stack.push(n)
+        var k = base
+        var found = false
+        while k < w.e.stack.size() && !found {
+            const y = w.e.stack[k]
+            found = w.e.nodes[kx(y)].pend || w.e.nodes[kx(y)].open != 0
+            var c = w.e.nodes[kx(y)].child
+            while c != NONE {
+                w.e.stack.push(c)
+                c = w.e.nodes[kx(c)].next
+            }
+
+            k += 1
+        }
+
+        w.e.stack.truncate(base)
+        return found
+    }
+
+    // Lists pending directories until the queue or the share is spent
+    // (the budget Linux's walk has). Each listing comes after its
+    // directory's registration, so nothing made after it is missed.
+    priv fn kq_walk(@inout w: Watcher, @inout out: Batch) unsafe {
+        kq_ready(&w, &out)
+        w.e.walk.start()
+        loop {
+            const x = w.e.walk.next(WALK_DIRS, WALK_ENTRIES)
+            if x == NONE {
+                break
+            }
+
+            if !w.e.nodes[kx(x)].live || !w.e.nodes[kx(x)].pend {
+                continue
+            }
+
+            const wi = kx(w.e.nodes[kx(x)].watch)
+            var mine: [Ent] = []
+            var read = kq_list(&w, x)
+            if read {
+                mine = w.e.cur
+                w.e.cur = []
+            }
+
+            w.e.walk.listed(mine.size())
+            const o = w.e.nodes[kx(x)].origin
+            for var i: usize = 0; i < mine.size() && w.ws[wi].live && w.e.nodes[kx(x)].live; ++i {
+                kq_cover(&w, &out, x, mine[i].name, mine[i].dev, mine[i].ino, mine[i].ty, false, o)
+            }
+
+            if read {
+                w.e.cur = mine
+            }
+
+            // covered; one that could not be read stays uncovered, and its
+            // origin's Created, after which the program walks it, is the report
+            if w.e.nodes[kx(x)].live && w.e.nodes[kx(x)].pend {
+                w.e.nodes[kx(x)].pend   = false
+                w.e.nodes[kx(x)].origin = NONE
+                kq_settle(&w, &out, o)
+            }
+        }
+
+        w.e.walk.end()
+    }
+
+    // One node origin `o` waited for is covered.
+    priv fn kq_settle(@inout w: Watcher, @inout out: Batch, o: u32) unsafe {
+        w.e.nodes[kx(o)].open -= 1
+        if w.e.nodes[kx(o)].open == 0 {
+            kq_deliver(&w, &out, o)
+        }
+    }
+
+    // Every node under origin `o` is covered: its Created.
+    priv fn kq_deliver(@inout w: Watcher, @inout out: Batch, o: u32) unsafe {
+        if !w.e.nodes[kx(o)].live || !w.e.nodes[kx(o)].owed || w.e.nodes[kx(o)].open != 0 {
+            return
+        }
+
+        w.e.nodes[kx(o)].owed = false
+        const wi = kx(w.e.nodes[kx(o)].watch)
+        if w.ws[wi].live && !kq_detached(w, wi, o) {
+            kq_emit(&w, &out, K_CREATED, wi, o, FileType::Dir)
+        }
+    }
+
+    // The origins kq_drop left with nothing to wait for report now.
+    priv fn kq_ready(@inout w: Watcher, @inout out: Batch) unsafe {
+        while w.e.ready.size() != 0 {
+            const o = w.e.ready[w.e.ready.size() - 1]
+            w.e.ready.pop()
+            kq_deliver(&w, &out, o)
         }
     }
 
@@ -5172,7 +5456,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
 
         const n  = w.pairs.a(s)
         const wi = kx(w.e.nodes[kx(n)].watch)
-        if w.ws[wi].live {
+        if w.ws[wi].live && !w.e.nodes[kx(n)].hq {
             const a = out.mark()
             out.put(w.pairs.name(s))
             out.push(K_REMOVED, w.ws[wi].id, kq_type_of(w.e.nodes[kx(n)].ty), a, a)
@@ -5257,6 +5541,11 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     // --- events ---
 
     priv fn kq_emit(@inout w: Watcher, @inout out: Batch, kind: u8, wi: usize, n: u32, ty: FileType?) {
+        // under an origin that waits, its Created reports it (I3)
+        if !w.ws[wi].live || kq_quiet(w, n) {
+            return
+        }
+
         const a = out.mark()
         if w.ws[wi].scope != Scope::Entry {
             put_path(&w, &out, n, b"")
@@ -5852,5 +6141,301 @@ eval if defined!(__APPLE__) {
 } else if defined!(__FreeBSD__) || defined!(__NetBSD__) {
     prot class Fse {
         pub fn Fse(self) {}
+    }
+}
+
+// --- UEFI and legacy BIOS: a stand-in fed by sys::fs ---------------------------
+
+eval if backend!(uefi, legacy16, legacy) {
+    // The watchers open now: sys::fs's changing calls reach each through
+    // handle's `watch_note`, set while one is. The tier runs one program,
+    // and its changes are the only ones there are to see; another image, a
+    // driver or a swapped medium changes the volume unseen.
+    priv static sw_open: [unsafe *Watcher]
+
+    prot class Engine {
+        pub var src:    poll::Source
+        pub var rop:    poll::Op
+        pub var rd:     isize = 0     // the stand-in pipe's read end; `rd | 2` writes it
+        pub var one:    [u8; 1]
+        pub var flight: bool  = false // the 1-byte read is in flight
+        pub var j:      Batch         // the journal: events sys::fs's calls made, for the next take
+        pub var lost:   bool  = false // the journal was full: every watch gets Rescan("")
+
+        pub fn Engine(self) {}
+
+        @copy fn Engine(self, const other: Self) = delete
+        @move fn Engine(self, other: Self) = delete
+    }
+
+    priv fn os_open(@inout w: Watcher, @inout p: Poller) unsafe panic(SpawnError!) {
+        const rd = standin_pipe::pipe_new()
+        if rd == 0 {
+            panic OutOfMemory { code: 0 }
+        }
+
+        w.e.rd   = rd
+        w.e.lost = false
+        w.e.j.clear()
+        try {
+            p.attach(&w.e.src, RawHandle { value: rd }, w.key)
+        } catch e {
+            sw_close_pipe(&w)
+            panic e
+        }
+
+        if !sw_read(&w, &p) {
+            try {
+                p.detach(&w.e.src)
+            } catch e {
+            }
+
+            sw_close_pipe(&w)
+            panic OutOfMemory { code: 0 }
+        }
+
+        const unsafe *me = unsafe &w
+        sw_open.push(me)
+        handle::watch_note = sw_note
+    }
+
+    priv fn sw_close_pipe(@inout w: Watcher) {
+        standin_pipe::pipe_close(w.e.rd)
+        standin_pipe::pipe_close(w.e.rd | 2)
+        w.e.rd = 0
+    }
+
+    // Starts the 1-byte read the first event into an empty journal completes.
+    priv fn sw_read(@inout w: Watcher, @inout p: Poller) unsafe -> bool {
+        var view: [u8;] = w.e.one[0..1]
+        try {
+            p.submit_read(&w.e.src, &w.e.rop, &view, null)
+        } catch e {
+            return false
+        }
+
+        w.e.flight = true
+        w.flight += 1
+        return true
+    }
+
+    priv fn os_add(@inout w: Watcher, @inout p: Poller, wi: usize, path: OsStr) unsafe panic(FsError!) {
+        var anchor = OsString()
+        if w.ws[wi].scope == Scope::Entry {
+            anchor = entry_anchor(&w, wi, path)
+        } else {
+            anchor = fs::canonicalize(path)
+            if fs::metadata(anchor.as_os_str(), true).file_type != FileType::Dir {
+                panic IoError { kind: ErrorKind::NotADirectory, code: 0 }
+            }
+        }
+
+        const ab = anchor.bytes()
+        for var k: usize = 0; k < ab.size(); ++k {
+            w.ws[wi].path.push(ab[k])
+        }
+    }
+
+    // A watch that ends: what the journal holds for it goes too, as `late`'s does.
+    priv fn os_drop(@inout w: Watcher, wi: usize) {
+        w.e.j.purge(w.ws[wi].id)
+    }
+
+    priv fn os_remove(@inout w: Watcher, @inout p: Poller, wi: usize) unsafe {
+        w.ws[wi].live = false
+        os_drop(&w, wi)
+    }
+
+    priv fn os_released(const w: Watcher, wi: usize) -> bool {
+        return true
+    }
+
+    // flush_held's hooks: a rename here is one call, never two halves
+    priv fn os_half_owner(const w: Watcher, s: usize) -> u32 {
+        return NONE
+    }
+
+    priv fn os_flush_half(@inout w: Watcher, @inout out: Batch, s: usize) unsafe {
+        w.pairs.release(s)
+    }
+
+    priv fn os_close(@inout w: Watcher, @inout p: Poller) unsafe {
+        sw_forget(&w)
+        // the read gives the last take; started again if it is not in flight
+        if !w.e.flight && !sw_read(&w, &p) {
+            crash!("sys::watch: close could not start the read its last take needs")
+        }
+
+        p.cancel(&w.e.src, &w.e.rop)
+    }
+
+    // The watcher no longer hears sys::fs; with none left, fs's hook is clear.
+    priv fn sw_forget(@inout w: Watcher) {
+        const unsafe *me = unsafe &w
+        for var i: usize = 0; i < sw_open.size(); ++i {
+            if sw_open[i] == me {
+                sw_open[i] = sw_open[sw_open.size() - 1]
+                sw_open.pop()
+                break
+            }
+        }
+
+        if sw_open.size() == 0 {
+            handle::watch_note = null
+        }
+    }
+
+    priv fn os_take(@inout w: Watcher, @inout p: Poller, c: Completion, @inout out: Batch) unsafe -> bool {
+        const d = decode(c)
+        if d.key != w.key || d.token != (&w.e.rop as unsafe *poll::Op) as usize {
+            crash!("sys::watch: take of a completion that is not the watcher's")
+        }
+
+        w.e.flight = false
+        w.flight -= 1
+        if w.state == CLOSING {
+            try {
+                p.detach(&w.e.src)
+            } catch e {
+            }
+
+            sw_close_pipe(&w)
+            w.e.j.clear()
+            w.pairs.clear()
+            w.ws.clear()
+            w.state = CLOSED
+            return false
+        }
+
+        out.take_from(&w.e.j)
+        w.e.j.clear()
+        if w.e.lost {
+            w.e.lost = false
+            for var wi: usize = 0; wi < w.ws.size(); ++wi {
+                if w.ws[wi].live {
+                    const a = out.mark()
+                    out.push(K_RESCAN, w.ws[wi].id, null, a, a)
+                }
+            }
+        }
+
+        if !sw_read(&w, &p) {
+            for var wi: usize = 0; wi < w.ws.size(); ++wi {
+                stop_watch(&w, &out, wi, IoError { kind: ErrorKind::Other, code: 0 })
+            }
+        }
+
+        return true
+    }
+
+    eval if defined!(KAIRO_SYS_TEST) {
+        /// Test builds only: whether sys::fs tells a watcher of its changes.
+        pub fn test_noting() -> bool {
+            return handle::watching()
+        }
+    }
+
+    // handle's `watch_note`: a change sys::fs made, `a` (renamed to `b`),
+    // into the journal of every open watcher whose scope it is in.
+    priv fn sw_note(kind: u8, a: [const u8;], b: [const u8;], dir: bool) {
+        for var i: usize = 0; i < sw_open.size(); ++i {
+            unsafe {
+                const unsafe *w = sw_open[i]
+                const was = w->e.j.count() == 0 && !w->e.lost
+                for var wi: usize = 0; wi < w->ws.size(); ++wi {
+                    if w->ws[wi].live {
+                        sw_match(&*w, wi, kind, a, b, dir)
+                    }
+                }
+
+                // the first event into an empty journal wakes the poller
+                if was && (w->e.j.count() != 0 || w->e.lost) {
+                    standin_pipe::pipe_write(w->e.rd | 2, b"!")
+                }
+            }
+        }
+    }
+
+    // Where in `p` the path below watch `wi`'s anchor starts, `p.size()` for
+    // an `Entry` watch's entry; null when `p` is not in the watch's scope.
+    priv fn sw_rel(const w: Watcher, wi: usize, p: [const u8;]) -> usize? {
+        const at? = handle::under(w.ws[wi].path, p)
+        if at == null {
+            return null
+        }
+
+        const k = at ?? 0
+        if k >= p.size() {
+            return null
+        }
+
+        const rest = p[k..p.size()]
+        if w.ws[wi].scope == Scope::Entry {
+            return if handle::under(w.ws[wi].name, rest) == rest.size() => p.size() else => null
+        }
+
+        if w.ws[wi].scope == Scope::Children {
+            for c in rest {
+                if c == 0x2F {
+                    return null
+                }
+            }
+        }
+
+        return k
+    }
+
+    // One change for watch `wi`: its event, or its end when the anchor or a
+    // directory above it was removed or renamed away.
+    priv fn sw_match(@inout w: Watcher, wi: usize, kind: u8, a: [const u8;], b: [const u8;], dir: bool) {
+        if (kind == K_REMOVED || kind == K_RENAMED) && handle::under(a, w.ws[wi].path) != null {
+            stop_watch(&w, &w.e.j, wi, IoError { kind: ErrorKind::NotFound, code: 0 })
+            return
+        }
+
+        const ty: FileType = if dir => FileType::Dir else => FileType::File
+        const ra? = sw_rel(w, wi, a)
+        if kind == K_RENAMED {
+            const rb? = sw_rel(w, wi, b)
+            if ra != null && rb != null {
+                sw_push(&w, wi, K_RENAMED, ty, a[(ra ?? 0)..a.size()], b[(rb ?? 0)..b.size()])
+            } else if ra != null {
+                sw_push(&w, wi, K_REMOVED, ty, a[(ra ?? 0)..a.size()], b"")
+            } else if rb != null {
+                sw_push(&w, wi, K_CREATED, ty, b[(rb ?? 0)..b.size()], b"")
+            }
+
+            return
+        }
+
+        if ra == null || (kind == K_MODIFIED && !w.ws[wi].what.content) || (kind == K_METADATA && !w.ws[wi].what.metadata) {
+            return
+        }
+
+        var named: FileType? = null
+        if kind == K_CREATED || kind == K_REMOVED {
+            named = ty
+        }
+
+        const at = ra ?? 0
+        sw_push(&w, wi, kind, named, a[at..a.size()], b"")
+    }
+
+    // One event into the journal, which holds `buffer_bytes` at most: past
+    // that, events are lost and the next take gives Rescan("") instead.
+    priv fn sw_push(@inout w: Watcher, wi: usize, kind: u8, ty: FileType?, a: [const u8;], b: [const u8;]) {
+        if w.e.lost || w.e.j.count() * 16 + w.e.j.text_size() + a.size() + b.size() > w.limits.buffer_bytes {
+            w.e.lost = true
+            return
+        }
+
+        const x = w.e.j.mark()
+        w.e.j.put(a)
+        const y = w.e.j.mark()
+        if kind == K_RENAMED {
+            w.e.j.put(b)
+        }
+
+        w.e.j.push(kind, w.ws[wi].id, ty, x, y)
     }
 }

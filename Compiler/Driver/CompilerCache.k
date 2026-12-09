@@ -478,7 +478,8 @@ extend CompilerInstance {
             key += f"\nhandlers-set={self.invocation()->pp.handlers_set as u32}"
         }
 
-        // System is StaticHeap where the os layer's runtime is linked.
+        // The os layer's runtime is linked: its own heap set-up (System over
+        // StaticHeap's pages).
         if self._os_runtime() {
             key += "\nos-runtime"
         }

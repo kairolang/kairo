@@ -22,6 +22,8 @@ void *calloc(size_t count, size_t size);
 void *realloc(void *ptr, size_t size);
 void  free(void *ptr);
 int   atexit(void (*fn)(void));
+char *getenv(const char *name);
+long  strtol(const char *s, char **end, int base);
 #ifdef __cplusplus
 [[noreturn]] void abort(void) noexcept;
 #else

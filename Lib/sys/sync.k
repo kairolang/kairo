@@ -4,9 +4,12 @@
 ///   lock, condition and event above it needs from the OS. Each target
 ///   uses its own address wait (futex, __ulock, _umtx_op, WaitOnAddress,
 ///   memory.atomic.wait32); none keeps a table of waiters in the process.
-///   A target with no OS, or WASI without threads, spins on the word with
-///   a pause hint: with one thread nothing else can change it, so only an
-///   interrupt handler or the deadline ends the wait.
+///   A target whose os layer supplies the runtime (UEFI, x86 with no OS)
+///   keeps the table of waiters in its scheduler (os::arch::thread) once a
+///   thread exists. Before that, and on WASI without threads or a bare
+///   machine, the wait spins on the word with a pause hint: with one thread
+///   nothing else can change it, so only an interrupt handler or the
+///   deadline ends the wait.
 ///
 ///   Written by hand: the generator's directives describe a call that
 ///   fails, and nothing here fails. A wait returns early on a signal and
@@ -26,6 +29,7 @@
 /// ------------------------------------------------------------------------ ///
 
 import os::arch::cpu as arch_cpu
+import os::arch::thread as arch_thread
 import module::time
 
 eval if defined!(__linux__) {
@@ -210,7 +214,7 @@ pub inline fn wait(addr: *const u32, expected: u32, timeout_ns: u64?) -> bool {
 
         return true
     } else if defined!(__UEFI__) {
-        return spin_wait(addr, expected, timeout_ns)
+        return standin_wait(addr, expected, timeout_ns)
     } else if defined!(_WIN32) {
         // whole milliseconds, rounded up; past INFINITE - 1 there is no limit
         var ms = win_base::INFINITE
@@ -240,7 +244,7 @@ pub inline fn wait(addr: *const u32, expected: u32, timeout_ns: u64?) -> bool {
 
         return unsafe arch_cpu::wait32(raw(addr), expected, ns) != 2
     } else {
-        return spin_wait(addr, expected, timeout_ns)
+        return standin_wait(addr, expected, timeout_ns)
     }
 }
 
@@ -307,6 +311,35 @@ priv fn spin_wait(addr: *const u32, expected: u32, timeout_ns: u64?) -> bool {
     }
 }
 
+// The wait of a target with no OS: the scheduler's table of waiters once a
+// thread exists (os::arch::thread), else the spin.
+priv fn standin_wait(addr: *const u32, expected: u32, timeout_ns: u64?) -> bool {
+    eval if arch_thread::PRESENT {
+        if arch_thread::started() {
+            var t: u64 = 0
+            if timeout_ns != null {
+                t = timeout_ns
+            }
+
+            return unsafe arch_thread::wait(
+                raw(addr),
+                expected,
+                t,
+                timeout_ns != null,
+            )
+        }
+    }
+
+    return spin_wait(addr, expected, timeout_ns)
+}
+
+// Its wake: a spinning waiter sees the word change by itself.
+priv fn standin_wake(addr: *const u32, all: bool) {
+    eval if arch_thread::PRESENT {
+        unsafe arch_thread::wake(raw(addr), all)
+    }
+}
+
 priv inline fn wake(addr: *const u32, all: bool) {
     eval if defined!(__linux__) {
         var count: i32 = 1
@@ -356,7 +389,7 @@ priv inline fn wake(addr: *const u32, all: bool) {
             0,
         )
     } else if defined!(__UEFI__) {
-        // a spinning waiter sees the word change by itself
+        standin_wake(addr, all)
     } else if defined!(_WIN32) {
         if all {
             unsafe win::WakeByAddressAll(unsafe (raw(addr) as unsafe *void))
@@ -371,6 +404,6 @@ priv inline fn wake(addr: *const u32, all: bool) {
 
         unsafe arch_cpu::notify(raw(addr), count)
     } else {
-        // a spinning waiter sees the word change by itself
+        standin_wake(addr, all)
     }
 }

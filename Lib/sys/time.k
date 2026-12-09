@@ -74,9 +74,10 @@ pub inline fn monotonic_ns() -> u64
 pub inline fn wall_ns() -> i64
 
 /// Returns once `monotonic_ns()` has reached `deadline`. An interrupted
-/// sleep goes back to sleep. With no OS the call spins.
+/// sleep goes back to sleep. With no OS the thread sleeps in the os layer's
+/// scheduler once threads exist, and spins before that.
 //@ posix, windows, wasi: hand
-//@ else:    spin_until(deadline)
+//@ else:    wait_until(deadline)
 pub fn sleep_until(deadline: u64)
 
 /// Sleeps for at least `ns` nanoseconds.

@@ -17,7 +17,11 @@
  *
  *   The IDT is the one in use when the program has one with room for
  *   vector 14 (UEFI's, whose other vectors firmware still needs), else a
- *   table of 32 gates of this file's. On x86_64 IST 1 needs a TSS: the one
+ *   table of 256 gates of this file's, every vector the #GP stub until
+ *   os_x86_irq_gate gives it a handler (the scheduler's timer and wake-up
+ *   interrupts, thread_rt.c). An interrupt gate gets a stack of its own
+ *   through IST 2 on x86_64, so the red zone under the interrupted code's
+ *   stack pointer is never written. On x86_64 IST 1 needs a TSS: the one
  *   the task register names, or, with none loaded, a TSS of this file's in
  *   a copy of the GDT with a descriptor for it appended. The copy keeps every
  *   selector the program uses.
@@ -110,6 +114,8 @@ __attribute__((noreturn, used)) void os_x86_fault(size_t row) {
 
 /* the stack every stub runs on; the faulting one may be what broke */
 static unsigned char os_fault_stack[16384] __attribute__((aligned(16), used));
+/* the stack os_x86_irq_gate's gates enter on (x86_64, through IST) */
+static unsigned char os_irq_stack[8192] __attribute__((aligned(16)));
 
 #define OS_STR2(x) #x
 #define OS_STR(x)  OS_STR2(x)
@@ -179,11 +185,10 @@ static struct os_tss os_tss;
 /* the copied GDT and the TSS descriptor after it */
 static uint64_t os_gdt[64] __attribute__((aligned(16)));
 
-/* The IST slot that holds the fault stack: one of the TSS the task
- * register names, or 1 of this file's TSS; 0 (the faulting stack) when
- * neither has room. */
-static uint8_t os_x86_ist(void) {
-    uint64_t top = (uint64_t)(uintptr_t)(os_fault_stack + sizeof os_fault_stack);
+/* The IST slot that holds the stack whose top is `top`: one of the TSS the
+ * task register names, or the next of this file's TSS; 0 (the interrupted
+ * stack) when neither has room. */
+static uint8_t os_x86_ist_for(uint64_t top) {
     struct os_dtr gdtr;
     uint16_t      tr;
     __asm__ volatile("sgdt %0" : "=m"(gdtr));
@@ -207,6 +212,7 @@ static uint8_t os_x86_ist(void) {
     }
     memcpy(os_gdt, (const void *)gdtr.base, old);
     os_tss.ist[0] = top;
+    os_tss.ist[1] = (uint64_t)(uintptr_t)(os_irq_stack + sizeof os_irq_stack);
     os_tss.iomap  = sizeof os_tss;
     uint64_t b    = (uint64_t)(uintptr_t)&os_tss;
     uint64_t lim  = sizeof os_tss - 1;
@@ -242,7 +248,10 @@ struct os_gate {
     uint16_t off1;
 };
 
-static uint8_t os_x86_ist(void) { return 0; }
+static uint8_t os_x86_ist_for(uint64_t top) {
+    (void)top;
+    return 0;
+}
 
 static void os_x86_gate(struct os_gate *g, void (*fn)(void), uint8_t ist) {
     (void)ist;
@@ -256,7 +265,7 @@ static void os_x86_gate(struct os_gate *g, void (*fn)(void), uint8_t ist) {
 
 #endif
 
-static struct os_gate os_idt[32] __attribute__((aligned(16)));
+static struct os_gate os_idt[256] __attribute__((aligned(16)));
 
 void os_x86_faults_install(void) {
     struct os_dtr idtr;
@@ -267,16 +276,29 @@ void os_x86_faults_install(void) {
         idt          = os_idt;
         idtr.base    = (uintptr_t)os_idt;
         idtr.limit   = sizeof os_idt - 1;
-        for (size_t i = 0; i < 32; ++i) {
+        for (size_t i = 0; i < 256; ++i) {
             /* a vector with no stub of its own is a general protection fault */
             os_x86_gate(&os_idt[i], os_x86_stubs[2], 0);
         }
     }
-    uint8_t ist = os_x86_ist();
+    uint8_t ist = os_x86_ist_for((uint64_t)(uintptr_t)(os_fault_stack + sizeof os_fault_stack));
     for (size_t r = 0; r < OS_FAULTS; ++r) {
         os_x86_gate(&idt[os_x86_faults[r].vec], os_x86_stubs[r], ist);
     }
     __asm__ volatile("lidt %0" ::"m"(idtr));
+}
+
+/* Points vector `vec` of the IDT in use at `fn`, an interrupt gate on the
+ * interrupt stack (x86_64). 0 when the table has no such vector. */
+int os_x86_irq_gate(unsigned int vec, void (*fn)(void)) {
+    struct os_dtr idtr;
+    __asm__ volatile("sidt %0" : "=m"(idtr));
+    if (vec >= 256 || ((size_t)idtr.limit + 1) / sizeof(struct os_gate) <= vec) {
+        return 0;
+    }
+    os_x86_gate((struct os_gate *)idtr.base + vec, fn,
+                os_x86_ist_for((uint64_t)(uintptr_t)(os_irq_stack + sizeof os_irq_stack)));
+    return 1;
 }
 
 #else

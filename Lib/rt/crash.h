@@ -99,6 +99,12 @@ __attribute__((noreturn)) void kairo_rt_crash(const unsigned char *msg, size_t l
 __attribute__((noreturn)) void kairo_rt_crash_exit(const unsigned char *msg, size_t len, int code) KAIRO_RT_NOEXCEPT;
 /* `__builtin_signal`: the same message, then raise(sig) at its default action. */
 __attribute__((noreturn)) void kairo_rt_signal(const unsigned char *msg, size_t len, int sig) KAIRO_RT_NOEXCEPT;
+#if defined(__KAIRO_SYSTEM_STATIC_HEAP__)
+/* Where the os layer supplies the runtime: masks interrupts and takes the
+ * crash for the calling thread, or halts it when another thread has it.
+ * The builtin's crash intrinsics call it before the program's handlers. */
+void kairo_rt_crash_enter(void) KAIRO_RT_NOEXCEPT;
+#endif
 
 #ifdef __cplusplus
 }

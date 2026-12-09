@@ -1749,6 +1749,35 @@ if out.size() == 0 {
 return OsString::from_bytes(out)
 }
 
+eval if backend!(uefi, legacy16, legacy) {
+    // `path` under the directory handle `dir` as an absolute path
+    priv fn noos_full(dir: RawHandle, path: OsStr) -> OsString {
+        const b = path.bytes()
+        if dir.value == -100 || (b.size() > 0 && (b[0] == 0x2F || b[0] == 0x5C)) {
+            return absolute(path)
+        }
+
+        return absolute_in(handle::path_of(dir.value), path)
+    }
+
+    // A file or directory opened at `full`: its handle is tracked, and a
+    // watcher hears of a file the open made (`fresh`) or emptied.
+    priv fn opened(h: RawHandle, full: [const u8;], fresh: bool, truncate: bool) {
+        handle::track(h.value, full)
+        if
+fresh {
+    handle::note(handle::N_CREATED, full, b"", false)
+    return
+}
+
+if truncate {
+    handle::note(handle::N_MODIFIED, full, b"", false)
+}
+
+}
+
+}
+
 // Days from 1970-01-01 to the civil date y-m-d, and back: Howard
 // Hinnant's days_from_civil and civil_from_days
 // (howardhinnant.github.io/date_algorithms.html).
@@ -1852,29 +1881,39 @@ eval if defined!(__UEFI__) {
 
         var li_guid = efi_misc::EFI_LOADED_IMAGE_PROTOCOL_GUID
         var sfs_guid = efi_misc::EFI_SIMPLE_FILE_SYSTEM_PROTOCOL_GUID
-        var li:   unsafe *efi_misc::EFI_LOADED_IMAGE_PROTOCOL       = &null
-        var sfs:  unsafe *efi_misc::EFI_SIMPLE_FILE_SYSTEM_PROTOCOL = &null
-        var root: unsafe *efi_misc::EFI_FILE_PROTOCOL               = &null
-        unsafe {
-            handle::efi_check(
-                bs->HandleProtocol(
-                    image,
-                    unsafe &li_guid,
-                    (unsafe &li) as unsafe *unsafe *void,
-                ),
-            )
+        var          li:   unsafe *efi_misc::EFI_LOADED_IMAGE_PROTOCOL       = &null
+        var          sfs:  unsafe *efi_misc::EFI_SIMPLE_FILE_SYSTEM_PROTOCOL = &null
+        var          root: unsafe *efi_misc::EFI_FILE_PROTOCOL               = &null
+        const unsafe *lig                                                    = unsafe &li_guid
+        const unsafe *sg                                                     = unsafe &sfs_guid
+        const unsafe **lip                      = unsafe ((unsafe &li) as unsafe *unsafe *void)
+        const unsafe **sp                       = unsafe ((unsafe &sfs) as unsafe *unsafe *void)
+        const unsafe **rp                       = unsafe &root
+        var          r:    efi_base::EFI_STATUS = 0
+        cold::firmware(
+            fn ()|bs, image, lig, lip, *r| {
+                *r = unsafe bs->HandleProtocol(image, lig, lip)
+            },
+        )
 
-            handle::efi_check(
-                bs->HandleProtocol(
-                    li->DeviceHandle,
-                    unsafe &sfs_guid,
-                    (unsafe &sfs) as unsafe *unsafe *void,
-                ),
-            )
+        handle::efi_check(r)
+        const unsafe *dev = unsafe li->DeviceHandle
+        cold::firmware(
+            fn ()|bs, dev, sg, sp, *r| {
+                *r = unsafe bs->HandleProtocol(dev, sg, sp)
+            },
+        )
 
-            handle::efi_check(sfs->OpenVolume(sfs, unsafe &root))
-            efi_root = (root as usize) as isize
-        }
+        handle::efi_check(r)
+        const unsafe *vol = sfs
+        cold::firmware(
+            fn ()|vol, rp, *r| {
+                *r = unsafe vol->OpenVolume(vol, rp)
+            },
+        )
+
+        handle::efi_check(r)
+        efi_root = unsafe ((root as usize) as isize)
 
         return RawHandle { value: efi_root }
     }
@@ -1902,20 +1941,18 @@ eval if defined!(__UEFI__) {
         }
 
         const unsafe *at = handle::efi_file(base)
-        var f: unsafe *efi_misc::EFI_FILE_PROTOCOL = &null
-        unsafe {
-            handle::efi_check(
-                at->Open(
-                    at,
-                    unsafe &f,
-                    unsafe (wide.c_ptr() as unsafe *const u16 as unsafe *u16),
-                    mode,
-                    attrs,
-                ),
-            )
+        var          f:   unsafe *efi_misc::EFI_FILE_PROTOCOL = &null
+        const unsafe **fp                                     = unsafe &f
+        const unsafe *np = unsafe (wide.c_ptr() as unsafe *const u16 as unsafe *u16)
+        var r: efi_base::EFI_STATUS = 0
+        cold::firmware(
+            fn ()|at, fp, np, mode, attrs, *r| {
+                *r = unsafe at->Open(at, fp, np, mode, attrs)
+            },
+        )
 
-            return RawHandle { value: (f as usize) as isize }
-        }
+        handle::efi_check(r)
+        return RawHandle { value: unsafe ((f as usize) as isize) }
     }
 
     // null when `path` cannot be opened for reading, for whatever reason
@@ -1933,13 +1970,16 @@ eval if defined!(__UEFI__) {
         const unsafe *f   = handle::efi_file(h)
         var          guid = efi_misc::EFI_FILE_INFO_ID
         var          buf  = [u64]::with_len(64)
+        const unsafe *gp  = unsafe &guid
         loop {
             var n = (buf.size() * 8) as cold::EfiUintn
-            const r = unsafe f->GetInfo(
-                f,
-                unsafe &guid,
-                unsafe &n,
-                unsafe (&buf[0] as unsafe *void),
+            const unsafe *np                      = unsafe &n
+            const unsafe *bp                      = unsafe (&buf[0] as unsafe *void)
+            var          r:  efi_base::EFI_STATUS = 0
+            cold::firmware(
+                fn ()|f, gp, np, bp, *r| {
+                    *r = unsafe f->GetInfo(f, gp, np, bp)
+                },
             )
 
             if r == efi_base::EFI_BUFFER_TOO_SMALL {
@@ -1953,19 +1993,20 @@ eval if defined!(__UEFI__) {
     }
 
     priv fn set_info(h: RawHandle, @inout buf: [u64]) panic(FsError!) {
-        const unsafe *f    = handle::efi_file(h)
-        const unsafe *info = info_of(&buf)
-        var          guid  = efi_misc::EFI_FILE_INFO_ID
-        unsafe {
-            handle::efi_check(
-                f->SetInfo(
-                    f,
-                    unsafe &guid,
-                    info->Size as cold::EfiUintn,
-                    info as unsafe *void,
-                ),
-            )
-        }
+        const unsafe *f                         = handle::efi_file(h)
+        const unsafe *info                      = info_of(&buf)
+        var          guid                       = efi_misc::EFI_FILE_INFO_ID
+        const unsafe *gp                        = unsafe &guid
+        const        size                       = unsafe info->Size as cold::EfiUintn
+        const unsafe *ip                        = unsafe (info as unsafe *void)
+        var          r:    efi_base::EFI_STATUS = 0
+        cold::firmware(
+            fn ()|f, gp, size, ip, *r| {
+                *r = unsafe f->SetInfo(f, gp, size, ip)
+            },
+        )
+
+        handle::efi_check(r)
     }
 
     priv inline fn info_of(@inout buf: [u64]) -> unsafe *efi_misc::EFI_FILE_INFO {
@@ -2042,6 +2083,11 @@ eval if defined!(__UEFI__) {
             mode = mode | EFI_CREATE
         }
 
+        var full = noos_full(dir, path)
+        // a watcher hears of the file only when this open makes it
+        const fresh = handle::watching()
+            && (opts.create || opts.create_new)
+            && efi_probe(dir, path) == null
         var h = unsafe Handle::adopt(efi_open(dir, path, mode, 0))
         if opts.truncate {
             set_len_uefi(h.raw(), 0)
@@ -2050,11 +2096,12 @@ eval if defined!(__UEFI__) {
         // the firmware has no append mode: the handle carries the mark, and
         // handle's write moves to the end of file before each write
         if opts.append {
-            return unsafe Handle::adopt(
+            h = unsafe Handle::adopt(
                 RawHandle { value: Handle::release(h).value | handle::EFI_APPEND },
             )
         }
 
+        opened(h.raw(), full.bytes(), fresh, false)
         return h
     }
 
@@ -2105,12 +2152,20 @@ eval if defined!(__UEFI__) {
         }
 
         set_info(h, &buf)
+        handle::note_handle(h, handle::N_MODIFIED)
     }
 
     priv fn sync_all_uefi(h: RawHandle) panic(FsError!) {
         handle::efi_live()
-        const unsafe *f = handle::efi_file(h)
-        handle::efi_check(unsafe f->Flush(f))
+        const unsafe *f                      = handle::efi_file(h)
+        var          r: efi_base::EFI_STATUS = 0
+        cold::firmware(
+            fn ()|f, *r| {
+                *r = unsafe f->Flush(f)
+            },
+        )
+
+        handle::efi_check(r)
     }
 
     priv fn create_dir_uefi(path: OsStr, mode: u16) panic(FsError!) {
@@ -2122,6 +2177,11 @@ eval if defined!(__UEFI__) {
         var h = unsafe Handle::adopt(
             efi_open(cwd(), path, EFI_READ | EFI_WRITE | EFI_CREATE, EFI_DIR),
         )
+
+        if handle::watching() {
+            var full = absolute(path)
+            handle::note(handle::N_CREATED, full.bytes(), b"", true)
+        }
     }
 
     // whether directory `h` holds anything besides "." and ".."
@@ -2154,12 +2214,23 @@ eval if defined!(__UEFI__) {
         }
 
         // Delete closes the file whatever it answers
-        const unsafe *f = handle::efi_file(h)
-        const        r  = unsafe f->Delete(f)
+        const unsafe *f                      = handle::efi_file(h)
+        var          r: efi_base::EFI_STATUS = 0
+        cold::firmware(
+            fn ()|f, *r| {
+                *r = unsafe f->Delete(f)
+            },
+        )
+
         if r != 0 {
             efi_fail(
                 if r == efi_base::EFI_WARN_DELETE_FAILURE => efi_base::EFI_ACCESS_DENIED else => r,
             )
+        }
+
+        if handle::watching() {
+            var full = noos_full(dir, path)
+            handle::note(handle::N_REMOVED, full.bytes(), b"", is_dir)
         }
     }
 
@@ -2215,7 +2286,15 @@ eval if defined!(__UEFI__) {
             info_of(&next)->Size = (fixed + wide.size() * 2) as u64
         }
 
+        var from_full = noos_full(from_dir, from)
         set_info(h.raw(), &next)
+        handle::retrack(from_full.bytes(), target.bytes())
+        handle::note(
+            handle::N_RENAMED,
+            from_full.bytes(),
+            target.bytes(),
+            is_dir_info(&buf),
+        )
     }
 
     priv fn canonicalize_uefi(path: OsStr) panic(FsError!) -> OsString {
@@ -2251,6 +2330,7 @@ eval if defined!(__UEFI__) {
         }
 
         set_info(h, &buf)
+        handle::note_handle(h, handle::N_METADATA)
     }
 
 
@@ -2279,10 +2359,13 @@ eval if defined!(__UEFI__) {
             }
 
             var n = r._buf.size() as cold::EfiUintn
-            const st = unsafe f->Read(
-                f,
-                unsafe &n,
-                unsafe (&r._buf[0] as unsafe *void),
+            const unsafe *np                      = unsafe &n
+            const unsafe *bp                      = unsafe (&r._buf[0] as unsafe *void)
+            var          st: efi_base::EFI_STATUS = 0
+            cold::firmware(
+                fn ()|f, np, bp, *st| {
+                    *st = unsafe f->Read(f, np, bp)
+                },
             )
 
             if st == efi_base::EFI_BUFFER_TOO_SMALL {
@@ -2415,9 +2498,22 @@ priv fn open_at_legacy(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsE
     }
 
     var full = fat_path(dir, path)
-    return unsafe Handle::adopt(
+    // a watcher hears of the file only when this open makes it
+    var fresh = false
+    if handle::watching() && (opts.create || opts.create_new) {
+        try {
+            standin_fat::stat(full.bytes())
+        } catch {
+            fresh = true
+        }
+    }
+
+    var h = unsafe Handle::adopt(
         RawHandle { value: standin_fat::open(full.bytes(), flags) },
     )
+
+    opened(h.raw(), full.bytes(), fresh, opts.truncate)
+    return h
 }
 
 priv fn metadata_at_legacy(dir: RawHandle, path: OsStr, follow: bool) panic(FsError!) -> Metadata {
@@ -2464,6 +2560,7 @@ priv fn seek_legacy(h: RawHandle, offset: i64, whence: Whence) panic(FsError!) -
 
 priv fn set_len_legacy(h: RawHandle, size: u64) panic(FsError!) {
     standin_fat::set_len(h.value, size)
+    handle::note_handle(h, handle::N_MODIFIED)
 }
 
 priv fn sync_all_legacy(h: RawHandle) panic(FsError!) {
@@ -2473,17 +2570,26 @@ priv fn sync_all_legacy(h: RawHandle) panic(FsError!) {
 priv fn create_dir_legacy(path: OsStr, mode: u16) panic(FsError!) {
     var full = fat_path(cwd(), path)
     standin_fat::mkdir(full.bytes())
+    handle::note(handle::N_CREATED, full.bytes(), b"", true)
 }
 
 priv fn remove_at_legacy(dir: RawHandle, path: OsStr, is_dir: bool) panic(FsError!) {
     var full = fat_path(dir, path)
     standin_fat::remove(full.bytes(), is_dir)
+    handle::note(handle::N_REMOVED, full.bytes(), b"", is_dir)
 }
 
 priv fn rename_at_legacy(from_dir: RawHandle, from: OsStr, to_dir: RawHandle, to: OsStr, no_replace: bool) panic(FsError!) {
-    var a = fat_path(from_dir, from)
-    var b = fat_path(to_dir, to)
+    var a   = fat_path(from_dir, from)
+    var b   = fat_path(to_dir, to)
+    var dir = false
+    if handle::watching() {
+        dir = fat_metadata(standin_fat::stat(a.bytes())).file_type == FileType::Dir
+    }
+
     standin_fat::rename(a.bytes(), b.bytes(), no_replace)
+    handle::retrack(a.bytes(), b.bytes())
+    handle::note(handle::N_RENAMED, a.bytes(), b.bytes(), dir)
 }
 
 priv fn canonicalize_legacy(path: OsStr) panic(FsError!) -> OsString {
@@ -2519,6 +2625,7 @@ priv fn set_times_legacy(h: RawHandle, accessed: i64?, modified: i64?) panic(FsE
     }
 
     standin_fat::set_times(h.value, adate, wdate, wtime)
+    handle::note_handle(h, handle::N_METADATA)
 }
 
 priv fn dir_open(@inout r: DirReader, path: OsStr) panic(FsError!) {

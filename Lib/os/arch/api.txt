@@ -2,10 +2,16 @@
 fn counter() -> u64
 fn counter_hz() -> u64
 fn cpuid(u32, u32, unsafe *u32) -> void
+fn create(unsafe fn(unsafe *void), unsafe *void, usize) -> unsafe *void
+fn detach(unsafe *void) -> void
+fn id() -> u64
 fn id_aa64isar0() -> u64
 fn id_aa64pfr0() -> u64
 fn id_aa64zfr0() -> u64
+fn join(unsafe *void) -> void
+fn measure_hz() -> u64
 fn memory_grow(usize) -> usize
+fn min_stack() -> usize
 fn mmio_read16(u64) -> u16
 fn mmio_read32(u64) -> u32
 fn mmio_read8(u64) -> u8
@@ -24,8 +30,15 @@ fn rdrand(unsafe *u64) -> bool
 fn rdseed(unsafe *u64) -> bool
 fn rdtsc() -> u64
 fn rndr(unsafe *u64) -> bool
+fn set_counter_hz(u64) -> void
+fn set_name(unsafe *const u8, usize) -> void
+fn sleep_ns(u64) -> void
+fn started() -> bool
+fn wait(unsafe *const u32, u32, u64, bool) -> bool
 fn wait32(unsafe *u32, u32, i64) -> i32
+fn wake(unsafe *const u32, bool) -> void
 fn xgetbv(u32) -> u64
+fn yield_now() -> void
 
 [c]
  fn __arm_ld64b data512_t (const void *)

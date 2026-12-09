@@ -972,6 +972,9 @@ pub class FlagTranslator {
             // where the kernel cannot save FP state; elsewhere there is no
             // single feature name for it.
             var tri = llvm::Triple(llvm::Triple::normalize(kairo::sref(triple)))
+            // clang's driver takes the kernel code model on x86_64 only (a
+            // C input of --kernel-mode on i686 failed on it)
+            var kernel_model = tri.getArch() == llvm::Triple::x86_64
             if cc1 {
                 _fx_push(&o, "-mcmodel=kernel")
                 _fx_push2(&o, "-mrelocation-model", "static")
@@ -981,7 +984,10 @@ pub class FlagTranslator {
                     _fx_push2(&o, "-target-feature", "-sse")
                 }
             } else {
-                _fx_push(&o, "-mcmodel=kernel")
+                if kernel_model {
+                    _fx_push(&o, "-mcmodel=kernel")
+                }
+
                 _fx_push(&o, "-fno-pic")
                 _fx_push(&o, "-mno-red-zone")
                 _fx_push(&o, "-mno-implicit-float")

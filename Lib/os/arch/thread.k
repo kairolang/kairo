@@ -1,0 +1,108 @@
+/// --- The Kairo Project ----------------------- Lib/os/arch/thread.k --- ///
+///
+///   os::arch::thread: the scheduler of a target whose os layer supplies the
+///   runtime (UEFI, x86 with no OS; include/thread_rt.c), which sys::osthread,
+///   sys::sync and sys::time stand on there. Threads share the boot core:
+///   on x86 with no firmware a 1 kHz timer preempts them, under UEFI a thread
+///   runs until it waits, sleeps, yields or ends. `PRESENT` says whether the
+///   target has it: 16-bit code has no thread register, and an architecture
+///   with no switch routine yet (loongarch64) has none.
+///
+///   Part of the Kairo Project, under the Apache License v2.0 with the
+///   Kairo Runtime Library Exception.
+///
+///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+///   Copyright (c) 2026 Dhruvan Kartik
+///
+/// ------------------------------------------------------------------------ ///
+
+eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) && !defined!(__kairo_env_code16__)
+     && (defined!(__x86_64__) || defined!(__i386__) || defined!(__aarch64__) || defined!(__riscv)) {
+    ffi "c++" import "../include/thread.hh" as c
+
+    /// The scheduler is linked on this target.
+    pub eval PRESENT: bool = true
+
+    /// Starts `entry(arg)` on a new thread with a stack of at least `stack`
+    /// bytes (0: the default, 128 KiB; else at least `min_stack()`, rounded
+    /// to 4 KiB). Null when the thread's memory cannot be had. The first call
+    /// starts the scheduler.
+    pub inline fn create(entry: unsafe fn(unsafe *void),
+                         arg:   unsafe *void,
+                         stack: usize) unsafe -> unsafe *void {
+        return c::os_thread_create(entry, arg, stack)
+    }
+
+    /// Waits for the thread to end, then drops the handle. Joining the
+    /// calling thread stops the program.
+    pub inline fn join(t: unsafe *void) unsafe {
+        c::os_thread_join(t)
+    }
+
+    /// Drops the handle; the thread's memory is freed when it ends.
+    pub inline fn detach(t: unsafe *void) unsafe {
+        c::os_thread_detach(t)
+    }
+
+    /// The calling thread's id: 1 for the main thread, never reused.
+    pub inline fn id() -> u64 {
+        return c::os_thread_id()
+    }
+
+    /// Runs another ready thread, if there is one.
+    pub inline fn yield_now() {
+        c::os_thread_yield()
+    }
+
+    /// Keeps up to 31 bytes of `name` for the calling thread.
+    pub inline fn set_name(name: unsafe *const u8, len: usize) unsafe {
+        c::os_thread_set_name(name, len)
+    }
+
+    /// The smallest stack `create` gives: 64 KiB.
+    pub inline fn min_stack() -> usize {
+        return c::os_thread_min_stack()
+    }
+
+    /// Blocks the calling thread for at least `ns` nanoseconds.
+    pub inline fn sleep_ns(ns: u64) {
+        c::os_thread_sleep_ns(ns)
+    }
+
+    /// Blocks while `*addr == expected`, at most `timeout_ns` when
+    /// `has_timeout`. False when the timeout passed; it may also return for
+    /// no reason, and the caller reads the word again.
+    pub inline fn wait(addr:        unsafe *const u32,
+                       expected:    u32,
+                       timeout_ns:  u64,
+                       has_timeout: bool) unsafe -> bool {
+        return c::os_thread_wait(addr, expected, timeout_ns, has_timeout as i32) != 0
+    }
+
+    /// Wakes one thread waiting on `addr`, or all of them.
+    pub inline fn wake(addr: unsafe *const u32, all: bool) unsafe {
+        c::os_thread_wake(addr, all as i32)
+    }
+
+    /// Whether a thread was ever created: before that, nothing but an
+    /// interrupt handler can change a word a wait reads.
+    pub inline fn started() -> bool {
+        return c::os_thread_started() != 0
+    }
+
+    /// Measures the processor counter's rate in Hz over 10 ms, against PIT
+    /// channel 2 on x86 (after ExitBootServices too) or the firmware's Stall;
+    /// aarch64 reads CNTFRQ_EL0. 0 when nothing can time it.
+    pub inline fn measure_hz() -> u64 {
+        return c::os_thread_measure_hz()
+    }
+
+    /// Hands the scheduler the counter's rate; sys::standin::clock is the
+    /// one source of it, and the first create needs it.
+    pub inline fn set_counter_hz(hz: u64) {
+        c::os_thread_set_counter_hz(hz)
+    }
+} else {
+    /// The scheduler is not linked on this target.
+    pub eval PRESENT: bool = false
+}

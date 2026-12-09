@@ -27,6 +27,7 @@ extern "C" {
 extern void *os_uefi_image;
 extern void *os_uefi_system_table;
 UINTN        os_uefi_exit_boot_services(void) noexcept;
+void         os_uefi_gate(void (*fn)(void *), void *arg) noexcept;
 }
 
 namespace os {
@@ -38,6 +39,10 @@ inline EFI_SYSTEM_TABLE *system_table() noexcept { return static_cast<EFI_SYSTEM
 
 /* uefi_rt.c: ExitBootServices, then the heap takes the free memory. */
 inline EFI_STATUS exit_boot_services() noexcept { return static_cast<EFI_STATUS>(os_uefi_exit_boot_services()); }
+
+/* thread_rt.c: fn(arg) on the firmware gate's stack, one call at a time,
+ * from a thread other than main; directly from main. */
+inline void firmware_call(void (*fn)(void *), void *arg) noexcept { os_uefi_gate(fn, arg); }
 
 } // namespace os
 

@@ -25,6 +25,7 @@ ffi "c++" import "vector"
 
 import API::EfiImage::EfiImage
 import API::FS::LinkFS
+import API::FlatImage::FlatImage
 import API::Flavor::COFF::COFFArgs
 import API::Flavor::ELF::ELFArgs
 import API::Flavor::MachO::MachOArgs
@@ -182,6 +183,23 @@ pub class Link {
 
                 res.ok = false
             }
+        }
+
+        if res.ok && !job.flat_elf.is_empty() {
+            var why = FlatImage::convert(job.flat_elf, job.output)
+            LinkFS::remove(job.flat_elf)
+            if !why.is_empty() {
+                res.messages.push(
+                    LinkDiag::make(
+                        LinkSeverity::Error,
+                        f"{job.output}: cannot write the raw image: {why}",
+                    ),
+                )
+
+                res.ok = false
+            }
+        } else if !job.flat_elf.is_empty() {
+            LinkFS::remove(job.flat_elf)
         }
 
         if res.ok {

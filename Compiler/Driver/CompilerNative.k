@@ -306,6 +306,13 @@ extend CompilerInstance {
             extra.push("-D" + ResourceLayout::rt_libc_heap_macro())
         }
 
+        // The os layer supplies the runtime (UEFI, x86 with no OS): rt/alloc.h
+        // and rt/mimalloc.c read the same macro the Kairo code is compiled
+        // with (LowerTargets::system_static_heap_macro).
+        if self._os_runtime() {
+            extra.push("-D" + LowerTargets::system_static_heap_macro())
+        }
+
         // A bare x86 target's runtime is the whole C environment, compiler-rt's
         // helpers included: nothing in it may turn into a call of a C library
         // function it does not define, or of the helper it implements.
@@ -969,6 +976,16 @@ extend CompilerInstance {
                     )
                 }
 
+                // thread-local storage, the thread register and the
+                // scheduler; 16-bit code has none of them, and a
+                // --freestanding build runs one thread with no heap for them
+                // (its link would also take this object for _tls_used alone)
+                if !self._x86_code16() && !free {
+                    out.push(
+                        classify_input(Path::join_str(inc, "thread_rt.c"), ""),
+                    )
+                }
+
                 // compiler-rt's helpers, which a C library's toolchain
                 // brings and firmware's sysroot holds as an archive. Not
                 // under --freestanding: its 32-bit code has no SSE2, and
@@ -1033,10 +1050,15 @@ extend CompilerInstance {
             )
 
             // Of Lib/rt an os-layer target takes the formatter, which is plain
-            // C. The heap, the global allocator's default and the crash path
-            // are the os root's (nolibc_rt.c and the target's own file).
+            // C, and the heap: mimalloc over the os layer's pages, the large
+            // block helpers and the global allocator's default. The crash
+            // path is the os root's (the target's own file). 16-bit code keeps
+            // StaticHeap and nolibc_rt.c's defaults: what is left of 64 KiB
+            // holds no mimalloc arena.
             if !inc.is_empty() {
-                if !Path(k.path).stem().starts_with("fmt_") {
+                var stem = Path(k.path).stem()
+                var heap = stem == "mimalloc" || stem == "heap" || stem == "global_alloc"
+                if !stem.starts_with("fmt_") && (!heap || self._x86_code16()) {
                     continue
                 }
             }
@@ -1157,8 +1179,10 @@ extend CompilerInstance {
     /// The os layer's runtime is linked whole (_runtime_sources): an
     /// _os_include_dir target, not --freestanding, which takes no heap. Its
     /// Kairo code and the os layer's C are then compiled with
-    /// __KAIRO_SYSTEM_STATIC_HEAP__: System is StaticHeap, and the C heap
-    /// half (nolibc_rt.c, uefi_rt.c) calls it.
+    /// __KAIRO_SYSTEM_STATIC_HEAP__: System is mimalloc over StaticHeap's
+    /// pages, or StaticHeap itself in 16-bit code and on a machine too small
+    /// for a mimalloc arena, and the C heap half (nolibc_rt.c, uefi_rt.c)
+    /// calls it.
     prot fn _os_runtime(self) -> bool {
         return !self._freestanding() && !self._os_include_dir().is_empty()
     }

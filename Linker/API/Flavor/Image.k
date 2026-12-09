@@ -18,6 +18,9 @@
 ///   Every image keeps the static constructors (.init_array) between
 ///   __init_array_start and __init_array_end, and defines _end past its last
 ///   byte, for the os layer's start code (Lib/os/include/legacy_start.cc).
+///   The TLS template is .tdata and .tbss, output sections of their own so
+///   lld makes a PT_TLS of them and resolves TP-relative offsets; the driver
+///   names their bounds for the os layer's thread_rt.c.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -116,6 +119,12 @@ pub class ImageScript {
         msgs.push(LinkDiag::make(LinkSeverity::Error, text))
     }
 
+    // The TLS template: initialized part, then the zero-filled one, which
+    // takes no room in the image.
+    priv static fn _tls() -> string {
+        return "  .tdata : { *(.tdata .tdata.*) }\n  .tbss : { *(.tbss .tbss.*) }\n"
+    }
+
     // The constructors, highest priority first, bounded for the start code.
     priv static fn _init_array() -> string {
         return "    __init_array_start = .;\n    KEEP(*(SORT_BY_INIT_PRIORITY(.init_array.*))) KEEP(*(.init_array))\n    __init_array_end = .;\n"
@@ -143,6 +152,11 @@ pub class ImageScript {
         s += "    *(.text .text.*) *(.rodata .rodata.*) *(.data .data.*)\n"
         s += ImageScript::_init_array()
         s += "    *(.bss .bss.* COMMON)\n  }\n"
+        // The compiler's panic-site table, an output section of its own so
+        // lld still defines its __start_ and __stop_ bounds; left an orphan,
+        // lld places it ahead of .image, and byte 0 is no longer the jump.
+        s += "  __kairo_panic_sites : { KEEP(*(__kairo_panic_sites)) }\n"
+        s += ImageScript::_tls()
         return s + ImageScript::_discard()
     }
 
@@ -197,6 +211,7 @@ pub class ImageScript {
         s += "    *(.text .text.*)\n  }\n"
         s += "  .rodata : { *(.rodata .rodata.*) }\n"
         s += "  .data : {\n    *(.data .data.*)\n" + ImageScript::_init_array() + "  }\n"
+        s += ImageScript::_tls()
         s += "  .bss : { *(.bss .bss.* COMMON) . = ALIGN(16); . += 0x4000; __stack_top = .; }\n"
         return s + ImageScript::_discard()
     }

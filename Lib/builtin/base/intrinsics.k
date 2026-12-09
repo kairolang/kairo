@@ -602,6 +602,12 @@ eval if defined!(__KAIRO_SIGNAL_HANDLER_SET__) {
 /// - `exit_code`: The process exit status.
 ///   \safety `msg` must be valid for reads of `len` bytes.
 pub inline fn __builtin_crash(msg: *const u8, len: usize, exit_code: i32) -> ! {
+    // no OS: one thread takes the crash, with interrupts off, before any
+    // handler runs (rt/crash.h)
+    eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) {
+        kairo_rt_crash_enter()
+    }
+
     eval if defined!(__KAIRO_CRASH_HANDLER_SET__) {
         unsafe {
             kairo_crash_handler(msg as unsafe *const u8, len, exit_code)
@@ -622,6 +628,12 @@ pub inline fn __builtin_crash(msg: *const u8, len: usize, exit_code: i32) -> ! {
 ///
 /// \safety `msg` must be valid for reads of `len` bytes (a null `msg` is an empty message).
 pub inline fn __builtin_crash_abort(msg: *const u8, len: usize) -> ! {
+    // no OS: one thread takes the crash, with interrupts off, before any
+    // handler runs (rt/crash.h)
+    eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) {
+        kairo_rt_crash_enter()
+    }
+
     eval if defined!(__KAIRO_CRASH_HANDLER_SET__) {
         unsafe {
             kairo_crash_handler(msg as unsafe *const u8, len, 134)
@@ -641,6 +653,12 @@ pub inline fn __builtin_crash_abort(msg: *const u8, len: usize) -> ! {
 ///
 /// \safety `msg` must be valid for reads of `len` bytes.
 pub inline fn __builtin_signal(msg: *const u8, len: usize, signal: SIGNAL) -> ! {
+    // no OS: one thread takes the crash, with interrupts off, before any
+    // handler runs (rt/crash.h)
+    eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) {
+        kairo_rt_crash_enter()
+    }
+
     eval if defined!(__KAIRO_SIGNAL_HANDLER_SET__) {
         unsafe {
             kairo_signal_handler(msg as unsafe *const u8, len, signal as i32)

@@ -90,7 +90,7 @@ wasi = 307
 windows = 25021
 
 [outputs]
-"Lib/os/arch/api.txt" = "5b60df50cb6b26280c2f5fa37e6879d4ca235c2551c348e72042e6bbcfdeba67"
+"Lib/os/arch/api.txt" = "a80316c494e30deb800bb1fb0b0656c6162ae1b701ca132f8f13d24bcbf9de03"
 "Lib/os/arch/arm.k" = "ed842f5dfbb336ef53ed912fbca0a03627523adf6b3efa795bacdf7ed156f3b2"
 "Lib/os/arch/x86.k" = "47d924d7f099750b22dbd1b1ecca17e169d5987e33f8b37ed451b5e64410b1c3"
 "Lib/os/darwin/api.txt" = "7aa9000c346d86806d119bc1e8d407a2d163c4c444fc06c39fda65a33a0b37a8"
@@ -213,7 +213,7 @@ windows = 25021
 "Lib/os/uefi/acpi66.k" = "133a9b5973e291abfa9f445bd6f84ba5de4f3b1ca9e4ee2a83d9366ac761b1e8"
 "Lib/os/uefi/acpi67.k" = "828f8a92d98280b6ce77dc2eabed3c38a046018211ca358e53a6f06992545977"
 "Lib/os/uefi/acpiaml.k" = "fbe0895711f575f609382344be4b56e603669f5939c5840da87b6141b8754ff4"
-"Lib/os/uefi/api.txt" = "210a3426a77703e9ed4c8964275774fdd15baf5d4d61fc37416cce56d2a9d002"
+"Lib/os/uefi/api.txt" = "e78c8a02d66934cff4eb690252582568ce7e0578a7e871870cf069b201439906"
 "Lib/os/uefi/atapi.k" = "d391338a328592269f2d20aa960a5f09080e3a35be888011ed655a7509d6d511"
 "Lib/os/uefi/base.k" = "556d50cd5e8c1231825e6252888b72ff59cea658c6d074bfd5e987fe8ac1d3f5"
 "Lib/os/uefi/bluetoothconfig.k" = "58712d4d803402d3d099907f76901f70cb9c512add1ab92c30aeab5bea686199"

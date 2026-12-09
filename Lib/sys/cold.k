@@ -37,6 +37,7 @@ eval if defined!(__wasi__) {
 }
 
 eval if defined!(__UEFI__) {
+    import os::uefi::image as os_efi_image
     import os::uefi::uefibasetype as os_efi
 
     /// The firmware's UINTN: a size or count it reads or writes through a pointer.
@@ -44,6 +45,20 @@ eval if defined!(__UEFI__) {
         pub type EfiUintn = u32
     } else {
         pub type EfiUintn = u64
+    }
+
+    /// Runs `f` where firmware may be called (os::uefi::image::
+    /// firmware_call): from a thread other than main, on the firmware gate's
+    /// own stack, one such call at a time. Every Boot Services, Runtime
+    /// Services or protocol call of sys goes through here; `f` captures what
+    /// it reads and writes by pointer (`|*|`).
+    pub fn firmware(f: fn()) {
+        unsafe os_efi_image::firmware_call(firmware_entry, unsafe (&f as unsafe *const fn() as unsafe *void))
+    }
+
+    priv fn firmware_entry(p: unsafe *void) {
+        const *f = unsafe (p as unsafe *fn() as *fn())
+        (*f)()
     }
 }
 

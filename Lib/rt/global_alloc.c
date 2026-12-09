@@ -36,16 +36,22 @@ void *mi_malloc_aligned(size_t size, size_t alignment);
 void *mi_zalloc_aligned(size_t size, size_t alignment);
 
 KAIRO_RT_GLOBAL_WEAK unsigned char *kairo_global_alloc(size_t size, size_t align) {
+    KAIRO_RT_HEAP_SMALL(size, align, 0);
+    unsigned char *p;
     if (align <= KAIRO_RT_GLOBAL_MAX_ALIGN) {
-        if (size <= KAIRO_RT_GLOBAL_SMALL_MAX) { return (unsigned char *)mi_malloc_small(size); }
+        if (size <= KAIRO_RT_GLOBAL_SMALL_MAX) { p = (unsigned char *)mi_malloc_small(size); }
+        else if (KAIRO_RT_HEAP_IS_LARGE(size, align)) { return kairo_rt_heap_large_alloc(size, align, 0); }
+        else { p = (unsigned char *)mi_malloc(size); }
+    } else {
         if (KAIRO_RT_HEAP_IS_LARGE(size, align)) { return kairo_rt_heap_large_alloc(size, align, 0); }
-        return (unsigned char *)mi_malloc(size);
+        p = (unsigned char *)mi_malloc_aligned(size, align);
     }
-    if (KAIRO_RT_HEAP_IS_LARGE(size, align)) { return kairo_rt_heap_large_alloc(size, align, 0); }
-    return (unsigned char *)mi_malloc_aligned(size, align);
+    KAIRO_RT_HEAP_FALLBACK(p, size, align, 0);
+    return p;
 }
 
 KAIRO_RT_GLOBAL_WEAK void kairo_global_free(unsigned char *ptr, size_t size, size_t align) {
+    KAIRO_RT_HEAP_STATIC_FREE(ptr, size, align);
     if (align <= KAIRO_RT_GLOBAL_MAX_ALIGN) {
         if (size <= KAIRO_RT_GLOBAL_SMALL_MAX) {
             mi_free_small_nonnull(ptr);
@@ -68,11 +74,16 @@ KAIRO_RT_GLOBAL_WEAK unsigned char *kairo_global_realloc(unsigned char *ptr, siz
 }
 
 KAIRO_RT_GLOBAL_WEAK unsigned char *kairo_global_alloc_zeroed(size_t size, size_t align) {
+    KAIRO_RT_HEAP_SMALL(size, align, 1);
+    unsigned char *p;
     if (align <= KAIRO_RT_GLOBAL_MAX_ALIGN) {
-        if (size <= KAIRO_RT_GLOBAL_SMALL_MAX) { return (unsigned char *)mi_zalloc_small(size); }
+        if (size <= KAIRO_RT_GLOBAL_SMALL_MAX) { p = (unsigned char *)mi_zalloc_small(size); }
+        else if (KAIRO_RT_HEAP_IS_LARGE(size, align)) { return kairo_rt_heap_large_alloc(size, align, 1); }
+        else { p = (unsigned char *)mi_zalloc(size); }
+    } else {
         if (KAIRO_RT_HEAP_IS_LARGE(size, align)) { return kairo_rt_heap_large_alloc(size, align, 1); }
-        return (unsigned char *)mi_zalloc(size);
+        p = (unsigned char *)mi_zalloc_aligned(size, align);
     }
-    if (KAIRO_RT_HEAP_IS_LARGE(size, align)) { return kairo_rt_heap_large_alloc(size, align, 1); }
-    return (unsigned char *)mi_zalloc_aligned(size, align);
+    KAIRO_RT_HEAP_FALLBACK(p, size, align, 1);
+    return p;
 }

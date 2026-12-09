@@ -41,18 +41,32 @@ _Bool mi_is_in_heap_region(const void *p);
  * KAIRO_RT_HEAP_SMALL_MAX bytes at no more than KAIRO_RT_HEAP_MAX_ALIGN
  * comes from a small page, as rt/alloc.h's small free requires. */
 static unsigned char *mi_side_alloc(size_t size, size_t align, int zeroed) {
-    if (align <= KAIRO_RT_HEAP_MAX_ALIGN) { return (unsigned char *)(zeroed ? mi_zalloc(size) : mi_malloc(size)); }
-    return (unsigned char *)(zeroed ? mi_zalloc_aligned(size, align) : mi_malloc_aligned(size, align));
+    KAIRO_RT_HEAP_SMALL(size, align, zeroed);
+    unsigned char *p;
+    if (align <= KAIRO_RT_HEAP_MAX_ALIGN) {
+        p = (unsigned char *)(zeroed ? mi_zalloc(size) : mi_malloc(size));
+    } else {
+        p = (unsigned char *)(zeroed ? mi_zalloc_aligned(size, align) : mi_malloc_aligned(size, align));
+    }
+    KAIRO_RT_HEAP_FALLBACK(p, size, align, zeroed);
+    return p;
 }
 
 /* mimalloc's resize and realloc: a block shrunk from a large page into the
- * small range moves, since the small free could not release it (rt/alloc.h). */
+ * small range moves, since the small free could not release it (rt/alloc.h).
+ * Where StaticHeap may hold a block too (rt/heap.h), its own go to it, and
+ * a realloc mimalloc fails moves the block there. */
 static _Bool mi_side_resize(unsigned char *ptr, size_t old_size, size_t new_size, size_t align) {
+#if defined(__KAIRO_SYSTEM_STATIC_HEAP__)
+    if (kairo_rt_heap_mixed && kairo_rt_heap_is_static(ptr)) {
+        return kairo_rt_heap_static_resize(ptr, old_size, new_size, align);
+    }
+#endif
     if (new_size > old_size) { return mi_expand(ptr, new_size) != NULL; }
     return !(align <= KAIRO_RT_HEAP_MAX_ALIGN && new_size <= KAIRO_RT_HEAP_SMALL_MAX && old_size > KAIRO_RT_HEAP_SMALL_MAX);
 }
 
-static unsigned char *mi_side_realloc(unsigned char *ptr, size_t old_size, size_t new_size, size_t align) {
+static unsigned char *mi_side_realloc_mi(unsigned char *ptr, size_t old_size, size_t new_size, size_t align) {
     if (align > KAIRO_RT_HEAP_MAX_ALIGN) { return (unsigned char *)mi_realloc_aligned(ptr, new_size, align); }
     if (new_size <= KAIRO_RT_HEAP_SMALL_MAX && old_size > KAIRO_RT_HEAP_SMALL_MAX) {
         unsigned char *q = mi_side_alloc(new_size, align, 0);
@@ -62,6 +76,25 @@ static unsigned char *mi_side_realloc(unsigned char *ptr, size_t old_size, size_
         return q;
     }
     return (unsigned char *)mi_realloc(ptr, new_size);
+}
+
+static unsigned char *mi_side_realloc(unsigned char *ptr, size_t old_size, size_t new_size, size_t align) {
+#if defined(__KAIRO_SYSTEM_STATIC_HEAP__)
+    if (kairo_rt_heap_mixed && kairo_rt_heap_is_static(ptr)) {
+        return kairo_rt_heap_static_realloc(ptr, old_size, new_size, align);
+    }
+    unsigned char *q = mi_side_realloc_mi(ptr, old_size, new_size, align);
+    if (q == NULL && new_size != 0) {
+        q = kairo_rt_heap_static_alloc(new_size, align, 0);
+        if (q != NULL) {
+            memcpy(q, ptr, old_size < new_size ? old_size : new_size);
+            mi_free(ptr);
+        }
+    }
+    return q;
+#else
+    return mi_side_realloc_mi(ptr, old_size, new_size, align);
+#endif
 }
 
 #if KAIRO_RT_HEAP_LARGE

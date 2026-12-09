@@ -942,6 +942,36 @@ extend CompilerInstance {
             }
         }
 
+        // The TLS template's bounds for the os layer's thread_rt.c on an ELF
+        // target with no OS: a flat image has no program headers to read
+        // PT_TLS from at run time. thread_rt.c keeps both sections in every
+        // link it joins (never a --freestanding one), so ADDR and SIZEOF
+        // always resolve.
+        if self._backend != &null
+            && llvm::Triple(
+                llvm::Triple::normalize(kairo::sref(self._backend->triple())),
+            ).isOSBinFormatELF() {
+            for *o in self._rt_objs {
+                if Path::stem_of(*o) == "thread_rt" {
+                    lk_eff->ld_flags.push(
+                        "--defsym=__kairo_tls_start=ADDR(.tdata)",
+                    )
+
+                    lk_eff->ld_flags.push(
+                        "--defsym=__kairo_tls_data_end=ADDR(.tdata)+SIZEOF(.tdata)",
+                    )
+
+                    lk_eff->ld_flags.push(
+                        "--defsym=__kairo_tls_end=ADDR(.tbss)+SIZEOF(.tbss)",
+                    )
+
+                    lk_eff->ld_flags.push(
+                        "--defsym=__kairo_tls_align=MAX(ALIGNOF(.tdata),ALIGNOF(.tbss))",
+                    )
+                }
+            }
+        }
+
         var *lk = lk_eff
         var job = LinkJob(&self.invocation()->target, lk)
         job.output          = self._link_out.copy()

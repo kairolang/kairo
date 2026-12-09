@@ -46,4 +46,13 @@ eval if defined!(__UEFI__) {
     pub fn exit_boot_services() -> c::EFI_STATUS {
         return c::os::exit_boot_services()
     }
+
+    /// Runs `f(arg)` where firmware may be called: from a thread other than
+    /// main, on the firmware gate's stack of 128 KiB (what UEFI gives an
+    /// application; a thread's own may be 64 KiB), one such call at a time;
+    /// from main, directly. Every call into Boot Services, Runtime Services
+    /// or a protocol from code that may run on a thread goes through it.
+    pub fn firmware_call(f: unsafe fn(unsafe *void), arg: unsafe *void) unsafe {
+        c::os::firmware_call(f, arg)
+    }
 }

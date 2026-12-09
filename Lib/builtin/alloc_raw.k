@@ -321,8 +321,10 @@ pub struct ScopeChunk {
     var next:   unsafe *ScopeChunk
 }
 
-// Hosted targets have threads, so the stack is per thread. A target with no OS
-// has no thread-local storage and, in practice, one thread.
+// The stack is per thread. Hosted targets have thread-local storage, and so
+// does a target whose os layer supplies the runtime (UEFI, x86 with no OS:
+// Lib/os/include/thread_rt.c sets the thread register of every thread),
+// except 16-bit code; a target with neither runs one thread.
 //
 // The optimiser reads three facts off scope_top (Compiler/Optimize/LLVM/
 // AllocSplit.k), which every edit here keeps: only scope_push and scope_pop
@@ -332,7 +334,8 @@ pub struct ScopeChunk {
 // arm of an allocation to the no-scope arm of its free.
 eval if defined!(__linux__) || defined!(_WIN32) || defined!(__APPLE__)
      || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(__OpenBSD__)
-     || defined!(__ANDROID__) || defined!(__wasi__) || defined!(__EMSCRIPTEN__) {
+     || defined!(__ANDROID__) || defined!(__wasi__) || defined!(__EMSCRIPTEN__)
+     || (defined!(__KAIRO_SYSTEM_STATIC_HEAP__) && !defined!(__kairo_env_code16__)) {
     thread scope_top:   unsafe *ScopeFrame = &null
     thread scope_depth: usize              = 0
     thread scope_chunk: unsafe *ScopeChunk = &null
@@ -941,13 +944,15 @@ fn realloc_scoped(ptr: unsafe *u8, old_size: usize, new_size: usize, align: usiz
 }
 
 // --- System: the default global allocator -----------------------------------
-// mimalloc (rt/mimalloc.c). On ELF and wasm targets it is also the C heap, so
-// C, C++ and Kairo share one heap, except for Linux's large blocks (rt/heap.h);
-// see rt/mimalloc.c for Windows and Apple. Size and alignment are usually
+// mimalloc (rt/mimalloc.c), on every target but 16-bit code. On ELF and wasm
+// targets it is also the C heap, so C, C++ and Kairo share one heap, except
+// for Linux's large blocks (rt/heap.h); see rt/mimalloc.c for Windows and
+// Apple. Where the os layer supplies the runtime (UEFI, x86 with no OS) its
+// pages come from StaticHeap and the os layer's malloc is mimalloc's. Size and alignment are usually
 // constants here, so the small-object paths below fold to one direct call
 // each.
 
-eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) {
+eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) && defined!(__kairo_env_code16__) {
     // static_heap.k defines these when the macro is set: StaticHeap's
     // functions by C name, since that file imports this one
     ffi "c" {
@@ -964,9 +969,10 @@ eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) {
                                      align:    usize) -> unsafe *u8
     }
 
-    /// The default global allocator where the os layer supplies the runtime (UEFI, x86 with no
-    /// OS): `StaticHeap`, which starts with its static buffer and grows from what the firmware or
-    /// the boot loader hands over. C and C++ code allocates from the same heap.
+    /// The default global allocator of 16-bit code, whose os layer supplies the runtime:
+    /// `StaticHeap`, which starts with its static buffer and grows from what the BIOS's memory map
+    /// hands over; what is left of 64 KiB holds no mimalloc arena. C and C++ code allocates from
+    /// the same heap.
     pub class System impl FullAllocator {
         static inline fn alloc(size: usize, align: usize) -> unsafe *u8 {
             return kairo_static_heap_alloc(size, align)

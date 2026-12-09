@@ -99,6 +99,7 @@ eval if defined!(__linux__) {
 } else {
     import os::arch::cpu as arch_cpu
     import module::standin::console
+    import module::standin::pipe as standin_pipe
     import module::time
 }
 
@@ -3171,10 +3172,29 @@ eval if defined!(__wasi__) {
 // --- no OS: a loop over the console and the clock ---------------------------
 
 eval if !(defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || (defined!(_WIN32) && !defined!(__UEFI__)) || defined!(__wasi__)) {
-    // A handle is a console slot. A write is taken at once; a read that
-    // gets nothing waits for input.
+    // A handle is a console slot or a stand-in pipe end. A write is taken
+    // at once; a read that gets nothing waits for input.
     priv fn raw_io(o: unsafe *Op) unsafe -> isize {
         const slot = o->src->raw.value
+        if standin_pipe::is_pipe(slot) {
+            var r: isize = 0
+            if o->dir == WRITE {
+                r = standin_pipe::pipe_write(slot, o->wbuf)
+            } else {
+                r = standin_pipe::pipe_read(slot, &o->rbuf)
+            }
+
+            if r == standin_pipe::WOULD_BLOCK {
+                return WOULD_BLOCK
+            }
+
+            if r == standin_pipe::BROKEN_PIPE {
+                return -(cold::BROKEN_PIPE_CODE as isize)
+            }
+
+            return r
+        }
+
         if o->dir == WRITE {
             return console::console_write(slot, o->wbuf) as isize
         }

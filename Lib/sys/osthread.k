@@ -11,10 +11,12 @@
 ///   that carries the entry across is one small allocation, freed by the
 ///   new thread before the entry runs.
 ///
-///   POSIX targets use pthreads, Windows CreateThread. Below the hosted
-///   tiers the module is not written yet; TIERS says so per tier, and
-///   each tier's design is a real core per thread (UEFI's MP services, or
-///   INIT-SIPI with per-core stacks).
+///   POSIX targets use pthreads, Windows CreateThread. UEFI and x86 with no
+///   OS use the os layer's scheduler (os::arch::thread): threads share the
+///   boot core, preempted by a 1 kHz timer on x86 with no firmware and
+///   switched when they wait, sleep or yield under UEFI. Where that
+///   scheduler has no switch routine yet (16-bit x86 code, loongarch64) the
+///   module is a compile error.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -30,6 +32,11 @@ import module::cold
 import module::error::*
 import module::mem
 import module::os_str::*
+import os::arch::thread as arch_thread
+
+eval if arch_thread::PRESENT {
+    import module::standin::clock as standin_clock
+}
 
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     import os::posix::confname as posix_confname
@@ -61,9 +68,16 @@ eval if defined!(_WIN32) {
     import os::windows::winbase as win_base
 }
 
-// The tiers below hosted have no backend yet (TIERS): only the guard's error
-// reaches a program there.
-eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(_WIN32) {
+// A target whose os layer supplies the runtime but has no scheduler for its
+// architecture yet; on WASI and bare machines TIERS's guard says why.
+eval if !arch_thread::PRESENT
+     && (defined!(__UEFI__)
+         || ((defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !defined!(_WIN32) && !defined!(__APPLE__))) {
+    compile_error!("osthread does not exist here yet: the no-OS scheduler has no switch routine for 16-bit x86 code or loongarch64, and needs the os layer's runtime (not --freestanding)")
+}
+
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(_WIN32)
+     || arch_thread::PRESENT {
     /// A new thread's entry: called once, on the new thread, with `arg`.
     pub type Entry = unsafe fn(unsafe *void)
 
@@ -143,8 +157,10 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             return freebsd_libc::thr_self() as u64
         } else if defined!(__NetBSD__) {
             return netbsd_libc::lwp_self() as u64
-        } else {
+        } else if defined!(_WIN32) {
             return win::GetCurrentThreadId()
+        } else {
+            return arch_thread::id()
         }
     }
 
@@ -154,16 +170,21 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             unsafe linux_sys::sched_yield()
         } else if defined!(_WIN32) {
             win::SwitchToThread()
+        } else if arch_thread::PRESENT {
+            arch_thread::yield_now()
         } else {
             posix_libc::sched_yield()
         }
     }
 
     /// Names the calling thread for debuggers, cut to the OS's limit (15
-    /// bytes on Linux, 63 on macOS, 19 on FreeBSD, 31 on NetBSD). A failure
-    /// is ignored: the name is a hint.
+    /// bytes on Linux, 63 on macOS, 19 on FreeBSD, 31 on NetBSD and with no
+    /// OS, where a crash message is all that reads it). A failure is
+    /// ignored: the name is a hint.
     pub fn set_name(name: [const u8;]) {
-        eval if defined!(_WIN32) {
+        eval if arch_thread::PRESENT {
+            unsafe arch_thread::set_name(unsafe (name.data() as unsafe *const u8), name.size())
+        } else if defined!(_WIN32) {
             var w = WPath(OsStr::from_bytes(name), true)
             if !w.invalid() {
                 // GetCurrentThread's pseudo handle
@@ -205,7 +226,9 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     /// (PTHREAD_STACK_MIN), at least 64 KiB, rounded up to the page size.
     pub fn min_stack() -> usize {
         var least: usize = 65536
-        eval if !defined!(_WIN32) {
+        eval if arch_thread::PRESENT {
+            least = arch_thread::min_stack()
+        } else if !defined!(_WIN32) {
             const os = posix_libc::sysconf(posix_confname::SC_THREAD_STACK_MIN)
             if os > 0 && os as usize > least {
                 least = os as usize
@@ -312,6 +335,30 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             priv inline fn from_bits(v: usize) -> posix_types::PthreadT {
                 return unsafe (v as posix_types::PthreadT)
             }
+        }
+    }
+
+    eval if arch_thread::PRESENT {
+        // The scheduler's thread record, as bits. Its own rounding of the size
+        // agrees with create's.
+        priv fn create_value(entry: Entry, arg: unsafe *void, size: usize) panic(SpawnError!) -> usize {
+            // the scheduler times sleeps and waits on the counter
+            standin_clock::require_rate()
+
+            const unsafe *t = unsafe arch_thread::create(entry, arg, size)
+            if t == &null {
+                panic OutOfMemory { code: 0 }
+            }
+
+            return unsafe (t as usize)
+        }
+
+        priv fn join_value(v: usize) {
+            unsafe arch_thread::join(unsafe (v as unsafe *void))
+        }
+
+        priv fn detach_value(v: usize) {
+            unsafe arch_thread::detach(unsafe (v as unsafe *void))
         }
     }
 

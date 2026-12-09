@@ -111,6 +111,32 @@ void kairo_rt_heap_large_free(unsigned char *ptr, size_t size) KAIRO_RT_NOEXCEPT
 KAIRO_RT_HEAP_BOOL kairo_rt_heap_resize(unsigned char *ptr, size_t old_size, size_t new_size, size_t align) KAIRO_RT_NOEXCEPT;
 unsigned char *kairo_rt_heap_realloc(unsigned char *ptr, size_t old_size, size_t new_size, size_t align) KAIRO_RT_NOEXCEPT;
 
+#if defined(__KAIRO_SYSTEM_STATIC_HEAP__) && !defined(__kairo_env_code16__)
+/* Where the os layer supplies the runtime, StaticHeap is mimalloc's page
+ * source, and the global heap itself on a machine too small for an arena
+ * (rt/mimalloc_prim.h): `small` once mimalloc could not get its first
+ * arena, `mixed` once any live block may be StaticHeap's. The paths that
+ * allocate check `small` and fall back when mimalloc fails; the paths that
+ * free ask the block's origin only once `mixed` is set. */
+extern int kairo_rt_heap_small;
+extern int kairo_rt_heap_mixed;
+unsigned char     *kairo_rt_heap_static_alloc(size_t size, size_t align, int zero) KAIRO_RT_NOEXCEPT;
+int                kairo_rt_heap_is_static(const void *ptr) KAIRO_RT_NOEXCEPT;
+int                kairo_rt_heap_static_free(unsigned char *ptr, size_t size, size_t align) KAIRO_RT_NOEXCEPT;
+KAIRO_RT_HEAP_BOOL kairo_rt_heap_static_resize(unsigned char *ptr, size_t old_size, size_t new_size, size_t align) KAIRO_RT_NOEXCEPT;
+unsigned char     *kairo_rt_heap_static_realloc(unsigned char *ptr, size_t old_size, size_t new_size, size_t align) KAIRO_RT_NOEXCEPT;
+#define KAIRO_RT_HEAP_SMALL(size, align, zero) \
+    if (__builtin_expect(kairo_rt_heap_small, 0)) return kairo_rt_heap_static_alloc(size, align, zero)
+#define KAIRO_RT_HEAP_FALLBACK(p, size, align, zero) \
+    if (__builtin_expect((p) == 0, 0)) (p) = kairo_rt_heap_static_alloc(size, align, zero)
+#define KAIRO_RT_HEAP_STATIC_FREE(p, size, align) \
+    if (__builtin_expect(kairo_rt_heap_mixed, 0) && kairo_rt_heap_static_free(p, size, align)) return
+#else
+#define KAIRO_RT_HEAP_SMALL(size, align, zero)
+#define KAIRO_RT_HEAP_FALLBACK(p, size, align, zero)
+#define KAIRO_RT_HEAP_STATIC_FREE(p, size, align)
+#endif
+
 #ifdef __cplusplus
 }
 #endif

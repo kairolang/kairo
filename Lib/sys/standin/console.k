@@ -31,6 +31,7 @@ eval if defined!(__UEFI__) {
     import os::uefi::image as efi_image
     import os::uefi::misc as efi_misc
     import os::uefi::simpletextout as efi_out_protocol
+    import os::arch::thread as arch_thread
 } else if backend!(legacy16) {
     import os::legacy::int10
     import os::legacy::int16
@@ -285,10 +286,10 @@ eval if defined!(__UEFI__) {
             ++k
             if k >= 128 || i >= size {
                 units[k] = 0
-                unsafe {
-                    out->OutputString(out, unsafe &units[0])
-                }
-
+                const unsafe *up = unsafe &units[0]
+                cold::firmware(fn ()|out, up| {
+                    unsafe out->OutputString(out, up)
+                })
                 k = 0
             }
         }
@@ -305,9 +306,10 @@ eval if defined!(__UEFI__) {
 
         const unsafe *out = efi_out(1)
         if out != &null {
-            unsafe {
-                out->OutputString(out, unsafe &units[0])
-            }
+            const unsafe *up = unsafe &units[0]
+            cold::firmware(fn ()|out, up| {
+                unsafe out->OutputString(out, up)
+            })
         }
     }
 
@@ -323,17 +325,29 @@ eval if defined!(__UEFI__) {
                 return KEY_NONE
             }
 
-            var key: efi_misc::EFI_INPUT_KEY
+            var          key: efi_misc::EFI_INPUT_KEY
+            const unsafe *kp = unsafe &key
             loop {
-                var at: cold::EfiUintn = 0
-                st->BootServices->WaitForEvent(
-                    1,
-                    unsafe &st->ConIn->WaitForKey,
-                    unsafe &at,
-                )
-
-                if st->ConIn->ReadKeyStroke(st->ConIn, unsafe &key) != 0 {
-                    continue
+                // With threads, the key is polled between yields: a wait in
+                // the firmware would keep every other thread off the core.
+                var got = false
+                if arch_thread::PRESENT && arch_thread::started() {
+                    cold::firmware(fn ()|st, kp, *got| {
+                        *got = unsafe st->ConIn->ReadKeyStroke(st->ConIn, kp) == 0
+                    })
+                    if !got {
+                        arch_thread::yield_now()
+                        continue
+                    }
+                } else {
+                    cold::firmware(fn ()|st, kp, *got| {
+                        var at: cold::EfiUintn = 0
+                        unsafe st->BootServices->WaitForEvent(1, unsafe &st->ConIn->WaitForKey, unsafe &at)
+                        *got = unsafe st->ConIn->ReadKeyStroke(st->ConIn, kp) == 0
+                    })
+                    if !got {
+                        continue
+                    }
                 }
 
                 if key.UnicodeChar != 0 {

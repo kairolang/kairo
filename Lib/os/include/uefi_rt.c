@@ -42,6 +42,18 @@ void os_x86_say(const unsigned char *msg, size_t len);
 _Bool kairo_static_heap_add_region(unsigned char *ptr, size_t len);
 #endif
 
+#ifdef __KAIRO_SYSTEM_STATIC_HEAP__
+/* thread_rt.c: the firmware gate, and the counter's rate kept as boot
+ * services end */
+void os_uefi_gate(void (*fn)(void *), void *arg);
+void os_thread_keep_hz(void);
+#else
+/* A --freestanding build has no scheduler (thread_rt.c joins it only for a
+ * symbol the program uses): one thread, firmware called in place. */
+static void os_uefi_gate(void (*fn)(void *), void *arg) { fn(arg); }
+static void os_thread_keep_hz(void) {}
+#endif
+
 void *os_uefi_image;
 void *os_uefi_system_table;
 /* set once ExitBootServices succeeded: no console, no boot services */
@@ -49,7 +61,7 @@ int os_uefi_exited;
 
 /* --- heap ---------------------------------------------------------------- */
 
-unsigned char *os_uefi_more(size_t min_bytes, size_t *len) {
+static unsigned char *os_uefi_more_fw(size_t min_bytes, size_t *len) {
     *len = 0;
 #ifdef OS_UEFI_FIRMWARE
     EFI_SYSTEM_TABLE *st = os_uefi_system_table;
@@ -82,7 +94,7 @@ unsigned char *os_uefi_more(size_t min_bytes, size_t *len) {
 static void  *os_uefi_map;
 static UINTN  os_uefi_map_size;
 
-size_t os_uefi_exit_boot_services(void) {
+static size_t os_uefi_exit_boot_services_fw(void) {
     EFI_SYSTEM_TABLE *st = os_uefi_system_table;
     if (os_uefi_exited) {
         return EFI_SUCCESS;
@@ -149,12 +161,88 @@ size_t os_uefi_exit_boot_services(void) {
     return EFI_SUCCESS;
 }
 #else
-size_t os_uefi_exit_boot_services(void) { return (size_t)-1; }
+static size_t os_uefi_exit_boot_services_fw(void) { return (size_t)-1; }
 #endif
+
+/* --- delays ---------------------------------------------------------------- */
+
+/* Waits at least `us` microseconds through the firmware (BootServices'
+ * Stall). 0 when boot services are gone or absent. */
+static int os_uefi_stall_fw(size_t us) {
+#ifdef OS_UEFI_FIRMWARE
+    EFI_SYSTEM_TABLE *st = os_uefi_system_table;
+    if (!os_uefi_exited && st && st->BootServices) {
+        return st->BootServices->Stall(us) == EFI_SUCCESS;
+    }
+#endif
+    (void)us;
+    return 0;
+}
+
+/* --- calls through the firmware gate -------------------------------------- */
+
+static void os_rt_say_fw(const unsigned char *msg, size_t len);
+
+/* Every firmware call of this file goes through os_uefi_gate (thread_rt.c):
+ * from a thread other than main it runs on the gate's own stack, one call
+ * at a time. A thread's stack may be 64 KiB; the firmware gets what UEFI
+ * gives an application. */
+struct os_uefi_more_args {
+    size_t         min_bytes;
+    size_t        *len;
+    unsigned char *ret;
+};
+static void os_uefi_more_call(void *a) {
+    struct os_uefi_more_args *m = a;
+    m->ret                      = os_uefi_more_fw(m->min_bytes, m->len);
+}
+unsigned char *os_uefi_more(size_t min_bytes, size_t *len) {
+    struct os_uefi_more_args a = {min_bytes, len, 0};
+    os_uefi_gate(os_uefi_more_call, &a);
+    return a.ret;
+}
+
+static void os_uefi_ebs_call(void *a) { *(size_t *)a = os_uefi_exit_boot_services_fw(); }
+size_t os_uefi_exit_boot_services(void) {
+    size_t r = 0;
+    /* the counter's rate, while Stall can still time it */
+    os_thread_keep_hz();
+    os_uefi_gate(os_uefi_ebs_call, &r);
+    return r;
+}
+
+struct os_uefi_stall_args {
+    size_t us;
+    int    ret;
+};
+static void os_uefi_stall_call(void *a) {
+    struct os_uefi_stall_args *s = a;
+    s->ret                       = os_uefi_stall_fw(s->us);
+}
+int os_uefi_stall(size_t us) {
+    struct os_uefi_stall_args a = {us, 0};
+    os_uefi_gate(os_uefi_stall_call, &a);
+    return a.ret;
+}
+
+struct os_rt_say_args {
+    const unsigned char *msg;
+    size_t               len;
+};
+static void os_rt_say_call(void *a) {
+    struct os_rt_say_args *m = a;
+    os_rt_say_fw(m->msg, m->len);
+}
+void os_rt_say(const unsigned char *msg, size_t len) {
+    struct os_rt_say_args a = {msg, len};
+    os_uefi_gate(os_rt_say_call, &a);
+}
 
 /* --- crash --------------------------------------------------------------- */
 
-static void os_uefi_say(const unsigned char *msg, size_t len) {
+/* The runtime's console: the firmware's ConOut while boot services are up,
+ * else the serial port on x86. */
+static void os_rt_say_fw(const unsigned char *msg, size_t len) {
 #ifdef OS_UEFI_FIRMWARE
     EFI_SYSTEM_TABLE *st = os_uefi_system_table;
     if (!os_uefi_exited && st && st->ConOut) {
@@ -186,13 +274,18 @@ static void os_uefi_say(const unsigned char *msg, size_t len) {
 #endif
 }
 
-__attribute__((noreturn)) static void os_uefi_die(void) {
+static void os_uefi_exit_fw(void *unused) {
+    (void)unused;
 #ifdef OS_UEFI_FIRMWARE
     EFI_SYSTEM_TABLE *st = os_uefi_system_table;
     if (!os_uefi_exited && st && st->BootServices && os_uefi_image) {
         st->BootServices->Exit(os_uefi_image, EFI_ABORTED, 0, 0);
     }
 #endif
+}
+
+__attribute__((noreturn)) static void os_uefi_die(void) {
+    os_uefi_gate(os_uefi_exit_fw, 0);
     for (;;) {
 #if defined(__i386__) || defined(__x86_64__)
         __asm__ volatile("cli; hlt");
@@ -202,24 +295,35 @@ __attribute__((noreturn)) static void os_uefi_die(void) {
     }
 }
 
-__attribute__((noreturn)) void kairo_rt_crash(const unsigned char *msg, size_t len) {
+void kairo_rt_crash_enter(void);
+
+/* The report: the message and a newline, then the end. Entered only after
+ * kairo_rt_crash_enter (nolibc_rt.c) gave this thread the crash. */
+__attribute__((noreturn)) static void os_crash_report(const unsigned char *msg, size_t len) {
     if (!msg) {
         len = 0;
     }
     if (len > KAIRO_RT_CRASH_MAX) {
         len = KAIRO_RT_CRASH_MAX;
     }
-    os_uefi_say(msg, len);
-    os_uefi_say((const unsigned char *)"\n", 1);
+    os_rt_say(msg, len);
+    os_rt_say((const unsigned char *)"\n", 1);
     os_uefi_die();
 }
 
+__attribute__((noreturn)) void kairo_rt_crash(const unsigned char *msg, size_t len) {
+    kairo_rt_crash_enter();
+    os_crash_report(msg, len);
+}
+
 __attribute__((noreturn)) void kairo_rt_crash_exit(const unsigned char *msg, size_t len, int code) {
+    kairo_rt_crash_enter();
     (void)code;
-    kairo_rt_crash(msg, len);
+    os_crash_report(msg, len);
 }
 
 __attribute__((noreturn)) void kairo_rt_signal(const unsigned char *msg, size_t len, int sig) {
+    kairo_rt_crash_enter();
     (void)sig;
-    kairo_rt_crash(msg, len);
+    os_crash_report(msg, len);
 }

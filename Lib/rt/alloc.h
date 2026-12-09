@@ -72,16 +72,25 @@ consteval std::size_t kairo_rt_small_max() KAIRO_RT_NOEXCEPT { return 128 * size
 /// past the small one, so the small paths are unchanged.
 
 KAIRO_RT_INL unsigned char* kairo_rt_malloc(std::size_t n) KAIRO_RT_NOEXCEPT {
-    if (n <= kairo_rt_small_max()) { return static_cast<unsigned char*>(mi_malloc_small(n)); }
-    if (KAIRO_RT_HEAP_IS_LARGE(n, kairo_rt_malloc_align())) { return kairo_rt_heap_large_alloc(n, kairo_rt_malloc_align(), 0); }
-    return static_cast<unsigned char*>(mi_malloc(n));
+    KAIRO_RT_HEAP_SMALL(n, kairo_rt_malloc_align(), 0);
+    unsigned char* p;
+    if (n <= kairo_rt_small_max()) { p = static_cast<unsigned char*>(mi_malloc_small(n)); }
+    else if (KAIRO_RT_HEAP_IS_LARGE(n, kairo_rt_malloc_align())) { return kairo_rt_heap_large_alloc(n, kairo_rt_malloc_align(), 0); }
+    else { p = static_cast<unsigned char*>(mi_malloc(n)); }
+    KAIRO_RT_HEAP_FALLBACK(p, n, kairo_rt_malloc_align(), 0);
+    return p;
 }
 KAIRO_RT_INL unsigned char* kairo_rt_calloc(std::size_t n) KAIRO_RT_NOEXCEPT {
-    if (n <= kairo_rt_small_max()) { return static_cast<unsigned char*>(mi_zalloc_small(n)); }
-    if (KAIRO_RT_HEAP_IS_LARGE(n, kairo_rt_malloc_align())) { return kairo_rt_heap_large_alloc(n, kairo_rt_malloc_align(), 1); }
-    return static_cast<unsigned char*>(mi_zalloc(n));
+    KAIRO_RT_HEAP_SMALL(n, kairo_rt_malloc_align(), 1);
+    unsigned char* p;
+    if (n <= kairo_rt_small_max()) { p = static_cast<unsigned char*>(mi_zalloc_small(n)); }
+    else if (KAIRO_RT_HEAP_IS_LARGE(n, kairo_rt_malloc_align())) { return kairo_rt_heap_large_alloc(n, kairo_rt_malloc_align(), 1); }
+    else { p = static_cast<unsigned char*>(mi_zalloc(n)); }
+    KAIRO_RT_HEAP_FALLBACK(p, n, kairo_rt_malloc_align(), 1);
+    return p;
 }
 KAIRO_RT_INL void kairo_rt_free(unsigned char* p, std::size_t n) KAIRO_RT_NOEXCEPT {
+    KAIRO_RT_HEAP_STATIC_FREE(p, n, kairo_rt_malloc_align());
     if (n <= kairo_rt_small_max()) { mi_free_small_nonnull(p); return; }
     if (KAIRO_RT_HEAP_IS_LARGE(n, kairo_rt_malloc_align())) { kairo_rt_heap_large_free(p, n); return; }
     mi_free(p);
@@ -89,14 +98,21 @@ KAIRO_RT_INL void kairo_rt_free(unsigned char* p, std::size_t n) KAIRO_RT_NOEXCE
 
 /// Over-aligned blocks: never the small free, so any size is fine.
 KAIRO_RT_INL unsigned char* kairo_rt_aligned_alloc(std::size_t n, std::size_t a) KAIRO_RT_NOEXCEPT {
+    KAIRO_RT_HEAP_SMALL(n, a, 0);
     if (KAIRO_RT_HEAP_IS_LARGE(n, a)) { return kairo_rt_heap_large_alloc(n, a, 0); }
-    return static_cast<unsigned char*>(mi_malloc_aligned(n, a));
+    unsigned char* p = static_cast<unsigned char*>(mi_malloc_aligned(n, a));
+    KAIRO_RT_HEAP_FALLBACK(p, n, a, 0);
+    return p;
 }
 KAIRO_RT_INL unsigned char* kairo_rt_aligned_calloc(std::size_t n, std::size_t a) KAIRO_RT_NOEXCEPT {
+    KAIRO_RT_HEAP_SMALL(n, a, 1);
     if (KAIRO_RT_HEAP_IS_LARGE(n, a)) { return kairo_rt_heap_large_alloc(n, a, 1); }
-    return static_cast<unsigned char*>(mi_zalloc_aligned(n, a));
+    unsigned char* p = static_cast<unsigned char*>(mi_zalloc_aligned(n, a));
+    KAIRO_RT_HEAP_FALLBACK(p, n, a, 1);
+    return p;
 }
 KAIRO_RT_INL void kairo_rt_aligned_free(unsigned char* p, std::size_t n, std::size_t a) KAIRO_RT_NOEXCEPT {
+    KAIRO_RT_HEAP_STATIC_FREE(p, n, a);
     if (KAIRO_RT_HEAP_IS_LARGE(n, a)) { kairo_rt_heap_large_free(p, n); return; }
     mi_free(p);
 }
@@ -107,10 +123,12 @@ KAIRO_RT_INL void kairo_rt_aligned_free(unsigned char* p, std::size_t n, std::si
 /// function, whose call is not noexcept and so puts a terminate landing pad
 /// (and libc++abi) into every function that opens a scope. A trivial
 /// thread_local array is constant-initialized: no init call, no guard.
+/// The os layer's runtime (UEFI, x86 with no OS) keeps a thread register
+/// for every thread (Lib/os/include/thread_rt.c), except in 16-bit code.
 #define KAIRO_RT_SCOPE_FIRST_BYTES 1536
 #if defined(__linux__) || defined(_WIN32) || defined(__APPLE__) || defined(__FreeBSD__) \
  || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__ANDROID__) || defined(__wasi__) \
- || defined(__EMSCRIPTEN__)
+ || defined(__EMSCRIPTEN__) || (defined(__KAIRO_SYSTEM_STATIC_HEAP__) && !defined(__kairo_env_code16__))
   #if defined(__APPLE__) && defined(__has_feature)
     #if __has_feature(cxx_thread_local)
       #define KAIRO_RT_SCOPE_TLS thread_local

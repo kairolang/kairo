@@ -61,9 +61,9 @@ LEGACY_FROM = "uefi"
 LEGACY_MARK = r"EFI ?1\.1"
 LEGACY_NAMES = [r"EFI_1_\d+_\w*REVISION"]
 LEGACY_AREA_PREFIX = "efi_"
-# Families whose folder also holds hand-written areas (os::legacy's BIOS services): the generator reads and writes
-# only the files that carry its mark there.
-HAND_AREAS = {"legacy"}
+# Families whose folder also holds hand-written areas (os::legacy's BIOS services, os::arch's cpu and thread): the
+# generator reads and writes only the files that carry its mark there.
+HAND_AREAS = {"legacy", "arch"}
 
 # os::arch::<family>: the processor's own instructions, one area of os::arch per architecture (Lib/os/arch/<family>.k).
 # Read from the compiler's intrinsic headers, not a sysroot: `take` are the headers whose functions and function-like

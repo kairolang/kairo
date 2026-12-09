@@ -5277,9 +5277,10 @@ pub class LowerTargets {
 
     /// Defined for every Kairo file of a program on a target whose os layer
     /// supplies the runtime (UEFI, x86 with no OS: CompilerInstance::
-    /// _os_runtime); the builtin's System is then StaticHeap. The os layer's
-    /// C sources get it too: their heap half calls StaticHeap, which a
-    /// --freestanding build has not.
+    /// _os_runtime); the builtin's System is then mimalloc over StaticHeap's
+    /// pages (StaticHeap itself in 16-bit code). The os layer's C sources get
+    /// it too: their heap half calls StaticHeap, which a --freestanding build
+    /// has not.
     pub static fn system_static_heap_macro() -> string {
         return "__KAIRO_SYSTEM_STATIC_HEAP__"
     }

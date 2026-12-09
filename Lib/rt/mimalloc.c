@@ -9,6 +9,16 @@
  *   System (Lib/builtin/base/alloc.k) and the weak kairo_global_* symbols
  *   (rt/global_alloc.c) call mimalloc directly, through rt/alloc.h.
  *
+ *   A target whose os layer supplies the runtime (UEFI, x86 with no OS; the
+ *   driver defines __KAIRO_SYSTEM_STATIC_HEAP__ for it) has no prim of
+ *   mimalloc's own: this file lists mimalloc's sources as its
+ *   src/static.c does and puts rt/mimalloc_prim.h in the place of
+ *   src/prim/prim.c, with StaticHeap as the source of pages. The thread id
+ *   is the thread register's value (the os layer's thread_rt.c gives every
+ *   thread its own block), and thread-locals are native (MI_TLS_MODEL_LOCAL).
+ *   malloc is not overridden there: the os layer's nolibc_rt.c defines the C
+ *   heap over mimalloc's entry points.
+ *
  *   Where a static link can do it -- ELF and wasm -- mimalloc also replaces
  *   malloc, free and the rest of the C heap, so C, C++ and Kairo share one
  *   heap and a block may cross between them, except that C must not free a
@@ -48,8 +58,69 @@
  * libraries' malloc and operator new: Kairo's own allocations still come from
  * mimalloc through its mi_* entry points, as on the targets never overridden. */
 #if !defined(_WIN32) && !defined(__APPLE__) && !defined(__NetBSD__) && !defined(MI_MALLOC_OVERRIDE) \
-    && !defined(KAIRO_RT_LIBC_HEAP)
+    && !defined(KAIRO_RT_LIBC_HEAP) && !defined(__KAIRO_SYSTEM_STATIC_HEAP__)
 #define MI_MALLOC_OVERRIDE 1
+#endif
+
+#if defined(__KAIRO_SYSTEM_STATIC_HEAP__)
+/* The UEFI triples compile as windows-gnu with _WIN32 undefined; the rest
+ * of Windows' spelling is not this target's either. */
+#undef WIN32
+#undef WIN64
+#undef _WIN64
+#undef __WIN32
+#undef __WIN32__
+#undef __WIN64
+#undef __MINGW32__
+#undef __MINGW64__
+#define MI_TLS_MODEL_LOCAL 1
+/* A free finds its page through the page map. The default, page metadata
+ * at the start of every aligned area, makes each arena 256 MiB-aligned
+ * (32 MiB on 32-bit), which is free with a virtual reserve and would take
+ * size + 256 MiB of physical memory here. */
+#define MI_FREE_USE_PAGEMAP 1
+/* Arenas are taken whole from StaticHeap; mimalloc reserves a quarter of
+ * this (KiB) at a time with no virtual reserve, raised to its 32 MiB floor
+ * (8 MiB on 32-bit). */
+#define MI_DEFAULT_ARENA_RESERVE (64L * 1024L)
+#include <stdint.h>
+/* The thread register: the TCB's self word, the stand-in TEB, or tp. */
+static inline uintptr_t kairo_rt_mi_thread_id(void) {
+    uintptr_t t;
+#if defined(__x86_64__) && defined(__ELF__)
+    __asm__("movq %%fs:0, %0" : "=r"(t));
+#elif defined(__x86_64__)
+    __asm__("movq %%gs:0x30, %0" : "=r"(t));
+#elif defined(__i386__) && defined(__ELF__)
+    __asm__("movl %%gs:0, %0" : "=r"(t));
+#elif defined(__i386__)
+    __asm__("movl %%fs:0x18, %0" : "=r"(t));
+#elif defined(__aarch64__)
+    __asm__("mov %0, x18" : "=r"(t));
+#elif defined(__riscv)
+    __asm__("mv %0, tp" : "=r"(t));
+#elif defined(__loongarch__)
+    __asm__("move %0, $tp" : "=r"(t));
+#else
+#error "rt/mimalloc.c: no thread register for this architecture"
+#endif
+    return t;
+}
+#define MI_PRIM_THREAD_ID() kairo_rt_mi_thread_id()
+/* mi_realpath, mimalloc's own API, which nothing in Kairo calls: there is
+ * no file system to resolve a path against. */
+#include <errno.h>
+static inline char *kairo_rt_mi_realpath(const char *fname, char *resolved) {
+    (void)fname;
+    (void)resolved;
+    errno = ENOSYS;
+    return 0;
+}
+#define realpath(fname, resolved) kairo_rt_mi_realpath(fname, resolved)
+/* options.c tells an output function from the C streams by address; there
+ * are no streams here, so no function is one of them. */
+#define stdout ((void *)0)
+#define stderr ((void *)0)
 #endif
 
 /* MinGW: mimalloc starts once, from its TLS callback, as with MSVC. Without
@@ -66,7 +137,32 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Watomic-alignment"
 #endif
+#if defined(__KAIRO_SYSTEM_STATIC_HEAP__)
+/* src/static.c's list, with rt/mimalloc_prim.h for src/prim/prim.c */
+#include "mimalloc.h"
+#include "mimalloc/internal.h"
+#include "mimalloc/src/alloc.c"
+#include "mimalloc/src/alloc-aligned.c"
+#include "mimalloc/src/alloc-posix.c"
+#include "mimalloc/src/arena.c"
+#include "mimalloc/src/bitmap.c"
+#include "mimalloc/src/heap.c"
+#include "mimalloc/src/init.c"
+#include "mimalloc/src/libc.c"
+#include "mimalloc/src/options.c"
+#include "mimalloc/src/os.c"
+#include "mimalloc/src/page.c"
+#include "mimalloc/src/page-map.c"
+#include "mimalloc/src/random.c"
+#include "mimalloc/src/stats.c"
+#include "mimalloc/src/subproc.c"
+#include "mimalloc/src/theap.c"
+#include "mimalloc/src/threadlocal.c"
+#include "mimalloc_prim.h"
+#include "mimalloc/src/prim/prim-tls.c"
+#else
 #include "mimalloc/src/static.c"
+#endif
 #if defined(__clang__)
 #pragma clang diagnostic pop
 #endif

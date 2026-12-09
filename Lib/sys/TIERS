@@ -28,6 +28,8 @@ lost net wasi: its WASI backend (wasi:sockets of preview 2) is not written yet; 
 lost net uefi: its firmware backend (the TCP4, TCP6, UDP4, UDP6 and DNS4 protocols) is not written yet
 lost pipe wasi: its stand-in (a ring buffer between two handles) is not written yet
 lost signal uefi, legacy, freestanding: its stand-in (the crash-handler hook) is not written yet
-lost osthread uefi: its backend (a core per thread through the MP services protocol) is not written yet
-lost osthread legacy, freestanding: its backend (a core per thread, started by INIT-SIPI on its own stack) is not written yet
-lost watch uefi, legacy: its stand-in (a journal sys::fs's changing calls feed, read through a stand-in pipe) is not written yet
+lost osthread freestanding: its stand-in (the no-OS scheduler on bare aarch64 and riscv64, with cores from PSCI and SBI HSM) is not written yet
+# osthread on uefi and legacy runs every thread on the boot core; still to come there: the other
+# cores (MP services before ExitBootServices, INIT-SIPI after it and with no firmware),
+# preemption on the UEFI boot core (wrapped firmware interrupt gates), guard pages, and
+# 16-bit code and loongarch64, where osthread is a compile error until their switch routine lands.

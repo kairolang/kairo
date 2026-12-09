@@ -48,8 +48,8 @@ import API::Toolchain::Toolchain
 
 pub class ELFArgs {
     /// --image: the generated linker script (ImageScript), written to a
-    /// temp file the link removes (LinkJob::temp_files), and lld's raw
-    /// binary output for the kinds that are one.
+    /// temp file the link removes (LinkJob::temp_files). The kinds that are
+    /// a raw binary link to job.flat_elf, set where `-o` is written.
     priv static fn _image(@inout job:  LinkJob,
                           const tc:    Toolchain,
                           @inout argv: [string],
@@ -94,9 +94,6 @@ pub class ELFArgs {
         job.temp_files.push(path.copy())
         argv.push("-T")
         argv.push(path)
-        if ImageScript::is_binary(o->image) {
-            argv.push("--oformat=binary")
-        }
     }
 
     static fn build(@inout job:  LinkJob,
@@ -252,8 +249,15 @@ pub class ELFArgs {
             }
         }
 
+        // A raw binary is cut from an ELF after the link (FlatImage): lld's
+        // own raw output makes no PT_TLS, which zeroes TP-relative offsets.
         argv.push("-o")
-        argv.push(job.output.copy())
+        if ImageScript::is_binary(o->image) {
+            job.flat_elf = job.output.copy() + ".elf"
+            argv.push(job.flat_elf.copy())
+        } else {
+            argv.push(job.output.copy())
+        }
 
         /// # crt startup
         var pic_crt = shared || pie || static_pie

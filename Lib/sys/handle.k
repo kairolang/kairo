@@ -483,7 +483,9 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
                     efi_position(h, EFI_END)
                 }
 
-                return efi_write(h, bytes)
+                const n = efi_write(h, bytes)
+                note_handle(h, N_MODIFIED)
+                return n
             }
         }
         eval if backend!(legacy16, legacy) {
@@ -491,7 +493,9 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
             if write != null && is_file(h) {
                 var p: unsafe *const u8 = &null
                 if bytes.size() != 0 { p = unsafe (&bytes[0] as unsafe *const u8) }
-                return (write ?? fat_write_none)(h.value, p, bytes.size(), true)
+                const n = (write ?? fat_write_none)(h.value, p, bytes.size(), true)
+                note_handle(h, N_MODIFIED)
+                return n
             }
         }
         return standin_console::console_write(h.value, bytes)
@@ -534,6 +538,7 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
                 efi_position(h, offset)
                 const n = efi_write(h, bytes)
                 efi_position(h, was)
+                note_handle(h, N_MODIFIED)
                 return n
             }
         }
@@ -555,6 +560,7 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
                     panic e
                 }
                 at(h.value, was)
+                note_handle(h, N_MODIFIED)
                 return n
             }
         }
@@ -567,11 +573,19 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
             return
         }
 
+        eval if backend!(uefi, legacy16, legacy) {
+            if is_file(h) {
+                untrack(h.value)
+            }
+        }
+
         eval if defined!(__UEFI__) {
             // after ExitBootServices the protocol's code may be gone: nothing to call
             if is_file(h) && efi_boot() != &null {
                 const unsafe *f = efi_file(h)
-                unsafe f->Close(f)
+                cold::firmware(fn ()|f| {
+                    unsafe f->Close(f)
+                })
             }
         }
         eval if backend!(legacy16, legacy) {
@@ -584,6 +598,138 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
 
     priv fn close_else(@move h: Handle) panic(FsError!) {
         close_raw_else(Handle::release(h))
+    }
+}
+
+eval if backend!(uefi, legacy16, legacy) {
+    // sys::watch's stand-in sees the program's own changes to its files:
+    // fs's changing calls and the writes here call `watch_note` after they
+    // succeed, while a watcher has it set. No watcher: one load and one
+    // branch. The kinds are watch's event kinds.
+    prot eval N_CREATED:  u8 = 0
+    prot eval N_REMOVED:  u8 = 1
+    prot eval N_MODIFIED: u8 = 2
+    prot eval N_METADATA: u8 = 3
+    prot eval N_RENAMED:  u8 = 4
+    prot static watch_note: (fn(u8, [const u8;], [const u8;], bool))? = null
+
+    // Every handle sys::fs opened on a file or directory, with the absolute
+    // "/"-separated path it names: a write, set_len or set_times through
+    // any handle, opened before a watcher or after, names its file.
+    priv static open_h: [isize]
+    priv static open_p: [[u8]]
+
+    priv fn watch_note_none(kind: u8, a: [const u8;], b: [const u8;], dir: bool) { }
+
+    prot inline fn watching() -> bool {
+        return watch_note != null
+    }
+
+    // Tells the watchers of a change at `a` (a rename: from `a` to `b`).
+    prot fn note(kind: u8, a: [const u8;], b: [const u8;], dir: bool) {
+        const f? = watch_note
+        if f != null {
+            (f ?? watch_note_none)(kind, a, b, dir)
+        }
+    }
+
+    // A change through the open file `h`.
+    @always_inline
+    prot inline fn note_handle(h: RawHandle, kind: u8) {
+        if watch_note != null {
+            note(kind, path_of(h.value), b"", false)
+        }
+    }
+
+    prot fn track(h: isize, path: [const u8;]) {
+        var p: [u8]
+        for c in path {
+            p.push(c)
+        }
+
+        open_h.push(h)
+        open_p.push(p)
+    }
+
+    priv fn untrack(h: isize) {
+        for var i: usize = 0; i < open_h.size(); ++i {
+            if open_h[i] == h {
+                open_h.swap_remove(i)
+                open_p.swap_remove(i)
+                return
+            }
+        }
+    }
+
+    // The path the open handle `h` names; empty when sys::fs did not open it.
+    prot fn path_of(h: isize) -> [const u8;] {
+        for var i: usize = 0; i < open_h.size(); ++i {
+            if open_h[i] == h {
+                return open_p[i]
+            }
+        }
+
+        return b""
+    }
+
+    // Where `p` is `base` or under it, ASCII case aside (FAT compares names
+    // so): the index in `p` of the rest past the separator, `p.size()` for
+    // `base` itself; else null. The root "/" holds every path.
+    prot fn under(base: [const u8;], p: [const u8;]) -> usize? {
+        var n = base.size()
+        if n == 1 && base[0] == 0x2F {
+            n = 0
+        }
+
+        if p.size() < n {
+            return null
+        }
+
+        for var i: usize = 0; i < n; ++i {
+            var x = base[i]
+            var y = p[i]
+            if x >= 0x41 && x <= 0x5A { x += 0x20 }
+            if y >= 0x41 && y <= 0x5A { y += 0x20 }
+            if x != y {
+                return null
+            }
+        }
+
+        if p.size() == n {
+            return n
+        }
+
+        if p[n] != 0x2F {
+            return null
+        }
+
+        return n + 1
+    }
+
+    // A rename moved `from` to `to`: every handle at or under `from` names
+    // its file under `to` now.
+    prot fn retrack(from: [const u8;], to: [const u8;]) {
+        for var i: usize = 0; i < open_p.size(); ++i {
+            const at? = under(from, open_p[i])
+            if at == null {
+                continue
+            }
+
+            var p: [u8]
+            for c in to {
+                p.push(c)
+            }
+
+            const rest = at ?? 0
+            if rest < open_p[i].size() {
+                p.push(0x2F)
+                for var k: usize = rest; k < open_p[i].size(); ++k {
+                    p.push(open_p[i][k])
+                }
+            }
+
+            open_p[i] = p
+        }
     }
 }
 
@@ -650,9 +796,15 @@ eval if defined!(__UEFI__) {
             return 0
         }
 
-        const unsafe *f = efi_file(h)
-        var n = cold::clamp_max(buf.size(), 0x7FFFFFFF) as cold::EfiUintn
-        efi_check(unsafe f->Read(f, unsafe &n, unsafe (&buf[0] as unsafe *void)))
+        const unsafe *f  = efi_file(h)
+        var          n   = cold::clamp_max(buf.size(), 0x7FFFFFFF) as cold::EfiUintn
+        const unsafe *np = unsafe &n
+        const unsafe *bp = unsafe (&buf[0] as unsafe *void)
+        var          r: efi_base::EFI_STATUS = 0
+        cold::firmware(fn ()|f, np, bp, *r| {
+            *r = unsafe f->Read(f, np, bp)
+        })
+        efi_check(r)
         return n as usize
     }
 
@@ -663,9 +815,15 @@ eval if defined!(__UEFI__) {
             return 0
         }
 
-        const unsafe *f = efi_file(h)
-        var n = cold::clamp_max(bytes.size(), 0x7FFFFFFF) as cold::EfiUintn
-        efi_check(unsafe f->Write(f, unsafe &n, unsafe (&bytes[0] as unsafe *const void as unsafe *void)))
+        const unsafe *f  = efi_file(h)
+        var          n   = cold::clamp_max(bytes.size(), 0x7FFFFFFF) as cold::EfiUintn
+        const unsafe *np = unsafe &n
+        const unsafe *bp = unsafe (&bytes[0] as unsafe *const void as unsafe *void)
+        var          r: efi_base::EFI_STATUS = 0
+        cold::firmware(fn ()|f, np, bp, *r| {
+            *r = unsafe f->Write(f, np, bp)
+        })
+        efi_check(r)
         return n as usize
     }
 
@@ -674,15 +832,24 @@ eval if defined!(__UEFI__) {
     prot fn efi_position(h: RawHandle, to: u64?) panic(FsError!) -> u64 {
         efi_live()
         const unsafe *f = efi_file(h)
+        var          r: efi_base::EFI_STATUS = 0
         if to != null {
-            efi_check(unsafe f->SetPosition(f, to))
+            const want: u64 = to
+            cold::firmware(fn ()|f, want, *r| {
+                *r = unsafe f->SetPosition(f, want)
+            })
+            efi_check(r)
             if to != EFI_END {
                 return to
             }
         }
 
-        var at: u64 = 0
-        efi_check(unsafe f->GetPosition(f, unsafe &at))
+        var          at: u64 = 0
+        const unsafe *ap     = unsafe &at
+        cold::firmware(fn ()|f, ap, *r| {
+            *r = unsafe f->GetPosition(f, ap)
+        })
+        efi_check(r)
         return at
     }
 }

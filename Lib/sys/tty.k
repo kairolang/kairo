@@ -235,9 +235,15 @@ eval if defined!(__UEFI__) {
                 return null
             }
 
-            var cols: cold::EfiUintn = 0
-            var rows: cold::EfiUintn = 0
-            if out->QueryMode(out, out->Mode->Mode as cold::EfiUintn, unsafe &cols, unsafe &rows) != 0 {
+            var          cols: cold::EfiUintn = 0
+            var          rows: cold::EfiUintn = 0
+            const unsafe *cp                  = unsafe &cols
+            const unsafe *rp                  = unsafe &rows
+            var          ok                   = false
+            cold::firmware(fn ()|out, cp, rp, *ok| {
+                *ok = unsafe out->QueryMode(out, out->Mode->Mode as cold::EfiUintn, cp, rp) == 0
+            })
+            if !ok {
                 return null
             }
 

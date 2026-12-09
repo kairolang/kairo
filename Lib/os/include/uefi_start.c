@@ -4,10 +4,11 @@
  *   the system table; it keeps both where the runtime (uefi_rt.c: the heap's
  *   pages, crash output on the console) and os::uefi find them, gives the
  *   heap its grow hook, points the x86 fault vectors at the runtime's
- *   handlers, runs the image's static constructors, since no loader does,
- *   then runs the program's efi_main with the same arguments and returns its
- *   status to firmware. Static destructors do not run: firmware reclaims
- *   the image.
+ *   handlers, gives the main thread its thread-local storage (thread_rt.c),
+ *   runs the image's static constructors, since no loader does, then runs
+ *   the program's efi_main with the same arguments and returns its status
+ *   to firmware, with the firmware's thread register put back. Static
+ *   destructors do not run: firmware reclaims the image.
  *
  *   Linked when the entry is the default. A program that names its own entry
  *   (--entry), or a --freestanding one (entry efi_main), gets no start code,
@@ -35,6 +36,9 @@ void           kairo_static_heap_set_grow(unsigned char *(*hook)(size_t, size_t 
 #if defined(__i386__) || defined(__x86_64__)
 void os_x86_faults_install(void);
 #endif
+void os_thread_boot(void);
+void os_thread_boot_undo(void);
+void os_thread_shutdown(void);
 
 typedef void (*os_uefi_ctor)(void);
 
@@ -71,6 +75,11 @@ size_t os_uefi_start(void *image, void *system_table) {
 #if defined(__i386__) || defined(__x86_64__)
     os_x86_faults_install();
 #endif
+    /* before the constructors: any of them may touch a thread-local */
+    os_thread_boot();
     os_uefi_ctors();
-    return efi_main(image, system_table);
+    size_t status = efi_main(image, system_table);
+    os_thread_shutdown();
+    os_thread_boot_undo();
+    return status;
 }
