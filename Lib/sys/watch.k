@@ -720,16 +720,47 @@ priv fn by_name(const ents: [Ent], @inout order: [usize]) {
         order.push(i)
     }
 
-    // insertion sort; listings are compared one directory at a time
-    for var i: usize = 1; i < order.size(); ++i {
-        const x = order[i]
-        var   j = i
-        while j > 0 && ent_less(ents[x].name, ents[order[j - 1]].name) {
-            order[j] = order[j - 1]
-            j -= 1
+    // heapsort: a directory of many entries is compared on each change
+    const n = order.size()
+    var start = n / 2
+    while start > 0 {
+        start -= 1
+        sift(ents, &order, start, n)
+    }
+
+    var end = n
+    while end > 1 {
+        end -= 1
+        const t = order[0]
+        order[0]   = order[end]
+        order[end] = t
+        sift(ents, &order, 0, end)
+    }
+}
+
+// Moves order[at] down the max-heap order[0..n] by name.
+priv fn sift(const ents: [Ent], @inout order: [usize], at: usize, n: usize) {
+    var i = at
+    loop {
+        var big = i
+        const l = 2 * i + 1
+        const r = l + 1
+        if l < n && ent_less(ents[order[big]].name, ents[order[l]].name) {
+            big = l
         }
 
-        order[j] = x
+        if r < n && ent_less(ents[order[big]].name, ents[order[r]].name) {
+            big = r
+        }
+
+        if big == i {
+            return
+        }
+
+        const t = order[i]
+        order[i]   = order[big]
+        order[big] = t
+        i = big
     }
 }
 
@@ -1343,6 +1374,9 @@ eval if defined!(__linux__) {
     // a descriptor's map value after inotify_rm_watch, until its IN_IGNORED is read
     priv eval RETIRING: u32 = 0xFFFFFFFE
 
+    // listings of one directory that may fail partway before its watch ends
+    priv eval LIST_TRIES: u8 = 3
+
     // what lx_open answers when a watch without its anchor's descriptor finds
     // the anchor no longer at its path
     priv eval MOVED: i32 = 0x40000001
@@ -1364,6 +1398,7 @@ eval if defined!(__linux__) {
         pub var rescan: bool = false // an origin whose event is Rescan, not Created
         pub var relist: bool = false // an origin whose cover lists again what is already covered
         pub var mark:   bool = false // in the subtree lx_reorigin is moving
+        pub var tries:  u8   = 0     // listings of it that failed partway
         pub var held:   bool = false // moved away, its rename's other half not seen yet
         pub var seen:   bool = false // found by the listing of a rescan
         pub var dying:  bool = false // in a subtree being dropped
@@ -1683,6 +1718,7 @@ eval if defined!(__linux__) {
         w.e.nodes[i].rescan = false
         w.e.nodes[i].relist = false
         w.e.nodes[i].mark   = false
+        w.e.nodes[i].tries  = 0
         w.e.nodes[i].held   = false
         w.e.nodes[i].seen   = false
         w.e.nodes[i].dying  = false
@@ -2248,8 +2284,23 @@ eval if defined!(__linux__) {
                 w.e.nodes[ix(k)].seen = true
                 lx_pend(&w, k, o)
             }
-        } catch e {
+        } catch e: PermissionDenied {
             failed = true
+        } catch e {
+            // a listing that failed partway (EIO, out of memory) leaves the
+            // node waiting: the walk lists it again, and gives up after a
+            // few tries with the watch's end, never with a gap
+            failed = true
+            if w.ws[wi].live && w.e.nodes[ix(n)].state == PENDING {
+                w.e.nodes[ix(n)].tries += 1
+                if w.e.nodes[ix(n)].tries < LIST_TRIES {
+                    w.e.queue.push(n)
+                    return listed
+                }
+
+                stop_watch(&w, &out, wi, IoError { kind: ErrorKind::Other, code: 0 })
+                return listed
+            }
         }
 
         if !w.ws[wi].live || w.e.nodes[ix(n)].state == FREE {
@@ -3278,6 +3329,7 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         pub var has_old: bool  = false // a RENAMED_OLD_NAME was the last record of the last completion
         pub var old:     [u8]          // its path
         pub var name:    [u16]         // UP: the anchor's name in its parent
+        pub var dir:     [u8]          // the directory the handle is on
 
         pub fn Root(self) {}
 
@@ -3290,6 +3342,8 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         pub var kill:  [unsafe *Root] // ended inside a take: cancelled at its end
         pub var wide:  [u16]          // scratch: a full path
         pub var units: [u16]          // scratch: a long name
+        pub var ids:   [u64]          // per watch: the anchor's volume serial and file index,
+        pub var idx:   [u64]          // read at add, to tell the anchor from what replaced it
         // a read always in flight on a private pipe, for the watcher's whole
         // life: close cancels it, so the last take comes even with no watch
         pub var lsrc:  poll::Source
@@ -3386,6 +3440,35 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         return unsafe win::GetFileAttributesW(unsafe wp.c_ptr())
     }
 
+    // The volume serial and file index of the directory `path`, or false.
+    priv fn win_id(path: [const u8;], @inout vol: u64, @inout idx: u64) -> bool {
+        var wp = WPath(OsStr::from_bytes(path))
+        if wp.invalid() {
+            return false
+        }
+
+        const share = winnt::FILE_SHARE_READ | winnt::FILE_SHARE_WRITE | winnt::FILE_SHARE_DELETE
+        const unsafe *h = unsafe win::CreateFileW(unsafe wp.c_ptr(), 0, share, &null, win_misc::OPEN_EXISTING, winbase::FILE_FLAG_BACKUP_SEMANTICS, &null)
+        if h == win::invalid_handle_value() {
+            return false
+        }
+
+        var info: win_types::BY_HANDLE_FILE_INFORMATION
+        const ok = unsafe win::GetFileInformationByHandle(h, unsafe &info) != 0
+        unsafe win::CloseHandle(h)
+        vol = info.dwVolumeSerialNumber
+        idx = ((info.nFileIndexHigh as u64) << 32) | (info.nFileIndexLow as u64)
+        return ok
+    }
+
+    // Whether watch `wi`'s anchor is still at its path: the same directory,
+    // not one made in its place.
+    priv fn win_anchor_here(const w: Watcher, wi: usize) -> bool {
+        var vol: u64 = 0
+        var idx: u64 = 0
+        return win_id(w.ws[wi].path, &vol, &idx) && vol == w.e.ids[wi] && idx == w.e.idx[wi]
+    }
+
     // Starts the next read of `r`. 0, or the code it failed with at once.
     priv fn win_issue(@inout w: Watcher, @inout p: Poller, r: unsafe *Root) unsafe -> i32 {
         const len = r->buf.size() as u32
@@ -3429,6 +3512,10 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         const unsafe *r = unsafe (made as unsafe *Root)
         r->h       = h
         r->watch   = wi
+        for var k: usize = 0; k < path.size(); ++k {
+            r->dir.push(path[k])
+        }
+
         r->role    = role
         r->filter  = filter
         r->subtree = subtree
@@ -3503,6 +3590,16 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             panic IoError { kind: ErrorKind::NotADirectory, code: winerror::ERROR_DIRECTORY as i32 }
         }
 
+        while w.e.ids.size() <= wi {
+            w.e.ids.push(0)
+            w.e.idx.push(0)
+        }
+
+        var vol: u64 = 0
+        var idx: u64 = 0
+        win_id(ab, &vol, &idx)
+        w.e.ids[wi] = vol
+        w.e.idx[wi] = idx
         const names   = (winnt::FILE_NOTIFY_CHANGE_FILE_NAME | winnt::FILE_NOTIFY_CHANGE_DIR_NAME) as u32
         const content = (winnt::FILE_NOTIFY_CHANGE_SIZE | winnt::FILE_NOTIFY_CHANGE_LAST_WRITE) as u32
         const meta    = (winnt::FILE_NOTIFY_CHANGE_ATTRIBUTES | winnt::FILE_NOTIFY_CHANGE_SECURITY | winnt::FILE_NOTIFY_CHANGE_CREATION) as u32
@@ -3513,8 +3610,12 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
                 win_root(&w, &p, wi, ab, META, meta, tree)
             }
 
-            // the anchor's parent says when the anchor goes; a volume's root has none
-            if scope != Scope::Entry {
+            // the anchor's parent says when the anchor goes or is renamed
+            // away (every scope: an Entry's anchor is the entry's directory);
+            // a volume's root has none. Where the parent may not be listed the
+            // watch has no such handle: a removed anchor still fails its own
+            // read, and a rename of it away goes unseen.
+            if true {
                 var i = ab.size()
                 while i > 0 && ab[i - 1] != 0x5C {
                     i -= 1
@@ -3522,14 +3623,21 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
 
                 if i > 0 && i < ab.size() && !(i == 3 && ab[1] == 0x3A) || (i == 3 && ab[1] == 0x3A && ab.size() > 3) {
                     const parent = if i == 3 => ab[0..3] else => ab[0..(i - 1)]
-                    var unsafe *up = win_root(&w, &p, wi, parent, UP, names | (if what.metadata => meta else => 0), false)
-                    var wn: [u16]
-                    var wp = WPath(OsStr::from_bytes(ab[i..ab.size()]), true)
-                    const unsafe *u = unsafe (wp.c_ptr() as unsafe *const u16)
-                    var k: usize = 0
-                    while *(u + k) != 0 {
-                        up->name.push(*(u + k))
-                        k += 1
+                    const upmeta = what.metadata && scope != Scope::Entry
+                    var up: unsafe *Root = &null
+                    try {
+                        up = win_root(&w, &p, wi, parent, UP, names | (if upmeta => meta else => 0), false)
+                    } catch e: PermissionDenied {
+                    }
+
+                    if up != &null {
+                        var wp = WPath(OsStr::from_bytes(ab[i..ab.size()]), true)
+                        const unsafe *u = unsafe (wp.c_ptr() as unsafe *const u16)
+                        var k: usize = 0
+                        while *(u + k) != 0 {
+                            up->name.push(*(u + k))
+                            k += 1
+                        }
                     }
                 }
             }
@@ -3715,7 +3823,7 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
                 win_lost(&w, &out, r)
             } else {
                 // a deleted anchor fails its own read (access denied)
-                const there = win_attrs(w.ws[wi].path) != win_misc::INVALID_FILE_ATTRIBUTES
+                const there = win_anchor_here(w, wi)
                 stop_watch(&w, &out, wi, if there => e else => IoError { kind: ErrorKind::NotFound, code: winerror::ERROR_FILE_NOT_FOUND as i32 })
             }
         } else if cb == 0 {
@@ -3743,7 +3851,7 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
 
         const code = win_issue(&w, &p, r)
         if code != 0 {
-            const there = win_attrs(w.ws[wi].path) != win_misc::INVALID_FILE_ATTRIBUTES
+            const there = win_anchor_here(w, wi)
             stop_watch(&w, &out, wi, if there => io_error(code) else => IoError { kind: ErrorKind::NotFound, code: code })
             win_free(&w, &p, r)
         }
@@ -3757,7 +3865,8 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         const wi = r->watch
         r->has_old = false
         if r->role == UP {
-            if win_attrs(w.ws[wi].path) == win_misc::INVALID_FILE_ATTRIBUTES {
+            // the parent's records were lost: the anchor may have gone with them
+            if !win_anchor_here(w, wi) {
                 stop_watch(&w, &out, wi, IoError { kind: ErrorKind::NotFound, code: winerror::ERROR_FILE_NOT_FOUND as i32 })
             }
 
@@ -3806,10 +3915,10 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         return FileType::File
     }
 
-    // `name` below the anchor of `wi` as a full path, terminated, into `w.e.wide`.
-    priv fn win_full(@inout w: Watcher, wi: usize, name: [const u16;]) {
+    // `name` below the directory `dir` as a full path, terminated, into `w.e.wide`.
+    priv fn win_full(@inout w: Watcher, dir: [const u8;], name: [const u16;]) {
         w.e.wide.clear()
-        var wp = WPath(OsStr::from_bytes(w.ws[wi].path))
+        var wp = WPath(OsStr::from_bytes(dir))
         const unsafe *u = unsafe (wp.c_ptr() as unsafe *const u16)
         var k: usize = 0
         unsafe {
@@ -3830,7 +3939,7 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
     // A name that may be a short (8.3) alias, `~` in some part: its long
     // form, into `w.e.units`; false when the entry is gone and it cannot
     // be expanded.
-    priv fn win_long(@inout w: Watcher, wi: usize, name: [const u16;]) -> bool {
+    priv fn win_long(@inout w: Watcher, dir: [const u8;], name: [const u16;]) -> bool {
         w.e.units.clear()
         var alias = false
         for var i: usize = 0; i < name.size(); ++i {
@@ -3842,7 +3951,7 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             return true
         }
 
-        win_full(&w, wi, name)
+        win_full(&w, dir, name)
         var buf: [u16]
         buf.resize(32768, 0)
         const n = unsafe win::GetLongPathNameW(unsafe (&w.e.wide[0] as unsafe *const u16 as unsafe *const c_wchar), unsafe (&buf[0] as unsafe *u16 as unsafe *c_wchar), 32768)
@@ -3918,11 +4027,22 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             }
 
             first = false
+            const dir: [const u8;] = r->dir
             if role == UP || entry {
-                if win_same_name(name, en) {
+                // the name may be a short alias of the entry's or the anchor's
+                if !win_long(&w, dir, name) {
+                    if role == UP {
+                        if !win_anchor_here(w, wi) {
+                            stop_watch(&w, &out, wi, IoError { kind: ErrorKind::NotFound, code: winerror::ERROR_FILE_NOT_FOUND as i32 })
+                        }
+                    } else {
+                        const a = out.mark()
+                        out.push(K_RESCAN, w.ws[wi].id, null, a, a)
+                    }
+                } else if win_same_name(w.e.units, en) {
                     win_own(&w, &out, r, action, ty)
                 }
-            } else if !win_long(&w, wi, name) {
+            } else if !win_long(&w, dir, name) {
                 // a short name of an entry that is gone: its directory is rescanned
                 var cut = name.size()
                 while cut > 0 && name[cut - 1] != 0x5C {
@@ -3934,7 +4054,7 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
                 out.push(K_RESCAN, w.ws[wi].id, null, a, a)
             } else {
                 if ty == null && !r->ex && (action == winnt::FILE_ACTION_ADDED || action == winnt::FILE_ACTION_RENAMED_NEW_NAME) {
-                    win_full(&w, wi, w.e.units)
+                    win_full(&w, dir, w.e.units)
                     const at = unsafe win::GetFileAttributesW(unsafe (&w.e.wide[0] as unsafe *const u16 as unsafe *const c_wchar))
                     if at != win_misc::INVALID_FILE_ATTRIBUTES {
                         ty = win_type(at, 0)
@@ -4098,6 +4218,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         pub var diff:   [Diff]
         pub var pathv:  [u32]
         pub var stack:  [u32]
+        pub var fill:   [u32] // directories kq_fill has yet to list
         pub var text:   [u8]
         pub var fse:    Fse
 
@@ -4303,12 +4424,18 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         return true
     }
 
-    // Reads every event the private kqueue holds.
+    // Reads the events the private kqueue holds, until the batch's text
+    // passes its cap; what is left keeps the kqueue readable, so the next
+    // take comes at once.
     priv fn kq_drain(@inout w: Watcher, @inout out: Batch) unsafe {
         var zero: posix_types::Timespec
         zero.tv_sec  = 0
         zero.tv_nsec = 0
         loop {
+            if out.text_size() >= 4 * w.limits.buffer_bytes {
+                return
+            }
+
             const n = kq_call(w.e.kq, &null, 0, unsafe &w.e.evs[0], 64, unsafe &zero)
             if n <= 0 {
                 return
@@ -4663,7 +4790,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     // Covers the entry `e` under directory node `x`: a node, its descriptor
     // registered before anything is reported, and for a directory of a
     // `Tree` everything in it. The node, or NONE when a limit stopped the watch.
-    priv fn kq_cover(@inout w: Watcher, @inout out: Batch, x: u32, name: [const u8;], dev: u64, ino: u64, ty: u8) unsafe -> u32 {
+    priv fn kq_cover(@inout w: Watcher, @inout out: Batch, x: u32, name: [const u8;], dev: u64, ino: u64, ty: u8, fill: bool) unsafe -> u32 {
         const wi = kx(w.e.nodes[kx(x)].watch)
         if w.e.limit != 0 && w.e.count >= w.e.limit {
             stop_watch(&w, &out, wi, limit_error(0))
@@ -4675,8 +4802,10 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         w.e.nodes[kx(n)].ino = ino
         w.e.nodes[kx(n)].ty  = ty
         const fd = kq_open_at(w.e.nodes[kx(x)].fd, name, ty)
-        if fd == -1 && cold::libc_code() == posix_errno::EMFILE {
-            stop_watch(&w, &out, wi, limit_error(posix_errno::EMFILE))
+        // out of descriptors, the process's or the system's: the watch can
+        // no longer cover its scope
+        if fd == -1 && (cold::libc_code() == posix_errno::EMFILE || cold::libc_code() == posix_errno::ENFILE) {
+            stop_watch(&w, &out, wi, limit_error(cold::libc_code()))
             return NONE
         }
 
@@ -4693,8 +4822,10 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             if fd == -1 {
                 // a directory this process may not read stays uncovered
                 kq_rescan(&w, &out, wi, x)
-            } else {
+            } else if fill {
                 kq_fill(&w, &out, n)
+            } else {
+                w.e.fill.push(n)
             }
         }
 
@@ -4703,19 +4834,33 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
 
     // Covers what the directory node `x` holds now; for a `Tree`, all the
     // way down. Each listing comes after the directory's registration.
-    priv fn kq_fill(@inout w: Watcher, @inout out: Batch, x: u32) unsafe {
-        const wi = kx(w.e.nodes[kx(x)].watch)
-        if !kq_list(&w, x) {
-            kq_rescan(&w, &out, wi, if w.e.nodes[kx(x)].parent == NONE => x else => w.e.nodes[kx(x)].parent)
-            return
+    priv fn kq_fill(@inout w: Watcher, @inout out: Batch, top: u32) unsafe {
+        const wi = kx(w.e.nodes[kx(top)].watch)
+        const base = w.e.fill.size()
+        w.e.fill.push(top)
+        // a work list, not recursion: a deep tree costs no stack
+        while w.e.fill.size() > base && w.ws[wi].live {
+            const x = w.e.fill[w.e.fill.size() - 1]
+            w.e.fill.pop()
+            if !w.e.nodes[kx(x)].live {
+                continue
+            }
+
+            if !kq_list(&w, x) {
+                kq_rescan(&w, &out, wi, if w.e.nodes[kx(x)].parent == NONE => x else => w.e.nodes[kx(x)].parent)
+                continue
+            }
+
+            var mine: [Ent] = w.e.cur
+            w.e.cur = []
+            for var i: usize = 0; i < mine.size() && w.ws[wi].live; ++i {
+                kq_cover(&w, &out, x, mine[i].name, mine[i].dev, mine[i].ino, mine[i].ty, false)
+            }
+
+            w.e.cur = mine
         }
 
-        // the listing is reused by the covers below it: take it out first
-        var mine: [Ent] = w.e.cur
-        w.e.cur = []
-        for var i: usize = 0; i < mine.size() && w.ws[wi].live; ++i {
-            kq_cover(&w, &out, x, mine[i].name, mine[i].dev, mine[i].ino, mine[i].ty)
-        }
+        w.e.fill.truncate(base)
     }
 
     priv fn kq_rescan(@inout w: Watcher, @inout out: Batch, wi: usize, x: u32) {
@@ -4891,7 +5036,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             return
         }
 
-        const n = kq_cover(&w, &out, x, cur[e].name, cur[e].dev, cur[e].ino, cur[e].ty)
+        const n = kq_cover(&w, &out, x, cur[e].name, cur[e].dev, cur[e].ino, cur[e].ty, true)
         if n != NONE && w.ws[wi].live {
             kq_emit(&w, &out, K_CREATED, wi, n, kq_type_of(cur[e].ty))
         }
@@ -5151,6 +5296,12 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             os_drop(&w, wi)
             panic e
         }
+
+        // what the add queued (a Rescan of a directory it could not read)
+        // needs a take: the private kqueue's user event makes one
+        if w.late.count() != 0 {
+            kq_change(w.e.kq, KQ_USER, kq_event::EVFILT_USER, 0, kq_event::NOTE_TRIGGER, 0, 0)
+        }
     }
 }
 
@@ -5176,7 +5327,8 @@ eval if defined!(__APPLE__) {
         pub var lock:    u32          = 0  // the ring's spin lock: the callback's thread and the poller's
         pub var ring:    [u8]              // records; never past its capacity, so the callback never allocates
         pub var spare:   [u8]
-        pub var lost:    [u32]             // watches whose records the full ring dropped
+        pub var lost:    [bool]            // per watch: the full ring dropped its records
+        pub var anylost: bool         = false
         pub var streams: [usize]           // per watch: its stream, 0 none
         pub var infos:   [unsafe *FseInfo] // per watch: its callback's info
         pub var pdev:    [u64]             // per watch: the anchor's parent, device and inode
@@ -5207,6 +5359,7 @@ eval if defined!(__APPLE__) {
         w.e.fse.ring.reserve(4 * w.limits.buffer_bytes)
         w.e.fse.spare.reserve(4 * w.limits.buffer_bytes)
         w.e.fse.lost.clear()
+        w.e.fse.anylost = false
         w.e.fse.streams.clear()
         w.e.fse.infos.clear()
     }
@@ -5230,7 +5383,9 @@ eval if defined!(__APPLE__) {
 
                 const need = FSE_HEAD + len as usize
                 if f->ring.size() + need > f->ring.capacity() {
-                    f->lost.push(fi->watch)
+                    // one flag: one Rescan, and no allocation on this thread
+                    f->lost[fi->watch as usize] = true
+                    f->anylost = true
                     continue
                 }
 
@@ -5244,7 +5399,7 @@ eval if defined!(__APPLE__) {
                 }
             }
 
-            const wake = was_empty && (f->ring.size() != 0 || f->lost.size() != 0)
+            const wake = was_empty && (f->ring.size() != 0 || f->anylost)
             fse_unlock(&*f)
             if wake {
                 kq_change(f->kq, KQ_USER, kq_event::EVFILT_USER, 0, kq_event::NOTE_TRIGGER, 0, 0)
@@ -5270,6 +5425,10 @@ eval if defined!(__APPLE__) {
             w.e.fse.infos.push(&null)
             w.e.fse.pdev.push(0)
             w.e.fse.pino.push(0)
+            // grown under the lock: a running callback reads it
+            fse_lock(&w.e.fse)
+            w.e.fse.lost.push(false)
+            fse_unlock(&w.e.fse)
         }
 
         var st: posix_types::Stat
@@ -5427,16 +5586,22 @@ eval if defined!(__APPLE__) {
         var recs: [u8] = w.e.fse.ring
         w.e.fse.ring  = w.e.fse.spare
         w.e.fse.spare = []
-        var lost: [u32] = w.e.fse.lost
-        w.e.fse.lost = []
-        fse_unlock(&w.e.fse)
-        for var i: usize = 0; i < lost.size(); ++i {
-            const wi = lost[i] as usize
-            if w.ws[wi].live {
-                const a = out.mark()
-                out.push(K_RESCAN, w.ws[wi].id, null, a, a)
+        var lost = false
+        if w.e.fse.anylost {
+            for var wi: usize = 0; wi < w.e.fse.lost.size(); ++wi {
+                if w.e.fse.lost[wi] {
+                    w.e.fse.lost[wi] = false
+                    if w.ws[wi].live {
+                        const a = out.mark()
+                        out.push(K_RESCAN, w.ws[wi].id, null, a, a)
+                    }
+                }
             }
+
+            w.e.fse.anylost = false
         }
+
+        fse_unlock(&w.e.fse)
 
         var at: usize = 0
         while at + FSE_HEAD <= recs.size() {
@@ -5459,13 +5624,33 @@ eval if defined!(__APPLE__) {
             return
         }
 
-        // FSEvents gives resolved paths: the anchor's own is stripped
+        // FSEvents gives resolved paths: the anchor's own is stripped; a path
+        // on the data volume comes with its firmlink's prefix
         const root: [const u8;] = w.ws[wi].path
-        if path.size() < root.size() || !same_bytes(path[0..root.size()], root) {
+        var at? = fse_under(path, root)
+        if at == null {
+            const data = b"/System/Volumes/Data"
+            if path.size() > data.size() && same_bytes(path[0..data.size()], data) {
+                at = fse_under(path[data.size()..path.size()], root)
+                if at != null {
+                    at = at + data.size()
+                }
+            }
+        }
+
+        if at == null {
+            // a loss the OS reports about a path above the anchor is a loss in it
+            if (flags & (fse_flags::FSE_MUST_SCAN_SUB_DIRS | fse_flags::FSE_USER_DROPPED | fse_flags::FSE_KERNEL_DROPPED)) != 0 {
+                const a = out.mark()
+                out.push(K_RESCAN, w.ws[wi].id, null, a, a)
+            } else if (flags & fse_flags::FSE_ROOT_CHANGED) != 0 {
+                fse_follow(&w, &out, wi)
+            }
+
             return
         }
 
-        var rel = path[root.size()..path.size()]
+        var rel = path[(at ?? 0)..path.size()]
         if rel.size() != 0 {
             if rel[0] != 0x2F {
                 return
@@ -5539,6 +5724,10 @@ eval if defined!(__APPLE__) {
             } else if kind == S_REMOVED {
                 out.put(rel)
                 out.push(K_REMOVED, id32, ty, a, a)
+            } else if kind == S_RENAME_FROM && id == 0 {
+                // no file id to pair by: the half goes out alone
+                out.put(rel)
+                out.push(K_REMOVED, id32, ty, a, a)
             } else if kind == S_RENAME_FROM {
                 var s = w.pairs.free() ?? PAIR_SLOTS
                 if s == PAIR_SLOTS {
@@ -5548,7 +5737,11 @@ eval if defined!(__APPLE__) {
 
                 w.pairs.hold(s, id, wi as u32, 1 + (if ty == FileType::Dir => 1 else => 0) as u32, rel, time::monotonic_ns() + PAIR_WINDOW)
             } else if kind == S_RENAME_TO {
-                const s? = w.pairs.find(id)
+                var s: usize? = null
+                if id != 0 {
+                    s = w.pairs.find(id)
+                }
+
                 if s != null && w.pairs.b(s) != 0 && w.pairs.a(s) == wi as u32 {
                     out.put(w.pairs.name(s))
                     const b = out.mark()
@@ -5567,6 +5760,20 @@ eval if defined!(__APPLE__) {
                 out.push(K_METADATA, id32, null, a, a)
             }
         }
+    }
+
+    // Where the part of `path` below `root` starts (at its separator, or the
+    // end), or null when `path` is not `root` or below it.
+    priv fn fse_under(path: [const u8;], root: [const u8;]) -> usize? {
+        if path.size() < root.size() || !same_bytes(path[0..root.size()], root) {
+            return null
+        }
+
+        if path.size() > root.size() && path[root.size()] != 0x2F {
+            return null
+        }
+
+        return root.size()
     }
 
     // An FSEvents rename half whose partner did not come: Removed.

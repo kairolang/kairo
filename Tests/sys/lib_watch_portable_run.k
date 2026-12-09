@@ -274,6 +274,12 @@ fn run(@inout p: poll::Poller) panic(NetError!) {
     log.clear()
     fs::remove_dir(OsStr::of("gone"))
     pump(&p, &w, &log, 200)
+    // W-6 for an Entry watch: its anchor (the entry's directory) renamed away
+    mkdir("ea")
+    const ea = add(&p, &w, "ea/t", Scope::Entry)
+    mv("ea", "eb")
+    pump(&p, &w, &log, 200)
+    check(43, "an Entry's anchor renamed away: Stopped", has(log, f"{ea} X"), log)
     check_native(43, "anchor removed: Stopped", has(log, f"{g} X"), log)
     check(46, "close: nothing completes after", shut(&p, &w) == 1, log)
     // a watcher with no watch still ends with one take that says false
