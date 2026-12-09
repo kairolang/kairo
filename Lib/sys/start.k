@@ -61,7 +61,13 @@ eval if backend!(linux, darwin, freebsd, netbsd, windows) {
 
     priv fn setup() -> bool {
         eval if backend!(linux, darwin, freebsd, netbsd) {
-            unsafe sig_install(posix_misc::SIGPIPE, posix_libc::sig_ign(), 0, &null)
+            unsafe sig_install(
+                posix_misc::SIGPIPE,
+                posix_libc::sig_ign(),
+                0,
+                &null,
+            )
+
             for var fd: i32 = 0; fd < 3; ++fd {
                 if posix_libc::fcntl(fd, posix_fcntl::F_GETFD, 0) != -1
                     || cold::libc_code() != posix_errno::EBADF {
@@ -115,8 +121,13 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     // reason goes to fd 1 if it is open, else nowhere.
     priv fn cannot_open_null() {
         const why = b"sys: cannot open /dev/null for a closed standard descriptor\n"
-        if posix_libc::fcntl(2, posix_fcntl::F_GETFD, 0) == -1 && posix_libc::fcntl(1, posix_fcntl::F_GETFD, 0) != -1 {
-            unsafe posix_libc::write(1, why.data() as unsafe *const void, why.size())
+        if posix_libc::fcntl(2, posix_fcntl::F_GETFD, 0) == -1
+            && posix_libc::fcntl(1, posix_fcntl::F_GETFD, 0) != -1 {
+            unsafe posix_libc::write(
+                1,
+                why.data() as unsafe *const void,
+                why.size(),
+            )
         }
 
         crash!("sys: cannot open /dev/null for a closed standard descriptor")

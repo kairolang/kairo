@@ -19,6 +19,7 @@ import module::cold
 import module::cpu as sys_cpu
 import module::error::*
 import os::arch::cpu as arch_cpu
+import module::sync
 
 eval if defined!(__UEFI__) {
     import module::handle as sys_handle
@@ -45,13 +46,22 @@ priv eval ALL_ONES: u64 = 0xFFFFFFFFFFFFFFFF
 // how many words the first-use self-test draws
 priv eval SELF_TEST_WORDS: usize = 8
 
-/// What is known about one source of words: whether its first-use self-test
-/// has run (0 not yet, 1 passed, 2 failed for good) and the last word it
+// the states of Health.tested
+priv eval UNTESTED: u32 = 0
+priv eval OK:       u32 = 1
+priv eval FAILED:   u32 = 2
+priv eval TESTING:  u32 = 3
+
+/// What is known about one source of words: where its first-use self-test
+/// stands (0 not yet, 1 passed, 2 failed for good, 3 running; moved only by
+/// compare and swap, so exactly one thread runs it) and the last word it
 /// gave. `sys::rand` has one for the processor; a test makes its own for an
-/// injected source. Shared between threads without a lock: a race can at
-/// worst reject one good word or accept one repeat.
+/// injected source. Threads share it without a lock: `last` is atomic, and
+/// two threads may compare against the same previous word, which at worst
+/// accepts one repeat; the check is best effort across threads, and exact
+/// for one.
 pub struct Health {
-    pub var tested: u8
+    pub var tested: u32
     pub var last:   u64
 }
 
@@ -66,6 +76,38 @@ priv inline fn cpu_has_source() -> bool {
         return sys_cpu::has(.Rndr)
     } else {
         return false
+    }
+}
+
+// `last` as an atomic. i386 has no 64-bit atomic access for a u64 (it is
+// 4-aligned there and the compiler answers with a library call that is not
+// linked): two relaxed halves, and a pair torn between two threads is one
+// more word the best-effort repeat check may mix up.
+priv inline fn load_last(@inout h: Health) -> u64 {
+    eval if defined!(__i386__) {
+        const lo   = unsafe (&h.last as unsafe *u32 as *u32)
+        const hi   = unsafe (((&h.last as unsafe *u32) + 1) as *u32)
+        const low  = __builtin_atomic_load(lo, MemoryOrder::Relaxed) as u64
+        const high = __builtin_atomic_load(hi, MemoryOrder::Relaxed) as u64
+        return low | (high << 32)
+    } else {
+        return __builtin_atomic_load(&h.last, MemoryOrder::Relaxed)
+    }
+}
+
+priv inline fn store_last(@inout h: Health, v: u64) {
+    eval if defined!(__i386__) {
+        const lo = unsafe (&h.last as unsafe *u32 as *u32)
+        const hi = unsafe (((&h.last as unsafe *u32) + 1) as *u32)
+        __builtin_atomic_store(
+            lo,
+            (v & 0xFFFFFFFF) as u32,
+            MemoryOrder::Relaxed,
+        )
+
+        __builtin_atomic_store(hi, (v >> 32) as u32, MemoryOrder::Relaxed)
+    } else {
+        __builtin_atomic_store(&h.last, v, MemoryOrder::Relaxed)
     }
 }
 
@@ -103,8 +145,8 @@ priv fn cpu_word(out: unsafe *u64) -> bool {
 priv fn word(src: fn(unsafe *u64) -> bool, @inout h: Health) panic(FsError!) -> u64 {
     var v: u64 = 0
     for var i: usize = 0; i < TRIES; ++i {
-        if src(unsafe &v) && v != 0 && v != ALL_ONES && v != h.last {
-            h.last = v
+        if src(unsafe &v) && v != 0 && v != ALL_ONES && v != load_last(&h) {
+            store_last(&h, v)
             return v
         }
     }
@@ -141,17 +183,46 @@ priv fn self_test(src: fn(unsafe *u64) -> bool) -> bool {
     return differ
 }
 
+// The self-test's verdict: its winner runs it, every other thread sleeps on
+// the state (the scheduler's wait once threads run, else sync's spin) until
+// it is OK or FAILED. FAILED is final.
+priv fn settle(src: fn(unsafe *u64) -> bool, @inout h: Health) -> u32 {
+    var idle = UNTESTED
+    if __builtin_atomic_cas(
+        &h.tested,
+        &idle,
+        TESTING,
+        false,
+        MemoryOrder::Acquire,
+        MemoryOrder::Acquire,
+    ) {
+        const verdict = if self_test(src) => OK else => FAILED
+        __builtin_atomic_store(&h.tested, verdict, MemoryOrder::Release)
+        sync::wake_all(&h.tested)
+        return verdict
+    }
+
+    var state = idle
+    while state == TESTING {
+        sync::wait(&h.tested, TESTING, null)
+        state = __builtin_atomic_load(&h.tested, MemoryOrder::Acquire)
+    }
+
+    return state
+}
+
 /// Fills `buf` from the words of `src` (a processor's random instruction, or
 /// a test's stand-in for one) and returns its size. The first call on `h`
 /// runs the self-test; every word is checked as `word` says. Raises
 /// `Unsupported`, never a constant output, when the source fails either.
 pub fn fill_checked(@inout buf: [u8;], src: fn(unsafe *u64) -> bool, @inout h: Health) panic(FsError!) -> usize {
-    const n = buf.size()
-    if h.tested == 0 {
-        h.tested = if self_test(src) => 1 else => 2
+    const n     = buf.size()
+    var   state = __builtin_atomic_load(&h.tested, MemoryOrder::Acquire)
+    if state != OK {
+        state = settle(src, &h)
     }
 
-    if h.tested != 1 {
+    if state != OK {
         panic Unsupported { code: 0 }
     }
 

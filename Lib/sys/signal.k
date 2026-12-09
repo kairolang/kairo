@@ -23,8 +23,8 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-import module::error::*
 import module::cold
+import module::error::*
 import module::start as sys_start
 
 // Watch's imports, only where it exists. handle as a module, not its
@@ -38,17 +38,19 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     import os::posix::errno as posix_errno
     import os::posix::libc as posix_libc
-    import os::posix::types as posix_types
     import os::posix::misc as posix_misc
+    import os::posix::types as posix_types
 }
+
 eval if defined!(__linux__) {
-    import os::linux::sys as linux_sys
     import os::arch::cpu as arch_cpu
+    import os::linux::sys as linux_sys
 }
+
 eval if defined!(_WIN32) {
+    import os::windows::misc as win_misc
     import os::windows::sys as win
     import os::windows::types as win_types
-    import os::windows::misc as win_misc
     import os::windows::winbase as winbase
     import os::windows::winerror_error as winerror
 }
@@ -70,20 +72,56 @@ pub enum Signal derives u8 {
 /// The OS's number for `s`, or null when this OS has no such signal.
 pub fn number(s: Signal) -> i32? {
     eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
-        if s == Signal::Interrupt { return posix_misc::SIGINT }
-        if s == Signal::Quit { return posix_misc::SIGQUIT }
-        if s == Signal::Terminate { return posix_misc::SIGTERM }
-        if s == Signal::Hangup { return posix_misc::SIGHUP }
-        if s == Signal::User1 { return posix_misc::SIGUSR1 }
-        if s == Signal::User2 { return posix_misc::SIGUSR2 }
-        if s == Signal::Child { return posix_misc::SIGCHLD }
-        if s == Signal::Pipe { return posix_misc::SIGPIPE }
-        if s == Signal::WindowChange { return posix_misc::SIGWINCH }
+        if s == Signal::Interrupt {
+            return posix_misc::SIGINT
+        }
+
+        if s == Signal::Quit {
+            return posix_misc::SIGQUIT
+        }
+
+        if s == Signal::Terminate {
+            return posix_misc::SIGTERM
+        }
+
+        if s == Signal::Hangup {
+            return posix_misc::SIGHUP
+        }
+
+        if s == Signal::User1 {
+            return posix_misc::SIGUSR1
+        }
+
+        if s == Signal::User2 {
+            return posix_misc::SIGUSR2
+        }
+
+        if s == Signal::Child {
+            return posix_misc::SIGCHLD
+        }
+
+        if s == Signal::Pipe {
+            return posix_misc::SIGPIPE
+        }
+
+        if s == Signal::WindowChange {
+            return posix_misc::SIGWINCH
+        }
+
         return posix_misc::SIGALRM
     } else if defined!(_WIN32) {
-        if s == Signal::Interrupt { return win_misc::CTRL_C_EVENT as i32 }
-        if s == Signal::Quit { return win_misc::CTRL_BREAK_EVENT as i32 }
-        if s == Signal::Terminate { return win_misc::CTRL_CLOSE_EVENT as i32 }
+        if s == Signal::Interrupt {
+            return win_misc::CTRL_C_EVENT as i32
+        }
+
+        if s == Signal::Quit {
+            return win_misc::CTRL_BREAK_EVENT as i32
+        }
+
+        if s == Signal::Terminate {
+            return win_misc::CTRL_CLOSE_EVENT as i32
+        }
+
         return null
     } else {
         return null
@@ -103,7 +141,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     /// close, 20 s for shutdown by default), so the program finishes up then.
     pub class Watch {
         priv var _pipe: pipe::Pipe
-        priv var _mask: u16 = 0 // bit per Signal value: what this Watch installed
+        priv var _mask: u16        = 0 // bit per Signal value: what this Watch installed
         priv var _old:  OldActions
 
         priv fn Watch(self, @move p: pipe::Pipe) {
@@ -181,8 +219,13 @@ pub fn raise(s: Signal) panic(SpawnError!)
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     priv fn set_action(s: Signal, handler: posix_types::SigHandler) panic(SpawnError!) {
         const n? = number(s)
-        if n == null { panic Unsupported { code: 0 } }
-        if unsafe sys_start::sig_install(n, handler, 0, &null) == -1 { cold::spawn_errno() }
+        if n == null {
+            panic Unsupported { code: 0 }
+        }
+
+        if unsafe sys_start::sig_install(n, handler, 0, &null) == -1 {
+            cold::spawn_errno()
+        }
     }
 
     priv fn reset_posix(s: Signal) panic(SpawnError!) {
@@ -195,8 +238,13 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
     priv fn raise_posix(s: Signal) panic(SpawnError!) {
         const n? = number(s)
-        if n == null { panic Unsupported { code: 0 } }
-        if posix_libc::raise(n) != 0 { cold::spawn_errno() }
+        if n == null {
+            panic Unsupported { code: 0 }
+        }
+
+        if posix_libc::raise(n) != 0 {
+            cold::spawn_errno()
+        }
     }
 }
 
@@ -204,8 +252,13 @@ eval if defined!(_WIN32) {
     // Only Ctrl+C can be turned off and on for a process: a null handler
     // with TRUE ignores it, with FALSE restores it.
     priv fn set_ctrl_c(s: Signal, off: i32) panic(SpawnError!) {
-        if s != Signal::Interrupt { panic Unsupported { code: winerror::ERROR_NOT_SUPPORTED as i32 } }
-        if unsafe win::SetConsoleCtrlHandler(&null, off) == 0 { cold::spawn_bool() }
+        if s != Signal::Interrupt {
+            panic Unsupported { code: winerror::ERROR_NOT_SUPPORTED as i32 }
+        }
+
+        if unsafe win::SetConsoleCtrlHandler(&null, off) == 0 {
+            cold::spawn_bool()
+        }
     }
 
     priv fn reset_windows(s: Signal) panic(SpawnError!) {
@@ -219,8 +272,13 @@ eval if defined!(_WIN32) {
     // GenerateConsoleCtrlEvent sends only Ctrl+C and Ctrl+Break
     priv fn raise_windows(s: Signal) panic(SpawnError!) {
         const n? = number(s)
-        if n == null || s == Signal::Terminate { panic Unsupported { code: winerror::ERROR_NOT_SUPPORTED as i32 } }
-        if win::GenerateConsoleCtrlEvent(n as u32, 0) == 0 { cold::spawn_bool() }
+        if n == null || s == Signal::Terminate {
+            panic Unsupported { code: winerror::ERROR_NOT_SUPPORTED as i32 }
+        }
+
+        if win::GenerateConsoleCtrlEvent(n as u32, 0) == 0 {
+            cold::spawn_bool()
+        }
     }
 }
 
@@ -234,7 +292,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     // byte it writes. A handler cannot allocate or lock, so it reads these: a
     // fixed table, set before the handler is installed and cleared after it is
     // taken back. Every signal Signal names is below 32 on every POSIX OS.
-    priv eval SLOTS: usize = 32
+    priv eval   SLOTS:     usize       = 32
     priv static slot_fd:   [isize; 32]
     priv static slot_byte: [u8; 32]
 
@@ -242,7 +300,14 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     priv fn claim(n: usize, w: handle::RawHandle, s: Signal) -> bool {
         var free: isize = 0
         slot_byte[n] = s as u8
-        return __builtin_atomic_cas(&slot_fd[n], &free, w.value + 1, false, MemoryOrder::AcqRel, MemoryOrder::Relaxed)
+        return __builtin_atomic_cas(
+            &slot_fd[n],
+            &free,
+            w.value + 1,
+            false,
+            MemoryOrder::AcqRel,
+            MemoryOrder::Relaxed,
+        )
     }
 
     priv fn unclaim(n: usize) {
@@ -262,12 +327,15 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             return
         }
 
-        const fd = __builtin_atomic_load(const &slot_fd[sig as usize], MemoryOrder::Acquire) - 1
+        const fd = __builtin_atomic_load(
+            const &slot_fd[sig as usize],
+            MemoryOrder::Acquire,
+        ) - 1
         if fd < 0 {
             return
         }
 
-        const b = slot_byte[sig as usize]
+        const b     = slot_byte[sig as usize]
         const saved = posix_libc::err()
         unsafe posix_libc::write(fd as i32, (const &b) as unsafe *const void, 1)
         posix_libc::set_err(saved)
@@ -277,7 +345,11 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     priv fn wait_byte(h: handle::RawHandle) panic(FsError!) -> u8 {
         loop {
             var b: u8 = 0
-            if unsafe posix_libc::read(h.value as i32, (unsafe &b) as unsafe *void, 1) == 1 {
+            if unsafe posix_libc::read(
+                h.value as i32,
+                (unsafe &b) as unsafe *void,
+                1,
+            ) == 1 {
                 return b
             }
 
@@ -296,10 +368,21 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
     priv fn watch(s: Signal, w: handle::RawHandle, @inout old: OldActions) panic(SpawnError!) {
         const n? = number(s)
-        if n == null { panic Unsupported { code: 0 } }
-        if !claim(n as usize, w, s) { cold::fail_spawn(cold::invalid_input()) }
+        if n == null {
+            panic Unsupported { code: 0 }
+        }
+
+        if !claim(n as usize, w, s) {
+            cold::fail_spawn(cold::invalid_input())
+        }
+
         // SA_RESTART: a read the signal cuts short goes on instead of failing
-        if unsafe sys_start::sig_install(n, on_signal, posix_misc::SA_RESTART, unsafe &old.a[s as u8 as usize]) == -1 {
+        if unsafe sys_start::sig_install(
+            n,
+            on_signal,
+            posix_misc::SA_RESTART,
+            unsafe &old.a[s as u8 as usize],
+        ) == -1 {
             const code = cold::libc_code()
             unclaim(n as usize)
             cold::fail_spawn(code)
@@ -329,16 +412,25 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             s = Signal::Quit
         }
 
-        const w = __builtin_atomic_load(const &slot_fd[s as u8 as usize], MemoryOrder::Acquire) - 1
+        const w = __builtin_atomic_load(
+            const &slot_fd[s as u8 as usize],
+            MemoryOrder::Acquire,
+        ) - 1
         if w < 0 {
             return 0
         }
 
-        const b = s as u8
-        const unsafe *h = unsafe ((w as usize) as unsafe *void)
-        var ov: win_types::OVERLAPPED
-        var n: u32 = 0
-        if unsafe win::WriteFile(h, (const &b) as unsafe *const void, 1, unsafe &n, unsafe &ov) == 0
+        const        b                         = s as u8
+        const unsafe *h                        = unsafe ((w as usize) as unsafe *void)
+        var          ov: win_types::OVERLAPPED
+        var          n:  u32                   = 0
+        if unsafe win::WriteFile(
+            h,
+            (const &b) as unsafe *const void,
+            1,
+            unsafe &n,
+            unsafe &ov,
+        ) == 0
             && cold::win_code() == winerror::ERROR_IO_PENDING as i32 {
             unsafe win::GetOverlappedResult(h, unsafe &ov, unsafe &n, 1)
         }
@@ -354,13 +446,24 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
     // One byte from the overlapped read end, waited for through its OVERLAPPED.
     priv fn wait_byte(h: handle::RawHandle) panic(FsError!) -> u8 {
-        const unsafe *hh = unsafe ((h.value as usize) as unsafe *void)
-        var b: u8 = 0
-        var n: u32 = 0
-        var ov: win_types::OVERLAPPED
-        if unsafe win::ReadFile(hh, (unsafe &b) as unsafe *void, 1, unsafe &n, unsafe &ov) == 0 {
-            if cold::win_code() != winerror::ERROR_IO_PENDING as i32 { cold::fs_bool_trap() }
-            if unsafe win::GetOverlappedResult(hh, unsafe &ov, unsafe &n, 1) == 0 { cold::fs_bool_trap() }
+        const unsafe *hh                       = unsafe ((h.value as usize) as unsafe *void)
+        var          b:  u8                    = 0
+        var          n:  u32                   = 0
+        var          ov: win_types::OVERLAPPED
+        if unsafe win::ReadFile(
+            hh,
+            (unsafe &b) as unsafe *void,
+            1,
+            unsafe &n,
+            unsafe &ov,
+        ) == 0 {
+            if cold::win_code() != winerror::ERROR_IO_PENDING as i32 {
+                cold::fs_bool_trap()
+            }
+
+            if unsafe win::GetOverlappedResult(hh, unsafe &ov, unsafe &n, 1) == 0 {
+                cold::fs_bool_trap()
+            }
         }
 
         return b
@@ -371,7 +474,10 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             panic Unsupported { code: winerror::ERROR_NOT_SUPPORTED as i32 }
         }
 
-        if !claim(s as u8 as usize, w, s) { cold::fail_spawn(cold::invalid_input()) }
+        if !claim(s as u8 as usize, w, s) {
+            cold::fail_spawn(cold::invalid_input())
+        }
+
         // the shim holds one handler, so adding it again replaces it; it
         // stays for the process and answers FALSE for a signal no Watch holds
         if unsafe win::SetConsoleCtrlHandler(on_ctrl, 1) == 0 {
@@ -389,25 +495,35 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 // --- the child-exit watch below Linux 5.3 -----------------------------------
 
 eval if defined!(__linux__) {
-    priv eval PIDFD_UNKNOWN: u8 = 0
-    priv eval PIDFD_PRESENT: u8 = 1
-    priv eval PIDFD_ABSENT:  u8 = 2
-    priv static pidfd_state: u8 = 0
+    priv eval   PIDFD_UNKNOWN: u8 = 0
+    priv eval   PIDFD_PRESENT: u8 = 1
+    priv eval   PIDFD_ABSENT:  u8 = 2
+    priv static pidfd_state:   u8 = 0
 
     /// Whether this kernel reports a child's end on its pidfd (Linux 5.3,
     /// the release that added pidfd_open, which is what is asked). Below
     /// that, sys::poll sees a child end through SIGCHLD and sys::process
     /// keeps no pidfd. The first answer is kept.
     pub fn pidfd_pollable() -> bool {
-        var state = __builtin_atomic_load(const &pidfd_state, MemoryOrder::Relaxed)
+        var state = __builtin_atomic_load(
+            const &pidfd_state,
+            MemoryOrder::Relaxed,
+        )
+
         if state == PIDFD_UNKNOWN {
-            const fd = unsafe linux_sys::pidfd_open(unsafe linux_sys::getpid() as i32, 0)
+            const fd = unsafe linux_sys::pidfd_open(
+                unsafe linux_sys::getpid() as i32,
+                0,
+            )
+
             // EPERM: a seccomp profile older than the call
             if cold::probe_enosys(fd) || cold::probe_eperm(fd) {
                 state = PIDFD_ABSENT
             } else {
                 state = PIDFD_PRESENT
-                if fd >= 0 { unsafe linux_sys::close(fd as i32) }
+                if fd >= 0 {
+                    unsafe linux_sys::close(fd as i32)
+                }
             }
 
             __builtin_atomic_store(&pidfd_state, state, MemoryOrder::Relaxed)
@@ -420,7 +536,11 @@ eval if defined!(__linux__) {
         /// Test builds only: from now on the kernel is taken to have no
         /// pollable pidfd (false), or is asked again (true).
         pub fn test_allow_pidfd(allow: bool) {
-            __builtin_atomic_store(&pidfd_state, if allow => PIDFD_UNKNOWN else => PIDFD_ABSENT, MemoryOrder::Relaxed)
+            __builtin_atomic_store(
+                &pidfd_state,
+                if allow => PIDFD_UNKNOWN else => PIDFD_ABSENT,
+                MemoryOrder::Relaxed,
+            )
         }
     }
 
@@ -430,22 +550,29 @@ eval if defined!(__linux__) {
     // free), set and cleared by compare-and-swap. `chld_busy` counts
     // handlers running: a poller leaving waits for it to reach 0 after
     // clearing its entry, so no handler writes to an fd closed after that.
-    priv eval WAKERS: usize = 256
+    priv eval   WAKERS:    usize        = 256
     priv static chld_wake: [isize; 256]
-    priv static chld_busy: u32 = 0
-    priv static chld_lock: u32 = 0
-    priv static chld_on:   bool = false
+    priv static chld_busy: u32          = 0
+    priv static chld_lock: u32          = 0
+    priv static chld_on:   bool         = false
 
     // Runs inside SIGCHLD: an add of 1 to each registered eventfd, errno kept.
     priv fn on_child(sig: i32) {
         __builtin_atomic_fetch_add(&chld_busy, 1, MemoryOrder::Acquire)
         const one: u64 = 1
         for var i: usize = 0; i < WAKERS; ++i {
-            const fd = __builtin_atomic_load(const &chld_wake[i], MemoryOrder::Acquire) - 1
+            const fd = __builtin_atomic_load(
+                const &chld_wake[i],
+                MemoryOrder::Acquire,
+            ) - 1
             if fd >= 0 {
                 // raw syscall: no errno to keep; EAGAIN (the count is at its
                 // maximum) leaves the poller woken anyway
-                unsafe linux_sys::write(fd as i32, (const &one) as unsafe *const void, 8)
+                unsafe linux_sys::write(
+                    fd as i32,
+                    (const &one) as unsafe *const void,
+                    8,
+                )
             }
         }
 
@@ -459,7 +586,14 @@ eval if defined!(__linux__) {
     /// this. 256 pollers at once at most: one more is OutOfMemory.
     pub fn child_wake_add(fd: i32) panic(SpawnError!) {
         var free: u32 = 0
-        while !__builtin_atomic_cas(&chld_lock, &free, 1, false, MemoryOrder::Acquire, MemoryOrder::Relaxed) {
+        while !__builtin_atomic_cas(
+            &chld_lock,
+            &free,
+            1,
+            false,
+            MemoryOrder::Acquire,
+            MemoryOrder::Relaxed,
+        ) {
             free = 0
             arch_cpu::pause()
         }
@@ -468,9 +602,21 @@ eval if defined!(__linux__) {
             if !chld_on {
                 const n = posix_misc::SIGCHLD
                 // the slot marks SIGCHLD taken; on_child, not on_signal, reads the wakers
-                if !claim(n as usize, handle::RawHandle { value: 0x7FFFFFFF }, Signal::Child) { cold::fail_spawn(cold::invalid_input()) }
+                if !claim(
+                    n as usize,
+                    handle::RawHandle { value: 0x7FFFFFFF },
+                    Signal::Child,
+                ) {
+                    cold::fail_spawn(cold::invalid_input())
+                }
+
                 // SA_NOCLDSTOP: a child that stops or continues has not ended
-                if unsafe sys_start::sig_install(n, on_child, posix_misc::SA_RESTART | posix_misc::SA_NOCLDSTOP, &null) == -1 {
+                if unsafe sys_start::sig_install(
+                    n,
+                    on_child,
+                    posix_misc::SA_RESTART | posix_misc::SA_NOCLDSTOP,
+                    &null,
+                ) == -1 {
                     const code = cold::libc_code()
                     unclaim(n as usize)
                     cold::fail_spawn(code)
@@ -482,10 +628,19 @@ eval if defined!(__linux__) {
             var placed = false
             for var i: usize = 0; i < WAKERS && !placed; ++i {
                 var empty: isize = 0
-                placed = __builtin_atomic_cas(&chld_wake[i], &empty, (fd as isize) + 1, false, MemoryOrder::AcqRel, MemoryOrder::Relaxed)
+                placed = __builtin_atomic_cas(
+                    &chld_wake[i],
+                    &empty,
+                    (fd as isize) + 1,
+                    false,
+                    MemoryOrder::AcqRel,
+                    MemoryOrder::Relaxed,
+                )
             }
 
-            if !placed { cold::fail_spawn(posix_errno::ENOMEM) }
+            if !placed {
+                cold::fail_spawn(posix_errno::ENOMEM)
+            }
         } catch e {
             __builtin_atomic_store(&chld_lock, 0, MemoryOrder::Release)
             panic e
@@ -499,7 +654,14 @@ eval if defined!(__linux__) {
     pub fn child_wake_remove(fd: i32) {
         for var i: usize = 0; i < WAKERS; ++i {
             var held: isize = (fd as isize) + 1
-            if __builtin_atomic_cas(&chld_wake[i], &held, 0, false, MemoryOrder::AcqRel, MemoryOrder::Relaxed) {
+            if __builtin_atomic_cas(
+                &chld_wake[i],
+                &held,
+                0,
+                false,
+                MemoryOrder::AcqRel,
+                MemoryOrder::Relaxed,
+            ) {
                 break
             }
         }

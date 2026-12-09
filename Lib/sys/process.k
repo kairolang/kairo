@@ -56,8 +56,8 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
 eval if defined!(__linux__) {
     import os::linux::libc as linux_libc
-    import os::linux::sys as linux_sys
     import os::linux::shim as linux_shim
+    import os::linux::sys as linux_sys
     import os::linux::types as linux_types
     import module::signal
 }
@@ -163,9 +163,9 @@ pub struct Command {
     /// separator is found from the child's directory on POSIX and from
     /// this process's on Windows.
     pub var cwd:    OsStr?
-    pub var stdin:  Stdio = Stdio::Inherit
-    pub var stdout: Stdio = Stdio::Inherit
-    pub var stderr: Stdio = Stdio::Inherit
+    pub var stdin:  Stdio  = Stdio::Inherit
+    pub var stdout: Stdio  = Stdio::Inherit
+    pub var stderr: Stdio  = Stdio::Inherit
 }
 
 /// How a child ended.
@@ -192,10 +192,10 @@ pub class Child {
 
     @move
     pub fn Child(self, other: Self) {
-        self._pid      = other._pid
-        self._handle   = other._handle
-        self._status   = other._status
-        other._handle  = RawHandle { value: -1 }
+        self._pid     = other._pid
+        self._handle  = other._handle
+        self._status  = other._status
+        other._handle = RawHandle { value: -1 }
     }
 
     pub fn op finally(self) {
@@ -280,8 +280,7 @@ priv class CStrs {
     // a zero byte inside a string: the OS would read a shorter one
     priv var _bad: bool = false
 
-    pub fn CStrs(self) {
-    }
+    pub fn CStrs(self) { }
 
     @copy fn CStrs(self, const other: Self) = delete
 
@@ -330,10 +329,10 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     // handle is copied from (-1: inherited). Descriptors this object opened
     // are closed when it ends.
     priv class Prepared {
-        pub var argv:     CStrs
-        pub var env:      CStrs
-        pub var own_env:  bool        = false
-        pub var fds:      [i32; 3]
+        pub var  argv:    CStrs
+        pub var  env:     CStrs
+        pub var  own_env: bool     = false
+        pub var  fds:     [i32; 3]
         priv var _opened: [i32; 3]
 
         pub fn Prepared(self) {
@@ -393,15 +392,19 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
                         return
                     }
 
-                    const moved = posix_libc::fcntl(fd, posix_fcntl::F_DUPFD_CLOEXEC, 3)
+                    const moved = posix_libc::fcntl(
+                        fd,
+                        posix_fcntl::F_DUPFD_CLOEXEC,
+                        3,
+                    )
+
                     if moved == -1 {
                         cold::spawn_errno_trap()
                     }
 
                     self._opened[n] = moved
                     self.fds[n]     = moved
-                }
-                case .Null {
+                } case .Null {
                     const fd = sys_start::null_fd(posix_fcntl::O_CLOEXEC)
                     if fd == -1 {
                         cold::spawn_errno()
@@ -409,9 +412,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
                     self._opened[n] = fd
                     self.fds[n]     = fd
-                }
-                default {
-                }
+                } default { }
             }
         }
     }
@@ -427,7 +428,7 @@ eval if defined!(__linux__) {
         pub var envp:  unsafe *const unsafe *const c_char = &null
         pub var cwd:   unsafe *const c_char               = &null
         pub var fds:   [i32; 3]
-        pub var err:   i32 = 0
+        pub var err:   i32                                = 0
     }
 
     // the child's own stack: its frames and libc's sigaction
@@ -449,7 +450,8 @@ eval if defined!(__linux__) {
                 }
 
                 const h = posix_libc::sigaction_handler(unsafe &old)
-                if h == posix_libc::sig_dfl() || (h == posix_libc::sig_ign() && sig != posix_misc::SIGPIPE) {
+                if h == posix_libc::sig_dfl()
+                    || (h == posix_libc::sig_ign() && sig != posix_misc::SIGPIPE) {
                     continue
                 }
 
@@ -477,13 +479,17 @@ eval if defined!(__linux__) {
             }
 
             var none: linux_types::KernelSigset
-            linux_sys::rt_sigprocmask(posix_misc::SIG_SETMASK, unsafe &none, &null)
+            linux_sys::rt_sigprocmask(
+                posix_misc::SIG_SETMASK,
+                unsafe &none,
+                &null,
+            )
 
             // execvp's rule: go on past a directory that lacks the file or
             // refuses entry; report EACCES if any refused, else the last code
-            var code: i32         = posix_errno::ENOENT
-            var denied            = false
-            var i:    usize       = 0
+            var code:  i32   = posix_errno::ENOENT
+            var denied       = false
+            var i:     usize = 0
             while *(a->cands + i) != &null {
                 const r = linux_sys::execve(*(a->cands + i), a->argv, a->envp)
                 code = (-r) as i32
@@ -511,13 +517,13 @@ eval if defined!(__linux__) {
         prep.fill(cmd)
 
         // the files execve tries, in order
-        var cands = CStrs()
-        const prog = cmd.program.bytes()
+        var   cands = CStrs()
+        const prog  = cmd.program.bytes()
         if 0x2F in prog {
             cands.add(prog, "".bytes())
         } else {
-            const path: OsString? = env::get(OsStr::of("PATH"))
-            var dirs: [const u8;] = "/usr/local/bin:/bin:/usr/bin".bytes()
+            const path: OsString?   = env::get(OsStr::of("PATH"))
+            var   dirs: [const u8;] = "/usr/local/bin:/bin:/usr/bin".bytes()
             if path != null {
                 dirs = path.bytes()
             }
@@ -544,7 +550,7 @@ eval if defined!(__linux__) {
         }
 
         const wd: OsStr? = cmd.cwd
-        var dir = OsStr::of("")
+        var   dir        = OsStr::of("")
         if wd != null {
             dir = wd
         }
@@ -582,7 +588,12 @@ eval if defined!(__linux__) {
         var all:  posix_types::SigSet
         var prev: posix_types::SigSet
         unsafe posix_libc::sigfillset(unsafe &all)
-        unsafe posix_libc::sigprocmask(posix_misc::SIG_SETMASK, unsafe &all, unsafe &prev)
+        unsafe posix_libc::sigprocmask(
+            posix_misc::SIG_SETMASK,
+            unsafe &all,
+            unsafe &prev,
+        )
+
         // the top of the stack, 16-byte aligned as every ABI here wants
         const top = (unsafe (&stack[0] as unsafe *u8 as usize) + CHILD_STACK) & ~(15 as usize)
         var pidfd: i32 = -1
@@ -594,7 +605,12 @@ eval if defined!(__linux__) {
         )
 
         const code = cold::libc_code()
-        unsafe posix_libc::sigprocmask(posix_misc::SIG_SETMASK, unsafe &prev, &null)
+        unsafe posix_libc::sigprocmask(
+            posix_misc::SIG_SETMASK,
+            unsafe &prev,
+            &null,
+        )
+
         if pid == -1 {
             cold::fail_spawn(code)
         }
@@ -647,7 +663,14 @@ eval if defined!(__linux__) {
 
         loop {
             var info: linux_types::SigInfo
-            const r = unsafe linux_sys::waitid(linux_shim::P_PID, pid as i32, unsafe &info, options, &null)
+            const r = unsafe linux_sys::waitid(
+                linux_shim::P_PID,
+                pid as i32,
+                unsafe &info,
+                options,
+                &null,
+            )
+
             if (r as usize) < cold::ERR_MIN {
                 return status_of(unsafe &info)
             }
@@ -664,7 +687,12 @@ eval if defined!(__linux__) {
     priv fn kill_child(pid: u32, handle: RawHandle) panic(SpawnError!) {
         var r: isize = 0
         if handle.value != -1 {
-            r = unsafe linux_sys::pidfd_send_signal(handle.value as i32, posix_misc::SIGKILL, &null, 0)
+            r = unsafe linux_sys::pidfd_send_signal(
+                handle.value as i32,
+                posix_misc::SIGKILL,
+                &null,
+                0,
+            )
         } else {
             r = unsafe linux_sys::kill(pid as i32, posix_misc::SIGKILL)
         }
@@ -682,15 +710,13 @@ eval if defined!(__linux__) {
 // The tiers TIERS marks lost: the module's guard has failed the build, and
 // these only keep Child's bodies from adding errors of their own.
 eval if !(defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(_WIN32)) {
-    priv fn close_owned(h: RawHandle) {
-    }
+    priv fn close_owned(h: RawHandle) { }
 
     priv fn reap(pid: u32, handle: RawHandle, block: bool) panic(SpawnError!) -> ExitStatus? {
         return null
     }
 
-    priv fn kill_child(pid: u32, handle: RawHandle) panic(SpawnError!) {
-    }
+    priv fn kill_child(pid: u32, handle: RawHandle) panic(SpawnError!) { }
 }
 
 eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
@@ -698,7 +724,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         var prep = Prepared()
         prep.fill(cmd)
         const wd: OsStr? = cmd.cwd
-        var dir = OsStr::of("")
+        var   dir        = OsStr::of("")
         if wd != null {
             dir = wd
         }
@@ -721,24 +747,44 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             posix_libc::sigemptyset(unsafe &pipe)
             posix_libc::sigaddset(unsafe &pipe, posix_misc::SIGPIPE)
             posix_libc::posix_spawnattr_setsigmask(unsafe &attr, unsafe &none)
-            posix_libc::posix_spawnattr_setsigdefault(unsafe &attr, unsafe &pipe)
-            posix_libc::posix_spawnattr_setflags(unsafe &attr, posix_misc::POSIX_SPAWN_SETSIGMASK | posix_misc::POSIX_SPAWN_SETSIGDEF)
+            posix_libc::posix_spawnattr_setsigdefault(
+                unsafe &attr,
+                unsafe &pipe,
+            )
+
+            posix_libc::posix_spawnattr_setflags(
+                unsafe &attr,
+                posix_misc::POSIX_SPAWN_SETSIGMASK | posix_misc::POSIX_SPAWN_SETSIGDEF,
+            )
         }
 
         var r: i32 = 0
         for var n: usize = 0; n < 3 && r == 0; ++n {
             if prep.fds[n] != -1 {
-                r = unsafe posix_libc::posix_spawn_file_actions_adddup2(unsafe &actions, prep.fds[n], n as i32)
+                r = unsafe posix_libc::posix_spawn_file_actions_adddup2(
+                    unsafe &actions,
+                    prep.fds[n],
+                    n as i32,
+                )
             }
         }
 
         if r == 0 && cmd.cwd != null {
             eval if defined!(__NetBSD__) {
-                r = unsafe netbsd_libc::posix_spawn_file_actions_addchdir(unsafe &actions, cwd.c_ptr())
+                r = unsafe netbsd_libc::posix_spawn_file_actions_addchdir(
+                    unsafe &actions,
+                    cwd.c_ptr(),
+                )
             } else if defined!(__FreeBSD__) {
-                r = unsafe freebsd_libc::posix_spawn_file_actions_addchdir_np(unsafe &actions, cwd.c_ptr())
+                r = unsafe freebsd_libc::posix_spawn_file_actions_addchdir_np(
+                    unsafe &actions,
+                    cwd.c_ptr(),
+                )
             } else {
-                r = unsafe darwin_libc::posix_spawn_file_actions_addchdir_np(unsafe &actions, cwd.c_ptr())
+                r = unsafe darwin_libc::posix_spawn_file_actions_addchdir_np(
+                    unsafe &actions,
+                    cwd.c_ptr(),
+                )
             }
         }
 
@@ -776,8 +822,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         return Child(pid as u32, RawHandle { value: -1 })
     }
 
-    priv fn close_owned_if(h: RawHandle) {
-    }
+    priv fn close_owned_if(h: RawHandle) { }
 
     priv fn reap(pid: u32, handle: RawHandle, block: bool) panic(SpawnError!) -> ExitStatus? {
         var options: i32 = 0
@@ -787,7 +832,12 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
 
         loop {
             var status: i32 = 0
-            const r = unsafe posix_libc::waitpid(pid as posix_types::PidT, unsafe &status, options)
+            const r = unsafe posix_libc::waitpid(
+                pid as posix_types::PidT,
+                unsafe &status,
+                options,
+            )
+
             if r == 0 {
                 return null
             }
@@ -809,7 +859,8 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     }
 
     priv fn kill_child(pid: u32, handle: RawHandle) panic(SpawnError!) {
-        if posix_libc::kill(pid as posix_types::PidT, posix_misc::SIGKILL) == -1 && cold::libc_code() != posix_errno::ESRCH {
+        if posix_libc::kill(pid as posix_types::PidT, posix_misc::SIGKILL) == -1
+            && cold::libc_code() != posix_errno::ESRCH {
             cold::spawn_errno_trap()
         }
     }
@@ -819,22 +870,50 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         loop {
             var size: usize = 0
             eval if defined!(__FreeBSD__) {
-                if unsafe freebsd_libc::sysctl(unsafe &mib[0], mib.size() as u32, &null, unsafe &size, &null, 0) == -1 {
+                if unsafe freebsd_libc::sysctl(
+                    unsafe &mib[0],
+                    mib.size() as u32,
+                    &null,
+                    unsafe &size,
+                    &null,
+                    0,
+                ) == -1 {
                     cold::spawn_errno()
                 }
             } else if defined!(__NetBSD__) {
-                if unsafe netbsd_libc::sysctl(unsafe &mib[0], mib.size() as u32, &null, unsafe &size, &null, 0) == -1 {
+                if unsafe netbsd_libc::sysctl(
+                    unsafe &mib[0],
+                    mib.size() as u32,
+                    &null,
+                    unsafe &size,
+                    &null,
+                    0,
+                ) == -1 {
                     cold::spawn_errno()
                 }
             }
 
-            var buf  = [u8]::with_len(size + 1)
-            var have = size + 1
-            var r: i32 = -1
+            var buf      = [u8]::with_len(size + 1)
+            var have     = size + 1
+            var r:   i32 = -1
             eval if defined!(__FreeBSD__) {
-                r = unsafe freebsd_libc::sysctl(unsafe &mib[0], mib.size() as u32, unsafe (&buf[0] as unsafe *u8 as unsafe *void), unsafe &have, &null, 0)
+                r = unsafe freebsd_libc::sysctl(
+                    unsafe &mib[0],
+                    mib.size() as u32,
+                    unsafe (&buf[0] as unsafe *u8 as unsafe *void),
+                    unsafe &have,
+                    &null,
+                    0,
+                )
             } else if defined!(__NetBSD__) {
-                r = unsafe netbsd_libc::sysctl(unsafe &mib[0], mib.size() as u32, unsafe (&buf[0] as unsafe *u8 as unsafe *void), unsafe &have, &null, 0)
+                r = unsafe netbsd_libc::sysctl(
+                    unsafe &mib[0],
+                    mib.size() as u32,
+                    unsafe (&buf[0] as unsafe *u8 as unsafe *void),
+                    unsafe &have,
+                    &null,
+                    0,
+                )
             }
 
             if r == 0 {
@@ -856,12 +935,18 @@ eval if defined!(__APPLE__) {
         var size: u32 = 0
         unsafe darwin_libc::ns_get_executable_path(&null, unsafe &size)
         var buf = [u8]::with_len(size as usize + 1)
-        if unsafe darwin_libc::ns_get_executable_path(unsafe (&buf[0] as unsafe *u8 as unsafe *c_char), unsafe &size) != 0 {
+        if unsafe darwin_libc::ns_get_executable_path(
+            unsafe (&buf[0] as unsafe *u8 as unsafe *c_char),
+            unsafe &size,
+        ) != 0 {
             cold::fail_spawn(posix_errno::ENAMETOOLONG)
         }
 
         // as Linux's /proc/self/exe is: no link and no ".." left in it
-        var real? = unsafe fs::realpath_c(unsafe (&buf[0] as unsafe *u8 as unsafe *const c_char))
+        var real? = unsafe fs::realpath_c(
+            unsafe (&buf[0] as unsafe *u8 as unsafe *const c_char),
+        )
+
         if real == null {
             cold::spawn_errno()
         }
@@ -873,14 +958,26 @@ eval if defined!(__APPLE__) {
 
 eval if defined!(__FreeBSD__) {
     priv fn exe_path_freebsd() panic(SpawnError!) -> OsString {
-        const mib: [i32; 4] = [freebsd_sysctl::CTL_KERN, freebsd_sysctl::KERN_PROC, freebsd_sysctl::KERN_PROC_PATHNAME, -1]
+        const mib: [i32; 4] = [
+            freebsd_sysctl::CTL_KERN,
+            freebsd_sysctl::KERN_PROC,
+            freebsd_sysctl::KERN_PROC_PATHNAME,
+            -1,
+        ]
+
         return exe_by_sysctl(mib[0..4])
     }
 }
 
 eval if defined!(__NetBSD__) {
     priv fn exe_path_netbsd() panic(SpawnError!) -> OsString {
-        const mib: [i32; 4] = [netbsd_sysctl::CTL_KERN, netbsd_sysctl::KERN_PROC_ARGS, -1, netbsd_sysctl::KERN_PROC_PATHNAME]
+        const mib: [i32; 4] = [
+            netbsd_sysctl::CTL_KERN,
+            netbsd_sysctl::KERN_PROC_ARGS,
+            -1,
+            netbsd_sysctl::KERN_PROC_PATHNAME,
+        ]
+
         return exe_by_sysctl(mib[0..4])
     }
 }
@@ -994,7 +1091,8 @@ eval if defined!(_WIN32) {
         }
 
         const attrs = unsafe win::GetFileAttributesW(unsafe w.c_ptr())
-        return attrs != win_misc::INVALID_FILE_ATTRIBUTES && (attrs & winnt::FILE_ATTRIBUTE_DIRECTORY) == 0
+        return attrs != win_misc::INVALID_FILE_ATTRIBUTES
+            && (attrs & winnt::FILE_ATTRIBUTE_DIRECTORY) == 0
     }
 
     // `base` with ".exe" when it has no extension and that file exists, else
@@ -1044,8 +1142,8 @@ eval if defined!(_WIN32) {
 
         const path: OsString? = env::get(OsStr::of("PATH"))
         if path != null {
-            const dirs = path.bytes()
-            var part: usize = 0
+            const dirs        = path.bytes()
+            var   part: usize = 0
             for var i: usize = 0; i <= dirs.size(); ++i {
                 if i == dirs.size() || dirs[i] == 0x3B {
                     if i > part {
@@ -1080,22 +1178,25 @@ eval if defined!(_WIN32) {
     // `which`; null where this process has none (a GUI program). The copy
     // is closed when `owned` ends.
     priv fn std_source(s: Stdio, which: u32, @inout owned: [Handle]) panic(SpawnError!) -> win_types::HANDLE {
-        const unsafe *cur              = win::GetCurrentProcess()
-        var   src: win_types::HANDLE  = &null
+        const unsafe *cur                   = win::GetCurrentProcess()
+        var          src: win_types::HANDLE = &null
         match s {
             case .Given(var handle) {
                 src = unsafe ((handle.value as usize) as unsafe *void)
-            }
-            case .Null {
+            } case .Null {
                 const unsafe *h = sys_start::null_handle(true)
                 if h == win::invalid_handle_value() {
                     cold::spawn_invalid()
                 }
 
-                owned.push(unsafe Handle::adopt(RawHandle { value: unsafe (h as usize) as isize }))
+                owned.push(
+                    unsafe Handle::adopt(
+                        RawHandle { value: unsafe (h as usize) as isize },
+                    ),
+                )
+
                 return h
-            }
-            default {
+            } default {
                 src = win::GetStdHandle(which)
             }
         }
@@ -1105,11 +1206,24 @@ eval if defined!(_WIN32) {
         }
 
         var dup: win_types::HANDLE = &null
-        if unsafe win::DuplicateHandle(cur, src, cur, unsafe &dup, 0, 1, winnt::DUPLICATE_SAME_ACCESS) == 0 {
+        if unsafe win::DuplicateHandle(
+            cur,
+            src,
+            cur,
+            unsafe &dup,
+            0,
+            1,
+            winnt::DUPLICATE_SAME_ACCESS,
+        ) == 0 {
             cold::spawn_bool_trap()
         }
 
-        owned.push(unsafe Handle::adopt(RawHandle { value: unsafe (dup as usize) as isize }))
+        owned.push(
+            unsafe Handle::adopt(
+                RawHandle { value: unsafe (dup as usize) as isize },
+            ),
+        )
+
         return dup
     }
 
@@ -1130,10 +1244,10 @@ eval if defined!(_WIN32) {
             append_arg(&line, a.bytes(), false)
         }
 
-        var wline = WPath(OsStr::from_bytes(line), true)
-        var wprog = WPath(prog.as_os_str())
-        const wd: OsStr? = cmd.cwd
-        var dir_s = OsStr::of(".")
+        var   wline        = WPath(OsStr::from_bytes(line), true)
+        var   wprog        = WPath(prog.as_os_str())
+        const wd:   OsStr? = cmd.cwd
+        var   dir_s        = OsStr::of(".")
         if wd != null {
             dir_s = wd
         }
@@ -1142,17 +1256,23 @@ eval if defined!(_WIN32) {
 
         // NAME=value units, each ended by a zero, then one more zero
         var block: [u16]
-        var bad = wline.invalid() || wprog.invalid() || wcwd.invalid()
+        var bad          = wline.invalid() || wprog.invalid() || wcwd.invalid()
         // a zero byte is bad input; bytes that are not WTF-8 are a bad name
-        var bad_nul = (wline.invalid() && wline.nul()) || (wprog.invalid() && wprog.nul()) || (wcwd.invalid() && wcwd.nul())
+        var bad_nul = (wline.invalid() && wline.nul())
+            || (wprog.invalid() && wprog.nul())
+            || (wcwd.invalid() && wcwd.nul())
         const envs: [const OsStr;]? = cmd.env
         if envs != null {
             const list: [const OsStr;] = envs
             for e in list {
                 var w = WPath(e, true)
-                bad = bad || w.invalid()
+                bad     = bad || w.invalid()
                 bad_nul = bad_nul || (w.invalid() && w.nul())
-                const units = unsafe Slice<const u16>(unsafe (w.c_ptr() as unsafe *const u16), w.size() + 1)
+                const units = unsafe Slice<const u16>(
+                    unsafe (w.c_ptr() as unsafe *const u16),
+                    w.size() + 1,
+                )
+
                 for u in units {
                     block.push(u)
                 }
@@ -1165,11 +1285,14 @@ eval if defined!(_WIN32) {
         }
 
         if bad {
-            cold::fail_spawn(if bad_nul => winerror::ERROR_INVALID_PARAMETER as i32 else => winerror::ERROR_INVALID_NAME as i32)
+            cold::fail_spawn(
+                if bad_nul => winerror::ERROR_INVALID_PARAMETER as i32
+                else => winerror::ERROR_INVALID_NAME as i32,
+            )
         }
 
         var owned: [Handle]
-        var std: [win_types::HANDLE; 3]
+        var std:   [win_types::HANDLE; 3]
         std[0] = std_source(cmd.stdin, win_base::STD_INPUT_HANDLE, &owned)
         std[1] = std_source(cmd.stdout, win_base::STD_OUTPUT_HANDLE, &owned)
         std[2] = std_source(cmd.stderr, win_base::STD_ERROR_HANDLE, &owned)
@@ -1190,13 +1313,24 @@ eval if defined!(_WIN32) {
         si.StartupInfo.hStdError  = std[2]
 
         var attrs: [u8]
-        var flags = win_base::CREATE_UNICODE_ENVIRONMENT
+        var flags       = win_base::CREATE_UNICODE_ENVIRONMENT
         if inherit.size() != 0 {
             var size: win_types::SIZE_T = 0
-            unsafe win::InitializeProcThreadAttributeList(&null, 1, 0, unsafe &size)
+            unsafe win::InitializeProcThreadAttributeList(
+                &null,
+                1,
+                0,
+                unsafe &size,
+            )
+
             attrs = [u8]::with_len(size as usize)
             const unsafe *al = unsafe (&attrs[0] as unsafe *u8 as unsafe *win_types::PROC_THREAD_ATTRIBUTE_LIST)
-            if unsafe win::InitializeProcThreadAttributeList(al, 1, 0, unsafe &size) == 0 {
+            if unsafe win::InitializeProcThreadAttributeList(
+                al,
+                1,
+                0,
+                unsafe &size,
+            ) == 0 {
                 cold::spawn_bool()
             }
 
@@ -1252,12 +1386,15 @@ eval if defined!(_WIN32) {
         }
 
         unsafe win::CloseHandle(pi.hThread)
-        return Child(pi.dwProcessId, RawHandle { value: unsafe (pi.hProcess as usize) as isize })
+        return Child(
+            pi.dwProcessId,
+            RawHandle { value: unsafe (pi.hProcess as usize) as isize },
+        )
     }
 
     priv fn reap(pid: u32, handle: RawHandle, block: bool) panic(SpawnError!) -> ExitStatus? {
-        const unsafe *h = unsafe ((handle.value as usize) as unsafe *void)
-        var wait: u32 = 0
+        const unsafe *h        = unsafe ((handle.value as usize) as unsafe *void)
+        var          wait: u32 = 0
         if block {
             wait = win_base::INFINITE
         }
@@ -1284,9 +1421,10 @@ eval if defined!(_WIN32) {
     priv fn kill_child(pid: u32, handle: RawHandle) panic(SpawnError!) {
         const unsafe *h = unsafe ((handle.value as usize) as unsafe *void)
         if win::TerminateProcess(h, 1) == 0 {
-            const code = cold::win_code()
-            var exit: win_types::DWORD = 0
-            if unsafe win::GetExitCodeProcess(h, unsafe &exit) != 0 && exit != win_minwinbase::STILL_ACTIVE {
+            const code                   = cold::win_code()
+            var   exit: win_types::DWORD = 0
+            if unsafe win::GetExitCodeProcess(h, unsafe &exit) != 0
+                && exit != win_minwinbase::STILL_ACTIVE {
                 return
             }
 
