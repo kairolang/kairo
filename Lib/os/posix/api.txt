@@ -870,6 +870,7 @@ fn getpid() -> PidT
 fn getppid() -> PidT
 fn getpwnam_r(unsafe *const c_char, unsafe *Passwd, unsafe *c_char, usize, unsafe *unsafe *Passwd) -> i32
 fn getpwuid_r(UidT, unsafe *Passwd, unsafe *c_char, usize, unsafe *unsafe *Passwd) -> i32
+fn getrlimit(i32, unsafe *Rlimit) -> i32
 fn getsockname(i32, unsafe *SockAddr, unsafe *SockLen) -> i32
 fn getsockopt(i32, i32, i32, unsafe *void, unsafe *SockLen) -> i32
 fn ioctl(i32, u64, unsafe *void) -> i32
@@ -950,6 +951,7 @@ fn symlinkat(unsafe *const c_char, i32, unsafe *const c_char) -> i32
 fn sysconf(i32) -> i64
 fn tcgetattr(i32, unsafe *Termios) -> i32
 fn tcsetattr(i32, i32, unsafe *const Termios) -> i32
+fn timespec_set(unsafe *Timespec, i64, i64) -> bool
 fn umask(ModeT) -> ModeT
 fn uname(unsafe *Utsname) -> i32
 fn unlinkat(i32, unsafe *const c_char, i32) -> i32
@@ -983,6 +985,7 @@ type PosixSpawnAttr
 type PosixSpawnFileActions
 type PthreadAttr
 type PthreadT
+type Rlimit
 type SigHandler
 type SigSet
 type Sigaction

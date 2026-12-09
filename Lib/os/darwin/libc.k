@@ -28,6 +28,12 @@ eval if defined!(__APPLE__) {
     /// everywhere, `filter` and `flags` are 32-bit on NetBSD).
     pub type Kevent = c::os::kevent_t
 
+    /// The path the open file `fd` names now, into `buffer` (MAXPATHLEN
+    /// bytes, terminated): fcntl(F_GETPATH). 0, or -1 with errno.
+    pub inline fn fcntl_getpath(fd: i32, buffer: unsafe *c_char) unsafe -> i32 {
+        return c::os::fcntl_getpath(fd, buffer)
+    }
+
     pub inline fn kqueue() -> i32 {
         return c::kqueue()
     }

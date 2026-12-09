@@ -18155,6 +18155,7 @@ eval READ_COMPRESSION_INFO_VALID: i32
 eval READ_CONTROL: u32
 eval READ_COPY_NUMBER_BYPASS_CACHE_FLAG: i32
 eval READ_COPY_NUMBER_KEY: i32
+eval READ_DIRECTORY_NOTIFY_EXTENDED_INFORMATION: i32
 eval READ_THREAD_PROFILING_FLAG_DISPATCHING: i32
 eval READ_THREAD_PROFILING_FLAG_HARDWARE_COUNTERS: i32
 eval READ_THRESHOLDS: i32
@@ -25074,6 +25075,7 @@ fn GetFullPathNameW(unsafe *const c_wchar, DWORD, unsafe *c_wchar, unsafe *unsaf
 fn GetHandleInformation(HANDLE, unsafe *DWORD) -> BOOL
 fn GetLargePageMinimum() -> SIZE_T
 fn GetLastError() -> DWORD
+fn GetLongPathNameW(unsafe *const c_wchar, unsafe *c_wchar, DWORD) -> DWORD
 fn GetModuleFileNameW(HMODULE, unsafe *c_wchar, DWORD) -> DWORD
 fn GetModuleHandleW(unsafe *const c_wchar) -> HMODULE
 fn GetOverlappedResult(HANDLE, unsafe *OVERLAPPED, unsafe *DWORD, BOOL) -> BOOL
@@ -25107,6 +25109,8 @@ fn QueryPerformanceCounter(unsafe *LARGE_INTEGER) -> BOOL
 fn QueryPerformanceFrequency(unsafe *LARGE_INTEGER) -> BOOL
 fn RaiseException(DWORD, DWORD, DWORD, unsafe *const ULONG_PTR) -> void
 fn ReadConsoleW(HANDLE, unsafe *void, DWORD, unsafe *DWORD, unsafe *CONSOLE_READCONSOLE_CONTROL) -> BOOL
+fn ReadDirectoryChangesExW(unsafe *void, HANDLE, unsafe *void, DWORD, BOOL, DWORD, unsafe *DWORD, unsafe *OVERLAPPED, i32) -> BOOL
+fn ReadDirectoryChangesW(HANDLE, unsafe *void, DWORD, BOOL, DWORD, unsafe *DWORD, unsafe *OVERLAPPED) -> BOOL
 fn ReadFile(HANDLE, unsafe *void, DWORD, unsafe *DWORD, unsafe *OVERLAPPED) -> BOOL
 fn RegGetValueLocalMachineW(unsafe *const c_wchar, unsafe *const c_wchar, unsafe *void, unsafe *DWORD) -> i32
 fn RegisterWaitForSingleObject(unsafe *HANDLE, HANDLE, unsafe *WAIT_POST) -> BOOL
@@ -25192,6 +25196,8 @@ type FILE_DISPOSITION_INFO
 type FILE_END_OF_FILE_INFO
 type FILE_ID_BOTH_DIR_INFO
 type FILE_INFO_BY_HANDLE_CLASS
+type FILE_NOTIFY_EXTENDED_INFORMATION
+type FILE_NOTIFY_INFORMATION
 type FILE_RENAME_INFO
 type FILE_STANDARD_INFO
 type FINDEX_INFO_LEVELS
@@ -27142,7 +27148,7 @@ type WSAPROTOCOL_INFOW
  fn GetLongPathNameA DWORD (LPCSTR, LPSTR, DWORD)
  fn GetLongPathNameTransactedA DWORD (LPCSTR, LPSTR, DWORD, HANDLE)
  fn GetLongPathNameTransactedW DWORD (LPCWSTR, LPWSTR, DWORD, HANDLE)
- fn GetLongPathNameW DWORD (LPCWSTR, LPWSTR, DWORD)
++fn GetLongPathNameW DWORD (LPCWSTR, LPWSTR, DWORD)
  fn GetMachineTypeAttributes HRESULT (USHORT, MACHINE_ATTRIBUTES *)
  fn GetMailslotInfo BOOL (HANDLE, LPDWORD, LPDWORD, LPDWORD, LPDWORD)
  fn GetMapMode int (HDC)
@@ -29051,7 +29057,7 @@ type WSAPROTOCOL_INFOW
  fn ReadConsoleOutputW BOOL (HANDLE, PCHAR_INFO, COORD, COORD, PSMALL_RECT)
 +fn ReadConsoleW BOOL (HANDLE, LPVOID, DWORD, LPDWORD, PCONSOLE_READCONSOLE_CONTROL)
  fn ReadDirectoryChangesExW BOOL (HANDLE, LPVOID, DWORD, BOOL, DWORD, LPDWORD, LPOVERLAPPED, LPOVERLAPPED_COMPLETION_ROUTINE, READ_DIRECTORY_NOTIFY_INFORMATION_CLASS)
- fn ReadDirectoryChangesW BOOL (HANDLE, LPVOID, DWORD, BOOL, DWORD, LPDWORD, LPOVERLAPPED, LPOVERLAPPED_COMPLETION_ROUTINE)
++fn ReadDirectoryChangesW BOOL (HANDLE, LPVOID, DWORD, BOOL, DWORD, LPDWORD, LPOVERLAPPED, LPOVERLAPPED_COMPLETION_ROUTINE)
  fn ReadEncryptedFileRaw DWORD (PFE_EXPORT_FUNC, PVOID, PVOID)
  fn ReadEventLogA BOOL (HANDLE, DWORD, DWORD, LPVOID, DWORD, DWORD *, DWORD *)
  fn ReadEventLogW BOOL (HANDLE, DWORD, DWORD, LPVOID, DWORD, DWORD *, DWORD *)

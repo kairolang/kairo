@@ -432,6 +432,23 @@ pub class DirReader {
         return r
     }
 
+    eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+        // sys::watch: reads the directory open at `fd`, which the reader
+        // owns and closes from here, also when this raises
+        prot static fn from_fd(fd: i32) panic(FsError!) -> DirReader {
+            var r = DirReader(-1)
+            dir_adopt(&r, fd)
+            return r
+        }
+    }
+
+    eval if defined!(__linux__) {
+        // sys::watch: the descriptor being read, for fstatat beside the listing
+        prot fn fd(const self) -> i32 {
+            return self._dir as i32
+        }
+    }
+
     /// Each entry in turn. A read can fail after the first entry, so the
     /// loop raises.
     fn op in (self) panic(FsError!) -> yield DirEntry {
@@ -532,13 +549,15 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         }
     }
 
-    // a time for futimens: UTIME_OMIT leaves it as it is
-    priv fn timespec_of(ns: i64?) -> posix_types::Timespec {
-        var t: posix_types::Timespec
+    // A time for futimens: UTIME_OMIT leaves it as it is. False when the
+    // seconds do not fit the target's time_t.
+    priv fn timespec_of(ns: i64?, @inout t: posix_types::Timespec) -> bool {
         if ns == null {
-            t.tv_sec  = 0
-            t.tv_nsec = posix_misc::UTIME_OMIT
-            return t
+            return unsafe posix_libc::timespec_set(
+                unsafe &t,
+                0,
+                posix_misc::UTIME_OMIT,
+            )
         }
 
         // floored, so a time before 1970 keeps its nanoseconds positive
@@ -549,21 +568,15 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             nsec += 1000000000
         }
 
-        t.tv_sec = sec
-        eval if defined!(__wasi__) {
-            // a C long: 32 bits on wasm32
-            t.tv_nsec = nsec as i32
-        } else {
-            t.tv_nsec = nsec
-        }
-
-        return t
+        return unsafe posix_libc::timespec_set(unsafe &t, sec, nsec)
     }
 
     priv fn set_times_posix(h: RawHandle, accessed: i64?, modified: i64?) panic(FsError!) {
         var t: [posix_types::Timespec; 2]
-        t[0] = timespec_of(accessed)
-        t[1] = timespec_of(modified)
+        if !timespec_of(accessed, &t[0]) || !timespec_of(modified, &t[1]) {
+            panic IoError { kind: ErrorKind::InvalidInput, code: posix_errno::EOVERFLOW }
+        }
+
         if unsafe posix_libc::futimens(h.value as i32, unsafe &t[0]) == -1 {
             cold::fs_errno_trap()
         }
@@ -806,6 +819,11 @@ eval if defined!(__linux__) {
         unsafe linux_sys::close(dir as i32)
     }
 
+    priv fn dir_adopt(@inout r: DirReader, fd: i32) panic(FsError!) {
+        r._dir = fd as isize
+        r._buf = [u8]::with_len(DIR_BUF)
+    }
+
     priv fn dir_next(@inout r: DirReader) panic(FsError!) -> bool {
         loop {
             if r._at >= r._end {
@@ -866,6 +884,10 @@ eval if defined!(__linux__) {
             cold::fs_errno_intr()
         }
 
+        dir_adopt(&r, fd)
+    }
+
+    priv fn dir_adopt(@inout r: DirReader, fd: i32) panic(FsError!) {
         const unsafe *d = unsafe posix_libc::fdopendir(fd)
         if d == &null {
             const code = cold::libc_code()

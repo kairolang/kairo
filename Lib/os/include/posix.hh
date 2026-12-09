@@ -143,6 +143,18 @@ inline char **environ_block() { return *_NSGetEnviron(); }
 #else
 inline char **environ_block() { return ::environ; }
 #endif
+/* Fills a timespec from 64-bit seconds and nanoseconds; false when the
+ * seconds do not fit the target's time_t (32 bits on glibc's 32-bit ABIs). */
+inline bool timespec_set(timespec_s *t, long long sec, long long nsec) {
+    t->tv_sec = static_cast<time_t>(sec);
+    t->tv_nsec = static_cast<long>(nsec);
+    return static_cast<long long>(t->tv_sec) == sec;
+}
+
+/* The descriptor limit and its kin. glibc's 32-bit rlimit has 32-bit
+ * fields, which hold any limit a program meets in practice. */
+using rlimit_s = struct ::rlimit;
+inline int getrlimit(int resource, rlimit_s *rl) { return ::getrlimit(resource, rl); }
 #if defined(__GLIBC__) && __WORDSIZE == 32
 using stat_t = struct ::stat64;
 inline void *mmap(void *a, size_t l, int p, int f, int fd, long long o) { return ::mmap64(a, l, p, f, fd, o); }

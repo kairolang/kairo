@@ -833,6 +833,30 @@ eval FP_SOFT: i32
 eval FP_STATE_BYTES: i32
 eval FREAD: i32
 eval FSCALE: i32
+eval FSE_CREATE_FILE_EVENTS: u32
+eval FSE_CREATE_NO_DEFER: u32
+eval FSE_CREATE_USE_CF_TYPES: u32
+eval FSE_CREATE_USE_EXTENDED_DATA: u32
+eval FSE_CREATE_WATCH_ROOT: u32
+eval FSE_EVENT_IDS_WRAPPED: u32
+eval FSE_HISTORY_DONE: u32
+eval FSE_ITEM_CHANGE_OWNER: u32
+eval FSE_ITEM_CREATED: u32
+eval FSE_ITEM_FINDER_INFO_MOD: u32
+eval FSE_ITEM_INODE_META_MOD: u32
+eval FSE_ITEM_IS_DIR: u32
+eval FSE_ITEM_IS_FILE: u32
+eval FSE_ITEM_IS_SYMLINK: u32
+eval FSE_ITEM_MODIFIED: u32
+eval FSE_ITEM_REMOVED: u32
+eval FSE_ITEM_RENAMED: u32
+eval FSE_ITEM_XATTR_MOD: u32
+eval FSE_KERNEL_DROPPED: u32
+eval FSE_MOUNT: u32
+eval FSE_MUST_SCAN_SUB_DIRS: u32
+eval FSE_ROOT_CHANGED: u32
+eval FSE_UNMOUNT: u32
+eval FSE_USER_DROPPED: u32
 eval FSHIFT: i32
 eval FWRITE: i32
 eval F_ADDFILESIGS: i32
@@ -2881,7 +2905,11 @@ eval X86_PAGEIN_STATE_COUNT: u32
 eval XUCRED_VERSION: i32
 fn clock_gettime_nsec_np(ClockId) -> u64
 fn clonefile(unsafe *const c_char, unsafe *const c_char, u32) -> i32
+fn fcntl_getpath(i32, unsafe *c_char) -> i32
 fn fcopyfile(i32, i32, unsafe *void, u32) -> i32
+fn fsevents_close(unsafe *void) -> void
+fn fsevents_open(FseCallback, unsafe *void, unsafe *const c_char, f64, u32, unsafe *void) -> unsafe *void
+fn fsevents_record(unsafe *void, usize, unsafe *c_char, isize, unsafe *u64) -> isize
 fn getentropy(unsafe *void, usize) -> i32
 fn kevent(i32, unsafe *const Kevent, i32, unsafe *Kevent, i32, unsafe *const Timespec) -> i32
 fn kqueue() -> i32
@@ -2896,6 +2924,10 @@ fn sysctlbyname(unsafe *const c_char, unsafe *void, unsafe *usize, unsafe *void,
 fn ulock_wait(u32, unsafe *void, u64, u32) -> i32
 fn ulock_wait2(u32, unsafe *void, u64, u64, u64) -> i32
 fn ulock_wake(u32, unsafe *void, u64) -> i32
+fn watch_queue_create() -> unsafe *void
+fn watch_queue_drain(unsafe *void) -> void
+fn watch_queue_release(unsafe *void) -> void
+type FseCallback
 type Kevent
 
 [c]

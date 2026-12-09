@@ -20,6 +20,8 @@ lost fs freestanding: a bare machine has no file system
 lost tty freestanding: a bare machine has no console; handle's target hook is its only output
 lost net legacy: the BIOS has no network stack outside PXE's UNDI driver, which sys does not drive
 lost net freestanding: a bare machine has no network device sys knows
+lost watch wasi: WASI has no call that reports a change to a file or a directory, and the host changes the same directories, so nothing in the program can stand in for one
+lost watch freestanding: a bare machine has no file system to watch
 
 # Not written yet: each of these has a backend in the design. The line goes when it lands.
 lost net wasi: its WASI backend (wasi:sockets of preview 2) is not written yet; the shipped wasi-libc is preview 1, which cannot make a socket
@@ -28,3 +30,4 @@ lost pipe wasi: its stand-in (a ring buffer between two handles) is not written 
 lost signal uefi, legacy, freestanding: its stand-in (the crash-handler hook) is not written yet
 lost osthread uefi: its backend (a core per thread through the MP services protocol) is not written yet
 lost osthread legacy, freestanding: its backend (a core per thread, started by INIT-SIPI on its own stack) is not written yet
+lost watch uefi, legacy: its stand-in (a journal sys::fs's changing calls feed, read through a stand-in pipe) is not written yet

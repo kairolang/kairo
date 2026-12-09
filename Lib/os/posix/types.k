@@ -42,6 +42,8 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     /// `struct stat`. On x86_64 macOS fstat and fstatat bind to their
     /// `$INODE64` symbols, which fill this 64-bit-inode layout.
     pub type Stat = c::os::stat_t
+    /// `struct rlimit`: `rlim_cur`, the soft limit, and `rlim_max`.
+    pub type Rlimit = c::os::rlimit_s
     /// `struct timespec`.
     pub type Timespec = c::os::timespec_s
     /// `struct timeval`, for SO_RCVTIMEO and SO_SNDTIMEO off Linux (os::linux

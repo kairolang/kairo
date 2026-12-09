@@ -297,6 +297,40 @@ inline BOOL get_user_profile_directory(void *fn, HANDLE token, LPWSTR buffer, LP
     return reinterpret_cast<BOOL(WINAPI *)(HANDLE, LPWSTR, LPDWORD)>(fn)(token, buffer, size);
 }
 
+/* ReadDirectoryChangesExW (Windows 10 1709), called through the pointer
+ * GetProcAddress gave: Windows 10 before 1709 and Wine lack it. `info_class`
+ * is a READ_DIRECTORY_NOTIFY_INFORMATION_CLASS, an int-sized enum the SDK
+ * declares only for a 1709 target. */
+inline BOOL read_directory_changes_ex(void *fn, HANDLE dir, LPVOID buffer, DWORD length, BOOL subtree, DWORD filter,
+                                      LPDWORD returned, LPOVERLAPPED overlapped, int info_class) {
+    return reinterpret_cast<BOOL(WINAPI *)(HANDLE, LPVOID, DWORD, BOOL, DWORD, LPDWORD, LPOVERLAPPED,
+                                           LPOVERLAPPED_COMPLETION_ROUTINE, int)>(fn)(
+        dir, buffer, length, subtree, filter, returned, overlapped, nullptr, info_class);
+}
+
+/* The extended record of ReadDirectoryChangesExW, written out: SDKs before
+ * 10.0.16299 lack the type. Layout from the Windows docs,
+ * FILE_NOTIFY_EXTENDED_INFORMATION; the name follows at offset 84. */
+struct file_notify_extended {
+    DWORD NextEntryOffset;
+    DWORD Action;
+    LARGE_INTEGER CreationTime;
+    LARGE_INTEGER LastModificationTime;
+    LARGE_INTEGER LastChangeTime;
+    LARGE_INTEGER LastAccessTime;
+    LARGE_INTEGER AllocatedLength;
+    LARGE_INTEGER FileSize;
+    DWORD FileAttributes;
+    DWORD ReparsePointTag;
+    LARGE_INTEGER FileId;
+    LARGE_INTEGER ParentFileId;
+    DWORD FileNameLength;
+    WCHAR FileName[1];
+};
+static_assert(offsetof(file_notify_extended, FileNameLength) == 80, "file_notify_extended name length");
+static_assert(offsetof(file_notify_extended, FileName) == 84, "file_notify_extended name");
+constexpr int read_directory_notify_extended_information = 2;
+
 /* netapi32's account functions, called through the pointer GetProcAddress
  * gave, so a program is not linked to netapi32. */
 inline DWORD net_user_get_info(void *fn, LPCWSTR server, LPCWSTR name, DWORD level, LPBYTE *buffer) {

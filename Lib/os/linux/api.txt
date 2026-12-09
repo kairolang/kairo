@@ -1353,6 +1353,30 @@ eval IBSHIFT: i32
 eval ILL_BADIADDR: i32
 eval INADDR_ALLSNOOPERS_GROUP: u32
 eval INADDR_DUMMY: u32
+eval IN_ACCESS: u32
+eval IN_ATTRIB: u32
+eval IN_CLOEXEC: i32
+eval IN_CLOSE_NOWRITE: u32
+eval IN_CLOSE_WRITE: u32
+eval IN_CREATE: u32
+eval IN_DELETE: u32
+eval IN_DELETE_SELF: u32
+eval IN_DONT_FOLLOW: u32
+eval IN_EXCL_UNLINK: u32
+eval IN_IGNORED: u32
+eval IN_ISDIR: u32
+eval IN_MASK_ADD: u32
+eval IN_MASK_CREATE: u32
+eval IN_MODIFY: u32
+eval IN_MOVED_FROM: u32
+eval IN_MOVED_TO: u32
+eval IN_MOVE_SELF: u32
+eval IN_NONBLOCK: i32
+eval IN_ONESHOT: u32
+eval IN_ONLYDIR: u32
+eval IN_OPEN: u32
+eval IN_Q_OVERFLOW: u32
+eval IN_UNMOUNT: u32
 eval IOCSIZE_MASK: i32
 eval IOCSIZE_SHIFT: i32
 eval IOC_IN: u32
@@ -5158,6 +5182,9 @@ fn getrandom(unsafe *void, usize, u32) -> isize
 fn getsockname(i32, unsafe *SockAddr, unsafe *u32) -> isize
 fn getsockopt(i32, i32, i32, unsafe *void, unsafe *u32) -> isize
 fn gettid() -> isize
+fn inotify_add_watch(i32, unsafe *const c_char, u32) -> isize
+fn inotify_init1(i32) -> isize
+fn inotify_rm_watch(i32, i32) -> isize
 fn io_uring_enter(i32, u32, u32, u32, unsafe *const void, usize) -> isize
 fn io_uring_setup(u32, unsafe *IoUringParams) -> isize
 fn ioctl(i32, u64, usize) -> isize
@@ -5232,6 +5259,7 @@ fn writev(i32, unsafe *const IoVec, i32) -> isize
 type CloneFn
 type CpuSet
 type EpollEvent
+type InotifyEventHead
 type IoUringCqe
 type IoUringGeteventsArg
 type IoUringParams
@@ -6803,10 +6831,10 @@ type Sysinfo
  syscall getxattr(const char*, const char*, void*, size_t)
  syscall getxattrat(int, const char*, unsigned int, const char*, struct xattr_args*, size_t)
  syscall init_module(void*, unsigned long, const char*)
- syscall inotify_add_watch(int, const char*, u32)
- syscall inotify_init()
- syscall inotify_init1(int)
- syscall inotify_rm_watch(int, __s32)
++syscall inotify_add_watch(int, const char*, u32)
++syscall inotify_init()
++syscall inotify_init1(int)
++syscall inotify_rm_watch(int, __s32)
  syscall io_cancel(aio_context_t, struct iocb*, struct io_event*)
  syscall io_destroy(aio_context_t)
  syscall io_getevents(aio_context_t, long, long, struct io_event*, struct __kernel_timespec*)

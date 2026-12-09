@@ -948,6 +948,64 @@ eval if defined!(_WIN32) {
         return c::os::get_temp_path2(fn_ptr, length, buffer)
     }
 
+    /// Starts watching the directory `directory` (opened with
+    /// FILE_LIST_DIRECTORY and FILE_FLAG_BACKUP_SEMANTICS). With an
+    /// OVERLAPPED the records arrive with its completion; `buffer` is
+    /// DWORD-aligned and stays valid until then.
+    pub inline fn ReadDirectoryChangesW(directory:      HANDLE,
+                                        buffer:         unsafe *void,
+                                        buffer_length:  DWORD,
+                                        watch_subtree:  BOOL,
+                                        notify_filter:  DWORD,
+                                        bytes_returned: unsafe *DWORD,
+                                        overlapped:     unsafe *OVERLAPPED) unsafe -> BOOL {
+        return c::ReadDirectoryChangesW(
+            directory,
+            buffer,
+            buffer_length,
+            watch_subtree,
+            notify_filter,
+            bytes_returned,
+            overlapped,
+            &null,
+        )
+    }
+
+    /// ReadDirectoryChangesExW (Windows 10 1709), called through `fn_ptr`
+    /// from GetProcAddress on kernel32: it is missing before, and in Wine.
+    /// `info_class` READ_DIRECTORY_NOTIFY_EXTENDED_INFORMATION gives
+    /// `FILE_NOTIFY_EXTENDED_INFORMATION` records.
+    pub inline fn ReadDirectoryChangesExW(fn_ptr:         unsafe *void,
+                                          directory:      HANDLE,
+                                          buffer:         unsafe *void,
+                                          buffer_length:  DWORD,
+                                          watch_subtree:  BOOL,
+                                          notify_filter:  DWORD,
+                                          bytes_returned: unsafe *DWORD,
+                                          overlapped:     unsafe *OVERLAPPED,
+                                          info_class:     i32) unsafe -> BOOL {
+        return c::os::read_directory_changes_ex(
+            fn_ptr,
+            directory,
+            buffer,
+            buffer_length,
+            watch_subtree,
+            notify_filter,
+            bytes_returned,
+            overlapped,
+            info_class,
+        )
+    }
+
+    /// The long form of `short_path`, written to `long_path`; the length
+    /// without the terminator, the size needed when `buffer` is too small,
+    /// or 0 on failure. Both may be the same buffer.
+    pub inline fn GetLongPathNameW(short_path: unsafe *const c_wchar,
+                                   long_path:  unsafe *c_wchar,
+                                   buffer:     DWORD) unsafe -> DWORD {
+        return c::GetLongPathNameW(short_path, long_path, buffer)
+    }
+
     /// userenv.dll's GetUserProfileDirectoryW, called through `fn_ptr` from
     /// GetProcAddress, so a program is not linked to userenv. `size` is in
     /// and out, as GetUserNameW's.

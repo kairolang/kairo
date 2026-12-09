@@ -515,6 +515,23 @@ eval if defined!(__linux__) {
         return r(c::os::sys2(n(NR_TIMERFD_GETTIME), fd, p(curr_value)))
     }
 
+    /// `flags`: IN_NONBLOCK, IN_CLOEXEC.
+    pub inline fn inotify_init1(flags: i32) unsafe -> isize {
+        return r(c::os::sys1(n(NR_INOTIFY_INIT1), flags))
+    }
+
+    /// The watch descriptor of `path`'s inode; the same descriptor when the
+    /// inode has one in `fd` already.
+    pub inline fn inotify_add_watch(fd:   i32,
+                                    path: unsafe *const c_char,
+                                    mask: u32) unsafe -> isize {
+        return r(c::os::sys3(n(NR_INOTIFY_ADD_WATCH), fd, p(path), mask as i32))
+    }
+
+    pub inline fn inotify_rm_watch(fd: i32, wd: i32) unsafe -> isize {
+        return r(c::os::sys2(n(NR_INOTIFY_RM_WATCH), fd, wd))
+    }
+
     /// A null `timeout` blocks; `sigmask` may be null.
     pub inline fn ppoll(fds:     unsafe *PollFd,
                         nfds:    u32,

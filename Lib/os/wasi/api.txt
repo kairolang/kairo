@@ -344,6 +344,7 @@ fn realpath(unsafe *const c_char, unsafe *c_char) -> unsafe *c_char
 fn renameat(i32, unsafe *const c_char, i32, unsafe *const c_char) -> i32
 fn set_err(i32) -> void
 fn symlinkat(unsafe *const c_char, i32, unsafe *const c_char) -> i32
+fn timespec_set(unsafe *Timespec, i64, i64) -> bool
 fn unlinkat(i32, unsafe *const c_char, i32) -> i32
 fn write(i32, unsafe *const void, usize) -> isize
 type CIoVec

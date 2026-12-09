@@ -1422,6 +1422,44 @@ constexpr unsigned ioring_feat_ext_arg = 1u << 8;
 constexpr long long ioring_off_sq_ring = 0;
 constexpr long long ioring_off_sqes = 0x10000000;
 
+/* inotify (include/uapi/linux/inotify.h). One record of a read: this head,
+ * then `len` bytes of name padded with zero bytes, so records follow each
+ * other at 16 + len. */
+struct inotify_event_head {
+    int wd;
+    unsigned mask;
+    unsigned cookie;
+    unsigned len;
+};
+static_assert(sizeof(inotify_event_head) == 16, "inotify_event_head size");
+
+constexpr unsigned in_access = 0x00000001;
+constexpr unsigned in_modify = 0x00000002;
+constexpr unsigned in_attrib = 0x00000004;
+constexpr unsigned in_close_write = 0x00000008;
+constexpr unsigned in_close_nowrite = 0x00000010;
+constexpr unsigned in_open = 0x00000020;
+constexpr unsigned in_moved_from = 0x00000040;
+constexpr unsigned in_moved_to = 0x00000080;
+constexpr unsigned in_create = 0x00000100;
+constexpr unsigned in_delete = 0x00000200;
+constexpr unsigned in_delete_self = 0x00000400;
+constexpr unsigned in_move_self = 0x00000800;
+constexpr unsigned in_unmount = 0x00002000;
+constexpr unsigned in_q_overflow = 0x00004000;
+constexpr unsigned in_ignored = 0x00008000;
+constexpr unsigned in_onlydir = 0x01000000;
+constexpr unsigned in_dont_follow = 0x02000000;
+constexpr unsigned in_excl_unlink = 0x04000000;
+constexpr unsigned in_mask_create = 0x10000000;
+constexpr unsigned in_mask_add = 0x20000000;
+constexpr unsigned in_isdir = 0x40000000;
+constexpr unsigned in_oneshot = 0x80000000;
+/* inotify_init1's flags are the open flags of the arch (alpha, mips, parisc
+ * and sparc differ). */
+constexpr int in_nonblock = O_NONBLOCK;
+constexpr int in_cloexec = O_CLOEXEC;
+
 /* Named through os for the reason posix.hh does (musl's bits/alltypes.h). */
 using pthread_key_t = ::pthread_key_t;
 

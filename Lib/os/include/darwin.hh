@@ -39,6 +39,42 @@ int __ulock_wake(uint32_t operation, void *addr, uint64_t wake_value);
 
 namespace os {
 
+/* The path the open file `fd` names now, into `buffer` (MAXPATHLEN bytes);
+ * 0, or -1 with errno. fcntl's third argument is variadic, which a binding
+ * cannot pass a pointer through. */
+inline int fcntl_getpath(int fd, char *buffer) { return ::fcntl(fd, F_GETPATH, buffer); }
+
+/* FSEvents' stream and event flags (FSEvents.h), for os::darwin::fsevents,
+ * whose header holds the stream calls. */
+/* FSEventStreamCreateFlags */
+constexpr uint32_t fse_create_use_cf_types = 0x00000001;
+constexpr uint32_t fse_create_no_defer = 0x00000002;
+constexpr uint32_t fse_create_watch_root = 0x00000004;
+constexpr uint32_t fse_create_file_events = 0x00000010;
+constexpr uint32_t fse_create_use_extended_data = 0x00000040;
+
+/* FSEventStreamEventFlags */
+constexpr uint32_t fse_must_scan_sub_dirs = 0x00000001;
+constexpr uint32_t fse_user_dropped = 0x00000002;
+constexpr uint32_t fse_kernel_dropped = 0x00000004;
+constexpr uint32_t fse_event_ids_wrapped = 0x00000008;
+constexpr uint32_t fse_history_done = 0x00000010;
+constexpr uint32_t fse_root_changed = 0x00000020;
+constexpr uint32_t fse_mount = 0x00000040;
+constexpr uint32_t fse_unmount = 0x00000080;
+constexpr uint32_t fse_item_created = 0x00000100;
+constexpr uint32_t fse_item_removed = 0x00000200;
+constexpr uint32_t fse_item_inode_meta_mod = 0x00000400;
+constexpr uint32_t fse_item_renamed = 0x00000800;
+constexpr uint32_t fse_item_modified = 0x00001000;
+constexpr uint32_t fse_item_finder_info_mod = 0x00002000;
+constexpr uint32_t fse_item_change_owner = 0x00004000;
+constexpr uint32_t fse_item_xattr_mod = 0x00008000;
+constexpr uint32_t fse_item_is_file = 0x00010000;
+constexpr uint32_t fse_item_is_dir = 0x00020000;
+constexpr uint32_t fse_item_is_symlink = 0x00040000;
+
+
 /* x86_64 macOS has two struct stat layouts; sys/cdefs.h picks the 64-bit
  * inode one by default and renames fstat, fstatat, readdir and friends to
  * their $INODE64 symbols (sys/stat.h, dirent.h: __DARWIN_INODE64). The

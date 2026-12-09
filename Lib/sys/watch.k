@@ -1,0 +1,5348 @@
+/// --- The Kairo Project ---------------------------- Lib/sys/watch.k --- ///
+///
+///   sys::watch: changes to files and directories, as events. A `Watcher`
+///   is attached to one `sys::poll::Poller`; each completion the poller
+///   returns with the watcher's key goes to `Watcher::take`, which fills a
+///   `Batch` with the events it carries. A watch covers one name (`Entry`),
+///   a directory's entries (`Children`) or a directory and everything below
+///   it (`Tree`).
+///
+///   Events are hints, with four promises a program can build on:
+///     - nothing covered is lost silently: every change is followed by an
+///       event naming the entry, a `Created`, `Removed` or `Renamed` of a
+///       directory above it, a `Rescan` at or above it, or `Stopped`;
+///     - the last event about an entry is made after its last change;
+///     - lost events are announced (`Rescan`), and so is the end of a watch
+///       (`Stopped`, its last event);
+///     - a directory that appears in a `Tree` is covered whole before its
+///       `Created` is delivered, so walking it then misses nothing.
+///   Changes to one entry between two takes may come as one event, an event
+///   may repeat, and it may name an entry that is gone by the time it is
+///   read: ask sys::fs for the state. A rename inside one watch is one
+///   `Renamed`, or `Removed` then `Created` when its two halves cannot be
+///   matched; a half waits at most `PAIR_WINDOW` for its partner. A
+///   symbolic link is an entry and is never followed.
+///
+///   Per target:
+///     Linux      inotify, a watch per directory
+///     macOS      FSEvents for `Children` and `Tree`, kqueue for `Entry`
+///     FreeBSD, NetBSD   kqueue, a descriptor per entry, and a listing of a
+///                directory each time it changes
+///     Windows    ReadDirectoryChangesExW on the completion port, or
+///                ReadDirectoryChangesW where the Ex call is missing
+///     UEFI, legacy BIOS   the changes this program makes through sys::fs
+///   Where targets differ:
+///     - Windows reports a content change when the data reaches the disk,
+///       FSEvents after up to 10 ms; Linux and kqueue at once.
+///     - `entry` is null where the OS does not say what the name is.
+///     - inotify sees no change made on another machine to a network file
+///       system, and no write through a memory mapping; /proc and /sys
+///       report nothing. A change made through a hard link outside the
+///       watch is not seen on Linux or kqueue.
+///     - A file system mounted inside a watch after `add` is not covered on
+///       Linux and kqueue.
+///     - Linux, FreeBSD and NetBSD hold each anchor open while its watch
+///       lives, so the watch follows it when a directory above it is
+///       renamed; the file system it is on cannot be unmounted, except
+///       lazily, until the watch ends. macOS follows it too, and does not
+///       keep the volume from unmounting. A Linux anchor whose parent cannot be watched is not
+///       held: after a directory above it is renamed, the watch ends with
+///       `Stopped` the next time it must cover a new directory.
+///     - kqueue sees the content of a file only when it can open it.
+///     - UEFI and legacy BIOS see only this program's changes made through
+///       sys::fs.
+///     - A directory inside a `Tree` that the process may not read stays
+///       uncovered, and its parent gets one `Rescan`.
+///
+///   Written by hand: the event translation and every backend. The
+///   descriptor-based add follows systemd's inotify_add_watch_fd; the
+///   FSEvents and kqueue split follows libuv's (MIT license).
+///
+///   Part of the Kairo Project, under the Apache License v2.0 with the
+///   Kairo Runtime Library Exception.
+///
+///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+///   Copyright (c) 2026 Dhruvan Kartik
+///
+/// ------------------------------------------------------------------------ ///
+
+import module::cold
+import module::error::*
+import module::fs
+import module::fs::FileType
+import module::os_str::*
+import module::poll
+import module::poll::Completion
+import module::poll::Poller
+import module::handle::RawHandle
+import module::time
+
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+    import builtin::ctypes::c_char
+    import os::posix::errno as posix_errno
+    import os::posix::fcntl as posix_fcntl
+    import os::posix::libc as posix_libc
+    import os::posix::types as posix_types
+}
+
+eval if defined!(__APPLE__) {
+    import os::darwin::event as kq_event
+    import os::darwin::fcntl as darwin_fcntl
+    import os::darwin::fsevents as fse
+    import os::darwin::shim as fse_flags
+    import os::darwin::libc as kq_libc
+    import os::posix::misc as posix_misc
+} else if defined!(__FreeBSD__) {
+    import os::freebsd::event as kq_event
+    import os::freebsd::libc as kq_libc
+    import os::posix::misc as posix_misc
+} else if defined!(__NetBSD__) {
+    import os::netbsd::event as kq_event
+    import os::netbsd::libc as kq_libc
+    import os::posix::misc as posix_misc
+}
+
+eval if defined!(_WIN32) && !defined!(__UEFI__) {
+    import builtin::ctypes::c_wchar
+    import os::windows::misc as win_misc
+    import os::windows::shim as win_shim
+    import os::windows::sys as win
+    import os::windows::types as win_types
+    import os::windows::winbase as winbase
+    import os::windows::winerror_error as winerror
+    import os::windows::winnt_misc as winnt
+}
+
+eval if defined!(__linux__) {
+    import os::linux::fcntl as linux_fcntl
+    import os::linux::misc as linux_misc
+    import os::linux::shim as linux_shim
+    import os::linux::sys as linux_sys
+    import os::linux::types as linux_types
+    import os::posix::misc as posix_misc
+}
+
+// --- the API ----------------------------------------------------------------
+
+/// What one watch covers: `Entry` the one name it is given, in its parent
+/// directory, which need not exist yet; `Children` a directory and its
+/// direct entries; `Tree` a directory and everything below it.
+pub enum Scope derives u8 { Entry, Children, Tree }
+
+/// What a watch reports beside names, which it always reports (create,
+/// remove, rename).
+pub struct What {
+    /// `Modified`: the content or size changed.
+    pub var content: bool = true
+    /// `Metadata`: the mode, owner, times, attributes or link count changed.
+    pub var metadata: bool = false
+}
+
+/// What a watcher may hold.
+pub struct Limits {
+    /// The size of each buffer the OS fills, 4096 to 65536 bytes.
+    pub var buffer_bytes: usize = 65536
+    /// The directories (Linux) or entries (kqueue) a watcher tracks at most;
+    /// 0 is the OS's own limit. Reached by `add`, the add raises
+    /// `IoError { ResourceLimit }`; reached later, the watch that needed
+    /// more ends with `Stopped`.
+    pub var max_nodes: usize = 0
+}
+
+/// One watch of a watcher. A watcher never gives out the same id twice.
+pub struct WatchId {
+    pub var value: u32
+}
+
+/// One event. A path is relative to the watch's root (for `Entry`, the
+/// empty path is the entry itself) and is a view into the `Batch`, valid
+/// until the batch is filled again.
+pub enum Event {
+    /// The entry appeared. A directory in a `Tree` is covered whole, with
+    /// everything in it, before this is delivered.
+    Created { watch: WatchId, path: OsStr, entry: FileType? },
+    /// The entry went away.
+    Removed { watch: WatchId, path: OsStr, entry: FileType? },
+    /// The entry's content or size changed, or may have.
+    Modified { watch: WatchId, path: OsStr },
+    /// Something else about the entry changed.
+    Metadata { watch: WatchId, path: OsStr },
+    /// The entry moved inside the watch, `from` to `to`; nothing is
+    /// reported for what is under a renamed directory.
+    Renamed { watch: WatchId, from: OsStr, to: OsStr, entry: FileType? },
+    /// Events at or under `path` were lost: list it and compare. The watch
+    /// covers it again by the time this is delivered.
+    Rescan { watch: WatchId, path: OsStr },
+    /// The watch ended: its anchor went away, or it could no longer cover
+    /// its scope. `error` is what the failing call would have raised. The
+    /// last event of the watch; its id is dead.
+    Stopped { watch: WatchId, error: IoError },
+}
+
+/// How long one half of a rename waits for the other, in nanoseconds.
+pub eval PAIR_WINDOW: u64 = 10000000
+
+// held rename halves at most; the oldest is delivered alone to make room
+priv eval PAIR_SLOTS: usize = 8
+// directories and entries one take lists at most; the rest is left for the next
+priv eval WALK_DIRS:    usize = 64
+priv eval WALK_ENTRIES: usize = 4096
+
+// "no node"
+priv eval NONE: u32 = 0xFFFFFFFF
+
+// an event's kind in a Batch
+priv eval K_CREATED:  u8 = 0
+priv eval K_REMOVED:  u8 = 1
+priv eval K_MODIFIED: u8 = 2
+priv eval K_METADATA: u8 = 3
+priv eval K_RENAMED:  u8 = 4
+priv eval K_RESCAN:   u8 = 5
+priv eval K_STOPPED:  u8 = 6
+
+// one event: its kind, the entry's type plus one (0: null), and where its
+// paths sit in the batch's text; a Stopped keeps its error in `b_at`, `b_len`
+prot struct Rec {
+    pub var kind:  u8  = 0
+    pub var entry: u8  = 0
+    pub var watch: u32 = 0
+    pub var a_at:  u32 = 0
+    pub var a_len: u32 = 0
+    pub var b_at:  u32 = 0
+    pub var b_len: u32 = 0
+}
+
+/// The events of one `take`. Keeps its storage between takes, so a quiet
+/// watcher allocates nothing. Moves, never copies.
+pub class Batch {
+    priv var _recs: [Rec]
+    priv var _text: [u8]
+
+    pub fn Batch(self) {}
+
+    @move
+    pub fn Batch(self, other: Self) {
+        self._recs = other._recs
+        self._text = other._text
+    }
+
+    /// The number of events.
+    pub fn count(const self) -> usize {
+        return self._recs.size()
+    }
+
+    /// Event `i`, its paths viewing this batch.
+    pub fn op [] (const self, i: usize) -> Event {
+        const r  = self._recs[i]
+        const id = WatchId { value: r.watch }
+        const a  = self.view(r.a_at, r.a_len)
+        var ty: FileType? = null
+        if r.entry != 0 {
+            ty = (r.entry - 1) as FileType
+        }
+
+        if r.kind == K_CREATED {
+            return Event::Created { watch: id, path: a, entry: ty }
+        }
+
+        if r.kind == K_REMOVED {
+            return Event::Removed { watch: id, path: a, entry: ty }
+        }
+
+        if r.kind == K_MODIFIED {
+            return Event::Modified { watch: id, path: a }
+        }
+
+        if r.kind == K_METADATA {
+            return Event::Metadata { watch: id, path: a }
+        }
+
+        if r.kind == K_RENAMED {
+            return Event::Renamed { watch: id, from: a, to: self.view(r.b_at, r.b_len), entry: ty }
+        }
+
+        if r.kind == K_RESCAN {
+            return Event::Rescan { watch: id, path: a }
+        }
+
+        return Event::Stopped { watch: id, error: IoError { kind: r.b_at as u8 as ErrorKind, code: r.b_len as i32 } }
+    }
+
+    /// Each event in turn.
+    pub fn op in (const self) -> yield Event {
+        for var i: usize = 0; i < self._recs.size(); ++i {
+            yield self[i]
+        }
+    }
+
+    priv fn view(const self, at: u32, len: u32) -> OsStr {
+        const t: [const u8;] = self._text
+        return OsStr::from_bytes(t[(at as usize)..((at + len) as usize)])
+    }
+
+    prot fn clear(self) {
+        self._recs.clear()
+        self._text.clear()
+    }
+
+    // where the next path's text starts
+    prot fn mark(const self) -> u32 {
+        return self._text.size() as u32
+    }
+
+    prot fn text_size(const self) -> usize {
+        return self._text.size()
+    }
+
+    // the text from `at` to the end
+    prot fn text_view(const self, at: u32) -> [const u8;] {
+        const t: [const u8;] = self._text
+        return t[(at as usize)..t.size()]
+    }
+
+    prot fn truncate_text(self, at: u32) {
+        self._text.truncate(at as usize)
+    }
+
+    prot fn put(self, b: [const u8;]) {
+        for var i: usize = 0; i < b.size(); ++i {
+            self._text.push(b[i])
+        }
+    }
+
+    prot fn put_byte(self, c: u8) {
+        self._text.push(c)
+    }
+
+    // UTF-16 with no terminator, as WTF-8
+    prot fn put_wide(self, s: [const u16;]) {
+        push_wtf8(&self._text, s)
+    }
+
+    // An event whose paths are the text from `a` to `b` and from `b` to the
+    // end (the second only for a rename).
+    prot fn push(self, kind: u8, watch: u32, entry: FileType?, a: u32, b: u32) {
+        var r = Rec { kind: kind, watch: watch, a_at: a, a_len: b - a }
+        if entry != null {
+            r.entry = (entry as u8) + 1
+        }
+
+        if kind == K_RENAMED {
+            r.b_at  = b
+            r.b_len = self.mark() - b
+        } else {
+            r.a_len = self.mark() - a
+        }
+
+        self._recs.push(r)
+    }
+
+    // Drops every event of watch `watch`; their text stays until the next clear.
+    prot fn purge(self, watch: u32) {
+        var k: usize = 0
+        for var i: usize = 0; i < self._recs.size(); ++i {
+            if self._recs[i].watch != watch {
+                self._recs[k] = self._recs[i]
+                k += 1
+            }
+        }
+
+        self._recs.truncate(k)
+    }
+
+    prot fn push_stopped(self, watch: u32, e: IoError) {
+        self._recs.push(Rec { kind: K_STOPPED, watch: watch, b_at: e.kind as u8, b_len: e.code as u32 })
+    }
+
+    // Appends every event of `other`.
+    prot fn take_from(self, @inout other: Batch) {
+        const base = self.mark()
+        for var i: usize = 0; i < other._recs.size(); ++i {
+            var r = other._recs[i]
+            if r.kind != K_STOPPED {
+                r.a_at = r.a_at + base
+                r.b_at = r.b_at + base
+            }
+
+            self._recs.push(r)
+        }
+
+        self.put(other._text)
+        other.clear()
+    }
+}
+
+// --- portable cores: plain functions of their inputs, tested on Linux --------
+
+// A hash table from u64 keys to u32 values, open addressing with linear
+// probing and backward-shift removal; one key may hold several values. At
+// most half full.
+prot struct Slot {
+    pub var key:  u64  = 0
+    pub var val:  u32  = 0
+    pub var used: bool = false
+}
+
+prot class Table {
+    priv var _s: [Slot]
+    priv var _n: usize = 0
+
+    pub fn Table(self) {}
+
+    @copy fn Table(self, const other: Self) = delete
+    @move fn Table(self, other: Self) = delete
+
+    priv fn home(const self, key: u64) -> usize {
+        return ((key * 0x9E3779B97F4A7C15) >> 32) as usize & (self._s.size() - 1)
+    }
+
+    pub fn size(const self) -> usize {
+        return self._n
+    }
+
+    // The position of the first entry under `key`, or null.
+    pub fn first(const self, key: u64) -> usize? {
+        if self._n == 0 {
+            return null
+        }
+
+        return self.scan(key, self.home(key))
+    }
+
+    // The position of the next entry under `key` after position `at`.
+    pub fn next(const self, key: u64, at: usize) -> usize? {
+        return self.scan(key, (at + 1) & (self._s.size() - 1))
+    }
+
+    priv fn scan(const self, key: u64, from: usize) -> usize? {
+        const mask = self._s.size() - 1
+        var   i    = from
+        while self._s[i].used {
+            if self._s[i].key == key {
+                return i
+            }
+
+            i = (i + 1) & mask
+        }
+
+        return null
+    }
+
+    pub fn val(const self, at: usize) -> u32 {
+        return self._s[at].val
+    }
+
+    pub fn set_val(self, at: usize, v: u32) {
+        self._s[at].val = v
+    }
+
+    // The first value under `key`, or null.
+    pub fn get(const self, key: u64) -> u32? {
+        const at? = self.first(key)
+        if at == null {
+            return null
+        }
+
+        return self._s[at].val
+    }
+
+    pub fn insert(self, key: u64, v: u32) {
+        if 2 * (self._n + 1) > self._s.size() {
+            self.grow()
+        }
+
+        const mask = self._s.size() - 1
+        var   i    = self.home(key)
+        while self._s[i].used {
+            i = (i + 1) & mask
+        }
+
+        self._s[i] = Slot { key: key, val: v, used: true }
+        self._n += 1
+    }
+
+    // Removes the entry `key` -> `v`; false when there is none.
+    pub fn remove(self, key: u64, v: u32) -> bool {
+        var at? = self.first(key)
+        while at != null {
+            if self._s[at].val == v {
+                self.remove_at(at)
+                return true
+            }
+
+            at = self.next(key, at)
+        }
+
+        return false
+    }
+
+    pub fn remove_at(self, at: usize) {
+        const mask = self._s.size() - 1
+        var   i    = at
+        var   j    = at
+        self._s[i].used = false
+        self._n -= 1
+        loop {
+            j = (j + 1) & mask
+            if !self._s[j].used {
+                return
+            }
+
+            // an entry stays when its home lies cyclically in (i, j]
+            const h = self.home(self._s[j].key)
+            const stays = if i <= j => (h > i && h <= j) else => (h > i || h <= j)
+            if !stays {
+                self._s[i]      = self._s[j]
+                self._s[j].used = false
+                i               = j
+            }
+        }
+    }
+
+    pub fn clear(self) {
+        self._s.clear()
+        self._n = 0
+    }
+
+    priv fn grow(self) {
+        var cap = self._s.size() * 2
+        if cap < 16 {
+            cap = 16
+        }
+
+        var old: [Slot] = self._s
+        self._s = []
+        self._s.reserve(cap)
+        for var i: usize = 0; i < cap; ++i {
+            self._s.push(Slot())
+        }
+
+        self._n = 0
+        for var i: usize = 0; i < old.size(); ++i {
+            if old[i].used {
+                self.insert(old[i].key, old[i].val)
+            }
+        }
+    }
+}
+
+// FNV-1a of a name: the child index's half of a key
+prot fn name_hash(b: [const u8;]) -> u32 {
+    var h: u32 = 0x811C9DC5
+    for var i: usize = 0; i < b.size(); ++i {
+        h = (h ^ b[i]) * 0x01000193
+    }
+
+    return h
+}
+
+prot fn same_bytes(a: [const u8;], b: [const u8;]) -> bool {
+    if a.size() != b.size() {
+        return false
+    }
+
+    for var i: usize = 0; i < a.size(); ++i {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+
+    return true
+}
+
+// One held half of a rename: the key it pairs by (an inotify cookie, a file
+// id), two words of the backend's, its name, and when it must be delivered
+// alone.
+prot struct Half {
+    pub var used:     bool = false
+    pub var key:      u64  = 0
+    pub var a:        u32  = 0
+    pub var b:        u32  = 0
+    pub var deadline: u64  = 0
+    pub var seq:      u64  = 0
+    pub var name:     [u8]
+}
+
+// The held halves. A ninth evicts the oldest, which the caller delivers
+// alone first.
+prot class Pairs {
+    priv var _h:   [Half]
+    priv var _seq: u64 = 0
+
+    pub fn Pairs(self) {
+        for var i: usize = 0; i < PAIR_SLOTS; ++i {
+            self._h.push(Half())
+        }
+    }
+
+    @copy fn Pairs(self, const other: Self) = delete
+    @move fn Pairs(self, other: Self) = delete
+
+    // A free slot, or null when all are held.
+    pub fn free(const self) -> usize? {
+        for var i: usize = 0; i < PAIR_SLOTS; ++i {
+            if !self._h[i].used {
+                return i
+            }
+        }
+
+        return null
+    }
+
+    // The slot held longest; only when one is held.
+    pub fn oldest(const self) -> usize? {
+        var best: usize? = null
+        for var i: usize = 0; i < PAIR_SLOTS; ++i {
+            if self._h[i].used && (best == null || self._h[i].seq < self._h[best].seq) {
+                best = i
+            }
+        }
+
+        return best
+    }
+
+    // Holds a half in slot `i`, which must be free.
+    pub fn hold(self, i: usize, key: u64, a: u32, b: u32, name: [const u8;], deadline: u64) {
+        self._seq += 1
+        self._h[i].used     = true
+        self._h[i].key      = key
+        self._h[i].a        = a
+        self._h[i].b        = b
+        self._h[i].deadline = deadline
+        self._h[i].seq      = self._seq
+        self._h[i].name.clear()
+        for var k: usize = 0; k < name.size(); ++k {
+            self._h[i].name.push(name[k])
+        }
+    }
+
+    pub fn find(const self, key: u64) -> usize? {
+        for var i: usize = 0; i < PAIR_SLOTS; ++i {
+            if self._h[i].used && self._h[i].key == key {
+                return i
+            }
+        }
+
+        return null
+    }
+
+    // The held slot whose deadline passed first at `now`, or null.
+    pub fn expired(const self, now: u64) -> usize? {
+        const i? = self.oldest()
+        if i != null && self._h[i].deadline <= now {
+            return i
+        }
+
+        return null
+    }
+
+    // The earliest deadline, or null when nothing is held.
+    pub fn earliest(const self) -> u64? {
+        const i? = self.oldest()
+        if i == null {
+            return null
+        }
+
+        return self._h[i].deadline
+    }
+
+    pub fn used(const self, i: usize) -> bool {
+        return self._h[i].used
+    }
+
+    pub fn a(const self, i: usize) -> u32 {
+        return self._h[i].a
+    }
+
+    pub fn b(const self, i: usize) -> u32 {
+        return self._h[i].b
+    }
+
+    pub fn key(const self, i: usize) -> u64 {
+        return self._h[i].key
+    }
+
+    pub fn name(const self, i: usize) -> [const u8;] {
+        return self._h[i].name
+    }
+
+    pub fn release(self, i: usize) {
+        self._h[i].used = false
+    }
+
+    pub fn clear(self) {
+        for var i: usize = 0; i < PAIR_SLOTS; ++i {
+            self._h[i].used = false
+        }
+    }
+}
+
+// One name of a directory listing, for the kqueue backend's comparison:
+// its name, device and inode, and type.
+prot struct Ent {
+    pub var name: [u8]
+    pub var dev:  u64 = 0
+    pub var ino:  u64 = 0
+    pub var ty:   u8  = 0    // FileType + 1, 0 unknown
+    pub var node: u32 = NONE // the old listing: the entry's node
+}
+
+// What changed between two listings of one directory.
+prot eval D_ADDED:   u8 = 0
+prot eval D_REMOVED: u8 = 1
+prot eval D_RENAMED: u8 = 2 // `old` and `new` name one inode
+prot eval D_CHANGED: u8 = 3 // one name, another inode (replaced)
+prot eval D_DROPPED: u8 = 4 // a name a rename in the same listing replaced: no event
+
+prot struct Diff {
+    pub var kind: u8    = 0
+    pub var old:  usize = 0 // index in the old listing
+    pub var cur:  usize = 0 // index in the new listing
+}
+
+priv fn ent_less(a: [const u8;], b: [const u8;]) -> bool {
+    const n = if a.size() < b.size() => a.size() else => b.size()
+    for var i: usize = 0; i < n; ++i {
+        if a[i] != b[i] {
+            return a[i] < b[i]
+        }
+    }
+
+    return a.size() < b.size()
+}
+
+// The order of `ents` by name, as indices.
+priv fn by_name(const ents: [Ent], @inout order: [usize]) {
+    order.clear()
+    for var i: usize = 0; i < ents.size(); ++i {
+        order.push(i)
+    }
+
+    // insertion sort; listings are compared one directory at a time
+    for var i: usize = 1; i < order.size(); ++i {
+        const x = order[i]
+        var   j = i
+        while j > 0 && ent_less(ents[x].name, ents[order[j - 1]].name) {
+            order[j] = order[j - 1]
+            j -= 1
+        }
+
+        order[j] = x
+    }
+}
+
+// Compares the listing `old` of a directory with `new`: a name in both with
+// the same inode is unchanged; a name gone and a name come that share an
+// inode are one rename; the rest are removed and added. `out` is cleared.
+prot fn compare(const old: [Ent], const cur: [Ent], @inout out: [Diff]) {
+    out.clear()
+    var oi: [usize]
+    var ni: [usize]
+    by_name(old, &oi)
+    by_name(cur, &ni)
+    var gone: [usize]
+    var came: [usize]
+    var i: usize = 0
+    var j: usize = 0
+    while i < oi.size() || j < ni.size() {
+        if j >= ni.size() || (i < oi.size() && ent_less(old[oi[i]].name, cur[ni[j]].name)) {
+            gone.push(oi[i])
+            i += 1
+        } else if i >= oi.size() || ent_less(cur[ni[j]].name, old[oi[i]].name) {
+            came.push(ni[j])
+            j += 1
+        } else {
+            const a = oi[i]
+            const b = ni[j]
+            // one name, another inode: either end may be half of a rename
+            if old[a].ino != cur[b].ino || old[a].dev != cur[b].dev {
+                gone.push(a)
+                came.push(b)
+            }
+
+            i += 1
+            j += 1
+        }
+    }
+
+    // renames first: the inode moved from one name to another
+    var taken: [bool]
+    for var c: usize = 0; c < came.size(); ++c {
+        taken.push(false)
+    }
+
+    var left: [usize]
+    for var g: usize = 0; g < gone.size(); ++g {
+        const a = gone[g]
+        var paired = false
+        for var c: usize = 0; c < came.size(); ++c {
+            const b = came[c]
+            if !taken[c] && old[a].ino == cur[b].ino && old[a].dev == cur[b].dev {
+                out.push(Diff { kind: D_RENAMED, old: a, cur: b })
+                taken[c] = true
+                paired   = true
+                break
+            }
+        }
+
+        if !paired {
+            left.push(a)
+        }
+    }
+
+    // a name whose old inode went and whose new one is a rename's target was
+    // replaced by that rename: it needs no event of its own
+    for var g: usize = 0; g < left.size(); ++g {
+        const a = left[g]
+        var kind = D_REMOVED
+        var with: usize = 0
+        for var c: usize = 0; c < came.size(); ++c {
+            if same_bytes(old[a].name, cur[came[c]].name) {
+                kind = if taken[c] => D_DROPPED else => D_CHANGED
+                with = came[c]
+                taken[c] = true
+            }
+        }
+
+        out.push(Diff { kind: kind, old: a, cur: with })
+    }
+
+    for var c: usize = 0; c < came.size(); ++c {
+        if !taken[c] {
+            out.push(Diff { kind: D_ADDED, cur: came[c] })
+        }
+    }
+}
+
+// One FSEvents record, its flags read into words that mean the same on
+// every target, for `settle`.
+prot struct FsRec {
+    pub var created:  bool = false
+    pub var removed:  bool = false
+    pub var renamed:  bool = false
+    pub var modified: bool = false // content
+    pub var meta:     bool = false // inode metadata, owner, Finder info, xattrs
+    pub var rescan:   bool = false // MustScanSubDirs, or events dropped
+    pub var root:     bool = false // RootChanged
+    pub var mount:    bool = false // Mount or Unmount
+}
+
+// what `settle` says a record is, in order
+prot eval S_NONE:      u8 = 0
+prot eval S_CREATED:   u8 = 1
+prot eval S_REMOVED:   u8 = 2
+prot eval S_RENAME_TO: u8 = 3 // the half at the new name
+prot eval S_RENAME_FROM: u8 = 4 // the half at the old name
+prot eval S_RESCAN:    u8 = 5
+prot eval S_STOPPED:   u8 = 6
+prot eval S_MODIFIED:  u8 = 7
+prot eval S_METADATA:  u8 = 8
+
+// What one FSEvents record means, given whether its path exists now (one
+// lstat). A record is the union of what happened to the path within the
+// latency, in no order, so created and removed both set is settled by the
+// path: present means its latest transition was a creation. The name kinds
+// come first, then `Modified` and `Metadata` as `content` and `meta` say.
+prot fn settle(r: FsRec, exists: bool, @inout kinds: [u8]) {
+    kinds.clear()
+    if r.root {
+        kinds.push(S_STOPPED)
+        return
+    }
+
+    if r.rescan || r.mount {
+        kinds.push(S_RESCAN)
+        return
+    }
+
+    if r.renamed {
+        kinds.push(if exists => S_RENAME_TO else => S_RENAME_FROM)
+    } else if r.created || r.removed {
+        // the flags carry no order: what is there now is the latest transition
+        kinds.push(if exists => S_CREATED else => S_REMOVED)
+    }
+
+    if !exists {
+        return
+    }
+
+    if r.modified {
+        kinds.push(S_MODIFIED)
+    }
+
+    if r.meta {
+        kinds.push(S_METADATA)
+    }
+}
+
+// The directory part and the last name of `p` (no trailing separator):
+// (index where the name starts, end of the directory part); a path with no
+// separator has an empty directory part.
+prot fn split_last(p: [const u8;], sep: u8) -> usize {
+    var i = p.size()
+    while i > 0 && p[i - 1] != sep {
+        i -= 1
+    }
+
+    return i
+}
+
+eval if defined!(KAIRO_SYS_TEST) {
+    /// Test builds only: the portable cores, driven by tables.
+
+    /// Inserts each key with its index as the value, removes those at odd
+    /// indices, and returns the values found for `key`, comma-separated.
+    pub fn test_table(keys: [const u64;], key: u64) -> string {
+        var t = Table()
+        for var i: usize = 0; i < keys.size(); ++i {
+            t.insert(keys[i], i as u32)
+        }
+
+        for var i: usize = 1; i < keys.size(); i += 2 {
+            t.remove(keys[i], i as u32)
+        }
+
+        var out = ""
+        var at? = t.first(key)
+        while at != null {
+            if out.size() != 0 {
+                out.push_str(",")
+            }
+
+            out.push_str(f"{t.val(at)}")
+            at = t.next(key, at)
+        }
+
+        return out
+    }
+
+    /// Holds halves with the keys given at the times given (ns), then
+    /// returns, per step of `ask` (a key to find or 0 for "the expired one
+    /// at time t"), the slot's key or 0.
+    pub fn test_pairs(keys: [const u64;], times: [const u64;], ask: [const u64;], at: u64) -> string {
+        var p = Pairs()
+        var out = ""
+        for var i: usize = 0; i < keys.size(); ++i {
+            var slot = p.free() ?? PAIR_SLOTS
+            if slot == PAIR_SLOTS {
+                slot = p.oldest() ?? 0
+                out.push_str(f"evict {p.key(slot)};")
+                p.release(slot)
+            }
+
+            p.hold(slot, keys[i], 0, 0, b"n", times[i] + PAIR_WINDOW)
+        }
+
+        for var i: usize = 0; i < ask.size(); ++i {
+            var s: usize? = null
+            if ask[i] == 0 {
+                s = p.expired(at)
+            } else {
+                s = p.find(ask[i])
+            }
+
+            if s == null {
+                out.push_str("0;")
+            } else {
+                out.push_str(f"{p.key(s)};")
+                p.release(s)
+            }
+        }
+
+        return out
+    }
+
+    /// Compares two listings given as "name:inode" words separated by
+    /// spaces; one line per change, "+name", "-name", "name>name", "~name".
+    pub fn test_compare(old: string, cur: string) -> string {
+        var a: [Ent]
+        var b: [Ent]
+        test_ents(old, &a)
+        test_ents(cur, &b)
+        var d: [Diff]
+        compare(a, b, &d)
+        var out = ""
+        for var i: usize = 0; i < d.size(); ++i {
+            if d[i].kind == D_ADDED {
+                out.push_str("+")
+                out.push_str(string::from_utf8(b[d[i].cur].name) ?? "?")
+            } else if d[i].kind == D_REMOVED {
+                out.push_str("-")
+                out.push_str(string::from_utf8(a[d[i].old].name) ?? "?")
+            } else if d[i].kind == D_RENAMED {
+                out.push_str(string::from_utf8(a[d[i].old].name) ?? "?")
+                out.push_str(">")
+                out.push_str(string::from_utf8(b[d[i].cur].name) ?? "?")
+            } else if d[i].kind == D_DROPPED {
+                out.push_str("!")
+                out.push_str(string::from_utf8(a[d[i].old].name) ?? "?")
+            } else {
+                out.push_str("~")
+                out.push_str(string::from_utf8(b[d[i].cur].name) ?? "?")
+            }
+
+            out.push_str(" ")
+        }
+
+        return out
+    }
+
+    priv fn test_ents(s: string, @inout out: [Ent]) {
+        const b = s.bytes()
+        var i: usize = 0
+        while i < b.size() {
+            var e = Ent()
+            while i < b.size() && b[i] != 0x3A {
+                e.name.push(b[i])
+                i += 1
+            }
+
+            i += 1
+            while i < b.size() && b[i] != 0x20 {
+                e.ino = e.ino * 10 + (b[i] - 0x30) as u64
+                i += 1
+            }
+
+            i += 1
+            out.push(e)
+        }
+    }
+
+    /// Settles one FSEvents record given as letters (c created, r removed,
+    /// n renamed, m modified, a metadata, s rescan, R root, M mount) and
+    /// whether the path exists; the kinds as letters.
+    pub fn test_settle(flags: string, exists: bool) -> string {
+        var r = FsRec()
+        const b = flags.bytes()
+        for var i: usize = 0; i < b.size(); ++i {
+            if b[i] == 0x63 { r.created = true }
+            if b[i] == 0x72 { r.removed = true }
+            if b[i] == 0x6E { r.renamed = true }
+            if b[i] == 0x6D { r.modified = true }
+            if b[i] == 0x61 { r.meta = true }
+            if b[i] == 0x73 { r.rescan = true }
+            if b[i] == 0x52 { r.root = true }
+            if b[i] == 0x4D { r.mount = true }
+        }
+
+        var k: [u8]
+        settle(r, exists, &k)
+        var out = ""
+        for var i: usize = 0; i < k.size(); ++i {
+            const c = k[i]
+            if c == S_CREATED { out.push_str("C") }
+            if c == S_REMOVED { out.push_str("D") }
+            if c == S_RENAME_TO { out.push_str("T") }
+            if c == S_RENAME_FROM { out.push_str("F") }
+            if c == S_RESCAN { out.push_str("S") }
+            if c == S_STOPPED { out.push_str("X") }
+            if c == S_MODIFIED { out.push_str("m") }
+            if c == S_METADATA { out.push_str("a") }
+        }
+
+        return out
+    }
+}
+
+// --- the watcher -------------------------------------------------------------
+
+// a watcher's life
+priv eval CLOSED:  u8 = 0
+priv eval OPEN:    u8 = 1
+priv eval CLOSING: u8 = 2
+
+// One watch: its id, what it covers, and where its backend keeps it.
+prot struct Watch {
+    pub var id:    u32   = 0
+    pub var scope: Scope = Scope::Tree
+    pub var what:  What
+    pub var live:  bool  = false
+    pub var root:  u32   = NONE // Linux, kqueue: the anchor's node
+    pub var entry: u32   = NONE // Linux, kqueue: the node of an `Entry` watch's entry
+    pub var name:  [u8]         // `Entry`: the entry's name
+    pub var path:  [u8]         // the anchor's resolved path
+    pub var fd:    i32   = -1   // Linux: the anchor, held open (O_PATH) while the watch lives
+    pub var up:    u32   = NONE // Linux: the node of the anchor's parent
+}
+
+/// Reports changes under the paths it is given, through one `Poller`. It
+/// cannot be copied or moved: from `open` until the `take` that returns
+/// false it stays at one address, since the poller holds its operations.
+/// Used on the poller's thread.
+pub class Watcher {
+    prot var key:     usize    = 0
+    prot var state:   u8       = CLOSED
+    prot var flight:  usize    = 0     // OS operations started and not yet taken
+    prot var limits:  Limits
+    prot var next:    u32      = 1
+    prot var ws:      [Watch]
+    prot var late:    Batch            // events made outside `take`, delivered by the next
+    prot var pairs:   Pairs
+    prot var adding:  usize    = 0xFFFFFFFF // the watch `add` is making: its failure is raised, not Stopped
+    prot var add_err: IoError? = null
+    prot var e:       Engine
+
+    pub fn Watcher(self) {}
+
+    @copy fn Watcher(self, const other: Self) = delete
+    @move fn Watcher(self, other: Self) = delete
+
+    pub fn op finally(self) {
+        if self.state != CLOSED {
+            crash!("sys::watch: a Watcher dropped while it is open or closing")
+        }
+    }
+
+    /// Attaches the watcher's own handles to `p` under `key`: every
+    /// completion `p.wait` returns with that key is the watcher's, for
+    /// `take`. Raises when the OS has no handle or memory left (an
+    /// `IoError` of kind `ResourceLimit` past inotify's instance limit).
+    /// Unsafe: the poller keeps the watcher's address until the last `take`.
+    pub fn open(self, @inout p: Poller, key: usize, limits: Limits) unsafe panic(SpawnError!) {
+        if self.state != CLOSED {
+            crash!("sys::watch: open of a Watcher that is open")
+        }
+
+        var l = limits
+        if l.buffer_bytes < 4096 {
+            l.buffer_bytes = 4096
+        }
+
+        if l.buffer_bytes > 65536 {
+            l.buffer_bytes = 65536
+        }
+
+        self.key     = key
+        self.limits  = l
+        self.flight  = 0
+        self.adding  = 0xFFFFFFFF
+        self.add_err = null
+        self.ws.clear()
+        self.late.clear()
+        self.pairs.clear()
+        os_open(&self, &p)
+        self.state = OPEN
+    }
+
+    /// Starts watching `path` with `scope`. Every change in scope made
+    /// after this returns is covered. The anchor (the directory itself, or
+    /// for `Entry` its parent) must exist; symbolic links in its path are
+    /// resolved once, here. Raises `NotFound`, `PermissionDenied`,
+    /// `Unsupported` (this file system reports no changes), `IoError` of
+    /// kind `NotADirectory` (`Children` or `Tree` on a file),
+    /// `InvalidInput` (an `Entry` path with no name) or `ResourceLimit`
+    /// (the OS's watch or descriptor limit, or `max_nodes`).
+    pub fn add(self, @inout p: Poller, path: OsStr, scope: Scope, what: What) unsafe panic(FsError!) -> WatchId {
+        if self.state != OPEN {
+            crash!("sys::watch: add on a Watcher that is not open")
+        }
+
+        if self.next == 0 {
+            panic IoError { kind: ErrorKind::ResourceLimit, code: 0 }
+        }
+
+        const id = self.next
+        self.ws.push(Watch { id: id, scope: scope, what: what, live: true })
+        const wi = self.ws.size() - 1
+        self.adding  = wi
+        self.add_err = null
+        try {
+            os_add(&self, &p, wi, path)
+        } catch e {
+            self.ws[wi].live = false
+            self.adding      = 0xFFFFFFFF
+            panic e
+        }
+
+        self.adding = 0xFFFFFFFF
+        self.next   = id + 1
+        return WatchId { value: id }
+    }
+
+    /// Ends the watch `id`: no event with it is delivered after this
+    /// returns. An id that is unknown or ended already is left alone.
+    pub fn remove(self, @inout p: Poller, id: WatchId) unsafe {
+        if self.state != OPEN {
+            return
+        }
+
+        for var wi: usize = 0; wi < self.ws.size(); ++wi {
+            if self.ws[wi].id == id.value && self.ws[wi].live {
+                os_remove(&self, &p, wi)
+                self.ws[wi].live = false
+                // what the watch made outside a take is not delivered either
+                self.late.purge(id.value)
+                return
+            }
+        }
+    }
+
+    /// Takes one completion `p.wait` returned with the watcher's key:
+    /// clears `out` and fills it with the events it carries. Work it leaves
+    /// for later signals itself through the poller. False exactly once,
+    /// for the last completion after `close`; the watcher may then be
+    /// dropped or opened again. A completion that is not the watcher's is
+    /// a crash.
+    pub fn take(self, @inout p: Poller, c: Completion, @inout out: Batch) unsafe -> bool {
+        out.clear()
+        if self.state == CLOSED {
+            crash!("sys::watch: take on a Watcher that is not open")
+        }
+
+        if self.late.count() != 0 {
+            out.take_from(&self.late)
+        }
+
+        return os_take(&self, &p, c, &out)
+    }
+
+    /// Ends every watch and cancels the watcher's operations. Each still
+    /// completes once; the `take` of the last returns false.
+    pub fn close(self, @inout p: Poller) unsafe {
+        if self.state != OPEN {
+            return
+        }
+
+        self.state = CLOSING
+        for var wi: usize = 0; wi < self.ws.size(); ++wi {
+            self.ws[wi].live = false
+        }
+
+        self.late.clear()
+        os_close(&self, &p)
+    }
+
+    eval if defined!(_WIN32) && !defined!(__UEFI__) && defined!(KAIRO_SYS_TEST) {
+        /// Test builds only: whether ReadDirectoryChangesExW is in use.
+        pub fn test_extended(const self) -> bool {
+            return ex_fn != 0
+        }
+    }
+
+    eval if defined!(__linux__) && defined!(KAIRO_SYS_TEST) {
+        /// Test builds only: handles `records`, raw inotify records, as if
+        /// read from the watcher's descriptor, into `out`.
+        pub fn test_feed(self, records: [const u8;], @inout out: Batch) {
+            out.clear()
+            self.e.fed.clear()
+            for var i: usize = 0; i < records.size(); ++i {
+                self.e.fed.push(records[i])
+            }
+
+            unsafe lx_parse(&self, &out, unsafe (&self.e.fed[0] as unsafe *u8), self.e.fed.size())
+            unsafe lx_rearm(&self)
+        }
+
+        /// Test builds only: the inotify descriptor of watch `id`'s anchor.
+        pub fn test_wd(const self, id: WatchId) -> i32 {
+            for var wi: usize = 0; wi < self.ws.size(); ++wi {
+                if self.ws[wi].id == id.value {
+                    return self.e.nodes[self.ws[wi].root as usize].wd
+                }
+            }
+
+            return -1
+        }
+
+        /// Test builds only: marks `wd` as reissued by the kernel while its
+        /// old watch's IN_IGNORED is unread.
+        pub fn test_ambiguous(self, wd: i32) {
+            self.e.amb.insert(wd as u64, 0)
+        }
+
+        /// Test builds only: the directories the watcher tracks.
+        pub fn test_nodes(const self) -> usize {
+            return self.e.count
+        }
+
+        /// Test builds only: the directories the last take covered.
+        pub fn test_walked(const self) -> usize {
+            return self.e.walked
+        }
+    }
+}
+
+// The error a watch ends with when it needs more than a limit allows.
+priv fn limit_error(code: i32) -> IoError {
+    return IoError { kind: ErrorKind::ResourceLimit, code: code }
+}
+
+// Ends watch `wi` with `Stopped { err }`: the last event of the watch. While
+// `add` makes the watch, the error is raised by the add instead.
+priv fn stop_watch(@inout w: Watcher, @inout out: Batch, wi: usize, err: IoError) {
+    if !w.ws[wi].live {
+        return
+    }
+
+    if w.adding == wi {
+        if w.add_err == null {
+            w.add_err = err
+        }
+
+        return
+    }
+
+    out.push_stopped(w.ws[wi].id, err)
+    w.ws[wi].live = false
+    os_drop(&w, wi)
+}
+
+// A view of `n` bytes at `p`. Unsafe: they stay unchanged while it is used.
+priv inline fn bytes_at(p: unsafe *const u8, n: usize) unsafe -> [const u8;] {
+    return Slice<const u8>(p, n)
+}
+
+// --- Linux: inotify ----------------------------------------------------------
+
+eval if defined!(__linux__) {
+    // a node's state
+    priv eval FREE:    u8 = 0
+    priv eval COVERED: u8 = 1 // its watch exists and it was listed
+    priv eval PENDING: u8 = 2 // waiting for its watch or its listing
+
+    // a node's kind
+    priv eval DIR:   u8 = 0 // a directory of a `Children` or `Tree` watch, or an anchor
+    priv eval ENTRY: u8 = 1 // the entry of an `Entry` watch
+    priv eval UP:    u8 = 2 // the anchor's parent, for the anchor's removal or rename away
+
+    // a descriptor's map value after inotify_rm_watch, until its IN_IGNORED is read
+    priv eval RETIRING: u32 = 0xFFFFFFFE
+
+    // what lx_open answers when a watch without its anchor's descriptor finds
+    // the anchor no longer at its path
+    priv eval MOVED: i32 = 0x40000001
+
+    // One covered directory of one watch, or the entry of an `Entry` watch.
+    prot struct Node {
+        pub var watch:  u32  = NONE
+        pub var parent: u32  = NONE
+        pub var child:  u32  = NONE // first child
+        pub var next:   u32  = NONE // next sibling; on the free list, the next free node
+        pub var same:   u32  = NONE // the next node with the same descriptor
+        pub var origin: u32  = NONE // PENDING: the node whose event waits for this one
+        pub var open:   u32  = 0    // an origin: the nodes still PENDING for it
+        pub var wd:     i32  = -1   // -1: no inotify watch
+        pub var dev:    u64  = 0
+        pub var ino:    u64  = 0    // 0: not known yet
+        pub var state:  u8   = FREE
+        pub var kind:   u8   = DIR
+        pub var rescan: bool = false // an origin whose event is Rescan, not Created
+        pub var relist: bool = false // an origin whose cover lists again what is already covered
+        pub var mark:   bool = false // in the subtree lx_reorigin is moving
+        pub var held:   bool = false // moved away, its rename's other half not seen yet
+        pub var seen:   bool = false // found by the listing of a rescan
+        pub var dying:  bool = false // in a subtree being dropped
+        pub var name:   [u8]
+    }
+
+    prot class Engine {
+        pub var ifd:    i32   = -1
+        pub var tfd:    i32   = -1
+        pub var isrc:   poll::Source
+        pub var iop:    poll::Op
+        pub var tsrc:   poll::Source
+        pub var top:    poll::Op
+        pub var ibuf:   [u8]
+        pub var tbuf:   [u8; 8]
+        pub var at:     usize = 0     // the next record of `ibuf` not handled yet
+        pub var end:    usize = 0     // the bytes the last read gave
+        pub var reading: bool = false // the inotify read is in flight
+        pub var timing: bool  = false // the timer read is in flight
+        pub var armed:  u64   = 0     // the timer's deadline; 0: disarmed
+        pub var proc:   bool  = true  // /proc/self/fd names a descriptor
+        pub var nodes:  [Node]
+        pub var free:   u32   = NONE
+        pub var count:  usize = 0     // nodes in use
+        pub var wds:    Table         // descriptor -> first node, or RETIRING
+        pub var kids:   Table         // (parent, name hash) -> node
+        pub var amb:    Table         // descriptors reissued while their IN_IGNORED is unread
+        pub var queue:  [u32]         // PENDING nodes, oldest first; a stale entry is skipped
+        pub var qat:    usize = 0
+        pub var unread: [u32]         // (origin, node) pairs: a directory that could not be read
+        pub var chain:  [u32]         // scratch: a node's ancestors
+        pub var pathv:  [u32]         // scratch: a path's nodes
+        pub var copy:   [u32]         // scratch: one descriptor's nodes
+        pub var stack:  [u32]         // scratch: a subtree
+        pub var text:   [u8]          // scratch: a path for an os call
+        pub var nm:     [u8]          // scratch: a name taken from a held half
+        pub var fed:    [u8]          // KAIRO_SYS_TEST: records fed by test_feed
+        pub var walked: usize = 0     // the directories the last walk covered
+
+        pub fn Engine(self) {}
+
+        @copy fn Engine(self, const other: Self) = delete
+        @move fn Engine(self, other: Self) = delete
+    }
+
+    priv inline fn ix(n: u32) -> usize {
+        return n as usize
+    }
+
+    priv fn lx_now() -> u64 {
+        return time::monotonic_ns()
+    }
+
+    priv fn os_open(@inout w: Watcher, @inout p: Poller) unsafe panic(SpawnError!) {
+        const ifd = linux_sys::inotify_init1(linux_shim::IN_NONBLOCK | linux_shim::IN_CLOEXEC)
+        if (ifd as usize) >= cold::ERR_MIN {
+            cold::spawn_neg(ifd)
+        }
+
+        const tfd = linux_sys::timerfd_create(posix_misc::CLOCK_MONOTONIC, linux_misc::TFD_CLOEXEC | linux_misc::TFD_NONBLOCK)
+        if (tfd as usize) >= cold::ERR_MIN {
+            linux_sys::close(ifd as i32)
+            cold::spawn_neg(tfd)
+        }
+
+        w.e.ifd   = ifd as i32
+        w.e.tfd   = tfd as i32
+        w.e.at    = 0
+        w.e.end   = 0
+        w.e.armed = 0
+        w.e.ibuf.clear()
+        w.e.ibuf.resize(w.limits.buffer_bytes, 0)
+        try {
+            p.attach(&w.e.isrc, RawHandle { value: ifd }, w.key)
+            try {
+                p.attach(&w.e.tsrc, RawHandle { value: tfd }, w.key)
+            } catch e {
+                try {
+                    p.detach(&w.e.isrc)
+                } catch d {
+                }
+
+                panic e
+            }
+        } catch e {
+            linux_sys::close(w.e.ifd)
+            linux_sys::close(w.e.tfd)
+            w.e.ifd = -1
+            w.e.tfd = -1
+            panic e
+        }
+
+        lx_resubmit(&w, &p)
+    }
+
+    // Starts the reads that are idle: the inotify read once its records are
+    // all handled, the timer's always.
+    priv fn lx_resubmit(@inout w: Watcher, @inout p: Poller) unsafe {
+        if !w.e.reading && w.e.at >= w.e.end {
+            var view: [u8;] = w.e.ibuf[0..w.e.ibuf.size()]
+            try {
+                p.submit_read(&w.e.isrc, &w.e.iop, &view, null)
+                w.e.reading = true
+                w.flight += 1
+            } catch e {
+                lx_fail_all(&w, IoError { kind: ErrorKind::Other, code: 0 })
+            }
+        }
+
+        if !w.e.timing {
+            var view: [u8;] = w.e.tbuf[0..8]
+            try {
+                p.submit_read(&w.e.tsrc, &w.e.top, &view, null)
+                w.e.timing = true
+                w.flight += 1
+            } catch e {
+                lx_fail_all(&w, IoError { kind: ErrorKind::Other, code: 0 })
+            }
+        }
+    }
+
+    // The watcher can no longer read its descriptor: every watch ends.
+    priv fn lx_fail_all(@inout w: Watcher, err: IoError) {
+        for var wi: usize = 0; wi < w.ws.size(); ++wi {
+            stop_watch(&w, &w.late, wi, err)
+        }
+    }
+
+    priv fn os_take(@inout w: Watcher, @inout p: Poller, c: Completion, @inout out: Batch) unsafe -> bool {
+        var ck:   usize    = 0
+        var ct:   usize    = 0
+        var cb:   usize    = 0
+        var err:  IoError? = null
+        var gone: bool     = false
+        match c {
+            case .Finished(const key, const token, const bytes) {
+                ck = key
+                ct = token
+                cb = bytes
+            }
+            case .Failed(const key, const token, const error) {
+                ck  = key
+                ct  = token
+                err = error
+            }
+            case .Cancelled(const key, const token) {
+                ck   = key
+                ct   = token
+                gone = true
+            }
+            default {
+                crash!("sys::watch: take of a completion that is not the watcher's")
+            }
+        }
+
+        const ino = unsafe (&w.e.iop as unsafe *poll::Op) as usize
+        const tim = unsafe (&w.e.top as unsafe *poll::Op) as usize
+        if ck != w.key || (ct != ino && ct != tim) {
+            crash!("sys::watch: take of a completion that is not the watcher's")
+        }
+
+        w.flight -= 1
+        if ct == ino {
+            w.e.reading = false
+            w.e.at      = 0
+            w.e.end     = 0
+            if !gone && err == null {
+                w.e.end = cb
+            }
+        } else {
+            w.e.timing = false
+            w.e.armed  = 0
+        }
+
+        if w.state == CLOSING {
+            if w.flight == 0 {
+                lx_finish(&w, &p)
+                return false
+            }
+
+            return true
+        }
+
+        if err != null && ct == ino {
+            lx_fail_all(&w, err)
+            out.take_from(&w.late)
+        }
+
+        lx_work(&w, &out)
+        lx_resubmit(&w, &p)
+        lx_rearm(&w)
+        return true
+    }
+
+    // Everything one take does: held halves whose time passed, a share of
+    // the pending walk, then the records read, until the batch is full.
+    priv fn lx_work(@inout w: Watcher, @inout out: Batch) unsafe {
+        lx_expire(&w, &out)
+        lx_walk(&w, &out, WALK_DIRS, WALK_ENTRIES)
+        if w.e.at < w.e.end {
+            const unsafe *base = unsafe (&w.e.ibuf[0] as unsafe *u8)
+            lx_parse_from(&w, &out, base, w.e.end, 4 * w.limits.buffer_bytes)
+        }
+
+        if w.late.count() != 0 {
+            out.take_from(&w.late)
+        }
+    }
+
+    // The timer: now when work is left, else at the first held half's
+    // deadline, else off.
+    priv fn lx_rearm(@inout w: Watcher) unsafe {
+        var at: u64 = 0
+        if w.e.at < w.e.end || w.e.qat < w.e.queue.size() || w.late.count() != 0 {
+            at = 1
+        } else {
+            const d? = w.pairs.earliest()
+            if d != null {
+                at = d
+            }
+        }
+
+        if at == w.e.armed {
+            return
+        }
+
+        var it: linux_types::KernelItimerspec
+        it.it_interval.tv_sec  = 0
+        it.it_interval.tv_nsec = 0
+        it.it_value.tv_sec     = 0
+        it.it_value.tv_nsec    = 0
+        if at != 0 {
+            const now = lx_now()
+            var   d   = if at > now => at - now else => 1
+            if at == 1 {
+                d = 1
+            }
+
+            it.it_value.tv_sec  = (d / 1000000000) as i64
+            it.it_value.tv_nsec = (d % 1000000000) as i64
+        }
+
+        linux_sys::timerfd_settime(w.e.tfd, 0, unsafe &it, &null)
+        w.e.armed = at
+    }
+
+    priv fn os_close(@inout w: Watcher, @inout p: Poller) unsafe {
+        if w.e.reading {
+            p.cancel(&w.e.isrc, &w.e.iop)
+        }
+
+        if w.e.timing {
+            p.cancel(&w.e.tsrc, &w.e.top)
+        }
+    }
+
+    // The last operation of a closing watcher was taken: nothing of the
+    // poller's refers to it now.
+    priv fn lx_finish(@inout w: Watcher, @inout p: Poller) unsafe {
+        try {
+            p.detach(&w.e.isrc)
+            p.detach(&w.e.tsrc)
+        } catch e {
+        }
+
+        linux_sys::close(w.e.ifd)
+        linux_sys::close(w.e.tfd)
+        w.e.ifd = -1
+        w.e.tfd = -1
+        for var wi: usize = 0; wi < w.ws.size(); ++wi {
+            if w.ws[wi].fd != -1 {
+                linux_sys::close(w.ws[wi].fd)
+                w.ws[wi].fd = -1
+            }
+        }
+
+        w.e.nodes.clear()
+        w.e.free  = NONE
+        w.e.count = 0
+        w.e.wds.clear()
+        w.e.kids.clear()
+        w.e.amb.clear()
+        w.e.queue.clear()
+        w.e.qat = 0
+        w.e.unread.clear()
+        w.e.at  = 0
+        w.e.end = 0
+        w.pairs.clear()
+        w.ws.clear()
+        w.state = CLOSED
+    }
+
+    // --- nodes ---
+
+    priv fn lx_new(@inout w: Watcher, wi: usize, parent: u32, name: [const u8;], kind: u8) -> u32 {
+        var n = w.e.free
+        if n == NONE {
+            n = w.e.nodes.size() as u32
+            w.e.nodes.push(Node())
+        } else {
+            w.e.free = w.e.nodes[ix(n)].next
+        }
+
+        const i = ix(n)
+        w.e.nodes[i].watch  = wi as u32
+        w.e.nodes[i].parent = parent
+        w.e.nodes[i].child  = NONE
+        w.e.nodes[i].next   = NONE
+        w.e.nodes[i].same   = NONE
+        w.e.nodes[i].origin = NONE
+        w.e.nodes[i].open   = 0
+        w.e.nodes[i].wd     = -1
+        w.e.nodes[i].dev    = 0
+        w.e.nodes[i].ino    = 0
+        w.e.nodes[i].state  = COVERED
+        w.e.nodes[i].kind   = kind
+        w.e.nodes[i].rescan = false
+        w.e.nodes[i].relist = false
+        w.e.nodes[i].mark   = false
+        w.e.nodes[i].held   = false
+        w.e.nodes[i].seen   = false
+        w.e.nodes[i].dying  = false
+        w.e.nodes[i].name.clear()
+        for var k: usize = 0; k < name.size(); ++k {
+            w.e.nodes[i].name.push(name[k])
+        }
+
+        if parent != NONE && kind == DIR {
+            w.e.nodes[i].next = w.e.nodes[ix(parent)].child
+            w.e.nodes[ix(parent)].child = n
+            w.e.kids.insert(lx_kid_key(parent, name), n)
+        }
+
+        w.e.count += 1
+        return n
+    }
+
+    priv inline fn lx_kid_key(parent: u32, name: [const u8;]) -> u64 {
+        return ((parent as u64) << 32) | (name_hash(name) as u64)
+    }
+
+    // The child directory `name` of `parent`, or NONE.
+    priv fn lx_child(const w: Watcher, parent: u32, name: [const u8;]) -> u32 {
+        const key = lx_kid_key(parent, name)
+        var at? = w.e.kids.first(key)
+        while at != null {
+            const v = w.e.kids.val(at)
+            if w.e.nodes[ix(v)].parent == parent && same_bytes(w.e.nodes[ix(v)].name, name) {
+                return v
+            }
+
+            at = w.e.kids.next(key, at)
+        }
+
+        return NONE
+    }
+
+    // Takes `n` out of its parent's list of children.
+    priv fn lx_unlink_child(@inout w: Watcher, n: u32) {
+        const parent = w.e.nodes[ix(n)].parent
+        if parent == NONE || w.e.nodes[ix(n)].kind != DIR {
+            return
+        }
+
+        w.e.kids.remove(lx_kid_key(parent, w.e.nodes[ix(n)].name), n)
+        if w.e.nodes[ix(parent)].child == n {
+            w.e.nodes[ix(parent)].child = w.e.nodes[ix(n)].next
+        } else {
+            var at = w.e.nodes[ix(parent)].child
+            while at != NONE && w.e.nodes[ix(at)].next != n {
+                at = w.e.nodes[ix(at)].next
+            }
+
+            if at != NONE {
+                w.e.nodes[ix(at)].next = w.e.nodes[ix(n)].next
+            }
+        }
+
+        w.e.nodes[ix(n)].next = NONE
+    }
+
+    // Moves the directory `n` under `parent` as `name`.
+    priv fn lx_relink(@inout w: Watcher, n: u32, parent: u32, name: [const u8;]) {
+        lx_unlink_child(&w, n)
+        w.e.nodes[ix(n)].name.clear()
+        for var k: usize = 0; k < name.size(); ++k {
+            w.e.nodes[ix(n)].name.push(name[k])
+        }
+
+        w.e.nodes[ix(n)].parent = parent
+        w.e.nodes[ix(n)].next   = w.e.nodes[ix(parent)].child
+        w.e.nodes[ix(parent)].child = n
+        w.e.kids.insert(lx_kid_key(parent, name), n)
+    }
+
+    // Records that `n` holds the inotify watch `wd`.
+    priv fn lx_link_wd(@inout w: Watcher, n: u32, wd: i32) {
+        w.e.nodes[ix(n)].wd = wd
+        const at? = w.e.wds.first(wd as u64)
+        if at == null {
+            w.e.nodes[ix(n)].same = NONE
+            w.e.wds.insert(wd as u64, n)
+            return
+        }
+
+        const first = w.e.wds.val(at)
+        if first == RETIRING {
+            // the kernel gave the descriptor out again while the old
+            // watch's IN_IGNORED is unread: until it is read, a record of
+            // this descriptor may be either watch's
+            w.e.amb.insert(wd as u64, 0)
+            w.e.nodes[ix(n)].same = NONE
+        } else {
+            w.e.nodes[ix(n)].same = first
+        }
+
+        w.e.wds.set_val(at, n)
+    }
+
+    // Takes `n` off its descriptor; the inotify watch goes when no node
+    // holds it. Its map entry stays, RETIRING, until its IN_IGNORED is read.
+    priv fn lx_unlink_wd(@inout w: Watcher, n: u32) unsafe {
+        const wd = w.e.nodes[ix(n)].wd
+        if wd == -1 {
+            return
+        }
+
+        w.e.nodes[ix(n)].wd = -1
+        const at? = w.e.wds.first(wd as u64)
+        if at == null {
+            return
+        }
+
+        var first = w.e.wds.val(at)
+        if first == n {
+            first = w.e.nodes[ix(n)].same
+            if first == NONE {
+                linux_sys::inotify_rm_watch(w.e.ifd, wd)
+                w.e.wds.set_val(at, RETIRING)
+            } else {
+                w.e.wds.set_val(at, first)
+            }
+        } else {
+            var x = first
+            while x != NONE && x != RETIRING && w.e.nodes[ix(x)].same != n {
+                x = w.e.nodes[ix(x)].same
+            }
+
+            if x != NONE && x != RETIRING {
+                w.e.nodes[ix(x)].same = w.e.nodes[ix(n)].same
+            }
+        }
+
+        w.e.nodes[ix(n)].same = NONE
+    }
+
+    // Frees one node whose children are freed or are being freed.
+    priv fn lx_free(@inout w: Watcher, @inout out: Batch, n: u32) unsafe {
+        const i = ix(n)
+        if w.e.nodes[i].state == FREE {
+            return
+        }
+
+        lx_unlink_wd(&w, n)
+        const parent = w.e.nodes[i].parent
+        if parent != NONE && w.e.nodes[ix(parent)].dying {
+            // the parent goes too: its list of children goes with it
+            w.e.kids.remove(lx_kid_key(parent, w.e.nodes[i].name), n)
+        } else {
+            lx_unlink_child(&w, n)
+        }
+
+        if w.e.nodes[i].state == PENDING {
+            const o = w.e.nodes[i].origin
+            if o != NONE && o != n {
+                w.e.nodes[ix(o)].open -= 1
+                if w.e.nodes[ix(o)].open == 0 && !w.e.nodes[ix(o)].dying && w.e.nodes[ix(o)].state != FREE {
+                    lx_deliver(&w, &out, o)
+                }
+            }
+        }
+
+        lx_forget_unread(&w, n)
+        w.e.nodes[i].state  = FREE
+        w.e.nodes[i].wd     = -1
+        w.e.nodes[i].child  = NONE
+        w.e.nodes[i].parent = NONE
+        w.e.nodes[i].origin = NONE
+        w.e.nodes[i].open   = 0
+        w.e.nodes[i].dying  = false
+        w.e.nodes[i].held   = false
+        w.e.nodes[i].name.clear()
+        w.e.nodes[i].next = w.e.free
+        w.e.free          = n
+        w.e.count -= 1
+    }
+
+    // Frees `n` and everything under it; no event is made for them.
+    priv fn lx_drop(@inout w: Watcher, @inout out: Batch, n: u32) unsafe {
+        if n == NONE || w.e.nodes[ix(n)].state == FREE {
+            return
+        }
+
+        const base = w.e.stack.size()
+        w.e.stack.push(n)
+        var k = base
+        while k < w.e.stack.size() {
+            const x = w.e.stack[k]
+            w.e.nodes[ix(x)].dying = true
+            var c = w.e.nodes[ix(x)].child
+            while c != NONE {
+                w.e.stack.push(c)
+                c = w.e.nodes[ix(c)].next
+            }
+
+            k += 1
+        }
+
+        // the top is unlinked from a parent that stays
+        w.e.nodes[ix(n)].dying = false
+        lx_unlink_child(&w, n)
+        w.e.nodes[ix(n)].dying = true
+        while w.e.stack.size() > base {
+            const x = w.e.stack[w.e.stack.size() - 1]
+            w.e.stack.pop()
+            w.e.nodes[ix(x)].parent = if x == n => NONE else => w.e.nodes[ix(x)].parent
+            lx_free(&w, &out, x)
+        }
+    }
+
+    // Drops every node of watch `wi`, and lets its anchor go.
+    priv fn os_drop(@inout w: Watcher, wi: usize) {
+        unsafe {
+            if w.ws[wi].fd != -1 {
+                linux_sys::close(w.ws[wi].fd)
+                w.ws[wi].fd = -1
+            }
+
+            const r = w.ws[wi].root
+            const en = w.ws[wi].entry
+            const up = w.ws[wi].up
+            w.ws[wi].root  = NONE
+            w.ws[wi].entry = NONE
+            w.ws[wi].up    = NONE
+            if en != NONE {
+                lx_free(&w, &w.late, en)
+            }
+
+            if up != NONE {
+                lx_free(&w, &w.late, up)
+            }
+
+            lx_drop(&w, &w.late, r)
+        }
+    }
+
+    priv fn os_remove(@inout w: Watcher, @inout p: Poller, wi: usize) unsafe {
+        w.ws[wi].live = false
+        os_drop(&w, wi)
+        lx_rearm(&w)
+    }
+
+    // --- pending covers ---
+
+    // `n` waits to be watched and listed; `o`'s event waits for it.
+    priv fn lx_pend(@inout w: Watcher, n: u32, o: u32) {
+        if w.e.nodes[ix(n)].state == PENDING {
+            return
+        }
+
+        w.e.nodes[ix(n)].state  = PENDING
+        w.e.nodes[ix(n)].origin = o
+        w.e.nodes[ix(o)].open += 1
+        w.e.queue.push(n)
+    }
+
+    // The subtree `c` moved: each of its nodes still waiting for an origin
+    // outside it now waits for `o` instead, so the old origin no longer
+    // counts it and `o`'s event comes only after the whole subtree is covered.
+    // An old origin left with nothing to wait for reports now.
+    priv fn lx_reorigin(@inout w: Watcher, @inout out: Batch, c: u32, o: u32) unsafe {
+        const base = w.e.stack.size()
+        w.e.stack.push(c)
+        var k = base
+        while k < w.e.stack.size() {
+            const x = w.e.stack[k]
+            w.e.nodes[ix(x)].mark = true
+            var y = w.e.nodes[ix(x)].child
+            while y != NONE {
+                w.e.stack.push(y)
+                y = w.e.nodes[ix(y)].next
+            }
+
+            k += 1
+        }
+
+        var done: [u32]
+        for var i: usize = base; i < w.e.stack.size(); ++i {
+            const x = w.e.stack[i]
+            const old = w.e.nodes[ix(x)].origin
+            if w.e.nodes[ix(x)].state != PENDING || old == o || (old != NONE && w.e.nodes[ix(old)].mark) {
+                continue
+            }
+
+            w.e.nodes[ix(x)].origin = o
+            w.e.nodes[ix(o)].open += 1
+            if old != NONE {
+                w.e.nodes[ix(old)].open -= 1
+                if w.e.nodes[ix(old)].open == 0 {
+                    done.push(old)
+                }
+            }
+        }
+
+        for var i: usize = base; i < w.e.stack.size(); ++i {
+            w.e.nodes[ix(w.e.stack[i])].mark = false
+        }
+
+        w.e.stack.truncate(base)
+        if o == c {
+            lx_pend(&w, c, c)
+        }
+
+        for var i: usize = 0; i < done.size(); ++i {
+            if w.e.nodes[ix(done[i])].state != FREE && w.e.nodes[ix(done[i])].open == 0 {
+                lx_deliver(&w, &out, done[i])
+            }
+        }
+    }
+
+    // `n` is covered: its origin's event is delivered when it was the last.
+    priv fn lx_settle(@inout w: Watcher, @inout out: Batch, n: u32) unsafe {
+        const o = w.e.nodes[ix(n)].origin
+        w.e.nodes[ix(n)].origin = NONE
+        if w.e.nodes[ix(n)].state == PENDING {
+            w.e.nodes[ix(n)].state = COVERED
+        }
+
+        if o == NONE {
+            return
+        }
+
+        w.e.nodes[ix(o)].open -= 1
+        if w.e.nodes[ix(o)].open == 0 && w.e.nodes[ix(o)].state != FREE {
+            lx_deliver(&w, &out, o)
+        }
+    }
+
+    // Whether an event at `n` is held back: `n` or a directory above it
+    // waits for its cover, or moved away with its rename unmatched.
+    priv fn lx_quiet(const w: Watcher, n: u32) -> bool {
+        var x = n
+        while x != NONE {
+            if w.e.nodes[ix(x)].state == PENDING || w.e.nodes[ix(x)].held || w.e.nodes[ix(x)].open != 0 {
+                return true
+            }
+
+            x = w.e.nodes[ix(x)].parent
+        }
+
+        return false
+    }
+
+    // The origin a directory appearing under `n` reports through: the
+    // nearest one above it that still waits, or null.
+    priv fn lx_origin_above(const w: Watcher, n: u32) -> u32 {
+        var x = n
+        while x != NONE {
+            if w.e.nodes[ix(x)].state == PENDING {
+                return w.e.nodes[ix(x)].origin
+            }
+
+            if w.e.nodes[ix(x)].open != 0 {
+                return x
+            }
+
+            x = w.e.nodes[ix(x)].parent
+        }
+
+        return NONE
+    }
+
+    // Every node under origin `o` is covered: `Created(o)` or `Rescan(o)`,
+    // then the rescans of directories it could not read. An origin under
+    // another that still waits reports through that one.
+    priv fn lx_deliver(@inout w: Watcher, @inout out: Batch, o: u32) unsafe {
+        const wi = ix(w.e.nodes[ix(o)].watch)
+        const rescan = w.e.nodes[ix(o)].rescan
+        w.e.nodes[ix(o)].rescan = false
+        w.e.nodes[ix(o)].relist = false
+        if !w.ws[wi].live {
+            return
+        }
+
+        const parent = w.e.nodes[ix(o)].parent
+        if parent == NONE || !lx_quiet(w, parent) {
+            if rescan {
+                lx_emit(&w, &out, K_RESCAN, wi, o, b"", null)
+            } else if parent != NONE {
+                lx_emit(&w, &out, K_CREATED, wi, o, b"", FileType::Dir)
+            }
+        }
+
+        var k: usize = 0
+        while k + 1 < w.e.unread.size() {
+            if w.e.unread[k] == o {
+                const d = w.e.unread[k + 1]
+                w.e.unread[k]     = w.e.unread[w.e.unread.size() - 2]
+                w.e.unread[k + 1] = w.e.unread[w.e.unread.size() - 1]
+                w.e.unread.pop()
+                w.e.unread.pop()
+                if w.e.nodes[ix(d)].state != FREE && w.ws[ix(w.e.nodes[ix(d)].watch)].live {
+                    lx_emit(&w, &out, K_RESCAN, wi, d, b"", null)
+                }
+            } else {
+                k += 2
+            }
+        }
+    }
+
+    priv fn lx_forget_unread(@inout w: Watcher, n: u32) {
+        var k: usize = 0
+        while k + 1 < w.e.unread.size() {
+            if w.e.unread[k] == n || w.e.unread[k + 1] == n {
+                w.e.unread[k]     = w.e.unread[w.e.unread.size() - 2]
+                w.e.unread[k + 1] = w.e.unread[w.e.unread.size() - 1]
+                w.e.unread.pop()
+                w.e.unread.pop()
+            } else {
+                k += 2
+            }
+        }
+    }
+
+    // Covers pending directories until the queue is empty or the budget
+    // is spent.
+    priv fn lx_walk(@inout w: Watcher, @inout out: Batch, dirs: usize, ents: usize) unsafe {
+        var d: usize = 0
+        var n: usize = 0
+        while w.e.qat < w.e.queue.size() && d < dirs && n < ents {
+            const x = w.e.queue[w.e.qat]
+            w.e.qat += 1
+            if w.e.nodes[ix(x)].state != PENDING {
+                continue
+            }
+
+            n += lx_cover(&w, &out, x)
+            d += 1
+        }
+
+        w.e.walked = d
+
+        if w.e.qat >= w.e.queue.size() {
+            w.e.queue.clear()
+            w.e.qat = 0
+        }
+    }
+
+    // A directory `n` cannot read: it stays uncovered, and its parent gets
+    // one Rescan when its origin reports.
+    priv fn lx_unreadable(@inout w: Watcher, @inout out: Batch, n: u32) unsafe {
+        const o = w.e.nodes[ix(n)].origin
+        const parent = w.e.nodes[ix(n)].parent
+        w.e.unread.push(o)
+        w.e.unread.push(if parent == NONE => n else => parent)
+        lx_settle(&w, &out, n)
+    }
+
+    // Watches and lists the pending directory `n`; each directory found in
+    // it is pending too. The watch comes before the listing, so a change
+    // made after the listing has an event (the cover-before-deliver step).
+    // Returns the entries listed.
+    priv fn lx_cover(@inout w: Watcher, @inout out: Batch, n: u32) unsafe -> usize {
+        const wi = ix(w.e.nodes[ix(n)].watch)
+        const o  = w.e.nodes[ix(n)].origin
+        const rescan = o != NONE && (w.e.nodes[ix(o)].rescan || w.e.nodes[ix(o)].relist)
+        const fd = lx_open(&w, n, posix_fcntl::O_RDONLY | posix_fcntl::O_DIRECTORY | posix_fcntl::O_NOFOLLOW | posix_fcntl::O_CLOEXEC)
+        if fd < 0 {
+            const code = -fd
+            if code == MOVED {
+                stop_watch(&w, &out, wi, IoError { kind: ErrorKind::NotFound, code: posix_errno::ENOENT })
+            } else if code == posix_errno::EACCES {
+                lx_unreadable(&w, &out, n)
+            } else if code == posix_errno::ENOENT || code == posix_errno::ENOTDIR || code == posix_errno::ELOOP || code == posix_errno::ESTALE {
+                // gone or replaced: its own record says so, or has
+                if w.e.nodes[ix(n)].parent == NONE {
+                    stop_watch(&w, &out, wi, IoError { kind: ErrorKind::NotFound, code: code })
+                } else {
+                    lx_drop(&w, &out, n)
+                }
+            } else {
+                stop_watch(&w, &out, wi, io_error(code))
+            }
+
+            return 0
+        }
+
+        var st: posix_types::Stat
+        posix_libc::fstat(fd, unsafe &st)
+        const dev = st.st_dev
+        const ino = st.st_ino
+        if w.e.nodes[ix(n)].wd == -1 || w.e.nodes[ix(n)].ino != ino || w.e.nodes[ix(n)].dev != dev {
+            lx_unlink_wd(&w, n)
+            const code = lx_add_watch(&w, n, fd, lx_mask(w, wi, DIR))
+            if code != 0 {
+                linux_sys::close(fd)
+                if code == posix_errno::EACCES {
+                    lx_unreadable(&w, &out, n)
+                } else if code == posix_errno::ENOSPC {
+                    stop_watch(&w, &out, wi, limit_error(code))
+                } else {
+                    stop_watch(&w, &out, wi, io_error(code))
+                }
+
+                return 0
+            }
+        }
+
+        w.e.nodes[ix(n)].dev = dev
+        w.e.nodes[ix(n)].ino = ino
+        if w.ws[wi].scope != Scope::Tree {
+            linux_sys::close(fd)
+            lx_settle(&w, &out, n)
+            return 0
+        }
+
+        if rescan {
+            var c = w.e.nodes[ix(n)].child
+            while c != NONE {
+                w.e.nodes[ix(c)].seen = false
+                c = w.e.nodes[ix(c)].next
+            }
+        }
+
+        var listed: usize = 0
+        var failed: bool  = false
+        try {
+            var r = fs::DirReader::from_fd(fd)
+            for ent in r {
+                listed += 1
+                var dir = false
+                if ent.file_type != null {
+                    dir = ent.file_type == FileType::Dir
+                } else {
+                    var s: posix_types::Stat
+                    var cp = CPath(ent.name)
+                    if posix_libc::fstatat(r.fd(), unsafe cp.c_ptr(), unsafe &s, posix_fcntl::AT_SYMLINK_NOFOLLOW) == 0 {
+                        dir = (s.st_mode & posix_misc::S_IFMT) == posix_misc::S_IFDIR
+                    }
+                }
+
+                if !dir {
+                    continue
+                }
+
+                const name = ent.name.bytes()
+                const c = lx_child(w, n, name)
+                if c != NONE {
+                    if rescan {
+                        w.e.nodes[ix(c)].seen = true
+                        lx_pend(&w, c, o)
+                    }
+
+                    continue
+                }
+
+                if !w.ws[wi].live {
+                    break
+                }
+
+                if w.limits.max_nodes != 0 && w.e.count >= w.limits.max_nodes {
+                    stop_watch(&w, &out, wi, limit_error(0))
+                    break
+                }
+
+                const k = lx_new(&w, wi, n, name, DIR)
+                w.e.nodes[ix(k)].seen = true
+                lx_pend(&w, k, o)
+            }
+        } catch e {
+            failed = true
+        }
+
+        if !w.ws[wi].live || w.e.nodes[ix(n)].state == FREE {
+            return listed
+        }
+
+        if rescan && !failed {
+            var c = w.e.nodes[ix(n)].child
+            while c != NONE {
+                const next = w.e.nodes[ix(c)].next
+                if !w.e.nodes[ix(c)].seen {
+                    lx_drop(&w, &out, c)
+                }
+
+                c = next
+            }
+        }
+
+        if failed {
+            lx_unreadable(&w, &out, n)
+        } else {
+            lx_settle(&w, &out, n)
+        }
+
+        return listed
+    }
+
+    // The inotify mask of a node of watch `wi`.
+    priv fn lx_mask(const w: Watcher, wi: usize, kind: u8) -> u32 {
+        const what = w.ws[wi].what
+        if kind == ENTRY {
+            var m = linux_shim::IN_MASK_ADD | linux_shim::IN_EXCL_UNLINK
+            if what.content {
+                m = m | linux_shim::IN_MODIFY
+            }
+
+            if what.metadata {
+                m = m | linux_shim::IN_ATTRIB
+            }
+
+            return m
+        }
+
+        var m = linux_shim::IN_CREATE | linux_shim::IN_DELETE | linux_shim::IN_MOVED_FROM | linux_shim::IN_MOVED_TO
+            | linux_shim::IN_DELETE_SELF | linux_shim::IN_MOVE_SELF | linux_shim::IN_ONLYDIR | linux_shim::IN_EXCL_UNLINK
+            | linux_shim::IN_MASK_ADD
+        if w.ws[wi].scope != Scope::Entry {
+            if what.content {
+                m = m | linux_shim::IN_MODIFY
+            }
+
+            if what.metadata {
+                m = m | linux_shim::IN_ATTRIB
+            }
+        }
+
+        return m
+    }
+
+    // Adds the inotify watch of `n` through its open descriptor `fd`:
+    // /proc/self/fd names the inode the descriptor holds, so a rename or a
+    // link swapped in after the open cannot move the watch. Without /proc,
+    // by the path, which cannot follow a link at its last name. 0, or the
+    // errno.
+    priv fn lx_add_watch(@inout w: Watcher, n: u32, fd: i32, mask: u32) unsafe -> i32 {
+        var r: isize = 0
+        if w.e.proc {
+            w.e.text.clear()
+            const pre = b"/proc/self/fd/"
+            for var i: usize = 0; i < pre.size(); ++i {
+                w.e.text.push(pre[i])
+            }
+
+            lx_put_dec(&w.e.text, fd as u32)
+            w.e.text.push(0)
+            r = linux_sys::inotify_add_watch(w.e.ifd, unsafe (&w.e.text[0] as unsafe *u8 as unsafe *const c_char), mask)
+            if r == -(posix_errno::ENOENT as isize) {
+                w.e.proc = false
+            }
+        }
+
+        if !w.e.proc {
+            lx_abs_path(&w, n)
+            w.e.text.push(0)
+            var m = mask | linux_shim::IN_DONT_FOLLOW
+            r = linux_sys::inotify_add_watch(w.e.ifd, unsafe (&w.e.text[0] as unsafe *u8 as unsafe *const c_char), m)
+        }
+
+        if (r as usize) >= cold::ERR_MIN {
+            return (-r) as i32
+        }
+
+        if w.e.nodes[ix(n)].wd != (r as i32) {
+            lx_link_wd(&w, n, r as i32)
+        }
+
+        return 0
+    }
+
+    priv fn lx_put_dec(@inout out: [u8], v: u32) {
+        var digits: [u8; 10]
+        var k: usize = 0
+        var x = v
+        loop {
+            digits[k] = 0x30 + (x % 10) as u8
+            k += 1
+            x = x / 10
+            if x == 0 {
+                break
+            }
+        }
+
+        while k > 0 {
+            k -= 1
+            out.push(digits[k])
+        }
+    }
+
+    // The anchor's path and the names down to `n` (an entry node: its
+    // name in the anchor), into `w.e.text`, unterminated.
+    priv fn lx_abs_path(@inout w: Watcher, n: u32) {
+        const wi = ix(w.e.nodes[ix(n)].watch)
+        w.e.text.clear()
+        for var i: usize = 0; i < w.ws[wi].path.size(); ++i {
+            w.e.text.push(w.ws[wi].path[i])
+        }
+
+        w.e.pathv.clear()
+        var x = n
+        while x != NONE && w.e.nodes[ix(x)].parent != NONE {
+            w.e.pathv.push(x)
+            x = w.e.nodes[ix(x)].parent
+        }
+
+        if w.e.nodes[ix(n)].kind == ENTRY {
+            w.e.text.push(0x2F)
+            for var i: usize = 0; i < w.ws[wi].name.size(); ++i {
+                w.e.text.push(w.ws[wi].name[i])
+            }
+
+            return
+        }
+
+        var k = w.e.pathv.size()
+        while k > 0 {
+            k -= 1
+            w.e.text.push(0x2F)
+            const y = ix(w.e.pathv[k])
+            for var i: usize = 0; i < w.e.nodes[y].name.size(); ++i {
+                w.e.text.push(w.e.nodes[y].name[i])
+            }
+        }
+    }
+
+    // The last name of watch `wi`'s anchor path.
+    priv fn lx_anchor_name(const w: Watcher, wi: usize) -> [const u8;] {
+        const p: [const u8;] = w.ws[wi].path
+        return p[split_last(p, 0x2F)..p.size()]
+    }
+
+    // Watches the anchor's parent for the anchor's removal or rename away:
+    // a held anchor (`fd`) gets no IN_DELETE_SELF until the descriptor
+    // closes, and the parent's watch follows the parent through renames.
+    // Without it the anchor is not held, and is reopened by its path.
+    priv fn lx_watch_up(@inout w: Watcher, wi: usize) unsafe {
+        const p: [const u8;] = w.ws[wi].path
+        const cut = split_last(p, 0x2F)
+        if cut <= 1 {
+            // the root directory: it has no parent and cannot go away
+            return
+        }
+
+        var cp = CPath(OsStr::from_bytes(p[0..(cut - 1)]))
+        const pfd = linux_sys::openat(posix_fcntl::AT_FDCWD, unsafe cp.c_ptr(), linux_fcntl::O_PATH | posix_fcntl::O_DIRECTORY | posix_fcntl::O_CLOEXEC, 0)
+        var ok = false
+        if (pfd as usize) < cold::ERR_MIN {
+            const up = lx_new(&w, wi, NONE, b"", UP)
+            const mask = linux_shim::IN_DELETE | linux_shim::IN_MOVED_FROM | linux_shim::IN_ONLYDIR | linux_shim::IN_MASK_ADD | linux_shim::IN_EXCL_UNLINK
+            if lx_add_watch(&w, up, pfd as i32, mask) == 0 {
+                w.ws[wi].up = up
+                ok = true
+            } else {
+                lx_free(&w, &w.late, up)
+            }
+
+            linux_sys::close(pfd as i32)
+        }
+
+        if !ok {
+            linux_sys::close(w.ws[wi].fd)
+            w.ws[wi].fd = -1
+        }
+    }
+
+    // Opens node `n` with `flags`, one name at a time from the anchor's
+    // descriptor and never following a link, each directory checked against
+    // the device and inode its node recorded. The descriptor, or -errno.
+    priv fn lx_open(@inout w: Watcher, n: u32, flags: i32) unsafe -> i32 {
+        const wi = ix(w.e.nodes[ix(n)].watch)
+        w.e.chain.clear()
+        var x = n
+        while x != NONE {
+            w.e.chain.push(x)
+            x = w.e.nodes[ix(x)].parent
+        }
+
+        if w.e.nodes[ix(n)].kind == ENTRY {
+            // an entry is opened in its anchor, the watch's root
+            w.e.chain.clear()
+            w.e.chain.push(n)
+            w.e.chain.push(w.ws[wi].root)
+        }
+
+        const step = posix_fcntl::O_DIRECTORY | posix_fcntl::O_NOFOLLOW | posix_fcntl::O_CLOEXEC | linux_fcntl::O_PATH
+        var k = w.e.chain.size() - 1
+        const root = w.e.chain[k]
+        var fd: isize = 0
+        if w.ws[wi].fd != -1 {
+            // from the anchor's own descriptor: a rename of a directory above
+            // the anchor moves the watch with it, and no path leads elsewhere
+            w.e.text.clear()
+            w.e.text.push(0x2E)
+            w.e.text.push(0)
+            fd = linux_sys::openat(w.ws[wi].fd, unsafe (&w.e.text[0] as unsafe *u8 as unsafe *const c_char), if k == 0 => flags else => step, 0)
+            if (fd as usize) >= cold::ERR_MIN {
+                return (fd as i32)
+            }
+        } else {
+            // by the anchor's path: a directory above it renamed leaves the
+            // watch unable to reach it
+            w.e.text.clear()
+            for var i: usize = 0; i < w.ws[wi].path.size(); ++i {
+                w.e.text.push(w.ws[wi].path[i])
+            }
+
+            w.e.text.push(0)
+            fd = linux_sys::openat(posix_fcntl::AT_FDCWD, unsafe (&w.e.text[0] as unsafe *u8 as unsafe *const c_char), if k == 0 => flags else => step, 0)
+            if (fd as usize) >= cold::ERR_MIN {
+                const code = (-fd) as i32
+                return if code == posix_errno::ENOENT || code == posix_errno::ENOTDIR => -MOVED else => -code
+            }
+
+            if w.e.nodes[ix(root)].ino != 0 && !lx_same(fd as i32, w.e.nodes[ix(root)].dev, w.e.nodes[ix(root)].ino) {
+                linux_sys::close(fd as i32)
+                return -MOVED
+            }
+        }
+
+        while k > 0 {
+            k -= 1
+            const y = w.e.chain[k]
+            w.e.text.clear()
+            if w.e.nodes[ix(y)].kind == ENTRY {
+                for var i: usize = 0; i < w.ws[wi].name.size(); ++i {
+                    w.e.text.push(w.ws[wi].name[i])
+                }
+            } else {
+                for var i: usize = 0; i < w.e.nodes[ix(y)].name.size(); ++i {
+                    w.e.text.push(w.e.nodes[ix(y)].name[i])
+                }
+            }
+
+            w.e.text.push(0)
+            const nfd = linux_sys::openat(fd as i32, unsafe (&w.e.text[0] as unsafe *u8 as unsafe *const c_char), if k == 0 => flags else => step, 0)
+            linux_sys::close(fd as i32)
+            if (nfd as usize) >= cold::ERR_MIN {
+                return (nfd as i32)
+            }
+
+            fd = nfd
+            // a directory above `n` replaced since it was covered: its own event says so
+            if k != 0 && w.e.nodes[ix(y)].ino != 0 && !lx_same(fd as i32, w.e.nodes[ix(y)].dev, w.e.nodes[ix(y)].ino) {
+                linux_sys::close(fd as i32)
+                return -posix_errno::ENOENT
+            }
+        }
+
+        return fd as i32
+    }
+
+    priv fn lx_same(fd: i32, dev: u64, ino: u64) unsafe -> bool {
+        var st: posix_types::Stat
+        if posix_libc::fstat(fd, unsafe &st) != 0 {
+            return true
+        }
+
+        return st.st_dev == dev && st.st_ino == ino
+    }
+
+    // --- events ---
+
+    // The path of `n` below its watch's root, then `name`, into `out`.
+    priv fn lx_put_path(@inout w: Watcher, @inout out: Batch, n: u32, name: [const u8;]) {
+        const start = out.mark()
+        w.e.pathv.clear()
+        var x = n
+        while x != NONE && w.e.nodes[ix(x)].parent != NONE && w.e.nodes[ix(x)].kind == DIR {
+            w.e.pathv.push(x)
+            x = w.e.nodes[ix(x)].parent
+        }
+
+        var k = w.e.pathv.size()
+        while k > 0 {
+            k -= 1
+            if out.mark() != start {
+                out.put_byte(0x2F)
+            }
+
+            out.put(w.e.nodes[ix(w.e.pathv[k])].name)
+        }
+
+        if name.size() != 0 {
+            if out.mark() != start {
+                out.put_byte(0x2F)
+            }
+
+            out.put(name)
+        }
+    }
+
+    priv fn lx_emit(@inout w: Watcher, @inout out: Batch, kind: u8, wi: usize, n: u32, name: [const u8;], ty: FileType?) {
+        const a = out.mark()
+        if w.ws[wi].scope != Scope::Entry {
+            lx_put_path(&w, &out, n, name)
+        }
+
+        out.push(kind, w.ws[wi].id, ty, a, a)
+    }
+
+    priv fn lx_emit_rename(@inout w: Watcher, @inout out: Batch, wi: usize, from: u32, fname: [const u8;], to: u32, tname: [const u8;], ty: FileType?) {
+        const a = out.mark()
+        lx_put_path(&w, &out, from, fname)
+        const b = out.mark()
+        lx_put_path(&w, &out, to, tname)
+        out.push(K_RENAMED, w.ws[wi].id, ty, a, b)
+    }
+
+    // Handles the records of `n` bytes at `base` from `w.e.at`, until the
+    // batch's text passes `cap`.
+    priv fn lx_parse_from(@inout w: Watcher, @inout out: Batch, base: unsafe *u8, n: usize, cap: usize) unsafe {
+        while w.e.at + 16 <= n && out.text_size() < cap {
+            const unsafe *h = (base + w.e.at) as unsafe *const linux_types::InotifyEventHead
+            const wd     = h->wd
+            const mask   = h->mask
+            const cookie = h->cookie
+            const len    = h->len as usize
+            var name = bytes_at(base + w.e.at + 16, len)
+            var end  = 0 as usize
+            while end < len && name[end] != 0 {
+                end += 1
+            }
+
+            name = name[0..end]
+            w.e.at += 16 + len
+            lx_record(&w, &out, wd, mask, cookie, name)
+        }
+    }
+
+    // Test builds: every record of `n` bytes at `base`.
+    priv fn lx_parse(@inout w: Watcher, @inout out: Batch, base: unsafe *u8, n: usize) unsafe {
+        const at  = w.e.at
+        const end = w.e.end
+        w.e.at = 0
+        lx_parse_from(&w, &out, base, n, 0xFFFFFFFF)
+        w.e.at  = at
+        w.e.end = end
+        out.take_from(&w.late)
+    }
+
+    priv fn lx_record(@inout w: Watcher, @inout out: Batch, wd: i32, mask: u32, cookie: u32, name: [const u8;]) unsafe {
+        if wd == -1 {
+            if (mask & linux_shim::IN_Q_OVERFLOW) != 0 {
+                lx_overflow(&w, &out)
+            }
+
+            return
+        }
+
+        const at? = w.e.wds.first(wd as u64)
+        if at == null {
+            // a descriptor never added, or whose IN_IGNORED was read: stale
+            return
+        }
+
+        if (mask & linux_shim::IN_IGNORED) != 0 {
+            lx_ignored(&w, &out, wd, at)
+            return
+        }
+
+        const first = w.e.wds.val(at)
+        if first == RETIRING {
+            return
+        }
+
+        lx_chain(&w, first)
+        if w.e.amb.first(wd as u64) != null {
+            // either watch's record: what it says is lost, so it widens to a rescan
+            for var k: usize = 0; k < w.e.copy.size(); ++k {
+                const x = w.e.copy[k]
+                const wi = ix(w.e.nodes[ix(x)].watch)
+                if w.ws[wi].live && w.ws[wi].scope != Scope::Entry {
+                    lx_emit(&w, &out, K_RESCAN, wi, x, b"", null)
+                } else if w.ws[wi].live {
+                    lx_emit(&w, &out, K_RESCAN, wi, x, b"", null)
+                }
+            }
+
+            return
+        }
+
+        // the anchor's parent: the anchor itself removed or renamed away
+        if name.size() != 0 && (mask & (linux_shim::IN_DELETE | linux_shim::IN_MOVED_FROM)) != 0 {
+            for var k: usize = 0; k < w.e.copy.size(); ++k {
+                const x = w.e.copy[k]
+                const wi = ix(w.e.nodes[ix(x)].watch)
+                if w.e.nodes[ix(x)].kind == UP && w.ws[wi].live && same_bytes(name, lx_anchor_name(w, wi)) {
+                    stop_watch(&w, &out, wi, IoError { kind: ErrorKind::NotFound, code: posix_errno::ENOENT })
+                }
+            }
+
+            lx_chain(&w, w.e.wds.get(wd as u64) ?? NONE)
+        }
+
+        if name.size() != 0 && (mask & (linux_shim::IN_MOVED_FROM | linux_shim::IN_MOVED_TO)) != 0 {
+            lx_move(&w, &out, wd, mask, cookie, name)
+            return
+        }
+
+        // a held half with this name in this directory goes first, so the
+        // events about the name stay in order
+        if name.size() != 0 {
+            lx_flush_name(&w, &out, wd, name)
+            lx_chain(&w, first)
+        }
+
+        for var k: usize = 0; k < w.e.copy.size(); ++k {
+            const x = w.e.copy[k]
+            if w.e.nodes[ix(x)].state != FREE && w.e.nodes[ix(x)].wd == wd {
+                lx_node_event(&w, &out, x, mask, name)
+            }
+        }
+    }
+
+    // The nodes that hold the descriptor whose first node is `first`, into
+    // `w.e.copy`: handling one may free another.
+    priv fn lx_chain(@inout w: Watcher, first: u32) {
+        w.e.copy.clear()
+        var x = first
+        while x != NONE && x != RETIRING {
+            w.e.copy.push(x)
+            x = w.e.nodes[ix(x)].same
+        }
+    }
+
+    // The kernel ended the watch `wd`: removed by sys, or its directory
+    // was deleted or unmounted. An anchor that went ends its watch.
+    priv fn lx_ignored(@inout w: Watcher, @inout out: Batch, wd: i32, at: usize) unsafe {
+        if w.e.amb.first(wd as u64) != null {
+            // the old watch's: the descriptor is the new watch's alone from here
+            w.e.amb.remove(wd as u64, 0)
+            return
+        }
+
+        const first = w.e.wds.val(at)
+        w.e.wds.remove_at(at)
+        if first == RETIRING {
+            return
+        }
+
+        lx_chain(&w, first)
+        for var k: usize = 0; k < w.e.copy.size(); ++k {
+            const x = w.e.copy[k]
+            w.e.nodes[ix(x)].wd   = -1
+            w.e.nodes[ix(x)].same = NONE
+        }
+
+        for var k: usize = 0; k < w.e.copy.size(); ++k {
+            const x = w.e.copy[k]
+            if w.e.nodes[ix(x)].state == FREE {
+                continue
+            }
+
+            const wi = ix(w.e.nodes[ix(x)].watch)
+            if w.e.nodes[ix(x)].parent == NONE && w.e.nodes[ix(x)].kind == DIR && w.ws[wi].root == x {
+                stop_watch(&w, &out, wi, IoError { kind: ErrorKind::NotFound, code: posix_errno::ENOENT })
+            }
+        }
+    }
+
+    // One record of `x`'s descriptor that names no move.
+    priv fn lx_node_event(@inout w: Watcher, @inout out: Batch, x: u32, mask: u32, name: [const u8;]) unsafe {
+        const wi = ix(w.e.nodes[ix(x)].watch)
+        if !w.ws[wi].live {
+            return
+        }
+
+        const what  = w.ws[wi].what
+        const isdir = (mask & linux_shim::IN_ISDIR) != 0
+        const ty: FileType? = if isdir => FileType::Dir else => null
+        if w.e.nodes[ix(x)].kind == UP {
+            return
+        }
+
+        if w.e.nodes[ix(x)].kind == ENTRY {
+            if name.size() != 0 {
+                return
+            }
+
+            if (mask & linux_shim::IN_MODIFY) != 0 && what.content {
+                lx_emit(&w, &out, K_MODIFIED, wi, x, b"", null)
+            } else if (mask & linux_shim::IN_ATTRIB) != 0 && what.metadata {
+                lx_emit(&w, &out, K_METADATA, wi, x, b"", null)
+            }
+
+            return
+        }
+
+        if name.size() == 0 {
+            if (mask & (linux_shim::IN_DELETE_SELF | linux_shim::IN_MOVE_SELF | linux_shim::IN_UNMOUNT)) != 0 {
+                if w.ws[wi].root == x {
+                    stop_watch(&w, &out, wi, IoError { kind: ErrorKind::NotFound, code: posix_errno::ENOENT })
+                }
+
+                return
+            }
+
+            if (mask & linux_shim::IN_ATTRIB) != 0 && w.ws[wi].root == x && w.ws[wi].scope != Scope::Entry && what.metadata && !lx_quiet(w, x) {
+                lx_emit(&w, &out, K_METADATA, wi, x, b"", null)
+            }
+
+            return
+        }
+
+        if w.ws[wi].scope == Scope::Entry {
+            if !same_bytes(name, w.ws[wi].name) {
+                return
+            }
+
+            if (mask & linux_shim::IN_CREATE) != 0 {
+                lx_entry_came(&w, &out, wi)
+            } else if (mask & linux_shim::IN_DELETE) != 0 {
+                lx_entry_left(&w, &out, wi)
+            }
+
+            return
+        }
+
+        const quiet = lx_quiet(w, x)
+        if (mask & linux_shim::IN_CREATE) != 0 {
+            if isdir && w.ws[wi].scope == Scope::Tree {
+                lx_new_dir(&w, &out, wi, x, name, quiet)
+            } else if !quiet {
+                lx_emit(&w, &out, K_CREATED, wi, x, name, ty)
+            }
+        } else if (mask & linux_shim::IN_DELETE) != 0 {
+            if isdir && w.ws[wi].scope == Scope::Tree {
+                lx_drop(&w, &out, lx_child(w, x, name))
+            }
+
+            if !quiet {
+                lx_emit(&w, &out, K_REMOVED, wi, x, name, ty)
+            }
+        } else if (mask & linux_shim::IN_MODIFY) != 0 {
+            if what.content && !quiet {
+                lx_emit(&w, &out, K_MODIFIED, wi, x, name, null)
+            }
+        } else if (mask & linux_shim::IN_ATTRIB) != 0 {
+            if what.metadata && !quiet {
+                lx_emit(&w, &out, K_METADATA, wi, x, name, null)
+            }
+        }
+    }
+
+    // A directory `name` appeared under `x` in a `Tree`: it is covered,
+    // whole, before its `Created` is delivered.
+    priv fn lx_new_dir(@inout w: Watcher, @inout out: Batch, wi: usize, x: u32, name: [const u8;], quiet: bool) unsafe {
+        if lx_child(w, x, name) != NONE {
+            return
+        }
+
+        if w.limits.max_nodes != 0 && w.e.count >= w.limits.max_nodes {
+            stop_watch(&w, &out, wi, limit_error(0))
+            return
+        }
+
+        const k = lx_new(&w, wi, x, name, DIR)
+        var o = NONE
+        if quiet {
+            o = lx_origin_above(w, x)
+        }
+
+        lx_pend(&w, k, if o == NONE => k else => o)
+    }
+
+    // The entry of `Entry` watch `wi` appeared: its own watch is added (on
+    // the new file, when it replaced another), then `Created`.
+    priv fn lx_entry_came(@inout w: Watcher, @inout out: Batch, wi: usize) unsafe {
+        var ty: FileType? = null
+        lx_entry_cover(&w, &out, wi, &ty)
+        if w.ws[wi].live {
+            lx_emit(&w, &out, K_CREATED, wi, w.ws[wi].root, b"", ty)
+        }
+    }
+
+    priv fn lx_entry_left(@inout w: Watcher, @inout out: Batch, wi: usize) unsafe {
+        const en = w.ws[wi].entry
+        if en != NONE {
+            w.ws[wi].entry = NONE
+            lx_free(&w, &out, en)
+        }
+
+        lx_emit(&w, &out, K_REMOVED, wi, w.ws[wi].root, b"", null)
+    }
+
+    // Watches the file or directory an `Entry` watch names, if it is
+    // there; `ty` gets its type. No node when the watch asks for neither
+    // content nor metadata.
+    priv fn lx_entry_cover(@inout w: Watcher, @inout out: Batch, wi: usize, @inout ty: FileType?) unsafe {
+        var en = w.ws[wi].entry
+        if en == NONE {
+            en = lx_new(&w, wi, NONE, b"", ENTRY)
+            w.ws[wi].entry = en
+        }
+
+        const fd = lx_open(&w, en, linux_fcntl::O_PATH | posix_fcntl::O_NOFOLLOW | posix_fcntl::O_CLOEXEC)
+        if fd < 0 {
+            w.ws[wi].entry = NONE
+            lx_free(&w, &out, en)
+            if -fd == MOVED {
+                stop_watch(&w, &out, wi, IoError { kind: ErrorKind::NotFound, code: posix_errno::ENOENT })
+            }
+
+            return
+        }
+
+        var st: posix_types::Stat
+        if posix_libc::fstat(fd, unsafe &st) == 0 {
+            const m = st.st_mode & posix_misc::S_IFMT
+            ty = if m == posix_misc::S_IFDIR => FileType::Dir else => FileType::Other
+            if m == posix_misc::S_IFREG {
+                ty = FileType::File
+            } else if m == posix_misc::S_IFLNK {
+                ty = FileType::Symlink
+            }
+
+            // the same file still there: its watch stays
+            if w.e.nodes[ix(en)].wd != -1 && w.e.nodes[ix(en)].ino == st.st_ino && w.e.nodes[ix(en)].dev == st.st_dev {
+                linux_sys::close(fd)
+                return
+            }
+
+            lx_unlink_wd(&w, en)
+            w.e.nodes[ix(en)].dev = st.st_dev
+            w.e.nodes[ix(en)].ino = st.st_ino
+        }
+
+        const what = w.ws[wi].what
+        if what.content || what.metadata {
+            const code = lx_add_watch(&w, en, fd, lx_mask(w, wi, ENTRY))
+            if code == posix_errno::ENOSPC {
+                stop_watch(&w, &out, wi, limit_error(code))
+            }
+        }
+
+        linux_sys::close(fd)
+    }
+
+    // --- renames ---
+
+    priv fn lx_move(@inout w: Watcher, @inout out: Batch, wd: i32, mask: u32, cookie: u32, name: [const u8;]) unsafe {
+        const isdir = (mask & linux_shim::IN_ISDIR) != 0
+        if (mask & linux_shim::IN_MOVED_FROM) != 0 {
+            var s = w.pairs.free() ?? PAIR_SLOTS
+            if s == PAIR_SLOTS {
+                s = w.pairs.oldest() ?? 0
+                lx_flush_slot(&w, &out, s)
+            }
+
+            w.pairs.hold(s, cookie, wd as u32, isdir as u32, name, lx_now() + PAIR_WINDOW)
+            // what is under a moved directory waits with it
+            if isdir {
+                const first? = w.e.wds.get(wd as u64)
+                if first != null {
+                    lx_chain(&w, first)
+                    for var k: usize = 0; k < w.e.copy.size(); ++k {
+                        const c = lx_child(w, w.e.copy[k], name)
+                        if c != NONE {
+                            w.e.nodes[ix(c)].held = true
+                        }
+                    }
+                }
+            }
+
+            return
+        }
+
+        var s? = w.pairs.find(cookie)
+        // a partner later than the window: the half went out alone already
+        if s != null && w.pairs.expired(lx_now()) == s {
+            lx_flush_slot(&w, &out, s)
+            s = null
+        }
+
+        if s == null {
+            lx_resolve(&w, &out, -1, b"", wd, name, isdir)
+            return
+        }
+
+        const fwd = w.pairs.a(s) as i32
+        w.e.nm.clear()
+        const held = w.pairs.name(s)
+        for var i: usize = 0; i < held.size(); ++i {
+            w.e.nm.push(held[i])
+        }
+
+        w.pairs.release(s)
+        var from: [u8] = w.e.nm
+        w.e.nm = []
+        lx_resolve(&w, &out, fwd, from, wd, name, isdir)
+        w.e.nm = from
+    }
+
+    // A held half delivered alone: its partner did not come in time, or
+    // its slot is needed.
+    priv fn lx_flush_slot(@inout w: Watcher, @inout out: Batch, s: usize) unsafe {
+        const fwd   = w.pairs.a(s) as i32
+        const isdir = w.pairs.b(s) != 0
+        var from: [u8] = []
+        const held = w.pairs.name(s)
+        for var i: usize = 0; i < held.size(); ++i {
+            from.push(held[i])
+        }
+
+        w.pairs.release(s)
+        lx_resolve(&w, &out, fwd, from, -1, b"", isdir)
+    }
+
+    priv fn lx_flush_name(@inout w: Watcher, @inout out: Batch, wd: i32, name: [const u8;]) unsafe {
+        for var s: usize = 0; s < PAIR_SLOTS; ++s {
+            if w.pairs.used(s) && w.pairs.a(s) == wd as u32 && same_bytes(w.pairs.name(s), name) {
+                lx_flush_slot(&w, &out, s)
+            }
+        }
+    }
+
+    priv fn lx_expire(@inout w: Watcher, @inout out: Batch) unsafe {
+        const now = lx_now()
+        loop {
+            const s? = w.pairs.expired(now)
+            if s == null {
+                return
+            }
+
+            lx_flush_slot(&w, &out, s)
+        }
+    }
+
+    // The node of watch `wi` among the nodes of descriptor `wd`, or NONE.
+    priv fn lx_node_of(const w: Watcher, wd: i32, wi: usize) -> u32 {
+        if wd == -1 {
+            return NONE
+        }
+
+        var x = w.e.wds.get(wd as u64) ?? NONE
+        while x != NONE && x != RETIRING {
+            if ix(w.e.nodes[ix(x)].watch) == wi && w.e.nodes[ix(x)].kind == DIR {
+                return x
+            }
+
+            x = w.e.nodes[ix(x)].same
+        }
+
+        return NONE
+    }
+
+    // One rename: `fname` in directory `fwd` to `tname` in `twd`; either
+    // side -1 when it is outside every watch (or its half was not seen).
+    // Each watch with a node on either side reports what it saw.
+    priv fn lx_resolve(@inout w: Watcher, @inout out: Batch, fwd: i32, fname: [const u8;], twd: i32, tname: [const u8;], isdir: bool) unsafe {
+        const ty: FileType? = if isdir => FileType::Dir else => null
+        for var wi: usize = 0; wi < w.ws.size(); ++wi {
+            if !w.ws[wi].live {
+                continue
+            }
+
+            const fr = lx_node_of(w, fwd, wi)
+            const tr = lx_node_of(w, twd, wi)
+            if fr == NONE && tr == NONE {
+                continue
+            }
+
+            if w.ws[wi].scope == Scope::Entry {
+                const left = fr != NONE && same_bytes(fname, w.ws[wi].name)
+                const came = tr != NONE && same_bytes(tname, w.ws[wi].name)
+                if came {
+                    lx_entry_came(&w, &out, wi)
+                } else if left {
+                    lx_entry_left(&w, &out, wi)
+                }
+
+                continue
+            }
+
+            const tree = w.ws[wi].scope == Scope::Tree
+            if fr != NONE && tr != NONE {
+                const qf = lx_quiet(w, fr)
+                const qt = lx_quiet(w, tr)
+                if isdir && tree {
+                    const c = lx_child(w, fr, fname)
+                    const old = lx_child(w, tr, tname)
+                    if old != NONE && old != c {
+                        lx_drop(&w, &out, old)
+                    }
+
+                    if c == NONE {
+                        lx_new_dir(&w, &out, wi, tr, tname, qt)
+                        continue
+                    }
+
+                    w.e.nodes[ix(c)].held = false
+                    lx_relink(&w, c, tr, tname)
+                    if qf && !qt {
+                        // events under it were held back: listed again, all
+                        // of it, then reported as if it came
+                        w.e.nodes[ix(c)].rescan = false
+                        w.e.nodes[ix(c)].relist = true
+                        lx_reorigin(&w, &out, c, c)
+                        continue
+                    }
+
+                    if qt {
+                        // what waits under it now reports through the origin above
+                        const up = lx_origin_above(w, tr)
+                        lx_reorigin(&w, &out, c, if up == NONE => c else => up)
+                    }
+                }
+
+                if !qf && !qt {
+                    lx_emit_rename(&w, &out, wi, fr, fname, tr, tname, ty)
+                } else if !qf {
+                    lx_emit(&w, &out, K_REMOVED, wi, fr, fname, ty)
+                } else if !qt {
+                    lx_emit(&w, &out, K_CREATED, wi, tr, tname, ty)
+                }
+            } else if fr != NONE {
+                if isdir && tree {
+                    lx_drop(&w, &out, lx_child(w, fr, fname))
+                }
+
+                if !lx_quiet(w, fr) {
+                    lx_emit(&w, &out, K_REMOVED, wi, fr, fname, ty)
+                }
+            } else {
+                if isdir && tree {
+                    lx_new_dir(&w, &out, wi, tr, tname, lx_quiet(w, tr))
+                } else if !lx_quiet(w, tr) {
+                    lx_emit(&w, &out, K_CREATED, wi, tr, tname, ty)
+                }
+            }
+        }
+    }
+
+    // --- overflow ---
+
+    // inotify dropped records: every watch is listed again from its root
+    // and reports `Rescan("")` once covered.
+    priv fn lx_overflow(@inout w: Watcher, @inout out: Batch) unsafe {
+        w.pairs.clear()
+        for var i: usize = 0; i < w.e.nodes.size(); ++i {
+            w.e.nodes[i].held = false
+        }
+
+        for var wi: usize = 0; wi < w.ws.size(); ++wi {
+            if !w.ws[wi].live {
+                continue
+            }
+
+            const r = w.ws[wi].root
+            if w.ws[wi].scope == Scope::Entry {
+                var ty: FileType? = null
+                lx_entry_cover(&w, &out, wi, &ty)
+                if w.ws[wi].live {
+                    lx_emit(&w, &out, K_RESCAN, wi, r, b"", null)
+                }
+            } else if w.ws[wi].scope == Scope::Children {
+                lx_emit(&w, &out, K_RESCAN, wi, r, b"", null)
+            } else {
+                w.e.nodes[ix(r)].rescan = true
+                if w.e.nodes[ix(r)].state != PENDING {
+                    lx_pend(&w, r, r)
+                } else {
+                    // a walk under way restarts from the root
+                    w.e.queue.push(r)
+                }
+            }
+        }
+    }
+
+    // --- add ---
+
+    priv fn os_add(@inout w: Watcher, @inout p: Poller, wi: usize, path: OsStr) unsafe panic(FsError!) {
+        const scope = w.ws[wi].scope
+        var anchor = OsString()
+        if scope == Scope::Entry {
+            var b = path.bytes()
+            var end = b.size()
+            while end > 1 && b[end - 1] == 0x2F {
+                end -= 1
+            }
+
+            b = b[0..end]
+            const i = split_last(b, 0x2F)
+            const name = b[i..b.size()]
+            if name.size() == 0 || same_bytes(name, b".") || same_bytes(name, b"..") {
+                panic IoError { kind: ErrorKind::InvalidInput, code: posix_errno::EINVAL }
+            }
+
+            for var k: usize = 0; k < name.size(); ++k {
+                w.ws[wi].name.push(name[k])
+            }
+
+            if i == 0 {
+                anchor = fs::canonicalize(OsStr::of("."))
+            } else if i == 1 {
+                anchor = fs::canonicalize(OsStr::of("/"))
+            } else {
+                anchor = fs::canonicalize(OsStr::from_bytes(b[0..(i - 1)]))
+            }
+        } else {
+            anchor = fs::canonicalize(path)
+        }
+
+        const ab = anchor.bytes()
+        for var k: usize = 0; k < ab.size(); ++k {
+            w.ws[wi].path.push(ab[k])
+        }
+
+        // the anchor: a directory, opened by its resolved path and held
+        // while the watch lives, so the watch follows it wherever a rename
+        // of a directory above it takes it
+        var cp = CPath(anchor.as_os_str())
+        const fd = linux_sys::openat(posix_fcntl::AT_FDCWD, unsafe cp.c_ptr(), linux_fcntl::O_PATH | posix_fcntl::O_DIRECTORY | posix_fcntl::O_CLOEXEC, 0)
+        if (fd as usize) >= cold::ERR_MIN {
+            cold::fs_neg(fd)
+        }
+
+        w.ws[wi].fd = fd as i32
+
+        const root = lx_new(&w, wi, NONE, b"", DIR)
+        w.ws[wi].root = root
+        const code = lx_add_watch(&w, root, fd as i32, lx_mask(w, wi, DIR))
+        var st: posix_types::Stat
+        posix_libc::fstat(fd as i32, unsafe &st)
+        if code != 0 {
+            w.ws[wi].root = NONE
+            linux_sys::close(fd as i32)
+            w.ws[wi].fd = -1
+            lx_free(&w, &w.late, root)
+            if code == posix_errno::ENOSPC {
+                panic limit_error(code)
+            }
+
+            cold::fail_fs(code)
+        }
+
+        w.e.nodes[ix(root)].dev = st.st_dev
+        w.e.nodes[ix(root)].ino = st.st_ino
+        lx_watch_up(&w, wi)
+        if scope == Scope::Tree {
+            // the whole tree is covered before add returns
+            lx_pend(&w, root, root)
+            while w.e.qat < w.e.queue.size() {
+                lx_walk(&w, &w.late, 0xFFFFFFFF, 0xFFFFFFFF)
+            }
+        } else if scope == Scope::Entry {
+            var ty: FileType? = null
+            lx_entry_cover(&w, &w.late, wi, &ty)
+        }
+
+        if w.add_err != null {
+            const e = w.add_err ?? limit_error(0)
+            w.ws[wi].live = false
+            os_drop(&w, wi)
+            panic e
+        }
+
+        lx_rearm(&w)
+    }
+}
+
+// --- Windows: ReadDirectoryChangesExW on the completion port -----------------
+
+eval if defined!(_WIN32) && !defined!(__UEFI__) {
+    // what one directory handle of a watch is for
+    priv eval MAIN: u8 = 0 // names, and content when asked: the anchor, recursive for `Tree`
+    priv eval META: u8 = 1 // the metadata filters alone, for telling `Metadata` from `Modified`
+    priv eval UP:   u8 = 2 // the anchor's parent: the anchor's own removal, rename and metadata
+
+    // One directory handle and its operation. On the heap, so it stays in
+    // place while the OS may write its buffer.
+    prot class Root {
+        pub var src:     poll::Source
+        pub var rec:     poll::Op
+        pub var h:       isize = -1
+        pub var buf:     [u8]
+        pub var watch:   usize = 0
+        pub var role:    u8    = MAIN
+        pub var filter:  u32   = 0
+        pub var subtree: bool  = false
+        pub var ex:      bool  = false // extended records
+        pub var flight:  bool  = false
+        pub var dead:    bool  = false // its watch ended: freed when its operation is taken
+        pub var has_old: bool  = false // a RENAMED_OLD_NAME was the last record of the last completion
+        pub var old:     [u8]          // its path
+        pub var name:    [u16]         // UP: the anchor's name in its parent
+
+        pub fn Root(self) {}
+
+        @copy fn Root(self, const other: Self) = delete
+        @move fn Root(self, other: Self) = delete
+    }
+
+    prot class Engine {
+        pub var roots: [unsafe *Root]
+        pub var kill:  [unsafe *Root] // ended inside a take: cancelled at its end
+        pub var wide:  [u16]          // scratch: a full path
+        pub var units: [u16]          // scratch: a long name
+
+        pub fn Engine(self) {}
+
+        @copy fn Engine(self, const other: Self) = delete
+        @move fn Engine(self, other: Self) = delete
+    }
+
+    // ReadDirectoryChangesExW, looked up once: 0 when kernel32 lacks it
+    priv static ex_fn:     usize = 0
+    priv static ex_probed: bool  = false
+
+    priv fn win_ex() -> usize {
+        if !ex_probed {
+            var name: [u16]
+            for const c in b"kernel32.dll" {
+                name.push(c as u16)
+            }
+
+            name.push(0)
+            unsafe {
+                const unsafe *k = win::GetModuleHandleW(&name[0] as unsafe *const u16 as unsafe *const c_wchar)
+                if k != &null {
+                    ex_fn = win::GetProcAddress(k, "ReadDirectoryChangesExW".c_str()) as usize
+                }
+            }
+
+            ex_probed = true
+        }
+
+        return ex_fn
+    }
+
+    priv inline fn hnd(v: isize) -> win_types::HANDLE {
+        return unsafe ((v as usize) as unsafe *void)
+    }
+
+    priv fn os_open(@inout w: Watcher, @inout p: Poller) unsafe panic(SpawnError!) {
+        w.e.roots.clear()
+        w.e.kill.clear()
+        win_ex()
+    }
+
+    // Opens the directory `path` for change records.
+    priv fn win_open_dir(path: [const u8;]) panic(FsError!) -> isize {
+        var wp = WPath(OsStr::from_bytes(path))
+        if wp.invalid() {
+            cold::fail_fs(cold::path_error(wp.nul()))
+        }
+
+        const share = winnt::FILE_SHARE_READ | winnt::FILE_SHARE_WRITE | winnt::FILE_SHARE_DELETE
+        const unsafe *h = unsafe win::CreateFileW(unsafe wp.c_ptr(), winnt::FILE_LIST_DIRECTORY, share, &null, win_misc::OPEN_EXISTING, winbase::FILE_FLAG_BACKUP_SEMANTICS | winbase::FILE_FLAG_OVERLAPPED, &null)
+        if h == win::invalid_handle_value() {
+            cold::fs_sentinel()
+        }
+
+        return unsafe (h as usize) as isize
+    }
+
+    // The attributes of `path`, or INVALID_FILE_ATTRIBUTES.
+    priv fn win_attrs(path: [const u8;]) -> u32 {
+        var wp = WPath(OsStr::from_bytes(path))
+        if wp.invalid() {
+            return win_misc::INVALID_FILE_ATTRIBUTES
+        }
+
+        return unsafe win::GetFileAttributesW(unsafe wp.c_ptr())
+    }
+
+    // Starts the next read of `r`. 0, or the code it failed with at once.
+    priv fn win_issue(@inout w: Watcher, @inout p: Poller, r: unsafe *Root) unsafe -> i32 {
+        const len = r->buf.size() as u32
+        const unsafe *at = (&r->buf[0]) as unsafe *u8 as unsafe *void
+        var unsafe *ov = p.adopt(&r->src, &r->rec)
+        var ok: win_types::BOOL = 0
+        if r->ex {
+            ok = win::ReadDirectoryChangesExW(ex_fn as unsafe *void, hnd(r->h), at, len, r->subtree as i32, r->filter, &null, ov, win_shim::READ_DIRECTORY_NOTIFY_EXTENDED_INFORMATION)
+            if ok == 0 {
+                // the Ex call is for NTFS alone: elsewhere the plain one
+                const code = cold::win_code()
+                p.unadopt(&r->src, &r->rec)
+                if code != winerror::ERROR_INVALID_PARAMETER as i32 && code != winerror::ERROR_INVALID_FUNCTION as i32 && code != winerror::ERROR_NOT_SUPPORTED as i32 {
+                    return code
+                }
+
+                r->ex = false
+                ov = p.adopt(&r->src, &r->rec)
+            }
+        }
+
+        if !r->ex {
+            ok = win::ReadDirectoryChangesW(hnd(r->h), at, len, r->subtree as i32, r->filter, &null, ov)
+        }
+
+        if ok == 0 {
+            const code = cold::win_code()
+            p.unadopt(&r->src, &r->rec)
+            return code
+        }
+
+        r->flight = true
+        w.flight += 1
+        return 0
+    }
+
+    // A handle for watch `wi`, attached and reading.
+    priv fn win_root(@inout w: Watcher, @inout p: Poller, wi: usize, path: [const u8;], role: u8, filter: u32, subtree: bool) unsafe panic(FsError!) -> unsafe *Root {
+        const h = win_open_dir(path)
+        var *made = @create Root()
+        const unsafe *r = unsafe (made as unsafe *Root)
+        r->h       = h
+        r->watch   = wi
+        r->role    = role
+        r->filter  = filter
+        r->subtree = subtree
+        r->ex      = ex_fn != 0
+        r->buf.resize(w.limits.buffer_bytes, 0)
+        try {
+            p.attach_queued(&r->src, RawHandle { value: h }, w.key)
+        } catch e {
+            win::CloseHandle(hnd(h))
+            @destroy made
+            cold::fail_fs(winerror::ERROR_INVALID_HANDLE as i32)
+        }
+
+        const code = win_issue(&w, &p, r)
+        if code != 0 {
+            try {
+                p.detach(&r->src)
+            } catch e {
+            }
+
+            win::CloseHandle(hnd(h))
+            @destroy made
+            if code == winerror::ERROR_INVALID_FUNCTION as i32 {
+                panic Unsupported { code: code }
+            }
+
+            cold::fail_fs(code)
+        }
+
+        w.e.roots.push(r)
+        return r
+    }
+
+    priv fn os_add(@inout w: Watcher, @inout p: Poller, wi: usize, path: OsStr) unsafe panic(FsError!) {
+        const scope = w.ws[wi].scope
+        const what  = w.ws[wi].what
+        var anchor = OsString()
+        if scope == Scope::Entry {
+            var b = path.bytes()
+            var end = b.size()
+            while end > 1 && (b[end - 1] == 0x5C || b[end - 1] == 0x2F) {
+                end -= 1
+            }
+
+            b = b[0..end]
+            var i = end
+            while i > 0 && b[i - 1] != 0x5C && b[i - 1] != 0x2F {
+                i -= 1
+            }
+
+            const name = b[i..end]
+            if name.size() == 0 || same_bytes(name, b".") || same_bytes(name, b"..") || (name.size() == 2 && name[1] == 0x3A) {
+                panic IoError { kind: ErrorKind::InvalidInput, code: winerror::ERROR_INVALID_NAME as i32 }
+            }
+
+            for var k: usize = 0; k < name.size(); ++k {
+                w.ws[wi].name.push(name[k])
+            }
+
+            anchor = fs::canonicalize(if i == 0 => OsStr::of(".") else => OsStr::from_bytes(b[0..i]))
+        } else {
+            anchor = fs::canonicalize(path)
+        }
+
+        const ab = anchor.bytes()
+        for var k: usize = 0; k < ab.size(); ++k {
+            w.ws[wi].path.push(ab[k])
+        }
+
+        const attrs = win_attrs(ab)
+        if attrs != win_misc::INVALID_FILE_ATTRIBUTES && (attrs & winnt::FILE_ATTRIBUTE_DIRECTORY) == 0 {
+            panic IoError { kind: ErrorKind::NotADirectory, code: winerror::ERROR_DIRECTORY as i32 }
+        }
+
+        const names   = (winnt::FILE_NOTIFY_CHANGE_FILE_NAME | winnt::FILE_NOTIFY_CHANGE_DIR_NAME) as u32
+        const content = (winnt::FILE_NOTIFY_CHANGE_SIZE | winnt::FILE_NOTIFY_CHANGE_LAST_WRITE) as u32
+        const meta    = (winnt::FILE_NOTIFY_CHANGE_ATTRIBUTES | winnt::FILE_NOTIFY_CHANGE_SECURITY | winnt::FILE_NOTIFY_CHANGE_CREATION) as u32
+        const tree    = scope == Scope::Tree
+        try {
+            win_root(&w, &p, wi, ab, MAIN, names | (if what.content => content else => 0), tree)
+            if what.metadata {
+                win_root(&w, &p, wi, ab, META, meta, tree)
+            }
+
+            // the anchor's parent says when the anchor goes; a volume's root has none
+            if scope != Scope::Entry {
+                var i = ab.size()
+                while i > 0 && ab[i - 1] != 0x5C {
+                    i -= 1
+                }
+
+                if i > 0 && i < ab.size() && !(i == 3 && ab[1] == 0x3A) || (i == 3 && ab[1] == 0x3A && ab.size() > 3) {
+                    const parent = if i == 3 => ab[0..3] else => ab[0..(i - 1)]
+                    var unsafe *up = win_root(&w, &p, wi, parent, UP, names | (if what.metadata => meta else => 0), false)
+                    var wn: [u16]
+                    var wp = WPath(OsStr::from_bytes(ab[i..ab.size()]), true)
+                    const unsafe *u = unsafe (wp.c_ptr() as unsafe *const u16)
+                    var k: usize = 0
+                    while *(u + k) != 0 {
+                        up->name.push(*(u + k))
+                        k += 1
+                    }
+                }
+            }
+        } catch e {
+            win_drop_now(&w, &p, wi)
+            panic e
+        }
+    }
+
+    // Takes the handles of watch `wi` back at once (a failed add).
+    priv fn win_drop_now(@inout w: Watcher, @inout p: Poller, wi: usize) unsafe {
+        for var i: usize = 0; i < w.e.roots.size(); ++i {
+            const unsafe *r = w.e.roots[i]
+            if r->watch == wi && !r->dead {
+                r->dead = true
+                p.cancel(&r->src, &r->rec)
+            }
+        }
+    }
+
+    // Watch `wi` ended inside a take: its handles are cancelled when it ends.
+    priv fn os_drop(@inout w: Watcher, wi: usize) {
+        for var i: usize = 0; i < w.e.roots.size(); ++i {
+            const unsafe *r = w.e.roots[i]
+            if r->watch == wi && !r->dead {
+                r->dead = true
+                w.e.kill.push(r)
+            }
+        }
+    }
+
+    priv fn os_remove(@inout w: Watcher, @inout p: Poller, wi: usize) unsafe {
+        w.ws[wi].live = false
+        win_drop_now(&w, &p, wi)
+    }
+
+    priv fn os_close(@inout w: Watcher, @inout p: Poller) unsafe {
+        for var i: usize = 0; i < w.e.roots.size(); ++i {
+            const unsafe *r = w.e.roots[i]
+            r->dead = true
+            if r->flight {
+                p.cancel(&r->src, &r->rec)
+            }
+        }
+
+        if w.flight == 0 {
+            win_finish(&w, &p)
+        }
+    }
+
+    // Frees a root whose operation was taken: nothing can write its buffer now.
+    priv fn win_free(@inout w: Watcher, @inout p: Poller, r: unsafe *Root) unsafe {
+        try {
+            p.detach(&r->src)
+        } catch e {
+        }
+
+        win::CloseHandle(hnd(r->h))
+        for var i: usize = 0; i < w.e.roots.size(); ++i {
+            if w.e.roots[i] == r {
+                w.e.roots[i] = w.e.roots[w.e.roots.size() - 1]
+                w.e.roots.pop()
+                break
+            }
+        }
+
+        @destroy unsafe (r as *Root)
+    }
+
+    priv fn win_finish(@inout w: Watcher, @inout p: Poller) unsafe {
+        while w.e.roots.size() != 0 {
+            win_free(&w, &p, w.e.roots[w.e.roots.size() - 1])
+        }
+
+        w.e.kill.clear()
+        w.pairs.clear()
+        w.ws.clear()
+        w.state = CLOSED
+    }
+
+    priv fn os_take(@inout w: Watcher, @inout p: Poller, c: Completion, @inout out: Batch) unsafe -> bool {
+        var ck:   usize    = 0
+        var ct:   usize    = 0
+        var cb:   usize    = 0
+        var err:  IoError? = null
+        var gone: bool     = false
+        match c {
+            case .Finished(const key, const token, const bytes) {
+                ck = key
+                ct = token
+                cb = bytes
+            }
+            case .Failed(const key, const token, const error) {
+                ck  = key
+                ct  = token
+                err = error
+            }
+            case .Cancelled(const key, const token) {
+                ck   = key
+                ct   = token
+                gone = true
+            }
+            default {
+                crash!("sys::watch: take of a completion that is not the watcher's")
+            }
+        }
+
+        var r: unsafe *Root = &null
+        for var i: usize = 0; i < w.e.roots.size(); ++i {
+            if (&w.e.roots[i]->rec as unsafe *poll::Op) as usize == ct {
+                r = w.e.roots[i]
+            }
+        }
+
+        if ck != w.key || r == &null {
+            crash!("sys::watch: take of a completion that is not the watcher's")
+        }
+
+        r->flight = false
+        w.flight -= 1
+        if w.state == CLOSING {
+            win_free(&w, &p, r)
+            if w.flight == 0 {
+                win_finish(&w, &p)
+                return false
+            }
+
+            return true
+        }
+
+        if r->dead || gone || !w.ws[r->watch].live {
+            win_free(&w, &p, r)
+            return true
+        }
+
+        const wi = r->watch
+        if err != null {
+            const e = err ?? IoError { kind: ErrorKind::Other, code: 0 }
+            if e.code == winerror::ERROR_NOTIFY_ENUM_DIR {
+                win_lost(&w, &out, r)
+            } else {
+                // a deleted anchor fails its own read (access denied)
+                const there = win_attrs(w.ws[wi].path) != win_misc::INVALID_FILE_ATTRIBUTES
+                stop_watch(&w, &out, wi, if there => e else => IoError { kind: ErrorKind::NotFound, code: winerror::ERROR_FILE_NOT_FOUND as i32 })
+            }
+        } else if cb == 0 {
+            win_lost(&w, &out, r)
+        } else {
+            win_records(&w, &out, r, cb)
+        }
+
+        // watches that ended in this take give their handles back
+        while w.e.kill.size() != 0 {
+            const unsafe *k = w.e.kill[w.e.kill.size() - 1]
+            w.e.kill.pop()
+            if k->flight {
+                p.cancel(&k->src, &k->rec)
+            }
+        }
+
+        if r->dead || !w.ws[wi].live {
+            if !r->flight {
+                win_free(&w, &p, r)
+            }
+
+            return true
+        }
+
+        const code = win_issue(&w, &p, r)
+        if code != 0 {
+            const there = win_attrs(w.ws[wi].path) != win_misc::INVALID_FILE_ATTRIBUTES
+            stop_watch(&w, &out, wi, if there => io_error(code) else => IoError { kind: ErrorKind::NotFound, code: code })
+            win_free(&w, &p, r)
+        }
+
+        return true
+    }
+
+    // The OS dropped records (its buffer overflowed): the handle still
+    // covers everything, so a rescan of the whole watch is all that is lost.
+    priv fn win_lost(@inout w: Watcher, @inout out: Batch, r: unsafe *Root) unsafe {
+        const wi = r->watch
+        r->has_old = false
+        if r->role == UP {
+            if win_attrs(w.ws[wi].path) == win_misc::INVALID_FILE_ATTRIBUTES {
+                stop_watch(&w, &out, wi, IoError { kind: ErrorKind::NotFound, code: winerror::ERROR_FILE_NOT_FOUND as i32 })
+            }
+
+            return
+        }
+
+        const a = out.mark()
+        out.push(K_RESCAN, w.ws[wi].id, null, a, a)
+    }
+
+    // ASCII case folded; NTFS compares names without case.
+    priv fn win_same_name(a: [const u16;], b: [const u16;]) -> bool {
+        if a.size() != b.size() {
+            return false
+        }
+
+        for var i: usize = 0; i < a.size(); ++i {
+            var x = a[i]
+            var y = b[i]
+            if x >= 0x41 && x <= 0x5A {
+                x += 0x20
+            }
+
+            if y >= 0x41 && y <= 0x5A {
+                y += 0x20
+            }
+
+            if x != y {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // The entry's type from an extended record's attributes.
+    priv fn win_type(attrs: u32, tag: u32) -> FileType {
+        if (attrs & winnt::FILE_ATTRIBUTE_REPARSE_POINT) != 0 && tag == winnt::IO_REPARSE_TAG_SYMLINK {
+            return FileType::Symlink
+        }
+
+        if (attrs & winnt::FILE_ATTRIBUTE_DIRECTORY) != 0 {
+            return FileType::Dir
+        }
+
+        return FileType::File
+    }
+
+    // `name` below the anchor of `wi` as a full path, terminated, into `w.e.wide`.
+    priv fn win_full(@inout w: Watcher, wi: usize, name: [const u16;]) {
+        w.e.wide.clear()
+        var wp = WPath(OsStr::from_bytes(w.ws[wi].path))
+        const unsafe *u = unsafe (wp.c_ptr() as unsafe *const u16)
+        var k: usize = 0
+        unsafe {
+            while *(u + k) != 0 {
+                w.e.wide.push(*(u + k))
+                k += 1
+            }
+        }
+
+        w.e.wide.push(0x5C)
+        for var i: usize = 0; i < name.size(); ++i {
+            w.e.wide.push(name[i])
+        }
+
+        w.e.wide.push(0)
+    }
+
+    // A name that may be a short (8.3) alias, `~` in some part: its long
+    // form, into `w.e.units`; false when the entry is gone and it cannot
+    // be expanded.
+    priv fn win_long(@inout w: Watcher, wi: usize, name: [const u16;]) -> bool {
+        w.e.units.clear()
+        var alias = false
+        for var i: usize = 0; i < name.size(); ++i {
+            alias = alias || name[i] == 0x7E
+            w.e.units.push(name[i])
+        }
+
+        if !alias {
+            return true
+        }
+
+        win_full(&w, wi, name)
+        var buf: [u16]
+        buf.resize(32768, 0)
+        const n = unsafe win::GetLongPathNameW(unsafe (&w.e.wide[0] as unsafe *const u16 as unsafe *const c_wchar), unsafe (&buf[0] as unsafe *u16 as unsafe *c_wchar), 32768)
+        if n == 0 || n >= 32768 {
+            return false
+        }
+
+        // the anchor's own part stays as it is; what follows it is the name
+        const skip = w.e.wide.size() - 1 - name.size()
+        w.e.units.clear()
+        for var i: usize = skip; i < (n as usize); ++i {
+            w.e.units.push(buf[i])
+        }
+
+        return true
+    }
+
+    priv fn win_records(@inout w: Watcher, @inout out: Batch, r: unsafe *Root, bytes: usize) unsafe {
+        const wi   = r->watch
+        const role = r->role
+        const what = w.ws[wi].what
+        const entry = w.ws[wi].scope == Scope::Entry
+        // the entry's name as UTF-16, to compare a record's name with
+        var en: [u16]
+        if entry || role == UP {
+            if role == UP {
+                for var i: usize = 0; i < r->name.size(); ++i {
+                    en.push(r->name[i])
+                }
+            } else {
+                var wp = WPath(OsStr::from_bytes(w.ws[wi].name), true)
+                const unsafe *u = unsafe (wp.c_ptr() as unsafe *const u16)
+                var k: usize = 0
+                while *(u + k) != 0 {
+                    en.push(*(u + k))
+                    k += 1
+                }
+            }
+        }
+
+        const unsafe *base = &r->buf[0] as unsafe *u8
+        var off: usize = 0
+        var first = true
+        loop {
+            if off + 12 > bytes {
+                break
+            }
+
+            const unsafe *rec = base + off
+            const next   = *(rec as unsafe *const u32)
+            const action = *((rec + 4) as unsafe *const u32) as i32
+            var ty: FileType? = null
+            var nlen: usize = 0
+            var nat:  unsafe *const u16 = &null
+            if r->ex {
+                const unsafe *x = rec as unsafe *const win_types::FILE_NOTIFY_EXTENDED_INFORMATION
+                nlen = (x->FileNameLength / 2) as usize
+                nat  = (rec + 84) as unsafe *const u16
+                ty   = win_type(x->FileAttributes, x->ReparsePointTag)
+            } else {
+                nlen = (*((rec + 8) as unsafe *const u32) / 2) as usize
+                nat  = (rec + 12) as unsafe *const u16
+            }
+
+            const name = Slice<const u16>(nat, nlen)
+            // an OLD_NAME held from the last completion pairs with this one's first record
+            if r->has_old && (!first || action != winnt::FILE_ACTION_RENAMED_NEW_NAME) {
+                const a = out.mark()
+                out.put(r->old)
+                out.push(K_REMOVED, w.ws[wi].id, null, a, a)
+                r->has_old = false
+            }
+
+            first = false
+            if role == UP || entry {
+                if win_same_name(name, en) {
+                    win_own(&w, &out, r, action, ty)
+                }
+            } else if !win_long(&w, wi, name) {
+                // a short name of an entry that is gone: its directory is rescanned
+                var cut = name.size()
+                while cut > 0 && name[cut - 1] != 0x5C {
+                    cut -= 1
+                }
+
+                const a = out.mark()
+                out.put_wide(name[0..(if cut == 0 => 0 as usize else => cut - 1)])
+                out.push(K_RESCAN, w.ws[wi].id, null, a, a)
+            } else {
+                if ty == null && !r->ex && (action == winnt::FILE_ACTION_ADDED || action == winnt::FILE_ACTION_RENAMED_NEW_NAME) {
+                    win_full(&w, wi, w.e.units)
+                    const at = unsafe win::GetFileAttributesW(unsafe (&w.e.wide[0] as unsafe *const u16 as unsafe *const c_wchar))
+                    if at != win_misc::INVALID_FILE_ATTRIBUTES {
+                        ty = win_type(at, 0)
+                    }
+                }
+
+                win_named(&w, &out, r, action, ty)
+            }
+
+            if next == 0 {
+                break
+            }
+
+            off += next as usize
+        }
+    }
+
+    // A record about the name in `w.e.units` of a `Children` or `Tree` watch.
+    priv fn win_named(@inout w: Watcher, @inout out: Batch, r: unsafe *Root, action: i32, ty: FileType?) unsafe {
+        const wi = r->watch
+        const id = w.ws[wi].id
+        if r->role == META {
+            if action == winnt::FILE_ACTION_MODIFIED {
+                const a = out.mark()
+                out.put_wide(w.e.units)
+                out.push(K_METADATA, id, null, a, a)
+            }
+
+            return
+        }
+
+        if action == winnt::FILE_ACTION_RENAMED_OLD_NAME {
+            r->old.clear()
+            push_wtf8(&r->old, w.e.units)
+            r->has_old = true
+            return
+        }
+
+        const a = out.mark()
+        if action == winnt::FILE_ACTION_RENAMED_NEW_NAME && r->has_old {
+            out.put(r->old)
+            const b = out.mark()
+            out.put_wide(w.e.units)
+            out.push(K_RENAMED, id, ty, a, b)
+            r->has_old = false
+            return
+        }
+
+        out.put_wide(w.e.units)
+        if action == winnt::FILE_ACTION_ADDED || action == winnt::FILE_ACTION_RENAMED_NEW_NAME {
+            out.push(K_CREATED, id, ty, a, a)
+        } else if action == winnt::FILE_ACTION_REMOVED {
+            out.push(K_REMOVED, id, if r->ex => ty else => null, a, a)
+        } else if action == winnt::FILE_ACTION_MODIFIED && w.ws[wi].what.content {
+            out.push(K_MODIFIED, id, null, a, a)
+        }
+    }
+
+    // A record about the watch's own name: the entry of an `Entry` watch,
+    // or the anchor seen from its parent.
+    priv fn win_own(@inout w: Watcher, @inout out: Batch, r: unsafe *Root, action: i32, ty: FileType?) unsafe {
+        const wi = r->watch
+        const id = w.ws[wi].id
+        const a  = out.mark()
+        if r->role == UP {
+            if action == winnt::FILE_ACTION_REMOVED || action == winnt::FILE_ACTION_RENAMED_OLD_NAME {
+                stop_watch(&w, &out, wi, IoError { kind: ErrorKind::NotFound, code: winerror::ERROR_FILE_NOT_FOUND as i32 })
+            } else if action == winnt::FILE_ACTION_MODIFIED && w.ws[wi].what.metadata {
+                out.push(K_METADATA, id, null, a, a)
+            }
+
+            return
+        }
+
+        if r->role == META {
+            if action == winnt::FILE_ACTION_MODIFIED {
+                out.push(K_METADATA, id, null, a, a)
+            }
+
+            return
+        }
+
+        if action == winnt::FILE_ACTION_ADDED || action == winnt::FILE_ACTION_RENAMED_NEW_NAME {
+            var t? = ty
+            if t == null {
+                var full: [u8]
+                for var i: usize = 0; i < w.ws[wi].path.size(); ++i {
+                    full.push(w.ws[wi].path[i])
+                }
+
+                full.push(0x5C)
+                for var i: usize = 0; i < w.ws[wi].name.size(); ++i {
+                    full.push(w.ws[wi].name[i])
+                }
+
+                const at = win_attrs(full)
+                if at != win_misc::INVALID_FILE_ATTRIBUTES {
+                    t = win_type(at, 0)
+                }
+            }
+
+            out.push(K_CREATED, id, t, a, a)
+        } else if action == winnt::FILE_ACTION_REMOVED || action == winnt::FILE_ACTION_RENAMED_OLD_NAME {
+            out.push(K_REMOVED, id, null, a, a)
+        } else if action == winnt::FILE_ACTION_MODIFIED && w.ws[wi].what.content {
+            out.push(K_MODIFIED, id, null, a, a)
+        }
+    }
+}
+
+// --- macOS, FreeBSD, NetBSD: kqueue, and FSEvents on macOS ---------------------
+
+eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+    // kqueue's types of a record's filter and flags: NetBSD's are wider
+    eval if defined!(__NetBSD__) {
+        priv type KqFilter = u32
+        priv type KqFlags  = u32
+    } else {
+        priv type KqFilter = i16
+        priv type KqFlags  = u16
+    }
+
+    // the private kqueue's own idents
+    priv eval KQ_USER:  usize = 1 // FSEvents records are waiting
+    priv eval KQ_TIMER: usize = 2 // a held rename half is due
+
+    // what a vnode registration asks for
+    priv eval KQ_NOTES: u32 = kq_event::NOTE_DELETE | kq_event::NOTE_WRITE | kq_event::NOTE_EXTEND | kq_event::NOTE_ATTRIB
+        | kq_event::NOTE_LINK | kq_event::NOTE_RENAME | kq_event::NOTE_REVOKE
+
+    // One tracked entry: a file or directory with a descriptor registered on
+    // the private kqueue, or a name alone (a link, a device, a file this
+    // process cannot open).
+    prot struct KNode {
+        pub var watch:  u32  = NONE
+        pub var parent: u32  = NONE
+        pub var child:  u32  = NONE
+        pub var next:   u32  = NONE // next sibling; on the free list, the next free node
+        pub var fd:     i32  = -1
+        pub var dev:    u64  = 0
+        pub var ino:    u64  = 0
+        pub var ty:     u8   = 0    // FileType + 1
+        pub var live:   bool = false
+        pub var held:   bool = false // out of its directory, its rename's other end not seen yet
+        pub var name:   [u8]
+    }
+
+    prot class Engine {
+        pub var kq:     i32   = -1
+        pub var src:    poll::Source
+        pub var rec:    poll::Op
+        pub var flight: bool  = false
+        pub var nodes:  [KNode]
+        pub var free:   u32   = NONE
+        pub var count:  usize = 0
+        pub var limit:  usize = 0 // nodes at most
+        pub var timed:  u64   = 0 // the deadline the timer is armed for
+        pub var evs:    [kq_libc::Kevent]
+        pub var old:    [Ent]
+        pub var cur:    [Ent]
+        pub var diff:   [Diff]
+        pub var pathv:  [u32]
+        pub var stack:  [u32]
+        pub var text:   [u8]
+        pub var fse:    Fse
+
+        pub fn Engine(self) {}
+
+        @copy fn Engine(self, const other: Self) = delete
+        @move fn Engine(self, other: Self) = delete
+    }
+
+    priv inline fn kx(n: u32) -> usize {
+        return n as usize
+    }
+
+    // st_dev as 64 bits: macOS's dev_t is 32
+    priv inline fn kq_dev(const st: posix_types::Stat) -> u64 {
+        eval if defined!(__APPLE__) {
+            const d: u32 = st.st_dev as u32
+            return d
+        } else {
+            return st.st_dev
+        }
+    }
+
+    priv fn kq_kev(ident: usize, filter: KqFilter, flags: KqFlags, fflags: u32, data: i64, udata: usize) unsafe -> kq_libc::Kevent {
+        var k: kq_libc::Kevent
+        k.filter = filter
+        k.flags  = flags
+        k.fflags = fflags
+        eval if defined!(__APPLE__) {
+            k.data = data as isize
+        } else {
+            k.data = data
+        }
+
+        k.udata  = udata as unsafe *void
+        eval if defined!(__FreeBSD__) {
+            k.ident = ident as u64
+        } else {
+            k.ident = ident
+        }
+
+        return k
+    }
+
+    // kevent with the count types of the target. sys::poll keeps its own
+    // wrapper beside the poller's kqueue; this one serves the watcher's.
+    priv fn kq_call(kq: i32, changes: unsafe *const kq_libc::Kevent, nchanges: usize, events: unsafe *kq_libc::Kevent, nevents: usize, timeout: unsafe *const posix_types::Timespec) unsafe -> i32 {
+        eval if defined!(__NetBSD__) {
+            return kq_libc::kevent(kq, changes, nchanges, events, nevents, timeout)
+        } else {
+            return kq_libc::kevent(kq, changes, nchanges as i32, events, nevents as i32, timeout)
+        }
+    }
+
+    // One change to the private kqueue: 0, or the errno.
+    priv fn kq_change(kq: i32, ident: usize, filter: KqFilter, flags: KqFlags, fflags: u32, data: i64, udata: usize) unsafe -> i32 {
+        const k = kq_kev(ident, filter, flags, fflags, data, udata)
+        loop {
+            if kq_call(kq, unsafe &k, 1, &null, 0, &null) == 0 {
+                return 0
+            }
+
+            const code = cold::libc_code()
+            if !cold::interrupted(code) {
+                return code
+            }
+        }
+    }
+
+    priv fn os_open(@inout w: Watcher, @inout p: Poller) unsafe panic(SpawnError!) {
+        const kq = kq_libc::kqueue()
+        if kq == -1 {
+            cold::spawn_errno()
+        }
+
+        posix_libc::fcntl(kq, posix_fcntl::F_SETFD, posix_fcntl::FD_CLOEXEC)
+        var code = kq_change(kq, KQ_USER, kq_event::EVFILT_USER, kq_event::EV_ADD | kq_event::EV_CLEAR, 0, 0, 0)
+        if code != 0 {
+            posix_libc::close(kq)
+            cold::fail_spawn(code)
+        }
+
+        w.e.kq    = kq
+        w.e.timed = 0
+        w.e.evs.clear()
+        for var i: usize = 0; i < 64; ++i {
+            w.e.evs.push(kq_kev(0, 0, 0, 0, 0, 0))
+        }
+
+        // the descriptors a watcher may hold: what the caller gives, else all
+        // but 64 of the soft limit, which sys never raises
+        w.e.limit = w.limits.max_nodes
+        if w.e.limit == 0 {
+            var rl: posix_types::Rlimit
+            if posix_libc::getrlimit(posix_misc::RLIMIT_NOFILE, unsafe &rl) == 0 && rl.rlim_cur > 128 && rl.rlim_cur < 0x7FFFFFFF {
+                w.e.limit = (rl.rlim_cur - 64) as usize
+            }
+        }
+
+        try {
+            p.attach(&w.e.src, RawHandle { value: kq as isize }, w.key)
+        } catch e {
+            posix_libc::close(kq)
+            w.e.kq = -1
+            panic e
+        }
+
+        eval if defined!(__APPLE__) {
+            fse_open(&w)
+        }
+
+        kq_resubmit(&w, &p)
+    }
+
+    priv fn kq_resubmit(@inout w: Watcher, @inout p: Poller) unsafe {
+        if w.e.flight {
+            return
+        }
+
+        try {
+            p.submit_ready(&w.e.src, &w.e.rec)
+            w.e.flight = true
+            w.flight += 1
+        } catch e {
+            for var wi: usize = 0; wi < w.ws.size(); ++wi {
+                stop_watch(&w, &w.late, wi, IoError { kind: ErrorKind::Other, code: 0 })
+            }
+        }
+    }
+
+    priv fn os_close(@inout w: Watcher, @inout p: Poller) unsafe {
+        eval if defined!(__APPLE__) {
+            fse_close_all(&w)
+        }
+
+        if w.e.flight {
+            p.cancel(&w.e.src, &w.e.rec)
+        }
+    }
+
+    priv fn kq_finish(@inout w: Watcher, @inout p: Poller) unsafe {
+        try {
+            p.detach(&w.e.src)
+        } catch e {
+        }
+
+        for var i: usize = 0; i < w.e.nodes.size(); ++i {
+            if w.e.nodes[i].live && w.e.nodes[i].fd != -1 {
+                posix_libc::close(w.e.nodes[i].fd)
+            }
+        }
+
+        posix_libc::close(w.e.kq)
+        w.e.kq = -1
+        w.e.nodes.clear()
+        w.e.free  = NONE
+        w.e.count = 0
+        w.pairs.clear()
+        w.ws.clear()
+        w.state = CLOSED
+    }
+
+    priv fn os_take(@inout w: Watcher, @inout p: Poller, c: Completion, @inout out: Batch) unsafe -> bool {
+        var ct: usize = 0
+        var ck: usize = 0
+        match c {
+            case .Finished(const key, const token, const bytes) {
+                ck = key
+                ct = token
+            }
+            case .Failed(const key, const token, const error) {
+                ck = key
+                ct = token
+            }
+            case .Cancelled(const key, const token) {
+                ck = key
+                ct = token
+            }
+            default {
+                crash!("sys::watch: take of a completion that is not the watcher's")
+            }
+        }
+
+        if ck != w.key || ct != unsafe (&w.e.rec as unsafe *poll::Op) as usize {
+            crash!("sys::watch: take of a completion that is not the watcher's")
+        }
+
+        w.e.flight = false
+        w.flight -= 1
+        if w.state == CLOSING {
+            kq_finish(&w, &p)
+            return false
+        }
+
+        kq_drain(&w, &out)
+        kq_expire(&w, &out)
+        if w.late.count() != 0 {
+            out.take_from(&w.late)
+        }
+
+        kq_rearm(&w)
+        kq_resubmit(&w, &p)
+        return true
+    }
+
+    // Reads every event the private kqueue holds.
+    priv fn kq_drain(@inout w: Watcher, @inout out: Batch) unsafe {
+        var zero: posix_types::Timespec
+        zero.tv_sec  = 0
+        zero.tv_nsec = 0
+        loop {
+            const n = kq_call(w.e.kq, &null, 0, unsafe &w.e.evs[0], 64, unsafe &zero)
+            if n <= 0 {
+                return
+            }
+
+            for var i: usize = 0; i < (n as usize); ++i {
+                const filter = w.e.evs[i].filter
+                const ident  = w.e.evs[i].ident as usize
+                if filter == kq_event::EVFILT_VNODE {
+                    kq_vnode(&w, &out, (w.e.evs[i].udata as usize) as u32, ident as i32, w.e.evs[i].fflags)
+                } else if filter == kq_event::EVFILT_USER && ident == KQ_USER {
+                    eval if defined!(__APPLE__) {
+                        fse_drain(&w, &out)
+                    }
+                } else if filter == kq_event::EVFILT_TIMER {
+                    w.e.timed = 0
+                }
+            }
+
+            if (n as usize) < 64 {
+                return
+            }
+        }
+    }
+
+    // One vnode event of node `x`, whose descriptor is `fd`.
+    priv fn kq_vnode(@inout w: Watcher, @inout out: Batch, x: u32, fd: i32, notes: u32) unsafe {
+        if kx(x) >= w.e.nodes.size() || !w.e.nodes[kx(x)].live || w.e.nodes[kx(x)].fd != fd {
+            // a node freed after its event was queued
+            return
+        }
+
+        const wi = kx(w.e.nodes[kx(x)].watch)
+        if !w.ws[wi].live {
+            return
+        }
+
+        const what  = w.ws[wi].what
+        const scope = w.ws[wi].scope
+        const names = kq_event::NOTE_WRITE | kq_event::NOTE_EXTEND | kq_event::NOTE_LINK
+        if w.ws[wi].root == x {
+            if (notes & (kq_event::NOTE_DELETE | kq_event::NOTE_RENAME | kq_event::NOTE_REVOKE)) != 0 {
+                stop_watch(&w, &out, wi, IoError { kind: ErrorKind::NotFound, code: posix_errno::ENOENT })
+                return
+            }
+
+            if (notes & names) != 0 {
+                kq_relist(&w, &out, x)
+            }
+
+            if (notes & kq_event::NOTE_ATTRIB) != 0 && what.metadata && scope != Scope::Entry {
+                kq_emit(&w, &out, K_METADATA, wi, x, null)
+            }
+
+            return
+        }
+
+        if w.ws[wi].entry == x {
+            if (notes & (kq_event::NOTE_WRITE | kq_event::NOTE_EXTEND)) != 0 && what.content {
+                kq_emit(&w, &out, K_MODIFIED, wi, x, null)
+            } else if (notes & (kq_event::NOTE_ATTRIB | kq_event::NOTE_LINK)) != 0 && what.metadata {
+                kq_emit(&w, &out, K_METADATA, wi, x, null)
+            }
+
+            return
+        }
+
+        if w.e.nodes[kx(x)].ty == (FileType::Dir as u8) + 1 {
+            if (notes & names) != 0 && scope == Scope::Tree {
+                kq_relist(&w, &out, x)
+            }
+
+            if (notes & kq_event::NOTE_ATTRIB) != 0 && what.metadata {
+                kq_emit(&w, &out, K_METADATA, wi, x, null)
+            }
+
+            return
+        }
+
+        if (notes & (kq_event::NOTE_WRITE | kq_event::NOTE_EXTEND)) != 0 && what.content {
+            kq_emit(&w, &out, K_MODIFIED, wi, x, null)
+        } else if (notes & (kq_event::NOTE_ATTRIB | kq_event::NOTE_LINK)) != 0 && what.metadata {
+            kq_emit(&w, &out, K_METADATA, wi, x, null)
+        }
+    }
+
+    // --- nodes ---
+
+    priv fn kq_new(@inout w: Watcher, wi: usize, parent: u32, name: [const u8;]) -> u32 {
+        var n = w.e.free
+        if n == NONE {
+            n = w.e.nodes.size() as u32
+            w.e.nodes.push(KNode())
+        } else {
+            w.e.free = w.e.nodes[kx(n)].next
+        }
+
+        const i = kx(n)
+        w.e.nodes[i].watch  = wi as u32
+        w.e.nodes[i].parent = NONE
+        w.e.nodes[i].child  = NONE
+        w.e.nodes[i].next   = NONE
+        w.e.nodes[i].fd     = -1
+        w.e.nodes[i].dev    = 0
+        w.e.nodes[i].ino    = 0
+        w.e.nodes[i].ty     = 0
+        w.e.nodes[i].live   = true
+        w.e.nodes[i].held   = false
+        w.e.nodes[i].name.clear()
+        for var k: usize = 0; k < name.size(); ++k {
+            w.e.nodes[i].name.push(name[k])
+        }
+
+        if parent != NONE {
+            kq_link(&w, n, parent)
+        }
+
+        w.e.count += 1
+        return n
+    }
+
+    priv fn kq_link(@inout w: Watcher, n: u32, parent: u32) {
+        w.e.nodes[kx(n)].parent = parent
+        w.e.nodes[kx(n)].next   = w.e.nodes[kx(parent)].child
+        w.e.nodes[kx(parent)].child = n
+    }
+
+    priv fn kq_unlink(@inout w: Watcher, n: u32) {
+        const parent = w.e.nodes[kx(n)].parent
+        if parent == NONE {
+            return
+        }
+
+        if w.e.nodes[kx(parent)].child == n {
+            w.e.nodes[kx(parent)].child = w.e.nodes[kx(n)].next
+        } else {
+            var at = w.e.nodes[kx(parent)].child
+            while at != NONE && w.e.nodes[kx(at)].next != n {
+                at = w.e.nodes[kx(at)].next
+            }
+
+            if at != NONE {
+                w.e.nodes[kx(at)].next = w.e.nodes[kx(n)].next
+            }
+        }
+
+        w.e.nodes[kx(n)].parent = NONE
+        w.e.nodes[kx(n)].next   = NONE
+    }
+
+    // Frees `n` and everything under it: closing a descriptor drops its
+    // registration and any event of it the kqueue still holds.
+    priv fn kq_drop(@inout w: Watcher, n: u32) unsafe {
+        if n == NONE || !w.e.nodes[kx(n)].live {
+            return
+        }
+
+        kq_unlink(&w, n)
+        const base = w.e.stack.size()
+        w.e.stack.push(n)
+        var k = base
+        while k < w.e.stack.size() {
+            var c = w.e.nodes[kx(w.e.stack[k])].child
+            while c != NONE {
+                w.e.stack.push(c)
+                c = w.e.nodes[kx(c)].next
+            }
+
+            k += 1
+        }
+
+        while w.e.stack.size() > base {
+            const x = kx(w.e.stack[w.e.stack.size() - 1])
+            w.e.stack.pop()
+            if w.e.nodes[x].fd != -1 {
+                posix_libc::close(w.e.nodes[x].fd)
+            }
+
+            w.e.nodes[x].fd    = -1
+            w.e.nodes[x].live  = false
+            w.e.nodes[x].child = NONE
+            w.e.nodes[x].name.clear()
+            w.e.nodes[x].next = w.e.free
+            w.e.free          = x as u32
+            w.e.count -= 1
+        }
+    }
+
+    priv fn os_drop(@inout w: Watcher, wi: usize) {
+        unsafe {
+            eval if defined!(__APPLE__) {
+                fse_close(&w, wi)
+            }
+
+            const r  = w.ws[wi].root
+            const en = w.ws[wi].entry
+            w.ws[wi].root  = NONE
+            w.ws[wi].entry = NONE
+            kq_drop(&w, en)
+            kq_drop(&w, r)
+            // held halves of this watch go with it
+            for var s: usize = 0; s < PAIR_SLOTS; ++s {
+                if w.pairs.used(s) && w.pairs.b(s) == 0 && kx(w.pairs.a(s)) < w.e.nodes.size() && w.e.nodes[kx(w.pairs.a(s))].watch == wi as u32 {
+                    kq_drop(&w, w.pairs.a(s))
+                    w.pairs.release(s)
+                }
+            }
+        }
+    }
+
+    priv fn os_remove(@inout w: Watcher, @inout p: Poller, wi: usize) unsafe {
+        w.ws[wi].live = false
+        os_drop(&w, wi)
+    }
+
+    // Opens the entry `name` in the directory open at `dirfd` for vnode
+    // events: never a link, never something whose open could block or act
+    // (a FIFO, a device). -1 when it gets no descriptor.
+    priv fn kq_open_at(dirfd: i32, name: [const u8;], ty: u8) unsafe -> i32 {
+        if ty != (FileType::File as u8) + 1 && ty != (FileType::Dir as u8) + 1 {
+            return -1
+        }
+
+        var cp = CPath(OsStr::from_bytes(name))
+        if cp.invalid() {
+            return -1
+        }
+
+        eval if defined!(__APPLE__) {
+            var flags = darwin_fcntl::O_EVTONLY | posix_fcntl::O_NOFOLLOW | posix_fcntl::O_CLOEXEC
+        } else {
+            var flags = posix_fcntl::O_RDONLY | posix_fcntl::O_NONBLOCK | posix_fcntl::O_NOFOLLOW | posix_fcntl::O_CLOEXEC
+        }
+
+        if ty == (FileType::Dir as u8) + 1 {
+            flags = flags | posix_fcntl::O_DIRECTORY
+        }
+
+        loop {
+            const fd = posix_libc::openat(dirfd, unsafe cp.c_ptr(), flags, 0)
+            if fd != -1 || !cold::interrupted(cold::libc_code()) {
+                return fd
+            }
+        }
+    }
+
+    // The type of `st` as FileType + 1.
+    priv fn kq_type(const st: posix_types::Stat) -> u8 {
+        const m = st.st_mode & posix_misc::S_IFMT
+        if m == posix_misc::S_IFREG {
+            return (FileType::File as u8) + 1
+        }
+
+        if m == posix_misc::S_IFDIR {
+            return (FileType::Dir as u8) + 1
+        }
+
+        if m == posix_misc::S_IFLNK {
+            return (FileType::Symlink as u8) + 1
+        }
+
+        return (FileType::Other as u8) + 1
+    }
+
+    // Lists the directory node `x` into `w.e.cur` (name, device, inode,
+    // type); false when it cannot be read. For an `Entry` watch's anchor,
+    // the entry's name alone.
+    priv fn kq_list(@inout w: Watcher, x: u32) unsafe -> bool {
+        w.e.cur.clear()
+        const dfd = w.e.nodes[kx(x)].fd
+        const wi  = kx(w.e.nodes[kx(x)].watch)
+        const only = w.ws[wi].scope == Scope::Entry
+        var dot = CPath(OsStr::of("."))
+        const fd = posix_libc::openat(dfd, unsafe dot.c_ptr(), posix_fcntl::O_RDONLY | posix_fcntl::O_DIRECTORY | posix_fcntl::O_CLOEXEC, 0)
+        if fd == -1 {
+            return false
+        }
+
+        try {
+            var r = fs::DirReader::from_fd(fd)
+            for ent in r {
+                const name = ent.name.bytes()
+                if only && !same_bytes(name, w.ws[wi].name) {
+                    continue
+                }
+
+                var st: posix_types::Stat
+                var cp = CPath(ent.name)
+                if posix_libc::fstatat(dfd, unsafe cp.c_ptr(), unsafe &st, posix_fcntl::AT_SYMLINK_NOFOLLOW) != 0 {
+                    // gone since the listing: the next change says so
+                    continue
+                }
+
+                var e = Ent()
+                for var k: usize = 0; k < name.size(); ++k {
+                    e.name.push(name[k])
+                }
+
+                e.dev = kq_dev(st)
+                e.ino = st.st_ino
+                e.ty  = kq_type(st)
+                w.e.cur.push(e)
+            }
+        } catch e {
+            return false
+        }
+
+        return true
+    }
+
+    // Covers the entry `e` under directory node `x`: a node, its descriptor
+    // registered before anything is reported, and for a directory of a
+    // `Tree` everything in it. The node, or NONE when a limit stopped the watch.
+    priv fn kq_cover(@inout w: Watcher, @inout out: Batch, x: u32, name: [const u8;], dev: u64, ino: u64, ty: u8) unsafe -> u32 {
+        const wi = kx(w.e.nodes[kx(x)].watch)
+        if w.e.limit != 0 && w.e.count >= w.e.limit {
+            stop_watch(&w, &out, wi, limit_error(0))
+            return NONE
+        }
+
+        const n = kq_new(&w, wi, x, name)
+        w.e.nodes[kx(n)].dev = dev
+        w.e.nodes[kx(n)].ino = ino
+        w.e.nodes[kx(n)].ty  = ty
+        const fd = kq_open_at(w.e.nodes[kx(x)].fd, name, ty)
+        if fd == -1 && cold::libc_code() == posix_errno::EMFILE {
+            stop_watch(&w, &out, wi, limit_error(posix_errno::EMFILE))
+            return NONE
+        }
+
+        if fd != -1 {
+            w.e.nodes[kx(n)].fd = fd
+            const code = kq_change(w.e.kq, fd as usize, kq_event::EVFILT_VNODE, kq_event::EV_ADD | kq_event::EV_CLEAR, KQ_NOTES, 0, n as usize)
+            if code != 0 {
+                stop_watch(&w, &out, wi, io_error(code))
+                return NONE
+            }
+        }
+
+        if ty == (FileType::Dir as u8) + 1 && w.ws[wi].scope == Scope::Tree {
+            if fd == -1 {
+                // a directory this process may not read stays uncovered
+                kq_rescan(&w, &out, wi, x)
+            } else {
+                kq_fill(&w, &out, n)
+            }
+        }
+
+        return n
+    }
+
+    // Covers what the directory node `x` holds now; for a `Tree`, all the
+    // way down. Each listing comes after the directory's registration.
+    priv fn kq_fill(@inout w: Watcher, @inout out: Batch, x: u32) unsafe {
+        const wi = kx(w.e.nodes[kx(x)].watch)
+        if !kq_list(&w, x) {
+            kq_rescan(&w, &out, wi, if w.e.nodes[kx(x)].parent == NONE => x else => w.e.nodes[kx(x)].parent)
+            return
+        }
+
+        // the listing is reused by the covers below it: take it out first
+        var mine: [Ent] = w.e.cur
+        w.e.cur = []
+        for var i: usize = 0; i < mine.size() && w.ws[wi].live; ++i {
+            kq_cover(&w, &out, x, mine[i].name, mine[i].dev, mine[i].ino, mine[i].ty)
+        }
+    }
+
+    priv fn kq_rescan(@inout w: Watcher, @inout out: Batch, wi: usize, x: u32) {
+        const a = out.mark()
+        kq_put_path(&w, &out, x)
+        out.push(K_RESCAN, w.ws[wi].id, null, a, a)
+    }
+
+    // The directory node `x` changed: its listing now against its nodes.
+    priv fn kq_relist(@inout w: Watcher, @inout out: Batch, x: u32) unsafe {
+        const wi = kx(w.e.nodes[kx(x)].watch)
+        if !kq_list(&w, x) {
+            kq_rescan(&w, &out, wi, x)
+            return
+        }
+
+        w.e.old.clear()
+        var c = w.e.nodes[kx(x)].child
+        while c != NONE {
+            var e = Ent()
+            for var k: usize = 0; k < w.e.nodes[kx(c)].name.size(); ++k {
+                e.name.push(w.e.nodes[kx(c)].name[k])
+            }
+
+            e.dev  = w.e.nodes[kx(c)].dev
+            e.ino  = w.e.nodes[kx(c)].ino
+            e.ty   = w.e.nodes[kx(c)].ty
+            e.node = c
+            w.e.old.push(e)
+            c = w.e.nodes[kx(c)].next
+        }
+
+        if w.ws[wi].scope == Scope::Entry && w.ws[wi].entry != NONE && w.e.old.size() == 0 {
+            // the entry is kept out of the anchor's list
+            const en = w.ws[wi].entry
+            var e = Ent()
+            for var k: usize = 0; k < w.ws[wi].name.size(); ++k {
+                e.name.push(w.ws[wi].name[k])
+            }
+
+            e.dev  = w.e.nodes[kx(en)].dev
+            e.ino  = w.e.nodes[kx(en)].ino
+            e.node = en
+            w.e.old.push(e)
+        }
+
+        compare(w.e.old, w.e.cur, &w.e.diff)
+        var old: [Ent]  = w.e.old
+        var cur: [Ent]  = w.e.cur
+        var diff: [Diff] = w.e.diff
+        w.e.old  = []
+        w.e.cur  = []
+        w.e.diff = []
+        for var i: usize = 0; i < diff.size() && w.ws[wi].live; ++i {
+            kq_apply(&w, &out, wi, x, diff[i], old, cur)
+        }
+
+        w.e.old  = old
+        w.e.cur  = cur
+        w.e.diff = diff
+    }
+
+    priv fn kq_type_of(ty: u8) -> FileType? {
+        if ty == 0 {
+            return null
+        }
+
+        return (ty - 1) as FileType
+    }
+
+    priv fn kq_apply(@inout w: Watcher, @inout out: Batch, wi: usize, x: u32, d: Diff, const old: [Ent], const cur: [Ent]) unsafe {
+        const entry = w.ws[wi].scope == Scope::Entry
+        if d.kind == D_RENAMED {
+            const n = old[d.old].node
+            if entry {
+                // the entry is the one name: it left under another, or came
+                kq_entry_change(&w, &out, wi, x, cur[d.cur])
+                return
+            }
+
+            const a = out.mark()
+            kq_put_path(&w, &out, n)
+            const b = out.mark()
+            kq_unlink(&w, n)
+            w.e.nodes[kx(n)].name.clear()
+            for var k: usize = 0; k < cur[d.cur].name.size(); ++k {
+                w.e.nodes[kx(n)].name.push(cur[d.cur].name[k])
+            }
+
+            kq_link(&w, n, x)
+            kq_put_path(&w, &out, n)
+            out.push(K_RENAMED, w.ws[wi].id, kq_type_of(w.e.nodes[kx(n)].ty), a, b)
+            return
+        }
+
+        if d.kind == D_DROPPED {
+            kq_drop(&w, old[d.old].node)
+            return
+        }
+
+        if d.kind == D_REMOVED {
+            const n = old[d.old].node
+            if entry {
+                kq_entry_gone(&w, &out, wi)
+                return
+            }
+
+            // it may have moved to another directory of the watch: held,
+            // keyed by its inode, for PAIR_WINDOW
+            var s = w.pairs.free() ?? PAIR_SLOTS
+            if s == PAIR_SLOTS {
+                s = w.pairs.oldest() ?? 0
+                kq_flush(&w, &out, s)
+            }
+
+            const a = out.mark()
+            kq_put_path(&w, &out, n)
+            var path: [u8]
+            const t: [const u8;] = out.text_view(a)
+            for var k: usize = 0; k < t.size(); ++k {
+                path.push(t[k])
+            }
+
+            out.truncate_text(a)
+            kq_unlink(&w, n)
+            w.e.nodes[kx(n)].held = true
+            w.pairs.hold(s, w.e.nodes[kx(n)].ino, n, 0, path, time::monotonic_ns() + PAIR_WINDOW)
+            return
+        }
+
+        if entry {
+            kq_entry_change(&w, &out, wi, x, cur[d.cur])
+            return
+        }
+
+        if d.kind == D_CHANGED {
+            kq_drop(&w, old[d.old].node)
+        }
+
+        // a held half with this inode: the other end of a rename across directories
+        const e = d.cur
+        const s? = w.pairs.find(cur[e].ino)
+        if s != null && w.pairs.b(s) == 0 && w.e.nodes[kx(w.pairs.a(s))].dev == cur[e].dev && w.e.nodes[kx(w.pairs.a(s))].watch == wi as u32 {
+            const n = w.pairs.a(s)
+            const a = out.mark()
+            out.put(w.pairs.name(s))
+            const b = out.mark()
+            w.pairs.release(s)
+            w.e.nodes[kx(n)].held = false
+            w.e.nodes[kx(n)].name.clear()
+            for var k: usize = 0; k < cur[e].name.size(); ++k {
+                w.e.nodes[kx(n)].name.push(cur[e].name[k])
+            }
+
+            kq_link(&w, n, x)
+            kq_put_path(&w, &out, n)
+            out.push(K_RENAMED, w.ws[wi].id, kq_type_of(cur[e].ty), a, b)
+            return
+        }
+
+        const n = kq_cover(&w, &out, x, cur[e].name, cur[e].dev, cur[e].ino, cur[e].ty)
+        if n != NONE && w.ws[wi].live {
+            kq_emit(&w, &out, K_CREATED, wi, n, kq_type_of(cur[e].ty))
+        }
+    }
+
+    // A held half whose partner did not come: Removed, and its node goes.
+    priv fn kq_flush(@inout w: Watcher, @inout out: Batch, s: usize) unsafe {
+        if w.pairs.b(s) != 0 {
+            eval if defined!(__APPLE__) {
+                fse_flush(&w, &out, s)
+            }
+
+            w.pairs.release(s)
+            return
+        }
+
+        const n  = w.pairs.a(s)
+        const wi = kx(w.e.nodes[kx(n)].watch)
+        if w.ws[wi].live {
+            const a = out.mark()
+            out.put(w.pairs.name(s))
+            out.push(K_REMOVED, w.ws[wi].id, kq_type_of(w.e.nodes[kx(n)].ty), a, a)
+        }
+
+        w.pairs.release(s)
+        kq_drop(&w, n)
+    }
+
+    priv fn kq_expire(@inout w: Watcher, @inout out: Batch) unsafe {
+        const now = time::monotonic_ns()
+        loop {
+            const s? = w.pairs.expired(now)
+            if s == null {
+                return
+            }
+
+            kq_flush(&w, &out, s)
+        }
+    }
+
+    // The timer at the first held half's deadline.
+    priv fn kq_rearm(@inout w: Watcher) unsafe {
+        const d? = w.pairs.earliest()
+        if d == null || d == w.e.timed {
+            return
+        }
+
+        const now = time::monotonic_ns()
+        var ms: i64 = 1
+        if d > now {
+            ms = ((d - now + 999999) / 1000000) as i64
+        }
+
+        kq_change(w.e.kq, KQ_TIMER, kq_event::EVFILT_TIMER, kq_event::EV_ADD | kq_event::EV_ONESHOT, 0, ms, 0)
+        w.e.timed = d
+    }
+
+    // The entry of an `Entry` watch is `e` now (it came, or another file took the name).
+    priv fn kq_entry_change(@inout w: Watcher, @inout out: Batch, wi: usize, x: u32, const e: Ent) unsafe {
+        if w.ws[wi].entry != NONE {
+            kq_drop(&w, w.ws[wi].entry)
+            w.ws[wi].entry = NONE
+        }
+
+        const n = kq_new(&w, wi, NONE, e.name)
+        w.e.nodes[kx(n)].dev = e.dev
+        w.e.nodes[kx(n)].ino = e.ino
+        w.e.nodes[kx(n)].ty  = e.ty
+        w.ws[wi].entry = n
+        const what = w.ws[wi].what
+        if what.content || what.metadata {
+            const fd = kq_open_at(w.e.nodes[kx(x)].fd, e.name, e.ty)
+            if fd != -1 {
+                w.e.nodes[kx(n)].fd = fd
+                kq_change(w.e.kq, fd as usize, kq_event::EVFILT_VNODE, kq_event::EV_ADD | kq_event::EV_CLEAR, KQ_NOTES, 0, n as usize)
+            }
+        }
+
+        const a = out.mark()
+        out.push(K_CREATED, w.ws[wi].id, kq_type_of(e.ty), a, a)
+    }
+
+    priv fn kq_entry_gone(@inout w: Watcher, @inout out: Batch, wi: usize) unsafe {
+        if w.ws[wi].entry != NONE {
+            kq_drop(&w, w.ws[wi].entry)
+            w.ws[wi].entry = NONE
+        }
+
+        const a = out.mark()
+        out.push(K_REMOVED, w.ws[wi].id, null, a, a)
+    }
+
+    // --- events ---
+
+    priv fn kq_put_path(@inout w: Watcher, @inout out: Batch, n: u32) {
+        const start = out.mark()
+        w.e.pathv.clear()
+        var x = n
+        while x != NONE && w.e.nodes[kx(x)].parent != NONE {
+            w.e.pathv.push(x)
+            x = w.e.nodes[kx(x)].parent
+        }
+
+        var k = w.e.pathv.size()
+        while k > 0 {
+            k -= 1
+            if out.mark() != start {
+                out.put_byte(0x2F)
+            }
+
+            out.put(w.e.nodes[kx(w.e.pathv[k])].name)
+        }
+    }
+
+    priv fn kq_emit(@inout w: Watcher, @inout out: Batch, kind: u8, wi: usize, n: u32, ty: FileType?) {
+        const a = out.mark()
+        if w.ws[wi].scope != Scope::Entry {
+            kq_put_path(&w, &out, n)
+        }
+
+        out.push(kind, w.ws[wi].id, ty, a, a)
+    }
+
+    // --- add ---
+
+    priv fn os_add(@inout w: Watcher, @inout p: Poller, wi: usize, path: OsStr) unsafe panic(FsError!) {
+        const scope = w.ws[wi].scope
+        var anchor = OsString()
+        if scope == Scope::Entry {
+            var b = path.bytes()
+            var end = b.size()
+            while end > 1 && b[end - 1] == 0x2F {
+                end -= 1
+            }
+
+            b = b[0..end]
+            const i = split_last(b, 0x2F)
+            const name = b[i..b.size()]
+            if name.size() == 0 || same_bytes(name, b".") || same_bytes(name, b"..") {
+                panic IoError { kind: ErrorKind::InvalidInput, code: posix_errno::EINVAL }
+            }
+
+            for var k: usize = 0; k < name.size(); ++k {
+                w.ws[wi].name.push(name[k])
+            }
+
+            anchor = fs::canonicalize(if i == 0 => OsStr::of(".") else => (if i == 1 => OsStr::of("/") else => OsStr::from_bytes(b[0..(i - 1)])))
+        } else {
+            anchor = fs::canonicalize(path)
+        }
+
+        const ab = anchor.bytes()
+        for var k: usize = 0; k < ab.size(); ++k {
+            w.ws[wi].path.push(ab[k])
+        }
+
+        eval if defined!(__APPLE__) {
+            if scope != Scope::Entry {
+                fse_add(&w, wi)
+                return
+            }
+        }
+
+        // the anchor, held open and registered
+        var cp = CPath(anchor.as_os_str())
+        eval if defined!(__APPLE__) {
+            const dflags = darwin_fcntl::O_EVTONLY | posix_fcntl::O_DIRECTORY | posix_fcntl::O_CLOEXEC
+        } else {
+            const dflags = posix_fcntl::O_RDONLY | posix_fcntl::O_DIRECTORY | posix_fcntl::O_CLOEXEC
+        }
+
+        var fd: i32 = -1
+        loop {
+            fd = posix_libc::openat(posix_fcntl::AT_FDCWD, unsafe cp.c_ptr(), dflags, 0)
+            if fd != -1 {
+                break
+            }
+
+            cold::fs_errno_intr()
+        }
+
+        if w.e.limit != 0 && w.e.count >= w.e.limit {
+            posix_libc::close(fd)
+            panic limit_error(0)
+        }
+
+        const r = kq_new(&w, wi, NONE, b"")
+        w.e.nodes[kx(r)].fd = fd
+        w.e.nodes[kx(r)].ty = (FileType::Dir as u8) + 1
+        var st: posix_types::Stat
+        posix_libc::fstat(fd, unsafe &st)
+        w.e.nodes[kx(r)].dev = kq_dev(st)
+        w.e.nodes[kx(r)].ino = st.st_ino
+        w.ws[wi].root = r
+        const code = kq_change(w.e.kq, fd as usize, kq_event::EVFILT_VNODE, kq_event::EV_ADD | kq_event::EV_CLEAR, KQ_NOTES, 0, r as usize)
+        if code != 0 {
+            kq_drop(&w, r)
+            w.ws[wi].root = NONE
+            cold::fail_fs(code)
+        }
+
+        if scope == Scope::Entry {
+            if kq_list(&w, r) && w.e.cur.size() != 0 {
+                var e = Ent()
+                for var k: usize = 0; k < w.e.cur[0].name.size(); ++k {
+                    e.name.push(w.e.cur[0].name[k])
+                }
+
+                e.dev = w.e.cur[0].dev
+                e.ino = w.e.cur[0].ino
+                e.ty  = w.e.cur[0].ty
+                var none = Batch()
+                kq_entry_change(&w, &none, wi, r, e)
+            }
+        } else {
+            // `Children` covers the anchor's entries, `Tree` everything below
+            kq_fill(&w, &w.late, r)
+        }
+
+        if w.add_err != null {
+            const e = w.add_err ?? limit_error(0)
+            w.ws[wi].live = false
+            os_drop(&w, wi)
+            panic e
+        }
+    }
+}
+
+// --- macOS: FSEvents for `Children` and `Tree` -------------------------------
+
+eval if defined!(__APPLE__) {
+    // One record the callback copies for the poller's thread: the watch's
+    // index, the flags, the file id, the path's length, then the path.
+    priv eval FSE_HEAD: usize = 20
+
+    // What one stream's callback needs: where its watcher's ring is, and
+    // which watch it serves.
+    prot class FseInfo {
+        pub var fse:   unsafe *Fse = &null
+        pub var watch: u32         = 0
+
+        pub fn FseInfo(self) {}
+    }
+
+    prot class Fse {
+        pub var queue:   unsafe *void = &null
+        pub var kq:      i32          = -1
+        pub var lock:    u32          = 0  // the ring's spin lock: the callback's thread and the poller's
+        pub var ring:    [u8]              // records; never past its capacity, so the callback never allocates
+        pub var spare:   [u8]
+        pub var lost:    [u32]             // watches whose records the full ring dropped
+        pub var streams: [usize]           // per watch: its stream, 0 none
+        pub var infos:   [unsafe *FseInfo] // per watch: its callback's info
+        pub var pdev:    [u64]             // per watch: the anchor's parent, device and inode
+        pub var pino:    [u64]
+        pub var real:    [u8]              // scratch: a record's path
+        pub var kinds:   [u8]
+
+        pub fn Fse(self) {}
+
+        @copy fn Fse(self, const other: Self) = delete
+        @move fn Fse(self, other: Self) = delete
+    }
+
+    priv fn fse_lock(@inout f: Fse) {
+        while __builtin_atomic_exchange(&f.lock, 1, MemoryOrder::Acquire) != 0 {
+        }
+    }
+
+    priv fn fse_unlock(@inout f: Fse) {
+        __builtin_atomic_store(&f.lock, 0, MemoryOrder::Release)
+    }
+
+    priv fn fse_open(@inout w: Watcher) unsafe {
+        w.e.fse.kq    = w.e.kq
+        w.e.fse.queue = fse::watch_queue_create()
+        w.e.fse.ring.clear()
+        w.e.fse.spare.clear()
+        w.e.fse.ring.reserve(4 * w.limits.buffer_bytes)
+        w.e.fse.spare.reserve(4 * w.limits.buffer_bytes)
+        w.e.fse.lost.clear()
+        w.e.fse.streams.clear()
+        w.e.fse.infos.clear()
+    }
+
+    // The stream's callback, on the watcher's dispatch queue: copies each
+    // record into the ring and wakes the poller's thread when the ring was
+    // empty. A full ring drops the record and marks its watch for a rescan.
+    priv fn fse_callback(stream: unsafe *const void, info: unsafe *void, count: u64, paths: unsafe *void, flags: unsafe *const u32, ids: unsafe *const u64) {
+        unsafe {
+            const unsafe *fi = info as unsafe *FseInfo
+            const unsafe *f  = fi->fse
+            var buf: [u8; 1040]
+            fse_lock(&*f)
+            const was_empty = f->ring.size() == 0
+            for var i: usize = 0; i < (count as usize); ++i {
+                var id: u64 = 0
+                const len = fse::fsevents_record(paths, i, &buf[0] as unsafe *u8 as unsafe *c_char, 1024, unsafe &id)
+                if len < 0 {
+                    continue
+                }
+
+                const need = FSE_HEAD + len as usize
+                if f->ring.size() + need > f->ring.capacity() {
+                    f->lost.push(fi->watch)
+                    continue
+                }
+
+                fse_put32(&f->ring, fi->watch)
+                fse_put32(&f->ring, *(flags + i))
+                fse_put32(&f->ring, (id & 0xFFFFFFFF) as u32)
+                fse_put32(&f->ring, (id >> 32) as u32)
+                fse_put32(&f->ring, len as u32)
+                for var k: usize = 0; k < (len as usize); ++k {
+                    f->ring.push(buf[k])
+                }
+            }
+
+            const wake = was_empty && (f->ring.size() != 0 || f->lost.size() != 0)
+            fse_unlock(&*f)
+            if wake {
+                kq_change(f->kq, KQ_USER, kq_event::EVFILT_USER, 0, kq_event::NOTE_TRIGGER, 0, 0)
+            }
+        }
+    }
+
+    priv fn fse_put32(@inout b: [u8], v: u32) {
+        b.push((v & 0xFF) as u8)
+        b.push(((v >> 8) & 0xFF) as u8)
+        b.push(((v >> 16) & 0xFF) as u8)
+        b.push(((v >> 24) & 0xFF) as u8)
+    }
+
+    priv fn fse_get32(const b: [u8], at: usize) -> u32 {
+        return (b[at] as u32) | ((b[at + 1] as u32) << 8) | ((b[at + 2] as u32) << 16) | ((b[at + 3] as u32) << 24)
+    }
+
+    // One stream per watch, on the anchor's resolved path, 10 ms latency.
+    priv fn fse_add(@inout w: Watcher, wi: usize) unsafe panic(FsError!) {
+        while w.e.fse.streams.size() <= wi {
+            w.e.fse.streams.push(0)
+            w.e.fse.infos.push(&null)
+            w.e.fse.pdev.push(0)
+            w.e.fse.pino.push(0)
+        }
+
+        var st: posix_types::Stat
+        var cp = CPath(OsStr::from_bytes(w.ws[wi].path))
+        if posix_libc::fstatat(posix_fcntl::AT_FDCWD, unsafe cp.c_ptr(), unsafe &st, 0) != 0 {
+            cold::fs_errno()
+        }
+
+        if (st.st_mode & posix_misc::S_IFMT) != posix_misc::S_IFDIR {
+            panic IoError { kind: ErrorKind::NotADirectory, code: posix_errno::ENOTDIR }
+        }
+
+        // the anchor's identity, and a descriptor that follows it (O_EVTONLY
+        // does not keep its volume from unmounting), for RootChanged
+        const r = kq_new(&w, wi, NONE, b"")
+        w.e.nodes[kx(r)].dev = kq_dev(st)
+        w.e.nodes[kx(r)].ino = st.st_ino
+        w.e.nodes[kx(r)].ty  = (FileType::Dir as u8) + 1
+        w.e.nodes[kx(r)].fd  = posix_libc::openat(posix_fcntl::AT_FDCWD, unsafe cp.c_ptr(), darwin_fcntl::O_EVTONLY | posix_fcntl::O_DIRECTORY | posix_fcntl::O_CLOEXEC, 0)
+        w.ws[wi].root = r
+        const p: [const u8;] = w.ws[wi].path
+        const cut = split_last(p, 0x2F)
+        if cut > 1 {
+            var pc = CPath(OsStr::from_bytes(p[0..(cut - 1)]))
+            var ps: posix_types::Stat
+            if posix_libc::fstatat(posix_fcntl::AT_FDCWD, unsafe pc.c_ptr(), unsafe &ps, 0) == 0 {
+                w.e.fse.pdev[wi] = kq_dev(ps)
+                w.e.fse.pino[wi] = ps.st_ino
+            }
+        }
+
+        if !fse_start(&w, wi) {
+            kq_drop(&w, r)
+            w.ws[wi].root = NONE
+            panic Unsupported { code: 0 }
+        }
+    }
+
+    // A stream on watch `wi`'s anchor path; false when none can be made.
+    priv fn fse_start(@inout w: Watcher, wi: usize) unsafe -> bool {
+        var cp = CPath(OsStr::from_bytes(w.ws[wi].path))
+        var *made = @create FseInfo()
+        const unsafe *fi = unsafe (made as unsafe *FseInfo)
+        fi->fse   = unsafe &w.e.fse
+        fi->watch = wi as u32
+        const flags = fse_flags::FSE_CREATE_USE_CF_TYPES | fse_flags::FSE_CREATE_USE_EXTENDED_DATA | fse_flags::FSE_CREATE_FILE_EVENTS | fse_flags::FSE_CREATE_NO_DEFER | fse_flags::FSE_CREATE_WATCH_ROOT
+        const unsafe *s = fse::fsevents_open(fse_callback, fi as unsafe *void, unsafe cp.c_ptr(), 0.01, flags, w.e.fse.queue)
+        if s == &null {
+            @destroy made
+            return false
+        }
+
+        w.e.fse.streams[wi] = s as usize
+        w.e.fse.infos[wi]   = fi
+        return true
+    }
+
+    // RootChanged: the anchor, or a directory above it, moved or went.
+    // The anchor itself removed, renamed, or moved to another parent ends
+    // the watch (W-6); a directory above it renamed moves the stream to the
+    // anchor's new path, and what happened meanwhile is a Rescan.
+    priv fn fse_follow(@inout w: Watcher, @inout out: Batch, wi: usize) unsafe {
+        const rn = w.ws[wi].root
+        const fd = w.e.nodes[kx(rn)].fd
+        var buf: [u8; 1040]
+        var st: posix_types::Stat
+        const gone = IoError { kind: ErrorKind::NotFound, code: posix_errno::ENOENT }
+        if fd == -1 || kq_libc::fcntl_getpath(fd, &buf[0] as unsafe *u8 as unsafe *c_char) != 0 || posix_libc::fstat(fd, unsafe &st) != 0 || st.st_nlink == 0 {
+            stop_watch(&w, &out, wi, gone)
+            return
+        }
+
+        var n: usize = 0
+        while n < 1024 && buf[n] != 0 {
+            n += 1
+        }
+
+        const now: [const u8;] = buf[0..n]
+        if same_bytes(now, w.ws[wi].path) {
+            return
+        }
+
+        const cut = split_last(now, 0x2F)
+        const old: [const u8;] = w.ws[wi].path
+        const oname = old[split_last(old, 0x2F)..old.size()]
+        var ps: posix_types::Stat
+        var pc = CPath(OsStr::from_bytes(now[0..(if cut > 1 => cut - 1 else => 1)]))
+        if !same_bytes(now[cut..n], oname) || posix_libc::fstatat(posix_fcntl::AT_FDCWD, unsafe pc.c_ptr(), unsafe &ps, 0) != 0 || kq_dev(ps) != w.e.fse.pdev[wi] || ps.st_ino != w.e.fse.pino[wi] {
+            stop_watch(&w, &out, wi, gone)
+            return
+        }
+
+        fse_close(&w, wi)
+        w.ws[wi].path.clear()
+        for var k: usize = 0; k < n; ++k {
+            w.ws[wi].path.push(buf[k])
+        }
+
+        if !fse_start(&w, wi) {
+            stop_watch(&w, &out, wi, IoError { kind: ErrorKind::Unsupported, code: 0 })
+            return
+        }
+
+        const a = out.mark()
+        out.push(K_RESCAN, w.ws[wi].id, null, a, a)
+    }
+
+    // Ends the stream of watch `wi`; no callback for it runs after.
+    priv fn fse_close(@inout w: Watcher, wi: usize) unsafe {
+        if wi >= w.e.fse.streams.size() || w.e.fse.streams[wi] == 0 {
+            return
+        }
+
+        fse::fsevents_close(w.e.fse.streams[wi] as unsafe *void)
+        fse::watch_queue_drain(w.e.fse.queue)
+        @destroy unsafe (w.e.fse.infos[wi] as *FseInfo)
+        w.e.fse.streams[wi] = 0
+        w.e.fse.infos[wi]   = &null
+    }
+
+    priv fn fse_close_all(@inout w: Watcher) unsafe {
+        for var wi: usize = 0; wi < w.e.fse.streams.size(); ++wi {
+            fse_close(&w, wi)
+        }
+
+        if w.e.fse.queue != &null {
+            fse::watch_queue_release(w.e.fse.queue)
+            w.e.fse.queue = &null
+        }
+    }
+
+    // The poller's side: takes the ring's records and turns them into events.
+    priv fn fse_drain(@inout w: Watcher, @inout out: Batch) unsafe {
+        fse_lock(&w.e.fse)
+        var recs: [u8] = w.e.fse.ring
+        w.e.fse.ring  = w.e.fse.spare
+        w.e.fse.spare = []
+        var lost: [u32] = w.e.fse.lost
+        w.e.fse.lost = []
+        fse_unlock(&w.e.fse)
+        for var i: usize = 0; i < lost.size(); ++i {
+            const wi = lost[i] as usize
+            if w.ws[wi].live {
+                const a = out.mark()
+                out.push(K_RESCAN, w.ws[wi].id, null, a, a)
+            }
+        }
+
+        var at: usize = 0
+        while at + FSE_HEAD <= recs.size() {
+            const wi    = fse_get32(recs, at) as usize
+            const flags = fse_get32(recs, at + 4)
+            const id    = (fse_get32(recs, at + 8) as u64) | ((fse_get32(recs, at + 12) as u64) << 32)
+            const len   = fse_get32(recs, at + 16) as usize
+            const view: [const u8;] = recs
+            fse_record(&w, &out, wi, flags, id, view[(at + FSE_HEAD)..(at + FSE_HEAD + len)])
+            at += FSE_HEAD + len
+        }
+
+        recs.clear()
+        w.e.fse.spare = recs
+    }
+
+    // One FSEvents record of watch `wi` about the absolute `path`.
+    priv fn fse_record(@inout w: Watcher, @inout out: Batch, wi: usize, flags: u32, id: u64, path: [const u8;]) unsafe {
+        if wi >= w.ws.size() || !w.ws[wi].live {
+            return
+        }
+
+        // FSEvents gives resolved paths: the anchor's own is stripped
+        const root: [const u8;] = w.ws[wi].path
+        if path.size() < root.size() || !same_bytes(path[0..root.size()], root) {
+            return
+        }
+
+        var rel = path[root.size()..path.size()]
+        if rel.size() != 0 {
+            if rel[0] != 0x2F {
+                return
+            }
+
+            rel = rel[1..rel.size()]
+        }
+
+        // `Children`: nothing deeper than the anchor's own entries
+        if w.ws[wi].scope == Scope::Children {
+            for var k: usize = 0; k < rel.size(); ++k {
+                if rel[k] == 0x2F {
+                    return
+                }
+            }
+        }
+
+        var r = FsRec()
+        r.created  = (flags & fse_flags::FSE_ITEM_CREATED) != 0
+        r.removed  = (flags & fse_flags::FSE_ITEM_REMOVED) != 0
+        r.renamed  = (flags & fse_flags::FSE_ITEM_RENAMED) != 0
+        r.modified = (flags & fse_flags::FSE_ITEM_MODIFIED) != 0
+        r.meta     = (flags & (fse_flags::FSE_ITEM_INODE_META_MOD | fse_flags::FSE_ITEM_FINDER_INFO_MOD | fse_flags::FSE_ITEM_CHANGE_OWNER | fse_flags::FSE_ITEM_XATTR_MOD)) != 0
+        r.rescan   = (flags & (fse_flags::FSE_MUST_SCAN_SUB_DIRS | fse_flags::FSE_USER_DROPPED | fse_flags::FSE_KERNEL_DROPPED)) != 0
+        r.mount    = (flags & (fse_flags::FSE_MOUNT | fse_flags::FSE_UNMOUNT)) != 0
+        r.root     = (flags & fse_flags::FSE_ROOT_CHANGED) != 0
+        if r.root {
+            fse_follow(&w, &out, wi)
+            return
+        }
+
+        // one lstat settles what the record's unordered flags mean
+        var st: posix_types::Stat
+        var cp = CPath(OsStr::from_bytes(path))
+        const exists = posix_libc::fstatat(posix_fcntl::AT_FDCWD, unsafe cp.c_ptr(), unsafe &st, posix_fcntl::AT_SYMLINK_NOFOLLOW) == 0
+        var ty: FileType? = null
+        if exists {
+            ty = kq_type_of(kq_type(st))
+        } else if (flags & fse_flags::FSE_ITEM_IS_DIR) != 0 {
+            ty = FileType::Dir
+        } else if (flags & fse_flags::FSE_ITEM_IS_SYMLINK) != 0 {
+            ty = FileType::Symlink
+        } else if (flags & fse_flags::FSE_ITEM_IS_FILE) != 0 {
+            ty = FileType::File
+        }
+
+        settle(r, exists, &w.e.fse.kinds)
+        const what = w.ws[wi].what
+        const id32 = w.ws[wi].id
+        for var k: usize = 0; k < w.e.fse.kinds.size() && w.ws[wi].live; ++k {
+            const kind = w.e.fse.kinds[k]
+            const a = out.mark()
+            if kind == S_STOPPED {
+                stop_watch(&w, &out, wi, IoError { kind: ErrorKind::NotFound, code: posix_errno::ENOENT })
+                return
+            }
+
+            if kind == S_RESCAN {
+                out.put(rel)
+                out.push(K_RESCAN, id32, null, a, a)
+            } else if kind == S_CREATED {
+                out.put(rel)
+                out.push(K_CREATED, id32, ty, a, a)
+            } else if kind == S_REMOVED {
+                out.put(rel)
+                out.push(K_REMOVED, id32, ty, a, a)
+            } else if kind == S_RENAME_FROM {
+                var s = w.pairs.free() ?? PAIR_SLOTS
+                if s == PAIR_SLOTS {
+                    s = w.pairs.oldest() ?? 0
+                    kq_flush(&w, &out, s)
+                }
+
+                w.pairs.hold(s, id, wi as u32, 1 + (if ty == FileType::Dir => 1 else => 0) as u32, rel, time::monotonic_ns() + PAIR_WINDOW)
+            } else if kind == S_RENAME_TO {
+                const s? = w.pairs.find(id)
+                if s != null && w.pairs.b(s) != 0 && w.pairs.a(s) == wi as u32 {
+                    out.put(w.pairs.name(s))
+                    const b = out.mark()
+                    out.put(rel)
+                    out.push(K_RENAMED, id32, ty, a, b)
+                    w.pairs.release(s)
+                } else {
+                    out.put(rel)
+                    out.push(K_CREATED, id32, ty, a, a)
+                }
+            } else if kind == S_MODIFIED && what.content {
+                out.put(rel)
+                out.push(K_MODIFIED, id32, null, a, a)
+            } else if kind == S_METADATA && what.metadata {
+                out.put(rel)
+                out.push(K_METADATA, id32, null, a, a)
+            }
+        }
+    }
+
+    // An FSEvents rename half whose partner did not come: Removed.
+    priv fn fse_flush(@inout w: Watcher, @inout out: Batch, s: usize) {
+        const wi = w.pairs.a(s) as usize
+        if wi < w.ws.size() && w.ws[wi].live {
+            const a = out.mark()
+            out.put(w.pairs.name(s))
+            var ty: FileType? = null
+            if w.pairs.b(s) == 2 {
+                ty = FileType::Dir
+            }
+
+            out.push(K_REMOVED, w.ws[wi].id, ty, a, a)
+        }
+    }
+} else if defined!(__FreeBSD__) || defined!(__NetBSD__) {
+    prot class Fse {
+        pub fn Fse(self) {}
+    }
+}

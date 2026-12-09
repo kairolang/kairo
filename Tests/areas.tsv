@@ -5109,6 +5109,7 @@ sys/lib_type_check_more.k	sys.gen	os.raw
 sys/lib_type_check_poll.k	sys.gen	os.raw
 sys/lib_type_check_proc.k	sys.gen	os.raw
 sys/lib_type_check_user.k	sys.gen	os.raw
+sys/lib_type_check_watch.k	sys.gen	os.raw
 sys/lib_unavailable_noos.k	sys.gen	eval.if
 sys/lib_unavailable_uefi.k	sys.gen	eval.if
 sys/lib_unavailable_unix_abstract.k	sys.gen	eval.if
@@ -5116,6 +5117,10 @@ sys/lib_user_lost.k	sys.gen	eval.if
 sys/lib_user_lost_uefi.k	sys.gen	eval.if
 sys/lib_user_run.k	sys.gen	os.raw
 sys/lib_user_windows_run.k	sys.gen	os.raw
+sys/lib_watch_misuse_run.k	sys.gen
+sys/lib_watch_portable_run.k	sys.gen	os.raw
+sys/lib_watch_run.k	sys.gen	os.raw
+sys/lib_watch_wine_run.k	sys.gen	os.raw
 sys/net_addr_text_run.k	sys.gen	os.raw
 sys/net_lookup_run.k	sys.gen	os.raw
 sys/net_lost_tiers.k	sys.gen	eval.if
@@ -5135,6 +5140,7 @@ sys/uefi/type_check.k	sys.gen	os.raw,target.uefi
 sys/wasi_fs_tty_run.k	sys.gen	os.raw
 sys/wasi_fs_tty_unavailable.k	sys.gen	os.raw
 sys/wasi_poll_many_run.k	sys.gen	os.raw
+sys/watch_lost_tiers.k	sys.gen	eval.if
 sys/win_fs_run.k	sys.gen	os.raw
 sys/win_os_str_run.k	sys.gen	os.raw
 sys/win_poll_file_run.k	sys.gen	os.raw

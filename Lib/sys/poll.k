@@ -140,6 +140,7 @@ priv eval PLAIN:   u8 = 0
 priv eval SOCK:    u8 = 1
 priv eval ACCEPT:  u8 = 2
 priv eval CONNECT: u8 = 3
+priv eval READY:   u8 = 4 // kqueue: finishes when the handle is readable, with no I/O
 
 // what raw_io answers when the handle has nothing now; no errno is this large
 priv eval WOULD_BLOCK: isize = -0x40000000
@@ -506,6 +507,63 @@ pub class Poller {
         @unavailable("the tier has no sockets")
         pub fn submit_send(self, @inout src: Source, @inout rec: Op, bytes: [const u8;]) unsafe panic(NetError!) {
             crash!("sys::poll: submit_send on a tier with no sockets")
+        }
+    }
+
+    eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+        // sys::watch's hook: finishes `rec` once, with zero bytes, when the
+        // handle of `src` is readable, and reads nothing. Its readiness is
+        // asked at submit and on each event, so one that came before the
+        // submit is not lost.
+        prot fn submit_ready(self, @inout src: Source, @inout rec: Op) unsafe panic(NetError!) {
+            const unsafe *o = unsafe &rec
+            load(unsafe &src, o, READ, null)
+            o->how = READY
+            os_submit(&self._c, o)
+        }
+    }
+
+    eval if defined!(_WIN32) && !defined!(__UEFI__) {
+        // sys::watch's hooks. `attach_queued` attaches as `attach` does but
+        // leaves the skip-on-success mode off, so every overlapped call the
+        // caller makes on `h` completes through the port. `adopt` counts
+        // `rec` in flight on `src` and gives its OVERLAPPED, zeroed, to the
+        // caller, who makes the overlapped call; `unadopt` takes it back
+        // when that call failed at once, so no packet comes.
+        prot fn attach_queued(self, @inout src: Source, h: RawHandle, key: usize) unsafe panic(SpawnError!) {
+            const unsafe *s = unsafe &src
+            if s->kind != DETACHED {
+                crash!("sys::poll: attach of a Source that is attached already")
+            }
+
+            s->raw  = h
+            s->key  = key
+            s->kind = IO
+            try {
+                os_attach_mode(&self._c, s, false)
+            } catch e {
+                s->kind = DETACHED
+                panic e
+            }
+        }
+
+        prot fn adopt(self, @inout src: Source, @inout rec: Op) unsafe -> unsafe *win_types::OVERLAPPED {
+            const unsafe *o = unsafe &rec
+            load(unsafe &src, o, READ, null)
+            const unsafe *words = ((unsafe &o->os) as unsafe *void) as unsafe *u8
+            os_at = (words as usize) - (o as usize)
+            for var i: usize = 0; i < sizeof win_types::OVERLAPPED; ++i {
+                *(words + i) = 0
+            }
+
+            o->state = FLIGHT
+            return unsafe &o->os
+        }
+
+        prot fn unadopt(self, @inout src: Source, @inout rec: Op) unsafe {
+            const unsafe *o = unsafe &rec
+            o->state = IDLE
+            src.pending = src.pending - 1
         }
     }
 
@@ -1015,6 +1073,29 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         return r
     }
 
+    eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+        // 0 when the handle is readable now, else WOULD_BLOCK; a poll that
+        // fails says readable, so the caller's own read sees the failure
+        priv fn raw_ready(o: unsafe *Op) unsafe -> isize {
+            var pfd: posix_types::PollFd
+            pfd.fd      = o->src->raw.value as i32
+            pfd.events  = posix_misc::POLLIN
+            pfd.revents = 0
+            loop {
+                const r = posix_libc::poll(unsafe &pfd, 1, 0)
+                if r == 0 {
+                    return WOULD_BLOCK
+                }
+
+                if r == -1 && cold::interrupted(cold::libc_code()) {
+                    continue
+                }
+
+                return 0
+            }
+        }
+    }
+
     priv fn drop_socket(o: unsafe *Op) unsafe {
         if o->sock != -1 {
             posix_libc::close(o->sock as i32)
@@ -1033,6 +1114,13 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         @unlikely
         if o->how == CONNECT {
             return raw_connect(o)
+        }
+
+        eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+            @unlikely
+            if o->how == READY {
+                return raw_ready(o)
+            }
         }
 
         const fd = o->src->raw.value as i32
@@ -2495,6 +2583,10 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
     }
 
     priv fn os_attach(@inout c: Core, src: unsafe *Source) unsafe panic(SpawnError!) {
+        os_attach_mode(&c, src, true)
+    }
+
+    priv fn os_attach_mode(@inout c: Core, src: unsafe *Source, skip: bool) unsafe panic(SpawnError!) {
         const unsafe *h = hnd(src->raw.value)
         if win::CreateIoCompletionPort(h, hnd(c.raw), 0, 0) == &null {
             cold::spawn_null_trap()
@@ -2502,7 +2594,7 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
 
         // where Windows grants it, a call that succeeds at once posts no
         // packet, and its Op is finished at submit
-        src->skip = win::SetFileCompletionNotificationModes(h, winbase::FILE_SKIP_COMPLETION_PORT_ON_SUCCESS) != 0
+        src->skip = skip && win::SetFileCompletionNotificationModes(h, winbase::FILE_SKIP_COMPLETION_PORT_ON_SUCCESS) != 0
     }
 
     priv fn os_watch_exit(@inout c: Core, src: unsafe *Source) unsafe panic(SpawnError!) {

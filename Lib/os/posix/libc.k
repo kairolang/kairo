@@ -161,6 +161,18 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         return c::os::fstat(fd, st)
     }
 
+    /// Sets `t` to `sec` seconds and `nsec` nanoseconds; false when `sec`
+    /// does not fit the target's time_t.
+    pub inline fn timespec_set(t: unsafe *Timespec, sec: i64, nsec: i64) unsafe -> bool {
+        return c::os::timespec_set(t, sec, nsec)
+    }
+
+    /// The soft and hard limits of `resource` (RLIMIT_NOFILE, ...); 0, or -1
+    /// with errno.
+    pub inline fn getrlimit(resource: i32, rl: unsafe *Rlimit) unsafe -> i32 {
+        return c::os::getrlimit(resource, rl)
+    }
+
     pub inline fn fstatat(dirfd: i32,
                           path:  unsafe *const c_char,
                           st:    unsafe *Stat,

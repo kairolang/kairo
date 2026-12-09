@@ -115,6 +115,12 @@ eval if defined!(__wasi__) {
         return c::readlinkat(dirfd, path, buf, len)
     }
 
+    /// Sets `t` to `sec` seconds and `nsec` nanoseconds; false when `sec`
+    /// does not fit time_t.
+    pub inline fn timespec_set(t: unsafe *Timespec, sec: i64, nsec: i64) unsafe -> bool {
+        return c::os::timespec_set(t, sec, nsec)
+    }
+
     /// utimensat of the open file `fd`: `times` is two timespecs, access then
     /// modification, with UTIME_OMIT in tv_nsec leaving one as it is.
     pub inline fn futimens(fd: i32, times: unsafe *const Timespec) unsafe -> i32 {

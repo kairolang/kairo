@@ -47,6 +47,13 @@ using dirent_s = struct ::dirent;
 using mode_t_alias = ::mode_t;
 using stat_t = struct ::stat;
 using timespec_s = struct ::timespec;
+/* As posix.hh's: a timespec from 64-bit seconds and nanoseconds (time_t is
+ * 64 bits here, so it always fits). */
+inline bool timespec_set(timespec_s *t, long long sec, long long nsec) {
+    t->tv_sec = static_cast<time_t>(sec);
+    t->tv_nsec = static_cast<long>(nsec);
+    return static_cast<long long>(t->tv_sec) == sec;
+}
 
 inline wasi_errno wasi_fd_read(int fd, const wasi_iovec *iovs, size_t n, __wasi_size_t *nread) {
     return __wasi_fd_read(fd, iovs, n, nread);

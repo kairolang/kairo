@@ -61,6 +61,9 @@ eval if defined!(__linux__) {
     /// `struct io_uring_getevents_arg`, io_uring_enter's argument under
     /// IORING_ENTER_EXT_ARG.
     pub type IoUringGeteventsArg = c::os::io_uring_getevents_arg
+    /// The head of one inotify record: `wd`, `mask`, `cookie`, `len`; the
+    /// name's `len` bytes follow it.
+    pub type InotifyEventHead = c::os::inotify_event_head
 
     // libc layouts the kernel shares (pinned against it in linux.hh)
 

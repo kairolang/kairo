@@ -45,6 +45,44 @@ prot inline fn nul_at(b: [const u8;]) -> usize {
     return n
 }
 
+/// Appends `s`, UTF-16 up to its first zero unit, to `out` as WTF-8. An
+/// unpaired surrogate is kept as its own three bytes.
+prot fn push_wtf8(@inout out: [u8], s: [const u16;]) {
+    const n        = s.size()
+    var   i: usize = 0
+    while i < n {
+        var c = s[i] as u32
+        if c == 0 {
+            break
+        }
+
+        ++i
+        if c >= 0xD800 && c < 0xDC00 && i < n {
+            const lo = s[i] as u32
+            if lo >= 0xDC00 && lo < 0xE000 {
+                c = 0x10000 + ((c - 0xD800) << 10) + (lo - 0xDC00)
+                ++i
+            }
+        }
+
+        if c < 0x80 {
+            out.push(c as u8)
+        } else if c < 0x800 {
+            out.push((0xC0 | (c >> 6)) as u8)
+            out.push((0x80 | (c & 0x3F)) as u8)
+        } else if c < 0x10000 {
+            out.push((0xE0 | (c >> 12)) as u8)
+            out.push((0x80 | ((c >> 6) & 0x3F)) as u8)
+            out.push((0x80 | (c & 0x3F)) as u8)
+        } else {
+            out.push((0xF0 | (c >> 18)) as u8)
+            out.push((0x80 | ((c >> 12) & 0x3F)) as u8)
+            out.push((0x80 | ((c >> 6) & 0x3F)) as u8)
+            out.push((0x80 | (c & 0x3F)) as u8)
+        }
+    }
+}
+
 /// A borrowed platform string. It owns nothing and is valid while the text
 /// it views is.
 pub struct OsStr {
@@ -159,42 +197,9 @@ pub class OsString {
     /// Owns `s`, UTF-16 up to its first zero unit, as WTF-8. An unpaired
     /// surrogate is kept as its own three bytes.
     pub static fn from_wide(s: [const u16;]) -> OsString {
-        var   out = OsString()
-        const n   = s.size()
-        out._buf.reserve(n + 1)
-        var i: usize = 0
-        while i < n {
-            var c = s[i] as u32
-            if c == 0 {
-                break
-            }
-
-            ++i
-            if c >= 0xD800 && c < 0xDC00 && i < n {
-                const lo = s[i] as u32
-                if lo >= 0xDC00 && lo < 0xE000 {
-                    c = 0x10000 + ((c - 0xD800) << 10) + (lo - 0xDC00)
-                    ++i
-                }
-            }
-
-            if c < 0x80 {
-                out._buf.push(c as u8)
-            } else if c < 0x800 {
-                out._buf.push((0xC0 | (c >> 6)) as u8)
-                out._buf.push((0x80 | (c & 0x3F)) as u8)
-            } else if c < 0x10000 {
-                out._buf.push((0xE0 | (c >> 12)) as u8)
-                out._buf.push((0x80 | ((c >> 6) & 0x3F)) as u8)
-                out._buf.push((0x80 | (c & 0x3F)) as u8)
-            } else {
-                out._buf.push((0xF0 | (c >> 18)) as u8)
-                out._buf.push((0x80 | ((c >> 12) & 0x3F)) as u8)
-                out._buf.push((0x80 | ((c >> 6) & 0x3F)) as u8)
-                out._buf.push((0x80 | (c & 0x3F)) as u8)
-            }
-        }
-
+        var out = OsString()
+        out._buf.reserve(s.size() + 1)
+        push_wtf8(&out._buf, s)
         if out._buf.size() != 0 {
             out._buf.push(0)
         }

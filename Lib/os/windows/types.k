@@ -59,6 +59,14 @@ eval if defined!(_WIN32) {
     pub type LARGE_INTEGER = c::LARGE_INTEGER
     pub type FILETIME = c::FILETIME
     pub type OVERLAPPED = c::OVERLAPPED
+    /// One record of ReadDirectoryChangesW: `NextEntryOffset` (0 for the
+    /// last), `Action`, `FileNameLength` in bytes, then the name, UTF-16
+    /// with no terminator.
+    pub type FILE_NOTIFY_INFORMATION = c::FILE_NOTIFY_INFORMATION
+    /// One record of ReadDirectoryChangesExW's extended class: the fields
+    /// of `FILE_NOTIFY_INFORMATION` plus the entry's attributes, times,
+    /// size and file id; the name starts at byte 84.
+    pub type FILE_NOTIFY_EXTENDED_INFORMATION = c::os::file_notify_extended
     pub type OVERLAPPED_ENTRY = c::OVERLAPPED_ENTRY
     pub type SECURITY_ATTRIBUTES = c::SECURITY_ATTRIBUTES
     pub type SYSTEM_INFO = c::SYSTEM_INFO
