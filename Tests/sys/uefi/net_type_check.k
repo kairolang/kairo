@@ -7,7 +7,7 @@
 // MATRIX: net::connect hand:connect_posix hand:connect_posix hand:connect_posix hand:connect_posix hand:connect_uefi connect hand:connect_wasip2 lost lost lost lost
 // MATRIX: net::lookup hand:lookup_posix hand:lookup_posix hand:lookup_posix hand:lookup_posix hand:lookup_uefi hand:lookup_windows hand:lookup_wasip2 lost lost lost lost
 // CHECK-NOT: error
-// LOST-DAG: error [{{[A-Z0-9]+}}]: 'unix' is unavailable: UEFI has no Unix sockets
+// LOST-DAG: error [{{[A-Z0-9]+}}]: 'unix' is unavailable: the tier's sockets have no Unix family
 // LOST-DAG: error [{{[A-Z0-9]+}}]: 'unix_abstract' is unavailable: abstract Unix names are Linux's
 
 // --- lit wiring -----------------------------------------------------------

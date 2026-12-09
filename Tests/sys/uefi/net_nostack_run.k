@@ -48,13 +48,6 @@ fn check() panic(NetError!) {
     } catch e: Unsupported {
         say("bind: Unsupported")
     }
-
-    try {
-        net::open(net::Family::Unix, net::Kind::Stream)
-        say("unix: no error")
-    } catch e: Unsupported {
-        say("unix: Unsupported")
-    }
 }
 
 ffi "c" fn efi_main(image: EFI_HANDLE, st: unsafe *EFI_SYSTEM_TABLE) -> EFI_STATUS {
@@ -75,7 +68,6 @@ ffi "c" fn efi_main(image: EFI_HANDLE, st: unsafe *EFI_SYSTEM_TABLE) -> EFI_STAT
 // CHECK-NEXT: connect: Unsupported
 // CHECK-NEXT: lookup: Unsupported
 // CHECK-NEXT: bind: Unsupported
-// CHECK-NEXT: unix: Unsupported
 // CHECK-NEXT: net done
 
 // --- lit wiring -----------------------------------------------------------
