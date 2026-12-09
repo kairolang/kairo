@@ -104,6 +104,8 @@ eval if defined!(__APPLE__) {
 
 eval if defined!(_WIN32) && !defined!(__UEFI__) {
     import builtin::ctypes::c_wchar
+    import module::handle::Handle
+    import module::pipe
     import os::windows::misc as win_misc
     import os::windows::shim as win_shim
     import os::windows::sys as win
@@ -1142,14 +1144,28 @@ pub class Watcher {
         }
 
         const id = self.next
-        self.ws.push(Watch { id: id, scope: scope, what: what, live: true })
-        const wi = self.ws.size() - 1
+        // a slot of a watch that ended and whose backend let go is used again
+        var wi = self.ws.size()
+        for var i: usize = 0; i < self.ws.size(); ++i {
+            if !self.ws[i].live && os_released(self, i) {
+                wi = i
+                break
+            }
+        }
+
+        if wi == self.ws.size() {
+            self.ws.push(Watch { id: id, scope: scope, what: what, live: true })
+        } else {
+            self.ws[wi] = Watch { id: id, scope: scope, what: what, live: true }
+        }
+
         self.adding  = wi
         self.add_err = null
         try {
             os_add(&self, &p, wi, path)
         } catch e {
             self.ws[wi].live = false
+            os_drop(&self, wi)
             self.adding      = 0xFFFFFFFF
             panic e
         }
@@ -1210,6 +1226,13 @@ pub class Watcher {
 
         self.late.clear()
         os_close(&self, &p)
+    }
+
+    eval if defined!(KAIRO_SYS_TEST) {
+        /// Test builds only: the watch records the watcher holds, live or not.
+        pub fn test_slots(const self) -> usize {
+            return self.ws.size()
+        }
     }
 
     eval if defined!(_WIN32) && !defined!(__UEFI__) && defined!(KAIRO_SYS_TEST) {
@@ -1285,6 +1308,18 @@ priv fn stop_watch(@inout w: Watcher, @inout out: Batch, wi: usize, err: IoError
     out.push_stopped(w.ws[wi].id, err)
     w.ws[wi].live = false
     os_drop(&w, wi)
+}
+
+// Delivers alone, now, each held rename half of `owner` about `name`: no
+// newer event about a name may come before it (W3, W6). The owner and the
+// name are the backend's: a directory's descriptor and a name (Linux), a
+// watch and a path below its root (kqueue, FSEvents).
+priv fn flush_held(@inout w: Watcher, @inout out: Batch, owner: u32, name: [const u8;]) unsafe {
+    for var s: usize = 0; s < PAIR_SLOTS; ++s {
+        if w.pairs.used(s) && os_half_owner(w, s) == owner && same_bytes(w.pairs.name(s), name) {
+            os_flush_half(&w, &out, s)
+        }
+    }
 }
 
 // A view of `n` bytes at `p`. Unsafe: they stay unchanged while it is used.
@@ -1857,6 +1892,11 @@ eval if defined!(__linux__) {
             w.e.nodes[ix(x)].parent = if x == n => NONE else => w.e.nodes[ix(x)].parent
             lx_free(&w, &out, x)
         }
+    }
+
+    // Whether nothing of the backend's refers to watch `wi` any more.
+    priv fn os_released(const w: Watcher, wi: usize) -> bool {
+        return w.ws[wi].root == NONE && w.ws[wi].entry == NONE && w.ws[wi].up == NONE && w.ws[wi].fd == -1
     }
 
     // Drops every node of watch `wi`, and lets its anchor go.
@@ -2641,7 +2681,7 @@ eval if defined!(__linux__) {
         // a held half with this name in this directory goes first, so the
         // events about the name stay in order
         if name.size() != 0 {
-            lx_flush_name(&w, &out, wd, name)
+            flush_held(&w, &out, wd as u32, name)
             lx_chain(&w, first)
         }
 
@@ -2881,6 +2921,18 @@ eval if defined!(__linux__) {
 
     priv fn lx_move(@inout w: Watcher, @inout out: Batch, wd: i32, mask: u32, cookie: u32, name: [const u8;]) unsafe {
         const isdir = (mask & linux_shim::IN_ISDIR) != 0
+        // an older half about this name goes first
+        if (mask & linux_shim::IN_MOVED_TO) != 0 {
+            const mine? = w.pairs.find(cookie)
+            for var k: usize = 0; k < PAIR_SLOTS; ++k {
+                if (mine == null || mine != k) && w.pairs.used(k) && w.pairs.a(k) == wd as u32 && same_bytes(w.pairs.name(k), name) {
+                    lx_flush_slot(&w, &out, k)
+                }
+            }
+        } else {
+            flush_held(&w, &out, wd as u32, name)
+        }
+
         if (mask & linux_shim::IN_MOVED_FROM) != 0 {
             var s = w.pairs.free() ?? PAIR_SLOTS
             if s == PAIR_SLOTS {
@@ -2947,12 +2999,13 @@ eval if defined!(__linux__) {
         lx_resolve(&w, &out, fwd, from, -1, b"", isdir)
     }
 
-    priv fn lx_flush_name(@inout w: Watcher, @inout out: Batch, wd: i32, name: [const u8;]) unsafe {
-        for var s: usize = 0; s < PAIR_SLOTS; ++s {
-            if w.pairs.used(s) && w.pairs.a(s) == wd as u32 && same_bytes(w.pairs.name(s), name) {
-                lx_flush_slot(&w, &out, s)
-            }
-        }
+    // flush_held's hooks: a half belongs to its directory's descriptor
+    priv fn os_half_owner(const w: Watcher, s: usize) -> u32 {
+        return w.pairs.a(s)
+    }
+
+    priv fn os_flush_half(@inout w: Watcher, @inout out: Batch, s: usize) unsafe {
+        lx_flush_slot(&w, &out, s)
     }
 
     priv fn lx_expire(@inout w: Watcher, @inout out: Batch) unsafe {
@@ -3237,6 +3290,14 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         pub var kill:  [unsafe *Root] // ended inside a take: cancelled at its end
         pub var wide:  [u16]          // scratch: a full path
         pub var units: [u16]          // scratch: a long name
+        // a read always in flight on a private pipe, for the watcher's whole
+        // life: close cancels it, so the last take comes even with no watch
+        pub var lsrc:  poll::Source
+        pub var lrec:  poll::Op
+        pub var lbuf:  [u8; 1]
+        pub var lread: isize = -1
+        pub var lwrite: isize = -1
+        pub var lflight: bool = false
 
         pub fn Engine(self) {}
 
@@ -3277,6 +3338,26 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         w.e.roots.clear()
         w.e.kill.clear()
         win_ex()
+        var ends = pipe::create(true)
+        w.e.lread  = Handle::release(ends.read).value
+        w.e.lwrite = Handle::release(ends.write).value
+        try {
+            p.attach(&w.e.lsrc, RawHandle { value: w.e.lread }, w.key)
+        } catch e {
+            win::CloseHandle(hnd(w.e.lread))
+            win::CloseHandle(hnd(w.e.lwrite))
+            panic e
+        }
+
+        var view: [u8;] = w.e.lbuf[0..1]
+        try {
+            p.submit_read(&w.e.lsrc, &w.e.lrec, &view, null)
+        } catch e {
+            cold::fail_spawn(winerror::ERROR_INVALID_HANDLE as i32)
+        }
+
+        w.e.lflight = true
+        w.flight += 1
     }
 
     // Opens the directory `path` for change records.
@@ -3469,6 +3550,28 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         }
     }
 
+    // flush_held's hooks: Windows holds a half inside its handle's record
+    // and pairs it within one completion, so no slot is ever held
+    priv fn os_half_owner(const w: Watcher, s: usize) -> u32 {
+        return NONE
+    }
+
+    priv fn os_flush_half(@inout w: Watcher, @inout out: Batch, s: usize) unsafe {
+        w.pairs.release(s)
+    }
+
+    // Whether no handle of watch `wi` is left; a cancelled one goes when
+    // its completion is taken.
+    priv fn os_released(const w: Watcher, wi: usize) -> bool {
+        for var i: usize = 0; i < w.e.roots.size(); ++i {
+            if unsafe w.e.roots[i]->watch == wi {
+                return false
+            }
+        }
+
+        return true
+    }
+
     // Watch `wi` ended inside a take: its handles are cancelled when it ends.
     priv fn os_drop(@inout w: Watcher, wi: usize) {
         for var i: usize = 0; i < w.e.roots.size(); ++i {
@@ -3494,8 +3597,8 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             }
         }
 
-        if w.flight == 0 {
-            win_finish(&w, &p)
+        if w.e.lflight {
+            p.cancel(&w.e.lsrc, &w.e.lrec)
         }
     }
 
@@ -3523,6 +3626,15 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             win_free(&w, &p, w.e.roots[w.e.roots.size() - 1])
         }
 
+        try {
+            p.detach(&w.e.lsrc)
+        } catch e {
+        }
+
+        win::CloseHandle(hnd(w.e.lread))
+        win::CloseHandle(hnd(w.e.lwrite))
+        w.e.lread  = -1
+        w.e.lwrite = -1
         w.e.kill.clear()
         w.pairs.clear()
         w.ws.clear()
@@ -3554,6 +3666,18 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             default {
                 crash!("sys::watch: take of a completion that is not the watcher's")
             }
+        }
+
+        if ck == w.key && ct == (&w.e.lrec as unsafe *poll::Op) as usize {
+            // the life read ends only when close cancels it (no one writes the pipe)
+            w.e.lflight = false
+            w.flight -= 1
+            if w.state == CLOSING && w.flight == 0 {
+                win_finish(&w, &p)
+                return false
+            }
+
+            return true
         }
 
         var r: unsafe *Root = &null
@@ -3763,7 +3887,8 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         var off: usize = 0
         var first = true
         loop {
-            if off + 12 > bytes {
+            // a watch that ended on an earlier record of this buffer: Stopped is its last event
+            if off + 12 > bytes || !w.ws[wi].live {
                 break
             }
 
@@ -4217,7 +4342,7 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         }
 
         const wi = kx(w.e.nodes[kx(x)].watch)
-        if !w.ws[wi].live {
+        if !w.ws[wi].live || kq_detached(w, wi, x) {
             return
         }
 
@@ -4267,6 +4392,25 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             kq_emit(&w, &out, K_MODIFIED, wi, x, null)
         } else if (notes & (kq_event::NOTE_ATTRIB | kq_event::NOTE_LINK)) != 0 && what.metadata {
             kq_emit(&w, &out, K_METADATA, wi, x, null)
+        }
+    }
+
+    // Whether node `x` is out of its watch's tree: it or a directory above
+    // it moved away and waits for its rename's other end. Its path is not
+    // known until then, and its rename's event says what changed.
+    priv fn kq_detached(const w: Watcher, wi: usize, x: u32) -> bool {
+        var y = x
+        loop {
+            if w.e.nodes[kx(y)].held {
+                return true
+            }
+
+            const up = w.e.nodes[kx(y)].parent
+            if up == NONE {
+                return y != w.ws[wi].root && y != w.ws[wi].entry
+            }
+
+            y = up
         }
     }
 
@@ -4397,6 +4541,28 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     priv fn os_remove(@inout w: Watcher, @inout p: Poller, wi: usize) unsafe {
         w.ws[wi].live = false
         os_drop(&w, wi)
+    }
+
+    // Whether nothing of the backend's refers to watch `wi` any more: its
+    // nodes, its stream, a held FSEvents half naming it.
+    priv fn os_released(const w: Watcher, wi: usize) -> bool {
+        if w.ws[wi].root != NONE || w.ws[wi].entry != NONE {
+            return false
+        }
+
+        eval if defined!(__APPLE__) {
+            if wi < w.e.fse.streams.size() && w.e.fse.streams[wi] != 0 {
+                return false
+            }
+
+            for var s: usize = 0; s < PAIR_SLOTS; ++s {
+                if w.pairs.used(s) && w.pairs.b(s) != 0 && w.pairs.a(s) == wi as u32 {
+                    return false
+                }
+            }
+        }
+
+        return true
     }
 
     // Opens the entry `name` in the directory open at `dirfd` for vnode
@@ -4622,6 +4788,21 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
 
     priv fn kq_apply(@inout w: Watcher, @inout out: Batch, wi: usize, x: u32, d: Diff, const old: [Ent], const cur: [Ent]) unsafe {
         const entry = w.ws[wi].scope == Scope::Entry
+        if !entry && d.kind != D_REMOVED && d.kind != D_DROPPED {
+            // a half held about the name this one now carries goes first;
+            // one with this entry's own inode is its partner, and stays
+            kq_path_of(&w, x, cur[d.cur].name)
+            var path: [u8] = w.e.text
+            w.e.text = []
+            for var s: usize = 0; s < PAIR_SLOTS; ++s {
+                if w.pairs.used(s) && os_half_owner(w, s) == wi as u32 && same_bytes(w.pairs.name(s), path) && !(w.pairs.b(s) == 0 && w.pairs.key(s) == cur[d.cur].ino) {
+                    kq_flush(&w, &out, s)
+                }
+            }
+
+            w.e.text = path
+        }
+
         if d.kind == D_RENAMED {
             const n = old[d.old].node
             if entry {
@@ -4713,6 +4894,40 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         const n = kq_cover(&w, &out, x, cur[e].name, cur[e].dev, cur[e].ino, cur[e].ty)
         if n != NONE && w.ws[wi].live {
             kq_emit(&w, &out, K_CREATED, wi, n, kq_type_of(cur[e].ty))
+        }
+    }
+
+    // flush_held's hooks: a half belongs to its watch, and names a path
+    // below the watch's root
+    priv fn os_half_owner(const w: Watcher, s: usize) -> u32 {
+        if w.pairs.b(s) != 0 {
+            return w.pairs.a(s)
+        }
+
+        return w.e.nodes[kx(w.pairs.a(s))].watch
+    }
+
+    priv fn os_flush_half(@inout w: Watcher, @inout out: Batch, s: usize) unsafe {
+        kq_flush(&w, &out, s)
+    }
+
+    // The path of name `name` in directory node `x`, below the watch's root,
+    // into `w.e.text`.
+    priv fn kq_path_of(@inout w: Watcher, x: u32, name: [const u8;]) {
+        var b = Batch()
+        kq_put_path(&w, &b, x)
+        w.e.text.clear()
+        const t = b.text_view(0)
+        for var k: usize = 0; k < t.size(); ++k {
+            w.e.text.push(t[k])
+        }
+
+        if w.e.text.size() != 0 {
+            w.e.text.push(0x2F)
+        }
+
+        for var k: usize = 0; k < name.size(); ++k {
+            w.e.text.push(name[k])
         }
     }
 
@@ -5170,6 +5385,26 @@ eval if defined!(__APPLE__) {
 
         fse::fsevents_close(w.e.fse.streams[wi] as unsafe *void)
         fse::watch_queue_drain(w.e.fse.queue)
+        // records of the stream not taken yet would go to a watch that
+        // gets this slot later
+        fse_lock(&w.e.fse)
+        var at: usize = 0
+        var keep: usize = 0
+        while at + FSE_HEAD <= w.e.fse.ring.size() {
+            const len  = FSE_HEAD + fse_get32(w.e.fse.ring, at + 16) as usize
+            if fse_get32(w.e.fse.ring, at) as usize != wi {
+                for var k: usize = 0; k < len; ++k {
+                    w.e.fse.ring[keep + k] = w.e.fse.ring[at + k]
+                }
+
+                keep += len
+            }
+
+            at += len
+        }
+
+        w.e.fse.ring.truncate(keep)
+        fse_unlock(&w.e.fse)
         @destroy unsafe (w.e.fse.infos[wi] as *FseInfo)
         w.e.fse.streams[wi] = 0
         w.e.fse.infos[wi]   = &null
@@ -5280,6 +5515,13 @@ eval if defined!(__APPLE__) {
         settle(r, exists, &w.e.fse.kinds)
         const what = w.ws[wi].what
         const id32 = w.ws[wi].id
+        // a half held about this path goes first, unless this record is its partner
+        for var s: usize = 0; s < PAIR_SLOTS; ++s {
+            if w.pairs.used(s) && w.pairs.b(s) != 0 && w.pairs.a(s) == wi as u32 && same_bytes(w.pairs.name(s), rel) && w.pairs.key(s) != id {
+                kq_flush(&w, &out, s)
+            }
+        }
+
         for var k: usize = 0; k < w.e.fse.kinds.size() && w.ws[wi].live; ++k {
             const kind = w.e.fse.kinds[k]
             const a = out.mark()

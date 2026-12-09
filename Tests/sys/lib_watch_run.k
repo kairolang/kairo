@@ -761,6 +761,20 @@ fn parser(@inout p: poll::Poller) panic(NetError!) {
 
     check(54, "a record of an unknown descriptor is dropped", last_about(log, "ghost") == "", log)
     check(23, "halves 5 ms apart: paired", has(log, f"{id} R p>q"), log)
+    // W3: f renamed away (its half held), then g renamed onto f: f's
+    // Removed comes before the rename that names f last
+    log.clear()
+    rec.clear()
+    record(&rec, wd, 0x40, 81, "f")
+    record(&rec, wd, 0x40, 82, "g")
+    record(&rec, wd, 0x80, 82, "f")
+    w.test_feed(rec, &b)
+    for e in b {
+        log.push(word(e))
+    }
+
+    pump(&p, &w, &log, 30)
+    check(93, "a held half goes before a newer event about its name", at(log, f"{id} D f") < at(log, f"{id} R g>f"), log)
     log.clear()
     rec.clear()
     record(&rec, wd, 0x40, 78, "r")
@@ -1152,6 +1166,29 @@ fn moved_pending(@inout p: poll::Poller) panic(NetError!) {
     check(91, "a waiting subtree moved out of its origin", good, log)
 }
 
+// 9 of the review: the watch records stay bounded by the watches alive
+fn slots(@inout p: poll::Poller) panic(NetError!) {
+    fresh("ts")
+    var w = watch::Watcher()
+    open_watcher(&p, &w, watch::Limits())
+    var log: [string]
+    for var i: i32 = 0; i < 500; ++i {
+        const id = add(&p, &w, "ts", Scope::Tree, all())
+        try {
+            add(&p, &w, "ts/none", Scope::Tree, all())
+        } catch e {
+        }
+
+        unsafe w.remove(&p, watch::WatchId { value: id })
+    }
+
+    const id = add(&p, &w, "ts", Scope::Children, all())
+    touch("ts/x")
+    pump(&p, &w, &log, 30)
+    check(92, "removed and failed watches give their records back", w.test_slots() <= 3 && has(log, f"{id} C x"), log)
+    shut(&p, &w)
+}
+
 fn main() -> i32 {
     eval if defined!(POLL_EPOLL) {
         poll::test_allow_io_uring(false)
@@ -1176,6 +1213,7 @@ fn main() -> i32 {
         emfile(&p)
         race(&p)
         moved_pending(&p)
+        slots(&p)
     } catch e {
         say("FAIL: raised")
         return 1

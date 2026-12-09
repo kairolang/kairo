@@ -276,6 +276,9 @@ fn run(@inout p: poll::Poller) panic(NetError!) {
     pump(&p, &w, &log, 200)
     check_native(43, "anchor removed: Stopped", has(log, f"{g} X"), log)
     check(46, "close: nothing completes after", shut(&p, &w) == 1, log)
+    // a watcher with no watch still ends with one take that says false
+    unsafe w.open(&p, 3, watch::Limits())
+    check(39, "close of a watcher with no watch: take false once", shut(&p, &w) == 1, log)
 }
 
 fn main() -> i32 {
