@@ -35,6 +35,7 @@ unsigned char *os_uefi_more(size_t min_bytes, size_t *len);
 void           kairo_static_heap_set_grow(unsigned char *(*hook)(size_t, size_t *));
 #if defined(__i386__) || defined(__x86_64__)
 void os_x86_faults_install(void);
+void os_x86_faults_uninstall(void);
 #endif
 void os_thread_boot(void);
 void os_thread_boot_undo(void);
@@ -81,5 +82,8 @@ size_t os_uefi_start(void *image, void *system_table) {
     size_t status = efi_main(image, system_table);
     os_thread_shutdown();
     os_thread_boot_undo();
+#if defined(__i386__) || defined(__x86_64__)
+    os_x86_faults_uninstall();
+#endif
     return status;
 }

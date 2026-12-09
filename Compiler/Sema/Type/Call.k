@@ -75,7 +75,10 @@ import AST::DeclFacts::{
     param_type_pack_param,
     peel_ref,
 }
-import AST::ExprFacts::explicit_canon_args
+import AST::ExprFacts::{
+    explicit_canon_args,
+    strip_parens,
+}
 import AST::LangItems::{
     ALLOC_FN_OVERLOADS,
     AllocFn,
@@ -96,6 +99,7 @@ import AST::Node::CanonicalNodes::{
     canon_has_const,
     canon_quals,
     canon_unqual,
+    is_reserved_lane_name,
 }
 import AST::Node::Casting::{
     cast,
@@ -189,6 +193,10 @@ import Sema::Type::Conversion::ImplicitRank
 import Sema::Type::GenericBodyUse::{
     BodyUse,
     GenericBodyUseScan,
+}
+import Sema::Type::LaneRules::{
+    LaneFormKind,
+    LaneOps,
 }
 import Sema::Type::Member::{
     ChainInfo,
@@ -2632,6 +2640,16 @@ pub class <T: type> CallTyping {
                 return &null
             }
 
+            // `__builtin_simd_splat<V>(x)` and the other forms, and a
+            // lane type called as a constructor: N leaves the
+            // name unbound for this.
+            if !id->is_bound()
+                && is_reserved_lane_name(
+                    self.dyn()->sc->ctx->get_spelling(id->name),
+                ) {
+                return self._lane_form(n, id)
+            }
+
             if !id->is_bound() {
                 self.dyn()->mark_unknown(n)
                 return &null
@@ -3245,6 +3263,94 @@ pub class <T: type> CallTyping {
     /// for OverloadResolution to bind before deduction (Compiler/Spec/Eval.md#generic-value-parameters; the
     /// "explicit generic arguments are ignored" ticket). One that did not
     /// resolve leaves the list empty: the call deduces as it did before.
+    /// A lane form's call: its arguments typed left to right against what
+    /// the form and its type argument make them, then LaneOps' rules.
+    priv fn _lane_form(self, n: *CallExpr, id: *NamedIdentExpr) -> *Type? {
+        var lanes          = LaneOps(self.dyn()->sc, &self.dyn()->tu)
+        var name           = self.dyn()->sc->ctx->get_spelling(id->name)
+        var targs: [*Type]
+        if !explicit_canon_args(&id->generic_args, &targs) {
+            // A dependent type argument: the instance decides.
+            for var i: usize = 0; i < n->args.size(); ++i {
+                self.dyn()->type_of(n->args[i], &null)
+            }
+
+            self.dyn()->mark_unknown(n)
+            return &null
+        }
+
+        var f               = lanes.form_of(n, id, name, &targs, n->args.size())
+        var args:  [*Expr]
+        var types: [*Type?]
+        var bad             = false
+        for var i: usize = 0; i < n->args.size(); ++i {
+            var *a = n->args[i]
+            // A shuffle's indices are each an integer of any type,
+            // so the list has no element type to join them into; it stays
+            // untyped, a carrier of its elements.
+            var *ix? = if (f.ok
+                           && f.kind == LaneFormKind::Shuffle
+                           && i == 2) => (dyn_cast_if_present<ListLiteralExpr>(
+                           strip_parens(a),
+                       ))
+                       else => &null
+            if ix != &null {
+                for var j: usize = 0; j < ix->elements.size(); ++j {
+                    if self.dyn()->type_of(ix->elements[j], &null) == &null
+                        || ix->elements[j]->is_poisoned() {
+                        bad = true
+                    }
+                }
+
+                args.push(a)
+                types.push(&null)
+                continue
+            }
+
+            var *want? = if (f.ok) => (lanes.form_expected(&f, i)) else => &null
+            var at: *Type? = self.dyn()->type_of(a, want)
+            if f.ok && f.kind == LaneFormKind::Splat && want != &null && at != &null {
+                if !self.dyn()->check_convertible(a, want) {
+                    bad = true
+                }
+            }
+
+            if at == &null || a->is_poisoned() {
+                bad = true
+            }
+
+            args.push(a)
+            types.push(self.dyn()->tu.as_value(at))
+        }
+
+        if !f.ok || bad {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
+        // A dependent form is typed by its result column; its lane rules
+        // wait for the instance.
+        if lanes.form_waits(&f, types) {
+            var *dr? = lanes.form_dependent_result(&f, types)
+            if dr == &null {
+                self.dyn()->mark_unknown(n)
+                return &null
+            }
+
+            n->value_category = Expr::ValueCategory::RValue
+            return dr
+        }
+
+        var *r? = lanes.form_result(n, &f, args, types)
+        if r == &null {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
+        n->value_category = Expr::ValueCategory::RValue
+        return r
+    }
+
     priv fn _set_explicit(self, gargs: *FrozenList<ChainType::GenericArg>) {
         var eargs: *[*Type] = &self.dyn()->ovl.explicit_args
         eargs->clear()

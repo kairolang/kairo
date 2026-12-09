@@ -36,6 +36,7 @@
 
 #if defined(__i386__) || defined(__x86_64__)
 void os_x86_say(const unsigned char *msg, size_t len);
+void os_x86_faults_uninstall(void);
 #endif
 
 #ifdef __KAIRO_SYSTEM_STATIC_HEAP__
@@ -47,11 +48,13 @@ _Bool kairo_static_heap_add_region(unsigned char *ptr, size_t len);
  * services end */
 void os_uefi_gate(void (*fn)(void *), void *arg);
 void os_thread_keep_hz(void);
+void os_thread_boot_undo(void);
 #else
 /* A --freestanding build has no scheduler (thread_rt.c joins it only for a
  * symbol the program uses): one thread, firmware called in place. */
 static void os_uefi_gate(void (*fn)(void *), void *arg) { fn(arg); }
 static void os_thread_keep_hz(void) {}
+static void os_thread_boot_undo(void) {}
 #endif
 
 void *os_uefi_image;
@@ -279,6 +282,12 @@ static void os_uefi_exit_fw(void *unused) {
 #ifdef OS_UEFI_FIRMWARE
     EFI_SYSTEM_TABLE *st = os_uefi_system_table;
     if (!os_uefi_exited && st && st->BootServices && os_uefi_image) {
+        /* firmware runs on after Exit: its thread register and fault
+         * vectors go back first, as when efi_main returns (uefi_start.c) */
+        os_thread_boot_undo();
+#if defined(__i386__) || defined(__x86_64__)
+        os_x86_faults_uninstall();
+#endif
         st->BootServices->Exit(os_uefi_image, EFI_ABORTED, 0, 0);
     }
 #endif

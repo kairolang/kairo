@@ -101,6 +101,7 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
+    LaneVectorType,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -375,7 +376,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             return out
         }
 
-        if isa<FixedArrayType>(c) {
+        if isa<FixedArrayType>(c) || isa<LaneVectorType>(c) {
             return self._init_list(n, c)
         }
 

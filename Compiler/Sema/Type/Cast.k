@@ -144,6 +144,11 @@ import Sema::Type::Conversion::{
     ConvClass,
     ImplicitRank,
 }
+import Sema::Type::LaneRules::{
+    LaneCast,
+    LaneOps,
+    as_lane,
+}
 import Sema::Type::OverloadResolution::{
     ArgInfo,
     OvlOutcome,
@@ -301,6 +306,25 @@ pub class <T: type> CastTyping {
             return &null
         }
 
+        // A lane vector or mask on either side: a value conversion
+        // lane by lane at one count, or a refusal. Never a scalar rung.
+        if mode != CastMode::Unsafe || (as_lane(src) != &null && as_lane(target) != &null) {
+            var lane = LaneOps(self.dyn()->sc, &self.dyn()->tu).check_cast(
+                n,
+                unwrap!(src),
+                unwrap!(target),
+            )
+
+            if lane == LaneCast::Refused {
+                self.dyn()->poison_only(n)
+                return &null
+            }
+
+            if lane != LaneCast::NotLane {
+                return target
+            }
+        }
+
         if mode == CastMode::Const {
             self.dyn()->fail(
                 n,
@@ -400,6 +424,7 @@ pub class <T: type> CastTyping {
                 }
             }
 
+            n->reinterpret = true
             return target
         }
 

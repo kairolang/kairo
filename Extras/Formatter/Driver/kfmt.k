@@ -17,7 +17,11 @@
 ///        compiler's own AST printer, compared line for line (1.2, 16.3).
 ///        This is the check that catches a line break that changes parsing
 ///        (4.5) or a paren removal that changes the operator tree (9.5);
-///     5. formatting it again changes nothing (1.4).
+///     5. formatting it again changes nothing (1.4);
+///     6. no line of code is indented less than the `{ }` blocks it is in,
+///        unless the input already had such a line. Checks 2-4 compare
+///        the output with the input's parse, so they pass a file the parser
+///        misread; its layout is where that shows.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -206,12 +210,14 @@ fn tree_dump(const u: Parsed) -> string {
     return kept
 }
 
-/// What checks 2 and 3 compare, read from one lexed file.
+/// What checks 2, 3 and 6 compare, read from one lexed file.
 pub struct Sig {
-    var code: [string] ///< code tokens, in order
-    var cmts: [string] ///< comments not travelling with an import, in order
-    var imps: [string] ///< Kairo imports + their comments, sorted (a multiset)
-    var ffis: [string] ///< ffi imports + their comments, in order
+    var code:   [string]     ///< code tokens, in order
+    var code_l: [usize]      ///< the line of each entry of `code`
+    var ragged: usize    = 0 ///< the first code line indented less than its `{ }` depth; 0: none
+    var cmts:   [string]     ///< comments not travelling with an import, in order
+    var imps:   [string]     ///< Kairo imports + their comments, sorted (a multiset)
+    var ffis:   [string]     ///< ffi imports + their comments, in order
 }
 
 /// Comment tokens that travel with import `im` (5.4): the own-line ones
@@ -308,6 +314,16 @@ fn import_names(const im: ImportInfo) -> string {
     return s
 }
 
+/// Columns of the blanks in `s`: a space is one, a tab tab_cols (2.3).
+fn blank_cols(const s: string, set: Settings) -> usize {
+    var cols: usize = 0
+    for var k: usize = 0; k < s.size(); ++k {
+        cols += if s.data()[k] == ('\t' as u8) => tab_cols(set) as usize else => 1
+    }
+
+    return cols
+}
+
 fn signature(f: *Formatter, set: Settings) -> Sig {
     var g = Sig{}
     var n = f->toks.size()
@@ -351,6 +367,10 @@ fn signature(f: *Formatter, set: Settings) -> Sig {
 
     var have      = false
     var prev: u32 = 0
+    // the indentation check (verify's check 6)
+    var fresh         = true
+    var indent: usize = 0
+    var depth:  usize = 0
     for var i: usize = 0; i < n; ++i {
         var t = f->toks[i]
         if have && in_imp[i] == 0 {
@@ -359,22 +379,58 @@ fn signature(f: *Formatter, set: Settings) -> Sig {
             var gtxt = f->_trimmed(prev, t.start)
             if gtxt.size() > 0 {
                 g.code.push("\x01" + squeeze(gtxt.copy()))
+                g.code_l.push(f->_line(prev))
             }
         }
 
         prev = t.end
         have = true
 
-        if t.kind == TokenKind::TkNewLine || t.kind == TokenKind::TkWhitespace {
+        if t.kind == TokenKind::TkNewLine {
+            // the token may carry the next line's indentation after its `\n`
+            var nl  = f->tok_text(i)
+            var cut = nl.size()
+            while cut > 0 && nl.data()[cut - 1] != ('\n' as u8) {
+                cut -= 1
+            }
+
+            fresh  = true
+            indent = blank_cols(nl.subslice(cut, nl.size() - cut), set)
+            continue
+        }
+
+        if t.kind == TokenKind::TkWhitespace {
+            if fresh {
+                indent += blank_cols(f->tok_text(i), set)
+            }
+
             continue
         }
 
         if t.kind == TokenKind::AtComment {
+            fresh = false
             if used[i] == 0 {
                 g.cmts.push(f->_trimmed(t.start, t.end))
             }
 
             continue
+        }
+
+        // a code token that starts a line: a level per open `{`, one fewer
+        // on a line that starts with the `}`. Columns as the renderer counts
+        // them, so a tab-indented input is measured, not taken as ragged.
+        // Comments are skipped: a doc block may sit anywhere.
+        if t.kind == TokenKind::OpRBrace && depth > 0 {
+            depth -= 1
+        }
+
+        if fresh && g.ragged == 0 && indent < depth * (indent_cols(set) as usize) {
+            g.ragged = f->_line(t.start)
+        }
+
+        fresh = false
+        if t.kind == TokenKind::OpLBrace {
+            depth += 1
         }
 
         if in_imp[i] != 0 {
@@ -399,6 +455,7 @@ fn signature(f: *Formatter, set: Settings) -> Sig {
         }
 
         g.code.push(f->tok_text(i))
+        g.code_l.push(f->_line(t.start))
     }
 
     return g
@@ -453,29 +510,49 @@ fn squeeze(const s: string) -> string {
     return out
 }
 
-fn same_list(const a: [string], const b: [string], const what: string, why: *string) -> bool {
-    var n = if a.size() < b.size() => a.size() else => b.size()
-    for var i: usize = 0; i < n; ++i {
-        if a[i] != b[i] {
-            // the entries before it: `f` became `f` alone does not say where
-            var ctx: string = ""
-            var k           = if i > 4 => i - 4 else => 0
-            while k < i {
-                ctx += a[k].copy() + " "
-                k += 1
-            }
+/// `al` / `bl`: the line of each entry of `a` / `b`, or empty.
+fn same_list(const a:    [string],
+             const b:    [string],
+             const al:   [usize],
+             const bl:   [usize],
+             const what: string,
+             why:        *string) -> bool {
+    var n        = if a.size() < b.size() => a.size() else => b.size()
+    var i: usize = 0
+    while i < n && a[i] == b[i] {
+        i += 1
+    }
 
-            *why = f"{what} differ at #{i} (after `{ctx}`): `{a[i]}` became `{b[i]}`"
-            return false
+    if i == n && a.size() == b.size() {
+        return true
+    }
+
+    // the entries before it: `f` became `f` alone does not say where
+    var ctx: string = ""
+    var k           = if i > 4 => i - 4 else => 0
+    while k < i {
+        ctx += a[k].copy() + " "
+        k += 1
+    }
+
+    if i < n {
+        *why = f"{what} differ at #{i} (after `{ctx}`): `{a[i]}` became `{b[i]}`"
+        if i < al.size() && i < bl.size() {
+            *why += f", input line {al[i]}, output line {bl[i]}"
+        }
+    } else if i < a.size() {
+        *why = f"{what}: {a.size()} became {b.size()}, from #{i} (after `{ctx}`): `{a[i]}` dropped"
+        if i < al.size() {
+            *why += f", input line {al[i]}"
+        }
+    } else {
+        *why = f"{what}: {a.size()} became {b.size()}, from #{i} (after `{ctx}`): `{b[i]}` added"
+        if i < bl.size() {
+            *why += f", output line {bl[i]}"
         }
     }
 
-    if a.size() != b.size() {
-        *why = f"{what}: {a.size()} became {b.size()}"
-        return false
-    }
-
-    return true
+    return false
 }
 
 /// The first differing line of two dumps, for the refusal message.
@@ -500,7 +577,7 @@ fn first_diff(a: string, b: string) -> string {
     return f"dump line {line}: `{a.subslice(ls, e - ls)}`"
 }
 
-/// Checks 1-5 on `out`, the formatting of a file whose signature and tree
+/// Checks 1-6 on `out`, the formatting of a file whose signature and tree
 /// dump are `a` and `ta` (taken before the file was released: the output
 /// is parsed in the same instance, and a file that declares a `module` would
 /// otherwise meet its own macros twice). `why` gets the first failure.
@@ -545,20 +622,30 @@ fn verify(ci:             *CompilerInstance,
     }
 
     // 2, 3. the same code, comments and imports
-    var b = signature(&f2, set)
-    if !same_list(a.code, b.code, "code tokens", why) {
+    var b                 = signature(&f2, set)
+    var no_lines: [usize]
+    if !same_list(a.code, b.code, a.code_l, b.code_l, "code tokens", why) {
         return false
     }
 
-    if !same_list(a.cmts, b.cmts, "comments", why) {
+    if !same_list(a.cmts, b.cmts, no_lines, no_lines, "comments", why) {
         return false
     }
 
-    if !same_list(a.imps, b.imps, "imports", why) {
+    if !same_list(a.imps, b.imps, no_lines, no_lines, "imports", why) {
         return false
     }
 
-    if !same_list(a.ffis, b.ffis, "ffi imports", why) {
+    if !same_list(a.ffis, b.ffis, no_lines, no_lines, "ffi imports", why) {
+        return false
+    }
+
+    // 6. the layout shows the nesting: a line indented less than its block
+    // reads as outside it. Same tokens and same tree pass a file the parser
+    // itself misread; this is what such a file looks like. Only for an input
+    // that kept the rule, or a hand-dedented input could never be formatted.
+    if a.ragged == 0 && b.ragged != 0 {
+        *why = f"output line {b.ragged} is indented less than the blocks it is in"
         return false
     }
 

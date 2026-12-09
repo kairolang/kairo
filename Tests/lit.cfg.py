@@ -51,6 +51,10 @@ def _usable_bash():
                 return c
     return None
 
+# The format gives every test its own object store (lit-tools/store_format.py).
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lit-tools"))
+from store_format import PerTestStore as _PerTestStore
+
 _bash = _usable_bash()
 if _bash:
     lit_config.bashPath = _bash
@@ -59,14 +63,14 @@ if _bash:
     # do not take the keyword. The suite's RUN lines need a real shell
     # (`$?`, `{ ...; }`), so force it where that is how it is asked for.
     try:
-        config.test_format = lit.formats.ShTest(execute_external=True)
+        config.test_format = _PerTestStore(execute_external=True)
     except ValueError:
-        config.test_format = lit.formats.ShTest(execute_external=True,
-                                                force_execute_external=True)
+        config.test_format = _PerTestStore(execute_external=True,
+                                           force_execute_external=True)
     config.available_features.add("shell")
 else:
     lit_config.note("no usable bash; using lit's internal shell")
-    config.test_format = lit.formats.ShTest(execute_external=False)
+    config.test_format = _PerTestStore(execute_external=False)
 
 # An MSYS bash (Git's, MSYS2's) rewrites any argument that looks like a POSIX
 # path before handing it to a native program: `--sysroot=/nonexistent` reaches
@@ -555,8 +559,9 @@ if os.path.isdir(_clang_tests) and os.path.isfile(_bundled_clang):
 # cannot pass or fail a test), and --param cache=1 / KAIRO_LIT_CACHE=1 turns
 # them on to test the caches themselves. Either way each run gets its own
 # KAIRO_CACHE_DIR under the build tree, never the user cache directory, and
-# removes it at exit. Parallel tests that race to build the library in it are
-# safe (the library is renamed into place).
+# removes it at exit. Each test's object store (%t.store) is cleared when the
+# test starts, so it starts cold too. Parallel tests that race to build the
+# library in it are safe (the library is renamed into place).
 _cache_param = lit_config.params.get("cache", os.environ.get("KAIRO_LIT_CACHE", ""))
 if str(_cache_param) in ("", "0", "false", "no"):
     config.environment["KAIRO_NO_CACHE"] = "1"

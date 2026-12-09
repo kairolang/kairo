@@ -59,6 +59,14 @@ import Codegen::Spell::Spell::{
 }
 
 extend InterfaceEmitter {
+    /// The constraint an ADT's `operator==` carries: the payload type `t`
+    /// has an `==` whose result converts to `bool` as the body reads it. A
+    /// lane vector's `==` is a lane mask, which does not, so its `T?` has no
+    /// `operator==` rather than one whose body cannot compile.
+    priv fn _payload_eq_constraint(self, const t: string) -> string {
+        return "requires requires (const " + t + "& a) { static_cast<bool>(a == a); }"
+    }
+
     /// `max(floor, alignof(P)...)` over `lay`'s payload structs, the pack
     /// variant's expanded: the initializer of `__kairo_payload_offset`.
     priv fn _payload_offset_init(self,
@@ -699,7 +707,9 @@ extend InterfaceEmitter {
             } case Declarations::AdtRole::ValueCref {
                 return "constexpr const " + ft + "& " + val + "() const" + nx + " { return " + mem + "." + fnm + "; }"
             } case Declarations::AdtRole::Equal {
-                return "constexpr bool operator==(const " + nm + "& o) const" + nx + " requires requires (const " + ft + "& a) { a == a; } { return " + mem + "." + fnm + " == o." + mem + "." + fnm + "; }"
+                return "constexpr bool operator==(const " + nm + "& o) const" + nx + " " + self._payload_eq_constraint(
+                    ft,
+                ) + " { return " + mem + "." + fnm + " == o." + mem + "." + fnm + "; }"
             } default {
                 0
             }
@@ -1359,7 +1369,9 @@ extend InterfaceEmitter {
             } case Declarations::AdtRole::ValueCref {
                 return "constexpr const " + t + "& " + val + "() const" + nx + " { return " + mem + "." + fld + "; }"
             } case Declarations::AdtRole::Equal {
-                return "constexpr bool operator==(const " + nm + "& o) const" + nx + " requires requires (const " + t + "& a) { a == a; } { return " + tag + " == o." + tag + " && ((" + is_null + ") || " + mem + "." + fld + " == o." + mem + "." + fld + "); }"
+                return "constexpr bool operator==(const " + nm + "& o) const" + nx + " " + self._payload_eq_constraint(
+                    t,
+                ) + " { return " + tag + " == o." + tag + " && ((" + is_null + ") || " + mem + "." + fld + " == o." + mem + "." + fld + "); }"
             } default {
                 0
             }

@@ -88,6 +88,7 @@ import AST::PrimitiveLimits::{
 import Codegen::Emit::Convert
 import Codegen::Emit::Decls
 import Codegen::Emit::EmitIR::EmitIR
+import Codegen::Emit::Lanes
 import Codegen::Spell::Spell::Speller
 import Lexer::Immediate::Immediate
 import Location::SourceRange::SourceRange
@@ -877,6 +878,10 @@ extend EmitIR {
     /// decay of one ("taking address of temporary array"), clang does not, and
     /// bodies only ever go through clang.
     prot fn _init_list(self, n: *InitListExpr, bare: bool) {
+        if self._lane_init_list(n) {
+            return
+        }
+
         if n->type_ == &null {
             self._ice(
                 n->range,
@@ -1030,7 +1035,7 @@ extend EmitIR {
                 if il != &null && fc != &null && fc->kind == TypeKind::FixedArrayType {
                     self._init_list(il, true)
                 } else {
-                    self._value(f->value, fd->type_)
+                    self._field_value(f->value, fd->type_, fd)
                 }
             }
         }
@@ -1688,7 +1693,7 @@ extend EmitIR {
             } else if n->pack_index >= 0 && pg != &null && pg->is_pack {
                 self._value(f, n->pack_elem) // the pack field holds the element.
             } else {
-                self._value(f, fd->type_)
+                self._field_value(f, fd->type_, fd)
             }
         }
 
@@ -1862,7 +1867,7 @@ extend EmitIR {
             }
 
             self._cg->out()->spell(f->range, ",")
-            self._value(f->value, fd->type_)
+            self._field_value(f->value, fd->type_, fd)
         }
 
         self._cg->out()->spell(e->range, "}")

@@ -535,7 +535,7 @@ extend EmitIR {
         // As the interface's declaration (a definition with no earlier
         // declaration is the function's first).
         if !is_main {
-            head += Speller::fn_attrs(n)
+            head += Speller::fn_attrs(n, self._cg->opts.target_triple)
             self._cc_mark(n)
         }
 
@@ -708,7 +708,7 @@ extend EmitIR {
         var head = self._spell.owner_template_head(owner)
         head += self._spell.template_head(m)
         var inl = m->is_inline() || self._templated_inline(head)
-        head += Speller::fn_attrs(m)
+        head += Speller::fn_attrs(m, self._cg->opts.target_triple)
         self._cc_mark(m)
         // Out of line, so the class definition stays the same bytes in every
         // TU (invariant 11); see _free_fn.
@@ -1309,7 +1309,9 @@ extend EmitIR {
 
         for var i: usize = 0; i < vps.size(); ++i {
             self._cg->out()->spell(vps[i]->range, "static_assert(")
+            self._eval_ctx += 1
             self.emit(vps[i])
+            self._eval_ctx -= 1
             self._cg->out()->spell(
                 vps[i]->range,
                 ", \"requires clause of '" + self._spell.leaf(f) + "' not satisfied\");",

@@ -128,6 +128,10 @@ import AST::DeclFacts::{
     decl_generic_params,
     decl_name_tok,
 }
+import AST::ExprFacts::{
+    lane_query_of,
+    lane_query_value,
+}
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -185,6 +189,7 @@ import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Registry::DiagID
 import Interop::Clang::HeaderSet::HeaderSet
+import Interop::Clang::Subtarget::feature_words
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
 import Macro::UnknownMacro::{
@@ -206,6 +211,11 @@ import Sema::SemaContext::{
     FoldWaitingType,
     SemaContext,
 }
+import Sema::Type::LaneRules::{
+    lane_form_is_query,
+    lane_query_kind,
+}
+import Sema::Type::TargetFeatures::this_file_line_adds
 import Sema::Type::TypeUtil::TypeUtil
 import Support::FlagSet::FlagSet
 import Token::Token::Token
@@ -1580,6 +1590,18 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     priv fn _macro(self, name: Token) -> bool {
         var nm   = self.ctx->get_spelling(name)
         var *tu? = self.sc->tu
+        // A `@set_file_target` line raises the file's level: a
+        // feature macro its features define is defined here, as it is in
+        // the file's own compile. The rest is the compile line's answer.
+        if tu != &null && !unwrap!(tu)->file_target.is_empty() && self.sc->builtins != &null {
+            var words = feature_words(this_file_line_adds(self.sc))
+            if !words.is_empty()
+                && unwrap!(self.sc->builtins)->macro_predefined_with(words, nm)
+                && !unwrap!(self.sc->builtins)->macro_predefined(nm) {
+                return true
+            }
+        }
+
         if unwrap!(tu)->header_set != &null {
             var unsafe *hs = unsafe (unwrap!(tu)->header_set as unsafe *HeaderSet)
             if hs->macros_known() { // a released set's snapshot too.
@@ -1737,6 +1759,10 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
         if isa_and_present<CallExpr>(e) && self._dq.call_of(unwrap!(e)) != &null {
             return self._declared(cast<CallExpr>(unwrap!(e)))
+        }
+
+        if isa_and_present<CallExpr>(e) && lane_form_is_query(lane_query_kind(cast<CallExpr>(unwrap!(e)))) {
+            return self._lane_query_fact(unwrap!(e))
         }
 
         if isa_and_present<CallExpr>(e) {
@@ -2010,6 +2036,38 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
         self._leaves += 1
         return self._int(self._ce.make(false, if (is_size) => (sz) else => al))
+    }
+
+    /// A lane query of a concrete type: a type fact, answered from
+    /// the type itself once types are resolved.
+    priv fn _lane_query_fact(self, e: *Expr) -> FoldVal {
+        if !self._late() {
+            return self._defer(e, "")
+        }
+
+        var q = lane_query_of(e)
+        if q.t == &null {
+            return self._no(e, "the type of this query is not resolved")
+        }
+
+        if unwrap!(q.t)->is_dependent() || unwrap!(q.t)->is_instantiation_dependent() {
+            return self._dependent_fact(e)
+        }
+
+        var v = lane_query_value(q)
+        if q.word == "lane_count" && v == 0 {
+            return self._no(
+                e,
+                f"'{self._tu.str(q.t)}' is not a lane vector or mask",
+            )
+        }
+
+        self._leaves += 1
+        if q.word == "lane_count" {
+            return self._int(self._ce.make(false, v))
+        }
+
+        return self._bool(v == 1)
     }
 
     /// `is_trivially_copyable!` / `is_trivially_destructible!` of a concrete

@@ -300,6 +300,8 @@ fn io_tu(ar: *ASTArchive, tu: *TranslationUnit) {
 
     ar->decl<Decl>(&tu->global_alloc)
     ar->range(&tu->global_alloc_at)
+    ar->str(&tu->file_target)
+    ar->range(&tu->file_target_at)
 
     ar->decl_arena_list(&tu->dc_decls)
 

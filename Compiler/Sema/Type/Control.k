@@ -120,6 +120,7 @@ import Location::SourceRange::SourceRange
 import Sema::Check::CaptureAnalysis::FreeVarScan
 import Sema::Check::EffectPropagation::canonical_set
 import Sema::Resolve::NameLookup::NameLookup
+import Sema::Type::LaneRules::LaneOps
 import Sema::Type::NullnessFlow::{
     NullEnv,
     Nullness,
@@ -215,6 +216,11 @@ pub class <T: type> ControlTyping {
         }
 
         if self.dyn()->uncalled_fn(e, self.dyn()->tu.builtin(BuiltinKind::Bool)) {
+            return false
+        }
+
+        // A lane comparison read as a condition.
+        if !e->is_poisoned() && LaneOps(self.dyn()->sc, &self.dyn()->tu).mask_condition(e, t) {
             return false
         }
 

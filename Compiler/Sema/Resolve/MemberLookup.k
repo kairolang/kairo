@@ -227,6 +227,41 @@ pub fn extension_target_resolved(e: *Declarations::ExtensionDecl) -> bool {
     return e->target != &null && unwrap!(e->target)->canonical != &null
 }
 
+/// The `final class` `c` is, or an instance of, or null. A class imported
+/// from C++ is not one: its `final` is about C++ derivation, and `extend`
+/// on it adds Kairo members only.
+pub fn final_class_of(c: *Type?) -> *Declarations::ClassDecl? {
+    if !isa_and_present<RecordType>(c) {
+        return &null
+    }
+
+    var *d? = cast<RecordType>(unwrap!(c))->decl
+    if d != &null && decl_is_instance(d) && decl_instantiated_from(d) != &null {
+        d = decl_instantiated_from(d)
+    }
+
+    var *cd? = dyn_cast_if_present<Declarations::ClassDecl>(d)
+    if cd == &null || !unwrap!(cd)->is_final || decl_is_imported(cd) {
+        return &null
+    }
+
+    return cd
+}
+
+/// A list of record-keyed index `m` (ExtensionIndex::by_decl or
+/// hidden_by_decl) extends a `final class`: a list's blocks all extend the
+/// record its key names, so its first block answers for it.
+priv fn _extends_final_class(m: *llvm::DenseMap<u64, [*Declarations::ExtensionDecl]>) -> bool {
+    for var it = m->begin(); it != m->end(); ++it {
+        if it->second.size() > 0
+            && final_class_of(canon_unqual(unwrap!(it->second[0]->target)->canonical)) != &null {
+            return true
+        }
+    }
+
+    return false
+}
+
 /// `a::b::Point<T>` -> `Point`: the name the written target of extension
 /// `e` ends with, read off its path node; "" for a target that is no path
 /// (`[T]`, `*T`, `T?`). Spelling only; for a note, never for lookup.
@@ -297,12 +332,11 @@ pub class MemberLookup {
         ix->built = true
         var fids: [u32]
         self._extension_fids(&fids)
-        var blocks: [*Declarations::ExtensionDecl]
+        var live: [*Declarations::ExtensionDecl]
         for var i: usize = 0; i < fids.size(); ++i {
-            blocks.clear()
-            self._extensions_of_file(fids[i], &blocks)
-            for var j: usize = 0; j < blocks.size(); ++j {
-                self._index_ext(ix, blocks[j], fids[i])
+            var *blocks = self._extensions_of_file(fids[i], &live)
+            for var j: usize = 0; j < blocks->size(); ++j {
+                self._index_ext(ix, (*blocks)[j], fids[i])
             }
         }
     }
@@ -345,39 +379,57 @@ pub class MemberLookup {
     }
 
     /// The `extend` blocks of file `fid` (one _extension_fids gave), in
-    /// source order: a finished file's from the list its Sema left
-    /// (TranslationUnit::extension_decls), whose tree lowerings may rewrite.
-    priv fn _extensions_of_file(self, fid: u32, out: *[*Declarations::ExtensionDecl]) {
+    /// source order: a finished file's list its Sema left
+    /// (TranslationUnit::extension_decls), whose tree lowerings may rewrite,
+    /// else the tree's, read into `live`. Not copied: every MemberLookup's
+    /// index makes this walk.
+    priv fn _extensions_of_file(self,
+                                fid:  u32,
+                                live: *[*Declarations::ExtensionDecl]) -> *[*Declarations::ExtensionDecl] {
+        live->clear()
         var *tu? = unwrap!(self.sc->g->get_context(fid))->tu
         if tu == &null {
-            return
+            return live
         }
 
         // the acquire pairs with Sema's release store after it filled the list
         if __builtin_atomic_load(&tu->sema_complete, MemoryOrder::Acquire) == 0 {
-            extension_decls_in(tu, out)
-            return
+            extension_decls_in(tu, live)
+            return live
         }
 
-        for var j: usize = 0; j < tu->extension_decls.size(); ++j {
-            out->push(tu->extension_decls[j])
-        }
+        return &tu->extension_decls
     }
 
-    /// Every resolved `extend` block this TU sees (extension_visible), in
-    /// the graph's file order and each file's source order: the index's
-    /// blocks in an order that does not depend on addresses.
+    /// A resolved `extend` block of the build is a `final extend` or
+    /// extends a `final class`: without one, no block is closed anywhere,
+    /// and FinalExtensionCheck has nothing to judge. Read off the index,
+    /// which most TUs build for their lookups anyway; the final-class test
+    /// is per extended record here, not per block in every index's walk.
+    pub fn any_closing_extension(self) -> bool {
+        self.index_extensions()
+        var *ix = self._ix()
+        return ix->closing
+            || _extends_final_class(&ix->by_decl)
+            || _extends_final_class(&ix->hidden_by_decl)
+    }
+
+    /// Every resolved `extend` block this TU sees by the file rule
+    /// (extension_file_visible), in the graph's file order and each file's
+    /// source order: the index's blocks in an order that does not depend on
+    /// addresses. A conditional block's gate is the caller's to ask
+    /// (extension_gate_holds), of the blocks it uses: asked of every block,
+    /// it runs DeclaredQuery in every TU for targets the TU never uses.
     pub fn seen_extensions(self, out: *[*Declarations::ExtensionDecl]) {
         var fids: [u32]
         self._extension_fids(&fids)
-        var blocks: [*Declarations::ExtensionDecl]
+        var live: [*Declarations::ExtensionDecl]
         for var i: usize = 0; i < fids.size(); ++i {
-            blocks.clear()
-            self._extensions_of_file(fids[i], &blocks)
-            for var j: usize = 0; j < blocks.size(); ++j {
-                if extension_target_resolved(blocks[j])
-                    && extension_visible(self.sc, blocks[j], fids[i]) {
-                    out->push(blocks[j])
+            var *blocks = self._extensions_of_file(fids[i], &live)
+            for var j: usize = 0; j < blocks->size(); ++j {
+                var *e = (*blocks)[j]
+                if extension_target_resolved(e) && extension_file_visible(self.sc, e, fids[i]) {
+                    out->push(e)
                 }
             }
         }
@@ -403,6 +455,10 @@ pub class MemberLookup {
         }
 
         var *c? = canon_unqual(unwrap!(e->target)->canonical)
+        if e->is_final {
+            ix->closing = true
+        }
+
         if isa_and_present<RecordType>(c) {
             // Keyed by DECL: `extend <T> Vec<T>` contributes to every
             // Vec<X> at name level. RecordType::decl for a dependent

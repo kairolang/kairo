@@ -55,12 +55,17 @@ ffi "c++" import "vector"
 import AST::Context::DeclContext::DeclContext
 import AST::Context::DepLog::dep_log_current
 import AST::Context::SymbolTable::DeclName
+import AST::ExprFacts::{
+    lane_query_of,
+    lane_query_value,
+}
 import AST::Node::Base::{
     Decl,
     Expr,
     Type,
 }
 import AST::Node::CanonicalNodes::{
+    LaneVectorType,
     RecordType,
     canon_unqual,
 }
@@ -421,6 +426,16 @@ pub class ConstEval {
                   ops:  unsafe *[*Type],
                   ty:   *Type?,
                   nexp: u64 = 0) -> *Type {
+        if vk == ValueOp::LaneCount && ops->size() == 1 && !(*ops)[0]->is_dependent() {
+            var *lv? = dyn_cast_if_present<LaneVectorType>(
+                canon_unqual((*ops)[0]),
+            )
+
+            if lv != &null {
+                return self.sc->types->value_arg(false, lv->lanes as u64)
+            }
+        }
+
         var exact            = vk == ValueOp::Unary || vk == ValueOp::Binary || vk == ValueOp::Cast
         var vals: [IntConst]
         for var i: usize = 0; i < ops->size(); ++i {
@@ -963,6 +978,13 @@ pub class ConstEval {
             var extent: u64 = 0
             if self.array_extent_call(e, &extent) == ArrayExtentCall::Size {
                 return self.make(false, extent)
+            }
+
+            // `__builtin_simd_lane_count<V>()` of a concrete V is a type fact
+            // and of a type parameter it is the instance's.
+            var q = lane_query_of(e)
+            if q.word == "lane_count" && !unwrap!(q.t)->is_dependent() && lane_query_value(q) != 0 {
+                return self.make(false, lane_query_value(q))
             }
 
             return self._fail(e, "a call is not evaluated at compile time")

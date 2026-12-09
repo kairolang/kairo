@@ -31,8 +31,8 @@ import builtin::ctypes::c_wchar
 import module::cold
 import module::error::*
 import module::mem
-import module::os_str::*
 import os::arch::thread as arch_thread
+import module::os_str::*
 
 eval if arch_thread::PRESENT {
     import module::standin::clock as standin_clock
@@ -47,6 +47,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
 eval if defined!(__linux__) {
     import os::linux::libc as linux_libc
+    import os::linux::misc as linux_misc
     import os::linux::sys as linux_sys
 }
 
@@ -151,7 +152,11 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             return unsafe linux_sys::gettid() as u64
         } else if defined!(__APPLE__) {
             var id: u64 = 0
-            unsafe darwin_libc::pthread_threadid_np(posix_libc::pthread_self(), unsafe &id)
+            unsafe darwin_libc::pthread_threadid_np(
+                posix_libc::pthread_self(),
+                unsafe &id,
+            )
+
             return id
         } else if defined!(__FreeBSD__) {
             return freebsd_libc::thr_self() as u64
@@ -183,12 +188,18 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     /// ignored: the name is a hint.
     pub fn set_name(name: [const u8;]) {
         eval if arch_thread::PRESENT {
-            unsafe arch_thread::set_name(unsafe (name.data() as unsafe *const u8), name.size())
+            unsafe arch_thread::set_name(
+                unsafe (name.data() as unsafe *const u8),
+                name.size(),
+            )
         } else if defined!(_WIN32) {
             var w = WPath(OsStr::from_bytes(name), true)
             if !w.invalid() {
                 // GetCurrentThread's pseudo handle
-                unsafe win::SetThreadDescription(unsafe ((-2 as isize as usize) as unsafe *void), unsafe w.c_ptr())
+                unsafe win::SetThreadDescription(
+                    unsafe ((-2 as isize as usize) as unsafe *void),
+                    unsafe w.c_ptr(),
+                )
             }
         } else {
             var limit: usize = 15
@@ -211,13 +222,23 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             }
 
             eval if defined!(__linux__) {
-                unsafe linux_libc::pthread_setname_np(posix_libc::pthread_self(), p.c_ptr())
+                unsafe linux_libc::pthread_setname_np(
+                    posix_libc::pthread_self(),
+                    p.c_ptr(),
+                )
             } else if defined!(__APPLE__) {
                 unsafe darwin_libc::pthread_setname_np(p.c_ptr())
             } else if defined!(__FreeBSD__) {
-                unsafe freebsd_libc::pthread_setname_np(posix_libc::pthread_self(), p.c_ptr())
+                unsafe freebsd_libc::pthread_setname_np(
+                    posix_libc::pthread_self(),
+                    p.c_ptr(),
+                )
             } else if defined!(__NetBSD__) {
-                unsafe netbsd_libc::pthread_setname_np(posix_libc::pthread_self(), "%s".c_str(), unsafe (p.c_ptr() as unsafe *void))
+                unsafe netbsd_libc::pthread_setname_np(
+                    posix_libc::pthread_self(),
+                    "%s".c_str(),
+                    unsafe (p.c_ptr() as unsafe *void),
+                )
             }
         }
     }
@@ -243,14 +264,21 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
     // Whether pthread_create itself blocks every signal across the clone and
     // the new thread puts the creator's mask back before its entry runs: musl
-    // does. glibc does from 2.32, but the environment macro carries no glibc
-    // version and a gnu program built on the 2.31 floor runs on 2.31; macOS
-    // and the BSDs are not known to. Where it is false sys does it itself, so
-    // no handler runs on a thread before the thread's own entry.
+    // does, and glibc from 2.32. glibc's release is the headers' the program
+    // is built against: it never runs on an older one. macOS and the BSDs are
+    // not known to. Where it is false sys does it itself, so no handler runs
+    // on a thread before the thread's own entry.
     eval if defined!(__kairo_env_musl__) || defined!(__kairo_env_musleabi__) || defined!(__kairo_env_musleabihf__)
             || defined!(__kairo_env_muslx32__) || defined!(__kairo_env_muslabin32__) || defined!(__kairo_env_muslabi64__)
             || defined!(__kairo_env_muslf32__) || defined!(__kairo_env_muslsf__) || defined!(__kairo_env_muslwali__) {
         priv eval LIBC_MASKS_CREATE: bool = true
+    } else if defined!(__linux__) && (defined!(__kairo_env_gnu__) || defined!(__kairo_env_gnueabi__)
+            || defined!(__kairo_env_gnueabihf__) || defined!(__kairo_env_gnux32__) || defined!(__kairo_env_gnuabin32__)
+            || defined!(__kairo_env_gnuabi64__) || defined!(__kairo_env_gnuf32__) || defined!(__kairo_env_gnuf64__)
+            || defined!(__kairo_env_gnusf__) || defined!(__kairo_env_gnuilp32__) || defined!(__kairo_env_gnut64__)
+            || defined!(__kairo_env_gnueabit64__) || defined!(__kairo_env_gnueabihft64__)) {
+        priv eval LIBC_MASKS_CREATE: bool = linux_misc::GLIBC > 2
+            || (linux_misc::GLIBC == 2 && linux_misc::GLIBC_MINOR >= 32)
     } else {
         priv eval LIBC_MASKS_CREATE: bool = false
     }
@@ -260,18 +288,23 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         // creator's signal mask to put back where sys blocked it.
         priv struct Start {
             pub var entry: Entry
-            pub var arg:   unsafe *void = &null
+            pub var arg:   unsafe *void        = &null
             pub var mask:  posix_types::SigSet
         }
 
         priv fn trampoline(p: unsafe *void) -> unsafe *void {
-            var *s = unsafe (p as unsafe *Start as *Start)
-            const entry = s->entry
-            const unsafe *arg = s->arg
+            var          *s    = unsafe (p as unsafe *Start as *Start)
+            const        entry = s->entry
+            const unsafe *arg  = s->arg
             eval if !LIBC_MASKS_CREATE {
                 var mask = s->mask
-                unsafe posix_libc::sigprocmask(posix_misc::SIG_SETMASK, unsafe &mask, &null)
+                unsafe posix_libc::sigprocmask(
+                    posix_misc::SIG_SETMASK,
+                    unsafe &mask,
+                    &null,
+                )
             }
+
             @destroy s
             unsafe entry(arg)
             return &null
@@ -284,21 +317,42 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
                 unsafe posix_libc::pthread_attr_setstacksize(unsafe &attr, size)
             }
 
-            var *s = @create Start { entry: entry, arg: arg }
+            var *s                        = @create Start { entry: entry, arg: arg }
             var th: posix_types::PthreadT
             // pthread_create returns the error number; errno is not set
             var r: i32 = 0
             eval if LIBC_MASKS_CREATE {
-                r = unsafe posix_libc::pthread_create(unsafe &th, unsafe &attr, trampoline, unsafe (s as unsafe *Start as unsafe *void))
+                r = unsafe posix_libc::pthread_create(
+                    unsafe &th,
+                    unsafe &attr,
+                    trampoline,
+                    unsafe (s as unsafe *Start as unsafe *void),
+                )
             } else {
                 var all:  posix_types::SigSet
                 var prev: posix_types::SigSet
                 unsafe posix_libc::sigfillset(unsafe &all)
-                unsafe posix_libc::sigprocmask(posix_misc::SIG_SETMASK, unsafe &all, unsafe &prev)
+                unsafe posix_libc::sigprocmask(
+                    posix_misc::SIG_SETMASK,
+                    unsafe &all,
+                    unsafe &prev,
+                )
+
                 s->mask = prev
-                r = unsafe posix_libc::pthread_create(unsafe &th, unsafe &attr, trampoline, unsafe (s as unsafe *Start as unsafe *void))
-                unsafe posix_libc::sigprocmask(posix_misc::SIG_SETMASK, unsafe &prev, &null)
+                r = unsafe posix_libc::pthread_create(
+                    unsafe &th,
+                    unsafe &attr,
+                    trampoline,
+                    unsafe (s as unsafe *Start as unsafe *void),
+                )
+
+                unsafe posix_libc::sigprocmask(
+                    posix_misc::SIG_SETMASK,
+                    unsafe &prev,
+                    &null,
+                )
             }
+
             unsafe posix_libc::pthread_attr_destroy(unsafe &attr)
             if r != 0 {
                 @destroy s
@@ -368,13 +422,13 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         priv struct Start {
             pub var ts:    win_types::THREAD_START
             pub var entry: Entry
-            pub var arg:   unsafe *void = &null
+            pub var arg:   unsafe *void            = &null
         }
 
         priv fn win_start(p: unsafe *void) -> u32 {
-            var *s = unsafe (p as unsafe *Start as *Start)
-            const entry = s->entry
-            const unsafe *arg = s->arg
+            var          *s    = unsafe (p as unsafe *Start as *Start)
+            const        entry = s->entry
+            const unsafe *arg  = s->arg
             @destroy s
             unsafe entry(arg)
             return 0
@@ -390,7 +444,14 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             }
 
             var tid: win_types::DWORD = 0
-            const unsafe *h = unsafe win::CreateThread(&null, size as win_types::SIZE_T, unsafe &s->ts, flags, unsafe &tid)
+            const unsafe *h = unsafe win::CreateThread(
+                &null,
+                size as win_types::SIZE_T,
+                unsafe &s->ts,
+                flags,
+                unsafe &tid,
+            )
+
             if h == &null {
                 const code = cold::win_code()
                 @destroy s

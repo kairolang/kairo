@@ -33,6 +33,7 @@ import AST::LangItems::{
 import AST::Node::Base::Decl
 import AST::Node::CanonicalNodes::{
     BuiltinType,
+    LaneVectorType,
     RecordType,
     builtin_info,
     canon_unqual,
@@ -641,6 +642,12 @@ extend Speller {
         // a fixed array's is: a function of the type and the target alone.
         if isa_and_present<NullableType>(c) {
             return s + "nul__" + Speller::_path_ident(self._type(c))
+        }
+
+        // A lane type is named by its reserved spelling, which no user
+        // declaration can take (`__kairo_ext___builtin_f32x4`).
+        if isa_and_present<LaneVectorType>(c) {
+            return s + cast<LaneVectorType>(unwrap!(c))->spelling()
         }
 
         if !isa_and_present<RecordType>(c) {

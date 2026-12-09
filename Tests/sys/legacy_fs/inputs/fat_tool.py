@@ -8,8 +8,9 @@
     fat_tool.py disk OUT [--gpt [--bad-primary]] [--boot FILE] [--stage FILE@LBA] [--part IMAGE@LBA[:active]]...
     fat_tool.py extract DISK LBA COUNT OUT           copy COUNT sectors at LBA out of a disk
     fat_tool.py peek DISK LBA                        the first 8 bytes of a sector, in hex
-    fat_tool.py kernel ELF DISK [--until TEXT]       boot a Multiboot kernel with DISK on the IDE bus
-    fat_tool.py bios DISK [--fda IMAGE] [--until TEXT]  boot DISK's boot sector, IMAGE as floppy A:
+    fat_tool.py kernel ELF DISK [--hdb DISK2] [--until TEXT]  boot a Multiboot kernel with DISK on the IDE bus
+    fat_tool.py bios DISK [--hdb DISK2] [--fda IMAGE] [--until TEXT]  boot DISK's boot sector, IMAGE as floppy A:
+                                                     (--hdb: DISK2 as the second hard disk, the primary slave)
 
 mkfs, fsck, mtype and mdir stand in for dosfstools and mtools where those are not installed
 (lit.local.cfg picks the real tools first). They follow Microsoft's FAT specification (fatgen103):
@@ -434,14 +435,25 @@ def peek(src, lba):
         print(f.read(8).hex(" "))
 
 
+# --hdb IMAGE: a second hard disk, the primary slave (BIOS drive 0x81)
+def hdb(rest, extra):
+    if "--hdb" in rest:
+        i = rest.index("--hdb")
+        extra += ["-drive", "file=%s,format=raw,if=ide,index=1" % rest[i + 1]]
+        del rest[i:i + 2]
+
+
 def kernel(argv):
-    elf, image = argv[0], argv[1]
-    run(argv[2:], ["-kernel", elf, "-drive", "file=%s,format=raw,if=ide,index=0" % image], b"Booting from ROM..")
+    elf, image, rest = argv[0], argv[1], argv[2:]
+    extra = ["-kernel", elf, "-drive", "file=%s,format=raw,if=ide,index=0" % image]
+    hdb(rest, extra)
+    run(rest, extra, b"Booting from ROM..")
 
 
 def bios(argv):
     image, rest = argv[0], argv[1:]
     extra = ["-drive", "file=%s,format=raw,if=ide,index=0" % image]
+    hdb(rest, extra)
     if "--fda" in rest:
         i = rest.index("--fda")
         extra += ["-drive", "file=%s,format=raw,if=floppy,index=0" % rest[i + 1], "-boot", "c"]

@@ -478,6 +478,7 @@ fn io_call_expr(ar: *ASTArchive, n: *Expressions::CallExpr) {
         ar->sema_false(n->recv_last, "CallExpr::recv_last")
         ar->sema_false(n->recv_reads, "CallExpr::recv_reads")
         ar->sema_zero((n->finalize as u8) as u64, "CallExpr::finalize")
+        ar->sema_zero(n->lane_path as u64, "CallExpr::lane_path")
     }
 }
 
@@ -850,6 +851,7 @@ fn io_type_cast_expr(ar: *ASTArchive, n: *Expressions::TypeCastExpr) {
         ar->sema_false(n->dynamic_only, "TypeCastExpr::dynamic_only")
         ar->sema_none<Decl>(n->enum_check, "TypeCastExpr::enum_check")
         ar->sema_false(n->base_adjust, "TypeCastExpr::base_adjust")
+        ar->sema_false(n->reinterpret, "TypeCastExpr::reinterpret")
         ar->sema_none<Decl>(n->disarms, "TypeCastExpr::disarms")
         ar->sema_none<Decl>(n->hand, "TypeCastExpr::hand")
         ar->sema_false(n->kept, "TypeCastExpr::kept")

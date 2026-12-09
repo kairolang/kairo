@@ -33,6 +33,21 @@ pub fn line_width() -> i32 {
     return 100
 }
 
+/// Columns a tab counts as (2.3).
+pub fn tab_cols(const set: Settings) -> i32 {
+    return set.tab_size
+}
+
+/// Columns one indent level takes (2.4): `tab_size` spaces, or `tab_size`
+/// tabs of tab_cols each.
+pub fn indent_cols(const set: Settings) -> i32 {
+    if set.use_tabs {
+        return set.tab_size * tab_cols(set)
+    }
+
+    return set.tab_size
+}
+
 pub fn max_blank_lines() -> usize {
     return 4
 }

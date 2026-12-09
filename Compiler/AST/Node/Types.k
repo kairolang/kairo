@@ -1012,6 +1012,9 @@ pub enum ValueOp derives u8 {
     /// and their count, vty the string lang record. Identity is the bytes.
     /// Only an argument of a Call: a string is no length or integer.
     Str,
+    /// `__builtin_simd_lane_count<V>` of a type parameter:
+    /// vops[0] is V; an instance with a lane type folds it to N.
+    LaneCount,
 }
 
 pub class TypeExpr derives Type {

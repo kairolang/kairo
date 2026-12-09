@@ -269,6 +269,8 @@ def excluded(n: str):
             return why
     if n in M.KAIRO_RESERVED:
         return "Kairo keyword"
+    if n in M.RENAME_EXACT:
+        return None
     if n.startswith(M.RENAME_PREFIXES):
         return None if not re.search(r"[a-z]", n) else "lowercase"
     if n.startswith("_"):
@@ -278,11 +280,6 @@ def excluded(n: str):
     if re.search(r"[a-z]", n):
         return "lowercase"
     return None
-
-
-def kname(n: str) -> str:
-    """The Kairo name of a C macro: _SC_X, _PC_X and _CS_X lose the underscore."""
-    return n[1:] if n.startswith(M.RENAME_PREFIXES) else n
 
 
 def probe_ints(t, td, body, names, depth=0) -> dict:
@@ -907,6 +904,10 @@ def arch_files(libos: Path) -> dict:
             sig = ", ".join(f"{p}: {t}" for p, t in params)
             tail = ("unsafe " if unsafe else "") + ("" if ret == "void" else f"-> {ret} ")
             call = f"c::os::arch::{fam}::{name}({', '.join(p for p, _ in params)})"
+            # the header's target("...") goes on the wrapper too: a wrapper without it calls a function built
+            # for features it lacks, which the target-feature check refuses (the caller checks CPUID first)
+            feat = re.search(rf'__attribute__\(\(target\("([^"]+)"\)\)\)[^;{{(]*\b{re.escape(name)}\(', text)
+            rows += ([f'    @target("{feat.group(1)}")'] if feat else [])
             rows += [f"    pub inline fn {name}({sig}) {tail}{{", f"        {'' if ret == 'void' else 'return '}{call}", "    }", ""]
             kents.add(f"fn {name}({', '.join(t for _, t in params)}) -> {ret}")
         path = f"Lib/os/arch/{fam}.k"
@@ -1135,6 +1136,7 @@ def selftest(a):
     want("SO_X" in entries["linux"] and entries["linux"]["SO_X"].guard, "SO_X lacks on L2: linux, guarded")
     want(entries["windows"]["ERROR_SUCCESS"].rhs == "c::os::value::error_success", "a refused name binds the value header")
     want(G.kname("_SC_PAGESIZE") == "SC_PAGESIZE" and G.kname("_IOW") == "_IOW", "_SC_ loses the underscore, others keep it")
+    want(G.kname("__GLIBC_MINOR__") == "GLIBC_MINOR" and excluded("__GLIBC_MINOR__") is None, "glibc's release is taken, renamed")
     want(G.kairo_type([0, 2 ** 31], ["unsigned int"]) == "u32" and G.kairo_type([-1, 5], ["int"]) == "i32", "type from range")
     want(G.kairo_type([2 ** 63], ["unsigned long"]) == "u64", "a value past i64 is u64")
     want(excluded("interface") == "lowercase" and excluded("__X") == "reserved" and excluded("F_FSCTL") and excluded("EINVAL") is None,

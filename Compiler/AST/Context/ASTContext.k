@@ -80,6 +80,11 @@ pub class ASTContext {
     /// (transitively) one that has, so Sema leaves it unchecked and a tool
     /// gets nothing for it (Driver/CompilerRecovery.k). Never set otherwise.
     pub var syntax_skipped: bool = false
+    /// Code this file compiles may be built with target features beyond
+    /// the compile line's (a `@target` function, or a call or value of one,
+    /// TargetCheck): the file's backend compile then keeps a multiply and
+    /// an add fusible, and ContractSplit decides per function.
+    pub var target_fns: bool = false
     /// --print-stats: the re-export fixpoint rounds an import cycle ran on
     /// this TU (ImportResolution::refold_reexports). One per round of the
     /// group's I; a group resumed past I runs none.

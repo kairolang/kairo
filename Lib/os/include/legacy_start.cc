@@ -24,6 +24,9 @@
  *     3. the static constructors (.init_array), since no loader runs them;
  *     4. main, whose status is returned to the image's start code.
  *
+ *   It also keeps the boot drive (legacy.hh): DL at the entry of 16-bit
+ *   code, else the Multiboot loader's boot device.
+ *
  *   Linked when the entry is the default one. A program that names its own
  *   entry (--entry) gets none of this: its heap is the static buffer. Nor
  *   does a --freestanding one, which has no heap and enters at main.
@@ -49,6 +52,12 @@ int os_legacy_start_c(uint32_t magic, uint32_t info) noexcept __attribute__((use
 
 /* the end of the image, .bss included (lld defines it) */
 extern char _end[];
+
+/* The boot drive and partition (legacy.hh), 0xFF until the start code
+ * learns them. Weak: a boot sector's linker script places its own
+ * __boot_drive. */
+__attribute__((weak)) os::bios_u8 __boot_drive     = 0xFF;
+__attribute__((weak)) os::bios_u8 __boot_partition = 0xFF;
 
 typedef void (*os_legacy_ctor)(void);
 extern os_legacy_ctor __init_array_start[] __attribute__((weak));
@@ -88,6 +97,13 @@ void give(uint64_t floor, uint64_t ceil) {
 
 uint64_t past(uint64_t floor, uint64_t end) { return end > floor ? end : floor; }
 
+/* A loader's boot device: the BIOS drive and the top-level partition, 0xFF
+ * for either when it gave none */
+void boot_device(uint32_t drive, uint32_t part) {
+    os::__boot_drive     = drive <= 0xFF ? static_cast<os::bios_u8>(drive) : 0xFF;
+    os::__boot_partition = part <= 0xFF ? static_cast<os::bios_u8>(part) : 0xFF;
+}
+
 #if defined(__kairo_env_code16__)
 
 void map() {
@@ -119,11 +135,15 @@ uint32_t cstr_end(uint32_t at) {
     return at + 1;
 }
 
-/* Multiboot 1: flags, mods at 20/24 (bit 3), cmdline at 16 (bit 2), the
- * map at 44/48 (bit 6), entries {size, base, len, type} each `size` + 4
- * bytes long. */
+/* Multiboot 1: flags, the boot device at 12 (bit 1: drive in the top byte,
+ * then the top-level partition), mods at 20/24 (bit 3), cmdline at 16
+ * (bit 2), the map at 44/48 (bit 6), entries {size, base, len, type} each
+ * `size` + 4 bytes long. */
 uint64_t map_mb1(uint32_t info) {
     uint32_t flags = u32(info);
+    if (flags & (1 << 1)) {
+        boot_device(u32(info + 12) >> 24, (u32(info + 12) >> 16) & 0xFF);
+    }
     uint64_t floor = past(reinterpret_cast<uintptr_t>(_end), info + 120);
     if (flags & (1 << 2)) {
         floor = past(floor, cstr_end(u32(info + 16)));
@@ -148,13 +168,16 @@ uint64_t map_mb1(uint32_t info) {
 }
 
 /* Multiboot2: total size, then tags {type, size} on 8-byte boundaries;
- * 3 a module {start, end, string}, 6 the map {entry size, version, then
- * entries {base, len, type, reserved}}, 0 the end. */
+ * 3 a module {start, end, string}, 5 the BIOS boot device {drive,
+ * partition, sub-partition}, 6 the map {entry size, version, then entries
+ * {base, len, type, reserved}}, 0 the end. */
 uint64_t map_mb2(uint32_t info) {
     uint64_t floor = past(reinterpret_cast<uintptr_t>(_end), info + u32(info));
     for (uint32_t t = info + 8; u32(t) != 0; t += (u32(t + 4) + 7) & ~7u) {
         if (u32(t) == 3) {
             floor = past(floor, u32(t + 12));
+        } else if (u32(t) == 5) {
+            boot_device(u32(t + 8), u32(t + 12));
         } else if (u32(t) == 6) {
             uint32_t esize = u32(t + 8);
             for (uint32_t p = t + 16; esize && p + esize <= t + u32(t + 4); p += esize) {
@@ -190,6 +213,11 @@ void map(uint32_t magic, uint32_t info) {
 __asm__(".text\n"
         ".globl os_legacy_start\n"
         "os_legacy_start:\n"
+#if defined(__kairo_env_code16__)
+        /* the boot drive, which whoever entered left in DL as the BIOS
+         * does for a boot sector (DS is 0, legacy.hh) */
+        "  movb %dl, __boot_drive\n"
+#endif
         "  movl %cr0, %eax\n"
         "  andl $-5, %eax\n"   /* EM off */
         "  orl $2, %eax\n"     /* MP on */

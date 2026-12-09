@@ -1702,6 +1702,17 @@ pub class Formatter {
             }
         }
 
+        // `ffi "c" fn f() { }`: the declaration's range starts after its
+        // `ffi "lang"`, which must stay on its line (S064E). Only the single
+        // form: a member of an `ffi "c" { }` block has the `{` before it.
+        var s = self._sig_before(a)
+        if self._kind_at(s) == TokenKind::LitString {
+            var f = self._sig_before(self.toks[s].start)
+            if self._kind_at(f) == TokenKind::KwFfi {
+                a = self.toks[f].start
+            }
+        }
+
         return a
     }
 
@@ -2221,9 +2232,7 @@ pub class Formatter {
     }
 
     priv fn _room(self) -> i32 {
-        var lc = if self.set.use_tabs => self.set.tab_size * self.set.tab_size
-                 else => self.set.tab_size
-        return line_width() - self._depth * lc
+        return line_width() - self._depth * indent_cols(self.set)
     }
 
     /// Past the end of the alignment run starting at `i` (rules 11.1, 11.2,

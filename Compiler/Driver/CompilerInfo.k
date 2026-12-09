@@ -57,6 +57,7 @@ import Driver::InputKinds::{
 }
 import Interop::Clang::ClangBackend::ClangBackend
 import Interop::Clang::ClangJobs::ClangJobs
+import Interop::Clang::Subtarget::check_target_levels
 import Native::ObjCache::objcache_clang_version
 import Native::Shims::kairo_version
 import Native::Types::thread_model_cstr
@@ -656,6 +657,23 @@ extend CompilerInstance {
 
         if self.invocation()->args.get_bool("print-kairo-passes") {
             return self.print_kairo_passes()
+        }
+
+        if self.invocation()->args.get_bool("check-target-levels") {
+            var lines = check_target_levels(
+                self._effective_triple(),
+                self.invocation()->args.get_string("check-target-levels-drop"),
+            )
+
+            var bad = false
+            for *l in lines {
+                io::println(f"{*l}")
+                if l->starts_with("mismatch ") || l->starts_with("no backend ") {
+                    bad = true
+                }
+            }
+
+            return if (bad) => (EXIT_FAILURE) else => EXIT_OK
         }
 
         if self.invocation()->args.get_bool("print-cfg") {

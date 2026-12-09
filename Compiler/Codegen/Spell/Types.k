@@ -36,6 +36,8 @@ import AST::Node::CanonicalNodes::{
     AssocType,
     BuiltinKind,
     BuiltinType,
+    LaneQueryType,
+    LaneVectorType,
     QUAL_CONST,
     QUAL_VOLATILE,
     QualifiedType,
@@ -360,6 +362,23 @@ extend Speller {
                 }
 
                 return pfx + self.decl(q->inner, name, subst, scope)
+            } case TypeKind::LaneVectorType {
+                return self._join(Speller::lane_spelling(cast<LaneVectorType>(unwrap!(t)), false), name)
+            } case TypeKind::LaneQueryType {
+                // The instance's answer, from the preamble's lane query.
+                var *q = cast<LaneQueryType>(unwrap!(t))
+                var w  = if (q->is_mask) => ("mask") else => "lane"
+                return self._join(
+                    "typename ::" + LowerTargets::lane_helper(
+                        "ql",
+                    ) + "<__remove_cvref(" + self.decl(
+                        q->base,
+                        "",
+                        subst,
+                        scope,
+                    ) + ")>::" + w,
+                    name,
+                )
             } case TypeKind::BuiltinType {
                 var *b = cast<BuiltinType>(unwrap!(t))
                 if b->builtin == BuiltinKind::Never {
@@ -678,6 +697,12 @@ extend Speller {
                     subst,
                     scope,
                 ) + ")"
+            } case ValueOp::LaneCount {
+                return "::" + LowerTargets::lane_helper("q") + "<__remove_cvref(" + self._type(
+                    v->vops[0],
+                    subst,
+                    scope,
+                ) + ")>::n"
             } case ValueOp::Str {
                 // The literal constructor over the bytes, as a compile-time
                 // literal is built in a body (Compiler/Spec/Eval.md#strings-at-compile-time): `__kairo_estr<...>`
@@ -733,6 +758,17 @@ extend Speller {
 
     /// The C++ operator for a computed value's binary operator; Kairo's
     /// keyword forms were normalized to these by TypeResolve.
+    /// `::__kairo_lv<float, 16>`, `::__kairo_lm<signed int, 16>`; `inner`:
+    /// a mask's stored integer vector instead of the mask.
+    pub static fn lane_spelling(v: *LaneVectorType, inner: bool) -> string {
+        var args = "<" + builtin_info(v->lane)->cxx + f", {v->width_bits() / 8}>"
+        if v->is_mask && !inner {
+            return "::" + LowerTargets::lane_mask() + args
+        }
+
+        return "::" + LowerTargets::lane_vec() + args
+    }
+
     static fn value_op(k: TokenKind) -> string {
         match k {
             case TokenKind::OpPlus,           TokenKind::OpMinus,   TokenKind::OpStar,

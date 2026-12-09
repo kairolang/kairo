@@ -106,6 +106,34 @@ pub fn call_conv_of_attr(const name: string) -> u8 {
     return 0
 }
 
+/// What `f` is when code Kairo does not write enters it (the C runtime
+/// `main`, the coroutine machinery, the constant evaluator), as a message
+/// names it: `'main'`, `a generator`, `an 'async' function`, `an 'eval
+/// fn'`; "" for any other function. Needs ExprTyper's `is_generator`.
+pub fn entered_by_runtime_kind(sc: *SemaContext, f: *FunctionDecl) -> string {
+    var *dc? = f->semantic_dc
+    if dc != &null
+        && dc->is_translation_unit()
+        && !f->is_method()
+        && sc->ctx->get_spelling(f->name) == entry_point_name() {
+        return "'main'"
+    }
+
+    if f->is_generator {
+        return "a generator"
+    }
+
+    if f->is_async() {
+        return "an 'async' function"
+    }
+
+    if f->is_eval() {
+        return "an 'eval fn'"
+    }
+
+    return ""
+}
+
 pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     pub var  sc:  *SemaContext
     priv var _tu: TypeUtil
@@ -763,26 +791,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
             }
         }
 
-        if dc != &null
-            && dc->is_translation_unit()
-            && !f->is_method()
-            && self.sc->ctx->get_spelling(f->name) == entry_point_name() {
-            return "'main'"
-        }
-
-        if f->is_generator {
-            return "a generator"
-        }
-
-        if f->is_async() {
-            return "an 'async' function"
-        }
-
-        if f->is_eval() {
-            return "an 'eval fn'"
-        }
-
-        return ""
+        return entered_by_runtime_kind(self.sc, f)
     }
 
     /// x86-64 and AArch64, any OS: the archs LLVM implements all three

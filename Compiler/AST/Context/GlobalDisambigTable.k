@@ -69,8 +69,8 @@ pub class GlobalDisambigTable {
     /// fid -> entry, the fid WIDENED to u64: lookups take it unguarded and
     /// u32(-1) is DenseMap<u32>'s empty key. Filled under _mu by TU setup,
     /// which may run in parallel, so neither bucket nor insertion order
-    /// means anything: everything that walks it (all_fids, dump) sorts by
-    /// fid on the way out.
+    /// means anything: a walk in fid order goes through _dir (all_fids) or
+    /// sorts (drain_sinks_for_ice).
     priv var _by_fid: llvm::DenseMap<u64, Self::GlobalScopeEntry>
     priv var _mu:     kairo::std::SharedMutex
     /// fid -> (ctx, hoisted, is-builtin), read with NO lock (the
@@ -84,8 +84,9 @@ pub class GlobalDisambigTable {
     /// after unlocking), so a mirror whose pages never move hands out the
     /// same pointers. Written under _mu exclusively wherever _by_fid's entry
     /// changes (_publish); 1024 pages x 4096 fids, a page allocated on first
-    /// use and freed with the table. _by_fid stays the owner (delete, dump,
-    /// all_fids).
+    /// use and freed with the table. _by_fid stays the owner (delete, dump);
+    /// a slot's ctx is non-null exactly while _by_fid holds the fid, which
+    /// is what lets all_fids read the set from here.
     priv var _dir:       [kairo::std::Atomic<unsafe *Self::DirPage>; 1024]
     priv var _instances: InstantiationRegistry
 
@@ -414,17 +415,30 @@ pub class GlobalDisambigTable {
         return scope->lookup_existing(segments)
     }
 
+    /// Every registered fid, ascending: callers index per fid (MemberLookup)
+    /// and "which file first" must not follow the hash table. Read from _dir
+    /// with no lock (every MemberLookup's extension index asks, from every
+    /// Sema thread); a fid registered or dropped during the walk may or may
+    /// not be in the answer, as with a lock taken just before or after it.
     pub fn all_fids(self) -> [u32] {
-        var result: [u32]
-        result.reserve(self._by_fid.size() as usize)
-        for var it = self._by_fid.begin(); it != self._by_fid.end(); ++it {
-            result.push(it->first as u32)
+        var out: [u32]
+        for var pi: usize = 0; pi < 1024; ++pi {
+            var unsafe *page = self._dir[pi].load(
+                kairo::std::MemoryOrder::acquire,
+            )
+
+            if page == &null {
+                continue
+            }
+
+            for var i: usize = 0; i < 4096; ++i {
+                if page->ctx[i].load(kairo::std::MemoryOrder::relaxed) != &null {
+                    out.push(((pi << 12) | i) as u32)
+                }
+            }
         }
 
-        // Fid order: callers index per fid (MemberLookup) and "which file
-        // first" must not follow the hash table.
-        result.sort()
-        return result
+        return out
     }
 
     pub fn types(self) -> *CanonicalTypeStore {

@@ -487,6 +487,10 @@ group = "name-lookup"
     check the spelling, declare the name before the use, or add the `import` that brings it in. an
     out-of-line definition sees only the names visible at its own file scope, not the ones visible
     inside the type it defines a member of.
+
+    a `__builtin_simd_` name is a compiler form, not a declaration: the set is fixed (splat, select,
+    any, all, bitmask, min, max, abs, sqrt, fma, the seven reductions, shuffle, lookup and the five
+    lane queries), and any other name with that prefix is this error, in a value or a type position.
     """
 
     [R020.N]

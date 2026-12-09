@@ -12,12 +12,14 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-import module::error::*
 import module::cold
+import module::error::*
 
 eval if defined!(__linux__) {
     import os::linux::sys as linux_sys
     import os::posix::fcntl as posix_fcntl
+    import os::posix::misc as posix_misc
+    import os::posix::types as posix_types
 }
 
 /// Fills the front of `buf` with random bytes and returns how many it
@@ -44,7 +46,8 @@ pub inline fn try_fill(@inout buf: [u8;]) panic(FsError!) {
     }
 
     const n = fill_some(&buf)
-    @likely if n == size {
+    @likely
+    if n == size {
         return
     }
 
@@ -74,22 +77,91 @@ pub inline fn fill(@inout buf: [u8;]) {
 // --- by hand ----------------------------------------------------------------
 
 eval if defined!(__linux__) {
-    // A kernel before 3.17 has no getrandom: read the device instead.
-    priv fn fill_some_linux(@inout buf: [u8;]) panic(FsError!) -> usize {
-        if buf.size() == 0 { return 0 }
+    // 1 once /dev/random has said the pool is seeded, process-wide; a race
+    // costs one more wait that returns at once
+    priv static pool_seeded: u8 = 0
+
+    // /dev/urandom answers before the pool is seeded, so a program that runs
+    // early in boot on a kernel with no getrandom would get bytes an
+    // attacker can predict. /dev/random is readable once the pool is
+    // seeded: wait for that before the first read of the other device, the
+    // way the getrandom crate does.
+    priv fn wait_pool_seeded() panic(FsError!) {
         var fd: isize = 0
         loop {
-            fd = unsafe linux_sys::openat(posix_fcntl::AT_FDCWD, "/dev/urandom".c_str(), posix_fcntl::O_RDONLY | posix_fcntl::O_CLOEXEC, 0)
-            if (fd as usize) < cold::ERR_MIN { break }
+            fd = unsafe linux_sys::openat(
+                posix_fcntl::AT_FDCWD,
+                "/dev/random".c_str(),
+                posix_fcntl::O_RDONLY | posix_fcntl::O_CLOEXEC,
+                0,
+            )
+
+            if (fd as usize) < cold::ERR_MIN {
+                break
+            }
+
             cold::fs_neg_intr(fd)
         }
+
+        var pfd: posix_types::PollFd
+        pfd.fd      = fd as i32
+        pfd.events  = posix_misc::POLLIN
+        pfd.revents = 0
+        var r: isize = 0
+        loop {
+            r = unsafe linux_sys::ppoll(unsafe &pfd, 1, &null, &null)
+            if (r as usize) < cold::ERR_MIN || !cold::interrupted_neg(r) {
+                break
+            }
+        }
+
+        unsafe linux_sys::close(fd as i32)
+        if (r as usize) >= cold::ERR_MIN {
+            cold::fs_neg(r)
+        }
+
+        pool_seeded = 1
+    }
+
+    // A kernel before 3.17 has no getrandom: read the device instead.
+    priv fn fill_some_linux(@inout buf: [u8;]) panic(FsError!) -> usize {
+        if buf.size() == 0 {
+            return 0
+        }
+
+        if pool_seeded == 0 {
+            wait_pool_seeded()
+        }
+
+        var fd: isize = 0
+        loop {
+            fd = unsafe linux_sys::openat(
+                posix_fcntl::AT_FDCWD,
+                "/dev/urandom".c_str(),
+                posix_fcntl::O_RDONLY | posix_fcntl::O_CLOEXEC,
+                0,
+            )
+
+            if (fd as usize) < cold::ERR_MIN {
+                break
+            }
+
+            cold::fs_neg_intr(fd)
+        }
+
         var n: isize = 0
         loop {
             n = unsafe linux_sys::read(fd as i32, unsafe &buf[0], buf.size())
-            if (n as usize) < cold::ERR_MIN || !cold::interrupted_neg(n) { break }
+            if (n as usize) < cold::ERR_MIN || !cold::interrupted_neg(n) {
+                break
+            }
         }
+
         unsafe linux_sys::close(fd as i32)
-        if (n as usize) >= cold::ERR_MIN { cold::fs_neg(n) }
+        if (n as usize) >= cold::ERR_MIN {
+            cold::fs_neg(n)
+        }
+
         return n as usize
     }
 }

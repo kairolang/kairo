@@ -24,14 +24,16 @@ import module::sync
 eval if defined!(__wasi__) {
     import os::wasi::api as wasi
 }
+
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     import os::posix::libc as posix_libc
 }
+
 eval if defined!(_WIN32) {
+    import builtin::ctypes::c_wchar
     import os::windows::sys as win
     import os::windows::types as win_types
     import os::windows::winerror_error as win_winerror
-    import builtin::ctypes::c_wchar
 }
 
 /// The value of environment variable `name`, or null when it is not set.

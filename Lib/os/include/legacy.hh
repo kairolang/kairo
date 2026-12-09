@@ -51,6 +51,19 @@ __attribute__((noinline)) static inline bios_regs bios_call(bios_u32 eax) {
     return r;
 }
 
+/* The drive the machine booted from, as a BIOS drive number (0x00 the first
+ * floppy, 0x80 the first hard disk), and the partition on it, numbered from
+ * 0 as Multiboot numbers them (the primary entries, then the logical ones
+ * from 4). The start code keeps both: DL at the entry of 16-bit code, which
+ * a boot sector's start code also keeps, or a Multiboot loader's boot device.
+ * 0xFF when nothing said. Weak references: an image with no start code
+ * (--entry, --freestanding) defines neither and reads 0xFF, and a boot
+ * sector's linker script places __boot_drive with no byte from elsewhere. */
+extern "C" __attribute__((weak)) bios_u8 __boot_drive;
+extern "C" __attribute__((weak)) bios_u8 __boot_partition;
+static inline bios_u8 boot_drive() { return &__boot_drive ? __boot_drive : 0xFF; }
+static inline bios_u8 boot_partition() { return &__boot_partition ? __boot_partition : 0xFF; }
+
 #if defined(__i386__)
 /* One stub serves every vector: it writes the vector into its own `int`
  * instruction, which real-mode code may do (it runs from RAM), and is never
@@ -100,10 +113,6 @@ static inline void int15(bios_regs &r) { bios_int(0x15, &r); } /* system: memory
 static inline void int16(bios_regs &r) { bios_int(0x16, &r); } /* keyboard */
 static inline void int1a(bios_regs &r) { bios_int(0x1A, &r); } /* time, PCI BIOS */
 
-/* The drive the BIOS booted from (DL at entry), kept by the start code of a
- * boot-sector image; no other image defines the symbol. */
-extern "C" bios_u8 __boot_drive;
-static inline bios_u8 boot_drive() { return __boot_drive; }
 
 /* Leaves for code loaded at `address` and never returns, with `drive` in DL:
  * how the BIOS itself enters a boot sector, so the next stage can be one. */

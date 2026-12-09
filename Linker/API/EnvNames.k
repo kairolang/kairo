@@ -37,6 +37,13 @@ pub class EnvNames {
         return "KAIRO_NO_CACHE"
     }
 
+    /// The object cache's store on its own, ahead of the cache root and
+    /// behind --cache-dir (CompilerInstance::object_store_dir). The library,
+    /// runtime and LTO caches stay under the cache root.
+    pub static fn kairo_object_store() -> string {
+        return "KAIRO_OBJECT_STORE"
+    }
+
     pub static fn xdg_cache_home() -> string {
         return "XDG_CACHE_HOME"
     }

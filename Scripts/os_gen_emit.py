@@ -75,6 +75,8 @@ def vname(name: str) -> str:
 
 
 def kname(c: str) -> str:
+    if c in M.RENAME_EXACT:
+        return M.RENAME_EXACT[c]
     if c.startswith(M.WASI_PREFIX):
         return c[len(M.WASI_PREFIX):]
     return c[1:] if c.startswith(M.RENAME_PREFIXES) else c

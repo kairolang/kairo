@@ -28,7 +28,11 @@ import AST::LangItems::{
     cxx_std_name,
 }
 import AST::Node::Base::Decl
-import AST::Node::CanonicalNodes::canon_unqual
+import AST::Node::CanonicalNodes::{
+    builtin_info,
+    canon_unqual,
+    lane_kind_of,
+}
 import AST::Node::Casting::{
     cast,
     dyn_cast,
@@ -45,6 +49,10 @@ import Codegen::Plan::EmitPlan::{
     PlanTier,
 }
 import Codegen::Spell::Spell::Speller
+import Interop::Clang::Subtarget::{
+    TargetFamily,
+    target_family,
+}
 import Location::SourceRange::SourceRange
 
 extend InterfaceEmitter {
@@ -400,6 +408,401 @@ extend InterfaceEmitter {
         self._cg->out()->brk()
         if header {
             self._cg->out()->directive(at, "#endif")
+        }
+    }
+
+    /// The lane vector and mask types and the helpers their operations
+    /// lower through (LowerTargets::lane_vec and the rest). Each helper
+    /// gives the shift (count taken modulo the width) and the saturating float to integer conversion exactly: the
+    /// backend's own shift is undefined at a count >= W, and its float to
+    /// integer conversion out of range.
+    /// `text` spelled with each `@SHL@` / `@SHR@` as one shift token (a
+    /// `<<` spelled as text is two `<`, EmitSink::spell), `@FWD@` as the
+    /// helpers' head, `@LV@` / `@LM@` / `@LR@` as the three lane records,
+    /// and any other `@word@` (lowercase) as the lane helper of that word.
+    priv fn _spell_shifts(self, at: SourceRange, const text: string) {
+        var *s   = self._cg->out()
+        var from = 0 as usize
+        var i    = 0 as usize
+        var n    = text.size()
+        while i < n {
+            if text.data()[i] != ('@' as u8) {
+                i += 1
+                continue
+            }
+
+            var j = i + 1
+            while j < n && text.data()[j] != ('@' as u8) && text.data()[j] != (' ' as u8) {
+                j += 1
+            }
+
+            if j >= n || text.data()[j] != ('@' as u8) || j == i + 1 {
+                i += 1
+                continue
+            }
+
+            s->spell(at, text.subslice(from, i - from))
+            var w = text.subslice(i + 1, j - i - 1)
+            if w == "SHL" || w == "SHR" {
+                s->shift(at, w == "SHL")
+            } else if w == "FWD" {
+                s->spell(at, "[[gnu::always_inline]] constexpr inline ")
+            } else if w == "LV" {
+                s->spell(at, LowerTargets::lane_vec())
+            } else if w == "LM" {
+                s->spell(at, LowerTargets::lane_mask())
+            } else if w == "LR" {
+                s->spell(at, LowerTargets::lane_ret())
+            } else {
+                s->spell(at, LowerTargets::lane_helper(w))
+            }
+
+            i    = j + 1
+            from = i
+        }
+
+        s->spell(at, text.subslice(from, n - from))
+    }
+
+    /// The float routines of an eval context: the backend's evaluator
+    /// refuses a NaN result and a zero divisor, so a constant evaluation of
+    /// an f32 / f64 `+ - * /` runs them instead (fop, fopa), and so does
+    /// every float lane operation (_lane_helpers). Integer code only,
+    /// correctly rounded, no division and no 128-bit type, so they need no
+    /// library on any target, and `static`, so each object keeps its own.
+    /// Only an eval context spells them (EmitIR::_in_eval), so run-time
+    /// contraction elsewhere is untouched. f16, bf16, f80, f128 have no
+    /// routine: fsp gives the IEEE result of the cases the evaluator refuses
+    /// (1 NaN, 2 +inf, 3 -inf), 0 leaves the operator to it, which rounds
+    /// those formats exactly as run time.
+    priv fn _float_routines(self, header: bool) {
+        var at = self._tu_at()
+        var *s = self._cg->out()
+        if header {
+            s->directive(at, "#ifndef " + LowerTargets::eval_float_guard())
+            s->directive(at, "#define " + LowerTargets::eval_float_guard())
+        }
+
+        var lines: [string]
+        lines.push("template <int S> struct @ui@;")
+
+        lines.push(
+            "template <> struct @ui@<1> { using U = unsigned char; using S = signed char; };",
+        )
+
+        lines.push(
+            "template <> struct @ui@<2> { using U = unsigned short; using S = short; };",
+        )
+
+        lines.push(
+            "template <> struct @ui@<4> { using U = unsigned int; using S = int; };",
+        )
+
+        lines.push(
+            "template <> struct @ui@<8> { using U = unsigned long long; using S = long long; };",
+        )
+
+        lines.push(
+            "template <int M, int E> static constexpr unsigned long long @sffma@(unsigned long long a, unsigned long long b, unsigned long long c) noexcept { using U = unsigned long long; constexpr int W = M + E + 1; constexpr int B = (1 @SHL@ (E - 1)) - 1; constexpr U EM = (1ull @SHL@ E) - 1; constexpr U FM = (1ull @SHL@ M) - 1; constexpr U QN = (EM @SHL@ M) | (1ull @SHL@ (M - 1)); U sa = a @SHR@ (W - 1), sb = b @SHR@ (W - 1), sc = c @SHR@ (W - 1); U ea = (a @SHR@ M) & EM, eb = (b @SHR@ M) & EM, ec = (c @SHR@ M) & EM; U fa = a & FM, fb = b & FM, fc = c & FM; U sp = sa ^ sb; if ((ea == EM && fa) || (eb == EM && fb) || (ec == EM && fc)) { return QN; } bool za = ea == 0 && fa == 0, zb = eb == 0 && fb == 0, zc = ec == 0 && fc == 0; if (ea == EM || eb == EM) { if (za || zb) { return QN; } if (ec == EM && sc != sp) { return QN; } return (sp @SHL@ (W - 1)) | (EM @SHL@ M); } if (ec == EM) { return c; } if (za || zb) { if (zc) { return (sp & sc) @SHL@ (W - 1); } return c; } int xa = ea ? (int)ea - B : 1 - B, xb = eb ? (int)eb - B : 1 - B, xc = ec ? (int)ec - B : 1 - B; U ma = ea ? (fa | (1ull @SHL@ M)) : fa, mb = eb ? (fb | (1ull @SHL@ M)) : fb, mc = ec ? (fc | (1ull @SHL@ M)) : fc; U a0 = ma & 0xffffffffu, a1 = ma @SHR@ 32, b0 = mb & 0xffffffffu, b1 = mb @SHR@ 32; U p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0, p11 = a1 * b1; U mid = (p00 @SHR@ 32) + (p01 & 0xffffffffu) + (p10 & 0xffffffffu); U pl = (p00 & 0xffffffffu) | (mid @SHL@ 32); U ph = p11 + (p01 @SHR@ 32) + (p10 @SHR@ 32) + (mid @SHR@ 32); int ep = xa + xb - 2 * M; int ex = xc - M; auto clz128 = [](U h, U l) constexpr -> int { return h ? __builtin_clzll(h) : (l ? 64 + __builtin_clzll(l) : 128); }; auto shl = [](U& h, U& l, int s) constexpr { if (s == 0) { return; } if (s >= 64) { h = l @SHL@ (s - 64); l = 0; } else { h = (h @SHL@ s) | (l @SHR@ (64 - s)); l = l @SHL@ s; } }; auto shr = [](U& h, U& l, int s) constexpr { if (s == 0) { return; } U st; if (s >= 128) { st = (h | l) != 0; h = 0; l = st; return; } if (s >= 64) { st = (l | (s > 64 ? (h @SHL@ (128 - s)) : 0)) != 0; l = h @SHR@ (s - 64); h = 0; l |= st; return; } st = (l @SHL@ (64 - s)) != 0; l = (l @SHR@ s) | (h @SHL@ (64 - s)); h = h @SHR@ s; l |= st; }; int s1 = clz128(ph, pl) - 3; shl(ph, pl, s1); ep -= s1; U ch = 0, cl = mc; int s2 = clz128(ch, cl) - 3; shl(ch, cl, s2); ex -= s2; bool neg = sp; U rh, rl; int e; if (zc) { rh = ph; rl = pl; e = ep; } else { if (ep >= ex) { shr(ch, cl, ep - ex); e = ep; } else { shr(ph, pl, ex - ep); e = ex; } if (sp == sc) { rl = pl + cl; rh = ph + ch + (rl < pl); } else if (ph > ch || (ph == ch && pl >= cl)) { rl = pl - cl; rh = ph - ch - (pl < cl); } else { rl = cl - pl; rh = ch - ph - (cl < pl); neg = sc; } if (rh == 0 && rl == 0) { return 0; } } int m = 127 - clz128(rh, rl); int lsb = m - M; if (e + lsb < 1 - B - M) { lsb = 1 - B - M - e; } U sign = (U)neg @SHL@ (W - 1); if (m + e > B) { return sign | (EM @SHL@ M); } if (lsb > m + 1) { return sign; } int x = e + lsb; U keep, rem_h = 0, rem_l = 0, half_h = 0, half_l = 0; if (lsb <= 0) { U kh = rh, kl = rl; shl(kh, kl, -lsb); keep = kl; } else { if (lsb >= 64) { keep = rh @SHR@ (lsb - 64); rem_h = rh & ((1ull @SHL@ (lsb - 64)) - 1); rem_l = rl; } else { keep = (rl @SHR@ lsb) | (rh @SHL@ (64 - lsb)); rem_l = rl & ((1ull @SHL@ lsb) - 1); } if (lsb - 1 >= 64) { half_h = 1ull @SHL@ (lsb - 1 - 64); } else { half_l = 1ull @SHL@ (lsb - 1); } } bool up = rem_h > half_h || (rem_h == half_h && (rem_l > half_l || (rem_l == half_l && (half_h | half_l) != 0 && (keep & 1)))); keep += up; if (keep @SHR@ (M + 1)) { keep = keep @SHR@ 1; x += 1; } if (keep @SHR@ M) { int be = x + M + B; if (be >= (int)EM) { return sign | (EM @SHL@ M); } return sign | ((U)be @SHL@ M) | (keep & FM); } return sign | keep; }",
+        )
+
+        // binary32 / binary64 as the routines take them: the bit pattern's
+        // unsigned type and the fraction and exponent widths.
+        lines.push(
+            "template <class T> struct @fb@ { using U = typename @ui@<sizeof(T)>::U; static constexpr int M = sizeof(T) == 4 ? 23 : 52; static constexpr int E = sizeof(T) == 4 ? 8 : 11; };",
+        )
+
+        // sfpack rounds sig * 2^ex, plus a sticky bit below sig, to nearest
+        // even with subnormals and overflow (a caller with a sticky bit keeps
+        // two bits below the result's last).
+        lines.push(
+            "template <int M, int E> static constexpr unsigned long long @sfpack@(bool neg, unsigned long long sig, int ex, bool st) noexcept { using U = unsigned long long; constexpr int W = M + E + 1; constexpr int B = (1 @SHL@ (E - 1)) - 1; constexpr U EM = (1ull @SHL@ E) - 1; constexpr U FM = (1ull @SHL@ M) - 1; U sign = (U)neg @SHL@ (W - 1); int m = 63 - __builtin_clzll(sig); int lsb = m - M; if (ex + lsb < 1 - B - M) { lsb = 1 - B - M - ex; } if (m + ex > B) { return sign | (EM @SHL@ M); } if (lsb > m + 1) { return sign; } U keep; if (lsb <= 0) { keep = sig @SHL@ -lsb; } else { keep = lsb >= 64 ? 0 : sig @SHR@ lsb; U rem = lsb >= 64 ? sig : sig & ((1ull @SHL@ lsb) - 1); U half = 1ull @SHL@ (lsb - 1); keep += rem > half || (rem == half && (st || (keep & 1))); } int x = ex + lsb; if (keep @SHR@ (M + 1)) { keep = keep @SHR@ 1; x += 1; } if (keep @SHR@ M) { int be = x + M + B; if (be >= (int)EM) { return sign | (EM @SHL@ M); } return sign | ((U)be @SHL@ M) | (keep & FM); } return sign | keep; }",
+        )
+
+        lines.push(
+            "template <int M, int E> static constexpr unsigned long long @sfdiv@(unsigned long long a, unsigned long long b) noexcept { using U = unsigned long long; constexpr int W = M + E + 1; constexpr int B = (1 @SHL@ (E - 1)) - 1; constexpr U EM = (1ull @SHL@ E) - 1; constexpr U FM = (1ull @SHL@ M) - 1; constexpr U QN = (EM @SHL@ M) | (1ull @SHL@ (M - 1)); U ea = (a @SHR@ M) & EM, eb = (b @SHR@ M) & EM, fa = a & FM, fb = b & FM; bool neg = ((a ^ b) @SHR@ (W - 1)) != 0; U sign = (U)neg @SHL@ (W - 1); if ((ea == EM && fa) || (eb == EM && fb)) { return QN; } bool za = ea == 0 && fa == 0, zb = eb == 0 && fb == 0; if (ea == EM) { return eb == EM ? QN : sign | (EM @SHL@ M); } if (eb == EM) { return sign; } if (zb) { return za ? QN : sign | (EM @SHL@ M); } if (za) { return sign; } int xa = ea ? (int)ea - B : 1 - B, xb = eb ? (int)eb - B : 1 - B; U ma = ea ? (fa | (1ull @SHL@ M)) : fa, mb = eb ? (fb | (1ull @SHL@ M)) : fb; while (!(ma @SHR@ M)) { ma = ma @SHL@ 1; xa -= 1; } while (!(mb @SHR@ M)) { mb = mb @SHL@ 1; xb -= 1; } U r = ma, q = 0; for (int i = 0; i <= M + 3; ++i) { q = q @SHL@ 1; if (r >= mb) { r -= mb; q |= 1; } r = r @SHL@ 1; } return ::@sfpack@<M, E>(neg, q, xa - xb - (M + 3), r != 0); }",
+        )
+
+        lines.push(
+            "template <int OP, class T> static constexpr int @fsp@(T a, T b) noexcept { if (__builtin_isnan(a) || __builtin_isnan(b)) { return 1; } bool ia = __builtin_isinf(a), ib = __builtin_isinf(b), sa = __builtin_signbit(a), sb = __builtin_signbit(b); if (OP == 0 ? ia && ib && sa != sb : OP == 1 ? ia && ib && sa == sb : OP == 2 ? (ia && b == 0) || (a == 0 && ib) : (a == 0 && b == 0) || (ia && ib)) { return 1; } if (OP == 3 && b == 0) { return sa != sb ? 3 : 2; } return 0; }",
+        )
+
+        lines.push(
+            "template <int OP, class A, class B> @FWD@auto @fop@(A&& a, B&& b) noexcept { using T = __remove_cvref(A); if constexpr (__is_same(T, __remove_cvref(B)) && (__is_same(T, float) || __is_same(T, double))) { if consteval { using F = @fb@<T>; constexpr unsigned long long one = ((1ull @SHL@ (F::E - 1)) - 1) @SHL@ F::M, sg = 1ull @SHL@ (F::M + F::E); unsigned long long x = __builtin_bit_cast(typename F::U, a), y = __builtin_bit_cast(typename F::U, b); unsigned long long r = OP == 3 ? ::@sfdiv@<F::M, F::E>(x, y) : OP == 2 ? ::@sffma@<F::M, F::E>(x, y, sg) : ::@sffma@<F::M, F::E>(x, one, OP == 1 ? y ^ sg : y); return __builtin_bit_cast(T, (typename F::U)r); } } else if constexpr (__is_same(T, __remove_cvref(B)) && __is_floating_point(T)) { if consteval { int k = ::@fsp@<OP, T>(a, b); if (k) { return k == 1 ? (T)__builtin_nan(\"\") : k == 2 ? (T)__builtin_inf() : -(T)__builtin_inf(); } } } if constexpr (OP == 0) { return static_cast<A&&>(a) + static_cast<B&&>(b); } else if constexpr (OP == 1) { return static_cast<A&&>(a) - static_cast<B&&>(b); } else if constexpr (OP == 2) { return static_cast<A&&>(a) * static_cast<B&&>(b); } else { return static_cast<A&&>(a) / static_cast<B&&>(b); } }",
+        )
+
+        lines.push(
+            "template <int OP, class T, class B> @FWD@T& @fopa@(T& a, B&& b) noexcept { a = ::@fop@<OP>(a, static_cast<B&&>(b)); return a; }",
+        )
+
+        for var i: usize = 0; i < lines.size(); ++i {
+            self._spell_shifts(at, lines[i])
+            s->brk()
+        }
+
+        if header {
+            s->directive(at, "#endif")
+        }
+    }
+
+    priv fn _lane_helpers(self, header: bool) {
+        var at = self._tu_at()
+        var *s = self._cg->out()
+        if header {
+            s->directive(at, "#ifndef " + LowerTargets::lane_guard())
+            s->directive(at, "#define " + LowerTargets::lane_guard())
+        }
+
+        var lv              = LowerTargets::lane_vec()
+        var lm              = LowerTargets::lane_mask()
+        var lr              = LowerTargets::lane_ret()
+        var fwd             = "[[gnu::always_inline]] constexpr inline "
+        var lines: [string]
+        lines.push(
+            "template <class T, int B> using " + lv + " = T __attribute__((vector_size(B)));",
+        )
+
+        lines.push(
+            "template <class T, int B> struct " + lm + " { " + lv + "<T, B> v; using " + LowerTargets::lane_mask_tag() + " = void; };",
+        )
+
+        lines.push("template <class V> struct " + lr + " { V v; };")
+
+        lines.push(
+            "template <class V, class X> " + fwd + lr + "<V> " + LowerTargets::lane_helper(
+                "splat",
+            ) + "(X x) noexcept { V r{}; for (int i = 0; i < (int)(sizeof(V) / sizeof(r[0])); ++i) { r[i] = x; } return {r}; }",
+        )
+
+        lines.push(
+            "template <class T, int B> " + fwd + "bool " + LowerTargets::lane_helper(
+                "any",
+            ) + "(" + lm + "<T, B> m) noexcept { return __builtin_reduce_or(m.v) != 0; }",
+        )
+
+        lines.push(
+            "template <class T, int B> " + fwd + "bool " + LowerTargets::lane_helper(
+                "all",
+            ) + "(" + lm + "<T, B> m) noexcept { return __builtin_reduce_and(m.v) != 0; }",
+        )
+
+        lines.push(
+            "template <class T, int B> " + fwd + "unsigned long long " + LowerTargets::lane_helper(
+                "bits",
+            ) + "(" + lm + "<T, B> m) noexcept { constexpr int N = B / (int)sizeof(T); if consteval { unsigned long long r = 0; for (int i = 0; i < N; ++i) { r |= (unsigned long long)(m.v[i] != 0) @SHL@ i; } return r; } using BV = bool __attribute__((ext_vector_type(N))); BV b = __builtin_convertvector(m.v, BV); if constexpr (N <= 8) { return (unsigned long long)__builtin_bit_cast(unsigned char, b) & ((1ull @SHL@ N) - 1); } else if constexpr (N == 16) { return __builtin_bit_cast(unsigned short, b); } else if constexpr (N == 32) { return __builtin_bit_cast(unsigned int, b); } else { return __builtin_bit_cast(unsigned long long, b); } }",
+        )
+
+        // A lane is `a`'s where the mask's is set; both arms are evaluated
+        // (they are arguments). The mask overload wins for mask arms.
+        lines.push(
+            "template <class T, int B, class V> " + fwd + lr + "<V> " + LowerTargets::lane_helper(
+                "sel",
+            ) + "(" + lm + "<T, B> m, const V& a, const V& b) noexcept { if consteval { V r{}; for (int i = 0; i < (int)(sizeof(V) / sizeof(r[0])); ++i) { r[i] = m.v[i] ? a[i] : b[i]; } return {r}; } return {m.v ? a : b}; }",
+        )
+
+        lines.push(
+            "template <class T, int B, class U, int C> " + fwd + lr + "<" + lm + "<U, C>> " + LowerTargets::lane_helper(
+                "sel",
+            ) + "(" + lm + "<T, B> m, " + lm + "<U, C> a, " + lm + "<U, C> b) noexcept { if consteval { " + lm + "<U, C> r{}; for (int i = 0; i < C / (int)sizeof(U); ++i) { r.v[i] = m.v[i] ? a.v[i] : b.v[i]; } return {r}; } return {{m.v ? a.v : b.v}}; }",
+        )
+
+        // op 0 is `<<`, 1 is `>>`. W >= 32: count & (W - 1). W = 8, 16:
+        // c = count & 31; `<<` and unsigned `>>` give 0 from W up, signed
+        // `>>` shifts by min(c, W - 1).
+        lines.push(
+            "template <class V> " + fwd + lr + "<V> " + LowerTargets::lane_helper(
+                "shv",
+            ) + "(const V& v, const V& c, int op) noexcept { using T = __remove_cv(__typeof__(v[0])); constexpr int W = (int)sizeof(T) * 8; if constexpr (W >= 32) { V k = c & (T)(W - 1); return {op == 0 ? (V)(v @SHL@ k) : (V)(v @SHR@ k)}; } else { V k = c & (T)31; V ok = (V)(k < (T)W); if (op == 0) { return {(V)((v @SHL@ (k & (T)(W - 1))) & ok)}; } if ((T)-1 < (T)0) { V kk = (k & ok) | (((V){} + (T)(W - 1)) & ~ok); return {(V)(v @SHR@ kk)}; } return {(V)((v @SHR@ (k & (T)(W - 1))) & ok)}; } }",
+        )
+
+        lines.push(
+            "template <class V, class C> " + fwd + lr + "<V> " + LowerTargets::lane_helper(
+                "sh",
+            ) + "(const V& v, C c, int op) noexcept { using T = __remove_cv(__typeof__(v[0])); constexpr int W = (int)sizeof(T) * 8; return ::" + LowerTargets::lane_helper(
+                "shv",
+            ) + "(v, (V){} + (T)((unsigned long long)c & (W == 64 ? 63u : 31u)), op); }",
+        )
+
+        lines.push(
+            "template <class To, class From> " + fwd + lr + "<To> " + LowerTargets::lane_helper(
+                "fi",
+            ) + "(const From& v) noexcept { using F = __remove_cv(__typeof__(v[0])); using T = __typeof__(To{}[0]); constexpr int W = (int)sizeof(T) * 8; constexpr bool S = (T)-1 < (T)0; F p = 1; for (int i = 0; i < (S ? W - 1 : W); ++i) { p *= 2; } using I = __typeof__(v != v); using TI = __typeof__(To{} == To{}); I hi = v >= p; I lo = S ? (I)(v < -p) : (I)(v <= (F)-1); I bad = (I)(v != v) | hi | lo; To r = __builtin_convertvector((From)((I)v & ~bad), To); T mx = S ? (T)((1ull @SHL@ (W - 1)) - 1) : (T)~(T)0; T mn = S ? (T)(1ull @SHL@ (W - 1)) : (T)0; TI hT = __builtin_convertvector(hi, TI); TI lT = __builtin_convertvector(lo, TI); r = (To)(((TI)r & ~hT) | ((TI)(To{} + mx) & hT)); return {(To)(((TI)r & ~lT) | ((TI)(To{} + mn) & lT))}; }",
+        )
+
+        // The lane value forms (lane_path picks the instruction or the
+        // software path per call), over _float_routines for a float lane's
+        // eval form; sfsqrt is a lane float routine of the same kind.
+        // Sema's answer for a type parameter's instance: the 30 lane
+        // vector types by name, so a C vector of another shape (3 lanes,
+        // 64 bits) is no lane vector here either.
+        lines.push(
+            "template <class T> struct @q@ { static constexpr bool is_vec = false; static constexpr bool is_mask = false; static constexpr unsigned long long n = 0; };",
+        )
+
+        lines.push(
+            "template <class T, int B> struct @qv@ { static constexpr bool is_vec = true; static constexpr bool is_mask = false; static constexpr unsigned long long n = B / sizeof(T); };",
+        )
+
+        var letters       = "iiiiuuuuff"
+        var widths: [u64] = [8, 16, 32, 64, 8, 16, 32, 64, 32, 64]
+        for var i: usize = 0; i < widths.size(); ++i {
+            var cxx = builtin_info(lane_kind_of(letters.data()[i], widths[i]))->cxx.copy()
+            for var b: u32 = 16; b <= 64; b *= 2 {
+                var args = "<" + cxx + f", {b}>"
+                lines.push(
+                    "template <> struct @q@<@LV@" + args + "> : @qv@" + args + " {};",
+                )
+            }
+        }
+
+        lines.push(
+            "template <class T, int B> struct @q@<@LM@<T, B>> { static constexpr bool is_vec = false; static constexpr bool is_mask = true; static constexpr unsigned long long n = B / sizeof(T); };",
+        )
+
+        // The lane type and the mask of a type parameter's instance
+        // (LaneQueryType), apart from @q@ so its predicates stay defined for
+        // every type.
+        lines.push(
+            "template <class T> struct @ql@ { using lane = __remove_cv(__typeof__(T{}[0])); using mask = @LM@<typename @ui@<sizeof(lane)>::S, (int)sizeof(T)>; };",
+        )
+
+        lines.push(
+            "template <class T, int B> struct @ql@<@LM@<T, B>> { using lane = bool; using mask = @LM@<T, B>; };",
+        )
+
+        lines.push(
+            "template <int M, int E> static constexpr unsigned long long @sfsqrt@(unsigned long long a) noexcept { using U = unsigned long long; constexpr int W = M + E + 1; constexpr int B = (1 @SHL@ (E - 1)) - 1; constexpr U EM = (1ull @SHL@ E) - 1; constexpr U FM = (1ull @SHL@ M) - 1; constexpr U QN = (EM @SHL@ M) | (1ull @SHL@ (M - 1)); U s = a @SHR@ (W - 1), ea = (a @SHR@ M) & EM, fa = a & FM; if (ea == EM && fa) { return QN; } if (ea == 0 && fa == 0) { return a; } if (s) { return QN; } if (ea == EM) { return a; } int x = ea ? (int)ea - B : 1 - B; U m = ea ? (fa | (1ull @SHL@ M)) : fa; while (!(m @SHR@ M)) { m = m @SHL@ 1; x -= 1; } int k = x - M; int sh = M + 2; if ((k - sh) & 1) { sh += 1; } U res = 0, rem = 0; for (int i = 2 * M + 2; i >= 0; i -= 2) { int p = i - sh; U two = p >= 0 ? (m @SHR@ p) & 3 : (p == -1 ? (m @SHL@ 1) & 2 : 0); rem = (rem @SHL@ 2) | two; U t = (res @SHL@ 2) | 1; if (rem >= t) { rem -= t; res = (res @SHL@ 1) | 1; } else { res = res @SHL@ 1; } } int ex = (k - sh) / 2 + 1; U g = res & 1; res = res @SHR@ 1; if (g && (rem != 0 || (res & 1))) { res += 1; } if (res @SHR@ (M + 1)) { res = res @SHR@ 1; ex += 1; } return ((U)(ex + M + B) @SHL@ M) | (res & FM); }",
+        )
+
+        lines.push(
+            "template <class V> struct @b@ { using T = __remove_cv(__typeof__(V{}[0])); static constexpr int N = (int)(sizeof(V) / sizeof(T)); static constexpr int W = (int)sizeof(T) * 8; using U = typename @ui@<sizeof(T)>::U; using S = typename @ui@<sizeof(T)>::S; using IV = U __attribute__((vector_size(sizeof(V)))); using SV = S __attribute__((vector_size(sizeof(V)))); static constexpr int M = @fb@<T>::M; static constexpr int E = @fb@<T>::E; };",
+        )
+
+        // compare (0 unordered, 1 less, 2 equal, 4 greater), format to
+        // format, integer to float and float to integer saturating, on sfpack
+        lines.push(
+            "template <int M, int E> static constexpr int @sfcmp@(unsigned long long a, unsigned long long b) noexcept { using U = unsigned long long; constexpr int W = M + E + 1; constexpr U EM = (1ull @SHL@ E) - 1; constexpr U FM = (1ull @SHL@ M) - 1; constexpr U MG = ~0ull @SHR@ (65 - W); if ((((a @SHR@ M) & EM) == EM && (a & FM)) || (((b @SHR@ M) & EM) == EM && (b & FM))) { return 0; } U am = a & MG, bm = b & MG; if (am == 0 && bm == 0) { return 2; } long long ka = (a @SHR@ (W - 1)) & 1 ? -(long long)am : (long long)am, kb = (b @SHR@ (W - 1)) & 1 ? -(long long)bm : (long long)bm; return ka < kb ? 1 : (ka == kb ? 2 : 4); }",
+        )
+
+        lines.push(
+            "template <int M, int E, int M2, int E2> static constexpr unsigned long long @sfcvt@(unsigned long long a) noexcept { using U = unsigned long long; constexpr int W = M + E + 1; constexpr int W2 = M2 + E2 + 1; constexpr int B = (1 @SHL@ (E - 1)) - 1; constexpr U EM = (1ull @SHL@ E) - 1; constexpr U FM = (1ull @SHL@ M) - 1; constexpr U EM2 = (1ull @SHL@ E2) - 1; U s = (a @SHR@ (W - 1)) & 1, ea = (a @SHR@ M) & EM, fa = a & FM; if (ea == EM) { return fa ? (EM2 @SHL@ M2) | (1ull @SHL@ (M2 - 1)) : (s @SHL@ (W2 - 1)) | (EM2 @SHL@ M2); } if (ea == 0 && fa == 0) { return s @SHL@ (W2 - 1); } return ::@sfpack@<M2, E2>(s != 0, ea ? (fa | (1ull @SHL@ M)) : fa, (ea ? (int)ea - B : 1 - B) - M, false); }",
+        )
+
+        lines.push(
+            "template <int M, int E> static constexpr unsigned long long @sfi2f@(bool neg, unsigned long long mag) noexcept { return mag ? ::@sfpack@<M, E>(neg, mag, 0, false) : 0; }",
+        )
+
+        lines.push(
+            "template <int M, int E, int W, bool S> static constexpr unsigned long long @sff2i@(unsigned long long a) noexcept { using U = unsigned long long; constexpr int B = (1 @SHL@ (E - 1)) - 1; constexpr U EM = (1ull @SHL@ E) - 1; constexpr U FM = (1ull @SHL@ M) - 1; constexpr U WM = ~0ull @SHR@ (64 - W); constexpr int L = S ? W - 1 : W; U s = (a @SHR@ (M + E)) & 1, ea = (a @SHR@ M) & EM, fa = a & FM; if ((ea == EM && fa) || ea == 0) { return 0; } int x = (int)ea - B; if (x < 0 || (s && !S)) { return 0; } if (x >= L) { return s ? (1ull @SHL@ (W - 1)) : (S ? WM @SHR@ 1 : WM); } U m = fa | (1ull @SHL@ M); U mag = x >= M ? m @SHL@ (x - M) : m @SHR@ (M - x); return (s ? 0 - mag : mag) & WM; }",
+        )
+
+        lines.push(
+            "template <int OP, class T> @FWD@bool @fcmp@(T a, T b) noexcept { using F = @fb@<T>; int c = ::@sfcmp@<F::M, F::E>(__builtin_bit_cast(typename F::U, a), __builtin_bit_cast(typename F::U, b)); return OP == 0 ? c == 2 : OP == 1 ? c != 2 : OP == 2 ? c == 1 : OP == 3 ? (c & 3) != 0 : OP == 4 ? c == 4 : (c & 6) != 0; }",
+        )
+
+        lines.push(
+            "template <class T, class F> @FWD@T @fcv@(F x) noexcept { if constexpr (__is_floating_point(F) && __is_floating_point(T)) { return __builtin_bit_cast(T, (typename @fb@<T>::U)::@sfcvt@<@fb@<F>::M, @fb@<F>::E, @fb@<T>::M, @fb@<T>::E>(__builtin_bit_cast(typename @fb@<F>::U, x))); } else if constexpr (__is_floating_point(T)) { bool neg = (F)-1 < (F)0 && x < (F)0; unsigned long long mag = neg ? 0ull - (unsigned long long)(long long)x : (unsigned long long)x; return __builtin_bit_cast(T, (typename @fb@<T>::U)::@sfi2f@<@fb@<T>::M, @fb@<T>::E>(neg, mag)); } else { return (T)::@sff2i@<@fb@<F>::M, @fb@<F>::E, (int)sizeof(T) * 8, ((T)-1 < (T)0)>(__builtin_bit_cast(typename @fb@<F>::U, x)); } }",
+        )
+
+        lines.push(
+            "template <int OP, class V> @FWD@@LR@<V> @vop@(const V& a, const V& b) noexcept { if consteval { using T = __remove_cv(__typeof__(a[0])); V r{}; for (int i = 0; i < (int)(sizeof(V) / sizeof(T)); ++i) { if constexpr (__is_floating_point(T)) { r[i] = ::@fop@<OP>((T)a[i], (T)b[i]); } else { using U = typename @ui@<sizeof(T)>::U; using W = __typeof__((U)0 + 0u); W x = (W)(U)a[i], y = (W)(U)b[i]; r[i] = (T)(U)(OP == 0 ? x + y : OP == 1 ? x - y : x * y); } } return {r}; } if constexpr (OP == 0) { return {a + b}; } else if constexpr (OP == 1) { return {a - b}; } else if constexpr (OP == 2) { return {a * b}; } else { return {a / b}; } }",
+        )
+
+        lines.push(
+            "template <int OP, class V> @FWD@V& @vopa@(V& a, const V& b) noexcept { a = ::@vop@<OP>(a, b).v; return a; }",
+        )
+
+        lines.push(
+            "template <int OP, class V> @FWD@auto @vcmp@(const V& a, const V& b) noexcept { using R = __typeof__(a < b); if consteval { using T = __remove_cv(__typeof__(a[0])); R r{}; for (int i = 0; i < (int)(sizeof(V) / sizeof(T)); ++i) { r[i] = ::@fcmp@<OP>((T)a[i], (T)b[i]) ? -1 : 0; } return r; } if constexpr (OP == 0) { return (R)(a == b); } else if constexpr (OP == 1) { return (R)(a != b); } else if constexpr (OP == 2) { return (R)(a < b); } else if constexpr (OP == 3) { return (R)(a <= b); } else if constexpr (OP == 4) { return (R)(a > b); } else { return (R)(a >= b); } }",
+        )
+
+        lines.push(
+            "template <class To, class From> @FWD@@LR@<To> @vcv@(const From& v) noexcept { using F = __remove_cv(__typeof__(v[0])); using T = __typeof__(To{}[0]); if consteval { To r{}; for (int i = 0; i < (int)(sizeof(To) / sizeof(T)); ++i) { r[i] = ::@fcv@<T>((F)v[i]); } return {r}; } if constexpr (__is_floating_point(F) && !__is_floating_point(T)) { return ::@fi@<To>(v); } else { return {__builtin_convertvector(v, To)}; } }",
+        )
+
+        lines.push(
+            "template <int MX, class V> @FWD@@LR@<V> @mmf@(const V& a, const V& b) noexcept { using L = @b@<V>; using IV = typename L::IV; using SV = typename L::SV; using S = typename L::S; IV ia = __builtin_bit_cast(IV, a), ib = __builtin_bit_cast(IV, b); SV sa = (SV)ia, sb = (SV)ib; constexpr S mag = (S)(~(typename L::U)0 @SHR@ 1); SV ka = sa ^ ((sa @SHR@ (L::W - 1)) & mag), kb = sb ^ ((sb @SHR@ (L::W - 1)) & mag); SV pick = MX ? (SV)(ka > kb) : (SV)(ka < kb); SV r = (pick & sa) | (~pick & sb); constexpr typename L::U em = ((~(typename L::U)0) @SHR@ 1) & ~(((typename L::U)1 @SHL@ L::M) - 1); SV nan = (SV)((ia & (IV)((SV){} + mag)) > em) | (SV)((ib & (IV)((SV){} + mag)) > em); SV qn = (SV){} + (S)(em | ((typename L::U)1 @SHL@ (L::M - 1))); return {__builtin_bit_cast(V, (nan & qn) | (~nan & r))}; }",
+        )
+
+        lines.push(
+            "template <int P, class V> @FWD@@LR@<V> @min@(const V& a, const V& b) noexcept { using T = __remove_cv(__typeof__(a[0])); if constexpr (!__is_floating_point(T)) { return {__builtin_elementwise_min(a, b)}; } else { if constexpr (P != 0) { if !consteval { return {__builtin_elementwise_minimum(a, b)}; } } return ::@mmf@<0>(a, b); } }",
+        )
+
+        lines.push(
+            "template <int P, class V> @FWD@@LR@<V> @max@(const V& a, const V& b) noexcept { using T = __remove_cv(__typeof__(a[0])); if constexpr (!__is_floating_point(T)) { return {__builtin_elementwise_max(a, b)}; } else { if constexpr (P != 0) { if !consteval { return {__builtin_elementwise_maximum(a, b)}; } } return ::@mmf@<1>(a, b); } }",
+        )
+
+        lines.push(
+            "template <class V> @FWD@@LR@<V> @abs@(const V& v) noexcept { if consteval { using T = __remove_cv(__typeof__(v[0])); using U = typename @ui@<sizeof(T)>::U; V r{}; for (int i = 0; i < (int)(sizeof(V) / sizeof(T)); ++i) { if constexpr (__is_floating_point(T)) { r[i] = __builtin_bit_cast(T, (U)(__builtin_bit_cast(U, (T)v[i]) & (U)(~(U)0 @SHR@ 1))); } else { r[i] = v[i] < 0 ? (T)(U)((U)0 - (U)v[i]) : v[i]; } } return {r}; } return {__builtin_elementwise_abs(v)}; }",
+        )
+
+        lines.push(
+            "template <int P, class V> @FWD@@LR@<V> @sqrt@(const V& v) noexcept { if constexpr (P != 0) { if !consteval { return {__builtin_elementwise_sqrt(v)}; } } { using L = @b@<V>; using IV = typename L::IV; IV iv = __builtin_bit_cast(IV, v); IV r{}; for (int i = 0; i < L::N; ++i) { r[i] = (typename L::U)::@sfsqrt@<L::M, L::E>(iv[i]); } return {__builtin_bit_cast(V, r)}; } }",
+        )
+
+        lines.push(
+            "template <int P, class V> @FWD@@LR@<V> @fma@(const V& a, const V& b, const V& c) noexcept { if constexpr (P != 0) { if !consteval { return {__builtin_elementwise_fma(a, b, c)}; } } { using L = @b@<V>; using IV = typename L::IV; IV ia = __builtin_bit_cast(IV, a), ib = __builtin_bit_cast(IV, b), ic = __builtin_bit_cast(IV, c); IV r{}; for (int i = 0; i < L::N; ++i) { r[i] = (typename L::U)::@sffma@<L::M, L::E>(ia[i], ib[i], ic[i]); } return {__builtin_bit_cast(V, r)}; } }",
+        )
+
+        lines.push("template <class T, T... I> struct @seq@ {};")
+
+        lines.push(
+            "template <class R, int... I, class V> @FWD@@LR@<R> @shuf@(const V& a, const V& b) noexcept { if constexpr (@q@<V>::is_mask) { return {R{__builtin_shufflevector(a.v, b.v, I...)}}; } else { return {(R)__builtin_shufflevector(a, b, I...)}; } }",
+        )
+
+        lines.push(
+            "template <int OP, int P, class V, int... I> @FWD@auto @tree@(const V& v, @seq@<int, I...>) noexcept { using T = __remove_cv(__typeof__(v[0])); auto lo = __builtin_shufflevector(v, v, I...); auto hi = __builtin_shufflevector(v, v, (I + (int)sizeof...(I))...); __typeof__(lo) r; if constexpr (OP == 0) { r = ::@vop@<0>(lo, hi).v; } else if constexpr (OP == 1) { r = ::@vop@<2>(lo, hi).v; } else if constexpr (OP == 2) { r = ::@min@<P>(lo, hi).v; } else { r = ::@max@<P>(lo, hi).v; } if constexpr (sizeof...(I) == 1) { return (T)r[0]; } else { return ::@tree@<OP, P>(r, __make_integer_seq<@seq@, int, (int)sizeof...(I) / 2>{}); } }",
+        )
+
+        lines.push(
+            "template <int OP, int P, class V> @FWD@auto @red@(const V& v) noexcept { using T = __remove_cv(__typeof__(v[0])); constexpr int N = (int)(sizeof(V) / sizeof(T)); if constexpr (!__is_floating_point(T)) { if constexpr (OP == 0 || OP == 1) { if consteval { using U = typename @ui@<sizeof(T)>::U; using W = __typeof__((U)0 + 0u); W r = OP == 0 ? 0 : 1; for (int i = 0; i < N; ++i) { r = OP == 0 ? (W)(r + (W)(U)v[i]) : (W)(r * (W)(U)v[i]); } return (T)(U)r; } } if constexpr (OP == 0) { return (T)__builtin_reduce_add(v); } else if constexpr (OP == 1) { return (T)__builtin_reduce_mul(v); } else if constexpr (OP == 2) { return (T)__builtin_reduce_min(v); } else if constexpr (OP == 3) { return (T)__builtin_reduce_max(v); } else if constexpr (OP == 4) { return (T)__builtin_reduce_and(v); } else if constexpr (OP == 5) { return (T)__builtin_reduce_or(v); } else { return (T)__builtin_reduce_xor(v); } } else { if constexpr (OP == 2 && P != 0) { if !consteval { return (T)__builtin_reduce_minimum(v); } } else if constexpr (OP == 3 && P != 0) { if !consteval { return (T)__builtin_reduce_maximum(v); } } return ::@tree@<OP, P>(v, __make_integer_seq<@seq@, int, N / 2>{}); } }",
+        )
+
+        lines.push(
+            "template <class V, class X> @FWD@@LR@<V> @lookup@(const V& t, const X& idx) noexcept { using T = __remove_cv(__typeof__(t[0])); constexpr int N = (int)(sizeof(V) / sizeof(T)); using U = typename @ui@<sizeof(T)>::U; V r{}; for (int i = 0; i < N; ++i) { U k = (U)idx[i]; r[i] = k < (U)N ? (T)t[k] : (T)0; } return {r}; }",
+        )
+
+        for var i: usize = 0; i < lines.size(); ++i {
+            self._spell_shifts(at, lines[i])
+            s->brk()
+        }
+
+        // The table lookups: each needs its target feature in the
+        // function the form is written in, which lane_path checked. Only
+        // the compile's architecture has one; a header has all three, each
+        // under its architecture's macro.
+        var fam = target_family(self._cg->opts.target_triple)
+        var guards = [
+            "defined(__x86_64__) || defined(__i386__)",
+            "defined(__aarch64__)",
+            "defined(__wasm__)",
+        ]
+
+        var fams = [TargetFamily::X86, TargetFamily::AArch64, TargetFamily::Wasm]
+        var texts = [
+            "template <class V, class X> [[gnu::always_inline]] __attribute__((target(\"ssse3\"))) constexpr inline @LR@<V> @pshufb@(const V& t, const X& idx) noexcept { if consteval { return ::@lookup@(t, idx); } using C = char __attribute__((vector_size(16))); using B8 = unsigned char __attribute__((vector_size(16))); B8 k = __builtin_elementwise_add_sat((B8)idx, (B8){} + (unsigned char)0x70); return {(V)__builtin_ia32_pshufb128((C)t, (C)k)}; }",
+            "template <class V, class X> [[gnu::always_inline]] constexpr inline @LR@<V> @tbl@(const V& t, const X& idx) noexcept { if consteval { return ::@lookup@(t, idx); } using N8 = __attribute__((neon_vector_type(16))) signed char; return {(V)__builtin_neon_vqtbl1q_v((N8)t, (N8)idx, 48)}; }",
+            "template <class V, class X> [[gnu::always_inline]] __attribute__((target(\"simd128\"))) constexpr inline @LR@<V> @swizzle@(const V& t, const X& idx) noexcept { if consteval { return ::@lookup@(t, idx); } using C = signed char __attribute__((vector_size(16))); return {(V)__builtin_wasm_swizzle_i8x16((C)t, (C)idx)}; }",
+        ]
+
+        for var i: usize = 0; i < texts.size(); ++i {
+            if !header && fams[i] != fam {
+                continue
+            }
+
+            if header {
+                s->directive(at, "#if " + guards[i])
+            }
+
+            self._spell_shifts(at, texts[i])
+            s->brk()
+            if header {
+                s->directive(at, "#endif")
+            }
+        }
+
+        if header {
+            s->directive(at, "#endif")
         }
     }
 

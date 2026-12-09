@@ -67,13 +67,22 @@ eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !
     /// DriveParameters::bytes_per_sector says otherwise.
     pub eval SECTOR_SIZE: usize = 512
 
-    eval if defined!(__i386__) {
-        /// The drive the BIOS booted from. Only in a boot-sector image, whose
-        /// start code keeps it.
-        pub inline fn boot_drive() unsafe -> u8 {
-            return c::os::boot_drive()
-        }
+    /// The drive the machine booted from, a drive number as above: DL at
+    /// the entry of 16-bit code, or a Multiboot loader's boot device, kept by
+    /// the start code. 0xFF when nothing said.
+    pub inline fn boot_drive() unsafe -> u8 {
+        return c::os::boot_drive()
+    }
 
+    /// The partition on `boot_drive` the machine booted from, numbered from 0
+    /// (the primary entries, then the logical ones from 4), as a Multiboot
+    /// loader gives it. 0xFF when nothing said: 16-bit code learns the drive
+    /// alone.
+    pub inline fn boot_partition() unsafe -> u8 {
+        return c::os::boot_partition()
+    }
+
+    eval if defined!(__i386__) {
         /// Jumps to code loaded at `address`, with `drive` in DL as the BIOS
         /// leaves it for a boot sector: the hand-over to a next stage.
         pub inline fn chain(address: usize, drive: u8) unsafe -> ! {

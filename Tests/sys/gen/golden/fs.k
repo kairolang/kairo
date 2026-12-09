@@ -71,18 +71,8 @@ pub fn metadata(path: OsStr) panic(FsError!) -> Metadata {
                 const a3 = os_linux_fcntl::STATX_BASIC_STATS | os_linux_fcntl::STATX_BTIME
                 var o0: os_linux_types::Statx
                 const r = unsafe os_linux_sys::statx(a0, a1, a2, a3, unsafe &o0)
-                if (r as usize) < cold::ERR_MIN { return Metadata::from_statx(o0) }
-                @unlikely if probe_statx == 0 {
-                    if cold::probe_enosys(r) || (cold::probe_eperm(r) && cold::probe_blocked(unsafe os_linux_sys::statx(0, &null, 0, 0, &null))) {
-                        probe_statx = 2
-                    } else {
-                        probe_statx = 1
-                    }
-                }
-                if probe_statx == 1 {
-                    cold::fs_neg(r)
-                    return Metadata::from_statx(o0)
-                }
+                @likely if (r as usize) < cold::ERR_MIN { return Metadata::from_statx(o0) }
+                return metadata_probe_linux_statx(r, path)
             }
             const a0 = os_posix_fcntl::AT_FDCWD
             const unsafe *a1 = c_path(path)
@@ -105,6 +95,31 @@ pub fn metadata(path: OsStr) panic(FsError!) -> Metadata {
         return metadata_uefi(path)
     } else {
         compile_error!("fs::metadata has no backend for this target")
+    }
+}
+
+eval if defined!(__linux__) {
+    @cold_path
+    @no_inline
+    priv fn metadata_probe_linux_statx(r0: isize, path: OsStr) panic(FsError!) -> Metadata {
+        if probe_statx == 0 {
+            if cold::probe_enosys(r0) || (cold::probe_eperm(r0) && cold::probe_blocked(unsafe os_linux_sys::statx(0, &null, 0, 0, &null))) {
+                probe_statx = 2
+            } else {
+                probe_statx = 1
+            }
+        }
+        if probe_statx == 2 {
+            const a0 = os_posix_fcntl::AT_FDCWD
+            const unsafe *a1 = c_path(path)
+            var o0: os_posix_types::Stat
+            const r = unsafe os_linux_sys::newfstatat(a0, a1, unsafe &o0, 0)
+            @likely if (r as usize) < cold::ERR_MIN { return Metadata::from_stat(o0) }
+            cold::fs_neg(r)
+            return Metadata::from_stat(o0)
+        }
+        cold::fs_neg(r0)
+        crash!("fs::metadata: statx failed and was not raised")
     }
 }
 

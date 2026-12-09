@@ -184,6 +184,10 @@ import Sema::Type::BinderBorrow::{
     note_borrowed_binder,
 }
 import Sema::Type::Conversion::ImplicitRank
+import Sema::Type::LaneRules::{
+    LaneOps,
+    as_lane,
+}
 import Sema::Type::Member::{
     SUB_SOFT,
     SUB_STORE,
@@ -550,6 +554,44 @@ pub class <T: type> OperatorTyping {
     }
 
     /// A class, struct or union. Not an enum: a plain enum compares natively.
+    /// `o == p` on a `V?` (and `!=`, `===`, `===` through pointers): the
+    /// operator compares the values `li` and `ri` hold with `==`, which on
+    /// lanes gives a mask, not the `bool` it needs. SC066E, as for a
+    /// record with no `op ==`. True: reported.
+    priv fn _lane_eq_refused(self,
+                             n:  *BinaryOperatorExpr,
+                             lt: *Type,
+                             rt: *Type,
+                             li: *Type?,
+                             ri: *Type?) -> bool {
+        var *side = lt
+        var *lv?  = as_lane(li)
+        if lv == &null {
+            side = rt
+            lv   = as_lane(ri)
+        }
+
+        if lv == &null {
+            return false
+        }
+
+        var b = self.dyn()->sc->diag->report(
+            DiagID::SC066E,
+            n->op_token.range.start,
+            f"no '{self._label(n->op_token)}' on '{self.dyn()->tu.str(side)}': '==' on '{lv->spelling()}' compares lanes and gives a mask, not 'bool'",
+        )
+
+        b.first(n->range)
+        b.note(
+            n->range.start,
+            "unwrap both sides, compare with '==' and reduce with '__builtin_simd_all'",
+        )
+
+        b.emit()
+        n->poison()
+        return true
+    }
+
     priv fn _is_plain_record(self, t: *Type) -> bool {
         var d = self.dyn()->tu.record_decl(self.dyn()->tu.strip_nullable(t))
         if d == &null {
@@ -1684,6 +1726,33 @@ pub class <T: type> OperatorTyping {
             }
         }
 
+        // Lane vectors and masks: their operators are the lanes',
+        // decided on the operand types alone; no user operator applies.
+        var lane = LaneOps(self.dyn()->sc, &self.dyn()->tu).binary(
+            n,
+            n->op_token,
+            n->lhs,
+            n->rhs,
+            lt,
+            rt,
+        )
+
+        if lane.claimed {
+            if lane.result == &null {
+                self.dyn()->poison_only(n)
+                return &null
+            }
+
+            if lane.scalar_count != &null {
+                self._shift_count(n, n->rhs, unwrap!(lane.scalar_count))
+                if n->is_poisoned() {
+                    return &null
+                }
+            }
+
+            return lane.result
+        }
+
         // A DEPENDENT operand has no operator table yet: which `op +` applies
         // to `T` is decided by the instantiation, not here. Rejecting it at
         // definition time would make every generic that adds ill-formed, so
@@ -2112,6 +2181,16 @@ pub class <T: type> OperatorTyping {
                         f"no 'op ==' on '{self.dyn()->tu.str(rec)}'; a record compares only through its own operator",
                     )
 
+                    return &null
+                }
+
+                if self._lane_eq_refused(
+                    n,
+                    lt,
+                    rt,
+                    self.dyn()->tu.strip_nullable(lt),
+                    self.dyn()->tu.strip_nullable(rt),
+                ) {
                     return &null
                 }
 
@@ -2910,6 +2989,10 @@ pub class <T: type> OperatorTyping {
             ri = rp
         }
 
+        if self._lane_eq_refused(n, lt, rt, li, ri) {
+            return &null
+        }
+
         if self._identity_eq(n, canon_unqual(li), canon_unqual(ri)) {
             return self.dyn()->tu.builtin(BuiltinKind::Bool)
         }
@@ -3208,6 +3291,21 @@ pub class <T: type> OperatorTyping {
 
         lt = self.dyn()->tu.as_value(lt)
         rt = self.dyn()->tu.as_value(rt)
+        // `v ^^ k` on lanes is an operator-kind error.
+        var lane = LaneOps(self.dyn()->sc, &self.dyn()->tu).binary(
+            n,
+            n->op_token,
+            n->lhs,
+            n->rhs,
+            unwrap!(lt),
+            unwrap!(rt),
+        )
+
+        if lane.claimed {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
         // A bounds-checked base has the `op ^^` its bounds grant, or none.
         var pg: *Decl? = self.dyn()->tu.op_checked_head(lt)
         if pg != &null && self._bounded(lt) {
@@ -3537,6 +3635,15 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
+        // `&v[i]`: a lane is no object.
+        if k == TokenKind::OpAmp
+            && n->is_prefix()
+            && sub != &null
+            && LaneOps(self.dyn()->sc, &self.dyn()->tu).lane_address(n, unwrap!(sub)) {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
         // `v.at(i)` is `i32&`; every arm below classifies the value it names,
         // and `&`/`*` want the referee too: `&v.at(i)` is `*i32`, as in C++.
         // `&` keeps the lvalue's cv, though: as_value drops it, and taking the
@@ -3550,6 +3657,26 @@ pub class <T: type> OperatorTyping {
         }
 
         ot = self.dyn()->tu.as_value(ot)
+
+        // `-v`, `~m`; `!m`, `v++` are operator-kind errors. `&v` and `*p` are not
+        // lane operators and keep their own rules.
+        if !addr_or_deref && k != TokenKind::OpQuestion {
+            var lane_claimed = false
+            var *lane_t? = LaneOps(self.dyn()->sc, &self.dyn()->tu).unary(
+                n,
+                n->op_token,
+                unwrap!(ot),
+                &lane_claimed,
+            )
+
+            if lane_claimed {
+                if lane_t == &null {
+                    self.dyn()->poison_only(n)
+                }
+
+                return lane_t
+            }
+        }
 
         // `x?` on a nullable is the null test (Compiler/Spec/Nullables.md#null-test), whatever
         // its inner: before the user-operator lookup, so a payload record's
@@ -4562,11 +4689,15 @@ pub class <T: type> OperatorTyping {
         lt = self.dyn()->tu.as_value(lt)
 
         if !self.dyn()->is_lvalue(n->lhs) {
-            self.dyn()->fail(
-                n,
-                DiagID::SC071E,
-                "left side of assignment is not assignable",
-            )
+            // `f[i] = x`: the error names the lane vector the temporary is.
+            var msg  = "left side of assignment is not assignable"
+            var *ls? = subscript_of(n->lhs)
+            var *lv? = if (ls != &null) => (as_lane(ls->base->type_)) else => &null
+            if lv != &null {
+                msg = f"cannot assign to a lane of a temporary '{lv->spelling()}'"
+            }
+
+            self.dyn()->fail(n, DiagID::SC071E, msg)
 
             self.dyn()->type_of(n->rhs, &null)
             return &null
@@ -4736,6 +4867,35 @@ pub class <T: type> OperatorTyping {
             )
 
             return &null
+        }
+
+        // `v += w`: the binary lane rule of the base operator, written back.
+        var base_tok = n->op_token
+        base_tok.kind = base
+        var lane = LaneOps(self.dyn()->sc, &self.dyn()->tu).binary(
+            n,
+            base_tok,
+            n->lhs,
+            n->rhs,
+            lt,
+            unwrap!(rt),
+        )
+
+        if lane.claimed {
+            if lane.result == &null {
+                self.dyn()->poison_only(n)
+                return &null
+            }
+
+            if lane.scalar_count != &null {
+                self._shift_count(n, n->rhs, unwrap!(lane.scalar_count))
+                if n->is_poisoned() {
+                    return &null
+                }
+            }
+
+            n->value_category = Expr::ValueCategory::LValue
+            return lt
         }
 
         var l_rec = self.dyn()->tu.kind_of(lt) == BuiltinKind::COUNT

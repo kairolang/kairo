@@ -103,6 +103,7 @@ import AST::Node::Expressions::{
     CallExpr,
     CastMode,
     ParenExpr,
+    SubscriptExpr,
     UnaryOperatorExpr,
 }
 import AST::Node::PrimaryExpressions::{
@@ -131,6 +132,7 @@ import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Sema::Type::LaneRules::as_lane
 import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
 
@@ -234,9 +236,10 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
         var *usize_t? = self.sc->builtin(BuiltinKind::USize)
 
-        var stmts                 = self.list_builder<*Stmt>()
-        var args: [*Expr] // per hole: what the put reads.
-        var lens: [*VariableDecl] // the string locals whose `len` joins the bound.
+        var stmts                      = self.list_builder<*Stmt>()
+        var args:     [*Expr] // per hole: what the put reads.
+        var lane_vds: [*VariableDecl?] // per hole: a lane vector's bound copy, or null.
+        var lens:     [*VariableDecl] // the string locals whose `len` joins the bound.
 
         // Which holes evaluation order binds, the holes as one node's
         // operands: a deferred or converted hole runs a call of its own. An
@@ -273,10 +276,11 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
         // 1. Bind, in source order.
         for var i: usize = 0; i < n->parts.size(); ++i {
-            var *h          = n->fmt_holes.get(i)
-            var *e          = n->parts[i]
-            var at          = e->range
-            var arg: *Expr? = null
+            var *h                      = n->fmt_holes.get(i)
+            var *e                      = n->parts[i]
+            var at                      = e->range
+            var arg:     *Expr?         = null
+            var lane_vd: *VariableDecl? = null
 
             if h->deferred {
                 // A generic body's value: held at its turn, in source order,
@@ -358,6 +362,19 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 if lv && (i < early.size() && early[i] != 0 || !LowerSynth::pure(e)) {
                     arg = self._bound(at, usize_t, unwrap!(arg), false, &stmts)
                 }
+            } else if h->lanes > 0 {
+                // A lane vector or mask is read once, at its turn, and its
+                // lanes are put from that copy.
+                var *vd = self.synth.local(
+                    at,
+                    "arg",
+                    self.tu.as_value(e->type_),
+                    e,
+                )
+
+                stmts.push(DeclStmt::create(self.ctx, at, vd))
+                lane_vd = vd
+                arg     = self.synth.use_of(vd, at, Expr::ValueCategory::LValue)
             } else {
                 arg = e
                 if i < early.size() && early[i] != 0 || !LowerSynth::pure(e) {
@@ -380,6 +397,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
             }
 
             args.push(arg)
+            lane_vds.push(lane_vd)
 
             // A borrowed string, or a generic hold (a string instance is
             // borrowed too), that a later hole's effect could write: its
@@ -390,7 +408,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                     buf = self._buffer(n, bound, &lens, &stmts)
                 }
 
-                done = self._puts(n, unwrap!(buf), &args, done, i + 1, &stmts)
+                done = self._puts(n, unwrap!(buf), &args, &lane_vds, done, i + 1, &stmts)
             }
         }
 
@@ -402,7 +420,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         }
 
         // 3. Text and puts, in order.
-        self._puts(n, unwrap!(buf), &args, done, n->parts.size(), &stmts)
+        self._puts(n, unwrap!(buf), &args, &lane_vds, done, n->parts.size(), &stmts)
 
         self._text_after(n, &text, true)
         self._flush_text(n, unwrap!(buf), &text, &stmts)
@@ -490,6 +508,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                   n:     *StringLiteralExpr,
                   buf:   *VariableDecl,
                   args:  *[*Expr],
+                  lanes: *[*VariableDecl?],
                   from:  usize,
                   to:    usize,
                   stmts: *ListBuilder<*Stmt>) -> usize {
@@ -543,6 +562,11 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
                 continue
             }
 
+            if h->lanes > 0 {
+                self._lane_puts(n, buf, h, unwrap!((*lanes)[i]), e->range, &text, stmts)
+                continue
+            }
+
             var pargs = self.list_builder<*Expr>()
             pargs.push((*args)[i])
             if h->kind == FormatKind::Ptr {
@@ -575,6 +599,60 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         }
 
         return to
+    }
+
+    /// A lane hole's text: `[`, then each lane of the copy `vd` put with the
+    /// lane type's put and the hole's spec, `, ` between, then `]`.
+    /// The brackets and separators are never padded.
+    priv fn _lane_puts(self,
+                       n:     *StringLiteralExpr,
+                       buf:   *VariableDecl,
+                       h:     *FormatHole,
+                       vd:    *VariableDecl,
+                       at:    SourceRange,
+                       text:  *[u8],
+                       stmts: *ListBuilder<*Stmt>) {
+        var *lv? = as_lane(vd->type_)
+        if lv == &null {
+            kairo::std::ice_fail(
+                "FStringLowering: a lane hole whose copy is no lane vector; FormatRule invariant",
+            )
+        }
+
+        var lk = if (lv->is_mask) => (BuiltinKind::Bool) else => lv->lane
+        for var k: u32 = 0; k < h->lanes; ++k {
+            text->push(if (k == 0) => ('[' as u8) else => (',' as u8))
+            if k > 0 {
+                text->push(' ' as u8)
+            }
+
+            self._flush_text(n, buf, text, stmts)
+            var *rd = SubscriptExpr::create(
+                self.ctx,
+                at,
+                self.synth.use_of(vd, at, Expr::ValueCategory::LValue),
+                self.synth.int_literal(at, k as u64, BuiltinKind::USize),
+            )
+
+            rd->in_bounds      = true
+            rd->type_          = self.sc->builtin(lk)
+            rd->value_category = Expr::ValueCategory::LValue
+            var pargs = self.list_builder<*Expr>()
+            pargs.push(rd)
+            pargs.push(self.synth.int_literal(at, h->spec, BuiltinKind::U64))
+            var *put = self.synth.member_call(
+                at,
+                self.synth.use_of(buf, at, Expr::ValueCategory::LValue),
+                h->put,
+                &pargs,
+                self.sc->builtin(BuiltinKind::Void),
+            )
+
+            stmts->push(ExpressionStmt::create(self.ctx, at, put))
+        }
+
+        text->push(']' as u8)
+        self._flush_text(n, buf, text, stmts)
     }
 
     /// `init` bound to a fresh `__kairo_argN` local in `stmts`, `auto&&`
@@ -1000,7 +1078,9 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
         }
 
         var padded = width * fill_bytes
-        return if (padded > m) => (padded) else => m
+        var one    = if (padded > m) => (padded) else => m
+        // a lane hole: each lane, plus `[`, `]` and a `, ` between lanes
+        return if (h->lanes > 0) => ((h->lanes as u64) * (one + 2)) else => one
     }
 
     /// Digits plus sign plus `0x`: base 10 from the width's decimal digit

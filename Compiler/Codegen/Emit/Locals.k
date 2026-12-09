@@ -1085,12 +1085,16 @@ extend EmitIR {
         }
 
         self._cg->out()->synth_at_end(n->name.range, clang::tok::equal)
+        var ev = n->is_eval() as u32
+        self._eval_ctx += ev
         var *il? = dyn_cast_if_present<InitListExpr>(n->init)
         if il != &null && c != &null && c->kind == TypeKind::FixedArrayType {
             self._init_list(il, true) // a declarator's initializer: the one place bare braces are legal.
         } else {
             self._value(n->init, n->type_)
         }
+
+        self._eval_ctx -= ev
     }
 
     /// A namespace-scope variable's definition, in its module's wrapper:
@@ -1173,7 +1177,10 @@ extend EmitIR {
         // (GlobalInitReach, FileFriends::globals), and the variable calls it.
         if GlobalInitReach::needs_thunk(&self._spell, n) {
             self._cg->out()->spell(at, self._spell.ginit_decl(n) + " { return")
+            var ev = n->is_eval() as u32
+            self._eval_ctx += ev
             self._value(n->init, n->type_)
+            self._eval_ctx -= ev
             self._cg->out()->spell(at, "; }")
             self._cg->out()->brk()
             self._cg->out()->spell(

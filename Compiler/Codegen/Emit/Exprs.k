@@ -115,6 +115,7 @@ import Codegen::Emit::Convert
 import Codegen::Emit::Decls
 import Codegen::Emit::EmitIR::EmitIR
 import Codegen::Emit::Forms
+import Codegen::Emit::Lanes
 import Codegen::Emit::Literals
 import Codegen::Emit::Locals
 import Codegen::Emit::Names
@@ -122,6 +123,7 @@ import Codegen::Emit::Operators
 import Codegen::Emit::Stmts
 import Codegen::Plan::Visitors::CaptureWrites
 import Codegen::Spell::Spell::Speller
+import Sema::Type::TargetFeatures::file_line_text
 
 extend EmitIR {
     /// A character literal is its own bytes with C++'s `U` prefix: a
@@ -325,7 +327,9 @@ extend EmitIR {
             // §0); EvalUsageChecking made sure `e` can be.
             case ExprKind::EvalExpr {
                 self._cg->out()->spell(e->range, "[&]() consteval { return (")
+                self._eval_ctx += 1
                 self.emit(cast<EvalExpr>(e)->operand)
+                self._eval_ctx -= 1
                 self._cg->out()->spell(e->range, "); }()")
             }
 
@@ -551,6 +555,15 @@ extend EmitIR {
         }
 
         head += ")"
+        // A closure is its own function built at its file's level:
+        // the file's line, never the enclosing function's `@target`. clang
+        // takes the attribute here, before `mutable`.
+        head += Speller::target_attr(
+            self._closure_line(),
+            "",
+            self._cg->opts.target_triple,
+        )
+
         var small = caps.size() > 0 && !unwrap!(fp)->is_raw && self._closure_small(n)
         if caps.size() > 0 && !small {
             head += " mutable"
@@ -634,6 +647,20 @@ extend EmitIR {
         } else {
             self._cg->out()->spell(n->range, "))")
         }
+    }
+
+    /// The `@set_file_target` string of the file a closure emitted here is
+    /// written in: the function or global being emitted, else this file.
+    priv fn _closure_line(self) -> string {
+        if self._cur_fn != &null {
+            return file_line_text(self._cur_fn)
+        }
+
+        if self._cur_global != &null {
+            return file_line_text(self._cur_global)
+        }
+
+        return unwrap!(self._cg->tu)->file_target.copy()
     }
 
     /// `n` is a local bound to a small closure and never rebound: its
@@ -973,6 +1000,10 @@ extend EmitIR {
     }
 
     priv fn _subscript(self, n: *SubscriptExpr) {
+        if self._lane_subscript(n) {
+            return
+        }
+
         // `self.v[i]` on a `vector<T>`, or `v[at]` on a concrete vector
         // with an index of a dependent type: the operator was left to each
         // instance, so clang resolves `operator[]` as written.

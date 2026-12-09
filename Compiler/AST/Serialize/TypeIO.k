@@ -5,10 +5,11 @@
 ///   call (type_alloc, type_io).
 ///
 ///   Only SYNTAX types are in a parsed tree. The canonical classes
-///   (QualifiedType, BuiltinType, RecordType, AssocType) and
-///   SubstGenericParamType are build-wide objects Sema interns and shares
-///   between files; a tree that reaches one is not a parsed tree, and the
-///   writer says so instead of writing a pointer into another file.
+///   (QualifiedType, BuiltinType, RecordType, AssocType, LaneVectorType,
+///   LaneQueryType) and SubstGenericParamType are build-wide objects Sema
+///   interns and shares between files; a tree that reaches one is not a
+///   parsed tree, and the writer says so instead of writing a pointer into
+///   another file.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.

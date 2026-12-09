@@ -112,6 +112,7 @@ import Sema::Check::ClassLifecycle::{
     cannot_copy,
 }
 import Sema::Check::PatternSpace::PatternSpace
+import Sema::Type::LaneRules::as_lane
 import Sema::Type::VariadicEnum::VariadicEnum
 import Token::Token::Token
 import Token::TokenKind::TokenKind
@@ -180,7 +181,9 @@ pub class <T: type> PatternTyping {
                 self._type_binder(cast<BindingPattern>(p), st)
             } case PatternKind::LiteralPattern {
                 var *l = cast<LiteralPattern>(p)
-                if l->value != &null {
+                if l->value != &null && as_lane(st) != &null {
+                    self._lane_pattern(p, st)
+                } else if l->value != &null {
                     self.dyn()->type_of(l->value, st)
                     if st != &null {
                         self.dyn()->check_convertible(l->value, st)
@@ -285,6 +288,29 @@ pub class <T: type> PatternTyping {
     /// An ADT that declares no `op ==` compares by variant only: `case K`
     /// would take every value of K's variant whatever its payload, so it is
     /// refused rather than widened.
+    /// A lane vector or mask has no constant pattern: its `==` is a mask
+    /// and a mask is no `bool`.
+    priv fn _lane_pattern(self, p: *AstPattern, st: *Type?) {
+        if p->is_poisoned() {
+            return
+        }
+
+        var b = self.dyn()->sc->diag->report(
+            DiagID::SC001E,
+            p->range.start,
+            f"a value of type '{self.dyn()->tu.str(canon_unqual(self.dyn()->tu.as_value(st)))}' cannot be matched against a constant pattern",
+        )
+
+        b.first(p->range)
+        b.note(
+            p->range.start,
+            "compare with '==' and reduce with '__builtin_simd_all'",
+        )
+
+        b.emit()
+        p->poison()
+    }
+
     priv fn _type_eq_test(self, p: *AstPattern, value: *Expr?, st: *Type?) {
         if p->is_poisoned()
             || value == &null
@@ -295,6 +321,11 @@ pub class <T: type> PatternTyping {
         }
 
         var u: *Type? = canon_unqual(self.dyn()->tu.as_value(st))
+        if as_lane(u) != &null {
+            self._lane_pattern(p, u)
+            return
+        }
+
         if u == &null || !isa<RecordType>(u) || self.dyn()->tu.is_string(u) {
             return
         }

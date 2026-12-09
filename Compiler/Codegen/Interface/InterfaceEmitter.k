@@ -199,6 +199,8 @@ pub enum HelperBlock derives u32 {
     Derives      = 1 << 20, ///< LowerTargets::derives_concept.
     NonNull      = 1 << 21, ///< LowerTargets::nonnull_ptr.
     SiteLink     = 1 << 22, ///< _site_link_hooks.
+    Lanes        = 1 << 23, ///< _lane_helpers.
+    EvalFloat    = 1 << 24, ///< _float_routines.
 }
 
 /// HelperBlock's variants are its FlagSet's bits (Support/FlagSet.k).
@@ -415,6 +417,12 @@ pub class InterfaceEmitter {
         var self_mark = " else if constexpr (requires { requires __is_same(U, typename U::" + LowerTargets::fmt_self_mark() + "); })"
         out += self_mark
         out += " v." + LangMembers::fmt_put_self() + "(" + LowerTargets::clang_addressof() + "(b), s);"
+        // a lane vector or mask: `[l0, l1, ...]`, each lane put as its own
+        // hole; a mask is known by its tag (LowerTargets::lane_mask_tag)
+        var lb = "{ const " + byt + "* p = reinterpret_cast<const " + byt + "*>(\"[, ]\"); b.text(p, 1, 1); for (int i = 0; i < "
+        var le = "; ++i) { if (i) b.text(p + 1, 2, 2); "
+        out += " else if constexpr (requires { __builtin_vectorelements(v); }) " + lb + "(int)__builtin_vectorelements(v)" + le + LowerTargets::fmt_dyn() + "(b, (__typeof__(v[0]))v[i], n, nl, s); } b.text(p + 3, 1, 1); }"
+        out += " else if constexpr (requires { typename U::" + LowerTargets::lane_mask_tag() + "; }) " + lb + "(int)__builtin_vectorelements(v.v)" + le + LowerTargets::fmt_dyn() + "(b, v.v[i] != 0, n, nl, s); } b.text(p + 3, 1, 1); }"
         out += " else if constexpr (__is_same(U, S)) b.put_str(v, s);"
         out += " else if constexpr (__is_pointer(U)) " + adr + "(b, reinterpret_cast<" + sz + ">(v), n, nl, s);"
         out += " else if constexpr (__is_enum(U)) b.put_i64(static_cast<long long>(v), s);"
@@ -448,6 +456,7 @@ pub class InterfaceEmitter {
         out += " if constexpr (!__is_class(U) && !__is_union(U) && !__is_array(U)) return U(v);"
         out += self_mark
         out += " return U(v);"
+        out += " else if constexpr (requires { typename U::" + LowerTargets::lane_mask_tag() + "; }) return U(v);"
         out += " else if constexpr (__is_same(U, S)) return static_cast<T&&>(v);"
         out += " else if constexpr (requires { v.repr(); }) return v.repr();"
         out += " else if constexpr (requires { " + fc + "<U, S, 0>::" + get + "(v); }) return " + fc + "<U, S, 0>::" + get + "(v);"
@@ -820,6 +829,25 @@ pub class InterfaceEmitter {
             self._index_check_helpers(header)
             self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::IndexCheck)
+        }
+
+        // The eval float routines (EmitPlan::float_routines), ahead of the
+        // lane helpers that build on them, guarded on their own for the
+        // same reason.
+        if !self.written.has(HelperBlock::EvalFloat) && self._plan->float_routines() {
+            self._cg->out()->unanchored(true)
+            self._float_routines(header)
+            self._cg->out()->unanchored(false)
+            self.written.set(HelperBlock::EvalFloat)
+        }
+
+        // The lane vector and mask types (EmitPlan::needs_lanes), guarded
+        // on their own for the same reason.
+        if !self.written.has(HelperBlock::Lanes) && self._plan->needs_lanes {
+            self._cg->out()->unanchored(true)
+            self._lane_helpers(header)
+            self._cg->out()->unanchored(false)
+            self.written.set(HelperBlock::Lanes)
         }
 
         // The may_alias pointee of an `unsafe *T` (EmitPlan::

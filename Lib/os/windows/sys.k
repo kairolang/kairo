@@ -122,6 +122,10 @@ eval if defined!(_WIN32) {
         return c::GetStdHandle(std_handle)
     }
 
+    pub inline fn SetStdHandle(std_handle: DWORD, handle: HANDLE) -> BOOL {
+        return c::SetStdHandle(std_handle, handle)
+    }
+
     // --- memory ------------------------------------------------------------
 
     pub inline fn VirtualAlloc(address:         unsafe *void,

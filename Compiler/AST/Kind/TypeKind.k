@@ -143,6 +143,19 @@ pub enum TypeKind derives u8 {
     /// (Substitution::assoc_witness). Node: AssocType base + iface + assoc.
     AssocType,
 
+    /// Canonical lane vector or mask: `__builtin_f32x4`, `__builtin_m32x4`.
+    /// NEVER produced by the parser (the spelling is an identifier that
+    /// TypeResolution recognises before any lookup); created only by
+    /// CanonicalTypeStore::lane_vector. Node: LaneVectorType.
+    LaneVectorType,
+
+    /// Canonical lane query of a type parameter: `__builtin_simd_lane<V>`,
+    /// `__builtin_simd_mask<V>`. NEVER produced by the parser;
+    /// created only by CanonicalTypeStore::lane_query. Always dependent:
+    /// substituting a lane vector or mask base gives its lane type or mask.
+    /// Node: LaneQueryType base + is_mask.
+    LaneQueryType,
+
     /// # Marker
     TypeKindCount,
 }
@@ -199,6 +212,10 @@ pub fn to_string(t: TypeKind) -> string {
             return "TypeExpr"
         } case TypeKind::AssocType {
             return "AssocType"
+        } case TypeKind::LaneVectorType {
+            return "LaneVectorType"
+        } case TypeKind::LaneQueryType {
+            return "LaneQueryType"
         } case TypeKind::TypeKindCount {
             return "TypeKindCount"
         }

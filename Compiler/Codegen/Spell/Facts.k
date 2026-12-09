@@ -37,6 +37,7 @@ import AST::LangItems::LowerTargets
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
     Decl,
+    Expr,
     Type,
 }
 import AST::Node::CanonicalNodes::{
@@ -57,6 +58,8 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations
 import AST::Node::Expressions::{
+    AssignOperatorExpr,
+    BinaryOperatorExpr,
     ParenExpr,
     UnaryOperatorExpr,
     raw_ordered,
@@ -74,6 +77,7 @@ import AST::Node::Types::{
     FixedArrayType,
     PointerType,
 }
+import AST::OperatorFacts::OperatorFacts
 import AST::VisibilityFacts::{
     default_visibility_of,
     tu_module_dir,
@@ -90,8 +94,16 @@ import Codegen::Spell::Spell::{
 }
 import Codegen::Spell::Types
 import Config::LibraryRoots::in_library_root
+import Interop::Clang::Subtarget::{
+    target_attr_text,
+    target_family,
+}
 import Location::SourceRange::SourceRange
 import Resolution::ModulePath::header_path_of
+import Sema::Type::TargetFeatures::{
+    expand_target_text,
+    file_line_text,
+}
 import Support::Ascii::is_ident_char
 import Support::Escape::c_string_literal
 import Token::Token::Token
@@ -256,6 +268,73 @@ extend Speller {
         }
 
         return c
+    }
+
+    /// The float routines' operator code of `+ - * /` (0 to 3), for fop
+    /// and vop in an eval context; -1 for any other operator.
+    pub static fn eval_op(k: TokenKind) -> i32 {
+        if k == TokenKind::OpPlus {
+            return 0
+        }
+
+        if k == TokenKind::OpMinus {
+            return 1
+        }
+
+        if k == TokenKind::OpStar {
+            return 2
+        }
+
+        if k == TokenKind::OpSlash {
+            return 3
+        }
+
+        return -1
+    }
+
+    /// `t` (through a reference) is a float with a backend type, f16 to
+    /// f128: what fop takes in an eval context (the routines for f32 and
+    /// f64, fsp's IEEE results for the rest).
+    pub static fn ieee_float(t: *Type?) -> bool {
+        var *b? = dyn_cast_if_present<BuiltinType>(Speller::strip_ref(t))
+        return b != &null && builtin_info(b->builtin)->is_backend_float()
+    }
+
+    /// `t` is a generic parameter (or a witness's member type) of the body:
+    /// its arithmetic is decided per instance.
+    pub static fn dependent_arith(t: *Type?) -> bool {
+        if t == &null || t->canonical == &null {
+            return false
+        }
+
+        var *c? = canon_unqual(t->canonical)
+        return c != &null
+            && (c->kind == TypeKind::GenericParamType || c->kind == TypeKind::AssocType)
+    }
+
+    /// `e` is a `+ - * /` (or its compound form) EmitIR spells through fop
+    /// or fopa when it is in an eval context: on a backend float, or with
+    /// both operands of a type parameter (a duck operator has no type of
+    /// its own, so the operands decide). The plan reads it to define the
+    /// float routines only where one is spelled.
+    pub static fn eval_float_arith(e: *Expr?) -> bool {
+        var *b? = dyn_cast_if_present<BinaryOperatorExpr>(e)
+        if b != &null {
+            return Speller::eval_op(b->op_token.kind) >= 0
+                && (Speller::ieee_float(b->type_)
+                    || (Speller::dependent_arith(b->lhs->type_)
+                        && Speller::dependent_arith(b->rhs->type_)))
+        }
+
+        var *a? = dyn_cast_if_present<AssignOperatorExpr>(e)
+        if a == &null {
+            return false
+        }
+
+        return Speller::eval_op(OperatorFacts::compound_base(a->op_token.kind)) >= 0
+            && (Speller::ieee_float(a->lhs->type_)
+                || (Speller::dependent_arith(a->lhs->type_)
+                    && Speller::dependent_arith(a->rhs->type_)))
     }
 
     /// Bits of integer `t` (through a reference); the target's for
@@ -951,7 +1030,12 @@ extend Speller {
     /// and the definition (EmitIR) both call this, so the two heads agree.
     /// Either redecl may carry the Kairo attribute, so the chain's canonical
     /// is asked too, as c_linkage does. `const` implies the weaker `pure`.
-    static fn fn_attrs(f: *Declarations::FunctionDecl?) -> string {
+    ///
+    /// `triple` is the compile's: a `@target` is spelled as the backend's
+    /// per-function target attribute in that target's form, `arch=`
+    /// expanded to its features (the backend's own `arch=` would replace
+    /// the file's CPU features).
+    static fn fn_attrs(f: *Declarations::FunctionDecl?, const triple: string = "") -> string {
         if f == &null {
             return ""
         }
@@ -1009,7 +1093,44 @@ extend Speller {
         }
 
         s += Speller::call_conv_attr(cc)
+        // The declaring file's `@set_file_target` line counts as if each of
+        // its functions carried it: an `inline` body or a generic
+        // instance is compiled in an importer, whose own level lacks it.
+        s += Speller::target_attr(
+            file_line_text(f),
+            AttrFacts::target_text(f),
+            triple,
+        )
+
         return s
+    }
+
+    /// The backend target attribute of a function built with a file's
+    /// `@set_file_target` string `line` and its own `@target` string `own`,
+    /// with its trailing space, or "" when both add nothing or `triple` is
+    /// empty. A closure passes its file's line alone.
+    pub static fn target_attr(const line:   string,
+                              const own:    string,
+                              const triple: string) -> string {
+        if triple.is_empty() {
+            return ""
+        }
+
+        var feats = expand_target_text(line, triple)
+        for var n in expand_target_text(own, triple) {
+            if !(n in feats) {
+                feats.push(n.copy())
+            }
+        }
+
+        if feats.is_empty() {
+            return ""
+        }
+
+        return "__attribute__((target(\"" + target_attr_text(
+            target_family(triple),
+            feats,
+        ) + "\"))) "
     }
 
     /// The C++ attribute of a FunctionDecl::call_conv / FunctionPointerType::

@@ -29,8 +29,8 @@ Install, once per clone:
     git config core.hooksPath Scripts/git-hooks
 
 Skip for one commit: `git commit --no-verify`, or KAIRO_NO_FORMAT_HOOK=1.
-kfmt is taken from $KAIRO_KFMT, else PATH, else a release build in the tree
-that runs on this machine.
+kfmt is taken from $KAIRO_KFMT, else a release build of this tree (the main
+checkout's for a linked worktree) that runs on this machine, else PATH.
 """
 import glob
 import os
@@ -58,9 +58,8 @@ def find_kfmt(root):
     env = os.environ.get("KAIRO_KFMT")
     if env:
         return env
-    on_path = shutil.which("kfmt")
-    if on_path and runs(on_path):
-        return on_path
+    # The tree's own build first: a released kfmt on PATH can predate this tree's syntax and
+    # formatter fixes, and then rewrites sources this tree's kfmt keeps.
     exe = "kfmt.exe" if os.name == "nt" else "kfmt"
     # A linked worktree has no build of its own: look in the main checkout too.
     common = git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
@@ -68,6 +67,9 @@ def find_kfmt(root):
         for hit in sorted(glob.glob(os.path.join(base, "build", "*", "release", "bin", exe))):
             if runs(hit):
                 return hit
+    on_path = shutil.which("kfmt")
+    if on_path and runs(on_path):
+        return on_path
     return None
 
 

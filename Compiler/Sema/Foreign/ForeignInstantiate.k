@@ -119,6 +119,7 @@ import Native::ClangMoveWalk::{
     CxxMoveWalk,
 }
 import Native::ClangPurity::clang_decl_purity
+import Native::ClangTarget::clang_decl_target
 import Native::Thread::sema_mint_rank
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Sema::Foreign::DeclImport::{
@@ -1265,6 +1266,26 @@ pub class ForeignInstantiate {
         // so a non-null one is live; the mutex itself always is.
         var slock = kairo::std::LockGuard(*hs->sema_lock())
         return clang_decl_purity(cd)
+    }
+
+    /// The target attribute string the imported function `f` is declared
+    /// with (Native/ClangTarget.k), "" without one; `always_inline` says
+    /// whether the backend must inline it. Under the set lock, for
+    /// decl_purity's reason.
+    pub static fn decl_target(f: *Decl, @inout always_inline: bool) -> string {
+        (always_inline) = false
+        var unsafe *cd = decl_clang(f)
+        if cd == &null {
+            return ""
+        }
+
+        var unsafe *hs = unsafe (decl_origin_set(f) as unsafe *HeaderSet)
+        if hs == &null {
+            return clang_decl_target(cd, &always_inline)
+        }
+
+        var slock = kairo::std::LockGuard(*hs->sema_lock())
+        return clang_decl_target(cd, &always_inline)
     }
 
     /// The imported function `f`'s enable_if state (an EnableIfState, see

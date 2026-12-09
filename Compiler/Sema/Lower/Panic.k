@@ -931,6 +931,11 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
         var at = n->range
         // Tail position: `return g()` straight out of the function, g's
         // value type ours. No test: the result is forwarded whole.
+        // A `@cold_path` g gets it through a copy even when the results are
+        // one type: handed our result's storage to build in, g would take
+        // its address, and in a caller that inlines us that storage then
+        // escapes, so every store the hot path makes into it stays (the
+        // whole Ok payload, read or not). The copy is on g's path only.
         if n->value != &null && self._b.targets.size() == 1 {
             var pc = self._as_call(n->value)
             if pc.call != &null
@@ -941,7 +946,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
                 ASTWriter<PanicLowering>::transform_call_expr(self, pc.call)
                 self._retype(pc)
                 var *c? = pc.call
-                n->value = if (pc.rc == self._b.fn_r) => (c)
+                n->value = if (pc.rc == self._b.fn_r && !self._cold_callee(c)) => (c)
                            else => self._fwd(
                                at,
                                Expressions::PanicOp::FwdAll,
@@ -1664,6 +1669,21 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     }
 
     /// The function a call selected, or null (PanicWalk's rule).
+    /// `c` calls a `@cold_path` function.
+    priv fn _cold_callee(self, c: *Expressions::CallExpr?) -> bool {
+        if c == &null {
+            return false
+        }
+
+        var *f? = self._callee_fn(unwrap!(c))
+        if f == &null {
+            return false
+        }
+
+        var unsafe *cd = f->canonical_decl()
+        return f->cold_path || cd != &null && cd->cold_path
+    }
+
     priv fn _callee_fn(self, c: *Expressions::CallExpr) -> *FunctionDecl? {
         if c->ctor_decl != &null && isa_and_present<FunctionDecl>(c->ctor_decl) {
             return cast<FunctionDecl>(unwrap!(c->ctor_decl))

@@ -108,9 +108,32 @@ eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) && !defined!(__kairo_env_code16__
     pub inline fn set_counter_hz(hz: u64) {
         c::os_thread_set_counter_hz(hz)
     }
+
+    /// `measure_hz` is there.
+    pub eval MEASURES_HZ: bool = true
+} else if (defined!(__x86_64__) || defined!(__i386__)) && (defined!(__UEFI__) || !(defined!(__unix__) || defined!(_WIN32) || defined!(__APPLE__))) {
+    // x86 with no OS and no scheduler (16-bit code, --freestanding): the os
+    // layer's runtime still times the counter
+    ffi "c++" import "../include/thread.hh" as c
+
+    /// The scheduler is not linked on this target.
+    pub eval PRESENT: bool = false
+
+    /// `measure_hz` is there.
+    pub eval MEASURES_HZ: bool = true
+
+    /// The processor counter's rate in Hz: what CPUID reports, else measured
+    /// over 10 ms against PIT channel 2, then with no firmware the HPET and
+    /// the ACPI PM timer. 0 when nothing can time it.
+    pub inline fn measure_hz() -> u64 {
+        return c::os_x86_measure_hz()
+    }
 } else {
     /// The scheduler is not linked on this target.
     pub eval PRESENT: bool = false
+
+    /// `measure_hz` is not there.
+    pub eval MEASURES_HZ: bool = false
 
     /// Without the scheduler one thread runs: no other holds a lock.
     pub inline fn crash_mine() -> bool {

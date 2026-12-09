@@ -1449,6 +1449,17 @@ pub class FieldDecl derives Decl {
     /// so a place written through it is re-read through its object instead
     /// (EmitIR's compound forms, SequenceLowering). Kairo declares none.
     pub var is_bitfield: bool = false
+    /// An imported field's header spellings where Kairo's spelling of a C
+    /// integer alias names another C type (`UINTN` is `unsigned long long`,
+    /// Kairo's u64 `unsigned long` on riscv64), for EmitIR's casts. Empty
+    /// when there is none; else element 0 is the field's own type when it
+    /// is an alias or a pointer to one (TypeImport::is_int_alias,
+    /// is_alias_indirect), "" otherwise, and element 1 + i is parameter i of
+    /// a function-pointer field when it is a pointer to an alias, "" for the
+    /// others (cxx_alias_spelling, cxx_alias_param). A list, not strings:
+    /// frozen with from_vec_owned, the arena destroys them; FieldDecl is no
+    /// HeapOwner.
+    pub var cxx_alias_spellings: FrozenList<string>
     /// `type_` is the record type of an anonymous UnionDecl (`is_anonymous`),
     /// and this field is that union's one and only declaration: C++ gets
     /// `union { ... };` in its place, with no name. Unlike C++, the union's
@@ -1473,6 +1484,25 @@ pub class FieldDecl derives Decl {
     /// `init_fold` Elems: the thunk of each element, in order.
     pub var init_elems: FrozenList<*Decl>
 
+    /// The header's spelling of this field's type, or "" (cxx_alias_spellings).
+    pub fn cxx_alias_spelling(const self) -> string {
+        if self.cxx_alias_spellings.size() == 0 {
+            return ""
+        }
+
+        return self.cxx_alias_spellings.get(0)->copy()
+    }
+
+    /// The header's spelling of parameter `i` of this function-pointer
+    /// field, or "" (cxx_alias_spellings).
+    pub fn cxx_alias_param(const self, i: usize) -> string {
+        if i + 1 >= self.cxx_alias_spellings.size() {
+            return ""
+        }
+
+        return self.cxx_alias_spellings.get(i + 1)->copy()
+    }
+
     pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
                          name:    Token,
@@ -1491,6 +1521,8 @@ pub class FieldDecl derives Decl {
         node->init_fold          = FieldFold::None
         node->init_thunk         = &null
         node->init_elems         = create_empty_frozen_list<*Decl>()
+
+        node->cxx_alias_spellings = create_empty_frozen_list<string>()
         return unsafe (node as *FieldDecl)
     }
 

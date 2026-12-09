@@ -153,6 +153,13 @@ pub class CallExpr derives Expr {
     /// CallTyping::_functor_call at Selected.
     pub var functor_op: *Decl? = null
 
+    /// A `__builtin_simd_` form's backend form: LANE_PATH_* bits,
+    /// each the instruction the function's features have for the form;
+    /// 0 is the software path, which gives the same bits everywhere.
+    /// Written by LaneLevelCheck from the features of the function the
+    /// call is written in; read by EmitIR.
+    pub var lane_path: u8 = 0
+
     /// The record a static-member callee is named THROUGH, when that record
     /// is a generic one's instance, so EmitIR spells `Box<int>::zero()`
     /// rather than the bare class template `Box::zero()`, which names no
@@ -435,6 +442,20 @@ pub enum ListStorage derives u8 {
     FullExpr = 0, ///< a temporary: dies at the end of the full-expression.
     Extended,     ///< a named local in the scope of the `var` it initializes.
 }
+
+/// CallExpr::lane_path bits.
+pub
+const LANE_PATH_FMA: u8 = 1 ///< the fused multiply-add instruction
+pub
+const LANE_PATH_SQRT: u8 = 2 ///< the square root instruction
+pub
+const LANE_PATH_MINMAX: u8 = 4 ///< the backend's inline IEEE minimum / maximum
+pub
+const LANE_PATH_PSHUFB: u8 = 8 ///< x86 `ssse3` byte shuffle for a 16-byte lookup
+pub
+const LANE_PATH_TBL: u8 = 16 ///< aarch64 one-table byte lookup
+pub
+const LANE_PATH_SWIZZLE: u8 = 32 ///< wasm32 `simd128` byte swizzle
 
 ///
 ///  ListLiteralExpr
@@ -2432,6 +2453,13 @@ pub class TypeCastExpr derives Expr {
     /// as static_cast (a C-style cast when it also drops a qualifier).
     pub var base_adjust: bool = false
 
+    /// CastTyping took the reinterpret rung: written `as unsafe`, or a
+    /// target whose canonical is an unsafe pointer however it is spelled (a
+    /// C pointer typedef, an alias). EmitIR keys the C++ cast on this, not
+    /// on the spelling: static_cast cannot turn an integer into a pointer
+    /// or retype a pointer to an unrelated record.
+    pub var reinterpret: bool = false
+
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
                          operand:   *Expr,
@@ -2449,6 +2477,7 @@ pub class TypeCastExpr derives Expr {
         node->op_via_free   = false
         node->resolved_ctor = &null
         node->base_adjust   = false
+        node->reinterpret   = false
         node->init_annotations(&ctx->ast_alloc)
         return node
     }
@@ -2462,6 +2491,7 @@ pub class TypeCastExpr derives Expr {
         node->op_via_free   = false
         node->resolved_ctor = &null
         node->base_adjust   = false
+        node->reinterpret   = false
         node->init_annotations(&ctx->ast_alloc)
         return node
     }

@@ -31,6 +31,7 @@ fn a20_enable() -> bool
 fn a20_status() -> i32
 fn apm_power_off() -> void
 fn boot_drive() -> u8
+fn boot_partition() -> u8
 fn chain(usize, u8) -> !
 fn e820(unsafe *E820Entry, unsafe *u32) -> u32
 fn ext_memory_kb() -> u16

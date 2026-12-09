@@ -57,6 +57,7 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::{
     AssocType,
     BuiltinKind,
+    LaneQueryType,
     QualifiedType,
     RecordType,
     builtin_info,
@@ -968,10 +969,15 @@ pub class Conversion {
         return unified_through(self.sc, t, &null)
     }
 
-    /// Whether `t` is a type parameter, or an associated type of one
-    /// (`T`, `T::Item`): a type the body knows only by its bounds.
+    /// Whether `t` is a type parameter, or an associated type or lane query
+    /// of one (`T`, `T::Item`, `__builtin_simd_lane<T>`): a type the body
+    /// knows only by its bounds.
     fn is_rigid(self, t: *Type?) -> bool {
         var *c? = canon_unqual(t)
+        if c != &null && isa<LaneQueryType>(c) {
+            return true
+        }
+
         while c != &null && isa<AssocType>(c) {
             c = canon_unqual(cast<AssocType>(c)->base)
         }

@@ -22,6 +22,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/Log.hh"
 ffi "c++" import "vector"
 
+import API::EnvNames::EnvNames
 import API::FS::LinkFS
 import API::Link::{
     Link,
@@ -354,12 +355,21 @@ extend CompilerInstance {
         return self._obj_dir.copy()
     }
 
-    /// Where the object cache keeps its store: --cache-dir, else the
-    /// per-user cache root the library and runtime caches share, so a
-    /// plain build reuses the library objects of earlier ones. "" (no
-    /// store) under --no-cache / KAIRO_NO_CACHE or with no root.
+    /// Where the object cache keeps its store: --cache-dir, else
+    /// $KAIRO_OBJECT_STORE, else the per-user cache root the library and
+    /// runtime caches share, so a plain build reuses the library objects of
+    /// earlier ones. "" (no store) under --no-cache / KAIRO_NO_CACHE or
+    /// with no root.
     fn object_store_dir(self) -> string {
         var dir = self.invocation()->linker.cache_dir.copy()
+        if dir.is_empty() {
+            dir = LinkFS::env(EnvNames::kairo_object_store())
+            if !dir.is_empty() {
+                // absolute, as cache_root(): a relative value is taken from this run's cwd
+                dir = LinkFS::absolute(dir)
+            }
+        }
+
         if dir.is_empty() {
             dir = CompilerInstance::_cache_root()
         }

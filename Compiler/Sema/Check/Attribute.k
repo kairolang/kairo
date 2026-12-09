@@ -50,8 +50,8 @@
 ///         declaration. A `@no_warn` code must name a warning: an unknown
 ///         code, or one of an error, is an error.
 ///       - `@unavailable("reason")`: a function (a method, an extension
-///         member, a generic one) or an `eval` constant; exactly one string
-///         literal. Not on a virtual method or an override (run_uses): a
+///         member, a generic one), an `eval` constant, an enum variant or a
+///         field; exactly one string literal. Not on a virtual method or an override (run_uses): a
 ///         call through the base reaches it unseen. A member that would
 ///         witness an interface requirement meets none (Conformance).
 ///       - `@set_scoped_allocator(A)`: a function, a block, a class or
@@ -131,6 +131,7 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
     BuiltinType,
+    LaneVectorType,
     RecordType,
     canon_has_const,
     canon_unqual,
@@ -146,6 +147,7 @@ import AST::Node::Declarations::{
     AbiKind,
     ClassDecl,
     EnumDecl,
+    EnumVariantDecl,
     FieldDecl,
     FunctionDecl,
     InterfaceDecl,
@@ -435,6 +437,25 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         b.first(e->range)
         b.note(owner.start, "the attribute is on this " + what)
         b.remove(e->range, "remove " + an)
+        b.emit()
+    }
+
+    /// Placement error of the file-scope target line: anywhere but the
+    /// file's first item, which ASTParse takes, it is misplaced.
+    priv fn _file_target_misplaced(self, e: *AnnotationEntry) {
+        var an = LangAttrs::quoted(LangAttrs::set_file_target())
+        var b = self.sc->diag->report(
+            DiagID::SC001E,
+            e->range.start,
+            an + " is the first item of a file",
+        )
+
+        b.first(e->range)
+        b.note(
+            e->range.start,
+            "only comments and blank lines may stand before it",
+        )
+
         b.emit()
     }
 
@@ -740,19 +761,23 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         self._bad_arg(e, at, LangAttrs::quoted(nm) + why)
     }
 
-    /// `@unavailable("reason")`: a function or an `eval` constant. The
-    /// virtual-method rule needs CallConvCheck's overrides, so it is
-    /// run_uses' (_check_unavailable_virtual).
+    /// `@unavailable("reason")`: a function, an `eval` constant, an enum
+    /// variant or a field (a variant or a field a tier lacks is named
+    /// with the reason, not met as an unknown name). The virtual-method
+    /// rule needs CallConvCheck's overrides, so it is run_uses'
+    /// (_check_unavailable_virtual).
     priv fn _check_unavailable(self, d: *Decl, e: *AnnotationEntry) {
-        var nm   = LangAttrs::unavailable()
-        var *v?  = dyn_cast<VariableDecl>(d)
-        var *fd? = dyn_cast<FieldDecl>(d)
-        var ok = isa<FunctionDecl>(d) || v != &null && v->is_eval() || fd != &null && fd->is_eval()
+        var nm  = LangAttrs::unavailable()
+        var *v? = dyn_cast<VariableDecl>(d)
+        var ok = isa<FunctionDecl>(d)
+            || isa<EnumVariantDecl>(d)
+            || isa<FieldDecl>(d)
+            || v != &null && v->is_eval()
         if !ok {
             self._misplaced(
                 e,
                 nm,
-                "applies only to a function or an 'eval' constant",
+                "applies only to a function, an 'eval' constant, an enum variant or a field",
                 d->range,
                 "declaration",
             )
@@ -834,6 +859,12 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
 
         if isa<PointerType>(c) {
+            return true
+        }
+
+        // A lane vector is the GNU vector type of its shape, a mask the
+        // record holding one: both have a C spelling.
+        if isa<LaneVectorType>(c) {
             return true
         }
 
@@ -1571,6 +1602,27 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
+        // A function's is TargetCheck's.
+        if nm == LangAttrs::target() {
+            if !fnd {
+                self._misplaced(
+                    e,
+                    nm,
+                    "applies only to a function",
+                    d->range,
+                    "declaration",
+                )
+            }
+
+            return
+        }
+
+        // A file-scope line, which ASTParse takes before any declaration.
+        if nm == LangAttrs::set_file_target() {
+            self._file_target_misplaced(e)
+            return
+        }
+
         if nm == LangAttrs::set_scoped_allocator() {
             if ScopedAllocatorCheck::decl_target(d) {
                 ScopedAllocatorCheck(self.sc).check_decl(d, e)
@@ -1793,6 +1845,11 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 || nm == LangAttrs::preserve_none()
                 || nm == LangAttrs::no_inline()
                 || nm == LangAttrs::always_inline()) {
+            return
+        }
+
+        if nm == LangAttrs::set_file_target() {
+            self._file_target_misplaced(e)
             return
         }
 

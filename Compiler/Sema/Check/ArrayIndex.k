@@ -70,6 +70,11 @@ import AST::DeclFacts::{
     decl_type_owner,
     is_global_storage,
 }
+import AST::ExprFacts::{
+    callee_generic_args,
+    explicit_canon_args,
+    strip_parens,
+}
 import AST::Kind::ExprKind::ExprKind
 import AST::LangItems::FormatKind
 import AST::Node::Base::{
@@ -78,7 +83,11 @@ import AST::Node::Base::{
     Stmt,
     Type,
 }
-import AST::Node::CanonicalNodes::canon_unqual
+import AST::Node::CanonicalNodes::{
+    LaneQueryType,
+    LaneVectorType,
+    canon_unqual,
+}
 import AST::Node::Casting::{
     cast,
     dyn_cast,
@@ -97,6 +106,7 @@ import AST::Node::Declarations::{
 import AST::Node::Expressions::{
     AssignOperatorExpr,
     BinaryOperatorExpr,
+    CallExpr,
     ListLiteralExpr,
     RangeExpr,
     SubscriptExpr,
@@ -114,9 +124,11 @@ import AST::Node::Statements::{
 import AST::Node::Types::{
     FixedArrayType,
     PointerType,
+    TypeExpr,
 }
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Registry::DiagID
+import Location::SourceRange::SourceRange
 import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::ConstEval::ConstEval
 import Sema::Check::Move::Scans::BinderWriteScan
@@ -126,6 +138,21 @@ import Sema::SemaContext::SemaContext
 import Sema::Type::ArgumentDeduction::Deduction
 import Sema::Type::Conversion::Conversion
 import Sema::Type::FormatRule::FormatRule
+import Sema::Type::LaneRules::{
+    LaneForm,
+    LaneFormFault,
+    LaneFormKind,
+    LaneIndexSource,
+    LaneOps,
+    as_lane,
+    lane_dependent,
+    lane_form_fault,
+    lane_form_is_query,
+    lane_form_word,
+    lane_index_node,
+    lane_index_source,
+    lane_query_kind,
+}
 import Sema::Type::OverloadResolution::OverloadResolution
 import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
@@ -441,17 +468,26 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         }
 
         bt = canon_unqual(bt)
-        if bt == &null || !isa<FixedArrayType>(bt) {
-            return true
+        // A lane vector or mask indexes its lanes like an array of N.
+        var len: u64 = 0
+        var unit     = "elements"
+        if isa_and_present<LaneVectorType>(bt) {
+            len  = cast<LaneVectorType>(unwrap!(bt))->lanes as u64
+            unit = "lanes"
+        } else {
+            if bt == &null || !isa<FixedArrayType>(bt) {
+                return true
+            }
+
+            var *a = cast<FixedArrayType>(bt)
+            if a->is_incomplete || a->extent_param != &null {
+                return true
+            }
+
+            len = a->size_bits
         }
 
-        var *a = cast<FixedArrayType>(bt)
-        if a->is_incomplete || a->extent_param != &null {
-            return true
-        }
-
-        var len = a->size_bits
-        var c   = self._ce.eval_int(n->index)
+        var c = self._ce.eval_int(n->index)
         if !c.ok || c.overflow {
             if self._binder_bound(n->index) <= (len as u64) {
                 n->in_bounds = true
@@ -468,7 +504,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         var b = self.sc->diag->report(
             DiagID::SC291E,
             n->index->range.start,
-            f"index {self._ce.str(c)} is out of range for '{self._tu.str(bt)}', which has {len} elements",
+            f"index {self._ce.str(c)} is out of range for '{self._tu.str(bt)}', which has {len} {unit}",
         )
 
         b.first(n->index->range)
@@ -580,6 +616,148 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         }
 
         return true
+    }
+
+    /// A lane form whose lane rules wait for the instance: its type
+    /// argument, written or the first argument's that a type parameter
+    /// fixes, and the call are recorded for ExtentInstanceCheck.
+    fn visit_call_expr(self, n: *CallExpr) -> bool {
+        if n->is_poisoned() || self.sc->instances == &null {
+            return true
+        }
+
+        var k = lane_query_kind(n)
+        if k == LaneFormKind::Unknown || k == LaneFormKind::IsVector || k == LaneFormKind::IsMask {
+            return true
+        }
+
+        if k == LaneFormKind::Shuffle {
+            self._shuffle_indices(n)
+        }
+
+        var v:      *Type?  = null
+        var *gargs?         = callee_generic_args(n->callee)
+        var targs:  [*Type]
+        if gargs != &null && unwrap!(gargs)->size() == 1 && explicit_canon_args(unwrap!(gargs), &targs) {
+            v = targs[0]
+        } else {
+            // form_waits' choice: the first argument a lane type or a type
+            // parameter fixes.
+            for var i: usize = 0; v == &null && i < n->args.size(); ++i {
+                var *t? = n->args[i]->type_
+                if as_lane(t) != &null {
+                    return true
+                }
+
+                if lane_dependent(t) {
+                    v = t
+                }
+            }
+        }
+
+        if !lane_dependent(v) {
+            return true
+        }
+
+        var *o? = self._generic_owner()
+        if o == &null {
+            return true
+        }
+
+        var x = ExtentLiteral()
+        x.owner = o
+        x.type_     = if (unwrap!(v)->canonical != &null) => (unwrap!(v)->canonical) else => v
+        x.at        = n->range
+        x.lane_form = (k as u8) + 1
+        x.lane_call = n
+        self.sc->instances->add_extent_literal(x)
+        return true
+    }
+
+    /// `__builtin_simd_lane<V>` or `__builtin_simd_mask<V>` as a generic's
+    /// parameter, result or local type: a type-argument error at an instance where V is
+    /// no lane vector or mask, recorded for ExtentInstanceCheck.
+    fn visit_function_decl(self, n: *FunctionDecl) -> bool {
+        for var i: usize = 0; i < n->params.size(); ++i {
+            var *p = *n->params.get(i)
+            if p != &null {
+                self._lane_query_type(p->type_, p->name.range)
+            }
+        }
+
+        self._lane_query_type(n->return_type, n->name.range)
+        return true
+    }
+
+    fn visit_variable_decl(self, n: *VariableDecl) -> bool {
+        self._lane_query_type(n->type_, n->name.range)
+        return true
+    }
+
+    priv fn _lane_query_type(self, t: *Type?, at: SourceRange) {
+        if t == &null || self.sc->instances == &null {
+            return
+        }
+
+        var *c? = if (unwrap!(t)->canonical != &null) => (unwrap!(t)->canonical) else => t
+        var *q? = dyn_cast_if_present<LaneQueryType>(canon_unqual(c))
+        if q == &null || !lane_dependent(q->base) {
+            return
+        }
+
+        var *o? = self._generic_owner()
+        if o == &null {
+            return
+        }
+
+        var x = ExtentLiteral()
+        x.owner     = o
+        x.type_     = q->base
+        x.at        = at
+        x.lane_form = (if (q->is_mask) => (LaneFormKind::Mask) else => LaneFormKind::Lane) as u8 + 1
+        self.sc->instances->add_extent_literal(x)
+    }
+
+    /// The indices of a shuffle that name a generic value parameter
+    /// each recorded with its value node and `2N` (`count`, 0 when
+    /// the operands' type is a type parameter): an instance's argument is
+    /// checked for range there.
+    priv fn _shuffle_indices(self, n: *CallExpr) {
+        var *ix? = dyn_cast_if_present<ListLiteralExpr>(
+            strip_parens(n->args[2]),
+        )
+
+        if ix == &null {
+            return
+        }
+
+        var *o? = self._generic_owner()
+        if o == &null {
+            return
+        }
+
+        var *v? = as_lane(n->args[0]->type_)
+        for var i: usize = 0; i < ix->elements.size(); ++i {
+            var *el = ix->elements[i]
+            if lane_index_source(el, 0) != LaneIndexSource::ValueParam {
+                continue
+            }
+
+            var *node? = lane_index_node(self.sc, el, 0)
+            if node == &null || !unwrap!(node)->is_dependent() {
+                continue
+            }
+
+            var x = ExtentLiteral()
+            x.owner      = o
+            x.type_      = node
+            x.count      = if (v != &null) => ((v->lanes as usize) * 2) else => 0
+            x.at         = el->range
+            x.lane_form  = (LaneFormKind::Shuffle as u8) + 1
+            x.lane_call  = n
+            x.lane_index = true
+            self.sc->instances->add_extent_literal(x)
+        }
     }
 
     /// `[1, 2, 3]` as `[i32; N]`: ExprTyper could not count it against N,
@@ -729,6 +907,14 @@ pub class ExtentInstanceCheck {
             for var k: usize = 0; k < lits.size(); ++k {
                 var *lit = &all_lits[lits[k]]
                 var *x?  = d.substitute(lit->type_)
+                if lit->lane_form != 0 {
+                    if x != &null && self._lane_fault(&cc, &d, e, lit, unwrap!(x)) {
+                        break
+                    }
+
+                    continue
+                }
+
                 if lit->hole {
                     ml.index_extensions()
                     var f = HoleFault()
@@ -758,6 +944,147 @@ pub class ExtentInstanceCheck {
                 self._report_holes(&cc, e, &holes)
             }
         }
+    }
+
+    /// The lane rules of the form `lit` at the instance `e` (substitution
+    /// `d`), reported at the use that made it: the lane-kind and type-argument errors for
+    /// its type argument, which is `x` there, then the operand rules of the
+    /// definition on the substituted
+    /// argument types; for a shuffle index, the not-constant and out-of-range errors. True: reported
+    /// (one report per instance). A type still dependent is the next
+    /// instance's.
+    priv fn _lane_fault(self,
+                        cc:  *ConformanceChecking,
+                        d:   *Deduction,
+                        e:   *InstanceEntry,
+                        lit: *ExtentLiteral,
+                        x:   *Type) -> bool {
+        var *v? = self._tu.as_value(x)
+        if v == &null || unwrap!(v)->is_dependent() || unwrap!(v)->is_instantiation_dependent() {
+            return false
+        }
+
+        var k      = ((lit->lane_form - 1) as LaneFormKind)
+        var name   = "__builtin_simd_" + lane_form_word(k)
+        var *call? = dyn_cast_if_present<CallExpr>(lit->lane_call)
+        var fault  = LaneFormFault{}
+        if lit->lane_index && call != &null {
+            fault = self._index_fault(d, lit, unwrap!(call), unwrap!(v))
+        } else {
+            fault = lane_form_fault(&self._tu, k, name, v)
+            if fault.msg.size() == 0 && call != &null && !lane_form_is_query(k) {
+                fault = self._operand_fault(d, k, name, unwrap!(call))
+            }
+        }
+
+        if fault.msg.size() == 0 {
+            return false
+        }
+
+        var inst = cc->inst_name(e)
+        var at = if (e->use_at.start.is_valid()) => (e->use_at) else => lit->at
+        var b = self.sc->diag->report(
+            fault.code.copy(),
+            at.start,
+            fault.msg.copy(),
+        )
+
+        b.first(at, f"'{inst}' is instantiated here")
+        // An index reads as its number, a type argument as its type.
+        var pname = self._tu.str(lit->type_)
+        var what  = f"'{self._tu.str(v)}'"
+        if lit->lane_index {
+            var *te? = dyn_cast<TypeExpr>(unwrap!(v))
+            what = if (te != &null && te->is_exact()) => (self._tu.str(v))
+                   else => "computed by an 'eval fn'"
+        }
+
+        b.note(lit->at.start, f"in the instance made here, '{pname}' is {what}")->child_first(
+            lit->at,
+        )
+
+        if fault.note.size() > 0 {
+            b.note(lit->at.start, fault.note.copy())
+        }
+
+        cc->chain_notes(&b, e)
+        b.emit()
+        return true
+    }
+
+    /// The definition's operand rules (LaneOps::form_result) for the
+    /// dependent form `call` of kind `k`, on its written type argument and
+    /// argument types as the substitution `d` makes them.
+    priv fn _operand_fault(self,
+                           d:          *Deduction,
+                           k:          LaneFormKind,
+                           const name: string,
+                           call:       *CallExpr) -> LaneFormFault {
+        var f = LaneForm{}
+        f.kind = k
+        f.name = name.copy()
+        f.ok   = true
+        var *gargs?         = callee_generic_args(call->callee)
+        var targs:  [*Type]
+        if gargs != &null && unwrap!(gargs)->size() == 1 && explicit_canon_args(unwrap!(gargs), &targs) {
+            f.v = self._tu.as_value(d->substitute(targs[0]))
+        }
+
+        var types: [*Type?]
+        for var i: usize = 0; i < call->args.size(); ++i {
+            var *t? = call->args[i]->type_
+            if t != &null && lane_dependent(t) {
+                t = d->substitute(if (unwrap!(t)->canonical != &null) => (unwrap!(t)->canonical) else => t)
+            }
+
+            // A shuffle's index list is untyped (CallTyping).
+            if lane_dependent(t) {
+                return LaneFormFault{}
+            }
+
+            types.push(if (t != &null) => (self._tu.as_value(t)) else => &null)
+        }
+
+        return LaneOps(self.sc, &self._tu).instance_fault(call, &f, types)
+    }
+
+    /// The not-constant and out-of-range errors for a shuffle index whose value at the instance is
+    /// `x`: a number in `0 .. 2N - 1`, N the operands' lanes there.
+    /// Operands that are no lane vector there are the form's own fault.
+    priv fn _index_fault(self,
+                         d:    *Deduction,
+                         lit:  *ExtentLiteral,
+                         call: *CallExpr,
+                         x:    *Type) -> LaneFormFault {
+        var out   = LaneFormFault{}
+        var count = lit->count
+        if count == 0 {
+            var *t? = call->args[0]->type_
+            if t != &null {
+                t = d->substitute(if (unwrap!(t)->canonical != &null) => (unwrap!(t)->canonical) else => t)
+            }
+
+            var *vl? = as_lane(self._tu.as_value(t))
+            if vl == &null {
+                return out
+            }
+
+            count = (vl->lanes as usize) * 2
+        }
+
+        var *te? = dyn_cast<TypeExpr>(x)
+        if te == &null || !te->is_exact() {
+            out.msg = "a shuffle index is an integer constant the compiler computes itself; this one calls an 'eval fn'"
+            return out
+        }
+
+        if !te->vneg && te->vmag < (count as u64) {
+            return out
+        }
+
+        var sign = if (te->vneg) => ("-") else => ""
+        out.msg = f"shuffle index {sign}{te->vmag} is out of range: the operands have {count / 2} lanes each, so an index is 0 to {count - 1}"
+        return out
     }
 
     /// Whether the deferred hole `lit`, whose value is `x` at this

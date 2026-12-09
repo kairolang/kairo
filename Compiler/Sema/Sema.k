@@ -83,6 +83,7 @@ import Sema::Check::GeneratorEscape::GeneratorEscapeCheck
 import Sema::Check::Handler::HandlerCheck
 import Sema::Check::Init::InitCheck
 import Sema::Check::InterfaceComposition::InterfaceComposition
+import Sema::Check::LaneLevel::LaneLevelCheck
 import Sema::Check::Memberwise::MemberwiseCheck
 import Sema::Check::Move::MoveCheck::MoveCheck
 import Sema::Check::NamingFixIts::NamingFixIts
@@ -96,6 +97,7 @@ import Sema::Check::ReturnPath::ReturnPathCheck
 import Sema::Check::ScopeEscape::ScopeEscapeCheck
 import Sema::Check::Shadow::ShadowCheck
 import Sema::Check::ShorthandLint::ShorthandLint
+import Sema::Check::TargetAttr::TargetCheck
 import Sema::Check::TypeCycle::TypeCycleCheck
 import Sema::Check::ValueCategoryPass::ValueCategoryPass
 import Sema::Check::WhereGuard::WhereGuardCheck
@@ -1029,6 +1031,15 @@ pub class Sema {
         // X's types; after CtorInitCheck, whose SC176E says the same of an
         // element write that builds a field and poisons that subscript.
         self._pass<ArrayIndexCheck>("ArrayIndex")
+
+        // A lane vector by value across a CPU-level boundary.
+        // REQUIRES X's types (a call's callee, a held field's type).
+        self._pass<LaneLevelCheck>("LaneLevel")
+
+        // `@target`: its string and placement, and every call, operator and
+        // function value that reaches a function built with it.
+        // REQUIRES X's callees and operators.
+        self._pass<TargetCheck>("TargetAttr")
     }
 
     /// The second half of the checks, past the panic-set barrier: every

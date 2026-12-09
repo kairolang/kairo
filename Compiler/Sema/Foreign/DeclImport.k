@@ -95,6 +95,7 @@ import AST::Context::SymbolTable::{
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
     decl_clang,
+    decl_ffi_tag_keyword,
     decl_generic_params_slot,
     decl_layout,
     decl_origin_set,
@@ -778,8 +779,20 @@ pub class DeclImport {
             return true
         }
 
+        // clang no longer calls an anonymous struct/union transparent, but its
+        // fields are names of the enclosing record (C11 6.7.2.1p13).
+        var unsafe *rd = llvm::dyn_cast<clang::RecordDecl>(dc)
+        if rd != &null && rd->isAnonymousStructOrUnion() {
+            return true
+        }
+
         var unsafe *ns = llvm::dyn_cast<clang::NamespaceDecl>(dc)
         return ns != &null && ns->isAnonymousNamespace()
+    }
+
+    priv static fn _in_anonymous_record(nd: unsafe *const clang::NamedDecl) -> bool {
+        var unsafe *rd = llvm::dyn_cast<clang::RecordDecl>(nd->getDeclContext())
+        return rd != &null && rd->isAnonymousStructOrUnion()
     }
 
     /// One ModuleDecl per (header, qualified namespace). Reopenings within
@@ -907,7 +920,22 @@ pub class DeclImport {
         // typed by. Nothing can name it; _display_name gives it a spelling no
         // identifier can collide with, and _bind_named still exposes each
         // enumerator in the enclosing scope.
-        if nd->getDeclName().isEmpty() && !self._anon_with_typedef(nd) && !self._unnamed_enum(nd) {
+        // So is an unnamed record a declarator names (`union { ... } Packet;`):
+        // its members are reached through that field, so they need a table.
+        if nd->getDeclName().isEmpty()
+            && !self._anon_with_typedef(nd)
+            && !self._unnamed_enum(nd)
+            && !self._unnamed_field_record(nd) {
+            return &null
+        }
+
+        // An anonymous struct/union lends the enclosing record its fields
+        // (and the records they are typed by) only: its implicit
+        // constructors and assignments are its own, and declared in the
+        // parent's table they would be the parent's constructors too.
+        if DeclImport::_in_anonymous_record(nd)
+            && !llvm::isa<clang::FieldDecl>(nd)
+            && !llvm::isa<clang::RecordDecl>(nd) {
             return &null
         }
 
@@ -1047,10 +1075,36 @@ pub class DeclImport {
         // a USR with every other and read as their redeclaration: the
         // registry then saw two definitions of one entity. Nothing could be
         // named through it anyway.
-        // Nor one inside a template or any of its specializations: the
-        // instances' unnamed enums carry the same USR as the pattern's, and a
-        // fill walks them separately.
-        var unsafe *dc = ed->getDeclContext()
+        if !DeclImport::_outside_templates(ed) {
+            return false
+        }
+
+        for e in ed->enumerators() {
+            return true
+        }
+
+        return false
+    }
+
+    /// An unnamed, non-anonymous record a declarator names: `Packet` in
+    /// `union { A *RxData; B *TxData; } Packet;`. clang gives it a USR from its
+    /// location, so it is one entity like any named record.
+    priv fn _unnamed_field_record(self, nd: unsafe *const clang::NamedDecl) -> bool {
+        var unsafe *rd = llvm::dyn_cast<clang::RecordDecl>(nd)
+        if rd == &null || rd->getTypedefNameForAnonDecl() != &null {
+            return false
+        }
+
+        return rd->isEmbeddedInDeclarator()
+            && !rd->isAnonymousStructOrUnion()
+            && DeclImport::_outside_templates(rd)
+    }
+
+    /// Not inside a template or any of its specializations: the instances'
+    /// unnamed tags carry the same USR as the pattern's, and a fill walks
+    /// them separately.
+    priv static fn _outside_templates(d: unsafe *const clang::Decl) -> bool {
+        var unsafe *dc = d->getDeclContext()
         while dc != &null && !dc->isTranslationUnit() {
             if dc->isDependentContext() || llvm::isa<clang::ClassTemplateSpecializationDecl>(dc) {
                 return false
@@ -1059,11 +1113,7 @@ pub class DeclImport {
             dc = dc->getParent()
         }
 
-        for e in ed->enumerators() {
-            return true
-        }
-
-        return false
+        return true
     }
 
     priv fn _anon_with_typedef(self, nd: unsafe *const clang::NamedDecl) -> bool {
@@ -1078,6 +1128,10 @@ pub class DeclImport {
     priv fn _display_name(self, nd: unsafe *const clang::NamedDecl) -> string {
         if nd->getDeclName().isEmpty() && self._unnamed_enum(nd) {
             return "(unnamed enum)"
+        }
+
+        if nd->getDeclName().isEmpty() && self._unnamed_field_record(nd) {
+            return "(unnamed)"
         }
 
         var unsafe *tag = llvm::dyn_cast<clang::TagDecl>(nd)
@@ -1526,6 +1580,7 @@ pub class DeclImport {
             return
         }
 
+        self._mark_hidden_tags(nd)
         self.bind(t, dc, self._ident_key(t, dc, self._display_name(nd)), kd)
         // A member of an inline namespace lives in its parent's table
         // (scope_for), which is how `std::vector` finds libc++'s
@@ -1570,6 +1625,46 @@ pub class DeclImport {
                         kd,
                     )
                 }
+            }
+        }
+    }
+
+    /// The hider's side of tag hiding: `nd` is an ordinary decl, and a tag
+    /// of the same name and scope that an EARLIER set imported gets its
+    /// keyword here. That set may never have seen `nd` (macOS: `struct
+    /// sigaction` in <sys/signal.h> through <unistd.h>, the function only
+    /// in <signal.h>), and its frozen header is not walked again, so the
+    /// tag's own bind never reruns. A tag not imported yet needs nothing:
+    /// its bind in this set sees `nd`.
+    priv fn _mark_hidden_tags(self, nd: unsafe *const clang::NamedDecl) {
+        if llvm::isa<clang::TagDecl>(nd) || nd->getDeclName().isEmpty() {
+            return
+        }
+
+        if !nd->isInIdentifierNamespace((clang::Decl::IDNS_Ordinary as u32)) {
+            return
+        }
+
+        var unsafe *dc = nd->getDeclContext()->getRedeclContext()
+        for r in dc->lookup(nd->getDeclName()) {
+            var unsafe *tag = llvm::dyn_cast<clang::TagDecl>(r)
+            if tag == &null {
+                continue
+            }
+
+            var usr = TypeImport::usr_of(tag->getCanonicalDecl())
+            if usr.empty() {
+                continue
+            }
+
+            var *kd? = self._find((usr).str())
+            if kd == &null || decl_ffi_tag_keyword(kd).size() > 0 {
+                continue
+            }
+
+            var kw = self._hidden_tag_keyword(tag)
+            if kw.size() > 0 {
+                decl_set_ffi_tag_keyword(kd, kw) // monotonic: see FFILinkage::ffi_tag_keyword.
             }
         }
     }
@@ -1876,17 +1971,57 @@ pub class DeclImport {
                 kv->is_thread = v->getTLSKind() != clang::VarDecl::TLS_None
                 self._define_constexpr_var(v, kv)
             } case clang::Decl::Field {
-                var unsafe *f = llvm::cast<clang::FieldDecl>(d)
-                cast<Declarations::FieldDecl>(kd)->type_ = ti->_import(
-                    f->getType(),
-                )
-
-                cast<Declarations::FieldDecl>(kd)->is_mutable = f->isMutable()
+                var unsafe *f  = llvm::cast<clang::FieldDecl>(d)
+                var        *kf = cast<Declarations::FieldDecl>(kd)
+                kf->type_      = ti->_import(f->getType())
+                kf->is_mutable = f->isMutable()
+                self._alias_field(t, f, kf, ti)
             } case clang::Decl::EnumConstant { // value: EmitIR spells the enumerator by name.
 
             } case clang::Decl::Concept { // constraint-only bound; no surface to import.
 
             } default { }
+        }
+    }
+
+    /// The header's spellings EmitIR needs where Kairo's spelling of the
+    /// field's type names another C type (FieldDecl::cxx_alias_spellings).
+    priv fn _alias_field(self,
+                         t:  *HeaderTarget,
+                         f:  unsafe *clang::FieldDecl,
+                         kf: *Declarations::FieldDecl,
+                         ti: *TypeImport) {
+        var ft               = f->getType()
+        var any              = ti->is_int_alias(ft) || ti->is_alias_indirect(ft)
+        var spells: [string]
+        if any {
+            spells.push(ti->spelling(ft))
+        } else {
+            spells.push("")
+        }
+
+        var unsafe *pt = ft->getAs<clang::PointerType>()
+        if pt != &null {
+            var unsafe *fpt = pt->getPointeeType()->getAs<clang::FunctionProtoType>()
+            if fpt != &null {
+                for var i: u32 = 0; i < fpt->getNumParams(); ++i {
+                    var q = fpt->getParamType(i)
+                    if ti->is_alias_indirect(q) {
+                        spells.push(ti->spelling(q))
+                        any = true
+                    } else {
+                        spells.push("")
+                    }
+                }
+            }
+        }
+
+        if any {
+            kf->cxx_alias_spellings.from_vec_owned(
+                &spells,
+                &t->ctx->ast_alloc,
+                t->ctx->ast_cleanups(),
+            )
         }
     }
 
@@ -2830,6 +2965,7 @@ pub class DeclImport {
 
         var rt = fd->getReturnType()
         kf->cxx_return_spelling = ti->spelling(rt)
+        kf->cxx_alias_return    = ti->is_alias_indirect(rt)
         if rt->isVoidType() || is_ctor || is_dtor {
             kf->return_type = &null
         } else {

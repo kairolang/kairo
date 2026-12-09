@@ -28,15 +28,15 @@ spec; until then this file is the only description of kfmt's rules.
 
 ## 1. Principles
 
-**1.1 Output parses.** (proposed) [partial] kfmt never writes a file that
-does not parse. Today a file with a syntax error is refused before
-formatting starts; the output is not re-parsed.
+**1.1 Output parses.** (proposed) [impl] kfmt never writes a file that
+does not parse. A file with a syntax error is refused before formatting
+starts, and the output is parsed again before it is written (1.5, check 1).
 
 **1.2 Meaning never changes.** (proposed) [partial] The output parses to the
 same AST as the input. The only differences allowed are whitespace, line
 breaks, redundant `;` (section 13), trailing commas (rule 4.2), the order and form of imports
 (section 5), and, under `--normalize-parens` only, redundant parentheses
-(rule 9.5). Today kfmt checks a weaker property, see 1.5 and section 16.
+(rule 9.5). kfmt checks this on every output, see 1.5 and 16.3.
 
 **1.3 Comments are never lost, never reordered.** (proposed) [impl] Every
 comment in the input is in the output, with its text unchanged and in the
@@ -50,10 +50,26 @@ so its own output keeps the property that triggered it. Section 16 lists
 them. No golden test checks this yet.
 
 **1.5 Write-back is gated.** (proposed) [impl] `--write` replaces a file only
-when the output passes the round-trip check. Today that check is: the output
-re-lexes to the same code tokens, the same non-blank text between tokens, and
-the same comments in the same order. Line breaks are not code tokens, so the
-check does not catch a line break that changes parsing (see 4.5 and 16.3).
+when the output passes every one of these checks (`--check` reports a file
+that fails one as refused):
+
+1. it parses, with no syntax error (1.1);
+2. it re-lexes to the same code tokens and the same non-blank text between
+   them, modulo what the rules may change (16.4);
+3. it has the same comments in the same order (1.3), a comment that travels
+   with its import (5.4) compared with that import;
+4. it parses to the same tree (1.2, 16.3), which catches a line break that
+   changes parsing (4.5) or a paren removal that changes the operator tree
+   (9.5);
+5. formatting it again changes nothing (1.4);
+6. no line of code is indented less than the `{ }` blocks it is in, unless
+   the input already had such a line. Indentation is measured in columns, a
+   tab counting `--tab-size` of them (2.3). Checks 2-4 compare the output with
+   the input's own parse, so they pass a file the parser misread; its layout
+   is where that shows.
+
+A refusal names the first failing check; for code tokens, the first token
+that differs, is dropped or is added, with its input or output line.
 
 **1.6 Text inside literals is never touched.** (proposed) [impl] String,
 char, raw-string and f-string contents (including the expressions inside
@@ -1082,15 +1098,16 @@ Each rule's before/after example above is its first test case.
 the expected file and requires no change. A whole-tree run on Compiler/ and
 Lib/ followed by a second run must change nothing.
 
-**16.3 AST equality.** (proposed) [spec-only] Every test parses input and
-output and requires the same tree (as `--emit=ast` prints it, locations
-ignored), modulo: removed `;` (13.1), import order and form (section 5),
-and parentheses the parser folds away (9.5). This is the check that catches
-a line break that changes parsing (4.5) and a paren removal that changes the
-operator tree (9.5), neither of which today's token-only check (1.5) can see.
-Every `--normalize-parens` test runs it with the flag on.
+**16.3 AST equality.** (proposed) [impl] Every output is parsed and must
+give the same tree as the input (every top-level item dumped by the
+compiler's AST printer, locations ignored), modulo: removed `;` (13.1),
+import order and form (section 5), and parentheses the parser folds away
+(9.5). This is check 4 of 1.5, the one that catches a line break that
+changes parsing (4.5) and a paren removal that changes the operator tree
+(9.5), neither of which a token comparison can see. A golden test passes
+only if its output passes it, `--normalize-parens` tests with the flag on.
 
-**16.4 Relaxing the write-back check.** [impl] The 1.5 check ignores `;`
+**16.4 Relaxing the token check.** [impl] Check 2 of 1.5 ignores `;`
 tokens (13.1), a `,` right before a `)`, `]` or `}` (4.2), and, under
 `--normalize-parens`, parens; it compares imports as a multiset, with the
 brace rewrites of 5.1-5.2. Paren removal also needs the 16.3 tree check,

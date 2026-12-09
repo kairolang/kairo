@@ -1076,6 +1076,10 @@ pub struct FormatHole {
     /// mints a `fmt_dyn` call and C++ picks the put per instance
     /// (LowerTargets::fmt_dyn). `kind` is None and `put` null.
     pub var deferred: bool = false
+    /// A lane vector's or mask's lane count: the hole prints
+    /// `[l0, l1, ...]`, each lane put with `kind` and `spec`. 0 for
+    /// any other value.
+    pub var lanes: u32 = 0
 }
 
 ///

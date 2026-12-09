@@ -25,6 +25,7 @@
 
 import module::error::*
 import module::cold
+import module::start as sys_start
 
 // Watch's imports, only where it exists. handle as a module, not its
 // names: importing the names puts signal's lost-tier error behind fs's
@@ -41,7 +42,6 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     import os::posix::misc as posix_misc
 }
 eval if defined!(__linux__) {
-    import os::linux::libc as linux_libc
     import os::linux::sys as linux_sys
     import os::arch::cpu as arch_cpu
 }
@@ -182,15 +182,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     priv fn set_action(s: Signal, handler: posix_types::SigHandler) panic(SpawnError!) {
         const n? = number(s)
         if n == null { panic Unsupported { code: 0 } }
-        var act: posix_types::Sigaction
-        unsafe posix_libc::sigemptyset(unsafe &act.sa_mask)
-        act.sa_flags = 0
-        eval if defined!(__linux__) {
-            unsafe linux_libc::sigaction_set_handler(unsafe &act, handler)
-        } else {
-            unsafe posix_libc::sigaction_set_handler(unsafe &act, handler)
-        }
-        if unsafe posix_libc::sigaction(n, unsafe &act, &null) == -1 { cold::spawn_errno() }
+        if unsafe sys_start::sig_install(n, handler, 0, &null) == -1 { cold::spawn_errno() }
     }
 
     priv fn reset_posix(s: Signal) panic(SpawnError!) {
@@ -302,25 +294,12 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         }
     }
 
-    // sigaction with `handler` and `flags`, the old action into `old`
-    priv fn install(n: i32, handler: posix_types::SigHandler, flags: i32, old: unsafe *posix_types::Sigaction) unsafe -> i32 {
-        var act: posix_types::Sigaction
-        posix_libc::sigemptyset(unsafe &act.sa_mask)
-        act.sa_flags = flags
-        eval if defined!(__linux__) {
-            linux_libc::sigaction_set_handler(unsafe &act, handler)
-        } else {
-            posix_libc::sigaction_set_handler(unsafe &act, handler)
-        }
-        return posix_libc::sigaction(n, unsafe &act, old)
-    }
-
     priv fn watch(s: Signal, w: handle::RawHandle, @inout old: OldActions) panic(SpawnError!) {
         const n? = number(s)
         if n == null { panic Unsupported { code: 0 } }
         if !claim(n as usize, w, s) { cold::fail_spawn(cold::invalid_input()) }
         // SA_RESTART: a read the signal cuts short goes on instead of failing
-        if unsafe install(n, on_signal, posix_misc::SA_RESTART, unsafe &old.a[s as u8 as usize]) == -1 {
+        if unsafe sys_start::sig_install(n, on_signal, posix_misc::SA_RESTART, unsafe &old.a[s as u8 as usize]) == -1 {
             const code = cold::libc_code()
             unclaim(n as usize)
             cold::fail_spawn(code)
@@ -491,7 +470,7 @@ eval if defined!(__linux__) {
                 // the slot marks SIGCHLD taken; on_child, not on_signal, reads the wakers
                 if !claim(n as usize, handle::RawHandle { value: 0x7FFFFFFF }, Signal::Child) { cold::fail_spawn(cold::invalid_input()) }
                 // SA_NOCLDSTOP: a child that stops or continues has not ended
-                if unsafe install(n, on_child, posix_misc::SA_RESTART | posix_misc::SA_NOCLDSTOP, &null) == -1 {
+                if unsafe sys_start::sig_install(n, on_child, posix_misc::SA_RESTART | posix_misc::SA_NOCLDSTOP, &null) == -1 {
                     const code = cold::libc_code()
                     unclaim(n as usize)
                     cold::fail_spawn(code)

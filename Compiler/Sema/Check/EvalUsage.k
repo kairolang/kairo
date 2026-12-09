@@ -76,6 +76,9 @@ import AST::DeclFacts::{
 import AST::ExprFacts::{
     CalleeOpt,
     callee_decl,
+    lane_bitcast_callee,
+    lane_form_callee,
+    lane_query_of,
 }
 import AST::Kind::TypeKind::TypeKind
 import AST::Mixin::Annotation::VisibilityKind
@@ -127,7 +130,10 @@ import AST::Node::Types::{
     TypeExpr,
     ValueOp,
 }
-import AST::VisibilityFacts::default_visibility_of
+import AST::VisibilityFacts::{
+    decl_in_library,
+    default_visibility_of,
+}
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::{
@@ -141,6 +147,7 @@ import Sema::Check::ConstEval::{
     ConstEval,
 }
 import Sema::SemaContext::SemaContext
+import Sema::Type::LaneRules::as_lane
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::FlagSet::FlagSet
@@ -1163,7 +1170,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             return
         }
 
-        if f->is_eval() {
+        if f->is_eval() || self._lane_bitcast(n) {
             return
         }
 
@@ -2021,10 +2028,24 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             return &null
         }
 
+        // A lane query is a type fact.
+        if isa<Expressions::CallExpr>(e) && !lane_query_of(e).word.is_empty() {
+            return &null
+        }
+
+        // A lane read is an eval operation on its vector.
+        var *sub? = dyn_cast<Expressions::SubscriptExpr>(e)
+        if sub != &null && as_lane(sub->base->type_) != &null {
+            var *xb? = self._first_runtime(sub->base)
+            return if (xb != &null) => (xb) else => self._first_runtime(sub->index)
+        }
+
         if isa<Expressions::CallExpr>(e) {
             var *c  = cast<Expressions::CallExpr>(e)
             var *f? = self._callee_fn(c)
-            if f == &null || !f->is_eval() && !f->ffi_constexpr {
+            // the `__builtin_simd_` forms and a lane bitcast evaluate
+            var lane_op = lane_form_callee(c).size() > 0 || self._lane_bitcast(c)
+            if !lane_op && (f == &null || !f->is_eval() && !f->ffi_constexpr) {
                 return e
             }
 
@@ -2082,6 +2103,13 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
     }
 
     /// # helpers
+
+    /// `c` is the library's `__builtin_bitcast` with a lane vector or mask
+    /// on either side, an eval operation.
+    priv fn _lane_bitcast(self, c: *Expressions::CallExpr) -> bool {
+        var *f? = lane_bitcast_callee(c)
+        return f != &null && decl_in_library(f)
+    }
 
     /// The function a call selected, or null.
     priv fn _callee_fn(self, c: *Expressions::CallExpr) -> *Declarations::FunctionDecl? {

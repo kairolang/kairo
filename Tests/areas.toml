@@ -442,6 +442,32 @@ docs = ["language/primitives.mdx"]
 spec = ["Compiler/Spec/TypeResolution.md", "Compiler/Spec/Portability.md"]
 
 [[area]]
+id = "types.lanes"
+title = "Lane vectors and masks"
+summary = "The 30 lane vector types and 12 mask types (`__builtin_f32x4`, `__builtin_m32x4`): their spellings and the names they reserve, operators, lane access, `as`, every `__builtin_simd_` form (splat, select, the mask reductions, min, max, abs, sqrt, fma, the value reductions, shuffle, lookup and the lane queries), their backend form and software paths, and the CPU-level rule for passing one by value."
+pick_when = "Pick when a test uses a `__builtin_<lane>x<N>` or `__builtin_m<W>x<N>` type or a `__builtin_simd_` form."
+sources = ["Compiler/Sema/Type/LaneRules.k", "Compiler/Sema/Check/LaneLevel.k", "Compiler/Codegen/Emit/Lanes.k"]
+tests = ["sema/lanes/**", "codegen/lanes/**"]
+codes = []
+neighbours = ["types.primitives", "ops.builtin", "ops.subscript", "conv.casts", "params.passing"]
+breadth = "narrow"
+docs = ["language/primitives.mdx"]
+spec = ["Compiler/Spec/TypeResolution.md", "Compiler/Spec/ExprTyping.md"]
+
+[[area]]
+id = "attrs.target"
+title = "Function target features"
+summary = "`@target(\"...\")` on a function and the file-scope `@set_file_target(\"...\")` line: the feature string and its `arch=` levels checked against the bundled LLVM, where the attribute may stand, calls, implicit calls and function values that reach a function built with features its caller lacks, lane vectors passed by value between such functions, the backend's per-function attribute, and contraction decided per function and type."
+pick_when = "Pick when a test writes `@target` or `@set_file_target`, or checks fusion of a multiply and an add per function."
+sources = ["Compiler/Sema/Check/TargetAttr.k", "Compiler/Sema/Type/TargetFeatures.k", "Compiler/Interop/Clang/Subtarget.k", "Compiler/Optimize/ContractSplit.k", "Compiler/Native/ClangTarget.k", "Compiler/Native/Subtarget.hh"]
+tests = ["sema/target/**", "codegen/target/**"]
+codes = []
+neighbours = ["attrs", "types.lanes", "cg.target-cpu", "cg.options", "callconv"]
+breadth = "narrow"
+docs = ["language/attributes-builtin.mdx"]
+spec = ["Compiler/Spec/SemanticChecks.md", "Compiler/Spec/Codegen.md"]
+
+[[area]]
 id = "sema.const"
 title = "Const correctness"
 summary = "Const bindings, const fields, const pointees and const receivers: what may be written through each, and const rebinding."

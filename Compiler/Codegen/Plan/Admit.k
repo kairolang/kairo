@@ -535,6 +535,11 @@ extend EmitPlan {
                 self._admit_type(self._nullable_record(c), need)
             }
 
+            // Spelled through the lane helpers, which the preamble then defines.
+            case TypeKind::LaneVectorType, TypeKind::LaneQueryType {
+                self.needs_lanes = true
+            }
+
             // No Vector/Set/Map/Tuple arms: they are RecordTypes and admit
             // through the record path, which already walks their generic
             // arguments (a tuple's elements are by value, so at `need`).
@@ -554,6 +559,12 @@ extend EmitPlan {
                 var *v = cast<TypeExpr>(c)
                 if !v->is_value || v->is_exact() {
                     return
+                }
+
+                // `__builtin_simd_lane_count<V>()` in an extent: the preamble's
+                // per-instance answer.
+                if v->vop == ValueOp::LaneCount {
+                    self.needs_lanes = true
                 }
 
                 // A string (Compiler/Spec/Eval.md#eval-classes): the string record is constructed right

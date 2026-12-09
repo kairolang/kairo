@@ -129,6 +129,7 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
     BuiltinType,
+    is_reserved_lane_name,
 }
 import AST::Node::Casting::{
     cast,
@@ -387,6 +388,10 @@ pub class NameBindingVerifier derives RecursiveASTVisitor<NameBindingVerifier> {
         }
 
         if is_annotation(n->name.kind) { // a primitive head: see visit_named_ident_expr.
+            return true
+        }
+
+        if is_reserved_lane_name(self.sc->ctx->get_spelling(n->name)) { // a lane form: the same.
             return true
         }
 
@@ -3652,6 +3657,14 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             // pass that sees what follows it: ChainBinding for `::`,
             // CallTyping for `(`. NameBindingVerifier skips it.
             return true // not an identifier: nothing to bind.
+        }
+
+        // `__builtin_simd_splat<V>(x)` and the other forms, and a lane
+        // type's name before `(`: no declaration in any library. Left
+        // unbound on purpose, as a primitive head is: CallTyping types the
+        // call, and any other use is refused there.
+        if is_reserved_lane_name(self.sc->ctx->get_spelling(n->name)) {
+            return true
         }
 
         // The spelled head, for --dump-import-uses (NameLookup::use_at).

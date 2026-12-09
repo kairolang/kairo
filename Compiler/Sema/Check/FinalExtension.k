@@ -51,29 +51,17 @@
 
 ffi "c++" import "vector"
 
-import AST::DeclFacts::{
-    decl_generic_params,
-    decl_instantiated_from,
-    decl_is_imported,
-    decl_is_instance,
-}
+import AST::DeclFacts::decl_generic_params
 import AST::Node::Base::Type
-import AST::Node::CanonicalNodes::{
-    RecordType,
-    canon_unqual,
-}
-import AST::Node::Casting::{
-    cast,
-    dyn_cast_if_present,
-    isa_and_present,
-}
-import AST::Node::Declarations::{
-    ClassDecl,
-    ExtensionDecl,
-}
+import AST::Node::CanonicalNodes::canon_unqual
+import AST::Node::Declarations::ExtensionDecl
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
-import Sema::Resolve::MemberLookup::MemberLookup
+import Sema::Resolve::MemberLookup::{
+    MemberLookup,
+    extension_gate_holds,
+    final_class_of,
+}
 import Sema::SemaContext::SemaContext
 import Sema::Type::ArgumentDeduction::Deduction
 import Sema::Type::TypeUtil::TypeUtil
@@ -90,15 +78,17 @@ pub class FinalExtensionCheck {
     }
 
     fn run(self) {
-        if self.sc->tu == &null {
+        if self.sc->tu == &null || !self._ml.any_closing_extension() {
             return
         }
 
+        // A gate is asked only of a block that would be reported or close
+        // another: a conditional block whose gate fails does not exist here.
         var seen:   [*ExtensionDecl]
         var finals: [*ExtensionDecl]
         self._ml.seen_extensions(&seen)
         for var i: usize = 0; i < seen.size(); ++i {
-            if seen[i]->is_final {
+            if seen[i]->is_final && extension_gate_holds(self.sc, seen[i]) {
                 finals.push(seen[i])
             }
         }
@@ -112,8 +102,12 @@ pub class FinalExtensionCheck {
     /// first of `finals` that closes it.
     priv fn _check(self, x: *ExtensionDecl, finals: *[*ExtensionDecl]) {
         var *c?  = canon_unqual(unwrap!(x->target)->canonical)
-        var *fc? = _final_class_of(c)
+        var *fc? = final_class_of(c)
         if fc != &null && self._judged(x) {
+            if !extension_gate_holds(self.sc, x) {
+                return
+            }
+
             var ty = self._tu.str(c)
             var b = self.sc->diag->report(
                 DiagID::SC393E,
@@ -137,7 +131,7 @@ pub class FinalExtensionCheck {
                 continue
             }
 
-            if !self._judged(x) {
+            if !self._judged(x) || !extension_gate_holds(self.sc, x) {
                 return
             }
 
@@ -184,25 +178,4 @@ pub class FinalExtensionCheck {
         var d = Deduction(self.sc, &null)
         return d.bind_extension_target(f, c)
     }
-}
-
-/// The `final class` `c` is, or an instance of, or null. A class imported
-/// from C++ is not one: its `final` is about C++ derivation, and `extend`
-/// on it adds Kairo members only.
-priv fn _final_class_of(c: *Type?) -> *ClassDecl? {
-    if !isa_and_present<RecordType>(c) {
-        return &null
-    }
-
-    var *d? = cast<RecordType>(unwrap!(c))->decl
-    if d != &null && decl_is_instance(d) && decl_instantiated_from(d) != &null {
-        d = decl_instantiated_from(d)
-    }
-
-    var *cd? = dyn_cast_if_present<ClassDecl>(d)
-    if cd == &null || !unwrap!(cd)->is_final || decl_is_imported(cd) {
-        return &null
-    }
-
-    return cd
 }

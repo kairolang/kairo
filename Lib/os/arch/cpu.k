@@ -23,12 +23,14 @@ eval if defined!(__x86_64__) || defined!(__i386__) {
 
     /// One RDRAND step into `out`. False: the source had nothing this time.
     /// Unsafe: the CPU must have RDRAND (CPUID leaf 1, ecx bit 30).
+    @target("rdrnd")
     pub inline fn rdrand(out: unsafe *u64) unsafe -> bool {
         return c::os::arch::rdrand(out)
     }
 
     /// One RDSEED step into `out`. False: the source had nothing this time.
     /// Unsafe: the CPU must have RDSEED (CPUID leaf 7, ebx bit 18).
+    @target("rdseed")
     pub inline fn rdseed(out: unsafe *u64) unsafe -> bool {
         return c::os::arch::rdseed(out)
     }

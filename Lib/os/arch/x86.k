@@ -21,6 +21,7 @@ eval if defined!(__x86_64__) || defined!(__i386__) {
 
     /// Extended control register `xcr` (0: XCR0, the state the OS saves).
     /// The CPU must have OSXSAVE (CPUID leaf 1, ecx bit 27), or it faults.
+    @target("xsave")
     pub inline fn xgetbv(xcr: u32) -> u64 {
         return c::os::arch::x86::xgetbv(xcr)
     }

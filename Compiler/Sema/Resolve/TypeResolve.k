@@ -102,6 +102,7 @@ import AST::ExprFacts::{
     callee_decl,
     callee_generic_args,
     explicit_canon_args,
+    lane_query_of,
     strip_parens,
 }
 import AST::Kind::DeclKind::{
@@ -138,6 +139,7 @@ import AST::Node::CanonicalNodes::{
     builtin_for_token,
     builtin_info,
     canon_unqual,
+    lane_shape_of,
 }
 import AST::Node::Casting::{
     cast,
@@ -241,6 +243,16 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::ArgumentDeduction::Deduction
+import Sema::Type::LaneRules::{
+    LaneFormKind,
+    as_lane,
+    lane_dependent,
+    lane_elem_of,
+    lane_form_kind,
+    lane_mask_of,
+    lane_query_kind,
+    lane_type,
+}
 import Sema::Type::PanicSets::PanicSets
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::{
@@ -1449,6 +1461,33 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         if isa<CallExpr>(e) {
             var *call = cast<CallExpr>(e)
+            // `__builtin_simd_lane_count<V>`: N for a lane type, the
+            // instance's N for a type parameter.
+            if lane_query_kind(call) == LaneFormKind::LaneCount {
+                var lq   = lane_query_of(call)
+                var *lv? = as_lane(lq.t)
+                if lq.t != &null && lane_dependent(lq.t) {
+                    var lops: [*Type]
+                    lops.push(unwrap!(lq.t))
+                    return ce.value_node(
+                        ValueOp::LaneCount,
+                        TokenKind::TkUnknown,
+                        &null,
+                        unsafe &lops,
+                        &null,
+                    )
+                }
+
+                if lv == &null || call->args.size() != 0 {
+                    return self._vx_fail(
+                        e,
+                        "'__builtin_simd_lane_count' needs a lane vector or mask type here",
+                    )
+                }
+
+                return self.sc->types->value_arg(false, lv->lanes as u64)
+            }
+
             // An eval class's constructor (`Widget<Config(4)>`, Compiler/Spec/Eval.md#eval-classes):
             // the node names the class, as C++ spells the call.
             var *rec? = self._vx_record_callee(call)
@@ -2929,6 +2968,164 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         ct->poison()
     }
 
+    /// `__builtin_f32x4` and the other 41: true when `seg0`
+    /// has the reserved shape, resolved or diagnosed. A shape outside the
+    /// tables is R021E with the counts its lane comes in.
+    priv fn _resolve_lane(self, ct: *ChainType, seg0: *ChainType::ChainSegment, n: usize) -> bool {
+        var sp = self.sc->ctx->get_spelling(seg0->name->name)
+        if sp.starts_with("__builtin_simd_") {
+            self._resolve_lane_query(ct, seg0, n, sp)
+            return true
+        }
+
+        var ls = lane_shape_of(sp)
+        if !ls.reserved {
+            return false
+        }
+
+        if !ls.ok {
+            var b = self.sc->diag->report(
+                DiagID::R021E,
+                seg0->name->range.start,
+                f"unknown type name '{sp}'",
+            )
+
+            b.first(seg0->name->range)
+            var counts = ""
+            if ls.lane != BuiltinKind::COUNT {
+                var w = builtin_info(ls.lane)->bits as u64
+                counts = f"x{128 / w}, x{256 / w} and x{512 / w}"
+            }
+
+            if counts.size() > 0 {
+                var what = if (ls.is_mask) => (f"'m{ls.bits}' masks")
+                           else => (f"'{builtin_info(ls.lane)->spelling}' lanes")
+                b.note(seg0->name->range.start, f"{what} come as {counts}")
+            } else {
+                b.note(
+                    seg0->name->range.start,
+                    "lane types are i8, u8, i16, u16, i32, u32, i64, u64, f32 and f64; masks are m8, m16, m32 and m64",
+                )
+            }
+
+            b.emit()
+            ct->poison()
+            return true
+        }
+
+        if n > 1 || ChainType::seg_has_arg_list(seg0) {
+            self.sc->diag->report(
+                DiagID::R024E,
+                ct->range.start,
+                f"'{sp}' is a primitive type; it has no members and takes no generic arguments",
+            ).first(ct->range)->emit()
+            ct->poison()
+            return true
+        }
+
+        var *t? = lane_type(self.sc, ls.lane, ls.count as u32, ls.is_mask)
+        seg0->resolved_type = t
+        seg0->seg_kind      = ChainType::SegmentKind::Named
+        ct->canonical       = t
+        return true
+    }
+
+    /// A `__builtin_simd_` name in a type position: the lane type
+    /// `__builtin_simd_lane<T>` and the mask `__builtin_simd_mask<T>` of a
+    /// lane vector or mask T, seen through an alias. Any other form is a
+    /// value; a T that is not one of the 42 is a type-argument error.
+    priv fn _resolve_lane_query(self,
+                                ct:       *ChainType,
+                                seg0:     *ChainType::ChainSegment,
+                                n:        usize,
+                                const sp: string) {
+        var k  = lane_form_kind(sp)
+        var at = seg0->name->range
+        if k == LaneFormKind::Unknown {
+            var b = self.sc->diag->report(
+                DiagID::R020E,
+                at.start,
+                f"unknown intrinsic '{sp}'",
+            )
+
+            b.first(at)
+            b.note(
+                at.start,
+                "the forms are splat, select, any, all, bitmask, min, max, abs, sqrt, fma, reduce_add, reduce_mul, reduce_min, reduce_max, reduce_and, reduce_or, reduce_xor, shuffle, lookup, is_vector, is_mask, lane_count, lane and mask",
+            )
+
+            b.emit()
+            ct->poison()
+            return
+        }
+
+        if k != LaneFormKind::Lane && k != LaneFormKind::Mask {
+            self.sc->diag->report(
+                DiagID::SC001E,
+                at.start,
+                f"'{sp}' is a value and cannot be used as a type",
+            ).first(at)->emit()
+            ct->poison()
+            return
+        }
+
+        if n > 1 || seg0->generic_args.size() != 1 || seg0->generic_args.get(0)->ty == &null {
+            self.sc->diag->report(
+                DiagID::SC001E,
+                ct->range.start,
+                f"'{sp}' is written '{sp}<T>'",
+            ).first(ct->range)->emit()
+            ct->poison()
+            return
+        }
+
+        var *a = seg0->generic_args.get(0)->ty
+        self.resolve(a)
+        if a->is_poisoned() || a->canonical == &null {
+            ct->poison()
+            return
+        }
+
+        // Over a type parameter: an opaque type of the body, each instance's
+        // lane type or mask.
+        if lane_dependent(a) {
+            var *dq? = self.sc->types->lane_query(
+                a->canonical,
+                k == LaneFormKind::Mask,
+            )
+
+            seg0->resolved_type = dq
+            seg0->seg_kind      = ChainType::SegmentKind::Named
+            ct->canonical       = dq
+            return
+        }
+
+        var *v? = as_lane(a)
+        if v == &null {
+            var b = self.sc->diag->report(
+                DiagID::SC001E,
+                ct->range.start,
+                f"'{sp}' needs a lane vector or mask type; '{TypeUtil(self.sc).str(a->canonical)}' is neither",
+            )
+
+            b.first(ct->range)
+            b.note(
+                ct->range.start,
+                "guard the generic with 'requires __builtin_simd_is_vector<V>()'",
+            )
+
+            b.emit()
+            ct->poison()
+            return
+        }
+
+        var *t? = if (k == LaneFormKind::Lane) => (lane_elem_of(self.sc, unwrap!(v)))
+                  else => lane_mask_of(self.sc, unwrap!(v))
+        seg0->resolved_type = t
+        seg0->seg_kind      = ChainType::SegmentKind::Named
+        ct->canonical       = t
+    }
+
     priv fn _resolve_chain(self, ct: *ChainType) {
         var n = ct->segments.size()
         if n == 0 {
@@ -2970,6 +3167,12 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             seg0->resolved_type = b
             seg0->seg_kind      = ChainType::SegmentKind::Named
             ct->canonical       = b
+            return
+        }
+
+        // A lane vector or mask spelling is answered before any table, so
+        // nothing can shadow, import or qualify it.
+        if self._resolve_lane(ct, seg0, n) {
             return
         }
 
@@ -3304,7 +3507,8 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // `cxx::std::i32<N>`: a primitive keyword names no identifier, so
             // no scope can hold it. Diagnosed here, before any branch below
             // poisons the chain on its missing name without a word.
-            if is_annotation(seg->name->name.kind) {
+            if is_annotation(seg->name->name.kind)
+                || lane_shape_of(self.sc->ctx->get_spelling(seg->name->name)).reserved {
                 self._primitive_member(ct, seg, prev)
                 return
             }

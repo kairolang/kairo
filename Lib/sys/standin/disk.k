@@ -39,6 +39,7 @@ eval if backend!(legacy16) {
 eval if backend!(legacy) {
     import os::arch::x86 as arch_x86
     import os::legacy::ata
+    import os::legacy::int13
     import module::sync
 }
 
@@ -61,6 +62,12 @@ pub struct Disk {
     pub var heads: u32 = 0
     pub var spt:   u32 = 0
 }
+
+/// `boot_disk` when the boot drive is not known.
+pub eval NO_DISK: u32 = 0xFFFFFFFF
+
+// a partition number when the loader named none
+priv eval NO_PART: u32 = 0xFFFFFFFF
 
 /// A FAT volume: its disk and its first sector.
 pub struct Volume {
@@ -88,6 +95,23 @@ eval if backend!(legacy16) {
             const        eq       = area->equipment as u32
             const        floppies = if (eq & 1) != 0 => ((eq >> 6) & 3) + 1 else => 0
             return area->hard_disk_count as u32 + floppies
+        }
+    }
+
+    /// The index in `disk_count`'s order of the drive the BIOS booted, or
+    /// NO_DISK when the start code did not learn it.
+    pub fn boot_disk() -> u32 {
+        unsafe {
+            const        unit     = int13::boot_drive() as u32
+            const unsafe *area    = bda::get()
+            const        hard     = area->hard_disk_count as u32
+            const        eq       = area->equipment as u32
+            const        floppies = if (eq & 1) != 0 => ((eq >> 6) & 3) + 1 else => 0
+            if unit >= 0x80 && unit - 0x80 < hard {
+                return unit - 0x80
+            }
+
+            return if unit < floppies => hard + unit else => NO_DISK
         }
     }
 
@@ -350,6 +374,32 @@ eval if backend!(legacy) {
         return d
     }
 
+    /// The index in `disk_count`'s order of the drive the machine booted, or
+    /// NO_DISK when the start code did not learn it or it is a floppy. Hard
+    /// disk 0x80 + k is taken to be the k-th ATA disk that answers, in channel
+    /// order, the order a BIOS numbers them in unless its boot order moved
+    /// one: protected mode cannot ask the BIOS which ATA drive a number is
+    /// (the device path of EDD 3.0, int 13h AH=48h, is a real-mode call).
+    pub fn boot_disk() -> u32 {
+        const unit = unsafe int13::boot_drive() as u32
+        if unit < 0x80 || unit == 0xFF {
+            return NO_DISK
+        }
+
+        var k = unit - 0x80
+        for var i: u32 = 0; i < disk_count(); ++i {
+            if disk_at(i) != null {
+                if k == 0 {
+                    return i
+                }
+
+                --k
+            }
+        }
+
+        return NO_DISK
+    }
+
     priv fn command(@inout d: Disk, lba: u64, n: u32, cmd28: u8, cmd48: u8) panic(FsError!) {
         const io   = io_of(d.unit)
         const wide = lba + n as u64 > LBA28_END
@@ -609,7 +659,7 @@ priv fn gpt_header(@inout d:    Disk,
 }
 
 // GPT: the primary header, else the backup at the disk's last sector
-priv fn scan_gpt(@inout d: Disk, buf: unsafe *u8, @inout best: Volume?) -> Volume? {
+priv fn scan_gpt(@inout d: Disk, buf: unsafe *u8, part: u32, @inout best: Volume?) -> Volume? {
     var at:   u64 = 0
     var n:    u32 = 0
     var size: u32 = 0
@@ -641,7 +691,7 @@ priv fn scan_gpt(@inout d: Disk, buf: unsafe *u8, @inout best: Volume?) -> Volum
         const first = ld64(e, 32)
         const last  = ld64(e, 40)
         // attribute bit 2: the partition a legacy BIOS boots
-        const boot = (ld32(e, 48) & 4) != 0
+        const boot = if part != NO_PART => i == part else => (ld32(e, 48) & 4) != 0
         loaded = 0
         if last >= first {
             const v = candidate(&d, first, last - first + 1, boot, buf, &best)
@@ -656,9 +706,13 @@ priv fn scan_gpt(@inout d: Disk, buf: unsafe *u8, @inout best: Volume?) -> Volum
 
 // The logical partitions: each EBR's first entry is one, relative to that
 // EBR; its second links the next EBR, relative to the extended partition
-priv fn scan_ebr(@inout d: Disk, start: u64, buf: unsafe *u8, @inout best: Volume?) -> Volume? {
+priv fn scan_ebr(@inout d:    Disk,
+                 start:       u64,
+                 buf:         unsafe *u8,
+                 part:        u32,
+                 @inout best: Volume?) -> Volume? {
     var ebr = start
-    // a loop of links ends here
+    // a loop of links ends here; logical partition `hops` is number 4 + hops
     for var hops: u32 = 0; hops < 64; ++hops {
         try {
             disk_read(&d, ebr, 1, buf)
@@ -670,7 +724,7 @@ priv fn scan_ebr(@inout d: Disk, start: u64, buf: unsafe *u8, @inout best: Volum
             return null
         }
 
-        const boot  = unsafe *(buf + 446) == 0x80
+        const boot  = if part != NO_PART => hops + 4 == part else => unsafe *(buf + 446) == 0x80
         const kind  = unsafe *(buf + 450)
         const first = ebr + ld32(buf, 454) as u64
         const count = ld32(buf, 458) as u64
@@ -694,8 +748,9 @@ priv fn scan_ebr(@inout d: Disk, start: u64, buf: unsafe *u8, @inout best: Volum
 }
 
 // The volumes of disk `d`: a boot sector at LBA 0 (no table), else MBR,
-// with its extended partitions and GPT behind a protective entry
-priv fn scan(@inout d: Disk, buf: unsafe *u8, @inout best: Volume?) -> Volume? {
+// with its extended partitions and GPT behind a protective entry. The boot
+// one is partition `part` when that is known, else the one marked bootable.
+priv fn scan(@inout d: Disk, buf: unsafe *u8, part: u32, @inout best: Volume?) -> Volume? {
     try {
         disk_read(&d, 0, 1, buf)
     } catch {
@@ -729,15 +784,16 @@ priv fn scan(@inout d: Disk, buf: unsafe *u8, @inout best: Volume?) -> Volume? {
 
         var v: Volume? = null
         if kind == 0xEE {
-            v = scan_gpt(&d, buf, &best)
+            v = scan_gpt(&d, buf, part, &best)
         } else if kind == 0x05 || kind == 0x0F || kind == 0x85 {
-            v = scan_ebr(&d, ld32(p, 8) as u64, buf, &best)
+            v = scan_ebr(&d, ld32(p, 8) as u64, buf, part, &best)
         } else {
+            const boot = if part != NO_PART => e as u32 == part else => unsafe *p == 0x80
             v = candidate(
                 &d,
                 ld32(p, 8) as u64,
                 ld32(p, 12) as u64,
-                unsafe *p == 0x80,
+                boot,
                 buf,
                 &best,
             )
@@ -751,21 +807,56 @@ priv fn scan(@inout d: Disk, buf: unsafe *u8, @inout best: Volume?) -> Volume? {
     return null
 }
 
-/// The volume sys treats as the root: on the disks in order, the first boot
-/// partition (MBR status 0x80, GPT's legacy-BIOS-bootable attribute) that
-/// holds FAT; else the first FAT volume of any disk; null when there is
-/// none. `buf` is a sector of scratch.
+/// The volume sys treats as the root. On the drive the machine booted
+/// (`boot_disk`), when the start code learned it: its boot partition (MBR
+/// status 0x80, GPT's legacy-BIOS-bootable attribute), else the partition
+/// the loader named, else its first FAT volume. The flag comes first: QEMU's
+/// Multiboot loader names partition 0 whatever booted. Else, or when
+/// that drive holds no FAT, on the other disks in order: the first boot
+/// partition that holds FAT, else the first FAT volume of any disk. Null when
+/// there is none. `buf` is a sector of scratch.
 pub fn find_root(buf: unsafe *u8) -> Volume? {
+    const boot = boot_disk()
+    if boot != NO_DISK {
+        const found? = disk_at(boot)
+        if found != null {
+            var   d              = found ?? Disk()
+            var   first: Volume? = null
+            const v              = scan(&d, buf, NO_PART, &first)
+            if v != null {
+                return v
+            }
+
+            // no boot partition: the one the loader named, else the first
+            const bp = unsafe int13::boot_partition()
+            if bp != 0xFF {
+                var   any:  Volume? = null
+                const named         = scan(&d, buf, bp as u32, &any)
+                if named != null {
+                    return named
+                }
+            }
+
+            if first != null {
+                return first
+            }
+        }
+    }
+
     var   best: Volume? = null
     const n             = disk_count()
     for var i: u32 = 0; i < n; ++i {
+        if i == boot {
+            continue
+        }
+
         const found? = disk_at(i)
         if found == null {
             continue
         }
 
         var   d = found ?? Disk()
-        const v = scan(&d, buf, &best)
+        const v = scan(&d, buf, NO_PART, &best)
         if v != null {
             return v
         }

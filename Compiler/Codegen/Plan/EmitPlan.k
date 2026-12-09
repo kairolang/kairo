@@ -90,7 +90,11 @@ import AST::Context::InstantiationRegistry::{
 }
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts
-import AST::ExprFacts::checked_array_index
+import AST::ExprFacts::{
+    checked_array_index,
+    checked_lane_index,
+    lane_form_callee,
+}
 import AST::Kind::DeclKind::DeclKind
 import AST::Kind::ExprKind::ExprKind
 import AST::Kind::TypeKind::TypeKind
@@ -98,6 +102,7 @@ import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
     Decl,
     Expr,
+    Stmt,
     Type,
 }
 import AST::Node::CanonicalNodes::{
@@ -121,6 +126,7 @@ import AST::Node::Expressions::{
     CallExpr,
     ClosureExpr,
     ConstraintExpr,
+    EvalExpr,
     SizeOfExpr,
     SubscriptExpr,
     TypeCastExpr,
@@ -133,6 +139,7 @@ import AST::Node::PrimaryExpressions::{
     StringLiteralExpr,
 }
 import AST::Node::Statements::{
+    ConditionalStmt,
     IterKind,
     RangedForStmt,
 }
@@ -160,7 +167,10 @@ pub import Codegen::Plan::Homes
 pub import Codegen::Plan::Layout
 pub import Codegen::Plan::Order
 pub import Codegen::Plan::Roots
-import Codegen::Plan::Visitors::HoistedLocals
+import Codegen::Plan::Visitors::{
+    EvalFloatScan,
+    HoistedLocals,
+}
 pub import Codegen::Plan::Witness
 import Codegen::Sink::EmitSink::EmitSink
 import Codegen::Spell::Spell::{
@@ -487,12 +497,22 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// (checked_array_index): the preamble must define LowerTargets::
     /// index_check. Only then, so other TUs keep their text.
     pub var needs_index_check: bool = false
+    /// A type the plan admits is a lane vector or mask: the preamble must
+    /// define the lane helpers (LowerTargets::lane_vec and the rest). Only
+    /// then, so other TUs keep their text.
+    pub var needs_lanes: bool = false
     /// A type the plan admits is an `unsafe *T` to an arithmetic T
     /// (Speller::may_alias_pointee): the preamble must define LowerTargets::
     /// may_alias, and the Speller spells through it (CodegenContext::
     /// may_alias). Only then, so other TUs keep their text.
     pub var  needs_may_alias: bool = false
     priv var _ef_value_fn:    bool = false
+    /// A constant expression the backend evaluates (an eval binding or fn,
+    /// a constexpr fn, `eval e`, `eval if`, `eval for`, a requires clause)
+    /// holds a `+ - * /` EmitIR spells through fop (Speller::
+    /// eval_float_arith): the preamble must define the float routines.
+    /// Only then, so other TUs keep their text.
+    pub var needs_eval_float: bool = false
     /// Compile-time string literals too long for `__kairo_estr<...>`
     /// (LowerTargets::eval_str_inline_max, Compiler/Spec/Eval.md#value-nodes), once each by
     /// content: InterfaceEmitter defines each as a named `inline constexpr`
@@ -967,6 +987,16 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             self.needs_fmt_dyn = true
         }
 
+        // A lane form spells the preamble's helpers even where no lane type
+        // is named (`__builtin_simd_is_vector<T>()` in a generic).
+        if e->kind == ExprKind::CallExpr && lane_form_callee(e).size() > 0 {
+            self.needs_lanes = true
+        }
+
+        if e->kind == ExprKind::EvalExpr {
+            self._eval_expr(cast<EvalExpr>(e)->operand)
+        }
+
         if e->kind == ExprKind::TypeCastExpr && cast<TypeCastExpr>(e)->instance_move {
             self.needs_instance_move = true
         }
@@ -984,7 +1014,8 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         }
 
         if e->kind == ExprKind::SubscriptExpr
-            && checked_array_index(cast<SubscriptExpr>(e)) != &null {
+            && (checked_array_index(cast<SubscriptExpr>(e)) != &null
+                || checked_lane_index(cast<SubscriptExpr>(e)) != &null) {
             self.needs_index_check = true
         }
 
@@ -1202,12 +1233,60 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         }
 
         self._ef_value_fn = val
+        if n->is_eval() || n->is_constexpr() {
+            self._eval_stmt(n->body_block)
+        }
+
+        var vps: [*Expr]
+        Speller::value_predicates(n->requires_clause, &vps)
+        for var i: usize = 0; i < vps.size(); ++i {
+            self._eval_expr(vps[i])
+        }
+
         return true
+    }
+
+    fn visit_conditional_stmt(self, n: *ConditionalStmt) -> bool {
+        if n != &null && n->is_eval {
+            self._eval_expr(n->cond)
+        }
+
+        return true
+    }
+
+    /// The float routines' decision (InterfaceEmitter): a float `+ - * /`
+    /// in an eval context, or any lane type or form, whose float eval forms
+    /// run on them.
+    fn float_routines(self) -> bool {
+        return self.needs_eval_float || self.needs_lanes
+    }
+
+    /// `e` is evaluated by the backend as a constant expression: does it
+    /// spell fop (EvalFloatScan)?
+    priv fn _eval_expr(self, e: *Expr?) {
+        if !self.needs_eval_float && e != &null {
+            var scan = EvalFloatScan()
+            scan.dispatch_expr(e)
+            self.needs_eval_float = scan.found
+        }
+    }
+
+    /// A compile-time body: as _eval_expr.
+    priv fn _eval_stmt(self, b: *Stmt?) {
+        if !self.needs_eval_float && b != &null {
+            var scan = EvalFloatScan()
+            scan.dispatch_stmt(b)
+            self.needs_eval_float = scan.found
+        }
     }
 
     fn visit_ranged_for_stmt(self, n: *RangedForStmt) -> bool {
         if n == &null {
             return true
+        }
+
+        if n->is_eval {
+            self._eval_expr(n->iterable)
         }
 
         if (n->is_eval || n->iter_kind == IterKind::Pack) && self._ef_value_fn {
@@ -1229,6 +1308,10 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
         match d->kind {
             case DeclKind::VariableDecl {
+                if cast<Declarations::VariableDecl>(d)->is_eval() {
+                    self._eval_expr(cast<Declarations::VariableDecl>(d)->init)
+                }
+
                 if cast<Declarations::VariableDecl>(d)->raw_slot {
                     self.needs_raw_slot = true
                 }

@@ -1303,12 +1303,13 @@ pub class <T: type> StmtParse {
         // start a statement inside it, so `if a` newline `+ b == c {` is one
         // condition, as it is inside parentheses.
         self.dyn()->nl_push()
+        var head_at = self.dyn()->resolve_deep(self.dyn()->current_ptr())
         var cond: *Expr? = self.dyn()->parse_expr(
             self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
         )
 
         self.dyn()->nl_pop()
-        if cond == &null || is_recovery(cond) {
+        if self._head_failed(cond, head_at) {
             self._sync_stmt(Self::StmtSyncCtx::Block, 0)
             self.dyn()->exit_depth()
             return (Statements::ConditionalStmt::create_error(
@@ -1474,12 +1475,13 @@ pub class <T: type> StmtParse {
 
         // as an if head (_parse_conditional): the head ends at `{`.
         self.dyn()->nl_push()
+        var head_at = self.dyn()->resolve_deep(self.dyn()->current_ptr())
         var cond: *Expr? = self.dyn()->parse_expr(
             self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
         )
 
         self.dyn()->nl_pop()
-        if cond == &null || is_recovery(cond) {
+        if self._head_failed(cond, head_at) {
             self._sync_stmt(Self::StmtSyncCtx::Block, 0)
             return (Statements::WhileLoopStmt::create_error(
                 self.dyn()->ctx,
@@ -1588,11 +1590,12 @@ pub class <T: type> StmtParse {
             /// ## ranged form
             self.dyn()->advance(T::SkipNL::After) // consume `in`
 
+            var head_at = self.dyn()->resolve_deep(self.dyn()->current_ptr())
             var iterable: *Expr? = self.dyn()->parse_expr(
                 self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
             )
 
-            if iterable == &null || is_recovery(iterable) {
+            if self._head_failed(iterable, head_at) {
                 self._sync_stmt(Self::StmtSyncCtx::Block, 0)
                 self.dyn()->exit_scope()
                 self.dyn()->exit_depth()
@@ -1737,11 +1740,12 @@ pub class <T: type> StmtParse {
 
         self.dyn()->advance(T::SkipNL::After) // consume `;`
 
+        var head_at = self.dyn()->resolve_deep(self.dyn()->current_ptr())
         var update: *Expr? = self.dyn()->parse_expr(
             self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
         )
 
-        if update == &null || is_recovery(update) {
+        if self._head_failed(update, head_at) {
             self._sync_stmt(Self::StmtSyncCtx::Block, 0)
             self.dyn()->exit_scope()
             self.dyn()->exit_depth()
@@ -1883,11 +1887,12 @@ pub class <T: type> StmtParse {
 
         self.dyn()->advance(T::SkipNL::After) // consume `match`
 
+        var head_at = self.dyn()->resolve_deep(self.dyn()->current_ptr())
         var scrutinee: *Expr? = self.dyn()->parse_expr(
             self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
         )
 
-        if scrutinee == &null || is_recovery(scrutinee) {
+        if self._head_failed(scrutinee, head_at) {
             self._sync_stmt(Self::StmtSyncCtx::Block, 0)
             self.dyn()->exit_depth()
             core.range = start_range | self.dyn()->prev().range
@@ -2058,11 +2063,15 @@ pub class <T: type> StmtParse {
             // optional `where` guard
             if self.dyn()->check(TokenKind::KwWhere) {
                 self.dyn()->advance(T::SkipNL::After) // consume `where`
+                var head_at = self.dyn()->resolve_deep(
+                    self.dyn()->current_ptr(),
+                )
+
                 var guard: *Expr? = self.dyn()->parse_expr(
                     self.dyn()->stop_on(T::ExprStopKind::NoStructLiteral),
                 )
 
-                if guard == &null || is_recovery(guard) {
+                if self._head_failed(guard, head_at) {
                     self._sync_stmt(Self::StmtSyncCtx::Block, 0)
                     return result // body stays null
                 }
@@ -2936,6 +2945,28 @@ pub class <T: type> StmtParse {
 
             self.dyn()->advance()
         }
+    }
+
+    /// whether a head that ends at a `{` (the condition of an `if` / `while`,
+    /// the iterable of a `for ... in`, the update of an indexed `for`, a
+    /// `match` scrutinee, a `where` guard) failed, so its statement or arm is
+    /// dropped and the parser resyncs. `at` is the head's first token,
+    /// resolved. A head that is exactly one macro use the preprocessor
+    /// already rejected (`eval if backend!(linux) {` with no such macro)
+    /// reported its error there and is kept, its block parsed in place: the
+    /// resync skips at most 128 tokens, so a longer block would be cut and
+    /// the rest of it parsed one level out with no error (an `extend`'s
+    /// methods read as free functions).
+    priv fn _head_failed(self, head: *Expr?, at: Token) -> bool {
+        if head == &null {
+            return true
+        }
+
+        if !is_recovery(head) {
+            return false
+        }
+
+        return !(unwrap!(head)->range == at.range && self.dyn()->_is_rejected_macro_use(at))
     }
 
     /// Sync, then guarantee the cursor moved. For use inside recovery LOOPS:

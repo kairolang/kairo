@@ -43,6 +43,7 @@ import module::error::*
 import module::handle::Handle
 import module::handle::RawHandle
 import module::os_str::*
+import module::start as sys_start
 
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     import os::posix::errno as posix_errno
@@ -401,20 +402,9 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
                     self.fds[n]     = moved
                 }
                 case .Null {
-                    var fd: i32 = -1
-                    loop {
-                        fd = unsafe posix_libc::openat(
-                            posix_fcntl::AT_FDCWD,
-                            "/dev/null".c_str(),
-                            posix_fcntl::O_RDWR | posix_fcntl::O_CLOEXEC,
-                            0,
-                        )
-
-                        if fd != -1 {
-                            break
-                        }
-
-                        cold::spawn_errno_intr()
+                    const fd = sys_start::null_fd(posix_fcntl::O_CLOEXEC)
+                    if fd == -1 {
+                        cold::spawn_errno()
                     }
 
                     self._opened[n] = fd
@@ -463,9 +453,7 @@ eval if defined!(__linux__) {
                     continue
                 }
 
-                var dfl: posix_types::Sigaction
-                linux_libc::sigaction_set_handler(unsafe &dfl, posix_libc::sig_dfl())
-                posix_libc::sigaction(sig, unsafe &dfl, &null)
+                sys_start::sig_install(sig, posix_libc::sig_dfl(), 0, &null)
             }
 
             for var n: i32 = 0; n < 3; ++n {
@@ -1099,20 +1087,7 @@ eval if defined!(_WIN32) {
                 src = unsafe ((handle.value as usize) as unsafe *void)
             }
             case .Null {
-                var sa: win_types::SECURITY_ATTRIBUTES
-                sa.nLength        = sizeof win_types::SECURITY_ATTRIBUTES as u32
-                sa.bInheritHandle = 1
-                var nul = WPath(OsStr::of("NUL"), true)
-                const unsafe *h = unsafe win::CreateFileW(
-                    unsafe nul.c_ptr(),
-                    winnt::GENERIC_READ | winnt::GENERIC_WRITE,
-                    3,
-                    unsafe &sa,
-                    win_misc::OPEN_EXISTING,
-                    0,
-                    &null,
-                )
-
+                const unsafe *h = sys_start::null_handle(true)
                 if h == win::invalid_handle_value() {
                     cold::spawn_invalid()
                 }

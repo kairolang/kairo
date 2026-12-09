@@ -120,6 +120,7 @@ import Native::ClangTime::{
     ktime_clang_end,
 }
 import Native::Progress::ProgressMeter
+import Optimize::ContractSplit::contract_split
 import Optimize::DebugContext::DebugPassContext
 import Optimize::KairoPass::PassPoint
 import Optimize::PassRegistry::{
@@ -625,6 +626,34 @@ pub class CodegenBackend derives TokenFiller {
         for *p in passes {
             if kairo_pass_runs(*p, opt_level, size_level, pass_off, unroll) {
                 kairo_register_pass(&*cgo, (*p).point as u8, (*p).run, pass_ctx)
+            }
+        }
+
+        // Outside the registry, as the init order below: contraction is
+        // semantics, so no --disable-kairo-pass or -O level turns
+        // it off. Under Kairo's default a file whose code may be built
+        // beyond the line's level (`@target`) compiles with the pair kept
+        // fusible, and the pass splits it wherever the function does not
+        // fuse the type; the line's own `off` stays for every other file.
+        //
+        // Where the line's level fuses no type and no `@target` is in the
+        // file, Kairo's code has no fusible pair to split, and the ffi
+        // headers keep C++'s contraction untouched.
+        if self._be->contract_is_default() {
+            var line_on = self._be->default_contract() == "on"
+            if self._ctx->target_fns && !line_on {
+                inv->getLangOpts().setDefaultFPContractMode(
+                    clang::LangOptions::FPModeKind::FPM_On,
+                )
+            }
+
+            if self._ctx->target_fns || line_on {
+                kairo_register_pass(
+                    &*cgo,
+                    PassPoint::PipelineStart as u8,
+                    contract_split,
+                    &null,
+                )
             }
         }
 

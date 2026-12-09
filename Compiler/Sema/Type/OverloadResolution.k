@@ -174,6 +174,10 @@ import Sema::Type::Conversion::{
     untyped_float_kind,
     untyped_int_kind,
 }
+import Sema::Type::LaneRules::{
+    as_lane,
+    lane_elem_of,
+}
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::Tuning::DERIVES_WALK_DEPTH_MAX
@@ -5054,6 +5058,24 @@ pub class OverloadResolution {
             }
 
             return worst
+        }
+
+        // A lane vector or mask: exactly N elements, each converting to the
+        // lane type (`bool` for a mask); Converted, never Exact.
+        var *lv? = as_lane(target)
+        if lv != &null {
+            if a->elems_n != (lv->lanes as usize) {
+                return ImplicitRank::None
+            }
+
+            var *le? = lane_elem_of(self.sc, unwrap!(lv))
+            for var i: usize = 0; i < a->elems_n; ++i {
+                if self._rank_elem(&self.list_shapes[a->elems_lo + i], unwrap!(le), cxx) == ImplicitRank::None {
+                    return ImplicitRank::None
+                }
+            }
+
+            return ImplicitRank::Converted
         }
 
         var is_array = false

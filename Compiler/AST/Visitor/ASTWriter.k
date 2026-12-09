@@ -759,6 +759,8 @@ pub class <D: type> ASTWriter {
                 )
             } case TypeKind::AssocType { // canonical and interned.
                 return t
+            } case TypeKind::LaneVectorType, TypeKind::LaneQueryType { // canonical and interned.
+                return t
             } case TypeKind::RecoveryType {
                 return t
             } case TypeKind::TypeKindCount {

@@ -32,6 +32,7 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
     BuiltinType,
+    LaneVectorType,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -218,6 +219,93 @@ pub fn checked_array_index(n: *SubscriptExpr?) -> *FixedArrayType? {
     return a
 }
 
+/// The lane vector or mask `n` indexes with a run-time bounds check, or
+/// null: a lane read or write whose index is not proven in range.
+pub fn checked_lane_index(n: *SubscriptExpr?) -> *LaneVectorType? {
+    if n == &null
+        || n->in_bounds
+        || n->resolved_op != &null
+        || n->base == &null
+        || n->index == &null
+        || n->base->type_ == &null {
+        return &null
+    }
+
+    var *bt? = unwrap!(n->base->type_)->canonical
+    if bt == &null {
+        bt = n->base->type_
+    }
+
+    return dyn_cast_if_present<LaneVectorType>(canon_unqual(bt))
+}
+
+/// A lane query call as `word`, the name after `__builtin_simd_`
+/// (`is_vector`, `is_mask` or `lane_count`), and `t`, the canonical of its
+/// type argument; `word` empty for any other expression or an unresolved T.
+pub class LaneQuery {
+    pub var word: string
+    pub var t:    *Type? = null
+}
+
+/// The `__builtin_simd_*` name `e0` calls, or empty: a call of a lane
+/// form, which no declaration resolves.
+pub fn lane_form_callee(e0: *Expr?) -> string {
+    var *c? = dyn_cast_if_present<CallExpr>(strip_parens(e0))
+    if c == &null {
+        return ""
+    }
+
+    var *id? = dyn_cast_if_present<NamedIdentExpr>(strip_parens(c->callee))
+    if id == &null || id->resolved_decl != &null {
+        return ""
+    }
+
+    var nm = id->ctx->get_spelling(id->name)
+    return if (nm.starts_with("__builtin_simd_")) => (nm) else => ""
+}
+
+pub fn lane_query_of(e0: *Expr?) -> LaneQuery {
+    var q   = LaneQuery{}
+    var *c? = dyn_cast_if_present<CallExpr>(strip_parens(e0))
+    if c == &null || c->args.size() != 0 {
+        return q
+    }
+
+    var nm   = lane_form_callee(c)
+    var *id? = dyn_cast_if_present<NamedIdentExpr>(strip_parens(c->callee))
+    if id == &null || id->generic_args.size() != 1 {
+        return q
+    }
+
+    if nm != "__builtin_simd_is_vector"
+        && nm != "__builtin_simd_is_mask"
+        && nm != "__builtin_simd_lane_count" {
+        return q
+    }
+
+    var *a = id->generic_args.get(0)
+    if a->name != &null || a->ty == &null || a->ty->canonical == &null {
+        return q
+    }
+
+    q.word = nm.subslice(15, nm.size() - 15).copy()
+    q.t    = a->ty->canonical
+    return q
+}
+
+/// The value of a lane query on a concrete `t`: 1 or 0 for the two
+/// predicates, N for `lane_count` (0 when `t` is no lane type, which Sema
+/// reported).
+pub fn lane_query_value(const q: LaneQuery) -> u64 {
+    var *v? = dyn_cast_if_present<LaneVectorType>(canon_unqual(q.t))
+    if q.word == "lane_count" {
+        return if (v != &null) => (v->lanes as u64) else => 0
+    }
+
+    var yes = v != &null && (v->is_mask == (q.word == "is_mask"))
+    return if (yes) => (1 as u64) else => 0
+}
+
 /// The slots callee_decl reads besides the callee's own resolved_decl.
 /// With none set the answer is what the callee expression is bound to.
 /// The subscript on the left of the plain `=` `asn` that Sema resolved to
@@ -373,4 +461,35 @@ pub fn callee_decl(call: *CallExpr?,
     }
 
     return callee_expr_decl(call->callee, opts)
+}
+
+/// A call of `__builtin_bitcast` by that name with a lane vector or mask as
+/// its result or operand: its callee, or null. That bitcast is an eval
+/// operation; the caller checks the callee is the library's
+/// (decl_in_library), which this file cannot see.
+pub fn lane_bitcast_callee(e0: *Expr?) -> *FunctionDecl? {
+    var *c? = dyn_cast_if_present<CallExpr>(strip_parens(e0))
+    if c == &null || c->args.size() != 1 {
+        return &null
+    }
+
+    var *id? = dyn_cast_if_present<NamedIdentExpr>(strip_parens(c->callee))
+    if id == &null || id->ctx->get_spelling(id->name) != "__builtin_bitcast" {
+        return &null
+    }
+
+    if !_lane_typed(c->type_) && !_lane_typed(c->args[0]->type_) {
+        return &null
+    }
+
+    return dyn_cast_if_present<FunctionDecl>(callee_decl(c))
+}
+
+priv fn _lane_typed(t: *Type?) -> bool {
+    if t == &null {
+        return false
+    }
+
+    var *c? = canon_unqual(t->canonical)
+    return c != &null && isa<LaneVectorType>(c)
 }

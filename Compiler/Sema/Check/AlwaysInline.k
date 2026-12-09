@@ -31,6 +31,12 @@
 ///                    PanicEffectChecking's walk is the one that tells a
 ///                    callee from a value, so it reports this one
 ///                    (always_inline_value_use).
+///       target       a call from code not built with every feature the
+///                    function's `@target` or file target gives it: the
+///                    backend inlines only into a function with the
+///                    features, and `unsafe` cannot change that.
+///                    TargetCheck compares the two feature sets at each
+///                    call, so it reports this one (always_inline_target_call).
 ///
 ///   Phase: CHECK (past the Typed barrier: ReachWalk reads bound calls)
 ///
@@ -142,6 +148,36 @@ pub fn always_inline_value_use(sc: *SemaContext, tu: *TypeUtil, at: SourceRange,
         "is used as a value: a call through the value cannot be inlined",
         "used as a value here",
     )
+}
+
+/// The target rule (file header): a call at `at` of `d` from code (`who`)
+/// not built with `features` (as TargetCheck names them). True when `d` is
+/// `@always_inline` and SC401E is reported, so the caller reports nothing else.
+pub fn always_inline_target_call(sc:             *SemaContext,
+                                 tu:             *TypeUtil,
+                                 at:             SourceRange,
+                                 d:              *FunctionDecl,
+                                 const features: string,
+                                 const who:      string) -> bool {
+    if !d->always_inline {
+        return false
+    }
+
+    var m = attr_marking(sc, d, LangAttrs::always_inline())
+    if m.entry == &null {
+        return false
+    }
+
+    _report(
+        sc,
+        m,
+        tu->decl_name(d),
+        at,
+        "needs " + features + ", which " + who + " is not built with: its body cannot be inlined there, and 'unsafe' does not change that",
+        "called here",
+    )
+
+    return true
 }
 
 pub class AlwaysInlineCheck derives RecursiveASTVisitor<AlwaysInlineCheck> {

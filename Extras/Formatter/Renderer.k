@@ -125,11 +125,7 @@ pub class Pen {
 
     /// Columns one indent level takes.
     fn level_cols(self) -> i32 {
-        if self.set.use_tabs {
-            return self.set.tab_size * self.set.tab_size
-        }
-
-        return self.set.tab_size
+        return indent_cols(self.set)
     }
 
     fn indent_text(self, ind: i32, pad: i32) -> string {

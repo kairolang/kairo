@@ -42,6 +42,10 @@ def rewrite(expr, fn):
     return "".join(out)
 
 
+# where a probe's cold part takes the candidates after it (Emitter.plan)
+FALLBACK = "\x00fallback"
+
+
 def ind(lines, n=1):
     return ["    " * n + ln if ln else ln for ln in lines]
 
@@ -597,37 +601,41 @@ class Gen:
         if "eperm" in f.attrs["probe"]:     # a blocked call answers EPERM; null arguments tell it from a real denial
             nulls = ", ".join("&null" if is_ptr(p) else "0" for p in f.params)
             absent += f" || (cold::probe_eperm(r) && cold::probe_blocked(unsafe {f.qual()}({nulls})))"
-        if eintr == "retry":
-            learn = [f"@unlikely if {flag} == 0 {{"] + ind([f"if {absent} {{", f"    {flag} = 2", "    break", "}", f"{flag} = 1"]) + ["}"]
-            inner = ["loop {"] + ind(decl + [callst, f"if {ok_t} {{ {ret(res)} }}"] + learn + fail) + ["}"]
-        else:
-            learn = [f"@unlikely if {flag} == 0 {{"] + ind([f"if {absent} {{", f"    {flag} = 2", "} else {", f"    {flag} = 1", "}"]) + ["}"]
-            inner = decl + [callst, f"if {ok_t} {{ {ret(res)} }}"] + learn + [f"if {flag} == 1 {{"] \
-                + ind(fail + ([ret(res)] if flows else [])) + ["}"]
-        return [f"if {flag} != 2 {{"] + ind(hoist + inner) + ["}"], cold
+        # R3 as for a plain call: the hot part is the call, its test and a tail call. The cold part learns
+        # whether the kernel has the call; where it has not, it calls this function again, whose hot part
+        # then skips to the next candidate.
+        tail, cold = self.retry(t, fn, f, arch, args, decl, ok_t, res, fail, outs, cold, path, cand.line,
+                                probe=(flag, absent), again=eintr == "retry", flows=flows)
+        return [f"if {flag} != 2 {{"] + ind(hoist + decl + [callst, f"@likely if {ok_t} {{ {ret(res)} }}"] + tail) + ["}"], cold
 
-    def retry(self, t, fn, f, arch, args, decl, ok_t, res, fail, outs, cold, path, line):
+    def retry(self, t, fn, f, arch, args, decl, ok_t, res, fail, outs, cold, path, line, probe=None, again=True, flows=True):
         """(hot lines, cold lines) of a call whose EINTR class is `retry`. The hot part is the call, its
         success test and a tail call: a loop there keeps the arguments in callee-saved registers on the
         success path too (R3). The cold `<fn>_retry_<backend>` takes the call's arguments and its failed
         result, re-issues the call while it is interrupted and fails as the hot part would have otherwise.
         It takes the arguments as made, not the function's parameters: a syscall leaves its argument
-        registers as they were, so passing them on costs moves and no saves."""
+        registers as they were, so passing them on costs moves and no saves.
+
+        `probe` is (flag, absent test) for a call newer than the floor: the cold part first learns whether
+        the kernel has it and, where not, runs the next candidates (FALLBACK, filled in by `plan`) with
+        every parameter; it cannot call `fn` again, which may be @always_inline. Without `again` (a call
+        that is not retried) the cold part only learns and fails."""
         ret = (lambda v: f"return {v}") if fn.ret else (lambda v: "return")
         word = lambda n: rf"(?<![\w.]){n}(?!\w)"
         mine = {n for n, _, _, _ in outs}
-        taken, again = [], []       # (name, type, value) the retry takes; the arguments of its call
-        for i, a in enumerate(args):
+        taken, again_args = [], []      # (name, type, value) the retry takes; the arguments of its call
+        for i, a in enumerate(args if again else []):
             if LITERAL_RE.fullmatch(a) or a == "&null" or a.removeprefix("unsafe &") in mine:
-                again.append(a)     # a constant, or an out the retry declares itself
+                again_args.append(a)    # a constant, or an out the retry declares itself
             else:
                 taken.append((f"c{i}", self.qtype(t, f.params[i]), a))
-                again.append(f"c{i}")
-        text = " ".join(fail + [res])
+                again_args.append(f"c{i}")
+        text = " ".join(fail + ([res] if again else []))
+        learn_r = probe is not None and re.search(word("r"), probe[1])
         # what the failure and the result read besides the call: the first result, its outs, parameters
-        first_r = [("r0", self.qtype(t, f.ret), "r")] if f.ret != "void" and re.search(word("r"), " ".join(fail)) else []
+        first_r = [("r0", self.qtype(t, f.ret), "r")] if f.ret != "void" and (re.search(word("r"), " ".join(fail)) or learn_r) else []
         first_o = [(n + "0", ty, n) for n, ty, _, _ in outs if re.search(word(n), " ".join(fail))]
-        params = [p for p in fn.params if re.search(word(p.name), text)]
+        params = [p for p in fn.params if probe is not None or re.search(word(p.name), text)]
         for p in params:
             if p.mode == "@move":
                 raise GenError(path, line, f"the call of '{fn.name}' is retried and reads the @move parameter '{p.name}': write this backend by hand")
@@ -637,14 +645,24 @@ class Gen:
         first = fail
         for n, _, was in first_r + first_o:
             first = [re.sub(word(was), n, ln) for ln in first]
-        name = f"{fn.name}_retry_{BK}{ARCH.format(arch) if arch else ''}"
+        name = f"{fn.name}_{'retry' if again else 'probe'}_{BK}{ARCH.format(arch) if arch else ''}{'_' + f.name if probe else ''}"
         sig = f"priv fn {name}(" + ", ".join([f"{n}: {ty}" for n, ty, _ in taken + first_r + first_o]
                                             + [f"{p.mode + ' ' if p.mode else ''}{p.name}: {p.type}" for p in params]) + ")" \
             + (f" panic({fn.panic}!)" if fn.panic else "") + (f" -> {fn.ret}" if fn.ret else "")
-        call = f"{'' if f.family == 'standin' else 'unsafe '}{f.qual()}({', '.join(again)})"
+        call = f"{'' if f.family == 'standin' else 'unsafe '}{f.qual()}({', '.join(again_args)})"
         callst = call if f.ret == "void" else f"const {ptr(f.ret)}r = {call}"
         # the first failure is read before anything else runs: errno is still the call's
-        body = first + ["loop {"] + ind(decl + [callst, f"if {ok_t} {{ {ret(res)} }}"] + fail) + ["}"]
+        if again:
+            body = first + ["loop {"] + ind(decl + [callst, f"if {ok_t} {{ {ret(res)} }}"] + fail) + ["}"]
+        elif flows:     # not retried, so the fail helper raises and does not come back
+            body = first + ([f'crash!("{fn.module}::{fn.name}: {f.name} failed and was not raised")'] if fn.ret else [])
+        else:
+            body = first
+        if probe is not None:
+            flag, absent = probe
+            absent = re.sub(word("r"), "r0", absent)
+            body = [f"if {flag} == 0 {{"] + ind([f"if {absent} {{", f"    {flag} = 2", "} else {", f"    {flag} = 1", "}"]) + ["}"] \
+                + [f"if {flag} == 2 {{"] + ind([FALLBACK]) + ["}"] + body
         tail = f"{name}(" + ", ".join([v for _, _, v in taken + first_r + first_o]
                                      + [("&" if p.mode == "@inout" else "") + p.name for p in params]) + ")"
         return [f"return {tail}"] if fn.ret else [tail, "return"], \
@@ -697,13 +715,25 @@ class Gen:
             raise GenError(src.path, line.line, f"every candidate is newer than the floor of {t}: one must be callable without a probe")
         chosen = min(statics, key=lambda c: c[:2])
         probes = sorted((c for c in cands if not c[4] and c[0] < chosen[0]), key=lambda c: c[:2])
-        hot, cold, notes = [], [], []
+        hots, colds, notes = [], [], []
         for cost, _, c, f, _ in probes + [chosen]:
             note = {"cost": cost, "probe": c is not chosen[2]}
             h, k = self.candidate(src, fn, t, arch, line, c, f, c is not chosen[2], note)
-            hot += h
-            cold += k
+            hots.append(h)
+            colds.append(k)
             notes.append(note)
+        hot, cold = [ln for h in hots for ln in h], []
+        for i, k in enumerate(colds):
+            # a probe's cold part runs what follows it in the hot part when the kernel lacks the call
+            rest = [ln for h in hots[i + 1:] for ln in h]
+            if not fn.ret:
+                rest = rest + ([] if rest and rest[-1].strip().startswith("return") else ["return"])
+            for ln in k:
+                if ln.strip() == FALLBACK:
+                    pad = ln[:len(ln) - len(ln.lstrip())]
+                    cold += [pad + r if r else r for r in rest]
+                else:
+                    cold.append(ln)
         self.info.setdefault((fn.module, fn.name), {})[t + ("/" + arch if arch else "")] = {"line": line.line, "cands": notes}
         return hot, cold
 

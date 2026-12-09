@@ -53,8 +53,8 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     import os::posix::fcntl as posix_fcntl
     import os::posix::libc as posix_libc
     import os::posix::misc as posix_misc
-    import os::posix::types as posix_types
     import os::posix::socket as posix_socket
+    import os::posix::types as posix_types
 }
 
 eval if defined!(__linux__) {
@@ -154,7 +154,7 @@ eval if defined!(__wasi__) {
     prot struct Table {
         pub var subs:  [wasi::Subscription]
         pub var evs:   [wasi::Event]
-        pub var count: usize = 0 // attached Sources
+        pub var count: usize                = 0 // attached Sources
     }
 } else if defined!(__linux__) {
     prot struct Table {
@@ -212,14 +212,14 @@ pub class Op {
     prot var dir:       usize          = 0
     prot var code:      i32            = 0
     prot var state:     u8             = 0
-    prot var how:       u8             = 0     // PLAIN, SOCK, ACCEPT or CONNECT
+    prot var how:       u8             = 0 // PLAIN, SOCK, ACCEPT or CONNECT
     prot var at:        bool           = false // `_offset` holds the caller's offset
     prot var cancelled: bool           = false
-    prot var alen:      u32            = 0     // accept: the peer's length; connect: 1 once it is under way
-    prot var sock:      isize          = -1    // the socket an accept made, until `take_socket`
+    prot var alen:      u32            = 0 // accept: the peer's length; connect: 1 once it is under way
+    prot var sock:      isize          = -1 // the socket an accept made, until `take_socket`
     prot var area:      OsArea
 
-    pub fn Op(self) {}
+    pub fn Op(self) { }
 
     @copy fn Op(self, const other: Self) = delete
     @move fn Op(self, other: Self) = delete
@@ -256,14 +256,14 @@ pub class Source {
     prot var whead:   unsafe *Op     = &null
     prot var wtail:   unsafe *Op     = &null
     prot var next:    unsafe *Source = &null // the poller's list, where the OS keeps none
-    prot var pending: usize          = 0     // Ops submitted and not yet reported
-    prot var wait:    usize          = 0     // Windows: the registered wait of an exit watch
+    prot var pending: usize          = 0 // Ops submitted and not yet reported
+    prot var wait:    usize          = 0 // Windows: the registered wait of an exit watch
     prot var post:    OsPost
     prot var kind:    u8             = 0
     prot var armed:   bool           = false // an exit watch the OS still holds
     prot var skip:    bool           = false // Windows: a call that succeeds at once posts no packet
 
-    pub fn Source(self) {}
+    pub fn Source(self) { }
 
     @copy fn Source(self, const other: Self) = delete
     @move fn Source(self, other: Self) = delete
@@ -271,11 +271,11 @@ pub class Source {
 
 // What a Poller holds. Plain values, so a Poller moves by copying them.
 prot struct Core {
-    pub var raw:       isize          = -1    // the ring, the epoll set, the kqueue or the port
-    pub var wake:      isize          = -1    // Linux: the eventfd `wake` writes
-    pub var timer:     isize          = -1    // Linux epoll before 5.11: the timerfd that ends a wait between two milliseconds; Windows: the waitable timer that does
-    pub var packet:    isize          = -1    // Windows: the wait completion packet that posts `timer` to the port
-    pub var tstate:    u8             = 0     // Windows: whether `packet` is associated (TIMER_ARMED) or still comes from a past wait (TIMER_STALE)
+    pub var raw:       isize          = -1 // the ring, the epoll set, the kqueue or the port
+    pub var wake:      isize          = -1 // Linux: the eventfd `wake` writes
+    pub var timer:     isize          = -1 // Linux epoll before 5.11: the timerfd that ends a wait between two milliseconds; Windows: the waitable timer that does
+    pub var packet:    isize          = -1 // Windows: the wait completion packet that posts `timer` to the port
+    pub var tstate:    u8             = 0 // Windows: whether `packet` is associated (TIMER_ARMED) or still comes from a past wait (TIMER_STALE)
     pub var done_head: unsafe *Op     = &null // finished Ops `wait` has not reported yet
     pub var done_tail: unsafe *Op     = &null
     pub var exits:     unsafe *Source = &null // ended children `wait` had no room for, through `next`
@@ -304,8 +304,8 @@ pub class Poller {
     // move, since a WASI Core moves its table and is not read after.
     @move
     pub fn Poller(self, other: Self) {
-        const raw   = other._c.raw
-        const wake  = other._c.wake
+        const raw    = other._c.raw
+        const wake   = other._c.wake
         const timer  = other._c.timer
         const packet = other._c.packet
         other._c.raw    = -1
@@ -621,7 +621,11 @@ eval if defined!(__linux__) && defined!(KAIRO_SYS_TEST) {
     /// epoll_pwait2 (false), and end a wait between two milliseconds with a
     /// timerfd, or ask the kernel again (true).
     pub fn test_allow_epoll_pwait2(allow: bool) {
-        __builtin_atomic_store(&pwait2_state, if allow => PROBE_UNKNOWN else => PROBE_ABSENT, MemoryOrder::Relaxed)
+        __builtin_atomic_store(
+            &pwait2_state,
+            if allow => PROBE_UNKNOWN else => PROBE_ABSENT,
+            MemoryOrder::Relaxed,
+        )
     }
 }
 
@@ -698,11 +702,14 @@ priv inline fn finish(@inout c: Core, o: unsafe *Op) unsafe {
 
 // Reports `o`. Nothing reads the Op after this: the caller may reuse it.
 priv inline fn report(o: unsafe *Op, @inout out: [Completion]) unsafe {
-    o->state         = IDLE
+    o->state        = IDLE
     o->src->pending = o->src->pending - 1
     @likely
     if !o->cancelled && o->code == 0 {
-        out.push(Completion::Finished { key: o->key, token: o as usize, bytes: o->bytes })
+        out.push(
+            Completion::Finished { key: o->key, token: o as usize, bytes: o->bytes },
+        )
+
         return
     }
 
@@ -714,7 +721,9 @@ priv fn report_other(o: unsafe *Op, @inout out: [Completion]) unsafe {
     if o->cancelled {
         out.push(Completion::Cancelled { key: o->key, token: o as usize })
     } else {
-        out.push(Completion::Failed { key: o->key, token: o as usize, error: io_error(o->code) })
+        out.push(
+            Completion::Failed { key: o->key, token: o as usize, error: io_error(o->code) },
+        )
     }
 }
 
@@ -759,8 +768,8 @@ priv fn exit_ready(@inout c: Core, src: unsafe *Source, @inout out: [Completion]
 // A detached watch reports nothing after: its end is taken back if `wait`
 // had no room for it yet.
 priv fn unlink_exit_ready(@inout c: Core, src: unsafe *Source) unsafe {
-    var prev: unsafe *Source = &null
-    var unsafe *at = c.exits
+    var        prev: unsafe *Source = &null
+    var unsafe *at                  = c.exits
     while at != &null && at != src {
         prev = at
         at   = at->next
@@ -844,7 +853,11 @@ eval if !(defined!(_WIN32) && !defined!(__UEFI__)) {
     // wait; with `once`, at most one, for a handle that blocks. A finished
     // Op goes into `out` when it has room and no older one waits on the
     // poller's list, else onto that list.
-    priv fn pump(@inout c: Core, src: unsafe *Source, dir: usize, once: bool, @inout out: [Completion]) unsafe {
+    priv fn pump(@inout c:   Core,
+                 src:        unsafe *Source,
+                 dir:        usize,
+                 once:       bool,
+                 @inout out: [Completion]) unsafe {
         loop {
             var unsafe *o = src->rhead
             if dir == WRITE {
@@ -901,8 +914,8 @@ eval if !(defined!(_WIN32) && !defined!(__UEFI__)) {
             return
         }
 
-        var prev: unsafe *Op = &null
-        var unsafe *at = src->rhead
+        var        prev: unsafe *Op = &null
+        var unsafe *at              = src->rhead
         if o->dir == WRITE {
             at = src->whead
         }
@@ -947,7 +960,13 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         eval if defined!(__APPLE__) {
             posix_libc::fcntl(fd, posix_fcntl::F_SETFD, posix_fcntl::FD_CLOEXEC)
             var one: i32 = 1
-            posix_libc::setsockopt(fd, posix_socket::SOL_SOCKET, kq_socket::SO_NOSIGPIPE, (unsafe &one) as unsafe *const void, 4)
+            posix_libc::setsockopt(
+                fd,
+                posix_socket::SOL_SOCKET,
+                kq_socket::SO_NOSIGPIPE,
+                (unsafe &one) as unsafe *const void,
+                4,
+            )
         }
 
         o->sock = fd as isize
@@ -955,10 +974,10 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
     // An accept: the peer's length, WOULD_BLOCK, or the code negated.
     priv fn raw_accept(o: unsafe *Op) unsafe -> isize {
-        const fd = o->src->raw.value as i32
-        var addr: unsafe *posix_types::SockAddr = &null
-        var len:  u32                           = 0
-        var lenp: unsafe *u32                   = &null
+        const fd                                  = o->src->raw.value as i32
+        var   addr: unsafe *posix_types::SockAddr = &null
+        var   len:  u32                           = 0
+        var   lenp: unsafe *u32                   = &null
         if o->rbuf.size() != 0 {
             addr = (unsafe &o->rbuf[0]) as unsafe *posix_types::SockAddr
             len  = cold::clamp_u32(o->rbuf.size())
@@ -1004,8 +1023,8 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     // writable) reads SO_ERROR, and asks for the peer to tell a connect
     // that is done from a wake that came early.
     priv fn raw_connect(o: unsafe *Op) unsafe -> isize {
-        const fd = o->src->raw.value as i32
-        var r: isize = 0
+        const fd       = o->src->raw.value as i32
+        var   r: isize = 0
         if o->alen == 0 {
             var at: unsafe *const posix_types::SockAddr = &null
             if o->wbuf.size() != 0 {
@@ -1035,17 +1054,30 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             return r
         }
 
-        var err:  i32 = 0
-        var elen: u32 = 4
+        var err:  i32                          = 0
+        var elen: u32                          = 4
         var peer: posix_types::SockAddrStorage
-        var plen: u32 = (sizeof posix_types::SockAddrStorage) as u32
+        var plen: u32                          = (sizeof posix_types::SockAddrStorage) as u32
         eval if defined!(__linux__) {
-            r = linux_sys::getsockopt(fd, posix_socket::SOL_SOCKET, posix_socket::SO_ERROR, (unsafe &err) as unsafe *void, unsafe &elen)
+            r = linux_sys::getsockopt(
+                fd,
+                posix_socket::SOL_SOCKET,
+                posix_socket::SO_ERROR,
+                (unsafe &err) as unsafe *void,
+                unsafe &elen,
+            )
+
             if (r as usize) >= cold::ERR_MIN {
                 return r
             }
         } else {
-            if posix_libc::getsockopt(fd, posix_socket::SOL_SOCKET, posix_socket::SO_ERROR, (unsafe &err) as unsafe *void, unsafe &elen) == -1 {
+            if posix_libc::getsockopt(
+                fd,
+                posix_socket::SOL_SOCKET,
+                posix_socket::SO_ERROR,
+                (unsafe &err) as unsafe *void,
+                unsafe &elen,
+            ) == -1 {
                 return -(cold::libc_code() as isize)
             }
         }
@@ -1055,9 +1087,17 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         }
 
         eval if defined!(__linux__) {
-            r = linux_sys::getpeername(fd, (unsafe &peer) as unsafe *posix_types::SockAddr, unsafe &plen)
+            r = linux_sys::getpeername(
+                fd,
+                (unsafe &peer) as unsafe *posix_types::SockAddr,
+                unsafe &plen,
+            )
         } else {
-            r = posix_libc::getpeername(fd, (unsafe &peer) as unsafe *posix_types::SockAddr, unsafe &plen) as isize
+            r = posix_libc::getpeername(
+                fd,
+                (unsafe &peer) as unsafe *posix_types::SockAddr,
+                unsafe &plen,
+            ) as isize
             if r == -1 {
                 r = -(cold::libc_code() as isize)
             }
@@ -1124,9 +1164,9 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             }
         }
 
-        const fd = o->src->raw.value as i32
-        var at: unsafe *void = &null
-        var n:  usize        = 0
+        const fd               = o->src->raw.value as i32
+        var   at: unsafe *void = &null
+        var   n:  usize        = 0
         if o->dir == WRITE {
             n = o->wbuf.size()
             if n != 0 {
@@ -1148,7 +1188,14 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             eval if defined!(__linux__) {
                 if o->how == SOCK {
                     if o->dir == WRITE {
-                        r = linux_sys::sendto(fd, at, n, posix_socket::MSG_NOSIGNAL, &null, 0)
+                        r = linux_sys::sendto(
+                            fd,
+                            at,
+                            n,
+                            posix_socket::MSG_NOSIGNAL,
+                            &null,
+                            0,
+                        )
                     } else {
                         r = linux_sys::recvfrom(fd, at, n, 0, &null, &null)
                     }
@@ -1168,7 +1215,14 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
                 const len = cold::clamp_max(n, 0x7FFFFFFF)
                 if o->how == SOCK {
                     if o->dir == WRITE {
-                        r = posix_libc::sendto(fd, at, len, posix_socket::MSG_NOSIGNAL, &null, 0)
+                        r = posix_libc::sendto(
+                            fd,
+                            at,
+                            len,
+                            posix_socket::MSG_NOSIGNAL,
+                            &null,
+                            0,
+                        )
                     } else {
                         r = posix_libc::recvfrom(fd, at, len, 0, &null, &null)
                     }
@@ -1231,10 +1285,10 @@ eval if defined!(__linux__) {
     }
 
     // whether the kernel gives this process io_uring; asked once
-    priv eval URING_UNKNOWN: u8 = 0
-    priv eval URING_PRESENT: u8 = 1
-    priv eval URING_ABSENT:  u8 = 2
-    priv static uring_state: u8 = 0
+    priv eval   URING_UNKNOWN: u8 = 0
+    priv eval   URING_PRESENT: u8 = 1
+    priv eval   URING_ABSENT:  u8 = 2
+    priv static uring_state:   u8 = 0
 
     priv eval RING_ENTRIES: u32 = 256
 
@@ -1280,21 +1334,37 @@ eval if defined!(__linux__) {
 
         const sq_len = (params.sq_off.array as usize) + (params.sq_entries as usize) * 4
         const cq_len = (params.cq_off.cqes as usize) + (params.cq_entries as usize) * sizeof linux_types::IoUringCqe
-        var   len    = sq_len
+        var len = sq_len
         if cq_len > len {
             len = cq_len
         }
 
         const access = posix_misc::PROT_READ | posix_misc::PROT_WRITE
         const how    = posix_misc::MAP_SHARED | linux_mman::MAP_POPULATE
-        const m      = linux_sys::mmap(&null, len, access, how, fd as i32, linux_shim::IORING_OFF_SQ_RING)
+        const m = linux_sys::mmap(
+            &null,
+            len,
+            access,
+            how,
+            fd as i32,
+            linux_shim::IORING_OFF_SQ_RING,
+        )
+
         if failed(m) {
             linux_sys::close(fd as i32)
             return m
         }
 
         const sqes_len = (params.sq_entries as usize) * sizeof linux_types::IoUringSqe
-        const s        = linux_sys::mmap(&null, sqes_len, access, how, fd as i32, linux_shim::IORING_OFF_SQES)
+        const s = linux_sys::mmap(
+            &null,
+            sqes_len,
+            access,
+            how,
+            fd as i32,
+            linux_shim::IORING_OFF_SQES,
+        )
+
         if failed(s) {
             linux_sys::munmap((m as usize) as unsafe *void, len)
             linux_sys::close(fd as i32)
@@ -1331,12 +1401,17 @@ eval if defined!(__linux__) {
     // `min` above 0, sleeps until that many completions are there or
     // `timeout_ns` passes. A wait that a signal or its time ends answers 0.
     priv inline fn ring_enter(@inout c: Core, min: u32, timeout_ns: u64?) unsafe -> isize {
-        __builtin_atomic_store(c.ring.sq_tail as *u32, (c.ring.tail & 0xFFFFFFFF) as u32, MemoryOrder::Release)
+        __builtin_atomic_store(
+            c.ring.sq_tail as *u32,
+            (c.ring.tail & 0xFFFFFFFF) as u32,
+            MemoryOrder::Release,
+        )
+
         var ts:    linux_types::KernelTimespec
         var arg:   linux_types::IoUringGeteventsArg
-        var flags: u32                = 0
-        var argp:  unsafe *const void = &null
-        var argsz: usize              = 0
+        var flags: u32                              = 0
+        var argp:  unsafe *const void               = &null
+        var argsz: usize                            = 0
         if min != 0 {
             flags = linux_shim::IORING_ENTER_GETEVENTS
             if timeout_ns != null {
@@ -1351,7 +1426,15 @@ eval if defined!(__linux__) {
 
         loop {
             const n = (c.ring.tail - c.ring.sent) as u32
-            const r = linux_sys::io_uring_enter(c.raw as i32, n, min, flags, argp, argsz)
+            const r = linux_sys::io_uring_enter(
+                c.raw as i32,
+                n,
+                min,
+                flags,
+                argp,
+                argsz,
+            )
+
             if !failed(r) {
                 c.ring.sent = c.ring.sent + (r as u64)
                 return r
@@ -1502,11 +1585,11 @@ eval if defined!(__linux__) {
             return
         }
 
-        s->opcode     = linux_shim::IORING_OP_POLL_ADD
-        s->fd         = c.wake as i32
-        s->op_flags   = poll_in()
-        s->user_data  = WAKE_TAG
-        c.ring.armed  = true
+        s->opcode    = linux_shim::IORING_OP_POLL_ADD
+        s->fd        = c.wake as i32
+        s->op_flags  = poll_in()
+        s->user_data = WAKE_TAG
+        c.ring.armed = true
     }
 
     priv fn wake_drain(fd: isize) unsafe {
@@ -1529,29 +1612,48 @@ eval if defined!(__linux__) {
     // kind (a wake, an exit, an accept or connect, a failure, a signal) or
     // with `out` full, ring_reap takes that one and the rest.
     priv inline fn ring_reap_fast(@inout c: Core, @inout out: [Completion]) unsafe {
-        var   head = *c.ring.cq_head
-        const tail = __builtin_atomic_load(c.ring.cq_tail as *const u32, MemoryOrder::Acquire)
+        var head = *c.ring.cq_head
+        const tail = __builtin_atomic_load(
+            c.ring.cq_tail as *const u32,
+            MemoryOrder::Acquire,
+        )
+
         while head != tail {
-            const unsafe *e = c.ring.cqes + ((head & c.ring.cq_mask) as usize)
-            const data = e->user_data
-            const res  = e->res
+            const unsafe *e   = c.ring.cqes + ((head & c.ring.cq_mask) as usize)
+            const        data = e->user_data
+            const        res  = e->res
             // an Op's address has its two low bits clear; WAKE_TAG and an
             // exit's tag do not, and 0 is a cancel's
             @unlikely
-            if data == 0 || (data & 3) != 0 || res < 0 || out.size() >= out.capacity() || ((data as usize) as unsafe *Op)->how > SOCK {
-                __builtin_atomic_store(c.ring.cq_head as *u32, head, MemoryOrder::Release)
+            if data == 0
+                || (data & 3) != 0
+                || res < 0
+                || out.size() >= out.capacity()
+                || ((data as usize) as unsafe *Op)->how > SOCK {
+                __builtin_atomic_store(
+                    c.ring.cq_head as *u32,
+                    head,
+                    MemoryOrder::Release,
+                )
+
                 ring_reap(&c, &out, 0)
                 return
             }
 
             head = (((head as u64) + 1) & 0xFFFFFFFF) as u32
             const unsafe *o = (data as usize) as unsafe *Op
-            o->state         = IDLE
+            o->state        = IDLE
             o->src->pending = o->src->pending - 1
-            out.push(Completion::Finished { key: o->key, token: o as usize, bytes: res as usize })
+            out.push(
+                Completion::Finished { key: o->key, token: o as usize, bytes: res as usize },
+            )
         }
 
-        __builtin_atomic_store(c.ring.cq_head as *u32, head, MemoryOrder::Release)
+        __builtin_atomic_store(
+            c.ring.cq_head as *u32,
+            head,
+            MemoryOrder::Release,
+        )
     }
 
     // Takes every completion off the ring: into `out` while it has room,
@@ -1564,14 +1666,22 @@ eval if defined!(__linux__) {
             // read again each time: a request asked again below may take
             // completions itself when the sqes are full
             const head = *c.ring.cq_head
-            if head == __builtin_atomic_load(c.ring.cq_tail as *const u32, MemoryOrder::Acquire) {
+            if head == __builtin_atomic_load(
+                c.ring.cq_tail as *const u32,
+                MemoryOrder::Acquire,
+            ) {
                 return found
             }
 
-            const unsafe *e = c.ring.cqes + ((head & c.ring.cq_mask) as usize)
-            const data = e->user_data
-            const res  = e->res
-            __builtin_atomic_store(c.ring.cq_head as *u32, (((head as u64) + 1) & 0xFFFFFFFF) as u32, MemoryOrder::Release)
+            const unsafe *e   = c.ring.cqes + ((head & c.ring.cq_mask) as usize)
+            const        data = e->user_data
+            const        res  = e->res
+            __builtin_atomic_store(
+                c.ring.cq_head as *u32,
+                (((head as u64) + 1) & 0xFFFFFFFF) as u32,
+                MemoryOrder::Release,
+            )
+
             if data == 0 {
                 continue
             }
@@ -1627,17 +1737,20 @@ eval if defined!(__linux__) {
     }
 
     // whether the kernel has epoll_pwait2 (5.11); asked once
-    priv eval PROBE_UNKNOWN: u8 = 0
-    priv eval PROBE_PRESENT: u8 = 1
-    priv eval PROBE_ABSENT:  u8 = 2
-    priv static pwait2_state: u8 = 0
+    priv eval   PROBE_UNKNOWN: u8 = 0
+    priv eval   PROBE_PRESENT: u8 = 1
+    priv eval   PROBE_ABSENT:  u8 = 2
+    priv static pwait2_state:  u8 = 0
 
     // the epoll data of the timer; Sources are aligned and the wake is 0
     priv eval TIMER_TAG: u64 = 1
 
     // Waits in the epoll set for at most `limit` (null: no limit), to the
     // nanosecond: epoll_pwait's milliseconds where they say it exactly.
-    priv inline fn epoll_sleep(@inout c: Core, ev: unsafe *linux_types::EpollEvent, max: i32, limit: u64?) unsafe -> isize {
+    priv inline fn epoll_sleep(@inout c: Core,
+                               ev:       unsafe *linux_types::EpollEvent,
+                               max:      i32,
+                               limit:    u64?) unsafe -> isize {
         if limit == null {
             return linux_sys::epoll_pwait(c.raw as i32, ev, max, -1, &null)
         }
@@ -1647,7 +1760,13 @@ eval if defined!(__linux__) {
         }
 
         if limit % 1000000 == 0 && limit / 1000000 <= 0x7FFFFFFF {
-            return linux_sys::epoll_pwait(c.raw as i32, ev, max, (limit / 1000000) as i32, &null)
+            return linux_sys::epoll_pwait(
+                c.raw as i32,
+                ev,
+                max,
+                (limit / 1000000) as i32,
+                &null,
+            )
         }
 
         return epoll_sleep_ns(&c, ev, max, limit)
@@ -1656,23 +1775,46 @@ eval if defined!(__linux__) {
     // A wait whose limit is no whole number of milliseconds: epoll_pwait2
     // takes it; before 5.11 a timerfd in the set ends the wait.
     @no_inline
-    priv fn epoll_sleep_ns(@inout c: Core, ev: unsafe *linux_types::EpollEvent, max: i32, limit: u64) unsafe -> isize {
+    priv fn epoll_sleep_ns(@inout c: Core,
+                           ev:       unsafe *linux_types::EpollEvent,
+                           max:      i32,
+                           limit:    u64) unsafe -> isize {
         var it: linux_types::KernelItimerspec
         it.it_value.tv_sec  = (limit / 1000000000) as i64
         it.it_value.tv_nsec = (limit % 1000000000) as i64
         if __builtin_atomic_load(const &pwait2_state, MemoryOrder::Relaxed) != PROBE_ABSENT {
-            const r = linux_sys::epoll_pwait2(c.raw as i32, ev, max, unsafe &it.it_value, &null)
+            const r = linux_sys::epoll_pwait2(
+                c.raw as i32,
+                ev,
+                max,
+                unsafe &it.it_value,
+                &null,
+            )
+
             // EPERM: a seccomp profile older than the call
             if !cold::probe_enosys(r) && !cold::probe_eperm(r) {
-                __builtin_atomic_store(&pwait2_state, PROBE_PRESENT, MemoryOrder::Relaxed)
+                __builtin_atomic_store(
+                    &pwait2_state,
+                    PROBE_PRESENT,
+                    MemoryOrder::Relaxed,
+                )
+
                 return r
             }
 
-            __builtin_atomic_store(&pwait2_state, PROBE_ABSENT, MemoryOrder::Relaxed)
+            __builtin_atomic_store(
+                &pwait2_state,
+                PROBE_ABSENT,
+                MemoryOrder::Relaxed,
+            )
         }
 
         if c.timer == -1 {
-            const t = linux_sys::timerfd_create(posix_misc::CLOCK_MONOTONIC, linux_misc::TFD_CLOEXEC | linux_misc::TFD_NONBLOCK)
+            const t = linux_sys::timerfd_create(
+                posix_misc::CLOCK_MONOTONIC,
+                linux_misc::TFD_CLOEXEC | linux_misc::TFD_NONBLOCK,
+            )
+
             if failed(t) {
                 return t
             }
@@ -1686,7 +1828,13 @@ eval if defined!(__linux__) {
             c.timer = t
         }
 
-        const set = linux_sys::timerfd_settime(c.timer as i32, 0, unsafe &it, &null)
+        const set = linux_sys::timerfd_settime(
+            c.timer as i32,
+            0,
+            unsafe &it,
+            &null,
+        )
+
         if failed(set) {
             return set
         }
@@ -1709,9 +1857,17 @@ eval if defined!(__linux__) {
             const unsafe *src = at
             at = src->next
             var info: linux_types::SigInfo
-            const r = linux_sys::waitid(linux_shim::P_PID, src->raw.value as i32, unsafe &info, posix_misc::WEXITED | posix_misc::WNOHANG | posix_misc::WNOWAIT, &null)
+            const r = linux_sys::waitid(
+                linux_shim::P_PID,
+                src->raw.value as i32,
+                unsafe &info,
+                posix_misc::WEXITED | posix_misc::WNOHANG | posix_misc::WNOWAIT,
+                &null,
+            )
+
             // ECHILD: reaped already, so it has ended
-            if (failed(r) && r == neg(posix_errno::ECHILD)) || (!failed(r) && linux_types::siginfo_pid(unsafe &info) != 0) {
+            if (failed(r) && r == neg(posix_errno::ECHILD))
+                || (!failed(r) && linux_types::siginfo_pid(unsafe &info) != 0) {
                 unlink_exit(&c, src)
                 out.push(Completion::ChildExited { key: src->key })
             }
@@ -1740,11 +1896,20 @@ eval if defined!(__linux__) {
         var e: linux_types::EpollEvent
         e.events = events
         linux_types::epoll_set_data_u64(unsafe &e, data)
-        return linux_sys::epoll_ctl(c.raw as i32, linux_misc::EPOLL_CTL_ADD, fd, unsafe &e)
+        return linux_sys::epoll_ctl(
+            c.raw as i32,
+            linux_misc::EPOLL_CTL_ADD,
+            fd,
+            unsafe &e,
+        )
     }
 
     priv fn os_create(@inout c: Core) unsafe panic(SpawnError!) {
-        const ev = linux_sys::eventfd2(0, linux_misc::EFD_CLOEXEC | linux_misc::EFD_NONBLOCK)
+        const ev = linux_sys::eventfd2(
+            0,
+            linux_misc::EFD_CLOEXEC | linux_misc::EFD_NONBLOCK,
+        )
+
         if failed(ev) {
             cold::spawn_neg(ev)
         }
@@ -1815,9 +1980,9 @@ eval if defined!(__linux__) {
             return
         }
 
-        const fd     = src->raw.value as i32
+        const fd = src->raw.value as i32
         const events = linux_misc::EPOLLIN | linux_misc::EPOLLOUT | linux_misc::EPOLLRDHUP | linux_misc::EPOLLET
-        const r      = epoll_add(&c, fd, events, (src as usize) as u64)
+        const r = epoll_add(&c, fd, events, (src as usize) as u64)
         if failed(r) {
             // epoll takes no regular file. One never makes a read or write
             // wait, so its Ops are made at submit and it needs no event.
@@ -1834,7 +1999,12 @@ eval if defined!(__linux__) {
         }
 
         if ((flags as i32) & posix_fcntl::O_NONBLOCK) == 0 {
-            const set = linux_sys::fcntl(fd, posix_fcntl::F_SETFL, ((flags as i32) | posix_fcntl::O_NONBLOCK) as usize)
+            const set = linux_sys::fcntl(
+                fd,
+                posix_fcntl::F_SETFL,
+                ((flags as i32) | posix_fcntl::O_NONBLOCK) as usize,
+            )
+
             if failed(set) {
                 cold::spawn_neg_trap(set)
             }
@@ -1869,7 +2039,13 @@ eval if defined!(__linux__) {
             s->op_flags  = poll_in()
             s->user_data = ((src as usize) as u64) | 1
         } else {
-            const r = epoll_add(&c, fd, linux_misc::EPOLLIN | linux_misc::EPOLLONESHOT, (src as usize) as u64)
+            const r = epoll_add(
+                &c,
+                fd,
+                linux_misc::EPOLLIN | linux_misc::EPOLLONESHOT,
+                (src as usize) as u64,
+            )
+
             if failed(r) {
                 cold::spawn_neg_trap(r)
             }
@@ -1887,7 +2063,13 @@ eval if defined!(__linux__) {
         if !c.ring.on {
             var e: linux_types::EpollEvent
             // ENOENT, EPERM: a regular file was never in the set
-            linux_sys::epoll_ctl(c.raw as i32, linux_misc::EPOLL_CTL_DEL, src->raw.value as i32, unsafe &e)
+            linux_sys::epoll_ctl(
+                c.raw as i32,
+                linux_misc::EPOLL_CTL_DEL,
+                src->raw.value as i32,
+                unsafe &e,
+            )
+
             return
         }
 
@@ -1898,8 +2080,8 @@ eval if defined!(__linux__) {
         // Take the poll request back, and its completion out of the ring:
         // that completion carries the Source's address, and the Source may
         // be gone when the next `wait` reads the ring.
-        const tag = ((src as usize) as u64) | 1
-        const unsafe *s = ring_sqe(&c)
+        const        tag = ((src as usize) as u64) | 1
+        const unsafe *s  = ring_sqe(&c)
         if s == &null {
             cold::fail_net(posix_errno::EBUSY)
         }
@@ -1952,7 +2134,11 @@ eval if defined!(__linux__) {
     priv fn os_wake(raw: isize, wake: isize) {
         // EAGAIN: the counter is full, so a wake is pending already
         var one: u64 = 1
-        unsafe linux_sys::write(wake as i32, (unsafe &one) as unsafe *const void, 8)
+        unsafe linux_sys::write(
+            wake as i32,
+            (unsafe &one) as unsafe *const void,
+            8,
+        )
     }
 
     priv inline fn os_wait(@inout c: Core, @inout out: [Completion], timeout_ns: u64?) unsafe panic(NetError!) {
@@ -1960,8 +2146,13 @@ eval if defined!(__linux__) {
         if c.ring.on {
             ring_arm(&c)
             // what is there already needs no sleep, only the queued sqes sent
-            const ready = out.size() > 0 || *c.ring.cq_head != __builtin_atomic_load(c.ring.cq_tail as *const u32, MemoryOrder::Acquire)
-            var   r: isize = 0
+            const ready = out.size() > 0
+                || *c.ring.cq_head != __builtin_atomic_load(
+                    c.ring.cq_tail as *const u32,
+                    MemoryOrder::Acquire,
+                )
+
+            var r: isize = 0
             if !ready {
                 r = ring_enter(&c, 1, timeout_ns)
             } else if c.ring.tail != c.ring.sent {
@@ -2010,8 +2201,8 @@ eval if defined!(__linux__) {
         }
 
         for var i: usize = 0; i < (n as usize); ++i {
-            const unsafe *e = unsafe &c.table.events[i]
-            const data = linux_types::epoll_data_u64(e)
+            const unsafe *e   = unsafe &c.table.events[i]
+            const        data = linux_types::epoll_data_u64(e)
             if data == TIMER_TAG {
                 continue
             }
@@ -2064,7 +2255,11 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         prot type KqFlags  = u16
     }
 
-    prot fn kev(ident: usize, filter: KqFilter, flags: KqFlags, fflags: u32, udata: usize) unsafe -> kq_libc::Kevent {
+    prot fn kev(ident:  usize,
+                filter: KqFilter,
+                flags:  KqFlags,
+                fflags: u32,
+                udata:  usize) unsafe -> kq_libc::Kevent {
         var k: kq_libc::Kevent
         k.filter = filter
         k.flags  = flags
@@ -2086,15 +2281,34 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
                     nevents:  usize,
                     timeout:  unsafe *const posix_types::Timespec) unsafe -> i32 {
         eval if defined!(__NetBSD__) {
-            return kq_libc::kevent(kq, changes, nchanges, events, nevents, timeout)
+            return kq_libc::kevent(
+                kq,
+                changes,
+                nchanges,
+                events,
+                nevents,
+                timeout,
+            )
         } else {
-            return kq_libc::kevent(kq, changes, nchanges as i32, events, nevents as i32, timeout)
+            return kq_libc::kevent(
+                kq,
+                changes,
+                nchanges as i32,
+                events,
+                nevents as i32,
+                timeout,
+            )
         }
     }
 
     // Makes one change. Returns 0, or the errno. An interrupted call has
     // made its change already.
-    prot fn kq_change(kq: isize, ident: usize, filter: KqFilter, flags: KqFlags, fflags: u32, udata: usize) unsafe -> i32 {
+    prot fn kq_change(kq:     isize,
+                      ident:  usize,
+                      filter: KqFilter,
+                      flags:  KqFlags,
+                      fflags: u32,
+                      udata:  usize) unsafe -> i32 {
         const k = kev(ident, filter, flags, fflags, udata)
         if kq_call(kq as i32, unsafe &k, 1, &null, 0, &null) == 0 {
             return 0
@@ -2142,30 +2356,77 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             cold::spawn_errno_trap()
         }
 
-        if (flags & posix_fcntl::O_NONBLOCK) == 0 && posix_libc::fcntl(fd, posix_fcntl::F_SETFL, flags | posix_fcntl::O_NONBLOCK) == -1 {
+        if (flags & posix_fcntl::O_NONBLOCK) == 0
+            && posix_libc::fcntl(
+                fd,
+                posix_fcntl::F_SETFL,
+                flags | posix_fcntl::O_NONBLOCK,
+            ) == -1 {
             cold::spawn_errno_trap()
         }
 
         // A handle kqueue has no filter for (some files and devices) never
         // makes a read or write wait: its Ops are made at submit.
-        var code = kq_change(c.raw, ident, kq_event::EVFILT_READ, KQ_EDGE, 0, src as usize)
+        var code = kq_change(
+            c.raw,
+            ident,
+            kq_event::EVFILT_READ,
+            KQ_EDGE,
+            0,
+            src as usize,
+        )
+
         if code == 0 {
-            code = kq_change(c.raw, ident, kq_event::EVFILT_WRITE, KQ_EDGE, 0, src as usize)
+            code = kq_change(
+                c.raw,
+                ident,
+                kq_event::EVFILT_WRITE,
+                KQ_EDGE,
+                0,
+                src as usize,
+            )
         }
 
-        if code != 0 && code != posix_errno::EINVAL && code != posix_errno::ENODEV && code != posix_errno::EPERM && code != posix_errno::ENOTSUP {
-            kq_change(c.raw, ident, kq_event::EVFILT_READ, kq_event::EV_DELETE, 0, 0)
+        if code != 0
+            && code != posix_errno::EINVAL
+            && code != posix_errno::ENODEV
+            && code != posix_errno::EPERM
+            && code != posix_errno::ENOTSUP {
+            kq_change(
+                c.raw,
+                ident,
+                kq_event::EVFILT_READ,
+                kq_event::EV_DELETE,
+                0,
+                0,
+            )
+
             cold::trap_misuse(code)
             cold::fail_spawn(code)
         }
     }
 
     priv fn os_watch_exit(@inout c: Core, src: unsafe *Source) unsafe panic(SpawnError!) {
-        var code = kq_change(c.raw, src->raw.value as usize, kq_event::EVFILT_PROC, KQ_ONCE, kq_event::NOTE_EXIT, src as usize)
+        var code = kq_change(
+            c.raw,
+            src->raw.value as usize,
+            kq_event::EVFILT_PROC,
+            KQ_ONCE,
+            kq_event::NOTE_EXIT,
+            src as usize,
+        )
+
         // The child ended already and is not reaped: a user event, fired
         // as it is added and named by the Source's address, reports it.
         if code == posix_errno::ESRCH {
-            code = kq_change(c.raw, src as usize, kq_event::EVFILT_USER, KQ_ONCE, kq_event::NOTE_TRIGGER, src as usize)
+            code = kq_change(
+                c.raw,
+                src as usize,
+                kq_event::EVFILT_USER,
+                KQ_ONCE,
+                kq_event::NOTE_TRIGGER,
+                src as usize,
+            )
         }
 
         if code != 0 {
@@ -2180,13 +2441,44 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     priv fn os_detach(@inout c: Core, src: unsafe *Source) unsafe panic(NetError!) {
         const ident = src->raw.value as usize
         if src->kind == EXIT {
-            kq_change(c.raw, ident, kq_event::EVFILT_PROC, kq_event::EV_DELETE, 0, 0)
-            kq_change(c.raw, src as usize, kq_event::EVFILT_USER, kq_event::EV_DELETE, 0, 0)
+            kq_change(
+                c.raw,
+                ident,
+                kq_event::EVFILT_PROC,
+                kq_event::EV_DELETE,
+                0,
+                0,
+            )
+
+            kq_change(
+                c.raw,
+                src as usize,
+                kq_event::EVFILT_USER,
+                kq_event::EV_DELETE,
+                0,
+                0,
+            )
+
             return
         }
 
-        kq_change(c.raw, ident, kq_event::EVFILT_READ, kq_event::EV_DELETE, 0, 0)
-        kq_change(c.raw, ident, kq_event::EVFILT_WRITE, kq_event::EV_DELETE, 0, 0)
+        kq_change(
+            c.raw,
+            ident,
+            kq_event::EVFILT_READ,
+            kq_event::EV_DELETE,
+            0,
+            0,
+        )
+
+        kq_change(
+            c.raw,
+            ident,
+            kq_event::EVFILT_WRITE,
+            kq_event::EV_DELETE,
+            0,
+            0,
+        )
     }
 
     priv fn os_submit(@inout c: Core, o: unsafe *Op) unsafe panic(NetError!) {
@@ -2198,7 +2490,14 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     }
 
     priv fn os_wake(raw: isize, wake: isize) {
-        unsafe kq_change(raw, 0, kq_event::EVFILT_USER, 0, kq_event::NOTE_TRIGGER, 0)
+        unsafe kq_change(
+            raw,
+            0,
+            kq_event::EVFILT_USER,
+            0,
+            kq_event::NOTE_TRIGGER,
+            0,
+        )
     }
 
     priv fn os_wait(@inout c: Core, @inout out: [Completion], timeout_ns: u64?) unsafe panic(NetError!) {
@@ -2207,8 +2506,8 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             return
         }
 
-        var ts:     posix_types::Timespec
-        var limit:  unsafe *const posix_types::Timespec = &null
+        var ts:    posix_types::Timespec
+        var limit: unsafe *const posix_types::Timespec = &null
         if out.size() > 0 {
             limit = unsafe &ts
         } else if timeout_ns != null {
@@ -2217,7 +2516,15 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
             limit      = unsafe &ts
         }
 
-        const n = kq_call(c.raw as i32, &null, 0, unsafe &c.table.events[0], max, limit)
+        const n = kq_call(
+            c.raw as i32,
+            &null,
+            0,
+            unsafe &c.table.events[0],
+            max,
+            limit,
+        )
+
         if n == -1 {
             const code = cold::libc_code()
             if cold::interrupted(code) {
@@ -2229,9 +2536,9 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         }
 
         for var i: usize = 0; i < (n as usize); ++i {
-            const unsafe *e   = unsafe &c.table.events[i]
-            const filter      = e->filter
-            const unsafe *src = (e->udata as usize) as unsafe *Source
+            const unsafe *e     = unsafe &c.table.events[i]
+            const        filter = e->filter
+            const unsafe *src   = (e->udata as usize) as unsafe *Source
             if src == &null {
                 continue
             }
@@ -2266,7 +2573,9 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
     // Records how an operation that did not succeed ended.
     priv fn settle(o: unsafe *Op, code: i32) unsafe {
         // the other end of a pipe is closed, or a file has no more: the end of input
-        if o->dir == READ && (code == winerror::ERROR_BROKEN_PIPE as i32 || code == winerror::ERROR_HANDLE_EOF as i32) {
+        if o->dir == READ
+            && (code == winerror::ERROR_BROKEN_PIPE as i32
+                || code == winerror::ERROR_HANDLE_EOF as i32) {
             return
         }
 
@@ -2303,8 +2612,16 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         var guid = if accept => win_shim::WSAID_ACCEPTEX else => win_shim::WSAID_CONNECTEX
         var p: unsafe *void = &null
         var n: u32          = 0
-        if win::WSAIoctl(s, winsock::SIO_GET_EXTENSION_FUNCTION_POINTER, (unsafe &guid) as unsafe *void, sizeof win_types::GUID as u32,
-                         (unsafe &p) as unsafe *void, sizeof usize as u32, unsafe &n, &null) == win_misc::SOCKET_ERROR {
+        if win::WSAIoctl(
+            s,
+            winsock::SIO_GET_EXTENSION_FUNCTION_POINTER,
+            (unsafe &guid) as unsafe *void,
+            sizeof win_types::GUID as u32,
+            (unsafe &p) as unsafe *void,
+            sizeof usize as u32,
+            unsafe &n,
+            &null,
+        ) == win_misc::SOCKET_ERROR {
             return &null
         }
 
@@ -2336,16 +2653,34 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         const s = sock(o->src->raw.value)
         if o->how == ACCEPT {
             var listener = s
-            win::setsockopt(sock(o->sock), winsock::SOL_SOCKET, win_mswsock::SO_UPDATE_ACCEPT_CONTEXT, (unsafe &listener) as unsafe *const c_char, sizeof win_types::SOCKET as i32)
+            win::setsockopt(
+                sock(o->sock),
+                winsock::SOL_SOCKET,
+                win_mswsock::SO_UPDATE_ACCEPT_CONTEXT,
+                (unsafe &listener) as unsafe *const c_char,
+                sizeof win_types::SOCKET as i32,
+            )
+
             o->bytes = 0
             if o->rbuf.size() != 0 {
                 var n = cold::clamp_i32(o->rbuf.size())
-                if win::getpeername(sock(o->sock), (unsafe &o->rbuf[0]) as unsafe *win_types::SOCKADDR, unsafe &n) == 0 {
+                if win::getpeername(
+                    sock(o->sock),
+                    (unsafe &o->rbuf[0]) as unsafe *win_types::SOCKADDR,
+                    unsafe &n,
+                ) == 0 {
                     o->bytes = n as usize
                 }
             }
         } else if o->how == CONNECT {
-            win::setsockopt(s, winsock::SOL_SOCKET, win_mswsock::SO_UPDATE_CONNECT_CONTEXT, &null, 0)
+            win::setsockopt(
+                s,
+                winsock::SOL_SOCKET,
+                win_mswsock::SO_UPDATE_CONNECT_CONTEXT,
+                &null,
+                0,
+            )
+
             o->bytes = 0
         }
     }
@@ -2356,8 +2691,8 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         const s = sock(o->src->raw.value)
         if o->how == SOCK {
             var b:     win_types::WSABUF
-            var flags: u32             = 0
-            var r:     i32             = 0
+            var flags: u32               = 0
+            var r:     i32               = 0
             if o->dir == WRITE {
                 b.len = cold::clamp_u32(o->wbuf.size())
                 if o->wbuf.size() != 0 {
@@ -2371,7 +2706,14 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
                     b.buf = (unsafe &o->rbuf[0]) as unsafe *c_char
                 }
 
-                r = win::WSARecv(s, unsafe &b, 1, &null, unsafe &flags, unsafe &o->os)
+                r = win::WSARecv(
+                    s,
+                    unsafe &b,
+                    1,
+                    &null,
+                    unsafe &flags,
+                    unsafe &o->os,
+                )
             }
 
             if r == 0 {
@@ -2379,23 +2721,46 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             }
         } else if o->how == ACCEPT {
             // the new socket is made now, of the listener's family
-            var at: [u8; 128]
-            var n:  i32       = 128
-            const unsafe *fn_ptr = ext_fn(s, true)
-            if fn_ptr == &null || win::getsockname(s, (unsafe &at[0]) as unsafe *win_types::SOCKADDR, unsafe &n) == win_misc::SOCKET_ERROR {
+            var          at:     [u8; 128]
+            var          n:      i32       = 128
+            const unsafe *fn_ptr           = ext_fn(s, true)
+            if fn_ptr == &null
+                || win::getsockname(
+                    s,
+                    (unsafe &at[0]) as unsafe *win_types::SOCKADDR,
+                    unsafe &n,
+                ) == win_misc::SOCKET_ERROR {
                 code = cold::wsa_code()
                 return false
             }
 
             const flags = winsock::WSA_FLAG_OVERLAPPED | winsock::WSA_FLAG_NO_HANDLE_INHERIT
-            const n_sock = win::WSASocketW(family_at(unsafe &at[0]), winsock::SOCK_STREAM, 0, &null, 0, flags)
+            const n_sock = win::WSASocketW(
+                family_at(unsafe &at[0]),
+                winsock::SOCK_STREAM,
+                0,
+                &null,
+                0,
+                flags,
+            )
+
             if n_sock == win_misc::INVALID_SOCKET {
                 code = cold::wsa_code()
                 return false
             }
 
             o->sock = n_sock as isize
-            if win::AcceptEx(fn_ptr, s, n_sock, (unsafe &o->area.b[0]) as unsafe *void, 0, ACCEPT_ADDR, ACCEPT_ADDR, &null, unsafe &o->os) != 0 {
+            if win::AcceptEx(
+                fn_ptr,
+                s,
+                n_sock,
+                (unsafe &o->area.b[0]) as unsafe *void,
+                0,
+                ACCEPT_ADDR,
+                ACCEPT_ADDR,
+                &null,
+                unsafe &o->os,
+            ) != 0 {
                 return true
             }
         } else {
@@ -2407,8 +2772,8 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
 
             // ConnectEx needs a bound socket: the wildcard of its family,
             // unless the caller bound it (WSAEINVAL then, ignored)
-            const unsafe *to = unsafe &o->wbuf[0]
-            var any: [u8; 28]
+            const unsafe *to           = unsafe &o->wbuf[0]
+            var          any: [u8; 28]
             for var i: usize = 0; i < 28; ++i {
                 any[i] = 0
             }
@@ -2418,10 +2783,23 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             const fam = family_at(to)
             if fam == winsock::AF_INET || fam == winsock::AF_INET6 {
                 const size = if fam == winsock::AF_INET => 16 else => 28
-                win::bind(s, (unsafe &any[0]) as unsafe *const win_types::SOCKADDR, size)
+                win::bind(
+                    s,
+                    (unsafe &any[0]) as unsafe *const win_types::SOCKADDR,
+                    size,
+                )
             }
 
-            if win::ConnectEx(fn_ptr, s, to as unsafe *const win_types::SOCKADDR, cold::clamp_i32(o->wbuf.size()), &null, 0, &null, unsafe &o->os) != 0 {
+            if win::ConnectEx(
+                fn_ptr,
+                s,
+                to as unsafe *const win_types::SOCKADDR,
+                cold::clamp_i32(o->wbuf.size()),
+                &null,
+                0,
+                &null,
+                unsafe &o->os,
+            ) != 0 {
                 return true
             }
         }
@@ -2456,24 +2834,39 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
     // ntdll's wait completion packet calls, looked up once (a race stores the
     // same pointers): Windows 8 has them, Wine does not, and without them a
     // limit is kept in whole milliseconds, rounded up
-    priv eval PACKETS_UNKNOWN: u8    = 0
-    priv eval PACKETS_PRESENT: u8    = 1
-    priv eval PACKETS_ABSENT:  u8    = 2
-    priv static packets:       u8    = 0
-    priv static nt_create:     usize = 0
-    priv static nt_associate:  usize = 0
-    priv static nt_cancel:     usize = 0
+    priv eval   PACKETS_UNKNOWN: u8    = 0
+    priv eval   PACKETS_PRESENT: u8    = 1
+    priv eval   PACKETS_ABSENT:  u8    = 2
+    priv static packets:         u8    = 0
+    priv static nt_create:       usize = 0
+    priv static nt_associate:    usize = 0
+    priv static nt_cancel:       usize = 0
 
     @cold_path @no_inline
     priv fn packets_find() unsafe {
         // "ntdll.dll"
         var name: [u16; 10] = [0x6E, 0x74, 0x64, 0x6C, 0x6C, 0x2E, 0x64, 0x6C, 0x6C, 0]
-        const unsafe *nt = win::GetModuleHandleW((unsafe &name[0]) as unsafe *const c_wchar)
+        const unsafe *nt = win::GetModuleHandleW(
+            (unsafe &name[0]) as unsafe *const c_wchar,
+        )
+
         var found = PACKETS_ABSENT
         if nt != &null {
-            const unsafe *create    = win::GetProcAddress(nt, "NtCreateWaitCompletionPacket".c_str())
-            const unsafe *associate = win::GetProcAddress(nt, "NtAssociateWaitCompletionPacket".c_str())
-            const unsafe *cancel    = win::GetProcAddress(nt, "NtCancelWaitCompletionPacket".c_str())
+            const unsafe *create = win::GetProcAddress(
+                nt,
+                "NtCreateWaitCompletionPacket".c_str(),
+            )
+
+            const unsafe *associate = win::GetProcAddress(
+                nt,
+                "NtAssociateWaitCompletionPacket".c_str(),
+            )
+
+            const unsafe *cancel = win::GetProcAddress(
+                nt,
+                "NtCancelWaitCompletionPacket".c_str(),
+            )
+
             if create != &null && associate != &null && cancel != &null {
                 nt_create    = create as usize
                 nt_associate = associate as usize
@@ -2498,9 +2891,20 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             return
         }
 
-        var unsafe *timer = win::CreateWaitableTimerExW(&null, &null, win_misc::CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, winnt::TIMER_ALL_ACCESS)
+        var unsafe *timer = win::CreateWaitableTimerExW(
+            &null,
+            &null,
+            win_misc::CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+            winnt::TIMER_ALL_ACCESS,
+        )
+
         if timer == &null {
-            timer = win::CreateWaitableTimerExW(&null, &null, 0, winnt::TIMER_ALL_ACCESS)
+            timer = win::CreateWaitableTimerExW(
+                &null,
+                &null,
+                0,
+                winnt::TIMER_ALL_ACCESS,
+            )
         }
 
         if timer == &null {
@@ -2509,7 +2913,13 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
 
         c.timer = (timer as usize) as isize
         var packet: win_types::HANDLE = &null
-        const status = win::NtCreateWaitCompletionPacket(nt_create as unsafe *void, unsafe &packet, winnt::TIMER_ALL_ACCESS, &null)
+        const status = win::NtCreateWaitCompletionPacket(
+            nt_create as unsafe *void,
+            unsafe &packet,
+            winnt::TIMER_ALL_ACCESS,
+            &null,
+        )
+
         if status < 0 {
             cold::spawn_status(status)
         }
@@ -2534,7 +2944,18 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         }
 
         var signaled: win_types::BOOLEAN = 0
-        const status = win::NtAssociateWaitCompletionPacket(nt_associate as unsafe *void, hnd(c.packet), hnd(c.raw), hnd(c.timer), &null, &null, 0, TIMER_MARK, unsafe &signaled)
+        const status = win::NtAssociateWaitCompletionPacket(
+            nt_associate as unsafe *void,
+            hnd(c.packet),
+            hnd(c.raw),
+            hnd(c.timer),
+            &null,
+            &null,
+            0,
+            TIMER_MARK,
+            unsafe &signaled,
+        )
+
         if status < 0 {
             return false
         }
@@ -2547,12 +2968,23 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
     // Takes back an association the wait did not use. A packet already
     // posted is removed with it.
     priv fn timer_disarm(@inout c: Core) unsafe {
-        const status = win::NtCancelWaitCompletionPacket(nt_cancel as unsafe *void, hnd(c.packet), 1)
+        const status = win::NtCancelWaitCompletionPacket(
+            nt_cancel as unsafe *void,
+            hnd(c.packet),
+            1,
+        )
+
         c.tstate = if status == winnt::STATUS_PENDING => TIMER_STALE else => TIMER_IDLE
     }
 
     priv fn os_create(@inout c: Core) unsafe panic(SpawnError!) {
-        const unsafe *port = win::CreateIoCompletionPort(win::invalid_handle_value(), &null, 0, 0)
+        const unsafe *port = win::CreateIoCompletionPort(
+            win::invalid_handle_value(),
+            &null,
+            0,
+            0,
+        )
+
         if port == &null {
             cold::spawn_null()
         }
@@ -2596,7 +3028,11 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
 
         // where Windows grants it, a call that succeeds at once posts no
         // packet, and its Op is finished at submit
-        src->skip = skip && win::SetFileCompletionNotificationModes(h, winbase::FILE_SKIP_COMPLETION_PORT_ON_SUCCESS) != 0
+        src->skip = skip
+            && win::SetFileCompletionNotificationModes(
+                h,
+                winbase::FILE_SKIP_COMPLETION_PORT_ON_SUCCESS,
+            ) != 0
     }
 
     priv fn os_watch_exit(@inout c: Core, src: unsafe *Source) unsafe panic(SpawnError!) {
@@ -2604,7 +3040,11 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         src->post.port  = hnd(c.raw)
         src->post.key   = src->key as win_types::ULONG_PTR
         src->post.bytes = EXIT_MARK
-        if win::RegisterWaitForSingleObject(unsafe &wait, hnd(src->raw.value), unsafe &src->post) == 0 {
+        if win::RegisterWaitForSingleObject(
+            unsafe &wait,
+            hnd(src->raw.value),
+            unsafe &src->post,
+        ) == 0 {
             cold::spawn_bool_trap()
         }
 
@@ -2617,7 +3057,11 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
     // that is running has posted its packet.
     priv fn os_detach(@inout c: Core, src: unsafe *Source) unsafe panic(NetError!) {
         if src->kind == EXIT && src->wait != 0 {
-            win::UnregisterWaitEx(hnd(src->wait as isize), win::invalid_handle_value())
+            win::UnregisterWaitEx(
+                hnd(src->wait as isize),
+                win::invalid_handle_value(),
+            )
+
             src->wait = 0
         }
     }
@@ -2638,7 +3082,7 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         }
 
         *((words + 2 * sizeof usize) as unsafe *u64) = offset
-        o->state = FLIGHT
+        o->state                                     = FLIGHT
         if o->how != PLAIN {
             var code: i32 = 0
             if sock_start(o, &code) {
@@ -2670,14 +3114,26 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
                 at = (unsafe &o->wbuf[0]) as unsafe *const void
             }
 
-            ok = win::WriteFile(hnd(src->raw.value), at, cold::clamp_u32(o->wbuf.size()), &null, unsafe &o->os)
+            ok = win::WriteFile(
+                hnd(src->raw.value),
+                at,
+                cold::clamp_u32(o->wbuf.size()),
+                &null,
+                unsafe &o->os,
+            )
         } else {
             var at: unsafe *void = &null
             if o->rbuf.size() != 0 {
                 at = (unsafe &o->rbuf[0]) as unsafe *void
             }
 
-            ok = win::ReadFile(hnd(src->raw.value), at, cold::clamp_u32(o->rbuf.size()), &null, unsafe &o->os)
+            ok = win::ReadFile(
+                hnd(src->raw.value),
+                at,
+                cold::clamp_u32(o->rbuf.size()),
+                &null,
+                unsafe &o->os,
+            )
         }
 
         if ok != 0 {
@@ -2739,7 +3195,14 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
 
             var got:   u32  = 0
             var stale: bool = false // the only packet was one a past wait could not take back
-            if win::GetQueuedCompletionStatusEx(hnd(c.raw), unsafe &c.table.entries[0], max as u32, unsafe &got, ms, 0) == 0 {
+            if win::GetQueuedCompletionStatusEx(
+                hnd(c.raw),
+                unsafe &c.table.entries[0],
+                max as u32,
+                unsafe &got,
+                ms,
+                0,
+            ) == 0 {
                 const code = cold::win_code()
                 if code != winerror_misc::WAIT_TIMEOUT as i32 {
                     cold::trap_misuse(code)
@@ -2756,7 +3219,9 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
                     // bytes, says nothing)
                     const bytes = e->dwNumberOfBytesTransferred
                     if bytes == EXIT_MARK {
-                        out.push(Completion::ChildExited { key: e->lpCompletionKey as usize })
+                        out.push(
+                            Completion::ChildExited { key: e->lpCompletionKey as usize },
+                        )
                     } else if bytes == TIMER_MARK && c.tstate == TIMER_STALE {
                         c.tstate = TIMER_IDLE
                         stale    = got == 1
@@ -2799,7 +3264,7 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
     priv class NowEvent {
         pub var h: usize = 0
 
-        pub fn NowEvent(self) {}
+        pub fn NowEvent(self) { }
 
         @copy fn NowEvent(self, const other: Self) = delete
         @move fn NowEvent(self, other: Self) = delete
@@ -2832,15 +3297,27 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             now_event_make()
         }
 
-        const unsafe *ev = hnd(now_event.h as isize)
-        var ov: win_types::OVERLAPPED
-        var n:  u32                   = 0
+        const unsafe *ev                       = hnd(now_event.h as isize)
+        var          ov: win_types::OVERLAPPED
+        var          n:  u32                   = 0
         ov.hEvent = unsafe (((ev as usize) | 1) as unsafe *void)
         var ok: win_types::BOOL = 0
         if write {
-            ok = win::WriteFile(hh, at as unsafe *const void, cold::clamp_u32(size), unsafe &n, unsafe &ov)
+            ok = win::WriteFile(
+                hh,
+                at as unsafe *const void,
+                cold::clamp_u32(size),
+                unsafe &n,
+                unsafe &ov,
+            )
         } else {
-            ok = win::ReadFile(hh, at, cold::clamp_u32(size), unsafe &n, unsafe &ov)
+            ok = win::ReadFile(
+                hh,
+                at,
+                cold::clamp_u32(size),
+                unsafe &n,
+                unsafe &ov,
+            )
         }
 
         var code: i32 = 0
@@ -2864,7 +3341,9 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             return null
         }
 
-        if !write && (code == winerror::ERROR_BROKEN_PIPE as i32 || code == winerror::ERROR_HANDLE_EOF as i32) {
+        if !write
+            && (code == winerror::ERROR_BROKEN_PIPE as i32
+                || code == winerror::ERROR_HANDLE_EOF as i32) {
             return 0
         }
 
@@ -2878,7 +3357,12 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             return 0
         }
 
-        return unsafe now_windows(h, unsafe (&buf[0] as unsafe *void), buf.size(), false)
+        return unsafe now_windows(
+            h,
+            unsafe (&buf[0] as unsafe *void),
+            buf.size(),
+            false,
+        )
     }
 
     priv fn write_nonblocking_windows(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize? {
@@ -2886,7 +3370,12 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
             return 0
         }
 
-        return unsafe now_windows(h, unsafe (&bytes[0] as unsafe *const void as unsafe *void), bytes.size(), true)
+        return unsafe now_windows(
+            h,
+            unsafe (&bytes[0] as unsafe *const void as unsafe *void),
+            bytes.size(),
+            true,
+        )
     }
 }
 
@@ -2907,11 +3396,11 @@ eval if !(defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) ||
         }
     }
 
-    priv fn os_close(@inout c: Core) unsafe {}
+    priv fn os_close(@inout c: Core) unsafe { }
 
     priv fn os_attach(@inout c: Core, src: unsafe *Source) unsafe panic(SpawnError!) {
         src->next = c.sources
-        c.sources  = src
+        c.sources = src
         eval if defined!(__wasi__) {
             c.table.count = c.table.count + 1
             table_fit(&c)
@@ -2919,8 +3408,8 @@ eval if !(defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) ||
     }
 
     priv fn os_detach(@inout c: Core, src: unsafe *Source) unsafe panic(NetError!) {
-        var prev: unsafe *Source = &null
-        var unsafe *at = c.sources
+        var        prev: unsafe *Source = &null
+        var unsafe *at                  = c.sources
         while at != &null && at != src {
             prev = at
             at   = at->next
@@ -2964,14 +3453,19 @@ eval if defined!(__wasi__) {
     }
 
     priv fn raw_io(o: unsafe *Op) unsafe -> isize {
-        const fd = o->src->raw.value as i32
-        var was: u64 = 0
-        var end: u64 = 0
+        const fd       = o->src->raw.value as i32
+        var   was: u64 = 0
+        var   end: u64 = 0
         // no positioned read or write is bound: move, do it, move back
         if o->at {
             var r = wasi::fd_seek(fd, 0, wasip1::WHENCE_CUR as u8, unsafe &was)
             if r == 0 {
-                r = wasi::fd_seek(fd, o->offset as i64, wasip1::WHENCE_SET as u8, unsafe &end)
+                r = wasi::fd_seek(
+                    fd,
+                    o->offset as i64,
+                    wasip1::WHENCE_SET as u8,
+                    unsafe &end,
+                )
             }
 
             if r != 0 {
@@ -3033,9 +3527,9 @@ eval if defined!(__wasi__) {
     }
 
     priv fn os_wait(@inout c: Core, @inout out: [Completion], timeout_ns: u64?) unsafe panic(NetError!) {
-        const unsafe *subs = unsafe &c.table.subs[0]
-        var n: usize = 0
-        var unsafe *src = c.sources
+        const unsafe *subs       = unsafe &c.table.subs[0]
+        var          n:    usize = 0
+        var unsafe   *src        = c.sources
         while src != &null {
             if src->rhead != &null {
                 const unsafe *s = subs + n
@@ -3099,9 +3593,9 @@ eval if defined!(__wasi__) {
             return
         }
 
-        const unsafe *evs = unsafe &c.table.evs[0]
-        var got: u32 = 0
-        const r = wasi::poll_oneoff(subs, evs, n, unsafe &got)
+        const unsafe *evs     = unsafe &c.table.evs[0]
+        var          got: u32 = 0
+        const        r        = wasi::poll_oneoff(subs, evs, n, unsafe &got)
         if r != 0 {
             if cold::interrupted_ret(r) {
                 return
@@ -3116,7 +3610,13 @@ eval if defined!(__wasi__) {
                 continue
             }
 
-            pump(&c, ((data & ~(1 as u64)) as usize) as unsafe *Source, (data & 1) as usize, true, &out)
+            pump(
+                &c,
+                ((data & ~(1 as u64)) as usize) as unsafe *Source,
+                (data & 1) as usize,
+                true,
+                &out,
+            )
         }
 
         drain(&c, &out)
@@ -3132,7 +3632,13 @@ eval if defined!(__wasi__) {
         iov.buf     = unsafe &buf[0]
         iov.buf_len = buf.size() as u32
         loop {
-            const r = unsafe wasi::fd_read(h.value as i32, unsafe &iov, 1, unsafe &n)
+            const r = unsafe wasi::fd_read(
+                h.value as i32,
+                unsafe &iov,
+                1,
+                unsafe &n,
+            )
+
             if r == 0 {
                 return n as usize
             }
@@ -3155,7 +3661,13 @@ eval if defined!(__wasi__) {
         iov.buf     = unsafe &bytes[0]
         iov.buf_len = bytes.size() as u32
         loop {
-            const r = unsafe wasi::fd_write(h.value as i32, unsafe &iov, 1, unsafe &n)
+            const r = unsafe wasi::fd_write(
+                h.value as i32,
+                unsafe &iov,
+                1,
+                unsafe &n,
+            )
+
             if r == 0 {
                 return n as usize
             }

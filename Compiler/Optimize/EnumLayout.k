@@ -196,6 +196,7 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
     BuiltinType,
+    LaneVectorType,
     RecordType,
     canon_quals,
     canon_unqual,
@@ -868,7 +869,8 @@ pub class EnumLayoutQuery {
             return self.size_of(lw, size, align)
         }
 
-        if isa<BuiltinType>(c) || isa<PointerType>(c) {
+        // A lane vector or mask is target arithmetic too.
+        if isa<BuiltinType>(c) || isa<PointerType>(c) || isa<LaneVectorType>(c) {
             if isa<BuiltinType>(c) && cast<BuiltinType>(c)->lang_decl != &null {
                 return false
             }

@@ -68,6 +68,8 @@ import AST::Node::CanonicalNodes::{
     AssocType,
     BuiltinKind,
     BuiltinType,
+    LaneQueryType,
+    LaneVectorType,
     QUAL_CONST,
     QUAL_VOLATILE,
     QualifiedType,
@@ -3695,6 +3697,12 @@ pub class TypeUtil {
         match t->kind {
             case TypeKind::BuiltinType {
                 return cast<BuiltinType>(t)->spelling()
+            } case TypeKind::LaneVectorType {
+                return cast<LaneVectorType>(t)->spelling()
+            } case TypeKind::LaneQueryType {
+                var *q = cast<LaneQueryType>(t)
+                var w  = if (q->is_mask) => ("mask") else => "lane"
+                return f"__builtin_simd_{w}<{self.str(q->base)}>"
             } case TypeKind::RecordType {
                 // A lang container prints as the SUGAR it was written as:
                 // `[i32]`, not `Vector<i32>`. Every diagnostic quotes this, so
@@ -3887,6 +3895,8 @@ pub class TypeUtil {
                         return "(" + self.str(v->vops[0]) + " as " + self.str(
                             v->vty,
                         ) + ")"
+                    } case Types::ValueOp::LaneCount {
+                        return f"__builtin_simd_lane_count<{self.str(v->vops[0])}>()"
                     } case Types::ValueOp::Str {
                         // The bytes as a literal: printable ASCII as is, the
                         // rest (and `"` / `\`) escaped as `\xNN`.

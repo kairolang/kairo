@@ -182,6 +182,12 @@ struct __attribute__((packed)) os_tss {
 };
 
 static struct os_tss os_tss;
+/* what os_x86_faults_uninstall gives back: the IST slots this file filled in
+ * the firmware's TSS, and its GDT when this file loaded a copy */
+static uint64_t     *os_fw_ist[2];
+static unsigned int  os_fw_ists;
+static struct os_dtr os_fw_gdt;
+static int           os_fw_gdt_kept;
 /* the copied GDT and the TSS descriptor after it */
 static uint64_t os_gdt[64] __attribute__((aligned(16)));
 
@@ -193,13 +199,18 @@ static uint8_t os_x86_ist_for(uint64_t top) {
     uint16_t      tr;
     __asm__ volatile("sgdt %0" : "=m"(gdtr));
     __asm__ volatile("str %0" : "=r"(tr));
-    if (tr) {
+    /* a selector past the table's end is a TSS an earlier image loaded into
+     * its own GDT copy and left in the task register when it returned */
+    if (tr && (size_t)(tr & ~7u) + 16 <= (size_t)gdtr.limit + 1) {
         const uint8_t *d    = (const uint8_t *)gdtr.base + (tr & ~7u);
         uint64_t       base = d[2] | (uint64_t)d[3] << 8 | (uint64_t)d[4] << 16 | (uint64_t)d[7] << 24
                      | (uint64_t)(*(const uint32_t *)(d + 8)) << 32;
         struct os_tss *t = (struct os_tss *)(uintptr_t)base;
         for (int i = 0; i < 7; ++i) {
             if (t->ist[i] == 0 || t->ist[i] == top) {
+                if (t->ist[i] == 0 && os_fw_ists < sizeof os_fw_ist / sizeof os_fw_ist[0]) {
+                    os_fw_ist[os_fw_ists++] = &t->ist[i];
+                }
                 t->ist[i] = top;
                 return (uint8_t)(i + 1);
             }
@@ -209,6 +220,10 @@ static uint8_t os_x86_ist_for(uint64_t top) {
     size_t old = (size_t)gdtr.limit + 1;
     if (old % 8 || old + 16 > sizeof os_gdt) {
         return 0;
+    }
+    if (!os_fw_gdt_kept) {
+        os_fw_gdt      = gdtr;
+        os_fw_gdt_kept = 1;
     }
     memcpy(os_gdt, (const void *)gdtr.base, old);
     os_tss.ist[0] = top;
@@ -267,9 +282,15 @@ static void os_x86_gate(struct os_gate *g, void (*fn)(void), uint8_t ist) {
 
 static struct os_gate os_idt[256] __attribute__((aligned(16)));
 
+/* the IDT in use before os_x86_faults_install and the gates it replaced */
+static struct os_dtr  os_fw_idt;
+static struct os_gate os_fw_gates[OS_FAULTS];
+static int            os_faults_in;
+
 void os_x86_faults_install(void) {
     struct os_dtr idtr;
     __asm__ volatile("sidt %0" : "=m"(idtr));
+    os_fw_idt = idtr;
     struct os_gate *idt = (struct os_gate *)idtr.base;
     /* a loader's real-mode IVT (limit 0x3FF at 0) or no table: ours */
     if ((size_t)idtr.limit + 1 < 15 * sizeof(struct os_gate) || idtr.base == 0) {
@@ -283,9 +304,39 @@ void os_x86_faults_install(void) {
     }
     uint8_t ist = os_x86_ist_for((uint64_t)(uintptr_t)(os_fault_stack + sizeof os_fault_stack));
     for (size_t r = 0; r < OS_FAULTS; ++r) {
+        os_fw_gates[r] = idt[os_x86_faults[r].vec];
         os_x86_gate(&idt[os_x86_faults[r].vec], os_x86_stubs[r], ist);
     }
     __asm__ volatile("lidt %0" ::"m"(idtr));
+    os_faults_in = 1;
+}
+
+/* Puts back what os_x86_faults_install changed, before the image returns
+ * to firmware: the firmware's gates (they point at its handlers, ours go
+ * away with the image), its IDT and GDT, and the IST slots of its TSS. The
+ * task register keeps this file's TSS, it cannot be emptied; no gate of the
+ * firmware's has an IST, so nothing reads it, and the next image's
+ * os_x86_ist_for sees the selector is past the firmware's GDT. */
+void os_x86_faults_uninstall(void) {
+    if (!os_faults_in) {
+        return;
+    }
+    os_faults_in = 0;
+    if (os_fw_idt.base != (uintptr_t)os_idt) {
+        struct os_gate *idt = (struct os_gate *)os_fw_idt.base;
+        for (size_t r = 0; r < OS_FAULTS; ++r) {
+            idt[os_x86_faults[r].vec] = os_fw_gates[r];
+        }
+    }
+    __asm__ volatile("lidt %0" ::"m"(os_fw_idt));
+#if defined(__x86_64__)
+    while (os_fw_ists) {
+        *os_fw_ist[--os_fw_ists] = 0;
+    }
+    if (os_fw_gdt_kept) {
+        __asm__ volatile("lgdt %0" ::"m"(os_fw_gdt));
+    }
+#endif
 }
 
 /* Points vector `vec` of the IDT in use at `fn`, an interrupt gate on the
@@ -304,5 +355,6 @@ int os_x86_irq_gate(unsigned int vec, void (*fn)(void)) {
 #else
 
 void os_x86_faults_install(void) {}
+void os_x86_faults_uninstall(void) {}
 
 #endif

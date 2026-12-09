@@ -1,7 +1,7 @@
 // `@unavailable` takes exactly one string literal, the reason (SC144E), and
-// applies only to a function or an `eval` constant (SC143E). A virtual
-// method or an override cannot be marked: a call through the base binds the
-// base's declaration, so its uses would not be seen.
+// applies only to a function, an `eval` constant, an enum variant or a field
+// (SC143E). A virtual method or an override cannot be marked: a call through
+// the base binds the base's declaration, so its uses would not be seen.
 
 @unavailable
 fn a0() -> i32 { return 0 }
@@ -37,6 +37,6 @@ fn main() -> i32 { return 0 }
 // CHECK-DAG: attr_unavailable_errors.k:9:{{[0-9]+}}: error [SC144E]: '@unavailable' takes one string literal, the reason
 // CHECK-DAG: attr_unavailable_errors.k:12:14: error [SC144E]: '@unavailable' takes one string literal, the reason
 // CHECK-DAG: attr_unavailable_errors.k:15:15: error [SC144E]: '@unavailable' takes one string literal, the reason
-// CHECK-DAG: attr_unavailable_errors.k:18:1: error [SC143E]: '@unavailable' applies only to a function or an 'eval' constant
-// CHECK-DAG: attr_unavailable_errors.k:21:1: error [SC143E]: '@unavailable' applies only to a function or an 'eval' constant
+// CHECK-DAG: attr_unavailable_errors.k:18:1: error [SC143E]: '@unavailable' applies only to a function, an 'eval' constant, an enum variant or a field
+// CHECK-DAG: attr_unavailable_errors.k:21:1: error [SC143E]: '@unavailable' applies only to a function, an 'eval' constant, an enum variant or a field
 // CHECK-DAG: attr_unavailable_errors.k:28:5: error [SC143E]: '@unavailable' does not apply to a virtual method or an override: a call through the base reaches it unseen

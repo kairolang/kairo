@@ -242,6 +242,11 @@ pub class BufferedDiagSink derives DiagEngineVBase {
         return self._diags.size()
     }
 
+    /// The `i`th buffered diagnostic, still owned by the sink.
+    pub fn at(self, i: usize) -> *Diagnostic? {
+        return if (i < self._diags.size()) => (self._diags[i]) else => &null
+    }
+
     /// Drops every buffered diagnostic unreported (a parse whose findings
     /// another parse reports instead: HeaderSetCache::start_shared).
     pub fn discard(self) {

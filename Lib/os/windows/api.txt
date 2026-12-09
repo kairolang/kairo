@@ -25129,6 +25129,7 @@ fn SetFileInformationByHandle(HANDLE, FILE_INFO_BY_HANDLE_CLASS, unsafe *void, D
 fn SetFilePointerEx(HANDLE, LARGE_INTEGER, unsafe *LARGE_INTEGER, DWORD) -> BOOL
 fn SetHandleInformation(HANDLE, DWORD, DWORD) -> BOOL
 fn SetLastError(DWORD) -> void
+fn SetStdHandle(DWORD, HANDLE) -> BOOL
 fn SetThreadDescription(HANDLE, unsafe *const c_wchar) -> HRESULT
 fn SetThreadStackGuarantee(unsafe *ULONG) -> BOOL
 fn SetWaitableTimer(HANDLE, unsafe *const LARGE_INTEGER, LONG, BOOL) -> BOOL
@@ -30039,7 +30040,7 @@ type WSAPROTOCOL_INFOW
  fn SetServiceObjectSecurity BOOL (SC_HANDLE, SECURITY_INFORMATION, PSECURITY_DESCRIPTOR)
  fn SetServiceStatus BOOL (SERVICE_STATUS_HANDLE, LPSERVICE_STATUS)
  fn SetSoftwareUpdateAdvertisementState HRESULT (LPCWSTR, DWORD, DWORD, DWORD)
- fn SetStdHandle BOOL (DWORD, HANDLE)
++fn SetStdHandle BOOL (DWORD, HANDLE)
  fn SetStdHandleEx BOOL (DWORD, HANDLE, PHANDLE)
  fn SetStretchBltMode int (HDC, int)
  fn SetSysColors BOOL (int, const INT *, const COLORREF *)

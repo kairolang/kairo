@@ -537,6 +537,12 @@ pub class BuiltinInfo {
         return (self.flags & BF_FLOAT) != 0
     }
 
+    /// A float the backend has an arithmetic type for (f16 to f128): not
+    /// the library classes f8e4m3, f8e5m2, f256, f512.
+    pub fn is_backend_float(self) -> bool {
+        return self.fp.fimpl == FloatImpl::Native || self.fp.fimpl == FloatImpl::Libcall
+    }
+
     fn is_target_gated(self) -> bool {
         return (self.flags & BF_TARGET_GATED) != 0
     }
@@ -1604,6 +1610,203 @@ pub class AssocType derives Type {
     static fn type_kind() -> TypeKind {
         return TypeKind::AssocType
     }
+}
+
+///
+///  LaneVectorType
+///  __builtin_f32x4 | __builtin_u8x16 | __builtin_m32x4 ...
+///
+///  The 30 lane vector types and the 12 mask types: one kind keyed by
+///  (lane, lanes, is_mask), one singleton per shape, made only by the store.
+///  A mask's `lane` is the signed integer of its lane width (its storage),
+///  its lanes read as `bool`. Self-canonical like a builtin, and a
+///  copyable value that is not a record.
+///
+pub class LaneVectorType derives Type {
+    pub var lane:    BuiltinKind = BuiltinKind::Void
+    pub var lanes:   u32         = 0
+    pub var is_mask: bool        = false
+
+    /* OVERRIDE */
+    static fn classof(ptr: *const Type) -> bool {
+        return ptr->kind == TypeKind::LaneVectorType
+    }
+
+    /* OVERRIDE */
+    static fn type_kind() -> TypeKind {
+        return TypeKind::LaneVectorType
+    }
+
+    pub fn lane_bits(self) -> u32 {
+        return (builtin_info(self.lane)->bits as u32)
+    }
+
+    pub fn width_bits(self) -> u32 {
+        return self.lane_bits() * self.lanes
+    }
+
+    pub fn spelling(self) -> string {
+        return lane_vector_spelling(self.lane, self.lanes, self.is_mask)
+    }
+
+    pub fn is_float_lanes(self) -> bool {
+        return !self.is_mask && builtin_info(self.lane)->is_float()
+    }
+
+    pub fn is_int_lanes(self) -> bool {
+        return !self.is_mask && builtin_info(self.lane)->is_integer()
+    }
+
+    pub fn is_signed_lanes(self) -> bool {
+        return self.is_int_lanes() && builtin_info(self.lane)->is_signed()
+    }
+}
+
+///
+///  LaneQueryType
+///  __builtin_simd_lane<V> | __builtin_simd_mask<V>
+///
+///  The lane type or the mask of a type parameter's lane vector:
+///  an opaque type in the generic body, equal only to itself, one singleton
+///  per (base, is_mask), made only by the store. Substitution reads it at
+///  each instance.
+///
+pub class LaneQueryType derives Type {
+    pub var base:    *Type? = null
+    pub var is_mask: bool   = false
+
+    /* OVERRIDE */
+    static fn classof(ptr: *const Type) -> bool {
+        return ptr->kind == TypeKind::LaneQueryType
+    }
+
+    /* OVERRIDE */
+    static fn type_kind() -> TypeKind {
+        return TypeKind::LaneQueryType
+    }
+}
+
+/// What an identifier says as a lane vector spelling.
+/// `reserved`: it has the shape `__builtin_(i|u|f|m)<digits>x<digits>`;
+/// `ok`: it also names one of the 42 types.
+pub class LaneShape {
+    pub var reserved: bool        = false
+    pub var ok:       bool        = false
+    pub var letter:   u8          = 0                 ///< 'i', 'u', 'f' or 'm'
+    pub var bits:     u64         = 0                 ///< the digits before `x`
+    pub var count:    u64         = 0                 ///< the digits after `x`
+    pub var lane:     BuiltinKind = BuiltinKind::Void
+    pub var is_mask:  bool        = false
+}
+
+/// The lane kind of a written (letter, width), or COUNT. A mask names the
+/// signed integer of its width.
+pub fn lane_kind_of(letter: u8, bits: u64) -> BuiltinKind {
+    var sgn = letter == ('i' as u8) || letter == ('m' as u8)
+    if letter == ('f' as u8) {
+        if bits == 32 {
+            return BuiltinKind::F32
+        }
+
+        if bits == 64 {
+            return BuiltinKind::F64
+        }
+
+        return BuiltinKind::COUNT
+    }
+
+    if !sgn && letter != ('u' as u8) {
+        return BuiltinKind::COUNT
+    }
+
+    if bits != 8 && bits != 16 && bits != 32 && bits != 64 {
+        return BuiltinKind::COUNT
+    }
+
+    return builtin_int_of(bits, sgn)
+}
+
+/// Digits of `name` from `at` as a number; `end` is set to the first
+/// non-digit. Saturates, so an absurd count stays out of every table.
+priv fn _lane_digits(const name: string, at: usize, end: *usize) -> u64 {
+    var v: u64   = 0
+    var i: usize = at
+    while i < name.size() && name.data()[i] >= ('0' as u8) && name.data()[i] <= ('9' as u8) {
+        if v < (1 as u64) << 32 {
+            v = v * 10 + ((name.data()[i] - ('0' as u8)) as u64)
+        }
+
+        ++i
+    }
+
+    *end = i
+    return v
+}
+
+pub fn lane_shape_of(const name: string) -> LaneShape {
+    var s   = LaneShape{}
+    var pfx = "__builtin_"
+    if !name.starts_with(pfx) || name.size() < pfx.size() + 4 {
+        return s
+    }
+
+    var c = name.data()[pfx.size()]
+    if c != ('i' as u8) && c != ('u' as u8) && c != ('f' as u8) && c != ('m' as u8) {
+        return s
+    }
+
+    var e1: usize = 0
+    var w         = _lane_digits(name, pfx.size() + 1, &e1)
+    if e1 == pfx.size() + 1 || e1 >= name.size() || name.data()[e1] != ('x' as u8) {
+        return s
+    }
+
+    var e2: usize = 0
+    var n         = _lane_digits(name, e1 + 1, &e2)
+    if e2 == e1 + 1 || e2 != name.size() {
+        return s
+    }
+
+    s.reserved = true
+    s.letter   = c
+    s.bits     = w
+    s.count    = n
+    s.is_mask  = c == ('m' as u8)
+    s.lane     = lane_kind_of(c, w)
+    var total        = w * n
+    var digits_exact = name == lane_spelling_raw(c, w, n)
+    s.ok = s.lane != BuiltinKind::COUNT
+        && digits_exact
+        && (total == 128 || total == 256 || total == 512)
+    return s
+}
+
+/// `__builtin_<letter><w>x<n>` with no leading zeros: the one spelling a
+/// shape has, so `__builtin_f32x04` is reserved and names nothing.
+pub fn lane_spelling_raw(letter: u8, w: u64, n: u64) -> string {
+    var s = "__builtin_"
+    s.push(letter)
+    s += f"{w}x{n}"
+    return s
+}
+
+pub fn lane_vector_spelling(lane: BuiltinKind, lanes: u32, is_mask: bool) -> string {
+    var *i     = builtin_info(lane)
+    var letter = 'i' as u8
+    if is_mask {
+        letter = 'm' as u8
+    } else if i->is_float() {
+        letter = 'f' as u8
+    } else if !i->is_signed() {
+        letter = 'u' as u8
+    }
+
+    return lane_spelling_raw(letter, i->bits as u64, lanes as u64)
+}
+
+/// Every name the lane types reserve: the lane vector shape and `__builtin_simd_*`.
+pub fn is_reserved_lane_name(const name: string) -> bool {
+    return name.starts_with("__builtin_simd_") || lane_shape_of(name).reserved
 }
 
 /// QualifiedType::quals bits. A bitset, not a bool: `volatile` is in real

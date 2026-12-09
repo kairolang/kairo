@@ -147,6 +147,10 @@ pub class <T> FFILinkage {
     pub var ffi_static_member:   bool               = false ///< static member function (no receiver).
     pub var ffi_ref_qualifier:   u8                 = 0 ///< 0 none, 1 `&`, 2 `&&`.
     pub var ffi_conversion_op:   bool               = false ///< `operator T()`; the target is the return type.
+    /// The return is a pointer to a C integer alias (TypeImport::
+    /// is_alias_indirect): `unsigned long long *` where u64 is `unsigned long`.
+    /// EmitIR casts the result where a Kairo-spelled pointer is wanted.
+    pub var cxx_alias_return: bool = false
 
     // Records.
     pub var layout:       ForeignLayout

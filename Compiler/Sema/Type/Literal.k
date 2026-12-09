@@ -120,6 +120,11 @@ import Sema::Type::Conversion::{
     untyped_int_kind,
 }
 import Sema::Type::FormatRule::FormatRule
+import Sema::Type::LaneRules::{
+    LaneOps,
+    as_lane,
+    lane_elem_of,
+}
 import Sema::Type::OverloadResolution::{
     ArgInfo,
     ListShape,
@@ -1544,6 +1549,31 @@ pub class <T: type> LiteralTyping {
 
     fn type_list_literal(self, n: *ListLiteralExpr, expected: *Type?) -> *Type? {
         var ex: *Type? = canon_unqual(self.dyn()->tu.strip_nullable(expected))
+        // A lane vector or mask: exactly N elements, each typed against the
+        // lane type (`bool` for a mask), evaluated in order.
+        var *lane_v? = as_lane(ex)
+        if lane_v != &null {
+            var *le? = lane_elem_of(self.dyn()->sc, unwrap!(lane_v))
+            var bad  = false
+            for var i: usize = 0; i < n->elements.size(); ++i {
+                var t: *Type? = self.dyn()->type_of(n->elements[i], le)
+                if t == &null || !self.dyn()->check_convertible(n->elements[i], le) {
+                    bad = true
+                }
+            }
+
+            if LaneOps(self.dyn()->sc, &self.dyn()->tu).literal_count(
+                n,
+                unwrap!(lane_v),
+                n->elements.size(),
+            ) || bad {
+                self.dyn()->poison_only(n)
+                return &null
+            }
+
+            return ex
+        }
+
         var elem_expected: *Type? = self.dyn()->tu.container_elem(ex)
         var elem:          *Type? = elem_expected
         var hole:          *Expr? = null

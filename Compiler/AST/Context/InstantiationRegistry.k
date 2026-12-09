@@ -421,13 +421,23 @@ pub enum AdtShape derives u8 {
 /// (`hole`) a deferred f-string hole (FormatHole::dep), whose formatter is
 /// chosen once its type is. Recorded by ArrayIndexCheck where the body is
 /// typed, read at each instance (ExtentInstanceCheck), which may be in a
-/// later TU, after the body was lowered.
+/// later TU, after the body was lowered. A lane form over a type parameter
+/// (`lane_form`) is the third kind: its lane rules wait for the instance.
 pub class ExtentLiteral {
     pub var owner: *Decl?      = null ///< representative of the generic whose instances bind the extent.
     pub var type_: *Type?      = null ///< the literal's canonical type at the pattern; a hole's value type, qualifiers kept.
     pub var count: usize       = 0 ///< the literal's elements; 0 for a hole.
     pub var at:    SourceRange
     pub var hole:  bool        = false
+    /// A lane form whose type argument only an instance knows: its
+    /// LaneFormKind + 1, 0 for any other site; `type_` is that argument.
+    pub var lane_form: u8 = 0
+    /// The lane form's call, whose operand rules the instance reruns on the
+    /// substituted argument types.
+    pub var lane_call: *Expr? = null
+    /// A shuffle index that names a value parameter: `type_` is its value
+    /// node, `count` is `2N`, or 0 when only the instance knows N.
+    pub var lane_index: bool = false
 
     pub fn ExtentLiteral(self) { }
 }

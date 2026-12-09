@@ -45,6 +45,7 @@ eval if defined!(__UEFI__) {
 }
 
 import module::cold
+import module::start as sys_start
 
 /// The OS's number for an open object: a file descriptor, or the bits of a
 /// Windows HANDLE. A plain value: copying it copies no ownership.

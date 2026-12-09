@@ -119,6 +119,8 @@ import AST::Node::CanonicalNodes::{
     canon_has_const,
     canon_quals,
     canon_unqual,
+    is_reserved_lane_name,
+    lane_shape_of,
 }
 import AST::Node::Casting::{
     cast,
@@ -197,6 +199,10 @@ import Sema::Type::Conversion::{
     ConvClass,
     Conversion,
     ImplicitRank,
+}
+import Sema::Type::LaneRules::{
+    LaneFormKind,
+    lane_form_kind,
 }
 import Sema::Type::Literal::{
     LiteralTyping,
@@ -1041,6 +1047,21 @@ pub class ExprTyper
             }
 
             return &null
+        }
+
+        // A lane form or lane type named outside a call: N left it unbound
+        // for CallTyping, which only a call reaches.
+        if !n->is_bound() && !n->is_poisoned() {
+            var nm = self.sc->ctx->get_spelling(n->name)
+            if is_reserved_lane_name(nm) {
+                var k = lane_form_kind(nm)
+                var what = if (lane_shape_of(nm).reserved) => (f"'{nm}' is a type, not a value")
+                           else => (if (k == LaneFormKind::Lane
+                                        || k == LaneFormKind::Mask) => (f"'{nm}' names a type and cannot be used as a value")
+                                    else => f"'{nm}' is a builtin form and is only called")
+                self.fail(n, DiagID::SC001E, what)
+                return &null
+            }
         }
 
         if !n->is_bound() {

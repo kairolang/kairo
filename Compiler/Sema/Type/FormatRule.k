@@ -59,6 +59,7 @@ import Location::SourceRange::SourceRange
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
+import Sema::Type::LaneRules::as_lane
 import Sema::Type::OverloadResolution::{
     ArgInfo,
     OverloadResolution,
@@ -130,6 +131,18 @@ pub class FormatRule {
             h->kind    = FormatKind::Ptr
             h->cast_to = self.tu->builtin(BuiltinKind::USize)
             return true
+        }
+
+        // A lane vector or mask prints its lanes as a list, each as the lane
+        // type's own hole would print it, with the hole's spec.
+        var *lv? = as_lane(v)
+        if lv != &null {
+            h->kind = format_kind_of(
+                if (lv->is_mask) => (BuiltinKind::Bool) else => lv->lane,
+            )
+
+            h->lanes = lv->lanes
+            return h->kind != FormatKind::COUNT
         }
 
         var bk = self.tu->kind_of(v)

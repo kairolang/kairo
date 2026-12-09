@@ -138,7 +138,9 @@ extend EmitIR {
                 "static constexpr " + sz + " " + gn + " = (",
             )
 
+            self._eval_ctx += 1
             self.emit(unwrap!(n->iterable))
+            self._eval_ctx -= 1
             self._cg->out()->spell(
                 at,
                 ")." + LowerTargets::eval_buf_count() + ";",
@@ -151,7 +153,9 @@ extend EmitIR {
                 ) + " = []() consteval { ::" + LowerTargets::eval_arr() + "<" + et + ", " + gn + "> a{}; auto b = (",
             )
 
+            self._eval_ctx += 1
             self.emit(unwrap!(n->iterable))
+            self._eval_ctx -= 1
             self._cg->out()->spell(
                 at,
                 "); for (" + sz + " k = 0; k < " + gn + "; ++k) a." + LowerTargets::eval_arr_values() + "[k] = b." + LowerTargets::eval_buf_data() + "[k]; return a; }();",
@@ -188,7 +192,9 @@ extend EmitIR {
             )
         } else {
             self._cg->out()->spell(at, "(")
+            self._eval_ctx += 1
             self.emit(unwrap!(n->iterable))
+            self._eval_ctx -= 1
             self._cg->out()->spell(at, ")[" + I + "];")
         }
 

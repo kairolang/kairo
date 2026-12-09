@@ -112,6 +112,23 @@ import Codegen::Spell::Spell::{
 }
 import Token::TokenKind::TokenKind
 
+/// Whether a constant expression or a compile-time body holds a `+ - * /`
+/// EmitIR spells through fop there (Speller::eval_float_arith). Stops
+/// descending once one is found.
+pub class EvalFloatScan derives RecursiveASTVisitor<EvalFloatScan> {
+    pub var found: bool = false
+
+    fn EvalFloatScan(self) { }
+
+    fn visit_expr(self, e: *Expr) -> bool {
+        if !self.found && Speller::eval_float_arith(e) {
+            self.found = true
+        }
+
+        return !self.found
+    }
+}
+
 /// Every hoisted local declaration (Speller::is_hoisted_local) a TU's
 /// program holds, in source order, an enclosing one before those nested in
 /// it. The plan roots each one as an own declaration and EmitIR emits each

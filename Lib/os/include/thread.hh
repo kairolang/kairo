@@ -13,6 +13,9 @@
 
 #include <stddef.h>
 
+/* os_x86_measure_hz, for x86 with no scheduler */
+#include "x86_hz.h"
+
 extern "C" {
 void              *os_thread_create(void (*entry)(void *), void *arg, size_t        stack) noexcept;
 void               os_thread_join(void *thread) noexcept;

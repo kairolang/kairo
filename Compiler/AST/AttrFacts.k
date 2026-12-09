@@ -112,11 +112,54 @@ pub class AttrFacts {
     }
 
     /// `@unavailable` on `d` or, for an instance, on its pattern: such a
-    /// declaration is never emitted (every use is SC396E, so a program that
-    /// builds calls none).
+    /// function is never emitted (every use is SC396E, so a program that
+    /// builds calls none). An enum variant or a field still is: the
+    /// record's layout does not depend on the tier.
     pub static fn is_unavailable(d: *Decl?) -> bool {
         var nm = LangAttrs::unavailable()
         return AttrFacts::find(d, nm) != &null || AttrFacts::find(decl_pattern(d), nm) != &null
+    }
+
+    /// The `@target` attribute that decides `f`'s target features: on `f`,
+    /// else on the first declaration of its chain (every declaration
+    /// agrees, RedeclMerge), else, for an instance, on its pattern.
+    pub static fn target_entry(f: *FunctionDecl?) -> *AnnotationEntry? {
+        if f == &null {
+            return &null
+        }
+
+        var nm  = LangAttrs::target()
+        var *e? = AttrFacts::find(f, nm)
+        if e != &null {
+            return e
+        }
+
+        var unsafe *c = f->canonical_decl()
+        if c != &null {
+            e = AttrFacts::find(unsafe (c as *FunctionDecl), nm)
+            if e != &null {
+                return e
+            }
+        }
+
+        return AttrFacts::find(decl_pattern(f), nm)
+    }
+
+    /// The string of `f`'s `@target("...")` (target_entry), as written;
+    /// "" without one or for an argument that is no plain string literal,
+    /// which TargetCheck reports.
+    pub static fn target_text(f: *FunctionDecl?) -> string {
+        var *e? = AttrFacts::target_entry(f)
+        if e == &null || unwrap!(e)->args.size() != 1 {
+            return ""
+        }
+
+        var *sl? = dyn_cast_if_present<StringLiteralExpr>(unwrap!(e)->args[0])
+        if sl == &null || unwrap!(sl)->is_format() || unwrap!(sl)->is_bytes() {
+            return ""
+        }
+
+        return AttrFacts::string_text(sl)
     }
 
     /// The N of one `@align(N)`: a single integer literal that is a power

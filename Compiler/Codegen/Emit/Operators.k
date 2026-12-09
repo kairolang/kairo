@@ -75,6 +75,7 @@ import Codegen::Emit::Decls
 import Codegen::Emit::EmitIR::EmitIR
 import Codegen::Emit::Exprs
 import Codegen::Emit::Forms
+import Codegen::Emit::Lanes
 import Codegen::Emit::Literals
 import Codegen::Emit::Locals
 import Codegen::Emit::Stmts
@@ -141,7 +142,7 @@ extend EmitIR {
             return false
         }
 
-        if self._dependent_arith(n->lhs->type_) {
+        if Speller::dependent_arith(n->lhs->type_) {
             return false
         }
 
@@ -204,18 +205,6 @@ extend EmitIR {
         return !isa_and_present<InterfaceDecl>(d)
     }
 
-    /// `t` is a generic parameter (or a witness's member type) of the body:
-    /// its arithmetic is decided per instance.
-    priv fn _dependent_arith(self, t: *Type?) -> bool {
-        if t == &null || t->canonical == &null {
-            return false
-        }
-
-        var *c? = canon_unqual(t->canonical)
-        return c != &null
-            && (c->kind == TypeKind::GenericParamType || c->kind == TypeKind::AssocType)
-    }
-
     /// `a OP b` on dependent operands: both bound, then the lambda.
     priv fn _dep_binary(self, at: SourceRange, k: TokenKind, a: fn(), b: fn()) {
         var d = self._bind_depth
@@ -235,7 +224,18 @@ extend EmitIR {
         WrapForms::open(self._cg->out(), at, ta, d)
         WrapForms::int_arm(self._cg->out(), at, k, ta, tb, d)
         s->spell(at, "} else { return ")
-        WrapForms::native(self._cg->out(), at, k, ta, tb)
+        var eop = Speller::eval_op(k)
+        if eop >= 0 && self._in_eval() {
+            // the instance's float arithmetic on the routines;
+            // fop keeps any other type's operator
+            s->spell(
+                at,
+                "::" + LowerTargets::lane_helper("fop") + f"<{eop}>(" + ta + ", " + tb + ")",
+            )
+        } else {
+            WrapForms::native(self._cg->out(), at, k, ta, tb)
+        }
+
         s->spell(at, "; } }();")
         self._form_close(at)
         self._bind_depth = d
@@ -311,6 +311,13 @@ extend EmitIR {
             var cop = p.copy() + " " + OperatorFacts::cxx_symbol(
                 OperatorFacts::compound_of(k),
             ) + " " + tb
+            var eop = Speller::eval_op(k)
+            if eop >= 0 && self._in_eval() {
+                cop = p.copy() + " = ::" + LowerTargets::lane_helper(
+                    "fop",
+                ) + f"<{eop}>(" + p + ", " + tb + ")"
+            }
+
             if duck {
                 cop = "(::" + LowerTargets::nopanic_call() + "(), " + cop + ")"
             }
@@ -389,6 +396,10 @@ extend EmitIR {
             return
         }
 
+        if self._lane_unary(n) || self._lane_incdec(n) {
+            return
+        }
+
         var k             = n->op_token.kind
         var addr_or_deref = k == TokenKind::OpAmp || k == TokenKind::OpStar
         if self._record_operand(n->operand)
@@ -414,7 +425,7 @@ extend EmitIR {
             return
         }
 
-        if !n->no_wrap && incdec && self._dependent_arith(n->operand->type_) {
+        if !n->no_wrap && incdec && Speller::dependent_arith(n->operand->type_) {
             self._dep_update(
                 n->range,
                 n,
@@ -438,7 +449,7 @@ extend EmitIR {
         var neg_of_lit = k == TokenKind::OpMinus
             && lit_opnd != &null
             && isa<IntegerLiteralExpr>(lit_opnd)
-        if !n->no_wrap && negnot && self._dependent_arith(n->operand->type_) {
+        if !n->no_wrap && negnot && Speller::dependent_arith(n->operand->type_) {
             // `-a` is `0 - a` on the carrier; `~a` is its own (an integer's
             // `~` promotes, so the arm casts it back).
             var d = self._bind_depth
@@ -535,6 +546,10 @@ extend EmitIR {
             self._ice(n->range, "EmitIR: `===`; CoalesceLowering owns it")
         }
 
+        if self._lane_binary(n) {
+            return
+        }
+
         if (self._record_operand(n->lhs) || self._record_operand(n->rhs))
             && !self._deferred_record_op(n->resolved_op, n->lhs, n->rhs) {
             self._ice(
@@ -543,7 +558,26 @@ extend EmitIR {
             )
         }
 
-        var k     = n->op_token.kind
+        var k = n->op_token.kind
+        // float `+ - * /` in an eval context goes through fop, so a NaN
+        // result or a zero divisor evaluates as at run time
+        var eop = Speller::eval_op(k)
+        if eop >= 0 && Speller::ieee_float(n->type_) && self._in_eval() {
+            self._cg->out()->spell(
+                n->range,
+                "::" + LowerTargets::lane_helper("fop") + f"<{eop}>(",
+            )
+
+            // prvalues: a lane read is no object a reference binds
+            var ft = "static_cast<" + self._spell._type(n->type_) + ">("
+            self._cg->out()->spell(n->range, ft)
+            self._value(n->lhs, n->type_)
+            self._cg->out()->spell(n->range, "), " + ft)
+            self._value(n->rhs, n->type_)
+            self._cg->out()->spell(n->range, "))")
+            return
+        }
+
         var shift = k == TokenKind::OpLessLess || k == TokenKind::OpGreaterGreater
         var ints = if (shift) => (self._wraps_shift(n->type_) && self._wraps_shift(n->lhs->type_))
                    else => (self._wraps(n->type_)
@@ -597,8 +631,8 @@ extend EmitIR {
             )
 
             return
-        } else if self._dependent_arith(n->lhs->type_)
-            && (shift || self._dependent_arith(n->rhs->type_))
+        } else if Speller::dependent_arith(n->lhs->type_)
+            && (shift || Speller::dependent_arith(n->rhs->type_))
             && (k == TokenKind::OpPlus
                 || k == TokenKind::OpMinus
                 || k == TokenKind::OpStar
@@ -881,6 +915,10 @@ extend EmitIR {
             }
         }
 
+        if self._lane_assign(n) {
+            return
+        }
+
         // Plain `=` on records is copy/move assignment; CopyMoveLowering
         // decides which. Compound assignment on a record is a user operator.
         if n->op_token.kind != TokenKind::OpEqual {
@@ -900,14 +938,28 @@ extend EmitIR {
                 return
             }
 
+            var eop = Speller::eval_op(ck)
+            if eop >= 0 && Speller::ieee_float(n->lhs->type_) && self._in_eval() {
+                self._cg->out()->spell(
+                    n->range,
+                    "(::" + LowerTargets::lane_helper("fopa") + f"<{eop}>(",
+                )
+
+                self.emit(n->lhs)
+                self._cg->out()->spell(n->range, ", ")
+                self._value(n->rhs, n->lhs->type_)
+                self._cg->out()->spell(n->range, "))")
+                return
+            }
+
             if ck != TokenKind::TkUnknown && self._wide_float(n->lhs->type_) {
                 self._wide_compound(n, ck)
                 return
             }
 
             if ck != TokenKind::TkUnknown
-                && self._dependent_arith(n->lhs->type_)
-                && (cshift || self._dependent_arith(n->rhs->type_)) {
+                && Speller::dependent_arith(n->lhs->type_)
+                && (cshift || Speller::dependent_arith(n->rhs->type_)) {
                 self._dep_update(n->range, n, n->lhs, ck, n->rhs, false, false)
 
                 return
@@ -981,7 +1033,12 @@ extend EmitIR {
         self._cg->out()->spell(n->range, "(")
         self.emit(n->lhs)
         self._cg->out()->create(n->op_token)
-        self._value(n->rhs, want)
+        if n->op_token.kind == TokenKind::OpEqual {
+            self._field_value(n->rhs, want, self._field_of(n->lhs))
+        } else {
+            self._value(n->rhs, want)
+        }
+
         self._cg->out()->spell(n->range, ")")
     }
 }

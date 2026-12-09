@@ -292,9 +292,10 @@ eval if defined!(__x86_64__) || defined!(__i386__) {
                 23,
                 .Popcnt,
             ) | bit_at(c, 25, .Aes) | bit_at(c, 30, .Rdrand)
-            // OSXSAVE: the OS turned XSAVE on, so XGETBV exists
+            // OSXSAVE: the OS turned XSAVE on, so XGETBV exists; the unsafe
+            // call is that check, xgetbv is built for xsave and this is not
             if ((c >> 27) & 1) != 0 {
-                const xcr0 = x86::xgetbv(0)
+                const xcr0 = unsafe x86::xgetbv(0)
                 avx    = (xcr0 & 0x6) == 0x6
                 avx512 = avx && (xcr0 & 0xE0) == 0xE0
             }

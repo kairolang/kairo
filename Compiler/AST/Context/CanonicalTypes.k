@@ -87,6 +87,8 @@ import AST::Node::CanonicalNodes::{
     BoundsState,
     BuiltinKind,
     BuiltinType,
+    LaneQueryType,
+    LaneVectorType,
     QUAL_CONST,
     QUAL_VOLATILE,
     QualifiedType,
@@ -336,6 +338,101 @@ pub class CanonicalTypeStore {
         }
 
         return self._builtins[i]
+    }
+
+    /// The lane vector or mask of `lanes` lanes of `lane`: one
+    /// singleton per shape. `lane` of a mask is the signed integer of its
+    /// width. `align_bits` is the target's alignment for the shape;
+    /// the first caller fixes it, and every caller of one build computes the
+    /// same answer from the one command-line level.
+    pub fn lane_vector(self,
+                       lane:       BuiltinKind,
+                       lanes:      u32,
+                       is_mask:    bool,
+                       align_bits: usize) -> *Type? {
+        var h = canon_hash_u64(0, (TypeKind::LaneVectorType as u8))
+        h = canon_hash_u64(h, (lane as u8) as u64)
+        h = canon_hash_u64(
+            h,
+            ((lanes as u64) << 1) | (if (is_mask) => (1 as u64) else => (0 as u64)),
+        )
+
+        var lock = kairo::std::LockGuard(self._mu)
+        var *b?  = self._bucket(h)
+        if b != &null {
+            for var i: usize = 0; i < b->size(); ++i {
+                var *c = (*b)[i]
+                if c->kind != TypeKind::LaneVectorType {
+                    continue
+                }
+
+                var *lv = cast<LaneVectorType>(c)
+                if lv->lane == lane && lv->lanes == lanes && lv->is_mask == is_mask {
+                    return c
+                }
+            }
+        }
+
+        var unsafe *lt = self._alloc<LaneVectorType>()
+        lt->kind       = TypeKind::LaneVectorType
+        lt->range      = SourceRange::invalid()
+        lt->type_flags = FlagSet<Type::TypeFlags, u8>()
+        lt->lane       = lane
+        lt->lanes      = lanes
+        lt->is_mask    = is_mask
+        lt->size_bits  = (builtin_info(lane)->bits as u64) * (lanes as u64)
+        lt->align_bits = align_bits
+        lt->init_annotations(&self._arena)
+        lt->init_spans(&self._arena)
+
+        var unsafe *ty = lt
+        ty->canonical = unsafe (ty as *LaneVectorType?)
+        self._insert(h, unsafe (ty as *LaneVectorType))
+        return unsafe (ty as *LaneVectorType)
+    }
+
+    /// THE lane query of the dependent `base` (`__builtin_simd_lane<V>`,
+    /// or `__builtin_simd_mask<V>` with `is_mask`).
+    pub fn lane_query(self, base: *Type?, is_mask: bool) -> *Type? {
+        if base == &null {
+            return &null
+        }
+
+        var h = canon_hash_u64(0, (TypeKind::LaneQueryType as u8))
+        h = canon_hash_ptr(h, unsafe (type_word(base) as unsafe *void))
+        h = canon_hash_u64(h, if (is_mask) => (1 as u64) else => (0 as u64))
+        var lock = kairo::std::LockGuard(self._mu)
+        var *b?  = self._bucket(h)
+        if b != &null {
+            for var i: usize = 0; i < b->size(); ++i {
+                var *c = (*b)[i]
+                if c->kind != TypeKind::LaneQueryType {
+                    continue
+                }
+
+                var *q = cast<LaneQueryType>(c)
+                if q->base == base && q->is_mask == is_mask {
+                    return c
+                }
+            }
+        }
+
+        var unsafe *qt = self._alloc<LaneQueryType>()
+        qt->kind       = TypeKind::LaneQueryType
+        qt->range      = SourceRange::invalid()
+        qt->type_flags = FlagSet<Type::TypeFlags, u8>()
+        qt->base       = base
+        qt->is_mask    = is_mask
+        qt->init_annotations(&self._arena)
+        qt->init_spans(&self._arena)
+
+        var unsafe *ty = qt
+        ty->canonical = unsafe (ty as *LaneQueryType?)
+        self._absorb_flags(unsafe (ty as *LaneQueryType), base)
+        ty->type_flags.set(Type::TypeFlags::IsDependent)
+        ty->type_flags.set(Type::TypeFlags::IsInstantiationDependent)
+        self._insert(h, unsafe (ty as *LaneQueryType))
+        return unsafe (ty as *LaneQueryType)
     }
 
     /// The canonical nominal type for `decl` instantiated at `args`.

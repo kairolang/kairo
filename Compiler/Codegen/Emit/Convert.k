@@ -25,6 +25,7 @@ import AST::DeclFacts
 import AST::DeclFacts::decl_pattern
 import AST::ExprFacts::expr_instance_typed
 import AST::ExprFacts::is_temporary
+import AST::ExprFacts::strip_parens
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LangMembers,
@@ -60,9 +61,12 @@ import AST::Node::Declarations::{
 }
 import AST::Node::Expressions::{
     BinaryOperatorExpr,
+    CallExpr,
     CastMode,
     ParenExpr,
     TypeCastExpr,
+    UnaryOperatorExpr,
+    UnsafeExpr,
     VariantInitExpr,
 }
 import AST::Node::PrimaryExpressions::{
@@ -84,10 +88,12 @@ import Codegen::Emit::Calls
 import Codegen::Emit::Decls
 import Codegen::Emit::EmitIR::EmitIR
 import Codegen::Emit::Exprs
+import Codegen::Emit::Lanes
 import Codegen::Emit::Literals
 import Codegen::Emit::Operators
 import Codegen::Emit::Stmts
 import Codegen::Spell::Spell::Speller
+import Token::TokenKind::TokenKind
 
 extend EmitIR {
     /// Emit `e` where a value of `want` is required: the exactness cast
@@ -120,6 +126,11 @@ extend EmitIR {
             return
         }
 
+        if self._c_alias_value(e, want, subst) {
+            self._cast_to(unwrap!(want), unwrap!(e), "reinterpret_cast", subst)
+            return
+        }
+
         if self._needs_cast(e, want, subst) {
             if self._nullable_convert(e, want, subst) {
                 return
@@ -147,6 +158,108 @@ extend EmitIR {
         }
 
         self.emit(unwrap!(e))
+    }
+
+    /// `e` stored into `fd` (an assignment, a field of a literal): where the
+    /// field is an imported pointer to a C integer alias, the value is cast
+    /// to the header's spelling (FieldDecl::cxx_alias_spelling()), which
+    /// Kairo's spelling of the same type does not name (`unsigned long *`
+    /// for `UINTN *` on riscv64). Same object, same width: Sema accepted it.
+    prot fn _field_value(self, e: *Expr?, want: *Type?, fd: *FieldDecl?) {
+        var *x? = strip_parens(e)
+        if fd == &null
+            || x == &null
+            || fd->cxx_alias_spelling().size() == 0
+            || isa<NullLiteralExpr>(x)
+            || !self._is_pointer(fd->type_) {
+            self._value(e, want)
+            return
+        }
+
+        self._cg->out()->spell(
+            unwrap!(e)->range,
+            "reinterpret_cast<" + fd->cxx_alias_spelling() + ">(",
+        )
+
+        self._value(e, want)
+        self._cg->out()->spell(unwrap!(e)->range, ")")
+    }
+
+    /// The field place `e` names (`b.p`, `cell.v`, `self.f`), or null.
+    prot fn _field_of(self, e: *Expr?) -> *FieldDecl? {
+        var *x?  = self._strip_unsafe(e)
+        var *ni? = dyn_cast_if_present<NamedIdentExpr>(x)
+        if ni != &null {
+            return dyn_cast_if_present<FieldDecl>(ni->resolved_decl)
+        }
+
+        var *ch? = dyn_cast_if_present<ChainExpr>(x)
+        if ch == &null || ch->steps.size() == 0 {
+            return &null
+        }
+
+        return dyn_cast_if_present<FieldDecl>(
+            ch->steps.get(ch->steps.size() - 1)->resolved_decl,
+        )
+    }
+
+    priv fn _strip_unsafe(self, e: *Expr?) -> *Expr? {
+        var *x? = strip_parens(e)
+        while x != &null && isa<UnsafeExpr>(x) {
+            x = strip_parens(cast<UnsafeExpr>(x)->operand)
+        }
+
+        return x
+    }
+
+    priv fn _is_pointer(self, t: *Type?) -> bool {
+        return t != &null
+            && t->canonical != &null
+            && isa_and_present<PointerType>(canon_unqual(t->canonical))
+    }
+
+    /// `e` has the header's spelling of a pointer to a C integer alias where
+    /// `want` is the same Kairo pointer, which C++ spells with the target's
+    /// natural integer: a call of an imported function returning one
+    /// (FFILinkage::cxx_alias_return), a read of an imported field of that
+    /// type, or the address of an imported alias field (`&cell.v`, `UINTN`).
+    /// The value is cast to Kairo's spelling (_value).
+    priv fn _c_alias_value(self, e: *Expr?, want: *Type?, subst: *InstanceEntry?) -> bool {
+        if e == &null || want == &null || !self._is_pointer(want) || !self._is_pointer(e->type_) {
+            return false
+        }
+
+        if want->is_dependent() || self._needs_cast(e, want, subst) {
+            return false
+        }
+
+        var *x?    = self._strip_unsafe(e)
+        var *call? = dyn_cast_if_present<CallExpr>(x)
+        if call != &null {
+            var *f? = dyn_cast_if_present<FunctionDecl>(
+                self._callee_decl(call->callee),
+            )
+
+            return f != &null && f->cxx_alias_return
+        }
+
+        var *u? = dyn_cast_if_present<UnaryOperatorExpr>(x)
+        if u != &null {
+            if u->is_mode_marker
+                || u->materialize
+                || u->fix != UnaryOperatorExpr::Fix::Prefix
+                || u->op_token.kind != TokenKind::OpAmp {
+                return false
+            }
+
+            var *af? = self._field_of(u->operand)
+            return af != &null
+                && af->cxx_alias_spelling().size() > 0
+                && !self._is_pointer(af->type_)
+        }
+
+        var *fd? = self._field_of(x)
+        return fd != &null && fd->cxx_alias_spelling().size() > 0 && self._is_pointer(fd->type_)
     }
 
     /// -fnonnull-safe-pointers: `e`, written where a safe `*T` is wanted,
@@ -1276,6 +1389,10 @@ extend EmitIR {
             return
         }
 
+        if self._lane_cast(n) {
+            return
+        }
+
         // `a as [T;]` on an array: the same view an implicit site gets.
         if self._array_view(n->operand, n->target, &null)
             || self._const_slice_view(n->operand, n->target, &null) {
@@ -1329,7 +1446,11 @@ extend EmitIR {
             kind = "const_cast"
         }
 
-        if n->mode == CastMode::Unsafe {
+        // CastTyping's reinterpret rung, whatever the spelling: `v as usize
+        // as c::HANDLE` reinterprets as `as unsafe *void` does. A lowering's
+        // cast never ran CastTyping, so its mode is the whole verdict.
+        var reinterp = n->mode == CastMode::Unsafe || n->reinterpret
+        if reinterp {
             kind = "reinterpret_cast"
         }
 
@@ -1397,7 +1518,7 @@ extend EmitIR {
         var dep_tgt = n->target != &null
             && (n->target->is_dependent() || n->target->is_instantiation_dependent())
         if kind == "reinterpret_cast"
-            && n->mode == CastMode::Unsafe
+            && reinterp
             && !n->base_adjust
             && (dep_opnd || dep_tgt)
             && self._type_is_pointer(n->target)
@@ -1416,7 +1537,7 @@ extend EmitIR {
         // `&null as unsafe *T` (O28d): `nullptr` is a std::nullptr_t, which
         // reinterpret_cast refuses to retype as a pointer; static_cast is the
         // null pointer conversion.
-        if n->mode == CastMode::Unsafe && self._is_null_literal(n->operand) {
+        if reinterp && self._is_null_literal(n->operand) {
             kind = "static_cast"
         }
 
@@ -1427,7 +1548,7 @@ extend EmitIR {
         // it would pick reinterpret_cast anyway, but the pair still goes
         // through `const volatile void *` first so the bits are all that
         // survive whatever clang decides relates them.
-        if n->mode == CastMode::Unsafe && self._drops_quals(n->operand->type_, n->target) {
+        if reinterp && self._drops_quals(n->operand->type_, n->target) {
             // Unless the two are related (base_adjust): then the C-style
             // cast's static_cast is exactly the adjustment wanted.
             var bridge = self._record_pointee(n->operand->type_)

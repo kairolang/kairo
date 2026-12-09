@@ -130,6 +130,9 @@ pub class ExtensionIndex {
     /// checked after this one): matched by the target's spelled leaf.
     pub var hidden_unresolved: [*ExtensionDecl]
     pub var built:             bool             = false
+    /// A resolved block of the walk is a `final extend`
+    /// (MemberLookup::any_closing_extension).
+    pub var closing: bool = false
 
     fn ExtensionIndex(self) { }
 

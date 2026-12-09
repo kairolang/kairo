@@ -59,6 +59,8 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::{
     AssocType,
     BoundsState,
+    LaneQueryType,
+    LaneVectorType,
     QUAL_CONST,
     QualifiedType,
     RecordType,
@@ -108,6 +110,11 @@ import Sema::Check::ConstEval::ConstEval
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
+import Sema::Type::LaneRules::{
+    as_lane,
+    lane_elem_of,
+    lane_mask_of,
+}
 import Sema::Type::TypeUtil::TypeUtil
 import Token::TokenKind::TokenKind
 
@@ -951,6 +958,24 @@ pub class Substitution {
                     vt,
                     v->vmag,
                 )
+            } case TypeKind::LaneQueryType {
+                // `__builtin_simd_lane<V>` under V := a lane vector or mask is
+                // its lane type. Over any other type the query stays,
+                // so the call that made the instance is still typed and the
+                // instance is checked: its `requires` (SC300E) or the lane
+                // forms of its body (a type-argument error, ExtentInstanceCheck).
+                var *q  = cast<LaneQueryType>(t)
+                var *b? = self.substitute(q->base)
+                if b == &null {
+                    return &null
+                }
+
+                var *v? = as_lane(b)
+                if v == &null {
+                    return self.sc->types->lane_query(b, q->is_mask)
+                }
+
+                return if (q->is_mask) => (lane_mask_of(self.sc, unwrap!(v))) else => lane_elem_of(self.sc, unwrap!(v))
             } case TypeKind::AssocType {
                 // `T::Node` under T := C is C's Node: the instance fact,
                 // computed from the conformer's declared alias (Compiler/Spec/Generics.md#decisions),
@@ -2488,6 +2513,11 @@ pub class Substitution {
 
         if self.tu.is_bool(t) {
             return "'bool' has no zero state: a default would have to guess true or false"
+        }
+
+        var *lv? = dyn_cast_if_present<LaneVectorType>(canon_unqual(t))
+        if lv != &null && lv->is_mask {
+            return f"'{lv->spelling()}' has no zero state: each lane is true or false, as a 'bool' is"
         }
 
         if self.tu.nullable_inner(t) != &null {

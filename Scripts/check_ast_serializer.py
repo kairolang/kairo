@@ -46,6 +46,8 @@ REFUSED = {
     "BuiltinType": "canonical type: build-wide, interned by Sema",
     "RecordType": "canonical type: names a declaration of any file",
     "AssocType": "canonical type: build-wide, interned by Sema",
+    "LaneVectorType": "canonical type: one per shape in the store; the tree spells it as a name",
+    "LaneQueryType": "canonical type: made by Sema from a __builtin_simd_lane/mask name",
     "SubstGenericParamType": "made by Sema's substitution around a canonical type",
     "VariantInitExpr": "minted by VariantInitLowering around a resolved enum declaration",
 }
@@ -60,6 +62,7 @@ NOT_AST = {
     "CxxDefault": "ParamDecl::cxx_default, written by Sema/Foreign (DeclImport)",
     "FloatLayout": "a builtin type's description, not a node",
     "BuiltinInfo": "a builtin type's description, not a node",
+    "LaneShape": "lane_shape_of's answer about a spelling, not a node",
     "ExtensionGate": "Sema's fact about a conditional extension (ExtensionDecl::gate), not a node",
 }
 

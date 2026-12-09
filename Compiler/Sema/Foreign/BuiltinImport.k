@@ -147,6 +147,32 @@ pub class BuiltinImport {
         return self._oracle->predefined(name)
     }
 
+    /// Is `name` a predefined macro of the compile line with the feature
+    /// words `extra` added (BuiltinsSet::predefined_with): `defined!` in a
+    /// file with a `@set_file_target` line.
+    fn macro_predefined_with(self, const extra: string, const name: string) -> bool {
+        if self._oracle == &null {
+            return false
+        }
+
+        var lock = kairo::std::LockGuard(self._mu)
+        return self._oracle->predefined_with(extra, name)
+    }
+
+    /// The compile line's target as the backend makes its subtarget: the
+    /// triple, the CPU and the feature words (BuiltinsSet::target_triple).
+    /// False with no oracle, which leaves all three empty.
+    fn target_words(self, @inout triple: string, @inout cpu: string, @inout feats: string) -> bool {
+        if self._oracle == &null || !self._oracle->ready() {
+            return false
+        }
+
+        (triple) = self._oracle->target_triple()
+        (cpu)    = self._oracle->target_cpu()
+        (feats)  = self._oracle->target_features()
+        return true
+    }
+
     /// The scope a builtin decl answers from, for the resolution trace.
     fn scope(self) -> *DeclContext {
         return self._tu

@@ -281,6 +281,11 @@ pub class EmitIR {
     /// assignment to a place, a postfix's old value), for temporaries no
     /// inner form shadows: saved and restored around each, as _ef_depth is.
     prot var _bind_depth: u32 = 0
+    /// Nesting depth of the constant expressions the backend evaluates
+    /// outside a compile-time body: an eval binding's initializer, `eval e`,
+    /// an `eval if` condition, a requires predicate, an `eval for`'s
+    /// iterable (_in_eval).
+    prot var _eval_ctx: u32 = 0
     /// The expression that is a whole statement (an ExpressionStmt's, a C
     /// for's update), parens stripped: a binding form there leaves its
     /// trailing value out, which clang warns is unused.
@@ -745,6 +750,20 @@ pub class EmitIR {
     /// A body a constant expression may run: `consteval` or `constexpr`.
     prot fn _compile_time(self, f: *FunctionDecl) -> bool {
         return f->is_eval() || f->is_constexpr()
+    }
+
+    /// Whether the expression being spelled may be constant-evaluated: its
+    /// float arithmetic then goes through the lane float routines,
+    /// since the backend's evaluator refuses a NaN result or a zero divisor.
+    /// The routines' helpers keep the operator at run time, so a constexpr
+    /// body run at run time computes as before, uncontracted.
+    prot fn _in_eval(self) -> bool {
+        if self._eval_ctx > 0 {
+            return true
+        }
+
+        var *f? = self._cur_fn
+        return f != &null && self._compile_time(unwrap!(f))
     }
 
     /// `f` is an eval field's initializer thunk (FieldInitLowering): a

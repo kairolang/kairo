@@ -1148,6 +1148,28 @@ pub fn register_kairo_flags(cmd: *Command) {
         "turn off one of Kairo's own LLVM passes by name (repeatable; --print-kairo-passes lists them)",
     )
 
+    // The function target attribute's `arch=` levels against the bundled
+    // LLVM: a developer check the levels table's test runs.
+    cmd->define<FlagKind::Bool>(
+        "check-target-levels",
+        "",
+        "check-target-levels",
+        "check every '@target' arch= level of --target's architecture against the bundled LLVM, one line per level; then exit",
+        false,
+    )
+
+    cmd->mark_hidden("check-target-levels")
+    cmd->inputs_optional_with("check-target-levels")
+    cmd->define<FlagKind::String>(
+        "check-target-levels-drop",
+        "",
+        "check-target-levels-drop",
+        "with --check-target-levels: take one feature out of one level's row first (<level>:<feature>), which the check must report",
+        "",
+    )
+
+    cmd->mark_hidden("check-target-levels-drop")
+
     cmd->define<FlagKind::Bool>(
         "print-kairo-passes",
         "",

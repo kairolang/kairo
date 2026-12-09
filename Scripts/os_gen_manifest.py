@@ -11,7 +11,7 @@ HEADERS = {
               "netinet/in.h", "netinet/tcp.h", "poll.h", "pthread.h", "spawn.h", "stddef.h", "stdint.h", "stdio.h",
               "stdlib.h", "sys/file.h", "sys/ioctl.h", "sys/resource.h", "sys/socket.h", "sys/stat.h", "sys/time.h",
               "sys/uio.h", "sys/un.h", "sys/utsname.h", "sys/wait.h", "termios.h", "time.h", "unistd.h"],
-    "linux": ["sched.h", "sys/auxv.h", "sys/epoll.h", "sys/eventfd.h", "sys/random.h", "sys/syscall.h",
+    "linux": ["features.h", "sched.h", "sys/auxv.h", "sys/epoll.h", "sys/eventfd.h", "sys/random.h", "sys/syscall.h",
               "sys/sysinfo.h", "sys/timerfd.h"],
     "darwin": ["sys/event.h", "sys/sysctl.h", "mach-o/dyld.h", "sys/random.h"],
     "freebsd": ["sys/event.h", "sys/sysctl.h", "pthread_np.h", "sys/cpuset.h", "sys/procdesc.h", "sys/random.h",
@@ -171,6 +171,9 @@ EXCLUDE_PATTERNS = [
     (r"F_FS[A-Z_]*", "NetBSD fs-ctl command bits: F_FSCTL is (int)0x80000000, read back as 2147483648"),
 ]
 RENAME_PREFIXES = ("_SC_", "_PC_", "_CS_", "__WASI_")        # emitted without the leading underscore (and __WASI_)
+# Reserved names taken anyway, under these Kairo names: glibc's release, which a module tests at compile time (a
+# program never runs on a glibc older than the one it was built against).
+RENAME_EXACT = {"__GLIBC__": "GLIBC", "__GLIBC_MINOR__": "GLIBC_MINOR"}
 
 # Names a user may not declare in Kairo or that clash with a Kairo keyword: none of the uppercase names does, so the
 # list is empty; the lowercase rule already removed `interface`, `delete` and the rest.

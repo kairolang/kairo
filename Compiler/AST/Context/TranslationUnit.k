@@ -456,6 +456,13 @@ pub class TranslationUnit derives DeclContext {
     /// the attribute.
     pub var global_alloc:    *Decl?      = null
     pub var global_alloc_at: SourceRange = SourceRange::invalid()
+    /// `@set_file_target("avx2,fma")`: the string as written, "" when the
+    /// file has none; `file_target_at` spans the line. Every function the
+    /// file declares is built with the features, and the file's level
+    /// includes them. Part of the file's interface: an importer
+    /// reads it for the functions it calls.
+    pub var file_target:    string
+    pub var file_target_at: SourceRange = SourceRange::invalid()
     /// Visibility facts (AST/VisibilityFacts.k): the directory of the
     /// nearest module.k above the file ("" in no module), and whether the
     /// file is builtin or std. Written once per build by the driver before
@@ -507,6 +514,8 @@ pub class TranslationUnit derives DeclContext {
         self.pin_segments.set_allocator(&ctx->pp_alloc, 4)
         self.global_alloc    = &null
         self.global_alloc_at = SourceRange::invalid()
+        self.file_target     = ""
+        self.file_target_at  = SourceRange::invalid()
     }
 
     /// The overlay of the import written in a block that binds `ident` at
@@ -618,6 +627,8 @@ pub class TranslationUnit derives DeclContext {
         self.pin_extra_range = SourceRange::invalid()
         self.global_alloc    = &null
         self.global_alloc_at = SourceRange::invalid()
+        self.file_target     = ""
+        self.file_target_at  = SourceRange::invalid()
 
         // Sema's and the driver's: the overlay and the dep log sit in
         // pp_alloc and die with it, but name decls of the dropped tree.

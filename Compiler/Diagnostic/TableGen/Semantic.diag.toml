@@ -3449,9 +3449,16 @@ group = "attributes"
 
     the attribute only applies to certain declarations or statements, such as a function, and was written on another kind.
 
+    `@target("...")` stands on a function, and not on one that is entered with no call that could check the CPU: `main`, an `eval fn`, an `async` function, a generator, a virtual method or an override, a method that implements an interface requirement, or a `@crash_handler`, `@oom_handler` or `@signal_handler` function.
+
+    ```kairo
+    @target("avx2")
+    fn main() -> i32 { return 0 }       // error: '@target' cannot be on 'main'
+    ```
+
     ## how to fix
 
-    remove the attribute, or move it to a declaration it applies to.
+    remove the attribute, or move it to a declaration it applies to. For `@target`, put the work in a function of its own and call it, inside `unsafe`, after checking the CPU.
     """
 
 [SC144]
@@ -3464,9 +3471,19 @@ group = "attributes"
 
     the arguments written on the attribute do not match what it takes; the message says which one is wrong.
 
+    `@target` takes one string: the backend's feature names for the compile's architecture, separated by commas with no spaces, and at most one `arch=<level>` naming an ISA level of the architecture (`x86-64-v3`, `armv8.2-a`, `rva23u64`). It only adds features, so `no-` names, `cpu=` and `tune=` are not taken, and a CPU name is no level.
+
+    ```kairo
+    @target("avx2,fma")                 // accepted on x86-64
+    fn k() { }
+
+    @target("arch=haswell")             // error: unknown arch level 'haswell' for x86-64
+    fn m() { }
+    ```
+
     ## how to fix
 
-    correct the argument.
+    correct the argument. For a feature of another architecture, guard the function with `eval if defined!(...)`.
     """
 
 [SC145]
@@ -8537,9 +8554,10 @@ group = "attributes"
     explain = """
     # use of an unavailable declaration
 
-    the function or `eval` constant is marked `@unavailable("reason")`: it exists in the source,
-    and on this target or in this configuration it cannot be used. every use is this error: a
-    call, a function value of it, a reference to the constant. the message carries the reason
+    the function, `eval` constant, enum variant or field is marked `@unavailable("reason")`: it
+    exists in the source, and on this target or in this configuration it cannot be used. every
+    use is this error: a call, a function value of it, a reference to the constant, the variant
+    in an expression or a `match` pattern, a read or write of the field. the message carries the reason
     the author gave, and a note points at the attribute.
 
     a use inside another `@unavailable` declaration is not reported, so a group of declarations

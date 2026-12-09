@@ -87,7 +87,11 @@ import AST::DeclFacts::{
     misplaced_pack,
     visibility_decl,
 }
-import AST::ExprFacts::callee_decl
+import AST::ExprFacts::{
+    callee_decl,
+    lane_query_of,
+    lane_query_value,
+}
 import AST::Kind::ExprKind::ExprKind
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
@@ -106,6 +110,7 @@ import AST::Node::CanonicalNodes::{
     AssocType,
     BuiltinKind,
     BuiltinType,
+    LaneVectorType,
     QUAL_CONST,
     RecordType,
     canon_unqual,
@@ -1080,7 +1085,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             var *ta = if (is_size) => (cast<SizeOfExpr>(e)->type_arg)
                       else => cast<AlignOfExpr>(e)->type_arg
             var *s? = self._subst(ta, d)
-            if s == &null || (!isa<BuiltinType>(s)) && !isa<PointerType>(s) {
+            if s == &null
+                || (!isa<BuiltinType>(s)) && !isa<PointerType>(s) && !isa<LaneVectorType>(s) {
                 return out
             }
 
@@ -1106,7 +1112,22 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         if isa<CallExpr>(e) {
-            var *c       = cast<CallExpr>(e)
+            var *c = cast<CallExpr>(e)
+            // A lane query: known once its type argument is.
+            var lq = lane_query_of(c)
+            if !lq.word.is_empty() {
+                var *sn = unwrap!(dyn_cast_if_present<NamedIdentExpr>(self.tu.strip_parens(c->callee)))
+                var *qt? = self._subst(sn->generic_args.get(0)->ty, d)
+                if qt == &null || unwrap!(qt)->is_dependent() {
+                    return out
+                }
+
+                lq.t      = qt
+                out.known = true
+                out.v     = (lane_query_value(lq) as i64)
+                return out
+            }
+
             var *callee? = callee_decl(c)
             if callee == &null || c->args.size() != 0 {
                 return out

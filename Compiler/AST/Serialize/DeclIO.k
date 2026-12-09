@@ -340,6 +340,7 @@ fn <N: type> io_ffi(ar: *ASTArchive, n: *N) {
             "FFILinkage::cxx_return_spelling",
         )
 
+        ar->sema_false(n->cxx_alias_return, "FFILinkage::cxx_alias_return")
         ar->sema_false(n->ffi_c_variadic, "FFILinkage::ffi_c_variadic")
         ar->sema_false(n->ffi_explicit, "FFILinkage::ffi_explicit")
         ar->sema_false(n->ffi_noexcept, "FFILinkage::ffi_noexcept")
@@ -639,6 +640,11 @@ fn io_field_decl(ar: *ASTArchive, n: *Declarations::FieldDecl) {
         ar->sema_false(n->fold_pin_neg, "FieldDecl::fold_pin_neg")
         ar->sema_zero(n->fold_pin_mag, "FieldDecl::fold_pin_mag")
         ar->sema_false(n->is_bitfield, "FieldDecl::is_bitfield")
+        ar->sema_zero(
+            n->cxx_alias_spellings.size() as u64,
+            "FieldDecl::cxx_alias_spellings",
+        )
+
         ar->sema_false(n->is_anonymous_union, "FieldDecl::is_anonymous_union")
         ar->sema_is(
             n->init_fold == Declarations::FieldFold::None,

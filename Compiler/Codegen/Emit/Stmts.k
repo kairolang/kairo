@@ -899,7 +899,10 @@ extend EmitIR {
         }
 
         self._if_cond = if (unpred) => (&null) else => cx
+        var ev = n->is_eval as u32
+        self._eval_ctx += ev
         self.emit(n->cond)
+        self._eval_ctx -= ev
         self._if_cond = saved_cond
         if unpred {
             self._cg->out()->spell(n->cond->range, ")")

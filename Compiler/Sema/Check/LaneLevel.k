@@ -1,0 +1,699 @@
+/// --- The Kairo Project --------------------- Sema/Check/LaneLevel.k --- ///
+///
+/// A lane vector passed by value across a CPU-level boundary.
+///
+///   \detail
+///     A lane vector whose width has a by-value form that depends on a
+///     feature (`__builtin_f32x8` and `avx` on x86-64) crosses a call by value
+///     only where both sides use one form. The file's level is the one both
+///     sides of a call inside this build share, so what is checked here is
+///     the side that is not built with it:
+///
+///       a function another file or C can call, not `inline` and not
+///       generic (fn_crosses_tu, `@export`): the file's level has every
+///       feature;
+///       a call of an imported function that is a real call: the same, from
+///       the calling file (imported text);
+///       a function value type written with one by value: the same;
+///       `--kernel-mode` on x86-64, or an architecture with no row: no
+///       by-value occurrence at all.
+///
+///     A by-value occurrence is a parameter or the result, of a lane type or
+///     of a type holding one by value (held_lanes); a pointer and an `@inout`
+///     parameter are not. What `@target` adds (direct calls inside
+///     a file, the conversion of a function built with it) is
+///     TargetCheck's, which reads the occurrences from here.
+///
+///   Part of the Kairo Project, under the Apache License v2.0 with the
+///   Kairo Runtime Library Exception.
+///
+///   See: https://www.kairolang.org/LICENSE
+///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+///   Copyright (c) 2026 Dhruvan Kartik
+///
+/// ------------------------------------------------------------------------ ///
+
+ffi "c++" import "vector"
+
+import AST::AttrFacts::AttrFacts
+import AST::DeclFacts::{
+    decl_generic_params,
+    decl_is_imported,
+}
+import AST::ExprFacts::{
+    callee_decl,
+    lane_bitcast_callee,
+}
+import AST::Kind::TypeKind::TypeKind
+import AST::Node::Base::{
+    Decl,
+    Expr,
+    Type,
+}
+import AST::Node::CanonicalNodes::{
+    BuiltinKind,
+    LaneVectorType,
+    canon_unqual,
+    lane_spelling_raw,
+}
+import AST::Node::Casting::{
+    cast,
+    dyn_cast_if_present,
+    isa_and_present,
+}
+import AST::Node::Declarations::{
+    FunctionDecl,
+    ParamDecl,
+}
+import AST::Node::Expressions::{
+    CallExpr,
+    ClosureExpr,
+    LANE_PATH_FMA,
+    LANE_PATH_MINMAX,
+    LANE_PATH_PSHUFB,
+    LANE_PATH_SQRT,
+    LANE_PATH_SWIZZLE,
+    LANE_PATH_TBL,
+}
+import AST::Node::Types::FunctionPointerType
+import AST::ParamMode::ParamMode
+import AST::VisibilityFacts::{
+    decl_in_library,
+    fn_crosses_tu,
+}
+import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
+import Diagnostic::DiagBuilder::DiagBuilder
+import Diagnostic::Registry::DiagID
+import Interop::Clang::Subtarget::{
+    TargetFamily,
+    feature_words,
+    subtarget_fuses,
+    target_family,
+}
+import Location::SourceRange::SourceRange
+import Sema::SemaContext::SemaContext
+import Sema::Type::LaneRules::{
+    LaneArch,
+    LaneFormKind,
+    as_lane,
+    held_lanes,
+    lane_arch,
+    lane_key_features,
+    lane_level_has,
+    lane_query_kind,
+}
+import Sema::Type::TargetFeatures::{
+    fn_set,
+    level_set,
+    line_level_set,
+    target_words,
+    this_file_line_adds,
+}
+import Sema::Type::TypeUtil::TypeUtil
+
+/// One by-value occurrence of a lane type in a signature: a parameter or
+/// the result whose type `ty` is a lane type or holds the `held` ones.
+pub class LaneOcc {
+    pub var ty:   *Type?            = null
+    pub var held: [*LaneVectorType]
+    pub var at:   SourceRange       = SourceRange::invalid()
+    pub var verb: string
+}
+
+/// `t` as a by-value occurrence at `at`: the lane types it holds by
+/// value, none when it is no occurrence.
+pub fn lane_by_value(sc: *SemaContext, t: *Type?, at: SourceRange, const verb: string) -> LaneOcc {
+    var o = LaneOcc { ty: t, at: at, verb: verb.copy() }
+    if t != &null && t->canonical != &null && !unwrap!(t->canonical)->is_dependent() {
+        held_lanes(sc, t, &o.held, 0)
+    }
+
+    return o
+}
+
+/// Every by-value lane type of the function value type `ft`'s signature,
+/// as one occurrence at `at`.
+pub fn fn_type_lanes(sc: *SemaContext, ft: *FunctionPointerType, at: SourceRange) -> LaneOcc {
+    var o = lane_by_value(sc, ft->return_type, at, "")
+    for var i: usize = 0; i < ft->params.size(); ++i {
+        if i < ft->modes.size() && ft->modes[i] == ParamMode::Inout {
+            continue
+        }
+
+        var p = lane_by_value(sc, ft->params[i], at, "")
+        for var j: usize = 0; j < p.held.size(); ++j {
+            if !(p.held[j] in o.held) {
+                o.held.push(p.held[j])
+            }
+        }
+    }
+
+    return o
+}
+
+/// The note a line file's function value diagnostics add: the code that
+/// calls through a function value is built at the compile line's level,
+/// whatever the file's `@set_file_target` line says.
+pub fn fn_value_level_note() -> string {
+    return "a function value passes its arguments at the compile line's level; '@set_file_target' does not change that"
+}
+
+/// Each by-value occurrence in `f`'s signature, in order.
+pub fn lane_occurrences(sc: *SemaContext, f: *FunctionDecl) -> [LaneOcc] {
+    var out: [LaneOcc]
+    for var i: usize = 0; i < f->params.size(); ++i {
+        var *p = f->params[i]
+        if p->is_self || p->mode == ParamMode::Inout {
+            continue
+        }
+
+        var o = lane_by_value(sc, p->type_, p->range, "takes")
+        if o.held.size() > 0 {
+            out.push(o)
+        }
+    }
+
+    if f->return_type != &null {
+        var o = lane_by_value(sc, f->return_type, unwrap!(f->return_type)->range, "returns")
+        if o.held.size() > 0 {
+            out.push(o)
+        }
+    }
+
+    return out
+}
+
+pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
+    pub var  sc:  *SemaContext
+    priv var _tu: TypeUtil
+    /// The file's level `B` (TargetFeatures::level_set), asked once.
+    priv var _level:      [string]
+    priv var _glue:       [string]
+    priv var _level_done: bool     = false
+    /// The functions around the walk, innermost last; null for a closure,
+    /// which is built at the file's level.
+    priv var _fns: [*FunctionDecl?]
+    /// FS of `_fs_of` (TargetFeatures::fn_set), asked once per function.
+    priv var _fs:       [string]
+    priv var _fs_of:    *FunctionDecl? = null
+    priv var _fs_valid: bool           = false
+
+    fn LaneLevelCheck(self, sc: *SemaContext) {
+        self.sc  = sc
+        self._tu = TypeUtil(sc)
+    }
+
+    fn run(self) {
+        var *tu? = self.sc->tu
+        if tu == &null || tu->program == &null {
+            return
+        }
+
+        self.run(tu)
+    }
+
+    /// The features `v`'s by-value form needs that the file's level lacks.
+    /// The level is the backend's feature set for the compile line and the
+    /// file's `@set_file_target` line; with no backend to ask, the
+    /// compile line's feature macros. `glue`: the level of the code that
+    /// calls through a function value, the compile line's alone, since the
+    /// backend builds the file there and only its functions carry the line.
+    priv fn _lacks(self, v: *LaneVectorType, glue: bool = false) -> [string] {
+        if !self._level_done {
+            self._level      = level_set(self.sc)
+            self._glue       = line_level_set(self.sc)
+            self._level_done = true
+        }
+
+        var *lv           = if (glue) => (&self._glue) else => &self._level
+        var out: [string]
+        var fs = lane_key_features(lane_arch(self.sc), v->width_bits())
+        for var i: usize = 0; i < fs.size(); ++i {
+            var has = if (lv->is_empty()) => (lane_level_has(self.sc, fs[i].mac))
+                      else => fs[i].name in *lv
+            if !has {
+                out.push(fs[i].name.copy())
+            }
+        }
+
+        return out
+    }
+
+    /// The features the by-value forms of `o`'s lane types need that the
+    /// file's level lacks, each once, as `'avx512f' and 'avx'`; "" when it
+    /// has them all.
+    priv fn _missing(self, o: *LaneOcc, glue: bool = false) -> string {
+        var seen: [string]
+        var out            = ""
+        for var i: usize = 0; i < o->held.size(); ++i {
+            var ls = self._lacks(o->held[i], glue)
+            for var j: usize = 0; j < ls.size(); ++j {
+                if ls[j] in seen {
+                    continue
+                }
+
+                seen.push(ls[j].copy())
+                if out.size() > 0 {
+                    out += " and "
+                }
+
+                out += "'" + ls[j] + "'"
+            }
+        }
+
+        return out
+    }
+
+    /// `o`'s type as a message names it: the lane type itself, or the type
+    /// holding it.
+    priv fn _occ_name(self, o: *LaneOcc) -> string {
+        return self._tu.str(o->ty)
+    }
+
+    /// For a type that holds a lane type, the note naming the held one whose
+    /// form needs the most of what the level lacks; nothing for a lane type.
+    priv fn _note_held(self, b: *DiagBuilder, o: *LaneOcc) {
+        if o->held.size() == 0 || as_lane(o->ty) != &null {
+            return
+        }
+
+        var *w = o->held[0]
+        var wn = self._lacks(w).size()
+        for var i: usize = 1; i < o->held.size(); ++i {
+            var n = self._lacks(o->held[i]).size()
+            if n > wn {
+                w  = o->held[i]
+                wn = n
+            }
+        }
+
+        b->note(
+            o->at.start,
+            f"'{self._occ_name(o)}' holds '{w->spelling()}' by value",
+        )
+    }
+
+    /// Why no lane vector crosses a call by value at all on this compile
+    /// ('s last row), or "".
+    priv fn _no_vector_registers(self) -> string {
+        var a   = lane_arch(self.sc)
+        var *ci = self.sc->ctx->ci
+        if (a == LaneArch::X86_64 || a == LaneArch::X86_64Mac)
+            && ci != &null
+            && ci->codegen.kernel_mode {
+            return "a lane vector cannot be passed by value when the target has no vector registers enabled ('--kernel-mode')"
+        }
+
+        if a == LaneArch::Unknown {
+            var nm = if (ci != &null) => (ci->target.arch_name.copy()) else => "this target"
+            return f"passing a lane vector by value is not available for '{nm}' yet"
+        }
+
+        return ""
+    }
+
+    /// The no-vector-registers error at `at` when the compile has no vector registers for a
+    /// by-value lane vector. True: reported.
+    priv fn _report_no_registers(self, at: SourceRange) -> bool {
+        var why = self._no_vector_registers()
+        if why.size() == 0 {
+            return false
+        }
+
+        var b = self.sc->diag->report(DiagID::SC001E, at.start, why)
+        b.first(at)
+        b.note(at.start, "pass a pointer")
+        b.emit()
+        return true
+    }
+
+    priv fn _by_value(self, t: *Type?, at: SourceRange, const verb: string) -> LaneOcc {
+        return lane_by_value(self.sc, t, at, verb)
+    }
+
+    priv fn _signature(self, f: *FunctionDecl) -> [LaneOcc] {
+        return lane_occurrences(self.sc, f)
+    }
+
+    fn visit_function_decl(self, f: *FunctionDecl) -> bool {
+        if decl_is_imported(f) || f->is_poisoned() {
+            return true
+        }
+
+        var exported = AttrFacts::export_name(f) != ""
+        var crosses = (fn_crosses_tu(f) || exported)
+            && !f->is_inline()
+            && decl_generic_params(f).size() == 0
+        var regs = self._no_vector_registers().size() > 0
+        var occ  = self._signature(f)
+        for var i: usize = 0; i < occ.size(); ++i {
+            var *o = &occ[i]
+            if regs {
+                self._report_no_registers(o->at)
+                continue
+            }
+
+            if !crosses {
+                continue
+            }
+
+            var miss = self._missing(o)
+            if miss.size() == 0 {
+                continue
+            }
+
+            var b = self.sc->diag->report(
+                DiagID::SC001E,
+                o->at.start,
+                f"'{self._tu.decl_name(f)}' is visible outside this file and {o->verb} '{self._occ_name(o)}' by value, which needs {miss} at this file's CPU level",
+            )
+
+            b.first(o->at)
+            self._note_held(&b, o)
+            if exported {
+                b.note(
+                    o->at.start,
+                    f"pass a pointer, or build this file at a level with {miss}",
+                )
+            } else {
+                b.note(
+                    o->at.start,
+                    "mark it 'inline' or 'priv', or pass a pointer",
+                )
+            }
+
+            b.emit()
+        }
+
+        return true
+    }
+
+    /// A call of an imported function that is a real call. An
+    /// imported `inline` one (the vendor intrinsics) is compiled into this
+    /// file at its level and crosses nothing.
+    fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
+        self._fns.push(n)
+        var *r = RecursiveASTVisitor<LaneLevelCheck>::traverse_function_decl(
+            self,
+            n,
+        )
+
+        self._fns.pop()
+        return r
+    }
+
+    fn traverse_closure_expr(self, n: *ClosureExpr) -> *ClosureExpr {
+        var none: *FunctionDecl? = null
+        self._fns.push(none)
+        var *r = RecursiveASTVisitor<LaneLevelCheck>::traverse_closure_expr(
+            self,
+            n,
+        )
+
+        self._fns.pop()
+        return r
+    }
+
+    /// FS of the function the walk is in (a closure's: the file's level).
+    priv fn _fn_features(self) -> *[string] {
+        var f: *FunctionDecl? = null
+        if self._fns.size() > 0 {
+            f = self._fns[self._fns.size() - 1]
+        }
+
+        if !self._fs_valid || self._fs_of != f {
+            self._fs       = fn_set(self.sc, f)
+            self._fs_of    = f
+            self._fs_valid = true
+        }
+
+        return &self._fs
+    }
+
+    /// The lane float unit is IEEE for `f64` lanes (`wide`, else `f32`) under the
+    /// features `fs`: x87, 32-bit ARM Advanced SIMD, PowerPC Altivec
+    /// and MIPS MSA are not.
+    priv fn _ieee_unit(self, fam: TargetFamily, fs: *[string], wide: bool) -> bool {
+        match fam {
+            case TargetFamily::X86 {
+                return (if (wide) => ("sse2") else => "sse") in *fs
+            } case TargetFamily::Arm {
+                return wide || !("neon" in *fs)
+            } case TargetFamily::Ppc {
+                return wide || "vsx" in *fs || !("altivec" in *fs)
+            } case TargetFamily::Mips {
+                return wide || !("msa" in *fs)
+            } default {
+                return true
+            }
+        }
+    }
+
+    /// CallExpr::lane_path of the form `n`: for each form that has
+    /// one, whether the features of the function it is written in give the
+    /// instruction on an IEEE unit. Anything else is the software path.
+    priv fn _lane_path(self, n: *CallExpr, k: LaneFormKind) -> u8 {
+        var fma  = k == LaneFormKind::Fma
+        var sqrt = k == LaneFormKind::Sqrt
+        var minmax = k == LaneFormKind::Min
+            || k == LaneFormKind::Max
+            || k == LaneFormKind::ReduceMin
+            || k == LaneFormKind::ReduceMax
+        var lookup = k == LaneFormKind::Lookup
+        if !fma && !sqrt && !minmax && !lookup {
+            return 0
+        }
+
+        var *v? = as_lane(
+            if (n->args.size() > 0) => (n->args[0]->type_) else => n->type_,
+        )
+
+        if v == &null || (!lookup && !v->is_float_lanes()) {
+            return 0
+        }
+
+        var w = target_words(self.sc)
+        if !w.ok {
+            return 0
+        }
+
+        var *fs = self._fn_features()
+        if "soft-float" in *fs {
+            return 0
+        }
+
+        var fam = target_family(w.triple)
+        if lookup {
+            if v->lane_bits() != 8 || v->lanes != 16 {
+                return 0
+            }
+
+            if fam == TargetFamily::X86 && "ssse3" in *fs {
+                return LANE_PATH_PSHUFB
+            }
+
+            if fam == TargetFamily::AArch64 && "neon" in *fs {
+                return LANE_PATH_TBL
+            }
+
+            if fam == TargetFamily::Wasm && "simd128" in *fs {
+                return LANE_PATH_SWIZZLE
+            }
+
+            return 0
+        }
+
+        var wide = v->lane == BuiltinKind::F64
+        if !self._ieee_unit(fam, fs, wide) {
+            return 0
+        }
+
+        var fd   = (if (wide) => ("d") else => "f") in *fs
+        var a64  = fam == TargetFamily::AArch64 && "fp-armv8" in *fs
+        var risc = (fam == TargetFamily::RiscV64 || fam == TargetFamily::RiscV32) && fd
+        if fma {
+            var fuses = subtarget_fuses(
+                w.triple,
+                w.cpu,
+                feature_words(*fs),
+                wide,
+                true,
+            )
+
+            return if (fuses) => (LANE_PATH_FMA) else => 0
+        }
+
+        if sqrt {
+            var has = fam == TargetFamily::X86
+                || a64
+                || risc
+                || fam == TargetFamily::Wasm
+                || fam == TargetFamily::S390x
+                || (fam == TargetFamily::LoongArch && fd)
+                || (fam == TargetFamily::Ppc && "vsx" in *fs)
+            return if (has) => (LANE_PATH_SQRT) else => 0
+        }
+
+        // The backend expands `minimum` / `maximum` inline here; elsewhere
+        // it may call `fminimumf`, which no C library this ships has.
+        var inline_mm = fam == TargetFamily::X86 || a64 || risc || fam == TargetFamily::Wasm
+        return if (inline_mm) => (LANE_PATH_MINMAX) else => 0
+    }
+
+    fn visit_call_expr(self, n: *CallExpr) -> bool {
+        if n->is_poisoned() {
+            return true
+        }
+
+        var lk = lane_query_kind(n)
+        if lk != LaneFormKind::Unknown {
+            n->lane_path = self._lane_path(n, lk)
+            return true
+        }
+
+        var *bc? = lane_bitcast_callee(n)
+        if bc != &null && decl_in_library(bc) {
+            self._bitcast_mask(n)
+            return true
+        }
+
+        var *f? = dyn_cast_if_present<FunctionDecl>(callee_decl(n))
+
+        if f == &null || !decl_is_imported(f) || f->is_inline() {
+            return true
+        }
+
+        var occ = self._signature(unwrap!(f))
+        if occ.size() == 0 {
+            return true
+        }
+
+        if self._report_no_registers(n->range) {
+            return true
+        }
+
+        var nm = self._tu.decl_name(f)
+        for var i: usize = 0; i < occ.size(); ++i {
+            var *o   = &occ[i]
+            var miss = self._missing(o)
+            if miss.size() == 0 {
+                continue
+            }
+
+            var b = self.sc->diag->report(
+                DiagID::SC001E,
+                n->range.start,
+                f"'{nm}' is an imported function that {o->verb} '{self._occ_name(o)}' by value, which needs {miss} at this file's CPU level",
+            )
+
+            b.first(n->range)
+            self._note_held(&b, o)
+            b.note(
+                n->range.start,
+                f"pass a pointer, or build this file at a level with {miss}",
+            )
+
+            b.emit()
+            return true
+        }
+
+        return true
+    }
+
+    /// The bitcast-of-mask error: `__builtin_bitcast` with a mask on either side. A mask's
+    /// bits are its stored lanes (0 and -1); `as` is how it converts.
+    priv fn _bitcast_mask(self, n: *CallExpr) {
+        var *m? = as_lane(n->type_)
+        if (m == &null || !m->is_mask) && n->args.size() == 1 {
+            m = as_lane(n->args[0]->type_)
+        }
+
+        if m == &null || !m->is_mask {
+            return
+        }
+
+        var iv = lane_spelling_raw(
+            'i' as u8,
+            m->lane_bits() as u64,
+            m->lanes as u64,
+        )
+
+        self.sc->diag->report(
+            DiagID::SC001E,
+            n->range.start,
+            f"'__builtin_bitcast' does not take a mask; write 'm as {iv}'",
+        ).first(n->range)->emit()
+    }
+
+    /// A written function value type with a by-value lane vector.
+    /// A type no source wrote (a binding's inferred type) has no place to
+    /// report at: the value it came from is checked where it is written.
+    fn visit_type(self, t: *Type) -> bool {
+        if t->kind != TypeKind::FunctionPointerType
+            || t->canonical == &null
+            || t->range.is_invalid() {
+            return true
+        }
+
+        var *ft? = dyn_cast_if_present<FunctionPointerType>(
+            canon_unqual(t->canonical),
+        )
+
+        if ft == &null {
+            return true
+        }
+
+        self._fn_value_type(unwrap!(ft), t->range)
+        return true
+    }
+
+    /// A closure is a function value of its own type.
+    fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
+        if n->type_ == &null || unwrap!(n->type_)->canonical == &null {
+            return true
+        }
+
+        var *ft? = dyn_cast_if_present<FunctionPointerType>(
+            canon_unqual(unwrap!(n->type_)->canonical),
+        )
+
+        if ft != &null {
+            self._fn_value_type(unwrap!(ft), n->range)
+        }
+
+        return true
+    }
+
+    /// The function value type form for the function value type `ft` at
+    /// `at`: code calling through a function value passes at the compile
+    /// line's level, which a `@set_file_target` line does not raise.
+    priv fn _fn_value_type(self, ft: *FunctionPointerType, at: SourceRange) {
+        var o = fn_type_lanes(self.sc, ft, at)
+        if o.held.size() == 0 {
+            return
+        }
+
+        if self._report_no_registers(at) {
+            return
+        }
+
+        var miss = self._missing(&o, true)
+        if miss.size() == 0 {
+            return
+        }
+
+        var b = self.sc->diag->report(
+            DiagID::SC001E,
+            at.start,
+            f"a function value of type '{self._tu.str(ft)}' needs {miss} at this file's CPU level",
+        )
+
+        b.first(at)
+        b.note(at.start, "take the vector by pointer")
+        if !this_file_line_adds(self.sc).is_empty() {
+            b.note(at.start, fn_value_level_note())
+        }
+
+        b.emit()
+    }
+}

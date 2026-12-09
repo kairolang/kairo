@@ -248,6 +248,7 @@ import AST::Node::Casting::{
 import AST::Node::Declarations
 import AST::Node::Expressions::ConstraintExpr
 import AST::Node::PrimaryExpressions::NamedIdentExpr
+import AST::Node::PrimaryExpressions::StringLiteralExpr
 import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
@@ -3342,6 +3343,47 @@ pub class RedeclMerge {
         cur->poison()
     }
 
+    /// The target features are part of what a call through any of the
+    /// chain's declarations may assume of the CPU: every declaration
+    /// states the same `@target`. They are no overload axis, so a pair that
+    /// differs only here is one function and lands in this check.
+    priv fn _check_target_agrees(self,
+                                 const name: string,
+                                 prev:       *Declarations::FunctionDecl,
+                                 cur:        *Declarations::FunctionDecl) {
+        var now    = self._target_phrase(cur)
+        var before = self._target_phrase(prev)
+        if now == before {
+            return
+        }
+
+        self.sc->diag->report(
+            DiagID::SC001E,
+            cur->range.start,
+            f"'{name}' is redeclared with different target features: {now} here, {before} before",
+        ).first(cur->range)->note(
+            prev->range.start,
+            f"previous declaration of '{name}' is here",
+        )->child_first(prev->range)->emit()
+        cur->poison()
+    }
+
+    /// One declaration's own `@target` string for a message, quoted, or
+    /// `none`.
+    priv fn _target_phrase(self, f: *Declarations::FunctionDecl) -> string {
+        var *e? = AttrFacts::find(f, LangAttrs::target())
+        if e == &null || unwrap!(e)->args.size() != 1 {
+            return "none"
+        }
+
+        var *sl? = dyn_cast_if_present<StringLiteralExpr>(unwrap!(e)->args[0])
+        if sl == &null {
+            return "none"
+        }
+
+        return "'" + AttrFacts::string_text(sl) + "'"
+    }
+
     /// `'@preserve_most'`, or the default convention, for a message.
     priv fn _conv_phrase(self, cc: u8) -> string {
         if cc == 0 {
@@ -3423,6 +3465,11 @@ pub class RedeclMerge {
         self._check_modifiers_agree(name, prev, cur)
         self._check_conv_agrees(name, prev, cur)
         self._check_always_inline_agrees(name, prev, cur)
+
+        // Two bodies are R029E below, whatever their target features.
+        if !(prev->has_body() && cur->has_body()) {
+            self._check_target_agrees(name, prev, cur)
+        }
 
         if prev->has_body() && cur->has_body() {
             var b = self.sc->diag->report(

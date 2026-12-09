@@ -1369,6 +1369,20 @@ pub class LangAttrs {
         return "always_inline"
     }
 
+    /// `@target("avx2,fma")`: the target features a function is built
+    /// with beyond its file's level (AttrFacts::target_text; TargetCheck).
+    pub static fn target() -> string {
+        return "target"
+    }
+
+    /// `@set_file_target("avx2,fma")`: the first line of a file, every
+    /// function the file declares built with the features. Not a
+    /// declaration attribute: ASTParse takes it as a file-scope item, as
+    /// it does `@set_global_allocator`.
+    pub static fn set_file_target() -> string {
+        return "set_file_target"
+    }
+
     /// The calling conventions (FunctionDecl::call_conv), stamped by
     /// ASTParse::apply_annotations_to_decl; at most one per function. The
     /// words and their codes are the ABI note's (Linker::API::LinkABI),
@@ -1559,7 +1573,8 @@ pub class LangAttrs {
         return "init_priority"
     }
 
-    /// `@unavailable("reason")` on a function or an `eval` constant: every
+    /// `@unavailable("reason")` on a function, an `eval` constant, an enum
+    /// variant or a field: every
     /// use is an error that names the reason (AttributeCheck::run_uses). The
     /// error sibling of `@deprecated`; a function may be a bare signature.
     pub static fn unavailable() -> string {
@@ -1658,6 +1673,10 @@ pub class LangAttrs {
                 return LangAttrs::unavailable()
             } case 42 {
                 return LangAttrs::always_inline()
+            } case 43 {
+                return LangAttrs::target()
+            } case 44 {
+                return LangAttrs::set_file_target()
             } default {
                 return ""
             }
@@ -3049,6 +3068,61 @@ pub class LowerTargets {
     /// `int[3]`, given a name a functional cast can use.
     pub static fn array_alias() -> string {
         return "__kairo_array"
+    }
+
+    /// # Lane vectors and masks (writer: InterfaceEmitter; readers: Speller, EmitIR)
+
+    /// `template <class T, int B> using __kairo_lv = T __attribute__((vector_size(B)));`
+    /// the lane vector of B bytes of T. An alias: one type per shape, the
+    /// GNU vector type C callers see.
+    pub static fn lane_vec() -> string {
+        return "__kairo_lv"
+    }
+
+    /// `template <class T, int B> struct __kairo_lm { __kairo_lv<T, B> v; };`
+    /// a mask: a record of one field, so a mask and the integer vector it is
+    /// stored as are two types to the backend's overloading.
+    pub static fn lane_mask() -> string {
+        return "__kairo_lm"
+    }
+
+    /// `using __kairo_lmk = void;` in the mask record: how a generic
+    /// f-string hole tells a mask from any other record (fmt_dyn).
+    pub static fn lane_mask_tag() -> string {
+        return "__kairo_lmk"
+    }
+
+    /// `template <class V> struct __kairo_lr { V v; };` what a lane helper
+    /// returns, read through `.v`. A helper is a baseline function called
+    /// from functions built with `@target` too, and the backend refuses a
+    /// vector wider than 128 bits passed or returned by value between a
+    /// function with `avx` and one without, even an inlined one: the
+    /// helpers take vectors by reference and return them in this record.
+    pub static fn lane_ret() -> string {
+        return "__kairo_lr"
+    }
+
+    /// The lane forms' helpers: `__kairo_l` + splat, any, all, bits, sh
+    /// (a shift by a scalar count), shv (by a count vector), fi (float to
+    /// integer lanes, saturating), min, max, abs, sqrt, fma, red (the
+    /// reductions) and tree ('s order), lookup and its instruction
+    /// forms pshufb, tbl and swizzle, q (the lane queries of a type
+    /// parameter), the lane float routines (sffma, sfsqrt, sfpack, sfdiv,
+    /// sfcmp, sfcvt, sfi2f, sff2i) and the eval forms built on them (fop,
+    /// fopa, fcmp, fcv on scalars; vop, vopa, vcmp, vcv on lanes).
+    pub static fn lane_helper(const form: string) -> string {
+        return "__kairo_l" + form
+    }
+
+    /// The header guard around the lane helpers.
+    pub static fn lane_guard() -> string {
+        return "__KAIRO_LANES"
+    }
+
+    /// The header guard around the eval float routines (`__kairo_lfop` and
+    /// what it runs), which the lane helpers build on.
+    pub static fn eval_float_guard() -> string {
+        return "__KAIRO_EVAL_FLOAT"
     }
 
     /// # a generator's push form (writers: InterfaceEmitter, EmitIR)

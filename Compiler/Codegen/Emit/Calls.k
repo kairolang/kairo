@@ -64,6 +64,7 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations::{
     AbiKind,
+    FieldDecl,
     FnBodyKind,
     FunctionDecl,
     InterfaceDecl,
@@ -103,6 +104,7 @@ import Codegen::Emit::EmitIR::{
     EmitIR,
 }
 import Codegen::Emit::Exprs
+import Codegen::Emit::Lanes
 import Codegen::Emit::Locals
 import Codegen::Emit::Names
 import Codegen::Emit::Operators
@@ -152,6 +154,10 @@ extend EmitIR {
     }
 
     priv fn _call_inner(self, n: *CallExpr) {
+        if self._lane_form_call(n) {
+            return
+        }
+
         // A deferred f-string hole (CallExpr::fmt_dyn): the preamble's
         // template picks the put at each instance. Its callee is a
         // placeholder bound to nothing; the arguments go as written.
@@ -1669,7 +1675,7 @@ extend EmitIR {
                 p = params[pi]
             }
 
-            var alias = self._alias_ptr_spelling(f, p, a)
+            var alias = self._alias_ptr_spelling(f, p, a, &null, i)
             if alias.size() > 0 {
                 self._cg->out()->spell(
                     a->range,
@@ -1717,17 +1723,28 @@ extend EmitIR {
     /// same width, and Sema already accepted the call, so the cast only
     /// tells C++ what Kairo knows. Never on a null literal: nullptr has no
     /// reinterpret_cast, and converts on its own.
-    priv fn _alias_ptr_spelling(self, f: *FunctionDecl?, p: *ParamDecl?, a: *Expr) -> string {
-        if f == &null || p == &null || !p->cxx_alias_ptr || p->is_self || p->is_pack {
-            return ""
-        }
-
+    /// A call through an imported function-pointer field `cf` (_fn_value_args)
+    /// casts argument `i` the same way, to the field's spelling of it.
+    priv fn _alias_ptr_spelling(self,
+                                f:  *FunctionDecl?,
+                                p:  *ParamDecl?,
+                                a:  *Expr,
+                                cf: *FieldDecl?,
+                                i:  usize) -> string {
         var *e = a
         while e != &null && isa<ParenExpr>(e) {
             e = cast<ParenExpr>(e)->inner
         }
 
         if e == &null || isa<NullLiteralExpr>(e) {
+            return ""
+        }
+
+        if cf != &null {
+            return unwrap!(cf)->cxx_alias_param(i)
+        }
+
+        if f == &null || p == &null || !p->cxx_alias_ptr || p->is_self || p->is_pack {
             return ""
         }
 
@@ -2234,6 +2251,10 @@ extend EmitIR {
     /// the type: `@inout` bare, `@move` cast to `T&&` from an lvalue, the
     /// rest through the exactness cast, as for a function's (_arg).
     priv fn _fn_value_args(self, n: *CallExpr, f: *FunctionPointerType) {
+        // Through an imported function-pointer field, a pointer to a C
+        // integer alias goes as the field's parameter spells it
+        // (FieldDecl::cxx_alias_param).
+        var *cf? = self._field_of(n->callee)
         for var i: usize = 0; i < n->args.size(); ++i {
             var *a = n->args[i]
             if i > 0 {
@@ -2272,13 +2293,23 @@ extend EmitIR {
                 continue
             }
 
-            // The value behind a `fn` value is not known to end what it is
-            // passed: a moved argument is an object of the call's own.
-            if self._value_arg(a, &null, &null, pt, &null) {
-                continue
+            var alias = self._alias_ptr_spelling(&null, &null, a, cf, i)
+            if alias.size() > 0 {
+                self._cg->out()->spell(
+                    a->range,
+                    "reinterpret_cast<" + alias + ">(",
+                )
             }
 
-            self._value(a, pt)
+            // The value behind a `fn` value is not known to end what it is
+            // passed: a moved argument is an object of the call's own.
+            if !self._value_arg(a, &null, &null, pt, &null) {
+                self._value(a, pt)
+            }
+
+            if alias.size() > 0 {
+                self._cg->out()->spell(a->range, ")")
+            }
         }
     }
 

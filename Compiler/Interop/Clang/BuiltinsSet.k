@@ -52,6 +52,10 @@ import Interop::Clang::ClangInstance::{
     setup_diagnostics,
     setup_target,
 }
+import Support::Ascii::{
+    split,
+    string_from_ref,
+}
 import std
 
 /// One row of BuiltinsSet's sorted list: a name viewing its _ids entry.
@@ -75,19 +79,30 @@ pub class BuiltinsSet {
     /// keys view _ids' entries.
     priv var _sorted: [BuiltinRow]
     priv var _ready:  bool         = false
+    /// What build() was given, for predefined_with's instances.
+    priv var _vfs:     llvm::IntrusiveRefCntPtr<llvm::vfs::FileSystem>
+    priv var _printer: unsafe *clang::TextDiagnosticPrinter            = &null
+    /// predefined_with's answers: feature words, and the macros defined
+    /// with them, by the same index. The caller serializes every call.
+    priv var _with_keys: [string]
+    priv var _with_sets: [[string]]
 
     fn BuiltinsSet(self) { }
 
     // Move-only: the destructor destroys `_ci`, so a copy would destroy it twice.
     // The source is left holding no instance.
     @move fn BuiltinsSet(self, other: Self) {
-        self._ci     = other._ci
-        self._ids    = std::move(other._ids)
-        self._predef = std::move(other._predef)
-        self._sorted = std::move(other._sorted)
-        self._ready  = other._ready
-        other._ci    = &null
-        other._ready = false
+        self._ci        = other._ci
+        self._ids       = std::move(other._ids)
+        self._predef    = std::move(other._predef)
+        self._sorted    = std::move(other._sorted)
+        self._ready     = other._ready
+        self._vfs       = other._vfs
+        self._printer   = other._printer
+        self._with_keys = std::move(other._with_keys)
+        self._with_sets = std::move(other._with_sets)
+        other._ci       = &null
+        other._ready    = false
     }
 
     fn op finally (self) {
@@ -123,6 +138,8 @@ pub class BuiltinsSet {
             return false
         }
 
+        self._vfs     = vfs
+        self._printer = printer
         var copy = cxx::std::make_shared<clang::CompilerInvocation>(*inv)
         copy->getPreprocessorOpts().Includes.clear() // no main file is ever entered.
 
@@ -151,38 +168,8 @@ pub class BuiltinsSet {
         // also carries --cxx-define / --cxx-undefine as `#define` / `#undef`
         // lines, so both apply in order: the set must agree with what a
         // header set's preprocessor holds after reading the same buffer.
-        var pd  = pp->getPredefines()
-        var all = llvm::StringRef(pd.data(), pd.size())
-        // The spellings outlive their views: sref of a temporary dangles.
-        var def_s   = "#define "
-        var undef_s = "#undef "
-        var nl_s    = "\n"
-        var stop_s  = " ("
-        var def     = kairo::sref(def_s)
-        var undef   = kairo::sref(undef_s)
-        var nl      = kairo::sref(nl_s)
-        var stop    = kairo::sref(stop_s)
-        while !all.empty() {
-            var pr   = all.split(nl)
-            var line = pr.first
-            all = pr.second
-            var is_def = line.starts_with(def)
-            if !is_def && !line.starts_with(undef) {
-                continue
-            }
-
-            var skip = def.size()
-            if !is_def {
-                skip = undef.size()
-            }
-
-            var rest = line.drop_front(skip)
-            var name = rest.substr(0, rest.find_first_of(stop))
-            if is_def {
-                self._predef.try_emplace(name, 1 as u32)
-            } else {
-                self._predef.erase(name)
-            }
+        for var n in BuiltinsSet::_predefined_names(pp) {
+            self._predef.try_emplace(kairo::sref(n), 1 as u32)
         }
 
         // Read back what got an ID. Iterating the table rather than the ID
@@ -221,6 +208,101 @@ pub class BuiltinsSet {
         return true
     }
 
+    /// The macros `pp`'s predefines buffer leaves defined, its `#define`
+    /// and `#undef` lines applied in order.
+    priv static fn _predefined_names(pp: *clang::Preprocessor) -> [string] {
+        var out: [string]
+        var pd            = pp->getPredefines()
+        var all           = llvm::StringRef(pd.data(), pd.size())
+        // The spellings outlive their views: sref of a temporary dangles.
+        var def_s   = "#define "
+        var undef_s = "#undef "
+        var nl_s    = "\n"
+        var stop_s  = " ("
+        var def     = kairo::sref(def_s)
+        var undef   = kairo::sref(undef_s)
+        var nl      = kairo::sref(nl_s)
+        var stop    = kairo::sref(stop_s)
+        while !all.empty() {
+            var pr   = all.split(nl)
+            var line = pr.first
+            all = pr.second
+            var is_def = line.starts_with(def)
+            if !is_def && !line.starts_with(undef) {
+                continue
+            }
+
+            var skip = def.size()
+            if !is_def {
+                skip = undef.size()
+            }
+
+            var rest = line.drop_front(skip)
+            var name = string_from_ref(rest.substr(0, rest.find_first_of(stop)))
+            if is_def {
+                if !(name in out) {
+                    out.push(name)
+                }
+
+                continue
+            }
+
+            var kept: [string]
+            for const *o in out {
+                if *o != name {
+                    kept.push(o->copy())
+                }
+            }
+
+            out = kept
+        }
+
+        return out
+    }
+
+    /// Whether `name` is a predefined macro of the compile line with the
+    /// feature words `extra` (`+avx2,+fma`) added: what `defined!` answers
+    /// in a file whose `@set_file_target` line adds them. Each
+    /// distinct `extra` makes one more parse-free instance, once. Not
+    /// thread-safe: the caller serializes every call.
+    pub fn predefined_with(self, const extra: string, const name: string) -> bool {
+        if !self._ready {
+            return false
+        }
+
+        for var i: usize = 0; i < self._with_keys.size(); ++i {
+            if self._with_keys[i] == extra {
+                return name in self._with_sets[i]
+            }
+        }
+
+        var names: [string]
+        var copy = cxx::std::make_shared<clang::CompilerInvocation>(
+            self._ci->getInvocation(),
+        )
+
+        for var w in split(extra, ',' as u8, false) {
+            copy->getTargetOpts().FeaturesAsWritten.push_back(
+                kairo::std::to_std_string(w),
+            )
+        }
+
+        var unsafe *ci = @cxx::new clang::CompilerInstance(copy)
+        if setup_diagnostics(ci, self._vfs, self._printer, false) && setup_target(ci) {
+            ci->createFileManager()
+            ci->createSourceManager()
+            ci->createPreprocessor(clang::TU_Complete)
+            var *ppw = &ci->getPreprocessor()
+            names = BuiltinsSet::_predefined_names(ppw)
+        }
+
+        @cxx::delete ci
+        var has = name in names
+        self._with_keys.push(extra.copy())
+        self._with_sets.push(names)
+        return has
+    }
+
     /// Is `name` one of the target's predefined macros. Read-only; any thread.
     pub fn predefined(self, const name: string) -> bool {
         if !self._ready {
@@ -228,6 +310,48 @@ pub class BuiltinsSet {
         }
 
         return self._predef.find(kairo::sref(name)) != self._predef.end()
+    }
+
+    /// The target the instance was made for, as the backend makes its
+    /// subtarget from the compile line: the triple. Read-only; any thread.
+    pub fn target_triple(self) -> string {
+        if !self._ready {
+            return ""
+        }
+
+        return kairo::std::from_std_string<string>(
+            self._ci->getTargetOpts().Triple,
+        )
+    }
+
+    /// The compile line's CPU (-target-cpu), "" when it names none.
+    pub fn target_cpu(self) -> string {
+        if !self._ready {
+            return ""
+        }
+
+        return kairo::std::from_std_string<string>(
+            self._ci->getTargetOpts().CPU,
+        )
+    }
+
+    /// The compile line's feature words (`+avx2`, `-sse4.1`), comma separated.
+    pub fn target_features(self) -> string {
+        var out = ""
+        if !self._ready {
+            return out
+        }
+
+        var *fs = &self._ci->getTargetOpts().FeaturesAsWritten
+        for i in 0..fs->size() {
+            if !out.is_empty() {
+                out += ","
+            }
+
+            out += kairo::std::from_std_string<string>((*fs)[i])
+        }
+
+        return out
     }
 
     /// The builtin ID `name` has here, or 0. Read-only; any thread.

@@ -94,6 +94,7 @@ import Interop::Clang::ClangInstance::{
     setup_target,
 }
 import Interop::Clang::ClangLocMap::ClangLocMap
+import Interop::Clang::Subtarget::subtarget_fuses
 import Location::SourceManager::SourceManager
 import Native::SharedVFS::{
     shared_layer_sync_cwd,
@@ -486,6 +487,25 @@ pub class ClangBackend {
     /// The Kairo passes --disable-kairo-pass turned off, by name.
     pub fn kairo_pass_off(self) -> [string] {
         return copy_strings(self._cfg.kairo_pass_off)
+    }
+
+    /// Kairo's contraction decides this compile: no --fp-contract,
+    /// --fp-model or fast-math word of the user's is on the line, each of
+    /// which decides the whole compile instead.
+    pub fn contract_is_default(self) -> bool {
+        for *a in self._cfg.extra_cc1 {
+            if a->starts_with("-ffp-contract=") || *a == "-ffast-math" {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// Kairo's default contraction for the compile line's level, `on` or
+    /// `off` (_decide_contract).
+    pub fn default_contract(self) -> string {
+        return self._contract.copy()
     }
 
     pub fn invocation(self) -> unsafe *clang::CompilerInvocation {
@@ -958,28 +978,6 @@ pub class ClangBackend {
         return copy_strings(self._target_args)
     }
 
-    /// Whether `sti` has the feature `name` on; false for a name its
-    /// target does not define, which checkFeatures alone would report on
-    /// stderr.
-    priv static fn _has_feature(sti:        unsafe *const llvm::MCSubtargetInfo,
-                                const name: string) -> bool {
-        var known = false
-        var feats = sti->getAllProcessorFeatures()
-        for fi in 0..feats.size() {
-            var unsafe *fk = kairo::llvm_compat::feature_key(unsafe &feats[fi])
-            if string(unsafe ((fk as unsafe *const u8) as *const u8)) == name {
-                known = true
-            }
-        }
-
-        if !known {
-            return false
-        }
-
-        var on = "+" + name
-        return sti->checkFeatures(kairo::sref(on))
-    }
-
     /// Kairo's default contraction on this target: `on` where the target
     /// has a fused multiply-add for f32 or f64, `off` elsewhere.
     ///
@@ -987,10 +985,8 @@ pub class ClangBackend {
     /// multiply and an add when it runs, but constant folding evaluates it
     /// as one fused operation, so the same expression could round two ways
     /// in one program; `off` rounds every evaluation alike and leaves the
-    /// pair to the optimizer. The test per architecture is
-    /// the subtarget feature its TargetLowering::isFMAFasterThanFMulAndFAdd
-    /// reads for a scalar f32 or f64. An architecture not listed here is
-    /// `off`: wasm and MIPS never fuse a scalar.
+    /// pair to the optimizer. The test per architecture and type is
+    /// subtarget_fuses; wasm and MIPS never fuse a scalar.
     ///
     /// The CPU and features are the compile line's own (the last
     /// -target-cpu and every -target-feature of the driver probe and of
@@ -1015,14 +1011,6 @@ pub class ClangBackend {
             if words[i] == "-target-cpu" {
                 cpu = words[i + 1].copy()
             } else if words[i] == "-target-feature" {
-                // clang's ARM frontend reads +soft-float-abi and drops it
-                // before the backend (ARMTargetInfo::initFeatureMap): no
-                // ARM subtarget defines it, and createMCSubtargetInfo
-                // warns on stderr for a feature it does not know.
-                if words[i + 1] == "+soft-float-abi" {
-                    continue
-                }
-
                 if !feats.is_empty() {
                     feats += ","
                 }
@@ -1031,52 +1019,9 @@ pub class ClangBackend {
             }
         }
 
-        var tt = llvm::Triple(
-            llvm::Triple::normalize(kairo::sref(self._clang_triple())),
-        )
-
-        var err: cxx::std::string
-        var unsafe *t = llvm::TargetRegistry::lookupTarget(tt, &err)
-        if t == &null {
-            return "off"
-        }
-
-        var unsafe *sti = t->createMCSubtargetInfo(
-            tt,
-            kairo::sref(cpu),
-            kairo::sref(feats),
-        )
-
-        if sti == &null {
-            return "off"
-        }
-
-        finally {
-            @cxx::delete sti
-        }
-
-        var fuses = false
-        if tt.isX86() {
-            fuses = ClangBackend::_has_feature(sti, "fma")
-                || ClangBackend::_has_feature(sti, "fma4")
-        } else if tt.isAArch64() {
-            fuses = ClangBackend::_has_feature(sti, "fp-armv8")
-        } else if tt.isARM() || tt.isThumb() {
-            fuses = !tt.isOSDarwin()
-                && ClangBackend::_has_feature(sti, "vfp4d16sp")
-                && !ClangBackend::_has_feature(sti, "slowfpvfmx")
-                && !ClangBackend::_has_feature(sti, "soft-float")
-        } else if tt.isRISCV() {
-            fuses = ClangBackend::_has_feature(sti, "f") || ClangBackend::_has_feature(sti, "zfinx")
-        } else if tt.isLoongArch() {
-            fuses = ClangBackend::_has_feature(sti, "f")
-        } else if tt.isPPC() {
-            fuses = ClangBackend::_has_feature(sti, "hard-float")
-                && !ClangBackend::_has_feature(sti, "spe")
-        } else if tt.isSystemZ() {
-            fuses = !ClangBackend::_has_feature(sti, "soft-float")
-        }
-
+        var triple = self._clang_triple()
+        var fuses = subtarget_fuses(triple, cpu, feats, false, false)
+            || subtarget_fuses(triple, cpu, feats, true, false)
         return if (fuses) => ("on") else => "off"
     }
 
@@ -1417,6 +1362,11 @@ pub class ClangBackend {
         // like a system one (sys/mman.h, linux/kernel.h) would shadow it
         // inside mimalloc, and a user -D would rewrite the runtime's code.
         if kairo_v {
+            // -Wpsabi warns that a wide vector's by-value form depends on a
+            // feature. In Kairo's code the lane rules already refuse every
+            // such crossing or proved both sides agree, so the warning only
+            // repeats a checked case in backend spelling. C/C++ inputs keep it.
+            self._arg(&*argv, "-Wno-psabi")
             for *a in self._cfg.user_cc1 {
                 self._arg(&*argv, (*a))
             }

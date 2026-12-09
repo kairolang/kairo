@@ -29,6 +29,7 @@ import AST::ASTSupport::{
     FrozenList,
     create_empty_frozen_list,
 }
+import AST::AttrFacts::AttrFacts
 import AST::CodeCompleteConsumer::{
     CodeCompleteConsumer,
     CompletionContextKind,
@@ -74,6 +75,7 @@ import AST::Node::Base::{
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     is_recovery,
     isa,
     isa_and_present,
@@ -545,6 +547,17 @@ pub class ASTParse
             self.consume_leading_annotations(&annot, true, true)
             if self.is_eof() {
                 break
+            }
+
+            // `@set_file_target("...")` is the file's level, not an
+            // attribute of what follows it.
+            if self._file_target_ahead() {
+                self._parse_file_target(unsafe (program as *Program), &annot)
+                while self._is_terminator_tok(self._current) {
+                    self.advance_raw()
+                }
+
+                continue
             }
 
             // `@set_global_allocator(A)` is a property of the program, not an
@@ -3196,6 +3209,130 @@ pub class ASTParse
         // guard dtor rolls back unconditionally (never commit)
     }
 
+    /// true at `@set_file_target (`. The guard rolls back unconditionally.
+    priv fn _file_target_ahead(self) -> bool {
+        var t = Self::TentativeGuard(&self)
+        if !self.check(TokenKind::OpAt) {
+            return false
+        }
+
+        self.advance() // `@`
+        if !self.check(TokenKind::LitIdentifier) {
+            return false
+        }
+
+        if self.ctx->hoisted->intern_tok(self.current()) != self.ctx->hoisted->intern(
+            LangAttrs::set_file_target(),
+        ) {
+            return false
+        }
+
+        self.advance() // `set_file_target`
+        return self.check(TokenKind::OpLParen)
+        // guard dtor rolls back unconditionally (never commit)
+    }
+
+    /// `@set_file_target("avx2,fma")` at file scope: the string as
+    /// TranslationUnit::file_target. It is the file's first item: only
+    /// comments and blank lines stand before it, since `defined!` and the
+    /// file's conditional imports are decided at the level it sets. Every
+    /// misplacement is a parse error; TargetCheck reads the string itself.
+    priv fn _parse_file_target(self, program: *Program, annot: *Self::PendingAnnotations) {
+        var at = self._current->range
+        self.advance() // `@`
+        self.advance() // `set_file_target`
+        var lparen = self._current->range
+        self.advance(Self::SkipNL::After) // `(`
+        var *arg? = self.parse_expr()
+        var end   = self._prev->range
+        if self.check(TokenKind::OpRParen) {
+            end = self._current->range
+            self.advance_raw()
+        } else {
+            self.diag->report(
+                DiagID::S102E,
+                lparen.start,
+                "expected ')' to close '" + LangAttrs::at(
+                    LangAttrs::set_file_target(),
+                ) + "('",
+            ).first(lparen)->emit()
+            while !self.is_eof()
+                && !self._is_terminator_tok(self._current)
+                && !self.check(TokenKind::OpRParen) {
+                self.advance_raw()
+            }
+
+            if self.check(TokenKind::OpRParen) {
+                self.advance_raw()
+            }
+        }
+
+        var whole = at | end
+        if self.mode != Self::ParseMode::Full {
+            return
+        }
+
+        var an = LangAttrs::quoted(LangAttrs::set_file_target())
+        var first = annot->entries.is_empty() && annot->visibility == VisibilityKind::None
+        if first && program->items.size() > 0 {
+            first = false
+        }
+
+        for var i: usize = 0; i < self.tu->imports.size(); ++i {
+            var **slot = self.tu->imports.at(i)
+            if slot != &null && at.start > (*slot)->range.start {
+                first = false
+            }
+        }
+
+        if !self.tu->file_target_at.is_invalid() {
+            var b = self.diag->report(
+                DiagID::SC001E,
+                at.start,
+                "a file has one " + an,
+            )
+
+            b.first(whole)
+            b.note(
+                self.tu->file_target_at.start,
+                "the file's " + an + " is here",
+            )
+
+            b.emit()
+            return
+        }
+
+        if !first {
+            var b = self.diag->report(
+                DiagID::SC001E,
+                at.start,
+                an + " is the first item of a file",
+            )
+
+            b.first(whole)
+            b.note(
+                at.start,
+                "only comments and blank lines may stand before it",
+            )
+
+            b.emit()
+            return
+        }
+
+        var *sl? = dyn_cast_if_present<StringLiteralExpr>(arg)
+        if sl == &null || unwrap!(sl)->is_format() || unwrap!(sl)->is_bytes() {
+            self.diag->report(
+                DiagID::SC144E,
+                lparen.start,
+                an + " takes one string of feature names",
+            ).first(whole)->emit()
+            return
+        }
+
+        self.tu->file_target    = AttrFacts::string_text(sl)
+        self.tu->file_target_at = whole
+    }
+
     /// true at `@set_global_allocator (`. The guard rolls back
     /// unconditionally.
     priv fn _global_alloc_ahead(self) -> bool {
@@ -3472,7 +3609,9 @@ pub class ASTParse
                 break
             }
 
-            if resolved.kind == TokenKind::OpAt && file_scope && self._global_alloc_ahead() {
+            if resolved.kind == TokenKind::OpAt
+                && file_scope
+                && (self._global_alloc_ahead() || self._file_target_ahead()) {
                 break
             }
 

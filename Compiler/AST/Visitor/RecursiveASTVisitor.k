@@ -234,6 +234,8 @@ pub class <D: type> RecursiveASTVisitor {
                 )
             } case TypeKind::AssocType { // canonical only: never in a written tree.
                 return e
+            } case TypeKind::LaneVectorType, TypeKind::LaneQueryType { // canonical only, as a builtin.
+                return e
             } case TypeKind::RecoveryType {
                 self.dyn()->visit_type(e)
                 return e

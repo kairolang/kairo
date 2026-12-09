@@ -59,14 +59,20 @@ import AST::LangItems::{
 }
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::Decl
+import AST::Node::CanonicalNodes::{
+    is_reserved_lane_name,
+    lane_shape_of,
+}
 import AST::Node::Casting::{
     cast,
+    dyn_cast_if_present,
     isa_and_present,
 }
 import AST::Node::Declarations
 import AST::Node::Expressions
 import AST::Node::Patterns::BindingPattern
 import AST::Node::Statements
+import AST::Node::Types::ChainType
 import AST::VisibilityFacts::tu_module_dir
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Registry::DiagID
@@ -182,6 +188,25 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
             return
         }
 
+        // The lane vector and `__builtin_simd_` names belong to the compiler
+        // in every file, the builtin root's included.
+        if is_reserved_lane_name(s) {
+            var b = self.sc->diag->report(
+                DiagID::SC017E,
+                name.range.start,
+                f"'{s}' is a compiler builtin and cannot be declared",
+            )
+
+            b.first(name.range)
+            b.note(
+                name.range.start,
+                "every '__builtin_<lane>x<N>' and '__builtin_simd_*' name is reserved",
+            )
+
+            b.emit()
+            return
+        }
+
         // The builtin root IS the implementation the C++ rule reserves these
         // names for: a `__builtin_` intrinsic it declares (__builtin_niche_of)
         // is answered by the compiler, and spelled that way on purpose.
@@ -232,7 +257,12 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
             return
         }
 
-        var s   = self.sc->ctx->get_spelling(name)
+        var s = self.sc->ctx->get_spelling(name)
+        // A reserved lane name is already SC017E (_check).
+        if is_reserved_lane_name(s) {
+            return
+        }
+
         var msg = name_style_message(what, s, style)
         if msg.is_empty() {
             return
@@ -619,11 +649,30 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
             self._check(n->name, "type alias", self._exported(n->visibility))
         }
 
-        if !self._foreign_spelled(n) {
+        // `type f32x4 = __builtin_f32x4`: the lane type's own short name
+        // is not a PascalCase miss.
+        if !self._foreign_spelled(n) && !self._lane_short_alias(n) {
             self._style(n, n->name, NameStyle::Pascal, "type alias")
         }
 
         return true
+    }
+
+    /// `n` names one of the 42 lane types by its spelling minus `__builtin_`.
+    priv fn _lane_short_alias(self, n: *Declarations::TypeAliasDecl) -> bool {
+        var *ct? = dyn_cast_if_present<ChainType>(n->aliased)
+        if ct == &null || ct->segments.size() != 1 {
+            return false
+        }
+
+        var *seg0? = ct->segments.get(0)
+        if seg0 == &null || seg0->name == &null {
+            return false
+        }
+
+        var target = self.sc->ctx->get_spelling(seg0->name->name)
+        return lane_shape_of(target).ok
+            && "__builtin_" + self.sc->ctx->get_spelling(n->name) == target
     }
 
     /// Anonymous modules have no name token; get_ident_imm rejects it.

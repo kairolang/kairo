@@ -26,6 +26,26 @@ eval if defined!(_WIN32) {
         c::os::set_err(e)
     }
 
+    /// The OS handle CRT fd `fd` holds; -1 when fd is not open, -2 when it
+    /// is a standard fd with no handle (a program with no console).
+    pub inline fn get_osfhandle(fd: i32) -> isize {
+        return c::_get_osfhandle(fd)
+    }
+
+    /// A new CRT fd that owns `handle`; -1 with errno on failure.
+    pub inline fn open_osfhandle(handle: isize, flags: i32) -> i32 {
+        return c::_open_osfhandle(handle, flags)
+    }
+
+    /// Makes CRT fd `to` a copy of `from` (its own duplicated OS handle).
+    pub inline fn dup2(from: i32, to: i32) -> i32 {
+        return c::_dup2(from, to)
+    }
+
+    pub inline fn close(fd: i32) -> i32 {
+        return c::_close(fd)
+    }
+
     /// CRT exit: atexit handlers, stream flush, then ExitProcess(status).
     pub inline fn exit(status: i32) -> ! {
         c::exit(status)

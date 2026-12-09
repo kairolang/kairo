@@ -861,6 +861,7 @@ pub class CompilerInstance {
             || self.invocation()->args.get_bool("print-cfg")
             || self.invocation()->args.get_bool("print-runtimes-revision")
             || self.invocation()->args.get_bool("print-kairo-passes")
+            || self.invocation()->args.get_bool("check-target-levels")
     }
 
     /// The ICE hook: drain every TU's buffered sink into the engine, then

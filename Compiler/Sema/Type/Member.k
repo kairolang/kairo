@@ -112,6 +112,10 @@ import Location::SourceRange::SourceRange
 import Sema::Resolve::ChainBinding::Anchor
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::Type::ArgumentDeduction::Deduction
+import Sema::Type::LaneRules::{
+    as_lane,
+    lane_elem_of,
+}
 import Sema::Type::NullnessFlow::{
     NULL_READ_NARROWED,
     NULL_READ_NONE,
@@ -2087,6 +2091,38 @@ pub class <T: type> MemberTyping {
             }
 
             recv = view
+        }
+
+        // `v[i]` on a lane vector or mask: the builtin element access, the
+        // lane type (`bool` for a mask), a place when `v` is.
+        var *lane_v? = as_lane(bt)
+        if lane_v != &null && !is_range {
+            var lit: *Type? = self.dyn()->value_if_proven(
+                n->index,
+                self.dyn()->type_of(n->index, usize_t),
+            )
+
+            if self.dyn()->propagate(n, n->index) {
+                return &null
+            }
+
+            if lit != &null && !self.dyn()->tu.is_integer(lit) {
+                self.dyn()->fail(
+                    n->index,
+                    DiagID::SC103E,
+                    f"index must be an integer, not '{self.dyn()->tu.str(lit)}'",
+                )
+
+                self.dyn()->poison_only(n)
+                return &null
+            }
+
+            n->value_category = if (n->base->value_category == Expr::ValueCategory::LValue) => (Expr::ValueCategory::LValue)
+                                else => Expr::ValueCategory::RValue
+            return self._with_object_const(
+                lane_elem_of(self.dyn()->sc, unwrap!(lane_v)),
+                obj_q,
+            )
         }
 
         // user `op []`. A builtin container's own `op []` wins as any

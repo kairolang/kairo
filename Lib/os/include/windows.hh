@@ -42,8 +42,9 @@
 #include <synchapi.h>
 // clang-format on
 
-/* offsetof for the layout asserts; exit, the one CRT function os::windows
- * binds (crt.k). */
+/* offsetof for the layout asserts; exit and the lowio calls (io.h), the CRT
+ * functions os::windows binds (crt.k). */
+#include <io.h>
 #include <stddef.h>
 #include <signal.h>
 #include <stdlib.h>
