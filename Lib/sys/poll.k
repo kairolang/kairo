@@ -2659,7 +2659,7 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
     priv eval EXIT_MARK: u32 = 1
 
     priv inline fn hnd(value: isize) -> win_types::HANDLE {
-        return unsafe ((value as usize) as unsafe *void)
+        return unsafe (value as usize as win_types::HANDLE)
     }
 
     // Records how an operation that did not succeed ended.
@@ -3392,7 +3392,7 @@ eval if defined!(_WIN32) && !defined!(__UEFI__) {
         const unsafe *ev                       = hnd(now_event.h as isize)
         var          ov: win_types::OVERLAPPED
         var          n:  u32                   = 0
-        ov.hEvent = unsafe (((ev as usize) | 1) as unsafe *void)
+        ov.hEvent = unsafe (((ev as usize) | 1) as win_types::HANDLE)
         var ok: win_types::BOOL = 0
         if write {
             ok = win::WriteFile(

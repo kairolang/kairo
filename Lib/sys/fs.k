@@ -1021,7 +1021,7 @@ eval if defined!(_WIN32) {
 
     // The path of the open directory `h`, as Win32 names it.
     priv fn handle_path(h: RawHandle) panic(FsError!) -> OsString {
-        const unsafe *hh      = unsafe ((h.value as usize) as unsafe *void)
+        const unsafe *hh      = unsafe (h.value as usize as win_types::HANDLE)
         var          cap: u32 = 260
         loop {
             var buf = [u16]::with_len(cap as usize)
@@ -1280,7 +1280,7 @@ eval if defined!(_WIN32) {
 
         var oa: win_types::OBJECT_ATTRIBUTES
         oa.Length        = sizeof win_types::OBJECT_ATTRIBUTES as u32
-        oa.RootDirectory = unsafe ((dir.value as usize) as unsafe *void)
+        oa.RootDirectory = unsafe (dir.value as usize as win_types::HANDLE)
         oa.ObjectName    = unsafe &us
         oa.Attributes    = winternl::OBJ_CASE_INSENSITIVE as u32
 
@@ -1315,7 +1315,7 @@ eval if defined!(_WIN32) {
     }
 
     priv fn handle_metadata_windows(h: RawHandle) panic(FsError!) -> Metadata {
-        const unsafe *hh = unsafe ((h.value as usize) as unsafe *void)
+        const unsafe *hh = unsafe (h.value as usize as win_types::HANDLE)
         var info: win_types::BY_HANDLE_FILE_INFORMATION
         if unsafe win::GetFileInformationByHandle(hh, unsafe &info) == 0 {
             cold::fs_bool_trap()
@@ -1361,7 +1361,7 @@ eval if defined!(_WIN32) {
     }
 
     priv fn seek_windows(h: RawHandle, offset: i64, whence: Whence) panic(FsError!) -> u64 {
-        const unsafe *hh                            = unsafe ((h.value as usize) as unsafe *void)
+        const unsafe *hh                            = unsafe (h.value as usize as win_types::HANDLE)
         var          want: win_types::LARGE_INTEGER
         var          got:  win_types::LARGE_INTEGER
         want.QuadPart = offset
@@ -1387,7 +1387,7 @@ eval if defined!(_WIN32) {
     }
 
     priv fn lock_windows(h: RawHandle, kind: LockKind) panic(FsError!) {
-        const unsafe *hh                       = unsafe ((h.value as usize) as unsafe *void)
+        const unsafe *hh                       = unsafe (h.value as usize as win_types::HANDLE)
         var          ov: win_types::OVERLAPPED
         if unsafe win::LockFileEx(
             hh,
@@ -1426,8 +1426,8 @@ eval if defined!(_WIN32) {
     }
 
     priv fn set_times_windows(h: RawHandle, accessed: i64?, modified: i64?) panic(FsError!) {
-        const unsafe *hh                              = unsafe ((h.value as usize) as unsafe *void)
-        var          info: win_types::FILE_BASIC_INFO
+        const unsafe *hh = unsafe (h.value as usize as win_types::HANDLE)
+        var info: win_types::FILE_BASIC_INFO
         info.LastAccessTime.QuadPart = filetime_of(accessed)
         info.LastWriteTime.QuadPart  = filetime_of(modified)
         if unsafe win::SetFileInformationByHandle(
@@ -1441,7 +1441,7 @@ eval if defined!(_WIN32) {
     }
 
     priv fn set_len_windows(h: RawHandle, size: u64) panic(FsError!) {
-        const unsafe *hh      = unsafe ((h.value as usize) as unsafe *void)
+        const unsafe *hh      = unsafe (h.value as usize as win_types::HANDLE)
         var          end: i64 = size as i64
         if unsafe win::SetFileInformationByHandle(
             hh,
@@ -1641,7 +1641,7 @@ eval if defined!(_WIN32) {
     }
 
     priv fn dir_close(dir: isize) {
-        unsafe win::FindClose(unsafe ((dir as usize) as unsafe *void))
+        unsafe win::FindClose(unsafe (dir as usize as win_types::HANDLE))
     }
 
     // Records the entry in `data` as the reader's current one.
@@ -1667,7 +1667,7 @@ eval if defined!(_WIN32) {
             } else {
                 var data: win_types::WIN32_FIND_DATAW
                 if unsafe win::FindNextFileW(
-                    unsafe ((r._dir as usize) as unsafe *void),
+                    unsafe (r._dir as usize as win_types::HANDLE),
                     unsafe &data,
                 ) == 0 {
                     const code = cold::win_code()

@@ -421,7 +421,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         }
 
         const        b                         = s as u8
-        const unsafe *h                        = unsafe ((w as usize) as unsafe *void)
+        const unsafe *h                        = unsafe (w as usize as win_types::HANDLE)
         var          ov: win_types::OVERLAPPED
         var          n:  u32                   = 0
         if unsafe win::WriteFile(
@@ -446,7 +446,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
     // One byte from the overlapped read end, waited for through its OVERLAPPED.
     priv fn wait_byte(h: handle::RawHandle) panic(FsError!) -> u8 {
-        const unsafe *hh                       = unsafe ((h.value as usize) as unsafe *void)
+        const unsafe *hh                       = unsafe (h.value as usize as win_types::HANDLE)
         var          b:  u8                    = 0
         var          n:  u32                   = 0
         var          ov: win_types::OVERLAPPED

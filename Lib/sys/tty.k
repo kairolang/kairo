@@ -175,7 +175,7 @@ eval if defined!(_WIN32) {
 
     // Nothing to do for a handle that is no console, as on POSIX.
     priv fn enable_vt_windows(h: RawHandle) panic(FsError!) {
-        const unsafe *hh       = unsafe ((h.value as usize) as unsafe *void)
+        const unsafe *hh       = unsafe (h.value as usize as win_types::HANDLE)
         var          mode: u32 = 0
         if unsafe win::GetConsoleMode(hh, unsafe &mode) == 0 {
             if no_console(hh) {
@@ -197,7 +197,7 @@ eval if defined!(_WIN32) {
 
     // A handle that is no console raises, as tcgetattr's ENOTTY does.
     priv fn enter_raw_windows(h: RawHandle) panic(FsError!) -> Mode {
-        const unsafe *hh       = unsafe ((h.value as usize) as unsafe *void)
+        const unsafe *hh       = unsafe (h.value as usize as win_types::HANDLE)
         var          mode: u32 = 0
         if unsafe win::GetConsoleMode(hh, unsafe &mode) == 0 {
             if no_console(hh) {
@@ -221,7 +221,7 @@ eval if defined!(_WIN32) {
             return 0
         }
 
-        const unsafe *hh       = unsafe ((h.value as usize) as unsafe *void)
+        const unsafe *hh       = unsafe (h.value as usize as win_types::HANDLE)
         var          mode: u32 = 0
         if unsafe win::GetConsoleMode(hh, unsafe &mode) == 0 {
             return handle::write(h, text)

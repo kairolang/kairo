@@ -2074,7 +2074,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         // a socket accept makes is inherited unless told otherwise
         var out = unsafe Socket::adopt(RawHandle { value: n as isize })
         if win::SetHandleInformation(
-            unsafe ((n as usize) as unsafe *void),
+            unsafe (n as usize as win_types::HANDLE),
             winbase::HANDLE_FLAG_INHERIT,
             0,
         ) == 0 {
