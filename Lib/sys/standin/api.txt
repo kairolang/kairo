@@ -4,7 +4,7 @@ fn console_write(isize, [const u8;]) -> usize
 fn counter_ns() -> u64
 fn counter_rate() -> u64
 fn wait_until(u64) -> void
-fn cpu_random([u8;]) -> usize
+fn machine_random([u8;]) -> usize
 fn heap_map(usize) -> usize
 fn heap_release(usize, usize) -> void
 

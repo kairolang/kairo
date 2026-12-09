@@ -1,8 +1,10 @@
 /// --- The Kairo Project ----------------------------- Lib/sys/rand.k --- ///
 ///
-///   sys::rand: bytes from the host's cryptographic random source. On a
-///   target with no OS the source is the processor's; a target whose
-///   processor has none does not build.
+///   sys::rand: bytes from the host's cryptographic random source. On UEFI
+///   the firmware's RNG protocol, then the processor's; with no other OS the
+///   processor's. A machine with no source raises Unsupported; an
+///   architecture that cannot have one (riscv64 with no firmware) does not
+///   build.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -31,7 +33,7 @@ eval if defined!(__linux__) {
 //@ netbsd:  arc4random_buf(buf) => buf.size()
 //@ windows: BCryptGenRandom(null, buf, BCRYPT_USE_SYSTEM_PREFERRED_RNG) => cold::clamp_u32(buf.size()) as usize
 //@ wasi:    random_get(buf) => buf.size()
-//@ else:    cpu_random(buf)
+//@ else:    machine_random(buf)
 prot inline fn fill_some(@inout buf: [u8;]) panic(FsError!) -> usize
 
 /// Fills `buf` with random bytes. Waits only where the host's source is

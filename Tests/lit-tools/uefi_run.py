@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Boot a UEFI image under QEMU and print what it writes to the console.
 
-    uefi_run.py <arch> <image.efi> [--until TEXT] [--timeout SECONDS] [--files DIR] [--keep DIR] [--scratch] [--send MARK KEYS]... [--netdev SPEC]
+    uefi_run.py <arch> <image.efi> [--until TEXT] [--timeout SECONDS] [--files DIR] [--keep DIR] [--scratch] [--send MARK KEYS]... [--netdev SPEC] [--qemu=ARGS]
 
 The image is put on a FAT volume as the default boot file (EFI/BOOT/BOOT<arch>.EFI), which the
 firmware runs when it finds nothing else to boot. The console is the serial port, on stdout, with
@@ -20,11 +20,16 @@ another directory, a renamed directory), the overlay takes any. --keep needs the
 --send MARK KEYS types KEYS (Python escapes: \\r, \\x1b, \\x7f) on the serial
 port, which the firmware reads as the console's keyboard, once MARK has appeared in the output; each
 --send waits for its own MARK, in order.
+
+--qemu=ARGS adds ARGS (split like a shell line, so a value that starts with a dash needs the = form) to
+QEMU's command line after the machine's own: a device (-device virtio-rng-pci), or a CPU model that
+replaces the machine's (-cpu max).
 """
 
 import argparse
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -76,6 +81,7 @@ def main():
     ap.add_argument("--netdev")
     ap.add_argument("--nic", default="virtio-net-pci")
     ap.add_argument("--send", nargs=2, action="append", default=[], metavar=("MARK", "KEYS"))
+    ap.add_argument("--qemu", default="")
     a = ap.parse_args()
     got = find(a.arch)
     if not got:
@@ -89,7 +95,7 @@ def main():
         shutil.copyfile(a.image, os.path.join(esp, boot))
         if a.files:
             shutil.copytree(a.files, os.path.join(td, "esp"), dirs_exist_ok=True)
-        cmd = [exe, *machine, "-nographic", "-no-reboot"]
+        cmd = [exe, *machine, *shlex.split(a.qemu), "-nographic", "-no-reboot"]
         if a.netdev:
             cmd += ["-netdev", f"{a.netdev},id=n0", "-device", f"{a.nic},netdev=n0"]
         else:

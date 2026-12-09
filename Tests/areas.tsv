@@ -5240,6 +5240,7 @@ sys/gen_fixtures.k	sys.gen	os.raw,eval.if
 sys/gen_lost_module.k	sys.gen	eval.if
 sys/gen_selftest.k	sys.gen	-
 sys/legacy/input_run.k	sys.gen	os.raw
+sys/legacy/rand_type_check.k	sys.gen	os.raw
 sys/legacy/sync_hold_run.k	sys.gen	os.raw
 sys/legacy/time_run.k	sys.gen	os.raw
 sys/legacy/tty_fault_run.k	sys.gen	os.raw
@@ -5325,7 +5326,12 @@ sys/uefi/net_nostack_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/net_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/net_type_check.k	sys.gen	os.raw,target.uefi
 sys/uefi/pipe_run.k	sys.gen	os.raw,target.uefi
+sys/uefi/rand_aarch64_run.k	sys.gen	os.raw,target.uefi
+sys/uefi/rand_riscv64_run.k	sys.gen	os.raw,target.uefi
+sys/uefi/rand_type_check.k	sys.gen	os.raw,target.uefi
+sys/uefi/rand_x86_64_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/rename_dir_run.k	sys.gen	os.raw,target.uefi
+sys/uefi/riscv64_sys_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/start_no_ctor.k	sys.gen	os.raw
 sys/uefi/tty_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/type_check.k	sys.gen	os.raw,target.uefi

@@ -1,9 +1,11 @@
 /// --- The Kairo Project ------------------ Lib/sys/standin/entropy.k --- ///
 ///
-///   The random source of a target with no operating system: the
-///   processor's own (RDSEED then RDRAND on x86, RNDR on aarch64). A target
-///   whose processor has none fails the build: a weaker source would break
-///   the promise `sys::rand` makes, and there is no way to fail later.
+///   The random source of a target with no operating system. On UEFI the
+///   firmware's EFI_RNG_PROTOCOL first, then the processor's own; the
+///   processor's is RDSEED then RDRAND on x86 and RNDR on aarch64, each
+///   used where the running CPU has it. An architecture with no such source
+///   and no firmware to ask (riscv64 and the rest, bare) fails the build: a
+///   weaker source would break the promise `sys::rand` makes.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -13,23 +15,24 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+import module::cold
+import module::cpu as sys_cpu
 import module::error::*
 import os::arch::cpu as arch_cpu
+
+eval if defined!(__UEFI__) {
+    import module::handle as sys_handle
+    import os::uefi::misc as efi_misc
+    import os::uefi::uefispec as efi_spec
+}
 
 // how often one word is asked for before the source counts as broken; the
 // vendors' guidance for RDRAND is ten
 priv eval TRIES: usize = 10
 
 eval if !(defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(_WIN32) || defined!(__wasi__)) {
-    eval if (defined!(__x86_64__) || defined!(__i386__)) && !defined!(__RDRND__) {
-        compile_error!("sys::rand needs a hardware random source: build for a CPU that has RDRAND (--mcpu)")
-    }
-
-    eval if defined!(__aarch64__) && !defined!(__ARM_FEATURE_RNG) {
-        compile_error!("sys::rand needs a hardware random source: build for a CPU that has FEAT_RNG (--mcpu)")
-    }
-
-    eval if !(defined!(__x86_64__) || defined!(__i386__) || defined!(__aarch64__)) {
+    // UEFI has the firmware to ask whatever the architecture is
+    eval if !(defined!(__UEFI__) || defined!(__x86_64__) || defined!(__i386__) || defined!(__aarch64__)) {
         compile_error!("sys::rand needs a hardware random source: this architecture has none sys knows")
     }
 }
@@ -54,21 +57,39 @@ pub struct Health {
 
 priv static cpu_health: Health = Health { tested: 0, last: 0 }
 
+// Whether the running CPU has a random source: a constant where the build's
+// CPU does (--mcpu), else one load of what sys::cpu read before main.
+priv inline fn cpu_has_source() -> bool {
+    eval if defined!(__x86_64__) || defined!(__i386__) {
+        return sys_cpu::has(.Rdrand) || sys_cpu::has(.Rdseed)
+    } else if defined!(__aarch64__) {
+        return sys_cpu::has(.Rndr)
+    } else {
+        return false
+    }
+}
+
 // One try at the processor's source; false when it answered "nothing".
 priv fn cpu_word(out: unsafe *u64) -> bool {
     eval if defined!(__x86_64__) || defined!(__i386__) {
-        eval if defined!(__RDSEED__) {
+        // the instruction runs only after the has() test: arch_cpu names it
+        // whatever the build's baseline is
+        if sys_cpu::has(.Rdseed) {
             if unsafe arch_cpu::rdseed(out) {
                 return true
             }
         }
 
-        if unsafe arch_cpu::rdrand(out) {
-            return true
+        if sys_cpu::has(.Rdrand) {
+            if unsafe arch_cpu::rdrand(out) {
+                return true
+            }
         }
     } else if defined!(__aarch64__) {
-        if unsafe arch_cpu::rndr(out) {
-            return true
+        if sys_cpu::has(.Rndr) {
+            if unsafe arch_cpu::rndr(out) {
+                return true
+            }
         }
     }
 
@@ -147,10 +168,79 @@ pub fn fill_checked(@inout buf: [u8;], src: fn(unsafe *u64) -> bool, @inout h: H
     return n
 }
 
-/// Fills `buf` from the processor's random source; returns its size.
-/// Raises `Unsupported` when the source fails its self-test or answers
-/// only with unusable words: the machine's state (the AMD parts above,
-/// before their microcode update), not the build's.
-pub fn cpu_random(@inout buf: [u8;]) panic(FsError!) -> usize {
+eval if defined!(__UEFI__) {
+    // EFI_RNG_PROTOCOL is looked for once: its address when the firmware has
+    // one, 0 when it has none
+    priv static rng_looked: bool  = false
+    priv static rng_at:     usize = 0
+
+    priv fn firmware_rng(bs: unsafe *efi_spec::EFI_BOOT_SERVICES) -> unsafe *efi_misc::EFI_RNG_PROTOCOL {
+        if !rng_looked {
+            rng_looked = true
+            var guid                                    = efi_misc::EFI_RNG_PROTOCOL_GUID
+            var p:   unsafe *efi_misc::EFI_RNG_PROTOCOL = &null
+            unsafe {
+                if (bs->LocateProtocol(
+                    unsafe &guid,
+                    &null,
+                    (unsafe &p) as unsafe *unsafe *void,
+                ) as isize) >= 0 {
+                    rng_at = p as usize
+                }
+            }
+        }
+
+        return unsafe (rng_at as unsafe *efi_misc::EFI_RNG_PROTOCOL)
+    }
+
+    // `buf` filled by the firmware's default algorithm: its size, or 0 when
+    // the firmware has no RNG, has left boot services (its protocol code may
+    // be gone) or the call failed
+    priv fn firmware_random(@inout buf: [u8;]) -> usize {
+        const unsafe *bs = sys_handle::efi_boot()
+        if bs == &null {
+            return 0
+        }
+
+        const unsafe *rng = firmware_rng(bs)
+        if rng == &null {
+            return 0
+        }
+
+        const n = cold::clamp_max(buf.size(), 0x7FFFFFFF)
+        unsafe {
+            if (rng->GetRNG(rng, &null, n as cold::EfiUintn, unsafe &buf[0]) as isize) < 0 {
+                return 0
+            }
+        }
+
+        return n
+    }
+}
+
+/// Fills `buf` from the machine's random source and returns its size. On
+/// UEFI the source is the firmware's EFI_RNG_PROTOCOL, and the processor's
+/// where the firmware has none (or has left boot services); elsewhere the
+/// processor's alone. Raises `Unsupported` when the machine has no source
+/// (a CPU without RDRAND, RDSEED or FEAT_RNG and no firmware RNG; riscv64
+/// has only the firmware's) or the processor's stays empty after a bounded
+/// number of tries: that is the hardware's state, not the build's.
+pub fn machine_random(@inout buf: [u8;]) panic(FsError!) -> usize {
+    const n = buf.size()
+    if n == 0 {
+        return 0
+    }
+
+    eval if defined!(__UEFI__) {
+        const got = firmware_random(&buf)
+        if got != 0 {
+            return got
+        }
+    }
+
+    if !cpu_has_source() {
+        panic Unsupported { code: 0 }
+    }
+
     return fill_checked(&buf, cpu_word, &cpu_health)
 }
