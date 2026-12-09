@@ -84,7 +84,8 @@
  * (8 MiB on 32-bit). */
 #define MI_DEFAULT_ARENA_RESERVE (64L * 1024L)
 #include <stdint.h>
-/* The thread register: the TCB's self word, the stand-in TEB, or tp. */
+/* The thread register: the TCB's self word, the stand-in TEB, TPIDR_EL0
+ * (aarch64 ELF, where x18 is a scratch register), or tp. */
 static inline uintptr_t kairo_rt_mi_thread_id(void) {
     uintptr_t t;
 #if defined(__x86_64__) && defined(__ELF__)
@@ -95,6 +96,8 @@ static inline uintptr_t kairo_rt_mi_thread_id(void) {
     __asm__("movl %%gs:0, %0" : "=r"(t));
 #elif defined(__i386__)
     __asm__("movl %%fs:0x18, %0" : "=r"(t));
+#elif defined(__aarch64__) && defined(__ELF__)
+    __asm__("mrs %0, tpidr_el0" : "=r"(t));
 #elif defined(__aarch64__)
     __asm__("mov %0, x18" : "=r"(t));
 #elif defined(__riscv)
