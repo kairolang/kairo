@@ -4,6 +4,11 @@ configure(config) adds
   sysroot-<arch>-uefi   ksys can build that target's root here (it needs the toolchain's share inputs,
                         EDK2's headers among them)
   uefi-run-<arch>       QEMU and UEFI firmware for the arch are installed (uefi_run.find)
+  uefi-net-<arch>       that firmware has the network stack (MNP, IP4, TCP4, UDP4, DNS4): asserted by
+                        naming the arch in KAIRO_UEFI_NET (a space or comma list), since the
+                        distributions' OVMF builds have none
+  %uefi_net_run         `%uefi_net_run <arch> <image.efi>`: a run with a user-mode network card and
+                        peers on the host (uefi_net_run.py)
   %uefi_run             the runner: `%uefi_run <arch> <image.efi> [--until TEXT]`
   %pe_header            `%pe_header <image>` prints the image's machine, format and subsystem
 """
@@ -32,6 +37,9 @@ def configure(config):
             config.available_features.add(f"sysroot-{arch}-uefi")
         if uefi_run.find(arch):
             config.available_features.add(f"uefi-run-{arch}")
+            if arch in os.environ.get("KAIRO_UEFI_NET", "").replace(",", " ").split():
+                config.available_features.add(f"uefi-net-{arch}")
     here = os.path.dirname(os.path.abspath(__file__))
     config.substitutions.append(("%uefi_run", f"'{sys.executable}' '{os.path.join(here, 'uefi_run.py')}'"))
+    config.substitutions.append(("%uefi_net_run", f"'{sys.executable}' '{os.path.join(here, 'uefi_net_run.py')}'"))
     config.substitutions.append(("%pe_header", f"'{sys.executable}' '{os.path.join(here, 'pe_header.py')}'"))

@@ -588,7 +588,8 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
     // (standin/fat.k); both are aligned.
     priv inline fn is_file(h: RawHandle) -> bool {
         eval if backend!(uefi, legacy16, legacy) {
-            return h.value > 2 && !standin_pipe::is_pipe(h.value)
+            // bit 1 set is a socket (standin/sock.k): no file
+            return h.value > 2 && !standin_pipe::is_pipe(h.value) && (h.value & 2) == 0
         }
 
         return false

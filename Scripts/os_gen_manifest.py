@@ -200,6 +200,8 @@ RESERVED_STEMS = {"sys", "libc", "types", "nr", "module", "misc", "shim", "api",
                   "self", "super", "true", "false", "null", "new", "delete", "default", "where", "yield", "ref", "move"}
 DEFAULT_AREA = "misc"
 MIN_AREA_NAMES = 40
+# Areas that stay their own file below MIN_AREA_NAMES: the protocols sys::net drives on UEFI, each named for its header.
+KEEP_AREAS = {"uefi": {"tcp4", "tcp6", "udp4", "udp6", "dns4", "dns6", "ip4config2"}}
 MAX_AREA_NAMES = 3000
 MIN_SPLIT_WORD = 150      # a first word of fewer names shares `<area>_misc`
 # Names the generator takes besides the lowercase/`__` rules: a prefix that is stripped from the Kairo name.

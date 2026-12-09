@@ -12,10 +12,13 @@
 ///   and never raises SIGPIPE: a send to a peer that is gone raises
 ///   `IoError` with kind `BrokenPipe`.
 ///
-///   Exists on the hosted tiers and on WASI preview 2 (wasm32-wasip2),
-///   whose sockets are wasi:sockets through wasi-libc. The poll side of
-///   sockets (accept, connect, send, recv as completions) is in
-///   `sys::poll`.
+///   Exists on the hosted tiers, on WASI preview 2 (wasm32-wasip2), whose sockets
+///   are wasi:sockets through wasi-libc, and on UEFI, where the sockets are the
+///   firmware's TCP4, TCP6, UDP4 and UDP6 protocols and a lookup asks its DNS4
+///   and DNS6 services (standin/netefi.k); a firmware with no network stack
+///   raises `Unsupported` where the stack is first needed. UEFI and wasip2 have
+///   no Unix sockets. The poll side of sockets (accept, connect, send, recv as
+///   completions) is in `sys::poll`.
 ///
 ///   Address parsing follows Rust's core::net::parser and its IPv6
 ///   formatting (RFC 5952), both under the MIT or Apache-2.0 license.
@@ -67,6 +70,10 @@ eval if defined!(__linux__) {
     import os::freebsd::socket as bsd_socket
 } else if defined!(__NetBSD__) {
     import os::netbsd::socket as bsd_socket
+} else if backend!(uefi) {
+    import os::uefi::uefibasetype as efi_base
+    import module::standin::netefi
+    import module::standin::sock
 } else if defined!(_WIN32) {
     import builtin::ctypes::c_char
     import os::windows::misc as win_misc
@@ -201,12 +208,14 @@ pub class Socket {
 /// Closes `s` and reports what the OS said. The socket is gone either way.
 //@ posix, wasip2: close(s)
 //@ windows: closesocket(s)
+//@ uefi: hand
 pub fn close(@move s: Socket) panic(NetError!)
 
 /// Closes the socket `r` names, for an owner that holds a `RawHandle`.
 //@ posix, wasip2: close(s)
 //@ windows: closesocket(s)
 //@ notrap
+//@ uefi: hand
 prot fn close_raw(s: RawHandle) panic(NetError!)
 
 /// A new socket of `family` and `kind`, not inherited by a program the
@@ -215,15 +224,18 @@ prot fn close_raw(s: RawHandle) panic(NetError!)
 //@ darwin:  hand
 //@ windows: WSASocketW(family_code(family), kind_code(kind), 0, null, 0, WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT)
 //@ wasip2:  socket(family_code(family), kind_code(kind), 0)
+//@ uefi: hand
 pub fn open(family: Family, kind: Kind) panic(NetError!) -> Socket
 
 /// Gives `s` the local address `addr`.
 //@ posix, windows, wasip2: bind(s, addr.os_ptr(), addr.os_size())
+//@ uefi: hand
 pub fn bind(s: RawHandle, const addr: OsAddr) panic(NetError!)
 
 /// Makes `s` accept connections, with room for `backlog` that are not
 /// accepted yet (the OS may cap it).
 //@ posix, windows, wasip2: listen(s, backlog)
+//@ uefi: hand
 pub fn listen(s: RawHandle, backlog: i32) panic(NetError!)
 
 /// Connects `s` to `addr` and waits until it is connected or refused. A
@@ -233,6 +245,7 @@ pub fn listen(s: RawHandle, backlog: i32) panic(NetError!)
 /// `submit_connect` there.
 //@ posix, wasip2: hand
 //@ windows: connect(s, addr.os_ptr(), addr.os_size())
+//@ uefi: hand
 pub fn connect(s: RawHandle, const addr: OsAddr) panic(NetError!)
 
 /// Takes the next connection waiting on the listening socket `s`. The new
@@ -242,11 +255,13 @@ pub fn connect(s: RawHandle, const addr: OsAddr) panic(NetError!)
 //@ wasip2:  accept4(s, peer.os_space(), peer.os_len(), 0)
 //@ darwin, windows: hand
 //@ linux, freebsd, netbsd, wasip2: on EAGAIN | EWOULDBLOCK => ran_out_accept(s, code)
+//@ uefi: hand
 pub fn accept(s: RawHandle, @inout peer: OsAddr) panic(NetError!) -> Socket
 
 /// Ends one direction of `s`, or both. The other end reads 0 after a
 /// `Shutdown::Write`.
 //@ posix, windows, wasip2: shutdown(s, shutdown_code(how))
+//@ uefi: hand
 pub fn shutdown(s: RawHandle, how: Shutdown) panic(NetError!)
 
 /// Sends what `s` takes now of `bytes` and returns how many; a stream may
@@ -255,6 +270,7 @@ pub fn shutdown(s: RawHandle, how: Shutdown) panic(NetError!)
 //@ windows: send(s, bytes, 0)
 //@ wasip2:  hand
 //@ posix:   on EAGAIN | EWOULDBLOCK => ran_out(s, code)
+//@ uefi: hand
 pub inline fn send(s: RawHandle, bytes: [const u8;]) panic(NetError!) -> usize
 
 /// Receives up to `buf.size()` bytes; 0 when the peer has shut down its
@@ -262,6 +278,7 @@ pub inline fn send(s: RawHandle, bytes: [const u8;]) panic(NetError!) -> usize
 //@ posix:   recvfrom(s, buf, 0, null, null)
 //@ windows, wasip2: hand
 //@ posix:   on EAGAIN | EWOULDBLOCK => ran_out(s, code)
+//@ uefi: hand
 pub inline fn recv(s: RawHandle, @inout buf: [u8;]) panic(NetError!) -> usize
 
 /// Sends one datagram of `bytes` to `to`.
@@ -269,6 +286,7 @@ pub inline fn recv(s: RawHandle, @inout buf: [u8;]) panic(NetError!) -> usize
 //@ windows: sendto(s, bytes, 0, to.os_ptr(), to.os_size())
 //@ wasip2:  hand
 //@ posix:   on EAGAIN | EWOULDBLOCK => ran_out(s, code)
+//@ uefi: hand
 pub inline fn send_to(s: RawHandle, bytes: [const u8;], const to: OsAddr) panic(NetError!) -> usize
 
 /// Receives one datagram into `buf` and returns its size (cut to
@@ -276,25 +294,28 @@ pub inline fn send_to(s: RawHandle, bytes: [const u8;], const to: OsAddr) panic(
 //@ posix:   recvfrom(s, buf, 0, from.os_space(), from.os_len())
 //@ windows, wasip2: hand
 //@ posix:   on EAGAIN | EWOULDBLOCK => ran_out(s, code)
+//@ uefi: hand
 pub inline fn recv_from(s: RawHandle, @inout buf: [u8;], @inout from: OsAddr) panic(NetError!) -> usize
 
 /// The address `s` is bound to.
 //@ posix, windows, wasip2: getsockname(s, addr.os_space(), addr.os_len())
+//@ uefi: hand
 pub fn local_addr(s: RawHandle, @inout addr: OsAddr) panic(NetError!)
 
 /// The address of the other end of the connected socket `s`.
 //@ posix, windows, wasip2: getpeername(s, addr.os_space(), addr.os_len())
+//@ uefi: hand
 pub fn peer_addr(s: RawHandle, @inout addr: OsAddr) panic(NetError!)
 
 // --- options ----------------------------------------------------------------
 
 /// Sends small writes at once instead of gathering them (TCP_NODELAY).
-//@ posix, windows: hand
+//@ posix, windows, uefi: hand
 //@ wasip2:  unavailable "wasi:sockets has no TCP_NODELAY: the host decides when a stream's bytes go"
 pub fn set_nodelay(s: RawHandle, on: bool) panic(NetError!)
 
 /// Whether small writes go at once (TCP_NODELAY).
-//@ posix, windows: hand
+//@ posix, windows, uefi: hand
 //@ wasip2:  unavailable "wasi:sockets has no TCP_NODELAY: the host decides when a stream's bytes go"
 pub fn nodelay(s: RawHandle) panic(NetError!) -> bool
 
@@ -304,27 +325,29 @@ pub fn nodelay(s: RawHandle) panic(NetError!) -> bool
 /// nothing on WASI preview 2 either, where wasi:sockets always binds so.
 //@ posix:   hand
 //@ windows, wasip2: nop
+//@ uefi: hand
 pub fn set_reuse_address(s: RawHandle, on: bool) panic(NetError!)
 
 /// Makes calls on `s` return at once instead of waiting.
 //@ posix, wasip2: hand
 //@ windows: ioctlsocket(s, FIONBIO as i32, out v = on as u32)
+//@ uefi: hand
 pub fn set_nonblocking(s: RawHandle, on: bool) panic(NetError!)
 
 /// How long a receive may wait, in nanoseconds (rounded up to what the OS
 /// counts in); null or 0: no limit. A receive on a blocking socket that
 /// waits that long raises `TimedOut` on every target.
-//@ posix, windows, wasip2: hand
+//@ posix, windows, wasip2, uefi: hand
 pub fn set_read_timeout(s: RawHandle, ns: u64?) panic(NetError!)
 
 /// How long a send may wait; as `set_read_timeout`.
-//@ posix, windows, wasip2: hand
+//@ posix, windows, wasip2, uefi: hand
 pub fn set_write_timeout(s: RawHandle, ns: u64?) panic(NetError!)
 
 /// What `close` does with data not yet sent: with `seconds`, wait up to
 /// that long for it to go (0: drop it and reset the connection); null: the
 /// default, close at once and send it in the background.
-//@ posix, windows: hand
+//@ posix, windows, uefi: hand
 //@ wasip2:  unavailable "wasi:sockets has no SO_LINGER: a close always sends the rest in the background"
 pub fn set_linger(s: RawHandle, seconds: u32?) panic(NetError!)
 
@@ -333,7 +356,7 @@ pub fn set_linger(s: RawHandle, seconds: u32?) panic(NetError!)
 /// The addresses `host` names, in the order to try them, each with `port`.
 /// An IP literal gives itself. Raises `NotFound` when the name has no
 /// address, `TimedOut` when the resolver did not answer.
-//@ posix, windows, wasip2: hand
+//@ posix, windows, wasip2, uefi: hand
 pub fn lookup(const host: string, port: u16) panic(NetError!) -> [SocketAddr]
 
 // --- Winsock ----------------------------------------------------------------
@@ -374,7 +397,20 @@ eval if defined!(__wasip2__) {
     priv eval SIN6_SIZE: usize = 28
 }
 
-eval if defined!(_WIN32) {
+eval if backend!(uefi) {
+    // the firmware has none: the numbers an UEFI OsAddr carries are Linux's
+    priv fn af_inet() -> i32 {
+        return sock::AF_INET
+    }
+
+    priv fn af_inet6() -> i32 {
+        return sock::AF_INET6
+    }
+
+    priv fn af_unix() -> i32 {
+        return sock::AF_UNIX
+    }
+} else if defined!(_WIN32) {
     priv fn af_inet() -> i32 {
         return winsock::AF_INET
     }
@@ -1318,14 +1354,17 @@ eval if defined!(__linux__) {
     }
 }
 
-priv fn set_int(s: RawHandle, level: i32, name: i32, v: i32) panic(NetError!) {
-    unsafe set_raw(s, level, name, (unsafe &v) as unsafe *const void, 4)
-}
+// the options of the hosted targets go through setsockopt
+eval if !backend!(uefi) {
+    priv fn set_int(s: RawHandle, level: i32, name: i32, v: i32) panic(NetError!) {
+        unsafe set_raw(s, level, name, (unsafe &v) as unsafe *const void, 4)
+    }
 
-priv fn get_int(s: RawHandle, level: i32, name: i32) panic(NetError!) -> i32 {
-    var v: i32 = 0
-    unsafe get_raw(s, level, name, (unsafe &v) as unsafe *void, 4)
-    return v
+    priv fn get_int(s: RawHandle, level: i32, name: i32) panic(NetError!) -> i32 {
+        var v: i32 = 0
+        unsafe get_raw(s, level, name, (unsafe &v) as unsafe *void, 4)
+        return v
+    }
 }
 
 // whole microseconds, rounded up; 0 for none
@@ -2175,5 +2214,159 @@ eval if defined!(__APPLE__) {
                 cold::fail_net(code)
             }
         }
+    }
+}
+
+// --- UEFI: the firmware's network protocols (standin/netefi.k) ---------------
+
+eval if backend!(uefi) {
+    priv fn open_uefi(family: Family, kind: Kind) panic(NetError!) -> Socket {
+        // a Unix name needs an OS; the protocols have none
+        if family == Family::Unix {
+            cold::fail_net_kind(
+                ErrorKind::Unsupported,
+                cold::efi_code(efi_base::EFI_UNSUPPORTED as usize),
+            )
+        }
+
+        const h = netefi::open(family == Family::V6, kind == Kind::Datagram)
+        return unsafe Socket::adopt(RawHandle { value: h })
+    }
+
+    priv fn close_uefi(@move s: Socket) panic(NetError!) {
+        netefi::close(Socket::release(s).value)
+    }
+
+    priv fn close_raw_uefi(s: RawHandle) panic(NetError!) {
+        netefi::close(s.value)
+    }
+
+    priv fn bind_uefi(s: RawHandle, const addr: OsAddr) panic(NetError!) {
+        netefi::bind(s.value, addr.bytes())
+    }
+
+    priv fn listen_uefi(s: RawHandle, backlog: i32) panic(NetError!) {
+        netefi::listen(s.value, backlog)
+    }
+
+    priv fn connect_uefi(s: RawHandle, const addr: OsAddr) panic(NetError!) {
+        netefi::connect(s.value, addr.bytes())
+    }
+
+    priv fn accept_uefi(s: RawHandle, @inout peer: OsAddr) panic(NetError!) -> Socket {
+        var   n: usize = 0
+        const h        = netefi::accept(s.value, peer.space(), &n)
+        peer.set_size(n)
+        return unsafe Socket::adopt(RawHandle { value: h })
+    }
+
+    priv fn shutdown_uefi(s: RawHandle, how: Shutdown) panic(NetError!) {
+        if how == Shutdown::Read {
+            netefi::shutdown(s.value, netefi::SHUT_READ)
+        } else if how == Shutdown::Write {
+            netefi::shutdown(s.value, netefi::SHUT_WRITE)
+        } else {
+            netefi::shutdown(s.value, netefi::SHUT_BOTH)
+        }
+    }
+
+    priv fn send_uefi(s: RawHandle, bytes: [const u8;]) panic(NetError!) -> usize {
+        return netefi::send(s.value, bytes)
+    }
+
+    priv fn recv_uefi(s: RawHandle, @inout buf: [u8;]) panic(NetError!) -> usize {
+        return netefi::recv(s.value, buf)
+    }
+
+    priv fn send_to_uefi(s: RawHandle, bytes: [const u8;], const to: OsAddr) panic(NetError!) -> usize {
+        return netefi::send_to(s.value, bytes, to.bytes())
+    }
+
+    priv fn recv_from_uefi(s: RawHandle, @inout buf: [u8;], @inout from: OsAddr) panic(NetError!) -> usize {
+        var   n:  usize = 0
+        const got       = netefi::recv_from(s.value, buf, from.space(), &n)
+        from.set_size(n)
+        return got
+    }
+
+    priv fn local_addr_uefi(s: RawHandle, @inout addr: OsAddr) panic(NetError!) {
+        addr.set_size(netefi::local_addr(s.value, addr.space()))
+    }
+
+    priv fn peer_addr_uefi(s: RawHandle, @inout addr: OsAddr) panic(NetError!) {
+        addr.set_size(netefi::peer_addr(s.value, addr.space()))
+    }
+
+    priv fn set_nodelay_uefi(s: RawHandle, on: bool) panic(NetError!) {
+        netefi::set_nodelay(s.value, on)
+    }
+
+    priv fn nodelay_uefi(s: RawHandle) panic(NetError!) -> bool {
+        return netefi::nodelay(s.value)
+    }
+
+    priv fn set_reuse_address_uefi(s: RawHandle, on: bool) panic(NetError!) {
+        netefi::set_reuse(s.value, on)
+    }
+
+    priv fn set_nonblocking_uefi(s: RawHandle, on: bool) panic(NetError!) {
+        netefi::set_nonblocking(s.value, on)
+    }
+
+    priv fn set_read_timeout_uefi(s: RawHandle, ns: u64?) panic(NetError!) {
+        netefi::set_timeout(s.value, ns ?? 0, false)
+    }
+
+    priv fn set_write_timeout_uefi(s: RawHandle, ns: u64?) panic(NetError!) {
+        netefi::set_timeout(s.value, ns ?? 0, true)
+    }
+
+    priv fn set_linger_uefi(s: RawHandle, seconds: u32?) panic(NetError!) {
+        if seconds == null {
+            netefi::set_linger(s.value, -1)
+        } else {
+            netefi::set_linger(s.value, seconds ?? 0)
+        }
+    }
+
+    // An IP literal gives itself with no query; any other name goes to the
+    // firmware's DNS services, IPv4 answers first.
+    priv fn lookup_uefi(const host: string, port: u16) panic(NetError!) -> [SocketAddr] {
+        var   out: [SocketAddr] = []
+        const v4?               = Ipv4::parse(host)
+        if v4 != null {
+            out.push(SocketAddr::V4 { ip: v4 ?? Ipv4 { bits: 0 }, port: port })
+            return out
+        }
+
+        const v6? = Ipv6::parse(host)
+        if v6 != null {
+            out.push(
+                SocketAddr::V6 { ip: v6 ?? Ipv6 { hi: 0, lo: 0 }, port: port, flow: 0, scope: 0 },
+            )
+
+            return out
+        }
+
+        var found: [netefi::Addr] = []
+        netefi::lookup(OsStr::of(host).bytes(), port, &found)
+        for a in found {
+            if a.v6 {
+                out.push(
+                    SocketAddr::V6 {
+                        ip:    Ipv6 { hi: a.hi, lo: a.lo },
+                        port:  a.port,
+                        flow:  0,
+                        scope: a.scope,
+                    },
+                )
+            } else {
+                out.push(
+                    SocketAddr::V4 { ip: Ipv4 { bits: a.lo as u32 }, port: a.port },
+                )
+            }
+        }
+
+        return out
     }
 }

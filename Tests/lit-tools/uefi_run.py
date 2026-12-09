@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Boot a UEFI image under QEMU and print what it writes to the console.
 
-    uefi_run.py <arch> <image.efi> [--until TEXT] [--timeout SECONDS] [--files DIR] [--keep DIR] [--scratch] [--send MARK KEYS]...
+    uefi_run.py <arch> <image.efi> [--until TEXT] [--timeout SECONDS] [--files DIR] [--keep DIR] [--scratch] [--send MARK KEYS]... [--netdev SPEC]
 
 The image is put on a FAT volume as the default boot file (EFI/BOOT/BOOT<arch>.EFI), which the
 firmware runs when it finds nothing else to boot. The console is the serial port, on stdout, with
@@ -73,6 +73,8 @@ def main():
     ap.add_argument("--files")
     ap.add_argument("--keep")
     ap.add_argument("--scratch", action="store_true")
+    ap.add_argument("--netdev")
+    ap.add_argument("--nic", default="virtio-net-pci")
     ap.add_argument("--send", nargs=2, action="append", default=[], metavar=("MARK", "KEYS"))
     a = ap.parse_args()
     got = find(a.arch)
@@ -87,7 +89,11 @@ def main():
         shutil.copyfile(a.image, os.path.join(esp, boot))
         if a.files:
             shutil.copytree(a.files, os.path.join(td, "esp"), dirs_exist_ok=True)
-        cmd = [exe, *machine, "-nographic", "-no-reboot", "-net", "none"]
+        cmd = [exe, *machine, "-nographic", "-no-reboot"]
+        if a.netdev:
+            cmd += ["-netdev", f"{a.netdev},id=n0", "-device", f"{a.nic},netdev=n0"]
+        else:
+            cmd += ["-net", "none"]
         esp_dir = os.path.join(td, 'esp')
         fat = f"fat:{esp_dir},snapshot=on" if a.scratch else f"fat:rw:{esp_dir}"
         if vars_:

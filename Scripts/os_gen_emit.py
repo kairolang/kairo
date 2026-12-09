@@ -265,7 +265,7 @@ def split_areas(entries: dict) -> None:
         # legacy's generated areas all carry the prefix, the shared one too: its hand-written areas own the rest
         small = M.LEGACY_AREA_PREFIX + M.DEFAULT_AREA if mod == "legacy" else M.DEFAULT_AREA
         for area, es in by.items():
-            if len(es) < M.MIN_AREA_NAMES:
+            if len(es) < M.MIN_AREA_NAMES and area not in M.KEEP_AREAS.get(mod, ()):
                 for e in es:
                     e.area = e.stem = small
         by = collections.defaultdict(list)

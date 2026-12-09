@@ -5302,6 +5302,12 @@ sys/osthread_noos_type_check.k	sys.gen	os.raw,target.uefi,target.freestanding
 sys/uefi/fs_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/fs_threads_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/input_run.k	sys.gen	os.raw,target.uefi
+sys/uefi/net_fake_firmware_run.k	sys.gen	os.raw,target.uefi
+sys/uefi/net_fake_run.k	sys.gen	os.raw,target.uefi
+sys/uefi/net_fake_threads_run.k	sys.gen	os.raw,target.uefi
+sys/uefi/net_nostack_run.k	sys.gen	os.raw,target.uefi
+sys/uefi/net_run.k	sys.gen	os.raw,target.uefi
+sys/uefi/net_type_check.k	sys.gen	os.raw,target.uefi
 sys/uefi/pipe_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/rename_dir_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/start_no_ctor.k	sys.gen	os.raw

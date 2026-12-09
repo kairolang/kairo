@@ -56,6 +56,7 @@ pub enum ErrorKind derives u8 {
     HostUnreachable,
     Deadlock,
     ArgumentListTooLong,
+    NetworkDown,
     // a condition with its own type, raised by a function whose set lacks that type
     NotFound,
     AlreadyExists,
@@ -248,5 +249,11 @@ pub fn raise_io(e: IoError) panic(NetError!) {
 //@+   EFI_OUT_OF_RESOURCES => OutOfMemory, EFI_UNSUPPORTED => Unsupported, EFI_TIMEOUT => TimedOut,
 //@+   EFI_INVALID_PARAMETER | EFI_BAD_BUFFER_SIZE | EFI_BUFFER_TOO_SMALL => kind .InvalidInput,
 //@+   EFI_WRITE_PROTECTED => kind .ReadOnlyFilesystem, EFI_VOLUME_FULL => kind .StorageFull,
-//@+   EFI_NOT_READY => kind .Busy, EFI_END_OF_FILE => kind .UnexpectedEof, _ => kind .Other
+//@+   EFI_NOT_READY => kind .Busy, EFI_END_OF_FILE => kind .UnexpectedEof,
+//@+   EFI_CONNECTION_REFUSED | EFI_PORT_UNREACHABLE | EFI_PROTOCOL_UNREACHABLE => ConnectionRefused,
+//@+   EFI_CONNECTION_RESET => ConnectionReset, EFI_NETWORK_UNREACHABLE => kind .NetworkUnreachable,
+//@+   EFI_HOST_UNREACHABLE | EFI_ICMP_ERROR => kind .HostUnreachable,
+//@+   EFI_NO_MAPPING => kind .NetworkUnreachable, EFI_NO_MEDIA => kind .NetworkDown, EFI_NO_RESPONSE => TimedOut,
+//@+   EFI_ALREADY_STARTED => kind .AddrInUse, EFI_CONNECTION_FIN => kind .NotConnected,
+//@+   EFI_ABORTED => kind .ConnectionAborted, _ => kind .Other
 //@ translate else: _ => kind .Other

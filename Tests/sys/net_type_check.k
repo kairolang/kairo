@@ -23,8 +23,8 @@ fn main() -> i32 {
 // RUN: %kairo --type-check-only --sys-dir %t.sys --target x86_64-windows-msvc %S/net_lib/use_net.k 2>&1 | %FileCheck --allow-empty --check-prefix=CLEAN %s
 // RUN: %kairo --type-check-only --sys-dir %t.sys --target arm64-apple-macosx11.0 %S/net_lib/use_net.k 2>&1 | %FileCheck --allow-empty --check-prefix=CLEAN %s
 // RUN: %kairo --type-check-only --sys-dir %t.sys --target x86_64-apple-macosx10.15 %S/net_lib/use_net.k 2>&1 | %FileCheck --allow-empty --check-prefix=CLEAN %s
-// MATRIX: net::accept accept4 hand:accept_darwin accept4 accept4 lost hand:accept_windows accept4 lost lost lost lost
-// MATRIX: net::connect hand:connect_posix hand:connect_posix hand:connect_posix hand:connect_posix lost connect hand:connect_wasip2 lost lost lost lost
-// MATRIX: net::send sendto sendto sendto sendto lost send hand:send_wasip2 lost lost lost lost
+// MATRIX: net::accept accept4 hand:accept_darwin accept4 accept4 hand:accept_uefi hand:accept_windows accept4 lost lost lost lost
+// MATRIX: net::connect hand:connect_posix hand:connect_posix hand:connect_posix hand:connect_posix hand:connect_uefi connect hand:connect_wasip2 lost lost lost lost
+// MATRIX: net::send sendto sendto sendto sendto hand:send_uefi send hand:send_wasip2 lost lost lost lost
 // CLEAN-NOT: error
 // CLEAN-NOT: warning

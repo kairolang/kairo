@@ -53,7 +53,10 @@ eval if defined!(__UEFI__) {
     /// Services or protocol call of sys goes through here; `f` captures what
     /// it reads and writes by pointer (`|*|`).
     pub fn firmware(f: fn()) {
-        unsafe os_efi_image::firmware_call(firmware_entry, unsafe (&f as unsafe *const fn() as unsafe *void))
+        unsafe os_efi_image::firmware_call(
+            firmware_entry,
+            unsafe (&f as unsafe *const fn() as unsafe *void),
+        )
     }
 
     priv fn firmware_entry(p: unsafe *void) {
@@ -100,8 +103,13 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     /// Stops the program for a code only a caller's bug gives: a handle that
     /// is not open, an address outside the program.
     pub fn trap_misuse(code: i32) {
-        if code == os_errno::EBADF { crash!("sys: a call was given a handle that is not open") }
-        if code == os_errno::EFAULT { crash!("sys: a call was given an address outside the program") }
+        if code == os_errno::EBADF {
+            crash!("sys: a call was given a handle that is not open")
+        }
+
+        if code == os_errno::EFAULT {
+            crash!("sys: a call was given an address outside the program")
+        }
     }
 
     pub inline fn interrupted_errno() -> bool {
@@ -138,7 +146,10 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     /// The code for a path holder that is `invalid()`: a zero byte is bad
     /// input, bytes that are not WTF-8 are a bad name.
     pub inline fn path_error(nul: bool) -> i32 {
-        if nul { return os_winerror::ERROR_INVALID_PARAMETER as i32 }
+        if nul {
+            return os_winerror::ERROR_INVALID_PARAMETER as i32
+        }
+
         return os_winerror::ERROR_INVALID_NAME as i32
     }
 
@@ -158,6 +169,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         if code == os_winerror::ERROR_INVALID_HANDLE as i32 || code == os_wsaerror::WSAENOTSOCK {
             crash!("sys: a call was given a handle that is not open")
         }
+
         if code == os_winerror::ERROR_NOACCESS as i32 || code == os_wsaerror::WSAEFAULT {
             crash!("sys: a call was given an address outside the program")
         }
@@ -193,8 +205,13 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     }
 
     pub fn trap_misuse(code: i32) {
-        if code == os_wasip1::ERRNO_BADF { crash!("sys: a call was given a handle that is not open") }
-        if code == os_wasip1::ERRNO_FAULT { crash!("sys: a call was given an address outside the program") }
+        if code == os_wasip1::ERRNO_BADF {
+            crash!("sys: a call was given a handle that is not open")
+        }
+
+        if code == os_wasip1::ERRNO_FAULT {
+            crash!("sys: a call was given an address outside the program")
+        }
     }
 
     pub inline fn interrupted_ret(r: u16) -> bool {
@@ -214,6 +231,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         eval if defined!(__UEFI__) {
             return efi_code(os_efi::EFI_INVALID_PARAMETER as usize)
         }
+
         return 1
     }
 
@@ -225,7 +243,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         return code == WOULD_BLOCK_CODE
     }
 
-    pub fn trap_misuse(code: i32) {}
+    pub fn trap_misuse(code: i32) { }
 
     /// A pipe end that would have to wait: what a non-blocking handle of a
     /// hosted target raises (EAGAIN), since nothing here could wake a wait.
@@ -240,15 +258,69 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         panic IoError { kind: ErrorKind::BrokenPipe, code: BROKEN_PIPE_CODE }
     }
 
+    /// A socket call that would have to wait on a non-blocking socket.
+    @cold_path @no_inline
+    pub fn fail_net_would_block() panic(NetError!) {
+        panic IoError { kind: ErrorKind::ResourceLimit, code: WOULD_BLOCK_CODE }
+    }
+
+    /// A socket condition the firmware gives no status for, found by sys
+    /// itself: the kind's own type where the net set has one, else an
+    /// `IoError` of `kind`, with `code`.
+    @cold_path @no_inline
+    pub fn fail_net_kind(kind: ErrorKind, code: i32) panic(NetError!) {
+        if kind == ErrorKind::NotFound {
+            panic NotFound { code: code }
+        }
+
+        if kind == ErrorKind::PermissionDenied {
+            panic PermissionDenied { code: code }
+        }
+
+        if kind == ErrorKind::ConnectionRefused {
+            panic ConnectionRefused { code: code }
+        }
+
+        if kind == ErrorKind::ConnectionReset {
+            panic ConnectionReset { code: code }
+        }
+
+        if kind == ErrorKind::TimedOut {
+            panic TimedOut { code: code }
+        }
+
+        if kind == ErrorKind::OutOfMemory {
+            panic OutOfMemory { code: code }
+        }
+
+        if kind == ErrorKind::Unsupported {
+            panic Unsupported { code: code }
+        }
+
+        panic IoError { kind: kind, code: code }
+    }
+
     /// A condition the firmware gives no status for, found by sys itself:
     /// `AlreadyExists` when `exists`, a kind that has its own type in the fs
     /// set as that type, else an `IoError` of `kind`, each with `code`.
     @cold_path @no_inline
     pub fn fail_fs_kind(kind: ErrorKind, code: i32, exists: bool) panic(FsError!) {
-        if exists || kind == ErrorKind::AlreadyExists { panic AlreadyExists { code: code } }
-        if kind == ErrorKind::NotFound { panic NotFound { code: code } }
-        if kind == ErrorKind::PermissionDenied { panic PermissionDenied { code: code } }
-        if kind == ErrorKind::Unsupported { panic Unsupported { code: code } }
+        if exists || kind == ErrorKind::AlreadyExists {
+            panic AlreadyExists { code: code }
+        }
+
+        if kind == ErrorKind::NotFound {
+            panic NotFound { code: code }
+        }
+
+        if kind == ErrorKind::PermissionDenied {
+            panic PermissionDenied { code: code }
+        }
+
+        if kind == ErrorKind::Unsupported {
+            panic Unsupported { code: code }
+        }
+
         panic IoError { kind: kind, code: code }
     }
 }
@@ -287,17 +359,26 @@ pub inline fn efi_code(r: usize) -> i32 {
 /// `n`, or the largest `u32` when it is larger. For a call that returns the
 /// count done, so a clamped length is only a short read or write.
 pub inline fn clamp_u32(n: usize) -> u32 {
-    if n > 0xFFFFFFFF { return 0xFFFFFFFF }
+    if n > 0xFFFFFFFF {
+        return 0xFFFFFFFF
+    }
+
     return n as u32
 }
 
 pub inline fn clamp_i32(n: usize) -> i32 {
-    if n > 0x7FFFFFFF { return 0x7FFFFFFF }
+    if n > 0x7FFFFFFF {
+        return 0x7FFFFFFF
+    }
+
     return n as i32
 }
 
 pub inline fn clamp_max(n: usize, max: usize) -> usize {
-    if n > max { return max }
+    if n > max {
+        return max
+    }
+
     return n
 }
 
@@ -315,10 +396,22 @@ pub fn oom() {
 @cold_path @no_inline
 pub fn fail_fs(code: i32) panic(FsError!) {
     const t = translate(code)
-    if t.cond == Cond::NotFound { panic NotFound { code: code } }
-    if t.cond == Cond::AlreadyExists { panic AlreadyExists { code: code } }
-    if t.cond == Cond::PermissionDenied { panic PermissionDenied { code: code } }
-    if t.cond == Cond::Unsupported { panic Unsupported { code: code } }
+    if t.cond == Cond::NotFound {
+        panic NotFound { code: code }
+    }
+
+    if t.cond == Cond::AlreadyExists {
+        panic AlreadyExists { code: code }
+    }
+
+    if t.cond == Cond::PermissionDenied {
+        panic PermissionDenied { code: code }
+    }
+
+    if t.cond == Cond::Unsupported {
+        panic Unsupported { code: code }
+    }
+
     panic IoError { kind: demoted(t), code: code }
 }
 
@@ -326,9 +419,18 @@ pub fn fail_fs(code: i32) panic(FsError!) {
 @cold_path @no_inline
 pub fn fail_mem(code: i32) panic(MemError!) {
     const t = translate(code)
-    if t.cond == Cond::OutOfMemory { panic OutOfMemory { code: code } }
-    if t.cond == Cond::PermissionDenied { panic PermissionDenied { code: code } }
-    if t.cond == Cond::Unsupported { panic Unsupported { code: code } }
+    if t.cond == Cond::OutOfMemory {
+        panic OutOfMemory { code: code }
+    }
+
+    if t.cond == Cond::PermissionDenied {
+        panic PermissionDenied { code: code }
+    }
+
+    if t.cond == Cond::Unsupported {
+        panic Unsupported { code: code }
+    }
+
     panic IoError { kind: demoted(t), code: code }
 }
 
@@ -336,10 +438,22 @@ pub fn fail_mem(code: i32) panic(MemError!) {
 @cold_path @no_inline
 pub fn fail_spawn(code: i32) panic(SpawnError!) {
     const t = translate(code)
-    if t.cond == Cond::NotFound { panic NotFound { code: code } }
-    if t.cond == Cond::PermissionDenied { panic PermissionDenied { code: code } }
-    if t.cond == Cond::OutOfMemory { panic OutOfMemory { code: code } }
-    if t.cond == Cond::Unsupported { panic Unsupported { code: code } }
+    if t.cond == Cond::NotFound {
+        panic NotFound { code: code }
+    }
+
+    if t.cond == Cond::PermissionDenied {
+        panic PermissionDenied { code: code }
+    }
+
+    if t.cond == Cond::OutOfMemory {
+        panic OutOfMemory { code: code }
+    }
+
+    if t.cond == Cond::Unsupported {
+        panic Unsupported { code: code }
+    }
+
     panic IoError { kind: demoted(t), code: code }
 }
 
@@ -353,26 +467,50 @@ pub fn fail_net(code: i32) panic(NetError!) {
 // repeated (or to count as done), a misused handle stops the program, and
 // anything else is raised.
 priv fn raise_fs(code: i32, trap: bool, intr: bool) panic(FsError!) {
-    if intr && interrupted(code) { return }
-    if trap { trap_misuse(code) }
+    if intr && interrupted(code) {
+        return
+    }
+
+    if trap {
+        trap_misuse(code)
+    }
+
     fail_fs(code)
 }
 
 priv fn raise_mem(code: i32, trap: bool, intr: bool) panic(MemError!) {
-    if intr && interrupted(code) { return }
-    if trap { trap_misuse(code) }
+    if intr && interrupted(code) {
+        return
+    }
+
+    if trap {
+        trap_misuse(code)
+    }
+
     fail_mem(code)
 }
 
 priv fn raise_spawn(code: i32, trap: bool, intr: bool) panic(SpawnError!) {
-    if intr && interrupted(code) { return }
-    if trap { trap_misuse(code) }
+    if intr && interrupted(code) {
+        return
+    }
+
+    if trap {
+        trap_misuse(code)
+    }
+
     fail_spawn(code)
 }
 
 priv fn raise_net(code: i32, trap: bool, intr: bool) panic(NetError!) {
-    if intr && interrupted(code) { return }
-    if trap { trap_misuse(code) }
+    if intr && interrupted(code) {
+        return
+    }
+
+    if trap {
+        trap_misuse(code)
+    }
+
     fail_net(code)
 }
 

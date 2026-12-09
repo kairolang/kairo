@@ -8,8 +8,9 @@
 ///   Besides reads and writes, a socket's accept, connect, send and receive
 ///   are operations of their own on the hosted targets (io_uring opcodes,
 ///   epoll and kqueue readiness, AcceptEx and ConnectEx on the completion
-///   port). Addresses pass as the OS's bytes (`sys::net::OsAddr`), so this
-///   module does not import sys::net.
+///   port) and on UEFI (the firmware's tokens, through standin/sock.k).
+///   Addresses pass as the OS's bytes (`sys::net::OsAddr`), so this module
+///   does not import sys::net.
 ///
 ///   Per target:
 ///     Linux      io_uring where the kernel has it and lets the process
@@ -17,6 +18,8 @@
 ///     macOS, FreeBSD, NetBSD   kqueue
 ///     Windows    an I/O completion port
 ///     WASI       poll_oneoff
+///     UEFI       a loop over the console, the clock and the events of
+///                the sockets' firmware tokens (a wait is a WaitForEvent)
 ///     no OS      a loop over the console and the clock
 ///   io_uring and the completion port do the I/O themselves. The others
 ///   say when a handle is ready, and the read or write is made then, inside
@@ -112,6 +115,10 @@ eval if defined!(__linux__) {
     import module::standin::console
     import module::standin::pipe as standin_pipe
     import module::time
+}
+
+eval if defined!(__UEFI__) {
+    import module::standin::sock
 }
 
 /// One finished operation. `key` is the key its handle was attached with,
@@ -243,7 +250,7 @@ pub class Op {
     @copy fn Op(self, const other: Self) = delete
     @move fn Op(self, other: Self) = delete
 
-    eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || (defined!(_WIN32) && !defined!(__UEFI__)) || defined!(__wasip2__) {
+    eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || (defined!(_WIN32) && !defined!(__UEFI__)) || defined!(__wasip2__) || defined!(__UEFI__) {
         pub fn op finally(self) {
             unsafe drop_socket(unsafe &self)
         }
@@ -462,7 +469,7 @@ pub class Poller {
         os_submit(&self._c, o)
     }
 
-    eval if backend!(linux, darwin, freebsd, netbsd, windows, wasip2) {
+    eval if backend!(linux, darwin, freebsd, netbsd, windows, wasip2, uefi) {
         /// Starts accepting one connection on the listening socket of `src`.
         /// `peer` gets the peer's address in the OS's form
         /// (`sys::net::OsAddr::space()`), and the `Finished` completion's
@@ -672,7 +679,7 @@ priv inline fn load(src: unsafe *Source, o: unsafe *Op, dir: usize, offset: u64?
         misuse(src, o)
     }
 
-    eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || (defined!(_WIN32) && !defined!(__UEFI__)) || defined!(__wasip2__) {
+    eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || (defined!(_WIN32) && !defined!(__UEFI__)) || defined!(__wasip2__) || defined!(__UEFI__) {
         @unlikely
         if o->sock != -1 {
             drop_socket(o)
@@ -3912,6 +3919,12 @@ eval if !(defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) ||
     // at once; a read that gets nothing waits for input.
     priv fn raw_io(o: unsafe *Op) unsafe -> isize {
         const slot = o->src->raw.value
+        eval if defined!(__UEFI__) {
+            if sock::is_sock(slot) {
+                return sock_io(o)
+            }
+        }
+
         if standin_pipe::is_pipe(slot) {
             var r: isize = 0
             if o->dir == WRITE {
@@ -3973,7 +3986,11 @@ eval if !(defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) ||
                 return
             }
 
-            arch_cpu::pause()
+            eval if defined!(__UEFI__) {
+                idle(&c, timeout_ns, start)
+            } else {
+                arch_cpu::pause()
+            }
         }
     }
 
@@ -3992,5 +4009,107 @@ eval if !(defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) ||
 
     priv fn write_nonblocking_else(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize? {
         return console::console_write(h.value, bytes)
+    }
+}
+
+// --- UEFI: sockets (standin/sock.k) -----------------------------------------
+
+eval if defined!(__UEFI__) {
+    // One try of a socket's operation: its record owns the bytes in flight
+    // and the firmware's tokens (standin/netefi.k), so this starts the
+    // operation the first time and asks after it the next.
+    priv fn sock_io(o: unsafe *Op) unsafe -> isize {
+        const unsafe *hd              = sock::head_of(o->src->raw.value)
+        var          what: u8         = sock::RECV
+        var          at:   unsafe *u8 = &null
+        var          n:    usize      = 0
+        var          alen: u32        = 0
+        var          made: isize      = -1
+        if o->how == ACCEPT {
+            what = sock::ACCEPT
+            n    = o->rbuf.size()
+            if n != 0 {
+                at = unsafe &o->rbuf[0]
+            }
+        } else if o->how == CONNECT {
+            what = sock::CONNECT
+            n    = o->wbuf.size()
+            if n != 0 {
+                at = unsafe (&o->wbuf[0] as unsafe *const u8 as unsafe *u8)
+            }
+        } else if o->dir == WRITE {
+            what = sock::SEND
+            n    = o->wbuf.size()
+            if n != 0 {
+                at = unsafe (&o->wbuf[0] as unsafe *const u8 as unsafe *u8)
+            }
+        } else {
+            n = o->rbuf.size()
+            if n != 0 {
+                at = unsafe &o->rbuf[0]
+            }
+        }
+
+        const r = (hd->step)(hd, what, at, n, unsafe &alen, unsafe &made)
+        if r == sock::WAIT {
+            return WOULD_BLOCK
+        }
+
+        if r >= 0 && what == sock::ACCEPT {
+            o->sock = made
+        }
+
+        return r
+    }
+
+    // A socket nobody took from an accept: closed.
+    priv fn drop_socket(o: unsafe *Op) unsafe {
+        if o->sock != -1 {
+            const unsafe *hd = sock::head_of(o->sock)
+            (hd->drop)(hd)
+            o->sock = -1
+        }
+    }
+
+    // Between two passes over the Sources: with a socket's operation in
+    // flight, waits for its event, the time to run out, or 10 ms, whichever
+    // comes first (a `wake` from an interrupt handler sets a word and no
+    // event, and a console has none either); else spins as a console loop
+    // does.
+    priv fn idle(@inout c: Core, timeout_ns: u64?, start: u64) unsafe {
+        var        evs: [unsafe *void; 32]
+        var        n:   usize              = 0
+        var unsafe *src                    = c.sources
+        while src != &null {
+            if src->kind == IO
+                && (src->rhead != &null || src->whead != &null)
+                && sock::is_sock(src->raw.value) {
+                const unsafe *hd = sock::head_of(src->raw.value)
+                for var i: usize = 0; i < 2; ++i {
+                    if hd->events[i] != &null && n < 32 {
+                        evs[n] = hd->events[i]
+                        ++n
+                    }
+                }
+            }
+
+            src = src->next
+        }
+
+        if n == 0 {
+            arch_cpu::pause()
+            return
+        }
+
+        var limit: u64 = 10000000
+        if timeout_ns != null {
+            const used      = time::monotonic_ns() - start
+            const left: u64 = if used >= timeout_ns => 1 else => timeout_ns - used
+            if left < limit {
+                limit = left
+            }
+        }
+
+        sock::wait_events(unsafe &evs[0], n, limit)
     }
 }
