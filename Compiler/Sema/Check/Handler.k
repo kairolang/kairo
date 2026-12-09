@@ -40,6 +40,8 @@
 ///     standard library is the library's to vouch for and says nothing.
 ///     Implicit calls no node shows (a destructor at scope exit, an
 ///     implicit conversion's operator, a by-value copy) are not followed.
+///     AlwaysInlineCheck walks with it too, reading only the Cycle hits
+///     that come back to its root (ReachHit::callee).
 ///
 ///   \par Which handlers a program needs (SC392E, SC392W)
 ///     On a target with no operating system a failing program is ended by
@@ -56,6 +58,16 @@
 ///       no runtime linked   SC392E at the entry point, with a note at what
 ///                           reaches it and a fix-it that inserts a stub.
 ///       a runtime linked    SC392W: the runtime's default is used.
+///
+///     With no runtime linked a `@crash_handler` is required even when no
+///     crash is reachable (SC392E, no note): nothing else ends the program
+///     on a fault or a crash the walk does not see.
+///
+///     The os layer of UEFI and of x86 with no OS is such a runtime, under
+///     --freestanding too: its crash family writes the message to the
+///     console or the serial port. Every other target with no OS (aarch64,
+///     RISC-V or Arm with no OS, any target under --no-oslib, a hosted
+///     triple under --freestanding) has none.
 ///
 ///     A hosted target is not checked, nor is a run that builds an object
 ///     for a later link (-c): what the whole program defines is not known
@@ -182,6 +194,8 @@ pub class ReachHit {
     pub var what: string
     /// The function called, as a message quotes it; "" for a form.
     pub var name: string
+    /// A Cycle's function: the one on the path that the call comes back to.
+    pub var callee: *FunctionDecl? = null
     fn ReachHit(self) { }
 }
 
@@ -255,7 +269,8 @@ pub class ReachWalk derives RecursiveASTVisitor<ReachWalk> {
                  at:         SourceRange,
                  leaf:       SourceRange,
                  const what: string,
-                 const name: string) {
+                 const name: string,
+                 callee:     *FunctionDecl? = null) {
         if self._cur.size() == 0 {
             return
         }
@@ -263,17 +278,18 @@ pub class ReachWalk derives RecursiveASTVisitor<ReachWalk> {
         var root = self._cur.size() == 1
         var *sum = &self._sums[self._cur[self._cur.size() - 1]]
         for *h in sum->hits {
-            if h->kind == kind && h->what == what && (!root || h->at == at) {
+            if h->kind == kind && h->what == what && h->callee == callee && (!root || h->at == at) {
                 return
             }
         }
 
         var nh = ReachHit()
-        nh.kind = kind
-        nh.at   = at
-        nh.leaf = leaf
-        nh.what = what.copy()
-        nh.name = name.copy()
+        nh.kind   = kind
+        nh.at     = at
+        nh.leaf   = leaf
+        nh.what   = what.copy()
+        nh.name   = name.copy()
+        nh.callee = callee
         sum->hits.push(nh)
     }
 
@@ -286,7 +302,7 @@ pub class ReachWalk derives RecursiveASTVisitor<ReachWalk> {
         var n = self._sums[slot].hits.size()
         for var i: usize = 0; i < n; ++i {
             var *h = &self._sums[slot].hits[i]
-            self._add(h->kind, at, h->leaf, h->what, h->name)
+            self._add(h->kind, at, h->leaf, h->what, h->name, h->callee)
         }
     }
 
@@ -407,7 +423,7 @@ pub class ReachWalk derives RecursiveASTVisitor<ReachWalk> {
 
         for var i: usize = 0; i < self._stack.size(); ++i {
             if self._stack[i] == h {
-                self._hit(ReachKind::Cycle, at, call, nm)
+                self._add(ReachKind::Cycle, at, at, call, nm, h)
                 return
             }
         }
@@ -799,11 +815,33 @@ pub class HandlerCheck derives RecursiveASTVisitor<HandlerCheck> {
                 }
             }
 
-            if hit == &null {
+            // With nothing else to end the program a crash handler is
+            // required whether or not a crash is reachable: the walk does not
+            // see every crash (a fault, a callee with no body to read).
+            var always = k == HandlerKind::Crash && !o->runtime_ends
+            if hit == &null && !always {
                 continue
             }
 
-            var an   = LangAttrs::quoted(LangAttrs::handler(k))
+            var an = LangAttrs::quoted(LangAttrs::handler(k))
+            if hit == &null {
+                var b = self.sc->diag->report(
+                    DiagID::SC392E,
+                    f->name.range.start,
+                    "a program on this target must define a function marked " + an + ": nothing else ends it when it crashes",
+                )
+
+                b.first(f->name.range)
+                b.insert(
+                    self._before(f),
+                    LangAttrs::handler_stub(k),
+                    "add a function marked " + an,
+                )
+
+                b.emit()
+                continue
+            }
+
             var from = "the program can " + can + " from here"
             if hit->kind != want {
                 from += ": an allocation fails, " + LangAttrs::quoted(

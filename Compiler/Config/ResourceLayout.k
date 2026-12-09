@@ -108,6 +108,16 @@ pub class ResourceLayout {
         return "mimalloc"
     }
 
+    /// The argument record of a hosted program (os root's
+    /// include/start_hosted.cc): the source's name and its object's stem.
+    pub static fn start_record_source() -> string {
+        return "start_hosted.cc"
+    }
+
+    pub static fn start_record_stem() -> string {
+        return "start_hosted"
+    }
+
     /// Defined on the heap source's compile under --heaplib=libc: mimalloc
     /// then leaves malloc and operator new to the C and C++ libraries.
     pub static fn rt_libc_heap_macro() -> string {

@@ -1,9 +1,12 @@
 /// --- The Kairo Project ----------------------------- Lib/sys/args.k --- ///
 ///
 ///   sys::args: the arguments the program was started with, the program's
-///   own name first. They are read from the OS on first use and kept for the
-///   life of the process, so a library with no `main` of its own sees them
-///   too. A target with no OS has none.
+///   own name first, kept for the life of the process. A global initializer
+///   may read them: on Linux, macOS and the BSDs they are the ones the
+///   program's entry recorded before any initializer ran
+///   (os/include/start_record.hh), and on Windows and WASI the OS gives them
+///   at any time. A library loaded into a program that is not Kairo's sees
+///   none on Linux, macOS and the BSDs. A target with no OS has none.
 ///
 ///   On Linux, macOS, the BSDs and WASI an argument is the bytes it was
 ///   given. On Windows the OS hands over one command line, split here by
@@ -17,27 +20,9 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-import module::cold
 import module::os_str::*
 
-eval if defined!(__linux__) {
-    import os::linux::sys as linux_sys
-    import os::posix::fcntl as posix_fcntl
-}
-
-eval if defined!(__APPLE__) {
-    import os::darwin::libc as darwin_libc
-}
-
-eval if defined!(__FreeBSD__) {
-    import os::freebsd::libc as bsd_libc
-    import os::freebsd::sysctl as bsd_sysctl
-    import os::posix::libc as posix_libc
-}
-
-eval if defined!(__NetBSD__) {
-    import os::netbsd::libc as bsd_libc
-    import os::netbsd::sysctl as bsd_sysctl
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     import os::posix::libc as posix_libc
 }
 
@@ -102,114 +87,39 @@ priv fn split_nul(block: [const u8;], @inout out: [OsString]) {
     }
 }
 
-eval if defined!(__linux__) {
-    // The kernel keeps the argument block readable at /proc/self/cmdline. A C
-    // library's own copy is reachable only from its entry code, which a
-    // library with no main does not have.
-    priv fn load_linux(@inout out: [OsString]) {
-        const fd = unsafe linux_sys::openat(
-            posix_fcntl::AT_FDCWD,
-            "/proc/self/cmdline".c_str(),
-            posix_fcntl::O_RDONLY | posix_fcntl::O_CLOEXEC,
-            0,
-        )
-
-        if (fd as usize) >= cold::ERR_MIN {
-            return
-        }
-
-        var block: [u8]
-        var piece: [u8; 4096]
-        loop {
-            const n = unsafe linux_sys::read(fd as i32, unsafe &piece[0], 4096)
-            if (n as usize) >= cold::ERR_MIN {
-                if cold::interrupted_neg(n) {
-                    continue
-                }
-
-                break
-            }
-
-            if n == 0 {
-                break
-            }
-
-            for var i: usize = 0; i < n as usize; ++i {
-                block.push(piece[i])
-            }
-        }
-
-        unsafe linux_sys::close(fd as i32)
-        split_nul(block, &out)
-    }
-}
-
-eval if defined!(__APPLE__) {
-    priv fn load_darwin(@inout out: [OsString]) {
-        const        n   = darwin_libc::ns_get_argc()
-        const unsafe **v = darwin_libc::ns_get_argv()
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
+    // argv as the program's entry recorded it, not a copy: its strings live
+    // as long as the process.
+    priv fn load_recorded(@inout out: [OsString]) {
+        const        n   = posix_libc::start_arg_count()
+        const unsafe **v = posix_libc::start_arg_values()
         for var i: i32 = 0; i < n; ++i {
             out.push(unsafe OsString::from_c(unsafe *(v + i as usize)))
         }
     }
 }
 
-eval if defined!(__FreeBSD__) || defined!(__NetBSD__) {
-    // The kernel returns the arguments as one block of zero-terminated strings.
-    priv fn load_block(mib: [const i32;], @inout out: [OsString]) {
-        var size: usize = 0
-        if unsafe bsd_libc::sysctl(
-            unsafe &mib[0],
-            mib.size() as u32,
-            &null,
-            unsafe &size,
-            &null,
-            0,
-        ) != 0
-            || size == 0 {
-            return
-        }
+eval if defined!(__linux__) {
+    priv fn load_linux(@inout out: [OsString]) {
+        load_recorded(&out)
+    }
+}
 
-        var block = [u8]::with_len(size)
-        if unsafe bsd_libc::sysctl(
-            unsafe &mib[0],
-            mib.size() as u32,
-            unsafe (&block[0] as unsafe *void),
-            unsafe &size,
-            &null,
-            0,
-        ) != 0 {
-            return
-        }
-
-        var view: [const u8;] = block
-        split_nul(view[0..size], &out)
+eval if defined!(__APPLE__) {
+    priv fn load_darwin(@inout out: [OsString]) {
+        load_recorded(&out)
     }
 }
 
 eval if defined!(__FreeBSD__) {
     priv fn load_freebsd(@inout out: [OsString]) {
-        var mib: [i32; 4] = [
-            bsd_sysctl::CTL_KERN,
-            bsd_sysctl::KERN_PROC,
-            bsd_sysctl::KERN_PROC_ARGS,
-            -1,
-        ]
-
-        load_block(mib[0..4], &out)
+        load_recorded(&out)
     }
 }
 
 eval if defined!(__NetBSD__) {
     priv fn load_netbsd(@inout out: [OsString]) {
-        var mib: [i32; 4] = [
-            bsd_sysctl::CTL_KERN,
-            bsd_sysctl::KERN_PROC_ARGS,
-            posix_libc::getpid(),
-            bsd_sysctl::KERN_PROC_ARGV,
-        ]
-
-        load_block(mib[0..4], &out)
+        load_recorded(&out)
     }
 }
 

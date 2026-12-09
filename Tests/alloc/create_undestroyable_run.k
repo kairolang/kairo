@@ -18,7 +18,7 @@ class Pin {
     fn op finally(self) = delete
 }
 
-struct Plain {
+class Plain {
     pub var n: i32
     fn op finally(self) = delete
 }

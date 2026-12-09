@@ -4,6 +4,11 @@
 
 fn main() -> i32 { return 0 }
 
+@crash_handler
+fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
+    while true { }
+}
+
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: sysroot-x86_64-linux-musl
 // RUN: %kairo %s --target=x86_64-linux-musl --print-ld-args --freestanding | %FileCheck %s

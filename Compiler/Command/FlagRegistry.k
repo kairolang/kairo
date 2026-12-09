@@ -763,7 +763,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         "cache-dir",
         "",
         "cache-dir",
-        "directory for object files, kept, and the incremental object cache (default: a temp dir removed after linking; . with -c)",
+        "directory for object files, kept, and the incremental object cache (default: objects in a temp dir removed after linking, . with -c, and the object cache in the per-user cache directory)",
         "",
     )
 

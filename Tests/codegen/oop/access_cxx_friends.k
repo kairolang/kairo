@@ -8,7 +8,7 @@
 // its nested class, an outer class reading a nested one's privates, a
 // sibling's field default, an extension of another type, an operator of a
 // file-scope `fn op`, a witness through a declared `impl` with a private
-// member, a generic class's private field, a struct's private operator, a
+// member, a generic class's private field, a class's private operator, a
 // constrained generic class, a generic function whose parameter is named
 // as Cell's is (its friend line inside Cell renames it), a function in a
 // `module` block (another C++
@@ -51,7 +51,7 @@ class Reader {
     }
 }
 
-struct Pt {
+class Pt {
     var x: i32
     priv fn op *(const self, k: i32) -> i32 { return self.x * k }
 }
@@ -116,7 +116,7 @@ fn main() -> i32 {
     if c.item != 9 { return 10 }                        // a generic class's private field
     if cell_item(&c) != 9 { return 20 }                 // from a generic fn naming its T too
     var pt = Pt{ x: 4 }
-    if pt * 2 != 8 { return 11 }                        // a struct's private operator
+    if pt * 2 != 8 { return 11 }                        // a class's private operator
     var p = Point()
     if p.steal(&v) != 12 { return 12 }                  // an extension of another type
     if v + p != 12 { return 13 }                        // a file-scope operator

@@ -62,9 +62,16 @@ pub class EmitOptions {
     /// LowerTargets::nonnull_ptr (EmitIR::_nonnull_params / _nonnull_wrap).
     /// Only sound while no `*T` holds null at run time, so off unless asked.
     pub var nonnull_ptrs: bool = false
-    /// --freestanding: no runtime is linked, so a compiler-inserted check
-    /// (an index, a null) traps instead of calling the runtime's crash.
+    /// --freestanding: no loader runs a constructor before main, so the
+    /// panic sites link on first use (Helpers.k).
     pub var freestanding: bool = false
+    /// The link takes a runtime with the crash entries (LangOptions::
+    /// runtime_linked): on --freestanding, the os layer's of UEFI and x86
+    /// with no OS. Without one a compiler-inserted index check traps.
+    pub var runtime_linked: bool = true
+    /// --no-builtins (--freestanding): no builtin library, so nothing
+    /// declares the runtime's crash entries a TU calls (rt/crash.h).
+    pub var no_builtins: bool = false
     /// The program has a `@crash_handler` (PreprocessorOptions::
     /// handlers_set): a compiler-inserted crash (a failed `assert`, an
     /// index, a division by zero, the C++ allocation operators' out of
@@ -154,14 +161,16 @@ pub class CodegenContext {
 
         if ctx->ci != &null {
             self.opts.warn_unproven_shift = ctx->ci->diag.wshift_count_unproven
-            self.opts.target_triple = ctx->ci->target.effective_triple.copy()
-            self.opts.exe_link      = !ctx->ci->linker.shared && !ctx->ci->linker.compile_only
-            self.opts.elf           = ctx->ci->target.object_format_kind == ObjectFormat::Elf
-            self.opts.wasm          = ctx->ci->target.object_format_kind == ObjectFormat::Wasm
-            self.opts.tls_model     = ctx->ci->codegen.tls_model.copy()
-            self.opts.check_assume  = ctx->ci->codegen.opt_level == 0
-            self.opts.nonnull_ptrs  = ctx->ci->codegen.nonnull_ptrs()
-            self.opts.freestanding  = ctx->ci->lang.freestanding
+            self.opts.target_triple  = ctx->ci->target.effective_triple.copy()
+            self.opts.exe_link       = !ctx->ci->linker.shared && !ctx->ci->linker.compile_only
+            self.opts.elf            = ctx->ci->target.object_format_kind == ObjectFormat::Elf
+            self.opts.wasm           = ctx->ci->target.object_format_kind == ObjectFormat::Wasm
+            self.opts.tls_model      = ctx->ci->codegen.tls_model.copy()
+            self.opts.check_assume   = ctx->ci->codegen.opt_level == 0
+            self.opts.nonnull_ptrs   = ctx->ci->codegen.nonnull_ptrs()
+            self.opts.freestanding   = ctx->ci->lang.freestanding
+            self.opts.runtime_linked = ctx->ci->lang.runtime_linked
+            self.opts.no_builtins    = ctx->ci->pp.no_builtins
             self.opts.crash_handler = (ctx->ci->pp.handlers_set & ((1 as u8) << (HandlerKind::Crash as u8))) != 0
             self.opts.oom_handler = (ctx->ci->pp.handlers_set & ((1 as u8) << (HandlerKind::Oom as u8))) != 0
             var tt = ctx->ci->target.effective_triple.copy()

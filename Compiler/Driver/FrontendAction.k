@@ -4255,13 +4255,25 @@ pub class FrontendAction {
                     bytes += jobs[i]->ksize as usize
                 }
 
-                // Auto: only where it pays. The PCH is one serial parse ahead
-                // of the fan-out, and what it saves is each TU re-parsing its
-                // imports' interfaces in parallel; on a hello-sized graph (28
-                // TUs, 180 KB of Kairo) that parallel re-parse is cheaper than
-                // the serial union (0.17 s -> 0.24 s), on the compiler's own
-                // (316 TUs, 10 MB) it is most of codegen.
-                var on = !(count < 2 || iface_mode == 3 && bytes < IFACE_PCH_MIN_BYTES)
+                // The library flavour (Speller::interface_flavour) always
+                // compiles under its PCH: whether a TU does is in its object
+                // key, and a rule that read how much of the library this
+                // program imports (hello's 38 TUs against os::linux's 63)
+                // would give each library unit another key in every program.
+                // The PCH is built only when one of its TUs compiles, so a run
+                // that reuses the library never pays for it.
+                //
+                // The program's own: auto only where it pays. The PCH is one
+                // serial parse ahead of the fan-out, and what it saves is each
+                // TU re-parsing its imports' interfaces in parallel; on a
+                // hello-sized program that parallel re-parse is cheaper than
+                // the serial union, on the compiler's own (316 TUs, 10 MB) it
+                // is most of codegen.
+                var on = count > 0
+                if flavour != LIBRARY_FLAVOUR {
+                    on = !(count < 2 || iface_mode == 3 && bytes < IFACE_PCH_MIN_BYTES)
+                }
+
                 if on {
                     flavour_on[flavour as usize] = (1 as u8)
                 }
@@ -4297,25 +4309,36 @@ pub class FrontendAction {
             )
         }
 
-        // Per flavour: the first TU's module and job, and every TU's module
-        // in that order, which is what the PCH's Sema agreement walk covers.
-        var iface_first:   [string]
-        var iface_first_i: [usize]
-        var iface_tus:     [string]
+        // Per flavour: the first TU's module.
+        var iface_first: [string]
         for var fl: usize = 0; fl < 2; ++fl {
             iface_first.push("")
-            iface_first_i.push(jobs.size())
-            iface_tus.push("")
         }
 
         for var oi: usize in iface_order {
             var fl = flavours[oi] as usize
             if iface_first[fl].is_empty() {
-                iface_first[fl]   = jkeys[oi].copy()
-                iface_first_i[fl] = oi
+                iface_first[fl] = jkeys[oi].copy()
             }
+        }
 
-            iface_tus[fl] += jkeys[oi].copy() + "\n"
+        // The PCH's Sema agreement walk also finds calls in bodies whose
+        // Kairo file is no TU of it (a library file in the program's PCH, a
+        // module with no object of its own such as builtin::base::ops),
+        // written there by the TUs whose streams reach that file. Such a
+        // finding goes to one carrier per file (walk_carrier: flavour << 32 |
+        // file -> job), whose key names the file and every TU that reaches it
+        // (walk_text, ObjectCache::key's walk): another set of them can make
+        // other findings there. The carrier is the entry where it is a TU of
+        // that PCH, its object this program's whatever the key holds; else
+        // (the library's PCH) the first TU in module-path order that reaches
+        // the file. Every other TU keeps one key whatever else the program
+        // holds. Made with the keys; a finding with no carrier is not stored
+        // (agree_unkeyed).
+        var walk_carrier          = llvm::DenseMap<u64, u32>()
+        var walk_text:   [string]
+        for var ji: usize = 0; ji < jobs.size(); ++ji {
+            walk_text.push("")
         }
 
         // The incremental object cache, phase 1 (Driver/ObjectCache.k,
@@ -4331,14 +4354,27 @@ pub class FrontendAction {
             && !fe->print_cg
             && !fe->print_ir
             && !no_cache()
-            && ocache.setup(be, self._ci->invocation()->linker.cache_dir)
+            && ocache.setup(
+                be,
+                self._ci->object_store_dir(),
+                self._ci->invocation()->linker.cache_dir.is_empty(),
+            )
+
         if caching {
             var _tk = TimeRegion("CacheKeys")
             // Which header files each TU can reach (ObjectCache::tu_headers):
             // the graph's modules and their import edges.
+            var merged_time: [string]
+            if merged != &null {
+                for *p in merged->time_files {
+                    merged_time.push(p->copy())
+                }
+            }
+
             ocache.begin_run(
                 graph_sets,
                 merged != &null && merged->ok,
+                merged_time,
                 gmods,
                 gedges,
             )
@@ -4394,29 +4430,87 @@ pub class FrontendAction {
                 self._ci->pool()->wait_group(CODEGEN_GROUP)
             }
 
+            // walk_carrier and walk_text: in module-path order, each Kairo
+            // file outside a flavour's TUs that a TU of it reaches.
+            if cgo->sema_agreement != 0 {
+                var flavour_of = llvm::DenseMap<u64, u32>()
+                var is_mod     = llvm::DenseMap<u64, u32>()
+                for var ji: usize = 0; ji < jobs.size(); ++ji {
+                    flavour_of.try_emplace(
+                        jobs[ji]->fid as u64,
+                        flavours[ji] as u32,
+                    )
+                }
+
+                for var gm: u32 in gmods {
+                    is_mod.try_emplace(gm as u64, 0 as u32)
+                }
+
+                var entry = jobs.size()
+                for var ji: usize = 0; ji < jobs.size(); ++ji {
+                    if jobs[ji]->fid == self._file_id {
+                        entry = ji
+                    }
+                }
+
+                for var oi: usize in iface_order {
+                    if !jobs[oi]->iface_on {
+                        continue
+                    }
+
+                    for var f: u32 in jobs[oi]->stream_files {
+                        if is_mod.find(f as u64) == is_mod.end() {
+                            continue
+                        }
+
+                        var at = flavour_of.find(f as u64)
+                        if at != flavour_of.end() && at->second == (flavours[oi] as u32) {
+                            continue
+                        }
+
+                        var slot = ((flavours[oi] as u64) << 32) | (f as u64)
+                        var c    = walk_carrier.find(slot)
+                        var cj   = oi
+                        if c != walk_carrier.end() {
+                            cj = c->second as usize
+                        } else {
+                            if entry < jobs.size()
+                                && flavours[entry] == flavours[oi]
+                                && flavours[oi] != LIBRARY_FLAVOUR
+                                && jobs[entry]->iface_on {
+                                cj = entry
+                            }
+
+                            // after the read: an insert moves the map's slots
+                            walk_carrier.try_emplace(slot, cj as u32)
+                            walk_text[cj] += "file " + ObjectCache::clean(
+                                Path(self._ci->sm()->get_filename(f)).filename(),
+                            ) + "\n"
+                        }
+
+                        // every TU that reaches the file, on its carrier's
+                        // lines (each TU once per file: stream_files is a set)
+                        walk_text[cj] += "by " + jkeys[oi] + "\n"
+                    }
+                }
+            }
+
             // Serial: each TU's headers, key and store lookup.
             var _tl = TimeRegion("Lookup")
             for var ji: usize = 0; ji < jobs.size(); ++ji {
                 var *j = jobs[ji]
                 var writer = if (j->iface_on) => (iface_first[flavours[ji] as usize].copy())
                              else => ""
-                // The flavour's first TU carries the findings of PCH bodies
-                // in files that are no TU of the PCH, so its object depends
-                // on which TUs the walk covered.
+                // A carrier of findings in files that are no TU of the PCH
+                // (walk_carrier): its object depends on which TUs reach them.
                 var walk = ""
-                if j->iface_on
-                    && cgo->sema_agreement != 0
-                    && iface_first_i[flavours[ji] as usize] == ji {
-                    walk = ObjectCache::hash(iface_tus[flavours[ji] as usize])
+                if j->iface_on && !walk_text[ji].is_empty() {
+                    walk = ObjectCache::hash(walk_text[ji])
                 }
 
-                j->key = ocache.key(
-                    j->stream,
-                    j->iface_on,
-                    ocache.tu_headers(j->fid, j->stream_files),
-                    writer,
-                    walk,
-                )
+                var hdrs = ocache.tu_headers(j->fid, j->stream_files)
+                j->time_macro = ocache.tu_time
+                j->key = ocache.key(j->stream, j->iface_on, hdrs, writer, walk)
 
                 var modname = jkeys[ji].copy()
                 var why     = ""
@@ -4427,7 +4521,9 @@ pub class FrontendAction {
                 // --force-recompile: no lookup, every TU compiles, and the
                 // store is refreshed with what it writes.
                 var found = ""
-                var hit = !fe->force_recompile && ocache.fetch(j->key, j->outs[0], &why, &found)
+                var hit = !fe->force_recompile
+                    && !j->time_macro
+                    && ocache.fetch(j->key, j->outs[0], &why, &found)
 
                 // The object's Sema agreement findings, said again (the
                 // post-pass, _agree_emit) as the compile that stored them
@@ -4477,6 +4573,11 @@ pub class FrontendAction {
                     kairo::Logger::info(
                         kairo::Logger::Stage::Driver,
                         f"incremental: compiling {modname} (--force-recompile)",
+                    )
+                } else if j->time_macro {
+                    kairo::Logger::info(
+                        kairo::Logger::Stage::Driver,
+                        f"incremental: compiling {modname} (a header it reaches expands __DATE__, __TIME__ or __TIMESTAMP__)",
                     )
                 } else if why.is_empty() {
                     kairo::Logger::info(
@@ -4599,12 +4700,28 @@ pub class FrontendAction {
                     }
                 }
 
-                // A file that is no TU of the PCH: the flavour's first TU
-                // carries it, whose key names the TUs the walk covered
-                // (ObjectCache::key's walk). When that TU is reused, its
-                // stored findings hold it.
+                // A file that is no TU of the PCH: its carrier takes it
+                // (walk_carrier), whose key names the TUs that reach the
+                // file. When that TU is reused, its stored findings hold it.
+                // A file no TU's stream reached has no carrier (with the
+                // cache off, none has): the flavour's first TU says it, and
+                // a store keeps no object holding it (agree_unkeyed).
                 if hi == mine.size() && !mine.is_empty() {
                     hi = 0
+                    var c = walk_carrier.find(
+                        ((flavour as u64) << 32) | (fid as u64),
+                    )
+
+                    if c != walk_carrier.end() {
+                        for var k: usize = 0; k < mine.size(); ++k {
+                            if mine[k]->fid == jobs[c->second as usize]->fid {
+                                hi = k
+                                break
+                            }
+                        }
+                    } else {
+                        mine[0]->agree_unkeyed = true
+                    }
                 }
 
                 if hi == mine.size() || mine[hi]->reused {
@@ -4731,7 +4848,9 @@ pub class FrontendAction {
                 // The key says whether the TU compiled under the interface
                 // PCH (iface_on); an object compiled without it, after a
                 // failed PCH build or clang's retry, is not that key's.
-                && job->iface_used == job->iface_on {
+                && job->iface_used == job->iface_on
+                && !job->agree_unkeyed
+                && !(job->time_macro && !ocache.dates_fixed()) {
                 // The Sema agreement pass's findings are stored with the
                 // object and said again by the run that reuses it. When
                 // they cannot be written down (a file they point into has
@@ -4763,6 +4882,10 @@ pub class FrontendAction {
                     reason = "clang reported on it, and a stored object says nothing again"
                 } else if job->iface_used != job->iface_on {
                     reason = "it compiled without the interface PCH its key names"
+                } else if job->agree_unkeyed {
+                    reason = "it carries a Sema agreement finding of the interface PCH in a file its key does not name"
+                } else if job->time_macro && !ocache.dates_fixed() {
+                    reason = "it expands __DATE__, __TIME__ or __TIMESTAMP__, so the object holds when it was built"
                 }
 
                 kairo::Logger::info(
@@ -6339,6 +6462,28 @@ fn sema_lockstep(sems: *[unsafe *Sema], front: bool) -> bool {
             }
         }
 
+        // Every member's typed checks before any member's Conformance, as
+        // a front on a worker runs them: Conformance walks live instances'
+        // bodies, which may sit in another member, and a body whose typed
+        // checks have not run yet has no uses to walk. One TU at a time, the
+        // reach (and every plan and object key that holds it) would follow
+        // the member order, which follows the root's import list.
+        if !front && phases[p] == SemaPhase::Typed && n > 1 {
+            for var i: usize = 0; i < n; ++i {
+                var unsafe *si = (*sems)[i]
+                if si->stopped()
+                    || (si->sc.phase as u8) >= (SemaPhase::Typed as u8)
+                    || si->checks_front_done() {
+                    continue
+                }
+
+                sema_sub(8, i)
+                si->split_conformance = true
+                si->run_to(SemaPhase::Typed)
+                si->split_conformance = false
+            }
+        }
+
         for var i: usize = 0; i < n; ++i {
             var unsafe *si = (*sems)[i]
             // A hard stop is final (run_to refuses a stopped TU, whose
@@ -6933,6 +7078,9 @@ priv fn _decl_declares_specs(d: *Decl) -> bool {
 /// flavour's TUs below which the whole streams are cheaper (_codegen).
 pub
 const IFACE_PCH_MIN_BYTES: usize = 1048576
+
+/// Speller::interface_flavour of a toolchain library TU (builtin, std, os).
+const LIBRARY_FLAVOUR: u8 = 1
 
 priv fn _overlay_kind_str(k: OverlayTargetKind) -> string {
     if k == OverlayTargetKind::FunctionSet {

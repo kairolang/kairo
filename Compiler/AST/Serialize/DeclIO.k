@@ -450,6 +450,7 @@ fn io_function_decl(ar: *ASTArchive, n: *Declarations::FunctionDecl) {
     ar->flag(&n->is_noreturn)
     ar->flag(&n->hot_path)
     ar->flag(&n->no_inline)
+    ar->flag(&n->always_inline)
     ar->flag(&n->cold_path)
     ar->flag(&n->is_pure)
     ar->flag(&n->is_const_fn)

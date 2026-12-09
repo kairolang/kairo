@@ -954,8 +954,9 @@ group = "redeclaration"
     # qualifier disagrees
 
     the parameter types are identical, so these declarations are one function, and a qualifier that
-    changes what the function means differs between them. `inline` and `final` are exempt: neither
-    changes the contract, and a later declaration may add them.
+    changes what the function means differs between them. `inline`, `@always_inline` and the
+    calling convention are held to one value too. `final` is exempt: it does not change the
+    contract, and a later declaration may add it.
 
     ## how to fix
 

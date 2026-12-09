@@ -6,6 +6,7 @@
 ///     setup_diagnostics  file system, then the diagnostics engine
 ///     setup_target       target from the invocation, adjusted to its LangOpts
 ///     begin_and_execute  BeginSourceFile + Execute, the llvm::Error consumed
+///     watch_time_macros  what the preprocessor expanded of __DATE__ & co.
 ///
 ///   The steps are separate calls because callers do work between them: a
 ///   header set routes the engine to its own client before the target
@@ -28,11 +29,15 @@ ffi "c++" import "clang/Basic/TargetInfo.h"
 ffi "c++" import "clang/Frontend/CompilerInstance.h"
 ffi "c++" import "clang/Frontend/FrontendAction.h"
 ffi "c++" import "clang/Frontend/FrontendOptions.h"
+ffi "c++" import "clang/Lex/MacroInfo.h"
+ffi "c++" import "clang/Lex/PPCallbacks.h"
+ffi "c++" import "clang/Lex/Preprocessor.h"
 ffi "c++" import "llvm/ADT/IntrusiveRefCntPtr.h"
 ffi "c++" import "llvm/Support/CommandLine.h"
 ffi "c++" import "llvm/Support/Error.h"
 ffi "c++" import "llvm/Support/VirtualFileSystem.h"
 ffi "c++" import "llvm/Support/raw_ostream.h"
+ffi "c++" import "memory"
 ffi "c++" import "vector"
 ffi "c++" import "string"
 ffi "c++" import "llvm/ADT/SmallVector.h"
@@ -130,5 +135,71 @@ pub fn parse_llvm_args(const words: cxx::std::vector<cxx::std::string>,
         overview,
         errs,
         vfs,
+    )
+}
+
+/// Sees every expansion of __DATE__, __TIME__ or __TIMESTAMP__ a
+/// preprocessor makes. What it expands to is the build's clock (or, for
+/// __TIMESTAMP__, the file's mtime), which no object key holds, so the
+/// object cache never stores what such a parse fed. Decided from the
+/// expansion, not from header text: a header that only names one in a
+/// comment, a string or an `#ifdef` expands nothing.
+pub class TimeMacroWatch derives clang::PPCallbacks {
+    pub var csm: unsafe *clang::SourceManager = &null
+    /// set true on the first expansion
+    pub var hit: *bool? = null
+    /// gets the file the macro name was spelled in and the file its
+    /// expansion sits in: `#define NOW __DATE__` in one header, NOW used in
+    /// another, names both
+    pub var files: *[string]? = null
+
+    override fn MacroExpands(self,
+                             const name: clang::Token,
+                             const md:   clang::MacroDefinition,
+                             range:      clang::SourceRange,
+                             args:       unsafe *const clang::MacroArgs) {
+        var unsafe *mi = md.getMacroInfo()
+        if mi == &null || !mi->isBuiltinMacro() {
+            return
+        }
+
+        var id = name.getIdentifierInfo()->getName()
+        if id != kairo::sref("__DATE__")
+            && id != kairo::sref("__TIME__")
+            && id != kairo::sref("__TIMESTAMP__") {
+            return
+        }
+
+        if self.hit != &null {
+            *unwrap!(self.hit) = true
+        }
+
+        if self.files == &null {
+            return
+        }
+
+        var at = name.getLocation()
+        for var loc: clang::SourceLocation in [self.csm->getSpellingLoc(at), self.csm->getExpansionLoc(at)] {
+            var fe = self.csm->getFileEntryRefForID(self.csm->getFileID(loc))
+            if !fe.has_value() { // <built-in>, scratch: not a file
+                continue
+            }
+
+            var fname = fe->getName()
+            unwrap!(self.files)->push(
+                string(unsafe ((fname.data() as unsafe *const u8) as *const u8), fname.size()),
+            )
+        }
+    }
+}
+
+/// Installs a TimeMacroWatch on `ci`'s preprocessor, which owns it.
+pub fn watch_time_macros(@inout ci: clang::CompilerInstance, hit: *bool?, files: *[string]?) {
+    var w = cxx::std::make_unique<TimeMacroWatch>()
+    w->csm   = unsafe &ci.getSourceManager()
+    w->hit   = hit
+    w->files = files
+    ci.getPreprocessor().addPPCallbacks(
+        cxx::std::unique_ptr<clang::PPCallbacks>(w.release()),
     )
 }

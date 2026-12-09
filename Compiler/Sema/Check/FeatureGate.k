@@ -477,6 +477,24 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             return true
         }
 
+        // A function-only attribute (LangAttrs::targets) before anything but
+        // a closure applies to nothing: misplaced, as on a variable or a
+        // type. On a closure, which is a function, it stays a feature to come.
+        if LangAttrs::targets(nm) == "fn" && !isa_and_present<ClosureExpr>(n->operand) {
+            var at = SourceRange::from_bounds(n->range.start, 1 as u32) | n->name.range
+            var an = LangAttrs::quoted(nm)
+            var b = self.sc->diag->report(
+                DiagID::SC143E,
+                at.start,
+                an.copy() + " applies only to a function",
+            )
+
+            b.first(at)
+            b.remove(at, "remove " + an)
+            b.emit()
+            return true
+        }
+
         self._gate(
             SourceRange::from_bounds(n->range.start, 1 as u32) | n->name.range,
             f"the expression attribute '@{nm}'",

@@ -10,8 +10,10 @@
  *   the image.
  *
  *   Linked when the entry is the default. A program that names its own entry
- *   (--entry) gets no start code, and the runtime then has no system table:
- *   the heap is the static buffer alone and a crash traps without a message.
+ *   (--entry), or a --freestanding one (entry efi_main), gets no start code,
+ *   and the runtime then has no system table: the heap is the static buffer
+ *   alone, and a crash writes to the serial port on x86 and traps without a
+ *   message elsewhere.
  *
  *   The target's default calling convention is UEFI's on every arch, so
  *   neither function carries an attribute.

@@ -75,8 +75,8 @@ extend BodyAsExtRepr {
     }
 }
 
-struct ExtAsInt {
-    var n: i32
+class ExtAsInt {
+    pub var n: i32
 }
 
 extend ExtAsInt {
@@ -85,8 +85,8 @@ extend ExtAsInt {
     }
 }
 
-struct Plain {
-    var n: i32
+class Plain {
+    pub var n: i32
 }
 
 fn <T> show(x: T) -> string {

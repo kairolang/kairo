@@ -53,8 +53,8 @@ fn address_after(const s: string, const prefix: string) -> bool {
     return true
 }
 
-struct WithOpAs {
-    var n: i32
+class WithOpAs {
+    pub var n: i32
     fn op as(self) -> string { return f"n={self.n}" }
 }
 
@@ -90,8 +90,8 @@ struct Empty {
     fn op as(self) -> string { return "" }
 }
 
-struct Bare {
-    var v: i32
+class Bare {
+    pub var v: i32
 }
 
 enum Color {

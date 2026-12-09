@@ -40,6 +40,7 @@ import AST::Kind::ExprKind::to_string
 import AST::LangItems::{
     FMT_ALT,
     FMT_DEBUG,
+    FMT_SHIFT_FLAGS,
     FMT_SIGN_PLUS,
     FMT_UPPER,
     FMT_ZERO,
@@ -1908,6 +1909,25 @@ pub class <T: type> LiteralTyping {
                     }
                 }
 
+                // A struct prints its fields, a text padded as one as an
+                // address is; C++ picks each field's put, as for a hole whose
+                // type only an instance knows (LowerTargets::fmt_dyn).
+                var v: *Type? = self.dyn()->tu.as_value(unwrap!(t))
+                if h.conv == &null && v != &null && self._fmt_rule().prints_fields(unwrap!(v)) {
+                    if !self._address_spec_ok(n, hs.spec, unwrap!(t), h.spec, "the text of a struct's fields") {
+                        ok = false
+                        continue
+                    }
+
+                    // `?` asked for the repr form, which the fields are:
+                    // its flag would make the padded text a quoted string
+                    h.spec     = h.spec & ~((FMT_DEBUG as u64) << FMT_SHIFT_FLAGS)
+                    h.deferred = true
+                    h.dep      = &null
+                    out.push(h)
+                    continue
+                }
+
                 if h.conv == &null {
                     h.kind    = FormatKind::Ptr
                     h.by_addr = true
@@ -1915,7 +1935,7 @@ pub class <T: type> LiteralTyping {
                 }
 
                 // parsed as text while the kind was open; the address has no precision to apply
-                if h.kind == FormatKind::Ptr && !self._address_spec_ok(n, hs.spec, unwrap!(t), h.spec) {
+                if h.kind == FormatKind::Ptr && !self._address_spec_ok(n, hs.spec, unwrap!(t), h.spec, "an address") {
                     ok = false
                     continue
                 }
@@ -2345,7 +2365,7 @@ pub class <T: type> LiteralTyping {
 
         *out = fmt_pack_spec(width, prec1, fill, align, base, flags)
         if kind == FormatKind::Ptr {
-            return self._address_spec_ok(n, at, t, *out)
+            return self._address_spec_ok(n, at, t, *out, "an address")
         }
 
         return true
@@ -2353,12 +2373,14 @@ pub class <T: type> LiteralTyping {
 
     /// An address hole (a pointer, or a record printed by its address) pads
     /// its text by width, fill and alignment and has nothing else to apply:
-    /// SC036E names the first other part `spec` holds.
+    /// SC036E names the first other part `spec` holds. So does a struct
+    /// printing its fields; `what` names which the hole prints.
     priv fn _address_spec_ok(self,
-                             n:    *StringLiteralExpr,
-                             at:   SourceRange,
-                             t:    *Type,
-                             spec: u64) -> bool {
+                             n:          *StringLiteralExpr,
+                             at:         SourceRange,
+                             t:          *Type,
+                             spec:       u64,
+                             const what: string) -> bool {
         var flags = fmt_spec_flags(spec)
         var part  = ""
         if fmt_spec_prec1(spec) != 0 {
@@ -2380,7 +2402,7 @@ pub class <T: type> LiteralTyping {
             at,
             self.dyn()->sc->ctx->sm->get_text(at),
             t,
-            f"an address takes width, fill and alignment only; {part} does not apply",
+            f"{what} takes width, fill and alignment only; {part} does not apply",
         )
     }
 

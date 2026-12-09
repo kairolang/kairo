@@ -21,7 +21,8 @@
  *     4. main, whose status is returned to the image's start code.
  *
  *   Linked when the entry is the default one. A program that names its own
- *   entry (--entry) gets none of this: its heap is the static buffer.
+ *   entry (--entry) gets none of this: its heap is the static buffer. Nor
+ *   does a --freestanding one, which has no heap and enters at main.
  *
  *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
  *   Copyright (c) 2026 Dhruvan Kartik

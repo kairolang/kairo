@@ -966,6 +966,10 @@ extend Speller {
             s += LowerTargets::attr_noinline()
         }
 
+        if f->always_inline || c != &null && c->always_inline {
+            s += LowerTargets::attr_always_inline()
+        }
+
         if f->cold_path || c != &null && c->cold_path {
             s += LowerTargets::attr_cold()
         }
@@ -1086,6 +1090,53 @@ extend Speller {
         }
 
         return Speller::param_extent(canon_unqual(a->element))
+    }
+
+    /// How many values a struct's memberwise constructor takes for field
+    /// `f` (InterfaceEmitter::_memberwise_ctor), in the order the record
+    /// stores its fields: none for a static field or an anonymous union,
+    /// which braces do not build; an array's leaves, row-major (no C++
+    /// function returns an array, so each leaf is its own value); one for
+    /// anything else. u64::MAX when an array's length is a value
+    /// parameter's, known per instance only: InitCheck refuses braces then.
+    pub static fn memberwise_slots(f: *Declarations::FieldDecl?) -> u64 {
+        if f == &null || f->is_static() || f->is_anonymous_union {
+            return 0
+        }
+
+        if f->type_ == &null || unwrap!(f->type_)->canonical == &null {
+            return 1
+        }
+
+        var *t? = canon_unqual(unwrap!(f->type_)->canonical)
+        if Speller::param_extent(t) {
+            return u64::MAX
+        }
+
+        var n:  u64 = 1
+        var *a?     = dyn_cast_if_present<FixedArrayType>(t)
+        while a != &null {
+            n = n * (a->size_bits as u64)
+            a = dyn_cast_if_present<FixedArrayType>(canon_unqual(a->element))
+        }
+
+        return n
+    }
+
+    /// `d` declares a constructor, a deleted one included: its C++ class
+    /// is no aggregate, so braces build a struct of it through the
+    /// memberwise constructor, never a designated initializer.
+    pub fn declares_ctor(self, d: *Decl?) -> bool {
+        var ms = DeclFacts::decl_methods(d)
+        var nm = self.leaf(d)
+        for var i: usize = 0; i < ms.size(); ++i {
+            var *m = ms[i]
+            if m != &null && !m->is_operator && self.leaf(m) == nm {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// `[thread_local] T const name` for a namespace-scope variable: the one

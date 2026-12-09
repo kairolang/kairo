@@ -21,8 +21,12 @@
 ///
 ///     A brace initializer (`Foo{...}`, `{...}` against a target) builds an
 ///     aggregate field by field, which a class that declares a constructor
-///     is not: the constructor is the only way to build one, and EmitIR has
-///     no lowering from the braces to it. SC088E. A field the braces leave
+///     is not: the constructor is the only way to build one. SC088E. A
+///     struct is its fields, so braces build one field by field whatever
+///     constructors it declares, none of them run (its memberwise
+///     constructor, InterfaceEmitter::_memberwise_ctor). Only a struct with
+///     a constructor and an array field whose length is a value parameter
+///     is not compiled that way yet (SC116E). A field the braces leave
 ///     out starts from its type's default, so the type needs one: a record's
 ///     own declaration answers for its fields (SC371E, below), and a field
 ///     a generic parameter decides is judged here, at the instance the
@@ -74,6 +78,7 @@ import AST::DeclFacts::{
     decl_fields,
     decl_generic_params,
     decl_is_instance,
+    decl_pattern,
 }
 import AST::Kind::DeclKind::DeclKind
 import AST::Node::Base::{
@@ -103,6 +108,7 @@ import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::Node::Program::TopLevelKind
 import AST::Node::Statements::DeclStmt
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
+import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
@@ -308,7 +314,11 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
         }
 
         var *ctor? = self._first_ctor(rd)
-        if ctor == &null {
+        if ctor == &null || isa<StructDecl>(rd) {
+            if ctor != &null && !self._memberwise_compiled(e, rd) {
+                return
+            }
+
             self._check_omitted_fields(e, rd)
             return
         }
@@ -335,6 +345,38 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
 
         b.emit()
         e->poison()
+    }
+
+    /// Braces on `rd`, a struct with a constructor, compile: its memberwise
+    /// constructor takes an array field leaf by leaf, so a length that is
+    /// a value parameter (in `rd` or in its pattern, which the backend
+    /// writes the constructor once for) has no leaf count. SC116E there.
+    priv fn _memberwise_compiled(self, e: *Expr, rd: *Decl) -> bool {
+        var *pat? = decl_pattern(rd)
+        var fs    = decl_fields(pat)
+        for var i: usize = 0; i < fs.size(); ++i {
+            if Speller::memberwise_slots(fs[i]) != u64::MAX {
+                continue
+            }
+
+            var nm = self._record_name(rd)
+            var b = self.sc->diag->report(
+                DiagID::SC116E,
+                e->range.start,
+                f"braces on '{nm}', which declares a constructor and has an array field sized by a value parameter, are not yet supported",
+            )
+
+            b.first(e->range)
+            b.note(fs[i]->range.start, "the array field")->child_first(
+                fs[i]->range,
+            )
+
+            b.emit()
+            e->poison()
+            return false
+        }
+
+        return true
     }
 
     /// The fields of `rd`, the body that serves `e`'s record type, that

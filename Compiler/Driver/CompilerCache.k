@@ -17,7 +17,6 @@
 
 ffi "c++" import "llvm/Object/ObjectFile.h"
 ffi "c++" import "llvm/Support/FileSystem.h"
-ffi "c++" import "llvm/Support/Process.h"
 ffi "c++" import "llvm/ADT/StringExtras.h"
 ffi "c++" import "llvm/TargetParser/Triple.h"
 ffi "c++" import "Native/Types.hh"
@@ -54,6 +53,8 @@ import Support::FileIO::AtomicFile::{
     lock_file_take,
     now_ns,
     publish_copy,
+    temp_path_for,
+    unique_suffix,
 }
 import Support::FileIO::Path::Path
 import Support::Tuning::{
@@ -140,6 +141,18 @@ extend CompilerInstance {
 
         for *p in self._runtime_deps() {
             out += CompilerInstance::_rt_stamp(*p)
+        }
+
+        // The argument record and the header it includes.
+        var sdir = self._start_record_dir()
+        if !sdir.is_empty() {
+            out += CompilerInstance::_rt_stamp(
+                Path::join_str(sdir, ResourceLayout::start_record_source()),
+            )
+
+            out += CompilerInstance::_rt_stamp(
+                Path::join_str(sdir, "start_record.hh"),
+            )
         }
 
         // An os-layer target's runtime (UEFI, x86 with no OS) is compiled
@@ -573,7 +586,9 @@ extend CompilerInstance {
     /// directory and renamed into place, so parallel builds never see
     /// half a library.
     priv fn _build_kairo_lib(self, const dir: string) -> bool {
-        var tmp = f"{dir}.tmp-{llvm::sys::Process::getProcessId()}"
+        // never another process's: one sharing this pid on another host
+        // would lose its half-built tree to the remove_tree below
+        var tmp = temp_path_for(dir)
         LinkFS::remove_tree(tmp)
         if !LinkFS::make_dirs(tmp) {
             return false
@@ -750,7 +765,7 @@ extend CompilerInstance {
                 return LibPublish::Theirs
             }
 
-            var old = f"{dir}.stale-{llvm::sys::Process::getProcessId()}"
+            var old = f"{dir}.stale-{unique_suffix()}"
             if LinkFS::rename(dir, old) {
                 aside = old.copy()
             }
@@ -765,7 +780,7 @@ extend CompilerInstance {
         // compiled), so the rename would fail. A copy has no open files, so it
         // renames into place as atomically as tmp would have.
         if !LinkFS::is_dir(dir) {
-            var copy = f"{dir}.copy-{llvm::sys::Process::getProcessId()}"
+            var copy = f"{dir}.copy-{unique_suffix()}"
             LinkFS::remove_tree(copy)
             if LinkFS::copy_tree(tmp, copy) && LinkFS::rename(copy, dir) {
                 return LibPublish::Copied

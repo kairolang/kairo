@@ -45,12 +45,15 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
     EnumDecl,
     FunctionDecl,
+    StructDecl,
 }
 import AST::Node::PrimaryExpressions::FormatHole
+import AST::Node::Types::FixedArrayType
 import AST::OperatorFacts::OperatorFacts
 import Location::SourceRange::SourceRange
 import Sema::Resolve::MemberLookup::MemberLookup
@@ -263,6 +266,86 @@ pub class FormatRule {
             *conv = cands[i]
             break
         }
+    }
+
+    /// A record hole with no `repr()` and no `op as` string on a struct `v`
+    /// prints the struct's fields, `Name { a: 1, b: "x" }` in declared order,
+    /// each as its own hole would in its `?` form (InterfaceEmitter::_fmt_fields):
+    /// when every stored field prints (_field_prints). Otherwise, and for a
+    /// class, a union, an ADT payload or a tuple, the address prints. A field whose
+    /// type is a generic body's is the instance's, as a deferred hole is.
+    fn prints_fields(self, v: *Type) -> bool {
+        var *sd? = dyn_cast_if_present<StructDecl>(
+            NameLookup::representative(self.tu->record_decl(v)),
+        )
+
+        if sd == &null
+            || sd->is_implicit
+            || sd->is_adt_payload
+            || sd->is_null_type
+            || sd->has_ffi_linkage() {
+            return false
+        }
+
+        for var i: usize = 0; i < sd->fields.size(); ++i {
+            var *f = sd->fields[i]
+            if f == &null || f->is_static() {
+                continue
+            }
+
+            if f->type_ == &null || unwrap!(f->type_)->canonical == &null || f->name.kind != TokenKind::LitIdentifier {
+                return false
+            }
+
+            var *ft? = self.tu->as_value(canon_unqual(unwrap!(f->type_)->canonical))
+            if ft == &null || !self._field_prints(unwrap!(ft)) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// A field of type `ft` prints among a struct's fields: as its own hole
+    /// would, a struct with no conversion as its fields in turn, a `T?` as
+    /// its value or `null` and a fixed array as its elements in brackets
+    /// (LowerTargets::fmt_dyn's rows), when the value or element prints.
+    priv fn _field_prints(self, ft: *Type) -> bool {
+        var *inner? = self.tu->nullable_inner(ft)
+        if inner != &null {
+            var *iv? = self.tu->as_value(inner)
+            return iv != &null && self._field_prints(unwrap!(iv))
+        }
+
+        var *fa? = dyn_cast_if_present<FixedArrayType>(canon_unqual(ft))
+        if fa != &null {
+            var *ev? = self.tu->as_value(fa->element)
+            return ev != &null && self._field_prints(unwrap!(ev))
+        }
+
+        var h = FormatHole{}
+        h.kind     = FormatKind::None
+        h.spec     = 0
+        h.put      = &null
+        h.conv     = &null
+        h.cast_to  = &null
+        h.by_addr  = false
+        h.deferred = false
+        var repr: *Decl? = null
+        var conv: *Decl? = null
+        var why          = ""
+        if !self.classify(ft, &h, &repr, &conv, &why) {
+            return false
+        }
+
+        return h.kind != FormatKind::None
+            || h.deferred
+            || repr != &null
+            || conv != &null
+            || !isa_and_present<StructDecl>(
+                NameLookup::representative(self.tu->record_decl(ft)),
+            )
+            || self.prints_fields(ft)
     }
 
     /// Whether the conversion `f` a hole picked takes the value of type `t`

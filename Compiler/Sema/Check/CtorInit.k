@@ -415,9 +415,6 @@ pub struct CtorFlow {
     /// The same per element of each array field built element by element,
     /// field i's elements at CtorInitCheck::_ebase[i].
     pub var elems: [FieldInit]
-
-    pub fn CtorFlow(self) = default
-    @move fn CtorFlow(self, other: Self) = default
 }
 
 extend CtorFlow {

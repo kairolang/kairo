@@ -1,8 +1,8 @@
 // A hole that prints an address (a pointer, or a record with no `repr()` and no `op as` to string) takes width,
 // fill and alignment only. Precision, a format type, `+`, `#` and `0` are SC036E, and the message names the part.
 
-struct Bare {
-    var v: i32
+class Bare {
+    pub var v: i32
 }
 
 struct WithOpAs {

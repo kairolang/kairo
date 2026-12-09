@@ -8275,8 +8275,8 @@ group = "handlers"
     attributes before it compiles any of them, because the library is compiled to call a handler
     only in a program that has one; an attribute inside an `eval if` is not read, since whether
     its branch is taken is not known yet. a handler that depends on a condition is told to the
-    build by hand, with `-D__KAIRO_OOM_HANDLER_SET`, `-D__KAIRO_CRASH_HANDLER_SET` or
-    `-D__KAIRO_SIGNAL_HANDLER_SET` under the same condition.
+    build by hand, with `-D__KAIRO_OOM_HANDLER_SET__`, `-D__KAIRO_CRASH_HANDLER_SET__` or
+    `-D__KAIRO_SIGNAL_HANDLER_SET__` under the same condition.
 
     ```kairo
     @oom_handler
@@ -8376,8 +8376,10 @@ group = "handlers"
     supplies the function that does. a program that can crash (`crash!`, `unwrap!`, `assert`, a
     checked container index) needs a `@crash_handler`; one that can reach an allocation that does
     not report failure (`@create`, a container that grows) needs an `@oom_handler`; one that ends
-    itself by a signal needs a `@signal_handler`. a program that reaches none of these needs no
-    handler. an `@oom_handler` that returns `bool` may answer `false`, and the default
+    itself by a signal needs a `@signal_handler`. a `@crash_handler` is required on such a target
+    even when no crash is reachable: a fault, or a crash in code the compiler cannot read, has
+    nothing else to end it. the other two are required only when the program can reach what they
+    handle. an `@oom_handler` that returns `bool` may answer `false`, and the default
     out-of-memory path then crashes: a program with one needs a `@crash_handler` wherever it
     allocates.
 
@@ -8422,38 +8424,83 @@ group = "handlers"
     """
 
 [SC393]
-brief = "extend of a type a final extend closes"
+brief = "extend of a closed type"
 group = "extend"
 
     [SC393.E]
     explain = """
-    # extend of a type a final extend closes
+    # extend of a closed type
 
-    a `final extend` closes the type it extends: no other `extend` block of that type may be
-    written in a file that sees the final one. that covers a plain extend and an `extend X impl I`,
-    in any file or module, before or after the final block. which files see an extend block is the
-    rule in [Which files see an extension](/docs/language/extends/#which-files-see-an-extension):
-    the block's own file, the files that import it, and every file that sees the type when the
-    final block sits beside the type.
+    a `final extend` closes the type it extends, and a `final class` closes itself: no other
+    `extend` block of that type may exist where it meets the `final`.
+
+    a file that sees both a `final extend` and another `extend` of a type it closes reports the
+    other block, plain or `extend X impl I`, before or after the final block, in whichever files the
+    two are written: a final block in a library, beside the type or in a sibling module the file
+    also imports. which files see an extend block is the rule in
+    [Which files see an extension](/docs/language/extends/#which-files-see-an-extension): the
+    block's own file, the files that import it, and every file that sees the type when the block
+    sits beside the type.
 
     a generic `final extend <T> Box<T>` closes every instance its pattern matches. a
     `final extend Box<i32>` closes `Box<i32>` alone: an `extend Box<i64>` or an
     `extend <T> Box<T>` is still allowed.
+
+    every `extend` of a `final class`, or of an instance of a generic one, is an error wherever it
+    is written.
 
     ```kairo
     struct Point { var x: i32 = 0 }
     final extend Point { pub fn len(const self) -> i32 { return self.x } }
 
     extend Point { pub fn twice(const self) -> i32 { return self.x * 2 } }   // error
+
+    final class Token { var id: i32 = 0 }
+    extend Token { pub fn next(const self) -> i32 { return self.id + 1 } }   // error
     ```
 
     ## how to fix
 
-    move the members into the final block, or remove `final` from it.
+    move the members into the final block or the class, or remove `final`.
     """
 
     [SC393.N]
-    explain = "Points at the `final extend` that closes the type."
+    explain = "Points at the `final extend` or the `final class` that closes the type."
+
+[SC394]
+brief = "struct stored in another field order at an ffi C signature"
+group = "ffi"
+
+    [SC394.E]
+    explain = """
+    # a reordered struct at an 'ffi "c"' signature
+
+    the compiler may store a struct's fields in another order than they are declared in, to
+    leave less padding. C reads a struct's fields in the order its declaration lists them, so a
+    struct stored in another order cannot be a parameter or the return type of an `ffi "c"`
+    function, by value or through a pointer: C would read each field at the wrong offset.
+
+    ```kairo
+    struct Sample { var tag: u8; var value: u64; var flags: u8 }    // stored value, tag, flags
+
+    ffi "c" fn record(s: Sample) -> i32         // error
+    ffi "c" fn record_at(s: *Sample) -> i32     // error
+    ```
+
+    a struct declared with `ffi "c"`, or with `@packed`, `@align`, `@layout(declared)` or
+    `@layout(c)`, keeps its declared order, as does a struct the compiler does not reorder.
+
+    ## how to fix
+
+    a struct that holds such a struct by value, at any depth, is refused the same way, and the
+    note then points at the one stored in another order.
+
+    put `@layout(declared)` on the struct stored in another order; the fix-it does this. `@layout(c)` keeps declared
+    order too and also checks that every field is plain data. or declare it with `ffi "c"`.
+    """
+
+    [SC394.N]
+    explain = "Points at the struct that is stored in another field order."
 
 [SC395]
 brief = "init priority out of range"
@@ -8517,3 +8564,160 @@ group = "attributes"
     use what the reason names in its place, or guard the use with the same `eval if` condition
     that selects the declaration.
     """
+
+[SC397]
+brief = "a '@layout(c)' struct has a field that is not trivial"
+group = "attributes"
+
+    [SC397.E]
+    explain = """
+    # a '@layout(c)' struct has a field that is not trivial
+
+    `@layout(c)` says a struct is plain data, laid out as a C header declaring it would: its
+    fields stay in declared order, and every field is trivial, copied and destroyed as its bytes
+    with no code run. a field whose type owns memory or has a destructor (a `string`, a `[T]`, a
+    map, a class with an `op finally`, a struct holding any of them) is not. neither is a field
+    holding by value a struct or class the compiler stores in another order than declared, since
+    C would read it at other offsets, nor a field whose type is a generic parameter's: the
+    attribute asserts plain data where it is written, before any instance is known.
+
+    ```kairo
+    @layout(c)
+    struct Timespec { var sec: i64; var nsec: i64 }     // ok
+
+    @layout(c)
+    struct Named { var id: u32; var name: string }      // error: 'name' is not trivial
+    ```
+
+    ## how to fix
+
+    keep the data plain: a pointer, a fixed array or a `@layout(c)` struct in place of the owning
+    field, and `@layout(declared)` or `@layout(c)` on a struct held by value; the fix-it puts
+    `@layout(declared)` there. or use `@layout(declared)`, which keeps declared order and allows any field.
+    """
+
+    [SC397.N]
+    explain = "Points at the `@layout(c)` attribute."
+
+[SC398]
+brief = "a field has no operation for a struct's memberwise '==', 'hash' or '<=>'"
+group = "interfaces"
+
+    [SC398.E]
+    explain = """
+    # a field has no operation for a memberwise member
+
+    `impl Eq`, `impl Hash` or `impl Ord` in a struct's head, with no member of its own for it,
+    gives the struct `==`, `hash` or `<=>` written from its fields in declared order: `==` is true
+    when every field is equal, `hash` feeds every field to the hasher, and `<=>` compares field by
+    field until one differs. every field's type must implement the same interface. a pointer field
+    is not hashed this way.
+
+    ```kairo
+    struct Name impl Eq, Hash { var first: string; var last: string }   // ok
+
+    struct Point impl Eq, Hash { var x: f64; var y: f64 }
+    // error: field 'x' of 'Point' has no 'hash': 'f64' does not implement 'Hash'
+    ```
+
+    ## how to fix
+
+    give the field's type the missing operation, change the field's type, or write the member
+    for the struct yourself (`op ==` and `op <=>` in its body, `hash` in an `extend`): a member
+    you write replaces the memberwise one.
+    """
+
+    [SC398.N]
+    explain = "Points at the `impl` that asks for the memberwise member."
+
+[SC399]
+brief = "a memberwise '==', 'hash' or '<=>' would disagree with one the struct writes"
+group = "interfaces"
+
+    [SC399.E]
+    explain = """
+    # a memberwise member would disagree with a written one
+
+    `impl Eq`, `impl Hash` or `impl Ord` in a struct's head writes `==`, `hash` or `<=>` from
+    every field of the struct, unless the struct writes that member itself. the three must agree:
+    two values that are `==` must have the same `hash`, and `<=>` must answer `Equal` exactly
+    when `==` is true. a map or a set relies on this. so when the struct writes its own `==` or
+    `<=>`, which may read only some of the fields, the compiler does not write the others from
+    every field: each one it would write is an error.
+
+    ```kairo
+    struct Key impl Eq, Hash {
+        var id: i32
+        var tag: i32
+        fn op ==(const self, const o: Self) -> bool { return self.id == o.id }
+    }
+    // error: 'impl Hash' would write 'hash' from every field of 'Key', which
+    // disagrees with the 'op ==' 'Key' writes
+    ```
+
+    ## how to fix
+
+    write the member yourself from the same fields the written one reads (`hash` in an
+    `extend`, `op <=>` in the body), or remove the written member so every one is memberwise.
+    """
+
+    [SC399.N]
+    explain = "Points at the member the struct writes."
+
+[SC400]
+brief = "'@always_inline' and '@no_inline' on one function"
+group = "attributes"
+
+    [SC400.E]
+    explain = """
+    # '@always_inline' and '@no_inline' on one function
+
+    `@always_inline` asks for every call of the function to be inlined, and `@no_inline` for
+    none to be. A function cannot carry both, on one declaration or on two declarations of it.
+
+    ## how to fix
+
+    keep one.
+    """
+
+[SC401]
+brief = "an '@always_inline' function has a call that cannot be inlined"
+group = "attributes"
+
+    [SC401.E]
+    explain = """
+    # an '@always_inline' function has a call that cannot be inlined
+
+    every call of an `@always_inline` function is inlined, so every call must be one the
+    compiler can inline. The message names the reason one cannot be:
+
+    - the function has no body to inline: an `ffi` declaration, a declaration with no
+      definition, or an interface requirement;
+    - it is `virtual` or overrides a method: a call through the base reaches whichever override
+      the object has;
+    - it is a generator or an `async` function: a call makes its frame, and the body runs when
+      the frame is resumed, not in the caller;
+    - another file can call it, and its body is not part of the module's interface: such a
+      function must be `inline` (a generic function's body always is);
+    - it calls itself, directly or through other functions: an inlined body would contain the
+      call again;
+    - it is used as a value (passed, stored, or its address taken): a call through the value
+      is an indirect call.
+
+    ## example
+
+    ```kairo
+    @always_inline
+    fn fact(n: u64) -> u64 {
+        return if (n < 2) => (1) else => n * fact(n - 1)   // error: calls itself
+    }
+    ```
+
+    ## how to fix
+
+    remove the attribute, or remove what stops the inlining: write the body, make the function
+    `inline`, end the recursion, or wrap the use as a value in a closure that calls it.
+    """
+
+    [SC401.N]
+    explain = "Points at the '@always_inline' attribute."

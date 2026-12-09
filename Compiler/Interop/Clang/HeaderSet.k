@@ -100,6 +100,7 @@ import Interop::Clang::ClangInstance::{
     begin_and_execute,
     setup_diagnostics,
     setup_target,
+    watch_time_macros,
 }
 import Interop::Clang::ClangLocMap::ClangLocMap
 import Interop::Clang::HostInclude::{
@@ -273,9 +274,13 @@ pub class HeaderSet {
     pub var id:          u32           = 0 ///< cache-assigned, dense; names the PCH mount.
 
     // Filled by build() on the pool thread.
-    pub var files:    [HeaderFile] ///< every header entered, first-touch order.
-    pub var includes: [IncludeEdge]
-    pub var pch:      cxx::std::shared_ptr<clang::PCHBuffer>
+    pub var files: [HeaderFile] ///< every header entered, first-touch order.
+    /// The files a __DATE__, __TIME__ or __TIMESTAMP__ expansion of the
+    /// parse was spelled or sits in (TimeMacroWatch), repeats kept: the
+    /// object cache stores no TU that reaches one.
+    pub var time_files: [string]
+    pub var includes:   [IncludeEdge]
+    pub var pch:        cxx::std::shared_ptr<clang::PCHBuffer>
     /// The first build's verdict: clang parsed every header with no error.
     /// Written by build() before the store that ends Building (Built, or
     /// Dead when it is false); read after that (the build group joined, or
@@ -666,13 +671,16 @@ pub class HeaderSet {
         self._transition(HeaderSetState::Unused, HeaderSetState::Reviving)
         var keep_files = std::move(self.files)
         var keep_inc   = std::move(self.includes)
-        self.files    = Vector<HeaderFile>()
-        self.includes = Vector<IncludeEdge>()
+        var keep_time  = std::move(self.time_files)
+        self.files      = Vector<HeaderFile>()
+        self.includes   = Vector<IncludeEdge>()
+        self.time_files = Vector<string>()
         self.diag_buf.push_suppress()
         self._parse(unwrap!(self._be_saved)) // its verdict is the first build's (`ok`), not this one's.
         self.diag_buf.pop_suppress()
-        self.files    = std::move(keep_files)
-        self.includes = std::move(keep_inc)
+        self.files      = std::move(keep_files)
+        self.includes   = std::move(keep_inc)
+        self.time_files = std::move(keep_time)
         // Published only now, with the instance whole (see _ready).
         self._transition(
             HeaderSetState::Reviving,
@@ -1967,5 +1975,6 @@ override fn HeaderSetAction::BeginSourceFileAction(self,
         cxx::std::unique_ptr<clang::PPCallbacks>(cb.release()),
     )
 
+    watch_time_macros(&ci, null, &self._set->time_files)
     return true
 }

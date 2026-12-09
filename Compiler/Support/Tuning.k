@@ -39,15 +39,16 @@ eval NS_PER_SEC: u64 = 1000000000 as u64
 pub
 eval NS_PER_DAY: u64 = (86400 as u64) * NS_PER_SEC
 
-/// The object and library caches evict an entry stored longer ago than
-/// this (mtime is store time, not last use). Higher: more hits after a long
-/// break, more disk held.
+/// The caches evict an entry whose mtime is older than this: the object
+/// and library caches refresh it on every use, so there it is the time
+/// since last use; the runtime cache's is its store time. Higher: more hits
+/// after a long break, more disk held.
 pub
 eval CACHE_ENTRY_MAX_AGE_NS: u64 = 30 * NS_PER_DAY
 
 /// The object cache (Driver/ObjectCache.k) keeps at most this many bytes
-/// of objects; past it, the oldest-stored go, down to three quarters of
-/// it. About five generations of the compiler's own debug objects. Higher:
+/// of objects; past it, the least recently used go, down to three quarters
+/// of it. About five generations of the compiler's own debug objects. Higher:
 /// more hits after switching between trees; lower: less disk per output
 /// tree.
 pub

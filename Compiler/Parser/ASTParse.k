@@ -3860,6 +3860,8 @@ pub class ASTParse
         var cold_id      = self.ctx->hoisted->intern(LangAttrs::cold_path())
         var pure_id      = self.ctx->hoisted->intern(LangAttrs::pure_fn())
         var no_inline_id = self.ctx->hoisted->intern(LangAttrs::no_inline())
+        var always_id    = self.ctx->hoisted->intern(LangAttrs::always_inline())
+        var always_at    = SourceRange()
         var *fnd?        = dyn_cast<FunctionDecl>(decl)
         var hot_seen     = false
         var cold_at      = SourceRange()
@@ -3879,6 +3881,8 @@ pub class ASTParse
                 fa = LangAttrs::pure_fn()
             } else if e->name == no_inline_id {
                 fa = LangAttrs::no_inline()
+            } else if e->name == always_id {
+                fa = LangAttrs::always_inline()
             }
 
             if fa.size() == 0 {
@@ -3895,6 +3899,9 @@ pub class ASTParse
                     cold_at        = e->range
                 } else if e->name == no_inline_id {
                     fnd->no_inline = true
+                } else if e->name == always_id {
+                    fnd->always_inline = true
+                    always_at          = e->range
                 } else {
                     fnd->is_pure   = true
                     fnd->purity_at = e->range
@@ -4021,6 +4028,28 @@ pub class ASTParse
             b.emit()
         }
 
+        if fnd != &null
+            && fnd->no_inline
+            && fnd->always_inline
+            && self.mode == Self::ParseMode::Full {
+            var b = self.diag->report(
+                DiagID::SC400E,
+                always_at.start,
+                LangAttrs::quoted(LangAttrs::always_inline()) + " and " + LangAttrs::quoted(
+                    LangAttrs::no_inline(),
+                ) + " contradict each other",
+            )
+
+            b.first(always_at)
+            b.note(decl->range.start, "both are on this function")
+            b.remove(
+                always_at,
+                "remove " + LangAttrs::quoted(LangAttrs::always_inline()),
+            )
+
+            b.emit()
+        }
+
         if annot->visibility != VisibilityKind::None {
             decl->set_visibility(annot->visibility, annot->vis_range)
         }
@@ -4082,6 +4111,10 @@ pub class ASTParse
                 LangAttrs::no_inline(),
             ) {
                 fa = LangAttrs::no_inline()
+            } else if e->name == self.ctx->hoisted->intern(
+                LangAttrs::always_inline(),
+            ) {
+                fa = LangAttrs::always_inline()
             } else if e->name == self.ctx->hoisted->intern(
                 LangAttrs::preserve_most(),
             ) {

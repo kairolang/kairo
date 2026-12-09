@@ -6340,7 +6340,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// the same witness). A row that is not ok is never recorded either: it
     /// was one TU's view (or one moment's: the extension index skips a TU
     /// whose types have not been resolved yet), not a fact of the program.
-    fn conforms(self, x: *Type?, iface: *Type?, declared: *Decl? = null) -> *ConformanceRow? {
+    pub fn conforms(self, x: *Type?, iface: *Type?, declared: *Decl? = null) -> *ConformanceRow? {
         var *hit? = self.sc->instances->row_find(unwrap!(x), iface)
         if hit != &null && self._usable(hit) {
             return hit
@@ -6374,7 +6374,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var eas:   [*Type]
         var arows: [*ConformanceRow]
         var brows: [*ConformanceRow]
-        var homes: [*Type]           // parallel to ws: the type each witness was found on.
+        var homes: [*Type] // parallel to ws: the type each witness was found on.
+        var alt:   [*Decl?] // ws with each requirement's second implementation here.
+        var two:   bool              = false
         for var i: usize = 0; i < decls.size(); ++i {
             var *m?          = dyn_cast<Declarations::FunctionDecl>(decls[i])
             var w:   *Decl?  = null
@@ -6402,11 +6404,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 }
             }
 
-            var *wh? = x
+            var *wh?        = x
+            var rv:  *Decl? = null
             if m != &null {
                 var *k? = self._iface_decl(srcs[i])
-                w  = self._implementation(x, srcs[i], k, m)
-                wh = self._found_on // the array's view when the view's member meets it.
+                w   = self._implementation(x, srcs[i], k, m)
+                wh  = self._found_on // the array's view when the view's member meets it.
+                rv  = self._rival_beside(w)
+                two = two || rv != &null
                 if wh != x {
                     row.view = wh
                 }
@@ -6445,6 +6450,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             homes.push(unwrap!(wh))
             ws.push(w)
+            alt.push(if (rv != &null) => (rv) else => w)
             ats.push(at)
             cnt.push(ea.size())
             for var k2: usize = 0; k2 < ea.size(); ++k2 {
@@ -6460,6 +6466,17 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         row.assoc_types   = self._view(&ats)
         row.assoc_rows    = self._view(&arows)
         row.hidden        = self._hidden
+        // Two implementations this TU sees: the row is not ok whichever the
+        // table holds, and its clash is the row the other one makes.
+        if two && row.ok {
+            row.ok        = false
+            row.witnesses = self._view(&alt)
+            var *other? = self.sc->instances->row_detached(&row)
+            row.witnesses = self._view(&ws)
+            row.clash     = other
+            return self.sc->instances->row_detached(&row)
+        }
+
         if hit != &null {
             if row.ok {
                 row.ok    = false
@@ -6514,6 +6531,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// The type the witness _implementation returned last was found on: its
     /// conformer, or a fixed array's slice view (_array_view_home).
     priv var _found_on: *Type? = null
+    /// The second implementation _meeting found beside its hit
+    /// (_rival_for), or null.
+    priv var _rival:     *Decl? = null
+    priv var _rival_for: *Decl? = null
     // The extension-visible set (imports, and what they re-export) lives on
     // SemaContext (sees_extension_file): member and operator lookup filter
     // by the same set.
@@ -6535,8 +6556,54 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
         }
 
+        if self._sees_second(row) {
+            return false
+        }
+
         self.sc->instances->row_mark_visible(row, fid)
         return true
+    }
+
+    /// This TU sees a second implementation of a requirement `row` meets
+    /// through an extension member: the table's row is then one of two
+    /// here, whichever file recorded it first (SC163E at the use).
+    priv fn _sees_second(self, row: *ConformanceRow) -> bool {
+        var *hidden?   = self._hidden
+        var *found_on? = self._found_on
+        var two        = false
+        for var i: usize = 0; !two && i < row->witnesses.size() && i < row->reqs.size(); ++i {
+            var *m? = dyn_cast<Declarations::FunctionDecl>(row->reqs[i])
+            if decl_extension_of(row->witnesses[i]) == &null
+                || m == &null
+                || decl_is_ctor_requirement(m)
+                || i >= row->sources.size() {
+                continue
+            }
+
+            var *src = row->sources[i]
+            var *w? = self._implementation(
+                row->conformer,
+                src,
+                self._iface_decl(src),
+                m,
+            )
+
+            two = self._rival_beside(w) != &null
+        }
+
+        self._hidden   = hidden
+        self._found_on = found_on
+        return two
+    }
+
+    /// The second implementation _meeting found beside `w`, the witness
+    /// _implementation just returned, or null.
+    priv fn _rival_beside(self, w: *Decl?) -> *Decl? {
+        if w == &null || self._rival_for != w {
+            return &null
+        }
+
+        return self._rival
     }
 
     /// `d` may implement a requirement here: not an extension member, or
@@ -7127,7 +7194,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                             iface: *Type,
                             idecl: *Declarations::InterfaceDecl?,
                             m:     *Declarations::FunctionDecl?) -> *Decl? {
-        self._found_on = x
+        self._found_on  = x
+        self._rival     = &null
+        self._rival_for = &null
         if m == &null || m->is_poisoned() {
             return &null
         }
@@ -7211,6 +7280,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// result for a derived witness (_derived_implementation). Sets
     /// _found_on to `h` on a hit, and _hidden to the first match this TU
     /// cannot see (the extension-visibility rule), kept for the diagnostic.
+    /// A hit records in _rival a second member of another extension that
+    /// meets `m` here too (_rival_of).
     priv fn _meeting(self,
                      cands: *[*Decl],
                      m:     *Declarations::FunctionDecl,
@@ -7220,38 +7291,124 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                      h:     *Type?,
                      ret:   *Type? = null) -> *Decl? {
         for var i: usize = 0; i < cands->size(); ++i {
-            var *f? = dyn_cast<Declarations::FunctionDecl>((*cands)[i])
-            if f == &null || f->is_poisoned() {
+            var *f? = self._meets_here(
+                cands,
+                i,
+                m,
+                x,
+                iface,
+                idecl,
+                h,
+                ret,
+                true,
+            )
+
+            if f == &null {
                 continue
             }
 
-            if self._owned_by_interface(f) { // a bound's own requirement, never a witness.
-                continue
-            }
-
-            if !self._signature_matches(f, m, unwrap!(x), iface, idecl, h, ret) {
-                continue
-            }
-
-            // A member of an extension whose bounds `x` does not meet does
-            // not exist for `x`: `extend <T impl I> Box<T> impl I` makes
-            // `Box<A>` an `I` only where `A` is one.
-            if self.unmet_extension_bound(f, h) != &null {
-                continue
-            }
-
-            // An extension this TU does not import implements nothing here
-            // (the extension-visibility rule); kept for the diagnostic.
-            if !self._sees(f) {
-                if self._hidden == &null {
-                    self._hidden = NameLookup::representative(f)
-                }
-
-                continue
-            }
-
-            self._found_on = h
+            // computed before the stores: the scan's bound checks reach
+            // conforms, which resets _rival
+            var *r? = self._rival_of(cands, i, m, x, iface, idecl, h, ret)
+            self._rival     = r
+            self._rival_for = NameLookup::representative(f)
+            self._found_on  = h
             return NameLookup::representative(f)
+        }
+
+        return &null
+    }
+
+    /// `cands[i]` as a member that implements `m` on `x` here (_meeting's
+    /// tests), or null. `note_hidden`: record a match this TU cannot see
+    /// in _hidden.
+    priv fn _meets_here(self,
+                        cands:       *[*Decl],
+                        i:           usize,
+                        m:           *Declarations::FunctionDecl,
+                        x:           *Type?,
+                        iface:       *Type,
+                        idecl:       *Declarations::InterfaceDecl?,
+                        h:           *Type?,
+                        ret:         *Type?,
+                        note_hidden: bool) -> *Declarations::FunctionDecl? {
+        var *f? = dyn_cast<Declarations::FunctionDecl>((*cands)[i])
+        if f == &null || f->is_poisoned() {
+            return &null
+        }
+
+        if self._owned_by_interface(f) { // a bound's own requirement, never a witness.
+            return &null
+        }
+
+        if !self._signature_matches(f, m, unwrap!(x), iface, idecl, h, ret) {
+            return &null
+        }
+
+        // A member of an extension whose bounds `x` does not meet does
+        // not exist for `x`: `extend <T impl I> Box<T> impl I` makes
+        // `Box<A>` an `I` only where `A` is one.
+        if self.unmet_extension_bound(f, h) != &null {
+            return &null
+        }
+
+        // An extension this TU does not import implements nothing here
+        // (the extension-visibility rule); kept for the diagnostic.
+        if !self._sees(f) {
+            if note_hidden && self._hidden == &null {
+                self._hidden = NameLookup::representative(f)
+            }
+
+            return &null
+        }
+
+        return f
+    }
+
+    /// A member after `cands[i]` (the hit) that meets `m` here too and is
+    /// another extension's, of the same genericity: one conformance with
+    /// two implementations this TU sees, SC163E at the use (Compiler/Spec/
+    /// Interfaces.md). A generic block beside a concrete one is left to
+    /// overload rank, as at a direct call.
+    priv fn _rival_of(self,
+                      cands: *[*Decl],
+                      i:     usize,
+                      m:     *Declarations::FunctionDecl,
+                      x:     *Type?,
+                      iface: *Type,
+                      idecl: *Declarations::InterfaceDecl?,
+                      h:     *Type?,
+                      ret:   *Type?) -> *Decl? {
+        var *fe? = decl_extension_of((*cands)[i])
+        if fe == &null {
+            return &null
+        }
+
+        var generic = decl_generic_params(fe).size() > 0
+        for var j: usize = i + 1; j < cands->size(); ++j {
+            var *ge? = decl_extension_of((*cands)[j])
+            if ge == &null
+                || ge == fe
+                || (decl_generic_params(ge).size() > 0) != generic
+                || self._entity((*cands)[j]) == self._entity((*cands)[i]) {
+                continue
+            }
+
+            var *g? = self._meets_here(
+                cands,
+                j,
+                m,
+                x,
+                iface,
+                idecl,
+                h,
+                ret,
+                false,
+            )
+
+            if g != &null {
+                return NameLookup::representative(g)
+            }
         }
 
         return &null
@@ -8777,9 +8934,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     }
 
     /// Detached `row` found an implementation of (`xs`, `is`) that this
-    /// TU sees and that differs from the table's (ConformanceRow::clash):
-    /// one conformance with two implementations, which no TU's C++ can hold
-    /// both of (one witness specialization per conformance, ODR).
+    /// TU sees and that differs from the table's, or a second one this TU
+    /// sees too (ConformanceRow::clash): one conformance with two
+    /// implementations, which no TU's C++ can hold both of (one witness
+    /// specialization per conformance, ODR).
     priv fn _report_clash(self,
                           at:       SourceRange,
                           b:        *ConstraintExpr?,
@@ -8787,11 +8945,25 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                           const is: string,
                           row:      *ConformanceRow,
                           e:        *InstanceEntry?) {
-        var *other? = row->clash
+        var *other?        = row->clash
+        var mine:   *Decl? = null
+        var theirs: *Decl? = null
+        for var i: usize = 0; i < row->witnesses.size() && i < unwrap!(other)->witnesses.size(); ++i {
+            var *m? = row->witnesses[i]
+            var *t? = unwrap!(other)->witnesses[i]
+            if m != &null && t != &null && self._entity(m) != self._entity(t) {
+                mine   = m
+                theirs = t
+                break
+            }
+        }
+
+        var both = theirs != &null && self._sees(theirs)
         var d = self.sc->diag->report(
             DiagID::SC163E,
             at.start,
-            f"'{xs}' conforms to '{is}' through a different implementation here than elsewhere in the program; a conformance has one implementation",
+            if (both) => (f"'{xs}' conforms to '{is}' through two implementations visible here; a conformance has one implementation")
+            else => (f"'{xs}' conforms to '{is}' through a different implementation here than elsewhere in the program; a conformance has one implementation"),
         )
 
         d.first(at)
@@ -8801,23 +8973,16 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             )
         }
 
-        for var i: usize = 0; i < row->witnesses.size() && i < unwrap!(other)->witnesses.size(); ++i {
-            var *mine?   = row->witnesses[i]
-            var *theirs? = unwrap!(other)->witnesses[i]
-            if mine == &null || theirs == &null || self._entity(mine) == self._entity(theirs) {
-                continue
-            }
+        if mine != &null {
+            d.note(
+                unwrap!(mine)->range.start,
+                if (both) => ("this implementation is visible here") else => ("this implementation is the one visible here"),
+            )->child_first(unwrap!(mine)->range)
 
             d.note(
-                mine->range.start,
-                "this implementation is the one visible here",
-            )->child_first(mine->range)
-
-            d.note(
-                theirs->range.start,
-                "this one implements it for another file of the program",
-            )->child_first(theirs->range)
-            break
+                unwrap!(theirs)->range.start,
+                if (both) => ("and so is this one") else => ("this one implements it for another file of the program"),
+            )->child_first(unwrap!(theirs)->range)
         }
 
         if e != &null {

@@ -28,15 +28,21 @@ import AST::Node::CanonicalNodes::{
     canon_unqual,
 }
 import AST::Node::Casting::{
+    cast,
     dyn_cast_if_present,
     isa,
     isa_and_present,
 }
 import AST::Node::Declarations
-import AST::Node::Types::FixedArrayType
+import AST::Node::Types::{
+    FixedArrayType,
+    PointerType,
+}
 import Codegen::Interface::InterfaceEmitter::InterfaceEmitter
 import Codegen::Plan::EmitPlan::PlanTier
 import Codegen::Spell::Spell::Speller
+import Location::SourceRange::SourceRange
+import Token::TokenKind::TokenKind
 
 extend InterfaceEmitter {
     /// A field's C++ default member initializer, from what
@@ -46,14 +52,20 @@ extend InterfaceEmitter {
     /// declaration included). Either way the text names nothing outside the
     /// record, so the class stays a pure function of the decl.
     prot fn _field_default(self, f: *Declarations::FieldDecl) -> string {
+        var v = self._field_default_value(f)
+        return if (v.size() > 0) => (" = " + v) else => ""
+    }
+
+    /// _field_default's expression, without the `=`; "" for none.
+    prot fn _field_default_value(self, f: *Declarations::FieldDecl) -> string {
         var folded = self._spell->field_const_default(f)
         if folded.size() > 0 {
-            return " = " + folded
+            return folded
         }
 
         match f->init_fold {
             case Declarations::FieldFold::Thunk {
-                return " = " + self._spell->leaf(f->init_thunk) + "()"
+                return self._spell->leaf(f->init_thunk) + "()"
             }
 
             // An array, leaf element by leaf element (FieldInitLowering,
@@ -63,7 +75,7 @@ extend InterfaceEmitter {
                 // A length that is a value parameter is not known here: the
                 // flat list, which C++ brace elision reads row-major.
                 if Speller::param_extent(at) {
-                    var flat = " = {"
+                    var flat = "{"
                     for var i: usize = 0; i < f->init_elems.size(); ++i {
                         if i > 0 {
                             flat += ", "
@@ -76,7 +88,7 @@ extend InterfaceEmitter {
                 }
 
                 var next: usize = 0
-                var s           = " = " + self._elems_braced(f, at, &next)
+                var s           = self._elems_braced(f, at, &next)
                 if next != f->init_elems.size() {
                     self._ice(
                         f->name.range,
@@ -102,6 +114,199 @@ extend InterfaceEmitter {
         }
 
         return ""
+    }
+
+    /// What follows a field's declarator in a struct or a class (`plain`)
+    /// or an ADT payload or a union: its default member initializer
+    /// (_field_default), else `{}` for a field zeroed by default, else
+    /// `= T()` for a member of an imported aggregate whose default is
+    /// explicit, which `{}` would copy-list-initialize (EmitIR::_var_init
+    /// builds a local of it the same way). "" for none.
+    prot fn _member_default(self, f: *Declarations::FieldDecl, d: *Decl, plain: bool) -> string {
+        if plain
+            && self._field_default_value(f).size() == 0
+            && DeclFacts::field_zero_by_default(f) {
+            return "{}"
+        }
+
+        var v = self._member_default_value(f, d, plain)
+        return if (v.size() > 0) => (" = " + v) else => ""
+    }
+
+    /// The value _member_default initializes `f` from with `=`: its
+    /// default, else for a member of an imported aggregate whose default
+    /// is explicit `T()`; "" for neither (zeroed by `{}`, or default-built).
+    priv fn _member_default_value(self,
+                                  f:     *Declarations::FieldDecl,
+                                  d:     *Decl,
+                                  plain: bool) -> string {
+        var v = self._field_default_value(f)
+        if v.size() == 0 && plain && DeclFacts::field_list_init_refused(f) {
+            v = self._spell->value_init(f->type_, &null, d)
+        }
+
+        return v
+    }
+
+    /// # The memberwise constructor
+
+    /// `f"{v}"` on a struct with no `repr()` and no `op as` string prints
+    /// its fields, `Name { a: 1, b: x }` in declared order, each as its own
+    /// hole would print in its `?` form (FormatRule::prints_fields): this member template,
+    /// LowerTargets::fmt_fields, called by fmt_dyn's row with the helper
+    /// that puts (LowerTargets::fmt_field_put). A template, so a struct no
+    /// hole prints costs nothing, and the put needs no declaration here. A
+    /// field with no name (an anonymous union) leaves it out: such a struct
+    /// prints its address. A field printed by its address shows its type
+    /// as written, a pointer's pointee, an array's element. A `T?` prints
+    /// its value or `null` and a fixed array its elements, through fmt_dyn's
+    /// rows, so a generic body's hole prints what a concrete one does.
+    /// No constraint does that instead: a C++17 includer reads this too.
+    prot fn _fmt_fields(self, d: *Decl, at: SourceRange) {
+        var *sd  = cast<Declarations::StructDecl>(d)
+        var ctx  = self._cg->ctx
+        var text = ctx->get_spelling(sd->name) + " {"
+        var body = ""
+        var n    = 0
+        for var i: usize = 0; i < sd->fields.size(); ++i {
+            var *f = sd->fields[i]
+            if f == &null || f->is_static() || f->type_ == &null {
+                continue
+            }
+
+            if f->name.kind != TokenKind::LitIdentifier {
+                return
+            }
+
+            var leaf = self._spell->leaf(f)
+            text += if (n == 0) => (" ") else => ", "
+            text += ctx->get_spelling(f->name) + ": "
+            body += _fmt_text_call(text)
+            text = ""
+            // an array's elements print one by one
+            var ty:  *Type = unwrap!(f->type_)
+            var *fa?       = dyn_cast_if_present<FixedArrayType>(ty)
+            while fa != &null {
+                ty = fa->element
+                fa = dyn_cast_if_present<FixedArrayType>(ty)
+            }
+
+            var *pt? = dyn_cast_if_present<PointerType>(ty)
+            var tn = ctx->get_spelling(
+                if (pt != &null) => (pt->pointee->range) else => ty->range,
+            )
+
+            body += "__kairo_p.value(__kairo_b, this->" + leaf + ", " + _cxx_quoted(
+                tn,
+            ) + f", {tn.size()}); "
+            n += 1
+        }
+
+        text += if (n == 0) => ("}") else => " }"
+        body += _fmt_text_call(text)
+        self._cg->out()->spell(
+            at,
+            "template <class __kairo_B, class __kairo_P> void " + LowerTargets::fmt_fields() + "(__kairo_B& __kairo_b, __kairo_P __kairo_p) const { " + body + "}",
+        )
+    }
+
+    /// The hidden constructor braces build struct `d` through when it
+    /// declares a constructor, which makes its C++ class no aggregate. It
+    /// takes the tag, then one value per slot (Speller::memberwise_slots)
+    /// in the order the struct stores its fields, and builds each field
+    /// from its value with no user code run: a slot whose value is the tag
+    /// takes the field's default (the member's own default member
+    /// initializer, which a constructor naming the member skips), one
+    /// whose value is the zero tag is value-initialized, any other is
+    /// built from the value. Each member is initialized from a prvalue of
+    /// its type, so it is built where it is. Public, and the same text in
+    /// every TU.
+    ///
+    ///   struct __kairo_mw {}; struct __kairo_mz {};
+    ///   template <class __kairo_m0> constexpr P(__kairo_mw, __kairo_m0&& __kairo_v0) noexcept
+    ///       : x([&]<class __kairo_t = signed int>() -> __kairo_t {
+    ///             if constexpr (__is_same(__remove_cvref(__kairo_m0), __kairo_mw)) { return 7; }
+    ///             else if constexpr (...__kairo_mz...) { return __kairo_t(); }
+    ///             else { return static_cast<__kairo_m0&&>(__kairo_v0); } }()) {}
+    prot fn _memberwise_ctor(self, d: *Decl, at: SourceRange) {
+        var mw         = LowerTargets::memberwise_tag()
+        var mz         = LowerTargets::memberwise_zero()
+        var hd         = ""
+        var ps         = ""
+        var ini        = ""
+        var k:     u64 = 0
+        var fields     = DeclFacts::decl_stored_fields(d)
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *f = fields[i]
+            var n  = Speller::memberwise_slots(f)
+            if n == 0 {
+                continue
+            }
+
+            // No slot count to take values by: InitCheck refuses braces
+            // on such a struct, so none calls this.
+            if n == u64::MAX {
+                self._cg->out()->spell(
+                    at,
+                    "struct " + mw + " {}; struct " + mz + " {};",
+                )
+
+                return
+            }
+
+            var leaf: *Type? = canon_unqual(unwrap!(f->type_)->canonical)
+            var arr          = isa_and_present<FixedArrayType>(leaf)
+            while isa_and_present<FixedArrayType>(leaf) {
+                leaf = canon_unqual(cast<FixedArrayType>(unwrap!(leaf))->element)
+            }
+
+            var lt = if (arr) => (self._spell->_type(leaf, &null, d))
+                     else => self._spell->_type(f->type_, &null, d)
+            var dflt = if (arr) => ("") else => self._member_default_value(f, d, true)
+            var vals = ""
+            for var j: u64 = 0; j < n; ++j {
+                var m = f"__kairo_m{k}"
+                var v = f"__kairo_v{k}"
+                hd += if (k == 0) => ("template <class ") else => ", class "
+                hd += m
+                ps += ", " + m + "&& " + v
+                // The field's own default for this slot: an array's leaf
+                // from its element thunk, a constant or a thunk as the
+                // member's initializer has it, else a value-initialized one.
+                var own = "return __kairo_t();"
+                if arr
+                    && f->init_fold == Declarations::FieldFold::Elems
+                    && (j as usize) < f->init_elems.size() {
+                    own = "return " + self._spell->leaf(
+                        f->init_elems[j as usize],
+                    ) + "();"
+                } else if dflt.size() > 0 {
+                    own = "return " + dflt + ";"
+                }
+
+                // A template lambda: its type `__kairo_t` is dependent, so a branch
+                // not taken is never checked (a field type with no default),
+                // and `__kairo_t()` is one word where `signed int()` is two.
+                var pick = "[&]<class __kairo_t = " + lt + ">() -> __kairo_t { if constexpr (__is_same(__remove_cvref(" + m + "), " + mw + ")) { " + own + " } else if constexpr (__is_same(__remove_cvref(" + m + "), " + mz + ")) { return __kairo_t(); } else { return static_cast<" + m + "&&>(" + v + "); } }()"
+                vals += if (j == 0) => (pick) else => ", " + pick
+                k += 1
+            }
+
+            ini += if (ini.size() == 0) => (" : ") else => ", "
+            ini += self._spell->leaf(f)
+            ini += if (arr) => ("{" + vals + "}") else => "(" + vals + ")"
+        }
+
+        if k > 0 {
+            hd += "> "
+        }
+
+        self._cg->out()->spell(
+            at,
+            "struct " + mw + " {}; struct " + mz + " {}; " + hd + "constexpr " + self._spell->leaf(
+                d,
+            ) + "(" + mw + ps + ") noexcept" + ini + " {}",
+        )
     }
 
     /// `{t0(), t1()}` for array type `at`, each leaf the next of `f`'s
@@ -767,4 +972,27 @@ extend InterfaceEmitter {
     prot fn _enum_value(self, c: Declarations::IntConst) -> string {
         return Speller::int_const(c)
     }
+}
+
+/// `__kairo_p.text(__kairo_b, "t", bytes, codepoints); ` for _fmt_fields.
+priv fn _fmt_text_call(const t: string) -> string {
+    var cp: usize = 0
+    for var i: usize = 0; i < t.size(); ++i {
+        // a UTF-8 continuation byte starts no codepoint
+        if (t.data()[i] & 0xC0u8) != 0x80u8 {
+            cp += 1
+        }
+    }
+
+    return "__kairo_p.text(__kairo_b, " + _cxx_quoted(t) + f", {t.size()}, {cp}); "
+}
+
+/// `t` as a C++ string literal. Names and types as written hold no quote
+/// or backslash but in a string value argument, shown as `value` then.
+priv fn _cxx_quoted(const t: string) -> string {
+    if "\"" in t || "\\" in t {
+        return "\"value\""
+    }
+
+    return "\"" + t + "\""
 }

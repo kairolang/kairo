@@ -708,27 +708,20 @@ extend InterfaceEmitter {
         // Unresolved: no target read yet (a hand-built invocation), taken
         // as ELF. COFF: marker records. Any other format has no bounds: no site is ever found,
         // and nothing is registered.
-        var fmt = ObjectFormat::Unresolved
-        var *ci = self._cg->ctx->ci
-        if ci != &null {
-            fmt = ci->target.object_format_kind
-        }
-
+        var fmt = self._site_format()
+        var reg = self._site_registers()
         var b0  = "nullptr"
         var b1  = "nullptr"
-        var reg = false
         if fmt == ObjectFormat::Elf || fmt == ObjectFormat::Unresolved {
-            reg = true
-            b0  = LowerTargets::panic_sites_start()
-            b1  = LowerTargets::panic_sites_stop()
+            b0 = LowerTargets::panic_sites_start()
+            b1 = LowerTargets::panic_sites_stop()
             self._cg->out()->spell(
                 at,
                 "extern \"C\" { [[gnu::weak]] extern const " + st + " " + b0 + "[]; [[gnu::weak]] extern const " + st + " " + b1 + "[]; }",
             )
         } else if fmt == ObjectFormat::MachO {
-            reg = true
-            b0  = LowerTargets::panic_sites_begin_sym()
-            b1  = LowerTargets::panic_sites_end_sym()
+            b0 = LowerTargets::panic_sites_begin_sym()
+            b1 = LowerTargets::panic_sites_end_sym()
             self._cg->out()->spell(
                 at,
                 "extern const " + st + " " + b0 + "[] __asm(\"" + LowerTargets::panic_sites_start_macho() + "\");",
@@ -742,7 +735,6 @@ extend InterfaceEmitter {
             // No linker-defined bounds: a marker record at each end of the
             // grouped section (LowerTargets::panic_sites_section_coff). Inline,
             // so every TU's copy folds to one; the table is what lies between.
-            reg = true
             var ma = LowerTargets::panic_sites_first_marker()
             var mz = LowerTargets::panic_sites_last_marker()
             b0 = "(&::" + ma + " + 1)"
@@ -791,14 +783,12 @@ extend InterfaceEmitter {
         s += r.copy() + "* p = h; while (p && (p->next != n)) { p = p->next; } "
         s += "if (p) { " + sto + "(&p->next, n->next, 3); } return; } }"
         self._cg->out()->spell(at, s)
-        // A freestanding image is one link unit with no loader to run a
-        // constructor (and an Armv6-M CAS is a libatomic call): the first
-        // lookup links its node.
-        if reg && !self._cg->opts.freestanding {
-            self._cg->out()->spell(
-                at,
-                "[[gnu::constructor, gnu::used]] static void " + LowerTargets::panic_sites_ctor() + "() noexcept { ::" + LowerTargets::panic_sites_link() + "(); } " + "[[gnu::destructor, gnu::used]] static void " + LowerTargets::panic_sites_dtor() + "() noexcept { ::" + LowerTargets::panic_sites_unlink() + "(); }",
-            )
+        // Not in the interface PCH's stream: the pair is static and `used`,
+        // so every TU loading the PCH would get a constructor and a
+        // destructor, sites or not. A TU under the PCH that has sites writes
+        // it itself (InterfaceEmitter::run).
+        if !self.pch_stream {
+            self._site_link_hooks()
         }
 
         if header {
@@ -806,6 +796,50 @@ extend InterfaceEmitter {
         }
 
         self.written.set(HelperBlock::SiteType)
+    }
+
+    /// The object format the panic site table's bounds are spelled for;
+    /// Unresolved (no target read yet, a hand-built invocation) is taken as
+    /// ELF.
+    priv fn _site_format(self) -> ObjectFormat {
+        var *ci = self._cg->ctx->ci
+        if ci != &null {
+            return ci->target.object_format_kind
+        }
+
+        return ObjectFormat::Unresolved
+    }
+
+    /// Whether the link unit's table is put on the process-wide chain: only
+    /// a format with table bounds (_site_type) has one to register.
+    priv fn _site_registers(self) -> bool {
+        var fmt = self._site_format()
+        return fmt == ObjectFormat::Elf
+            || fmt == ObjectFormat::Unresolved
+            || fmt == ObjectFormat::MachO
+            || fmt == ObjectFormat::Coff
+    }
+
+    /// The constructor that puts this link unit's table on the chain at load
+    /// and the destructor that takes it off at unload, once per C++ TU that
+    /// has the table (_site_type). Every TU's copy calls the one inline
+    /// link(), which links the node once. A freestanding image is one link
+    /// unit with no loader to run a constructor (and an Armv6-M CAS is a
+    /// libatomic call): the first lookup links its node.
+    priv fn _site_link_hooks(self) {
+        if self.written.has(HelperBlock::SiteLink) {
+            return
+        }
+
+        self.written.set(HelperBlock::SiteLink)
+        if !self._site_registers() || self._cg->opts.freestanding {
+            return
+        }
+
+        self._cg->out()->spell(
+            self._tu_at(),
+            "[[gnu::constructor, gnu::used]] static void " + LowerTargets::panic_sites_ctor() + "() noexcept { ::" + LowerTargets::panic_sites_link() + "(); } " + "[[gnu::destructor, gnu::used]] static void " + LowerTargets::panic_sites_dtor() + "() noexcept { ::" + LowerTargets::panic_sites_unlink() + "(); }",
+        )
     }
 
     /// The C++ view of a panic result (Compiler/Spec/Panic.md#the-c-view): what a C++ caller of

@@ -944,6 +944,8 @@ fn sigismember(unsafe *const SigSet, i32) -> i32
 fn sigprocmask(i32, unsafe *const SigSet, unsafe *SigSet) -> i32
 fn socket(i32, i32, i32) -> i32
 fn socketpair(i32, i32, i32, unsafe *i32) -> i32
+fn start_arg_count() -> i32
+fn start_arg_values() -> unsafe *unsafe *c_char
 fn symlinkat(unsafe *const c_char, i32, unsafe *const c_char) -> i32
 fn sysconf(i32) -> i64
 fn tcgetattr(i32, unsafe *Termios) -> i32

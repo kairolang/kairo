@@ -72,6 +72,7 @@ extern "C" char **environ;
 #endif
 
 #include "posix_values.hh"
+#include "start_record.hh"
 namespace os {
 
 /* The wrappers pass offsets as i64 and sizes as usize: the offset type they
@@ -218,6 +219,12 @@ inline int ioctl_ptr(int fd, unsigned long long request, void *arg) { return ioc
 /* RTLD_DEFAULT and RTLD_NEXT are pointer casts. */
 inline void *rtld_default() { return RTLD_DEFAULT; }
 inline void *rtld_next() { return RTLD_NEXT; }
+
+/* What the program's entry recorded before any global initializer ran
+ * (start_record.hh): argc and argv as the OS passed them. 0 and null in a
+ * library loaded into a program that is not Kairo's. */
+inline int start_arg_count() { return start_argc; }
+inline char **start_arg_values() { return start_argv; }
 
 } // namespace os
 

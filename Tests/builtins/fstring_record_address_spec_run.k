@@ -16,8 +16,8 @@ fn ck(const got: string, const want: string, id: i32, const name: string) {
     }
 }
 
-struct Bare {
-    var v: i32
+class Bare {
+    pub var v: i32
 }
 
 fn main() -> i32 {

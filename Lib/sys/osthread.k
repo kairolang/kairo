@@ -218,9 +218,23 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
     // --- by hand ----------------------------------------------------------------
 
+    // Whether pthread_create itself blocks every signal across the clone and
+    // the new thread puts the creator's mask back before its entry runs: musl
+    // does. glibc does from 2.32, but the environment macro carries no glibc
+    // version and a gnu program built on the 2.31 floor runs on 2.31; macOS
+    // and the BSDs are not known to. Where it is false sys does it itself, so
+    // no handler runs on a thread before the thread's own entry.
+    eval if defined!(__kairo_env_musl__) || defined!(__kairo_env_musleabi__) || defined!(__kairo_env_musleabihf__)
+            || defined!(__kairo_env_muslx32__) || defined!(__kairo_env_muslabin32__) || defined!(__kairo_env_muslabi64__)
+            || defined!(__kairo_env_muslf32__) || defined!(__kairo_env_muslsf__) || defined!(__kairo_env_muslwali__) {
+        priv eval LIBC_MASKS_CREATE: bool = true
+    } else {
+        priv eval LIBC_MASKS_CREATE: bool = false
+    }
+
     eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         // What the new thread reads first: the entry, its argument, and the
-        // creator's signal mask to put back.
+        // creator's signal mask to put back where sys blocked it.
         priv struct Start {
             pub var entry: Entry
             pub var arg:   unsafe *void = &null
@@ -231,9 +245,11 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             var *s = unsafe (p as unsafe *Start as *Start)
             const entry = s->entry
             const unsafe *arg = s->arg
-            var   mask  = s->mask
+            eval if !LIBC_MASKS_CREATE {
+                var mask = s->mask
+                unsafe posix_libc::sigprocmask(posix_misc::SIG_SETMASK, unsafe &mask, &null)
+            }
             @destroy s
-            unsafe posix_libc::sigprocmask(posix_misc::SIG_SETMASK, unsafe &mask, &null)
             unsafe entry(arg)
             return &null
         }
@@ -245,15 +261,21 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
                 unsafe posix_libc::pthread_attr_setstacksize(unsafe &attr, size)
             }
 
-            var all:  posix_types::SigSet
-            var prev: posix_types::SigSet
-            unsafe posix_libc::sigfillset(unsafe &all)
-            unsafe posix_libc::sigprocmask(posix_misc::SIG_SETMASK, unsafe &all, unsafe &prev)
-            var *s = @create Start { entry: entry, arg: arg, mask: prev }
+            var *s = @create Start { entry: entry, arg: arg }
             var th: posix_types::PthreadT
             // pthread_create returns the error number; errno is not set
-            const r = unsafe posix_libc::pthread_create(unsafe &th, unsafe &attr, trampoline, unsafe (s as unsafe *Start as unsafe *void))
-            unsafe posix_libc::sigprocmask(posix_misc::SIG_SETMASK, unsafe &prev, &null)
+            var r: i32 = 0
+            eval if LIBC_MASKS_CREATE {
+                r = unsafe posix_libc::pthread_create(unsafe &th, unsafe &attr, trampoline, unsafe (s as unsafe *Start as unsafe *void))
+            } else {
+                var all:  posix_types::SigSet
+                var prev: posix_types::SigSet
+                unsafe posix_libc::sigfillset(unsafe &all)
+                unsafe posix_libc::sigprocmask(posix_misc::SIG_SETMASK, unsafe &all, unsafe &prev)
+                s->mask = prev
+                r = unsafe posix_libc::pthread_create(unsafe &th, unsafe &attr, trampoline, unsafe (s as unsafe *Start as unsafe *void))
+                unsafe posix_libc::sigprocmask(posix_misc::SIG_SETMASK, unsafe &prev, &null)
+            }
             unsafe posix_libc::pthread_attr_destroy(unsafe &attr)
             if r != 0 {
                 @destroy s

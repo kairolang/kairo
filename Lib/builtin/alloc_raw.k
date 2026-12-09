@@ -169,7 +169,7 @@ pub fn set_oom_handler(h: fn(usize, usize) -> !) {
 // The program's `@oom_handler` function, under the C name the compiler
 // defines it as. Declared only in a program one of whose files writes the
 // attribute: the driver then defines the macro for every file it compiles.
-eval if defined!(__KAIRO_OOM_HANDLER_SET) {
+eval if defined!(__KAIRO_OOM_HANDLER_SET__) {
     ffi "c" {
         fn kairo_oom_handler(size: usize, align: usize) -> bool
     }
@@ -186,7 +186,7 @@ eval if defined!(__KAIRO_OOM_HANDLER_SET) {
 /// With no `@oom_handler` nothing can ask for another try, so this is `-> !`: LLVM then folds a
 /// caller's null test and may remove an allocation nothing reads. Every retry loop calls this
 /// last in its body, so neither form leaves code after a call that never returns.
-eval if defined!(__KAIRO_OOM_HANDLER_SET) {
+eval if defined!(__KAIRO_OOM_HANDLER_SET__) {
     @cold_path @no_inline
     pub fn oom_retry(size: usize, align: usize) {
         if kairo_oom_handler(size, align) {
@@ -207,7 +207,7 @@ eval if defined!(__KAIRO_OOM_HANDLER_SET) {
 /// runs and its answer is not read, since nothing is tried again, and the handler
 /// `set_oom_handler` installed follows.
 pub fn oom(size: usize, align: usize) -> ! {
-    eval if defined!(__KAIRO_OOM_HANDLER_SET) {
+    eval if defined!(__KAIRO_OOM_HANDLER_SET__) {
         kairo_oom_handler(size, align)
     }
 
@@ -660,7 +660,7 @@ pub inline fn alloc_raw(size: usize, align: usize) -> unsafe *u8 {
 /// handler sees the `-> !` call and its null test folds; the loop stays out of line.
 pub inline fn alloc_raw_after_oom(size: usize, align: usize) -> unsafe *u8 {
     oom_retry(size, align)
-    eval if defined!(__KAIRO_OOM_HANDLER_SET) {
+    eval if defined!(__KAIRO_OOM_HANDLER_SET__) {
         return alloc_raw_retry(size, align)
     }
 }
@@ -688,7 +688,7 @@ pub inline fn resize_raw_after_oom(ptr:      unsafe *u8,
                                    new_size: usize,
                                    align:    usize) -> unsafe *u8 {
     oom_retry(new_size, align)
-    eval if defined!(__KAIRO_OOM_HANDLER_SET) {
+    eval if defined!(__KAIRO_OOM_HANDLER_SET__) {
         return resize_raw_retry(ptr, old_size, new_size, align)
     }
 }

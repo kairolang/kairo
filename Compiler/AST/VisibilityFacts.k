@@ -358,9 +358,15 @@ pub fn default_visibility_of(d: *Decl?, home: *TranslationUnit? = null) -> Visib
         return VisibilityKind::Public
     }
 
-    var *tu?    = if (home != &null) => (home) else => tu_of_scope(dc)
-    var td      = tu_default_vis(tu)
     var *owner? = dc->owner_decl()
+    // A struct is its fields: what it declares is `pub` unless marked,
+    // wherever the struct is (an `extend` of it answers below, by its file).
+    if owner != &null && isa<Declarations::StructDecl>(owner) {
+        return VisibilityKind::Public
+    }
+
+    var *tu? = if (home != &null) => (home) else => tu_of_scope(dc)
+    var td   = tu_default_vis(tu)
     if dc->dc_kind == DeclContextKind::Extension {
         if td == VisibilityKind::Public {
             return VisibilityKind::Public

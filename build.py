@@ -166,7 +166,56 @@ def runtimes_revision() -> str:
     return _RUNTIMES_REV
 
 
-def write_meta(gen_dir: Path, name: str, os_: str, epoch=None, ver: str = None) -> Path:
+# What a tool is compiled from, by file name suffix: build_id hashes these under each
+# root. Documentation (.md, the spec pages) changes no object.
+BUILD_ID_SUFFIXES = {".k", ".hh", ".h", ".hpp", ".cc", ".cpp", ".c", ".inc", ".def", ".toml", ".s", ".S"}
+
+
+def _hash_file(path, h) -> None:
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+
+
+def build_id(roots: list, builder: Path, llvm_lib: Path, words: list, places: list) -> str:
+    """The id every tool of one build embeds (write_meta, Native/Shims.hh
+    build_id_string): the object cache names its store directory F by it, so
+    kairo and kcc of one build share objects, and a compiler built from anything
+    else never reads them (Compiler/Spec/Incremental.md#the-store).
+
+    A hash of what the build compiles the tools from, by content: every source
+    file under `roots` ((label, dir) pairs: the tools' roots and the library the
+    tree is compiled against), uncommitted edits and new files included; the
+    compiler doing the build (its content); the LLVM it links (the pinned fork
+    commit and the library files' names and sizes, not their gigabytes); and the
+    build's words, with the checkout and output paths in `places` replaced by
+    their index so a copy of the tree builds the same id."""
+    h = hashlib.sha256()
+    for label, root in roots:
+        h.update(f"root {label}\n".encode())
+        files = []
+        for dirpath, dirnames, filenames in os.walk(root, followlinks=True):
+            dirnames[:] = [d for d in dirnames if d not in ("Output", "__pycache__", ".git")]
+            files += [os.path.join(dirpath, f) for f in filenames
+                      if os.path.splitext(f)[1] in BUILD_ID_SUFFIXES]
+        for f in sorted(files):
+            h.update(os.path.relpath(f, root).replace(os.sep, "/").encode() + b"\0")
+            _hash_file(f, h)
+    h.update(b"builder\n")
+    _hash_file(builder, h)
+    h.update(f"llvm {pinned_llvm_commit()}\n".encode())
+    if llvm_lib.is_dir():
+        for e in sorted(llvm_lib.iterdir()):
+            if e.is_file():
+                h.update(f"{e.name} {e.stat().st_size}\n".encode())
+    for w in words:
+        for i, p in enumerate(places):
+            w = w.replace(str(p), f"<{i}>")
+        h.update(w.encode() + b"\0")
+    return h.hexdigest()[:32]
+
+
+def write_meta(gen_dir: Path, name: str, os_: str, epoch=None, ver: str = None, bid: str = "") -> Path:
     """The generated *_meta.cpp: one string in a named section, read back by
     tooling. Section syntax is per object format (ELF / Mach-O / COFF).
 
@@ -175,7 +224,9 @@ def write_meta(gen_dir: Path, name: str, os_: str, epoch=None, ver: str = None) 
     `-D VERSION="kcc+dev.<date>"` on every TU: that is a cc1 word, so in every
     object key (Compiler/Spec/Incremental.md), and it differs per tool and per day, so
     no two tools (and no two days) could share a cached object. It lives in the one
-    per-tool object that is never cached."""
+    per-tool object that is never cached. kairo_build_id_cstr() is `bid` (build_id),
+    kept in the binary behind the tag `kairo-build-id:` so a test can make a copy of
+    the compiler that is another build."""
     when = datetime.datetime.now(datetime.timezone.utc) if epoch is None else \
         datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc)
     built = when.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -198,6 +249,8 @@ def write_meta(gen_dir: Path, name: str, os_: str, epoch=None, ver: str = None) 
         body += f'extern "C" const char *kairo_version_cstr() noexcept {{ return "{lit}"; }}\n'
         rev = runtimes_revision().replace("\\", "\\\\").replace('"', '\\"')
         body += f'extern "C" const char *kairo_runtimes_revision_cstr() noexcept {{ return "{rev}"; }}\n'
+        body += f'extern "C" const char kairo_build_id_tagged[] = "kairo-build-id:{bid}";\n'
+        body += 'extern "C" const char *kairo_build_id_cstr() noexcept { return kairo_build_id_tagged + 15; }\n'
     if not p.exists() or p.read_text() != body:
         p.write_text(body)
     return p
@@ -1844,6 +1897,16 @@ def main() -> int:
         path = write_compile_json(src, common)
         say(f"wrote {path} ({len(TARGETS)} entries)")
         return 0
+    # One id for every tool of this build (build_id): the union of the tools' roots, and
+    # the library the tree compiles against (the words tree_library_args added).
+    id_roots = [(r, src / r) for r in sorted(set(STAGE1_ROOTS).union(*(TARGETS[t][3] for t in TARGETS)))]
+    for i, w in enumerate(common[:-1]):
+        if w in ("--builtins-dir", "--std-dir", "--os-dir"):
+            id_roots.append((w, Path(common[i + 1])))
+            if w == "--builtins-dir":
+                id_roots.append(("rt", Path(common[i + 1]).parent / "rt"))
+    bid = build_id(id_roots, kairo, (cross_dir(a.target) / "llvm" / "lib") if a.target else llvm_build / "lib",
+                   [mode_name, tree_triple, *common], [out, src, ROOT])
     for t in sorted(a.targets):
         entry, vname, vsuffix, extra_roots = TARGETS[t]
         roots = []
@@ -1852,7 +1915,7 @@ def main() -> int:
         # The TARGET's object format picks the section syntax: Mach-O wants
         # "segment,section"; MinGW takes the GNU form like ELF does.
         meta_os = os_ if not a.target else ("macos" if CROSS[a.target][0] == "macos" else "linux")
-        meta = write_meta(gen_dir, t, meta_os, epoch, version(vname, vsuffix, epoch, a.version_kind))
+        meta = write_meta(gen_dir, t, meta_os, epoch, version(vname, vsuffix, epoch, a.version_kind), bid)
         # clang's integrated assembler (clang/tools/driver/cc1as_main.cpp) is in no
         # clang library: compiled in from the fork so ClangJobs can run -cc1as jobs
         # in-process (Native/Cc1As.hh). Every target links the clang libs it needs.

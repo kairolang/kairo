@@ -43,7 +43,7 @@ class MvClass {
     fn op finally(self) { }
 }
 
-struct MvStruct {
+class MvStruct {
     pub var m: Mv
     fn MvStruct(self, n: i32) { self.m = Mv(n) }
     fn op finally(self) { }
@@ -146,7 +146,7 @@ fn main() -> i32 {
 // CXX: MvClass(MvClass &&) = default;
 // CXX-NEXT: MvClass & operator =(MvClass &&) = default;
 // CXX-NEXT: };
-// CXX: struct MvStruct {
+// CXX: class MvStruct {
 // CXX-NOT: MvStruct(const MvStruct &)
 // CXX: MvStruct(MvStruct &&) = default;
 // CXX-NEXT: MvStruct & operator =(MvStruct &&) = default;

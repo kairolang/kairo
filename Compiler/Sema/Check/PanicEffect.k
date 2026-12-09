@@ -152,6 +152,7 @@ import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
+import Sema::Check::AlwaysInline::always_inline_value_use
 import Sema::Check::ClassLifecycle::{
     LifecycleTri,
     lifecycle_of,
@@ -1643,6 +1644,8 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     }
 
     priv fn _value_use(self, at: SourceRange, d: *Decl?) {
+        // This walk is the one that tells a callee from a value.
+        always_inline_value_use(self.sc, &self._tu, at, d)
         var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(d)
         if f == &null || !f->is_panic() {
             return

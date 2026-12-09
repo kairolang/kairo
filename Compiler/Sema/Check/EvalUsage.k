@@ -127,6 +127,7 @@ import AST::Node::Types::{
     TypeExpr,
     ValueOp,
 }
+import AST::VisibilityFacts::default_visibility_of
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::{
@@ -697,12 +698,9 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             }
 
             var fnm = self.sc->ctx->get_spelling(f->name)
-            // Unmarked: a struct's field is public, a class's private (as
-            // InterfaceEmitter::_access spells them).
             var vis = f->visibility
             if vis == VisibilityKind::None {
-                vis = if (isa<Declarations::ClassDecl>(rd)) => (VisibilityKind::Private)
-                      else => VisibilityKind::Public
+                vis = default_visibility_of(f)
             }
 
             if vis != VisibilityKind::Public {

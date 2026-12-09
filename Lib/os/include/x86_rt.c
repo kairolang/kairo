@@ -33,19 +33,6 @@
 
 #include "rt/crash.h"
 
-/* rt/crash.h's fault table, for a crash.h that does not carry it */
-#ifndef KAIRO_RT_SIG_ILL
-#define KAIRO_RT_SIG_ILL  4
-#define KAIRO_RT_SIG_FPE  8
-#define KAIRO_RT_SIG_SEGV 11
-#endif
-#ifndef KAIRO_RT_FAULT_MSG_DE
-#define KAIRO_RT_FAULT_MSG_DE "kairo: divide error (#DE)"
-#define KAIRO_RT_FAULT_MSG_UD "kairo: invalid opcode (#UD)"
-#define KAIRO_RT_FAULT_MSG_GP "kairo: general protection fault (#GP)"
-#define KAIRO_RT_FAULT_MSG_PF "kairo: page fault (#PF)"
-#endif
-
 __attribute__((noreturn)) void os_fault(const unsigned char *msg, size_t len, int sig);
 
 /* --- console ------------------------------------------------------------- */

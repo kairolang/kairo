@@ -31,8 +31,10 @@
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/Win32.hh" // move_path (Windows directory renames)
 ffi "c++" import "llvm/ADT/Twine.h"
+ffi "c++" import "llvm/Support/Chrono.h"
 ffi "c++" import "llvm/Support/FileSystem.h"
 ffi "c++" import "llvm/Support/Process.h"
+ffi "c++" import "llvm/Support/RandomNumberGenerator.h"
 ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "chrono"
 ffi "c++" import "system_error"
@@ -43,20 +45,48 @@ import Support::FileIO::Path::Path
 import std::c_char
 import std::io
 
-/// The private name a publish of `path` writes first:
-/// `<path>.tmp-<pid>-<n>.tmp`, in `path`'s directory so the rename stays
-/// on one filesystem. Both ends mark it (see is_leftover_temp), and it
-/// never ends in an entry's own suffix (`.o`), so a sweep of entries by
-/// suffix skips it.
-pub fn temp_path_for(const path: string) -> string {
-    // Temporaries minted by this process; with the pid it makes every
-    // temporary name unique, across threads too. An Atomic, not a u64
-    // global: i686 aligns a plain u64 to 4 bytes, and an underaligned
-    // 64-bit atomic is a libatomic call that musl does not provide.
-    static seq: kairo::std::Atomic<u64> = kairo::std::Atomic<u64>(0)
-    var n = seq.fetch_add(1, kairo::std::MemoryOrder::relaxed)
+/// 64 random bits for this process's temporary names (temp_path_for):
+/// read once, from the OS's random source.
+fn process_nonce_() -> u64 {
+    var r: u64 = 0
+    var ec = llvm::getRandomBytes(
+        unsafe ((&r as unsafe *u64) as unsafe *void),
+        8,
+    )
 
-    return f"{path}.tmp-{llvm::sys::Process::getProcessId()}-{n}.tmp"
+    if ec.value() != 0 || r == 0 {
+        // no random source: the clock still tells two hosts' processes apart
+        // far better than the pid alone
+        r = now_ns() ^ ((llvm::sys::Process::getProcessId() as u64) << 32)
+    }
+
+    return r
+}
+
+/// `<pid>-<nonce>-<n>`: a name part no other call, thread or process
+/// makes, for a private file or tree beside a shared one (temp_path_for,
+/// a tree moved aside).
+pub fn unique_suffix() -> string {
+    // Names minted by this process; with the pid it makes every name
+    // unique, across threads too. An Atomic, not a u64 global: i686
+    // aligns a plain u64 to 4 bytes, and an underaligned 64-bit atomic is
+    // a libatomic call that musl does not provide.
+    static seq: kairo::std::Atomic<u64> = kairo::std::Atomic<u64>(0)
+    // a cache directory shared by hosts or containers sees one pid in
+    // several processes at once; the nonce keeps their names apart
+    static nonce: u64 = process_nonce_()
+    var    n          = seq.fetch_add(1, kairo::std::MemoryOrder::relaxed)
+
+    return f"{llvm::sys::Process::getProcessId()}-{nonce}-{n}"
+}
+
+/// The private name a publish of `path` writes first:
+/// `<path>.tmp-<pid>-<nonce>-<n>.tmp` (unique_suffix), in `path`'s
+/// directory so the rename stays on one filesystem. Both ends mark it (see
+/// is_leftover_temp), and it never ends in an entry's own suffix (`.o`), so
+/// a sweep of entries by suffix skips it.
+pub fn temp_path_for(const path: string) -> string {
+    return f"{path}.tmp-{unique_suffix()}.tmp"
 }
 
 /// Moves `from` to `to`, a file or a directory. Atomic on one
@@ -151,6 +181,27 @@ pub fn now_ns() -> u64 {
     ).count() as u64)
 }
 
+/// Sets `path`'s modification time to now: a cache marks an entry used, so
+/// its age (file_stat's mtime) is the time since its last use. False when
+/// the file is gone or its times cannot be set (a read-only store), which a
+/// caller ignores: the entry then only ages from its store.
+///
+/// Safe beside other readers and writers of the entry: the bytes are not
+/// touched, and a publish renaming a new file over it leaves this one's
+/// times on the replaced file.
+pub fn touch_now(const path: string) -> bool {
+    var now = now_ns()
+    var ec = llvm::sys::fs::setLastAccessAndModificationTime(
+        llvm::Twine(kairo::sref(path)),
+        llvm::sys::toTimePoint(
+            (now / 1000000000) as cxx::std::time_t,
+            (now % 1000000000) as u32,
+        ),
+    )
+
+    return ec.value() == 0
+}
+
 /// True when the directory entry `name` is something an interrupted
 /// publish left: a temporary (`.tmp-` anywhere, or a `.tmp` suffix), a
 /// stale tree moved aside before a replace (`.stale-`), or a copy made to
@@ -165,7 +216,7 @@ pub fn is_leftover_temp(const name: string) -> bool {
 }
 
 /// True when `name` is a temporary of a publish of the file `base`:
-/// `<base>.tmp-<pid>-<n>.tmp` (temp_path_for).
+/// `<base>.tmp-<pid>-<nonce>-<n>.tmp` (temp_path_for).
 pub fn is_temp_of(const name: string, const base: string) -> bool {
     return name.starts_with(base.copy() + ".tmp-") && name.ends_with(".tmp")
 }

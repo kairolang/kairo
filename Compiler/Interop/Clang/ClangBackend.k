@@ -561,7 +561,7 @@ pub class ClangBackend {
     ///          per-build temp directory and does not reach the object; so
     ///          is the working directory, unless debug info or coverage
     ///          mapping records it.
-    pub fn native_invocation(self, const src: string, const out: string, const xlang: string, is_c: bool, extra: [string], key: *string)
+    pub fn native_invocation(self, const src: string, const out: string, const xlang: string, is_c: bool, debug: bool, extra: [string], key: *string)
             -> cxx::std::shared_ptr<clang::CompilerInvocation> {
         var none = cxx::std::shared_ptr<clang::CompilerInvocation>()
         self.startup()
@@ -571,12 +571,13 @@ pub class ClangBackend {
 
         var argv: llvm::SmallVector<kairo::std::ConstPtr<c_char>, 64>
         // Lib/rt is C/C++ source: it keeps clang's C/C++ FP defaults.
-        self._cc1_common(&argv, is_c, false)
+        self._cc1_common(&argv, is_c, false, debug)
         // The runtime is the allocator (mimalloc) and every program's hot
         // path: built at -O0 with the user's code, each allocation costs
         // several times what it does at -O2. So -O2 at least; a higher
         // level or a size level the user asked for is kept. cc1 takes the
-        // last -O. Debug info is unaffected (it comes with the target words).
+        // last -O. Debug info comes with the target words, unless `debug` is
+        // false.
         if self._cfg.opt_size == 0 && self._cfg.opt_level < 2 {
             var rt_fvec: i32 = if (self._cfg.vectorize) => (1) else => 0
             for var a in FlagTranslator::optimization(2, 0, rt_fvec, ClangSpelling::CC1) {
@@ -783,7 +784,7 @@ pub class ClangBackend {
     /// One builder for _startup_locked and invocation_args, so what
     /// --print-clang-args shows is what runs.
     priv fn _shared_argv(self, argv: *llvm::SmallVector<kairo::std::ConstPtr<c_char>, 64>) {
-        self._cc1_common(argv, false, true)
+        self._cc1_common(argv, false, true, true)
         self._arg(&*argv, f"-std={self._cfg.cxx_std}")
 
         // Placeholder input; per-TU runs replace FrontendOpts.Inputs with the
@@ -1318,13 +1319,19 @@ pub class ClangBackend {
     /// must reach the libc and clang builtin ones directly.
     /// `kairo`: the line Kairo's own code compiles with (and every header
     /// set, whose PCH must match it), as opposed to Lib/rt's C/C++.
+    /// `debug` false leaves the debug-info words out of the target words.
     priv fn _cc1_common(self,
                         argv:    *llvm::SmallVector<kairo::std::ConstPtr<c_char>, 64>,
                         is_c:    bool,
-                        kairo_v: bool) {
+                        kairo_v: bool,
+                        debug:   bool) {
         self._arg(&*argv, "-triple")
         self._arg(&*argv, self._clang_triple())
         for var a in self._driver_target_args() {
+            if !debug && FlagTranslator::is_debug_info_word(a) {
+                continue
+            }
+
             self._arg(&*argv, a)
         }
 

@@ -74,7 +74,9 @@ import AST::Node::Types::{
     NullableType,
     PackExpansionType,
 }
+import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
+import AST::VisibilityFacts::is_library_tu
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Lexer::Immediate::{
@@ -102,6 +104,19 @@ import Token::TokenKind::{
     is_annotation,
     is_builtin,
     token_kind_to_readable_string,
+}
+import Token::TokenSpan::TokenSpan
+
+/// `self.f OP o.f`, every token at field `f`'s name, for a memberwise
+/// member (DeclParse::_memberwise_parse).
+priv fn _memberwise_pair(ts: *[Token], f: Token, opk: TokenKind, o: Token) {
+    ts->push(Token(f.range, TokenKind::KwSelf))
+    ts->push(Token(f.range, TokenKind::OpDot))
+    ts->push(f)
+    ts->push(Token(f.range, opk))
+    ts->push(Token(f.range, o.kind, o.imm))
+    ts->push(Token(f.range, TokenKind::OpDot))
+    ts->push(f)
 }
 
 /// The type a name, a `::` path or a generic application denotes, as the
@@ -582,6 +597,7 @@ pub class <T: type> DeclParse {
         var is_const_fn: bool                     = false ///< leading `const` before `fn`: FunctionDecl::is_const_fn.
         var const_range: SourceRange ///< that `const`, for the fix-it that removes it.
         var abi_range:   SourceRange ///< the last `static` / `virtual` / `override`: FunctionDecl::abi_at.
+        var final_range: SourceRange ///< `final`, for the fix-it that removes it from a struct or union.
         var range:       SourceRange
     }
 
@@ -711,6 +727,7 @@ pub class <T: type> DeclParse {
         m.fn_mods     = Declarations::FnModifier::None
         m.is_const_fn = false
         m.abi_range   = SourceRange::invalid()
+        m.final_range = SourceRange::invalid()
 
         var start = self._cur_range()
         m.range = start
@@ -743,8 +760,9 @@ pub class <T: type> DeclParse {
             }
 
             if self.dyn()->check(TokenKind::KwFinal) {
-                m.is_final = true
-                m.any      = true
+                m.is_final    = true
+                m.any         = true
+                m.final_range = self._cur_range()
                 self.dyn()->advance()
                 continue
             }
@@ -877,6 +895,94 @@ pub class <T: type> DeclParse {
         return vg
     }
 
+    /// A function `fm` (at `mr`) a struct or union body may not hold:
+    /// reported, and the caller drops it. The body admits constructors and
+    /// operators, but no named function (S048E), and nothing of its own for
+    /// copy, move or destruction (S110E): those are its fields', member by
+    /// member. A `virtual` or `override` member is S112E and kept without
+    /// the keyword. Called after the annotations are applied: `@copy` / `@move`
+    /// stamp FunctionDecl::transfer there.
+    priv fn _record_member_refused(self,
+                                   owner:      *DeclContext,
+                                   fm:         *Declarations::FunctionDecl,
+                                   owner_name: Token,
+                                   mr:         SourceRange) -> bool {
+        if !fm->is_operator && !self._is_ctor_of(fm, owner_name) {
+            self.dyn()->diag->report(DiagID::S048E, mr.start,
+                "a struct or union body cannot contain a named function; "
+                "only fields, nested types, constructors, and operator "
+                "overloads are permitted"
+            ).first(mr)
+             // No location: same span as the error, so a second
+             // caret is noise. Plain text reads better.
+             .note(DiagCode(DiagID::S048N),
+                "move it into an 'extend' block on this type, or declare "
+                "the type as a 'class' if it needs methods"
+             )->emit()
+            return true
+        }
+
+        var what = ""
+        if fm->is_operator && OperatorFacts::single_kind(fm) == TokenKind::KwFinally {
+            what = "a destructor ('op finally')"
+        } else if fm->transfer == Declarations::TransferKind::Copy {
+            what = "a '@copy' constructor"
+        } else if fm->transfer == Declarations::TransferKind::Move {
+            what = "a '@move' constructor"
+        }
+
+        var word = if (owner->dc_kind == DeclContextKind::Union) => ("union") else => "struct"
+        if what.is_empty() {
+            // kept, as a plain member: a vtable would make the struct more
+            // than its fields, and braces could no longer build it
+            var abi = fm->abi
+            if abi == Declarations::AbiKind::Virtual || abi == Declarations::AbiKind::Override {
+                var kw_text = if (abi == Declarations::AbiKind::Virtual) => ("virtual")
+                              else => "override"
+                var at = if (fm->abi_at.is_valid()) => (fm->abi_at) else => mr
+                self.dyn()->diag->report(
+                    DiagID::S112E,
+                    at.start,
+                    f"a {word} member cannot be '{kw_text}': a {word} has no virtual methods",
+                ).first(at)->remove(at, f"remove '{kw_text}'")->emit()
+                fm->abi = Declarations::AbiKind::None
+            }
+
+            return false
+        }
+
+        self.dyn()->diag->report(
+            DiagID::S110E,
+            mr.start,
+            f"a {word} cannot declare {what}; a {word} runs no code of its own when it is copied, moved or destroyed",
+        ).first(mr).note(
+            DiagCode(DiagID::S110N),
+            "declare the type as a 'class' to give it its own copy, move or destruction",
+        )->emit()
+        return true
+    }
+
+    /// `priv` / `prot` (`vis`, at `at`) on a member of a struct or on a
+    /// group there: obeyed, but a type that hides its members is a class
+    /// (S114W). Library files are not warned.
+    priv fn _warn_struct_member_vis(self,
+                                    owner: *DeclContext,
+                                    vis:   VisibilityKind,
+                                    at:    SourceRange) {
+        if owner->dc_kind != DeclContextKind::Struct
+            || (vis != VisibilityKind::Private && vis != VisibilityKind::Protected)
+            || is_library_tu(self.dyn()->tu) {
+            return
+        }
+
+        var kw = if (vis == VisibilityKind::Private) => ("priv") else => "prot"
+        self.dyn()->diag->report(
+            DiagID::S114W,
+            at.start,
+            f"'{kw}' on a struct member: a struct's members are 'pub', and a type that hides its members is a class",
+        ).first(at)->emit()
+    }
+
     /// visibility group inside a type body. Same rules as decl scope;
     /// members land in the SAME fields/methods buffers as ungrouped
     /// members (sema walks one list), and the group node goes into
@@ -893,6 +999,7 @@ pub class <T: type> DeclParse {
         var start    = self._cur_range()
         var *vg      = self._open_vis_group()
         var vis_kind = (vg->group_visibility as VisibilityKind)
+        self._warn_struct_member_vis(owner, vis_kind, start)
 
         var members: llvm::SmallVector<*Decl, 8>
 
@@ -943,26 +1050,14 @@ pub class <T: type> DeclParse {
                 var *m = self._parse_function(&lead)
                 if m != &null && isa<Declarations::FunctionDecl>(m) {
                     var *fm = cast<Declarations::FunctionDecl>(m)
-                    // struct/union bodies: constructors and operators only.
-                    if !allow_methods && !fm->is_operator && !self._is_ctor_of(fm, owner_name) {
-                        self.dyn()->diag->report(DiagID::S048E, mr.start,
-                            "a struct or union body cannot contain a named function; "
-                            "only fields, nested types, constructors, and operator "
-                            "overloads are permitted"
-                        ).first(mr)
-                         // No location: same span as the error, so a second
-                         // caret is noise. Plain text reads better.
-                         .note(DiagCode(DiagID::S048N),
-                            "move it into an 'extend' block on this type, or declare "
-                            "the type as a 'class' if it needs methods"
-                         )->emit()
-                        continue
-                    }
-
                     self.dyn()->apply_annotations_to_decl(
                         unsafe (fm as *Decl),
                         &m_annot,
                     )
+
+                    if !allow_methods && self._record_member_refused(owner, fm, owner_name, mr) {
+                        continue
+                    }
 
                     fm->set_visibility(vis_kind, start)
                     methods_out.push_back(fm)
@@ -4548,6 +4643,12 @@ pub class <T: type> DeclParse {
                 break
             }
 
+            self._warn_struct_member_vis(
+                owner,
+                m_annot.visibility,
+                m_annot.vis_range,
+            )
+
             var k = self.dyn()->resolve_kind_deep(self.dyn()->current_ptr())
 
             // visibility group inside a type body: members route through the
@@ -4626,36 +4727,23 @@ pub class <T: type> DeclParse {
                 continue
             }
 
-            // Function member in a struct/union body. These bodies admit
-            // constructors and operator overloads but no *named* functions, so
-            // the member is always parsed in full - dropping tokens would
-            // desync the body and turn one bad member into a cascade - and only
-            // the named-function case is rejected, for exactly one diagnostic.
+            // Function member in a struct/union body, always parsed in full:
+            // dropping tokens would desync the body and turn one bad member
+            // into a cascade. _record_member_refused reports and drops a
+            // member the body may not hold, with exactly one diagnostic.
             if is_method_lead {
                 var mr   = self._cur_range()
                 var lead = self._consume_leading_modifiers(false)
                 var *m   = self._parse_function(&lead)
                 if m != &null && isa<Declarations::FunctionDecl>(m) {
                     var *fm = cast<Declarations::FunctionDecl>(m)
-                    if fm->is_operator || self._is_ctor_of(fm, owner_name) {
-                        self.dyn()->apply_annotations_to_decl(
-                            unsafe (fm as *Decl),
-                            &m_annot,
-                        )
+                    self.dyn()->apply_annotations_to_decl(
+                        unsafe (fm as *Decl),
+                        &m_annot,
+                    )
 
+                    if !self._record_member_refused(owner, fm, owner_name, mr) {
                         methods_out->push_back(fm)
-                    } else {
-                        self.dyn()->diag->report(DiagID::S048E, mr.start,
-                            "a struct or union body cannot contain a named function; "
-                            "only fields, nested types, constructors, and operator "
-                            "overloads are permitted"
-                        ).first(mr)
-                         // No location: same span as the error, so a second
-                         // caret is noise. Plain text reads better.
-                         .note(DiagCode(DiagID::S048N),
-                            "move it into an 'extend' block on this type, or declare "
-                            "the type as a 'class' if it needs methods"
-                         )->emit()
                     }
                 }
 
@@ -4766,6 +4854,37 @@ pub class <T: type> DeclParse {
         }
 
         return "union"
+    }
+
+    /// `final`, `virtual` and `override` before `struct` or `union`: nothing
+    /// derives from one and it has no virtual method, so each is an error
+    /// with a fix-it that removes it.
+    priv fn _refuse_record_mods(self, kw: TokenKind, lead: *Self::LeadMods) {
+        var word = self._record_word(kw)
+        if lead->is_final {
+            self.dyn()->diag->report(
+                DiagID::S113E,
+                lead->final_range.start,
+                f"a {word} cannot be 'final': nothing derives from a {word}",
+            ).first(lead->final_range)->remove(
+                lead->final_range,
+                "remove 'final'",
+            )->emit()
+        }
+
+        var abi = lead->abi
+        if abi == Declarations::AbiKind::Virtual || abi == Declarations::AbiKind::Override {
+            var kw_text = if (abi == Declarations::AbiKind::Virtual) => ("virtual")
+                          else => "override"
+            self.dyn()->diag->report(
+                DiagID::S112E,
+                lead->abi_range.start,
+                f"a {word} cannot be '{kw_text}': a {word} has no virtual methods",
+            ).first(lead->abi_range)->remove(
+                lead->abi_range,
+                f"remove '{kw_text}'",
+            )->emit()
+        }
     }
 
     priv fn _record_error(self, kw: TokenKind, range: SourceRange) -> *Decl {
@@ -4907,6 +5026,8 @@ pub class <T: type> DeclParse {
         var unsafe *d    = self._record_create(kw, start, name, unsafe &slots)
         if is_class {
             cast<Declarations::ClassDecl>(d)->is_final = lead->is_final
+        } else {
+            self._refuse_record_mods(kw, lead)
         }
 
         if has_generics {
@@ -4958,20 +5079,27 @@ pub class <T: type> DeclParse {
         }
 
         var ilist: llvm::SmallVector<Declarations::InheritEdge, 4>
+        var dlist: llvm::SmallVector<Declarations::InheritEdge, 4>
+        self._parse_class_heritage(&dlist, &ilist)
         if is_class {
             var unsafe *cd = cast<Declarations::ClassDecl>(d)
-            var dlist: llvm::SmallVector<Declarations::InheritEdge, 4>
-            self._parse_class_heritage(&dlist, &ilist)
             cd->derives_list.from_buf(
                 dlist.data(),
                 dlist.size(),
                 self.dyn()->ctx,
             )
-        } else {
-            // structs and unions take only `impl` (no derives).
-            while self.dyn()->check(TokenKind::KwImpl) {
-                self._parse_inherit_edges(&ilist)
-            }
+        } else if !dlist.empty() {
+            // parsed as a class's so the body after it still parses; dropped
+            var bases = dlist[0].range | dlist[dlist.size() - 1].range
+            var word  = self._record_word(kw)
+            self.dyn()->diag->report(
+                DiagID::S111E,
+                bases.start,
+                f"a {word} cannot derive from another type; a {word} is its fields",
+            ).first(bases)->note(
+                DiagCode(DiagID::S111N),
+                "declare a 'class' to inherit, or name an interface with 'impl'",
+            )->emit()
         }
 
         slots.implements->from_buf(ilist.data(), ilist.size(), self.dyn()->ctx)
@@ -4994,6 +5122,10 @@ pub class <T: type> DeclParse {
             var fields:  llvm::SmallVector<*Declarations::FieldDecl, 8>
             var methods: llvm::SmallVector<*Declarations::FunctionDecl, 8> // a struct's or union's: ctors + operators only
             self._parse_member_body(body_dc, name, &fields, &methods, is_class)
+            if kw == TokenKind::KwStruct {
+                self._memberwise_members(&ilist, &fields, &methods)
+            }
+
             slots.fields->from_buf(
                 fields.data(),
                 fields.size(),
@@ -5017,6 +5149,273 @@ pub class <T: type> DeclParse {
         d->range = start | self.dyn()->prev().range
         self.dyn()->exit_depth()
         return d
+    }
+
+    /// A struct is its fields, so `impl Eq`, `impl Hash` or `impl Ord` in
+    /// its head asks for members written from them, in declared order,
+    /// when the body has none of its own: `op ==` for Eq or Hash (none
+    /// when Ord is listed or the body has `op <=>`, whose `==` is derived),
+    /// a lexicographic `op <=>` for Ord, and `hash` feeding every field to
+    /// the one Hasher. They are parsed from tokens as if written here, so
+    /// typing, overloads, witnesses and codegen see an ordinary member.
+    /// Each one's name or operator token carries its `impl` edge's range:
+    /// that is how MemberwiseCheck knows it from a written member, and
+    /// where a note about it points. Static fields are no part of a value.
+    priv fn _memberwise_members(self,
+                                edges:   *llvm::SmallVector<Declarations::InheritEdge, 4>,
+                                fields:  *llvm::SmallVector<*Declarations::FieldDecl, 8>,
+                                methods: *llvm::SmallVector<*Declarations::FunctionDecl, 8>) {
+        var eq_at   = SourceRange::invalid()
+        var hash_at = SourceRange::invalid()
+        var ord_at  = SourceRange::invalid()
+        for var i: usize = 0; i < edges->size(); ++i {
+            var e    = (*edges)[i]
+            var *ct? = dyn_cast_if_present<ChainType>(e.base)
+            if ct == &null || ct->segments.size() == 0 {
+                continue
+            }
+
+            var *seg = ct->segments.get(ct->segments.size() - 1)
+            if ChainType::seg_has_arg_list(seg) {
+                continue
+            }
+
+            var sp = self.dyn()->ctx->get_spelling(seg->name->name)
+            if sp == "Eq" {
+                eq_at = e.range
+            } else if sp == "Hash" {
+                hash_at = e.range
+            } else if sp == "Ord" {
+                ord_at = e.range
+            }
+        }
+
+        if !eq_at.is_valid() && !hash_at.is_valid() && !ord_at.is_valid() {
+            return
+        }
+
+        var has_eq  = false
+        var has_cmp = false
+        for var i: usize = 0; i < methods->size(); ++i {
+            var k = OperatorFacts::single_kind((*methods)[i])
+            has_eq  = has_eq || k == TokenKind::OpEqualEqual
+            has_cmp = has_cmp || k == TokenKind::OpLessEqualGreater
+        }
+
+        var names: [Token]
+        for var i: usize = 0; i < fields->size(); ++i {
+            var *f = (*fields)[i]
+            if !f->is_static() && f->name.kind == TokenKind::LitIdentifier {
+                names.push(f->name)
+            }
+        }
+
+        var eq_from = if (eq_at.is_valid()) => (eq_at) else => hash_at
+        if eq_from.is_valid() && !ord_at.is_valid() && !has_eq && !has_cmp {
+            self._memberwise_parse(
+                TokenKind::OpEqualEqual,
+                eq_from,
+                &names,
+                methods,
+            )
+        }
+
+        if ord_at.is_valid() && !has_cmp {
+            self._memberwise_parse(
+                TokenKind::OpLessEqualGreater,
+                ord_at,
+                &names,
+                methods,
+            )
+        }
+
+        if hash_at.is_valid() {
+            self._memberwise_parse(
+                TokenKind::TkUnknown,
+                hash_at,
+                &names,
+                methods,
+            )
+        }
+    }
+
+    /// One memberwise member (`op` `==` or `<=>`, TkUnknown for `hash`)
+    /// over the fields `names`, its tokens at `at` but for each field's
+    /// own name, so an error in a field's operation is reported at the
+    /// field. Appended to `methods`.
+    priv fn _memberwise_parse(self,
+                              opk:     TokenKind,
+                              at:      SourceRange,
+                              names:   *[Token],
+                              methods: *llvm::SmallVector<*Declarations::FunctionDecl, 8>) {
+        type _StreamGuard = T::StreamGuard
+
+        // typed here: through self.dyn() the nullable reaches C++ unresolved
+        var tbl: *ImmediateTable? = self.dyn()->ctx->get_imm_table()
+        if tbl == &null {
+            return
+        }
+
+        var imm: *ImmediateTable = unwrap!(tbl)
+
+        var o = Token(at, TokenKind::LitIdentifier, imm->intern_ident_copy("o"))
+        var ts: [Token]
+        ts.push(Token(at, TokenKind::KwFn))
+        if opk == TokenKind::TkUnknown {
+            ts.push(
+                Token(
+                    at,
+                    TokenKind::LitIdentifier,
+                    imm->intern_ident_copy("hash"),
+                ),
+            )
+        } else {
+            ts.push(Token(at, TokenKind::KwOp))
+            ts.push(Token(at, opk))
+        }
+
+        ts.push(Token(at, TokenKind::OpLParen))
+        ts.push(Token(at, TokenKind::KwConst))
+        ts.push(Token(at, TokenKind::KwSelf))
+        ts.push(Token(at, TokenKind::OpComma))
+        var h = Token(at, TokenKind::LitIdentifier, imm->intern_ident_copy("h"))
+        if opk == TokenKind::TkUnknown {
+            ts.push(Token(at, TokenKind::OpAt))
+            ts.push(
+                Token(
+                    at,
+                    TokenKind::LitIdentifier,
+                    imm->intern_ident_copy(LangAttrs::param_inout()),
+                ),
+            )
+
+            ts.push(h)
+            ts.push(Token(at, TokenKind::OpColon))
+            ts.push(
+                Token(
+                    at,
+                    TokenKind::LitIdentifier,
+                    imm->intern_ident_copy("Hasher"),
+                ),
+            )
+        } else {
+            ts.push(Token(at, TokenKind::KwConst))
+            ts.push(o)
+            ts.push(Token(at, TokenKind::OpColon))
+            ts.push(Token(at, TokenKind::BiSelf))
+        }
+
+        ts.push(Token(at, TokenKind::OpRParen))
+        var ordering = Token(
+            at,
+            TokenKind::LitIdentifier,
+            imm->intern_ident_copy("Ordering"),
+        )
+
+        var equal = Token(
+            at,
+            TokenKind::LitIdentifier,
+            imm->intern_ident_copy("Equal"),
+        )
+
+        if opk == TokenKind::OpEqualEqual {
+            ts.push(Token(at, TokenKind::OpArrow))
+            ts.push(Token(at, TokenKind::AtBool))
+        } else if opk == TokenKind::OpLessEqualGreater {
+            ts.push(Token(at, TokenKind::OpArrow))
+            ts.push(ordering)
+        }
+
+        ts.push(Token(at, TokenKind::OpLBrace))
+        var n = names->size()
+        if opk == TokenKind::OpEqualEqual {
+            // return self.a == o.a && ...   (true with no field)
+            ts.push(Token(at, TokenKind::KwReturn))
+            if n == 0 {
+                ts.push(Token(at, TokenKind::KwTrue))
+            }
+
+            for var i: usize = 0; i < n; ++i {
+                if i > 0 {
+                    ts.push(Token(at, TokenKind::OpAmpAmp))
+                }
+
+                _memberwise_pair(&ts, (*names)[i], opk, o)
+            }
+        } else if opk == TokenKind::OpLessEqualGreater {
+            // if (self.a <=> o.a) != Ordering::Equal { return self.a <=> o.a };
+            // ... return self.z <=> o.z   (Ordering::Equal with no field)
+            for var i: usize = 0; i + 1 < n; ++i {
+                ts.push(Token(at, TokenKind::KwIf))
+                ts.push(Token(at, TokenKind::OpLParen))
+                _memberwise_pair(&ts, (*names)[i], opk, o)
+                ts.push(Token(at, TokenKind::OpRParen))
+                ts.push(Token(at, TokenKind::OpExclaimEqual))
+                ts.push(ordering)
+                ts.push(Token(at, TokenKind::OpColonColon))
+                ts.push(equal)
+                ts.push(Token(at, TokenKind::OpLBrace))
+                ts.push(Token(at, TokenKind::KwReturn))
+                _memberwise_pair(&ts, (*names)[i], opk, o)
+                ts.push(Token(at, TokenKind::OpRBrace))
+                ts.push(Token(at, TokenKind::OpSemicolon))
+            }
+
+            ts.push(Token(at, TokenKind::KwReturn))
+            if n == 0 {
+                ts.push(ordering)
+                ts.push(Token(at, TokenKind::OpColonColon))
+                ts.push(equal)
+            } else {
+                _memberwise_pair(&ts, (*names)[n - 1], opk, o)
+            }
+        } else {
+            // self.a.hash(&h); ...
+            for var i: usize = 0; i < n; ++i {
+                var f = (*names)[i]
+                ts.push(Token(f.range, TokenKind::KwSelf))
+                ts.push(Token(f.range, TokenKind::OpDot))
+                ts.push(f)
+                ts.push(Token(f.range, TokenKind::OpDot))
+                ts.push(
+                    Token(
+                        f.range,
+                        TokenKind::LitIdentifier,
+                        imm->intern_ident_copy("hash"),
+                    ),
+                )
+
+                ts.push(Token(f.range, TokenKind::OpLParen))
+                ts.push(Token(f.range, TokenKind::OpAmp))
+                ts.push(Token(f.range, h.kind, h.imm))
+                ts.push(Token(f.range, TokenKind::OpRParen))
+                ts.push(Token(at, TokenKind::OpSemicolon))
+            }
+        }
+
+        ts.push(Token(at, TokenKind::OpRBrace))
+
+        var flat = self.dyn()->ctx->alloc_array<Token>(ts.size())
+        for var k: usize = 0; k < ts.size(); ++k {
+            flat[k] = ts[k]
+        }
+
+        var m: *Decl? = null
+        {
+            var g    = _StreamGuard(self.dyn(), TokenSpan(flat, ts.size()))
+            var lead = Self::LeadMods{}
+            lead.abi     = Declarations::AbiKind::None
+            lead.fn_mods = Declarations::FnModifier::None
+            m            = self._parse_function(&lead)
+        } // g.opk finally restores the main stream here
+
+        // `pub`, as a struct's members are: a `==` the type has is
+        // callable wherever the type is.
+        var *fm? = dyn_cast_if_present<Declarations::FunctionDecl>(m)
+        if fm != &null && !fm->is_poisoned() {
+            fm->set_visibility(VisibilityKind::Public, at)
+            methods->push_back(unwrap!(fm))
+        }
     }
 
     /// a `virtual fn` with no body is pure virtual, and its class

@@ -233,7 +233,7 @@ pub inline fn <A impl Allocator> alloc_bytes(size: usize, align: usize) -> unsaf
 /// `alloc_raw_after_oom` is.
 pub inline fn <A impl Allocator> alloc_bytes_after_oom(size: usize, align: usize) -> unsafe *u8 {
     oom_retry(size, align)
-    eval if defined!(__KAIRO_OOM_HANDLER_SET) {
+    eval if defined!(__KAIRO_OOM_HANDLER_SET__) {
         return alloc_bytes_retry<A>(size, align)
     }
 }

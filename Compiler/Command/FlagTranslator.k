@@ -1708,6 +1708,20 @@ pub class FlagTranslator {
         return out
     }
 
+    /// true for a cc1 word of the debug-info format the probe keeps
+    /// (kind, DWARF version, debugger tuning, CodeView, macros, embedded
+    /// source, compilation dir); a compile that must carry no debug info
+    /// drops exactly these.
+    pub static fn is_debug_info_word(const a: string) -> bool {
+        return a == "-gcodeview"
+            || a == "-debug-info-macro"
+            || a == "-gembed-source"
+            || a.starts_with("-debug-info-kind=")
+            || a.starts_with("-dwarf-version=")
+            || a.starts_with("-debugger-tuning=")
+            || a.starts_with("-fdebug-compilation-dir=")
+    }
+
     /// ## the target probe
 
     /// the cc1 words the driver probe line is filtered down to: the
@@ -1737,23 +1751,21 @@ pub class FlagTranslator {
         exact.push_back("-fms-compatibility")
         exact.push_back("-fms-volatile")
         exact.push_back("-fdelayed-template-parsing")
-        exact.push_back("-gcodeview")
-        exact.push_back("-debug-info-macro")
-        exact.push_back("-gembed-source")
         // Flags with their value joined by `=`.
         var joined = llvm::SmallVector<string, 8>()
         joined.push_back("-exception-model=")
         joined.push_back("-funwind-tables=")
         joined.push_back("-fms-compatibility-version=")
         joined.push_back("-fgnuc-version=")
-        joined.push_back("-debug-info-kind=")
-        joined.push_back("-dwarf-version=")
-        joined.push_back("-debugger-tuning=")
-        joined.push_back("-fdebug-compilation-dir=")
 
         for var i: usize = 0; i < cc1.size(); ++i {
             var a    = cc1[i].copy()
             var took = false
+            if FlagTranslator::is_debug_info_word(a) {
+                out.push(a.copy())
+                continue
+            }
+
             for *p in paired {
                 if a == *p && i + 1 < cc1.size() {
                     out.push(a.copy())

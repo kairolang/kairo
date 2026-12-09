@@ -22,11 +22,11 @@ fn main() -> i32 {
 // No cache.
 // RUN: printf 'static inline int answer(void) { return 1; }\n' > %t.d/inc/edited.h
 // RUN: touch -d '2001-01-01 00:00:00' %t.d/inc/edited.h
-// RUN: rm -f %t.d/p1 && env KAIRO_NO_CACHE=0 %kairo %s -I %t.d/inc -o %t.d/p1
+// RUN: rm -f %t.d/p1 && env KAIRO_NO_CACHE=1 %kairo %s -I %t.d/inc -o %t.d/p1
 // RUN: %t.d/p1; test $? -eq 1
 // RUN: printf 'static inline int answer(void) { return 5; }\n' > %t.d/inc/edited.h
 // RUN: touch -d '2001-01-01 00:00:00' %t.d/inc/edited.h
-// RUN: rm -f %t.d/p1 && env KAIRO_NO_CACHE=0 %kairo %s -I %t.d/inc -o %t.d/p1
+// RUN: rm -f %t.d/p1 && env KAIRO_NO_CACHE=1 %kairo %s -I %t.d/inc -o %t.d/p1
 // RUN: %t.d/p1; test $? -eq 5
 //
 // The object cache: the edit recompiles the TU that imports the header.

@@ -1,11 +1,12 @@
 import std::io::println
-import types::{Point, Pair}
+import types::{Point, Pair, Pin}
 import mid::mid_id
-extend Pair { pub fn prod(const self) -> i32 { return self.a * self.b } }
+extend Pin { pub fn prod(const self) -> i32 { return self.a * self.b } }
 fn main() -> i32 {
     var p = Point()
     var q = Pair()
-    println(f"{p.len()} {q.sum()} {q.prod()} {mid_id()}")
+    var r = Pin()
+    println(f"{p.len()} {q.sum()} {r.prod()} {mid_id()}")
     return 0
 }
 

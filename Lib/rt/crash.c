@@ -7,10 +7,16 @@
  *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
  *   Copyright (c) 2026 Dhruvan Kartik
  */
-/* The runtime builds as strict ISO C, which hides sigaction and
- * sigprocmask; ask for POSIX before any header. */
-#if !defined(_WIN32) && !defined(__wasm__) && !defined(_POSIX_C_SOURCE)
-#define _POSIX_C_SOURCE 200809L
+/* The runtime builds as strict ISO C, which hides sigaction, sigprocmask
+ * and sigaltstack (XSI); ask for them before any header. Darwin hides
+ * SA_ONSTACK under either unless its own extensions are on. */
+#if !defined(_WIN32) && !defined(__wasm__)
+#if !defined(_XOPEN_SOURCE)
+#define _XOPEN_SOURCE 700
+#endif
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE 1
+#endif
 #endif
 
 #include "rt/crash.h"
@@ -145,12 +151,11 @@ void kairo_rt_crash_exit(const unsigned char *msg, size_t len, int code) {
     _Exit(code);
 }
 
-/* `__builtin_signal`: the message, then \p sig at its default action,
- * unblocked, so the process ends as that signal would end it (a core for
- * SIGSEGV, the shell's 128+n). A signal the target lacks, or one that
- * returns (ignored by a parent's mask on some systems), falls to abort(). */
-void kairo_rt_signal(const unsigned char *msg, size_t len, int sig) {
-    kairo_rt_crash_say_(msg, len);
+/* \p sig back to its default action, unblocked, and raised: the process
+ * ends as that signal would end it (a core for SIGSEGV, the shell's 128+n).
+ * Returns only when it did not (a signal the target lacks, or one a
+ * parent's mask ignores on some systems). */
+static void kairo_rt_signal_dfl_(int sig) {
 #if defined(KAIRO_RT_CRASH_POSIX_)
     struct sigaction sa;
     sa.sa_handler = SIG_DFL;
@@ -168,5 +173,98 @@ void kairo_rt_signal(const unsigned char *msg, size_t len, int sig) {
 #else
     (void)sig;
 #endif
+}
+
+/* `__builtin_signal`: the message, then \p sig at its default action. A
+ * signal that does not end the process falls to abort(). */
+void kairo_rt_signal(const unsigned char *msg, size_t len, int sig) {
+    kairo_rt_crash_say_(msg, len);
+    kairo_rt_signal_dfl_(sig);
     kairo_rt_crash_die_();
 }
+
+#if defined(KAIRO_RT_SIGNAL_HANDLER) && !defined(KAIRO_RT_CRASH_WASM_)
+/* The program's `@signal_handler`, under the C name the compiler defines it
+ * as. Only a program that has one compiles this part (crash.h). */
+__attribute__((noreturn)) void kairo_signal_handler(const unsigned char *msg, size_t len, int sig);
+
+#define KAIRO_RT_FAULT_(host, name)                                                 \
+    { host, KAIRO_RT_SIG_##name, (const unsigned char *)KAIRO_RT_SIG_MSG_##name, \
+      sizeof(KAIRO_RT_SIG_MSG_##name) - 1 }
+
+static const struct {
+    int                  host;
+    int                  sig;
+    const unsigned char *msg;
+    size_t               len;
+} kairo_rt_faults_[] = {
+    KAIRO_RT_FAULT_(SIGSEGV, SEGV),
+#if defined(SIGBUS)
+    KAIRO_RT_FAULT_(SIGBUS, BUS),
+#endif
+    KAIRO_RT_FAULT_(SIGFPE, FPE),
+    KAIRO_RT_FAULT_(SIGILL, ILL),
+};
+
+#undef KAIRO_RT_FAULT_
+
+#define KAIRO_RT_FAULT_COUNT_ (sizeof(kairo_rt_faults_) / sizeof(kairo_rt_faults_[0]))
+
+/* Set by the first fault. A fault inside the handler, or another thread's
+ * at the same time, gets the signal's default action: the handler never
+ * runs twice. */
+static int kairo_rt_faulting_;
+
+static void kairo_rt_on_fault_(int host) {
+    if (__atomic_exchange_n(&kairo_rt_faulting_, 1, __ATOMIC_SEQ_CST) != 0) {
+        /* A hardware fault that returns here runs the instruction again
+         * under the default action. */
+        kairo_rt_signal_dfl_(host);
+        return;
+    }
+    size_t i = 0;
+    for (; i < KAIRO_RT_FAULT_COUNT_; ++i) {
+        if (kairo_rt_faults_[i].host == host) {
+            kairo_signal_handler(kairo_rt_faults_[i].msg, kairo_rt_faults_[i].len, kairo_rt_faults_[i].sig);
+        }
+    }
+    kairo_rt_signal_dfl_(host);
+}
+
+#if defined(KAIRO_RT_CRASH_POSIX_)
+/* The handler's stack: a stack overflow leaves the thread's own no room
+ * for a signal frame. Static, since the heap may be what broke later.
+ * shortcut: the main thread only; another thread's overflow still dies of
+ * SIGSEGV, until thread start installs one per thread. */
+#define KAIRO_RT_FAULT_STACK_ 65536
+static unsigned char kairo_rt_fault_stack_[KAIRO_RT_FAULT_STACK_] __attribute__((aligned(16)));
+
+__attribute__((constructor)) static void kairo_rt_fault_install_(void) {
+    stack_t ss;
+    ss.ss_sp    = kairo_rt_fault_stack_;
+    ss.ss_size  = sizeof(kairo_rt_fault_stack_);
+    ss.ss_flags = 0;
+    (void)sigaltstack(&ss, (stack_t *)0);
+
+    /* Every fatal signal blocked while one is handled: a synchronous fault
+     * of a blocked signal is the kernel's default action. */
+    struct sigaction sa;
+    sa.sa_handler = kairo_rt_on_fault_;
+    sa.sa_flags   = SA_ONSTACK;
+    sigemptyset(&sa.sa_mask);
+    size_t i = 0;
+    for (; i < KAIRO_RT_FAULT_COUNT_; ++i) { sigaddset(&sa.sa_mask, kairo_rt_faults_[i].host); }
+    for (i = 0; i < KAIRO_RT_FAULT_COUNT_; ++i) {
+        (void)sigaction(kairo_rt_faults_[i].host, &sa, (struct sigaction *)0);
+    }
+}
+#elif defined(KAIRO_RT_CRASH_WIN_)
+/* UCRT delivers an access violation, an illegal instruction and a floating
+ * point or integer divide fault to signal() handlers, reset to SIG_DFL first.
+ * A stack overflow is not delivered this way. */
+__attribute__((constructor)) static void kairo_rt_fault_install_(void) {
+    size_t i = 0;
+    for (; i < KAIRO_RT_FAULT_COUNT_; ++i) { (void)signal(kairo_rt_faults_[i].host, kairo_rt_on_fault_); }
+}
+#endif
+#endif

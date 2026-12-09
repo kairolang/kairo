@@ -37,7 +37,8 @@
 ///         removes it. Positions another pass already reports are left to
 ///         it, so nothing is reported twice: `@open` (ASTParse),
 ///         `@hot_path` / `@cold_path` / `@pure` and the calling conventions
-///         on a declaration or statement (ASTParse; CallConvCheck), `@implicit`
+///         on a declaration or statement (ASTParse; CallConvCheck),
+///         `@no_inline` / `@always_inline` (ASTParse; AlwaysInlineCheck), `@implicit`
 ///         on a function (OperatorSignatureCheck).
 ///       - `@packed` (no arguments): a class, struct or union.
 ///         `@align(N)`: a class, struct, union, field or variable; N is an
@@ -630,6 +631,9 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// plain enum has no fields, so there is no order to keep. A record
     /// with ffi linkage keeps declared order already (decl_has_ffi_linkage
     /// pins it in EnumLayoutQuery), so there the attribute says nothing.
+    /// `@layout(c)`: on a struct only, the one kind C declares; its fields
+    /// are checked after the lifecycle facts exist (FieldOrderLint). On an
+    /// ffi struct it still asserts the fields, so it is not warned.
     priv fn _check_layout(self, d: *Decl, e: *AnnotationEntry) {
         var nm   = LangAttrs::layout()
         var *en? = dyn_cast<EnumDecl>(d)
@@ -657,7 +661,8 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
-        if !AttrFacts::layout_is_declared(e) {
+        var word = AttrFacts::layout_word(e)
+        if word.size() == 0 {
             var at = e->range
             if e->args.size() == 1 {
                 var *a = self._arg(e, 0)
@@ -670,8 +675,22 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             self._bad_arg(
                 e,
                 at,
-                f"{LangAttrs::quoted(nm)} names the layout to keep, and '{LangAttrs::layout_declared()}' is the only one: '{form}'",
+                f"{LangAttrs::quoted(nm)} names the layout to keep, '{LangAttrs::layout_declared()}' or '{LangAttrs::layout_c()}': '{form}'",
             )
+
+            return
+        }
+
+        if word == LangAttrs::layout_c() {
+            if !isa<StructDecl>(d) {
+                self._misplaced(
+                    e,
+                    nm + "(" + word + ")",
+                    "applies only to a struct: a class or an enum has no C layout",
+                    d->range,
+                    "declaration",
+                )
+            }
 
             return
         }
@@ -1547,7 +1566,8 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             || nm == LangAttrs::preserve_most()
             || nm == LangAttrs::preserve_all()
             || nm == LangAttrs::preserve_none()
-            || nm == LangAttrs::no_inline() {
+            || nm == LangAttrs::no_inline()
+            || nm == LangAttrs::always_inline() {
             return
         }
 
@@ -1771,7 +1791,8 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 || nm == LangAttrs::preserve_most()
                 || nm == LangAttrs::preserve_all()
                 || nm == LangAttrs::preserve_none()
-                || nm == LangAttrs::no_inline()) {
+                || nm == LangAttrs::no_inline()
+                || nm == LangAttrs::always_inline()) {
             return
         }
 

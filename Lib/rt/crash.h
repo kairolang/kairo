@@ -51,6 +51,44 @@
  * length must not turn the crash into a scan through memory. */
 #define KAIRO_RT_CRASH_MAX 4096
 
+/* The fatal signals a program's `@signal_handler` (the C function
+ * kairo_signal_handler(msg, len, sig)) receives, on every target, numbered
+ * as the builtin's SIGNAL is (Linux numbering) whatever the host calls them,
+ * and the message each comes with.
+ *
+ * Hosted (POSIX, Windows): with KAIRO_RT_SIGNAL_HANDLER defined (the driver
+ * defines it in a program with a `@signal_handler`) crash.c catches these
+ * signals as the kernel raises them and calls the handler, on a stack of
+ * its own on POSIX so a stack overflow reaches it too. Windows has no
+ * SIGBUS.
+ *
+ * No operating system: the os layer's CPU exception vectors call the
+ * handler the same way, with the table below (x86 vector, fault, signal,
+ * message):
+ *
+ *     0   #DE divide error         KAIRO_RT_SIG_FPE   KAIRO_RT_FAULT_MSG_DE
+ *     6   #UD invalid opcode       KAIRO_RT_SIG_ILL   KAIRO_RT_FAULT_MSG_UD
+ *     13  #GP general protection   KAIRO_RT_SIG_SEGV  KAIRO_RT_FAULT_MSG_GP
+ *     14  #PF page fault           KAIRO_RT_SIG_SEGV  KAIRO_RT_FAULT_MSG_PF
+ *
+ * len is the message's length without its terminator (sizeof - 1). A
+ * vector stub runs the handler on a stack that is known good (an IST stack
+ * on x86_64), never the faulting one. */
+#define KAIRO_RT_SIG_ILL  4
+#define KAIRO_RT_SIG_BUS  7
+#define KAIRO_RT_SIG_FPE  8
+#define KAIRO_RT_SIG_SEGV 11
+
+#define KAIRO_RT_SIG_MSG_SEGV "kairo: segmentation fault (SIGSEGV)"
+#define KAIRO_RT_SIG_MSG_BUS  "kairo: bus error (SIGBUS)"
+#define KAIRO_RT_SIG_MSG_FPE  "kairo: arithmetic exception (SIGFPE)"
+#define KAIRO_RT_SIG_MSG_ILL  "kairo: illegal instruction (SIGILL)"
+
+#define KAIRO_RT_FAULT_MSG_DE "kairo: divide error (#DE)"
+#define KAIRO_RT_FAULT_MSG_UD "kairo: invalid opcode (#UD)"
+#define KAIRO_RT_FAULT_MSG_GP "kairo: general protection fault (#GP)"
+#define KAIRO_RT_FAULT_MSG_PF "kairo: page fault (#PF)"
+
 #ifdef __cplusplus
 extern "C" {
 #endif

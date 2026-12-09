@@ -65,3 +65,8 @@ fn main() -> i32 {
 
     return 42
 }
+
+@crash_handler
+fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
+    while true { }
+}

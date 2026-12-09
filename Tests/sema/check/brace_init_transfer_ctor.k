@@ -20,7 +20,7 @@ class CopyDeleted {
     @copy fn CopyDeleted(self, const other: Self) = delete
 }
 
-struct SCopy {
+class SCopy {
     var x: i32 = 0
     @copy fn SCopy(self, const other: Self) = default
 }

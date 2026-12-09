@@ -23,3 +23,11 @@
 // RUN: %kairo --sys-dir %t/extra -O2 %S/hot.k -o %t/hot.extra
 // RUN: not python3 %S/run.py --check-calls --exe %t/hot.extra read | %FileCheck --check-prefix=EXTRA %s
 // EXTRA: read: sys 2 (read 2) os 1 (read 1)  FAIL
+
+// On musl, pthread_create blocks every signal across the clone itself, so a
+// spawn through sys makes the same rt_sigprocmask calls as one through
+// pthread_create alone; elsewhere sys adds the pair and the new thread's
+// restore (run.py's EXTRA).
+// RUN: %kairo --sys-dir %t/sys -O2 --target x86_64-linux-musl %S/hot.k -o %t/hot.musl
+// RUN: python3 %S/run.py --check-calls --exe %t/hot.musl thread | %FileCheck --check-prefix=MUSL %s
+// MUSL: thread: sys {{.*}} rt_sigprocmask 4) os {{.*}} rt_sigprocmask 4){{$}}

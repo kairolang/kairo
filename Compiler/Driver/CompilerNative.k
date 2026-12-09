@@ -42,6 +42,7 @@ import Command::FlagTranslator::{
 import Config::LibraryRoots::{
     BUILTIN_ROOT,
     OS_ROOT,
+    library_roots,
 }
 import Config::ResourceLayout::ResourceLayout
 import Diagnostic::Engine::DiagEngine
@@ -358,11 +359,15 @@ extend CompilerInstance {
             var obj  = dir.copy() + "/kairo/" + stem + ".o"
             Path::make_parent_dirs(obj)
             var key = ""
+            // The argument record links first (Mach-O runs initializers in
+            // link order), so a compile unit of its own would come ahead of
+            // the program's in the debug info: it is built without one.
             var inv = unwrap!(self._backend)->native_invocation(
                 src->path,
                 obj,
                 src->type_name(),
                 src->is_c_family_c(),
+                stem != ResourceLayout::start_record_stem(),
                 copy_strings(extra),
                 &key,
             )
@@ -453,6 +458,11 @@ extend CompilerInstance {
         var n      = self._rt_objs.size()
         var ok     = true
         var stored = false
+        // A freestanding program has no start code to root the os layer's
+        // runtime (_runtime_sources): each object joins the link only for a
+        // symbol the program uses, so a boot sector that never crashes
+        // holds none of it, and 16-bit code links no object it cannot reach.
+        var lazy = self._freestanding()
         for var i: usize = 0; i < n; ++i {
             if !self._rt_logs[i].is_empty() {
                 io::eprint(f"{self._rt_logs[i]}")
@@ -473,7 +483,12 @@ extend CompilerInstance {
                 }
             }
 
-            self._native_objs.push(self._rt_objs[i].copy())
+            if lazy {
+                self._lib_lazy.push(self._rt_objs[i].copy())
+            } else {
+                self._native_objs.push(self._rt_objs[i].copy())
+            }
+
             kairo::Logger::info(
                 kairo::Logger::Stage::Driver,
                 f"emitted object {self._rt_objs[i]}",
@@ -860,9 +875,17 @@ extend CompilerInstance {
     /// builtin root's parent (Lib/ in the tree, <resource-dir> when
     /// installed), so `rt/fmt.h` names Lib/rt/fmt.h from anywhere. The
     /// builtin root is found as the import resolver finds it:
-    /// --builtins-dir, else <resource-dir>/builtin. "" when none.
+    /// --builtins-dir, else <resource-dir>/builtin. A build that looks for
+    /// no builtin root (--freestanding, _discover_roots) has only that
+    /// guess, which need not exist; the os root sits beside the builtin one
+    /// and names the same parent, for the os layer's runtime (rt/crash.h).
+    /// "" when none.
     prot fn _runtime_root(self) -> string {
         var broot = self._library_root(BUILTIN_ROOT)
+        if !LinkFS::is_dir(broot) && !self.invocation()->pp.searches_root(BUILTIN_ROOT) {
+            broot = self._library_root(OS_ROOT)
+        }
+
         if broot.is_empty() {
             return ""
         }
@@ -876,21 +899,31 @@ extend CompilerInstance {
     /// <runtime root>/rt. No root, no runtime. Sorted, so object
     /// order does not follow readdir.
     ///
-    /// None under --freestanding, even with an explicit --builtins-dir:
-    /// the runtime is hosted C (crash.c includes stdlib.h, mimalloc
-    /// string.h) and a freestanding target has no C library to compile it
-    /// against.
-    ///
     /// A target whose os layer stands in for the C library (UEFI, x86 with
     /// no OS: _os_include_dir) takes the os root's runtime in its place.
+    ///
+    /// Under --freestanding Lib/rt is never compiled, even with an explicit
+    /// --builtins-dir: it is hosted C (crash.c includes stdlib.h, mimalloc
+    /// string.h) and a freestanding target has no C library to compile it
+    /// against. An os layer target still takes the os root's runtime minus
+    /// the start code and what needs the builtin library (its heap is
+    /// StaticHeap): the crash family, the fault entry and the memory
+    /// functions stay, so a crash keeps its default output there and
+    /// HandlerCheck asks for no `@crash_handler` (LangOptions::
+    /// runtime_linked).
     prot fn _runtime_sources(self) -> [InputKind] {
         var out: [InputKind]
         var *inv             = self.invocation()
-        if inv->lang.freestanding || inv->linker.freestanding {
+        var free             = self._freestanding()
+        var inc              = self._os_include_dir()
+        // --no-oslib takes the os layer's default handlers out of a
+        // freestanding build, even beside an --os-dir. Not of a hosted-style
+        // one: there the builtin library and its runtime still need the
+        // nolibc headers and the os runtime (_os_include_dir).
+        if free && (inc.is_empty() || !inv->pp.searches_root(OS_ROOT)) {
             return out
         }
 
-        var inc  = self._os_include_dir()
         var uefi = inv->target.is_uefi()
         if uefi || self._bare_x86() {
             // Firmware or the bare machine in place of a C library: the os
@@ -903,7 +936,7 @@ extend CompilerInstance {
                         classify_input(Path::join_str(inc, "uefi_rt.c"), ""),
                     )
 
-                    if inv->linker.entry == "os_uefi_start" {
+                    if !free && inv->linker.entry == "os_uefi_start" {
                         out.push(
                             classify_input(
                                 Path::join_str(inc, "uefi_start.c"),
@@ -916,7 +949,7 @@ extend CompilerInstance {
                         classify_input(Path::join_str(inc, "legacy_rt.c"), ""),
                     )
 
-                    if !inv->linker.entry_set {
+                    if !free && !inv->linker.entry_set {
                         out.push(
                             classify_input(
                                 Path::join_str(inc, "legacy_start.cc"),
@@ -937,8 +970,10 @@ extend CompilerInstance {
                 }
 
                 // compiler-rt's helpers, which a C library's toolchain
-                // brings and firmware's sysroot holds as an archive
-                if !uefi {
+                // brings and firmware's sysroot holds as an archive. Not
+                // under --freestanding: its 32-bit code has no SSE2, and
+                // the bf16 helpers do not compile without it.
+                if !uefi && !free {
                     var crt = self._builtins_src_dir()
                     if !crt.is_empty() {
                         for *name in ResourceLayout::bare_builtins_sources() {
@@ -955,7 +990,7 @@ extend CompilerInstance {
 
             // Only the builtin library calls into Lib/rt or allocates
             // through operator new.
-            if inv->pp.no_builtins {
+            if free || inv->pp.no_builtins {
                 return out
             }
 
@@ -1013,7 +1048,59 @@ extend CompilerInstance {
 
         out.sort_by(input_kind_before)
 
+        // Records argc and argv before any global initializer can read them.
+        var sdir = self._start_record_dir()
+        if !sdir.is_empty() {
+            out.push(
+                classify_input(
+                    Path::join_str(sdir, ResourceLayout::start_record_source()),
+                    "",
+                ),
+            )
+        }
+
         return out
+    }
+
+    /// Lib/os/include when the runtime takes the argument record
+    /// (start_hosted.cc): a target with a C library entry. UEFI's entry
+    /// (uefi_start.c) keeps what firmware passes, and a _bare_x86 target
+    /// enters through the os layer's start code. "" with no os root.
+    prot fn _start_record_dir(self) -> string {
+        if self.invocation()->target.is_uefi() || self._bare_x86() {
+            return ""
+        }
+
+        return self._os_include_with(ResourceLayout::start_record_source())
+    }
+
+    /// <os root>/include when it holds `file`, "" otherwise.
+    prot fn _os_include_with(self, const file: string) -> string {
+        // --no-oslib takes the os modules out, not the C library stand-in
+        // the builtin library and its runtime compile against here: with no
+        // os root looked for, the one beside the runtime root
+        var root = self._library_root(OS_ROOT)
+        if !LinkFS::is_dir(root) && !self.invocation()->pp.searches_root(OS_ROOT) {
+            var rroot = self._runtime_root()
+            root = if rroot.is_empty() => ("")
+                   else => (Path::join_str(
+                       rroot,
+                       (*library_roots())[OS_ROOT].subdir.copy(),
+                   ))
+        }
+
+        if root.is_empty() {
+            return ""
+        }
+
+        var inc = Path::join_str(root, "include")
+        if !llvm::sys::fs::exists(
+            llvm::Twine(kairo::sref(Path::join_str(inc, file.copy()))),
+        ) {
+            return ""
+        }
+
+        return inc
     }
 
     /// Lib/os/include for a target whose os layer stands in for the C
@@ -1025,19 +1112,7 @@ extend CompilerInstance {
             return ""
         }
 
-        var root = self._library_root(OS_ROOT)
-        if root.is_empty() {
-            return ""
-        }
-
-        var inc = Path::join_str(root, "include")
-        if !llvm::sys::fs::exists(
-            llvm::Twine(kairo::sref(Path::join_str(inc, "nolibc_rt.c"))),
-        ) {
-            return ""
-        }
-
-        return inc
+        return self._os_include_with("nolibc_rt.c")
     }
 
     /// compiler-rt's builtins sources for a _bare_x86 target's runtime: the
@@ -1079,14 +1154,19 @@ extend CompilerInstance {
         return ""
     }
 
-    /// The os layer's runtime is linked (_runtime_sources): an
-    /// _os_include_dir target, not --freestanding. Its Kairo code is then
-    /// compiled with __KAIRO_SYSTEM_STATIC_HEAP__, so System is StaticHeap.
+    /// The os layer's runtime is linked whole (_runtime_sources): an
+    /// _os_include_dir target, not --freestanding, which takes no heap. Its
+    /// Kairo code and the os layer's C are then compiled with
+    /// __KAIRO_SYSTEM_STATIC_HEAP__: System is StaticHeap, and the C heap
+    /// half (nolibc_rt.c, uefi_rt.c) calls it.
     prot fn _os_runtime(self) -> bool {
+        return !self._freestanding() && !self._os_include_dir().is_empty()
+    }
+
+    /// --freestanding, as kairo or kcc (-ffreestanding) spells it.
+    prot fn _freestanding(self) -> bool {
         var *inv = self.invocation()
-        return !inv->lang.freestanding
-            && !inv->linker.freestanding
-            && !self._os_include_dir().is_empty()
+        return inv->lang.freestanding || inv->linker.freestanding
     }
 
     /// Lib/os/include/nolibc for an _os_include_dir target, "" otherwise:

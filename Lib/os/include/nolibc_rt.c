@@ -12,13 +12,20 @@
  *                        names Lib/builtin/base/static_heap.k defines. Kairo
  *                        code allocates from the same heap (System). A
  *                        malloc block carries its size in a header of two
- *                        words, since free does not get it.
+ *                        words, since free does not get it. Only with the
+ *                        builtin library (__KAIRO_SYSTEM_STATIC_HEAP__): a
+ *                        --freestanding program links the rest of this file
+ *                        and has no StaticHeap.
  *     exit hooks         atexit and __cxa_atexit register nothing: nothing
  *                        runs after the program.
  *     faults             os_fault: the message and signal of a CPU fault
  *                        (rt/crash.h's table) to the program's
  *                        @signal_handler, else its @crash_handler with
  *                        128 + signal, else kairo_rt_signal.
+ *
+ *   The memory functions, the exit hooks and abort are weak: a program that
+ *   brings its own (a --freestanding one often does) keeps them when this
+ *   object joins the link for kairo_rt_div_zero or os_fault.
  *
  *   Compiled unoptimized, so no loop below is turned back into the call it
  *   implements.
@@ -36,7 +43,7 @@
 
 /* --- memory functions ---------------------------------------------------- */
 
-void *memcpy(void *dst, const void *src, size_t n) {
+__attribute__((weak)) void *memcpy(void *dst, const void *src, size_t n) {
     unsigned char       *d = dst;
     const unsigned char *s = src;
     while (n--) {
@@ -45,7 +52,7 @@ void *memcpy(void *dst, const void *src, size_t n) {
     return dst;
 }
 
-void *memmove(void *dst, const void *src, size_t n) {
+__attribute__((weak)) void *memmove(void *dst, const void *src, size_t n) {
     unsigned char       *d = dst;
     const unsigned char *s = src;
     if (d < s) {
@@ -60,7 +67,7 @@ void *memmove(void *dst, const void *src, size_t n) {
     return dst;
 }
 
-void *memset(void *dst, int c, size_t n) {
+__attribute__((weak)) void *memset(void *dst, int c, size_t n) {
     unsigned char *d = dst;
     while (n--) {
         *d++ = (unsigned char)c;
@@ -68,7 +75,7 @@ void *memset(void *dst, int c, size_t n) {
     return dst;
 }
 
-int memcmp(const void *a, const void *b, size_t n) {
+__attribute__((weak)) int memcmp(const void *a, const void *b, size_t n) {
     const unsigned char *x = a;
     const unsigned char *y = b;
     for (; n--; ++x, ++y) {
@@ -79,7 +86,7 @@ int memcmp(const void *a, const void *b, size_t n) {
     return 0;
 }
 
-size_t strlen(const char *s) {
+__attribute__((weak)) size_t strlen(const char *s) {
     size_t n = 0;
     while (s[n]) {
         ++n;
@@ -88,6 +95,8 @@ size_t strlen(const char *s) {
 }
 
 /* --- heap ---------------------------------------------------------------- */
+
+#ifdef __KAIRO_SYSTEM_STATIC_HEAP__
 
 /* StaticHeap, by the C names static_heap.k gives its functions */
 unsigned char *kairo_static_heap_alloc(size_t size, size_t align);
@@ -163,23 +172,25 @@ __attribute__((weak)) unsigned char *kairo_global_realloc(unsigned char *ptr, si
     return kairo_static_heap_realloc(ptr, old_size, new_size, align);
 }
 
+#endif
+
 /* --- exit hooks ---------------------------------------------------------- */
 
 /* A static destructor's registration. Nothing runs after the program: the
  * firmware reclaims a UEFI image, and a machine with no OS halts. */
-int atexit(void (*fn)(void)) {
+__attribute__((weak)) int atexit(void (*fn)(void)) {
     (void)fn;
     return 0;
 }
 
 /* The Itanium ABI's form of the same registration, on the ELF targets. */
-int __cxa_atexit(void (*fn)(void *), void *arg, void *dso) {
+__attribute__((weak)) int __cxa_atexit(void (*fn)(void *), void *arg, void *dso) {
     (void)fn;
     (void)arg;
     (void)dso;
     return 0;
 }
-void *__dso_handle = &__dso_handle;
+__attribute__((weak)) void *__dso_handle = &__dso_handle;
 
 /* --- crash --------------------------------------------------------------- */
 
@@ -188,7 +199,7 @@ __attribute__((noreturn, cold)) void kairo_rt_div_zero(void) {
     kairo_rt_crash((const unsigned char *)msg, sizeof msg - 1);
 }
 
-__attribute__((noreturn)) void abort(void) {
+__attribute__((weak, noreturn)) void abort(void) {
     static const char msg[] = "kairo: abort";
     kairo_rt_crash((const unsigned char *)msg, sizeof msg - 1);
 }

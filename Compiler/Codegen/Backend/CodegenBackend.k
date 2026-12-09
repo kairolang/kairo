@@ -208,6 +208,7 @@ pub class CodegenBackend derives TokenFiller {
     /// again without the interface PCH), and the disagreements it found.
     priv var _agree_said:  bool           = false
     priv var _agree_found: [AgreeFinding]
+    priv var _saw_time:    bool           = false ///< saw_time
     /// Kairo fids of the header files in _sets outside every include closure
     /// of this file's ffi imports: their strong definitions are another
     /// TU's to emit (defines_from).
@@ -780,6 +781,7 @@ pub class CodegenBackend derives TokenFiller {
         var ok = ci->ExecuteAction(&act)
         ktime_clang_end(*clang_time)
         self._agree_report(inj)
+        self._saw_time = self._saw_time || inj->saw_time
         return ok
     }
 
@@ -814,6 +816,12 @@ pub class CodegenBackend derives TokenFiller {
     /// the walk of this TU's first run found them.
     fn agree_found(self) -> unsafe *[AgreeFinding] {
         return unsafe &self._agree_found
+    }
+
+    /// A run of this TU expanded __DATE__, __TIME__ or __TIMESTAMP__ itself
+    /// (KairoInject::saw_time).
+    fn saw_time(self) -> bool {
+        return self._saw_time
     }
 }
 
@@ -930,6 +938,15 @@ pub class CodegenJob {
     /// compiles again without it (run). Either way the object is not the one
     /// a key made with iface_on describes, and is not stored under it.
     pub var iface_used: bool = false
+    /// It carries a finding of the interface PCH's Sema agreement walk in a
+    /// file that is no TU of the PCH while its key does not name the walk:
+    /// another program's walk need not find it, so the object is not stored.
+    pub var agree_unkeyed: bool = false
+    /// Its compile expanded __DATE__, __TIME__ or __TIMESTAMP__, or a
+    /// header its key reaches did (ObjectCache::tu_time), and no
+    /// -source-date-epoch fixes them: the object holds when it was built,
+    /// so it is neither fetched nor stored.
+    pub var time_macro: bool = false
     /// How many of ctx->diag_sink's diagnostics predate hash_stream: a
     /// TU that compiles drops what the hash's fill reported, since its own
     /// fill reports the same again.
@@ -1000,6 +1017,10 @@ pub class CodegenJob {
         time_bill_since("TUSetup", t_setup)
 
         self._run_kinds(&cg, a, be)
+        if cg.saw_time() {
+            self.time_macro = true
+        }
+
         // The driver already put the interface PCH's findings for this TU's
         // file here; this run's findings are appended after them.
         var unsafe *found = cg.agree_found()

@@ -3,7 +3,7 @@
 // goes on an `op as` only, and conversions never chain (A -> B and B -> C
 // do not make A -> C).
 
-struct A { var v: i32 }
+class A { pub var v: i32 }
 struct B { var v: i32 }
 struct C { var v: i32 }
 

@@ -9,6 +9,8 @@
  *     exit      os_uefi_exit_boot_services: ExitBootServices with a fresh
  *               memory map, then every EfiConventionalMemory range of that
  *               map is added to the heap and the grow hook gives no more.
+ *               A --freestanding program has no StaticHeap (no
+ *               __KAIRO_SYSTEM_STATIC_HEAP__) and gets only the exit.
  *     crash     the message goes to the console (ConOut), then the image
  *               exits with EFI_ABORTED. After ExitBootServices, or with no
  *               console, it goes to the serial port on x86 (x86_rt.c), and
@@ -36,7 +38,9 @@
 void os_x86_say(const unsigned char *msg, size_t len);
 #endif
 
+#ifdef __KAIRO_SYSTEM_STATIC_HEAP__
 _Bool kairo_static_heap_add_region(unsigned char *ptr, size_t len);
+#endif
 
 void *os_uefi_image;
 void *os_uefi_system_table;
@@ -120,6 +124,7 @@ size_t os_uefi_exit_boot_services(void) {
         return status;
     }
     os_uefi_exited = 1;
+#ifdef __KAIRO_SYSTEM_STATIC_HEAP__
     for (UINTN at = 0; at + dsize <= os_uefi_map_size; at += dsize) {
         EFI_MEMORY_DESCRIPTOR *d = (EFI_MEMORY_DESCRIPTOR *)((unsigned char *)os_uefi_map + at);
         if (d->Type != EfiConventionalMemory || d->NumberOfPages == 0) {
@@ -140,6 +145,7 @@ size_t os_uefi_exit_boot_services(void) {
         }
         kairo_static_heap_add_region((unsigned char *)(size_t)lo, (size_t)n);
     }
+#endif
     return EFI_SUCCESS;
 }
 #else

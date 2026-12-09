@@ -28,7 +28,6 @@ import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts::{
     decl_bases,
     decl_fields,
-    decl_methods,
     decl_pattern,
     decl_stored_fields,
 }
@@ -59,6 +58,7 @@ import AST::Node::Declarations::{
     EnumDecl,
     FieldDecl,
     FieldFold,
+    StructDecl,
 }
 import AST::Node::Expressions::{
     AnonInitializerExpr,
@@ -927,8 +927,9 @@ extend EmitIR {
     }
 
     /// `T{ .a = x, .b = y }` in storage order. Designated init needs an
-    /// aggregate; a record with a user constructor is a ctor call and is
-    /// OperatorLowering/CopyMoveLowering's to rewrite.
+    /// aggregate: a struct that declares a constructor is built through its
+    /// memberwise constructor instead (_memberwise). A class with one is
+    /// never built from braces (InitCheck, SC088E).
     prot fn _init(self, e: *Expr, fields: FrozenList<InitField>) {
         // A dependent initializer whose head X could name is typed with the
         // dependent record (ControlTyping::_init_fields); reaching here
@@ -980,11 +981,16 @@ extend EmitIR {
             self._cg->instances,
         )
 
-        if self._has_user_ctor(layout) {
-            self._ice(
-                e->range,
-                "EmitIR: initializer on a record with a constructor; must be lowered to a ctor call",
-            )
+        if self._spell.declares_ctor(layout) {
+            if !isa_and_present<StructDecl>(layout) {
+                self._ice(
+                    e->range,
+                    "EmitIR: initializer on a class with a constructor; InitCheck refuses it (SC088E)",
+                )
+            }
+
+            self._memberwise(e, fields, unwrap!(layout))
+            return
         }
 
         self._cg->out()->spell(e->range, self._spell._type(e->type_) + "{")
@@ -1261,10 +1267,13 @@ extend EmitIR {
             self._cg->instances,
         )
 
-        if self._has_user_ctor(layout) || decl_bases(layout).size() > 0 {
+        // A struct's constructors build nothing here: each field is built
+        // where it is, as the memberwise constructor would.
+        if self._spell.declares_ctor(layout) && !isa_and_present<StructDecl>(layout)
+            || decl_bases(layout).size() > 0 {
             self._ice(
                 e->range,
-                "EmitIR: an initializer built in the order written on a record with a constructor or a base; SequenceLowering::_raw_chain marks neither",
+                "EmitIR: an initializer built in the order written on a class with a constructor or a base; InitCheck refuses the one, SequenceLowering::_raw_chain marks neither",
             )
         }
 
@@ -1800,16 +1809,101 @@ extend EmitIR {
         return true
     }
 
-    priv fn _has_user_ctor(self, d: *Decl?) -> bool {
-        var ms = decl_methods(d)
-        var nm = self._spell.leaf(d)
-        for var i: usize = 0; i < ms.size(); ++i {
-            var *m = ms[i]
-            if m != &null && !m->is_operator && self._spell.leaf(m) == nm {
-                return true
+    /// `T{typename T::__kairo_mw{}, v0, v1, ...}`: braces on a struct that
+    /// declares a constructor, through its memberwise constructor
+    /// (InterfaceEmitter::_memberwise_ctor). One value per slot in storage
+    /// order, as a designated initializer has them, so they run in the same
+    /// order: a written field's value, an array's leaves from its literal
+    /// (a leaf the literal leaves out the zero tag), and the tag for a field
+    /// the braces leave out, which takes its default there.
+    priv fn _memberwise(self, e: *Expr, fields: FrozenList<InitField>, layout: *Decl) {
+        var ty = self._spell._type(e->type_)
+        var mw = "typename " + ty.copy() + "::" + LowerTargets::memberwise_tag() + "{}"
+        self._cg->out()->spell(e->range, ty.copy() + "{" + mw.copy())
+        var lfields = decl_stored_fields(layout)
+        for var fi: usize = 0; fi < lfields.size(); ++fi {
+            var *fd = lfields[fi]
+            var n   = Speller::memberwise_slots(fd)
+            if n == 0 {
+                continue
             }
+
+            if n == u64::MAX {
+                self._ice(
+                    e->range,
+                    "EmitIR: braces on a struct with a constructor and an array field sized by a value parameter; InitCheck refuses them",
+                )
+            }
+
+            var fname             = self._spell.leaf(fd)
+            var f:    *InitField? = null
+            for var i: usize = 0; i < fields.size(); ++i {
+                if self._spell.tok_name(fields.get(i)->name, self._owning_fid()) == fname {
+                    f = fields.get(i)
+                    break
+                }
+            }
+
+            if f == &null {
+                for var j: u64 = 0; j < n; ++j {
+                    self._cg->out()->spell(e->range, ", " + mw.copy())
+                }
+
+                continue
+            }
+
+            var *fc? = if (fd->type_ != &null && unwrap!(fd->type_)->canonical != &null) => (canon_unqual(
+                           unwrap!(fd->type_)->canonical,
+                       ))
+                       else => &null
+            if isa_and_present<FixedArrayType>(fc) {
+                self._memberwise_leaves(f->value, unwrap!(fc), ty, f->range)
+                continue
+            }
+
+            self._cg->out()->spell(f->range, ",")
+            self._value(f->value, fd->type_)
         }
 
-        return false
+        self._cg->out()->spell(e->range, "}")
+    }
+
+    /// The leaves of array type `t` from `v`, its list literal, row-major,
+    /// each after a comma (_memberwise); the zero tag for each leaf past
+    /// the literal's end.
+    priv fn _memberwise_leaves(self, v: *Expr?, t: *Type, const ty: string, at: SourceRange) {
+        var *a   = cast<FixedArrayType>(t)
+        var *el? = canon_unqual(a->element)
+        var *il? = dyn_cast_if_present<InitListExpr>(v)
+        if v != &null && il == &null {
+            self._ice(
+                at,
+                "EmitIR: an array field built from braces whose value is no list literal; ControlTyping requires one (SC083E)",
+            )
+        }
+
+        for var i: u64 = 0; i < (a->size_bits as u64); ++i {
+            var x: *Expr? = null
+            if il != &null && (i as usize) < il->elements.size() {
+                x = il->elements[i as usize]
+            }
+
+            if isa_and_present<FixedArrayType>(el) {
+                self._memberwise_leaves(x, unwrap!(el), ty, at)
+                continue
+            }
+
+            if x == &null {
+                self._cg->out()->spell(
+                    at,
+                    ", typename " + ty + "::" + LowerTargets::memberwise_zero() + "{}",
+                )
+
+                continue
+            }
+
+            self._cg->out()->spell(at, ",")
+            self._value(x, a->element)
+        }
     }
 }

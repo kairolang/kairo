@@ -166,6 +166,12 @@ pub class EnvNames {
         return "KAIRO_INCR_TEST_EXE"
     }
 
+    /// Stands in for the compiler's version in the object cache's F (the
+    /// tests have only development builds to run).
+    pub static fn kairo_test_version() -> string {
+        return "KAIRO_TEST_VERSION"
+    }
+
     /// # Driver
 
     /// The shell's cwd, named in the error when getcwd fails because the

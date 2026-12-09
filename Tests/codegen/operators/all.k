@@ -4,7 +4,7 @@
 
 fn chk(c: bool) -> i32 { if c { return 1 } return 0 }
 
-struct Full {
+class Full {
     var v: i32
 
     fn op +(self, o: Full) -> Full { return Full{ v: self.v + o.v } }   // operator+

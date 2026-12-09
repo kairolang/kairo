@@ -549,6 +549,12 @@ inline const char *version_string() noexcept { return kairo_version_cstr(); }
 /// differs: its runtimes would not match this compiler's headers and ABI.
 extern "C" const char *kairo_runtimes_revision_cstr() noexcept;
 inline const char *runtimes_revision_string() noexcept { return kairo_runtimes_revision_cstr(); }
+/// build.py build_id(): one hash of everything a build compiles the tools
+/// from (sources, library, builder, LLVM, options), the same in every tool
+/// of that build, so kairo and kcc share one object store directory. ""
+/// where the build gave none.
+extern "C" const char *kairo_build_id_cstr() noexcept;
+inline const char *build_id_string() noexcept { return kairo_build_id_cstr(); }
 #else
 inline const char *version_string() noexcept {
 #ifdef VERSION
@@ -558,6 +564,7 @@ inline const char *version_string() noexcept {
 #endif
 }
 inline const char *runtimes_revision_string() noexcept { return "unknown"; }
+inline const char *build_id_string() noexcept { return ""; }
 #endif
 
 #if defined(__ARM_NEON)

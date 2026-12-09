@@ -172,3 +172,11 @@ pub fn kairo_version() -> string {
         unsafe ((kairo::version_string() as unsafe *const u8) as *const u8),
     )
 }
+
+/// The id the build that made this tool gave it (build_id_string), the
+/// same in every tool of that build; "" when it gave none.
+pub fn kairo_build_id() -> string {
+    return string(
+        unsafe ((kairo::build_id_string() as unsafe *const u8) as *const u8),
+    )
+}

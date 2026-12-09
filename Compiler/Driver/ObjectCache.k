@@ -14,10 +14,20 @@
 ///
 ///   F, the toolchain fingerprint, is every part that comes from the
 ///   compiler and the options rather than the source: CACHE_SCHEMA, the
-///   version core, the compiler build (a development build only, see
-///   _fingerprint), clang's version, the target and the cc1 words that can
-///   change an object. One F per run; its hash names the store directory,
-///   so a different F never sees another's objects.
+///   version core, the compiler's build id (objcache_build_id: one per
+///   build, shared by every tool it made), clang's version, the target and
+///   the cc1 words that can change an object, a file a word names by its
+///   content. One F per run; its hash names the store directory, so a
+///   different F never sees another's objects.
+///
+///   The store is --cache-dir's, else the per-user cache root's
+///   (CompilerInstance::object_store_dir), so a plain build reuses the
+///   library objects earlier builds stored. An entry is the object and a
+///   trailer with its length and hash (objcache_entry_trailer), written to
+///   a private temporary and renamed into place (publish_bytes): two runs
+///   storing one entry at once each rename a whole entry, the last rename
+///   wins, and a reader takes one or the other, never a mix. A hit
+///   refreshes the entry's mtime, so gc ages an entry from its last use.
 ///
 ///   Every part is the TU's own, never the graph's (Compiler/Spec/
 ///   Incremental.md#shared-across-graphs): headers(m) is only the header
@@ -57,6 +67,7 @@ ffi "c++" import "Native/Log.hh"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
+import API::EnvNames::EnvNames
 import API::FS::*
 import Codegen::Backend::SemaAgreeReport::agree_text_whole
 import Driver::CacheFormat::{
@@ -70,10 +81,14 @@ import Interop::Clang::ClangBackend::ClangBackend
 import Interop::Clang::HeaderSet::HeaderSet
 import Interop::Clang::HeaderSetCache::HeaderSetCache
 import Native::ObjCache::{
+    objcache_build_id,
     objcache_clang_version,
+    objcache_entry_object,
+    objcache_entry_trailer,
     objcache_file_hash,
     objcache_hash128,
     objcache_record,
+    objcache_record_bytes,
 }
 import Native::Shims::kairo_version
 import Support::Ascii::find
@@ -85,7 +100,7 @@ import Support::FileIO::AtomicFile::{
     is_leftover_temp,
     now_ns,
     publish_bytes,
-    publish_copy,
+    touch_now,
 }
 import Support::Tuning::{
     CACHE_ENTRY_MAX_AGE_NS,
@@ -93,7 +108,6 @@ import Support::Tuning::{
     CACHE_PARTIAL_MAX_AGE_NS,
     CACHE_RECENT_STORE_NS,
 }
-import std::env
 
 /// The first line of every record: what objcache_record finds must start
 /// with it, or the section is not ours.
@@ -105,7 +119,7 @@ fn cache_record_magic() -> string {
 /// bound every cache applies through cache_evict_to_cap.
 pub struct CacheEntryStat {
     pub var path:   string
-    pub var at:     u64    = 0     ///< mtime: when it was stored (a library: last used).
+    pub var at:     u64    = 0     ///< mtime: when it was last used (a runtime object: stored).
     pub var bytes:  u64    = 0
     pub var pinned: bool   = false ///< this run fetched or stored it: never evicted.
     pub var tree:   bool   = false ///< a directory: removed with remove_tree.
@@ -157,8 +171,9 @@ pub fn cache_evict_to_cap(@inout entries: [CacheEntryStat], total: u64, cap: u64
 pub class ObjectCache {
     pub var on: bool = false
     /// <cache-dir>/kairo-cache-v<CACHE_SCHEMA>/<F>: the store for this F.
-    pub var dir:    string = ""
-    pub var f_hash: string = ""
+    pub var  dir:    string = ""
+    pub var  f_hash: string = ""
+    priv var _root:  string = "" ///< <cache-dir>/kairo-cache-v<CACHE_SCHEMA>: every F's store
     /// The run-wide part of every key: the clang diagnostic words (set by
     /// begin_run). The headers are per TU (tu_headers).
     pub var run_part: string = ""
@@ -182,6 +197,7 @@ pub class ObjectCache {
     priv var _hdr_hash: [string]
     priv var _hdr_c:    [u8]
     priv var _hdr_sys:  [u8]
+    priv var _hdr_time: [u8] ///< a __DATE__, __TIME__ or __TIMESTAMP__ expansion was spelled or sits in it
     priv var _hdr_of:   llvm::DenseMap<u64, u32>
     priv var _mod_of:   llvm::DenseMap<u64, u32>
     /// -g only: each header's place in the merged PCH's file order, and the
@@ -190,22 +206,46 @@ pub class ObjectCache {
     priv var _prefix:     [string]
     priv var _edges:      [[u32]]
     priv var _hdr_global: string   = "" ///< in every TU's headers: the merged-PCH verdict and -include files
-    priv var _tu_part:    string   = "" ///< the "headers" (and "iface-walk") lines of the TU key() was last asked for
+    /// The store is the per-user default, shared by every checkout the user
+    /// builds: a user header's key line holds its whole path (setup says why).
+    priv var _paths: bool = false
+    priv var _sde:   bool = false ///< -source-date-epoch fixes the time macros (it is in F)
+    /// The TU tu_headers was last asked for reaches a header a time macro
+    /// expanded in, and no -source-date-epoch fixes it: its object is
+    /// neither fetched nor stored (CodegenJob::time_macro).
+    pub var  tu_time:  bool   = false
+    priv var _tu_part: string = "" ///< the "headers" (and "iface-walk") lines of the TU key() was last asked for
     /// The entries this run fetched or stored: gc's size bound never
-    /// evicts one, so the generation in use survives however old its
-    /// store time is (mtime is when an entry was stored, not used).
+    /// evicts one, so the generation in use survives a size sweep of a
+    /// store parallel runs fill.
     priv var _used: llvm::StringSet<llvm::MallocAllocator>
 
     fn ObjectCache(self) = default
 
     /// F for this backend and options, under `cache_dir`; false
-    /// (nothing is cached) without a cache dir or a ready backend, or for
-    /// an object format other than ELF, Mach-O and COFF.
-    pub fn setup(self, be: *ClangBackend?, const cache_dir: string) -> bool {
+    /// (nothing is cached) without a cache dir or a ready backend, for
+    /// an object format other than ELF, Mach-O and COFF, or when the
+    /// running compiler's content cannot be hashed (objcache_build_id).
+    ///
+    /// `default_store`: `cache_dir` is the per-user store, not one
+    /// --cache-dir named. Every checkout the user builds shares it, and
+    /// an object can hold a user header's path without -g (`__FILE__`,
+    /// `assert` in an inline function), so each non-system header is keyed
+    /// by its whole path there; a --cache-dir store keys it by file name
+    /// and stays relocatable (Incremental.md#keys-in-the-object). System
+    /// headers stay keyed by content in both.
+    pub fn setup(self, be: *ClangBackend?, const cache_dir: string, default_store: bool) -> bool {
         self.on = false
         if cache_dir.is_empty() || be == &null || !be->ready() {
             return false
         }
+
+        var build = objcache_build_id()
+        if build.is_empty() {
+            return false
+        }
+
+        self._paths = default_store
 
         var args = be->invocation_args()
         for *a in args {
@@ -227,9 +267,10 @@ pub class ObjectCache {
             return false
         }
 
-        self._f_lines = self._fingerprint(be, &args)
+        self._f_lines = self._fingerprint(be, &args, build)
         self.f_hash   = ObjectCache::hash(self._f_lines)
-        self.dir = cache_dir.copy() + "/" + cache_dir_name() + "/" + self.f_hash
+        self._root    = cache_dir.copy() + "/" + cache_dir_name()
+        self.dir      = self._root.copy() + "/" + self.f_hash
         if !LinkFS::make_dirs(self.dir.copy() + "/objects") {
             return false
         }
@@ -260,10 +301,11 @@ pub class ObjectCache {
     /// By content and spelling, never by mtime: a copied checkout
     /// hashes the same, a touched header does not invalidate.
     pub fn begin_run(self,
-                     sets:      [const unsafe *HeaderSet;],
-                     merged_ok: bool,
-                     mods:      [const u32;],
-                     edges:     [const [u32];]) {
+                     sets:              [const unsafe *HeaderSet;],
+                     merged_ok:         bool,
+                     const merged_time: [string],
+                     mods:              [const u32;],
+                     edges:             [const [u32];]) {
         // Each header file once, by path, in path order: an index must not
         // follow which set or which graph listed a file first (tu_headers
         // sorts its lines on its own, path order is no key's).
@@ -285,6 +327,19 @@ pub class ObjectCache {
             }
         }
 
+        // Where the parses expanded a time macro (HeaderSet::time_files,
+        // CodegenPCH::time_files), by the same FileEntry names as `files`.
+        var timed = llvm::StringSet<llvm::MallocAllocator>()
+        for var hs: unsafe *HeaderSet in sets {
+            for *p in hs->time_files {
+                timed.insert(kairo::sref(*p))
+            }
+        }
+
+        for const *p in merged_time {
+            timed.insert(kairo::sref(*p))
+        }
+
         var ix: [usize]
         for var i: usize = 0; i < paths.size(); ++i {
             ix.push(i)
@@ -302,6 +357,10 @@ pub class ObjectCache {
             if at == seen.end() {
                 h = (self._hdr_path.size() as u32)
                 seen.try_emplace(kairo::sref(p), h)
+                self._hdr_time.push(
+                    if (timed.contains(kairo::sref(p))) => (1 as u8) else => 0 as u8,
+                )
+
                 self._hdr_path.push(p)
                 self._hdr_hash.push("")
                 self._hdr_c.push(0 as u8)
@@ -393,8 +452,10 @@ pub class ObjectCache {
         }
 
         var g = f"merged {merged_ok}\n"
+        // An -include file is lexed by the TU's own preprocessor, whose
+        // expansions the TU's compile reports itself (KairoInject::saw_time).
         for *p in self._includes {
-            g += "include " + (if (self.with_locs) => (p->copy())
+            g += "include " + (if (self.with_locs || self._paths) => (p->copy())
                                else => LinkFS::filename(*p)) + " " + objcache_file_hash(
                 kairo::sref(*p),
             ) + "\n"
@@ -470,14 +531,20 @@ pub class ObjectCache {
 
         var lines: [string]
         var last:  u32      = u32::MAX
+        var time            = false
         for var i: usize = 0; i < hmark.size(); ++i {
             if hmark[i] == (0 as u8) {
                 continue
             }
 
-            var name = if (self.with_locs) => (self._hdr_path[i].copy())
+            var whole = self.with_locs || (self._paths && self._hdr_sys[i] == (0 as u8))
+            var name = if (whole) => (self._hdr_path[i].copy())
                        else => LinkFS::filename(self._hdr_path[i])
             var line = name + " " + self._content_of(i)
+            if self._hdr_time[i] != (0 as u8) {
+                time = true
+            }
+
             // A system header declares its own C linkage, so the extern "C"
             // an `ffi "c"` import wraps it in changes nothing it emits; only
             // a user header's line says how it was imported.
@@ -520,6 +587,12 @@ pub class ObjectCache {
             h += "prefix " + self._prefix[last as usize] + "\n"
         }
 
+        // a reachable header expanded __DATE__/__TIME__/__TIMESTAMP__ in
+        // this run's parses: unless -source-date-epoch fixes them, the
+        // object holds when it was built, and no key can say when, so the
+        // driver neither fetches nor stores it (a key with the time in it
+        // would fill the store with entries no build reads)
+        self.tu_time = time && !self._sde
         return ObjectCache::hash(h)
     }
 
@@ -534,6 +607,12 @@ pub class ObjectCache {
         return self._hdr_hash[i].copy()
     }
 
+    /// -source-date-epoch fixes what __DATE__, __TIME__ and __TIMESTAMP__
+    /// expand to (it is in F), so an object holding them is a key's.
+    pub fn dates_fixed(self) -> bool {
+        return self._sde
+    }
+
     /// O(m) for a TU whose stream hashed to `stream` and whose reachable
     /// headers to `headers` (tu_headers); `iface` is whether it compiles
     /// under an interface PCH (what clang loads differs), and `writer`
@@ -543,13 +622,13 @@ pub class ObjectCache {
     /// ignored without: nothing else of the writer reaches an object).
     ///
     /// `walk`, when not empty, names what the Sema agreement walk of that
-    /// PCH covers (the flavour's TUs): the TU it is given to carries the
-    /// findings of PCH bodies in files that are no TU of the PCH, so an
-    /// object of a build whose walk covered another set of TUs is another
-    /// key's. The set is named by module, not by content: an edit to
-    /// another TU that changes what the walk finds in such a file leaves
-    /// this key as it is (fetch then serves the finding-bearing entry
-    /// first).
+    /// PCH covers in the files that are no TU of it whose findings this TU
+    /// carries (FrontendAction's walk_carrier): each file and the TUs whose
+    /// streams reach it, so an object of a build where other TUs reach them
+    /// is another key's. The TUs are named by module, not by content: an
+    /// edit to another TU that changes what the walk finds in such a file
+    /// leaves this key as it is (fetch then serves the finding-bearing
+    /// entry first).
     ///
     /// Remembers `headers` and `walk` for the record and fetch of the same
     /// TU, which the driver asks for next.
@@ -657,6 +736,7 @@ pub class ObjectCache {
         // `out` matching too only saves the copy.
         var have  = ObjectCache::_record_of(out)
         var entry = self._entry(key)
+        var obj   = ""
         var hit   = false
         // An object with findings is another entry, served only with its
         // findings whole: without them it would pass for one the walk had
@@ -665,18 +745,19 @@ pub class ObjectCache {
         // one key can have been stored both ways, and the entry that says
         // more is the one to serve.
         var beside = self._entry_found(key)
-        if ObjectCache::_record_key(ObjectCache::_record_of(beside)) == key {
+        if ObjectCache::_entry_holds(beside, key, &obj) {
             var text = ""
             if LinkFS::read(self._found_path(key), &text) && agree_text_whole(text, key) {
                 entry = beside.copy()
                 found = text.copy()
                 hit   = true
                 self._used.insert(kairo::sref(self._found_path(key)))
+                touch_now(self._found_path(key))
             }
         }
 
         if !hit {
-            hit = ObjectCache::_record_key(ObjectCache::_record_of(entry)) == key
+            hit = ObjectCache::_entry_holds(entry, key, &obj)
         }
 
         if !hit {
@@ -689,12 +770,14 @@ pub class ObjectCache {
             return false
         }
 
+        // used now: gc ages an entry from its last use, not its store
+        touch_now(entry)
         if ObjectCache::_record_key(have) == key {
             self._used.insert(kairo::sref(entry))
             return true
         }
 
-        if publish_copy(entry, out) {
+        if publish_bytes(out, obj) {
             self._used.insert(kairo::sref(entry))
             return true
         }
@@ -724,7 +807,9 @@ pub class ObjectCache {
             return false
         }
 
-        if ObjectCache::_record_key(ObjectCache::_record_of(out)) != key {
+        var obj = ""
+        if !LinkFS::read(out, &obj)
+            || ObjectCache::_record_key(ObjectCache::_record_in(obj)) != key {
             return false
         }
 
@@ -741,15 +826,20 @@ pub class ObjectCache {
             entry = self._entry_found(key)
         }
 
-        // Content addressed: an entry whose record names this key is these
-        // bytes already. One that does not (cut short, edited, foreign) is
-        // replaced, or it would be a miss on every run.
-        if ObjectCache::_record_key(ObjectCache::_record_of(entry)) == key {
+        // Content addressed: a whole entry whose record names this key is
+        // these bytes already. One that is not (cut short, edited, foreign)
+        // is replaced, or it would be a miss on every run.
+        var old = ""
+        if ObjectCache::_entry_holds(entry, key, &old) {
             self._used.insert(kairo::sref(entry))
+            touch_now(entry)
             return true
         }
 
-        if !publish_copy(out, entry) {
+        if !publish_bytes(
+            entry,
+            obj.copy() + objcache_entry_trailer(kairo::sref(obj)),
+        ) {
             return false
         }
 
@@ -758,50 +848,59 @@ pub class ObjectCache {
         return true
     }
 
-    /// removes what no store has refreshed for 30 days, and private
-    /// copies a crashed store left (a day old); then, while the
-    /// entries left hold more than CACHE_OBJECTS_MAX_BYTES, the
-    /// oldest-stored ones this run did not use, down to three
-    /// quarters of it (without the cap, every build of a
-    /// changed tree stores a full new generation, so the cache grows
-    /// with each rebuild). Run
-    /// once per run that stored, which a fully reused run never is.
+    /// removes what no run has used or stored for 30 days, and
+    /// private copies a crashed store left (a day old); then, while
+    /// the entries left hold more than CACHE_OBJECTS_MAX_BYTES, the
+    /// least recently used ones this run did not use, down to three
+    /// quarters of it (without the cap, every build of a changed tree
+    /// stores a full new generation, so the cache grows with each
+    /// rebuild). Run once per run that stored, which a fully reused
+    /// run never is. Over every F's objects in the store, not only
+    /// this run's: an F no compiler computes any more (an older
+    /// compiler's, another option set's) is never swept by a run of
+    /// its own.
     ///
-    /// mtime is when an entry was stored, not last used: an old
-    /// entry still in use is removed and rebuilt on the next miss,
-    /// which costs one compile and is never wrong. Removing one
-    /// cannot break a parallel build that shares the store: fetch
-    /// copies an entry out, and a copy that finds it gone is a miss.
-    /// An entry this run fetched or stored is kept (_used), and so
-    /// is one stored in the last CACHE_RECENT_STORE_NS, a parallel
-    /// run's fresh generation.
+    /// An entry's mtime is its last use: store writes it and fetch
+    /// refreshes it on every hit (touch_now). Removing one cannot
+    /// break a parallel build that shares the store: fetch reads an
+    /// entry whole, and a read that finds it gone is a miss. An entry
+    /// this run fetched or stored is kept (_used), and so is one used
+    /// in the last CACHE_RECENT_STORE_NS, a parallel run's
+    /// generation.
     pub fn gc(self) {
         if !self.on || self.stored == 0 {
             return
         }
 
         var now                     = now_ns()
-        var objs                    = self.dir.copy() + "/objects"
         var kept:  [CacheEntryStat]
         var total: u64              = 0
-        for *name in LinkFS::list_dir(objs) {
-            var p       = objs.copy() + "/" + *name
-            var partial = is_leftover_temp(*name)
-            var last    = LinkFS::mtime(p)
-            var limit   = if (partial) => (CACHE_PARTIAL_MAX_AGE_NS) else => CACHE_ENTRY_MAX_AGE_NS
-            if last != 0 && now > last && now - last > limit {
-                LinkFS::remove(p)
-                continue
+        for *f in LinkFS::list_dir(self._root) {
+            var objs = self._root.copy() + "/" + *f + "/objects"
+            if !LinkFS::is_dir(objs) {
+                continue // the incremental records' `mod`
             }
 
-            if !partial {
-                var bytes = LinkFS::size(p)
-                var used  = self._used.contains(kairo::sref(p))
-                kept.push(
-                    CacheEntryStat { path: p.copy(), at: last, bytes: bytes, pinned: used },
-                )
+            for *name in LinkFS::list_dir(objs) {
+                var p       = objs.copy() + "/" + *name
+                var partial = is_leftover_temp(*name)
+                var last    = LinkFS::mtime(p)
+                var limit = if (partial) => (CACHE_PARTIAL_MAX_AGE_NS)
+                            else => CACHE_ENTRY_MAX_AGE_NS
+                if last != 0 && now > last && now - last > limit {
+                    LinkFS::remove(p)
+                    continue
+                }
 
-                total += bytes
+                if !partial {
+                    var bytes = LinkFS::size(p)
+                    var used  = self._used.contains(kairo::sref(p))
+                    kept.push(
+                        CacheEntryStat { path: p.copy(), at: last, bytes: bytes, pinned: used },
+                    )
+
+                    total += bytes
+                }
             }
         }
 
@@ -829,13 +928,28 @@ pub class ObjectCache {
             return ""
         }
 
-        var r = objcache_record(kairo::sref(path))
+        return ObjectCache::_ours(objcache_record(kairo::sref(path)))
+    }
 
+    /// The record section of the object `bytes`, as _record_of.
+    priv static fn _record_in(const bytes: string) -> string {
+        return ObjectCache::_ours(objcache_record_bytes(kairo::sref(bytes)))
+    }
+
+    priv static fn _ours(const r: string) -> string {
         if !r.starts_with(cache_record_magic() + "\n") {
             return ""
         }
 
-        return r
+        return r.copy()
+    }
+
+    /// The store entry `path` is whole (objcache_entry_object) and its
+    /// object was built under `key`; the object in `obj`.
+    priv static fn _entry_holds(const path: string, const key: string, @inout obj: string) -> bool {
+        return LinkFS::is_file(path)
+            && objcache_entry_object(kairo::sref(path), &obj)
+            && ObjectCache::_record_key(ObjectCache::_record_in(obj)) == key
     }
 
     /// The O line of a record of this schema that ends whole; "" otherwise.
@@ -908,14 +1022,12 @@ pub class ObjectCache {
 
     /// F's parts, one per line.
     ///
-    /// The version counts by its core, MAJOR.MINOR.PATCH: release
-    /// metadata after it does not (Incremental.md#global-invalidation).
-    /// A development build ("+dev", "+rc", "unknown") adds its own
-    /// executable's content hash: two development compilers of one
-    /// core emit different objects, and this tree's lit suite and
-    /// build.py re-run against caches a previous compiler filled, so
-    /// trusting the core there would serve stale objects as fresh
-    /// (Incremental.md#development-builds records the deviation).
+    /// The version counts by its core, MAJOR.MINOR.PATCH, and the
+    /// compiler by its build id (objcache_build_id), every build: the
+    /// store is per user and outlives the compiler that filled it, and
+    /// two compilers of one core (two development builds, a rebuilt
+    /// release) can emit different objects for one stream, so a new
+    /// compiler must never read an old one's objects.
     ///
     ///          The cc1 words go in whole but for the diagnostic ones (-W:
     ///          they change what clang reports, which keys separately as
@@ -925,20 +1037,18 @@ pub class ObjectCache {
     ///          object only through the headers they find (hashed by
     ///          content) or through debug info. With -g they stay, since the
     ///          object records them.
-    priv fn _fingerprint(self, be: *ClangBackend, args: *[string]) -> string {
-        var ver = kairo_version()
+    priv fn _fingerprint(self, be: *ClangBackend, args: *[string], const build: string) -> string {
+        // KAIRO_TEST_VERSION stands in for the version in the tests, which
+        // have only development builds to run
+        var ver = LinkFS::env(EnvNames::kairo_test_version())
+        if ver.is_empty() {
+            ver = kairo_version()
+        }
 
         var core = ObjectCache::_version_core(ver)
         var out  = fingerprint_schema_key() + f" {CACHE_SCHEMA}\n"
         out += fingerprint_version_key() + " " + core + "\n"
-        var dev = core.is_empty()
-            || find(ver, "+dev", 0) != usize::MAX
-            || find(ver, "+rc", 0) != usize::MAX
-            || ver == "unknown"
-        if dev {
-            var exe = env::exe_path()
-            out += "f.build " + objcache_file_hash(kairo::sref(exe)) + "\n"
-        }
+        out += "f.build " + build + "\n"
 
         out += "f.clang " + ObjectCache::_clean(objcache_clang_version()) + "\n"
         out += "f.triple " + ObjectCache::_clean(be->triple()) + "\n"
@@ -961,6 +1071,27 @@ pub class ObjectCache {
 
             if a.starts_with("-W") {
                 self._diag_part += a + "\n"
+                continue
+            }
+
+            if a == "-source-date-epoch" {
+                self._sde = true
+            }
+
+            // A word naming an input file (a pass plugin, an ignorelist, a
+            // profile) by the file's content, never its path: a plugin
+            // rebuilt in place is another F, a copy at another path the same.
+            var cut = ObjectCache::_input_file_joined(a)
+            if cut > 0 {
+                opts += a.subslice(0, cut) + ObjectCache::_input_file(
+                    a.subslice(cut, a.size() - cut),
+                ) + "\n"
+                continue
+            }
+
+            if i + 1 < n && ObjectCache::_input_file_word(a) {
+                opts += a + "\n" + ObjectCache::_input_file((*args)[i + 1]) + "\n"
+                skip_next = true
                 continue
             }
 
@@ -1022,6 +1153,56 @@ pub class ObjectCache {
             || a == "-internal-isystem"
             || a == "-internal-externc-isystem"
             || a == "-main-file-name"
+    }
+
+    /// The length of the flag part of a cc1 word `<flag>=<file>` that names
+    /// a file every compile reads, 0 for any other word. Must list every
+    /// such word FlagTranslator and ClangBackend spell (-fpass-plugin=); the
+    /// rest are clang's, which reach cc1 through what the driver derives.
+    priv static fn _input_file_joined(const a: string) -> usize {
+        var flags: [string] = [
+            "-fpass-plugin=",
+            "-fsanitize-ignorelist=",
+            "-fsanitize-system-ignorelist=",
+            "-fsanitize-coverage-allowlist=",
+            "-fsanitize-coverage-ignorelist=",
+            "-fprofile-sample-use=",
+            "-fprofile-instrument-use-path=",
+            "-fprofile-remapping-file=",
+            "-fprofile-list=",
+            "-fmemory-profile-use=",
+            "-fxray-always-instrument=",
+            "-fxray-never-instrument=",
+            "-fxray-attr-list=",
+            "-fthinlto-index=",
+        ]
+
+        for const *f in flags {
+            if a.starts_with(*f) && a.size() > f->size() {
+                return f->size()
+            }
+        }
+
+        return 0
+    }
+
+    /// The cc1 words that name such a file in the next word.
+    priv static fn _input_file_word(const a: string) -> bool {
+        return a == "-load"
+            || a == "-mlink-bitcode-file"
+            || a == "-mlink-builtin-bitcode"
+            || a == "-ivfsoverlay"
+    }
+
+    /// An input file's part of F: its content hash; its path when it
+    /// cannot be read (the compile then fails on it, and nothing is stored).
+    priv static fn _input_file(const path: string) -> string {
+        var h = objcache_file_hash(kairo::sref(path))
+        if h.is_empty() {
+            return "unreadable " + path
+        }
+
+        return "file " + h
     }
 
     /// `0.2.0` of `kairo-0.2.0+dev.20261108`: the first MAJOR.MINOR.PATCH

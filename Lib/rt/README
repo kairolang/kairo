@@ -19,7 +19,8 @@ unique, and a subdirectory is NOT searched.
     crash.h            public: kairo_rt_crash (+ _exit, signal), the crash path
     intrinsics.h       header-only kairo_rt_* helpers behind base/intrinsics.k
     crash.c              the one entry; async-signal-safe (POSIX, Windows,
-                         wasm)
+                         wasm); in a program with a @signal_handler, the
+                         route of SIGSEGV, SIGBUS, SIGFPE and SIGILL to it
     global_alloc.h     public: kairo_global_*, the global allocator's ABI
     global_alloc.c       their weak System definitions; the file that sets
                          @set_global_allocator defines them strongly

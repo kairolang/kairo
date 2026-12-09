@@ -35,14 +35,16 @@ import Interop::Clang::ClangInstance::{
     begin_and_execute,
     setup_diagnostics,
     setup_target,
+    watch_time_macros,
 }
 import Interop::Clang::HeaderSet::HeaderSet
 import Support::TimeReport::TimeRegion
 
 /// Writes CodegenPCH's bytes. A plain prefix parse: nothing walks the
-/// AST afterwards, so no callbacks and no instance kept alive.
+/// AST afterwards, and no instance is kept alive.
 pub class CodegenPCHAction derives clang::ASTFrontendAction {
-    priv var _buf: cxx::std::shared_ptr<clang::PCHBuffer>
+    priv var _buf:  cxx::std::shared_ptr<clang::PCHBuffer>
+    priv var _time: *[string]?                             = null ///< CodegenPCH::time_files
 
     override fn CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
             -> cxx::std::unique_ptr<clang::ASTConsumer>
@@ -68,6 +70,10 @@ pub class CodegenPCH {
     pub var path: string
     /// The backend's VFS holds the bytes at `path`. Driver thread only.
     pub var mounted: bool = false
+    /// The files a __DATE__, __TIME__ or __TIMESTAMP__ expansion of the
+    /// merged parse was spelled or sits in (HeaderSet::time_files): the
+    /// sets meet each other's macros here, which no set's own parse saw.
+    pub var time_files: [string]
     /// The failed parse's errors, warnings dropped (each set's own parse
     /// reported those). Kept only while `ok` is false: the one report of a
     /// clash between sets that each parsed alone (HeaderSetCache::report_view).
@@ -208,7 +214,8 @@ pub class CodegenPCH {
         }
 
         var act = CodegenPCHAction()
-        act._buf = self.pch
+        act._buf  = self.pch
+        act._time = &self.time_files
         var began = false
         var ran   = begin_and_execute(&act, ci, input, &began)
         if !began {
@@ -223,6 +230,8 @@ pub class CodegenPCH {
 
 override fn CodegenPCHAction::CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
         -> cxx::std::unique_ptr<clang::ASTConsumer> {
+    // before the parse: the consumer is made inside BeginSourceFile
+    watch_time_macros(&ci, null, self._time)
     // Same generator and arguments as HeaderSetAction's (ASTWriter.h:1015).
     return cxx::std::unique_ptr<clang::ASTConsumer>(
         cxx::std::make_unique<clang::PCHGenerator>(

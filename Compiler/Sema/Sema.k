@@ -50,6 +50,7 @@ import Optimize::EnumLayout::{
 import Optimize::FnPurity::FnPurityCheck
 import Optimize::ParamPassInference::ParamPassInference
 import Optimize::PatternCompilation::PatternCompilation
+import Sema::Check::AlwaysInline::AlwaysInlineCheck
 import Sema::Check::ArenaEscape::ArenaEscapeCheck
 import Sema::Check::ArrayIndex::{
     ArrayIndexCheck,
@@ -82,6 +83,7 @@ import Sema::Check::GeneratorEscape::GeneratorEscapeCheck
 import Sema::Check::Handler::HandlerCheck
 import Sema::Check::Init::InitCheck
 import Sema::Check::InterfaceComposition::InterfaceComposition
+import Sema::Check::Memberwise::MemberwiseCheck
 import Sema::Check::Move::MoveCheck::MoveCheck
 import Sema::Check::NamingFixIts::NamingFixIts
 import Sema::Check::OperatorSignature::OperatorSignatureCheck
@@ -700,6 +702,11 @@ pub class Sema {
         var _t = TimeRegion("Types")
         self.sc.require_phase(SemaPhase::NamesResolved)
         self.resolve_types_pre()
+        // Which members a struct's `impl Eq` / `Hash` / `Ord` had written
+        // from its fields stand: an `extend`'s own wins, a field without the
+        // operation is SC398E. Before ChainBinding, which binds their
+        // bodies' member steps (a field's `hash`) and would report them.
+        self._pass<MemberwiseCheck>("Memberwise")
         self._pass<ChainBinding>("ChainBinding")
         // every module path N and T bound without an import is counted now
         report_qualified_uses(&self.sc)
@@ -1047,6 +1054,11 @@ pub class Sema {
         // for what its entry point reaches. REQUIRES X's callee bindings in
         // this TU and in every TU it imports, which the barrier gives.
         self._pass<HandlerCheck>("HandlerCheck")
+
+        // Every call of an `@always_inline` function can be inlined: no
+        // body, dispatch, recursion (ReachWalk). REQUIRES X's callee
+        // bindings in every TU this one imports, as HandlerCheck.
+        self._pass<AlwaysInlineCheck>("AlwaysInline")
 
         // A list literal over a value-parameter extent, counted at each live
         // instance (SC079E). REQUIRES ArrayIndexCheck's records of every TU

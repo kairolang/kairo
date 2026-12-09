@@ -41,6 +41,7 @@ import AST::LangItems::{
     LangAttrs,
     LowerTargets,
 }
+import Config::ResourceLayout::ResourceLayout
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Driver::BatchResult::BatchResult
@@ -351,6 +352,19 @@ extend CompilerInstance {
     /// Where objects go. Always a directory, always set after _plan_outputs.
     fn object_dir(self) -> string {
         return self._obj_dir.copy()
+    }
+
+    /// Where the object cache keeps its store: --cache-dir, else the
+    /// per-user cache root the library and runtime caches share, so a
+    /// plain build reuses the library objects of earlier ones. "" (no
+    /// store) under --no-cache / KAIRO_NO_CACHE or with no root.
+    fn object_store_dir(self) -> string {
+        var dir = self.invocation()->linker.cache_dir.copy()
+        if dir.is_empty() {
+            dir = CompilerInstance::_cache_root()
+        }
+
+        return dir
     }
 
     /// The file -o names when it names an object: a -c run with -o. "" when
@@ -950,6 +964,15 @@ extend CompilerInstance {
             }
         }
 
+        // The argument record first: Mach-O runs initializers in link order,
+        // and a global's initializer may read the arguments.
+        var start = ResourceLayout::start_record_stem()
+        for *obj in self._native_objs {
+            if Path::stem_of(*obj) == start {
+                job.add_object(*obj)
+            }
+        }
+
         // MinGW's CRT runs .ctors from the last entry to the first, so the
         // objects go in reverse for one priority's to run in source order.
         var kobjs = result.link_objects()
@@ -959,7 +982,9 @@ extend CompilerInstance {
         }
 
         for *obj in self._native_objs {
-            job.add_object(*obj)
+            if Path::stem_of(*obj) != start {
+                job.add_object(*obj)
+            }
         }
 
         for *obj in self._link_inputs {

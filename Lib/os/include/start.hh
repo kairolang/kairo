@@ -14,11 +14,11 @@
  *   built on first use: for such a target add --sysroot=<root>, the path
  *   `ksys ensure <target>` prints.
  *
- *   _start reads argc, argv and envp off the initial stack, keeps them in
- *   os::start_argc, os::start_argv and os::start_envp, calls the
- *   program's `fn main` as C main(argc, argv, envp), and passes main's
- *   result to exit_group. It never returns. A `fn main()` without
- *   parameters reads the three from os::start_*.
+ *   _start reads argc, argv and envp off the initial stack, records them
+ *   (os::start_record, start_record.hh: os::start_argc, os::start_argv,
+ *   os::start_envp and os::start_auxv), calls the program's `fn main` as C
+ *   main(argc, argv, envp), and passes main's result to exit_group. It
+ *   never returns. A `fn main()` without parameters reads the record.
  *
  *   No library runs before main or links after it. std, builtin and the
  *   Kairo runtime are not available (--freestanding cannot import std).
@@ -53,14 +53,9 @@
 #endif
 
 #include "linux.hh"
+#include "start_record.hh"
 
 #include <stdint.h>
-
-namespace os {
-inline int start_argc;
-inline char **start_argv;
-inline char **start_envp;
-} // namespace os
 
 /* C++ may not name ::main, so main is reached under another name bound to
  * the same symbol. Kairo's `fn main` is C main; one without parameters
@@ -76,9 +71,7 @@ extern "C" [[noreturn]] inline __attribute__((used)) void os_start_c(uintptr_t *
     int argc = (int)sp[0];
     char **argv = (char **)(sp + 1);
     char **envp = argv + argc + 1;
-    os::start_argc = argc;
-    os::start_argv = argv;
-    os::start_envp = envp;
+    os::start_record(argc, argv, envp, nullptr);
     int status = os_start_main(argc, argv, envp);
     for (;;)
         os::sys1(__NR_exit_group, status);

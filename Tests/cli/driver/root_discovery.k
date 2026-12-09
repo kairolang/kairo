@@ -11,6 +11,11 @@
 
 fn main() -> i32 { return 0 }
 
+@crash_handler
+fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
+    while true { }
+}
+
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell, host-linux, default-sysroot
 // RUN: rm -rf %t && mkdir -p %t/bin %t/lib/clang %t/src

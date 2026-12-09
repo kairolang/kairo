@@ -386,7 +386,7 @@ extend CompilerInstance {
             return true
         }
 
-        if inv->lang.freestanding || inv->linker.freestanding || !inv->linker.macos_sdk.is_empty() {
+        if self._freestanding() || !inv->linker.macos_sdk.is_empty() {
             return true
         }
 
@@ -685,8 +685,7 @@ extend CompilerInstance {
             // start code, which turns SSE on before any compiled code runs
             // (Lib/os/include/legacy_start.cc); the user's --mfeatures come
             // after, so a -sse2 there still wins.
-            var *inv = self.invocation()
-            if !inv->lang.freestanding && !inv->linker.freestanding {
+            if !self._freestanding() {
                 tg->mfeatures = if (tg->mfeatures.is_empty()) => ("+sse,+sse2")
                                 else => "+sse,+sse2," + tg->mfeatures
             }
@@ -1315,7 +1314,7 @@ extend CompilerInstance {
     /// false after reporting that error.
     priv fn _check_sysroot(self) -> bool {
         var *inv = self.invocation()
-        if inv->lang.freestanding || inv->linker.freestanding {
+        if self._freestanding() {
             return true
         }
 
@@ -1558,7 +1557,7 @@ extend CompilerInstance {
             llvm::Triple::normalize(kairo::sref(self._effective_triple())),
         )
 
-        var freestanding = inv->lang.freestanding || inv->linker.freestanding
+        var freestanding = self._freestanding()
         var mode         = ""
         if tg->native {
             mode = "native"

@@ -32,6 +32,21 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         c::os::set_err(e)
     }
 
+    // --- the entry's record -----------------------------------------------
+
+    /// The argument count the program's entry recorded before any global
+    /// initializer ran; 0 in a library loaded into a program that is not
+    /// Kairo's.
+    pub inline fn start_arg_count() -> i32 {
+        return c::os::start_arg_count()
+    }
+
+    /// The argument vector the program's entry recorded, as the OS laid it
+    /// out; null where start_arg_count is 0.
+    pub inline fn start_arg_values() -> unsafe *unsafe *c_char {
+        return c::os::start_arg_values()
+    }
+
     // --- handles ----------------------------------------------------------
 
     pub inline fn close(fd: i32) -> i32 {

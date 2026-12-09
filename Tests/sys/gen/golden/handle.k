@@ -62,29 +62,23 @@ pub inline fn read(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize {
         const a0 = h.value as i32
         const unsafe *a1 = unsafe (buf.data() as unsafe *void)
         const a1n = buf.size()
-        loop {
-            const r = unsafe os_linux_sys::read(a0, a1, a1n)
-            if (r as usize) < cold::ERR_MIN { return r as usize }
-            cold::fs_neg_trap_intr(r)
-        }
+        const r = unsafe os_linux_sys::read(a0, a1, a1n)
+        @likely if (r as usize) < cold::ERR_MIN { return r as usize }
+        return read_retry_linux(a0, a1, a1n, r)
     } else if defined!(__APPLE__) {
         const a0 = h.value as i32
         const unsafe *a1 = unsafe (buf.data() as unsafe *void)
         const a1n = cold::clamp_max(buf.size(), os_posix_fcntl::INT_MAX as usize)
-        loop {
-            const r = unsafe os_posix_libc::read(a0, a1, a1n)
-            if r != -1 { return r as usize }
-            cold::fs_errno_trap_intr()
-        }
+        const r = unsafe os_posix_libc::read(a0, a1, a1n)
+        @likely if r != -1 { return r as usize }
+        return read_retry_darwin(a0, a1, a1n)
     } else if defined!(__FreeBSD__) || defined!(__NetBSD__) {
         const a0 = h.value as i32
         const unsafe *a1 = unsafe (buf.data() as unsafe *void)
         const a1n = buf.size()
-        loop {
-            const r = unsafe os_posix_libc::read(a0, a1, a1n)
-            if r != -1 { return r as usize }
-            cold::fs_errno_trap_intr()
-        }
+        const r = unsafe os_posix_libc::read(a0, a1, a1n)
+        @likely if r != -1 { return r as usize }
+        return read_retry_freebsd(a0, a1, a1n)
     } else if defined!(_WIN32) {
         const a0 = h.value as os_windows_types::HANDLE
         const unsafe *a1 = unsafe (buf.data() as unsafe *void)
@@ -105,6 +99,45 @@ pub inline fn read(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize {
         const a0 = h.value
         const r = standin_console::console_read(a0, &buf)
         return r
+    }
+}
+
+eval if defined!(__linux__) {
+    @cold_path
+    @no_inline
+    priv fn read_retry_linux(c0: i32, c1: unsafe *void, c2: usize, r0: isize) panic(FsError!) -> usize {
+        cold::fs_neg_trap_intr(r0)
+        loop {
+            const r = unsafe os_linux_sys::read(c0, c1, c2)
+            if (r as usize) < cold::ERR_MIN { return r as usize }
+            cold::fs_neg_trap_intr(r)
+        }
+    }
+}
+
+eval if defined!(__APPLE__) {
+    @cold_path
+    @no_inline
+    priv fn read_retry_darwin(c0: i32, c1: unsafe *void, c2: usize) panic(FsError!) -> usize {
+        cold::fs_errno_trap_intr()
+        loop {
+            const r = unsafe os_posix_libc::read(c0, c1, c2)
+            if r != -1 { return r as usize }
+            cold::fs_errno_trap_intr()
+        }
+    }
+}
+
+eval if defined!(__FreeBSD__) || defined!(__NetBSD__) {
+    @cold_path
+    @no_inline
+    priv fn read_retry_freebsd(c0: i32, c1: unsafe *void, c2: usize) panic(FsError!) -> usize {
+        cold::fs_errno_trap_intr()
+        loop {
+            const r = unsafe os_posix_libc::read(c0, c1, c2)
+            if r != -1 { return r as usize }
+            cold::fs_errno_trap_intr()
+        }
     }
 }
 

@@ -198,6 +198,7 @@
 
 ffi "c++" import "vector"
 
+import AST::AttrFacts::AttrFacts
 import AST::Context::DeclContext::DeclContext
 import AST::Context::SymbolTable::{
     DeclName,
@@ -3284,6 +3285,63 @@ pub class RedeclMerge {
         cur->poison()
     }
 
+    /// `@always_inline` is held to one value across the chain, as `inline`
+    /// is: every head of the function carries it or none does, so the head
+    /// an importer reads and the one the home TU defines agree. Against
+    /// `@no_inline` on another link it is the contradiction ASTParse
+    /// reports on one declaration (SC400E); both on one link is ASTParse's.
+    priv fn _check_always_inline_agrees(self,
+                                        const name: string,
+                                        prev:       *Declarations::FunctionDecl,
+                                        cur:        *Declarations::FunctionDecl) {
+        var ai = LangAttrs::quoted(LangAttrs::always_inline())
+        var ni = LangAttrs::quoted(LangAttrs::no_inline())
+        var split = !(prev->always_inline && prev->no_inline)
+            && !(cur->always_inline && cur->no_inline)
+            && ((prev->always_inline && cur->no_inline) || (cur->always_inline && prev->no_inline))
+
+        if split {
+            var *ad = if (cur->always_inline) => (cur) else => prev
+            var *nd = if (cur->always_inline) => (prev) else => cur
+            var *e? = AttrFacts::find(ad, LangAttrs::always_inline())
+            var at  = if (e != &null) => (unwrap!(e)->range) else => ad->range
+            var b = self.sc->diag->report(
+                DiagID::SC400E,
+                at.start,
+                f"'{name}': " + ai.copy() + " and " + ni.copy() + " contradict each other",
+            )
+
+            b.first(at)
+            b.note(
+                nd->range.start,
+                f"another declaration of '{name}' is marked " + ni.copy(),
+            )->child_first(nd->range)
+            if e != &null {
+                b.remove(at, "remove " + ai.copy())
+            }
+
+            b.emit()
+            return
+        }
+
+        if prev->always_inline == cur->always_inline {
+            return
+        }
+
+        var now = if (cur->always_inline) => (ai.copy()) else => "no " + ai.copy()
+        var before = if (prev->always_inline) => (ai.copy()) else => "no " + ai.copy()
+        self.sc->diag->report(
+            DiagID::R039E,
+            cur->range.start,
+            f"'{name}' redeclared with {now}; the " + "parameter types are identical, so this is one function",
+        ).first(cur->range)->note(
+            DiagCode(DiagID::R039N),
+            prev->range.start,
+            f"previously declared here with {before}",
+        )->child_first(prev->range)->emit()
+        cur->poison()
+    }
+
     /// `'@preserve_most'`, or the default convention, for a message.
     priv fn _conv_phrase(self, cc: u8) -> string {
         if cc == 0 {
@@ -3364,6 +3422,7 @@ pub class RedeclMerge {
         self._check_linkage_agrees(name, prev, cur)
         self._check_modifiers_agree(name, prev, cur)
         self._check_conv_agrees(name, prev, cur)
+        self._check_always_inline_agrees(name, prev, cur)
 
         if prev->has_body() && cur->has_body() {
             var b = self.sc->diag->report(

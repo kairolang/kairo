@@ -62,6 +62,7 @@ import Codegen::Sink::TokenSink::{
 }
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
+import Interop::Clang::ClangInstance::watch_time_macros
 import Interop::Clang::ClangLocMap::ClangLocMap
 import Location::SourceLocation::SourceLocation
 import Location::SourceManager::FileID
@@ -278,8 +279,13 @@ pub class KairoInject {
     /// once the sink's locations are final; the walk reads it as clang
     /// parses; agree_report reads what the walk found.
     pub var agree: unsafe *kairo::SemaAgreeTable = &null
+    /// The TU's own preprocessor expanded __DATE__, __TIME__ or
+    /// __TIMESTAMP__ (TimeMacroWatch): a header it includes as text, an
+    /// -include file. Readable post-run.
+    pub var saw_time: bool = false
 
     fn begin(self, @inout ci: clang::CompilerInstance) -> bool {
+        watch_time_macros(&ci, &self.saw_time, null)
         // The fill's bounds, for --time-passes: what clang spends before it
         // is the TU's setup, what it spends after it up to ParseAST is the
         // PCH load (Native/ClangTime.k). No-ops with timing off.

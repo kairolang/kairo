@@ -5,7 +5,7 @@
 
 static dropped: i32 = 0
 
-struct Counted {
+class Counted {
     pub var v: i32
     fn op finally(self) { dropped = dropped + 1 }
 }

@@ -277,6 +277,22 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
             return true
         }
 
+        // a struct's or union's destruction is its fields', in its body too
+        if in_ext && k == TokenKind::KwFinally {
+            var *ext? = dyn_cast_if_present<ExtensionDecl>(unwrap!(lex)->owner_decl())
+            var *rd?  = self._tu.extended_record(ext)
+            if isa_and_present<StructDecl>(rd) || isa_and_present<UnionDecl>(rd) {
+                var word = if (isa_and_present<UnionDecl>(rd)) => ("union") else => "struct"
+                self._err_id(
+                    f,
+                    DiagID::S110E,
+                    f"a {word} cannot declare a destructor ('op finally'); a {word} runs no code of its own when it is copied, moved or destroyed",
+                )
+
+                return true
+            }
+        }
+
         if in_ext && (subs || k == TokenKind::OpArrow || k == TokenKind::KwFinally) {
             self._err(
                 f,

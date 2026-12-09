@@ -501,26 +501,13 @@ extend InterfaceEmitter {
             // A static's value is its definition's (_static_defs), never an
             // in-class initializer, which C++ refuses on a non-const static.
             if !f->is_static() {
-                var dflt = self._field_default(f)
+                var dflt = self._member_default(f, d, !payload && !is_union)
                 // A union's one initializer is its first member's: `{}`
                 // keeps the union default-constructible (C++ deletes its
                 // default constructor when a member's is non-trivial, as a
-                // struct whose fields are zeroed below is) and zeroes it.
-                if dflt.size() == 0
-                    && !payload
-                    && (is_union && union_first
-                        || !is_union && DeclFacts::field_zero_by_default(f)) {
+                // struct whose fields are zeroed is) and zeroes it.
+                if dflt.size() == 0 && !payload && is_union && union_first {
                     dflt = "{}"
-                }
-
-                // `{}` would copy-list-initialize an explicit-default
-                // member of an imported aggregate: value-initialized by
-                // `= T()` instead, as a local of it is (EmitIR::_var_init).
-                if dflt.size() == 0
-                    && !payload
-                    && !is_union
-                    && DeclFacts::field_list_init_refused(f) {
-                    dflt = " = " + self._spell->value_init(f->type_, &null, d)
                 }
 
                 union_first = false
@@ -593,6 +580,24 @@ extend InterfaceEmitter {
 
             cur_access = self._access(cur_access, vis_priv(), false, at)
             self._split_ctor_decls(m, d)
+        }
+
+        // Braces build a struct field by field whatever constructors it
+        // declares: the memberwise constructor is what they call.
+        if isa<Declarations::StructDecl>(d) && !payload && self._spell->declares_ctor(d) {
+            cur_access = self._access(cur_access, vis_pub(), false, at)
+            self._memberwise_ctor(d, at)
+        }
+
+        // f"{v}" on a struct with no conversion prints its fields
+        // (_fmt_fields); a tuple's record is no struct the user wrote.
+        if isa<Declarations::StructDecl>(d)
+            && !payload
+            && !d->is_implicit
+            && !cast<Declarations::StructDecl>(d)->is_null_type
+            && !cast<Declarations::StructDecl>(d)->has_ffi_linkage() {
+            cur_access = self._access(cur_access, vis_pub(), false, at)
+            self._fmt_fields(d, at)
         }
 
         // The comparisons derived from a member `op <=>` (_derived_cmps).

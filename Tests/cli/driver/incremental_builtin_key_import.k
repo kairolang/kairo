@@ -3,7 +3,6 @@
 // an `import builtin::string::*` it never uses, so the second compile must
 // reuse every builtin unit the first one stored.
 //
-// XFAIL: *
 // Importing builtin::string makes `Slice<u8>` live, and its walk reaches
 // sort_stable<u8>, slice_fill<u8> and their bounds' rows. Every builtin unit
 // that holds `Slice<u8>` then lists those instances `extern` and writes the

@@ -767,7 +767,7 @@ pub class EnumLayoutQuery {
     /// the structure for what C++ decides by the structure (an ADT is
     /// trivial exactly when its payloads are: its special members are
     /// defaulted then), off ClassLifecycle for a record.
-    fn trivial(self, t: *Type?) -> LifecycleTri {
+    pub fn trivial(self, t: *Type?) -> LifecycleTri {
         if t == &null || t->canonical == &null {
             return LifecycleTri::Unknown
         }

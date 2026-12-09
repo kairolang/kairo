@@ -31,10 +31,10 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only --kernel-mode 2>&1 || true; } | %FileCheck %s
 // CHECK-DAG: handler_container_reach.k:24:4: warning [SC392W]: the program defines no '@oom_handler': when it runs out of memory, the target's default handler runs
 // CHECK-DAG: handler_container_reach.k:26:{{[0-9]+}}: note [SC392N]: the program can run out of memory from here{{$}}
-// RUN: { %kairo %s --type-check-only --kernel-mode -DRETRY -D__KAIRO_OOM_HANDLER_SET 2>&1 || true; } | %FileCheck %s --check-prefix=RETRY
+// RUN: { %kairo %s --type-check-only --kernel-mode -DRETRY -D__KAIRO_OOM_HANDLER_SET__ 2>&1 || true; } | %FileCheck %s --check-prefix=RETRY
 // RETRY-NOT: defines no '@oom_handler'
 // RETRY: handler_container_reach.k:24:4: warning [SC392W]: the program defines no '@crash_handler': when it crashes, the target's default handler runs
 // RETRY: handler_container_reach.k:26:{{[0-9]+}}: note [SC392N]: the program can crash from here: an allocation fails, '@oom_handler' returns false, and the default out-of-memory path crashes
-// RUN: { %kairo %s --type-check-only --kernel-mode -DHALT -D__KAIRO_OOM_HANDLER_SET 2>&1 || true; } | %FileCheck %s --check-prefix=HALT --allow-empty
+// RUN: { %kairo %s --type-check-only --kernel-mode -DHALT -D__KAIRO_OOM_HANDLER_SET__ 2>&1 || true; } | %FileCheck %s --check-prefix=HALT --allow-empty
 // HALT-NOT: defines no '@oom_handler'
 // HALT-NOT: an allocation fails

@@ -22,6 +22,7 @@ LEVEL_FILE_RE = re.compile(r"_(" + "|".join(sorted({lv for ls in LEVELS.values()
 WIDENED_TYPES = {"ModeT"}
 HOLDER_RE = re.compile(r"([A-Z]\w*\(.*\))\.(\w+\(\))")
 BK = "@@BK@@"       # stands for the backend in a per-function cold function's name until branches are grouped
+ARCH = "@@A:{}@@"   # stands for an architecture in a cold function's name: its plan joins the target's when the rest is the same
 
 
 def rewrite(expr, fn):
@@ -534,7 +535,7 @@ class Gen:
                         if p.mode in ("@inout", "@move"):
                             raise GenError(path, cand.line, f"an outcome reads the {p.mode} parameter '{p.name}': write this backend by hand")
                         want.append((p.name, p.type))
-                cname = f"{fn.name}_cold_{BK}{'_' + arch if arch else ''}{'_' + f.name if probe else ''}"
+                cname = f"{fn.name}_cold_{BK}{ARCH.format(arch) if arch else ''}{'_' + f.name if probe else ''}"
                 sig = f"priv fn {cname}({', '.join(f'{n}: {ty}' for n, ty in want)})" \
                     + (f" panic({fn.panic}!)" if fn.panic else "") + (f" -> {fn.ret}" if fn.ret else "")
                 cold = ["@cold_path", "@no_inline", sig + " {"] + ind(([f"const code = {code}"] if uses_code else []) + body) + ["}"]
@@ -583,7 +584,8 @@ class Gen:
         note["result"] = res
         if not probe:
             if eintr == "retry":
-                return hoist + ["loop {"] + ind(decl + [callst, f"if {ok_t} {{ {ret(res)} }}"] + fail) + ["}"], cold
+                tail, cold = self.retry(t, fn, f, arch, args, decl, ok_t, res, fail, outs, cold, path, cand.line)
+                return hoist + decl + [callst, f"@likely if {ok_t} {{ {ret(res)} }}"] + tail, cold
             return hoist + decl + [callst, f"@likely if {ok_t} {{ {ret(res)} }}"] + fail + ([ret(res)] if flows else []), cold
         if (f.family, cap) != ("linux", "neg") or "enosys" not in f.attrs.get("probe", ""):
             raise GenError(path, cand.line, f"'{f.name}' is newer than the floor of {t} and has no Linux @probe(enosys): "
@@ -603,6 +605,50 @@ class Gen:
             inner = decl + [callst, f"if {ok_t} {{ {ret(res)} }}"] + learn + [f"if {flag} == 1 {{"] \
                 + ind(fail + ([ret(res)] if flows else [])) + ["}"]
         return [f"if {flag} != 2 {{"] + ind(hoist + inner) + ["}"], cold
+
+    def retry(self, t, fn, f, arch, args, decl, ok_t, res, fail, outs, cold, path, line):
+        """(hot lines, cold lines) of a call whose EINTR class is `retry`. The hot part is the call, its
+        success test and a tail call: a loop there keeps the arguments in callee-saved registers on the
+        success path too (R3). The cold `<fn>_retry_<backend>` takes the call's arguments and its failed
+        result, re-issues the call while it is interrupted and fails as the hot part would have otherwise.
+        It takes the arguments as made, not the function's parameters: a syscall leaves its argument
+        registers as they were, so passing them on costs moves and no saves."""
+        ret = (lambda v: f"return {v}") if fn.ret else (lambda v: "return")
+        word = lambda n: rf"(?<![\w.]){n}(?!\w)"
+        mine = {n for n, _, _, _ in outs}
+        taken, again = [], []       # (name, type, value) the retry takes; the arguments of its call
+        for i, a in enumerate(args):
+            if LITERAL_RE.fullmatch(a) or a == "&null" or a.removeprefix("unsafe &") in mine:
+                again.append(a)     # a constant, or an out the retry declares itself
+            else:
+                taken.append((f"c{i}", self.qtype(t, f.params[i]), a))
+                again.append(f"c{i}")
+        text = " ".join(fail + [res])
+        # what the failure and the result read besides the call: the first result, its outs, parameters
+        first_r = [("r0", self.qtype(t, f.ret), "r")] if f.ret != "void" and re.search(word("r"), " ".join(fail)) else []
+        first_o = [(n + "0", ty, n) for n, ty, _, _ in outs if re.search(word(n), " ".join(fail))]
+        params = [p for p in fn.params if re.search(word(p.name), text)]
+        for p in params:
+            if p.mode == "@move":
+                raise GenError(path, line, f"the call of '{fn.name}' is retried and reads the @move parameter '{p.name}': write this backend by hand")
+        own = {n for n, _, _ in taken + first_r + first_o}
+        if any(p.name in own for p in fn.params):
+            raise GenError(path, line, f"a parameter of '{fn.name}' has a name the retry gives its own values ({', '.join(sorted(own))}): rename it")
+        first = fail
+        for n, _, was in first_r + first_o:
+            first = [re.sub(word(was), n, ln) for ln in first]
+        name = f"{fn.name}_retry_{BK}{ARCH.format(arch) if arch else ''}"
+        sig = f"priv fn {name}(" + ", ".join([f"{n}: {ty}" for n, ty, _ in taken + first_r + first_o]
+                                            + [f"{p.mode + ' ' if p.mode else ''}{p.name}: {p.type}" for p in params]) + ")" \
+            + (f" panic({fn.panic}!)" if fn.panic else "") + (f" -> {fn.ret}" if fn.ret else "")
+        call = f"{'' if f.family == 'standin' else 'unsafe '}{f.qual()}({', '.join(again)})"
+        callst = call if f.ret == "void" else f"const {ptr(f.ret)}r = {call}"
+        # the first failure is read before anything else runs: errno is still the call's
+        body = first + ["loop {"] + ind(decl + [callst, f"if {ok_t} {{ {ret(res)} }}"] + fail) + ["}"]
+        tail = f"{name}(" + ", ".join([v for _, _, v in taken + first_r + first_o]
+                                     + [("&" if p.mode == "@inout" else "") + p.name for p in params]) + ")"
+        return [f"return {tail}"] if fn.ret else [tail, "return"], \
+            cold + ([""] if cold else []) + ["@cold_path", "@no_inline", sig + " {"] + ind(body) + ["}"]
 
     def maxlen(self, t, f, path, line):
         """The length limit @maxlen gives `f` on `t`, as text, or ''."""
@@ -697,9 +743,10 @@ class Gen:
             variants = []
             for arch in sorted(a for a in self.floors.get(t, {}) if a):
                 v = self.plan(src, fn, t, arch, line)
-                if v[0] != hot:
-                    variants.append((ARCH_GUARDS[arch], v[0]))
-                    cold = cold + v[1]
+                tag = ARCH.format(arch)
+                if [ln.replace(tag, "") for ln in v[0]] != list(hot):
+                    variants.append((ARCH_GUARDS[arch], [ln.replace(tag, "_" + arch) for ln in v[0]]))
+                    cold = cold + ([""] if cold and v[1] else []) + [ln.replace(tag, "_" + arch) for ln in v[1]]
                 else:
                     del self.info[(fn.module, fn.name)][f"{t}/{arch}"]
             bodies[t] = (tuple(chain(variants, hot)), tuple(cold), line.line)

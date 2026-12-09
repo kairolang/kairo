@@ -85,7 +85,6 @@ fn f(p: *T) {
 // SUGAR: attributed_expr_stmt.k:21:5: error [SC116E]: the expression attribute '@a' is not yet supported
 // SUGAR: attributed_expr_stmt.k:21:8: error [SC116E]: the expression attribute '@b' is not yet supported
 // SUGAR: attributed_expr_stmt.k:23:5: error [SC145E]: unknown attribute '@repeat'
-// SUGAR: attributed_expr_stmt.k:25:5: error [SC145E]: unknown attribute '@always_inline'
 // SUGAR: attributed_expr_stmt.k:27:5: error [SC145E]: unknown attribute '@note'
 // SUGAR: attributed_expr_stmt.k:29:5: error [SC145E]: unknown attribute '@lbl'
 // RUN: sed -e '/^@create/d' -e '/    @destroy p/d' -e '/    @create T()/d' %s > %t.k
@@ -93,8 +92,8 @@ fn f(p: *T) {
 // GATE: :18:5: error [SC116E]: the expression attribute '@a' is not yet supported
 // GATE: :18:8: error [SC116E]: the expression attribute '@b' is not yet supported
 // The statement and declaration attributes no compiler rule knows are
-// AttributeCheck's (unknown attribute); `@deprecated` and `@likely` are known.
+// AttributeCheck's (unknown attribute); `@deprecated`, `@likely` and
+// `@always_inline` (on the local function `g`) are known.
 // GATE: :20:5: error [SC145E]: unknown attribute '@repeat'
-// GATE: :22:5: error [SC145E]: unknown attribute '@always_inline'
 // GATE: :24:5: error [SC145E]: unknown attribute '@note'
 // GATE: :26:5: error [SC145E]: unknown attribute '@lbl'

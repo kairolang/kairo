@@ -22,11 +22,11 @@
 // RUN: cmp %t.d/a1/prog %t.d/a3/prog
 //
 // The record travels in the object, in a section the link drops: the
-// objects have it, the binary does not, and it is the same binary a build
-// without --cache-dir links.
+// objects have it, the binary does not, and it is the same binary an
+// uncached build (--no-cache) links.
 // RUN: %objdump -h %t.d/c/main.o | %FileCheck %s --check-prefix=OBJ
 // OBJ: {{\.kairo\.cache|__cache|\.kcache}}
 // RUN: %objdump -h %t.d/a2/prog | %FileCheck %s --check-prefix=BIN
 // BIN-NOT: {{\.kairo\.cache|__cache|\.kcache}}
-// RUN: cd %t.d && env KAIRO_NO_CACHE=0 %kairo -I %t.d/s %t.d/s/main.k -o %t.d/a0/prog
+// RUN: cd %t.d && env KAIRO_NO_CACHE=0 %kairo -I %t.d/s %t.d/s/main.k -o %t.d/a0/prog --no-cache
 // RUN: cmp %t.d/a0/prog %t.d/a2/prog

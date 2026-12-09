@@ -350,33 +350,45 @@ pub class AttrFacts {
         return AttrFacts::bare(AttrFacts::find(d, LangAttrs::relocatable()))
     }
 
-    /// `e` is `@layout(declared)` as it must be written: one argument, the
-    /// bare word. Anything else is no layout request (AttributeCheck
-    /// reports it), so a misspelt one never pins a record.
-    pub static fn layout_is_declared(e: *AnnotationEntry?) -> bool {
+    /// The layout `e`, an `@layout` entry, names as it must be written: one
+    /// argument, a bare word, `declared` or `c`. "" for anything else
+    /// (AttributeCheck reports it), so a misspelt one never pins a record.
+    pub static fn layout_word(e: *AnnotationEntry?) -> string {
         if e == &null || e->args.size() != 1 {
-            return false
+            return ""
         }
 
         var *a = e->args[0]
         if a == &null || !isa<NamedIdentExpr>(a) {
-            return false
+            return ""
         }
 
         var *id = cast<NamedIdentExpr>(a)
         if id->generic_args.size() != 0 || id->empty_arg_list {
-            return false
+            return ""
         }
 
-        return id->ctx->get_spelling(id->name) == LangAttrs::layout_declared()
+        var w = id->ctx->get_spelling(id->name)
+        if w == LangAttrs::layout_declared() || w == LangAttrs::layout_c() {
+            return w
+        }
+
+        return ""
     }
 
-    /// `@layout(declared)` on `d` (a class, a struct or an enum with
-    /// payloads): its fields are stored in declared order.
+    /// `@layout(declared)` or `@layout(c)` on `d` (a class, a struct or an
+    /// enum with payloads; `c` a struct only): its fields are stored in
+    /// declared order.
     pub static fn keeps_declared_order(d: *Decl?) -> bool {
-        return AttrFacts::layout_is_declared(
+        return AttrFacts::layout_word(AttrFacts::find(d, LangAttrs::layout())).size() > 0
+    }
+
+    /// `@layout(c)` on `d`, a struct: declared order, and every field
+    /// trivial (FieldOrderLint checks the fields).
+    pub static fn layout_is_c(d: *Decl?) -> bool {
+        return AttrFacts::layout_word(
             AttrFacts::find(d, LangAttrs::layout()),
-        )
+        ) == LangAttrs::layout_c()
     }
 
     /// `t` is a record that is `@relocatable` itself (the attribute on it,

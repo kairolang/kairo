@@ -20,6 +20,7 @@ ffi "c++" import "llvm/Support/raw_ostream.h"
 
 import API::FS::LinkFS
 import Native::Locale::init_process_locale
+import Native::ObjCache::objcache_note_exe
 import std::c_char
 
 /// ### Returns
@@ -36,6 +37,7 @@ import std::c_char
 /// guard), which every later reader of the command line expects.
 pub fn init_runtime(@inout argc: i32,
                     @inout argv: unsafe *(unsafe *c_char)) -> unsafe *llvm::InitLLVM {
+    objcache_note_exe()
     LinkFS::use_sibling_symbolizer()
     var unsafe *init_llvm = @cxx::new llvm::InitLLVM(&argc, &argv)
     llvm::InitializeAllTargetInfos()

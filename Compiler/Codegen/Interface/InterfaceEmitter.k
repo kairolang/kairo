@@ -110,6 +110,8 @@ import AST::EnumNiche::enum_has_niche_trait
 import AST::Kind::DeclKind::DeclKind
 import AST::LangItems::{
     ABORT_EXIT_CODE,
+    FMT_DEBUG,
+    FMT_SHIFT_FLAGS,
     LangMembers,
     LowerTargets,
     fmt_put_name,
@@ -196,6 +198,7 @@ pub enum HelperBlock derives u32 {
     ValueParam   = 1 << 19, ///< _value_param_helpers (`::__kairo_param`).
     Derives      = 1 << 20, ///< LowerTargets::derives_concept.
     NonNull      = 1 << 21, ///< LowerTargets::nonnull_ptr.
+    SiteLink     = 1 << 22, ///< _site_link_hooks.
 }
 
 /// HelperBlock's variants are its FlagSet's bits (Support/FlagSet.k).
@@ -308,8 +311,9 @@ pub class InterfaceEmitter {
     /// number spelled as a class calling that class's put
     /// (LowerTargets::fmt_self_mark), a string, a
     /// pointer's address, a plain enum's discriminant, a record's `repr()`,
-    /// its `op as` string (each its own member or an extension's), its
-    /// address, and a static_assert for anything
+    /// its `op as` string (each its own member or an extension's), a `T?`'s
+    /// value or `null`, a fixed array's elements, a struct's fields
+    /// (_fmt_fields, each field in its `?` form), its address, and a static_assert for anything
     /// else, which is that instance's error. A conversion that answers only
     /// on a mutable value is that error too on a const one: the concrete
     /// hole is SC063E there, never the address form. An address print
@@ -378,7 +382,18 @@ pub class InterfaceEmitter {
         // a conversion only a mutable value has, asked on a const one
         var mut = " else if constexpr (requires (U& w) { "
         var bad = "; }) static_assert(sizeof(U) == 0, \"an f-string hole in a generic body calls a repr() or op as that is not const on a const value of this instance's type\");"
-        out += " template <class B, class T> inline void " + LowerTargets::fmt_dyn() + "(B& b, T&& v, const " + byt + "* n, " + sz + " nl, unsigned long long s) {" + " using U = __remove_cvref(T); using S = __remove_cvref(decltype(b.finish()));"
+        // A struct's fields (InterfaceEmitter::_fmt_fields) put through
+        // this: declared first, so the member template that calls it
+        // through `fp` needs no declaration of its own.
+        var fp = LowerTargets::fmt_field_put()
+        // each field in its `?` form, a string or char quoted and escaped:
+        // unquoted, a field's text could pass for the struct's own syntax
+        var dbg = f"{(FMT_DEBUG as u64) << FMT_SHIFT_FLAGS}ULL"
+        var put = " template <class B, class T> inline void " + LowerTargets::fmt_dyn() + "(B& b, T&& v, const " + byt + "* n, " + sz + " nl, unsigned long long s)"
+        out += put.copy() + ";"
+        out += " struct " + fp + " { template <class B> static void text(B& b, const char* t, " + sz + " n, " + sz + " cp) { b.text(reinterpret_cast<const " + byt + "*>(t), n, cp); }"
+        out += " template <class B, class T> static void value(B& b, const T& v, const char* t, " + sz + " n) { ::" + LowerTargets::fmt_dyn() + "(b, v, reinterpret_cast<const " + byt + "*>(t), n, " + dbg + "); } };"
+        out += put + " {" + " using U = __remove_cvref(T); using S = __remove_cvref(decltype(b.finish()));"
         out += " if constexpr (__is_same(U, char)) b.put_u8(static_cast<" + byt + ">(v), s);"
         for var i: usize = 0; i < kinds.size(); ++i {
             var k = kinds[i]
@@ -403,6 +418,11 @@ pub class InterfaceEmitter {
         out += " else if constexpr (__is_same(U, S)) b.put_str(v, s);"
         out += " else if constexpr (__is_pointer(U)) " + adr + "(b, reinterpret_cast<" + sz + ">(v), n, nl, s);"
         out += " else if constexpr (__is_enum(U)) b.put_i64(static_cast<long long>(v), s);"
+        // a `T?` (the Null record: is_null() and __value()) as its value or
+        // `null`, a fixed array as its elements in brackets
+        var lit = "reinterpret_cast<const " + byt + "*>("
+        out += " else if constexpr (requires { v." + LowerTargets::nullable_is_null() + "(); v." + LowerTargets::nullable_value() + "(); }) { if (v." + LowerTargets::nullable_is_null() + "()) b.text(" + lit + "\"null\"), 4, 4); else ::" + LowerTargets::fmt_dyn() + "(b, v." + LowerTargets::nullable_value() + "(), n, nl, s); }"
+        out += " else if constexpr (__is_array(U)) { b.text(" + lit + "\"[\"), 1, 1); for (" + sz + " i = 0; i < __array_extent(U, 0); ++i) { if (i != 0) b.text(" + lit + "\", \"), 2, 2); ::" + LowerTargets::fmt_dyn() + "(b, v[i], n, nl, s); } b.text(" + lit + "\"]\"), 1, 1); }"
         out += " else if constexpr (requires { v.repr(); }) b.put_str(v.repr(), s);"
         out += mut.copy() + "w.repr()" + bad
         out += " else if constexpr (requires { " + fc + "<U, S, 0>::" + get + "(v); }) b.put_str(" + fc + "<U, S, 0>::" + get + "(v), s);"
@@ -411,6 +431,9 @@ pub class InterfaceEmitter {
         out += " else if constexpr (__is_class(U) && requires (U& w) { static_cast<S>(w)" + bad
         out += " else if constexpr (requires { " + fc + "<U, S, 1>::" + get + "(v); }) b.put_str(" + fc + "<U, S, 1>::" + get + "(v), s);"
         out += mut.copy() + fc + "<U, S, 1>::" + get + "(w)" + bad
+        // a struct with no conversion: its fields, padded as one text
+        var ff = "." + LowerTargets::fmt_fields() + "("
+        out += " else if constexpr (requires { v" + ff + "b, " + fp + "{}); }) { unsigned long long p = s & ~" + dbg + "; if (p == 0) v" + ff + "b, " + fp + "{}); else { B t; v" + ff + "t, " + fp + "{}); b.put_str(t.finish(), p); } }"
         out += " else if constexpr (__is_class(U)) " + adr + "(b, reinterpret_cast<" + sz + ">(" + LowerTargets::clang_addressof() + "(v)), n, nl, s);"
         out += " else static_assert(sizeof(U) == 0, \"an f-string hole in a generic body has no formatter for this instance's type\"); }"
 
@@ -572,6 +595,20 @@ pub class InterfaceEmitter {
                     ) + "(reinterpret_cast<const unsigned char*>(\"" + dz + "\"), " + f"{dz.size()}" + ", " + f"{ABORT_EXIT_CODE}" + "); }",
                 )
             } else {
+                // The runtime's entry, for an `assert` (EmitIR::_assert):
+                // with the builtin library rt/crash.h declares it, without
+                // it (--freestanding) nothing else does.
+                if self._cg->opts.no_builtins {
+                    self._cg->out()->spell(
+                        self._tu_at(),
+                        LowerTargets::rt_crash_exit_decl(
+                            LowerTargets::cxx_size_t(),
+                        ),
+                    )
+
+                    self._cg->out()->brk()
+                }
+
                 self._cg->out()->spell(
                     self._tu_at(),
                     "extern \"C\" [[noreturn, gnu::cold]] void " + LowerTargets::div_zero_fn() + "() noexcept;",
@@ -1033,6 +1070,14 @@ pub class InterfaceEmitter {
         if !self.written.has(HelperBlock::SiteType) && unwrap!(self._cg->tu)->panic_sites.size() > 0 {
             self._cg->out()->unanchored(true)
             self._site_type(header)
+            self._cg->out()->unanchored(false)
+        }
+
+        // Under the interface PCH the table's code came with the PCH, which
+        // leaves its constructor out (_site_type): a TU with sites writes it.
+        if !self.pch_stream && !self.written.has(HelperBlock::SiteLink) && unwrap!(self._cg->tu)->panic_sites.size() > 0 {
+            self._cg->out()->unanchored(true)
+            self._site_link_hooks()
             self._cg->out()->unanchored(false)
         }
 

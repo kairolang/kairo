@@ -39,10 +39,11 @@ OPS = {
 }
 
 
-# syscalls sys may make per operation beyond the os calls. thread: sys blocks
-# every signal across pthread_create and the new thread restores the mask
-# (rt_sigprocmask 3 times); glibc 2.32 and musl do the same inside
-# pthread_create, glibc 2.31 does not.
+# syscalls sys may make per operation beyond the os calls. thread: where the
+# libc is not known to block every signal inside pthread_create, sys does it
+# around the call and the new thread restores the mask (rt_sigprocmask 3
+# times). musl does it itself, so there sys adds none; glibc does from 2.32,
+# but a gnu program built on the 2.31 floor runs on 2.31, so sys keeps it.
 EXTRA = {"thread": 3}
 # the operations --check-calls runs; poll_epoll needs a test build
 CALL_OPS = ["read", "write", "open_close", "metadata", "rand", "map", "sync", "net", "thread", "poll"]

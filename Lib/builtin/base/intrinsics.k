@@ -580,13 +580,13 @@ pub inline fn <F> __builtin_fn_speculatable(f: *const F) -> bool {
 // of whose files writes the attribute: the driver then defines the macro for
 // every file it compiles, and the functions below call the handler in place
 // of the runtime.
-eval if defined!(__KAIRO_CRASH_HANDLER_SET) {
+eval if defined!(__KAIRO_CRASH_HANDLER_SET__) {
     ffi "c" {
         fn kairo_crash_handler(msg: unsafe *const u8, len: usize, exit_code: i32) -> !
     }
 }
 
-eval if defined!(__KAIRO_SIGNAL_HANDLER_SET) {
+eval if defined!(__KAIRO_SIGNAL_HANDLER_SET__) {
     ffi "c" {
         fn kairo_signal_handler(msg: unsafe *const u8, len: usize, signal: i32) -> !
     }
@@ -602,7 +602,7 @@ eval if defined!(__KAIRO_SIGNAL_HANDLER_SET) {
 /// - `exit_code`: The process exit status.
 ///   \safety `msg` must be valid for reads of `len` bytes.
 pub inline fn __builtin_crash(msg: *const u8, len: usize, exit_code: i32) -> ! {
-    eval if defined!(__KAIRO_CRASH_HANDLER_SET) {
+    eval if defined!(__KAIRO_CRASH_HANDLER_SET__) {
         unsafe {
             kairo_crash_handler(msg as unsafe *const u8, len, exit_code)
         }
@@ -622,7 +622,7 @@ pub inline fn __builtin_crash(msg: *const u8, len: usize, exit_code: i32) -> ! {
 ///
 /// \safety `msg` must be valid for reads of `len` bytes (a null `msg` is an empty message).
 pub inline fn __builtin_crash_abort(msg: *const u8, len: usize) -> ! {
-    eval if defined!(__KAIRO_CRASH_HANDLER_SET) {
+    eval if defined!(__KAIRO_CRASH_HANDLER_SET__) {
         unsafe {
             kairo_crash_handler(msg as unsafe *const u8, len, 134)
         }
@@ -641,7 +641,7 @@ pub inline fn __builtin_crash_abort(msg: *const u8, len: usize) -> ! {
 ///
 /// \safety `msg` must be valid for reads of `len` bytes.
 pub inline fn __builtin_signal(msg: *const u8, len: usize, signal: SIGNAL) -> ! {
-    eval if defined!(__KAIRO_SIGNAL_HANDLER_SET) {
+    eval if defined!(__KAIRO_SIGNAL_HANDLER_SET__) {
         unsafe {
             kairo_signal_handler(msg as unsafe *const u8, len, signal as i32)
         }

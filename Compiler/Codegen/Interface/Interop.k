@@ -367,10 +367,7 @@ extend InterfaceEmitter {
         if user {
             self._cg->out()->spell(at, LowerTargets::crash_handler_decl(z))
         } else {
-            self._cg->out()->spell(
-                at,
-                "extern \"C\" __attribute__((noreturn)) void " + exit + "(const unsigned char* msg, " + z + " len, int code) noexcept;",
-            )
+            self._cg->out()->spell(at, LowerTargets::rt_crash_exit_decl(z))
         }
 
         self._cg->out()->brk()
@@ -453,9 +450,9 @@ extend InterfaceEmitter {
         var di = "{ " + z + " pw[20]; int np = 0; " + z + " q = 1; pw[np++] = 1; while (q <= static_cast<" + z + ">(-1) / 10 && q * 10 <= i) { q *= 10; pw[np++] = q; } while (np > 0) { " + z + " w = pw[--np]; unsigned char c = 48; while (i >= w) { i -= w; ++c; } b[at++] = c; } } "
         var dn = "{ " + z + " pw[20]; int np = 0; " + z + " q = 1; pw[np++] = 1; while (q <= static_cast<" + z + ">(-1) / 10 && q * 10 <= n) { q *= 10; pw[np++] = q; } while (np > 0) { " + z + " w = pw[--np]; unsigned char c = 48; while (n >= w) { n -= w; ++c; } b[at++] = c; } } "
         var fail_body = "unsigned char b[80]; " + z + " at = 0; " + lead + "if (neg) { b[at++] = 45; i = 0 - i; } " + di + mid + dn + die
-        // A freestanding image links no runtime: with no handler of the
-        // program's to tell, the check traps.
-        if self._cg->opts.freestanding && !user {
+        // A freestanding image with no os layer links no runtime: with no
+        // handler of the program's to tell, the check traps.
+        if self._cg->opts.freestanding && !self._cg->opts.runtime_linked && !user {
             fail_body = "(void)i; (void)neg; (void)n; __builtin_trap();"
         }
 

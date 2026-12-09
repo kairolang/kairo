@@ -12,6 +12,11 @@ fn main() -> i32 {
     return 0
 }
 
+@crash_handler
+fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
+    while true { }
+}
+
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only --mllvm=-kairo-no-such-option 2>&1 || true; } | %FileCheck %s --check-prefix=MLLVM
 // MLLVM: Unknown command line argument '-kairo-no-such-option'

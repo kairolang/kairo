@@ -74,6 +74,28 @@
 ///
 ///   The warning is OPT003W, its note OPT003N.
 ///
+///   \par A reordered struct at an `ffi "c"` signature
+///     C reads a struct's fields in declared order, so a struct stored in
+///     another order is an error (SC394E) as a parameter or the return of
+///     an `ffi "c"` function, by value or through any number of pointers,
+///     and so is a struct holding one by value at any depth (through fields,
+///     fixed arrays and `?`; a pointer field is only an address). The note
+///     is at the reordered record, and the fix-it puts `@layout(declared)`
+///     on it. Unlike the warning, this holds in library code too, and the
+///     ffi declarations are reached through `ffi` blocks and modules.
+///
+///   \par `@layout(c)`
+///     A struct marked `@layout(c)` keeps declared order (the layout reads
+///     the attribute), and each of its fields must be trivial, copied and
+///     destroyed as bytes: EnumLayoutQuery::trivial, the answer the layout
+///     itself keys on. A field that is not is SC397E at the field, with a
+///     note at the attribute. So is a field holding by value a record
+///     stored in another order (the SC394E question), since C would read it
+///     at the wrong offsets, and a field whose type only an instance knows
+///     (a generic parameter's): the marker asserts plain data where it is
+///     written. Checked here because the answer needs the lifecycle facts,
+///     which AttributeCheck runs before.
+///
 ///   Phase: after the lowerings and EnumLayoutQuery::sweep, so every ADT
 ///   is laid out and every `T?` has its record; it reads only the
 ///   declarations the user wrote.
@@ -92,18 +114,38 @@ import AST::DeclFacts::{
     dc_of,
     decl_generic_params,
     decl_is_imported,
+    decl_name,
+    decl_name_tok,
     variant_stored_payload,
 }
-import AST::Node::Base::Decl
-import AST::Node::Casting::dyn_cast
+import AST::LangItems::LangAttrs
+import AST::Node::Base::{
+    Decl,
+    Type,
+}
+import AST::Node::CanonicalNodes::{
+    RecordType,
+    canon_unqual,
+}
+import AST::Node::Casting::{
+    dyn_cast,
+    dyn_cast_if_present,
+}
 import AST::Node::Declarations::{
     ClassDecl,
     EnumDecl,
     EnumVariantDecl,
+    FFIBlockDecl,
     FieldDecl,
+    FunctionDecl,
     StructDecl,
 }
 import AST::Node::Program::TopLevelKind
+import AST::Node::Types::{
+    FixedArrayType,
+    PointerType,
+    strip_nullables,
+}
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
@@ -114,17 +156,20 @@ import Optimize::FieldOrder::{
     field_order_pick,
     field_order_size,
 }
+import Sema::Check::ClassLifecycle::LifecycleTri
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Token::Token::Token
 
-/// The pass. Read-only: emits warnings, writes nothing to the AST.
+/// The pass. Read-only: emits diagnostics, writes nothing to the AST.
 pub class FieldOrderLint {
     pub var  sc: *SemaContext
     priv var _q: EnumLayoutQuery
     /// -Wfield-order: the records the compiler reorders itself are
     /// reported too.
     priv var _all: bool = false
+    /// OPT003W is reported: not in library code, which no user reorders.
+    priv var _lint: bool = false
 
     fn FieldOrderLint(self, sc: *SemaContext) {
         self.sc = sc
@@ -137,12 +182,9 @@ pub class FieldOrderLint {
             return
         }
 
-        if self.sc->in_library() {
-            return
-        }
-
         var *ci = self.sc->ctx->ci
-        self._all = ci != &null && ci->diag.wfield_order
+        self._lint = !self.sc->in_library()
+        self._all  = ci != &null && ci->diag.wfield_order
         var *items = &unwrap!(tu->program)->items
         for var i: usize = 0; i < items->size(); ++i {
             var item = *items->get(i)
@@ -157,15 +199,36 @@ pub class FieldOrderLint {
             return
         }
 
+        var *fd? = dyn_cast<FunctionDecl>(d)
+        if fd != &null {
+            self._check_ffi_c(fd)
+            return
+        }
+
+        var *fb? = dyn_cast<FFIBlockDecl>(d)
+        if fb != &null {
+            for var i: usize = 0; i < fb->body.size(); ++i {
+                self._walk(fb->body[i])
+            }
+
+            return
+        }
+
         var *sd? = dyn_cast<StructDecl>(d)
         var *cd? = dyn_cast<ClassDecl>(d)
         var *en? = dyn_cast<EnumDecl>(d)
-        if sd != &null && !sd->has_ffi_linkage() && !sd->is_adt_payload {
-            self._check_record(d, sd->name)
-        } else if cd != &null && !cd->has_ffi_linkage() {
-            self._check_record(d, cd->name)
-        } else if en != &null {
-            self._check_enum(en)
+        if sd != &null && AttrFacts::layout_is_c(sd) {
+            self._check_layout_c(unwrap!(sd))
+        }
+
+        if self._lint {
+            if sd != &null && !sd->has_ffi_linkage() && !sd->is_adt_payload {
+                self._check_record(d, sd->name)
+            } else if cd != &null && !cd->has_ffi_linkage() {
+                self._check_record(d, cd->name)
+            } else if en != &null {
+                self._check_enum(en)
+            }
         }
 
         var *dc? = dc_of(d)
@@ -176,6 +239,217 @@ pub class FieldOrderLint {
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             self._walk(*dc->dc_decls.get(i))
         }
+    }
+
+    /// SC397E for each field of the `@layout(c)` struct `sd` that is not
+    /// plain data: not trivial, of a type only an instance knows, or
+    /// holding a reordered record by value. A static field is no part of
+    /// the layout.
+    priv fn _check_layout_c(self, sd: *StructDecl) {
+        var *attr? = AttrFacts::find(sd, LangAttrs::layout())
+        var sn     = self.sc->ctx->get_spelling(sd->name)
+        for var i: usize = 0; i < sd->fields.size(); ++i {
+            var *f = sd->fields[i]
+            if f == &null || f->is_static() || f->type_ == &null {
+                continue
+            }
+
+            var nm          = self.sc->ctx->get_spelling(f->name)
+            var tri         = self._q.trivial(f->type_)
+            var bad: *Decl? = null
+            if tri == LifecycleTri::Yes {
+                bad = self._reordered_in(f->type_, 0)
+            }
+
+            var why = ""
+            if tri == LifecycleTri::No {
+                why = "is not trivial: copying or destroying its type runs code, and '@layout(c)' keeps only plain data"
+            } else if tri == LifecycleTri::Unknown && self._dependent(f->type_) {
+                why = "has a type only an instance knows, and '@layout(c)' asserts plain data where it is written"
+            } else if bad != &null {
+                var bn = decl_name(bad)
+                why = f"holds '{bn}', which stores its fields in another order than it declares them, and '@layout(c)' keeps the C layout at every depth"
+            } else {
+                continue
+            }
+
+            var at = unwrap!(f->type_)->range
+            if !at.is_valid() {
+                at = f->name.range
+            }
+
+            var b = self.sc->diag->report(
+                DiagID::SC397E,
+                at.start,
+                f"field '{nm}' of '{sn}' {why}",
+            )
+
+            b.first(at)
+            if bad != &null {
+                var bn = decl_name(bad)
+                b.insert(
+                    unwrap!(bad)->range.start,
+                    "@layout(declared) ",
+                    f"store '{bn}' in declared order with '@layout(declared)'",
+                )
+            }
+
+            if attr != &null {
+                b.note(
+                    DiagCode(DiagID::SC397N),
+                    unwrap!(attr)->range.start,
+                    f"'{sn}' is marked '@layout(c)' here; '@layout(declared)' keeps declared order with any fields",
+                )->child_first(unwrap!(attr)->range)
+            }
+
+            b.emit()
+        }
+    }
+
+    /// `t` names a generic parameter, or an instance of one, so only an
+    /// instance knows its fields.
+    priv fn _dependent(self, t: *Type?) -> bool {
+        var *c? = canon_unqual(unwrap!(t)->canonical)
+        return c != &null && (c->is_dependent() || c->is_instantiation_dependent())
+    }
+
+    /// The record C would read at other offsets than declared in a value
+    /// of type `t`: the struct or class `t` is, or one it holds by value at
+    /// any depth (through fixed arrays, `?` and fields), stored in another
+    /// order than it declares (EnumLayoutQuery::field_plan). Null when every
+    /// record in it keeps declared order. A pointer is only an address, so
+    /// it is not followed. SC394E and `@layout(c)` both ask this.
+    priv fn _reordered_in(self, t: *Type?, depth: u32) -> *Decl? {
+        if t == &null || unwrap!(t)->canonical == &null || depth > 64 {
+            return &null
+        }
+
+        var *c?  = canon_unqual(strip_nullables(unwrap!(t)->canonical))
+        var *fa? = dyn_cast_if_present<FixedArrayType>(c)
+        while fa != &null {
+            c  = canon_unqual(strip_nullables(fa->element))
+            fa = dyn_cast_if_present<FixedArrayType>(c)
+        }
+
+        var *rt? = dyn_cast_if_present<RecordType>(c)
+        if rt == &null {
+            return &null
+        }
+
+        return self._reordered_record(rt->decl, depth)
+    }
+
+    /// _reordered_in for the record `d` itself.
+    priv fn _reordered_record(self, d: *Decl?, depth: u32) -> *Decl? {
+        var plan = self._q.field_plan(d)
+        if plan.reordered {
+            var *rep? = NameLookup::representative(d)
+            if rep != &null {
+                return rep
+            }
+
+            return d
+        }
+
+        for var i: usize = 0; i < plan.fields.size(); ++i {
+            var *r? = self._reordered_in(plan.fields[i]->type_, depth + 1)
+            if r != &null {
+                return r
+            }
+        }
+
+        return &null
+    }
+
+    /// SC394E for each parameter and the return of `ffi "c"` function `f`
+    /// that hands C a struct stored in another order than declared.
+    priv fn _check_ffi_c(self, f: *FunctionDecl) {
+        if !f->is_ffi_c() || decl_is_imported(f) {
+            return
+        }
+
+        for var i: usize = 0; i < f->params.size(); ++i {
+            var *p = f->params[i]
+            if p != &null {
+                self._check_ffi_c_type(p->type_)
+            }
+        }
+
+        self._check_ffi_c_type(f->return_type)
+    }
+
+    /// The struct `t` is, or points to through pointers and `?`: what an
+    /// `ffi "c"` signature hands C by value or by address. Null for any
+    /// other type.
+    priv fn _passed_struct(self, t: *Type?) -> *StructDecl? {
+        if t == &null {
+            return &null
+        }
+
+        var *cur? = unwrap!(t)->canonical
+        while cur != &null {
+            var *u?  = canon_unqual(strip_nullables(cur))
+            var *pt? = dyn_cast_if_present<PointerType>(u)
+            if pt != &null {
+                cur = pt->pointee
+                continue
+            }
+
+            var *rt? = dyn_cast_if_present<RecordType>(u)
+            if rt == &null {
+                return &null
+            }
+
+            return dyn_cast_if_present<StructDecl>(rt->decl)
+        }
+
+        return &null
+    }
+
+    priv fn _check_ffi_c_type(self, t: *Type?) {
+        var *sd? = self._passed_struct(t)
+        if sd == &null {
+            return
+        }
+
+        // the definition: a forward declaration has neither the fields nor
+        // the place the attribute goes
+        var *bad? = self._reordered_record(sd, 0)
+        if bad == &null {
+            return
+        }
+
+        var def: *Decl? = NameLookup::representative(sd)
+        if def == &null {
+            def = sd
+        }
+
+        var nm = decl_name(bad)
+        var at = unwrap!(t)->range
+        var msg = f"'{nm}' stores its fields in another order than it declares them, so it cannot cross an "
+        if def != bad {
+            var on = decl_name(def)
+            msg = f"'{on}' holds '{nm}', which stores its fields in another order than it declares them, so '{on}' cannot cross an "
+        }
+
+        msg.push_str("'ffi \"c\"' signature: C reads them in declared order")
+        var b = self.sc->diag->report(DiagID::SC394E, at.start, msg)
+
+        b.first(at)
+        b.insert(
+            unwrap!(bad)->range.start,
+            "@layout(declared) ",
+            f"store '{nm}' in declared order with '@layout(declared)'",
+        )
+
+        var nt = decl_name_tok(bad).range
+        b.note(
+            DiagCode(DiagID::SC394N),
+            nt.start,
+            f"'{nm}' is declared here, and its fields are reordered to leave less padding",
+        )->child_first(nt)
+
+        b.emit()
     }
 
     /// Each field's alignment raised to its own `@align`, as the layout

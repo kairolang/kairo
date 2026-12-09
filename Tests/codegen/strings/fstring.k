@@ -25,7 +25,7 @@ extend Id {
     fn repr(self) -> string { return f"Id#{self.n}" }
 }
 
-struct Bare { var v: i32 }
+class Bare { pub var v: i32 }
 
 fn bump(c: *i32, d: i32) -> i32 { *c = *c * 10 + d; return d }
 

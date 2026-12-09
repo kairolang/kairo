@@ -18,13 +18,16 @@ import re
 import subprocess
 import sys
 
-# extra instructions the sys side may take on success, each the count measured
-# on x86-64 baseline plus 2: the success test and its branch, and, where a
-# cold call can return (an interrupted call is retried, a raise propagates),
-# the callee-saved registers that keep the arguments across it. Inside a
-# caller's loop those saves leave the loop and the cost is the test and the
-# branch alone (Tests/sys/bench/run.py).
-BUDGET = {"read": 14, "write": 11, "monotonic_ns": 4, "map": 14, "send": 9, "recv": 9}
+# extra instructions the sys side may take on success, each exactly the count
+# measured on x86-64 baseline: one more (a load of ERR_MIN) fails. An
+# interrupted call is retried out of line, so on success nothing is kept across
+# a call: read and write pay the test, its branch and the moves around them. send and recv also pay for the socket kept
+# for their outcome and for the merge of the retry's result: a six-argument
+# syscall leaves no caller-saved register free, and the retry's result reaches
+# the return through a phi, so the backend calls the retry instead of jumping
+# to it. Inside a caller's loop those saves leave the loop and the cost is the
+# test and the branch alone (Tests/sys/bench/run.py).
+BUDGET = {"read": 9, "write": 6, "monotonic_ns": 2, "map": 12, "send": 13, "recv": 15}
 # the os call itself, which both sides make
 OS_CALL = re.compile(r"^syscall\b")
 OS_FN = "clock_gettime"

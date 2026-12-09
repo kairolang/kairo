@@ -910,8 +910,10 @@ pub class FunctionDecl
     /// names, and the declaration and definition heads agree on them.
     pub var hot_path:  bool = false ///< `@hot_path`: `[[gnu::hot]]`.
     pub var no_inline: bool = false ///< `@no_inline`: `__attribute__((noinline))`.
-    pub var cold_path: bool = false ///< `@cold_path`: `[[gnu::cold]]`.
-    pub var is_pure:   bool = false ///< `@pure`: `[[gnu::pure]]`; FnPurityCheck.
+    /// `@always_inline`: `__attribute__((always_inline))`; AlwaysInlineCheck.
+    pub var always_inline: bool = false
+    pub var cold_path:     bool = false ///< `@cold_path`: `[[gnu::cold]]`.
+    pub var is_pure:       bool = false ///< `@pure`: `[[gnu::pure]]`; FnPurityCheck.
     /// The calling convention (functions-declarations.mdx, "Calling
     /// conventions"): 0 the default (C), 1 `@preserve_most`, 2
     /// `@preserve_all`, 3 `@preserve_none` (LangAttrs::call_conv_name).
@@ -1028,6 +1030,7 @@ pub class FunctionDecl
         node->abi_at                  = SourceRange::invalid()
         node->hot_path                = false
         node->no_inline               = false
+        node->always_inline           = false
         node->cold_path               = false
         node->is_pure                 = false
         node->call_conv               = 0
@@ -1079,6 +1082,7 @@ pub class FunctionDecl
         node->abi_at                  = SourceRange::invalid()
         node->hot_path                = false
         node->no_inline               = false
+        node->always_inline           = false
         node->cold_path               = false
         node->is_pure                 = false
         node->call_conv               = 0

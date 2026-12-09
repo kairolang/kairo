@@ -7,6 +7,6 @@ fn main() -> i32 {
     return 0
 }
 
-// Corpus for sema/extend/final_extend_files.k: a final block over a type
-// whose own file already extends it (types.k line 5). Only blocks in a file
-// that sees the final block are judged, and types.k does not see this one.
+// Corpus for sema/extend/final_extend_files.k: a final block (line 3) over a
+// type whose own file already extends it (types.k line 5); this file sees
+// both blocks.

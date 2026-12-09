@@ -2573,3 +2573,135 @@ group = "preprocessor"
     operand other than `true`, `false`, `!`, `&&`, `||`, parentheses and `defined!`, or a
     `defined!` of a name that is no Kairo macro in a file that imports a header with `ffi`.
     """
+
+[S110]
+brief = "struct or union declares its own copy, move or destruction"
+group = "ast"
+
+    [S110.E]
+    explain = """
+    # a struct runs no code of its own when it is copied, moved or destroyed
+
+    a struct is its fields. copying a struct copies each field, moving it moves each field, and
+    destroying it destroys each field, each by that field's own rules. a struct body may declare
+    constructors and operators, but not a `@copy` constructor, a `@move` constructor or a
+    destructor (`op finally`), written out, `= default` or `= delete`. an `op finally` in an
+    `extend` block of a struct is refused the same way. a union follows the same rule.
+
+    ```kairo
+    struct Name {
+        var s: string
+        fn op finally(self) { }                              // error
+        @copy fn Name(self, const other: Self) { }           // error
+    }
+    ```
+
+    a field of a class type still runs that class's own copy, move and destructor.
+
+    ## how to fix
+
+    remove the member, or declare the type as a `class` if it needs its own copy, move or
+    destruction.
+    """
+
+    [S110.N]
+    explain = "Suggests declaring the type as a class."
+
+[S111]
+brief = "struct or union derives from another type"
+group = "ast"
+
+    [S111.E]
+    explain = """
+    # a struct cannot derive
+
+    a struct is its fields: it has no base type and nothing derives from it. `derives` is
+    written on a class. a struct implements an interface with `impl`.
+
+    ```kairo
+    struct Base { var x: i32 }
+    struct Point derives Base { var y: i32 }     // error
+    struct Point impl Show { var y: i32 }        // ok, if Show is an interface
+    ```
+
+    a union follows the same rule.
+
+    ## how to fix
+
+    declare the types as classes to inherit, or name an interface with `impl`.
+    """
+
+    [S111.N]
+    explain = "Names the two ways to keep the relation: a class, or `impl` for an interface."
+
+[S112]
+brief = "'virtual' or 'override' on a struct or union, or on one of its members"
+group = "ast"
+
+    [S112.E]
+    explain = """
+    # a struct cannot be virtual
+
+    `virtual` and `override` belong on the methods of a class. a struct has no base and no
+    virtual methods, so the keyword means nothing before `struct` or `union`, or before a
+    constructor or operator in its body. a virtual member would give the struct a hidden table
+    pointer, and a struct is its fields.
+
+    ```kairo
+    virtual struct Point { var x: i32 }    // error
+    struct Size {
+        var w: i32
+        virtual fn op +(const self, o: i32) -> i32 { return self.w + o }    // error
+    }
+    ```
+
+    ## how to fix
+
+    remove the keyword; the fix-it does this. declare a class if the type needs virtual methods.
+    """
+
+[S113]
+brief = "'final' on a struct or union"
+group = "ast"
+
+    [S113.E]
+    explain = """
+    # a struct cannot be final
+
+    `final` on a class says no class derives from it. nothing derives from a struct, so the
+    keyword means nothing before `struct` or `union`.
+
+    ```kairo
+    final struct Point { var x: i32 }      // error
+    ```
+
+    ## how to fix
+
+    remove `final`; the fix-it does this.
+    """
+
+[S114]
+brief = "'priv' or 'prot' on a struct member"
+group = "ast"
+
+    [S114.W]
+    explain = """
+    # a struct member marked 'priv' or 'prot'
+
+    a struct's members are `pub` when no visibility is written. `priv` and `prot` are still
+    obeyed, but a type that hides its fields is a class: a struct is its fields, and the rest of
+    the program builds and reads it through them.
+
+    ```kairo
+    struct Header {
+        var length: u32              // pub
+        priv var checksum: u32       // warning
+    }
+    ```
+
+    a function added in an `extend` block takes any visibility without the warning.
+
+    ## how to fix
+
+    remove the keyword, or declare the type as a `class`.
+    """

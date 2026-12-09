@@ -1363,6 +1363,12 @@ pub class LangAttrs {
         return "no_inline"
     }
 
+    /// `@always_inline`: every call is inlined (FunctionDecl::always_inline);
+    /// a call that could not be is an error (AlwaysInlineCheck).
+    pub static fn always_inline() -> string {
+        return "always_inline"
+    }
+
     /// The calling conventions (FunctionDecl::call_conv), stamped by
     /// ASTParse::apply_annotations_to_decl; at most one per function. The
     /// words and their codes are the ABI note's (Linker::API::LinkABI),
@@ -1433,17 +1439,23 @@ pub class LangAttrs {
         return "relocatable"
     }
 
-    /// `@layout(declared)` on a class, a struct or an enum with payloads:
-    /// its fields (an enum's payload fields) are stored in the order they
-    /// are declared in. AttrFacts::keeps_declared_order reads it for the
-    /// layout (EnumLayoutQuery::field_plan, payload_order).
+    /// `@layout(declared)` on a class, a struct or an enum with payloads,
+    /// `@layout(c)` on a struct: its fields (an enum's payload fields) are
+    /// stored in the order they are declared in. AttrFacts::keeps_declared_order
+    /// reads it for the layout (EnumLayoutQuery::field_plan, payload_order).
     pub static fn layout() -> string {
         return "layout"
     }
 
-    /// The one layout `@layout` names.
+    /// `@layout(declared)`: declared order, any fields.
     pub static fn layout_declared() -> string {
         return "declared"
+    }
+
+    /// `@layout(c)`, on a struct only: declared order and every field
+    /// trivial, the layout a C header declaring the struct sees.
+    pub static fn layout_c() -> string {
+        return "c"
     }
 
     /// `@deprecated` / `@deprecated(msg)` on any declaration: a warning at
@@ -1644,6 +1656,8 @@ pub class LangAttrs {
                 return LangAttrs::init_priority()
             } case 41 {
                 return LangAttrs::unavailable()
+            } case 42 {
+                return LangAttrs::always_inline()
             } default {
                 return ""
             }
@@ -1856,7 +1870,7 @@ pub class LangAttrs {
             return "fn stmt type"
         }
 
-        if word == LangAttrs::no_inline() {
+        if word == LangAttrs::no_inline() || word == LangAttrs::always_inline() {
             return "fn"
         }
 
@@ -2024,6 +2038,10 @@ pub class LangAttrs {
 
         if word == LangAttrs::no_inline() {
             return "Never inline the function"
+        }
+
+        if word == LangAttrs::always_inline() {
+            return "Inline every call of the function; a call that cannot be inlined is an error"
         }
 
         if word == LangAttrs::export_fn() {
@@ -3462,6 +3480,24 @@ pub class LowerTargets {
         return "__kairo_fmt_put"
     }
 
+    /// `template <class B, class P> void __kairo_fmt_fields(B&, P) const`,
+    /// a member of every struct (InterfaceEmitter::_fmt_fields): its fields
+    /// as `Name { a: 1, b: x }`, each put through `P`, which is
+    /// fmt_field_put. fmt_dyn's row for a struct with no `repr()` and no
+    /// `op as` string calls it; a concrete hole reaches that row when
+    /// FormatRule::prints_fields holds.
+    pub static fn fmt_fields() -> string {
+        return "__kairo_fmt_fields"
+    }
+
+    /// `struct __kairo_fmt_fp`, fmt_dyn's helper fmt_fields puts through:
+    /// `text(b, t, n, cp)` writes text, `value(b, v, name, len)` puts a
+    /// field as a hole would. Passed in, so a struct's member needs no
+    /// declaration of fmt_dyn where the struct is defined.
+    pub static fn fmt_field_put() -> string {
+        return "__kairo_fmt_fp"
+    }
+
     /// `template <class C, class R, class P, class Q> P
     /// __kairo_fmt_arg(R (C::*)(P, Q))`, declared only: fmt_dyn's rows for
     /// a type the target may lack read a FmtBuf put's value type through it
@@ -4384,6 +4420,20 @@ pub class LowerTargets {
         return "__kairo_ur_drop"
     }
 
+    /// A struct with a constructor is built from braces through a hidden
+    /// constructor taking every field (InterfaceEmitter::_memberwise_ctor):
+    /// this nested tag type is its first parameter, and as a field's
+    /// value it means "the field's default".
+    pub static fn memberwise_tag() -> string {
+        return "__kairo_mw"
+    }
+
+    /// The memberwise constructor's value for an array leaf a list literal
+    /// leaves out: value-initialized, as a braced list leaves it.
+    pub static fn memberwise_zero() -> string {
+        return "__kairo_mz"
+    }
+
     pub static fn raw_part_zero() -> string {
         return "__kairo_ur_zero"
     }
@@ -5084,7 +5134,8 @@ pub class LowerTargets {
         return "__attribute__((const)) "
     }
 
-    /// `__kairo_fn`'s call operator (InterfaceEmitter::_fn_value_helper).
+    /// `@always_inline`, and `__kairo_fn`'s call operator
+    /// (InterfaceEmitter::_fn_value_helper).
     pub static fn attr_always_inline() -> string {
         return "__attribute__((always_inline)) "
     }
@@ -5163,6 +5214,13 @@ pub class LowerTargets {
         return "kairo_rt_crash_exit"
     }
 
+    /// rt_crash_exit declared as rt/crash.h declares it (the GNU noreturn,
+    /// noexcept), so either may come first in a TU. `size_t` is the
+    /// target's spelling.
+    pub static fn rt_crash_exit_decl(const size_t: string) -> string {
+        return "extern \"C\" __attribute__((noreturn)) void " + LowerTargets::rt_crash_exit() + "(const unsigned char* msg, " + size_t + " len, int code) noexcept;"
+    }
+
     /// The entry a compiler-inserted crash calls with the message, its
     /// length and the exit status: the program's `@crash_handler` when it
     /// has one (`user`), else the runtime's.
@@ -5219,15 +5277,19 @@ pub class LowerTargets {
 
     /// Defined for every Kairo file of a program on a target whose os layer
     /// supplies the runtime (UEFI, x86 with no OS: CompilerInstance::
-    /// _os_runtime); the builtin's System is then StaticHeap.
+    /// _os_runtime); the builtin's System is then StaticHeap. The os layer's
+    /// C sources get it too: their heap half calls StaticHeap, which a
+    /// --freestanding build has not.
     pub static fn system_static_heap_macro() -> string {
         return "__KAIRO_SYSTEM_STATIC_HEAP__"
     }
 
     /// Defined for the runtime's C sources of a program that defines handler
-    /// `k`, for the handlers C calls itself: the os layer's CPU fault vectors
-    /// call the program's `@signal_handler`, else its `@crash_handler`
-    /// (Lib/os/include/nolibc_rt.c). "" for a kind no runtime source calls.
+    /// `k`, for the handlers C calls itself: hosted, crash.c routes the fatal
+    /// signals the kernel raises (SIGSEGV, SIGBUS, SIGFPE, SIGILL) to the
+    /// program's `@signal_handler`; with no OS the os layer's CPU fault
+    /// vectors call it, else its `@crash_handler` (Lib/os/include/nolibc_rt.c).
+    /// "" for a kind no runtime source calls.
     pub static fn handler_rt_macro(k: HandlerKind) -> string {
         match k {
             case HandlerKind::Crash {
@@ -5255,11 +5317,11 @@ pub class LowerTargets {
     pub static fn handler_set_macro(k: HandlerKind) -> string {
         match k {
             case HandlerKind::Oom {
-                return "__KAIRO_OOM_HANDLER_SET"
+                return "__KAIRO_OOM_HANDLER_SET__"
             } case HandlerKind::Crash {
-                return "__KAIRO_CRASH_HANDLER_SET"
+                return "__KAIRO_CRASH_HANDLER_SET__"
             } case HandlerKind::Signal {
-                return "__KAIRO_SIGNAL_HANDLER_SET"
+                return "__KAIRO_SIGNAL_HANDLER_SET__"
             } case HandlerKind::COUNT {
                 return ""
             }

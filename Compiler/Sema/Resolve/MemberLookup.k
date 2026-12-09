@@ -215,11 +215,16 @@ pub fn resolved_extensions_in(dc: *DeclContext?, out: *[*Declarations::Extension
     var all: [*Declarations::ExtensionDecl]
     extension_decls_in(dc, &all)
     for var i: usize = 0; i < all.size(); ++i {
-        var *e = all[i]
-        if e->target != &null && unwrap!(e->target)->canonical != &null {
-            out->push(e)
+        if extension_target_resolved(all[i]) {
+            out->push(all[i])
         }
     }
+}
+
+/// Extension `e`'s target resolved; an unresolved one is an error T
+/// already reported.
+pub fn extension_target_resolved(e: *Declarations::ExtensionDecl) -> bool {
+    return e->target != &null && unwrap!(e->target)->canonical != &null
 }
 
 /// `a::b::Point<T>` -> `Point`: the name the written target of extension
@@ -290,12 +295,26 @@ pub class MemberLookup {
         }
 
         ix->built = true
+        var fids: [u32]
+        self._extension_fids(&fids)
+        var blocks: [*Declarations::ExtensionDecl]
+        for var i: usize = 0; i < fids.size(); ++i {
+            blocks.clear()
+            self._extensions_of_file(fids[i], &blocks)
+            for var j: usize = 0; j < blocks.size(); ++j {
+                self._index_ext(ix, blocks[j], fids[i])
+            }
+        }
+    }
+
+    /// The files of the build that may hold an `extend` block, in the
+    /// graph's order: every Kairo TU but those that declare none.
+    priv fn _extension_fids(self, out: *[u32]) {
         if self.sc == &null || self.sc->g == &null {
             return
         }
 
-        var fids                                 = self.sc->g->all_fids()
-        var live: [*Declarations::ExtensionDecl]
+        var fids = self.sc->g->all_fids()
         for var i: usize = 0; i < fids.size(); ++i {
             var *ctx? = self.sc->g->get_context(fids[i])
             if ctx == &null {
@@ -321,16 +340,45 @@ pub class MemberLookup {
                 continue
             }
 
-            // the acquire pairs with Sema's release store after it filled the list
-            var list: *[*Declarations::ExtensionDecl] = &tu->extension_decls
-            if __builtin_atomic_load(&tu->sema_complete, MemoryOrder::Acquire) == 0 {
-                live.clear()
-                extension_decls_in(tu, &live)
-                list = &live
-            }
+            out->push(fids[i])
+        }
+    }
 
-            for var j: usize = 0; j < list->size(); ++j {
-                self._index_ext(ix, (*list)[j], fids[i])
+    /// The `extend` blocks of file `fid` (one _extension_fids gave), in
+    /// source order: a finished file's from the list its Sema left
+    /// (TranslationUnit::extension_decls), whose tree lowerings may rewrite.
+    priv fn _extensions_of_file(self, fid: u32, out: *[*Declarations::ExtensionDecl]) {
+        var *tu? = unwrap!(self.sc->g->get_context(fid))->tu
+        if tu == &null {
+            return
+        }
+
+        // the acquire pairs with Sema's release store after it filled the list
+        if __builtin_atomic_load(&tu->sema_complete, MemoryOrder::Acquire) == 0 {
+            extension_decls_in(tu, out)
+            return
+        }
+
+        for var j: usize = 0; j < tu->extension_decls.size(); ++j {
+            out->push(tu->extension_decls[j])
+        }
+    }
+
+    /// Every resolved `extend` block this TU sees (extension_visible), in
+    /// the graph's file order and each file's source order: the index's
+    /// blocks in an order that does not depend on addresses.
+    pub fn seen_extensions(self, out: *[*Declarations::ExtensionDecl]) {
+        var fids: [u32]
+        self._extension_fids(&fids)
+        var blocks: [*Declarations::ExtensionDecl]
+        for var i: usize = 0; i < fids.size(); ++i {
+            blocks.clear()
+            self._extensions_of_file(fids[i], &blocks)
+            for var j: usize = 0; j < blocks.size(); ++j {
+                if extension_target_resolved(blocks[j])
+                    && extension_visible(self.sc, blocks[j], fids[i]) {
+                    out->push(blocks[j])
+                }
             }
         }
     }

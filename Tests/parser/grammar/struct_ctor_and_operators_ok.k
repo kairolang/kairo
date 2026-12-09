@@ -7,8 +7,6 @@ struct Point {
     var y: i32
 
     fn Point(self, x: i32, y: i32) { self.x = x; self.y = y }
-    @copy
-    fn Point(self, other: Self) { self.x = other.x; self.y = other.y }
     inline fn op == (self, other: Self) -> bool = (self.x == other.x) && (self.y == other.y)
     fn op != (self, other: Self) -> bool = !(self == other)
 
