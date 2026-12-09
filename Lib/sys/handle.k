@@ -19,26 +19,31 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     import os::posix::libc as posix_libc
     import os::posix::types as posix_types
 }
+
 eval if defined!(_WIN32) {
     import os::windows::sys as win
     import os::windows::types as win_types
-    import os::windows::winerror_error as winerror
     import os::windows::winbase as winbase
+    import os::windows::winerror_error as winerror
 }
+
 eval if defined!(__wasi__) {
     import os::wasi::api as wasi
     import os::wasi::wasip1 as wasip1
 }
+
 eval if backend!(uefi, legacy16, legacy, freestanding) {
     import module::standin::console as standin_console
     import module::standin::pipe as standin_pipe
 }
+
 eval if defined!(__UEFI__) {
     import os::uefi::image as efi_image
     import os::uefi::misc as efi_misc
     import os::uefi::uefibasetype as efi_base
     import os::uefi::uefispec as efi_spec
 }
+
 import module::cold
 
 /// The OS's number for an open object: a file descriptor, or the bits of a
@@ -68,7 +73,7 @@ pub class Handle {
 
     @move
     pub inline fn Handle(self, other: Self) {
-        self._raw = other._raw
+        self._raw  = other._raw
         other._raw = RawHandle { value: -1 }
     }
 
@@ -76,8 +81,7 @@ pub class Handle {
         if self._raw.value != -1 {
             try {
                 close_raw(self._raw)
-            } catch {
-            }
+            } catch { }
         }
     }
 
@@ -195,7 +199,11 @@ pub fn set_inheritable(h: RawHandle, on: bool) panic(SpawnError!)
 priv fn discarded(h: RawHandle, bytes: [const u8;]) -> usize {
     eval if defined!(_WIN32) {
         // a closed standard handle keeps its value (Wine hands out a stale one)
-        if h.value == 0 || h.value == -1 || h.value == stdout().value || h.value == stderr().value || h.value == stdin().value {
+        if h.value == 0
+            || h.value == -1
+            || h.value == stdout().value
+            || h.value == stderr().value
+            || h.value == stdin().value {
             return bytes.size()
         }
 
@@ -217,18 +225,23 @@ priv eval V_MAX: usize = 16
 priv fn read_v_posix(h: RawHandle, bufs: [[u8;];]) panic(FsError!) -> usize {
     eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         var iov: [posix_types::IoVec; 16]
-        var n: usize = 0
+        var n:   usize                    = 0
         while n < bufs.size() && n < V_MAX {
             unsafe {
                 iov[n].iov_base = bufs[n].data() as unsafe *void
-                iov[n].iov_len = bufs[n].size()
+                iov[n].iov_len  = bufs[n].size()
             }
+
             ++n
         }
+
         const unsafe *v = unsafe &iov[0]
         loop {
             const r = unsafe posix_libc::readv(h.value as i32, v, n as i32)
-            if r != -1 { return r as usize }
+            if r != -1 {
+                return r as usize
+            }
+
             cold::fs_errno_trap_intr()
         }
     } else {
@@ -239,18 +252,23 @@ priv fn read_v_posix(h: RawHandle, bufs: [[u8;];]) panic(FsError!) -> usize {
 priv fn write_v_posix(h: RawHandle, bufs: [[const u8;];]) panic(FsError!) -> usize {
     eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         var iov: [posix_types::IoVec; 16]
-        var n: usize = 0
+        var n:   usize                    = 0
         while n < bufs.size() && n < V_MAX {
             unsafe {
                 iov[n].iov_base = bufs[n].data() as unsafe *const void as unsafe *void
-                iov[n].iov_len = bufs[n].size()
+                iov[n].iov_len  = bufs[n].size()
             }
+
             ++n
         }
+
         const unsafe *v = unsafe &iov[0]
         loop {
             const r = unsafe posix_libc::writev(h.value as i32, v, n as i32)
-            if r != -1 { return r as usize }
+            if r != -1 {
+                return r as usize
+            }
+
             cold::fs_errno_trap_intr()
         }
     } else {
@@ -264,11 +282,14 @@ priv fn write_v_posix(h: RawHandle, bufs: [[const u8;];]) panic(FsError!) -> usi
 priv fn read_v_windows(h: RawHandle, bufs: [[u8;];]) panic(FsError!) -> usize {
     var total: usize = 0
     for var i: usize = 0; i < bufs.size() && i < V_MAX; ++i {
-        var b = bufs[i]
+        var   b = bufs[i]
         const n = read(h, &b)
         total += n
-        if n < b.size() { break }
+        if n < b.size() {
+            break
+        }
     }
+
     return total
 }
 
@@ -277,8 +298,11 @@ priv fn write_v_windows(h: RawHandle, bufs: [[const u8;];]) panic(FsError!) -> u
     for var i: usize = 0; i < bufs.size() && i < V_MAX; ++i {
         const n = write(h, bufs[i])
         total += n
-        if n < bufs[i].size() { break }
+        if n < bufs[i].size() {
+            break
+        }
     }
+
     return total
 }
 
@@ -293,56 +317,112 @@ priv fn write_v_else(h: RawHandle, bufs: [[const u8;];]) panic(FsError!) -> usiz
 eval if defined!(__wasi__) {
     // WASI reads and writes take a vector of buffers, so one buffer is a vector of one.
     priv fn read_wasi(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize {
-        if buf.size() == 0 { return 0 }
+        if buf.size() == 0 {
+            return 0
+        }
+
         var iov: wasi::IoVec
-        var n: u32 = 0
-        iov.buf = unsafe &buf[0]
+        var n:   u32         = 0
+        iov.buf     = unsafe &buf[0]
         iov.buf_len = buf.size() as u32
-        const r = unsafe wasi::fd_read(h.value as i32, unsafe &iov, 1, unsafe &n)
-        if r != 0 { cold::fs_ret_trap(r) }
+        const r = unsafe wasi::fd_read(
+            h.value as i32,
+            unsafe &iov,
+            1,
+            unsafe &n,
+        )
+
+        if r != 0 {
+            cold::fs_ret_trap(r)
+        }
+
         return n as usize
     }
 
     priv fn write_wasi(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize {
-        if bytes.size() == 0 { return 0 }
+        if bytes.size() == 0 {
+            return 0
+        }
+
         var iov: wasi::CIoVec
-        var n: u32 = 0
-        iov.buf = unsafe &bytes[0]
+        var n:   u32          = 0
+        iov.buf     = unsafe &bytes[0]
         iov.buf_len = bytes.size() as u32
-        const r = unsafe wasi::fd_write(h.value as i32, unsafe &iov, 1, unsafe &n)
-        if r != 0 { cold::fs_ret_trap(r) }
+        const r = unsafe wasi::fd_write(
+            h.value as i32,
+            unsafe &iov,
+            1,
+            unsafe &n,
+        )
+
+        if r != 0 {
+            cold::fs_ret_trap(r)
+        }
+
         return n as usize
     }
 
     priv fn read_v_wasi(h: RawHandle, bufs: [[u8;];]) panic(FsError!) -> usize {
         var iov: [wasi::IoVec; 16]
-        var k: usize = 0
-        var n: u32 = 0
+        var k:   usize             = 0
+        var n:   u32               = 0
         for var i: usize = 0; i < bufs.size() && k < V_MAX; ++i {
-            if bufs[i].size() == 0 { continue }
-            iov[k].buf = unsafe &bufs[i][0]
+            if bufs[i].size() == 0 {
+                continue
+            }
+
+            iov[k].buf     = unsafe &bufs[i][0]
             iov[k].buf_len = bufs[i].size() as u32
             ++k
         }
-        if k == 0 { return 0 }
-        const r = unsafe wasi::fd_read(h.value as i32, unsafe &iov[0], k, unsafe &n)
-        if r != 0 { cold::fs_ret_trap(r) }
+
+        if k == 0 {
+            return 0
+        }
+
+        const r = unsafe wasi::fd_read(
+            h.value as i32,
+            unsafe &iov[0],
+            k,
+            unsafe &n,
+        )
+
+        if r != 0 {
+            cold::fs_ret_trap(r)
+        }
+
         return n as usize
     }
 
     priv fn write_v_wasi(h: RawHandle, bufs: [[const u8;];]) panic(FsError!) -> usize {
         var iov: [wasi::CIoVec; 16]
-        var k: usize = 0
-        var n: u32 = 0
+        var k:   usize              = 0
+        var n:   u32                = 0
         for var i: usize = 0; i < bufs.size() && k < V_MAX; ++i {
-            if bufs[i].size() == 0 { continue }
-            iov[k].buf = unsafe &bufs[i][0]
+            if bufs[i].size() == 0 {
+                continue
+            }
+
+            iov[k].buf     = unsafe &bufs[i][0]
             iov[k].buf_len = bufs[i].size() as u32
             ++k
         }
-        if k == 0 { return 0 }
-        const r = unsafe wasi::fd_write(h.value as i32, unsafe &iov[0], k, unsafe &n)
-        if r != 0 { cold::fs_ret_trap(r) }
+
+        if k == 0 {
+            return 0
+        }
+
+        const r = unsafe wasi::fd_write(
+            h.value as i32,
+            unsafe &iov[0],
+            k,
+            unsafe &n,
+        )
+
+        if r != 0 {
+            cold::fs_ret_trap(r)
+        }
+
         return n as usize
     }
 
@@ -351,24 +431,42 @@ eval if defined!(__wasi__) {
     // WASI program has one thread, so nothing moves the position between.
     priv fn seek_wasi(h: RawHandle, to: u64) panic(FsError!) -> u64 {
         var was: u64 = 0
-        var at: u64 = 0
-        var r = unsafe wasi::fd_seek(h.value as i32, 0, wasip1::WHENCE_CUR as u8, unsafe &was)
-        if r != 0 { cold::fs_ret_trap(r) }
-        r = unsafe wasi::fd_seek(h.value as i32, to as i64, wasip1::WHENCE_SET as u8, unsafe &at)
-        if r != 0 { cold::fs_ret_trap(r) }
+        var at:  u64 = 0
+        var r = unsafe wasi::fd_seek(
+            h.value as i32,
+            0,
+            wasip1::WHENCE_CUR as u8,
+            unsafe &was,
+        )
+
+        if r != 0 {
+            cold::fs_ret_trap(r)
+        }
+
+        r = unsafe wasi::fd_seek(
+            h.value as i32,
+            to as i64,
+            wasip1::WHENCE_SET as u8,
+            unsafe &at,
+        )
+
+        if r != 0 {
+            cold::fs_ret_trap(r)
+        }
+
         return was
     }
 
     priv fn read_at_wasi(h: RawHandle, @inout buf: [u8;], offset: u64) panic(FsError!) -> usize {
         const was = seek_wasi(h, offset)
-        const n = read_wasi(h, &buf)
+        const n   = read_wasi(h, &buf)
         seek_wasi(h, was)
         return n
     }
 
     priv fn write_at_wasi(h: RawHandle, bytes: [const u8;], offset: u64) panic(FsError!) -> usize {
         const was = seek_wasi(h, offset)
-        const n = write_wasi(h, bytes)
+        const n   = write_wasi(h, bytes)
         seek_wasi(h, was)
         return n
     }
@@ -383,16 +481,20 @@ eval if defined!(_WIN32) {
             const unsafe *words = (unsafe &ov) as unsafe *void as unsafe *u8
             *((words + 2 * sizeof usize) as unsafe *u64) = offset
         }
+
         return ov
     }
 
     // The file position of `hh`, set to `to` when `set` holds.
     priv fn position(hh: win_types::HANDLE, to: i64, set: bool) panic(FsError!) -> i64 {
         var want: win_types::LARGE_INTEGER
-        var got: win_types::LARGE_INTEGER
+        var got:  win_types::LARGE_INTEGER
         want.QuadPart = to
         const how = if set => winbase::FILE_BEGIN else => winbase::FILE_CURRENT
-        if unsafe win::SetFilePointerEx(hh, want, unsafe &got, how) == 0 { cold::fs_bool_trap() }
+        if unsafe win::SetFilePointerEx(hh, want, unsafe &got, how) == 0 {
+            cold::fs_bool_trap()
+        }
+
         return got.QuadPart
     }
 
@@ -400,34 +502,56 @@ eval if defined!(_WIN32) {
     // synchronous handle that also moves the file position, so it is read
     // first and put back.
     priv fn read_at_windows(h: RawHandle, @inout buf: [u8;], offset: u64) panic(FsError!) -> usize {
-        if buf.size() == 0 { return 0 }
-        const unsafe *hh = unsafe ((h.value as usize) as unsafe *void)
-        var ov = overlapped_at(offset)
-        var n: win_types::DWORD = 0
-        const was = position(hh, 0, false)
-        const ok = unsafe win::ReadFile(hh, unsafe &buf[0], cold::clamp_u32(buf.size()), unsafe &n, unsafe &ov)
+        if buf.size() == 0 {
+            return 0
+        }
+
+        const unsafe *hh                  = unsafe ((h.value as usize) as unsafe *void)
+        var          ov                   = overlapped_at(offset)
+        var          n:  win_types::DWORD = 0
+        const        was                  = position(hh, 0, false)
+        const ok = unsafe win::ReadFile(
+            hh,
+            unsafe &buf[0],
+            cold::clamp_u32(buf.size()),
+            unsafe &n,
+            unsafe &ov,
+        )
+
         const code = cold::win_code()
         position(hh, was, true)
         if ok == 0 && code != winerror::ERROR_HANDLE_EOF as i32 {
             cold::trap_misuse(code)
             cold::fail_fs(code)
         }
+
         return n as usize
     }
 
     priv fn write_at_windows(h: RawHandle, bytes: [const u8;], offset: u64) panic(FsError!) -> usize {
-        if bytes.size() == 0 { return 0 }
-        const unsafe *hh = unsafe ((h.value as usize) as unsafe *void)
-        var ov = overlapped_at(offset)
-        var n: win_types::DWORD = 0
-        const was = position(hh, 0, false)
-        const ok = unsafe win::WriteFile(hh, unsafe &bytes[0], cold::clamp_u32(bytes.size()), unsafe &n, unsafe &ov)
+        if bytes.size() == 0 {
+            return 0
+        }
+
+        const unsafe *hh                  = unsafe ((h.value as usize) as unsafe *void)
+        var          ov                   = overlapped_at(offset)
+        var          n:  win_types::DWORD = 0
+        const        was                  = position(hh, 0, false)
+        const ok = unsafe win::WriteFile(
+            hh,
+            unsafe &bytes[0],
+            cold::clamp_u32(bytes.size()),
+            unsafe &n,
+            unsafe &ov,
+        )
+
         const code = cold::win_code()
         position(hh, was, true)
         if ok == 0 {
             cold::trap_misuse(code)
             cold::fail_fs(code)
         }
+
         return n as usize
     }
 }
@@ -443,127 +567,150 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
         eval if backend!(uefi, legacy16, legacy) {
             return h.value > 2 && !standin_pipe::is_pipe(h.value)
         }
+
         return false
     }
 
     priv fn read_else(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize {
         if standin_pipe::is_pipe(h.value) {
             const n = standin_pipe::pipe_read(h.value, &buf)
-            if n < 0 { cold::fail_would_block() }
+            if n < 0 {
+                cold::fail_would_block()
+            }
+
             return n as usize
         }
 
         eval if defined!(__UEFI__) {
             if is_file(h) {
-                return efi_read(h, &buf)
+                return efi_read(h, &buf, null, false)
             }
         }
+
         eval if backend!(legacy16, legacy) {
             const read? = fat_read
             if read != null && is_file(h) {
-                if buf.size() == 0 { return 0 }
-                return (read ?? fat_read_none)(h.value, unsafe (&buf[0] as unsafe *u8), buf.size())
+                if buf.size() == 0 {
+                    return 0
+                }
+
+                return (read ?? fat_read_none)(
+                    h.value,
+                    unsafe (&buf[0] as unsafe *u8),
+                    buf.size(),
+                )
             }
         }
+
         return standin_console::console_read(h.value, &buf)
     }
 
     priv fn write_else(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize {
         if standin_pipe::is_pipe(h.value) {
             const n = standin_pipe::pipe_write(h.value, bytes)
-            if n == standin_pipe::BROKEN_PIPE { cold::fail_broken_pipe() }
-            if n < 0 { cold::fail_would_block() }
+            if n == standin_pipe::BROKEN_PIPE {
+                cold::fail_broken_pipe()
+            }
+
+            if n < 0 {
+                cold::fail_would_block()
+            }
+
             return n as usize
         }
 
         eval if defined!(__UEFI__) {
             if is_file(h) {
                 // an append handle's every write goes to the end, wherever another handle left it
+                var to: u64? = null
                 if (h.value & EFI_APPEND) != 0 {
-                    efi_position(h, EFI_END)
+                    to = EFI_END
                 }
 
-                const n = efi_write(h, bytes)
+                const n = efi_write(h, bytes, to, false)
                 note_handle(h, N_MODIFIED)
                 return n
             }
         }
+
         eval if backend!(legacy16, legacy) {
             const write? = fat_write
             if write != null && is_file(h) {
                 var p: unsafe *const u8 = &null
-                if bytes.size() != 0 { p = unsafe (&bytes[0] as unsafe *const u8) }
-                const n = (write ?? fat_write_none)(h.value, p, bytes.size(), true)
+                if bytes.size() != 0 {
+                    p = unsafe (&bytes[0] as unsafe *const u8)
+                }
+
+                const n = (write ?? fat_write_none)(
+                    h.value,
+                    p,
+                    bytes.size(),
+                    true,
+                )
+
                 note_handle(h, N_MODIFIED)
                 return n
             }
         }
+
         return standin_console::console_write(h.value, bytes)
     }
 
     priv fn read_at_else(h: RawHandle, @inout buf: [u8;], offset: u64) panic(FsError!) -> usize {
         eval if defined!(__UEFI__) {
             if is_file(h) {
-                const was = efi_position(h, null)
-                efi_position(h, offset)
-                const n = efi_read(h, &buf)
-                efi_position(h, was)
-                return n
+                return efi_read(h, &buf, offset, true)
             }
         }
+
         eval if backend!(legacy16, legacy) {
-            const seek? = fat_seek
-            if seek != null && is_file(h) {
-                const at = seek ?? fat_seek_none
-                const was = at(h.value, null)
-                at(h.value, offset)
-                var n: usize = 0
-                try {
-                    n = read_else(h, &buf)
-                } catch e {
-                    at(h.value, was)
-                    panic e
+            const read_at? = fat_read_at
+            if read_at != null && is_file(h) {
+                if buf.size() == 0 {
+                    return 0
                 }
-                at(h.value, was)
-                return n
+
+                return (read_at ?? fat_read_at_none)(
+                    h.value,
+                    unsafe (&buf[0] as unsafe *u8),
+                    buf.size(),
+                    offset,
+                )
             }
         }
+
         return read_else(h, &buf)
     }
 
     priv fn write_at_else(h: RawHandle, bytes: [const u8;], offset: u64) panic(FsError!) -> usize {
         eval if defined!(__UEFI__) {
             if is_file(h) {
-                const was = efi_position(h, null)
-                efi_position(h, offset)
-                const n = efi_write(h, bytes)
-                efi_position(h, was)
+                const n = efi_write(h, bytes, offset, true)
                 note_handle(h, N_MODIFIED)
                 return n
             }
         }
+
         eval if backend!(legacy16, legacy) {
-            const seek? = fat_seek
-            const write? = fat_write
-            if seek != null && write != null && is_file(h) {
-                const at = seek ?? fat_seek_none
-                const was = at(h.value, null)
-                at(h.value, offset)
-                var n: usize = 0
-                try {
-                    var p: unsafe *const u8 = &null
-                if bytes.size() != 0 { p = unsafe (&bytes[0] as unsafe *const u8) }
-                    // a positioned write ignores append
-                    n = (write ?? fat_write_none)(h.value, p, bytes.size(), false)
-                } catch e {
-                    at(h.value, was)
-                    panic e
+            const write_at? = fat_write_at
+            if write_at != null && is_file(h) {
+                var p: unsafe *const u8 = &null
+                if bytes.size() != 0 {
+                    p = unsafe (&bytes[0] as unsafe *const u8)
                 }
-                at(h.value, was)
+
+                const n = (write_at ?? fat_write_at_none)(
+                    h.value,
+                    p,
+                    bytes.size(),
+                    offset,
+                )
+
                 note_handle(h, N_MODIFIED)
                 return n
             }
         }
+
         return write_else(h, bytes)
     }
 
@@ -574,8 +721,9 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
         }
 
         eval if backend!(uefi, legacy16, legacy) {
-            if is_file(h) {
-                untrack(h.value)
+            const hook? = watch_hook
+            if hook != null && is_file(h) {
+                unsafe hook(N_CLOSED, h.value, -1, b"", -1, b"", false)
             }
         }
 
@@ -583,11 +731,14 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
             // after ExitBootServices the protocol's code may be gone: nothing to call
             if is_file(h) && efi_boot() != &null {
                 const unsafe *f = efi_file(h)
-                cold::firmware(fn ()|f| {
-                    unsafe f->Close(f)
-                })
+                cold::firmware(
+                    fn ()|f| {
+                        unsafe f->Close(f)
+                    },
+                )
             }
         }
+
         eval if backend!(legacy16, legacy) {
             const close? = fat_close
             if close != null && is_file(h) {
@@ -602,133 +753,35 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
 }
 
 eval if backend!(uefi, legacy16, legacy) {
-    // sys::watch's stand-in sees the program's own changes to its files:
-    // fs's changing calls and the writes here call `watch_note` after they
-    // succeed, while a watcher has it set. No watcher: one load and one
-    // branch. The kinds are watch's event kinds.
+    // sys::watch's stand-in hears of sys::fs's work through one hook, which
+    // watch.k sets at start-up in a program that imports it. In any other
+    // program it stays null: each call that opens, closes or changes a file
+    // pays one load and one branch, and links nothing of the stand-in.
+    // The change kinds are watch's event kinds; the others say what became
+    // of a handle.
     prot eval N_CREATED:  u8 = 0
     prot eval N_REMOVED:  u8 = 1
     prot eval N_MODIFIED: u8 = 2
     prot eval N_METADATA: u8 = 3
     prot eval N_RENAMED:  u8 = 4
-    prot static watch_note: (fn(u8, [const u8;], [const u8;], bool))? = null
+    prot eval N_OPENED:   u8 = 8  // `h` opened at `a` under `da`
+    prot eval N_MADE:     u8 = 9  // ... and the open made the file
+    prot eval N_EMPTIED:  u8 = 10 // ... and the open emptied it
+    prot eval N_CLOSED:   u8 = 11 // `h` closed
 
-    // Every handle sys::fs opened on a file or directory, with the absolute
-    // "/"-separated path it names: a write, set_len or set_times through
-    // any handle, opened before a watcher or after, names its file.
-    priv static open_h: [isize]
-    priv static open_p: [[u8]]
-
-    priv fn watch_note_none(kind: u8, a: [const u8;], b: [const u8;], dir: bool) { }
-
-    prot inline fn watching() -> bool {
-        return watch_note != null
-    }
-
-    // Tells the watchers of a change at `a` (a rename: from `a` to `b`).
-    prot fn note(kind: u8, a: [const u8;], b: [const u8;], dir: bool) {
-        const f? = watch_note
-        if f != null {
-            (f ?? watch_note_none)(kind, a, b, dir)
-        }
-    }
+    // (kind, handle or -1, directory handle of `a`, `a`, of `b`, `b`, a
+    // directory). A plain function pointer: trivially destructible, so a
+    // program with sys::fs gets no start-up or exit code for it. Callers
+    // load it once and call it only when it is set.
+    prot type WatchHook = unsafe fn(u8, isize, isize, [const u8;], isize, [const u8;], bool)
+    prot static watch_hook: WatchHook? = null
 
     // A change through the open file `h`.
     @always_inline
     prot inline fn note_handle(h: RawHandle, kind: u8) {
-        if watch_note != null {
-            note(kind, path_of(h.value), b"", false)
-        }
-    }
-
-    prot fn track(h: isize, path: [const u8;]) {
-        var p: [u8]
-        for c in path {
-            p.push(c)
-        }
-
-        open_h.push(h)
-        open_p.push(p)
-    }
-
-    priv fn untrack(h: isize) {
-        for var i: usize = 0; i < open_h.size(); ++i {
-            if open_h[i] == h {
-                open_h.swap_remove(i)
-                open_p.swap_remove(i)
-                return
-            }
-        }
-    }
-
-    // The path the open handle `h` names; empty when sys::fs did not open it.
-    prot fn path_of(h: isize) -> [const u8;] {
-        for var i: usize = 0; i < open_h.size(); ++i {
-            if open_h[i] == h {
-                return open_p[i]
-            }
-        }
-
-        return b""
-    }
-
-    // Where `p` is `base` or under it, ASCII case aside (FAT compares names
-    // so): the index in `p` of the rest past the separator, `p.size()` for
-    // `base` itself; else null. The root "/" holds every path.
-    prot fn under(base: [const u8;], p: [const u8;]) -> usize? {
-        var n = base.size()
-        if n == 1 && base[0] == 0x2F {
-            n = 0
-        }
-
-        if p.size() < n {
-            return null
-        }
-
-        for var i: usize = 0; i < n; ++i {
-            var x = base[i]
-            var y = p[i]
-            if x >= 0x41 && x <= 0x5A { x += 0x20 }
-            if y >= 0x41 && y <= 0x5A { y += 0x20 }
-            if x != y {
-                return null
-            }
-        }
-
-        if p.size() == n {
-            return n
-        }
-
-        if p[n] != 0x2F {
-            return null
-        }
-
-        return n + 1
-    }
-
-    // A rename moved `from` to `to`: every handle at or under `from` names
-    // its file under `to` now.
-    prot fn retrack(from: [const u8;], to: [const u8;]) {
-        for var i: usize = 0; i < open_p.size(); ++i {
-            const at? = under(from, open_p[i])
-            if at == null {
-                continue
-            }
-
-            var p: [u8]
-            for c in to {
-                p.push(c)
-            }
-
-            const rest = at ?? 0
-            if rest < open_p[i].size() {
-                p.push(0x2F)
-                for var k: usize = rest; k < open_p[i].size(); ++k {
-                    p.push(open_p[i][k])
-                }
-            }
-
-            open_p[i] = p
+        const hook? = watch_hook
+        if hook != null {
+            unsafe hook(kind, h.value, -1, b"", -1, b"", false)
         }
     }
 }
@@ -740,13 +793,27 @@ eval if backend!(legacy16, legacy) {
     // FAT record once they are set.
     prot static fat_read:  (fn(isize, unsafe *u8, usize) panic(FsError!) -> usize)? = null
     prot static fat_write: (fn(isize, unsafe *const u8, usize, bool) panic(FsError!) -> usize)? = null
-    prot static fat_seek:  (fn(isize, u64?) panic(FsError!) -> u64)? = null
-    prot static fat_close: (fn(isize) panic(FsError!))? = null
+    prot static fat_read_at:  (fn(isize, unsafe *u8, usize, u64) panic(FsError!) -> usize)? = null
+    prot static fat_write_at: (fn(isize, unsafe *const u8, usize, u64) panic(FsError!) -> usize)? = null
+    prot static fat_close:    (fn(isize) panic(FsError!))? = null
 
     // what `??` needs on the far side of a hook that the test above set
-    priv fn fat_read_none(h: isize, p: unsafe *u8, n: usize) panic(FsError!) -> usize { return 0 }
-    priv fn fat_write_none(h: isize, p: unsafe *const u8, n: usize, append: bool) panic(FsError!) -> usize { return 0 }
-    priv fn fat_seek_none(h: isize, to: u64?) panic(FsError!) -> u64 { return 0 }
+    priv fn fat_read_none(h: isize, p: unsafe *u8, n: usize) panic(FsError!) -> usize {
+        return 0
+    }
+
+    priv fn fat_write_none(h: isize, p: unsafe *const u8, n: usize, append: bool) panic(FsError!) -> usize {
+        return 0
+    }
+
+    priv fn fat_read_at_none(h: isize, p: unsafe *u8, n: usize, at: u64) panic(FsError!) -> usize {
+        return 0
+    }
+
+    priv fn fat_write_at_none(h: isize, p: unsafe *const u8, n: usize, at: u64) panic(FsError!) -> usize {
+        return 0
+    }
+
     priv fn fat_close_none(h: isize) panic(FsError!) { }
 }
 
@@ -789,55 +856,87 @@ eval if defined!(__UEFI__) {
         }
     }
 
-    // One Read of file `h`.
-    priv fn efi_read(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize {
+    // One Read or Write of file `h` over `n` bytes at `p`, in ONE firmware
+    // call: the gate runs one call at a time, so what the call does with the
+    // file's position (move it to `at` first, put it back after) cannot be
+    // seen half done by another thread, which several calls could not
+    // promise. An append through two handles would otherwise lose a write.
+    priv fn efi_io(h: RawHandle, p: unsafe *void, n: usize, write: bool, seek: bool, at: u64, restore: bool) panic(FsError!) -> usize {
         efi_live()
-        if buf.size() == 0 {
+        if n == 0 {
             return 0
         }
 
-        const unsafe *f  = efi_file(h)
-        var          n   = cold::clamp_max(buf.size(), 0x7FFFFFFF) as cold::EfiUintn
-        const unsafe *np = unsafe &n
-        const unsafe *bp = unsafe (&buf[0] as unsafe *void)
-        var          r: efi_base::EFI_STATUS = 0
-        cold::firmware(fn ()|f, np, bp, *r| {
-            *r = unsafe f->Read(f, np, bp)
-        })
+        const unsafe *f = efi_file(h)
+        var len = cold::clamp_max(n, 0x7FFFFFFF) as cold::EfiUintn
+        const unsafe *np                      = unsafe &len
+        var          r:  efi_base::EFI_STATUS = 0
+        cold::firmware(
+            fn ()|f, np, p, write, seek, at, restore, *r| {
+                var was:  u64  = 0
+                var back: bool = false
+                if restore {
+                    *r = unsafe f->GetPosition(f, unsafe &was)
+                    // no position read, none to put back
+                    back = *r == 0
+                }
+
+                if *r == 0 && seek {
+                    *r = unsafe f->SetPosition(f, at)
+                }
+
+                if *r == 0 {
+                    *r = if write => unsafe f->Write(f, np, p) else => unsafe f->Read(f, np, p)
+                }
+
+                if back {
+                    const done = *r
+                    const put  = unsafe f->SetPosition(f, was)
+                    if done == 0 {
+                        *r = put
+                    }
+                }
+            },
+        )
+
         efi_check(r)
-        return n as usize
+        return len as usize
+    }
+
+    // One Read of file `h`.
+    priv fn efi_read(h: RawHandle, @inout buf: [u8;], at: u64?, restore: bool) panic(FsError!) -> usize {
+        var p: unsafe *void = &null
+        if buf.size() != 0 {
+            p = unsafe (&buf[0] as unsafe *void)
+        }
+
+        return efi_io(h, p, buf.size(), false, at != null, at ?? 0, restore)
     }
 
     // One Write of file `h`.
-    priv fn efi_write(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize {
-        efi_live()
-        if bytes.size() == 0 {
-            return 0
+    priv fn efi_write(h: RawHandle, bytes: [const u8;], at: u64?, restore: bool) panic(FsError!) -> usize {
+        var p: unsafe *void = &null
+        if bytes.size() != 0 {
+            p = unsafe (&bytes[0] as unsafe *const void as unsafe *void)
         }
 
-        const unsafe *f  = efi_file(h)
-        var          n   = cold::clamp_max(bytes.size(), 0x7FFFFFFF) as cold::EfiUintn
-        const unsafe *np = unsafe &n
-        const unsafe *bp = unsafe (&bytes[0] as unsafe *const void as unsafe *void)
-        var          r: efi_base::EFI_STATUS = 0
-        cold::firmware(fn ()|f, np, bp, *r| {
-            *r = unsafe f->Write(f, np, bp)
-        })
-        efi_check(r)
-        return n as usize
+        return efi_io(h, p, bytes.size(), true, at != null, at ?? 0, restore)
     }
 
     /// The position of file `h`, or `to` once it is moved there. A
     /// directory can be moved to 0 only and has no position to ask for.
     prot fn efi_position(h: RawHandle, to: u64?) panic(FsError!) -> u64 {
         efi_live()
-        const unsafe *f = efi_file(h)
+        const unsafe *f                      = efi_file(h)
         var          r: efi_base::EFI_STATUS = 0
         if to != null {
             const want: u64 = to
-            cold::firmware(fn ()|f, want, *r| {
-                *r = unsafe f->SetPosition(f, want)
-            })
+            cold::firmware(
+                fn ()|f, want, *r| {
+                    *r = unsafe f->SetPosition(f, want)
+                },
+            )
+
             efi_check(r)
             if to != EFI_END {
                 return to
@@ -846,9 +945,12 @@ eval if defined!(__UEFI__) {
 
         var          at: u64 = 0
         const unsafe *ap     = unsafe &at
-        cold::firmware(fn ()|f, ap, *r| {
-            *r = unsafe f->GetPosition(f, ap)
-        })
+        cold::firmware(
+            fn ()|f, ap, *r| {
+                *r = unsafe f->GetPosition(f, ap)
+            },
+        )
+
         efi_check(r)
         return at
     }

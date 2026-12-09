@@ -316,6 +316,15 @@ fn run(@inout p: poll::Poller) panic(NetError!) {
         unsafe wf.test_end_life(&p)
         pump(&p, &wf, &log, 50)
         check(94, "close after the life read ended: take false once", shut(&p, &wf) == 1, log)
+        // the life read ended and cannot start again: close ends the
+        // watcher at once, with no crash, and it opens again
+        unsafe wf.open(&p, 4, watch::Limits())
+        unsafe wf.test_end_life(&p)
+        wf.test_fail_life(2)
+        pump(&p, &wf, &log, 50)
+        unsafe wf.close(&p)
+        unsafe wf.open(&p, 4, watch::Limits())
+        check(95, "close with nothing to complete ends the watcher", shut(&p, &wf) == 1, log)
     }
 }
 

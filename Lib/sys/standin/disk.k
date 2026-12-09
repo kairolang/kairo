@@ -12,6 +12,14 @@
 ///   "GUID Partition Table" pages; the boot sector test is FatFs's check_fs
 ///   (ChaN, BSD-1-Clause).
 ///
+///   Threads. The ATA controller is one device: a command is a sequence of
+///   port writes and reads that another thread's ports would break, so each
+///   of disk_at, disk_read, disk_write and disk_flush holds the device lock
+///   (sync's lock on dev_word) from its first port access to its last. The
+///   lock is the innermost one of the file system (fat.k's volume lock is
+///   taken first) and nothing is called while it is held but the ports.
+///   16-bit code has one thread and the BIOS, and takes none.
+///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
 ///
@@ -31,6 +39,7 @@ eval if backend!(legacy16) {
 eval if backend!(legacy) {
     import os::arch::x86 as arch_x86
     import os::legacy::ata
+    import module::sync
 }
 
 /// Bytes in a sector: the only size the driver takes.
@@ -56,7 +65,7 @@ pub struct Disk {
 /// A FAT volume: its disk and its first sector.
 pub struct Volume {
     pub var disk: Disk
-    pub var base: u64 = 0
+    pub var base: u64  = 0
 }
 
 @cold_path @no_inline
@@ -75,9 +84,9 @@ eval if backend!(legacy16) {
     /// the floppy drives (the equipment word).
     pub fn disk_count() -> u32 {
         unsafe {
-            const unsafe *area = bda::get()
-            const eq           = area->equipment as u32
-            const floppies     = if (eq & 1) != 0 => ((eq >> 6) & 3) + 1 else => 0
+            const unsafe *area    = bda::get()
+            const        eq       = area->equipment as u32
+            const        floppies = if (eq & 1) != 0 => ((eq >> 6) & 3) + 1 else => 0
             return area->hard_disk_count as u32 + floppies
         }
     }
@@ -104,7 +113,7 @@ eval if backend!(legacy16) {
                 return d
             }
 
-            const g = int13::parameters(d.unit)
+            const g   = int13::parameters(d.unit)
             const spt = g & 0x3F
             if spt == 0 {
                 return null
@@ -122,8 +131,9 @@ eval if backend!(legacy16) {
     priv fn bios_call(@inout d: Disk, lba: u64, n: u32, buf: unsafe *u8, write: bool) -> u8 {
         unsafe {
             if d.ext {
-                var p  = int13::packet(lba, n as u16, buf as unsafe *void)
-                const st = if write => int13::write_ext(d.unit, unsafe &p) else => int13::read_ext(d.unit, unsafe &p)
+                var p = int13::packet(lba, n as u16, buf as unsafe *void)
+                const st = if write => int13::write_ext(d.unit, unsafe &p)
+                           else => int13::read_ext(d.unit, unsafe &p)
                 // a BIOS may stop short and still answer success
                 if st == int13::STATUS_OK && p.count as u32 != n {
                     return int13::STATUS_SECTOR_NOT_FOUND
@@ -141,10 +151,24 @@ eval if backend!(legacy16) {
             }
 
             if write {
-                return int13::write_chs(d.unit, cyl as u16, head as u8, sec as u8, n as u8, buf as unsafe *void)
+                return int13::write_chs(
+                    d.unit,
+                    cyl as u16,
+                    head as u8,
+                    sec as u8,
+                    n as u8,
+                    buf as unsafe *void,
+                )
             }
 
-            return int13::read_chs(d.unit, cyl as u16, head as u8, sec as u8, n as u8, buf as unsafe *void)
+            return int13::read_chs(
+                d.unit,
+                cyl as u16,
+                head as u8,
+                sec as u8,
+                n as u8,
+                buf as unsafe *void,
+            )
         }
     }
 
@@ -163,7 +187,7 @@ eval if backend!(legacy16) {
             }
 
             const unsafe *p = unsafe (buf + (done as usize) * SECTOR)
-            var st = bios_call(&d, at, n, p, write)
+            var          st = bios_call(&d, at, n, p, write)
             for var tries: u32 = 1; st != int13::STATUS_OK && tries < TRIES; ++tries {
                 unsafe int13::reset(d.unit)
                 st = bios_call(&d, at, n, p, write)
@@ -188,10 +212,13 @@ eval if backend!(legacy16) {
 // --- protected and long mode: ATA PIO -------------------------------------
 
 eval if backend!(legacy) {
+    // The device lock's word.
+    priv static dev_word: u32 = 0
+
     // status reads before a drive that never answers is given up on
     priv eval POLL_LIMIT: u32 = 0x1000000
     // sectors one command moves
-    priv eval MAX_CALL: u32 = 128
+    priv eval MAX_CALL:  u32 = 128
     priv eval LBA28_END: u64 = 0x10000000
 
     /// Primary master, primary slave, secondary master, secondary slave.
@@ -227,7 +254,10 @@ eval if backend!(legacy) {
             }
 
             if (s & (ata::STATUS_ERR | ata::STATUS_DF)) != 0 {
-                disk_fail(ErrorKind::Other, arch_x86::port_in8(io + ata::REG_ERROR))
+                disk_fail(
+                    ErrorKind::Other,
+                    arch_x86::port_in8(io + ata::REG_ERROR),
+                )
             }
 
             if !drq || (s & ata::STATUS_DRQ) != 0 {
@@ -249,6 +279,7 @@ eval if backend!(legacy) {
     /// Drive `i`, or null when there is none or it is not an ATA disk
     /// (ATAPI, SATA in its own mode) or its sectors are not 512 bytes.
     pub fn disk_at(i: u32) -> Disk? {
+        var   held = sync::Hold(&dev_word)
         const unit = i as u8
         const io   = io_of(unit)
         if arch_x86::port_in8(io + ata::REG_STATUS) == ata::STATUS_FLOATING {
@@ -257,7 +288,11 @@ eval if backend!(legacy) {
 
         // polled: the drive raises no interrupt
         arch_x86::port_out8(ctl_of(unit) + ata::REG_CONTROL, ata::CONTROL_NIEN)
-        arch_x86::port_out8(io + ata::REG_DRIVE, if (unit & 1) != 0 => ata::SELECT_SLAVE else => ata::SELECT_MASTER)
+        arch_x86::port_out8(
+            io + ata::REG_DRIVE,
+            if (unit & 1) != 0 => ata::SELECT_SLAVE else => ata::SELECT_MASTER,
+        )
+
         settle(unit)
         arch_x86::port_out8(io + ata::REG_COUNT, 0)
         arch_x86::port_out8(io + ata::REG_LBA_LOW, 0)
@@ -279,7 +314,8 @@ eval if backend!(legacy) {
         }
 
         // a packet device or a SATA port answers IDENTIFY with its signature
-        if arch_x86::port_in8(io + ata::REG_LBA_MID) != 0 || arch_x86::port_in8(io + ata::REG_LBA_HIGH) != 0 {
+        if arch_x86::port_in8(io + ata::REG_LBA_MID) != 0
+            || arch_x86::port_in8(io + ata::REG_LBA_HIGH) != 0 {
             return null
         }
 
@@ -335,13 +371,18 @@ eval if backend!(legacy) {
         arch_x86::port_out8(io + ata::REG_LBA_LOW, lba as u8)
         arch_x86::port_out8(io + ata::REG_LBA_MID, (lba >> 8) as u8)
         arch_x86::port_out8(io + ata::REG_LBA_HIGH, (lba >> 16) as u8)
-        arch_x86::port_out8(io + ata::REG_COMMAND, if wide => cmd48 else => cmd28)
+        arch_x86::port_out8(
+            io + ata::REG_COMMAND,
+            if wide => cmd48 else => cmd28,
+        )
+
         settle(d.unit)
     }
 
     priv fn disk_io(@inout d: Disk, lba: u64, count: u32, buf: unsafe *u8, write: bool) panic(FsError!) {
-        const io = io_of(d.unit)
-        var done: u32 = 0
+        var   held      = sync::Hold(&dev_word)
+        const io        = io_of(d.unit)
+        var   done: u32 = 0
         while done < count {
             var n = count - done
             if n > MAX_CALL {
@@ -349,9 +390,21 @@ eval if backend!(legacy) {
             }
 
             if write {
-                command(&d, lba + done as u64, n, ata::CMD_WRITE_SECTORS, ata::CMD_WRITE_SECTORS_EXT)
+                command(
+                    &d,
+                    lba + done as u64,
+                    n,
+                    ata::CMD_WRITE_SECTORS,
+                    ata::CMD_WRITE_SECTORS_EXT,
+                )
             } else {
-                command(&d, lba + done as u64, n, ata::CMD_READ_SECTORS, ata::CMD_READ_SECTORS_EXT)
+                command(
+                    &d,
+                    lba + done as u64,
+                    n,
+                    ata::CMD_READ_SECTORS,
+                    ata::CMD_READ_SECTORS_EXT,
+                )
             }
 
             for var s: u32 = 0; s < n; ++s {
@@ -377,9 +430,14 @@ eval if backend!(legacy) {
 
     /// Empties the drive's write cache to the medium (CACHE FLUSH).
     pub fn disk_flush(@inout d: Disk) panic(FsError!) {
+        var held = sync::Hold(&dev_word)
         select(d.unit, 0 as u8)
         ready(d.unit, false)
-        arch_x86::port_out8(io_of(d.unit) + ata::REG_COMMAND, if d.ext => ata::CMD_CACHE_FLUSH_EXT else => ata::CMD_CACHE_FLUSH)
+        arch_x86::port_out8(
+            io_of(d.unit) + ata::REG_COMMAND,
+            if d.ext => ata::CMD_CACHE_FLUSH_EXT else => ata::CMD_CACHE_FLUSH,
+        )
+
         settle(d.unit)
         ready(d.unit, false)
     }
@@ -438,7 +496,8 @@ pub fn is_fat_boot(b: unsafe *const u8) -> bool {
 
     const spc = unsafe *(b + 13) as u32
     return ld16(b, 11) as usize == SECTOR
-        && spc != 0 && (spc & (spc - 1)) == 0
+        && spc != 0
+        && (spc & (spc - 1)) == 0
         && ld16(b, 14) != 0
         && unsafe *(b + 16) != 0
         && (ld16(b, 19) >= 128 || ld32(b, 32) >= 0x10000)
@@ -461,7 +520,12 @@ priv fn crc32(crc: u32, p: unsafe *const u8, n: usize) -> u32 {
 
 // A FAT volume starting at `base`: the boot one is returned, any other is
 // kept in `best` when that is empty. Ranges past the disk's end are skipped.
-priv fn candidate(@inout d: Disk, base: u64, count: u64, boot: bool, buf: unsafe *u8, @inout best: Volume?) -> Volume? {
+priv fn candidate(@inout d:    Disk,
+                  base:        u64,
+                  count:       u64,
+                  boot:        bool,
+                  buf:         unsafe *u8,
+                  @inout best: Volume?) -> Volume? {
     if count == 0 || (d.sectors != 0 && base + count > d.sectors) {
         return null
     }
@@ -490,7 +554,12 @@ priv fn candidate(@inout d: Disk, base: u64, count: u64, boot: bool, buf: unsafe
 
 // GPT's header at `lba`, checked with its CRC and its entries' CRC; the
 // entries' first sector, count and size, or false.
-priv fn gpt_header(@inout d: Disk, lba: u64, buf: unsafe *u8, @inout at: u64, @inout n: u32, @inout size: u32) -> bool {
+priv fn gpt_header(@inout d:    Disk,
+                   lba:         u64,
+                   buf:         unsafe *u8,
+                   @inout at:   u64,
+                   @inout n:    u32,
+                   @inout size: u32) -> bool {
     try {
         disk_read(&d, lba, 1, buf)
     } catch {
@@ -498,7 +567,10 @@ priv fn gpt_header(@inout d: Disk, lba: u64, buf: unsafe *u8, @inout at: u64, @i
     }
 
     const hsize = ld32(buf, 12)
-    if ld64(buf, 0) != 0x5452415020494645 || hsize < 92 || hsize as usize > SECTOR || ld64(buf, 24) != lba {
+    if ld64(buf, 0) != 0x5452415020494645
+        || hsize < 92
+        || hsize as usize > SECTOR
+        || ld64(buf, 24) != lba {
         return false
     }
 
@@ -526,7 +598,11 @@ priv fn gpt_header(@inout d: Disk, lba: u64, buf: unsafe *u8, @inout at: u64, @i
             return false
         }
 
-        crc = crc32(crc, buf, if total - s * SECTOR < SECTOR => total - s * SECTOR else => SECTOR)
+        crc = crc32(
+            crc,
+            buf,
+            if total - s * SECTOR < SECTOR => total - s * SECTOR else => SECTOR,
+        )
     }
 
     return (crc ^ 0xFFFFFFFF) == ecrc
@@ -543,7 +619,7 @@ priv fn scan_gpt(@inout d: Disk, buf: unsafe *u8, @inout best: Volume?) -> Volum
         }
     }
 
-    const per = (SECTOR / size as usize) as u32
+    const per         = (SECTOR / size as usize) as u32
     var   loaded: u64 = 0
     for var i: u32 = 0; i < n; ++i {
         const sect = at + (i / per) as u64
@@ -565,7 +641,7 @@ priv fn scan_gpt(@inout d: Disk, buf: unsafe *u8, @inout best: Volume?) -> Volum
         const first = ld64(e, 32)
         const last  = ld64(e, 40)
         // attribute bit 2: the partition a legacy BIOS boots
-        const boot  = (ld32(e, 48) & 4) != 0
+        const boot = (ld32(e, 48) & 4) != 0
         loaded = 0
         if last >= first {
             const v = candidate(&d, first, last - first + 1, boot, buf, &best)
@@ -645,8 +721,8 @@ priv fn scan(@inout d: Disk, buf: unsafe *u8, @inout best: Volume?) -> Volume? {
     }
 
     for var e: usize = 0; e < 4; ++e {
-        const unsafe *p = unsafe &table[e * 16]
-        const kind = unsafe *(p + 4)
+        const unsafe *p   = unsafe &table[e * 16]
+        const        kind = unsafe *(p + 4)
         if kind == 0 {
             continue
         }
@@ -657,7 +733,14 @@ priv fn scan(@inout d: Disk, buf: unsafe *u8, @inout best: Volume?) -> Volume? {
         } else if kind == 0x05 || kind == 0x0F || kind == 0x85 {
             v = scan_ebr(&d, ld32(p, 8) as u64, buf, &best)
         } else {
-            v = candidate(&d, ld32(p, 8) as u64, ld32(p, 12) as u64, unsafe *p == 0x80, buf, &best)
+            v = candidate(
+                &d,
+                ld32(p, 8) as u64,
+                ld32(p, 12) as u64,
+                unsafe *p == 0x80,
+                buf,
+                &best,
+            )
         }
 
         if v != null {
@@ -673,15 +756,15 @@ priv fn scan(@inout d: Disk, buf: unsafe *u8, @inout best: Volume?) -> Volume? {
 /// holds FAT; else the first FAT volume of any disk; null when there is
 /// none. `buf` is a sector of scratch.
 pub fn find_root(buf: unsafe *u8) -> Volume? {
-    var best: Volume? = null
-    const n = disk_count()
+    var   best: Volume? = null
+    const n             = disk_count()
     for var i: u32 = 0; i < n; ++i {
         const found? = disk_at(i)
         if found == null {
             continue
         }
 
-        var d = found ?? Disk()
+        var   d = found ?? Disk()
         const v = scan(&d, buf, &best)
         if v != null {
             return v

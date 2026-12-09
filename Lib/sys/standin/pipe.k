@@ -10,8 +10,8 @@
 ///   write to a full one, answers WOULD_BLOCK, since on these targets no
 ///   other program could fill or drain the pipe while the caller waited.
 ///
-///   The ring takes no lock: sys runs on one thread on these targets until
-///   osthread exists there, and then the ends need sync's lock.
+///   Each end's calls take the ring's own lock (sync's lock), since
+///   threads on these targets may use the two ends at once.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -23,6 +23,7 @@
 
 import builtin::alloc_raw::alloc_raw
 import builtin::alloc_raw::free_raw
+import module::sync
 
 /// What `pipe_read` and `pipe_write` answer instead of a count.
 pub eval WOULD_BLOCK: isize = -1
@@ -37,6 +38,12 @@ priv struct Ring {
     var head: usize // the next byte to read
     var held: usize // bytes waiting
     var ends: u32   // READ_OPEN | WRITE_OPEN while each is open
+    var word: u32   // the ring's lock
+}
+
+// The lock of ring `r`.
+priv inline fn word_of(r: unsafe *Ring) -> *u32 {
+    return unsafe ((&r->word) as *u32)
 }
 
 priv eval BLOCK: usize = sizeof Ring + CAPACITY
@@ -67,6 +74,7 @@ pub fn pipe_new() -> isize {
         r->head = 0
         r->held = 0
         r->ends = READ_OPEN | WRITE_OPEN
+        r->word = 0
     }
 
     return unsafe ((p as usize) as isize) | 1
@@ -80,64 +88,70 @@ pub fn pipe_read(h: isize, @inout buf: [u8;]) -> isize {
         return 0
     }
 
+    sync::lock(word_of(r))
+    var n: isize = 0
     unsafe {
         if r->held == 0 {
-            if (r->ends & WRITE_OPEN) == 0 {
-                return 0
+            n = if (r->ends & WRITE_OPEN) == 0 => 0 else => WOULD_BLOCK
+        } else {
+            const unsafe *bytes       = bytes_of(r)
+            var          k:     usize = 0
+            while k < buf.size() && r->held != 0 {
+                buf[k]  = *(bytes + r->head)
+                r->head = (r->head + 1) % CAPACITY
+                r->held -= 1
+                ++k
             }
 
-            return WOULD_BLOCK
+            n = k as isize
         }
-
-        const unsafe *bytes       = bytes_of(r)
-        var          n:     usize = 0
-        while n < buf.size() && r->held != 0 {
-            buf[n]  = *(bytes + r->head)
-            r->head = (r->head + 1) % CAPACITY
-            r->held -= 1
-            ++n
-        }
-
-        return n as isize
     }
+
+    sync::unlock(word_of(r))
+    return n
 }
 
 /// Puts up to `data.size()` bytes in the pipe of write end `h`: the count,
 /// WOULD_BLOCK when it is full, BROKEN_PIPE when its read end is closed.
 pub fn pipe_write(h: isize, data: [const u8;]) -> isize {
     const unsafe *r = ring_of(h)
+    sync::lock(word_of(r))
+    var n: isize = 0
     unsafe {
         if (r->ends & READ_OPEN) == 0 {
-            return BROKEN_PIPE
-        }
+            n = BROKEN_PIPE
+        } else if data.size() != 0 && r->held == CAPACITY {
+            n = WOULD_BLOCK
+        } else {
+            const unsafe *bytes       = bytes_of(r)
+            var          k:     usize = 0
+            while k < data.size() && r->held != CAPACITY {
+                *(bytes + (r->head + r->held) % CAPACITY) = data[k]
+                r->held += 1
+                ++k
+            }
 
-        if data.size() == 0 {
-            return 0
+            n = k as isize
         }
-
-        if r->held == CAPACITY {
-            return WOULD_BLOCK
-        }
-
-        const unsafe *bytes       = bytes_of(r)
-        var          n:     usize = 0
-        while n < data.size() && r->held != CAPACITY {
-            *(bytes + (r->head + r->held) % CAPACITY) = data[n]
-            r->held += 1
-            ++n
-        }
-
-        return n as isize
     }
+
+    sync::unlock(word_of(r))
+    return n
 }
 
 /// Closes pipe end `h`; the block goes back to the heap with the second.
 pub fn pipe_close(h: isize) {
     const unsafe *r = ring_of(h)
+    sync::lock(word_of(r))
+    var last = false
     unsafe {
         r->ends = r->ends & ~(if (h & 2) != 0 => WRITE_OPEN else => READ_OPEN)
-        if r->ends == 0 {
-            free_raw(r as unsafe *u8, BLOCK, 8)
-        }
+        last    = r->ends == 0
+    }
+
+    sync::unlock(word_of(r))
+    // the other end is closed too: no one else can reach the block
+    if last {
+        unsafe free_raw(r as unsafe *u8, BLOCK, 8)
     }
 }

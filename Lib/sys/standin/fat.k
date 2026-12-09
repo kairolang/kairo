@@ -14,6 +14,24 @@
 ///   sectors. Nothing here grows with the volume: a 16-bit image has about
 ///   8 KiB of heap.
 ///
+///   Threads. One volume lock (vol_word, sync's lock) is held for the whole
+///   of every public call that touches the volume, so no two threads are
+///   ever inside the driver. One lock for all of it because every call
+///   works through the same few statics: the sector window, the data
+///   buffer, the name buffer, the cluster allocator's hints, the list of
+///   open records and the cluster cache in each record. A call that read a
+///   directory sector while another changed the window under it would
+///   corrupt a directory or lose a FAT update, whichever files they name,
+///   so a finer lock (per directory, per file) would still need this one
+///   for the window. Lock order, the only one the no-OS file system has:
+///   this lock, then the disk's device lock (disk.k, taken inside each
+///   sector call), then the heap's. Nothing here calls a firmware service,
+///   and no public call calls another public call: a call that needs the
+///   work of another uses its priv body (read_in, write_in, close_in).
+///   A handle's position is the record's, shared by every thread that
+///   holds the handle; the positioned calls (read_at, write_at) and seek_by
+///   keep their several steps under one hold of the lock.
+///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
 ///
@@ -35,6 +53,7 @@ import module::standin::disk::ld16
 import module::standin::disk::ld32
 import module::standin::disk::st16
 import module::standin::disk::st32
+import module::sync as sys_sync
 
 /// `open`'s flags.
 pub eval O_READ:   u32 = 1
@@ -112,6 +131,9 @@ priv struct File {
     var next:   unsafe *File = &null // the open records
     var dir:    Dir                  // a directory's reading position
 }
+
+// The volume lock's word (sync's lock), see the header.
+priv static vol_word: u32 = 0
 
 // the volume
 priv static state:     u8   = 0     // 0 not mounted, 1 mounted, 2 no FAT volume
@@ -325,11 +347,12 @@ priv fn mount() panic(FsError!) {
         }
     }
 
-    state             = 1
-    handle::fat_read  = read
-    handle::fat_write = write
-    handle::fat_seek  = seek
-    handle::fat_close = close
+    state                = 1
+    handle::fat_read     = read
+    handle::fat_write    = write
+    handle::fat_read_at  = read_at
+    handle::fat_write_at = write_at
+    handle::fat_close    = close
 }
 
 // --- the FAT --------------------------------------------------------------
@@ -1249,7 +1272,7 @@ priv fn rtc_read(@inout r: [u8; 7]) {
 
 /// The RTC's time as FAT stores it: the date, the time (2-second steps)
 /// and the hundredths of a second past it, read as UTC.
-pub fn now(@inout date: u32, @inout time: u32, @inout tenth: u32) {
+priv fn now(@inout date: u32, @inout time: u32, @inout tenth: u32) {
     var r: [u8; 7]
     rtc_read(&r)
     const sb  = cmos::read(cmos::REG_STATUS_B)
@@ -1585,8 +1608,9 @@ priv fn info_of(p: unsafe *const u8) -> Info {
 /// What the entry `path` (absolute) records. The root is a directory with
 /// no times.
 pub fn stat(path: [const u8;]) panic(FsError!) -> Info {
-    var   dp = Dir()
-    const r  = walk(path, &dp)
+    var   held = sys_sync::Hold(&vol_word)
+    var   dp   = Dir()
+    const r    = walk(path, &dp)
     if r == ROOT {
         return Info { attr: ATTR_DIR }
     }
@@ -1601,6 +1625,7 @@ pub fn stat(path: [const u8;]) panic(FsError!) -> Info {
 /// Opens `path` (absolute) with the O_ flags: a handle value, the record's
 /// address. A directory opens for reading only.
 pub fn open(path: [const u8;], flags: u32) panic(FsError!) -> isize {
+    var   held   = sys_sync::Hold(&vol_word)
     var   dp     = Dir()
     const r      = walk(path, &dp)
     const writes = (flags & (O_WRITE | O_APPEND | O_TRUNC | O_CREATE | O_EXCL)) != 0
@@ -1670,7 +1695,7 @@ priv fn open_dir(sclust: u32, sect: u64, off: u32, path: [const u8;]) panic(FsEr
         f->plen = path.size()
         f->path = alloc_raw(path.size() + 1, 1)
         if f->path == &null {
-            close(f as usize as isize)
+            close_in(f as usize as isize)
             fail(ErrorKind::OutOfMemory)
         }
 
@@ -1684,7 +1709,9 @@ priv fn open_dir(sclust: u32, sect: u64, off: u32, path: [const u8;]) panic(FsEr
     }
 }
 
-/// Whether `h` is a directory, and its absolute path.
+/// Whether `h` is a directory, and its absolute path. Neither takes the
+/// lock: a record's mode bit and path do not change from its opening to its
+/// close.
 pub fn is_dir(h: isize) -> bool {
     return unsafe (file_of(h)->mode & M_DIR) != 0
 }
@@ -1697,6 +1724,11 @@ pub fn dir_path(h: isize) -> [const u8;] {
 /// Reads up to `n` bytes at the position into `buf` and moves it; 0 at
 /// the end.
 pub fn read(h: isize, buf: unsafe *u8, n: usize) panic(FsError!) -> usize {
+    var held = sys_sync::Hold(&vol_word)
+    return read_in(h, buf, n)
+}
+
+priv fn read_in(h: isize, buf: unsafe *u8, n: usize) panic(FsError!) -> usize {
     const unsafe *f = file_of(h)
     unsafe {
         if (f->mode & M_DIR) != 0 {
@@ -1755,6 +1787,11 @@ pub fn read(h: isize, buf: unsafe *u8, n: usize) panic(FsError!) -> usize {
 /// A positioned write passes false for `append`: it writes at the position
 /// even on an append handle.
 pub fn write(h: isize, buf: unsafe *const u8, n: usize, append: bool) panic(FsError!) -> usize {
+    var held = sys_sync::Hold(&vol_word)
+    return write_in(h, buf, n, append)
+}
+
+priv fn write_in(h: isize, buf: unsafe *const u8, n: usize, append: bool) panic(FsError!) -> usize {
     const unsafe *f = file_of(h)
     unsafe {
         if (f->mode & M_DIR) != 0 {
@@ -1794,28 +1831,102 @@ pub fn write(h: isize, buf: unsafe *const u8, n: usize, append: bool) panic(FsEr
 /// The position of `h`, after moving it to `to` when that is not null;
 /// FAT files end at 4 GiB - 1.
 pub fn seek(h: isize, to: u64?) panic(FsError!) -> u64 {
+    var held = sys_sync::Hold(&vol_word)
     if to != null {
-        const at = to ?? 0
-        if at > 0xFFFFFFFF {
-            fail(ErrorKind::InvalidInput)
-        }
-
-        unsafe {
-            file_of(h)->pos = at as u32
-        }
+        move_to(file_of(h), to ?? 0)
     }
 
     return unsafe file_of(h)->pos as u64
 }
 
-/// The size of `h` as its record knows it.
-pub fn file_size(h: isize) -> u64 {
-    return unsafe file_of(h)->size as u64
+/// Moves `h`'s position `offset` bytes from the start (`from` 0), the
+/// position (1) or the end (2), in one step; the new position.
+pub fn seek_by(h: isize, from: u32, offset: i64) panic(FsError!) -> u64 {
+    var          held      = sys_sync::Hold(&vol_word)
+    const unsafe *f        = file_of(h)
+    var          base: i64 = 0
+    unsafe {
+        if from == 1 {
+            base = f->pos as i64
+        } else if from == 2 {
+            base = f->size as i64
+        }
+    }
+
+    // base is a 32-bit position: only a positive offset can overflow the sum
+    if offset > 0x7FFFFFFFFFFFFFFF - base || base + offset < 0 {
+        fail(ErrorKind::InvalidInput)
+    }
+
+    const to = base + offset
+    move_to(f, to as u64)
+    return unsafe f->pos as u64
+}
+
+// `f`'s position to `at`; the caller holds the lock
+priv fn move_to(f: unsafe *File, at: u64) panic(FsError!) {
+    if at > 0xFFFFFFFF {
+        fail(ErrorKind::InvalidInput)
+    }
+
+    unsafe {
+        f->pos = at as u32
+    }
+}
+
+/// A read at `offset` that leaves the position where it was.
+pub fn read_at(h: isize, buf: unsafe *u8, n: usize, offset: u64) panic(FsError!) -> usize {
+    var          held = sys_sync::Hold(&vol_word)
+    const unsafe *f   = file_of(h)
+    const        was  = unsafe f->pos
+    move_to(f, offset)
+    var done: usize = 0
+    try {
+        done = read_in(h, buf, n)
+    } catch e {
+        unsafe {
+            f->pos = was
+        }
+
+        panic e
+    }
+
+    unsafe {
+        f->pos = was
+    }
+
+    return done
+}
+
+/// A write at `offset`, even on an append handle, that leaves the position
+/// where it was.
+pub fn write_at(h: isize, buf: unsafe *const u8, n: usize, offset: u64) panic(FsError!) -> usize {
+    var          held = sys_sync::Hold(&vol_word)
+    const unsafe *f   = file_of(h)
+    const        was  = unsafe f->pos
+    move_to(f, offset)
+    var done: usize = 0
+    try {
+        done = write_in(h, buf, n, false)
+    } catch e {
+        unsafe {
+            f->pos = was
+        }
+
+        panic e
+    }
+
+    unsafe {
+        f->pos = was
+    }
+
+    return done
 }
 
 /// Makes `h` `size` bytes long: cut, or grown with zeros.
 pub fn set_len(h: isize, size: u64) panic(FsError!) {
-    const unsafe *f = file_of(h)
+    var          held = sys_sync::Hold(&vol_word)
+    const unsafe *f   = file_of(h)
     unsafe {
         if (f->mode & M_DIR) != 0 {
             fail(ErrorKind::IsADirectory)
@@ -1839,7 +1950,8 @@ pub fn set_len(h: isize, size: u64) panic(FsError!) {
 
 /// The entry of `h`, with the size its record has.
 pub fn info(h: isize) panic(FsError!) -> Info {
-    const unsafe *f = file_of(h)
+    var          held = sys_sync::Hold(&vol_word)
+    const unsafe *f   = file_of(h)
     unsafe {
         if f->dsect == 0 {
             return Info { attr: ATTR_DIR }
@@ -1858,7 +1970,8 @@ pub fn info(h: isize) panic(FsError!) -> Info {
 /// Sets the access date and the write time of `h`'s entry; a null one is
 /// left alone. Values are FAT's.
 pub fn set_times(h: isize, adate: u32?, wdate: u32?, wtime: u32?) panic(FsError!) {
-    const unsafe *f = file_of(h)
+    var          held = sys_sync::Hold(&vol_word)
+    const unsafe *f   = file_of(h)
     // a pending size update would stamp the time again: it goes first
     flush_entry(f)
     unsafe {
@@ -1884,12 +1997,18 @@ pub fn set_times(h: isize, adate: u32?, wdate: u32?, wtime: u32?) panic(FsError!
 
 /// Writes `h`'s entry, the FAT and FSInfo, and empties the drive's cache.
 pub fn sync(h: isize) panic(FsError!) {
+    var held = sys_sync::Hold(&vol_word)
     flush_entry(file_of(h))
     sync_fs()
 }
 
 /// Syncs and frees `h`.
 pub fn close(h: isize) panic(FsError!) {
+    var held = sys_sync::Hold(&vol_word)
+    close_in(h)
+}
+
+priv fn close_in(h: isize) panic(FsError!) {
     const unsafe *f = file_of(h)
     unsafe {
         if files == f {
@@ -1930,7 +2049,8 @@ priv fn release(f: unsafe *File) {
 /// The next entry of directory `h`: its name and whether it is a directory;
 /// false at the end. "." and ".." are left out.
 pub fn dir_step(h: isize, @inout name: OsString, @inout dir: bool) panic(FsError!) -> bool {
-    const unsafe *f = file_of(h)
+    var          held = sys_sync::Hold(&vol_word)
+    const unsafe *f   = file_of(h)
     unsafe {
         var dp = f->dir
         if dp.sect == 0 {
@@ -2010,8 +2130,9 @@ priv fn short_name(p: unsafe *const u8) -> OsString {
 
 /// Makes the directory `path` (absolute).
 pub fn mkdir(path: [const u8;]) panic(FsError!) {
-    var   dp = Dir()
-    const r  = walk(path, &dp)
+    var   held = sys_sync::Hold(&vol_word)
+    var   dp   = Dir()
+    const r    = walk(path, &dp)
     if r != MISSING {
         fail(ErrorKind::AlreadyExists)
     }
@@ -2076,8 +2197,9 @@ priv fn has_entries(c: u32) panic(FsError!) -> bool {
 /// Removes `path` (absolute): a directory, which must be empty, when
 /// `is_dir` holds, else a file. An open one is Busy.
 pub fn remove(path: [const u8;], want_dir: bool) panic(FsError!) {
-    var   dp = Dir()
-    const r  = walk(path, &dp)
+    var   held = sys_sync::Hold(&vol_word)
+    var   dp   = Dir()
+    const r    = walk(path, &dp)
     if r == ROOT {
         fail(ErrorKind::PermissionDenied)
     }
@@ -2130,8 +2252,9 @@ priv fn under(inner: [const u8;], outer: [const u8;]) -> bool {
 /// unless `no_replace` (AlreadyExists): a file by a file, an empty
 /// directory by a directory.
 pub fn rename(from: [const u8;], to: [const u8;], no_replace: bool) panic(FsError!) {
-    var   src = Dir()
-    const r   = walk(from, &src)
+    var   held = sys_sync::Hold(&vol_word)
+    var   src  = Dir()
+    const r    = walk(from, &src)
     if r == ROOT {
         fail(ErrorKind::Busy)
     }

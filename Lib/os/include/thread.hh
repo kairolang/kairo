@@ -26,6 +26,7 @@ int                os_thread_wait(const unsigned int *addr, unsigned int expecte
                                   int has_timeout) noexcept;
 void               os_thread_wake(const unsigned int *addr, int all) noexcept;
 int                os_thread_started(void) noexcept;
+int                os_crash_mine(void) noexcept;
 unsigned long long os_thread_measure_hz(void) noexcept;
 void               os_thread_set_counter_hz(unsigned long long hz) noexcept;
 }

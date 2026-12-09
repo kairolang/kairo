@@ -258,6 +258,104 @@ pub inline fn wake_all(addr: *const u32) {
     wake(addr, true)
 }
 
+// sys's own lock on one word: 0 free, 1 held, 2 held with a thread
+// waiting. Rust std's futex mutex (library/std/src/sys/sync/mutex/
+// futex.rs), after Drepper's "Futexes Are Tricky", mutex 2.
+prot fn lock(word: *u32) {
+    var free: u32 = 0
+    if !__builtin_atomic_cas(
+        word,
+        &free,
+        1,
+        false,
+        MemoryOrder::Acquire,
+        MemoryOrder::Relaxed,
+    ) {
+        lock_contended(word)
+    }
+}
+
+prot fn unlock(word: *u32) {
+    if __builtin_atomic_exchange(word, 0, MemoryOrder::Release) == 2 {
+        wake_one(word)
+    }
+}
+
+/// Holds sync's lock on `word` from its making to its end, a panic
+/// leaving the scope included: `var held = sync::Hold(&word)`. With `skip`
+/// it takes no lock and releases none: for the owner of a crash, whose
+/// output must not wait on a lock that a thread now parked for good may hold.
+prot class Hold {
+    priv var _word: unsafe *u32 = &null
+
+    pub fn Hold(self, word: *u32) {
+        self._word = unsafe raw(word)
+        lock(word)
+    }
+
+    pub fn Hold(self, word: *u32, skip: bool) {
+        if !skip {
+            self._word = unsafe raw(word)
+            lock(word)
+        }
+    }
+
+    @copy fn Hold(self, const other: Self) = delete
+
+    pub fn op finally(self) {
+        if self._word != &null {
+            unlock(unsafe (self._word as *u32))
+        }
+    }
+}
+
+// spins before a waiter sleeps: a holder keeps the lock briefly
+priv eval LOCK_SPINS: u32 = 100
+
+@cold_path @no_inline
+priv fn lock_contended(word: *u32) {
+    var state = lock_spin(word)
+    if state == 0 {
+        var free: u32 = 0
+        if __builtin_atomic_cas(
+            word,
+            &free,
+            1,
+            false,
+            MemoryOrder::Acquire,
+            MemoryOrder::Relaxed,
+        ) {
+            return
+        }
+
+        state = free
+    }
+
+    loop {
+        // 2, not 1: whoever lets go cannot tell whether anyone else waits
+        if state != 2 && __builtin_atomic_exchange(word, 2, MemoryOrder::Acquire) == 0 {
+            return
+        }
+
+        wait(word, 2, null)
+        state = lock_spin(word)
+    }
+}
+
+// the word once it is not 1, or after LOCK_SPINS reads of 1
+priv fn lock_spin(word: *u32) -> u32 {
+    var left = LOCK_SPINS
+    loop {
+        const state = __builtin_atomic_load(word, MemoryOrder::Relaxed)
+        if state != 1 || left == 0 {
+            return state
+        }
+
+        arch_cpu::pause()
+        left -= 1
+    }
+}
+
 // --- by hand ----------------------------------------------------------------
 
 // the address as the OS calls take it; they only compare and read the word

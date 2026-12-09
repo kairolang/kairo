@@ -20,7 +20,6 @@ import module::cold
 import module::error::*
 import module::os_str::*
 import module::sync
-import os::arch::cpu as arch_cpu
 
 eval if defined!(__wasi__) {
     import os::wasi::api as wasi
@@ -53,67 +52,20 @@ priv fn read(name: OsStr) -> OsString?
 
 // --- by hand ----------------------------------------------------------------
 
-// The lock's word: 0 free, 1 held, 2 held with a thread waiting. The
-// algorithm is Rust std's futex mutex (library/std/src/sys/sync/mutex/
-// futex.rs), after Drepper's "Futexes Are Tricky", mutex 2.
+// The environment lock's word (sync's lock).
 priv static env_word: u32 = 0
-
-// spins before a waiter sleeps: a holder copies one value and lets go
-priv eval SPINS: u32 = 100
 
 // Holds the environment lock from its making to its end. sys::process holds
 // it while a child is made from the environment.
 prot class EnvLock {
     pub fn EnvLock(self) {
-        var free: u32 = 0
-        if !__builtin_atomic_cas(&env_word, &free, 1, false, MemoryOrder::Acquire, MemoryOrder::Relaxed) {
-            lock_contended()
-        }
+        sync::lock(&env_word)
     }
 
     @copy fn EnvLock(self, const other: Self) = delete
 
     pub fn op finally(self) {
-        if __builtin_atomic_exchange(&env_word, 0, MemoryOrder::Release) == 2 {
-            sync::wake_one(&env_word)
-        }
-    }
-}
-
-@cold_path @no_inline
-priv fn lock_contended() {
-    var state = spin()
-    if state == 0 {
-        var free: u32 = 0
-        if __builtin_atomic_cas(&env_word, &free, 1, false, MemoryOrder::Acquire, MemoryOrder::Relaxed) {
-            return
-        }
-
-        state = free
-    }
-
-    loop {
-        // 2, not 1: whoever lets go cannot tell whether anyone else waits
-        if state != 2 && __builtin_atomic_exchange(&env_word, 2, MemoryOrder::Acquire) == 0 {
-            return
-        }
-
-        sync::wait(&env_word, 2, null)
-        state = spin()
-    }
-}
-
-// the word once it is not 1, or after SPINS reads of 1
-priv fn spin() -> u32 {
-    var left = SPINS
-    loop {
-        const state = __builtin_atomic_load(&env_word, MemoryOrder::Relaxed)
-        if state != 1 || left == 0 {
-            return state
-        }
-
-        arch_cpu::pause()
-        left -= 1
+        sync::unlock(&env_word)
     }
 }
 
@@ -143,7 +95,10 @@ eval if backend!(linux, darwin, freebsd, netbsd, windows) {
                 cold::fail_spawn(cold::path_error(v.nul()))
             }
 
-            if unsafe win::SetEnvironmentVariableW(unsafe n.c_ptr(), unsafe v.c_ptr()) == 0 {
+            if unsafe win::SetEnvironmentVariableW(
+                unsafe n.c_ptr(),
+                unsafe v.c_ptr(),
+            ) == 0 {
                 cold::spawn_bool()
             }
         } else {
@@ -186,29 +141,38 @@ eval if defined!(_WIN32) {
             return null
         }
 
-        var buf_s: [u16; 260]
-        var buf_h: [u16]
-        var buf_p: unsafe *u16 = unsafe &buf_s[0]
-        var buf_cap: usize = 260
+        var buf_s:   [u16; 260]
+        var buf_h:   [u16]
+        var buf_p:   unsafe *u16 = unsafe &buf_s[0]
+        var buf_cap: usize       = 260
         loop {
             unsafe win::SetLastError(0)
             const r = unsafe win::GetEnvironmentVariableW(unsafe n.c_ptr(), unsafe (buf_p as unsafe *c_wchar), (buf_cap as win_types::DWORD))
             if r == 0 {
                 // zero with no error is a variable set to nothing
                 const code = cold::win_code()
-                if code == 0 { return OsString::from_wide(buf_s[0..0]) }
-                if code == win_winerror::ERROR_ENVVAR_NOT_FOUND as i32 { return null }
+                if code == 0 {
+                    return OsString::from_wide(buf_s[0..0])
+                }
+
+                if code == win_winerror::ERROR_ENVVAR_NOT_FOUND as i32 {
+                    return null
+                }
+
                 crash!(f"env::read: GetEnvironmentVariableW failed ({code})")
             }
 
             if (r as usize) < buf_cap {
-                if buf_cap == 260 { return OsString::from_wide(buf_s[0..(r as usize)]) }
+                if buf_cap == 260 {
+                    return OsString::from_wide(buf_s[0..(r as usize)])
+                }
+
                 return OsString::from_wide(buf_h[0..(r as usize)])
             }
 
             buf_cap = (r as usize) + 1
-            buf_h = [u16]::with_len(buf_cap)
-            buf_p = unsafe &buf_h[0]
+            buf_h   = [u16]::with_len(buf_cap)
+            buf_p   = unsafe &buf_h[0]
         }
     }
 }

@@ -28,17 +28,19 @@ import module::cold
 import module::os_str::decode_wtf8
 
 eval if defined!(__UEFI__) {
+    import os::arch::thread as arch_thread
     import os::uefi::image as efi_image
     import os::uefi::misc as efi_misc
     import os::uefi::simpletextout as efi_out_protocol
-    import os::arch::thread as arch_thread
 } else if backend!(legacy16) {
     import os::legacy::int10
     import os::legacy::int16
 } else if backend!(legacy) {
+    import os::arch::thread as arch_thread
     import os::arch::x86 as arch_x86
     import os::legacy::bda
     import os::legacy::serial
+    import module::sync
 }
 
 priv fn no_input(slot: isize, buf: unsafe *u8, size: usize) -> usize {
@@ -287,9 +289,12 @@ eval if defined!(__UEFI__) {
             if k >= 128 || i >= size {
                 units[k] = 0
                 const unsafe *up = unsafe &units[0]
-                cold::firmware(fn ()|out, up| {
-                    unsafe out->OutputString(out, up)
-                })
+                cold::firmware(
+                    fn ()|out, up| {
+                        unsafe out->OutputString(out, up)
+                    },
+                )
+
                 k = 0
             }
         }
@@ -307,9 +312,11 @@ eval if defined!(__UEFI__) {
         const unsafe *out = efi_out(1)
         if out != &null {
             const unsafe *up = unsafe &units[0]
-            cold::firmware(fn ()|out, up| {
-                unsafe out->OutputString(out, up)
-            })
+            cold::firmware(
+                fn ()|out, up| {
+                    unsafe out->OutputString(out, up)
+                },
+            )
         }
     }
 
@@ -326,25 +333,42 @@ eval if defined!(__UEFI__) {
             }
 
             var          key: efi_misc::EFI_INPUT_KEY
-            const unsafe *kp = unsafe &key
+            const unsafe *kp                          = unsafe &key
             loop {
                 // With threads, the key is polled between yields: a wait in
                 // the firmware would keep every other thread off the core.
                 var got = false
                 if arch_thread::PRESENT && arch_thread::started() {
-                    cold::firmware(fn ()|st, kp, *got| {
-                        *got = unsafe st->ConIn->ReadKeyStroke(st->ConIn, kp) == 0
-                    })
+                    cold::firmware(
+                        fn ()|st, kp, *got| {
+                            *got = unsafe st->ConIn->ReadKeyStroke(
+                                st->ConIn,
+                                kp,
+                            ) == 0
+                        },
+                    )
+
                     if !got {
                         arch_thread::yield_now()
                         continue
                     }
                 } else {
-                    cold::firmware(fn ()|st, kp, *got| {
-                        var at: cold::EfiUintn = 0
-                        unsafe st->BootServices->WaitForEvent(1, unsafe &st->ConIn->WaitForKey, unsafe &at)
-                        *got = unsafe st->ConIn->ReadKeyStroke(st->ConIn, kp) == 0
-                    })
+                    cold::firmware(
+                        fn ()|st, kp, *got| {
+                            var at: cold::EfiUintn = 0
+                            unsafe st->BootServices->WaitForEvent(
+                                1,
+                                unsafe &st->ConIn->WaitForKey,
+                                unsafe &at,
+                            )
+
+                            *got = unsafe st->ConIn->ReadKeyStroke(
+                                st->ConIn,
+                                kp,
+                            ) == 0
+                        },
+                    )
+
                     if !got {
                         continue
                     }
@@ -478,14 +502,27 @@ eval if backend!(legacy16) {
 // "Keyboard" for the controller's ports and scan code set 1.
 
 eval if backend!(legacy) {
-    priv eval VGA: usize        = 0xB8000
-    priv eval ATTR: u16         = 0x0700 // light grey on black
-    priv eval CRTC_INDEX: u16   = 0x3D4
-    priv eval CRTC_DATA: u16    = 0x3D5
-    priv eval PS2_DATA: u16     = 0x60
-    priv eval PS2_STATUS: u16   = 0x64
-    priv eval PS2_FULL: u8      = 0x01 // a byte waits in the output buffer
-    priv eval PS2_FROM_AUX: u8  = 0x20 // ... and it is the mouse's
+    priv eval VGA:          usize = 0xB8000
+    priv eval ATTR:         u16   = 0x0700  // light grey on black
+    priv eval CRTC_INDEX:   u16   = 0x3D4
+    priv eval CRTC_DATA:    u16   = 0x3D5
+    priv eval PS2_DATA:     u16   = 0x60
+    priv eval PS2_STATUS:   u16   = 0x64
+    priv eval PS2_FULL:     u8    = 0x01    // a byte waits in the output buffer
+    priv eval PS2_FROM_AUX: u8    = 0x20    // ... and it is the mouse's
+
+    // The screen and the keyboard are one device each, with state in the
+    // statics below and in port pairs (CRTC index and data) that two threads
+    // would break by interleaving. out_word (sync's lock) is held for a whole
+    // write, and by the echo of a read, so a write lands whole; in_word is
+    // held for a whole read, since only one thread can be at the keyboard.
+    // Lock order: in_word, then out_word (a read echoes); a write takes only
+    // out_word. Nothing else is called with either held. The thread that owns
+    // a crash takes neither: a thread parked mid-write may hold out_word for
+    // good, and the crash handler's output (it may write through sys) must
+    // come out; it may interleave with what the parked thread had written.
+    priv static out_word: u32 = 0
+    priv static in_word:  u32 = 0
 
     // the cursor's cell; read from the CRTC on first use
     priv static cursor: u32  = 0
@@ -506,7 +543,8 @@ eval if backend!(legacy) {
         unsafe {
             const unsafe *area = bda::get()
             cols = if area->video_columns == 0 => 80 else => area->video_columns as u32
-            rows = if area->video_rows_minus_one == 0 => 25 else => area->video_rows_minus_one as u32 + 1
+            rows = if area->video_rows_minus_one == 0 => 25
+                   else => area->video_rows_minus_one as u32 + 1
         }
     }
 
@@ -569,6 +607,7 @@ eval if backend!(legacy) {
             for var i: u32 = 0; i < cols; ++i {
                 cell_write((rows - 1) * cols + i, ATTR | 0x20)
             }
+
             row = rows - 1
         }
 
@@ -578,18 +617,20 @@ eval if backend!(legacy) {
 
     // the screen, and COM1 as the runtime's console writes it
     priv fn hw_put(c: u32) {
+        var held = sync::Hold(&out_word, arch_thread::crash_mine())
         vga_put(c)
-        var bytes: [u8; 4]
-        const n = encode(c, &bytes)
+        var   bytes: [u8; 4]
+        const n              = encode(c, &bytes)
         unsafe serial::say(unsafe &bytes[0], n)
     }
 
     priv fn hw_write(slot: isize, bytes: unsafe *const u8, size: usize) -> usize {
+        var held = sync::Hold(&out_word, arch_thread::crash_mine())
         const text: [const u8;] = unsafe Slice<const u8>(bytes, size)
-        var i: usize = 0
+        var   i:    usize       = 0
         while i < size {
-            var c: u32 = 0
-            var used = decode_wtf8(text, i, &c)
+            var c:   u32 = 0
+            var used     = decode_wtf8(text, i, &c)
             if used == 0 {
                 used = 1
                 c    = 0xFFFD
@@ -605,20 +646,29 @@ eval if backend!(legacy) {
 
     // scan code set 1 to the character, without and with Shift; 0 for none
     priv const PLAIN: [u8; 58] = [
-        0, 0x1B, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x30, 0x2D, 0x3D, 0x08, 0x09,
-        0x71, 0x77, 0x65, 0x72, 0x74, 0x79, 0x75, 0x69, 0x6F, 0x70, 0x5B, 0x5D, 0x0D, 0,
-        0x61, 0x73, 0x64, 0x66, 0x67, 0x68, 0x6A, 0x6B, 0x6C, 0x3B, 0x27, 0x60, 0, 0x5C,
-        0x7A, 0x78, 0x63, 0x76, 0x62, 0x6E, 0x6D, 0x2C, 0x2E, 0x2F, 0, 0x2A, 0, 0x20,
-    ]
-    priv const SHIFTED: [u8; 58] = [
-        0, 0x1B, 0x21, 0x40, 0x23, 0x24, 0x25, 0x5E, 0x26, 0x2A, 0x28, 0x29, 0x5F, 0x2B, 0x08, 0x09,
-        0x51, 0x57, 0x45, 0x52, 0x54, 0x59, 0x55, 0x49, 0x4F, 0x50, 0x7B, 0x7D, 0x0D, 0,
-        0x41, 0x53, 0x44, 0x46, 0x47, 0x48, 0x4A, 0x4B, 0x4C, 0x3A, 0x22, 0x7E, 0, 0x7C,
-        0x5A, 0x58, 0x43, 0x56, 0x42, 0x4E, 0x4D, 0x3C, 0x3E, 0x3F, 0, 0x2A, 0, 0x20,
+        0,    0x1B, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36,
+        0x37, 0x38, 0x39, 0x30, 0x2D, 0x3D, 0x08, 0x09,
+        0x71, 0x77, 0x65, 0x72, 0x74, 0x79, 0x75, 0x69,
+        0x6F, 0x70, 0x5B, 0x5D, 0x0D, 0,    0x61, 0x73,
+        0x64, 0x66, 0x67, 0x68, 0x6A, 0x6B, 0x6C, 0x3B,
+        0x27, 0x60, 0,    0x5C, 0x7A, 0x78, 0x63, 0x76,
+        0x62, 0x6E, 0x6D, 0x2C, 0x2E, 0x2F, 0,    0x2A,
+        0,    0x20,
     ]
 
-    priv static shift: bool    = false
-    priv static ctrl: bool     = false
+    priv const SHIFTED: [u8; 58] = [
+        0,    0x1B, 0x21, 0x40, 0x23, 0x24, 0x25, 0x5E,
+        0x26, 0x2A, 0x28, 0x29, 0x5F, 0x2B, 0x08, 0x09,
+        0x51, 0x57, 0x45, 0x52, 0x54, 0x59, 0x55, 0x49,
+        0x4F, 0x50, 0x7B, 0x7D, 0x0D, 0,    0x41, 0x53,
+        0x44, 0x46, 0x47, 0x48, 0x4A, 0x4B, 0x4C, 0x3A,
+        0x22, 0x7E, 0,    0x7C, 0x5A, 0x58, 0x43, 0x56,
+        0x42, 0x4E, 0x4D, 0x3C, 0x3E, 0x3F, 0,    0x2A,
+        0,    0x20,
+    ]
+
+    priv static shift:    bool = false
+    priv static ctrl:     bool = false
     priv static extended: bool = false
 
     // One byte from the PS/2 controller as a key, or KEY_NONE when it only
@@ -648,14 +698,38 @@ eval if backend!(legacy) {
         }
 
         if ext {
-            if key == 0x48 { return KEY_UP }
-            if key == 0x50 { return KEY_DOWN }
-            if key == 0x4D { return KEY_RIGHT }
-            if key == 0x4B { return KEY_LEFT }
-            if key == 0x47 { return KEY_HOME }
-            if key == 0x4F { return KEY_END }
-            if key == 0x53 { return KEY_DELETE }
-            if key == 0x1C { return 0x0D }
+            if key == 0x48 {
+                return KEY_UP
+            }
+
+            if key == 0x50 {
+                return KEY_DOWN
+            }
+
+            if key == 0x4D {
+                return KEY_RIGHT
+            }
+
+            if key == 0x4B {
+                return KEY_LEFT
+            }
+
+            if key == 0x47 {
+                return KEY_HOME
+            }
+
+            if key == 0x4F {
+                return KEY_END
+            }
+
+            if key == 0x53 {
+                return KEY_DELETE
+            }
+
+            if key == 0x1C {
+                return 0x0D
+            }
+
             return KEY_NONE
         }
 
@@ -693,6 +767,7 @@ eval if backend!(legacy) {
     }
 
     priv fn hw_read(slot: isize, buf: unsafe *u8, size: usize) -> usize {
+        var held = sync::Hold(&in_word, arch_thread::crash_mine())
         return key_read(buf, size, hw_key, hw_put)
     }
 }

@@ -70,6 +70,10 @@ eval if backend!(legacy16, legacy) {
     import module::standin::fat as standin_fat
 }
 
+eval if backend!(uefi, legacy16, legacy) {
+    import module::sync
+}
+
 eval if defined!(_WIN32) {
     import os::windows::minwinbase as minwinbase
     import os::windows::misc as win_misc
@@ -1688,174 +1692,180 @@ eval if defined!(_WIN32) {
 
 eval if backend!(uefi, legacy16, legacy) {
     // The current directory: the firmware has none, so sys keeps one,
-    // absolute and "/"-separated, "" for the root.
+    // absolute and "/"-separated, "" for the root. cwd_word (sync's lock) is
+    // held while the string is read or replaced, so a thread that changes
+    // directory cannot free it under another's read. It is a leaf lock: no
+    // other lock and no firmware call is made while it is held.
     priv static noos_cwd: OsString
+    priv static cwd_word: u32      = 0
 
     // `path` made absolute against the current directory, "." and ".."
     // resolved, "/"-separated; the root is "/"
-    priv fn absolute(path: OsStr) -> OsString {
+    prot fn absolute(path: OsStr) -> OsString {
+        var held = sync::Hold(&cwd_word)
         return absolute_in(noos_cwd.bytes(), path)
     }
 
+    // The current directory becomes `full` (an absolute path).
+    priv fn set_cwd(full: OsString) {
+        var held = sync::Hold(&cwd_word)
+        noos_cwd = if full.size() == 1 => OsString() else => full
+    }
+
     // `path` made absolute against the absolute directory `cwd`
-    priv fn absolute_in(cwd: [const u8;], path: OsStr) -> OsString {
+    prot fn absolute_in(cwd: [const u8;], path: OsStr) -> OsString {
         var   parts: [[const u8;]]
         const b                    = path.bytes()
         const rel = b.size() == 0 || (b[0] != 0x2F && b[0] != 0x5C)
         for var pass: u32 = 0; pass < 2; ++pass {
-            const text         = if pass ==
-0
-=>(if rel => cwd else => b[0..0])
-else
-=>
-b
-var start: usize = 0
-for var i: usize = 0; i <= text.size(); ++i {
-    if i < text.size() && text[i] != 0x2F && text[i] != 0x5C {
-        continue
-    }
+            const text         = if pass == 0 => (if rel => cwd else => b[0..0]) else => b
+            var   start: usize = 0
+            for var i: usize = 0; i <= text.size(); ++i {
+                if i < text.size() && text[i] != 0x2F && text[i] != 0x5C {
+                    continue
+                }
 
-    const part = text[start..i]
-    start = i + 1
-    if part.size() == 0 || (part.size() == 1 && part[0] == 0x2E) {
-        continue
-    }
+                const part = text[start..i]
+                start = i + 1
+                if part.size() == 0 || (part.size() == 1 && part[0] == 0x2E) {
+                    continue
+                }
 
-    if part.size() == 2 && part[0] == 0x2E && part[1] == 0x2E {
-        if parts.size() > 0 {
-            parts.pop()
+                if part.size() == 2 && part[0] == 0x2E && part[1] == 0x2E {
+                    if parts.size() > 0 {
+                        parts.pop()
+                    }
+
+                    continue
+                }
+
+                parts.push(part)
+            }
         }
 
-        continue
-    }
-
-    parts.push(part)
-}
-
-}
-
-var out: [u8]
-for p in parts {
-    out.push(0x2F)
-    for c in p {
-        out.push(c)
-    }
-}
-
-if out.size() == 0 {
-    out.push(0x2F)
-}
-
-return OsString::from_bytes(out)
-}
-
-eval if backend!(uefi, legacy16, legacy) {
-    // `path` under the directory handle `dir` as an absolute path
-    priv fn noos_full(dir: RawHandle, path: OsStr) -> OsString {
-        const b = path.bytes()
-        if dir.value == -100 || (b.size() > 0 && (b[0] == 0x2F || b[0] == 0x5C)) {
-            return absolute(path)
+        var out: [u8]
+        for p in parts {
+            out.push(0x2F)
+            for c in p {
+                out.push(c)
+            }
         }
 
-        return absolute_in(handle::path_of(dir.value), path)
+        if out.size() == 0 {
+            out.push(0x2F)
+        }
+
+        return OsString::from_bytes(out)
     }
 
-    // A file or directory opened at `full`: its handle is tracked, and a
-    // watcher hears of a file the open made (`fresh`) or emptied.
-    priv fn opened(h: RawHandle, full: [const u8;], fresh: bool, truncate: bool) {
-        handle::track(h.value, full)
-        if
-fresh {
-    handle::note(handle::N_CREATED, full, b"", false)
-    return
-}
+    eval if backend!(uefi, legacy16, legacy) {
+        // What an open tells sys::watch: the file made, emptied, or only opened.
+        priv fn opened_kind(made: bool, truncate: bool) -> u8 {
+            if made {
+                return handle::N_MADE
+            }
 
-if truncate {
-    handle::note(handle::N_MODIFIED, full, b"", false)
-}
-
-}
-
-}
-
-// Days from 1970-01-01 to the civil date y-m-d, and back: Howard
-// Hinnant's days_from_civil and civil_from_days
-// (howardhinnant.github.io/date_algorithms.html).
-priv fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    const y   = if month <= 2 => year - 1 else => year
-    const era = (if y >= 0 => y else => y - 399) / 400
-    const yoe = y - era * 400
-    const doy = (153 * (if month > 2 => month - 3 else => month + 9) + 2) / 5 + day - 1
-    const doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
-    return era * 146097 + doe - 719468
-}
-
-// A time in nanoseconds since 1970 UTC as a civil date and time.
-priv struct Civil {
-    var year:   i64 = 0
-    var month:  i64 = 0
-    var day:    i64 = 0
-    var hour:   i64 = 0
-    var minute: i64 = 0
-    var second: i64 = 0
-    var nano:   i64 = 0
-}
-
-priv fn civil_of(ns: i64, @inout c: Civil) {
-    var s = ns / 1000000000
-    var n = ns % 1000000000
-    if n < 0 {
-        n += 1000000000
-        s -= 1
+            return if truncate => handle::N_EMPTIED else => handle::N_OPENED
+        }
     }
 
-    var days = s / 86400
-    var sec  = s % 86400
-    if sec < 0 {
-        sec += 86400
-        days -= 1
+    // Days from 1970-01-01 to the civil date y-m-d, and back: Howard
+    // Hinnant's days_from_civil and civil_from_days
+    // (howardhinnant.github.io/date_algorithms.html).
+    priv fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+        const y   = if month <= 2 => year - 1 else => year
+        const era = (if y >= 0 => y else => y - 399) / 400
+        const yoe = y - era * 400
+        const doy = (153 * (if month > 2 => month - 3 else => month + 9) + 2) / 5 + day - 1
+        const doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        return era * 146097 + doe - 719468
     }
 
-    const z   = days + 719468
-    const era = (if z >= 0 => z else => z - 146096) / 146097
-    const doe = z - era * 146097
-    const yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
-    const doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
-    const mp  = (5 * doy + 2) / 153
-    c.day    = doy - (153 * mp + 2) / 5 + 1
-    c.month  = if mp < 10 => mp + 3 else => mp - 9
-    c.year   = yoe + era * 400 + (if c.month <= 2 => 1 else => 0)
-    c.hour   = sec / 3600
-    c.minute = (sec / 60) % 60
-    c.second = sec % 60
-    c.nano   = n
-}
-
-priv fn current_dir_noos() panic(FsError!) -> OsString {
-    if noos_cwd.size() == 0 {
-        return OsString::from_bytes(b"/")
+    // A time in nanoseconds since 1970 UTC as a civil date and time.
+    priv struct Civil {
+        var year:   i64 = 0
+        var month:  i64 = 0
+        var day:    i64 = 0
+        var hour:   i64 = 0
+        var minute: i64 = 0
+        var second: i64 = 0
+        var nano:   i64 = 0
     }
 
-    return OsString::from_bytes(noos_cwd.bytes())
-}
+    priv fn civil_of(ns: i64, @inout c: Civil) {
+        var s = ns / 1000000000
+        var n = ns % 1000000000
+        if n < 0 {
+            n += 1000000000
+            s -= 1
+        }
 
-priv fn copy_noos(from: OsStr, to: OsStr) panic(FsError!) -> u64 {
-    var src = open(from, OpenOptions { read: true })
-    var dst = open(
-        to,
-        OpenOptions { write: true, create: true, truncate: true },
-    )
+        var days = s / 86400
+        var sec  = s % 86400
+        if sec < 0 {
+            sec += 86400
+            days -= 1
+        }
 
-    return copy_rest(src.raw(), dst.raw())
-}
+        const z   = days + 719468
+        const era = (if z >= 0 => z else => z - 146096) / 146097
+        const doe = z - era * 146097
+        const yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+        const doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+        const mp  = (5 * doy + 2) / 153
+        c.day    = doy - (153 * mp + 2) / 5 + 1
+        c.month  = if mp < 10 => mp + 3 else => mp - 9
+        c.year   = yoe + era * 400 + (if c.month <= 2 => 1 else => 0)
+        c.hour   = sec / 3600
+        c.minute = (sec / 60) % 60
+        c.second = sec % 60
+        c.nano   = n
+    }
 
+    priv fn current_dir_noos() panic(FsError!) -> OsString {
+        var held = sync::Hold(&cwd_word)
+        if noos_cwd.size() == 0 {
+            return OsString::from_bytes(b"/")
+        }
+
+        return OsString::from_bytes(noos_cwd.bytes())
+    }
+
+    priv fn copy_noos(from: OsStr, to: OsStr) panic(FsError!) -> u64 {
+        var src = open(from, OpenOptions { read: true })
+        var dst = open(
+            to,
+            OpenOptions { write: true, create: true, truncate: true },
+        )
+
+        return copy_rest(src.raw(), dst.raw())
+    }
 }
 
 // --- UEFI: the Simple File System and File protocols ------------------------
 
 eval if defined!(__UEFI__) {
-    // The volume the image was loaded from, opened on first use.
-    priv static efi_root: isize = 0
+    // The volume the image was loaded from, opened on first use. root_word
+    // (sync's lock) guards the field only: the opening is firmware calls,
+    // which are made with no lock held.
+    priv static efi_root:  isize = 0
+    priv static root_word: u32   = 0
+
+    priv fn root_known() -> isize {
+        var held = sync::Hold(&root_word)
+        return efi_root
+    }
+
+    // Keeps `root` unless another thread opened the volume first; the
+    // handle that stays.
+    priv fn root_publish(root: isize) -> isize {
+        var held = sync::Hold(&root_word)
+        if efi_root == 0 {
+            efi_root = root
+        }
+
+        return efi_root
+    }
 
     priv eval EFI_READ:   u64 = efi_misc::EFI_FILE_MODE_READ
     priv eval EFI_WRITE:  u64 = efi_misc::EFI_FILE_MODE_WRITE
@@ -1868,8 +1878,9 @@ eval if defined!(__UEFI__) {
 
     priv fn root_dir() panic(FsError!) -> RawHandle {
         handle::efi_live()
-        if efi_root != 0 {
-            return RawHandle { value: efi_root }
+        const known = root_known()
+        if known != 0 {
+            return RawHandle { value: known }
         }
 
         const unsafe *bs    = handle::efi_boot()
@@ -1913,9 +1924,13 @@ eval if defined!(__UEFI__) {
         )
 
         handle::efi_check(r)
-        efi_root = unsafe ((root as usize) as isize)
+        const mine = unsafe ((root as usize) as isize)
+        const won  = root_publish(mine)
+        if won != mine {
+            handle::close_raw(RawHandle { value: mine })
+        }
 
-        return RawHandle { value: efi_root }
+        return RawHandle { value: won }
     }
 
 
@@ -2083,11 +2098,13 @@ eval if defined!(__UEFI__) {
             mode = mode | EFI_CREATE
         }
 
-        var full = noos_full(dir, path)
-        // a watcher hears of the file only when this open makes it
-        const fresh = handle::watching()
-            && (opts.create || opts.create_new)
-            && efi_probe(dir, path) == null
+        // sys::watch hears of the file as made only when this open makes it
+        const hook? = handle::watch_hook
+        var   made  = false
+        if hook != null && (opts.create || opts.create_new) {
+            made = efi_probe(dir, path) == null
+        }
+
         var h = unsafe Handle::adopt(efi_open(dir, path, mode, 0))
         if opts.truncate {
             set_len_uefi(h.raw(), 0)
@@ -2101,7 +2118,18 @@ eval if defined!(__UEFI__) {
             )
         }
 
-        opened(h.raw(), full.bytes(), fresh, false)
+        if hook != null {
+            unsafe hook(
+                opened_kind(made, opts.truncate),
+                h.raw().value,
+                dir.value,
+                path.bytes(),
+                -1,
+                b"",
+                false,
+            )
+        }
+
         return h
     }
 
@@ -2178,9 +2206,17 @@ eval if defined!(__UEFI__) {
             efi_open(cwd(), path, EFI_READ | EFI_WRITE | EFI_CREATE, EFI_DIR),
         )
 
-        if handle::watching() {
-            var full = absolute(path)
-            handle::note(handle::N_CREATED, full.bytes(), b"", true)
+        const hook? = handle::watch_hook
+        if hook != null {
+            unsafe hook(
+                handle::N_CREATED,
+                -1,
+                -100,
+                path.bytes(),
+                -1,
+                b"",
+                true,
+            )
         }
     }
 
@@ -2194,6 +2230,11 @@ eval if defined!(__UEFI__) {
     }
 
     priv fn remove_at_uefi(dir: RawHandle, path: OsStr, is_dir: bool) panic(FsError!) {
+        remove_uefi(dir, path, is_dir, true)
+    }
+
+    // `tell`: sys::watch hears of it (not when a rename makes room)
+    priv fn remove_uefi(dir: RawHandle, path: OsStr, is_dir: bool, tell: bool) panic(FsError!) {
         const h = efi_open(dir, path, EFI_READ | EFI_WRITE, 0)
         try {
             var buf = get_info(h)
@@ -2228,9 +2269,17 @@ eval if defined!(__UEFI__) {
             )
         }
 
-        if handle::watching() {
-            var full = noos_full(dir, path)
-            handle::note(handle::N_REMOVED, full.bytes(), b"", is_dir)
+        const hook? = handle::watch_hook
+        if tell && hook != null {
+            unsafe hook(
+                handle::N_REMOVED,
+                -1,
+                dir.value,
+                path.bytes(),
+                -1,
+                b"",
+                is_dir,
+            )
         }
     }
 
@@ -2254,7 +2303,7 @@ eval if defined!(__UEFI__) {
             var   info = get_info(old.raw())
             const dir  = is_dir_info(&info)
             old = null
-            remove_at_uefi(to_dir, to, dir)
+            remove_uefi(to_dir, to, dir, false)
         }
 
         var h = unsafe Handle::adopt(
@@ -2268,8 +2317,11 @@ eval if defined!(__UEFI__) {
         }
 
         // a new EFI_FILE_INFO: the fixed part as it was, the new name after it
+        // with its terminator (the firmware reads the name up to a zero unit,
+        // and a name that ends the buffer on an 8-byte boundary has none)
         const fixed = efi_misc::SIZE_OF_EFI_FILE_INFO as usize
-        var   next  = [u64]::with_len((fixed + wide.size() * 2 + 7) / 8)
+        const units = wide.size() + 1
+        var   next  = [u64]::with_len((fixed + units * 2 + 7) / 8)
         unsafe {
             const unsafe *src = &buf[0] as unsafe *u8
             const unsafe *dst = &next[0] as unsafe *u8
@@ -2279,22 +2331,26 @@ eval if defined!(__UEFI__) {
 
             const unsafe *name = wide.c_ptr() as unsafe *const u16
             const unsafe *out  = (dst + fixed) as unsafe *u16
-            for var i: usize = 0; i < wide.size(); ++i {
+            for var i: usize = 0; i < units; ++i {
                 *(out + i) = *(name + i)
             }
 
-            info_of(&next)->Size = (fixed + wide.size() * 2) as u64
+            info_of(&next)->Size = (fixed + units * 2) as u64
         }
 
-        var from_full = noos_full(from_dir, from)
         set_info(h.raw(), &next)
-        handle::retrack(from_full.bytes(), target.bytes())
-        handle::note(
-            handle::N_RENAMED,
-            from_full.bytes(),
-            target.bytes(),
-            is_dir_info(&buf),
-        )
+        const hook? = handle::watch_hook
+        if hook != null {
+            unsafe hook(
+                handle::N_RENAMED,
+                -1,
+                from_dir.value,
+                from.bytes(),
+                -100,
+                target.bytes(),
+                is_dir_info(&buf),
+            )
+        }
     }
 
     priv fn canonicalize_uefi(path: OsStr) panic(FsError!) -> OsString {
@@ -2313,7 +2369,7 @@ eval if defined!(__UEFI__) {
             cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
         }
 
-        noos_cwd = if full.size() == 1 => OsString() else => full
+        set_cwd(full)
     }
 
     priv fn set_times_uefi(h: RawHandle, accessed: i64?, modified: i64?) panic(FsError!) {
@@ -2411,245 +2467,277 @@ eval if backend!(legacy16, legacy) {
             return absolute(path)
         }
 
-        if !standin_fat::is_dir(dir.value)
-{
-    cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
-}
+        if !standin_fat::is_dir(dir.value) {
+            cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
+        }
 
-return absolute_in(standin_fat::dir_path(dir.value), path)
-}
-
-// FAT's date, time and hundredths as nanoseconds since 1970, the
-// local time FAT keeps read as UTC; null for the zero date of a time
-// never written
-priv fn fat_ns(date: u32, time: u32, cs: u32) -> i64? {
-    if date == 0 {
-        return null
+        return absolute_in(standin_fat::dir_path(dir.value), path)
     }
 
-    const day = days_from_civil(
-        ((date >> 9) + 1980) as i64,
-        ((date >> 5) & 15) as i64,
-        (date & 31) as i64,
-    )
+    // FAT's date, time and hundredths as nanoseconds since 1970, the
+    // local time FAT keeps read as UTC; null for the zero date of a time
+    // never written
+    priv fn fat_ns(date: u32, time: u32, cs: u32) -> i64? {
+        if date == 0 {
+            return null
+        }
 
-    const s = day * 86400 + (time >> 11) as i64 * 3600 + ((time >> 5) & 63) as i64 * 60
-    +((time & 31) * 2 + cs / 100) as i64
-    return s * 1000000000 + (cs % 100) as i64 * 10000000
-}
+        const day = days_from_civil(
+            ((date >> 9) + 1980) as i64,
+            ((date >> 5) & 15) as i64,
+            (date & 31) as i64,
+        )
 
-// `ns` as FAT's date and time, held to the years FAT has (1980-2107)
-priv fn fat_date(ns: i64, @inout date: u32, @inout time: u32) {
-    var c = Civil()
-    civil_of(ns, &c)
-    if c.year < 1980 {
-        date = (1 << 5) | 1
-        time = 0
-        return
+        const s = day * 86400 + (time >> 11) as i64 * 3600 + ((time >> 5) & 63) as i64 * 60
+        +((time & 31) * 2 + cs / 100) as i64
+        return s * 1000000000 + (cs % 100) as i64 * 10000000
     }
 
-    if c.year > 2107 {
-        date = (127 << 9) | (12 << 5) | 31
-        time = (23 << 11) | (59 << 5) | 29
-        return
+    // `ns` as FAT's date and time, held to the years FAT has (1980-2107)
+    priv fn fat_date(ns: i64, @inout date: u32, @inout time: u32) {
+        var c = Civil()
+        civil_of(ns, &c)
+        if c.year < 1980 {
+            date = (1 << 5) | 1
+            time = 0
+            return
+        }
+
+        if c.year > 2107 {
+            date = (127 << 9) | (12 << 5) | 31
+            time = (23 << 11) | (59 << 5) | 29
+            return
+        }
+
+        date = (((c.year - 1980) << 9) | (c.month << 5) | c.day) as u32
+        time = ((c.hour << 11) | (c.minute << 5) | (c.second / 2)) as u32
     }
 
-    date = (((c.year - 1980) << 9) | (c.month << 5) | c.day) as u32
-    time = ((c.hour << 11) | (c.minute << 5) | (c.second / 2)) as u32
-}
-
-priv fn fat_metadata(i: standin_fat::Info) -> Metadata {
-    const modified? = fat_ns(i.wdate, i.wtime, 0)
-    const accessed? = fat_ns(i.adate, 0, 0)
-    return Metadata {
-        file_type: if (i.attr & standin_fat::ATTR_DIR) != 0 => FileType::Dir else => FileType::File,
-        size:      i.size as u64,
-        modified:  modified ?? 0,
-        accessed:  accessed ?? (modified ?? 0),
-        created:   fat_ns(i.cdate, i.ctime, i.ctenth),
-        mode:      if (i.attr & standin_fat::ATTR_RDONLY) != 0 => 0o444 as u16 else => 0o666 as u16,
-    }
-}
-
-priv fn open_at_legacy(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
-    var flags: u32 = 0
-    if opts.read {
-        flags = flags | standin_fat::O_READ
-    }
-
-    if opts.write {
-        flags = flags | standin_fat::O_WRITE
-    }
-
-    if opts.append {
-        flags = flags | standin_fat::O_APPEND
-    }
-
-    if opts.truncate {
-        flags = flags | standin_fat::O_TRUNC
-    }
-
-    if opts.create {
-        flags = flags | standin_fat::O_CREATE
-    }
-
-    if opts.create_new {
-        flags = flags | standin_fat::O_EXCL
-    }
-
-    var full = fat_path(dir, path)
-    // a watcher hears of the file only when this open makes it
-    var fresh = false
-    if handle::watching() && (opts.create || opts.create_new) {
-        try {
-            standin_fat::stat(full.bytes())
-        } catch {
-            fresh = true
+    priv fn fat_metadata(i: standin_fat::Info) -> Metadata {
+        const modified? = fat_ns(i.wdate, i.wtime, 0)
+        const accessed? = fat_ns(i.adate, 0, 0)
+        return Metadata {
+            file_type: if (i.attr & standin_fat::ATTR_DIR) != 0 => FileType::Dir
+                       else => FileType::File,
+            size:      i.size as u64,
+            modified:  modified ?? 0,
+            accessed:  accessed ?? (modified ?? 0),
+            created:   fat_ns(i.cdate, i.ctime, i.ctenth),
+            mode:      if (i.attr & standin_fat::ATTR_RDONLY) != 0 => 0o444 as u16
+                       else => 0o666 as u16,
         }
     }
 
-    var h = unsafe Handle::adopt(
-        RawHandle { value: standin_fat::open(full.bytes(), flags) },
-    )
+    priv fn open_at_legacy(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
+        var flags: u32 = 0
+        if opts.read {
+            flags = flags | standin_fat::O_READ
+        }
 
-    opened(h.raw(), full.bytes(), fresh, opts.truncate)
-    return h
-}
+        if opts.write {
+            flags = flags | standin_fat::O_WRITE
+        }
 
-priv fn metadata_at_legacy(dir: RawHandle, path: OsStr, follow: bool) panic(FsError!) -> Metadata {
-    var full = fat_path(dir, path)
-    return fat_metadata(standin_fat::stat(full.bytes()))
-}
+        if opts.append {
+            flags = flags | standin_fat::O_APPEND
+        }
 
-priv fn handle_metadata_legacy(h: RawHandle) panic(FsError!) -> Metadata {
-    return fat_metadata(standin_fat::info(h.value))
-}
+        if opts.truncate {
+            flags = flags | standin_fat::O_TRUNC
+        }
 
-priv fn exists_legacy(path: OsStr) -> bool {
-    try {
-        metadata_at_legacy(cwd(), path, true)
+        if opts.create {
+            flags = flags | standin_fat::O_CREATE
+        }
+
+        if opts.create_new {
+            flags = flags | standin_fat::O_EXCL
+        }
+
+        var full = fat_path(dir, path)
+        // sys::watch hears of the file as made only when this open makes it
+        const hook? = handle::watch_hook
+        var   made  = false
+        if hook != null && (opts.create || opts.create_new) {
+            try {
+                standin_fat::stat(full.bytes())
+            } catch e: NotFound {
+                made = true
+            } catch { }
+        }
+
+        var h = unsafe Handle::adopt(
+            RawHandle { value: standin_fat::open(full.bytes(), flags) },
+        )
+
+        if hook != null {
+            unsafe hook(
+                opened_kind(made, opts.truncate),
+                h.raw().value,
+                -100,
+                full.bytes(),
+                -1,
+                b"",
+                false,
+            )
+        }
+
+        return h
+    }
+
+    priv fn metadata_at_legacy(dir: RawHandle, path: OsStr, follow: bool) panic(FsError!) -> Metadata {
+        var full = fat_path(dir, path)
+        return fat_metadata(standin_fat::stat(full.bytes()))
+    }
+
+    priv fn handle_metadata_legacy(h: RawHandle) panic(FsError!) -> Metadata {
+        return fat_metadata(standin_fat::info(h.value))
+    }
+
+    priv fn exists_legacy(path: OsStr) -> bool {
+        try {
+            metadata_at_legacy(cwd(), path, true)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    priv fn file_type_legacy(path: OsStr, follow: bool) panic(FsError!) -> FileType {
+        return metadata_at_legacy(cwd(), path, follow).file_type
+    }
+
+    priv fn size_legacy(path: OsStr) panic(FsError!) -> u64 {
+        return metadata_at_legacy(cwd(), path, true).size
+    }
+
+    priv fn seek_legacy(h: RawHandle, offset: i64, whence: Whence) panic(FsError!) -> u64 {
+        return standin_fat::seek_by(h.value, whence as u8 as u32, offset)
+    }
+
+    priv fn set_len_legacy(h: RawHandle, size: u64) panic(FsError!) {
+        standin_fat::set_len(h.value, size)
+        handle::note_handle(h, handle::N_MODIFIED)
+    }
+
+    priv fn sync_all_legacy(h: RawHandle) panic(FsError!) {
+        standin_fat::sync(h.value)
+    }
+
+    priv fn create_dir_legacy(path: OsStr, mode: u16) panic(FsError!) {
+        var full = fat_path(cwd(), path)
+        standin_fat::mkdir(full.bytes())
+        const hook? = handle::watch_hook
+        if hook != null {
+            unsafe hook(
+                handle::N_CREATED,
+                -1,
+                -100,
+                full.bytes(),
+                -1,
+                b"",
+                true,
+            )
+        }
+    }
+
+    priv fn remove_at_legacy(dir: RawHandle, path: OsStr, is_dir: bool) panic(FsError!) {
+        var full = fat_path(dir, path)
+        standin_fat::remove(full.bytes(), is_dir)
+        const hook? = handle::watch_hook
+        if hook != null {
+            unsafe hook(
+                handle::N_REMOVED,
+                -1,
+                -100,
+                full.bytes(),
+                -1,
+                b"",
+                is_dir,
+            )
+        }
+    }
+
+    priv fn rename_at_legacy(from_dir: RawHandle, from: OsStr, to_dir: RawHandle, to: OsStr, no_replace: bool) panic(FsError!) {
+        var   a     = fat_path(from_dir, from)
+        var   b     = fat_path(to_dir, to)
+        var   dir   = false
+        const hook? = handle::watch_hook
+        if hook != null {
+            dir = fat_metadata(standin_fat::stat(a.bytes())).file_type == FileType::Dir
+        }
+
+        standin_fat::rename(a.bytes(), b.bytes(), no_replace)
+        if hook != null {
+            unsafe hook(
+                handle::N_RENAMED,
+                -1,
+                -100,
+                a.bytes(),
+                -100,
+                b.bytes(),
+                dir,
+            )
+        }
+    }
+
+    priv fn canonicalize_legacy(path: OsStr) panic(FsError!) -> OsString {
+        var full = fat_path(cwd(), path)
+        standin_fat::stat(full.bytes())
+        return full
+    }
+
+    priv fn set_current_dir_legacy(path: OsStr) panic(FsError!) {
+        var full = fat_path(cwd(), path)
+        if fat_metadata(standin_fat::stat(full.bytes())).file_type != FileType::Dir {
+            cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
+        }
+
+        set_cwd(full)
+    }
+
+    priv fn set_times_legacy(h: RawHandle, accessed: i64?, modified: i64?) panic(FsError!) {
+        var adate: u32? = null
+        var wdate: u32? = null
+        var wtime: u32? = null
+        var d:     u32  = 0
+        var t:     u32  = 0
+        if accessed != null {
+            fat_date(accessed ?? 0, &d, &t)
+            adate = d
+        }
+
+        if modified != null {
+            fat_date(modified ?? 0, &d, &t)
+            wdate = d
+            wtime = t
+        }
+
+        standin_fat::set_times(h.value, adate, wdate, wtime)
+        handle::note_handle(h, handle::N_METADATA)
+    }
+
+    priv fn dir_open(@inout r: DirReader, path: OsStr) panic(FsError!) {
+        var full = fat_path(cwd(), path)
+        r._dir = standin_fat::open(full.bytes(), standin_fat::O_READ)
+        if !standin_fat::is_dir(r._dir) {
+            cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
+        }
+    }
+
+    priv fn dir_close(dir: isize) {
+        try {
+            standin_fat::close(dir)
+        } catch { }
+    }
+
+    priv fn dir_next(@inout r: DirReader) panic(FsError!) -> bool {
+        var dir = false
+        if !standin_fat::dir_step(r._dir, &r._name, &dir) {
+            return false
+        }
+
+        r._type = if dir => FileType::Dir else => FileType::File
         return true
-    } catch {
-        return false
     }
-}
-
-priv fn file_type_legacy(path: OsStr, follow: bool) panic(FsError!) -> FileType {
-    return metadata_at_legacy(cwd(), path, follow).file_type
-}
-
-priv fn size_legacy(path: OsStr) panic(FsError!) -> u64 {
-    return metadata_at_legacy(cwd(), path, true).size
-}
-
-priv fn seek_legacy(h: RawHandle, offset: i64, whence: Whence) panic(FsError!) -> u64 {
-    var base: i64 = 0
-    if whence == Whence::Current {
-        base = standin_fat::seek(h.value, null) as i64
-    } else if whence == Whence::End {
-        base = standin_fat::file_size(h.value) as i64
-    }
-
-    const to = base + offset
-    if to < 0 {
-        cold::fail_fs(cold::invalid_input())
-    }
-
-    return standin_fat::seek(h.value, to as u64)
-}
-
-priv fn set_len_legacy(h: RawHandle, size: u64) panic(FsError!) {
-    standin_fat::set_len(h.value, size)
-    handle::note_handle(h, handle::N_MODIFIED)
-}
-
-priv fn sync_all_legacy(h: RawHandle) panic(FsError!) {
-    standin_fat::sync(h.value)
-}
-
-priv fn create_dir_legacy(path: OsStr, mode: u16) panic(FsError!) {
-    var full = fat_path(cwd(), path)
-    standin_fat::mkdir(full.bytes())
-    handle::note(handle::N_CREATED, full.bytes(), b"", true)
-}
-
-priv fn remove_at_legacy(dir: RawHandle, path: OsStr, is_dir: bool) panic(FsError!) {
-    var full = fat_path(dir, path)
-    standin_fat::remove(full.bytes(), is_dir)
-    handle::note(handle::N_REMOVED, full.bytes(), b"", is_dir)
-}
-
-priv fn rename_at_legacy(from_dir: RawHandle, from: OsStr, to_dir: RawHandle, to: OsStr, no_replace: bool) panic(FsError!) {
-    var a   = fat_path(from_dir, from)
-    var b   = fat_path(to_dir, to)
-    var dir = false
-    if handle::watching() {
-        dir = fat_metadata(standin_fat::stat(a.bytes())).file_type == FileType::Dir
-    }
-
-    standin_fat::rename(a.bytes(), b.bytes(), no_replace)
-    handle::retrack(a.bytes(), b.bytes())
-    handle::note(handle::N_RENAMED, a.bytes(), b.bytes(), dir)
-}
-
-priv fn canonicalize_legacy(path: OsStr) panic(FsError!) -> OsString {
-    var full = fat_path(cwd(), path)
-    standin_fat::stat(full.bytes())
-    return full
-}
-
-priv fn set_current_dir_legacy(path: OsStr) panic(FsError!) {
-    var full = fat_path(cwd(), path)
-    if fat_metadata(standin_fat::stat(full.bytes())).file_type != FileType::Dir {
-        cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
-    }
-
-    noos_cwd = if full.size() == 1 => OsString() else => full
-}
-
-priv fn set_times_legacy(h: RawHandle, accessed: i64?, modified: i64?) panic(FsError!) {
-    var adate: u32? = null
-    var wdate: u32? = null
-    var wtime: u32? = null
-    var d:     u32  = 0
-    var t:     u32  = 0
-    if accessed != null {
-        fat_date(accessed ?? 0, &d, &t)
-        adate = d
-    }
-
-    if modified != null {
-        fat_date(modified ?? 0, &d, &t)
-        wdate = d
-        wtime = t
-    }
-
-    standin_fat::set_times(h.value, adate, wdate, wtime)
-    handle::note_handle(h, handle::N_METADATA)
-}
-
-priv fn dir_open(@inout r: DirReader, path: OsStr) panic(FsError!) {
-    var full = fat_path(cwd(), path)
-    r._dir = standin_fat::open(full.bytes(), standin_fat::O_READ)
-    if !standin_fat::is_dir(r._dir) {
-        cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
-    }
-}
-
-priv fn dir_close(dir: isize) {
-    try {
-        standin_fat::close(dir)
-    } catch { }
-}
-
-priv fn dir_next(@inout r: DirReader) panic(FsError!) -> bool {
-    var dir = false
-    if !standin_fat::dir_step(r._dir, &r._name, &dir) {
-        return false
-    }
-
-    r._type = if dir => FileType::Dir else => FileType::File
-    return true
-}
-
 }

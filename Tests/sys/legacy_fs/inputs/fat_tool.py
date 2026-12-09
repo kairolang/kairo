@@ -459,6 +459,8 @@ def run(rest, extra, mark):
             until = rest.pop(0).encode()
         elif a == "--timeout":
             timeout = float(rest.pop(0))
+        elif a == "--smp":
+            extra += ["-smp", rest.pop(0)]
         else:
             sys.exit("fat_tool: unknown argument " + a)
     qemu = shutil.which("qemu-system-i386") or shutil.which("qemu-system-x86_64")

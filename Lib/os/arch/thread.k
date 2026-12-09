@@ -90,6 +90,12 @@ eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) && !defined!(__kairo_env_code16__
         return c::os_thread_started() != 0
     }
 
+    /// Whether the calling thread owns a crash in progress. Its output must
+    /// not wait on a lock: the thread that holds one may be parked for good.
+    pub inline fn crash_mine() -> bool {
+        return c::os_crash_mine() != 0
+    }
+
     /// Measures the processor counter's rate in Hz over 10 ms, against PIT
     /// channel 2 on x86 (after ExitBootServices too) or the firmware's Stall;
     /// aarch64 reads CNTFRQ_EL0. 0 when nothing can time it.
@@ -105,4 +111,9 @@ eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) && !defined!(__kairo_env_code16__
 } else {
     /// The scheduler is not linked on this target.
     pub eval PRESENT: bool = false
+
+    /// Without the scheduler one thread runs: no other holds a lock.
+    pub inline fn crash_mine() -> bool {
+        return false
+    }
 }

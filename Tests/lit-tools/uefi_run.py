@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Boot a UEFI image under QEMU and print what it writes to the console.
 
-    uefi_run.py <arch> <image.efi> [--until TEXT] [--timeout SECONDS] [--files DIR] [--keep DIR] [--send MARK KEYS]...
+    uefi_run.py <arch> <image.efi> [--until TEXT] [--timeout SECONDS] [--files DIR] [--keep DIR] [--scratch] [--send MARK KEYS]...
 
 The image is put on a FAT volume as the default boot file (EFI/BOOT/BOOT<arch>.EFI), which the
 firmware runs when it finds nothing else to boot. The console is the serial port, on stdout, with
@@ -14,7 +14,10 @@ files. KAIRO_UEFI_FIRMWARE_<ARCH> names a firmware file the lists below do not.
 
 --files DIR copies DIR's contents to the root of the FAT volume beside the image, which is the
 volume the image was loaded from; --keep DIR copies the volume out after the run, so a test can
-read what the image wrote. --send MARK KEYS types KEYS (Python escapes: \\r, \\x1b, \\x7f) on the serial
+read what the image wrote. --scratch gives the image the volume as a plain FAT disk whose writes go
+to a throwaway overlay: QEMU's read-write FAT view cannot write back every change (a file moved to
+another directory, a renamed directory), the overlay takes any. --keep needs the view, not --scratch.
+--send MARK KEYS types KEYS (Python escapes: \\r, \\x1b, \\x7f) on the serial
 port, which the firmware reads as the console's keyboard, once MARK has appeared in the output; each
 --send waits for its own MARK, in order.
 """
@@ -69,6 +72,7 @@ def main():
     ap.add_argument("--timeout", type=float, default=180)
     ap.add_argument("--files")
     ap.add_argument("--keep")
+    ap.add_argument("--scratch", action="store_true")
     ap.add_argument("--send", nargs=2, action="append", default=[], metavar=("MARK", "KEYS"))
     a = ap.parse_args()
     got = find(a.arch)
@@ -84,6 +88,8 @@ def main():
         if a.files:
             shutil.copytree(a.files, os.path.join(td, "esp"), dirs_exist_ok=True)
         cmd = [exe, *machine, "-nographic", "-no-reboot", "-net", "none"]
+        esp_dir = os.path.join(td, 'esp')
+        fat = f"fat:{esp_dir},snapshot=on" if a.scratch else f"fat:rw:{esp_dir}"
         if vars_:
             # two flash units: the firmware, and a private copy of its variable store
             store = os.path.join(td, "vars.fd")
@@ -91,12 +97,12 @@ def main():
             cmd += ["-blockdev", f"node-name=code,driver=file,read-only=on,filename={code}",
                     "-blockdev", f"node-name=vars,driver=file,filename={store}"]
             cmd[cmd.index("-machine") + 1] += ",pflash0=code,pflash1=vars"
-            cmd += ["-drive", f"format=raw,file=fat:rw:{os.path.join(td, 'esp')},if=virtio"]
+            cmd += ["-drive", f"format=raw,file={fat},if=virtio"]
         elif a.arch == "x86_64":
             cmd += ["-drive", f"if=pflash,format=raw,readonly=on,file={code}",
-                    "-drive", f"format=raw,file=fat:rw:{os.path.join(td, 'esp')}"]
+                    "-drive", f"format=raw,file={fat}"]
         else:
-            cmd += ["-bios", code, "-drive", f"format=raw,file=fat:rw:{os.path.join(td, 'esp')}"]
+            cmd += ["-bios", code, "-drive", f"format=raw,file={fat}"]
         log = os.path.join(td, "serial.log")
         with open(log, "wb") as out:
             sends = []

@@ -2,6 +2,7 @@
 fn counter() -> u64
 fn counter_hz() -> u64
 fn cpuid(u32, u32, unsafe *u32) -> void
+fn crash_mine() -> bool
 fn create(unsafe fn(unsafe *void), unsafe *void, usize) -> unsafe *void
 fn detach(unsafe *void) -> void
 fn id() -> u64

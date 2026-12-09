@@ -1220,6 +1220,34 @@ fn moved_pending(@inout p: poll::Poller) panic(NetError!) {
     check(91, "a waiting subtree moved out of its origin", good, log)
 }
 
+// the poller refused the resubmits of both reads (a held rename half
+// keeps the timer read coming): every watch ends, nothing is in flight,
+// and close ends the watcher at once, so it opens again
+fn refused(@inout p: poll::Poller) panic(NetError!) {
+    fresh("tz")
+    var w = watch::Watcher()
+    open_watcher(&p, &w, watch::Limits())
+    const id = add(&p, &w, "tz", Scope::Tree, all())
+    var log: [string]
+    w.test_refuse(true)
+    var rec: [u8]
+    record(&rec, w.test_wd(watch::WatchId { value: id }), 0x40, 99, "q")
+    var b = watch::Batch()
+    w.test_feed(rec, &b)
+    touch("tz/a")
+    pump(&p, &w, &log, 100)
+    unsafe w.close(&p)
+    w.test_refuse(false)
+    open_watcher(&p, &w, watch::Limits())
+    var stopped = false
+    for const l in log {
+        stopped = stopped || l.starts_with(f"{id} X ")
+    }
+
+    check(96, "refused resubmits: Stopped, and close ends the watcher", stopped, log)
+    check(96, "and it closes again with one false", shut(&p, &w) == 1, log)
+}
+
 // 9 of the review: the watch records stay bounded by the watches alive
 fn slots(@inout p: poll::Poller) panic(NetError!) {
     fresh("ts")
@@ -1268,6 +1296,7 @@ fn main() -> i32 {
         race(&p)
         moved_pending(&p)
         slots(&p)
+        refused(&p)
     } catch e {
         say("FAIL: raised")
         return 1
