@@ -134,6 +134,16 @@ Derived comparisons: `!=` comes from an `op ==` that returns `bool`; `<`, `<=`, 
 
 An operand that takes its type from context (an untyped scalar literal, `null` or `&null`, a list literal, `.V`) takes the type of the other operand, on either side, so `1 + b`, `[1, 2] == a` and `.North == d` work as their mirrors do. Only the order of typing changes; evaluation stays left to right. The result of a shift has the type of its left operand, so a literal left operand takes the expected type, and otherwise the type of an integer count: `1 << 4u8` is a `u8` shift. Two untyped number literals take the wider of their two defaults, in either order, and an integer literal beside a float literal takes the float's default; the arms of an `if`, `match` or `try` that are all untyped literals join the same way. A shift's operands keep their defaults (`1 << 4` is an `i32`), and `.A == .B` is SC123E. `in` is not covered.
 
+### Lane vectors
+
+A lane vector or mask ([TypeResolution.md](TypeResolution.md#lane-vector-and-mask-types)) is typed by rules of its own and by no overload.
+
+- A `[...]` literal with exactly one element per lane is a lane vector where one is expected, each element typed against the lane type; another count is SC001E. A mask takes `bool` elements. In overload ranking the literal is converted, never exact. No call form `V(...)` exists, and a lane vector has no constant pattern.
+- `v[i]` is the builtin element access: the lane type for a vector, `bool` for a mask, assignable on a mutable place and not on a `const` vector or a temporary (SC071E). A constant index outside the count is SC291E, a negative one SC075E, and a variable index is bounds-checked at run time. A lane has no address.
+- A binary operator takes two operands of one lane vector type; the result is that type, or a mask of the lane width and count for a comparison. The operator set per lane kind is the scalar set minus the integer `/` and `%`, the float `%` and every bitwise operator on floats; masks take `& | ^ ~ == !=`. A different lane vector type is SC066E with an `as` fix-it where the conversion exists, a scalar beside a vector is SC066E with a fix-it that splats it, and an operator the kind lacks is SC067E. `<<` and `>>` take an integer lane vector of the same lane width and count, or any scalar integer, which shifts every lane by one count. A mask where a `bool` is read is SC084E.
+- `as` converts per lane between lane vectors of one count by the scalar rules, a mask to and from an integer lane vector of the same count, and a mask to a mask of the same count; a mask to or from a float lane vector, and any other pair, is SC027E. No implicit conversion exists in either direction. `__builtin_bitcast` reinterprets between two lane vectors, or a lane vector and another trivially copyable type, of equal size, and takes no mask.
+- Each `__builtin_simd_` form has a result type fixed by its name and operand rules fixed by its table row; every operand is exactly the type of the form, with no implicit conversion. A form on a lane kind it does not take, a wrong count of operands, a shuffle index that is not an integer constant the compiler computes itself (a literal, an `eval` constant it can fold, a generic value parameter or arithmetic over those) or out of range, a lookup whose index is not the integer lane vector of the same width and count, and a type argument that is not a type the form takes are errors, each with a note. Where the type argument of a form is or contains a type parameter, the form is typed from its result at the definition and its operand rules are checked at each instance.
+
 ### Operators on builtin records
 
 `[T]`, `{T}`, `{K: V}`, `[T;]` and `string` are records of the builtin library ([TypeResolution.md](TypeResolution.md#containers)), and every operator on one resolves as on any user type: its own members and those of its extensions, bounds, and generic instances.
@@ -392,7 +402,9 @@ Operator syntax never selects an unsafe operator, in any scope: with no safe can
 
 Two declarations that differ only in `unsafe` are not a redeclaration. A constructor, an `op as`, a split subscript and a declaration in a different `extend` block of the same type keep one backend name, so the pair is R052E. An unsafe `ffi` export beside a safe function of its name is an error with a note at the safe one: the export keeps its name, so a C++ caller could not tell the two apart. Functions imported from C and C++ are never unsafe overloads.
 
-`unsafe v[i]` selects the safe `op []` (operator syntax), and `unsafe v[i] = x` is SC071E: `unsafe e` is not a place.
+A subscript ranks on the unsafe axis as a call does. The prefix written directly on a subscript selects the unsafe forms of the form its use takes (read, place or setter), and the safe ones when the type declares none. A subscript without the prefix selects only safe forms; outside an unsafe context one with only unsafe forms is SC001E, with the note at the declaration and no fix-it when the place form exists only as an unsafe overload and the use is soft (an address, a receiver, a setter store with a safe read form). An `unsafe` prefix written on a subscript that is assigned, updated, has its address taken or is a receiver denotes the place the subscript denotes; `unsafe (v[i])` selects nothing and is not assignable. Any other operator selects only safe operators by operator syntax.
+
+An explicit call of `op []` or `op []=` has the operator's declared result type and is not a place.
 
 ### Receiver seeding
 

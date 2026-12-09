@@ -61,6 +61,16 @@ The present tests are `x?`, `x != null` and `null != x`. The absent tests are `!
 
 `x ?? y` is equivalent to `if x? => x else => y`, with `x` evaluated once. Its type is the join of `T` and the type of `y`, asked as written first, so `(i32?)? ?? i32?` is `i32?`. `y` is typed against the `T` of `x`, so a literal fallback takes it: `u8? ?? 7` is `u8`. `y` is typed in the state after `x`, with nothing assumed about `x`. In a generic body, `t ?? d` with `t` of type `T?` is `T`, or `T?` when `d` is a `T?`; other shapes are deferred, and the backend joins the two sides per instance. A non-nullable left side is SC065W, and the expression is then its left side. Operand types with no join are SC033E.
 
+A `??` whose result is only read where it is borrows its operands when the payload cannot be copied and the left operand is one of:
+
+- a name;
+- a field path;
+- a `?.` chain of fields off a name whose last field is the payload or a nullable of it.
+
+The places where a result is only read are the receiver of a `const self` method, an argument to a `const` parameter, the base of a field read, and a `string` hole of an f-string. Neither operand moves, and the result is the operand chosen, read where it is. For a `?.` chain every test of the chain is made first; when one fails the result is the right operand. A right operand that is a temporary lives to the end of the full-expression. Any other use takes the value: a local or by-value parameter read for the last time moves, and any other place is SC182E. A `?.` chain of a move-only field that is bound, passed by value or passed on its own is SC182E too.
+
+A move-only `T?` passed to a `const` parameter is borrowed, not copied.
+
 ### Safe access
 
 `x?.m` is `M?` for a member of type `M`, and stays `M?` when `M` is already nullable: this is the one flattening. A call `x?.f()` is `R?`, or `R` when `R` is nullable, and `void` for a method that returns `void` or is `-> !`. `?->` is the same over a nullable pointer. `?.` or `?->` on a non-nullable is SC260E, with a note at the declaration and a fix-it that removes the `?`. The result is an rvalue: `f?.v = 3` is SC071E.

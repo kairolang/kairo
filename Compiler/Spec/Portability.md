@@ -68,6 +68,16 @@ The CPU of a compile is decided once and reaches every part of the build: Kairo 
 - `kcc` keeps the rule of clang on the host as well: the default CPU of the target unless `-march` or `-mcpu` is given.
 - `--print-target-info` labels the CPU by its source: `CPU` for `--mcpu`, `Host CPU`, with `Tune CPU` under it where they differ, for the host default, and `Default CPU` for the target's own.
 
+### Function target features
+
+`@target("f1,f2")` builds one function with CPU features the build's level lacks, and `@set_file_target("f1,f2")` as the first item of a file does the same for every function of the file. The string names the backend's features for the target architecture. An element may be `arch=<level>`, a named ISA level that stands for its features: `x86-64`, `x86-64-v2`, `x86-64-v3`, `x86-64-v4` on x86; `armv8-a` to `armv9.7-a` on AArch64; the RISC-V profiles `rvi20u64`, `rva20u64`, `rva22u64`, `rva23u64`, `rvb23u64` and `rvi20u32`; `mvp` and `lime1` on WebAssembly; `la64v1.0`, `la64v1.1` on LoongArch; `arch8` to `arch15` on s390x. 32-bit ARM, PowerPC and MIPS have no levels. A feature or level the architecture does not have is SC144E; the attribute only adds features.
+
+A function is built with the features of its file's level, its own `@target` features and what they imply. A call from a function that lacks features the callee has is allowed only in an `unsafe` context, since running the callee on a CPU without them is an illegal instruction; operator syntax, constructors, destructors, copies and moves are calls with no place for `unsafe` and are errors when they would need it. A `@target` function taken as a value drops its features and needs `unsafe`. An imported function that the backend always inlines cannot be called from code without its features. On WebAssembly every named feature must already be in the build's level, since a module with an instruction the engine lacks does not load.
+
+`defined!` is decided per file, from the file's level: `@target` does not change it, and `@set_file_target` does. A file that imports one with `@set_file_target` sees its features, so a call into it from a file without them needs `unsafe`.
+
+A lane vector of 256 or 512 bits passes by value only where both sides use the same register form. Between two functions of one file the features of both must agree; a function that other files, `@export` or C can call, other than an `inline` or generic one, takes or returns one by value only when the file's level has the feature its width needs (`avx` or `avx512f` on x86-64); a function value of a type that passes one follows the same rule. Where the compile disables the vector registers (`--kernel-mode` on x86-64) a by-value vector is an error. On x86-64 macOS and s390x the alignment of a wide vector follows the file's level, so a type that holds one is not shared between files at different levels. Each case is SC001E.
+
 ### Compiler hosts
 
 The compiler itself is built for Linux with musl, Windows with MinGW, FreeBSD, NetBSD and macOS, with conservative CPU floors: x86-64-v2, pentium4 for 32-bit x86, armv8-a, rv64gc and apple-m1 ([BuildSystem.md](BuildSystem.md#cross-targets)). The toolchain's own binaries are not built for the machine that builds them.
@@ -108,6 +118,8 @@ Kairo's contraction is `on` where the target has a fused multiply-add for `f32` 
 | any other (WebAssembly, MIPS) | never |
 
 `--soft-float` turns contraction off on every architecture.
+
+The decision is made per function and per type. A function built with extra features (`@target`, or in a `@set_file_target` file) decides by its own features: under the default it fuses a multiply and an add of a type for which those features have a fused multiply-add, even in a build whose level has none, and it never fuses where its features have none. A float lane vector follows the rule of its lane type. A product and a sum that are both constants after inlining are folded unfused, so a function that fuses at run time can differ from its folded form by one rounding.
 
 Kairo code and the C++ headers that it imports keep different floating-point defaults. The code of a header keeps the defaults that C++ has on the target, or what the user's floating-point flags say, also where one of its templates is instantiated for a use in Kairo; the same expression written in Kairo keeps Kairo's. C and C++ input files are compiled with clang's floating-point defaults and the user's flags.
 

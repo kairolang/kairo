@@ -103,12 +103,14 @@ Unnamed search dirs never collide by name.
 
 ### The std and builtin roots
 
-Two roots are registered by the driver:
+The driver registers these roots:
 
 | Root | Name | What source writes | Directory | Flags |
 |---|---|---|---|---|
 | std | `kairo::std` | `std` | installed with the toolchain | `--std-dir` names another; `--no-stdlib` leaves the root out |
-| builtin | `builtin` | `builtin` | installed with the toolchain | `--builtins-dir` names another |
+| builtin | `builtin` | `builtin` | installed with the toolchain | `--builtins-dir` names another; `--no-builtins` leaves the root out of the build |
+| os | `os` | `os` | installed with the toolchain | `--os-dir` names another; `--no-oslib` leaves the root out |
+| sys | `sys` | `sys` | installed with the toolchain | `--sys-dir` names another; `--no-syslib` leaves the root out |
 | every other library | the name its `module.k` pins | the same name | its own | none |
 
 With no flag for that library, an input that lies inside a copy of either library makes that copy the root, in place of the installed one ([Driver.md](Driver.md)). The sibling directory that pins the other library is taken as well. Inputs that lie in two different copies of one library are R018E.
@@ -138,6 +140,18 @@ A module that is named through a symbol path is bound as a module and not as a t
 ### Names of the builtin library
 
 The prelude is consulted last. A name that an import written by the user brings, by wildcard or by name, shadows the builtin library's name, so a new public name in the builtin library never breaks a program that declares its own. This holds for a module, a type, an interface, a value and any private declaration of the library. Function sets merge into one overload set, as those of two imports do. A name of the library that is the only target of its key is kept; a private one is then R047E ("declared private") at its use, and not an unknown name. A declaration in the file itself shadows every import.
+
+### Paths without an import
+
+The dependency scan records each path whose first name is `self` or a registered library root and resolves it by the import rule; the module joins the build with an edge from the file, and the file gets an import that binds no name. Name and type resolution bind a head no lookup finds to that module when the written path starts with the module's path, and resolve the rest as its members. An edge that would close a cycle is not added. R079W reports the fourth use of one module per file.
+
+### Imports in a block
+
+An import inside a block other than a module block, an `eval if` branch or an ffi/eval group is folded into an overlay of its own, consulted for a use between the import and the block's closing brace before the enclosing scopes and the file's overlay; the innermost such import answers first. It re-exports nothing.
+
+### Imports in an untaken `eval if` branch
+
+An import in an `eval if` branch the preprocessor decides false (a literal, or a `defined!` the target answers in a file with no ffi import) that names only a module, its alias or all of it is resolved only: the module must exist, the import binds nothing, and the module joins the build only through a live import. An import that lists names in such a branch is resolved and checked as any import.
 
 ## Overlays and visibility
 

@@ -31,9 +31,18 @@ These literals are compile-time values as the initializer of an `eval` binding:
 | `[a, b, c]` as `[T; N]` | a constant array |
 | `(a, b, c)` | a constant tuple |
 | a string literal | a constant `string` over the literal's bytes |
+| `[a, b, c, d]` as a lane vector or mask type | a constant lane vector, one element per lane |
 | a vector `[T]`, a set `{a, b}`, a map `{k: v}`, an f-string | none: SC116E |
 
 In the condition of a function-body `eval if`, the iterable of an `eval for` and a `requires` predicate, a tuple literal is reported as a run-time value (SC192E).
+
+### Float and lane values
+
+A float operation in an eval context gives the IEEE 754 result with round-to-nearest-even and exact subnormals, for every float that an eval context takes (`f16`, `bf16`, `f32`, `f64`, `f80`, `f128`). No operation is refused for its value: an invalid operation (`0.0 / 0.0`, `inf - inf`, `0.0 * inf`) is a NaN, a zero divisor gives an infinity, and a NaN operand gives a NaN. Which NaN is not specified. Eval never contracts a multiply and an add, so a contractible expression can differ from run time by one rounding where the function has a fused multiply-add. `--fp-model=fast` and `@float_mode(fast)` do not change eval.
+
+Lane vectors and masks are eval values: an `eval` binding or field, an `eval fn` parameter, local and result, the operand of `eval e`, and the operands of a `requires` predicate or an `eval if` condition (which must still end in a `bool`). A lane read is eval-able, and so are a lane write and compound assignment on a local of an `eval fn`, every lane operator, `as`, and every `__builtin_simd_` form. Each gives, lane for lane, the bits run time gives on every target and CPU level, with two exceptions: the bits of a computed NaN, and the contraction above. Moves, select, shuffle, lookup, unary `-` and `abs` keep a NaN's bits. A constant lane index out of range is SC291E; a variable one out of range while an `eval fn` runs is an error at the call that started the evaluation, as for a fixed array. An f-string, a lane hole included, is SC116E, and so is a lane vector or mask as the type of a generic value parameter.
+
+In a declaration-scope `eval if`, `sizeof` and `alignof` of a lane vector or mask, and the lane queries of a concrete type (`__builtin_simd_is_vector`, `__builtin_simd_is_mask`, `__builtin_simd_lane_count`), are type facts and are answered by Sema. A query on a type parameter there is SC132E.
 
 ### Generic value parameters
 
@@ -41,7 +50,7 @@ A value parameter is written `<eval N: T>`, as in `fn <eval N: i32>` and `class 
 
 A loop over an array whose length is an eval call or expression over no generic parameter iterates by the array's run-time length; one over a generic parameter is SC116E.
 
-The type of a value parameter is an integer, a plain enum, or a structural eval class ([Eval classes](#eval-classes)). A class that is not structural is SC183E, and any other type, such as `bool` or a float, is SC116E. A default for a value parameter, `<eval N: usize = 4>`, does not parse. A value parameter used as a type is R023E.
+The type of a value parameter is an integer, a plain enum, or a structural eval class ([Eval classes](#eval-classes)). A class that is not structural is SC183E, and any other type, such as `bool`, a float, a lane vector or a mask, is SC116E. A default for a value parameter, `<eval N: usize = 4>`, does not parse. A value parameter used as a type is R023E.
 
 An array whose extent is a value parameter, `[u8; N]` or `[u8; N + 1]`, views as a slice with that expression as its length: in the generic body it slices, passes to a `[const T;]` parameter and returns as a slice.
 

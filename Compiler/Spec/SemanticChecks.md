@@ -16,6 +16,12 @@ A use of a `@deprecated` declaration is SC146W, except inside the deprecated dec
 
 `@export` is specified in [Interop.md](Interop.md).
 
+`@unavailable("reason")` applies to a function (including a method, an extension member and a generic function), an `eval` constant, an enum variant or a field, and takes exactly one string literal. Every use of the declaration is SC396E at the use, with a note at the attribute. Uses inside any `@unavailable` declaration are not uses. A function may have no body, and no `@unavailable` function definition reaches the backend; a marked variant or field stays in its type's layout. It is ill-formed on a virtual method or an override. An `@unavailable` member satisfies no interface requirement. Inside an `eval if`, only the taken branch's declarations exist.
+
+`@init_priority(N)` stands on a variable at file or module scope that is not `thread` or `eval`, and takes one integer literal (SC143E where it is misplaced, SC144E for any other argument). N is from 401 to 65534 in a program and from 102 to 399 in a library; any other N is SC395E, with a fix-it that replaces it with the nearest value in range. The effect is specified in [Linking.md](Linking.md#initialization-order).
+
+`@layout(declared)` stands on a class, a struct or an enum with payloads, and `@layout(c)` on a struct only; either on a union, a plain enum or anything that is not a record is SC143E, and any other argument is SC144E. Both keep the declared order of the fields. `@layout(declared)` on a record with `ffi` linkage changes nothing and is SC001W. `@layout(c)` additionally requires every field to be trivial: its type is copied and destroyed as its bytes. A field whose type owns memory or has a destructor, or is an enum, array or nullable that holds one, is SC397E at the field with a note at the attribute. So is a field that holds by value a record the compiler stores in another order than declared, and a field whose type is a generic parameter, or an array or a type constructor of one: the attribute is judged where it is written, before any instance is known. A pointer is trivial.
+
 ### Type cycles
 
 A type whose definition requires its own layout is SC002E. Only by-value edges count: value members, bases, the elements of a fixed array, the value of a nullable, the payloads of ADT variants, and generic arguments that are held by value. A pointer edge is satisfied by a forward declaration and does not count, and neither does a vector, map or set: an enum payload that holds one of its own enum keeps its elements out of line and has a finite size. A nullable holds its value in place, so `T?` inside `T` is a cycle. The diagnostic gives the path of the cycle: each step is an SC002N note, and a closing field typed exactly the record carries a `*` fix-it. A by-value edge to a record that is only ever forward-declared is SC227E.
@@ -112,6 +118,19 @@ With `-finfer-purity`, which is on by default, the same rules decide silently, f
 Where `@preserve_most`, `@preserve_all` and `@preserve_none` may stand is SC134E to SC137E. A convention may not be on code that Kairo does not call itself (a constructor, a destructor, an operator, `main`, a generator, an `async` function, a closure, an `eval fn`); it must be the same across an override set; and every route that a call can take must know it. The conventions exist on x86-64 and AArch64; on another target one is SC137E. A function that C or C++ can see (an `ffi` declaration, or one that is not `priv` by its effective visibility) may carry none (SC136E).
 
 An `override` whose parameter types differ from those of the base method, whose parameter passing differs (an override keeps that of the base method; a note at the base method says so), or whose `self` constness differs is SC150E, when the base has a virtual of that name and parameter count. A `const self` method over a virtual with a plain `self` is another method, and no `override` is written for it.
+
+### Inlining
+
+`@no_inline` and `@always_inline` stand on a function or a method; anywhere else either is SC143E, an expression other than a closure included (an attribute whose only target is a function, written before such an expression, is SC143E with a fix-it that removes it), and both on one function, on one declaration or on two declarations of it, is SC400E. Every declaration of a function carries `@always_inline` or none does, as for `inline` (R039E). In LLVM IR they are `noinline` and `alwaysinline`, on every declaration of the function.
+
+Every call of an `@always_inline` function is inlined, so every call must be one that can be. Each of the following is SC401E, with a note at the attribute:
+
+- the function has no body: an `ffi` declaration, a declaration that nothing defines, or an interface requirement;
+- it is virtual, or it overrides a virtual method;
+- it is a generator or an `async` function: a call makes the frame, and the body runs when the frame is resumed;
+- a file other than its own can call it (it is an `ffi` function, or it is not `priv` by its effective visibility) and its body is not compiled into its callers: it must be `inline`, unless it is generic. `@always_inline` does not imply `inline`, because `inline` changes what the module exports; the fix-it writes it;
+- a call path from its body comes back to it, directly or through other functions. The path follows the calls, operators and `for` loops whose function is known; a call through a function value, an interface requirement or a virtual slot is not followed;
+- it is used as a value anywhere: passed, stored, or its address taken. Every use other than a call is reported, since a call through the value is indirect wherever the value goes.
 
 ### Overrides of a virtual method
 
@@ -239,6 +258,28 @@ The flags that turn a language feature off (`--no-unsafe`, `--no-fp`, `--no-ffi`
 ### Field order
 
 OPT003W is reported on a struct, a class or the payload of an enum variant whose declared field order leaves padding that the same fields ordered by alignment, then size, widest first, would remove. The warning gives the size as written and as reordered, and the note OPT003N lists the order; fields that tie keep their order, and behind an enum tag the narrowest-first order is suggested when it is smaller. An enum payload is reported only when reordering lowers the widest payload of the enum. Not reported: unions, `@packed` or `@align` records or fields, `ffi` and imported records, generic records, classes with a base or a virtual method, records with a field of unknown size, and library code.
+
+### Structs
+
+A struct is its fields. Copy, move and destruction of a struct are memberwise and run no code of the struct's own, so a struct or union body that declares `@copy`, `@move` or `op finally`, in a visibility group too, is S110E, and so is an `op finally` in an `extend` of a struct. `derives` on a struct is S111E, `virtual` or `override` on a struct, a union or a member of one is S112E, and `final` is S113E. The members of a struct are `pub` wherever it is declared; `priv` or `prot` on one is S114W outside a library.
+
+A struct whose fields are stored in another order than declared, or that holds such a struct by value at any depth, is SC394E at a parameter or the return type of an `ffi "c"` function, by value or through a pointer, with a note at the struct and a fix-it that adds `@layout(declared)`. The check runs in library code too. A struct keeps its declared order when it is `ffi`, `@packed`, `@align`, `@layout(declared)` or `@layout(c)`, or holds a field with a constructor or a destructor.
+
+Braces build a struct field by field whatever constructors it declares, and no constructor runs: a field the braces leave out takes its default, or is SC371E when its type has none. Braces on a class that declares a constructor are SC088E. A struct that declares a constructor and has an array field whose length is a value parameter is SC116E at the braces.
+
+A struct whose head lists `impl Eq`, `impl Hash` or `impl Ord` and declares no member for it is given one over its stored fields, in declared order and skipping static fields: `op ==` for `Eq`, and for `Hash` unless `Ord` or a written `op <=>` supplies equality; a lexicographic `op <=>` for `Ord`; and `hash`, which feeds each field to the one hasher, for `Hash`. A member of the same kind written in the body, or in an `extend` (for `hash`), replaces the given one. The given members are public, and are checked as members the program wrote. A field whose type does not implement the interface is SC398E at the field with a note at the `impl`, and the given members are then left without bodies so that nothing else is reported; a pointer field under `Hash` is SC398E. A field whose type depends on a generic parameter is judged for each instance. When the program writes `op ==` or `op <=>` and the compiler would still give a `hash` or `<=>` from every field, the given member would disagree with the written one, and it is SC399E at the `impl` with a note at the written member. A class is given none of these members.
+
+### Program handlers
+
+A program may define one handler of each kind. `@oom_handler` marks the function called when an allocation that does not report failure gets no memory. `@crash_handler` marks the function a crash calls with the message bytes and the exit status. `@signal_handler` marks the function called in place of raising a signal the program raises itself.
+
+A handler is a free function defined in the program, with a body at file scope. It is not generic, not `eval` or `async`, cannot panic or unwind, carries no `@export`, and is not the entry point. Its signature is fixed: `(size: usize, align: usize) -> !` or `-> bool` for `@oom_handler`; `(msg: *const u8, len: usize, code: i32) -> !` for `@crash_handler`; `(msg: *const u8, len: usize, signal: i32) -> !` for `@signal_handler`. Another signature is SC389E. A second handler of one kind is SC390E.
+
+An `@oom_handler` that returns true has the allocation tried again; false continues to the default out-of-memory path. The handler runs before the function `set_oom_handler` installed. Without an `@oom_handler` a failed allocation crashes, and the optimizer may still remove an unused allocation; with one, a failed allocation retries.
+
+A handler's body, and every Kairo function body it reaches through calls, operators and `for` iteration, must not call a function already on the call path and must not allocate. A crash reached from a `@crash_handler`, and a raised signal reached from a `@signal_handler`, count as recursion. Each is SC391E. A call whose body cannot be read (a C or C++ function, a function value, a virtual function, an interface requirement) is SC391W when the calling function is the program's own.
+
+On a target with no operating system, the same reachability is computed from the entry point. If the program can run out of memory, crash or raise a signal and defines no handler of that kind, the result depends on the link: with no runtime linked it is SC392E; with a runtime that supplies the default it is SC392W. A hosted target reports neither. On UEFI and on x86 with no operating system the target's runtime supplies the default under `--freestanding` too: the crash output of the os layer is linked when the program uses it, and a handler the program defines replaces it. `--no-oslib` removes that runtime, and the program then needs a `@crash_handler` (SC392E), as does any other target with no operating system and no such layer. A UEFI program enters at `efi_main`, which this check does not read. An `@oom_handler` that may return, in the entry file, makes each allocation a crash for this check. The check runs only when the compilation sees the entry point and is not compile-only.
 
 ### Checks specified elsewhere
 

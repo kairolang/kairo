@@ -134,6 +134,8 @@ A C or C++ type is mapped through its canonical type, so two spellings of one C+
 | the nullable type of the builtin library | `T?` |
 | anything else | an opaque type: usable as a value, never looked into |
 
+A vector type of C or C++ (a GNU `vector_size` type, a NEON vector, `__m128`) is an opaque type in Kairo and not a lane vector: it can be passed and returned, and has no operators, element access or conversion to a lane vector.
+
 Integers map by width and signedness, and never by the keyword of C. In the other direction `i64` and `u64` are the `int64_t` and `uint64_t` of the target. A C integer type of the same width that is not that type (`long` beside `int` on a 64-bit Windows target, `unsigned long` beside `uint64_t` on Darwin) is an alias: overload resolution prefers the natural parameter on a tie, and an argument that is passed by pointer or by non-const reference to an alias parameter is converted to the type of the parameter at the call. An argument whose type is written with a std::ctypes name is that C type: it prefers the parameter of that C type, and is passed as that type.
 
 `std::ctypes` names each C scalar type by its C name. A name is the Kairo type the mapping above gives that C type on the target (`ctypes::long` is `i64` on LP64 and `i32` on LLP64, `ctypes::longdouble` is `f80`, `f64` or `f128` by the target's format), so a value of it and of the imported C type convert without `as`. A body-less `ffi "c"` function declared with these names has its parameters and return declared as those C types.
@@ -196,13 +198,16 @@ A header that defines a `@relocatable` record refuses a C++ compiler other than 
 - The first segment of a module path stands at the global scope of C++. When that name is taken there, the namespace is renamed by appending `_`, repeated while the name is still taken: `main` is `main_`. A name is taken, among other cases, when it is a program entry point (`main`, `wmain`, `WinMain`, `wWinMain`, `DllMain`, `_start`), and when a C or C++ header that the Kairo files of the build import declares it at global scope as anything but a namespace. The choice is made once per run of the compiler, so every object and every header of that run agrees on it. Kairo code is unaffected.
 - Names that begin with `__kairo_` are reserved. C++ code must not declare such a name, and must not read or write a `__kairo_` member of a Kairo class.
 - Since every Kairo declaration can be named from C++, its name has to be one that C++ can spell ([NameResolution.md](NameResolution.md#verification)).
+- C++ code sees `operator[]` for the safe forms of a subscript only.
 
 ### Declarations
 
 | Kairo | What C++ sees |
 |---|---|
 | a function | a function in the namespace of the module; under default flags it is `noexcept`, unless it is `@unwind` or is written with `ffi "c"` |
-| a class or a struct | a class of the same name, its members declared in the order the compiler stores them, which for a record that is not `ffi`, `@packed`, `@align` or `@layout(declared)` is the order that leaves the least padding; a generic one is a class template, with its bodies in the header |
+| a class or a struct | a class of the same name, its members declared in the order the compiler stores them, which for a record that is not `ffi`, `@packed`, `@align`, `@layout(declared)` or `@layout(c)` is the order that leaves the least padding; a generic one is a class template, with its bodies in the header. A struct stored in another order than declared is SC394E in the signature of an `ffi "c"` function, by value or through a pointer, and so is a struct that holds one by value at any depth |
+| a struct that declares a constructor | also a public nested type `__kairo_mw` and a constructor taking a `__kairo_mw` and then one value for each stored field (for each element of an array field), in storage order; braces in Kairo build the struct through it, and it runs no user code |
+| any struct | a reserved public member template `__kairo_fmt_fields`, which the formatter of an f-string calls |
 | a method | a member function |
 | a method of an `extend` block | a static function of the companion struct `__kairo_ext_<Type>`, with the receiver as its first parameter: `geo::vec::__kairo_ext_Vec2::len(&v)` |
 | a plain enum | an `enum class` over its underlying type |
@@ -211,6 +216,9 @@ A header that defines a `@relocatable` record refuses a C++ compiler other than 
 | `*T` | `T*` |
 | `T?` | `::builtin::Null<T>` ([Nullables](#nullables)) |
 | a tuple `(A, B)` | `::builtin::Tuple2<A, B>`, with the fields `_0` and `_1`, in source order |
+| a lane vector (`__builtin_f32x4`) | the target's vector type of that lane type and size, with the layout and passing rules of the target's C ABI for it; its alignment is the ABI's, 16, 32 or 64 bytes on most targets |
+| a lane mask (`__builtin_m32x4`) | a struct that holds the signed integer vector of its lane width and count |
+| a function with `@target("...")`, or in a file with `@set_file_target("...")` | the function, with a target attribute naming its features, so the C++ side's compiler applies its own check on a call |
 | `@inout x: T`, `@move x: T` | `T&`, `T&&` |
 | a parameter or a field of type `fn(A) -> R` | `::__kairo_fn<R(A)>` |
 | a `type` alias in a class | a member alias of the same name |
@@ -249,6 +257,10 @@ unsigned char *kairo_global_alloc_zeroed(size_t size, size_t align);
 ```
 
 The runtime defines each of them weakly, and the file that writes `@set_global_allocator(A)` defines each strongly ([Linking.md](Linking.md#link-jobs)). A C or C++ object may define them itself to supply the allocator; the Kairo files of the program are then compiled with `--global-allocator-set` ([Driver.md](Driver.md#batch-execution)). `align` is a power of two and `size` is never 0. `kairo_global_free` gets the size and the alignment that the block was made with. A failed allocation is a null return. `kairo_global_resize` never moves the block, and returns `false` when it fails.
+
+### Program handlers
+
+A program's handlers ([SemanticChecks.md](SemanticChecks.md#program-handlers)) are three C symbols: `kairo_oom_handler(size, align) -> bool`, `kairo_crash_handler(msg, len, code)` and `kairo_signal_handler(msg, len, signal)`. A program compiled in parts states that a handler exists with `-D__KAIRO_OOM_HANDLER_SET`, `-D__KAIRO_CRASH_HANDLER_SET` or `-D__KAIRO_SIGNAL_HANDLER_SET` on every part. With an `@oom_handler`, the class-scope `operator new` of a Kairo type asks the handler and allocates again.
 
 ### Generics and interfaces
 

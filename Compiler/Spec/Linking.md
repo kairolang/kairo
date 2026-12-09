@@ -61,6 +61,19 @@ Two checks are made on the Kairo objects of a link before the linker runs:
 
 An object that carries no such record, such as a C or C++ object, is not compared.
 
+## Initialization order
+
+The initializers of globals run before `main` in this order:
+
+1. The initializers of the libraries (builtin, std, os) run before every initializer of the program, on every target.
+2. Within one file, globals initialize in the order written.
+3. Across files, the order is a depth-first walk of the import graph from the entry file. A file initializes after the files it imports, and a file's imports are walked in the order written.
+4. An import that closes a cycle is skipped during the walk, so the entry file of a cycle initializes after the rest of the cycle.
+
+`@init_priority(N)` on a file-scope variable takes the global's initializer out of that order. Initializers with a lower N run first. A global without the attribute runs after every global that has one. Among globals with the same N, the order above applies. A program's N is from 401 to 65534; a library's is from 102 to 399. An N outside the range is SC395E. The rest of the attribute's placement rules are in [SemanticChecks.md](SemanticChecks.md).
+
+The program's arguments are recorded before any global initializer runs, so a global's initializer may read them. On a hosted target the record is the first initializer of the link.
+
 ## Sysroots
 
 The driver resolves the target and picks the sysroot ([Driver.md](Driver.md#sysroot-selection)). The link then finds everything for that target in the sysroot, from the file system and the environment. What it cannot find is reported and never guessed. Only ELF, Mach-O, COFF and WebAssembly objects link.
@@ -78,6 +91,10 @@ The driver resolves the target and picks the sysroot ([Driver.md](Driver.md#sysr
 | WebAssembly | a WebAssembly target | a wasi-sdk layout; WASI preview 2 and emscripten are rejected |
 
 A manifest whose `triple` names another target, or none of whose `lib_dirs` exists, is an error.
+
+### Freestanding runtime
+
+Under `--freestanding` no start code and no library runtime are linked. On UEFI and on x86 with no operating system the os layer's runtime is linked in their place, as lazy members that join the link only when a symbol they define is used: the memory functions, the division fault and the crash output (the firmware console on UEFI, COM1 and port `0xE9` on x86). It is the default handler of [SemanticChecks.md](SemanticChecks.md#program-handlers): a `@crash_handler`, `@signal_handler` or `@oom_handler` of the program replaces it, and `--no-oslib` removes it. The os layer's C library functions (`memcpy`, `memmove`, `memset`, `memcmp`, `strlen`, `abort`, `atexit`, `__cxa_atexit`) are weak definitions, so a program's own definition of one takes precedence. CPU faults are not routed under `--freestanding`, since no start code installs the vectors. The compiler runtime's helpers are not linked.
 
 ### Runtime choice
 

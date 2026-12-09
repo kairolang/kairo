@@ -60,6 +60,14 @@ The declared panic set of a function is made of written types, resolved in the s
 
 `*T`, tuples, `fn` types and `[T; N]` are structural types. `[T; N]` is also the type of a C array. A `[...]` literal is a `Slice<E>`, or takes an expected `[E; N]` or `[E]` outright. The conversions between containers are specified in [ExprTyping.md](ExprTyping.md#user-conversions).
 
+### Lane vector and mask types
+
+There are 42 builtin types, each one canonical type of its own: 30 lane vectors `__builtin_<lane>x<N>`, with a lane of `i8 u8 i16 u16 i32 u32 i64 u64 f32 f64` and `N` times the lane width 128, 256 or 512 bits, and 12 masks `__builtin_m<W>x<N>` with `W` 8, 16, 32 or 64, one per lane width and count and shared by every lane type of that width. They are value types: copyable, with no destructor, and 16, 32 or 64 bytes.
+
+The 42 spellings, and every name that starts `__builtin_simd_`, are reserved in every file, the builtin root included. They resolve before any scope is consulted, so they cannot be shadowed, imported, exported, qualified by a path or redeclared: a declaration with such a name is SC017E. A name of the reserved shape outside the 42 (`__builtin_f32x3`, `__builtin_f16x8`) is R021E, with a note listing the counts and lane types that exist. Nothing predeclares a short name; a program names a type with an ordinary transparent alias, and the alias and the builtin are one type. The naming lint does not fire on an alias whose name is the builtin spelling without `__builtin_`.
+
+The query types `__builtin_simd_lane<T>` and `__builtin_simd_mask<T>` are the only `__builtin_simd_` names valid in a type position. Over a type parameter each is a type that is equal only to itself in the body, or to the type that `requires __builtin_is_same<...>()` names. At an instance where the argument is not one of the 42 types, each is an error at the use that makes the instance.
+
 ### Pointers
 
 `unsafe *T` and `*T` are distinct types ([Ownership.md](Ownership.md#safe-pointers)).

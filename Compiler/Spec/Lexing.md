@@ -169,7 +169,7 @@ Some imports are added that no file wrote:
 
 | Import | Condition |
 |---|---|
-| from the entry file to the builtin library | unless `--no-prelude` or `--freestanding`; `--prelude <file>` puts that file in its place |
+| from the entry file to the builtin library | unless `--no-builtins` or `--freestanding`; `--prelude <file>` puts that file in its place |
 | from the entry file to each `--force-include` file | always |
 | from each file that uses an allocation attribute to the library's allocation module | with the default prelude only |
 | from every file outside the builtin library to the builtin library | so that builtin macros are defined before any file expands one |

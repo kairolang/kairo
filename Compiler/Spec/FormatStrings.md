@@ -11,16 +11,20 @@ How each hole is formatted is decided when the f-string is typed, except for a d
 | a builtin number, `bool`, `char` or `byte` | by the formatter of that type |
 | a string | as its text |
 | a pointer | as the spelling of the pointee type and its address, as in `i32 @ 0x1234` |
+| a lane vector or mask | as `[` lane 0 `, ` lane 1 ... `]`, each lane formatted as the scalar lane read `v[i]` would be in the same hole with the same spec; a mask lane is `true` or `false`. The spec never pads the brackets or the separators |
 | a value of a plain enum | as its underlying integer |
 | a record with a `repr` method | through `repr` |
 | a record with an `op as` that returns `string` | through that `op as`; a `?` spec skips it |
-| a record with neither | as the name of its type and its address |
+| a struct with neither, each of whose stored fields has a formatter | as `Name { f: v, ... }`: the fields in declared order, each formatted as its own hole with the `?` spec |
+| any other record with neither | as the name of its type and its address |
 
 `repr` is preferred to `op as`. A `repr` counts when it is a method with no parameters that returns `string`. A tuple and the list, set and map types of the library are records with neither, so `f"{v}"` for a `[i32]` is `[i32] @` and an address. A fixed array has no formatter (SC081E).
 
+In the field form a string or a `char` is quoted and escaped, a nested struct prints its fields, a nullable prints its value or `null`, and a fixed array prints its elements in brackets. An empty struct is `Name {}`. `{p}` and `{p:?}` print the same text, and a width, fill and alignment pad the whole of it; any other part of a spec is SC036E. A class, a union, a tuple, an `ffi` struct and a struct with a field that has no formatter are records with neither. The same text is printed for a deferred hole whose instance is a struct.
+
 On a const value the hole calls `repr` or `op as` as `x.repr()` does: one whose `self` is not `const` is SC063E ([Ownership.md](Ownership.md)).
 
-A spec that is malformed, or that the kind of the hole does not take, is SC036E. A pointer takes no spec other than `?`.
+A spec that is malformed, or that the kind of the hole does not take, is SC036E; on a lane vector or mask the spec must be one the lane type takes. The value of a lane hole is read once, at the hole's turn, and printed from that copy. A deferred hole whose instance is a lane vector or mask prints the same text. A pointer takes no spec other than `?`.
 
 A nullable place that is proven non-null formats as its value ([Nullables.md](Nullables.md#narrowed-reads)); an unproven one stays a `T?`, which has no formatter (SC081E). A checked generic parameter formats through a `repr` or `op as` requirement of its bounds ([Generics.md](Generics.md#body-regimes)), and its hole is deferred when no bound has one.
 

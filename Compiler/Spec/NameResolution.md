@@ -27,7 +27,7 @@ Every `NAME!` that the preprocessor left as a C macro use becomes an integer lit
 
 ### Allocation attributes
 
-Each allocation attribute stands for a call of a function of the builtin library's allocation module. A file that writes one needs no import for it. A hand-written call of `create` with no import is still R020E. With no builtin library (`--no-prelude`, or a custom `--builtins-dir` without the module), the call is left to ordinary lookup.
+Each allocation attribute stands for a call of a function of the builtin library's allocation module. A file that writes one needs no import for it. A hand-written call of `create` with no import is still R020E. With no builtin library (`--no-builtins`, or a custom `--builtins-dir` without the module), the call is left to ordinary lookup.
 
 The attribute is chosen by its name, by what it is applied to (nothing, a type, a construction or an expression) and by the keyword arguments written: `count:`, `size:`, `new_size:` and `align:` as the form requires, and `in:`, which every form accepts.
 
@@ -126,10 +126,11 @@ Declarations in sibling branches of one deferred `eval if` are never a redefinit
 Every name head is bound to a declaration or to an overload set. The lookup order is:
 
 1. the locals, innermost first;
-2. the enclosing declaration scopes, outward, and the file's imports;
-3. the target of an enclosing `extend`;
-4. the compiler builtins ([Compiler builtins](#compiler-builtins));
-5. otherwise the name is R020E.
+2. the imports written in enclosing blocks, innermost first, for a use after the import ([Imports.md](Imports.md#imports-in-a-block));
+3. the enclosing declaration scopes, outward, and the file's imports;
+4. the target of an enclosing `extend`;
+5. the compiler builtins ([Compiler builtins](#compiler-builtins));
+6. otherwise the name is R020E.
 
 A type's header (its generic parameters and their bounds, its `requires` clause, an extension's target, its inherit and impl lists, an enum's underlying type) is looked up from the scope that encloses the declaration, with the header's own generic parameters in scope. The members of its body are not in scope there, and `Self` in a header is the type. In `extend <E impl Item> X<E> impl Iterator { type Item = E }` the header's `Item` is the enclosing scope's, and the body's `Item` is the alias.
 
@@ -150,6 +151,14 @@ A use of a name that more than one branch of a deferred `eval if` declares is bo
 Name resolution does not bind the steps of a member chain ([MemberLookup.md](MemberLookup.md)), the head of a `.Variant` pattern, which is bound against the enum of the scrutinee, the field names of a named initializer, or the arguments of an attribute.
 
 When name resolution ends, every name head that can be reached is bound to a declaration or to an overload set, or is marked as already reported.
+
+### Suggestions
+
+A lookup that fails with R020E (a name), R021E (a type), R025E (a member), R015E (a name a selective import does not find) or R011E (an import path that resolves to no file) is followed by R078N when a candidate is close enough. The candidates are the names visible at the failed lookup, the members of the receiver for a member access, and the files beside the import path for an import.
+
+A candidate is close enough when it differs from the written name only in case or underscores, or is at most a third of the name's length in edits away (at least one edit; a name of one letter matches only by case). An edit is an insertion, a deletion, a substitution or a swap of two adjacent characters. Candidates are ranked by, in order: whether a function's parameters fit the call's argument count, the number of edits, and the distance of the scope that declares it.
+
+One clear winner is named in the note with a fix-it that replaces the written name, and a note at its declaration. When several candidates tie, the note lists up to three and carries no fix-it. A better-ranked candidate that the file cannot see (a `priv` member, a file-private function) is named with the reason it is not accessible, and is not offered as a replacement. A private name of a library (builtin, std, os) is never suggested. An exact match in a file of the program that this file reaches only through another file's import is named with a fix-it that adds the `import`.
 
 ### Out-of-line bodies of imported members
 
@@ -184,7 +193,7 @@ A name that the backend knows as a builtin, such as `__builtin_expect` or `__bui
 
 ### The builtin library
 
-The compiler ships a library root named `builtin`, installed with the toolchain; `--builtins-dir` names another. Every TU outside that root imports it as if by `import builtin::*`. `--no-builtins` leaves the import out, and `--no-prelude` also keeps the library out of the build; `--freestanding` implies `--no-prelude`. `--prelude <file>` replaces the import with that file, and then nothing below is loaded on demand. The declarations that the compiler itself relies on, the lang items (the library's string, slice and vector types, the allocation functions and others), are found in the library's own files, never by a lookup from the TU that uses them ([Pipeline.md](Pipeline.md#invariants), invariant 22).
+The compiler ships a library root named `builtin`, installed with the toolchain; `--builtins-dir` names another. Every TU outside that root imports it as if by `import builtin::*`. `--no-builtins` leaves the import out and keeps the library out of the build; `--freestanding` implies `--no-builtins`. `--prelude <file>` replaces the import with that file, and then nothing below is loaded on demand. The declarations that the compiler itself relies on, the lang items (the library's string, slice and vector types, the allocation functions and others), are found in the library's own files, never by a lookup from the TU that uses them ([Pipeline.md](Pipeline.md#invariants), invariant 22).
 
 Some parts of the library are not part of that import and are loaded for the files that use them:
 

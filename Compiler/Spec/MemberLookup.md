@@ -67,6 +67,8 @@ A using-declaration at namespace scope in a header, such as `namespace std { usi
 
 An extension of a record contributes to the record and, when its target is generic, as in `extend <T> Vec<T>`, to every instance by name; which instance's body runs is decided later. An extension of any other type, such as `extend i32` or `extend [u8]`, contributes to exactly that type. A generic extension of a nullable of a record, such as `extend <T> [T]?`, contributes to every `[X]?`, as `extend <T> [T]` does to every `[X]`, and deduction decides the instance.
 
+An `extend` may be written in any file where its target type is visible.
+
 ### Targets
 
 Five targets are errors at the target, once per block:
@@ -86,6 +88,10 @@ A binary operator (`+ - * / % & | ^ << >> < <= > >=`) in an extension of the nul
 A static that an extension gives a primitive is reached as `i32::make()` or `void::make()`, when the first `::` step names an extension member that the file sees; otherwise the path is R024E.
 
 Extensions in the file that declares the type see its `priv` members. An `impl` extension in the file of the interface sees the public members of the type, and its `prot` members when that file is in the module of the type.
+
+### Final extensions
+
+An `extend` block marked `final` closes its target. Another `extend` block, plain or `impl`, whose target the final block's target matches is ill-formed (SC393E) in a file that sees the final block, by the visibility rule below. A non-generic final block matches its own type only. A generic final block matches every target its pattern unifies with, a generic block's dependent target included. The diagnostic is at the other block, with a note at the final one.
 
 ### Visibility
 
