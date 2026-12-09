@@ -16,9 +16,9 @@ fn main() -> i32 {
 // RUN: %kairo --type-check-only --sys-dir %t.sys --target wasm32-wasip2 %S/wasip2_lib/use_net.k 2>&1 | %FileCheck --allow-empty --check-prefix=CLEAN %s
 // RUN: %kairo --sys-dir %t.sys --target wasm32-wasip2 -c %S/wasip2_lib/echo.k -o %t.o 2>&1 | %FileCheck --allow-empty --check-prefix=CLEAN %s
 // RUN: test -s %t.o
-// MATRIX: handle::read read read read read hand:read_else ReadFile read hand:read_wasi
-// MATRIX: net::accept accept4 hand:accept_darwin accept4 accept4 lost hand:accept_windows accept4 lost lost lost lost
-// MATRIX: net::connect hand:connect_posix hand:connect_posix hand:connect_posix hand:connect_posix lost connect hand:connect_wasip2 lost lost lost lost
-// MATRIX: net::nodelay hand:nodelay_posix hand:nodelay_posix hand:nodelay_posix hand:nodelay_posix lost hand:nodelay_windows unavailable lost
+// MATRIX: handle::read read read read read hand:read_else ReadFile read hand:read_wasi hand:read_else hand:read_else hand:read_else
+// MATRIX: net::accept accept4 hand:accept_darwin accept4 accept4 hand:accept_uefi hand:accept_windows accept4 lost lost lost lost
+// MATRIX: net::connect hand:connect_posix hand:connect_posix hand:connect_posix hand:connect_posix hand:connect_uefi connect hand:connect_wasip2 lost lost lost lost
+// MATRIX: net::nodelay hand:nodelay_posix hand:nodelay_posix hand:nodelay_posix hand:nodelay_posix hand:nodelay_uefi hand:nodelay_windows unavailable lost lost lost lost
 // CLEAN-NOT: error
 // CLEAN-NOT: warning

@@ -2221,14 +2221,6 @@ eval if defined!(__APPLE__) {
 
 eval if backend!(uefi) {
     priv fn open_uefi(family: Family, kind: Kind) panic(NetError!) -> Socket {
-        // a Unix name needs an OS; the protocols have none
-        if family == Family::Unix {
-            cold::fail_net_kind(
-                ErrorKind::Unsupported,
-                cold::efi_code(efi_base::EFI_UNSUPPORTED as usize),
-            )
-        }
-
         const h = netefi::open(family == Family::V6, kind == Kind::Datagram)
         return unsafe Socket::adopt(RawHandle { value: h })
     }
