@@ -26,13 +26,17 @@ fn main() -> i32 {
 // RUN: %kairo %s --emit=llvm-ir -O0 --target=x86_64-linux-gnu --fp-model=strict --cache-dir %t.strict
 // RUN: %FileCheck %s --check-prefix=STRICT < %t.strict/user_flags.ll
 
-// --fp-contract=on: Kairo fuses too; the header keeps errno.
+// --fp-contract=on: the pair fuses where a function can fuse, so at this
+// baseline level it is split, keeping its `contract` flags, in Kairo and
+// header code alike; the header keeps errno.
 // ON-LABEL: define {{.*}}@_ZN10user_flags5k_macEddd(
-// ON:       call double @llvm.fmuladd.f64(
+// ON:       fmul contract double
+// ON:       fadd contract double
 // ON-LABEL: define {{.*}}@_ZN10user_flags6k_sqrtEd(
 // ON:       call double @llvm.sqrt.f64(
 // ON-LABEL: define {{.*}}@_Z5h_macddd(
-// ON:       call double @llvm.fmuladd.f64(
+// ON:       fmul contract double
+// ON:       fadd contract double
 // ON-LABEL: define {{.*}}@_Z6h_sqrtd(
 // ON:       call double @sqrt(
 

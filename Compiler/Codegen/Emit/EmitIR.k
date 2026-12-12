@@ -245,6 +245,9 @@ pub class EmitIR {
     prot var _spell: Speller
     /// The function whose body is being emitted. Decides what `self` means.
     prot var _cur_fn: *FunctionDecl? = null
+    /// The adapting call (CallExpr::lane_adapt) whose wrapper is open: its
+    /// own call inside is spelled plainly.
+    prot var _adapt_open: *CallExpr? = null
     /// _agree's answer to plan_under_duck for the function it last asked
     /// about: every call of one body asks the same question.
     prot var _agree_fn:   *FunctionDecl? = null

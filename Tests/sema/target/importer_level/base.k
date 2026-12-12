@@ -1,6 +1,7 @@
 // The baseline module main.k imports. It has no `@set_file_target` line,
 // so its `inline` and generic bodies are built at the compile line's level
-// in every object that compiles them, the importer's included.
+// in every object that compiles them, the importer's included, except where
+// they adapt to a caller with more features.
 
 pub inline fn twice(a: __builtin_f32x8) -> __builtin_f32x8 { return a + a }
 

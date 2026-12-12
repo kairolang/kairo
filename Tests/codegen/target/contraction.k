@@ -16,7 +16,7 @@
 // multiply then an add wherever it is evaluated: folded, `0.1 * 10.0 - 1.0`
 // is 2^-54 in the fused function and 0 in the other. A product bound in its
 // own statement never fuses. `--fp-contract=off` fuses nothing; an
-// explicit `on` keeps every pair fusible for the backend. A pair split for
+// explicit `on` is the default's rule. A pair split for
 // its function keeps `contract`, so it still fuses if inlined into a
 // function that can.
 
@@ -40,7 +40,8 @@
 // OFF-NOT: fmuladd
 
 // ON-LABEL: define {{.*}}@_ZN11contraction4base{{.*}}(
-// ON: call double @llvm.fmuladd.f64(
+// ON-NOT: fmuladd
+// ON: fmul contract double
 
 @target("avx2,fma")
 pub fn fma(a: f64, b: f64, c: f64) -> f64 { return a * b + c }

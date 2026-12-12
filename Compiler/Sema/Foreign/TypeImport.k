@@ -59,6 +59,7 @@ ffi "c++" import "vector"
 import AST::Context::ASTContext::ASTContext
 import AST::Context::CanonicalTypes::CanonicalTypeStore
 import AST::Context::InstantiationRegistry::InstantiationRegistry
+import AST::LangItems::LowerTargets
 import AST::Node::Base::{
     Decl,
     Type,
@@ -70,8 +71,10 @@ import AST::Node::CanonicalNodes::{
     QUAL_VOLATILE,
     RecordType,
     builtin_for_c_typedef,
+    builtin_info,
     builtin_int_of,
     canon_unqual,
+    lane_kind_of,
 }
 import AST::Node::Casting::{
     cast,
@@ -288,6 +291,11 @@ pub class TypeImport {
             return ps
         }
 
+        var *ua? = self._under_aligned(qt_in)
+        if ua != &null {
+            return ua
+        }
+
         var *sg? = self._sugared_indirect(qt_in)
         if sg != &null {
             return sg
@@ -309,6 +317,11 @@ pub class TypeImport {
         var *ps? = self._pointer_sized(qt_in)
         if ps != &null {
             return ps
+        }
+
+        var *ua? = self._under_aligned(qt_in)
+        if ua != &null {
+            return ua
         }
 
         var *sg? = self._sugared_indirect(qt_in)
@@ -778,15 +791,19 @@ pub class TypeImport {
             )
         }
 
-        /// ## GNU / ext vectors
-        /// `__m128i` and `__m128i_u` are one canonical VectorType (the aligned(1)
-        /// lives on the typedef), but the opaque fallback keys on the SPELLING
-        /// of the type as written, so each typedef became its own type and
-        /// `_mm_loadu_si128(*const __m128i)` (parameter `const __m128i_u *`)
-        /// never matched. A vector has no Kairo operators and is only handed
-        /// between intrinsics, so it is one opaque keyed by the canonical
+        /// ## GNU / ext / NEON vectors
+        /// A vector of a lane shape is the lane type (`__m128i` is
+        /// `__builtin_i64x2`). An under-aligned typedef never gets here
+        /// (_under_aligned). Any other vector (plain `char` or `bool` lanes,
+        /// 3 lanes, 64 bits, AltiVec, SVE) is one opaque keyed by the canonical
         /// spelling: same element type + width, same type.
-        if llvm::isa<clang::VectorType>(ty) { // ExtVectorType derives from it
+        var unsafe *vt = llvm::dyn_cast<clang::VectorType>(ty) // ExtVectorType derives from it
+        if vt != &null {
+            var *lv? = self._lane_of(vt, qt)
+            if lv != &null {
+                return lv
+            }
+
             return self.opaque(qt.getUnqualifiedType())
         }
 
@@ -795,10 +812,99 @@ pub class TypeImport {
         return &null
     }
 
+    /// The lane type of the canonical vector `vt` (`qt`): a GNU, ext or fixed NEON
+    /// vector whose element imports as a lane type and whose width is 128, 256 or
+    /// 512 bits; null for any other.
+    priv fn _lane_of(self, vt: unsafe *const clang::VectorType, qt: clang::QualType) -> *Type? {
+        var vk = vt->getVectorKind()
+        if vk != clang::VectorKind::Generic && vk != clang::VectorKind::Neon {
+            return &null
+        }
+
+        var *e? = dyn_cast_if_present<BuiltinType>(
+            self._map(vt->getElementType().getCanonicalType()),
+        )
+
+        if e == &null {
+            return &null
+        }
+
+        var k      = e->builtin
+        var info   = builtin_info(k)
+        var letter = 'u' as u8
+        if k == BuiltinKind::F32 || k == BuiltinKind::F64 {
+            letter = 'f' as u8
+        } else if info->is_signed() {
+            letter = 'i' as u8
+        }
+
+        var bits  = info->bits as u64
+        var n     = vt->getNumElements() as u64
+        var total = bits * n
+        if lane_kind_of(letter, bits) != k || (total != 128 && total != 256 && total != 512) {
+            return &null
+        }
+
+        return self.store->lane_vector(
+            k,
+            n as u32,
+            false,
+            self.cctx->getTypeAlign(qt) as usize,
+        )
+    }
+
+    /// The opaque of an imported vector named at `align_bits` below the vector's
+    /// own alignment (`__m128i_u`, aligned(1)), or null. A `*V` promises V's
+    /// alignment and C hands out such a pointer for memory without it, so the
+    /// typedef is not V: it is keyed by (canonical vector, alignment) and spelled
+    /// as the under-aligned record, distinct from V in the backend's templates.
+    pub fn under_aligned_vector(self, vec: clang::QualType, align_bits: u64) -> *Type? {
+        if vec.isNull() || align_bits == 0 {
+            return &null
+        }
+
+        var canon = vec.getCanonicalType().getUnqualifiedType()
+        if !llvm::isa<clang::VectorType>(canon.getTypePtr())
+            || align_bits >= self.cctx->getTypeAlign(canon) {
+            return &null
+        }
+
+        return self.store->opaque(
+            TypeImport::opaque_key(
+                "::" + LowerTargets::under_aligned_vec() + "<" + self.spelling(
+                    canon,
+                ) + f", {align_bits / 8}>",
+            ),
+        )
+    }
+
+    /// under_aligned_vector of the type `qt` as written, cv outside.
+    priv fn _under_aligned(self, qt: clang::QualType) -> *Type? {
+        if qt.isNull()
+            || qt.isCanonical()
+            || !llvm::isa<clang::VectorType>(qt.getCanonicalType().getTypePtr()) {
+            return &null
+        }
+
+        var q   = TypeImport::own_quals(qt)
+        var uq  = qt.getUnqualifiedType()
+        var *t? = self.under_aligned_vector(uq, self.cctx->getTypeAlign(uq))
+        if t == &null {
+            return &null
+        }
+
+        return self.store->qualified(t, q)
+    }
+
     priv fn _map_or_opaque(self, qt: clang::QualType) -> *Type? {
         var *ps? = self._pointer_sized(qt)
         if ps != &null {
             return ps
+        }
+
+        var *ua? = self._under_aligned(qt)
+        if ua != &null {
+            return ua
         }
 
         var *sg? = self._sugared_indirect(qt)
@@ -1407,17 +1513,25 @@ pub class TypeImport {
     /// spelling (ParamDecl::cxx_alias_ptr). A const reference binds through
     /// a conversion and needs no cast.
     fn is_alias_indirect(self, qt: clang::QualType) -> bool {
+        // A vector's Kairo spelling (the lane type, the under-aligned record) is
+        // never the header's, so a pointer to one is cast as an alias's is.
         var unsafe *pt = qt->getAs<clang::PointerType>()
         if pt != &null {
             return self.is_int_alias(pt->getPointeeType())
+                || TypeImport::_is_vector(pt->getPointeeType())
         }
 
         var unsafe *lr = qt->getAs<clang::LValueReferenceType>()
         if lr != &null && !lr->getPointeeType().isConstQualified() {
             return self.is_int_alias(lr->getPointeeType())
+                || TypeImport::_is_vector(lr->getPointeeType())
         }
 
         return false
+    }
+
+    priv static fn _is_vector(qt: clang::QualType) -> bool {
+        return !qt.isNull() && llvm::isa<clang::VectorType>(qt.getCanonicalType().getTypePtr())
     }
 
     /// # builtins

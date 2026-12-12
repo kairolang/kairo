@@ -24,6 +24,7 @@ import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts
 import AST::Kind::DeclKind::DeclKind
 import AST::Kind::TypeKind::TypeKind
+import AST::LangItems::LowerTargets
 import AST::Node::Base::{
     Decl,
     Type,
@@ -51,6 +52,7 @@ import AST::Node::Types::{
     FixedArrayType,
     FunctionPointerType,
     NullableType,
+    OpaqueFFIType,
     PointerType,
     TypeExpr,
     ValueOp,
@@ -548,6 +550,16 @@ extend EmitPlan {
             case TypeKind::LaneQueryType {
                 self.needs_lanes        = true
                 self.needs_lane_helpers = true
+            }
+
+            // An under-aligned imported vector (`__m128i_u`) is spelled as the
+            // lane preamble's under-aligned record.
+            case TypeKind::OpaqueFFIType {
+                if cast<OpaqueFFIType>(c)->text().starts_with(
+                    "::" + LowerTargets::under_aligned_vec() + "<",
+                ) {
+                    self.needs_lanes = true
+                }
             }
 
             // No Vector/Set/Map/Tuple arms: they are RecordTypes and admit

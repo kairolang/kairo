@@ -4,8 +4,8 @@
 // RUN: %t.exe; test $? -eq 7
 // REQUIRES: host-x86_64
 //
-// A GNU vector type imports as an opaque keyed by its
-// canonical spelling, and TypeExport has a clang type to spell it back as.
+// An SSE vector type imports as its lane type, and TypeExport has a clang
+// type to spell it back as.
 // So `vector<__m128i>` fills -- `v[0]` is not SC063E against a
 // `size_type` no argument converts to, `v.size()` has an integer type --
 // and `std::move(v)` of one deduces, instead of typing as
@@ -18,7 +18,7 @@ ffi "c++" import "utility"
 
 fn in_vector(p: unsafe *const __m128i) -> i32 {
     var v: cxx::std::vector<__m128i>
-    v.push_back(_mm_loadu_si128(p))
+    v.push_back(_mm_loadu_si128(unsafe (p as unsafe *const __m128i_u)))
     v.push_back(vt_make())
     var n: usize = v.size()
     var w = v[0]

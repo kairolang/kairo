@@ -498,12 +498,30 @@ pub class ClangBackend {
         return copy_strings(self._cfg.kairo_pass_off)
     }
 
-    /// Kairo's contraction decides this compile: no --fp-contract,
-    /// --fp-model or fast-math word of the user's is on the line, each of
-    /// which decides the whole compile instead.
-    pub fn contract_is_default(self) -> bool {
+    /// Kairo's per-function contraction decides this compile: the line's
+    /// last -ffp-contract word is `on` (written, or none, the default) and
+    /// no fast-math word is on it. A written `on` is the default's rule, so
+    /// a function that cannot fuse never gets a fused constant; `off`,
+    /// `fast` and fast-math decide the whole compile instead.
+    pub fn contract_per_function(self) -> bool {
+        var on = true
         for *a in self._cfg.extra_cc1 {
-            if a->starts_with("-ffp-contract=") || *a == "-ffast-math" {
+            if *a == "-ffast-math" {
+                return false
+            }
+
+            if a->starts_with("-ffp-contract=") {
+                on = *a == "-ffp-contract=on"
+            }
+        }
+
+        return on
+    }
+
+    /// No -ffp-contract word of the user's is on the line.
+    priv fn _contract_unwritten(self) -> bool {
+        for *a in self._cfg.extra_cc1 {
+            if a->starts_with("-ffp-contract=") {
                 return false
             }
         }
@@ -511,10 +529,10 @@ pub class ClangBackend {
         return true
     }
 
-    /// Kairo's default contraction for the compile line's level, `on` or
-    /// `off` (_decide_contract).
-    pub fn default_contract(self) -> string {
-        return self._contract.copy()
+    /// The compile's contraction is `on` as a whole: written, or the
+    /// default at a line level that fuses some type (_decide_contract).
+    pub fn contract_line_on(self) -> bool {
+        return !self._contract_unwritten() || self._contract == "on"
     }
 
     pub fn invocation(self) -> unsafe *clang::CompilerInvocation {

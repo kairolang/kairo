@@ -16,6 +16,6 @@ fn main() -> i32 {
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe
 // CHECK-LABEL: scan_b.k
-// CHECK: const __attribute((__vector_size__(2 * sizeof(long long)))) long long nl =
+// CHECK: const ::__kairo_lv<signed long, 16> nl =
 // CHECK-LABEL: scan_a.k
-// CHECK: const __attribute((__vector_size__(2 * sizeof(long long)))) long long nl =
+// CHECK: const ::__kairo_lv<signed long, 16> nl =

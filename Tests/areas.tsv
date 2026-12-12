@@ -1573,6 +1573,7 @@ codegen/fn_field_layout.k	layout.records	expr.type-queries,eval.if
 codegen/for_in_const_self_cxx_field.k	iter.for-loops	cxx.std-containers,sema.const
 codegen/for_ptr_binder_const_element.k	iter.for-loops	cxx.std-containers,sema.const,cxx.types
 codegen/fp_semantics/contract_default.k	cg.options	ops.semantics,cg.target-cpu
+codegen/fp_semantics/contract_explicit_on.k	cg.options	cg.target-cpu,ops.semantics
 codegen/fp_semantics/contract_fma_aarch64.k	cg.options	ops.semantics,cg.target-cpu
 codegen/fp_semantics/contract_fma_target.k	cg.options	cg.target-cpu,ops.semantics
 codegen/fp_semantics/contract_fold_baseline.k	cg.options	ops.semantics
@@ -1806,6 +1807,7 @@ codegen/lanes/extend.k	types.lanes	generics.instantiation
 codegen/lanes/fstring.k	types.lanes	fmt.fstrings
 codegen/lanes/header_lane_inline.k	types.lanes	cxx.headers,tools.kcc
 codegen/lanes/header_lane_signatures.k	types.lanes	cxx.headers,tools.kcc
+codegen/lanes/imported_vectors_run.k	types.lanes	cxx.types,intrinsics
 codegen/lanes/lane_receiver.k	types.lanes	ops.subscript,extend
 codegen/lanes/mask_param_run.k	types.lanes	expr.overloads
 codegen/lanes/no_helpers.k	types.lanes	eval.constants,eval.if
@@ -2488,6 +2490,7 @@ codegen/strip_mine_thin_lto.k	opt.stripmine	cg.options,opt.pipeline
 codegen/struct_braces_with_ctor_run.k	life.init	life.special-members,arrays,generics.instantiation
 codegen/struct_fields_fstring_run.k	fmt.fstrings	lib.fmt,layout.records,generics.instantiation
 codegen/struct_memberwise_ops_run.k	iface.conformance	ops.overloading,lib.map-set,lib.slice,generics.instantiation
+codegen/target/adapt_inline_run.k	attrs.target	types.lanes,attrs.inline
 codegen/target/attr_cross.k	attrs.target	cg.target-cpu
 codegen/target/attr_ir.k	attrs.target	cg.target-cpu,types.lanes
 codegen/target/closure_line.k	attrs.target	types.lanes
@@ -4527,6 +4530,7 @@ sema/ffi/using_decl.k	resolve.names	cxx.headers,cxx.calls
 sema/ffi/usize_template_arg_darwin.k	cxx.types	cxx.templates,cxx.calls,drv.target
 sema/ffi/usize_template_arg_wasm.k	cxx.types	cxx.templates,cxx.calls,drv.target
 sema/ffi/value_param_generic_standin.k	cxx.templates	generics.instantiation,cxx.types
+sema/ffi/vector_lane_import.k	cxx.types	types.lanes,cxx.args
 sema/ffi/vector_of_generic_member.k	cxx.templates	cxx.std-containers,generics.instantiation
 sema/ffi/vector_type.k	cxx.types	intrinsics,cxx.args
 sema/ffi/vector_type_template_arg.k	cxx.templates	cxx.types,cxx.std-containers
@@ -5135,6 +5139,7 @@ sema/syntax_recovery_bodies/fallback_unclosed_paren.k	parse.recovery	parse.expr
 sema/syntax_recovery_bodies/half_typed_line.k	parse.recovery	parse.stmt,conv.primitive
 sema/syntax_recovery_scope/main.k	parse.recovery	mod.import-forms,mod.paths,conv.primitive,parse.expr
 sema/syntax_recovery_scope/unattributed.k	parse.recovery	mod.paths,mod.import-forms,parse.expr
+sema/target/adapt_inline.k	attrs.target	types.lanes,attrs.inline
 sema/target/arches.k	attrs.target	cg.target-cpu
 sema/target/calls.k	attrs.target	attrs
 sema/target/closure_value.k	attrs.target	types.lanes

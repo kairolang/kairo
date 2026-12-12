@@ -642,16 +642,17 @@ pub class CodegenBackend derives TokenFiller {
 
         // Outside the registry, as the init order below: contraction is
         // semantics, so no --disable-kairo-pass or -O level turns
-        // it off. Under Kairo's default a file whose code may be built
-        // beyond the line's level (`@target`) compiles with the pair kept
-        // fusible, and the pass splits it wherever the function does not
-        // fuse the type; the line's own `off` stays for every other file.
+        // it off. Under `on`, the default or written (the same rule), a
+        // file whose code may be built beyond the line's level (`@target`)
+        // compiles with the pair kept fusible, and the pass splits it
+        // wherever the function does not fuse the type; the default's `off`
+        // for a line level that fuses nothing stays for every other file.
         //
         // Where the line's level fuses no type and no `@target` is in the
         // file, Kairo's code has no fusible pair to split, and the ffi
         // headers keep C++'s contraction untouched.
-        if self._be->contract_is_default() {
-            var line_on = self._be->default_contract() == "on"
+        if self._be->contract_per_function() {
+            var line_on = self._be->contract_line_on()
             if self._ctx->target_fns && !line_on {
                 inv->getLangOpts().setDefaultFPContractMode(
                     clang::LangOptions::FPModeKind::FPM_On,

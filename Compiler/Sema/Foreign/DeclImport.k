@@ -1942,10 +1942,19 @@ pub class DeclImport {
                     ft->getTemplateParameters(),
                 )
             } case clang::Decl::Typedef, clang::Decl::TypeAlias {
-                var under = llvm::cast<clang::TypedefNameDecl>(d)->getUnderlyingType()
-                cast<Declarations::TypeAliasDecl>(kd)->aliased = ti->_import(
+                var unsafe *tdn  = llvm::cast<clang::TypedefNameDecl>(d)
+                var        under = tdn->getUnderlyingType()
+                // the alignment of `__m128i_u` is on the typedef, not its underlying type
+                var *ua? = ti->under_aligned_vector(
                     under,
+                    tdn->getMaxAlignment() as u64,
                 )
+
+                if ua == &null {
+                    ua = ti->_import(under)
+                }
+
+                cast<Declarations::TypeAliasDecl>(kd)->aliased = ua
 
                 cast<Declarations::TypeAliasDecl>(
                     kd,

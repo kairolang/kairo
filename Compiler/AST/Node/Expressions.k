@@ -164,6 +164,14 @@ pub class CallExpr derives Expr {
     pub var lane_path:     u8 = 0
     pub var lane_path_f64: u8 = 0
 
+    /// The callee, an `inline` or generic function with no `@target` of its
+    /// own, takes or returns a lane vector by value whose form needs a
+    /// feature the calling function has and it lacks: it adapts to the
+    /// caller instead of being refused. EmitIR makes the call inside the
+    /// caller, nothing crossing by value (_adapting_call). Written by
+    /// TargetCheck.
+    pub var lane_adapt: bool = false
+
     /// The record a static-member callee is named THROUGH, when that record
     /// is a generic one's instance, so EmitIR spells `Box<int>::zero()`
     /// rather than the bare class template `Box::zero()`, which names no

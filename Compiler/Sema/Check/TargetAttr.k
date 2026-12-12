@@ -1337,6 +1337,11 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
             var c_has = diff[0] in fc
             var *hi?  = if (c_has) => (c) else => d
             var *lo?  = if (c_has) => (d) else => c
+            if call != &null && c_has && self._adapts(d) {
+                unwrap!(call)->lane_adapt = true
+                return
+            }
+
             var b = self.sc->diag->report(
                 DiagID::SC001E,
                 at.start,
@@ -1360,6 +1365,13 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
             b.emit()
             return
         }
+    }
+
+    /// `d` adapts to a caller with more features: an `inline` or generic
+    /// function with no `@target` of its own, which the caller's features
+    /// can lower (it is made inside the caller, CallExpr::lane_adapt).
+    priv fn _adapts(self, d: *FunctionDecl) -> bool {
+        return (d->is_inline() || decl_generic_params(d).size() > 0) && self._adds(d).is_empty()
     }
 
     /// # level-dependent layout

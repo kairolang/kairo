@@ -564,6 +564,14 @@ extend InterfaceEmitter {
             "template <class T, int B> struct " + lm + " { T __attribute__((vector_size(B))) v; using " + LowerTargets::lane_mask_tag() + " = void; };",
         )
 
+        // Beside the mask, not with the helpers: an imported under-aligned
+        // vector (`__m128i_u`) asks for lanes only, and a header with no
+        // helpers still spells it in a signature.
+        s->spell(
+            at,
+            "template <class V, int A> struct __attribute__((packed, aligned(A))) " + LowerTargets::under_aligned_vec() + " { V v; };",
+        )
+
         s->brk()
         if header {
             s->directive(at, "#endif")

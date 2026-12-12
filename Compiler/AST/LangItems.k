@@ -3086,6 +3086,14 @@ pub class LowerTargets {
         return "__kairo_lm"
     }
 
+    /// `template <class V, int A> struct [[gnu::packed, gnu::aligned(A)]] __kairo_ua { V v; };`
+    /// an imported vector typedef whose alignment A is below the vector's own
+    /// (`__m128i_u`): a record, so it and the lane type of the same shape are two
+    /// types to the backend's templates, which drop a typedef's alignment.
+    pub static fn under_aligned_vec() -> string {
+        return "__kairo_ua"
+    }
+
     /// `using __kairo_lmk = void;` in the mask record: how a generic
     /// f-string hole tells a mask from any other record (fmt_dyn).
     pub static fn lane_mask_tag() -> string {

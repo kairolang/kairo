@@ -4,7 +4,9 @@
 // (contract_fold_baseline.k). Baseline x86-64 has no fused multiply-add
 // (SPLIT); x86-64-v3, a CPU with FMA and a feature list that turns it on
 // have one (FUSE), and taking the feature back out of x86-64-v3 leaves none.
-// An explicit --fp-contract decides on every target.
+// An explicit --fp-contract=off decides on every target; an explicit `on`
+// is the default's rule and decides where a function can fuse (SPLITON:
+// the pair keeps its `contract` flags and is split all the same).
 
 pub fn mac(a: f64, b: f64, c: f64) -> f64 { return a * b + c }
 
@@ -25,7 +27,7 @@ fn main() -> i32 { return 0 }
 // RUN: %kairo %s --emit=llvm-ir -O1 --target=x86_64-linux-musl --march=x86-64-v3 --fp-contract=off --cache-dir %t.v3off
 // RUN: %FileCheck %s --check-prefix=SPLIT < %t.v3off/contract_fma_target.ll
 // RUN: %kairo %s --emit=llvm-ir -O1 --target=x86_64-linux-musl --fp-contract=on --cache-dir %t.baseon
-// RUN: %FileCheck %s --check-prefix=FUSE < %t.baseon/contract_fma_target.ll
+// RUN: %FileCheck %s --check-prefix=SPLITON < %t.baseon/contract_fma_target.ll
 
 // FUSE-LABEL: define {{.*}}@_ZN19contract_fma_target3macEddd(
 // FUSE:       call double @llvm.fmuladd.f64(
@@ -35,3 +37,9 @@ fn main() -> i32 { return 0 }
 // SPLIT:       fmul double
 // SPLIT:       fadd double
 // SPLIT-NOT:   fmuladd
+
+// SPLITON-NOT:   fmuladd
+// SPLITON-LABEL: define {{.*}}@_ZN19contract_fma_target3macEddd(
+// SPLITON:       fmul contract double
+// SPLITON:       fadd contract double
+// SPLITON-NOT:   fmuladd

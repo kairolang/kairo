@@ -121,6 +121,7 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
     BuiltinType,
+    LaneVectorType,
     QUAL_CONST,
     QUAL_VOLATILE,
     QualifiedType,
@@ -275,6 +276,22 @@ pub class TypeExport {
 
         if isa<BuiltinType>(t) {
             return self._builtin(cast<BuiltinType>(t))
+        }
+
+        // A lane vector is the GNU vector of its shape (`vector<__m128i>`); a
+        // mask is a backend record no header names.
+        if isa<LaneVectorType>(t) {
+            var *lv = cast<LaneVectorType>(t)
+            var e = if (lv->is_mask) => (clang::QualType()) else => self._builtin_of(lv->lane)
+            if e.isNull() {
+                return e
+            }
+
+            return self.cctx->getVectorType(
+                e,
+                lv->lanes,
+                clang::VectorKind::Generic,
+            )
         }
 
         if isa<PointerType>(t) {
@@ -3052,7 +3069,10 @@ pub class TypeExport {
     /// Mirrors TypeImport::_builtin, so a round trip is the identity on every
     /// canonical import can produce. Integers by _int_type.
     priv fn _builtin(self, bt: *BuiltinType) -> clang::QualType {
-        var k = bt->builtin
+        return self._builtin_of(bt->builtin)
+    }
+
+    priv fn _builtin_of(self, k: BuiltinKind) -> clang::QualType {
         if builtin_info(k)->is_integer() {
             return self._int_type(k)
         }

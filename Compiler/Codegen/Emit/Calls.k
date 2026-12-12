@@ -130,6 +130,11 @@ extend EmitIR {
     /// (`b[i]`) is the place itself, an lvalue (or untyped until an
     /// instance), and stays the reference.
     prot fn _call(self, n: *CallExpr) {
+        if n->lane_adapt && self._adapt_open != n {
+            self._adapting_call(n)
+            return
+        }
+
         if n->finalize != FinalizeKind::None {
             self._finally_site(n)
             return
@@ -1006,6 +1011,34 @@ extend EmitIR {
         out.ord = ord
         out.n   = named.size() as u32
         return true
+    }
+
+    /// A call whose callee adapts to the calling function's features
+    /// (CallExpr::lane_adapt): made in a lambda of the caller that captures
+    /// by reference and hands the result back in the lane record, so no
+    /// lane vector crosses a call by value between the two feature sets.
+    /// The lambda and the call in it are inlined wherever the backend
+    /// inlines, and the callee's body is then lowered with the caller's
+    /// features; a call that stays a call runs the callee's own code, with
+    /// the same result.
+    priv fn _adapting_call(self, n: *CallExpr) {
+        var *s   = self._cg->out()
+        var ret  = n->type_ != &null && !self.tu_is_void(n->type_)
+        var head = "([&] [[gnu::always_inline]] () "
+        if ret {
+            head += "-> ::" + LowerTargets::lane_ret() + "<" + self._spell._type(
+                n->type_,
+            ) + "> { [[clang::always_inline]] return {"
+        } else {
+            head += "{ [[clang::always_inline]] "
+        }
+
+        var *prev? = self._adapt_open
+        self._adapt_open = n
+        s->spell(n->range, head)
+        self._call(n)
+        s->spell(n->range, if (ret) => ("}; })().v") else => "; })()")
+        self._adapt_open = prev
     }
 
     /// The receiver chain `ch` up to its last step `last`, then that step
