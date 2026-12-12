@@ -10,7 +10,7 @@
 ///     num/f128_ext.k, loaded only where `f128` is spelled.
 ///
 ///     Each type's block exists where the type does (the `eval if` guards,
-///     as fmt/fmt_buf.k's put_*). The bodies are clang builtins: sqrt and
+///     as fmt/fmt_buf.k's put_*). The bodies are compiler builtins: sqrt and
 ///     fma by type (`__builtin_sqrtf`, `__builtin_fmal`, ...), the rest
 ///     through the type-generic `kairo_rt_fp_*` templates in
 ///     rt/intrinsics.h (`__builtin_isnan`, `__builtin_fpclassify`,

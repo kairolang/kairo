@@ -40,6 +40,7 @@ pub class LinkerOptions {
     pub var no_default_libs: bool     = false ///< --no-default-libs
     pub var entry:           string   = "main" ///< ELF entry only when there is no crt
     pub var entry_set:       bool     = false ///< --entry given: no default start code (CompilerInstance::_runtime_sources)
+    pub var no_def_entry:    bool     = false ///< --no-default-entry (kcc): the default entry is not named to the linker (ld_entry)
     pub var cache_dir:       string   = "" ///< --cache-dir: where objects go
     pub var save_temps:      bool     = false ///< keep the object dir after linking
     pub var compile_only:    bool     = false ///< -c, -S, or an --emit set that does not link (EmitKinds::links)
@@ -162,6 +163,19 @@ pub class LinkerOptions {
         return (self.no_crt || self.freestanding) && self.no_libs()
     }
 
+    /// The symbol an ELF or Mach-O link names with -e, "" for none. The
+    /// default entry (main) is not named when kcc asked for clang's -nostdlib
+    /// link (no_def_entry): clang passes no -e there, so ld's own default
+    /// (_start, _main) is the entry. A --entry, and an entry the driver chose
+    /// (UEFI, the os layer's start code), are always named.
+    pub fn ld_entry(self) -> string {
+        if self.no_def_entry && !self.entry_set && !self.freestanding && self.entry == "main" {
+            return ""
+        }
+
+        return self.entry.copy()
+    }
+
     /// inputs_only, plus each input's direct imports: --print-ir-imports-only.
     pub fn emits_direct_imports(self) -> bool {
         return self.print_scope == 2
@@ -203,8 +217,9 @@ pub class LinkerOptions {
         o.freestanding = args.get_bool("freestanding")
         o.no_crt       = args.get_bool("no-crt") || o.freestanding || uefi
         o.no_default_libs = args.get_bool("no-default-libs") || o.freestanding || uefi
-        o.entry     = args.get_string("entry")
-        o.entry_set = args.is_set("entry")
+        o.entry        = args.get_string("entry")
+        o.entry_set    = args.is_set("entry")
+        o.no_def_entry = args.get_bool("no-default-entry")
         // Firmware calls the image's entry with (image, system_table): the os
         // root's start code, which keeps both and calls the program's efi_main.
         // --freestanding links no start code, so the program's own function

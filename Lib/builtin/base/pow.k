@@ -15,7 +15,7 @@
 /// negation is written `-(exp + 1)` rather than `-exp`, which has no value for the minimum.
 ///
 /// `: type` rather than a bound: `B` and `E` are only ever primitives and no interface says
-/// "numeric" yet, so C++ checks this one body per instance.
+/// "numeric" yet, so each instance of this one body is checked on its own.
 ///
 /// See `Lib/builtin/base/pow.k`.
 priv fn <B: type, E: type> pow(base: B, exp: E) -> B {

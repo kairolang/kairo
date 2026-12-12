@@ -16,10 +16,10 @@ import base::copy::*
 import builtin::Null
 import coro::suspend::*
 
-/// The coroutine promise behind a generator: C++ coroutine plumbing for `Yield<T>`.
+/// The coroutine promise behind a generator: coroutine plumbing for `Yield<T>`.
 ///
 /// `yield v` is lowered to `yield_value`, which records the address of `v` in `cur`. The compiler
-/// and clang's coroutine machinery call the other members; user code does not.
+/// and the coroutine machinery call the other members; user code does not.
 pub class <T> YieldPromise {
     /// The address of the most recently yielded value; valid until the generator resumes.
     pub var cur: *T
@@ -39,10 +39,10 @@ pub class <T> YieldPromise {
 
     /// What a generator returns when its frame cannot be allocated: it traps.
     ///
-    /// Its presence is what matters. With it declared, clang allocates the
-    /// frame through the non-throwing `operator new` and tests the result,
-    /// where otherwise it calls the throwing one, which in a function that
-    /// cannot unwind needs a landing pad and pulls the C++ exception runtime
+    /// Its presence is what matters. With it declared, the frame is allocated
+    /// through the non-throwing allocator and the result tested,
+    /// where otherwise the throwing one is called, which in a function that
+    /// cannot unwind needs a landing pad and pulls the exception runtime
     /// into every program that holds a generator.
     pub static inline fn get_return_object_on_allocation_failure() -> Yield<T> {
         __builtin_trap()
@@ -94,7 +94,7 @@ pub class <T> YieldPromise {
 ///
 /// See `YieldPromise`.
 pub class <T> Yield {
-    /// The promise type clang's coroutine machinery looks up.
+    /// The promise type the coroutine machinery looks up.
     pub type promise_type = YieldPromise<T>
 
     var frame: unsafe *void
@@ -121,7 +121,7 @@ pub class <T> Yield {
     /// when
     /// `current()` holds a new value.
     ///
-    /// **Note:** Resuming a finished generator is undefined in clang's coroutine model; stop at the
+    /// **Note:** Resuming a finished generator is undefined in the coroutine model; stop at the
     /// first false.
     pub inline fn resume(self) -> bool {
         unsafe {
@@ -159,7 +159,7 @@ pub class PanicGiven {
 ///
 /// `E...` are the error types of the generator's panic set. A `panic` in the body is lowered to
 /// a last `yield_value` of a `PanicGiven`, which records the address of the error in `err`; the
-/// compiler moves it out through `PanicYield::take_error_address`. The compiler and clang's
+/// compiler moves it out through `PanicYield::take_error_address`. The compiler and the
 /// coroutine machinery call the members; user code does not.
 pub class <T, ...E> PanicYieldPromise {
     /// The address of the most recently yielded value; valid until the generator resumes.
@@ -235,7 +235,7 @@ pub class <T, ...E> PanicYieldPromise {
 ///
 /// See `PanicYieldPromise`.
 pub class <T, ...E> PanicYield {
-    /// The promise type clang's coroutine machinery looks up.
+    /// The promise type the coroutine machinery looks up.
     pub type promise_type = PanicYieldPromise<T, E...>
 
     var frame: unsafe *void

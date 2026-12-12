@@ -24,8 +24,8 @@ pub interface <T> ElemRange {
 
 /// A bounded range: `a..b` (exclusive end) and `a..=b` (inclusive end).
 ///
-/// Field order is evaluation order: RangeLowering builds a range as a designated initializer, and
-/// C++ evaluates those in declaration order, so `f()..g()` runs `f` first. Keep `begin` before
+/// Field order is evaluation order: `a..b` builds the range by naming its fields, which are
+/// evaluated in declaration order, so `f()..g()` runs `f` first. Keep `begin` before
 /// `end`. A `for` loop over a range is lowered to a counting loop directly and never builds one.
 ///
 /// \example

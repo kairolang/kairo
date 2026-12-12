@@ -1115,7 +1115,10 @@ static struct os_thr *os_reap_list;                           /* under SL */
 static int            os_started;
 static uint64_t       os_next_id = 2; /* the main thread is 1 */
 static uint32_t       os_live;        /* threads with a block, for the heap's capacity */
-static struct os_thr  os_main_thr = {.id = 1, .state = OS_RUNNING, .heap_idx = ~0u, .core = &os_cores[0], .name = "main"};
+/* refs 1, its own, never dropped: a timed wait's expiry takes and drops a
+ * reference (os_timeouts), and a drop to 0 would reap this static record
+ * while it runs */
+static struct os_thr  os_main_thr = {.id = 1, .state = OS_RUNNING, .refs = 1, .heap_idx = ~0u, .core = &os_cores[0], .name = "main"};
 static int            os_frozen;      /* UEFI: the boot core keeps its thread (ExitBootServices) */
 static uint32_t       os_stopping;    /* a crash or the program's end: the other cores stop */
 static struct os_thr *os_stop_keep;   /* the thread that stops them, never stopped */

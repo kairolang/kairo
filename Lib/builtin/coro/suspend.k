@@ -10,8 +10,8 @@
 /// The awaiter every suspension point uses: it always suspends and does nothing on suspend or
 /// resume.
 ///
-/// clang requires the awaiter of `final_suspend` to be non-throwing in all three calls, so all
-/// three are marked `@no_unwind`.
+/// The awaiter of `final_suspend` must be non-throwing in all three calls, so all three are
+/// marked `@no_unwind`.
 pub class Suspend {
     /// Returns false: the awaiter always suspends.
     @no_unwind pub inline fn await_ready(self) -> bool {

@@ -301,6 +301,9 @@ pub fn _kcc_words(argc:       i32,
     }
 
     out.push("--kairo-lib")
+    // clang names no entry in a -nostdlib link, so ld's default applies; a -e
+    // (--entry) or -Wl,-e word still names one.
+    out.push("--no-default-entry")
     for *w in cw {
         // kcc's banner (see the header); clang's would name only clang.
         if *w == "--version" {

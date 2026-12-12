@@ -399,6 +399,7 @@ priv fn _fx_reverse_rows() -> [RevRow] {
     _fx_row(&r, "-rdynamic", "--export-dynamic", RevShape::Flag)
     _fx_row(&r, "-nostdlib", "--no-crt --no-default-libs", RevShape::Flag)
     _fx_row(&r, "-nostartfiles", "--no-crt", RevShape::Flag)
+    _fx_row(&r, "-e", "--entry=", RevShape::Value) // clang's -e <sym>; --entry is its alias
     _fx_row(&r, "-nodefaultlibs", "--no-default-libs", RevShape::Flag)
     _fx_row(&r, "-static", "--static", RevShape::Flag)
     // kairo's pie feature is the link's choice alone, as clang's -pie is;

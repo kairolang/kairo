@@ -19,7 +19,7 @@
 ///   its byte count to cp_len, `text` is told its count, `put_str` copies
 ///   the source's. No producer scans.
 ///
-///   Written to the C++ core EmitIR emits today (if-chains, indexed for,
+///   Written in the core subset the compiler lowers to (if-chains, indexed for,
 ///   loop); nothing here needs more than that.
 ///
 ///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception

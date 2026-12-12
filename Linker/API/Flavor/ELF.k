@@ -490,9 +490,10 @@ pub class ELFArgs {
         // An --image script names its own (__kairo_start, the start code that
         // calls the entry): -e would win over it, and a loader would jump past
         // the start code.
-        if no_crt && !shared && !o->no_entry && !o->entry.is_empty() && o->image.is_empty() {
+        var ld_entry = o->ld_entry()
+        if no_crt && !shared && !o->no_entry && !ld_entry.is_empty() && o->image.is_empty() {
             argv.push("-e")
-            argv.push(o->entry.copy())
+            argv.push(ld_entry)
         }
 
         for *f in o->ld_flags {

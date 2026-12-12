@@ -268,9 +268,10 @@ pub class MachOArgs {
 
         // --entry names a source-level symbol. Mach-O C symbols carry a
         // leading underscore, so main is _main.
-        if !shared && !o->no_entry && !o->entry.is_empty() {
+        var ld_entry = o->ld_entry()
+        if !shared && !o->no_entry && !ld_entry.is_empty() {
             argv.push("-e")
-            argv.push("_" + o->entry)
+            argv.push("_" + ld_entry)
         }
 
         for const *f in o->ld_flags {

@@ -789,6 +789,7 @@ cli/kcc/kcc_multi_module.k	tools.kcc	mod.import-forms,interop.include-k,drv.link
 cli/kcc/kcc_niche_two_includes.k	null.layout	cxx.view,interop.include-k
 cli/kcc/kcc_no_unused_arg_warnings.k	tools.kcc	cxx.headers,drv.link
 cli/kcc/kcc_nostdlib_c_link.k	tools.kcc	drv.link,link.core
+cli/kcc/kcc_nostdlib_exe_entry.k	tools.kcc	drv.link,link.core
 cli/kcc/kcc_nostdlib_sdk_link.k	tools.kcc	drv.link,link.core
 cli/kcc/kcc_ns_collision.k	cxx.names	interop.include-k,cxx.calls
 cli/kcc/kcc_null_host.k	cxx.view	null.operators,cxx.args
@@ -2879,6 +2880,7 @@ os/legacy/threads_crash_yield_run.k	os.raw	sys.gen,target.freestanding,panic.cra
 os/legacy/threads_exit_run.k	os.raw	sys.gen,target.freestanding
 os/legacy/threads_heap_run.k	os.raw	sys.gen,target.freestanding
 os/legacy/threads_join_run.k	os.raw	sys.gen,target.freestanding
+os/legacy/threads_main_wait_run.k	os.raw	sys.gen,target.freestanding
 os/legacy/threads_many_run.k	os.raw	sys.gen,target.freestanding
 os/legacy/threads_preempt_run.k	os.raw	sys.gen,target.freestanding
 os/legacy/threads_rate_run.k	os.raw	sys.gen,target.freestanding
@@ -2981,6 +2983,7 @@ os/uefi/threads_fwstack_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_heap_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_join_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_late_ebs_uefi.k	os.raw	sys.gen,target.uefi
+os/uefi/threads_main_wait_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_many_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_preempt_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_sleepy_uefi.k	os.raw	sys.gen,target.uefi
@@ -4646,6 +4649,7 @@ sema/imports/file_dir_ambiguous.k	mod.paths	-
 sema/imports/import_anchors.k	mod.paths	mod.import-forms
 sema/imports/import_cycle.k	mod.import-forms	mod.paths
 sema/imports/import_cycle_reject.k	mod.import-forms	lang.gates
+sema/imports/import_cycle_through_finished.k	mod.import-forms	mod.paths
 sema/imports/imports_all_forms/bar.k	mod.import-forms	mod.paths
 sema/imports/imports_all_forms/baz.k	mod.import-forms	mod.paths
 sema/imports/imports_all_forms/foo.k	mod.import-forms	mod.paths

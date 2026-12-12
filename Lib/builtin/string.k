@@ -74,7 +74,7 @@ priv eval PAIR_LOWS: usize = PAIR_ONES * 0xff
 priv eval UTF8_OK: usize = usize::MAX
 
 /// The empty string's literal object, `[cp_len = 0][NUL]`. A string points at
-/// `b` itself rather than through a pointer cast: a cast is not a C++
+/// `b` itself rather than through a pointer cast: a cast is not a
 /// constant expression, and the empty and move constructors run in `eval`
 /// contexts.
 priv struct EmptyLit_ {

@@ -1157,6 +1157,7 @@ pub class PreProcessor {
         }
 
         var groups = graph.cycle_groups()
+        graph.name_group_cycles(groups)
         graph.order_cycle_groups(groups)
         self._prelex_cycles(&graph, groups)
 

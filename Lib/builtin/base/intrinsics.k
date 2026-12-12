@@ -49,8 +49,8 @@ ffi "c"   import "rt/crash.h"
 
 /// The memory ordering of an atomic operation or fence, with the C11 / C++11 meaning.
 ///
-/// The discriminants are `__ATOMIC_RELAXED` .. `__ATOMIC_SEQ_CST`, so a value converts straight
-/// to clang's `int` order argument.
+/// The discriminants are 0 (`Relaxed`) to 5 (`SeqCst`), so a value converts straight
+/// to an `int` order argument.
 pub enum MemoryOrder derives i32 {
     Relaxed = 0,
     Consume = 1,
@@ -114,87 +114,87 @@ eval if defined!(__unix__) || defined!(__KAIRO_SYSTEM_STATIC_HEAP__) {
 
 // --- memory: raw operations -------------------------------------------------
 
-/// Copies `size` bytes from `src` to `dst`; the regions must not overlap. Maps to
-/// `__builtin_memcpy`.
+/// Copies `size` bytes from `src` to `dst`; the regions must not overlap.
 ///
-/// \safety Both pointers must be valid for `size` bytes (even when `size` is 0, clang assumes
-/// they are non-null), and the regions must not overlap; use `__builtin_move_mem` if they might.
+/// \safety Both pointers must be valid for `size` bytes (even when `size` is 0, both are assumed
+/// non-null), and the regions must not overlap; use `__builtin_move_mem` if they might.
 pub inline fn __builtin_copy(dst: unsafe *u8, src: unsafe *const u8, size: usize) {
+    // maps to __builtin_memcpy
     unsafe {
         __builtin_memcpy(dst, src, size)
     }
 }
 
-/// Copies `size` bytes from `src` to `dst`; the regions may overlap. Maps to `__builtin_memmove`.
+/// Copies `size` bytes from `src` to `dst`; the regions may overlap.
 ///
 /// \safety Both pointers must be valid for `size` bytes.
 pub inline fn __builtin_move_mem(dst: unsafe *u8, src: unsafe *const u8, size: usize) {
-    unsafe {
+    unsafe { // maps to __builtin_memmove
         __builtin_memmove(dst, src, size)
     }
 }
 
-/// Sets `size` bytes at `ptr` to `value`. Maps to `__builtin_memset`.
+/// Sets `size` bytes at `ptr` to `value`.
 ///
 /// \safety `ptr` must be valid for writes of `size` bytes.
 pub inline fn __builtin_set_mem(ptr: unsafe *u8, value: byte, size: usize) {
-    unsafe {
+    unsafe { // maps to __builtin_memset
         __builtin_memset(ptr, value as u8, size)
     }
 }
 
 /// Compares `size` bytes of `a` and `b` as unsigned bytes. Returns a negative, zero or positive
-/// value. Maps to `__builtin_memcmp`.
+/// value.
 ///
 /// \safety Both pointers must be valid for `size` bytes.
 pub inline fn __builtin_compare_mem(a: unsafe *const u8, b: unsafe *const u8, size: usize) -> i32 {
-    unsafe {
+    unsafe { // maps to __builtin_memcmp
         return __builtin_memcmp(a, b, size)
     }
 }
 
 /// Placement construction: builds a `T` from `args` in the storage at `ptr` and returns a pointer
-/// to it. Maps to placement `new` (`kairo_rt_construct_at`).
+/// to it.
 ///
 /// \safety `ptr` must be valid for `sizeof T` bytes and aligned to `alignof T`, and must not
 /// already hold a live object that needs destroying.
 pub fn <T, ...A> __builtin_construct_at(ptr: unsafe *u8, ...args: A) -> *T {
-    unsafe {
+    unsafe { // maps to placement new (kairo_rt_construct_at)
         return kairo_rt_construct_at<T>(ptr, args...) as *T
     }
 }
 
-/// Runs `T`'s destructor on `*ptr` and leaves the storage as it is. Maps to an explicit `p->~T()`.
+/// Runs `T`'s destructor on `*ptr` and leaves the storage as it is.
 ///
 /// \safety `ptr` must point at a live `T`; it must not be used or destroyed again afterwards.
 pub fn <T> __builtin_destruct_at(ptr: *T) {
-    unsafe {
+    unsafe { // maps to an explicit p->~T()
         kairo_rt_destruct_at(ptr as unsafe *T)
     }
 }
 
-/// Reinterprets the object representation of `v` as a `T`. Maps to `__builtin_bit_cast`.
+/// Reinterprets the object representation of `v` as a `T`.
 ///
-/// `__builtin_bit_cast` is a clang keyword, so no C++ declaration can carry the name directly.
+/// **Note:** `T` and `From` must be the same size and trivially copyable; any other call is a
+/// compile error.
 ///
-/// **Note:** `T` and `From` must be the same size and trivially copyable; clang rejects the call
-/// otherwise.
+/// It may be called in an eval context.
 pub fn <T, From> __builtin_bitcast(v: From) -> T {
-    return kairo_rt_bit_cast<T, From>(v)
+    return kairo_rt_bit_cast<T, From>(v) // __builtin_bit_cast is a clang keyword: no declaration can take the name
 }
 
 /// Returns a pointer to the `T` that now lives at `ptr`'s address, after the storage was reused for
-/// a new object. Maps to `__builtin_launder`.
+/// a new object.
 ///
 /// \safety A `T` must live at `ptr`'s address.
 pub fn <T> __builtin_launder(ptr: *T) -> *T {
-    unsafe {
+    unsafe { // maps to __builtin_launder
         return kairo_rt_launder(ptr as unsafe *T) as *T
     }
 }
 
 /// Tells the optimizer that `ptr` is aligned to `align` and returns it. Implemented as an
-/// `__builtin_assume` on the address bits, so unlike clang's own form `align` need not be a
+/// `__builtin_assume` on the address bits, so `align` need not be a
 /// constant.
 ///
 /// ### Parameters
@@ -263,8 +263,8 @@ pub eval fn <T> __builtin_is_function() -> bool {
     return kairo_rt_is_function<T>()
 }
 
-/// Returns true when `T` is a plain enum. An ADT enum is a C++ struct, so it answers false
-/// (`__builtin_is_adt_enum`).
+/// Returns true when `T` is a plain enum. An ADT enum, whose variants may carry data, answers
+/// false (`__builtin_is_adt_enum`).
 pub eval fn <T> __builtin_is_enum() -> bool {
     return kairo_rt_is_enum<T>()
 }
@@ -294,116 +294,116 @@ pub eval fn <T> __builtin_is_unsigned() -> bool {
     return kairo_rt_is_unsigned<T>()
 }
 
-/// Returns true when `T` can be copied with `__builtin_copy`. Maps to `__is_trivially_copyable`.
+/// Returns true when `T` can be copied with `__builtin_copy`.
 pub eval fn <T> __builtin_is_trivially_copyable() -> bool {
-    return kairo_rt_is_trivially_copyable<T>()
+    return kairo_rt_is_trivially_copyable<T>() // maps to __is_trivially_copyable
 }
 
-/// Returns true when destroying a `T` runs no code. Maps to `__is_trivially_destructible`.
+/// Returns true when destroying a `T` runs no code.
 pub eval fn <T> __builtin_is_trivially_destructible() -> bool {
-    return kairo_rt_is_trivially_destructible<T>()
+    return kairo_rt_is_trivially_destructible<T>() // maps to __is_trivially_destructible
 }
 
-/// Returns true when a `T` can be trivially constructed from one `A`. Maps to
-/// `__is_trivially_constructible(T, A)`.
+/// Returns true when a `T` can be trivially constructed from one `A`.
 ///
 /// Exactly one argument type: an imported template does not yet take a forwarded pack, so the
 /// no-argument form is `__builtin_is_trivially_default_constructible`.
 pub eval fn <T, A> __builtin_is_trivially_constructible() -> bool {
+    // maps to __is_trivially_constructible(T, A)
     return kairo_rt_is_trivially_constructible1<T, A>()
 }
 
-/// Returns true when `T()` runs no code. Maps to `__is_trivially_constructible(T)`.
+/// Returns true when `T()` runs no code.
 pub eval fn <T> __builtin_is_trivially_default_constructible() -> bool {
-    return kairo_rt_is_trivially_constructible0<T>()
+    return kairo_rt_is_trivially_constructible0<T>() // maps to __is_trivially_constructible(T)
 }
 
-/// Returns true when assigning a `U` to a `T` runs no non-trivial code. Maps to
-/// `__is_trivially_assignable`.
+/// Returns true when assigning a `U` to a `T` runs no non-trivial code.
 pub eval fn <T, U> __builtin_is_trivially_assignable() -> bool {
+    // maps to __is_trivially_assignable
     return kairo_rt_is_trivially_assignable<T, U>()
 }
 
 /// Returns true when a `T` can be moved by copying its bytes and skipping the old object's
-/// destructor. Maps to `__builtin_is_cpp_trivially_relocatable`.
+/// destructor.
 pub eval fn <T> __builtin_is_trivially_relocatable() -> bool {
-    return kairo_rt_is_trivially_relocatable<T>()
+    return kairo_rt_is_trivially_relocatable<T>() // maps to __builtin_is_cpp_trivially_relocatable
 }
 
-/// Returns true when `T` has standard layout. Maps to `__is_standard_layout`.
+/// Returns true when `T` has standard layout.
 pub eval fn <T> __builtin_is_standard_layout() -> bool {
-    return kairo_rt_is_standard_layout<T>()
+    return kairo_rt_is_standard_layout<T>() // maps to __is_standard_layout
 }
 
-/// Returns true when `T` is an aggregate. Maps to `__is_aggregate`.
+/// Returns true when `T` is an aggregate.
 pub eval fn <T> __builtin_is_aggregate() -> bool {
-    return kairo_rt_is_aggregate<T>()
+    return kairo_rt_is_aggregate<T>() // maps to __is_aggregate
 }
 
-/// Returns true when `T` is a class with no non-static data members. Maps to `__is_empty`.
+/// Returns true when `T` is a class with no non-static data members.
 pub eval fn <T> __builtin_is_empty() -> bool {
-    return kairo_rt_is_empty<T>()
+    return kairo_rt_is_empty<T>() // maps to __is_empty
 }
 
-/// Returns true when `T` has a virtual member. Maps to `__is_polymorphic`.
+/// Returns true when `T` has a virtual member.
 pub eval fn <T> __builtin_is_polymorphic() -> bool {
-    return kairo_rt_is_polymorphic<T>()
+    return kairo_rt_is_polymorphic<T>() // maps to __is_polymorphic
 }
 
-/// Returns true when `T` has a pure virtual member. Maps to `__is_abstract`.
+/// Returns true when `T` has a pure virtual member.
 pub eval fn <T> __builtin_is_abstract() -> bool {
-    return kairo_rt_is_abstract<T>()
+    return kairo_rt_is_abstract<T>() // maps to __is_abstract
 }
 
-/// Returns true when `T` is a final class. Maps to `__is_final`.
+/// Returns true when `T` is a final class.
 pub eval fn <T> __builtin_is_final() -> bool {
-    return kairo_rt_is_final<T>()
+    return kairo_rt_is_final<T>() // maps to __is_final
 }
 
-/// Returns true when `T` has a virtual destructor. Maps to `__has_virtual_destructor`.
+/// Returns true when `T` has a virtual destructor.
 pub eval fn <T> __builtin_has_virtual_destructor() -> bool {
-    return kairo_rt_has_virtual_destructor<T>()
+    return kairo_rt_has_virtual_destructor<T>() // maps to __has_virtual_destructor
 }
 
-/// Returns true when `B` is a base class of `D`. Maps to `__is_base_of`.
+/// Returns true when `B` is a base class of `D`.
 pub eval fn <B, D> __builtin_is_base_of() -> bool {
-    return kairo_rt_is_base_of<B, D>()
+    return kairo_rt_is_base_of<B, D>() // maps to __is_base_of
 }
 
-/// Returns true when `F` converts implicitly to `T`. Maps to `__is_convertible`.
+/// Returns true when `F` converts implicitly to `T`.
 pub eval fn <F, T> __builtin_is_convertible() -> bool {
-    return kairo_rt_is_convertible<F, T>()
+    return kairo_rt_is_convertible<F, T>() // maps to __is_convertible
 }
 
-/// Returns true when a `T` can be constructed from one `A`. Maps to `__is_constructible(T, A)`.
+/// Returns true when a `T` can be constructed from one `A`.
 ///
 /// Exactly one argument type; see `__builtin_is_trivially_constructible`.
 pub eval fn <T, A> __builtin_is_constructible() -> bool {
-    return kairo_rt_is_constructible1<T, A>()
+    return kairo_rt_is_constructible1<T, A>() // maps to __is_constructible(T, A)
 }
 
-/// Returns true when `T()` is well formed. Maps to `__is_constructible(T)`.
+/// Returns true when `T()` is well formed.
 pub eval fn <T> __builtin_is_default_constructible() -> bool {
-    return kairo_rt_is_constructible0<T>()
+    return kairo_rt_is_constructible0<T>() // maps to __is_constructible(T)
 }
 
-/// Returns true when a `U` can be assigned to a `T`. Maps to `__is_assignable`.
+/// Returns true when a `U` can be assigned to a `T`.
 pub eval fn <T, U> __builtin_is_assignable() -> bool {
-    return kairo_rt_is_assignable<T, U>()
+    return kairo_rt_is_assignable<T, U>() // maps to __is_assignable
 }
 
-/// Returns true when `T` is a complete type at the point of evaluation (`requires { sizeof(T); }`).
+/// Returns true when `T` is a complete type at the point of evaluation (`sizeof T` is well formed).
 ///
-/// False for a class still being defined, e.g. a member of type `Vector<Self>`. Clang caches a
-/// constraint's answer, so a constraint that asks `!is_complete || ...` is answered `true` for the
+/// False for a class still being defined, e.g. a member of type `Vector<Self>`. A
+/// constraint's answer is cached, so a constraint that asks `!is_complete || ...` is answered `true` for the
 /// recursive case and judged for real everywhere else.
 pub eval fn <T> __builtin_is_complete() -> bool {
     return kairo_rt_is_complete<T>()
 }
 
-/// Returns true when a `T` can be destroyed. Maps to `__is_destructible`.
+/// Returns true when a `T` can be destroyed.
 pub eval fn <T> __builtin_is_destructible() -> bool {
-    return kairo_rt_is_destructible<T>()
+    return kairo_rt_is_destructible<T>() // maps to __is_destructible
 }
 
 // --- bit operations (on the unsigned type of T's width) ---------------------
@@ -411,29 +411,29 @@ pub eval fn <T> __builtin_is_destructible() -> bool {
 // run-time value. They are constexpr in C++, so constant arguments still fold.
 
 /// Counts trailing zero bits of `v`, viewed as the unsigned type of `T`'s width. `ctz(0)` is the
-/// bit width. Maps to `__builtin_ctzg`.
+/// bit width.
 ///
-/// Plain `fn`, not `eval fn`, so it accepts run-time values; it is `constexpr` in C++, so
-/// constant arguments still fold.
+/// Plain `fn`, not `eval fn`, so it accepts run-time values; constant arguments still
+/// fold.
 pub fn <T> __builtin_ctz(v: T) -> u32 {
-    return kairo_rt_ctz(v)
+    return kairo_rt_ctz(v) // maps to __builtin_ctzg; constexpr in the runtime header
 }
 
 /// Counts leading zero bits of `v`, viewed as the unsigned type of `T`'s width. `clz(0)` is the
-/// bit width. Maps to `__builtin_clzg`.
+/// bit width.
 pub fn <T> __builtin_clz(v: T) -> u32 {
-    return kairo_rt_clz(v)
+    return kairo_rt_clz(v) // maps to __builtin_clzg
 }
 
-/// Counts the set bits of `v`, viewed as the unsigned type of `T`'s width. Maps to
-/// `__builtin_popcountg`.
+/// Counts the set bits of `v`, viewed as the unsigned type of `T`'s width.
 pub fn <T> __builtin_popcount(v: T) -> u32 {
+    // maps to __builtin_popcountg
     return kairo_rt_popcount(v)
 }
 
-/// Reverses the byte order of `v`. A 1-byte `T` is returned unchanged. Maps to
-/// `__builtin_bswap16` / `32` / `64`.
+/// Reverses the byte order of `v`. A 1-byte `T` is returned unchanged.
 pub fn <T> __builtin_bswap(v: T) -> T {
+    // maps to __builtin_bswap16 / 32 / 64
     return kairo_rt_bswap(v)
 }
 
@@ -451,86 +451,86 @@ pub fn <T> __builtin_rotr(v: T, n: u32) -> T {
 // `result` receives the wrapped value; the return is whether it overflowed.
 
 /// Computes `a + b`, stores the wrapped result in `*result` and returns true when the exact value
-/// did not fit in `T`. Maps to `__builtin_add_overflow`.
+/// did not fit in `T`.
 ///
 /// ### Parameters
 /// - `result`: Receives the wrapped value even when the call returns true.
 pub fn <T> __builtin_add_overflow(a: T, b: T, result: *T) -> bool {
-    unsafe {
+    unsafe { // maps to __builtin_add_overflow
         return kairo_rt_add_overflow(a, b, result as unsafe *T)
     }
 }
 
 /// Computes `a - b`, stores the wrapped result in `*result` and returns true when the exact value
-/// did not fit in `T`. Maps to `__builtin_sub_overflow`.
+/// did not fit in `T`.
 ///
 /// ### Parameters
 /// - `result`: Receives the wrapped value even when the call returns true.
 pub fn <T> __builtin_sub_overflow(a: T, b: T, result: *T) -> bool {
-    unsafe {
+    unsafe { // maps to __builtin_sub_overflow
         return kairo_rt_sub_overflow(a, b, result as unsafe *T)
     }
 }
 
 /// Computes `a * b`, stores the wrapped result in `*result` and returns true when the exact value
-/// did not fit in `T`. Maps to `__builtin_mul_overflow`.
+/// did not fit in `T`.
 ///
 /// ### Parameters
 /// - `result`: Receives the wrapped value even when the call returns true.
 pub fn <T> __builtin_mul_overflow(a: T, b: T, result: *T) -> bool {
-    unsafe {
+    unsafe { // maps to __builtin_mul_overflow
         return kairo_rt_mul_overflow(a, b, result as unsafe *T)
     }
 }
 
 // --- codegen and optimizer hooks --------------------------------------------
 
-/// Returns `cond`, hinting that it is usually `expected`. Maps to `__builtin_expect`.
+/// Returns `cond`, hinting that it is usually `expected`.
 pub inline fn __builtin_expect(cond: bool, expected: bool) -> bool {
-    return kairo_rt_expect(cond, expected)
+    return kairo_rt_expect(cond, expected) // maps to __builtin_expect
 }
 
 /// Returns `cond`, hinting its likely value from the probability `p` that it equals `expected`.
 ///
-/// Only the direction of the hint is kept (`p >= 0.5`): clang takes an exact probability only as
-/// a literal, and `p` is a run-time value here. Maps to `__builtin_expect`.
+/// Only the direction of the hint is kept (`p >= 0.5`): an exact probability can only be given as
+/// a literal, and `p` is a run-time value here.
 pub inline fn __builtin_expect_prob(cond: bool, expected: bool, p: f64) -> bool {
-    return kairo_rt_expect_prob(cond, expected, p)
+    return kairo_rt_expect_prob(cond, expected, p) // maps to __builtin_expect
 }
 
-/// Tells the optimizer that control never reaches this call. Maps to `__builtin_unreachable`.
+/// Tells the optimizer that control never reaches this call.
 ///
 /// \safety Reaching it is undefined behaviour.
 pub inline fn __builtin_unreachable() -> ! {
-    kairo_rt_unreachable()
+    kairo_rt_unreachable() // maps to __builtin_unreachable
 }
 
-/// Aborts execution immediately with a trap instruction (`ud2`, `brk`, ...). Maps to
-/// `__builtin_trap`. Prints nothing and runs no handlers.
+/// Aborts execution immediately with a trap instruction (`ud2`, `brk`, ...).Prints nothing and runs no handlers.
 pub inline fn __builtin_trap() -> ! {
+    // maps to __builtin_trap
     kairo_rt_trap()
 }
 
-/// Stops in an attached debugger and otherwise continues. Maps to `__builtin_debugtrap`.
+/// Stops in an attached debugger and otherwise continues.
 pub inline fn __builtin_debugtrap() {
-    kairo_rt_debugtrap()
+    kairo_rt_debugtrap() // maps to __builtin_debugtrap
 }
 
-/// Tells the optimizer that `cond` is true at this point. Maps to `__builtin_assume`.
+/// Tells the optimizer that `cond` is true at this point.
 ///
 /// \safety If `cond` is false the behaviour is undefined. `cond` is not evaluated for effects
 /// the program relies on.
 pub inline fn __builtin_assume(cond: bool) {
-    kairo_rt_assume(cond)
+    kairo_rt_assume(cond) // maps to __builtin_assume
 }
 
 /// Returns `cond`, hinting that it follows no pattern, so a branch on it is
-/// better a conditional move. Maps to `__builtin_unpredictable` at the call.
+/// better a conditional move.
 pub inline fn __builtin_unpredictable(cond: bool) -> bool {
-    return kairo_rt_unpredictable(cond)
+    return kairo_rt_unpredictable(cond) // maps to __builtin_unpredictable at the call
 }
 
-/// Hints that the cache line holding `ptr` will be accessed soon. Maps to `__builtin_prefetch`;
+/// Hints that the cache line holding `ptr` will be accessed soon. 
 /// never faults, even for an invalid address.
 ///
 /// ### Parameters
@@ -538,21 +538,21 @@ pub inline fn __builtin_unpredictable(cond: bool) -> bool {
 /// - `locality`: 0 (no reuse) to 3 (keep in all cache levels, the default); other values are
 ///   treated as 3.
 pub inline fn __builtin_prefetch(ptr: unsafe *const u8, rw: i32 = 0, locality: i32 = 3) {
-    unsafe {
+    unsafe { // maps to __builtin_prefetch
         kairo_rt_prefetch(ptr, rw, locality)
     }
 }
 
-/// Returns true when evaluated during constant evaluation and false at run time. Maps to
-/// `__builtin_is_constant_evaluated`.
+/// Returns true when evaluated during constant evaluation and false at run time.
 pub inline fn __builtin_is_constant_evaluated() -> bool {
+    // maps to __builtin_is_constant_evaluated
     return kairo_rt_is_constant_evaluated()
 }
 
 /// Returns true when the optimizer can fold `v` to a compile-time constant at this call. A false
-/// result proves nothing. Maps to `__builtin_constant_p`.
+/// result proves nothing.
 pub fn <T> __builtin_constant_p(v: T) -> bool {
-    return kairo_rt_constant_p(v)
+    return kairo_rt_constant_p(v) // maps to __builtin_constant_p
 }
 
 /// Returns true when `*f` is a `fn` value that says its function is speculatable: a call of it
@@ -671,16 +671,16 @@ pub inline fn __builtin_signal(msg: *const u8, len: usize, signal: SIGNAL) -> ! 
     }
 }
 
-/// Terminates the process abnormally. Maps to `__builtin_abort`; never returns.
+/// Terminates the process abnormally. Never returns.
 pub inline fn __builtin_abort() -> ! {
-    kairo_rt_abort()
+    kairo_rt_abort() // maps to __builtin_abort
 }
 
 // --- atomics -----------------------------------------------------------------
 // Pass the order as a constant: the helper is inlined and clang folds it;
 // a run-time order compiles to a switch.
 
-/// Atomically reads `*ptr`. Maps to `__atomic_load_n`.
+/// Atomically reads `*ptr`.
 ///
 /// Pass `order` as a constant so the inlined helper folds it; a run-time order compiles to a
 /// switch.
@@ -688,31 +688,31 @@ pub inline fn __builtin_abort() -> ! {
 /// ### Parameters
 /// - `order`: `Relaxed`, `Consume`, `Acquire` or `SeqCst`.
 pub fn <T> __builtin_atomic_load(ptr: *const T, order: MemoryOrder) -> T {
-    unsafe {
+    unsafe { // maps to __atomic_load_n
         return kairo_rt_atomic_load(ptr as unsafe *const T, order as i32)
     }
 }
 
-/// Atomically writes `v` to `*ptr`. Maps to `__atomic_store_n`.
+/// Atomically writes `v` to `*ptr`.
 ///
 /// ### Parameters
 /// - `order`: `Relaxed`, `Release` or `SeqCst`.
 pub fn <T> __builtin_atomic_store(ptr: *T, v: T, order: MemoryOrder) {
-    unsafe {
+    unsafe { // maps to __atomic_store_n
         kairo_rt_atomic_store(ptr as unsafe *T, v, order as i32)
     }
 }
 
-/// Atomically replaces `*ptr` with `v` and returns the previous value. Maps to
-/// `__atomic_exchange_n`.
+/// Atomically replaces `*ptr` with `v` and returns the previous value.
 pub fn <T> __builtin_atomic_exchange(ptr: *T, v: T, order: MemoryOrder) -> T {
+    // maps to __atomic_exchange_n
     unsafe {
         return kairo_rt_atomic_exchange(ptr as unsafe *T, v, order as i32)
     }
 }
 
 /// Compare-and-swap: if `*ptr == *expected`, stores `desired` and returns true; otherwise copies
-/// `*ptr` into `*expected` and returns false. Maps to `__atomic_compare_exchange_n`.
+/// `*ptr` into `*expected` and returns false.
 ///
 /// ### Parameters
 /// - `weak`: A weak exchange may fail spuriously; use it in a retry loop.
@@ -725,7 +725,7 @@ pub fn <T> __builtin_atomic_cas(ptr:      *T,
                                 weak:     bool,
                                 succ:     MemoryOrder,
                                 fail:     MemoryOrder) -> bool {
-    unsafe {
+    unsafe { // maps to __atomic_compare_exchange_n
         return kairo_rt_atomic_cas(
             ptr as unsafe *T,
             expected as unsafe *T,
@@ -737,76 +737,76 @@ pub fn <T> __builtin_atomic_cas(ptr:      *T,
     }
 }
 
-/// Atomically applies `+` to `*ptr` with `v` and returns the value `*ptr` had before. Maps to
-/// `__atomic_fetch_add`.
+/// Atomically applies `+` to `*ptr` with `v` and returns the value `*ptr` had before.
 pub fn <T> __builtin_atomic_fetch_add(ptr: *T, v: T, order: MemoryOrder) -> T {
+    // maps to __atomic_fetch_add
     unsafe {
         return kairo_rt_atomic_fetch_add(ptr as unsafe *T, v, order as i32)
     }
 }
 
-/// Atomically applies `-` to `*ptr` with `v` and returns the value `*ptr` had before. Maps to
-/// `__atomic_fetch_sub`.
+/// Atomically applies `-` to `*ptr` with `v` and returns the value `*ptr` had before.
 pub fn <T> __builtin_atomic_fetch_sub(ptr: *T, v: T, order: MemoryOrder) -> T {
+    // maps to __atomic_fetch_sub
     unsafe {
         return kairo_rt_atomic_fetch_sub(ptr as unsafe *T, v, order as i32)
     }
 }
 
-/// Atomically applies `&` to `*ptr` with `v` and returns the value `*ptr` had before. Maps to
-/// `__atomic_fetch_and`.
+/// Atomically applies `&` to `*ptr` with `v` and returns the value `*ptr` had before.
 pub fn <T> __builtin_atomic_fetch_and(ptr: *T, v: T, order: MemoryOrder) -> T {
+    // maps to __atomic_fetch_and
     unsafe {
         return kairo_rt_atomic_fetch_and(ptr as unsafe *T, v, order as i32)
     }
 }
 
-/// Atomically applies `|` to `*ptr` with `v` and returns the value `*ptr` had before. Maps to
-/// `__atomic_fetch_or`.
+/// Atomically applies `|` to `*ptr` with `v` and returns the value `*ptr` had before.
 pub fn <T> __builtin_atomic_fetch_or(ptr: *T, v: T, order: MemoryOrder) -> T {
+    // maps to __atomic_fetch_or
     unsafe {
         return kairo_rt_atomic_fetch_or(ptr as unsafe *T, v, order as i32)
     }
 }
 
-/// Atomically applies `^` to `*ptr` with `v` and returns the value `*ptr` had before. Maps to
-/// `__atomic_fetch_xor`.
+/// Atomically applies `^` to `*ptr` with `v` and returns the value `*ptr` had before.
 pub fn <T> __builtin_atomic_fetch_xor(ptr: *T, v: T, order: MemoryOrder) -> T {
+    // maps to __atomic_fetch_xor
     unsafe {
         return kairo_rt_atomic_fetch_xor(ptr as unsafe *T, v, order as i32)
     }
 }
 
-/// Atomically applies `max` to `*ptr` with `v` and returns the value `*ptr` had before. Maps to
-/// `__atomic_fetch_max`.
+/// Atomically applies `max` to `*ptr` with `v` and returns the value `*ptr` had before.
 pub fn <T> __builtin_atomic_fetch_max(ptr: *T, v: T, order: MemoryOrder) -> T {
+    // maps to __atomic_fetch_max
     unsafe {
         return kairo_rt_atomic_fetch_max(ptr as unsafe *T, v, order as i32)
     }
 }
 
-/// Atomically applies `min` to `*ptr` with `v` and returns the value `*ptr` had before. Maps to
-/// `__atomic_fetch_min`.
+/// Atomically applies `min` to `*ptr` with `v` and returns the value `*ptr` had before.
 pub fn <T> __builtin_atomic_fetch_min(ptr: *T, v: T, order: MemoryOrder) -> T {
+    // maps to __atomic_fetch_min
     unsafe {
         return kairo_rt_atomic_fetch_min(ptr as unsafe *T, v, order as i32)
     }
 }
 
-/// A full memory fence with the given ordering. Maps to `__atomic_thread_fence`.
+/// A full memory fence with the given ordering.
 pub inline fn __builtin_atomic_fence(order: MemoryOrder) {
-    kairo_rt_atomic_fence(order as i32)
+    kairo_rt_atomic_fence(order as i32) // maps to __atomic_thread_fence
 }
 
 /// A compiler-only fence with the given ordering, against a signal handler on the same thread; it
-/// emits no instruction. Maps to `__atomic_signal_fence`.
+/// emits no instruction.
 pub inline fn __builtin_atomic_signal_fence(order: MemoryOrder) {
-    kairo_rt_atomic_signal_fence(order as i32)
+    kairo_rt_atomic_signal_fence(order as i32) // maps to __atomic_signal_fence
 }
 
-/// Returns true when atomic operations on a `T` are always lock-free. Maps to
-/// `__atomic_always_lock_free(sizeof(T), 0)`.
+/// Returns true when atomic operations on a `T` are always lock-free.
 pub eval fn <T> __builtin_atomic_is_lock_free() -> bool {
+    // maps to __atomic_always_lock_free(sizeof(T), 0)
     return kairo_rt_atomic_is_lock_free<T>()
 }
 
@@ -915,7 +915,7 @@ extend TargetInfo {
     }
 }
 
-/// Returns a `TargetInfo` for the compilation target. Evaluated at compile time from clang's
+/// Returns a `TargetInfo` for the compilation target. Evaluated at compile time from the target's
 /// predefined macros and `__kairo_env_<env>__`, which the driver defines from the triple (nothing
 /// else tells musl from glibc).
 pub eval fn __builtin_target_info() -> TargetInfo {

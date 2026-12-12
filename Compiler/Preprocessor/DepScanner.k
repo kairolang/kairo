@@ -366,6 +366,11 @@ pub fn sorted_fids(const fids: {u32}) -> [u32] {
     return out
 }
 
+/// One import edge as a set key.
+fn edge_key(from: u32, to: u32) -> u64 {
+    return ((from as u64) << 32) | (to as u64)
+}
+
 pub class DepGraph {
     pub var deps:                {u32: {u32}} ///< fid -> fids it depends on
     pub var rdeps:               {u32: {u32}} ///< fid -> fids that depend on it
@@ -376,7 +381,10 @@ pub class DepGraph {
     /// Every import cycle the scan met, one per edge that closes one: the
     /// files on it in import order, each importing the next and the last
     /// importing the first (a self-import is one file). The edge from the
-    /// last back to the first is NOT in deps: see _scan_one_import.
+    /// last back to the first is NOT in deps: see _scan_one_import. Then
+    /// name_group_cycles adds one for each import of a cycle group that
+    /// none of those runs through, whose last-to-first edge is that import
+    /// (and is in deps).
     pub var cycles: [[u32]]
     /// Files that write `@create` / `@destroy`. The sugar lowers to
     /// alloc.k's create / destroy with no import written, so the
@@ -431,9 +439,10 @@ pub class DepGraph {
         }
     }
 
-    /// The files of an import chain from `from` to `to` in the graph, both
-    /// included, or none; `from` alone when they are one file.
-    fn path(self, from: u32, to: u32) -> [u32] {
+    /// The files of an import chain from `from` to `to` in the graph and
+    /// `extra`'s edges, both included, or none; `from` alone when they are
+    /// one file.
+    fn path(self, from: u32, to: u32, const extra: {u32: [u32]}) -> [u32] {
         var out: [u32]
         if from == to {
             out.push(from)
@@ -446,12 +455,7 @@ pub class DepGraph {
         work.push(from)
         seen.insert(from)
         for var i: usize = 0; i < work.size(); ++i {
-            var *ds? = self.deps.get(work[i])
-            if ds == &null {
-                continue
-            }
-
-            for d in sorted_fids(*unwrap!(ds)) {
+            for d in self._imports_of(work[i], extra) {
                 if d in seen {
                     continue
                 }
@@ -480,6 +484,96 @@ pub class DepGraph {
         return out
     }
 
+    /// The files `f` imports, ascending: its deps and its `extra` edges.
+    priv fn _imports_of(self, f: u32, const extra: {u32: [u32]}) -> [u32] {
+        var out: {u32}
+        var *ds?       = self.deps.get(f)
+        if ds != &null {
+            for d in *unwrap!(ds) {
+                out.insert(d)
+            }
+        }
+
+        var *xs? = extra.get(f)
+        if xs != &null {
+            for var k: usize = 0; k < xs->size(); ++k {
+                out.insert((*xs)[k])
+            }
+        }
+
+        return sorted_fids(out)
+    }
+
+    /// The edges of the recorded cycles (the ones not in deps), from file to
+    /// file, or from file to importer when `backward`.
+    priv fn _cycle_edges(self, backward: bool) -> {u32: [u32]} {
+        var out: {u32: [u32]}
+        for var c: usize = 0; c < self.cycles.size(); ++c {
+            var n = self.cycles[c].size()
+            for var i: usize = 0; i < n; ++i {
+                var a = self.cycles[c][i]
+                var b = self.cycles[c][(i + 1) % n]
+                if backward {
+                    out[b].push(a)
+                } else {
+                    out[a].push(b)
+                }
+            }
+        }
+
+        return out
+    }
+
+    /// Every import inside a cycle group lies on a cycle (the group is
+    /// strongly connected), but the recorded cycles run through only the
+    /// imports the scan met with their target still open: a file that
+    /// imports one the scan had finished closes a cycle of its own that no
+    /// record names. This records one for each such import, through the
+    /// shortest way back (path), so each import of a group is on a cycle
+    /// that gets reported, at that import. A group of simple cycles gets
+    /// none. Call it before order_cycle_groups, whose edges are not imports.
+    fn name_group_cycles(self, const groups: [[u32]]) {
+        var edges          = self._cycle_edges(false)
+        var covered: {u64}
+        for var c: usize = 0; c < self.cycles.size(); ++c {
+            var n = self.cycles[c].size()
+            for var i: usize = 0; i < n; ++i {
+                covered.insert(
+                    edge_key(self.cycles[c][i], self.cycles[c][(i + 1) % n]),
+                )
+            }
+        }
+
+        for var g: usize = 0; g < groups.size(); ++g {
+            var members: {u32}
+            for var i: usize = 0; i < groups[g].size(); ++i {
+                members.insert(groups[g][i])
+            }
+
+            for a in sorted_fids(members) {
+                for b in self._imports_of(a, edges) {
+                    if !(b in members) || edge_key(a, b) in covered {
+                        continue
+                    }
+
+                    // b reaches a: both are in one strongly connected group
+                    var cyc = self.path(b, a, edges)
+                    if cyc.size() < 2 {
+                        continue
+                    }
+
+                    for var i: usize = 0; i < cyc.size(); ++i {
+                        covered.insert(
+                            edge_key(cyc[i], cyc[(i + 1) % cyc.size()]),
+                        )
+                    }
+
+                    self.cycles.push(cyc)
+                }
+            }
+        }
+    }
+
     /// The strongly connected groups of the import cycles: each recorded
     /// cycle's files, plus every file that reaches them and is reached by
     /// them, over deps and the cycles' own edges (an edge that closes a
@@ -488,18 +582,8 @@ pub class DepGraph {
     /// group all the same. Each group lists its seed cycle in import order,
     /// then the rest ascending.
     fn cycle_groups(self) -> [[u32]] {
-        var fwd: {u32: [u32]}
-        var bwd: {u32: [u32]}
-        for var c: usize = 0; c < self.cycles.size(); ++c {
-            var n = self.cycles[c].size()
-            for var i: usize = 0; i < n; ++i {
-                var a = self.cycles[c][i]
-                var b = self.cycles[c][(i + 1) % n]
-                fwd[a].push(b)
-                bwd[b].push(a)
-            }
-        }
-
+        var fwd              = self._cycle_edges(false)
+        var bwd              = self._cycle_edges(true)
         var grouped: {u32}
         var out:     [[u32]]
         for var c: usize = 0; c < self.cycles.size(); ++c {
@@ -1593,7 +1677,8 @@ pub class DepScanner {
             var mod_path = graph->untaken[i].mod_path.copy()
             var depth    = graph->untaken[i].depth
             self.visit(to, mod_path, graph, depth)
-            var back = graph->path(to, from)
+            var none: {u32: [u32]}
+            var back               = graph->path(to, from, none)
             if back.is_empty() {
                 graph->add_edge(from, to)
                 continue

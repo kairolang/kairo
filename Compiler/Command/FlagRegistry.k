@@ -1004,6 +1004,15 @@ pub fn register_kairo_flags(cmd: *Command) {
 
     cmd->inputs_optional_with("ld-flags-are-inputs")
 
+    // clang's -nostdlib link names no entry: ld's own default (_start, _main) is it.
+    cmd->define<FlagKind::Bool>(
+        "no-default-entry",
+        "",
+        "no-default-entry",
+        "a no-CRT ELF or Mach-O link names no entry symbol unless --entry is given: ld's default applies, as in a clang -nostdlib link (kcc)",
+        false,
+    )
+
     cmd->define<FlagKind::Bool>(
         "print-ld-args",
         "",

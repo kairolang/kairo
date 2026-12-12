@@ -4,7 +4,7 @@
 ///
 ///   \detail
 ///     `extend f128`: the methods every float has (num/float_ext.k has the
-///     others). abs, copysign and the is_* checks are clang builtins
+///     others). abs, copysign and the is_* checks are compiler builtins
 ///     through rt/intrinsics.h's `kairo_rt_fp_*`; sqrt and fma are the
 ///     softfloat engine (num/softfloat.k) at 128 bits, correctly rounded on
 ///     every target (float_ext_soft_ says why not libm), with the engine's

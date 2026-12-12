@@ -1,6 +1,6 @@
 /// --- The Kairo Project ----------------------- Lib/builtin/num/f512_t.k --- ///
 ///
-/// `f512`, IEEE 754 "binary512", as a library class: the C++ spelling
+/// `f512`, IEEE 754 "binary512", as a library class: the library spelling
 /// of the `f512` type keyword (AST/Node/CanonicalNodes.k).
 ///
 ///   \detail
@@ -17,8 +17,8 @@
 ///     (decimal text), the same engine at every width. Correctly rounded
 ///     (to nearest, ties to even) everywhere, signed zeros, subnormals,
 ///     infinities; a NaN result is the canonical quiet NaN. Sema types the
-///     operators and casts on `f512` as it does any float's; the C++ they
-///     lower to (`a + b`, `static_cast<double>(x)`) lands on the members
+///     operators and casts on `f512` as it does any float's; the operations they
+///     lower to (`a + b`, `x as f64`) land on the members
 ///     here.
 ///
 ///     A float-to-integer cast truncates toward zero and saturates at the
@@ -43,7 +43,7 @@ import string::*
 /// The `f512` type: "binary512" in a u512 (bit 511 the sign).
 ///
 /// Aligned to 64 bytes by the attribute, though `u512` itself is only 8-aligned
-/// (clang's _BitInt rule); without the attribute the two layouts of `f512?`
+/// (the _BitInt alignment rule); without the attribute the two layouts of `f512?`
 /// differ.
 @align(64)
 pub class F512 {
