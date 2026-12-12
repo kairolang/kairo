@@ -92,7 +92,7 @@ pub inline fn skip_ascii_simd(p: unsafe *const u8, end: unsafe *const u8) -> uns
     eval if defined!(_x86_64_simd) {
         while end - q >= 16 {
             var v: __m128i = _mm_loadu_si128(
-                unsafe (q as unsafe *const __m128i),
+                unsafe (q as unsafe *const __m128i_u),
             )
 
             if _mm_movemask_epi8(v) != 0 {

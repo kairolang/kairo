@@ -126,6 +126,7 @@ import AST::Node::Types::{
 import AST::Visitor::ASTWriter::ASTWriter
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
+import Sema::Resolve::ConversionHop::ConversionHop
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
@@ -149,6 +150,9 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// _dependent_extensions' answer per name (imm): one TU asks the same
     /// few names (`size`, `push`) at every dependent call.
     priv var _dep_ext_memo: {u32: [*Decl]}
+    /// The records a dependent receiver may convert from
+    /// (ConversionHop::owners), walked with _ml.
+    priv var _hop_owners: [*Type]
 
     fn ExtensionLowering(self, sc: *SemaContext) {
         self.sc    = sc
@@ -247,7 +251,9 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
     /// an extension member is no member of the receiver's class, so the call
     /// as written misses it on a `[T]`. Every extension member of that name
     /// this TU sees goes on the call (CallExpr::dep_ext) for EmitIR to offer
-    /// the instance; a name no extension declares leaves the call as it is.
+    /// the instance, then each `@implicit op as` the member may be reached
+    /// through (`v.get(i)` is the view's), as ConversionHop picks it per
+    /// owner; a name neither finds leaves the call as it is.
     priv fn _dependent_extensions(self, n: *CallExpr, ch: *ChainExpr, st: *ChainExpr::Step) {
         if st->candidate_cell != &null
             || st->name == &null
@@ -268,6 +274,7 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             if !self._ml_ready {
                 self._ml       = MemberLookup(self.sc)
                 self._ml_ready = true
+                ConversionHop::owners(self.sc, &self._hop_owners)
             }
 
             var found: [*Decl]
@@ -280,6 +287,14 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
                     keep.push(found[i])
                 }
             }
+
+            ConversionHop::for_any_receiver(
+                self.sc,
+                &self._ml,
+                &self._hop_owners,
+                DeclName::ident(imm),
+                &keep,
+            )
 
             self._dep_ext_memo[imm] = keep
         }

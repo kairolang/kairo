@@ -1008,7 +1008,8 @@ pub class ClangBackend {
 
         // Which of the driver's cc1 words decide the target is the
         // translator's call (FlagTranslator::probe_filter).
-        for var a in FlagTranslator::probe_filter(cc1) {
+        var pic = FlagTranslator::names_pic(self._cfg.driver_words)
+        for var a in FlagTranslator::probe_filter(cc1, pic) {
             self._target_args.push(a.copy())
         }
 

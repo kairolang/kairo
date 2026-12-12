@@ -279,6 +279,11 @@ pub class FrontendAction {
     priv var _global_scope: *GlobalDisambigTable ///< non-owning borrow from CompilerInstance
     priv var _file_id:      u32
     priv var _fids:         [u32] ///< the graph's fids this action claimed (claim_fid)
+    /// Fids whose whole import closure held no Sema-errored TU when
+    /// _errored_import last walked it. Emptied where a TU becomes errored, the
+    /// one write that can turn a cached answer wrong; without it every
+    /// per-TU call re-walked the graph (quadratic in TUs).
+    priv var _clean_closure: llvm::DenseSet<u64>
     /// Each Kairo TU's interface facts, taken at Checked under
     /// --dump-interface / --dump-deps and written at the end of _sema. Only
     /// the driver thread appends (_sema_finish runs there).
@@ -3190,6 +3195,7 @@ pub class FrontendAction {
 
             if ctx->diag_sink.error_count() > 0 {
                 ctx->sema_errored = true
+                self._clean_closure.clear()
             }
 
             // Incremental Sema keeps a TU's diagnostics with its record
@@ -3688,15 +3694,21 @@ pub class FrontendAction {
     // only the fids THIS action claimed, and a TU an earlier input already
     // analysed (and reported) is one this graph imports but does not own.
     priv fn _errored_import(self, const roots: [u32]) -> u32 {
-        var seen         = llvm::DenseSet<u64>()
-        var stack: [u32]
+        var seen          = llvm::DenseSet<u64>()
+        var stack:  [u32]
+        var walked: [u32]
         for var fid: u32 in roots {
+            if self._clean_closure.contains(fid as u64) || seen.contains(fid as u64) {
+                continue
+            }
+
             stack.push(fid)
             seen.insert(fid as u64)
         }
 
         while stack.size() > 0 {
-            var fid    = stack.remove(stack.size() - 1)
+            var fid = stack.remove(stack.size() - 1)
+            walked.push(fid)
             var *ectx? = self._global_scope->get_context(fid)
             if ectx == &null {
                 continue
@@ -3722,13 +3734,18 @@ pub class FrontendAction {
                     continue
                 }
 
-                if seen.contains(t) {
+                if seen.contains(t as u64) || self._clean_closure.contains(t as u64) {
                     continue
                 }
 
                 seen.insert(t as u64)
                 stack.push(t)
             }
+        }
+
+        // no error anywhere below: each walked fid's closure lies inside this walk
+        for var fid: u32 in walked {
+            self._clean_closure.insert(fid as u64)
         }
 
         return u32::MAX

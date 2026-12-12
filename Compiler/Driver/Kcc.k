@@ -11,7 +11,9 @@
 ///   The translation:
 ///     - every clang option kairo has a flag for becomes that flag;
 ///     - every other clang option reaches the C/C++ compiles verbatim
-///       (`--cxx-flags`), and nothing else sees it;
+///       (`--cxx-flags`); of those, the ones that change generated code
+///       (-fPIE, -fsanitize=, -fopenmp, -ffreestanding, -fno-builtin) reach
+///       the Kairo compiles too (FlagTranslator::tu_driver_words);
 ///     - `-Xkairo <word>` passes one kairo word through untranslated (what
 ///       kairo-only settings, and lit's roots, need);
 ///     - with no `-std=`, C++ defaults to c++23 (the floor an included .k

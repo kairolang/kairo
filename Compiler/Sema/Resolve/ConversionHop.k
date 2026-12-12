@@ -47,7 +47,11 @@
 ffi "c++" import "vector"
 
 import AST::Context::SymbolTable::DeclName
-import AST::DeclFacts::decl_extension_of
+import AST::DeclFacts::{
+    decl_extension_of,
+    decl_methods,
+    scope_decls,
+}
 import AST::Node::Base::{
     Decl,
     Type,
@@ -59,6 +63,7 @@ import AST::Node::CanonicalNodes::{
 import AST::Node::Casting::{
     dyn_cast,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::FunctionDecl
 import AST::OperatorFacts::OperatorFacts
@@ -167,6 +172,90 @@ pub class ConversionHop {
         }
 
         return out
+    }
+
+    /// Every record of the build with an `@implicit op as` of its own, at
+    /// file scope or in a module, as its Self (`Buf<T>`), in the graph's
+    /// file order. An imported C++ file has none.
+    pub static fn owners(sc: *SemaContext, out: *[*Type]) {
+        if sc->g == &null {
+            return
+        }
+
+        var fids = sc->g->all_fids()
+        for var i: usize = 0; i < fids.size(); ++i {
+            var *ctx? = sc->g->get_context(fids[i])
+            if ctx == &null || ctx->tu == &null || unwrap!(ctx->tu)->is_foreign {
+                continue
+            }
+
+            var *tu            = unwrap!(ctx->tu)
+            var decls: [*Decl]
+            for var k: usize = 0; k < tu->dc_decls.size(); ++k {
+                scope_decls(*tu->dc_decls.get(k), &decls)
+            }
+
+            for var k: usize = 0; k < decls.size(); ++k {
+                var *self_ty? = ConversionHop::_conv_owner(decls[k])
+                if self_ty != &null {
+                    out->push(unwrap!(self_ty))
+                }
+            }
+        }
+    }
+
+    /// The conversions a member call reaches `name` through when only the
+    /// instance knows its receiver (a `: type` body, CallExpr::dep_ext):
+    /// for each of `owners`, find's answer for a mutable receiver, then
+    /// for a const one. Only a record's own conversion: the backend applies
+    /// it as written, where an extension's is a static of its scope.
+    pub static fn for_any_receiver(sc:     *SemaContext,
+                                   ml:     *MemberLookup,
+                                   owners: *[*Type],
+                                   name:   DeclName,
+                                   out:    *[*Decl]) {
+        for var i: usize = 0; i < owners->size(); ++i {
+            var muts  = ConversionHop::find(sc, ml, (*owners)[i], false, name)
+            var konst = ConversionHop::find(sc, ml, (*owners)[i], true, name)
+            if muts.conv != &null && !muts.ambiguous() && decl_extension_of(muts.conv) == &null {
+                out->push(unwrap!(muts.conv))
+            }
+
+            if konst.conv != &null
+                && konst.conv != muts.conv
+                && !konst.ambiguous()
+                && decl_extension_of(konst.conv) == &null {
+                out->push(unwrap!(konst.conv))
+            }
+        }
+    }
+
+    /// `d`'s Self when it is a record that declares an `@implicit op as`
+    /// itself, else null.
+    priv static fn _conv_owner(d: *Decl) -> *Type? {
+        var ms = decl_methods(d)
+        for var i: usize = 0; i < ms.size(); ++i {
+            var *f? = ms[i]
+            if f != &null && !f->is_poisoned() && OperatorFacts::is_implicit_conv(f) {
+                return ConversionHop::self_of(unwrap!(f))
+            }
+        }
+
+        return &null
+    }
+
+    /// The record method `f` is a member of, as the Self its `self` has
+    /// (`Buf<T>` in a generic one), cv dropped; null with no `self`.
+    pub static fn self_of(f: *FunctionDecl) -> *Type? {
+        for var j: usize = 0; j < f->params.size(); ++j {
+            var *p? = f->params[j]
+            if p != &null && p->is_self && p->type_ != &null {
+                var *c? = canon_unqual(unwrap!(p->type_)->canonical)
+                return if (isa_and_present<RecordType>(c)) => (c) else => (&null)
+            }
+        }
+
+        return &null
     }
 
     /// The first of `ops` is the answer; a second makes it an ambiguity.

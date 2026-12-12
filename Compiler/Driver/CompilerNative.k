@@ -1211,6 +1211,14 @@ extend CompilerInstance {
         return inv->lang.freestanding || inv->linker.freestanding
     }
 
+    /// The build links no C library, and the target's runtime supplies none
+    /// of its memory and string functions (nolibc_rt.c does on UEFI and bare
+    /// metal): Kairo code then compiles with -fno-builtin, so no call to
+    /// strlen or memcpy is formed from a loop that nothing would link.
+    prot fn _no_libc_calls(self) -> bool {
+        return self.invocation()->linker.no_libs() && self._os_include_dir().is_empty()
+    }
+
     /// Lib/os/include/nolibc for an _os_include_dir target, "" otherwise:
     /// the headers standing in for the C and C++ library. A folder of their
     /// own, since Lib/os/include is a -I path for the os shims, and a

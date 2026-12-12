@@ -2312,7 +2312,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         "cxx-flags",
         "",
         "cxx-flags",
-        "clang driver words for C/C++ inputs, passed verbatim and last (repeatable); kairo's own code never sees them",
+        "clang driver words for C/C++ inputs, passed verbatim and last (repeatable); of these only -fPIE/-fpic/-fno-pic, -fsanitize=, -fopenmp, -ffreestanding and -fno-builtin reach kairo's own code",
     )
 
     //  PLATFORM: macOS / Darwin

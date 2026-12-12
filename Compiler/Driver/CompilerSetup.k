@@ -363,7 +363,8 @@ extend CompilerInstance {
     /// or BSD archive ships no root for its own host, so a plain `kairo h.k`
     /// there would have no system headers at all.
     ///
-    /// Not under --freestanding or --macos-sdk (no root wanted, or one
+    /// --freestanding looks the root up as any build does, so a built root
+    /// serves it as a bundled one does. Not under --macos-sdk (a root is
     /// given), and not for Apple / MSVC targets on hosts without their SDK:
     /// those stay _check_sysroot's P008E, which names the scripts that build
     /// them. On their own host they are staged from the installed SDK
@@ -386,7 +387,7 @@ extend CompilerInstance {
             return true
         }
 
-        if self._freestanding() || !inv->linker.macos_sdk.is_empty() {
+        if !inv->linker.macos_sdk.is_empty() {
             return true
         }
 
@@ -838,17 +839,12 @@ extend CompilerInstance {
             bcfg.driver_words.push(a->copy())
         }
 
-        // The AVR driver warns "no target microcontroller specified" for a
-        // line without -mmcu, and picks no CPU: the probe is such a line
-        // unless the --cxx-flags -mmcu reaches it too. Given it,
-        // the probe's -target-cpu is the MCU the C inputs compile for.
-        var mmcu_next = false
-        for s in *self.invocation()->args.get_list("cxx-flags") {
-            if mmcu_next || s.starts_with("-mmcu=") || s == "-mmcu" {
-                bcfg.driver_words.push(s.copy())
-            }
-
-            mmcu_next = s == "-mmcu"
+        // The user's clang words that change a Kairo TU's code (-fPIE,
+        // -fsanitize=, -fopenmp, -fno-builtin, -mmcu), and -fno-builtin for a
+        // build with no C library to call: the probe turns them into cc1 words.
+        var *inv = self.invocation()
+        for *a in FlagTranslator::tu_driver_words(inv->codegen.cxx_flags, self._no_libc_calls()) {
+            bcfg.driver_words.push(a->copy())
         }
 
         // (bcfg.c_std stays c17: native_invocation builds only Lib/rt, Kairo's

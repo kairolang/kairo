@@ -678,19 +678,19 @@ pub class SourceLineTable {
                 )
 
                 var c0: __m128i = _mm_loadu_si128(
-                    unsafe ((data + i) as kairo::std::ConstPtr<__m128i>),
+                    unsafe ((data + i) as kairo::std::ConstPtr<__m128i_u>),
                 )
 
                 var c1: __m128i = _mm_loadu_si128(
-                    unsafe ((data + i + 16) as kairo::std::ConstPtr<__m128i>),
+                    unsafe ((data + i + 16) as kairo::std::ConstPtr<__m128i_u>),
                 )
 
                 var c2: __m128i = _mm_loadu_si128(
-                    unsafe ((data + i + 32) as kairo::std::ConstPtr<__m128i>),
+                    unsafe ((data + i + 32) as kairo::std::ConstPtr<__m128i_u>),
                 )
 
                 var c3: __m128i = _mm_loadu_si128(
-                    unsafe ((data + i + 48) as kairo::std::ConstPtr<__m128i>),
+                    unsafe ((data + i + 48) as kairo::std::ConstPtr<__m128i_u>),
                 )
 
                 var m0: u32 = (_mm_movemask_epi8(_mm_cmpeq_epi8(c0, nl))) as u32

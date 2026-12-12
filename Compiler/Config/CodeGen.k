@@ -184,8 +184,9 @@ pub class CodeGenOptions {
     pub var kairo_pass_off: [string]
     pub var mllvm_flags:    [string] ///< --mllvm (repeatable)
     /// --cxx-flags: clang DRIVER words for C/C++ inputs, verbatim and last,
-    /// so they win. Kairo's own TUs never see them (they are driver
-    /// spellings, and that line is cc1). What kcc's clang-only words become.
+    /// so they win. What kcc's clang-only words become. Kairo's own TUs
+    /// take only the code-generation ones, through the target probe
+    /// (FlagTranslator::tu_driver_words): their line is cc1.
     pub var cxx_flags: [string]
 
     /// # XRay instrumentation

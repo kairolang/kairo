@@ -150,6 +150,7 @@ import AST::Node::Types::{
     NullableType,
     TupleType,
 }
+import AST::OperatorFacts::OperatorFacts
 import AST::VisibilityFacts::{
     default_visibility_of,
     is_operator_fn,
@@ -1173,10 +1174,20 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
                 // The extension members an instance may call it through
                 // (CallExpr::dep_ext): their scopes, generic bodies included,
-                // must be here for clang to try them.
+                // must be here for clang to try them. A conversion's result
+                // is the class the member is then read from.
                 var *dc = cast<CallExpr>(e)
                 for var i: usize = 0; i < dc->dep_ext.size(); ++i {
                     self._admit_use(dc->dep_ext[i])
+                    var *cf? = dyn_cast<Declarations::FunctionDecl>(
+                        dc->dep_ext[i],
+                    )
+
+                    if cf != &null
+                        && OperatorFacts::is_implicit_conv(cf)
+                        && cf->return_type != &null {
+                        self._admit_type(unwrap!(cf->return_type), PlanNeed::Complete)
+                    }
                 }
             } default { }
         }

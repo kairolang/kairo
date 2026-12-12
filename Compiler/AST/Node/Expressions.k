@@ -219,10 +219,13 @@ pub class CallExpr derives Expr {
 
     /// A member call Sema left to the instance (`v.size()` with `v` typed
     /// only per instance, under `<T: type>`): every extension member of that
-    /// name the TU sees, in no fixed order. An extension member is no member
-    /// of the receiver's class, so EmitIR offers these to the instance after
-    /// the receiver's own members. Written by ExtensionLowering; EmitPlan
-    /// admits each one. Empty on every other call.
+    /// name the TU sees, in no fixed order, then each record's `@implicit
+    /// op as` whose result has the member, in ConversionHop's order. An
+    /// extension member is no member of the receiver's class, and C++
+    /// applies no conversion to find a member, so EmitIR offers these to
+    /// the instance after the receiver's own members. Written by
+    /// ExtensionLowering; EmitPlan admits each one. Empty on every other
+    /// call.
     pub var dep_ext: FrozenList<*Decl>
 
     /// `x?.f(args)` (Compiler/Spec/Nullables.md#safe-access): the call's OWN result `R`, while the

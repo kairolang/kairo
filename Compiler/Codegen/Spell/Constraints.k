@@ -1626,7 +1626,9 @@ extend Speller {
     }
 
     /// `template <class T, class... Ts, int N>` for a generic decl; "" otherwise.
-    fn template_head(self, d_in: *Decl?) -> string {
+    /// `lambda`: the same head with no `template`, as a lambda's is written
+    /// (`[]<class T> requires ... (...)`).
+    fn template_head(self, d_in: *Decl?, lambda: bool = false) -> string {
         var *d? = d_in
         // A generic function declared and then defined is one entity whose
         // links may name their parameters differently (`fn <U> m` in the
@@ -1653,7 +1655,7 @@ extend Speller {
             return ""
         }
 
-        var s = "template <"
+        var s = if (lambda) => ("<") else => "template <"
         for var i: usize = 0; i < gps.size(); ++i {
             var *gp = gps[i]
             if i > 0 {

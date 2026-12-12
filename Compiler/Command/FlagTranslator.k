@@ -137,6 +137,18 @@ priv fn _fx_is_clang_code(const code: string) -> bool {
     return code.data()[i] >= ('0' as u8) && code.data()[i] <= ('9' as u8)
 }
 
+/// a clang driver word that picks the relocation model.
+priv fn _fx_is_pic_word(const w: string) -> bool {
+    return w == "-fPIE"
+        || w == "-fpie"
+        || w == "-fPIC"
+        || w == "-fpic"
+        || w == "-fno-PIE"
+        || w == "-fno-pie"
+        || w == "-fno-PIC"
+        || w == "-fno-pic"
+}
+
 /// The standards kairo's --cxx-std / --c-std accept (FlagRegistry's
 /// _cxx_std_choices / _c_std_choices); anything else stays a clang word.
 priv fn _fx_known_cxx_std(const v: string) -> bool {
@@ -1770,6 +1782,64 @@ pub class FlagTranslator {
 
     /// ## the target probe
 
+    /// the clang driver words a Kairo TU compiles with, for the target
+    /// probe: the user's own (--cxx-flags, kcc's clang-only words) that
+    /// change how code is generated, and -fno-builtin when `no_libc` says
+    /// the build has no C library to call. clang's driver turns them into
+    /// cc1 words there, so no spelling is copied here, and probe_filter
+    /// keeps what they became.
+    ///
+    /// - the relocation model (-fPIE, -fpic, -fno-pic, ...), sanitizers
+    ///   (-fsanitize=, -fno-sanitize=, -fsanitize-*), OpenMP (-fopenmp*),
+    ///   -fno-builtin and -fno-builtin-<name>.
+    /// - -ffreestanding as -fno-builtin: no call to a C library function is
+    ///   formed from a loop or folded away, as in a freestanding C TU. Not
+    ///   -ffreestanding itself: it also makes __STDC_HOSTED__ 0, which
+    ///   switches the C and C++ library headers a Kairo TU includes to their
+    ///   freestanding halves.
+    /// - -mmcu: on AVR the probe's -target-cpu is the MCU, and without it
+    ///   the driver warns that no microcontroller was named.
+    ///
+    /// Every other clang word stays the C/C++ inputs' alone.
+    pub static fn tu_driver_words(const user: [string], no_libc: bool) -> [string] {
+        var o:        [string]
+        var nobuiltin          = no_libc
+        var mmcu_next          = false
+        for const *w in user {
+            if mmcu_next || w->starts_with("-mmcu=") || *w == "-mmcu" {
+                _fx_push(&o, *w)
+            } else if *w == "-ffreestanding" {
+                nobuiltin = true
+            } else if _fx_is_pic_word(*w)
+                || w->starts_with("-fsanitize")
+                || w->starts_with("-fno-sanitize")
+                || w->starts_with("-fopenmp")
+                || w->starts_with("-fno-openmp")
+                || w->starts_with("-fno-builtin") {
+                _fx_push(&o, *w)
+            }
+
+            mmcu_next = *w == "-mmcu"
+        }
+
+        if nobuiltin {
+            _fx_push(&o, "-fno-builtin")
+        }
+
+        return o
+    }
+
+    /// whether tu_driver_words chose a relocation model (probe_filter's `pic`).
+    pub static fn names_pic(const words: [string]) -> bool {
+        for const *w in words {
+            if _fx_is_pic_word(*w) {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// the cc1 words the driver probe line is filtered down to: the
     /// ones that decide the TARGET (CPU, features, ABI, float ABI,
     /// char signedness, exception and unwind model, MSVC language
@@ -1779,7 +1849,14 @@ pub class FlagTranslator {
     /// no defaults of its own for any of these, and a table here
     /// would drift from clang. See ClangBackend::_driver_target_args
     /// for why each group is taken.
-    pub static fn probe_filter(cc1: [const string;]) -> [string] {
+    ///
+    /// The probe also carries the user's compile-time clang words
+    /// (tu_driver_words), and their cc1 words are kept: the sanitizer,
+    /// OpenMP and no-builtin families, which a probe without them never
+    /// has, and the relocation model when `pic` says one of those words
+    /// chose it. The driver puts its own PIE default on every Linux line,
+    /// so that one is only the user's when they named a PIC model.
+    pub static fn probe_filter(cc1: [const string;], pic: bool) -> [string] {
         var out: [string]
         // Flags taking their value as the next word.
         var paired = llvm::SmallVector<string, 8>()
@@ -1803,6 +1880,16 @@ pub class FlagTranslator {
         joined.push_back("-funwind-tables=")
         joined.push_back("-fms-compatibility-version=")
         joined.push_back("-fgnuc-version=")
+        // what the user's clang words become (tu_driver_words)
+        joined.push_back("-fsanitize")
+        joined.push_back("-fno-sanitize")
+        joined.push_back("-fopenmp")
+        joined.push_back("-fno-builtin")
+        if pic {
+            paired.push_back("-mrelocation-model")
+            paired.push_back("-pic-level")
+            exact.push_back("-pic-is-pie")
+        }
 
         for var i: usize = 0; i < cc1.size(); ++i {
             var a    = cc1[i].copy()
@@ -1861,7 +1948,8 @@ pub class FlagTranslator {
     /// through as kairo words in place, so -x keeps applying to the
     /// inputs after it. The kairo words are meant for the ordinary
     /// kairo parser (Command); the clang-only words reach C/C++
-    /// compiles verbatim and nothing else.
+    /// compiles verbatim, and the code-generation ones among them
+    /// Kairo's own compiles too (tu_driver_words).
     ///
     /// ### Parameters
     /// - `argv`: the clang command line WITHOUT argv[0].

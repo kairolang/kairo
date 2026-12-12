@@ -899,7 +899,7 @@ pub class Lexer {
 
                 var unsafe *ptr = data + consumed
                 var chunk: __m128i = _mm_loadu_si128(
-                    unsafe (ptr as kairo::std::ConstPtr<__m128i>),
+                    unsafe (ptr as kairo::std::ConstPtr<__m128i_u>),
                 )
 
                 var hi = _mm_movemask_epi8(chunk)

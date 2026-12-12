@@ -106,6 +106,17 @@ pub class ELFArgs {
         }
     }
 
+    /// whether a link input is a shared object (`libx.so`, `libx.so.1`).
+    static fn any_shared_object(const objects: [string]) -> bool {
+        for const *f in objects {
+            if f->ends_with(".so") || ".so." in *f {
+                return true
+            }
+        }
+
+        return false
+    }
+
     static fn build(@inout job:  LinkJob,
                     @inout tc:   Toolchain,
                     @inout argv: [string],
@@ -121,8 +132,17 @@ pub class ELFArgs {
             return false
         }
 
-        var shared     = o->shared
-        var want_stat  = o->static_link || tc.static_only
+        var shared = o->shared
+        // An executable that takes no start code, no C library and no shared
+        // object has nothing for a loader to load, so it names none: static,
+        // whatever the root's manifest says or whether it has one.
+        // --dynamic-linker still asks for one.
+        var bare_exe = !shared
+            && o->no_sysroot_files()
+            && o->link_libs.is_empty()
+            && o->dynamic_linker.is_empty()
+            && !ELFArgs::any_shared_object(job.objects)
+        var want_stat  = o->static_link || tc.static_only || bare_exe
         var is_linux   = LinkText::starts_with(tc.os.copy(), "linux")
         var static_pie = want_stat && !shared && o->f_pie == 1
         var pie        = !shared && !want_stat && (o->f_pie == 1 || o->f_pie == -1 && is_linux)

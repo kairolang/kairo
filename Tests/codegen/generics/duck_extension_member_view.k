@@ -1,8 +1,6 @@
-// XFAIL: *
-// Waiting on: a member call that an instance can reach only through the
-// receiver's `@implicit op as` (`.get(i)` on a `[T]` is the view's) is
-// spelled as the receiver's own member, which the instance does not have.
-// When it XPASSes, drop the XFAIL line; the run below is the real assertion.
+// A member call that an instance can reach only through the receiver's
+// `@implicit op as` (`.get(i)` on a `[T]` is the view's) reaches the view's
+// member in a duck body, not a receiver member the instance does not have.
 //
 // RUN: rm -f %t.exe
 // RUN: rm -rf %t.d

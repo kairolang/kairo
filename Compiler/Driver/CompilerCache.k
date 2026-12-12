@@ -432,6 +432,12 @@ extend CompilerInstance {
 
         key += "\nhost-cpu " + inv->target.resolved_cpu()
 
+        // The user's clang words the probe compiles the library with too
+        // (-fsanitize=, -fPIE, -fno-builtin).
+        for *w in FlagTranslator::tu_driver_words(inv->codegen.cxx_flags, self._no_libc_calls()) {
+            key += "\n" + *w
+        }
+
         for *w in FlagTranslator::codegen(&*inv, unwrap!(self._backend)->triple(), ClangSpelling::Driver, &missing) {
             key += "\n" + *w
         }

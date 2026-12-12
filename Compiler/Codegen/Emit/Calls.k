@@ -95,6 +95,7 @@ import AST::Node::Types::{
     FunctionPointerType,
     GenericParamType,
 }
+import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
 import Codegen::Emit::Convert
 import Codegen::Emit::Ctors
@@ -120,6 +121,7 @@ import Sema::Foreign::MacroConst::CTypes::{
     c_alias_value,
     expr_written_type,
 }
+import Sema::Resolve::ConversionHop::ConversionHop
 import Token::TokenKind::TokenKind
 
 extend EmitIR {
@@ -1137,14 +1139,18 @@ extend EmitIR {
         return self._dependent_step(ch, last)
     }
 
-    /// A dependent member call whose name this TU's extensions also declare
-    /// (CallExpr::dep_ext). An extension member is a static of its scope
-    /// struct, never a C++ member, so `v.size()` as written finds nothing
-    /// on a `[T]` instance. Each instance tries in order: the receiver's own
-    /// member, each scope's member with the receiver's address in front,
-    /// then the call as written, whose error names the member (the one
-    /// token on the source). A pointer receiver goes as itself, since
-    /// Kairo's `.` reads through one. The receiver is the outer lambda's
+    /// A dependent member call whose name this TU's extensions also declare,
+    /// or a member an `@implicit op as` result has (CallExpr::dep_ext). An
+    /// extension member is a static of its scope struct, never a C++
+    /// member, so `v.size()` as written finds nothing on a `[T]` instance,
+    /// and C++ applies no conversion to reach `v.get(i)` on the view. Each
+    /// instance tries in order: the receiver's own member, each scope's
+    /// member with the receiver's address in front, then per conversion
+    /// (the order ConversionHop gave) the result's own member and each
+    /// scope's, then the call as written, whose error names the member
+    /// (the one token on the source). A pointer receiver goes as itself,
+    /// since Kairo's `.` reads through one; `->` on a class converts
+    /// nothing, as ChainBinding admits no hop there. The receiver is the outer lambda's
     /// argument and the call's arguments the inner one's, so it is still
     /// evaluated first. Every name in the inner body is dependent on its
     /// own `__kairo_R`: a non-dependent `r.size` is looked up when the outer
@@ -1176,8 +1182,19 @@ extend EmitIR {
 
         // One callee per scope, sorted: a scope's members of one name are
         // one C++ overload set, and dep_ext comes in no fixed order.
-        var qs: [string]
+        var qs:   [string]
+        var hops: [string]
         for var i: usize = 0; i < n->dep_ext.size(); ++i {
+            var *cf? = dyn_cast<FunctionDecl>(n->dep_ext[i])
+            if cf != &null && OperatorFacts::is_implicit_conv(cf) {
+                var h = self._hop_lambda(unwrap!(cf))
+                if h.size() > 0 && !(h in hops) {
+                    hops.push(h)
+                }
+
+                continue
+            }
+
             var q   = self._spell.qual_name(n->dep_ext[i])
             var at  = qs.size()
             var dup = false
@@ -1198,6 +1215,10 @@ extend EmitIR {
             }
         }
 
+        if qs.is_empty() && hops.is_empty() {
+            return false
+        }
+
         var arrow = last->access_kind == ChainExpr::AccessKind::Arrow
         var lv    = "static_cast<__kairo_R&>(__kairo_r)"
         var fw    = "static_cast<__kairo_R&&>(__kairo_r)"
@@ -1210,9 +1231,33 @@ extend EmitIR {
             "([](auto&& __kairo_r) { return [&]<class __kairo_R = decltype(__kairo_r)>(auto&&... __kairo_a) -> decltype(auto) { if constexpr (__is_pointer(__remove_cvref(__kairo_R))) { ",
         )
 
-        self._dep_ext_tries(n, last, nm, qs, lv, "->", lv, arrow)
+        self._dep_ext_tries(
+            n,
+            last,
+            nm,
+            qs,
+            lv,
+            "->",
+            lv,
+            arrow,
+            hops,
+            "*" + lv,
+        )
+
         self._cg->out()->spell(n->range, " } else { ")
-        self._dep_ext_tries(n, last, nm, qs, fw, sep, obj, !arrow)
+        self._dep_ext_tries(
+            n,
+            last,
+            nm,
+            qs,
+            fw,
+            sep,
+            obj,
+            !arrow,
+            hops,
+            if (arrow) => ("") else => lv.copy(),
+        )
+
         self._cg->out()->spell(n->range, " } }; }(")
         self._cg->out()->unanchored(false)
         self._chain_prefix(ch, ch->steps.size() - 1)
@@ -1228,10 +1273,13 @@ extend EmitIR {
 
     /// One arm of _dep_ext_call, written unanchored: `obj` `sep` `nm` if
     /// the call is well-formed, else each scope's `nm` with `recv` in
-    /// front, else `obj` `sep` `nm` again. `anchor`: this is the arm the
-    /// written separator picks for a receiver of known kind, so its last
-    /// `sep` and `nm` are the step's own tokens, where clang reports a miss
-    /// (as on the call written plainly, _dependent_member_named).
+    /// front, else per conversion of `hops` applied to `base` (none when
+    /// `base` is ""), the result's `nm` and each scope's with the result's
+    /// address in front, else
+    /// `obj` `sep` `nm` again. `anchor`: this is the arm the written
+    /// separator picks for a receiver of known kind, so its last `sep` and
+    /// `nm` are the step's own tokens, where clang reports a miss (as on
+    /// the call written plainly, _dependent_member_named).
     priv fn _dep_ext_tries(self,
                            n:          *CallExpr,
                            last:       *ChainExpr::Step,
@@ -1240,14 +1288,29 @@ extend EmitIR {
                            const obj:  string,
                            const sep:  string,
                            const recv: string,
-                           anchor:     bool) {
+                           anchor:     bool,
+                           const hops: [string],
+                           const base: string) {
         var fa   = "(static_cast<decltype(__kairo_a)&&>(__kairo_a)...)"
         var fa_r = ", static_cast<decltype(__kairo_a)&&>(__kairo_a)...)"
+        // the result is a temporary: it lives to the end of the call's
+        // full-expression, as the view `v.get(i)` reads through does
+        var addr = "([](auto&& __kairo_v) { return __builtin_addressof(__kairo_v); })("
         var mine = obj.copy() + sep + nm + fa
         var s    = "if constexpr (requires { " + mine + "; }) { return " + mine + "; } "
         for var i: usize = 0; i < qs.size(); ++i {
             var call = qs[i].copy() + "(" + recv + fa_r
             s += "else if constexpr (requires { " + call + "; }) { return " + call + "; } "
+        }
+
+        for var h: usize = 0; base.size() > 0 && h < hops.size(); ++h {
+            var hv  = hops[h].copy() + "(" + base + ")"
+            var own = hv.copy() + "." + nm + fa
+            s += "else if constexpr (requires { " + own + "; }) { return " + own + "; } "
+            for var i: usize = 0; i < qs.size(); ++i {
+                var call = qs[i].copy() + "(" + addr + hv + ")" + fa_r
+                s += "else if constexpr (requires { " + call + "; }) { return " + call + "; } "
+            }
         }
 
         s += "else { return " + obj
@@ -1261,6 +1324,29 @@ extend EmitIR {
         }
 
         self._cg->out()->spell(n->range, fa + "; }")
+    }
+
+    /// `@implicit op as` member `f` as a lambda over its own class, which
+    /// deduces the class's parameters from a receiver of it and converts:
+    /// `[]<class T>(Vector<T>& o) -> Slice<T> { ... }`. Its parameters are
+    /// renamed (rename_tparams): a `: type` body's own may share a name.
+    /// A `const self` one takes a const receiver too; the other binds
+    /// none, so a const receiver never reaches it. "" with no Self.
+    priv fn _hop_lambda(self, f: *FunctionDecl) -> string {
+        var *own? = ConversionHop::self_of(f)
+        var *o?   = Speller::rep(Speller::member_owner(f))
+        if own == &null || o == &null || f->return_type == &null {
+            return ""
+        }
+
+        var *was? = self._spell.rename_tparams
+        self._spell.rename_tparams = o
+        var head = self._spell.template_head(o, true)
+        var rec  = self._spell._type(own)
+        var res  = self._spell._type(f->return_type)
+        self._spell.rename_tparams = was
+        var k = if (ConversionHop::const_self(f)) => ("const ") else => ""
+        return "([]" + head + "(" + k + rec + "& __kairo_o) -> " + res + " { return static_cast<" + res + ">(__kairo_o); })"
     }
 
     /// CallLowering's postcondition, checked where it matters: every

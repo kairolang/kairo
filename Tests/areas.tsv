@@ -437,6 +437,7 @@ cli/codegen/cinline_cost_threshold.k	cg.options	tools.kcc
 cli/codegen/cmax_unroll_count.k	cg.options	tools.kcc
 cli/codegen/coverage_prefix_map.k	cg.options	tools.kcc
 cli/codegen/cpu_dispatch.k	cg.target-cpu	sys.gen
+cli/codegen/cxx_flags_kairo_tu.k	cg.options	tools.kcc
 cli/codegen/cxx_std.k	cg.options	tools.kcc
 cli/codegen/cxx_std_reject.k	cg.options	tools.kcc,lang.gates,drv.cli
 cli/codegen/data_sections.k	cg.options	tools.kcc
@@ -481,6 +482,7 @@ cli/codegen/mllvm.k	cg.options	-
 cli/codegen/mllvm_rejected_word.k	cg.backend	cg.options,drv.cli
 cli/codegen/mtune.k	cg.target-cpu	cg.options
 cli/codegen/no_implicit_float.k	cg.options	-
+cli/codegen/no_libc_no_builtin.k	cg.options	target.freestanding
 cli/codegen/no_timestamps.k	cg.options	-
 cli/codegen/omit_frame_pointer.k	cg.options	-
 cli/codegen/opt3_lto_defaults.k	cg.options	drv.link,link.elf,tools.kcc
@@ -803,6 +805,7 @@ cli/kcc/kcc_print_triple_probes.k	tools.kcc	drv.target
 cli/kcc/kcc_pure_cxx_no_runtime.k	tools.kcc	drv.link,link.elf
 cli/kcc/kcc_relative_host.k	mod.paths	interop.include-k,tools.kcc
 cli/kcc/kcc_runtime_own_flags.k	tools.kcc	alloc.heap,cxx.native-inputs,drv.link
+cli/kcc/kcc_sanitize_kairo_tu.k	tools.kcc	cg.options
 cli/kcc/kcc_separate.k	tools.kcc	drv.link,interop.include-k
 cli/kcc/kcc_spaceship_derived.k	ops.overloading	cxx.view,cxx.calls
 cli/kcc/kcc_spaceship_sort.k	ops.overloading	cxx.std-containers,cxx.calls
@@ -881,6 +884,7 @@ cli/linker/musl_thread_stack_size.k	link.elf	drv.caches,drv.target
 cli/linker/no_crt.k	link.core	drv.target
 cli/linker/no_default_libs.k	link.core	drv.target
 cli/linker/no_entry.k	link.core	-
+cli/linker/no_libc_static.k	link.elf	target.freestanding
 cli/linker/now.k	link.elf	link.core
 cli/linker/pe_def.k	link.coff	link.core
 cli/linker/pe_dynamicbase.k	link.coff	-
@@ -1680,6 +1684,7 @@ codegen/generics/duck_extension_member_call.k	generics.unbounded	extend,resolve.
 codegen/generics/duck_extension_member_view.k	generics.unbounded	extend,resolve.members,expr.calls
 codegen/generics/duck_fixed_callee_narrowed_run.k	generics.unbounded	null.narrowing,class.crtp
 codegen/generics/duck_null_argument.k	generics.unbounded	ptr.kinds,expr.calls
+codegen/generics/duck_view_members.k	generics.unbounded	conv.user,extend,resolve.members,expr.calls,cg.plan,lib.slice
 codegen/generics/extension_bounds_conditional_run.k	extend	iface.conformance,expr.overloads
 codegen/generics/fn_spec_finally_run.k	generics.specialization	finally,expr.overloads
 codegen/generics/fn_spec_member_run.k	generics.specialization	class.out-of-line,extend
@@ -2690,6 +2695,7 @@ driver/deep_chain_stack.k	drv.pipeline	ops.builtin
 driver/explain_code.k	diag.registry	-
 driver/explain_sc097_sc226.k	diag.registry	diag.rendering
 driver/explain_unclosed_backtick.k	diag.registry	tooling.api
+driver/freestanding_built_sysroot.k	target.freestanding	drv.target
 driver/freestanding_no_runtime.k	target.freestanding	drv.caches
 driver/freestanding_thumbv7m_soft_float_abi.k	target.freestanding	cg.target-cpu
 driver/glibc_floor_warning.k	drv.link	link.elf
