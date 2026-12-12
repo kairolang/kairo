@@ -473,6 +473,7 @@ cli/codegen/march.k	cg.target-cpu	cg.options
 cli/codegen/mcpu.k	cg.target-cpu	drv.cli
 cli/codegen/mcpu_x86_64_level.k	cg.target-cpu	drv.cli
 cli/codegen/mfeatures.k	cg.options	cg.target-cpu
+cli/codegen/mfeatures_arm_defaults.k	cg.options	cg.target-cpu
 cli/codegen/mllvm.k	cg.options	-
 cli/codegen/mllvm_rejected_word.k	cg.backend	cg.options,drv.cli
 cli/codegen/mtune.k	cg.target-cpu	cg.options
@@ -1585,6 +1586,7 @@ codegen/for_ptr_binder_const_element.k	iter.for-loops	cxx.std-containers,sema.co
 codegen/fp_semantics/contract_default.k	cg.options	ops.semantics,cg.target-cpu
 codegen/fp_semantics/contract_explicit_on.k	cg.options	cg.target-cpu,ops.semantics
 codegen/fp_semantics/contract_fma_aarch64.k	cg.options	ops.semantics,cg.target-cpu
+codegen/fp_semantics/contract_fma_arm_features.k	cg.options	cg.target-cpu,ops.semantics
 codegen/fp_semantics/contract_fma_target.k	cg.options	cg.target-cpu,ops.semantics
 codegen/fp_semantics/contract_fold_baseline.k	cg.options	ops.semantics
 codegen/fp_semantics/contract_header.k	cg.options	cxx.headers,cxx.calls

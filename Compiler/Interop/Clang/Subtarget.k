@@ -216,6 +216,66 @@ pub fn subtarget_features(const triple: string,
     return out
 }
 
+/// The words to write after the feature words `feats` so that every reader
+/// of the line reaches the subtarget reading `feats` in order gives, which
+/// is what Sema asks (subtarget_features): later words win, and each word
+/// brings its implications (`+vfp4` turns on `fp16`, `-fp16` turns `vfp4`
+/// off). clang does not read them that way. It keeps each name's last word
+/// and hands the backend the survivors sorted, every `+` before every `-`,
+/// so a driver default `-fp16` or `-vfp4d16` ahead of the user's `+vfp4`
+/// still clears vfp4 in the backend. One word per name whose last word
+/// disagrees with the in-order result, and per unnamed feature the in-order
+/// result moved off the CPU's own value. After them the line is closed
+/// under implication, so any order of applying it gives the same set, and
+/// reading the fixed line in order still gives that set too.
+pub fn feature_fixups(const triple: string, const cpu: string, const feats: string) -> [string] {
+    var out:   [string]
+    var on              = subtarget_features(triple, cpu, feats)
+    var base            = subtarget_features(triple, cpu, "")
+    var known           = subtarget_feature_names(triple)
+    var names: [string]
+    var last:  [bool]
+    for var w in split(feats, ',' as u8, false) {
+        if w.size() < 2 || (w.data()[0] != ('+' as u8) && w.data()[0] != ('-' as u8)) {
+            continue
+        }
+
+        var n     = w[1..w.size()].copy()
+        var plus  = w.data()[0] == ('+' as u8)
+        var found = false
+        for i in 0..names.size() {
+            if names[i] == n {
+                last[i] = plus
+                found   = true
+            }
+        }
+
+        if !found {
+            names.push(n.copy())
+            last.push(plus)
+        }
+    }
+
+    for const *n in known {
+        var want  = *n in on
+        var named = false
+        for i in 0..names.size() {
+            if names[i] == *n {
+                named = true
+                if last[i] != want {
+                    out.push((if (want) => ("+") else => "-") + *n)
+                }
+            }
+        }
+
+        if !named && want != (*n in base) {
+            out.push((if (want) => ("+") else => "-") + *n)
+        }
+    }
+
+    return out
+}
+
 /// `names` as feature words: `+a,+b`.
 pub fn feature_words(const names: [string]) -> string {
     var out = ""

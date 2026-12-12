@@ -94,7 +94,10 @@ import Interop::Clang::ClangInstance::{
     setup_target,
 }
 import Interop::Clang::ClangLocMap::ClangLocMap
-import Interop::Clang::Subtarget::subtarget_fuses
+import Interop::Clang::Subtarget::{
+    feature_fixups,
+    subtarget_fuses,
+}
 import Location::SourceManager::SourceManager
 import Native::SharedVFS::{
     shared_layer_sync_cwd,
@@ -412,6 +415,9 @@ pub class ClangBackend {
     /// Kairo's default contraction on this target (_decide_contract), set
     /// with _target_args.
     priv var _contract: string = "off"
+    /// -target-feature words written after extra_cc1 so the backend reads
+    /// the line as Sema does (_driver_target_args), set with _target_args.
+    priv var _feature_fixups: [string]
 
     priv var _mu:      kairo::std::Mutex         ///< serializes startup against itself
     priv var _started: bool              = false
@@ -1006,8 +1012,59 @@ pub class ClangBackend {
             self._target_args.push(a.copy())
         }
 
+        // The user's feature words follow the driver's defaults on the line
+        // and must win over them in the backend as they do in Sema's query
+        // (feature_fixups). A line with no words of the user's is clang's
+        // own and already agrees.
+        var user_feats = false
+        for *a in self._cfg.extra_cc1 {
+            user_feats = user_feats || *a == "-target-feature"
+        }
+
+        var cpu   = ""
+        var feats = ""
+        if user_feats && self._line_target(&cpu, &feats) {
+            self._feature_fixups = feature_fixups(
+                self._clang_triple(),
+                cpu,
+                feats,
+            )
+        }
+
         self._contract = self._decide_contract()
         return copy_strings(self._target_args)
+    }
+
+    /// The compile line's CPU and feature words, in line order: the last
+    /// -target-cpu and every -target-feature of the driver probe and of
+    /// extra_cc1. False under -msoft-float.
+    priv fn _line_target(self, cpu: *string, feats: *string) -> bool {
+        var words = copy_strings(self._target_args)
+        for *a in self._cfg.extra_cc1 {
+            words.push(a->copy())
+        }
+
+        for var i: usize = 0; i < words.size(); ++i {
+            if words[i] == "-msoft-float" {
+                return false
+            }
+
+            if i + 1 >= words.size() {
+                continue
+            }
+
+            if words[i] == "-target-cpu" {
+                *cpu = words[i + 1].copy()
+            } else if words[i] == "-target-feature" {
+                if !feats->is_empty() {
+                    *feats += ","
+                }
+
+                *feats += words[i + 1].copy()
+            }
+        }
+
+        return true
     }
 
     /// Kairo's default contraction on this target: `on` where the target
@@ -1020,35 +1077,13 @@ pub class ClangBackend {
     /// pair to the optimizer. The test per architecture and type is
     /// subtarget_fuses; wasm and MIPS never fuse a scalar.
     ///
-    /// The CPU and features are the compile line's own (the last
-    /// -target-cpu and every -target-feature of the driver probe and of
-    /// extra_cc1), so --march, --mcpu and --mfeatures all count.
+    /// The CPU and features are the compile line's own (_line_target), so
+    /// --march, --mcpu and --mfeatures all count.
     priv fn _decide_contract(self) -> string {
         var cpu   = ""
         var feats = ""
-        var words = copy_strings(self._target_args)
-        for *a in self._cfg.extra_cc1 {
-            words.push(a->copy())
-        }
-
-        for var i: usize = 0; i < words.size(); ++i {
-            if words[i] == "-msoft-float" {
-                return "off"
-            }
-
-            if i + 1 >= words.size() {
-                continue
-            }
-
-            if words[i] == "-target-cpu" {
-                cpu = words[i + 1].copy()
-            } else if words[i] == "-target-feature" {
-                if !feats.is_empty() {
-                    feats += ","
-                }
-
-                feats += words[i + 1].copy()
-            }
+        if !self._line_target(&cpu, &feats) {
+            return "off"
         }
 
         var triple = self._clang_triple()
@@ -1385,6 +1420,11 @@ pub class ClangBackend {
         // (Uninitialized<T> in destroy) stopped inlining; Tests/alloc/perf.k
         // and the container perf pins went from no call to one.
         for *a in self._cfg.extra_cc1 {
+            self._arg(&*argv, (*a))
+        }
+
+        for *a in self._feature_fixups {
+            self._arg(&*argv, "-target-feature")
             self._arg(&*argv, (*a))
         }
 
