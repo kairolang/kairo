@@ -1028,6 +1028,10 @@ pub class <D: type> RecursiveASTVisitor {
                 return self.dyn()->traverse_type_of_expr(
                     cast<Expressions::TypeOfExpr>(e),
                 )
+            } case ExprKind::OffsetOfExpr {
+                return self.dyn()->traverse_offset_of_expr(
+                    cast<Expressions::OffsetOfExpr>(e),
+                )
             } case ExprKind::EvalExpr {
                 return self.dyn()->traverse_eval_expr(
                     cast<Expressions::EvalExpr>(e),
@@ -1836,6 +1840,20 @@ pub class <D: type> RecursiveASTVisitor {
         return n
     }
 
+    /// The operand through `&operand`, the one node that holds it; the type
+    /// form, typed, has neither (OffsetOfExpr).
+    fn traverse_offset_of_expr(self, n: *Expressions::OffsetOfExpr) -> *Expressions::OffsetOfExpr {
+        if self.dyn()->walkup_offset_of_expr(n) == false {
+            return n
+        }
+
+        if n->addr != &null {
+            self.dyn()->dispatch_expr(n->addr)
+        }
+
+        return n
+    }
+
     fn traverse_paren_expr(self, n: *Expressions::ParenExpr) -> *Expressions::ParenExpr {
         if self.dyn()->walkup_paren_expr(n) == false {
             return n
@@ -2279,6 +2297,14 @@ pub class <D: type> RecursiveASTVisitor {
         return self.dyn()->visit_type_of_expr(n)
     }
 
+    fn walkup_offset_of_expr(self, n: *Expressions::OffsetOfExpr) -> bool {
+        if self.dyn()->visit_expr(n) == false {
+            return false
+        }
+
+        return self.dyn()->visit_offset_of_expr(n)
+    }
+
     fn walkup_paren_expr(self, n: *Expressions::ParenExpr) -> bool {
         if self.dyn()->visit_expr(n) == false {
             return false
@@ -2522,6 +2548,10 @@ pub class <D: type> RecursiveASTVisitor {
     }
 
     fn visit_type_of_expr(self, n: *Expressions::TypeOfExpr) -> bool {
+        return true
+    }
+
+    fn visit_offset_of_expr(self, n: *Expressions::OffsetOfExpr) -> bool {
         return true
     }
 

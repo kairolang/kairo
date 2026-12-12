@@ -2343,6 +2343,59 @@ pub class <T: type> ControlTyping {
         return &null
     }
 
+    /// `offsetof`. The type form (ChainBinding set type_arg) is a usize:
+    /// its path is typed as a value of that type would read it, and `addr`
+    /// is dropped untyped, so no later pass reads the type's name as a
+    /// value. The object form is `addr`, `&operand` under `&`'s own rules,
+    /// made raw as `unsafe &x` makes it; nothing is read from the object.
+    fn type_offsetof(self, n: *Expressions::OffsetOfExpr, expected: *Type?) -> *Type? {
+        self.dyn()->cb.enter_offsetof(n)
+        if n->type_arg != &null {
+            self.dyn()->type_of(n->operand, &null)
+            self.dyn()->cb.leave_offsetof()
+            n->addr = null
+            if self.dyn()->propagate(n, n->operand) {
+                return &null
+            }
+
+            return self.dyn()->tu.builtin(BuiltinKind::USize)
+        }
+
+        if n->addr == &null {
+            self.dyn()->cb.leave_offsetof()
+            self.dyn()->mark_unknown(n)
+            return &null
+        }
+
+        var t: *Type? = self.dyn()->type_of(unwrap!(n->addr), &null)
+        self.dyn()->cb.leave_offsetof()
+        if self.dyn()->propagate(n, n->addr) {
+            return &null
+        }
+
+        if t == &null {
+            return &null
+        }
+
+        return self.raw_address(t)
+    }
+
+    /// An address `&x` made, as `unsafe &x` makes it: the same pointee
+    /// behind a raw pointer. Anything that is no safe pointer is returned
+    /// as it is.
+    fn raw_address(self, t: *Type?) -> *Type? {
+        if t != &null
+            && self.dyn()->tu.pointee(t) != &null
+            && !self.dyn()->tu.is_unsafe_ptr(unwrap!(t)) {
+            return self.dyn()->sc->types->pointer(
+                self.dyn()->tu.pointee(t),
+                true,
+            )
+        }
+
+        return t
+    }
+
     fn type_eval(self, n: *Expressions::EvalExpr, expected: *Type?) -> *Type? {
         var t: *Type? = self.dyn()->type_of(n->operand, expected)
         if self.dyn()->propagate(n, n->operand) {
@@ -2388,16 +2441,8 @@ pub class <T: type> ControlTyping {
             n->operand,
         )
 
-        if u != &null
-            && u->is_prefix()
-            && u->op_token.kind == TokenKind::OpAmp
-            && t != &null
-            && self.dyn()->tu.pointee(t) != &null
-            && !self.dyn()->tu.is_unsafe_ptr(unwrap!(t)) {
-            return self.dyn()->sc->types->pointer(
-                self.dyn()->tu.pointee(t),
-                true,
-            )
+        if u != &null && u->is_prefix() && u->op_token.kind == TokenKind::OpAmp {
+            return self.raw_address(t)
         }
 
         return t

@@ -121,6 +121,7 @@ import AST::Node::Expressions::{
     BinaryOperatorExpr,
     CallExpr,
     NamedInitializerExpr,
+    OffsetOfExpr,
     SubscriptExpr,
     TypeCastExpr,
     UnaryOperatorExpr,
@@ -343,6 +344,18 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
             }
 
             self._check(st->resolved_decl, st->range, through, false, via)
+        }
+
+        return true
+    }
+
+    /// The type form of `offsetof` names its fields through no object and is
+    /// out of the walk once typed (OffsetOfExpr); its path is checked here
+    /// as the object form's is through `&operand`.
+    fn visit_offset_of_expr(self, n: *OffsetOfExpr) -> bool {
+        var *ch? = dyn_cast<ChainExpr>(n->operand)
+        if n->addr == &null && ch != &null {
+            self.visit_chain_expr(unwrap!(ch))
         }
 
         return true

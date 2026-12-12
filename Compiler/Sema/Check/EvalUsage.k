@@ -406,6 +406,9 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
             self.rec_type(cast<Expressions::SizeOfExpr>(e)->type_arg, e->range)
         } else if isa<Expressions::AlignOfExpr>(e) {
             self.rec_type(cast<Expressions::AlignOfExpr>(e)->type_arg, e->range)
+        } else if isa<Expressions::OffsetOfExpr>(e)
+            && cast<Expressions::OffsetOfExpr>(e)->type_arg != &null {
+            self.rec_type(unwrap!(cast<Expressions::OffsetOfExpr>(e)->type_arg), e->range)
         } else if isa<Expressions::TypeTraitExpr>(e) {
             self.rec_type(
                 cast<Expressions::TypeTraitExpr>(e)->type_arg,
@@ -1924,6 +1927,11 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             || isa<Expressions::TypeOfExpr>(e)
             || isa<Expressions::TypeTraitExpr>(e) {
             return &null
+        }
+
+        // the type form is a layout fact; the object form an address
+        if isa<Expressions::OffsetOfExpr>(e) {
+            return if (cast<Expressions::OffsetOfExpr>(e)->type_arg != &null) => (&null) else => e
         }
 
         // A type test: its operands are types. _impl_tests reports the forms

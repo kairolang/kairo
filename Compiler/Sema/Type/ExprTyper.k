@@ -942,6 +942,11 @@ pub class ExprTyper
                     cast<Expressions::TypeOfExpr>(e),
                     expected,
                 )
+            } case ExprKind::OffsetOfExpr {
+                return self.type_offsetof(
+                    cast<Expressions::OffsetOfExpr>(e),
+                    expected,
+                )
             } case ExprKind::EvalExpr {
                 return self.type_eval(cast<Expressions::EvalExpr>(e), expected)
             } case ExprKind::UnsafeExpr {

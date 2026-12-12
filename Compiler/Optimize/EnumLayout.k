@@ -160,6 +160,7 @@ import AST::DeclFacts::{
     decl_is_instance,
     decl_layout,
     decl_methods,
+    decl_name,
     decl_pattern,
     decl_requires_clause,
     decl_stored_fields,
@@ -215,6 +216,7 @@ import AST::Node::Expressions::{
     CallExpr,
     CastMode,
     NamedInitializerExpr,
+    OffsetOfExpr,
     PanicOp,
     PanicOpExpr,
     ParenExpr,
@@ -1188,6 +1190,51 @@ pub class EnumLayoutQuery {
     /// pins it: an ADT instance's predicted size is a static_assert beside
     /// it.
     priv fn _plain_record_size(self, d_in: *Decl?, size: *u64, align: *u64) -> bool {
+        return self._plain_layout(d_in, size, align, &null, &null)
+    }
+
+    /// Where the field `f` of the plain record `d_in` starts, in bytes, in
+    /// the layout _plain_record_size answers the size of (the stored
+    /// order, `@packed` and `@align` applied). False wherever that answers
+    /// no size, and for a field that is not one of `d_in`'s per-object ones.
+    pub fn field_offset(self, d_in: *Decl?, f: *Declarations::FieldDecl, off: *u64) -> bool {
+        var sz: u64 = 0
+        var al: u64 = 0
+        return self._plain_layout(d_in, &sz, &al, f, off)
+    }
+
+    /// Where the last of `path` starts in a `t`, in bytes: each field's
+    /// field_offset in the record that holds it, summed, `path[i + 1]` being
+    /// a field of `path[i]`'s type. False where a record on the way is a
+    /// generic instance (its layout is the backend's) or field_offset
+    /// answers nothing.
+    pub fn path_offset(self, t_in: *Type?, path: *[*Declarations::FieldDecl], off: *u64) -> bool {
+        var *t?      = t_in
+        var sum: u64 = 0
+        for var i: usize = 0; i < path->size(); ++i {
+            var *c? = if (t != &null && unwrap!(t)->canonical != &null) => (unwrap!(t)->canonical) else => t
+            var *rt?     = dyn_cast_if_present<RecordType>(canon_unqual(c))
+            var fo:  u64 = 0
+            if rt == &null || rt->args.size() > 0 || !self.field_offset(rt->decl, (*path)[i], &fo) {
+                return false
+            }
+
+            sum += fo
+            t = (*path)[i]->type_
+        }
+
+        *off = sum
+        return true
+    }
+
+    /// _plain_record_size, and the offset of `want` into `at` when it is
+    /// one of the record's fields (false when it is not).
+    priv fn _plain_layout(self,
+                          d_in:  *Decl?,
+                          size:  *u64,
+                          align: *u64,
+                          want:  *Declarations::FieldDecl?,
+                          at:    *u64?) -> bool {
         if self._plain_fields(d_in) == &null {
             return false
         }
@@ -1196,6 +1243,7 @@ pub class EnumLayoutQuery {
         var plan          = self.field_plan(d)
         var sizes:  [u64]
         var aligns: [u64]
+        var k:      usize = usize::MAX
         for var i: usize = 0; i < plan.fields.size(); ++i {
             var fs: u64 = 0
             var fa: u64 = 0
@@ -1203,8 +1251,16 @@ pub class EnumLayoutQuery {
                 return false
             }
 
+            if want != &null && plan.fields[i] == want {
+                k = i
+            }
+
             sizes.push(fs)
             aligns.push(fa)
+        }
+
+        if want != &null && k == usize::MAX {
+            return false
         }
 
         self._record_extent(
@@ -1215,6 +1271,8 @@ pub class EnumLayoutQuery {
             aligns,
             size,
             align,
+            k,
+            at,
         )
 
         return true
@@ -1227,7 +1285,8 @@ pub class EnumLayoutQuery {
     /// packed record's members sit at alignment 1 unless a member's own
     /// `@align` says otherwise; a member's `@align` raises its alignment
     /// (in a packed record it IS its alignment); the record's `@align`
-    /// raises the whole, and the size rounds up to it.
+    /// raises the whole, and the size rounds up to it. Where `fields[field]`
+    /// starts goes to `at` when both are given.
     priv fn _record_extent(self,
                            d:            *Decl,
                            const fields: [*Declarations::FieldDecl],
@@ -1235,7 +1294,9 @@ pub class EnumLayoutQuery {
                            const sizes:  [u64],
                            const aligns: [u64],
                            size:         *u64,
-                           align:        *u64) {
+                           align:        *u64,
+                           field:        usize = usize::MAX,
+                           at:           *u64? = null) {
         var packed     = AttrFacts::is_packed(d)
         var want       = AttrFacts::align_of(d)
         var off:   u64 = 0
@@ -1250,7 +1311,12 @@ pub class EnumLayoutQuery {
                 fa = fal
             }
 
-            off = self._round(off, fa) + sizes[k]
+            off = self._round(off, fa)
+            if k == field && at != &null {
+                *at = off
+            }
+
+            off += sizes[k]
             if fa > al {
                 al = fa
             }
@@ -3479,6 +3545,8 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     /// so without this a payload reaching its own enum (`Loop { body: [Op] }`)
     /// re-enters _build until the stack runs out
     priv var building: [*Declarations::EnumDecl]
+    /// Records and functions around the walk: 0 at namespace scope.
+    priv var _scopes: u32 = 0
 
     fn EnumLayoutLowering(self, sc: *SemaContext) {
         self.sc    = sc
@@ -3517,14 +3585,99 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     /// (EnumLayoutQuery::field_plan): before FieldInitLowering takes the
     /// field initializers the order is decided from.
     fn transform_struct_decl(self, n: *Declarations::StructDecl) -> [*Decl] {
+        self._scopes += 1
         var out = ASTWriter<EnumLayoutLowering>::transform_struct_decl(self, n)
+        self._scopes -= 1
         EnumLayoutQuery(self.sc).field_plan(n)
         return out
     }
 
     fn transform_class_decl(self, n: *Declarations::ClassDecl) -> [*Decl] {
+        self._scopes += 1
         var out = ASTWriter<EnumLayoutLowering>::transform_class_decl(self, n)
+        self._scopes -= 1
         EnumLayoutQuery(self.sc).field_plan(n)
+        return out
+    }
+
+    fn transform_function_decl(self, n: *Declarations::FunctionDecl) -> [*Decl] {
+        self._scopes += 1
+        var out = ASTWriter<EnumLayoutLowering>::transform_function_decl(
+            self,
+            n,
+        )
+
+        self._scopes -= 1
+        return out
+    }
+
+    /// The type form of `offsetof` becomes its constant wherever the plain
+    /// layout rule knows the record (path_offset), the field order being
+    /// decided by now: the backend's own offsetof checks access, and a
+    /// namespace-scope initializer is no friend of the record. Elsewhere (a
+    /// generic instance, a record the rule cannot lay out) the layout is the
+    /// backend's alone, so a field C++ sees as non-public is refused at
+    /// namespace scope, where nothing could reach it.
+    fn transform_offset_of_expr(self, n: *OffsetOfExpr) -> *Expr {
+        var *out = ASTWriter<EnumLayoutLowering>::transform_offset_of_expr(
+            self,
+            n,
+        )
+
+        var *ch? = n->head_chain()
+        if n->type_arg == &null || n->is_folded || ch == &null || n->operand != ch {
+            return out
+        }
+
+        var path: [*Declarations::FieldDecl]
+        for var i = (n->path_start as usize); i < unwrap!(ch)->steps.size(); ++i {
+            var *f? = dyn_cast_if_present<Declarations::FieldDecl>(
+                unwrap!(ch)->steps.get(i)->resolved_decl,
+            )
+
+            if f == &null {
+                return out
+            }
+
+            path.push(unwrap!(f))
+        }
+
+        var off: u64 = 0
+        if EnumLayoutQuery(self.sc).path_offset(n->type_arg, &path, &off) {
+            n->folded    = off
+            n->is_folded = true
+            return out
+        }
+
+        if self._scopes > 0 {
+            return out
+        }
+
+        for var i: usize = 0; i < path.size(); ++i {
+            var *f = path[i]
+            if f->is_public()
+                || (!f->has_visibility() && default_visibility_of(f) == VisibilityKind::Public) {
+                continue
+            }
+
+            var nm  = decl_name(f, self.sc->ctx)
+            var *st = unwrap!(ch)->steps.get((n->path_start as usize) + i)
+            var b = self.sc->diag->report(
+                DiagID::SC001E,
+                st->range.start,
+                f"'offsetof' of '{nm}' cannot be taken at namespace scope: only the backend knows its record's layout, and '{nm}' is not public; take it in a function, or make '{nm}' 'pub'",
+            )
+
+            b.first(st->range)
+            b.note(f->range.start, f"'{nm}' is declared here")->child_first(
+                f->range,
+            )
+
+            b.emit()
+            n->poison()
+            return out
+        }
+
         return out
     }
 

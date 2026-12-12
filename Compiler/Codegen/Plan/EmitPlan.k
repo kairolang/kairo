@@ -128,6 +128,7 @@ import AST::Node::Expressions::{
     ClosureExpr,
     ConstraintExpr,
     EvalExpr,
+    OffsetOfExpr,
     SizeOfExpr,
     SubscriptExpr,
     TypeCastExpr,
@@ -1125,6 +1126,12 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                     cast<AlignOfExpr>(e)->type_arg,
                     PlanNeed::Complete,
                 )
+            } case ExprKind::OffsetOfExpr {
+                // the type form's record is laid out, as sizeof's is
+                var *o = cast<OffsetOfExpr>(e)
+                if o->type_arg != &null {
+                    self._admit_type(unwrap!(o->type_arg), PlanNeed::Complete)
+                }
             } case ExprKind::TypeTraitExpr {
                 // clang's trivially-* builtins need the type complete, as sizeof does.
                 self._admit_type(

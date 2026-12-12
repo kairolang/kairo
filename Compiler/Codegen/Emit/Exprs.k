@@ -83,6 +83,7 @@ import AST::Node::Expressions::{
     ImplicitBoundaryCastExpr,
     InitListExpr,
     NamedInitializerExpr,
+    OffsetOfExpr,
     PackExpansionExpr,
     PanicOp,
     PanicOpExpr,
@@ -129,6 +130,56 @@ import Codegen::Spell::Spell::Speller
 import Sema::Type::TargetFeatures::file_line_text
 
 extend EmitIR {
+    /// `offsetof`: the object form is its `&operand`, the raw pointer and
+    /// the safe one being one pointer to the backend. The type form is
+    /// `__builtin_offsetof` over the type and the field steps after it.
+    priv fn _offsetof(self, n: *OffsetOfExpr) {
+        if n->type_arg == &null {
+            if n->addr == &null {
+                self._ice(n->range, "EmitIR: an offsetof with no operand")
+                return
+            }
+
+            self.emit(unwrap!(n->addr))
+            return
+        }
+
+        // folded (EnumLayoutLowering): no backend offsetof, so no access check on a priv field
+        if n->is_folded {
+            self._cg->out()->spell(
+                n->range,
+                "static_cast<" + builtin_info(BuiltinKind::USize)->cxx + f">({n->folded}ULL)",
+            )
+
+            return
+        }
+
+        var *ch? = dyn_cast<ChainExpr>(n->operand)
+        if ch == &null {
+            self._ice(
+                n->range,
+                "EmitIR: offsetof of a type whose path is no chain",
+            )
+
+            return
+        }
+
+        self._cg->out()->spell(
+            n->range,
+            "__builtin_offsetof(" + self._spell._type(n->type_arg) + ",",
+        )
+
+        for var i = (n->path_start as usize); i < ch->steps.size(); ++i {
+            if i > (n->path_start as usize) {
+                self._cg->out()->spell(n->range, ".")
+            }
+
+            self._member_name(ch->steps.get(i))
+        }
+
+        self._cg->out()->spell(n->range, ")")
+    }
+
     /// A character literal is its own bytes with C++'s `U` prefix: a
     /// `char` is a Unicode scalar value and lowers to `char32_t`, and a
     /// plain `'...'` is a one-byte `char` literal, which clang rejects for
@@ -265,6 +316,8 @@ extend EmitIR {
                         cast<AlignOfExpr>(e)->type_arg,
                     ) + ")",
                 )
+            } case ExprKind::OffsetOfExpr {
+                self._offsetof(cast<OffsetOfExpr>(e))
             } case ExprKind::TypeTraitExpr {
                 var *tt = cast<TypeTraitExpr>(e)
                 self._cg->out()->spell(

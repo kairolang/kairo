@@ -11,7 +11,6 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 ffi "c++" import "utility"
@@ -127,7 +126,6 @@ pub
 eval DEFAULT_WASM_STACK_SIZE: i32 = 65536 ///< --wasm-stack-size
 pub
 eval DEFAULT_TEST_EXIT_CODE: i32 = 1 ///< --test-exit-code
-
 
 /// The values -O accepts after the `O`. `g` is clang's -Og, which it treats
 /// as -O1; CodeGenOptions::from_args does the mapping.
@@ -374,7 +372,496 @@ priv fn _amt_mode_choices() -> [string] {
 }
 
 pub fn register_kairo_flags(cmd: *Command) {
-    //  IDENTITY
+    // Headings in the order --help prints them; each flag below sits under
+    // the heading named by the last section() call before it.
+    cmd->section("Build and output")
+    cmd->section("Inputs, paths and caches")
+    cmd->section("Language and checks")
+    cmd->section("Code generation and optimisation")
+    cmd->section("Target and CPU")
+    cmd->section("Linking and libraries")
+    cmd->section("Diagnostics and progress")
+    cmd->section("Information and tools")
+
+    cmd->section("Build and output")
+
+    cmd->define<FlagKind::String>(
+        "output",
+        "o",
+        "output",
+        "write the output to this file: the executable or library, or with -c the one object",
+        "",
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "compile-only",
+        "c",
+        "compile-only",
+        "compile only, do not link",
+        false,
+    )
+
+    cmd->define<FlagKind::String>(
+        "emit",
+        "",
+        "emit",
+        "comma-separated output types: obj,asm,llvm-ir,llvm-bc (any other value is an error)",
+        "obj",
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "emit-asm",
+        "S",
+        "emit-asm",
+        "emit assembly output (sugar for --emit asm)",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "type-check-only",
+        "",
+        "type-check-only",
+        "stop after type checking, no codegen or linking",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "syntax-only",
+        "",
+        "syntax-only",
+        "stop after parsing and report only syntax errors, no sema or codegen",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "shared",
+        "",
+        "shared",
+        "produce a shared library (.so / .dylib / .dll); not available on static-only sysroots (musl)",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "static",
+        "",
+        "static",
+        "produce a statically linked binary or archive",
+        false,
+    )
+
+    cmd->define<FlagKind::I32>(
+        "threads",
+        "",
+        "threads",
+        "parallelism for compilation, also the lld --threads count (0 = logical CPU count)",
+        0i32,
+        0i32,
+        1024i32,
+    )
+
+    cmd->define<FlagKind::String>(
+        "emit-headers",
+        "",
+        "emit-headers",
+        "write each non-entry module's C++ interop header under this directory (skipped when sema reports errors)",
+        "",
+    )
+
+    cmd->section("Inputs, paths and caches")
+
+    cmd->define<FlagKind::StringList>(
+        "include-dirs",
+        "I",
+        "include",
+        "search dir for .k imports AND a clang -I for C/C++ inputs and ffi headers (repeatable)",
+    )
+
+    // -x applies to the inputs that FOLLOW it, so the parser tags each input
+    // with the value in force when it is seen (ParsedArgs::inputs).
+    cmd->define<FlagKind::String>(
+        "language",
+        "x",
+        "language",
+        "treat the following inputs as <lang>: kairo, or a clang type (c, c++, objective-c, objective-c++, ir, c-header, c++-header, ...); none = by extension",
+        "",
+    )
+
+    cmd->tag_positionals_with("language")
+
+    cmd->define<FlagKind::StringList>(
+        "cxx-include",
+        "",
+        "cxx-include",
+        "adds -I for clang only, not a .k search dir; identical to --ffi-include (repeatable)",
+    )
+
+    cmd->define<FlagKind::StringList>(
+        "ffi-include",
+        "",
+        "ffi-include",
+        "adds -I for clang only, not a .k search dir; identical to --cxx-include (repeatable)",
+    )
+
+    cmd->define<FlagKind::String>(
+        "cache-dir",
+        "",
+        "cache-dir",
+        "directory for object files, kept, and the incremental object cache (default: objects in a temp dir removed after linking, . with -c, and the object cache in the per-user cache directory)",
+        "",
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "no-cache",
+        "",
+        "no-cache",
+        "bypass every persistent cache and precompiled library, for reads and writes: the Kairo library, runtime and LTO objects, the incremental object cache, incremental Sema records and sysroots under the toolchain cache (also KAIRO_NO_CACHE=1, which kcc, kld and ksys honour)",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "force-recompile",
+        "",
+        "force-recompile",
+        "ignore the incremental object cache and the runtime cache: compile everything",
+        false,
+    )
+
+    cmd->define<FlagKind::String>(
+        "sysroot",
+        "",
+        "sysroot",
+        "system root for headers and linking; a --target with a bundled <prefix>/sysroot/<target> uses that instead",
+        "",
+    )
+
+    cmd->define<FlagKind::String>(
+        "working-dir",
+        "",
+        "working-dir",
+        "override working directory for all relative path resolution",
+        "",
+    )
+
+    cmd->section("Language and checks")
+
+    cmd->define<FlagKind::Feature>(
+        "unsafe",
+        "permit unsafe{} blocks (-fno-unsafe makes them an error)",
+    )
+
+    cmd->define<FlagKind::Feature>("exceptions", "C++ style exception handling")
+
+    cmd->define<FlagKind::Feature>(
+        "implicit-conv",
+        "allow implicit type conversions (on)",
+    )
+
+    cmd->define<FlagKind::Feature>(
+        "cxx-implicit-conv",
+        "at a call into C++, apply the implicit conversions C++ would (off: write 'as T')",
+    )
+
+    cmd->define(
+        FlagDef::str_c(
+            "cxx-std",
+            "",
+            "cxx-std",
+            "C++ standard for interop: c++20|c++23|c++26, or the gnu++ spelling of each (default: c++23)",
+            "c++23",
+            _cxx_std_choices(),
+            "c++23",
+        ),
+    )
+
+    cmd->define(
+        FlagDef::str_c(
+            "c-std",
+            "",
+            "c-std",
+            "C standard for C inputs: c89|c99|c11|c17|c23, or the gnu spelling of each (default: c17)",
+            "c17",
+            _c_std_choices(),
+            "c17",
+        ),
+    )
+
+    cmd->define<FlagKind::StringList>(
+        "define",
+        "D",
+        "",
+        "define a preprocessor macro for Kairo source (not forwarded to clang): -DNAME or -DNAME=VALUE (repeatable)",
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "no-unsafe",
+        "",
+        "no-unsafe",
+        "treat any unsafe{} block or expression as a compile error (same as -fno-unsafe)",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "no-ffi",
+        "",
+        "no-ffi",
+        "error on any ffi\"...\" import or ffi block (C and C++) in the program's own files",
+        false,
+    )
+
+    cmd->section("Code generation and optimisation")
+
+    // ONE key for every -O spelling, so the last one given wins: -O2 -Os is
+    // -Os, as in clang. -Ofast is rejected, not mapped, because it changes
+    // floating-point semantics and is a separate decision.
+    cmd->define(
+        FlagDef::str_c(
+            "opt",
+            "O",
+            "",
+            "optimization level: -O0 (default), -O1, -O2, -O3 (adds thin LTO), -O4 (-O3 with full LTO and the linker's own optimizations), -Os, -Oz; -O and -Og are -O1",
+            "0",
+            _opt_level_choices(),
+            "1",
+        ),
+    )
+
+    cmd->define(
+        FlagDef::str_c(
+            "profile",
+            "",
+            "profile",
+            "build profile: debug (-O0 -g), release (-O2), min-size (-Os); an explicit -O or -g wins",
+            "debug",
+            _profile_choices(),
+            "debug",
+        ),
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "debug-info",
+        "g",
+        "",
+        "emit debug information: DWARF, or CodeView on MSVC targets",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "no-debug-info",
+        "",
+        "g0",
+        "explicitly disable debug info emission",
+        false,
+    )
+
+    cmd->define(
+        FlagDef::str_c(
+            "lto",
+            "",
+            "lto",
+            "link-time optimization: off|thin|full (default: thin at -O3, full at -O4, off otherwise; off where the target has none and for -c)",
+            "off",
+            _lto_choices(),
+            "off",
+        ),
+    )
+
+    cmd->define(
+        FlagDef::str_c(
+            "fp-model",
+            "",
+            "fp-model",
+            "floating-point semantics: precise|strict|fast (default: precise)",
+            "precise",
+            _fp_model_choices(),
+            "precise",
+        ),
+    )
+
+    cmd->define<FlagKind::Feature>(
+        "fast-math",
+        "aggressive floating-point optimisations (may break IEEE754 compliance)",
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "strip",
+        "",
+        "strip",
+        "strip all symbols from output; wins over --strip-debug",
+        false,
+    )
+
+    cmd->section("Target and CPU")
+
+    cmd->define<FlagKind::String>(
+        "target",
+        "",
+        "target",
+        "target triple: arch-vendor-os-abi (e.g. x86_64-unknown-linux-gnu)",
+        "",
+    )
+
+    cmd->define<FlagKind::String>(
+        "mcpu",
+        "",
+        "mcpu",
+        "target CPU (e.g. apple-m1, znver3, cortex-a72), native, or baseline (the target's default CPU); wins over --march. use --print-cpus to list",
+        "",
+    )
+
+    cmd->define<FlagKind::String>(
+        "march",
+        "",
+        "march",
+        "target architecture (e.g. armv8-a, x86-64-v3); without --target the default is the host's CPU",
+        "",
+    )
+
+    cmd->define<FlagKind::String>(
+        "mtune",
+        "",
+        "mtune",
+        "tune codegen for this CPU without restricting ISA",
+        "",
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "native",
+        "",
+        "native",
+        "build against this machine's own C library, headers and libraries (clang's native search order), with the bundled libc++ and compiler-rt; cannot be combined with --target",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "m32",
+        "",
+        "m32",
+        "force 32-bit code generation: --target becomes its 32-bit variant (x86_64 -> i386)",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "m64",
+        "",
+        "m64",
+        "force 64-bit code generation",
+        false,
+    )
+
+    cmd->section("Linking and libraries")
+
+    cmd->define<FlagKind::StringList>(
+        "link-libs",
+        "l",
+        "link",
+        "link against named library, optionally qualified: -l static:foo or -l dynamic:bar (repeatable)",
+    )
+
+    cmd->define<FlagKind::StringList>(
+        "lib-dirs",
+        "L",
+        "lib-dir",
+        "add directory to library search path (repeatable)",
+    )
+
+    cmd->define<FlagKind::StringList>(
+        "rpath",
+        "",
+        "rpath",
+        "add runtime library search path (ELF/Mach-O, repeatable; dropped on static links)",
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "no-stdlib",
+        "",
+        "no-stdlib",
+        "do not import the std root; the link line is unchanged (see --no-default-libs)",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "no-default-libs",
+        "",
+        "no-default-libs",
+        "do not link libc++, libc++abi, libm, the unwinder, compiler-rt builtins or libc",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "freestanding",
+        "",
+        "freestanding",
+        "freestanding: implies --no-builtins --no-stdlib --no-crt --no-default-libs and -e main",
+        false,
+    )
+
+    cmd->section("Diagnostics and progress")
+
+    cmd->define<FlagKind::Bool>(
+        "Wall",
+        "",
+        "Wall",
+        "forwarded to clang for the generated C++; no Kairo diagnostic is gated",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "Werror",
+        "",
+        "Werror",
+        "treat all warnings as errors",
+        false,
+    )
+
+    cmd->define<FlagKind::String>(
+        "error-format",
+        "",
+        "error-format",
+        "diagnostic output format: pretty|basic|json (default: pretty)",
+        error_format_name(ErrorFormat::Pretty),
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "no-color",
+        "",
+        "no-color",
+        "disable ANSI color in diagnostic output (also off when stdout is not a terminal)",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "verbose",
+        "v",
+        "verbose",
+        "print the linker invocation and INFO log lines",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "quiet",
+        "",
+        "quiet",
+        "suppress warnings, notes and remarks; errors still print",
+        false,
+    )
+
+    cmd->define<FlagKind::String>(
+        "progress",
+        "",
+        "progress",
+        "build progress on stderr: auto|always|never|lines (default: auto, a pinned status line whenever stderr is a terminal and TERM is not dumb; lines prints machine-readable @progress events)",
+        "auto",
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "print-stats",
+        "",
+        "print-stats",
+        "print per-phase compilation statistics after compilation",
+        false,
+    )
+
+    cmd->section("Information and tools")
 
     cmd->define<FlagKind::Bool>(
         "help",
@@ -408,50 +895,6 @@ pub fn register_kairo_flags(cmd: *Command) {
         "",
     )
 
-    // The directory is the one positional input (none: the working
-    // directory); a String flag cannot be given without a value.
-    cmd->define<FlagKind::Bool>(
-        "init",
-        "",
-        "init",
-        "create a new project in the directory given as the input (default: the current directory) and exit; never overwrites a file",
-        false,
-    )
-
-    cmd->inputs_optional_with("init")
-
-    cmd->define<FlagKind::Bool>(
-        "print-targets",
-        "",
-        "print-targets",
-        "list the LLVM target architectures (not triples) and exit",
-        false,
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "print-cpus",
-        "",
-        "print-cpus",
-        "list supported CPUs for the current or specified --target",
-        false,
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "print-cfg",
-        "",
-        "print-cfg",
-        "print the --cfg values given on this command line and exit",
-        false,
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "print-runtimes-revision",
-        "",
-        "print-runtimes-revision",
-        "print the LLVM runtimes revision this compiler was built from (share/kairo/runtimes/REVISION must match) and exit",
-        false,
-    )
-
     cmd->define<FlagKind::Bool>(
         "print-dirs",
         "",
@@ -473,6 +916,50 @@ pub fn register_kairo_flags(cmd: *Command) {
         "",
         "print-jobs",
         "print the clang invocations and the planned link, and exit (kcc's -###)",
+        false,
+    )
+
+    //  IDENTITY
+
+    cmd->section("Build and output")
+
+    // The directory is the one positional input (none: the working
+    // directory); a String flag cannot be given without a value.
+    cmd->define<FlagKind::Bool>(
+        "init",
+        "",
+        "init",
+        "create a new project in the directory given as the input (default: the current directory) and exit; never overwrites a file",
+        false,
+    )
+
+    cmd->inputs_optional_with("init")
+
+    cmd->section("Target and CPU")
+
+    cmd->define<FlagKind::Bool>(
+        "print-targets",
+        "",
+        "print-targets",
+        "list the LLVM target architectures (not triples) and exit",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
+        "print-cpus",
+        "",
+        "print-cpus",
+        "list supported CPUs for the current or specified --target",
+        false,
+    )
+
+    cmd->section("Information and tools")
+
+    cmd->define<FlagKind::Bool>(
+        "print-runtimes-revision",
+        "",
+        "print-runtimes-revision",
+        "print the LLVM runtimes revision this compiler was built from (share/kairo/runtimes/REVISION must match) and exit",
         false,
     )
 
@@ -502,6 +989,8 @@ pub fn register_kairo_flags(cmd: *Command) {
 
     cmd->inputs_optional_with("print-kcc-banner")
 
+    cmd->section("Linking and libraries")
+
     // clang counts -Wl, and -Xlinker words as linker inputs, so a line of
     // nothing else still links (meson runs `cc -Wl,--version` to find the
     // linker); kcc passes this when such words reach --ld-flags.
@@ -523,6 +1012,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         false,
     )
 
+    cmd->section("Target and CPU")
+
     cmd->define<FlagKind::Bool>(
         "print-target-info",
         "",
@@ -536,6 +1027,8 @@ pub fn register_kairo_flags(cmd: *Command) {
     // default, which the CPU line reports.
     cmd->inputs_optional_with("print-target-info")
 
+    cmd->section("Code generation and optimisation")
+
     cmd->define<FlagKind::Bool>(
         "print-pass-pipeline",
         "",
@@ -544,13 +1037,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         false,
     )
 
-    cmd->define<FlagKind::Bool>(
-        "print-stats",
-        "",
-        "print-stats",
-        "print per-phase compilation statistics after compilation",
-        false,
-    )
+    cmd->section("Diagnostics and progress")
 
     cmd->define<FlagKind::String>(
         "stats-file",
@@ -562,38 +1049,12 @@ pub fn register_kairo_flags(cmd: *Command) {
 
     //  INPUT
 
-    cmd->define<FlagKind::PathList>("files", "run --help to see usage")
-    // -x applies to the inputs that FOLLOW it, so the parser tags each input
-    // with the value in force when it is seen (ParsedArgs::inputs).
-    cmd->define<FlagKind::String>(
-        "language",
-        "x",
-        "language",
-        "treat the following inputs as <lang>: kairo, or a clang type (c, c++, objective-c, objective-c++, ir, c-header, c++-header, ...); none = by extension",
-        "",
+    cmd->define<FlagKind::PathList>(
+        "files",
+        "input source, object, or library files",
     )
 
-    cmd->tag_positionals_with("language")
-    cmd->define<FlagKind::StringList>(
-        "include-dirs",
-        "I",
-        "include",
-        "search dir for .k imports AND a clang -I for C/C++ inputs and ffi headers (repeatable)",
-    )
-
-    cmd->define<FlagKind::StringList>(
-        "ffi-include",
-        "",
-        "ffi-include",
-        "adds -I for clang only, not a .k search dir; identical to --cxx-include (repeatable)",
-    )
-
-    cmd->define<FlagKind::StringList>(
-        "cxx-include",
-        "",
-        "cxx-include",
-        "adds -I for clang only, not a .k search dir; identical to --ffi-include (repeatable)",
-    )
+    cmd->section("Inputs, paths and caches")
 
     // kairo -D and -U are Kairo macros; these are clang's, for C/C++ inputs
     // and the ffi headers. What kcc makes of a clang -D/-U. One key, so both
@@ -631,14 +1092,6 @@ pub fn register_kairo_flags(cmd: *Command) {
         "",
         "force-include",
         "import <file>::* into the main file (adds to the prelude; repeatable)",
-    )
-
-    cmd->define<FlagKind::String>(
-        "sysroot",
-        "",
-        "sysroot",
-        "system root for headers and linking; a --target with a bundled <prefix>/sysroot/<target> uses that instead",
-        "",
     )
 
     cmd->define<FlagKind::Bool>(
@@ -685,20 +1138,14 @@ pub fn register_kairo_flags(cmd: *Command) {
     )
 
     cmd->define<FlagKind::String>(
-        "working-dir",
-        "",
-        "working-dir",
-        "override working directory for all relative path resolution",
-        "",
-    )
-
-    cmd->define<FlagKind::String>(
         "input-encoding",
         "",
         "input-encoding",
         "source file encoding: only utf-8 is supported (default: utf-8)",
         "utf-8",
     )
+
+    cmd->section("Linking and libraries")
 
     // The library layers stack builtin <- os <- sys <- std: taking one out
     // needs the flags of every layer above it (U031E).
@@ -707,14 +1154,6 @@ pub fn register_kairo_flags(cmd: *Command) {
         "",
         "no-builtins",
         "no implicit prelude and builtin is not linked; needs --no-oslib --no-syslib --no-stdlib",
-        false,
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "no-stdlib",
-        "",
-        "no-stdlib",
-        "do not import the std root; the link line is unchanged (see --no-default-libs)",
         false,
     )
 
@@ -742,47 +1181,9 @@ pub fn register_kairo_flags(cmd: *Command) {
         false,
     )
 
-    cmd->define<FlagKind::Bool>(
-        "no-default-libs",
-        "",
-        "no-default-libs",
-        "do not link libc++, libc++abi, libm, the unwinder, compiler-rt builtins or libc",
-        false,
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "freestanding",
-        "",
-        "freestanding",
-        "freestanding: implies --no-builtins --no-stdlib --no-crt --no-default-libs and -e main",
-        false,
-    )
-
     //  OUTPUT
 
-    cmd->define<FlagKind::String>(
-        "output",
-        "o",
-        "output",
-        "write the output to this file: the executable or library, or with -c the one object",
-        "",
-    )
-
-    cmd->define<FlagKind::String>(
-        "cache-dir",
-        "",
-        "cache-dir",
-        "directory for object files, kept, and the incremental object cache (default: objects in a temp dir removed after linking, . with -c, and the object cache in the per-user cache directory)",
-        "",
-    )
-
-    cmd->define<FlagKind::String>(
-        "emit",
-        "",
-        "emit",
-        "comma-separated output types: obj,asm,llvm-ir,llvm-bc (any other value is an error)",
-        "obj",
-    )
+    cmd->section("Build and output")
 
     cmd->define<FlagKind::String>(
         "entry",
@@ -790,22 +1191,6 @@ pub fn register_kairo_flags(cmd: *Command) {
         "entry",
         "entry symbol; only applies when no CRT is linked (--no-crt/--freestanding) (default: main)",
         "main",
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "compile-only",
-        "c",
-        "compile-only",
-        "compile only, do not link",
-        false,
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "emit-asm",
-        "S",
-        "emit-asm",
-        "emit assembly output (sugar for --emit asm)",
-        false,
     )
 
     cmd->define<FlagKind::Bool>(
@@ -821,38 +1206,6 @@ pub fn register_kairo_flags(cmd: *Command) {
         "",
         "dump-preprocessed",
         "run preprocessor only and print the expanded tokens (space-joined) to stdout",
-        false,
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "syntax-only",
-        "",
-        "syntax-only",
-        "stop after parsing and report only syntax errors, no sema or codegen",
-        false,
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "type-check-only",
-        "",
-        "type-check-only",
-        "stop after type checking, no codegen or linking",
-        false,
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "shared",
-        "",
-        "shared",
-        "produce a shared library (.so / .dylib / .dll); not available on static-only sysroots (musl)",
-        false,
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "static",
-        "",
-        "static",
-        "produce a statically linked binary or archive",
         false,
     )
 
@@ -888,6 +1241,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         false,
     )
 
+    cmd->section("Linking and libraries")
+
     cmd->define<FlagKind::Bool>(
         "kairo-lib",
         "",
@@ -898,43 +1253,13 @@ pub fn register_kairo_flags(cmd: *Command) {
 
     //  TARGET
 
-    cmd->define<FlagKind::String>(
-        "target",
-        "",
-        "target",
-        "target triple: arch-vendor-os-abi (e.g. x86_64-unknown-linux-gnu)",
-        "",
-    )
+    cmd->section("Target and CPU")
 
     cmd->define<FlagKind::String>(
         "host",
         "",
         "host",
         "host triple (defaults to native)",
-        "",
-    )
-
-    cmd->define<FlagKind::String>(
-        "march",
-        "",
-        "march",
-        "target architecture (e.g. armv8-a, x86-64-v3); without --target the default is the host's CPU",
-        "",
-    )
-
-    cmd->define<FlagKind::String>(
-        "mcpu",
-        "",
-        "mcpu",
-        "target CPU (e.g. apple-m1, znver3, cortex-a72), native, or baseline (the target's default CPU); wins over --march. use --print-cpus to list",
-        "",
-    )
-
-    cmd->define<FlagKind::String>(
-        "mtune",
-        "",
-        "mtune",
-        "tune codegen for this CPU without restricting ISA",
         "",
     )
 
@@ -966,59 +1291,11 @@ pub fn register_kairo_flags(cmd: *Command) {
         ),
     )
 
-    cmd->define<FlagKind::Bool>(
-        "m32",
-        "",
-        "m32",
-        "force 32-bit code generation: --target becomes its 32-bit variant (x86_64 -> i386)",
-        false,
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "m64",
-        "",
-        "m64",
-        "force 64-bit code generation",
-        false,
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "native",
-        "",
-        "native",
-        "build against this machine's own C library, headers and libraries (clang's native search order), with the bundled libc++ and compiler-rt; cannot be combined with --target",
-        false,
-    )
-
     cmd->define<FlagKind::StringList>(
         "pkg-config",
         "",
         "pkg-config",
         "run pkg-config --cflags --libs <name> and apply it: -I/-isystem/-D/-U to clang, -L/-l/-Wl to the link (repeatable); with --target only when PKG_CONFIG_SYSROOT_DIR or PKG_CONFIG_LIBDIR is set",
-    )
-
-    cmd->define(
-        FlagDef::str_c(
-            "cxx-std",
-            "",
-            "cxx-std",
-            "C++ standard for interop: c++20|c++23|c++26, or the gnu++ spelling of each (default: c++23)",
-            "c++23",
-            _cxx_std_choices(),
-            "c++23",
-        ),
-    )
-
-    cmd->define(
-        FlagDef::str_c(
-            "c-std",
-            "",
-            "c-std",
-            "C standard for C inputs: c89|c99|c11|c17|c23, or the gnu spelling of each (default: c17)",
-            "c17",
-            _c_std_choices(),
-            "c17",
-        ),
     )
 
     cmd->define<FlagKind::String>(
@@ -1031,17 +1308,7 @@ pub fn register_kairo_flags(cmd: *Command) {
 
     //  BUILD MODE
 
-    cmd->define(
-        FlagDef::str_c(
-            "profile",
-            "",
-            "profile",
-            "build profile: debug (-O0 -g), release (-O2), min-size (-Os); an explicit -O or -g wins",
-            "debug",
-            _profile_choices(),
-            "debug",
-        ),
-    )
+    cmd->section("Language and checks")
 
     cmd->define(
         _choice_flag(
@@ -1069,50 +1336,9 @@ pub fn register_kairo_flags(cmd: *Command) {
         "",
     )
 
-    cmd->define(
-        FlagDef::str_c(
-            "lto",
-            "",
-            "lto",
-            "link-time optimization: off|thin|full (default: thin at -O3, full at -O4, off otherwise; off where the target has none and for -c)",
-            "off",
-            _lto_choices(),
-            "off",
-        ),
-    )
-
     //  OPTIMISATION
 
-    // ONE key for every -O spelling, so the last one given wins: -O2 -Os is
-    // -Os, as in clang. -Ofast is rejected, not mapped, because it changes
-    // floating-point semantics and is a separate decision.
-    cmd->define(
-        FlagDef::str_c(
-            "opt",
-            "O",
-            "",
-            "optimization level: -O0 (default), -O1, -O2, -O3 (adds thin LTO), -O4 (-O3 with full LTO and the linker's own optimizations), -Os, -Oz; -O and -Og are -O1",
-            "0",
-            _opt_level_choices(),
-            "1",
-        ),
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "debug-info",
-        "g",
-        "",
-        "emit debug information: DWARF, or CodeView on MSVC targets",
-        false,
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "no-debug-info",
-        "",
-        "g0",
-        "explicitly disable debug info emission",
-        false,
-    )
+    cmd->section("Code generation and optimisation")
 
     cmd->define<FlagKind::I32>(
         "dwarf-version",
@@ -1129,14 +1355,6 @@ pub fn register_kairo_flags(cmd: *Command) {
         "",
         "split-dwarf",
         "emit DWARF into separate .dwo files (reduces link-time memory usage)",
-        false,
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "strip",
-        "",
-        "strip",
-        "strip all symbols from output; wins over --strip-debug",
         false,
     )
 
@@ -1240,6 +1458,8 @@ pub fn register_kairo_flags(cmd: *Command) {
 
     //  LANGUAGE SEMANTICS  (hard on/off switches)
 
+    cmd->section("Language and checks")
+
     cmd->define(
         _choice_flag(
             "edition",
@@ -1274,26 +1494,10 @@ pub fn register_kairo_flags(cmd: *Command) {
     )
 
     cmd->define<FlagKind::Bool>(
-        "no-ffi",
-        "",
-        "no-ffi",
-        "error on any ffi\"...\" import or ffi block (C and C++) in the program's own files",
-        false,
-    )
-
-    cmd->define<FlagKind::Bool>(
         "no-cxx",
         "",
         "no-cxx",
         "error on any ffi \"c++\" import or block; ffi \"c\" stays allowed (see --no-ffi)",
-        false,
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "no-unsafe",
-        "",
-        "no-unsafe",
-        "treat any unsafe{} block or expression as a compile error (same as -fno-unsafe)",
         false,
     )
 
@@ -1378,31 +1582,15 @@ pub fn register_kairo_flags(cmd: *Command) {
         "treat nullable pointer dereference as a hard error",
     )
 
-    cmd->define<FlagKind::Feature>(
-        "implicit-conv",
-        "allow implicit type conversions (on)",
-    )
-
-    cmd->define<FlagKind::Feature>(
-        "cxx-implicit-conv",
-        "at a call into C++, apply the implicit conversions C++ would (off: write 'as T')",
-    )
-
     cmd->define<FlagKind::Feature>("rtti", "runtime type information (on)")
     cmd->define<FlagKind::Feature>(
         "union-inference",
         "union type inference: x = 1; x = \"s\" -> x: i32|string",
     )
 
-    cmd->define<FlagKind::Feature>("exceptions", "C++ style exception handling")
     cmd->define<FlagKind::Feature>(
         "unwind",
         "let C++ exceptions pass through Kairo frames: no Kairo function is noexcept (off: each is noexcept unless @unwind)",
-    )
-
-    cmd->define<FlagKind::Feature>(
-        "unsafe",
-        "permit unsafe{} blocks (-fno-unsafe makes them an error)",
     )
 
     // Compiler/Spec/Generics.md#body-regimes: the transitional C++-checked regime. Off, `<T: type>` is an
@@ -1466,6 +1654,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "allow import cycles, each with a warning (on); -fno-import-cycles makes an import cycle an error",
     )
 
+    cmd->section("Code generation and optimisation")
+
     // codegen / optimization (off by default unless noted) -----------------
     cmd->define<FlagKind::Feature>("inline", "function inlining (on)")
     cmd->define<FlagKind::Feature>(
@@ -1506,19 +1696,18 @@ pub fn register_kairo_flags(cmd: *Command) {
     )
 
     cmd->define<FlagKind::Feature>(
-        "fast-math",
-        "aggressive floating-point optimisations (may break IEEE754 compliance)",
-    )
-
-    cmd->define<FlagKind::Feature>(
         "export-all",
         "export all top-level symbols by default",
     )
+
+    cmd->section("Inputs, paths and caches")
 
     cmd->define<FlagKind::Feature>(
         "shared-header-set",
         "parse the build's C++ header lists once, as one union, instead of once per list (on)",
     )
+
+    cmd->section("Language and checks")
 
     // Compiler/Spec/SemaAgreement.md: the walk of clang's AST that checks
     // clang bound each call to the declaration Kairo's Sema chose.
@@ -1549,6 +1738,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "infer-purity",
         "infer `fn f() const` / `@pure` for functions that keep the promise without saying so, and emit __attribute__((const)) / __attribute__((pure)) for them (on; -fno-infer-purity turns it off)",
     )
+
+    cmd->section("Code generation and optimisation")
 
     // hardening
     cmd->define<FlagKind::Feature>("stack-protector", "stack canary insertion")
@@ -1588,6 +1779,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "let the optimizer drop null checks after a dereference (off)",
     )
 
+    cmd->section("Language and checks")
+
     // Off until a `*T` can no longer be read before it is given a value:
     // a null in a safe pointer is then undefined behavior, not a run-time
     // value a later `p == &null` test sees.
@@ -1595,6 +1788,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "nonnull-safe-pointers",
         "tell the optimizer that a safe pointer (`*T`) is never null: its parameters, its returned values and the values read from its fields; `*T?` and `unsafe *T` are unchanged (off)",
     )
+
+    cmd->section("Code generation and optimisation")
 
     cmd->define<FlagKind::Feature>(
         "visibility-inlines-hidden",
@@ -1616,6 +1811,8 @@ pub fn register_kairo_flags(cmd: *Command) {
     cmd->define<FlagKind::Feature>("sanitize-thread", "ThreadSanitizer")
     cmd->define<FlagKind::Feature>("sanitize-memory", "MemorySanitizer")
     cmd->define<FlagKind::Feature>("sanitize-ub", "UndefinedBehaviourSanitizer")
+
+    cmd->section("Linking and libraries")
 
     // ELF/Linux specific
     cmd->define<FlagKind::Feature>(
@@ -1670,6 +1867,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "mark PE binary as terminal-server aware (/tsaware[:no]; lld default on)",
     )
 
+    cmd->section("Target and CPU")
+
     // WASM proposals
     cmd->define<FlagKind::Feature>(
         "wasm-bulk-memory",
@@ -1704,19 +1903,26 @@ pub fn register_kairo_flags(cmd: *Command) {
 
     //  DEFINES & CONFIG FLAGS
 
-    cmd->define<FlagKind::StringList>(
-        "define",
-        "D",
-        "",
-        "define a preprocessor macro for Kairo source (not forwarded to clang): -DNAME or -DNAME=VALUE (repeatable)",
-    )
+    cmd->section("Language and checks")
 
     cmd->define<FlagKind::StringList>(
         "cfg",
         "",
         "cfg",
-        "set a named config flag for conditional compilation: --cfg name or --cfg name=value (repeatable)",
+        "record a named config flag: --cfg name or --cfg name=value (repeatable); only --print-cfg reads it, conditional compilation ignores it",
     )
+
+    cmd->define<FlagKind::Bool>(
+        "print-cfg",
+        "",
+        "print-cfg",
+        "print the --cfg values given on this command line and exit",
+        false,
+    )
+
+    cmd->mark_hidden("print-cfg")
+
+    cmd->section("Code generation and optimisation")
 
     cmd->define<FlagKind::String>(
         "profile-use",
@@ -1743,13 +1949,7 @@ pub fn register_kairo_flags(cmd: *Command) {
 
     //  WARNINGS & DIAGNOSTICS
 
-    cmd->define<FlagKind::Bool>(
-        "Wall",
-        "",
-        "Wall",
-        "forwarded to clang for the generated C++; no Kairo diagnostic is gated",
-        false,
-    )
+    cmd->section("Diagnostics and progress")
 
     cmd->define<FlagKind::Bool>(
         "Wextra",
@@ -1792,14 +1992,6 @@ pub fn register_kairo_flags(cmd: *Command) {
     )
 
     cmd->define<FlagKind::Bool>(
-        "Werror",
-        "",
-        "Werror",
-        "treat all warnings as errors",
-        false,
-    )
-
-    cmd->define<FlagKind::Bool>(
         "nowarn",
         "w",
         "",
@@ -1833,30 +2025,6 @@ pub fn register_kairo_flags(cmd: *Command) {
         "F",
         "",
         "force a diagnostic to error by code, e.g. R020E; not overridable by -A or -W (repeatable)",
-    )
-
-    cmd->define<FlagKind::String>(
-        "error-format",
-        "",
-        "error-format",
-        "diagnostic output format: pretty|basic|json (default: pretty)",
-        error_format_name(ErrorFormat::Pretty),
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "no-color",
-        "",
-        "no-color",
-        "disable ANSI color in diagnostic output (also off when stdout is not a terminal)",
-        false,
-    )
-
-    cmd->define<FlagKind::String>(
-        "progress",
-        "",
-        "progress",
-        "build progress on stderr: auto|always|never|lines (default: auto, a pinned status line whenever stderr is a terminal and TERM is not dumb; lines prints machine-readable @progress events)",
-        "auto",
     )
 
     cmd->define<FlagKind::Bool>(
@@ -1898,6 +2066,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "under an error reported at the Kairo code that instantiated a C++ template, print every C++ instantiation step",
         false,
     )
+
+    cmd->section("Information and tools")
 
     cmd->define<FlagKind::Bool>(
         "dump-type-info",
@@ -1943,6 +2113,8 @@ pub fn register_kairo_flags(cmd: *Command) {
 
     //  INCREMENTAL COMPILATION
 
+    cmd->section("Inputs, paths and caches")
+
     cmd->define<FlagKind::Bool>(
         "incremental",
         "",
@@ -1959,23 +2131,9 @@ pub fn register_kairo_flags(cmd: *Command) {
         ".kairo-cache",
     )
 
-    cmd->define<FlagKind::Bool>(
-        "no-cache",
-        "",
-        "no-cache",
-        "bypass every persistent cache and precompiled library, for reads and writes: the Kairo library, runtime and LTO objects, the incremental object cache, incremental Sema records and sysroots under the toolchain cache (also KAIRO_NO_CACHE=1, which kcc, kld and ksys honour)",
-        false,
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "force-recompile",
-        "",
-        "force-recompile",
-        "ignore the incremental object cache and the runtime cache: compile everything",
-        false,
-    )
-
     //  MODULE SYSTEM
+
+    cmd->section("Language and checks")
 
     cmd->define<FlagKind::String>(
         "module-name",
@@ -1984,6 +2142,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "override the module name for this compilation unit",
         "",
     )
+
+    cmd->section("Inputs, paths and caches")
 
     cmd->define<FlagKind::String>(
         "module-cache-dir",
@@ -2003,26 +2163,7 @@ pub fn register_kairo_flags(cmd: *Command) {
 
     //  LINKING
 
-    cmd->define<FlagKind::StringList>(
-        "lib-dirs",
-        "L",
-        "lib-dir",
-        "add directory to library search path (repeatable)",
-    )
-
-    cmd->define<FlagKind::StringList>(
-        "link-libs",
-        "l",
-        "link",
-        "link against named library, optionally qualified: -l static:foo or -l dynamic:bar (repeatable)",
-    )
-
-    cmd->define<FlagKind::StringList>(
-        "rpath",
-        "",
-        "rpath",
-        "add runtime library search path (ELF/Mach-O, repeatable; dropped on static links)",
-    )
+    cmd->section("Linking and libraries")
 
     cmd->define<FlagKind::StringList>(
         "rpath-link",
@@ -2039,6 +2180,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "",
     )
 
+    cmd->section("Build and output")
+
     cmd->define<FlagKind::String>(
         "image",
         "",
@@ -2054,6 +2197,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "the address a --image=flat binary is loaded at (default: 0x7E00 for 16-bit code, else 0x100000)",
         "",
     )
+
+    cmd->section("Linking and libraries")
 
     cmd->define<FlagKind::String>(
         "version-script",
@@ -2161,6 +2306,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "pass one argument to the linker (-Xlinker --import-undefined; repeatable, in order)",
     )
 
+    cmd->section("Language and checks")
+
     cmd->define<FlagKind::StringList>(
         "cxx-flags",
         "",
@@ -2169,6 +2316,8 @@ pub fn register_kairo_flags(cmd: *Command) {
     )
 
     //  PLATFORM: macOS / Darwin
+
+    cmd->section("Linking and libraries")
 
     cmd->define<FlagKind::String>(
         "macos-version-min",
@@ -2277,6 +2426,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "",
     )
 
+    cmd->section("Build and output")
+
     cmd->define<FlagKind::Bool>(
         "dll",
         "",
@@ -2284,6 +2435,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "produce a DLL (alias of --shared on every target)",
         false,
     )
+
+    cmd->section("Linking and libraries")
 
     cmd->define<FlagKind::Bool>(
         "kill-at",
@@ -2386,6 +2539,8 @@ pub fn register_kairo_flags(cmd: *Command) {
 
     //  PLATFORM: Embedded / Bare Metal
 
+    cmd->section("Code generation and optimisation")
+
     cmd->define<FlagKind::I32>(
         "pic-level",
         "",
@@ -2395,6 +2550,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         0i32,
         2i32,
     )
+
+    cmd->section("Target and CPU")
 
     cmd->define<FlagKind::Bool>(
         "no-stack-check",
@@ -2415,6 +2572,8 @@ pub fn register_kairo_flags(cmd: *Command) {
     )
 
     //  TESTING
+
+    cmd->section("Language and checks")
 
     cmd->define<FlagKind::Bool>(
         "test",
@@ -2488,21 +2647,7 @@ pub fn register_kairo_flags(cmd: *Command) {
 
     //  OUTPUT VERBOSITY
 
-    cmd->define<FlagKind::Bool>(
-        "verbose",
-        "v",
-        "verbose",
-        "print the linker invocation and INFO log lines",
-        false,
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "quiet",
-        "",
-        "quiet",
-        "suppress warnings, notes and remarks; errors still print",
-        false,
-    )
+    cmd->section("Diagnostics and progress")
 
     cmd->define<FlagKind::Bool>(
         "suppress",
@@ -2512,15 +2657,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         false,
     )
 
-    cmd->define<FlagKind::I32>(
-        "threads",
-        "",
-        "threads",
-        "parallelism for compilation, also the lld --threads count (0 = logical CPU count)",
-        0i32,
-        0i32,
-        1024i32,
-    )
+    cmd->section("Build and output")
 
     cmd->define<FlagKind::I32>(
         "sema-threads",
@@ -2542,6 +2679,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         1024i32,
     )
 
+    cmd->section("Diagnostics and progress")
+
     cmd->define<FlagKind::Bool>(
         "time-passes",
         "",
@@ -2560,6 +2699,8 @@ pub fn register_kairo_flags(cmd: *Command) {
 
     //  DEVELOPER / DUMP INTERNALS
 
+    cmd->section("Information and tools")
+
     cmd->define<FlagKind::Bool>(
         "print-cg",
         "",
@@ -2567,6 +2708,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "dump the codegen token stream for every TU, incl. builtin/std",
         false,
     )
+
+    cmd->mark_hidden("print-cg")
 
     cmd->define<FlagKind::Bool>(
         "print-ir",
@@ -2640,6 +2783,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         false,
     )
 
+    cmd->mark_hidden("print-sema")
+
     cmd->define<FlagKind::Bool>(
         "print-lowered",
         "",
@@ -2647,6 +2792,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "dump resolved Sema declarations again after the Lower/ passes, for every TU incl. builtin/std",
         false,
     )
+
+    cmd->mark_hidden("print-lowered")
 
     cmd->define<FlagKind::Bool>(
         "print-tokens",
@@ -2704,6 +2851,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "",
     )
 
+    cmd->section("Inputs, paths and caches")
+
     cmd->define<FlagKind::Bool>(
         "incremental-sema",
         "",
@@ -2728,6 +2877,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         false,
     )
 
+    cmd->section("Information and tools")
+
     cmd->define<FlagKind::String>(
         "incr-replay",
         "",
@@ -2735,6 +2886,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "type-check the entry, then apply the edits of this script one step at a time in the same process, printing each step's diagnostics (`step <name>`, `replace <file>:::<old>:::<new>`, `write <file>:::<text>`, `remove <file>`; Compiler/Spec/IncrementalSema.md#phase-4). Scripts/incr_replay_check.py compares every step with a clean run",
         "",
     )
+
+    cmd->mark_hidden("incr-replay")
 
     cmd->define<FlagKind::Bool>(
         "incr-replay-in-place",
@@ -2744,6 +2897,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         false,
     )
 
+    cmd->mark_hidden("incr-replay-in-place")
+
     cmd->define<FlagKind::Bool>(
         "incr-replay-strict-cxx",
         "",
@@ -2751,6 +2906,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "with --incr-replay-in-place: a full check whenever a kept C++ template instance was filled for an edited file (LiveCheck::strict_cxx)",
         false,
     )
+
+    cmd->mark_hidden("incr-replay-strict-cxx")
 
     cmd->define<FlagKind::Bool>(
         "incr-replay-overlay",
@@ -2760,6 +2917,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         false,
     )
 
+    cmd->mark_hidden("incr-replay-overlay")
+
     cmd->define<FlagKind::Bool>(
         "incr-replay-observe",
         "",
@@ -2767,6 +2926,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "with --incr-replay: install a Sema observer and print the files each step calls it for (`checked <file>`, `lowered <file>`): every file on a full check, the re-checked ones on a refresh",
         false,
     )
+
+    cmd->mark_hidden("incr-replay-observe")
 
     cmd->define<FlagKind::Bool>(
         "incr-replay-two-tier",
@@ -2776,6 +2937,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         false,
     )
 
+    cmd->mark_hidden("incr-replay-two-tier")
+
     cmd->define<FlagKind::String>(
         "incr-replay-dump",
         "",
@@ -2783,6 +2946,10 @@ pub fn register_kairo_flags(cmd: *Command) {
         "with --incr-replay: write each step's --dump-interface to <dir>/step<N>.interface.json",
         "",
     )
+
+    cmd->mark_hidden("incr-replay-dump")
+
+    cmd->section("Inputs, paths and caches")
 
     cmd->define<FlagKind::Bool>(
         "print-incr-plan",
@@ -2800,6 +2967,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         false,
     )
 
+    cmd->section("Information and tools")
+
     cmd->define<FlagKind::Bool>(
         "print-emit-plan",
         "",
@@ -2808,20 +2977,14 @@ pub fn register_kairo_flags(cmd: *Command) {
         false,
     )
 
+    cmd->mark_hidden("print-emit-plan")
+
     cmd->define<FlagKind::Bool>(
         "print-cxx",
         "",
         "print-cxx",
         "print the TU's C++ preamble (every declaration, no bodies) as text",
         false,
-    )
-
-    cmd->define<FlagKind::String>(
-        "emit-headers",
-        "",
-        "emit-headers",
-        "write each non-entry module's C++ interop header under this directory (skipped when sema reports errors)",
-        "",
     )
 
     // kals' clangd bridge alone (LanguageServer.md section 15): every
@@ -2873,6 +3036,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         false,
     )
 
+    cmd->mark_hidden("print-symbols")
+
     cmd->define<FlagKind::String>(
         "emit-ast-bin",
         "",
@@ -2921,6 +3086,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         false,
     )
 
+    cmd->section("Language and checks")
+
     cmd->define<FlagKind::Bool>(
         "test-panic-type",
         "",
@@ -2928,6 +3095,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "compiler tests only: let source name the Panic<T, E...> lang item (SC116E otherwise)",
         false,
     )
+
+    cmd->mark_hidden("test-panic-type")
 
     cmd->define<FlagKind::I32>(
         "test-panic-id-bits",
@@ -2938,6 +3107,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         1i32,
         32i32,
     )
+
+    cmd->mark_hidden("test-panic-id-bits")
 
     // Accepted and ignored: a moved-from local is not destroyed again by
     // default (-fdestructive-moves). Kept so a command line that names it
@@ -3012,6 +3183,10 @@ pub fn register_kairo_flags(cmd: *Command) {
         false,
     )
 
+    cmd->mark_hidden("test-fold-lie")
+
+    cmd->section("Information and tools")
+
     cmd->define<FlagKind::Bool>(
         "verify-ir",
         "",
@@ -3019,6 +3194,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "run LLVM IR verifier after codegen",
         false,
     )
+
+    cmd->section("Diagnostics and progress")
 
     cmd->define<FlagKind::Bool>(
         "macro-debug",
@@ -3037,6 +3214,8 @@ pub fn register_kairo_flags(cmd: *Command) {
     )
 
     //  COMPILER LIMITS  (--c prefix, query via get_cfg_*)
+
+    cmd->section("Language and checks")
 
     //  macro system
     cmd->define_cfg<FlagKind::I32>(
@@ -3121,6 +3300,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         64i32,
     )
 
+    cmd->section("Code generation and optimisation")
+
     cmd->define_cfg<FlagKind::I32>(
         "max-for-unroll-count",
         "maximum iterations for eval for{} compile-time loop unrolling",
@@ -3162,6 +3343,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         4096i32,
     )
 
+    cmd->section("Language and checks")
+
     //  import / module resolution
     cmd->define_cfg<FlagKind::I32>(
         "max-import-depth",
@@ -3188,6 +3371,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         65536i32,
     )
 
+    cmd->section("Diagnostics and progress")
+
     cmd->define_cfg<FlagKind::I32>(
         "tab-width",
         "tab stop width for column numbers in diagnostics",
@@ -3195,6 +3380,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         1i32,
         16i32,
     )
+
+    cmd->section("Language and checks")
 
     //  type system
     cmd->define_cfg<FlagKind::I32>(
@@ -3269,6 +3456,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         65536i32,
     )
 
+    cmd->section("Diagnostics and progress")
+
     //  error / warning budget
     cmd->define_cfg<FlagKind::I32>(
         "max-errors",
@@ -3310,6 +3499,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         64i32,
     )
 
+    cmd->section("Language and checks")
+
     //  source / lexer
     cmd->define_cfg<FlagKind::I32>(
         "max-file-size-mb",
@@ -3326,6 +3517,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         0i32,
         2147483647i32,
     )
+
+    cmd->section("Code generation and optimisation")
 
     //  codegen
     cmd->define_cfg<FlagKind::I32>(
@@ -3344,6 +3537,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         65536i32,
     )
 
+    cmd->section("Language and checks")
+
     //  borrow checker / AMT
     cmd->define_cfg<FlagKind::I32>(
         "max-borrow-depth",
@@ -3361,6 +3556,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         2147483647i32,
     )
 
+    cmd->section("Build and output")
+
     //  threading
     cmd->define_cfg<FlagKind::I32>(
         "max-threads",
@@ -3369,6 +3566,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         0i32,
         1024i32,
     )
+
+    cmd->section("Inputs, paths and caches")
 
     //  floating point
     cmd->define(
@@ -3383,17 +3582,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         ),
     )
 
-    cmd->define(
-        FlagDef::str_c(
-            "fp-model",
-            "",
-            "fp-model",
-            "floating-point semantics: precise|strict|fast (default: precise)",
-            "precise",
-            _fp_model_choices(),
-            "precise",
-        ),
-    )
+    cmd->section("Code generation and optimisation")
 
     cmd->define(
         FlagDef::str_c(
@@ -3411,7 +3600,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         "signed-wrap",
         "",
         "signed-wrap",
-        "treat signed integer overflow as two's complement instead of UB",
+        "wrap signed integer overflow in C and C++ code (-fwrapv); Kairo's own integer arithmetic always wraps",
         false,
     )
 
@@ -3444,6 +3633,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         ),
     )
 
+    cmd->section("Language and checks")
+
     // Empty default: the policy follows -O (CodeGenOptions::unmatched_policy).
     cmd->define(
         FlagDef::str_c(
@@ -3467,6 +3658,8 @@ pub fn register_kairo_flags(cmd: *Command) {
             _hardening_choices(),
         ),
     )
+
+    cmd->section("Code generation and optimisation")
 
     // Empty defaults: unset means the target's (or the driver's) own choice,
     // which is not any one of the values.
@@ -3566,6 +3759,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         ),
     )
 
+    cmd->section("Linking and libraries")
+
     cmd->define<FlagKind::String>(
         "rtlib",
         "",
@@ -3601,6 +3796,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "directory of compiler-rt sanitizer runtimes (libclang_rt.asan.a, libclang_rt.tsan.a) for -fsanitize-address / -fsanitize-thread links; when given, the only place searched (default: the toolchain's resource directory)",
         "",
     )
+
+    cmd->section("Code generation and optimisation")
 
     //  debug info
     cmd->define<FlagKind::Bool>(
@@ -3704,6 +3901,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         false,
     )
 
+    cmd->section("Linking and libraries")
+
     //  WASM / WASI
     cmd->define<FlagKind::String>(
         "wasm-exec-model",
@@ -3712,6 +3911,8 @@ pub fn register_kairo_flags(cmd: *Command) {
         "WASM execution model: command (_start) or reactor (--no-entry, crt1-reactor.o) (default: command)",
         "command",
     )
+
+    cmd->section("Code generation and optimisation")
 
     //  platform-specific / embedded
     cmd->define<FlagKind::Bool>(

@@ -491,6 +491,7 @@ cli/codegen/remap_path_prefix_panic.k	cg.options	source.locations,panic.sets,nul
 cli/codegen/remap_path_prefix_todo.k	cg.options	panic.crash,source.locations,pp.macros
 cli/codegen/rtti.k	cg.options	-
 cli/codegen/signed_wrap.k	cg.options	-
+cli/codegen/signed_wrap_scope.k	cg.options	-
 cli/codegen/soft_float.k	cg.options	-
 cli/codegen/source_date_epoch.k	cg.options	-
 cli/codegen/split_stack.k	cg.options	-
@@ -571,6 +572,8 @@ cli/driver/emit_values.k	drv.cli	drv.pipeline
 cli/driver/emit_with_link.k	drv.pipeline	drv.link,cg.backend
 cli/driver/from_clang.k	tools.kcc	drv.cli,drv.info
 cli/driver/help.k	drv.info	drv.cli
+cli/driver/help_dev_flags_hidden.k	drv.info	drv.cli
+cli/driver/help_sections.k	drv.info	drv.cli
 cli/driver/host_cpu_run.k	cg.target-cpu	cg.options
 cli/driver/ice_flushes_diagnostics.k	diag.rendering	drv.pipeline,resolve.names
 cli/driver/include_k.k	interop.include-k	cxx.headers,cxx.calls,diag.registry
@@ -2053,6 +2056,9 @@ codegen/nullable_wide_int_layout_i686.k	null.layout	types.primitives
 codegen/nullable_wide_scalar_i686.k	null.layout	types.primitives
 codegen/nullable_wide_scalar_layout.k	null.layout	types.primitives
 codegen/nullable_wide_scalar_layout_i686.k	null.layout	types.primitives
+codegen/offsetof/object_form_run.k	expr.type-queries	ptr.kinds
+codegen/offsetof/private_field_run.k	expr.type-queries	resolve.visibility,layout.records,eval.constants
+codegen/offsetof/type_form_run.k	expr.type-queries	layout.records,eval.if,ffi.declarations,generics.instantiation
 codegen/oop/access_cxx_friends.k	resolve.visibility	cxx.view,cxx.templates
 codegen/oop/access_cxx_view.k	cxx.view	resolve.visibility,interop.include-k
 codegen/oop/access_derives_narrowing.k	resolve.visibility	class.virtual,cxx.view
@@ -2721,6 +2727,7 @@ formatter/named_init.k	tools.kfmt	parse.expr
 formatter/no_align.k	tools.kfmt	-
 formatter/normalize_parens.k	tools.kfmt	parse.expr
 formatter/normalize_parens_generic_ambiguity.k	tools.kfmt	parse.disambiguation
+formatter/offsetof.k	tools.kfmt	parse.expr
 formatter/panic_imported_macro.k	tools.kfmt	pp.macros,parse.decl
 formatter/param_colon.k	tools.kfmt	parse.decl
 formatter/params.k	tools.kfmt	parse.decl
@@ -3087,6 +3094,8 @@ parser/expr/named_init_qualified_path.k	parse.expr	resolve.names
 parser/expr/named_init_simple.k	parse.expr	resolve.names
 parser/expr/named_init_trailing_comma.k	parse.expr	resolve.names
 parser/expr/null_coalesce_chained.k	parse.expr	null.operators,resolve.names
+parser/expr/offsetof_err_no_field.k	parse.expr	expr.type-queries,parse.recovery
+parser/expr/offsetof_forms.k	parse.expr	expr.type-queries
 parser/expr/pack_expansion.k	parse.expr	packs
 parser/expr/postfix_call_call_subscript.k	parse.expr	-
 parser/expr/postfix_incr_on_subscript.k	parse.expr	-
@@ -5188,6 +5197,9 @@ sema/types/member_alias_generic.k	resolve.types	resolve.members,generics.instant
 sema/types/nested_instance_concrete.k	resolve.types	resolve.members,generics.instantiation,conv.primitive
 sema/types/nested_instance_errors.k	resolve.members	resolve.types,generics.instantiation
 sema/types/nullable_no_builtin_root.k	mod.prelude	null.operators
+sema/types/offsetof_namespace_generic_private.k	expr.type-queries	resolve.visibility,generics.instantiation
+sema/types/offsetof_refused.k	expr.type-queries	resolve.members,ptr.kinds,enum.adt
+sema/types/offsetof_type_param.k	expr.type-queries	generics.unbounded
 sema/types/open_attr_misuse.k	attrs	enum.plain
 sema/types/open_forward_adt.k	enum.adt	attrs,enum.plain
 sema/types/out_of_line_generic_member_local_type.k	class.out-of-line	resolve.types,generics.instantiation

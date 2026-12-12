@@ -1208,6 +1208,8 @@ group = "ast"
     - missing operand after a unary or binary operator
     - missing value after a keyword that takes an expression (`await`, `spawn`,
       `delete`, `panic`, `yield`, `assert`, etc.)
+    - missing field after `offsetof` (`offsetof S.field`, `offsetof p->field`);
+      unlike `sizeof`, `alignof` and `typeof` (S053), it takes a place
     - missing expression in a call argument, subscript index, or initialiser field
     - invalid token at the start of an expression
     """

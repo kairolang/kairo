@@ -72,6 +72,7 @@ import AST::Node::Expressions::{
     CaptureMode,
     ClosureExpr,
     IfExpr,
+    OffsetOfExpr,
     ParenExpr,
     SizeOfExpr,
     SubscriptExpr,
@@ -408,6 +409,11 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
                 self.rec_type(cast<SizeOfExpr>(e)->type_arg)
             } case ExprKind::AlignOfExpr {
                 self.rec_type(cast<AlignOfExpr>(e)->type_arg)
+            } case ExprKind::OffsetOfExpr {
+                var *o = cast<OffsetOfExpr>(e)
+                if o->type_arg != &null {
+                    self.rec_type(unwrap!(o->type_arg))
+                }
             } case ExprKind::TypeTraitExpr {
                 self.rec_type(cast<TypeTraitExpr>(e)->type_arg)
             } default { }

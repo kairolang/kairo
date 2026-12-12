@@ -650,6 +650,10 @@ pub class SeqPlan {
                 return false
             } case ExprKind::TypeTraitExpr {
                 return false
+            } case ExprKind::OffsetOfExpr {
+                return self.reads_state(
+                    cast<Expressions::OffsetOfExpr>(e)->addr,
+                )
             } case ExprKind::NamedIdentExpr {
                 var *d? = cast<NamedIdentExpr>(e)->resolved_decl
                 if d == &null {

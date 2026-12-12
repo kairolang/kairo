@@ -86,6 +86,7 @@ import AST::Node::Expressions::{
     InitField,
     ListLiteralExpr,
     ListStorage,
+    OffsetOfExpr,
     ParenExpr,
     StmtExpr,
     SubscriptExpr,
@@ -1320,6 +1321,9 @@ pub class LowerSynth {
                  ExprKind::SizeOfExpr,           ExprKind::AlignOfExpr,
                  ExprKind::TypeTraitExpr {
                 return true
+            } case ExprKind::OffsetOfExpr { // the object form is its `&operand`
+                var *o = cast<OffsetOfExpr>(e)
+                return o->type_arg != &null || LowerSynth::constant_value(o->addr)
             } case ExprKind::NamedIdentExpr {
                 var *d? = cast<NamedIdentExpr>(e)->resolved_decl
                 if d == &null {
@@ -1533,6 +1537,8 @@ pub class LowerSynth {
                 return true
             } case ExprKind::TypeTraitExpr {
                 return true
+            } case ExprKind::OffsetOfExpr {
+                return LowerSynth::_pure(cast<OffsetOfExpr>(e)->addr, acc)
             } case ExprKind::ParenExpr {
                 return LowerSynth::_pure(cast<ParenExpr>(e)->inner, acc)
             } case ExprKind::UnsafeExpr {

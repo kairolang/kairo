@@ -131,6 +131,10 @@ pub class Command {
     /// mode whose one positional is an optional path (`--init [dir]`), or a
     /// query answered from the flags alone (`--print-target-info`).
     priv var _waive_keys: [string]
+    /// The heading new flags are listed under (see section()), and every
+    /// heading in the order --help prints them.
+    priv var _section:  string
+    priv var _headings: [string]
 
 
     pub fn Command(self, argc: i32, argv: unsafe *(unsafe *c_char), diag: *DiagEngine) {
@@ -155,8 +159,28 @@ pub class Command {
 
 
     fn define(self, const def: FlagDef) -> unsafe *Self {
-        self._table.push(def.copy())
+        var d = def.copy()
+        if d.section.is_empty() {
+            d.section = self._section.copy()
+        }
+
+        self._table.push(d)
         return unsafe &self
+    }
+
+    /// The heading every flag defined from here on is listed under in --help
+    /// and --help-hidden. Headings print in the order they are first named,
+    /// so the registry names them all once, up front, in the order users
+    /// should meet them.
+    fn section(self, const name: string) {
+        self._section = name.copy()
+        for *h in self._headings {
+            if *h == name {
+                return
+            }
+        }
+
+        self._headings.push(name.copy())
     }
 
 
@@ -1352,130 +1376,32 @@ pub class Command {
         }
 
         io::println(f"{usage}")
-        io::println("")
-        io::println("OPTIONS:")
-
-        for var t: usize = 0; t < self._table.size(); ++t {
-            var *def = &self._table[t]
-            if def->kind == FlagKind::PathList {
-                continue
-            }
-
-            // --help: only the flags a user can use. --help-hidden: what a
-            // user is not offered or cannot use yet, the internal and the
-            // unimplemented ones (each tagged). Passing an unimplemented flag
-            // still warns (U005W), so hiding it misleads no one.
-            if hidden_only && !(def->hidden || def->unimplemented) {
-                continue
-            }
-
-            if !hidden_only && (def->hidden || def->unimplemented) {
-                continue
-            }
-
-            var lhs: string = "  "
-
-            if def->kind == FlagKind::Feature {
-                // -f[no-]<key>
-                lhs += f"-f[no-]{def->key}"
-            } else if def->key.size() > 2
-                && def->key.data()[0] == ('c' as u8)
-                && def->key.data()[1] == (':' as u8) {
-                // config flag: --c<name>=<type>
-                var name = def->key.subslice(2, def->key.size())
-                lhs += f"--c{name}"
-                match def->kind {
-                    case FlagKind::String {
-                        lhs += "=<value>"
-                    } case FlagKind::Bool {
-                        lhs += "=<bool>"
-                    } case FlagKind::I32 {
-                        lhs += if def->has_bounds => (f"=<{def->min_i}-{def->max_i}>")
-                               else => "=<int>"
-                    } case FlagKind::F64 {
-                        lhs += if def->has_bounds => (f"=<{def->min_f:.2}-{def->max_f:.2}>")
-                               else => "=<float>"
-                    } default { }
-                }
-            } else {
-                // regular flag: -s, --long <value>
-                if def->short_.size() > 0 {
-                    lhs += f"-{def->short_}"
+        // One block per heading, in the order the registry named them; a
+        // flag with no heading goes last. --help lists what a user can use,
+        // --help-hidden what a user is not offered or cannot use yet, the
+        // internal and the unimplemented ones (each tagged). Passing an
+        // unimplemented flag still warns (U005W), so hiding it misleads no one.
+        var order: [string] = self._headings.copy()
+        order.push("")
+        for *heading in order {
+            var titled = false
+            for var t: usize = 0; t < self._table.size(); ++t {
+                var *def = &self._table[t]
+                if def->kind == FlagKind::PathList
+                    || def->section != *heading
+                    || (def->hidden || def->unimplemented) != hidden_only {
+                    continue
                 }
 
-                if def->short_.size() > 0 && def->long_.size() > 0 {
-                    lhs += ", "
+                if !titled {
+                    titled = true
+                    io::println("")
+                    io::println(
+                        if heading->is_empty() => "Other options:" else => f"{*heading}:",
+                    )
                 }
 
-                if def->long_.size() > 0 {
-                    lhs += f"--{def->long_}"
-                }
-
-                match def->kind {
-                    case FlagKind::String,
-                         FlagKind::Path {
-                        lhs += " <value>"
-                    } case FlagKind::StringList {
-                        lhs += " <value>..."
-                    } case FlagKind::I32 {
-                        lhs += if def->has_bounds => (f" <{def->min_i}-{def->max_i}>")
-                               else => " <int>"
-                    } case FlagKind::F64 {
-                        lhs += if def->has_bounds => (f" <{def->min_f:.2}-{def->max_f:.2}>")
-                               else => " <float>"
-                    } default { }
-                }
-            }
-
-            var rhs: string = def->help.copy()
-            // Many help strings already state their default ("(default: X)",
-            // "-O0 (default)"); appending the rendered one would print it twice.
-            var help_has_default = find(def->help, "(default", 0) != usize::MAX
-            if def->default_.is_required {
-                rhs += " (required)"
-            } else if !help_has_default {
-                match def->kind {
-                    case FlagKind::Bool {
-                        // only note if default is non-obvious (true)
-                        if def->default_.as_bool() {
-                            rhs += " (default: on)"
-                        }
-                    } case FlagKind::String,
-                         FlagKind::Path {
-                        var dfl = def->default_.as_string()
-                        if dfl.size() > 0 {
-                            rhs += f" (default: {dfl})"
-                        }
-                    } case FlagKind::I32 {
-                        rhs += f" (default: {def->default_.as_i32()})"
-                    } case FlagKind::F64 {
-                        rhs += f" (default: {def->default_.as_f64():.2})"
-                    } default { } // Feature, StringList - no default shown
-                }
-            }
-
-            if def->unimplemented {
-                rhs += " [not implemented]"
-            }
-
-            if def->hidden {
-                rhs += " [internal]"
-            }
-
-            if lhs.size() < col {
-                while lhs.size() < col {
-                    lhs.push(' ')
-                }
-
-                io::println(f"{lhs}{rhs}")
-            } else {
-                var pad: string = ""
-                while pad.size() < col {
-                    pad.push(' ')
-                }
-
-                io::println(f"{lhs}")
-                io::println(f"{pad}{rhs}")
+                self._print_flag(def, col)
             }
         }
 
@@ -1496,6 +1422,113 @@ pub class Command {
             )
 
             break
+        }
+    }
+
+    /// One flag's line in --help: its spelling, then its description and
+    /// tags, wrapped to the next line when the spelling is wider than `col`.
+    priv fn _print_flag(self, def: *FlagDef, col: usize) {
+        var lhs: string = "  "
+
+        if def->kind == FlagKind::Feature {
+            // -f[no-]<key>
+            lhs += f"-f[no-]{def->key}"
+        } else if def->key.size() > 2
+            && def->key.data()[0] == ('c' as u8)
+            && def->key.data()[1] == (':' as u8) {
+            // config flag: --c<name>=<type>
+            var name = def->key.subslice(2, def->key.size())
+            lhs += f"--c{name}"
+            match def->kind {
+                case FlagKind::String {
+                    lhs += "=<value>"
+                } case FlagKind::Bool {
+                    lhs += "=<bool>"
+                } case FlagKind::I32 {
+                    lhs += if def->has_bounds => (f"=<{def->min_i}-{def->max_i}>") else => "=<int>"
+                } case FlagKind::F64 {
+                    lhs += if def->has_bounds => (f"=<{def->min_f:.2}-{def->max_f:.2}>")
+                           else => "=<float>"
+                } default { }
+            }
+        } else {
+            // regular flag: -s, --long <value>
+            if def->short_.size() > 0 {
+                lhs += f"-{def->short_}"
+            }
+
+            if def->short_.size() > 0 && def->long_.size() > 0 {
+                lhs += ", "
+            }
+
+            if def->long_.size() > 0 {
+                lhs += f"--{def->long_}"
+            }
+
+            match def->kind {
+                case FlagKind::String,
+                     FlagKind::Path {
+                    lhs += " <value>"
+                } case FlagKind::StringList {
+                    lhs += " <value>..."
+                } case FlagKind::I32 {
+                    lhs += if def->has_bounds => (f" <{def->min_i}-{def->max_i}>") else => " <int>"
+                } case FlagKind::F64 {
+                    lhs += if def->has_bounds => (f" <{def->min_f:.2}-{def->max_f:.2}>")
+                           else => " <float>"
+                } default { }
+            }
+        }
+
+        var rhs: string = def->help.copy()
+        // Many help strings already state their default ("(default: X)",
+        // "-O0 (default)"); appending the rendered one would print it twice.
+        var help_has_default = find(def->help, "(default", 0) != usize::MAX
+        if def->default_.is_required {
+            rhs += " (required)"
+        } else if !help_has_default {
+            match def->kind {
+                case FlagKind::Bool {
+                    // only note if default is non-obvious (true)
+                    if def->default_.as_bool() {
+                        rhs += " (default: on)"
+                    }
+                } case FlagKind::String,
+                     FlagKind::Path {
+                    var dfl = def->default_.as_string()
+                    if dfl.size() > 0 {
+                        rhs += f" (default: {dfl})"
+                    }
+                } case FlagKind::I32 {
+                    rhs += f" (default: {def->default_.as_i32()})"
+                } case FlagKind::F64 {
+                    rhs += f" (default: {def->default_.as_f64():.2})"
+                } default { } // Feature, StringList - no default shown
+            }
+        }
+
+        if def->unimplemented {
+            rhs += " [not implemented]"
+        }
+
+        if def->hidden {
+            rhs += " [internal]"
+        }
+
+        if lhs.size() < col {
+            while lhs.size() < col {
+                lhs.push(' ')
+            }
+
+            io::println(f"{lhs}{rhs}")
+        } else {
+            var pad: string = ""
+            while pad.size() < col {
+                pad.push(' ')
+            }
+
+            io::println(f"{lhs}")
+            io::println(f"{pad}{rhs}")
         }
     }
 }

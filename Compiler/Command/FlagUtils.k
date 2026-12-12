@@ -188,6 +188,9 @@ pub class FlagDef {
     /// Parsed like any flag but left out of --help (Command::mark_hidden):
     /// an internal switch for the compiler's own build, not a user option.
     pub var hidden: bool = false
+    /// The --help heading the flag is listed under (Command::section sets
+    /// the one every following define picks up). "" lists it last, unheaded.
+    pub var section: string = ""
     /// StringList only: put before every value this spelling adds. Two
     /// spellings that share one key fill one list in command-line order, and
     /// the prefix keeps telling them apart (`--cxx-define X` is `-DX`).
@@ -213,6 +216,7 @@ pub class FlagDef {
         d.bare_         = self.bare_.copy()
         d.unimplemented = self.unimplemented
         d.hidden        = self.hidden
+        d.section       = self.section.copy()
         d.list_prefix   = self.list_prefix.copy()
         return d
     }

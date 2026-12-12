@@ -125,7 +125,9 @@ import AST::Context::SymbolTable::{
     SymbolTable,
 }
 import AST::DeclFacts::{
+    decl_fields,
     decl_generic_params,
+    decl_name,
     decl_name_tok,
 }
 import AST::ExprFacts::{
@@ -156,6 +158,7 @@ import AST::Node::Expressions::{
     CallExpr,
     ClosureExpr,
     DefinedExpr,
+    OffsetOfExpr,
     ParenExpr,
     SizeOfExpr,
     TypeTraitExpr,
@@ -1280,7 +1283,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
         // A layout the late fold does not predict: in a function body the
         // same condition is C++'s `if constexpr`, which sees every layout.
-        if self._late() && (isa<SizeOfExpr>(at) || isa<AlignOfExpr>(at)) {
+        if self._late() && (isa<SizeOfExpr>(at) || isa<AlignOfExpr>(at) || isa<OffsetOfExpr>(at)) {
             b.note(
                 DiagCode(DiagID::SC230N),
                 at->range.start,
@@ -1842,6 +1845,14 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             return self._trait_fact(cast<TypeTraitExpr>(unwrap!(e)))
         }
 
+        if isa_and_present<OffsetOfExpr>(e) {
+            if !self._late() {
+                return self._defer(e, "")
+            }
+
+            return self._offset_fact(cast<OffsetOfExpr>(unwrap!(e)))
+        }
+
         return self._no(e, "this does not fold before names are resolved")
     }
 
@@ -2085,6 +2096,89 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
         self._leaves += 1
         return self._int(self._ce.make(false, if (is_size) => (sz) else => al))
+    }
+
+    /// `offsetof S.f.g` of a plain record: each field's offset in the layout
+    /// the size fold reads, summed. Name resolution has bound the head; the
+    /// fields are found by name here, since member chains bind after this
+    /// fold. Anything else waits for the backend, as a struct's size does.
+    priv fn _offset_fact(self, n: *OffsetOfExpr) -> FoldVal {
+        var *e                    = n
+        var *ch?                  = dyn_cast<ChainExpr>(n->operand)
+        var id:  *NamedIdentExpr? = null
+        if ch != &null {
+            id = dyn_cast_if_present<NamedIdentExpr>(ch->base)
+        }
+
+        var *d? = if (id != &null) => (NameLookup::representative(id->resolved_decl)) else => &null
+        if ch == &null
+            || id == &null
+            || id->generic_args.size() > 0
+            || !(isa_and_present<Declarations::StructDecl>(d)
+                || isa_and_present<Declarations::ClassDecl>(d)) {
+            return self._no(
+                e,
+                "a declaration-scope condition reads 'offsetof' of a record named alone, 'offsetof S.field'; the offset in an object is an address, known at run time",
+            )
+        }
+
+        var none: [*Type]
+        var path: [*Declarations::FieldDecl]
+        var *head? = self.sc->types->record(d, unsafe &none)
+        var *rec?  = d
+        for var i: usize = 0; i < ch->steps.size(); ++i {
+            var *st = ch->steps.get(i)
+            rec = NameLookup::representative(rec)
+            if st->access_kind != ChainExpr::AccessKind::Dot || st->name == &null || rec == &null {
+                return self._no(
+                    e,
+                    "only a path of fields, 'offsetof S.a.b', folds here",
+                )
+            }
+
+            var *held? = self._held_by_pending(
+                self.sc->types->record(rec, unsafe &none),
+                0,
+            )
+
+            if held != &null {
+                return self._defer(e, self._held_why(held))
+            }
+
+            var nm                           = self.ctx->get_spelling(unwrap!(st->name)->name)
+            var f: *Declarations::FieldDecl? = null
+            var fs                           = decl_fields(rec)
+            for var j: usize = 0; j < fs.size(); ++j {
+                if fs[j] != &null && !fs[j]->is_static() && decl_name(fs[j], self.ctx) == nm {
+                    f = fs[j]
+                }
+            }
+
+            if f == &null {
+                return self._no(
+                    e,
+                    f"'{self._tu.decl_name(rec)}' has no field '{nm}'",
+                )
+            }
+
+            path.push(unwrap!(f))
+            var *ft? = unwrap!(f)->type_
+            rec = if (ft != &null) => (self._tu.record_decl(
+                      canon_unqual(ft->canonical),
+                  ))
+                  else => &null
+        }
+
+        var off: u64 = 0
+        if !EnumLayoutQuery(self.sc).path_offset(head, &path, &off) {
+            return self._no(
+                e,
+                f"the layout of '{self._tu.decl_name(d)}' is C++'s to choose: a declaration-scope condition reads only the layout of builtins, pointers, arrays, and plain enums and records of them",
+            )
+        }
+
+        self._leaves += 1
+        return self._int(self._ce.make(false, off))
     }
 
     /// A lane query of a concrete type: a type fact, answered from

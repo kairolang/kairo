@@ -965,6 +965,14 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             return
         }
 
+        if isa<Expressions::OffsetOfExpr>(e) {
+            self.p.paint(Color::Keyword, "offsetof")
+            self.p.paint(Color::Punct, "(")
+            self.src_expr(cast<Expressions::OffsetOfExpr>(e)->operand)
+            self.p.paint(Color::Punct, ")")
+            return
+        }
+
         if isa<Expressions::DeleteExpr>(e) {
             self._e_delete(cast<Expressions::DeleteExpr>(e))
             return
@@ -4076,6 +4084,16 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             self._dx_kw(
                 "TypeOfExpr",
                 cast<Expressions::TypeOfExpr>(e)->operand,
+                is_last,
+            )
+
+            return
+        }
+
+        if isa<Expressions::OffsetOfExpr>(e) {
+            self._dx_kw(
+                "OffsetOfExpr",
+                cast<Expressions::OffsetOfExpr>(e)->operand,
                 is_last,
             )
 

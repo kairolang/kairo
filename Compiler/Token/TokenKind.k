@@ -435,6 +435,8 @@ pub enum TokenKind derives u32 {
     // "alignof"
     KwTypeOf = 2351760623, /* "typeof" */
     // "typeof"
+    KwOffsetOf = 2387734807, /* "offsetof" */
+    // "offsetof"
 
     /// # Builtins
     BiFile = 3279741764, /* "__file__" */
@@ -552,7 +554,8 @@ pub fn is_valid_token_kind(kind: u32) -> bool {
              TokenKind::AtI512,                TokenKind::AtF256,
              TokenKind::BiSelf,                TokenKind::KwRequires,
              TokenKind::KwUnion,               TokenKind::KwVirtual,
-             TokenKind::TkCodeComplete,        TokenKind::TkForeignMacro {
+             TokenKind::TkCodeComplete,        TokenKind::TkForeignMacro,
+             TokenKind::KwOffsetOf {
             return true
         } default {
             return false
@@ -932,6 +935,8 @@ pub fn token_kind_to_string(kind: TokenKind) -> string {
             return "kw-align-of"
         } case TokenKind::KwTypeOf {
             return "kw-type-of"
+        } case TokenKind::KwOffsetOf {
+            return "kw-offset-of"
         } case TokenKind::BiFile {
             return "bi-file"
         } case TokenKind::BiLine {
@@ -1322,6 +1327,8 @@ pub fn token_kind_to_readable_string(kind: TokenKind) -> string {
             return "alignof"
         } case TokenKind::KwTypeOf {
             return "typeof"
+        } case TokenKind::KwOffsetOf {
+            return "offsetof"
         } case TokenKind::BiFile {
             return "__file__!"
         } case TokenKind::BiLine {
@@ -1386,7 +1393,7 @@ pub fn is_keyword(kind: TokenKind) -> bool {
              TokenKind::KwOp,      TokenKind::KwProt,     TokenKind::KwInterface,
              TokenKind::KwInline,  TokenKind::KwYield,    TokenKind::KwRequires,
              TokenKind::KwUnion,   TokenKind::KwAtomic,   TokenKind::KwVolatile,
-             TokenKind::KwVirtual, TokenKind::KwMutable {
+             TokenKind::KwVirtual, TokenKind::KwMutable,  TokenKind::KwOffsetOf {
             return true
         } default {
             return false
@@ -1508,6 +1515,7 @@ pub fn word_token_kinds() -> [TokenKind] {
     k.push(TokenKind::KwSizeOf)
     k.push(TokenKind::KwAlignOf)
     k.push(TokenKind::KwTypeOf)
+    k.push(TokenKind::KwOffsetOf)
     k.push(TokenKind::BiFile)
     k.push(TokenKind::BiLine)
     k.push(TokenKind::BiColumn)
@@ -1527,14 +1535,15 @@ pub fn canonical_operator_kind(k: TokenKind) -> TokenKind {
 
 pub fn is_unary_operator(kind: TokenKind) -> bool {
     match kind {
-        case TokenKind::KwNot,     TokenKind::OpQuestion,   TokenKind::KwAwait,
-             TokenKind::OpExclaim, TokenKind::KwThread,     TokenKind::KwCompl,
-             TokenKind::KwSpawn,   TokenKind::OpAt,         TokenKind::KwDelete,
-             TokenKind::OpEqual,   TokenKind::KwYield,      TokenKind::OpPlusPlus,
-             TokenKind::KwSizeOf,  TokenKind::OpMinusMinus, TokenKind::KwAlignOf,
-             TokenKind::OpPlus,    TokenKind::KwTypeOf,     TokenKind::OpMinus,
-             TokenKind::KwAs,      TokenKind::OpStar,       TokenKind::OpRange,
-             TokenKind::OpAmp,     TokenKind::OpTilde,      TokenKind::OpEllipsis {
+        case TokenKind::KwNot,      TokenKind::OpQuestion,   TokenKind::KwAwait,
+             TokenKind::OpExclaim,  TokenKind::KwThread,     TokenKind::KwCompl,
+             TokenKind::KwSpawn,    TokenKind::OpAt,         TokenKind::KwDelete,
+             TokenKind::OpEqual,    TokenKind::KwYield,      TokenKind::OpPlusPlus,
+             TokenKind::KwSizeOf,   TokenKind::OpMinusMinus, TokenKind::KwAlignOf,
+             TokenKind::OpPlus,     TokenKind::KwTypeOf,     TokenKind::OpMinus,
+             TokenKind::KwAs,       TokenKind::OpStar,       TokenKind::OpRange,
+             TokenKind::OpAmp,      TokenKind::OpTilde,      TokenKind::OpEllipsis,
+             TokenKind::KwOffsetOf {
             return true
         } default {
             return false

@@ -1330,20 +1330,20 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         match n->kind {
-            case ExprKind::IntegerLiteralExpr,   ExprKind::FloatingLiteralExpr,
-                 ExprKind::CharacterLiteralExpr, ExprKind::BooleanLiteralExpr,
-                 ExprKind::NullLiteralExpr,      ExprKind::StringLiteralExpr,
-                 ExprKind::TupleLiteralExpr,     ExprKind::NamedInitializerExpr,
-                 ExprKind::AnonInitializerExpr,  ExprKind::InitListExpr,
-                 ExprKind::ChainExpr,            ExprKind::CallExpr,
-                 ExprKind::SubscriptExpr,        ExprKind::NamedIdentExpr,
-                 ExprKind::UnaryOperatorExpr,    ExprKind::BinaryOperatorExpr,
-                 ExprKind::AssignOperatorExpr,   ExprKind::IfExpr,
-                 ExprKind::SizeOfExpr,           ExprKind::AlignOfExpr,
-                 ExprKind::TypeTraitExpr,        ExprKind::UnsafeExpr,
-                 ExprKind::TypeCastExpr,         ExprKind::ImplicitBoundaryCastExpr,
-                 ExprKind::ParenExpr,            ExprKind::NamedArgExpr,
-                 ExprKind::StmtExpr {
+            case ExprKind::IntegerLiteralExpr,       ExprKind::FloatingLiteralExpr,
+                 ExprKind::CharacterLiteralExpr,     ExprKind::BooleanLiteralExpr,
+                 ExprKind::NullLiteralExpr,          ExprKind::StringLiteralExpr,
+                 ExprKind::TupleLiteralExpr,         ExprKind::NamedInitializerExpr,
+                 ExprKind::AnonInitializerExpr,      ExprKind::InitListExpr,
+                 ExprKind::ChainExpr,                ExprKind::CallExpr,
+                 ExprKind::SubscriptExpr,            ExprKind::NamedIdentExpr,
+                 ExprKind::UnaryOperatorExpr,        ExprKind::BinaryOperatorExpr,
+                 ExprKind::AssignOperatorExpr,       ExprKind::IfExpr,
+                 ExprKind::SizeOfExpr,               ExprKind::AlignOfExpr,
+                 ExprKind::OffsetOfExpr,             ExprKind::TypeTraitExpr,
+                 ExprKind::UnsafeExpr,               ExprKind::TypeCastExpr,
+                 ExprKind::ImplicitBoundaryCastExpr, ExprKind::ParenExpr,
+                 ExprKind::NamedArgExpr,             ExprKind::StmtExpr {
                 return true
             } default {
                 self._fail = true

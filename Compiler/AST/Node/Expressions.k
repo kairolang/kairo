@@ -2069,6 +2069,116 @@ pub class TypeOfExpr derives Expr {
 }
 
 ///
+///  OffsetOfExpr
+///  offsetof S.f.g | offsetof e.f | offsetof p->f | offsetof(...)
+///
+///  `operand` is the place as written. With a type at its head it is the
+///  type form, a usize byte offset; otherwise the object form, an
+///  `unsafe *F` to the field in that object, which is `addr` (`&operand`)
+///  under `&`'s own rules with the result made raw. ChainBinding decides
+///  which (type_arg); the type form drops `addr` when it is typed, so no
+///  later pass reads the type's name as a value.
+///
+pub class OffsetOfExpr derives Expr {
+    pub var operand: *Expr
+    /// `&operand`: a UnaryOperatorExpr until a lowering rewrites it.
+    pub var addr: *Expr?
+    /// The type form's type, set by ChainBinding; null for the object form.
+    pub var type_arg: *Type? = null
+    /// The type form: the first field step of head_chain(); the steps
+    /// before it are the type's own `::` path.
+    pub var path_start: u32 = 0
+    /// The type form's offset, when ExprTyper knows the layout (a record
+    /// that is no generic instance): emitted as the constant, so it never
+    /// depends on the backend's access to the field.
+    pub var folded:    u64  = 0
+    pub var is_folded: bool = false
+
+    pub static fn create(ctx: *ASTContext, range: SourceRange, operand: *Expr) -> *OffsetOfExpr {
+        var *node = unsafe (ctx->alloc<OffsetOfExpr>() as *OffsetOfExpr)
+        node->kind     = ExprKind::OffsetOfExpr
+        node->range    = range
+        node->operand  = operand
+        node->type_arg = null
+        node->addr = UnaryOperatorExpr::create(
+            ctx,
+            operand->range,
+            operand,
+            Token(range, TokenKind::OpAmp),
+            UnaryOperatorExpr::Fix::Prefix,
+        )
+
+        node->path_start = 0
+        node->folded     = 0
+        node->is_folded  = false
+        node->init_annotations(&ctx->ast_alloc)
+        return node
+    }
+
+    pub static fn create_error(ctx: *ASTContext, range: SourceRange) -> *OffsetOfExpr {
+        var *node = unsafe (ctx->alloc<OffsetOfExpr>() as *OffsetOfExpr)
+        node->kind          = ExprKind::RecoveryExpr
+        node->recovery_kind = ExprKind::OffsetOfExpr
+        node->range         = range
+        node->addr          = null
+        node->type_arg      = null
+        node->path_start    = 0
+        node->folded        = 0
+        node->is_folded     = false
+        node->init_annotations(&ctx->ast_alloc)
+        return node
+    }
+
+    /// The chain at the head of the operand, through the subscripts and
+    /// chains written on it: `S.a` of `S.a[2].b`. Null when there is none.
+    pub fn head_chain(self) -> *ChainExpr? {
+        var found: *ChainExpr? = null
+        var e:     *Expr?      = self.operand
+        while e != &null {
+            if isa<ChainExpr>(e) {
+                found = cast<ChainExpr>(e)
+                e     = cast<ChainExpr>(e)->base
+            } else if isa<SubscriptExpr>(e) {
+                e = cast<SubscriptExpr>(e)->base
+            } else {
+                break
+            }
+        }
+
+        return found
+    }
+
+    /// `c` is one of the chains the field path is written with (head_chain()
+    /// or one after a subscript), not a chain inside an index.
+    pub fn on_path(self, c: *ChainExpr?) -> bool {
+        var e: *Expr? = self.operand
+        while e != &null && c != &null {
+            if e == c {
+                return true
+            }
+
+            if isa<ChainExpr>(e) {
+                e = cast<ChainExpr>(e)->base
+            } else if isa<SubscriptExpr>(e) {
+                e = cast<SubscriptExpr>(e)->base
+            } else {
+                break
+            }
+        }
+
+        return false
+    }
+
+    static fn classof(ptr: *const Expr) -> bool {
+        return ptr->kind == ExprKind::OffsetOfExpr
+    }
+
+    static fn expr_kind() -> ExprKind {
+        return ExprKind::OffsetOfExpr
+    }
+}
+
+///
 ///  EvalExpr
 ///  eval expr forces compile-time evaluation.
 ///

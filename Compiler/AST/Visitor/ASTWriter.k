@@ -69,6 +69,7 @@ import AST::Node::Base::{
 import AST::Node::Casting::{
     cast,
     cast_present,
+    dyn_cast_if_present,
 }
 import AST::Node::Declarations
 import AST::Node::Expressions
@@ -1109,6 +1110,10 @@ pub class <D: type> ASTWriter {
                 return self.dyn()->transform_type_of_expr(
                     cast<Expressions::TypeOfExpr>(e),
                 )
+            } case ExprKind::OffsetOfExpr {
+                return self.dyn()->transform_offset_of_expr(
+                    cast<Expressions::OffsetOfExpr>(e),
+                )
             } case ExprKind::EvalExpr {
                 return self.dyn()->transform_eval_expr(
                     cast<Expressions::EvalExpr>(e),
@@ -1613,6 +1618,23 @@ pub class <D: type> ASTWriter {
     fn transform_type_of_expr(self, n: *Expressions::TypeOfExpr) -> *Expr {
         if n->operand != &null {
             n->operand = self.transform_child(n->operand)
+        }
+
+        return n
+    }
+
+    /// The operand lives under `addr`; `operand` follows it while `addr` is
+    /// still the `&` (a lowering may replace either).
+    fn transform_offset_of_expr(self, n: *Expressions::OffsetOfExpr) -> *Expr {
+        if n->addr != &null {
+            n->addr = self.transform_child(unwrap!(n->addr))
+            var *u? = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(
+                n->addr,
+            )
+
+            if u != &null {
+                n->operand = u->operand
+            }
         }
 
         return n

@@ -55,7 +55,10 @@ import AST::Node::Declarations::{
     FunctionDecl,
     VariableDecl,
 }
-import AST::Node::Expressions::ListLiteralExpr
+import AST::Node::Expressions::{
+    ListLiteralExpr,
+    OffsetOfExpr,
+}
 import AST::Node::PrimaryExpressions::StringLiteralExpr
 import AST::Node::Program::{
     TopLevelItem,
@@ -223,6 +226,8 @@ pub class ScriptRules {
                 return true
             } case ExprKind::TypeTraitExpr {
                 return true
+            } case ExprKind::OffsetOfExpr {
+                return cast<OffsetOfExpr>(x)->type_arg != &null
             } case ExprKind::StringLiteralExpr {
                 return !cast<StringLiteralExpr>(x)->is_format()
             } case ExprKind::ListLiteralExpr {

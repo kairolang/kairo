@@ -1889,6 +1889,11 @@ pub class <T: type> ExprParse {
             return self._parse_typeof_expr()
         }
 
+        /// # keyword prefix: offsetof
+        if self.dyn()->check(TokenKind::KwOffsetOf) {
+            return self._parse_offsetof_expr()
+        }
+
         /// # no prefix: parse postfix
         return self._parse_postfix_expr(stop)
     }
@@ -2046,6 +2051,92 @@ pub class <T: type> ExprParse {
             kw_range | self.dyn()->prev().range,
             unwrap!(operand),
         )
+    }
+
+    /// `offsetof S.f`, `offsetof e.f`, `offsetof p->f`, or the same in
+    /// parentheses. The operand is a prefix-level expression, as typeof's
+    /// is, so `offsetof p->f + 1` adds to the result. Whether its head is a
+    /// type is name resolution's to say; here it only has to reach a field.
+    priv inline fn _parse_offsetof_expr(self) -> *Expr {
+        var kw_range = self.dyn()->current_ptr()->range
+        self.dyn()->advance() // consume `offsetof`
+
+        var has_paren = self.dyn()->check(TokenKind::OpLParen)
+        if has_paren {
+            self.dyn()->advance(T::SkipNL::After)
+        }
+
+        var operand: *Expr? = null
+        if has_paren {
+            operand = self.parse_expr(
+                self.stop_on(Self::ExprStopKind::StopParen),
+            )
+        } else {
+            operand = self.parse_typeof_operand()
+        }
+
+        if operand == &null {
+            self.dyn()->diag->report(
+                DiagID::S052E,
+                kw_range.start,
+                "expected a field after 'offsetof': write 'offsetof S.field' or 'offsetof p->field'",
+            ).first(kw_range)->emit()
+            return Expressions::OffsetOfExpr::create_error(
+                self.dyn()->ctx,
+                kw_range,
+            )
+        }
+
+        if has_paren {
+            if !self.dyn()->check(TokenKind::OpRParen) {
+                self.dyn()->diag->report(
+                    DiagID::S054E,
+                    kw_range.start,
+                    "expected ')' after the field in 'offsetof(...)'",
+                ).first(kw_range)->emit()
+            } else {
+                self.dyn()->advance()
+            }
+        }
+
+        var *n = Expressions::OffsetOfExpr::create(
+            self.dyn()->ctx,
+            kw_range | self.dyn()->prev().range,
+            unwrap!(operand),
+        )
+
+        // a field step somewhere on the path: `offsetof x` and `offsetof
+        // m::C` name no field to take
+        var *head? = n->head_chain()
+        var field  = false
+        if head != &null {
+            for var i: usize = 0; i < head->steps.size(); ++i {
+                if head->steps.get(i)->access_kind != ChainExpr::AccessKind::ColonColon {
+                    field = true
+                }
+            }
+        }
+
+        if !field {
+            var b = self.dyn()->diag->report(
+                DiagID::S054E,
+                n->operand->range.start,
+                "'offsetof' takes a field: write 'offsetof S.field' or 'offsetof p->field'",
+            )
+
+            b.first(n->operand->range)
+            b.note(kw_range.start, "the 'offsetof' it belongs to")->child_first(
+                kw_range,
+            )
+
+            b.emit()
+            return Expressions::OffsetOfExpr::create_error(
+                self.dyn()->ctx,
+                n->range,
+            )
+        }
+
+        return n
     }
 
     /// parses `defined!(NAME)` (Compiler/Spec/Eval.md#defined). The preprocessor only

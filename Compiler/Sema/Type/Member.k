@@ -470,6 +470,17 @@ pub class <T: type> MemberTyping {
                 return &null
             }
 
+            // an offsetof's path refuses a nullable or an enum payload before
+            // the read below would judge it as a value read
+            if cur_kind == ChainKind::Value
+                && cur != &null
+                && st->resolved_decl == &null
+                && st->candidate_cell == &null
+                && !self.dyn()->cb.offsetof_step_ok(n, st, unwrap!(cur)) {
+                self.dyn()->poison_only(n)
+                return &null
+            }
+
             // `.` / `->` on a nullable reads its value (Compiler/Spec/Nullables.md#narrowed-reads): the
             // base, or the field path so far, narrowed when its place is
             // proven non-null here, else the nullness error. ChainBinding

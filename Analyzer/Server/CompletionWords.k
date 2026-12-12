@@ -86,14 +86,15 @@ fn word_context(k: TokenKind) -> u32 {
         } case TokenKind::BiSelf {
             return KC_EXPR | KC_TYPE
             // values and operators that are words
-        } case TokenKind::KwTrue,   TokenKind::KwFalse,    TokenKind::LitNull,
-               TokenKind::KwSizeOf, TokenKind::KwAlignOf,  TokenKind::KwTypeOf,
-               TokenKind::KwAs,     TokenKind::KwIn,       TokenKind::KwAnd,
-               TokenKind::KwAndEq,  TokenKind::KwBitand,   TokenKind::KwBitor,
-               TokenKind::KwCompl,  TokenKind::KwNot,      TokenKind::KwNotEq,
-               TokenKind::KwOr,     TokenKind::KwOrEq,     TokenKind::KwXor,
-               TokenKind::KwXorEq,  TokenKind::BiFile,     TokenKind::BiLine,
-               TokenKind::BiColumn, TokenKind::BiFunction, TokenKind::BiModule {
+        } case TokenKind::KwTrue,     TokenKind::KwFalse,   TokenKind::LitNull,
+               TokenKind::KwSizeOf,   TokenKind::KwAlignOf, TokenKind::KwTypeOf,
+               TokenKind::KwOffsetOf, TokenKind::KwAs,      TokenKind::KwIn,
+               TokenKind::KwAnd,      TokenKind::KwAndEq,   TokenKind::KwBitand,
+               TokenKind::KwBitor,    TokenKind::KwCompl,   TokenKind::KwNot,
+               TokenKind::KwNotEq,    TokenKind::KwOr,      TokenKind::KwOrEq,
+               TokenKind::KwXor,      TokenKind::KwXorEq,   TokenKind::BiFile,
+               TokenKind::BiLine,     TokenKind::BiColumn,  TokenKind::BiFunction,
+               TokenKind::BiModule {
             return KC_EXPR
         } default {
             // A primitive type's name: a type, and in an expression the

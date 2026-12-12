@@ -896,6 +896,17 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
         return true
     }
 
+    /// The type form of `offsetof` is out of the walk once typed (its type
+    /// and fields are named through no object); its head and fields are
+    /// still uses to index.
+    pub fn visit_offset_of_expr(self, n: *Expressions::OffsetOfExpr) -> bool {
+        if n->addr == &null {
+            self.dispatch_expr(n->operand)
+        }
+
+        return true
+    }
+
     pub fn visit_chain_type(self, n: *Types::ChainType) -> bool {
         var *c = n
         for var i: usize = 0; i < c->segments.size(); ++i {

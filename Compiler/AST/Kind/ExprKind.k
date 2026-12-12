@@ -362,6 +362,13 @@ pub enum ExprKind derives u8 {
     /// a storage call. Appended last so no existing kind renumbers.
     CxxNewExpr,
 
+    /// `offsetof S.f.g` | `offsetof e.f` | `offsetof p->f`, parenthesized or
+    /// not. Node: OffsetOfExpr: the place written, as `&` would take it. A
+    /// type head is the type form, a usize offset; anything else is the
+    /// object form, an `unsafe *F` to the field. Appended last so no
+    /// existing kind renumbers.
+    OffsetOfExpr,
+
     /// # Marker
     ExprKindCount,
 }
@@ -432,6 +439,8 @@ pub fn to_string(ek: ExprKind) -> string {
             return "AlignOfExpr"
         } case ExprKind::TypeOfExpr {
             return "TypeOfExpr"
+        } case ExprKind::OffsetOfExpr {
+            return "OffsetOfExpr"
         } case ExprKind::EvalExpr {
             return "EvalExpr"
         } case ExprKind::UnsafeExpr {

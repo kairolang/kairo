@@ -36,7 +36,10 @@ import AST::Node::Base::{
     Stmt,
     Type,
 }
-import AST::Node::Casting::cast_class
+import AST::Node::Casting::{
+    cast_class,
+    dyn_cast_if_present,
+}
 import AST::Node::Declarations::{
     FnBodyKind,
     FnModifier,
@@ -142,6 +145,8 @@ pub fn expr_alloc(ar: *ASTArchive) -> *Expr? {
             e = new_expr<Expressions::AlignOfExpr>(ar)
         } case ExprKind::TypeOfExpr {
             e = new_expr<Expressions::TypeOfExpr>(ar)
+        } case ExprKind::OffsetOfExpr {
+            e = new_expr<Expressions::OffsetOfExpr>(ar)
         } case ExprKind::EvalExpr {
             e = new_expr<Expressions::EvalExpr>(ar)
         } case ExprKind::UnsafeExpr {
@@ -792,6 +797,27 @@ fn io_type_trait_expr(ar: *ASTArchive, n: *Expressions::TypeTraitExpr) {
     ar->type_<Type>(&n->type_arg)
 }
 
+/// Written once, through `&operand`: the parser makes `addr` for every
+/// one, and `operand` is its operand.
+fn io_offset_of_expr(ar: *ASTArchive, n: *Expressions::OffsetOfExpr) {
+    ar->expr<Expr>(&n->addr)
+    if ar->reading() {
+        var *u? = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(n->addr)
+        if u == &null {
+            ar->fail("an offsetof without its '&' operand")
+            return
+        }
+
+        n->operand = u->operand
+    }
+
+    eval if defined!(DEBUG) {
+        ar->sema_none<Type>(n->type_arg, "OffsetOfExpr::type_arg")
+        ar->sema_is(n->path_start == 0, "OffsetOfExpr::path_start")
+        ar->sema_is(!n->is_folded && n->folded == 0, "OffsetOfExpr::folded")
+    }
+}
+
 fn io_type_of_expr(ar: *ASTArchive, n: *Expressions::TypeOfExpr) {
     ar->expr<Expr>(&n->operand)
     eval if defined!(DEBUG) {
@@ -1018,6 +1044,8 @@ fn io_expr_fields(ar: *ASTArchive, e: *Expr) {
             io_align_of_expr(ar, cast_class<Expressions::AlignOfExpr>(e))
         } case ExprKind::TypeOfExpr {
             io_type_of_expr(ar, cast_class<Expressions::TypeOfExpr>(e))
+        } case ExprKind::OffsetOfExpr {
+            io_offset_of_expr(ar, cast_class<Expressions::OffsetOfExpr>(e))
         } case ExprKind::EvalExpr {
             io_eval_expr(ar, cast_class<Expressions::EvalExpr>(e))
         } case ExprKind::UnsafeExpr {

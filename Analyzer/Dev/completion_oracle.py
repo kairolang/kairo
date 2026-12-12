@@ -70,7 +70,7 @@ GROUPS = {"0": "local", "1": "enclosing type", "2": "file", "3": "import", "4": 
 WORDS = set("""fn var const static eval if else unless while for loop match case default return break continue class
 struct enum union interface extend impl derives module import ffi pub priv prot unsafe inline virtual override final
 async await spawn yield try catch finally panic true false null self Self as in is where requires type macro test
-delete sizeof alignof typeof assert op thread and or not xor bitand bitor compl i8 i16 i32 i64 i128 isize u8 u16 u32
+delete sizeof alignof typeof offsetof assert op thread and or not xor bitand bitor compl i8 i16 i32 i64 i128 isize u8 u16 u32
 u64 u128 usize f32 f64 bool char byte void string""".split())
 NAME = re.compile(r"(?<![\w.>:@!])([A-Za-z_]\w*)(?![\w!]|\s*:(?!:))")
 DECLARES = re.compile(r"\b(fn|class|struct|enum|union|interface|module|macro|type|var|const|for|catch|test|eval|static|unsafe|case)\s+(\*\s*|&\s*)?$")

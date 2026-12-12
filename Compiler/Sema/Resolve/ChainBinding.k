@@ -101,6 +101,7 @@ import AST::Node::Expressions::{
     BinaryOperatorExpr,
     ClosureExpr,
     ConstraintExpr,
+    OffsetOfExpr,
     ParenExpr,
     TypeOfExpr,
     UnaryOperatorExpr,
@@ -201,6 +202,9 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     priv var _from_typer: bool = false
     /// The closures around the walk, innermost last.
     priv var _closures: [*ClosureExpr]
+    /// The `offsetof`s around the walk, innermost last; ExprTyper pushes the
+    /// one it types (enter_offsetof).
+    priv var _offsetofs: [*OffsetOfExpr]
 
     /// Default ctor so ChainBinding can be a MEMBER of a pass that builds it
     /// in its own body (ExprTyper holds one). Leaves sc null: every entry
@@ -240,6 +244,187 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         self.run(tu)
     }
 
+    /// # offsetof
+
+    fn traverse_offset_of_expr(self, n: *OffsetOfExpr) -> *OffsetOfExpr {
+        self.enter_offsetof(n)
+        RecursiveASTVisitor<ChainBinding>::traverse_offset_of_expr(self, n)
+        self.leave_offsetof()
+        return n
+    }
+
+    fn enter_offsetof(self, n: *OffsetOfExpr) {
+        self._offsetofs.push(n)
+    }
+
+    fn leave_offsetof(self) {
+        self._offsetofs.pop()
+    }
+
+    /// The `offsetof` whose field path `c` is written in, or null.
+    priv fn _offsetof_of(self, c: *ChainExpr) -> *OffsetOfExpr? {
+        for var i: usize = self._offsetofs.size(); i > 0; --i {
+            if self._offsetofs[i - 1]->on_path(c) {
+                return self._offsetofs[i - 1]
+            }
+        }
+
+        return &null
+    }
+
+    /// `offsetof S.f`: a `.` after a type at the head of an offsetof is the
+    /// type form, and `f` is S's field as a value of S would bind it. Only
+    /// a field path follows; an index (`S.a[2]`) is not supported yet.
+    priv fn _offsetof_type_head(self, n: *ChainExpr, i: usize, a: Anchor) -> Anchor {
+        var *st = n->steps.get(i)
+        if (a.kind != AnchorKind::Type && a.kind != AnchorKind::Dependent)
+            || st->access_kind == ChainExpr::AccessKind::ColonColon
+            || a.ty == &null {
+            return a
+        }
+
+        var *oe? = self._offsetof_of(n)
+        if oe == &null || oe->head_chain() != n || oe->type_arg != &null {
+            return a
+        }
+
+        // A type parameter at the head: no bound can promise a field, and
+        // the body is checked once, not per instance, so there is no offset.
+        if a.kind == AnchorKind::Dependent {
+            if !isa_and_present<Declarations::GenericParamDecl>(a.decl) {
+                return a
+            }
+
+            var *head? = n->base
+            var at     = if (head != &null) => (head->range) else => n->range
+            var nm     = decl_name(a.decl, self.sc->ctx)
+            var b = self.sc->diag->report(
+                DiagID::SC001E,
+                at.start,
+                f"'offsetof' needs a concrete type; '{nm}' is a type parameter",
+            )
+
+            b.first(at)
+            b.note(
+                unwrap!(a.decl)->range.start,
+                f"'{nm}' is declared here",
+            )->child_first(unwrap!(a.decl)->range)
+            b.emit()
+            self.sc->contained_errors += 1
+            self.n_errored += 1
+            oe->operand->poison()
+            var r = Anchor()
+            r.kind = AnchorKind::Errored
+            return r
+        }
+
+        if oe->operand != n {
+            var b = self.sc->diag->report(
+                DiagID::SC116E,
+                oe->operand->range.start,
+                "an index in the type form of 'offsetof' is not supported yet; take it through an object, 'offsetof p->a[2].b'",
+            )
+
+            b.first(oe->operand->range)
+            b.emit()
+            self.sc->contained_errors += 1
+            self.n_errored += 1
+            oe->operand->poison()
+            var r = Anchor()
+            r.kind = AnchorKind::Errored
+            return r
+        }
+
+        oe->type_arg   = a.ty
+        oe->path_start = (i as u32)
+        return self._value_anchor_from(a.decl, a.ty)
+    }
+
+    /// A step of an offsetof's field path that leaves the object: through a
+    /// pointer (the type form only; the object form's `p->f` starts a new
+    /// object), a nullable or an enum payload, none of which sits at one
+    /// place in it. Reported, and false; true for any other step. The
+    /// object form's first step reads the object as written, which is `&`'s
+    /// to judge (a nullable `n->f` narrowed by `if n?` is fine).
+    priv fn _offsetof_step_ok(self,
+                              chain:   *ChainExpr,
+                              st:      *ChainExpr::Step,
+                              const a: Anchor) -> bool {
+        var *oe? = self._offsetof_of(chain)
+        if oe == &null {
+            return true
+        }
+
+        if oe->type_arg == &null
+            && oe->head_chain() == chain
+            && chain->steps.size() > 0
+            && chain->steps.get(0) == st {
+            return true
+        }
+
+        var ak = st->access_kind
+        var *t? = if (a.kind == AnchorKind::Value) => (canon_unqual(a.ty)) else => &null
+        var hit: *Type? = null
+        if ak == ChainExpr::AccessKind::QuestionDot || ak == ChainExpr::AccessKind::QuestionArrow {
+            hit = t
+        } else if t != &null && isa<NullableType>(t) {
+            hit = t
+        } else if t != &null && oe->type_arg != &null && isa<PointerType>(t) {
+            hit = t
+        } else if t != &null {
+            var tu0 = TypeUtil(self.sc)
+            var *en? = dyn_cast_if_present<Declarations::EnumDecl>(
+                tu0.pattern_of(tu0.record_decl(t)),
+            )
+
+            if en != &null && en->is_adt {
+                hit = t
+            }
+        }
+
+        if hit == &null
+            && !(ak == ChainExpr::AccessKind::QuestionDot
+                || ak == ChainExpr::AccessKind::QuestionArrow) {
+            return true
+        }
+
+        var tu   = TypeUtil(self.sc)
+        var kind = if (hit != &null) => (tu.str(hit)) else => "a nullable"
+        var b = self.sc->diag->report(
+            DiagID::SC001E,
+            st->range.start,
+            f"'offsetof' cannot pass through '{kind}': it is not at a fixed place in the object",
+        )
+
+        b.first(st->range)
+        if a.decl != &null {
+            b.note(
+                unwrap!(a.decl)->range.start,
+                f"'{decl_name(a.decl, self.sc->ctx)}' is declared here",
+            )->child_first(unwrap!(a.decl)->range)
+        }
+
+        b.emit()
+        // contained: the chain is poisoned, and the rest of the file is still typed
+        self.sc->contained_errors += 1
+        self.n_errored += 1
+        if st->name != &null {
+            unwrap!(st->name)->poison()
+        }
+
+        chain->poison()
+        return false
+    }
+
+    /// _offsetof_step_ok for a step ExprTyper binds on a value of type `cur`.
+    fn offsetof_step_ok(self, chain: *ChainExpr, st: *ChainExpr::Step, cur: *Type) -> bool {
+        return self._offsetof_step_ok(
+            chain,
+            st,
+            self._value_anchor_from(&null, cur),
+        )
+    }
+
     /// # The chain
 
     fn traverse_chain_expr(self, n: *ChainExpr) -> *ChainExpr {
@@ -270,6 +455,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 continue
             }
 
+            a = self._offsetof_type_head(n, i, a)
             a = self._bind_step(n, st, a)
         }
 
@@ -931,6 +1117,13 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             self._record(loc, MemberOutcome::NeedsInference, &null, 0, a.decl)
             self.n_inference += 1
             return a
+        }
+
+        if !self._offsetof_step_ok(chain, st, a) {
+            self._record(loc, MemberOutcome::Errored, &null, 0, a.decl)
+            var r = Anchor()
+            r.kind = AnchorKind::Errored
+            return r
         }
 
         if a.kind == AnchorKind::Dependent {
