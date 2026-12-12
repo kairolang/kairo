@@ -443,11 +443,23 @@ extend InterfaceEmitter {
         var fields  = DeclFacts::decl_stored_fields(d)
         var methods = DeclFacts::decl_methods(d)
 
-        var union_first = true
         // An ADT payload is only ever built whole, from its variant's
         // values (the enum's constructors), and sits in the enum's union.
         var payload = isa<Declarations::StructDecl>(d)
             && cast<Declarations::StructDecl>(d)->is_adt_payload
+        // C++ takes one default member initializer per union: a field's own
+        // default (SC359E allows one) wins, else the loop's `{}` does.
+        var union_open = is_union && !payload
+        for var i: usize = 0; union_open && i < fields.size(); ++i {
+            var *f? = fields[i]
+            if f != &null
+                && !f->is_static()
+                && !f->is_anonymous_union
+                && self._field_default_value(f).size() > 0 {
+                union_open = false
+            }
+        }
+
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields[i]
             if f == &null {
@@ -504,15 +516,17 @@ extend InterfaceEmitter {
             // in-class initializer, which C++ refuses on a non-const static.
             if !f->is_static() {
                 var dflt = self._member_default(f, d, !payload && !is_union)
-                // A union's one initializer is its first member's: `{}`
+                // With no field default, `{}` on the first member it builds
                 // keeps the union default-constructible (C++ deletes its
                 // default constructor when a member's is non-trivial, as a
-                // struct whose fields are zeroed is) and zeroes it.
-                if dflt.size() == 0 && !payload && is_union && union_first {
-                    dflt = "{}"
+                // struct whose fields are zeroed is) and zeroes it. A
+                // payload enum has no default constructor, so it goes on a
+                // later member (union_zero_member).
+                if union_open && DeclFacts::union_zero_member(f) {
+                    dflt       = "{}"
+                    union_open = false
                 }
 
-                union_first = false
                 fs += dflt
             }
 

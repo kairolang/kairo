@@ -1707,6 +1707,37 @@ fn _field_takes_default(f: *Declarations::FieldDecl) -> bool {
     return !f->is_const() && f->init == &null && f->type_ != &null
 }
 
+/// The Kairo enum with payloads `t` names (its pattern), else null. No
+/// variant is its default, so nothing builds one from nothing, and its
+/// backend form has no default constructor.
+pub fn payload_enum_of(t: *Type?) -> *Declarations::EnumDecl? {
+    var *u? = canon_unqual(t)
+    if u == &null || !isa<RecordType>(u) {
+        return &null
+    }
+
+    var *rd? = cast<RecordType>(u)->decl
+    if decl_is_instance(rd) {
+        rd = decl_pattern(rd)
+    }
+
+    if rd == &null || !isa<Declarations::EnumDecl>(rd) || decl_is_imported(rd) {
+        return &null
+    }
+
+    var *en = cast<Declarations::EnumDecl>(rd)
+    return if (en->is_adt) => (en) else => &null
+}
+
+/// A union's one default member initializer, `{}`, may go on `f`: its
+/// type, through every array dimension, is no enum with payloads, which
+/// `{}` cannot build (payload_enum_of). C++ takes that initializer on any
+/// member, so a union whose first member is such an enum puts it on a
+/// later one, and with none left it has no default.
+pub fn union_zero_member(f: *Declarations::FieldDecl) -> bool {
+    return payload_enum_of(_element_canon(f->type_, false)) == &null
+}
+
 /// `t`'s unqualified canonical, through every array dimension to the
 /// element; null for no type, and with `concrete` for an array of no
 /// extent or of a generic parameter's.

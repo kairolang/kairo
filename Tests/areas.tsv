@@ -2539,10 +2539,15 @@ codegen/typeof/type_position.k	expr.type-queries	parse.types,sema.core
 codegen/union_generic_impl_requires_run.k	iface.conformance	class.unions,requires,generics.instantiation
 codegen/union_impl_generic_bound.k	iface.conformance	class.unions,generics.instantiation
 codegen/unions/ctor_and_operators_run.k	class.unions	ops.overloading,life.special-members
+codegen/unions/default_on_later_field_run.k	class.unions
 codegen/unions/fwd_decl_unions.k	class.unions	types.cycles,cxx.view
 codegen/unions/generic_reinterpret.k	class.unions	generics.instantiation,sema.core
 codegen/unions/generic_union.k	class.unions	generics.instantiation
 codegen/unions/nested_unions.k	class.unions	ast.printer
+codegen/unions/payload_enum_first_run.k	class.unions	enum.adt
+codegen/unions/payload_enum_first_variant_payload_run.k	class.unions	enum.adt
+codegen/unions/payload_enum_last_run.k	class.unions	enum.adt
+codegen/unions/two_payload_enums_run.k	class.unions	enum.adt
 codegen/unions/union_array.k	class.unions	arrays,layout.records
 codegen/unions/union_base.k	class.unions	layout.records,arrays
 codegen/unions/union_eval_field_run.k	class.unions	eval.constants,arrays

@@ -38,6 +38,7 @@ import AST::DeclFacts::{
     decl_type_owner,
     for_each_unwrapped_decl,
     param_is_type_pack,
+    payload_enum_of,
     peel_ref,
 }
 import AST::ExprFacts
@@ -3229,21 +3230,7 @@ pub class TypeUtil {
 
     /// The Kairo enum with payloads `t` names (its pattern), else null.
     fn payload_enum(self, t: *Type?) -> *Declarations::EnumDecl? {
-        var *rd? = self.record_decl(t)
-        if rd == &null {
-            return &null
-        }
-
-        if decl_is_instance(rd) {
-            rd = decl_pattern(rd)
-        }
-
-        if rd == &null || !isa<Declarations::EnumDecl>(rd) || decl_is_imported(rd) {
-            return &null
-        }
-
-        var *en = cast<Declarations::EnumDecl>(rd)
-        return if (en->is_adt) => (en) else => &null
+        return payload_enum_of(t)
     }
 
     /// A Kairo class or struct, pattern side (an instance's selected partial,
