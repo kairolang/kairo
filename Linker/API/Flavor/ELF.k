@@ -94,6 +94,16 @@ pub class ELFArgs {
         job.temp_files.push(path.copy())
         argv.push("-T")
         argv.push(path)
+        // FlatImage cuts the file by PT_LOAD: without -n, lld puts the ELF
+        // and program headers in the first one when the base is not page
+        // aligned, and they would open the image.
+        if ImageScript::is_binary(o->image) {
+            argv.push("--nmagic")
+        }
+
+        if ImageScript::split_code(o->image, tc.env == "code16") {
+            argv.push("--no-check-sections")
+        }
     }
 
     static fn build(@inout job:  LinkJob,

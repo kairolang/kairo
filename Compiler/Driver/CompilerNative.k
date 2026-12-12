@@ -924,6 +924,20 @@ extend CompilerInstance {
         var *inv             = self.invocation()
         var free             = self._freestanding()
         var inc              = self._os_include_dir()
+        var tt = llvm::Triple(
+            llvm::Triple::normalize(kairo::sref(self._effective_triple())),
+        )
+
+        // An x86_64 Multiboot image enters in 32-bit code that maps memory
+        // and enters long mode (ImageScript): the script's entry is in this
+        // file, so every such link takes it, a --freestanding one too.
+        if !inc.is_empty()
+            && inv->linker.image == "multiboot2"
+            && self._bare_metal()
+            && tt.getArch() == llvm::Triple::x86_64 {
+            out.push(classify_input(Path::join_str(inc, "multiboot64.c"), ""))
+        }
+
         // --no-oslib takes the os layer's default handlers out of a
         // freestanding build, even beside an --os-dir. Not of a hosted-style
         // one: there the builtin library and its runtime still need the
@@ -933,9 +947,7 @@ extend CompilerInstance {
         }
 
         var uefi = inv->target.is_uefi()
-        var x86 = llvm::Triple(
-            llvm::Triple::normalize(kairo::sref(self._effective_triple())),
-        ).isX86()
+        var x86  = tt.isX86()
         if uefi || self._bare_metal() {
             // Firmware or the bare machine in place of a C library: the os
             // root's runtime, and its start code when the entry is the
@@ -1059,8 +1071,8 @@ extend CompilerInstance {
             // C, and the heap: mimalloc over the os layer's pages, the large
             // block helpers and the global allocator's default. The crash
             // path is the os root's (the target's own file). 16-bit code keeps
-            // StaticHeap and nolibc_rt.c's defaults: what is left of 64 KiB
-            // holds no mimalloc arena.
+            // StaticHeap and nolibc_rt.c's defaults: its code has one 64 KiB
+            // segment, and mimalloc's would take much of it.
             if !inc.is_empty() {
                 var stem = Path(k.path).stem()
                 var heap = stem == "mimalloc" || stem == "heap" || stem == "global_alloc"

@@ -69,10 +69,10 @@ fn main() -> i32 {
 // RUN: { %kairo %s --type-check-only --print-cxx 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX-LABEL: CXX PREAMBLE fid {{[0-9]+}}: {{.*}}field_ctor.k
 // CXX:       struct Inst {
-// CXX-NOT:   template<class F> Inst(::__kairo_vt<0>
+// CXX-NOT:   template<class F> {{.*}}Inst(::__kairo_vt<0>
 // CXX:       Inst(::__kairo_vt<0>, signed int value) noexcept : __kairo_tag(__kairo_Tag::Const), __kairo_Const {
 // CXX-NEXT:  value }
-// CXX-NOT:   template<class F> Inst(::__kairo_vt<1>
+// CXX-NOT:   template<class F> {{.*}}Inst(::__kairo_vt<1>
 // CXX:       Inst(::__kairo_vt<1>, unsigned char op_code, signed int lhs, signed int rhs) noexcept : __kairo_tag(__kairo_Tag::Binary), __kairo_Binary {
 // CXX-NEXT:  op_code, lhs, rhs }
 // CXX:       template<class F> {{.*}}always_inline{{.*}} constexpr Inst(::__kairo_vt<2>, F&& f) noexcept : __kairo_tag(__kairo_Tag::Boxed), __kairo_Boxed(static_cast<F&&>(f)()) {

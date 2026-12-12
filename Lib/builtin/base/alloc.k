@@ -578,15 +578,7 @@ pub inline fn <A impl Allocator, T> free_storage_with(@move s: UninitializedSlic
 ///
 /// \safety The block must have come from `A`.
 pub inline fn <A impl Allocator, T> destroy_with(p: *T) {
-    // null is a no-op: a pointer that may be null frees without a check first
-    if p == &null {
-        return
-    }
-
-    var size  = __builtin_dynamic_size<T>(p)
-    var align = __builtin_dynamic_align<T>(p)
-    var u     = uninitialized_from(p)
-    free_bytes<A>(u.as_bytes(), size, align)
+    destroy_in<T, A>(p)
 }
 
 /// `size` zeroed bytes from the allocator in effect. Returns `&null` on failure; a zero `size`

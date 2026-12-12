@@ -49,6 +49,7 @@ import os::legacy::cmos
 import module::os_str::*
 import module::standin::disk
 import module::standin::disk::Disk
+import module::standin::disk::copy
 import module::standin::disk::ld16
 import module::standin::disk::ld32
 import module::standin::disk::st16
@@ -200,14 +201,6 @@ priv fn fail(kind: ErrorKind) panic(FsError!) {
 @cold_path @no_inline
 priv fn corrupt() panic(FsError!) {
     cold::fail_fs_kind(ErrorKind::Other, disk::DISK_CODE | 0xFF, false)
-}
-
-priv inline fn copy(to: unsafe *u8, from: unsafe *const u8, n: usize) {
-    for var i: usize = 0; i < n; ++i {
-        unsafe {
-            *(to + i) = *(from + i)
-        }
-    }
 }
 
 priv inline fn fill(to: unsafe *u8, v: u8, n: usize) {

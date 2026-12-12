@@ -448,13 +448,6 @@ pub class DirReader {
         }
     }
 
-    eval if defined!(__linux__) {
-        // sys::watch: the descriptor being read, for fstatat beside the listing
-        prot fn fd(const self) -> i32 {
-            return self._dir as i32
-        }
-    }
-
     /// Each entry in turn. A read can fail after the first entry, so the
     /// loop raises.
     fn op in (self) panic(FsError!) -> yield DirEntry {

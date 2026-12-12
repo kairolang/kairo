@@ -1,0 +1,19 @@
+#!/bin/sh
+# QEMU on KVM where the host has it, else TCG. Only KVM enforces real mode's
+# segment limits, so only a run under KVM shows that a 16-bit image reaches
+# past 64 KiB through unreal mode and not by an emulator's leniency.
+# Called as qemu-system-i386 (first on PATH, or by its path), it runs the
+# real one found on PATH, skipping itself under any spelling of its path.
+q=
+IFS=:
+for d in $PATH; do
+    for n in qemu-system-i386 qemu-system-x86_64; do
+        if [ -x "$d/$n" ] && ! [ "$d/$n" -ef "$0" ]; then
+            q=$d/$n
+            break 2
+        fi
+    done
+done
+unset IFS
+[ -n "$q" ] || { echo "no qemu-system-i386 or qemu-system-x86_64 on PATH" >&2; exit 127; }
+exec "$q" -accel kvm -accel tcg "$@"

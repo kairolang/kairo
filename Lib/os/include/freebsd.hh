@@ -24,7 +24,9 @@
 #include <sys/cpuset.h>
 #include <sys/procdesc.h>
 #include <sys/random.h>
+#include <sys/syscall.h>
 #include <sys/thr.h>
+#include <sys/timerfd.h>
 #include <sys/umtx.h>
 
 #include "freebsd_values.hh"
@@ -41,6 +43,29 @@ inline long long thr_self_id() {
     long id = 0;
     thr_self(&id);
     return id;
+}
+
+/* inotify, FreeBSD 15 and later. A build reads the 14.4 floor's headers and
+ * links its libc, which have neither the calls nor their symbols: they go
+ * through syscall(2), the numbers coming from os::freebsd (taken from FreeBSD
+ * 15's sys/syscall.h), and inotify_init1 through __specialfd as FreeBSD's libc
+ * does it (lib/libc/gen/inotify.c). Below 15, __specialfd fails with EINVAL
+ * and the numbered calls with ENOSYS. */
+constexpr int specialfd_inotify = 2; /* sys/specialfd.h, FreeBSD 15 */
+
+inline int inotify_init1(int flags) {
+    struct {
+        int flags;
+    } args = {flags};
+    return ::syscall(SYS___specialfd, specialfd_inotify, &args, sizeof args);
+}
+
+inline int inotify_add_watch_at(int nr, int fd, int dfd, const char *path, unsigned mask) {
+    return ::syscall(nr, fd, dfd, path, mask);
+}
+
+inline int inotify_rm_watch(int nr, int fd, int wd) {
+    return ::syscall(nr, fd, wd);
 }
 
 } // namespace os

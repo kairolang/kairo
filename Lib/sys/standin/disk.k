@@ -18,7 +18,8 @@
 ///   (sync's lock on dev_word) from its first port access to its last. The
 ///   lock is the innermost one of the file system (fat.k's volume lock is
 ///   taken first) and nothing is called while it is held but the ports.
-///   16-bit code has one thread and the BIOS, and takes none.
+///   16-bit code holds the same lock around each BIOS transfer: the BIOS is
+///   one device too, and the bounce buffer is one buffer.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -30,6 +31,7 @@
 
 import module::cold
 import module::error::*
+import module::sync
 
 eval if backend!(legacy16) {
     import os::legacy::bda
@@ -40,8 +42,10 @@ eval if backend!(legacy) {
     import os::arch::x86 as arch_x86
     import os::legacy::ata
     import os::legacy::int13
-    import module::sync
 }
+
+// The device lock's word, see the header.
+priv static dev_word: u32 = 0
 
 /// Bytes in a sector: the only size the driver takes.
 pub eval SECTOR: usize = 512
@@ -75,6 +79,15 @@ pub struct Volume {
     pub var base: u64  = 0
 }
 
+/// Copies `n` bytes; the two ranges do not overlap.
+pub inline fn copy(to: unsafe *u8, from: unsafe *const u8, n: usize) {
+    for var i: usize = 0; i < n; ++i {
+        unsafe {
+            *(to + i) = *(from + i)
+        }
+    }
+}
+
 @cold_path @no_inline
 priv fn disk_fail(kind: ErrorKind, low: u8) panic(FsError!) {
     cold::fail_fs_kind(kind, DISK_CODE | low as i32, false)
@@ -86,6 +99,12 @@ eval if backend!(legacy16) {
     // sectors one extended call may move (the EDD 1.1 limit)
     priv eval MAX_CALL: u32 = 127
     priv eval TRIES:    u32 = 3
+
+    // int 13h reaches the first MiB alone, and a floppy's DMA cannot cross
+    // a 64 KiB line: a buffer past either (the heap of a flat image can be)
+    // moves through this one, a static, which lies below 64 KiB
+    priv eval   BOUNCE: u32        = 8
+    priv static bounce: [u8; 4096]
 
     /// The drives to try: the hard disks (the BIOS data area's count), then
     /// the floppy drives (the equipment word).
@@ -151,8 +170,35 @@ eval if backend!(legacy16) {
         }
     }
 
-    // One BIOS call for `n` sectors at `lba`; the status, 0 for success.
+    // whether `n` sectors at `buf` must go through `bounce`
+    priv inline fn high(buf: unsafe *u8, n: u32) -> bool {
+        const size = n as usize * SECTOR
+        return !unsafe int13::reachable(buf as unsafe *const void, size)
+            || buf as usize >> 16 != (buf as usize + size - 1) >> 16
+    }
+
+    // One BIOS call for `n` sectors at `lba`, through `bounce` when the
+    // buffer is high (n is then at most BOUNCE); the status, 0 for success.
     priv fn bios_call(@inout d: Disk, lba: u64, n: u32, buf: unsafe *u8, write: bool) -> u8 {
+        var held = sync::Hold(&dev_word)
+        if !high(buf, n) {
+            return bios_io(&d, lba, n, buf, write)
+        }
+
+        const unsafe *b = unsafe &bounce[0]
+        if write {
+            copy(b, buf, n as usize * SECTOR)
+        }
+
+        const st = bios_io(&d, lba, n, b, write)
+        if !write && st == int13::STATUS_OK {
+            copy(buf, b, n as usize * SECTOR)
+        }
+
+        return st
+    }
+
+    priv fn bios_io(@inout d: Disk, lba: u64, n: u32, buf: unsafe *u8, write: bool) -> u8 {
         unsafe {
             if d.ext {
                 var p = int13::packet(lba, n as u16, buf as unsafe *void)
@@ -211,7 +257,11 @@ eval if backend!(legacy16) {
             }
 
             const unsafe *p = unsafe (buf + (done as usize) * SECTOR)
-            var          st = bios_call(&d, at, n, p, write)
+            if n > BOUNCE && high(p, n) {
+                n = BOUNCE
+            }
+
+            var st = bios_call(&d, at, n, p, write)
             for var tries: u32 = 1; st != int13::STATUS_OK && tries < TRIES; ++tries {
                 unsafe int13::reset(d.unit)
                 st = bios_call(&d, at, n, p, write)
@@ -236,9 +286,6 @@ eval if backend!(legacy16) {
 // --- protected and long mode: ATA PIO -------------------------------------
 
 eval if backend!(legacy) {
-    // The device lock's word.
-    priv static dev_word: u32 = 0
-
     // status reads before a drive that never answers is given up on
     priv eval POLL_LIMIT: u32 = 0x1000000
     // sectors one command moves

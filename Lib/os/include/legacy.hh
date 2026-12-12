@@ -9,12 +9,15 @@
  *   zero flags. The stubs exist for 32-bit x86 only and are correct only in
  *   code built for 16-bit mode (a code16 triple).
  *
- *   Segments: the stubs load none. A service that takes a far pointer
- *   (ES:BX, ES:DI, DS:SI) gets DS and ES as they are, which is 0 after the
- *   start code of a boot-sector image, so a buffer is named by its address
- *   and must lie below 64 KiB. ES is kept across the call: a service that
- *   returns a far pointer in ES (int 13h AH=08h for a floppy) would else
- *   send every later call's buffer into that segment.
+ *   Segments: the stubs load ES from bios_regs::es and leave DS as it is,
+ *   0 after the start code of a boot-sector or flat image. A buffer a
+ *   service takes in ES:BX or ES:DI is anywhere in the first MiB, split
+ *   into segment and offset by bios_buffer, which refuses one past it; a
+ *   packet or result taken in DS:SI must lie below 64 KiB (a static or a
+ *   local does, the heap of a flat image may not). ES is restored after
+ *   the call: a service that returns a far pointer in ES (int 13h AH=08h
+ *   for a floppy) leaves it changed. CS is the code's own segment in a flat
+ *   image, not 0 (Linker/API/Flavor/Image.k).
  *
  *   The layouts are those of the VBE 3.0 specification, the EDD
  *   specification and the ACPI specification's address map; each has its
@@ -40,8 +43,11 @@ struct bios_regs {
     bios_u32 eax, ebx, ecx, edx, esi, edi;
     bios_u8  carry; /* CF after the call: most services' error flag */
     bios_u8  zero;  /* ZF after the call */
+    bios_u16 es;    /* ES for the call: a buffer's segment (bios_buffer) */
 };
 static_assert(__builtin_offsetof(bios_regs, carry) == 24); /* the stubs' offsets */
+static_assert(__builtin_offsetof(bios_regs, es) == 26);
+static_assert(sizeof(bios_regs) == 28); /* es takes what was padding */
 
 /* An all-zero bios_regs with EAX set: how every wrapper starts. Not inlined:
  * the zeroing is larger than a call, and a boot sector has 510 bytes. */
@@ -64,24 +70,59 @@ extern "C" __attribute__((weak)) bios_u8 __boot_partition;
 static inline bios_u8 boot_drive() { return &__boot_drive ? __boot_drive : 0xFF; }
 static inline bios_u8 boot_partition() { return &__boot_partition ? __boot_partition : 0xFF; }
 
+/* `size` bytes at `buf` as a real-mode far pointer, the segment in the high
+ * word and the offset (0 to 15) in the low; 0 for a null buffer or one that
+ * ends past 1 MiB, which real mode cannot address. The offset and size stay
+ * in one segment: size is at most 64 KiB less the offset. */
+static inline bios_u32 bios_far(const void *buf, bios_u32 size) {
+    bios_size a = (bios_size)buf;
+    if (a == 0 || size > 0x10000 - (a & 15) || a > 0x100000 - size) {
+        return 0;
+    }
+    return (bios_u32)(a >> 4) << 16 | (bios_u32)(a & 15);
+}
+
+/* Points ES and `offset` (r's BX or DI) at `buf` for a service that takes
+ * ES:BX or ES:DI. False, with nothing set, when bios_far refuses `buf`: the
+ * caller returns an error then, never calls the BIOS. */
+static inline bool bios_buffer(bios_regs &r, bios_u32 &offset, const void *buf, bios_u32 size) {
+    bios_u32 at = bios_far(buf, size);
+    if (at == 0) {
+        return false;
+    }
+    r.es   = (bios_u16)(at >> 16);
+    offset = at & 0xFFFF;
+    return true;
+}
+
 #if defined(__i386__)
 /* One stub serves every vector: it writes the vector into its own `int`
- * instruction, which real-mode code may do (it runs from RAM), and is never
- * inlined, so a 510-byte boot sector pays for it once.
+ * instruction, which real-mode code may do (it runs from RAM), through CS
+ * since the code's segment is not DS's in a flat image, and is never
+ * inlined, so a 510-byte boot sector pays for it once. A vector the caller
+ * knows is an immediate there, not a register load.
  *
  * The registers are moved by the stub itself: six of them carry values, so
- * none is left for the compiler to address the bios_regs through. EBP is
- * saved by hand: some BIOSes return from int 10h and int 13h with it
- * changed, and it cannot be named as clobbered where it is the frame
- * pointer. ES is saved by hand too (see the top). Nothing between the
- * interrupt and the two set instructions changes the flags. */
+ * none is left for the compiler to address the bios_regs through. Every
+ * register is saved first (pushal) and restored last: some BIOSes return
+ * from int 10h and int 13h with EBP changed, and EBP cannot be named as
+ * clobbered where it is the frame pointer; one pushal is also smaller than
+ * the compiler's saves of the three callee-saved registers the call
+ * changes. ES is saved by hand too (see the top). Nothing between the
+ * interrupt and the two set instructions changes the flags. A service may
+ * leave protected mode with 64 KiB segment limits (int 15h AH=87h, a
+ * firmware's own 32-bit calls): the limits are set again right after the
+ * interrupt, before the results are stored, or the next access past 64 KiB
+ * faults. A flat image's code segment has the routine that sets them
+ * (__kairo_unreal, a 16-bit near call that keeps every register, the flags
+ * and IF); a boot sector has none, and the weak reference is 0 there. CX,
+ * which holds a result by then, is saved around the call's address. */
 __attribute__((noinline)) static inline void bios_int(bios_u8 vec, bios_regs *r) {
-    bios_regs *used_a;
-    bios_u32   used_d;
-    __asm__ volatile("movb %%dl, 1f+1\n\t"
+    __asm__ volatile("pushal\n\t"
+                     "movb %b1, %%cs:1f+1\n\t"
                      "pushw %%es\n\t"
-                     "pushl %%ebp\n\t"
                      "pushl %%eax\n\t"
+                     "movw 26(%%eax), %%es\n\t"
                      "movl 4(%%eax), %%ebx\n\t"
                      "movl 8(%%eax), %%ecx\n\t"
                      "movl 12(%%eax), %%edx\n\t"
@@ -89,6 +130,12 @@ __attribute__((noinline)) static inline void bios_int(bios_u8 vec, bios_regs *r)
                      "movl 20(%%eax), %%edi\n\t"
                      "movl (%%eax), %%eax\n"
                      "1:\tint $0\n\t"
+                     "pushw %%cx\n\t"
+                     ".weak __kairo_unreal\n\t"
+                     "movw $__kairo_unreal, %%cx\n\t"
+                     "jcxz 2f\n\t"
+                     "callw *%%cx\n"
+                     "2:\tpopw %%cx\n\t"
                      "xchgl %%eax, (%%esp)\n\t"
                      "movl %%ebx, 4(%%eax)\n\t"
                      "movl %%ecx, 8(%%eax)\n\t"
@@ -98,13 +145,11 @@ __attribute__((noinline)) static inline void bios_int(bios_u8 vec, bios_regs *r)
                      "setc 24(%%eax)\n\t"
                      "setz 25(%%eax)\n\t"
                      "popl (%%eax)\n\t"
-                     "popl %%ebp\n\t"
-                     "popw %%es"
-                     : "=a"(used_a), "=d"(used_d)
-                     : "a"(r), "d"((bios_u32)vec)
-                     : "ebx", "ecx", "esi", "edi", "memory", "cc");
-    (void)used_a;
-    (void)used_d;
+                     "popw %%es\n\t"
+                     "popal"
+                     :
+                     : "a"(r), "di"((bios_u32)vec)
+                     : "memory", "cc");
 }
 
 static inline void int10(bios_regs &r) { bios_int(0x10, &r); } /* video, VBE */
@@ -114,10 +159,11 @@ static inline void int16(bios_regs &r) { bios_int(0x16, &r); } /* keyboard */
 static inline void int1a(bios_regs &r) { bios_int(0x1A, &r); } /* time, PCI BIOS */
 
 
-/* Leaves for code loaded at `address` and never returns, with `drive` in DL:
- * how the BIOS itself enters a boot sector, so the next stage can be one. */
+/* Leaves for code loaded at `address` (below 64 KiB) and never returns, with
+ * `drive` in DL: how the BIOS itself enters a boot sector, at 0:address, so
+ * the next stage can be one. A far jump: a flat image's CS is not 0. */
 [[noreturn]] static inline void bios_chain(bios_u32 address, bios_u8 drive) {
-    __asm__ volatile("jmp *%%eax" : : "a"(address), "d"((bios_u32)drive));
+    __asm__ volatile("pushw $0\n\tpushw %%ax\n\tlretw" : : "a"(address), "d"((bios_u32)drive));
     __builtin_unreachable();
 }
 #endif
@@ -144,7 +190,10 @@ static inline bios_u32 e820_next(e820_entry *entry, bios_u32 *next) {
     r.ebx             = *next;
     r.ecx             = 24;
     r.edx             = 0x534D4150; /* "SMAP" */
-    r.edi             = (bios_u32)(unsigned long)entry;
+    if (!bios_buffer(r, r.edi, entry, sizeof(*entry))) {
+        *next = 0;
+        return 0;
+    }
     int15(r);
     if (r.carry != 0 || r.eax != 0x534D4150) {
         *next = 0;

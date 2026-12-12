@@ -664,8 +664,8 @@ extend CompilerInstance {
     }
 
     /// 16-bit x86 code (`i686-unknown-none-code16`): no thread register, and
-    /// what is left of 64 KiB for a heap, so its runtime has no threads and
-    /// keeps StaticHeap as the global allocator.
+    /// at most 64 KiB of code (one real-mode segment), so its runtime has no
+    /// threads and keeps StaticHeap as the global allocator.
     prot fn _x86_code16(self) -> bool {
         var tt = llvm::Triple(
             llvm::Triple::normalize(kairo::sref(self._effective_triple())),

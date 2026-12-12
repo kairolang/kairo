@@ -66,6 +66,7 @@ alloc/sga_unused_removed.k	opt.alloc	alloc.global
 alloc/sugar_no_import.k	alloc.create	mod.prelude,resolve.names
 alloc/tls_shared.k	storage.globals	-
 alloc/try_forms_raise.k	alloc.create	alloc.global,panic.lowering
+alloc/weak_nothrow_no_eh.k	alloc.create	generics.instantiation
 alloc/winpthread.k	target.windows	link.coff,cxx.headers
 analyzer/json/bug_json_double_roundtrip.k	kals.protocol	lib.num
 analyzer/json/bug_json_exponent_cost.k	kals.protocol	lib.text-numbers
@@ -2819,20 +2820,25 @@ os/legacy/boot_sector.k	os.raw	link.elf,target.freestanding
 os/legacy/crash_run.k	os.raw	target.freestanding,panic.crash
 os/legacy/e820_run.k	os.raw	target.freestanding
 os/legacy/fault_run.k	os.raw	target.freestanding,attrs.handlers
+os/legacy/flat16_layout.k	os.raw	link.elf,target.freestanding,sys.gen
 os/legacy/flat_image.k	os.raw	link.elf,target.freestanding
 os/legacy/freestanding_crash_run.k	os.raw	target.freestanding,attrs.handlers,panic.crash
 os/legacy/freestanding_handler_run.k	os.raw	target.freestanding,attrs.handlers
 os/legacy/freestanding_own_memory_run.k	os.raw	target.freestanding,panic.crash
 os/legacy/handlers_run.k	os.raw	target.freestanding,attrs.handlers
+os/legacy/heap16_run.k	os.raw	target.freestanding,alloc.global
 os/legacy/heap_cross_free_run.k	os.raw	target.freestanding,alloc.heap
 os/legacy/hello_run.k	os.raw	target.freestanding
 os/legacy/import_areas.k	os.raw	mod.import-forms,eval.if
+os/legacy/int13_heap_run.k	os.raw	target.freestanding,alloc.global
 os/legacy/int13_run.k	os.raw	target.freestanding
 os/legacy/libc_run.k	os.raw	target.freestanding
 os/legacy/multiboot2.k	os.raw	link.elf,target.freestanding
+os/legacy/multiboot64_run.k	os.raw	link.elf,target.freestanding,sys.gen
 os/legacy/no_oslib_link.k	os.raw	mod.prelude,mod.paths
 os/legacy/prelude16_run.k	os.raw	target.freestanding,alloc.global
 os/legacy/prelude_run.k	os.raw	target.freestanding,alloc.global,link.elf
+os/legacy/raw_image_start.k	os.raw	link.elf,target.freestanding
 os/legacy/targets.k	os.raw	target.freestanding,drv.target
 os/legacy/threads_canary_run.k	os.raw	sys.gen,target.freestanding
 os/legacy/threads_crash_handler_run.k	os.raw	sys.gen,target.freestanding,panic.crash
@@ -2846,6 +2852,10 @@ os/legacy/threads_preempt_run.k	os.raw	sys.gen,target.freestanding
 os/legacy/threads_rate_run.k	os.raw	sys.gen,target.freestanding
 os/legacy/threads_sleepy_run.k	os.raw	sys.gen,target.freestanding
 os/legacy/threads_small_run.k	os.raw	sys.gen,target.freestanding,alloc.global
+os/legacy/threads_smp_crash_run.k	os.raw	sys.gen,target.freestanding,panic.crash
+os/legacy/threads_smp_mutex_run.k	os.raw	sys.gen,target.freestanding
+os/legacy/threads_smp_spread_run.k	os.raw	sys.gen,target.freestanding
+os/legacy/threads_smp_wide_run.k	os.raw	sys.gen,target.freestanding
 os/legacy/threads_suite_run.k	os.raw	sys.gen,target.freestanding,alloc.scoped
 os/legacy/threads_tls_run.k	os.raw	sys.gen,target.freestanding
 os/legacy/threads_vector_run.k	os.raw	sys.gen,target.freestanding
@@ -2916,6 +2926,7 @@ os/uefi/alias_pointer_riscv64.k	cxx.types	target.uefi,ptr.kinds
 os/uefi/crash_x86_64.k	os.raw	target.uefi
 os/uefi/exit_boot_services_x86_64.k	os.raw	target.uefi,alloc.global
 os/uefi/fault_x86_64.k	os.raw	target.uefi,attrs.handlers
+os/uefi/fdt_hz_blobs.k	os.raw	target.uefi,target.freestanding
 os/uefi/freestanding_crash_x86_64.k	os.raw	target.uefi,target.freestanding,attrs.handlers
 os/uefi/handlers_x86_64.k	os.raw	target.uefi,attrs.handlers
 os/uefi/heap_grow_x86_64.k	os.raw	target.uefi,alloc.global
@@ -2928,6 +2939,7 @@ os/uefi/libc_x86_64.k	os.raw	target.uefi
 os/uefi/no_oslib_x86_64.k	os.raw	target.uefi,mod.prelude,mod.paths
 os/uefi/oom_x86_64.k	os.raw	target.uefi,attrs.handlers
 os/uefi/return_shell_x86_64.k	os.raw	target.uefi
+os/uefi/threads_canary_smp_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_canary_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_crash_fwlock_uefi.k	os.raw	sys.gen,target.uefi,panic.crash
 os/uefi/threads_ebs_uart_uefi.k	os.raw	sys.gen,target.uefi
@@ -2938,6 +2950,10 @@ os/uefi/threads_join_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_many_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_preempt_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_sleepy_uefi.k	os.raw	sys.gen,target.uefi
+os/uefi/threads_smp_crash_uefi.k	os.raw	sys.gen,target.uefi,panic.crash
+os/uefi/threads_smp_ebs_uefi.k	os.raw	sys.gen,target.uefi
+os/uefi/threads_smp_uefi.k	os.raw	sys.gen,target.uefi
+os/uefi/threads_smp_wide_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_suite_uefi.k	os.raw	sys.gen,target.uefi,alloc.scoped
 os/uefi/threads_tls_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_tty_uefi.k	os.raw	sys.gen,target.uefi
@@ -5326,17 +5342,22 @@ sys/gen_fixtures.k	sys.gen	os.raw,eval.if
 sys/gen_lost_module.k	sys.gen	eval.if
 sys/gen_selftest.k	sys.gen	-
 sys/legacy/input_run.k	sys.gen	os.raw
+sys/legacy/input_x86_64_run.k	sys.gen	os.raw
 sys/legacy/rand_threads_run.k	sys.gen	os.raw
 sys/legacy/rand_type_check.k	sys.gen	os.raw
+sys/legacy/signal_default_run.k	sys.gen	os.raw
+sys/legacy/signal_run.k	sys.gen	os.raw
 sys/legacy/sync_hold_run.k	sys.gen	os.raw
 sys/legacy/time_run.k	sys.gen	os.raw
 sys/legacy/tty_fault_run.k	sys.gen	os.raw
 sys/legacy/tty_run.k	sys.gen	os.raw
 sys/legacy/tty_threads_run.k	sys.gen	os.raw
+sys/legacy/tty_x86_64_run.k	sys.gen	os.raw
 sys/legacy/type_check.k	sys.gen	os.raw
 sys/legacy_fs/ata_run.k	sys.gen	os.raw
 sys/legacy_fs/ata_threads_run.k	sys.gen	os.raw
 sys/legacy_fs/boot_drive_run.k	sys.gen	os.raw
+sys/legacy_fs/fs16_run.k	sys.gen	os.raw
 sys/legacy_fs/fs_threads_run.k	sys.gen	os.raw
 sys/legacy_fs/int13_run.k	sys.gen	os.raw
 sys/legacy_fs/seek_range_run.k	sys.gen	os.raw
@@ -5386,6 +5407,7 @@ sys/lib_user_lost_uefi.k	sys.gen	eval.if
 sys/lib_user_run.k	sys.gen	os.raw
 sys/lib_user_windows_run.k	sys.gen	os.raw
 sys/lib_watch_cores_run.k	sys.gen
+sys/lib_watch_freebsd_inotify.k	sys.gen	os.raw
 sys/lib_watch_misuse_run.k	sys.gen
 sys/lib_watch_portable_run.k	sys.gen	os.raw
 sys/lib_watch_run.k	sys.gen	os.raw
@@ -5404,6 +5426,7 @@ sys/net_udp_run.k	sys.gen	os.raw
 sys/net_unix_run.k	sys.gen	os.raw
 sys/net_wine_run.k	sys.gen	os.raw
 sys/osthread_noos_type_check.k	sys.gen	os.raw,target.uefi,target.freestanding
+sys/signal_noos_type_check.k	sys.gen	os.raw,target.uefi,target.freestanding
 sys/uefi/fs_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/fs_threads_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/input_run.k	sys.gen	os.raw,target.uefi
@@ -5421,12 +5444,16 @@ sys/uefi/rand_type_check.k	sys.gen	os.raw,target.uefi
 sys/uefi/rand_x86_64_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/rename_dir_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/rename_dir_run.k	sys.gen	os.raw,target.uefi
+sys/uefi/riscv64_clock_fdt_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/riscv64_sys_run.k	sys.gen	os.raw,target.uefi
+sys/uefi/signal_default_x86_64_run.k	sys.gen	os.raw,target.uefi
+sys/uefi/signal_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/start_no_ctor.k	sys.gen	os.raw
 sys/uefi/tty_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/type_check.k	sys.gen	os.raw,target.uefi
 sys/uefi/watch_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/watch_separation.k	sys.gen	os.raw,target.uefi
+sys/virt/signal_run.k	sys.gen	os.raw,target.freestanding
 sys/wasi_fs_tty_run.k	sys.gen	os.raw
 sys/wasi_fs_tty_unavailable.k	sys.gen	os.raw
 sys/wasi_poll_many_run.k	sys.gen	os.raw

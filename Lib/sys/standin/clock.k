@@ -4,10 +4,11 @@
 ///   processor's own counter, scaled to nanoseconds. x86 reads the
 ///   time-stamp counter and takes its frequency from CPUID (leaf 15h, then
 ///   16h); aarch64 reads the virtual counter and its frequency register;
-///   RISC-V reads the time CSR. Where the processor does not say how fast
-///   its counter runs, the os layer measures it over 10 ms (the firmware's
-///   Stall, also at ExitBootServices; PIT channel 2, the HPET, the ACPI PM
-///   timer), or the target's code says so with `set_counter_hz` before the
+///   RISC-V reads the time CSR, whose rate comes from the device tree (the
+///   firmware's on UEFI, the loader's on QEMU's virt board). Where nothing
+///   says how fast the counter runs, the os layer measures it over 10 ms
+///   (the firmware's Stall, also at ExitBootServices; PIT channel 2, the
+///   HPET, the ACPI PM timer), or the target's code says so with `set_counter_hz` before the
 ///   first read. This is the one source of the rate: the os layer's
 ///   scheduler is handed it, never finds its own.
 ///
@@ -70,7 +71,8 @@ priv fn find_hz() -> u64 {
     } else if defined!(__aarch64__) {
         return arch_cpu::counter_hz()
     } else {
-        // RISC-V never says
+        // RISC-V's rate comes from the device tree, which the start code
+        // hands the os layer; with no tree nothing says it
         return 0
     }
 }

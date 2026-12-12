@@ -112,6 +112,7 @@ eval if defined!(__linux__) {
     }
 } else {
     import os::arch::cpu as arch_cpu
+    import os::arch::thread as arch_thread
     import module::standin::console
     import module::standin::pipe as standin_pipe
     import module::time
@@ -3989,9 +3990,23 @@ eval if !(defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) ||
             eval if defined!(__UEFI__) {
                 idle(&c, timeout_ns, start)
             } else {
-                arch_cpu::pause()
+                pause_or_yield()
             }
         }
+    }
+
+    // A pass over the Sources found nothing: another thread may be the one that
+    // fills them (a raise into a Watch, a write to a pipe), and under UEFI no
+    // timer takes the core from this one, so it is let run.
+    priv fn pause_or_yield() {
+        eval if arch_thread::PRESENT {
+            if arch_thread::started() {
+                arch_thread::yield_now()
+                return
+            }
+        }
+
+        arch_cpu::pause()
     }
 
     priv fn read_nonblocking_else(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize? {
@@ -4097,7 +4112,7 @@ eval if defined!(__UEFI__) {
         }
 
         if n == 0 {
-            arch_cpu::pause()
+            pause_or_yield()
             return
         }
 

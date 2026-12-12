@@ -1422,17 +1422,7 @@ constexpr unsigned ioring_feat_ext_arg = 1u << 8;
 constexpr long long ioring_off_sq_ring = 0;
 constexpr long long ioring_off_sqes = 0x10000000;
 
-/* inotify (include/uapi/linux/inotify.h). One record of a read: this head,
- * then `len` bytes of name padded with zero bytes, so records follow each
- * other at 16 + len. */
-struct inotify_event_head {
-    int wd;
-    unsigned mask;
-    unsigned cookie;
-    unsigned len;
-};
-static_assert(sizeof(inotify_event_head) == 16, "inotify_event_head size");
-
+/* inotify (include/uapi/linux/inotify.h); the record head is posix.hh's. */
 constexpr unsigned in_access = 0x00000001;
 constexpr unsigned in_modify = 0x00000002;
 constexpr unsigned in_attrib = 0x00000004;

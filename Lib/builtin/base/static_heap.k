@@ -57,9 +57,9 @@ import builtin::base::intrinsics::*
 eval if defined!(KAIRO_STATIC_HEAP) {
     priv eval STATIC_HEAP_BYTES: usize = KAIRO_STATIC_HEAP!
 } else {
-    // 16-bit code reaches the first 64 KiB only, the image's own included:
-    // no buffer there, the heap is what the memory map leaves above the
-    // image (Lib/os/include/legacy_start.cc)
+    // 16-bit code: no buffer, its statics and stack share the first 64 KiB;
+    // the heap is what the memory map leaves above the image, reached in
+    // unreal mode (Lib/os/include/legacy_start.cc)
     eval if defined!(__kairo_env_code16__) {
         priv eval STATIC_HEAP_BYTES: usize = 0
     } else {
@@ -463,7 +463,8 @@ priv fn audit() -> (bool, usize) {
 /// bounded number of steps whatever the heap holds.
 ///
 /// The static buffer is `-DKAIRO_STATIC_HEAP=<bytes>` large, 64 KiB by
-/// default (none in 16-bit code, which reaches the first 64 KiB only).
+/// default (none in 16-bit code, whose statics share the first 64 KiB with
+/// its stack).
 /// `add_region` adds memory the program owns (pages from the firmware, a
 /// range of the memory map), and `set_grow` installs a function the heap
 /// calls for more memory when a request does not fit. Memory that was added
@@ -707,8 +708,8 @@ eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) {
     }
 
     priv fn c_grow(min_bytes: usize) -> (unsafe *u8, usize) {
-        var n: usize = 0
-        var unsafe *p = grow_c(min_bytes, unsafe &n)
+        var        n: usize = 0
+        var unsafe *p       = grow_c(min_bytes, unsafe &n)
         return (p, n)
     }
 

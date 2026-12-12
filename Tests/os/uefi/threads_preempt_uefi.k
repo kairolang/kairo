@@ -6,10 +6,6 @@
 // CHECK: threads preempt: the spinner ended, counter 1
 
 // --- lit wiring -----------------------------------------------------------
-// XFAIL: *
-// Waits on preemption of the UEFI boot core before ExitBootServices: the
-// firmware keeps the timer there, and the scheduler preempts only once it
-// wraps the firmware's interrupt gates. Until then the spinner keeps the core.
 // REQUIRES: sysroot-x86_64-uefi, uefi-run-x86_64, shell
 // RUN: rm -rf %t.sys %t.efi
 // RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys

@@ -3,9 +3,10 @@
 ///   os::legacy::vbe: the VESA BIOS Extensions (int 10h, AH=4Fh): function
 ///   numbers, status values, mode bits, and the two information blocks.
 ///   The calls exist for 32-bit x86 and work only in 16-bit real-mode code
-///   (--target=i686-unknown-none-code16) with DS and ES 0, which the start
-///   code of a boot-sector image sets: a buffer is named by its address and
-///   lies below 64 KiB. Each returns what the BIOS returns.
+///   (--target=i686-unknown-none-code16). A block is named by its address
+///   and lies in the first MiB; get_info and get_mode_info return
+///   STATUS_FAILED for one past it and never reach the BIOS. Each returns
+///   what the BIOS returns.
 ///
 ///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
 ///   Copyright (c) 2026 Dhruvan Kartik
@@ -76,7 +77,10 @@ eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !
         /// for the VBE 2.0 fields. Returns AX: STATUS_OK on success.
         pub inline fn get_info(info: unsafe *VbeInfoBlock) unsafe -> u16 {
             var r = c::os::bios_call(0x4F00)
-            r.edi = info as usize as u32
+            if !c::os::bios_buffer(&r, &r.edi, info as unsafe *void, 512) {
+                return STATUS_FAILED
+            }
+
             c::os::int10(&r)
             return r.eax as u16
         }
@@ -85,7 +89,10 @@ eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !
         pub inline fn get_mode_info(mode: u16, info: unsafe *ModeInfoBlock) unsafe -> u16 {
             var r = c::os::bios_call(0x4F01)
             r.ecx = mode
-            r.edi = info as usize as u32
+            if !c::os::bios_buffer(&r, &r.edi, info as unsafe *void, 256) {
+                return STATUS_FAILED
+            }
+
             c::os::int10(&r)
             return r.eax as u16
         }

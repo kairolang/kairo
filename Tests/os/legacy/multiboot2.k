@@ -17,7 +17,7 @@ pub fn kmain(magic: u32, info: usize) -> i32 {
 // HEADER: d6 50 52 e8 00 00 00 00 18 00 00 00 12 af ad 17
 // HEADER-NEXT: 00 00 00 00 08 00 00 00
 // ELF: 7f 45 4c 46 01
-// MODE: error [L002E]: --image=multiboot2 needs 32-bit code
+// MODE: error [L002E]: --image=multiboot2 needs 32-bit or 64-bit code
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -f %t.elf
@@ -25,4 +25,4 @@ pub fn kmain(magic: u32, info: usize) -> i32 {
 // RUN: %if grub-file %{ grub-file --is-x86-multiboot2 %t.elf %}
 // RUN: od -An -tx1 -N5 %t.elf | %FileCheck %s --check-prefix=ELF
 // RUN: od -An -tx1 -j4096 -N24 %t.elf | %FileCheck %s --check-prefix=HEADER
-// RUN: { %kairo %s --target=x86_64-unknown-none-elf --freestanding --image=multiboot2 -o %t.elf 2>&1 || true; } | %FileCheck %s --check-prefix=MODE
+// RUN: { %kairo %s --target=i686-unknown-none-code16 --freestanding --image=multiboot2 -o %t.elf 2>&1 || true; } | %FileCheck %s --check-prefix=MODE

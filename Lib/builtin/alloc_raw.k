@@ -970,9 +970,8 @@ eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) && defined!(__kairo_env_code16__)
     }
 
     /// The default global allocator of 16-bit code, whose os layer supplies the runtime:
-    /// `StaticHeap`, which starts with its static buffer and grows from what the BIOS's memory map
-    /// hands over; what is left of 64 KiB holds no mimalloc arena. C and C++ code allocates from
-    /// the same heap.
+    /// `StaticHeap`, which grows from what the BIOS's memory map hands over. C and C++ code
+    /// allocates from the same heap.
     pub class System impl FullAllocator {
         static inline fn alloc(size: usize, align: usize) -> unsafe *u8 {
             return kairo_static_heap_alloc(size, align)

@@ -33,6 +33,7 @@ fn rdtsc() -> u64
 fn rndr(unsafe *u64) -> bool
 fn set_counter_hz(u64) -> void
 fn set_name(unsafe *const u8, usize) -> void
+fn shadow_stack() -> bool
 fn sleep_ns(u64) -> void
 fn started() -> bool
 fn wait(unsafe *const u32, u32, u64, bool) -> bool

@@ -223,6 +223,16 @@ KAIRO_RT_NOTICE const char kairo_rt_notice_mimalloc[1096] =
     "SOFTWARE.\n";
 #undef KAIRO_RT_NOTICE
 
+/* std::nothrow, weak. A Kairo coroutine frame allocates with
+ * `new (std::nothrow)`; taking the object from libc++'s new_helpers.o pulls in
+ * all of libc++abi's exception machinery (personality routine, catch
+ * handlers, demangler) even in a program that throws nothing. A program that
+ * links new_helpers.o for other reasons keeps libc++'s strong definition.
+ * MSVC-ABI targets do not link libc++ and mangle it differently. */
+#if !defined(_MSC_VER)
+__attribute__((weak)) const unsigned char _ZSt7nothrow = 0;
+#endif
+
 /* MinGW: the C heap stays the CRT's (a static exe cannot replace malloc for the
  * CRT DLL, which allocates internally: strdup, fopen, getenv, _wfullpath), but C++
  * operator new / delete are ours. Every new pairs with a delete in this statically

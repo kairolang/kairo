@@ -3,14 +3,19 @@
 ///   The linker scripts behind --image, for targets with no OS:
 ///
 ///     flat         a flat binary at --image-base. Its first bytes jump to
-///                  the entry, so whoever loads it starts at byte 0. .bss is
-///                  part of the file, as zeros: nothing else would clear it.
+///                  the entry, so whoever loads it starts at byte 0. For 32-
+///                  and 64-bit code .bss is part of the file, as zeros:
+///                  nothing else would clear it. 16-bit code gets a code
+///                  segment of its own, start code that clears a .bss lying
+///                  below the image, and unreal mode (_flat16).
 ///     boot-sector  a 512-byte flat binary at 0x7C00, 0xAA55 in its last two
 ///                  bytes, for 16-bit code. Start code runs before the entry.
 ///     multiboot2   an ELF at 1 MiB whose first bytes are a Multiboot2
 ///                  header and then a Multiboot header, so a loader of either
 ///                  version boots it (QEMU's -kernel speaks the first), for
-///                  32-bit code. Start code runs before the entry.
+///                  32-bit code, and for 64-bit code behind a 32-bit entry
+///                  that enters long mode (the os layer's multiboot64.c).
+///                  Start code runs before the entry.
 ///     virt         an ELF in the RAM of QEMU's virt board, for aarch64 and
 ///                  riscv64 (-kernel): at 0x40200000, above the device tree
 ///                  QEMU puts at the base of RAM for a bare-metal image, or
@@ -47,6 +52,12 @@ pub class ImageScript {
     /// Whether `kind` is written by lld as a raw binary instead of an ELF.
     pub static fn is_binary(const kind: string) -> bool {
         return kind == "flat" || kind == "boot-sector"
+    }
+
+    /// Whether the script puts the code at addresses the statics also have
+    /// (a segment of its own, _flat16): lld must not check the overlap.
+    pub static fn split_code(const kind: string, code16: bool) -> bool {
+        return kind == "flat" && code16
     }
 
     /// The script for `kind`, or "" with an error in `msgs`. `arch` is the
@@ -95,12 +106,17 @@ pub class ImageScript {
         }
 
         if kind == "flat" {
-            var at = base.copy()
-            if at.is_empty() {
-                at = if (code16) => ("0x7E00") else => "0x100000"
+            if ImageScript::split_code(kind, code16) {
+                return ImageScript::_flat16(
+                    if (base.is_empty()) => ("0x7E00") else => base.copy(),
+                    e,
+                )
             }
 
-            return ImageScript::_flat(at, code16, e)
+            return ImageScript::_flat(
+                if (base.is_empty()) => ("0x100000") else => base.copy(),
+                e,
+            )
         }
 
         if !base.is_empty() {
@@ -126,13 +142,17 @@ pub class ImageScript {
         }
 
         if kind == "multiboot2" {
-            if arch != "i386" || code16 {
+            if code16 {
                 ImageScript::_err(
                     &msgs,
-                    "--image=multiboot2 needs 32-bit code: a Multiboot2 loader enters the kernel in 32-bit protected mode; use --target=i686-unknown-none-elf",
+                    "--image=multiboot2 needs 32-bit or 64-bit code: a Multiboot2 loader enters the kernel in 32-bit protected mode; use --target=i686-unknown-none-elf or x86_64-unknown-none-elf",
                 )
 
                 return ""
+            }
+
+            if arch == "x86_64" {
+                return ImageScript::_multiboot2_64(e)
             }
 
             return ImageScript::_multiboot2(e)
@@ -163,22 +183,17 @@ pub class ImageScript {
 
     // What no loader reads (notes, unwind tables, debug info) is dropped, or
     // lld appends it as orphan sections: to the file of a raw binary, and
-    // ahead of a Multiboot2 header. _end is where the image ends, .bss
-    // included, as lld's default layout defines it (the start code keeps
-    // the heap above it).
+    // ahead of a Multiboot2 header. _end is where the image ends (the start
+    // code keeps the heap above it): .bss included, as lld's default layout
+    // defines it, unless the script set it first, as _flat16 does, whose
+    // .bss lies below the image.
     priv static fn _discard() -> string {
         return "  PROVIDE(_end = .);\n  /DISCARD/ : { *(.note*) *(.comment*) *(.eh_frame*) *(.debug*) *(" + abi_note_section_name() + ") }\n}\n"
     }
 
-    priv static fn _flat(const at: string, code16: bool, const entry: string) -> string {
+    priv static fn _flat(const at: string, const entry: string) -> string {
         var s = "ENTRY(__kairo_start)\nSECTIONS {\n  . = " + at + ";\n  .image : {\n    __kairo_start = .;\n"
-        // jmp entry: rel16 in 16-bit code, rel32 otherwise.
-        if code16 {
-            s += "    BYTE(0xE9) SHORT(" + entry + " - __kairo_text)\n"
-        } else {
-            s += "    BYTE(0xE9) LONG(" + entry + " - __kairo_text)\n"
-        }
-
+        s += "    BYTE(0xE9) LONG(" + entry + " - __kairo_text)\n" // jmp entry
         s += "    __kairo_text = .;\n"
         s += "    *(.text .text.*) *(.rodata .rodata.*) *(.data .data.*)\n"
         s += ImageScript::_init_array()
@@ -188,6 +203,83 @@ pub class ImageScript {
         // lld places it ahead of .image, and byte 0 is no longer the jump.
         s += "  __kairo_panic_sites : { KEEP(*(__kairo_panic_sites)) }\n"
         s += ImageScript::_tls()
+        return s + ImageScript::_discard()
+    }
+
+    // A flat image of 16-bit code. LLVM's 16-bit code names a static by a
+    // 16-bit address (R_386_16) and jumps with 16-bit offsets, which clear
+    // EIP's high half, and real mode's interrupts save IP alone: the statics
+    // must lie below 64 KiB of DS = 0, and the code runs in a 64 KiB window
+    // of CS. So the code gets a segment of its own: its addresses start at
+    // 0, it is loaded right after the initialized statics, and CS is that
+    // paragraph. The file is the memory image from the base to the end of
+    // the code, and bytes 3 to 6, after the first jump, are its size, for a
+    // loader that reads it in more than one segment. The zero-initialized
+    // statics take no room in it: they lie low, from 0x500, under the stack,
+    // whose top is the base or 0x7C00 (where a boot sector's is), whichever
+    // is lower; at least 8 KiB of stack is left.
+    //
+    // The start code makes DS, ES and SS 0, sets the stack, clears .bss and
+    // jumps to the code segment's first byte, which calls __kairo_unreal and
+    // calls the entry with interrupts on and DL as it came (the start code's
+    // boot drive); a return halts.
+    //
+    // __kairo_unreal, a 16-bit near call that keeps every register and IF,
+    // loads DS, ES, FS, GS and SS from a data descriptor with a 4 GiB limit
+    // in protected mode and goes back to real mode, where they keep that
+    // limit (unreal mode), so data reaches past 64 KiB. Its B bit is 0: the
+    // stack stays 16-bit, as real mode's interrupts push with SP. NMIs are
+    // masked across the round trip (port 70h, bit 7): one taken with PE on
+    // would index a real-mode IVT as an IDT. It unmasks them after, with
+    // CMOS register 0Dh selected, so it must not run while the program
+    // keeps NMIs masked itself. The BIOS stub calls it again after every
+    // BIOS call (Lib/os/include/legacy.hh).
+    priv static fn _flat16(const at: string, const entry: string) -> string {
+        var s = "ENTRY(__kairo_start)\nSECTIONS {\n  . = " + at + ";\n  .image : {\n    __kairo_start = .;\n"
+        s += "    BYTE(0xE9) SHORT(4) LONG(_end - __kairo_start)\n" // jmp over the size
+        s += "    BYTE(0xFA)\n" // cli
+        s += "    BYTE(0x31) BYTE(0xC0)\n" // xor ax, ax
+        s += "    BYTE(0x8E) BYTE(0xD8) BYTE(0x8E) BYTE(0xC0) BYTE(0x8E) BYTE(0xD0)\n" // mov ds/es/ss, ax
+        s += "    BYTE(0x66) BYTE(0xBC) LONG(__kairo_stack_top)\n" // mov esp, top
+        s += "    BYTE(0xFC) BYTE(0xBF) SHORT(__bss_start) BYTE(0xB9) SHORT(__bss_end - __bss_start) BYTE(0xF3) BYTE(0xAA)\n" // cld; mov di; mov cx; rep stosb
+        s += "    BYTE(0xEA) SHORT(0) SHORT(__kairo_cs)\n" // jmp far to the code
+        s += "    *(.rodata .rodata.*) *(.data .data.*)\n"
+        s += ImageScript::_init_array()
+        s += "    *(.fini_array .fini_array.*)\n"
+        // __kairo_unreal's GDT: null, then data at 0 with a 4 GiB limit (G=1, B=0)
+        s += "    . = ALIGN(8);\n    __kairo_gdt = .;\n    LONG(0) LONG(0) LONG(0x0000FFFF) LONG(0x008F9200)\n"
+        s += "    __kairo_gdtr = .;\n    SHORT(15) LONG(__kairo_gdt)\n  }\n"
+        s += "  __kairo_panic_sites : { KEEP(*(__kairo_panic_sites)) }\n"
+        s += ImageScript::_tls()
+        s += "  __kairo_code = ALIGN(16);\n"
+        s += "  ASSERT(__kairo_code <= 0x10000, \"16-bit code's statics do not fit below 64 KiB\")\n"
+        s += "  __kairo_cs = __kairo_code >> 4;\n"
+        s += "  .code16 0 : AT(__kairo_code) {\n"
+        s += "    BYTE(0xE8) SHORT(__kairo_unreal - __kairo_on)\n"           // call __kairo_unreal
+        s += "    __kairo_on = .;\n    BYTE(0xFB)\n"                         // sti
+        s += "    BYTE(0x66) BYTE(0xE8) LONG(" + entry + " - __kairo_ret)\n" // calll entry
+        s += "    __kairo_ret = .;\n"
+        s += "    BYTE(0xF4) BYTE(0xEB) BYTE(0xFD)\n" // hlt; jmp back to it
+        s += "    __kairo_unreal = .;\n"
+        s += "    BYTE(0x9C) BYTE(0xFA) BYTE(0x66) BYTE(0x50)\n" // pushf; cli; push eax
+        s += "    BYTE(0x1E) BYTE(0x06) BYTE(0x0F) BYTE(0xA0) BYTE(0x0F) BYTE(0xA8) BYTE(0x16)\n" // push ds, es, fs, gs, ss
+        s += "    BYTE(0xB0) BYTE(0x8D) BYTE(0xE6) BYTE(0x70)\n" // NMI off: mov al, 8Dh; out 70h, al
+        s += "    BYTE(0x0F) BYTE(0x01) BYTE(0x16) SHORT(__kairo_gdtr)\n" // lgdt [gdtr]
+        s += "    BYTE(0x0F) BYTE(0x20) BYTE(0xC0) BYTE(0x0C) BYTE(0x01) BYTE(0x0F) BYTE(0x22) BYTE(0xC0) BYTE(0xEB) BYTE(0x00)\n" // CR0.PE on; jmp $+2
+        s += "    BYTE(0xB8) SHORT(8)\n" // mov ax, 8
+        s += "    BYTE(0x8E) BYTE(0xD8) BYTE(0x8E) BYTE(0xC0) BYTE(0x8E) BYTE(0xE0) BYTE(0x8E) BYTE(0xE8) BYTE(0x8E) BYTE(0xD0)\n" // mov ds/es/fs/gs/ss, ax
+        s += "    BYTE(0x0F) BYTE(0x20) BYTE(0xC0) BYTE(0x24) BYTE(0xFE) BYTE(0x0F) BYTE(0x22) BYTE(0xC0) BYTE(0xEB) BYTE(0x00)\n" // CR0.PE off; jmp $+2
+        s += "    BYTE(0xB0) BYTE(0x0D) BYTE(0xE6) BYTE(0x70)\n" // NMI on: mov al, 0Dh; out 70h, al
+        s += "    BYTE(0x17) BYTE(0x0F) BYTE(0xA9) BYTE(0x0F) BYTE(0xA1) BYTE(0x07) BYTE(0x1F)\n" // pop ss, gs, fs, es, ds
+        s += "    BYTE(0x66) BYTE(0x58) BYTE(0x9D) BYTE(0xC3)\n" // pop eax; popf; ret
+        s += "    *(.text .text.*)\n  }\n"
+        s += "  ASSERT(SIZEOF(.code16) <= 0x10000, \"16-bit code holds at most 64 KiB of code: one real-mode segment\")\n"
+        s += "  _end = __kairo_code + SIZEOF(.code16);\n"
+        // last, with a load address of its own, so lld gives it a PT_LOAD
+        // of its own instead of writing it into the file ahead of .image
+        s += "  .bss 0x500 (NOLOAD) : AT(0x500) { __bss_start = .; *(.bss .bss.* COMMON) __bss_end = .; }\n"
+        s += "  __kairo_stack_top = MIN(" + at + ", 0x7C00);\n"
+        s += "  ASSERT(__bss_end + 0x2000 <= __kairo_stack_top, \"16-bit code's zero-initialized statics leave less than 8 KiB of stack under the image\")\n"
         return s + ImageScript::_discard()
     }
 
@@ -288,5 +380,34 @@ pub class ImageScript {
         s += "    LONG(0x10500073) LONG(0xFFDFF06F)\n" // wfi; j back to it
         s += "    QUAD(__stack_top) QUAD(" + entry + ")\n"
         return s + ImageScript::_virt_rest()
+    }
+
+    // 64-bit code behind the same two headers. The loader still enters in
+    // 32-bit protected mode: the os layer's multiboot64.c (its 32-bit code
+    // first in .text, the ELF's entry) maps the low 4 GiB, enters long mode
+    // and calls __kairo_entry, which the script points at the entry. QEMU's
+    // -kernel refuses a 64-bit ELF, so the Multiboot header also carries
+    // the addresses (flags bit 16) a loader reads instead of the program
+    // headers: header, load start, load end, .bss end, entry. They hold
+    // only if the file's bytes from the header on are the memory image, so
+    // every loaded section goes in one PT_LOAD.
+    priv static fn _multiboot2_64(const entry: string) -> string {
+        var s = "ENTRY(os_mb64_entry)\nPHDRS {\n  image PT_LOAD FLAGS(7);\n  tls PT_TLS;\n}\nSECTIONS {\n  . = 0x100000;\n"
+        s += "  .multiboot2 : ALIGN(8) {\n    __kairo_mb_load = .;\n"
+        s += "    LONG(0xE85250D6) LONG(0) LONG(24) LONG(0x17ADAF12)\n"
+        s += "    SHORT(0) SHORT(0) LONG(8)\n"
+        s += "    __kairo_mb1 = .;\n"
+        s += "    LONG(0x1BADB002) LONG(0x00010002) LONG(0xE4514FFC)\n"
+        s += "    LONG(__kairo_mb1) LONG(__kairo_mb_load) LONG(__kairo_mb_load_end) LONG(__kairo_mb_bss_end) LONG(os_mb64_entry)\n  } :image\n"
+        s += "  .text : {\n    KEEP(*(.text.kairo_mb64))\n    *(.text .text.*)\n  } :image\n"
+        s += "  .rodata : { *(.rodata .rodata.*) } :image\n"
+        s += "  .data : {\n    *(.data .data.*)\n" + ImageScript::_init_array() + "  } :image\n"
+        s += "  __kairo_panic_sites : { KEEP(*(__kairo_panic_sites)) } :image\n"
+        s += "  .tdata : { *(.tdata .tdata.*) } :image :tls\n  .tbss : { *(.tbss .tbss.*) } :image :tls\n"
+        s += "  __kairo_mb_load_end = .;\n"
+        s += "  .bss : { *(.bss .bss.* COMMON) } :image\n"
+        s += "  __kairo_mb_bss_end = .;\n"
+        s += "  __kairo_entry = " + entry + ";\n"
+        return s + ImageScript::_discard()
     }
 }

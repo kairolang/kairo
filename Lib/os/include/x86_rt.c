@@ -132,11 +132,18 @@ static unsigned char os_irq_stack[8192] __attribute__((aligned(16)));
     "  movl $" #row ", %ecx\n"                                                                                     \
     "  call " OS_SYM(os_x86_fault) "\n"
 #else
+/* i686 has no IST: the one fault stack goes to the first core that faults,
+ * taken with registers alone; a core that faults after it halts at once
+ * (the first one's crash stops it anyway, and the stack is in use). */
 #define OS_STUB(row)                                                                                               \
     "  .globl " OS_SYM(os_x86_stub_##row) "\n" OS_SYM(os_x86_stub_##row) ":\n"                                     \
+    "  lock btsl $0, " OS_SYM(os_fault_stack_taken) "\n"                                                           \
+    "  jc 1f\n"                                                                                                    \
     "  movl $" OS_SYM(os_fault_stack) "+16384, %esp\n"                                                             \
     "  pushl $" #row "\n"                                                                                          \
-    "  call " OS_SYM(os_x86_fault) "\n"
+    "  call " OS_SYM(os_x86_fault) "\n"                                                                            \
+    "1:\n  cli\n  hlt\n  jmp 1b\n"
+__attribute__((used)) static uint32_t os_fault_stack_taken;
 #endif
 
 __asm__(".text\n" OS_STUB(0) OS_STUB(1) OS_STUB(2) OS_STUB(3));
@@ -339,6 +346,26 @@ void os_x86_faults_uninstall(void) {
 #endif
 }
 
+/* This file's IDT for the cores the scheduler owns (thread_rt.c): every
+ * vector the #GP stub, the fault rows their stubs, all on IST 1, the stack
+ * of each core's own TSS. The scheduler adds its interrupts with
+ * os_x86_own_gate and loads the table on each core. */
+void *os_x86_own_idt(void) {
+    for (size_t i = 0; i < 256; ++i) {
+        os_x86_gate(&os_idt[i], os_x86_stubs[2], 1);
+    }
+    for (size_t r = 0; r < OS_FAULTS; ++r) {
+        os_x86_gate(&os_idt[os_x86_faults[r].vec], os_x86_stubs[r], 1);
+    }
+    return os_idt;
+}
+
+void os_x86_own_gate(unsigned int vec, void (*fn)(void), unsigned int ist) {
+    if (vec < 256) {
+        os_x86_gate(&os_idt[vec], fn, (uint8_t)ist);
+    }
+}
+
 /* Points vector `vec` of the IDT in use at `fn`, an interrupt gate on the
  * interrupt stack (x86_64). 0 when the table has no such vector. */
 int os_x86_irq_gate(unsigned int vec, void (*fn)(void)) {
@@ -356,5 +383,11 @@ int os_x86_irq_gate(unsigned int vec, void (*fn)(void)) {
 
 void os_x86_faults_install(void) {}
 void os_x86_faults_uninstall(void) {}
+void *os_x86_own_idt(void) { return 0; }
+void  os_x86_own_gate(unsigned int vec, void (*fn)(void), unsigned int ist) {
+    (void)vec;
+    (void)fn;
+    (void)ist;
+}
 
 #endif

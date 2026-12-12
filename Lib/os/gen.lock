@@ -2,6 +2,8 @@
 schema = 1
 
 [harvest]
+"freebsd-15.1-aarch64" = "e2c6871ee061c6778d94179874e33a7c83bcb7ebe9bd7808ef7ac148c7b35338"
+"freebsd-15.1-x86_64" = "9a5a4d01d84b675bff5cbfe217d508fb5c744040e165b7559f1866dc43f54a88"
 "freebsd-aarch64" = "39a048073d5b2fd53e5a91679b59b60a8b4a4258266648a4bb0c2d003e057ce4"
 "freebsd-x86_64" = "786c3d1fc5c1fff6d24cf5b28a05e4c2a0b6c98af973e09c0e87d6137200b51d"
 "gnu-aarch64-2.17" = "b3929df72aca52679e9c1ae2396899aa7ae5af930868b835eaf049bee2d5cae6"
@@ -81,7 +83,7 @@ schema = 1
 
 [names]
 darwin = 2904
-freebsd = 1636
+freebsd = 1665
 legacy = 41
 linux = 5132
 netbsd = 1328
@@ -91,7 +93,7 @@ wasi = 472
 windows = 25021
 
 [outputs]
-"Lib/os/arch/api.txt" = "528591613733273d7fb4042b85a2a34e1203df5a9b5ad1bc89f1373e4eb85b5f"
+"Lib/os/arch/api.txt" = "1a12b7a400a4f442f42f999a954ec0d68f5d17da46ce180e338b746d3743dc6f"
 "Lib/os/arch/arm.k" = "ed842f5dfbb336ef53ed912fbca0a03627523adf6b3efa795bacdf7ed156f3b2"
 "Lib/os/arch/x86.k" = "0e283cdb329ae8564a4b00407adedeeb028b21ad19f8cb476aa1a99b8f232bbe"
 "Lib/os/darwin/api.txt" = "7aa9000c346d86806d119bc1e8d407a2d163c4c444fc06c39fda65a33a0b37a8"
@@ -124,12 +126,12 @@ windows = 25021
 "Lib/os/darwin/termios.k" = "e53e715171c7324912a9161628d651650e71cf3f95f5517f80c245bcb2e482bf"
 "Lib/os/darwin/thread_status.k" = "0c84572ae7686eece59df439bdd74773b996b7adec7ca8d7d3939eb1d16673d0"
 "Lib/os/darwin/unistd.k" = "7f94bc32881b946e3305168d6c0bc4fb27158f6062925378ecabde6bb6e3a395"
-"Lib/os/freebsd/api.txt" = "1b4110d7ecffbe4bff740c91864d8935410cf91e1beee7f309ec9036e5ebec25"
+"Lib/os/freebsd/api.txt" = "2fc7aad34b7fc2afeb808ff343b41f777e77d68587047eec609c704d9ca9e32b"
 "Lib/os/freebsd/event.k" = "c25a9e933a64a8f7e6bbaeffeac56d015680a5d700d2ec431105da81007ce6fc"
 "Lib/os/freebsd/fcntl.k" = "8132638e187adee8abed0d31d6499b5810eb5b6f530beae6d52c82d9f2637da2"
 "Lib/os/freebsd/in6.k" = "8d19d15bb98f12221b476c571e16d1a5908ab04bd7ceb41e5751d07981ab0811"
 "Lib/os/freebsd/in_h.k" = "8775dd05944d9ce3abd243c5c510fd01a9a54a96a23eb6703140bb227c43a71d"
-"Lib/os/freebsd/misc.k" = "11b477ceb757e014dab30a75efceb9577538275124abed7f9a1981179e58b3e9"
+"Lib/os/freebsd/misc.k" = "8adbccf156e835738ad767d79b4c8333b59428f7aafd670253943ff7b86465d1"
 "Lib/os/freebsd/mman.k" = "4cdb0235a9baee6fe797b636d6fb45e007a5df9beb212900d92c5fba9606db92"
 "Lib/os/freebsd/module.k" = "600ff5ebdc8c1e0571972e01c7a1083e31fa43ee50cf3d616461b4e91f557f17"
 "Lib/os/freebsd/param.k" = "6ffea61e3fc90384337fbd7f24c5c44168a20fcb064ae3fd06ab7cd808a76848"

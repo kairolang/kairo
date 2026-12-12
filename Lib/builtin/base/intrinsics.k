@@ -60,11 +60,12 @@ pub enum MemoryOrder derives i32 {
     SeqCst  = 5,
 }
 
-eval if defined!(__unix__) {
+eval if defined!(__unix__) || defined!(__KAIRO_SYSTEM_STATIC_HEAP__) {
     /// A POSIX signal number, for `__builtin_signal`. The values are the Linux numbering.
     ///
-    /// On non-unix targets only `SIGINT`, `SIGILL`, `SIGABRT`, `SIGFPE`, `SIGSEGV` and `SIGTERM`
-    /// exist.
+    /// On a target with no OS whose os layer supplies the runtime, all of them exist (sys::signal
+    /// raises them). On other non-unix targets only `SIGINT`, `SIGILL`, `SIGABRT`, `SIGFPE`,
+    /// `SIGSEGV` and `SIGTERM` exist.
     pub enum SIGNAL derives i32 {
         SIGHUP    = 1,
         SIGINT    = 2,

@@ -29,7 +29,9 @@ is fetched. Sources, in the order kairo-sysroots' curate/ scripts consumed them:
                   checkout), kept only where llvm-dlltool regenerates the curated import
                   library exactly, and crt/<a>/ = every other archive and object of lib/
   freebsd/, netbsd/  build/sysgen/bsd-trim/<name> when bsd-trim/DONE exists, else the curated
-                  root; minus libcxx/, compiler-rt/ and usr/include/c++ (built from runtimes)
+                  root; minus libcxx/, compiler-rt/ and usr/include/c++ (built from runtimes).
+                  BSD_API releases (above the floor): usr/include of the release's base.txz
+                  (--bsd-dist), minus c++/, for the os generator only; no sysroot is built from them
   runtimes-recipe/  Scripts/runtimes_recipe.py: per-runtime compile tables (sources, flags,
                   archive layout) + generated headers, from a CMake configure of each family
                   recipe; the generator's no-CMake runtimes stage (Scripts/build_runtimes_direct.py)
@@ -92,6 +94,11 @@ MINGW_DLLTOOL_M = {"x86_64": "i386:x86-64", "i686": "i386", "armv7": "arm", "aar
 MINGW_FROM_RUNTIMES = {"libc++.a", "libc++abi.a", "libc++experimental.a", "libunwind.a",
                        "libc++.dll.a", "libunwind.dll.a", "libc++.modules.json"}
 BSD = {"freebsd": ("14.4", ["x86_64", "aarch64"]), "netbsd": ("10.1", ["x86_64"])}
+# Releases above a BSD floor whose headers only Scripts/os_gen.py reads: names the floor lacks that a program
+# calls behind a run-time probe (FreeBSD 15's inotify). Same arches as the floor; from the release's base.txz,
+# fetched once into --bsd-dist as <os>-<release>-<arch>-base.txz (download.freebsd.org releases/<dist arch>/).
+BSD_API = {"freebsd": ("15.1", ["x86_64", "aarch64"])}
+BSD_DIST_ARCH = {"x86_64": "amd64", "aarch64": "arm64/aarch64"}
 # From-source inputs (Zig-style: the libc built from shipped sources + tables, no prebuilt
 # per-target base). Registered whenever their dir exists, so a run that skips them keeps them.
 EXTRA_KEYS = ["mingw-crt", "wasi-libc", "runtimes-template", "linux-syscalls", "glibc/api-headers", "edk2"]
@@ -1496,6 +1503,7 @@ class Ctx:
         self.curated = a.curated.resolve()
         self.ksys = a.kairo_sysroots.resolve()
         self.bsd_trim = a.bsd_trim.resolve()
+        self.bsd_dist = a.bsd_dist.resolve()
         self.cc = a.cc
         self.kcc_tree = a.kcc_tree.resolve()
         self.runtimes_headers = a.runtimes_headers.resolve() if a.runtimes_headers else None
@@ -2023,26 +2031,54 @@ def bsd_source(c: Ctx, name: str) -> tuple[Path, str]:
     return c.curated / name, "curated root, untrimmed (build/sysgen/bsd-trim/DONE absent)"
 
 
+def bsd_input(c: Ctx, os_: str, ver: str, arch: str, src: Path, how: str, headers_only: bool = False) -> None:
+    """One BSD input, <os>/<ver>/<arch>: src's usr/include minus c++/ (the base libc++ headers, which -nostdinc++
+    and libcxx/ replace), and unless headers_only its usr/lib and lib."""
+    out = c.share / os_ / ver / arch
+    out.mkdir(parents=True)
+    copy_tree(src / "usr" / "include", out / "usr" / "include", lambda r: r == "c++")
+    if not headers_only:
+        copy_tree(src / "usr" / "lib", out / "usr" / "lib")
+        if (src / "lib").is_dir():
+            copy_tree(src / "lib", out / "lib")
+    key = f"{os_}/{ver}/{arch}"
+    sweep_links(out, c.dropped_links.setdefault(key, []))
+    remove_empty_dirs(out)
+    for must in ("usr/include/stdio.h",) + (() if headers_only else ("usr/lib/libc.a",)):
+        if not (out / must).is_file():
+            die(f"{key}: no {must}")
+    c.prov[key] = [f"{how}: usr/include (minus c++/: the base libc++ headers, which -nostdinc++ and libcxx/ "
+                   "replace)" + (", for the os generator only" if headers_only else ", usr/lib, lib")]
+
+
+def bsd_dist_headers(txz: Path, dst: Path) -> None:
+    """usr/include of a base.txz into dst/usr/include. The archive is outside data: only regular files, directories
+    and symbolic links under usr/include are taken, through tarfile's data filter (no absolute or escaping names,
+    no devices)."""
+    with tarfile.open(txz, "r:xz") as tf:
+        for m in tf:
+            name = m.name[2:] if m.name.startswith("./") else m.name
+            if not name.startswith("usr/include/") or not (m.isfile() or m.isdir() or m.issym()):
+                continue
+            m.name = name
+            tf.extract(m, dst, filter="data")
+
+
 def build_bsd(c: Ctx) -> None:
     for os_, (ver, arches) in BSD.items():
         fresh(c.share / os_)
         for arch in arches:
-            name = f"{arch}-unknown-{os_}"
-            src, how = bsd_source(c, name)
-            out = c.share / os_ / ver / arch
-            out.mkdir(parents=True)
-            copy_tree(src / "usr" / "include", out / "usr" / "include", lambda r: r == "c++")
-            copy_tree(src / "usr" / "lib", out / "usr" / "lib")
-            if (src / "lib").is_dir():
-                copy_tree(src / "lib", out / "lib")
-            key = f"{os_}/{ver}/{arch}"
-            sweep_links(out, c.dropped_links.setdefault(key, []))
-            remove_empty_dirs(out)
-            for must in ("usr/include/stdio.h", "usr/lib/libc.a"):
-                if not (out / must).is_file():
-                    die(f"{key}: no {must}")
-            c.prov[key] = [f"{how}: usr/include (minus c++/: the base libc++ headers, which "
-                           "-nostdinc++ and libcxx/ replace), usr/lib, lib"]
+            src, how = bsd_source(c, f"{arch}-unknown-{os_}")
+            bsd_input(c, os_, ver, arch, src, how)
+    for os_, (ver, arches) in BSD_API.items():
+        for arch in arches:
+            txz = c.bsd_dist / f"{os_}-{ver}-{arch}-base.txz"
+            if not txz.is_file():
+                die(f"{os_} {ver}: no {txz} (--bsd-dist; download.freebsd.org/releases/{BSD_DIST_ARCH[arch]}/"
+                    f"{ver}-RELEASE/base.txz)")
+            work = fresh(c.scratch / "bsd-dist" / f"{os_}-{ver}-{arch}")
+            bsd_dist_headers(txz, work)
+            bsd_input(c, os_, ver, arch, work, f"{os_} {ver}-RELEASE base.txz (sha256 {file_sha256(txz)})", True)
 
 
 def edk2_checkout(c: Ctx) -> Path:
@@ -2203,7 +2239,7 @@ def stage_runtimes(c: Ctx) -> tuple[str, str, Path]:
 def write_registry(c: Ctx, rt_hash: str) -> None:
     keys = ["musl", "linux-uapi", "mingw"]
     keys += GLIBC_KEYS
-    keys += [f"{o}/{v}/{a}" for o, (v, arches) in BSD.items() for a in arches]
+    keys += [f"{o}/{v}/{a}" for t in (BSD, BSD_API) for o, (v, arches) in t.items() for a in arches]
     if (c.share / "runtimes-recipe" / "index.toml").is_file():
         keys.append("runtimes-recipe")
     keys += [k for k in EXTRA_KEYS if (c.share / k).is_dir()]
@@ -2527,6 +2563,8 @@ def main() -> int:
     ap.add_argument("--curated", type=Path, default=ROOT / "build" / "x86_64-linux-gnu" / "release" / "sysroot")
     ap.add_argument("--kairo-sysroots", type=Path, default=Path(os.environ.get("KAIRO_SYSROOTS_DIR", ROOT.parent / "kairo-sysroots")))
     ap.add_argument("--bsd-trim", type=Path, default=ROOT / "build" / "sysgen" / "bsd-trim")
+    ap.add_argument("--bsd-dist", type=Path, default=ROOT / "build" / "sysgen" / "bsd-dist",
+                    help="bsd step: <os>-<release>-<arch>-base.txz of each BSD_API release")
     ap.add_argument("--cc", type=Path, default=ROOT / "build" / "x86_64-linux-gnu" / "release" / "bin" / "kcc",
                     help="compiler driver for the glibc stub check (--report)")
     ap.add_argument("--kcc-tree", type=Path, default=ROOT / "build" / "x86_64-linux-musl" / "release",

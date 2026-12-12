@@ -21,6 +21,13 @@ eval if defined!(__FreeBSD__) {
     /// or 0, and the clock.
     pub type UmtxTime = c::_umtx_time
 
+    /// `struct itimerspec`, for timerfd_settime.
+    pub type Itimerspec = c::itimerspec
+
+    /// The head of one inotify record (FreeBSD 15 and later): `wd`, `mask`,
+    /// `cookie`, `len`; the name's `len` bytes follow it.
+    pub type InotifyEventHead = c::os::inotify_event_head
+
     pub inline fn cpu_count(set: unsafe *const CpuSet) unsafe -> i32 {
         return c::os::cpu_count(set)
     }

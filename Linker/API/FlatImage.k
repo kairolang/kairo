@@ -6,10 +6,13 @@
 ///   lld's own raw-binary output makes no program headers, so a program
 ///   with thread-locals would get no PT_TLS and every TP-relative offset
 ///   would resolve to 0. The link therefore writes an ELF and the binary is
-///   taken from it here, as a raw-binary writer takes it: every allocated
-///   section that has file contents, at its address minus the lowest such
-///   address, the gaps between sections zero-filled. NOBITS sections (.bss
-///   outside the image, .tbss) take no bytes.
+///   taken from it here: the file contents of every PT_LOAD, at its load
+///   address minus the lowest one, the gaps between them zero-filled. The
+///   link passes --nmagic, so no PT_LOAD holds the ELF or program headers.
+///   What has no file contents (.bss outside the
+///   image, .tbss) takes no bytes. Load addresses, not addresses: a 16-bit
+///   flat image's code runs at offsets from 0 in a segment of its own and
+///   is loaded after the statics (Flavor/Image.k).
 ///
 ///   Little-endian ELF32 or ELF64 only: the images are x86's.
 ///
@@ -24,8 +27,7 @@
 
 import API::FS::LinkFS
 
-const SHT_NOBITS: u64 = 8
-const SHF_ALLOC:  u64 = 2
+const PT_LOAD: u64 = 1
 
 pub class FlatImage {
     priv static fn _rd(const b: [u8], at: u64, n: u64) -> u64 {
@@ -75,33 +77,32 @@ pub class FlatImage {
             return "the linked image is not little-endian ELF32 or ELF64"
         }
 
-        // field offsets and widths of the two classes
+        // field offsets and widths of the two classes; in a program header
+        // p_offset, p_paddr and p_filesz are words 1, 3 and 4 of either
         var w:     u64 = 4
-        var at_sh: u64 = 32
-        var at_es: u64 = 46
+        var at_ph: u64 = 28
+        var at_es: u64 = 42
         if e[4] == 2 {
             w     = 8
-            at_sh = 40
-            at_es = 58
+            at_ph = 32
+            at_es = 54
         }
 
-        var shoff = FlatImage::_rd(e, at_sh, w)
-        var shsz  = FlatImage::_rd(e, at_es, 2)
-        var shnum = FlatImage::_rd(e, at_es + 2, 2)
-        if shsz < 10 + 4 * w || shoff + shsz * shnum > n {
-            return "the section headers lie outside the file"
+        var phoff = FlatImage::_rd(e, at_ph, w)
+        var phsz  = FlatImage::_rd(e, at_es, 2)
+        var phnum = FlatImage::_rd(e, at_es + 2, 2)
+        if phsz < 5 * w || phoff + phsz * phnum > n {
+            return "the program headers lie outside the file"
         }
 
-        // pass 1: the address range of the sections with contents
+        // pass 1: the load address range of the contents
         var lo: u64 = 0xFFFFFFFFFFFFFFFF
         var hi: u64 = 0
-        for var i: u64 = 0; i < shnum; ++i {
-            var sh    = shoff + i * shsz
-            var kind  = FlatImage::_rd(e, sh + 4, 4)
-            var flags = FlatImage::_rd(e, sh + 8, w)
-            var addr  = FlatImage::_rd(e, sh + 8 + w, w)
-            var size  = FlatImage::_rd(e, sh + 8 + 3 * w, w)
-            if (flags & SHF_ALLOC) == 0 || kind == SHT_NOBITS || size == 0 {
+        for var i: u64 = 0; i < phnum; ++i {
+            var ph   = phoff + i * phsz
+            var addr = FlatImage::_rd(e, ph + 3 * w, w)
+            var size = FlatImage::_rd(e, ph + 4 * w, w)
+            if FlatImage::_rd(e, ph, 4) != PT_LOAD || size == 0 {
                 continue
             }
 
@@ -119,20 +120,18 @@ pub class FlatImage {
         }
 
         img.resize((hi - lo) as usize, 0)
-        // pass 2: each section's bytes at its place
-        for var i: u64 = 0; i < shnum; ++i {
-            var sh    = shoff + i * shsz
-            var kind  = FlatImage::_rd(e, sh + 4, 4)
-            var flags = FlatImage::_rd(e, sh + 8, w)
-            var addr  = FlatImage::_rd(e, sh + 8 + w, w)
-            var off   = FlatImage::_rd(e, sh + 8 + 2 * w, w)
-            var size  = FlatImage::_rd(e, sh + 8 + 3 * w, w)
-            if (flags & SHF_ALLOC) == 0 || kind == SHT_NOBITS || size == 0 {
+        // pass 2: each segment's bytes at its place
+        for var i: u64 = 0; i < phnum; ++i {
+            var ph   = phoff + i * phsz
+            var off  = FlatImage::_rd(e, ph + w, w)
+            var addr = FlatImage::_rd(e, ph + 3 * w, w)
+            var size = FlatImage::_rd(e, ph + 4 * w, w)
+            if FlatImage::_rd(e, ph, 4) != PT_LOAD || size == 0 {
                 continue
             }
 
             if off + size > n {
-                return "a section's contents lie outside the file"
+                return "a segment's contents lie outside the file"
             }
 
             for var j: u64 = 0; j < size; ++j {

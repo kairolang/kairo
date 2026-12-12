@@ -457,6 +457,13 @@ pub fn fail_spawn(code: i32) panic(SpawnError!) {
     panic IoError { kind: demoted(t), code: code }
 }
 
+/// Raises a call's bad input as the spawn set, with the kind set here: a
+/// legacy BIOS or a bare machine has no os code that means InvalidInput.
+@cold_path @no_inline
+pub fn fail_spawn_invalid() panic(SpawnError!) {
+    panic IoError { kind: ErrorKind::InvalidInput, code: invalid_input() }
+}
+
 /// Raises `code` as the net set: every condition that has a type.
 @cold_path @no_inline
 pub fn fail_net(code: i32) panic(NetError!) {
@@ -514,7 +521,8 @@ priv fn raise_net(code: i32, trap: bool, intr: bool) panic(NetError!) {
     fail_net(code)
 }
 
-eval if defined!(__linux__) {
+// -errno results: Linux's raw calls, and sys::watch's inotify engine on FreeBSD
+eval if defined!(__linux__) || defined!(__FreeBSD__) {
     @cold_path @no_inline
     pub fn fs_neg(r: isize) panic(FsError!) {
         raise_fs((-r) as i32, false, false)

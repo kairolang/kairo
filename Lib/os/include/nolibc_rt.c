@@ -52,13 +52,16 @@
 /* x86 copies and fills with the string instructions, which current cores
  * run a cache line at a time (ERMS); the others move a word at a time once
  * both pointers are word-aligned. A byte loop would cost a realloc that
- * moves its block one iteration per byte, unoptimized. */
+ * moves its block one iteration per byte, unoptimized. The operands are
+ * named so that 16-bit code gets the address-size prefix: a bare
+ * `rep movsb` there moves through SI, DI and CX, and its heap lies above
+ * 64 KiB. */
 #define OS_W sizeof(uintptr_t)
 
 __attribute__((weak)) void *memcpy(void *dst, const void *src, size_t n) {
 #if defined(__i386__) || defined(__x86_64__)
     void *d = dst;
-    __asm__ volatile("rep movsb" : "+D"(d), "+S"(src), "+c"(n) : : "memory");
+    __asm__ volatile("rep movsb (%1), %%es:(%0)" : "+D"(d), "+S"(src), "+c"(n) : : "memory");
 #else
     unsigned char       *d = dst;
     const unsigned char *s = src;
@@ -88,7 +91,7 @@ __attribute__((weak)) void *memmove(void *dst, const void *src, size_t n) {
     /* backwards, from the last byte; DF is clear again before any C runs */
     d += n - 1;
     s += n - 1;
-    __asm__ volatile("std\n rep movsb\n cld" : "+D"(d), "+S"(s), "+c"(n) : : "memory");
+    __asm__ volatile("std\n rep movsb (%1), %%es:(%0)\n cld" : "+D"(d), "+S"(s), "+c"(n) : : "memory");
 #else
     if ((((uintptr_t)d ^ (uintptr_t)s) & (OS_W - 1)) == 0) {
         while (n && ((uintptr_t)(d + n) & (OS_W - 1))) {
@@ -110,7 +113,7 @@ __attribute__((weak)) void *memmove(void *dst, const void *src, size_t n) {
 __attribute__((weak)) void *memset(void *dst, int c, size_t n) {
 #if defined(__i386__) || defined(__x86_64__)
     void *d = dst;
-    __asm__ volatile("rep stosb" : "+D"(d), "+c"(n) : "a"(c) : "memory");
+    __asm__ volatile("rep stosb %%al, %%es:(%0)" : "+D"(d), "+c"(n) : "a"(c) : "memory");
 #else
     unsigned char *d = dst;
     uintptr_t      w = (unsigned char)c;
@@ -412,9 +415,10 @@ __attribute__((weak)) void *__dso_handle = &__dso_handle;
  * @signal_handler included (the builtin's crash intrinsics call it first):
  * it masks interrupts, so the scheduler's timer cannot switch to another
  * thread in the middle, then takes the word. A thread that finds another
- * owner parks in the scheduler for good (os_thread_crash_park), or halts
- * where it cannot, so exactly one handler runs and one report is written,
- * and the owner's handler may still yield or wait. The owner comes back as one path crashes through another (the
+ * owner halts for good, silently, or parks in the scheduler where the
+ * owner finishes on its core (os_thread_crash_park), so exactly one
+ * handler runs and one report is written, and the owner's handler may
+ * still yield or wait. The owner comes back as one path crashes through another (the
  * builtin, a handler's own crash!, the runtime); a fifth entry is a fault
  * inside the crash path, and it halts rather than loops. */
 static uintptr_t os_crash_owner;
@@ -431,7 +435,9 @@ int os_tls_live;
  * 16-bit code, and not in a --freestanding build, which runs one thread. */
 #if defined(__KAIRO_SYSTEM_STATIC_HEAP__) && !defined(__kairo_env_code16__)
 #define OS_CRASH_THREADS 1
-int os_thread_crash_park(void); /* returns only when it cannot park */
+int  os_thread_crash_park(void); /* returns only when it cannot park */
+void os_thread_crash_stop(void); /* the owner stops the other cores */
+void kairo_rt_heap_crash_keep(void); /* rt/mimalloc_prim.h: the heap's lock */
 #endif
 
 __attribute__((noreturn)) static void os_crash_halt(void) {
@@ -461,6 +467,9 @@ static uintptr_t os_crash_me(void) {
  * interleave with the report. */
 int os_crash_mine(void) { return __atomic_load_n(&os_crash_owner, __ATOMIC_ACQUIRE) == os_crash_me(); }
 
+/* Whether any thread owns a crash. */
+int os_crash_active(void) { return __atomic_load_n(&os_crash_owner, __ATOMIC_ACQUIRE) != 0; }
+
 void kairo_rt_crash_enter(void) {
 #if defined(__i386__) || defined(__x86_64__)
     __asm__ volatile("cli" ::: "memory");
@@ -477,6 +486,12 @@ void kairo_rt_crash_enter(void) {
 #endif
         os_crash_halt();
     }
+#if defined(OS_CRASH_THREADS)
+    if (none == 0) {
+        kairo_rt_heap_crash_keep();
+        os_thread_crash_stop();
+    }
+#endif
     if (++os_crash_depth > 4) {
         os_crash_halt();
     }

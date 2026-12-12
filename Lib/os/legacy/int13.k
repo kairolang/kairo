@@ -3,9 +3,13 @@
 ///   os::legacy::int13: BIOS disk services (int 13h): CHS and LBA reads and writes,
 ///   drive parameters, the status codes.
 ///   The calls exist for 32-bit x86 and work only in 16-bit real-mode code
-///   (--target=i686-unknown-none-code16) with DS and ES 0, which the start
-///   code of a boot-sector image sets: a buffer is named by its address and
-///   lies below 64 KiB. Each returns what the BIOS returns.
+///   (--target=i686-unknown-none-code16) with DS 0, which the start code of
+///   a boot-sector or flat image sets. A sector buffer is named by its
+///   address and lies anywhere in the first MiB, with no more than 64 KiB
+///   less its address's low four bits (one segment); a call given one past
+///   that returns STATUS_INVALID_COMMAND and never reaches the BIOS. A
+///   packet or parameter block lies below 64 KiB (a static or a local; a
+///   flat image's heap may not). Each returns what the BIOS returns.
 ///   A read returns the status byte (AH): 0 is success.
 ///
 ///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
@@ -83,10 +87,17 @@ eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !
     }
 
     eval if defined!(__i386__) {
-        /// Jumps to code loaded at `address`, with `drive` in DL as the BIOS
-        /// leaves it for a boot sector: the hand-over to a next stage.
+        /// Jumps to code loaded at `address` (below 64 KiB), at 0:address
+        /// with `drive` in DL as the BIOS leaves it for a boot sector: the
+        /// hand-over to a next stage.
         pub inline fn chain(address: usize, drive: u8) unsafe -> ! {
             c::os::bios_chain(address as u32, drive)
+        }
+
+        /// Whether `size` bytes at `buf` make a buffer the calls here take:
+        /// it ends in the first MiB, within one segment.
+        pub inline fn reachable(buf: unsafe *const void, size: usize) unsafe -> bool {
+            return size <= 0x100000 && c::os::bios_far(buf, size as u32) != 0
         }
 
         /// Resets the drive's controller (AH=00h). Returns the status.
@@ -99,6 +110,7 @@ eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !
 
         /// Reads `count` sectors at cylinder/head/sector into `buf` (AH=02h).
         /// `sector` counts from 1 and is at most 63; `cylinder` at most 1023.
+        @always_inline
         pub inline fn read_chs(drive:    u8,
                                cylinder: u16,
                                head:     u8,
@@ -106,7 +118,15 @@ eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !
                                count:    u8,
                                buf:      unsafe *void) unsafe -> u8 {
             var r = c::os::bios_call(0x0200 | count as u32)
-            r.ebx = buf as usize as u32
+            if !c::os::bios_buffer(
+                &r,
+                &r.ebx,
+                buf,
+                count as u32 * SECTOR_SIZE as u32,
+            ) {
+                return STATUS_INVALID_COMMAND
+            }
+
             r.ecx = ((cylinder as u32 & 0xFF) << 8) | ((cylinder as u32 >> 2) & 0xC0) | (sector as u32 & 0x3F)
             r.edx = (head as u32) << 8 | drive as u32
             c::os::int13(&r)
@@ -124,21 +144,38 @@ eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !
                 && (r.ecx & EXT_FIXED_DISK_ACCESS as u32) != 0
         }
 
-        /// Fills a packet for `count` sectors at `lba` into `buf`.
+        /// Fills a packet for `count` sectors at `lba` into `buf`. A buffer
+        /// past the first MiB (see the top) gives a packet of size 0, which
+        /// read_ext and write_ext refuse.
+        @always_inline
         pub inline fn packet(lba: u64, count: u16, buf: unsafe *void) unsafe -> DiskAddressPacket {
+            const at = c::os::bios_far(buf, count as u32 * SECTOR_SIZE as u32)
             var p: DiskAddressPacket
-            p.size           = 16
+            p.size           = if at == 0 => 0 else => 16
             p.reserved       = 0
             p.count          = count
-            p.buffer_offset  = buf as usize as u16
-            p.buffer_segment = 0
+            p.buffer_offset  = at as u16
+            p.buffer_segment = (at >> 16) as u16
             p.lba            = lba
             return p
         }
 
+        // whether a packet the extended calls take in DS:SI is one they can:
+        // packet() wrote it and it lies below 64 KiB (DS is 0)
+        @always_inline
+        priv inline fn usable(dap: unsafe *DiskAddressPacket) unsafe -> bool {
+            return dap as usize <= 0x10000 - 16 && dap->size == 16
+        }
+
         /// Reads what `dap` describes (AH=42h). The BIOS writes the number of
-        /// sectors it transferred back into the packet.
+        /// sectors it transferred back into the packet. STATUS_INVALID_COMMAND
+        /// for a packet of size 0 or one past 64 KiB.
+        @always_inline
         pub inline fn read_ext(drive: u8, dap: unsafe *DiskAddressPacket) unsafe -> u8 {
+            if !usable(dap) {
+                return STATUS_INVALID_COMMAND
+            }
+
             var r = c::os::bios_call(0x4200)
             r.edx = drive
             r.esi = dap as usize as u32
@@ -148,7 +185,13 @@ eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !
 
         /// Writes what `dap` describes (AH=43h, AL=0: no verify). The BIOS
         /// writes the number of sectors it transferred back into the packet.
+        /// Refuses what read_ext refuses.
+        @always_inline
         pub inline fn write_ext(drive: u8, dap: unsafe *DiskAddressPacket) unsafe -> u8 {
+            if !usable(dap) {
+                return STATUS_INVALID_COMMAND
+            }
+
             var r = c::os::bios_call(0x4300)
             r.edx = drive
             r.esi = dap as usize as u32
@@ -158,6 +201,7 @@ eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !
 
         /// Writes `count` sectors from `buf` at cylinder/head/sector
         /// (AH=03h), with read_chs's limits.
+        @always_inline
         pub inline fn write_chs(drive:    u8,
                                 cylinder: u16,
                                 head:     u8,
@@ -165,7 +209,15 @@ eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !
                                 count:    u8,
                                 buf:      unsafe *void) unsafe -> u8 {
             var r = c::os::bios_call(0x0300 | count as u32)
-            r.ebx = buf as usize as u32
+            if !c::os::bios_buffer(
+                &r,
+                &r.ebx,
+                buf,
+                count as u32 * SECTOR_SIZE as u32,
+            ) {
+                return STATUS_INVALID_COMMAND
+            }
+
             r.ecx = ((cylinder as u32 & 0xFF) << 8) | ((cylinder as u32 >> 2) & 0xC0) | (sector as u32 & 0x3F)
             r.edx = (head as u32) << 8 | drive as u32
             c::os::int13(&r)
@@ -186,8 +238,13 @@ eval if (defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !
             return (r.edx & 0xFFFF) << 16 | (r.ecx & 0xFFFF)
         }
 
-        /// Fills `out` (AH=48h). Sets its size field first. Returns the status.
+        /// Fills `out` (AH=48h). Sets its size field first. Returns the
+        /// status, STATUS_INVALID_COMMAND for an `out` past 64 KiB.
         pub inline fn ext_parameters(drive: u8, out: unsafe *DriveParameters) unsafe -> u8 {
+            if out as usize > 0x10000 - 26 {
+                return STATUS_INVALID_COMMAND
+            }
+
             out->size = 26
             var r = c::os::bios_call(0x4800)
             r.edx = drive

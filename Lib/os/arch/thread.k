@@ -96,6 +96,12 @@ eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) && !defined!(__kairo_env_code16__
         return c::os_crash_mine() != 0
     }
 
+    /// Whether the boot core runs with shadow stacks, which a thread's own
+    /// stack does not have: `create` cannot be used then.
+    pub inline fn shadow_stack() -> bool {
+        return c::os_thread_shadow_stack() != 0
+    }
+
     /// Measures the processor counter's rate in Hz over 10 ms, against PIT
     /// channel 2 on x86 (after ExitBootServices too) or the firmware's Stall;
     /// aarch64 reads CNTFRQ_EL0. 0 when nothing can time it.

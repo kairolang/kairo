@@ -136,6 +136,8 @@ TARGETS = _glibc() + _musl() + _extra() + [
     ("macos-arm64", "arm64-apple-macosx", "kcc", ["posix", "darwin"], "arm64", "darwin", None),
     ("freebsd-x86_64", "x86_64-unknown-freebsd", "kcc", ["posix", "freebsd"], "x86_64", "freebsd", None),
     ("freebsd-aarch64", "aarch64-unknown-freebsd", "kcc", ["posix", "freebsd"], "aarch64", "freebsd", None),
+    ("freebsd-15.1-x86_64", "x86_64-unknown-freebsd15.1", "api", ["posix", "freebsd"], "x86_64", "freebsd", "15.1"),
+    ("freebsd-15.1-aarch64", "aarch64-unknown-freebsd15.1", "api", ["posix", "freebsd"], "aarch64", "freebsd", "15.1"),
     ("netbsd-x86_64", "x86_64-unknown-netbsd", "kcc", ["posix", "netbsd"], "x86_64", "netbsd", None),
     ("windows-gnu-x86_64", "x86_64-windows-gnu", "kcc", ["windows"], "x86_64", "mingw", None),
     ("windows-msvc-x86_64", "x86_64-windows-msvc", "kcc", ["windows"], "x86_64", "msvc", None),
@@ -152,6 +154,17 @@ TARGETS = _glibc() + _musl() + _extra() + [
     ("uefi-riscv64", "riscv64-unknown-uefi", "kcc", ["uefi"], "riscv64", "uefi", None),
     ("uefi-loongarch64", "loongarch64-unknown-uefi", "kcc", ["uefi"], "loongarch64", "uefi", None),
 ]
+
+
+# A release above a family's floor whose headers no build reads (source "api": the floor's ksys tree with its headers
+# swapped for the share's <family>/<release>/<arch>/usr/include). It is harvested with its family's headers plus
+# `headers`, and votes on nothing: a name `take` matches that no floor target of the family defines goes to the family
+# unguarded, with the value the release gives it, for code that calls it behind a run-time probe (Lib/sys/FLOORS).
+API_RELEASES = {"freebsd": {"headers": ["sys/inotify.h", "sys/syscall.h"], "take": r"IN_\w+|SYS_inotify_\w+"}}
+
+
+def is_api(t):
+    return t[2] == "api"
 
 
 def member_family(label):
@@ -180,7 +193,9 @@ EXCLUDE_PATTERNS = [
 RENAME_PREFIXES = ("_SC_", "_PC_", "_CS_", "__WASI_")        # emitted without the leading underscore (and __WASI_)
 # Reserved names taken anyway, under these Kairo names: glibc's release, which a module tests at compile time (a
 # program never runs on a glibc older than the one it was built against).
-RENAME_EXACT = {"__GLIBC__": "GLIBC", "__GLIBC_MINOR__": "GLIBC_MINOR"}
+# A syscall number taken from an API_RELEASES header is upper-cased the same way.
+RENAME_EXACT = {"__GLIBC__": "GLIBC", "__GLIBC_MINOR__": "GLIBC_MINOR",
+                "SYS_inotify_add_watch_at": "SYS_INOTIFY_ADD_WATCH_AT", "SYS_inotify_rm_watch": "SYS_INOTIFY_RM_WATCH"}
 
 # Names a user may not declare in Kairo or that clash with a Kairo keyword: none of the uppercase names does, so the
 # list is empty; the lowercase rule already removed `interface`, `delete` and the rest.

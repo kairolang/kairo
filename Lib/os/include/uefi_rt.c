@@ -26,7 +26,9 @@
  * ------------------------------------------------------------------------- */
 
 #include <stddef.h>
+#include <stdint.h>
 
+#include "fdt_hz.h"
 #include "rt/crash.h"
 
 #if __has_include(<Uefi.h>)
@@ -49,12 +51,18 @@ _Bool kairo_static_heap_add_region(unsigned char *ptr, size_t len);
 void os_uefi_gate(void (*fn)(void *), void *arg);
 void os_thread_keep_hz(void);
 void os_thread_boot_undo(void);
+void os_thread_ebs_before(void);
+void os_thread_ebs_after(int ok);
+void os_thread_release_cores(void);
 #else
 /* A --freestanding build has no scheduler (thread_rt.c joins it only for a
  * symbol the program uses): one thread, firmware called in place. */
 static void os_uefi_gate(void (*fn)(void *), void *arg) { fn(arg); }
 static void os_thread_keep_hz(void) {}
 static void os_thread_boot_undo(void) {}
+static void os_thread_ebs_before(void) {}
+static void os_thread_ebs_after(int ok) { (void)ok; }
+static void os_thread_release_cores(void) {}
 #endif
 
 void *os_uefi_image;
@@ -97,11 +105,23 @@ static unsigned char *os_uefi_more_fw(size_t min_bytes, size_t *len) {
 static void  *os_uefi_map;
 static UINTN  os_uefi_map_size;
 
+static size_t os_uefi_ebs_body(void);
+
+/* The scheduler (thread_rt.c) gets its cores back from MP Services before
+ * the firmware goes, and starts them itself after; a failed exit lends them
+ * again. Its "after" runs once the heap has the exited firmware's memory. */
 static size_t os_uefi_exit_boot_services_fw(void) {
-    EFI_SYSTEM_TABLE *st = os_uefi_system_table;
     if (os_uefi_exited) {
         return EFI_SUCCESS;
     }
+    os_thread_ebs_before();
+    size_t r = os_uefi_ebs_body();
+    os_thread_ebs_after(r == EFI_SUCCESS);
+    return r;
+}
+
+static size_t os_uefi_ebs_body(void) {
+    EFI_SYSTEM_TABLE *st = os_uefi_system_table;
     if (!st || !st->BootServices || !os_uefi_image) {
         return EFI_NOT_READY;
     }
@@ -167,6 +187,107 @@ static size_t os_uefi_exit_boot_services_fw(void) {
 static size_t os_uefi_exit_boot_services_fw(void) { return (size_t)-1; }
 #endif
 
+/* --- the scheduler's firmware calls (thread_rt.c) --------------------------- */
+
+/* Made on the boot core with boot services up, directly: the scheduler
+ * calls them from its own start and from inside the firmware gate. */
+#if defined(OS_UEFI_FIRMWARE) && defined(__KAIRO_SYSTEM_STATIC_HEAP__) && (defined(__i386__) || defined(__x86_64__))
+#include <Pi/PiMultiPhase.h>
+#include <Protocol/MpService.h>
+
+static EFI_MP_SERVICES_PROTOCOL *os_uefi_mp;
+
+static EFI_BOOT_SERVICES *os_uefi_bs(void) {
+    EFI_SYSTEM_TABLE *st = os_uefi_system_table;
+    return !os_uefi_exited && st ? st->BootServices : 0;
+}
+
+/* The cores MP Services can lend: enabled and healthy, not the boot core
+ * (StatusFlag bits 1 and 2, not 0); their APIC ids and processor numbers.
+ * 0 without the protocol. */
+int os_uefi_mp_list(uint32_t *apic_ids, uintptr_t *numbers, int max) {
+    EFI_BOOT_SERVICES *bs = os_uefi_bs();
+    EFI_GUID           g  = EFI_MP_SERVICES_PROTOCOL_GUID;
+    if (!bs || bs->LocateProtocol(&g, NULL, (void **)&os_uefi_mp) != EFI_SUCCESS || !os_uefi_mp) {
+        os_uefi_mp = 0;
+        return 0;
+    }
+    UINTN total = 0, enabled = 0;
+    if (os_uefi_mp->GetNumberOfProcessors(os_uefi_mp, &total, &enabled) != EFI_SUCCESS) {
+        return 0;
+    }
+    int n = 0;
+    for (UINTN i = 0; i < total && n < max; ++i) {
+        EFI_PROCESSOR_INFORMATION info;
+        if (os_uefi_mp->GetProcessorInfo(os_uefi_mp, i, &info) != EFI_SUCCESS || (info.StatusFlag & 7) != 6) {
+            continue;
+        }
+        apic_ids[n] = (uint32_t)info.ProcessorId;
+        numbers[n]  = i;
+        ++n;
+    }
+    return n;
+}
+
+/* StartupThisAP in event mode with no timeout: returns at once, the
+ * procedure runs until it returns. 0 when the firmware refuses (a firmware
+ * past ReadyToBoot may, EFI_UNSUPPORTED), and the core stays its own. */
+int os_uefi_mp_start(uintptr_t number, void (*fn)(void *), void *arg, void **event) {
+    EFI_BOOT_SERVICES *bs = os_uefi_bs();
+    EFI_EVENT          ev = 0;
+    if (!bs || !os_uefi_mp || bs->CreateEvent(0, 0, NULL, NULL, &ev) != EFI_SUCCESS) {
+        return 0;
+    }
+    if (os_uefi_mp->StartupThisAP(os_uefi_mp, (EFI_AP_PROCEDURE)fn, number, ev, 0, arg, NULL) != EFI_SUCCESS) {
+        bs->CloseEvent(ev);
+        return 0;
+    }
+    *event = ev;
+    return 1;
+}
+
+/* Whether the firmware has seen the procedure end; else a 1 ms Stall. */
+int os_uefi_event_done(void *event) {
+    EFI_BOOT_SERVICES *bs = os_uefi_bs();
+    if (!bs || bs->CheckEvent(event) == EFI_SUCCESS) {
+        return 1;
+    }
+    bs->Stall(1000);
+    return 0;
+}
+
+void os_uefi_event_close(void *event) {
+    EFI_BOOT_SERVICES *bs = os_uefi_bs();
+    if (bs) {
+        bs->CloseEvent(event);
+    }
+}
+
+/* A page below 0x9F000 for the trampoline that starts the cores after
+ * ExitBootServices (a SIPI vector names pages 0x01 to 0x9E); EfiLoaderData,
+ * so the heap never gets it. 0 when there is none. */
+uintptr_t os_uefi_low_page(void) {
+    EFI_BOOT_SERVICES   *bs = os_uefi_bs();
+    EFI_PHYSICAL_ADDRESS a  = 0x9EFFF;
+    if (!bs || bs->AllocatePages(AllocateMaxAddress, EfiLoaderData, 1, &a) != EFI_SUCCESS) {
+        return 0;
+    }
+    return a >= 0x1000 ? (uintptr_t)a : 0;
+}
+
+/* Whether the firmware runs at TPL_APPLICATION, as its own timer handler
+ * reads it. RestoreTPL may turn interrupts on. */
+int os_uefi_tpl_low(void) {
+    EFI_BOOT_SERVICES *bs = os_uefi_bs();
+    if (!bs) {
+        return 0;
+    }
+    EFI_TPL old = bs->RaiseTPL(TPL_HIGH_LEVEL);
+    bs->RestoreTPL(old);
+    return old <= TPL_APPLICATION;
+}
+#endif
+
 /* --- delays ---------------------------------------------------------------- */
 
 /* Waits at least `us` microseconds through the firmware (BootServices'
@@ -228,6 +349,36 @@ int os_uefi_stall(size_t us) {
     return a.ret;
 }
 
+#if defined(__KAIRO_SYSTEM_STATIC_HEAP__) && defined(__riscv)
+#ifdef OS_UEFI_FIRMWARE
+#include <Guid/Fdt.h>
+#endif
+
+/* The counter's rate from the device tree the firmware lists in the
+ * configuration tables (the time CSR has no register for it). 0 when there
+ * is no tree, or it is not sound or has no rate. */
+uint64_t os_uefi_fdt_hz(void) {
+#ifdef OS_UEFI_FIRMWARE
+    EFI_SYSTEM_TABLE *st = os_uefi_system_table;
+    if (!st || !st->ConfigurationTable) {
+        return 0;
+    }
+    EFI_GUID g = FDT_TABLE_GUID;
+    for (UINTN i = 0; i < st->NumberOfTableEntries; ++i) {
+        const unsigned char *a = (const unsigned char *)&g, *b = (const unsigned char *)&st->ConfigurationTable[i].VendorGuid;
+        size_t               n = 0;
+        while (n < sizeof g && a[n] == b[n]) {
+            ++n;
+        }
+        if (n == sizeof g) {
+            return os_fdt_timebase_hz(st->ConfigurationTable[i].VendorTable);
+        }
+    }
+#endif
+    return 0;
+}
+#endif
+
 struct os_rt_say_args {
     const unsigned char *msg;
     size_t               len;
@@ -282,8 +433,10 @@ static void os_uefi_exit_fw(void *unused) {
 #ifdef OS_UEFI_FIRMWARE
     EFI_SYSTEM_TABLE *st = os_uefi_system_table;
     if (!os_uefi_exited && st && st->BootServices && os_uefi_image) {
-        /* firmware runs on after Exit: its thread register and fault
-         * vectors go back first, as when efi_main returns (uefi_start.c) */
+        /* firmware runs on after Exit: its cores, interrupt gates, thread
+         * register and fault vectors go back first, as when efi_main
+         * returns (uefi_start.c) */
+        os_thread_release_cores();
         os_thread_boot_undo();
 #if defined(__i386__) || defined(__x86_64__)
         os_x86_faults_uninstall();

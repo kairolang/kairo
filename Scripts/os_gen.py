@@ -186,6 +186,28 @@ def _build_release_tree(dst: Path, base: Path, triple: str, arch: str, release: 
     shutil.copy(base / "SYSROOT.toml", dst / "SYSROOT.toml")
 
 
+def api_tree(t, full: bool = False) -> Path:
+    """The tree of an API_RELEASES target: the floor's ksys tree with usr/include swapped for the share's
+    <family>/<release>/<arch>/usr/include, so a probe reads the newer release's headers over the floor's libraries."""
+    label, triple, source, fams, arch, libc, release = t
+    base = ksys_tree(re.sub(r"[\d.]+$", "", triple), "", full)
+    dst = Env.work / ("trees-full" if full else "trees") / label
+    with tree_lock(dst):
+        if not (dst / "SYSROOT.toml").is_file():
+            src = Env.share / libc / release / arch / "usr" / "include"
+            if not (src / "stdio.h").is_file():
+                raise RuntimeError(f"no {libc}/{release}/{arch}/usr/include in the share")
+            shutil.rmtree(dst, ignore_errors=True)
+            (dst / "usr").mkdir(parents=True)
+            for p in [*base.iterdir(), *(base / "usr").iterdir()]:
+                rel = p.relative_to(base)
+                if str(rel) not in ("usr", "usr/include", "SYSROOT.toml"):
+                    (dst / rel).symlink_to(p.resolve())
+            (dst / "usr" / "include").symlink_to(src.resolve())
+            shutil.copy(base / "SYSROOT.toml", dst / "SYSROOT.toml")
+    return dst
+
+
 def triple_dir(tree: Path):
     for d in tomllib.loads((tree / "SYSROOT.toml").read_text()).get("include_dirs", []):
         if re.fullmatch(r"include/[a-z0-9_]+-linux-\w+", d):
@@ -195,6 +217,8 @@ def triple_dir(tree: Path):
 
 def target_tree(t, full: bool = False) -> Path | None:
     label, triple, source, fams, arch, libc, release = t
+    if source == "api":
+        return api_tree(t, full)
     if source != "ksys":
         return None
     if libc == "glibc":
@@ -215,7 +239,7 @@ def clang_cmd(t, args, inp):
         md = triple_dir(tree)
         if md and (tree / "include" / md).is_dir():
             inc += ["-isystem", tree / "include" / md]
-        inc += ["-isystem", tree / "include"]
+        inc += ["-isystem", tree / "include" if (tree / "include").is_dir() else tree / "usr" / "include"]
         return [Env.bin("clang++"), f"--target={triple}", "-nostdinc", "-nostdinc++", *inc, *args, inp]
     kcc = Env.bin("kcc")
     if "-fsyntax-only" in args:
@@ -247,10 +271,10 @@ def family_headers(f) -> list:
     return out
 
 
-def header_body(fams, defines_for=None):
+def header_body(fams, defines_for=None, extra=()):
     seen, out = set(), []
     for f in fams:
-        for h in family_headers(f):
+        for h in [*family_headers(f), *(extra if f == fams[-1] else ())]:
             if h not in seen:
                 seen.add(h)
                 out.append(h)
@@ -487,7 +511,7 @@ def harvest_target(t) -> dict:
     """One target: every object-like macro of the manifest's headers with the file that defines it and the header
     that reached it, and for the integer ones the value and the C type."""
     label, triple, source, fams, arch, libc, release = t
-    body, hdrs = header_body(fams)
+    body, hdrs = header_body(fams, extra=M.API_RELEASES[fams[-1]]["headers"] if M.is_api(t) else ())
     with tempfile.TemporaryDirectory(prefix=f"osgen-{label}-") as td:
         tu = os.path.join(td, "tu.hh")
         Path(tu).write_text(body)
@@ -770,9 +794,11 @@ def SYSCALLS_DIR():
 
 def api_files(H, entries, tab, libos, stems) -> dict:
     """Lib/os/<module>/api.txt for every module."""
-    members = {"posix": [t[0] for t in M.TARGETS if "posix" in t[3]]}
+    # an API release's functions are not callable at the floor: none is listed
+    floor = [t for t in M.TARGETS if not M.is_api(t)]
+    members = {"posix": [t[0] for t in floor if "posix" in t[3]]}
     for f in M.FAMILIES[1:]:
-        members[f] = [t[0] for t in M.TARGETS if (M.LEGACY_FROM if f == "legacy" else f) in t[3]]
+        members[f] = [t[0] for t in floor if (M.LEGACY_FROM if f == "legacy" else f) in t[3]]
     out = {}
     sig = tab["sig"]
     for mod, labels in members.items():
@@ -1118,7 +1144,8 @@ def selftest(a):
     def tg(label, fams):
         return (label, "x", "kcc", fams, "x86_64", "x", None)
     targets = [tg("L1", ["posix", "linux"]), tg("L2", ["posix", "linux"]), tg("D1", ["posix", "darwin"]),
-               tg("W1", ["windows"])]
+               tg("W1", ["windows"]), tg("F1", ["posix", "freebsd"]),
+               ("FA", "x", "api", ["posix", "freebsd"], "x86_64", "freebsd", "99.0")]
 
     def h(ints, defined=None, refused=()):
         d = {n: {"t": "int", "v": v, "f": f, "h": f} for n, (v, f) in ints.items()}
@@ -1126,7 +1153,10 @@ def selftest(a):
     H = {"L1": h({"O_RDONLY": (0, "fcntl.h"), "EPOLLIN": (1, "sys/epoll.h"), "SO_X": (5, "sys/socket.h")}),
          "L2": h({"O_RDONLY": (0, "fcntl.h"), "EPOLLIN": (1, "sys/epoll.h")}),
          "D1": h({"O_RDONLY": (0, "fcntl.h"), "SO_X": (7, "sys/socket.h")}, defined=["O_RDONLY", "SO_X", "EPOLLIN"]),
-         "W1": h({"ERROR_SUCCESS": (0, "winerror.h")}, refused=["ERROR_SUCCESS"])}
+         "W1": h({"ERROR_SUCCESS": (0, "winerror.h")}, refused=["ERROR_SUCCESS"]),
+         "F1": h({"O_RDONLY": (0, "fcntl.h"), "IN_LOOPBACKNET": (127, "netinet/in.h")}),
+         "FA": h({"IN_LOOPBACKNET": (127, "netinet/in.h"), "IN_CREATE": (0x100, "sys/inotify.h"),
+                  "SYS_inotify_rm_watch": (594, "sys/syscall.h"), "O_NEWER": (1, "fcntl.h")})}
     entries, rep = G.build_model(H, {}, targets)
     fail = []
 
@@ -1140,6 +1170,13 @@ def selftest(a):
     want(G.fits("i32", [-2 ** 31]) and not G.fits("i32", [2 ** 31]), "range check")
     want("SO_X" in entries["linux"] and entries["linux"]["SO_X"].guard, "SO_X lacks on L2: linux, guarded")
     want(entries["windows"]["ERROR_SUCCESS"].rhs == "c::os::value::error_success", "a refused name binds the value header")
+    fb = entries.get("freebsd", {})
+    want("O_RDONLY" in entries["posix"], "an API release lacking a name does not vote it out of posix")
+    want("IN_CREATE" in fb and not fb["IN_CREATE"].guard and fb["IN_CREATE"].rhs == "0x100"
+         and fb["IN_CREATE"].members == ["F1"], "an API release's name the floor lacks: unguarded, its value, live at the floor")
+    want(fb.get("SYS_INOTIFY_RM_WATCH") and fb["SYS_INOTIFY_RM_WATCH"].rhs == "594", "an API syscall number, renamed, in decimal")
+    want("O_NEWER" not in fb and fb["IN_LOOPBACKNET"].rhs == "IN_LOOPBACKNET!" and fb["IN_LOOPBACKNET"].members == ["F1"],
+         "only `take` names the floor lacks come from an API release; the floor places the rest")
     want(G.kname("_SC_PAGESIZE") == "SC_PAGESIZE" and G.kname("_IOW") == "_IOW", "_SC_ loses the underscore, others keep it")
     want(G.kname("__GLIBC_MINOR__") == "GLIBC_MINOR" and excluded("__GLIBC_MINOR__") is None, "glibc's release is taken, renamed")
     want(G.kairo_type([0, 2 ** 31], ["unsigned int"]) == "u32" and G.kairo_type([-1, 5], ["int"]) == "i32", "type from range")
@@ -1164,7 +1201,7 @@ def verify_cmd(a):
     H = load_harvest([t[0] for t in M.TARGETS])
     entries, _ = G.build_model(H, seed, legacy=legacy_names())
     G.split_areas(entries)
-    todo = [LABELS[l] for l in a.targets] if a.targets else [t for t in M.TARGETS if t[0] in H]
+    todo = [LABELS[l] for l in a.targets] if a.targets else [t for t in M.TARGETS if t[0] in H and not M.is_api(t)]
     bad = 0
     for t in todo:
         label, triple, source, fams, arch, libc, release = t

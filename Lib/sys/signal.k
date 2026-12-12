@@ -7,6 +7,15 @@
 ///   Watch reports logoff and shutdown as Terminate too); the other signals
 ///   do not exist there, which `number` says.
 ///
+///   With no OS (UEFI, legacy BIOS, freestanding) there is no kernel to send
+///   a signal, so the module stands in for it: `number` is the Linux
+///   numbering, a Watch is a stand-in pipe that `raise` writes the Signal's
+///   value to (the program goes on), `ignore` makes `raise` drop the
+///   signal, and a signal nothing watches or ignores takes POSIX's default:
+///   Child and WindowChange do nothing, the rest end the program through the
+///   signal crash path (the program's `@signal_handler`, else the crash
+///   report). CPU faults are not Signals: they reach `@signal_handler` only.
+///
 ///   A program never runs code inside a signal. It asks for a `Watch`,
 ///   whose pipe receives one byte per arrival (the Signal's value), and
 ///   reads it through sys::poll like any other handle. The handler only
@@ -30,9 +39,15 @@ import module::start as sys_start
 // Watch's imports, only where it exists. handle as a module, not its
 // names: importing the names puts signal's lost-tier error behind fs's
 // backend errors, past the error limit of a build that uses both
-eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(_WIN32) {
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(_WIN32)
+     || backend!(uefi, legacy16, legacy, freestanding) {
     import module::handle
     import module::pipe
+}
+
+eval if backend!(uefi, legacy16, legacy, freestanding) {
+    import module::standin::pipe as standin_pipe
+    import module::sync
 }
 
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
@@ -123,12 +138,52 @@ pub fn number(s: Signal) -> i32? {
         }
 
         return null
+    } else if backend!(uefi, legacy16, legacy, freestanding) {
+        // the Linux numbering, the one __builtin_signal takes
+        if s == Signal::Interrupt {
+            return 2
+        }
+
+        if s == Signal::Quit {
+            return 3
+        }
+
+        if s == Signal::Terminate {
+            return 15
+        }
+
+        if s == Signal::Hangup {
+            return 1
+        }
+
+        if s == Signal::User1 {
+            return 10
+        }
+
+        if s == Signal::User2 {
+            return 12
+        }
+
+        if s == Signal::Child {
+            return 17
+        }
+
+        if s == Signal::Pipe {
+            return 13
+        }
+
+        if s == Signal::WindowChange {
+            return 28
+        }
+
+        return 14
     } else {
         return null
     }
 }
 
-eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(_WIN32) {
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(_WIN32)
+     || backend!(uefi, legacy16, legacy, freestanding) {
     /// Signals received as data. While a Watch lives, each signal it names
     /// writes one byte, the Signal's value, to its pipe: attach `read_end` to a
     /// `sys::poll::Poller` and read. Arrivals of one signal before a read may
@@ -139,6 +194,10 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     /// Terminate (the console closing, logoff, shutdown); for Terminate the
     /// process is ended a few seconds after the byte is written (5 s for
     /// close, 20 s for shutdown by default), so the program finishes up then.
+    ///
+    /// With no OS the byte comes from `raise` (a thread's, or the program's
+    /// own); a Watch then also takes over its signals' ignore flags: it
+    /// clears one `ignore` set and puts it back when dropped.
     pub class Watch {
         priv var _pipe: pipe::Pipe
         priv var _mask: u16        = 0 // bit per Signal value: what this Watch installed
@@ -173,7 +232,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             for var i: usize = 0; i < signals.size(); ++i {
                 const s = signals[i]
                 if (w._mask & ((1 as u16) << (s as u8) as u16)) != 0 {
-                    cold::fail_spawn(cold::invalid_input())
+                    cold::fail_spawn_invalid()
                 }
 
                 watch(s, w._pipe.write.raw(), &w._old)
@@ -202,16 +261,19 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 /// Gives `s` back its default action. A signal this OS does not have
 /// raises `Unsupported`; `number` tells first.
 //@ posix, windows: hand
+//@ else: hand
 pub fn reset(s: Signal) panic(SpawnError!)
 
 /// Makes the process ignore `s`. A signal this OS does not have raises
 /// `Unsupported`.
 //@ posix, windows: hand
+//@ else: hand
 pub fn ignore(s: Signal) panic(SpawnError!)
 
 /// Sends `s` to this process. A signal this OS does not have raises
 /// `Unsupported`.
 //@ posix, windows: hand
+//@ else: hand
 pub fn raise(s: Signal) panic(SpawnError!)
 
 // --- by hand ----------------------------------------------------------------
@@ -284,7 +346,8 @@ eval if defined!(_WIN32) {
 
 // --- Watch ------------------------------------------------------------------
 
-eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(_WIN32) {
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(_WIN32)
+     || backend!(uefi, legacy16, legacy, freestanding) {
     priv eval SIGNALS: u8 = 10 // the values of Signal
 
     // The write end each watched signal's handler writes to, plus one (0: none),
@@ -373,7 +436,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         }
 
         if !claim(n as usize, w, s) {
-            cold::fail_spawn(cold::invalid_input())
+            cold::fail_spawn_invalid()
         }
 
         // SA_RESTART: a read the signal cuts short goes on instead of failing
@@ -475,7 +538,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         }
 
         if !claim(s as u8 as usize, w, s) {
-            cold::fail_spawn(cold::invalid_input())
+            cold::fail_spawn_invalid()
         }
 
         // the shim holds one handler, so adding it again replaces it; it
@@ -489,6 +552,156 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
     priv fn unwatch(s: Signal, @inout old: OldActions) {
         unclaim(s as u8 as usize)
+    }
+} else if backend!(uefi, legacy16, legacy, freestanding) {
+    prot struct OldActions {
+        // bit per Signal value: the ignore flags this Watch cleared
+        pub var ignored: u16 = 0
+    }
+
+    // One lock for slot_fd, ign_mask and what raise does with them, so a
+    // raise never writes to the pipe of a Watch that is already gone.
+    priv static table_lock: u32 = 0
+    // the signals `ignore` dropped, a bit per Linux number
+    priv static ign_mask: u32 = 0
+    // counts the raises that wrote a byte; `wait` sleeps on it
+    priv static arrivals: u32 = 0
+
+    priv fn bit_of(n: usize) -> u32 {
+        return (1 as u32) << n as u32
+    }
+
+    priv fn watch(s: Signal, w: handle::RawHandle, @inout old: OldActions) panic(SpawnError!) {
+        const n = (number(s) ?? 0) as usize
+        sync::lock(&table_lock)
+        if !claim(n, w, s) {
+            sync::unlock(&table_lock)
+            cold::fail_spawn_invalid()
+        }
+
+        // a Watch sees the signal even when it was ignored, as on POSIX
+        if (ign_mask & bit_of(n)) != 0 {
+            old.ignored = old.ignored | ((1 as u16) << (s as u8) as u16)
+            ign_mask    = ign_mask & ~bit_of(n)
+        }
+
+        sync::unlock(&table_lock)
+    }
+
+    priv fn unwatch(s: Signal, @inout old: OldActions) {
+        const n = (number(s) ?? 0) as usize
+        sync::lock(&table_lock)
+        if (old.ignored & ((1 as u16) << (s as u8) as u16)) != 0 {
+            ign_mask = ign_mask | bit_of(n)
+        }
+
+        unclaim(n)
+        sync::unlock(&table_lock)
+    }
+
+    // One byte from the pipe: sleep on `arrivals` until a raise writes one.
+    // `seen` is read before the pipe, so a raise in between is not missed.
+    priv fn wait_byte(h: handle::RawHandle) panic(FsError!) -> u8 {
+        loop {
+            const seen = __builtin_atomic_load(
+                const &arrivals,
+                MemoryOrder::Acquire,
+            )
+
+            var b:    [u8; 1]
+            var view: [u8;]   = b[0..1]
+            if standin_pipe::pipe_read(h.value, &view) == 1 {
+                return b[0]
+            }
+
+            sync::wait(const &arrivals, seen, null)
+        }
+    }
+
+    priv fn reset_else(s: Signal) panic(SpawnError!) {
+        sync::lock(&table_lock)
+        ign_mask = ign_mask & ~bit_of((number(s) ?? 0) as usize)
+        sync::unlock(&table_lock)
+    }
+
+    priv fn ignore_else(s: Signal) panic(SpawnError!) {
+        sync::lock(&table_lock)
+        ign_mask = ign_mask | bit_of((number(s) ?? 0) as usize)
+        sync::unlock(&table_lock)
+    }
+
+    priv fn die(sig: SIGNAL, msg: [const u8;]) -> ! {
+        __builtin_signal(&msg[0], msg.size(), sig)
+    }
+
+    // POSIX's default for a signal nothing watches or ignores: Child and
+    // WindowChange are dropped, the rest end the program through the same
+    // path a fatal signal takes (the program's @signal_handler, else the
+    // crash report).
+    priv fn default_action(s: Signal) {
+        if s == Signal::Interrupt {
+            die(SIGNAL::SIGINT, b"kairo: interrupt (SIGINT)")
+        }
+
+        if s == Signal::Quit {
+            die(SIGNAL::SIGQUIT, b"kairo: quit (SIGQUIT)")
+        }
+
+        if s == Signal::Terminate {
+            die(SIGNAL::SIGTERM, b"kairo: terminated (SIGTERM)")
+        }
+
+        if s == Signal::Hangup {
+            die(SIGNAL::SIGHUP, b"kairo: hangup (SIGHUP)")
+        }
+
+        if s == Signal::User1 {
+            die(SIGNAL::SIGUSR1, b"kairo: user signal 1 (SIGUSR1)")
+        }
+
+        if s == Signal::User2 {
+            die(SIGNAL::SIGUSR2, b"kairo: user signal 2 (SIGUSR2)")
+        }
+
+        if s == Signal::Pipe {
+            die(SIGNAL::SIGPIPE, b"kairo: broken pipe (SIGPIPE)")
+        }
+
+        if s == Signal::Alarm {
+            die(SIGNAL::SIGALRM, b"kairo: alarm clock (SIGALRM)")
+        }
+    }
+
+    // Ignored: dropped. Watched: one byte into the Watch's pipe, and the
+    // program goes on. Neither: the default action.
+    priv fn raise_else(s: Signal) panic(SpawnError!) {
+        const n     = (number(s) ?? 0) as usize
+        var   taken = false
+        sync::lock(&table_lock)
+        if (ign_mask & bit_of(n)) != 0 {
+            taken = true
+        } else {
+            const fd = __builtin_atomic_load(
+                const &slot_fd[n],
+                MemoryOrder::Acquire,
+            ) - 1
+            if fd >= 0 {
+                var one: [u8; 1]
+                one[0] = s as u8
+                const view: [const u8;] = one[0..1]
+                // a full pipe has the byte already
+                standin_pipe::pipe_write(fd, view)
+                __builtin_atomic_fetch_add(&arrivals, 1, MemoryOrder::Release)
+                taken = true
+            }
+        }
+
+        sync::unlock(&table_lock)
+        if taken {
+            sync::wake_all(const &arrivals)
+        } else {
+            default_action(s)
+        }
     }
 }
 
@@ -607,7 +820,7 @@ eval if defined!(__linux__) {
                     handle::RawHandle { value: 0x7FFFFFFF },
                     Signal::Child,
                 ) {
-                    cold::fail_spawn(cold::invalid_input())
+                    cold::fail_spawn_invalid()
                 }
 
                 // SA_NOCLDSTOP: a child that stops or continues has not ended

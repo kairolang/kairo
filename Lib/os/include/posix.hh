@@ -75,6 +75,17 @@ extern "C" char **environ;
 #include "start_record.hh"
 namespace os {
 
+/* One inotify record of a read, the same on Linux (include/uapi/linux/inotify.h)
+ * and FreeBSD 15 (sys/inotify.h): this head, then `len` bytes of name padded
+ * with zero bytes, so records follow each other at 16 + len. */
+struct inotify_event_head {
+    int wd;
+    unsigned mask;
+    unsigned cookie;
+    unsigned len;
+};
+static_assert(sizeof(inotify_event_head) == 16, "inotify_event_head size");
+
 /* The wrappers pass offsets as i64 and sizes as usize: the offset type they
  * bind is 64-bit on every member target, 32-bit ones included (off64_t on
  * glibc, off_t elsewhere). */

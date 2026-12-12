@@ -399,6 +399,12 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             // the scheduler times sleeps and waits on the counter
             standin_clock::require_rate()
 
+            // the firmware left shadow stacks on: a thread's stack has none, so
+            // its first return would fault (a state of this machine)
+            if arch_thread::shadow_stack() {
+                panic Unsupported { code: 0 }
+            }
+
             const unsafe *t = unsafe arch_thread::create(entry, arg, size)
             if t == &null {
                 panic OutOfMemory { code: 0 }

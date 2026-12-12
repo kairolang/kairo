@@ -119,8 +119,9 @@ def build_model(H: dict, seed: dict, targets=M.TARGETS, legacy=frozenset()):
     """Place every harvested name. Returns (entries, report): entries by module, report with the dropped and moved
     names. A name lives in the most general module whose every member target defines it as an integer; a target that
     defines it as something else keeps the name out of that module."""
-    labels = [t[0] for t in targets if t[0] in H]
-    fam = {f: [t[0] for t in targets if t[0] in H and f in t[3]] for f in M.FAMILIES}
+    api = [t for t in targets if M.is_api(t) and t[0] in H]
+    labels = [t[0] for t in targets if t[0] in H and not M.is_api(t)]
+    fam = {f: [t[0] for t in targets if t[0] in labels and f in t[3]] for f in M.FAMILIES}
     cnames = set()
     for l in labels:
         cnames |= set(H[l]["defined"])
@@ -201,6 +202,28 @@ def build_model(H: dict, seed: dict, targets=M.TARGETS, legacy=frozenset()):
             entries.setdefault(mod, {})[name] = E(cname=c, name=name, module=mod, area=area, stem=area, ty=ty, rhs=rhs,
                                                     guard=guard, value=refused and not hand_rhs(rhs, name),
                                                     extra=False, members=[l for l in L if st[l] == "int"])
+    # an API release's names the floor lacks: unguarded, with its value, live on every floor target of the family
+    for f, spec in M.API_RELEASES.items():
+        A = [t[0] for t in api if f in t[3]]
+        if not A or not fam[f]:
+            continue
+        floor = set().union(*[set(H[l]["defined"]) for l in fam[f]])
+        for c in sorted(set().union(*[set(H[l]["ints"]) for l in A])):
+            if not re.fullmatch(spec["take"], c) or c in floor:
+                continue
+            name, ints = kname(c), [H[l]["ints"].get(c) for l in A]
+            vals = sorted({i["v"] for i in ints if i})
+            if None in ints or len(vals) != 1:
+                why[name] = f"{f}'s API release: not one integer on every arch"
+                continue
+            v = vals[0]
+            sd = seed_for(name, f)
+            ty = sd[0] if sd and fits(sd[0], vals) else kairo_type(vals, [i["t"] for i in ints])
+            area = area_of(ints[0]["f"])
+            # a single bit reads as one in hex; a count or a number in decimal
+            rhs = hex(v) if v > 8 and v & (v - 1) == 0 else str(v)
+            entries.setdefault(f, {})[name] = E(cname=c, name=name, module=f, area=area, stem=area, ty=ty, rhs=rhs,
+                                                guard=False, value=False, extra=False, members=list(fam[f]))
     # a typed family's other names, kept when every member target has them (a typedef cannot sit under a guard)
     for mod in sorted(M.TYPES_FROM):
         L = fam[mod]

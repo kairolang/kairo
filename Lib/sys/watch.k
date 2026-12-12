@@ -25,8 +25,10 @@
 ///
 ///   Per target:
 ///     Linux      inotify, a watch per directory
+///     FreeBSD    inotify from FreeBSD 15, as on Linux; kqueue before 15
+///                (the watcher asks the kernel when it opens)
 ///     macOS      FSEvents for `Children` and `Tree`, kqueue for `Entry`
-///     FreeBSD, NetBSD   kqueue, a descriptor per entry, and a listing of a
+///     NetBSD     kqueue, a descriptor per entry, and a listing of a
 ///                directory each time it changes
 ///     Windows    ReadDirectoryChangesExW on the completion port, or
 ///                ReadDirectoryChangesW where the Ex call is missing
@@ -47,11 +49,11 @@
 ///       watch is not seen on Linux or kqueue.
 ///     - A file system mounted inside a watch after `add` is not covered on
 ///       Linux and kqueue.
-///     - FreeBSD and NetBSD hold each anchor open while its watch lives, so
-///       the watch follows it when a directory above it is renamed; the
-///       file system it is on cannot be unmounted until the watch ends.
-///       macOS follows it too, and does not keep the volume from
-///       unmounting. Linux holds no descriptor, so an unmount is never
+///     - kqueue (NetBSD, FreeBSD before 15) holds each anchor open while
+///       its watch lives, so the watch follows it when a directory above it
+///       is renamed; the file system it is on cannot be unmounted until the
+///       watch ends. macOS follows it too, and does not keep the volume from
+///       unmounting. inotify holds no descriptor, so an unmount is never
 ///       blocked: after a directory above the anchor is renamed, events
 ///       from directories already covered go on, and the first new directory
 ///       the old path cannot reach ends the watch with `Stopped(NotFound)`.
@@ -102,7 +104,10 @@ eval if defined!(__APPLE__) {
     import os::posix::misc as posix_misc
 } else if defined!(__FreeBSD__) {
     import os::freebsd::event as kq_event
+    import os::freebsd::fcntl as ino_fcntl
     import os::freebsd::libc as kq_libc
+    import os::freebsd::misc as ino_k
+    import os::freebsd::types as ino_types
     import os::posix::misc as posix_misc
 } else if defined!(__NetBSD__) {
     import os::netbsd::event as kq_event
@@ -130,10 +135,11 @@ eval if backend!(uefi, legacy16, legacy) {
 }
 
 eval if defined!(__linux__) {
-    import os::linux::fcntl as linux_fcntl
+    import os::linux::fcntl as ino_fcntl
     import os::linux::misc as linux_misc
-    import os::linux::shim as linux_shim
+    import os::linux::shim as ino_k
     import os::linux::sys as linux_sys
+    import os::linux::types as ino_types
     import os::linux::types as linux_types
     import os::posix::misc as posix_misc
 }
@@ -1240,7 +1246,18 @@ pub class Watcher {
     prot var pairs:   Pairs
     prot var adding:  usize    = 0xFFFFFFFF // the watch `add` is making: its failure is raised, not Stopped
     prot var add_err: IoError? = null
-    prot var e:       Engine
+    prot var pv:      [u32] // scratch: a path's nodes, for put_path
+    eval if defined!(__linux__) || defined!(__FreeBSD__) {
+        prot var ie: InoEngine
+    }
+
+    eval if !defined!(__linux__) {
+        prot var e: Engine
+    }
+
+    eval if defined!(__FreeBSD__) {
+        prot var ino: bool = false // the inotify engine is in use, not kqueue
+    }
 
     pub fn Watcher(self) { }
 
@@ -1427,12 +1444,12 @@ pub class Watcher {
         /// read from the watcher's descriptor, into `out`.
         pub fn test_feed(self, records: [const u8;], @inout out: Batch) {
             out.clear()
-            self.e.fed.clear()
+            self.ie.fed.clear()
             for var i: usize = 0; i < records.size(); ++i {
-                self.e.fed.push(records[i])
+                self.ie.fed.push(records[i])
             }
 
-            unsafe lx_parse(&self, &out, unsafe (&self.e.fed[0] as unsafe *u8), self.e.fed.size())
+            unsafe lx_parse(&self, &out, unsafe (&self.ie.fed[0] as unsafe *u8), self.ie.fed.size())
             unsafe lx_rearm(&self)
         }
 
@@ -1440,7 +1457,7 @@ pub class Watcher {
         pub fn test_wd(const self, id: WatchId) -> i32 {
             for var wi: usize = 0; wi < self.ws.size(); ++wi {
                 if self.ws[wi].id == id.value {
-                    return self.e.nodes[self.ws[wi].root as usize].wd
+                    return self.ie.nodes[self.ws[wi].root as usize].wd
                 }
             }
 
@@ -1450,12 +1467,12 @@ pub class Watcher {
         /// Test builds only: marks `wd` as reissued by the kernel while its
         /// old watch's IN_IGNORED is unread.
         pub fn test_ambiguous(self, wd: i32) {
-            self.e.amb.insert(wd as u64, 0)
+            self.ie.amb.insert(wd as u64, 0)
         }
 
         /// Test builds only: the directories the watcher tracks.
         pub fn test_nodes(const self) -> usize {
-            return self.e.count
+            return self.ie.count
         }
 
         /// Test builds only: whether the poller refuses the watcher's
@@ -1466,15 +1483,15 @@ pub class Watcher {
 
         /// Test builds only: the directories the last take covered.
         pub fn test_walked(const self) -> usize {
-            return self.e.walk.walked
+            return self.ie.walk.walked
         }
 
         /// Test builds only: the covers every origin still waits for, all
         /// counted; zero once nothing is pending.
         pub fn test_open(const self) -> usize {
             var sum: usize = 0
-            for var i: usize = 0; i < self.e.nodes.size(); ++i {
-                sum += self.e.nodes[i].open as usize
+            for var i: usize = 0; i < self.ie.nodes.size(); ++i {
+                sum += self.ie.nodes[i].open as usize
             }
 
             return sum
@@ -1550,25 +1567,54 @@ priv fn flush_held(@inout w: Watcher, @inout out: Batch, owner: u32, name: [cons
 }
 
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
-    // The path of node `n` below its watch's root, then `name`, into `out`
-    // (the Linux and kqueue backends' nodes alike).
-    priv fn put_path(@inout w: Watcher, @inout out: Batch, n: u32, name: [const u8;]) {
-        const start = out.mark()
-        w.e.pathv.clear()
-        var x = n
-        while x != NONE && w.e.nodes[x as usize].parent != NONE {
-            w.e.pathv.push(x)
-            x = w.e.nodes[x as usize].parent
+    // The parent and the name of node `x` of the engine in use.
+    priv inline fn node_parent(const w: Watcher, x: u32) -> u32 {
+        eval if defined!(__FreeBSD__) {
+            if !w.ino {
+                return w.e.nodes[x as usize].parent
+            }
         }
 
-        var k = w.e.pathv.size()
+        eval if defined!(__linux__) || defined!(__FreeBSD__) {
+            return w.ie.nodes[x as usize].parent
+        } else {
+            return w.e.nodes[x as usize].parent
+        }
+    }
+
+    priv inline fn node_name(const w: Watcher, x: u32) -> [const u8;] {
+        eval if defined!(__FreeBSD__) {
+            if !w.ino {
+                return w.e.nodes[x as usize].name
+            }
+        }
+
+        eval if defined!(__linux__) || defined!(__FreeBSD__) {
+            return w.ie.nodes[x as usize].name
+        } else {
+            return w.e.nodes[x as usize].name
+        }
+    }
+
+    // The path of node `n` below its watch's root, then `name`, into `out`
+    // (the inotify and kqueue backends' nodes alike).
+    priv fn put_path(@inout w: Watcher, @inout out: Batch, n: u32, name: [const u8;]) {
+        const start = out.mark()
+        w.pv.clear()
+        var x = n
+        while x != NONE && node_parent(w, x) != NONE {
+            w.pv.push(x)
+            x = node_parent(w, x)
+        }
+
+        var k = w.pv.size()
         while k > 0 {
             k -= 1
             if out.mark() != start {
                 out.put_byte(0x2F)
             }
 
-            out.put(w.e.nodes[w.e.pathv[k] as usize].name)
+            out.put(node_name(w, w.pv[k]))
         }
 
         if name.size() != 0 {
@@ -1633,9 +1679,102 @@ priv inline fn bytes_at(p: unsafe *const u8, n: usize) unsafe -> [const u8;] {
     return Slice<const u8>(p, n)
 }
 
-// --- Linux: inotify ----------------------------------------------------------
+// --- Linux, FreeBSD 15 and later: inotify -------------------------------------
 
-eval if defined!(__linux__) {
+eval if defined!(__linux__) || defined!(__FreeBSD__) {
+    // The calls the engine makes, each returning what Linux's raw calls do: the
+    // result, or -errno. FreeBSD has inotify from 15 (its ABI is Linux's:
+    // sys/inotify.h), reached by number since the 14.4 floor's libc lacks it.
+    eval if defined!(__linux__) {
+        priv type InoTimerSpec = linux_types::KernelItimerspec
+
+        priv inline fn ino_init() unsafe -> isize {
+            return linux_sys::inotify_init1(
+                ino_k::IN_NONBLOCK | ino_k::IN_CLOEXEC,
+            )
+        }
+
+        priv inline fn ino_add(ifd: i32, path: unsafe *const c_char, mask: u32) unsafe -> isize {
+            return linux_sys::inotify_add_watch(ifd, path, mask)
+        }
+
+        priv inline fn ino_rm(ifd: i32, wd: i32) unsafe -> isize {
+            return linux_sys::inotify_rm_watch(ifd, wd)
+        }
+
+        priv inline fn ino_openat(dfd:   i32,
+                                  path:  unsafe *const c_char,
+                                  flags: i32) unsafe -> isize {
+            return linux_sys::openat(dfd, path, flags, 0)
+        }
+
+        priv inline fn ino_close(fd: i32) unsafe {
+            linux_sys::close(fd)
+        }
+
+        priv inline fn ino_timer() unsafe -> isize {
+            return linux_sys::timerfd_create(
+                posix_misc::CLOCK_MONOTONIC,
+                linux_misc::TFD_CLOEXEC | linux_misc::TFD_NONBLOCK,
+            )
+        }
+
+        priv inline fn ino_settime(fd: i32, it: unsafe *const InoTimerSpec) unsafe {
+            linux_sys::timerfd_settime(fd, 0, it, &null)
+        }
+    } else {
+        priv type InoTimerSpec = ino_types::Itimerspec
+
+        priv inline fn ino_ret(r: i32) -> isize {
+            return if r == -1 => -(cold::libc_code() as isize) else => r as isize
+        }
+
+        priv inline fn ino_init() unsafe -> isize {
+            return ino_ret(
+                kq_libc::inotify_init1(ino_k::IN_NONBLOCK | ino_k::IN_CLOEXEC),
+            )
+        }
+
+        priv inline fn ino_add_at(ifd:  i32,
+                                  dfd:  i32,
+                                  path: unsafe *const c_char,
+                                  mask: u32) unsafe -> isize {
+            return ino_ret(kq_libc::inotify_add_watch_at(ifd, dfd, path, mask))
+        }
+
+        priv inline fn ino_add(ifd: i32, path: unsafe *const c_char, mask: u32) unsafe -> isize {
+            return ino_add_at(ifd, posix_fcntl::AT_FDCWD, path, mask)
+        }
+
+        priv inline fn ino_rm(ifd: i32, wd: i32) unsafe -> isize {
+            return ino_ret(kq_libc::inotify_rm_watch(ifd, wd))
+        }
+
+        priv inline fn ino_openat(dfd:   i32,
+                                  path:  unsafe *const c_char,
+                                  flags: i32) unsafe -> isize {
+            return ino_ret(posix_libc::openat(dfd, path, flags, 0))
+        }
+
+        priv inline fn ino_close(fd: i32) unsafe {
+            posix_libc::close(fd)
+        }
+
+        // TFD_CLOEXEC and TFD_NONBLOCK are the open flags (sys/timerfd.h)
+        priv inline fn ino_timer() unsafe -> isize {
+            return ino_ret(
+                kq_libc::timerfd_create(
+                    posix_misc::CLOCK_MONOTONIC,
+                    posix_fcntl::O_CLOEXEC | posix_fcntl::O_NONBLOCK,
+                ),
+            )
+        }
+
+        priv inline fn ino_settime(fd: i32, it: unsafe *const InoTimerSpec) unsafe {
+            kq_libc::timerfd_settime(fd, 0, it, &null)
+        }
+    }
+
     // a node's state
     priv eval FREE:    u8 = 0
     priv eval COVERED: u8 = 1 // its watch exists and it was listed
@@ -1680,7 +1819,7 @@ eval if defined!(__linux__) {
         pub var name:   [u8]
     }
 
-    prot class Engine {
+    prot class InoEngine {
         pub var ifd:     i32          = -1
         pub var tfd:     i32          = -1
         pub var isrc:    poll::Source
@@ -1711,10 +1850,10 @@ eval if defined!(__linux__) {
         pub var nm:      [u8] // scratch: a name taken from a held half
         pub var fed:     [u8] // KAIRO_SYS_TEST: records fed by test_feed
 
-        pub fn Engine(self) { }
+        pub fn InoEngine(self) { }
 
-        @copy fn Engine(self, const other: Self) = delete
-        @move fn Engine(self, other: Self) = delete
+        @copy fn InoEngine(self, const other: Self) = delete
+        @move fn InoEngine(self, other: Self) = delete
     }
 
     priv inline fn ix(n: u32) -> usize {
@@ -1725,75 +1864,78 @@ eval if defined!(__linux__) {
         return time::monotonic_ns()
     }
 
-    priv fn os_open(@inout w: Watcher, @inout p: Poller) unsafe panic(SpawnError!) {
-        const ifd = linux_sys::inotify_init1(
-            linux_shim::IN_NONBLOCK | linux_shim::IN_CLOEXEC,
-        )
-
+    // False, raising nothing, when the kernel has no inotify (FreeBSD
+    // before 15): the caller takes kqueue instead.
+    priv fn ie_open(@inout w: Watcher, @inout p: Poller) unsafe panic(SpawnError!) -> bool {
+        const ifd = ino_init()
         if (ifd as usize) >= cold::ERR_MIN {
+            eval if defined!(__FreeBSD__) {
+                if ifd == -(posix_errno::EINVAL as isize)
+                    || ifd == -(posix_errno::ENOSYS as isize) {
+                    return false
+                }
+            }
+
             cold::spawn_neg(ifd)
         }
 
-        const tfd = linux_sys::timerfd_create(
-            posix_misc::CLOCK_MONOTONIC,
-            linux_misc::TFD_CLOEXEC | linux_misc::TFD_NONBLOCK,
-        )
-
+        const tfd = ino_timer()
         if (tfd as usize) >= cold::ERR_MIN {
-            linux_sys::close(ifd as i32)
+            ino_close(ifd as i32)
             cold::spawn_neg(tfd)
         }
 
-        w.e.ifd   = ifd as i32
-        w.e.tfd   = tfd as i32
-        w.e.at    = 0
-        w.e.end   = 0
-        w.e.armed = 0
-        w.e.ibuf.clear()
-        w.e.ibuf.resize(w.limits.buffer_bytes, 0)
+        w.ie.ifd   = ifd as i32
+        w.ie.tfd   = tfd as i32
+        w.ie.at    = 0
+        w.ie.end   = 0
+        w.ie.armed = 0
+        w.ie.ibuf.clear()
+        w.ie.ibuf.resize(w.limits.buffer_bytes, 0)
         try {
-            p.attach(&w.e.isrc, RawHandle { value: ifd }, w.key)
+            p.attach(&w.ie.isrc, RawHandle { value: ifd }, w.key)
             try {
-                p.attach(&w.e.tsrc, RawHandle { value: tfd }, w.key)
+                p.attach(&w.ie.tsrc, RawHandle { value: tfd }, w.key)
             } catch e {
                 try {
-                    p.detach(&w.e.isrc)
+                    p.detach(&w.ie.isrc)
                 } catch d { }
 
                 panic e
             }
         } catch e {
-            linux_sys::close(w.e.ifd)
-            linux_sys::close(w.e.tfd)
-            w.e.ifd = -1
-            w.e.tfd = -1
+            ino_close(w.ie.ifd)
+            ino_close(w.ie.tfd)
+            w.ie.ifd = -1
+            w.ie.tfd = -1
             panic e
         }
 
         lx_resubmit(&w, &p)
+        return true
     }
 
     // Starts the reads that are idle: the inotify read once its records are
     // all handled, the timer's always.
     priv fn lx_resubmit(@inout w: Watcher, @inout p: Poller) unsafe {
-        if !w.e.reading && w.e.at >= w.e.end {
-            var view: [u8;] = w.e.ibuf[0..w.e.ibuf.size()]
+        if !w.ie.reading && w.ie.at >= w.ie.end {
+            var view: [u8;] = w.ie.ibuf[0..w.ie.ibuf.size()]
             try {
                 lx_test_refuse()
-                p.submit_read(&w.e.isrc, &w.e.iop, &view, null)
-                w.e.reading = true
+                p.submit_read(&w.ie.isrc, &w.ie.iop, &view, null)
+                w.ie.reading = true
                 w.flight += 1
             } catch e {
                 lx_fail_all(&w, IoError { kind: ErrorKind::Other, code: 0 })
             }
         }
 
-        if !w.e.timing {
-            var view: [u8;] = w.e.tbuf[0..8]
+        if !w.ie.timing {
+            var view: [u8;] = w.ie.tbuf[0..8]
             try {
                 lx_test_refuse()
-                p.submit_read(&w.e.tsrc, &w.e.top, &view, null)
-                w.e.timing = true
+                p.submit_read(&w.ie.tsrc, &w.ie.top, &view, null)
+                w.ie.timing = true
                 w.flight += 1
             } catch e {
                 lx_fail_all(&w, IoError { kind: ErrorKind::Other, code: 0 })
@@ -1820,7 +1962,7 @@ eval if defined!(__linux__) {
         }
     }
 
-    priv fn os_take(@inout w:   Watcher,
+    priv fn ie_take(@inout w:   Watcher,
                     @inout p:   Poller,
                     c:          Completion,
                     @inout out: Batch) unsafe -> bool {
@@ -1831,23 +1973,23 @@ eval if defined!(__linux__) {
         const err? = d.err
         const gone = d.gone
 
-        const ino = unsafe (&w.e.iop as unsafe *poll::Op) as usize
-        const tim = unsafe (&w.e.top as unsafe *poll::Op) as usize
+        const ino = unsafe (&w.ie.iop as unsafe *poll::Op) as usize
+        const tim = unsafe (&w.ie.top as unsafe *poll::Op) as usize
         if ck != w.key || (ct != ino && ct != tim) {
             crash!("sys::watch: take of a completion that is not the watcher's")
         }
 
         w.flight -= 1
         if ct == ino {
-            w.e.reading = false
-            w.e.at      = 0
-            w.e.end     = 0
+            w.ie.reading = false
+            w.ie.at      = 0
+            w.ie.end     = 0
             if !gone && err == null {
-                w.e.end = cb
+                w.ie.end = cb
             }
         } else {
-            w.e.timing = false
-            w.e.armed  = 0
+            w.ie.timing = false
+            w.ie.armed  = 0
         }
 
         if w.state == CLOSING {
@@ -1881,9 +2023,9 @@ eval if defined!(__linux__) {
     priv fn lx_work(@inout w: Watcher, @inout out: Batch) unsafe {
         lx_expire(&w, &out)
         lx_walk(&w, &out, WALK_DIRS, WALK_ENTRIES)
-        if w.e.at < w.e.end {
-            const unsafe *base = unsafe (&w.e.ibuf[0] as unsafe *u8)
-            lx_parse_from(&w, &out, base, w.e.end, 4 * w.limits.buffer_bytes)
+        if w.ie.at < w.ie.end {
+            const unsafe *base = unsafe (&w.ie.ibuf[0] as unsafe *u8)
+            lx_parse_from(&w, &out, base, w.ie.end, 4 * w.limits.buffer_bytes)
         }
 
         if w.late.count() != 0 {
@@ -1895,7 +2037,7 @@ eval if defined!(__linux__) {
     // deadline, else off.
     priv fn lx_rearm(@inout w: Watcher) unsafe {
         var at: u64 = 0
-        if w.e.at < w.e.end || w.e.walk.waiting() || w.late.count() != 0 {
+        if w.ie.at < w.ie.end || w.ie.walk.waiting() || w.late.count() != 0 {
             at = 1
         } else {
             const d? = w.pairs.earliest()
@@ -1904,11 +2046,11 @@ eval if defined!(__linux__) {
             }
         }
 
-        if at == w.e.armed {
+        if at == w.ie.armed {
             return
         }
 
-        var it: linux_types::KernelItimerspec
+        var it: InoTimerSpec
         it.it_interval.tv_sec  = 0
         it.it_interval.tv_nsec = 0
         it.it_value.tv_sec     = 0
@@ -1924,17 +2066,17 @@ eval if defined!(__linux__) {
             it.it_value.tv_nsec = (d % 1000000000) as i64
         }
 
-        linux_sys::timerfd_settime(w.e.tfd, 0, unsafe &it, &null)
-        w.e.armed = at
+        ino_settime(w.ie.tfd, unsafe &it)
+        w.ie.armed = at
     }
 
-    priv fn os_close(@inout w: Watcher, @inout p: Poller) unsafe {
-        if w.e.reading {
-            p.cancel(&w.e.isrc, &w.e.iop)
+    priv fn ie_close(@inout w: Watcher, @inout p: Poller) unsafe {
+        if w.ie.reading {
+            p.cancel(&w.ie.isrc, &w.ie.iop)
         }
 
-        if w.e.timing {
-            p.cancel(&w.e.tsrc, &w.e.top)
+        if w.ie.timing {
+            p.cancel(&w.ie.tsrc, &w.ie.top)
         }
 
         // the poller refused a resubmit: nothing will complete, the
@@ -1948,24 +2090,24 @@ eval if defined!(__linux__) {
     // poller's refers to it now.
     priv fn lx_finish(@inout w: Watcher, @inout p: Poller) unsafe {
         try {
-            p.detach(&w.e.isrc)
-            p.detach(&w.e.tsrc)
+            p.detach(&w.ie.isrc)
+            p.detach(&w.ie.tsrc)
         } catch e { }
 
-        linux_sys::close(w.e.ifd)
-        linux_sys::close(w.e.tfd)
-        w.e.ifd = -1
-        w.e.tfd = -1
-        w.e.nodes.clear()
-        w.e.free  = NONE
-        w.e.count = 0
-        w.e.wds.clear()
-        w.e.kids.clear()
-        w.e.amb.clear()
-        w.e.walk.clear()
-        w.e.unread.clear()
-        w.e.at  = 0
-        w.e.end = 0
+        ino_close(w.ie.ifd)
+        ino_close(w.ie.tfd)
+        w.ie.ifd = -1
+        w.ie.tfd = -1
+        w.ie.nodes.clear()
+        w.ie.free  = NONE
+        w.ie.count = 0
+        w.ie.wds.clear()
+        w.ie.kids.clear()
+        w.ie.amb.clear()
+        w.ie.walk.clear()
+        w.ie.unread.clear()
+        w.ie.at  = 0
+        w.ie.end = 0
         w.pairs.clear()
         w.ws.clear()
         w.state = CLOSED
@@ -1974,47 +2116,47 @@ eval if defined!(__linux__) {
     // --- nodes ---
 
     priv fn lx_new(@inout w: Watcher, wi: usize, parent: u32, name: [const u8;], kind: u8) -> u32 {
-        var n = w.e.free
+        var n = w.ie.free
         if n == NONE {
-            n = w.e.nodes.size() as u32
-            w.e.nodes.push(Node())
+            n = w.ie.nodes.size() as u32
+            w.ie.nodes.push(Node())
         } else {
-            w.e.free = w.e.nodes[ix(n)].next
+            w.ie.free = w.ie.nodes[ix(n)].next
         }
 
         const i = ix(n)
-        w.e.nodes[i].watch  = wi as u32
-        w.e.nodes[i].parent = parent
-        w.e.nodes[i].child  = NONE
-        w.e.nodes[i].next   = NONE
-        w.e.nodes[i].same   = NONE
-        w.e.nodes[i].origin = NONE
-        w.e.nodes[i].open   = 0
-        w.e.nodes[i].outer  = NONE
-        w.e.nodes[i].wd     = -1
-        w.e.nodes[i].dev    = 0
-        w.e.nodes[i].ino    = 0
-        w.e.nodes[i].state  = COVERED
-        w.e.nodes[i].kind   = kind
-        w.e.nodes[i].rescan = false
-        w.e.nodes[i].relist = false
-        w.e.nodes[i].mark   = false
-        w.e.nodes[i].tries  = 0
-        w.e.nodes[i].held   = false
-        w.e.nodes[i].seen   = false
-        w.e.nodes[i].dying  = false
-        w.e.nodes[i].name.clear()
+        w.ie.nodes[i].watch  = wi as u32
+        w.ie.nodes[i].parent = parent
+        w.ie.nodes[i].child  = NONE
+        w.ie.nodes[i].next   = NONE
+        w.ie.nodes[i].same   = NONE
+        w.ie.nodes[i].origin = NONE
+        w.ie.nodes[i].open   = 0
+        w.ie.nodes[i].outer  = NONE
+        w.ie.nodes[i].wd     = -1
+        w.ie.nodes[i].dev    = 0
+        w.ie.nodes[i].ino    = 0
+        w.ie.nodes[i].state  = COVERED
+        w.ie.nodes[i].kind   = kind
+        w.ie.nodes[i].rescan = false
+        w.ie.nodes[i].relist = false
+        w.ie.nodes[i].mark   = false
+        w.ie.nodes[i].tries  = 0
+        w.ie.nodes[i].held   = false
+        w.ie.nodes[i].seen   = false
+        w.ie.nodes[i].dying  = false
+        w.ie.nodes[i].name.clear()
         for var k: usize = 0; k < name.size(); ++k {
-            w.e.nodes[i].name.push(name[k])
+            w.ie.nodes[i].name.push(name[k])
         }
 
         if parent != NONE && kind == DIR {
-            w.e.nodes[i].next           = w.e.nodes[ix(parent)].child
-            w.e.nodes[ix(parent)].child = n
-            w.e.kids.insert(lx_kid_key(parent, name), n)
+            w.ie.nodes[i].next           = w.ie.nodes[ix(parent)].child
+            w.ie.nodes[ix(parent)].child = n
+            w.ie.kids.insert(lx_kid_key(parent, name), n)
         }
 
-        w.e.count += 1
+        w.ie.count += 1
         return n
     }
 
@@ -2025,14 +2167,14 @@ eval if defined!(__linux__) {
     // The child directory `name` of `parent`, or NONE.
     priv fn lx_child(const w: Watcher, parent: u32, name: [const u8;]) -> u32 {
         const key = lx_kid_key(parent, name)
-        var   at? = w.e.kids.first(key)
+        var   at? = w.ie.kids.first(key)
         while at != null {
-            const v = w.e.kids.val(at)
-            if w.e.nodes[ix(v)].parent == parent && same_bytes(w.e.nodes[ix(v)].name, name) {
+            const v = w.ie.kids.val(at)
+            if w.ie.nodes[ix(v)].parent == parent && same_bytes(w.ie.nodes[ix(v)].name, name) {
                 return v
             }
 
-            at = w.e.kids.next(key, at)
+            at = w.ie.kids.next(key, at)
         }
 
         return NONE
@@ -2040,187 +2182,187 @@ eval if defined!(__linux__) {
 
     // Takes `n` out of its parent's list of children.
     priv fn lx_unlink_child(@inout w: Watcher, n: u32) {
-        const parent = w.e.nodes[ix(n)].parent
-        if parent == NONE || w.e.nodes[ix(n)].kind != DIR {
+        const parent = w.ie.nodes[ix(n)].parent
+        if parent == NONE || w.ie.nodes[ix(n)].kind != DIR {
             return
         }
 
-        w.e.kids.remove(lx_kid_key(parent, w.e.nodes[ix(n)].name), n)
-        if w.e.nodes[ix(parent)].child == n {
-            w.e.nodes[ix(parent)].child = w.e.nodes[ix(n)].next
+        w.ie.kids.remove(lx_kid_key(parent, w.ie.nodes[ix(n)].name), n)
+        if w.ie.nodes[ix(parent)].child == n {
+            w.ie.nodes[ix(parent)].child = w.ie.nodes[ix(n)].next
         } else {
-            var at = w.e.nodes[ix(parent)].child
-            while at != NONE && w.e.nodes[ix(at)].next != n {
-                at = w.e.nodes[ix(at)].next
+            var at = w.ie.nodes[ix(parent)].child
+            while at != NONE && w.ie.nodes[ix(at)].next != n {
+                at = w.ie.nodes[ix(at)].next
             }
 
             if at != NONE {
-                w.e.nodes[ix(at)].next = w.e.nodes[ix(n)].next
+                w.ie.nodes[ix(at)].next = w.ie.nodes[ix(n)].next
             }
         }
 
-        w.e.nodes[ix(n)].next = NONE
+        w.ie.nodes[ix(n)].next = NONE
     }
 
     // Moves the directory `n` under `parent` as `name`.
     priv fn lx_relink(@inout w: Watcher, n: u32, parent: u32, name: [const u8;]) {
         lx_unlink_child(&w, n)
-        w.e.nodes[ix(n)].name.clear()
+        w.ie.nodes[ix(n)].name.clear()
         for var k: usize = 0; k < name.size(); ++k {
-            w.e.nodes[ix(n)].name.push(name[k])
+            w.ie.nodes[ix(n)].name.push(name[k])
         }
 
-        w.e.nodes[ix(n)].parent     = parent
-        w.e.nodes[ix(n)].next       = w.e.nodes[ix(parent)].child
-        w.e.nodes[ix(parent)].child = n
-        w.e.kids.insert(lx_kid_key(parent, name), n)
+        w.ie.nodes[ix(n)].parent     = parent
+        w.ie.nodes[ix(n)].next       = w.ie.nodes[ix(parent)].child
+        w.ie.nodes[ix(parent)].child = n
+        w.ie.kids.insert(lx_kid_key(parent, name), n)
     }
 
     // Records that `n` holds the inotify watch `wd`.
     priv fn lx_link_wd(@inout w: Watcher, n: u32, wd: i32) {
-        w.e.nodes[ix(n)].wd = wd
-        const at? = w.e.wds.first(wd as u64)
+        w.ie.nodes[ix(n)].wd = wd
+        const at? = w.ie.wds.first(wd as u64)
         if at == null {
-            w.e.nodes[ix(n)].same = NONE
-            w.e.wds.insert(wd as u64, n)
+            w.ie.nodes[ix(n)].same = NONE
+            w.ie.wds.insert(wd as u64, n)
             return
         }
 
-        const first = w.e.wds.val(at)
+        const first = w.ie.wds.val(at)
         if first == RETIRING {
             // the kernel gave the descriptor out again while the old
             // watch's IN_IGNORED is unread: until it is read, a record of
             // this descriptor may be either watch's
-            w.e.amb.insert(wd as u64, 0)
-            w.e.nodes[ix(n)].same = NONE
+            w.ie.amb.insert(wd as u64, 0)
+            w.ie.nodes[ix(n)].same = NONE
         } else {
-            w.e.nodes[ix(n)].same = first
+            w.ie.nodes[ix(n)].same = first
         }
 
-        w.e.wds.set_val(at, n)
+        w.ie.wds.set_val(at, n)
     }
 
     // Takes `n` off its descriptor; the inotify watch goes when no node
     // holds it. Its map entry stays, RETIRING, until its IN_IGNORED is read.
     priv fn lx_unlink_wd(@inout w: Watcher, n: u32) unsafe {
-        const wd = w.e.nodes[ix(n)].wd
+        const wd = w.ie.nodes[ix(n)].wd
         if wd == -1 {
             return
         }
 
-        w.e.nodes[ix(n)].wd = -1
-        const at? = w.e.wds.first(wd as u64)
+        w.ie.nodes[ix(n)].wd = -1
+        const at? = w.ie.wds.first(wd as u64)
         if at == null {
             return
         }
 
-        var first = w.e.wds.val(at)
+        var first = w.ie.wds.val(at)
         if first == n {
-            first = w.e.nodes[ix(n)].same
+            first = w.ie.nodes[ix(n)].same
             if first == NONE {
-                linux_sys::inotify_rm_watch(w.e.ifd, wd)
-                w.e.wds.set_val(at, RETIRING)
+                ino_rm(w.ie.ifd, wd)
+                w.ie.wds.set_val(at, RETIRING)
             } else {
-                w.e.wds.set_val(at, first)
+                w.ie.wds.set_val(at, first)
             }
         } else {
             var x = first
-            while x != NONE && x != RETIRING && w.e.nodes[ix(x)].same != n {
-                x = w.e.nodes[ix(x)].same
+            while x != NONE && x != RETIRING && w.ie.nodes[ix(x)].same != n {
+                x = w.ie.nodes[ix(x)].same
             }
 
             if x != NONE && x != RETIRING {
-                w.e.nodes[ix(x)].same = w.e.nodes[ix(n)].same
+                w.ie.nodes[ix(x)].same = w.ie.nodes[ix(n)].same
             }
         }
 
-        w.e.nodes[ix(n)].same = NONE
+        w.ie.nodes[ix(n)].same = NONE
     }
 
     // Frees one node whose children are freed or are being freed.
     priv fn lx_free(@inout w: Watcher, @inout out: Batch, n: u32) unsafe {
         const i = ix(n)
-        if w.e.nodes[i].state == FREE {
+        if w.ie.nodes[i].state == FREE {
             return
         }
 
         lx_unlink_wd(&w, n)
-        const parent = w.e.nodes[i].parent
-        if parent != NONE && w.e.nodes[ix(parent)].dying {
+        const parent = w.ie.nodes[i].parent
+        if parent != NONE && w.ie.nodes[ix(parent)].dying {
             // the parent goes too: its list of children goes with it
-            w.e.kids.remove(lx_kid_key(parent, w.e.nodes[i].name), n)
+            w.ie.kids.remove(lx_kid_key(parent, w.ie.nodes[i].name), n)
         } else {
             lx_unlink_child(&w, n)
         }
 
-        if w.e.nodes[i].state == PENDING {
-            const o = w.e.nodes[i].origin
+        if w.ie.nodes[i].state == PENDING {
+            const o = w.ie.nodes[i].origin
             if o != NONE && o != n {
                 lx_release(&w, &out, o)
             }
         }
 
-        const up = w.e.nodes[i].outer
-        w.e.nodes[i].outer = NONE
+        const up = w.ie.nodes[i].outer
+        w.ie.nodes[i].outer = NONE
         if up != NONE {
             lx_release(&w, &out, up)
         }
 
         lx_forget_unread(&w, n)
-        w.e.nodes[i].state  = FREE
-        w.e.nodes[i].wd     = -1
-        w.e.nodes[i].child  = NONE
-        w.e.nodes[i].parent = NONE
-        w.e.nodes[i].origin = NONE
-        w.e.nodes[i].open   = 0
-        w.e.nodes[i].dying  = false
-        w.e.nodes[i].held   = false
-        w.e.nodes[i].name.clear()
-        w.e.nodes[i].next = w.e.free
-        w.e.free          = n
-        w.e.count -= 1
+        w.ie.nodes[i].state  = FREE
+        w.ie.nodes[i].wd     = -1
+        w.ie.nodes[i].child  = NONE
+        w.ie.nodes[i].parent = NONE
+        w.ie.nodes[i].origin = NONE
+        w.ie.nodes[i].open   = 0
+        w.ie.nodes[i].dying  = false
+        w.ie.nodes[i].held   = false
+        w.ie.nodes[i].name.clear()
+        w.ie.nodes[i].next = w.ie.free
+        w.ie.free          = n
+        w.ie.count -= 1
     }
 
     // Frees `n` and everything under it; no event is made for them.
     priv fn lx_drop(@inout w: Watcher, @inout out: Batch, n: u32) unsafe {
-        if n == NONE || w.e.nodes[ix(n)].state == FREE {
+        if n == NONE || w.ie.nodes[ix(n)].state == FREE {
             return
         }
 
-        const base = w.e.stack.size()
-        w.e.stack.push(n)
+        const base = w.ie.stack.size()
+        w.ie.stack.push(n)
         var k = base
-        while k < w.e.stack.size() {
-            const x = w.e.stack[k]
-            w.e.nodes[ix(x)].dying = true
-            var c = w.e.nodes[ix(x)].child
+        while k < w.ie.stack.size() {
+            const x = w.ie.stack[k]
+            w.ie.nodes[ix(x)].dying = true
+            var c = w.ie.nodes[ix(x)].child
             while c != NONE {
-                w.e.stack.push(c)
-                c = w.e.nodes[ix(c)].next
+                w.ie.stack.push(c)
+                c = w.ie.nodes[ix(c)].next
             }
 
             k += 1
         }
 
         // the top is unlinked from a parent that stays
-        w.e.nodes[ix(n)].dying = false
+        w.ie.nodes[ix(n)].dying = false
         lx_unlink_child(&w, n)
-        w.e.nodes[ix(n)].dying = true
-        while w.e.stack.size() > base {
-            const x = w.e.stack[w.e.stack.size() - 1]
-            w.e.stack.pop()
-            w.e.nodes[ix(x)].parent = if x == n => NONE else => w.e.nodes[ix(x)].parent
+        w.ie.nodes[ix(n)].dying = true
+        while w.ie.stack.size() > base {
+            const x = w.ie.stack[w.ie.stack.size() - 1]
+            w.ie.stack.pop()
+            w.ie.nodes[ix(x)].parent = if x == n => NONE else => w.ie.nodes[ix(x)].parent
             lx_free(&w, &out, x)
         }
     }
 
     // Whether nothing of the backend's refers to watch `wi` any more.
-    priv fn os_released(const w: Watcher, wi: usize) -> bool {
+    priv fn ie_released(const w: Watcher, wi: usize) -> bool {
         return w.ws[wi].root == NONE && w.ws[wi].entry == NONE
     }
 
     // Drops every node of watch `wi`, and lets its anchor go.
-    priv fn os_drop(@inout w: Watcher, wi: usize) {
+    priv fn ie_drop(@inout w: Watcher, wi: usize) {
         unsafe {
             const r  = w.ws[wi].root
             const en = w.ws[wi].entry
@@ -2234,9 +2376,9 @@ eval if defined!(__linux__) {
         }
     }
 
-    priv fn os_remove(@inout w: Watcher, @inout p: Poller, wi: usize) unsafe {
+    priv fn ie_remove(@inout w: Watcher, @inout p: Poller, wi: usize) unsafe {
         w.ws[wi].live = false
-        os_drop(&w, wi)
+        ie_drop(&w, wi)
         lx_rearm(&w)
     }
 
@@ -2244,14 +2386,14 @@ eval if defined!(__linux__) {
 
     // `n` waits to be watched and listed; `o`'s event waits for it.
     priv fn lx_pend(@inout w: Watcher, n: u32, o: u32) {
-        if w.e.nodes[ix(n)].state == PENDING {
+        if w.ie.nodes[ix(n)].state == PENDING {
             return
         }
 
-        w.e.nodes[ix(n)].state  = PENDING
-        w.e.nodes[ix(n)].origin = o
-        w.e.nodes[ix(o)].open += 1
-        w.e.walk.push(n)
+        w.ie.nodes[ix(n)].state  = PENDING
+        w.ie.nodes[ix(n)].origin = o
+        w.ie.nodes[ix(o)].open += 1
+        w.ie.walk.push(n)
     }
 
     // The subtree `c` moved: each of its nodes still waiting for an origin
@@ -2259,73 +2401,73 @@ eval if defined!(__linux__) {
     // counts it and `o`'s event comes only after the whole subtree is covered.
     // An old origin left with nothing to wait for reports now.
     priv fn lx_reorigin(@inout w: Watcher, @inout out: Batch, c: u32, o: u32) unsafe {
-        const base = w.e.stack.size()
-        w.e.stack.push(c)
+        const base = w.ie.stack.size()
+        w.ie.stack.push(c)
         var k = base
-        while k < w.e.stack.size() {
-            const x = w.e.stack[k]
-            w.e.nodes[ix(x)].mark = true
-            var y = w.e.nodes[ix(x)].child
+        while k < w.ie.stack.size() {
+            const x = w.ie.stack[k]
+            w.ie.nodes[ix(x)].mark = true
+            var y = w.ie.nodes[ix(x)].child
             while y != NONE {
-                w.e.stack.push(y)
-                y = w.e.nodes[ix(y)].next
+                w.ie.stack.push(y)
+                y = w.ie.nodes[ix(y)].next
             }
 
             k += 1
         }
 
         var done: [u32]
-        for var i: usize = base; i < w.e.stack.size(); ++i {
-            const x = w.e.stack[i]
+        for var i: usize = base; i < w.ie.stack.size(); ++i {
+            const x = w.ie.stack[i]
             // an origin in the subtree reports through its own event: `o`
             // counts it as one, or `o`'s Created could come before it (I2)
-            const root = (w.e.nodes[ix(x)].state == PENDING && w.e.nodes[ix(x)].origin == x)
-                || (w.e.nodes[ix(x)].state != PENDING && w.e.nodes[ix(x)].open != 0)
-            const up = w.e.nodes[ix(x)].outer
-            if (root || x == o) && up != o && (up == NONE || !w.e.nodes[ix(up)].mark) {
+            const root = (w.ie.nodes[ix(x)].state == PENDING && w.ie.nodes[ix(x)].origin == x)
+                || (w.ie.nodes[ix(x)].state != PENDING && w.ie.nodes[ix(x)].open != 0)
+            const up = w.ie.nodes[ix(x)].outer
+            if (root || x == o) && up != o && (up == NONE || !w.ie.nodes[ix(up)].mark) {
                 if x == o {
-                    w.e.nodes[ix(x)].outer = NONE
+                    w.ie.nodes[ix(x)].outer = NONE
                 } else {
-                    w.e.nodes[ix(x)].outer = o
-                    w.e.nodes[ix(o)].open += 1
+                    w.ie.nodes[ix(x)].outer = o
+                    w.ie.nodes[ix(o)].open += 1
                 }
 
                 if up != NONE {
-                    w.e.nodes[ix(up)].open -= 1
-                    if w.e.nodes[ix(up)].open == 0 {
+                    w.ie.nodes[ix(up)].open -= 1
+                    if w.ie.nodes[ix(up)].open == 0 {
                         done.push(up)
                     }
                 }
             }
 
-            const old = w.e.nodes[ix(x)].origin
-            if w.e.nodes[ix(x)].state != PENDING
+            const old = w.ie.nodes[ix(x)].origin
+            if w.ie.nodes[ix(x)].state != PENDING
                 || old == o
-                || (old != NONE && w.e.nodes[ix(old)].mark) {
+                || (old != NONE && w.ie.nodes[ix(old)].mark) {
                 continue
             }
 
-            w.e.nodes[ix(x)].origin = o
-            w.e.nodes[ix(o)].open += 1
+            w.ie.nodes[ix(x)].origin = o
+            w.ie.nodes[ix(o)].open += 1
             if old != NONE {
-                w.e.nodes[ix(old)].open -= 1
-                if w.e.nodes[ix(old)].open == 0 {
+                w.ie.nodes[ix(old)].open -= 1
+                if w.ie.nodes[ix(old)].open == 0 {
                     done.push(old)
                 }
             }
         }
 
-        for var i: usize = base; i < w.e.stack.size(); ++i {
-            w.e.nodes[ix(w.e.stack[i])].mark = false
+        for var i: usize = base; i < w.ie.stack.size(); ++i {
+            w.ie.nodes[ix(w.ie.stack[i])].mark = false
         }
 
-        w.e.stack.truncate(base)
+        w.ie.stack.truncate(base)
         if o == c {
             lx_pend(&w, c, c)
         }
 
         for var i: usize = 0; i < done.size(); ++i {
-            if w.e.nodes[ix(done[i])].state != FREE && w.e.nodes[ix(done[i])].open == 0 {
+            if w.ie.nodes[ix(done[i])].state != FREE && w.ie.nodes[ix(done[i])].open == 0 {
                 lx_deliver(&w, &out, done[i])
             }
         }
@@ -2334,18 +2476,20 @@ eval if defined!(__linux__) {
     // One node `o` waited for is done: `o`'s event is delivered when it was
     // the last.
     priv fn lx_release(@inout w: Watcher, @inout out: Batch, o: u32) unsafe {
-        w.e.nodes[ix(o)].open -= 1
-        if w.e.nodes[ix(o)].open == 0 && !w.e.nodes[ix(o)].dying && w.e.nodes[ix(o)].state != FREE {
+        w.ie.nodes[ix(o)].open -= 1
+        if w.ie.nodes[ix(o)].open == 0
+            && !w.ie.nodes[ix(o)].dying
+            && w.ie.nodes[ix(o)].state != FREE {
             lx_deliver(&w, &out, o)
         }
     }
 
     // `n` is covered: its origin's event is delivered when it was the last.
     priv fn lx_settle(@inout w: Watcher, @inout out: Batch, n: u32) unsafe {
-        const o = w.e.nodes[ix(n)].origin
-        w.e.nodes[ix(n)].origin = NONE
-        if w.e.nodes[ix(n)].state == PENDING {
-            w.e.nodes[ix(n)].state = COVERED
+        const o = w.ie.nodes[ix(n)].origin
+        w.ie.nodes[ix(n)].origin = NONE
+        if w.ie.nodes[ix(n)].state == PENDING {
+            w.ie.nodes[ix(n)].state = COVERED
         }
 
         if o != NONE {
@@ -2358,13 +2502,13 @@ eval if defined!(__linux__) {
     priv fn lx_quiet(const w: Watcher, n: u32) -> bool {
         var x = n
         while x != NONE {
-            if w.e.nodes[ix(x)].state == PENDING
-                || w.e.nodes[ix(x)].held
-                || w.e.nodes[ix(x)].open != 0 {
+            if w.ie.nodes[ix(x)].state == PENDING
+                || w.ie.nodes[ix(x)].held
+                || w.ie.nodes[ix(x)].open != 0 {
                 return true
             }
 
-            x = w.e.nodes[ix(x)].parent
+            x = w.ie.nodes[ix(x)].parent
         }
 
         return false
@@ -2375,15 +2519,15 @@ eval if defined!(__linux__) {
     priv fn lx_origin_above(const w: Watcher, n: u32) -> u32 {
         var x = n
         while x != NONE {
-            if w.e.nodes[ix(x)].state == PENDING {
-                return w.e.nodes[ix(x)].origin
+            if w.ie.nodes[ix(x)].state == PENDING {
+                return w.ie.nodes[ix(x)].origin
             }
 
-            if w.e.nodes[ix(x)].open != 0 {
+            if w.ie.nodes[ix(x)].open != 0 {
                 return x
             }
 
-            x = w.e.nodes[ix(x)].parent
+            x = w.ie.nodes[ix(x)].parent
         }
 
         return NONE
@@ -2393,17 +2537,17 @@ eval if defined!(__linux__) {
     // then the rescans of directories it could not read. An origin under
     // another that still waits reports through that one.
     priv fn lx_deliver(@inout w: Watcher, @inout out: Batch, o: u32) unsafe {
-        const wi     = ix(w.e.nodes[ix(o)].watch)
-        const rescan = w.e.nodes[ix(o)].rescan
-        const up     = w.e.nodes[ix(o)].outer
-        w.e.nodes[ix(o)].rescan = false
-        w.e.nodes[ix(o)].relist = false
-        w.e.nodes[ix(o)].outer  = NONE
+        const wi     = ix(w.ie.nodes[ix(o)].watch)
+        const rescan = w.ie.nodes[ix(o)].rescan
+        const up     = w.ie.nodes[ix(o)].outer
+        w.ie.nodes[ix(o)].rescan = false
+        w.ie.nodes[ix(o)].relist = false
+        w.ie.nodes[ix(o)].outer  = NONE
         if !w.ws[wi].live {
             return
         }
 
-        const parent = w.e.nodes[ix(o)].parent
+        const parent = w.ie.nodes[ix(o)].parent
         if parent == NONE || !lx_quiet(w, parent) {
             if rescan {
                 lx_emit(&w, &out, K_RESCAN, wi, o, b"", null)
@@ -2413,18 +2557,18 @@ eval if defined!(__linux__) {
         }
 
         var k: usize = 0
-        while k + 1 < w.e.unread.size() {
-            if w.e.unread[k] == o && up != NONE {
+        while k + 1 < w.ie.unread.size() {
+            if w.ie.unread[k] == o && up != NONE {
                 // the outer origin's event covers it: its rescans wait with it
-                w.e.unread[k] = up
+                w.ie.unread[k] = up
                 k += 2
-            } else if w.e.unread[k] == o {
-                const d = w.e.unread[k + 1]
-                w.e.unread[k]     = w.e.unread[w.e.unread.size() - 2]
-                w.e.unread[k + 1] = w.e.unread[w.e.unread.size() - 1]
-                w.e.unread.pop()
-                w.e.unread.pop()
-                if w.e.nodes[ix(d)].state != FREE && w.ws[ix(w.e.nodes[ix(d)].watch)].live {
+            } else if w.ie.unread[k] == o {
+                const d = w.ie.unread[k + 1]
+                w.ie.unread[k]     = w.ie.unread[w.ie.unread.size() - 2]
+                w.ie.unread[k + 1] = w.ie.unread[w.ie.unread.size() - 1]
+                w.ie.unread.pop()
+                w.ie.unread.pop()
+                if w.ie.nodes[ix(d)].state != FREE && w.ws[ix(w.ie.nodes[ix(d)].watch)].live {
                     lx_emit(&w, &out, K_RESCAN, wi, d, b"", null)
                 }
             } else {
@@ -2439,12 +2583,12 @@ eval if defined!(__linux__) {
 
     priv fn lx_forget_unread(@inout w: Watcher, n: u32) {
         var k: usize = 0
-        while k + 1 < w.e.unread.size() {
-            if w.e.unread[k] == n || w.e.unread[k + 1] == n {
-                w.e.unread[k]     = w.e.unread[w.e.unread.size() - 2]
-                w.e.unread[k + 1] = w.e.unread[w.e.unread.size() - 1]
-                w.e.unread.pop()
-                w.e.unread.pop()
+        while k + 1 < w.ie.unread.size() {
+            if w.ie.unread[k] == n || w.ie.unread[k + 1] == n {
+                w.ie.unread[k]     = w.ie.unread[w.ie.unread.size() - 2]
+                w.ie.unread[k + 1] = w.ie.unread[w.ie.unread.size() - 1]
+                w.ie.unread.pop()
+                w.ie.unread.pop()
             } else {
                 k += 2
             }
@@ -2454,28 +2598,28 @@ eval if defined!(__linux__) {
     // Covers pending directories until the queue is empty or the budget
     // is spent.
     priv fn lx_walk(@inout w: Watcher, @inout out: Batch, dirs: usize, ents: usize) unsafe {
-        w.e.walk.start()
+        w.ie.walk.start()
         loop {
-            const x = w.e.walk.next(dirs, ents)
+            const x = w.ie.walk.next(dirs, ents)
             if x == NONE {
                 break
             }
 
-            if w.e.nodes[ix(x)].state == PENDING {
-                w.e.walk.listed(lx_cover(&w, &out, x))
+            if w.ie.nodes[ix(x)].state == PENDING {
+                w.ie.walk.listed(lx_cover(&w, &out, x))
             }
         }
 
-        w.e.walk.end()
+        w.ie.walk.end()
     }
 
     // A directory `n` cannot read: it stays uncovered, and its parent gets
     // one Rescan when its origin reports.
     priv fn lx_unreadable(@inout w: Watcher, @inout out: Batch, n: u32) unsafe {
-        const o      = w.e.nodes[ix(n)].origin
-        const parent = w.e.nodes[ix(n)].parent
-        w.e.unread.push(o)
-        w.e.unread.push(if parent == NONE => n else => parent)
+        const o      = w.ie.nodes[ix(n)].origin
+        const parent = w.ie.nodes[ix(n)].parent
+        w.ie.unread.push(o)
+        w.ie.unread.push(if parent == NONE => n else => parent)
         lx_settle(&w, &out, n)
     }
 
@@ -2484,9 +2628,9 @@ eval if defined!(__linux__) {
     // made after the listing has an event (the cover-before-deliver step).
     // Returns the entries listed.
     priv fn lx_cover(@inout w: Watcher, @inout out: Batch, n: u32) unsafe -> usize {
-        const wi = ix(w.e.nodes[ix(n)].watch)
-        const o  = w.e.nodes[ix(n)].origin
-        const rescan = o != NONE && (w.e.nodes[ix(o)].rescan || w.e.nodes[ix(o)].relist)
+        const wi = ix(w.ie.nodes[ix(n)].watch)
+        const o  = w.ie.nodes[ix(n)].origin
+        const rescan = o != NONE && (w.ie.nodes[ix(o)].rescan || w.ie.nodes[ix(o)].relist)
         const fd = lx_open(
             &w,
             n,
@@ -2509,7 +2653,7 @@ eval if defined!(__linux__) {
                 || code == posix_errno::ELOOP
                 || code == posix_errno::ESTALE {
                 // gone or replaced: its own record says so, or has
-                if w.e.nodes[ix(n)].parent == NONE {
+                if w.ie.nodes[ix(n)].parent == NONE {
                     stop_watch(
                         &w,
                         &out,
@@ -2530,11 +2674,13 @@ eval if defined!(__linux__) {
         posix_libc::fstat(fd, unsafe &st)
         const dev = st.st_dev
         const ino = st.st_ino
-        if w.e.nodes[ix(n)].wd == -1 || w.e.nodes[ix(n)].ino != ino || w.e.nodes[ix(n)].dev != dev {
+        if w.ie.nodes[ix(n)].wd == -1
+            || w.ie.nodes[ix(n)].ino != ino
+            || w.ie.nodes[ix(n)].dev != dev {
             lx_unlink_wd(&w, n)
             const code = lx_add_watch(&w, n, fd, lx_mask(w, wi, DIR))
             if code != 0 {
-                linux_sys::close(fd)
+                ino_close(fd)
                 if code == posix_errno::EACCES {
                     lx_unreadable(&w, &out, n)
                 } else if code == posix_errno::ENOSPC {
@@ -2547,19 +2693,19 @@ eval if defined!(__linux__) {
             }
         }
 
-        w.e.nodes[ix(n)].dev = dev
-        w.e.nodes[ix(n)].ino = ino
+        w.ie.nodes[ix(n)].dev = dev
+        w.ie.nodes[ix(n)].ino = ino
         if w.ws[wi].scope != Scope::Tree {
-            linux_sys::close(fd)
+            ino_close(fd)
             lx_settle(&w, &out, n)
             return 0
         }
 
         if rescan {
-            var c = w.e.nodes[ix(n)].child
+            var c = w.ie.nodes[ix(n)].child
             while c != NONE {
-                w.e.nodes[ix(c)].seen = false
-                c                     = w.e.nodes[ix(c)].next
+                w.ie.nodes[ix(c)].seen = false
+                c                      = w.ie.nodes[ix(c)].next
             }
         }
 
@@ -2576,7 +2722,7 @@ eval if defined!(__linux__) {
                     var s: posix_types::Stat
                     var cp                   = CPath(ent.name)
                     if posix_libc::fstatat(
-                        r.fd(),
+                        fd,
                         unsafe cp.c_ptr(),
                         unsafe &s,
                         posix_fcntl::AT_SYMLINK_NOFOLLOW,
@@ -2593,7 +2739,7 @@ eval if defined!(__linux__) {
                 const c    = lx_child(w, n, name)
                 if c != NONE {
                     if rescan {
-                        w.e.nodes[ix(c)].seen = true
+                        w.ie.nodes[ix(c)].seen = true
                         lx_pend(&w, c, o)
                     }
 
@@ -2604,13 +2750,13 @@ eval if defined!(__linux__) {
                     break
                 }
 
-                if w.limits.max_nodes != 0 && w.e.count >= w.limits.max_nodes {
+                if w.limits.max_nodes != 0 && w.ie.count >= w.limits.max_nodes {
                     stop_watch(&w, &out, wi, limit_error(0))
                     break
                 }
 
                 const k = lx_new(&w, wi, n, name, DIR)
-                w.e.nodes[ix(k)].seen = true
+                w.ie.nodes[ix(k)].seen = true
                 lx_pend(&w, k, o)
             }
         } catch e: PermissionDenied {
@@ -2620,10 +2766,10 @@ eval if defined!(__linux__) {
             // node waiting: the walk lists it again, and gives up after a
             // few tries with the watch's end, never with a gap
             failed = true
-            if w.ws[wi].live && w.e.nodes[ix(n)].state == PENDING {
-                w.e.nodes[ix(n)].tries += 1
-                if w.e.nodes[ix(n)].tries < LIST_TRIES {
-                    w.e.walk.push(n)
+            if w.ws[wi].live && w.ie.nodes[ix(n)].state == PENDING {
+                w.ie.nodes[ix(n)].tries += 1
+                if w.ie.nodes[ix(n)].tries < LIST_TRIES {
+                    w.ie.walk.push(n)
                     return listed
                 }
 
@@ -2638,15 +2784,15 @@ eval if defined!(__linux__) {
             }
         }
 
-        if !w.ws[wi].live || w.e.nodes[ix(n)].state == FREE {
+        if !w.ws[wi].live || w.ie.nodes[ix(n)].state == FREE {
             return listed
         }
 
         if rescan && !failed {
-            var c = w.e.nodes[ix(n)].child
+            var c = w.ie.nodes[ix(n)].child
             while c != NONE {
-                const next = w.e.nodes[ix(c)].next
-                if !w.e.nodes[ix(c)].seen {
+                const next = w.ie.nodes[ix(c)].next
+                if !w.ie.nodes[ix(c)].seen {
                     lx_drop(&w, &out, c)
                 }
 
@@ -2667,26 +2813,26 @@ eval if defined!(__linux__) {
     priv fn lx_mask(const w: Watcher, wi: usize, kind: u8) -> u32 {
         const what = w.ws[wi].what
         if kind == ENTRY {
-            var m = linux_shim::IN_MASK_ADD | linux_shim::IN_EXCL_UNLINK
+            var m = ino_k::IN_MASK_ADD | ino_k::IN_EXCL_UNLINK
             if what.content {
-                m = m | linux_shim::IN_MODIFY
+                m = m | ino_k::IN_MODIFY
             }
 
             if what.metadata {
-                m = m | linux_shim::IN_ATTRIB
+                m = m | ino_k::IN_ATTRIB
             }
 
             return m
         }
 
-        var m = linux_shim::IN_CREATE | linux_shim::IN_DELETE | linux_shim::IN_MOVED_FROM | linux_shim::IN_MOVED_TO | linux_shim::IN_DELETE_SELF | linux_shim::IN_MOVE_SELF | linux_shim::IN_ONLYDIR | linux_shim::IN_EXCL_UNLINK | linux_shim::IN_MASK_ADD
+        var m = ino_k::IN_CREATE | ino_k::IN_DELETE | ino_k::IN_MOVED_FROM | ino_k::IN_MOVED_TO | ino_k::IN_DELETE_SELF | ino_k::IN_MOVE_SELF | ino_k::IN_ONLYDIR | ino_k::IN_EXCL_UNLINK | ino_k::IN_MASK_ADD
         if w.ws[wi].scope != Scope::Entry {
             if what.content {
-                m = m | linux_shim::IN_MODIFY
+                m = m | ino_k::IN_MODIFY
             }
 
             if what.metadata {
-                m = m | linux_shim::IN_ATTRIB
+                m = m | ino_k::IN_ATTRIB
             }
         }
 
@@ -2699,34 +2845,54 @@ eval if defined!(__linux__) {
     // by the path, which cannot follow a link at its last name. 0, or the
     // errno.
     priv fn lx_add_watch(@inout w: Watcher, n: u32, fd: i32, mask: u32) unsafe -> i32 {
-        var r: isize = 0
-        if w.e.proc {
-            w.e.text.clear()
-            const pre = b"/proc/self/fd/"
-            for var i: usize = 0; i < pre.size(); ++i {
-                w.e.text.push(pre[i])
+        var r:      isize = 0
+        var by_path       = true
+        eval if defined!(__FreeBSD__) {
+            // no /proc/self/fd: a directory is named by its descriptor and
+            // ".", an entry by its path
+            if w.ie.nodes[ix(n)].kind != ENTRY {
+                by_path = false
+                w.ie.text.clear()
+                w.ie.text.push(0x2E)
+                w.ie.text.push(0)
+                r = ino_add_at(
+                    w.ie.ifd,
+                    fd,
+                    unsafe (&w.ie.text[0] as unsafe *u8 as unsafe *const c_char),
+                    mask,
+                )
             }
+        } else {
+            if w.ie.proc {
+                w.ie.text.clear()
+                const pre = b"/proc/self/fd/"
+                for var i: usize = 0; i < pre.size(); ++i {
+                    w.ie.text.push(pre[i])
+                }
 
-            lx_put_dec(&w.e.text, fd as u32)
-            w.e.text.push(0)
-            r = linux_sys::inotify_add_watch(
-                w.e.ifd,
-                unsafe (&w.e.text[0] as unsafe *u8 as unsafe *const c_char),
-                mask,
-            )
+                lx_put_dec(&w.ie.text, fd as u32)
+                w.ie.text.push(0)
+                r = ino_add(
+                    w.ie.ifd,
+                    unsafe (&w.ie.text[0] as unsafe *u8 as unsafe *const c_char),
+                    mask,
+                )
 
-            if r == -(posix_errno::ENOENT as isize) {
-                w.e.proc = false
+                if r == -(posix_errno::ENOENT as isize) {
+                    w.ie.proc = false
+                } else {
+                    by_path = false
+                }
             }
         }
 
-        if !w.e.proc {
+        if by_path {
             lx_abs_path(&w, n)
-            w.e.text.push(0)
-            var m = mask | linux_shim::IN_DONT_FOLLOW
-            r = linux_sys::inotify_add_watch(
-                w.e.ifd,
-                unsafe (&w.e.text[0] as unsafe *u8 as unsafe *const c_char),
+            w.ie.text.push(0)
+            var m = mask | ino_k::IN_DONT_FOLLOW
+            r = ino_add(
+                w.ie.ifd,
+                unsafe (&w.ie.text[0] as unsafe *u8 as unsafe *const c_char),
                 m,
             )
         }
@@ -2735,7 +2901,7 @@ eval if defined!(__linux__) {
             return (-r) as i32
         }
 
-        if w.e.nodes[ix(n)].wd != (r as i32) {
+        if w.ie.nodes[ix(n)].wd != (r as i32) {
             lx_link_wd(&w, n, r as i32)
         }
 
@@ -2762,37 +2928,37 @@ eval if defined!(__linux__) {
     }
 
     // The anchor's path and the names down to `n` (an entry node: its
-    // name in the anchor), into `w.e.text`, unterminated.
+    // name in the anchor), into `w.ie.text`, unterminated.
     priv fn lx_abs_path(@inout w: Watcher, n: u32) {
-        const wi = ix(w.e.nodes[ix(n)].watch)
-        w.e.text.clear()
+        const wi = ix(w.ie.nodes[ix(n)].watch)
+        w.ie.text.clear()
         for var i: usize = 0; i < w.ws[wi].path.size(); ++i {
-            w.e.text.push(w.ws[wi].path[i])
+            w.ie.text.push(w.ws[wi].path[i])
         }
 
-        w.e.pathv.clear()
+        w.ie.pathv.clear()
         var x = n
-        while x != NONE && w.e.nodes[ix(x)].parent != NONE {
-            w.e.pathv.push(x)
-            x = w.e.nodes[ix(x)].parent
+        while x != NONE && w.ie.nodes[ix(x)].parent != NONE {
+            w.ie.pathv.push(x)
+            x = w.ie.nodes[ix(x)].parent
         }
 
-        if w.e.nodes[ix(n)].kind == ENTRY {
-            w.e.text.push(0x2F)
+        if w.ie.nodes[ix(n)].kind == ENTRY {
+            w.ie.text.push(0x2F)
             for var i: usize = 0; i < w.ws[wi].name.size(); ++i {
-                w.e.text.push(w.ws[wi].name[i])
+                w.ie.text.push(w.ws[wi].name[i])
             }
 
             return
         }
 
-        var k = w.e.pathv.size()
+        var k = w.ie.pathv.size()
         while k > 0 {
             k -= 1
-            w.e.text.push(0x2F)
-            const y = ix(w.e.pathv[k])
-            for var i: usize = 0; i < w.e.nodes[y].name.size(); ++i {
-                w.e.text.push(w.e.nodes[y].name[i])
+            w.ie.text.push(0x2F)
+            const y = ix(w.ie.pathv[k])
+            for var i: usize = 0; i < w.ie.nodes[y].name.size(); ++i {
+                w.ie.text.push(w.ie.nodes[y].name[i])
             }
         }
     }
@@ -2801,38 +2967,37 @@ eval if defined!(__linux__) {
     // descriptor and never following a link, each directory checked against
     // the device and inode its node recorded. The descriptor, or -errno.
     priv fn lx_open(@inout w: Watcher, n: u32, flags: i32) unsafe -> i32 {
-        const wi = ix(w.e.nodes[ix(n)].watch)
-        w.e.chain.clear()
+        const wi = ix(w.ie.nodes[ix(n)].watch)
+        w.ie.chain.clear()
         var x = n
         while x != NONE {
-            w.e.chain.push(x)
-            x = w.e.nodes[ix(x)].parent
+            w.ie.chain.push(x)
+            x = w.ie.nodes[ix(x)].parent
         }
 
-        if w.e.nodes[ix(n)].kind == ENTRY {
+        if w.ie.nodes[ix(n)].kind == ENTRY {
             // an entry is opened in its anchor, the watch's root
-            w.e.chain.clear()
-            w.e.chain.push(n)
-            w.e.chain.push(w.ws[wi].root)
+            w.ie.chain.clear()
+            w.ie.chain.push(n)
+            w.ie.chain.push(w.ws[wi].root)
         }
 
-        const step = posix_fcntl::O_DIRECTORY | posix_fcntl::O_NOFOLLOW | posix_fcntl::O_CLOEXEC | linux_fcntl::O_PATH
-        var   k          = w.e.chain.size() - 1
-        const root       = w.e.chain[k]
+        const step = posix_fcntl::O_DIRECTORY | posix_fcntl::O_NOFOLLOW | posix_fcntl::O_CLOEXEC | ino_fcntl::O_PATH
+        var   k          = w.ie.chain.size() - 1
+        const root       = w.ie.chain[k]
         var   fd:  isize = 0
         // by the anchor's path, never a held descriptor: a directory above it
         // renamed leaves the watch unable to reach it, which ends the watch
-        w.e.text.clear()
+        w.ie.text.clear()
         for var i: usize = 0; i < w.ws[wi].path.size(); ++i {
-            w.e.text.push(w.ws[wi].path[i])
+            w.ie.text.push(w.ws[wi].path[i])
         }
 
-        w.e.text.push(0)
-        fd = linux_sys::openat(
+        w.ie.text.push(0)
+        fd = ino_openat(
             posix_fcntl::AT_FDCWD,
-            unsafe (&w.e.text[0] as unsafe *u8 as unsafe *const c_char),
+            unsafe (&w.ie.text[0] as unsafe *u8 as unsafe *const c_char),
             if k == 0 => flags else => step,
-            0,
         )
 
         if (fd as usize) >= cold::ERR_MIN {
@@ -2841,39 +3006,38 @@ eval if defined!(__linux__) {
                    else => -code
         }
 
-        if w.e.nodes[ix(root)].ino != 0
+        if w.ie.nodes[ix(root)].ino != 0
             && !lx_same(
                 fd as i32,
-                w.e.nodes[ix(root)].dev,
-                w.e.nodes[ix(root)].ino,
+                w.ie.nodes[ix(root)].dev,
+                w.ie.nodes[ix(root)].ino,
             ) {
-            linux_sys::close(fd as i32)
+            ino_close(fd as i32)
             return -MOVED
         }
 
         while k > 0 {
             k -= 1
-            const y = w.e.chain[k]
-            w.e.text.clear()
-            if w.e.nodes[ix(y)].kind == ENTRY {
+            const y = w.ie.chain[k]
+            w.ie.text.clear()
+            if w.ie.nodes[ix(y)].kind == ENTRY {
                 for var i: usize = 0; i < w.ws[wi].name.size(); ++i {
-                    w.e.text.push(w.ws[wi].name[i])
+                    w.ie.text.push(w.ws[wi].name[i])
                 }
             } else {
-                for var i: usize = 0; i < w.e.nodes[ix(y)].name.size(); ++i {
-                    w.e.text.push(w.e.nodes[ix(y)].name[i])
+                for var i: usize = 0; i < w.ie.nodes[ix(y)].name.size(); ++i {
+                    w.ie.text.push(w.ie.nodes[ix(y)].name[i])
                 }
             }
 
-            w.e.text.push(0)
-            const nfd = linux_sys::openat(
+            w.ie.text.push(0)
+            const nfd = ino_openat(
                 fd as i32,
-                unsafe (&w.e.text[0] as unsafe *u8 as unsafe *const c_char),
+                unsafe (&w.ie.text[0] as unsafe *u8 as unsafe *const c_char),
                 if k == 0 => flags else => step,
-                0,
             )
 
-            linux_sys::close(fd as i32)
+            ino_close(fd as i32)
             if (nfd as usize) >= cold::ERR_MIN {
                 return (nfd as i32)
             }
@@ -2881,13 +3045,13 @@ eval if defined!(__linux__) {
             fd = nfd
             // a directory above `n` replaced since it was covered: its own event says so
             if k != 0
-                && w.e.nodes[ix(y)].ino != 0
+                && w.ie.nodes[ix(y)].ino != 0
                 && !lx_same(
                     fd as i32,
-                    w.e.nodes[ix(y)].dev,
-                    w.e.nodes[ix(y)].ino,
+                    w.ie.nodes[ix(y)].dev,
+                    w.ie.nodes[ix(y)].ino,
                 ) {
-                linux_sys::close(fd as i32)
+                ino_close(fd as i32)
                 return -posix_errno::ENOENT
             }
         }
@@ -2944,39 +3108,39 @@ eval if defined!(__linux__) {
         out.push(K_RENAMED, w.ws[wi].id, ty, a, b)
     }
 
-    // Handles the records of `n` bytes at `base` from `w.e.at`, until the
+    // Handles the records of `n` bytes at `base` from `w.ie.at`, until the
     // batch's text passes `cap`.
     priv fn lx_parse_from(@inout w:   Watcher,
                           @inout out: Batch,
                           base:       unsafe *u8,
                           n:          usize,
                           cap:        usize) unsafe {
-        while w.e.at + 16 <= n && out.text_size() < cap {
-            const unsafe *h     = (base + w.e.at) as unsafe *const linux_types::InotifyEventHead
+        while w.ie.at + 16 <= n && out.text_size() < cap {
+            const unsafe *h     = (base + w.ie.at) as unsafe *const ino_types::InotifyEventHead
             const        wd     = h->wd
             const        mask   = h->mask
             const        cookie = h->cookie
             const        len    = h->len as usize
-            var          name   = bytes_at(base + w.e.at + 16, len)
+            var          name   = bytes_at(base + w.ie.at + 16, len)
             var          end    = 0 as usize
             while end < len && name[end] != 0 {
                 end += 1
             }
 
             name = name[0..end]
-            w.e.at += 16 + len
+            w.ie.at += 16 + len
             lx_record(&w, &out, wd, mask, cookie, name)
         }
     }
 
     // Test builds: every record of `n` bytes at `base`.
     priv fn lx_parse(@inout w: Watcher, @inout out: Batch, base: unsafe *u8, n: usize) unsafe {
-        const at  = w.e.at
-        const end = w.e.end
-        w.e.at = 0
+        const at  = w.ie.at
+        const end = w.ie.end
+        w.ie.at = 0
         lx_parse_from(&w, &out, base, n, 0xFFFFFFFF)
-        w.e.at  = at
-        w.e.end = end
+        w.ie.at  = at
+        w.ie.end = end
         out.take_from(&w.late)
     }
 
@@ -2987,35 +3151,35 @@ eval if defined!(__linux__) {
                       cookie:     u32,
                       name:       [const u8;]) unsafe {
         if wd == -1 {
-            if (mask & linux_shim::IN_Q_OVERFLOW) != 0 {
+            if (mask & ino_k::IN_Q_OVERFLOW) != 0 {
                 lx_overflow(&w, &out)
             }
 
             return
         }
 
-        const at? = w.e.wds.first(wd as u64)
+        const at? = w.ie.wds.first(wd as u64)
         if at == null {
             // a descriptor never added, or whose IN_IGNORED was read: stale
             return
         }
 
-        if (mask & linux_shim::IN_IGNORED) != 0 {
+        if (mask & ino_k::IN_IGNORED) != 0 {
             lx_ignored(&w, &out, wd, at)
             return
         }
 
-        const first = w.e.wds.val(at)
+        const first = w.ie.wds.val(at)
         if first == RETIRING {
             return
         }
 
         lx_chain(&w, first)
-        if w.e.amb.first(wd as u64) != null {
+        if w.ie.amb.first(wd as u64) != null {
             // either watch's record: what it says is lost, so it widens to a rescan
-            for var k: usize = 0; k < w.e.copy.size(); ++k {
-                const x  = w.e.copy[k]
-                const wi = ix(w.e.nodes[ix(x)].watch)
+            for var k: usize = 0; k < w.ie.copy.size(); ++k {
+                const x  = w.ie.copy[k]
+                const wi = ix(w.ie.nodes[ix(x)].watch)
                 if w.ws[wi].live {
                     lx_emit(&w, &out, K_RESCAN, wi, x, b"", null)
                 }
@@ -3024,7 +3188,7 @@ eval if defined!(__linux__) {
             return
         }
 
-        if name.size() != 0 && (mask & (linux_shim::IN_MOVED_FROM | linux_shim::IN_MOVED_TO)) != 0 {
+        if name.size() != 0 && (mask & (ino_k::IN_MOVED_FROM | ino_k::IN_MOVED_TO)) != 0 {
             lx_move(&w, &out, wd, mask, cookie, name)
             return
         }
@@ -3036,56 +3200,56 @@ eval if defined!(__linux__) {
             lx_chain(&w, first)
         }
 
-        for var k: usize = 0; k < w.e.copy.size(); ++k {
-            const x = w.e.copy[k]
-            if w.e.nodes[ix(x)].state != FREE && w.e.nodes[ix(x)].wd == wd {
+        for var k: usize = 0; k < w.ie.copy.size(); ++k {
+            const x = w.ie.copy[k]
+            if w.ie.nodes[ix(x)].state != FREE && w.ie.nodes[ix(x)].wd == wd {
                 lx_node_event(&w, &out, x, mask, name)
             }
         }
     }
 
     // The nodes that hold the descriptor whose first node is `first`, into
-    // `w.e.copy`: handling one may free another.
+    // `w.ie.copy`: handling one may free another.
     priv fn lx_chain(@inout w: Watcher, first: u32) {
-        w.e.copy.clear()
+        w.ie.copy.clear()
         var x = first
         while x != NONE && x != RETIRING {
-            w.e.copy.push(x)
-            x = w.e.nodes[ix(x)].same
+            w.ie.copy.push(x)
+            x = w.ie.nodes[ix(x)].same
         }
     }
 
     // The kernel ended the watch `wd`: removed by sys, or its directory
     // was deleted or unmounted. An anchor that went ends its watch.
     priv fn lx_ignored(@inout w: Watcher, @inout out: Batch, wd: i32, at: usize) unsafe {
-        if w.e.amb.first(wd as u64) != null {
+        if w.ie.amb.first(wd as u64) != null {
             // the old watch's: the descriptor is the new watch's alone from here
-            w.e.amb.remove(wd as u64, 0)
+            w.ie.amb.remove(wd as u64, 0)
             return
         }
 
-        const first = w.e.wds.val(at)
-        w.e.wds.remove_at(at)
+        const first = w.ie.wds.val(at)
+        w.ie.wds.remove_at(at)
         if first == RETIRING {
             return
         }
 
         lx_chain(&w, first)
-        for var k: usize = 0; k < w.e.copy.size(); ++k {
-            const x = w.e.copy[k]
-            w.e.nodes[ix(x)].wd   = -1
-            w.e.nodes[ix(x)].same = NONE
+        for var k: usize = 0; k < w.ie.copy.size(); ++k {
+            const x = w.ie.copy[k]
+            w.ie.nodes[ix(x)].wd   = -1
+            w.ie.nodes[ix(x)].same = NONE
         }
 
-        for var k: usize = 0; k < w.e.copy.size(); ++k {
-            const x = w.e.copy[k]
-            if w.e.nodes[ix(x)].state == FREE {
+        for var k: usize = 0; k < w.ie.copy.size(); ++k {
+            const x = w.ie.copy[k]
+            if w.ie.nodes[ix(x)].state == FREE {
                 continue
             }
 
-            const wi = ix(w.e.nodes[ix(x)].watch)
-            if w.e.nodes[ix(x)].parent == NONE
-                && w.e.nodes[ix(x)].kind == DIR
+            const wi = ix(w.ie.nodes[ix(x)].watch)
+            if w.ie.nodes[ix(x)].parent == NONE
+                && w.ie.nodes[ix(x)].kind == DIR
                 && w.ws[wi].root == x {
                 stop_watch(
                     &w,
@@ -3103,22 +3267,22 @@ eval if defined!(__linux__) {
                           x:          u32,
                           mask:       u32,
                           name:       [const u8;]) unsafe {
-        const wi = ix(w.e.nodes[ix(x)].watch)
+        const wi = ix(w.ie.nodes[ix(x)].watch)
         if !w.ws[wi].live {
             return
         }
 
         const what            = w.ws[wi].what
-        const isdir           = (mask & linux_shim::IN_ISDIR) != 0
+        const isdir           = (mask & ino_k::IN_ISDIR) != 0
         const ty:   FileType? = if isdir => FileType::Dir else => null
-        if w.e.nodes[ix(x)].kind == ENTRY {
+        if w.ie.nodes[ix(x)].kind == ENTRY {
             if name.size() != 0 {
                 return
             }
 
-            if (mask & linux_shim::IN_MODIFY) != 0 && what.content {
+            if (mask & ino_k::IN_MODIFY) != 0 && what.content {
                 lx_emit(&w, &out, K_MODIFIED, wi, x, b"", null)
-            } else if (mask & linux_shim::IN_ATTRIB) != 0 && what.metadata {
+            } else if (mask & ino_k::IN_ATTRIB) != 0 && what.metadata {
                 lx_emit(&w, &out, K_METADATA, wi, x, b"", null)
             }
 
@@ -3126,7 +3290,7 @@ eval if defined!(__linux__) {
         }
 
         if name.size() == 0 {
-            if (mask & (linux_shim::IN_DELETE_SELF | linux_shim::IN_MOVE_SELF | linux_shim::IN_UNMOUNT)) != 0 {
+            if (mask & (ino_k::IN_DELETE_SELF | ino_k::IN_MOVE_SELF | ino_k::IN_UNMOUNT)) != 0 {
                 if w.ws[wi].root == x {
                     stop_watch(
                         &w,
@@ -3139,7 +3303,7 @@ eval if defined!(__linux__) {
                 return
             }
 
-            if (mask & linux_shim::IN_ATTRIB) != 0
+            if (mask & ino_k::IN_ATTRIB) != 0
                 && w.ws[wi].root == x
                 && w.ws[wi].scope != Scope::Entry
                 && what.metadata
@@ -3155,9 +3319,9 @@ eval if defined!(__linux__) {
                 return
             }
 
-            if (mask & linux_shim::IN_CREATE) != 0 {
+            if (mask & ino_k::IN_CREATE) != 0 {
                 lx_entry_came(&w, &out, wi)
-            } else if (mask & linux_shim::IN_DELETE) != 0 {
+            } else if (mask & ino_k::IN_DELETE) != 0 {
                 lx_entry_left(&w, &out, wi)
             }
 
@@ -3165,13 +3329,13 @@ eval if defined!(__linux__) {
         }
 
         const quiet = lx_quiet(w, x)
-        if (mask & linux_shim::IN_CREATE) != 0 {
+        if (mask & ino_k::IN_CREATE) != 0 {
             if isdir && w.ws[wi].scope == Scope::Tree {
                 lx_new_dir(&w, &out, wi, x, name, quiet)
             } else if !quiet {
                 lx_emit(&w, &out, K_CREATED, wi, x, name, ty)
             }
-        } else if (mask & linux_shim::IN_DELETE) != 0 {
+        } else if (mask & ino_k::IN_DELETE) != 0 {
             if isdir && w.ws[wi].scope == Scope::Tree {
                 lx_drop(&w, &out, lx_child(w, x, name))
             }
@@ -3179,11 +3343,11 @@ eval if defined!(__linux__) {
             if !quiet {
                 lx_emit(&w, &out, K_REMOVED, wi, x, name, ty)
             }
-        } else if (mask & linux_shim::IN_MODIFY) != 0 {
+        } else if (mask & ino_k::IN_MODIFY) != 0 {
             if what.content && !quiet {
                 lx_emit(&w, &out, K_MODIFIED, wi, x, name, null)
             }
-        } else if (mask & linux_shim::IN_ATTRIB) != 0 {
+        } else if (mask & ino_k::IN_ATTRIB) != 0 {
             if what.metadata && !quiet {
                 lx_emit(&w, &out, K_METADATA, wi, x, name, null)
             }
@@ -3202,7 +3366,7 @@ eval if defined!(__linux__) {
             return
         }
 
-        if w.limits.max_nodes != 0 && w.e.count >= w.limits.max_nodes {
+        if w.limits.max_nodes != 0 && w.ie.count >= w.limits.max_nodes {
             stop_watch(&w, &out, wi, limit_error(0))
             return
         }
@@ -3252,7 +3416,7 @@ eval if defined!(__linux__) {
         const fd = lx_open(
             &w,
             en,
-            linux_fcntl::O_PATH | posix_fcntl::O_NOFOLLOW | posix_fcntl::O_CLOEXEC,
+            ino_fcntl::O_PATH | posix_fcntl::O_NOFOLLOW | posix_fcntl::O_CLOEXEC,
         )
 
         if fd < 0 {
@@ -3281,16 +3445,16 @@ eval if defined!(__linux__) {
             }
 
             // the same file still there: its watch stays
-            if w.e.nodes[ix(en)].wd != -1
-                && w.e.nodes[ix(en)].ino == st.st_ino
-                && w.e.nodes[ix(en)].dev == st.st_dev {
-                linux_sys::close(fd)
+            if w.ie.nodes[ix(en)].wd != -1
+                && w.ie.nodes[ix(en)].ino == st.st_ino
+                && w.ie.nodes[ix(en)].dev == st.st_dev {
+                ino_close(fd)
                 return
             }
 
             lx_unlink_wd(&w, en)
-            w.e.nodes[ix(en)].dev = st.st_dev
-            w.e.nodes[ix(en)].ino = st.st_ino
+            w.ie.nodes[ix(en)].dev = st.st_dev
+            w.ie.nodes[ix(en)].ino = st.st_ino
         }
 
         const what = w.ws[wi].what
@@ -3301,7 +3465,7 @@ eval if defined!(__linux__) {
             }
         }
 
-        linux_sys::close(fd)
+        ino_close(fd)
     }
 
     // --- renames ---
@@ -3312,9 +3476,9 @@ eval if defined!(__linux__) {
                     mask:       u32,
                     cookie:     u32,
                     name:       [const u8;]) unsafe {
-        const isdir = (mask & linux_shim::IN_ISDIR) != 0
+        const isdir = (mask & ino_k::IN_ISDIR) != 0
         // an older half about this name goes first
-        if (mask & linux_shim::IN_MOVED_TO) != 0 {
+        if (mask & ino_k::IN_MOVED_TO) != 0 {
             const mine? = w.pairs.find(cookie)
             for var k: usize = 0; k < PAIR_SLOTS; ++k {
                 if (mine == null || mine != k)
@@ -3328,7 +3492,7 @@ eval if defined!(__linux__) {
             flush_held(&w, &out, wd as u32, name)
         }
 
-        if (mask & linux_shim::IN_MOVED_FROM) != 0 {
+        if (mask & ino_k::IN_MOVED_FROM) != 0 {
             var s = w.pairs.free() ?? PAIR_SLOTS
             if s == PAIR_SLOTS {
                 s = w.pairs.oldest() ?? 0
@@ -3346,13 +3510,13 @@ eval if defined!(__linux__) {
 
             // what is under a moved directory waits with it
             if isdir {
-                const first? = w.e.wds.get(wd as u64)
+                const first? = w.ie.wds.get(wd as u64)
                 if first != null {
                     lx_chain(&w, first)
-                    for var k: usize = 0; k < w.e.copy.size(); ++k {
-                        const c = lx_child(w, w.e.copy[k], name)
+                    for var k: usize = 0; k < w.ie.copy.size(); ++k {
+                        const c = lx_child(w, w.ie.copy[k], name)
                         if c != NONE {
-                            w.e.nodes[ix(c)].held = true
+                            w.ie.nodes[ix(c)].held = true
                         }
                     }
                 }
@@ -3374,17 +3538,17 @@ eval if defined!(__linux__) {
         }
 
         const fwd = w.pairs.a(s) as i32
-        w.e.nm.clear()
+        w.ie.nm.clear()
         const held = w.pairs.name(s)
         for var i: usize = 0; i < held.size(); ++i {
-            w.e.nm.push(held[i])
+            w.ie.nm.push(held[i])
         }
 
         w.pairs.release(s)
-        var from: [u8] = w.e.nm
-        w.e.nm = []
+        var from: [u8] = w.ie.nm
+        w.ie.nm = []
         lx_resolve(&w, &out, fwd, from, wd, name, isdir)
-        w.e.nm = from
+        w.ie.nm = from
     }
 
     // A held half delivered alone: its partner did not come in time, or
@@ -3403,11 +3567,11 @@ eval if defined!(__linux__) {
     }
 
     // flush_held's hooks: a half belongs to its directory's descriptor
-    priv fn os_half_owner(const w: Watcher, s: usize) -> u32 {
+    priv fn ie_half_owner(const w: Watcher, s: usize) -> u32 {
         return w.pairs.a(s)
     }
 
-    priv fn os_flush_half(@inout w: Watcher, @inout out: Batch, s: usize) unsafe {
+    priv fn ie_flush_half(@inout w: Watcher, @inout out: Batch, s: usize) unsafe {
         lx_flush_slot(&w, &out, s)
     }
 
@@ -3429,13 +3593,13 @@ eval if defined!(__linux__) {
             return NONE
         }
 
-        var x = w.e.wds.get(wd as u64) ?? NONE
+        var x = w.ie.wds.get(wd as u64) ?? NONE
         while x != NONE && x != RETIRING {
-            if ix(w.e.nodes[ix(x)].watch) == wi && w.e.nodes[ix(x)].kind == DIR {
+            if ix(w.ie.nodes[ix(x)].watch) == wi && w.ie.nodes[ix(x)].kind == DIR {
                 return x
             }
 
-            x = w.e.nodes[ix(x)].same
+            x = w.ie.nodes[ix(x)].same
         }
 
         return NONE
@@ -3491,13 +3655,13 @@ eval if defined!(__linux__) {
                         continue
                     }
 
-                    w.e.nodes[ix(c)].held = false
+                    w.ie.nodes[ix(c)].held = false
                     lx_relink(&w, c, tr, tname)
                     if qf && !qt {
                         // events under it were held back: listed again, all
                         // of it, then reported as if it came
-                        w.e.nodes[ix(c)].rescan = false
-                        w.e.nodes[ix(c)].relist = true
+                        w.ie.nodes[ix(c)].rescan = false
+                        w.ie.nodes[ix(c)].relist = true
                         lx_reorigin(&w, &out, c, c)
                         continue
                     }
@@ -3540,8 +3704,8 @@ eval if defined!(__linux__) {
     // and reports `Rescan("")` once covered.
     priv fn lx_overflow(@inout w: Watcher, @inout out: Batch) unsafe {
         w.pairs.clear()
-        for var i: usize = 0; i < w.e.nodes.size(); ++i {
-            w.e.nodes[i].held = false
+        for var i: usize = 0; i < w.ie.nodes.size(); ++i {
+            w.ie.nodes[i].held = false
         }
 
         for var wi: usize = 0; wi < w.ws.size(); ++wi {
@@ -3559,12 +3723,12 @@ eval if defined!(__linux__) {
             } else if w.ws[wi].scope == Scope::Children {
                 lx_emit(&w, &out, K_RESCAN, wi, r, b"", null)
             } else {
-                w.e.nodes[ix(r)].rescan = true
-                if w.e.nodes[ix(r)].state != PENDING {
+                w.ie.nodes[ix(r)].rescan = true
+                if w.ie.nodes[ix(r)].state != PENDING {
                     lx_pend(&w, r, r)
                 } else {
                     // a walk under way restarts from the root
-                    w.e.walk.push(r)
+                    w.ie.walk.push(r)
                 }
             }
         }
@@ -3572,7 +3736,7 @@ eval if defined!(__linux__) {
 
     // --- add ---
 
-    priv fn os_add(@inout w: Watcher, @inout p: Poller, wi: usize, path: OsStr) unsafe panic(FsError!) {
+    priv fn ie_add(@inout w: Watcher, @inout p: Poller, wi: usize, path: OsStr) unsafe panic(FsError!) {
         const scope  = w.ws[wi].scope
         var   anchor = OsString()
         if scope == Scope::Entry {
@@ -3589,11 +3753,10 @@ eval if defined!(__linux__) {
         // the anchor: a directory, opened by its resolved path only to add the
         // watch; no descriptor stays open, so its file system can unmount
         var cp = CPath(anchor.as_os_str())
-        const fd = linux_sys::openat(
+        const fd = ino_openat(
             posix_fcntl::AT_FDCWD,
             unsafe cp.c_ptr(),
-            linux_fcntl::O_PATH | posix_fcntl::O_DIRECTORY | posix_fcntl::O_CLOEXEC,
-            0,
+            ino_fcntl::O_PATH | posix_fcntl::O_DIRECTORY | posix_fcntl::O_CLOEXEC,
         )
 
         if (fd as usize) >= cold::ERR_MIN {
@@ -3607,7 +3770,7 @@ eval if defined!(__linux__) {
         posix_libc::fstat(fd as i32, unsafe &st)
         if code != 0 {
             w.ws[wi].root = NONE
-            linux_sys::close(fd as i32)
+            ino_close(fd as i32)
             lx_free(&w, &w.late, root)
             if code == posix_errno::ENOSPC {
                 panic limit_error(code)
@@ -3616,13 +3779,13 @@ eval if defined!(__linux__) {
             cold::fail_fs(code)
         }
 
-        w.e.nodes[ix(root)].dev = st.st_dev
-        w.e.nodes[ix(root)].ino = st.st_ino
-        linux_sys::close(fd as i32)
+        w.ie.nodes[ix(root)].dev = st.st_dev
+        w.ie.nodes[ix(root)].ino = st.st_ino
+        ino_close(fd as i32)
         if scope == Scope::Tree {
             // the whole tree is covered before add returns
             lx_pend(&w, root, root)
-            while w.e.walk.waiting() {
+            while w.ie.walk.waiting() {
                 lx_walk(&w, &w.late, 0xFFFFFFFF, 0xFFFFFFFF)
             }
         } else if scope == Scope::Entry {
@@ -3633,11 +3796,53 @@ eval if defined!(__linux__) {
         if w.add_err != null {
             const e = w.add_err ?? limit_error(0)
             w.ws[wi].live = false
-            os_drop(&w, wi)
+            ie_drop(&w, wi)
             panic e
         }
 
         lx_rearm(&w)
+    }
+}
+
+// Linux has no other engine
+eval if defined!(__linux__) {
+    priv fn os_open(@inout w: Watcher, @inout p: Poller) unsafe panic(SpawnError!) {
+        ie_open(&w, &p)
+    }
+
+    priv fn os_add(@inout w: Watcher, @inout p: Poller, wi: usize, path: OsStr) unsafe panic(FsError!) {
+        ie_add(&w, &p, wi, path)
+    }
+
+    priv fn os_remove(@inout w: Watcher, @inout p: Poller, wi: usize) unsafe {
+        ie_remove(&w, &p, wi)
+    }
+
+    priv fn os_take(@inout w:   Watcher,
+                    @inout p:   Poller,
+                    c:          Completion,
+                    @inout out: Batch) unsafe -> bool {
+        return ie_take(&w, &p, c, &out)
+    }
+
+    priv fn os_close(@inout w: Watcher, @inout p: Poller) unsafe {
+        ie_close(&w, &p)
+    }
+
+    priv fn os_drop(@inout w: Watcher, wi: usize) {
+        ie_drop(&w, wi)
+    }
+
+    priv fn os_released(const w: Watcher, wi: usize) -> bool {
+        return ie_released(w, wi)
+    }
+
+    priv fn os_half_owner(const w: Watcher, s: usize) -> u32 {
+        return ie_half_owner(w, s)
+    }
+
+    priv fn os_flush_half(@inout w: Watcher, @inout out: Batch, s: usize) unsafe {
+        ie_flush_half(&w, &out, s)
     }
 }
 
@@ -4746,7 +4951,6 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         pub var old:    [Ent]
         pub var cur:    [Ent]
         pub var diff:   [Diff]
-        pub var pathv:  [u32]
         pub var stack:  [u32]
         pub var fill:   [u32] // directories kq_fill has yet to list
         pub var walk:   Walk // new directories whose listing waits for a take's share
@@ -4788,7 +4992,16 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
         return poll::kq_change(kq as isize, ident, filter, flags, fflags, udata)
     }
 
+    // FreeBSD: the inotify engine where the kernel has it (15 and later),
+    // kqueue below; each os_ call follows the choice open made.
     priv fn os_open(@inout w: Watcher, @inout p: Poller) unsafe panic(SpawnError!) {
+        eval if defined!(__FreeBSD__) {
+            w.ino = ie_open(&w, &p)
+            if w.ino {
+                return
+            }
+        }
+
         const kq = kq_libc::kqueue()
         if kq == -1 {
             cold::spawn_errno()
@@ -4867,6 +5080,13 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     }
 
     priv fn os_close(@inout w: Watcher, @inout p: Poller) unsafe {
+        eval if defined!(__FreeBSD__) {
+            if w.ino {
+                ie_close(&w, &p)
+                return
+            }
+        }
+
         eval if defined!(__APPLE__) {
             fse_close_all(&w)
         }
@@ -4905,6 +5125,12 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
                     @inout p:   Poller,
                     c:          Completion,
                     @inout out: Batch) unsafe -> bool {
+        eval if defined!(__FreeBSD__) {
+            if w.ino {
+                return ie_take(&w, &p, c, &out)
+            }
+        }
+
         const d  = decode(c)
         const ck = d.key
         const ct = d.token
@@ -5208,6 +5434,13 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     }
 
     priv fn os_drop(@inout w: Watcher, wi: usize) {
+        eval if defined!(__FreeBSD__) {
+            if w.ino {
+                ie_drop(&w, wi)
+                return
+            }
+        }
+
         unsafe {
             eval if defined!(__APPLE__) {
                 fse_close(&w, wi)
@@ -5233,6 +5466,13 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     }
 
     priv fn os_remove(@inout w: Watcher, @inout p: Poller, wi: usize) unsafe {
+        eval if defined!(__FreeBSD__) {
+            if w.ino {
+                ie_remove(&w, &p, wi)
+                return
+            }
+        }
+
         w.ws[wi].live = false
         os_drop(&w, wi)
     }
@@ -5240,6 +5480,12 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     // Whether nothing of the backend's refers to watch `wi` any more: its
     // nodes, its stream, a held FSEvents half naming it.
     priv fn os_released(const w: Watcher, wi: usize) -> bool {
+        eval if defined!(__FreeBSD__) {
+            if w.ino {
+                return ie_released(w, wi)
+            }
+        }
+
         if w.ws[wi].root != NONE || w.ws[wi].entry != NONE {
             return false
         }
@@ -5887,6 +6133,12 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     // flush_held's hooks: a half belongs to its watch, and names a path
     // below the watch's root
     priv fn os_half_owner(const w: Watcher, s: usize) -> u32 {
+        eval if defined!(__FreeBSD__) {
+            if w.ino {
+                return ie_half_owner(w, s)
+            }
+        }
+
         if w.pairs.b(s) != 0 {
             return w.pairs.a(s)
         }
@@ -5895,6 +6147,13 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     }
 
     priv fn os_flush_half(@inout w: Watcher, @inout out: Batch, s: usize) unsafe {
+        eval if defined!(__FreeBSD__) {
+            if w.ino {
+                ie_flush_half(&w, &out, s)
+                return
+            }
+        }
+
         kq_flush(&w, &out, s)
     }
 
@@ -6061,6 +6320,13 @@ eval if defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     // --- add ---
 
     priv fn os_add(@inout w: Watcher, @inout p: Poller, wi: usize, path: OsStr) unsafe panic(FsError!) {
+        eval if defined!(__FreeBSD__) {
+            if w.ino {
+                ie_add(&w, &p, wi, path)
+                return
+            }
+        }
+
         const scope  = w.ws[wi].scope
         var   anchor = OsString()
         if scope == Scope::Entry {

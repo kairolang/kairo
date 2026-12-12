@@ -18,6 +18,7 @@ eval if defined!(__FreeBSD__) {
     ffi "c++" import "../include/freebsd.hh" as c
 
     import builtin::ctypes::c_char
+    import self::misc
     import os::posix::types::*
     import self::types::*
 
@@ -115,6 +116,47 @@ eval if defined!(__FreeBSD__) {
                                   req:   unsafe *const Timespec,
                                   rem:   unsafe *Timespec) unsafe -> i32 {
         return c::clock_nanosleep(clock, flags, req, rem)
+    }
+
+    /// `flags`: TFD_NONBLOCK, TFD_CLOEXEC.
+    pub inline fn timerfd_create(clock: ClockId, flags: i32) -> i32 {
+        return c::timerfd_create(clock, flags)
+    }
+
+    /// `flags`: 0 or TFD_TIMER_ABSTIME; `prev` may be null.
+    pub inline fn timerfd_settime(fd:    i32,
+                                  flags: i32,
+                                  value: unsafe *const Itimerspec,
+                                  prev:  unsafe *Itimerspec) unsafe -> i32 {
+        return c::timerfd_settime(fd, flags, value, prev)
+    }
+
+    // --- inotify (FreeBSD 15 and later) -----------------------------------
+
+    /// `flags`: IN_NONBLOCK, IN_CLOEXEC. Fails with EINVAL below FreeBSD 15,
+    /// which has no inotify: the probe a caller makes before the other two.
+    pub inline fn inotify_init1(flags: i32) -> i32 {
+        return c::os::inotify_init1(flags)
+    }
+
+    /// The watch descriptor of `path`'s inode, `path` taken relative to
+    /// `dfd` (AT_FDCWD or a directory); the same descriptor when the inode
+    /// has one in `fd` already.
+    pub inline fn inotify_add_watch_at(fd:   i32,
+                                       dfd:  i32,
+                                       path: unsafe *const c_char,
+                                       mask: u32) unsafe -> i32 {
+        return c::os::inotify_add_watch_at(
+            misc::SYS_INOTIFY_ADD_WATCH_AT,
+            fd,
+            dfd,
+            path,
+            mask,
+        )
+    }
+
+    pub inline fn inotify_rm_watch(fd: i32, wd: i32) -> i32 {
+        return c::os::inotify_rm_watch(misc::SYS_INOTIFY_RM_WATCH, fd, wd)
     }
 
     // --- random -----------------------------------------------------------
