@@ -1710,14 +1710,15 @@ extend EmitIR {
     /// initializer has none to capture and no capture-default is allowed
     /// there, so it gets `[]`. The caller emits the payload's fields with
     /// _ns_init off (the lambda body is a block scope) and closes with
-    /// `}; })`.
+    /// `}; })`. always_inline, as the constructor is (InterfaceEmitter::
+    /// _lambda_ctor): inlined late, the closure keeps the result in memory.
     prot fn _payload_lambda_head(self,
                                  const t:   string,
                                  const tag: string,
                                  const pt:  string) -> string {
-        var nx  = if (self._cg->opts.unwind) => ("") else => " noexcept"
+        var nx  = if (self._cg->opts.unwind) => ("") else => "noexcept "
         var cap = if (self._ns_init) => ("[]") else => "[&]"
-        return t.copy() + "(" + tag + ", " + cap + "()" + nx + " -> " + pt + " { return {"
+        return t.copy() + "(" + tag + ", " + cap + "() " + LowerTargets::attr_always_inline() + nx + "-> " + pt + " { return {"
     }
 
     /// An array literal where a `[T; N]?` is wanted. A C++ array is not

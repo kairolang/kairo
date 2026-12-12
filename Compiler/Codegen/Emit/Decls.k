@@ -275,6 +275,8 @@ extend EmitIR {
                 }
             } case DeclKind::EvalBlockDecl {
                 return // compile-time only: nothing to emit.
+            } case DeclKind::ProcedureMacroDecl {
+                return // a use is refused in Sema (SC116E); an unused definition has no run-time form
             } case DeclKind::ExtensionDecl {
                 var *x = cast<ExtensionDecl>(d)
                 // A conditional block's bodies are emitted where a use

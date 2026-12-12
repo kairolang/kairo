@@ -28,9 +28,11 @@ fn main() -> i32 {
 // SERVED-NOT: building sysroot
 // SERVED:     -isysroot {{[^ ]*}}/cache/sysroots/k1
 //
-// The share changed after the entry was published: the entry is stale.
+// The share changed after the entry was published: the entry is stale and
+// is not used. -### lists the jobs without building a root, so the line has
+// no sysroot at all.
 // RUN: printf '# rebuilt\n' >> %t/share/registry.toml
-// RUN: not env KAIRO_SYSROOT_CACHE=%t/cache KAIRO_SYSROOT_SHARE=%t/share %kcc --target=aarch64-linux-gnu-glibc2.28 -### -c %s > %t/stale.out 2>&1
+// RUN: env KAIRO_SYSROOT_CACHE=%t/cache KAIRO_SYSROOT_SHARE=%t/share %kcc --target=aarch64-linux-gnu-glibc2.28 -### -c %s > %t/stale.out 2>&1
 // RUN: %FileCheck %s --check-prefix=STALE < %t/stale.out
-// STALE-NOT: -isysroot {{[^ ]*}}/cache/sysroots/k1
-// STALE:     building sysroot for
+// STALE:     -triple aarch64-{{(unknown-)?}}linux-gnu
+// STALE-NOT: sysroots/k1

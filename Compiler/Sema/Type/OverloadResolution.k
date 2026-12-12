@@ -116,6 +116,7 @@ import AST::Node::Declarations::{
     ClassDecl,
     CxxDefaultKind,
     EnumDecl,
+    FnBodyKind,
     FunctionDecl,
     InheritEdge,
     ParamDecl,
@@ -1410,6 +1411,24 @@ pub class OverloadResolution {
         }
 
         var *w = &cs[winners[0]]
+        // a deleted function takes part in overload resolution, and winning is
+        // the error; clang decides an imported one, so only Kairo's are refused here
+        if w->f != &null
+            && unwrap!(w->f)->body_kind == FnBodyKind::Delete
+            && !unwrap!(w->f)->is_imported() {
+            self.sc->diag->report(
+                DiagID::SC250E,
+                at.start,
+                f"'{name}' cannot be called: the selected overload is deleted",
+            ).first(at)->note(
+                DiagCode(DiagID::SC250N),
+                unwrap!(w->f)->range.start,
+                f"'{name}' is declared '= delete' here",
+            )->child_first(unwrap!(w->f)->range)->emit()
+            out.outcome = OvlOutcome::NoViable
+            return out
+        }
+
         out.outcome        = OvlOutcome::Selected
         out.decl           = w->f
         out.overloaded     = cs.size() > 1

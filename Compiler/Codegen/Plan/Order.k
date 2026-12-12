@@ -292,11 +292,11 @@ extend EmitPlan {
             var hf = EmitPlan::home_of(ie)
             e.inst    = ie
             e.is_home = hf == self._home
-            if self._mode == PlanMode::Header {
-                if !self._same_root(hf, self._home) {
-                    continue
-                }
+            if !self._lists_instance(hf) {
+                continue
+            }
 
+            if self._mode == PlanMode::Header {
                 e.is_home = false
             }
 
@@ -398,6 +398,12 @@ extend EmitPlan {
                 self.entries.push(t3[i])
             }
         }
+    }
+
+    /// Tier 3 writes a line for an instance homed at `hf`: always, except a
+    /// header lists only the ones homed inside its own root.
+    fn _lists_instance(self, hf: u32) -> bool {
+        return self._mode != PlanMode::Header || self._same_root(hf, self._home)
     }
 
     fn _same_root(self, a: u32, b: u32) -> bool {

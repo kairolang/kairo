@@ -3087,6 +3087,16 @@ pub class FrontendAction {
                 reached = sem->run_to(SemaPhase::Checked)
             }
 
+            // An import's errors poison what it exports (an alias that never
+            // resolved), and this TU's nodes over them stay unlowered, so the
+            // lowerings ICE on them. Kept out as for its own errors; codegen
+            // skips such a TU by the same walk.
+            if reached {
+                var me: [u32]
+                me.push(ctx->fid)
+                reached = self._errored_import(me) == u32::MAX
+            }
+
             if print_sema {
                 SemaDump(&sem->sc, sema_opts).run()
             }

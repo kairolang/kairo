@@ -1057,6 +1057,7 @@ codegen/assume_checked_unoptimized.k	attrs	cg.options,opt.pipeline
 codegen/assume_stmt.k	attrs	cg.options,opt.pipeline
 codegen/async/await_async_fn.k	generators	-
 codegen/async/spawn.k	generators	-
+codegen/attr_macro_unused_run.k	attrs	-
 codegen/attributed_create.k	alloc.create	attrs
 codegen/bf16_call_result_arg_run.k	conv.primitive	types.primitives,cg.options
 codegen/binders/borrow_counts_run.k	iter.for-loops	move.copy,move.check,lib.vector
@@ -1190,6 +1191,7 @@ codegen/crossfile/member_template/main.k	generics.instantiation	cg.plan,class.ou
 codegen/crossfile/nested_field_dep/app.k	cg.plan	cxx.std-containers,class.out-of-line
 codegen/crossfile/nested_template_arg_dep/app.k	cg.plan	cxx.templates,class.out-of-line
 codegen/crossfile/ns_type_clash/main.k	cg.plan	cxx.names,cxx.std-containers,mod.paths
+codegen/crossfile/nullable_result_unnamed/main.k	cg.plan	null.layout
 codegen/crossfile/opaque_cross_table/main.k	cg.plan	cg.core
 codegen/crossfile/open_transfer_instance/user.k	life.special-members	cg.plan,generics.instantiation
 codegen/crossfile/panicking/app.k	panic.lowering	cg.plan,panic.try-catch
@@ -1718,6 +1720,7 @@ codegen/hash_map/perf.k	lib.map-set	cg.options
 codegen/hash_map/set_api.k	lib.map-set	-
 codegen/hash_map/target_32bit.k	lib.map-set	types.primitives,target.freestanding
 codegen/ice_location.k	cg.core	diag.rendering
+codegen/if_expr_int_join_braces_run.k	expr.control	-
 codegen/if_expr_move_arm.k	expr.control	move.check,lower.sequencing
 codegen/implicit_default_ctor_run.k	life.special-members	life.init
 codegen/implicit_override_marked.k	class.virtual	diag.clang,cxx.view
@@ -2210,6 +2213,7 @@ codegen/panic/lifecycle.k	life.destruction	panic.lowering,panic.try-catch
 codegen/panic/lowering.k	panic.lowering	panic.try-catch
 codegen/panic/never_arm.k	panic.try-catch	panic.lowering,expr.control
 codegen/panic/no_inline_attr_order.k	attrs	panic.lowering
+codegen/panic/ok_ctor_always_inline.k	panic.lowering	enum.adt,attrs.inline
 codegen/panic/op_panic.k	ops.overloading	panic.lowering
 codegen/panic/op_panic_adt_enum_extension.k	ops.overloading	panic.lowering,enum.adt
 codegen/panic/operators.k	panic.lowering	ops.overloading,ops.subscript,ops.builtin
@@ -3489,6 +3493,7 @@ sema/check/brace_init_transfer_ctor.k	life.init	life.special-members
 sema/check/brace_init_transfer_ctor_accept.k	life.init	life.special-members
 sema/check/builtin_operator_bounds_unmet.k	iface.conformance	ops.overloading,iface.composition
 sema/check/by_value_abstract_or_forward.k	class.virtual	types.cycles
+sema/check/call_deleted_overload.k	life.special-members	expr.overloads
 sema/check/callconv_boundary.k	callconv	cxx.view
 sema/check/callconv_fn_type.k	callconv	conv.primitive
 sema/check/callconv_forbidden_kind.k	callconv	sema.unsupported
@@ -4502,6 +4507,7 @@ sema/imports/cycle_refold_once.k	mod.import-forms	drv.info
 sema/imports/emit_plan/bar.k	cg.plan	mod.import-forms,layout.records
 sema/imports/emit_plan/foo.k	cg.plan	mod.import-forms,layout.records
 sema/imports/emit_plan/main.k	cg.plan	mod.import-forms,layout.records
+sema/imports/errored_import_lowering/main.k	drv.pipeline	mod.import-forms
 sema/imports/eval_if_alias_across_modules_run.k	eval.if	mod.import-forms,resolve.types
 sema/imports/extension_import_fixit/after_last_import.k	resolve.members	mod.import-forms,diag.rendering
 sema/imports/extension_import_fixit/module_exports.k	resolve.members	mod.import-forms,diag.rendering,mod.paths

@@ -76,7 +76,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}noexcept_members.k
 // IR:        ::Inst( ::__kairo_vt<2> {
-// IR:        ,[&]() noexcept-> {{.*}}::Inst::__kairo_Text_t {
+// IR:        ,[&]() {{.*}}always_inline{{.*}}noexcept-> {{.*}}::Inst::__kairo_Text_t {
 
 // The TU's object has no exception table and names no personality at -O0,
 // where nothing proves the calls nounwind for it.

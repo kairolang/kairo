@@ -442,8 +442,12 @@ extend EmitPlan {
         // as _admit_type has it. A record's argument is held as its
         // layout says.
         var fn_inst = isa_and_present<Declarations::FunctionDecl>(prim)
+        // a record instance's tier-3 line, `extern template` too, instantiates
+        // the class, so a by-value argument is complete wherever that line is
+        // written, even where only a declaration names the instance (`-> string?`)
+        var listed = !fn_inst && self._lists_instance(EmitPlan::home_of(e))
         for var i: usize = 0; i < e->args.size(); ++i {
-            var n = if (whole || fn_inst) => (PlanNeed::Complete) else => need
+            var n = if (whole || fn_inst || listed) => (PlanNeed::Complete) else => need
             if !fn_inst && !self._arg_by_value(prim, i) {
                 n = PlanNeed::Fwd
             }

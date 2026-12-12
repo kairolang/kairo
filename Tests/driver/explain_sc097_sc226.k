@@ -19,3 +19,13 @@ fn main() -> i32 {
 // SHORT: nothing on the declaration line says so
 // SHORT: var p: *i32 = &x
 // SHORT: -A SC226
+//
+// Plain text into a pipe or a file: no escape bytes, with or without
+// --no-color and NO_COLOR (a bare --explain builds no invocation, so the
+// colour decision is taken from the parsed flags).
+// RUN: %kairo --explain SC226W > %t.plain
+// RUN: not grep -q -P '\x1b' %t.plain
+// RUN: %kairo --no-color --explain SC226W > %t.nc
+// RUN: not grep -q -P '\x1b' %t.nc
+// RUN: env NO_COLOR=1 %kairo --explain SC226W > %t.env
+// RUN: not grep -q -P '\x1b' %t.env

@@ -1044,7 +1044,16 @@ extend EmitIR {
 
     priv fn _if_expr(self, n: *IfExpr) {
         // (c ? a : (c2 ? b : e)): every arm converts to the join type X
-        // recorded on the node.
+        // recorded on the node. An integer X wraps the whole thing: literal
+        // arms stay `int` in C++, and `M{.f = c ? 1 : 2}` with a u16 field is
+        // then a narrowing clang refuses in braces.
+        if self._type_is_builtin_int(n->type_) {
+            self._cg->out()->spell(
+                n->range,
+                "static_cast<" + self._spell._type(n->type_) + ">",
+            )
+        }
+
         self._cg->out()->spell(n->range, "(")
         self.emit(n->condition)
         self._cg->out()->spell(n->range, "?")

@@ -40,6 +40,7 @@ import Command::Command::Command
 import Command::FlagRegistry::register_kairo_flags
 import Command::FlagTranslator::FlagTranslator
 import Config::CodeGen::CodeGenOptions
+import Config::Diagnostic::DiagnosticOptions
 import Config::Target::object_format_name
 import Diagnostic::Code::diag_from_code
 import Diagnostic::Registry::{
@@ -221,7 +222,12 @@ extend CompilerInstance {
             return EXIT_FAILURE
         }
 
-        var r = TermRenderer(true, 80)
+        // Colour only where diagnostics get it: a terminal, no --no-color and
+        // no NO_COLOR. The invocation's own diag options are unset here (a
+        // bare --explain has no input, so the flags do not build one), hence
+        // the same decision is taken from the parsed flags.
+        var dopts = DiagnosticOptions::from_args(&self.invocation()->args)
+        var r     = TermRenderer(!dopts.no_color, 80)
         io::println(f"{r.render(explain)}")
         return EXIT_OK
     }

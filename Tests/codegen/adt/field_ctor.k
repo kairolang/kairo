@@ -75,12 +75,12 @@ fn main() -> i32 {
 // CXX-NOT:   template<class F> Inst(::__kairo_vt<1>
 // CXX:       Inst(::__kairo_vt<1>, unsigned char op_code, signed int lhs, signed int rhs) noexcept : __kairo_tag(__kairo_Tag::Binary), __kairo_Binary {
 // CXX-NEXT:  op_code, lhs, rhs }
-// CXX:       template<class F> constexpr Inst(::__kairo_vt<2>, F&& f) noexcept : __kairo_tag(__kairo_Tag::Boxed), __kairo_Boxed(static_cast<F&&>(f)()) {
+// CXX:       template<class F> {{.*}}always_inline{{.*}} constexpr Inst(::__kairo_vt<2>, F&& f) noexcept : __kairo_tag(__kairo_Tag::Boxed), __kairo_Boxed(static_cast<F&&>(f)()) {
 // CXX:       Inst(::__kairo_vt<3>) noexcept : __kairo_tag(__kairo_Tag::Nop) {
 // CXX:       template<class T> struct Opt {
 // CXX:       Opt(::__kairo_vt<0>, T v) noexcept requires(__is_constructible(T, T&&)&& __is_trivially_copyable(T)&& __is_trivially_destructible(T)) : __kairo_tag(__kairo_Tag::Some), __kairo_Some {
 // CXX-NEXT:  static_cast<T&&>(v) }
-// CXX:       template<class F> constexpr Opt(::__kairo_vt<0>, F&& f) noexcept : __kairo_tag(__kairo_Tag::Some), __kairo_Some(static_cast<F&&>(f)()) {
+// CXX:       template<class F> {{.*}}always_inline{{.*}} constexpr Opt(::__kairo_vt<0>, F&& f) noexcept : __kairo_tag(__kairo_Tag::Some), __kairo_Some(static_cast<F&&>(f)()) {
 
 // The sites: braced for the field constructor, the lambda for the counted
 // payload and inside the generic body; the concrete Opt<i32> braced.
@@ -89,7 +89,7 @@ fn main() -> i32 {
 // IR:        Opt<T> wrap({{ ?}}::__kairo_param<T> x) noexcept {
 // IR-NEXT:   return{{.*}}::Opt<T>( ::__kairo_vt<0> {
 // IR-NEXT:   }
-// IR-NEXT:   ,[&]() noexcept->
+// IR-NEXT:   ,[&]() {{.*}}always_inline{{.*}}noexcept->
 // IR:        int main() noexcept {
 // IR:        ::Inst b =({
 // IR:        ::Inst {
@@ -98,7 +98,7 @@ fn main() -> i32 {
 // IR-NEXT:   , __kairo_ord1, __kairo_ord2, __kairo_ord0
 // IR:        ::Inst x ={{.*}}::Inst( ::__kairo_vt<2> {
 // IR-NEXT:   }
-// IR-NEXT:   ,[&]() noexcept->
+// IR-NEXT:   ,[&]() {{.*}}always_inline{{.*}}noexcept->
 // IR:        ::Opt<signed int> {
 // IR-NEXT:   ::__kairo_vt<0> {
 // IR-NEXT:   }

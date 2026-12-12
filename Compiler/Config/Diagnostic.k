@@ -125,13 +125,15 @@ pub class DiagnosticOptions {
     pub var wfield_order: bool = false
 
 
-    static fn from_args(@inout args: ParsedArgs) -> DiagnosticOptions {
+    pub static fn from_args(@inout args: ParsedArgs) -> DiagnosticOptions {
         var o = DiagnosticOptions()
         o.format       = args.get_string("error-format")
         o.format_known = error_format_of(o.format, &o.error_format)
         var is_tty:   bool = isatty(1) != 0
         var no_color: bool = args.get_bool("no-color")
-        o.no_color              = !is_tty || no_color
+        // NO_COLOR (any value) turns colour off, as PrettyDiagConsumer's own
+        // detection does; --explain reads this field alone.
+        o.no_color = !is_tty || no_color || getenv(r"NO_COLOR") != &null
         o.show_ids              = args.get_bool("diag-show-ids")
         o.cascade               = args.get_bool("diag-cascade")
         o.absolute_paths        = args.get_bool("diag-absolute-paths")

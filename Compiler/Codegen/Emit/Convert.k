@@ -1285,7 +1285,7 @@ extend EmitIR {
         self._cg->out()->spell(e->range, ")")
     }
 
-    priv fn _type_is_builtin_int(self, t: *Type?) -> bool {
+    prot fn _type_is_builtin_int(self, t: *Type?) -> bool {
         if t == &null {
             return false
         }
