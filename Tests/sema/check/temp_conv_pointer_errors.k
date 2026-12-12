@@ -6,7 +6,8 @@
 // temporary whose type has no destructor. The note names the 'op as' and
 // says how to bind the temporary. Where the statement is known and starts
 // its line, a fix-it inserts `var tmp = <operand>` above it and converts
-// `tmp`; the name skips one the function already uses. A field value or
+// `tmp`; the name skips any word the function's text already has, comments
+// included, which is why the checks below spell it t{{m}}p. A field value or
 // default, and a statement after other code on its line, get the note only.
 
 import builtin::ctypes::c_char
@@ -53,9 +54,9 @@ fn take(p: unsafe *const c_char) -> bool {
 fn esc() -> unsafe *const c_char {
     // CHECK-DAG: temp_conv_pointer_errors.k:[[@LINE+9]]:12: error [SC001E]: the 'unsafe *const {{.*}}' this temporary 'CStr' converts to would outlive it; the temporary is destroyed at the end of the statement
     // NOTE: temp_conv_pointer_errors.k:[[@LINE+8]]:12: error [SC001E]
-    // NOTE-NEXT: fix-it:"{{.*}}temp_conv_pointer_errors.k":{[[@LINE+7]]:5-[[@LINE+7]]:5}:"var tmp = mk()\n    "
-    // NOTE-NEXT: fix-it:"{{.*}}temp_conv_pointer_errors.k":{[[@LINE+6]]:12-[[@LINE+6]]:{{[0-9]+}}}:"tmp"
-    // NOTE-NEXT: temp_conv_pointer_errors.k:19:{{[0-9]+}}: note{{.*}}: 'CStr' converts through this 'op as'
+    // NOTE-NEXT: fix-it:"{{.*}}temp_conv_pointer_errors.k":{[[@LINE+7]]:5-[[@LINE+7]]:5}:"var t{{m}}p = mk()\n    "
+    // NOTE-NEXT: fix-it:"{{.*}}temp_conv_pointer_errors.k":{[[@LINE+6]]:12-[[@LINE+6]]:{{[0-9]+}}}:"t{{m}}p"
+    // NOTE-NEXT: temp_conv_pointer_errors.k:{{[0-9]+}}:{{[0-9]+}}: note{{.*}}: 'CStr' converts through this 'op as'
     // NOTE-NEXT: note{{.*}}: bind the temporary to a 'var' first and convert that; the pointer stays valid while the 'var' lives
     //
     // the statement does not start its line: no fix-it
@@ -76,20 +77,20 @@ fn esc_named() -> unsafe *const c_char {
     var tmp = 1
     // CHECK-DAG: temp_conv_pointer_errors.k:[[@LINE+3]]:12: error [SC001E]: the 'unsafe *const {{.*}}' this temporary 'CStr' converts to {{.*}}
     // NAMED: temp_conv_pointer_errors.k:[[@LINE+2]]:12: error [SC001E]
-    // NAMED-NEXT: fix-it:"{{.*}}":{[[@LINE+1]]:5-[[@LINE+1]]:5}:"var tmp2 = mk()\n    "
+    // NAMED-NEXT: fix-it:"{{.*}}":{[[@LINE+1]]:5-[[@LINE+1]]:5}:"var t{{m}}p2 = mk()\n    "
     return mk()
 }
 
 fn main() {
     // CHECK-DAG: temp_conv_pointer_errors.k:[[@LINE+4]]:35: error [SC001E]: the 'unsafe *const {{.*}}' this temporary 'CStr' converts to {{.*}}
     // VAR: temp_conv_pointer_errors.k:[[@LINE+3]]:35: error [SC001E]
-    // VAR-NEXT: fix-it:"{{.*}}":{[[@LINE+2]]:5-[[@LINE+2]]:5}:"var tmp = mk()\n    "
-    // VAR-NEXT: fix-it:"{{.*}}":{[[@LINE+1]]:35-[[@LINE+1]]:{{[0-9]+}}}:"tmp"
+    // VAR-NEXT: fix-it:"{{.*}}":{[[@LINE+2]]:5-[[@LINE+2]]:5}:"var t{{m}}p = mk()\n    "
+    // VAR-NEXT: fix-it:"{{.*}}":{[[@LINE+1]]:35-[[@LINE+1]]:{{[0-9]+}}}:"t{{m}}p"
     var p: unsafe *const c_char = mk()
     // CHECK-DAG: temp_conv_pointer_errors.k:[[@LINE+4]]:10: error [SC001E]: the 'unsafe *const {{.*}}' this temporary 'CStr' converts to {{.*}}
     // ASSIGN: temp_conv_pointer_errors.k:[[@LINE+3]]:10: error [SC001E]
-    // ASSIGN-NEXT: fix-it:"{{.*}}":{[[@LINE+2]]:5-[[@LINE+2]]:5}:"var tmp = mk()\n    "
-    // ASSIGN-NEXT: fix-it:"{{.*}}":{[[@LINE+1]]:10-[[@LINE+1]]:{{[0-9]+}}}:"tmp"
+    // ASSIGN-NEXT: fix-it:"{{.*}}":{[[@LINE+2]]:5-[[@LINE+2]]:5}:"var t{{m}}p = mk()\n    "
+    // ASSIGN-NEXT: fix-it:"{{.*}}":{[[@LINE+1]]:10-[[@LINE+1]]:{{[0-9]+}}}:"t{{m}}p"
     p = (mk())
     // the field value has no statement of its own: the note only
     // CHECK-DAG: temp_conv_pointer_errors.k:[[@LINE+3]]:25: error [SC001E]: the 'unsafe *const {{.*}}' this temporary 'CStr' converts to {{.*}}
@@ -97,11 +98,14 @@ fn main() {
     // FIELD-NOT: fix-it
     var h = Holder { p: mk() }
     // FIELD: note{{.*}}: bind the temporary to a 'var' first
+    // `h` is poisoned by its own error above, so the store goes through a clean holder
+    var named = mk()
+    var g     = Holder { p: named }
     // CHECK-DAG: temp_conv_pointer_errors.k:[[@LINE+4]]:11: error [SC001E]: the 'unsafe *const {{.*}}' this temporary 'CStr' converts to {{.*}}
     // STORE: temp_conv_pointer_errors.k:[[@LINE+3]]:11: error [SC001E]
-    // STORE-NEXT: fix-it:"{{.*}}":{[[@LINE+2]]:5-[[@LINE+2]]:5}:"var tmp = mk()\n    "
-    // STORE-NEXT: fix-it:"{{.*}}":{[[@LINE+1]]:11-[[@LINE+1]]:{{[0-9]+}}}:"tmp"
-    h.p = mk()
+    // STORE-NEXT: fix-it:"{{.*}}":{[[@LINE+2]]:5-[[@LINE+2]]:5}:"var t{{m}}p = mk()\n    "
+    // STORE-NEXT: fix-it:"{{.*}}":{[[@LINE+1]]:11-[[@LINE+1]]:{{[0-9]+}}}:"t{{m}}p"
+    g.p = mk()
 
     var ok                      = take(mk())
     var c                       = mk()

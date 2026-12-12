@@ -2846,10 +2846,12 @@ os/gen_selftest.k	os.raw	-
 os/import_order.k	os.raw	ffi.declarations
 os/legacy/boot_drive_unknown_run.k	os.raw	target.freestanding
 os/legacy/boot_sector.k	os.raw	link.elf,target.freestanding
+os/legacy/crash_heap_hold_run.k	os.raw	sys.gen,target.freestanding,panic.crash
 os/legacy/crash_run.k	os.raw	target.freestanding,panic.crash
 os/legacy/e820_run.k	os.raw	target.freestanding
 os/legacy/fault_run.k	os.raw	target.freestanding,attrs.handlers
 os/legacy/flat16_layout.k	os.raw	link.elf,target.freestanding,sys.gen
+os/legacy/flat16_nmi_mask.k	os.raw	link.elf,target.freestanding
 os/legacy/flat_image.k	os.raw	link.elf,target.freestanding
 os/legacy/freestanding_crash_run.k	os.raw	target.freestanding,attrs.handlers,panic.crash
 os/legacy/freestanding_handler_run.k	os.raw	target.freestanding,attrs.handlers
@@ -2870,6 +2872,7 @@ os/legacy/prelude_run.k	os.raw	target.freestanding,alloc.global,link.elf
 os/legacy/raw_image_start.k	os.raw	link.elf,target.freestanding
 os/legacy/targets.k	os.raw	target.freestanding,drv.target
 os/legacy/threads_canary_run.k	os.raw	sys.gen,target.freestanding
+os/legacy/threads_cores_run.k	os.raw	sys.gen,target.freestanding
 os/legacy/threads_crash_handler_run.k	os.raw	sys.gen,target.freestanding,panic.crash
 os/legacy/threads_crash_run.k	os.raw	sys.gen,target.freestanding,panic.crash
 os/legacy/threads_crash_yield_run.k	os.raw	sys.gen,target.freestanding,panic.crash
@@ -2973,6 +2976,7 @@ os/uefi/threads_canary_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_crash_fwlock_uefi.k	os.raw	sys.gen,target.uefi,panic.crash
 os/uefi/threads_ebs_uart_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_ebs_uefi.k	os.raw	sys.gen,target.uefi
+os/uefi/threads_fw_main_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_fwstack_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_heap_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_join_uefi.k	os.raw	sys.gen,target.uefi
