@@ -653,6 +653,7 @@ cli/driver/object_store_kcc_shares.k	drv.caches	tools.kcc
 cli/driver/object_store_lru.k	drv.caches	-
 cli/driver/object_store_no_cache.k	drv.caches	drv.cli
 cli/driver/object_store_release_identity.k	drv.caches	-
+cli/driver/object_store_std_iter_key.k	drv.caches	lib.iter,iface.assoc-types
 cli/driver/object_store_time_macro.k	drv.caches	cxx.headers
 cli/driver/object_store_uncached.k	drv.caches	drv.cli,cxx.headers
 cli/driver/os_root.k	mod.prelude	drv.target,mod.paths
@@ -3471,6 +3472,7 @@ preprocessor/macro_int_literal_import.k	pp.macros	expr.literals,mod.import-forms
 preprocessor/macro_payload_import.k	pp.macros	strings.literals,lex.literals
 preprocessor/macro_prot.k	pp.macros	mod.import-forms,resolve.visibility
 preprocessor/macro_reexport.k	pp.macros	mod.import-forms
+preprocessor/macro_reexport_cycle_order.k	pp.macros	mod.paths,mod.import-forms
 preprocessor/macro_self_argument.k	pp.macros	resolve.names
 preprocessor/macro_too_many_args_code.k	pp.macros	diag.registry
 preprocessor/macro_trailing_comma.k	pp.macros	parse.expr
@@ -5200,6 +5202,8 @@ sema/target/placement.k	attrs.target	attrs,callconv
 sema/target/redecl.k	attrs.target	attrs
 sema/types/adt_tag_derives_narrow.k	enum.plain	enum.adt,types.primitives
 sema/types/alias_to_generic_nested_type.k	resolve.members	resolve.types,generics.instantiation
+sema/types/assoc_inherited_foreign_base.k	iface.assoc-types	resolve.types
+sema/types/assoc_inherited_foreign_base_run.k	iface.assoc-types	resolve.types,iface.conformance
 sema/types/assoc_type_resolution.k	iface.assoc-types	generics.instantiation,resolve.members
 sema/types/binder_written_type.k	stmt.bindings	conv.primitive,resolve.types
 sema/types/binder_written_type_unknown.k	resolve.types	stmt.bindings

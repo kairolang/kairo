@@ -480,6 +480,135 @@ pub class DepGraph {
         return out
     }
 
+    /// The strongly connected groups of the import cycles: each recorded
+    /// cycle's files, plus every file that reaches them and is reached by
+    /// them, over deps and the cycles' own edges (an edge that closes a
+    /// cycle is not in deps). A file whose import into the cycle met a file
+    /// the scan had finished closes no recorded cycle, but it is in the
+    /// group all the same. Each group lists its seed cycle in import order,
+    /// then the rest ascending.
+    fn cycle_groups(self) -> [[u32]] {
+        var fwd: {u32: [u32]}
+        var bwd: {u32: [u32]}
+        for var c: usize = 0; c < self.cycles.size(); ++c {
+            var n = self.cycles[c].size()
+            for var i: usize = 0; i < n; ++i {
+                var a = self.cycles[c][i]
+                var b = self.cycles[c][(i + 1) % n]
+                fwd[a].push(b)
+                bwd[b].push(a)
+            }
+        }
+
+        var grouped: {u32}
+        var out:     [[u32]]
+        for var c: usize = 0; c < self.cycles.size(); ++c {
+            if self.cycles[c].size() == 0 || self.cycles[c][0] in grouped {
+                continue
+            }
+
+            var seed         = self.cycles[c][0]
+            var from         = self._reach(seed, fwd, false)
+            var to           = self._reach(seed, bwd, true)
+            var group: [u32]
+            for var i: usize = 0; i < self.cycles[c].size(); ++i {
+                var f = self.cycles[c][i]
+                if !(f in grouped) {
+                    grouped.insert(f)
+                    group.push(f)
+                }
+            }
+
+            for f in sorted_fids(from) {
+                if f in to && !(f in grouped) {
+                    grouped.insert(f)
+                    group.push(f)
+                }
+            }
+
+            out.push(group)
+        }
+
+        return out
+    }
+
+    /// Every file of a cycle group after every file the group imports from
+    /// outside it: an edge from each member to each such file. One import
+    /// of a cycle always points against the walk order, so a member can
+    /// reach a macro through a cycle-mate's import (`pub import` of a file
+    /// off the cycle) that its own edges do not order before it; without
+    /// these edges a wave may walk it beside that file and miss the macro.
+    /// The edges close no cycle: a file outside the group that reached a
+    /// member would be in the group.
+    fn order_cycle_groups(self, const groups: [[u32]]) {
+        for var g: usize = 0; g < groups.size(); ++g {
+            var members: {u32}
+            for var i: usize = 0; i < groups[g].size(); ++i {
+                members.insert(groups[g][i])
+            }
+
+            var outside: {u32}
+            for var i: usize = 0; i < groups[g].size(); ++i {
+                var *ds? = self.deps.get(groups[g][i])
+                if ds == &null {
+                    continue
+                }
+
+                for d in *unwrap!(ds) {
+                    if !(d in members) {
+                        outside.insert(d)
+                    }
+                }
+            }
+
+            var to = sorted_fids(outside)
+            for var i: usize = 0; i < groups[g].size(); ++i {
+                for var j: usize = 0; j < to.size(); ++j {
+                    self.add_edge(groups[g][i], to[j])
+                }
+            }
+        }
+    }
+
+    /// Every file reachable from `from` (itself included) over deps, or
+    /// over rdeps when `backward`, and over `extra`.
+    priv fn _reach(self, from: u32, const extra: {u32: [u32]}, backward: bool) -> {u32} {
+        var seen: {u32}
+        var work: [u32]
+        work.push(from)
+        seen.insert(from)
+        for var i: usize = 0; i < work.size(); ++i {
+            var v           = work[i]
+            var next: [u32]
+            var *ds?        = self.deps.get(v)
+            if backward {
+                ds = self.rdeps.get(v)
+            }
+
+            if ds != &null {
+                for d in *unwrap!(ds) {
+                    next.push(d)
+                }
+            }
+
+            var *xs? = extra.get(v)
+            if xs != &null {
+                for var k: usize = 0; k < xs->size(); ++k {
+                    next.push((*xs)[k])
+                }
+            }
+
+            for d in next {
+                if !(d in seen) {
+                    seen.insert(d)
+                    work.push(d)
+                }
+            }
+        }
+
+        return seen
+    }
+
     fn roots(self) -> [u32] {
         var result: [u32]
         for fid in sorted_fids(self.all_fids) {

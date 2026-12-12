@@ -667,17 +667,19 @@ pub class PreProcessor {
         }
     }
 
-    /// Every file on an import cycle, opened, lexed in full and its macro
-    /// definitions registered BEFORE any file is walked (PPWalker::
-    /// collect_macros). The waves walk an importee before its importer, and
-    /// on a cycle one import always points the other way: without this, the
-    /// file walked first expanded none of the macros of a file it imports.
-    /// With it every file on the cycle sees every macro the cycle defines,
-    /// in either direction and whatever the walk order. Files off every
-    /// cycle are untouched: lexed once, walked once.
-    priv fn _prelex_cycles(self, graph: *DepGraph) {
-        for var c: usize = 0; c < graph->cycles.size(); ++c {
-            var *cyc = &graph->cycles[c]
+    /// Every file of an import cycle's group (DepGraph::cycle_groups),
+    /// opened, lexed in full and its macro definitions registered BEFORE any
+    /// file is walked (PPWalker::collect_macros). The waves walk an importee
+    /// before its importer, and on a cycle one import always points the
+    /// other way: without this, the file walked first expanded none of the
+    /// macros of a file it imports. With it every file of the group sees
+    /// every macro the group defines, in either direction and whatever the
+    /// walk order; the macros of files the group imports from outside it are
+    /// registered before any member walks (DepGraph::order_cycle_groups).
+    /// Files off every cycle are untouched: lexed once, walked once.
+    priv fn _prelex_cycles(self, graph: *DepGraph, const groups: [[u32]]) {
+        for var c: usize = 0; c < groups.size(); ++c {
+            var *cyc = &groups[c]
             for var i: usize = 0; i < cyc->size(); ++i {
                 var fid = (*cyc)[i]
                 if self._prelexed.contains(fid as u64) {
@@ -1154,7 +1156,9 @@ pub class PreProcessor {
             }
         }
 
-        self._prelex_cycles(&graph)
+        var groups = graph.cycle_groups()
+        graph.order_cycle_groups(groups)
+        self._prelex_cycles(&graph, groups)
 
         // The scan resolved every import through the same resolver, so its
         // directory sweeps found nearly every module-name collision there

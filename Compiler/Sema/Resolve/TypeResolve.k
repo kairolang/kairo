@@ -4342,10 +4342,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 continue
             }
 
-            if !self.sc->rstate.type_done(e->base) {
-                self.dispatch_type(e->base)
-            }
-
+            self._resolve_base(qd, e)
             if e->base->canonical == &null {
                 continue
             }
@@ -4420,10 +4417,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 continue
             }
 
-            if !self.sc->rstate.type_done(e->base) {
-                self.dispatch_type(e->base)
-            }
-
+            self._resolve_base(id, e)
             if e->base->canonical == &null {
                 continue
             }
@@ -5259,15 +5253,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 continue
             }
 
-            // A class declared further down the file: its base is resolved
-            // here, in the class's own scope, as the walk will find it.
-            if self.sc->rstate.type_state(e->base) == ResolveState::Unresolved
-                && !self._foreign(cd) {
-                var saved = self._enter_decl_scope(cd)
-                self.dispatch_type(e->base)
-                self._leave_decl_scope(&saved)
-            }
-
+            self._resolve_base(cd, e)
             var *bc? = canon_unqual(e->base->canonical)
             if of != &null {
                 var *h? = Substitution(self.sc).base_through(of, e)
@@ -7008,6 +6994,23 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     priv fn _foreign(self, d: *Decl?) -> bool {
         var *c? = NameLookup::ctx_of(d)
         return c != &null && c != self.sc->ctx
+    }
+
+    /// `owner`'s `derives` edge `e`, resolved now when `owner` is this TU's
+    /// and the walk has not reached it yet (a class or interface further down
+    /// the file), in `owner`'s own scope, as the walk will resolve it. A
+    /// foreign owner's edge is only read: its TU resolved it in its own
+    /// scope, and resolving it again from here rewrites another TU's tree
+    /// with this TU's names, so what that TU compiles would follow its
+    /// importers.
+    priv fn _resolve_base(self, owner: *Decl, e: *Declarations::InheritEdge) {
+        if self.sc->rstate.type_state(e->base) != ResolveState::Unresolved || self._foreign(owner) {
+            return
+        }
+
+        var saved = self._enter_decl_scope(owner)
+        self.dispatch_type(e->base)
+        self._leave_decl_scope(&saved)
     }
 
     fn traverse_module_decl(self, n: *Declarations::ModuleDecl) -> *Declarations::ModuleDecl {
