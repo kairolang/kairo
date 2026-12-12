@@ -94,12 +94,24 @@ eval if backend!(wasip2, uefi) {
     pub eval UNIX_SOCKETS: bool = true
 }
 
-eval if !UNIX_SOCKETS {
-    /// What a socket speaks: IPv4 or IPv6. The tier's sockets have no Unix
-    /// family (`UNIX_SOCKETS`): naming one is a compile error.
+eval if backend!(wasip2) {
+    /// What a socket speaks: IPv4 or IPv6. wasi:sockets has no Unix family
+    /// (`UNIX_SOCKETS`): naming `Unix` is a compile error.
     pub enum Family derives u8 {
         V4,
         V6,
+        @unavailable("wasi:sockets has no Unix family: its sockets are TCP and UDP over IPv4 and IPv6")
+        Unix,
+    }
+} else if backend!(uefi) {
+    /// What a socket speaks: IPv4 or IPv6. The firmware's TCP and UDP
+    /// protocols have no Unix family (`UNIX_SOCKETS`): naming `Unix` is a
+    /// compile error.
+    pub enum Family derives u8 {
+        V4,
+        V6,
+        @unavailable("the firmware's TCP and UDP protocols have no Unix family: UEFI sockets are IPv4 and IPv6 only")
+        Unix,
     }
 } else {
     /// What a socket speaks: IPv4, IPv6 or a Unix socket's names.
@@ -568,9 +580,13 @@ extend OsAddr {
             o.put_family(af_unix(), size)
             return o
         }
+    } else if backend!(wasip2) {
+        @unavailable("wasi:sockets has no Unix family: its sockets are TCP and UDP over IPv4 and IPv6")
+        pub static fn unix(path: [const u8;]) panic(NetError!) -> OsAddr {
+            crash!("sys::net: a Unix socket address on a tier with none")
+        }
     } else {
-        /// The tier's sockets have no Unix family (`UNIX_SOCKETS`).
-        @unavailable("the tier's sockets have no Unix family")
+        @unavailable("the firmware's TCP and UDP protocols have no Unix family: UEFI sockets are IPv4 and IPv6 only")
         pub static fn unix(path: [const u8;]) panic(NetError!) -> OsAddr {
             crash!("sys::net: a Unix socket address on a tier with none")
         }

@@ -1710,11 +1710,16 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         var ok = true
         if declared != &null
-            && self.dyn()->reject_temp_array_view(
-                unwrap!(n->init),
-                declared,
-                "used to initialize a variable",
-            ) {
+            && (self.dyn()->reject_temp_array_view(
+                    unwrap!(n->init),
+                    declared,
+                    "used to initialize a variable",
+                )
+                || self.dyn()->reject_temp_conv_pointer(
+                    unwrap!(n->init),
+                    declared,
+                    n->range.start,
+                )) {
             ok = false
         } else if declared != &null {
             ok = self.dyn()->check_convertible(n->init, declared)
@@ -1962,6 +1967,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             unwrap!(n->value),
             "returned from a function",
             unwrap!(fr)->declared,
+            true,
+            n->range.start,
         )
 
         if unwrap!(fr)->declared != &null {
@@ -4577,6 +4584,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             n->value,
             "yielded from a generator",
             elem,
+            false,
         ) {
             return n
         }

@@ -7,7 +7,9 @@ The guest sees QEMU's slirp network: itself at 10.0.2.15, the host at 10.0.2.2, 
 10.0.2.3. The host side runs a TCP echo server and a UDP echo server on loopback ports of its own
 choosing, and the guest is told the ports in /net.cfg on its boot volume (`tcp=N udp=N`). The guest's
 port 7000 is forwarded to a host port; once it answers a connect there, the host sends "ping" and
-prints what comes back as `host: TEXT` after the guest's own output.
+prints what comes back as `host: TEXT` after the guest's own output. Where the host has IPv6 loopback
+the same two echo servers also run on ::1, which the guest reaches as fec0::2 (`tcp6=N udp6=N`).
+The machine gets a virtio RNG: EDK2's network drivers are not dispatched without an RNG protocol.
 """
 
 import argparse
@@ -81,14 +83,29 @@ def main():
     udp.bind(("127.0.0.1", 0))
     threading.Thread(target=tcp_echo, args=(tcp,), daemon=True).start()
     threading.Thread(target=udp_echo, args=(udp,), daemon=True).start()
+    cfg = f"tcp={tcp.getsockname()[1]} udp={udp.getsockname()[1]}"
+    try:
+        tcp6 = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+        tcp6.bind(("::1", 0))
+        tcp6.listen(8)
+        udp6 = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+        udp6.bind(("::1", 0))
+        threading.Thread(target=tcp_echo, args=(tcp6,), daemon=True).start()
+        threading.Thread(target=udp_echo, args=(udp6,), daemon=True).start()
+        cfg += f" tcp6={tcp6.getsockname()[1]} udp6={udp6.getsockname()[1]}"
+    except OSError:
+        pass
     fwd = free_port(socket.SOCK_STREAM)
     said = []
     with tempfile.TemporaryDirectory(prefix="kairo-net-") as td:
         with open(os.path.join(td, "net.cfg"), "w") as f:
-            f.write(f"tcp={tcp.getsockname()[1]} udp={udp.getsockname()[1]}\n")
+            f.write(cfg + "\n")
         threading.Thread(target=knock, args=(fwd, said, time.time() + a.timeout), daemon=True).start()
         r = subprocess.run([sys.executable, os.path.join(HERE, "uefi_run.py"), a.arch, a.image, "--files", td,
-                            "--netdev", f"user,hostfwd=tcp:127.0.0.1:{fwd}-:7000", "--timeout", str(a.timeout)])
+                            "--netdev", f"user,hostfwd=tcp:127.0.0.1:{fwd}-:7000", "--timeout", str(a.timeout),
+                            # EDK2's network drivers link DxeNetLib, whose depex is the RNG protocol: with no
+                            # RNG source (the default CPU has no RDRAND) none of them is dispatched
+                            "--qemu=-device virtio-rng-pci"])
     for line in said:
         print(f"host: {line}")
     return r.returncode

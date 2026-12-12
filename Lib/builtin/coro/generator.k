@@ -71,9 +71,9 @@ pub class <T> YieldPromise {
     /// records its address and suspends.
     ///
     /// ### Parameters
-    /// - `v`: Taken `@move` (`T&&`): the temporary lives to the end of the full `co_yield`
+    /// - `v`: Taken `@move`: the temporary lives to the end of the full `yield`
     ///   expression, which spans the suspension, so the reader sees it until the next
-    ///   resume. `@inout` alone cannot bind a temporary (P317, P324).
+    ///   resume. `@inout` alone cannot bind a temporary.
     pub inline fn yield_value(self, @move v: T) -> Suspend {
         self.cur = &v
         return Suspend {}

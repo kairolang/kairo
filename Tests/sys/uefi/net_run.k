@@ -2,8 +2,8 @@
 // QEMU's user-mode network (uefi_net_run.py): a TCP echo to a server on the
 // host, a UDP round trip, a lookup through the network's DNS, a listener the
 // host connects to, and two UDP sockets read through one poller. Runs only
-// where KAIRO_UEFI_NET names the arch: the distributions' OVMF has no stack
-// (net_nostack_run.k is the test for that).
+// where KAIRO_UEFI_NET names the arch (net_nostack_run.k is the test for
+// firmware without the stack).
 
 import os::uefi::misc::EfiResetShutdown
 import os::uefi::uefibasetype::{EFI_HANDLE, EFI_STATUS, EFI_SUCCESS}

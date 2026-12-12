@@ -26,6 +26,7 @@ import Location::SourceRange::SourceRange
 import Support::Ascii::{
     find,
     has_at,
+    has_word,
     is_ident_char,
     trim_start,
     utf8_next,
@@ -860,7 +861,7 @@ pub class TextSink derives EmitSink {
                     }
 
                     for var c: usize = 0; hoist && (c < nb_names.size()); ++c {
-                        if (nb_lines[c] >= k) && TextSink::_has_word_(piece, nb_names[c]) {
+                        if (nb_lines[c] >= k) && has_word(piece, nb_names[c]) {
                             hoist = false
                         }
                     }
@@ -1041,11 +1042,11 @@ pub class TextSink derives EmitSink {
             }
 
             // What C++ beyond the header can need the body for.
-            if TextSink::_has_word_(head, "constexpr")
-                || TextSink::_has_word_(head, "consteval")
-                || TextSink::_has_word_(head, "auto")
-                || TextSink::_has_word_(head, "static")
-                || TextSink::_has_word_(head, "extern")
+            if has_word(head, "constexpr")
+                || has_word(head, "consteval")
+                || has_word(head, "auto")
+                || has_word(head, "static")
+                || has_word(head, "extern")
                 || TextSink::_has_(head, "template<>")
                 || TextSink::_has_(head, "template <>") {
                 self.bodies_needed += 1
@@ -1073,8 +1074,8 @@ pub class TextSink derives EmitSink {
                 if qual {
                     held = (self._c_kind[c] == 0)
                         && (self._rec_depth[c] >= 2)
-                        && TextSink::_has_word_(t, name)
-                        && (!TextSink::_has_word_(t, "friend"))
+                        && has_word(t, name)
+                        && (!has_word(t, "friend"))
                         && TextSink::_class_name_(TextSink::_untemplate_all_(t)).is_empty()
                 } else {
                     // Any prototype on that line: an overload declared beside
@@ -1152,7 +1153,7 @@ pub class TextSink derives EmitSink {
     /// that is not a type or attribute spelling (`decltype(sizeof(0))`).
     priv static fn _fn_name_(const u: string, qual: *bool) -> string {
         *qual = false
-        if TextSink::_has_word_(u, "operator") {
+        if has_word(u, "operator") {
             *qual = TextSink::_has_(u, "::operator")
             return "operator"
         }
@@ -1862,27 +1863,6 @@ pub class TextSink derives EmitSink {
         }
 
         return n != z
-    }
-
-    /// `name` in `s` as a whole identifier.
-    priv static fn _has_word_(const s: string, const name: string) -> bool {
-        if name.is_empty() || (name.size() > s.size()) {
-            return false
-        }
-
-        for var i: usize = 0; (i + name.size()) <= s.size(); ++i {
-            if !has_at(s, i, name) {
-                continue
-            }
-
-            var before = (i > 0) && is_ident_char(s.data()[i - 1])
-            var after = ((i + name.size()) < s.size()) && is_ident_char(s.data()[i + name.size()])
-            if (!before) && (!after) {
-                return true
-            }
-        }
-
-        return false
     }
 
     priv static fn _trim_(const s: string) -> string {

@@ -36,6 +36,7 @@ import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::DeclName
 import AST::Context::SymbolTable::OverloadCell
 import AST::Context::TranslationUnit::TranslationUnit
+import AST::ExprFacts
 import AST::Kind::ExprKind::to_string
 import AST::LangItems::{
     FMT_ALT,
@@ -103,10 +104,16 @@ import AST::Node::Types::{
     FixedArrayType,
     FunctionPointerType,
 }
+import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
 import Lexer::Immediate::Immediate
 import Location::SourceLocation::SourceLocation
+import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
+import Sema::Check::ClassLifecycle::{
+    LifecycleTri,
+    lifecycle_of,
+}
 import Sema::Foreign::MacroConst::Report::report_foreign_use
 import Sema::Resolve::NameLookup::SemaLookupResult
 import Sema::SemaContext::LiteralCalls
@@ -135,6 +142,8 @@ import Sema::Type::OverloadResolution::{
     RANGE_HAS_BEGIN,
     RANGE_HAS_END,
 }
+import Sema::Type::Stmt::TyperFrame
+import Support::Ascii::has_word
 import Support::UTF8View::UTF8View
 import Token::Token::Token
 import Token::TokenKind::TokenKind
@@ -2496,10 +2505,19 @@ pub class <T: type> LiteralTyping {
     /// GeneratorEscapeCheck through the callee's summary (ParamEscapes).
     /// `to` is the slice the value lands in: a temporary array (`mk().arr`,
     /// `f()` returning `[T; N]`) viewed there dangles as a literal does.
-    /// Null for a position that only takes a literal.
-    fn reject_slice_literal(self, e: *Expr, const what: string, to: *Type? = null) -> bool {
+    /// Null for a position that only takes a literal. `stored` false: the
+    /// value is read before the temporary dies (a `yield`), so a pointer
+    /// from one (reject_temp_conv_pointer) is allowed there, as in an argument.
+    fn reject_slice_literal(self,
+                            e:          *Expr,
+                            const what: string,
+                            to:         *Type?         = null,
+                            stored:     bool           = true,
+                            stmt_at:    SourceLocation = SourceLocation::invalid()) -> bool {
         if !self.dyn()->tu.is_slice_literal(e) {
-            return to != &null && self.reject_temp_array_view(e, to, what)
+            return to != &null
+                && (self.reject_temp_array_view(e, to, what)
+                    || stored && self.reject_temp_conv_pointer(e, to, stmt_at))
         }
 
         self.dyn()->fail(
@@ -2531,6 +2549,153 @@ pub class <T: type> LiteralTyping {
         )
 
         return true
+    }
+
+    /// `e_in`, a temporary of a type with a destructor, converted to the
+    /// pointer `to` by an `@implicit op as`: the pointer points into an
+    /// object that dies at the end of the full-expression. Only an argument
+    /// may take one; the stored positions (the reject_slice_literal callers
+    /// and a `var` initializer) land here. A type whose destructor hangs on
+    /// a generic parameter is the instance's to judge. `stmt_at`: the first
+    /// token of the statement the value is in, where the caller knows it;
+    /// the fix-it binds the temporary to a `var` above it.
+    fn reject_temp_conv_pointer(self,
+                                e_in:    *Expr,
+                                to:      *Type?,
+                                stmt_at: SourceLocation = SourceLocation::invalid()) -> bool {
+        var e: *Expr? = self.dyn()->tu.strip_parens(e_in)
+        if e == &null || e->is_poisoned() || e->type_ == &null || !ExprFacts::is_temporary(e) {
+            return false
+        }
+
+        var tv: *Type? = canon_unqual(self.dyn()->tu.as_value(to))
+        if tv == &null || self.dyn()->tu.pointee(self.dyn()->tu.strip_nullable(tv)) == &null {
+            return false
+        }
+
+        var fu: *Type? = canon_unqual(self.dyn()->tu.as_value(e->type_))
+        if fu == &null
+            || fu == tv
+            || self.dyn()->conv.implicit_builtin(fu, tv) != ImplicitRank::None {
+            return false
+        }
+
+        var conv: *FunctionDecl? = self.dyn()->conv.implicit_op(unwrap!(fu), tv)
+        if conv == &null {
+            return false
+        }
+
+        var facts = lifecycle_of(self.dyn()->sc)->facts_of_type(fu)
+        if facts.trivial_dtor != LifecycleTri::No {
+            return false
+        }
+
+        var src = self.dyn()->tu.str(fu)
+        var b = self.dyn()->sc->diag->report(
+            DiagID::SC001E,
+            e->range.start,
+            f"the '{self.dyn()->tu.str(tv)}' this temporary '{src}' converts to would outlive it; the temporary is destroyed at the end of the statement",
+        )
+
+        b.first(e->range, "temporary converted to a pointer here")
+        b.note(conv->range.start, f"'{src}' converts through this 'op as'")->child_first(
+            conv->range,
+        )
+
+        b.note(
+            e->range.start,
+            "bind the temporary to a 'var' first and convert that; the pointer stays valid while the 'var' lives",
+        )
+
+        self._bind_temp_fixit(&b, e, stmt_at)
+        b.emit()
+        e->poison()
+        return true
+    }
+
+    /// reject_temp_conv_pointer's fix-it: `var tmp = <e>` on its own line
+    /// above the statement at `stmt_at`, and `tmp` for `e`. Only when the
+    /// statement starts its line: after other code a line insert would
+    /// split the line's first statement.
+    priv fn _bind_temp_fixit(self, b: *DiagBuilder, e: *Expr, stmt_at: SourceLocation) {
+        if !stmt_at.is_valid() {
+            return
+        }
+
+        var sm:  *SourceManager = self.dyn()->sc->ctx->sm
+        var col                 = sm->get_line_col(stmt_at).column
+        var line                = sm->get_full_line(stmt_at)
+        if col == 0 || line.size() < col - 1 {
+            return
+        }
+
+        var indent = ""
+        for var i: usize = 0; i + 1 < col; ++i {
+            var c = line.data()[i]
+            if c != (' ' as u8) && c != ('\t' as u8) {
+                return
+            }
+
+            indent.push(c)
+        }
+
+        var name = self._unused_local_name("tmp")
+        if name.is_empty() {
+            return
+        }
+
+        var text = self.dyn()->sc->ctx->get_spelling(e->range)
+        b->insert(
+            stmt_at,
+            f"var {name} = {text}\n{indent}",
+            "bind the temporary to a 'var' first",
+        )
+
+        b->fix(e->range, name, f"convert '{name}'")
+    }
+
+    /// `base`, else `base2`, `base3`, ...: the first that the enclosing
+    /// function's text never names and no file-scope declaration takes, so
+    /// a `var` of that name inserted in the body neither clashes with nor
+    /// shadows anything the body reads. Empty when none of the first 99 is free.
+    priv fn _unused_local_name(self, const base: string) -> string {
+        var body                  = ""
+        var frames: *[TyperFrame] = &self.dyn()->frames
+        var n                     = frames->size()
+        for var i: usize = 0; i < n; ++i {
+            var fdecl: *FunctionDecl? = (*frames)[n - 1 - i].fn_decl
+            if fdecl != &null {
+                body = self.dyn()->sc->ctx->get_spelling(fdecl->range)
+                break
+            }
+        }
+
+        var file_tu: *TranslationUnit? = self.dyn()->sc->tu
+        for var k: usize = 1; k < 100; ++k {
+            var name: string = if (k == 1) => (base.copy()) else => f"{base}{k}"
+            if has_word(body, name) {
+                continue
+            }
+
+            if file_tu != &null {
+                var imm = self.dyn()->sc->imm_table()->intern_ident_copy(
+                    name.copy(),
+                )
+
+                var r: SemaLookupResult = self.dyn()->sc->lookup.unqualified(
+                    unwrap!(file_tu),
+                    DeclName::ident(imm),
+                )
+
+                if r.found() {
+                    continue
+                }
+            }
+
+            return name
+        }
+
+        return ""
     }
 
     /// An array is initialized from a list literal and from nothing else:

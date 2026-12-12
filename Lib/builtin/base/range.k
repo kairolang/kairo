@@ -1,6 +1,7 @@
 /// builtin/base/range.k
 
 import base::c_char::*
+import base::cmp::*
 
 /// A foreign string-like value: a pointer to its first char and a byte count.
 /// Structural, so nothing declares it: `cxx::std::string`,
@@ -42,6 +43,19 @@ pub struct <T> Range {
     var end: T
     /// True for `a..=b`, false for `a..b`.
     var inclusive: bool = false
+}
+
+extend <T impl Ord> Range<T> {
+    /// `x in a..b` and `x in a..=b`: `a <= x`, and `x < b` (`x <= b` when
+    /// inclusive). Only compares, never steps, so `a..a` and a range with
+    /// `b < a` hold nothing, `a..=a` holds `a`, and `T` needs no `++`.
+    pub fn op in (const self, const x: T) -> bool {
+        if !(self.begin <= x) {
+            return false
+        }
+
+        return if self.inclusive => x <= self.end else => x < self.end
+    }
 }
 
 /// A range with no end: `a..`, or `..` as `begin: 0` (a `RangeFrom<usize>`).

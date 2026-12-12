@@ -225,6 +225,27 @@ pub fn has_at(const s: string, i: usize, const w: string) -> bool {
     return true
 }
 
+/// `name` in `s` as a whole identifier: no identifier byte on either side.
+pub fn has_word(const s: string, const name: string) -> bool {
+    if name.is_empty() || (name.size() > s.size()) {
+        return false
+    }
+
+    for var i: usize = 0; (i + name.size()) <= s.size(); ++i {
+        if !has_at(s, i, name) {
+            continue
+        }
+
+        var before = (i > 0) && is_ident_char(s.data()[i - 1])
+        var after = ((i + name.size()) < s.size()) && is_ident_char(s.data()[i + name.size()])
+        if (!before) && (!after) {
+            return true
+        }
+    }
+
+    return false
+}
+
 /// glob_match of `pat` from byte `p0` against `text` from byte `t0`.
 /// Backtracks at each star; patterns are a few bytes, paths a few dozen.
 priv fn _glob_from(const pat: string, p0: usize, const text: string, t0: usize) -> bool {

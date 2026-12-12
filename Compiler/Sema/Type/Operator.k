@@ -4752,7 +4752,14 @@ pub class <T: type> OperatorTyping {
             self.dyn()->callable_for_target(n->rhs, lt)
             var typed = !self.dyn()->propagate(n, n->rhs)
             var ok    = typed
-            if ok && self.dyn()->reject_slice_literal(n->rhs, "assigned to a slice", lt) {
+            if ok
+                && self.dyn()->reject_slice_literal(
+                    n->rhs,
+                    "assigned to a slice",
+                    lt,
+                    true,
+                    n->range.start,
+                ) {
                 self.dyn()->poison_only(n)
                 ok = false
             }

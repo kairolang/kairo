@@ -462,12 +462,14 @@ priv fn proto_guid(v6: bool, dgram: bool) -> efi_base::EFI_GUID {
     return if v6 => t6::EFI_TCP6_PROTOCOL_GUID else => t4::EFI_TCP4_PROTOCOL_GUID
 }
 
-// What a network interface's IP4 Config2 says of data type `kind`, in a
-// buffer the call sizes from the firmware's own answer (EFI_BUFFER_TOO_SMALL
-// names the size). The buffer, to be freed with free_raw(.., *cap, 8); null
-// when the data is not there.
-priv fn config_data(cp:         unsafe *cfg2::EFI_IP4_CONFIG2_PROTOCOL,
-                    kind:       cfg2::EFI_IP4_CONFIG2_DATA_TYPE,
+// What a network interface's IP4 Config2 (IP6 Config with `v6`; the two
+// protocols' GetData match) says of data type `kind`, in a buffer the call
+// sizes from the firmware's own answer (EFI_BUFFER_TOO_SMALL names the size).
+// The buffer, to be freed with free_raw(.., *cap, 8); null when the data is
+// not there.
+priv fn config_data(cp:         unsafe *void,
+                    v6:         bool,
+                    kind:       u32,
                     @inout cap: usize,
                     @inout got: usize) unsafe -> unsafe *u8 {
     var buf: unsafe *u8 = &null
@@ -478,11 +480,23 @@ priv fn config_data(cp:         unsafe *cfg2::EFI_IP4_CONFIG2_PROTOCOL,
         const unsafe *sp                        = unsafe &size
         const unsafe *bp                        = unsafe (buf as unsafe *void)
         var          r:    efi_base::EFI_STATUS = 0
-        cold::firmware(
-            fn ()|cp, kind, sp, bp, *r| {
-                *r = unsafe cp->GetData(cp, kind, sp, bp)
-            },
-        )
+        if v6 {
+            const unsafe *p6 = (cp as unsafe *efi_misc::EFI_IP6_CONFIG_PROTOCOL)
+            const        k6  = kind as efi_misc::EFI_IP6_CONFIG_DATA_TYPE
+            cold::firmware(
+                fn ()|p6, k6, sp, bp, *r| {
+                    *r = unsafe p6->GetData(p6, k6, sp, bp)
+                },
+            )
+        } else {
+            const unsafe *p4 = (cp as unsafe *cfg2::EFI_IP4_CONFIG2_PROTOCOL)
+            const        k4  = kind as cfg2::EFI_IP4_CONFIG2_DATA_TYPE
+            cold::firmware(
+                fn ()|p4, k4, sp, bp, *r| {
+                    *r = unsafe p4->GetData(p4, k4, sp, bp)
+                },
+            )
+        }
 
         if !failed(r) {
             got = size as usize
@@ -525,8 +539,9 @@ priv fn station_of(nic: unsafe *void, @inout mask: u32) -> u32 {
     var cap: usize = 0
     var got: usize = 0
     const unsafe *buf = unsafe config_data(
-        cp,
-        cfg2::Ip4Config2DataTypeInterfaceInfo,
+        unsafe (cp as unsafe *void),
+        false,
+        cfg2::Ip4Config2DataTypeInterfaceInfo as u32,
         &cap,
         &got,
     )
@@ -549,12 +564,26 @@ priv fn station_of(nic: unsafe *void, @inout mask: u32) -> u32 {
     return ip
 }
 
+// One step of waiting for an interface's configuration: false once DHCP_NS
+// has gone by since `start`.
+priv fn config_wait(start: u64) -> bool {
+    if time::monotonic_ns() - start >= DHCP_NS {
+        return false
+    }
+
+    var none: unsafe *void = &null
+    sock::wait_events(unsafe &none, 0, 50000000)
+    return true
+}
+
 // Waits for an interface's DHCP to give it an address; the address, or 0.
 // The interface is left alone when it was set up by hand (the policy is
 // static and a manual address is stored): the policy is kept across resets,
 // so changing it would change the machine's configuration for good. An
 // interface on the static policy with no manual address is taken as not
-// configured, and is asked for DHCP.
+// configured, and is asked for DHCP: the firmware's IP4 driver makes the
+// same change itself when an instance that uses the default address is
+// configured on such an interface.
 priv fn dhcp(nic: unsafe *void, @inout mask: u32) -> u32 {
     const unsafe *cp = unsafe (handle_protocol(nic, cfg2::EFI_IP4_CONFIG2_PROTOCOL_GUID) as unsafe *cfg2::EFI_IP4_CONFIG2_PROTOCOL)
     if cp == &null {
@@ -566,8 +595,9 @@ priv fn dhcp(nic: unsafe *void, @inout mask: u32) -> u32 {
     var dhcp_now       = false
     unsafe {
         const unsafe *pol = config_data(
-            cp,
-            cfg2::Ip4Config2DataTypePolicy,
+            (cp as unsafe *void),
+            false,
+            cfg2::Ip4Config2DataTypePolicy as u32,
             &cap,
             &got,
         )
@@ -579,8 +609,9 @@ priv fn dhcp(nic: unsafe *void, @inout mask: u32) -> u32 {
 
         if !dhcp_now {
             const unsafe *man = config_data(
-                cp,
-                cfg2::Ip4Config2DataTypeManualAddress,
+                (cp as unsafe *void),
+                false,
+                cfg2::Ip4Config2DataTypeManualAddress as u32,
                 &cap,
                 &got,
             )
@@ -622,18 +653,137 @@ priv fn dhcp(nic: unsafe *void, @inout mask: u32) -> u32 {
             return ip
         }
 
-        if time::monotonic_ns() - start >= DHCP_NS {
+        if !config_wait(start) {
             return 0
         }
+    }
+}
 
-        var none: unsafe *void = &null
-        sock::wait_events(unsafe &none, 0, 50000000)
+// Whether IP6 Config reports an address of the interface beyond its
+// link-local one.
+priv fn global6(cp: unsafe *efi_misc::EFI_IP6_CONFIG_PROTOCOL) -> bool {
+    var cap:  usize = 0
+    var got:  usize = 0
+    var found       = false
+    unsafe {
+        const unsafe *buf = config_data(
+            (cp as unsafe *void),
+            true,
+            efi_misc::Ip6ConfigDataTypeInterfaceInfo as u32,
+            &cap,
+            &got,
+        )
+
+        if buf == &null {
+            return false
+        }
+
+        const unsafe *info = (buf as unsafe *efi_misc::EFI_IP6_CONFIG_INTERFACE_INFO)
+        for var i: u32 = 0; i < info->AddressInfoCount; ++i {
+            const unsafe *a = info->AddressInfo + i as usize
+            const        b0 = a->Address.Addr[0]
+            const        b1 = a->Address.Addr[1]
+            // fe80::/10 is link-local, every interface has one
+            if !(b0 == 0xFE && (b1 & 0xC0) == 0x80) {
+                found = true
+            }
+        }
+
+        free_raw(buf, cap, 8)
+    }
+
+    return found
+}
+
+// Whether an interface has, or gets within DHCP_NS, an IPv6 address beyond
+// its link-local one. IP6 Config's policy starts as manual, under which
+// router advertisements configure nothing; an interface on the manual
+// policy with no manual address is switched to automatic, as the firmware's
+// own IPv6 boot paths do, and the change is kept across resets as IPv4's
+// is. One with manual addresses is left alone. An interface without IP6
+// Config is used as it is.
+priv fn auto6(nic: unsafe *void) -> bool {
+    const unsafe *cp = unsafe (handle_protocol(nic, efi_misc::EFI_IP6_CONFIG_PROTOCOL_GUID) as unsafe *efi_misc::EFI_IP6_CONFIG_PROTOCOL)
+    if cp == &null {
+        return true
+    }
+
+    if global6(cp) {
+        return true
+    }
+
+    var cap:    usize = 0
+    var got:    usize = 0
+    var is_auto       = false
+    unsafe {
+        const unsafe *pol = config_data(
+            (cp as unsafe *void),
+            true,
+            efi_misc::Ip6ConfigDataTypePolicy as u32,
+            &cap,
+            &got,
+        )
+
+        if pol != &null {
+            is_auto = *(pol as unsafe *u32) == (efi_misc::Ip6ConfigPolicyAutomatic as u32)
+            free_raw(pol, cap, 8)
+        }
+
+        if !is_auto {
+            const unsafe *man = config_data(
+                (cp as unsafe *void),
+                true,
+                efi_misc::Ip6ConfigDataTypeManualAddress as u32,
+                &cap,
+                &got,
+            )
+
+            if man != &null {
+                free_raw(man, cap, 8)
+                if got != 0 {
+                    return false
+                }
+            }
+        }
+    }
+
+    if !is_auto {
+        var          policy: u32                  = efi_misc::Ip6ConfigPolicyAutomatic as u32
+        const unsafe *pp                          = unsafe (&policy as unsafe *void)
+        var          r:      efi_base::EFI_STATUS = 0
+        cold::firmware(
+            fn ()|cp, pp, *r| {
+                *r = unsafe cp->SetData(
+                    cp,
+                    efi_misc::Ip6ConfigDataTypePolicy,
+                    4,
+                    pp,
+                )
+            },
+        )
+
+        // EFI_NOT_READY: the configuration is under way
+        if failed(r) && r != efi_base::EFI_NOT_READY {
+            return false
+        }
+    }
+
+    const start = time::monotonic_ns()
+    loop {
+        if global6(cp) {
+            return true
+        }
+
+        if !config_wait(start) {
+            return false
+        }
     }
 }
 
 // The interface a socket or a lookup uses: with a local IPv4 address `want`,
 // the one that has it; else the first with an address, else the first after
-// DHCP. IPv6 takes the first.
+// DHCP. IPv6 takes the first, once it has an address beyond its link-local
+// one (auto6).
 priv fn pick_nic(v6:          bool,
                  g:           efi_base::EFI_GUID,
                  want:        u32,
@@ -650,7 +800,9 @@ priv fn pick_nic(v6:          bool,
     var cmask:  u32          = 0
     unsafe {
         if v6 {
-            chosen = *list
+            if auto6(*list) {
+                chosen = *list
+            }
         } else {
             var first: unsafe *void = &null
             for var i: u64 = 0; i < n; ++i {
@@ -960,6 +1112,21 @@ priv fn configure_code(r: efi_base::EFI_STATUS) -> i32 {
     return code_of(r)
 }
 
+// The control option every TCP instance is configured with. The firmware
+// reads every field of an option it is given and takes a zero boolean as
+// off, so the booleans carry the stack's own defaults (timestamps and window
+// scaling on) and Nagle's algorithm follows set_nodelay; a zero number is the
+// stack's default. TimeWaitTimeout 0 turns TIME_WAIT off, as the firmware's
+// own TCP users configure it: the close token is signalled only once the
+// connection is CLOSED, and TIME_WAIT would hold that back past the bound a
+// close waits. EFI_TCP6_OPTION has this record's layout.
+priv fn tcp_option(opt: unsafe *t4::EFI_TCP4_OPTION, nodelay: bool) unsafe {
+    zero((opt as unsafe *u8), sizeof t4::EFI_TCP4_OPTION)
+    opt->EnableNagle         = (!nodelay) as u8
+    opt->EnableTimeStamp     = 1
+    opt->EnableWindowScaling = 1
+}
+
 // Configures the child, or resets it. TCP: active or passive.
 priv fn tcp_configure(s: unsafe *Sock, active: bool, reset: bool) unsafe -> efi_base::EFI_STATUS {
     var r: efi_base::EFI_STATUS = 0
@@ -978,7 +1145,6 @@ priv fn tcp_configure(s: unsafe *Sock, active: bool, reset: bool) unsafe -> efi_
         var cfg: t6::EFI_TCP6_CONFIG_DATA
         var opt: t6::EFI_TCP6_OPTION
         zero((unsafe &cfg as unsafe *u8), sizeof t6::EFI_TCP6_CONFIG_DATA)
-        zero((unsafe &opt as unsafe *u8), sizeof t6::EFI_TCP6_OPTION)
         cfg.HopLimit = 64
         put6(unsafe &cfg.AccessPoint.StationAddress.Addr[0], s->local)
         cfg.AccessPoint.StationPort = s->local.port
@@ -988,9 +1154,12 @@ priv fn tcp_configure(s: unsafe *Sock, active: bool, reset: bool) unsafe -> efi_
             cfg.AccessPoint.ActiveFlag = 1
         }
 
-        if s->nodelay {
-            cfg.ControlOption = unsafe &opt
-        }
+        tcp_option(
+            ((unsafe &opt as unsafe *void) as unsafe *t4::EFI_TCP4_OPTION),
+            s->nodelay,
+        )
+
+        cfg.ControlOption = unsafe &opt
 
         const unsafe *cp = unsafe &cfg
         cold::firmware(
@@ -1016,7 +1185,6 @@ priv fn tcp_configure(s: unsafe *Sock, active: bool, reset: bool) unsafe -> efi_
     var cfg: t4::EFI_TCP4_CONFIG_DATA
     var opt: t4::EFI_TCP4_OPTION
     zero((unsafe &cfg as unsafe *u8), sizeof t4::EFI_TCP4_CONFIG_DATA)
-    zero((unsafe &opt as unsafe *u8), sizeof t4::EFI_TCP4_OPTION)
     cfg.TimeToLive = 64
     // the address a socket binds to is its interface's own (pick_nic chose the interface by it), so the
     // default address is that address, and the instance needs no route of its own
@@ -1028,9 +1196,8 @@ priv fn tcp_configure(s: unsafe *Sock, active: bool, reset: bool) unsafe -> efi_
         cfg.AccessPoint.ActiveFlag = 1
     }
 
-    if s->nodelay {
-        cfg.ControlOption = unsafe &opt
-    }
+    tcp_option(unsafe &opt, s->nodelay)
+    cfg.ControlOption = unsafe &opt
 
     const unsafe *cp = unsafe &cfg
     cold::firmware(

@@ -5,8 +5,9 @@ configure(config) adds
                         EDK2's headers among them)
   uefi-run-<arch>       QEMU and UEFI firmware for the arch are installed (uefi_run.find)
   uefi-net-<arch>       that firmware has the network stack (MNP, IP4, TCP4, UDP4, DNS4): asserted by
-                        naming the arch in KAIRO_UEFI_NET (a space or comma list), since the
-                        distributions' OVMF builds have none
+                        naming the arch in KAIRO_UEFI_NET (a space or comma list), since not every
+                        build has it (edk2's OVMF does by default; KAIRO_UEFI_FIRMWARE_<ARCH> names
+                        another firmware file)
   %uefi_net_run         `%uefi_net_run <arch> <image.efi>`: a run with a user-mode network card and
                         peers on the host (uefi_net_run.py)
   %uefi_run             the runner: `%uefi_run <arch> <image.efi> [--until TEXT]`

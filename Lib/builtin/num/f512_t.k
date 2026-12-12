@@ -203,7 +203,7 @@ pub class F512 {
 
     // The arches clang gives __bf16 (fmt_buf.k says why there is no macro),
     // but wasm: there a bf16 value's mere passing calls compiler-rt's
-    // __truncsfbf2 with the wrong signature (P706), a link warning in every
+    // __truncsfbf2 with the wrong signature, a link warning in every
     // program.
     eval if defined!(__x86_64__) || defined!(__i386__) || defined!(__aarch64__) || defined!(__arm__)
          || defined!(__riscv) || defined!(__loongarch__) {
@@ -422,8 +422,8 @@ pub class F512 {
     }
 
     /// Appends self to `b` as an f-string hole, honouring the sign bit of -0.0 and NaN: what
-    /// `{x}` on an `f512` lowers to (FStringLowering calls `x.fmt_put_(&buf, spec)`; a put on
-    /// FmtBuf would name the type, P723). Precision, width, fill and alignment come from `spec`;
+    /// `{x}` on an `f512` lowers to (`x.fmt_put_(&buf, spec)`, a method on the value: a put on
+    /// FmtBuf would have to name the type). Precision, width, fill and alignment come from `spec`;
     /// the `e` base selects exponent form, `E` with the upper flag. The shortest form has at
     /// most 149 significant digits; a precision gives at most 600.
     pub fn fmt_put_(const self, b: *FmtBuf, spec: u64) {

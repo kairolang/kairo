@@ -2959,7 +2959,36 @@ static void os_fw_tail(struct os_core *c, uintptr_t *frame, int forced) {
 }
 
 static uint32_t  os_mp_ids[OS_MAX_CORES];
+static int       os_mp_n;    /* os_mp_ids listed before ExitBootServices with no scheduler yet */
 static uintptr_t os_ap_page; /* the trampoline page, kept from before ExitBootServices */
+
+/* The phase the scheduler owns after ExitBootServices: the firmware's
+ * gates put back, the boot core's own tables and timer, every other core
+ * by INIT-SIPI from the page taken before the exit. For a scheduler that
+ * ran through the exit and one started after it. Interrupts off. */
+static void os_own_phase(void) {
+    os_fw_unwrap();
+    /* no GDT/TSS for the boot core: the others would have none to copy */
+    if (os_bsp_own()) {
+        os_start_aps(os_ap_page);
+    }
+}
+
+/* Scheduler start after ExitBootServices: the own phase at once, with the
+ * cores MP Services listed before the exit (os_thread_ebs_before); MP
+ * Services and the gates are gone. Interrupts off. */
+static void os_smp_own_start(void) {
+    os_bsp_snapshot();
+    if (os_lapic_mode()) {
+        OS_BSP->hwid = os_lapic_id();
+        for (int i = 0; i < os_mp_n; ++i) {
+            if (os_apic_reachable(os_mp_ids[i]) && !os_core_new(os_mp_ids[i])) {
+                break;
+            }
+        }
+    }
+    os_own_phase();
+}
 
 /* Scheduler start under boot services: the IDT the lent cores load, the
  * boot core's wrapped gates, then each usable core MP Services lists, lent
@@ -3326,7 +3355,13 @@ static int os_sched_start(void) {
     os_smp_bare_start();
     __asm__ volatile("sti" ::: "memory");
 #elif defined(OS_UEFI_X86)
-    os_smp_fw_start();
+    if (os_uefi_exited) {
+        os_irq_save();
+        os_smp_own_start();
+        __asm__ volatile("sti" ::: "memory");
+    } else {
+        os_smp_fw_start();
+    }
 #endif
     return 1;
 }
@@ -3366,6 +3401,13 @@ __attribute__((used, noreturn)) void os_thread_start(void) {
 void os_thread_ebs_before(void) {
 #if defined(OS_UEFI_X86)
     if (!__atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
+        /* a scheduler started after the exit can no longer ask MP Services
+         * for the cores or the firmware for a low page */
+        uintptr_t numbers[OS_MAX_CORES];
+        os_mp_n = os_uefi_mp_list(os_mp_ids, numbers, OS_MAX_CORES - 1);
+        if (os_mp_n > 0 && !os_ap_page) {
+            os_ap_page = os_uefi_low_page();
+        }
         return;
     }
     os_frozen = 1;
@@ -3383,11 +3425,7 @@ void os_thread_ebs_after(int ok) {
     }
     uintptr_t f = os_irq_save();
     if (ok) {
-        os_fw_unwrap();
-        if (os_have_lapic) {
-            os_bsp_own();
-            os_start_aps(os_ap_page);
-        }
+        os_own_phase();
     } else {
         for (uint32_t i = 1; i < os_ncores; ++i) {
             if (os_cores[i].state == OS_CORE_FIRMWARE) {

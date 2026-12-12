@@ -306,9 +306,10 @@ fn maker(arg: unsafe *void) {
     const k = unsafe (arg as usize)
     var made_n: u32 = 0
     for var i: i32 = 0; i < FILES; ++i {
-        // the taker keeps up: at most 300 files ahead of it, so the journal
-        // never fills
-        while made_n > __builtin_atomic_load(&seen_n[k], MemoryOrder::Acquire) + 300 {
+        // the taker keeps up: at most 100 files ahead of it, so the journal
+        // never fills: C, M and D of a file, in two watches, are 138 bytes,
+        // and both threads at the limit hold about 28 KiB of the 64
+        while made_n > __builtin_atomic_load(&seen_n[k], MemoryOrder::Acquire) + 100 {
             osthread::yield_now()
         }
 

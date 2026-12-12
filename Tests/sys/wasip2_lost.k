@@ -18,12 +18,12 @@ fn main() -> i32 {
 // RUN: { %kairo --type-check-only --sys-dir %t.sys --target wasm32-wasi %S/wasip2_lib/use_net.k || true; } 2>&1 | %FileCheck --check-prefix=P1 %s
 // LOST-DAG: error [R010E]: "dl does not exist on wasip2: a shared library needs a loader and a file system to load from"
 // LOST-DAG: error [R010E]: "osthread does not exist on wasip2: WASI without wasi-threads runs one thread"
-// LOST-DAG: error [R010E]: "pipe does not exist on wasip2: its stand-in (a ring buffer between two handles) is not written yet"
+// LOST-DAG: error [R010E]: "pipe does not exist on wasip2: WASI has no call that makes a pipe, and sys has no stand-in for one there"
 // LOST-DAG: error [R010E]: "process does not exist on wasip2: the tier runs one program and cannot start another"
 // LOST-DAG: error [R010E]: "signal does not exist on wasip2: WASI delivers no signals"
 // UNAVAIL-DAG: use_unavailable.k:{{[0-9]+}}:{{[0-9]+}}: error [SC396E]: 'set_nodelay' is unavailable: wasi:sockets has no TCP_NODELAY: the host decides when a stream's bytes go
 // UNAVAIL-DAG: use_unavailable.k:{{[0-9]+}}:{{[0-9]+}}: error [SC396E]: 'nodelay' is unavailable: wasi:sockets has no TCP_NODELAY: the host decides when a stream's bytes go
 // UNAVAIL-DAG: use_unavailable.k:{{[0-9]+}}:{{[0-9]+}}: error [SC396E]: 'set_linger' is unavailable: wasi:sockets has no SO_LINGER: a close always sends the rest in the background
-// UNAVAIL-DAG: use_unavailable.k:{{[0-9]+}}:{{[0-9]+}}: error [SC396E]: 'unix' is unavailable: the tier's sockets have no Unix family
+// UNAVAIL-DAG: use_unavailable.k:{{[0-9]+}}:{{[0-9]+}}: error [SC396E]: 'unix' is unavailable: wasi:sockets has no Unix family: its sockets are TCP and UDP over IPv4 and IPv6
 // P1: error [R010E]: "net does not exist on wasi: WASI preview 1 cannot create, bind or connect a socket, nor look up a name; target wasm32-wasip2, whose wasi:sockets can"
 // FAMILY: use_unix_family.k:{{[0-9]+}}:{{[0-9]+}}: error [{{[A-Z0-9]+}}]: {{.*}}Unix

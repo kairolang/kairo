@@ -97,6 +97,7 @@ builtins/base/iter_from_iterator.k	lib.iter	-
 builtins/base/iter_run.k	lib.iter	generators,iter.for-loops
 builtins/base/iter_yield_bound.k	generators	iface.conformance,lib.iter
 builtins/base/prim_bounds.k	iface.conformance	lib.map-set,lib.root
+builtins/base/range_contains_run.k	iter.for-loops	ops.overloading
 builtins/base/range_cxx.k	iface.conformance	cxx.std-containers,cxx.types
 builtins/base/static_arena_run.k	alloc.heap	alloc.scoped,lib.root
 builtins/base/static_heap_churn_program.k	alloc.global	alloc.heap,lib.string,lib.vector
@@ -244,6 +245,8 @@ builtins/map/set_api_run.k	lib.map-set	-
 builtins/map/try_insert_insert_new.k	lib.map-set	panic.try-catch,null.operators
 builtins/native_conformance.k	iface.conformance	lib.map-set,cxx.types
 builtins/native_conformance_ir.k	iface.witnesses	iface.conformance
+builtins/op_in_enum_element_run.k	iface.conformance	ops.overloading,lib.vector,lib.map-set
+builtins/op_in_nullable_element_run.k	iface.conformance	ops.overloading,lib.vector
 builtins/ported/fmt/bug_generic_hole_extension_repr.k	fmt.fstrings	generics.unbounded,extend,conv.user
 builtins/ported/fmt/bug_hole_read_order.k	fmt.fstrings	lower.sequencing
 builtins/ported/fmt/bug_wide_negative_literal.k	expr.literals	types.primitives,lex.literals
@@ -2155,6 +2158,7 @@ codegen/oop/spec_devirt.k	opt.devirt	class.virtual,cg.options
 codegen/oop/spec_devirt_cxx_subclass.k	opt.devirt	cxx.calls,class.virtual
 codegen/oop/spec_devirt_disable.k	opt.devirt	opt.pipeline
 codegen/oop/spec_devirt_disable_single.k	opt.devirt	opt.pipeline
+codegen/oop/temp_conv_pointer_run.k	conv.user	expr.literals
 codegen/oop/virtual_diamond.k	class.virtual	layout.records
 codegen/oop/virtual_dispatch.k	class.virtual	life.destruction
 codegen/oop/virtual_interface.k	iface.witnesses	class.virtual
@@ -2961,6 +2965,7 @@ os/uefi/threads_ebs_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_fwstack_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_heap_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_join_uefi.k	os.raw	sys.gen,target.uefi
+os/uefi/threads_late_ebs_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_many_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_preempt_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_sleepy_uefi.k	os.raw	sys.gen,target.uefi
@@ -3951,6 +3956,7 @@ sema/check/struct_memberwise_disagree.k	iface.conformance	ops.overloading,diag.r
 sema/check/struct_memberwise_missing.k	iface.conformance	ops.overloading,diag.rendering
 sema/check/subscript_value_err.k	ops.overloading	ops.subscript,sema.const
 sema/check/temp_array_view_escape_errors.k	lib.slice	arrays,expr.literals
+sema/check/temp_conv_pointer_errors.k	conv.user	expr.literals,lib.slice
 sema/check/temp_vector_view_escape_errors.k	lib.slice	lib.vector,expr.literals
 sema/check/temporary_field_write.k	sema.const	ops.overloading,life.destruction
 sema/check/transfer_attr_free_fn.k	attrs	life.special-members
@@ -5454,6 +5460,8 @@ sys/uefi/net_fake_threads_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/net_nostack_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/net_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/net_type_check.k	sys.gen	os.raw,target.uefi
+sys/uefi/net_unix_family_type_check.k	sys.gen	os.raw,target.uefi,target.wasm
+sys/uefi/net_v6_close_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/pipe_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/rand_aarch64_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/rand_riscv64_run.k	sys.gen	os.raw,target.uefi
