@@ -410,7 +410,15 @@ extend CompilerInstance {
         // Before the SDK check: a macOS / MSVC root staged by hand (ksys
         // ensure --input, the SDK= of the scripts) serves any host.
         var cache = SysCache(SysCache::default_root())
-        var cached = if (cache.root.is_empty()) => ("") else => cache.lookup(name)
+        // An entry built under another share tree is stale (its key names
+        // every input's hash): a miss, so the ensure below re-keys it. SDK
+        // roots are not built from the share, and no share means no check.
+        var cached = if (cache.root.is_empty()) => ("")
+                     else => cache.lookup_current(
+                         name,
+                         ShareTree::for_cached_root(sdk),
+                     )
+
         if !cached.is_empty()
             && LinkFS::is_file(
                 LinkText::join(cached.copy(), SysrootManifest::file_name()),
@@ -883,6 +891,17 @@ extend CompilerInstance {
             unsafe ((env_sr.data() as unsafe *const u8) as *const u8),
             env_sr.size(),
         )
+
+        // The library tests one name per family: every gnueabihf, gnux32,
+        // gnuabi64 ... spelling is gnu, every musl* is musl, eabihf is eabi.
+        var env_e = env_tt.getEnvironment()
+        if env_tt.isGNUEnvironment() {
+            env_nm = "gnu"
+        } else if env_tt.isMusl() {
+            env_nm = "musl"
+        } else if env_e == llvm::Triple::EABIHF {
+            env_nm = "eabi"
+        }
 
         if env_nm.is_empty() {
             env_nm = "unknown"

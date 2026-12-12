@@ -221,7 +221,7 @@ pub class SysGen {
         // have finished the root while this one waited.
         var done_dir = c.sysroot_dir(p.key)
         if LinkFS::is_file(done_dir.copy() + "/.ok") {
-            if !c.publish(p.target.name, p.key) {
+            if !c.publish(p.target.name, p.key, p.share.dir) {
                 return out.fail(
                     f"cannot write {c.root}/by-name/{p.target.name}",
                     "",
@@ -237,7 +237,7 @@ pub class SysGen {
         }
 
         path = done_dir.copy()
-        return c.publish(p.target.name, p.key)
+        return c.publish(p.target.name, p.key, p.share.dir)
     }
 
     /// `ksys tables <target> --out DIR`: the runtimes tables the builtins

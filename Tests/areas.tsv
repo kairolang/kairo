@@ -681,8 +681,10 @@ cli/driver/stats.k	drv.info	drv.pipeline
 cli/driver/std_dir_alone.k	mod.prelude	drv.cli,resolve.members
 cli/driver/syntax_only.k	drv.pipeline	conv.primitive
 cli/driver/sysroot.k	drv.target	tools.kcc
+cli/driver/sysroot_cache_share_stamp.k	drv.target	tools.kcc,drv.caches,ksys.core
 cli/driver/target_armv7_windows_thumb.k	target.windows	drv.target,cg.backend
 cli/driver/target_canonical.k	drv.target	tools.kcc,drv.caches
+cli/driver/target_env_macro.k	drv.target	tools.kcc
 cli/driver/target_os_floor.k	drv.target	tools.kcc,link.macho
 cli/driver/threads.k	link.core	drv.cli
 cli/driver/time_trace.k	drv.info	cg.backend
@@ -742,6 +744,7 @@ cli/kcc/kcc_driver.k	tools.kcc	drv.info,drv.pipeline,cg.options,diag.registry
 cli/kcc/kcc_dtor_in_variant.k	life.destruction	finally,cxx.args
 cli/kcc/kcc_dynamiclib_framework_rdynamic.k	tools.kcc	link.elf,link.macho
 cli/kcc/kcc_eq_hash_key.k	ops.overloading	cxx.std-containers,cxx.args
+cli/kcc/kcc_error_limit.k	tools.kcc	drv.cli,diag.clang
 cli/kcc/kcc_errors.k	tools.kcc	diag.rendering,drv.link,cxx.args
 cli/kcc/kcc_ext_conversion.k	conv.user	cxx.args,cxx.view
 cli/kcc/kcc_field_order.k	layout.records	cxx.view,tools.kcc
@@ -2045,6 +2048,7 @@ codegen/oop/access_unmarked_include.k	interop.include-k	resolve.visibility,cxx.v
 codegen/oop/asserting_downcast.k	conv.casts	panic.crash,class.virtual
 codegen/oop/base_ctor_call.k	life.special-members	life.init,class.virtual
 codegen/oop/base_ctor_cross_module.k	life.special-members	mod.import-forms,class.virtual
+codegen/oop/base_ctor_hoisted_args_run.k	life.special-members	life.init,class.virtual
 codegen/oop/base_ctor_shapes.k	life.special-members	life.init,class.virtual
 codegen/oop/base_ctor_transfer.k	life.special-members	move.copy,class.virtual
 codegen/oop/base_using_ir.k	class.virtual	cxx.view,expr.overloads
@@ -2623,6 +2627,7 @@ driver/bundled_sysroot_apple.k	drv.target	-
 driver/bundled_sysroot_msvc.k	drv.target	target.windows
 driver/deep_chain_stack.k	drv.pipeline	ops.builtin
 driver/explain_code.k	diag.registry	-
+driver/explain_sc097_sc226.k	diag.registry	diag.rendering
 driver/explain_unclosed_backtick.k	diag.registry	tooling.api
 driver/freestanding_no_runtime.k	target.freestanding	drv.caches
 driver/freestanding_thumbv7m_soft_float_abi.k	target.freestanding	cg.target-cpu
@@ -2680,6 +2685,7 @@ formatter/final_extend.k	tools.kfmt	extend
 formatter/fn_expr_body_paren.k	tools.kfmt	parse.expr
 formatter/if_expr.k	tools.kfmt	parse.expr.control
 formatter/import_header_comment.k	tools.kfmt	mod.import-forms
+formatter/import_lead_comment_first.k	tools.kfmt	mod.import-forms
 formatter/import_many_names.k	tools.kfmt	mod.import-forms
 formatter/imports.k	tools.kfmt	mod.import-forms
 formatter/imports_module.k	tools.kfmt	mod.paths
@@ -2710,6 +2716,7 @@ formatter/tab_size.k	tools.kfmt	-
 formatter/tabs.k	tools.kfmt	-
 formatter/try_expr.k	tools.kfmt	parse.expr.control
 formatter/type_imported_macro.k	tools.kfmt	pp.macros,parse.types
+formatter/type_operand_line_end.k	tools.kfmt	parse.expr,parse.decl
 formatter/union_impl.k	tools.kfmt	class.unions
 formatter/virtual_interface.k	tools.kfmt	iface.witnesses
 formatter/write_bad_path.k	tools.kfmt	drv.pipeline
@@ -4960,6 +4967,7 @@ sema/panic/declarations.k	panic.sets	life.special-members,attrs
 sema/panic/declared_set.k	panic.sets	-
 sema/panic/finally_after_try.k	finally	panic.try-catch
 sema/panic/gates.k	sema.unsupported	panic.sets,generators
+sema/panic/generator_gate_one_error.k	sema.unsupported	panic.sets,generators
 sema/panic/generators.k	panic.sets	generators,sema.unsupported
 sema/panic/generators_stored.k	panic.sets	generators,sema.unsupported
 sema/panic/generics.k	panic.sets	generics.unbounded,generics.instantiation

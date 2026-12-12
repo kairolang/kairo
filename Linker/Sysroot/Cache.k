@@ -7,6 +7,8 @@
 ///     <root>/stage/<stage>-<key>.failed  a failed stage: log/; retried
 ///     <root>/sysroots/<key>/          finished sysroots
 ///     <root>/by-name/<name>           -> ../sysroots/<key>
+///     <root>/by-name-share/<name>     sha256 of the share's registry.toml
+///                                     the entry was published under
 ///     <root>/locks/<key>.lock         flock: concurrent builds of one key wait
 ///     <root>/verify/<sha(dir)>        tree_sha256 verification memo
 ///     <root>/build-id                 compiler_build_id memo
@@ -158,6 +160,26 @@ pub class SysCache {
         return ""
     }
 
+    /// lookup(), but an entry published under another share tree than
+    /// `share_dir` is a miss: the share's registry.toml names the hash of
+    /// every input, so a rebuilt share changes the key the entry was built
+    /// for. "" for `share_dir` skips the check (SDK-staged and hand-made
+    /// entries have no share), as does an entry with no stamp.
+    pub fn lookup_current(self, const name: string, const share_dir: string) -> string {
+        var dir = self.lookup(name)
+        if dir.is_empty() || share_dir.is_empty() {
+            return dir
+        }
+
+        var stamp = ""
+        if LinkFS::read(f"{self.root}/by-name-share/{name}", &stamp)
+            && LinkText::trim(stamp) != SysCache::_share_id(share_dir) {
+            return ""
+        }
+
+        return dir
+    }
+
     /// The key by-name/`name` points at; "" for none.
     pub fn key_of(self, const name: string) -> string {
         var dir = self.lookup(name)
@@ -168,9 +190,23 @@ pub class SysCache {
         return LinkFS::filename(dir)
     }
 
+    /// sha256 of the share's registry.toml; "" when it cannot be read.
+    priv static fn _share_id(const share_dir: string) -> string {
+        return SysUtil::sha256_file(
+            LinkText::join(share_dir.copy(), "registry.toml"),
+        )
+    }
+
     /// Points by-name/`name` at sysroots/`key`, replacing any old entry in
     /// one rename so a concurrent lookup sees the old root or the new one.
-    pub fn publish(self, const name: string, const key: string) -> bool {
+    /// `share_dir` is the share tree the key was computed from; its
+    /// registry digest is stamped after the rename, so a lookup between the
+    /// two sees a stale stamp (a miss that re-ensures), never a fresh one on
+    /// an old root.
+    pub fn publish(self,
+                   const name:      string,
+                   const key:       string,
+                   const share_dir: string = "") -> bool {
         var dir = f"{self.root}/by-name"
         if !LinkFS::make_dirs(dir) {
             return false
@@ -198,7 +234,14 @@ pub class SysCache {
             return false
         }
 
-        return true
+        var stamp = f"{self.root}/by-name-share/{name}"
+        if share_dir.is_empty() {
+            LinkFS::remove(stamp)
+            return true
+        }
+
+        LinkFS::make_dirs(LinkFS::parent(stamp))
+        return LinkFS::write(stamp, SysCache::_share_id(share_dir) + "\n")
     }
 
     /// `name -> key` lines, sorted by name.
@@ -232,6 +275,7 @@ pub class SysCache {
 
         var key = self.key_of(name)
         LinkFS::remove(entry)
+        LinkFS::remove(f"{self.root}/by-name-share/{name}")
         if !key.is_empty() && !self._referenced(key) {
             LinkFS::remove_tree(self.sysroot_dir(key))
         }

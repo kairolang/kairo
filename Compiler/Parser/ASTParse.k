@@ -2257,10 +2257,21 @@ pub class ASTParse
 
     /// # private helpers
 
+    // _prev stays the last real token, as _advance keeps it over comments:
+    // inside a bracket every advance lands here, and a `start | prev().range`
+    // join that took the newline ran onto the next line (`(sizeof T` newline
+    // `|| x)`), so a range-copying tool such as kfmt printed a blank line there
     priv inline fn _skip_nl_fwd(self) {
+        if self.current().kind != TokenKind::TkNewLine {
+            return
+        }
+
+        var *p = self._prev
         while self.current().kind == TokenKind::TkNewLine {
             self._advance()
         }
+
+        self._prev = p
     }
 
     priv inline fn _skip_nl_bwd(self) {

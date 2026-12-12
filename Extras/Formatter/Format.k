@@ -335,6 +335,8 @@ pub class Formatter {
     var      cb_hi:         [u32]
     var      lstart:        [u32] ///< line start offsets, line 1 first
     var      code_line:     usize        = 0 ///< line of the file's first code token (in_header)
+    var      top_first:     usize        = 0 ///< lead comment lines the import sort put on top of the file
+    var      top_last:      usize        = 0 ///< (in_header); 0: none
     var      src:           string       = "" ///< the file's bytes
     priv var _depth:        i32          = 0 ///< block nesting, for alignment fits
     priv var _calls:        usize        = 0 ///< calls built so far (Entry::capped)
@@ -452,9 +454,11 @@ pub class Formatter {
     /// A comment ending on `line` is part of the file's header: every comment
     /// above the first code token. The header stays on top: no import takes it
     /// as a lead comment, neither the import sort nor the check that compares
-    /// imports before and after, which must agree on this.
+    /// imports before and after, which must agree on this. After run(), also
+    /// the lead comments of the import the sort printed first in the file:
+    /// they are the output's header, so the check reads them as one here too.
     pub fn in_header(self, line: usize) -> bool {
-        return line < self.code_line
+        return line < self.code_line || (line >= self.top_first && line <= self.top_last)
     }
 
     /// Every closure's block body, from the tokens: `fn` then `(` (or a
@@ -2174,6 +2178,14 @@ pub class Formatter {
                 kai[y - 1] = ti
                 y -= 1
             }
+        }
+
+        // a run at the file's first code token: the first unit's lead comments
+        // land above every code token, the output's header
+        var top = if ffis.is_empty() => kai[0] else => ffis[0]
+        if (*es)[i].imp >= 0 && (*es)[i].first == self.code_line && lead[top - i] < top {
+            self.top_first = (*es)[lead[top - i]].first
+            self.top_last  = (*es)[top - 1].last
         }
 
         var parts: [Doc]

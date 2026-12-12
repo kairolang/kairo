@@ -530,6 +530,18 @@ pub class ShareTree {
         return LinkText::join(prefix.copy(), "share/kairo/sysroot")
     }
 
+    /// The default share tree's dir for validating a cached by-name root
+    /// against (SysCache::lookup_current); "" for an SDK-staged target,
+    /// which is not built from the share, and when there is no share.
+    pub static fn for_cached_root(sdk: bool) -> string {
+        var dir = ShareTree::locate("")
+        if sdk || !ShareTree::present(dir) {
+            return ""
+        }
+
+        return dir
+    }
+
     pub static fn present(const dir: string) -> bool {
         return LinkFS::is_file(LinkText::join(dir.copy(), "registry.toml"))
     }

@@ -2010,6 +2010,21 @@ pub class FlagTranslator {
                 }
             }
 
+            // -ferror-limit= caps clang's errors on a C/C++ input and kairo's
+            // own error budget on every diagnostic that reaches the engine
+            // (clang's included): both get it, or `=0` still stops at
+            // --cmax-errors' default.
+            if pname == "-ferror-limit=" && nval > 0 {
+                var v = string(
+                    unsafe ((a->getValue(0) as unsafe *const u8) as *const u8),
+                )
+
+                kairo_out.push(f"--cmax-errors={v}")
+                clang_only.push(f"-ferror-limit={v}")
+                ++it
+                continue
+            }
+
             var hit = false
             for *row in rows {
                 if row->clang != pname {

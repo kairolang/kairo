@@ -2245,32 +2245,19 @@ group = "calls"
     explain = """
     # `@inout` argument must be a marked, mutable lvalue
 
-    an `@inout` parameter writes back through its argument, so the argument must be a mutable lvalue of the parameter type. it should also be marked with `&` at the call site; unmarked arguments are accepted with a warning for now.
+    an `@inout` parameter writes back through its argument, so the argument must be a mutable lvalue of
+    the parameter type, and the call site marks it with `&` so every mutation of a caller's variable is
+    visible where the call is made. an unmarked argument, a temporary and a `const` variable are errors.
 
     ```kairo
     inc(3);        // error: not an lvalue
-    inc(x);        // warning: write inc(&x)
+    inc(x);        // error: argument must be marked with '&'
+    inc(&x);       // fine
     ```
 
     ## how to fix
 
-    pass a mutable variable, marked: `inc(&x)`.
-    """
-
-    [SC097.W]
-    explain = """
-    # `@inout` argument must be a marked, mutable lvalue
-
-    an `@inout` parameter writes back through its argument, so the argument must be a mutable lvalue of the parameter type. it should also be marked with `&` at the call site; unmarked arguments are accepted with a warning for now.
-
-    ```kairo
-    inc(3);        // error: not an lvalue
-    inc(x);        // warning: write inc(&x)
-    ```
-
-    ## how to fix
-
-    pass a mutable variable, marked: `inc(&x)`.
+    pass a mutable variable, marked: `inc(&x)`; the fix-it inserts the `&`.
     """
 
 [SC098]
@@ -4964,11 +4951,33 @@ group = "lint"
     explain = """
     # pointer or nullable written without its shorthand
 
-    the shorthand form is the spelling the style uses.
+    a `var`, `const` or `static` binding with no type annotation takes its type from the initializer. when
+    that type is a pointer or a nullable, nothing on the declaration line says so: the reader learns that
+    the name may be null, or points somewhere, from a later error. the shorthand puts it on the name
+    (`*p`, `n?`, `*m?`, `unsafe *r`, one `*` per level of depth), and the fix-it writes it.
+
+    ```kairo
+    var p = &x          // warning: 'p' is a pointer; write '*p'
+    var n = find()      // warning: 'n' is nullable; write 'n?'
+    var m = find_ptr()  // warning: 'm' is a nullable pointer; write '*m?'
+    ```
+
+    a binding that already says so is not warned: a type annotation, or any part of a shorthand.
+    destructuring, `for` bindings and bindings whose type depends on a generic parameter are not checked.
 
     ## how to fix
 
-    use the shorthand.
+    write the shorthand, or the type:
+
+    ```kairo
+    var *p = &x               // shorthand
+    var n? = find()
+    var *m? = find_ptr()
+    var p: *i32 = &x          // annotated form, never warns
+    ```
+
+    to keep a binding as written, put `@no_warn(SC226W)` on its declaration or on an enclosing one, or pass
+    `-A SC226` to turn the warning off for the build.
     """
 
 [SC227]
