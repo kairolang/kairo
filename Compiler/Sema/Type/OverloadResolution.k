@@ -397,7 +397,7 @@ pub class ArgInfo {
     /// moved from.
     pub var pass_moves: bool = false
     /// `cat` is LValue only because the argument is an `if` expression of
-    /// lvalues, which C++ reads as one lvalue (CallTyping::if_of_lvalues).
+    /// lvalues, which C++ reads as one lvalue (ExprFacts::if_of_lvalues).
     /// To Kairo it is a value: an `@inout` parameter does not borrow it.
     pub var if_lvalue: bool = false
     /// The `&` MARKER (AST/ParamMode.k). `marked` when the argument as

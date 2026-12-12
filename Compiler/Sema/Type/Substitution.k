@@ -1485,18 +1485,73 @@ pub class Substitution {
                   iface: *Type,
                   req:   *Decl?,
                   args:  unsafe *[*Type] = &null) -> *Type? {
-        var *t? = self.sc->types->assoc(
-            base,
-            iface,
-            NameLookup::representative(req),
-            args,
-        )
+        var *rq?          = NameLookup::representative(req)
+        var *ai?          = iface
+        var kb:    *Type? = null
+        var *kept?        = self._union_kept(base, rq, &kb)
+        if kept != &null && kb != &null {
+            rq = NameLookup::representative(kept->decl)
+            ai = self.declaring_iface_of(unwrap!(kb), unwrap!(kept))
+            if ai == &null {
+                ai = iface
+                rq = NameLookup::representative(req)
+            }
+        }
 
+        var *t? = self.sc->types->assoc(base, ai, rq, args)
         if t != &null {
             self.bound_ifaces(t)
         }
 
         return t
+    }
+
+    /// `+` makes two `type N`s of one name one associated type
+    /// (interfaces.md, Composing interfaces); the composed bound keeps the
+    /// first and drops the other. So `Hash::hash(a: Self::Of)` called on a
+    /// `W impl EqHash` names a `Hash::Of` the bound merged into `Eq::Of`:
+    /// the requirement the bound kept, else null when some bound of `base`
+    /// keeps `req` itself or none has one of its name; `bound` is the bound
+    /// it is kept in. Only for a generic parameter: its bounds come off the
+    /// bound table, so no associated type is formed while asking.
+    priv fn _union_kept(self, base: *Type?, req: *Decl?, @inout bound: *Type?) -> *Requirement? {
+        var *ta? = dyn_cast_if_present<TypeAliasDecl>(req)
+        if base == &null || ta == &null || !isa_and_present<GenericParamType>(canon_unqual(base)) {
+            return &null
+        }
+
+        var nm                   = self.tu.decl_name(ta)
+        var bs                   = self.tu.bound_ifaces(base)
+        var found: *Requirement? = null
+        for var i: usize = 0; i < bs.size(); ++i {
+            var *d? = self.tu.record_decl(bs[i])
+            var *idecl? = if (d != &null) => (dyn_cast_if_present<InterfaceDecl>(
+                              NameLookup::representative(self.tu.pattern_of(d)),
+                          ))
+                          else => &null
+            if idecl == &null || idecl->compose_state != (ComposeState::Done as u8) {
+                continue
+            }
+
+            for var j: usize = 0; j < idecl->requirements.size(); ++j {
+                var *r   = idecl->requirements.get(j)
+                var *rt? = dyn_cast<TypeAliasDecl>(r->decl)
+                if rt == &null || rt->generic_params.size() != ta->generic_params.size() {
+                    continue
+                }
+
+                if NameLookup::representative(r->decl) == req {
+                    return &null
+                }
+
+                if found == &null && self.tu.decl_name(rt) == nm {
+                    found = r
+                    bound = bs[i]
+                }
+            }
+        }
+
+        return found
     }
 
     /// # bounds of a dependent type

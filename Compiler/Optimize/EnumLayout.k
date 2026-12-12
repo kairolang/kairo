@@ -2809,7 +2809,9 @@ pub class EnumLayoutQuery {
             return true
         }
 
-        // The payload that pushed it over: the widest.
+        // The payload that pushed it over: the widest. Each error type over
+        // 8 bytes is warned too: one such type is what moves every function
+        // returning a set that holds it out of registers.
         var widest: *Type? = null
         var wsz:    u64    = 0
         for var i: usize = 0; i < e->args.size(); ++i {
@@ -2820,9 +2822,17 @@ pub class EnumLayoutQuery {
                 continue
             }
 
-            if self.size_of(a, &fs, &fa) && fs > wsz {
+            if !self.size_of(a, &fs, &fa) {
+                continue
+            }
+
+            if fs > wsz {
                 wsz    = fs
                 widest = a
+            }
+
+            if i >= p && fs > 8 {
+                self._warn_wide_payload(e->formed_at, a, fs)
             }
         }
 
@@ -2842,6 +2852,28 @@ pub class EnumLayoutQuery {
         b.first(e->formed_at, "every payload at most 8 bytes keeps it at 16")
         b.emit()
         return true
+    }
+
+    /// SC001W: the error type `a` of a panic set formed at `at` is `size`
+    /// bytes, past the 8 a register return holds beside the tag word.
+    priv fn _warn_wide_payload(self, at: SourceRange, a: *Type, size: u64) {
+        var an = self.tu.str(a)
+        var b = self.sc->diag->report(
+            DiagID::SC001W,
+            at.start,
+            f"panic payload '{an}' is {size} bytes; one over 8 bytes makes every function whose panic set holds it return through memory",
+        )
+
+        b.first(at)
+        var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(a->canonical))
+        if rt != &null && rt->decl != &null && unwrap!(rt->decl)->range.is_valid() {
+            b.note(
+                unwrap!(rt->decl)->range.start,
+                f"'{an}' is declared here; keep its bulky part behind a pointer to make it 8 bytes or less",
+            )->child_first(unwrap!(rt->decl)->range)
+        }
+
+        b.emit()
     }
 
     /// # reads and tests

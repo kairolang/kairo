@@ -23,6 +23,7 @@
 /// ------------------------------------------------------------------------ ///
 
 import AST::ASTSupport::FrozenList
+import AST::DeclFacts::peel_ref
 import AST::Kind::ExprKind::ExprKind
 import AST::Node::Base::{
     Decl,
@@ -33,6 +34,7 @@ import AST::Node::CanonicalNodes::{
     BuiltinKind,
     BuiltinType,
     LaneVectorType,
+    canon_has_const,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -42,7 +44,11 @@ import AST::Node::Casting::{
     isa,
     isa_and_present,
 }
-import AST::Node::Declarations::FunctionDecl
+import AST::Node::Declarations::{
+    FunctionDecl,
+    ParamDecl,
+    VariableDecl,
+}
 import AST::Node::Expressions::{
     AssignOperatorExpr,
     CallExpr,
@@ -58,6 +64,7 @@ import AST::Node::PrimaryExpressions::{
 }
 import AST::Node::Statements::ExpressionStmt
 import AST::Node::Types::{
+    CXXLValueRefType,
     ChainType,
     FixedArrayType,
 }
@@ -76,6 +83,96 @@ pub fn strip_parens(e: *Expr?) -> *Expr? {
     }
 
     return x
+}
+
+/// `e` is an `if` expression every arm of which (through parentheses and
+/// nested ifs) is an lvalue of type `join`, the expression's own: the arms
+/// are emitted as written, so the C++ conditional is an lvalue. An arm that
+/// converts to the join, reads a narrowed nullable or never returns is no
+/// lvalue of it. One const arm makes the conditional const (`any_const`),
+/// as [expr.cond]/4 converts the other arm to it. Sema binds by this rule
+/// and the emitter must agree with it, so both call this one.
+pub fn if_of_lvalues(e: *Expr?, join: *Type?, any_const: *bool) -> bool {
+    var *x? = strip_parens(e)
+    if x == &null || join == &null || !isa<IfExpr>(x) {
+        return false
+    }
+
+    var *n = cast<IfExpr>(x)
+    if !lvalue_arm(n->then_expr, join, any_const) || !lvalue_arm(n->else_expr, join, any_const) {
+        return false
+    }
+
+    for var i: usize = 0; i < n->else_ifs.size(); ++i {
+        if !lvalue_arm(n->else_ifs.get(i)->body, join, any_const) {
+            return false
+        }
+    }
+
+    return true
+}
+
+fn lvalue_arm(arm: *Expr?, join: *Type?, any_const: *bool) -> bool {
+    var *y? = strip_parens(arm)
+    if y == &null || y->type_ == &null {
+        return false
+    }
+
+    if canon_unqual(peel_ref(y->type_)) != canon_unqual(peel_ref(join)) {
+        return false
+    }
+
+    if isa<IfExpr>(y) {
+        return if_of_lvalues(y, join, any_const)
+    }
+
+    if y->value_category != Expr::ValueCategory::LValue {
+        return false
+    }
+
+    if const_lvalue(y) {
+        *any_const = true
+    }
+
+    return true
+}
+
+/// An lvalue's const-ness as far as a reference parameter can see it: a
+/// `const` binding or parameter, or a `const T&`-typed result. Only a
+/// plain `T&` reads it: a const lvalue does not bind there.
+pub fn const_lvalue(e: *Expr?) -> bool {
+    var *x? = strip_parens(e)
+    if x == &null {
+        return false
+    }
+
+    if x->type_ != &null {
+        // The type says so: `*p` through a `*const i32`, a field of a
+        // const object, a `const T&` result.
+        var t: *Type? = x->type_
+        if isa_and_present<CXXLValueRefType>(t) {
+            t = cast<CXXLValueRefType>(unwrap!(t))->referee
+        }
+
+        if canon_has_const(t) {
+            return true
+        }
+    }
+
+    if !isa<NamedIdentExpr>(x) {
+        return false
+    }
+
+    var *d? = cast<NamedIdentExpr>(x)->resolved_decl
+    if isa_and_present<VariableDecl>(d) {
+        return cast<VariableDecl>(unwrap!(d))->is_const()
+    }
+
+    if isa_and_present<ParamDecl>(d) {
+        return cast<ParamDecl>(unwrap!(d))->is_const
+    }
+
+    return false
 }
 
 /// The `unsafe` prefix written directly on a subscript (`unsafe v[i]`;

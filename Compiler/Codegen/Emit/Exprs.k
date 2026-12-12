@@ -22,7 +22,10 @@ ffi "c++" import "clang/Basic/TokenKinds.h"
 ffi "c++" import "vector"
 
 import AST::DeclFacts::decl_pattern
-import AST::ExprFacts::checked_array_index
+import AST::ExprFacts::{
+    checked_array_index,
+    if_of_lvalues,
+}
 import AST::Kind::DeclKind::to_string
 import AST::Kind::ExprKind::{
     ExprKind,
@@ -1050,8 +1053,11 @@ extend EmitIR {
         // conditional is already `int`. An lvalue `if` (every arm a place of
         // X) is never wrapped: the cast would make it a temporary, and clang
         // would bind a `T&&` overload where Sema picked `T&` / `const T&`.
-        var *bi? = self._builtin_int_of(n->type_)
-        if bi != &null && unwrap!(bi)->builtin != BuiltinKind::I32 && !n->is_lvalue() {
+        var *bi?       = self._builtin_int_of(n->type_)
+        var arms_const = false
+        if bi != &null
+            && unwrap!(bi)->builtin != BuiltinKind::I32
+            && !if_of_lvalues(n, n->type_, &arms_const) {
             self._cg->out()->spell(
                 n->range,
                 "static_cast<" + self._spell._type(n->type_) + ">",

@@ -263,6 +263,13 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
             return
         }
 
+        // The compiler made the name (an implicit decl, or one spelled with
+        // `@` like `@global_allocator`, which no identifier can be): there is
+        // nothing the user could rename.
+        if (d != &null && unwrap!(d)->is_implicit) || (!s.is_empty() && s.data()[0] == ('@' as u8)) {
+            return
+        }
+
         var msg = name_style_message(what, s, style)
         if msg.is_empty() {
             return

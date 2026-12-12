@@ -233,14 +233,23 @@ pub class <T: type> LiteralTyping {
     /// selected, the typer hands the parameter type to every leaf. Only the
     /// argument path reads this: an operand beside a typed one already
     /// gets that type handed down.
+    ///
+    /// An `if` whose every arm folds so is untyped too (`take(if (ro) => 1
+    /// else => 2)`): ranked by its largest arm, which fits wherever every
+    /// arm does since none is negative; once selected, type_if_expr hands
+    /// the parameter type to each arm, as `var m: u16 = if ...` does.
     fn literal_expr_shape(self, e_in: *Expr, a: *ArgInfo) -> bool {
         var e: *Expr? = self.dyn()->tu.strip_parens(e_in)
-        if e == &null || !isa_and_present<BinaryOperatorExpr>(e) {
+        if e == &null {
             return false
         }
 
         var v: i64 = 0
-        if !self._fold_lit_int(unwrap!(e), &v, 0) {
+        if isa_and_present<IfExpr>(e) {
+            if !self._fold_if_arms(cast_present<IfExpr>(e), &v) {
+                return false
+            }
+        } else if !isa_and_present<BinaryOperatorExpr>(e) || !self._fold_lit_int(unwrap!(e), &v, 0) {
             return false
         }
 
@@ -250,6 +259,36 @@ pub class <T: type> LiteralTyping {
         a->lit_hi   = 0
         a->lit_big  = false
         a->lit_bits = 0
+        return true
+    }
+
+    /// The largest arm of `n` when every arm folds (_fold_lit_int); a block
+    /// arm or a typed one does not.
+    priv fn _fold_if_arms(self, n: *IfExpr, out: *i64) -> bool {
+        if n->type_ != &null || n->else_expr == &null {
+            return false
+        }
+
+        var arms: [*Expr]
+        arms.push(n->then_expr)
+        for var i: usize = 0; i < n->else_ifs.size(); ++i {
+            arms.push(n->else_ifs.get(i)->body)
+        }
+
+        arms.push(n->else_expr)
+        var hi: i64 = 0
+        for var i: usize = 0; i < arms.size(); ++i {
+            var v: i64 = 0
+            if arms[i] == &null || !self._fold_lit_int(arms[i], &v, 0) {
+                return false
+            }
+
+            if v > hi {
+                hi = v
+            }
+        }
+
+        *out = hi
         return true
     }
 

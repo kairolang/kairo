@@ -1017,6 +1017,7 @@ codegen/alloc/create_initializer_dtor_once.k	alloc.create	life.destruction,life.
 codegen/alloc_scope_ctor_inline.k	alloc.scoped	cg.options
 codegen/always_inline_import/main.k	attrs.inline	mod.import-forms
 codegen/always_inline_ir.k	attrs.inline	cg.options
+codegen/arms/if_literal_arms_arg_run.k	expr.control	expr.literals,expr.calls
 codegen/arms/multiline.k	expr.control	parse.expr.control
 codegen/arms/never_arm.k	expr.control	-
 codegen/arms/never_arm_forms.k	expr.control	closures
@@ -2551,6 +2552,7 @@ codegen/witness/assoc_type_inherited.k	iface.assoc-types	iface.witnesses,iface.c
 codegen/witness/assoc_type_member.k	iface.witnesses	iface.assoc-types,iface.conformance
 codegen/witness/assoc_type_two_conformers.k	iface.assoc-types	iface.witnesses,generics.instantiation
 codegen/witness/assoc_type_user_case.k	iface.assoc-types	iface.witnesses,iface.conformance,resolve.members
+codegen/witness/assoc_union_one_type_run.k	iface.assoc-types	iface.composition,iface.witnesses
 codegen/witness/associated_type.k	iface.assoc-types	iface.witnesses
 codegen/witness/bound_call_chain.k	iface.witnesses	expr.overloads,resolve.members
 codegen/witness/bound_call_member.k	iface.witnesses	resolve.members,iface.conformance
@@ -3483,6 +3485,7 @@ sema/check/assoc_two_defaults_named_in_signature.k	iface.assoc-types	iface.compo
 sema/check/assoc_type_body_errors.k	iface.assoc-types	expr.calls,life.init,stmt.bindings
 sema/check/assoc_type_conformance.k	iface.assoc-types	iface.conformance
 sema/check/assoc_type_errors.k	iface.assoc-types	resolve.members,resolve.types
+sema/check/assoc_union_one_type.k	iface.assoc-types	iface.composition,expr.overloads
 sema/check/associated_type_bounds.k	iface.assoc-types	-
 sema/check/assume_errors.k	attrs	parse.stmt,sema.unsupported
 sema/check/assume_outside_unsafe.k	ptr.kinds	attrs,opt.pipeline
@@ -3783,6 +3786,7 @@ sema/check/mutable_copy_source_ok.k	move.copy	life.special-members,move.check
 sema/check/naming_conventions.k	names.style	cxx.names,diag.rendering
 sema/check/naming_conventions_exempt.k	names.style	pp.macros,extend
 sema/check/naming_conventions_script.k	names.style	script
+sema/check/naming_global_allocator.k	names.style	alloc.global
 sema/check/no_warn_parser_warning.k	attrs	parse.types,diag.rendering
 sema/check/non_transfer_decl.k	life.special-members	attrs
 sema/check/null_compared_nested.k	ptr.kinds	null.operators
@@ -3901,6 +3905,7 @@ sema/check/undestroyable_values_ok.k	life.special-members	life.destruction,cxx.t
 sema/check/union_impl_unmet.k	iface.conformance	class.unions
 sema/check/union_meets_operator_interface_run.k	iface.conformance	class.unions,ops.overloading
 sema/check/union_member_bodies.k	class.unions	conv.primitive,resolve.names
+sema/check/union_nontrivial_field.k	class.unions	life.special-members,life.destruction
 sema/check/union_requires_instances.k	iface.conformance	class.unions,requires
 sema/check/union_two_defaults.k	class.unions	life.special-members
 sema/check/unreachable_code.k	flow.control	stmt.bindings
@@ -4069,6 +4074,7 @@ sema/expr_typer/fstring_f80.k	fmt.fstrings	drv.target
 sema/expr_typer/generic_fn_initializer.k	sema.core	generics.instantiation,expr.overloads
 sema/expr_typer/generic_fn_target_deduce.k	generics.instantiation	expr.overloads,closures,expr.calls
 sema/expr_typer/generic_fn_value.k	generics.instantiation	ops.builtin,conv.casts
+sema/expr_typer/if_literal_arms_arg.k	expr.literals	expr.control,expr.overloads
 sema/expr_typer/if_null_arm_dependent_call_arg.k	generics.unbounded	expr.control,expr.literals
 sema/expr_typer/infer_depth_cap.k	sema.core	diag.registry
 sema/expr_typer/infer_depth_cap_local.k	sema.core	stmt.bindings,diag.registry
@@ -5015,6 +5021,7 @@ sema/panic/subsets.k	panic.sets	class.virtual,iface.conformance
 sema/panic/try_arms.k	panic.try-catch	panic.sets
 sema/panic/two_requirements.k	sema.unsupported	iface.composition,panic.sets
 sema/panic/unhandled.k	panic.sets	panic.try-catch
+sema/panic/wide_payload_warning.k	panic.sets	panic.lowering,null.layout
 sema/pattern/alt_binders.k	match.patterns	-
 sema/pattern/constant_table.k	match.patterns	match.lowering
 sema/pattern/dead_arms.k	match.patterns	-

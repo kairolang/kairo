@@ -96,6 +96,13 @@
 ///     written. Checked here because the answer needs the lifecycle facts,
 ///     which AttributeCheck runs before.
 ///
+///   \par A union's fields
+///     Each field of a union must be trivial by the same answer: a union
+///     never knows which field is live, so a field whose copy or
+///     destruction runs code is an error at the field (SC001E), whether or
+///     not a value is ever made. A field whose type only an instance knows
+///     is not judged here.
+///
 ///   Phase: after the lowerings and EnumLayoutQuery::sweep, so every ADT
 ///   is laid out and every `T?` has its record; it reads only the
 ///   declarations the user wrote.
@@ -139,6 +146,7 @@ import AST::Node::Declarations::{
     FieldDecl,
     FunctionDecl,
     StructDecl,
+    UnionDecl,
 }
 import AST::Node::Program::TopLevelKind
 import AST::Node::Types::{
@@ -159,6 +167,7 @@ import Optimize::FieldOrder::{
 import Sema::Check::ClassLifecycle::LifecycleTri
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
+import Sema::Type::TypeUtil::TypeUtil
 import Token::Token::Token
 
 /// The pass. Read-only: emits diagnostics, writes nothing to the AST.
@@ -219,6 +228,11 @@ pub class FieldOrderLint {
         var *en? = dyn_cast<EnumDecl>(d)
         if sd != &null && AttrFacts::layout_is_c(sd) {
             self._check_layout_c(unwrap!(sd))
+        }
+
+        var *ud? = dyn_cast<UnionDecl>(d)
+        if ud != &null && !decl_is_imported(d) {
+            self._check_union(unwrap!(ud))
         }
 
         if self._lint {
@@ -300,6 +314,48 @@ pub class FieldOrderLint {
                     unwrap!(attr)->range.start,
                     f"'{sn}' is marked '@layout(c)' here; '@layout(declared)' keeps declared order with any fields",
                 )->child_first(unwrap!(attr)->range)
+            }
+
+            b.emit()
+        }
+    }
+
+    /// SC001E for each field of the union `ud` that is not trivial: a union
+    /// never knows which field is live, so nothing could copy or destroy
+    /// one that runs code. A field whose type only an instance knows is
+    /// left to the instance.
+    priv fn _check_union(self, ud: *UnionDecl) {
+        var un = if (ud->is_anonymous) => ("the anonymous union")
+                 else => f"union '{self.sc->ctx->get_spelling(ud->name)}'"
+        for var i: usize = 0; i < ud->fields.size(); ++i {
+            var *f = ud->fields[i]
+            if f == &null || f->is_static() || f->is_eval() || f->type_ == &null {
+                continue
+            }
+
+            if self._q.trivial(f->type_) != LifecycleTri::No {
+                continue
+            }
+
+            var at = unwrap!(f->type_)->range
+            if !at.is_valid() {
+                at = f->name.range
+            }
+
+            var nm = self.sc->ctx->get_spelling(f->name)
+            var tn = TypeUtil(self.sc).str(unwrap!(f->type_)->canonical)
+            var b = self.sc->diag->report(
+                DiagID::SC001E,
+                at.start,
+                f"field '{nm}' of {un} has type '{tn}', which is not trivially copyable: copying or destroying it runs code, and a union does not track which field is live; an enum with payloads does",
+            )
+
+            b.first(at)
+            var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(unwrap!(f->type_)->canonical))
+            if rt != &null && rt->decl != &null && unwrap!(rt->decl)->range.is_valid() {
+                b.note(unwrap!(rt->decl)->range.start, f"'{tn}' is declared here")->child_first(
+                    unwrap!(rt->decl)->range,
+                )
             }
 
             b.emit()

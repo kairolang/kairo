@@ -76,7 +76,9 @@ import AST::DeclFacts::{
     peel_ref,
 }
 import AST::ExprFacts::{
+    const_lvalue,
     explicit_canon_args,
+    if_of_lvalues,
     strip_parens,
 }
 import AST::LangItems::{
@@ -314,7 +316,7 @@ pub class <T: type> CallTyping {
             a.marked      = true
             a.inner_ty    = _op->type_
             a.inner_cat   = _op->value_category
-            a.inner_const = self._const_lvalue(_op)
+            a.inner_const = const_lvalue(_op)
         }
 
         if self.dyn()->list_literal_shape(e, &a) {
@@ -360,8 +362,8 @@ pub class <T: type> CallTyping {
             )
         }
 
-        a.cat      = e->value_category     // set by the typer's finish (paren copies its inner).
-        a.is_const = self._const_lvalue(e)
+        a.cat      = e->value_category // set by the typer's finish (paren copies its inner).
+        a.is_const = const_lvalue(e)
         // Passing a MOVE value moves it: the type decides, not the
         // expression, and no std::move is needed. So a MOVE lvalue
         // binds as the xvalue C++ would need: `v.push_back(m)` takes
@@ -380,7 +382,7 @@ pub class <T: type> CallTyping {
         // expression stays a value: only the binding reads this.
         var arms_const = false
         if a.cat == Expr::ValueCategory::RValue
-            && self.if_of_lvalues(e, a.ty, &arms_const)
+            && if_of_lvalues(e, a.ty, &arms_const)
             && !moves_on_pass(self.dyn()->sc, a.ty) {
             a.cat       = Expr::ValueCategory::LValue
             a.is_const  = arms_const
@@ -388,100 +390,6 @@ pub class <T: type> CallTyping {
         }
 
         return a
-    }
-
-    /// `e` is an `if` expression every arm of which is an lvalue of type
-    /// `join`, the expression's own: the arms are emitted as written, so
-    /// the C++ conditional is an lvalue. An arm that converts to the join,
-    /// reads a narrowed nullable or never returns is no lvalue of it. One
-    /// const arm makes the conditional const (`any_const`), as
-    /// [expr.cond]/4 converts the other arm to it.
-    fn if_of_lvalues(self, e: *Expr, join: *Type?, any_const: *bool) -> bool {
-        var x = self.dyn()->tu.strip_parens(e)
-        if x == &null || join == &null || !isa_and_present<IfExpr>(x) {
-            return false
-        }
-
-        var unsafe *n = cast_present<IfExpr>(x)
-        if !self._lvalue_arm(n->then_expr, join, any_const)
-            || !self._lvalue_arm(n->else_expr, join, any_const) {
-            return false
-        }
-
-        for var i: usize = 0; i < n->else_ifs.size(); ++i {
-            if !self._lvalue_arm(n->else_ifs.get(i)->body, join, any_const) {
-                return false
-            }
-        }
-
-        return true
-    }
-
-    priv fn _lvalue_arm(self, arm: *Expr, join: *Type?, any_const: *bool) -> bool {
-        var y: *Expr? = self.dyn()->tu.strip_parens(arm)
-        if y == &null || y->type_ == &null {
-            return false
-        }
-
-        if self.dyn()->tu.as_value(y->type_) != self.dyn()->tu.as_value(join) {
-            return false
-        }
-
-        if isa_and_present<IfExpr>(y) {
-            return self.if_of_lvalues(y, join, any_const)
-        }
-
-        if y->value_category != Expr::ValueCategory::LValue {
-            return false
-        }
-
-        if self._const_lvalue(y) {
-            *any_const = true
-        }
-
-        return true
-    }
-
-    /// An lvalue's const-ness as far as a reference parameter can see it: a
-    /// `const` binding or parameter, or a `const T&`-typed result. Only a
-    /// plain `T&` reads it: a const lvalue does not bind there.
-    priv fn _const_lvalue(self, e: *Expr) -> bool {
-        var x: *Expr? = self.dyn()->tu.strip_parens(e)
-        if x == &null {
-            return false
-        }
-
-        if x->type_ != &null {
-            // The type says so: `*p` through a `*const i32`, a field of a
-            // const object, a `const T&` result.
-            var t: *Type? = x->type_
-            if isa_and_present<CXXLValueRefType>(t) {
-                t = cast<CXXLValueRefType>(unwrap!(t))->referee
-            }
-
-            if canon_has_const(t) {
-                return true
-            }
-        }
-
-        if !isa_and_present<NamedIdentExpr>(x) {
-            return false
-        }
-
-        var d: *Decl? = cast_present<NamedIdentExpr>(x)->resolved_decl
-        if d == &null {
-            return false
-        }
-
-        if isa_and_present<VariableDecl>(d) {
-            return cast<VariableDecl>(unwrap!(d))->is_const()
-        }
-
-        if isa_and_present<ParamDecl>(d) {
-            return cast<ParamDecl>(unwrap!(d))->is_const
-        }
-
-        return false
     }
 
     /// `const &x` given to an `@inout` parameter (`what` names it): the
@@ -665,7 +573,7 @@ pub class <T: type> CallTyping {
             _op->type_,
             lref,
             _op->value_category,
-            self._const_lvalue(_op),
+            const_lvalue(_op),
         )
 
         // `&a` for `@inout x: [T;]`: the marker stands for a view of a's
@@ -675,7 +583,7 @@ pub class <T: type> CallTyping {
                 _op->type_,
                 pt,
                 _op->value_category,
-                self._const_lvalue(_op),
+                const_lvalue(_op),
             ) {
             u->type_ = canon_unqual(pt)
             return
@@ -4845,7 +4753,7 @@ pub class <T: type> CallTyping {
                         target->type_,
                         lref,
                         target->value_category,
-                        self._const_lvalue(target),
+                        const_lvalue(target),
                     )
 
                     // `&a` for `@inout x: [T;]`: a view of a's storage, as
@@ -4856,7 +4764,7 @@ pub class <T: type> CallTyping {
                             target->type_,
                             pt,
                             target->value_category,
-                            self._const_lvalue(target),
+                            const_lvalue(target),
                         ) {
                         r    = ImplicitRank::Converted
                         view = canon_unqual(pt)
