@@ -253,6 +253,9 @@ pub fn _kcc_words(argc:       i32,
         out.push("--cxx-std=c++23")
     }
 
+    // clang links with no LTO unless -flto asks; kairo's -O3 and -O4 would.
+    // First, so a translated or -Xkairo --lto wins.
+    out.push("--lto=off")
     for *w in kw {
         out.push(w->copy())
     }

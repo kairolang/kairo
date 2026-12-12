@@ -464,6 +464,7 @@ cli/codegen/instrument_functions.k	cg.options	-
 cli/codegen/kairo_passes.k	opt.pipeline	drv.pipeline
 cli/codegen/kairo_passes_alloc_split.k	opt.pipeline	opt.alloc,drv.pipeline
 cli/codegen/kernel_mode.k	cg.options	-
+cli/codegen/lto_unsupported_targets.k	cg.options	drv.link,drv.target,link.coff,link.macho,link.wasm
 cli/codegen/lto_validation.k	cg.options	drv.cli
 cli/codegen/m32.k	cg.options	drv.target
 cli/codegen/mabi.k	cg.options	cg.target-cpu
@@ -477,6 +478,8 @@ cli/codegen/mtune.k	cg.target-cpu	cg.options
 cli/codegen/no_implicit_float.k	cg.options	-
 cli/codegen/no_timestamps.k	cg.options	-
 cli/codegen/omit_frame_pointer.k	cg.options	-
+cli/codegen/opt3_lto_defaults.k	cg.options	drv.link,link.elf,tools.kcc
+cli/codegen/opt4_flags.k	cg.options	drv.cli,drv.link,link.elf
 cli/codegen/opt_level.k	cg.options	drv.cli
 cli/codegen/pass_plugin.k	cg.options	drv.target
 cli/codegen/pic.k	cg.options	-
@@ -2176,6 +2179,7 @@ codegen/operators/unsafe_subscript_header.k	ops.subscript	cxx.view,expr.overload
 codegen/operators/unsafe_subscript_place_run.k	ops.subscript	expr.overloads,ptr.kinds
 codegen/operators/unsafe_subscript_run.k	ops.subscript	expr.overloads,ptr.kinds
 codegen/operators/untyped_literal_operands_wide_run.k	ops.semantics	expr.literals
+codegen/opt4_run.k	cg.options	drv.caches,link.elf,opt.pipeline
 codegen/opt_level.k	cg.options	opt.pipeline,drv.cli
 codegen/packs/bound_conversions.k	packs	iface.conformance,conv.user
 codegen/packs/classes.k	packs	layout.records,class.virtual
@@ -2462,6 +2466,7 @@ codegen/strings/perf_pins.k	lib.string	cg.options
 codegen/strings/split_trim.k	lib.string	-
 codegen/strip_mine_ir.k	opt.stripmine	opt.pipeline,arrays,iter.for-loops
 codegen/strip_mine_run.k	opt.stripmine	arrays,iter.for-loops
+codegen/strip_mine_thin_lto.k	opt.stripmine	cg.options,opt.pipeline
 codegen/struct_braces_with_ctor_run.k	life.init	life.special-members,arrays,generics.instantiation
 codegen/struct_fields_fstring_run.k	fmt.fstrings	lib.fmt,layout.records,generics.instantiation
 codegen/struct_memberwise_ops_run.k	iface.conformance	ops.overloading,lib.map-set,lib.slice,generics.instantiation

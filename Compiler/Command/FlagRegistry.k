@@ -137,6 +137,7 @@ priv fn _opt_level_choices() -> [string] {
     c.push("1")
     c.push("2")
     c.push("3")
+    c.push("4")
     c.push("s")
     c.push("z")
     c.push("g")
@@ -1073,7 +1074,7 @@ pub fn register_kairo_flags(cmd: *Command) {
             "lto",
             "",
             "lto",
-            "link-time optimization: off|thin|full (default: off)",
+            "link-time optimization: off|thin|full (default: thin at -O3, full at -O4, off otherwise; off where the target has none and for -c)",
             "off",
             _lto_choices(),
             "off",
@@ -1090,7 +1091,7 @@ pub fn register_kairo_flags(cmd: *Command) {
             "opt",
             "O",
             "",
-            "optimization level: -O0 (default), -O1, -O2, -O3, -Os, -Oz; -O and -Og are -O1",
+            "optimization level: -O0 (default), -O1, -O2, -O3 (adds thin LTO), -O4 (-O3 with full LTO and the linker's own optimizations), -Os, -Oz; -O and -Og are -O1",
             "0",
             _opt_level_choices(),
             "1",
@@ -3801,7 +3802,6 @@ pub fn register_kairo_flags(cmd: *Command) {
     cmd->mark_unimplemented("coverage-format")
     cmd->mark_unimplemented("xray")
     cmd->mark_unimplemented("xray-threshold")
-    cmd->mark_unimplemented("lto") // objects are never bitcode, so lld has nothing to optimise
     cmd->mark_unimplemented("whole-program-vtables")
     cmd->mark_unimplemented("devirt")
     cmd->mark_unimplemented("split-dwarf")

@@ -34,12 +34,15 @@ pub class LinkJob {
     pub var lazy_archive: string
     pub var output:       string
     pub var threads:      u32    = 0 ///< lld --threads; 0 = lld's default
-    pub var lto:          string = "off" ///< --lto: only gates lld's --lto-O<n>; off means no bitcode reaches the link
-    pub var opt_level:    i32    = 0 ///< the -O level the objects were compiled at; lld's LTO must match it
-    /// lld's ThinLTO cache. Kairo emits no bitcode, but the vendored LLVM's
-    /// lld libraries (liblld*.a) ARE bitcode, so a program that links lld (the
-    /// compiler itself) ThinLTO-compiled all of lld at every link (~4 s
-    /// on 16 threads). Cached per module by content; "" for none.
+    /// off, thin or full (CompilerInvocation::lto_mode): whether the Kairo
+    /// objects are bitcode, and so whether lld gets the LTO level
+    pub var lto:       string = "off"
+    pub var opt_level: i32    = 0 ///< the -O level the objects were compiled at; lld's LTO must match it
+    pub var opt_max:   bool   = false ///< -O4: the linker's own optimizations too
+    /// lld's ThinLTO cache, for the bitcode of a thin LTO link and for
+    /// bitcode archives (the vendored LLVM's lld libraries are, so a program
+    /// that links lld ThinLTO-compiled all of it at every link). Cached per
+    /// module by content; "" for none.
     pub var lto_cache_dir:  string = ""
     pub var kld_path:       string         ///< out-of-process fallback; "" disables it
     pub var out_of_process: bool   = false ///< force kld even when in-process is healthy

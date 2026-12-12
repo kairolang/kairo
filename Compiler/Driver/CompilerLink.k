@@ -214,6 +214,16 @@ extend CompilerInstance {
             ).emit()
         }
 
+        // An explicit --lto where the link takes no bitcode (lto_supported)
+        // builds as if it were not given.
+        var *cg = &self.invocation()->codegen
+        if cg->lto_set && cg->lto != "off" && !self.invocation()->lto_supported() {
+            self._diag->report(
+                DiagID::U001W,
+                f"--lto={cg->lto} has no effect for {self.invocation()->target.describe()}: link-time optimization is built only for ELF targets with an operating system and its C library",
+            ).emit()
+        }
+
         // --emit: an item that is no kind at all is an error naming the set;
         // one the flag accepts but codegen does not produce yet is an error
         // too, rather than a run that silently writes nothing for it.
@@ -991,8 +1001,9 @@ extend CompilerInstance {
         job.verbatim_stderr = self._link_verbatim
         // lld's LTO backend defaults to -O2 regardless of how the bitcode was
         // produced; the link must be told the level the objects were built at.
-        job.lto       = self.invocation()->codegen.lto.copy()
+        job.lto       = self.invocation()->lto_mode()
         job.opt_level = self.invocation()->codegen.opt_level
+        job.opt_max   = self.invocation()->codegen.opt_max
         {
             // As the runtime cache: a cache root that cannot be made (a read-only home, a sandbox)
             // means no cache, not a failed link: lld errors on a cache dir it cannot create.

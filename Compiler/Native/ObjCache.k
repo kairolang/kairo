@@ -4,6 +4,8 @@
 ///   range, a string or a file, as 32 hex digits, the cache record a
 ///   cached object carries in its `.kairo.cache` (ELF), `__cache` (Mach-O)
 ///   or `.kcache` (COFF) section, and the trailer a store entry ends in.
+///   A bitcode object (an LTO build's) has no sections: there the record is
+///   read from the module asm the section was written in.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -18,6 +20,9 @@ ffi "c++" import "Native/Types.hh" // sref
 ffi "c++" import "clang/Basic/Version.h"
 ffi "c++" import "llvm/ADT/ArrayRef.h"
 ffi "c++" import "llvm/ADT/StringRef.h"
+ffi "c++" import "llvm/Bitcode/BitcodeReader.h"
+ffi "c++" import "llvm/IR/LLVMContext.h"
+ffi "c++" import "llvm/IR/Module.h"
 ffi "c++" import "llvm/Object/ObjectFile.h"
 ffi "c++" import "llvm/Support/Error.h"
 ffi "c++" import "llvm/Support/FileSystem.h"
@@ -195,6 +200,10 @@ pub fn objcache_record(path: llvm::StringRef) -> string {
 
 /// The record section of the object `bytes`, "" when it has none.
 pub fn objcache_record_bytes(bytes: llvm::StringRef) -> string {
+    if llvm::isBitcode(bytes.bytes_begin(), bytes.bytes_end()) {
+        return objcache_record_bitcode(bytes)
+    }
+
     var obj = llvm::object::ObjectFile::createObjectFile(
         llvm::MemoryBufferRef(bytes, kairo::sref("")),
     )
@@ -224,6 +233,71 @@ pub fn objcache_record_bytes(bytes: llvm::StringRef) -> string {
         }
 
         return string(data.get())
+    }
+
+    return ""
+}
+
+/// The record of the bitcode object `bytes`, "" when it has none. The TU's
+/// stream writes it as a top-level asm statement (ObjectCache::record_asm),
+/// which bitcode keeps as module asm: the ELF section's opening line, one
+/// `.ascii "<line>\n"` per record line, then `.popsection`. LTO is ELF only
+/// (CompilerInvocation::lto_supported), so no other format's spelling.
+fn objcache_record_bitcode(bytes: llvm::StringRef) -> string {
+    var mods = llvm::getBitcodeModuleList(
+        llvm::MemoryBufferRef(bytes, kairo::sref("")),
+    )
+
+    if !(mods as bool) {
+        llvm::consumeError(mods.takeError())
+        return ""
+    }
+
+    if mods.get().size() == 0 {
+        return ""
+    }
+
+    // ctx outlives the module it owns: declared first, destroyed last
+    var ctx: llvm::LLVMContext
+    var bm                     = mods.get()[0]
+    var m                      = bm.getLazyModule(&ctx, true, false) // ShouldLazyLoadMetadata, IsImporting
+    if !(m as bool) {
+        llvm::consumeError(m.takeError())
+        return ""
+    }
+
+    // one fragment per top-level asm statement, each ending in a newline
+    var unsafe *mod  = m.get().get()
+    var        frags = mod->getModuleInlineAsm()
+    var        text  = ""
+    for var f: usize = 0; f < frags.size(); ++f {
+        text += kairo::std::from_std_string<string>(frags[f].Asm)
+    }
+
+    var out          = ""
+    var inside       = false
+    var start: usize = 0
+    for var i: usize = 0; i <= text.size(); ++i {
+        if i < text.size() && text.data()[i] != ('\n' as u8) {
+            continue
+        }
+
+        var line = text[start..i].copy()
+        start = i + 1
+        if !inside {
+            inside = ".kairo.cache" in line
+            continue
+        }
+
+        if line.starts_with(".popsection") {
+            return out
+        }
+
+        // `.ascii "` and the closing `\n"`
+        if line.starts_with(".ascii \x22") && line.ends_with("\\n\x22") && line.size() >= 11 {
+            out += line[8..line.size() - 3]
+            out += "\n"
+        }
     }
 
     return ""

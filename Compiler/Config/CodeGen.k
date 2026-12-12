@@ -54,7 +54,9 @@ pub class CodeGenOptions {
     pub var unwindlib:         string = ""
     /// # optimization
 
-    pub var lto:     string = "off"
+    pub var lto: string = "off"
+    /// --lto given: its value wins over the level's (CompilerInvocation::lto_mode)
+    pub var lto_set: bool   = false
     pub var profile: string = "debug"
     /// # inliner / loop limits (from --c* config flags)
 
@@ -76,6 +78,9 @@ pub class CodeGenOptions {
     /// -Og: opt_level is 1, but the build is for debugging, so the
     /// link keeps every section (gc_sections_by_default)
     pub var opt_debug: bool = false
+    /// -O4: opt_level is 3, the compile is -O3's, and the link adds full LTO
+    /// and the linker's own optimizations (CompilerInvocation::lto_mode)
+    pub var opt_max: bool = false
     /// `--unmatched`: "trap", "unreachable", or "" to follow -O; read it
     /// through unmatched_policy().
     pub var unmatched: string = ""
@@ -215,9 +220,10 @@ pub class CodeGenOptions {
 
     pub static fn from_args(@inout args: ParsedArgs) -> CodeGenOptions {
         var o = CodeGenOptions()
-        // -O's value is one of 0 1 2 3 s z g (FlagRegistry rejects the
+        // -O's value is one of 0 1 2 3 4 s z g (FlagRegistry rejects the
         // rest). s and z are level 2 plus a size goal and g is level 1,
-        // exactly what clang's cc1 makes of them.
+        // exactly what clang's cc1 makes of them; 4 is level 3, since cc1
+        // has nothing above it, and the rest of -O4 is the link's.
         var o_val = args.get_string("opt")
         // --profile only fills in what the user left unsaid, and only when it
         // was actually given: "debug" is also the registry default, so acting
@@ -235,13 +241,14 @@ pub class CodeGenOptions {
         o.opt_size   = o_val == "s" || o_val == "z"
         o.opt_size_z = o_val == "z"
         o.opt_debug  = o_val == "g"
+        o.opt_max    = o_val == "4"
         if o.opt_size {
             o.opt_level = 2
         } else if o_val == "1" || o_val == "g" {
             o.opt_level = 1
         } else if o_val == "2" {
             o.opt_level = 2
-        } else if o_val == "3" {
+        } else if o_val == "3" || o_val == "4" {
             o.opt_level = 3
         } else {
             o.opt_level = 0
@@ -255,6 +262,7 @@ pub class CodeGenOptions {
         }
 
         o.lto           = args.get_string("lto")
+        o.lto_set       = args.is_set("lto")
         o.profile       = prof.copy()
         o.debug_info    = args.get_bool("debug-info")
         o.no_debug_info = args.get_bool("no-debug-info")

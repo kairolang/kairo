@@ -26,7 +26,10 @@ import Config::Frontend::{
 import Config::Language::LangOptions
 import Config::Linker::LinkerOptions
 import Config::Preprocessor::PreprocessorOptions
-import Config::Target::TargetOptions
+import Config::Target::{
+    ObjectFormat,
+    TargetOptions,
+}
 import Diagnostic::Engine::DiagEngine
 import std::c_char
 
@@ -136,6 +139,43 @@ pub class CompilerInvocation {
     /// clang's layout unless -ffunction-sections / -fdata-sections say so.
     pub fn splits_kairo_sections(self) -> bool {
         return self.linker.f_gc_sections == 1
+    }
+
+    /// Whether the link can take bitcode objects: lld's ELF port on a target
+    /// with an OS and its C library. Elsewhere objects stay native: Mach-O
+    /// runs initializers in link order, which LTO's output does not keep (the
+    /// argument record must be first); MinGW reverses .ctors per object for
+    /// the same reason; and with no C library (freestanding, UEFI, an image)
+    /// the memory functions LTO's code generator calls are the os layer's,
+    /// which would be bitcode themselves. WebAssembly and MSVC keep native
+    /// objects too: no test links them with LTO.
+    pub fn lto_supported(self) -> bool {
+        return self.target.object_format_kind == ObjectFormat::Elf
+            && self.target.has_os
+            && !self.linker.freestanding
+            && !self.linker.no_default_libs
+    }
+
+    /// The link-time optimization of this build: off, thin or full. An
+    /// explicit --lto wins; otherwise thin at -O3 and full at -O4, for a
+    /// run that links only, so `-O3 -c` still writes objects any linker
+    /// takes. Off wherever lto_supported() is false, explicit or not. One
+    /// answer for the cc1 words (FlagTranslator::codegen), the caches that
+    /// key on them and the link.
+    pub fn lto_mode(self) -> string {
+        if !self.lto_supported() {
+            return "off"
+        }
+
+        if self.codegen.lto_set {
+            return self.codegen.lto.copy()
+        }
+
+        if self.codegen.opt_level < 3 || !self.plans_link() {
+            return "off"
+        }
+
+        return if (self.codegen.opt_max) => ("full") else => "thin"
     }
 
     /// The -x language of input `i`, "" when none was given.

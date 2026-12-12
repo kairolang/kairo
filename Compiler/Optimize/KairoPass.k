@@ -30,7 +30,9 @@ pub enum PassPoint derives u8 {
     Peephole,
     /// Function: at the end of the function simplification pipeline.
     ScalarOptimizerLate,
-    /// Function: before the loop vectorizer.
+    /// Function: before the loop vectorizer. ThinLTO pre-link has no such
+    /// point: there it runs at the end of pre-link, before the post-link
+    /// vectorizers.
     VectorizerStart,
     /// Module: after the whole optimisation pipeline.
     OptimizerLast,

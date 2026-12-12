@@ -107,6 +107,7 @@ import Diagnostic::ClangDiagAdapter::ClangDiagAdapter
 import Interop::Clang::ClangBackend::{
     ClangBackend,
     CodegenMounts,
+    lto_bitcode,
 }
 import Interop::Clang::ClangInstance::setup_diagnostics
 import Interop::Clang::ClangLocMap::ClangLocMap
@@ -532,6 +533,13 @@ pub class CodegenBackend derives TokenFiller {
         )
 
         var *cfe = &inv->getFrontendOpts()
+        // The object of an LTO build is bitcode (lto_bitcode); --emit's other
+        // kinds are written as asked.
+        var act_kind = kind
+        if kind == EmitKind::Obj && lto_bitcode(inv.get()) {
+            act_kind = EmitKind::LLVMBC
+        }
+
         var empty = llvm::MemoryBuffer::getMemBuffer(
             llvm::StringRef(r"", 0),
             kairo::sref(r"<injected>"),
@@ -555,7 +563,7 @@ pub class CodegenBackend derives TokenFiller {
             )
         }
 
-        match kind {
+        match act_kind {
             case EmitKind::Asm {
                 cfe->ProgramAction = clang::frontend::EmitAssembly
             } case EmitKind::LLVMIR {
@@ -775,7 +783,7 @@ pub class CodegenBackend derives TokenFiller {
         var t_teardown: u64 = 0
         time_bill_since("TUSetup", t_setup)
         var clang_time = ktime_clang_begin()
-        match kind {
+        match act_kind {
             case EmitKind::Asm {
                 var act = KairoEmitAsm()
                 ok         = self._execute(ci, &act, &act.inj, &clang_time)

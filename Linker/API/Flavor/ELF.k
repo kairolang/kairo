@@ -150,11 +150,22 @@ pub class ELFArgs {
             argv.push(f"--threads={job.threads}")
         }
 
-        // No --lto-O<n>: the backend always emits native objects (EmitObjAction),
-        // so no bitcode reaches lld and --lto is marked unimplemented.
-        // A bitcode archive still can (LinkJob::lto_cache_dir): its compiled
-        // modules are reused across links. Capped so the cache cannot grow
-        // without bound; lld prunes it.
+        // lld's LTO runs at -O2 unless told; its code generation level
+        // follows this one. -O4 compiles at 3, so it links at 3.
+        if job.lto != "off" {
+            argv.push(f"--lto-O{job.opt_level}")
+        }
+
+        // -O4: a branch to an unconditional branch is pointed at its target.
+        // Rewrites branch instructions only, so no address changes; lld's
+        // -O2 would also tail-merge strings, which -O4 leaves off.
+        if job.opt_max {
+            argv.push("--branch-to-branch")
+        }
+
+        // Thin LTO's compiled modules, and a bitcode archive's, are reused
+        // across links. Capped so the cache cannot grow without bound; lld
+        // prunes it.
         if !job.lto_cache_dir.is_empty() {
             argv.push(f"--thinlto-cache-dir={job.lto_cache_dir}")
             argv.push("--thinlto-cache-policy=cache_size_bytes=4g")

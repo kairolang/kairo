@@ -757,6 +757,19 @@ pub class FlagTranslator {
             }
         }
 
+        /// ### link-time optimization
+        // On every line, the runtime's and the C/C++ inputs' too: each object
+        // of an LTO link is bitcode (lto_bitcode), or the runtime would be a
+        // native object from the pre-link pipeline, which leaves out the late
+        // loop passes. -flto-unit as clang's driver adds it beside -flto.
+        var lto = inv.lto_mode()
+        if lto != "off" {
+            _fx_push(&o, f"-flto={lto}")
+            if cc1 {
+                _fx_push(&o, "-flto-unit")
+            }
+        }
+
         // cc1 keeps no frame pointer unless told (the driver adds =all on
         // most Linux targets), so both directions are spelled out.
         if cgo->f_omit_frame_pointer == 1 {

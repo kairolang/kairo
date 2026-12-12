@@ -184,6 +184,15 @@ pub struct ClangBackendConfig {
     pub var driver_words: [string]
 }
 
+/// Whether an object compiled under `inv` is written as bitcode: its cc1
+/// line has -flto (FlagTranslator::codegen), so the link's LTO compiles it,
+/// as clang's `-flto -c` writes it. The action is picked by the caller: a
+/// native object from a line that prepares for LTO would skip the late
+/// optimizations the link was meant to run.
+pub fn lto_bitcode(inv: unsafe *clang::CompilerInvocation) -> bool {
+    return inv->getCodeGenOpts().PrepareForLTO != 0
+}
+
 /// A copy of every field of `src`; the strings and string vectors are not
 /// copyable by assignment.
 pub fn copy_backend_config(const src: ClangBackendConfig) -> ClangBackendConfig {
@@ -725,8 +734,13 @@ pub class ClangBackend {
                 )
 
                 if ci->hasTarget() {
-                    var act = clang::EmitObjAction()
-                    ok = ci->ExecuteAction(&act) && ci->getDiagnostics().getNumErrors() == 0
+                    if lto_bitcode(inv.get()) {
+                        var act = clang::EmitBCAction()
+                        ok = ci->ExecuteAction(&act) && ci->getDiagnostics().getNumErrors() == 0
+                    } else {
+                        var act = clang::EmitObjAction()
+                        ok = ci->ExecuteAction(&act) && ci->getDiagnostics().getNumErrors() == 0
+                    }
                 }
             }
 

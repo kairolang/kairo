@@ -177,7 +177,9 @@ struct KairoFunctionPass : llvm::PassInfoMixin<KairoFunctionPass> {
 /// Registers `run` at `point`, a PassPoint value (Optimize/PassRegistry.k):
 /// 0 pipeline start, 1 peephole, 2 scalar optimizer late, 3 vectorizer
 /// start, 4 optimizer last. Each is the PassBuilder extension point of the
-/// same name, the same in LLVM 22 and 23. `ctx` reaches every run as is.
+/// same name, the same in LLVM 22 and 23; a vectorizer-start pass also runs
+/// at the end of ThinLTO pre-link, which has no such point. `ctx` reaches
+/// every run as is.
 inline void kairo_register_pass(clang::CodeGenOptions &Opts, std::uint8_t point, KairoPassRunFn run,
                                 void *ctx) {
     Opts.PassBuilderCallbacks.push_back([point, run, ctx](llvm::PassBuilder &PB) {
@@ -204,6 +206,19 @@ inline void kairo_register_pass(clang::CodeGenOptions &Opts, std::uint8_t point,
             PB.registerVectorizerStartEPCallback(
                 [run, ctx](llvm::FunctionPassManager &FPM, llvm::OptimizationLevel) {
                     FPM.addPass(KairoFunctionPass(run, ctx));
+                });
+            // ThinLTO pre-link stops before the vectorizer passes and lld's
+            // post-link pipeline has no Kairo passes, so there the pass runs
+            // at the end of pre-link instead: optimizer-early, still ahead of
+            // the optimizer-last passes as it is without LTO. The post-link
+            // unroller and vectorizers run after it. The -O0 pipeline calls
+            // the vectorizer-start point itself, so it is left out.
+            PB.registerOptimizerEarlyEPCallback(
+                [run, ctx](llvm::ModulePassManager &MPM, llvm::OptimizationLevel Level,
+                           llvm::ThinOrFullLTOPhase Phase) {
+                    if (Phase == llvm::ThinOrFullLTOPhase::ThinLTOPreLink &&
+                        Level != llvm::OptimizationLevel::O0)
+                        MPM.addPass(llvm::createModuleToFunctionPassAdaptor(KairoFunctionPass(run, ctx)));
                 });
             return;
         case 4:
