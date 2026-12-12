@@ -2105,19 +2105,9 @@ pub class <T: type> ExprParse {
             unwrap!(operand),
         )
 
-        // a field step somewhere on the path: `offsetof x` and `offsetof
-        // m::C` name no field to take
-        var *head? = n->head_chain()
-        var field  = false
-        if head != &null {
-            for var i: usize = 0; i < head->steps.size(); ++i {
-                if head->steps.get(i)->access_kind != ChainExpr::AccessKind::ColonColon {
-                    field = true
-                }
-            }
-        }
-
-        if !field {
+        // the scan lives on the node: inside this generic body the seed
+        // cannot type a local unwrapped from a narrowed pointer
+        if !n->names_a_field() {
             var b = self.dyn()->diag->report(
                 DiagID::S054E,
                 n->operand->range.start,

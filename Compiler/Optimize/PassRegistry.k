@@ -37,6 +37,7 @@ import Optimize::KairoPass::{
 }
 import Optimize::SpecDevirt::SpecDevirt
 import Optimize::StripMine::StripMine
+import Optimize::VecStack::VecStack
 
 /// One pass as the registry lists it: a KairoPass's static answers, and
 /// the plain function PassBridge.hh calls to run it.
@@ -83,6 +84,7 @@ pub fn kairo_passes() -> [KairoPassInfo] {
         info_of<AllocSplit>(),
         info_of<GuardHoist>(),
         info_of<DebugNames>(),
+        info_of<VecStack>(),
         unrolling_info_of<StripMine>(),
     ]
 }

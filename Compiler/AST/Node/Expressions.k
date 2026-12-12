@@ -2148,6 +2148,23 @@ pub class OffsetOfExpr derives Expr {
         return found
     }
 
+    /// A field step somewhere on the path: `offsetof x` and `offsetof m::C`
+    /// name no field to take.
+    pub fn names_a_field(self) -> bool {
+        var head: *ChainExpr? = self.head_chain()
+        if head == &null {
+            return false
+        }
+
+        for var i: usize = 0; i < unwrap!(head)->steps.size(); ++i {
+            if unwrap!(head)->steps.get(i)->access_kind != ChainExpr::AccessKind::ColonColon {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// `c` is one of the chains the field path is written with (head_chain()
     /// or one after a subscript), not a chain inside an index.
     pub fn on_path(self, c: *ChainExpr?) -> bool {

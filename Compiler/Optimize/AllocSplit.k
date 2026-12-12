@@ -116,6 +116,12 @@ eval ALLOC_SPLIT_FN_INSTRS: u32 = 256
 /// The most blocks one split looks through for a later scope test.
 eval ALLOC_SPLIT_MAX_BLOCKS: usize = 48
 
+/// `m`'s scope_top (Lib/builtin/alloc_raw.k), the thread's innermost open
+/// allocator scope; null when the module never names it.
+prot fn scope_top_global(m: unsafe *llvm::Module) -> unsafe *llvm::GlobalVariable {
+    return m->getNamedGlobal(kairo::sref(r"_ZN7builtin9alloc_raw9scope_topE"))
+}
+
 /// What the pass reads off one block of the function.
 struct SplitBlock {
     var bb: unsafe *llvm::BasicBlock = &null
@@ -184,10 +190,7 @@ pub class AllocSplit impl KairoPass {
             return false
         }
 
-        var unsafe *g = m->getNamedGlobal(
-            kairo::sref(r"_ZN7builtin9alloc_raw9scope_topE"),
-        )
-
+        var unsafe *g = scope_top_global(m)
         if g == &null || g->use_empty() || !self._find_uses(g, f) {
             return false
         }

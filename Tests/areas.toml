@@ -1899,10 +1899,10 @@ spec = ["Compiler/Spec/Codegen.md"]
 [[area]]
 id = "opt.alloc"
 title = "Allocation passes"
-summary = "Passes that model the runtime heap's entry points as allocation functions and give the global heap its own path through functions that allocate."
-pick_when = "Pick when a test checks IR effects of the allocation model or the allocation split pass (alloc_model, alloc_split)."
-sources = ["Compiler/Optimize/AllocModel.k", "Compiler/Optimize/AllocSplit.k"]
-tests = ["codegen/alloc/alloc_model*", "codegen/alloc/alloc_split*"]
+summary = "Passes that model the runtime heap's entry points as allocation functions, give the global heap its own path through functions that allocate, and keep a local vector that never leaves its function in the function's frame."
+pick_when = "Pick when a test checks IR effects of the allocation model, the allocation split pass or vector stack placement (alloc_model, alloc_split, vec_stack)."
+sources = ["Compiler/Optimize/AllocModel.k", "Compiler/Optimize/AllocSplit.k", "Compiler/Optimize/VecStack.k"]
+tests = ["codegen/alloc/alloc_model*", "codegen/alloc/alloc_split*", "codegen/alloc/vec_stack*"]
 codes = []
 neighbours = ["alloc.heap", "opt.pipeline"]
 breadth = "narrow"

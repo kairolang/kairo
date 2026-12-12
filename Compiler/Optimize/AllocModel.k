@@ -122,7 +122,7 @@ struct HeapEntry {
     var zero:   i32    = -1      ///< 0 or 1 here makes a call uninitialized or zeroed
 }
 
-fn alloc_kind(k: llvm::AllocFnKind) -> u64 {
+prot fn alloc_kind(k: llvm::AllocFnKind) -> u64 {
     return k as u64
 }
 
@@ -184,6 +184,22 @@ fn heap_entries() -> [HeapEntry] {
     ]
 }
 
+/// The names of the entries that only free (kind free). A module that
+/// defines one holds the release path itself, which VecStack must see as
+/// a call.
+prot fn heap_free_names() -> [string] {
+    var free             = alloc_kind(llvm::AllocFnKind::Free)
+    var entries          = heap_entries()
+    var names:  [string]
+    for *e in entries {
+        if (*e).kind == free {
+            names.push((*e).name.copy())
+        }
+    }
+
+    return names
+}
+
 /// `t` as a shape letter: p, i, v, or ? for anything else.
 fn shape_letter(t: unsafe *llvm::Type) -> u8 {
     if t->isPointerTy() {
@@ -202,7 +218,7 @@ fn shape_letter(t: unsafe *llvm::Type) -> u8 {
 }
 
 /// Whether `f`'s type is `shape`.
-fn has_shape(f: unsafe *llvm::Function, const shape: string) -> bool {
+prot fn has_shape(f: unsafe *llvm::Function, const shape: string) -> bool {
     var unsafe *ft = f->getFunctionType()
     var        n   = ft->getNumParams() as usize
     if shape.size() != n + 2 || shape.data()[1] != (':' as u8) {
