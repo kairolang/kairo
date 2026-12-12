@@ -540,8 +540,14 @@ extend EmitPlan {
             }
 
             // Spelled through the lane helpers, which the preamble then defines.
-            case TypeKind::LaneVectorType, TypeKind::LaneQueryType {
+            case TypeKind::LaneVectorType {
                 self.needs_lanes = true
+            }
+
+            // Spelled through the preamble's per-instance lane query.
+            case TypeKind::LaneQueryType {
+                self.needs_lanes        = true
+                self.needs_lane_helpers = true
             }
 
             // No Vector/Set/Map/Tuple arms: they are RecordTypes and admit
@@ -568,7 +574,8 @@ extend EmitPlan {
                 // `__builtin_simd_lane_count<V>()` in an extent: the preamble's
                 // per-instance answer.
                 if v->vop == ValueOp::LaneCount {
-                    self.needs_lanes = true
+                    self.needs_lanes        = true
+                    self.needs_lane_helpers = true
                 }
 
                 // A string (Compiler/Spec/Eval.md#eval-classes): the string record is constructed right

@@ -110,6 +110,7 @@ import AST::Node::Declarations::{
 import AST::Node::Expressions::{
     CallExpr,
     CastMode,
+    SubscriptExpr,
     UnaryOperatorExpr,
     UnsafeExpr,
 }
@@ -131,6 +132,7 @@ import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Sema::Type::LaneRules::as_lane
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Token::Token::Token
@@ -838,6 +840,14 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
                 return self._addressable(cast<UnsafeExpr>(e)->operand)
             } case ExprKind::StmtExpr {
                 return false
+            } case ExprKind::SubscriptExpr {
+                // a lane is no object: `v[i].m()` gets the lane's value, materialized
+                var *sub = cast<SubscriptExpr>(e)
+                if sub->base != &null && as_lane(sub->base->type_) != &null {
+                    return false
+                }
+
+                return e->value_category == Expr::ValueCategory::LValue
             } default { // a builtin `[]`, a `T&` result.
                 return e->value_category == Expr::ValueCategory::LValue
             }

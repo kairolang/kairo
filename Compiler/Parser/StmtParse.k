@@ -1369,9 +1369,11 @@ pub class <T: type> StmtParse {
             ))
         }
 
-        var *then_ = self.parse_compound()
+        var then_brace = self.dyn()->spelled_range(self.dyn()->current_ptr())
+        var *then_     = self.parse_compound()
 
-        var else_: *Stmt? = null
+        var else_:     *Stmt? = null
+        var else_brace        = SourceRange::invalid()
 
         // `} @unlikely else`: a branch hint for the else branch. It is only
         // taken when `else` follows it (_else_attr_kind looks ahead), so an
@@ -1439,6 +1441,10 @@ pub class <T: type> StmtParse {
                 else_ = self._parse_conditional(true, true)
             } else if self.dyn()->check(TokenKind::OpLBrace) {
                 // final else: a block
+                else_brace = self.dyn()->spelled_range(
+                    self.dyn()->current_ptr(),
+                )
+
                 else_ = self.parse_compound()
             } else {
                 self.dyn()->diag->report(
@@ -1459,8 +1465,10 @@ pub class <T: type> StmtParse {
             else_,
         )
 
-        node->is_eval   = is_eval
-        node->else_hint = else_hint
+        node->is_eval    = is_eval
+        node->else_hint  = else_hint
+        node->then_brace = then_brace
+        node->else_brace = else_brace
         self.dyn()->exit_depth()
         return node
     }

@@ -47,6 +47,7 @@ ffi "c++" import "llvm/Support/MemoryBuffer.h"
 ffi "c++" import "Native/Log.hh"
 ffi "c++" import "Native/ClangSemaAgree.hh"
 ffi "c++" import "Native/ClangHeaderDefs.hh"
+ffi "c++" import "Native/ClangCNoUnwind.hh"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "utility"
 
@@ -487,6 +488,22 @@ fn header_defs_keep(inj: *KairoInject) -> cxx::std::unique_ptr<kairo::HeaderDefO
     return cxx::std::unique_ptr<kairo::HeaderDefOracle>(k.release())
 }
 
+/// Clang's CodeGen consumer `inner` for `inj`'s run, behind the filter that
+/// keeps another TU's header definitions out of this object
+/// (Native/ClangHeaderDefs.hh), the Sema agreement walk, which sees each
+/// declaration first (Native/ClangSemaAgree.hh), and in front of both the
+/// marker that makes a header's C functions nounwind before any call to
+/// them is parsed (Native/ClangCNoUnwind.hh).
+fn codegen_consumer(inner: cxx::std::unique_ptr<clang::ASTConsumer>,
+                    inj:   *KairoInject) -> cxx::std::unique_ptr<clang::ASTConsumer> {
+    return kairo::header_c_nounwind_wrap(
+        kairo::sema_agree_wrap(
+            kairo::header_defs_wrap(inner, header_defs_keep(inj)),
+            inj->agree,
+        ),
+    )
+}
+
 /// One action per EmitKind, each a clang CodeGenAction subclass that swaps
 /// clang's lexer output for the injected stream. One instance per TU run,
 /// stack-scoped in Backend.
@@ -500,18 +517,11 @@ pub class KairoEmitObj derives clang::EmitObjAction {
         return self.inj.begin(&ci)
     }
 
-    /// Clang's CodeGen consumer behind the Sema agreement walk, which sees
-    /// each declaration first (Native/ClangSemaAgree.hh), and behind the
-    /// filter that keeps another TU's header definitions out of this
-    /// object (Native/ClangHeaderDefs.hh).
     override fn CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
         -> cxx::std::unique_ptr<clang::ASTConsumer> {
-        return kairo::sema_agree_wrap(
-            kairo::header_defs_wrap(
-                clang::EmitObjAction::CreateASTConsumer(self, &ci, in_file),
-                header_defs_keep(&self.inj),
-            ),
-            self.inj.agree,
+        return codegen_consumer(
+            clang::EmitObjAction::CreateASTConsumer(self, &ci, in_file),
+            &self.inj,
         )
     }
 }
@@ -526,18 +536,11 @@ pub class KairoEmitAsm derives clang::EmitAssemblyAction {
         return self.inj.begin(&ci)
     }
 
-    /// Clang's CodeGen consumer behind the Sema agreement walk, which sees
-    /// each declaration first (Native/ClangSemaAgree.hh), and behind the
-    /// filter that keeps another TU's header definitions out of this
-    /// object (Native/ClangHeaderDefs.hh).
     override fn CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
         -> cxx::std::unique_ptr<clang::ASTConsumer> {
-        return kairo::sema_agree_wrap(
-            kairo::header_defs_wrap(
-                clang::EmitAssemblyAction::CreateASTConsumer(self, &ci, in_file),
-                header_defs_keep(&self.inj),
-            ),
-            self.inj.agree,
+        return codegen_consumer(
+            clang::EmitAssemblyAction::CreateASTConsumer(self, &ci, in_file),
+            &self.inj,
         )
     }
 }
@@ -552,18 +555,11 @@ pub class KairoEmitLLVMIR derives clang::EmitLLVMAction {
         return self.inj.begin(&ci)
     }
 
-    /// Clang's CodeGen consumer behind the Sema agreement walk, which sees
-    /// each declaration first (Native/ClangSemaAgree.hh), and behind the
-    /// filter that keeps another TU's header definitions out of this
-    /// object (Native/ClangHeaderDefs.hh).
     override fn CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
         -> cxx::std::unique_ptr<clang::ASTConsumer> {
-        return kairo::sema_agree_wrap(
-            kairo::header_defs_wrap(
-                clang::EmitLLVMAction::CreateASTConsumer(self, &ci, in_file),
-                header_defs_keep(&self.inj),
-            ),
-            self.inj.agree,
+        return codegen_consumer(
+            clang::EmitLLVMAction::CreateASTConsumer(self, &ci, in_file),
+            &self.inj,
         )
     }
 }
@@ -578,18 +574,11 @@ pub class KairoEmitLLVMBC derives clang::EmitBCAction {
         return self.inj.begin(&ci)
     }
 
-    /// Clang's CodeGen consumer behind the Sema agreement walk, which sees
-    /// each declaration first (Native/ClangSemaAgree.hh), and behind the
-    /// filter that keeps another TU's header definitions out of this
-    /// object (Native/ClangHeaderDefs.hh).
     override fn CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
         -> cxx::std::unique_ptr<clang::ASTConsumer> {
-        return kairo::sema_agree_wrap(
-            kairo::header_defs_wrap(
-                clang::EmitBCAction::CreateASTConsumer(self, &ci, in_file),
-                header_defs_keep(&self.inj),
-            ),
-            self.inj.agree,
+        return codegen_consumer(
+            clang::EmitBCAction::CreateASTConsumer(self, &ci, in_file),
+            &self.inj,
         )
     }
 }

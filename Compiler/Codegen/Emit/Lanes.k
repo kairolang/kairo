@@ -70,6 +70,7 @@ import AST::Node::Expressions::{
     LANE_PATH_FMA,
     LANE_PATH_MINMAX,
     LANE_PATH_PSHUFB,
+    LANE_PATH_SCALAR,
     LANE_PATH_SQRT,
     LANE_PATH_SWIZZLE,
     LANE_PATH_TBL,
@@ -784,8 +785,10 @@ extend EmitIR {
         }
 
         // The forms that have an instruction path pick it by a template
-        // argument, LaneLevelCheck's verdict for the enclosing function.
-        var p      = n->lane_path
+        // argument, LaneLevelCheck's verdict for the enclosing function:
+        // per float width (_path_arg), since a type parameter's instance
+        // picks its own.
+        var p      = n->lane_path | n->lane_path_f64
         var helper = form.copy()
         var targs  = ""
         var ret    = true
@@ -797,11 +800,11 @@ extend EmitIR {
         } else if form == "any" || form == "all" {
             ret = false
         } else if form == "min" || form == "max" {
-            targs = if ((p & LANE_PATH_MINMAX) != 0) => ("<1>") else => "<0>"
+            targs = f"<{_path_arg(n, LANE_PATH_MINMAX)}>"
         } else if form == "sqrt" {
-            targs = if ((p & LANE_PATH_SQRT) != 0) => ("<1>") else => "<0>"
+            targs = f"<{_path_arg(n, LANE_PATH_SQRT)}>"
         } else if form == "fma" {
-            targs = if ((p & LANE_PATH_FMA) != 0) => ("<1>") else => "<0>"
+            targs = f"<{_path_arg(n, LANE_PATH_FMA)}>"
         } else if form == "lookup" {
             if (p & LANE_PATH_PSHUFB) != 0 {
                 helper = "pshufb"
@@ -812,9 +815,8 @@ extend EmitIR {
             }
         } else if form.starts_with("reduce_") {
             var ro = _reduce_op(form.subslice(7, form.size() - 7))
-            var mm = if ((p & LANE_PATH_MINMAX) != 0) => (1) else => 0
             helper = "red"
-            targs  = f"<{ro}, {mm}>"
+            targs  = f"<{ro}, {_path_arg(n, LANE_PATH_MINMAX)}>"
             ret    = false
         }
 
@@ -921,6 +923,22 @@ extend EmitIR {
 }
 
 /// The reduction helper's operator number for `reduce_<word>`.
+/// The path template argument of form call `n` whose instruction is
+/// `flag`: two bits per float width, `f32` low, `f64` above (0 the
+/// software path, 1 the vector instruction, 2 per lane on the scalar
+/// unit); the helper reads the pair of its lane type.
+priv fn _path_arg(n: *CallExpr, flag: u8) -> u32 {
+    return _path_code(n->lane_path, flag) | (_path_code(n->lane_path_f64, flag) << 2)
+}
+
+priv fn _path_code(p: u8, flag: u8) -> u32 {
+    if (p & flag) == 0 {
+        return 0
+    }
+
+    return if ((p & LANE_PATH_SCALAR) != 0) => (2) else => 1
+}
+
 priv fn _reduce_op(const word: string) -> i32 {
     if word == "add" {
         return 0

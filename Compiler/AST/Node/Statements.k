@@ -823,6 +823,12 @@ pub class ConditionalStmt derives Stmt {
     /// the hint for the else branch, as the statement's own attribute is for
     /// the then branch. EmitIR::_if reads it.
     pub var else_hint: u8
+    /// The `{` of then_, and of a final `else` block, where it is spelled:
+    /// in the macro body for a chain a macro made, whose branches all read
+    /// at the invocation. EvalIfFolding matches a deferred diagnostic's
+    /// branches against them (DeferredMacroError::branches).
+    pub var then_brace: SourceRange = SourceRange::invalid()
+    pub var else_brace: SourceRange = SourceRange::invalid()
     /// An `eval if` over `typeof T == U` that X decided, and which side it
     /// took. The untaken branch is already emptied or dropped;
     /// ControlFlowAnalysis reads the taken one alone, as the emptied branch

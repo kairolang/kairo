@@ -181,6 +181,9 @@ pub class ImportResolution {
         var ffi_orig: *ImportDecl? = null
         // `import cxx::...` paths: they start at the `cxx` bound below
         var cxx_imps: [*ImportDecl]
+        // what an untaken import that lists names folds into: its names are
+        // checked (R015E) and bind nothing
+        var scratch: *ImportOverlay? = null
 
         for var i: usize = 0; i < tu->imports.size(); ++i {
             var **slot = tu->imports.at(i) // *(*Decl)
@@ -188,9 +191,18 @@ pub class ImportResolution {
                 continue
             }
 
-            // an untaken import was only resolved: it binds nothing
+            // an untaken import binds nothing; one naming the module was only resolved
             var *id? = dyn_cast<ImportDecl>(*slot)
-            if id == &null || id->untaken {
+            if id == &null || (id->untaken && !id->names_items()) {
+                continue
+            }
+
+            if id->untaken {
+                if scratch == &null {
+                    scratch = unsafe (self.sc->ctx->alloc_init_pp_cleanup<ImportOverlay>() as *ImportOverlay)
+                }
+
+                self._resolve_one(id, unwrap!(scratch), &cxx_std)
                 continue
             }
 

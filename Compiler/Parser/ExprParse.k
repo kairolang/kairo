@@ -6811,12 +6811,13 @@ pub class <T: type> ExprParse {
 
     /// the decl of this TU's import edge `i`, null for an unresolved one. 0
     /// with no file segments is an unresolved ffi edge; a native one to fid
-    /// 0 is the first input, imported back by a module of it.
+    /// 0 is the first input, imported back by a module of it. Null too for
+    /// an untaken import's edge: it binds nothing.
     priv fn _resolved_edge_decl(self, i: usize) -> *ImportDecl? {
         var tu:   *TranslationUnit = self.dyn()->tu
         var *edge                  = tu->import_edges.at(i)
         var id:   *ImportDecl?     = edge->decl
-        if id == &null || (edge->target_fid == 0 && id->file_seg_count == 0) {
+        if id == &null || id->untaken || (edge->target_fid == 0 && id->file_seg_count == 0) {
             return &null
         }
 

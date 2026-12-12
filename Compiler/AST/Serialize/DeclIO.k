@@ -948,6 +948,8 @@ fn io_import_decl(ar: *ASTArchive, n: *Declarations::ImportDecl) {
             n->ffi_closure_fids.size() as u64,
             "ImportDecl::ffi_closure_fids",
         )
+
+        ar->sema_zero(n->ffi_macro_only as u64, "ImportDecl::ffi_macro_only")
     }
 }
 

@@ -25,6 +25,7 @@ ffi "c++" import "llvm/ADT/IntrusiveRefCntPtr.h"
 ffi "c++" import "llvm/Support/MemoryBuffer.h"
 ffi "c++" import "llvm/Support/VirtualFileSystem.h"
 ffi "c++" import "Native/Log.hh"
+ffi "c++" import "Native/ClangCNoUnwind.hh"
 ffi "c++" import "memory"
 ffi "c++" import "vector"
 
@@ -232,8 +233,10 @@ override fn CodegenPCHAction::CreateASTConsumer(self, @inout ci: clang::Compiler
         -> cxx::std::unique_ptr<clang::ASTConsumer> {
     // before the parse: the consumer is made inside BeginSourceFile
     watch_time_macros(&ci, null, self._time)
-    // Same generator and arguments as HeaderSetAction's (ASTWriter.h:1015).
-    return cxx::std::unique_ptr<clang::ASTConsumer>(
+    // Same generator and arguments as HeaderSetAction's (ASTWriter.h:1015),
+    // behind the marker that makes the headers' C functions nounwind: the
+    // attribute is written into the PCH every codegen TU loads.
+    var gen = cxx::std::unique_ptr<clang::ASTConsumer>(
         cxx::std::make_unique<clang::PCHGenerator>(
             ci.getPreprocessor(),
             ci.getModuleCache(),
@@ -246,6 +249,8 @@ override fn CodegenPCHAction::CreateASTConsumer(self, @inout ci: clang::Compiler
             false,
         ),
     )
+
+    return kairo::header_c_nounwind_wrap(gen)
 }
 
 override fn CodegenPCHAction::getTranslationUnitKind(self) -> clang::TranslationUnitKind {

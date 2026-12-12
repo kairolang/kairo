@@ -3119,6 +3119,12 @@ pub class LowerTargets {
         return "__KAIRO_LANES"
     }
 
+    /// The header guard around the lane mask record alone, which a header
+    /// that names a mask needs without any helper.
+    pub static fn lane_mask_guard() -> string {
+        return "__KAIRO_LANE_MASK"
+    }
+
     /// The header guard around the eval float routines (`__kairo_lfop` and
     /// what it runs), which the lane helpers build on.
     pub static fn eval_float_guard() -> string {

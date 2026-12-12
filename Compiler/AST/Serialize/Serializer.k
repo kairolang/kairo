@@ -96,6 +96,7 @@ import AST::Serialize::TypeIO::{
     type_io,
 }
 import Driver::TUStage::TUStage
+import Location::SourceRange::SourceRange
 import Parser::ASTParse::ASTParse
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Support::Ascii::hex_value
@@ -192,6 +193,14 @@ fn io_deferred_macro_error(ar: *ASTArchive, e: *DeferredMacroError) {
     ar->range(&e->written)
     ar->num32(&e->code)
     ar->str(&e->message)
+    var nb = ar->len_(e->branches.size())
+    for var k: usize = 0; k < nb; ++k {
+        var r = if (ar->reading()) => (SourceRange::invalid()) else => e->branches[k]
+        ar->range(&r)
+        if ar->reading() {
+            e->branches.push(r)
+        }
+    }
 }
 
 // move-only too (its name); the state is the preprocessor's at this point,

@@ -30,6 +30,7 @@
 
 ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "clang/AST/ASTContext.h"
+ffi "c++" import "clang/AST/Attr.h"
 ffi "c++" import "clang/AST/Decl.h"
 ffi "c++" import "clang/AST/DeclBase.h"
 ffi "c++" import "clang/AST/DeclCXX.h"
@@ -42,6 +43,7 @@ ffi "c++" import "llvm/ADT/StringMap.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/Log.hh"
 ffi "c++" import "vector"
+ffi "c++" import "llvm/Support/xxhash.h"
 
 import AST::Context::ASTContext::ASTContext
 import AST::Context::DeclContext::DeclContext
@@ -818,8 +820,9 @@ pub class HeaderIndex {
             }
         }
 
-        var        h:   clang::ODRHash
-        var unsafe *tag                = llvm::dyn_cast<clang::TagDecl>(e)
+        var        h:     clang::ODRHash
+        var        label: u64            = 0
+        var unsafe *tag                  = llvm::dyn_cast<clang::TagDecl>(e)
         if tag != &null {
             // the definition only: a forward declaration has no shape
             if DeclImport::definition_of(d) != e {
@@ -833,7 +836,15 @@ pub class HeaderIndex {
             // (libc++ declares `__copy` with unnamed params, defines it later)
             return 0
         } else if llvm::isa<clang::FunctionDecl>(e) {
-            h.AddFunctionDecl(llvm::cast<clang::FunctionDecl>(e), true)
+            var unsafe *fd = llvm::cast<clang::FunctionDecl>(e)
+            h.AddFunctionDecl(fd, true)
+            // the symbol a call binds: glibc's __REDIRECT renames `fcntl` to
+            // `fcntl64` under _FILE_OFFSET_BITS, one signature, two symbols,
+            // and the ODR hash leaves attributes out
+            var unsafe *al = fd->getAttr<clang::AsmLabelAttr>()
+            if al != &null {
+                label = llvm::xxh3_64bits(al->getLabel()) | 1
+            }
         } else if llvm::isa<clang::TypedefNameDecl>(e) {
             h.AddQualType(
                 llvm::cast<clang::TypedefNameDecl>(e)->getUnderlyingType(),
@@ -842,7 +853,7 @@ pub class HeaderIndex {
             return 0
         }
 
-        return (h.CalculateHash() as u64) | ((1 as u64) << 32)
+        return ((h.CalculateHash() as u64) | ((1 as u64) << 32)) ^ (label << 33)
     }
 
     /// A record's bases, members and nested types, or an enum's

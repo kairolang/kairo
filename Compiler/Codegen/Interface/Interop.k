@@ -548,22 +548,40 @@ extend InterfaceEmitter {
     priv fn _lane_helpers(self, header: bool) {
         var at = self._tu_at()
         var *s = self._cg->out()
+        var lv = LowerTargets::lane_vec()
+        var lm = LowerTargets::lane_mask()
+        var lr = LowerTargets::lane_ret()
+
+        // The mask record on its own: a header naming a mask only in a
+        // signature needs it and nothing else (EmitPlan::lane_helpers).
+        if header {
+            s->directive(at, "#ifndef " + LowerTargets::lane_mask_guard())
+            s->directive(at, "#define " + LowerTargets::lane_mask_guard())
+        }
+
+        s->spell(
+            at,
+            "template <class T, int B> struct " + lm + " { T __attribute__((vector_size(B))) v; using " + LowerTargets::lane_mask_tag() + " = void; };",
+        )
+
+        s->brk()
+        if header {
+            s->directive(at, "#endif")
+        }
+
+        if !self._plan->lane_helpers() {
+            return
+        }
+
         if header {
             s->directive(at, "#ifndef " + LowerTargets::lane_guard())
             s->directive(at, "#define " + LowerTargets::lane_guard())
         }
 
-        var lv              = LowerTargets::lane_vec()
-        var lm              = LowerTargets::lane_mask()
-        var lr              = LowerTargets::lane_ret()
         var fwd             = "[[gnu::always_inline]] constexpr inline "
         var lines: [string]
         lines.push(
             "template <class T, int B> using " + lv + " = T __attribute__((vector_size(B)));",
-        )
-
-        lines.push(
-            "template <class T, int B> struct " + lm + " { " + lv + "<T, B> v; using " + LowerTargets::lane_mask_tag() + " = void; };",
         )
 
         lines.push("template <class V> struct " + lr + " { V v; };")
@@ -725,11 +743,11 @@ extend InterfaceEmitter {
         )
 
         lines.push(
-            "template <int P, class V> @FWD@@LR@<V> @min@(const V& a, const V& b) noexcept { using T = __remove_cv(__typeof__(a[0])); if constexpr (!__is_floating_point(T)) { return {__builtin_elementwise_min(a, b)}; } else { if constexpr (P != 0) { if !consteval { return {__builtin_elementwise_minimum(a, b)}; } } return ::@mmf@<0>(a, b); } }",
+            "template <int P, class V> @FWD@@LR@<V> @min@(const V& a, const V& b) noexcept { using T = __remove_cv(__typeof__(a[0])); if constexpr (!__is_floating_point(T)) { return {__builtin_elementwise_min(a, b)}; } else { if constexpr (((P @SHR@ (sizeof(T) == 8 ? 2 : 0)) & 3) != 0) { if !consteval { return {__builtin_elementwise_minimum(a, b)}; } } return ::@mmf@<0>(a, b); } }",
         )
 
         lines.push(
-            "template <int P, class V> @FWD@@LR@<V> @max@(const V& a, const V& b) noexcept { using T = __remove_cv(__typeof__(a[0])); if constexpr (!__is_floating_point(T)) { return {__builtin_elementwise_max(a, b)}; } else { if constexpr (P != 0) { if !consteval { return {__builtin_elementwise_maximum(a, b)}; } } return ::@mmf@<1>(a, b); } }",
+            "template <int P, class V> @FWD@@LR@<V> @max@(const V& a, const V& b) noexcept { using T = __remove_cv(__typeof__(a[0])); if constexpr (!__is_floating_point(T)) { return {__builtin_elementwise_max(a, b)}; } else { if constexpr (((P @SHR@ (sizeof(T) == 8 ? 2 : 0)) & 3) != 0) { if !consteval { return {__builtin_elementwise_maximum(a, b)}; } } return ::@mmf@<1>(a, b); } }",
         )
 
         lines.push(
@@ -737,11 +755,11 @@ extend InterfaceEmitter {
         )
 
         lines.push(
-            "template <int P, class V> @FWD@@LR@<V> @sqrt@(const V& v) noexcept { if constexpr (P != 0) { if !consteval { return {__builtin_elementwise_sqrt(v)}; } } { using L = @b@<V>; using IV = typename L::IV; IV iv = __builtin_bit_cast(IV, v); IV r{}; for (int i = 0; i < L::N; ++i) { r[i] = (typename L::U)::@sfsqrt@<L::M, L::E>(iv[i]); } return {__builtin_bit_cast(V, r)}; } }",
+            "template <int P, class V> @FWD@@LR@<V> @sqrt@(const V& v) noexcept { using L = @b@<V>; constexpr int Q = (P @SHR@ (L::W == 64 ? 2 : 0)) & 3; if constexpr (Q == 1) { if !consteval { return {__builtin_elementwise_sqrt(v)}; } } else if constexpr (Q == 2) { if !consteval { V r{}; for (int i = 0; i < L::N; ++i) { r[i] = __builtin_elementwise_sqrt((typename L::T)v[i]); } return {r}; } } { using IV = typename L::IV; IV iv = __builtin_bit_cast(IV, v); IV r{}; for (int i = 0; i < L::N; ++i) { r[i] = (typename L::U)::@sfsqrt@<L::M, L::E>(iv[i]); } return {__builtin_bit_cast(V, r)}; } }",
         )
 
         lines.push(
-            "template <int P, class V> @FWD@@LR@<V> @fma@(const V& a, const V& b, const V& c) noexcept { if constexpr (P != 0) { if !consteval { return {__builtin_elementwise_fma(a, b, c)}; } } { using L = @b@<V>; using IV = typename L::IV; IV ia = __builtin_bit_cast(IV, a), ib = __builtin_bit_cast(IV, b), ic = __builtin_bit_cast(IV, c); IV r{}; for (int i = 0; i < L::N; ++i) { r[i] = (typename L::U)::@sffma@<L::M, L::E>(ia[i], ib[i], ic[i]); } return {__builtin_bit_cast(V, r)}; } }",
+            "template <int P, class V> @FWD@@LR@<V> @fma@(const V& a, const V& b, const V& c) noexcept { using L = @b@<V>; constexpr int Q = (P @SHR@ (L::W == 64 ? 2 : 0)) & 3; if constexpr (Q == 1) { if !consteval { return {__builtin_elementwise_fma(a, b, c)}; } } else if constexpr (Q == 2) { if !consteval { V r{}; for (int i = 0; i < L::N; ++i) { r[i] = __builtin_elementwise_fma((typename L::T)a[i], (typename L::T)b[i], (typename L::T)c[i]); } return {r}; } } { using IV = typename L::IV; IV ia = __builtin_bit_cast(IV, a), ib = __builtin_bit_cast(IV, b), ic = __builtin_bit_cast(IV, c); IV r{}; for (int i = 0; i < L::N; ++i) { r[i] = (typename L::U)::@sffma@<L::M, L::E>(ia[i], ib[i], ic[i]); } return {__builtin_bit_cast(V, r)}; } }",
         )
 
         lines.push("template <class T, T... I> struct @seq@ {};")
@@ -755,7 +773,7 @@ extend InterfaceEmitter {
         )
 
         lines.push(
-            "template <int OP, int P, class V> @FWD@auto @red@(const V& v) noexcept { using T = __remove_cv(__typeof__(v[0])); constexpr int N = (int)(sizeof(V) / sizeof(T)); if constexpr (!__is_floating_point(T)) { if constexpr (OP == 0 || OP == 1) { if consteval { using U = typename @ui@<sizeof(T)>::U; using W = __typeof__((U)0 + 0u); W r = OP == 0 ? 0 : 1; for (int i = 0; i < N; ++i) { r = OP == 0 ? (W)(r + (W)(U)v[i]) : (W)(r * (W)(U)v[i]); } return (T)(U)r; } } if constexpr (OP == 0) { return (T)__builtin_reduce_add(v); } else if constexpr (OP == 1) { return (T)__builtin_reduce_mul(v); } else if constexpr (OP == 2) { return (T)__builtin_reduce_min(v); } else if constexpr (OP == 3) { return (T)__builtin_reduce_max(v); } else if constexpr (OP == 4) { return (T)__builtin_reduce_and(v); } else if constexpr (OP == 5) { return (T)__builtin_reduce_or(v); } else { return (T)__builtin_reduce_xor(v); } } else { if constexpr (OP == 2 && P != 0) { if !consteval { return (T)__builtin_reduce_minimum(v); } } else if constexpr (OP == 3 && P != 0) { if !consteval { return (T)__builtin_reduce_maximum(v); } } return ::@tree@<OP, P>(v, __make_integer_seq<@seq@, int, N / 2>{}); } }",
+            "template <int OP, int P, class V> @FWD@auto @red@(const V& v) noexcept { using T = __remove_cv(__typeof__(v[0])); constexpr int N = (int)(sizeof(V) / sizeof(T)); if constexpr (!__is_floating_point(T)) { if constexpr (OP == 0 || OP == 1) { if consteval { using U = typename @ui@<sizeof(T)>::U; using W = __typeof__((U)0 + 0u); W r = OP == 0 ? 0 : 1; for (int i = 0; i < N; ++i) { r = OP == 0 ? (W)(r + (W)(U)v[i]) : (W)(r * (W)(U)v[i]); } return (T)(U)r; } } if constexpr (OP == 0) { return (T)__builtin_reduce_add(v); } else if constexpr (OP == 1) { return (T)__builtin_reduce_mul(v); } else if constexpr (OP == 2) { return (T)__builtin_reduce_min(v); } else if constexpr (OP == 3) { return (T)__builtin_reduce_max(v); } else if constexpr (OP == 4) { return (T)__builtin_reduce_and(v); } else if constexpr (OP == 5) { return (T)__builtin_reduce_or(v); } else { return (T)__builtin_reduce_xor(v); } } else { if constexpr (OP == 2 && ((P @SHR@ (sizeof(T) == 8 ? 2 : 0)) & 3) != 0) { if !consteval { return (T)__builtin_reduce_minimum(v); } } else if constexpr (OP == 3 && ((P @SHR@ (sizeof(T) == 8 ? 2 : 0)) & 3) != 0) { if !consteval { return (T)__builtin_reduce_maximum(v); } } return ::@tree@<OP, P>(v, __make_integer_seq<@seq@, int, N / 2>{}); } }",
         )
 
         lines.push(
@@ -780,9 +798,9 @@ extend InterfaceEmitter {
 
         var fams = [TargetFamily::X86, TargetFamily::AArch64, TargetFamily::Wasm]
         var texts = [
-            "template <class V, class X> [[gnu::always_inline]] __attribute__((target(\"ssse3\"))) constexpr inline @LR@<V> @pshufb@(const V& t, const X& idx) noexcept { if consteval { return ::@lookup@(t, idx); } using C = char __attribute__((vector_size(16))); using B8 = unsigned char __attribute__((vector_size(16))); B8 k = __builtin_elementwise_add_sat((B8)idx, (B8){} + (unsigned char)0x70); return {(V)__builtin_ia32_pshufb128((C)t, (C)k)}; }",
-            "template <class V, class X> [[gnu::always_inline]] constexpr inline @LR@<V> @tbl@(const V& t, const X& idx) noexcept { if consteval { return ::@lookup@(t, idx); } using N8 = __attribute__((neon_vector_type(16))) signed char; return {(V)__builtin_neon_vqtbl1q_v((N8)t, (N8)idx, 48)}; }",
-            "template <class V, class X> [[gnu::always_inline]] __attribute__((target(\"simd128\"))) constexpr inline @LR@<V> @swizzle@(const V& t, const X& idx) noexcept { if consteval { return ::@lookup@(t, idx); } using C = signed char __attribute__((vector_size(16))); return {(V)__builtin_wasm_swizzle_i8x16((C)t, (C)idx)}; }",
+            "template <class V, class X> [[gnu::always_inline]] __attribute__((target(\"ssse3\"))) constexpr inline @LR@<V> @pshufb@(const V& t, const X& idx) noexcept { if constexpr (sizeof(V) != 16 || sizeof(t[0]) != 1) { return ::@lookup@(t, idx); } else { if consteval { return ::@lookup@(t, idx); } using C = char __attribute__((vector_size(16))); using B8 = unsigned char __attribute__((vector_size(16))); B8 k = __builtin_elementwise_add_sat((B8)idx, (B8){} + (unsigned char)0x70); return {(V)__builtin_ia32_pshufb128((C)t, (C)k)}; } }",
+            "template <class V, class X> [[gnu::always_inline]] constexpr inline @LR@<V> @tbl@(const V& t, const X& idx) noexcept { if constexpr (sizeof(V) != 16 || sizeof(t[0]) != 1) { return ::@lookup@(t, idx); } else { if consteval { return ::@lookup@(t, idx); } using N8 = __attribute__((neon_vector_type(16))) signed char; return {(V)__builtin_neon_vqtbl1q_v((N8)t, (N8)idx, 48)}; } }",
+            "template <class V, class X> [[gnu::always_inline]] __attribute__((target(\"simd128\"))) constexpr inline @LR@<V> @swizzle@(const V& t, const X& idx) noexcept { if constexpr (sizeof(V) != 16 || sizeof(t[0]) != 1) { return ::@lookup@(t, idx); } else { if consteval { return ::@lookup@(t, idx); } using C = signed char __attribute__((vector_size(16))); return {(V)__builtin_wasm_swizzle_i8x16((C)t, (C)idx)}; } }",
         ]
 
         for var i: usize = 0; i < texts.size(); ++i {

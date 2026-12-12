@@ -185,6 +185,15 @@ pub struct IncludeEdge {
     pub var c_linkage: bool   = false ///< a direct import written `ffi "c"`: phase B re-wraps it in extern "C".
 }
 
+/// A header's conditional that was false because another header defined a
+/// macro (`#ifndef X_DEFINED`, `!defined(X_DEFINED)`): the text it skipped is
+/// what the other header already declared, so a closure that holds the first
+/// holds the second too, as if the first included it.
+pub struct MacroEdge {
+    pub var from_path: string
+    pub var def_path:  string
+}
+
 /// One `#include` of a Kairo source file that the set's first build met
 /// (HeaderSet::record_kairo_include). Clang never reads the file (the
 /// action's hook stands it down), and the set reports it at drain as R070,
@@ -223,6 +232,27 @@ pub class HeaderSetPPCallbacks derives clang::PPCallbacks {
                                    suggested_module:  unsafe *const clang::Module,
                                    module_imported:   bool,
                                    file_type:         clang::SrcMgr::CharacteristicKind)
+
+    override fn Ifndef(self,
+                       loc:        clang::SourceLocation,
+                       const name: clang::Token,
+                       const md:   clang::MacroDefinition)
+
+    override fn Defined(self,
+                        const name: clang::Token,
+                        const md:   clang::MacroDefinition,
+                        range:      clang::SourceRange)
+
+    override fn If(self,
+                   loc:   clang::SourceLocation,
+                   range: clang::SourceRange,
+                   value: clang::PPCallbacks::ConditionValueKind)
+
+    override fn Elif(self,
+                     loc:    clang::SourceLocation,
+                     range:  clang::SourceRange,
+                     value:  clang::PPCallbacks::ConditionValueKind,
+                     if_loc: clang::SourceLocation)
 }
 
 /// The set's consumer: decides which function bodies the parse keeps
@@ -280,7 +310,15 @@ pub class HeaderSet {
     /// object cache stores no TU that reaches one.
     pub var time_files: [string]
     pub var includes:   [IncludeEdge]
-    pub var pch:        cxx::std::shared_ptr<clang::PCHBuffer>
+    /// The first build's macro edges (record_macro_edge), each once; the
+    /// closure follows them as it follows `includes`.
+    pub var  macro_edges:      [MacroEdge]
+    priv var _macro_edge_seen: llvm::StringSet<llvm::MallocAllocator>
+    /// The current `#if` / `#elif`'s `defined` operands that were defined,
+    /// as their definitions' files: HeaderSetPPCallbacks' If / Elif read
+    /// them once its value is known. Build thread only.
+    pub var cond_defined: [string]
+    pub var pch:          cxx::std::shared_ptr<clang::PCHBuffer>
     /// The first build's verdict: clang parsed every header with no error.
     /// Written by build() before the store that ends Building (Built, or
     /// Dead when it is false); read after that (the build group joined, or
@@ -373,8 +411,10 @@ pub class HeaderSet {
     /// injected main is ""), its edges' target nodes in include order.
     priv var _node_of:      llvm::StringMap<u32>
     priv var _node_out:     [[u32]]
+    priv var _node_macro:   [[u32]] ///< MacroEdge targets by node, beside `_node_out`.
     priv var _node_path:    [string]
     priv var _closure_memo: llvm::StringMap<[u32]> ///< spelled header -> closure_kfids' answer.
+    priv var _macro_only:   llvm::StringMap<u32> ///< spelled header -> closure_macro_only's answer.
 
     fn HeaderSet(self) {
         self.pch = cxx::std::make_shared<clang::PCHBuffer>()
@@ -1060,6 +1100,32 @@ pub class HeaderSet {
             var b = self._node(self.includes[i].to_path)
             self._node_out[a as usize].push(b)
         }
+
+        for *e in self.macro_edges {
+            var a = self._node(e->from_path)
+            var b = self._node(e->def_path)
+            self._node_macro[a as usize].push(b)
+        }
+    }
+
+    /// records that a conditional in `from` was false because of a macro
+    /// defined in `def` (MacroEdge). HeaderSetPPCallbacks, on the build's
+    /// thread; only the first build records, a revive re-reads the same
+    /// text.
+    pub fn record_macro_edge(self, const from: string, const def: string) {
+        if self.state() != HeaderSetState::Building {
+            return
+        }
+
+        var key = from.copy() + "\n" + def
+        if !self._macro_edge_seen.insert(kairo::sref(key)).second {
+            return
+        }
+
+        var e = MacroEdge{}
+        e.from_path = from.copy()
+        e.def_path  = def.copy()
+        self.macro_edges.push(e)
     }
 
     priv fn _node(self, const p: string) -> u32 {
@@ -1072,13 +1138,15 @@ pub class HeaderSet {
         self._node_of.try_emplace(kairo::sref(p), n)
         self._node_path.push(p.copy())
         self._node_out.push([])
+        self._node_macro.push([])
         return n
     }
 
     /// The transitive include closure of one header spelling as graph nodes
     /// (`_node_path`), the header itself first; empty when the spelling never
-    /// resolved. Needs `files` and `includes` final (the build returned).
-    priv fn _closure_nodes(self, const spelled: string) -> [u32] {
+    /// resolved. `macros` follows the MacroEdges too. Needs `files`,
+    /// `includes` and `macro_edges` final (the build returned).
+    priv fn _closure_nodes(self, const spelled: string, macros: bool) -> [u32] {
         // The root is the direct include (an edge from the injected main)
         // whose spelling matches. "time.h" also suffix-matches
         // ".../sys/time.h", so among the matches the shortest path wins: it
@@ -1124,6 +1192,12 @@ pub class HeaderSet {
                 for var j: usize = 0; j < self._node_out[p].size(); ++j {
                     work.push(self._node_out[p][j])
                 }
+
+                if macros {
+                    for var j: usize = 0; j < self._node_macro[p].size(); ++j {
+                        work.push(self._node_macro[p][j])
+                    }
+                }
             }
         }
 
@@ -1131,29 +1205,58 @@ pub class HeaderSet {
     }
 
     /// The transitive include closure of one header spelling, the header
-    /// itself first, mapped through kfid_of_path with zeros dropped: what
-    /// _attach_ffi_edges stamps on an ffi import. Empty when the spelling
-    /// never resolved. Every TU sharing this set imports the same headers,
-    /// so it is memoized per spelling (driver thread only, after index()).
+    /// itself first, then the files only a MacroEdge reaches
+    /// (closure_macro_only counts them), mapped through kfid_of_path with
+    /// zeros dropped: what _attach_ffi_edges stamps on an ffi import. Empty
+    /// when the spelling never resolved. Every TU sharing this set imports
+    /// the same headers, so it is memoized per spelling (driver thread only,
+    /// after index()).
     pub fn closure_kfids(self, const spelled: string) -> unsafe *[u32] {
         var it = self._closure_memo.find(kairo::sref(spelled))
         if it != self._closure_memo.end() {
             return unsafe &it->second
         }
 
-        var ks: [u32]
-        var ns        = self._closure_nodes(spelled)
-        for var i: usize = 0; i < ns.size(); ++i {
-            var k = self.kfid_of_path(self._node_path[ns[i] as usize])
+        var ks:   [u32]
+        var inc         = self._closure_nodes(spelled, false)
+        var all         = self._closure_nodes(spelled, true)
+        var seen: [u8]
+        seen.resize(self._node_path.size(), 0)
+        for var i: usize = 0; i < inc.size(); ++i {
+            seen[inc[i] as usize] = 1
+            var k = self.kfid_of_path(self._node_path[inc[i] as usize])
             if k != 0 {
                 ks.push(k)
             }
         }
 
+        var extra: u32 = 0
+        for var i: usize = 0; i < all.size(); ++i {
+            if seen[all[i] as usize] != 0 {
+                continue
+            }
+
+            var k = self.kfid_of_path(self._node_path[all[i] as usize])
+            if k != 0 {
+                ks.push(k)
+                extra += 1
+            }
+        }
+
+        self._macro_only.try_emplace(kairo::sref(spelled), extra)
         var memo_key               = kairo::sref(spelled)
         var slot:    unsafe *[u32] = unsafe &self._closure_memo[memo_key]
         *slot = ks
         return slot
+    }
+
+    /// How many of closure_kfids(`spelled`)'s last fids only a MacroEdge
+    /// reaches: their names are the import's, and their definitions are not
+    /// (CodegenBackend::set_header_sets).
+    pub fn closure_macro_only(self, const spelled: string) -> u32 {
+        self.closure_kfids(spelled)
+        var it = self._macro_only.find(kairo::sref(spelled))
+        return if (it == self._macro_only.end()) => (0 as u32) else => it->second
     }
 
     /// After a failed build, one flag per `headers` entry: the parse put an
@@ -1203,7 +1306,7 @@ pub class HeaderSet {
                 continue
             }
 
-            var ns = self._closure_nodes(self.headers[h])
+            var ns = self._closure_nodes(self.headers[h], false)
             for var i: usize = 0; i < ns.size(); ++i {
                 if bad[ns[i] as usize] != 0 {
                     out[h] = 1
@@ -1928,6 +2031,115 @@ override fn HeaderSetPPCallbacks::InclusionDirective(
     self._set->includes.push(e)
 }
 
+/// The file `loc` (its expansion) is in, "" for none (<built-in>, the
+/// command line, scratch buffers, the injected main).
+priv fn file_of_loc(csm: unsafe *clang::SourceManager, loc: clang::SourceLocation) -> string {
+    if !loc.isValid() {
+        return ""
+    }
+
+    var fe = csm->getFileEntryRefForID(
+        csm->getFileID(csm->getExpansionLoc(loc)),
+    )
+
+    if !fe.has_value() {
+        return ""
+    }
+
+    var name = fe->getName()
+    var p = string(
+        unsafe ((name.data() as unsafe *const u8) as *const u8),
+        name.size(),
+    )
+
+    if p == "<injected>" {
+        return ""
+    }
+
+    return p
+}
+
+/// The file `md`'s definition is in, "" for none or an undefined macro.
+priv fn def_file_of(csm: unsafe *clang::SourceManager, const md: clang::MacroDefinition) -> string {
+    var unsafe *mi = md.getMacroInfo()
+    if mi == &null {
+        return ""
+    }
+
+    return file_of_loc(csm, mi->getDefinitionLoc())
+}
+
+/// The conditional at `at` was false because of a macro defined in `def`:
+/// a MacroEdge, unless `def` is the conditional's own file or includes it,
+/// directly or not. An includer's macro (`__need_size_t` before `stddef.h`)
+/// chooses what this reading of the file is for that includer, and declares
+/// nothing for it elsewhere.
+priv fn note_skip(cb: *HeaderSetPPCallbacks, at: clang::SourceLocation, const def: string) {
+    var from = file_of_loc(cb->csm, at)
+    if def.is_empty() || from.is_empty() || from == def {
+        return
+    }
+
+    var main = cb->csm->getMainFileID()
+    var cur  = cb->csm->getFileID(cb->csm->getExpansionLoc(at))
+    while cur.isValid() && cur != main { // each step is one level out, so it ends
+        var inc = cb->csm->getIncludeLoc(cur)
+        if inc.isInvalid() {
+            break
+        }
+
+        cur = cb->csm->getFileID(inc)
+        if file_of_loc(cb->csm, inc) == def {
+            return
+        }
+    }
+
+    cb->_set->record_macro_edge(from, def)
+}
+
+override fn HeaderSetPPCallbacks::Ifndef(self,
+                                         loc:        clang::SourceLocation,
+                                         const name: clang::Token,
+                                         const md:   clang::MacroDefinition) {
+    note_skip(&self, loc, def_file_of(self.csm, md))
+}
+
+override fn HeaderSetPPCallbacks::Defined(self,
+                                          const name: clang::Token,
+                                          const md:   clang::MacroDefinition,
+                                          range:      clang::SourceRange) {
+    var def = def_file_of(self.csm, md)
+    if !def.is_empty() {
+        self._set->cond_defined.push(def)
+    }
+}
+
+override fn HeaderSetPPCallbacks::If(self,
+                                     loc:   clang::SourceLocation,
+                                     range: clang::SourceRange,
+                                     value: clang::PPCallbacks::ConditionValueKind) {
+    if value == clang::PPCallbacks::CVK_False {
+        for *d in self._set->cond_defined {
+            note_skip(&self, loc, *d)
+        }
+    }
+
+    self._set->cond_defined.clear()
+}
+
+override fn HeaderSetPPCallbacks::Elif(self,
+                                       loc:    clang::SourceLocation,
+                                       range:  clang::SourceRange,
+                                       value:  clang::PPCallbacks::ConditionValueKind,
+                                       if_loc: clang::SourceLocation) {
+    if value == clang::PPCallbacks::CVK_False {
+        for *d in self._set->cond_defined {
+            note_skip(&self, loc, *d)
+        }
+    }
+
+    self._set->cond_defined.clear()
+}
 
 override fn HeaderSetAction::CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
         -> cxx::std::unique_ptr<clang::ASTConsumer> {

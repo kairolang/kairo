@@ -2556,6 +2556,22 @@ pub class ASTParse
         return Token(tok->range, u.kind, u.imm)
     }
 
+    /// Where `tok` is spelled: in the macro body for a token an expansion
+    /// made (whose own range is the invocation), else its range.
+    pub fn spelled_range(self, tok: *Token) -> SourceRange {
+        if (tok->kind as u32) != (TokenKind::TkMacroExpand as u32)
+            || tok->imm >= (MacroSentinel::Threshold as u32)
+            || self.imm == &null {
+            return tok->range
+        }
+
+        var unsafe *info = unwrap!(self.imm)->get<Immediate::MacroExpansionInfo>(
+            tok->imm,
+        )
+
+        return info->def_range
+    }
+
     /// shorthand for `resolve_deep(tok).kind`.
     pub inline fn resolve_kind_deep(self, tok: *Token) -> TokenKind {
         return self.resolve_deep(tok).kind

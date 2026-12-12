@@ -2607,11 +2607,13 @@ pub class ImportDecl derives Decl, FFILinkage<ImportDecl>, HeapOwner {
     pub var block_scoped: bool        = false
     pub var block_end:    SourceRange = SourceRange::invalid() ///< invalid: the block never closed.
 
-    /// Written in an `eval if` branch decided false, naming a module, its
-    /// alias or all of it (`m::*`): only resolved (resolved_fid,
-    /// file_seg_count), never folded, and no ImportEdge, so its module is
-    /// loaded only when a live import reaches it too
-    /// (FileImportIndex::record).
+    /// Written in an `eval if` branch decided false: it binds nothing. One
+    /// naming a module, its alias or all of it (`m::*`) is only resolved
+    /// (resolved_fid, file_seg_count) and gets no ImportEdge, so its module
+    /// is loaded only when a live import reaches it too. One naming things
+    /// in the module (names_items) keeps its edge, since each listed name
+    /// must still be in the module (language/eval.mdx, Eval If): phase I
+    /// checks them into a scratch overlay (FileImportIndex::record).
     pub var untaken: bool = false
 
     /// Source-module file id, resolved by the PP walk (FileImportIndex) at the
@@ -2635,6 +2637,11 @@ pub class ImportDecl derives Decl, FFILinkage<ImportDecl>, HeapOwner {
     /// include closure, the header itself first. What phase I folds
     /// (Compiler/Spec/Interop.md#ffi-imports). Written by the driver next to resolved_fid.
     pub var ffi_closure_fids: [u32]
+    /// ffi only: how many of `ffi_closure_fids`' last fids the closure
+    /// reaches through a header's conditional rather than an include
+    /// (HeaderSet::closure_macro_only): their names are imported, their
+    /// definitions are not this file's.
+    pub var ffi_macro_only: u32 = 0
 
     /// ImportDecl and MacroDecl are PP-stage nodes: the preprocessor consumes
     /// them out of the token stream into tu->imports / tu->macros, which live
@@ -2664,6 +2671,12 @@ pub class ImportDecl derives Decl, FFILinkage<ImportDecl>, HeapOwner {
         node->range         = range
         node->init_annotations(&ctx->pp_alloc)
         return unsafe (node as *ImportDecl)
+    }
+
+    /// Lists names inside the module (`m::{f}`, `m::f`) rather than naming
+    /// the module, its alias or all of it. Valid once the PP resolved it.
+    pub fn names_items(const self) -> bool {
+        return self.has_items || (self.file_seg_count as usize) < self.path_segments.size()
     }
 
     /* OVERRIDE */

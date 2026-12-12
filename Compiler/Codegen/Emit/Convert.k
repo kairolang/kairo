@@ -1286,8 +1286,14 @@ extend EmitIR {
     }
 
     prot fn _type_is_builtin_int(self, t: *Type?) -> bool {
+        return self._builtin_int_of(t) != &null
+    }
+
+    /// `t`'s builtin integer type, through aliases and cv; null when it is
+    /// not one.
+    prot fn _builtin_int_of(self, t: *Type?) -> *BuiltinType? {
         if t == &null {
-            return false
+            return &null
         }
 
         var *c? = t->canonical
@@ -1297,10 +1303,15 @@ extend EmitIR {
 
         var *u? = canon_unqual(c)
         if u == &null || !isa<BuiltinType>(u) {
-            return false
+            return &null
         }
 
-        return cast<BuiltinType>(u)->info()->is_integer()
+        var *b = cast<BuiltinType>(u)
+        if !b->info()->is_integer() {
+            return &null
+        }
+
+        return b
     }
 
     /// `e` is the `&null` literal, through parentheses or an implicit retyping.

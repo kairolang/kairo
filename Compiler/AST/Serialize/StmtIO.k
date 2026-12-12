@@ -237,6 +237,8 @@ fn io_conditional_stmt(ar: *ASTArchive, n: *Statements::ConditionalStmt) {
     ar->stmt<Statements::CompoundStmt>(&n->then_)
     ar->stmt<Stmt>(&n->else_)
     ar->num8(&n->else_hint)
+    ar->range(&n->then_brace)
+    ar->range(&n->else_brace)
     eval if defined!(DEBUG) {
         ar->sema_false(n->eval_deferred, "ConditionalStmt::eval_deferred")
         ar->sema_zero(

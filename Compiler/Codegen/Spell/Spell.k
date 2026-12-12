@@ -270,6 +270,11 @@ pub class Speller {
     /// so a dump shows `::main::f` for the module the source calls `main`.
     /// Never set while emitting.
     pub var kairo_top: bool = false
+    /// While set (EmitCXXHeader's declarations): a lane vector is spelled as
+    /// the GNU vector type itself, `float __attribute__((vector_size(16)))`,
+    /// so a C++ includer sees no alias name in a signature. Never set for a
+    /// body: `T{}` needs a type name there.
+    pub var inline_lanes: bool = false
     /// module_segments' answers, by TU: every qualified name asks for its
     /// TU's, and each answer reads the symbol table under its lock.
     prot var _segs_of: llvm::DenseMap<u64, u32>

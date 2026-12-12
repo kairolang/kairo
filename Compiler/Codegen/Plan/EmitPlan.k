@@ -108,6 +108,7 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
     BuiltinType,
+    LaneVectorType,
     QualifiedType,
     RecordType,
     canon_unqual,
@@ -501,6 +502,10 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// define the lane helpers (LowerTargets::lane_vec and the rest). Only
     /// then, so other TUs keep their text.
     pub var needs_lanes: bool = false
+    /// An expression the plan walks has a lane type or is a lane form, or a
+    /// type needs a lane query: the lane helpers proper, beyond the mask
+    /// record (lane_helpers).
+    pub var needs_lane_helpers: bool = false
     /// A type the plan admits is an `unsafe *T` to an arithmetic T
     /// (Speller::may_alias_pointee): the preamble must define LowerTargets::
     /// may_alias, and the Speller spells through it (CodegenContext::
@@ -990,7 +995,12 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         // A lane form spells the preamble's helpers even where no lane type
         // is named (`__builtin_simd_is_vector<T>()` in a generic).
         if e->kind == ExprKind::CallExpr && lane_form_callee(e).size() > 0 {
-            self.needs_lanes = true
+            self.needs_lanes        = true
+            self.needs_lane_helpers = true
+        }
+
+        if isa_and_present<LaneVectorType>(Speller::strip_ref(e->type_)) {
+            self.needs_lane_helpers = true
         }
 
         if e->kind == ExprKind::EvalExpr {
@@ -1258,7 +1268,15 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// in an eval context, or any lane type or form, whose float eval forms
     /// run on them.
     fn float_routines(self) -> bool {
-        return self.needs_eval_float || self.needs_lanes
+        return self.needs_eval_float || self.lane_helpers()
+    }
+
+    /// The lane helpers are written, not only the mask record: a header
+    /// whose lanes are all in signatures (spelled inline, Speller::
+    /// inline_lanes) gives its includers nothing more. Any other preamble
+    /// writes them with the types: its signatures spell the vector alias.
+    fn lane_helpers(self) -> bool {
+        return self.needs_lanes && (self.needs_lane_helpers || self._mode != PlanMode::Header)
     }
 
     /// `e` is evaluated by the backend as a constant expression: does it

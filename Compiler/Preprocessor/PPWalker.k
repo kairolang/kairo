@@ -358,10 +358,15 @@ pub class PPWalker {
     /// undecided (an earlier one of its chain first), invalid when it is
     /// decided, and that condition's WHY_*. The next branch's, read with
     /// _next_branch. S109E's note points here.
-    priv var _conds:     [SourceRange]
-    priv var _whys:      [u8]
-    priv var _next_cond: SourceRange   = SourceRange::invalid()
-    priv var _next_why:  u8            = 0
+    priv var _conds: [SourceRange]
+    priv var _whys:  [u8]
+    /// Parallel to _branches: each branch's `{` where it is spelled, in the
+    /// macro body for a branch a macro made. A deferred diagnostic carries
+    /// them (DeferredMacroError::branches): every token an expansion makes
+    /// reads at the invocation, so its location cannot name the branch.
+    priv var _branch_braces: [SourceRange]
+    priv var _next_cond:     SourceRange   = SourceRange::invalid()
+    priv var _next_why:      u8            = 0
     /// _cond_value's verdict on the condition it read, when undecided: the
     /// operand (a `defined!`) or the whole condition, and its WHY_*.
     priv var _cu_at:  SourceRange = SourceRange::invalid()
@@ -1152,6 +1157,7 @@ pub class PPWalker {
             } else if self._branch_next {
                 kind = BRACE_BRANCH
                 self._branches.push(self._next_branch | (self._next_chain << 2))
+                self._branch_braces.push(t.range)
                 self._mbranches.push(
                     self._next_mbranch | (self._next_mchain << 2),
                 )
@@ -1204,6 +1210,7 @@ pub class PPWalker {
                 if !self._branches.is_empty() {
                     info = self._branches[self._branches.size() - 1]
                     self._branches.pop()
+                    self._branch_braces.pop()
                 }
 
                 var minfo: u8 = 0
@@ -2119,19 +2126,20 @@ pub class PPWalker {
         // through the entry file), and that edge must not be dropped with the rest.
         //
         // A branch dead for macros is one Sema drops too (the same target
-        // decides it): an import there that lists no names is only resolved
-        // and gets no edge (FileImportIndex::record, `untaken`). The
-        // dependency scan reads the branch the same way (DepScanner::
-        // _track_branch), so its module is in the graph only when a live
-        // import reaches it.
-        var untaken = self._mdead_depth > 0 && !id->has_items && !id->last_seg_is_macro
+        // decides it): an import there binds nothing (FileImportIndex::
+        // record, `untaken`). One that lists no names is only resolved and
+        // gets no edge; the dependency scan reads the branch the same way
+        // (DepScanner::_track_branch), so its module is in the graph only
+        // when a live import reaches it. One that lists names keeps its
+        // edge: phase I needs the module to check them.
+        var untaken = self._mdead_depth > 0 && !id->last_seg_is_macro
         var target_fid = self._imports->record(
             id,
             *self._tracker->current_scope(),
             untaken,
         )
 
-        if id->file_seg_count > 0 && !id->untaken {
+        if id->file_seg_count > 0 && (!id->untaken || id->names_items()) {
             if self._left_out != &null && target_fid in *unwrap!(self._left_out) {
                 self._diag->report(
                     DiagCode(DiagID::I003E),
@@ -3922,6 +3930,10 @@ pub class PPWalker {
         late.written = inv->range
         late.code    = code as u32
         late.message = message.copy()
+        for *b in self._branch_braces {
+            late.branches.push(*b)
+        }
+
         self._tu->deferred_macro_errors.push(late)
     }
 

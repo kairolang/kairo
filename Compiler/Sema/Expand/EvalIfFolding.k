@@ -254,6 +254,26 @@ fn fold_deferred(const v: FoldVal) -> bool {
     return v.kind == FoldKind::Deferred
 }
 
+/// The `{` of each branch of chain `n` but `kept`, where it is spelled.
+priv fn dropped_braces(n: *ConditionalStmt, kept: *CompoundStmt?) -> [SourceRange] {
+    var out: [SourceRange]
+    var *c?                = n
+    while c != &null {
+        if c->then_ != kept {
+            out.push(c->then_brace)
+        }
+
+        var *next? = dyn_cast_if_present<ConditionalStmt>(c->else_)
+        if next == &null && c->else_ != &null && c->else_ != kept {
+            out.push(c->else_brace)
+        }
+
+        c = next
+    }
+
+    return out
+}
+
 /// Which fold EvalIfFolding is running: run() is Early; run_late()
 /// is Late, then LateFinal for its last round, where nothing may
 /// wait any more and a wait is a failure, reported with its reason.
@@ -413,6 +433,9 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// Per folded `eval if`, two entries: its whole range, then the range
     /// of the branch it kept (invalid when it kept none).
     priv var _folded: [SourceRange]
+    /// Per folded `eval if`, the `{` of each branch it discarded
+    /// (ConditionalStmt::then_brace), for a chain a macro made.
+    priv var _dropped_braces: [[SourceRange]]
     /// E only: the range of each `eval if` left to the late fold.
     priv var _waits_at: [SourceRange]
     /// Each `eval if` of this run that stays `if constexpr` in a generic
@@ -492,7 +515,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         for var i: usize = 0; i < count; ++i {
             var *entry = unwrap!(self.sc->tu)->deferred_macro_errors.get(i)
             var at     = entry->site.start
-            if self._discarded(at) {
+            if self._discarded(at, &entry->branches) {
                 continue
             }
 
@@ -512,9 +535,10 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// decide either (`if constexpr`) is in a kept branch.
     priv fn _report_held_macros(self) {
         for var k: usize = 0; k < self.sc->held_macro_diags.size(); ++k {
-            var i  = self.sc->held_macro_diags[k]
-            var at = unwrap!(self.sc->tu)->deferred_macro_errors.get(i)->site.start
-            if !self._discarded(at) && !self._per_instance_error(i) {
+            var i      = self.sc->held_macro_diags[k]
+            var *entry = unwrap!(self.sc->tu)->deferred_macro_errors.get(i)
+            if !self._discarded(entry->site.start, &entry->branches)
+                && !self._per_instance_error(i) {
                 self._report_deferred(i)
             }
         }
@@ -522,12 +546,35 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         self.sc->held_macro_diags.clear()
     }
 
-    /// `at` is in a branch a fold of this run discarded.
-    priv fn _discarded(self, at: SourceLocation) -> bool {
+    /// `at` is in a branch a fold of this run discarded. In a chain a macro
+    /// made every branch reads at the invocation, so the kept branch's
+    /// range holds `at` too: there the branch is the one whose `{` is among
+    /// `branches` (DeferredMacroError::branches), when the caller has them.
+    ///
+    /// shortcut: one invocation that expands the same macro-made chain
+    /// twice gives both copies the same `{`, so a branch one copy dropped
+    /// drops the other copy's diagnostics too; upgrade by naming a branch
+    /// per expansion if that shape shows up.
+    priv fn _discarded(self, at: SourceLocation, branches: *[SourceRange]? = null) -> bool {
         for var j: usize = 0; j < self._folded.size(); j += 2 {
-            if self._folded[j].contains(at)
-                && !(self._folded[j + 1].is_valid() && self._folded[j + 1].contains(at)) {
+            if !self._folded[j].contains(at) {
+                continue
+            }
+
+            if !(self._folded[j + 1].is_valid() && self._folded[j + 1].contains(at)) {
                 return true
+            }
+
+            if branches == &null {
+                continue
+            }
+
+            for *d in self._dropped_braces[j / 2] {
+                for *b in *unwrap!(branches) {
+                    if d->start.raw() == b->start.raw() {
+                        return true
+                    }
+                }
             }
         }
 
@@ -1175,6 +1222,8 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         self._folded.push(
             if (chosen != &null) => (chosen->range) else => SourceRange::invalid(),
         )
+
+        self._dropped_braces.push(dropped_braces(n, chosen))
 
         if self._late() {
             self.sc->eval_branches.retire(n)

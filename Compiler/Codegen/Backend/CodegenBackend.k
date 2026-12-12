@@ -274,7 +274,10 @@ pub class CodegenBackend derives TokenFiller {
                     continue
                 }
 
-                for var f: usize = 0; f < id->ffi_closure_fids.size(); ++f {
+                // not the headers a conditional's macro reached: those define
+                // nothing for this file, as an #include would not have
+                var n = id->ffi_closure_fids.size() - (id->ffi_macro_only as usize)
+                for var f: usize = 0; f < n; ++f {
                     own.insert(id->ffi_closure_fids[f])
                 }
             }

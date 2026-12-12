@@ -479,6 +479,7 @@ fn io_call_expr(ar: *ASTArchive, n: *Expressions::CallExpr) {
         ar->sema_false(n->recv_reads, "CallExpr::recv_reads")
         ar->sema_zero((n->finalize as u8) as u64, "CallExpr::finalize")
         ar->sema_zero(n->lane_path as u64, "CallExpr::lane_path")
+        ar->sema_zero(n->lane_path_f64 as u64, "CallExpr::lane_path_f64")
     }
 }
 

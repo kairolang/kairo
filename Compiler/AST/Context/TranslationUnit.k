@@ -248,6 +248,10 @@ pub struct DeferredMacroError {
     pub var written: SourceRange ///< the invocation as written; differs from `site` inside an expansion.
     pub var code:    u32 ///< the DiagID reported: R013E, or R010E / R010W / R010N.
     pub var message: string ///< a compile_* macro's message; "" for R013E, whose text names the macro.
+    /// The `{` of each `eval if` branch around it, outermost first, where
+    /// it is spelled (ConditionalStmt::then_brace): names the branch when
+    /// `site` cannot, in a chain a macro made.
+    pub var branches: [SourceRange]
 }
 
 /// What became of a C macro use. Pending until Sema's resolve stage; the

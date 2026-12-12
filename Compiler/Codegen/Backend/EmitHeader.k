@@ -145,6 +145,7 @@ pub class EmitCXXHeader {
         var cg = CodegenContext(self._ctx, &ts, self._psym, self._instances)
 
         var plan = EmitPlan(&cg, PlanMode::Header)
+        plan.spell()->inline_lanes = true
         plan.run()
         cg.advance_phase(CodegenPhase::Planned)
         var ir = EmitIR(&cg)

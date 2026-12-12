@@ -1044,10 +1044,14 @@ extend EmitIR {
 
     priv fn _if_expr(self, n: *IfExpr) {
         // (c ? a : (c2 ? b : e)): every arm converts to the join type X
-        // recorded on the node. An integer X wraps the whole thing: literal
-        // arms stay `int` in C++, and `M{.f = c ? 1 : 2}` with a u16 field is
-        // then a narrowing clang refuses in braces.
-        if self._type_is_builtin_int(n->type_) {
+        // recorded on the node. An integer X other than i32 wraps the whole
+        // thing: literal arms stay `int` in C++, and `M{.f = c ? 1 : 2}` with a
+        // u16 field is then a narrowing clang refuses in braces. For i32 the
+        // conditional is already `int`. An lvalue `if` (every arm a place of
+        // X) is never wrapped: the cast would make it a temporary, and clang
+        // would bind a `T&&` overload where Sema picked `T&` / `const T&`.
+        var *bi? = self._builtin_int_of(n->type_)
+        if bi != &null && unwrap!(bi)->builtin != BuiltinKind::I32 && !n->is_lvalue() {
             self._cg->out()->spell(
                 n->range,
                 "static_cast<" + self._spell._type(n->type_) + ">",

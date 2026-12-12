@@ -363,7 +363,17 @@ extend Speller {
 
                 return pfx + self.decl(q->inner, name, subst, scope)
             } case TypeKind::LaneVectorType {
-                return self._join(Speller::lane_spelling(cast<LaneVectorType>(unwrap!(t)), false), name)
+                var *lv = cast<LaneVectorType>(unwrap!(t))
+                if self.inline_lanes && !lv->is_mask {
+                    return self._join(
+                        builtin_info(
+                            lv->lane,
+                        )->cxx.copy() + f" __attribute__((vector_size({lv->width_bits() / 8})))",
+                        name,
+                    )
+                }
+
+                return self._join(Speller::lane_spelling(lv, false), name)
             } case TypeKind::LaneQueryType {
                 // The instance's answer, from the preamble's lane query.
                 var *q = cast<LaneQueryType>(unwrap!(t))

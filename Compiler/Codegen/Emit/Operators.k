@@ -379,13 +379,20 @@ extend EmitIR {
         }
 
         if n->materialize {
-            self._cg->out()->spell(
-                n->range,
-                "::" + LowerTargets::tmp_addr() + "(",
-            )
+            // a lane read is an lvalue no reference binds: copy it out first
+            var lane  = self._lane_place(n->operand) != &null
+            var open  = "::" + LowerTargets::tmp_addr() + "("
+            var close = ")"
+            if lane {
+                open = open + "static_cast<" + self._spell._type(
+                    n->operand->type_,
+                ) + ">("
+                close = "))"
+            }
 
+            self._cg->out()->spell(n->range, open)
             self.emit(n->operand)
-            self._cg->out()->spell(n->range, ")")
+            self._cg->out()->spell(n->range, close)
             return
         }
 

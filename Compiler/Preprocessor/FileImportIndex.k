@@ -150,11 +150,11 @@ pub class FileImportIndex {
     /// `from` is the scope the import is written in: a `pub` import's
     /// macros are re-exported under it (_reexport).
     ///
-    /// `untaken`: the import is in an `eval if` branch decided false. One
-    /// that names a module, its alias or all of it (`m::*`) is then only
-    /// resolved, since it must still resolve (language/eval.mdx, Eval If),
-    /// binds nothing, and is marked ImportDecl::untaken. One that names
-    /// something in the module (`m::f`) is recorded in full.
+    /// `untaken`: the import is in an `eval if` branch decided false, and is
+    /// marked ImportDecl::untaken: it binds nothing but must still resolve
+    /// (language/eval.mdx, Eval If). One that names a module, its alias or
+    /// all of it (`m::*`) is then only resolved. One that names something in
+    /// the module (`m::f`) is recorded in full, so phase I can check its names.
     fn record(self, id: *ImportDecl, const from: ModulePath, untaken: bool = false) -> u32 {
         /// ## base path segments -> strings
         var segs: [string]
@@ -194,6 +194,8 @@ pub class FileImportIndex {
                 self._unresolved(id, segs)
                 return 0
             }
+
+            id->untaken = untaken
 
             // always record the module alias too (Foo::{...} still allows Foo::x)
             self.module_aliases[self._sym->intern(
@@ -284,6 +286,7 @@ pub class FileImportIndex {
         // `import Foo::mac` reaching past the file: a symbol path, which
         // may have meant the macro `mac!`.
         if rr.seg_count < segs.size() {
+            id->untaken = untaken
             var last       = id->path_segments[id->path_segments.size() - 1]
             var item_scope = rr.source_scope
             item_scope.segments.pop()

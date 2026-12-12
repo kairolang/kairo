@@ -157,8 +157,12 @@ pub class CallExpr derives Expr {
     /// each the instruction the function's features have for the form;
     /// 0 is the software path, which gives the same bits everywhere.
     /// Written by LaneLevelCheck from the features of the function the
-    /// call is written in; read by EmitIR.
-    pub var lane_path: u8 = 0
+    /// call is written in; read by EmitIR. For an operand whose type is a
+    /// type parameter it is the answer for `f32` lanes (and the 16-byte
+    /// lookup), and lane_path_f64 the one for `f64` lanes: the instance
+    /// picks; for a concrete operand both are the one answer.
+    pub var lane_path:     u8 = 0
+    pub var lane_path_f64: u8 = 0
 
     /// The record a static-member callee is named THROUGH, when that record
     /// is a generic one's instance, so EmitIR spells `Box<int>::zero()`
@@ -456,6 +460,8 @@ pub
 const LANE_PATH_TBL: u8 = 16 ///< aarch64 one-table byte lookup
 pub
 const LANE_PATH_SWIZZLE: u8 = 32 ///< wasm32 `simd128` byte swizzle
+pub
+const LANE_PATH_SCALAR: u8 = 64 ///< with FMA / SQRT: per lane on the scalar unit (the vector one flushes)
 
 ///
 ///  ListLiteralExpr

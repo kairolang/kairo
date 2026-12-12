@@ -1467,6 +1467,7 @@ codegen/ffi_c_block_decls_reject.k	ffi.declarations	cg.core
 codegen/ffi_c_block_decls_undeclared_reject.k	resolve.names	ffi.declarations,expr.overloads
 codegen/ffi_c_export.k	cxx.view	ffi.declarations,cg.options
 codegen/ffi_c_fn_param/apply.k	cxx.args	ffi.declarations,closures
+codegen/ffi_c_nounwind.k	cxx.exceptions	cxx.headers,cg.backend
 codegen/ffi_ctor_cast/ctor_cast.k	conv.user	cxx.templates,conv.casts
 codegen/ffi_define_foreign.k	ffi.declarations	cxx.calls,resolve.members
 codegen/ffi_define_foreign_ctor_dtor.k	ffi.declarations	sema.unsupported,resolve.redecl
@@ -1784,6 +1785,9 @@ codegen/lanes/eval_values.k	types.lanes	eval.constants,intrinsics
 codegen/lanes/eval_vs_run.k	types.lanes	eval.constants,intrinsics
 codegen/lanes/extend.k	types.lanes	generics.instantiation
 codegen/lanes/fstring.k	types.lanes	fmt.fstrings
+codegen/lanes/header_lane_inline.k	types.lanes	cxx.headers,tools.kcc
+codegen/lanes/header_lane_signatures.k	types.lanes	cxx.headers,tools.kcc
+codegen/lanes/lane_receiver.k	types.lanes	ops.subscript,extend
 codegen/lanes/mask_param_run.k	types.lanes	expr.overloads
 codegen/lanes/no_helpers.k	types.lanes	eval.constants,eval.if
 codegen/lanes/no_psabi.k	types.lanes	params.passing,cg.target-cpu
@@ -1798,6 +1802,7 @@ codegen/lanes/run_widths.k	types.lanes	ops.builtin,conv.casts,ops.subscript
 codegen/lanes/shuffle_generic.k	types.lanes	generics.instantiation,eval.constants
 codegen/lanes/value_form_link.k	types.lanes	link.core
 codegen/lanes/value_form_paths.k	types.lanes	cg.target-cpu,attrs.target
+codegen/lanes/value_form_paths_generic.k	types.lanes	generics.instantiation,cg.target-cpu
 codegen/lanes/values.k	types.lanes	null.layout,generics.instantiation,layout.records
 codegen/layout_attrs.k	layout.records	attrs
 codegen/layout_attrs_heap.k	alloc.create	attrs,layout.records
@@ -2354,6 +2359,7 @@ codegen/sema_agreement/enable_if_record_fields.k	cxx.sema-agreement	cxx.args,cxx
 codegen/sema_agreement/forwarding_reference.k	cxx.calls	cxx.sema-agreement,expr.overloads
 codegen/sema_agreement/host_include.k	cxx.sema-agreement	interop.include-k,tools.kcc
 codegen/sema_agreement/if_lvalue_arms.k	cxx.calls	cxx.sema-agreement,expr.control
+codegen/sema_agreement/if_lvalue_arms_narrow.k	cxx.calls	cxx.sema-agreement,expr.control
 codegen/sema_agreement/if_value_not_place.k	expr.control	sema.const,ops.builtin
 codegen/sema_agreement/imported_overload_sets.k	cxx.sema-agreement	cxx.calls,cxx.args
 codegen/sema_agreement/interface_pch.k	cxx.sema-agreement	cg.pch,cxx.calls
@@ -3331,6 +3337,7 @@ preprocessor/errors/arity_both_directions.k	pp.macros	-
 preprocessor/errors/builtin_multiline_body_discarded.k	pp.macros	-
 preprocessor/errors/duplicate_macro.k	pp.macros	-
 preprocessor/errors/eval_if_dead_branch_macro_unknown.k	pp.macros	eval.if
+preprocessor/errors/eval_if_macro_branch_diagnostics.k	pp.macros	eval.if
 preprocessor/errors/eval_if_open_branch_unknown_macro.k	pp.macros	eval.if
 preprocessor/errors/eval_if_sema_branch_unknown_macro.k	pp.macros	eval.if
 preprocessor/errors/eval_if_undecided_macro.k	pp.macros	eval.if,diag.registry
@@ -3370,6 +3377,7 @@ preprocessor/eval_if_untaken_import/alias_unbound.k	mod.import-forms	eval.if,res
 preprocessor/eval_if_untaken_import/live_and_untaken.k	mod.import-forms	eval.if
 preprocessor/eval_if_untaken_import/missing_module.k	mod.paths	eval.if
 preprocessor/eval_if_untaken_import/missing_name.k	mod.import-forms	eval.if
+preprocessor/eval_if_untaken_import/names_unbound.k	mod.import-forms	eval.if,resolve.names
 preprocessor/eval_if_untaken_import/not_checked.k	mod.import-forms	eval.if,mod.paths
 preprocessor/eval_if_untaken_import/qualified_path.k	mod.import-forms	eval.if,mod.paths,resolve.names
 preprocessor/expand.k	pp.macros	expr.literals,parse.expr
@@ -4104,6 +4112,7 @@ sema/expr_typer/variant_init.k	enum.adt	expr.control
 sema/expr_typer/variant_init_err.k	enum.adt	match.patterns,resolve.members
 sema/expr_typer/vector_len_field_call.k	expr.calls	resolve.members,lib.vector
 sema/extend/ctor_in_extension.k	extend	life.special-members,diag.registry,diag.rendering
+sema/extend/extend_in_eval_if.k	extend	eval.if
 sema/extend/final_class_extend.k	extend	class.virtual
 sema/extend/final_extend.k	extend	generics.specialization
 sema/extend/final_extend_files.k	extend	mod.import-forms
@@ -4305,6 +4314,7 @@ sema/ffi/header_diag/missing_header_third_import.k	cxx.headers	diag.clang,diag.r
 sema/ffi/header_diag/ok_header.k	cxx.headers	-
 sema/ffi/header_diag/parse_error_drains.k	cxx.headers	drv.pipeline,parse.recovery,diag.registry,parse.stmt
 sema/ffi/header_diag/set_failed_log_quiet.k	cxx.headers	drv.info,diag.clang,diag.registry
+sema/ffi/header_odr_asm_label.k	cxx.headers	cxx.macro-const,cxx.calls
 sema/ffi/header_odr_clash.k	cxx.headers	cxx.macro-const,cxx.types
 sema/ffi/header_typedef_builtin_name.k	mod.import-forms	cxx.headers,cxx.types
 sema/ffi/header_typedef_builtin_name_use.k	mod.import-forms	cxx.headers,cxx.types
@@ -4426,6 +4436,7 @@ sema/ffi/partial_spec_own_param.k	cxx.templates	cxx.names
 sema/ffi/pattern_alias_cxx_instance_member.k	cxx.templates	resolve.members,generics.instantiation
 sema/ffi/pattern_alias_cxx_instance_member_errors.k	cxx.templates	resolve.members,generics.instantiation
 sema/ffi/plain_arg_other_set/main.k	cxx.templates	cxx.headers
+sema/ffi/plain_int_overload_twins.k	cxx.calls	expr.overloads,cxx.types
 sema/ffi/pointer_compare_no_operator.k	ptr.kinds	ops.builtin,cxx.calls
 sema/ffi/pointer_compare_no_operator_reject.k	ops.builtin	ptr.kinds,expr.overloads
 sema/ffi/range_for_facade_iterator.k	cxx.calls	ops.overloading,cxx.types
@@ -4438,6 +4449,7 @@ sema/ffi/redefined_struct_two_imports.k	cxx.headers	resolve.names,diag.rendering
 sema/ffi/ref_field_member.k	resolve.members	cxx.calls,cxx.ref-returns
 sema/ffi/ref_operands.k	ops.builtin	cxx.ref-returns,ops.semantics
 sema/ffi/ref_receiver.k	resolve.members	cxx.ref-returns,cxx.calls
+sema/ffi/shared_set_guarded_typedef.k	cxx.headers	cxx.types,mod.import-forms
 sema/ffi/size_t.k	cxx.types	types.primitives
 sema/ffi/size_t_overload.k	cxx.calls	expr.overloads,cxx.types
 sema/ffi/size_t_overload_darwin.k	cxx.calls	cxx.types,target.freestanding

@@ -74,6 +74,7 @@ import AST::Node::Expressions::{
     LANE_PATH_FMA,
     LANE_PATH_MINMAX,
     LANE_PATH_PSHUFB,
+    LANE_PATH_SCALAR,
     LANE_PATH_SQRT,
     LANE_PATH_SWIZZLE,
     LANE_PATH_TBL,
@@ -479,10 +480,35 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
         }
     }
 
-    /// CallExpr::lane_path of the form `n`: for each form that has
-    /// one, whether the features of the function it is written in give the
-    /// instruction on an IEEE unit. Anything else is the software path.
-    priv fn _lane_path(self, n: *CallExpr, k: LaneFormKind) -> u8 {
+    /// CallExpr::lane_path and lane_path_f64 of the form `n`. The path
+    /// depends on the lane type, so an operand whose type is a type
+    /// parameter gets the answer for each float width (and for the 16-byte
+    /// lookup), and the instance picks one.
+    priv fn _lane_paths(self, n: *CallExpr, k: LaneFormKind) {
+        var *t? = if (n->args.size() > 0) => (n->args[0]->type_) else => n->type_
+        var *v? = as_lane(t)
+        if v != &null {
+            var fits = if (k == LaneFormKind::Lookup) => (v->lane_bits() == 8 && v->lanes == 16)
+                       else => v->is_float_lanes()
+            n->lane_path = self._lane_path(k, fits, v->lane == BuiltinKind::F64)
+            n->lane_path_f64 = n->lane_path
+            return
+        }
+
+        if t != &null && unwrap!(t)->is_dependent() {
+            // the native lookups fall back to the lane loop at another shape
+            n->lane_path     = self._lane_path(k, true, false)
+            n->lane_path_f64 = self._lane_path(k, true, true)
+        }
+    }
+
+    /// The path of form `k` on lanes `fits` it (float lanes; for `lookup`,
+    /// 8-bit lanes, 16 of them), `f64` lanes when `wide`: for each form
+    /// that has one, whether the features of the function it is written
+    /// in give the instruction on an IEEE unit, or per lane on the scalar
+    /// unit where only the vector unit is not IEEE. Anything else is the
+    /// software path.
+    priv fn _lane_path(self, k: LaneFormKind, fits: bool, wide: bool) -> u8 {
         var fma  = k == LaneFormKind::Fma
         var sqrt = k == LaneFormKind::Sqrt
         var minmax = k == LaneFormKind::Min
@@ -490,15 +516,7 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
             || k == LaneFormKind::ReduceMin
             || k == LaneFormKind::ReduceMax
         var lookup = k == LaneFormKind::Lookup
-        if !fma && !sqrt && !minmax && !lookup {
-            return 0
-        }
-
-        var *v? = as_lane(
-            if (n->args.size() > 0) => (n->args[0]->type_) else => n->type_,
-        )
-
-        if v == &null || (!lookup && !v->is_float_lanes()) {
+        if (!fma && !sqrt && !minmax && !lookup) || !fits {
             return 0
         }
 
@@ -514,10 +532,6 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
 
         var fam = target_family(w.triple)
         if lookup {
-            if v->lane_bits() != 8 || v->lanes != 16 {
-                return 0
-            }
-
             if fam == TargetFamily::X86 && "ssse3" in *fs {
                 return LANE_PATH_PSHUFB
             }
@@ -533,8 +547,21 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
             return 0
         }
 
-        var wide = v->lane == BuiltinKind::F64
         if !self._ieee_unit(fam, fs, wide) {
+            // The scalar unit, one lane at a time, only where the backend
+            // keeps it scalar: it folds per-lane PowerPC and MIPS float
+            // code back onto Altivec and MSA, which flush subnormals, but
+            // never onto 32-bit ARM Advanced SIMD. Min and max keep the
+            // integer formula, which no unit can get wrong.
+            var arm = fam == TargetFamily::Arm
+            if sqrt && (arm || (fam == TargetFamily::Ppc && "fsqrt" in *fs)) {
+                return LANE_PATH_SQRT | LANE_PATH_SCALAR
+            }
+
+            if fma && arm && subtarget_fuses(w.triple, w.cpu, feature_words(*fs), wide, false) {
+                return LANE_PATH_FMA | LANE_PATH_SCALAR
+            }
+
             return 0
         }
 
@@ -577,7 +604,7 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
 
         var lk = lane_query_kind(n)
         if lk != LaneFormKind::Unknown {
-            n->lane_path = self._lane_path(n, lk)
+            self._lane_paths(n, lk)
             return true
         }
 

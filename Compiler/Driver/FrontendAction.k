@@ -87,6 +87,7 @@ import AST::LangItems::{
 }
 import AST::Node::Base::{
     Decl,
+    Stmt,
     Type,
 }
 import AST::Node::CanonicalNodes::{
@@ -100,6 +101,12 @@ import AST::Node::Casting::{
     isa,
 }
 import AST::Node::Declarations
+import AST::Node::Program::TopLevelKind
+import AST::Node::Statements::{
+    CompoundStmt,
+    ConditionalStmt,
+    DeclStmt,
+}
 import AST::Printer::PrintCore::{
     Color,
     Painter,
@@ -2605,6 +2612,12 @@ pub class FrontendAction {
             }
 
             var unsafe *ks = hs->closure_kfids(key)
+            unwrap!(id)->ffi_macro_only = hs->closure_macro_only(key)
+            // a header only a macro edge reaches is no import edge: those
+            // edges follow which other header lists share the parse, and the
+            // import graph is the codegen plan's and the object cache key's
+            // (a name used from one is in the key as a token's file anyway)
+            var included = ks->size() - (unwrap!(id)->ffi_macro_only as usize)
             for var p: usize = 0; p < ks->size(); ++p {
                 var k = (*ks)[p]
                 if unwrap!(id)->ffi_closure_fids.size() == 0 {
@@ -2612,6 +2625,10 @@ pub class FrontendAction {
                 }
 
                 unwrap!(id)->ffi_closure_fids.push(k)
+                if p >= included {
+                    continue
+                }
+
                 var e = ImportEdge{}
                 e.target_fid = k
                 e.decl       = id
@@ -3374,7 +3391,9 @@ pub class FrontendAction {
                 }
 
                 kairo_tus += 1
-                if self._global_scope->is_builtin_fid(fid) || _declares_specs(tu) {
+                if self._global_scope->is_builtin_fid(fid)
+                    || _declares_specs(tu)
+                    || _eval_ifs_declare_specs(tu) {
                     serial = true
                 } else {
                     tu->no_extensions = true
@@ -5422,7 +5441,7 @@ pub class FrontendAction {
                     *tu->imports.get(i),
                 )
 
-                if id != &null && unwrap!(id)->untaken {
+                if id != &null && unwrap!(id)->untaken && !unwrap!(id)->names_items() {
                     io::println(
                         f"  {Self::_import_label(unwrap!(ctx), unwrap!(id))} resolves to fid {unwrap!(id)->resolved_fid}",
                     )
@@ -7030,6 +7049,57 @@ priv fn _declares_specs(dc: *DeclContext?) -> bool {
         }
 
         if _decl_declares_specs(d) {
+            return true
+        }
+    }
+
+    return false
+}
+
+/// _declares_specs of the declarations in `tu`'s file-scope `eval if`
+/// branches, every branch: they reach dc_decls only when EvalIfFolding
+/// hoists the taken one, after the TUs are grouped.
+priv fn _eval_ifs_declare_specs(tu: *TranslationUnit) -> bool {
+    var *prog? = tu->program
+    if prog == &null {
+        return false
+    }
+
+    for var i: usize = 0; i < prog->items.size(); ++i {
+        var *item = prog->items.get(i)
+        if item != &null
+            && item->get_kind() == TopLevelKind::Stmt
+            && _eval_if_declares_specs(item->as_stmt()) {
+            return true
+        }
+    }
+
+    return false
+}
+
+priv fn _eval_if_declares_specs(s: *Stmt?) -> bool {
+    var *c? = dyn_cast_if_present<ConditionalStmt>(s)
+    if c == &null || !c->is_eval {
+        return false
+    }
+
+    return _eval_branch_declares_specs(c->then_) || _eval_branch_declares_specs(c->else_)
+}
+
+/// an `else eval if` is the nested ConditionalStmt
+priv fn _eval_branch_declares_specs(s: *Stmt?) -> bool {
+    var *b? = dyn_cast_if_present<CompoundStmt>(s)
+    if b == &null {
+        return _eval_if_declares_specs(s)
+    }
+
+    for var i: usize = 0; i < b->body.size(); ++i {
+        var *ds? = dyn_cast_if_present<DeclStmt>(b->body[i])
+        if ds != &null {
+            if ds->decl != &null && _decl_declares_specs(ds->decl) {
+                return true
+            }
+        } else if _eval_if_declares_specs(b->body[i]) {
             return true
         }
     }
