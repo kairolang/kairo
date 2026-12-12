@@ -5,7 +5,7 @@
 #   <tree>/bin/   clang-<ver>, lld, llvm-nm, llvm-objdump (copies) and the names
 #                 LLVM ships as symlinks to them (clang, clang++, clang-cpp,
 #                 clang-cl -> clang-<ver>; ld.lld, ld64.lld, lld-link, wasm-ld ->
-#                 lld)
+#                 lld), wasm-component-ld when built (Scripts/build_component_ld.py)
 #   <tree>/lib/   clang/<ver>   the clang resource dir (builtin headers)
 #                 builtin       Lib/builtin, the builtin module tree
 #                 std           Lib/std, the standard library tree
@@ -155,6 +155,12 @@ OPTIONAL_LINKS = {"llvm-ar": ["llvm-ranlib", "llvm-lib", "llvm-dlltool"],
                   "llvm-objcopy": ["llvm-strip"],
                   "llvm-readobj": ["llvm-readelf"],
                   "llvm-symbolizer": ["llvm-addr2line"]}
+
+# wasm-component-ld (kld links a wasm32-wasip2 component with it): the build
+# Scripts/build_component_ld.py made for this tree's triple. Staged when present,
+# like OPTIONAL_TOOLS: a tree without it still links every other target, and kld
+# then looks on PATH. KAIRO_WASM_COMPONENT_LD_ROOT names another install root.
+COMPONENT_LD_ROOT = Path(getenv("KAIRO_WASM_COMPONENT_LD_ROOT", str(BUILD_DIR / "wasm-component-ld" / TRIPLE)))
 
 LIB_TREES = ["builtin", "std", "rt"]
 # Library roots the compiler looks for in lib/ and does not require: staged
@@ -319,6 +325,12 @@ def stage_tools(bin_dir: Path, ver: str, link: bool = False) -> list[str]:
             else:
                 symlink(real + EXE, bin_dir / (l + EXE))
             staged.append(f"{l} -> {real}")
+    wcl = COMPONENT_LD_ROOT / "bin" / ("wasm-component-ld" + EXE)
+    if wcl.is_file():
+        copy_file(wcl, bin_dir / wcl.name, link)
+        staged.append("wasm-component-ld")
+    else:
+        log(f"no {wcl}: bin/wasm-component-ld not staged (Scripts/build_component_ld.py builds it)")
     return staged
 
 

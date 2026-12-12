@@ -31,6 +31,8 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from build_component_ld import VERSION as COMPONENT_LD_VERSION  # Scripts/, beside this file
+
 ROOT = Path(__file__).resolve().parent.parent
 TEXTS = ROOT / "Scripts" / "license-texts"
 # The kairo-sysroots checkout: $KAIRO_SYSROOTS_DIR, or the sibling of this repository.
@@ -88,7 +90,7 @@ def T(name: str) -> Path:
 TABLE: list[Component] = [
     Component("kairo", "Kairo (kairo, kcc, kld, kfmt, ksys, kals, builtin, std, os, rt, debugger formatters, scripts)",
               KAIRO_LICENSE, "",
-              "bin/kairo, bin/kcc, bin/kld, bin/kfmt, bin/ksys, bin/kals, bin/kairo-lldb, bin/kairo-gdb, "
+              "bin/kairo, bin/kcc, bin/kld (and bin/wasm-ld, the same binary), bin/kfmt, bin/ksys, bin/kals, bin/kairo-lldb, bin/kairo-gdb, "
               "lib/builtin, lib/std, lib/os, lib/rt, lib/debugger, "
               "scripts/darwin-sysroot.sh, scripts/msvc-sysroot.{sh,ps1}, share/kairo/templates; "
               "share/kairo/sysroot's own files "
@@ -96,7 +98,7 @@ TABLE: list[Component] = [
               [("LICENSE", [C("LICENSE")])],
               # share/kairo/sysroot is claimed whole here; installed() then reads its
               # registry.toml [licenses] and pulls in the component of every input dir.
-              claims=["bin/kairo*", "bin/kcc*", "bin/kld*", "bin/kfmt*", "bin/ksys*", "bin/kals*",
+              claims=["bin/kairo*", "bin/kcc*", "bin/kld*", "bin/wasm-ld*", "bin/kfmt*", "bin/ksys*", "bin/kals*",
                       "lib/builtin", "lib/std", "lib/os", "lib/rt", "lib/debugger", "scripts/darwin-sysroot.sh",
                       "scripts/msvc-sysroot.sh", "scripts/msvc-sysroot.ps1", "share/kairo/sysroot",
                       "share/kairo/templates"]),
@@ -201,6 +203,16 @@ TABLE: list[Component] = [
                ("LICENSE-MIT", [C("Lib", "libc", "wasi", "LICENSE-MIT")]),
                ("musl-COPYRIGHT", [C("Lib", "libc", "wasi", "libc-top-half", "musl", "COPYRIGHT")])],
               rev_of=C("Lib", "libc", "wasi"), families=("wasi",)),
+    # The texts come from the pinned crate and the crates its Cargo.lock links in, so they
+    # are refreshed with every bump of the pin.
+    Component("wasm-component-ld", "wasm-component-ld (Bytecode Alliance) and the Rust crates it links",
+              "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT (used under Apache-2.0 WITH "
+              "LLVM-exception); its dependencies MIT OR Apache-2.0 (used under Apache-2.0), "
+              "except lexopt, strsim, zmij (MIT) and foldhash (Zlib)", COMPONENT_LD_VERSION,
+              "bin/wasm-component-ld",
+              [("LICENSE-Apache-2.0_WITH_LLVM-exception", [T("wasm-component-ld-LICENSE-Apache-2.0_WITH_LLVM-exception")]),
+               ("deps-NOTICES.txt", [T("wasm-component-ld-deps-NOTICES.txt")])],
+              claims=["bin/wasm-component-ld*"]),
 ]
 
 # Sysroot families a release may ship, and the components each brings in. A family not
@@ -254,7 +266,10 @@ def installed(tree: Path, triple: str) -> tuple[set[str], list[str]]:
     claims = {pat: c.id for c in TABLE for pat in c.claims}
 
     def claimed(rel: str) -> bool:
-        return any(fnmatch.fnmatch(rel, p) for p in claims)
+        # a claimed path ships, so its component's texts ship with it
+        hits = {c for p, c in claims.items() if fnmatch.fnmatch(rel, p)}
+        need.update(hits)
+        return bool(hits)
 
     # share/kairo holds unrelated payloads side by side (runtimes source, prebuilt
     # overlays), so it is claimed one level down: a new share/kairo/<x> needs its own entry.

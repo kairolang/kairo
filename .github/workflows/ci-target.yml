@@ -46,12 +46,49 @@ env:
   LIT_SYSROOTS_SUMS: .github/ci/lit-sysroots-v3.sha256
 
 jobs:
+  # wasm-component-ld for this host tree (kld links wasm32-wasip2 components
+  # with it), built by cargo at the version Scripts/build_component_ld.py
+  # pins. Linux and Windows trees cross-build here (rust-lld, llvm-mingw);
+  # a Darwin tree needs Apple's linker, so it builds on the target's runner.
+  component-ld:
+    name: Build wasm-component-ld
+    runs-on: ${{ contains(inputs.triple, 'apple') && inputs.runner || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    env:
+      LLVM_MINGW_TAG: '20261202'
+      LLVM_MINGW_SHA256: a6e2251b0e80035795726afe6b8f5be7c095826ff28434188ce18c4b82f0802b
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Fetch llvm-mingw
+        if: contains(inputs.triple, 'windows')
+        run: |
+          set -euo pipefail
+          a="llvm-mingw-$LLVM_MINGW_TAG-ucrt-ubuntu-22.04-x86_64.tar.xz"
+          curl -fsSLo "$RUNNER_TEMP/$a" "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW_TAG/$a"
+          echo "$LLVM_MINGW_SHA256  $RUNNER_TEMP/$a" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/$a" -C "$RUNNER_TEMP"
+          echo "LLVM_MINGW=$RUNNER_TEMP/${a%.tar.xz}" >> "$GITHUB_ENV"
+
+      - name: Build wasm-component-ld
+        run: python3 Scripts/build_component_ld.py "${{ inputs.triple }}" --out component-ld
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: component-ld-${{ inputs.target }}
+          path: component-ld/bin/wasm-component-ld${{ inputs.exe }}
+          retention-days: 3
+
   # One job per tool: the tools build independently, and on a 4-core runner
   # the six one after another took 30-90 min. The kairo job's output is the
   # staged tree (clang, lld, Lib, sysroot, the test tools); the others add
   # their binary to it.
   build:
     name: Build ${{ matrix.tool }}
+    needs: component-ld
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
@@ -126,9 +163,18 @@ jobs:
           have=$(awk '$1=="llvm"{print $2}' "build/cross-llvm/${{ inputs.triple }}/PREBUILT")
           test "$want" = "$have" || { echo "::error::cross LLVM is $have, Lib/llvm-runtimes is $want: rebuild the ci-deps LLVM release"; exit 1; }
 
+      # stage_tree.py copies it into the tree's bin/ from here.
+      - uses: actions/download-artifact@v4
+        if: matrix.tool == 'kairo'
+        with:
+          name: component-ld-${{ inputs.target }}
+          path: build/wasm-component-ld/${{ inputs.triple }}/bin
+
       - name: Build ${{ matrix.tool }} with the seed
         run: |
           set -euo pipefail
+          # an artifact keeps no mode bits
+          chmod +x build/wasm-component-ld/*/bin/* 2>/dev/null || true
           python3 build.py --release --target "${{ inputs.triple }}" ${{ matrix.tool }} \
             --single --no-prebuild --kairo "$HOST_SEED/bin/kairo" --out build/rel --cache-dir build/objcache
           if [ "${{ matrix.tool }}" = kairo ]; then

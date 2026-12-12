@@ -79,9 +79,13 @@ import build_sdk_overlays  # noqa: E402
 # link time (mingw import libs ship prebuilt in the sysroots); only the unimplemented
 # sysroot generator (SysRoot.md 4.6) would.
 SHIP_BIN = {
-    "kairo": [], "kcc": [], "kld": [], "kfmt": [], "ksys": [], "kals": [],
+    # wasm-ld: kld under lld's wasm name (lld picks the flavor from argv[0]), the wasm-ld
+    # wasm-component-ld runs; the release has no lld binary of its own
+    "kairo": [], "kcc": [], "kld": ["wasm-ld"], "kfmt": [], "ksys": [], "kals": [],
     "llvm-symbolizer": [],
     "llvm-ar": ["llvm-ranlib", "llvm-lib"],
+    # links wasm32-wasip2 components (Scripts/build_component_ld.py, stage_tree.py)
+    "wasm-component-ld": [],
 }
 SHIP_LIB = ["builtin", "std", "rt", "debugger"]  # plus clang/<ver>
 SHIP_LIB_IF_STAGED = ["os"]  # as stage_tree.py's LIB_TREES_IF_PRESENT
