@@ -39,8 +39,8 @@ ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
 import AST::ExprFacts::{
+    bitcast_callee,
     checked_lane_index,
-    lane_bitcast_callee,
     lane_query_of,
     lane_query_value,
     strip_parens,
@@ -709,10 +709,10 @@ extend EmitIR {
     /// `__builtin_simd_<form>(...)` (CallTyping::_lane_form). False: not a
     /// lane form.
     prot fn _lane_form_call(self, n: *CallExpr) -> bool {
-        // `__builtin_bitcast` of a lane vector in an eval context: the
-        // backend's own bit cast, which it evaluates; the library's
-        // function is no constant expression.
-        var *bc? = lane_bitcast_callee(n)
+        // `__builtin_bitcast` in an eval context, any type: the backend's own
+        // bit cast, which it evaluates; the library's function is no constant
+        // expression.
+        var *bc? = bitcast_callee(n)
         if bc != &null && decl_in_library(bc) && self._in_eval() {
             var *s = self._cg->out()
             s->spell(

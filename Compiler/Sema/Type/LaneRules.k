@@ -720,6 +720,13 @@ pub class LaneOps {
             return o
         }
 
+        // a record beside a lane vector is no scalar: its own `op` decides, or the
+        // ordinary no-operator error; never the broadcast error
+        if (a == &null && self.tu->record_decl(lt) != &null)
+            || (b == &null && self.tu->record_decl(rt) != &null) {
+            return o
+        }
+
         o.claimed = true
         // The operator's own kind first: `v % 3` on float lanes is the `%`
         // a float has not, whatever the other operand is.

@@ -128,6 +128,7 @@ import Sema::Check::LaneLevel::{
     LaneOcc,
     fn_value_level_note,
     lane_by_value,
+    lane_key_diff,
     lane_occurrences,
 }
 import Sema::Check::ScriptRules::ScriptRules
@@ -1301,19 +1302,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
     /// The key features of `o`'s lane types that are in exactly one of
     /// `a` and `b`: where the two sides pass it differently.
     priv fn _key_diff(self, const o: LaneOcc, const a: [string], const b: [string]) -> [string] {
-        var out: [string]
-        var arch          = lane_arch(self.sc)
-        for var i: usize = 0; i < o.held.size(); ++i {
-            var ks = lane_key_features(arch, o.held[i]->width_bits())
-            for var j: usize = 0; j < ks.size(); ++j {
-                var nm = ks[j].name.copy()
-                if (nm in a) != (nm in b) && !(nm in out) {
-                    out.push(nm)
-                }
-            }
-        }
-
-        return out
+        return lane_key_diff(self.sc, o, a, b)
     }
 
     /// The by-value rule: a call from the function here to `d`, both built in this file,

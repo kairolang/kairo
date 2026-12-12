@@ -290,6 +290,7 @@ import AST::Node::Types::{
 import AST::ParamMode::ParamMode
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
+import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::NoteText::type_declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
@@ -513,6 +514,17 @@ pub class LifecycleFailure {
         self.note_ids.push(id)
         self.note_at.push(at)
         self.note_msg.push(msg.copy())
+    }
+
+    /// Writes every note on `b`, each labelled at its own place.
+    fn put_notes(self, b: *DiagBuilder) {
+        for var k: usize = 0; k < self.note_ids.size(); ++k {
+            b->note(
+                DiagCode(self.note_ids[k]),
+                self.note_at[k].start,
+                self.note_msg[k],
+            )->child_first(self.note_at[k])
+        }
     }
 }
 
@@ -2376,14 +2388,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             var *x = &fails[i]
             var b  = self.sc->diag->report(x->id, x->at.start, x->msg.copy())
             b.first(x->at)
-            for var j: usize = 0; j < x->note_ids.size(); ++j {
-                b.note(
-                    DiagCode(x->note_ids[j]),
-                    x->note_at[j].start,
-                    x->note_msg[j],
-                )->child_first(x->note_at[j])
-            }
-
+            x->put_notes(&b)
             b.emit()
             self.n_errored += 1
         }
@@ -4148,6 +4153,133 @@ priv fn _cannot_transfer(sc: *SemaContext, t: *Type?, by_move: bool) -> bool {
     var *f = lifecycle_of(sc)->facts_of(r)
     return if (by_move) => (f->movable == LifecycleTri::No)
            else => (f->copyable == LifecycleTri::No)
+}
+
+/// SC051E for a value of `t` moved where `t` cannot be (cannot_move), as
+/// data: the message says why, the note is at the deleted `@move` the type
+/// declares, else its deleted `@copy`, else a field that cannot be moved,
+/// else the type. A tuple is declared nowhere: no note. MoveCheck reports
+/// it at the moved value, ConformanceChecking at the use of an instance
+/// whose signature moves one, so both read the same.
+pub fn unmovable_failure(sc: *SemaContext, t: *Type) -> LifecycleFailure {
+    var tu   = TypeUtil(sc)
+    var x    = LifecycleFailure()
+    var *c?  = tu.as_value(t)
+    var *rd? = tu.record_decl(c)
+    x.id = DiagID::SC051E
+    if c == &null || rd == &null {
+        x.msg = f"cannot move a value of type '{tu.str(t)}'"
+        return x
+    }
+
+    // A tuple's facts are its elements' (facts_of_type); its pattern's
+    // hang on the parameters.
+    if tu.is_tuple(c) {
+        var tf = lifecycle_of(sc)->facts_of_type(c)
+        x.msg = f"cannot move a value of type '{tu.str(c)}': {tf.why_not_movable}"
+        return x
+    }
+
+    x.msg = f"cannot move a value of type '{tu.str(c)}': {lifecycle_of(sc)->facts_of(unwrap!(rd))->why_not_movable}"
+    var *mv? = deleted_transfer_ctor(unwrap!(rd), TransferKind::Move)
+    var *cp? = deleted_transfer_ctor(unwrap!(rd), TransferKind::Copy)
+    var *fd? = _unmovable_field(sc, unwrap!(rd))
+    if mv != &null {
+        x.add_note(
+            DiagID::I900N,
+            mv->range,
+            "the move constructor is deleted here",
+        )
+    } else if cp != &null {
+        x.add_note(
+            DiagID::I900N,
+            cp->range,
+            "the copy constructor is deleted here, and a declared copy constructor leaves the type no move constructor",
+        )
+    } else if fd != &null {
+        x.add_note(
+            DiagID::I900N,
+            fd->range,
+            f"field '{sc->ctx->get_spelling(fd->name)}' cannot be moved",
+        )
+    } else {
+        x.add_note(DiagID::I900N, unwrap!(rd)->range, type_declared_here())
+    }
+
+    return x
+}
+
+/// The `@copy ... = delete` (`kind` Copy) or `@move ... = delete` (`kind`
+/// Move) a Kairo class or struct `rd` declares itself, or null (an
+/// imported record, or one that lacks the transfer for another reason:
+/// a field, a base, the other transfer constructor alone).
+pub fn deleted_transfer_ctor(rd: *Decl, kind: TransferKind) -> *FunctionDecl? {
+    if decl_is_imported(rd) {
+        return &null
+    }
+
+    var *cd? = dyn_cast<ClassDecl>(rd)
+    if cd != &null {
+        return _deleted_transfer_in(&cd->methods, kind)
+    }
+
+    var *sd? = dyn_cast<StructDecl>(rd)
+    if sd != &null {
+        return _deleted_transfer_in(&sd->methods, kind)
+    }
+
+    return &null
+}
+
+priv fn _deleted_transfer_in(methods: *FrozenList<*FunctionDecl>,
+                             kind:    TransferKind) -> *FunctionDecl? {
+    for var i: usize = 0; i < methods->size(); ++i {
+        var *m = (*methods)[i]
+        if m != &null && m->transfer == kind && m->body_kind == FnBodyKind::Delete {
+            return m
+        }
+    }
+
+    return &null
+}
+
+/// The first instance field of the Kairo class or struct `rd` whose type
+/// cannot be moved, or null.
+priv fn _unmovable_field(sc: *SemaContext, rd: *Decl) -> *FieldDecl? {
+    var *cd? = dyn_cast<ClassDecl>(rd)
+    if cd != &null {
+        return _unmovable_field_in(sc, &cd->fields)
+    }
+
+    var *sd? = dyn_cast<StructDecl>(rd)
+    if sd != &null {
+        return _unmovable_field_in(sc, &sd->fields)
+    }
+
+    return &null
+}
+
+priv fn _unmovable_field_in(sc: *SemaContext, fields: *FrozenList<*FieldDecl>) -> *FieldDecl? {
+    for var i: usize = 0; i < fields->size(); ++i {
+        var *f = (*fields)[i]
+        // A field's written type is its spelling; the record is its canonical.
+        if f != &null
+            && f->storage != StorageClass::Static
+            && cannot_move(sc, _canon_or(f->type_)) {
+            return f
+        }
+    }
+
+    return &null
+}
+
+/// `t`'s canonical type, or `t` when it has none.
+priv fn _canon_or(t: *Type?) -> *Type? {
+    if t != &null && t->canonical != &null {
+        return t->canonical
+    }
+
+    return t
 }
 
 /// `t` hangs on a generic parameter, so whether a plain binder of it copies

@@ -41,8 +41,10 @@ import AST::DeclFacts::{
     decl_is_imported,
 }
 import AST::ExprFacts::{
+    bitcast_callee,
     callee_decl,
-    lane_bitcast_callee,
+    callee_expr_decl,
+    strip_parens,
 }
 import AST::Kind::TypeKind::TypeKind
 import AST::Node::Base::{
@@ -64,6 +66,7 @@ import AST::Node::Casting::{
 import AST::Node::Declarations::{
     FunctionDecl,
     ParamDecl,
+    VariableDecl,
 }
 import AST::Node::Expressions::{
     CallExpr,
@@ -74,6 +77,7 @@ import AST::Node::Expressions::{
     LANE_PATH_SQRT,
     LANE_PATH_SWIZZLE,
     LANE_PATH_TBL,
+    UnsafeExpr,
 }
 import AST::Node::Types::FunctionPointerType
 import AST::ParamMode::ParamMode
@@ -91,6 +95,11 @@ import Interop::Clang::Subtarget::{
     target_family,
 }
 import Location::SourceRange::SourceRange
+import Optimize::EnumLayout::EnumLayoutQuery
+import Sema::Check::ClassLifecycle::{
+    LifecycleTri,
+    lifecycle_of,
+}
 import Sema::SemaContext::SemaContext
 import Sema::Type::LaneRules::{
     LaneArch,
@@ -149,6 +158,27 @@ pub fn fn_type_lanes(sc: *SemaContext, ft: *FunctionPointerType, at: SourceRange
     }
 
     return o
+}
+
+/// The key features of `o`'s lane types that exactly one of the feature sets
+/// `a` and `b` has, each once: where two sides' by-value forms differ.
+pub fn lane_key_diff(sc:      *SemaContext,
+                     const o: LaneOcc,
+                     const a: [string],
+                     const b: [string]) -> [string] {
+    var out: [string]
+    var arch          = lane_arch(sc)
+    for var i: usize = 0; i < o.held.size(); ++i {
+        var ks = lane_key_features(arch, o.held[i]->width_bits())
+        for var j: usize = 0; j < ks.size(); ++j {
+            var nm = ks[j].name.copy()
+            if (nm in a) != (nm in b) && !(nm in out) {
+                out.push(nm)
+            }
+        }
+    }
+
+    return out
 }
 
 /// The note a line file's function value diagnostics add: the code that
@@ -551,9 +581,12 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
             return true
         }
 
-        var *bc? = lane_bitcast_callee(n)
+        var *bc? = bitcast_callee(n)
         if bc != &null && decl_in_library(bc) {
-            self._bitcast_mask(n)
+            if !self._bitcast_mask(n) {
+                self._bitcast_operands(n)
+            }
+
             return true
         }
 
@@ -601,15 +634,15 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
     }
 
     /// The bitcast-of-mask error: `__builtin_bitcast` with a mask on either side. A mask's
-    /// bits are its stored lanes (0 and -1); `as` is how it converts.
-    priv fn _bitcast_mask(self, n: *CallExpr) {
+    /// bits are its stored lanes (0 and -1); `as` is how it converts. True when reported.
+    priv fn _bitcast_mask(self, n: *CallExpr) -> bool {
         var *m? = as_lane(n->type_)
         if (m == &null || !m->is_mask) && n->args.size() == 1 {
             m = as_lane(n->args[0]->type_)
         }
 
         if m == &null || !m->is_mask {
-            return
+            return false
         }
 
         var iv = lane_spelling_raw(
@@ -623,6 +656,70 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
             n->range.start,
             f"'__builtin_bitcast' does not take a mask; write 'm as {iv}'",
         ).first(n->range)->emit()
+        return true
+    }
+
+    /// `__builtin_bitcast` between two types that are not both trivially
+    /// copyable, or are not one size. A dependent type or a layout Sema does
+    /// not predict has no answer here and is the backend's; a known mismatch
+    /// is ours to report.
+    priv fn _bitcast_operands(self, n: *CallExpr) {
+        var *to?   = n->type_
+        var *from? = n->args[0]->type_
+        if to == &null || from == &null || to->canonical == &null || from->canonical == &null {
+            return
+        }
+
+        if unwrap!(to->canonical)->is_dependent()
+            || unwrap!(to->canonical)->is_instantiation_dependent()
+            || unwrap!(from->canonical)->is_dependent()
+            || unwrap!(from->canonical)->is_instantiation_dependent() {
+            return
+        }
+
+        var *arg = n->args[0]
+        for var side: usize = 0; side < 2; ++side {
+            var *t = if (side == 0) => (unwrap!(from)) else => unwrap!(to)
+            var f  = lifecycle_of(self.sc)->facts_of_type(t)
+            if f.trivially_copyable != LifecycleTri::No {
+                continue
+            }
+
+            var b = self.sc->diag->report(
+                DiagID::SC001E,
+                n->range.start,
+                f"'__builtin_bitcast' needs trivially copyable types, and '{self._tu.str(t)}' is not",
+            )
+
+            b.first(n->range)
+            if side == 0 {
+                b.note(
+                    arg->range.start,
+                    "this is the value being reinterpreted",
+                )
+            }
+
+            b.emit()
+            return
+        }
+
+        var q       = EnumLayoutQuery(self.sc)
+        var fs: u64 = 0
+        var ts: u64 = 0
+        var al: u64 = 0
+        if !q.size_of(from, &fs, &al) || !q.size_of(to, &ts, &al) || fs == ts {
+            return
+        }
+
+        var b = self.sc->diag->report(
+            DiagID::SC001E,
+            n->range.start,
+            f"'__builtin_bitcast' needs two types of one size: '{self._tu.str(to)}' is {ts} bytes, '{self._tu.str(from)}' is {fs} bytes",
+        )
+
+        b.first(n->range)
+        b.note(arg->range.start, f"this value is {fs} bytes")
+        b.emit()
     }
 
     /// A written function value type with a by-value lane vector.
@@ -644,6 +741,58 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
         }
 
         self._fn_value_type(unwrap!(ft), t->range)
+        return true
+    }
+
+    /// A binding whose function value type is inferred (`var g = hid`): no type
+    /// is written, so the initializer is where the value's type is checked. A
+    /// closure initializer is checked as a closure.
+    fn visit_variable_decl(self, n: *VariableDecl) -> bool {
+        var *init? = n->init
+        if init == &null
+            || isa_and_present<ClosureExpr>(init)
+            || (n->type_ != &null && !unwrap!(n->type_)->range.is_invalid()) {
+            return true
+        }
+
+        var *it? = unwrap!(init)->type_
+        if it == &null || it->canonical == &null {
+            return true
+        }
+
+        var *ft? = dyn_cast_if_present<FunctionPointerType>(
+            canon_unqual(it->canonical),
+        )
+
+        if ft == &null {
+            return true
+        }
+
+        // `var g = unsafe k`, k built with the features the value lacks: the
+        // conversion error (TargetCheck) is this rule's report for it, once
+        var *x?  = strip_parens(init)
+        var *ux? = dyn_cast_if_present<UnsafeExpr>(x)
+        while ux != &null {
+            x  = strip_parens(ux->operand)
+            ux = dyn_cast_if_present<UnsafeExpr>(x)
+        }
+
+        var who: *FunctionDecl? = null
+        if x != &null {
+            who = dyn_cast_if_present<FunctionDecl>(callee_expr_decl(unwrap!(x)))
+        }
+
+        if who != &null
+            && !lane_key_diff(
+                self.sc,
+                fn_type_lanes(self.sc, unwrap!(ft), unwrap!(init)->range),
+                fn_set(self.sc, who),
+                line_level_set(self.sc),
+            ).is_empty() {
+            return true
+        }
+
+        self._fn_value_type(unwrap!(ft), unwrap!(init)->range)
         return true
     }
 

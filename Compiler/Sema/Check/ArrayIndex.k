@@ -86,6 +86,7 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::{
     LaneQueryType,
     LaneVectorType,
+    RecordType,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -123,8 +124,14 @@ import AST::Node::Statements::{
 }
 import AST::Node::Types::{
     FixedArrayType,
+    FunctionPointerType,
+    MapType,
+    NullableType,
     PointerType,
+    SetType,
+    TupleType,
     TypeExpr,
+    VectorType,
 }
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Registry::DiagID
@@ -700,22 +707,76 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         }
 
         var *c? = if (unwrap!(t)->canonical != &null) => (unwrap!(t)->canonical) else => t
-        var *q? = dyn_cast_if_present<LaneQueryType>(canon_unqual(c))
-        if q == &null || !lane_dependent(q->base) {
-            return
-        }
-
         var *o? = self._generic_owner()
         if o == &null {
             return
         }
 
-        var x = ExtentLiteral()
-        x.owner     = o
-        x.type_     = q->base
-        x.at        = at
-        x.lane_form = (if (q->is_mask) => (LaneFormKind::Mask) else => LaneFormKind::Lane) as u8 + 1
-        self.sc->instances->add_extent_literal(x)
+        self._lane_queries_in(canon_unqual(c), at, unwrap!(o))
+    }
+
+    /// Records each lane query over a type parameter in `t`: at the top, or nested
+    /// in a pointer target, a nullable, an array or container element, a tuple, a
+    /// function value's signature or a generic argument. A nested one reaches the
+    /// backend at a non-lane instance exactly as a top-level one does.
+    priv fn _lane_queries_in(self, t: *Type?, at: SourceRange, o: *Decl) {
+        if t == &null || !lane_dependent(t) {
+            return
+        }
+
+        var *u? = canon_unqual(t)
+        var *q? = dyn_cast_if_present<LaneQueryType>(u)
+        if q != &null {
+            if !lane_dependent(q->base) {
+                return
+            }
+
+            var x = ExtentLiteral()
+            x.owner = o
+            x.type_ = q->base
+            x.at    = at
+            x.lane_form = (if (q->is_mask) => (LaneFormKind::Mask)
+                           else => LaneFormKind::Lane) as u8 + 1
+            self.sc->instances->add_extent_literal(x)
+            return
+        }
+
+        var kids: [*Type?]
+        if isa_and_present<PointerType>(u) {
+            kids.push(cast<PointerType>(unwrap!(u))->pointee)
+        } else if isa_and_present<NullableType>(u) {
+            kids.push(cast<NullableType>(unwrap!(u))->inner)
+        } else if isa_and_present<FixedArrayType>(u) {
+            kids.push(cast<FixedArrayType>(unwrap!(u))->element)
+        } else if isa_and_present<VectorType>(u) {
+            kids.push(cast<VectorType>(unwrap!(u))->element)
+        } else if isa_and_present<SetType>(u) {
+            kids.push(cast<SetType>(unwrap!(u))->element)
+        } else if isa_and_present<MapType>(u) {
+            kids.push(cast<MapType>(unwrap!(u))->key)
+            kids.push(cast<MapType>(unwrap!(u))->value)
+        } else if isa_and_present<TupleType>(u) {
+            var *tt = cast<TupleType>(unwrap!(u))
+            for var i: usize = 0; i < tt->elements.size(); ++i {
+                kids.push(tt->elements[i])
+            }
+        } else if isa_and_present<FunctionPointerType>(u) {
+            var *ft = cast<FunctionPointerType>(unwrap!(u))
+            for var i: usize = 0; i < ft->params.size(); ++i {
+                kids.push(ft->params[i])
+            }
+
+            kids.push(ft->return_type)
+        } else if isa_and_present<RecordType>(u) {
+            var *rt = cast<RecordType>(unwrap!(u))
+            for var i: usize = 0; i < rt->args.size(); ++i {
+                kids.push(rt->args[i])
+            }
+        }
+
+        for var i: usize = 0; i < kids.size(); ++i {
+            self._lane_queries_in(kids[i], at, o)
+        }
     }
 
     /// The indices of a shuffle that name a generic value parameter

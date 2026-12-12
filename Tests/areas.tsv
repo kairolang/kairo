@@ -1162,6 +1162,8 @@ codegen/copyable/copy_deprecated.k	move.copy	life.special-members,diag.rendering
 codegen/copyable/copy_errors.k	iface.conformance	move.copy
 codegen/copyable/copy_generic_bodies.k	move.copy	generics.instantiation,life.special-members
 codegen/copyable/copy_types.k	move.copy	iface.conformance,generics.instantiation,life.special-members
+codegen/copyable/cxx_copy_member.k	iface.conformance	move.copy,lib.map-set,cxx.std-containers
+codegen/copyable/cxx_copy_member_errors.k	iface.conformance	move.copy,cxx.args
 codegen/copyable/not_the_lang_item.k	iface.conformance	move.copy
 codegen/copyable/vector_copy_bound_note.k	iface.conformance	lib.vector,move.copy
 codegen/crossfile/body_needs_complete/app.k	cg.plan	class.virtual,cxx.args
@@ -1332,6 +1334,7 @@ codegen/eval/array_field_nested_static.k	life.init	arrays,storage.globals
 codegen/eval/array_length.k	eval.constants	arrays
 codegen/eval/array_literal_value_extent.k	expr.literals	arrays,generics.instantiation,eval.constants
 codegen/eval/array_literal_value_extent_specialized.k	expr.literals	arrays,generics.instantiation,generics.specialization,eval.constants
+codegen/eval/bitcast_any_type.k	eval.constants	intrinsics
 codegen/eval/body_type_fact.k	eval.if	expr.type-queries,layout.records,diag.registry
 codegen/eval/class_eval_from_file_eval.k	eval.constants	life.init
 codegen/eval/class_eval_if_attributed_methods.k	eval.if	attrs,class.unions
@@ -1781,10 +1784,12 @@ codegen/lanes/eval_values.k	types.lanes	eval.constants,intrinsics
 codegen/lanes/eval_vs_run.k	types.lanes	eval.constants,intrinsics
 codegen/lanes/extend.k	types.lanes	generics.instantiation
 codegen/lanes/fstring.k	types.lanes	fmt.fstrings
+codegen/lanes/mask_param_run.k	types.lanes	expr.overloads
 codegen/lanes/no_helpers.k	types.lanes	eval.constants,eval.if
 codegen/lanes/no_psabi.k	types.lanes	params.passing,cg.target-cpu
 codegen/lanes/queries.k	types.lanes	generics.instantiation,eval.if
 codegen/lanes/query_generic_imported.k	types.lanes	generics.instantiation,ffi.declarations
+codegen/lanes/record_operand_run.k	types.lanes	ops.overloading
 codegen/lanes/routines.k	types.lanes	intrinsics
 codegen/lanes/run_ops.k	types.lanes	ops.builtin,conv.casts,ops.subscript
 codegen/lanes/run_value_forms.k	types.lanes	intrinsics,cg.target-cpu
@@ -4032,6 +4037,7 @@ sema/expr_typer/chains.k	resolve.members	expr.calls
 sema/expr_typer/checked_downcast_errors.k	conv.casts	class.virtual
 sema/expr_typer/closure_errored_return_poisoned.k	closures	sema.core,expr.calls
 sema/expr_typer/concrete_into_param.k	iface.conformance	generics.unbounded,expr.calls
+sema/expr_typer/concrete_into_param_literal_bound.k	iface.conformance	generics.unbounded,expr.calls,expr.literals,expr.overloads
 sema/expr_typer/concrete_into_param_ok.k	iface.conformance	generics.unbounded,expr.calls
 sema/expr_typer/concrete_into_param_receiver.k	iface.conformance	generics.unbounded,expr.calls
 sema/expr_typer/concrete_into_param_typeof_branch.k	iface.conformance	generics.unbounded,expr.calls
@@ -4676,10 +4682,12 @@ sema/incremental/replay_prefer.k	incr.sema	-
 sema/incremental/replay_rearm.k	incr.sema	iface.conformance,generics.instantiation
 sema/incremental/replay_scenarios.k	incr.sema	generics.instantiation,eval.constants
 sema/incremental/replay_two_tier.k	incr.sema	-
+sema/lanes/bitcast_operands.k	types.lanes	intrinsics,eval.constants
 sema/lanes/conversions.k	types.lanes	conv.casts,match.patterns,ops.subscript
 sema/lanes/decl_reserved.k	types.lanes	names.style,cxx.names
 sema/lanes/diag_texts.k	types.lanes	ops.builtin,conv.casts
 sema/lanes/eval_errors.k	types.lanes	eval.constants
+sema/lanes/fn_value_inferred.k	types.lanes	params.passing,cg.target-cpu
 sema/lanes/form_instances.k	types.lanes	generics.instantiation
 sema/lanes/forms.k	types.lanes	intrinsics
 sema/lanes/fstring_errors.k	types.lanes	fmt.fstrings
@@ -4687,13 +4695,16 @@ sema/lanes/lane_access.k	types.lanes	ops.subscript,conv.casts
 sema/lanes/level.k	types.lanes	params.passing,cg.target-cpu
 sema/lanes/level_held.k	types.lanes	params.passing,cg.target-cpu,layout.records
 sema/lanes/mask_default.k	types.lanes	flow.control
+sema/lanes/mask_param_deduce.k	types.lanes	expr.overloads
 sema/lanes/names.k	types.lanes	resolve.types,names.style
 sema/lanes/nullable_eq.k	types.lanes	null.layout,ops.builtin
 sema/lanes/operators.k	types.lanes	ops.builtin,flow.control
 sema/lanes/query_eval_if.k	types.lanes	eval.if
 sema/lanes/query_instances.k	types.lanes	generics.instantiation
+sema/lanes/query_nested_instances.k	types.lanes	generics.instantiation
 sema/lanes/query_types.k	types.lanes	resolve.types,intrinsics
 sema/lanes/query_values.k	types.lanes	intrinsics
+sema/lanes/record_operand.k	types.lanes	ops.overloading
 sema/lanes/reserved_name_code.k	types.lanes	cxx.names,diag.registry
 sema/lanes/shuffle_instances.k	types.lanes	generics.instantiation,eval.constants
 sema/lanes/value_forms.k	types.lanes	intrinsics
@@ -4826,6 +4837,7 @@ sema/move_check/move_only_copy_shapes.k	move.copy	iter.for-loops,cxx.move-walk
 sema/move_check/move_only_late_copies.k	move.copy	ops.overloading
 sema/move_check/non_transfer_by_value_ok.k	move.check	life.special-members,move.copy,enum.adt
 sema/move_check/non_transfer_by_value_reject.k	move.check	life.special-members,move.copy,enum.adt
+sema/move_check/non_transfer_generic_instance.k	move.check	generics.instantiation,life.special-members
 sema/move_check/nullable_move_only_moved.k	move.check	null.operators,closures
 sema/move_check/pack_element_copy_instance.k	move.copy	packs
 sema/move_check/pack_last_blame.k	packs	move.copy,enum.adt,sema.unsupported

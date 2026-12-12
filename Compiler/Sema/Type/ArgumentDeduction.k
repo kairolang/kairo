@@ -43,6 +43,7 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     AssocType,
+    LaneQueryType,
     QUAL_CONST,
     QualifiedType,
     RecordType,
@@ -402,7 +403,10 @@ pub class Deduction derives Substitution {
         // the receiver, a parameter by an earlier argument) it is that type
         // and has to match; until then the argument is checked against the
         // substituted parameter after deduction.
-        if isa_and_present<AssocType>(param) && !isa_and_present<AssocType>(arg) {
+        // A lane query (`__builtin_simd_mask<V>`) is one too: many lane types share
+        // a mask, so V is read from another argument and the query compared after.
+        if (isa_and_present<AssocType>(param) && !isa_and_present<AssocType>(arg))
+            || (isa_and_present<LaneQueryType>(param) && !isa_and_present<LaneQueryType>(arg)) {
             var *sub? = self.substitute(param)
             if sub == &null || sub->is_dependent() {
                 return ImplicitRank::Exact
@@ -686,6 +690,21 @@ pub class Deduction derives Substitution {
                 }
 
                 return ImplicitRank::Exact
+            } case TypeKind::LaneQueryType {
+                // `__builtin_simd_mask<V>` against `__builtin_simd_mask<W>` in a
+                // generic body: the same query of the bases, V := W.
+                var *pq = cast<LaneQueryType>(unwrap!(param))
+                var *aq = cast<LaneQueryType>(unwrap!(arg))
+                if pq->is_mask != aq->is_mask {
+                    return ImplicitRank::None
+                }
+
+                return if (self.unify(
+                           pq->base,
+                           aq->base,
+                           false,
+                       ) != ImplicitRank::None) => (ImplicitRank::Exact)
+                       else => ImplicitRank::None
             } default {
                 return ImplicitRank::None
             }

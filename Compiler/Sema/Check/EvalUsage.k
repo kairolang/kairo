@@ -75,8 +75,8 @@ import AST::DeclFacts::{
 }
 import AST::ExprFacts::{
     CalleeOpt,
+    bitcast_callee,
     callee_decl,
-    lane_bitcast_callee,
     lane_form_callee,
     lane_query_of,
 }
@@ -1170,7 +1170,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             return
         }
 
-        if f->is_eval() || self._lane_bitcast(n) {
+        if f->is_eval() || self._eval_bitcast(n) {
             return
         }
 
@@ -2043,8 +2043,8 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         if isa<Expressions::CallExpr>(e) {
             var *c  = cast<Expressions::CallExpr>(e)
             var *f? = self._callee_fn(c)
-            // the `__builtin_simd_` forms and a lane bitcast evaluate
-            var lane_op = lane_form_callee(c).size() > 0 || self._lane_bitcast(c)
+            // the `__builtin_simd_` forms and a bitcast evaluate
+            var lane_op = lane_form_callee(c).size() > 0 || self._eval_bitcast(c)
             if !lane_op && (f == &null || !f->is_eval() && !f->ffi_constexpr) {
                 return e
             }
@@ -2104,10 +2104,10 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
     /// # helpers
 
-    /// `c` is the library's `__builtin_bitcast` with a lane vector or mask
-    /// on either side, an eval operation.
-    priv fn _lane_bitcast(self, c: *Expressions::CallExpr) -> bool {
-        var *f? = lane_bitcast_callee(c)
+    /// `c` is the library's `__builtin_bitcast`, an eval operation for every
+    /// type pair (the backend evaluates its own bit cast).
+    priv fn _eval_bitcast(self, c: *Expressions::CallExpr) -> bool {
+        var *f? = bitcast_callee(c)
         return f != &null && decl_in_library(f)
     }
 

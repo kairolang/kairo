@@ -547,7 +547,7 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
 
 /// `p` holds its own object: neither `const` nor `@inout`, which refer to
 /// the caller's.
-fn param_by_value(p: *ParamDecl) -> bool {
+pub fn param_by_value(p: *ParamDecl) -> bool {
     return !p->is_const && p->mode != ParamMode::Inout
 }
 

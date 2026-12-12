@@ -97,6 +97,7 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::{
     AssocType,
     BuiltinKind,
+    LaneQueryType,
     QUAL_CONST,
     QUAL_VOLATILE,
     RecordType,
@@ -3864,7 +3865,8 @@ pub class OverloadResolution {
         }
 
         // A parameter read through an associated type (`v: J::Item`,
-        // `v: S::Item?`) is a non-deduced context ([temp.deduct.type]/5.1):
+        // `v: S::Item?`) or a lane query (`m: __builtin_simd_mask<V>`) is a
+        // non-deduced context ([temp.deduct.type]/5.1):
         // it is ranked after every other argument, against its type at what
         // they deduced (J := Count makes it Count's Item).
         // An untyped literal at a Kairo callee's dependent parameter is
@@ -3889,7 +3891,7 @@ pub class OverloadResolution {
             if pd != &null
                 && !pd->is_self
                 && pd->type_ != &null
-                && self._reads_assoc(unwrap!(pd->type_)->canonical) {
+                && self._non_deduced(unwrap!(pd->type_)->canonical) {
                 later.push(i)
             } else if pd != &null
                 && pj != ARG_PACK_TAIL
@@ -3947,7 +3949,7 @@ pub class OverloadResolution {
             }
 
             pt = c->ded.through_receiver(c->f, canon_unqual(receiver), pt) // `other: Self` is `other: <receiver>`.
-            if pt != &null && !c->defer && pt->is_dependent() && self._reads_assoc(pt) {
+            if pt != &null && !c->defer && pt->is_dependent() && self._non_deduced(pt) {
                 var *sp? = c->ded.substitute(pt)
                 if sp != &null && !sp->is_dependent() {
                     pt = canon_unqual(sp)
@@ -4678,12 +4680,14 @@ pub class OverloadResolution {
                 // other candidate, so an overload that takes the literal still
                 // wins, and a lone one is chosen for CallTyping to refuse the
                 // literal at U (SC028E, note at U) instead of "no matching
-                // overload" naming T.
+                // overload" naming T. `pt` may already be U: explicit
+                // arguments (`add<U>(u, 2)`) are substituted before ranking,
+                // and a self-recursive call binds T := T. A literal fails to
+                // unify only with a parameter some argument already bound, so
+                // an unbound one of the candidate's own never gets here.
                 if ur == ImplicitRank::None && !cxx {
                     var *sp? = c->ded.substitute(pt)
-                    if sp != &null
-                        && canon_unqual(sp) != canon_unqual(pt)
-                        && self.tu.concrete_into_param(def, sp) != &null {
+                    if sp != &null && self.tu.concrete_into_param(def, sp) != &null {
                         c->rank = CAND_USER_CONV
                         return ImplicitRank::Converted
                     }
@@ -5524,12 +5528,13 @@ pub class OverloadResolution {
         return self.tu.c_string_ptr_type()
     }
 
-    /// `t` is an associated type of a type parameter (`J::Item`), under
-    /// nullables, pointers and qualifiers: a type no argument deduces.
-    priv fn _reads_assoc(self, t: *Type?) -> bool {
+    /// `t` is an associated type of a type parameter (`J::Item`) or a lane
+    /// query over one (`__builtin_simd_mask<V>`), under nullables, pointers and
+    /// qualifiers: a type no argument deduces.
+    priv fn _non_deduced(self, t: *Type?) -> bool {
         var *u? = if (t != &null) => (canon_unqual(t)) else => &null
         while u != &null {
-            if isa<AssocType>(u) {
+            if isa<AssocType>(u) || isa<LaneQueryType>(u) {
                 return u->is_dependent()
             }
 

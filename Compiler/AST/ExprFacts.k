@@ -463,11 +463,10 @@ pub fn callee_decl(call: *CallExpr?,
     return callee_expr_decl(call->callee, opts)
 }
 
-/// A call of `__builtin_bitcast` by that name with a lane vector or mask as
-/// its result or operand: its callee, or null. That bitcast is an eval
-/// operation; the caller checks the callee is the library's
-/// (decl_in_library), which this file cannot see.
-pub fn lane_bitcast_callee(e0: *Expr?) -> *FunctionDecl? {
+/// A call of `__builtin_bitcast` by that name: its callee, or null. That
+/// bitcast is an eval operation for every type; the caller checks the callee
+/// is the library's (decl_in_library), which this file cannot see.
+pub fn bitcast_callee(e0: *Expr?) -> *FunctionDecl? {
     var *c? = dyn_cast_if_present<CallExpr>(strip_parens(e0))
     if c == &null || c->args.size() != 1 {
         return &null
@@ -478,18 +477,5 @@ pub fn lane_bitcast_callee(e0: *Expr?) -> *FunctionDecl? {
         return &null
     }
 
-    if !_lane_typed(c->type_) && !_lane_typed(c->args[0]->type_) {
-        return &null
-    }
-
     return dyn_cast_if_present<FunctionDecl>(callee_decl(c))
-}
-
-priv fn _lane_typed(t: *Type?) -> bool {
-    if t == &null {
-        return false
-    }
-
-    var *c? = canon_unqual(t->canonical)
-    return c != &null && isa<LaneVectorType>(c)
 }
