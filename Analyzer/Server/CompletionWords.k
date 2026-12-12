@@ -50,12 +50,14 @@ pub struct BuiltinRow {
 fn word_context(k: TokenKind) -> u32 {
     match k {
         // a statement
-        case TokenKind::KwReturn,  TokenKind::KwBreak,  TokenKind::KwContinue,
-             TokenKind::KwWhile,   TokenKind::KwFor,    TokenKind::KwLoop,
-             TokenKind::KwAssert,  TokenKind::KwDelete, TokenKind::KwYield,
-             TokenKind::KwFinally, TokenKind::KwCase,   TokenKind::KwDefault,
-             TokenKind::KwCatch {
+        case TokenKind::KwReturn,  TokenKind::KwBreak, TokenKind::KwContinue, TokenKind::KwWhile,
+             TokenKind::KwFor,     TokenKind::KwLoop,  TokenKind::KwDelete,   TokenKind::KwYield,
+             TokenKind::KwFinally, TokenKind::KwCase,  TokenKind::KwDefault,  TokenKind::KwCatch {
             return KC_STMT
+            // a statement, and `assert static` (with `eval assert`) a check
+            // at file scope or in a type body
+        } case TokenKind::KwAssert {
+            return KC_STMT | KC_DECL
             // a statement or an expression
         } case TokenKind::KwIf,    TokenKind::KwElse,  TokenKind::KwMatch, TokenKind::KwTry,
                TokenKind::KwPanic, TokenKind::KwAwait, TokenKind::KwSpawn, TokenKind::KwThread {

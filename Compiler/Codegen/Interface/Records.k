@@ -28,6 +28,7 @@ import AST::LangItems::{
 import AST::Node::Base::{
     Decl,
     Expr,
+    Stmt,
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
@@ -51,6 +52,7 @@ import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::Node::Types
 import Codegen::Emit::EmitIR::EmitIR
 import Codegen::Emit::Exprs
+import Codegen::Emit::Stmts
 import Codegen::Interface::Derived
 import Codegen::Interface::Enums
 import Codegen::Interface::Fields
@@ -621,6 +623,7 @@ extend InterfaceEmitter {
         }
 
         cur_access = self._dm_member(d, cur_access, at)
+        self._eval_asserts(d, at)
         self._friends(d)
 
         self._cg->out()->spell(at, "};")
@@ -1261,6 +1264,49 @@ extend InterfaceEmitter {
                 bps[i]->range,
                 ", \"requires clause of '" + self._spell->leaf(d) + "' not satisfied\");",
             )
+        }
+    }
+
+    /// The `eval assert`s written in record `d`'s body, in one static member
+    /// function nothing calls (LowerTargets::eval_asserts): its body is a
+    /// complete-class context, so an assertion sees the complete record,
+    /// its own `sizeof` included. A generic record's is a member of the
+    /// class template, instantiated by each instance's explicit
+    /// instantiation in its home TU, so every instance is checked with its
+    /// arguments, as a generic function's body asserts are.
+    prot fn _eval_asserts(self, d: *Decl, at: SourceRange) {
+        var *dc? = Speller::dc_of(d)
+        if dc == &null {
+            return
+        }
+
+        var *pir?  = self.ir
+        var own_ir = EmitIR(self._cg)
+        if pir == &null {
+            pir = &own_ir
+        }
+
+        var open = false
+        for var i: usize = 0; i < dc->dc_decls.size(); ++i {
+            var *sa? = DeclFacts::eval_assert_of(*dc->dc_decls.get(i))
+            if sa == &null {
+                continue
+            }
+
+            if !open {
+                self._cg->out()->spell(
+                    at,
+                    "static void " + LowerTargets::eval_asserts() + "() noexcept {",
+                )
+
+                open = true
+            }
+
+            pir->emit(unwrap!(sa) as *Stmt)
+        }
+
+        if open {
+            self._cg->out()->spell(at, "}")
         }
     }
 

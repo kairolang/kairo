@@ -389,14 +389,33 @@ pub class <T: type> DeclParse {
         // guard dtor rolls back unconditionally (never commit)
     }
 
-    /// _starts_decl_kw, plus `thread` when it opens a binding: the
-    /// gate for every place that walks declarations (the index pass,
-    /// a type body's index walk, top-level recovery). `thread` is not
-    /// in _starts_decl_kw itself because `thread work()` is an
-    /// expression and the callers of that predicate do not look ahead.
+    /// true if the cursor is on a compile-time assertion: `eval assert`,
+    /// or its other spelling `assert static`. At file scope, in a module
+    /// body and in a type body it is a declaration-like check carried by
+    /// an EvalBlockDecl (_parse_eval_stmt_decl); in a function body the
+    /// statement parser takes both spellings (StmtParse::_parse_assert).
+    pub fn _eval_assert_ahead(self) -> bool {
+        var k = self.dyn()->resolve_kind_deep(self.dyn()->current_ptr())
+        if k == TokenKind::KwEval {
+            return self.dyn()->check_peek(TokenKind::KwAssert)
+        }
+
+        return k == TokenKind::KwAssert && self.dyn()->check_peek(TokenKind::KwStatic)
+    }
+
+    /// _starts_decl_kw, plus `thread` when it opens a binding and
+    /// `assert static` (_eval_assert_ahead): the gate for every place
+    /// that walks declarations (the index pass, a type body's index
+    /// walk, top-level recovery). Neither is in _starts_decl_kw itself
+    /// because `thread work()` is an expression, `assert c` a statement,
+    /// and the callers of that predicate do not look ahead.
     pub fn _starts_decl_here(self, k: TokenKind) -> bool {
         if self._starts_decl_kw(k) {
             return true
+        }
+
+        if k == TokenKind::KwAssert {
+            return self._eval_assert_ahead()
         }
 
         return k == TokenKind::KwThread && self._storage_binding_ahead()
@@ -507,6 +526,11 @@ pub class <T: type> DeclParse {
         var lead = self._consume_leading_modifiers()
 
         var k = self.dyn()->resolve_kind_deep(self.dyn()->current_ptr())
+
+        // `eval assert` / `assert static` at file scope or in a module body
+        if self._eval_assert_ahead() {
+            return self._parse_eval_stmt_decl()
+        }
 
         match k {
             case TokenKind::KwFn {
@@ -4677,12 +4701,30 @@ pub class <T: type> DeclParse {
                 continue
             }
 
-            // `eval if` / `eval for`: before the field lead, which `eval`
-            // also opens. Its branches are statements, not members of this
-            // type (DeclParse::_parse_eval_stmt_decl).
-            if k == TokenKind::KwEval
+            // An assertion checks a record once it is complete; an interface
+            // or extension body adds no layout of its own to check.
+            if self._eval_assert_ahead()
+                && owner->dc_kind != DeclContextKind::Struct
+                && owner->dc_kind != DeclContextKind::Class
+                && owner->dc_kind != DeclContextKind::Union {
+                var r = self._cur_range()
+                self.dyn()->diag->report(
+                    DiagID::S048E,
+                    r.start,
+                    "a compile-time assertion is allowed in a struct, class or union body, not here; put it at file scope",
+                ).first(r)->emit()
+                self._parse_eval_stmt_decl() // consumed for recovery, discarded
+                continue
+            }
+
+            // `eval if` / `eval for` / `eval assert`: before the field lead,
+            // which `eval` also opens. Its branches are statements, not
+            // members of this type (DeclParse::_parse_eval_stmt_decl). An
+            // assertion is checked once the type is complete.
+            if (k == TokenKind::KwEval
                 && (self.dyn()->check_peek(TokenKind::KwIf)
-                    || self.dyn()->check_peek(TokenKind::KwFor)) {
+                    || self.dyn()->check_peek(TokenKind::KwFor)))
+                || self._eval_assert_ahead() {
                 var *ev = self._parse_eval_stmt_decl()
                 if ev != &null {
                     self.dyn()->apply_annotations_to_decl(ev, &m_annot)
@@ -6984,9 +7026,15 @@ pub class <T: type> DeclParse {
         }
     }
 
-    /// an `eval if` / `eval for` written directly in a module or class
-    /// body, carried by an EvalBlockDecl whose `stmt` is the statement.
-    /// Grammar:  'eval' ( if_stmt | for_stmt )
+    /// an `eval if` / `eval for` / `eval assert` (or `assert static`)
+    /// written directly at file scope, in a module or in a type body,
+    /// carried by an EvalBlockDecl whose `stmt` is the statement.
+    /// Grammar:  'eval' ( if_stmt | for_stmt | assert_tail )
+    ///         | 'assert' 'static' assert_tail
+    ///
+    /// An assertion declares nothing: it stays in its carrier through
+    /// Sema, and codegen checks it where what it names is complete
+    /// (namespace scope after every definition, or the record's body).
     ///
     /// the statement is the statement parser's own, so the node is
     /// the one file scope and a function body build (a
@@ -7005,6 +7053,13 @@ pub class <T: type> DeclParse {
         var eb    = Declarations::EvalBlockDecl::create(self.dyn()->ctx, start)
 
         if self.dyn()->mode == T::ParseMode::Index {
+            // no braces of its own, and nothing in it is indexed
+            if self._eval_assert_ahead() {
+                self.dyn()->_index_skip_stmt()
+                eb->range = start | self.dyn()->prev().range
+                return eb
+            }
+
             if self.dyn()->check_peek(TokenKind::KwIf) {
                 var decls: llvm::SmallVector<*Decl, 8>
                 self._index_eval_chain(&decls)

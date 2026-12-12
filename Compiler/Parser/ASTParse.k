@@ -911,6 +911,12 @@ pub class ASTParse
     /// `static` does and both orders build the same tree. `thread`
     /// and `eval` are decls only when they open one (see below).
     priv fn _routes_to_decl(self, k: TokenKind) -> bool {
+        // `eval assert` / `assert static`: a check, not a statement of the
+        // script, so any file may hold it (DeclParse::_parse_eval_stmt_decl)
+        if self._eval_assert_ahead() {
+            return true
+        }
+
         if k == TokenKind::KwConst {
             return self.check_peek(TokenKind::KwStatic)
                 || self.check_peek(TokenKind::KwThread)
@@ -1679,6 +1685,10 @@ pub class ASTParse
 
         if isa<EvalBlockDecl>(d) {
             var *n = cast<EvalBlockDecl>(d)
+            // unnamed, so never tabled; an `eval assert` carrier lives to
+            // codegen, which writes it in its scope's namespace
+            d->lexical_dc  = walk_dc
+            d->semantic_dc = table_dc
             for var i: usize = 0; i < n->body.count; ++i {
                 var *m = n->body[i]
                 if m != &null {

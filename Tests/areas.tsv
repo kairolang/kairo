@@ -1379,6 +1379,13 @@ codegen/eval/defined_ffi/use.k	eval.if	cxx.headers
 codegen/eval/defined_predefined.k	eval.if	pp.macros,pp.options
 codegen/eval/early_sig_order.k	eval.constants	arrays
 codegen/eval/enum_variant_value_arg.k	enum.plain	generics.instantiation,eval.constants
+codegen/eval/eval_assert_fn_fail.k	eval.constants	parse.stmt
+codegen/eval/eval_assert_generic_record_fail.k	generics.instantiation	eval.constants,layout.records
+codegen/eval/eval_assert_module/main.k	eval.constants	mod.import-forms,script,layout.records
+codegen/eval/eval_assert_module/main_fail.k	eval.constants	mod.import-forms,script,diag.registry
+codegen/eval/eval_assert_spelling.k	eval.constants	parse.stmt,parse.decl,script
+codegen/eval/eval_assert_type_body.k	eval.constants	layout.records,class.unions,generics.instantiation,eval.if
+codegen/eval/eval_assert_type_body_fail.k	eval.constants	layout.records,diag.registry
 codegen/eval/eval_call_ctor_operands_run.k	eval.constants	lower.sequencing,extend
 codegen/eval/eval_class.k	eval.constants	life.special-members,life.init
 codegen/eval/eval_expr.k	eval.constants	sema.unsupported
@@ -2720,6 +2727,7 @@ formatter/comments_after_closure_in_body.k	tools.kfmt	closures,parse.comments
 formatter/const_addr.k	tools.kfmt	parse.expr
 formatter/crlf.k	tools.kfmt	source.locations
 formatter/empty_arg_list_chain.k	tools.kfmt	parse.expr,packs
+formatter/eval_assert.k	tools.kfmt	eval.constants,parse.stmt
 formatter/eval_if_macro_cond.k	tools.kfmt	eval.if,pp.macros
 formatter/eval_if_macro_cond_extend.k	tools.kfmt	eval.if,parse.recovery
 formatter/eval_macro_init.k	tools.kfmt	eval.if,pp.macros
@@ -3344,6 +3352,7 @@ parser/stmt/else_eval_if.k	eval.if	parse.stmt
 parser/stmt/else_hint_errors.k	parse.stmt	attrs
 parser/stmt/eof_for_binding.k	parse.stmt	parse.recovery
 parser/stmt/eof_labeled_stmt.k	parse.stmt	flow.control
+parser/stmt/eval_assert_errors.k	parse.stmt	parse.decl,parse.recovery,eval.constants
 parser/stmt/eval_block_stmt.k	eval.if	parse.stmt
 parser/stmt/expression_stmt.k	parse.stmt	parse.expr
 parser/stmt/finally_stmt.k	finally	parse.stmt

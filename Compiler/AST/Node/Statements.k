@@ -589,10 +589,13 @@ pub class RuntimeAssertStmt derives Stmt {
 
 ///
 ///  StaticAssertStmt
-///  Grammar:  'assert' 'static' expr (',' expr)?
+///  Grammar:  'eval' 'assert' expr (',' expr)?
+///          | 'assert' 'static' expr (',' expr)?
 ///
-///  Compile-time assertion. `condition` must be const-evaluable; failure is a
-///  compile error. `message` is the optional second operand.
+///  Compile-time assertion; both spellings build this node. `condition` must
+///  be const-evaluable; failure is a compile error. `message` is the optional
+///  second operand. At file scope, in a module or in a type body it is the
+///  `stmt` of an EvalBlockDecl.
 ///
 pub class StaticAssertStmt derives Stmt {
     pub var condition: *Expr

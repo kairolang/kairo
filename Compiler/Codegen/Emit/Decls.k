@@ -32,6 +32,7 @@ import AST::DeclFacts::{
     decl_generic_params,
     decl_in_cxx_template,
     decl_methods,
+    eval_assert_of,
     fn_body_is_template,
 }
 import AST::Kind::DeclKind::{
@@ -49,6 +50,7 @@ import AST::LangItems::{
 import AST::Node::Base::{
     Decl,
     Expr,
+    Stmt,
 }
 import AST::Node::CanonicalNodes::{
     RecordType,
@@ -274,7 +276,20 @@ extend EmitIR {
                     }
                 }
             } case DeclKind::EvalBlockDecl {
-                return // compile-time only: nothing to emit.
+                // An `eval assert` at file scope or in a module: in its
+                // namespace, among the bodies, so after every definition the
+                // interface wrote and what it names is complete. A type
+                // body's is the record's (InterfaceEmitter::_eval_asserts);
+                // every other carrier is compile-time only.
+                var *sa? = eval_assert_of(d)
+                if sa == &null {
+                    return
+                }
+
+                var at   = Speller::at(d)
+                var wrap = self._open_ns(d, at)
+                self.emit(unwrap!(sa) as *Stmt)
+                self._close_ns(at, wrap)
             } case DeclKind::ProcedureMacroDecl {
                 return // a use is refused in Sema (SC116E); an unused definition has no run-time form
             } case DeclKind::ExtensionDecl {

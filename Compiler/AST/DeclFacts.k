@@ -82,6 +82,7 @@ import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
 }
+import AST::Node::Statements::StaticAssertStmt
 import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
@@ -140,6 +141,18 @@ pub fn scope_decls(d: *Decl?, @inout out: [*Decl]) {
     }
 
     out.push(d)
+}
+
+/// The `eval assert` that `d` carries at file scope, in a module or in a
+/// type body (an EvalBlockDecl whose `stmt` is the assertion), or null for
+/// any other declaration, an `eval if` / `eval for` carrier included.
+pub fn eval_assert_of(d: *Decl?) -> *StaticAssertStmt? {
+    var *b? = dyn_cast_if_present<Declarations::EvalBlockDecl>(d)
+    if b == &null {
+        return &null
+    }
+
+    return dyn_cast_if_present<StaticAssertStmt>(b->stmt)
 }
 
 /// Reaching a mixin of a Decl whose class is not known: Kairo's mixins are

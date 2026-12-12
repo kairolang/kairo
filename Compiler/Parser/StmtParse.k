@@ -522,7 +522,7 @@ pub class <T: type> StmtParse {
             } case TokenKind::KwYield {
                 return self._parse_panic_yield(true)
             } case TokenKind::KwAssert {
-                return self._parse_assert()
+                return self._parse_assert(false)
             }
 
             /// ## exception / scope
@@ -552,6 +552,11 @@ pub class <T: type> StmtParse {
                 // `eval {` -> decl-only eval block
                 if self.dyn()->check_peek(TokenKind::OpLBrace) {
                     return self._parse_eval_block()
+                }
+
+                // `eval assert` -> compile-time assertion
+                if self.dyn()->check_peek(TokenKind::KwAssert) {
+                    return self._parse_assert(true)
                 }
 
                 // `eval for` -> compile-time unrolled loop
@@ -2241,18 +2246,26 @@ pub class <T: type> StmtParse {
         return Statements::PanicStmt::create(self.dyn()->ctx, full, unwrap!(value))
     }
 
-    /// parses a runtime or static assertion.
-    /// Grammar:  'assert' 'static'? expr (',' expr)?
+    /// parses a runtime or compile-time assertion.
+    /// Grammar:  'eval' 'assert' expr (',' expr)?
+    ///         | 'assert' 'static'? expr (',' expr)?
     ///
-    /// `assert static` produces a StaticAssertStmt; plain `assert`
+    /// `eval assert` and `assert static` are one statement, a
+    /// StaticAssertStmt whose range starts at its first keyword (kfmt
+    /// copies it as written, so the spelling survives); plain `assert`
     /// produces a RuntimeAssertStmt. The optional second operand is a
-    /// diagnostic message expression.
-    priv fn _parse_assert(self) -> *Stmt {
+    /// diagnostic message expression. `is_eval`: the cursor is on the
+    /// `eval` of `eval assert`.
+    priv fn _parse_assert(self, is_eval: bool) -> *Stmt {
         var start_range = self.dyn()->current_ptr()->range
+        if is_eval {
+            self.dyn()->advance(T::SkipNL::After) // consume `eval`
+        }
+
         self.dyn()->advance(T::SkipNL::After) // consume `assert`
 
-        var is_static = false
-        if self.dyn()->check(TokenKind::KwStatic) {
+        var is_static = is_eval
+        if !is_eval && self.dyn()->check(TokenKind::KwStatic) {
             is_static = true
             self.dyn()->advance(T::SkipNL::After) // consume `static`
         }

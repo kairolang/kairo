@@ -1838,7 +1838,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     }
 
     priv fn _s_static_assert(self, stmt: *Statements::StaticAssertStmt) {
-        self.p.paint(Color::Keyword, "assert static ")
+        self.p.paint(Color::Keyword, "eval assert ")
         self.src_expr(stmt->condition)
         if stmt->message != &null {
             self.p.paint(Color::Punct, ", ")
@@ -3088,8 +3088,9 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     }
 
     priv fn _d_eval_block(self, eb: *Declarations::EvalBlockDecl) {
-        // member-position `eval if` / `eval for`. A for loop prints its own
-        // `eval`; ConditionalStmt does not carry it yet (StmtParse FIXME).
+        // member-position `eval if` / `eval for` / `eval assert`. A for loop
+        // and an assertion print their own `eval`; ConditionalStmt does not
+        // carry it yet (StmtParse FIXME).
         if eb->stmt != &null {
             if isa_and_present<Statements::ConditionalStmt>(eb->stmt) {
                 self.p.paint(Color::Keyword, "eval ")

@@ -1113,16 +1113,11 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 }
 
                 // A nested deferred `eval if` that still waits keeps a
-                // carrier, as the parser gave it one, for the next round.
+                // carrier, as the parser gave it one, for the next round; an
+                // `eval assert` keeps one for codegen.
                 var *w? = dyn_cast<ConditionalStmt>(rs[j])
-                if w != &null && w->eval_deferred {
-                    var *carrier = Declarations::EvalBlockDecl::create(
-                        self.ctx,
-                        w->range,
-                    )
-
-                    carrier->stmt = w
-                    out.push(carrier)
+                if (w != &null && w->eval_deferred) || isa<StaticAssertStmt>(rs[j]) {
+                    out.push(self._carrier(rs[j]))
                     continue
                 }
 
@@ -1133,8 +1128,21 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         return out
     }
 
+    /// `s` (a waiting `eval if`, or an `eval assert`) hoisted from a taken
+    /// branch at declaration scope: in an EvalBlockDecl of the scope being
+    /// folded, as the parser carries one written there.
+    priv fn _carrier(self, s: *Stmt) -> *Declarations::EvalBlockDecl {
+        var *carrier = Declarations::EvalBlockDecl::create(self.ctx, s->range)
+        carrier->stmt        = s
+        carrier->lexical_dc  = self._dcs[self._dcs.size() - 1]
+        carrier->semantic_dc = self._dcs[self._dcs.size() - 1]
+        return carrier
+    }
+
     /// File scope: a hoisted declaration other than a variable is a Decl
-    /// item, as the parser makes it, so the TU's dc_decls holds it.
+    /// item, as the parser makes it, so the TU's dc_decls holds it. A
+    /// hoisted `eval assert` is a check of the file, never a statement of
+    /// its script: a Decl item too, in its carrier.
     fn rebuild_toplevel_items(self, items: *ArenaList<TopLevelItem>) {
         ASTWriter<EvalIfFolding>::rebuild_toplevel_items(self, items)
         var buf = ArenaList<TopLevelItem>()
@@ -1147,6 +1155,15 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 // parser makes every other declaration a Decl item.
                 if ds != &null && ds->decl != &null && !isa<Declarations::VariableDecl>(ds->decl) {
                     buf.push(TopLevelItem::from_decl(ds->decl))
+                    continue
+                }
+
+                // Only a fold puts one there too: the parser carries it.
+                if isa<StaticAssertStmt>(item.as_stmt()) {
+                    buf.push(
+                        TopLevelItem::from_decl(self._carrier(item.as_stmt())),
+                    )
+
                     continue
                 }
             }

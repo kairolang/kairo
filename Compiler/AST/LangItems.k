@@ -3492,6 +3492,14 @@ pub class LowerTargets {
         return "__kairo_relocatable"
     }
 
+    /// The static member function holding a record's `eval assert`s. Never
+    /// called: a function body is a complete-class context, so the record's
+    /// own `sizeof` is answered there, and an explicit instantiation of a
+    /// generic record instantiates it, so each instance is checked.
+    pub static fn eval_asserts() -> string {
+        return "__kairo_eval_asserts"
+    }
+
     /// # Materialized temporaries (writer: InterfaceEmitter; reader: EmitIR)
 
     /// `template <class T> constexpr auto __kairo_tmp(T&& t)`: the address of a

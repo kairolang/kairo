@@ -2066,12 +2066,22 @@ pub class <T: type> ExprParse {
             self.dyn()->advance(T::SkipNL::After)
         }
 
+        // a bare `offsetof` at a line end or before a closer has no operand:
+        // parsing one there reports the generic "expected expression" at the
+        // next token instead of this keyword's own message
+        var none = !has_paren
+            && (self.dyn()->is_eof()
+                || self.dyn()->_is_terminator_tok(self.dyn()->current_ptr())
+                || self.dyn()->check(TokenKind::OpRBrace)
+                || self.dyn()->check(TokenKind::OpRParen)
+                || self.dyn()->check(TokenKind::OpRSquare))
+
         var operand: *Expr? = null
         if has_paren {
             operand = self.parse_expr(
                 self.stop_on(Self::ExprStopKind::StopParen),
             )
-        } else {
+        } else if !none {
             operand = self.parse_typeof_operand()
         }
 

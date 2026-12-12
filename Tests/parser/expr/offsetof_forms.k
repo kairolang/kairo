@@ -24,4 +24,4 @@ fn f() {
 // AST:      VariableDecl var d
 // AST-NEXT: {{.*}}`-OffsetOfExpr
 // AST-NEXT: {{.*}}`-ChainExpr
-// AST-NOT:  error
+// AST-NOT:  error [

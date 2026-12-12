@@ -101,6 +101,7 @@ import AST::DeclFacts::{
     decl_generic_params,
     decl_is_instance,
     decl_name_tok,
+    eval_assert_of,
 }
 import AST::ExprFacts::expr_instance_typed
 import AST::Kind::TypeKind::TypeKind
@@ -508,8 +509,9 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// nothing would emit it. Reported at `eval for`; the statement's
     /// contents are still resolved and typed. An `eval if` there never gets
     /// here: EvalIfFolding replaced its carrier by the taken declarations.
+    /// An `eval assert` is supported there: codegen checks it.
     fn visit_eval_block_decl(self, n: *EvalBlockDecl) -> bool {
-        if n->stmt == &null {
+        if n->stmt == &null || eval_assert_of(n) != &null {
             return true
         }
 
