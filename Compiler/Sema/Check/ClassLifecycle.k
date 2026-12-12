@@ -234,6 +234,7 @@ import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     AllocFn,
     LangAttrs,
+    LowerTargets,
     WellKnownType,
 }
 import AST::Mixin::FFILinkage::ForeignLayout
@@ -285,6 +286,7 @@ import AST::Node::Types::{
     FunctionPointerType,
     GenericParamType,
     NullableType,
+    OpaqueFFIType,
     PointerType,
 }
 import AST::ParamMode::ParamMode
@@ -1076,6 +1078,11 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
                 return out
             } case TypeKind::OpaqueFFIType {
+                // the under-aligned vector record is the vector's bytes
+                if LowerTargets::is_under_aligned_vec(cast<OpaqueFFIType>(unwrap!(t))->text()) {
+                    return out
+                }
+
                 out.trivially_copyable = LifecycleTri::No
                 out.trivial_dtor       = LifecycleTri::No
                 self._not_relocatable(

@@ -1,7 +1,10 @@
 // A vector vec-stack (Optimize/VecStack.k) places keeps its first block in
 // the frame and moves to the heap when it outgrows it. The program prints
 // the same with the pass and without it: the capacity after every push,
-// the contents, and each element's destruction, in order. Elements are
+// the contents, and the elements' destruction (how many, the sum of their
+// values, the last one destroyed). The destructor only counts: one that
+// prints is a call that may free, and an element pointer handed to it keeps
+// the vector off the frame. Elements are
 // 4 bytes, so the frame block holds 16 of them; each case runs with 0, 1,
 // 16, 17 and 64 elements:
 //
@@ -18,6 +21,8 @@ import std::io::{
 }
 
 static dtors: i32 = 0
+static dsum:  i64 = 0
+static dlast: i32 = -1
 
 @relocatable
 class Counted {
@@ -35,7 +40,8 @@ class Counted {
     pub fn op finally(self) {
         if self.x >= 0 {
             dtors += 1
-            print(f"~{self.x} ")
+            dsum += self.x
+            dlast = self.x
         }
     }
 }
@@ -58,7 +64,7 @@ fn with_capacity(n: i32) {
         println(f" sum {s} len {v.size()}")
     }
 
-    println(f" dtors {dtors}")
+    println(f" dtors {dtors} {dsum} {dlast}")
 }
 
 @no_inline
@@ -79,7 +85,7 @@ fn push_loop(n: i32) {
         println(f" sum {s} len {v.size()}")
     }
 
-    println(f" dtors {dtors}")
+    println(f" dtors {dtors} {dsum} {dlast}")
 }
 
 @no_inline
@@ -93,7 +99,7 @@ fn counted_0() {
         println(f"counted_0: {v.capacity()} {v.size()}")
     }
 
-    println(f" dtors {dtors}")
+    println(f" dtors {dtors} {dsum} {dlast}")
 }
 
 @no_inline
@@ -107,7 +113,7 @@ fn counted_1() {
         println(f"counted_1: {v.capacity()} {v[0].x}")
     }
 
-    println(f" dtors {dtors}")
+    println(f" dtors {dtors} {dsum} {dlast}")
 }
 
 @no_inline
@@ -121,7 +127,7 @@ fn counted_16() {
         println(f"counted_16: {v.capacity()} {v[0].x} {v[15].x}")
     }
 
-    println(f" dtors {dtors}")
+    println(f" dtors {dtors} {dsum} {dlast}")
 }
 
 @no_inline
@@ -135,7 +141,7 @@ fn counted_17() {
         println(f"counted_17: {v.capacity()} {v[0].x} {v[16].x}")
     }
 
-    println(f" dtors {dtors}")
+    println(f" dtors {dtors} {dsum} {dlast}")
 }
 
 @no_inline
@@ -149,7 +155,7 @@ fn counted_64() {
         println(f"counted_64: {v.capacity()} {v[0].x} {v[63].x}")
     }
 
-    println(f" dtors {dtors}")
+    println(f" dtors {dtors} {dsum} {dlast}")
 }
 
 fn main() -> i32 {

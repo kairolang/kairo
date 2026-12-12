@@ -166,11 +166,34 @@ pub class ELFArgs {
             argv.push(f"--lto-O{job.opt_level}")
         }
 
-        // -O4: a branch to an unconditional branch is pointed at its target.
-        // Rewrites branch instructions only, so no address changes; lld's
-        // -O2 would also tail-merge strings, which -O4 leaves off.
+        // Native objects and shared libraries are checked for vtables of
+        // their own (by their type info): a class one of them can see keeps
+        // its virtual calls. One native vtable with no type info turns the
+        // whole thing off, with a message on every link; libunwind's are
+        // built -fno-rtti, and no Kairo or C++ class derives from them.
+        if job.whole_program_vtables {
+            argv.push("--lto-whole-program-visibility")
+            argv.push("--lto-validate-all-vtables-have-type-infos")
+            argv.push("--lto-known-safe-vtables=_ZTVN9libunwind*")
+        }
+
         if job.opt_max {
-            argv.push("--branch-to-branch")
+            // lld -O2 and up tail-merges strings and points a branch to an
+            // unconditional branch at its target; 3 adds nothing past 2.
+            argv.push("-O3")
+
+            // Relative relocations packed as RELR: only where the loader
+            // reads DT_RELR, the bundled musl and glibc 2.36 on. A glibc of
+            // unknown version gets none.
+            var glibc = tc.manifest.glibc_version.copy()
+            var relr = (tc.has_manifest && tc.libc == "musl")
+                || (tc.libc == "glibc"
+                    && !glibc.is_empty()
+                    && !Toolchain::version_less(glibc, "2.36"))
+            if relr {
+                argv.push("-z")
+                argv.push("pack-relative-relocs")
+            }
         }
 
         // Thin LTO's compiled modules, and a bitcode archive's, are reused

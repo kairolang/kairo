@@ -2608,7 +2608,7 @@ pub class Toolchain {
 
     /// Dotted numeric compare: "9" < "13.2.1" < "16". Non-numeric suffixes
     /// within a component are ignored.
-    static fn version_less(const a: string, const b: string) -> bool {
+    pub static fn version_less(const a: string, const b: string) -> bool {
         var ia: usize = 0
         var ib: usize = 0
         while ia < a.size() || ib < b.size() {

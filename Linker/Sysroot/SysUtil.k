@@ -303,22 +303,6 @@ pub class SysUtil {
         return out
     }
 
-    /// Dotted numeric compare: "2.9" < "2.28" < "2.31".
-    pub static fn version_less(const a: string, const b: string) -> bool {
-        var pa = SysUtil::split(a, ('.' as u8))
-        var pb = SysUtil::split(b, ('.' as u8))
-        var n  = if (pa.size() > pb.size()) => (pa.size()) else => pb.size()
-        for var i: usize = 0; i < n; ++i {
-            var x = if (i < pa.size()) => (SysUtil::_num(pa[i])) else => 0
-            var y = if (i < pb.size()) => (SysUtil::_num(pb[i])) else => 0
-            if x != y {
-                return x < y
-            }
-        }
-
-        return false
-    }
-
     pub static fn contains(const xs: [string], const s: string) -> bool {
         for const *x in xs {
             if *x == s {
@@ -340,19 +324,6 @@ pub class SysUtil {
         }
 
         return out
-    }
-
-    priv static fn _num(const s: string) -> u64 {
-        var v: u64 = 0
-        for var i: usize = 0; i < s.size(); ++i {
-            if s.data()[i] < ('0' as u8) || s.data()[i] > ('9' as u8) {
-                break
-            }
-
-            v = v * 10 + ((s.data()[i] - ('0' as u8)) as u64)
-        }
-
-        return v
     }
 
     /// Regular files under `dir` as `/`-joined paths relative to the

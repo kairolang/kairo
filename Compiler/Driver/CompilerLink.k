@@ -42,6 +42,7 @@ import AST::LangItems::{
     LangAttrs,
     LowerTargets,
 }
+import Command::FlagTranslator::FlagTranslator
 import Config::ResourceLayout::ResourceLayout
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
@@ -993,6 +994,12 @@ extend CompilerInstance {
             }
         }
 
+        // -O4 strips the output unless debug info was asked for.
+        var *cgo = &self.invocation()->codegen
+        if cgo->opt_max && !FlagTranslator::debug_on(*cgo) {
+            lk_eff->strip = true
+        }
+
         var *lk = lk_eff
         var job = LinkJob(&self.invocation()->target, lk)
         job.output          = self._link_out.copy()
@@ -1004,6 +1011,12 @@ extend CompilerInstance {
         job.lto       = self.invocation()->lto_mode()
         job.opt_level = self.invocation()->codegen.opt_level
         job.opt_max   = self.invocation()->codegen.opt_max
+        job.whole_program_vtables = job.opt_max
+            && job.lto == "full"
+            && !lk->shared
+            && !lk->export_dynamic
+            && self.invocation()->frontend.emit_headers.is_empty()
+            && self.invocation()->lang.rtti != 0
         {
             // As the runtime cache: a cache root that cannot be made (a read-only home, a sandbox)
             // means no cache, not a failed link: lld errors on a cache dir it cannot create.

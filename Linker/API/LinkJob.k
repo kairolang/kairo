@@ -39,6 +39,11 @@ pub class LinkJob {
     pub var lto:       string = "off"
     pub var opt_level: i32    = 0 ///< the -O level the objects were compiled at; lld's LTO must match it
     pub var opt_max:   bool   = false ///< -O4: the linker's own optimizations too
+    /// -O4 with full LTO: a class whose vtable no native object or shared
+    /// library can see counts as whole-program, for devirtualization. Off
+    /// for a shared library, --export-dynamic, --emit-headers and -fno-rtti
+    /// (lld's check of the native vtables needs their type info).
+    pub var whole_program_vtables: bool = false
     /// lld's ThinLTO cache, for the bitcode of a thin LTO link and for
     /// bitcode archives (the vendored LLVM's lld libraries are, so a program
     /// that links lld ThinLTO-compiled all of it at every link). Cached per

@@ -618,7 +618,7 @@ pub fn register_kairo_flags(cmd: *Command) {
             "opt",
             "O",
             "",
-            "optimization level: -O0 (default), -O1, -O2, -O3 (adds thin LTO), -O4 (-O3 with full LTO and the linker's own optimizations), -Os, -Oz; -O and -Og are -O1",
+            "optimization level: -O0 (default), -O1, -O2, -O3 (adds thin LTO), -O4 (-O3 with full LTO, whole-program devirtualization and the linker's own optimizations; strips the output unless -g), -Os, -Oz; -O and -Og are -O1",
             "0",
             _opt_level_choices(),
             "1",

@@ -16,7 +16,10 @@
 //                 then pushes past that block
 //
 // Built at -O0, -O2, -O3 and -O2 with the pass off; the four outputs are
-// the same.
+// the same. keep_prev, panics and append_empty keep their last element in
+// a local: `v[v.size() - 1]` with a run-time size is an element address
+// minus a constant, which the pass does not follow (it cannot tell that
+// from a step back into the header), so the vector would not be placed.
 
 import std::io::println
 
@@ -41,16 +44,20 @@ fn loop_body(n: i32) -> i32 {
 
 @no_inline
 fn keep_prev(n: i32) -> i32 {
-    var prev: [i32] = [0]
-    var s:    i32   = 0
+    var prev:      [i32] = [0]
+    var prev_last: i32   = 0
+    var s:         i32   = 0
     for var i: i32 = 1; i < n; ++i {
-        var cur: [i32] = [i, prev[0]]
+        var cur:     [i32] = [i, prev[0]]
+        var cur_last       = prev[0]
         for var k: i32 = 0; k < i % 7; ++k {
-            cur.push(k + prev[prev.size() - 1])
+            cur_last = k + prev_last
+            cur.push(cur_last)
         }
 
-        s += cur[1] + cur[cur.size() - 1]
-        prev = cur
+        s += cur[1] + cur_last
+        prev      = cur
+        prev_last = cur_last
     }
 
     return s + prev[0]
@@ -94,13 +101,15 @@ fn pong(depth: i32) -> i64 {
 
 @no_inline
 fn panics(n: i32) panic -> i32 {
-    var v: [i32] = [n, n + 1]
+    var v:   [i32] = [n, n + 1]
+    var last       = n + 1
     for var i: i32 = 0; i < n; ++i {
         v.push(i)
+        last = i
     }
 
     if v.size() > 10 {
-        panic TooBig { n: v[v.size() - 1] }
+        panic TooBig { n: last }
     }
 
     return v[1]
@@ -144,12 +153,14 @@ fn append_empty(n: i32) -> string {
 
     var ycap = y.capacity()
     x.append(y)
-    var after = f"{ycap} {x.size()} {x.capacity()}"
+    var after     = f"{ycap} {x.size()} {x.capacity()}"
+    var last: i32 = 0
     for var i: i32 = 0; i < 40; ++i {
-        x.push(i * 3)
+        last = i * 3
+        x.push(last)
     }
 
-    return f"{after} {x.size()} {x.capacity()} {x[1]} {x[x.size() - 1]}"
+    return f"{after} {x.size()} {x.capacity()} {x[1]} {last}"
 }
 
 fn main() -> i32 {

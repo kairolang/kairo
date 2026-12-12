@@ -480,7 +480,9 @@ cli/codegen/no_implicit_float.k	cg.options	-
 cli/codegen/no_timestamps.k	cg.options	-
 cli/codegen/omit_frame_pointer.k	cg.options	-
 cli/codegen/opt3_lto_defaults.k	cg.options	drv.link,link.elf,tools.kcc
+cli/codegen/opt4_compile_options.k	cg.options	drv.cli,drv.target,opt.devirt
 cli/codegen/opt4_flags.k	cg.options	drv.cli,drv.link,link.elf
+cli/codegen/opt4_link_options.k	cg.options	drv.link,link.elf,link.macho,opt.devirt
 cli/codegen/opt_level.k	cg.options	drv.cli
 cli/codegen/pass_plugin.k	cg.options	drv.target
 cli/codegen/pic.k	cg.options	-
@@ -2208,6 +2210,7 @@ codegen/operators/unsafe_subscript_place_run.k	ops.subscript	expr.overloads,ptr.
 codegen/operators/unsafe_subscript_run.k	ops.subscript	expr.overloads,ptr.kinds
 codegen/operators/untyped_literal_operands_wide_run.k	ops.semantics	expr.literals
 codegen/opt4_run.k	cg.options	drv.caches,link.elf,opt.pipeline
+codegen/opt4_virtual_run.k	opt.devirt	cg.options,class.virtual,enum.adt,link.elf
 codegen/opt_level.k	cg.options	opt.pipeline,drv.cli
 codegen/packs/bound_conversions.k	packs	iface.conformance,conv.user
 codegen/packs/classes.k	packs	layout.records,class.virtual

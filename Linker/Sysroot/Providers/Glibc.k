@@ -54,6 +54,7 @@ import API::SysrootManifest::{
     TomlValue,
 }
 import API::Text::LinkText
+import API::Toolchain::Toolchain
 import Sysroot::Outcome::SysOutcome
 import Sysroot::Provider::{
     StageCtx,
@@ -508,7 +509,7 @@ pub class GlibcProvider derives SysrootProvider {
         }
 
         var v                   = ctx->target.libc_version.copy()
-        var folded              = !SysUtil::version_less(v, "2.34")
+        var folded              = !Toolchain::version_less(v, "2.34")
         var libs:  [GlibcLib]
         var all:   [[GlibcSym]]
         for *stem in GlibcProvider::stems() {
@@ -761,7 +762,7 @@ pub class GlibcProvider derives SysrootProvider {
         }
 
         var v = ctx->target.libc_version.copy()
-        if !row.floor.is_empty() && SysUtil::version_less(v, row.floor) {
+        if !row.floor.is_empty() && Toolchain::version_less(v, row.floor) {
             return out.refuse(
                 f"glibc {v} predates the {arch} port (first release {row.floor})",
                 "",
@@ -807,7 +808,7 @@ pub class GlibcProvider derives SysrootProvider {
         nodes.clear()
         for *line in LinkText::split_lines(nodes_text.copy()) {
             var w = GlibcProvider::_words(*line)
-            if w.size() == 2 && !SysUtil::version_less(v, w[1]) {
+            if w.size() == 2 && !Toolchain::version_less(v, w[1]) {
                 nodes.push(w[0].copy())
                 text += w[0].copy() + " " + w[0] + " A\n"
             }
@@ -824,11 +825,11 @@ pub class GlibcProvider derives SysrootProvider {
             var dash = LinkText::find(*r, "-", 0)
             var lo = if (dash < r->size()) => (LinkText::slice(*r, 0, dash)) else => r->copy()
             var hi = if (dash < r->size()) => (LinkText::slice(*r, dash + 1, r->size())) else => ""
-            if SysUtil::version_less(v, lo) {
+            if Toolchain::version_less(v, lo) {
                 continue
             }
 
-            if hi.is_empty() || hi == "newest" || !SysUtil::version_less(hi, v) {
+            if hi.is_empty() || hi == "newest" || !Toolchain::version_less(hi, v) {
                 return true
             }
         }
@@ -923,7 +924,7 @@ pub class GlibcProvider derives SysrootProvider {
     /// lib<x>-<ver>.so with the SONAME a link to it (ld: ld-<ver>.so); from
     /// 2.34 the SONAME is the file.
     pub static fn file_name(l: *GlibcLib, const version: string) -> string {
-        if version.is_empty() || !SysUtil::version_less(version, "2.34") {
+        if version.is_empty() || !Toolchain::version_less(version, "2.34") {
             return l->soname.copy()
         }
 
@@ -1369,7 +1370,7 @@ pub class GlibcProvider derives SysrootProvider {
             return false
         }
 
-        return SysUtil::version_less(
+        return Toolchain::version_less(
             LinkText::slice(a, GlibcProvider::_ver_digits(a), a.size()),
             LinkText::slice(b, GlibcProvider::_ver_digits(b), b.size()),
         )

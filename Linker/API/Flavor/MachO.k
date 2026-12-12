@@ -230,6 +230,11 @@ pub class MachOArgs {
             argv.push(a->copy())
         }
 
+        // -O4: lld -O2 and up compacts dyld's bind opcodes; 3 adds nothing.
+        if job.opt_max {
+            argv.push("-O3")
+        }
+
         if o->icf {
             if o->icf_mode != "safe" && o->icf_mode != "all" {
                 msgs.push(

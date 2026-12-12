@@ -1320,6 +1320,14 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
             return
         }
 
+        // a vendor intrinsic the backend must inline crosses no call; its
+        // features are the forced-inline call rule's
+        var forced = false
+        imported_target(d, &forced)
+        if forced {
+            return
+        }
+
         if !self._declared_here(d) && self._crosses(d) {
             self._lv4_across(d, at)
             return

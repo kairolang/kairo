@@ -555,8 +555,8 @@ extend EmitPlan {
             // An under-aligned imported vector (`__m128i_u`) is spelled as the
             // lane preamble's under-aligned record.
             case TypeKind::OpaqueFFIType {
-                if cast<OpaqueFFIType>(c)->text().starts_with(
-                    "::" + LowerTargets::under_aligned_vec() + "<",
+                if LowerTargets::is_under_aligned_vec(
+                    cast<OpaqueFFIType>(c)->text(),
                 ) {
                     self.needs_lanes = true
                 }

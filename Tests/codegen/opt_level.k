@@ -26,7 +26,7 @@ fn main() -> i32 {
 // At -O2 it is inlined and the loop folds away: no call left in main.
 // RUN: %objdump --show-all-symbols -dr --no-show-raw-insn %t.o2/opt_level.o | awk '/<_?main>:/,/^$/' | sed '/call/{N;/__main/d;}' | { ! grep -qE 'call|[[:space:]]bl[[:space:]]|[[:space:]]jalr[[:space:]]'; }
 
-// -O4 and -Ofast are not levels; the error names the accepted set.
-// RUN: { %kairo %s -O4 2>&1 || true; } | %FileCheck %s --check-prefix=BADO
+// -O5 and -Ofast are not levels; the error names the accepted set.
+// RUN: { %kairo %s -O5 2>&1 || true; } | %FileCheck %s --check-prefix=BADO
 // RUN: { %kairo %s -Ofast 2>&1 || true; } | %FileCheck %s --check-prefix=BADO
-// BADO: error [U003E]: {{.*}}accepted: -O0, -O1, -O2, -O3, -Os, -Oz, -Og, -O
+// BADO: error [U003E]: {{.*}}accepted: -O0, -O1, -O2, -O3, -O4, -Os, -Oz, -Og, -O

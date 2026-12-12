@@ -1,7 +1,7 @@
 // -O4 is -O3 with full LTO and the linker's own optimizations. The compile
 // is -O3's (cc1 has no level above it) with -flto=full; the link runs LTO at
-// -O3 and adds --branch-to-branch to -O3's section GC and safe identical
-// code folding. --lto still picks the LTO, and a run that does not link
+// -O3 and adds lld's own -O3 to -O3's section GC and safe identical code
+// folding. --lto still picks the LTO, and a run that does not link
 // writes native objects, as at -O3.
 
 fn main() -> i32 { return 0 }
@@ -23,12 +23,12 @@ fn main() -> i32 { return 0 }
 // The link line.
 // RUN: %if sysroot-x86_64-linux-musl %{ %kairo %s --target=x86_64-linux-musl -O4 --print-ld-args | %FileCheck %s --check-prefix=LD %}
 // LD: --lto-O3
-// LD: --branch-to-branch
+// LD: {{(^| )}}-O3{{( |$)}}
 // LD: --gc-sections
 // LD: --icf=safe
 // RUN: %if sysroot-x86_64-linux-musl %{ %kairo %s --target=x86_64-linux-musl -O4 --lto=off -fno-gc-sections --print-ld-args | %FileCheck %s --check-prefix=LDOFF %}
 // LDOFF-NOT: --lto-O
-// LDOFF:     --branch-to-branch
+// LDOFF:     {{(^| )}}-O3{{( |$)}}
 // LDOFF-NOT: {{(^| )}}--gc-sections
 
 // --help names the level.

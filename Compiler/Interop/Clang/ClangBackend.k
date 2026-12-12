@@ -1341,10 +1341,9 @@ pub class ClangBackend {
         // Devirtualization clang leaves off by default, both semantics-
         // preserving: a speculative direct call guarded by a vtable compare,
         // and vtables emitted in every TU that can see them, so more calls
-        // resolve. Not -fstrict-vtable-pointers (assumes storage holding a
-        // polymorphic object is never reused without launder, which a
-        // byte-relocating container breaks) nor -fstrict-enums (a C enum
-        // from a header may hold flag combinations). Above -O0 only, and
+        // resolve. Not -fstrict-enums (a C enum from a header may hold flag
+        // combinations); -fstrict-vtable-pointers is -O4's, from
+        // FlagTranslator::codegen with its reasoning. Above -O0 only, and
         // ahead of extra_cc1 so the user's -fno-... still wins.
         // --disable-kairo-pass=spec-devirt drops the speculative flag as
         // well: the Kairo pass versions sites with several targets, and

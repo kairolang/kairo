@@ -25,11 +25,11 @@ fn main() -> i32 {
     // CHECK: add 3 6
     io::println(f"add {s[0]} {s[1]}")
     var al: __builtin_i64x2 = [5, 6]
-    var l                   = _mm_load_si128(&al)
+    var l                   = _mm_load_si128(unsafe &al)
     // CHECK: load 5 6
     io::println(f"load {l[0]} {l[1]}")
-    var buf: [u8; 40]
-    var *q            = unsafe ((&buf[1]) as unsafe *__m128i_u)
+    var        buf: [u8; 40]
+    var unsafe *q            = unsafe ((&buf[1]) as unsafe *__m128i_u)
     unsafe {
         _mm_storeu_si128(q, s)
     }

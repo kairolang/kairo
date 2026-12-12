@@ -9,7 +9,7 @@
 
 ffi "c" import "vector_lane_import.h"
 
-fn accepted(q: *const __builtin_i64x2) -> i64 {
+fn accepted(q: unsafe *const __builtin_i64x2) -> i64 {
     var a: __builtin_i64x2 = vli_mk()
     var f: __builtin_f32x4 = vli_mkf()
     var s                  = a + vli_mk()
@@ -23,7 +23,7 @@ fn accepted(q: *const __builtin_i64x2) -> i64 {
     return s[0] + b[1] + u[0] + w[1] + (g[2] as i64)
 }
 
-fn refused(q: *const __builtin_i64x2, x: vli_v2di_u, c: vli_c16) {
+fn refused(q: unsafe *const __builtin_i64x2, x: vli_v2di_u, c: vli_c16) {
     // CHECK: vector_lane_import.k:[[@LINE+1]]:{{[0-9]+}}: error [SC063E]: no matching overload for call to 'vli_load'
     var e1 = vli_load(q)
     // CHECK: vector_lane_import.k:[[@LINE+1]]:{{[0-9]+}}: error [SC066E]: no operator '+' for operands

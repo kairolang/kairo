@@ -16,6 +16,6 @@ fn main() -> i32 {
 // RUN: %kairo %s -o %t.exe --cache-dir %t.d
 // RUN: %t.exe
 // CHECK-LABEL: scan_b.k
-// CHECK: const ::__kairo_lv<signed long, 16> nl =
+// CHECK: const::__kairo_lv<signed long, 16> nl =
 // CHECK-LABEL: scan_a.k
-// CHECK: const ::__kairo_lv<signed long, 16> nl =
+// CHECK: const::__kairo_lv<signed long, 16> nl =

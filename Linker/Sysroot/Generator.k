@@ -875,7 +875,7 @@ pub class SysGen {
                 )
             }
 
-            if SysUtil::version_less(v, gv.floor) {
+            if Toolchain::version_less(v, gv.floor) {
                 return out.refuse(
                     f"glibc {v} is below the floor {gv.floor}",
                     "",

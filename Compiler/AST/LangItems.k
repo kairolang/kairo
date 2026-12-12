@@ -3094,6 +3094,12 @@ pub class LowerTargets {
         return "__kairo_ua"
     }
 
+    /// The opaque type spelled `text` is an under-aligned imported vector: its
+    /// text is the record's spelling, its only stable mark across modules.
+    pub static fn is_under_aligned_vec(const text: string) -> bool {
+        return text.starts_with("::" + LowerTargets::under_aligned_vec() + "<")
+    }
+
     /// `using __kairo_lmk = void;` in the mask record: how a generic
     /// f-string hole tells a mask from any other record (fmt_dyn).
     pub static fn lane_mask_tag() -> string {

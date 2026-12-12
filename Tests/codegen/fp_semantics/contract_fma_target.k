@@ -5,8 +5,8 @@
 // (SPLIT); x86-64-v3, a CPU with FMA and a feature list that turns it on
 // have one (FUSE), and taking the feature back out of x86-64-v3 leaves none.
 // An explicit --fp-contract=off decides on every target; an explicit `on`
-// is the default's rule and decides where a function can fuse (SPLITON:
-// the pair keeps its `contract` flags and is split all the same).
+// is the default's rule and decides where a function can fuse (the SPLITON
+// checks: the pair keeps its `contract` flags and is split all the same).
 
 pub fn mac(a: f64, b: f64, c: f64) -> f64 { return a * b + c }
 

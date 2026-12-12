@@ -51,7 +51,10 @@ ffi "c++" import "llvm/ADT/SmallVector.h"
 import Config::CodeGen::CodeGenOptions
 import Config::Diagnostic::DiagnosticOptions
 import Config::Invocation::CompilerInvocation
-import Config::Target::TargetOptions
+import Config::Target::{
+    ObjectFormat,
+    TargetOptions,
+}
 import Diagnostic::ClangDiagLookup::clang_diag_group
 import std::c_char
 
@@ -770,6 +773,27 @@ pub class FlagTranslator {
             }
         }
 
+        // -O4, full LTO: devirtualization over the whole program and dead
+        // virtual-function removal. These only add type metadata; which
+        // classes count as whole-program is the link's call (LinkJob::
+        // whole_program_vtables), so a class a shared library or another
+        // native object can derive from keeps its virtual calls.
+        if cgo->opt_max && lto == "full" {
+            _fx_push(&o, "-fwhole-program-vtables")
+            _fx_push(&o, "-fvirtual-function-elimination")
+        }
+
+        // -O4: a vptr loaded once holds until the object's storage is reused.
+        // Kairo builds a polymorphic object only by constructor or placement
+        // new, reads an ADT payload through its union member (clang launders
+        // each such access), and a container relocates bytes of a T only onto
+        // a slot that held a T, so the vptr there never changes. On every
+        // line: clang does not support an LTO link mixing modules built with
+        // and without it.
+        if cgo->opt_max {
+            _fx_push(&o, "-fstrict-vtable-pointers")
+        }
+
         // cc1 keeps no frame pointer unless told (the driver adds =all on
         // most Linux targets), so both directions are spelled out.
         if cgo->f_omit_frame_pointer == 1 {
@@ -931,7 +955,10 @@ pub class FlagTranslator {
             _fx_push(&o, "-fno-visibility-inlines-hidden")
         }
 
-        if cgo->f_plt == 0 {
+        // -O4 on ELF calls a shared-library function through its GOT slot,
+        // not a PLT stub; -fplt keeps the stubs.
+        var elf_o4 = cgo->opt_max && tgt->object_format_kind == ObjectFormat::Elf
+        if cgo->f_plt == 0 || cgo->f_plt == -1 && elf_o4 {
             _fx_push(&o, "-fno-plt")
         }
 
