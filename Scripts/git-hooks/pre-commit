@@ -35,6 +35,7 @@ checkout's for a linked worktree) that runs on this machine, else PATH.
 """
 import glob
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -55,6 +56,15 @@ def runs(exe):
         return False
 
 
+def host_build(triple):
+    """A build/<triple> this machine runs natively: a cross build can still start (through
+    an emulator) and be days older than the host's, with older formatter bugs."""
+    arch = {"amd64": "x86_64", "arm64": "aarch64"}.get(platform.machine().lower(), platform.machine().lower())
+    word = {"linux": "linux", "darwin": "apple", "win32": "windows"}.get(sys.platform, sys.platform.rstrip("0123456789"))
+    parts = triple.split("-")
+    return {"arm64": "aarch64"}.get(parts[0], parts[0]) == arch and word in parts[1:]
+
+
 def find_kfmt(root):
     env = os.environ.get("KAIRO_KFMT")
     if env:
@@ -62,10 +72,13 @@ def find_kfmt(root):
     # The tree's own build first: a released kfmt on PATH can predate this tree's syntax and
     # formatter fixes, and then rewrites sources this tree's kfmt keeps.
     exe = "kfmt.exe" if os.name == "nt" else "kfmt"
-    # A linked worktree has no build of its own: look in the main checkout too.
+    # A linked worktree has no build of its own: look in the main checkout too. Only the
+    # host's builds, newest first: the installed tree is replaced at each gate.
     common = git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
     for base in (root, os.path.dirname(common)):
-        for hit in sorted(glob.glob(os.path.join(base, "build", "*", "release", "bin", exe))):
+        hits = glob.glob(os.path.join(base, "build", "*", "release", "bin", exe))
+        hits = [h for h in hits if host_build(os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(h)))))]
+        for hit in sorted(hits, key=os.path.getmtime, reverse=True):
             if runs(hit):
                 return hit
     on_path = shutil.which("kfmt")
