@@ -643,7 +643,7 @@ pub class EmitIR {
     ///
     /// Beside it, in the same section, the global-allocator record: the
     /// magic, kind 2, and a flags byte: 1 when this TU was compiled
-    /// without __KAIRO_GLOBAL_ALLOCATOR_SET (its Global is System, inlined),
+    /// without __KAIRO_GLOBAL_ALLOCATOR_SET__ (its Global is System, inlined),
     /// 2 when it sets the global allocator (_global_allocator: the strong
     /// kairo_global_* definitions). kld refuses a link holding both bits,
     /// in one object or two: the first object's allocations would bypass

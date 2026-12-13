@@ -117,7 +117,7 @@ pub class TokenSource {
     /// Keep AtComment in the stream (--preserve-comments). Call before the
     /// first pull; the ring is empty then, so no comment has been dropped yet.
     fn set_preserve_comments(self, on: bool) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             self._check_unpulled("set_preserve_comments")
         }
 
@@ -131,7 +131,7 @@ pub class TokenSource {
     /// pull. Comments, the token budget and the end are handled as for the
     /// lexer, so the two walks see what one lexer pass would have shown.
     fn set_replay(self, toks: unsafe *[Token]) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             self._check_unpulled("set_replay")
         }
 

@@ -29,8 +29,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-#ifndef __KAIRO_NATIVE_CLANGHEADERDEFS_HH__
-#define __KAIRO_NATIVE_CLANGHEADERDEFS_HH__
+#pragma once
 
 #include "clang/AST/ASTConsumer.h"
 #include "clang/AST/ASTContext.h"
@@ -237,5 +236,3 @@ inline ::std::unique_ptr<clang::ASTConsumer> header_defs_wrap(::std::unique_ptr<
 }
 
 } // namespace kairo
-
-#endif // __KAIRO_NATIVE_CLANGHEADERDEFS_HH__

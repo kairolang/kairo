@@ -22,10 +22,6 @@
 
 #ifdef __wasi__
 
-#if !defined(__wasip1__) && !defined(__wasip2__)
-#define __wasip1__ 1
-#endif
-
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>

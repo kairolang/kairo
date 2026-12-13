@@ -266,13 +266,20 @@ pub fn _kcc_words(argc:       i32,
     // files' as well: the program sets its global allocator, which every
     // Kairo TU must know (--global-allocator-set; CompilerInstance::
     // _settle_global_allocator). Also reachable as -Xkairo --global-allocator-set.
-    var gdef    = "--cxx-define=" + LowerTargets::global_alloc_set_macro()
-    var gdef_eq = gdef.copy() + "="
+    var gdefs: [string]
+    gdefs.push("--cxx-define=" + LowerTargets::global_alloc_set_macro())
+    gdefs.push("--cxx-define=" + LowerTargets::global_alloc_set_macro_legacy())
+    var gset = false
     for *w in kw {
-        if *w == gdef || w->starts_with(gdef_eq) {
-            out.push("--global-allocator-set")
-            break
+        for *g in gdefs {
+            if *w == *g || w->starts_with(g->copy() + "=") {
+                gset = true
+            }
         }
+    }
+
+    if gset {
+        out.push("--global-allocator-set")
     }
 
     // clang's separate compilation: `-c y.k` writes y.o and nothing for what

@@ -260,7 +260,7 @@ pub class Sema {
     /// second T pre-pass would re-resolve every type; typed checks before it
     /// read types nothing resolved).
     priv fn _advance_run(self, to: SemaRun) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if (to as u8) != (self._run as u8) + 1 || to == SemaRun::Stopped {
                 kairo::std::ice_fail(
                     r"Sema: run state must advance one step at a time, and not past a stop",
@@ -365,7 +365,7 @@ pub class Sema {
         // A stop is final: the phase still names the stage that stopped,
         // so a continuation would run the next stage over its errors.
         if self._run == SemaRun::Stopped {
-            eval if defined!(DEBUG) {
+            eval if !defined!(NDEBUG) {
                 kairo::std::ice_fail(
                     r"Sema: run_to on a run a hard stop ended (ask stopped() first)",
                 )
@@ -377,7 +377,7 @@ pub class Sema {
         // A split run's typed checks end short of Typed (the phase stays
         // TypesResolved until Conformance): asked for more than Typed in the
         // same call, the late checks would run before Conformance.
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if self.split_conformance
                 && self._run != SemaRun::FrontDone
                 && (target as u8) > (SemaPhase::Typed as u8) {
@@ -728,7 +728,7 @@ pub class Sema {
         // Ran already (TypesPreDone, FrontDone), or stopped: a stop before T
         // never reaches here (the lockstep asks first), one in T is after it.
         if self._run != SemaRun::Running {
-            eval if defined!(DEBUG) {
+            eval if !defined!(NDEBUG) {
                 if self._run == SemaRun::Stopped
                     && (self._stop_phase as u8) < (SemaPhase::NamesResolved as u8) {
                     kairo::std::ice_fail(

@@ -23,9 +23,6 @@
 #include <sys/mman.h>
 #endif
 
-#define KAIRO_RT_HEAP_MAX_ALIGN (2 * sizeof(void *))
-#define KAIRO_RT_HEAP_SMALL_MAX (128 * sizeof(void *))
-
 /* mimalloc's entry points (rt/mimalloc.c), declared as rt/global_alloc.c does. */
 void *mi_malloc(size_t size);
 void *mi_zalloc(size_t size);

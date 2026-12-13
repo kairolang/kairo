@@ -436,7 +436,7 @@ pub fn decl_publish_fill(d: *Decl, f: ForeignFill) {
         return
     }
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         var old = (__builtin_atomic_load(
             unsafe (s as *const u8),
             MemoryOrder::Relaxed,

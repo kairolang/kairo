@@ -203,7 +203,7 @@ pub class ScopeStack {
 
     /// deactivates the current scope and restores its parent as the top.
     fn pop(self) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(self._top != &null) {
                 kairo::std::ice_fail(r"ScopeStack::pop on empty stack")
             }
@@ -223,7 +223,7 @@ pub class ScopeStack {
     /// - `decl`: the AST node representing the declaration.
     /// - `range`: source location of the identifier for diagnostics.
     fn bind(self, const name: string, decl: *Decl, range: SourceRange) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(self._top != &null) {
                 kairo::std::ice_fail(r"ScopeStack::bind with no active scope")
             }

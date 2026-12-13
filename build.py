@@ -26,8 +26,8 @@ What a build flag reaches (--explain-gaps lists the clang flags with no spelling
     codegen never sees them. So -fvisibility=hidden, the deterministic-FP set
     (-fno-fast-math, -ffp-contract=off, ...), -Xclang -vectorize-* and
     -gline-tables-only have no spelling yet.
-  - -D defines a KAIRO macro only; a C++ macro (VERSION, DEBUG, NDEBUG, NOMINMAX) is
-    --cxx-define. Debug builds pass DEBUG to both, as Compiler/Spec/BuildSystem.md#compile-line does.
+  - -D defines a KAIRO macro only; a C++ macro (NDEBUG, NOMINMAX) is
+    --cxx-define. Release builds pass NDEBUG to both, as Compiler/Spec/BuildSystem.md#compile-line does.
   - The compiler always links with its bundled lld (-fuse-ld=lld is implied), has no -w
     (warnings stay on), and --lto is unimplemented (objects are not bitcode).
   - Include roots: module identity depends on the -I set, so every tool gets the SAME
@@ -653,11 +653,11 @@ def platform_args(os_: str) -> list:
 
 def profile_args(debug: bool, sanitize_ub: bool, os_: str = "linux") -> list:
     if debug:
-        # Compiler/Spec/BuildSystem.md#compile-line. DEBUG for Kairo source (-D) and for C++ (--cxx-define).
+        # Compiler/Spec/BuildSystem.md#compile-line. Debug defines nothing: the toolchain's debug switch is the absence of NDEBUG.
         # KAIRO_LLVM_DUMP_UNUSED: the merged codegen PCH drops `used` from clang's
         # LLVM_DUMP_METHOD functions, so no TU IRGens them unasked (CodegenPCH.k).
         a = ["--profile", "debug", "-O0", "-g", "--debug-macros",
-             "-D", "DEBUG", "--cxx-define", "DEBUG", "--cxx-define", "KAIRO_LLVM_DUMP_UNUSED"]
+             "--cxx-define", "KAIRO_LLVM_DUMP_UNUSED"]
         # LLVM crashes (null MCExpr fragment in DwarfDebug::endModule) emitting macro debug info
         # for a Mach-O target, so a macOS host leaves --debug-macros out.
         if os_ == "macos":
@@ -669,7 +669,7 @@ def profile_args(debug: bool, sanitize_ub: bool, os_: str = "linux") -> list:
     # no -g here, but the sysroot's prebuilt archives (musl libc.a, libc++/libc++abi) carry
     # DWARF, and without it every release binary shipped ~6 MB of their debug sections.
     # Symbols stay, so backtraces still name functions.
-    return ["--profile", "release", "-O3", "--cxx-define", "NDEBUG", "--strip-debug"]
+    return ["--profile", "release", "-O3", "-D", "NDEBUG", "--cxx-define", "NDEBUG", "--strip-debug"]
 
 
 # --- hooks (prebuild / postbuild) ---------------------------------------------

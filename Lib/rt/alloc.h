@@ -25,17 +25,7 @@
 #include "rt/heap.h"
 
 
-#define KAIRO_RT_INL __attribute__((always_inline)) inline
-#ifndef KAIRO_RT_NOEXCEPT
-/* Every Kairo function is noexcept, so a call from one into a runtime
- * function that is not gets a landing pad that calls std::terminate. Under
- * C (the runtime's own .c files) there is nothing to say. */
-#ifdef __cplusplus
-#define KAIRO_RT_NOEXCEPT noexcept
-#else
-#define KAIRO_RT_NOEXCEPT
-#endif
-#endif
+#include "rt/defs.h"
 
 /// What every malloc on every supported target guarantees. Not alignof(max_align_t):
 /// that is 16 on i686 glibc, whose malloc only promises 8 for small blocks.

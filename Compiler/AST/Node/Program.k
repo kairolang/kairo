@@ -59,7 +59,7 @@ pub class TopLevelItem {
     }
 
     pub inline fn as_decl(self) -> *Decl {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(self.kind == TopLevelKind::Decl) {
                 kairo::std::ice_fail(
                     "assertion failed: self.kind == TopLevelKind::Decl",
@@ -71,7 +71,7 @@ pub class TopLevelItem {
     }
 
     pub inline fn as_stmt(self) -> *Stmt {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(self.kind == TopLevelKind::Stmt) {
                 kairo::std::ice_fail(
                     "assertion failed: self.kind == TopLevelKind::Stmt",
@@ -83,7 +83,7 @@ pub class TopLevelItem {
     }
 
     pub inline fn as_expr(self) -> *Expr {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(self.kind == TopLevelKind::Expr) {
                 kairo::std::ice_fail(
                     "assertion failed: self.kind == TopLevelKind::Expr",

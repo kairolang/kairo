@@ -18,8 +18,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-#ifndef __KAIRO_NATIVE_KPRELUDE_HH__
-#define __KAIRO_NATIVE_KPRELUDE_HH__
+#pragma once
 
 #include <array>
 #include <atomic>
@@ -137,5 +136,3 @@ inline void write_bytes(::std::FILE *f, ::std::string_view v) noexcept {
     }
 }
 }  // namespace kairo::native
-
-#endif  // __KAIRO_NATIVE_KPRELUDE_HH__

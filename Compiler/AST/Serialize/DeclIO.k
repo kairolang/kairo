@@ -257,7 +257,7 @@ fn io_decl_base(ar: *ASTArchive, d: *Decl) {
         ar->dc(&d->semantic_dc)
     }
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         if d->kind != DeclKind::RecoveryDecl {
             ar->sema_is(
                 d->recovery_kind == DeclKind::RecoveryDecl,
@@ -273,7 +273,7 @@ fn io_decl_base(ar: *ASTArchive, d: *Decl) {
 fn <N: type> io_dc(ar: *ASTArchive, n: *N, k: DeclContextKind) {
     ar->dc(n->dc_parent)
     ar->decl_arena_list(n->dc_decls)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_is(n->dc_kind == k, "DeclContext::dc_kind")
         ar->sema_is(
             n->dc_owner == unsafe ((n as unsafe *Decl) as *Decl),
@@ -287,7 +287,7 @@ fn <N: type> io_dc(ar: *ASTArchive, n: *N, k: DeclContextKind) {
 /// one-link ring on every node; RedeclMerge and T are what link more.
 fn <N: type> io_redecl(ar: *ASTArchive, n: *N) {
     ar->flag(n->is_this_definition)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_is(n->canonical_decl() == n, "Redeclarable::_redecl_canonical")
         ar->sema_is(n->next_in_chain() == n, "Redeclarable::_redecl_next")
         ar->sema_is(n->first_decl() == n, "Redeclarable::_redecl_first")
@@ -299,7 +299,7 @@ fn <N: type> io_template_params(ar: *ASTArchive, n: *N) {
     ar->expr<Expr>(n->requires_clause)
     ar->en<Declarations::SpecKind>(n->spec_kind)
     ar->type_list<Type>(n->spec_args)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_none<Decl>(
             n->instantiated_from,
             "TemplateParams::instantiated_from",
@@ -324,7 +324,7 @@ fn <N: type> io_ffi(ar: *ASTArchive, n: *N) {
         ar->tok(n->_ffi_lang_token)
     }
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_null<void>(n->clang_decl, "FFILinkage::clang_decl")
         ar->sema_zero(n->usr.size() as u64, "FFILinkage::usr")
         ar->sema_zero(n->cxx_spelling.size() as u64, "FFILinkage::cxx_spelling")
@@ -396,7 +396,7 @@ fn io_generic_param_decl(ar: *ASTArchive, n: *Declarations::GenericParamDecl) {
     ar->type_<Type>(&n->value_type)
     ar->type_<Type>(&n->default_type)
     ar->num32(&n->index)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_false(n->ffi_has_default, "GenericParamDecl::ffi_has_default")
     }
 }
@@ -413,7 +413,7 @@ fn io_param_decl(ar: *ASTArchive, n: *Declarations::ParamDecl) {
     ar->num32(&n->index)
     ar->en<ParamMode>(&n->mode)
     ar->range(&n->mode_range)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_false(n->has_default, "ParamDecl::has_default")
         ar->sema_false(
             n->cxx_default.kind != Declarations::CxxDefaultKind::None,
@@ -476,7 +476,7 @@ fn io_function_decl(ar: *ASTArchive, n: *Declarations::FunctionDecl) {
     ar->num8(&n->call_conv)
     ar->range(&n->purity_at)
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_zero(n->panic_eff.size() as u64, "FunctionDecl::panic_eff")
         ar->sema_is(
             n->panic_state == Declarations::PanicSetState::None,
@@ -604,7 +604,7 @@ fn io_variable_decl(ar: *ASTArchive, n: *Declarations::VariableDecl) {
     ar->num32(&n->pointer_depth)
     ar->range(&n->pointer_range)
     ar->range(&n->storage_kw)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_false(n->raw_slot, "VariableDecl::raw_slot")
         ar->sema_false(n->ffi_value.ok, "VariableDecl::ffi_value")
         ar->sema_false(n->place_ref, "VariableDecl::place_ref")
@@ -635,7 +635,7 @@ fn io_field_decl(ar: *ASTArchive, n: *Declarations::FieldDecl) {
     ar->type_<Type>(&n->type_)
     ar->expr<Expr>(&n->init)
     ar->num32(&n->index)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_zero(n->fold_pin as u64, "FieldDecl::fold_pin")
         ar->sema_false(n->fold_pin_neg, "FieldDecl::fold_pin_neg")
         ar->sema_zero(n->fold_pin_mag, "FieldDecl::fold_pin_mag")
@@ -667,7 +667,7 @@ fn io_struct_decl(ar: *ASTArchive, n: *Declarations::StructDecl) {
     ar->decl_list<Declarations::FieldDecl>(&n->fields)
     ar->decl_list<Declarations::FunctionDecl>(&n->methods)
     io_inherit_edges(ar, &n->implements)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_false(n->is_adt_payload, "StructDecl::is_adt_payload")
         ar->sema_none<Declarations::GenericParamDecl>(
             n->adt_pack_param,
@@ -709,7 +709,7 @@ fn io_class_decl(ar: *ASTArchive, n: *Declarations::ClassDecl) {
     ar->decl_list<Declarations::FunctionDecl>(&n->methods)
     io_inherit_edges(ar, &n->derives_list)
     io_inherit_edges(ar, &n->implements)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_none<Declarations::FunctionDecl>(
             n->assign_from,
             "ClassDecl::assign_from",
@@ -749,7 +749,7 @@ fn io_interface_decl(ar: *ASTArchive, n: *Declarations::InterfaceDecl) {
     io_inherit_edges(ar, &n->derives_list)
     ar->expr<Expr>(&n->derives_expr)
     ar->range(&n->derives_end)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_zero(
             n->requirements.size() as u64,
             "InterfaceDecl::requirements",
@@ -766,7 +766,7 @@ fn io_extension_decl(ar: *ASTArchive, n: *Declarations::ExtensionDecl) {
     ar->decl_list<Declarations::FunctionDecl>(&n->methods)
     io_inherit_edges(ar, &n->implements)
     ar->flag(&n->is_final)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         // DeclaredQueryFolding's verdict on a conditional extension.
         ar->sema_is(n->gate == &null, "ExtensionDecl::gate")
     }
@@ -781,7 +781,7 @@ fn io_enum_variant_decl(ar: *ASTArchive, n: *Declarations::EnumVariantDecl) {
     // The parser's: a variant's tag starts as its position.
     ar->num64(&n->adt_tag_value)
     ar->range(&n->pack_range)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_none<Declarations::FieldDecl>(
             n->adt_member,
             "EnumVariantDecl::adt_member",
@@ -810,7 +810,7 @@ fn io_enum_decl(ar: *ASTArchive, n: *Declarations::EnumDecl) {
     ar->flag(&n->is_open)
     ar->type_<Type>(&n->underlying)
     ar->decl_list<Declarations::EnumVariantDecl>(&n->variants)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_none<Decl>(n->adt_layout, "EnumDecl::adt_layout")
         ar->sema_none<Declarations::FieldDecl>(
             n->adt_tag_field,
@@ -858,7 +858,7 @@ fn io_union_decl(ar: *ASTArchive, n: *Declarations::UnionDecl) {
     ar->decl_list<Declarations::FieldDecl>(&n->fields)
     ar->decl_list<Declarations::FunctionDecl>(&n->methods)
     io_inherit_edges(ar, &n->implements)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_false(n->is_anonymous, "UnionDecl::is_anonymous")
     }
 }
@@ -869,7 +869,7 @@ fn io_type_alias_decl(ar: *ASTArchive, n: *Declarations::TypeAliasDecl) {
     ar->tok(&n->name)
     ar->flag(&n->is_associated)
     ar->type_<Type>(&n->aliased)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_null<void>(n->cxx_target, "TypeAliasDecl::cxx_target")
     }
 }
@@ -885,7 +885,7 @@ fn io_module_decl(ar: *ASTArchive, n: *Declarations::ModuleDecl) {
     ar->tok(&n->name)
     ar->flag(&n->is_inline)
     ar->flag(&n->is_anonymous)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         // Set only on the file's own synthesized module, which is rebuilt
         // (TranslationUnit::module_self), never written.
         ar->sema_zero(
@@ -938,7 +938,7 @@ fn io_import_decl(ar: *ASTArchive, n: *Declarations::ImportDecl) {
         }
     }
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         if n->file_seg_count == 0 {
             // An ffi import's header fid is the driver's, written in _sema.
             ar->sema_zero(n->resolved_fid as u64, "ImportDecl::resolved_fid")

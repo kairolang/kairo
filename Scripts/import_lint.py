@@ -11,8 +11,8 @@ dump reached is never touched.
 
 For the compiler tree, a dump is a whole-tree type-check with the build's own
 flags plus the dump flag, from each build.py TARGETS entry (Kairo.k, Kcc.k,
-kld.k, ParseOnceTest.k, GenClangDiagIdentity.k), under x86-64 debug (-D
-DEBUG), x86-64 release and aarch64 debug. The aarch64 form is the host
+kld.k, ParseOnceTest.k, GenClangDiagIdentity.k), under x86-64 debug (no
+NDEBUG), x86-64 release and aarch64 debug. The aarch64 form is the host
 argv template with the target flags swapped; the host form takes build.py's llvm_args +
 platform_args + profile_args + --native + shared_libcxx_args, then
 `--type-check-only -A R058W -fduck-generics -fno-strict-cxx-moves -fdefault-visibility=spec -I Compiler -I Linker

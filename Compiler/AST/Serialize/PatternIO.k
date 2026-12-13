@@ -88,7 +88,7 @@ fn io_pattern_base(ar: *ASTArchive, p: *AstPattern) {
     ar->range(&p->range)
     ar->flag(&p->poisoned)
     io_annotations<AstPattern>(ar, unsafe (p as unsafe *AstPattern))
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         // What a pattern matches and names is PatternTyping's.
         ar->sema_none<Type>(p->type_, "Pattern::type_")
         ar->sema_none<Decl>(p->resolved_decl, "Pattern::resolved_decl")

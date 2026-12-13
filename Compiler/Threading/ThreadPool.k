@@ -78,7 +78,7 @@ pub class ThreadPool {
 
     /// Idle workers PARK here rather than spinning.
     ///
-    /// A worker with nothing to do parks; alternating _thread_pause() and
+    /// A worker with nothing to do parks; alternating KAIRO_NATIVE_PAUSE() and
     /// cthread_yield() would have every worker burn a core for the whole run
     /// of a serial workload. On an M-series package that is stolen thermal
     /// budget: it wastes cores and also downclocks the one core that is working,

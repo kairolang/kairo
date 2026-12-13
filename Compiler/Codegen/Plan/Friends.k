@@ -393,7 +393,7 @@ extend EmitPlan {
     /// header. True for a TU with no program; asked before run(), it is no
     /// verdict (a debug build ICEs).
     pub fn is_empty(self) -> bool {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !self._ran {
                 kairo::std::ice_fail(
                     r"EmitPlan::is_empty before run(): not run is not empty",

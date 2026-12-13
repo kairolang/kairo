@@ -17,8 +17,8 @@
 ///   character 0xFFFD.
 ///
 ///   The SIMD routines are specialized for x86 (SSE2) and ARM (NEON) and
-///   degrade to scalar behavior on other targets. `_x86_64_simd` and
-///   `_aarch64_simd` are Native/Types.hh's target macros.
+///   degrade to scalar behavior on other targets. `KAIRO_NATIVE_SIMD_X86` and
+///   `KAIRO_NATIVE_SIMD_NEON` are Native/Types.hh's target macros.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -29,7 +29,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-ffi "c++" import "Native/Types.hh" // _x86_64_simd / _aarch64_simd, the intrinsic headers
+ffi "c++" import "Native/Types.hh" // KAIRO_NATIVE_SIMD_X86 / KAIRO_NATIVE_SIMD_NEON, the intrinsic headers
 ffi "c++" import "Native/Shims.hh" // neon_ld_u8: vld1q_u8 is a macro
 ffi "c" import "string.h"
 
@@ -89,7 +89,7 @@ pub eval NO_CHAR: DecodeResult = DecodeResult { chr: '\x00', len: 0, ok: false }
 /// within the last whole 16-byte stride.
 pub inline fn skip_ascii_simd(p: unsafe *const u8, end: unsafe *const u8) -> unsafe *const u8 {
     var unsafe *q = p
-    eval if defined!(_x86_64_simd) {
+    eval if defined!(KAIRO_NATIVE_SIMD_X86) {
         while end - q >= 16 {
             var v: __m128i = _mm_loadu_si128(
                 unsafe (q as unsafe *const __m128i_u),
@@ -101,7 +101,7 @@ pub inline fn skip_ascii_simd(p: unsafe *const u8, end: unsafe *const u8) -> uns
 
             q += 16
         }
-    } else eval if defined!(_aarch64_simd) {
+    } else eval if defined!(KAIRO_NATIVE_SIMD_NEON) {
         const mask: uint8x16_t = vdupq_n_u8(0x80)
         while end - q >= 16 {
             var v:    uint8x16_t = kairo::neon_ld_u8(q)

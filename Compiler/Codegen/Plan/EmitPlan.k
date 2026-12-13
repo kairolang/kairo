@@ -796,7 +796,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// skipped prepare_shared, and run() would write the entry TU's
     /// cxx_escaping beside other workers reading it (Speller::is_anon).
     pub fn require_shared(self) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             var *tu? = self._cg->tu
             if tu != &null
                 && tu->program != &null
@@ -1548,7 +1548,7 @@ pub class PlanLease {
         }
 
         var *cg = plan->cg()
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if cg->sink != &null {
                 kairo::std::ice_fail(
                     r"PlanLease: plan already bound to a sink (a lease outlived its fill, or two fills share one plan)",

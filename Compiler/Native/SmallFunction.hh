@@ -12,8 +12,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-#ifndef __KAIRO_TOOLCHAIN_CORE_SMALLFUNCTION_HH__
-#define __KAIRO_TOOLCHAIN_CORE_SMALLFUNCTION_HH__
+#pragma once
 
 ///
 /// \file SmallFunction.hh
@@ -122,5 +121,3 @@ void SmallFunction<InlineSize>::move_from(SmallFunction &&other) noexcept {
     other._destroy = nullptr;
 }
 }  // namespace kairo
-
-#endif  // __KAIRO_TOOLCHAIN_CORE_SMALLFUNCTION_HH__

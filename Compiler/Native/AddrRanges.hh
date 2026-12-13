@@ -18,8 +18,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-#ifndef __KAIRO_NATIVE_ADDRRANGES_HH__
-#define __KAIRO_NATIVE_ADDRRANGES_HH__
+#pragma once
 
 #include <algorithm>
 #include <cstddef>
@@ -91,5 +90,3 @@ struct AddrRanges {
 };
 
 } // namespace kairo
-
-#endif // __KAIRO_NATIVE_ADDRRANGES_HH__

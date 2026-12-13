@@ -78,7 +78,7 @@ pub fn unwrap_expansion(tok:       Token,
     r.imm       = tok.imm
     r.def_range = tok.range
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         if !(tcm != &null) {
             kairo::std::ice_fail(
                 r"TokenCacheManager is null in unwrap_expansion",
@@ -183,7 +183,7 @@ pub class TokenText {
 
     /// resolves a token to its spelled text.
     pub static fn resolve(tok: Token, tcm: *TokenCacheManager) -> TokenText {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(tcm != &null) {
                 kairo::std::ice_fail(
                     r"TokenCacheManager is null in TokenText::resolve",
@@ -195,7 +195,7 @@ pub class TokenText {
         var *tbl? = u.tbl
         var *sm   = u.sm
 
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(sm != &null) {
                 kairo::std::ice_fail(
                     r"SourceManager is null in TokenText::resolve",
@@ -203,7 +203,7 @@ pub class TokenText {
             }
         }
 
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(tbl != &null) {
                 kairo::std::ice_fail(
                     r"ImmediateTable is null in TokenText::resolve",
@@ -364,7 +364,7 @@ pub class TokenText {
     /// identifiers the two agree, so this is behavior-neutral today and
     /// becomes the correct path once expansion can synthesize tokens.
     pub static fn spelling(tok: Token, tcm: *TokenCacheManager) -> string {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(tcm != &null) {
                 kairo::std::ice_fail(
                     r"TokenCacheManager is null in TokenText::spelling",
@@ -384,7 +384,7 @@ pub class TokenText {
 
     /// raw source slice for a RANGE (not a token).
     pub static fn from_range(range: SourceRange, sm: *SourceManager) -> TokenText {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(sm != &null) {
                 kairo::std::ice_fail(
                     r"SourceManager is null in TokenText::from_range",

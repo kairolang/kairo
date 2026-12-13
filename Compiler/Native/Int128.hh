@@ -23,8 +23,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-#ifndef __KAIRO_NATIVE_KINT128_HH__
-#define __KAIRO_NATIVE_KINT128_HH__
+#pragma once
 
 #include "Prelude.hh"
 
@@ -97,5 +96,3 @@ inline void mul_limb(u64 *limb, u64 factor, u64 *carry) {
 #endif
 
 }  // namespace kairo::wide
-
-#endif  // __KAIRO_NATIVE_KINT128_HH__

@@ -1457,4 +1457,12 @@ using pthread_key_t = ::pthread_key_t;
 
 #include "linux_layout.hh"
 
+/* build-time switches of this header only */
+#undef OS_LLSEEK
+#undef OS_NCCS
+#undef OS_NSIG
+#undef OS_PAIR_ALIGNED
+#undef OS_SARG_BITS
+#undef OS_SA_RESTORER
+
 #endif /* __linux__ */

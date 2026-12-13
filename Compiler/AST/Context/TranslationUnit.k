@@ -133,7 +133,7 @@ pub class ParentRef {
     }
 
     fn as_hoisted(self) -> *DisambigEntry {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(self.kind == ParentKind::Hoisted) {
                 kairo::std::ice_fail(
                     "assertion failed: self.kind == ParentKind::Hoisted",
@@ -145,7 +145,7 @@ pub class ParentRef {
     }
 
     fn as_expr(self) -> *Expr {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(self.kind == ParentKind::Expr) {
                 kairo::std::ice_fail(
                     "assertion failed: self.kind == ParentKind::Expr",
@@ -157,7 +157,7 @@ pub class ParentRef {
     }
 
     fn as_stmt(self) -> *Stmt {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(self.kind == ParentKind::Stmt) {
                 kairo::std::ice_fail(
                     "assertion failed: self.kind == ParentKind::Stmt",
@@ -169,7 +169,7 @@ pub class ParentRef {
     }
 
     fn as_decl(self) -> *Decl {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(self.kind == ParentKind::Decl) {
                 kairo::std::ice_fail(
                     "assertion failed: self.kind == ParentKind::Decl",
@@ -181,7 +181,7 @@ pub class ParentRef {
     }
 
     fn as_type(self) -> *Type {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(self.kind == ParentKind::Type) {
                 kairo::std::ice_fail(
                     "assertion failed: self.kind == ParentKind::Type",
@@ -193,7 +193,7 @@ pub class ParentRef {
     }
 
     fn as_tu(self) -> *TranslationUnit {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(self.kind == ParentKind::TranslationUnit) {
                 kairo::std::ice_fail(
                     "assertion failed: self.kind == ParentKind::TranslationUnit",
@@ -558,7 +558,7 @@ pub class TranslationUnit derives DeclContext {
     /// a second parse of a released tree); going back is a missing release:
     /// a parse over a tree Sema wrote on would keep Sema's slots.
     pub fn advance(self, to: TUStage) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if (to as u8) < (self._stage as u8) {
                 kairo::std::ice_fail(
                     r"TranslationUnit: stage moved backward without a release",

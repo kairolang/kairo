@@ -571,7 +571,7 @@ extend EmitPlan {
                 }
             }
 
-            eval if defined!(DEBUG) {
+            eval if !defined!(NDEBUG) {
                 if !(picked != usize::MAX) {
                     kairo::std::ice_fail(
                         r"EmitPlan: Complete-edge cycle in tier 1; TypeCycleCheck should have rejected this in sema",

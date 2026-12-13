@@ -31,7 +31,7 @@ pub fn <N: type> io_annotations(ar: *ASTArchive, n: unsafe *N) {
     var has = n->annotations.size() > 0
     ar->flag(has)
     if !has {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             ar->sema_is(
                 n->presence.bits == 0,
                 "Annotation::presence without entries",
@@ -58,7 +58,7 @@ pub fn <N: type> io_annotations(ar: *ASTArchive, n: unsafe *N) {
         ar->ident(&e.name)
         ar->range(&e.range)
         ar->expr_list<Expr>(&e.args)
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             ar->sema_none<Decl>(
                 e.resolved_decl,
                 "AnnotationEntry::resolved_decl",
@@ -71,7 +71,7 @@ pub fn <N: type> io_annotations(ar: *ASTArchive, n: unsafe *N) {
         }
     }
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_is(
             n->presence.bits == derived,
             "Annotation::presence differs from its entries",

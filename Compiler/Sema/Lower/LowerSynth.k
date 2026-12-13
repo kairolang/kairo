@@ -1194,7 +1194,7 @@ pub class LowerSynth {
     /// error. Debug builds re-decode `bytes` to catch a path that bypassed
     /// validation.
     static fn cp_count(bytes: [const u8;]) -> usize {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if bytes.size() > 0 {
                 const base: kairo::std::ConstPtr<u8> = unsafe (unwrap!(bytes.data()) as kairo::std::ConstPtr<u8>)
                 var off: usize = 0

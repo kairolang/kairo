@@ -681,7 +681,7 @@ pub class Candidate {
             return
         }
 
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if self._verdict != Verdict::Viable && self._verdict != v {
                 kairo::std::ice_fail(
                     r"OverloadResolution: a candidate given two viable-but verdicts",

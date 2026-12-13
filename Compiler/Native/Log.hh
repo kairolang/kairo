@@ -11,8 +11,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-#ifndef __KAIRO_TOOLCHAIN_CORE_KLOG_HH__
-#define __KAIRO_TOOLCHAIN_CORE_KLOG_HH__
+#pragma once
 
 #include <atomic>
 #include <chrono>
@@ -379,5 +378,3 @@ class Logger {
     ::std::string                                  dump_path_;
 };
 }  // namespace kairo
-
-#endif  // __KAIRO_TOOLCHAIN_CORE_KLOG_HH__

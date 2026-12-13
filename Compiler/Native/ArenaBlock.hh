@@ -29,7 +29,7 @@
 
 namespace kairo {
 
-#if defined(_x86_64_simd)
+#if defined(KAIRO_NATIVE_SIMD_X86)
 [[gnu::target("avx512f")]]
 inline void arena_reset_avx512(std::Byte *ptr, size_t len) noexcept {
     const __m512i zero = _mm512_setzero_si512();
@@ -44,7 +44,7 @@ inline void arena_reset_avx512(std::Byte *ptr, size_t len) noexcept {
 }
 #endif
 
-#if defined(_aarch64_simd)
+#if defined(KAIRO_NATIVE_SIMD_NEON)
 inline void arena_reset_neon(std::Byte *ptr, size_t len) noexcept {
     size_t i = 0;
 
@@ -74,12 +74,12 @@ inline void arena_reset_neon(std::Byte *ptr, size_t len) noexcept {
 
 /// Zeroes [ptr, ptr + len): the bytes of a block up to its high-water mark.
 inline void arena_reset_zero(std::Byte *ptr, size_t len) noexcept {
-#if _simd_available()
+#if KAIRO_NATIVE_HAS_SIMD
     if (len < 4096) {
         libcxx::memset(ptr, 0, len);
         return;
     }
-#if defined(_x86_64_simd)
+#if defined(KAIRO_NATIVE_SIMD_X86)
     // arena_reset_avx512 is compiled for AVX-512 (gnu::target) whatever the build's
     // floor, so it needs this CPU to have it: on a CPU without AVX-512 (most
     // Intel desktop parts) an x86-64-v2 build would raise SIGILL on the first
@@ -104,7 +104,7 @@ inline void arena_reset_zero(std::Byte *ptr, size_t len) noexcept {
         libcxx::memset(ptr, 0, len);
     }
 #endif
-#elif defined(_aarch64_simd)
+#elif defined(KAIRO_NATIVE_SIMD_NEON)
     arena_reset_neon(ptr, len);
 #else
     libcxx::memset(ptr, 0, len);

@@ -34,8 +34,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-#ifndef __KAIRO_NATIVE_UNMAPPEDFS_HH__
-#define __KAIRO_NATIVE_UNMAPPEDFS_HH__
+#pragma once
 
 #include <llvm/ADT/IntrusiveRefCntPtr.h>
 #include <llvm/Support/VirtualFileSystem.h>
@@ -47,5 +46,3 @@ namespace kairo::native {
 llvm::IntrusiveRefCntPtr<llvm::vfs::FileSystem> unmapped_real_fs();
 
 } // namespace kairo::native
-
-#endif // __KAIRO_NATIVE_UNMAPPEDFS_HH__

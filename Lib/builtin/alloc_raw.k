@@ -225,10 +225,10 @@ pub fn oom(size: usize, align: usize) -> ! {
 ///
 /// Without LTO the symbols cost a call and System's alignment test per
 /// allocation, so they are used only when some file in the program sets an
-/// allocator: the driver then defines __KAIRO_GLOBAL_ALLOCATOR_SET for every
-/// file it compiles. Otherwise Global is System itself, inlined into every
-/// caller.
-eval if !defined!(__KAIRO_GLOBAL_ALLOCATOR_SET) {
+/// allocator: the driver then defines __KAIRO_GLOBAL_ALLOCATOR_SET__ for every
+/// file it compiles (the old spelling, without the trailing __, is read too
+/// through 0.3.x). Otherwise Global is System itself, inlined into every caller.
+eval if !defined!(__KAIRO_GLOBAL_ALLOCATOR_SET__) && !defined!(__KAIRO_GLOBAL_ALLOCATOR_SET) {
     /// The program's global allocator.
     ///
     /// Chosen when the program links: the `kairo_global_*` symbols are defined weakly as `System`,
@@ -236,7 +236,7 @@ eval if !defined!(__KAIRO_GLOBAL_ALLOCATOR_SET) {
     /// the file that writes `@set_global_allocator(A)` defines them strongly as `A`. Without LTO
     /// those
     /// symbols cost a call per allocation, so they are used only when some file sets an allocator
-    /// (the driver then defines `__KAIRO_GLOBAL_ALLOCATOR_SET`); otherwise `Global` is `System`
+    /// (the driver then defines `__KAIRO_GLOBAL_ALLOCATOR_SET__`); otherwise `Global` is `System`
     /// itself, inlined into every caller. A freestanding target defines the symbols itself, or uses
     /// the `*_in` family with an allocator of its own.
     pub type Global = System

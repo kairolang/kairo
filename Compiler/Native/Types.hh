@@ -12,8 +12,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-#ifndef __KAIRO_TOOLCHAIN_CORE_TYPES_HH__
-#define __KAIRO_TOOLCHAIN_CORE_TYPES_HH__
+#pragma once
 
 ///
 /// \file Types.hh
@@ -72,30 +71,30 @@
 #include <emmintrin.h>  // SSE2 baseline
 #include <immintrin.h>  // SSE, AVX, AVX2, AVX512 intrinsics
 #include <tmmintrin.h>  // SSSE3
-#define _thread_pause() _mm_pause()
-#define _simd_available() 1
-#define _x86_64_simd
+#define KAIRO_NATIVE_PAUSE() _mm_pause()
+#define KAIRO_NATIVE_HAS_SIMD 1
+#define KAIRO_NATIVE_SIMD_X86
 #elif defined(__aarch64__) || defined(_M_ARM64)
 #include <arm_acle.h>  // __yield()
 #include <arm_neon.h>  // NEON intrinsics
-#define _thread_pause() __yield()
-#define _simd_available() 1
-#define _aarch64_simd
+#define KAIRO_NATIVE_PAUSE() __yield()
+#define KAIRO_NATIVE_HAS_SIMD 1
+#define KAIRO_NATIVE_SIMD_NEON
 #elif defined(__riscv)
 // The raw encoding of `pause` (a FENCE hint): the mnemonic needs Zihintpause in
 // the target features, which the rv64gc baseline lacks; cores without it run it as
 // a no-op fence.
-#define _thread_pause() asm volatile(".4byte 0x0100000f" ::: "memory")
-#define _simd_available() 0
+#define KAIRO_NATIVE_PAUSE() asm volatile(".4byte 0x0100000f" ::: "memory")
+#define KAIRO_NATIVE_HAS_SIMD 0
 #else
 #include <thread>
-#define _thread_pause() libcxx::this_thread::yield()
-#define _simd_available() 0
+#define KAIRO_NATIVE_PAUSE() libcxx::this_thread::yield()
+#define KAIRO_NATIVE_HAS_SIMD 0
 #endif
 
 namespace kairo {
-/// `_thread_pause()` as a function: a C macro is no name a Kairo file can use.
-inline void thread_pause() noexcept { _thread_pause(); }
+/// `KAIRO_NATIVE_PAUSE()` as a function: a C macro is no name a Kairo file can use.
+inline void thread_pause() noexcept { KAIRO_NATIVE_PAUSE(); }
 
 }  // namespace kairo
 
@@ -480,24 +479,12 @@ template <typename T>
 using ConstPtr = const T *;
 
 ///
-/// \brief Restrict qualifier macro for pointer optimization.
-///
-#if defined(__GNUC__) || defined(__clang__)
-#define __RESTRICT__ __restrict__
-#elif defined(_MSC_VER)
-#define __RESTRICT__ __restrict
-#else
-#define __RESTRICT__
-#endif
-
-///
 /// \brief Alias for restrict-qualified pointer type.
 ///
 /// \tparam T Underlying pointer type.
-/// \see __RESTRICT__
 ///
 template <typename T>
-using restrict_ptr = T *__RESTRICT__;
+using restrict_ptr = T *__restrict;
 
 template <typename F>
 inline void
@@ -505,7 +492,7 @@ sleep_while(F &&condition)  // NOLINT(cppcoreguidelines-missing-std-forward)
     requires(libcxx::is_invocable_r_v<bool, libcxx::decay_t<F>>)
 {
     for (u16 i = 0; i < 1000 && condition(); ++i) {
-        _thread_pause();
+        KAIRO_NATIVE_PAUSE();
     }
     if (!condition()) {
         return;
@@ -606,5 +593,3 @@ template <class S>
 }
 
 }  // namespace kairo::std
-
-#endif  // __KAIRO_TOOLCHAIN_CORE_TYPES_HH__

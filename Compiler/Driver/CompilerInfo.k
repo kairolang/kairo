@@ -618,8 +618,7 @@ extend CompilerInstance {
         return EXIT_OK
     }
 
-    /// Handles info-query flags: each --print-* flag runs its print_* function,
-    /// and --print-cfg lists the --cfg values.
+    /// Handles info-query flags: each --print-* flag runs its print_* function.
     fn run_info_query(self) -> i32 {
         if self.invocation()->args.get_bool("print-targets") {
             return self.print_targets()
@@ -680,14 +679,6 @@ extend CompilerInstance {
             }
 
             return if (bad) => (EXIT_FAILURE) else => EXIT_OK
-        }
-
-        if self.invocation()->args.get_bool("print-cfg") {
-            for *s in *self.invocation()->args.get_list("cfg") {
-                io::println(f"{(*s)}")
-            }
-
-            return EXIT_OK
         }
 
         return EXIT_OK

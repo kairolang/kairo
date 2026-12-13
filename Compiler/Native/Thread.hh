@@ -28,8 +28,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-#ifndef __KAIRO_NATIVE_KTHREAD_HH__
-#define __KAIRO_NATIVE_KTHREAD_HH__
+#pragma once
 
 #include "Prelude.hh"
 #include "clang/Basic/Stack.h"
@@ -238,5 +237,3 @@ struct alignas(Align) SeqCell {
 };
 
 }  // namespace kairo
-
-#endif  // __KAIRO_NATIVE_KTHREAD_HH__

@@ -371,7 +371,7 @@ fn io_tu(ar: *ASTArchive, tu: *TranslationUnit) {
         }
     }
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_none<ImportOverlay>(
             tu->import_overlay,
             "TranslationUnit::import_overlay",
@@ -506,7 +506,7 @@ pub class ASTBinWriter {
         // Sema write into this tree from another TU's Sema (an instance
         // homed here), which does not move this TU's stage. Debug-only, as
         // they are: a release build does not pay for either.
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if (tu->stage() as u8) > (TUStage::Parsing as u8) {
                 self.ar.fail(
                     "the translation unit has been through Sema; only a parsed tree can be serialized",

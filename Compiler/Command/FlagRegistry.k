@@ -542,8 +542,6 @@ pub fn register_kairo_flags(cmd: *Command) {
         "",
     )
 
-    cmd->section("Language and checks")
-
     cmd->define<FlagKind::Feature>(
         "unsafe",
         "permit unsafe{} blocks (-fno-unsafe makes them an error)",
@@ -1246,7 +1244,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         "global-allocator-set",
         "",
         "global-allocator-set",
-        "some file of the program sets the global allocator (@set_global_allocator): define __KAIRO_GLOBAL_ALLOCATOR_SET for every Kairo file, as a graph build does by itself; for builds the driver cannot see whole (--emit-scope=inputs, kcc -c)",
+        "some file of the program sets the global allocator (@set_global_allocator): define __KAIRO_GLOBAL_ALLOCATOR_SET__ for every Kairo file, as a graph build does by itself; for builds the driver cannot see whole (--emit-scope=inputs, kcc -c)",
         false,
     )
 
@@ -1910,26 +1908,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         "enable WASM exception handling proposal",
     )
 
-    //  DEFINES & CONFIG FLAGS
-
     cmd->section("Language and checks")
-
-    cmd->define<FlagKind::StringList>(
-        "cfg",
-        "",
-        "cfg",
-        "record a named config flag: --cfg name or --cfg name=value (repeatable); only --print-cfg reads it, conditional compilation ignores it",
-    )
-
-    cmd->define<FlagKind::Bool>(
-        "print-cfg",
-        "",
-        "print-cfg",
-        "print the --cfg values given on this command line and exit",
-        false,
-    )
-
-    cmd->mark_hidden("print-cfg")
 
     cmd->section("Code generation and optimisation")
 
@@ -3978,12 +3957,11 @@ pub fn register_kairo_flags(cmd: *Command) {
     // target: --host is never read; the C++ ABI follows the triple.
     cmd->mark_unimplemented("host")
     cmd->mark_unimplemented("cxx-abi")
-    // borrow checker / AMT / cfg: the subsystems do not exist.
+    // borrow checker / AMT: the subsystems do not exist.
     // --borrow-check and --amt-mode values are still validated.
     cmd->mark_unimplemented("borrow-check")
     cmd->mark_unimplemented("amt-mode")
     cmd->mark_unimplemented("amt-report-file")
-    cmd->mark_unimplemented("cfg")
     cmd->mark_unimplemented("edition") // validated (2025|2026) but nothing reads it
     // language gates with no lowering or check point to hang them on.
     cmd->mark_unimplemented("no-assert")

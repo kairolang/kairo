@@ -231,7 +231,7 @@ pub class ImportOverlay {
 
     /// Get-or-create the entry for this-TU imm `key`. Write path (I only).
     pub fn entry_for(self, key: u32) -> *OverlayEntry {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if self._state == OverlayState::Frozen {
                 kairo::std::ice_fail(
                     r"ImportOverlay::entry_for after freeze (I is the sole writer)",
@@ -291,7 +291,7 @@ pub class ImportOverlay {
 
     /// The only writer of _state: `from` -> `to`, which must be where it is.
     priv fn _move(self, from: OverlayState, to: OverlayState, const why: string) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if self._state != from {
                 kairo::std::ice_fail(why)
             }

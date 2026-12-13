@@ -5267,7 +5267,7 @@ pub class FrontendAction {
         // to see whether it is an instance's home.
         var roots = EmitPlan(&cg, PlanMode::Preamble)
         if roots.own_roots_define() {
-            eval if defined!(DEBUG) {
+            eval if !defined!(NDEBUG) {
                 var whole = EmitPlan(&cg, PlanMode::Preamble)
                 whole.run()
                 if whole.is_empty() {

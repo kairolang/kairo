@@ -58,6 +58,7 @@ alloc/scoped_generator.k	alloc.scoped	generators
 alloc/scoped_no_import.k	alloc.scoped	mod.prelude
 alloc/scoped_panic.k	alloc.scoped	panic.sets
 alloc/sga.k	alloc.global	drv.caches
+alloc/sga_macro_spellings.k	alloc.global	drv.caches
 alloc/sga_spaced_at.k	alloc.global	attrs
 alloc/sga_split.k	alloc.global	drv.caches
 alloc/sga_text_mentions.k	alloc.global	-
@@ -668,7 +669,6 @@ cli/driver/os_root_missing.k	mod.prelude	drv.target,mod.paths
 cli/driver/output.k	drv.pipeline	diag.rendering
 cli/driver/pass_pipeline_noop.k	opt.pipeline	drv.cli
 cli/driver/print_ast.k	ast.printer	drv.cli
-cli/driver/print_cfg.k	drv.info	drv.cli
 cli/driver/print_cpus.k	drv.target	drv.info
 cli/driver/print_cpus_bad_target.k	drv.target	drv.info
 cli/driver/print_cxx.k	cxx.view	drv.info
@@ -1801,6 +1801,8 @@ codegen/iter/for_star_over_pointer_generator_run.k	generators	iter.for-loops,ptr
 codegen/iter/header_arm_scalar_temporaries_run.k	lower.sequencing	iter.for-loops,generators
 codegen/iter/header_arm_temporaries_run.k	lower.sequencing	iter.for-loops,generators
 codegen/iter/header_temporaries_run.k	lower.sequencing	iter.for-loops,generators,life.destruction
+codegen/iter/helper_absent_fwd_record.k	generators	cxx.view
+codegen/iter/helper_present_generator.k	generators	cxx.view
 codegen/iter/op_in_by_value_param_ir.k	params.passing	iter.for-loops,move.copy
 codegen/iter/op_in_const_binder_selects.k	iter.for-loops	ops.overloading
 codegen/iter/op_in_const_pair.k	iter.for-loops	ops.overloading
@@ -5234,6 +5236,7 @@ sema/types/adt_tag_derives_narrow.k	enum.plain	enum.adt,types.primitives
 sema/types/alias_to_generic_nested_type.k	resolve.members	resolve.types,generics.instantiation
 sema/types/assoc_inherited_foreign_base.k	iface.assoc-types	resolve.types
 sema/types/assoc_inherited_foreign_base_run.k	iface.assoc-types	resolve.types,iface.conformance
+sema/types/assoc_redeclare_cycle_limit.k	iface.assoc-types	resolve.types
 sema/types/assoc_type_resolution.k	iface.assoc-types	generics.instantiation,resolve.members
 sema/types/binder_written_type.k	stmt.bindings	conv.primitive,resolve.types
 sema/types/binder_written_type_unknown.k	resolve.types	stmt.bindings
@@ -5493,7 +5496,6 @@ sys/uefi/rand_threads_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/rand_type_check.k	sys.gen	os.raw,target.uefi
 sys/uefi/rand_x86_64_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/rename_dir_run.k	sys.gen	os.raw,target.uefi
-sys/uefi/rename_dir_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/riscv64_clock_fdt_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/riscv64_sys_run.k	sys.gen	os.raw,target.uefi
 sys/uefi/signal_default_x86_64_run.k	sys.gen	os.raw,target.uefi
@@ -5522,7 +5524,6 @@ sys/win_poll_file_run.k	sys.gen	os.raw
 sys/win_tty_run.k	sys.gen	os.raw
 sys/windows_wine_fs_run.k	sys.gen	os.raw
 sys/windows_wine_run.k	sys.gen	os.raw
-test	primary	secondary
 unit/arena_cleanups.k	compiler.base	tooling.api
 unit/arena_heap_owners.k	compiler.base	tooling.api,ast.core
 unit/arena_list.k	compiler.base	tooling.api

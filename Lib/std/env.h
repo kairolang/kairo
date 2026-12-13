@@ -24,25 +24,25 @@
  * <windows.h> sees a compatible redecl
  * __stdcall only on i386, the SDKs drop it everywhere else too */
 #if defined(__i386__)
-#define KSTD_WINAPI_ __stdcall
+#define KAIRO_STD_WINAPI __stdcall
 #else
-#define KSTD_WINAPI_
+#define KAIRO_STD_WINAPI
 #endif
 #ifdef __cplusplus
 extern "C" {
 #endif
 struct HINSTANCE__;
-__declspec(dllimport) unsigned long KSTD_WINAPI_ GetModuleFileNameW(struct HINSTANCE__ *hModule,
-                                                                  wchar_t *lpFilename,
-                                                                  unsigned long nSize);
-__declspec(dllimport) int KSTD_WINAPI_ WideCharToMultiByte(unsigned int CodePage, unsigned long dwFlags,
-                                                         const wchar_t *lpWideCharStr, int cchWideChar,
-                                                         char *lpMultiByteStr, int cbMultiByte,
-                                                         const char *lpDefaultChar, int *lpUsedDefaultChar);
+__declspec(dllimport) unsigned long KAIRO_STD_WINAPI GetModuleFileNameW(struct HINSTANCE__ *hModule,
+                                                                      wchar_t *lpFilename,
+                                                                      unsigned long nSize);
+__declspec(dllimport) int KAIRO_STD_WINAPI WideCharToMultiByte(unsigned int CodePage, unsigned long dwFlags,
+                                                             const wchar_t *lpWideCharStr, int cchWideChar,
+                                                             char *lpMultiByteStr, int cbMultiByte,
+                                                             const char *lpDefaultChar, int *lpUsedDefaultChar);
 #ifdef __cplusplus
 }
 #endif
-#undef KSTD_WINAPI_
+#undef KAIRO_STD_WINAPI
 #elif defined(__APPLE__)
 #include <limits.h>
 #include <mach-o/dyld.h>

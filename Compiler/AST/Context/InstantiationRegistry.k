@@ -3162,7 +3162,7 @@ pub class InstantiationRegistry {
     /// Debug: the liveness byte and the chain length agree. Under the lock,
     /// or with nothing else in flight.
     priv fn _check_live(self, e: *InstanceEntry) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if (e->depth == 0) != (e->liveness == InstLiveness::Minted) {
                 kairo::std::ice_fail(
                     r"InstantiationRegistry: an entry's liveness and depth disagree",

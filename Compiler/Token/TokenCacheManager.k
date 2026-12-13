@@ -234,7 +234,7 @@ pub class TokenCacheManager {
     pub fn close_stream(self, fid: u32, tokens: *TokenBuffer<512>) {
         var wlock = kairo::std::UniqueLock(self._lex_mu)
 
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(self._slots[fid as usize].state == Self::SlotState::Streaming) {
                 kairo::std::ice_fail(r"close_stream: fid not Streaming")
             }
@@ -268,7 +268,7 @@ pub class TokenCacheManager {
             return &null
         }
 
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(self._slots[fid as usize].state != Self::SlotState::Streaming) {
                 kairo::std::ice_fail(r"get_tokens: fid still Streaming")
             }
@@ -431,7 +431,7 @@ pub class TokenCacheManager {
 
     pub fn intern_ident(self, fid: u32, data: unsafe *const u8, len: usize, hash: u32) -> u32 {
         var *tbl? = self.get_imm_table_for_fid(fid)
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(tbl != &null) {
                 kairo::std::ice_fail(r"intern_ident: no imm table for fid")
             }
@@ -442,7 +442,7 @@ pub class TokenCacheManager {
 
     fn <T> create_imm(self, fid: u32) -> u32 {
         var *tbl? = self.get_imm_table_for_fid(fid)
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(tbl != &null) {
                 kairo::std::ice_fail(r"create_imm: no imm table for fid")
             }
@@ -453,7 +453,7 @@ pub class TokenCacheManager {
 
     fn <T> get_imm(self, fid: u32, idx: u32) -> unsafe *T {
         var *tbl? = self.get_imm_table_for_fid(fid)
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(tbl != &null) {
                 kairo::std::ice_fail(r"get_imm: no imm table for fid")
             }

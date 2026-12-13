@@ -1156,7 +1156,7 @@ pub class SemaContext {
     }
 
     pub fn require_phase(self, min: SemaPhase) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !((self.phase as u8) >= (min as u8)) {
                 kairo::std::ice_fail(
                     r"SemaContext: pass ran before its precondition phase (driver schedule bug)",
@@ -1169,7 +1169,7 @@ pub class SemaContext {
     /// after the last that started, so the order in LowerStep is the order
     /// the passes run in, and each header's "after" / "before" holds.
     pub fn begin_lower(self, step: LowerStep) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if (step as u8) != (self._lower as u8) + 1 {
                 kairo::std::ice_fail(
                     r"SemaContext: lowering ran out of its LowerStep order (Sema::_stage_lowerings schedule bug)",
@@ -1195,7 +1195,7 @@ pub class SemaContext {
 
     /// Driver-only. Monotonic.
     fn advance_phase(self, p: SemaPhase) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !((p as u8) > (self.phase as u8)) {
                 kairo::std::ice_fail(
                     r"SemaContext: phase must advance monotonically",

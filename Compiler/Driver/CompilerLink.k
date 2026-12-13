@@ -580,7 +580,7 @@ extend CompilerInstance {
     }
 
     /// Decides, before any file is walked, whether this program's Kairo
-    /// files are compiled with __KAIRO_GLOBAL_ALLOCATOR_SET: the builtin's
+    /// files are compiled with __KAIRO_GLOBAL_ALLOCATOR_SET__: the builtin's
     /// Global is System inlined without it, and the kairo_global_* symbols
     /// (whatever file set them) with it. Every TU of one program must agree,
     /// the builtin's too, or the ones that inlined System bypass the
@@ -621,11 +621,19 @@ extend CompilerInstance {
 
         var all:  u8 = ((1 as u8) << (macs.size() as u8)) - 1
         var hand: u8 = 0
+        // Bit 0's macro has two spellings (the old one is a -D users wrote
+        // before the rename); each is defined below unless the user did.
+        var legacy      = LowerTargets::global_alloc_set_macro_legacy()
+        var hand_legacy = false
         for *d in pp->defines {
             for var i: usize = 0; i < macs.size(); ++i {
                 if *d == macs[i] || LinkText::starts_with(d->copy(), macs[i].copy() + "=") {
                     hand |= (1 as u8) << (i as u8)
                 }
+            }
+
+            if *d == legacy || LinkText::starts_with(d->copy(), legacy.copy() + "=") {
+                hand_legacy = true
             }
         }
 
@@ -719,6 +727,11 @@ extend CompilerInstance {
             if (found & bit) != 0 && (hand & bit) == 0 && self._pp != &null {
                 self._pp->define_late(macs[i])
             }
+        }
+
+        // The builtin still tests the old spelling; drop this with it.
+        if (found & 1) != 0 && !hand_legacy && self._pp != &null {
+            self._pp->define_late(legacy)
         }
     }
 

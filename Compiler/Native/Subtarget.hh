@@ -14,8 +14,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-#ifndef __KAIRO_NATIVE_SUBTARGET_HH__
-#define __KAIRO_NATIVE_SUBTARGET_HH__
+#pragma once
 
 #include <llvm/Support/Error.h>
 #include <llvm/TargetParser/AArch64TargetParser.h>
@@ -69,5 +68,3 @@ inline ::std::string aarch64_arch_features(const char *arch) {
 }
 
 } // namespace kairo::subtarget
-
-#endif // __KAIRO_NATIVE_SUBTARGET_HH__

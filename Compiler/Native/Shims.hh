@@ -26,8 +26,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-#ifndef __KAIRO_NATIVE_KSHIMS_HH__
-#define __KAIRO_NATIVE_KSHIMS_HH__
+#pragma once
 
 #include "Prelude.hh"
 #include "AddrRanges.hh"
@@ -528,8 +527,7 @@ inline void stderr_term_cols(int *cols) noexcept {
 inline void prefetch_t0(const void *p) noexcept { __builtin_prefetch(p, 0, 3); }
 
 /// Object-like macros Kairo code reads as values. LLVM_VERSION_MAJOR comes from
-/// llvm-config.h (EmitIR's ABI note); VERSION is the build's `-D VERSION="..."`
-/// (build.k), absent from builds that do not define it.
+/// llvm-config.h (EmitIR's ABI note).
 #ifdef LLVM_VERSION_MAJOR
 inline constexpr int llvm_version_major() noexcept { return LLVM_VERSION_MAJOR; }
 /// "23.1.6": the LLVM this tool is built against, which its runtimes must
@@ -556,13 +554,7 @@ inline const char *runtimes_revision_string() noexcept { return kairo_runtimes_r
 extern "C" const char *kairo_build_id_cstr() noexcept;
 inline const char *build_id_string() noexcept { return kairo_build_id_cstr(); }
 #else
-inline const char *version_string() noexcept {
-#ifdef VERSION
-    return VERSION;
-#else
-    return "unknown";
-#endif
-}
+inline const char *version_string() noexcept { return "unknown"; }
 inline const char *runtimes_revision_string() noexcept { return "unknown"; }
 inline const char *build_id_string() noexcept { return ""; }
 #endif
@@ -661,5 +653,3 @@ inline FILE *std_out() noexcept { return stdout; }
 inline FILE *std_err() noexcept { return stderr; }
 
 }  // namespace kairo
-
-#endif  // __KAIRO_NATIVE_KSHIMS_HH__

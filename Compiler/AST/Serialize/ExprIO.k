@@ -205,7 +205,7 @@ fn io_expr_base(ar: *ASTArchive, e: *Expr) {
     ar->range(&e->range)
     ar->flag(&e->poisoned)
     io_annotations<Expr>(ar, unsafe (e as unsafe *Expr))
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         // X's facts (Pipeline.md, fact writers).
         ar->sema_is(
             e->value_category == Expr::ValueCategory::Unknown,
@@ -233,7 +233,7 @@ fn io_init_fields(ar: *ASTArchive, @inout l: FrozenList<Expressions::InitField>)
         ar->tok(&f->name)
         ar->expr<Expr>(&f->value)
         ar->range(&f->range)
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             ar->sema_none<Decl>(f->field_decl, "InitField::field_decl")
         }
     }
@@ -258,7 +258,7 @@ fn io_integer_literal_expr(ar: *ASTArchive, n: *IntegerLiteralExpr) {
         }
     }
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_is(n->pinned_kind == 255, "IntegerLiteralExpr::pinned_kind")
         ar->sema_is(n->c_rank == 255, "IntegerLiteralExpr::c_rank")
         ar->sema_is(!n->c_alias, "IntegerLiteralExpr::c_alias")
@@ -286,7 +286,7 @@ fn io_floating_literal_expr(ar: *ASTArchive, n: *FloatingLiteralExpr) {
         }
     }
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_is(n->pinned_kind == 255, "FloatingLiteralExpr::pinned_kind")
         ar->sema_zero(n->limit as u64, "FloatingLiteralExpr::limit")
         if has && !ar->reading() {
@@ -318,7 +318,7 @@ fn io_string_literal_expr(ar: *ASTArchive, n: *StringLiteralExpr) {
     // runs (which the payload carries too, for whoever re-reads them).
     ar->expr_list<Expr>(&n->parts)
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_none<Decl>(n->string_ctor, "StringLiteralExpr::string_ctor")
         ar->sema_none<Decl>(n->bytes_ctor, "StringLiteralExpr::bytes_ctor")
         ar->sema_none<Decl>(n->fmt_ctor, "StringLiteralExpr::fmt_ctor")
@@ -351,7 +351,7 @@ fn io_character_literal_expr(ar: *ASTArchive, n: *CharacterLiteralExpr) {
         n->ctx = ar->ctx
     }
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         // The parser leaves it null; its readers resolve the slot themselves.
         ar->sema_is(n->imm == &null, "CharacterLiteralExpr::imm")
     }
@@ -375,7 +375,7 @@ fn io_named_ident_expr(ar: *ASTArchive, n: *NamedIdentExpr) {
         n->ctx = ar->ctx
     }
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_none<Decl>(n->resolved_decl, "NamedIdentExpr::resolved_decl")
         ar->sema_is(
             n->candidate_cell == &null,
@@ -409,7 +409,7 @@ fn io_chain_expr(ar: *ASTArchive, n: *ChainExpr) {
         ar->range(&s->range)
         ar->en<ChainExpr::AccessKind>(&s->access_kind)
         ar->num32(&s->index)
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             // What a step binds to is ChainBinding's and X's.
             ar->sema_is(s->pack_index == -1, "ChainExpr::Step::pack_index")
             ar->sema_none<Type>(
@@ -452,7 +452,7 @@ fn io_chain_expr(ar: *ASTArchive, n: *ChainExpr) {
         }
     }
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_none<Decl>(n->variant_decl, "ChainExpr::variant_decl")
     }
 }
@@ -462,7 +462,7 @@ fn io_chain_expr(ar: *ASTArchive, n: *ChainExpr) {
 fn io_call_expr(ar: *ASTArchive, n: *Expressions::CallExpr) {
     ar->expr<Expr>(&n->callee)
     ar->expr_list<Expr>(&n->args)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         // Everything CallTyping selects and the lowerings read.
         ar->sema_zero(n->arg_map.size() as u64, "CallExpr::arg_map")
         ar->sema_zero(n->pack_len as u64, "CallExpr::pack_len")
@@ -497,7 +497,7 @@ fn io_named_arg_expr(ar: *ASTArchive, n: *Expressions::NamedArgExpr) {
 fn io_subscript_expr(ar: *ASTArchive, n: *Expressions::SubscriptExpr) {
     ar->expr<Expr>(&n->base)
     ar->expr<Expr>(&n->index)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_none<Decl>(n->resolved_op, "SubscriptExpr::resolved_op")
         ar->sema_false(n->op_via_free, "SubscriptExpr::op_via_free")
         ar->sema_is(n->op_instance == &null, "SubscriptExpr::op_instance")
@@ -508,7 +508,7 @@ fn io_subscript_expr(ar: *ASTArchive, n: *Expressions::SubscriptExpr) {
 
 fn io_list_literal_expr(ar: *ASTArchive, n: *Expressions::ListLiteralExpr) {
     ar->expr_list<Expr>(&n->elements)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_is(
             n->storage == Expressions::ListStorage::FullExpr,
             "ListLiteralExpr::storage",
@@ -556,7 +556,7 @@ fn io_named_initializer_expr(ar: *ASTArchive, n: *Expressions::NamedInitializerE
         n->ctx = ar->ctx
     }
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_none<Decl>(
             n->variant_decl,
             "NamedInitializerExpr::variant_decl",
@@ -573,7 +573,7 @@ fn io_anon_initializer_expr(ar: *ASTArchive, n: *Expressions::AnonInitializerExp
         n->ctx = ar->ctx
     }
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_false(n->raw_order, "AnonInitializerExpr::raw_order")
     }
 }
@@ -583,7 +583,7 @@ fn io_unary_operator_expr(ar: *ASTArchive, n: *Expressions::UnaryOperatorExpr) {
     ar->tok(&n->op_token)
     ar->en<Expressions::UnaryOperatorExpr::Fix>(&n->fix)
     ar->flag(&n->const_addr)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_false(n->is_mode_marker, "UnaryOperatorExpr::is_mode_marker")
         ar->sema_false(n->materialize, "UnaryOperatorExpr::materialize")
         ar->sema_false(n->no_wrap, "UnaryOperatorExpr::no_wrap")
@@ -627,7 +627,7 @@ fn io_binary_operator_expr(ar: *ASTArchive, top: *Expressions::BinaryOperatorExp
         spine.pop()
         ar->expr<Expr>(&n->rhs)
         ar->tok(&n->op_token)
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             ar->sema_none<Decl>(
                 n->resolved_op,
                 "BinaryOperatorExpr::resolved_op",
@@ -671,7 +671,7 @@ fn io_assign_operator_expr(ar: *ASTArchive, n: *Expressions::AssignOperatorExpr)
     ar->expr<Expr>(&n->lhs)
     ar->expr<Expr>(&n->rhs)
     ar->tok(&n->op_token)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_none<Decl>(n->resolved_op, "AssignOperatorExpr::resolved_op")
         ar->sema_false(n->op_via_free, "AssignOperatorExpr::op_via_free")
         ar->sema_is(n->op_instance == &null, "AssignOperatorExpr::op_instance")
@@ -719,13 +719,13 @@ fn io_try_catch_expr(ar: *ASTArchive, n: *Expressions::TryCatchExpr) {
         ar->expr<Expr>(&a->body)
         ar->range(&a->range)
         ar->decl<Decl>(&a->decl)
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             ar->sema_false(a->is_dead, "TryCatchExpr::CatchArm::is_dead")
             ar->sema_false(a->is_cxx, "TryCatchExpr::CatchArm::is_cxx")
         }
     }
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_zero(n->reach.size() as u64, "TryCatchExpr::reach")
     }
 }
@@ -733,7 +733,7 @@ fn io_try_catch_expr(ar: *ASTArchive, n: *Expressions::TryCatchExpr) {
 fn io_match_expr(ar: *ASTArchive, n: *Expressions::MatchExpr) {
     ar->expr<Expr>(&n->scrutinee)
     io_match_cases(ar, &n->cases)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_is(n->is_exhaustive, "MatchExpr::is_exhaustive")
         ar->sema_is(n->covering_arm == -1, "MatchExpr::covering_arm")
         ar->sema_false(n->open_tail, "MatchExpr::open_tail")
@@ -746,7 +746,7 @@ fn io_range_expr(ar: *ASTArchive, n: *Expressions::RangeExpr) {
     ar->expr<Expr>(&n->begin)
     ar->expr<Expr>(&n->end)
     ar->flag(&n->is_inclusive)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_false(n->as_index, "RangeExpr::as_index")
         ar->sema_false(n->as_iterable, "RangeExpr::as_iterable")
     }
@@ -812,7 +812,7 @@ fn io_offset_of_expr(ar: *ASTArchive, n: *Expressions::OffsetOfExpr) {
         n->operand = u->operand
     }
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_none<Type>(n->type_arg, "OffsetOfExpr::type_arg")
         ar->sema_is(n->path_start == 0, "OffsetOfExpr::path_start")
         ar->sema_is(!n->is_folded && n->folded == 0, "OffsetOfExpr::folded")
@@ -821,7 +821,7 @@ fn io_offset_of_expr(ar: *ASTArchive, n: *Expressions::OffsetOfExpr) {
 
 fn io_type_of_expr(ar: *ASTArchive, n: *Expressions::TypeOfExpr) {
     ar->expr<Expr>(&n->operand)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_is(n->resolved_type == &null, "TypeOfExpr::resolved_type")
     }
 }
@@ -850,7 +850,7 @@ fn io_cxx_new_expr(ar: *ASTArchive, n: *Expressions::CxxNewExpr) {
 
 fn io_pack_expansion_expr(ar: *ASTArchive, n: *Expressions::PackExpansionExpr) {
     ar->expr<Expr>(&n->operand)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_false(n->reread, "PackExpansionExpr::reread")
     }
 }
@@ -860,7 +860,7 @@ fn io_type_cast_expr(ar: *ASTArchive, n: *Expressions::TypeCastExpr) {
     ar->type_<Type>(&n->target)
     ar->flag(&n->is_unsafe)
     ar->en<Expressions::CastMode>(&n->mode)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         // CastTyping's verdict on the cast.
         ar->sema_none<Decl>(n->resolved_op, "TypeCastExpr::resolved_op")
         ar->sema_false(n->op_via_free, "TypeCastExpr::op_via_free")
@@ -927,7 +927,7 @@ fn io_closure_expr(ar: *ASTArchive, n: *Expressions::ClosureExpr) {
     ar->flag(&n->explicit_no_capture)
     ar->range(&n->capture_range)
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_zero(n->panic_eff.size() as u64, "ClosureExpr::panic_eff")
         ar->sema_is(
             n->panic_state == PanicSetState::None,

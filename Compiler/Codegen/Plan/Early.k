@@ -575,7 +575,8 @@ extend EmitPlan {
     }
 
     /// The plan declares a generator: a function, a member of a record it
-    /// holds (nested records included) or an extension member. Wherever one
+    /// defines (nested records included; a record it only forward-declares
+    /// does not count) or an extension member. Wherever one
     /// is declared its push form may be declared with it
     /// (generator_push_form), which names `::__kairo_each`, so this is
     /// when the preamble defines it.
@@ -587,7 +588,7 @@ extend EmitPlan {
             }
 
             if self._is_type_decl(d) {
-                if self._record_has_generator(d) {
+                if self._need[i] == PlanNeed::Complete && self._record_has_generator(d) {
                     return true
                 }
 

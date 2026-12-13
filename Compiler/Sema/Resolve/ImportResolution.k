@@ -288,7 +288,7 @@ pub class ImportResolution {
         // and only then (a group it resumes past I is not refolded:
         // a round would find nothing new and take the overlay Frozen ->
         // Refolding -> Frozen under readers in other groups).
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if (self.sc->phase as u8) < (SemaPhase::ImportsResolved as u8) {
                 kairo::std::ice_fail(
                     r"ImportResolution::refold_reexports before phase I",

@@ -41,7 +41,7 @@ pub class PreprocessorOptions {
 
     pub var force_includes: [string] ///< --force-include
     /// Some file of the program sets the global allocator, so every Kairo
-    /// file is compiled with __KAIRO_GLOBAL_ALLOCATOR_SET defined (the
+    /// file is compiled with __KAIRO_GLOBAL_ALLOCATOR_SET__ defined (the
     /// builtin's Global goes through the kairo_global_* symbols). From
     /// --global-allocator-set or a -D naming the macro; the driver also sets
     /// it when a file it reaches writes `@set_global_allocator`

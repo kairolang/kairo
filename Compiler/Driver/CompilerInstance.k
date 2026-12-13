@@ -858,7 +858,6 @@ pub class CompilerInstance {
             || self.invocation()->args.get_bool("print-from-clang")
             || self.invocation()->args.get_bool("print-clang-query")
             || self.invocation()->args.get_bool("print-target-info")
-            || self.invocation()->args.get_bool("print-cfg")
             || self.invocation()->args.get_bool("print-runtimes-revision")
             || self.invocation()->args.get_bool("print-kairo-passes")
             || self.invocation()->args.get_bool("check-target-levels")
@@ -1658,7 +1657,7 @@ pub class CompilerInstance {
 
     /// Results are collected into the returned `BatchResult`.
     fn execute(self) -> BatchResult {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(self._imp != &null) {
                 kairo::std::ice_fail(
                     r"initialize() must be called before execute()",

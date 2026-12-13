@@ -244,7 +244,7 @@ pub class ASTArchive {
     }
 
     priv fn _begin(self, to: ArchiveMode) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if self._mode != ArchiveMode::Unbound {
                 kairo::std::ice_fail(
                     r"ASTArchive: an archive is single-use; this one already ran",
@@ -319,7 +319,7 @@ pub class ASTArchive {
         // Every payload stream pushed for a token was popped into payload_w:
         // one still open would be cut off here, with its bytes lost from
         // both sections.
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if self.wtop != 0 {
                 kairo::std::ice_fail(
                     r"ASTArchive: tree_bytes with a payload stream still open",

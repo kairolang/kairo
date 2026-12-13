@@ -233,7 +233,7 @@ pub class ResolutionState {
             return
         }
 
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if self.stack.is_empty() || self.stack[self.stack.size() - 1].decl != d {
                 kairo::std::ice_fail(
                     r"ResolutionState: finish_decl without its begin_decl frame on top",

@@ -22,8 +22,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-#ifndef __KAIRO_NATIVE_CLANGCOMPAT_HH__
-#define __KAIRO_NATIVE_CLANGCOMPAT_HH__
+#pragma once
 
 #include <llvm/Config/llvm-config.h>
 #include <clang/AST/PrettyPrinter.h>
@@ -57,5 +56,3 @@ inline void anonymous_tags_plain(clang::PrintingPolicy &pol) noexcept {
 }
 
 } // namespace kairo::clang_compat
-
-#endif // __KAIRO_NATIVE_CLANGCOMPAT_HH__

@@ -18,7 +18,7 @@
 ///       0x7f 'K' 'A' 'B' 'I'   magic
 ///       kind                   2
 ///       flags                  1: compiled without
-///                              __KAIRO_GLOBAL_ALLOCATOR_SET, so its Global
+///                              __KAIRO_GLOBAL_ALLOCATOR_SET__, so its Global
 ///                              is System, inlined; 2: it sets the global
 ///                              allocator (strong kairo_global_*)
 ///
@@ -99,11 +99,18 @@ const ABI_NOTE_KIND_ALLOC: u32 = 2
 /// is compiled with (the compiler's LowerTargets::global_alloc_set_macro
 /// forwards here): this file's message names it as the cure.
 pub fn alloc_set_macro_name() -> string {
+    return "__KAIRO_GLOBAL_ALLOCATOR_SET__"
+}
+
+/// The pre-0.3.3 spelling of alloc_set_macro_name: a user's -D of it still
+/// counts, and the compiler defines it beside the new one until the
+/// builtin tests only the new name.
+pub fn alloc_set_macro_legacy_name() -> string {
     return "__KAIRO_GLOBAL_ALLOCATOR_SET"
 }
 
 /// The global-allocator record's flags: built without
-/// __KAIRO_GLOBAL_ALLOCATOR_SET (its Global is System, inlined), and sets
+/// __KAIRO_GLOBAL_ALLOCATOR_SET__ (its Global is System, inlined), and sets
 /// the global allocator (the strong kairo_global_* definitions).
 pub
 const ABI_ALLOC_INLINES_SYSTEM: u32 = 1

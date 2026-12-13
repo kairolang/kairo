@@ -171,7 +171,7 @@ TYPES = ["namespace", "type", "class", "enum", "interface", "struct", "typeParam
          "selfKeyword", "builtinType", "typeAlias", "union"]
 MODS = ["declaration", "definition", "readonly", "static", "deprecated", "abstract", "async", "modification",
         "documentation", "defaultLibrary", "overloaded", "dispatched", "unsafe", "ffi", "constant", "constructor",
-        "extension", "mutates", "mutable", "panics", "inout", "pointer"]
+        "extension", "mutates", "mutable", "panics", "inout", "pointer", "global", "threadLocal"]
 
 KEYWORDS = {"fn", "var", "return", "import", "const", "if", "as", "pub", "class", "else", "while", "for", "macro"}
 

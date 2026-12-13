@@ -20,16 +20,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifndef KAIRO_RT_NOEXCEPT
-/* Every Kairo function is noexcept, so a call from one into a runtime
- * function that is not gets a landing pad that calls std::terminate. Under
- * C (the runtime's own .c files) there is nothing to say. */
-#ifdef __cplusplus
-#define KAIRO_RT_NOEXCEPT noexcept
-#else
-#define KAIRO_RT_NOEXCEPT
-#endif
-#endif
+#include "rt/defs.h"
 
 #ifdef __cplusplus
 extern "C" {

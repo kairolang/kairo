@@ -226,21 +226,21 @@ pub class VirtualFileManager {
     /// a preprocessor walk starts: from here until end_walk(), lex
     /// workers read _segments unlocked. Debug builds only.
     pub fn begin_walk(self) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             self._walks.fetch_add(1, kairo::std::MemoryOrder::acq_rel)
         }
     }
 
     /// the walk begin_walk() opened is over.
     pub fn end_walk(self) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             self._walks.fetch_sub(1, kairo::std::MemoryOrder::acq_rel)
         }
     }
 
     /// reports `action`, which grows or re-maps _segments, if it runs
     /// while a walk reads them unlocked. Called only under
-    /// `eval if defined!(DEBUG)`, so a release build never formats
+    /// `eval if !defined!(NDEBUG)`, so a release build never formats
     /// `what`.
     ///
     /// Re-mapping or dropping a file (invalidate, replace_bytes,
@@ -333,7 +333,7 @@ pub class VirtualFileManager {
         }
 
         // Past the cache hit: everything below grows _segments.
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             self._check_not_walking("register_file", abs_full, false)
         }
 
@@ -556,7 +556,7 @@ pub class VirtualFileManager {
                             const fake_path: Path,
                             data:            kairo::std::ConstPtr<u8>,
                             size:            usize) -> u32 {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             self._check_not_walking(
                 "register_virtual",
                 fake_path.full_path(),
@@ -821,7 +821,7 @@ pub class VirtualFileManager {
     /// destroys all segments and parent buffers, resets fid counter.
     /// used for test isolation.
     pub fn reset(self) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             self._check_not_walking("reset", "", true)
         }
 
@@ -905,7 +905,7 @@ pub class VirtualFileManager {
     /// could not be re-mapped, in which case the OLD mapping is left
     /// intact rather than leaving the segment with nothing.
     pub fn invalidate(self, fid: u32) -> bool {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             self._check_not_walking("invalidate", f"fid={fid}", true)
         }
 
@@ -1012,7 +1012,7 @@ pub class VirtualFileManager {
     /// false if `fid` is unknown or the address space is full (the
     /// old bytes are then kept).
     pub fn replace_bytes(self, fid: u32, data: kairo::std::ConstPtr<u8>, size: usize) -> bool {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             self._check_not_walking("replace_bytes", f"fid={fid}", true)
         }
 
@@ -1086,7 +1086,7 @@ pub class VirtualFileManager {
     /// ### Returns
     /// false if `fid` was not registered.
     pub fn evict(self, fid: u32) -> bool {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             self._check_not_walking("evict", f"fid={fid}", true)
         }
 

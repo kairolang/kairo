@@ -265,7 +265,7 @@ pub class PreProcessor {
 
     /// `NAME` as `-D NAME` would define it (to `1`), after
     /// construction: the driver's macros it decides on only once the
-    /// inputs are loaded (__KAIRO_GLOBAL_ALLOCATOR_SET, a handler's). Must run before
+    /// inputs are loaded (__KAIRO_GLOBAL_ALLOCATOR_SET__, a handler's). Must run before
     /// any file is walked, as _register_defines does, or the files
     /// already walked never saw it. The value is a member of its own,
     /// never _define_storage, whose growth would dangle the buffers

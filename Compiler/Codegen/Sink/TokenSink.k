@@ -604,7 +604,7 @@ pub class TokenSink derives EmitSink {
 
     /// End of stream. Zero length, anchored on the file's last byte.
     fn eof(self) -> bool {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if self._stage == SinkStage::Drained {
                 kairo::std::ice_fail(
                     "TokenSink: eof after the stream was drained",
@@ -1410,7 +1410,7 @@ pub class TokenSink derives EmitSink {
     }
 
     fn seal_arena(self) -> llvm::StringRef {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if self._stage != SinkStage::Filling {
                 kairo::std::ice_fail(
                     "TokenSink: seal_arena twice, or after drain",
@@ -1460,7 +1460,7 @@ pub class TokenSink derives EmitSink {
 
         // A second patch would open every pending token's expansion again,
         // over a stream clang may already hold.
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if self._stage == SinkStage::Patched || self._stage == SinkStage::Drained {
                 kairo::std::ice_fail(
                     "TokenSink: patch_pending twice, or after drain",
@@ -1524,7 +1524,7 @@ pub class TokenSink derives EmitSink {
             )
         }
 
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if self._stage == SinkStage::Drained {
                 kairo::std::ice_fail("TokenSink: drained twice")
             }

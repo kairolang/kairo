@@ -1041,7 +1041,7 @@ private:
 /// message tells its reader to report a compiler bug. This returns true in
 /// every build once Sema's picks for those sets match clang's.
 inline bool sema_agree_reports_unasked() {
-#ifdef DEBUG
+#ifndef NDEBUG
     return true;
 #else
     return false;

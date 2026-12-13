@@ -43,10 +43,6 @@ pub class LangOptions {
     pub var amt_mode:        string = "" ///< warn|error|silent
     pub var amt_report_file: string = "" ///< path for AMT audit log
 
-    /// # config flags (--cfg)
-
-    pub var cfg_flags: [string] ///< --cfg name or --cfg name=value
-
     /// # -f / -fno- feature toggles
     /// -1 = unset (profile default applies), 0 = disabled, 1 = enabled
 
@@ -162,11 +158,6 @@ pub class LangOptions {
         o.borrow_check    = args.get_string("borrow-check")
         o.amt_mode        = args.get_string("amt-mode")
         o.amt_report_file = args.get_string("amt-report-file")
-
-        /// ## config flags
-        for s in *args.get_list("cfg") {
-            o.cfg_flags.push(s.copy())
-        }
 
         /// ## hard kill-switches
         o.no_assert     = args.get_bool("no-assert")

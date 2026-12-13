@@ -554,7 +554,7 @@ pub class PPWalker {
     /// `import builtin::*`, searched after its own imports so an explicit
     /// import, or the file's own macro, of the same name wins.
     fn set_prelude_scope(self, const scope: ModulePath) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             self._check_fresh("set_prelude_scope")
         }
 
@@ -651,7 +651,7 @@ pub class PPWalker {
 
     /// Frame 0 from tokens already lexed (TokenSource::set_replay).
     fn set_replay(self, toks: unsafe *[Token]) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             self._check_fresh("set_replay")
         }
 
@@ -660,7 +660,7 @@ pub class PPWalker {
 
     /// collect_macros() ran for this file on an earlier walker.
     fn assume_macros_known(self) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             self._check_fresh("assume_macros_known")
         }
 
@@ -694,7 +694,7 @@ pub class PPWalker {
     /// body is raw tokens, so no definition needs another file's
     /// macros to be read.
     fn collect_macros(self) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             self._check_fresh("collect_macros")
         }
 
@@ -856,7 +856,7 @@ pub class PPWalker {
     //  The walk
 
     fn run(self) -> bool {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             self._check_fresh("run")
         }
 

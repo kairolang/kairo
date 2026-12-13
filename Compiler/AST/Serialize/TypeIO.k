@@ -156,7 +156,7 @@ fn io_type_base(ar: *ASTArchive, t: *Type) {
         }
     }
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_zero(t->size_bits as u64, "Type::size_bits")
         ar->sema_zero(t->align_bits as u64, "Type::align_bits")
         ar->sema_none<Type>(t->canonical, "Type::canonical")
@@ -193,7 +193,7 @@ fn io_chain_type(ar: *ASTArchive, n: *Types::ChainType) {
         ar->range(&s->range)
         ar->en<Types::ChainType::SegmentSeparator>(&s->sep)
         ar->en<Types::ChainType::SegmentKind>(&s->seg_kind)
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             ar->sema_none<Type>(s->resolved_type, "ChainSegment::resolved_type")
             ar->sema_none<Decl>(s->resolved_decl, "ChainSegment::resolved_decl")
         }
@@ -209,7 +209,7 @@ fn io_generic_param_type(ar: *ASTArchive, n: *Types::GenericParamType) {
 
 fn io_type_of_type(ar: *ASTArchive, n: *Types::TypeOfType) {
     ar->expr<Expr>(&n->expr)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_is(n->resolved == &null, "TypeOfType::resolved")
     }
 }
@@ -225,14 +225,14 @@ fn io_pack_expansion_type(ar: *ASTArchive, n: *Types::PackExpansionType) {
 fn io_pointer_type(ar: *ASTArchive, n: *Types::PointerType) {
     ar->type_<Type>(&n->pointee)
     ar->flag(&n->is_unsafe_ptr)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_zero(n->length as u64, "PointerType::length")
     }
 }
 
 fn io_nullable_type(ar: *ASTArchive, n: *Types::NullableType) {
     ar->type_<Type>(&n->inner)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_none<Type>(n->lowered, "NullableType::lowered")
         ar->sema_is(n->seen_rank == u64::MAX, "NullableType::seen_rank")
     }
@@ -246,7 +246,7 @@ fn io_fixed_array_type(ar: *ASTArchive, n: *Types::FixedArrayType) {
     ar->type_<Type>(&n->element)
     ar->expr<Expr>(&n->size_expr)
     ar->flag(&n->is_incomplete)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_none<Type>(n->extent_param, "FixedArrayType::extent_param")
     }
 }
@@ -277,7 +277,7 @@ fn io_function_pointer_type(ar: *ASTArchive, n: *Types::FunctionPointerType) {
     }
 
     ar->type_list<Type>(&n->panic_set)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_false(n->canon_panics, "FunctionPointerType::canon_panics")
         ar->sema_none<Type>(
             n->panic_result,
@@ -331,7 +331,7 @@ fn io_opaque_ffi_type(ar: *ASTArchive, n: *Types::OpaqueFFIType) {
         }
     }
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         // set only on the canonical store's opaques, which a parsed tree
         // never holds
         ar->sema_none<Type>(n->alias, "OpaqueFFIType::alias")
@@ -340,7 +340,7 @@ fn io_opaque_ffi_type(ar: *ASTArchive, n: *Types::OpaqueFFIType) {
 
 fn io_type_expr(ar: *ASTArchive, n: *Types::TypeExpr) {
     ar->expr<Expr>(&n->expr)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         // The value form is the canonical store's; a written `[T; N]` or
         // `Buf<4>` has only `expr`.
         ar->sema_false(n->is_value, "TypeExpr::is_value")

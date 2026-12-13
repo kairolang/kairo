@@ -161,7 +161,7 @@ pub class SourceLineTable {
                 return true
             }
 
-            eval if defined!(DEBUG) {
+            eval if !defined!(NDEBUG) {
                 if from != (LineEntryState::Ready as u8) {
                     kairo::std::ice_fail(
                         f"SourceLineTable: fid={self.file_id} claimed while its line index build is in flight (state {from as u32})",
@@ -187,7 +187,7 @@ pub class SourceLineTable {
                 return true
             }
 
-            eval if defined!(DEBUG) {
+            eval if !defined!(NDEBUG) {
                 kairo::std::ice_fail(
                     f"SourceLineTable: fid={self.file_id} reserved build ran, but the entry is not queued (state {from as u32})",
                 )
@@ -201,7 +201,7 @@ pub class SourceLineTable {
         /// lines and line_count are stored first, then the state with
         /// release, so a reader that sees Ready sees both.
         fn publish_lines(self, lines: unsafe *[u32], count: u32) {
-            eval if defined!(DEBUG) {
+            eval if !defined!(NDEBUG) {
                 var s = self._state.load(kairo::std::MemoryOrder::acquire)
                 if s != (LineEntryState::Building as u8) {
                     kairo::std::ice_fail(
@@ -226,7 +226,7 @@ pub class SourceLineTable {
         /// pointer to a vector about to be deleted. The caller has
         /// drained _builds, so nothing may be in flight.
         fn withdraw(self) {
-            eval if defined!(DEBUG) {
+            eval if !defined!(NDEBUG) {
                 if self.in_flight() {
                     kairo::std::ice_fail(
                         f"SourceLineTable: fid={self.file_id} invalidated while its line index build is in flight (state {self.state() as u32})",
@@ -454,7 +454,7 @@ pub class SourceLineTable {
             return false
         }
 
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if entry->in_flight() {
                 kairo::std::ice_fail(
                     f"SourceLineTable: fid={fid} dropped while its line index build is in flight (state {entry->state() as u32})",

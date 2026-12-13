@@ -545,7 +545,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return
         }
 
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(self.sc->types != &null) {
                 kairo::std::ice_fail(
                     r"TypeResolution: canonical store not wired",
@@ -4284,7 +4284,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // (`type Node = i64` in `interface D derives G`) is G's Node, not a
         // second one: one entity, one canonical.
         var *req  = td
-        var *inh? = self._inherited_assoc(td)
+        var *inh? = self._inherited_assoc(td, 0)
         if inh != &null {
             req = inh
         }
@@ -4391,8 +4391,11 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// The associated type an interface's `type Node ...` redeclares: the
     /// one a base interface declares under that name (interfaces.md,
     /// "Associated types and inheritance"), or null.
+    /// `depth` is the hops already taken through _find_assoc, so its limit
+    /// holds over a cycle of redeclarations.
     priv fn _inherited_assoc(self,
-                             td: *Declarations::TypeAliasDecl?) -> *Declarations::TypeAliasDecl? {
+                             td:    *Declarations::TypeAliasDecl?,
+                             depth: u32) -> *Declarations::TypeAliasDecl? {
         if td == &null || !td->is_associated || td->semantic_dc == &null {
             return &null
         }
@@ -4433,7 +4436,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 ),
             )
 
-            var *inh? = self._find_assoc(bd, imm, sp, 0)
+            var *inh? = self._find_assoc(bd, imm, sp, depth)
             if inh != &null {
                 return inh
             }
@@ -4453,7 +4456,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// the requirement), its own bounds (they would not be G's), a default
     /// G already gives ("may not change a default that is already given").
     priv fn _redeclares_inherited_assoc(self, td: *Declarations::TypeAliasDecl) -> bool {
-        var *inh? = self._inherited_assoc(td)
+        var *inh? = self._inherited_assoc(td, 0)
         if inh == &null {
             return false
         }
@@ -4919,7 +4922,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 // A derived interface's `type Node = X` is the base's Node
                 // with a default (_redeclares_inherited_assoc): the entity,
                 // and its bounds, are the base's.
-                var *inh? = self._inherited_assoc(ta)
+                var *inh? = self._inherited_assoc(ta, depth + 1)
                 if inh != &null {
                     return inh
                 }

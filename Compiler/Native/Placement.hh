@@ -21,8 +21,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-#ifndef __KAIRO_NATIVE_KPLACEMENT_HH__
-#define __KAIRO_NATIVE_KPLACEMENT_HH__
+#pragma once
 
 #include <cstddef>
 #include <new>
@@ -52,5 +51,3 @@ inline void destroy_n_in_place(void *obj, ::std::size_t n) {
 }
 
 }  // namespace kairo
-
-#endif  // __KAIRO_NATIVE_KPLACEMENT_HH__

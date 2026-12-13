@@ -256,7 +256,7 @@ pub fn ice_source_loc(sc: *SemaContext?, loc: SourceLocation) -> string {
 /// `e`, poisons it and goes on, so the file stops before its lowerings
 /// and the language server keeps running.
 pub fn typer_hole(sc: *SemaContext, e: *Expr, const msg: string) {
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         kairo::std::ice_fail(msg)
     }
 

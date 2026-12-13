@@ -4,7 +4,7 @@
 Compiler/AST/Serialize has one `io_` function per node class, and the rule
 those functions are written to (DeclIO.k's header) is that every field of
 the class is either stored through an archive primitive or named in the
-function's DEBUG block, where the writer checks a later stage has not set
+function's debug-only block, where the writer checks a later stage has not set
 it. Nothing in the language enforces the rule: a field added to a node and
 forgotten here is silently lost on reload, and the round-trip gate only
 sees it when a test happens to depend on it. This script is the enforcement.

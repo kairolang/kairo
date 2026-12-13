@@ -27,8 +27,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-#ifndef __KAIRO_NATIVE_CLANGCNOUNWIND_HH__
-#define __KAIRO_NATIVE_CLANGCNOUNWIND_HH__
+#pragma once
 
 #include "clang/AST/ASTConsumer.h"
 #include "clang/AST/ASTContext.h"
@@ -134,5 +133,3 @@ inline ::std::unique_ptr<clang::ASTConsumer> header_c_nounwind_wrap(::std::uniqu
 }
 
 } // namespace kairo
-
-#endif // __KAIRO_NATIVE_CLANGCNOUNWIND_HH__

@@ -58,6 +58,7 @@ import API::LinkABI::{
     CALL_CONV_PRESERVE_MOST,
     CALL_CONV_PRESERVE_NONE,
     abi_note_section_name,
+    alloc_set_macro_legacy_name,
     alloc_set_macro_name,
     call_conv_word,
 }
@@ -5375,6 +5376,11 @@ pub class LowerTargets {
     /// builtin's Global tests it with `defined!`.
     pub static fn global_alloc_set_macro() -> string {
         return alloc_set_macro_name()
+    }
+
+    /// The old spelling of global_alloc_set_macro, still accepted from a -D.
+    pub static fn global_alloc_set_macro_legacy() -> string {
+        return alloc_set_macro_legacy_name()
     }
 
     /// Defined for every Kairo file of a program on a target whose os layer

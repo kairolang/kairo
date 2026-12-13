@@ -192,7 +192,7 @@ pub class CodegenContext {
     }
 
     pub fn require_phase(self, min: CodegenPhase) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !((self.phase as u8) >= (min as u8)) {
                 kairo::std::ice_fail(
                     r"CodegenContext: emitter ran before its precondition phase (driver schedule bug)",
@@ -202,7 +202,7 @@ pub class CodegenContext {
     }
 
     pub fn advance_phase(self, p: CodegenPhase) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !((p as u8) > (self.phase as u8)) {
                 kairo::std::ice_fail(
                     r"CodegenContext: phase must advance monotonically",

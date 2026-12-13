@@ -300,7 +300,7 @@ pub class SymbolTable {
     /// # Population (parse-time only)
 
     pub fn append(self, name: DeclName, d: *Decl?) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if self._frozen {
                 kairo::std::ice_fail(
                     r"SymbolTable::append after freeze: post-parse source tables take no inserts (Compiler/Spec/Pipeline.md hard invariant #1)",

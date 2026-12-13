@@ -4431,7 +4431,7 @@ pub class ASTParse
         cp.angle_debt = self._angle_debt
         // Read only by the debug check in rewind(): a release build does
         // not pay for them on every speculation.
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             cp.depth           = self.depth
             cp.expr_depth      = self.expr_depth
             cp.ffi_decl_depth  = self.ffi_decl_depth
@@ -4445,7 +4445,7 @@ pub class ASTParse
     /// builds) checks that the balanced counters came back by
     /// themselves.
     fn rewind(self, cp: ParserCheckpoint) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             self._check_balanced(cp)
         }
 

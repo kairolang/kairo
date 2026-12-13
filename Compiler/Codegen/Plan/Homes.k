@@ -152,7 +152,7 @@ extend EmitPlan {
     /// only this TU's own imports, transitively: the same in every
     /// graph that holds the TU (Compiler/Spec/Incremental.md#shared-across-graphs).
     fn _rank_of(self, fid: u32) -> u64 {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if _g_phase == GraphPhase::Ranked {
                 kairo::std::ice_fail(
                     r"EmitPlan: a plan ranked files between set_file_ranks and set_graph (driver schedule bug)",
@@ -233,7 +233,7 @@ extend EmitPlan {
     /// One step of GraphPhase, which only runs forward from `from`: a
     /// fact set out of order is read by plans that assume the ones before it.
     priv static fn _graph_step(from: GraphPhase, to: GraphPhase) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if _g_phase != from {
                 kairo::std::ice_fail(
                     r"EmitPlan: graph facts set out of order (set_file_ranks, set_graph, assign_homes, reset_graph_facts)",

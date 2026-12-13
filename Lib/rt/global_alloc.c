@@ -22,9 +22,6 @@
  * Mach-O, COFF (as a weak external) and wasm all resolve it that way. */
 #define KAIRO_RT_GLOBAL_WEAK __attribute__((weak))
 
-#define KAIRO_RT_GLOBAL_MAX_ALIGN (2 * sizeof(void *))
-#define KAIRO_RT_GLOBAL_SMALL_MAX (128 * sizeof(void *))
-
 /* mimalloc's entry points (rt/mimalloc.c), declared as rt/alloc.h does. */
 void *mi_malloc(size_t size);
 void *mi_malloc_small(size_t size);
@@ -38,8 +35,8 @@ void *mi_zalloc_aligned(size_t size, size_t alignment);
 KAIRO_RT_GLOBAL_WEAK unsigned char *kairo_global_alloc(size_t size, size_t align) {
     KAIRO_RT_HEAP_SMALL(size, align, 0);
     unsigned char *p;
-    if (align <= KAIRO_RT_GLOBAL_MAX_ALIGN) {
-        if (size <= KAIRO_RT_GLOBAL_SMALL_MAX) { p = (unsigned char *)mi_malloc_small(size); }
+    if (align <= KAIRO_RT_HEAP_MAX_ALIGN) {
+        if (size <= KAIRO_RT_HEAP_SMALL_MAX) { p = (unsigned char *)mi_malloc_small(size); }
         else if (KAIRO_RT_HEAP_IS_LARGE(size, align)) { return kairo_rt_heap_large_alloc(size, align, 0); }
         else { p = (unsigned char *)mi_malloc(size); }
     } else {
@@ -52,8 +49,8 @@ KAIRO_RT_GLOBAL_WEAK unsigned char *kairo_global_alloc(size_t size, size_t align
 
 KAIRO_RT_GLOBAL_WEAK void kairo_global_free(unsigned char *ptr, size_t size, size_t align) {
     KAIRO_RT_HEAP_STATIC_FREE(ptr, size, align);
-    if (align <= KAIRO_RT_GLOBAL_MAX_ALIGN) {
-        if (size <= KAIRO_RT_GLOBAL_SMALL_MAX) {
+    if (align <= KAIRO_RT_HEAP_MAX_ALIGN) {
+        if (size <= KAIRO_RT_HEAP_SMALL_MAX) {
             mi_free_small_nonnull(ptr);
             return;
         }
@@ -76,8 +73,8 @@ KAIRO_RT_GLOBAL_WEAK unsigned char *kairo_global_realloc(unsigned char *ptr, siz
 KAIRO_RT_GLOBAL_WEAK unsigned char *kairo_global_alloc_zeroed(size_t size, size_t align) {
     KAIRO_RT_HEAP_SMALL(size, align, 1);
     unsigned char *p;
-    if (align <= KAIRO_RT_GLOBAL_MAX_ALIGN) {
-        if (size <= KAIRO_RT_GLOBAL_SMALL_MAX) { p = (unsigned char *)mi_zalloc_small(size); }
+    if (align <= KAIRO_RT_HEAP_MAX_ALIGN) {
+        if (size <= KAIRO_RT_HEAP_SMALL_MAX) { p = (unsigned char *)mi_zalloc_small(size); }
         else if (KAIRO_RT_HEAP_IS_LARGE(size, align)) { return kairo_rt_heap_large_alloc(size, align, 1); }
         else { p = (unsigned char *)mi_zalloc(size); }
     } else {

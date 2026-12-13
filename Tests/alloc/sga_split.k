@@ -26,7 +26,7 @@ fn main() -> i32 {
 // RUN: env KAIRO_NO_CACHE=0 %kairo %s -c --emit-scope=inputs -o %t.d/main.o
 // RUN: env KAIRO_NO_CACHE=0 %kairo %S/inputs/sga_plain.k -c --emit-scope=inputs -o %t.d/plain.o
 // RUN: { env KAIRO_NO_CACHE=0 %kairo %t.d/main.o %t.d/plain.o --kairo-lib -o %t.d/mix.exe 2>&1 || true; } | %FileCheck %s --check-prefix=MIX
-// MIX: {{.*}}main.o sets the global allocator, but {{.*}}plain.o was compiled without __KAIRO_GLOBAL_ALLOCATOR_SET, so its allocations go to System and bypass it; rebuild {{.*}}plain.o with --global-allocator-set
+// MIX: {{.*}}main.o sets the global allocator, but {{.*}}plain.o was compiled without __KAIRO_GLOBAL_ALLOCATOR_SET__, so its allocations go to System and bypass it; rebuild {{.*}}plain.o with --global-allocator-set
 // RUN: test ! -e %t.d/mix.exe
 // Rebuilt with the flag, the two link and Counting sees main's allocation.
 // RUN: env KAIRO_NO_CACHE=0 %kairo %S/inputs/sga_plain.k -c --emit-scope=inputs --global-allocator-set -o %t.d/plain2.o

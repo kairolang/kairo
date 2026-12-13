@@ -18,8 +18,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-#ifndef __KAIRO_NATIVE_LLVMCOMPAT_HH__
-#define __KAIRO_NATIVE_LLVMCOMPAT_HH__
+#pragma once
 
 #include <llvm/Config/llvm-config.h>
 #include <llvm/MC/MCSubtargetInfo.h>
@@ -66,5 +65,3 @@ inline const char *feature_desc(const llvm::SubtargetFeatureKV *kv) noexcept {
 }
 
 } // namespace kairo::llvm_compat
-
-#endif // __KAIRO_NATIVE_LLVMCOMPAT_HH__

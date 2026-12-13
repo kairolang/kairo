@@ -455,7 +455,7 @@ pub class DeclImport {
 
     fn table_of(self, t: *HeaderTarget, dc: *DeclContext) -> *SymbolTable? {
         if dc->dc_symbols == &null {
-            eval if defined!(DEBUG) {
+            eval if !defined!(NDEBUG) {
                 if self.in_fill() && dc != self._fill_scope && !self._minted_here(dc->dc_owner) {
                     kairo::std::ice_fail(
                         "DeclImport: a fill would give a published scope its first table",
@@ -811,7 +811,7 @@ pub class DeclImport {
 
         // A new namespace would go into its parent's published table and
         // `t->namespaces`, both read unlocked (see the file header).
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if self.in_fill() {
                 kairo::std::ice_fail(
                     f"DeclImport: a fill would create namespace '{q}' in a published header",
@@ -1337,7 +1337,7 @@ pub class DeclImport {
         out->lexical_dc  = parent
         out->semantic_dc = parent
         out->set_visibility(self._vis(nd), at)
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if self.in_fill() {
                 self._fill_minted.push(out)
             }

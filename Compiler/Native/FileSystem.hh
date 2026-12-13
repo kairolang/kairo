@@ -15,8 +15,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-#ifndef __KAIRO_NATIVE_KFILESYSTEM_HH__
-#define __KAIRO_NATIVE_KFILESYSTEM_HH__
+#pragma once
 
 #include <llvm/Support/FileSystem.h>
 
@@ -29,5 +28,3 @@ inline ::llvm::sys::fs::file_type dir_entry_type(const ::llvm::sys::fs::director
 }
 
 }  // namespace kairo
-
-#endif  // __KAIRO_NATIVE_KFILESYSTEM_HH__

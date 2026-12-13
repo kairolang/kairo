@@ -12,9 +12,8 @@ fn main() -> i32 { return 0 }
 // TS-BAD-NOT: x86
 // RUN: not %kairo --print-runtimes-revision --bogus-flag 2>&1 | %FileCheck %s --check-prefix=RR-BAD
 // RR-BAD: error [U002E]: unknown flag '--bogus-flag'
-// RUN: not %kairo --print-cfg --cfg=foo --bogus-flag 2>&1 | %FileCheck %s --check-prefix=CFG-BAD
-// CFG-BAD: error [U002E]: unknown flag '--bogus-flag'
-// CFG-BAD-NOT: foo
+// RUN: not %kairo --print-kairo-passes --bogus-flag 2>&1 | %FileCheck %s --check-prefix=KP-BAD
+// KP-BAD: error [U002E]: unknown flag '--bogus-flag'
 // RUN: not %kairo --print-dirs --bogus-flag 2>&1 | %FileCheck %s --check-prefix=DIRS-BAD
 // DIRS-BAD: error [U002E]: unknown flag '--bogus-flag'
 // DIRS-BAD-NOT: sysroot:

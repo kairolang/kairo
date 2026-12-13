@@ -166,7 +166,7 @@ pub class <T: type> FrozenList {
 
     /// Bounds-checked subscript. Asserts if OOB.
     pub fn op [](const self, index: usize) -> T {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !(index < self.count) {
                 kairo::std::ice_fail(r"FrozenList index out of bounds")
             }

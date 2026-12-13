@@ -515,7 +515,7 @@ pub class DisambigTable {
                         scope_path: *const [string],
                         const name: string,
                         entry:      DisambigEntry) {
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             if !entry.extended {
                 kairo::std::ice_fail(
                     r"insert_extension: entry.extended must be true",

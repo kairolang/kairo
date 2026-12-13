@@ -128,7 +128,7 @@ fn io_stmt_base(ar: *ASTArchive, s: *Stmt) {
 
     ar->range(&s->range)
     io_annotations<Stmt>(ar, unsafe (s as unsafe *Stmt))
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         if s->kind != StmtKind::RecoveryStmt {
             ar->sema_is(
                 s->recovery_kind == StmtKind::RecoveryStmt,
@@ -201,7 +201,7 @@ fn io_continue_stmt(ar: *ASTArchive, n: *Statements::ContinueStmt) {
 
 fn io_panic_stmt(ar: *ASTArchive, n: *Statements::PanicStmt) {
     ar->expr<Expr>(&n->payload)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_none<Decl>(n->repanic, "PanicStmt::repanic")
     }
 }
@@ -226,7 +226,7 @@ fn io_label_intrinsic_stmt(ar: *ASTArchive, n: *Statements::LabelIntrinsicStmt) 
 
 fn io_jump_intrinsic_stmt(ar: *ASTArchive, n: *Statements::JumpIntrinsicStmt) {
     ar->tok(&n->target)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_false(n->ef_leave, "JumpIntrinsicStmt::ef_leave")
     }
 }
@@ -239,7 +239,7 @@ fn io_conditional_stmt(ar: *ASTArchive, n: *Statements::ConditionalStmt) {
     ar->num8(&n->else_hint)
     ar->range(&n->then_brace)
     ar->range(&n->else_brace)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_false(n->eval_deferred, "ConditionalStmt::eval_deferred")
         ar->sema_zero(
             (n->eval_taken as u8) as u64,
@@ -251,7 +251,7 @@ fn io_conditional_stmt(ar: *ASTArchive, n: *Statements::ConditionalStmt) {
 fn io_while_loop_stmt(ar: *ASTArchive, n: *Statements::WhileLoopStmt) {
     ar->expr<Expr>(&n->cond)
     ar->stmt<Statements::CompoundStmt>(&n->body)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_false(n->bounded, "WhileLoopStmt::bounded")
     }
 }
@@ -265,7 +265,7 @@ fn io_ranged_for_stmt(ar: *ASTArchive, n: *Statements::RangedForStmt) {
     io_bindings(ar, &n->bindings)
     ar->expr<Expr>(&n->iterable)
     ar->stmt<Statements::CompoundStmt>(&n->body)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         // The iteration protocol X selects and IterLowering places.
         ar->sema_none<Expr>(n->ev_lo, "RangedForStmt::ev_lo")
         ar->sema_none<Expr>(n->ev_hi, "RangedForStmt::ev_hi")
@@ -314,7 +314,7 @@ fn io_indexed_for_stmt(ar: *ASTArchive, n: *Statements::IndexedForStmt) {
 fn io_match_stmt(ar: *ASTArchive, n: *Statements::MatchStmt) {
     ar->expr<Expr>(&n->scrutinee)
     io_match_cases(ar, &n->cases)
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_is(n->is_exhaustive, "MatchStmt::is_exhaustive")
         ar->sema_is(n->covering_arm == -1, "MatchStmt::covering_arm")
         ar->sema_false(n->open_tail, "MatchStmt::open_tail")
@@ -339,13 +339,13 @@ fn io_try_catch_stmt(ar: *ASTArchive, n: *Statements::TryCatchStmt) {
         ar->stmt<Statements::CompoundStmt>(&a->body)
         ar->range(&a->range)
         ar->decl<Decl>(&a->decl)
-        eval if defined!(DEBUG) {
+        eval if !defined!(NDEBUG) {
             ar->sema_false(a->is_dead, "CatchArm::is_dead")
             ar->sema_false(a->is_cxx, "CatchArm::is_cxx")
         }
     }
 
-    eval if defined!(DEBUG) {
+    eval if !defined!(NDEBUG) {
         ar->sema_zero(n->reach.size() as u64, "TryCatchStmt::reach")
         ar->sema_false(n->cxx, "TryCatchStmt::cxx")
     }

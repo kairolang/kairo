@@ -23,27 +23,27 @@ fn take_view(v: cxx::std::string_view) -> bool {
 }
 
 fn esc() -> cxx::std::string_view {
-    // CHECK-DAG: temp_conv_view_errors.k:[[@LINE+5]]:12: error [SC001E]: the 'cxx::std::string_view' this temporary 'string' converts to would outlive it; the temporary is destroyed at the end of the statement
-    // NOTE: temp_conv_view_errors.k:[[@LINE+4]]:12: error [SC001E]
+    // CHECK-DAG: temp_conv_view_errors.k:[[@LINE+4]]:12: error [SC001E]: the 'basic_string_view<c_char, char_traits<c_char>>' this temporary 'string' converts to would outlive it; the temporary is destroyed at the end of the statement
+    // NOTE: temp_conv_view_errors.k:[[@LINE+3]]:12: error [SC001E]
     // NOTE: note{{.*}}: 'string' converts through this 'op as'
     // NOTE-NEXT: note{{.*}}: bind the temporary to a 'var' first and convert that; the view stays valid while the 'var' lives
     return mk()
 }
 
 fn main() {
-    // CHECK-DAG: temp_conv_view_errors.k:[[@LINE+4]]:36: error [SC001E]: the 'cxx::std::string_view' this temporary 'string' converts to {{.*}}
+    // CHECK-DAG: temp_conv_view_errors.k:[[@LINE+4]]:36: error [SC001E]: the 'basic_string_view<c_char, char_traits<c_char>>' this temporary 'string' converts to {{.*}}
     // VAR: temp_conv_view_errors.k:[[@LINE+3]]:36: error [SC001E]
     // VAR-NEXT: fix-it:"{{.*}}":{[[@LINE+2]]:5-[[@LINE+2]]:5}:"var t{{m}}p = mk()\n    "
     // VAR-NEXT: fix-it:"{{.*}}":{[[@LINE+1]]:36-[[@LINE+1]]:{{[0-9]+}}}:"t{{m}}p"
     var v: cxx::std::string_view = mk()
     var held: string = "x".copy()
     var w: cxx::std::string_view = held
-    // CHECK-DAG: temp_conv_view_errors.k:[[@LINE+3]]:9: error [SC001E]: the 'cxx::std::string_view' this temporary 'string' converts to {{.*}}
+    // CHECK-DAG: temp_conv_view_errors.k:[[@LINE+3]]:9: error [SC001E]: the 'basic_string_view<c_char, char_traits<c_char>>' this temporary 'string' converts to {{.*}}
     // ASSIGN: temp_conv_view_errors.k:[[@LINE+2]]:9: error [SC001E]
     // ASSIGN-NEXT: fix-it:"{{.*}}":{[[@LINE+1]]:5-[[@LINE+1]]:5}:"var t{{m}}p = mk()\n    "
     w = mk()
     var h = Holder { v: w }
-    // CHECK-DAG: temp_conv_view_errors.k:[[@LINE+1]]:11: error [SC001E]: the 'cxx::std::string_view' this temporary 'string' converts to {{.*}}
+    // CHECK-DAG: temp_conv_view_errors.k:[[@LINE+1]]:11: error [SC001E]: the 'basic_string_view<c_char, char_traits<c_char>>' this temporary 'string' converts to {{.*}}
     h.v = mk()
 
     var ok = take_view(mk())

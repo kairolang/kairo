@@ -16,8 +16,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-#ifndef __KAIRO_NATIVE_DEBUGLINES_HH__
-#define __KAIRO_NATIVE_DEBUGLINES_HH__
+#pragma once
 
 #include <clang/Basic/SourceManager.h>
 #include <clang/Frontend/CompilerInstance.h>
@@ -87,5 +86,3 @@ inline void line_zero_at_start(clang::SourceManager *psm, clang::FileID fid) noe
 }
 
 } // namespace kairo::debug_lines
-
-#endif // __KAIRO_NATIVE_DEBUGLINES_HH__

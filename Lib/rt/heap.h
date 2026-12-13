@@ -55,13 +55,7 @@
 
 #include <stddef.h>
 
-#ifndef KAIRO_RT_NOEXCEPT
-#ifdef __cplusplus
-#define KAIRO_RT_NOEXCEPT noexcept
-#else
-#define KAIRO_RT_NOEXCEPT
-#endif
-#endif
+#include "rt/defs.h"
 
 /* mremap is Linux's; no other target has a way to grow a mapping without a
  * copy, so everywhere else every block stays mimalloc's. */
@@ -91,11 +85,12 @@
 #define KAIRO_RT_HEAP_IS_LARGE(size, align) 0
 #endif
 
+/* the size classes of the small paths, shared by heap.c and global_alloc.c */
+#define KAIRO_RT_HEAP_MAX_ALIGN (2 * sizeof(void *))
+#define KAIRO_RT_HEAP_SMALL_MAX (128 * sizeof(void *))
+
 #ifdef __cplusplus
-#define KAIRO_RT_HEAP_BOOL bool
 extern "C" {
-#else
-#define KAIRO_RT_HEAP_BOOL _Bool
 #endif
 
 /* Precondition of the two below: KAIRO_RT_HEAP_IS_LARGE(size, align). */
@@ -108,7 +103,7 @@ void kairo_rt_heap_large_free(unsigned char *ptr, size_t size) KAIRO_RT_NOEXCEPT
 /* The Resizer and Reallocator halves of System, for every size: resize
  * never moves the block (false: nothing changed); realloc may (null:
  * nothing changed). */
-KAIRO_RT_HEAP_BOOL kairo_rt_heap_resize(unsigned char *ptr, size_t old_size, size_t new_size, size_t align) KAIRO_RT_NOEXCEPT;
+KAIRO_RT_BOOL kairo_rt_heap_resize(unsigned char *ptr, size_t old_size, size_t new_size, size_t align) KAIRO_RT_NOEXCEPT;
 unsigned char *kairo_rt_heap_realloc(unsigned char *ptr, size_t old_size, size_t new_size, size_t align) KAIRO_RT_NOEXCEPT;
 
 #if defined(__KAIRO_SYSTEM_STATIC_HEAP__) && !defined(__kairo_env_code16__)
@@ -123,7 +118,7 @@ extern int kairo_rt_heap_mixed;
 unsigned char     *kairo_rt_heap_static_alloc(size_t size, size_t align, int zero) KAIRO_RT_NOEXCEPT;
 int                kairo_rt_heap_is_static(const void *ptr) KAIRO_RT_NOEXCEPT;
 int                kairo_rt_heap_static_free(unsigned char *ptr, size_t size, size_t align) KAIRO_RT_NOEXCEPT;
-KAIRO_RT_HEAP_BOOL kairo_rt_heap_static_resize(unsigned char *ptr, size_t old_size, size_t new_size, size_t align) KAIRO_RT_NOEXCEPT;
+KAIRO_RT_BOOL kairo_rt_heap_static_resize(unsigned char *ptr, size_t old_size, size_t new_size, size_t align) KAIRO_RT_NOEXCEPT;
 unsigned char     *kairo_rt_heap_static_realloc(unsigned char *ptr, size_t old_size, size_t new_size, size_t align) KAIRO_RT_NOEXCEPT;
 #define KAIRO_RT_HEAP_SMALL(size, align, zero) \
     if (__builtin_expect(kairo_rt_heap_small, 0)) return kairo_rt_heap_static_alloc(size, align, zero)
