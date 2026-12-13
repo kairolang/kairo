@@ -8953,6 +8953,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 self._note_not_copyable(&d, at, x, xs, is)
             } else {
                 self._note_view_gate(&d, x, xs, unwrap!(req))
+                self.ml.note_unapplied_extension(&d, x, self._name_of(unwrap!(req)), missing)
             }
 
             var dc = if (req->transfer != Declarations::TransferKind::NotTransfer

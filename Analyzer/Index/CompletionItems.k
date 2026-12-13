@@ -32,6 +32,7 @@ import AST::Context::SymbolTable::{
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
     decl_extension_of,
+    decl_extension_pattern,
     decl_is_ctor,
     decl_is_ffi,
     decl_is_imported,
@@ -533,7 +534,7 @@ extend IndexWalker {
         for var pass: usize = 0; pass < 2; ++pass {
             var *key? = d
             if pass == 1 {
-                key = decl_pattern(d)
+                key = decl_extension_pattern(d)
                 if (key == &null) || (key == d) {
                     break
                 }
@@ -569,7 +570,7 @@ extend IndexWalker {
             // An instance's extensions are its pattern's.
             var *key = d
             if pass == 1 {
-                var *pat? = decl_pattern(d)
+                var *pat? = decl_extension_pattern(d)
                 if (pat == &null) || (pat == d) {
                     break
                 }

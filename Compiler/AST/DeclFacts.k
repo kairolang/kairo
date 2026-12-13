@@ -355,6 +355,17 @@ pub fn decl_is_generic(d: *Decl?) -> bool {
     return decl_generic_params(decl_pattern(d)).size() != 0
 }
 
+/// The decl whose generic `extend` blocks (`extend <T> Box<T>`) apply to
+/// `d`, besides `d`'s own: its pattern. An explicit specialization is its
+/// own declaration and takes none (`d`: only the blocks written for it).
+pub fn decl_extension_pattern(d: *Decl?) -> *Decl? {
+    if decl_spec_kind(d) == Declarations::SpecKind::Explicit {
+        return d
+    }
+
+    return decl_pattern(d)
+}
+
 pub fn decl_is_instance(d: *Decl?) -> bool {
     return decl_spec_kind(d) == Declarations::SpecKind::Instantiated
 }

@@ -3739,6 +3739,8 @@ sema/check/eval_if_impl_forms.k	eval.if	iface.conformance
 sema/check/eval_if_typeof_dependent.k	eval.if	generics.instantiation
 sema/check/eval_operator_fn.k	eval.constants	ops.overloading
 sema/check/eval_operator_fn_reject.k	eval.constants	ops.overloading
+sema/check/explicit_spec_extension_impl.k	iface.conformance	generics.specialization,extend
+sema/check/explicit_spec_own_conformance.k	iface.conformance	generics.specialization,extend
 sema/check/export_attr_clash.k	cxx.names	cxx.view,attrs
 sema/check/export_attr_errors.k	attrs	cxx.view
 sema/check/export_attr_refused.k	attrs	cxx.view
@@ -4854,6 +4856,7 @@ sema/lookup/did_you_mean_library_private.k	resolve.names	diag.rendering
 sema/lookup/did_you_mean_members.k	resolve.names	resolve.members,resolve.types,diag.rendering
 sema/lookup/did_you_mean_names.k	resolve.names	diag.rendering
 sema/lookup/eval_decl_positions.k	eval.constants	resolve.names
+sema/lookup/explicit_spec_extension_method.k	resolve.members	generics.specialization,extend
 sema/lookup/extension_dependent_receiver.k	extend	expr.overloads,generics.instantiation
 sema/lookup/field_hides_base_member.k	resolve.members	class.virtual
 sema/lookup/finally_names.k	resolve.names	finally

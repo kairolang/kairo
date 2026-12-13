@@ -45,6 +45,7 @@ import AST::Context::SymbolTable::{
 }
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
+    decl_extension_pattern,
     decl_heads_type,
     decl_is_ctor,
     decl_name,
@@ -585,8 +586,9 @@ pub class NameSuggester {
 
         // an instance's extensions are its pattern's
         self._extension_methods(ml, d, &own)
-        if pat != &null && pat != d {
-            self._extension_methods(ml, pat, &own)
+        var *epat? = decl_extension_pattern(d)
+        if epat != &null && epat != d {
+            self._extension_methods(ml, epat, &own)
         }
 
         self._offer_members(sc, ac, &own, depth)

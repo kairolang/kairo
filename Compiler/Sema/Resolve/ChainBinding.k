@@ -3120,7 +3120,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     }
 
     /// The miss of `name` on `ty` is a specialization's: its members are
-    /// the specialization's own, and the primary declares `name`. Says so,
+    /// the specialization's own, and the primary (or, for an explicit
+    /// specialization, a generic extension of it) declares `name`. Says so,
     /// at the member and at the specialization: a `View<const T>` that
     /// declares only the read members is how a type takes its mutators away
     /// from a const element, and "no member" alone reads as a typo.
@@ -3152,6 +3153,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         )
 
         if cell == &null || cell->size() == 0 || cell->get(0) == &null {
+            // not the primary's own member: maybe a generic extension's
+            self.ml.note_unapplied_extension(b, ty, name, spelled)
             return
         }
 

@@ -68,11 +68,13 @@ import AST::Context::SymbolTable::{
     SymbolTable,
 }
 import AST::DeclFacts::{
+    decl_extension_pattern,
     decl_instantiated,
     decl_instantiated_from,
     decl_is_imported,
     decl_is_instance,
     decl_name_tok,
+    decl_spec_kind,
     for_each_unwrapped_decl,
 }
 import AST::Node::Base::{
@@ -1179,10 +1181,48 @@ pub class MemberLookup {
     }
 
     /// The primary whose extensions instance `d` also has (step 2 of
-    /// _walk_record: `extend <T> Vec<T>` reaches `Vec<i32>`), or null.
+    /// _walk_record: `extend <T> Vec<T>` reaches `Vec<i32>`), or null. An
+    /// explicit specialization has none (decl_extension_pattern).
     priv static fn _extended_pattern(d: *Decl?) -> *Decl? {
-        var *pat? = decl_instantiated_from(d)
+        var *pat? = decl_extension_pattern(d)
         return if (pat != d) => (pat) else => &null
+    }
+
+    /// `ty` is an explicit specialization and a generic `extend` of its
+    /// primary declares `name`: that block does not apply to it. Notes the
+    /// block and the specialization on `b`; nothing otherwise.
+    pub fn note_unapplied_extension(self,
+                                    b:             *DiagBuilder,
+                                    ty:            *Type?,
+                                    name:          DeclName,
+                                    const spelled: string) {
+        var *u? = canon_unqual(ty)
+        if u == &null || !isa<RecordType>(u) {
+            return
+        }
+
+        var *body? = self.sc->record_body(u)
+        if body == &null || decl_spec_kind(body) != Declarations::SpecKind::Explicit {
+            return
+        }
+
+        var *prim?                                = decl_instantiated_from(body)
+        var exts:  [*Declarations::ExtensionDecl]
+        self.extensions_declaring(prim, name, spelled, &exts)
+        if exts.size() == 0 {
+            return
+        }
+
+        var tu = TypeUtil(self.sc)
+        b->note(
+            exts[0]->range.start,
+            f"a generic extension of '{tu.decl_name(prim)}' declares '{spelled}', and does not apply to an explicit specialization",
+        )
+
+        b->note(
+            body->range.start,
+            f"'{tu.str(u)}' is an explicit specialization: it has only the members it declares itself",
+        )
     }
 
     /// Every `extend` block of record `d` that declares `name`, appended

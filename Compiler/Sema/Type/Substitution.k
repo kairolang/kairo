@@ -41,6 +41,7 @@ import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_enclosing_extension,
     decl_extension_of,
+    decl_extension_pattern,
     decl_fields,
     decl_generic_params,
     decl_implements,
@@ -1938,7 +1939,10 @@ pub class Substitution {
         if xd != &null {
             var *pat? = NameLookup::representative(self.tu.pattern_of(xd))
             self._impl_list_into(pat, &ifaces)
-            var unsafe *exts = ml->extensions_of_decl(pat)
+            var unsafe *exts = ml->extensions_of_decl(
+                NameLookup::representative(decl_extension_pattern(xd)),
+            )
+
             if exts != &null {
                 for var i: usize = 0; i < exts->size(); ++i {
                     self._edges_into(&(*exts)[i]->implements, &ifaces)
@@ -2107,8 +2111,10 @@ pub class Substitution {
                 return true
             }
 
-            var *pat? = NameLookup::representative(self.tu.pattern_of(xd))
-            var unsafe *exts = ml->extensions_of_decl(pat)
+            var unsafe *exts = ml->extensions_of_decl(
+                NameLookup::representative(decl_extension_pattern(xd)),
+            )
+
             if exts != &null {
                 for var i: usize = 0; i < exts->size(); ++i {
                     if self._edges_reach(&(*exts)[i]->implements, want) {

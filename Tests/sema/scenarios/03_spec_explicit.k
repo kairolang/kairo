@@ -37,10 +37,16 @@
 // AST-NEXT:           |-NamedIdentExpr c
 // AST-NEXT:           `-Step .items
 // AST: -- 0 error(s), 0 warning(s) --
+//
+// -- diagnostics (order matches emission order) --
+// AST: {{.*}}:{{[0-9]+}}:{{[0-9]+}}: error [R025E]:
+// AST: {{.*}}:{{[0-9]+}}:{{[0-9]+}}: note [I900N]:
+// AST: {{.*}}:{{[0-9]+}}:{{[0-9]+}}: note [I900N]:
 // END-GENERATED-CHECKS(AST)
 
-// EXPECT: 0 errors. `b.bits` binds (member of the EXPLICIT spec, not the primary).
-// EXPECT: `b.describe()` binds via the primary's extension `extend <T> Box<T>`.
+// EXPECT: `b.bits` binds (member of the EXPLICIT spec, not the primary).
+// EXPECT: `b.describe()` is an error: the generic extension `extend <T> Box<T>`
+// EXPECT: does not apply to the explicit specialization (the one error).
 // EXPECT: `c.items` binds through the implicit instantiation -> pattern walk.
 class <T> Box {
     var items: [T]
