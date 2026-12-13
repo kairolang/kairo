@@ -488,6 +488,7 @@ def features(exe, root, label):
     check(label + "completion: __ offers __builtin_ names, and no other library-private name",
           "__builtin_is_same" in names
           and not any(i["label"].startswith("_") and not i["label"].startswith("__builtin_")
+                      and not i["label"].endswith("!")  # the compiler's own macros, __line__! and the rest
                       and not i.get("detail", "").startswith("clang builtin") for i in it), names[:40])
     line = "    var p = __builtin_al"
     it = complete(line, len(line), 13)
