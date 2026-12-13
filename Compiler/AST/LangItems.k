@@ -4953,6 +4953,10 @@ pub class LowerTargets {
     }
 
     /// The include guard around the array record (array_record) in a header.
+    pub static fn unit_guard() -> string {
+        return "__KAIRO_UNIT"
+    }
+
     pub static fn array_record_guard() -> string {
         return "__KAIRO_ARR_HELPERS"
     }

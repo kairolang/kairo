@@ -476,6 +476,14 @@ extend EmitPlan {
         }
     }
 
+    /// `t`, a parameter's or local's type, is spelled as the unit class
+    /// (Speller::is_unit): the preamble defines it.
+    fn _note_unit(self, t: *Type?) {
+        if Speller::is_unit(t) {
+            self.needs_unit = true
+        }
+    }
+
     /// `t`, a template argument, pointee or conformer, is spelled as the
     /// array record (Speller::is_array_record): the preamble defines it.
     fn _note_array_record(self, t: *Type?) {
@@ -655,6 +663,7 @@ extend EmitPlan {
                 }
 
                 for var i: usize = 0; i < f->params.size(); ++i {
+                    self._note_unit(*f->params.get(i))
                     self._admit_type(*f->params.get(i), PlanNeed::Fwd)
                 }
 
@@ -784,6 +793,7 @@ extend EmitPlan {
                 continue
             }
 
+            self._note_unit(p->type_)
             self._admit_type(
                 (if (p->is_pack && p->pack_type != &null) => (p->pack_type) else => p->type_),
                 PlanNeed::Fwd,
@@ -961,6 +971,7 @@ extend EmitPlan {
                 continue
             }
 
+            self._note_unit(p->type_)
             self._admit_type(
                 (if (p->is_pack && p->pack_type != &null) => (p->pack_type) else => p->type_),
                 PlanNeed::Complete,

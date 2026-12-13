@@ -203,6 +203,7 @@ pub enum HelperBlock derives u32 {
     Lanes        = 1 << 23, ///< _lane_helpers.
     EvalFloat    = 1 << 24, ///< _float_routines.
     ArrayRecord  = 1 << 25, ///< _array_record_helpers.
+    Unit         = 1 << 26, ///< _unit_block (LowerTargets::unit_type).
 }
 
 /// HelperBlock's variants are its FlagSet's bits (Support/FlagSet.k).
@@ -306,6 +307,40 @@ pub class InterfaceEmitter {
 
     fn set_ffi_lines(self, lines: [string]) {
         self._ffi_lines = lines
+    }
+
+    /// `struct __kairo_unit {};` once per unit: `void` as a value (a local, a
+    /// parameter, `()`), since C++'s `void` is no object type, and the Panic
+    /// preamble's `void` Ok. Guarded in a header: one C++ TU may include
+    /// several Kairo headers.
+    prot fn _unit_block(self) {
+        if self.written.has(HelperBlock::Unit) {
+            return
+        }
+
+        var header = self._plan->mode() == PlanMode::Header
+        if header {
+            self._cg->out()->directive(
+                self._tu_at(),
+                "#ifndef " + LowerTargets::unit_guard(),
+            )
+
+            self._cg->out()->directive(
+                self._tu_at(),
+                "#define " + LowerTargets::unit_guard(),
+            )
+        }
+
+        self._cg->out()->spell(
+            self._tu_at(),
+            "struct " + LowerTargets::unit_type() + " {};",
+        )
+
+        if header {
+            self._cg->out()->directive(self._tu_at(), "#endif")
+        }
+
+        self.written.set(HelperBlock::Unit)
     }
 
     /// The array record (LowerTargets::array_record) and what converts to
@@ -586,14 +621,6 @@ pub class InterfaceEmitter {
             )
 
             self._cg->out()->brk()
-            // `void` as a value (a local, a parameter, `()`): C++'s `void` is
-            // no object type, so the one value is this empty class.
-            self._cg->out()->spell(
-                self._tu_at(),
-                "struct " + LowerTargets::unit_type() + " {};",
-            )
-
-            self._cg->out()->brk()
             // The materialized-temporary helper: the one place it is spelled.
             // A forwarding reference binds the prvalue, so the address is the
             // temporary's, which lives to the end of the full-expression.
@@ -690,6 +717,14 @@ pub class InterfaceEmitter {
 
             self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::Helpers)
+        }
+
+        // The unit class (EmitPlan::needs_unit), guarded on its own for the
+        // same reason; the Panic preamble writes it too (_unit_block).
+        if self._plan->needs_unit {
+            self._cg->out()->unanchored(true)
+            self._unit_block()
+            self._cg->out()->unanchored(false)
         }
 
         // The array record (EmitPlan::needs_array_record), guarded on its own

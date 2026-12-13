@@ -53,7 +53,7 @@ extend InterfaceEmitter {
     ///                           specialization (no id from Sema) is a
     ///                           compile error, never a silent tag 0;
     ///   `__kairo_type_id<E>`    the id, read off the specialization;
-    ///   `__kairo_nv<T>`         T, or `__kairo_unit` (HelperBlock::Helpers) for void;
+    ///   `__kairo_unit`, `__kairo_nv<T>`   T, or an empty struct for void;
     ///   `__kairo_max_align<P...>(f)`      max(f, alignof(P)...).
     priv fn _panic_helpers(self, en: *Declarations::EnumDecl?) {
         var u  = builtin_info(BuiltinKind::U32)->cxx.copy()
@@ -65,6 +65,7 @@ extend InterfaceEmitter {
             "template <class E> inline constexpr " + u + " " + LowerTargets::type_id() + " = " + ti + "<E>::value;",
         )
 
+        self._unit_block()
         var vs = LowerTargets::void_unit_trait()
         self._cg->out()->spell(
             at,

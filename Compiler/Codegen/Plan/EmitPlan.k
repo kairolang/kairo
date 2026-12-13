@@ -131,6 +131,7 @@ import AST::Node::Expressions::{
     OffsetOfExpr,
     SizeOfExpr,
     SubscriptExpr,
+    TupleLiteralExpr,
     TypeCastExpr,
     TypeTraitExpr,
     raw_ordered,
@@ -519,8 +520,12 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// a pointee or a witness's conformer (Speller::is_array_record): the
     /// preamble must define LowerTargets::array_record and its conversions.
     /// Only then, so other TUs keep their text.
-    pub var  needs_array_record: bool = false
-    priv var _ef_value_fn:       bool = false
+    pub var needs_array_record: bool = false
+    /// A `void` local or parameter, a `fn` type with a `void` parameter or
+    /// `()` (Speller::is_unit): the preamble must define LowerTargets::
+    /// unit_type. Only then, so other TUs keep their text.
+    pub var  needs_unit:   bool = false
+    priv var _ef_value_fn: bool = false
     /// A constant expression the backend evaluates (an eval binding or fn,
     /// a constexpr fn, `eval e`, `eval if`, `eval for`, a requires clause)
     /// holds a `+ - * /` EmitIR spells through fop (Speller::
@@ -1001,6 +1006,12 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             self.needs_fmt_dyn = true
         }
 
+        // `()`, spelled as the unit class (EmitIR).
+        if e->kind == ExprKind::TupleLiteralExpr
+            && cast<TupleLiteralExpr>(e)->elements.size() == 0 {
+            self.needs_unit = true
+        }
+
         // A lane form spells the preamble's helpers even where no lane type
         // is named (`__builtin_simd_is_vector<T>()` in a generic).
         if e->kind == ExprKind::CallExpr && lane_form_callee(e).size() > 0 {
@@ -1347,6 +1358,12 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
         if !self.needs_value_param && DeclFacts::decl_generic_params(d).size() > 0 {
             self.needs_value_param = true
+        }
+
+        if d->kind == DeclKind::VariableDecl {
+            self._note_unit(cast<Declarations::VariableDecl>(d)->type_)
+        } else if d->kind == DeclKind::ParamDecl {
+            self._note_unit(cast<Declarations::ParamDecl>(d)->type_)
         }
 
         match d->kind {
