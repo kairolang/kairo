@@ -5,10 +5,11 @@
 ///   time-stamp counter and takes its frequency from CPUID (leaf 15h, then
 ///   16h); aarch64 reads the virtual counter and its frequency register;
 ///   RISC-V reads the time CSR, whose rate comes from the device tree (the
-///   firmware's on UEFI, the loader's on QEMU's virt board). Where nothing
-///   says how fast the counter runs, the os layer measures it over 10 ms
-///   (the firmware's Stall, also at ExitBootServices; PIT channel 2, the
-///   HPET, the ACPI PM timer), or the target's code says so with `set_counter_hz` before the
+///   firmware's on UEFI, the loader's on QEMU's virt board), loongarch64 the
+///   stable counter. Where nothing says how fast the counter runs, the os
+///   layer measures it over 10 ms (the firmware's Stall, also at
+///   ExitBootServices; PIT channel 2, the HPET, the ACPI PM timer), or the
+///   target's code says so with `set_counter_hz` before the
 ///   first read. This is the one source of the rate: the os layer's
 ///   scheduler is handed it, never finds its own.
 ///
@@ -52,7 +53,7 @@ pub fn counter_rate() -> u64 {
 priv fn ticks() -> u64 {
     eval if defined!(__x86_64__) || defined!(__i386__) {
         return arch_cpu::rdtsc()
-    } else if defined!(__aarch64__) || defined!(__riscv) {
+    } else if defined!(__aarch64__) || defined!(__riscv) || defined!(__loongarch64) {
         return arch_cpu::counter()
     } else if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(_WIN32) || defined!(__wasi__) {
         // a target with an OS reads the OS's clock and never comes here

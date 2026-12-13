@@ -11,12 +11,15 @@
 ///   that carries the entry across is one small allocation, freed by the
 ///   new thread before the entry runs.
 ///
-///   POSIX targets use pthreads, Windows CreateThread. UEFI and x86 with no
-///   OS use the os layer's scheduler (os::arch::thread): threads share the
-///   boot core, preempted by a 1 kHz timer on x86 with no firmware and
-///   switched when they wait, sleep or yield under UEFI. Where that
-///   scheduler has no switch routine yet (16-bit x86 code, loongarch64) the
-///   module is a compile error.
+///   POSIX targets use pthreads, Windows CreateThread. UEFI, x86 with no OS
+///   and aarch64 and riscv64 on QEMU's virt board use the os layer's
+///   scheduler (os::arch::thread). Where the scheduler owns the machine (no
+///   firmware, or UEFI after ExitBootServices) threads run on every core
+///   (loongarch64 UEFI: the boot core), preempted by each core's 1 kHz
+///   timer; before ExitBootServices x86_64 and loongarch64 preempt the boot
+///   core through the firmware's timer, and aarch64 and riscv64 switch there
+///   when a thread waits, sleeps or yields. Where the scheduler has no switch
+///   routine yet (16-bit x86 code) the module is a compile error.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -69,12 +72,12 @@ eval if defined!(_WIN32) {
     import os::windows::winbase as win_base
 }
 
-// A target whose os layer supplies the runtime but has no scheduler for its
-// architecture yet; on WASI and bare machines TIERS's guard says why.
+// A target with no OS whose os layer has no scheduler for its architecture
+// yet, or a build without the os layer's runtime; on WASI TIERS's guard
+// says why.
 eval if !arch_thread::PRESENT
-     && (defined!(__UEFI__)
-         || ((defined!(__i386__) || defined!(__x86_64__)) && !defined!(__unix__) && !defined!(_WIN32) && !defined!(__APPLE__))) {
-    compile_error!("osthread does not exist here yet: the no-OS scheduler has no switch routine for 16-bit x86 code or loongarch64, and needs the os layer's runtime (not --freestanding)")
+     && !defined!(__unix__) && !defined!(_WIN32) && !defined!(__APPLE__) && !defined!(__wasi__) {
+    compile_error!("osthread does not exist here yet: the no-OS scheduler has no switch routine for this architecture with no OS, and needs the os layer's runtime (not --freestanding)")
 }
 
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(_WIN32)
@@ -83,10 +86,11 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     pub type Entry = unsafe fn(unsafe *void)
 
     pub struct Options {
-        /// 0: the platform's default. Else rounded up to the page size and to
-        /// at least `min_stack()`. The defaults differ (8 MiB on glibc, 128 KiB
-        /// on musl, 512 KiB on macOS, 1 MiB on Windows): the runtime passes a
-        /// size.
+        /// 0: `mem::STACK_SIZE` on a hosted OS (8 MiB), so every thread has
+        /// the stack the main thread has whatever the C library's default is;
+        /// with no OS, the scheduler's default. Else rounded up to the page
+        /// size and to at least `min_stack()` (with no OS, to the runtime's
+        /// own grain: 16 bytes in 16-bit code).
         pub var stack_size: usize = 0
     }
 
@@ -118,7 +122,14 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     /// ResourceLimit: no memory or no thread left.
     pub fn create(entry: Entry, arg: unsafe *void, opts: Options) unsafe panic(SpawnError!) -> Thread {
         var size = opts.stack_size
-        if size != 0 {
+        // with no OS the runtime rounds and raises the size itself: 16-bit
+        // code's stacks share the 64 KiB under its image, a page each would
+        // be four times the smallest
+        eval if !arch_thread::PRESENT {
+            if size == 0 {
+                size = mem::STACK_SIZE
+            }
+
             const page = mem::page_size()
             if size < min_stack() {
                 size = min_stack()
@@ -245,19 +256,25 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
     /// The smallest stack `create` gives a thread: the OS's minimum
     /// (PTHREAD_STACK_MIN), at least 64 KiB, rounded up to the page size.
+    /// With no OS, the runtime's: 1 KiB in 16-bit code, 64 KiB elsewhere.
     pub fn min_stack() -> usize {
-        var least: usize = 65536
         eval if arch_thread::PRESENT {
-            least = arch_thread::min_stack()
-        } else if !defined!(_WIN32) {
-            const os = posix_libc::sysconf(posix_confname::SC_THREAD_STACK_MIN)
-            if os > 0 && os as usize > least {
-                least = os as usize
-            }
-        }
+            return arch_thread::min_stack()
+        } else {
+            var least: usize = 65536
+            eval if !defined!(_WIN32) {
+                const os = posix_libc::sysconf(
+                    posix_confname::SC_THREAD_STACK_MIN,
+                )
 
-        const page = mem::page_size()
-        return (least + page - 1) & ~(page - 1)
+                if os > 0 && os as usize > least {
+                    least = os as usize
+                }
+            }
+
+            const page = mem::page_size()
+            return (least + page - 1) & ~(page - 1)
+        }
     }
 
     // --- by hand ----------------------------------------------------------------

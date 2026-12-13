@@ -1401,6 +1401,10 @@ extend Speller {
     /// form, and x32's access is a REX-less movl, so a static link of the
     /// library fails. The cost: the library's objects cannot go into
     /// an x32 shared object.
+    /// 16-bit code: local-exec there too. Its initial-exec access reads the
+    /// offset at an absolute address, which 16-bit code encodes in 16 bits,
+    /// and no TLS relocation has that size: the object does not assemble.
+    /// It never has a shared object.
     /// ELF only: elsewhere the attribute either means nothing (Mach-O,
     /// wasm) or is not the mechanism (COFF).
     fn tls_model(self, v: *Declarations::VariableDecl?) -> string {
@@ -1408,7 +1412,8 @@ extend Speller {
             return ""
         }
 
-        var ie = if self._cg->opts.x32 => "local-exec" else => "initial-exec"
+        var ie = if self._cg->opts.x32 || self._cg->opts.code16 => "local-exec"
+                 else => "initial-exec"
         if self._toolchain_tu(self._cg->tu) {
             return LowerTargets::attr_tls_model(ie)
         }

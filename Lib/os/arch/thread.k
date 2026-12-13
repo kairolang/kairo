@@ -1,12 +1,13 @@
 /// --- The Kairo Project ----------------------- Lib/os/arch/thread.k --- ///
 ///
 ///   os::arch::thread: the scheduler of a target whose os layer supplies the
-///   runtime (UEFI, x86 with no OS; include/thread_rt.c), which sys::osthread,
-///   sys::sync and sys::time stand on there. Threads share the boot core:
-///   on x86 with no firmware a 1 kHz timer preempts them, under UEFI a thread
-///   runs until it waits, sleeps, yields or ends. `PRESENT` says whether the
-///   target has it: 16-bit code has no thread register, and an architecture
-///   with no switch routine yet (loongarch64) has none.
+///   runtime (UEFI, x86 with no OS, 16-bit code included;
+///   include/thread_rt.c), which sys::osthread, sys::sync and sys::time stand
+///   on there. Threads share the boot core: on x86 with no firmware a 1 kHz
+///   timer preempts them (16-bit code: the BIOS's 18.2 Hz one), under UEFI a
+///   thread runs until it waits, sleeps, yields or ends (x86_64 and
+///   loongarch64 UEFI preempt it through the firmware's timer). `PRESENT`
+///   says whether the target has it.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -16,8 +17,9 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) && !defined!(__kairo_env_code16__)
-     && (defined!(__x86_64__) || defined!(__i386__) || defined!(__aarch64__) || defined!(__riscv)) {
+eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__)
+     && (defined!(__x86_64__) || defined!(__i386__) || defined!(__aarch64__) || defined!(__riscv)
+         || (defined!(__loongarch64) && defined!(__UEFI__))) {
     ffi "c++" import "../include/thread.hh" as c
 
     /// The scheduler is linked on this target.
@@ -25,8 +27,8 @@ eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) && !defined!(__kairo_env_code16__
 
     /// Starts `entry(arg)` on a new thread with a stack of at least `stack`
     /// bytes (0: the default, 128 KiB; else at least `min_stack()`, rounded
-    /// to 4 KiB). Null when the thread's memory cannot be had. The first call
-    /// starts the scheduler.
+    /// to 4 KiB; in 16-bit code 2 KiB, 1 KiB and 16 bytes). Null when the
+    /// thread's memory cannot be had. The first call starts the scheduler.
     pub inline fn create(entry: unsafe fn(unsafe *void),
                          arg:   unsafe *void,
                          stack: usize) unsafe -> unsafe *void {
@@ -64,7 +66,9 @@ eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) && !defined!(__kairo_env_code16__
         return c::os_thread_min_stack()
     }
 
-    /// Blocks the calling thread for at least `ns` nanoseconds.
+    /// Blocks the calling thread for at least `ns` nanoseconds. In 16-bit
+    /// code before the first `create` there is no scheduler to block in and
+    /// it returns at once: sys::time spins on the counter there.
     pub inline fn sleep_ns(ns: u64) {
         c::os_thread_sleep_ns(ns)
     }

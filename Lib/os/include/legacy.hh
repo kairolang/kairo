@@ -117,7 +117,19 @@ static inline bool bios_buffer(bios_regs &r, bios_u32 &offset, const void *buf, 
  * (__kairo_unreal, a 16-bit near call that keeps every register, the flags
  * and IF); a boot sector has none, and the weak reference is 0 there. CX,
  * which holds a result by then, is saved around the call's address. */
+#if defined(__kairo_env_code16__) && defined(__KAIRO_SYSTEM_STATIC_HEAP__)
+/* With threads (Lib/os/include/thread_rt.c) each call runs alone, on the
+ * boot core, which the BIOS's interrupts reach: the stub's vector byte is
+ * shared, and the BIOS is not reentrant. A boot sector (--freestanding)
+ * pays nothing. */
+extern "C" void os_bios_enter(void) noexcept;
+extern "C" void os_bios_leave(void) noexcept;
+#endif
+
 __attribute__((noinline)) static inline void bios_int(bios_u8 vec, bios_regs *r) {
+#if defined(__kairo_env_code16__) && defined(__KAIRO_SYSTEM_STATIC_HEAP__)
+    os_bios_enter();
+#endif
     __asm__ volatile("pushal\n\t"
                      "movb %b1, %%cs:1f+1\n\t"
                      "pushw %%es\n\t"
@@ -150,6 +162,9 @@ __attribute__((noinline)) static inline void bios_int(bios_u8 vec, bios_regs *r)
                      :
                      : "a"(r), "di"((bios_u32)vec)
                      : "memory", "cc");
+#if defined(__kairo_env_code16__) && defined(__KAIRO_SYSTEM_STATIC_HEAP__)
+    os_bios_leave();
+#endif
 }
 
 static inline void int10(bios_regs &r) { bios_int(0x10, &r); } /* video, VBE */

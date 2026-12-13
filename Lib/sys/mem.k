@@ -14,19 +14,41 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-import module::error::*
 import module::cold
+import module::error::*
 
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     import os::posix::misc as posix_mman
 }
+
 eval if defined!(__linux__) {
-    import os::linux::sys as linux_sys
     import os::linux::mman as linux_mman
+    import os::linux::sys as linux_sys
     import os::posix::errno as posix_errno
 }
+
 eval if defined!(_WIN32) {
     import os::windows::winnt_misc as winnt
+}
+
+// The stack the toolchain fixes for the main thread and every thread it
+// creates, in bytes: the driver's __KAIRO_STACK_SIZE__ when it defines one.
+// 8 MiB on a hosted OS, 1 MiB on WebAssembly. A target with no OS keeps the
+// stack its image or firmware gives, so it has no constant.
+eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__)
+     || defined!(_WIN32) || defined!(__wasm__) {
+    eval if !defined!(__KAIRO_STACK_SIZE__) {
+        eval if defined!(__wasm__) {
+            macro __KAIRO_STACK_SIZE__! { 1048576 }
+        } else {
+            macro __KAIRO_STACK_SIZE__! { 8388608 }
+        }
+    }
+
+    /// The stack size the toolchain gives the main thread and every thread
+    /// it creates: 8 MiB on Linux, macOS, the BSDs and Windows, 1 MiB on
+    /// WebAssembly.
+    pub eval STACK_SIZE: usize = __KAIRO_STACK_SIZE__!
 }
 
 /// What a range of pages allows.
@@ -108,12 +130,22 @@ pub inline fn protect(addr: usize, size: usize, access: Access) unsafe panic(Mem
 
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     priv fn prot_of(access: Access) -> i32 {
-        if access == Access::Read { return posix_mman::PROT_READ }
-        if access == Access::ReadWrite { return posix_mman::PROT_READ | posix_mman::PROT_WRITE }
-        if access == Access::ReadExec { return posix_mman::PROT_READ | posix_mman::PROT_EXEC }
+        if access == Access::Read {
+            return posix_mman::PROT_READ
+        }
+
+        if access == Access::ReadWrite {
+            return posix_mman::PROT_READ | posix_mman::PROT_WRITE
+        }
+
+        if access == Access::ReadExec {
+            return posix_mman::PROT_READ | posix_mman::PROT_EXEC
+        }
+
         if access == Access::ReadWriteExec {
             return posix_mman::PROT_READ | posix_mman::PROT_WRITE | posix_mman::PROT_EXEC
         }
+
         return posix_mman::PROT_NONE
     }
 }
@@ -130,21 +162,40 @@ eval if defined!(__linux__) {
                 has_madv_free = 1
                 return
             }
+
             // an older kernel does not know the advice and says EINVAL
-            if has_madv_free == 1 || r != -(posix_errno::EINVAL as isize) { cold::mem_neg(r) }
+            if has_madv_free == 1 || r != -(posix_errno::EINVAL as isize) {
+                cold::mem_neg(r)
+            }
+
             has_madv_free = 2
         }
+
         const r = unsafe linux_sys::madvise(p, size, posix_mman::MADV_DONTNEED)
-        if (r as usize) >= cold::ERR_MIN { cold::mem_neg(r) }
+        if (r as usize) >= cold::ERR_MIN {
+            cold::mem_neg(r)
+        }
     }
 }
 
 eval if defined!(_WIN32) {
     priv fn page_of(access: Access) -> u32 {
-        if access == Access::Read { return winnt::PAGE_READONLY }
-        if access == Access::ReadWrite { return winnt::PAGE_READWRITE }
-        if access == Access::ReadExec { return winnt::PAGE_EXECUTE_READ }
-        if access == Access::ReadWriteExec { return winnt::PAGE_EXECUTE_READWRITE }
+        if access == Access::Read {
+            return winnt::PAGE_READONLY
+        }
+
+        if access == Access::ReadWrite {
+            return winnt::PAGE_READWRITE
+        }
+
+        if access == Access::ReadExec {
+            return winnt::PAGE_EXECUTE_READ
+        }
+
+        if access == Access::ReadWriteExec {
+            return winnt::PAGE_EXECUTE_READWRITE
+        }
+
         return winnt::PAGE_NOACCESS
     }
 }

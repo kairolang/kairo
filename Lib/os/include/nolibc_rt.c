@@ -171,7 +171,10 @@ unsigned char *kairo_static_heap_realloc(unsigned char *ptr, size_t old_size, si
 
 #if defined(__kairo_env_code16__)
 /* 16-bit code: StaticHeap is the heap, and a malloc block carries its size
- * in a header of two words, since free does not get it */
+ * in a header of two words, since free does not get it. Its C names take
+ * the heap's lock (static_heap.k), defined here. */
+#include "rt/heap_lock.h"
+
 static size_t *os_malloc_head(void *p) { return (size_t *)p - 2; }
 
 static void *os_static_malloc(size_t size, int zeroed) {
@@ -312,7 +315,7 @@ __attribute__((weak)) unsigned char *kairo_global_realloc(unsigned char *ptr, si
 /* --- errno --------------------------------------------------------------- */
 
 /* nolibc/errno.h's errno: one per thread where threads exist */
-#if defined(__kairo_env_code16__)
+#if defined(__kairo_env_code16__) && !defined(__KAIRO_SYSTEM_STATIC_HEAP__)
 static int os_errno;
 #else
 static __thread int os_errno;
@@ -432,20 +435,33 @@ static int       os_crash_depth;
 int os_tls_live;
 
 /* The scheduler (thread_rt.c) is there with the whole os runtime: not in
- * 16-bit code, and not in a --freestanding build, which runs one thread. */
-#if defined(__KAIRO_SYSTEM_STATIC_HEAP__) && !defined(__kairo_env_code16__)
+ * a --freestanding build, which runs one thread. */
+#if defined(__KAIRO_SYSTEM_STATIC_HEAP__)
 #define OS_CRASH_THREADS 1
 int  os_thread_crash_park(void); /* returns only when it cannot park */
 void os_thread_crash_stop(void); /* the owner stops the other cores */
-void kairo_rt_heap_crash_keep(void); /* rt/mimalloc_prim.h: the heap's lock */
+void kairo_rt_heap_crash_keep(void); /* rt/heap_lock.h: the heap's lock */
 #endif
 
-__attribute__((noreturn)) static void os_crash_halt(void) {
+/* The core stops for good: interrupts masked, then halted (a wake-up just
+ * halts again). The one halt of the os runtime (thread_rt.c, uefi_rt.c). */
+__attribute__((noreturn)) void os_halt(void) {
+#if defined(__aarch64__)
+    __asm__ volatile("msr daifset, #2" ::: "memory");
+#elif defined(__riscv)
+    __asm__ volatile("csrci sstatus, 2" ::: "memory");
+#elif defined(__loongarch__)
+    register uintptr_t m __asm__("$t0") = 4; /* CRMD.IE */
+    uintptr_t          v                = 0;
+    __asm__ volatile("csrxchg %0, %1, 0x0" : "+r"(v) : "r"(m) : "memory");
+#endif
     for (;;) {
 #if defined(__i386__) || defined(__x86_64__)
-        __asm__ volatile("cli; hlt");
+        __asm__ volatile("cli; hlt" ::: "memory");
 #elif defined(__aarch64__) || defined(__riscv)
-        __asm__ volatile("wfi");
+        __asm__ volatile("wfi" ::: "memory");
+#elif defined(__loongarch__)
+        __asm__ volatile("idle 0" ::: "memory");
 #else
         __builtin_trap();
 #endif
@@ -477,6 +493,10 @@ void kairo_rt_crash_enter(void) {
     __asm__ volatile("msr daifset, #2" ::: "memory");
 #elif defined(__riscv)
     __asm__ volatile("csrci sstatus, 2" ::: "memory");
+#elif defined(__loongarch__)
+    register uintptr_t m __asm__("$t0") = 4; /* CRMD.IE */
+    uintptr_t          v                = 0;
+    __asm__ volatile("csrxchg %0, %1, 0x0" : "+r"(v) : "r"(m) : "memory");
 #endif
     uintptr_t me = os_crash_me(), none = 0;
     if (!__atomic_compare_exchange_n(&os_crash_owner, &none, me, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)
@@ -484,7 +504,7 @@ void kairo_rt_crash_enter(void) {
 #if defined(OS_CRASH_THREADS)
         os_thread_crash_park();
 #endif
-        os_crash_halt();
+        os_halt();
     }
 #if defined(OS_CRASH_THREADS)
     if (none == 0) {
@@ -493,7 +513,7 @@ void kairo_rt_crash_enter(void) {
     }
 #endif
     if (++os_crash_depth > 4) {
-        os_crash_halt();
+        os_halt();
     }
 }
 

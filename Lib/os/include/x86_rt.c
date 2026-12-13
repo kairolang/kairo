@@ -103,10 +103,22 @@ static const struct {
 
 #define OS_FAULTS (sizeof os_x86_faults / sizeof os_x86_faults[0])
 
+/* Set by the scheduler (thread_rt.c) where threads have guard pages: called
+ * with the address of every #PF, it reports a stack overflow and does not
+ * return when the address is the running thread's guard page. */
+void (*os_x86_pf_hook)(uintptr_t addr);
+
 /* What a stub calls with its row. Takes the row in the first argument of
  * both x86_64 conventions (the stub sets RDI and RCX): a UEFI image uses
  * Microsoft's. */
 __attribute__((noreturn, used)) void os_x86_fault(size_t row) {
+#if !defined(__kairo_env_code16__)
+    if (os_x86_faults[row].vec == 14 && os_x86_pf_hook) {
+        uintptr_t addr;
+        __asm__ volatile("mov %%cr2, %0" : "=r"(addr));
+        os_x86_pf_hook(addr);
+    }
+#endif
     os_fault((const unsigned char *)os_x86_faults[row].msg, os_x86_faults[row].len, os_x86_faults[row].sig);
 }
 

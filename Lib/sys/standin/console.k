@@ -33,6 +33,7 @@ eval if defined!(__UEFI__) {
     import os::uefi::misc as efi_misc
     import os::uefi::simpletextout as efi_out_protocol
 } else if backend!(legacy16) {
+    import os::arch::thread as arch_thread
     import os::legacy::int10
     import os::legacy::int16
 } else if backend!(legacy) {
@@ -450,9 +451,19 @@ eval if backend!(legacy16) {
     }
 
     // waits for a key: AL the character, AH the scan code; an extended key
-    // has AL 0 or 0xE0
+    // has AL 0 or 0xE0. With threads the key is polled between sleeps: a
+    // wait in the BIOS holds the BIOS for every thread, and the tick never
+    // switches out of BIOS code.
     priv fn bios_key() -> u32 {
         loop {
+            eval if arch_thread::PRESENT {
+                if arch_thread::started() {
+                    while unsafe int16::peek_key() == 0 {
+                        arch_thread::sleep_ns(10000000)
+                    }
+                }
+            }
+
             const k  = unsafe int16::read_key()
             const ch = (k & 0xFF) as u32
             if ch != 0 && ch != 0xE0 {

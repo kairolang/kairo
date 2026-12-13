@@ -26,9 +26,20 @@ lost watch freestanding: a bare machine has no file system to watch
 lost net wasi: WASI preview 1 cannot create, bind or connect a socket, nor look up a name; target wasm32-wasip2, whose wasi:sockets can
 
 # Not written yet: each of these has a backend in the design. The line goes when it lands.
-lost osthread freestanding: its stand-in (the no-OS scheduler on bare aarch64 and riscv64, with cores from PSCI and SBI HSM) is not written yet
 # osthread on x86 uefi and legacy runs threads on every core (MP services before
 # ExitBootServices, INIT-SIPI after it and with no firmware), with the x86_64 UEFI boot core
-# preempted through wrapped firmware interrupt gates; still to come: the other cores of aarch64
-# and riscv64 UEFI, preemption of the i686 UEFI boot core before ExitBootServices, guard pages,
-# and 16-bit code and loongarch64, where osthread is a compile error until their switch routine lands.
+# preempted through wrapped firmware interrupt gates; loongarch64 UEFI runs them on every core
+# (started through the firmware's start-code mailboxes, before and after ExitBootServices), the
+# boot core preempted through the firmware's EENTRY before ExitBootServices, every other core and
+# the boot core after it by its own stable timer; aarch64 and riscv64 (uefi after ExitBootServices,
+# and freestanding on QEMU's virt board) on every core by PSCI or SBI HSM, preempted by each core's
+# timer through a GICv2 or GICv3 or SBI, the uefi boot core before the exit through vectors in front
+# of the firmware's. 16-bit code (legacy16) runs them too: the BIOS's 18.2 Hz timer preempts the
+# boot core, x2APIC cores (reached through MSRs) join it, stacks lie under 64 KiB (1 KiB the
+# smallest), and BIOS calls run one at a time on the boot core.
+# Every thread stack has a canary, checked at each switch; on x86_64 where sys owns the page tables
+# (after ExitBootServices, and with no firmware) a guard page under it faults at the first access
+# past the stack; a thread made before ExitBootServices gets its guard at the exit. Before the exit
+# the tables are the firmware's, and i686, 16-bit code, aarch64, riscv64 and loongarch64 have the
+# canary alone. Still to come: preemption of the i686 UEFI boot core before ExitBootServices, and
+# guard pages beyond x86_64. Bare loongarch64 has no target with the os layer.

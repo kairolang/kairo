@@ -8,7 +8,9 @@
 // handler. With -DFWHOLD (UEFI, with inputs/threads_fwhold.c) one thread
 // holds the firmware gate's lock, yielding inside a firmware call, when the
 // other crashes: the handler's output (os_rt_say, through that gate on
-// UEFI) must not wait for that lock.
+// UEFI) must not wait for that lock. With -DFAULT (with inputs/fault.c)
+// each thread crashes by dividing by zero, a CPU fault, so the handler runs
+// on the core's fault stack.
 
 import sys::osthread
 
@@ -62,8 +64,19 @@ fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
     while true {}
 }
 
-fn crasher(arg: unsafe *void) {
-    crash!("boom")
+eval if defined!(FAULT) {
+    ffi "c" fn fault_divide(n: i32) -> i32
+
+    var quotient: i32 = 0
+
+    fn crasher(arg: unsafe *void) {
+        quotient = unsafe fault_divide(1)
+        crash!("boom")
+    }
+} else {
+    fn crasher(arg: unsafe *void) {
+        crash!("boom")
+    }
 }
 
 fn run() {

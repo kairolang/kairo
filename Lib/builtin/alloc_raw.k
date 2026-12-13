@@ -322,9 +322,9 @@ pub struct ScopeChunk {
 }
 
 // The stack is per thread. Hosted targets have thread-local storage, and so
-// does a target whose os layer supplies the runtime (UEFI, x86 with no OS:
-// Lib/os/include/thread_rt.c sets the thread register of every thread),
-// except 16-bit code; a target with neither runs one thread.
+// does a target whose os layer supplies the runtime (UEFI, x86 with no OS,
+// 16-bit code included: Lib/os/include/thread_rt.c sets the thread register
+// of every thread); a target with neither runs one thread.
 //
 // The optimiser reads three facts off scope_top (Compiler/Optimize/LLVM/
 // AllocSplit.k), which every edit here keeps: only scope_push and scope_pop
@@ -335,7 +335,7 @@ pub struct ScopeChunk {
 eval if defined!(__linux__) || defined!(_WIN32) || defined!(__APPLE__)
      || defined!(__FreeBSD__) || defined!(__NetBSD__) || defined!(__OpenBSD__)
      || defined!(__ANDROID__) || defined!(__wasi__) || defined!(__EMSCRIPTEN__)
-     || (defined!(__KAIRO_SYSTEM_STATIC_HEAP__) && !defined!(__kairo_env_code16__)) {
+     || defined!(__KAIRO_SYSTEM_STATIC_HEAP__) {
     thread scope_top:   unsafe *ScopeFrame = &null
     thread scope_depth: usize              = 0
     thread scope_chunk: unsafe *ScopeChunk = &null

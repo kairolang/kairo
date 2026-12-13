@@ -55,6 +55,11 @@ eval if defined!(__x86_64__) || defined!(__i386__) {
     pub inline fn counter() -> u64 {
         return c::os::arch::counter()
     }
+} else if defined!(__loongarch64) {
+    /// The stable counter (RDTIME.D).
+    pub inline fn counter() -> u64 {
+        return c::os::arch::counter()
+    }
 } else if defined!(__wasm__) {
     /// Grows linear memory by `pages` pages of 64 KiB. The page count before
     /// the call, or all ones when the memory cannot grow.

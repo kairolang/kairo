@@ -713,30 +713,67 @@ eval if defined!(__KAIRO_SYSTEM_STATIC_HEAP__) {
         return (p, n)
     }
 
+    // 16-bit code's threads share this heap as their only one: each C name
+    // holds the heap's lock (Lib/rt/heap_lock.h, which the os layer's
+    // nolibc_rt.c defines there). Elsewhere these are mimalloc's page
+    // source, and its prim layer holds the lock around them.
+    eval if defined!(__kairo_env_code16__) {
+        ffi "c" {
+            fn kairo_rt_heap_take()
+            fn kairo_rt_heap_give()
+        }
+
+        priv inline fn c_lock() {
+            unsafe kairo_rt_heap_take()
+        }
+
+        priv inline fn c_unlock() {
+            unsafe kairo_rt_heap_give()
+        }
+    } else {
+        priv inline fn c_lock() { }
+
+        priv inline fn c_unlock() { }
+    }
+
     ffi "c" fn kairo_static_heap_alloc(size: usize, align: usize) -> unsafe *u8 {
-        return StaticHeap::alloc(size, align)
+        c_lock()
+        var unsafe *p = StaticHeap::alloc(size, align)
+        c_unlock()
+        return p
     }
 
     ffi "c" fn kairo_static_heap_alloc_zeroed(size: usize, align: usize) -> unsafe *u8 {
-        return StaticHeap::alloc_zeroed(size, align)
+        c_lock()
+        var unsafe *p = StaticHeap::alloc_zeroed(size, align)
+        c_unlock()
+        return p
     }
 
     ffi "c" fn kairo_static_heap_free(ptr: unsafe *u8, size: usize, align: usize) {
+        c_lock()
         StaticHeap::free(ptr, size, align)
+        c_unlock()
     }
 
     ffi "c" fn kairo_static_heap_resize(ptr:      unsafe *u8,
                                         old_size: usize,
                                         new_size: usize,
                                         align:    usize) -> bool {
-        return StaticHeap::resize(ptr, old_size, new_size, align)
+        c_lock()
+        const ok = StaticHeap::resize(ptr, old_size, new_size, align)
+        c_unlock()
+        return ok
     }
 
     ffi "c" fn kairo_static_heap_realloc(ptr:      unsafe *u8,
                                          old_size: usize,
                                          new_size: usize,
                                          align:    usize) -> unsafe *u8 {
-        return StaticHeap::realloc(ptr, old_size, new_size, align)
+        c_lock()
+        var unsafe *p = StaticHeap::realloc(ptr, old_size, new_size, align)
+        c_unlock()
+        return p
     }
 
     ffi "c" fn kairo_static_heap_add_region(ptr: unsafe *u8, len: usize) -> bool {

@@ -13,8 +13,22 @@
  *               __KAIRO_SYSTEM_STATIC_HEAP__) and gets only the exit.
  *     crash     the message goes to the console (ConOut), then the image
  *               exits with EFI_ABORTED. After ExitBootServices, or with no
- *               console, it goes to the serial port on x86 (x86_rt.c), and
- *               the machine halts.
+ *               console, it goes to the serial port on x86 (x86_rt.c),
+ *               the SBI firmware's console on riscv64, elsewhere the UART
+ *               ACPI's SPCR table or the device tree names (board_uart.h;
+ *               with neither, none), and the machine halts. A
+ *               --freestanding image is built against the same firmware
+ *               headers, so it has all of this but the heap.
+ *     traps     os_uefi_vectors, from the start code: x86's fault gates
+ *               (x86_rt.c), on aarch64 and riscv64 armrv_trap.h's vectors
+ *               that take the image's faults and pass the firmware's own
+ *               faults and every interrupt on to the firmware's;
+ *               put back before the image returns to the firmware. Once
+ *               boot services are gone the runtime's own vectors take
+ *               every trap there.
+ *     tables    os_uefi_acpi_rsdp (acpi.h reads the tables from it) and
+ *               os_uefi_fdt find the firmware's ACPI tables and device
+ *               tree (the scheduler's cores, the UART).
  *
  *   The system table comes from uefi_start.c. The firmware interface types
  *   come from the sysroot's <Uefi.h>; built without it, the heap is the
@@ -38,8 +52,18 @@
 
 #if defined(__i386__) || defined(__x86_64__)
 void os_x86_say(const unsigned char *msg, size_t len);
+void os_x86_faults_install(void);
 void os_x86_faults_uninstall(void);
 #endif
+
+#if defined(__aarch64__) || defined(__riscv)
+#define OS_TRAP_FW 1
+#include "armrv.h"
+#include "armrv_trap.h"
+#endif
+#include "acpi.h"
+#include "board_uart.h"
+#include "fdt.h"
 
 #ifdef __KAIRO_SYSTEM_STATIC_HEAP__
 _Bool kairo_static_heap_add_region(unsigned char *ptr, size_t len);
@@ -54,6 +78,9 @@ void os_thread_boot_undo(void);
 void os_thread_ebs_before(void);
 void os_thread_ebs_after(int ok);
 void os_thread_release_cores(void);
+#if defined(__loongarch__)
+void os_la_vectors(int on); /* thread_rt.c */
+#endif
 #else
 /* A --freestanding build has no scheduler (thread_rt.c joins it only for a
  * symbol the program uses): one thread, firmware called in place. */
@@ -63,12 +90,55 @@ static void os_thread_boot_undo(void) {}
 static void os_thread_ebs_before(void) {}
 static void os_thread_ebs_after(int ok) { (void)ok; }
 static void os_thread_release_cores(void) {}
+#if defined(__loongarch__)
+static void os_la_vectors(int on) { (void)on; }
+#endif
+#endif
+__attribute__((noreturn)) void os_halt(void); /* nolibc_rt.c */
+
+#ifdef OS_UEFI_FIRMWARE
+int os_uefi_image_range(uintptr_t *base, uintptr_t *size);
 #endif
 
 void *os_uefi_image;
 void *os_uefi_system_table;
 /* set once ExitBootServices succeeded: no console, no boot services */
 int os_uefi_exited;
+
+/* --- traps --------------------------------------------------------------- */
+
+/* The image's fault vectors while boot services are up (on), the
+ * firmware's back before the image returns to it (off). */
+void os_uefi_vectors(int on) {
+#if defined(__i386__) || defined(__x86_64__)
+    if (on) {
+        os_x86_faults_install();
+    } else {
+        os_x86_faults_uninstall();
+    }
+#elif defined(__aarch64__) || defined(__riscv)
+    /* the runtime's own since ExitBootServices */
+    if (os_uefi_exited) {
+        return;
+    }
+    if (on) {
+#ifdef OS_UEFI_FIRMWARE
+        uintptr_t b = 0, s = 0;
+        if (os_uefi_image_range(&b, &s)) {
+            os_trap_img_lo   = b;
+            os_trap_img_size = s;
+        }
+#endif
+        os_trap_install_fw();
+    } else {
+        os_trap_restore_fw();
+    }
+#elif defined(__loongarch__)
+    os_la_vectors(on);
+#else
+    (void)on;
+#endif
+}
 
 /* --- heap ---------------------------------------------------------------- */
 
@@ -159,6 +229,11 @@ static size_t os_uefi_ebs_body(void) {
         return status;
     }
     os_uefi_exited = 1;
+#if defined(__aarch64__) || defined(__riscv)
+    /* the firmware's vectors go with it; interrupts stay off until the
+     * scheduler owns the timer */
+    os_trap_install();
+#endif
 #ifdef __KAIRO_SYSTEM_STATIC_HEAP__
     for (UINTN at = 0; at + dsize <= os_uefi_map_size; at += dsize) {
         EFI_MEMORY_DESCRIPTOR *d = (EFI_MEMORY_DESCRIPTOR *)((unsigned char *)os_uefi_map + at);
@@ -191,16 +266,47 @@ static size_t os_uefi_exit_boot_services_fw(void) { return (size_t)-1; }
 
 /* Made on the boot core with boot services up, directly: the scheduler
  * calls them from its own start and from inside the firmware gate. */
-#if defined(OS_UEFI_FIRMWARE) && defined(__KAIRO_SYSTEM_STATIC_HEAP__) && (defined(__i386__) || defined(__x86_64__))
-#include <Pi/PiMultiPhase.h>
-#include <Protocol/MpService.h>
-
-static EFI_MP_SERVICES_PROTOCOL *os_uefi_mp;
+#if defined(OS_UEFI_FIRMWARE)
+#include <Protocol/LoadedImage.h>
 
 static EFI_BOOT_SERVICES *os_uefi_bs(void) {
     EFI_SYSTEM_TABLE *st = os_uefi_system_table;
     return !os_uefi_exited && st ? st->BootServices : 0;
 }
+
+/* Where the firmware loaded this image (LoadedImage's ImageBase and
+ * ImageSize): the scheduler switches, and the fault vectors report, only
+ * in the image's own code. 0 without the protocol. */
+int os_uefi_image_range(uintptr_t *base, uintptr_t *size) {
+    EFI_BOOT_SERVICES         *bs = os_uefi_bs();
+    EFI_GUID                   g  = EFI_LOADED_IMAGE_PROTOCOL_GUID;
+    EFI_LOADED_IMAGE_PROTOCOL *li = 0;
+    if (!bs || !os_uefi_image || bs->HandleProtocol(os_uefi_image, &g, (void **)&li) != EFI_SUCCESS || !li) {
+        return 0;
+    }
+    *base = (uintptr_t)li->ImageBase;
+    *size = (uintptr_t)li->ImageSize;
+    return 1;
+}
+#endif
+
+#if defined(OS_UEFI_FIRMWARE) && defined(__KAIRO_SYSTEM_STATIC_HEAP__)
+/* Whether the firmware runs at TPL_APPLICATION, as its own timer handler
+ * reads it. RestoreTPL may turn interrupts on. */
+int os_uefi_tpl_low(void) {
+    EFI_BOOT_SERVICES *bs = os_uefi_bs();
+    if (!bs) {
+        return 0;
+    }
+    EFI_TPL old = bs->RaiseTPL(TPL_HIGH_LEVEL);
+    bs->RestoreTPL(old);
+    return old <= TPL_APPLICATION;
+}
+
+#include <Pi/PiMultiPhase.h>
+#include <Protocol/MpService.h>
+
+static EFI_MP_SERVICES_PROTOCOL *os_uefi_mp;
 
 /* The cores MP Services can lend: enabled and healthy, not the boot core
  * (StatusFlag bits 1 and 2, not 0); their APIC ids and processor numbers.
@@ -228,6 +334,20 @@ int os_uefi_mp_list(uint32_t *apic_ids, uintptr_t *numbers, int max) {
     }
     return n;
 }
+
+/* One page no one reuses, before or after the image (EfiReservedMemoryType):
+ * where a core the scheduler took from the firmware's start code waits once
+ * the image is gone. 0 when there is none. */
+uintptr_t os_uefi_reserved_page(void) {
+    EFI_BOOT_SERVICES   *bs = os_uefi_bs();
+    EFI_PHYSICAL_ADDRESS a  = 0;
+    if (!bs || bs->AllocatePages(AllocateAnyPages, EfiReservedMemoryType, 1, &a) != EFI_SUCCESS) {
+        return 0;
+    }
+    return (uintptr_t)a;
+}
+
+#if defined(__i386__) || defined(__x86_64__)
 
 /* StartupThisAP in event mode with no timeout: returns at once, the
  * procedure runs until it returns. 0 when the firmware refuses (a firmware
@@ -274,17 +394,87 @@ uintptr_t os_uefi_low_page(void) {
     }
     return a >= 0x1000 ? (uintptr_t)a : 0;
 }
+#endif
+#endif
 
-/* Whether the firmware runs at TPL_APPLICATION, as its own timer handler
- * reads it. RestoreTPL may turn interrupts on. */
-int os_uefi_tpl_low(void) {
-    EFI_BOOT_SERVICES *bs = os_uefi_bs();
-    if (!bs) {
-        return 0;
+/* --- the firmware's tables ---------------------------------------------- */
+
+/* The configuration table entry with `guid` (16 bytes), or 0. Its memory is
+ * the firmware's reserved or ACPI memory, which the heap never takes, so it
+ * stays readable after ExitBootServices. */
+static const void *os_uefi_config(const unsigned char *guid) {
+#ifdef OS_UEFI_FIRMWARE
+    EFI_SYSTEM_TABLE *st = os_uefi_system_table;
+    for (UINTN i = 0; st && i < st->NumberOfTableEntries; ++i) {
+        const unsigned char *g = (const unsigned char *)&st->ConfigurationTable[i].VendorGuid;
+        int                  n = 0;
+        while (n < 16 && g[n] == guid[n]) {
+            ++n;
+        }
+        if (n == 16) {
+            return st->ConfigurationTable[i].VendorTable;
+        }
     }
-    EFI_TPL old = bs->RaiseTPL(TPL_HIGH_LEVEL);
-    bs->RestoreTPL(old);
-    return old <= TPL_APPLICATION;
+#else
+    (void)guid;
+#endif
+    return 0;
+}
+
+/* ACPI 2.0's root pointer (acpi.h reads the tables from it), or 0. */
+const void *os_uefi_acpi_rsdp(void) {
+    static const unsigned char acpi20[16] = {0x71, 0xe8, 0x68, 0x88, 0xf1, 0xe4, 0xd3, 0x11,
+                                             0xbc, 0x22, 0x00, 0x80, 0xc7, 0x3c, 0x88, 0x81};
+    return os_uefi_config(acpi20);
+}
+
+/* The firmware's device tree (EFI_DTB_TABLE_GUID), or 0. */
+const void *os_uefi_fdt(void) {
+    static const unsigned char dtb[16] = {0xd5, 0x21, 0xb6, 0xb1, 0x9c, 0xf1, 0xa5, 0x41,
+                                          0x83, 0x0b, 0xd9, 0x15, 0x2c, 0x69, 0xaa, 0xe0};
+    return os_uefi_config(dtb);
+}
+
+/* --- the console without the firmware's ------------------------------------ */
+
+#if defined(__aarch64__) || defined(__loongarch__)
+/* The UART SPCR names, else the device tree's; none without either: no
+ * board address is guessed on firmware, where it may be anything. Found
+ * once. */
+static void os_uefi_uart_say(const unsigned char *msg, size_t len) {
+    static int            found;
+    static struct os_uart u;
+    if (!found) {
+        found = 1;
+        if (!os_uart_spcr(os_acpi_find((const unsigned char *)os_uefi_acpi_rsdp(), "SPCR"), &u)) {
+            os_uart_fdt(os_uefi_fdt(), &u);
+        }
+    }
+    os_uart_write(&u, msg, len);
+}
+#elif defined(__riscv)
+/* The SBI firmware's console: the debug console extension, else the legacy
+ * console_putchar (extension 0x01), which every SBI firmware that lacks
+ * the former has. Needs no table, so a --freestanding image has it too. */
+static void os_sbi_say(const unsigned char *msg, size_t len) {
+    static int dbcn = -1;
+    if (dbcn < 0) {
+        dbcn = os_sbi_has(OS_SBI_DBCN);
+    }
+    for (size_t i = 0; i < len; ++i) {
+        if (msg[i] == '\n') {
+            if (dbcn) {
+                os_sbi(OS_SBI_DBCN, 2, '\r', 0, 0);
+            } else {
+                os_sbi(1, 0, '\r', 0, 0);
+            }
+        }
+        if (dbcn) {
+            os_sbi(OS_SBI_DBCN, 2, msg[i], 0, 0);
+        } else {
+            os_sbi(1, 0, msg[i], 0, 0);
+        }
+    }
 }
 #endif
 
@@ -350,33 +540,10 @@ int os_uefi_stall(size_t us) {
 }
 
 #if defined(__KAIRO_SYSTEM_STATIC_HEAP__) && defined(__riscv)
-#ifdef OS_UEFI_FIRMWARE
-#include <Guid/Fdt.h>
-#endif
-
 /* The counter's rate from the device tree the firmware lists in the
  * configuration tables (the time CSR has no register for it). 0 when there
  * is no tree, or it is not sound or has no rate. */
-uint64_t os_uefi_fdt_hz(void) {
-#ifdef OS_UEFI_FIRMWARE
-    EFI_SYSTEM_TABLE *st = os_uefi_system_table;
-    if (!st || !st->ConfigurationTable) {
-        return 0;
-    }
-    EFI_GUID g = FDT_TABLE_GUID;
-    for (UINTN i = 0; i < st->NumberOfTableEntries; ++i) {
-        const unsigned char *a = (const unsigned char *)&g, *b = (const unsigned char *)&st->ConfigurationTable[i].VendorGuid;
-        size_t               n = 0;
-        while (n < sizeof g && a[n] == b[n]) {
-            ++n;
-        }
-        if (n == sizeof g) {
-            return os_fdt_timebase_hz(st->ConfigurationTable[i].VendorTable);
-        }
-    }
-#endif
-    return 0;
-}
+uint64_t os_uefi_fdt_hz(void) { return os_fdt_timebase_hz(os_uefi_fdt()); }
 #endif
 
 struct os_rt_say_args {
@@ -395,7 +562,8 @@ void os_rt_say(const unsigned char *msg, size_t len) {
 /* --- crash --------------------------------------------------------------- */
 
 /* The runtime's console: the firmware's ConOut while boot services are up,
- * else the serial port on x86. */
+ * else the serial port on x86, SBI's console on riscv64, the tables' UART
+ * elsewhere. */
 static void os_rt_say_fw(const unsigned char *msg, size_t len) {
 #ifdef OS_UEFI_FIRMWARE
     EFI_SYSTEM_TABLE *st = os_uefi_system_table;
@@ -422,6 +590,10 @@ static void os_rt_say_fw(const unsigned char *msg, size_t len) {
 #endif
 #if defined(__i386__) || defined(__x86_64__)
     os_x86_say(msg, len);
+#elif defined(__riscv)
+    os_sbi_say(msg, len);
+#elif defined(__aarch64__) || defined(__loongarch__)
+    os_uefi_uart_say(msg, len);
 #else
     (void)msg;
     (void)len;
@@ -438,9 +610,7 @@ static void os_uefi_exit_fw(void *unused) {
          * returns (uefi_start.c) */
         os_thread_release_cores();
         os_thread_boot_undo();
-#if defined(__i386__) || defined(__x86_64__)
-        os_x86_faults_uninstall();
-#endif
+        os_uefi_vectors(0);
         st->BootServices->Exit(os_uefi_image, EFI_ABORTED, 0, 0);
     }
 #endif
@@ -448,13 +618,9 @@ static void os_uefi_exit_fw(void *unused) {
 
 __attribute__((noreturn)) static void os_uefi_die(void) {
     os_uefi_gate(os_uefi_exit_fw, 0);
-    for (;;) {
-#if defined(__i386__) || defined(__x86_64__)
-        __asm__ volatile("cli; hlt");
-#else
-        __builtin_trap();
-#endif
-    }
+    /* no firmware left to return to (or none known): halt, not a trap, which
+     * would go to whatever vectors are installed */
+    os_halt();
 }
 
 void kairo_rt_crash_enter(void);

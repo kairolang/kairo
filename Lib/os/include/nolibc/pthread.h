@@ -14,8 +14,8 @@
 
 #pragma once
 
-#if defined(__kairo_env_code16__)
-#error "pthread.h: 16-bit code has no threads"
+#if defined(__kairo_env_code16__) && !defined(__KAIRO_SYSTEM_STATIC_HEAP__)
+#error "pthread.h: 16-bit code built --freestanding has no threads"
 #endif
 
 #ifdef __cplusplus

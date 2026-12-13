@@ -21,6 +21,14 @@
  *       before this that could move environ. Anything that did moved it off
  *       the stack, and the walk then records nothing rather than read
  *       memory that is not the stack.
+ *   The same init function raises the main thread's stack limit to the
+ *   toolchain's fixed stack size (__KAIRO_STACK_SIZE__, bytes), on the
+ *   systems where the kernel sizes the main stack from RLIMIT_STACK: the
+ *   soft limit goes up to the size, or to the hard limit when that is
+ *   lower, and is never lowered. A raise the system refuses is silent: the
+ *   stack is then what the system gave. The kernel grows the running main
+ *   thread's stack against the limit at each fault, so no restart is needed.
+ *
  *   Windows and WASI build an empty object: their arguments are read from
  *   the OS when asked for.
  *
@@ -34,16 +42,61 @@
 
 #include "start_record.hh"
 
+#if defined(__ELF__) || defined(__APPLE__)
+
+// The driver defines the value for every file it builds; this is the value
+// when a file is built without it.
+#ifndef __KAIRO_STACK_SIZE__
+#define __KAIRO_STACK_SIZE__ 8388608
+#endif
+
+// <sys/resource.h> is not available to this file (it builds with no libc
+// headers): RLIMIT_STACK is 3 on every system below, and rlim_t is 64 bits
+// everywhere but 32-bit glibc, where it is unsigned long.
+#if defined(__GLIBC__)
+typedef unsigned long os_rlim_t;
+#else
+typedef unsigned long long os_rlim_t;
+#endif
+
+struct os_rlimit {
+    os_rlim_t cur, max;
+};
+
+extern "C" int getrlimit(int, os_rlimit *);
+extern "C" int setrlimit(int, const os_rlimit *);
+
+static void os_raise_stack_limit() {
+    os_rlimit l;
+    if (getrlimit(3, &l) != 0) {
+        return;
+    }
+
+    os_rlim_t want = (os_rlim_t)(__KAIRO_STACK_SIZE__);
+    if (want > l.max) {
+        want = l.max;
+    }
+
+    if (want > l.cur) {
+        l.cur = want;
+        setrlimit(3, &l);
+    }
+}
+
+#endif
+
 #if defined(__APPLE__)
 
 __attribute__((constructor(101), used)) static void os_start_hosted(int argc, char **argv, char **envp,
                                                                     char **apple) {
+    os_raise_stack_limit();
     os::start_record(argc, argv, envp, apple);
 }
 
 #elif defined(__ELF__) && (defined(__GLIBC__) || defined(__FreeBSD__))
 
 __attribute__((constructor(101), used)) static void os_start_hosted(int argc, char **argv, char **envp) {
+    os_raise_stack_limit();
     os::start_record(argc, argv, envp, nullptr);
 }
 
@@ -52,6 +105,7 @@ __attribute__((constructor(101), used)) static void os_start_hosted(int argc, ch
 extern "C" char **environ;
 
 __attribute__((constructor(101), used)) static void os_start_hosted() {
+    os_raise_stack_limit();
     char **envp = environ;
     // The initial stack lies above this frame; a moved environ (heap) does
     // not, and argv[argc] is the null just below envp.

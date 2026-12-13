@@ -966,12 +966,13 @@ extend CompilerInstance {
             }
         }
 
-        // No OS: the os layer's start code runs main (it sets the heap and
-        // the fault vectors up and runs the constructors first)
+        // No OS, or UEFI: the os layer's start code is the entry when the
+        // runtime takes it (_runtime_sources). It runs main or efi_main once
+        // the heap, the fault vectors and the constructors are set up.
         if !lk_eff->entry_set {
             for *o in self._rt_objs {
                 var stem = Path::stem_of(*o)
-                if stem == "legacy_start" || stem == "virt_start" {
+                if stem == "legacy_start" || stem == "virt_start" || stem == "uefi_start" {
                     lk_eff->entry = "os_" + stem
                 }
             }

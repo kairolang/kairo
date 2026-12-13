@@ -67,6 +67,14 @@ __attribute__((weak)) os::bios_u8 __boot_partition = 0xFF;
 typedef void (*os_legacy_ctor)(void);
 extern os_legacy_ctor __init_array_start[] __attribute__((weak));
 extern os_legacy_ctor __init_array_end[] __attribute__((weak));
+
+#if defined(__kairo_env_code16__)
+/* The page the scheduler (thread_rt.c) starts other cores from: kept out
+ * of the heap (map) while the image may reach 128 KiB from 0x7E00, and
+ * below the EBDA. */
+extern const uint32_t os_ap16_page;
+const uint32_t        os_ap16_page = 0x70000;
+#endif
 }
 
 namespace {
@@ -177,7 +185,11 @@ void map() {
             keep(e.base, e.length);
         }
     } while (next != 0);
-    give(reinterpret_cast<uintptr_t>(_end), a20() ? static_cast<uint64_t>(1) << 32 : 0x100000);
+    /* from 64 KiB up: under it, past the image, are thread stacks (thread_rt.c's
+     * os_low_alloc), which real mode keeps in the first 64 KiB */
+    uint64_t floor = past(reinterpret_cast<uintptr_t>(_end), 0x10000);
+    give(floor, os_ap16_page);
+    give(past(floor, os_ap16_page + 4096), a20() ? static_cast<uint64_t>(1) << 32 : 0x100000);
 }
 
 #else
@@ -299,20 +311,14 @@ extern "C" int os_legacy_start_c(uint32_t magic, uint32_t info) noexcept {
 #else
     map(magic, info);
 #endif
-#if !defined(__kairo_env_code16__)
     os_thread_boot();
-#endif
     if (__init_array_start) {
         for (os_legacy_ctor *f = __init_array_start; f != __init_array_end; ++f) {
             (*f)();
         }
     }
-#if defined(__kairo_env_code16__)
-    return os_legacy_main();
-#else
     int status = os_legacy_main();
     /* every other thread stops with main */
     os_thread_shutdown();
     return status;
-#endif
 }

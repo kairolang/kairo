@@ -124,17 +124,18 @@ static inline uint64_t os_x86_hz_pit(void) {
     return hz;
 }
 
-#if defined(__ELF__) && !defined(__kairo_env_code16__)
+/* 16-bit code reaches the tables (above 1 MiB) only in unreal mode, which
+ * a flat image's code segment sets; a --freestanding one (a boot sector)
+ * has none. */
+#if defined(__ELF__) && (!defined(__kairo_env_code16__) || defined(__KAIRO_SYSTEM_STATIC_HEAP__))
+#define OS_X86_ACPI 1
+#endif
+
+#if defined(OS_X86_ACPI)
 /* ACPI's tables, read where firmware left them: the root pointer in the
  * first KiB of the EBDA or in 0xE0000 to 0xFFFFF (ACPI 5.2.5.1), on a
  * machine that runs with low memory mapped one to one. */
-static inline int os_acpi_sum(const unsigned char *p, size_t n) {
-    unsigned char c = 0;
-    for (size_t i = 0; i < n; ++i) {
-        c = (unsigned char)(c + p[i]);
-    }
-    return c == 0;
-}
+#include "acpi.h"
 
 static inline const unsigned char *os_acpi_rsdp_in(uintptr_t lo, uintptr_t hi) {
     for (uintptr_t a = lo; a + 20 <= hi; a += 16) {
@@ -146,11 +147,7 @@ static inline const unsigned char *os_acpi_rsdp_in(uintptr_t lo, uintptr_t hi) {
     return 0;
 }
 
-static inline uint32_t os_ld32(const unsigned char *p) { uint32_t v; __builtin_memcpy(&v, p, 4); return v; }
-static inline uint64_t os_ld64(const unsigned char *p) { uint64_t v; __builtin_memcpy(&v, p, 8); return v; }
-
-/* The table with signature `sig`, through the XSDT where there is one; 0
- * when there is none or it lies beyond what a pointer reaches. */
+/* The table with signature `sig` (acpi.h). */
 static inline const unsigned char *os_acpi_table(const char *sig) {
     uintptr_t                 ebda = (uintptr_t)(*(volatile uint16_t *)0x40E) << 4;
     const unsigned char      *rsdp = ebda >= 0x80000 && ebda < 0xA0000 ? os_acpi_rsdp_in(ebda, ebda + 1024) : 0;
@@ -160,24 +157,7 @@ static inline const unsigned char *os_acpi_table(const char *sig) {
     if (!rsdp) {
         return 0;
     }
-    int      x    = rsdp[15] >= 2 && os_ld32(rsdp + 20) >= 36 && os_ld64(rsdp + 24) != 0;
-    uint64_t root = x ? os_ld64(rsdp + 24) : os_ld32(rsdp + 16);
-    if (!root || root > (uintptr_t)-1) {
-        return 0;
-    }
-    const unsigned char *t   = (const unsigned char *)(uintptr_t)root;
-    uint32_t             len = os_ld32(t + 4), w = x ? 8 : 4;
-    for (uint32_t at = 36; at + w <= len; at += w) {
-        uint64_t e = x ? os_ld64(t + at) : os_ld32(t + at);
-        if (!e || e > (uintptr_t)-1) {
-            continue;
-        }
-        const unsigned char *h = (const unsigned char *)(uintptr_t)e;
-        if (!__builtin_memcmp(h, sig, 4) && os_acpi_sum(h, os_ld32(h + 4))) {
-            return h;
-        }
-    }
-    return 0;
+    return os_acpi_find(rsdp, sig);
 }
 
 /* The counter over 10 ms of the HPET's main counter; 0 without one. */
@@ -246,7 +226,10 @@ static inline uint64_t os_hz_pmtimer(void) {
 /* The timers in turn, first that counts wins; 0 when none does. */
 static inline uint64_t os_x86_hz_timers(void) {
     uint64_t hz = os_x86_hz_pit();
-#if defined(__ELF__) && !defined(__kairo_env_code16__)
+    /* not in 16-bit code: every program there links this, and the two walks
+     * of ACPI's tables cost it about 1.3 KiB of its one 64 KiB code segment;
+     * the PIT times a BIOS machine */
+#if defined(OS_X86_ACPI) && !defined(__kairo_env_code16__)
     if (!hz) {
         hz = os_hz_hpet();
     }

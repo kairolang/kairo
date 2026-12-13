@@ -977,7 +977,14 @@ extend CompilerInstance {
                         classify_input(Path::join_str(inc, "uefi_rt.c"), ""),
                     )
 
-                    if !free && inv->linker.entry == "os_uefi_start" {
+                    // The start code, with no --entry: it keeps the image
+                    // handle and system table and installs the fault
+                    // vectors before efi_main. Under --freestanding too
+                    // (no heap, no threads there), except on x86, whose
+                    // crash output needs no table and whose entry stays
+                    // efi_main.
+                    var own = !inv->linker.entry_set || inv->linker.entry == "os_uefi_start"
+                    if own && (!free || !x86) {
                         out.push(
                             classify_input(
                                 Path::join_str(inc, "uefi_start.c"),
@@ -1013,10 +1020,10 @@ extend CompilerInstance {
                 }
 
                 // thread-local storage, the thread register and the
-                // scheduler; 16-bit code has none of them, and a
-                // --freestanding build runs one thread with no heap for them
-                // (its link would also take this object for _tls_used alone)
-                if !self._x86_code16() && !free {
+                // scheduler (16-bit code's too); a --freestanding build runs
+                // one thread with no heap for them (its link would also take
+                // this object for _tls_used alone)
+                if !free {
                     out.push(
                         classify_input(Path::join_str(inc, "thread_rt.c"), ""),
                     )

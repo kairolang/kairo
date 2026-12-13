@@ -102,6 +102,15 @@ inline u64 counter() {
 #endif
 }
 
+#elif defined(__loongarch__) && __loongarch_grlen == 64
+
+/* The stable counter; CPUCFG words 4 and 5 give its rate. */
+inline u64 counter() {
+    u64 v;
+    __asm__ volatile("rdtime.d %0, $zero" : "=r"(v));
+    return v;
+}
+
 #elif defined(__wasm__)
 
 /* Grows linear memory by `pages` pages of 64 KiB. The page count before the

@@ -52,6 +52,10 @@ ARCHES = {
                 ["/usr/share/edk2/riscv64/RISCV_VIRT_CODE.fd", "/usr/share/qemu-efi-riscv64/RISCV_VIRT_CODE.fd"],
                 ["/usr/share/edk2/riscv64/RISCV_VIRT_VARS.fd", "/usr/share/qemu-efi-riscv64/RISCV_VIRT_VARS.fd"],
                 ["-machine", "virt,acpi=off", "-m", "512"]),
+    "loongarch64": ("qemu-system-loongarch64", "BOOTLOONGARCH64.EFI",
+                    ["/usr/share/qemu-efi-loongarch64/QEMU_EFI.fd", "/usr/share/edk2/loongarch64/QEMU_EFI.fd"],
+                    ["/usr/share/qemu-efi-loongarch64/QEMU_VARS.fd", "/usr/share/edk2/loongarch64/QEMU_VARS.fd"],
+                    ["-machine", "virt", "-m", "1024"]),
 }
 
 

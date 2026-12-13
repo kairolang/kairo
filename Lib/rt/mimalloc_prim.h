@@ -45,46 +45,8 @@ void           os_rt_say(const unsigned char *msg, size_t len);
 void           os_thread_yield(void);
 uint64_t       os_thread_clock_ms(void);
 
-int            os_crash_mine(void);
-
-static pthread_mutex_t kairo_rt_mi_heap_lock = PTHREAD_MUTEX_INITIALIZER;
-static int             kairo_rt_mi_heap_kept; /* a crash's owner has the lock for good */
-
-/* The crash gate's winner (nolibc_rt.c), before the other threads stop:
- * the lock's holder may be one of them, and the report or a handler may
- * need pages. Tries for up to 10 ms, so a holder on another core finishes,
- * then keeps the lock whether it got it or not: from here the lock is a
- * no-op for the owner and blocks every other thread for good. Interrupts
- * off; no clock yet (no scheduler) is one try. */
-void kairo_rt_heap_crash_keep(void) {
-    uint64_t t0 = os_thread_clock_ms();
-    while (pthread_mutex_trylock(&kairo_rt_mi_heap_lock) != 0) {
-        uint64_t t = os_thread_clock_ms();
-        if (t == 0 || t - t0 >= 10) {
-            break;
-        }
-    }
-    __atomic_store_n(&kairo_rt_mi_heap_kept, 1, __ATOMIC_RELEASE);
-}
-
-static int kairo_rt_mi_heap_owner(void) { return __atomic_load_n(&kairo_rt_mi_heap_kept, __ATOMIC_ACQUIRE) && os_crash_mine(); }
-
-static void kairo_rt_mi_heap_take(void) {
-    if (!kairo_rt_mi_heap_owner()) {
-        pthread_mutex_lock(&kairo_rt_mi_heap_lock);
-        /* got it after the owner's keep (which may have timed out on a holder
-         * that has since let go): never touch the heap, the owner may be in it */
-        while (__atomic_load_n(&kairo_rt_mi_heap_kept, __ATOMIC_ACQUIRE)) {
-            os_thread_yield();
-        }
-    }
-}
-
-static void kairo_rt_mi_heap_give(void) {
-    if (!kairo_rt_mi_heap_owner()) {
-        pthread_mutex_unlock(&kairo_rt_mi_heap_lock);
-    }
-}
+/* the lock every call into StaticHeap below holds */
+#include "heap_lock.h"
 
 /* --- where a block came from ---------------------------------------------- */
 
@@ -115,9 +77,9 @@ unsigned char *kairo_rt_heap_static_alloc(size_t size, size_t align, int zero) {
     if (size > SIZE_MAX - align) {
         return NULL;
     }
-    kairo_rt_mi_heap_take();
+    kairo_rt_heap_take();
     unsigned char *b = zero ? kairo_static_heap_alloc_zeroed(size + align, align) : kairo_static_heap_alloc(size + align, align);
-    kairo_rt_mi_heap_give();
+    kairo_rt_heap_give();
     if (b == NULL) {
         return NULL;
     }
@@ -141,9 +103,9 @@ int kairo_rt_heap_static_free(unsigned char *p, size_t size, size_t align) {
         return 0;
     }
     size_t *h = kairo_rt_heap_head(p);
-    kairo_rt_mi_heap_take();
+    kairo_rt_heap_take();
     kairo_static_heap_free(p - h[1], h[0] + h[1], h[1]);
-    kairo_rt_mi_heap_give();
+    kairo_rt_heap_give();
     return 1;
 }
 
@@ -154,9 +116,9 @@ _Bool kairo_rt_heap_static_resize(unsigned char *p, size_t old_size, size_t new_
     if (new_size > SIZE_MAX - a) {
         return 0;
     }
-    kairo_rt_mi_heap_take();
+    kairo_rt_heap_take();
     _Bool ok = kairo_static_heap_resize(p - a, h[0] + a, new_size + a, a);
-    kairo_rt_mi_heap_give();
+    kairo_rt_heap_give();
     if (ok) {
         h[0] = new_size;
     }
@@ -170,9 +132,9 @@ unsigned char *kairo_rt_heap_static_realloc(unsigned char *p, size_t old_size, s
     if (new_size > SIZE_MAX - a) {
         return NULL;
     }
-    kairo_rt_mi_heap_take();
+    kairo_rt_heap_take();
     unsigned char *b = kairo_static_heap_realloc(p - a, h[0] + a, new_size + a, a);
-    kairo_rt_mi_heap_give();
+    kairo_rt_heap_give();
     if (b == NULL) {
         return NULL;
     }
@@ -197,9 +159,9 @@ void _mi_prim_mem_init(mi_os_mem_config_t *config) {
 }
 
 int _mi_prim_free(void *addr, size_t size) {
-    kairo_rt_mi_heap_take();
+    kairo_rt_heap_take();
     kairo_static_heap_free((unsigned char *)addr, size, 4096);
-    kairo_rt_mi_heap_give();
+    kairo_rt_heap_give();
     return 0;
 }
 
@@ -215,7 +177,7 @@ int _mi_prim_alloc(void *hint_addr, size_t size, size_t try_alignment, bool comm
     if (align > 65536) {
         align = 4096;
     }
-    kairo_rt_mi_heap_take();
+    kairo_rt_heap_take();
     *addr = kairo_static_heap_alloc(size, align);
     if (*addr != NULL && size >= MI_ARENA_MIN_SIZE) {
         kairo_rt_mi_arena = 1;
@@ -224,7 +186,7 @@ int _mi_prim_alloc(void *hint_addr, size_t size, size_t try_alignment, bool comm
          * get what it needs: StaticHeap serves the global heap from now on */
         mi_atomic_store_relaxed((_Atomic(int) *)&kairo_rt_heap_small, 1);
     }
-    kairo_rt_mi_heap_give();
+    kairo_rt_heap_give();
     *is_large = false;
     *is_zero  = false;
     return *addr != NULL ? 0 : ENOMEM;

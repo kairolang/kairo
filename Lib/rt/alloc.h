@@ -113,12 +113,12 @@ KAIRO_RT_INL void kairo_rt_aligned_free(unsigned char* p, std::size_t n, std::si
 /// function, whose call is not noexcept and so puts a terminate landing pad
 /// (and libc++abi) into every function that opens a scope. A trivial
 /// thread_local array is constant-initialized: no init call, no guard.
-/// The os layer's runtime (UEFI, x86 with no OS) keeps a thread register
-/// for every thread (Lib/os/include/thread_rt.c), except in 16-bit code.
+/// The os layer's runtime (UEFI, x86 with no OS, 16-bit code included)
+/// keeps a thread register for every thread (Lib/os/include/thread_rt.c).
 #define KAIRO_RT_SCOPE_FIRST_BYTES 1536
 #if defined(__linux__) || defined(_WIN32) || defined(__APPLE__) || defined(__FreeBSD__) \
  || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__ANDROID__) || defined(__wasi__) \
- || defined(__EMSCRIPTEN__) || (defined(__KAIRO_SYSTEM_STATIC_HEAP__) && !defined(__kairo_env_code16__))
+ || defined(__EMSCRIPTEN__) || defined(__KAIRO_SYSTEM_STATIC_HEAP__)
   #if defined(__APPLE__) && defined(__has_feature)
     #if __has_feature(cxx_thread_local)
       #define KAIRO_RT_SCOPE_TLS thread_local

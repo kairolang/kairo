@@ -3,19 +3,17 @@
  *   The machine half of the runtime of an aarch64 or riscv64 program with
  *   no OS on QEMU's virt board (nolibc_rt.c has the rest):
  *
- *     console    os_virt_say writes to the board's UART: the PL011 at
- *                0x09000000 on aarch64, the NS16550 at 0x10000000 on
- *                riscv64. QEMU's needs no setup.
+ *     console    os_virt_say writes to the UART the device tree names
+ *                (os_virt_set_uart, from the start code), else the board's
+ *                (board_uart.h).
  *     power off  os_virt_off ends the run: PSCI SYSTEM_OFF through HVC on
  *                aarch64 (QEMU's own PSCI when it enters at EL1), the
  *                SiFive test device at 0x100000 on riscv64, which hands
  *                QEMU the status. If neither takes, the hart waits for good.
  *     crash      the crash family: the message and a newline to the UART,
  *                then the power off, with status 1 (riscv64 only).
- *     faults     os_virt_faults_install points the exception vectors
- *                (VBAR_EL1; mtvec and stvec) at a handler that calls
- *                os_fault (nolibc_rt.c) with rt/crash.h's message and
- *                signal for the cause.
+ *     traps      the vectors of armrv_trap.h: faults reach os_fault
+ *                (nolibc_rt.c), interrupts the scheduler (thread_rt.c).
  *
  *   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
  *   Copyright (c) 2026 Dhruvan Kartik
@@ -25,47 +23,28 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "armrv_trap.h"
 #include "rt/crash.h"
 
-__attribute__((noreturn)) void os_fault(const unsigned char *msg, size_t len, int sig);
+void kairo_rt_crash_enter(void);
 
 /* --- console ------------------------------------------------------------- */
 
-#if defined(__aarch64__)
+#include "board_uart.h"
 
-#define OS_PL011    0x09000000u
-#define OS_PL011_FR 0x18u /* flag register; bit 5 is "transmit FIFO full" */
+static struct os_uart os_virt_uart;
 
-static void os_virt_putc(unsigned char c) {
-    volatile uint32_t *fr = (volatile uint32_t *)(uintptr_t)(OS_PL011 + OS_PL011_FR);
-    while (*fr & (1u << 5)) {
+void os_virt_set_uart(const void *fdt) {
+    if (!os_uart_fdt(fdt, &os_virt_uart)) {
+        os_virt_uart = os_uart_board();
     }
-    *(volatile uint32_t *)(uintptr_t)OS_PL011 = c;
 }
-
-#elif defined(__riscv)
-
-#define OS_NS16550     0x10000000u
-#define OS_NS16550_LSR 5u /* line status; bit 5 is "holding register empty" */
-
-static void os_virt_putc(unsigned char c) {
-    volatile uint8_t *lsr = (volatile uint8_t *)(uintptr_t)(OS_NS16550 + OS_NS16550_LSR);
-    while (!(*lsr & (1u << 5))) {
-    }
-    *(volatile uint8_t *)(uintptr_t)OS_NS16550 = c;
-}
-
-#else
-#error "virt_rt.c is the runtime of aarch64 and riscv64 with no OS"
-#endif
 
 void os_virt_say(const unsigned char *msg, size_t len) {
-    for (size_t i = 0; i < len; ++i) {
-        if (msg[i] == '\n') {
-            os_virt_putc('\r');
-        }
-        os_virt_putc(msg[i]);
+    if (os_virt_uart.kind == OS_UART_NONE) {
+        os_virt_uart = os_uart_board();
     }
+    os_uart_write(&os_virt_uart, msg, len);
 }
 
 /* The runtime's console (thread_rt.c's messages). */
@@ -93,7 +72,10 @@ __attribute__((noreturn)) void os_virt_off(int status) {
 
 /* --- crash --------------------------------------------------------------- */
 
+/* Entered after kairo_rt_crash_enter (nolibc_rt.c), which the builtin calls
+ * first and these again: with more than one core, one report. */
 __attribute__((noreturn)) void kairo_rt_crash_exit(const unsigned char *msg, size_t len, int code) {
+    kairo_rt_crash_enter();
     if (!msg) {
         len = 0;
     }
@@ -110,102 +92,3 @@ __attribute__((noreturn)) void kairo_rt_crash(const unsigned char *msg, size_t l
 __attribute__((noreturn)) void kairo_rt_signal(const unsigned char *msg, size_t len, int sig) {
     kairo_rt_crash_exit(msg, len, 128 + sig);
 }
-
-/* --- faults -------------------------------------------------------------- */
-
-/* The fault handler's stack; the vectors load its end. */
-unsigned char os_virt_fault_stack[8192] __attribute__((aligned(16)));
-
-#define OS_SAY_FAULT(m, sig)                                         \
-    do {                                                             \
-        static const char text[] = m;                                \
-        os_fault((const unsigned char *)text, sizeof text - 1, sig); \
-    } while (0)
-
-#if defined(__aarch64__)
-
-/* ESR_EL1's exception class: 0x00 an undefined instruction (udf), 0x3C a
- * brk (__builtin_trap), 0x20/0x21 an instruction abort, 0x24/0x25 a data
- * abort, 0x22 and 0x26 a misaligned PC or SP. */
-__attribute__((noreturn, used)) void os_virt_fault(uint64_t esr) {
-    uint64_t ec = (esr >> 26) & 0x3F;
-    if (ec == 0x22 || ec == 0x26) {
-        OS_SAY_FAULT(KAIRO_RT_SIG_MSG_BUS, KAIRO_RT_SIG_BUS);
-    }
-    if (ec == 0x20 || ec == 0x21 || ec == 0x24 || ec == 0x25) {
-        OS_SAY_FAULT(KAIRO_RT_SIG_MSG_SEGV, KAIRO_RT_SIG_SEGV);
-    }
-    OS_SAY_FAULT(KAIRO_RT_SIG_MSG_ILL, KAIRO_RT_SIG_ILL);
-}
-
-/* The table: 16 entries of 128 bytes, 2 KiB aligned. Every entry takes the
- * fault the same way, on a stack of its own (the faulting code's SP may be
- * the fault), with the syndrome as the argument. */
-__asm__(".section .text.os_virt_vectors, \"ax\"\n"
-        ".balign 2048\n"
-        "os_virt_vectors:\n"
-        ".rept 16\n"
-        "  .balign 128\n"
-        "  adrp x9, os_virt_fault_stack + 8192\n"
-        "  add x9, x9, :lo12:os_virt_fault_stack + 8192\n"
-        "  mov sp, x9\n"
-        "  mrs x0, esr_el1\n"
-        "  b os_virt_fault\n"
-        ".endr\n"
-        ".text\n");
-
-extern char os_virt_vectors[];
-
-void os_virt_faults_install(void) {
-    __asm__ volatile("msr vbar_el1, %0\n isb" ::"r"(os_virt_vectors) : "memory");
-}
-
-#else
-
-/* mcause / scause, interrupts aside: 2 an illegal instruction (unimp, which
- * __builtin_trap is), 3 a breakpoint, 0/4/6 a misaligned access, 1/5/7 an
- * access fault, 12/13/15 a page fault. */
-__attribute__((noreturn, used)) void os_virt_fault(uint64_t cause) {
-    if (cause == 0 || cause == 4 || cause == 6) {
-        OS_SAY_FAULT(KAIRO_RT_SIG_MSG_BUS, KAIRO_RT_SIG_BUS);
-    }
-    if (cause == 2 || cause == 3) {
-        OS_SAY_FAULT(KAIRO_RT_SIG_MSG_ILL, KAIRO_RT_SIG_ILL);
-    }
-    OS_SAY_FAULT(KAIRO_RT_SIG_MSG_SEGV, KAIRO_RT_SIG_SEGV);
-}
-
-/* One handler per mode, 4-byte aligned (direct mode), each reading its own
- * cause register, on a stack of its own. */
-__asm__(".section .text.os_virt_vectors, \"ax\"\n"
-        ".balign 4\n"
-        "os_virt_mtrap:\n"
-        "  la sp, os_virt_fault_stack + 8192\n"
-        "  csrr a0, mcause\n"
-        "  j os_virt_fault\n"
-        ".balign 4\n"
-        "os_virt_strap:\n"
-        "  la sp, os_virt_fault_stack + 8192\n"
-        "  csrr a0, scause\n"
-        "  j os_virt_fault\n"
-        ".text\n");
-
-extern char os_virt_mtrap[];
-extern char os_virt_strap[];
-
-/* stvec is writable from M-mode and S-mode alike. mtvec only from M-mode:
- * under an SBI firmware (S-mode) the write traps, and stvec, already set to
- * the instruction after it, takes that trap and goes on. */
-void os_virt_faults_install(void) {
-    __asm__ volatile("  la t0, 1f\n"
-                     "  csrw stvec, t0\n"
-                     "  csrw mtvec, %0\n"
-                     "  .balign 4\n"
-                     "1:\n"
-                     "  csrw stvec, %1\n" ::"r"(os_virt_mtrap),
-                     "r"(os_virt_strap)
-                     : "t0", "memory");
-}
-
-#endif
-

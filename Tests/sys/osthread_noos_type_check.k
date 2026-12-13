@@ -43,7 +43,6 @@ fn main() -> i32 {
 }
 
 // CHECK-NOT: error
-// CODE16: osthread does not exist here yet: the no-OS scheduler has no switch routine for 16-bit x86 code
 
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell
@@ -54,4 +53,4 @@ fn main() -> i32 {
 // RUN: %if sysroot-x86_64-uefi %{ %kairo --type-check-only --sys-dir %t.sys --target x86_64-unknown-uefi %s 2>&1 | %FileCheck --allow-empty %s %}
 // RUN: %if sysroot-aarch64-uefi %{ %kairo --type-check-only --sys-dir %t.sys --target aarch64-unknown-uefi %s 2>&1 | %FileCheck --allow-empty %s %}
 // RUN: %if sysroot-riscv64-uefi %{ %kairo --type-check-only --sys-dir %t.sys --target riscv64-unknown-uefi %s 2>&1 | %FileCheck --allow-empty %s %}
-// RUN: { %kairo --type-check-only --sys-dir %t.sys --target i686-unknown-none-code16 %s 2>&1 || true; } | %FileCheck %s --check-prefix=CODE16
+// RUN: %kairo --type-check-only --sys-dir %t.sys --target i686-unknown-none-code16 %s 2>&1 | %FileCheck --allow-empty %s

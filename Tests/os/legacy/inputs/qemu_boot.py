@@ -2,6 +2,7 @@
 """Boots a disk image under QEMU's SeaBIOS and prints what the BIOS wrote to the screen.
 
     qemu_boot.py <qemu> <disk-out> <part>[@<lba>] ... [--until TEXT] [--timeout S] [--send MARK KEYS]...
+                 [--smp N] [--cpu MODEL]
 
 The disk is the parts laid at their sectors (the first at 0), padded to whole sectors.
 QEMU runs with -nographic, where SeaBIOS copies int 10h output to the serial port, which
@@ -10,6 +11,7 @@ timeout (60 s; exit 1). Only what follows SeaBIOS's "Booting from Hard Disk..." 
 printed, with carriage returns dropped.
 
 --send MARK KEYS types on the serial port, which SeaBIOS reads as the keyboard (serial_keys.py).
+--smp and --cpu go to QEMU as they are.
 """
 
 import os
@@ -25,7 +27,7 @@ SECTOR = 512
 
 def main(argv):
     qemu, disk, rest = argv[1], argv[2], argv[3:]
-    until, timeout, parts, sends = None, 60.0, [], []
+    until, timeout, parts, sends, extra = None, 60.0, [], [], []
     while rest:
         a = rest.pop(0)
         if serial_keys.take(a, rest, sends):
@@ -34,6 +36,8 @@ def main(argv):
             until = rest.pop(0).encode()
         elif a == "--timeout":
             timeout = float(rest.pop(0))
+        elif a in ("--smp", "--cpu"):
+            extra += ["-" + a[2:], rest.pop(0)]
         else:
             path, _, lba = a.partition("@")
             parts.append((path, int(lba or 0)))
@@ -51,7 +55,7 @@ def main(argv):
         f.write(image)
 
     p = subprocess.Popen(
-        [qemu, "-nographic", "-no-reboot", "-net", "none", "-drive", "format=raw,file=" + disk],
+        [qemu, "-nographic", "-no-reboot", "-net", "none", "-drive", "format=raw,file=" + disk] + extra,
         stdin=subprocess.PIPE if sends else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     timer = threading.Timer(timeout, p.kill)
     timer.start()

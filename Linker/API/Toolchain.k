@@ -219,7 +219,7 @@ pub class Toolchain {
         }
 
         if Toolchain::is_uefi(self.triple) {
-            return self._resolve_uefi(t, &msgs)
+            return self._resolve_uefi(t, o, &msgs)
         }
 
         if darwin {
@@ -2045,13 +2045,19 @@ pub class Toolchain {
 
     /// A UEFI link takes nothing from a host or a C library: the sysroot,
     /// when there is one, supplies the builtins archive and nothing else.
-    priv fn _resolve_uefi(self, t: *TargetOptions, @inout msgs: [LinkMessage]) -> bool {
+    /// A --freestanding link takes not even that (its compile still reads
+    /// the sysroot's firmware headers); a library it wants is named with
+    /// -L / -l.
+    priv fn _resolve_uefi(self,
+                          t:           *TargetOptions,
+                          o:           *LinkerOptions,
+                          @inout msgs: [LinkMessage]) -> bool {
         self.libc        = "uefi"
         self.rtlib       = "compiler-rt"
         self.unwindlib   = "none"
         self.static_only = true
         var sr = LinkText::strip_slash(t->sysroot.copy())
-        if sr.is_empty() {
+        if sr.is_empty() || o->freestanding {
             self.ok = true
             return true
         }

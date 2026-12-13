@@ -4,15 +4,18 @@
  *   virt board, between the image's own start (Linker/API/Flavor/Image.k,
  *   --image=virt: FP on, the stack, the call) and main:
  *
- *     1. the fault vectors (virt_rt.c);
+ *     1. the trap vectors (armrv_trap.h, through virt_rt.c);
  *     2. the heap: StaticHeap gets the memory nodes of the device tree, cut
  *        to what lies above the image, minus the tree itself. The tree is
  *        the one the loader passes (x0 on aarch64 from a loader that passes
  *        one, a1 on riscv64), else, on aarch64, the one QEMU puts at the
  *        base of RAM for a bare-metal image. With no tree the heap is the
- *        static buffer alone. The tree's /cpus timebase-frequency is the
- *        counter's rate (riscv64's time CSR; aarch64 reads CNTFRQ_EL0
- *        itself), found by fdt_hz.h as on UEFI;
+ *        static buffer alone;
+ *        The tree's /cpus timebase-frequency is the counter's rate
+ *        (riscv64's time CSR; aarch64 reads CNTFRQ_EL0 itself), found by
+ *        fdt_hz.h as on UEFI, and the tree and riscv64's boot hart go to
+ *        the scheduler, which starts the other cores from them
+ *        (thread_rt.c);
  *     3. the main thread's thread-local storage (thread_rt.c);
  *     4. the static constructors (.init_array), since no loader runs them;
  *     5. main, every other thread stopped, and then the power off with
@@ -34,7 +37,10 @@
 
 extern "C" {
 bool kairo_static_heap_add_region(unsigned char *ptr, size_t len) noexcept;
-void os_virt_faults_install(void) noexcept;
+void os_trap_install(void) noexcept;
+void os_thread_set_fdt(const void *fdt) noexcept;
+void os_virt_set_uart(const void *fdt) noexcept;
+void os_thread_set_boot_hart(uint64_t hart) noexcept;
 void os_thread_boot(void) noexcept;
 void os_thread_shutdown(void) noexcept;
 void os_thread_set_counter_hz(uint64_t hz) noexcept;
@@ -58,34 +64,6 @@ namespace {
 constexpr uintptr_t RAM_BASE = 0x40000000;
 #endif
 
-uint32_t be32(uintptr_t at) { return os_fdt_be32(reinterpret_cast<const unsigned char *>(at)); }
-
-uint64_t cells(uintptr_t at, uint32_t n) {
-    uint64_t v = 0;
-    for (uint32_t i = 0; i < n; ++i) {
-        v = v << 32 | be32(at + 4 * i);
-    }
-    return v;
-}
-
-bool same(const char *a, const char *b) {
-    while (*a && *a == *b) {
-        ++a;
-        ++b;
-    }
-    return *a == *b;
-}
-
-/* `name` is `memory` or `memory@<address>` */
-bool memory_node(const char *name) {
-    const char *m = "memory";
-    while (*m && *name == *m) {
-        ++m;
-        ++name;
-    }
-    return !*m && (!*name || *name == '@');
-}
-
 /* [lo, hi) to the heap, minus [cut_lo, cut_hi) */
 void give(uint64_t lo, uint64_t hi, uint64_t cut_lo, uint64_t cut_hi) {
     if (cut_lo < hi && cut_hi > lo) {
@@ -98,63 +76,49 @@ void give(uint64_t lo, uint64_t hi, uint64_t cut_lo, uint64_t cut_hi) {
     }
 }
 
-/* The memory nodes under the root: `reg` is (address, size) pairs of the
- * root's #address-cells and #size-cells, which come before any child node
- * (the tree's rule for properties). Each range above the image goes to the
- * heap, minus the tree, which may sit in it. /cpus's timebase-frequency goes
- * to the scheduler and sys's clock. */
-void heap_from(uintptr_t fdt) {
-    if (!os_fdt_ok(reinterpret_cast<const void *>(fdt))) {
-        return;
-    }
-    if (uint64_t hz = os_fdt_timebase_hz(reinterpret_cast<const void *>(fdt))) {
-        os_thread_set_counter_hz(hz);
-    }
-    uint32_t  total   = be32(fdt + 4);
-    uintptr_t structs = fdt + be32(fdt + 8);
-    uintptr_t strings = fdt + be32(fdt + 12);
-    uintptr_t end     = structs + be32(fdt + 36);
-    uint64_t  floor   = reinterpret_cast<uintptr_t>(_end);
+struct heap_walk {
+    uint64_t fdt, total, floor;
+    uint32_t addr_cells, size_cells;
+};
 
-    uint32_t addr_cells = 2, size_cells = 1;
-    int      depth  = 0;
-    bool     memory = false;
-    for (uintptr_t p = structs; p < end;) {
-        uint32_t tok = be32(p);
-        p += 4;
-        if (tok == OS_FDT_BEGIN_NODE) {
-            const char *name = reinterpret_cast<const char *>(p);
-            size_t      n    = 0;
-            while (name[n]) {
-                ++n;
-            }
-            p += (n + 4) & ~static_cast<uintptr_t>(3);
-            ++depth;
-            memory = depth == 2 && memory_node(name);
-        } else if (tok == OS_FDT_END_NODE) {
-            --depth;
-            memory = false;
-        } else if (tok == OS_FDT_PROP) {
-            uint32_t    len  = be32(p);
-            const char *name = reinterpret_cast<const char *>(strings + be32(p + 4));
-            uintptr_t   val  = p + 8;
-            p                = val + ((len + 3) & ~3u);
-            if (depth == 1 && same(name, "#address-cells")) {
-                addr_cells = be32(val);
-            } else if (depth == 1 && same(name, "#size-cells")) {
-                size_cells = be32(val);
-            } else if (memory && same(name, "reg") && addr_cells && addr_cells <= 2 && size_cells <= 2) {
-                uint32_t step = 4 * (addr_cells + size_cells);
-                for (uintptr_t r = val; r + step <= val + len; r += step) {
-                    uint64_t lo = cells(r, addr_cells);
-                    uint64_t hi = lo + cells(r + 4 * addr_cells, size_cells);
-                    give(lo < floor ? floor : lo, hi, fdt, fdt + total);
-                }
-            }
-        } else if (tok != OS_FDT_NOP) {
-            break;
+/* The memory nodes under the root: `reg` is (address, size) pairs of the
+ * root's #address-cells and #size-cells, which come before any child node.
+ * Each range above the image goes to the heap, minus the tree, which may
+ * sit in it. */
+int heap_prop(void *ctx, const os_fdt_at *at) {
+    heap_walk *w = static_cast<heap_walk *>(ctx);
+    if (!at->prop) {
+        return 0;
+    }
+    if (at->depth == 1 && os_fdt_same(at->prop, "#address-cells")) {
+        w->addr_cells = os_fdt_be32(at->val);
+    } else if (at->depth == 1 && os_fdt_same(at->prop, "#size-cells")) {
+        w->size_cells = os_fdt_be32(at->val);
+    } else if (at->depth == 2 && os_fdt_named(at->names[2], "memory") && os_fdt_same(at->prop, "reg") && w->addr_cells
+               && w->addr_cells <= 2 && w->size_cells <= 2) {
+        uint32_t step = 4 * (w->addr_cells + w->size_cells);
+        for (uint32_t r = 0; r + step <= at->len; r += step) {
+            uint64_t lo = os_fdt_cells(at->val + r, w->addr_cells);
+            uint64_t hi = lo + os_fdt_cells(at->val + r + 4 * w->addr_cells, w->size_cells);
+            give(lo < w->floor ? w->floor : lo, hi, w->fdt, w->fdt + w->total);
         }
     }
+    return 0;
+}
+
+void heap_from(uintptr_t fdt) {
+    const void *t = reinterpret_cast<const void *>(fdt);
+    if (!os_fdt_ok(t)) {
+        return;
+    }
+    /* /cpus's timebase-frequency to the scheduler and sys's clock */
+    if (uint64_t hz = os_fdt_timebase_hz(t)) {
+        os_thread_set_counter_hz(hz);
+    }
+    heap_walk w = {fdt, os_fdt_size(t), reinterpret_cast<uintptr_t>(_end), 2, 1};
+    os_fdt_walk(t, heap_prop, &w);
+    os_thread_set_fdt(t);
+    os_virt_set_uart(t);
 }
 
 } // namespace
@@ -162,12 +126,12 @@ void heap_from(uintptr_t fdt) {
 /* a0, a1: x0 and x1 on aarch64, a0 (the hart) and a1 on riscv64, as the
  * loader left them. */
 extern "C" [[noreturn]] void os_virt_start(uintptr_t a0, uintptr_t a1) noexcept {
-    os_virt_faults_install();
+    os_trap_install();
 #if defined(__aarch64__)
     (void)a1;
-    heap_from(a0 && be32(a0) == OS_FDT_MAGIC ? a0 : RAM_BASE);
+    heap_from(os_fdt_ok(reinterpret_cast<const void *>(a0)) ? a0 : RAM_BASE);
 #else
-    (void)a0;
+    os_thread_set_boot_hart(a0);
     if (a1) {
         heap_from(a1);
     }

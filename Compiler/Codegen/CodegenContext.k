@@ -98,6 +98,11 @@ pub class EmitOptions {
     /// initial-exec access only in its REX.W movq / addq form, and x32's is a
     /// REX-less movl, so Speller::tls_model never picks initial-exec there.
     pub var x32: bool = false
+    /// The target is 16-bit x86 code (`i686-unknown-none-code16`): an
+    /// initial-exec access names its GOT slot by an absolute address, which
+    /// 16-bit code encodes in 16 bits and no TLS relocation has that size,
+    /// so Speller::tls_model never picks initial-exec there either.
+    pub var code16: bool = false
     /// --test-sema-agreement-swap, split at its colon; both "" when not
     /// given (EmitIR::_agree).
     pub var agree_swap_from: string = ""
@@ -175,6 +180,7 @@ pub class CodegenContext {
             self.opts.oom_handler = (ctx->ci->pp.handlers_set & ((1 as u8) << (HandlerKind::Oom as u8))) != 0
             var tt = ctx->ci->target.effective_triple.copy()
             self.opts.x32 = tt.starts_with("x86_64") && tt.ends_with("x32")
+            self.opts.code16       = tt.ends_with("code16")
             self.opts.agree_no_adl = ctx->ci->codegen.test_sema_agreement_no_adl
             var sw = ctx->ci->codegen.test_sema_agreement_swap.copy()
             for var i: usize = 0; i < sw.size(); ++i {

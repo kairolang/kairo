@@ -45,10 +45,73 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "rt/crash.h"
+
+/* 16-bit code (i686-unknown-none-code16, a flat image: DS = ES = SS = 0,
+ * the code in a segment of its own, unreal mode) runs the same scheduler,
+ * with what real mode asks for:
+ *   - a thread's stack lies below 64 KiB, since a real-mode interrupt
+ *     pushes at SS:SP: it comes from the memory between .bss and the 8 KiB
+ *     under the stack top the link keeps for the main thread (os_low_*),
+ *     and the thread's record, vector area and TLS block from the heap;
+ *   - the thread register is GS, a real-mode segment whose base, GS * 16,
+ *     is a 16-byte stub at the stack's top holding TP and the record: the
+ *     two words %gs:0 and %gs:4 read;
+ *   - the boot core's tick is the BIOS's timer (IRQ 0, 18.2 Hz), whose
+ *     vector is chained, and other cores' local APIC timers (x2APIC, through
+ *     MSRs) run at the same rate; the quantum is one tick;
+ *   - an interrupt never switches out of code that is not the program's
+ *     (the BIOS, mid-call), whose stack and segments may be its own;
+ *   - every function is general-regs-only, so no compiled code between an
+ *     interrupt and a switch touches vector state, which the switch saves:
+ *     the interrupt entry saves none, and a 1 KiB stack holds a frame.
+ *   - BIOS calls (legacy.hh) run one at a time and on the boot core, which
+ *     the BIOS's own interrupts reach (os_bios_enter). */
+#if defined(__kairo_env_code16__)
+#define OS_CODE16 1
+#pragma clang attribute push(__attribute__((target("general-regs-only"))), apply_to = function)
+/* The scheduler's code is linked only into a program that starts a thread:
+ * 64 KiB of code in all, and a program with one thread pays for TLS alone.
+ * The entries every program links (the crash path, exit, waits and sleeps,
+ * BIOS calls) reach the scheduler through these, which os_sched_start
+ * fills, and each returns before the scheduler started. Not yet filled they
+ * spin: one thread waiting on itself. A new entry of that kind is a
+ * `_run` function, a line in OS_COLD_LIST and a declaration here. */
+static void os_cold_none(void) {
+    for (;;) {
+        __asm__ volatile("pause");
+    }
+}
+#define OS_COLD_LIST(X)                                                                                         \
+    X(os_thread_wait_run) X(os_thread_wake_run) X(os_thread_sleep_ns_run) X(os_thread_clock_ms_run)            \
+    X(os_thread_crash_park_run) X(os_thread_crash_stop_run) X(os_thread_shutdown_run) X(os_bios_enter_run)     \
+    X(os_bios_leave_run) X(kairo_rt_heap_take_run) X(kairo_rt_heap_give_run) X(kairo_rt_heap_crash_keep_run) \
+    X(os_schedule) X(os_stop_others) X(os_timer_stop)
+#define OS_COLD_SLOT(f) static void *os_cold_##f = (void *)os_cold_none;
+OS_COLD_LIST(OS_COLD_SLOT)
+#define OS_COLD(f)      ((__typeof__(&f))os_cold_##f)
+#define OS_COLD_FILL(f) os_cold_##f = (void *)f;
+/* defined further down, where the scheduler's code is */
+static void     os_thread_sleep_ns_run(uint64_t ns);
+static uint64_t os_thread_clock_ms_run(void);
+static int      os_thread_crash_park_run(void);
+static void     os_thread_crash_stop_run(void);
+static void     os_thread_shutdown_run(void);
+static void     os_bios_enter_run(void);
+static void     os_bios_leave_run(void);
+void            kairo_rt_heap_take_run(void); /* rt/heap_lock.h, in nolibc_rt.c */
+void            kairo_rt_heap_give_run(void);
+void            kairo_rt_heap_crash_keep_run(void);
+#else
+#define OS_COLD(f) f
+#endif
+
 unsigned char *kairo_static_heap_alloc(size_t size, size_t align);
 void          *mi_malloc(size_t size);
 void           mi_free(void *p);
 __attribute__((noreturn)) void kairo_rt_crash(const unsigned char *msg, size_t len);
+__attribute__((noreturn)) void os_fault(const unsigned char *msg, size_t len, int sig);
+void kairo_rt_crash_enter(void);
 
 #define OS_W sizeof(void *)
 
@@ -262,7 +325,7 @@ __attribute__((unused)) static inline uint64_t os_rdmsr(uint32_t msr) {
 }
 #endif
 
-#if defined(__i386__)
+#if defined(__i386__) && !defined(OS_CODE16)
 
 /* i686: a copy of the GDT with one more descriptor, a flat data segment
  * whose base is TP; GS (ELF) or FS (COFF) selects it. A copy, so every
@@ -325,6 +388,9 @@ void os_tls_set(void *tp) {
     os_wrmsr(0xC0000100, (uintptr_t)tp); /* IA32_FS_BASE */
 #elif defined(__x86_64__)
     os_wrmsr(0xC0000101, (uintptr_t)tp); /* IA32_GS_BASE */
+#elif defined(OS_CODE16)
+    /* `tp` is the thread's 16-byte stub, below 1 MiB (see the 16-bit notes) */
+    __asm__ volatile("movw %0, %%gs" ::"r"((uint16_t)((uintptr_t)tp >> 4)) : "memory");
 #elif defined(__i386__)
     /* the table this core has loaded: each core has a copy of the GDT
      * (thread_rt.c's scheduler), every copy with the descriptor at
@@ -528,20 +594,26 @@ void os_tls_run_dtors(void) {
  *   block is freed in thread context (os_reap).
  *
  *   A thread's memory is one block:
- *     [canary 64 B][stack][struct os_thr][vector area][TLS block]
+ *     [guard page][canary 64 B][stack][struct os_thr][vector area][TLS block]
  *   The canary is checked at every switch away from the thread and when it
- *   ends; a damaged one stops the program with "stack overflow".
+ *   ends; a damaged one stops the program with "stack overflow". The guard
+ *   page is there on x86_64 where sys owns the page tables (below); an
+ *   access to it stops the program with the same report at once.
  * ------------------------------------------------------------------------- */
 
-#if defined(__x86_64__) || defined(__i386__) || defined(__aarch64__) || defined(__riscv)
+#if defined(__x86_64__) || defined(__i386__) || defined(__aarch64__) || defined(__riscv)                               \
+    || (defined(__loongarch__) && __loongarch_grlen == 64 && defined(__UEFI__))
 #define OS_SCHED 1
+#endif
+#if defined(OS_SCHED) && (defined(__aarch64__) || defined(__riscv))
+#define OS_ARMRV 1
 #endif
 
 /* The tier: UEFI firmware (the driver defines __UEFI__ on every UEFI arch,
  * the ELF-linked ones included), x86 with no firmware (a BIOS or none), or
- * QEMU's virt board (aarch64 and riscv64 with no OS), which has no firmware
- * and no timer of the scheduler's. OS_X86 has the cores beyond the boot
- * core; everywhere else the scheduler runs on one core. */
+ * QEMU's virt board (aarch64 and riscv64 with no OS), which has no firmware.
+ * OS_X86 and OS_ARMRV (aarch64, riscv64) bring up the cores beyond the boot
+ * core, each its own way. */
 #if defined(__UEFI__)
 #define OS_UEFI 1
 #elif defined(__x86_64__) || defined(__i386__)
@@ -555,10 +627,47 @@ void os_tls_run_dtors(void) {
 #define OS_UEFI_X86 1
 #endif
 #endif
+#if defined(__loongarch__) && defined(OS_UEFI)
+#define OS_UEFI_LA 1
+#endif
+/* Before ExitBootServices the boot core's thread is preempted from the
+ * firmware's own timer interrupt, wrapped: os_fw_tail */
+#if defined(OS_UEFI_X86) || defined(OS_UEFI_LA) || (defined(OS_ARMRV) && defined(OS_UEFI))
+#define OS_UEFI_WRAP 1
+#endif
 
+#if defined(OS_CODE16)
+/* 16-bit code has no mimalloc: aligned blocks of the C heap (nolibc_rt.c,
+ * StaticHeap under its lock), each block's start in the word under it */
+static void *os_c16_alloc(size_t n, size_t a, int zero) {
+    if (a < sizeof(void *)) {
+        a = sizeof(void *);
+    }
+    if (n > SIZE_MAX - a - sizeof(void *)) {
+        return 0;
+    }
+    unsigned char *p = (unsigned char *)(zero ? calloc(1, n + a + sizeof(void *)) : malloc(n + a + sizeof(void *)));
+    if (!p) {
+        return 0;
+    }
+    unsigned char *q = (unsigned char *)os_round((uintptr_t)p + sizeof(void *), a);
+    ((void **)q)[-1] = p;
+    return q;
+}
+static void os_c16_free(void *q) {
+    if (q) {
+        free(((void **)q)[-1]);
+    }
+}
+#define mi_malloc_aligned(n, a) os_c16_alloc(n, a, 0)
+#define mi_zalloc_aligned(n, a) os_c16_alloc(n, a, 1)
+#define mi_free(p)              os_c16_free(p)
+#define mi_thread_done()        ((void)0)
+#else
 void *mi_malloc_aligned(size_t size, size_t alignment);
 void *mi_zalloc_aligned(size_t size, size_t alignment);
 void  mi_thread_done(void);
+#endif
 void  os_rt_say(const unsigned char *msg, size_t len);
 int   os_crash_mine(void);
 int   os_crash_active(void);
@@ -567,6 +676,7 @@ int        os_uefi_stall(size_t us);
 extern int os_uefi_exited;
 #endif
 #if defined(OS_X86)
+extern void (*os_x86_pf_hook)(uintptr_t addr);
 int  os_x86_irq_gate(unsigned int vec, void (*fn)(void));
 void *os_x86_own_idt(void);
 void os_x86_own_gate(unsigned int vec, void (*fn)(void), unsigned int ist);
@@ -579,7 +689,20 @@ int       os_uefi_mp_start(uintptr_t number, void (*fn)(void *), void *arg, void
 int       os_uefi_event_done(void *event);
 void      os_uefi_event_close(void *event);
 uintptr_t os_uefi_low_page(void);
-int       os_uefi_tpl_low(void);
+#endif
+#if defined(OS_UEFI_WRAP)
+int os_uefi_tpl_low(void);
+#endif
+#if defined(OS_UEFI_WRAP) && !defined(OS_UEFI_X86)
+/* uefi_rt.c: the image's range and ACPI's root pointer, on the boot core */
+int         os_uefi_image_range(uintptr_t *base, uintptr_t *size);
+const void *os_uefi_acpi_rsdp(void);
+#include "acpi.h"
+#endif
+#if defined(OS_UEFI_LA)
+/* uefi_rt.c: MP Services' cores and a reserved page, on the boot core */
+int       os_uefi_mp_list(uint32_t *apic_ids, uintptr_t *numbers, int max);
+uintptr_t os_uefi_reserved_page(void);
 #endif
 
 enum { OS_READY, OS_RUNNING, OS_BLOCKED, OS_DEAD };
@@ -591,15 +714,30 @@ enum { OS_CORE_OFFLINE, OS_CORE_STARTING, OS_CORE_ONLINE, OS_CORE_STOPPED, OS_CO
 __attribute__((unused)) static unsigned char *os_fw_stack;
 #endif
 
+#if defined(OS_CODE16)
+/* a core costs .bss in the 64 KiB the statics share with the stacks */
+#ifndef KAIRO_MAX_CORES
+#define KAIRO_MAX_CORES 8
+#endif
+#define OS_QUANTUM     1        /* ticks of the BIOS's 54.9 ms */
+#define OS_TICK_MS     55
+#define OS_STACK_DEF   2048u /* the memory under 64 KiB holds some 16 KiB of stacks */
+#define OS_STACK_MIN   1024u
+#define OS_STACK_GRAIN 16u
+#define OS_IDLE_STACK  1024u
+#else
 #ifndef KAIRO_MAX_CORES
 #define KAIRO_MAX_CORES 256
 #endif
-#define OS_MAX_CORES   KAIRO_MAX_CORES
 #define OS_QUANTUM     10       /* ticks of 1 ms */
+#define OS_TICK_MS     1
 #define OS_STACK_DEF   131072u  /* stack_size 0 */
 #define OS_STACK_MIN   65536u
+#define OS_STACK_GRAIN 4096u
 #define OS_IDLE_STACK  32768u
 #define OS_BOOT_STACK  16384u
+#endif
+#define OS_MAX_CORES   KAIRO_MAX_CORES
 #define OS_CANARY      64u
 #define OS_BUCKETS     64u
 
@@ -624,6 +762,8 @@ struct os_thr {
     struct os_core    *core;   /* the core it runs on; valid with interrupts off */
     void              *vec;    /* the vector area (x86) */
     unsigned char     *stack_lo, *stack_hi;
+    unsigned char     *guard;  /* the not-present page under the canary, or null */
+    struct os_thr     *guard_next; /* x86_64: on os_guard_wait, its guard still mapped */
     void              *tp;
     void              *block;
     void (*entry)(void *);
@@ -649,6 +789,12 @@ static inline uintptr_t os_irq_save(void) {
 #elif defined(__riscv)
     __asm__ volatile("csrrci %0, sstatus, 2" : "=r"(f)::"memory");
     return f & 2;
+#elif defined(__loongarch__)
+    /* CRMD.IE; a mask in $r0 or $r1 would make csrxchg a csrrd or csrwr */
+    register uintptr_t m __asm__("$t0") = 4;
+    f                                   = 0;
+    __asm__ volatile("csrxchg %0, %1, 0x0" : "+r"(f) : "r"(m) : "memory");
+    return f & 4;
 #endif
 }
 
@@ -660,6 +806,10 @@ static inline void os_irq_restore(uintptr_t f) {
         __asm__ volatile("msr daifclr, #2" ::: "memory");
 #elif defined(__riscv)
         __asm__ volatile("csrsi sstatus, 2" ::: "memory");
+#elif defined(__loongarch__)
+        register uintptr_t m __asm__("$t0") = 4;
+        uintptr_t          v                = 4;
+        __asm__ volatile("csrxchg %0, %1, 0x0" : "+r"(v) : "r"(m) : "memory");
 #endif
     }
 }
@@ -685,18 +835,15 @@ static void os_idle_halt(void) {
     __asm__ volatile("wfi; msr daifclr, #2; isb; msr daifset, #2" ::: "memory");
 #elif defined(__riscv)
     __asm__ volatile("wfi; csrsi sstatus, 2; csrci sstatus, 2" ::: "memory");
+#elif defined(__loongarch__)
+    /* idle ends on ESTAT.IS & ECFG.LIE whatever CRMD.IE */
+    __asm__ volatile("idle 0" ::: "memory");
+    os_irq_restore(1);
+    (void)os_irq_save();
 #endif
 }
 
-__attribute__((noreturn)) static void os_halt_forever(void) {
-    for (;;) {
-#if defined(__x86_64__) || defined(__i386__)
-        __asm__ volatile("cli; hlt" ::: "memory");
-#elif defined(__aarch64__) || defined(__riscv)
-        __asm__ volatile("wfi" ::: "memory");
-#endif
-    }
-}
+__attribute__((noreturn)) void os_halt(void); /* nolibc_rt.c */
 
 /* --- spinlocks ----------------------------------------------------------- */
 
@@ -730,6 +877,10 @@ static inline uint64_t os_counter(void) {
 #elif defined(__riscv)
     uint64_t v;
     __asm__ volatile("rdtime %0" : "=r"(v));
+    return v;
+#elif defined(__loongarch__)
+    uint64_t v;
+    __asm__ volatile("rdtime.d %0, $zero" : "=r"(v));
     return v;
 #endif
 }
@@ -766,6 +917,15 @@ uint64_t os_thread_measure_hz(void) {
     }
 #if defined(__aarch64__)
     __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(hz));
+#elif defined(__loongarch__)
+    /* the stable counter: CPUCFG word 4 (the crystal's Hz) times word 5's
+     * multiplier (bits 15:0) over its divider (bits 31:16) */
+    uint32_t cc, md;
+    __asm__("cpucfg %0, %1" : "=r"(cc) : "r"(4));
+    __asm__("cpucfg %0, %1" : "=r"(md) : "r"(5));
+    if ((md & 0xFFFF) && (md >> 16)) {
+        hz = (uint64_t)cc * (md & 0xFFFF) / (md >> 16);
+    }
 #elif defined(__x86_64__) || defined(__i386__)
     hz = os_x86_hz_cpuid();
 #endif
@@ -799,10 +959,11 @@ void os_thread_keep_hz(void) {
  * so the two never disagree. */
 void os_thread_set_counter_hz(uint64_t hz) { __atomic_store_n(&os_hz, hz, __ATOMIC_RELEASE); }
 
-uint64_t os_thread_clock_ms(void) {
+static uint64_t os_thread_clock_ms_run(void) {
     uint64_t hz = __atomic_load_n(&os_hz, __ATOMIC_ACQUIRE);
     return hz ? os_counter() / (hz / 1000 ? hz / 1000 : 1) : 0;
 }
+
 
 /* Counter ticks for `ns`, rounded up; ~0 when it does not fit. */
 static uint64_t os_ticks_for(uint64_t ns) {
@@ -978,9 +1139,9 @@ __asm__(".text\n.globl " OS_SYM(os_ctx_switch) "\n" OS_SYM(os_ctx_switch) ":\n"
         "  pushl %ebp\n  pushl %ebx\n  pushl %esi\n  pushl %edi\n"
         "  movl 20(%esp), %eax\n  movl 24(%esp), %ecx\n  movl %esp, (%eax)\n  movl %ecx, %esp\n"
         ".globl " OS_SYM(os_ctx_load) "\n" OS_SYM(os_ctx_load) ":\n"
-        "  popl %edi\n  popl %esi\n  popl %ebx\n  popl %ebp\n  ret\n"
+        "  popl %edi\n  popl %esi\n  popl %ebx\n  popl %ebp\n  retl\n"
         ".globl " OS_SYM(os_thr_entry) "\n" OS_SYM(os_thr_entry) ":\n"
-        "  andl $-16, %esp\n  call " OS_SYM(os_thread_start) "\n  ud2\n");
+        "  andl $-16, %esp\n  calll " OS_SYM(os_thread_start) "\n  ud2\n");
 #elif defined(__aarch64__)
 /* x19-x28, fp, lr, d8-d15, fpcr: 22 words, 176 bytes */
 #define OS_FRAME_WORDS 22
@@ -1027,12 +1188,35 @@ __asm__(".text\n.globl os_ctx_switch\nos_ctx_switch:\n"
         "  addi sp, sp, 208\n  ret\n"
         ".globl os_thr_entry\nos_thr_entry:\n"
         "  call os_thread_start\n  ebreak\n");
+#elif defined(__loongarch__)
+/* ra, fp, s0-s8, fs0-fs7 (their low 64 bits are the psABI's callee-saved
+ * part), fcsr0: 20 words, 160 bytes */
+#define OS_FRAME_WORDS 20
+__asm__(".text\n.globl os_ctx_switch\nos_ctx_switch:\n"
+        "  addi.d $sp, $sp, -160\n"
+        "  st.d $ra, $sp, 0\n  st.d $fp, $sp, 8\n  st.d $s0, $sp, 16\n  st.d $s1, $sp, 24\n  st.d $s2, $sp, 32\n"
+        "  st.d $s3, $sp, 40\n  st.d $s4, $sp, 48\n  st.d $s5, $sp, 56\n  st.d $s6, $sp, 64\n  st.d $s7, $sp, 72\n"
+        "  st.d $s8, $sp, 80\n"
+        "  fst.d $fs0, $sp, 88\n  fst.d $fs1, $sp, 96\n  fst.d $fs2, $sp, 104\n  fst.d $fs3, $sp, 112\n"
+        "  fst.d $fs4, $sp, 120\n  fst.d $fs5, $sp, 128\n  fst.d $fs6, $sp, 136\n  fst.d $fs7, $sp, 144\n"
+        "  movfcsr2gr $t0, $fcsr0\n  st.d $t0, $sp, 152\n"
+        "  st.d $sp, $a0, 0\n  move $sp, $a1\n"
+        "  ld.d $t0, $sp, 152\n  movgr2fcsr $fcsr0, $t0\n"
+        "  fld.d $fs0, $sp, 88\n  fld.d $fs1, $sp, 96\n  fld.d $fs2, $sp, 104\n  fld.d $fs3, $sp, 112\n"
+        "  fld.d $fs4, $sp, 120\n  fld.d $fs5, $sp, 128\n  fld.d $fs6, $sp, 136\n  fld.d $fs7, $sp, 144\n"
+        "  ld.d $ra, $sp, 0\n  ld.d $fp, $sp, 8\n  ld.d $s0, $sp, 16\n  ld.d $s1, $sp, 24\n  ld.d $s2, $sp, 32\n"
+        "  ld.d $s3, $sp, 40\n  ld.d $s4, $sp, 48\n  ld.d $s5, $sp, 56\n  ld.d $s6, $sp, 64\n  ld.d $s7, $sp, 72\n"
+        "  ld.d $s8, $sp, 80\n"
+        "  addi.d $sp, $sp, 160\n  jr $ra\n"
+        ".globl os_thr_entry\nos_thr_entry:\n"
+        "  bl os_thread_start\n  break 1\n");
 #endif
 
-/* A new thread's first frame at the top of its stack (`top` 16-aligned):
- * os_ctx_switch pops it and returns into os_thr_entry, with the stack as
- * after a call. */
-static void *os_frame_new(unsigned char *top) {
+/* A new context's first frame at the top of a stack (`top` 16-aligned):
+ * os_ctx_switch pops it and returns into `entry`, with the stack as after
+ * a call. A thread's is os_thr_entry; any other `entry` is a plain
+ * function that never returns. */
+static void *os_frame_new(unsigned char *top, void (*entry)(void)) {
 #if defined(__x86_64__) || defined(__i386__)
     uintptr_t *f = (uintptr_t *)top - OS_FRAME_WORDS - 1;
     /* x86_64: 16-aligned at the frame's start, so os_thr_entry starts as a
@@ -1041,12 +1225,12 @@ static void *os_frame_new(unsigned char *top) {
         f = (uintptr_t *)((uintptr_t)f & ~(uintptr_t)15);
     }
     memset(f, 0, OS_FRAME_WORDS * sizeof(uintptr_t));
-    f[OS_FRAME_WORDS] = (uintptr_t)os_thr_entry;
+    f[OS_FRAME_WORDS] = (uintptr_t)entry;
     return f;
 #elif defined(__aarch64__)
     uint64_t *f = (uint64_t *)top - OS_FRAME_WORDS;
     memset(f, 0, OS_FRAME_WORDS * 8);
-    f[11] = (uint64_t)(uintptr_t)os_thr_entry; /* lr */
+    f[11] = (uint64_t)(uintptr_t)entry; /* lr */
     uint64_t fpcr;
     __asm__ volatile("mrs %0, fpcr" : "=r"(fpcr));
     f[20] = fpcr; /* the creator's rounding and traps */
@@ -1054,12 +1238,20 @@ static void *os_frame_new(unsigned char *top) {
 #elif defined(__riscv)
     uint64_t *f = (uint64_t *)top - OS_FRAME_WORDS;
     memset(f, 0, OS_FRAME_WORDS * 8);
-    f[0] = (uint64_t)(uintptr_t)os_thr_entry; /* ra */
+    f[0] = (uint64_t)(uintptr_t)entry; /* ra */
 #if defined(__riscv_flen) && __riscv_flen >= 64
     uint64_t fcsr;
     __asm__ volatile("frcsr %0" : "=r"(fcsr));
     f[25] = fcsr & 0xE0; /* the creator's rounding mode, no flags raised */
 #endif
+    return f;
+#elif defined(__loongarch__)
+    uint64_t *f = (uint64_t *)top - OS_FRAME_WORDS;
+    memset(f, 0, OS_FRAME_WORDS * 8);
+    f[0] = (uint64_t)(uintptr_t)entry; /* ra */
+    uint64_t fcsr;
+    __asm__ volatile("movfcsr2gr %0, $fcsr0" : "=r"(fcsr));
+    f[19] = fcsr & 0x31F; /* the creator's enables and rounding mode, no flags raised */
     return f;
 #endif
 }
@@ -1078,28 +1270,46 @@ struct os_fw_state {
 };
 #endif
 
+#if defined(OS_ARMRV)
+/* What os_core_entry reads, at fixed offsets: the stack, the thread
+ * register, the record, the boot core's translation registers (TTBR0, TCR,
+ * MAIR, SCTLR on aarch64; satp on riscv64, in ttbr) and riscv64's gp. */
+struct os_boot {
+    uint64_t sp, tp, core, ttbr, tcr, mair, sctlr, gp;
+};
+#endif
+
 struct os_core {
     struct os_thr *current;
     struct os_thr *idle;
     os_spin       *unlock[2]; /* released by the context that runs next */
     struct os_thr *dead;      /* the thread that switched away for the last time */
+    uint64_t       hwid;      /* APIC id, MPIDR's affinity, hart id */
     uint32_t       index;
-    uint32_t       hwid;      /* APIC id */
     uint32_t       state;     /* OS_CORE_* */
     uint32_t       recall;    /* UEFI: asked back to the firmware */
     uint32_t       ticks;     /* its timer runs, so a halt ends */
     uint32_t       in_tail;   /* inside the firmware interrupt wrapper's TPL test */
     volatile uint32_t spins;  /* spinlocks it holds or is taking (os_spin_lock) */
     void          *fw_sp;     /* UEFI: the lent core's firmware context */
+    unsigned char *boot_top;  /* the stack it starts on (x86: the trampoline's) */
+#if defined(OS_ARMRV)
+    struct os_boot boot;
+    uint32_t       gic_if;    /* aarch64: its GICv2 CPU interface's bit */
+#endif
 #if defined(OS_X86)
     unsigned char *gdt;       /* its copy of the boot core's GDT */
     uint16_t       gdt_limit, tss_sel;
-    unsigned char *boot_top;  /* the stack the trampoline gives it */
     void          *fw_vec;    /* the firmware context's vector state */
     void          *event;     /* UEFI: StartupThisAP's */
     uintptr_t      mp_number; /* UEFI: its processor number */
     struct os_thr *handoff;   /* UEFI: a crash's owner, for the boot core to run on */
     struct os_fw_state fw;
+#endif
+#if defined(OS_UEFI_LA)
+    /* what a core the scheduler started had in the firmware's start code */
+    uint64_t       la_crmd, la_euen, la_eentry, la_ecfg;
+    uint32_t       la_ipi_en;
 #endif
 } __attribute__((aligned(64)));
 
@@ -1306,6 +1516,105 @@ static struct os_core *os_ready_locked(struct os_thr *t) {
     return os_idle_take();
 }
 
+#if defined(OS_CODE16)
+/* --- 16-bit code: memory under 64 KiB for stacks ---------------------------
+ *
+ *   From the end of .bss to 8 KiB under the stack top the image's start
+ *   code set, which the link keeps for the main thread, and from the end
+ *   of the image to 64 KiB when it ends below (the heap starts at 64 KiB,
+ *   legacy_start.cc): real-mode stacks must lie in the first 64 KiB. First fit
+ *   over a list of free ranges, address ordered and joined on free, sizes
+ *   in 16-byte units; the list's nodes live in the free ranges. Taken on
+ *   the first use, under a spinlock with interrupts off. */
+#define OS_MAIN_STACK 0x2000u
+extern char __bss_end[] __attribute__((weak));
+extern char __kairo_stack_top[] __attribute__((weak));
+extern char _end[] __attribute__((weak));
+
+struct os_low_range {
+    size_t               size;
+    struct os_low_range *next;
+};
+static struct os_low_range *os_low_list;
+static int                  os_low_ready;
+static os_spin              os_low_lock;
+
+/* [p, p + n) back on the list, joined with its neighbours; n a multiple of
+ * 16. With os_low_lock held. */
+static void os_low_put(unsigned char *p, size_t n) {
+    struct os_low_range **pp = &os_low_list, *prev = 0;
+    while (*pp && (uintptr_t)*pp < (uintptr_t)p) {
+        prev = *pp;
+        pp   = &(*pp)->next;
+    }
+    struct os_low_range *r = (struct os_low_range *)p;
+    r->size                = n;
+    r->next                = *pp;
+    *pp                    = r;
+    if (r->next && (uintptr_t)r + r->size == (uintptr_t)r->next) {
+        r->size += r->next->size;
+        r->next = r->next->next;
+    }
+    if (prev && (uintptr_t)prev + prev->size == (uintptr_t)r) {
+        prev->size += r->size;
+        prev->next = r->next;
+    }
+}
+
+/* `n` bytes (a multiple of 16) aligned to `align` (a power of two, at
+ * least 16), or null. */
+static unsigned char *os_low_alloc(size_t n, size_t align) {
+    n           = os_round(n, 16);
+    uintptr_t f = os_irq_save();
+    os_spin_lock(&os_low_lock);
+    if (!os_low_ready) {
+        os_low_ready = 1;
+        uintptr_t lo = os_round((uintptr_t)__bss_end, 16), hi = ((uintptr_t)__kairo_stack_top - OS_MAIN_STACK) & ~(uintptr_t)15;
+        if (__bss_end && (uintptr_t)__kairo_stack_top <= 0x10000 && hi >= lo + 64) {
+            os_low_put((unsigned char *)lo, hi - lo);
+        }
+        uintptr_t end = os_round((uintptr_t)_end, 16);
+        if (_end && end + 64 <= 0x10000) {
+            os_low_put((unsigned char *)end, 0x10000 - end);
+        }
+    }
+    unsigned char *got = 0;
+    for (struct os_low_range **pp = &os_low_list; *pp; pp = &(*pp)->next) {
+        uintptr_t r = (uintptr_t)*pp, end = r + (*pp)->size, at = os_round(r, align);
+        if (at + n > end) {
+            continue;
+        }
+        struct os_low_range *next = (*pp)->next;
+        /* the slack before `at` stays a range, as does the rest after it */
+        if (at + n + sizeof(struct os_low_range) <= end) {
+            struct os_low_range *rest = (struct os_low_range *)(at + n);
+            rest->size                = end - (at + n);
+            rest->next                = next;
+            next                      = rest;
+        }
+        if (at - r >= sizeof(struct os_low_range)) {
+            (*pp)->size = at - r;
+            (*pp)->next = next;
+        } else {
+            *pp = next;
+        }
+        got = (unsigned char *)at;
+        break;
+    }
+    os_spin_unlock(&os_low_lock);
+    os_irq_restore(f);
+    return got;
+}
+
+static void os_low_free(unsigned char *p, size_t n) {
+    uintptr_t f = os_irq_save();
+    os_spin_lock(&os_low_lock);
+    os_low_put(p, os_round(n, 16));
+    os_spin_unlock(&os_low_lock);
+    os_irq_restore(f);
+}
+#endif
+
 /* --- canaries ------------------------------------------------------------ */
 
 static uintptr_t os_canary_word(unsigned char *lo, unsigned int i) {
@@ -1318,20 +1627,52 @@ static void os_canary_set(unsigned char *lo) {
     }
 }
 
-__attribute__((noreturn, cold)) static void os_overflow(struct os_thr *t) {
-    char           msg[64] = "kairo: stack overflow on thread ";
-    size_t         n       = strlen(msg);
-    char           digits[24];
-    int            d = 0;
-    uint64_t       v = t->id;
+/* The stack an overflow's report runs on when the thread's own is the
+ * damage: the canary is found at a switch, and the thread may be far below
+ * it. One crash owner at a time, so one stack. The size is x86_rt.c's fault
+ * stack; a 16-bit image keeps it under 64 KiB, out of the room the threads'
+ * stacks share (2 KiB leaves 11 of the 13 1 KiB stacks a test image holds). */
+#if defined(OS_CODE16)
+#define OS_CRASH_STACK 2048u
+#else
+#define OS_CRASH_STACK 16384u
+#endif
+static unsigned char os_crash_stack[OS_CRASH_STACK] __attribute__((aligned(16)));
+static char          os_overflow_msg[64]; /* written by the crash owner alone */
+static size_t        os_overflow_len;
+
+__attribute__((noreturn, cold)) static void os_overflow_fault(void) {
+    os_fault((const unsigned char *)os_overflow_msg, os_overflow_len, KAIRO_RT_SIG_SEGV);
+}
+
+/* A thread's stack overflowed: a crash like the CPU fault it would be on a
+ * hosted OS (a SIGSEGV), so the program's @signal_handler or @crash_handler
+ * gets it, and without either the message is written and the program
+ * stops. `on_fault_stack`: the guard page's fault, already on the core's
+ * fault stack; else the thread's own stack is what broke and the report
+ * moves to os_crash_stack. */
+__attribute__((noreturn, cold)) static void os_overflow(struct os_thr *t, int on_fault_stack) {
+    kairo_rt_crash_enter(); /* only the owner of the crash goes on */
+    static const char head[] = "kairo: stack overflow on thread ";
+    memcpy(os_overflow_msg, head, sizeof head - 1);
+    size_t   n = sizeof head - 1;
+    char     digits[24];
+    int      d = 0;
+    uint64_t v = t->id;
     do {
         digits[d++] = (char)('0' + v % 10);
         v /= 10;
     } while (v);
     while (d) {
-        msg[n++] = digits[--d];
+        os_overflow_msg[n++] = digits[--d];
     }
-    kairo_rt_crash((const unsigned char *)msg, n);
+    os_overflow_len = n;
+    if (!on_fault_stack) {
+        void *dropped;
+        /* 64 bytes of slack above the frame: the Microsoft x86_64 convention's shadow space */
+        os_ctx_switch(&dropped, os_frame_new(os_crash_stack + OS_CRASH_STACK - 64, os_overflow_fault));
+    }
+    os_overflow_fault();
 }
 
 /* Not while any crash is under way: a thread that lost the crash parks
@@ -1342,7 +1683,7 @@ static void os_canary_check(struct os_thr *t) {
     }
     for (unsigned int i = 0; i < OS_CANARY / OS_W; ++i) {
         if (((uintptr_t *)t->stack_lo)[i] != os_canary_word(t->stack_lo, i)) {
-            os_overflow(t);
+            os_overflow(t, 0);
         }
     }
 }
@@ -1389,6 +1730,14 @@ static void os_switch(struct os_core *c, struct os_thr *from, struct os_thr *to)
     to->slice    = OS_QUANTUM;
     to->slice_t0 = os_counter();
     os_tls_set(to->tp);
+#if defined(__x86_64__)
+    /* this core may still cache the large mapping the guard page was split
+     * out of; dropping it here, before the thread runs, makes the guard
+     * exact on every core with no shootdown */
+    if (to->guard) {
+        __asm__ volatile("invlpg (%0)" ::"r"(to->guard) : "memory");
+    }
+#endif
     os_ctx_switch(&from->sp, to->sp);
     /* resumed, maybe on another core: `from` is this thread again */
 #if defined(OS_X86)
@@ -1578,10 +1927,17 @@ static int os_heap_reserve(uint32_t want) {
 
 /* --- references and reaping ---------------------------------------------- */
 
+static void os_thr_free(struct os_thr *t);
+
+/* Threads whose entry returned that are not reaped yet: their memory comes
+ * back once each has switched away for the last time (os_reap). */
+static uint32_t os_dying;
+void            os_thread_yield(void);
+
 static void os_unref(struct os_thr *t) {
     if (__atomic_sub_fetch(&t->refs, 1, __ATOMIC_ACQ_REL) == 0) {
         __atomic_sub_fetch(&os_live, 1, __ATOMIC_RELAXED);
-        mi_free(t->block);
+        os_thr_free(t);
     }
 }
 
@@ -1597,6 +1953,7 @@ static void os_reap(void) {
     while (l) {
         struct os_thr *n = l->next;
         os_unref(l);
+        __atomic_sub_fetch(&os_dying, 1, __ATOMIC_RELEASE);
         l = n;
     }
 }
@@ -1625,10 +1982,7 @@ static void os_bucket_remove(uint32_t b, struct os_thr *t) {
     t->next = t->prev = 0;
 }
 
-int os_thread_wait(const uint32_t *addr, uint32_t expected, uint64_t timeout_ns, int has_timeout) {
-    if (!__atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
-        return 1; /* nothing else can change the word: the caller reads it again */
-    }
+static int os_thread_wait_run(const uint32_t *addr, uint32_t expected, uint64_t timeout_ns, int has_timeout) {
     struct os_thr *cur = os_self();
     uint64_t       dl  = UINT64_MAX;
     if (has_timeout) {
@@ -1667,10 +2021,7 @@ int os_thread_wait(const uint32_t *addr, uint32_t expected, uint64_t timeout_ns,
     return !cur->timed_out;
 }
 
-void os_thread_wake(const uint32_t *addr, int all) {
-    if (!__atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
-        return;
-    }
+static void os_thread_wake_run(const uint32_t *addr, int all) {
     uint32_t       b    = os_bucket_of(addr);
     struct os_thr *woke = 0, **tail = &woke;
     uintptr_t      f    = os_irq_save();
@@ -1699,6 +2050,34 @@ void os_thread_wake(const uint32_t *addr, int all) {
         woke = n;
     }
     os_irq_restore(f);
+}
+
+/* The entries sys and the mutexes call. Before the scheduler starts there
+ * is one thread: nothing else can change the word (the caller reads it
+ * again) and no one waits. Through OS_COLD, so a 16-bit program with no
+ * thread links neither half. */
+int os_thread_wait(const uint32_t *addr, uint32_t expected, uint64_t timeout_ns, int has_timeout) {
+    if (!__atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
+        return 1;
+    }
+    return OS_COLD(os_thread_wait_run)(addr, expected, timeout_ns, has_timeout);
+}
+
+void os_thread_wake(const uint32_t *addr, int all) {
+    if (__atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
+        OS_COLD(os_thread_wake_run)(addr, all);
+    }
+}
+
+/* 16-bit code before its first thread has no clock (0: one try, for the
+ * crash's heap lock). */
+uint64_t os_thread_clock_ms(void) {
+#if defined(OS_CODE16)
+    if (!__atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
+        return 0;
+    }
+#endif
+    return OS_COLD(os_thread_clock_ms_run)();
 }
 
 /* Ends every wait whose deadline has passed. Interrupts off. A popped
@@ -1736,8 +2115,10 @@ static void os_timeouts(void) {
             }
         }
         if (__atomic_sub_fetch(&t->refs, 1, __ATOMIC_ACQ_REL) == 0) {
-            /* its last reference: the block is freed in thread context */
+            /* its last reference: the block is freed in thread context, and
+             * counted as dying, since os_reap uncounts every entry it takes */
             __atomic_add_fetch(&t->refs, 1, __ATOMIC_RELAXED);
+            __atomic_add_fetch(&os_dying, 1, __ATOMIC_RELEASE);
             os_sl_lock();
             t->next      = os_reap_list;
             os_reap_list = t;
@@ -1746,14 +2127,182 @@ static void os_timeouts(void) {
     }
 }
 
+/* --- the cores' records ---------------------------------------------------- */
+
+static struct os_thr *os_thr_alloc(size_t stack);
+static void           os_idle_main_fn(void *unused);
+#if defined(OS_X86)
+static int os_core_tables(struct os_core *c);
+#endif
+
+/* A record for the core with hardware id `hwid`: its idle thread, its
+ * tables (x86) and the stack it starts on. 0 when memory runs out or the
+ * table is full: the core is left out, and the others run without it. */
+static struct os_core *os_core_new(uint64_t hwid) {
+    if (os_ncores >= OS_MAX_CORES) {
+        return 0;
+    }
+    struct os_core *c = &os_cores[os_ncores];
+    memset(c, 0, sizeof *c);
+    c->index = os_ncores;
+    c->hwid  = hwid;
+    c->state = OS_CORE_OFFLINE;
+    struct os_thr *idle = os_thr_alloc(OS_IDLE_STACK);
+#if defined(OS_CODE16)
+    /* the boot stack is the idle stack under its first frame: os_ap_main's
+     * frames are dead once it switches to the idle thread, for good, and
+     * memory under 64 KiB is scarce */
+    unsigned char *boot = idle ? (unsigned char *)((uintptr_t)idle->sp & ~(uintptr_t)15) - 16 : 0;
+#else
+    unsigned char *boot = (unsigned char *)mi_malloc_aligned(OS_BOOT_STACK, 16);
+#endif
+    int ok = idle && boot;
+#if defined(OS_X86)
+    ok = ok && os_core_tables(c);
+#endif
+    if (!ok) {
+        if (idle) {
+            os_thr_free(idle);
+        }
+#if !defined(OS_CODE16)
+        mi_free(boot);
+#endif
+        return 0;
+    }
+#if defined(OS_UEFI_X86)
+    c->fw_vec = mi_zalloc_aligned(os_vec_size ? os_vec_size : 64, 64);
+    if (!c->fw_vec) {
+        os_thr_free(idle);
+        mi_free(boot);
+        return 0;
+    }
+#endif
+    idle->id     = 0;
+    idle->entry  = os_idle_main_fn;
+    idle->core   = c;
+    idle->state  = OS_RUNNING;
+    memcpy(idle->name, "idle", 5);
+    c->idle      = idle;
+    c->current   = idle;
+#if defined(OS_CODE16)
+    c->boot_top = boot;
+#else
+    c->boot_top = boot + OS_BOOT_STACK;
+#endif
+    __atomic_store_n(&os_ncores, os_ncores + 1, __ATOMIC_RELEASE);
+    return c;
+}
+
+/* --- the tick -------------------------------------------------------------- */
+
+static void os_core_stop(struct os_core *c);
+
+#if defined(OS_X86) || defined(OS_UEFI_LA) || defined(OS_ARMRV)
+/* The tick: wake the expired waits, then preempt a thread whose
+ * quantum ran out when another is ready. Interrupts are off. The idle
+ * thread takes new work itself when the interrupt returns. */
+static void os_tick(struct os_core *c) {
+    if (os_stop_here(c)) {
+        os_core_stop(c);
+    }
+    os_timeouts();
+    struct os_thr *cur = c->current;
+    if (cur == c->idle) {
+        return;
+    }
+    if (c->recall || os_pinned_away(cur, c) || (__atomic_load_n(&os_stopping, __ATOMIC_ACQUIRE) && cur != os_stop_keep)) {
+        os_schedule(1, 0);
+        return;
+    }
+    if (cur->slice > 1) {
+        --cur->slice;
+        return;
+    }
+    if (!os_work_for(c)) {
+        cur->slice = OS_QUANTUM;
+        return;
+    }
+    os_schedule(1, 0);
+}
+#endif
+
+/* The boot core's switch after an interrupt of the firmware's (or the
+ * scheduler's wake-up), taken only at a safe point: the
+ * interrupted instruction `pc` is the image's, the firmware is at
+ * TPL_APPLICATION, and no transition holds the core. A nested interrupt
+ * during the TPL test (RestoreTPL enables interrupts) switches nothing.
+ * Wrapped firmware interrupts: x86_64's gates, loongarch64's EENTRY,
+ * aarch64's and riscv64's vectors (armrv_trap.h). */
+#if defined(OS_UEFI_WRAP)
+#if defined(OS_UEFI_X86)
+static int os_pc_in_image(uintptr_t pc);
+#else
+static uintptr_t os_img_lo, os_img_hi; /* LoadedImage's range */
+
+static int os_pc_in_image(uintptr_t pc) { return pc - os_img_lo < os_img_hi - os_img_lo; }
+
+/* The image's range, read while boot services are up; 0 without the
+ * protocol, and then the boot core is not preempted. */
+static int os_img_range(void) {
+    uintptr_t b = 0, s = 0;
+    if (!os_uefi_image_range(&b, &s)) {
+        return 0;
+    }
+    os_img_lo = b;
+    os_img_hi = b + s;
+    return 1;
+}
+#endif
+
+static void os_fw_tail(struct os_core *c, uintptr_t pc, int forced) {
+    if (!__atomic_load_n(&os_started, __ATOMIC_ACQUIRE) || os_frozen || c->in_tail || os_uefi_exited
+        || !os_pc_in_image(pc)) {
+        return;
+    }
+    c->in_tail = 1;
+    int low    = os_uefi_tpl_low();
+    (void)os_irq_save();
+#if defined(__aarch64__) && !defined(__ELF__)
+    os_tls_set(c->current->tp); /* x18, as after any firmware call */
+#endif
+    c->in_tail = 0;
+    if (!low) {
+        return;
+    }
+#if defined(OS_UEFI_X86)
+    if (os_crash_due(c)) {
+        os_crash_take(c);
+    }
+#endif
+    os_timeouts();
+    struct os_thr *cur = c->current;
+    int stop = __atomic_load_n(&os_stopping, __ATOMIC_ACQUIRE) && cur != os_stop_keep;
+    if (cur == c->idle || (!os_work_for(c) && !stop)) {
+        return;
+    }
+    if (forced || stop || os_counter() - cur->slice_t0 >= os_hz / 100) {
+        os_schedule(1, 0);
+    }
+}
+#endif
+
 /* --- x86: the local APIC, interrupts and the timer ----------------------- */
 
 #if defined(OS_X86)
 
+#if defined(OS_CODE16)
+/* the BIOS keeps the 8259s at 08h; 60h to 66h are the IVT's vectors for
+ * programs, where 40h to 42h hold the BIOS's own pointers */
+#define OS_VEC_PIT     0x08
+#define OS_VEC_TICK    0x60
+#define OS_VEC_RESCHED 0x61
+#define OS_VEC_STOP    0x62
+#else
 #define OS_VEC_PIT     0x20 /* IRQ 0 after the 8259s are moved */
 #define OS_VEC_TICK    0x40
 #define OS_VEC_RESCHED 0x41
 #define OS_VEC_STOP    0x42
+#endif
 
 static volatile uint32_t *os_lapic; /* xAPIC registers, or null in x2APIC mode */
 static int                os_x2apic, os_have_lapic, os_no_tick;
@@ -1787,6 +2336,66 @@ static int os_lapic_mode(void) {
 }
 
 static uint32_t os_lapic_id(void) { return os_x2apic ? (uint32_t)os_rdmsr(0x802) : os_lapic_read(0x20) >> 24; }
+
+#if defined(OS_CODE16)
+/* The boot core's local APIC as the BIOS left it: its base MSR and the
+ * registers the scheduler writes or a disable resets, by x2APIC MSR. */
+static const uint16_t os_apic16_regs[8] = {0x80F, 0x808, 0x832, 0x835, 0x836, 0x837, 0x83E, 0x838};
+static uint64_t       os_apic16_base;
+static uint32_t       os_apic16_was[8];
+
+extern const uint32_t os_ap16_page;
+
+/* The local APIC in x2APIC mode, reached through MSRs, which real mode
+ * has; its xAPIC registers are memory above 1 MiB. 0 where the processor
+ * has no x2APIC: one core then, the BIOS's timer its tick. */
+static int os_x2apic_on(void) {
+    uint32_t r[4];
+    os_cpuid(1, 0, r);
+    if (!(r[2] & (1u << 21))) {
+        os_have_lapic = 0;
+        return 0;
+    }
+    uint64_t b     = os_rdmsr(0x1B);
+    os_apic16_base = b | 1; /* bit 0 reserved: marks it taken */
+    if ((b & 0xC00) != 0xC00) {
+        /* enabled first: disabled to x2APIC in one write faults */
+        os_wrmsr(0x1B, b | 0x800);
+        os_wrmsr(0x1B, b | 0xC00);
+    }
+    /* xAPIC to x2APIC keeps every register */
+    for (int i = 0; i < 8; ++i) {
+        os_apic16_was[i] = (uint32_t)os_rdmsr(os_apic16_regs[i]);
+    }
+    os_x2apic = 1;
+    os_lapic  = 0;
+    return 1;
+}
+
+/* The boot core's local APIC back to the BIOS's: x2APIC leaves only
+ * through disabled, which resets the registers, so an xAPIC one gets them
+ * again through its page (unreal mode reaches it). Interrupts off. */
+static void os_apic16_restore(void) {
+    if (!os_apic16_base) {
+        return;
+    }
+    uint64_t b = os_apic16_base & ~(uint64_t)1;
+    if ((b & 0xC00) == 0xC00) {
+        for (int i = 0; i < 8; ++i) {
+            os_wrmsr(os_apic16_regs[i], os_apic16_was[i]);
+        }
+        return;
+    }
+    os_wrmsr(0x1B, b & ~(uint64_t)0xC00);
+    os_wrmsr(0x1B, b);
+    if (b & 0x800) {
+        volatile uint32_t *page = (volatile uint32_t *)(uintptr_t)(b & 0xFFFFF000u);
+        for (int i = 0; i < 8; ++i) {
+            page[(os_apic16_regs[i] - 0x800u) * 4u] = os_apic16_was[i];
+        }
+    }
+}
+#endif
 
 /* The NMI of a stop (os_stop_others), from the NMI stub. 1 while the core
  * holds or takes a spinlock (os_spin_lock): the stub returns, and the core
@@ -1846,6 +2455,8 @@ static void os_send_resched(struct os_core *c) {
         os_ipi(c->hwid, OS_VEC_RESCHED);
     }
 }
+
+static void os_send_stop(struct os_core *c) { os_ipi((uint32_t)c->hwid, OS_VEC_STOP); }
 
 /* At least `us` microseconds on the counter, whose rate the scheduler has
  * before it starts. */
@@ -1913,6 +2524,93 @@ __asm__(".text\n" OS_IRQ_STUB(0x20) OS_IRQ_STUB(0x40) OS_IRQ_STUB(0x41) OS_IRQ_S
         "  popq %rbp\n  popq %rdi\n  popq %rsi\n  popq %rdx\n  popq %rcx\n  popq %rbx\n  popq %rax\n"
         "  addq $8, %rsp\n  iretq\n");
 #define OS_FRAME_RIP 16 /* the interrupted RIP, in words above the saved registers */
+#elif defined(OS_CODE16)
+/* Real mode: a vector's entry is CS:IP in the IVT, the CPU pushes FLAGS,
+ * CS and IP at SS:SP. IRQ 0's stub first runs the BIOS's handler (its end
+ * of interrupt, its tick count, int 1Ch) as if the interrupt had gone
+ * there. Code that is not the program's (CS another segment: the BIOS,
+ * mid-call, maybe on a stack of its own) is never switched out: the stub
+ * returns, ending a local APIC vector first, and the tick or the wake-up
+ * is seen at the next one. Else the registers and segments go on the
+ * thread's stack, DS and ES are 0 for compiled code, and os_irq runs; no
+ * vector state is saved (see the 16-bit notes). A stop's NMI halts a core
+ * outside the program's code at once (it holds no spinlock there); in the
+ * program's code it asks os_nmi_leave; any other NMI goes to the BIOS's
+ * handler. The BIOS's vectors are kept in the code segment, the one
+ * segment a stub can name whatever DS is. */
+#define OS_IRQ16_STUB(v) "os_irq16_" #v ":\n  pushw $" #v "\n  jmp os_irq16_common\n"
+__asm__(".section .text.os_irq16,\"ax\",@progbits\n.p2align 2\n"
+        "os_int8_old:\n  .long 0\n"
+        "os_int2_old:\n  .long 0\n"
+        "os_irq16_0x08:\n  pushfw\n  lcallw *%cs:os_int8_old\n  pushw $0x08\n  jmp os_irq16_common\n"
+        OS_IRQ16_STUB(0x60) OS_IRQ16_STUB(0x61) OS_IRQ16_STUB(0x62)
+        "os_irq16_spurious:\n  iretw\n"
+        "os_irq16_nmi:\n"
+        "  pushw %ds\n  pushl %eax\n  xorw %ax, %ax\n  movw %ax, %ds\n  cmpl $0, os_stopping\n"
+        "  popl %eax\n  popw %ds\n  jne 1f\n"
+        "  ljmpw *%cs:os_int2_old\n"
+        "1:\n  pushw %bp\n  movw %sp, %bp\n  pushw %ax\n  movw %cs, %ax\n  cmpw %ax, %ss:4(%bp)\n  popw %ax\n  popw %bp\n"
+        "  jne 2f\n"
+        "  pushal\n  pushw %ds\n  pushw %es\n  xorw %ax, %ax\n  movw %ax, %ds\n  movw %ax, %es\n"
+        "  movl %esp, %ebx\n  andl $-16, %esp\n  calll os_nmi_leave\n  movl %ebx, %esp\n"
+        "  testl %eax, %eax\n  jz 2f\n"
+        "  popw %es\n  popw %ds\n  popal\n  iretw\n"
+        "2:\n  cli\n  hlt\n  jmp 2b\n"
+        "os_irq16_common:\n"
+        "  pushw %bp\n  movw %sp, %bp\n  pushw %ax\n  movw %cs, %ax\n  cmpw %ax, %ss:6(%bp)\n  popw %ax\n  popw %bp\n"
+        "  jne 8f\n"
+        "  cld\n  pushal\n  pushw %ds\n  pushw %es\n  pushw %fs\n  pushw %gs\n"
+        "  xorw %ax, %ax\n  movw %ax, %ds\n  movw %ax, %es\n"
+        "  movzwl %sp, %esp\n  movl %esp, %ebx\n  andl $-16, %esp\n"
+        "  movzwl 40(%ebx), %eax\n  subl $8, %esp\n  pushl %ebx\n  pushl %eax\n  calll os_irq\n"
+        "  movl %ebx, %esp\n  popw %gs\n  popw %fs\n  popw %es\n  popw %ds\n  popal\n  addw $2, %sp\n  iretw\n"
+        "8:\n  pushw %bp\n  movw %sp, %bp\n  cmpw $0x08, %ss:2(%bp)\n  popw %bp\n  je 9f\n"
+        "  pushl %eax\n  pushl %ecx\n  pushl %edx\n  movl $0x80B, %ecx\n  xorl %eax, %eax\n  xorl %edx, %edx\n  wrmsr\n"
+        "  popl %edx\n  popl %ecx\n  popl %eax\n"
+        "9:\n  addw $2, %sp\n  iretw\n");
+void os_irq16_0x08(void);
+void os_irq16_0x60(void);
+void os_irq16_0x61(void);
+void os_irq16_0x62(void);
+void os_irq16_spurious(void);
+void os_irq16_nmi(void);
+
+static uint16_t os_cs16(void) {
+    uint16_t cs;
+    __asm__ volatile("movw %%cs, %0" : "=r"(cs));
+    return cs;
+}
+
+/* IVT entry `vec` to the stub at `fn`, an offset in this code segment. */
+static void os_ivt_set(unsigned int vec, void (*fn)(void)) {
+    *(volatile uint32_t *)(uintptr_t)(vec * 4) = (uint32_t)os_cs16() << 16 | (uint16_t)(uintptr_t)fn;
+}
+
+/* the BIOS's own vectors 08h, 02h, 60h, 61h, 62h and FFh, put back at the end */
+static const uint8_t os_ivt_vecs[6] = {8, 2, OS_VEC_TICK, OS_VEC_RESCHED, OS_VEC_STOP, 0xFF};
+static uint32_t      os_ivt_was[6];
+static int           os_ivt_hooked;
+
+/* The program's vectors in the IVT, which every core uses: IRQ 0 chained,
+ * NMI, the local APIC's tick, wake-up, stop and spurious vectors. The
+ * BIOS's IRQ 0 and NMI vectors go to the code segment first, for the stubs.
+ * Interrupts off. */
+static void os_ivt_hook(void) {
+    if (!os_ivt_hooked) {
+        os_ivt_hooked = 1;
+        for (int i = 0; i < 6; ++i) {
+            os_ivt_was[i] = *(volatile uint32_t *)(uintptr_t)(os_ivt_vecs[i] * 4u);
+        }
+        __asm__ volatile("movl %0, %%cs:os_int8_old\n  movl %1, %%cs:os_int2_old" ::"r"(os_ivt_was[0]), "r"(os_ivt_was[1])
+                         : "memory");
+        os_ivt_set(8, os_irq16_0x08);
+        os_ivt_set(2, os_irq16_nmi);
+    }
+    os_ivt_set(OS_VEC_TICK, os_irq16_0x60);
+    os_ivt_set(OS_VEC_RESCHED, os_irq16_0x61);
+    os_ivt_set(OS_VEC_STOP, os_irq16_0x62);
+    os_ivt_set(0xFF, os_irq16_spurious);
+}
 #else
 #define OS_IRQ_STUB(v)                                                                                                 \
     ".globl " OS_SYM(os_irq_##v) "\n" OS_SYM(os_irq_##v) ":\n  pushl $" #v "\n  jmp " OS_SYM(os_irq_common) "\n"
@@ -1947,12 +2645,14 @@ __asm__(".text\n" OS_IRQ_STUB(0x20) OS_IRQ_STUB(0x40) OS_IRQ_STUB(0x41) OS_IRQ_S
 #define OS_FRAME_RIP 9
 #endif
 
+#if !defined(OS_CODE16)
 void os_irq_0x20(void);
 void os_irq_0x40(void);
 void os_irq_0x41(void);
 void os_irq_0x42(void);
 void os_irq_spurious(void);
 void os_irq_nmi(void);
+#endif
 
 /* The 8259s moved to 0x20 and 0x28 and masked: a BIOS leaves IRQ 0 on the
  * double-fault vector. */
@@ -2016,7 +2716,7 @@ static void os_lapic_on(struct os_core *c) {
     }
     if (per_ms >= 100) {
         os_lapic_write(0x320, OS_VEC_TICK | (1u << 17)); /* periodic */
-        os_lapic_write(0x380, per_ms);
+        os_lapic_write(0x380, per_ms * OS_TICK_MS);
         c->ticks = 1;
     }
 }
@@ -2069,6 +2769,276 @@ static void os_wr_cr0(uintptr_t v) { __asm__ volatile("mov %0, %%cr0" ::"r"(v) :
 static void os_wr_cr3(uintptr_t v) { __asm__ volatile("mov %0, %%cr3" ::"r"(v) : "memory"); }
 static void os_wr_cr4(uintptr_t v) { __asm__ volatile("mov %0, %%cr4" ::"r"(v) : "memory"); }
 
+/* --- x86_64: guard pages ---------------------------------------------------
+ *
+ *   Where sys owns the page tables (an x86_64 image with no firmware, and
+ *   UEFI after ExitBootServices) a thread's block starts with a page that
+ *   is marked not present, under the canary: the first access past the
+ *   stack faults on the spot. The fault arrives on the core's fault stack
+ *   (IST 1), never the overflowed one, and the #PF stub hands its address
+ *   to os_guard_fault. Before ExitBootServices the tables are the
+ *   firmware's, and the canary alone catches an overflow, at the thread's
+ *   next switch.
+ *
+ *   Owning the tables: the top-level table is copied into a page of sys's
+ *   below 4 GiB (every core loads it as CR3: 32-bit code does on an AP's
+ *   way into long mode), and a lower table is copied the first time an
+ *   entry of it changes, so a table the loader or the firmware built is
+ *   only ever read: it may sit in a page they made read-only. A copy's
+ *   parent entry carries OS_PTE_MINE (a bit the CPU ignores). A 1 GiB or
+ *   2 MiB mapping is split into pages of the next size down, every other
+ *   page mapped as before, so other cores' stale large entries stay right
+ *   for all but the guard: os_switch drops the entry that covers a thread's
+ *   guard before the thread runs. A not-present entry is never cached, so
+ *   marking the page present again before the block is freed needs no
+ *   flush. The tables map memory one to one. */
+#if defined(__x86_64__)
+#define OS_GUARD     4096u
+#define OS_PTE_ADDR  0x000FFFFFFFFFF000ull
+#define OS_PTE_LARGE 0x80u
+#define OS_PTE_MINE  0x200u
+#define OS_PT_SPARES 4
+static os_spin   os_pt_lock;
+static uint64_t *os_pt_root; /* sys's top-level table, once it owns the tables */
+
+static int os_guard_owned(void) { return os_pt_root != 0; }
+
+/* Threads made before sys owned the tables (UEFI before ExitBootServices):
+ * their block's first page is kept for a guard, unmapped by os_guard_all
+ * when sys takes the tables. Under os_pt_lock. */
+static struct os_thr *os_guard_wait;
+
+/* A copy of the table at `from` (paging level `level`, 1 for 4 KiB
+ * entries) in `to`: no entry of it names a table of sys's yet. */
+static void os_pt_copy(uint64_t *to, const uint64_t *from, int level) {
+    for (int i = 0; i < 512; ++i) {
+        uint64_t e = from[i];
+        int      leaf = level == 1 || (level <= 3 && (e & OS_PTE_LARGE));
+        to[i]         = leaf ? e : e & ~(uint64_t)OS_PTE_MINE;
+    }
+}
+
+/* Makes the tables sys's from here on: the top-level one copied into
+ * `page` (or one from the heap), loaded on this core and handed to every
+ * core started later. 0 when the page is not below 4 GiB. Interrupts off,
+ * on the boot core, with no other core running a thread. */
+static int os_pt_take(void *page) {
+    if (os_pt_root) {
+        return 1;
+    }
+    void *p = page ? page : mi_malloc_aligned(4096, 4096);
+    if (!p || (uintptr_t)p > 0xFFFFF000u) {
+        if (p != page) {
+            mi_free(p);
+        }
+        return 0;
+    }
+    uintptr_t cr3 = os_rd_cr3();
+    os_pt_copy((uint64_t *)p, (const uint64_t *)(uintptr_t)(cr3 & OS_PTE_ADDR), (os_rd_cr4() & (1u << 12)) ? 5 : 4);
+    os_pt_root = (uint64_t *)p;
+    os_bsp_cr3 = (uintptr_t)p | (cr3 & 0xFFF);
+    os_wr_cr3(os_bsp_cr3);
+    return 1;
+}
+
+/* The 4 KiB entry that maps `va` in sys's tables, copying each table on
+ * the way that is not sys's yet and splitting a larger mapping, each into
+ * a zeroed page of `spare` (one used is set to null). Null when `va` is
+ * not mapped, or the walk needs a spare that is not there. With os_pt_lock
+ * held. */
+static uint64_t *os_pte_of(uintptr_t va, uint64_t **spare) {
+    int       levels = (os_rd_cr4() & (1u << 12)) ? 5 : 4;
+    uint64_t *t      = os_pt_root;
+    for (int l = levels; l > 1; --l) {
+        uint64_t *e = &t[(va >> (12 + 9 * (l - 1))) & 511];
+        int       large = l <= 3 && (*e & OS_PTE_LARGE);
+        if (!(*e & 1)) {
+            return 0;
+        }
+        if (large || !(*e & OS_PTE_MINE)) {
+            uint64_t *n = 0;
+            for (int i = 0; i < OS_PT_SPARES && !n; ++i) {
+                n        = spare[i];
+                spare[i] = 0;
+            }
+            if (!n) {
+                return 0;
+            }
+            uint64_t big = *e;
+            if (large) {
+                uint64_t span  = 1ull << (12 + 9 * (l - 2)); /* a child's size */
+                uint64_t base  = big & OS_PTE_ADDR & ~(span * 512 - 1);
+                uint64_t attrs = big & 0xFFF0000000000FFFull;
+                uint64_t pat   = big & 0x1000u; /* a large entry's PAT bit */
+                for (uint64_t i = 0; i < 512; ++i) {
+                    /* a 4 KiB entry has its PAT bit where a large one has PS */
+                    n[i] = l == 2 ? (base + i * span) | (attrs & ~(uint64_t)OS_PTE_LARGE) | (pat ? OS_PTE_LARGE : 0)
+                                  : (base + i * span) | attrs | pat;
+                }
+                /* the leaves keep the mapping's rights and caching */
+                *e = (uint64_t)(uintptr_t)n | 0x7u | OS_PTE_MINE;
+            } else {
+                os_pt_copy(n, (const uint64_t *)(uintptr_t)(big & OS_PTE_ADDR), l - 1);
+                *e = (big & ~OS_PTE_ADDR) | (uint64_t)(uintptr_t)n | OS_PTE_MINE;
+            }
+        }
+        t = (uint64_t *)(uintptr_t)(*e & OS_PTE_ADDR);
+    }
+    return &t[(va >> 12) & 511];
+}
+
+/* Marks the page at `pg` present or not; 0 when it cannot (os_pte_of). */
+static int os_guard_mark(uintptr_t pg, int present, uint64_t **spare) {
+    uintptr_t f = os_irq_save();
+    os_spin_lock(&os_pt_lock);
+    uint64_t *e = os_pte_of(pg, spare);
+    if (e) {
+        *e = present ? *e | 1 : *e & ~(uint64_t)1;
+        __asm__ volatile("invlpg (%0)" ::"r"(pg) : "memory");
+    }
+    os_spin_unlock(&os_pt_lock);
+    os_irq_restore(f);
+    return e != 0;
+}
+
+/* Zeroed pages for tables a walk copies or splits, linked through their
+ * first word; under os_pt_lock. Filled ahead where nothing may allocate:
+ * the frozen ExitBootServices window (os_thread_ebs_before). */
+static uint64_t *os_pt_pool;
+static uint32_t  os_pt_pool_n;
+
+static void os_pt_pool_put(uint64_t *pg) {
+    uintptr_t f = os_irq_save();
+    os_spin_lock(&os_pt_lock);
+    pg[0]        = (uint64_t)(uintptr_t)os_pt_pool;
+    os_pt_pool   = pg;
+    os_pt_pool_n += 1;
+    os_spin_unlock(&os_pt_lock);
+    os_irq_restore(f);
+}
+
+static uint64_t *os_pt_pool_take(void) {
+    uintptr_t f = os_irq_save();
+    os_spin_lock(&os_pt_lock);
+    uint64_t *pg = os_pt_pool;
+    if (pg) {
+        os_pt_pool = (uint64_t *)(uintptr_t)pg[0];
+        os_pt_pool_n -= 1;
+        pg[0] = 0;
+    }
+    os_spin_unlock(&os_pt_lock);
+    os_irq_restore(f);
+    return pg;
+}
+
+/* Takes the page at `pg` out of the map: 1 when it is the thread's guard
+ * now. The tables a walk needs come from the pool, else, with `alloc`,
+ * from the heap before the lock, and only when the first try needed one;
+ * the ones not used go to the pool. */
+static int os_guard_set(unsigned char *pg, int alloc) {
+    uint64_t *spare[OS_PT_SPARES] = {0};
+    if (os_guard_mark((uintptr_t)pg, 0, spare)) {
+        return 1;
+    }
+    int ok = 1;
+    for (int i = 0; i < OS_PT_SPARES; ++i) {
+        spare[i] = os_pt_pool_take();
+        if (!spare[i] && alloc) {
+            spare[i] = (uint64_t *)mi_zalloc_aligned(4096, 4096);
+        }
+        ok = ok && spare[i];
+    }
+    ok = ok && os_guard_mark((uintptr_t)pg, 0, spare);
+    for (int i = 0; i < OS_PT_SPARES; ++i) {
+        if (spare[i]) {
+            os_pt_pool_put(spare[i]);
+        }
+    }
+    return ok;
+}
+
+/* Before ExitBootServices, while the heap may still be waited for: pages
+ * for every waiting thread's walk at the exit, so os_guard_all allocates
+ * nothing in the frozen window. */
+static void os_pt_pool_fill(void) {
+    uintptr_t f = os_irq_save();
+    os_spin_lock(&os_pt_lock);
+    uint32_t want = OS_PT_SPARES;
+    for (struct os_thr *t = os_guard_wait; t; t = t->guard_next) {
+        want += OS_PT_SPARES;
+    }
+    want = want > os_pt_pool_n ? want - os_pt_pool_n : 0;
+    os_spin_unlock(&os_pt_lock);
+    os_irq_restore(f);
+    while (want--) {
+        uint64_t *pg = (uint64_t *)mi_zalloc_aligned(4096, 4096);
+        if (!pg) {
+            return;
+        }
+        os_pt_pool_put(pg);
+    }
+}
+
+/* `t`'s guard page out of the map now, or at os_guard_all if sys does not
+ * own the tables yet. */
+static void os_guard_new(struct os_thr *t) {
+    uintptr_t f = os_irq_save();
+    os_spin_lock(&os_pt_lock);
+    int now = os_guard_owned();
+    if (!now) {
+        t->guard_next = os_guard_wait;
+        os_guard_wait = t;
+    }
+    os_spin_unlock(&os_pt_lock);
+    os_irq_restore(f);
+    /* a page that stays mapped is a canary's slack, not a failure */
+    if (now && os_guard_set((unsigned char *)t->block, 1)) {
+        t->guard = (unsigned char *)t->block;
+    }
+}
+
+/* Off os_guard_wait, before the block is freed. */
+static void os_guard_forget(struct os_thr *t) {
+    uintptr_t f = os_irq_save();
+    os_spin_lock(&os_pt_lock);
+    for (struct os_thr **pp = &os_guard_wait; *pp; pp = &(*pp)->guard_next) {
+        if (*pp == t) {
+            *pp = t->guard_next;
+            break;
+        }
+    }
+    os_spin_unlock(&os_pt_lock);
+    os_irq_restore(f);
+}
+
+/* Right after os_pt_take: every thread on os_guard_wait gets its guard,
+ * from the pool only: inside the frozen ExitBootServices window a heap
+ * wait would switch threads. No other core runs a thread yet. */
+__attribute__((unused)) static void os_guard_all(void) {
+    uintptr_t f = os_irq_save();
+    os_spin_lock(&os_pt_lock);
+    struct os_thr *t = os_guard_wait;
+    os_guard_wait    = 0;
+    os_spin_unlock(&os_pt_lock);
+    os_irq_restore(f);
+    for (; t; t = t->guard_next) {
+        if (os_guard_set((unsigned char *)t->block, 0)) {
+            t->guard = (unsigned char *)t->block;
+        }
+    }
+}
+
+/* x86_rt.c's #PF stub, on the core's fault stack, with the faulting
+ * address: one inside the running thread's guard page is that thread's
+ * stack overflow. Returns for any other fault. */
+static void os_guard_fault(uintptr_t addr) {
+    struct os_thr *t = os_self();
+    if (t && t->guard && addr - (uintptr_t)t->guard < OS_GUARD) {
+        os_overflow(t, 1);
+    }
+}
+#endif
+
 static void os_bsp_snapshot(void) {
     __asm__ volatile("sgdt %0" : "=m"(os_bsp_gdtr));
     __asm__ volatile("mov %%cs, %0" : "=r"(os_bsp_cs));
@@ -2087,6 +3057,10 @@ static void os_bsp_snapshot(void) {
  * numbers x86_rt.c's own IDT uses. i686 has no IST: its copy keeps the
  * thread register's descriptor (os_tls_set writes the loaded table's). */
 static int os_core_tables(struct os_core *c) {
+#if defined(OS_CODE16)
+    (void)c; /* real mode: the IVT at 0, which every core has */
+    return 1;
+#endif
     size_t old = ((size_t)os_bsp_gdtr.limit + 1 + 7) & ~(size_t)7;
 #if defined(__x86_64__)
     size_t         n   = old + 16;
@@ -2126,6 +3100,7 @@ static int os_core_tables(struct os_core *c) {
 /* Loads core `c`'s GDT, TSS and the shared IDT, with CS and the data
  * segments reloaded to the boot core's selectors (FS and GS stay: on
  * x86_64 their bases are the thread register). */
+#if !defined(OS_CODE16)
 static void os_core_load_tables(struct os_core *c) {
     struct os_xdtr g = {c->gdt_limit, (uintptr_t)c->gdt};
     struct os_xdtr i = {256 * (sizeof(uintptr_t) == 8 ? 16 : 8) - 1, (uintptr_t)os_own_idt};
@@ -2145,10 +3120,12 @@ static void os_core_load_tables(struct os_core *c) {
 #endif
     __asm__ volatile("lidt %0" ::"m"(i) : "memory");
 }
+#endif
 
 /* x86_rt.c's IDT filled for the cores the scheduler owns: the fault stubs
  * on IST 1, the scheduler's interrupts and every stray vector the 8259s or
  * the APIC may raise on IST 2, NMI on IST 3. */
+#if !defined(OS_CODE16)
 static void os_own_idt_build(void) {
     os_own_idt = os_x86_own_idt();
     for (unsigned int v = 0x20; v < 0x30; ++v) {
@@ -2161,6 +3138,7 @@ static void os_own_idt_build(void) {
     os_x86_own_gate(OS_VEC_STOP, os_irq_0x42, 2);
     os_x86_own_gate(2, os_irq_nmi, 3);
 }
+#endif
 
 /* What core `c` needs before it runs a thread, the same on every core:
  * CR0 with the FPU on and no trap on it, CR4 (and on a core the scheduler
@@ -2200,6 +3178,7 @@ static int os_core_install(struct os_core *c, int own) {
         os_wr_cr3(os_bsp_cr3);
     }
 #endif
+
     if (os_vec_kind == OS_VEC_XSAVE) {
         uint32_t r[4];
         __asm__ volatile("xsetbv" ::"c"(0), "a"(os_xcr0_lo), "d"(os_xcr0_hi) : "memory");
@@ -2208,7 +3187,9 @@ static int os_core_install(struct os_core *c, int own) {
             return 0;
         }
     }
-    os_core_load_tables(c);
+#if !defined(OS_CODE16)
+    os_core_load_tables(c); /* real mode: the IVT at 0, the same on every core */
+#endif
     c->current = c->idle;
     os_tls_set(c->idle->tp);
     os_lapic_on(c);
@@ -2239,6 +3220,32 @@ void os_ap_long(void);
  * through the stage and calls os_ap_main(slot); on i686 it turns SSE on,
  * paging on as the boot core has it, and calls os_ap_main(slot). The data
  * block after the code is patched when the page is filled. */
+#if defined(OS_CODE16)
+/* 16-bit code's trampoline: the core stays in real mode. It takes a slot
+ * and that slot's stack (below 64 KiB), sets DS = ES = SS = 0 and jumps far
+ * into the image's code segment, where os_ap16_entry sets unreal mode on
+ * this core (its segment caches are its own) and calls os_ap_main(slot). */
+__asm__(".section .text.os_ap16,\"ax\",@progbits\n.p2align 4\n"
+        "os_ap16_blob:\n"
+        "  cli\n  cld\n"
+        "  movl $1, %eax\n  lock xaddl %eax, %cs:(os_ap16_next - os_ap16_blob)\n"
+        "  movl %cs:(os_ap16_stacks - os_ap16_blob)(,%eax,4), %esp\n"
+        "  movl %eax, %ebx\n"
+        "  xorw %ax, %ax\n  movw %ax, %ds\n  movw %ax, %es\n  movw %ax, %ss\n  movw %ax, %fs\n  movw %ax, %gs\n"
+        "  ljmpw *%cs:(os_ap16_far - os_ap16_blob)\n"
+        ".p2align 2\n"
+        "os_ap16_far:\n  .word 0, 0\n"
+        "os_ap16_next:\n  .long 0\n"
+        "os_ap16_stacks:\n"
+        "os_ap16_entry:\n"
+        "  callw __kairo_unreal\n"
+        "  andl $-16, %esp\n  subl $12, %esp\n  pushl %ebx\n  calll os_ap_main\n"
+        "1:\n  cli\n  hlt\n  jmp 1b\n");
+extern unsigned char os_ap16_blob[], os_ap16_far[], os_ap16_next[], os_ap16_stacks[];
+void                 os_ap16_entry(void);
+#define OS_AP16_OFF(p) ((uintptr_t)(p) - (uintptr_t)os_ap16_blob)
+#define OS_AP_STACKS   OS_AP16_OFF(os_ap16_stacks)
+#else
 #define OS_APS(x) OS_SYM(os_apd_##x)
 #define OS_APO(x) "(" OS_APS(x) " - " OS_SYM(os_ap_blob) ")"
 __asm__(".text\n.p2align 4\n"
@@ -2301,75 +3308,16 @@ extern unsigned char os_ap_blob[], os_apd_pm32[], os_apd_gdtr[], os_apd_far[], o
     os_apd_cr4[], os_apd_cr0[], os_apd_entry[], os_apd_target[], os_apd_la57[], os_apd_gdt[], os_apd_stacks[];
 
 #define OS_AP_OFF(p) ((uintptr_t)(p) - (uintptr_t)os_ap_blob)
-
-static struct os_thr *os_thr_alloc(size_t stack);
-static void           os_idle_main_fn(void *unused);
-void                  os_ap_main(uintptr_t slot);
-
-/* A record for the core with APIC id `hwid`: its idle thread, its tables
- * and the stack the trampoline gives it. 0 when memory runs out or the
- * table is full: the core is left out, and the others run without it. */
-static struct os_core *os_core_new(uint32_t hwid) {
-    if (os_ncores >= OS_MAX_CORES) {
-        return 0;
-    }
-    struct os_core *c = &os_cores[os_ncores];
-    memset(c, 0, sizeof *c);
-    c->index = os_ncores;
-    c->hwid  = hwid;
-    c->state = OS_CORE_OFFLINE;
-    struct os_thr *idle = os_thr_alloc(OS_IDLE_STACK);
-    unsigned char *boot = (unsigned char *)mi_malloc_aligned(OS_BOOT_STACK, 16);
-    if (!idle || !boot || !os_core_tables(c)) {
-        if (idle) {
-            mi_free(idle->block);
-        }
-        mi_free(boot);
-        return 0;
-    }
-#if defined(OS_UEFI_X86)
-    c->fw_vec = mi_zalloc_aligned(os_vec_size ? os_vec_size : 64, 64);
-    if (!c->fw_vec) {
-        mi_free(idle->block);
-        mi_free(boot);
-        return 0;
-    }
+#define OS_AP_STACKS OS_AP_OFF(os_apd_stacks)
 #endif
-    idle->id     = 0;
-    idle->entry  = os_idle_main_fn;
-    idle->core   = c;
-    idle->state  = OS_RUNNING;
-    memcpy(idle->name, "idle", 5);
-    c->idle      = idle;
-    c->current   = idle;
-    c->boot_top  = boot + OS_BOOT_STACK;
-    __atomic_store_n(&os_ncores, os_ncores + 1, __ATOMIC_RELEASE);
-    return c;
-}
+
+void os_ap_main(uintptr_t slot);
 
 /* The cores the firmware's tables list besides this one: the MADT's
  * enabled local APIC and x2APIC entries, else the MP table's enabled
  * processors (its default configurations are two cores, ids 0 and 1).
  * Ids are de-duplicated; an entry shorter than 2 bytes or past the table
  * ends the walk. */
-static int os_mp_sum(const unsigned char *p, size_t n) {
-    unsigned char s = 0;
-    for (size_t i = 0; i < n; ++i) {
-        s = (unsigned char)(s + p[i]);
-    }
-    return s == 0;
-}
-
-static const unsigned char *os_mp_float_in(uintptr_t lo, uintptr_t hi) {
-    for (uintptr_t a = lo; a + 16 <= hi; a += 16) {
-        const unsigned char *p = (const unsigned char *)a;
-        if (!memcmp(p, "_MP_", 4) && os_mp_sum(p, 16)) {
-            return p;
-        }
-    }
-    return 0;
-}
-
 static int os_list_add(uint32_t *ids, int n, int max, uint32_t id, uint32_t self) {
     if (id == self || n >= max || !os_apic_reachable(id)) {
         return n;
@@ -2384,22 +3332,26 @@ static int os_list_add(uint32_t *ids, int n, int max, uint32_t id, uint32_t self
 }
 
 #if defined(OS_BARE_X86)
+static const unsigned char *os_mp_float_in(uintptr_t lo, uintptr_t hi) {
+    for (uintptr_t a = lo; a + 16 <= hi; a += 16) {
+        const unsigned char *p = (const unsigned char *)a;
+        if (!memcmp(p, "_MP_", 4) && os_acpi_sum(p, 16)) {
+            return p;
+        }
+    }
+    return 0;
+}
+
 static int os_cores_listed(uint32_t *ids, int max, uint32_t self) {
     int                  n = 0;
-    const unsigned char *m = os_acpi_table("APIC");
+    const unsigned char *m = os_acpi_table("APIC"), *e;
     if (m) {
-        uint32_t len = os_ld32(m + 4);
-        for (uint32_t at = 44; at + 2 <= len;) {
-            uint32_t type = m[at], l = m[at + 1];
-            if (l < 2 || at + l > len) {
-                break;
+        for (uint32_t at = 0; (e = os_madt_next(m, &at));) {
+            if (e[0] == 0 && e[1] >= 8 && e[3] != 0xFF && (os_ld32(e + 4) & 1)) {
+                n = os_list_add(ids, n, max, e[3], self);
+            } else if (e[0] == 9 && e[1] >= 16 && (os_ld32(e + 8) & 1)) {
+                n = os_list_add(ids, n, max, os_ld32(e + 4), self);
             }
-            if (type == 0 && l >= 8 && m[at + 3] != 0xFF && (os_ld32(m + at + 4) & 1)) {
-                n = os_list_add(ids, n, max, m[at + 3], self);
-            } else if (type == 9 && l >= 16 && (os_ld32(m + at + 8) & 1)) {
-                n = os_list_add(ids, n, max, os_ld32(m + at + 4), self);
-            }
-            at += l;
         }
         return n;
     }
@@ -2455,7 +3407,7 @@ static void os_start_aps(uintptr_t a) {
         return;
     }
     uint32_t  m = 0;
-    uintptr_t cap = (4096 - OS_AP_OFF(os_apd_stacks)) / 4;
+    uintptr_t cap = (4096 - OS_AP_STACKS) / 4;
     for (uint32_t i = 1; i < os_ncores; ++i) {
         uint32_t s = os_cores[i].state;
         if ((s == OS_CORE_OFFLINE || s == OS_CORE_FIRMWARE) && (uint64_t)(uintptr_t)os_cores[i].boot_top <= 0xFFFFFFFFu) {
@@ -2471,6 +3423,14 @@ static void os_start_aps(uintptr_t a) {
     }
 #endif
     unsigned char *p = (unsigned char *)a;
+#if defined(OS_CODE16)
+    /* the blob is code: its bytes are at the code segment's base plus its
+     * offset, not at the offset as data */
+    memcpy(p, (const void *)(((uintptr_t)os_cs16() << 4) + (uintptr_t)os_ap16_blob), OS_AP_STACKS);
+    *(uint16_t *)(p + OS_AP16_OFF(os_ap16_far))     = (uint16_t)(uintptr_t)os_ap16_entry;
+    *(uint16_t *)(p + OS_AP16_OFF(os_ap16_far) + 2) = os_cs16();
+    *(uint32_t *)(p + OS_AP16_OFF(os_ap16_next))    = 0;
+#else
 #if defined(OS_BARE_X86)
     static unsigned char saved[4096];
     memcpy(saved, p, 4096);
@@ -2490,7 +3450,8 @@ static void os_start_aps(uintptr_t a) {
     *(uint32_t *)(p + OS_AP_OFF(os_apd_cr3))   = (uint32_t)os_bsp_cr3;
     *(uint32_t *)(p + OS_AP_OFF(os_apd_entry)) = (uint32_t)(uintptr_t)os_ap_main;
 #endif
-    uint32_t *stacks = (uint32_t *)(p + OS_AP_OFF(os_apd_stacks));
+#endif
+    uint32_t *stacks = (uint32_t *)(p + OS_AP_STACKS);
     uint32_t  k      = 0;
     for (uint32_t i = 1; i < os_ncores; ++i) {
         struct os_core *c = &os_cores[i];
@@ -2526,7 +3487,7 @@ static void os_start_aps(uintptr_t a) {
 #endif
         }
     }
-#if defined(OS_BARE_X86)
+#if defined(OS_BARE_X86) && !defined(OS_CODE16)
     memcpy(p, saved, 4096);
 #endif
 }
@@ -2557,11 +3518,11 @@ __attribute__((used, noreturn)) void os_ap_main(uintptr_t slot) {
             uint32_t want = OS_CORE_STARTING;
             __atomic_compare_exchange_n(&c->state, &want, OS_CORE_FAILED, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
         }
-        os_halt_forever();
+        os_halt();
     }
     uint32_t want = OS_CORE_STARTING;
     if (!__atomic_compare_exchange_n(&c->state, &want, OS_CORE_ONLINE, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-        os_halt_forever();
+        os_halt();
     }
     void *dropped;
     os_ctx_switch(&dropped, c->idle->sp);
@@ -2576,6 +3537,17 @@ __attribute__((used, noreturn)) void os_ap_main(uintptr_t slot) {
  * Interrupts off; the caller turns them on. */
 static int os_bsp_own(void) {
     struct os_core *c = OS_BSP;
+#if defined(OS_CODE16)
+    /* the BIOS's 8259s and vectors stay; its timer is the tick, and the
+     * local APIC takes only the other cores' wake-ups and stops */
+    os_ivt_hook();
+    if (os_have_lapic) {
+        os_lapic_on(c);
+        os_lapic_write(0x320, 1u << 16);
+    }
+    c->ticks = 1;
+    return 1;
+#else
     os_pic_quiet();
     os_own_idt_build();
 #if defined(__x86_64__)
@@ -2603,13 +3575,25 @@ static int os_bsp_own(void) {
     os_outb(0x21, 0xFE);
     c->ticks = 1;
     return 1;
+#endif
 }
 
 static void os_timer_stop(void) {
     if (os_have_lapic) {
         os_lapic_write(0x320, 1u << 16);
     }
+#if defined(OS_CODE16)
+    /* the BIOS runs on after the program: its vectors and its local APIC as
+     * they were, on the boot core (os_thread_shutdown moves there) */
+    if (os_ivt_hooked) {
+        for (int i = 0; i < 6; ++i) {
+            *(volatile uint32_t *)(uintptr_t)(os_ivt_vecs[i] * 4u) = os_ivt_was[i];
+        }
+    }
+    os_apic16_restore();
+#else
     os_outb(0x21, 0xFF);
+#endif
 }
 
 #if defined(OS_BARE_X86)
@@ -2620,6 +3604,9 @@ extern char _end[] __attribute__((weak));
 static void os_smp_bare_start(void) {
     os_bsp_snapshot();
     int lapic = os_lapic_mode();
+#if defined(OS_CODE16)
+    lapic = lapic && os_x2apic_on();
+#endif
     if (lapic) {
         uint32_t ids[OS_MAX_CORES];
         int      n = os_cores_listed(ids, OS_MAX_CORES - 1, os_lapic_id());
@@ -2632,11 +3619,16 @@ static void os_smp_bare_start(void) {
     }
     os_bsp_own();
     if (os_ncores > 1) {
+#if defined(OS_CODE16)
+        /* the page legacy_start.cc keeps out of the heap */
+        os_start_aps(os_ap16_page);
+#else
         uintptr_t img = (uintptr_t)os_ap_blob, a = 0x8000;
         if (img < 0x9000 && (uintptr_t)_end > 0x8000) {
             a = 0x70000;
         }
         os_start_aps(a);
+#endif
     }
 }
 #endif
@@ -2922,48 +3914,22 @@ static void os_crash_take(struct os_core *c) {
     __builtin_unreachable();
 }
 
-/* The boot core's switch after an interrupt of the firmware's (or the
- * scheduler's wake-up), taken only at a safe point: the
- * interrupted instruction is the image's, the firmware is at
- * TPL_APPLICATION, and no transition holds the core. A nested interrupt
- * during the TPL test (RestoreTPL enables interrupts) switches nothing. */
-static void os_fw_tail(struct os_core *c, uintptr_t *frame, int forced) {
+/* Whether `pc` is the image's: only x86_64's firmware gates are wrapped. */
+static int os_pc_in_image(uintptr_t pc) {
 #if defined(__x86_64__)
-    if (!__atomic_load_n(&os_started, __ATOMIC_ACQUIRE) || os_frozen || c->in_tail || os_uefi_exited) {
-        return;
-    }
-    if (frame[OS_FRAME_RIP] - (uintptr_t)__ImageBase >= os_image_size) {
-        return;
-    }
-    c->in_tail = 1;
-    int low    = os_uefi_tpl_low();
-    __asm__ volatile("cli" ::: "memory");
-    c->in_tail = 0;
-    if (!low) {
-        return;
-    }
-    if (os_crash_due(c)) {
-        os_crash_take(c);
-    }
-    os_timeouts();
-    struct os_thr *cur = c->current;
-    int stop = __atomic_load_n(&os_stopping, __ATOMIC_ACQUIRE) && cur != os_stop_keep;
-    if (cur == c->idle || (!os_work_for(c) && !stop)) {
-        return;
-    }
-    if (forced || stop || os_counter() - cur->slice_t0 >= os_hz / 100) {
-        os_schedule(1, 0);
-    }
+    return pc - (uintptr_t)__ImageBase < os_image_size;
 #else
-    (void)c;
-    (void)frame;
-    (void)forced;
+    (void)pc;
+    return 0;
 #endif
 }
 
 static uint32_t  os_mp_ids[OS_MAX_CORES];
 static int       os_mp_n;    /* os_mp_ids listed before ExitBootServices with no scheduler yet */
 static uintptr_t os_ap_page; /* the trampoline page, kept from before ExitBootServices */
+#if defined(__x86_64__)
+static uintptr_t os_pt_page; /* the top-level table's page sys takes at ExitBootServices */
+#endif
 
 /* The phase the scheduler owns after ExitBootServices: the firmware's
  * gates put back, the boot core's own tables and timer, every other core
@@ -2971,6 +3937,13 @@ static uintptr_t os_ap_page; /* the trampoline page, kept from before ExitBootSe
  * ran through the exit and one started after it. Interrupts off. */
 static void os_own_phase(void) {
     os_fw_unwrap();
+#if defined(__x86_64__)
+    /* the tables are the program's now: guard pages from here on, for the
+     * threads made before the exit too */
+    if (os_pt_take((void *)os_pt_page)) {
+        os_guard_all();
+    }
+#endif
     /* no GDT/TSS for the boot core: the others would have none to copy */
     if (os_bsp_own()) {
         os_start_aps(os_ap_page);
@@ -3023,47 +3996,22 @@ static void os_smp_fw_start(void) {
 
 #endif /* OS_UEFI_X86 */
 
-/* --- x86: the tick and the interrupt dispatch --------------------------------- */
-
-/* The tick: wake the expired waits, then preempt a thread whose
- * quantum ran out when another is ready. Interrupts are off. The idle
- * thread takes new work itself when the interrupt returns. */
-static void os_tick(struct os_core *c) {
-    if (os_stop_here(c)) {
-        os_core_stop(c);
-    }
-    os_timeouts();
-    struct os_thr *cur = c->current;
-    if (cur == c->idle) {
-        return;
-    }
-    if (c->recall || os_pinned_away(cur, c) || (__atomic_load_n(&os_stopping, __ATOMIC_ACQUIRE) && cur != os_stop_keep)) {
-        os_schedule(1, 0);
-        return;
-    }
-    if (cur->slice > 1) {
-        --cur->slice;
-        return;
-    }
-    if (!os_work_for(c)) {
-        cur->slice = OS_QUANTUM;
-        return;
-    }
-    os_schedule(1, 0);
-}
+/* --- x86: the interrupt dispatch ----------------------------------------------- */
 
 __attribute__((used)) void os_irq(uintptr_t vec, uintptr_t *frame) {
     struct os_core *c = os_this_core();
 #if defined(OS_UEFI_X86)
     if (vec >= 0x100) {
-        os_fw_tail(c, frame, 0);
+        os_fw_tail(c, frame[OS_FRAME_RIP], 0);
         return;
     }
 #else
     (void)frame;
 #endif
     if (vec == OS_VEC_PIT) {
-        os_outb(0x20, 0x20); /* the 8259's end of interrupt */
+#if !defined(OS_CODE16)
+        os_outb(0x20, 0x20); /* the 8259's end of interrupt; the BIOS's handler sent it in 16-bit code */
+#endif
         os_tick(c);
     } else if (vec == OS_VEC_TICK) {
         os_lapic_write(0xB0, 0);
@@ -3080,7 +4028,7 @@ __attribute__((used)) void os_irq(uintptr_t vec, uintptr_t *frame) {
                  * a lent core's crash hand-off (os_core_loop) */
                 __atomic_store_n(&os_crash_ipi, 1, __ATOMIC_RELEASE);
             }
-            os_fw_tail(c, frame, 1);
+            os_fw_tail(c, frame[OS_FRAME_RIP], 1);
             return;
         }
 #endif
@@ -3090,11 +4038,1106 @@ __attribute__((used)) void os_irq(uintptr_t vec, uintptr_t *frame) {
     }
 }
 
-#else /* not x86: one core */
+#elif defined(OS_ARMRV)
+
+/* --- aarch64 and riscv64: the cores, the timer and the interrupts -----------
+ *
+ *   The scheduler owns these where no firmware is in the way: from its start
+ *   on QEMU's virt board, from ExitBootServices under UEFI. Before it, a UEFI
+ *   boot core is the firmware's: its timer interrupt goes through
+ *   armrv_trap.h's forwarding vectors and comes back to os_trap_fw_tail,
+ *   which preempts as x86's wrapped gates do (os_fw_tail); no core is lent
+ *   (EDK2's Arm and RISC-V platforms have no MP Services). Once owned:
+ *
+ *     traps    armrv_trap.h's vectors on every core (virt_rt.c, uefi_rt.c)
+ *     timer    1 kHz on every core: the generic timer's virtual timer (PPI
+ *              27) through a GICv2 or GICv3 on aarch64, SBI's set_timer on
+ *              riscv64
+ *     wake-up  SGI 1, or SBI's supervisor software interrupt; the same
+ *              interrupt stops a core (os_stop_here)
+ *     cores    the firmware's tables: ACPI's MADT and FADT under UEFI on
+ *              aarch64, else the device tree's /cpus, /psci and interrupt
+ *              controller; started by PSCI CPU_ON (the tables' conduit) or
+ *              SBI HSM's hart_start at os_core_entry with a boot record (the
+ *              stack, the thread register, the boot core's translation
+ *              registers: UEFI's one-to-one map, or none), then os_core_main
+ *
+ *   Without an interrupt controller the scheduler drives (a GICv1, a program
+ *   in machine mode with no SBI) the cores still run threads, switched when
+ *   they block or yield, and an idle core polls; without PSCI or HSM there
+ *   is the boot core alone. A stop has no NMI here: a core takes the stop's
+ *   interrupt whenever its interrupts are on, which is outside every
+ *   spinlock; one inside a spinlock section, or spinning to enter one, has
+ *   interrupts off for that bounded section and stops at its next look at
+ *   the stop (the tick, the scheduler's entry, the idle loop), its locks
+ *   released, as the deferred NMI of x86 does. */
+
+#include "armrv.h"
+#include "fdt.h"
+
+void       os_trap_install(void);
+extern int os_trap_mmode;
+#if defined(OS_UEFI)
+const void          *os_uefi_fdt(void);
+#endif
+
+static const void *os_fdt_tree;               /* the virt board's, from the start code */
+static uint64_t    os_boot_hart = UINT64_MAX; /* riscv64: the hart the loader entered on */
+static uint32_t    os_own;                    /* the timer and interrupts are the scheduler's */
+
+void os_thread_set_fdt(const void *fdt) { os_fdt_tree = fdt; }
+void os_thread_set_boot_hart(uint64_t hart) { os_boot_hart = hart; }
+
+static const void *os_tree(void) {
+#if defined(OS_UEFI)
+    return os_uefi_fdt();
+#else
+    return os_fdt_tree;
+#endif
+}
+
+void os_core_entry(void);
+
+#if defined(__aarch64__)
+#if defined(__ELF__)
+#define OS_ENTRY_TP "  msr tpidr_el0, x10\n"
+#else
+#define OS_ENTRY_TP "  mov x18, x10\n"
+#endif
+/* PSCI enters at the caller's exception level, MMU and caches off,
+ * interrupts masked, x0 the context (the boot record, cleaned to memory). */
+__asm__(".text\n.balign 4\n.globl os_core_entry\nos_core_entry:\n"
+        "  mov x9, x0\n"
+        "  mov x10, #0x300000\n  msr cpacr_el1, x10\n  isb\n"
+        "  ldr x10, [x9, #40]\n  msr mair_el1, x10\n"
+        "  ldr x10, [x9, #32]\n  msr tcr_el1, x10\n"
+        "  ldr x10, [x9, #24]\n  msr ttbr0_el1, x10\n"
+        "  isb\n  tlbi vmalle1\n  dsb nsh\n  isb\n"
+        "  ldr x10, [x9, #48]\n  msr sctlr_el1, x10\n  isb\n"
+        "  ldr x10, [x9, #0]\n  mov sp, x10\n"
+        "  ldr x10, [x9, #8]\n" OS_ENTRY_TP
+        "  ldr x0, [x9, #16]\n  bl os_core_main\n"
+        "1:\n  wfi\n  b 1b\n");
+#else
+/* hart_start enters in supervisor mode, satp 0, interrupts off, a0 the
+ * hart, a1 the opaque value (the boot record). */
+__asm__(".text\n.balign 4\n.globl os_core_entry\nos_core_entry:\n"
+        "  ld t0, 24(a1)\n  csrw satp, t0\n  sfence.vma\n"
+        "  ld sp, 0(a1)\n  ld tp, 8(a1)\n"
+        ".option push\n.option norelax\n  ld gp, 56(a1)\n.option pop\n"
+        "  li t0, 0x2000\n  csrs sstatus, t0\n"
+        "  ld a0, 16(a1)\n  call os_core_main\n"
+        "1:\n  wfi\n  j 1b\n");
+#endif
+
+_Static_assert(offsetof(struct os_boot, ttbr) == 24 && offsetof(struct os_boot, sctlr) == 48
+                   && offsetof(struct os_boot, gp) == 56,
+               "os_core_entry reads these offsets");
+
+/* --- the interrupt controller and the timer --- */
+
+#if defined(__aarch64__)
+/* The distributor; then a GICv2's CPU interface, or a GICv3's
+ * redistributor regions (each core's frames are found by affinity) and its
+ * system register interface. Null without either. */
+static volatile uint32_t *os_gicd, *os_gicc;
+static struct {
+    uintptr_t base, len;
+} os_gicr[4];
+static int os_gicr_n, os_gic3;
+static int os_has_psci, os_psci_hvc;
+
+#define OS_ICC_SRE     "S3_0_C12_C12_5"
+#define OS_ICC_PMR     "S3_0_C4_C6_0"
+#define OS_ICC_BPR1    "S3_0_C12_C12_3"
+#define OS_ICC_IGRPEN1 "S3_0_C12_C12_7"
+#define OS_ICC_IAR1    "S3_0_C12_C12_0"
+#define OS_ICC_EOIR1   "S3_0_C12_C12_1"
+#define OS_ICC_SGI1R   "S3_0_C12_C11_5"
+
+/* MPIDR's affinity as GICR_TYPER and the SGI register spell it */
+static uint32_t os_gic_aff(uint64_t m) { return (uint32_t)((m & 0xFFFFFF) | (m >> 32 & 0xFF) << 24); }
+
+/* The redistributor (RD_base) of the core with affinity m: each one is two
+ * 64 KiB frames, four with virtual LPIs (GICR_TYPER bit 1), up to the one
+ * marked last (bit 4) or the region's end. */
+static volatile uint32_t *os_gicr_of(uint64_t m) {
+    uint32_t want = os_gic_aff(m);
+    for (int r = 0; r < os_gicr_n; ++r) {
+        for (uintptr_t at = os_gicr[r].base; at < os_gicr[r].base + os_gicr[r].len;) {
+            volatile uint32_t *rd    = (volatile uint32_t *)at;
+            uint32_t           typer = rd[0x8 / 4], aff = rd[0xC / 4];
+            if (aff == want) {
+                return rd;
+            }
+            if (typer & 0x10) {
+                break;
+            }
+            at += typer & 2 ? 0x40000 : 0x20000;
+        }
+    }
+    return 0;
+}
+
+static void os_gic_bits(volatile uint32_t *banked) {
+    banked[0x400 / 4] = 0x80808080u; /* SGIs 0-3 and PPIs 24-27 at one priority */
+    banked[0x418 / 4] = 0x80808080u;
+    banked[0x100 / 4] = (1u << 1) | (1u << 27); /* SGI 1, the virtual timer */
+}
+
+/* This core's SGI 1 and virtual timer on, at one priority, then its CPU
+ * interface. GICv2: the distributor's banked registers; the interface's
+ * bit (ITARGETSR0 reads back the reader's own). GICv3: its redistributor
+ * woken (GICR_WAKER), group 1 in its SGI frame, the system registers. */
+static void os_core_irqs(struct os_core *c) {
+    if (os_gic3) {
+        volatile uint32_t *rd = os_gicr_of(c->hwid);
+        if (!rd) {
+            return;
+        }
+        rd[0x14 / 4] &= ~2u;
+        while (rd[0x14 / 4] & 4) {
+            os_pause();
+        }
+        volatile uint32_t *sgi = rd + 0x10000 / 4;
+        sgi[0x80 / 4]          = ~0u;
+        os_gic_bits(sgi);
+        uint64_t sre;
+        __asm__ volatile("mrs %0, " OS_ICC_SRE : "=r"(sre));
+        __asm__ volatile("msr " OS_ICC_SRE ", %0\n  isb" ::"r"(sre | 1));
+        __asm__ volatile("msr " OS_ICC_PMR ", %0\n  msr " OS_ICC_BPR1 ", xzr\n  msr " OS_ICC_IGRPEN1 ", %1\n  isb" ::"r"(
+                             (uint64_t)0xF0),
+                         "r"((uint64_t)1));
+    } else if (os_gicc) {
+        os_gicd[0x180 / 4] = ~0u;
+        os_gic_bits(os_gicd);
+        c->gic_if         = os_gicd[0x800 / 4] & 0xFF;
+        os_gicc[0x04 / 4] = 0xF0; /* PMR */
+        os_gicc[0x08 / 4] = 0;    /* BPR */
+        os_gicc[0x00 / 4] = 1;    /* CTLR */
+    } else {
+        return;
+    }
+    uint64_t t = os_hz / 1000;
+    __asm__ volatile("msr cntv_tval_el0, %0\n  msr cntv_ctl_el0, %1\n  isb" ::"r"(t), "r"((uint64_t)1));
+    c->ticks = 1;
+}
+
+/* The distributor forwards group 1 with affinity routing (GICv3), or
+ * forwards at all (GICv2); a register write on a GICv3 settles when RWP
+ * (bit 31) clears. */
+static void os_gic_on(void) {
+    if (!os_gicd) {
+        return;
+    }
+    os_gicd[0] = 0;
+    while (os_gic3 && (os_gicd[0] >> 31)) {
+        os_pause();
+    }
+    os_gicd[0] = os_gic3 ? 0x12 : 1;
+    while (os_gic3 && (os_gicd[0] >> 31)) {
+        os_pause();
+    }
+}
+
+/* the interrupt taken, 1020-1023 for none */
+static uint32_t os_gic_ack(void) {
+    uint64_t iar;
+    if (os_gic3) {
+        __asm__ volatile("mrs %0, " OS_ICC_IAR1 : "=r"(iar));
+    } else {
+        iar = os_gicc[0x0C / 4];
+    }
+    return (uint32_t)iar;
+}
+
+static void os_gic_eoi(uint32_t iar) {
+    if (os_gic3) {
+        __asm__ volatile("msr " OS_ICC_EOIR1 ", %0\n  isb" ::"r"((uint64_t)iar));
+    } else {
+        os_gicc[0x10 / 4] = iar;
+    }
+}
+
+static void os_timer_next(void) {
+    uint64_t t = os_hz / 1000;
+    __asm__ volatile("msr cntv_tval_el0, %0" ::"r"(t));
+}
+
+static void os_core_quiet(void) {
+    __asm__ volatile("msr cntv_ctl_el0, %0\n  isb" ::"r"((uint64_t)0));
+    if (os_gic3) {
+        __asm__ volatile("msr " OS_ICC_IGRPEN1 ", xzr\n  isb");
+    } else if (os_gicc) {
+        os_gicc[0] = 0;
+    }
+}
+
+/* SGI 1. GICv3: to the core's affinity, Aff0 split into the range
+ * selector and the target list bit. */
+static void os_send_resched(struct os_core *c) {
+    if (os_gic3) {
+        uint64_t m = c->hwid, a0 = m & 0xFF;
+        uint64_t v = (m >> 32 & 0xFF) << 48 | (a0 >> 4) << 44 | (m >> 16 & 0xFF) << 32 | 1ull << 24 | (m >> 8 & 0xFF) << 16
+                     | 1ull << (a0 & 15);
+        __asm__ volatile("dsb ishst\n  msr " OS_ICC_SGI1R ", %0\n  isb" ::"r"(v) : "memory");
+    } else if (os_gicd && c->gic_if) {
+        __asm__ volatile("dsb ishst" ::: "memory");
+        os_gicd[0xF00 / 4] = c->gic_if << 16 | 1;
+    }
+}
+
+static uint64_t os_self_hwid(void) {
+    uint64_t m;
+    __asm__ volatile("mrs %0, mpidr_el1" : "=r"(m));
+    return m & 0xFF00FFFFFFull;
+}
+#else
+static int os_sbi_timer, os_sbi_ipi, os_sbi_hsm;
+
+static void os_timer_next(void) { os_sbi(OS_SBI_TIME, 0, (long)(os_counter() + os_hz / 1000), 0, 0); }
+
+static void os_core_irqs(struct os_core *c) {
+    if (os_sbi_timer) {
+        __asm__ volatile("csrc sie, %0\n  csrs sie, %1" ::"r"((uintptr_t)0x200), "r"((uintptr_t)0x22));
+        os_timer_next();
+        c->ticks = 1;
+    } else if (os_sbi_ipi) {
+        __asm__ volatile("csrs sie, %0" ::"r"((uintptr_t)0x2));
+    }
+}
+
+static void os_core_quiet(void) {
+    if (os_sbi_timer) {
+        os_sbi(OS_SBI_TIME, 0, -1, 0, 0);
+    }
+    __asm__ volatile("csrw sie, zero" ::: "memory");
+}
+
+static void os_send_resched(struct os_core *c) {
+    if (os_sbi_ipi) {
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+        os_sbi(OS_SBI_IPI, 0, 1, (long)c->hwid, 0);
+    }
+}
+
+static uint64_t os_self_hwid(void) { return os_boot_hart; }
+#endif
+
+static void os_send_stop(struct os_core *c) { os_send_resched(c); }
+
+static void os_timer_stop(void) { os_core_quiet(); }
+
+/* A wake-up or a stop. */
+static void os_wakeup(struct os_core *c) {
+    if (os_stop_here(c)) {
+        os_core_stop(c);
+    }
+    if (c->current != c->idle) {
+        os_schedule(1, 0);
+    }
+}
+
+/* armrv_trap.h's interrupt entry, interrupts off, the frame on the
+ * interrupted stack. Before the scheduler owns the machine an interrupt is a
+ * stray (os_trap_stray). */
+__attribute__((used)) void os_trap_irq(uintptr_t cause, void *frame) {
+    if (!__atomic_load_n(&os_own, __ATOMIC_ACQUIRE)) {
+        os_trap_stray(cause, frame);
+        return;
+    }
+    struct os_core *c = os_this_core();
+#if defined(__aarch64__)
+    (void)cause;
+    uint32_t iar = os_gic_ack(), id = iar & (os_gic3 ? 0xFFFFFF : 0x3FF);
+    if (id - 1020 < 4) {
+        return;
+    }
+    os_gic_eoi(iar);
+    if (id == 27) {
+        os_timer_next();
+        os_tick(c);
+    } else if (id == 1) {
+        os_wakeup(c);
+    }
+#else
+    uintptr_t code = cause & 63;
+    if (code == 5) {
+        os_timer_next();
+        os_tick(c);
+    } else if (code == 1) {
+        __asm__ volatile("csrc sip, %0" ::"r"((uintptr_t)2));
+        os_wakeup(c);
+    } else {
+        os_trap_stray(cause, frame);
+    }
+#endif
+}
+
+#if defined(OS_UEFI)
+extern volatile uint32_t os_trap_fw_wrap;
+
+/* armrv_trap.h's tail of an interrupt the firmware handled, before
+ * ExitBootServices: rec is the interrupted x16, x17 (t0, t1), pc and
+ * status. Only the boot core runs then. On aarch64 x18 is the running
+ * thread's only in the image's code, and not right after a firmware call
+ * returns (os_uefi_gate sets it again): no switch until it is. */
+__attribute__((used)) void os_trap_fw_tail(uintptr_t *rec) {
+    struct os_core *c = OS_BSP;
+    if (!__atomic_load_n(&os_started, __ATOMIC_ACQUIRE) || !os_pc_in_image(rec[2])) {
+        return;
+    }
+#if defined(__aarch64__) && !defined(__ELF__)
+    void *tp;
+    __asm__ volatile("mov %0, x18" : "=r"(tp));
+    if (!c->current || tp != c->current->tp) {
+        return;
+    }
+#endif
+    os_fw_tail(c, rec[2], 0);
+}
+#endif
+
+/* --- finding the cores --- */
+
+struct os_cores_walk {
+    uint64_t            *ids;
+    int                  n, max;
+    uint32_t             root_cells, root_size, cpus_cells;
+    uint64_t             cur;
+    int                  cur_reg, cur_off;
+    const unsigned char *reg; /* the depth-2 node's reg, and whether it is a GICv2 (2) or v3 (3) */
+    uint32_t             reg_len, gicr_regions;
+    int                  gic;
+};
+
+/* /cpus/cpu@*: `reg` (the hart id, or MPIDR's affinity) unless `status` is
+ * not "okay"; /psci's method; the first GIC node's reg: a GICv2's
+ * distributor and CPU interface, a GICv3's distributor and redistributor
+ * regions (#redistributor-regions, 1 by default). A node's properties come
+ * in any order, so each is settled at the node's end. */
+static int os_cores_prop(void *ctx, const struct os_fdt_at *at) {
+    struct os_cores_walk *w = (struct os_cores_walk *)ctx;
+    if (at->depth == 3 && os_fdt_same(at->names[2], "cpus") && os_fdt_named(at->names[3], "cpu")) {
+        if (!at->prop) {
+            if (w->cur_reg && !w->cur_off && w->n < w->max) {
+                w->ids[w->n++] = w->cur;
+            }
+            w->cur_reg = w->cur_off = 0;
+        } else if (os_fdt_same(at->prop, "reg") && w->cpus_cells <= 2 && at->len >= 4 * w->cpus_cells) {
+            w->cur     = os_fdt_cells(at->val, w->cpus_cells);
+            w->cur_reg = 1;
+        } else if (os_fdt_same(at->prop, "status")) {
+            w->cur_off = !os_fdt_same((const char *)at->val, "okay") && !os_fdt_same((const char *)at->val, "ok");
+        }
+        return 0;
+    }
+    if (at->depth == 2 && !at->prop) {
+#if defined(__aarch64__)
+        uint32_t ac = w->root_cells, sc = w->root_size, one = 4 * (ac + sc);
+        if (w->gic && !os_gicd && w->reg && ac <= 2 && sc <= 2 && w->reg_len >= 2 * one) {
+            os_gicd = (volatile uint32_t *)(uintptr_t)os_fdt_cells(w->reg, ac);
+            if (w->gic == 2) {
+                os_gicc = (volatile uint32_t *)(uintptr_t)os_fdt_cells(w->reg + one, ac);
+            }
+            uint32_t n = w->gicr_regions ? w->gicr_regions : 1;
+            for (uint32_t i = 0; w->gic == 3 && i < n && i < 4 && (i + 2) * one <= w->reg_len; ++i) {
+                const unsigned char *at  = w->reg + (i + 1) * one;
+                os_gicr[i].base         = (uintptr_t)os_fdt_cells(at, ac);
+                os_gicr[i].len          = (uintptr_t)os_fdt_cells(at + 4 * ac, sc);
+                os_gicr_n               = (int)i + 1;
+            }
+            os_gic3 = w->gic == 3;
+        }
+#endif
+        w->reg          = 0;
+        w->gic          = 0;
+        w->gicr_regions = 0;
+        return 0;
+    }
+    if (!at->prop) {
+        return 0;
+    }
+    if (at->depth == 1 && os_fdt_same(at->prop, "#address-cells")) {
+        w->root_cells = os_fdt_be32(at->val);
+    } else if (at->depth == 1 && os_fdt_same(at->prop, "#size-cells")) {
+        w->root_size = os_fdt_be32(at->val);
+    } else if (at->depth == 2 && os_fdt_same(at->names[2], "cpus") && os_fdt_same(at->prop, "#address-cells")) {
+        w->cpus_cells = os_fdt_be32(at->val);
+    } else if (at->depth == 2 && os_fdt_same(at->prop, "reg")) {
+        w->reg     = at->val;
+        w->reg_len = at->len;
+#if defined(__aarch64__)
+    } else if (at->depth == 2 && os_fdt_same(at->prop, "compatible")) {
+        w->gic = os_fdt_has(at, "arm,gic-v3")                                                                    ? 3
+                 : os_fdt_has(at, "arm,cortex-a15-gic") || os_fdt_has(at, "arm,gic-400") || os_fdt_has(at, "arm,cortex-a9-gic") ? 2
+                                                                                                                       : 0;
+    } else if (at->depth == 2 && os_fdt_same(at->prop, "#redistributor-regions")) {
+        w->gicr_regions = os_fdt_be32(at->val);
+    } else if (at->depth == 2 && os_fdt_named(at->names[2], "psci") && os_fdt_same(at->prop, "method")) {
+        os_has_psci = 1;
+        os_psci_hvc = os_fdt_same((const char *)at->val, "hvc");
+#endif
+    }
+    return 0;
+}
+
+#if defined(__aarch64__) && defined(OS_UEFI)
+/* ACPI: the MADT's enabled GICC entries (MPIDR at 68, the CPU interface's
+ * base at 32, the core's redistributor at 60; flags bit 0), its GICD entry
+ * (base at 8, version at 20: 2 or 3/4, 0 for the distributor's own
+ * PIDR2.ArchRev) and GICR entries (a redistributor region, base at 4,
+ * length at 12), which replace the GICC entries' redistributors; and the
+ * FADT's ARM boot flags (at 129: bit 0 PSCI, bit 1 through hvc). -1 with no
+ * MADT. */
+static int os_madt_cores(uint64_t *ids, int max) {
+    const unsigned char *m = os_acpi_find((const unsigned char *)os_uefi_acpi_rsdp(), "APIC");
+    if (!m) {
+        return -1;
+    }
+    int                  n = 0, ver = 0, own_rd = 0;
+    uintptr_t            gicd = 0, gicc = 0;
+    const unsigned char *e;
+    for (uint32_t at = 0; (e = os_madt_next(m, &at));) {
+        uint32_t l = e[1];
+        if (e[0] == 0x0B && l >= 76) {
+            if (!gicc) {
+                gicc = (uintptr_t)os_ld64(e + 32);
+            }
+            if ((os_ld32(e + 12) & 1) && n < max) {
+                ids[n++] = os_ld64(e + 68) & 0xFF00FFFFFFull;
+                uintptr_t rd = (uintptr_t)os_ld64(e + 60);
+                if (rd && !own_rd && os_gicr_n < 4) {
+                    os_gicr[os_gicr_n].base  = rd;
+                    os_gicr[os_gicr_n++].len = 0x20000; /* the walk stops at the frame marked last */
+                }
+            }
+        } else if (e[0] == 0x0C && l >= 21) {
+            gicd = (uintptr_t)os_ld64(e + 8);
+            ver  = e[20];
+        } else if (e[0] == 0x0E && l >= 16) {
+            if (!own_rd) {
+                own_rd    = 1;
+                os_gicr_n = 0;
+            }
+            if (os_gicr_n < 4) {
+                os_gicr[os_gicr_n].base  = (uintptr_t)os_ld64(e + 4);
+                os_gicr[os_gicr_n++].len = os_ld32(e + 12);
+            }
+        }
+    }
+    if (gicd && ver == 0) {
+        ver = (int)(((volatile uint32_t *)gicd)[0xFFE8 / 4] >> 4 & 0xF);
+    }
+    if (gicd && gicc && ver == 2) {
+        os_gicd = (volatile uint32_t *)gicd;
+        os_gicc = (volatile uint32_t *)gicc;
+    } else if (gicd && (ver == 3 || ver == 4) && os_gicr_n) {
+        os_gicd = (volatile uint32_t *)gicd;
+        os_gic3 = 1;
+    }
+    const unsigned char *f = os_acpi_find((const unsigned char *)os_uefi_acpi_rsdp(), "FACP");
+    if (f && os_ld32(f + 4) >= 131) {
+        uint16_t flags = (uint16_t)(f[129] | f[130] << 8);
+        os_has_psci    = flags & 1;
+        os_psci_hvc    = (flags >> 1) & 1;
+    }
+    return n;
+}
+#endif
+
+/* The cores the firmware lists, this one included; their interrupt
+ * controller and their start method too. */
+static int os_cores_listed(uint64_t *ids, int max) {
+#if defined(__aarch64__) && defined(OS_UEFI)
+    int n = os_madt_cores(ids, max);
+    if (n >= 0) {
+        return n;
+    }
+#endif
+    struct os_cores_walk w;
+    memset(&w, 0, sizeof w);
+    w.ids        = ids;
+    w.max        = max;
+    w.root_cells = 2;
+    w.root_size  = 1;
+    w.cpus_cells = 1;
+    os_fdt_walk(os_tree(), os_cores_prop, &w);
+    return w.n;
+}
+
+/* --- starting the cores --- */
+
+/* A started core's first C, on its boot stack with its thread register set:
+ * its vectors and interrupts, ONLINE, then its idle thread. One that finds
+ * itself no longer STARTING (late) halts for good on that stack, which is
+ * never freed. */
+__attribute__((used, noreturn)) void os_core_main(struct os_core *c) {
+    os_trap_install();
+    uint32_t want = OS_CORE_STARTING;
+    if (__atomic_load_n(&c->state, __ATOMIC_ACQUIRE) != OS_CORE_STARTING) {
+        os_halt();
+    }
+    os_core_irqs(c);
+    if (!__atomic_compare_exchange_n(&c->state, &want, OS_CORE_ONLINE, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        os_core_quiet();
+        os_halt();
+    }
+    void *dropped;
+    os_ctx_switch(&dropped, c->idle->sp);
+    __builtin_unreachable();
+}
+
+/* Asks the firmware to start core `c` at os_core_entry; 0 when it refuses
+ * (PSCI's ALREADY_ON and ON_PENDING are waited for, as SBI's success is). */
+static int os_core_start(struct os_core *c) {
+    struct os_boot *b = &c->boot;
+    b->sp             = (uint64_t)(uintptr_t)c->boot_top;
+    b->tp             = (uint64_t)(uintptr_t)c->idle->tp;
+    b->core           = (uint64_t)(uintptr_t)c;
+#if defined(__aarch64__)
+    __asm__ volatile("mrs %0, ttbr0_el1\n  mrs %1, tcr_el1\n  mrs %2, mair_el1\n  mrs %3, sctlr_el1"
+                     : "=r"(b->ttbr), "=r"(b->tcr), "=r"(b->mair), "=r"(b->sctlr));
+    /* the core reads it with its caches off */
+    for (uintptr_t p = (uintptr_t)b & ~(uintptr_t)63; p < (uintptr_t)(b + 1); p += 64) {
+        __asm__ volatile("dc civac, %0" ::"r"(p) : "memory");
+    }
+    __asm__ volatile("dsb sy" ::: "memory");
+    __atomic_store_n(&c->state, OS_CORE_STARTING, __ATOMIC_RELEASE);
+    int64_t r = os_psci(os_psci_hvc, 0xC4000003u, c->hwid, (uint64_t)(uintptr_t)os_core_entry, (uint64_t)(uintptr_t)b);
+    return r == 0 || r == -4 || r == -5;
+#else
+    __asm__ volatile("csrr %0, satp\n  mv %1, gp" : "=r"(b->ttbr), "=r"(b->gp));
+    __atomic_store_n(&c->state, OS_CORE_STARTING, __ATOMIC_RELEASE);
+    return os_sbi(OS_SBI_HSM, 0, (long)c->hwid, (long)(uintptr_t)os_core_entry, (long)(uintptr_t)b).err == 0;
+#endif
+}
+
+/* The boot core takes the machine: its vectors, the interrupt controller,
+ * its timer; then every other listed core is started, each given 100 ms to
+ * come online (else FAILED). Interrupts off; the caller turns them on. */
+static void os_own_machine(void) {
+    static uint64_t ids[OS_MAX_CORES];
+    os_trap_install();
+#if defined(__riscv)
+    if (!os_trap_mmode) {
+        os_sbi_timer = os_sbi_has(OS_SBI_TIME);
+        os_sbi_ipi   = os_sbi_has(OS_SBI_IPI);
+        os_sbi_hsm   = os_sbi_has(OS_SBI_HSM);
+    }
+#endif
+    int n = os_cores_listed(ids, OS_MAX_CORES);
+#if defined(__riscv)
+    /* under UEFI the boot hart is the one HSM reports started: nothing else
+     * runs yet */
+    for (int i = 0; os_boot_hart == UINT64_MAX && os_sbi_hsm && i < n; ++i) {
+        if (os_sbi(OS_SBI_HSM, 2, (long)ids[i], 0, 0).val == 0) {
+            os_boot_hart = ids[i];
+        }
+    }
+    int can_start = os_sbi_hsm && os_boot_hart != UINT64_MAX;
+#else
+    os_gic_on();
+    int can_start = os_has_psci;
+#endif
+    OS_BSP->hwid = os_self_hwid();
+    os_core_irqs(OS_BSP);
+    __atomic_store_n(&os_own, 1, __ATOMIC_RELEASE);
+    for (int i = 0; can_start && i < n; ++i) {
+        if (ids[i] != OS_BSP->hwid && !os_core_new(ids[i])) {
+            break;
+        }
+    }
+    for (uint32_t i = 1; i < os_ncores; ++i) {
+        if (!os_core_start(&os_cores[i])) {
+            __atomic_store_n(&os_cores[i].state, OS_CORE_FAILED, __ATOMIC_RELEASE);
+        }
+    }
+    uint64_t t0 = os_counter(), span = os_hz / 10;
+    for (uint32_t i = 1; i < os_ncores; ++i) {
+        struct os_core *c = &os_cores[i];
+        while (__atomic_load_n(&c->state, __ATOMIC_ACQUIRE) == OS_CORE_STARTING && os_counter() - t0 < span) {
+            os_pause();
+        }
+        uint32_t want = OS_CORE_STARTING;
+        __atomic_compare_exchange_n(&c->state, &want, OS_CORE_FAILED, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+    }
+}
+
+#elif !defined(OS_UEFI_LA) /* one core */
 
 static void os_send_resched(struct os_core *c) { (void)c; }
+static void os_send_stop(struct os_core *c) { (void)c; }
 
 #endif /* OS_X86 */
+
+/* --- loongarch64 UEFI: interrupts and the other cores ------------------------
+ *
+ *   Every exception and interrupt enters at EENTRY (ECFG.VS 0), a CSR of
+ *   each core. Two entries, each 4 KiB aligned, keep ERA, PRMD and t0 in
+ *   32 bytes on the interrupted stack, and the fourth word says which:
+ *
+ *     os_la_vec      the boot core before ExitBootServices. An interrupt
+ *                    still goes to the firmware's entry, with PRMD.PIE
+ *                    cleared and ERA aimed at os_la_tail, so the firmware's
+ *                    ertn lands there with interrupts off and the
+ *                    interrupted registers but t0; an exception goes to the
+ *                    firmware untouched but for t0.
+ *     os_la_vec_own  every other core, and the boot core after
+ *                    ExitBootServices: straight to the tail. Its stable
+ *                    timer (TCFG) ticks at 1 kHz, and the IPI of the IOCSR
+ *                    space carries the scheduler's wake-up and stop.
+ *
+ *   The tail saves the whole context (r1-r31, all 32 vector registers in
+ *   full, fcsr0, fcc0-7), so os_la_trap may switch threads; a preempted
+ *   thread's 32 bytes stay on its stack until it runs again. No save
+ *   register (KS*) is used: KS0 and KS1 are the firmware's, and the psABI
+ *   has no red zone.
+ *
+ *   The other cores: the firmware's MP Services know only the boot core;
+ *   the others wait in the firmware's start code for a mailbox entry and an
+ *   IPI (EDK2's OvmfPkg/LoongArchVirt Sec: MBUF0 is the entry, MBUF3 zero
+ *   enters it with interrupts off). The MADT's core PIC entries list them.
+ *   Each enters os_la_ap_entry in direct address mode, takes the boot
+ *   core's address translation and the vector units, and runs its idle
+ *   thread. Before ExitBootServices a core that stops (the image returns,
+ *   or a crash) goes back to the firmware's state and waits in a reserved
+ *   page as the start code waited; after it, it halts. With MP Services
+ *   that do list other cores the cores are the firmware's until
+ *   ExitBootServices, and the scheduler starts them after it (os_la_own).
+ *   Before ExitBootServices an exception in the image is the runtime's
+ *   (os_fault, so the program's handlers run); one outside it goes on to
+ *   the firmware's entry. */
+
+#if defined(OS_UEFI_LA)
+
+#define OS_LA_TI         (1u << 11) /* ESTAT.IS and ECFG.LIE: the stable timer */
+#define OS_LA_IPI        (1u << 12) /* the same: the IPI */
+#define OS_LA_IPI_RESCHED 0         /* IPI_STATUS bits */
+#define OS_LA_IPI_STOP    1
+
+#define OS_LA_CSRRD(n)                                                                                                 \
+    ({                                                                                                                 \
+        uint64_t v_;                                                                                                   \
+        __asm__ volatile("csrrd %0, " #n : "=r"(v_));                                                                  \
+        v_;                                                                                                            \
+    })
+#define OS_LA_CSRWR(n, v)                                                                                              \
+    do {                                                                                                               \
+        uint64_t v_ = (v);                                                                                             \
+        __asm__ volatile("csrwr %0, " #n : "+r"(v_)::"memory");                                                        \
+    } while (0)
+/* the mask in $t0: in $r0 or $r1 csrxchg would be csrrd or csrwr */
+#define OS_LA_CSRXCHG(n, v, m)                                                                                         \
+    do {                                                                                                               \
+        uint64_t           v_                = (v);                                                                    \
+        register uint64_t  m_ __asm__("$t0") = (m);                                                                    \
+        __asm__ volatile("csrxchg %0, %1, " #n : "+r"(v_) : "r"(m_) : "memory");                                       \
+    } while (0)
+
+static inline uint32_t os_iocsr_r32(uintptr_t a) {
+    uint32_t v;
+    __asm__ volatile("iocsrrd.w %0, %1" : "=r"(v) : "r"(a));
+    return v;
+}
+static inline void os_iocsr_w32(uint32_t v, uintptr_t a) { __asm__ volatile("iocsrwr.w %0, %1" ::"r"(v), "r"(a) : "memory"); }
+static inline void os_iocsr_w64(uint64_t v, uintptr_t a) { __asm__ volatile("iocsrwr.d %0, %1" ::"r"(v), "r"(a) : "memory"); }
+
+#if defined(__loongarch_sx)
+#define OS_LA_VSAVE ".irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31\n  vst $vr\\n, $sp, 256+\\n*16\n.endr\n"
+#define OS_LA_VLOAD ".irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31\n  vld $vr\\n, $sp, 256+\\n*16\n.endr\n"
+#else
+#define OS_LA_VSAVE ".irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31\n  fst.d $f\\n, $sp, 256+\\n*16\n.endr\n"
+#define OS_LA_VLOAD ".irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31\n  fld.d $f\\n, $sp, 256+\\n*16\n.endr\n"
+#endif
+#define OS_LA_GPRS "1,2,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31"
+
+uintptr_t os_la_fw_entry __attribute__((used)); /* the firmware's EENTRY */
+uint64_t  os_la_euen __attribute__((used));     /* the boot core's vector units, for the others */
+uintptr_t os_la_slot[512][2] __attribute__((used)); /* by core id: boot stack, record */
+extern int os_uefi_exited;
+
+/* The tail's frame, 784 bytes: r1-r31 at 8 * n (r3, the stack pointer, is
+ * not kept), the vector registers from 256, fcsr0 at 768, fcc0-7 at 776.
+ * The fourth word of the 32 bytes is the entry: 0 an interrupt the firmware
+ * handled, 1 os_la_vec_own, 2 an exception before ExitBootServices; after
+ * os_la_trap, nonzero sends the exception on to the firmware's entry, every
+ * register as it was but t0.
+ * os_la_ap_entry: a core the firmware's start code sends here, interrupts
+ * off, translation off (direct address), its mailboxes cleared. It finds
+ * its boot stack and record in os_la_slot by its own core id (CSR CPUID),
+ * so a core that arrives late reads its own and never another core's; a1
+ * and a2 get CRMD and EUEN as the firmware left them.
+ * os_la_park_code: copied to the reserved page; a0 the stopped core's
+ * state, a1 STOPPED, stored from there, so a core seen stopped runs no code
+ * of the image again (it may be unloaded the next instant). */
+__asm__(".text\n.p2align 12\n.globl os_la_vec\nos_la_vec:\n"
+        "  addi.d $sp, $sp, -32\n  st.d $t0, $sp, 16\n  st.d $zero, $sp, 24\n"
+        "  csrrd $t0, 0x6\n  st.d $t0, $sp, 0\n  csrrd $t0, 0x1\n  st.d $t0, $sp, 8\n"
+        "  csrrd $t0, 0x5\n  bstrpick.d $t0, $t0, 21, 16\n  bnez $t0, 1f\n"
+        "  ori $t0, $zero, 4\n  csrxchg $zero, $t0, 0x1\n"
+        "  la.pcrel $t0, os_la_tail\n  csrwr $t0, 0x6\n"
+        "  la.pcrel $t0, os_la_fw_entry\n  ld.d $t0, $t0, 0\n  jr $t0\n"
+        "1:\n  ori $t0, $zero, 2\n  st.d $t0, $sp, 24\n  b os_la_tail\n"
+        ".p2align 12\n.globl os_la_vec_own\nos_la_vec_own:\n"
+        "  addi.d $sp, $sp, -32\n  st.d $t0, $sp, 16\n"
+        "  csrrd $t0, 0x6\n  st.d $t0, $sp, 0\n  csrrd $t0, 0x1\n  st.d $t0, $sp, 8\n"
+        "  ori $t0, $zero, 1\n  st.d $t0, $sp, 24\n  b os_la_tail\n"
+        ".globl os_la_tail\nos_la_tail:\n"
+        "  addi.d $sp, $sp, -784\n"
+        ".irp n," OS_LA_GPRS "\n  st.d $r\\n, $sp, \\n*8\n.endr\n"
+        OS_LA_VSAVE
+        "  movfcsr2gr $t0, $fcsr0\n  st.d $t0, $sp, 768\n"
+        "  movcf2gr $t1, $fcc0\n"
+        ".irp n,1,2,3,4,5,6,7\n  movcf2gr $t0, $fcc\\n\n  bstrins.d $t1, $t0, \\n*8+7, \\n*8\n.endr\n"
+        "  st.d $t1, $sp, 776\n"
+        "  move $s0, $sp\n  bstrins.d $sp, $zero, 3, 0\n  addi.d $a0, $s0, 784\n"
+        "  bl os_la_trap\n"
+        "  move $sp, $s0\n"
+        "  ld.d $t1, $sp, 776\n"
+        ".irp n,0,1,2,3,4,5,6,7\n  bstrpick.d $t0, $t1, \\n*8+7, \\n*8\n  movgr2cf $fcc\\n, $t0\n.endr\n"
+        "  ld.d $t0, $sp, 768\n  movgr2fcsr $fcsr0, $t0\n"
+        OS_LA_VLOAD
+        ".irp n," OS_LA_GPRS "\n  ld.d $r\\n, $sp, \\n*8\n.endr\n"
+        "  addi.d $sp, $sp, 784\n"
+        "  ld.d $t0, $sp, 0\n  csrwr $t0, 0x6\n  ld.d $t0, $sp, 8\n  csrwr $t0, 0x1\n"
+        "  ld.d $t0, $sp, 24\n  bnez $t0, 2f\n  ld.d $t0, $sp, 16\n  addi.d $sp, $sp, 32\n  ertn\n"
+        "2:\n  addi.d $sp, $sp, 32\n  la.pcrel $t0, os_la_fw_entry\n  ld.d $t0, $t0, 0\n  jr $t0\n"
+        ".globl os_la_ap_entry\nos_la_ap_entry:\n"
+        "  csrrd $a1, 0x0\n  csrrd $a2, 0x2\n"
+        "  ori $t0, $zero, 0x1e0\n  ori $t1, $zero, 0xa0\n  csrxchg $t1, $t0, 0x0\n" /* DATF, DATM: coherent cached */
+        "  la.pcrel $t0, os_la_euen\n  ld.d $t0, $t0, 0\n  csrwr $t0, 0x2\n"
+        "  csrrd $t0, 0x20\n  andi $t0, $t0, 0x1ff\n  slli.d $t0, $t0, 4\n"
+        "  la.pcrel $t1, os_la_slot\n  add.d $t0, $t0, $t1\n  ld.d $sp, $t0, 0\n  ld.d $a0, $t0, 8\n"
+        "  bnez $a0, 1f\n2:\n  idle 0\n  b 2b\n1:\n"
+        "  bl os_la_ap_main\n  break 1\n"
+        ".globl os_la_park_code\nos_la_park_code:\n"
+        "  dbar 0\n  st.w $a1, $a0, 0\n  dbar 0\n"
+        "  ori $t0, $zero, 4\n  csrxchg $t0, $t0, 0x0\n1:\n  idle 0\n  b 1b\n"
+        ".globl os_la_park_end\nos_la_park_end:\n");
+extern unsigned char os_la_vec[], os_la_vec_own[], os_la_ap_entry[], os_la_park_code[], os_la_park_end[];
+
+static int       os_la_wrapped;
+static uintptr_t os_la_park;    /* the reserved page a stopped core waits in, before ExitBootServices */
+static uint64_t  os_la_crmd;    /* the boot core's, for the others */
+
+/* The boot core's address translation, which every core takes: ASID, the
+ * page table bases and walker, the TLB refill entry and page size, the
+ * direct map windows. */
+#define OS_LA_MMU(X) X(0x18) X(0x19) X(0x1a) X(0x1c) X(0x1d) X(0x1e) X(0x88) X(0x8e) X(0x180) X(0x181) X(0x182) X(0x183)
+static uint64_t os_la_mmu[12];
+
+static void os_la_mmu_save(void) {
+    int i = 0;
+#define OS_LA_SAVE(n) os_la_mmu[i++] = OS_LA_CSRRD(n);
+    OS_LA_MMU(OS_LA_SAVE)
+#undef OS_LA_SAVE
+    os_la_crmd = OS_LA_CSRRD(0x0);
+}
+
+static void os_la_mmu_load(void) {
+    int i = 0;
+#define OS_LA_LOAD(n) OS_LA_CSRWR(n, os_la_mmu[i++]);
+    OS_LA_MMU(OS_LA_LOAD)
+#undef OS_LA_LOAD
+    __asm__ volatile("invtlb 0, $zero, $zero" ::: "memory");
+    OS_LA_CSRWR(0x0, os_la_crmd & ~(uint64_t)7); /* PLV 0, interrupts off */
+}
+
+static void os_la_ipi(uint32_t hwid, unsigned int bit) {
+    __asm__ volatile("dbar 0" ::: "memory"); /* the queues before the wake-up */
+    os_iocsr_w32((1u << 31) | hwid << 16 | bit, 0x1040);
+}
+
+/* One of the 64-bit mailboxes of core `hwid`, written as two halves. */
+static void os_la_mail(uint32_t hwid, unsigned int box, uint64_t v) {
+    uint64_t to = (1ull << 31) | (uint64_t)hwid << 16;
+    os_iocsr_w64(to | (uint64_t)(box * 2 + 1) << 2 | (v & 0xFFFFFFFF00000000ull), 0x1048);
+    os_iocsr_w64(to | (uint64_t)(box * 2) << 2 | v << 32, 0x1048);
+}
+
+/* The boot core takes IPIs only once the firmware is gone: before, a ready
+ * thread waits for its next timer interrupt. */
+static void os_send_resched(struct os_core *c) {
+    if (c == OS_BSP && !os_uefi_exited) {
+        return;
+    }
+    os_la_ipi(c->hwid, OS_LA_IPI_RESCHED);
+}
+
+/* This core's own interrupts: the IPI and the stable timer at 1 kHz.
+ * Interrupts off. */
+static void os_la_irqs_on(struct os_core *c) {
+    os_iocsr_w32(~0u, 0x100C);
+    os_iocsr_w32(1u << OS_LA_IPI_RESCHED | 1u << OS_LA_IPI_STOP, 0x1004);
+    OS_LA_CSRXCHG(0x4, OS_LA_TI | OS_LA_IPI, 0x1FFF);
+    uint64_t n = (os_hz / 1000) & ~(uint64_t)3;
+    OS_LA_CSRWR(0x44, 1);
+    OS_LA_CSRWR(0x41, (n < 4 ? 4 : n) | 3); /* enabled, periodic */
+    c->ticks = 1;
+}
+
+static void os_la_timer_off(void) {
+    OS_LA_CSRWR(0x41, 0);
+    os_this_core()->ticks = 0;
+}
+
+/* The firmware's EENTRY back on the boot core, before the image returns:
+ * an entry left in an unloaded image is a crash in the firmware at its
+ * next interrupt. */
+static void os_la_unwrap(void) {
+    uintptr_t f = os_irq_save();
+    if (os_la_wrapped && !os_uefi_exited) {
+        OS_LA_CSRWR(0xC, os_la_fw_entry);
+        os_la_wrapped = 0;
+    }
+    os_irq_restore(f);
+}
+
+/* The stop is an IPI, taken only with interrupts on (there is no NMI): a
+ * core inside a scheduler spinlock takes it once it has released the lock,
+ * or sees the stop first at its next scheduler entry, tick or idle pass
+ * (os_stop_here). The boot core takes none before ExitBootServices. */
+static void os_send_stop(struct os_core *c) {
+    if (c == OS_BSP && !os_uefi_exited) {
+        return;
+    }
+    os_la_ipi(c->hwid, OS_LA_IPI_STOP);
+}
+
+/* A core this scheduler started stops before ExitBootServices: the
+ * firmware's state back, its mailbox and IPIs clear, and the wait of the
+ * firmware's start code, interrupts on, in the reserved page. */
+__attribute__((noreturn)) static void os_la_park_core(struct os_core *c) {
+    OS_LA_CSRWR(0x41, 0);
+    OS_LA_CSRWR(0x44, 1);
+    c->ticks = 0;
+    for (uintptr_t box = 0x1020; box <= 0x1038; box += 8) {
+        os_iocsr_w64(0, box);
+    }
+    os_iocsr_w32(~0u, 0x100C);
+    os_iocsr_w32(c->la_ipi_en, 0x1004);
+    OS_LA_CSRWR(0x4, c->la_ecfg);
+    OS_LA_CSRWR(0xC, c->la_eentry);
+    uint64_t          euen = c->la_euen, crmd = c->la_crmd & ~(uint64_t)4;
+    register uint64_t at __asm__("$a0") = (uintptr_t)&c->state;
+    register uint64_t v __asm__("$a1")  = OS_CORE_STOPPED;
+    __asm__ volatile("csrwr %0, 0x2\n  csrwr %1, 0x0\n  ibar 0\n  jirl $zero, %2, 0"
+                     : "+r"(euen), "+r"(crmd)
+                     : "r"(os_la_park), "r"(at), "r"(v)
+                     : "memory");
+    __builtin_unreachable();
+}
+
+/* The first C of a started core, on its boot stack, interrupts off: what
+ * the firmware had, then ONLINE, claimed against the starter's deadline
+ * before anything else changes. A core that lost (late, marked FAILED)
+ * goes back to the firmware's wait untouched, or halts after
+ * ExitBootServices. Then the boot core's translation, the thread register,
+ * its own entry and interrupts, and the idle thread. */
+__attribute__((used, noreturn)) void os_la_ap_main(struct os_core *c, uint64_t crmd, uint64_t euen) {
+    c->la_crmd   = crmd;
+    c->la_euen   = euen;
+    c->la_eentry = OS_LA_CSRRD(0xC);
+    c->la_ecfg   = OS_LA_CSRRD(0x4);
+    c->la_ipi_en = os_iocsr_r32(0x1004);
+    uint32_t starting = OS_CORE_STARTING;
+    if (!__atomic_compare_exchange_n(&c->state, &starting, OS_CORE_ONLINE, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        if (!os_uefi_exited && os_la_park) {
+            os_la_park_core(c);
+        }
+        os_halt();
+    }
+    os_la_mmu_load();
+    os_tls_set(c->idle->tp);
+    OS_LA_CSRWR(0xC, (uintptr_t)os_la_vec_own);
+    os_la_irqs_on(c);
+    void *dropped;
+    os_ctx_switch(&dropped, c->idle->sp);
+    __builtin_unreachable();
+}
+
+/* The cores the MADT lists besides this one (core PIC entries, type 17:
+ * flags at 11, bit 0 enabled; the core id at 7), each started through its
+ * mailbox and given 100 ms to arrive. Interrupts on. */
+static void os_la_smp_start(void) {
+    if (!os_uefi_exited) {
+        uint32_t  id;
+        uintptr_t number;
+        if (os_uefi_mp_list(&id, &number, 1) > 0) {
+            return; /* the firmware's cores */
+        }
+    }
+    const unsigned char *m = os_acpi_find((const unsigned char *)os_uefi_acpi_rsdp(), "APIC");
+    if (!m) {
+        return;
+    }
+    if (!os_uefi_exited) {
+        os_la_park = os_uefi_reserved_page();
+        if (!os_la_park) {
+            return;
+        }
+        memcpy((void *)os_la_park, os_la_park_code, (size_t)(os_la_park_end - os_la_park_code));
+        __asm__ volatile("ibar 0" ::: "memory");
+    }
+    uint32_t self = (uint32_t)OS_LA_CSRRD(0x20) & 0x1FF;
+    OS_BSP->hwid  = self;
+    os_la_euen    = OS_LA_CSRRD(0x2);
+    os_la_mmu_save();
+    const unsigned char *e;
+    for (uint32_t at = 0; (e = os_madt_next(m, &at));) {
+        uint32_t id = e[1] >= 15 ? os_ld32(e + 7) : self;
+        if (e[0] == 17 && id != self && (os_ld32(e + 11) & 1)) {
+            struct os_core *c = os_core_new(id);
+            if (!c) {
+                break;
+            }
+            __atomic_store_n(&c->state, OS_CORE_STARTING, __ATOMIC_RELEASE);
+            if (id >= 512) {
+                __atomic_store_n(&c->state, OS_CORE_FAILED, __ATOMIC_RELEASE);
+                continue;
+            }
+            os_la_slot[id][0] = (uintptr_t)c->boot_top;
+            os_la_slot[id][1] = (uintptr_t)c;
+            os_la_mail(id, 3, 0);
+            os_la_mail(id, 0, (uintptr_t)os_la_ap_entry);
+            os_la_ipi(id, 0);
+            uint64_t t0 = os_counter();
+            while (__atomic_load_n(&c->state, __ATOMIC_ACQUIRE) == OS_CORE_STARTING && os_counter() - t0 < os_hz / 10) {
+                os_pause();
+            }
+            uint32_t starting = OS_CORE_STARTING;
+            __atomic_compare_exchange_n(&c->state, &starting, OS_CORE_FAILED, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+        }
+    }
+}
+
+/* uefi_rt.c's os_uefi_vectors, from the start code while boot services are
+ * up: EENTRY is sys's (os_la_vec), if both entries are page aligned and the
+ * image's range is known, so a fault in the image is the runtime's and the
+ * firmware's interrupts reach the scheduler; off: the firmware's back.
+ * Without it the boot core only switches when a thread calls the
+ * scheduler, and faults are the firmware's. */
+void os_la_vectors(int on) {
+    if (!on) {
+        os_la_unwrap();
+        return;
+    }
+    if (os_la_wrapped || os_uefi_exited || (((uintptr_t)os_la_vec | (uintptr_t)os_la_vec_own) & 0xFFF)
+        || !os_img_range()) {
+        return;
+    }
+    uintptr_t f    = os_irq_save();
+    os_la_fw_entry = OS_LA_CSRRD(0xC);
+    OS_LA_CSRWR(0xC, (uintptr_t)os_la_vec);
+    os_la_wrapped = 1;
+    os_irq_restore(f);
+}
+
+/* The boot core's own entry and interrupts once boot services are gone; and
+ * the other cores, if MP Services listed them before (the firmware's then,
+ * free now). */
+static void os_la_own(void) {
+    if (((uintptr_t)os_la_vec | (uintptr_t)os_la_vec_own) & 0xFFF) {
+        return;
+    }
+    uintptr_t f = os_irq_save();
+    if (!os_la_wrapped) {
+        os_la_fw_entry = OS_LA_CSRRD(0xC);
+        os_la_wrapped  = 1;
+    }
+    OS_LA_CSRWR(0xC, (uintptr_t)os_la_vec_own);
+    os_la_irqs_on(OS_BSP);
+    os_irq_restore(f);
+    if (os_ncores == 1) {
+        os_la_smp_start();
+    }
+}
+
+/* Scheduler start: the boot core's entry (os_la_vectors, or its own after
+ * ExitBootServices), then the other cores. */
+static void os_la_start(void) {
+    if (os_uefi_exited) {
+        os_la_own();
+        return;
+    }
+    os_la_vectors(1);
+    if (os_la_wrapped) {
+        os_la_smp_start();
+    }
+}
+
+__attribute__((noreturn, cold)) static void os_la_fault(uint64_t estat, uintptr_t era) {
+    static const char hex[] = "0123456789abcdef";
+    char              msg[80] = "kairo: CPU exception ";
+    size_t            n       = strlen(msg);
+    unsigned int      ecode   = (unsigned int)(estat >> 16) & 0x3F;
+    if (ecode >= 10) {
+        msg[n++] = (char)('0' + ecode / 10);
+    }
+    msg[n++] = (char)('0' + ecode % 10);
+    memcpy(msg + n, " at 0x", 6);
+    n += 6;
+    for (int s = 60; s >= 0; s -= 4) {
+        msg[n++] = hex[(era >> s) & 0xF];
+    }
+    uint64_t badv = OS_LA_CSRRD(0x7);
+    memcpy(msg + n, ", address 0x", 12);
+    n += 12;
+    for (int s = 60; s >= 0; s -= 4) {
+        msg[n++] = hex[(badv >> s) & 0xF];
+    }
+    /* page faults and the bound check: SEGV; address and alignment errors:
+     * BUS; the floating-point exception: FPE; the rest: ILL */
+    int sig = ecode >= 1 && ecode <= 7  ? KAIRO_RT_SIG_SEGV
+            : ecode == 8 || ecode == 9 ? KAIRO_RT_SIG_BUS
+            : ecode == 10              ? KAIRO_RT_SIG_SEGV
+            : ecode == 18              ? KAIRO_RT_SIG_FPE
+                                       : KAIRO_RT_SIG_ILL;
+    os_fault((const unsigned char *)msg, n, sig);
+}
+
+/* os_la_tail's C half, interrupts off; f: the saved ERA, PRMD, t0 and the
+ * entry (os_la_tail). An exception before ExitBootServices whose pc is
+ * outside the image is the firmware's: f[3] set sends it on. */
+__attribute__((used)) void os_la_trap(uintptr_t *f) {
+    uint64_t  estat = OS_LA_CSRRD(0x5);
+    uintptr_t entry = f[3];
+    f[3]            = 0;
+    if (entry == 2) {
+        if (os_pc_in_image(f[0])) {
+            os_la_fault(estat, f[0]);
+        }
+        f[3] = 1;
+        return;
+    }
+    if (entry == 0) {
+        /* the vectors go in before the scheduler has a core record */
+        if (__atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
+            os_fw_tail(os_this_core(), f[0], 0);
+        }
+        return;
+    }
+    struct os_core *c = os_this_core();
+    if ((estat >> 16) & 0x3F) {
+        os_la_fault(estat, f[0]);
+    }
+    if (estat & OS_LA_IPI) {
+        os_iocsr_w32(os_iocsr_r32(0x1000), 0x100C);
+        if (os_stop_here(c)) {
+            os_core_stop(c);
+        }
+        if (c->current != c->idle) {
+            os_schedule(1, 0);
+        }
+    }
+    if (estat & OS_LA_TI) {
+        OS_LA_CSRWR(0x44, 1);
+        os_tick(c);
+    }
+}
+
+#endif /* OS_UEFI_LA */
 
 /* --- stopping the cores ---------------------------------------------------- */
 
@@ -3110,8 +5153,56 @@ __attribute__((noreturn)) static void os_core_stop(struct os_core *c) {
         os_ctx_switch(&dropped, sp);
     }
 #endif
+#if defined(OS_UEFI_LA)
+    if (c != OS_BSP && !os_uefi_exited && os_la_park) {
+        os_la_park_core(c);
+    }
+#endif
     __atomic_store_n(&c->state, OS_CORE_STOPPED, __ATOMIC_RELEASE);
-    os_halt_forever();
+#if defined(OS_ARMRV)
+    os_core_quiet(); /* nothing pending ends its wfi */
+#endif
+    os_halt();
+}
+
+/* The stop sent to every other online core (the boot core under UEFI's
+ * boot services gets none), then a wait for each to leave ONLINE: 10 ms
+ * and then an NMI on x86; elsewhere, with no NMI, up to 1 s (spec 6.3.3).
+ * Returns how many are still ONLINE. Interrupts off. */
+static uint32_t os_stop_cores(struct os_core *me) {
+    uint32_t first = 0;
+#if defined(OS_UEFI_X86) || defined(OS_UEFI_LA)
+    first = os_uefi_exited ? 0 : 1;
+#endif
+#if defined(OS_X86)
+    uint64_t span = os_hz / 100;
+#else
+    uint64_t span = os_hz;
+#endif
+    for (uint32_t i = first; i < os_ncores; ++i) {
+        struct os_core *c = &os_cores[i];
+        if (c != me && __atomic_load_n(&c->state, __ATOMIC_ACQUIRE) == OS_CORE_ONLINE) {
+            os_send_stop(c);
+        }
+    }
+    uint64_t t0   = os_counter();
+    uint32_t left = 0;
+    for (uint32_t i = first; i < os_ncores; ++i) {
+        struct os_core *c = &os_cores[i];
+        if (c == me) {
+            continue;
+        }
+        while (__atomic_load_n(&c->state, __ATOMIC_ACQUIRE) == OS_CORE_ONLINE && os_counter() - t0 < span) {
+            os_pause();
+        }
+        if (__atomic_load_n(&c->state, __ATOMIC_ACQUIRE) == OS_CORE_ONLINE) {
+#if defined(OS_X86)
+            os_ipi(c->hwid, 0x400); /* NMI */
+#endif
+            ++left;
+        }
+    }
+    return left;
 }
 
 /* Stops every other thread and core, once: from here only `keep` is
@@ -3124,8 +5215,10 @@ __attribute__((noreturn)) static void os_core_stop(struct os_core *c) {
  * inside a spinlock defers (os_nmi_leave). Under UEFI's boot services the
  * same for each lent core, which goes back to the firmware, dropping its
  * thread; the boot core gets neither: a crash's owner finishes there, and
- * the stop vector it takes announces the owner (os_core_loop). `keep` runs
- * on. Interrupts off. */
+ * the stop vector it takes announces the owner (os_core_loop). aarch64,
+ * riscv64 and loongarch64 have no NMI: the stop interrupt alone, waited for
+ * up to 1 s (os_stop_cores).
+ * `keep` runs on. Interrupts off. */
 static void os_stop_others(struct os_thr *keep) {
     /* claimed by one stopper (a crash and main's end may race): keep and
      * spare are set before any core sees os_stopping */
@@ -3138,31 +5231,7 @@ static void os_stop_others(struct os_thr *keep) {
     os_stop_keep       = keep;
     os_stop_spare      = me;
     __atomic_store_n(&os_stopping, 1, __ATOMIC_RELEASE);
-#if defined(OS_X86)
-    uint32_t first = 0;
-#if defined(OS_UEFI_X86)
-    first = os_uefi_exited ? 0 : 1;
-#endif
-    for (uint32_t i = first; i < os_ncores; ++i) {
-        struct os_core *c = &os_cores[i];
-        if (c != me && __atomic_load_n(&c->state, __ATOMIC_ACQUIRE) == OS_CORE_ONLINE) {
-            os_ipi(c->hwid, OS_VEC_STOP);
-        }
-    }
-    uint64_t t0 = os_counter();
-    for (uint32_t i = first; i < os_ncores; ++i) {
-        struct os_core *c = &os_cores[i];
-        if (c == me) {
-            continue;
-        }
-        while (__atomic_load_n(&c->state, __ATOMIC_ACQUIRE) == OS_CORE_ONLINE && os_counter() - t0 < os_hz / 100) {
-            os_pause();
-        }
-        if (__atomic_load_n(&c->state, __ATOMIC_ACQUIRE) == OS_CORE_ONLINE) {
-            os_ipi(c->hwid, 0x400); /* NMI */
-        }
-    }
-#endif
+    os_stop_cores(me);
 }
 
 /* The crash gate's (nolibc_rt.c) winner: the other cores stop, so exactly
@@ -3178,13 +5247,13 @@ static void os_stop_others(struct os_thr *keep) {
  * core takes a scheduler lock or calls the firmware. A winner on the boot
  * core waits for the lent cores and puts the firmware's gates back
  * itself. */
-void os_thread_crash_stop(void) {
-    if (!__atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
-        return;
-    }
+static void os_thread_crash_stop_run(void) {
     struct os_thr *self = os_self();
     __atomic_store_n(&os_crash_thr, self, __ATOMIC_RELEASE);
-    os_stop_others(self);
+    OS_COLD(os_stop_others)(self);
+#if defined(OS_ARMRV) && defined(OS_UEFI)
+    os_trap_fw_wrap = 0; /* the report and the image's Exit go through the firmware */
+#endif
 #if defined(OS_UEFI_X86)
     if (!os_uefi_exited) {
         struct os_core *c = os_this_core();
@@ -3205,6 +5274,12 @@ void os_thread_crash_stop(void) {
         }
     }
 #endif
+}
+
+void os_thread_crash_stop(void) {
+    if (__atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
+        OS_COLD(os_thread_crash_stop_run)();
+    }
 }
 
 /* --- the idle thread and the start --------------------------------------- */
@@ -3254,15 +5329,15 @@ static void os_idle_main_fn(void *unused) {
             os_sl_unlock();
 #if defined(OS_BARE_X86)
             int wakes = c->ticks;
-#elif defined(OS_UEFI_X86)
+#elif defined(OS_UEFI_X86) || defined(OS_UEFI_LA)
             int wakes = c->ticks || (c == OS_BSP && !os_uefi_exited);
 #elif defined(OS_UEFI)
-            /* the firmware's timer wakes a halt only while boot services
-             * are up; after ExitBootServices no interrupt comes, and the
+            /* the firmware's timer wakes a halt while boot services are up,
+             * the core's own after ExitBootServices; without one the
              * deadlines are polled */
-            int wakes = !os_uefi_exited;
+            int wakes = c->ticks || !os_uefi_exited;
 #else
-            int wakes = 0; /* the virt board: no interrupt would end a halt */
+            int wakes = c->ticks; /* the virt board: the core's own timer */
 #endif
             if (wakes) {
                 os_idle_halt();
@@ -3277,8 +5352,16 @@ static void os_idle_main_fn(void *unused) {
 void os_thread_start(void);
 void os_tls_run_dtors(void);
 
-/* One block for a thread: canary, stack, record, vector area, TLS. */
+
+/* One block for a thread: guard page (x86_64, see above), canary, stack,
+ * record, vector area, TLS. */
 static struct os_thr *os_thr_alloc(size_t stack) {
+#if defined(__x86_64__)
+    /* kept even before sys owns the tables: os_guard_all unmaps it then */
+    size_t guard = OS_GUARD;
+#else
+    size_t guard = 0;
+#endif
     size_t rec = os_round(sizeof(struct os_thr), 64);
 #if defined(OS_X86)
     size_t vec = os_round(os_vec_size, 64);
@@ -3287,7 +5370,26 @@ static struct os_thr *os_thr_alloc(size_t stack) {
 #endif
     size_t tls = os_round(os_tls_block_size(), 64) + os_tls_block_align();
     size_t total;
-    if (__builtin_add_overflow(OS_CANARY, stack, &total) || __builtin_add_overflow(total, rec + vec, &total)
+#if defined(OS_CODE16)
+    /* the stack and the thread register's stub under 64 KiB, the rest from
+     * the heap (see the 16-bit notes) */
+    (void)guard;
+    size_t low = OS_CANARY + stack + 16;
+    if (stack > 0x10000 || __builtin_add_overflow(rec + vec, tls, &total)) {
+        return 0;
+    }
+    unsigned char *lo = os_low_alloc(low, 16);
+    unsigned char *b  = lo ? (unsigned char *)mi_malloc_aligned(total, 64) : 0;
+    if (!b) {
+        if (lo) {
+            os_low_free(lo, low);
+        }
+        return 0;
+    }
+    struct os_thr *t   = (struct os_thr *)b;
+    unsigned char *top = lo + OS_CANARY + stack;
+#else
+    if (__builtin_add_overflow(guard + OS_CANARY, stack, &total) || __builtin_add_overflow(total, rec + vec, &total)
         || __builtin_add_overflow(total, tls, &total)) {
         return 0;
     }
@@ -3295,23 +5397,62 @@ static struct os_thr *os_thr_alloc(size_t stack) {
     if (!b) {
         return 0;
     }
-    struct os_thr *t = (struct os_thr *)(b + OS_CANARY + stack);
+    struct os_thr *t   = (struct os_thr *)(b + guard + OS_CANARY + stack);
+    unsigned char *lo  = b + guard;
+    unsigned char *top = (unsigned char *)t;
+#endif
     memset(t, 0, sizeof *t);
     t->block    = b;
-    t->stack_lo = b;
-    t->stack_hi = (unsigned char *)t;
+    t->stack_lo = lo;
+    t->stack_hi = top;
     t->heap_idx = ~0u;
 #if defined(OS_X86)
     t->vec = (unsigned char *)t + rec;
     os_vec_new(t->vec);
 #endif
     unsigned char *tb = (unsigned char *)os_round((uintptr_t)t + rec + vec, os_tls_block_align());
-    t->tp             = os_tls_block_init(tb);
+#if defined(OS_CODE16)
+    ((uintptr_t *)top)[0] = (uintptr_t)os_tls_block_init(tb);
+    t->tp                 = top;
+#else
+    t->tp = os_tls_block_init(tb);
+#endif
     *os_self_slot(t->tp) = t;
-    os_canary_set(b);
-    t->sp = os_frame_new((unsigned char *)((uintptr_t)t & ~(uintptr_t)15));
+    os_canary_set(t->stack_lo);
+    t->sp = os_frame_new((unsigned char *)((uintptr_t)top & ~(uintptr_t)15), os_thr_entry);
+#if defined(__x86_64__)
+    os_guard_new(t);
+#endif
     return t;
 }
+
+/* Frees a thread's block, its guard page mapped again first: the heap
+ * reuses the memory. */
+static void os_thr_free(struct os_thr *t) {
+#if defined(__x86_64__)
+    if (t->guard) {
+        uint64_t *none[OS_PT_SPARES] = {0};
+        os_guard_mark((uintptr_t)t->guard, 1, none);
+    } else {
+        os_guard_forget(t);
+    }
+#endif
+#if defined(OS_CODE16)
+    os_low_free(t->stack_lo, (size_t)(t->stack_hi + 16 - t->stack_lo));
+#endif
+    mi_free(t->block);
+}
+
+extern void *os_main_tp;
+
+#if defined(OS_SCHED)
+/* The main thread's record, found through its thread register. 16-bit code
+ * does it at the first create: a program with no thread links no record. */
+static void os_main_thr_attach(void) {
+    os_main_thr.tp            = os_main_tp;
+    *os_self_slot(os_main_tp) = &os_main_thr;
+}
+#endif
 
 /* The first create: the clock, the vector state's form, the main thread's
  * area, the boot core's idle thread, then the other cores and the timers
@@ -3333,6 +5474,17 @@ static int os_sched_start(void) {
     if (!os_heap_reserve(8)) {
         return 0;
     }
+#if defined(__x86_64__)
+    os_x86_pf_hook = os_guard_fault;
+#if defined(OS_UEFI_X86)
+    if (os_uefi_exited)
+#endif
+    {
+        uintptr_t f = os_irq_save();
+        os_pt_take(0);
+        os_irq_restore(f);
+    }
+#endif
 #if defined(OS_UEFI)
     os_fw_stack = (unsigned char *)mi_malloc_aligned(OS_FW_STACK, 64);
     if (!os_fw_stack) {
@@ -3352,6 +5504,10 @@ static int os_sched_start(void) {
     c->state   = OS_CORE_ONLINE;
     c->current = &os_main_thr;
     c->idle    = idle;
+#if defined(OS_CODE16)
+    os_main_thr_attach();
+    OS_COLD_LIST(OS_COLD_FILL)
+#endif
     __atomic_store_n(&os_started, 1, __ATOMIC_RELEASE);
 #if defined(OS_BARE_X86)
     os_irq_save();
@@ -3365,6 +5521,19 @@ static int os_sched_start(void) {
     } else {
         os_smp_fw_start();
     }
+#elif defined(OS_ARMRV)
+#if defined(OS_UEFI)
+    if (!os_uefi_exited) {
+        os_trap_fw_wrap = os_img_range();
+    } else
+#endif
+    {
+        os_irq_save();
+        os_own_machine();
+        os_irq_restore(1);
+    }
+#elif defined(OS_UEFI_LA)
+    os_la_start();
 #endif
     return 1;
 }
@@ -3382,6 +5551,7 @@ __attribute__((used, noreturn)) void os_thread_start(void) {
     os_canary_check(self);
     os_tls_run_dtors();
     mi_thread_done();
+    __atomic_add_fetch(&os_dying, 1, __ATOMIC_RELEASE);
     __atomic_store_n(&self->done, 1, __ATOMIC_RELEASE);
     os_thread_wake(&self->done, 1);
     os_irq_save();
@@ -3411,13 +5581,28 @@ void os_thread_ebs_before(void) {
         if (os_mp_n > 0 && !os_ap_page) {
             os_ap_page = os_uefi_low_page();
         }
+#if defined(__x86_64__)
+        if (!os_pt_page) {
+            os_pt_page = os_uefi_low_page();
+        }
+#endif
         return;
     }
+#if defined(__x86_64__)
+    os_pt_pool_fill(); /* before the freeze: it may wait for the heap */
+#endif
     os_frozen = 1;
     os_fw_take_back();
     if (os_ncores > 1 && !os_ap_page) {
         os_ap_page = os_uefi_low_page();
     }
+#if defined(__x86_64__)
+    if (!os_pt_page) {
+        os_pt_page = os_uefi_low_page();
+    }
+#endif
+#elif defined(OS_ARMRV) && defined(OS_UEFI)
+    os_trap_fw_wrap = 0; /* the boot core keeps its thread */
 #endif
 }
 
@@ -3439,6 +5624,19 @@ void os_thread_ebs_after(int ok) {
     }
     os_frozen = 0;
     os_irq_restore(f || ok);
+#elif defined(OS_ARMRV) && defined(OS_UEFI)
+    /* nothing was lent: the cores are started for the first time */
+    if (ok && __atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
+        os_irq_save();
+        os_own_machine();
+        os_irq_restore(1);
+    } else if (__atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
+        os_trap_fw_wrap = os_img_lo != os_img_hi;
+    }
+#elif defined(OS_UEFI_LA)
+    if (ok && __atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
+        os_la_own();
+    }
 #else
     (void)ok;
 #endif
@@ -3449,7 +5647,7 @@ void os_thread_ebs_after(int ok) {
  * were: a gate left pointing into an unloaded image is a crash in the
  * firmware at its next interrupt. */
 void os_thread_release_cores(void) {
-#if defined(OS_UEFI_X86)
+#if defined(OS_UEFI_WRAP)
     if (!__atomic_load_n(&os_started, __ATOMIC_ACQUIRE) || os_uefi_exited) {
         return;
     }
@@ -3463,11 +5661,26 @@ void os_thread_release_cores(void) {
         os_schedule(1, 0);
     }
     os_stop_others(self);
+#if defined(OS_UEFI_X86)
     os_irq_restore(f);
     os_fw_take_back();
     f = os_irq_save();
     os_fw_unwrap();
     os_irq_restore(f);
+#elif defined(OS_UEFI_LA)
+    /* os_stop_others runs once: after a crash's stop it spared the owner's
+     * core, which must go back now too. The image is unloaded once this
+     * returns, so a core still running it means halting here instead. */
+    os_stop_spare = os_this_core();
+    if (os_stop_cores(os_stop_spare)) {
+        os_halt();
+    }
+    os_irq_restore(f);
+    os_la_unwrap();
+#else
+    os_trap_fw_wrap = 0; /* uefi_start.c then puts the firmware's vectors back */
+    os_irq_restore(f);
+#endif
 #endif
 }
 
@@ -3486,6 +5699,17 @@ void os_thread_release_cores(void) {
  *   reported the crash's owner takes no lock. On aarch64 x18 is set again
  *   after the call (the platform register). The firmware's own interrupts
  *   still run on the interrupted stack. */
+
+/* The calling thread pinned to the boot core (d 1), and on it before this
+ * returns, or let go again (d -1): firmware and BIOS calls run there. */
+__attribute__((unused)) static void os_pin_boot(struct os_thr *self, int d) {
+    uintptr_t f = os_irq_save();
+    self->pin += d;
+    if (d > 0 && os_this_core() != OS_BSP) {
+        OS_COLD(os_schedule)(1, 0);
+    }
+    os_irq_restore(f);
+}
 
 #if defined(OS_UEFI)
 static pthread_mutex_t os_fw_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -3511,6 +5735,11 @@ __asm__(".text\n.globl os_call_on_stack\nos_call_on_stack:\n"
 __asm__(".text\n.globl os_call_on_stack\nos_call_on_stack:\n"
         "  addi sp, sp, -16\n  sd ra, 8(sp)\n  sd s0, 0(sp)\n  mv s0, sp\n  mv t0, a0\n  mv a0, a1\n"
         "  mv sp, a2\n  jalr t0\n  mv sp, s0\n  ld ra, 8(sp)\n  ld s0, 0(sp)\n  addi sp, sp, 16\n  ret\n");
+#elif defined(__loongarch__)
+__asm__(".text\n.globl os_call_on_stack\nos_call_on_stack:\n"
+        "  addi.d $sp, $sp, -16\n  st.d $ra, $sp, 8\n  st.d $fp, $sp, 0\n  move $fp, $sp\n  move $t0, $a0\n"
+        "  move $a0, $a1\n  move $sp, $a2\n  jirl $ra, $t0, 0\n  move $sp, $fp\n  ld.d $ra, $sp, 8\n"
+        "  ld.d $fp, $sp, 0\n  addi.d $sp, $sp, 16\n  jr $ra\n");
 #endif
 
 void os_uefi_gate(void (*fn)(void *), void *arg) {
@@ -3535,12 +5764,7 @@ void os_uefi_gate(void (*fn)(void *), void *arg) {
     }
     int pin = !os_uefi_exited;
     if (pin) {
-        uintptr_t f = os_irq_save();
-        self->pin += 1;
-        if (os_this_core() != OS_BSP) {
-            os_schedule(1, 0);
-        }
-        os_irq_restore(f);
+        os_pin_boot(self, 1);
     }
     if (self == &os_main_thr) {
         fn(arg);
@@ -3548,9 +5772,7 @@ void os_uefi_gate(void (*fn)(void *), void *arg) {
         os_call_on_stack(fn, arg, os_fw_stack + OS_FW_STACK);
     }
     if (pin) {
-        uintptr_t f = os_irq_save();
-        self->pin -= 1;
-        os_irq_restore(f);
+        os_pin_boot(self, -1);
     }
     if (locks) {
         os_fw_holder = 0;
@@ -3559,6 +5781,66 @@ void os_uefi_gate(void (*fn)(void *), void *arg) {
 #if defined(__aarch64__)
     os_tls_set(self->tp);
 #endif
+}
+#endif
+
+#if defined(OS_CODE16)
+/* --- 16-bit code: BIOS calls ------------------------------------------------
+ *
+ *   Around every BIOS call (legacy.hh's bios_int): one call at a time, by a
+ *   mutex, since the stub writes its vector into its own code and the BIOS
+ *   is not reentrant; and on the boot core, the one its interrupts reach
+ *   (the thread is pinned there for the call). The scheduler never switches
+ *   inside the BIOS's code (os_irq16_common). The crash's owner takes no
+ *   lock: the holder may be parked for good. */
+static pthread_mutex_t os_bios_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void os_bios_enter_run(void) {
+    if (os_crash_mine()) {
+        return;
+    }
+    pthread_mutex_lock(&os_bios_lock);
+    os_pin_boot(os_self(), 1);
+}
+
+static void os_bios_leave_run(void) {
+    if (os_crash_mine()) {
+        return;
+    }
+    os_pin_boot(os_self(), -1);
+    pthread_mutex_unlock(&os_bios_lock);
+}
+
+void os_bios_enter(void) {
+    if (__atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
+        OS_COLD(os_bios_enter_run)();
+    }
+}
+
+/* StaticHeap's lock (rt/heap_lock.h): taken once a thread exists. An
+ * allocation never straddles the first create, which is not made from one. */
+void kairo_rt_heap_take(void) {
+    if (__atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
+        OS_COLD(kairo_rt_heap_take_run)();
+    }
+}
+
+void kairo_rt_heap_give(void) {
+    if (__atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
+        OS_COLD(kairo_rt_heap_give_run)();
+    }
+}
+
+void kairo_rt_heap_crash_keep(void) {
+    if (__atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
+        OS_COLD(kairo_rt_heap_crash_keep_run)();
+    }
+}
+
+void os_bios_leave(void) {
+    if (__atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
+        OS_COLD(os_bios_leave_run)();
+    }
 }
 #endif
 
@@ -3573,10 +5855,7 @@ int os_thread_started(void) { return __atomic_load_n(&os_started, __ATOMIC_ACQUI
  * finishes (its own, or the boot core under boot services), so the owner
  * gets that core back even when its handler yields or waits. Interrupts
  * are off (the crash gate). */
-int os_thread_crash_park(void) {
-    if (!__atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
-        return 0;
-    }
+static int os_thread_crash_park_run(void) {
     struct os_core *c     = os_this_core();
     struct os_thr  *owner = 0;
     /* the owner names itself right after it took the crash */
@@ -3587,7 +5866,7 @@ int os_thread_crash_park(void) {
         os_pause();
     }
     struct os_core *finish = owner->core;
-#if defined(OS_UEFI_X86)
+#if defined(OS_UEFI_X86) || defined(OS_UEFI_LA)
     if (!os_uefi_exited) {
         finish = OS_BSP;
     }
@@ -3616,8 +5895,15 @@ int os_thread_crash_park(void) {
     }
     cur->state = OS_BLOCKED; /* on nothing: no wake and no deadline reach it */
     for (;;) {
-        os_schedule(0, 0);
+        OS_COLD(os_schedule)(0, 0);
     }
+}
+
+int os_thread_crash_park(void) {
+    if (!__atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
+        return 0;
+    }
+    return OS_COLD(os_thread_crash_park_run)();
 }
 
 size_t os_thread_min_stack(void) { return OS_STACK_MIN; }
@@ -3634,10 +5920,10 @@ void *os_thread_create(void (*entry)(void *), void *arg, size_t stack) {
     } else if (stack < OS_STACK_MIN) {
         stack = OS_STACK_MIN;
     }
-    if (stack > SIZE_MAX - 4095) {
+    if (stack > SIZE_MAX - (OS_STACK_GRAIN - 1)) {
         return 0;
     }
-    stack = os_round(stack, 4096);
+    stack = os_round(stack, OS_STACK_GRAIN);
     /* Counted before the heap's room is reserved: a create that blocks in
      * the allocator between the two must not let another reserve for one
      * thread fewer than will wait. Room for every counted thread and main. */
@@ -3645,6 +5931,13 @@ void *os_thread_create(void (*entry)(void *), void *arg, size_t stack) {
     struct os_thr *t = 0;
     if (os_heap_reserve(live + 1)) {
         t = os_thr_alloc(stack);
+        /* out of memory while a thread that ended (joined, maybe) is still
+         * on its way off a core: its memory is coming back, so not yet */
+        while (!t && __atomic_load_n(&os_dying, __ATOMIC_ACQUIRE)) {
+            os_thread_yield();
+            os_reap();
+            t = os_thr_alloc(stack);
+        }
     }
     if (!t) {
         __atomic_sub_fetch(&os_live, 1, __ATOMIC_ACQ_REL);
@@ -3683,7 +5976,7 @@ void os_thread_yield(void) {
         return;
     }
     uintptr_t f = os_irq_save();
-    os_schedule(1, 0);
+    OS_COLD(os_schedule)(1, 0);
     os_irq_restore(f);
 }
 
@@ -3697,7 +5990,7 @@ void os_thread_set_name(const unsigned char *name, size_t len) {
 }
 
 /* Returns no earlier than `ns` from now. */
-void os_thread_sleep_ns(uint64_t ns) {
+static void os_thread_sleep_ns_run(uint64_t ns) {
     uint64_t now = os_counter(), t = os_ticks_for(ns);
     uint64_t dl  = t > UINT64_MAX - now ? UINT64_MAX : now + t;
     struct os_thr *self = os_self();
@@ -3710,6 +6003,17 @@ void os_thread_sleep_ns(uint64_t ns) {
         uint64_t left = (dl - now) / hz * 1000000000u + (dl - now) % hz * 1000000000u / hz + 1;
         os_thread_wait(&self->sleep_word, 0, left, dl != UINT64_MAX);
     }
+}
+
+/* 16-bit code before its first thread has no scheduler to sleep in and
+ * returns at once; sys::time spins on the counter there. */
+void os_thread_sleep_ns(uint64_t ns) {
+#if defined(OS_CODE16)
+    if (!__atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
+        return;
+    }
+#endif
+    OS_COLD(os_thread_sleep_ns_run)(ns);
 }
 
 /* The index of the core the caller runs on: 0 is the boot core. A thread
@@ -3737,21 +6041,35 @@ uint32_t os_thread_cores(void) {
  * core halts, the timer stops and interrupts stay off for the halt; under
  * UEFI's boot services every lent core goes back and the firmware gets its
  * gates and its image back with interrupts as it lent them. */
-void os_thread_shutdown(void) {
-    if (!__atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
-        return;
-    }
+static void os_thread_shutdown_run(void) {
 #if defined(OS_UEFI)
     if (!os_uefi_exited) {
         os_thread_release_cores();
         return;
     }
 #endif
-    os_irq_save();
-    os_stop_others(os_self());
-#if defined(OS_X86)
-    os_timer_stop();
+#if defined(OS_CODE16)
+    /* the program returns to the BIOS from the boot core */
+    os_pin_boot(os_self(), 1);
 #endif
+    uintptr_t f = os_irq_save();
+    OS_COLD(os_stop_others)(os_self());
+#if defined(OS_UEFI_LA)
+    os_la_timer_off();
+#else
+    OS_COLD(os_timer_stop)();
+#endif
+#if defined(OS_CODE16)
+    os_irq_restore(f); /* the BIOS's vectors are back, and it needs its timer */
+#else
+    (void)f;
+#endif
+}
+
+void os_thread_shutdown(void) {
+    if (__atomic_load_n(&os_started, __ATOMIC_ACQUIRE)) {
+        OS_COLD(os_thread_shutdown_run)();
+    }
 }
 
 #else /* no scheduler for this architecture yet: one thread */
@@ -3820,6 +6138,8 @@ void os_thread_boot(void) {
     os_fw_tp = (void *)(uintptr_t)os_rdmsr(0xC0000100);
 #elif defined(__x86_64__)
     os_fw_tp = (void *)(uintptr_t)os_rdmsr(0xC0000101);
+#elif defined(OS_CODE16)
+    /* nothing to keep: no firmware runs after the program */
 #elif defined(__i386__)
     if (!os_tls_seg_init()) {
         os_thr_die("kairo: thread-local storage: the GDT cannot be extended");
@@ -3837,10 +6157,15 @@ void os_thread_boot(void) {
     if (!mem) {
         os_thr_die("kairo: out of memory for the main thread's thread-local storage");
     }
+#if defined(OS_CODE16)
+    static uintptr_t os_main_stub[4] __attribute__((aligned(16)));
+    os_main_stub[0] = (uintptr_t)os_tls_block_init(mem);
+    os_main_tp      = os_main_stub;
+#else
     os_main_tp = os_tls_block_init(mem);
-#if defined(OS_SCHED)
-    os_main_thr.tp           = os_main_tp;
-    *os_self_slot(os_main_tp) = &os_main_thr;
+#endif
+#if defined(OS_SCHED) && !defined(OS_CODE16)
+    os_main_thr_attach();
 #endif
     os_tls_set(os_main_tp);
     __atomic_store_n(&os_tls_live, 1, __ATOMIC_RELEASE);
@@ -3856,6 +6181,7 @@ void os_thread_boot_undo(void) {
     os_wrmsr(0xC0000100, (uintptr_t)os_fw_tp);
 #elif defined(__x86_64__)
     os_wrmsr(0xC0000101, (uintptr_t)os_fw_tp);
+#elif defined(OS_CODE16)
 #elif defined(__i386__)
     if (os_tls_gdt) {
         __asm__ volatile("lgdt %0" ::"m"(os_fw_gdtr) : "memory");
@@ -3871,3 +6197,7 @@ void os_thread_boot_undo(void) {
     __asm__ volatile("move $tp, %0" ::"r"(os_fw_tp) : "memory");
 #endif
 }
+
+#if defined(OS_CODE16)
+#pragma clang attribute pop
+#endif
