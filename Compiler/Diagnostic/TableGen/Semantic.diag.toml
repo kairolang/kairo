@@ -4682,23 +4682,7 @@ group = "panic"
     remove the arm.
     """
 
-[SC211]
-brief = "'finally' placed after the 'try' it seems to follow"
-group = "panic"
-
-    [SC211.W]
-    explain = """
-    # 'finally' placed after the 'try' it seems to follow
-
-    'finally' runs when the enclosing block exits, not when the 'try' before it finishes.
-
-    ## how to fix
-
-    put it first in a block of its own.
-    """
-
-    [SC211.N]
-    explain = "Explains when it runs."
+# SC211: retired in 0.3.3, the warning for a finally right after try/catch; not reused.
 
 [SC212]
 brief = "type cannot be panicked with"

@@ -1656,6 +1656,17 @@ pub class CompoundStmt derives Stmt {
         return node
     }
 
+    /// The block the parser builds for `try X catch Y finally Z`:
+    /// `[FinallyStmt Z, TryCatchStmt]`, its range starting at the `try` (a
+    /// written `{ finally ... try ... }` starts at its `{`). A tool that
+    /// prints the source form (kfmt) reads the pair back as one statement.
+    pub fn is_try_finally(self) -> bool {
+        return self.body.size() == 2
+            && self.body[0]->kind == StmtKind::FinallyStmt
+            && self.body[1]->kind == StmtKind::TryCatchStmt
+            && self.range.start == self.body[1]->range.start
+    }
+
     /* OVERRIDE */
     static fn classof(ptr: *const Stmt) -> bool {
         return ptr->kind == StmtKind::CompoundStmt

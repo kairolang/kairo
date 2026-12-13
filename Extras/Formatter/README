@@ -723,9 +723,9 @@ loop's line: `name: ` then the statement.
 
 **8.11 `finally`, `try`/`catch` statements, context bindings.** [impl] Header as written, block by 8.1, `} catch ... {` on
 one line, and a `finally` right after a statement `try` chains onto its last
-`}`: `} finally {`. It is still the scope-exit `finally`
-(diagnostics.mdx: a `finally` on the line of the `try`'s closing brace or
-the next is the same statement), so the move changes nothing.
+`}`: `} finally {`. The parser builds `try X catch Y finally Z` as
+`{ finally Z; try X catch Y }`; the block is read back as the one statement
+it was written as, so the move changes nothing.
 
 **8.12 One statement per line.** ("newlines where needed") [spec-only]
 Two statements on one line separated by `;` are split onto two lines, and

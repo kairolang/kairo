@@ -5402,10 +5402,11 @@ pub class <T: type> ExprParse {
     /// if the next non-newline token is `k`, consume the newlines in
     /// front of it and return true; otherwise consume nothing.
     ///
-    /// only ever asked for `=>`, `else` and `catch`. None of them can
-    /// begin a statement, and the value forms require their `else`,
-    /// so looking past a newline for one can never take the start of
-    /// the next statement.
+    /// asked for `=>`, `else`, `catch` and, after a try statement,
+    /// `finally`. The first three cannot begin a statement, and the value
+    /// forms require their `else`, so looking past a newline for one can
+    /// never take the start of the next statement. A `finally` directly
+    /// after a try statement belongs to it, on the next line too.
     pub fn _skip_nl_if_next(self, k: TokenKind) -> bool {
         if self._peek_kind_past_nl() != k {
             return false

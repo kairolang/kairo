@@ -112,8 +112,8 @@ pub struct Entry {
     var imp:        i32       = -1 ///< index into Formatter::imps
     var member:     bool      = false ///< a field or variant rule 7.5 may join on one line
     var variant:    bool      = false ///< an enum variant (its `,` is in its doc)
-    var chain_from: bool      = false ///< ends in a broken block a clause may chain onto (8.4 / 8.11)
-    var chain_to:   bool      = false ///< a clause that chains onto it: a block `case` / `default`, a `finally`
+    var chain_from: bool      = false ///< ends in a broken block a clause may chain onto (8.4)
+    var chain_to:   bool      = false ///< a clause that chains onto it: a block `case` / `default`
 }
 
 /// One thing a list holds, as the AST names it. Exactly one pointer is set.
@@ -2568,11 +2568,7 @@ pub class Formatter {
         }
 
         if el.stmt != &null {
-            self._blk_broken = false
-            e->doc           = self._stmt(el.stmt, st, core, e)
-            // rule 8.11: `} finally {` after a statement `try`
-            e->chain_from = isa<TryCatchStmt>(el.stmt) && self._blk_broken
-            e->chain_to   = isa<FinallyStmt>(el.stmt)
+            e->doc = self._stmt(el.stmt, st, core, e)
             return
         }
 
@@ -2837,7 +2833,18 @@ pub class Formatter {
     /// `e`, when given, is filled for alignment (section 11).
     priv fn _stmt(self, s: *Stmt, st: u32, en: u32, e: *Entry?) -> Doc {
         if isa<CompoundStmt>(s) {
-            return self._block(cast<CompoundStmt>(s))
+            var *c = cast<CompoundStmt>(s)
+            // `try .. catch .. finally ..` is parsed as `{ finally ..; try .. catch .. }`
+            if c->is_try_finally() {
+                return self._try(
+                    cast<TryCatchStmt>(c->body[1]),
+                    st,
+                    en,
+                    c->body[0],
+                )
+            }
+
+            return self._block(c)
         }
 
         if isa<ExpressionStmt>(s) {
@@ -2975,7 +2982,7 @@ pub class Formatter {
         }
 
         if isa<TryCatchStmt>(s) {
-            return self._try(cast<TryCatchStmt>(s), st, en)
+            return self._try(cast<TryCatchStmt>(s), st, en, null)
         }
 
         if isa<LabeledStmt>(s) {
@@ -3078,7 +3085,8 @@ pub class Formatter {
         return d
     }
 
-    priv fn _try(self, s: *TryCatchStmt, st: u32, en: u32) -> Doc {
+    /// `fin`: the `finally` written after the last arm, chained like an arm (8.11).
+    priv fn _try(self, s: *TryCatchStmt, st: u32, en: u32, fin: *Stmt?) -> Doc {
         if s->try_body == &null {
             return self._v(st, en)
         }
@@ -3094,6 +3102,10 @@ pub class Formatter {
 
             d = Doc::concat3(d, Doc::text(" "), self._hb(prev, arm->body))
             prev = unwrap!(arm->body)->range.end.raw()
+        }
+
+        if fin != &null {
+            d = Doc::concat3(d, Doc::text(" "), self._hb(prev, cast<FinallyStmt>(unwrap!(fin))->body))
         }
 
         return d

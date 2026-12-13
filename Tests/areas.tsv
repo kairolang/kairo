@@ -1593,6 +1593,7 @@ codegen/finally/captures.k	finally	life.finally-call,lower.sequencing,resolve.na
 codegen/finally/exits.k	finally	flow.control,panic.lowering
 codegen/finally/panic.k	finally	panic.lowering,panic.try-catch
 codegen/finally/scope.k	finally	life.destruction,life.finally-call
+codegen/finally/try_finally_attached.k	finally	panic.try-catch,panic.lowering
 codegen/float_literal_rounded_f80_run.k	expr.literals	types.primitives,diag.clang
 codegen/float_literal_rounded_run.k	expr.literals	types.primitives,diag.clang
 codegen/float_methods/cross.k	lib.num	drv.target,cg.options,intrinsics
@@ -2813,6 +2814,7 @@ formatter/subscript_set.k	tools.kfmt	ops.subscript
 formatter/tab_size.k	tools.kfmt	-
 formatter/tabs.k	tools.kfmt	-
 formatter/try_expr.k	tools.kfmt	parse.expr.control
+formatter/try_finally.k	tools.kfmt	finally,panic.try-catch
 formatter/type_imported_macro.k	tools.kfmt	pp.macros,parse.types
 formatter/type_operand_line_end.k	tools.kfmt	parse.expr,parse.decl
 formatter/union_impl.k	tools.kfmt	class.unions

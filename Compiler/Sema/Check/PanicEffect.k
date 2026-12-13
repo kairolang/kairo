@@ -740,64 +740,6 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         return true
     }
 
-    /// # `finally` after a `try`
-
-    /// A `finally` written right after a `try` / `catch` is the standalone
-    /// `finally` (Compiler/Spec/Panic.md#try-and-arms): it is registered when
-    /// control reaches it and runs when its block is left, not when the
-    /// `try` finishes, and a `return`, `break` or uncaught panic out of the
-    /// `try` skips it. Readers from Java, C# or Python expect the opposite
-    /// on every count, so it is a warning. `} finally {` on the try's line
-    /// and `finally` on the next are one shape: the parser never makes a
-    /// `finally` part of a `try` (TryCatchStmt).
-    fn visit_compound_stmt(self, n: *CompoundStmt) -> bool {
-        for var i: usize = 1; i < n->body.size(); ++i {
-            var end = n->range.end.with_offset(-1)
-            self._finally_after_try(n->body[i - 1], n->body[i], end)
-        }
-
-        return true
-    }
-
-    /// `end`: the closing brace of the block `cur` sits in. (A script's
-    /// top level cannot hold a `finally`: LoopContextCheck rejects it.)
-    priv fn _finally_after_try(self, prev: *Stmt?, cur: *Stmt?, end: SourceLocation) {
-        if prev == &null || cur == &null {
-            return
-        }
-
-        if (!isa<TryCatchStmt>(prev)) || !isa<FinallyStmt>(cur) {
-            return
-        }
-
-        var fin = cur->range.start
-        var kw  = SourceRange::from_bounds(fin, 7 as u32)
-        var w = self.sc->diag->report(
-            DiagID::SC211W,
-            fin,
-            "'finally' runs when the enclosing block exits, like any 'finally', not when the 'try' before it finishes",
-        )
-
-        w.first(kw, "registered here, after the 'try'")
-        w.note(
-            DiagCode(DiagID::SC211N),
-            end,
-            "it runs here, when this block is left",
-        )->child_first(SourceRange::from_bounds(end, 1 as u32))
-
-        w.note(
-            DiagCode(DiagID::SC211N),
-            prev->range.start,
-            "a 'return', 'break' or uncaught panic leaving this 'try' never reaches the 'finally', so it does not run on that path",
-        )->child_first(SourceRange::from_bounds(prev->range.start, 3 as u32))
-        w.note(
-            DiagCode(DiagID::SC211N),
-            "to run it as soon as the 'try' is done, and on every way out of it, put it first in a block of its own: '{ finally { ... } try { ... } catch { ... } }'",
-        )
-
-        w.emit()
-    }
-
     fn visit_try_catch_expr(self, n: *TryCatchExpr) -> bool {
         for var i: usize = 0; i < n->catch_arms.size(); ++i {
             var *arm = n->catch_arms.get(i)

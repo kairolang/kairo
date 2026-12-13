@@ -530,7 +530,7 @@ pub class <T: type> StmtParse {
             /// `try` (`try f() catch => g()`) used as an expression statement.
             case TokenKind::KwTry {
                 if self.dyn()->_peek_kind_past_nl(1) == TokenKind::OpLBrace {
-                    return self._parse_try_catch()
+                    return self._attach_finally(self._parse_try_catch())
                 }
 
                 return self._parse_expr_or_context()
@@ -2336,15 +2336,37 @@ pub class <T: type> StmtParse {
         return node
     }
 
-    //  Try / catch  (finally is separate)
+    //  Try / catch / finally
 
-    /// parses a try/catch statement.
+    /// a `finally` right after a try statement (on its closing line or the
+    /// next one, past blank lines and comments) belongs to the try:
+    /// `try X catch Y finally Z` is built as `{ finally Z; try X catch Y }`,
+    /// so Z runs on every way out of the try statement. The block spans the whole statement and keeps the source
+    /// order reversed on purpose; CompoundStmt::is_try_finally recognizes it.
+    priv fn _attach_finally(self, try_stmt: *Stmt) -> *Stmt {
+        if !isa<Statements::TryCatchStmt>(try_stmt)
+            || !self.dyn()->_skip_nl_if_next(TokenKind::KwFinally) {
+            return try_stmt
+        }
+
+        var *fin = self._parse_finally()
+        var wrap = Statements::CompoundStmt::create(
+            self.dyn()->ctx,
+            try_stmt->range | fin->range,
+        )
+
+        var parts: llvm::SmallVector<*Stmt, 2>
+        parts.push_back(fin)
+        parts.push_back(try_stmt)
+        wrap->body.from_buf(parts.data(), parts.size(), self.dyn()->ctx)
+        return wrap
+    }
+
+    /// parses a try/catch statement; _attach_finally adds a `finally` after it.
     /// Grammar:  'try' block ('catch' catch_filter? block)+
     /// catch_filter := identifier (':' type)?
     ///
-    /// `finally` is NOT consumed here; `try {} finally {}` is a
-    /// TryCatchStmt followed by a separate FinallyStmt. At least one
-    /// catch arm is expected; absence is reported but recovered.
+    /// At least one catch arm is expected; absence is reported but recovered.
     priv fn _parse_try_catch(self) -> *Stmt {
         var start_range = self.dyn()->current_ptr()->range
         self.dyn()->advance(T::SkipNL::After) // consume `try`
