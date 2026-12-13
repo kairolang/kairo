@@ -58,6 +58,54 @@ extend <T impl Ord> Range<T> {
     }
 }
 
+/// What a range steps through: `a..b` and `a..=b` over any type that
+/// meets it. Structural, so a type needs no `impl Step`; every integer type
+/// and `char` meet it through the extends below.
+pub interface <T> Step {
+    /// Steps to the next value (prefix increment).
+    fn op l++ (self) -> Self
+    fn op == (const self, const other: T) -> bool
+}
+
+// The integer ++ wraps, as the built-in one does.
+priv macro int_step!(T) {
+    extend T impl Step<T> {
+        pub inline fn op l++ (self) -> T {
+            self += 1
+            return self
+        }
+    }
+}
+
+int_step!(u8)
+int_step!(u16)
+int_step!(u32)
+int_step!(u64)
+int_step!(u128)
+int_step!(u256)
+int_step!(u512)
+int_step!(i8)
+int_step!(i16)
+int_step!(i32)
+int_step!(i64)
+int_step!(i128)
+int_step!(i256)
+int_step!(i512)
+int_step!(usize)
+int_step!(isize)
+
+// The next Unicode scalar value: U+D7FF steps over the surrogates to U+E000,
+// and U+10FFFF wraps to U+0000 as an integer wraps at its maximum, so the
+// result is always a valid char.
+extend char impl Step<char> {
+    pub inline fn op l++ (self) -> char {
+        var c = self as u32
+        c    = if c == 0xD7FF => 0xE000 else if c == 0x10FFFF => 0 else => c + 1
+        self = c
+        return self
+    }
+}
+
 /// A range with no end: `a..`, or `..` as `begin: 0` (a `RangeFrom<usize>`).
 ///
 /// Only valid as a subscript index, such as `v[2..]`.

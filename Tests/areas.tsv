@@ -107,6 +107,7 @@ builtins/base/static_heap_regions_run.k	alloc.heap	alloc.scoped,lib.root
 builtins/base/static_heap_reuse_run.k	alloc.heap	alloc.scoped,lib.root
 builtins/base/static_heap_stress_run.k	alloc.heap	alloc.scoped,lib.root
 builtins/base/static_heap_traps_run.k	alloc.heap	alloc.scoped,lib.root
+builtins/base/step_run.k	iter.for-loops	iface.conformance,types.primitives
 builtins/base/string_to_string.k	iface.conformance	lib.root
 builtins/base/text_char_bool.k	lib.text-numbers	lex.utf8,lib.string
 builtins/base/text_float_diff.k	lib.text-numbers	cxx.headers,lib.num
