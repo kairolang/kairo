@@ -94,6 +94,7 @@ import AST::Node::Types::{
     FixedArrayType,
     FunctionPointerType,
     GenericParamType,
+    PointerType,
 }
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
@@ -151,6 +152,26 @@ extend EmitIR {
             && (rf->cxx_ref_return
                 || (n->value_category == Expr::ValueCategory::RValue
                     && Speller::is_place_operator(rf))) {
+            // `*[T; N]` points at the array's record (Speller's pointee
+            // rule): an imported `T (&)[N]` result is reinterpreted.
+            var *pt? = dyn_cast_if_present<PointerType>(
+                Speller::strip_ref(n->type_),
+            )
+
+            var arr = pt != &null
+                && pt->pointee != &null
+                && pt->pointee->canonical != &null
+                && isa_and_present<FixedArrayType>(
+                    canon_unqual(pt->pointee->canonical),
+                )
+
+            if arr {
+                self._cg->out()->spell(
+                    n->range,
+                    "::" + LowerTargets::array_record_ptr(),
+                )
+            }
+
             self._cg->out()->spell(n->range, "(&")
             self._call_inner(n)
             self._cg->out()->spell(n->range, ")")
@@ -649,7 +670,7 @@ extend EmitIR {
             var wa = self._written_targs(n->callee)
             var s  = self._spell.qual_name(callee)
             if wa.size() > 0 {
-                s += self._spell.args_str(wa)
+                s += self._spell.args_str(wa, &null, &null, true)
             }
 
             self._cg->out()->spell(n->callee->range, s)
@@ -709,7 +730,12 @@ extend EmitIR {
             } else {
                 var wl = self._written_targs(n->callee)
                 if wl.size() > 0 {
-                    ta = self._spell.args_str(wl)
+                    ta = self._spell.args_str(
+                        wl,
+                        &null,
+                        &null,
+                        decl_is_imported(callee),
+                    )
                 }
             }
 
@@ -1606,7 +1632,7 @@ extend EmitIR {
         }
 
         if subj.size() == 0 {
-            subj = self._spell._type(me)
+            subj = self._spell.type_specifier(me)
         }
 
         var s = self._spell.witness_name(idecl) + self._spell.witness_args(
@@ -1863,6 +1889,11 @@ extend EmitIR {
             return unwrap!(cf)->cxx_alias_param(i)
         }
 
+        var ca = self._spell.ffi_array_param(f, p)
+        if ca.size() > 0 {
+            return ca
+        }
+
         if f == &null || p == &null || !p->cxx_alias_ptr || p->is_self || p->is_pack {
             return ""
         }
@@ -1975,6 +2006,10 @@ extend EmitIR {
     /// `f` is the function `p` is a parameter of, null when the callee is
     /// not one function Sema bound.
     priv fn _arg(self, a: *Expr, p: *ParamDecl?, inst: *InstanceEntry?, f: *FunctionDecl? = null) {
+        if self._array_record_arg(a, p, f) {
+            return
+        }
+
         // `&x` bound to an @inout parameter is the mode marker, not address-of.
         var *u? = dyn_cast<UnaryOperatorExpr>(a)
         if u != &null && u->is_mode_marker {
@@ -2053,6 +2088,70 @@ extend EmitIR {
         }
 
         self._value(a, pt, inst)
+    }
+
+    /// An array place bound to a parameter typed by a generic parameter
+    /// (`const a: T`, `@inout a: T`, T an array): the parameter is a
+    /// reference to the array's record (Speller::type_specifier), so the
+    /// place is passed as its record, `*__kairo_arr_ptr(&a)`, whether it is
+    /// a raw array or a record already. A raw array would convert to a
+    /// temporary record, which `T&` cannot bind and `const T&` would copy.
+    /// True when it emitted.
+    priv fn _array_record_arg(self, a: *Expr, p: *ParamDecl?, f: *FunctionDecl?) -> bool {
+        // an imported C++ template deduces from the argument itself
+        if p == &null || p->is_pack || p->is_self || decl_is_imported(f) {
+            return false
+        }
+
+        var *x  = a
+        var *u? = dyn_cast<UnaryOperatorExpr>(a)
+        if u != &null && u->is_mode_marker {
+            x = u->operand
+        }
+
+        if !x->is_lvalue()
+            || x->type_ == &null
+            || !isa_and_present<FixedArrayType>(Speller::strip_ref(x->type_)) {
+            return false
+        }
+
+        if !self._generic_typed_param(unwrap!(p), f) {
+            return false
+        }
+
+        self._cg->out()->spell(
+            a->range,
+            "(*::" + LowerTargets::array_record_ptr() + "(&(",
+        )
+
+        self.emit(x)
+        self._cg->out()->spell(a->range, ")))")
+        return true
+    }
+
+    /// `p`'s type, as its function's pattern declares it, is a generic
+    /// parameter (under `const` or a reference).
+    priv fn _generic_typed_param(self, p: *ParamDecl, f: *FunctionDecl?) -> bool {
+        if isa_and_present<GenericParamType>(Speller::strip_ref(p->type_)) {
+            return true
+        }
+
+        var *pf? = dyn_cast_if_present<FunctionDecl>(decl_pattern(f))
+        if f == &null || pf == &null || pf == f {
+            return false
+        }
+
+        for var i: usize = 0; i < unwrap!(f)->params.size() && i < unwrap!(pf)->params.size(); ++i {
+            if unwrap!(f)->params[i] == p {
+                var *pp? = unwrap!(pf)->params[i]
+                return pp != &null
+                    && isa_and_present<GenericParamType>(
+                        Speller::strip_ref(pp->type_),
+                    )
+            }
+        }
+
+        return false
     }
 
     /// A by-value argument of a type that is, or at an instance may be,

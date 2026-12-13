@@ -525,6 +525,7 @@ extend Speller {
                     v,
                     subst,
                     scope,
+                    true,
                 )
             }
 
@@ -541,7 +542,7 @@ extend Speller {
             )
 
             for var i: usize = 0; i < r->args.size(); ++i {
-                s += ", " + self._type(r->args[i], subst, scope)
+                s += ", " + self.type_specifier(r->args[i], subst, scope)
             }
 
             return s + ">"
@@ -782,15 +783,15 @@ extend Speller {
                         ps += ", "
                     }
 
-                    ps += self._type(els[i], &null)
+                    ps += self.type_specifier(els[i], &null)
                 }
 
                 return ps
             }
         } else {
-            // An instance's array argument is followed by the parameter's
-            // `const &` or `*` (`template int f<int[2]>(int[2] const &)` is an
-            // array of references): one type-specifier.
+            // An instance's argument as the template has it: an array is
+            // its record (type_specifier), which the parameter's `const &`
+            // or `*` may follow.
             var *t? = self.subst_for(g, subst)
             if t != &null {
                 return self.type_specifier(t, &null)

@@ -157,6 +157,16 @@ extend Speller {
                        const view:    string,
                        const storage: string,
                        fa:            *FixedArrayType) -> string {
+        // An element that is itself an array is viewed as its record
+        // (`Slice<__kairo_arr<int, 2>>`), whose pointer a raw `int (*)[2]`
+        // does not convert to.
+        var *el? = canon_unqual(fa->element->canonical)
+        if isa_and_present<FixedArrayType>(el) {
+            return view.copy() + "(::" + LowerTargets::array_record_ptr() + "(&(" + storage + ")[0]), " + self.array_extent(
+                fa,
+            ) + ")"
+        }
+
         return view.copy() + "(&(" + storage + ")[0], " + self.array_extent(fa) + ")"
     }
 
@@ -170,23 +180,90 @@ extend Speller {
         return f"{fa->size_bits}"
     }
 
-    /// `t` as ONE type-specifier that text may follow: `_type`, except that
-    /// a C array (`signed int[2]`), whose declarator wraps whatever follows
-    /// it (`int (*p)[2]`), is `__typeof__(signed int[2])`. Every spelling
-    /// that appends `*`, `&`, ` const &` or a name to a type it got as a
-    /// string goes through here: an extension's receiver, a
-    /// witness's Self, a generic parameter an instance binds to an array.
+    /// `t` as ONE type-specifier that text may follow, and as a template
+    /// argument or a pointee: `_type`, except that a fixed array is its
+    /// record, `::__kairo_arr<E, N>` (LowerTargets::array_record), its
+    /// element spelled the same way and a qualifier on the element or the
+    /// array hoisted onto the outermost record (`const [i32; 2]` and
+    /// `[const i32; 2]` are one C++ type, `const __kairo_arr<int, 2>`, the
+    /// form the preamble's `__kairo_arr_w` gives the raw type). Every
+    /// spelling that appends `*`, `&`, ` const &` or a name to a type it got
+    /// as a string goes through here: an extension's receiver, a witness's
+    /// Self, a generic parameter an instance binds to an array, a pointer's
+    /// pointee.
     fn type_specifier(self,
                       t:     *Type?,
                       subst: *InstanceEntry? = null,
                       scope: *Decl? = null) -> string {
-        var s   = self._type(t, subst, scope)
         var *c? = if (t != &null && t->canonical != &null) => (t->canonical) else => t
-        if c != &null && isa_and_present<FixedArrayType>(canon_unqual(c)) {
-            return "__typeof__(" + s + ")"
+        var q   = 0 as u8
+        var rec = self._array_record(c, &q, subst, scope)
+        if rec.size() == 0 {
+            return self._type(t, subst, scope)
         }
 
-        return s
+        var pfx = ""
+        if (q & QUAL_CONST) != 0 {
+            pfx += "const "
+        }
+
+        if (q & QUAL_VOLATILE) != 0 {
+            pfx += "volatile "
+        }
+
+        return pfx + rec
+    }
+
+    /// `c` under its qualifiers, which are or-ed into `q`.
+    priv static fn _strip_quals(c: *Type?, @inout q: u8) -> *Type? {
+        var *u? = c
+        while u != &null && isa<QualifiedType>(u) {
+            q = q | cast<QualifiedType>(u)->quals
+            var *i? = cast<QualifiedType>(u)->inner
+            u = if (i != &null && i->canonical != &null) => (i->canonical) else => i
+        }
+
+        return u
+    }
+
+    /// `t` under its qualifiers is a complete fixed array: the array record
+    /// wherever type_specifier spells it.
+    pub static fn is_array_record(t: *Type?) -> bool {
+        var q   = 0 as u8
+        var *c? = if (t != &null && t->canonical != &null) => (t->canonical) else => t
+        var *a? = dyn_cast_if_present<FixedArrayType>(
+            Speller::_strip_quals(c, &q),
+        )
+
+        return a != &null && !a->is_incomplete
+    }
+
+    /// `c` as the array record with its qualifiers, at any depth of the
+    /// array, or-ed into `q`, or "" when `c` is no complete fixed array.
+    priv fn _array_record(self,
+                          c:        *Type?,
+                          @inout q: u8,
+                          subst:    *InstanceEntry?,
+                          scope:    *Decl?) -> string {
+        if !Speller::is_array_record(c) {
+            return ""
+        }
+
+        var *a = cast<FixedArrayType>(unwrap!(Speller::_strip_quals(c, &q)))
+
+        var *e? = if (a->element->canonical != &null) => (a->element->canonical) else => a->element
+        var es  = self._array_record(e, &q, subst, scope)
+        if es.size() == 0 {
+            es = self._type(Speller::_strip_quals(e, &q), subst, scope)
+        }
+
+        var ext = if (a->extent_param != &null) => (self._type(
+                      a->extent_param,
+                      subst,
+                      scope,
+                  ))
+                  else => f"{a->size_bits}"
+        return "::" + LowerTargets::array_record() + "<" + es + ", " + ext + ">"
     }
 
     /// The C++ spelling of an unresolved member type of a generic parameter
@@ -446,12 +523,23 @@ extend Speller {
                     )
                 }
 
-                return self.decl(
-                    cast<PointerType>(unwrap!(t))->pointee,
-                    "*" + name,
-                    subst,
-                    scope,
-                )
+                // A pointer to an array points at its record: the one
+                // spelling of `*[T; N]` as a template argument
+                // (`[*[i32; 2]]`) and anywhere else, so `&a` converts at
+                // the address-of (EmitIR::_unary) and nowhere later.
+                var *pe = cast<PointerType>(unwrap!(t))->pointee
+                if pe != &null
+                    && pe->canonical != &null
+                    && isa_and_present<FixedArrayType>(
+                        canon_unqual(pe->canonical),
+                    ) {
+                    return self._join(
+                        self.type_specifier(pe, subst, scope),
+                        "*" + name,
+                    )
+                }
+
+                return self.decl(pe, "*" + name, subst, scope)
             } case TypeKind::CXXLValueRefType {
                 return self.decl(
                     cast<CXXLValueRefType>(unwrap!(t))->referee,
@@ -1217,6 +1305,50 @@ extend Speller {
             || pay->kind == TypeKind::GenericParamType && !cast<GenericParamType>(pay)->is_pack
     }
 
+    /// `t` as FFI function `f` declares it, a parameter's type or the
+    /// result, when `t` is a pointer to an array, or "". C writes `int
+    /// (*)[2]`, so does a header's declaration of the same function, and the
+    /// array record pointer every other site spells would conflict with it
+    /// (or mangle another C++ symbol). `name` lands in the declarator; empty,
+    /// the type is one specifier, `__typeof__(signed int (*)[2])`, for a
+    /// result or a cast.
+    fn ffi_array_ptr(self,
+                     f:          *Declarations::FunctionDecl?,
+                     t:          *Type?,
+                     const name: string = "") -> string {
+        if f == &null
+            || t == &null
+            || t->canonical == &null
+            || f->is_imported()
+            || !f->has_ffi_linkage()
+            || f->panic_result != &null {
+            return ""
+        }
+
+        var *pt? = dyn_cast_if_present<PointerType>(canon_unqual(t->canonical))
+        if pt == &null || !isa_and_present<FixedArrayType>(canon_unqual(pt->pointee)) {
+            return ""
+        }
+
+        if name.size() > 0 {
+            return self.decl(pt->pointee, "*" + name)
+        }
+
+        return "__typeof__(" + self.decl(pt->pointee, "*") + ")"
+    }
+
+    /// ffi_array_ptr for value parameter `p` of `f`.
+    fn ffi_array_param(self,
+                       f:          *Declarations::FunctionDecl?,
+                       p:          *Declarations::ParamDecl?,
+                       const name: string = "") -> string {
+        if p == &null || p->is_self || p->is_pack || p->mode != ParamMode::Value {
+            return ""
+        }
+
+        return self.ffi_array_ptr(f, p->type_, name)
+    }
+
     /// `type name` for a parameter, name folded into the declarator for
     /// EVERY type, never `param_type(p) + " " + name`: a function pointer
     /// spelled that way is `U(*)(T) f`, which clang reads as a cast-like
@@ -1250,6 +1382,11 @@ extend Speller {
             }
 
             return self.decl(canon_unqual(c), "&" + name, subst, scope)
+        }
+
+        var ca = self.ffi_array_param(of, p, name)
+        if ca.size() > 0 {
+            return ca
         }
 
         if p->is_pack {
@@ -1602,14 +1739,19 @@ extend Speller {
     fn args_str(self,
                 const args: [*Type],
                 subst:      *InstanceEntry? = null,
-                scope:      *Decl? = null) -> string {
+                scope:      *Decl? = null,
+                raw_arrays: bool = false) -> string {
         var s = "<"
         for var i: usize = 0; i < args.size(); ++i {
             if i > 0 {
                 s += ", "
             }
 
-            s += self._type((args)[i], subst, scope)
+            // An imported C++ template's argument is the header's own type
+            // (`std::array<int[2], 3>` is the type a C++ caller names); a
+            // Kairo template's holds a fixed array as its record.
+            s += if (raw_arrays) => (self._type((args)[i], subst, scope))
+                 else => self.type_specifier((args)[i], subst, scope)
         }
 
         s += ">"

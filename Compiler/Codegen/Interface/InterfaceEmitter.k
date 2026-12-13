@@ -201,6 +201,7 @@ pub enum HelperBlock derives u32 {
     SiteLink     = 1 << 22, ///< _site_link_hooks.
     Lanes        = 1 << 23, ///< _lane_helpers.
     EvalFloat    = 1 << 24, ///< _float_routines.
+    ArrayRecord  = 1 << 25, ///< _array_record_helpers.
 }
 
 /// HelperBlock's variants are its FlagSet's bits (Support/FlagSet.k).
@@ -304,6 +305,54 @@ pub class InterfaceEmitter {
 
     fn set_ffi_lines(self, lines: [string]) {
         self._ffi_lines = lines
+    }
+
+    /// The array record (LowerTargets::array_record) and what converts to
+    /// and from it. Its element is spelled as any template argument, so a
+    /// nested array nests records; `_raw` undoes that, `_w` does it to a raw
+    /// array type (a const element hoisted onto the record, as Speller::
+    /// type_specifier spells it). Converting from the raw array (implicit,
+    /// element by element) builds a record wherever one is wanted from a
+    /// list literal or an array lvalue, and N elements build one where a
+    /// raw array of records is initialized from braces; converting to it (by reference)
+    /// binds a `const T (&)[N]` parameter and decays to `T*`. The defaulted
+    /// default, copy and move keep it trivially copyable when T is, and
+    /// standard layout always: the same object representation as `T[N]`,
+    /// which the layout-identical reinterprets of _ptr and the conversion
+    /// rely on.
+    priv static fn _array_record_helpers() -> string {
+        var w   = LowerTargets::array_record()
+        var z   = "decltype(sizeof(0))"
+        var ix  = LowerTargets::array_record() + "_ix"
+        var raw = LowerTargets::array_record() + "_raw"
+        var wt  = LowerTargets::array_record() + "_w"
+        var yes = LowerTargets::array_record() + "_if"
+        var seq = "__make_integer_seq<" + ix + ", " + z + ", N>{}"
+        var re  = "typename " + raw + "<E>::t"
+        var out = "template <class T, T... I> struct " + ix + " {};"
+        // enable-if, not `requires`: a header is plain C++17 too
+        out += " template <bool B> struct " + yes + " {}; template <> struct " + yes + "<true> { using t = int; };"
+        out += " template <class E, " + z + " N> struct " + w + ";"
+        out += " template <class T> struct " + raw + " { using t = T; };"
+        out += " template <class E, " + z + " N> struct " + raw + "<" + w + "<E, N>> { using t = " + re + "[N]; };"
+        out += " template <class T> struct " + wt + " { using t = T; };"
+        out += " template <class E, " + z + " N> struct " + wt + "<E[N]> { using t = " + w + "<typename " + wt + "<E>::t, N>; };"
+        out += " template <class E, " + z + " N> struct " + wt + "<const E[N]> { using t = const " + w + "<typename " + wt + "<E>::t, N>; };"
+        out += " template <class E, " + z + " N> struct " + w + " { using __kairo_raw = " + re + "[N]; E v[N]; " + w + "() = default;"
+        out += " template <bool B = __is_constructible(E, const " + re + "&), typename " + yes + "<B>::t = 0> constexpr " + w + "(const __kairo_raw& a) : " + w + "(a, " + seq + ") {}"
+        out += " template <class... A, typename " + yes + "<sizeof...(A) == N && (... && __is_constructible(E, A&&)) && (N != 1 || (... && !__is_same(__remove_cvref(A), " + w + ")))>::t = 0> constexpr " + w + "(A&&... a) : v{static_cast<A&&>(a)...} {}"
+        out += " constexpr " + w + "(__kairo_raw&& a) : " + w + "(static_cast<__kairo_raw&&>(a), " + seq + ", 0) {}"
+        out += " template <" + z + "... I> constexpr " + w + "(const __kairo_raw& a, " + ix + "<" + z + ", I...>) : v{a[I]...} {}"
+        out += " template <" + z + "... I> constexpr " + w + "(__kairo_raw&& a, " + ix + "<" + z + ", I...>, int) : v{static_cast<" + re + "&&>(a[I])...} {}"
+        out += " constexpr operator __kairo_raw&() & noexcept { if constexpr (__is_same(E[N], __kairo_raw)) return v; else return reinterpret_cast<__kairo_raw&>(v); }"
+        out += " constexpr operator const __kairo_raw&() const& noexcept { if constexpr (__is_same(E[N], __kairo_raw)) return v; else return reinterpret_cast<const __kairo_raw&>(v); }"
+        out += " constexpr E& operator[](" + z + " i) noexcept { return v[i]; }"
+        out += " constexpr const E& operator[](" + z + " i) const noexcept { return v[i]; }"
+        out += " constexpr E* begin() noexcept { return v; } constexpr E* end() noexcept { return v + N; }"
+        out += " constexpr const E* begin() const noexcept { return v; } constexpr const E* end() const noexcept { return v + N; } };"
+        out += " template <class A> constexpr typename " + wt + "<A>::t* " + LowerTargets::array_record_ptr() + "(A* p) noexcept {"
+        out += " if constexpr (__is_array(A)) return reinterpret_cast<typename " + wt + "<A>::t*>(p); else return p; }"
+        return out
     }
 
     /// `__kairo_fmt_put`, LowerTargets::fmt_dyn: the put a generic body's
@@ -632,6 +681,36 @@ pub class InterfaceEmitter {
 
             self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::Helpers)
+        }
+
+        // The array record (EmitPlan::needs_array_record), guarded on its own
+        // for the same reason.
+        if !self.written.has(HelperBlock::ArrayRecord) && self._plan->needs_array_record {
+            self._cg->out()->unanchored(true)
+            if header {
+                self._cg->out()->directive(
+                    self._tu_at(),
+                    "#ifndef " + LowerTargets::array_record_guard(),
+                )
+
+                self._cg->out()->directive(
+                    self._tu_at(),
+                    "#define " + LowerTargets::array_record_guard(),
+                )
+            }
+
+            self._cg->out()->spell(
+                self._tu_at(),
+                InterfaceEmitter::_array_record_helpers(),
+            )
+
+            self._cg->out()->brk()
+            if header {
+                self._cg->out()->directive(self._tu_at(), "#endif")
+            }
+
+            self._cg->out()->unanchored(false)
+            self.written.set(HelperBlock::ArrayRecord)
         }
 
         // `T derives B` in a head (Speller::derives_text): a named concept,

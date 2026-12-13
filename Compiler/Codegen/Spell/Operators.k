@@ -469,6 +469,11 @@ extend Speller {
             return "void"
         }
 
+        var ca = self.ffi_array_ptr(f, f->return_type)
+        if ca.size() > 0 {
+            return ca
+        }
+
         return self.return_spelling(f, &null, scope)
     }
 

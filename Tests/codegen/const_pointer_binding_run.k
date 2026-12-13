@@ -80,8 +80,8 @@ fn main() -> i32 {
 // CXX: signed int one({{.*}}W * const p)
 // CXX: signed int two({{.*}}W * * const pp)
 // CXX: signed int both(const{{.*}}W * const p)
-// CXX: signed int arr(signed int(* const pa)[3])
-// CXX: signed int(* const ap)[3]
+// CXX: signed int arr( ::__kairo_arr<signed int, 3> * const pa)
+// CXX: ::__kairo_arr<signed int, 3> * const ap
 // CXX: W * const q
 // CXX: W * const z
 // RUN: rm -f %t.exe

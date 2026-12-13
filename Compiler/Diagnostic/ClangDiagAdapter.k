@@ -486,9 +486,87 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     priv fn _format(self, const info: clang::Diagnostic) -> string {
         var s: llvm::SmallString<256>
         info.FormatDiagnostic(&s)
-        return string(
-            unsafe ((s.str().str().c_str() as unsafe *const u8) as *const u8),
+        return ClangDiagAdapter::_array_record_names(
+            string(
+                unsafe ((s.str().str().c_str() as unsafe *const u8) as *const u8),
+            ),
         )
+    }
+
+    /// `msg` with every array record (`::__kairo_arr<E, N>`, the backend
+    /// form of a fixed array as a template argument or pointee) named as the
+    /// array it holds, `E[N]`, nested records as one array (`int[3][2]`): the
+    /// record is backend spelling, the array is what the source wrote.
+    priv static fn _array_record_names(const msg: string) -> string {
+        var key       = LowerTargets::array_record() + "<"
+        var out       = ""
+        var i:  usize = 0
+        while i < msg.size() {
+            var at = i
+            if msg.size() - i > 2
+                && msg.data()[i] == (':' as u8)
+                && msg.data()[i + 1] == (':' as u8) {
+                at = i + 2
+            }
+
+            if !has_at(msg, at, key) {
+                out.push(msg.data()[i])
+                i += 1
+                continue
+            }
+
+            // the record's arguments: the element up to the last top-level
+            // comma, then the extent
+            var j     = at + key.size()
+            var k     = j
+            var depth = 1
+            var comma = usize::MAX
+            while k < msg.size() {
+                var c = msg.data()[k]
+                if c == ('<' as u8) {
+                    depth += 1
+                } else if c == ('>' as u8) {
+                    depth -= 1
+                    if depth == 0 {
+                        break
+                    }
+                } else if c == (',' as u8) && depth == 1 {
+                    comma = k
+                }
+
+                k += 1
+            }
+
+            if k == msg.size() || comma == usize::MAX {
+                out.push(msg.data()[i])
+                i += 1
+                continue
+            }
+
+            var elem = ClangDiagAdapter::_array_record_names(
+                msg[j..comma].copy(),
+            )
+
+            var e0 = comma + 1
+            while e0 < k && msg.data()[e0] == (' ' as u8) {
+                e0 += 1
+            }
+
+            var dim = "[" + msg[e0..k].copy() + "]"
+            var br  = find(elem, "[", 0)
+            if br == usize::MAX {
+                out.push_str(elem)
+                out.push_str(dim)
+            } else {
+                out.push_str(elem[0..br].copy())
+                out.push_str(dim)
+                out.push_str(elem[br..elem.size()].copy())
+            }
+
+            i = k + 1
+        }
+
+        return out
     }
 
     /// clang loc -> Kairo SourceRange via EXPANSION loc (never spelling loc:

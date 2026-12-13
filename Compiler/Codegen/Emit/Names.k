@@ -979,7 +979,7 @@ extend EmitIR {
                 )
             }
 
-            s += self._spell._type(ga->ty)
+            s += self._spell.type_specifier(ga->ty)
         }
 
         s += ">"

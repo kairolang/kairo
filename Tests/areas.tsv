@@ -573,6 +573,7 @@ cli/driver/dump_after_sema_error.k	drv.pipeline	cg.plan,cg.core
 cli/driver/dump_write_failure_code.k	drv.pipeline	diag.registry
 cli/driver/emit.k	drv.cli	drv.pipeline,cg.backend
 cli/driver/emit_headers.k	cxx.view	drv.pipeline
+cli/driver/emit_headers_array_record.k	cxx.view	cxx.headers,arrays,ptr.kinds
 cli/driver/emit_headers_derives_concept.k	cxx.view	requires,cxx.templates
 cli/driver/emit_headers_outside_search_dirs.k	cxx.view	mod.paths
 cli/driver/emit_headers_outside_search_dirs_quiet.k	cxx.view	mod.paths
@@ -1067,6 +1068,13 @@ codegen/arms/never_arm_forms.k	expr.control	closures
 codegen/arms/never_arm_reject.k	expr.control	-
 codegen/arms/values.k	expr.control	-
 codegen/arms/values_pending.k	expr.control	match.patterns
+codegen/arrays/array_record_containers_run.k	arrays	lib.vector,lib.map-set,lib.slice
+codegen/arrays/array_record_ffi_decl_run.k	ffi.declarations	arrays,ptr.kinds,cxx.args
+codegen/arrays/array_record_ffi_import_run.k	cxx.types	arrays,ptr.kinds,cxx.args
+codegen/arrays/array_record_generic_run.k	arrays	generics.instantiation,expr.literals
+codegen/arrays/array_record_import/main.k	arrays	mod.import-forms,generics.instantiation,ptr.kinds
+codegen/arrays/array_record_pointer_run.k	ptr.kinds	arrays,lib.vector
+codegen/arrays/array_record_tuple_enum_run.k	arrays	tuples,enum.adt,null.operators
 codegen/arrays/array_to_generic_slice_param_run.k	arrays	lib.slice,generics.instantiation
 codegen/arrays/dependent_extent_members_run.k	arrays	lib.slice,eval.constants,generics.instantiation
 codegen/arrays/dependent_extent_view_run.k	arrays	lib.slice,generics.instantiation,move.check,ops.overloading
@@ -1224,6 +1232,7 @@ codegen/crossfile/fwd_template_member_cross_header/incomplete_use.k	cxx.template
 codegen/crossfile/fwd_template_member_cross_header/main.k	cxx.templates	cxx.headers,cg.plan
 codegen/crossfile/generic_decl_def/user.k	resolve.redecl	cg.plan,generics.instantiation
 codegen/crossfile/implicit_conversion_access/main.k	conv.user	resolve.visibility,cg.plan
+codegen/crossfile/instance_home_other_root/main.k	cg.plan	generics.instantiation,null.layout,mod.paths
 codegen/crossfile/literal_suffix/main.k	expr.literals	lex.literals,lib.num,cg.plan
 codegen/crossfile/macro_generated/classes.k	generics.instantiation	pp.macros,cg.plan
 codegen/crossfile/macro_generated/closure_capture.k	closures	pp.macros,cg.plan

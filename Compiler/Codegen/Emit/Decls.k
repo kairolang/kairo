@@ -886,7 +886,7 @@ extend EmitIR {
                 ct += "__is_same(" + self._spell.tparam_name(
                     cgs[k],
                     cls,
-                ) + ", " + self._spell._type(unwrap!(rt)->args[k]) + ")"
+                ) + ", " + self._spell.type_specifier(unwrap!(rt)->args[k]) + ")"
             }
 
             var cu = ""
@@ -899,7 +899,9 @@ extend EmitIR {
                     cu += "__is_same(" + self._spell.tparam_name(
                         fgs[k],
                         f,
-                    ) + ", " + self._spell._type(s->spec_args[k]->canonical) + ")"
+                    ) + ", " + self._spell.type_specifier(
+                        s->spec_args[k]->canonical,
+                    ) + ")"
                 }
             }
 

@@ -512,8 +512,13 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// (Speller::may_alias_pointee): the preamble must define LowerTargets::
     /// may_alias, and the Speller spells through it (CodegenContext::
     /// may_alias). Only then, so other TUs keep their text.
-    pub var  needs_may_alias: bool = false
-    priv var _ef_value_fn:    bool = false
+    pub var needs_may_alias: bool = false
+    /// A type the plan admits holds a fixed array as a template argument,
+    /// a pointee or a witness's conformer (Speller::is_array_record): the
+    /// preamble must define LowerTargets::array_record and its conversions.
+    /// Only then, so other TUs keep their text.
+    pub var  needs_array_record: bool = false
+    priv var _ef_value_fn:       bool = false
     /// A constant expression the backend evaluates (an eval binding or fn,
     /// a constexpr fn, `eval e`, `eval if`, `eval for`, a requires clause)
     /// holds a `+ - * /` EmitIR spells through fop (Speller::

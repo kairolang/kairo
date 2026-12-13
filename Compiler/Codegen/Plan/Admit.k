@@ -319,6 +319,12 @@ extend EmitPlan {
             return
         }
 
+        // A Kairo template holds an array argument as its record (an imported
+        // one keeps the raw array).
+        for var i: usize = 0; i < e->args.size(); ++i {
+            self._note_array_record(e->args[i])
+        }
+
         // A `<T: type>` instance (O36b): its body is checked by C++ alone, and a
         // chain through T (`self.dyn()->sc->g->is_builtin_fid(...)`) is spelled
         // as written, untyped, so no node names the classes it walks through.
@@ -469,6 +475,14 @@ extend EmitPlan {
         }
     }
 
+    /// `t`, a template argument, pointee or conformer, is spelled as the
+    /// array record (Speller::is_array_record): the preamble defines it.
+    fn _note_array_record(self, t: *Type?) {
+        if Speller::is_array_record(t) {
+            self.needs_array_record = true
+        }
+    }
+
     /// Follow a type to the records it needs at the strength the SHAPE
     /// dictates: an indirection weakens to Fwd, the by-value spine keeps
     /// `need`.
@@ -510,6 +524,7 @@ extend EmitPlan {
                     }
 
                     for var i: usize = 0; i < r->args.size(); ++i {
+                        self._note_array_record(*r->args.get(i))
                         var n = need
                         if !self._arg_by_value(d, i) {
                             n = PlanNeed::Fwd
@@ -523,6 +538,7 @@ extend EmitPlan {
                     self.needs_may_alias = true
                 }
 
+                self._note_array_record(cast<PointerType>(c)->pointee)
                 self._admit_type(cast<PointerType>(c)->pointee, PlanNeed::Fwd)
             } case TypeKind::CXXLValueRefType {
                 self._admit_type(

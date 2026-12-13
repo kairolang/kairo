@@ -1515,10 +1515,13 @@ pub class TypeImport {
     fn is_alias_indirect(self, qt: clang::QualType) -> bool {
         // A vector's Kairo spelling (the lane type, the under-aligned record) is
         // never the header's, so a pointer to one is cast as an alias's is.
+        // A pointer to a C array likewise: Kairo's `*[T; N]` points at the
+        // array's record (Speller::type_specifier), layout-identical.
         var unsafe *pt = qt->getAs<clang::PointerType>()
         if pt != &null {
             return self.is_int_alias(pt->getPointeeType())
                 || TypeImport::_is_vector(pt->getPointeeType())
+                || pt->getPointeeType()->isConstantArrayType()
         }
 
         var unsafe *lr = qt->getAs<clang::LValueReferenceType>()

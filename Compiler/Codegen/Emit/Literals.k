@@ -1721,97 +1721,32 @@ extend EmitIR {
         return t.copy() + "(" + tag + ", " + cap + "() " + LowerTargets::attr_always_inline() + nx + "-> " + pt + " { return {"
     }
 
-    /// An array literal where a `[T; N]?` is wanted. A C++ array is not
-    /// copy-initializable from another, so neither of the nullable's
-    /// value constructors can take `__kairo_array<T, N>{...}` (both are
-    /// constrained off for an array, InterfaceEmitter::_nullable_member).
-    /// The present variant is built as any other variant's payload: the
-    /// lambda form, its one field from the bare braces C++ initializes an
-    /// array member from (_init, _variant_init).
-    ///
-    ///   N(::__kairo_vt<I>{}, [&]() noexcept -> N::__kairo_Value_t { return {{ a, b }}; })
-    ///
-    /// An array has no other source (collections.mdx: it is built from a
-    /// list literal only), so this is every `T -> T?` of an array. True
-    /// when it emitted.
-    prot fn _nullable_array_literal(self,
-                                    e:     *Expr?,
-                                    want:  *Type?,
-                                    subst: *InstanceEntry? = null) -> bool {
-        if e == &null || want == &null || want->canonical == &null {
+    /// An array where a `[T; N]?` is wanted: `Null<__kairo_arr<T, N>>(a)`,
+    /// direct-initialized. The nullable holds the array's record
+    /// (Speller::type_specifier); the array converts to it through the
+    /// record's constructor, and copy-initialization would need that
+    /// conversion and the nullable's own in one step, which C++ never takes.
+    /// An array has no source but a list literal (collections.mdx), so this
+    /// is every `T -> T?` of an array. True when it emitted.
+    prot fn _nullable_array_value(self,
+                                  e:     *Expr?,
+                                  want:  *Type?,
+                                  subst: *InstanceEntry? = null) -> bool {
+        if e == &null || e->type_ == &null || want == &null || want->canonical == &null {
             return false
         }
 
-        var *x? = e
-        while x != &null && isa<ParenExpr>(x) {
-            x = cast<ParenExpr>(x)->inner
-        }
-
-        var *il? = dyn_cast_if_present<InitListExpr>(x)
-        if il == &null || il->type_ == &null {
+        if !isa_and_present<FixedArrayType>(Speller::strip_ref(e->type_)) {
             return false
         }
 
-        var *ac? = canon_unqual(il->type_)
-        if ac == &null || ac->kind != TypeKind::FixedArrayType {
+        if !isa_and_present<NullableType>(canon_unqual(want->canonical)) {
             return false
         }
 
-        var *nt? = dyn_cast_if_present<NullableType>(
-            canon_unqual(want->canonical),
-        )
-
-        if nt == &null || nt->lowered == &null {
-            return false
-        }
-
-        var *rc? = dyn_cast_if_present<RecordType>(canon_unqual(nt->lowered))
-        if rc == &null {
-            return false
-        }
-
-        // variants live on the pattern: an instance's enum shell is minted
-        // with none (InstantiationRegistry::_new_instance), so `Null<int[3]>`
-        // itself has no present variant to find
-        var *en? = dyn_cast_if_present<EnumDecl>(
-            Speller::rep(decl_pattern(Speller::rep(rc->decl))),
-        )
-
-        if en == &null || !unwrap!(en)->is_adt {
-            return false
-        }
-
-        // The present variant is the one with a payload, found, not assumed
-        // (as InterfaceEmitter::_nullable_member finds it).
-        var vi: i64 = -1
-        for var i: usize = 0; i < unwrap!(en)->variants.size(); ++i {
-            var *v = unwrap!(en)->variants[i]
-            if v != &null && v->adt_member != &null {
-                vi = i as i64
-            }
-        }
-
-        if vi < 0 {
-            return false
-        }
-
-        var *v = unwrap!(en)->variants[vi as usize]
-        var t  = self._spell._type(want, subst)
-        var tag = "::" + LowerTargets::adt_variant_tag() + "<" + f"{vi}" + ">{}"
-        var leaf = LowerTargets::adt_payload_type(self._spell.leaf(v))
-        var pt = self._spell.dependent_member_type(
-            nt->lowered,
-            leaf,
-            &null,
-            subst,
-        )
-
-        self._cg->out()->spell(il->range, self._payload_lambda_head(t, tag, pt))
-        var saved_ns = self._ns_init
-        self._ns_init = false
-        self._init_list(unwrap!(il), true)
-        self._ns_init = saved_ns
-        self._cg->out()->spell(il->range, "}; })")
+        self._cg->out()->spell(unwrap!(e)->range, self._spell._type(want, subst) + "(")
+        self._value(e, unwrap!(e)->type_, subst)
+        self._cg->out()->spell(unwrap!(e)->range, ")")
         return true
     }
 

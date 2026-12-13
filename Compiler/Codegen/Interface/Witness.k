@@ -505,7 +505,7 @@ pub class EmitWitness {
     /// std_hash). Its operator is defined out of line (_std_hash_def), so
     /// the class needs K declared only.
     priv fn _std_hash_decl(self, p: *WitnessPiece) {
-        var x = self._spell->_type(unwrap!(p->row)->conformer)
+        var x = self._spell->type_specifier(unwrap!(p->row)->conformer)
         self._cg->out()->spell(
             self._at(p),
             "template <> struct " + LowerTargets::cxx_std_hash_leaf() + "<" + x + "> { " + LowerTargets::cxx_size_t() + " operator()(const " + x + " & v) const noexcept; };",
@@ -515,7 +515,7 @@ pub class EmitWitness {
     /// Tier 1, inside `namespace std`: the adapter's operator, the Kairo
     /// hash through the witness, the same call a `{K: V}` makes.
     priv fn _std_hash_def(self, p: *WitnessPiece) {
-        var x = self._spell->_type(unwrap!(p->row)->conformer)
+        var x = self._spell->type_specifier(unwrap!(p->row)->conformer)
         var w = self._spell->witness_name(p->iface) + self._spell->witness_args(
             x,
             unwrap!(p->row)->iface,
@@ -862,7 +862,7 @@ pub class EmitWitness {
         var *idecl  = cast<InterfaceDecl>(unwrap!(unwrap!(row)->iface_decl))
         var at      = self._at(p)
         var *subst? = self._subst_of(unwrap!(row)->iface)
-        var x       = self._spell->_type(unwrap!(row)->conformer)
+        var x       = self._spell->type_specifier(unwrap!(row)->conformer)
         self._cg->out()->spell(
             at,
             self._spec_head(unwrap!(row)) + "struct " + self._leaf_witness(
@@ -1153,7 +1153,7 @@ pub class EmitWitness {
                         t += ", "
                     }
 
-                    t += self._spell->_type((*ext_args)[k])
+                    t += self._spell->type_specifier((*ext_args)[k])
                 }
 
                 if own.size() > 0 {

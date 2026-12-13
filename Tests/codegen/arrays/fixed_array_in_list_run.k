@@ -1,5 +1,3 @@
-// XFAIL: *
-// Waiting on: a list whose element is a fixed array ([[i32; 2]]) does not build; the vector's instance forms a copy and a move of the C array element.
 // `x in v` on a vector of fixed arrays compares the arrays element by
 // element: the containment form needs the element to be Eq, which an
 // array is when its own element is.

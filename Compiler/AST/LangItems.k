@@ -3071,6 +3071,24 @@ pub class LowerTargets {
         return "__kairo_array"
     }
 
+    /// The record a fixed array is held in as a template argument or as a
+    /// pointee (`[i32; 2]` in `Box<[i32; 2]>`, `*[i32; 2]`):
+    /// `__kairo_arr<E, N>`, one member `E v[N]`, same size, alignment and
+    /// layout as the array. A C++ template instantiated at a raw array
+    /// cannot return or take one by value, which every member of a generic
+    /// class is instantiated with. A top-level local, field or parameter
+    /// stays a raw array.
+    pub static fn array_record() -> string {
+        return "__kairo_arr"
+    }
+
+    /// `__kairo_arr_ptr(&a)`: an array's address as a pointer to its record,
+    /// from a raw array's address (layout-identical reinterpret) or a
+    /// record's (unchanged).
+    pub static fn array_record_ptr() -> string {
+        return "__kairo_arr_ptr"
+    }
+
     /// # Lane vectors and masks (writer: InterfaceEmitter; readers: Speller, EmitIR)
 
     /// `template <class T, int B> using __kairo_lv = T __attribute__((vector_size(B)));`
@@ -4923,6 +4941,11 @@ pub class LowerTargets {
     /// the lambda itself (EmitIR::_direct_closure).
     pub static fn closure_direct(const local: string) -> string {
         return "__kairo_cl_" + local
+    }
+
+    /// The include guard around the array record (array_record) in a header.
+    pub static fn array_record_guard() -> string {
+        return "__KAIRO_ARR_HELPERS"
     }
 
     pub static fn fn_value_guard() -> string {

@@ -1371,14 +1371,14 @@ extend InterfaceEmitter {
             // one field is built straight from the argument. Constrained by
             // the ADT's own flags, because an explicit instantiation defines
             // every member whose constraints hold: an unconstrained copy
-            // constructor of a `Null<MoveOnly>` is a hard error there. An
-            // array payload is copyable as a struct member but no array
-            // initializes from another, so both are off for one; its value
-            // goes in through the lambda form (EmitIR::_nullable_array_literal).
+            // constructor of a `Null<MoveOnly>` is a hard error there. T is
+            // never a raw array: `[T; N]?` holds the array's record
+            // (Speller::type_specifier), built from a list literal through
+            // the record's converting constructor (EmitIR::_nullable_array_value).
             case Declarations::AdtRole::ValueCopy {
-                return "constexpr " + nm + "(const " + t + "& v)" + nx + " requires (" + LowerTargets::adt_copyable() + " && !__is_array(" + t + ")) : " + present_init + "{v} {}"
+                return "constexpr " + nm + "(const " + t + "& v)" + nx + " requires " + LowerTargets::adt_copyable() + " : " + present_init + "{v} {}"
             } case Declarations::AdtRole::ValueMove {
-                return "constexpr " + nm + "(" + t + "&& v)" + nx + " requires (" + LowerTargets::adt_movable() + " && !__is_array(" + t + ")) : " + present_init + "{static_cast<" + t + "&&>(v)} {}"
+                return "constexpr " + nm + "(" + t + "&& v)" + nx + " requires " + LowerTargets::adt_movable() + " : " + present_init + "{static_cast<" + t + "&&>(v)} {}"
             } case Declarations::AdtRole::IsNull {
                 return "constexpr bool " + LowerTargets::nullable_is_null() + "() const" + nx + " { return " + is_null + "; }"
             } case Declarations::AdtRole::ValueRef {

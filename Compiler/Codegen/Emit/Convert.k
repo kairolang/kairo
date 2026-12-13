@@ -58,6 +58,7 @@ import AST::Node::Declarations::{
     FieldDecl,
     FunctionDecl,
     ModuleDecl,
+    ParamDecl,
 }
 import AST::Node::Expressions::{
     BinaryOperatorExpr,
@@ -100,7 +101,12 @@ extend EmitIR {
     /// if the canonicals differ. Initializers, returns and arguments all go
     /// through here.
     prot fn _value(self, e: *Expr?, want: *Type?, subst: *InstanceEntry? = null) {
-        if self._nullable_array_literal(e, want, subst) {
+        if self._nullable_array_value(e, want, subst) {
+            return
+        }
+
+        if self._arr_alias_read(e) {
+            self._arr_ptr_wrap(unwrap!(e))
             return
         }
 
@@ -233,6 +239,13 @@ extend EmitIR {
             return false
         }
 
+        return self._c_alias_read(e)
+    }
+
+    /// `e` reads a value in the header's spelling where Kairo's differs: a
+    /// call of an imported function with such a result, an imported field of
+    /// such a pointer type, or the address of an imported alias field.
+    priv fn _c_alias_read(self, e: *Expr?) -> bool {
         var *x?    = self._strip_unsafe(e)
         var *call? = dyn_cast_if_present<CallExpr>(x)
         if call != &null {
@@ -240,7 +253,8 @@ extend EmitIR {
                 self._callee_decl(call->callee),
             )
 
-            return f != &null && f->cxx_alias_return
+            return f != &null
+                && (f->cxx_alias_return || self._spell.ffi_array_ptr(f, f->return_type).size() > 0)
         }
 
         var *u? = dyn_cast_if_present<UnaryOperatorExpr>(x)
@@ -258,8 +272,46 @@ extend EmitIR {
                 && !self._is_pointer(af->type_)
         }
 
+        // a parameter of the FFI function being written, in C's spelling
+        var *ni? = dyn_cast_if_present<NamedIdentExpr>(x)
+        var *pd? = if (ni != &null) => (dyn_cast_if_present<ParamDecl>(
+                       ni->resolved_decl,
+                   ))
+                   else => &null
+        if pd != &null {
+            return self._spell.ffi_array_param(self._cur_fn, pd).size() > 0
+        }
+
         var *fd? = self._field_of(x)
         return fd != &null && fd->cxx_alias_spelling().size() > 0 && self._is_pointer(fd->type_)
+    }
+
+    /// `e` is a C pointer to an array (`int (*)[2]`) read from an imported
+    /// call or field, where Kairo spells the pointee as the array record:
+    /// every use wants the record pointer, whatever the wanted type (a
+    /// generic parameter, a cast operand), so the read itself is converted.
+    prot fn _arr_alias_read(self, e: *Expr?) -> bool {
+        var *t? = if (e != &null) => (unwrap!(e)->type_) else => &null
+        if t == &null || t->canonical == &null {
+            return false
+        }
+
+        var *pt? = dyn_cast_if_present<PointerType>(canon_unqual(t->canonical))
+        return pt != &null
+            && isa_and_present<FixedArrayType>(canon_unqual(pt->pointee))
+            && self._c_alias_read(e)
+    }
+
+    /// `::__kairo_arr_ptr(e)`: the same address as a pointer to the array
+    /// record, which has the array's layout (_arr_alias_read).
+    prot fn _arr_ptr_wrap(self, e: *Expr) {
+        self._cg->out()->spell(
+            e->range,
+            "::" + LowerTargets::array_record_ptr() + "(",
+        )
+
+        self.emit(e)
+        self._cg->out()->spell(e->range, ")")
     }
 
     /// -fnonnull-safe-pointers: `e`, written where a safe `*T` is wanted,
@@ -1113,7 +1165,15 @@ extend EmitIR {
         // that outlives the full-expression.
         var temp          = is_temporary(e)
         var open:  string = if (temp) => ("(+(") else => "(&("
-        var close: string = if (temp) => ("), ") else => ")[0], "
+        var close: string = if (temp) => (")") else => ")[0]"
+        // an element that is itself an array is viewed as its record
+        // (Speller::array_view_over)
+        if isa_and_present<FixedArrayType>(canon_unqual(fa->element->canonical)) {
+            open = "(::" + LowerTargets::array_record_ptr() + (if (temp) => ("(+(") else => "(&(")
+            close = close + ")"
+        }
+
+        close = close + ", "
         self._cg->out()->spell(e->range, self._view_type(unwrap!(want), subst, fa->element) + open)
         self.emit(e)
         self._cg->out()->spell(e->range, close + ext + ")")
@@ -1161,7 +1221,9 @@ extend EmitIR {
         // east const, as Speller writes it: `int* const` for a pointer element
         var cq = if (canon_has_const(*w->args.get(0)) && !canon_has_const(elem)) => (" const")
                  else => ""
-        return self._spell.qual_name(sd) + "<" + self._spell._type(elem) + cq + ">"
+        return self._spell.qual_name(sd) + "<" + self._spell.type_specifier(
+            elem,
+        ) + cq + ">"
     }
 
     /// `[T;]` or `[T]` where `[const T;]` is wanted: Sema's const view
@@ -1281,7 +1343,12 @@ extend EmitIR {
             kind.copy() + "<" + self._spell._type(t, subst) + ">(",
         )
 
-        self.emit(e)
+        if self._arr_alias_read(e) {
+            self._arr_ptr_wrap(e)
+        } else {
+            self.emit(e)
+        }
+
         self._cg->out()->spell(e->range, ")")
     }
 

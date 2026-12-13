@@ -539,6 +539,15 @@ extend EmitIR {
             }
 
             self._ret_move = self._returned_name(n->value)
+            // the record pointer back to the raw `int (*)[2]` C declares
+            var ca = self._spell.ffi_array_ptr(self._cur_fn, rt)
+            if ca.size() > 0 {
+                self._cg->out()->spell(
+                    n->range,
+                    "reinterpret_cast<" + ca + ">(",
+                )
+            }
+
             if self._nonnull_return(n->value, rt) {
                 var *saved_nn? = self._nn_wrapped
                 self._nn_wrapped = n->value
@@ -550,6 +559,10 @@ extend EmitIR {
                 self._nn_wrapped = saved_nn
             } else {
                 self._value(n->value, rt)
+            }
+
+            if ca.size() > 0 {
+                self._cg->out()->spell(n->range, ")")
             }
 
             self._ret_move = &null

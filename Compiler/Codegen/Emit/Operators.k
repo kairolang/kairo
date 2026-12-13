@@ -65,6 +65,7 @@ import AST::Node::PrimaryExpressions::{
 }
 import AST::Node::Types::{
     CXXLValueRefType,
+    FixedArrayType,
     GenericParamType,
     PointerType,
 }
@@ -203,6 +204,15 @@ extend EmitIR {
         }
 
         return !isa_and_present<InterfaceDecl>(d)
+    }
+
+    /// `e` is a fixed array (a reference to one included).
+    prot fn _array_operand(self, e: *Expr?) -> bool {
+        if e == &null || e->type_ == &null {
+            return false
+        }
+
+        return isa_and_present<FixedArrayType>(Speller::strip_ref(e->type_))
     }
 
     /// `a OP b` on dependent operands: both bound, then the lambda.
@@ -518,6 +528,18 @@ extend EmitIR {
             self._sc(n->range, self._spell._type(Speller::strip_ref(n->type_)))
         }
 
+        // `&a` of an array points at its record (Speller's pointee rule):
+        // a raw array's address is reinterpreted, layout-identical; a
+        // record's (a field typed by a parameter bound to an array, `*p`)
+        // passes through.
+        var arr_addr = k == TokenKind::OpAmp && n->is_prefix() && self._array_operand(n->operand)
+        if arr_addr {
+            self._cg->out()->spell(
+                n->range,
+                "::" + LowerTargets::array_record_ptr(),
+            )
+        }
+
         self._cg->out()->spell(n->range, "(")
         if n->is_prefix() {
             self._cg->out()->create(n->op_token)
@@ -767,6 +789,12 @@ extend EmitIR {
                 self._value(e, o)
                 return
             }
+        }
+
+        // `h.p == &a`: an imported `int (*)[2]` beside the record pointer
+        if self._arr_alias_read(e) {
+            self._arr_ptr_wrap(e)
+            return
         }
 
         self.emit(e)

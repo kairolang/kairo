@@ -147,6 +147,8 @@ extend EmitPlan {
             self._admit_type(row->conformer, PlanNeed::Complete)
         }
 
+        self._note_array_record(row->conformer)
+
         var *iface? = Speller::rep(row->iface_decl)
         self._witness_primary(iface)
         var ew = EmitWitness(self._cg, &self._spell)
@@ -186,7 +188,7 @@ extend EmitPlan {
         }
 
         key += self._spell.witness_name(iface) + self._spell.witness_args(
-            self._spell._type(row->conformer),
+            self._spell.type_specifier(row->conformer),
             row->iface,
         )
 

@@ -206,7 +206,7 @@ extend Speller {
         )
 
         var q = self.witness_name(idecl) + self.witness_args(
-            self._type(a->base, subst, scope),
+            self.type_specifier(a->base, subst, scope),
             via,
             subst,
         )
@@ -320,7 +320,7 @@ extend Speller {
         var v = self.iface_args(iface)
         for var i: usize = 0; i < v.size(); ++i {
             s += ", "
-            s += self._type(v[i], subst)
+            s += self.type_specifier(v[i], subst)
         }
 
         return s + ">"
@@ -775,7 +775,7 @@ extend Speller {
                 continue
             }
 
-            var subj = self._type(ie->args[at], &null)
+            var subj = self.type_specifier(ie->args[at], &null)
             out.push(
                 "static_assert(" + self.concept_name(idecl) + self.witness_args(
                     subj,

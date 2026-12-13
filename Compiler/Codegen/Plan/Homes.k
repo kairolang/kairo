@@ -277,9 +277,10 @@ extend EmitPlan {
     /// on the users and their imports, so a TU shared by kairo and
     /// kcc homes the same instances in both, and a new user takes an
     /// instance over only when no other user imports it and its path
-    /// sorts first. An instance whose Sema home is not a TU of this
-    /// codegen (a library built separately), or that no plan
-    /// admitted, keeps home_fid. Driver thread, plans finished,
+    /// sorts first. When no user is in the Sema home's root, the home
+    /// is picked the same way from every user. An instance whose Sema
+    /// home is not a TU of this codegen (a library built separately),
+    /// or that no plan admitted, keeps home_fid. Driver thread, plans finished,
     /// set_graph called.
     pub static fn assign_homes(plans: [const *EmitPlan;], keys: [const string;]) {
         EmitPlan::_graph_step(GraphPhase::Graphed, GraphPhase::Homed)
@@ -350,8 +351,12 @@ extend EmitPlan {
                 }
             }
 
+            // no user in the Sema home's root: that home only minted it (a
+            // losing candidate's substitution), its plan never admitted it and
+            // would define nothing, so every user `extern`s it and the link
+            // fails; home it among all its users instead
             if cand.is_empty() {
-                continue
+                cand = list->copy()
             }
 
             var least = cand[0]
