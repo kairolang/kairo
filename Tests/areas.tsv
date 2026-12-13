@@ -2563,6 +2563,9 @@ codegen/unions/union_eval_field_run.k	class.unions	eval.constants,arrays
 codegen/unions/union_hold_struct.k	class.unions	types.cycles,layout.records
 codegen/unions/union_import_main.k	class.unions	mod.import-forms
 codegen/unions/union_pointer.k	class.unions	ptr.kinds,generics.instantiation
+codegen/unions/zero_default_arg_ctor_first_run.k	class.unions	life.special-members
+codegen/unions/zero_default_payload_enums_run.k	class.unions	enum.adt
+codegen/unions/zero_default_whole_object_run.k	class.unions	layout.records
 codegen/unsafe/const_drop.k	ptr.kinds	conv.casts,sema.const
 codegen/unsafe_cast_nested_const.k	conv.casts	ptr.kinds
 codegen/variadic_pattern_unsupported.k	sema.unsupported	packs

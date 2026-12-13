@@ -448,15 +448,18 @@ extend InterfaceEmitter {
         var payload = isa<Declarations::StructDecl>(d)
             && cast<Declarations::StructDecl>(d)->is_adt_payload
         // C++ takes one default member initializer per union: a field's own
-        // default (SC359E allows one) wins, else the loop's `{}` does.
-        var union_open = is_union && !payload
-        for var i: usize = 0; union_open && i < fields.size(); ++i {
+        // default (SC359E allows one) wins, else the zeroing member after
+        // the loop carries it.
+        var union_open      = is_union && !payload
+        var union_has_field = false
+        var union_first     = union_open
+        for var i: usize = 0; i < fields.size(); ++i {
             var *f? = fields[i]
-            if f != &null
-                && !f->is_static()
-                && !f->is_anonymous_union
-                && self._field_default_value(f).size() > 0 {
-                union_open = false
+            if f != &null && !f->is_static() && !f->is_anonymous_union {
+                union_has_field = true
+                if self._field_default_value(f).size() > 0 {
+                    union_open = false
+                }
             }
         }
 
@@ -475,6 +478,7 @@ extend InterfaceEmitter {
 
             // Before anything spells the field: it has no name.
             if f->is_anonymous_union {
+                union_first = false
                 self._anon_union_field(f, d)
                 continue
             }
@@ -516,22 +520,38 @@ extend InterfaceEmitter {
             // in-class initializer, which C++ refuses on a non-const static.
             if !f->is_static() {
                 var dflt = self._member_default(f, d, !payload && !is_union)
-                // With no field default, `{}` on the first member it builds
-                // keeps the union default-constructible (C++ deletes its
-                // default constructor when a member's is non-trivial, as a
-                // struct whose fields are zeroed is) and zeroes it. A
-                // payload enum has no default constructor, so it goes on a
-                // later member (union_zero_member).
-                if union_open && DeclFacts::union_zero_member(f) {
-                    dflt       = "{}"
+                // The first member keeps the default when `{}` can build it
+                // (it stays the active member of a constant evaluation,
+                // which a string literal's pointer union needs), and clears
+                // the whole object first outside one.
+                if union_open && union_first && DeclFacts::union_first_default(f) {
+                    var zero = " = ((void)(__builtin_is_constant_evaluated() || "
+                    zero += "__builtin_memset((void *)this, 0, sizeof(*this))), "
+                    dflt = zero + "decltype(" + self._spell->leaf(f) + "){})"
                     union_open = false
                 }
 
+                union_first = false
                 fs += dflt
             }
 
             fs += ";"
             self._cg->out()->spell(f->name.range, fs)
+        }
+
+        // A union with no field default is zero bytes, whatever its fields
+        // (a payload enum or a record with only argument constructors has no
+        // default to run). Where the first member cannot carry the default
+        // (above), one default member initializer on a member after the
+        // fields clears the whole object and runs no field's constructor;
+        // it also gives C++ a default constructor where a member's own is
+        // non-trivial. A constant evaluation takes the plain 0 (memset is no
+        // constant expression; static storage is already zero).
+        if union_open && union_has_field {
+            self._cg->out()->spell(
+                at,
+                "unsigned char __kairo_zero = (__builtin_is_constant_evaluated() ? 0 : (__builtin_memset((void *)this, 0, sizeof(*this)), 0));",
+            )
         }
 
         // Two passes: an explicit specialization is declared after every

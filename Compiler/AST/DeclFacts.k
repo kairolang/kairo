@@ -1729,13 +1729,42 @@ pub fn payload_enum_of(t: *Type?) -> *Declarations::EnumDecl? {
     return if (en->is_adt) => (en) else => &null
 }
 
-/// A union's one default member initializer, `{}`, may go on `f`: its
-/// type, through every array dimension, is no enum with payloads, which
-/// `{}` cannot build (payload_enum_of). C++ takes that initializer on any
-/// member, so a union whose first member is such an enum puts it on a
-/// later one, and with none left it has no default.
-pub fn union_zero_member(f: *Declarations::FieldDecl) -> bool {
-    return payload_enum_of(_element_canon(f->type_, false)) == &null
+/// A union's first member `f` has a default `{}` always builds: a scalar,
+/// a pointer, a nullable or a plain enum, not an array, a payload enum or a
+/// record, whose default may not exist. That member keeps the union's
+/// default (the active member of a constant-evaluated one); any other
+/// first member leaves the zeroing to a trailing member (_record_def).
+pub fn union_first_default(f: *Declarations::FieldDecl) -> bool {
+    if f->is_const() || f->init != &null || f->type_ == &null {
+        return false
+    }
+
+    var *t? = f->type_
+    var *c? = if (unwrap!(t)->canonical != &null) => (unwrap!(t)->canonical) else => t
+    c = canon_unqual(c)
+    if c == &null {
+        return false
+    }
+
+    match c->kind {
+        case TypeKind::BuiltinType {
+            return true
+        } case TypeKind::PointerType {
+            return true
+        } case TypeKind::FunctionPointerType {
+            return true
+        } case TypeKind::NullableType {
+            return true
+        } case TypeKind::RecordType {
+            var *en? = dyn_cast_if_present<Declarations::EnumDecl>(
+                _named_record(c),
+            )
+
+            return en != &null && !en->is_adt
+        } default {
+            return false
+        }
+    }
 }
 
 /// `t`'s unqualified canonical, through every array dimension to the
