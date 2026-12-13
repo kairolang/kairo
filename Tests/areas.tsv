@@ -2323,6 +2323,8 @@ codegen/pointer_incdec.k	ptr.kinds	ops.semantics
 codegen/pointer_shorthand.k	ptr.kinds	stmt.bindings
 codegen/pointer_to_array_local.k	ptr.kinds	arrays
 codegen/primitive_spaceship_ordering.k	ops.semantics	ops.builtin
+codegen/purity/const_fn_const_pack.k	purity	packs
+codegen/purity/const_fn_const_record_read_rejected.k	purity	params.passing
 codegen/purity/const_fn_record_param.k	purity	params.passing
 codegen/purity/const_fn_type_pack.k	purity	packs
 codegen/purity/infer_cxx_ref_field.k	purity	cxx.types

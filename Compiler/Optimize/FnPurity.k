@@ -1996,8 +1996,9 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// which is a `T&&` to the caller's object. Any other by-value
     /// record is a fresh caller copy (clang weakens the promise to "reads
     /// its argument copies" for it), so reading it is reading an input.
-    /// A type pack is not one of these: its elements are inputs, and
-    /// Speller::fn_attrs answers for the references they arrive as.
+    /// A type pack is not one of these (a `const` one is passed by value,
+    /// a plain one's elements are inputs, and Speller::fn_attrs answers
+    /// for the references they arrive as), unless `@inout` / `@move`.
     priv fn _by_reference(self, p: *ParamDecl) -> bool {
         if p->is_self || p->inferred_const {
             return true
@@ -2025,7 +2026,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return true
         }
 
-        if !p->is_const || p->type_ == &null {
+        // a `const` pack is `const T...`, by value
+        if !p->is_const || p->is_pack || p->type_ == &null {
             return false
         }
 
