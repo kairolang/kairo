@@ -3,7 +3,6 @@
 
 import sys::dl
 import sys::osthread
-import sys::pipe
 import sys::process
 import sys::signal
 
