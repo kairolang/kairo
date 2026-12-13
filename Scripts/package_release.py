@@ -125,9 +125,9 @@ def exe_suffix(triple: str) -> str:
     return ".exe" if "windows" in triple else ""
 
 
-def find_tool(triple: str, name: str) -> Path | None:
+def find_tool(triple: str, name: str, tree: Path | None = None) -> Path | None:
     exe = exe_suffix(triple)
-    for d in (tree_of(triple) / "bin", ROOT / "build" / "cross-llvm" / triple / "llvm" / "bin"):
+    for d in ((tree or tree_of(triple)) / "bin", ROOT / "build" / "cross-llvm" / triple / "llvm" / "bin"):
         p = d / (name + exe)
         if p.is_file() and not p.is_symlink():
             return p
@@ -734,9 +734,10 @@ def check_names(names, what: str) -> None:
         if any(b in inner for b in BANNED_PATH_PARTS):
             die(f"{what}: {n} looks like Apple/MSVC content and must never be in an archive")
         parts = Path(n).parts
+        # not wasm-ld: SHIP_BIN ships it as kld's alias (kld picks the wasm flavor from argv[0])
         if len(parts) >= 3 and parts[1] == "bin" and parts[2].split(".")[0] in (
                 "clang", "clang++", "clang-23", "clang-cl", "clang-cpp", "lld", "ld.lld", "ld64.lld",
-                "lld-link", "wasm-ld", "llvm-nm", "llvm-objdump", "katar", "kparse"):
+                "lld-link", "llvm-nm", "llvm-objdump", "katar", "kparse"):
             die(f"{what}: {n} must not ship")
 
 
@@ -970,9 +971,13 @@ class _NoHardLinks(dict):
         pass
 
 
-def archive(dst: Path, triple: str, out: Path) -> Path:
+def archive_suffix(triple: str) -> str:
     windows_or_mac = cross_llvm.FAMILIES.get(triple, ("Linux",))[0] in ("Windows", "Darwin")
-    if windows_or_mac:
+    return ".zip" if windows_or_mac else ".tar.xz"
+
+
+def archive(dst: Path, triple: str, out: Path) -> Path:
+    if archive_suffix(triple) == ".zip":
         from concurrent.futures import ProcessPoolExecutor
         path = out / f"{dst.name}.zip"
         with ProcessPoolExecutor(threads()) as pool:
@@ -1056,6 +1061,17 @@ def default_jobs(hosts: int) -> int:
     return max(1, min(hosts, JOBS_CAP, int(budget // HOST_BYTES)))
 
 
+def write_sums(out: Path) -> None:
+    """out/SHA256SUMS over every kairo-* file in out."""
+    with open(out / "SHA256SUMS", "w") as f:
+        for p in sorted(out.glob("kairo-*")):
+            h = hashlib.sha256()
+            with open(p, "rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    h.update(chunk)
+            f.write(f"{h.hexdigest()}  {p.name}\n")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("triples", nargs="*")
@@ -1134,13 +1150,7 @@ def main() -> int:
                     die(f"{futs[f]}: packaging failed ({type(e).__name__}: {e}); "
                         "the hosts still running finish, nothing else starts")
     shutil.rmtree(work, ignore_errors=True)
-    with open(out / "SHA256SUMS", "w") as f:
-        for p in sorted(out.glob("kairo-*")):
-            h = hashlib.sha256()
-            with open(p, "rb") as fh:
-                for chunk in iter(lambda: fh.read(1 << 20), b""):
-                    h.update(chunk)
-            f.write(f"{h.hexdigest()}  {p.name}\n")
+    write_sums(out)
     # The installer rides along, as the two names the website serves it under, so one
     # `gh release upload` attaches it. Not named kairo-*, so SHA256SUMS above never lists it.
     for n in ("install.sh", "install.ps1"):
