@@ -70,6 +70,7 @@ import Support::Ascii::{
     utf8_next,
 }
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
 import Support::TimeReport::{
     time_enabled,
     time_print,
@@ -168,7 +169,7 @@ class ReplayObserver derives SemaObserver {
     pub fn ReplayObserver(self) = default
 
     priv fn say_(self, const what: string, sc: *SemaContext?) {
-        if sc == &null || sc->ctx == &null {
+        if sc == &null || is_null_addr(sc->ctx) {
             return
         }
 

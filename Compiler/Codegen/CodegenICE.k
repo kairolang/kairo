@@ -38,10 +38,11 @@ import Diagnostic::Registry::DiagID
 import Location::FullSourceLocation::FullSourceLocation
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
 
 /// `path:line:col` of `loc`, or empty when it maps to nothing.
 pub fn codegen_ice_loc(ctx: *ASTContext?, loc: SourceLocation) -> string {
-    if ctx == &null || ctx->sm == &null {
+    if ctx == &null || is_null_addr(ctx->sm) {
         return ""
     }
 
@@ -73,7 +74,7 @@ pub fn codegen_ice(ctx: *ASTContext, id: DiagID, at: SourceRange, const msg: str
 
     b.first(at)
     b.emit()
-    if ctx->diags != &null {
+    if !is_null_addr(ctx->diags) {
         ctx->diag_sink.drain_into(ctx->diags, ctx->sm)
         ctx->diags->flush_consumers_for_ice()
     }

@@ -305,6 +305,8 @@ import Sema::SemaContext::{
 }
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::TokenKind::TokenKind
 
 pub enum LifecycleCategory derives u8 {
@@ -531,7 +533,7 @@ pub class LifecycleFailure {
 }
 
 pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
-    pub var  sc:  *SemaContext
+    pub var  sc:  *SemaContext = unset_ptr<SemaContext>()
     priv var _tu: TypeUtil
     /// The arguments of the instance whose facts _compute is computing, or
     /// null for a pattern or a non-generic record: what _through reads a
@@ -605,7 +607,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// # destroy through a base
 
     fn visit_call_expr(self, n: *CallExpr) -> bool {
-        if n == &null || n->args.size() != 1 {
+        if is_null_addr(n) || n->args.size() != 1 {
             return true
         }
 
@@ -618,7 +620,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     }
 
     priv fn _is_destroy(self, d: *Decl?) -> bool {
-        if d == &null || self.sc->well_known == &null {
+        if d == &null || is_null_addr(self.sc->well_known) {
             return false
         }
 
@@ -641,7 +643,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     priv fn _check_destroy_calls(self) {
         for var i: usize = 0; i < self._destroy_calls.size(); ++i {
             var *c = self._destroy_calls[i]
-            if c->args[0] == &null {
+            if is_null_addr(c->args[0]) {
                 continue
             }
 
@@ -762,7 +764,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// control block), so it keeps clang's COPY, as a trivially copyable
     /// one (a span, a reference_wrapper) does: copying it copies no Mv.
     priv fn _imported_elements(self, d: *Decl?, f: *LifecycleFacts) {
-        if self.sc->instances == &null || f->copyable != LifecycleTri::Yes {
+        if is_null_addr(self.sc->instances) || f->copyable != LifecycleTri::Yes {
             return
         }
 
@@ -778,7 +780,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var elem = false
         for var i: usize = 0; i < e->args.size(); ++i {
             var *a = e->args[i]
-            if a == &null || a->is_dependent() || a->is_instantiation_dependent() {
+            if is_null_addr(a) || a->is_dependent() || a->is_instantiation_dependent() {
                 continue
             }
 
@@ -812,7 +814,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var fs = self._fields(d)
         for var i: usize = 0; i < fs.size(); ++i {
             var *fd = fs[i]
-            if fd == &null
+            if is_null_addr(fd)
                 || fd->is_static()
                 || fd->type_ == &null
                 || unwrap!(fd->type_)->canonical == &null {
@@ -836,14 +838,14 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             }
         }
 
-        var *e? = if (self.sc->instances != &null) => (self.sc->instances->entry_of(
+        var *e? = if (!is_null_addr(self.sc->instances)) => (self.sc->instances->entry_of(
                       d,
                   ))
                   else => &null
         if e != &null {
             for var i: usize = 0; i < e->args.size(); ++i {
                 var *a = e->args[i]
-                if a == &null || a->is_dependent() || a->is_instantiation_dependent() {
+                if is_null_addr(a) || a->is_dependent() || a->is_instantiation_dependent() {
                     continue
                 }
 
@@ -877,7 +879,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var fs = self._fields(d)
         for var i: usize = 0; i < fs.size(); ++i {
             var *fd = fs[i]
-            if fd == &null || fd->is_static() || fd->type_ == &null || unwrap!(fd->type_)->is_dependent() {
+            if is_null_addr(fd) || fd->is_static() || fd->type_ == &null || unwrap!(fd->type_)->is_dependent() {
                 continue
             }
 
@@ -890,7 +892,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             var *c = cast<ClassDecl>(unwrap!(d))
             for var i: usize = 0; i < c->derives_list.size(); ++i {
                 var *be = c->derives_list.get(i)
-                if be == &null || be->base == &null || be->base->canonical == &null {
+                if is_null_addr(be) || is_null_addr(be->base) || be->base->canonical == &null {
                     continue
                 }
 
@@ -922,7 +924,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// but computed from another's members. Null for an imported template's
     /// (clang's facts) and for anything still dependent.
     priv fn _concrete_instance(self, d: *Decl?) -> *InstanceEntry? {
-        if d == &null || !decl_is_instance(d) || self.sc->instances == &null {
+        if d == &null || !decl_is_instance(d) || is_null_addr(self.sc->instances) {
             return &null
         }
 
@@ -933,7 +935,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
         for var i: usize = 0; i < e->args.size(); ++i {
             var *a = e->args[i]
-            if a == &null || a->is_dependent() || a->is_instantiation_dependent() {
+            if is_null_addr(a) || a->is_dependent() || a->is_instantiation_dependent() {
                 return &null
             }
         }
@@ -1123,7 +1125,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
                 return out
             } case TypeKind::NullableType {
                 var *inner = cast<NullableType>(unwrap!(t))->inner
-                if inner != &null && isa_and_present<PointerType>(canon_unqual(inner)) {
+                if !is_null_addr(inner) && isa_and_present<PointerType>(canon_unqual(inner)) {
                     return out
                 }
 
@@ -1212,7 +1214,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
         if isa_and_present<NullableType>(t) {
             var *inner = cast<NullableType>(unwrap!(t))->inner
-            if inner == &null || isa_and_present<PointerType>(canon_unqual(inner)) {
+            if is_null_addr(inner) || isa_and_present<PointerType>(canon_unqual(inner)) {
                 return LifecycleTri::Yes
             }
 
@@ -1362,7 +1364,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     priv fn _held_deprecated_copy(self, t: *Type, out: *LifecycleFacts) {
         if t->kind == TypeKind::NullableType {
             var *inner = cast<NullableType>(t)->inner
-            if inner == &null || inner->is_dependent() || inner->is_instantiation_dependent() {
+            if is_null_addr(inner) || inner->is_dependent() || inner->is_instantiation_dependent() {
                 return
             }
 
@@ -1384,7 +1386,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var ms   = self._methods(if (pd != &null) => (pd) else => d)
         for var i: usize = 0; i < ms.size(); ++i {
             var *m = ms[i]
-            if m != &null
+            if !is_null_addr(m)
                 && m->transfer == TransferKind::Copy
                 && AttrFacts::find(m, LangAttrs::deprecated()) != &null {
                 out->deprecated_copy = m
@@ -1392,7 +1394,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             }
         }
 
-        if self.sc->instances == &null {
+        if is_null_addr(self.sc->instances) {
             return
         }
 
@@ -1403,7 +1405,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
         for var i: usize = 0; i < e->args.size(); ++i {
             var *a = e->args[i]
-            if a == &null || a->is_dependent() || a->is_instantiation_dependent() {
+            if is_null_addr(a) || a->is_dependent() || a->is_instantiation_dependent() {
                 continue
             }
 
@@ -1444,7 +1446,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var methods = self._methods(d)
         for var i: usize = 0; i < methods.size(); ++i {
             var *m = methods[i]
-            if m == &null {
+            if is_null_addr(m) {
                 continue
             }
 
@@ -1698,7 +1700,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var fields = self._fields(d)
         for var i: usize = 0; i < fields.size(); ++i {
             var *fd = fields[i]
-            if fd == &null || fd->is_static() {
+            if is_null_addr(fd) || fd->is_static() {
                 continue
             }
 
@@ -1893,13 +1895,13 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *v = en->variants[i]
-            if v == &null {
+            if is_null_addr(v) {
                 continue
             }
 
             for var j: usize = 0; j < v->payload.size(); ++j {
                 var *fd = v->payload[j]
-                if fd == &null {
+                if is_null_addr(fd) {
                     continue
                 }
 
@@ -2086,7 +2088,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// # the virtual-destructor rule
 
     fn visit_class_decl(self, n: *ClassDecl) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 
@@ -2177,7 +2179,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     }
 
     fn visit_struct_decl(self, n: *StructDecl) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 
@@ -2193,7 +2195,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     }
 
     fn visit_union_decl(self, n: *UnionDecl) -> bool {
-        if n != &null && !n->is_poisoned() {
+        if !is_null_addr(n) && !n->is_poisoned() {
             self._check_union_defaults(n)
             self._check_relocatable(n)
         }
@@ -2208,7 +2210,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var first: *FieldDecl? = null
         for var i: usize = 0; i < n->fields.size(); ++i {
             var *fd = n->fields[i]
-            if fd == &null || fd->init == &null {
+            if is_null_addr(fd) || fd->init == &null {
                 continue
             }
 
@@ -2318,7 +2320,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var fields = self._fields(d)
         for var i: usize = 0; i < fields.size(); ++i {
             var *fd = fields[i]
-            if fd == &null || fd->is_static() {
+            if is_null_addr(fd) || fd->is_static() {
                 continue
             }
 
@@ -2412,7 +2414,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var methods = self._methods(d)
         for var i: usize = 0; i < methods.size(); ++i {
             var *m = methods[i]
-            if m == &null || m->is_operator || m->is_poisoned() {
+            if is_null_addr(m) || m->is_operator || m->is_poisoned() {
                 continue
             }
 
@@ -2425,7 +2427,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             var at                 = usize::MAX
             for var j: usize = 0; j < m->params.size(); ++j {
                 var *q = m->params[j]
-                if q == &null {
+                if is_null_addr(q) {
                     continue
                 }
 
@@ -2471,7 +2473,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             var tail_defaulted = true
             for var j: usize = at + 1; j < m->params.size(); ++j {
                 var *q = m->params[j]
-                if q == &null {
+                if is_null_addr(q) {
                     continue
                 }
 
@@ -2580,7 +2582,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var assign:    *FunctionDecl? = null
         for var i: usize = 0; i < n->methods.size(); ++i {
             var *m = n->methods[i]
-            if m == &null {
+            if is_null_addr(m) {
                 continue
             }
 
@@ -2705,7 +2707,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             var src: *ParamDecl? = null
             for var i: usize = 0; i < move_ctor->params.size(); ++i {
                 var *q = move_ctor->params[i]
-                if q != &null && !q->is_self {
+                if !is_null_addr(q) && !q->is_self {
                     src = q
                     break
                 }
@@ -2943,7 +2945,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var fields = self._fields(n)
         for var i: usize = 0; i < fields.size(); ++i {
             var *fd = fields[i]
-            if fd == &null || fd->is_static() {
+            if is_null_addr(fd) || fd->is_static() {
                 continue
             }
 
@@ -3041,7 +3043,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// reported again per instance. Nothing for an explicit specialization
     /// (it is a declaration of its own, checked as one) or a non-class.
     fn instance_failures(self, e: *InstanceEntry?, out: *[LifecycleFailure]) {
-        if e == &null || out == &null || e->is_explicit || e->decl == &null {
+        if e == &null || is_null_addr(out) || e->is_explicit || e->decl == &null {
             return
         }
 
@@ -3097,7 +3099,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var dtor:      *FunctionDecl? = null
         for var i: usize = 0; i < n->methods.size(); ++i {
             var *m = n->methods[i]
-            if m == &null || m->is_poisoned() || m->adt_role != AdtRole::None {
+            if is_null_addr(m) || m->is_poisoned() || m->adt_role != AdtRole::None {
                 continue
             }
 
@@ -3275,7 +3277,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var fields = self._fields(n)
         for var i: usize = 0; i < fields.size(); ++i {
             var *fd = fields[i]
-            if fd == &null || fd->is_static() {
+            if is_null_addr(fd) || fd->is_static() {
                 continue
             }
 
@@ -3369,7 +3371,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var methods = self._methods(d)
         for var i: usize = 0; i < methods.size(); ++i {
             var *m = methods[i]
-            if m == &null || m->is_poisoned() || m->transfer == TransferKind::NotTransfer {
+            if is_null_addr(m) || m->is_poisoned() || m->transfer == TransferKind::NotTransfer {
                 continue
             }
 
@@ -3377,7 +3379,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             var other: *ParamDecl? = null
             for var j: usize = 0; j < m->params.size(); ++j {
                 var *q = m->params[j]
-                if q == &null {
+                if is_null_addr(q) {
                     continue
                 }
 
@@ -3431,7 +3433,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var fields = self._fields(d)
         for var i: usize = 0; i < fields.size(); ++i {
             var *fd = fields[i]
-            if fd == &null || fd->is_static() {
+            if is_null_addr(fd) || fd->is_static() {
                 continue
             }
 
@@ -3551,7 +3553,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var fields = self._fields(d)
         for var i: usize = 0; i < fields.size(); ++i {
             var *fd = fields[i]
-            if fd == &null || fd->is_static() {
+            if is_null_addr(fd) || fd->is_static() {
                 continue
             }
 
@@ -3622,7 +3624,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var methods = self._methods(d)
         for var i: usize = 0; i < methods.size(); ++i {
             var *m = methods[i]
-            if m == &null {
+            if is_null_addr(m) {
                 continue
             }
 
@@ -3664,7 +3666,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     priv fn _declares_ctor(self, n: *ClassDecl) -> bool {
         for var i: usize = 0; i < n->methods.size(); ++i {
             var *m = n->methods[i]
-            if m != &null && ctor_init_is_ctor(self.sc, m) {
+            if !is_null_addr(m) && ctor_init_is_ctor(self.sc, m) {
                 return true
             }
         }
@@ -3698,7 +3700,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// clang's about a deleted operator. A definite No only. A compound
     /// operator is a user or a builtin one, never this.
     fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
-        if n == &null || n->is_poisoned() {
+        if is_null_addr(n) || n->is_poisoned() {
             return true
         }
 
@@ -3713,7 +3715,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
     /// of `fn_`, else null. MoveCheck asks before its own SC182E on the
     /// right-hand side, so one of the two reports it.
     pub fn assign_refused_here(self, fn_: *FunctionDecl?, n: *AssignOperatorExpr) -> *Decl? {
-        if n->lhs == &null {
+        if is_null_addr(n->lhs) {
             return &null
         }
 
@@ -3744,7 +3746,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             return &null
         }
 
-        if n->lhs == &null || n->lhs->type_ == &null {
+        if is_null_addr(n->lhs) || n->lhs->type_ == &null {
             return &null
         }
 
@@ -3845,7 +3847,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var nc:     *FunctionDecl? = null
         for var i: usize = 0; i < ms.size(); ++i {
             var *m = ms[i]
-            if m == &null || m->transfer == TransferKind::NotTransfer {
+            if is_null_addr(m) || m->transfer == TransferKind::NotTransfer {
                 continue
             }
 
@@ -3863,7 +3865,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         }
 
         if written {
-            if nc != &null && owner != &null {
+            if nc != &null && !is_null_addr(owner) {
                 *owner = pat
             }
 
@@ -3874,7 +3876,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             var *c = cast<ClassDecl>(pat)
             for var i: usize = 0; i < c->derives_list.size(); ++i {
                 var *be = c->derives_list.get(i)
-                if be == &null || be->base == &null || be->base->canonical == &null {
+                if is_null_addr(be) || is_null_addr(be->base) || be->base->canonical == &null {
                     continue
                 }
 
@@ -3899,7 +3901,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
         var fs = self._fields(pat)
         for var i: usize = 0; i < fs.size(); ++i {
             var *fd = fs[i]
-            if fd == &null
+            if is_null_addr(fd)
                 || fd->is_static()
                 || fd->type_ == &null
                 || unwrap!(fd->type_)->canonical == &null
@@ -3916,7 +3918,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             )
 
             if r != &null {
-                if via != &null && *via == &null {
+                if !is_null_addr(via) && *via == &null {
                     *via = fd
                 }
 
@@ -3936,7 +3938,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
 
         for var j: usize = 0; j < m->params.size(); ++j {
             var *q = m->params[j]
-            if q != &null && !q->is_self {
+            if !is_null_addr(q) && !q->is_self {
                 return q
             }
         }
@@ -3964,7 +3966,7 @@ pub class ClassLifecycle derives RecursiveASTVisitor<ClassLifecycle> {
             // An ADT layout record's role functions are compiler-made C++
             // (EnumLayoutLowering): no rule about what a user may declare,
             // and no fact a user's declaration decides, is about them.
-            if m != &null && m->adt_role != AdtRole::None {
+            if !is_null_addr(m) && m->adt_role != AdtRole::None {
                 continue
             }
 
@@ -4242,7 +4244,7 @@ priv fn _deleted_transfer_in(methods: *FrozenList<*FunctionDecl>,
                              kind:    TransferKind) -> *FunctionDecl? {
     for var i: usize = 0; i < methods->size(); ++i {
         var *m = (*methods)[i]
-        if m != &null && m->transfer == kind && m->body_kind == FnBodyKind::Delete {
+        if !is_null_addr(m) && m->transfer == kind && m->body_kind == FnBodyKind::Delete {
             return m
         }
     }
@@ -4270,7 +4272,7 @@ priv fn _unmovable_field_in(sc: *SemaContext, fields: *FrozenList<*FieldDecl>) -
     for var i: usize = 0; i < fields->size(); ++i {
         var *f = (*fields)[i]
         // A field's written type is its spelling; the record is its canonical.
-        if f != &null
+        if !is_null_addr(f)
             && f->storage != StorageClass::Static
             && cannot_move(sc, _canon_or(f->type_)) {
             return f

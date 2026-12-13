@@ -98,6 +98,7 @@ import Parser::Shared::StringOperand::{
     refused_suffix_message,
 }
 import Support::FlagSet::FlagSet
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
@@ -1073,7 +1074,7 @@ pub class <T: type> DeclParse {
                 }
 
                 var *m = self._parse_function(&lead)
-                if m != &null && isa<Declarations::FunctionDecl>(m) {
+                if !is_null_addr(m) && isa<Declarations::FunctionDecl>(m) {
                     var *fm = cast<Declarations::FunctionDecl>(m)
                     self.dyn()->apply_annotations_to_decl(
                         unsafe (fm as *Decl),
@@ -1373,13 +1374,13 @@ pub class <T: type> DeclParse {
             }
 
             var *seg = ct->segments.get(0)
-            if seg->name == &null {
+            if is_null_addr(seg->name) {
                 return k
             }
 
             var arg = self.dyn()->ctx->get_spelling(seg->name->name)
             var *gp = (*gparams)[i]
-            if gp == &null {
+            if is_null_addr(gp) {
                 return k
             }
 
@@ -2366,7 +2367,7 @@ pub class <T: type> DeclParse {
         // the function cannot say which one it is.
         fd->is_variadic = false
         for var i: usize = 0; i < fd->params.size(); ++i {
-            if fd->params[i] != &null && fd->params[i]->is_pack {
+            if !is_null_addr(fd->params[i]) && fd->params[i]->is_pack {
                 fd->is_variadic = true
             }
         }
@@ -2376,7 +2377,7 @@ pub class <T: type> DeclParse {
         var seen_pack = false
         for var i: usize = 0; i < fd->params.size(); ++i {
             var *p = fd->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -2616,7 +2617,7 @@ pub class <T: type> DeclParse {
         var own:   llvm::SmallVector<*Declarations::GenericParamDecl, 2>
         for var i: usize = 0; i < ((gparams->size()) as usize); ++i {
             var *gp = (*gparams)[i]
-            if gp == &null {
+            if is_null_addr(gp) {
                 continue
             }
 
@@ -4727,7 +4728,7 @@ pub class <T: type> DeclParse {
                     || self.dyn()->check_peek(TokenKind::KwFor)))
                 || self._eval_assert_ahead() {
                 var *ev = self._parse_eval_stmt_decl()
-                if ev != &null {
+                if !is_null_addr(ev) {
                     self.dyn()->apply_annotations_to_decl(ev, &m_annot)
                     owner->add_decl(ev)
                 }
@@ -4748,7 +4749,7 @@ pub class <T: type> DeclParse {
                 var lead = self._consume_leading_modifiers(false)
                 if self.dyn()->check(TokenKind::KwFn) {
                     var *m = self._parse_function(&lead)
-                    if m != &null && isa<Declarations::FunctionDecl>(m) {
+                    if !is_null_addr(m) && isa<Declarations::FunctionDecl>(m) {
                         var *fm = cast<Declarations::FunctionDecl>(m)
                         self.dyn()->apply_annotations_to_decl(
                             unsafe (fm as *Decl),
@@ -4778,7 +4779,7 @@ pub class <T: type> DeclParse {
                 var mr   = self._cur_range()
                 var lead = self._consume_leading_modifiers(false)
                 var *m   = self._parse_function(&lead)
-                if m != &null && isa<Declarations::FunctionDecl>(m) {
+                if !is_null_addr(m) && isa<Declarations::FunctionDecl>(m) {
                     var *fm = cast<Declarations::FunctionDecl>(m)
                     self.dyn()->apply_annotations_to_decl(
                         unsafe (fm as *Decl),

@@ -90,7 +90,10 @@ eval FMTBUF_INLINE: usize = 128
 pub class FmtBuf {
     /// Pointer to the bytes: the inline storage until the first spill, then the heap block. Null
     /// after `finish()`.
-    pub var data: *u8 // inline_ until the first spill, then the heap
+    ///
+    /// Raw: it points into this object, or at a block this buffer frees or hands to a `string` by
+    /// hand.
+    pub var data: unsafe *u8 // inline_ until the first spill, then the heap
     /// Bytes written so far.
     pub var len: usize
     /// Codepoints written so far (what the finished string's `codepoints()` reports).
@@ -111,14 +114,11 @@ pub class FmtBuf {
         self.len    = 0
         self.cp_len = 0
         if cap < FMTBUF_INLINE {
-            self.data = &self.inline_[0]
+            self.data = unsafe &self.inline_[0]
             self.cap  = FMTBUF_INLINE - 1
         } else {
-            unsafe {
-                self.data = FmtBuf::block_(cap) as *u8
-            }
-
-            self.cap = cap
+            self.data = FmtBuf::block_(cap)
+            self.cap  = cap
         }
     }
 
@@ -127,7 +127,7 @@ pub class FmtBuf {
     pub fn FmtBuf(self) {
         self.len    = 0
         self.cp_len = 0
-        self.data   = &self.inline_[0]
+        self.data   = unsafe &self.inline_[0]
         self.cap    = FMTBUF_INLINE - 1
     }
 
@@ -155,7 +155,7 @@ pub class FmtBuf {
     inline fn op finally(self) {
         if self.spilled_() {
             unsafe {
-                FmtBuf::release_(self.data as unsafe *u8, self.cap)
+                FmtBuf::release_(self.data, self.cap)
             }
         }
     }
@@ -191,7 +191,7 @@ pub class FmtBuf {
     }
 
     priv inline fn spilled_(const self) -> bool {
-        return (self.data != &null) && (self.data != &self.inline_[0])
+        return (self.data != &null) && (self.data != unsafe &self.inline_[0])
     }
 
     // --- the API the lowering calls -----------------------------------------
@@ -736,12 +736,7 @@ pub class FmtBuf {
         var s = string()
         if self.spilled_() {
             unsafe {
-                s = string::adopt_(
-                    self.data as unsafe *u8,
-                    self.cap,
-                    self.len,
-                    self.cp_len,
-                )
+                s = string::adopt_(self.data, self.cap, self.len, self.cp_len)
             }
         } else if self.len != 0 {
             unsafe {
@@ -770,7 +765,7 @@ pub class FmtBuf {
         }
 
         self.data[self.len] = 0
-        return string::view_of_(self.data as *const u8, self.len)
+        return string::view_of_(unsafe (self.data as *const u8), self.len)
     }
 
     /// Empties the buffer, keeping its storage (inline or heap) for reuse.
@@ -798,7 +793,7 @@ pub class FmtBuf {
             var hd            = string::HEAP_HEADER_
             unsafe {
                 q = resize_raw(
-                    (self.data as unsafe *u8) - hd,
+                    self.data - hd,
                     hd + self.cap + 1,
                     hd + nc + 1,
                     alignof usize,
@@ -809,7 +804,7 @@ pub class FmtBuf {
             if q == &null {
                 unsafe {
                     q = resize_raw_after_oom(
-                        (self.data as unsafe *u8) - hd,
+                        self.data - hd,
                         hd + self.cap + 1,
                         hd + nc + 1,
                         alignof usize,
@@ -818,7 +813,7 @@ pub class FmtBuf {
             }
 
             unsafe {
-                self.data = (q + hd) as *u8
+                self.data = q + hd
             }
         } else {
             // First spill (or reuse after finish(), when data is null): copy
@@ -829,7 +824,7 @@ pub class FmtBuf {
                     __builtin_copy(h, &self.inline_[0] as unsafe *u8, self.len)
                 }
 
-                self.data = h as *u8
+                self.data = h
             }
         }
 

@@ -75,6 +75,7 @@ import Codegen::Spell::Facts
 import Codegen::Spell::Records
 import Codegen::Spell::Scopes
 import Codegen::Spell::Spell::Speller
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 import Token::TokenText::TokenText
 
@@ -109,18 +110,29 @@ extend Speller {
     }
 
     /// What a declaration of `t` with no initializer is built from when
-    /// `{}` cannot build it (DeclFacts::list_init_refused): value_init's
+    /// `{}` cannot build it (DeclFacts::list_init_refused, or a record that
+    /// leaves a field unset, DeclFacts::type_keeps_unset): value_init's
     /// spelling. "" when `{}` builds it. Every no-initializer declaration
     /// site asks this one: a local, a global, a static field, a ctor slot.
     fn default_init(self,
                     t:     *Type?,
                     subst: *InstanceEntry? = null,
                     scope: *Decl? = null) -> string {
-        if !DeclFacts::list_init_refused(t) {
+        if !DeclFacts::list_init_refused(t) && !self.keeps_unset(t) {
             return ""
         }
 
         return self.value_init(t, subst, scope)
+    }
+
+    /// `t` is a record type Kairo code builds with a part it spells out,
+    /// where `{}` or `T()` would reach a default constructor its class does
+    /// not have: DeclFacts::type_keeps_unset, or a dependent record some
+    /// specialization of which keeps a field unset (dependent_unset). The
+    /// class emission decides the same from record_keeps_unset of the
+    /// declaration that serves the instance; every build site asks this.
+    fn keeps_unset(self, t: *Type?) -> bool {
+        return DeclFacts::type_keeps_unset(t) || Speller::dependent_unset(t, self._cg->instances)
     }
 
     /// The value-initializer of a `t` that DeclFacts::list_init_refused
@@ -129,11 +141,27 @@ extend Speller {
     /// entry. `{}` would aggregate-initialize the record, and that
     /// copy-list-initializes a member whose default constructor is explicit.
     /// costs one `T()` per element: `[T; 100000]` spells 100000 of them.
+    /// A record Kairo builds with a part it spells out
+    /// (DeclFacts::type_keeps_unset) has its own form: _unset_build.
     fn value_init(self, t: *Type?, subst: *InstanceEntry? = null, scope: *Decl? = null) -> string {
         var *c? = if (t != &null && unwrap!(t)->canonical != &null) => (unwrap!(t)->canonical) else => t
         c = canon_unqual(c)
         if !isa_and_present<FixedArrayType>(c) {
-            return self._type(c, subst, scope) + "()"
+            var ty = self._type(c, subst, scope)
+            // the class C++ picks for the instance decides
+            if Speller::dependent_unset(c, self._cg->instances) {
+                var u = "typename " + ty.copy() + "::" + LowerTargets::unset_ctor_tag() + "{}"
+                var b = "[]() -> " + ty.copy() + " { if constexpr (" + self.has_unset_ctor(
+                    ty,
+                ) + ") { return "
+                return b + ty.copy() + "(" + u + "); } else { return " + ty + "(); } }()"
+            }
+
+            if DeclFacts::type_keeps_unset(c) {
+                return self._unset_build(unwrap!(c), ty)
+            }
+
+            return ty + "()"
         }
 
         var *a = cast<FixedArrayType>(unwrap!(c))
@@ -148,6 +176,78 @@ extend Speller {
         }
 
         return s + "}"
+    }
+
+    /// The C++ test, at an instance of record type `ty`, that the class
+    /// serving it declares the reserved constructor (dependent_unset).
+    fn has_unset_ctor(self, const ty: string) -> string {
+        return "requires { typename " + ty + "::" + LowerTargets::unset_ctor_tag() + "; }"
+    }
+
+    /// What field `f` of record type `of` is built from when its type is a
+    /// generic parameter whose argument keeps a part unset
+    /// (DeclFacts::instance_unset_arg): the argument's value_init. "" for
+    /// every other field: its own default builds it.
+    fn unset_part(self, of: *Type?, f: *Declarations::FieldDecl?) -> string {
+        var *a? = DeclFacts::instance_unset_arg(of, f)
+        return if (a != &null) => (self.value_init(a)) else => ""
+    }
+
+    /// value_init of record type `c`, spelled `ty`, that keeps a part
+    /// unset. The pattern's class has no default constructor when it
+    /// leaves a field unset itself (DeclFacts::record_keeps_unset), and its
+    /// reserved one builds it. A field whose argument keeps a part unset
+    /// (unset_part) is not the pattern's to build, so then each such field
+    /// is spelled out: through the memberwise constructor where the class
+    /// has one, the marker in every other slot building it as the reserved
+    /// one does; as designated braces for an aggregate, every other member
+    /// from its own default.
+    ///
+    ///   R(typename R::__kairo_unset{})
+    ///   Box<R>{.v = R(typename R::__kairo_unset{})}
+    ///   Pair<R>(typename Pair<R>::__kairo_mw{}, R(...), typename Pair<R>::__kairo_mw{})
+    priv fn _unset_build(self, c: *Type, const ty: string) -> string {
+        var *layout? = Speller::layout_of(
+            cast<RecordType>(c)->decl,
+            self._cg->instances,
+        )
+
+        var mwc = DeclFacts::record_keeps_unset(layout)
+        var mw = "typename " + ty.copy() + "::" + LowerTargets::memberwise_tag() + "{}"
+        var parts  = ""
+        var any    = false
+        var fields = DeclFacts::decl_stored_fields(layout)
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *f = fields[i]
+            var p  = self.unset_part(c, f)
+            any = any || p.size() > 0
+            if !mwc {
+                if p.size() > 0 {
+                    parts += if (parts.size() == 0) => ("") else => ", "
+                    parts += "." + self.leaf(f) + " = " + p
+                }
+
+                continue
+            }
+
+            // an argument's field is a generic parameter, never an array:
+            // one slot
+            if p.size() > 0 {
+                parts += ", " + p
+                continue
+            }
+
+            for var j: u64 = 0; j < Speller::memberwise_slots(f); ++j {
+                parts += ", " + mw.copy()
+            }
+        }
+
+        if !any {
+            return ty.copy() + "(typename " + ty + "::" + LowerTargets::unset_ctor_tag() + "{})"
+        }
+
+        return if (mwc) => (ty.copy() + "(" + mw + parts + ")")
+               else => ty.copy() + "{" + parts + "}"
     }
 
     /// The slice record `view` built over the storage of array `fa` that
@@ -291,7 +391,7 @@ extend Speller {
             && isa_and_present<Declarations::GenericParamDecl>(
                 s0->resolved_decl,
             )
-            && s0->name != &null {
+            && !is_null_addr(s0->name) {
             out = "typename " + *TokenText::from_range(
                 s0->name->range,
                 self._cg->ctx->sm,
@@ -308,7 +408,7 @@ extend Speller {
             var dep  = false
             for var i: usize = 0; i < s0->generic_args.size(); ++i {
                 var *a = s0->generic_args.get(i)->ty
-                if a == &null || a->canonical == &null {
+                if is_null_addr(a) || a->canonical == &null {
                     return ""
                 }
 
@@ -331,7 +431,7 @@ extend Speller {
 
         for var i: usize = 1; i < ch->segments.size(); ++i {
             var *sg = ch->segments.get(i)
-            if sg->name == &null || sg->generic_args.size() > 0 {
+            if is_null_addr(sg->name) || sg->generic_args.size() > 0 {
                 return ""
             }
 
@@ -498,7 +598,7 @@ extend Speller {
                     cast<PointerType>(unwrap!(t)),
                 )
 
-                if ma != &null && self._cg != &null && self._cg->may_alias {
+                if ma != &null && !is_null_addr(self._cg) && self._cg->may_alias {
                     var pq   = ""
                     var *pt? = cast<PointerType>(unwrap!(t))->pointee->canonical
                     if pt != &null && isa<QualifiedType>(pt) {
@@ -604,7 +704,7 @@ extend Speller {
                 // C++ function that is not noexcept does not convert to it.
                 if f->is_raw {
                     var nx = ""
-                    if self._cg == &null || !self._cg->opts.unwind {
+                    if is_null_addr(self._cg) || !self._cg->opts.unwind {
                         nx = " noexcept"
                     }
 
@@ -809,9 +909,9 @@ extend Speller {
                 // spellings of one value are template-argument-equivalent.
                 var n    = (v->vmag as usize)
                 var data = ""
-                var two = self._cg != &null
+                var two = !is_null_addr(self._cg)
                     && self._cg->tu != &null
-                    && unwrap!(self._cg->tu)->global_scope != &null
+                    && !is_null_addr(unwrap!(self._cg->tu)->global_scope)
                     && unwrap!(self._cg->tu)->global_scope->well_known()->two_word()
                 if two {
                     data = "::" + LowerTargets::lit_str(
@@ -1171,7 +1271,7 @@ extend Speller {
         var k:   usize = 0
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null || p->is_self && ext == &null {
+            if is_null_addr(p) || p->is_self && ext == &null {
                 continue
             }
 
@@ -1710,7 +1810,7 @@ extend Speller {
         var fixed       = true
         var pw:   usize = 64
         var *ci         = self._cg->ctx->ci
-        if ci != &null {
+        if !is_null_addr(ci) {
             fixed = if (sgn) => (ci->target.isize_is_fixed) else => ci->target.usize_is_fixed
             if ci->target.pointer_width != (0 as usize) {
                 pw = ci->target.pointer_width

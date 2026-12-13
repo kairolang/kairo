@@ -108,6 +108,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 
 /// One `R()->name(args)` in a body, where `R` is a zero-argument call of a
 /// method named `via`: a dyn call when `via` is a dyn method's name.
@@ -254,7 +255,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
 
         for var i: usize = 0; i < n->methods.size(); ++i {
             var *m = n->methods[i]
-            if m == &null
+            if is_null_addr(m)
                 || m->is_poisoned()
                 || (!m->is_method())
                 || m->is_operator
@@ -290,7 +291,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var *e = cd->derives_list.get(i)
-            if e == &null || e->base == &null || e->base->canonical == &null {
+            if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
                 continue
             }
 
@@ -362,7 +363,10 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
             var *m = cd->methods[i]
-            if m == &null || (!m->is_method()) || m->params.size() != 1 || m->return_type == &null {
+            if is_null_addr(m)
+                || (!m->is_method())
+                || m->params.size() != 1
+                || m->return_type == &null {
                 continue
             }
 
@@ -445,7 +449,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
             var s = CRTPCallScan(unwrap!(cctx))
             for var i: usize = 0; i < cd->methods.size(); ++i {
                 var *m = cd->methods[i]
-                if m == &null {
+                if is_null_addr(m) {
                     continue
                 }
 
@@ -474,7 +478,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
             var *bd = (*bases)[i]
             for var j: usize = 0; j < bd->methods.size(); ++j {
                 var *b = bd->methods[j]
-                if b == &null
+                if is_null_addr(b)
                     || (!b->is_method())
                     || b->is_operator
                     || b->generic_params.size() > 0
@@ -562,7 +566,7 @@ pub class CRTPHookCheck derives RecursiveASTVisitor<CRTPHookCheck> {
         for var i: usize = 1; i < a->params.size(); ++i {
             var *pa = a->params[i]
             var *pb = b->params[i]
-            if pa == &null || pb == &null || pa->type_ == &null || pb->type_ == &null {
+            if is_null_addr(pa) || is_null_addr(pb) || pa->type_ == &null || pb->type_ == &null {
                 return true // unresolved: never claim a difference.
             }
 

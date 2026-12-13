@@ -162,6 +162,7 @@ import Native::Thread::{
     sema_mint_counter,
     sema_mint_rank,
 }
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 import std
 import std::io
@@ -1052,7 +1053,7 @@ pub class InstantiationRegistry {
     /// Every specialization register_fn_spec recorded for `primary`, in
     /// registration order, appended to `out`.
     pub fn fn_specs_of(self, primary: *Decl?, out: *[*Decl]) {
-        if primary == &null || out == &null {
+        if primary == &null || is_null_addr(out) {
             return
         }
 
@@ -1107,7 +1108,7 @@ pub class InstantiationRegistry {
     /// sees `Store` but not `Store<bool>` would instantiate the primary for
     /// it, an ODR violation no linker reports.
     pub fn specs_of(self, primary: *Decl?, out: *[*Decl]) {
-        if primary == &null || out == &null {
+        if primary == &null || is_null_addr(out) {
             return
         }
 
@@ -1151,7 +1152,7 @@ pub class InstantiationRegistry {
     /// parameters are opaque here, so `*P` selects `<Q> Store<*Q>` with
     /// Q := P, and a bare `T` selects nothing.
     pub fn select_partial(self, primary: *Decl?, args: *[*Type], out_args: *[*Type?]) -> *Decl? {
-        if primary == &null || args == &null {
+        if primary == &null || is_null_addr(args) {
             return &null
         }
 
@@ -1303,7 +1304,7 @@ pub class InstantiationRegistry {
             for var i: usize = 0; i < ps->size(); ++i {
                 var own: [*Type?]
                 if self._matches((*ps)[i], *args, &own) && self._own_binds((*ps)[i], own) {
-                    if out_args != &null {
+                    if !is_null_addr(out_args) {
                         out_args->clear()
                         self._matches((*ps)[i], *args, out_args)
                     }
@@ -1385,7 +1386,7 @@ pub class InstantiationRegistry {
             return &null
         }
 
-        if out_args != &null {
+        if !is_null_addr(out_args) {
             out_args->clear()
             self._matches(best, *args, out_args)
         }
@@ -1437,7 +1438,7 @@ pub class InstantiationRegistry {
         var pats: [*Type]
         for var i: usize = 0; i < pat.size(); ++i {
             var *p = pat[i]
-            if p == &null || p->canonical == &null {
+            if is_null_addr(p) || p->canonical == &null {
                 return false
             }
 
@@ -1456,7 +1457,7 @@ pub class InstantiationRegistry {
 
         binds->clear()
         for var i: usize = 0; i < gps.size(); ++i {
-            if gps[i] != &null && gps[i]->is_pack {
+            if !is_null_addr(gps[i]) && gps[i]->is_pack {
                 if i + 1 != gps.size() || !m.pack_bound {
                     return false
                 }
@@ -1496,7 +1497,7 @@ pub class InstantiationRegistry {
         }
 
         for var i: usize = 0; i < gps.size(); ++i {
-            if gps[i] == &null {
+            if is_null_addr(gps[i]) {
                 continue
             }
 
@@ -1623,7 +1624,7 @@ pub class InstantiationRegistry {
     priv fn _any_dependent(self, const args: [*Type]) -> bool {
         for var i: usize = 0; i < args.size(); ++i {
             var *t = (args)[i]
-            if t != &null && (t->is_dependent() || t->is_instantiation_dependent()) {
+            if !is_null_addr(t) && (t->is_dependent() || t->is_instantiation_dependent()) {
                 return true
             }
         }
@@ -1715,7 +1716,7 @@ pub class InstantiationRegistry {
         if isa<SizeOfExpr>(e) || isa<AlignOfExpr>(e) {
             var *ta = if (isa<SizeOfExpr>(e)) => (cast<SizeOfExpr>(e)->type_arg)
                       else => cast<AlignOfExpr>(e)->type_arg
-            if ta == &null || ta->canonical == &null {
+            if is_null_addr(ta) || ta->canonical == &null {
                 return out
             }
 
@@ -1944,7 +1945,7 @@ pub class InstantiationRegistry {
         var sp            = decl_spec_args(special)
         var args: [*Type]
         for var i: usize = 0; i < sp.size(); ++i {
-            if sp[i] == &null || sp[i]->canonical == &null {
+            if is_null_addr(sp[i]) || sp[i]->canonical == &null {
                 return false
             }
 
@@ -2138,7 +2139,7 @@ pub class InstantiationRegistry {
     /// Every table row whose conformer is `conformer` (canonically, either
     /// side unqualified), in the order they were added, appended to `out`.
     pub fn rows_of(self, conformer: *Type?, out: *[*ConformanceRow]) {
-        if conformer == &null || out == &null {
+        if conformer == &null || is_null_addr(out) {
             return
         }
 
@@ -2295,7 +2296,7 @@ pub class InstantiationRegistry {
 
     /// The rows `by` declared, in declaration order, appended to `out`.
     pub fn declared_rows(self, by: *Decl?, out: *[*ConformanceRow]) {
-        if by == &null || out == &null {
+        if by == &null || is_null_addr(out) {
             return
         }
 
@@ -2338,7 +2339,7 @@ pub class InstantiationRegistry {
     /// `e`'s reached instances, in reach order, appended to `out`. A copy:
     /// a later TU's reach may still append to the entry's own list.
     pub fn reached_of(self, e: *InstanceEntry?, out: *[*InstanceEntry]) {
-        if e == &null || out == &null {
+        if e == &null || is_null_addr(out) {
             return
         }
 
@@ -2358,7 +2359,7 @@ pub class InstantiationRegistry {
             self._frozen_write("add_rows")
         }
 
-        if e == &null || rows == &null {
+        if e == &null || is_null_addr(rows) {
             return
         }
 
@@ -3126,7 +3127,7 @@ pub class InstantiationRegistry {
             self._frozen_write("drain")
         }
 
-        if out == &null {
+        if is_null_addr(out) {
             return
         }
 

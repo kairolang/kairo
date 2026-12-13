@@ -122,6 +122,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// What a generator value borrows that dies first: a temporary (`temp`),
@@ -176,7 +177,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     /// Each function starts clean: a local never crosses into a nested
     /// function's body, and comes back after it.
     fn visit_function_decl(self, n: *FunctionDecl) -> bool {
-        if n == &null || n->is_poisoned() {
+        if is_null_addr(n) || n->is_poisoned() {
             return false
         }
 
@@ -207,7 +208,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     }
 
     fn traverse_compound_stmt(self, n: *CompoundStmt) -> *CompoundStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -223,7 +224,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     }
 
     fn traverse_variable_decl(self, n: *VariableDecl) -> *VariableDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -262,7 +263,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     /// # the rules
 
     fn visit_return_stmt(self, n: *ReturnStmt) -> bool {
-        if n != &null {
+        if !is_null_addr(n) {
             self._check_return(n->value)
         }
 
@@ -270,7 +271,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
     }
 
     fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
-        if n == &null || n->op_token.kind != TokenKind::OpEqual {
+        if is_null_addr(n) || n->op_token.kind != TokenKind::OpEqual {
             return true
         }
 

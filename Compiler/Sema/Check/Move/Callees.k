@@ -65,6 +65,7 @@ import Sema::Foreign::ForeignInstantiate::{
     CxxMoveKind,
     CxxMoveVerdict,
 }
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 extend MoveCheck {
@@ -127,7 +128,7 @@ extend MoveCheck {
         if f->is_method() && self._callee_binds_receiver(n->callee) {
             var const_self = false
             for var i: usize = 0; i < f->params.size(); ++i {
-                if f->params[i] != &null && f->params[i]->is_self && f->params[i]->is_const {
+                if !is_null_addr(f->params[i]) && f->params[i]->is_self && f->params[i]->is_const {
                     const_self = true
                 }
             }
@@ -162,7 +163,7 @@ extend MoveCheck {
             var *x? = self._tu.strip_parens(es[a])
             var *u? = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(x)
             var addr = u != &null
-                && u->operand != &null
+                && !is_null_addr(u->operand)
                 && u->fix == Expressions::UnaryOperatorExpr::Fix::Prefix
                 && (u->is_mode_marker
                     || u->op_token.kind == TokenKind::OpAmp && u->resolved_op == &null)
@@ -250,7 +251,7 @@ extend MoveCheck {
 
             var *u? = dyn_cast_if_present<Expressions::UnaryOperatorExpr>(x)
             var addr = u != &null
-                && u->operand != &null
+                && !is_null_addr(u->operand)
                 && u->fix == Expressions::UnaryOperatorExpr::Fix::Prefix
                 && (u->is_mode_marker
                     || u->op_token.kind == TokenKind::OpAmp && u->resolved_op == &null)
@@ -283,7 +284,7 @@ extend MoveCheck {
                     break
                 }
 
-                if f->params[q] != &null && !f->params[q]->is_self {
+                if !is_null_addr(f->params[q]) && !f->params[q]->is_self {
                     idx += 1
                 }
             }
@@ -519,7 +520,9 @@ extend MoveCheck {
             var have = false
             // `&x` for a pointer parameter: the pointee is `x` itself.
             var skip = false
-            if idx < f->params.size() && f->params[idx] != &null && j <= def->move_out_path.size() {
+            if idx < f->params.size()
+                && !is_null_addr(f->params[idx])
+                && j <= def->move_out_path.size() {
                 var *fp = f->params[idx]
                 if fp->is_self && bound {
                     pl   = self._place(n->callee)
@@ -536,7 +539,7 @@ extend MoveCheck {
                         )
 
                         if u != &null
-                            && u->operand != &null
+                            && !is_null_addr(u->operand)
                             && u->fix == Expressions::UnaryOperatorExpr::Fix::Prefix
                             && (u->is_mode_marker
                                 || u->op_token.kind == TokenKind::OpAmp

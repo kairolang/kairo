@@ -200,6 +200,8 @@ import Sema::Check::CaptureAnalysis::{
 }
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
@@ -871,7 +873,7 @@ pub fn null_chain_place(c: *ChainExpr, upto: usize, through_safe: bool = false) 
 
     for var i: usize = 0; i <= upto; ++i {
         var *st = c->steps.get(i)
-        if st == &null
+        if is_null_addr(st)
             || (st->access_kind != ChainExpr::AccessKind::Dot
                 && !(through_safe && st->access_kind == ChainExpr::AccessKind::QuestionDot))
             || st->is_operator()
@@ -1194,7 +1196,7 @@ pub fn null_scan_no_inout(d: *Decl?) -> bool {
 
     var *f = cast<FunctionDecl>(d)
     for var i: usize = 0; i < f->params.size(); ++i {
-        if f->params[i] != &null && f->params[i]->mode == ParamMode::Inout {
+        if !is_null_addr(f->params[i]) && f->params[i]->mode == ParamMode::Inout {
             return false
         }
     }
@@ -1345,7 +1347,7 @@ pub fn null_scan_rhs_value(rhs: *Expr, scan: *NullLoopScan? = null) -> bool {
 
     if isa<Expressions::TypeCastExpr>(x) {
         var *tc = cast<Expressions::TypeCastExpr>(x)
-        if tc->target == &null || tc->target->canonical == &null {
+        if is_null_addr(tc->target) || tc->target->canonical == &null {
             return false
         }
 
@@ -1463,7 +1465,7 @@ pub fn null_scan_inout_at(d: *Decl?, i: usize, recv: bool) -> bool {
     }
 
     var *p = f->params[k]
-    return p != &null && p->mode == ParamMode::Inout && !p->is_pack
+    return !is_null_addr(p) && p->mode == ParamMode::Inout && !p->is_pack
 }
 
 /// The loop pre-scan (3.5): what one pass through a loop body may have
@@ -1488,7 +1490,7 @@ pub fn null_scan_inout_at(d: *Decl?, i: usize, recv: bool) -> bool {
 /// does not look into closures: their bodies do not run where they are
 /// written, and a by-pointer capture is followed elsewhere.
 pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
-    pub var sc:    *SemaContext
+    pub var sc:    *SemaContext   = unset_ptr<SemaContext>()
     pub var cands: [[*Decl]]
     pub var st:    NullScanState
     pub var loops: [NullScanLoop]
@@ -1886,7 +1888,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     /// closure's carrier); since the value may be kept past this pass, its
     /// pointer captures are lost at the head.
     fn visit_closure_expr(self, n: *Expressions::ClosureExpr) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return false
         }
 
@@ -1897,7 +1899,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     }
 
     fn visit_assign_operator_expr(self, n: *Expressions::AssignOperatorExpr) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return false
         }
 
@@ -1947,7 +1949,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     }
 
     fn visit_unary_operator_expr(self, n: *Expressions::UnaryOperatorExpr) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return false
         }
 
@@ -1974,7 +1976,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     }
 
     fn visit_binary_operator_expr(self, n: *Expressions::BinaryOperatorExpr) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return false
         }
 
@@ -2002,7 +2004,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     }
 
     fn visit_if_expr(self, n: *Expressions::IfExpr) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return false
         }
 
@@ -2020,7 +2022,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     }
 
     fn visit_match_expr(self, n: *Expressions::MatchExpr) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return false
         }
 
@@ -2041,7 +2043,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     }
 
     fn visit_try_catch_expr(self, n: *Expressions::TryCatchExpr) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return false
         }
 
@@ -2056,7 +2058,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
     }
 
     fn visit_call_expr(self, n: *Expressions::CallExpr) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return false
         }
 
@@ -2352,7 +2354,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 self.scan_expr(cast<Statements::ExpressionStmt>(s)->expr)
             } case StmtKind::DeclStmt {
                 var *d = cast<Statements::DeclStmt>(s)->decl
-                if d != &null && isa<VariableDecl>(d) {
+                if !is_null_addr(d) && isa<VariableDecl>(d) {
                     var *v = cast<VariableDecl>(d)
                     self.scan_expr(v->init)
                     self._declare(d, v->init, s->range)
@@ -2398,7 +2400,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 var *c = cast<Statements::ConditionalStmt>(s)
                 self.scan_expr(c->cond)
                 var s0 = self.st.copy()
-                if c->then_ != &null {
+                if !is_null_addr(c->then_) {
                     self.scan_stmt(c->then_)
                 }
 
@@ -2462,14 +2464,14 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 // everything the body may have done along the way.
                 var *t = cast<Statements::TryCatchStmt>(s)
                 var s0 = self.st.copy()
-                if t->try_body != &null {
+                if !is_null_addr(t->try_body) {
                     self.scan_stmt(t->try_body)
                 }
 
                 var end = self.st.copy()
                 self.st    = s0.copy()
                 self.taint = self.taint + 1
-                if t->try_body != &null {
+                if !is_null_addr(t->try_body) {
                     self.dispatch_stmt(t->try_body)
                 }
 
@@ -2490,7 +2492,7 @@ pub class NullLoopScan derives RecursiveASTVisitor<NullLoopScan> {
                 self.st = acc
             } case StmtKind::UnsafeBlockStmt {
                 var *u = cast<Statements::UnsafeBlockStmt>(s)
-                if u->body != &null {
+                if !is_null_addr(u->body) {
                     self.scan_stmt(u->body)
                 }
             } case StmtKind::FinallyStmt {
@@ -2525,7 +2527,7 @@ pub
 const NULL_READ_REFUSED: u8 = 2
 
 pub class NullnessFlow {
-    pub var sc: *SemaContext
+    pub var sc: *SemaContext = unset_ptr<SemaContext>()
     pub var tu: *TypeUtil?   = null
     /// The state here. Mixins read and replace it around branches.
     pub var env: NullEnv
@@ -3102,7 +3104,7 @@ pub class NullnessFlow {
 
             if isa<Expressions::SubscriptExpr>(x) {
                 var *b = cast<Expressions::SubscriptExpr>(x)->base
-                var *bt? = if (b != &null) => (canon_unqual(b->type_)) else => &null
+                var *bt? = if (!is_null_addr(b)) => (canon_unqual(b->type_)) else => &null
                 if bt != &null && isa<PointerType>(bt) {
                     return self._via(b)
                 }
@@ -4394,7 +4396,7 @@ pub class NullnessFlow {
     /// pushed (trap_end() must follow).
     fn trap_begin(self, n: *Expressions::BinaryOperatorExpr) -> bool {
         var *l = n->lhs
-        if l == &null || !isa<Expressions::BinaryOperatorExpr>(l) {
+        if is_null_addr(l) || !isa<Expressions::BinaryOperatorExpr>(l) {
             return false
         }
 
@@ -4404,7 +4406,7 @@ pub class NullnessFlow {
             return false
         }
 
-        if a->rhs == &null || n->rhs == &null {
+        if is_null_addr(a->rhs) || is_null_addr(n->rhs) {
             return false
         }
 

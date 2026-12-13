@@ -119,6 +119,8 @@ import Sema::SemaContext::{
     SemaContext,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::TokenKind::TokenKind
 
 /// The extension-visibility rule (Compiler/Spec/MemberLookup.md): TU `sc` sees `extend`
@@ -189,7 +191,7 @@ pub fn extension_decls_in(dc: *DeclContext?, out: *[*Declarations::ExtensionDecl
 
     for var i: usize = 0; i < dc->dc_decls.size(); ++i {
         var *d = *dc->dc_decls.get(i)
-        if d == &null {
+        if is_null_addr(d) {
             continue
         }
 
@@ -279,7 +281,7 @@ pub fn extension_target_leaf(e: *Declarations::ExtensionDecl?) -> string {
     }
 
     var *seg = ct->segments.get(ct->segments.size() - 1)
-    if seg == &null || seg->name == &null {
+    if is_null_addr(seg) || is_null_addr(seg->name) {
         return ""
     }
 
@@ -287,7 +289,7 @@ pub fn extension_target_leaf(e: *Declarations::ExtensionDecl?) -> string {
 }
 
 pub class MemberLookup {
-    pub var sc: *SemaContext
+    pub var sc: *SemaContext = unset_ptr<SemaContext>()
 
     /// This MemberLookup's own extension index, for a TU whose MemberLookups
     /// cannot share sc->ext_index (_ix).
@@ -313,7 +315,7 @@ pub class MemberLookup {
     /// whose extensions T is still resolving must not answer from an index
     /// built before they resolved.
     priv fn _ix(self) -> *ExtensionIndex {
-        if self.sc != &null && self.sc->ext_stable {
+        if !is_null_addr(self.sc) && self.sc->ext_stable {
             return &self.sc->ext_index
         }
 
@@ -346,7 +348,7 @@ pub class MemberLookup {
     /// The files of the build that may hold an `extend` block, in the
     /// graph's order: every Kairo TU but those that declare none.
     priv fn _extension_fids(self, out: *[u32]) {
-        if self.sc == &null || self.sc->g == &null {
+        if is_null_addr(self.sc) || is_null_addr(self.sc->g) {
             return
         }
 
@@ -561,7 +563,7 @@ pub class MemberLookup {
     /// `[X]?` at name level, as `extend <T> [T]` reaches every `[X]` through
     /// by_decl, and which instance runs is overload resolution's.
     priv static fn _type_key(c: *Type?) -> u64 {
-        if c != &null && isa<NullableType>(c) && cast<NullableType>(c)->inner != &null {
+        if c != &null && isa<NullableType>(c) && !is_null_addr(cast<NullableType>(c)->inner) {
             var *inner = cast<NullableType>(c)->inner
             var *ic? = canon_unqual(
                 if (inner->canonical != &null) => (inner->canonical) else => inner,
@@ -685,7 +687,7 @@ pub class MemberLookup {
     /// no witness, so the miss says "import it" rather than "no member".
     fn hidden_extension_members(self, c: *Type, name: DeclName, out: *[*Decl]) {
         var *e? = self.hidden_extension(c, name)
-        if e == &null || out == &null {
+        if e == &null || is_null_addr(out) {
             return
         }
 
@@ -733,7 +735,7 @@ pub class MemberLookup {
             // matches has that partial's members, not the primary's (an
             // instance carries the same choice; 2b below).
             var *root? = cast<RecordType>(c)->decl
-            if root != &null && !decl_is_instance(root) && self.sc != &null {
+            if root != &null && !decl_is_instance(root) && !is_null_addr(self.sc) {
                 var *b? = self.sc->record_body(c)
                 if b != &null {
                     root = b
@@ -1077,7 +1079,7 @@ pub class MemberLookup {
             //     The pattern is the partial specialization the registry
             //     selected for these args, when one was.
             if MemberLookup::unfilled(d) {
-                var *body? = if (self.sc != &null) => (self.sc->body_of(d)) else => pat
+                var *body? = if (!is_null_addr(self.sc)) => (self.sc->body_of(d)) else => pat
                 self._walk_record(body, name, spelling, out, seen, of)
                 return
             }
@@ -1303,12 +1305,12 @@ pub class MemberLookup {
             return false
         }
 
-        if sc == &null || sc->foreign == &null {
+        if is_null_addr(sc) || sc->foreign == &null {
             return false
         }
 
         var fid: i64 = -1
-        if sc->ctx != &null {
+        if !is_null_addr(sc->ctx) {
             fid = (sc->ctx->fid)
         }
 
@@ -1328,7 +1330,7 @@ pub class MemberLookup {
     /// define one `struct Base` left only "unknown type name 'Base'" under
     /// clang's redefinition error. The unresolved-name errors say why.
     static fn headers_failed(sc: *SemaContext) -> bool {
-        if sc == &null || sc->tu == &null || unwrap!(sc->tu)->header_set == &null {
+        if is_null_addr(sc) || sc->tu == &null || unwrap!(sc->tu)->header_set == &null {
             return false
         }
 
@@ -1391,7 +1393,7 @@ pub class MemberLookup {
                                out:  unsafe *[*DeclContext],
                                seen: *llvm::DenseSet<u64>) {
         var *c = self._peel(t)
-        if c == &null || !isa<RecordType>(c) {
+        if is_null_addr(c) || !isa<RecordType>(c) {
             return
         }
 
@@ -1410,7 +1412,7 @@ pub class MemberLookup {
     /// is unreachable from every file, its own included.
     fn declaring_scope(self, t: *Type, out: unsafe *[*DeclContext]) {
         var *c = self._peel(t)
-        if c == &null || !isa<RecordType>(c) {
+        if is_null_addr(c) || !isa<RecordType>(c) {
             return
         }
 
@@ -1520,7 +1522,7 @@ pub class MemberLookup {
 
     priv fn _peel(self, t: *Type) -> *Type {
         var *c = t
-        while c != &null {
+        while !is_null_addr(c) {
             if isa<PointerType>(c) {
                 c = cast<PointerType>(c)->pointee
                 continue
@@ -1629,8 +1631,8 @@ pub class MemberLookup {
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var *e = cd->derives_list.get(i)
-            if e != &null
-                && e->base != &null
+            if !is_null_addr(e)
+                && !is_null_addr(e->base)
                 && e->base->canonical != &null
                 && isa_and_present<GenericParamType>(
                     canon_unqual(e->base->canonical),
@@ -1649,7 +1651,7 @@ pub class MemberLookup {
                        out:            *[*Decl],
                        seen:           *llvm::DenseSet<u64>,
                        of:             *Type? = null) {
-        if e == &null || e->base == &null {
+        if e == &null || is_null_addr(e->base) {
             return
         }
 
@@ -1673,7 +1675,7 @@ pub class MemberLookup {
                 }
 
                 var *rd? = cast<RecordType>(bt)->decl
-                if rd != &null && !decl_is_instance(rd) && self.sc != &null {
+                if rd != &null && !decl_is_instance(rd) && !is_null_addr(self.sc) {
                     var *b? = self.sc->record_body(bt)
                     if b != &null {
                         rd = b

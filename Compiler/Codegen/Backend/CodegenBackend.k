@@ -131,6 +131,8 @@ import Optimize::PassRegistry::{
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Support::Ascii::string_from_ref
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Support::TimeReport::{
     TimeRegion,
     time_bill_since,
@@ -266,7 +268,7 @@ pub class CodegenBackend derives TokenFiller {
         if tu != &null {
             for var i: usize = 0; i < tu->imports.size(); ++i {
                 var **slot = tu->imports.at(i)
-                if slot == &null {
+                if is_null_addr(slot) {
                     continue
                 }
 
@@ -833,7 +835,7 @@ pub class CodegenBackend derives TokenFiller {
         inj->ksize  = self._ksize
         inj->arena  = self._arena
         var *ci = self._ctx->ci
-        if ci != &null {
+        if !is_null_addr(ci) {
             inj->agree_start(
                 ci->codegen.sema_agreement,
                 ci->codegen.sema_agreement_repair != 0,
@@ -875,11 +877,11 @@ const CODEGEN_GROUP: u8 = 11
 /// fan-out: the backend, the plan's tables, the merged PCH and the
 /// bytes each TU's VFS mounts.
 pub class CodegenRun {
-    pub var be:        *ClangBackend
-    pub var psym:      *PreprocessorSymbolTable
-    pub var instances: *InstantiationRegistry
-    pub var merged:    *CodegenPCH?             = null
-    pub var mounts:    CodegenMounts
+    pub var be: *ClangBackend = unset_ptr<ClangBackend>()
+    pub var psym: *PreprocessorSymbolTable = unset_ptr<PreprocessorSymbolTable>()
+    pub var instances: *InstantiationRegistry = unset_ptr<InstantiationRegistry>()
+    pub var merged: *CodegenPCH?  = null
+    pub var mounts: CodegenMounts
     /// Every record of the build by its C++ name, for the debug-name
     /// rewrite; null when the build emits no debug info.
     pub var dbg_names: *DebugNameIndex? = null
@@ -938,11 +940,11 @@ pub class CodegenRun {
 /// `streams`, which keeps it in TU order as well.
 pub class CodegenJob {
     pub var fid:   FileID
-    pub var ctx:   *ASTContext
+    pub var ctx:   *ASTContext         = unset_ptr<ASTContext>()
     pub var ksize: u32                 = 0
     pub var print: u8                  = 0 ///< CodegenBackend::set_print_cg
-    pub var path:  string                  ///< the TU's file name, for the printer
-    pub var sets:  [unsafe *HeaderSet]     ///< the implicit PCH's first (per-set fallback)
+    pub var path:  string ///< the TU's file name, for the printer
+    pub var sets:  [unsafe *HeaderSet] ///< the implicit PCH's first (per-set fallback)
     /// The interface PCH of this TU's flavour (Speller::interface_flavour),
     /// or null: the whole stream, as before it.
     pub var iface: *InterfacePCH? = null
@@ -1019,7 +1021,7 @@ pub class CodegenJob {
         a->locmap   = locmap
         a->reanchor = true
         var *ci = self.ctx->ci
-        if ci != &null {
+        if !is_null_addr(ci) {
             a->cxx_chain = ci->diag.cxx_chain
             // The library's own files are never the anchor: its root as the
             // resource layout places it, and the directories passed in its
@@ -1211,7 +1213,7 @@ pub enum QueueStep derives u8 {
 /// tail. Which worker ran a TU never shows: each writes only its own
 /// CodegenJob, and the driver reads them in TU order after the join.
 pub class CodegenQueue {
-    pub var run:  *CodegenRun
+    pub var run:  *CodegenRun = unset_ptr<CodegenRun>()
     pub var step: QueueStep   = QueueStep::Compile
     /// HashStream only: hash token positions too (ObjectCache::with_locs).
     pub var  with_locs: bool                      = false

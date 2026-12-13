@@ -75,6 +75,7 @@ import Sema::Check::Move::State::{
     MoveKind,
     MovedPart,
 }
+import Support::NullAddr::is_null_addr
 
 extend MoveCheck {
     /// Captures are reads in the ENCLOSING body (a moved-from binding cannot
@@ -84,7 +85,7 @@ extend MoveCheck {
     /// (ownership.md: a MOVE value captured by copy is moved in) then
     /// leaves the binding moved-from here.
     prot fn _walk_closure(self, n: *Expressions::ClosureExpr) -> *Expressions::ClosureExpr {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 

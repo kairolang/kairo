@@ -102,6 +102,8 @@ import Support::Ascii::{
     is_digit,
     is_hex_digit,
 }
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::TokenKind::TokenKind
 
 /// Lattice §1. The class of an ordered primitive pair.
@@ -556,7 +558,7 @@ pub fn literal_fits_int(lo:       u64,
 }
 
 pub class Conversion {
-    pub var sc: *SemaContext
+    pub var sc: *SemaContext = unset_ptr<SemaContext>()
     pub var tu: TypeUtil
     /// For the user rung's `op as` lookup only. An `op as` may be a member
     /// or an extension member, so the lookup yields both, plus the bases'.
@@ -904,7 +906,7 @@ pub class Conversion {
         var elems = self.tu.tuple_elems(tt)
         for var i: usize = 0; i < lit->elements.size(); ++i {
             var *el = lit->elements[i]
-            if el == &null || el->is_poisoned() || el->type_ == &null {
+            if is_null_addr(el) || el->is_poisoned() || el->type_ == &null {
                 return false
             }
 

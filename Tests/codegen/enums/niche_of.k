@@ -4,7 +4,8 @@
 // those left by a niche-filled ADT, a record's first field's, 0 otherwise.
 
 enum Color derives u8 { Red, Green, Blue }
-struct P { var a: i32 = 0; var p: *i32; }
+var pointee: i32 = 0
+struct P { var a: i32 = 0; var p: *i32 = &pointee; }
 enum Inst { A { x: i32 }, B }
 enum Spread { Lo = 1, Hi = 5 }
 

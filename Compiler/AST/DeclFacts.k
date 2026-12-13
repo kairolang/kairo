@@ -60,6 +60,7 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
     BuiltinType,
+    LaneVectorType,
     QualifiedType,
     RecordType,
     canon_has_const,
@@ -96,6 +97,7 @@ import AST::Node::Types::{
 }
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
@@ -247,7 +249,7 @@ pub fn decl_generic_params(d: *Decl?) -> FrozenList<*Declarations::GenericParamD
 /// parameters after it would be read as its elements.
 pub fn misplaced_pack(gps: FrozenList<*Declarations::GenericParamDecl>) -> *Declarations::GenericParamDecl? {
     for var i: usize = 0; i + 1 < gps.size(); ++i {
-        if gps[i] != &null && gps[i]->is_pack {
+        if !is_null_addr(gps[i]) && gps[i]->is_pack {
             return gps[i]
         }
     }
@@ -278,7 +280,7 @@ pub fn decl_unbounded(d: *Decl?) -> bool {
     var gps = decl_generic_params(d)
     for var i: usize = 0; i < gps.size(); ++i {
         var *gp = gps[i]
-        if gp == &null || gp->impl_bounds.size() > 0 || gp->derives_bounds.size() > 0 {
+        if is_null_addr(gp) || gp->impl_bounds.size() > 0 || gp->derives_bounds.size() > 0 {
             return false
         }
     }
@@ -1574,7 +1576,7 @@ pub fn record_has_user_ctor(rd: *Decl?) -> bool {
     var ms  = decl_methods(r)
     for var i: usize = 0; i < ms.size(); ++i {
         var *m = ms[i]
-        if m == &null || m->adt_role != Declarations::AdtRole::None || !decl_is_ctor_of(m, r) {
+        if is_null_addr(m) || m->adt_role != Declarations::AdtRole::None || !decl_is_ctor_of(m, r) {
             continue
         }
 
@@ -1618,7 +1620,7 @@ fn _value_init_zeroes_more(rd: *Decl?) -> bool {
     var fs = decl_fields(r)
     for var i: usize = 0; i < fs.size(); ++i {
         var *f = fs[i]
-        if f == &null || f->is_static() || !_field_takes_default(f) {
+        if is_null_addr(f) || f->is_static() || !_field_takes_default(f) {
             continue
         }
 
@@ -1637,7 +1639,7 @@ fn _value_init_zeroes_more(rd: *Decl?) -> bool {
 /// without an initializer (it would delete the default), and every base is
 /// one too.
 fn _braces_build(rd: *Decl?) -> bool {
-    if rd == &null || decl_is_imported(rd) {
+    if rd == &null || decl_is_imported(rd) || record_keeps_unset(rd) {
         return false
     }
 
@@ -1648,7 +1650,9 @@ fn _braces_build(rd: *Decl?) -> bool {
     var ms = decl_methods(rd)
     for var i: usize = 0; i < ms.size(); ++i {
         var *m = ms[i]
-        if m == &null || m->adt_role != Declarations::AdtRole::None || !decl_is_ctor_of(m, rd) {
+        if is_null_addr(m)
+            || m->adt_role != Declarations::AdtRole::None
+            || !decl_is_ctor_of(m, rd) {
             continue
         }
 
@@ -1667,7 +1671,7 @@ fn _braces_build(rd: *Decl?) -> bool {
     var fs = decl_fields(rd)
     for var i: usize = 0; i < fs.size(); ++i {
         var *f = fs[i]
-        if f != &null && !f->is_static() && f->is_const() && f->init == &null {
+        if !is_null_addr(f) && !f->is_static() && f->is_const() && f->init == &null {
             return false
         }
     }
@@ -1680,6 +1684,197 @@ fn _braces_build(rd: *Decl?) -> bool {
     }
 
     return true
+}
+
+/// `t` has no value to assume: `bool`, a mask (each lane is true or false)
+/// or a safe pointer `*T` (never null). Nothing builds one from nothing, so
+/// a field of it with no initializer in a record that declares no
+/// constructor stays unset until a local holding the record sets it.
+pub fn no_value_to_assume(t: *Type?) -> bool {
+    var *c? = if (t != &null && unwrap!(t)->canonical != &null) => (unwrap!(t)->canonical) else => t
+    c = canon_unqual(c)
+    var *b? = dyn_cast_if_present<BuiltinType>(c)
+    if b != &null {
+        return b->builtin == BuiltinKind::Bool
+    }
+
+    var *lv? = dyn_cast_if_present<LaneVectorType>(c)
+    if lv != &null {
+        return lv->is_mask
+    }
+
+    var *pt? = dyn_cast_if_present<PointerType>(c)
+    return pt != &null && !pt->is_unsafe_ptr
+}
+
+/// `rd` is a Kairo class or struct that declares no constructor and whose
+/// implicit default construction leaves a part unset: a field
+/// field_stays_unset holds for, or a base that is such a record. Its
+/// backend form has no default constructor, so C++ cannot build one with
+/// a safe pointer null; Kairo code builds it through the reserved
+/// constructor (InterfaceEmitter::_unset_ctors). A pattern answers for its
+/// instances, which see only the fields no argument decides: a field
+/// whose type is a generic parameter is not one.
+pub fn record_keeps_unset(rd: *Decl?) -> bool {
+    return _keeps_unset(rd, 0)
+}
+
+/// Field `f` stays unset when its record is built from nothing: an
+/// instance field with no initializer, not const, whose type through
+/// arrays has no value to assume or is a record record_keeps_unset holds
+/// for.
+pub fn field_stays_unset(f: *Declarations::FieldDecl?) -> bool {
+    return f != &null && _stays_unset_field(unwrap!(f), 0)
+}
+
+/// `t`, through arrays, is a record Kairo code builds from nothing with a
+/// part it spells out: one record_keeps_unset holds for (its reserved
+/// constructor), or an instance with a field instance_unset_arg names
+/// (Speller::value_init).
+pub fn type_keeps_unset(t: *Type?) -> bool {
+    return _type_keeps_unset(t, 0)
+}
+
+/// The argument of record instance `of` that field `f` of its pattern
+/// reads as, when that argument is a type type_keeps_unset holds for:
+/// `Box<R>`'s `var v: T` gives R. The pattern answers record_keeps_unset
+/// from its own fields, so only the instance knows; Kairo code then builds
+/// the field from that argument's own unset build. Null for a field with
+/// an initializer, one whose type is no generic parameter of the pattern
+/// (`[T; 2]`, `Box<T>`) or a pack's, and a record a constructor builds.
+pub fn instance_unset_arg(of: *Type?, f: *Declarations::FieldDecl?) -> *Type? {
+    return _instance_unset_arg(of, f, 0)
+}
+
+fn _type_keeps_unset(t: *Type?, depth: u32) -> bool {
+    if depth > 16 {
+        return false
+    }
+
+    var *c? = _element_canon(t, false)
+    if _keeps_unset(_named_record(c), depth) {
+        return true
+    }
+
+    var *rt? = dyn_cast_if_present<RecordType>(c)
+    if rt == &null || rt->args.size() == 0 {
+        return false
+    }
+
+    var fs = decl_fields(_named_record(c))
+    for var i: usize = 0; i < fs.size(); ++i {
+        if !is_null_addr(fs[i]) && _instance_unset_arg(c, fs[i], depth) != &null {
+            return true
+        }
+    }
+
+    return false
+}
+
+fn _instance_unset_arg(of: *Type?, f: *Declarations::FieldDecl?, depth: u32) -> *Type? {
+    var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(of))
+    if rt == &null || f == &null || depth > 16 {
+        return &null
+    }
+
+    var *rd? = _named_record(rt)
+    if !_ctorless_kairo_record(rd)
+        || f->is_static()
+        || f->is_anonymous_union
+        || !_field_takes_default(unwrap!(f)) {
+        return &null
+    }
+
+    var *ft? = if (unwrap!(f->type_)->canonical != &null) => (unwrap!(f->type_)->canonical) else => f->type_
+    var *g? = dyn_cast_if_present<GenericParamType>(canon_unqual(ft))
+    if g == &null || g->is_pack || _record_of(g->owner) != rd {
+        return &null
+    }
+
+    // args are flat with packs: an index past a pack is no argument's
+    var gps = decl_generic_params(rd)
+    var idx = g->param_index as usize
+    if idx >= gps.size() || idx >= rt->args.size() {
+        return &null
+    }
+
+    for var k: usize = 0; k <= idx; ++k {
+        if is_null_addr(gps[k]) || gps[k]->is_pack {
+            return &null
+        }
+    }
+
+    var *a = rt->args[idx]
+    return if (_type_keeps_unset(a, depth + 1)) => (a) else => &null
+}
+
+/// `rd` is a Kairo class or struct its implicit default constructor
+/// builds: written by the user, no enum payload, tuple or C layout, and
+/// declaring no constructor.
+fn _ctorless_kairo_record(rd: *Decl?) -> bool {
+    if rd == &null || decl_is_imported(rd) || rd->is_implicit {
+        return false
+    }
+
+    var *sd? = dyn_cast<Declarations::StructDecl>(rd)
+    if sd != &null
+        && (sd->is_adt_payload
+            || sd->is_null_type
+            || sd->tuple_arity > 0
+            || sd->has_ffi_linkage()) {
+        return false
+    }
+
+    if sd == &null && !isa<Declarations::ClassDecl>(rd) {
+        return false
+    }
+
+    var ms = decl_methods(rd)
+    for var i: usize = 0; i < ms.size(); ++i {
+        var *m = ms[i]
+        if !is_null_addr(m)
+            && m->adt_role == Declarations::AdtRole::None
+            && decl_is_ctor_of(m, rd) {
+            return false
+        }
+    }
+
+    return true
+}
+
+/// `depth` bounds the walk: a by-value cycle is TypeCycleCheck's error,
+/// which may not have poisoned it yet.
+fn _keeps_unset(rd0: *Decl?, depth: u32) -> bool {
+    var *rd? = _record_of(rd0)
+    if depth > 16 || !_ctorless_kairo_record(rd) {
+        return false
+    }
+
+    var fs = decl_fields(rd)
+    for var i: usize = 0; i < fs.size(); ++i {
+        var *f = fs[i]
+        if !is_null_addr(f) && _stays_unset_field(f, depth) {
+            return true
+        }
+    }
+
+    var bs = decl_bases(rd)
+    for var i: usize = 0; i < bs.size(); ++i {
+        if _type_keeps_unset(bs[i].base, depth + 1) {
+            return true
+        }
+    }
+
+    return false
+}
+
+fn _stays_unset_field(f: *Declarations::FieldDecl, depth: u32) -> bool {
+    if f->is_static() || f->is_anonymous_union || !_field_takes_default(f) {
+        return false
+    }
+
+    var *c? = _element_canon(f->type_, false)
+    return no_value_to_assume(c) || _type_keeps_unset(c, depth + 1)
 }
 
 /// `d`'s pattern for an instance, as representative() gives it.
@@ -1707,15 +1902,27 @@ pub fn list_init_refused(t: *Type?) -> bool {
 
 /// The field `f`, with no initializer and not const, is value-initialized
 /// by a `= T()` default member initializer (list_init_refused): what
-/// InterfaceEmitter's records write and EnumLayout's twins mirror.
+/// InterfaceEmitter's records write and EnumLayout's twins mirror. So is
+/// one whose type keeps a part unset (type_keeps_unset), which has no
+/// default constructor: a constructor that leaves it out builds it through
+/// that initializer (Speller::value_init).
 pub fn field_list_init_refused(f: *Declarations::FieldDecl) -> bool {
-    return _field_takes_default(f) && list_init_refused(f->type_)
+    return _field_takes_default(f) && (list_init_refused(f->type_) || type_keeps_unset(f->type_))
 }
 
 /// `f` has no initializer of its own and is not const: a constructor that
 /// leaves it out gives it its type's default.
 fn _field_takes_default(f: *Declarations::FieldDecl) -> bool {
-    return !f->is_const() && f->init == &null && f->type_ != &null
+    return !f->is_const() && !field_has_init(f) && f->type_ != &null
+}
+
+/// `f` has an initializer at its declaration: still in `init`, or what
+/// FieldInitLowering made of it (`init_fold`, `init_thunk`), which nulls
+/// `init`. Codegen runs after that lowering, so it must ask this.
+pub fn field_has_init(f: *Declarations::FieldDecl) -> bool {
+    return f->init != &null
+        || f->init_thunk != &null
+        || f->init_fold != Declarations::FieldFold::None
 }
 
 /// The Kairo enum with payloads `t` names (its pattern), else null. No
@@ -2000,7 +2207,7 @@ pub fn decl_safe_namesake_of(f: *Declarations::FunctionDecl?) -> *Declarations::
         var bases = decl_bases(todo[k])
         for var i: usize = 0; i < bases.size(); ++i {
             var *e = bases.get(i)
-            if e == &null || e->base == &null || e->base->canonical == &null {
+            if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
                 continue
             }
 
@@ -2119,7 +2326,7 @@ pub fn decl_is_cxx_handoff(f: *Declarations::FunctionDecl?, fallback: *ASTContex
     }
 
     var *p = f->params[0]
-    if p == &null || p->type_ == &null {
+    if is_null_addr(p) || p->type_ == &null {
         return false
     }
 
@@ -2155,6 +2362,15 @@ pub fn is_global_storage(v: *Declarations::VariableDecl?) -> bool {
     return dc->dc_kind == DeclContextKind::TranslationUnit
         || dc->dc_kind == DeclContextKind::Module
         || dc->is_type_scope()
+}
+
+/// `v` is a local whose fields delayed init follows from its construction
+/// to their first read (MoveCheck): no static storage, no `eval` constant.
+/// A record value it holds may leave a field unset
+/// (Substitution::why_no_default_leaving_unset); anywhere else the value is
+/// read where nothing tracks it, so every field must be given.
+pub fn holds_unset_fields(v: *Declarations::VariableDecl?) -> bool {
+    return v != &null && !is_global_storage(v) && v->storage != Declarations::StorageClass::Eval
 }
 
 /// `d` names static storage: a variable is_global_storage holds for, or a
@@ -2252,7 +2468,7 @@ pub fn decl_pack_param(d: *Decl?) -> *Declarations::ParamDecl? {
     var *f = cast<Declarations::FunctionDecl>(d)
     for var i: usize = 0; i < f->params.size(); ++i {
         var *p = f->params[i]
-        if p != &null && p->is_pack {
+        if !is_null_addr(p) && p->is_pack {
             return p
         }
     }
@@ -2299,7 +2515,7 @@ pub fn adt_pack_variant(en: *Declarations::EnumDecl?) -> *Declarations::EnumVari
 
     for var i: usize = 0; i < en->variants.size(); ++i {
         var *v = en->variants[i]
-        if v != &null && v->is_pack_expansion {
+        if !is_null_addr(v) && v->is_pack_expansion {
             return v
         }
     }
@@ -2318,7 +2534,7 @@ pub fn adt_pack_param(en: *Declarations::EnumDecl) -> usize {
 
     for var i: usize = 0; i < en->generic_params.size(); ++i {
         var *gp = en->generic_params[i]
-        if gp != &null && gp->is_pack {
+        if !is_null_addr(gp) && gp->is_pack {
             return i
         }
     }
@@ -2362,7 +2578,7 @@ pub fn adt_variant_at(en: *Declarations::EnumDecl?, i: usize) -> *Declarations::
     }
 
     var *last = en->variants[n - 1]
-    if last != &null && last->is_pack_expansion {
+    if !is_null_addr(last) && last->is_pack_expansion {
         return last
     }
 
@@ -2718,7 +2934,7 @@ pub fn place_has_const_root(e: *Expr?) -> bool {
                 continue
             }
 
-            var *bt? = if (sx->base != &null) => (sx->base->type_) else => &null
+            var *bt? = if (!is_null_addr(sx->base)) => (sx->base->type_) else => &null
             if bt == &null
                 || bt->canonical == &null
                 || !isa_and_present<FixedArrayType>(canon_unqual(bt->canonical)) {
@@ -2993,7 +3209,7 @@ pub fn fn_is_coroutine_protocol(f: *Declarations::FunctionDecl?) -> bool {
 /// One of `gps` is a pack or `: type` (fn_deduces_own_params).
 priv fn _generic_params_deduce(gps: FrozenList<*Declarations::GenericParamDecl>) -> bool {
     for var i: usize = 0; i < gps.size(); ++i {
-        if gps[i] == &null
+        if is_null_addr(gps[i])
             || gps[i]->is_pack
             || gps[i]->kind_bound == Declarations::GenericParamKindBound::Duck {
             return true

@@ -29,6 +29,7 @@ import Diagnostic::Registry::DiagID
 import Resolution::SearchRoot::read_module_pin_bytes
 import Sema::SemaContext::SemaContext
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
 
 pub class ModulePinCheck {
     pub var sc: *SemaContext
@@ -60,7 +61,7 @@ pub class ModulePinCheck {
             return true
         }
 
-        if tu->ctx == &null || tu->ctx->sm == &null {
+        if is_null_addr(tu->ctx) || is_null_addr(tu->ctx->sm) {
             return true
         }
 
@@ -83,7 +84,7 @@ pub class ModulePinCheck {
             return true
         }
 
-        if tu->ctx == &null || tu->ctx->sm == &null {
+        if is_null_addr(tu->ctx) || is_null_addr(tu->ctx->sm) {
             return true
         }
 

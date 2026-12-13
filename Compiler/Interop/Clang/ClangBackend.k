@@ -105,6 +105,7 @@ import Native::SharedVFS::{
 }
 import Support::Ascii::copy_strings
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
 import std
 import std::c_char
 
@@ -427,7 +428,7 @@ pub class ClangBackend {
     /// # Construction
 
     pub fn ClangBackend(self, ksm: *SourceManager, const cfg: ClangBackendConfig) {
-        if ksm == &null {
+        if is_null_addr(ksm) {
             kairo::std::ice_fail(
                 "ClangBackend: a valid Kairo SourceManager is required",
             )
@@ -657,7 +658,7 @@ pub class ClangBackend {
         self._arg(&argv, "-x")
         self._arg(&argv, xlang)
         self._arg(&argv, src)
-        if key != &null {
+        if !is_null_addr(key) {
             // The working directory reaches the line as the debug and
             // coverage compilation dirs (clang's driver adds them always),
             // but the object only records it under debug info or coverage

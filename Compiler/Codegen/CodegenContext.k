@@ -31,6 +31,8 @@ import AST::LangItems::HandlerKind
 import Codegen::Sink::EmitSink::EmitSink
 import Config::Target::ObjectFormat
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 
 pub enum CodegenPhase derives u8 {
     Ready = 0, ///< Context wired, nothing emitted.
@@ -115,7 +117,7 @@ pub class EmitOptions {
 }
 
 pub class CodegenContext {
-    pub var ctx:  *ASTContext
+    pub var ctx:  *ASTContext       = unset_ptr<ASTContext>()
     pub var tu:   *TranslationUnit?
     pub var sink: *EmitSink?
     /// PP symbol table: `module_base` segments are PP SymbolIDs, and the C++
@@ -160,11 +162,11 @@ pub class CodegenContext {
             sink->ice_ctx = ctx
         }
 
-        if ctx->ci != &null && ctx->ci->lang.unwind == 1 {
+        if !is_null_addr(ctx->ci) && ctx->ci->lang.unwind == 1 {
             self.opts.unwind = true
         }
 
-        if ctx->ci != &null {
+        if !is_null_addr(ctx->ci) {
             self.opts.warn_unproven_shift = ctx->ci->diag.wshift_count_unproven
             self.opts.target_triple  = ctx->ci->target.effective_triple.copy()
             self.opts.exe_link       = !ctx->ci->linker.shared && !ctx->ci->linker.compile_only

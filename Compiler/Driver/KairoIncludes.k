@@ -54,6 +54,7 @@ import Location::SourceManager::{
 import Optimize::DebugContext::DebugPassContext
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
 
 pub class DriverIncludeSource derives KairoIncludeSource {
     priv var _ksm:   *SourceManager
@@ -257,7 +258,7 @@ pub class DriverIncludeSource derives KairoIncludeSource {
         }
 
         for var i: usize = 0; i < self._sinks.size(); ++i {
-            if self._sinks[i] != &null {
+            if !is_null_addr(self._sinks[i]) {
                 @destroy self._sinks[i]
             }
         }

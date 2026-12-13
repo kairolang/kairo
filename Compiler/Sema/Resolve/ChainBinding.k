@@ -158,6 +158,8 @@ import Sema::Type::TypeUtil::{
     note_no_bound,
 }
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
@@ -188,7 +190,7 @@ pub class Anchor {
 }
 
 pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
-    pub var sc: *SemaContext
+    pub var sc: *SemaContext = unset_ptr<SemaContext>()
     var     ml: MemberLookup
 
     pub var n_bound:     usize = 0
@@ -428,7 +430,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// # The chain
 
     fn traverse_chain_expr(self, n: *ChainExpr) -> *ChainExpr {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -441,7 +443,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         var a = self._anchor_of_base(n)
         for var i: usize = 0; i < n->steps.size(); ++i {
             var *st = n->steps.get(i)
-            if st == &null {
+            if is_null_addr(st) {
                 break
             }
 
@@ -543,7 +545,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 var what = "a member"
                 if n->steps.size() > 0 {
                     var *st0 = n->steps.get(0)
-                    if st0 != &null && st0->name != &null {
+                    if !is_null_addr(st0) && st0->name != &null {
                         what = f"'{self.sc->ctx->get_spelling(unwrap!(st0->name)->name)}'"
                     }
                 }
@@ -593,7 +595,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         // is the whole anchor.
         if inner != &null && unwrap!(inner)->is_global_root() {
             var *last = unwrap!(inner)->steps.get(unwrap!(inner)->steps.size() - 1)
-            if last != &null
+            if !is_null_addr(last)
                 && last->resolved_decl != &null
                 && isa<Declarations::ModuleDecl>(unwrap!(last->resolved_decl)) {
                 return self._anchor_after(last->resolved_decl, last)
@@ -620,7 +622,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         }
 
         var *st0 = n->steps.get(0)
-        if st0 == &null || st0->access_kind != ChainExpr::AccessKind::ColonColon {
+        if is_null_addr(st0) || st0->access_kind != ChainExpr::AccessKind::ColonColon {
             return cell
         }
 
@@ -971,7 +973,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         var gps           = decl_generic_params(canon)
         for var i: usize = 0; i < gps.size(); ++i {
             var *gp = gps[i]
-            if gp == &null {
+            if is_null_addr(gp) {
                 continue
             }
 
@@ -2410,7 +2412,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     }
 
     fn traverse_conditional_stmt(self, n: *ConditionalStmt) -> *ConditionalStmt {
-        if n == &null || !n->is_eval {
+        if is_null_addr(n) || !n->is_eval {
             return RecursiveASTVisitor<ChainBinding>::traverse_conditional_stmt(
                 self,
                 n,
@@ -2421,7 +2423,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             return n
         }
 
-        if n->cond != &null {
+        if !is_null_addr(n->cond) {
             n->cond = unwrap!(self.dyn()->dispatch_expr(n->cond))
         }
 
@@ -2512,7 +2514,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         }
 
         var *c? = dyn_cast<ConstraintExpr>(e)
-        if c == &null || c->is_derives() || c->lhs == &null {
+        if c == &null || c->is_derives() || is_null_addr(c->lhs) {
             return
         }
 
@@ -2544,7 +2546,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     priv fn _constraint_names(self,
                               c:  *ConstraintExpr?,
                               gp: *Declarations::GenericParamDecl) -> bool {
-        if c == &null || c->lhs == &null {
+        if c == &null || is_null_addr(c->lhs) {
             return false
         }
 
@@ -2559,7 +2561,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
     /// Whether clause conjunct `c` constrains `gp`: the same declaration,
     /// or the same slot of the same owner seen through a redeclaration.
     priv fn _clause_on(self, c: *ConstraintExpr?, gp: *Declarations::GenericParamDecl?) -> bool {
-        if c == &null || c->is_derives() || c->lhs == &null || gp == &null {
+        if c == &null || c->is_derives() || is_null_addr(c->lhs) || gp == &null {
             return false
         }
 
@@ -2754,7 +2756,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var *e = cd->derives_list.get(i)
-            if e == &null || e->base == &null || e->base->canonical == &null {
+            if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
                 continue
             }
 
@@ -3026,7 +3028,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         // not an import of the extension but a declaration of what it asks
         // for, which only this file's own imports can add.
         if e != &null
-            && sm != &null
+            && !is_null_addr(sm)
             && e->gate != &null
             && extension_file_visible(
                 self.sc,
@@ -3057,7 +3059,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             ns.emit(self.sc, &b, at)
         }
 
-        if e != &null && sm != &null {
+        if e != &null && !is_null_addr(sm) {
             var epath = Path(sm->get_filename(e->range.start))
             var file  = epath.filename()
             b.note(
@@ -3239,7 +3241,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         }
 
         var *st0 = n->steps.get(0)
-        if st0 == &null
+        if is_null_addr(st0)
             || st0->name == &null
             || st0->access_kind != ChainExpr::AccessKind::ColonColon {
             return &null

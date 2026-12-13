@@ -93,6 +93,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// The place `e` names is the binder `d` itself or a field path of it
@@ -224,7 +225,7 @@ pub class ForCopyScan derives RecursiveASTVisitor<ForCopyScan> {
         // The value is computed first: `x.n = x.n + 1` reads, then writes.
         // The target itself is not a read, not even for `+=`: the old value
         // it reads feeds only the lost write.
-        if n->rhs != &null {
+        if !is_null_addr(n->rhs) {
             n->rhs = unwrap!(self.dyn()->dispatch_expr(n->rhs))
         }
 
@@ -325,7 +326,7 @@ pub class ForCopyLint derives RecursiveASTVisitor<ForCopyLint> {
     }
 
     fn traverse_ranged_for_stmt(self, n: *RangedForStmt) -> *RangedForStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -352,7 +353,7 @@ pub class ForCopyLint derives RecursiveASTVisitor<ForCopyLint> {
     }
 
     priv fn _check(self, n: *RangedForStmt) {
-        if n->is_eval || n->body == &null {
+        if n->is_eval || is_null_addr(n->body) {
             return
         }
 

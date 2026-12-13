@@ -85,6 +85,7 @@ import Parser::Shared::StringOperand::{
     refused_suffix_message,
 }
 import Support::FlagSet::FlagSet
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 import std::c_char
@@ -395,7 +396,7 @@ pub class <T: type> StmtParse {
             if isa<Statements::DeclStmt>(s) {
                 var *ds = cast<Statements::DeclStmt>(s)
 
-                if ds->decl != &null {
+                if !is_null_addr(ds->decl) {
                     self.dyn()->apply_annotations_to_decl(ds->decl, &annot)
                 }
             } else {

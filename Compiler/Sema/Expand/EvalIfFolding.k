@@ -221,6 +221,7 @@ import Sema::Type::LaneRules::{
 import Sema::Type::TargetFeatures::this_file_line_adds
 import Sema::Type::TypeUtil::TypeUtil
 import Support::FlagSet::FlagSet
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
@@ -328,7 +329,7 @@ pub class LateFoldRebind derives RecursiveASTVisitor<LateFoldRebind> {
     }
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
-        if n == &null || n->is_poisoned() {
+        if is_null_addr(n) || n->is_poisoned() {
             return true
         }
 
@@ -606,7 +607,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// have no per-instance form and are reported now.
     priv fn _per_instance_error(self, i: usize) -> bool {
         var *entry = unwrap!(self.sc->tu)->deferred_macro_errors.get(i)
-        if entry->code != (DiagID::R010E as u32) || self.ctx->sm == &null {
+        if entry->code != (DiagID::R010E as u32) || is_null_addr(self.ctx->sm) {
             return false
         }
 
@@ -654,7 +655,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         var hits:  u32            = 0
         var *c?                   = n
         while c != &null {
-            if c->then_ != &null && c->then_->range.contains(at) {
+            if !is_null_addr(c->then_) && c->then_->range.contains(at) {
                 found = c->then_
                 hits += 1
             }
@@ -735,7 +736,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         var *entry = unwrap!(self.sc->tu)->deferred_macro_errors.get(i)
         if entry->code == (DiagID::R013E as u32) {
             var nm = string()
-            if self.ctx->sm != &null {
+            if !is_null_addr(self.ctx->sm) {
                 nm = self.ctx->sm->get_text(entry->name)
             }
 
@@ -1056,7 +1057,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         var synth         = LowerSynth(self.sc)
         for var i: usize = 0; i < self._decided.size(); ++i {
             var *c = self._decided[i]
-            if c == &null {
+            if is_null_addr(c) {
                 continue
             }
 
@@ -1107,7 +1108,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             var rs = self.dyn()->transform_stmt(taken->body[i])
             for var j: usize = 0; j < rs.size(); ++j {
                 var *ds? = dyn_cast<DeclStmt>(rs[j])
-                if ds != &null && ds->decl != &null {
+                if ds != &null && !is_null_addr(ds->decl) {
                     out.push(ds->decl)
                     continue
                 }
@@ -1153,7 +1154,9 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 var *ds? = dyn_cast<DeclStmt>(item.as_stmt())
                 // Only a fold puts a non-variable DeclStmt at file scope: the
                 // parser makes every other declaration a Decl item.
-                if ds != &null && ds->decl != &null && !isa<Declarations::VariableDecl>(ds->decl) {
+                if ds != &null
+                    && !is_null_addr(ds->decl)
+                    && !isa<Declarations::VariableDecl>(ds->decl) {
                     buf.push(TopLevelItem::from_decl(ds->decl))
                     continue
                 }
@@ -1185,7 +1188,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         var found                  = false
         self._decided.clear()
         self._decided_val.clear()
-        while c != &null && !found {
+        while !is_null_addr(c) && !found {
             self._why          = ""
             self._why_at       = &null
             self._why_decl     = &null
@@ -1359,7 +1362,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         while i > 0 {
             i -= 1
             var *dc = self._dcs[i]
-            if dc == &null || (records_only && !dc->is_type_scope()) {
+            if is_null_addr(dc) || (records_only && !dc->is_type_scope()) {
                 continue
             }
 
@@ -1406,7 +1409,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// scope, a module body): where a branch's `var` is a field.
     priv fn _record_of_top(self) -> *Decl? {
         var *dc = self._dcs[self._dcs.size() - 1]
-        if dc == &null || !dc->is_type_scope() {
+        if is_null_addr(dc) || !dc->is_type_scope() {
             return &null
         }
 
@@ -1444,12 +1447,12 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// link itself: it is the deferred `eval if`, not a statement to fold.
     priv fn _walk_branches(self, head: *ConditionalStmt) {
         var *c = head
-        while c != &null {
-            if c->cond != &null {
+        while !is_null_addr(c) {
+            if !is_null_addr(c->cond) {
                 c->cond = unwrap!(self.dyn()->transform_expr(c->cond))
             }
 
-            if c->then_ != &null {
+            if !is_null_addr(c->then_) {
                 c->then_ = cast<CompoundStmt>(
                     unwrap!(self.dyn()->transform_stmt_scalar(c->then_)),
                 )
@@ -1491,7 +1494,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         var *b = cast<CompoundStmt>(s)
         for var i: usize = 0; i < b->body.size(); ++i {
             var *st = b->body[i]
-            if st == &null {
+            if is_null_addr(st) {
                 continue
             }
 
@@ -1505,7 +1508,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             }
 
             var *ds = cast<DeclStmt>(st)
-            if ds->decl == &null || !isa<Declarations::VariableDecl>(ds->decl) {
+            if is_null_addr(ds->decl) || !isa<Declarations::VariableDecl>(ds->decl) {
                 continue
             }
 
@@ -1542,7 +1545,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         var *b = cast<CompoundStmt>(s)
         for var i: usize = 0; i < b->body.size(); ++i {
             var *st = b->body[i]
-            if st == &null {
+            if is_null_addr(st) {
                 continue
             }
 
@@ -1556,7 +1559,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             }
 
             var *d = cast<DeclStmt>(st)->decl
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -1592,7 +1595,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     /// nested `eval if`'s included: one row per (declaration, branch).
     priv fn _file_arms(self, at: usize, head: *Stmt) {
         var *c = cast<ConditionalStmt>(head)
-        while c != &null {
+        while !is_null_addr(c) {
             self._file_decls(at, c->then_, c->then_)
             if c->else_ == &null {
                 break
@@ -1615,7 +1618,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
         if isa<DeclStmt>(s) {
             var *d = cast<DeclStmt>(s)->decl
-            if d != &null {
+            if !is_null_addr(d) {
                 self.sc->eval_branches.add_decl(at, unwrap!(arm), d)
             }
 
@@ -2235,11 +2238,11 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     priv fn _trait_fact(self, n: *TypeTraitExpr) -> FoldVal {
         var *e  = n
         var *ta = n->type_arg
-        if ta != &null && ta->waits_for_fold() {
+        if !is_null_addr(ta) && ta->waits_for_fold() {
             return self._defer(e, self._waiting_why())
         }
 
-        if ta == &null || ta->canonical == &null {
+        if is_null_addr(ta) || ta->canonical == &null {
             return self._no(e, "the type of this fact is not resolved")
         }
 
@@ -2348,7 +2351,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         if cd != &null {
             for var i: usize = 0; i < cd->derives_list.size(); ++i {
                 var *be = cd->derives_list.get(i)
-                if be == &null || be->base == &null {
+                if is_null_addr(be) || is_null_addr(be->base) {
                     continue
                 }
 
@@ -2370,7 +2373,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         if fields != &null {
             for var i: usize = 0; i < fields->size(); ++i {
                 var *fd = (*fields)[i]
-                if fd == &null || fd->is_static() || fd->type_ == &null {
+                if is_null_addr(fd) || fd->is_static() || fd->type_ == &null {
                     continue
                 }
 
@@ -2386,13 +2389,13 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         if en != &null {
             for var i: usize = 0; i < en->variants.size(); ++i {
                 var *v = en->variants[i]
-                if v == &null {
+                if is_null_addr(v) {
                     continue
                 }
 
                 for var j: usize = 0; j < v->payload.size(); ++j {
                     var *pf = v->payload[j]
-                    if pf == &null || pf->type_ == &null {
+                    if is_null_addr(pf) || pf->type_ == &null {
                         continue
                     }
 
@@ -2693,7 +2696,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
         if isa<DeclStmt>(s) {
             var *d = cast<DeclStmt>(s)->decl
-            if d != &null {
+            if !is_null_addr(d) {
                 self._dropped.push(d)
             }
 
@@ -2766,7 +2769,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         buf.set_allocator(&self.ctx->ast_alloc)
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d == &null || self._is_dropped(d) {
+            if is_null_addr(d) || self._is_dropped(d) {
                 continue
             }
 
@@ -2794,7 +2797,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         var moved = false
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d != &null
+            if !is_null_addr(d)
                 && (isa<Declarations::VariableDecl>(d)
                     || isa<Declarations::FunctionDecl>(d)
                     || isa<Declarations::FieldDecl>(d)) {
@@ -2824,7 +2827,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -2881,7 +2884,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         var moved = false
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d != &null
+            if !is_null_addr(d)
                 && (isa<Declarations::VariableDecl>(d)
                     || isa<Declarations::FunctionDecl>(d)
                     || isa<Declarations::FieldDecl>(d)) {
@@ -2904,7 +2907,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         rest.set_allocator(&self.ctx->ast_alloc)
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -2962,10 +2965,10 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         for var j: usize = kept; j < n; ++j {
             var *f = all[j]
             var at = kept
-            if f != &null && f->range.start.is_valid() {
+            if !is_null_addr(f) && f->range.start.is_valid() {
                 for var k: usize = 0; k < kept; ++k {
                     var *o = all[k]
-                    if o != &null
+                    if !is_null_addr(o)
                         && o->range.start.is_valid()
                         && f->range.start.raw() < o->range.start.raw() {
                         at = k
@@ -3068,7 +3071,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         var unsafe *nt = self.ctx->alloc_init_cleanup<SymbolTable>(self.ctx)
         for var i: usize = 0; i < es.size(); ++i {
             var *cell = es[i].cell
-            if cell == &null {
+            if is_null_addr(cell) {
                 continue
             }
 

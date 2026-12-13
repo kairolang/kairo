@@ -35,6 +35,7 @@ import AST::Node::Base::{
 }
 import Location::SourceRange::SourceRange
 import Support::FlagSet::FlagSet
+import Support::NullAddr::unset_ptr
 
 /// discriminates the syntactic and semantic origin of a `LexicalScope`.
 ///
@@ -66,7 +67,7 @@ pub enum ScopeKind derives u8 {
 /// expressions to their specific declaration sites before full symbol resolution.
 pub class LocalBinding {
     pub var name:      string ///< identifier name as written in source.
-    pub var decl:      *Decl ///< the AST node (VarDecl, ParamDecl, etc.) this name binds to.
+    pub var decl:      *Decl       = unset_ptr<Decl>() ///< the AST node (VarDecl, ParamDecl, etc.) this name binds to.
     pub var range:     SourceRange ///< location of the identifier token at the binding site.
     pub var is_param:  bool        = false
     pub var is_tparam: bool        = false ///< true if this binding represents a generic type parameter.
@@ -168,7 +169,7 @@ pub class LexicalScope {
 /// separate hoisted scope or by querying a `DeclContext` directly.
 pub class ScopeStack {
     priv var _top: *LexicalScope?
-    pub var  ctx:  *ASTContext
+    pub var  ctx:  *ASTContext    = unset_ptr<ASTContext>()
 
     fn ScopeStack(self) {
         self._top = &null

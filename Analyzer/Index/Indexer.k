@@ -116,6 +116,7 @@ import Sema::SemaContext::{
 }
 import Sema::SemaDump::sema_dump_decl_name
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
@@ -715,7 +716,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
         if (d == &null)
             || (!d->range.start.is_valid())
             || (self.sc == &null)
-            || (self.sc->g == &null) {
+            || (is_null_addr(self.sc->g)) {
             return false
         }
 
@@ -940,7 +941,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
         var *c = n
         for var i: usize = 0; i < c->segments.size(); ++i {
             var *sg = c->segments.get(i)
-            if sg->name == &null {
+            if is_null_addr(sg->name) {
                 continue
             }
 
@@ -987,7 +988,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
 
     pub fn visit_call_expr(self, n: *Expressions::CallExpr) -> bool {
         var *c = n
-        if c->callee == &null {
+        if is_null_addr(c->callee) {
             return true
         }
 
@@ -1042,7 +1043,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     /// after the base, where OperatorLowering puts it too, and the `]` is
     /// the last byte of the node.
     pub fn visit_subscript_expr(self, n: *Expressions::SubscriptExpr) -> bool {
-        if (n->resolved_op == &null) || (n->base == &null) || n->base->range.is_invalid() {
+        if (n->resolved_op == &null) || (is_null_addr(n->base)) || n->base->range.is_invalid() {
             return true
         }
 
@@ -1069,7 +1070,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     /// `unsafe &x`, `unsafe *p`: the operator the block permits is bold too.
     pub fn visit_unsafe_expr(self, n: *Expressions::UnsafeExpr) -> bool {
         var *e = n->operand
-        if (e != &null) && isa<Expressions::UnaryOperatorExpr>(e) {
+        if (!is_null_addr(e)) && isa<Expressions::UnaryOperatorExpr>(e) {
             self.op_mod_(
                 cast<Expressions::UnaryOperatorExpr>(e)->op_token,
                 tm_unsafe(),

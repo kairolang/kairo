@@ -61,6 +61,7 @@ import Codegen::Plan::EmitPlan::{
 import Codegen::Plan::Layout
 import Codegen::Plan::Roots
 import Codegen::Spell::Spell::Speller
+import Support::NullAddr::is_null_addr
 
 extend EmitPlan {
     /// # Witnesses (Compiler/Spec/Witnesses.md#emission)
@@ -312,7 +313,7 @@ extend EmitPlan {
         }
 
         var *k = e->args[0]
-        if k == &null || k->is_dependent() {
+        if is_null_addr(k) || k->is_dependent() {
             return
         }
 
@@ -335,7 +336,7 @@ extend EmitPlan {
         }
 
         var *gs = unwrap!(self._cg->tu)->global_scope
-        if gs == &null {
+        if is_null_addr(gs) {
             return
         }
 
@@ -454,7 +455,7 @@ extend EmitPlan {
         Speller::impl_bounds(DeclFacts::decl_requires_clause(f), &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var *c = cs[i]
-            if c->rhs == &null
+            if is_null_addr(c->rhs)
                 || c->rhs->canonical == &null
                 || !isa_and_present<RecordType>(canon_unqual(c->rhs->canonical)) {
                 continue
@@ -478,7 +479,7 @@ extend EmitPlan {
 
         for var j: usize = 0; j < f->params.size(); ++j {
             var *p = f->params[j]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -499,7 +500,7 @@ extend EmitPlan {
     priv fn _native_witness_params(self, k: usize, f: *Declarations::FunctionDecl) {
         for var j: usize = 0; j < f->params.size(); ++j {
             var *p = f->params[j]
-            if p != &null && !p->is_self && p->mode != ParamMode::Value {
+            if !is_null_addr(p) && !p->is_self && p->mode != ParamMode::Value {
                 self._witness_dep(k, p->type_)
             }
         }

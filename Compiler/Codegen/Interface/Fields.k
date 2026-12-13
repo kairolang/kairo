@@ -42,6 +42,7 @@ import Codegen::Interface::InterfaceEmitter::InterfaceEmitter
 import Codegen::Plan::EmitPlan::PlanTier
 import Codegen::Spell::Spell::Speller
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 extend InterfaceEmitter {
@@ -170,7 +171,7 @@ extend InterfaceEmitter {
         var n    = 0
         for var i: usize = 0; i < sd->fields.size(); ++i {
             var *f = sd->fields[i]
-            if f == &null || f->is_static() || f->type_ == &null {
+            if is_null_addr(f) || f->is_static() || f->type_ == &null {
                 continue
             }
 
@@ -263,6 +264,12 @@ extend InterfaceEmitter {
             var lt = if (arr) => (self._spell->_type(leaf, &null, d))
                      else => self._spell->_type(f->type_, &null, d)
             var dflt = if (arr) => ("") else => self._member_default_value(f, d, true)
+            // a record that keeps a part unset has no default constructor
+            var zero = "return __kairo_t();"
+            if DeclFacts::type_keeps_unset(leaf) {
+                zero = "return " + self._spell->value_init(leaf, &null, d) + ";"
+            }
+
             var vals = ""
             for var j: u64 = 0; j < n; ++j {
                 var m = f"__kairo_m{k}"
@@ -273,7 +280,7 @@ extend InterfaceEmitter {
                 // The field's own default for this slot: an array's leaf
                 // from its element thunk, a constant or a thunk as the
                 // member's initializer has it, else a value-initialized one.
-                var own = "return __kairo_t();"
+                var own = zero.copy()
                 if arr
                     && f->init_fold == Declarations::FieldFold::Elems
                     && (j as usize) < f->init_elems.size() {
@@ -287,7 +294,7 @@ extend InterfaceEmitter {
                 // A template lambda: its type `__kairo_t` is dependent, so a branch
                 // not taken is never checked (a field type with no default),
                 // and `__kairo_t()` is one word where `signed int()` is two.
-                var pick = "[&]<class __kairo_t = " + lt + ">() -> __kairo_t { if constexpr (__is_same(__remove_cvref(" + m + "), " + mw + ")) { " + own + " } else if constexpr (__is_same(__remove_cvref(" + m + "), " + mz + ")) { return __kairo_t(); } else { return static_cast<" + m + "&&>(" + v + "); } }()"
+                var pick = "[&]<class __kairo_t = " + lt + ">() -> __kairo_t { if constexpr (__is_same(__remove_cvref(" + m + "), " + mw + ")) { " + own + " } else if constexpr (__is_same(__remove_cvref(" + m + "), " + mz + ")) { " + zero + " } else { return static_cast<" + m + "&&>(" + v + "); } }()"
                 vals += if (j == 0) => (pick) else => ", " + pick
                 k += 1
             }
@@ -307,6 +314,135 @@ extend InterfaceEmitter {
                 d,
             ) + "(" + mw + ps + ") noexcept" + ini + " {}",
         )
+    }
+
+    /// # A record that leaves a field unset
+
+    /// A record that declares no constructor and leaves a field unset
+    /// (DeclFacts::record_keeps_unset) has no default constructor, so C++
+    /// cannot build one with a safe pointer null. Two public constructors
+    /// stand instead. The reserved one takes only the tag: Kairo code
+    /// builds `var r: R` and `R()` through it, and the parts it leaves
+    /// unset are what delayed init follows (a field value-initialized, a
+    /// record field or base through its own reserved one). The other takes
+    /// every part that may stay unset, each such base whole and then each
+    /// such field in storage order: what C++ builds one with.
+    ///
+    ///   struct __kairo_unset { explicit __kairo_unset() = default; };
+    ///   explicit R(__kairo_unset) : B(typename B::__kairo_unset{}), ok{}, in(I(typename I::__kairo_unset{})) {}
+    ///   R(B __kairo_b0, bool ok, I in) : B(static_cast<B&&>(__kairo_b0)), ok(static_cast<decltype(ok)&&>(ok)), in(...) {}
+    ///
+    /// An array field is taken by reference and copied element by element.
+    prot fn _unset_ctors(self, d: *Decl, at: SourceRange) {
+        var tag  = LowerTargets::unset_ctor_tag()
+        var name = self._spell->leaf(d)
+        var rini = ""
+        var ps   = ""
+        var aini = ""
+        var np   = 0 as usize
+        var all  = true
+        var bs   = DeclFacts::decl_bases(d)
+        for var i: usize = 0; i < bs.size(); ++i {
+            var *bt? = bs[i].base
+            if bt == &null || !DeclFacts::type_keeps_unset(bt) {
+                continue
+            }
+
+            var bty = self._spell->_type(bt, &null, d)
+            var pn  = f"__kairo_b{i}"
+            rini += if (rini.size() == 0) => (" : ") else => ", "
+            rini += bty.copy() + "(" + self._spell->value_init(bt, &null, d) + ")"
+            ps += if (ps.size() == 0) => ("") else => ", "
+            ps += bty.copy() + " " + pn
+            aini += if (aini.size() == 0) => (" : ") else => ", "
+            aini += bty.copy() + "(static_cast<" + bty + "&&>(" + pn + "))"
+            np += 1
+        }
+
+        var fields = DeclFacts::decl_stored_fields(d)
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *f = fields[i]
+            if is_null_addr(f) || !DeclFacts::field_stays_unset(f) {
+                continue
+            }
+
+            var lf  = self._spell->leaf(f)
+            var *c? = canon_unqual(unwrap!(f->type_)->canonical)
+            var arr = isa_and_present<FixedArrayType>(c)
+            rini += if (rini.size() == 0) => (" : ") else => ", "
+            if DeclFacts::type_keeps_unset(f->type_) {
+                var vi = self._spell->value_init(f->type_, &null, d)
+                if !arr {
+                    vi = "(" + vi + ")"
+                }
+
+                rini += lf.copy() + vi
+            } else {
+                rini += lf.copy() + "{}"
+            }
+
+            // shortcut: no C++ constructor takes an array whose length is a
+            // value parameter, add one if such a field shows up
+            if arr && Speller::param_extent(c) {
+                all = false
+            }
+
+            ps += if (ps.size() == 0) => ("") else => ", "
+            aini += if (aini.size() == 0) => (" : ") else => ", "
+            if arr {
+                ps += "decltype(" + name.copy() + "::" + lf + ") const& " + lf
+                aini += lf.copy() + self._elem_copy(c, lf)
+            } else {
+                ps += self._spell->decl(f->type_, lf, &null, d)
+                aini += lf.copy() + "(static_cast<decltype(" + lf + ")&&>(" + lf + "))"
+            }
+
+            np += 1
+        }
+
+        // In a class template both are member templates: the instance's
+        // explicit instantiation (`template class X<A>;`) builds every
+        // other member, and a field whose type is a parameter, which
+        // neither names, would take `T m {}` at an argument with no default
+        // (Speller::value_init builds that instance another way).
+        var tpl = ""
+        if DeclFacts::decl_is_generic(d) || DeclFacts::decl_in_generic_owner(d) {
+            tpl = "template <class = void> "
+        }
+
+        self._cg->out()->spell(
+            at,
+            "struct " + tag + " { explicit " + tag + "() = default; }; " + tpl.copy() + "explicit " + name + "(" + tag + ")" + rini + " {}",
+        )
+
+        if all && np > 0 {
+            var head = if (np == 1) => ("explicit ") else => ""
+            self._cg->out()->spell(
+                at,
+                tpl + head + name + "(" + ps + ")" + aini + " {}",
+            )
+        }
+    }
+
+    /// The braces that copy array `t` from the array `e` names, element by
+    /// element (`{e[0], e[1]}`, an inner array its own braces): a C++ array
+    /// member is not built from another array.
+    priv fn _elem_copy(self, t: *Type?, const e: string) -> string {
+        var *a? = dyn_cast_if_present<FixedArrayType>(canon_unqual(t))
+        if a == &null {
+            return e.copy()
+        }
+
+        var s = "{"
+        for var i: u64 = 0; i < a->size_bits; ++i {
+            if i > 0 {
+                s += ", "
+            }
+
+            s += self._elem_copy(a->element, e.copy() + f"[{i}]")
+        }
+
+        return s + "}"
     }
 
     /// `{t0(), t1()}` for array type `at`, each leaf the next of `f`'s
@@ -386,7 +522,7 @@ extend InterfaceEmitter {
 
         var methods = DeclFacts::decl_methods(d)
         for var i: usize = 0; i < methods.size(); ++i {
-            if methods[i] != &null && methods[i]->ci_split > 0 {
+            if !is_null_addr(methods[i]) && methods[i]->ci_split > 0 {
                 return true
             }
         }
@@ -398,7 +534,7 @@ extend InterfaceEmitter {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *nd = *dc->dc_decls.get(i)
-            if nd != &null && self._has_split_ctor(Speller::rep(nd)) {
+            if !is_null_addr(nd) && self._has_split_ctor(Speller::rep(nd)) {
                 return true
             }
         }
@@ -770,7 +906,7 @@ extend InterfaceEmitter {
         var s = ""
         for var i: usize = 0; i < m->params.size(); ++i {
             var *p = m->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -800,7 +936,7 @@ extend InterfaceEmitter {
         var fields = DeclFacts::decl_fields(d)
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields[i]
-            if f == &null || !f->is_static() || f->is_anonymous_union {
+            if is_null_addr(f) || !f->is_static() || f->is_anonymous_union {
                 continue
             }
 
@@ -819,7 +955,7 @@ extend InterfaceEmitter {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *nd = *dc->dc_decls.get(i)
-            if nd == &null {
+            if is_null_addr(nd) {
                 continue
             }
 
@@ -839,7 +975,7 @@ extend InterfaceEmitter {
         var fields = DeclFacts::decl_fields(d)
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields[i]
-            if f != &null
+            if !is_null_addr(f)
                 && f->is_static()
                 && !f->is_anonymous_union
                 && self._dynamic_static(f, d) {
@@ -854,7 +990,7 @@ extend InterfaceEmitter {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *nd = *dc->dc_decls.get(i)
-            if nd != &null && self._has_dynamic_statics(Speller::rep(nd)) {
+            if !is_null_addr(nd) && self._has_dynamic_statics(Speller::rep(nd)) {
                 return true
             }
         }

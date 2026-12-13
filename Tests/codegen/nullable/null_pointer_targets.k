@@ -64,9 +64,13 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 
 // BEGIN-GENERATED-CHECKS(DIAG) mode=diag -- regenerate with Tests/gen_checks.py, do not hand-edit
-// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --allow-empty
-// DIAG-NOT: error [
-// DIAG-NOT: warning [
+// RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --implicit-check-not="error [" --implicit-check-not="warning ["
+// DIAG: {{.*}}:43:8: warning [SC403W]: comparing a safe pointer with '&null' is always false; '*i32' is never null
+// DIAG-NEXT: fix-it:"{{.*}}":{42:16-42:16}:"?"
+// DIAG-NEXT: {{.*}}:42:12: note [SC403N]: 'q' is declared '*i32' here; a pointer that may be absent is '*i32?'
+// DIAG: {{.*}}:44:8: warning [SC403W]: comparing a safe pointer with '&null' is always true; '*i32' is never null
+// DIAG-NEXT: fix-it:"{{.*}}":{42:16-42:16}:"?"
+// DIAG-NEXT: {{.*}}:42:12: note [SC403N]: 'q' is declared '*i32' here; a pointer that may be absent is '*i32?'
 // END-GENERATED-CHECKS(DIAG)
 
 // BEGIN-GENERATED-CHECKS(EXEC) mode=run -- regenerate with Tests/gen_checks.py, do not hand-edit

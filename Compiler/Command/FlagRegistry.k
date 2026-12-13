@@ -1982,6 +1982,14 @@ pub fn register_kairo_flags(cmd: *Command) {
     )
 
     cmd->define<FlagKind::Bool>(
+        "Wno-nonnull-compare",
+        "",
+        "Wno-nonnull-compare",
+        "do not warn on a safe pointer '*T' compared with '&null', a test whose answer is fixed (SC403W)",
+        false,
+    )
+
+    cmd->define<FlagKind::Bool>(
         "nowarn",
         "w",
         "",

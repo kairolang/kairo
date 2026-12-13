@@ -77,6 +77,7 @@ import Sema::Check::Move::Report
 import Sema::Check::Move::State::MoveKind
 import Sema::Check::Move::Transfers
 import Sema::Type::ArgumentDeduction::Deduction
+import Support::NullAddr::is_null_addr
 
 extend MoveCheck {
     /// `e` passed to `p` (null for a pack tail) in `mode`. By value
@@ -278,7 +279,7 @@ extend MoveCheck {
     /// (TypeCastExpr::nullable_wrap) is the implicit wrap, so `x` transfers
     /// into the nullable as in `var y: T? = x`.
     prot fn _cast_operand(self, n: *Expressions::TypeCastExpr) {
-        if n->operand == &null || n->is_poisoned() {
+        if is_null_addr(n->operand) || n->is_poisoned() {
             return
         }
 
@@ -307,13 +308,13 @@ extend MoveCheck {
     priv fn _pass_operands(self, f: *FunctionDecl, const ops: [*Expr]) {
         var view: [*ParamDecl]
         for var i: usize = 0; i < f->params.size(); ++i {
-            if f->params[i] != &null && !f->params[i]->is_self {
+            if !is_null_addr(f->params[i]) && !f->params[i]->is_self {
                 view.push(f->params[i])
             }
         }
 
         for var i: usize = 0; i < ops.size() && i < view.size(); ++i {
-            if ops[i] != &null {
+            if !is_null_addr(ops[i]) {
                 self._pass(ops[i], view[i], view[i]->mode, f)
             }
         }

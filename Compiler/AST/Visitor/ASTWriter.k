@@ -103,6 +103,8 @@ import AST::Node::Types
 import AST::ParamMode::ParamMode
 import Memory::ArenaAllocator::ArenaAllocator
 import Memory::ArenaList::ArenaList
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 
 /// Accumulates elements and freezes them into a FrozenList<T>.
 ///
@@ -307,7 +309,7 @@ pub class <D: type> ASTWriter {
     @move
     fn ASTWriter(self, other: Self) = default
     fn ASTWriter(self) = default
-    pub var ctx:  *ASTContext
+    pub var ctx:  *ASTContext = unset_ptr<ASTContext>()
     pub var stop: bool        = false
 
     fn dyn(self) -> unsafe *D {
@@ -526,11 +528,11 @@ pub class <D: type> ASTWriter {
         for var i: usize = 0; i < dc->dc_decls.size(); i++ {
             var *d = *dc->dc_decls.get(i)
             if !changed {
-                if d != &null && self.stop {
+                if !is_null_addr(d) && self.stop {
                     continue
                 }
 
-                if d != &null {
+                if !is_null_addr(d) {
                     var results: [*Decl] = self.dyn()->transform_decl(d)
 
                     if results.size() == 1 && results[0] == d {
@@ -559,7 +561,7 @@ pub class <D: type> ASTWriter {
                 continue
             }
 
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -661,14 +663,14 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_inherit_edge(self, e: *Declarations::InheritEdge) {
-        if e->base != &null {
+        if !is_null_addr(e->base) {
             var next_base: *Type? = self.dyn()->transform_type(e->base)
             e->base = unwrap!(next_base)
         }
     }
 
     fn transform_generic_arg(self, a: *Types::ChainType::GenericArg) {
-        if a->ty != &null {
+        if !is_null_addr(a->ty) {
             var next_ty: *Type? = self.dyn()->transform_type(a->ty)
             a->ty = unwrap!(next_ty)
         }
@@ -841,7 +843,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_type_of_type(self, n: *Types::TypeOfType) -> *Type {
-        if n->expr != &null {
+        if !is_null_addr(n->expr) {
             n->expr = self.transform_child(n->expr)
         }
 
@@ -1208,7 +1210,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_stmt_expr(self, n: *Expressions::StmtExpr) -> *Expr {
-        if n->body != &null {
+        if !is_null_addr(n->body) {
             n->body = self.transform_block(n->body)
         }
 
@@ -1310,7 +1312,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_call_expr(self, n: *Expressions::CallExpr) -> *Expr {
-        if n->callee != &null {
+        if !is_null_addr(n->callee) {
             n->callee = self.transform_child(n->callee)
         }
 
@@ -1319,11 +1321,11 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_subscript_expr(self, n: *Expressions::SubscriptExpr) -> *Expr {
-        if n->base != &null {
+        if !is_null_addr(n->base) {
             n->base = self.transform_child(n->base)
         }
 
-        if n->index != &null {
+        if !is_null_addr(n->index) {
             n->index = self.transform_child(n->index)
         }
 
@@ -1343,7 +1345,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_unary_operator_expr(self, n: *Expressions::UnaryOperatorExpr) -> *Expr {
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             n->operand = self.transform_child(n->operand)
         }
 
@@ -1351,11 +1353,11 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_binary_operator_expr(self, n: *Expressions::BinaryOperatorExpr) -> *Expr {
-        if n->lhs != &null {
+        if !is_null_addr(n->lhs) {
             n->lhs = self.transform_child(n->lhs)
         }
 
-        if n->rhs != &null {
+        if !is_null_addr(n->rhs) {
             n->rhs = self.transform_child(n->rhs)
         }
 
@@ -1363,11 +1365,11 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_assign_operator_expr(self, n: *Expressions::AssignOperatorExpr) -> *Expr {
-        if n->lhs != &null {
+        if !is_null_addr(n->lhs) {
             n->lhs = self.transform_child(n->lhs)
         }
 
-        if n->rhs != &null {
+        if !is_null_addr(n->rhs) {
             n->rhs = self.transform_child(n->rhs)
         }
 
@@ -1375,11 +1377,11 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_if_expr(self, n: *Expressions::IfExpr) -> *Expr {
-        if n->condition != &null {
+        if !is_null_addr(n->condition) {
             n->condition = self.transform_child(n->condition)
         }
 
-        if n->then_expr != &null {
+        if !is_null_addr(n->then_expr) {
             n->then_expr = self.transform_child(n->then_expr)
         }
 
@@ -1389,16 +1391,16 @@ pub class <D: type> ASTWriter {
             }
 
             var *arm = n->else_ifs.get(i)
-            if arm->condition != &null {
+            if !is_null_addr(arm->condition) {
                 arm->condition = self.transform_child(arm->condition)
             }
 
-            if arm->body != &null {
+            if !is_null_addr(arm->body) {
                 arm->body = self.transform_child(arm->body)
             }
         }
 
-        if n->else_expr != &null {
+        if !is_null_addr(n->else_expr) {
             n->else_expr = self.transform_child(n->else_expr)
         }
 
@@ -1406,7 +1408,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_try_catch_expr(self, n: *Expressions::TryCatchExpr) -> *Expr {
-        if n->try_expr != &null {
+        if !is_null_addr(n->try_expr) {
             n->try_expr = self.transform_child(n->try_expr)
         }
 
@@ -1495,7 +1497,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_await_expr(self, n: *Expressions::AwaitExpr) -> *Expr {
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             n->operand = self.transform_child(n->operand)
         }
 
@@ -1507,7 +1509,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_type_trait_expr(self, n: *Expressions::TypeTraitExpr) -> *Expr {
-        if n->type_arg != &null {
+        if !is_null_addr(n->type_arg) {
             var next_type_arg: *Type? = self.dyn()->transform_type(n->type_arg)
             n->type_arg = unwrap!(next_type_arg)
         }
@@ -1536,7 +1538,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_unwrap_expr(self, n: *Expressions::UnwrapExpr) -> *Expr {
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             n->operand = self.transform_child(n->operand)
         }
 
@@ -1565,7 +1567,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_spawn_expr(self, n: *Expressions::SpawnExpr) -> *Expr {
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             n->operand = self.transform_child(n->operand)
         }
 
@@ -1573,7 +1575,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_thread_expr(self, n: *Expressions::ThreadExpr) -> *Expr {
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             n->operand = self.transform_child(n->operand)
         }
 
@@ -1581,11 +1583,11 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_constraint_expr(self, n: *Expressions::ConstraintExpr) -> *Expr {
-        if n->lhs != &null {
+        if !is_null_addr(n->lhs) {
             n->lhs = self.transform_child(n->lhs)
         }
 
-        if n->rhs != &null {
+        if !is_null_addr(n->rhs) {
             var next_rhs: *Type? = self.dyn()->transform_type(n->rhs)
             n->rhs = unwrap!(next_rhs)
         }
@@ -1598,7 +1600,7 @@ pub class <D: type> ASTWriter {
         // resolves to a type, a sema pass converts n->operand (*Expr) into a
         // *Type and moves it to n->type_arg, then nulls n->operand. Both slots
         // live on THIS node, so the *Expr return contract is preserved.
-        if n->type_arg != &null {
+        if !is_null_addr(n->type_arg) {
             var next_type_arg: *Type? = self.dyn()->transform_type(n->type_arg)
             n->type_arg = unwrap!(next_type_arg)
         }
@@ -1607,7 +1609,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_align_of_expr(self, n: *Expressions::AlignOfExpr) -> *Expr {
-        if n->type_arg != &null {
+        if !is_null_addr(n->type_arg) {
             var next_type_arg: *Type? = self.dyn()->transform_type(n->type_arg)
             n->type_arg = unwrap!(next_type_arg)
         }
@@ -1616,7 +1618,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_type_of_expr(self, n: *Expressions::TypeOfExpr) -> *Expr {
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             n->operand = self.transform_child(n->operand)
         }
 
@@ -1641,7 +1643,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_eval_expr(self, n: *Expressions::EvalExpr) -> *Expr {
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             n->operand = self.transform_child(n->operand)
         }
 
@@ -1649,7 +1651,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_paren_expr(self, n: *Expressions::ParenExpr) -> *Expr {
-        if n->inner != &null {
+        if !is_null_addr(n->inner) {
             n->inner = self.transform_child(n->inner)
         }
 
@@ -1659,7 +1661,7 @@ pub class <D: type> ASTWriter {
     /// The value is rewritten; the label is not a node, so there is nothing
     /// to rewrite about the name.
     fn transform_named_arg_expr(self, n: *Expressions::NamedArgExpr) -> *Expr {
-        if n->value != &null {
+        if !is_null_addr(n->value) {
             n->value = self.transform_child(n->value)
         }
 
@@ -1674,7 +1676,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_unsafe_expr(self, n: *Expressions::UnsafeExpr) -> *Expr {
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             n->operand = self.transform_child(n->operand)
         }
 
@@ -1682,7 +1684,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_delete_expr(self, n: *Expressions::DeleteExpr) -> *Expr {
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             n->operand = self.transform_child(n->operand)
         }
 
@@ -1690,7 +1692,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_pack_expansion_expr(self, n: *Expressions::PackExpansionExpr) -> *Expr {
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             n->operand = self.transform_child(n->operand)
         }
 
@@ -1698,11 +1700,11 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_type_cast_expr(self, n: *Expressions::TypeCastExpr) -> *Expr {
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             n->operand = self.transform_child(n->operand)
         }
 
-        if n->target != &null {
+        if !is_null_addr(n->target) {
             var next_target: *Type? = self.dyn()->transform_type(n->target)
             n->target = unwrap!(next_target)
         }
@@ -1712,11 +1714,11 @@ pub class <D: type> ASTWriter {
 
     fn transform_implicit_boundary_cast_expr(self,
                                              n: *Expressions::ImplicitBoundaryCastExpr) -> *Expr {
-        if n->original != &null {
+        if !is_null_addr(n->original) {
             n->original = self.transform_child(n->original)
         }
 
-        if n->source_type != &null {
+        if !is_null_addr(n->source_type) {
             var next_source_type: *Type? = self.dyn()->transform_type(
                 n->source_type,
             )
@@ -1724,7 +1726,7 @@ pub class <D: type> ASTWriter {
             n->source_type = unwrap!(next_source_type)
         }
 
-        if n->target_type != &null {
+        if !is_null_addr(n->target_type) {
             var next_target_type: *Type? = self.dyn()->transform_type(
                 n->target_type,
             )
@@ -1869,7 +1871,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_expression_stmt(self, n: *Statements::ExpressionStmt) -> [*Stmt] {
-        if n->expr != &null {
+        if !is_null_addr(n->expr) {
             n->expr = self.transform_child(n->expr)
         }
 
@@ -1880,7 +1882,7 @@ pub class <D: type> ASTWriter {
         // A single decl can splice into several decls. If that happens, the
         // surrounding stmt list must gain several DeclStmt wrappers so a
         // multi-decl result fans out into multiple DeclStmts here.
-        if n->decl == &null {
+        if is_null_addr(n->decl) {
             return self._one_stmt(n)
         }
 
@@ -1922,7 +1924,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_panic_stmt(self, n: *Statements::PanicStmt) -> [*Stmt] {
-        if n->payload != &null {
+        if !is_null_addr(n->payload) {
             n->payload = self.transform_child(n->payload)
         }
 
@@ -1930,7 +1932,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_yield_stmt(self, n: *Statements::YieldStmt) -> [*Stmt] {
-        if n->value != &null {
+        if !is_null_addr(n->value) {
             n->value = self.transform_child(n->value)
         }
 
@@ -1938,7 +1940,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_runtime_assert_stmt(self, n: *Statements::RuntimeAssertStmt) -> [*Stmt] {
-        if n->condition != &null {
+        if !is_null_addr(n->condition) {
             n->condition = self.transform_child(n->condition)
         }
 
@@ -1950,7 +1952,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_static_assert_stmt(self, n: *Statements::StaticAssertStmt) -> [*Stmt] {
-        if n->condition != &null {
+        if !is_null_addr(n->condition) {
             n->condition = self.transform_child(n->condition)
         }
 
@@ -1970,7 +1972,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_switch_dispatch_stmt(self, n: *Statements::SwitchDispatchStmt) -> [*Stmt] {
-        if n->value != &null {
+        if !is_null_addr(n->value) {
             n->value = self.transform_child(n->value)
         }
 
@@ -1997,7 +1999,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_conditional_stmt(self, n: *Statements::ConditionalStmt) -> [*Stmt] {
-        if n->cond != &null {
+        if !is_null_addr(n->cond) {
             n->cond = self.transform_child(n->cond)
         }
 
@@ -2011,7 +2013,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_while_loop_stmt(self, n: *Statements::WhileLoopStmt) -> [*Stmt] {
-        if n->cond != &null {
+        if !is_null_addr(n->cond) {
             n->cond = self.transform_child(n->cond)
         }
 
@@ -2051,11 +2053,11 @@ pub class <D: type> ASTWriter {
             n->init = self.dyn()->transform_stmt_scalar(n->init)
         }
 
-        if n->cond != &null {
+        if !is_null_addr(n->cond) {
             n->cond = self.transform_child(n->cond)
         }
 
-        if n->update != &null {
+        if !is_null_addr(n->update) {
             n->update = self.transform_child(n->update)
         }
 
@@ -2065,7 +2067,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_match_stmt(self, n: *Statements::MatchStmt) -> [*Stmt] {
-        if n->scrutinee != &null {
+        if !is_null_addr(n->scrutinee) {
             n->scrutinee = self.transform_child(n->scrutinee)
         }
 
@@ -2081,7 +2083,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_labeled_stmt(self, n: *Statements::LabeledStmt) -> [*Stmt] {
-        if n->inner != &null {
+        if !is_null_addr(n->inner) {
             var inner: *Stmt? = self.dyn()->transform_stmt_scalar(n->inner)
             n->inner = unwrap!(inner)
         }
@@ -2123,7 +2125,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_context_binding_stmt(self, n: *Statements::ContextBindingStmt) -> [*Stmt] {
-        if n->value != &null {
+        if !is_null_addr(n->value) {
             n->value = self.transform_child(n->value)
         }
 
@@ -2133,7 +2135,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_destructuring_decl_stmt(self, n: *Statements::DestructuringDeclStmt) -> [*Stmt] {
-        if n->value != &null {
+        if !is_null_addr(n->value) {
             n->value = self.transform_child(n->value)
         }
 
@@ -2669,7 +2671,7 @@ pub class <D: type> ASTWriter {
     }
 
     fn transform_literal_pattern(self, n: *LiteralPattern) -> *AstPattern {
-        if n->value != &null {
+        if !is_null_addr(n->value) {
             n->value = self.transform_child(n->value)
         }
 
@@ -2769,7 +2771,7 @@ pub class <D: type> ASTWriter {
             }
 
             var *d = item.as_decl()
-            if d != &null {
+            if !is_null_addr(d) {
                 buf.push(d)
             }
         }

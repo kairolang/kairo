@@ -81,6 +81,8 @@ import Sema::Foreign::ForeignRegistry::ForeignRegistry
 import Sema::Foreign::HeaderIndex::HeaderIndex
 import Sema::Foreign::TypeImport::TypeImport
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Support::TimeReport::TimeRegion
 import Token::Token::Token
 import Token::TokenKind::TokenKind
@@ -110,14 +112,14 @@ extend BuiltinEntry {
 }
 
 pub class BuiltinImport {
-    priv var _oracle:    unsafe *BuiltinsSet
-    priv var _ksm:       *SourceManager
-    priv var _store:     *CanonicalTypeStore
-    priv var _instances: *InstantiationRegistry
-    priv var _reg:       *ForeignRegistry
-    priv var _ctx:       *ASTContext
-    priv var _tu:        *TranslationUnit
-    priv var _fid:       u32                    = 0
+    priv var _oracle: unsafe *BuiltinsSet
+    priv var _ksm:    *SourceManager      = unset_ptr<SourceManager>()
+    priv var _store:  *CanonicalTypeStore = unset_ptr<CanonicalTypeStore>()
+    priv var _instances: *InstantiationRegistry = unset_ptr<InstantiationRegistry>()
+    priv var _reg: *ForeignRegistry = unset_ptr<ForeignRegistry>()
+    priv var _ctx: *ASTContext      = unset_ptr<ASTContext>()
+    priv var _tu:  *TranslationUnit = unset_ptr<TranslationUnit>()
+    priv var _fid: u32              = 0
     /// The pseudo-header's bytes. load_virtual BORROWS them for the fid's
     /// lifetime, so they live here, set once, never reassigned.
     priv var _text: string
@@ -232,7 +234,7 @@ pub class BuiltinImport {
 
         var fid = self._fid
         var *t  = hidx->ensure_target(fid, BuiltinImport::path())
-        if t == &null {
+        if is_null_addr(t) {
             return false
         }
 

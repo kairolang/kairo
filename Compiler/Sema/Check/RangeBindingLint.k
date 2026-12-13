@@ -79,6 +79,7 @@ import Sema::Type::Member::{
     SUB_BIND,
     SUB_READ,
 }
+import Support::NullAddr::is_null_addr
 
 /// One candidate binding and what its references were.
 pub struct RangeBindCand {
@@ -107,7 +108,7 @@ pub class RangeBindingLint derives RecursiveASTVisitor<RangeBindingLint> {
             return
         }
 
-        if self.sc->g != &null && self.sc->g->is_builtin_fid(self.sc->ctx->fid) {
+        if !is_null_addr(self.sc->g) && self.sc->g->is_builtin_fid(self.sc->ctx->fid) {
             return
         }
 
@@ -172,7 +173,7 @@ pub class RangeBindingLint derives RecursiveASTVisitor<RangeBindingLint> {
             return true
         }
 
-        if s->index == &null || !isa_and_present<RangeExpr>(strip_parens(s->index)) {
+        if is_null_addr(s->index) || !isa_and_present<RangeExpr>(strip_parens(s->index)) {
             return true
         }
 

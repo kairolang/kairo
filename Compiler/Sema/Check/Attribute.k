@@ -205,6 +205,7 @@ import Sema::Expand::ScopedAllocator::ScopedAllocatorExpand
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Support::Spelling::{
     edit_distance,
     suggest_cap,
@@ -221,7 +222,7 @@ struct Marking {
 /// reaches (a local: AttrFacts::find).
 fn attr_local_table(sc: *SemaContext, d: *Decl) -> *ImmediateTable? {
     var *tcm = sc->ctx->tcm
-    if tcm == &null {
+    if is_null_addr(tcm) {
         return sc->imm_table()
     }
 
@@ -405,7 +406,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             }
 
             var *d = item.as_decl()
-            if d == &null || !isa<ProcedureMacroDecl>(d) {
+            if is_null_addr(d) || !isa<ProcedureMacroDecl>(d) {
                 continue
             }
 
@@ -618,7 +619,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 continue
             }
 
-            var at = if (a != &null) => (a->range) else => e->range
+            var at = if (!is_null_addr(a)) => (a->range) else => e->range
             self._bad_arg(
                 e,
                 at,
@@ -635,7 +636,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         var at = e->range
         if e->args.size() == 1 {
             var *a = self._arg(e, 0)
-            if a != &null {
+            if !is_null_addr(a) {
                 at = a->range
             }
         }
@@ -687,7 +688,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             var at = e->range
             if e->args.size() == 1 {
                 var *a = self._arg(e, 0)
-                if a != &null {
+                if !is_null_addr(a) {
                     at = a->range
                 }
             }
@@ -949,7 +950,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         var at = e->range
         if e->args.size() == 1 {
             var *a = self._arg(e, 0)
-            if a != &null {
+            if !is_null_addr(a) {
                 at = a->range
             }
         }
@@ -1033,7 +1034,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         // The name: one plain string literal that is a C identifier.
         var at                      = e->range
         var sl: *StringLiteralExpr? = null
-        if e->args.size() >= 1 && self._arg(e, 0) != &null {
+        if e->args.size() >= 1 && !is_null_addr(self._arg(e, 0)) {
             var *a0 = self._arg(e, 0)
             at = a0->range
             if isa<StringLiteralExpr>(a0) {
@@ -1141,7 +1142,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -1410,7 +1411,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         var good        = f->params.size() == want
         for var i: usize = 0; good && i < f->params.size(); ++i {
             var *p = f->params[i]
-            good = p != &null
+            good = !is_null_addr(p)
                 && !p->is_self
                 && !p->is_pack
                 && p->mode == ParamMode::Value
@@ -1879,7 +1880,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     /// # the walk
 
     fn visit_decl(self, n: *Decl) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 
@@ -1913,7 +1914,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
         for var i: usize = 0; i < n->annotations.size(); ++i {
             var *e = n->annotations.get(i)
-            if e == &null || e->kind != AnnotationKind::Attribute || e->name == u32::MAX {
+            if is_null_addr(e) || e->kind != AnnotationKind::Attribute || e->name == u32::MAX {
                 continue
             }
 
@@ -1950,14 +1951,14 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     }
 
     fn visit_stmt(self, n: *Stmt) -> bool {
-        if n == &null || self._mode != 1 || !n->has_attribute() {
+        if is_null_addr(n) || self._mode != 1 || !n->has_attribute() {
             return true
         }
 
         var is_if = isa<ConditionalStmt>(n)
         for var i: usize = 0; i < n->annotations.size(); ++i {
             var *e = n->annotations.get(i)
-            if e == &null || e->kind != AnnotationKind::Attribute || e->name == u32::MAX {
+            if is_null_addr(e) || e->kind != AnnotationKind::Attribute || e->name == u32::MAX {
                 continue
             }
 
@@ -1977,13 +1978,13 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     }
 
     fn visit_expr(self, n: *Expr) -> bool {
-        if n == &null || self._mode != 1 || !n->has_attribute() {
+        if is_null_addr(n) || self._mode != 1 || !n->has_attribute() {
             return true
         }
 
         for var i: usize = 0; i < n->annotations.size(); ++i {
             var *e = n->annotations.get(i)
-            if e == &null || e->kind != AnnotationKind::Attribute || e->name == u32::MAX {
+            if is_null_addr(e) || e->kind != AnnotationKind::Attribute || e->name == u32::MAX {
                 continue
             }
 
@@ -1994,13 +1995,13 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     }
 
     fn visit_type(self, n: *Type) -> bool {
-        if n == &null || self._mode != 1 || !n->has_attribute() {
+        if is_null_addr(n) || self._mode != 1 || !n->has_attribute() {
             return true
         }
 
         for var i: usize = 0; i < n->annotations.size(); ++i {
             var *e = n->annotations.get(i)
-            if e == &null || e->kind != AnnotationKind::Attribute || e->name == u32::MAX {
+            if is_null_addr(e) || e->kind != AnnotationKind::Attribute || e->name == u32::MAX {
                 continue
             }
 
@@ -2068,7 +2069,9 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         var msg  = "'" + name + "' is " + word
         if e->args.size() == 1 {
             var *a = self._arg(e, 0)
-            if a != &null && isa<StringLiteralExpr>(a) && !cast<StringLiteralExpr>(a)->is_format() {
+            if !is_null_addr(a)
+                && isa<StringLiteralExpr>(a)
+                && !cast<StringLiteralExpr>(a)->is_format() {
                 msg += ": " + self._string_text(cast<StringLiteralExpr>(a))
             }
         }
@@ -2207,7 +2210,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
         for var i: usize = 0; i < n->steps.size(); ++i {
             var *st = n->steps.get(i)
-            if st == &null {
+            if is_null_addr(st) {
                 continue
             }
 
@@ -2270,7 +2273,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     fn visit_subscript_expr(self, n: *SubscriptExpr) -> bool {
         if self._mode == 2
             && n->resolved_op != &null
-            && n->base != &null
+            && !is_null_addr(n->base)
             && !n->base->range.is_invalid() {
             self._use(
                 n->resolved_op,
@@ -2297,7 +2300,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
         for var i: usize = 0; i < n->segments.size(); ++i {
             var *seg = n->segments.get(i)
-            if seg == &null {
+            if is_null_addr(seg) {
                 continue
             }
 

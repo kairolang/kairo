@@ -17,6 +17,7 @@ ffi "c++" import "Native/Shims.hh" // posix_stat
 ffi "c++" import "llvm/Support/ConvertUTF.h"
 ffi "c++" import "string"
 
+import Support::NullAddr::is_null_addr
 import std::c_char
 
 /// cross-platform RAII wrapper around memory-mapped file regions.
@@ -100,7 +101,7 @@ pub class MMapRegion {
     /// - only supports read-only access.
     /// - must not be called on an already-open region (use `close()` first).
     fn open(self, path: *string) -> bool {
-        if path == &null {
+        if is_null_addr(path) {
             return false
         }
 

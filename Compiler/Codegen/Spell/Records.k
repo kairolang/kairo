@@ -50,6 +50,7 @@ import Codegen::Spell::Facts
 import Codegen::Spell::Scopes
 import Codegen::Spell::Spell::Speller
 import Codegen::Spell::Types
+import Support::NullAddr::is_null_addr
 
 extend Speller {
     /// # Specializations of a generic record
@@ -94,6 +95,54 @@ extend Speller {
         }
 
         return Speller::rep(DeclFacts::decl_pattern(d))
+    }
+
+    /// The primary record of `d0`'s layout_of: layout_of gives the primary,
+    /// or the partial already selected for dependent arguments, and the
+    /// specializations hang off the primary.
+    pub static fn primary_layout(d0: *Decl?, reg: *InstantiationRegistry?) -> *Decl? {
+        var *prim? = Speller::layout_of(d0, reg)
+        var k      = DeclFacts::decl_spec_kind(prim)
+        if k == Declarations::SpecKind::Partial || k == Declarations::SpecKind::Explicit {
+            prim = DeclFacts::decl_instantiated_from(prim)
+        }
+
+        return prim
+    }
+
+    /// `t` is a dependent record type the record layout_of names for it
+    /// builds from nothing as C++'s default does, while a specialization
+    /// that serves some of its instances keeps a field unset
+    /// (DeclFacts::record_keeps_unset): the class then has the reserved
+    /// constructor and no aggregate form. Which declaration serves an
+    /// instance is C++'s pick at instantiation, so a body written for every
+    /// instance asks the class (`requires { typename X::__kairo_unset; }`).
+    pub static fn dependent_unset(t: *Type?, reg: *InstantiationRegistry?) -> bool {
+        if t == &null {
+            return false
+        }
+
+        var *c? = canon_unqual(if (unwrap!(t)->canonical != &null) => (unwrap!(t)->canonical) else => t)
+        var *rt? = dyn_cast_if_present<RecordType>(c)
+        if rt == &null
+            || reg == &null
+            || !(rt->is_dependent() || rt->is_instantiation_dependent()) {
+            return false
+        }
+
+        if DeclFacts::record_keeps_unset(Speller::layout_of(rt->decl, reg)) {
+            return false
+        }
+
+        var specs: [*Decl]
+        reg->specs_of(Speller::primary_layout(rt->decl, reg), &specs)
+        for var i: usize = 0; i < specs.size(); ++i {
+            if DeclFacts::record_keeps_unset(specs[i]) {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// `d` is a full specialization of a generic function (`fn <> p<i32>`)
@@ -272,7 +321,7 @@ extend Speller {
 
             var same = true
             for var k: usize = 0; k < sargs.size(); ++k {
-                if sargs[k] == &null || sargs[k]->canonical != (*args)[k] {
+                if is_null_addr(sargs[k]) || sargs[k]->canonical != (*args)[k] {
                     same = false
                     break
                 }
@@ -314,7 +363,7 @@ extend Speller {
         var sargs         = DeclFacts::decl_spec_args(d)
         var args: [*Type]
         for var i: usize = 0; i < sargs.size(); ++i {
-            if sargs[i] == &null || sargs[i]->canonical == &null {
+            if is_null_addr(sargs[i]) || sargs[i]->canonical == &null {
                 kairo::std::ice_fail(
                     "CXXSpell: a specialization's pattern reached codegen unresolved",
                 )
@@ -604,7 +653,7 @@ extend Speller {
 
         for var i: usize = 1; i < r->args.size(); ++i {
             var *a = r->args[i]
-            if a != &null && (a->is_dependent() || a->is_instantiation_dependent()) {
+            if !is_null_addr(a) && (a->is_dependent() || a->is_instantiation_dependent()) {
                 return true
             }
         }

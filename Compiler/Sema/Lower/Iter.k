@@ -187,6 +187,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// The shifts in a range loop's body whose count is the loop's binder, and
@@ -206,11 +207,11 @@ pub class ShiftBinderScan derives RecursiveASTVisitor<ShiftBinderScan> {
     /// `e` is the binder, parens aside.
     priv fn _is_binder(self, e: *Expr) -> bool {
         var *x = e
-        while x != &null && isa<ParenExpr>(x) {
+        while !is_null_addr(x) && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
         }
 
-        return x != &null
+        return !is_null_addr(x)
             && isa<NamedIdentExpr>(x)
             && cast<NamedIdentExpr>(x)->resolved_decl == self.binder
     }
@@ -218,7 +219,7 @@ pub class ShiftBinderScan derives RecursiveASTVisitor<ShiftBinderScan> {
     /// The local a write through `e` reaches: `x`, `x.f`, `x[i]`.
     priv fn _root_is_binder(self, e: *Expr) -> bool {
         var *x = e
-        while x != &null {
+        while !is_null_addr(x) {
             if isa<ParenExpr>(x) {
                 x = cast<ParenExpr>(x)->inner
                 continue
@@ -587,7 +588,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         }
 
         var *b = n->bindings.get(0)
-        if b == &null || b->is_discard || b->type_ != &null || b->decl == &null {
+        if is_null_addr(b) || b->is_discard || b->type_ != &null || b->decl == &null {
             return
         }
 
@@ -935,7 +936,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         // unqualified, and a `[const T;]` holds a `*const T` that no `*T`
         // local accepts.
         var sargs = self.tu.record_args(st)
-        var *pe? = if (sargs.size() == 1 && sargs[0] != &null) => (sargs[0]) else => elem
+        var *pe? = if (sargs.size() == 1 && !is_null_addr(sargs[0])) => (sargs[0]) else => elem
         var *ptr? = self.sc->types->pointer(pe)
 
         var *s = self._local(pre, at, "seq", st, src)
@@ -1339,7 +1340,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         var *el = self._local(body, at, "e", lt, place)
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var *b = n->bindings.get(i)
-            if b == &null || b->is_discard {
+            if is_null_addr(b) || b->is_discard {
                 continue
             }
 
@@ -1397,7 +1398,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
 
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var *b = n->bindings.get(i)
-            if b == &null || b->is_discard {
+            if is_null_addr(b) || b->is_discard {
                 continue
             }
 
@@ -1527,7 +1528,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
     priv fn _reads_through_const(self, n: *RangedForStmt) -> bool {
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var *b = n->bindings.get(i)
-            if b != &null
+            if !is_null_addr(b)
                 && !b->is_discard
                 && !b->is_const
                 && b->shorthand.has(BindingShorthand::Pointer)

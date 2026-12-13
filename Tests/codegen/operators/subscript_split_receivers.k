@@ -34,11 +34,12 @@ class Cells {
     fn op []= (self, i: usize) -> *Cell { return &self.w[i] }
 }
 
+var spare = Cell()
 class Ptrs {
     var a: Cell
     var b: Cell
-    var r: [*Cell; 1]
-    var w: [*Cell; 1]
+    var r: [*Cell; 1] = [&spare]
+    var w: [*Cell; 1] = [&spare]
     fn Ptrs(self) {
         self.r[0] = &self.a
         self.w[0] = &self.b

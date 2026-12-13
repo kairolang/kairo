@@ -32,13 +32,14 @@ import AST::Node::PrimaryExpressions::IntegerLiteralExpr
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Sema::SemaContext::SemaContext
+import Support::NullAddr::is_null_addr
 
 /// The entry C macro literal `lit` stands for; null for any other literal.
 /// Read through the literal's own context: a generic body is typed again
 /// for each instance, under another file's Sema, and the entry is the
 /// file's that wrote it.
 pub fn foreign_use_of(lit: *IntegerLiteralExpr) -> *ForeignMacroUse? {
-    if lit->foreign == u32::MAX || lit->ctx == &null || lit->ctx->tu == &null {
+    if lit->foreign == u32::MAX || is_null_addr(lit->ctx) || lit->ctx->tu == &null {
         return null
     }
 

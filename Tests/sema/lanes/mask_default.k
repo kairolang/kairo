@@ -1,11 +1,10 @@
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not=error
 //
 // A mask has no default value, as `bool` has none: the definite-assignment
-// rules apply. A lane vector declared without an initializer is all
-// zeros and may be read at once.
+// rules apply. A mask field of a record that declares no constructor stays
+// unset until its first read. A lane vector declared without an
+// initializer is all zeros and may be read at once.
 
-// CHECK: mask_default.k:[[@LINE+2]]:8: error [SC371E]: 'Holder' declares no constructor, so field 'm' needs a default, and '__builtin_m8x16' has no zero state: each lane is true or false, as a 'bool' is
-// CHECK: mask_default.k:[[@LINE+2]]:5: note [SC371N]: 'm' is declared here without an initializer
 struct Holder {
     var m: __builtin_m8x16
 }
@@ -27,4 +26,10 @@ fn later(c: bool) -> u64 {
     }
 
     return __builtin_simd_bitmask(m)
+}
+
+fn holder_read() -> bool {
+    var h: Holder
+    // CHECK: mask_default.k:[[@LINE+1]]:12: error [SC179E]: 'h.m' is used before it is set
+    return h.m[0]
 }

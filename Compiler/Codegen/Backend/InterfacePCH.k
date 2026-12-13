@@ -87,6 +87,7 @@ import Interop::Clang::ClangLocMap::ClangLocMap
 import Interop::Clang::CodegenPCH::CodegenPCH
 import Location::SourceManager::FileID
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
+import Support::NullAddr::is_null_addr
 import Support::TimeReport::TimeRegion
 import std
 
@@ -172,7 +173,7 @@ pub class InterfacePCH {
 
     priv fn _free_sinks(self) {
         for var i: usize = 0; i < self._keep.size(); ++i {
-            if self._keep[i] != &null {
+            if !is_null_addr(self._keep[i]) {
                 @destroy self._keep[i]
             }
         }

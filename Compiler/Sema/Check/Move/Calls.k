@@ -86,9 +86,11 @@ import Sema::Check::Move::MoveCheck::MoveCheck
 import Sema::Check::Move::Panics
 import Sema::Check::Move::Places
 import Sema::Check::Move::Report
+import Sema::Check::Move::State::MoveKind
 import Sema::Check::Move::Transfers
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Resolve::ConversionHop::ConversionHop
+import Support::NullAddr::is_null_addr
 
 extend MoveCheck {
     /// An operand list opens here (_list_mark); returns what to put back
@@ -108,7 +110,7 @@ extend MoveCheck {
         self._split_req = false
         var *saved_ip? = self._in_place
         self._in_place = self._receiver_in_place(n)
-        if n->callee != &null {
+        if !is_null_addr(n->callee) {
             self.dispatch_expr(n->callee)
         }
 
@@ -125,7 +127,7 @@ extend MoveCheck {
         }
 
         var fp: *FunctionPointerType? = null
-        if f == &null && n->callee != &null && n->callee->type_ != &null {
+        if f == &null && !is_null_addr(n->callee) && n->callee->type_ != &null {
             var *t? = canon_unqual(self._tu.strip_nullable(n->callee->type_))
 
             if t != &null && isa<FunctionPointerType>(t) {
@@ -141,7 +143,7 @@ extend MoveCheck {
             var bound_recv = is_ctor || f->is_method() && self._callee_binds_receiver(n->callee)
             for var i: usize = 0; i < f->params.size(); ++i {
                 var *p = f->params[i]
-                if p == &null {
+                if is_null_addr(p) {
                     continue
                 }
 
@@ -157,7 +159,7 @@ extend MoveCheck {
         // receiver of a method), live when borrowed: another argument that
         // moves one leaves the callee reading a moved-from value.
         var borrowed: [*Expr]
-        if f != &null && !is_ctor && f->is_method() && n->callee != &null {
+        if f != &null && !is_ctor && f->is_method() && !is_null_addr(n->callee) {
             var *ch? = dyn_cast_if_present<ChainExpr>(
                 self._tu.strip_parens(n->callee),
             )
@@ -177,7 +179,7 @@ extend MoveCheck {
         var optional = self._optional_callee(n->callee)
         var no_must  = optional
         for var i: usize = 0; i < n->args.size(); ++i {
-            if n->args[i] != &null && named_call_arg_value(n->args[i]) != &null {
+            if !is_null_addr(n->args[i]) && named_call_arg_value(n->args[i]) != &null {
                 no_must = true
             }
         }
@@ -192,7 +194,7 @@ extend MoveCheck {
         var outer_list              = self._open_list()
         for var i: usize = 0; i < n->args.size(); ++i {
             var *a = n->args[i]
-            if a == &null {
+            if is_null_addr(a) {
                 continue
             }
 
@@ -356,7 +358,7 @@ extend MoveCheck {
                         &set,
                     ) == PanicKnown::Set
                 }
-            } else if fp != &null && n->callee != &null {
+            } else if fp != &null && !is_null_addr(n->callee) {
                 known = panic_set_of_fn_type(&self._tu, n->callee->type_, &set) == PanicKnown::Set
             }
 
@@ -436,7 +438,7 @@ extend MoveCheck {
     /// `const self` method called through `obj.m(...)`, reached from the
     /// chain's base through field reads alone (`(a ?? b).f.m()`).
     priv fn _receiver_in_place(self, n: *Expressions::CallExpr) -> *Expr? {
-        if n->callee == &null || n->ctor_decl != &null {
+        if is_null_addr(n->callee) || n->ctor_decl != &null {
             return &null
         }
 
@@ -490,7 +492,7 @@ extend MoveCheck {
 
             var pl = self._place(e)
             var k  = self._st.overlap_of(pl.d, pl.path)
-            if k == usize::MAX {
+            if k == usize::MAX || self._st.moved[k].kind == MoveKind::Unset {
                 continue
             }
 

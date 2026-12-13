@@ -224,6 +224,7 @@ import Sema::Check::ClassLifecycle::{
 }
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::{
     TokenKind,
     is_assignment_operator,
@@ -323,7 +324,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
 
         self._library = self.sc->in_library()
         var *ci = self.sc->ctx->ci
-        self._lint = ci != &null && ci->diag.wconst_self && !self._library
+        self._lint = !is_null_addr(ci) && ci->diag.wconst_self && !self._library
 
         self.run(tu)
 
@@ -335,7 +336,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     /// # functions
 
     fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -369,7 +370,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         if pl_on {
             for var i: usize = 0; i < n->params.size(); ++i {
                 var *p = n->params[i]
-                if p != &null
+                if !is_null_addr(p)
                     && !p->is_self
                     && !p->is_pack
                     && p->mode == ParamMode::Value
@@ -443,7 +444,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         while cur != &null && guard < 64 {
             if idx < cur->params.size() {
                 var *q = cur->params[idx]
-                if q != &null {
+                if !is_null_addr(q) {
                     q->inferred_const = stamp
                     // A link that already spells `const` needs no edit.
                     if q != p && (!q->is_const) {
@@ -604,7 +605,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
 
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null || p->is_const || p->is_pack || p->is_poisoned() {
+            if is_null_addr(p) || p->is_const || p->is_pack || p->is_poisoned() {
                 continue
             }
 
@@ -834,7 +835,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         }
 
         var *facts = lifecycle_of(self.sc)->facts_of(o)
-        return facts == &null || facts->polymorphic != LifecycleTri::No
+        return is_null_addr(facts) || facts->polymorphic != LifecycleTri::No
     }
 
     priv fn _eligible_param(self, p: *ParamDecl?) -> bool {
@@ -955,7 +956,8 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
                     return &null
                 }
 
-                var *bt? = if (se->base != &null && se->base->type_ != &null) => (canon_unqual(
+                var *bt? = if (!is_null_addr(se->base)
+                               && se->base->type_ != &null) => (canon_unqual(
                                se->base->type_,
                            ))
                            else => &null
@@ -1119,7 +1121,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
 
         if isa<CXXLValueRefType>(c) {
             var *ref = cast<CXXLValueRefType>(c)->referee
-            return ref != &null
+            return !is_null_addr(ref)
                 && canon_has_const(
                     if (ref->canonical != &null) => (ref->canonical) else => ref,
                 )
@@ -1180,7 +1182,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             var view: [*ParamDecl]
             for var i: usize = 0; i < f->params.size(); ++i {
                 var *p = f->params[i]
-                if p == &null {
+                if is_null_addr(p) {
                     continue
                 }
 
@@ -1193,7 +1195,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
 
             for var i: usize = 0; i < n->args.size(); ++i {
                 var *a = n->args[i]
-                if a == &null {
+                if is_null_addr(a) {
                     continue
                 }
 
@@ -1210,7 +1212,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         }
 
         // Through a `fn` value: the type's parameters.
-        if n->callee != &null && n->callee->type_ != &null {
+        if !is_null_addr(n->callee) && n->callee->type_ != &null {
             var *t? = canon_unqual(self._tu.strip_nullable(n->callee->type_))
 
             if t != &null && isa<FunctionPointerType>(t) {
@@ -1317,7 +1319,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             self._pl_write(n->lhs, true)
             self._pl_read(
                 n->rhs,
-                if (n->lhs != &null) => (n->lhs->type_) else => &null,
+                if (!is_null_addr(n->lhs)) => (n->lhs->type_) else => &null,
             )
         }
 
@@ -1695,7 +1697,10 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
                 return none
             }
 
-            var *bt? = if (se->base != &null) => (self._pl_value(se->base->type_)) else => &null
+            var *bt? = if (!is_null_addr(se->base)) => (self._pl_value(
+                           se->base->type_,
+                       ))
+                       else => &null
             if bt == &null {
                 return none
             }
@@ -1908,7 +1913,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             var view: [*ParamDecl]
             for var i: usize = 0; i < f->params.size(); ++i {
                 var *p = f->params[i]
-                if p == &null || p->is_self && (bound || n->ctor_decl != &null) {
+                if is_null_addr(p) || p->is_self && (bound || n->ctor_decl != &null) {
                     continue
                 }
 
@@ -1917,7 +1922,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
 
             for var i: usize = 0; i < n->args.size(); ++i {
                 var *a = n->args[i]
-                if a == &null {
+                if is_null_addr(a) {
                     continue
                 }
 
@@ -1948,7 +1953,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         }
 
         // Through a `fn` value: the type's parameters.
-        var *t? = if (n->callee != &null && n->callee->type_ != &null) => (canon_unqual(
+        var *t? = if (!is_null_addr(n->callee) && n->callee->type_ != &null) => (canon_unqual(
                       self._tu.strip_nullable(n->callee->type_),
                   ))
                   else => &null
@@ -1959,7 +1964,11 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
         for var i: usize = 0; i < n->args.size(); ++i {
             var *a = n->args[i]
             if fp == &null || i >= fp->params.size() || i >= fp->modes.size() {
-                self._pl_read(a, if (a != &null) => (a->type_) else => &null)
+                self._pl_read(
+                    a,
+                    if (!is_null_addr(a)) => (a->type_) else => &null,
+                )
+
                 continue
             }
 
@@ -2003,7 +2012,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             }
 
             var *pe = cast<PointerType>(node)->pointee
-            if pe == &null || !pe->range.is_valid() {
+            if is_null_addr(pe) || !pe->range.is_valid() {
                 return
             }
 

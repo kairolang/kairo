@@ -57,6 +57,7 @@ import Support::Ascii::{
 }
 import Support::FileIO::FileSystem::FileType
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
 import Threading::ThreadPool::ThreadPool
 import std
 
@@ -516,7 +517,7 @@ pub class ImportResolver {
 
             dir->ensure_scanned()
             for child in dir->sorted_children() {
-                if child == &null || !child->is_dir || !child->fs_path? {
+                if is_null_addr(child) || !child->is_dir || !child->fs_path? {
                     continue
                 }
 
@@ -675,7 +676,7 @@ pub class ImportResolver {
     /// destructor; frees the owned search roots and the extension config
     fn op finally (self) {
         for root in self._roots {
-            if root != &null {
+            if !is_null_addr(root) {
                 @destroy root
             }
         }
@@ -683,7 +684,7 @@ pub class ImportResolver {
         self._roots.clear()
 
         for var it = self._sibling_roots.begin(); it != self._sibling_roots.end(); ++it {
-            if it->second != &null {
+            if !is_null_addr(it->second) {
                 @destroy it->second
             }
         }
@@ -691,14 +692,14 @@ pub class ImportResolver {
         self._sibling_roots.clear()
 
         for var it = self._pinned_roots.begin(); it != self._pinned_roots.end(); ++it {
-            if it->second != &null {
+            if !is_null_addr(it->second) {
                 @destroy it->second
             }
         }
 
         self._pinned_roots.clear()
 
-        if self._ext_cfg != &null {
+        if !is_null_addr(self._ext_cfg) {
             @destroy self._ext_cfg
         }
     }
@@ -1527,7 +1528,7 @@ pub class ImportResolver {
     pub fn root_dirs(self) -> [string] {
         var out: [string]
         for r in self._roots {
-            if r != &null {
+            if !is_null_addr(r) {
                 out.push(r->base_path.full_path())
             }
         }
@@ -1820,7 +1821,7 @@ pub class ImportResolver {
         var dirs            = llvm::StringMap<bool>() // name -> a directory claims it
         for var it = dir->children.begin(); it != dir->children.end(); ++it {
             var *child = it->second
-            if child == &null {
+            if is_null_addr(child) {
                 continue
             }
 

@@ -84,6 +84,7 @@ import Sema::Type::Conversion::{
 }
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 
 /// Unification on top of Substitution: what the bindings are deduced
 /// FROM. Substitution (Sema/Type/Substitution.k) owns the bindings and
@@ -161,7 +162,7 @@ pub class Deduction derives Substitution {
         var gps = self.tu.generic_params_of(owner)
         for var i: usize = 0; i < gps.size(); ++i {
             var *gp = gps[i]
-            if gp == &null || gp->is_pack || gp->is_const_param || !gp->ffi_has_default {
+            if is_null_addr(gp) || gp->is_pack || gp->is_const_param || !gp->ffi_has_default {
                 continue
             }
 
@@ -189,7 +190,7 @@ pub class Deduction derives Substitution {
         var gps = self.tu.generic_params_of(owner)
         for var i: usize = 0; i < gps.size(); ++i {
             var *gp = gps[i]
-            if gp == &null {
+            if is_null_addr(gp) {
                 continue
             }
 
@@ -228,7 +229,7 @@ pub class Deduction derives Substitution {
         var gps = self.tu.generic_params_of(owner)
         for var i: usize = 0; i < gps.size(); ++i {
             var *gp = gps[i]
-            if gp == &null {
+            if is_null_addr(gp) {
                 continue
             }
 
@@ -948,7 +949,7 @@ pub class Deduction derives Substitution {
         var *fr? = NameLookup::representative(f)
         for var i: usize = 0; i < qi->requirements.size(); ++i {
             var *r = qi->requirements.get(i)
-            if NameLookup::representative(r->decl) != fr || r->source == &null {
+            if NameLookup::representative(r->decl) != fr || is_null_addr(r->source) {
                 continue
             }
 

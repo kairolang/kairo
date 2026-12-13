@@ -52,11 +52,12 @@ import Sema::Check::Move::Frames::BodyFlow
 import Sema::Check::Move::MoveCheck::MoveCheck
 import Sema::Check::Move::Scans::BinderWriteScan
 import Sema::Check::Move::State::MoveState
+import Support::NullAddr::is_null_addr
 
 extend MoveCheck {
     /// A function body starts clean and leaves nothing behind.
     prot fn _walk_function(self, n: *FunctionDecl) -> *FunctionDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -140,7 +141,7 @@ extend MoveCheck {
     /// the tree leaves no stale answer; _settle_locals writes the rows'.
     priv fn _declare_params(self, n: *FunctionDecl) {
         for var i: usize = 0; i < n->params.size(); ++i {
-            if n->params[i] != &null {
+            if !is_null_addr(n->params[i]) {
                 n->params[i]->owner = ParamOwner::Caller
             }
         }

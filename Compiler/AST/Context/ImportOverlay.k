@@ -36,6 +36,8 @@ import AST::Context::SymbolTable::OverloadCell
 import AST::Node::Base::Decl
 import AST::Node::Declarations::ImportDecl
 import Memory::SmallList::push_small
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 
 /// The visibility FACT carried on an overlay target the fact I records
 /// and N reads to emit "exists but priv/prot" access errors. I filters by
@@ -240,7 +242,7 @@ pub class ImportOverlay {
         }
 
         var unsafe **slot = unsafe &self._entries[key]
-        if *slot == &null {
+        if is_null_addr(*slot) {
             var unsafe *e = self._arena.Allocate(1)
             __builtin_construct_at<OverlayEntry>(unsafe (e as unsafe *u8))
             *slot = unsafe (e as *OverlayEntry)
@@ -363,7 +365,7 @@ pub class ImportOverlay {
 
     pub class Row {
         pub var key:   u32
-        pub var entry: *OverlayEntry
+        pub var entry: *OverlayEntry = unset_ptr<OverlayEntry>()
     }
 
     pub fn collect_rows(self, @inout out: [Self::Row]) {

@@ -20,11 +20,13 @@ import AST::Node::Declarations::{
 import AST::VisibilityFacts::same_module_dir
 import Preprocessor::PreprocessorSymbolTable::SymbolID
 import Resolution::ModulePath::ModulePath
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::TokenBuffer::TokenBuffer
 import Token::TokenSpan::TokenSpan
 
 pub class MacroEntry {
-    pub var decl:       *MacroDecl ///< TU-owned AST node
+    pub var decl:       *MacroDecl         = unset_ptr<MacroDecl>() ///< TU-owned AST node
     pub var storage:    *TokenBuffer<512>? ///< body + default runs, OWNED
     pub var body_len:   u32                = 0
     pub var name_sym:   SymbolID           = 0
@@ -135,7 +137,7 @@ pub class MacroTable {
         var *names? = self._global.get_mut(entry->scope)
         if names != &null {
             if !unwrap!(names)->try_emplace(entry->name_sym as u64, entry).second {
-                if entry != &null {
+                if !is_null_addr(entry) {
                     @destroy entry
                 }
 
@@ -417,7 +419,7 @@ pub class MacroTable {
         var rlock = kairo::std::SharedLock(self._mu)
         for *fid_entry in self._by_fid {
             for e in fid_entry->second {
-                if e != &null && e->name_sym == name {
+                if !is_null_addr(e) && e->name_sym == name {
                     return true
                 }
             }
@@ -440,7 +442,7 @@ pub class MacroTable {
         }
 
         for e in it->second {
-            if e == &null {
+            if is_null_addr(e) {
                 continue
             }
 
@@ -474,7 +476,7 @@ pub class MacroTable {
 
         var n: usize = 0
         for e in it->second {
-            if e == &null {
+            if is_null_addr(e) {
                 continue
             }
 
@@ -488,7 +490,7 @@ pub class MacroTable {
                 }
             }
 
-            if e != &null {
+            if !is_null_addr(e) {
                 @destroy e
             }
 
@@ -503,7 +505,7 @@ pub class MacroTable {
         var wlock = kairo::std::UniqueLock(self._mu)
         for *fid_entry in self._by_fid {
             for e in fid_entry->second {
-                if e != &null {
+                if !is_null_addr(e) {
                     @destroy e
                 }
             }

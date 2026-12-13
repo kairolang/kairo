@@ -88,10 +88,11 @@ class Plain { pub var p: i32 = 1 }
 class PlainKid derives Plain { fn PlainKid(self) { } }
 fn build() -> i32 { var a = Animal(4); return a.legs }
 
-// A base whose own field has no default is an error at the base, and a
-// derived constructor that builds that base implicitly is no second error.
+// A base whose `bool` field stays unset cannot be built implicitly by a
+// derived constructor: it must call a base constructor that sets it.
 class Flag { var on: bool }
 class FlagKid derives Flag { fn FlagKid(self) { } }
+fn flag_read() -> bool { var f = Flag(); return f.on }
 
 fn main() -> i32 { return 0 }
 
@@ -124,7 +125,9 @@ fn main() -> i32 { return 0 }
 // DIAG-NEXT: {{.*}}:77:8: note [SC180N]: this constructor builds the object itself
 // DIAG: {{.*}}:82:5: error [SC180E]: a constructor is called by name only to initialize a base, as one of the first statements of a constructor of a derived class
 // DIAG-NEXT: {{.*}}:10:8: note [SC180N]: to build an object of 'Animal', call the type by name instead
-// DIAG: {{.*}}:93:7: error [SC371E]: 'Flag' declares no constructor, so field 'on' needs a default, and 'bool' has no zero state: a default would have to guess true or false
-// DIAG-NEXT: fix-it:"{{.*}}":{93:26-93:26}:" = false"
-// DIAG-NEXT: {{.*}}:93:14: note [SC371N]: 'on' is declared here without an initializer; give it an initializer, or declare a constructor of 'Flag' that sets it
+// DIAG: {{.*}}:94:33: error [SC181E]: constructor of 'FlagKid' does not initialize its base 'Flag', and 'Flag' has no default constructor: the implicit one cannot build field 'on', which has no initializer ('bool' has no zero state: a default would have to guess true or false)
+// DIAG-NEXT: {{.*}}:94:23: note [SC181N]: 'Flag' is a base here and declares no constructor to call; give it one, or make its implicit one possible
+// DIAG: {{.*}}:95:49: error [SC179E]: 'f.on' is used before it is set
+// DIAG-NEXT: {{.*}}:95:34: note [SC179N]: 'f.on' is left unset here, and 'bool' has no zero state: a default would have to guess true or false; set it on every path before this use
+// DIAG-NEXT: {{.*}}:93:14: note [SC179N]: 'on' is declared here without an initializer
 // END-GENERATED-CHECKS(DIAG)

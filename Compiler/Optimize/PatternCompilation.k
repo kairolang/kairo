@@ -159,6 +159,7 @@ import Sema::SemaContext::{
 }
 import Sema::Type::TypeUtil::TypeUtil
 import Sema::Type::VariadicEnum::VariadicEnum
+import Support::NullAddr::is_null_addr
 
 /// # the tree
 
@@ -263,7 +264,7 @@ pub fn pattern_string_bytes(sc: *SemaContext, p: *AstPattern?, out: *[u8]) -> bo
     }
 
     var *tbl = sc->imm_table()
-    if lit->ctx != &null { // the writing file's (StringLowering::_collect).
+    if !is_null_addr(lit->ctx) { // the writing file's (StringLowering::_collect).
         tbl = unwrap!(lit->ctx->get_payload_table(lit->token))
     }
 
@@ -356,7 +357,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
     /// ## entry points
 
     fn visit_match_stmt(self, n: *MatchStmt) -> bool {
-        if n == &null || !n->is_exhaustive {
+        if is_null_addr(n) || !n->is_exhaustive {
             return true
         }
 
@@ -366,7 +367,7 @@ pub class PatternCompilation derives RecursiveASTVisitor<PatternCompilation> {
     }
 
     fn visit_match_expr(self, n: *MatchExpr) -> bool {
-        if n == &null || !n->is_exhaustive {
+        if is_null_addr(n) || !n->is_exhaustive {
             return true
         }
 

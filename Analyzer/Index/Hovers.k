@@ -101,6 +101,7 @@ import Support::Ascii::{
     has_at,
     utf8_next,
 }
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
@@ -820,7 +821,7 @@ extend IndexWalker {
                 var *decls = &unwrap!(octx->tu)->dc_decls
                 for var k: usize = 0; k < decls->size(); ++k {
                     var *e = *decls->get(k)
-                    if (e == &null) || (!isa<Declarations::ExtensionDecl>(e)) {
+                    if (is_null_addr(e)) || (!isa<Declarations::ExtensionDecl>(e)) {
                         continue
                     }
 
@@ -1013,7 +1014,7 @@ extend IndexWalker {
     /// the entry named one with --target, which may not be the host.
     fn target_note_(self) -> string {
         var *ctx = self.ast_()
-        if (ctx == &null) || (ctx->ci == &null) || ctx->ci->target.triple.is_empty() {
+        if (is_null_addr(ctx)) || (is_null_addr(ctx->ci)) || ctx->ci->target.triple.is_empty() {
             return ""
         }
 
@@ -1099,7 +1100,7 @@ extend IndexWalker {
         var any      = false
         for var i: usize = 0; i < u->fields.size(); ++i {
             var *f = u->fields[i]
-            if (f == &null) || f->is_static() {
+            if (is_null_addr(f)) || f->is_static() {
                 continue
             }
 

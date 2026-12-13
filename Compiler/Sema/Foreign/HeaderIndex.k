@@ -75,6 +75,7 @@ import Support::Ascii::{
     string_from_ref,
 }
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
 import Support::TimeReport::TimeRegion
 import Token::TokenCacheManager::TokenCacheManager
 import Token::TokenKind::TokenKind
@@ -137,7 +138,7 @@ pub class HeaderIndex {
 
     fn op finally (self) {
         for var it = self._targets.begin(); it != self._targets.end(); ++it {
-            if it->second != &null {
+            if !is_null_addr(it->second) {
                 @destroy it->second
             }
         }
@@ -274,7 +275,7 @@ pub class HeaderIndex {
         var lda:     usize   = 0
         var wcb:     usize   = 0
         var aligns:  [usize]
-        if self._inv != &null {
+        if !is_null_addr(self._inv) {
             pbits    = self._inv->target.pointer_width
             i64_long = self._inv->target.int64_is_long
             ldb      = self._inv->target.long_double_bits

@@ -107,6 +107,7 @@ import Sema::Check::ScopePlace::{
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
 import Support::FlagSet::FlagSet
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// ParamFlow::sink: the argument's value is not stored past the call.
@@ -562,7 +563,7 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
     }
 
     fn visit_variable_decl(self, n: *VariableDecl) -> bool {
-        if n == &null || n->init == &null {
+        if is_null_addr(n) || n->init == &null {
             return true
         }
 
@@ -583,7 +584,7 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
     }
 
     fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
-        if n == &null || n->op_token.kind != TokenKind::OpEqual {
+        if is_null_addr(n) || n->op_token.kind != TokenKind::OpEqual {
             return true
         }
 
@@ -749,7 +750,7 @@ pub class ParamEscapes derives RecursiveASTVisitor<ParamEscapes> {
     }
 
     fn visit_return_stmt(self, n: *ReturnStmt) -> bool {
-        if n != &null {
+        if !is_null_addr(n) {
             self._returned(n->value)
         }
 

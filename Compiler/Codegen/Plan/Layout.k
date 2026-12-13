@@ -56,6 +56,7 @@ import Codegen::Plan::EmitPlan::{
     VpNames,
 }
 import Codegen::Spell::Spell::Speller
+import Support::NullAddr::is_null_addr
 
 extend EmitPlan {
     /// # Layout queries (LayoutSpine + _admit_instance)
@@ -174,7 +175,7 @@ extend EmitPlan {
         var idx = idx_in
         var pgs = DeclFacts::decl_generic_params(prim)
         for var i: usize = 0; i < pgs.size(); ++i {
-            if pgs[i] != &null && pgs[i]->is_pack && (idx as usize) > i {
+            if !is_null_addr(pgs[i]) && pgs[i]->is_pack && (idx as usize) > i {
                 idx = (i as u32)
                 break
             }
@@ -230,7 +231,7 @@ extend EmitPlan {
                 var *n = cast<Declarations::EnumDecl>(unwrap!(rec))
                 for var i: usize = 0; i < n->variants.size(); ++i {
                     var *v = *n->variants.get(i)
-                    if v != &null && self._fields_reach_param(&v->payload, prim, idx) {
+                    if !is_null_addr(v) && self._fields_reach_param(&v->payload, prim, idx) {
                         return true
                     }
                 }
@@ -248,7 +249,7 @@ extend EmitPlan {
                                idx:  u32) -> bool {
         for var i: usize = 0; i < list->size(); ++i {
             var *e = list->get(i)
-            if e != &null && self._type_reaches_param(e->base, prim, idx) {
+            if !is_null_addr(e) && self._type_reaches_param(e->base, prim, idx) {
                 return true
             }
         }
@@ -262,7 +263,7 @@ extend EmitPlan {
                                 idx:  u32) -> bool {
         for var i: usize = 0; i < list->size(); ++i {
             var *f = *list->get(i)
-            if f == &null {
+            if is_null_addr(f) {
                 continue
             }
 
@@ -378,7 +379,7 @@ extend EmitPlan {
             var gps = DeclFacts::decl_generic_params(heads[h])
             for var i: usize = 0; i < gps.size(); ++i {
                 var *gp = gps[i]
-                if gp == &null
+                if is_null_addr(gp)
                     || !gp->is_const_param
                     || gp->value_type == &null
                     || unwrap!(gp->value_type)->canonical == &null {
@@ -440,7 +441,7 @@ extend EmitPlan {
                 var *n = cast<Declarations::ClassDecl>(unwrap!(rec))
                 for var i: usize = 0; i < n->derives_list.size(); ++i {
                     var *e = n->derives_list.get(i)
-                    if e != &null {
+                    if !is_null_addr(e) {
                         self._vp_collect(e->base, 0, &row)
                     }
                 }
@@ -459,21 +460,21 @@ extend EmitPlan {
         if fields != &null {
             for var i: usize = 0; i < fields->size(); ++i {
                 var *f = *fields->get(i)
-                if f != &null {
+                if !is_null_addr(f) {
                     self._vp_collect(f->type_, 0, &row)
                 }
             }
 
             for var i: usize = 0; i < unwrap!(methods)->size(); ++i {
                 var *m = *unwrap!(methods)->get(i)
-                if m == &null {
+                if is_null_addr(m) {
                     continue
                 }
 
                 self._vp_collect(m->return_type, 0, &row)
                 for var j: usize = 0; j < m->params.size(); ++j {
                     var *p = *m->params.get(j)
-                    if p != &null && !p->is_self {
+                    if !is_null_addr(p) && !p->is_self {
                         self._vp_collect(p->type_, 0, &row)
                     }
                 }

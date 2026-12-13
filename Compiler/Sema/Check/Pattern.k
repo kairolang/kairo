@@ -103,6 +103,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 
 /// The answer to "is q useful against P?", with the witness when asked for.
 /// `witness` holds one rendered pattern per column of q.
@@ -155,7 +156,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
     /// # entry points
 
     fn visit_match_stmt(self, n: *MatchStmt) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 
@@ -168,7 +169,7 @@ pub class PatternChecking derives RecursiveASTVisitor<PatternChecking> {
     }
 
     fn visit_match_expr(self, n: *MatchExpr) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 

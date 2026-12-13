@@ -128,6 +128,7 @@ import Codegen::Emit::Stmts
 import Codegen::Plan::Visitors::CaptureWrites
 import Codegen::Spell::Spell::Speller
 import Sema::Type::TargetFeatures::file_line_text
+import Support::NullAddr::is_null_addr
 
 extend EmitIR {
     /// `offsetof`: the object form is its `&operand`, the raw pointer and
@@ -213,7 +214,7 @@ extend EmitIR {
     /// # Expressions
 
     fn emit(self, e: *Expr) {
-        if e == &null {
+        if is_null_addr(e) {
             kairo::std::ice_fail("EmitIR: null expr reached codegen")
         }
 
@@ -461,7 +462,7 @@ extend EmitIR {
             return
         }
 
-        if c->rhs == &null || c->rhs->canonical == &null {
+        if is_null_addr(c->rhs) || c->rhs->canonical == &null {
             self._ice(
                 e->range,
                 "EmitIR: an 'impl' test whose interface did not resolve",
@@ -515,12 +516,12 @@ extend EmitIR {
     /// hand that later read moved-from elements.
     priv fn _pack_expansion(self, n: *PackExpansionExpr) {
         var *opnd = n->operand
-        while opnd != &null && isa<ParenExpr>(opnd) {
+        while !is_null_addr(opnd) && isa<ParenExpr>(opnd) {
             opnd = cast<ParenExpr>(opnd)->inner
         }
 
         var p: *ParamDecl? = null
-        if opnd != &null && isa<NamedIdentExpr>(opnd) {
+        if !is_null_addr(opnd) && isa<NamedIdentExpr>(opnd) {
             p = dyn_cast_if_present<ParamDecl>(
                 cast<NamedIdentExpr>(opnd)->resolved_decl,
             )
@@ -1349,7 +1350,7 @@ extend EmitIR {
     /// # Types
 
     fn emit(self, t: *Type) {
-        if t == &null {
+        if is_null_addr(t) {
             kairo::std::ice_fail("EmitIR: null type reached codegen")
         }
 

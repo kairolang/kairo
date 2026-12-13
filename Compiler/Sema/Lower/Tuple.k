@@ -100,6 +100,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 
 pub class TupleLowering derives ASTWriter<TupleLowering> {
     pub var  sc:    *SemaContext
@@ -186,7 +187,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
             }
 
             if ev != &null
-                && et != &null
+                && !is_null_addr(et)
                 && !et->is_dependent()
                 && self.tu.is_numeric(et)
                 && self.tu.is_numeric(ev)
@@ -220,7 +221,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
 
         for var i: usize = 0; i < n->steps.size(); ++i {
             var *st = n->steps.get(i)
-            if st == &null || !st->is_tuple_index() {
+            if is_null_addr(st) || !st->is_tuple_index() {
                 continue
             }
 
@@ -265,7 +266,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
             return out
         }
 
-        if n->value == &null || n->value->is_poisoned() || n->value->type_ == &null {
+        if is_null_addr(n->value) || n->value->is_poisoned() || n->value->type_ == &null {
             return out
         }
 
@@ -305,7 +306,7 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
 
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var *b = n->bindings.get(i)
-            if b == &null || b->is_discard || b->decl == &null {
+            if is_null_addr(b) || b->is_discard || b->decl == &null {
                 continue
             }
 

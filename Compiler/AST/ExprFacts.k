@@ -73,6 +73,7 @@ import Support::FlagSet::{
     FlagBit,
     FlagSet,
 }
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// `e` without the parentheses around it, however many; null for null.
@@ -294,8 +295,8 @@ pub fn checked_array_index(n: *SubscriptExpr?) -> *FixedArrayType? {
     if n == &null
         || n->in_bounds
         || n->resolved_op != &null
-        || n->base == &null
-        || n->index == &null {
+        || is_null_addr(n->base)
+        || is_null_addr(n->index) {
         return &null
     }
 
@@ -322,8 +323,8 @@ pub fn checked_lane_index(n: *SubscriptExpr?) -> *LaneVectorType? {
     if n == &null
         || n->in_bounds
         || n->resolved_op != &null
-        || n->base == &null
-        || n->index == &null
+        || is_null_addr(n->base)
+        || is_null_addr(n->index)
         || n->base->type_ == &null {
         return &null
     }
@@ -381,7 +382,7 @@ pub fn lane_query_of(e0: *Expr?) -> LaneQuery {
     }
 
     var *a = id->generic_args.get(0)
-    if a->name != &null || a->ty == &null || a->ty->canonical == &null {
+    if a->name != &null || is_null_addr(a->ty) || a->ty->canonical == &null {
         return q
     }
 
@@ -410,7 +411,7 @@ pub fn lane_query_value(const q: LaneQuery) -> u64 {
 /// null. The assignment is then one call of that setter, with the
 /// subscript's index and the assignment's right side as its arguments.
 pub fn setter_store_target(asn: *AssignOperatorExpr?) -> *SubscriptExpr? {
-    if asn == &null || asn->op_token.kind != TokenKind::OpEqual || asn->lhs == &null {
+    if asn == &null || asn->op_token.kind != TokenKind::OpEqual || is_null_addr(asn->lhs) {
         return &null
     }
 
@@ -526,7 +527,7 @@ pub fn callee_generic_args(callee: *Expr?) -> *FrozenList<ChainType::GenericArg>
 pub fn explicit_canon_args(gargs: *FrozenList<ChainType::GenericArg>, out: *[*Type]) -> bool {
     for var i: usize = 0; i < gargs->size(); ++i {
         var *a = gargs->get(i)
-        if a->name != &null || a->ty == &null || a->ty->canonical == &null {
+        if a->name != &null || is_null_addr(a->ty) || a->ty->canonical == &null {
             return false
         }
 

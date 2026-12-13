@@ -104,6 +104,7 @@ import Sema::SemaContext::{
 }
 import Sema::SemaDump::sema_dump_decl_name
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import TextScan::is_file_private_name
 import Token::Token::Token
 import Token::TokenKind::{
@@ -584,7 +585,7 @@ extend IndexWalker {
         w.field(SK_MOD, tu_module_dir(tu))
         w.field_bool(
             SK_BUILTIN,
-            (unwrap!(self.sc)->g != &null) && unwrap!(self.sc)->g->is_builtin_fid(self.fid),
+            (!is_null_addr(unwrap!(self.sc)->g)) && unwrap!(self.sc)->g->is_builtin_fid(self.fid),
         )
 
         w.key(SK_DECLS)
@@ -638,7 +639,7 @@ extend IndexWalker {
         w.begin_array()
         for var i: usize = 0; i < unwrap!(tu)->import_edges.size(); ++i {
             var *ed = unwrap!(tu)->import_edges.get(i)
-            if (ed == &null) || (ed->decl == &null) || (ed->target_fid == u32::MAX) {
+            if (is_null_addr(ed)) || (ed->decl == &null) || (ed->target_fid == u32::MAX) {
                 continue
             }
 
@@ -796,7 +797,7 @@ extend IndexWalker {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -948,7 +949,7 @@ extend IndexWalker {
             self.overlay_rows_(unwrap!(unwrap!(tu)->import_overlay), false)
         }
 
-        if unwrap!(self.sc)->g == &null {
+        if is_null_addr(unwrap!(self.sc)->g) {
             return
         }
 

@@ -45,6 +45,7 @@ import Codegen::Spell::Facts
 import Codegen::Spell::Scopes
 import Codegen::Spell::Spell::Speller
 import Codegen::Spell::Types
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
@@ -304,7 +305,7 @@ extend Speller {
 
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p != &null && !p->is_self && (p->unname || p->is_pack) {
+            if !is_null_addr(p) && !p->is_self && (p->unname || p->is_pack) {
                 return false
             }
         }
@@ -358,7 +359,7 @@ extend Speller {
     priv static fn _operand_of(f: *Declarations::FunctionDecl) -> *Type? {
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 

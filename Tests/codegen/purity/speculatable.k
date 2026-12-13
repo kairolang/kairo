@@ -22,7 +22,7 @@ var table: [i32; 4] = [1, 2, 3, 4]
 
 struct Limits {
     var low: i32
-    var at: *const i32
+    var at: *const i32 = const &total
 }
 
 var limits: Limits = Limits { low: 3, at: &total }
@@ -76,11 +76,11 @@ fn assumes(p: *const i32) -> bool {
 
 struct Cell {
     var v: i32
-    var at: *const i32
+    var at: *const i32 = const &total
 }
 
-// A pointer the argument does not reach: stepped, held in a local, never
-// set, or handed back by a callee.
+// A pointer the argument does not reach: stepped, held in a local, or
+// handed back by a callee.
 fn reads_next(p: *const (*const i32)) -> bool = **p + *(*p + 1) == 15
 fn reads_previous(p: *const (*const i32)) -> bool = **p + *(*p - 1) == 15
 fn steps_copy(p: *const (*const i32)) -> bool {
@@ -113,14 +113,6 @@ fn reads_copy(p: *const (*const i32)) -> bool {
 fn reads_copy_field(c: *const (*const Cell)) -> bool {
     var q = *c
     return q->v > 3
-}
-fn reads_unset(p: *const (*const i32)) -> bool {
-    var q: *const i32
-    if **p > 100 {
-        return *q > 3
-    }
-
-    return false
 }
 fn reads_unset_field(p: *const (*const i32)) -> bool {
     var c = Cell { v: 1 }
@@ -245,7 +237,6 @@ fn main() -> i32 {
     var f_rebinds_parameter: fn(*const i32) -> bool = rebinds_parameter
     var f_steps_field: fn(Cell) -> bool = steps_field
     var f_assigns_number: fn(*const (*const i32)) -> bool = assigns_number
-    var f_reads_unset: fn(*const (*const i32)) -> bool = reads_unset
     var f_reads_unset_field: fn(*const (*const i32)) -> bool = reads_unset_field
     say("reads_next", __builtin_fn_speculatable(const &f_reads_next))
     say("reads_previous", __builtin_fn_speculatable(const &f_reads_previous))
@@ -261,7 +252,6 @@ fn main() -> i32 {
     say("rebinds_parameter", __builtin_fn_speculatable(const &f_rebinds_parameter))
     say("steps_field", __builtin_fn_speculatable(const &f_steps_field))
     say("assigns_number", __builtin_fn_speculatable(const &f_assigns_number))
-    say("reads_unset", __builtin_fn_speculatable(const &f_reads_unset))
     say("reads_unset_field", __builtin_fn_speculatable(const &f_reads_unset_field))
 
     var f_reads_twice: fn(*const (*const i32)) -> bool = reads_twice
@@ -348,7 +338,6 @@ fn main() -> i32 {
 // ALL-DAG: rebinds_parameter=0
 // ALL-DAG: steps_field=0
 // INFER-DAG: assigns_number=1
-// ALL-DAG: reads_unset=0
 // ALL-DAG: reads_unset_field=0
 // ALL-DAG: value_loop=0
 // ALL-DAG: calls_value_loop=0

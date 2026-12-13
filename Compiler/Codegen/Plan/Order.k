@@ -62,6 +62,7 @@ import Codegen::Plan::EmitPlan::{
 import Codegen::Plan::Homes
 import Codegen::Plan::Layout
 import Codegen::Spell::Spell::Speller
+import Support::NullAddr::is_null_addr
 
 extend EmitPlan {
     /// # Ordering
@@ -417,7 +418,7 @@ extend EmitPlan {
     fn _root_key(self, fid: u32) -> usize {
         var *sm   = self._cg->ctx->sm
         var *res? = self._cg->ctx->resolver
-        if sm == &null || res == &null {
+        if is_null_addr(sm) || res == &null {
             return fid as usize
         }
 
@@ -723,7 +724,7 @@ extend EmitPlan {
         var *pr? = dyn_cast_if_present<RecordType>(canon_unqual(part))
         for var i: usize = 0; i < r->args.size(); ++i {
             var *a = r->args[i]
-            if a == &null {
+            if is_null_addr(a) {
                 continue
             }
 
@@ -780,7 +781,7 @@ extend EmitPlan {
                 var named: [*Decl?]
                 var sargs           = DeclFacts::decl_spec_args(d)
                 for var k: usize = 0; k < sargs.size(); ++k {
-                    if sargs[k] != &null {
+                    if !is_null_addr(sargs[k]) {
                         self._templates_named(sargs[k]->canonical, &named, 0)
                     }
                 }
@@ -946,7 +947,7 @@ extend EmitPlan {
         if ndc != &null {
             for var i: usize = 0; i < ndc->dc_decls.size(); ++i {
                 var *nd = *ndc->dc_decls.get(i)
-                if nd == &null || !self._is_type_decl(nd) {
+                if is_null_addr(nd) || !self._is_type_decl(nd) {
                     continue
                 }
 
@@ -990,7 +991,7 @@ extend EmitPlan {
                 var *n = cast<Declarations::EnumDecl>(unwrap!(rec))
                 for var i: usize = 0; i < n->variants.size(); ++i {
                     var *vr = *n->variants.get(i)
-                    if vr != &null {
+                    if !is_null_addr(vr) {
                         probe.fields(&vr->payload)
                     }
                 }

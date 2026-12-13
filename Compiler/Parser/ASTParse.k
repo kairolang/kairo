@@ -161,6 +161,8 @@ import Parser::Shared::ImportGrammar::{
 import Parser::Shared::MacroHeaderGrammar::MacroHeaderGrammar
 import Parser::StmtParse::StmtParse
 import Parser::TypeParse::TypeParse
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
@@ -259,9 +261,9 @@ pub class ASTParse
     // Source-of-truth pointers into span private. Never null: past the span's
     // last token (and for _prev before the first) each holds span.eof(), the
     // span's one end-of-input token, which off_end() / no_prev() recognise.
-    priv var _prev:    *Token ///< the token immediately preceding the cursor.
-    priv var _current: *Token ///< the token at the current cursor position.
-    priv var _peek:    *Token ///< the token one position ahead of the cursor.
+    priv var _prev:    *Token = unset_ptr<Token>() ///< the token immediately preceding the cursor.
+    priv var _current: *Token = unset_ptr<Token>() ///< the token at the current cursor position.
+    priv var _peek:    *Token = unset_ptr<Token>() ///< the token one position ahead of the cursor.
 
     /// # Output
 
@@ -467,7 +469,7 @@ pub class ASTParse
 
         self.mode = mode
         self.recover_bodies = mode == Self::ParseMode::Full
-            && ctx->ci != &null
+            && !is_null_addr(ctx->ci)
             && ctx->ci->frontend.check_past_syntax
         if mode == Self::ParseMode::Index && ctx->hoisted == &null {
             // the index pass owns table allocation; must precede TU creation
@@ -725,7 +727,7 @@ pub class ASTParse
         //          file's start is both resolvable and honest: the module IS
         //          the file.
         var at = SourceRange::invalid()
-        if self.ctx->sm != &null {
+        if !is_null_addr(self.ctx->sm) {
             var start = self.ctx->sm->get_loc(self.ctx->fid, 0)
             at = SourceRange(start, start)
         }
@@ -1010,13 +1012,13 @@ pub class ASTParse
         if isa<ExpressionStmt>(s) {
             var *es = cast<ExpressionStmt>(s)
             self._top_item_failed = self._top_item_failed
-                || es->expr == &null
+                || is_null_addr(es->expr)
                 || is_recovery(es->expr)
         }
 
         if isa<DeclStmt>(s) {
             var *ds = cast<DeclStmt>(s)
-            if ds->decl != &null {
+            if !is_null_addr(ds->decl) {
                 self.apply_annotations_to_decl(ds->decl, annot)
             }
         } else {
@@ -1076,7 +1078,7 @@ pub class ASTParse
     priv fn _wire_dc_children(self, dc: *DeclContext, node: *DisambigNode) {
         for var i: usize = 0; i < dc->dc_decls.size(); ++i { // FIXME
             var *d = *dc->dc_decls.get(i) // FIXME
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -1170,7 +1172,7 @@ pub class ASTParse
         if prog != &null {
             for var i: usize = 0; i < prog->items.size(); ++i {
                 var *item = prog->items.get(i)
-                if item == &null {
+                if is_null_addr(item) {
                     continue
                 }
 
@@ -1179,13 +1181,13 @@ pub class ASTParse
                 }
 
                 var *s = item->as_stmt()
-                if s == &null {
+                if is_null_addr(s) {
                     continue
                 }
 
                 if isa<DeclStmt>(s) {
                     var *ds = cast<DeclStmt>(s)
-                    if ds->decl != &null {
+                    if !is_null_addr(ds->decl) {
                         self._index_symbol_decl(
                             ds->decl,
                             tu_dc,
@@ -1293,13 +1295,13 @@ pub class ASTParse
         var *b = cast<CompoundStmt>(s)
         for var i: usize = 0; i < b->body.size(); ++i {
             var *st = b->body[i]
-            if st == &null {
+            if is_null_addr(st) {
                 continue
             }
 
             if isa<DeclStmt>(st) {
                 var *ds = cast<DeclStmt>(st)
-                if ds->decl != &null {
+                if !is_null_addr(ds->decl) {
                     self._index_symbol_decl(
                         ds->decl,
                         walk_dc,
@@ -1389,7 +1391,7 @@ pub class ASTParse
 
         for var i: usize = 0; i < fn_dc->dc_decls.size(); ++i {
             var *d = *fn_dc->dc_decls.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -1455,7 +1457,7 @@ pub class ASTParse
         var type_body = walk_dc->is_type_scope()
         for var i: usize = 0; i < walk_dc->dc_decls.size(); ++i {
             var *d = *walk_dc->dc_decls.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -1498,7 +1500,7 @@ pub class ASTParse
             var fields = decl_fields(d)
             for var mi: usize = 0; mi < fields.size(); ++mi {
                 var *fd = fields[mi]
-                if fd != &null {
+                if !is_null_addr(fd) {
                     self._index_symbol_decl(fd, dc, unwrap!(dc), owner)
                 }
             }
@@ -1506,7 +1508,7 @@ pub class ASTParse
             var methods = decl_methods(d)
             for var mi: usize = 0; mi < methods.size(); ++mi {
                 var *md = methods[mi]
-                if md != &null {
+                if !is_null_addr(md) {
                     self._index_symbol_decl(md, dc, unwrap!(dc), owner)
                 }
             }
@@ -1525,7 +1527,7 @@ pub class ASTParse
             // interface: requirement-signature methods + nested types.
             for var mi: usize = 0; mi < n->methods.size(); ++mi {
                 var *md = n->methods[mi]
-                if md != &null {
+                if !is_null_addr(md) {
                     self._index_symbol_decl(md, dc, dc, owner)
                 }
             }
@@ -1543,7 +1545,7 @@ pub class ASTParse
             // the enum's own table so `Direction::North` resolves per segment.
             for var v: usize = 0; v < n->variants.count; ++v {
                 var *vd = n->variants[v]
-                if vd != &null {
+                if !is_null_addr(vd) {
                     self._append_ident_symbol(dc, dc, vd->name, vd)
                 }
             }
@@ -1585,7 +1587,7 @@ pub class ASTParse
 
             for var mi: usize = 0; mi < n->methods.size(); ++mi {
                 var *md = n->methods[mi]
-                if md != &null {
+                if !is_null_addr(md) {
                     self._index_symbol_decl(md, dc, dc, u32::MAX)
                 }
             }
@@ -1669,7 +1671,7 @@ pub class ASTParse
             var *n = cast<VisibilityGroupDecl>(d)
             for var i: usize = 0; i < n->members.count; ++i {
                 var *m = n->members[i]
-                if m != &null {
+                if !is_null_addr(m) {
                     self._index_symbol_decl(
                         m,
                         walk_dc,
@@ -1691,7 +1693,7 @@ pub class ASTParse
             d->semantic_dc = table_dc
             for var i: usize = 0; i < n->body.count; ++i {
                 var *m = n->body[i]
-                if m != &null {
+                if !is_null_addr(m) {
                     self._index_symbol_decl(
                         m,
                         walk_dc,
@@ -1718,7 +1720,7 @@ pub class ASTParse
             var *n = cast<FFIBlockDecl>(d)
             for var i: usize = 0; i < n->body.count; ++i {
                 var *m = n->body[i]
-                if m != &null {
+                if !is_null_addr(m) {
                     self._index_symbol_decl(
                         m,
                         walk_dc,
@@ -3317,7 +3319,7 @@ pub class ASTParse
 
         for var i: usize = 0; i < self.tu->imports.size(); ++i {
             var **slot = self.tu->imports.at(i)
-            if slot != &null && at.start > (*slot)->range.start {
+            if !is_null_addr(slot) && at.start > (*slot)->range.start {
                 first = false
             }
         }
@@ -3669,7 +3671,7 @@ pub class ASTParse
                 var name     = self.ctx->hoisted->intern_tok(name_tok)
                 // `@set_scoped_allocator(A)` expands to alloc.k's guard, which
                 // the file then reaches through the driver's nameless edge.
-                if self.tu != &null
+                if !is_null_addr(self.tu)
                     && LangAttrs::uses_alloc_module(
                         self.ctx->get_spelling(name_tok),
                     ) {
@@ -3916,9 +3918,9 @@ pub class ASTParse
             for var j: usize = 0; j < e->args.size(); ++j {
                 var *a   = e->args[j]
                 var text = ""
-                if a != &null && isa<NamedIdentExpr>(a) {
+                if !is_null_addr(a) && isa<NamedIdentExpr>(a) {
                     text = self.ctx->get_spelling(cast<NamedIdentExpr>(a)->name)
-                } else if a != &null && isa<StringLiteralExpr>(a) {
+                } else if !is_null_addr(a) && isa<StringLiteralExpr>(a) {
                     var sp = self.ctx->get_spelling(a->range)
                     if sp.size() >= 2
                         && sp.data()[0] == ('"' as u8)
@@ -4608,7 +4610,7 @@ pub class ASTParse
         var *s = self.scope.push(kind, dc)
         for var i: usize = 0; i < params.size(); ++i {
             var *gp = params[i]
-            if gp == &null || gp->is_const_param {
+            if is_null_addr(gp) || gp->is_const_param {
                 continue
             }
 

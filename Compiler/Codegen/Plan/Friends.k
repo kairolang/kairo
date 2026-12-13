@@ -90,6 +90,7 @@ import Support::Ascii::{
     is_ident_char,
     string_less,
 }
+import Support::NullAddr::is_null_addr
 
 extend EmitPlan {
     /// # Hidden decls another header names (_BORROWED)
@@ -463,7 +464,8 @@ extend EmitPlan {
             var *cd = cast<Declarations::ClassDecl>(d)
             for var i: usize = 0; i < cd->derives_list.size(); ++i {
                 var *e = cd->derives_list.get(i)
-                if e != &null && (e->visibility == vis_priv() || e->visibility == vis_prot()) {
+                if !is_null_addr(e)
+                    && (e->visibility == vis_priv() || e->visibility == vis_prot()) {
                     return true
                 }
             }
@@ -474,7 +476,7 @@ extend EmitPlan {
 
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields[i]
-            if f == &null || f->is_implicit {
+            if is_null_addr(f) || f->is_implicit {
                 continue
             }
 
@@ -485,7 +487,7 @@ extend EmitPlan {
 
         for var i: usize = 0; i < methods.size(); ++i {
             var *m = methods[i]
-            if m == &null || m->is_implicit {
+            if is_null_addr(m) || m->is_implicit {
                 continue
             }
 
@@ -501,7 +503,7 @@ extend EmitPlan {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *nd = *dc->dc_decls.get(i)
-            if nd == &null || nd->is_implicit {
+            if is_null_addr(nd) || nd->is_implicit {
                 continue
             }
 
@@ -592,7 +594,7 @@ extend EmitPlan {
         // and on every `extend d impl I` of the file.
         var edges = DeclFacts::decl_implements(d)
         for var i: usize = 0; i < edges.size(); ++i {
-            if edges.get(i) != &null {
+            if !is_null_addr(edges.get(i)) {
                 self._ff_iface(edges.get(i)->base, out, 0)
             }
         }
@@ -603,7 +605,7 @@ extend EmitPlan {
             if item.kind == TopLevelKind::Stmt {
                 var *ds? = dyn_cast<DeclStmt>(item.as_stmt())
                 var *v? = if (ds != &null
-                              && ds->decl != &null) => (dyn_cast<Declarations::VariableDecl>(
+                              && !is_null_addr(ds->decl)) => (dyn_cast<Declarations::VariableDecl>(
                               ds->decl,
                           ))
                           else => &null
@@ -635,7 +637,7 @@ extend EmitPlan {
                    out:  *FileFriends) {
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *x = *dc->dc_decls.get(i)
-            if x != &null {
+            if !is_null_addr(x) {
                 self._ff_decl(x, d, mine, ns, out)
             }
         }
@@ -660,7 +662,7 @@ extend EmitPlan {
         if isa<Declarations::VisibilityGroupDecl>(x) {
             var *g = cast<Declarations::VisibilityGroupDecl>(x)
             for var i: usize = 0; i < g->members.size(); ++i {
-                if g->members[i] != &null {
+                if !is_null_addr(g->members[i]) {
                     self._ff_decl(g->members[i], d, mine, ns, out)
                 }
             }
@@ -673,7 +675,7 @@ extend EmitPlan {
         if isa<Declarations::FFIBlockDecl>(x) {
             var *g = cast<Declarations::FFIBlockDecl>(x)
             for var i: usize = 0; i < g->body.size(); ++i {
-                if g->body[i] != &null {
+                if !is_null_addr(g->body[i]) {
                     self._ff_decl(g->body[i], d, mine, ns, out)
                 }
             }
@@ -802,7 +804,7 @@ extend EmitPlan {
 
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -936,7 +938,7 @@ extend EmitPlan {
         out->ifaces.push(idd)
         for var i: usize = 0; i < id->derives_list.size(); ++i {
             var *e = id->derives_list.get(i)
-            if e != &null {
+            if !is_null_addr(e) {
                 self._ff_iface(e->base, out, depth + 1)
             }
         }
@@ -985,7 +987,7 @@ extend EmitPlan {
 
         for var i: usize = 0; i < x->implements.size(); ++i {
             var *e = x->implements.get(i)
-            if e != &null {
+            if !is_null_addr(e) {
                 self._ff_iface(e->base, out, 0)
             }
         }
@@ -1025,7 +1027,7 @@ extend EmitPlan {
             self._witness_bounds(f)
             for var j: usize = 0; j < f->params.size(); ++j {
                 var *p = f->params[j]
-                if p == &null || p->is_self {
+                if is_null_addr(p) || p->is_self {
                     continue
                 }
 
@@ -1052,7 +1054,7 @@ extend EmitPlan {
             self.main_friend = ff.main
             for var j: usize = 0; j < unwrap!(ff.main)->params.size(); ++j {
                 var *p = unwrap!(ff.main)->params[j]
-                if p != &null && !p->is_self {
+                if !is_null_addr(p) && !p->is_self {
                     self._admit_type(p->type_, PlanNeed::Fwd)
                 }
             }

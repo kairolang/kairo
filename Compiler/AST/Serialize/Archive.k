@@ -99,6 +99,7 @@ import Memory::ArenaList::ArenaList
 import Native::ObjCache::objcache_hash128_bytes
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Support::FileIO::Path::Path
+import Support::NullAddr::unset_ptr
 import Token::Token::Token
 import Token::TokenBuffer::TokenBuffer
 import Token::TokenCacheManager::TokenCacheManager
@@ -140,7 +141,7 @@ pub class ASTArchive {
     //  mode and environment
 
     priv var _mode: ArchiveMode               = ArchiveMode::Unbound
-    pub var  ctx:   *ASTContext
+    pub var  ctx:   *ASTContext               = unset_ptr<ASTContext>()
     pub var  tu:    *TranslationUnit?         = null
     pub var  sm:    *SourceManager?           = null
     pub var  tcm:   *TokenCacheManager?       = null

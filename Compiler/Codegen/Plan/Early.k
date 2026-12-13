@@ -65,6 +65,7 @@ import Codegen::Plan::Layout
 import Codegen::Plan::Roots
 import Codegen::Plan::Visitors::EarlyNeeds
 import Codegen::Spell::Spell::Speller
+import Support::NullAddr::is_null_addr
 
 extend EmitPlan {
     /// # Early items (Compiler/Spec/Eval.md#value-nodes)
@@ -94,7 +95,7 @@ extend EmitPlan {
                 var *f = cast<Declarations::FunctionDecl>(d)
                 for var p: usize = 0; p < f->params.size(); ++p {
                     var *pd = f->params[p]
-                    if pd != &null && !pd->is_self {
+                    if !is_null_addr(pd) && !pd->is_self {
                         self._type_items(pd->type_, &seeds)
                     }
                 }
@@ -193,7 +194,7 @@ extend EmitPlan {
         var all: [*Decl]
         for var p: usize = 0; p < f->params.size(); ++p {
             var *pd = f->params[p]
-            if pd != &null && !pd->is_self {
+            if !is_null_addr(pd) && !pd->is_self {
                 self._type_items(pd->type_, &all)
             }
         }
@@ -290,7 +291,7 @@ extend EmitPlan {
             methods = &c->methods
             for var i: usize = 0; i < c->derives_list.size(); ++i {
                 var *e = c->derives_list.get(i)
-                if e != &null {
+                if !is_null_addr(e) {
                     self._type_items(e->base, out)
                 }
             }
@@ -305,7 +306,7 @@ extend EmitPlan {
         if fields != &null {
             for var i: usize = 0; i < fields->size(); ++i {
                 var *f = (*fields)[i]
-                if f != &null {
+                if !is_null_addr(f) {
                     self._type_items(f->type_, out)
                 }
             }
@@ -314,13 +315,13 @@ extend EmitPlan {
         if methods != &null {
             for var i: usize = 0; i < methods->size(); ++i {
                 var *m = (*methods)[i]
-                if m == &null {
+                if is_null_addr(m) {
                     continue
                 }
 
                 for var p: usize = 0; p < m->params.size(); ++p {
                     var *pd = m->params[p]
-                    if pd != &null && !pd->is_self {
+                    if !is_null_addr(pd) && !pd->is_self {
                         self._type_items(pd->type_, out)
                     }
                 }
@@ -359,7 +360,7 @@ extend EmitPlan {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *nd = *dc->dc_decls.get(i)
-            if nd == &null || !self._is_type_decl(nd) {
+            if is_null_addr(nd) || !self._is_type_decl(nd) {
                 continue
             }
 
@@ -583,7 +584,7 @@ extend EmitPlan {
     fn declares_generator(self) -> bool {
         for var i: usize = 0; i < self._set.size(); ++i {
             var *d = self._set[i]
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -605,7 +606,7 @@ extend EmitPlan {
             var *sc = &self._scopes[i]
             for var k: usize = 0; k < sc->members.size(); ++k {
                 var *m = sc->members[k]
-                if m != &null && m->is_generator {
+                if !is_null_addr(m) && m->is_generator {
                     return true
                 }
             }
@@ -617,7 +618,7 @@ extend EmitPlan {
     priv fn _record_has_generator(self, d: *Decl) -> bool {
         var methods = DeclFacts::decl_methods(d)
         for var i: usize = 0; i < methods.size(); ++i {
-            if methods[i] != &null && methods[i]->is_generator {
+            if !is_null_addr(methods[i]) && methods[i]->is_generator {
                 return true
             }
         }
@@ -629,7 +630,7 @@ extend EmitPlan {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *nd = *dc->dc_decls.get(i)
-            if nd != &null
+            if !is_null_addr(nd)
                 && (isa<Declarations::ClassDecl>(nd)
                     || isa<Declarations::StructDecl>(nd)
                     || isa<Declarations::UnionDecl>(nd))
@@ -688,7 +689,7 @@ extend EmitPlan {
             var *sc = &self._scopes[i]
             for var k: usize = 0; k < sc->members.size(); ++k {
                 var *m = sc->members[k]
-                if m == &null {
+                if is_null_addr(m) {
                     continue
                 }
 
@@ -726,7 +727,7 @@ extend EmitPlan {
         var methods = DeclFacts::decl_methods(d)
         for var i: usize = 0; i < methods.size(); ++i {
             var *m = methods[i]
-            if m == &null {
+            if is_null_addr(m) {
                 continue
             }
 
@@ -745,7 +746,7 @@ extend EmitPlan {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *nd = *dc->dc_decls.get(i)
-            if nd == &null {
+            if is_null_addr(nd) {
                 continue
             }
 
@@ -1021,14 +1022,14 @@ extend EmitPlan {
         var methods = DeclFacts::decl_methods(rec)
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields[i]
-            if f != &null {
+            if !is_null_addr(f) {
                 self._duck_reach(f->type_, depth + 1)
             }
         }
 
         for var i: usize = 0; i < methods.size(); ++i {
             var *m = methods[i]
-            if m != &null {
+            if !is_null_addr(m) {
                 self._duck_reach(m->return_type, depth + 1)
             }
         }

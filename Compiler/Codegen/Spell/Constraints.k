@@ -66,6 +66,7 @@ import Codegen::Spell::Records
 import Codegen::Spell::Scopes
 import Codegen::Spell::Spell::Speller
 import Codegen::Spell::Types
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 extend Speller {
@@ -279,7 +280,7 @@ extend Speller {
                 continue
             }
 
-            if c->rhs == &null || c->rhs->canonical == &null {
+            if is_null_addr(c->rhs) || c->rhs->canonical == &null {
                 continue
             }
 
@@ -394,7 +395,7 @@ extend Speller {
         var s        = ""
         for var i: usize = 0; i < cs.size(); ++i {
             var *c = cs[i]
-            if c->rhs == &null || c->rhs->canonical == &null {
+            if is_null_addr(c->rhs) || c->rhs->canonical == &null {
                 continue
             }
 
@@ -578,7 +579,7 @@ extend Speller {
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
             var *m = cd->methods[i]
-            if m == &null || !m->is_operator || m->op_token.size() == 0 {
+            if is_null_addr(m) || !m->is_operator || m->op_token.size() == 0 {
                 continue
             }
 
@@ -595,7 +596,7 @@ extend Speller {
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var *e = cd->derives_list.get(i)
-            if e == &null || e->base == &null || e->base->canonical == &null {
+            if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
                 continue
             }
 
@@ -658,7 +659,10 @@ extend Speller {
             }
 
             var *c? = dyn_cast<ConstraintExpr>(x)
-            if c == &null || !c->is_derives() || c->rhs == &null || c->rhs->canonical == &null {
+            if c == &null
+                || !c->is_derives()
+                || is_null_addr(c->rhs)
+                || c->rhs->canonical == &null {
                 continue
             }
 
@@ -704,7 +708,7 @@ extend Speller {
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var *e = cd->derives_list.get(i)
-            if e == &null || e->base == &null || e->base->canonical == &null {
+            if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
                 continue
             }
 
@@ -746,7 +750,7 @@ extend Speller {
         Speller::impl_bounds(DeclFacts::decl_requires_clause(d), &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var *c = cs[i]
-            if c->rhs == &null || c->rhs->canonical == &null {
+            if is_null_addr(c->rhs) || c->rhs->canonical == &null {
                 continue
             }
 
@@ -800,8 +804,9 @@ extend Speller {
         var gps   = DeclFacts::decl_generic_params(d)
         var edges = cast<Declarations::ClassDecl>(d)->derives_list
         for var i: usize = 0; i < edges.size(); ++i {
-            var *e  = edges.get(i)
-            var *c? = if (e != &null && e->base != &null) => (e->base->canonical) else => &null
+            var *e = edges.get(i)
+            var *c? = if (!is_null_addr(e) && !is_null_addr(e->base)) => (e->base->canonical)
+                      else => &null
             var *g? = if (c != &null) => (dyn_cast_if_present<GenericParamType>(
                           canon_unqual(c),
                       ))
@@ -811,7 +816,7 @@ extend Speller {
             }
 
             var at = (g->param_index as usize)
-            if at < gps.size() && gps[at] != &null {
+            if at < gps.size() && !is_null_addr(gps[at]) {
                 var bs: [*Type]
                 Speller::derives_bounds_of(d, gps[at], unsafe &bs)
                 if bs.size() > 0 {
@@ -833,7 +838,10 @@ extend Speller {
         Speller::_conjuncts(DeclFacts::decl_requires_clause(d), &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var *c? = dyn_cast<ConstraintExpr>(cs[i])
-            if c == &null || !c->is_derives() || c->rhs == &null || c->rhs->canonical == &null {
+            if c == &null
+                || !c->is_derives()
+                || is_null_addr(c->rhs)
+                || c->rhs->canonical == &null {
                 continue
             }
 
@@ -874,8 +882,9 @@ extend Speller {
         var gps   = DeclFacts::decl_generic_params(d)
         var edges = cast<Declarations::ClassDecl>(d)->derives_list
         for var i: usize = 0; i < edges.size(); ++i {
-            var *e  = edges.get(i)
-            var *c? = if (e != &null && e->base != &null) => (e->base->canonical) else => &null
+            var *e = edges.get(i)
+            var *c? = if (!is_null_addr(e) && !is_null_addr(e->base)) => (e->base->canonical)
+                      else => &null
             var *g? = if (c != &null) => (dyn_cast_if_present<GenericParamType>(
                           canon_unqual(c),
                       ))
@@ -885,7 +894,7 @@ extend Speller {
             }
 
             var at = (g->param_index as usize)
-            if at >= gps.size() || at >= ie->args.size() || gps[at] == &null {
+            if at >= gps.size() || at >= ie->args.size() || is_null_addr(gps[at]) {
                 continue
             }
 
@@ -933,7 +942,7 @@ extend Speller {
         Speller::impl_bounds(DeclFacts::decl_requires_clause(d), &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var *c = cs[i]
-            if c->rhs == &null || c->rhs->canonical == &null {
+            if is_null_addr(c->rhs) || c->rhs->canonical == &null {
                 continue
             }
 
@@ -1089,7 +1098,7 @@ extend Speller {
         var s = ""
         for var i: usize = 0; i < cs.size(); ++i {
             var *c = cs[i]
-            if c->rhs == &null || c->rhs->canonical == &null {
+            if is_null_addr(c->rhs) || c->rhs->canonical == &null {
                 continue
             }
 
@@ -1140,12 +1149,12 @@ extend Speller {
     /// so a clause inside one cannot name it; the runtime header declaring f
     /// comes before all of them.
     priv fn _pred_call(self, c: *CallExpr?) -> string {
-        if c == &null || c->args.size() != 0 || c->callee == &null {
+        if c == &null || c->args.size() != 0 || is_null_addr(c->callee) {
             return ""
         }
 
         var *ce = c->callee
-        while ce != &null && isa<ParenExpr>(ce) {
+        while !is_null_addr(ce) && isa<ParenExpr>(ce) {
             ce = cast<ParenExpr>(ce)->inner
         }
 
@@ -1182,7 +1191,7 @@ extend Speller {
         }
 
         var *ic? = dyn_cast_if_present<CallExpr>(ie)
-        if ic == &null || ic->args.size() != 0 || ic->callee == &null {
+        if ic == &null || ic->args.size() != 0 || is_null_addr(ic->callee) {
             return ""
         }
 
@@ -1199,7 +1208,7 @@ extend Speller {
         var s = ""
         for var i: usize = 0; i < ini->generic_args.size(); ++i {
             var *ga = ini->generic_args.get(i)
-            if ga->ty == &null || ga->ty->canonical == &null {
+            if is_null_addr(ga->ty) || ga->ty->canonical == &null {
                 return ""
             }
 
@@ -1222,7 +1231,7 @@ extend Speller {
                 }
 
                 var *wa = ni->generic_args.get(k)
-                if wa->ty == &null || wa->ty->canonical == &null {
+                if is_null_addr(wa->ty) || wa->ty->canonical == &null {
                     return ""
                 }
 
@@ -1252,7 +1261,7 @@ extend Speller {
     /// is_base_of_text, which needs no concept. `B` itself satisfies the
     /// bound, as it does in Kairo.
     fn derives_text(self, c: *ConstraintExpr?, head: bool) -> string {
-        if c == &null || !c->is_derives() || c->rhs == &null || c->rhs->canonical == &null {
+        if c == &null || !c->is_derives() || is_null_addr(c->rhs) || c->rhs->canonical == &null {
             return ""
         }
 
@@ -1289,7 +1298,7 @@ extend Speller {
             return self.derives_text(c, true)
         }
 
-        if c->rhs == &null || c->rhs->canonical == &null {
+        if is_null_addr(c->rhs) || c->rhs->canonical == &null {
             return ""
         }
 
@@ -1387,7 +1396,7 @@ extend Speller {
         if isa<TypeTraitExpr>(e) {
             var *tt = cast<TypeTraitExpr>(e)
             var bi  = type_trait_cxx(tt->fact)
-            if bi.size() == 0 || tt->type_arg == &null || tt->type_arg->canonical == &null {
+            if bi.size() == 0 || is_null_addr(tt->type_arg) || tt->type_arg->canonical == &null {
                 return ""
             }
 
@@ -1396,7 +1405,7 @@ extend Speller {
 
         if isa<SizeOfExpr>(e) {
             var *t = cast<SizeOfExpr>(e)->type_arg
-            if t == &null || t->canonical == &null {
+            if is_null_addr(t) || t->canonical == &null {
                 return ""
             }
 
@@ -1405,7 +1414,7 @@ extend Speller {
 
         if isa<AlignOfExpr>(e) {
             var *t = cast<AlignOfExpr>(e)->type_arg
-            if t == &null || t->canonical == &null {
+            if is_null_addr(t) || t->canonical == &null {
                 return ""
             }
 

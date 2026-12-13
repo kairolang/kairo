@@ -74,6 +74,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 
 pub class StringLowering derives ASTWriter<StringLowering> {
     pub var  sc:    *SemaContext
@@ -304,7 +305,7 @@ pub class StringLowering derives ASTWriter<StringLowering> {
         // one (the parser found it through get_payload_table). Following
         // `next` in ours read some other literal, or past the end (null).
         var *tbl = self.sc->imm_table()
-        if n->ctx != &null {
+        if !is_null_addr(n->ctx) {
             tbl = unwrap!(n->ctx->get_payload_table(n->token))
         }
 

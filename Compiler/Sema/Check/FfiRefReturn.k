@@ -126,6 +126,7 @@ import Sema::SemaContext::{
 import Sema::Type::NullnessFlow::null_flow_is_global
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 
 /// `t` is a reference written `ffi::ref<...>` / `ffi::mref<...>`.
 pub fn is_ffi_ref_spelled(t: *Type?) -> bool {
@@ -296,7 +297,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
     /// where the advice and the fix-it can name the mode it takes. Degraded,
     /// so visit_type no longer sees a reference when the walk reaches it.
     fn visit_param_decl(self, p: *ParamDecl) -> bool {
-        if p == &null || p->is_self || !is_cxx_ref_alias_spelled(p->type_) {
+        if is_null_addr(p) || p->is_self || !is_cxx_ref_alias_spelled(p->type_) {
             return true
         }
 
@@ -364,7 +365,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
     }
 
     fn visit_function_decl(self, n: *FunctionDecl) -> bool {
-        if n == &null || decl_is_imported(n) {
+        if is_null_addr(n) || decl_is_imported(n) {
             return true
         }
 
@@ -484,7 +485,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
     /// names C++ types and no fix. A reference on either side must match
     /// exactly; any other return as _plain_return_agrees says.
     fn visit_class_decl(self, cd: *ClassDecl) -> bool {
-        if cd == &null || cd->is_poisoned() || decl_is_imported(cd) {
+        if is_null_addr(cd) || cd->is_poisoned() || decl_is_imported(cd) {
             return true
         }
 
@@ -494,7 +495,7 @@ pub class FfiRefReturnCheck derives RecursiveASTVisitor<FfiRefReturnCheck> {
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
             var *m = cd->methods[i]
-            if m == &null || m->is_poisoned() || (!m->is_method()) {
+            if is_null_addr(m) || m->is_poisoned() || (!m->is_method()) {
                 continue
             }
 
@@ -793,7 +794,7 @@ pub fn ref_return_local_root(e: *Expr?) -> *Decl? {
 
         if isa<SubscriptExpr>(x) {
             var *b = cast<SubscriptExpr>(x)->base
-            if b == &null || reaches_out(b->type_) {
+            if is_null_addr(b) || reaches_out(b->type_) {
                 return &null
             }
 

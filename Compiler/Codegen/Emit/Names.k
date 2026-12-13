@@ -87,6 +87,7 @@ import Codegen::Spell::Spell
 import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
@@ -225,7 +226,7 @@ extend EmitIR {
         var v: [*Type]
         for var i: usize = 0; i < gl->size(); ++i {
             var *ga = gl->get(i)
-            if ga->ty == &null || ga->ty->canonical == &null {
+            if is_null_addr(ga->ty) || ga->ty->canonical == &null {
                 self._ice(
                     f->range,
                     "EmitIR: a written generic argument with no type",
@@ -666,7 +667,7 @@ extend EmitIR {
 
         if c != &null && isa<PointerType>(c) {
             var *pt = cast<PointerType>(c)->pointee
-            c = if (pt != &null) => (canon_unqual(
+            c = if (!is_null_addr(pt)) => (canon_unqual(
                     if (pt->canonical != &null) => (pt->canonical) else => pt,
                 ))
                 else => &null
@@ -764,7 +765,7 @@ extend EmitIR {
         // operand is a local deduced from the duck call.
         var sx: *StmtExpr? = dyn_cast_if_present<StmtExpr>(e)
         if sx != &null {
-            var n = if (unwrap!(sx)->is_jump || unwrap!(sx)->body == &null) => (0 as usize)
+            var n = if (unwrap!(sx)->is_jump || is_null_addr(unwrap!(sx)->body)) => (0 as usize)
                     else => unwrap!(sx)->body->body.size()
             if n == 0 {
                 return false
@@ -871,7 +872,7 @@ extend EmitIR {
         c = canon_unqual(c)
         if c != &null && c->kind == TypeKind::PointerType {
             var *pt = cast<PointerType>(c)->pointee
-            if pt == &null {
+            if is_null_addr(pt) {
                 return false
             }
 
@@ -898,7 +899,7 @@ extend EmitIR {
         }
 
         var *gp = gps[g->param_index as usize]
-        return gp != &null && gp->kind_bound == GenericParamKindBound::Duck
+        return !is_null_addr(gp) && gp->kind_bound == GenericParamKindBound::Duck
     }
 
     /// A dependent member step spelled as written, for clang to look up in
@@ -972,7 +973,7 @@ extend EmitIR {
             }
 
             var *ga = st->generic_args.get(i)
-            if ga->ty == &null {
+            if is_null_addr(ga->ty) {
                 self._ice(
                     st->range,
                     "EmitIR: a dependent member's generic argument with no type",

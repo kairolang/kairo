@@ -188,6 +188,7 @@ import Sema::SemaContext::{
 import Sema::Type::ArgumentDeduction::Deduction
 import Sema::Type::PanicSets::PanicSets
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// Which body a walk is over: decides what may leave it and how a site
@@ -311,7 +312,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     /// for the build: its primary's TU judged its body before this one, or
     /// is this one. A generic record's instance checks its methods.
     priv fn _check_instances(self) {
-        if self.sc->instances == &null {
+        if is_null_addr(self.sc->instances) {
             return
         }
 
@@ -321,7 +322,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         self.sc->instances->pending(InstanceLatch::PanicChecked, &all)
         for var i: usize = 0; i < all.size(); ++i {
             var *e = all[i]
-            if e == &null || e->depth == 0 || e->primary == &null {
+            if is_null_addr(e) || e->depth == 0 || e->primary == &null {
                 continue
             }
 
@@ -353,7 +354,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
                        ))
                        else => &null
             for var k: usize = 0; k < ms.size(); ++k {
-                if ms[k] == &null {
+                if is_null_addr(ms[k]) {
                     continue
                 }
 
@@ -380,7 +381,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     priv fn _structural_rows(self, e: *InstanceEntry) {
         for var r: usize = 0; r < e->rows.size(); ++r {
             var *row = e->rows[r]
-            if row == &null || row->declared != &null || !row->ok {
+            if is_null_addr(row) || row->declared != &null || !row->ok {
                 continue
             }
 
@@ -402,7 +403,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
                 }
 
                 var *through? = if (i < row->sources.size()
-                                    && row->sources[i] != &null) => (row->sources[i])
+                                    && !is_null_addr(row->sources[i])) => (row->sources[i])
                                 else => row->iface
                 var a: [*Type]
                 var b: [*Type]
@@ -573,7 +574,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     }
 
     fn visit_function_decl(self, f: *Declarations::FunctionDecl) -> bool {
-        if f == &null || f->is_poisoned() {
+        if is_null_addr(f) || f->is_poisoned() {
             return true
         }
 
@@ -610,7 +611,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     }
 
     fn visit_closure_expr(self, c: *ClosureExpr) -> bool {
-        if c == &null || c->is_poisoned() {
+        if is_null_addr(c) || c->is_poisoned() {
             return true
         }
 
@@ -624,7 +625,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
     /// A global's initializer (§4.5); a local's is its function's.
     fn visit_variable_decl(self, v: *Declarations::VariableDecl) -> bool {
-        if v == &null || v->is_poisoned() {
+        if is_null_addr(v) || v->is_poisoned() {
             return true
         }
 
@@ -663,7 +664,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     }
 
     fn visit_field_decl(self, fd: *Declarations::FieldDecl) -> bool {
-        if fd == &null || fd->is_poisoned() || fd->init == &null {
+        if is_null_addr(fd) || fd->is_poisoned() || fd->init == &null {
             return true
         }
 
@@ -676,7 +677,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     }
 
     fn visit_param_decl(self, p: *Declarations::ParamDecl) -> bool {
-        if p == &null || p->is_poisoned() || p->default_val == &null {
+        if is_null_addr(p) || p->is_poisoned() || p->default_val == &null {
             return true
         }
 
@@ -691,7 +692,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     /// # payload types
 
     fn visit_panic_stmt(self, n: *PanicStmt) -> bool {
-        if n->payload == &null || n->payload->is_poisoned() {
+        if is_null_addr(n->payload) || n->payload->is_poisoned() {
             return true
         }
 
@@ -1041,7 +1042,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
         for var i: usize = 0; i < f->panic_set.size(); ++i {
             var *t = f->panic_set[i]
-            if t != &null && t->canonical != &null {
+            if !is_null_addr(t) && t->canonical != &null {
                 self._check_payload(t->canonical, t->range, "panicked")
             }
         }
@@ -1188,7 +1189,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     /// An override's set is a subset of the base method's: a caller through
     /// the base handles only the base's set.
     fn visit_class_decl(self, cd: *Declarations::ClassDecl) -> bool {
-        if cd == &null || cd->is_poisoned() || decl_is_imported(cd) {
+        if is_null_addr(cd) || cd->is_poisoned() || decl_is_imported(cd) {
             return true
         }
 
@@ -1196,7 +1197,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
             var *m = cd->methods[i]
             // Every override, a non-panicking one too: it may also meet a
             // requirement whose set differs from its base's (_met).
-            if m == &null || m->is_poisoned() || m->abi != Declarations::AbiKind::Override {
+            if is_null_addr(m) || m->is_poisoned() || m->abi != Declarations::AbiKind::Override {
                 continue
             }
 
@@ -1215,7 +1216,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     }
 
     fn visit_struct_decl(self, sd: *Declarations::StructDecl) -> bool {
-        if sd != &null && !sd->is_poisoned() {
+        if !is_null_addr(sd) && !sd->is_poisoned() {
             self._conformances(sd)
         }
 
@@ -1223,7 +1224,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     }
 
     fn visit_extension_decl(self, x: *Declarations::ExtensionDecl) -> bool {
-        if x != &null && !x->is_poisoned() {
+        if !is_null_addr(x) && !x->is_poisoned() {
             self._conformances(x)
         }
 
@@ -1233,7 +1234,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     /// A conforming method's set is a subset of the requirement's, for each
     /// conformance `by` declares (`class X impl I`, `extend X impl I`).
     priv fn _conformances(self, by: *Decl) {
-        if self.sc->instances == &null {
+        if is_null_addr(self.sc->instances) {
             return
         }
 
@@ -1241,7 +1242,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         self.sc->instances->declared_rows(by, &rows)
         for var r: usize = 0; r < rows.size(); ++r {
             var *row = rows[r]
-            if row == &null {
+            if is_null_addr(row) {
                 continue
             }
 
@@ -1332,7 +1333,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         var generic_sup = false
         for var i: usize = 0; i < sup->panic_set.size(); ++i {
             var *st = sup->panic_set[i]
-            if st != &null && st->canonical != &null && panic_dep(st->canonical) {
+            if !is_null_addr(st) && st->canonical != &null && panic_dep(st->canonical) {
                 generic_sup = true
             }
         }
@@ -1400,7 +1401,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
     priv fn _set_names_self(self, f: *Declarations::FunctionDecl) -> bool {
         for var i: usize = 0; i < f->panic_set.size(); ++i {
             var *t = f->panic_set[i]
-            if t != &null && self._names_self(t->canonical, 0) {
+            if !is_null_addr(t) && self._names_self(t->canonical, 0) {
                 return true
             }
         }
@@ -1664,7 +1665,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
 
         for var i: usize = 0; i < c->panic_set.size(); ++i {
             var *t = c->panic_set[i]
-            if t != &null && t->canonical != &null {
+            if !is_null_addr(t) && t->canonical != &null {
                 self._check_payload(t->canonical, t->range, "panicked")
             }
         }
@@ -1701,7 +1702,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         // keeps a `fn` type's set as written (Substitution::substitute).
         for var i: usize = 0; i < n->panic_set.size(); ++i {
             var *t = n->panic_set[i]
-            if t == &null || t->canonical == &null {
+            if is_null_addr(t) || t->canonical == &null {
                 continue
             }
 

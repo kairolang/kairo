@@ -247,6 +247,7 @@ import Support::Ascii::{
 }
 import Support::Escape::json_string
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
 import Support::TimeReport::{
     TimeRegion,
     time_mark_idle,
@@ -888,7 +889,7 @@ pub class FrontendAction {
 
                                 var *tu = parser.parse()
                                 ctx->tu = tu
-                                if time_sm != &null {
+                                if !is_null_addr(time_sm) {
                                     _kt.units(
                                         time_sm->get_file_size(fid) as u64,
                                         "B".c_str(),
@@ -896,7 +897,7 @@ pub class FrontendAction {
                                 }
                             }
 
-                            if time_sm != &null && progress_on() {
+                            if !is_null_addr(time_sm) && progress_on() {
                                 progress_tick(
                                     PROGRESS_PARSE,
                                     time_sm->get_filename(fid),
@@ -2262,7 +2263,7 @@ pub class FrontendAction {
             // ring of a class another file declares.
             for var i: usize = 0; i < unwrap!(tu)->out_of_line.size(); ++i {
                 var *d = *unwrap!(tu)->out_of_line.get(i)
-                if d == &null || d->semantic_dc == &null {
+                if is_null_addr(d) || d->semantic_dc == &null {
                     continue
                 }
 
@@ -2540,7 +2541,7 @@ pub class FrontendAction {
                                  wildcard: bool) {
         for var i: usize = 0; i < tu->imports.size(); ++i {
             var **slot = tu->imports.at(i)
-            if slot == &null {
+            if is_null_addr(slot) {
                 continue
             }
 
@@ -2554,7 +2555,7 @@ pub class FrontendAction {
         }
 
         var rng = SourceRange::invalid()
-        if pctx->sm != &null {
+        if !is_null_addr(pctx->sm) {
             var loc = pctx->sm->get_loc(fid, 0)
             rng = SourceRange(loc, loc)
         }
@@ -2591,7 +2592,7 @@ pub class FrontendAction {
                               view: unsafe *HeaderSet) {
         for var i: usize = 0; i < tu->imports.size(); ++i {
             var **slot = tu->imports.at(i)
-            if slot == &null {
+            if is_null_addr(slot) {
                 continue
             }
 
@@ -2693,7 +2694,7 @@ pub class FrontendAction {
 
             for var j: usize = 0; j < tu->import_edges.size(); ++j {
                 var *e = tu->import_edges.get(j)
-                if e == &null {
+                if is_null_addr(e) {
                     continue
                 }
 
@@ -2827,7 +2828,7 @@ pub class FrontendAction {
             for var pass: u8 = 0; pass < 2; ++pass {
                 for var j: usize = 0; j < tu->import_edges.size(); ++j {
                     var *e = tu->import_edges.get(j)
-                    if e == &null {
+                    if is_null_addr(e) {
                         continue
                     }
 
@@ -3306,7 +3307,7 @@ pub class FrontendAction {
     /// thread, as --print-cg does for codegen; so does a one-thread pool.
     priv fn _sema_workers(self) -> usize {
         var *pool = self._ci->pool()
-        if pool == &null {
+        if is_null_addr(pool) {
             return 1
         }
 
@@ -3407,7 +3408,7 @@ pub class FrontendAction {
 
                 for var j: usize = 0; j < tu->import_edges.size(); ++j {
                     var *e = tu->import_edges.get(j)
-                    if e == &null {
+                    if is_null_addr(e) {
                         continue
                     }
 
@@ -3538,7 +3539,7 @@ pub class FrontendAction {
 
         self._ci->pool()->wait_group(SEMA_GROUP)
         for var g: usize = 0; g < m; ++g {
-            if slots[g] != &null {
+            if !is_null_addr(slots[g]) {
                 @destroy slots[g]
             }
         }
@@ -3639,7 +3640,7 @@ pub class FrontendAction {
         var *tu = unwrap!(ctx->tu)
         for var j: usize = 0; j < tu->import_edges.size(); ++j {
             var *e = tu->import_edges.get(j)
-            if e == &null || e->target_fid == u32::MAX || e->target_fid == 0 {
+            if is_null_addr(e) || e->target_fid == u32::MAX || e->target_fid == 0 {
                 continue
             }
 
@@ -3725,7 +3726,7 @@ pub class FrontendAction {
 
             for var j: usize = 0; j < etu->import_edges.size(); ++j {
                 var *e = etu->import_edges.get(j)
-                if e == &null {
+                if is_null_addr(e) {
                     continue
                 }
 
@@ -4206,7 +4207,7 @@ pub class FrontendAction {
                 var ts: [u32]
                 for var k: usize = 0; k < unwrap!(gctx->tu)->import_edges.size(); ++k {
                     var *e = unwrap!(gctx->tu)->import_edges.get(k)
-                    if e != &null && e->target_fid != 0 {
+                    if !is_null_addr(e) && e->target_fid != 0 {
                         ts.push(e->target_fid)
                     }
                 }
@@ -4819,7 +4820,7 @@ pub class FrontendAction {
         // here so the TUs' passes only read it.
         var dbg_names = DebugNameIndex(self._global_scope)
         if todo.size() > 0
-            && todo[0]->ctx->ci != &null
+            && !is_null_addr(todo[0]->ctx->ci)
             && FlagTranslator::debug_on(todo[0]->ctx->ci->codegen) {
             dbg_names.build(todo[0]->ctx, psym, insts)
             crun.dbg_names = &dbg_names
@@ -5386,7 +5387,7 @@ pub class FrontendAction {
 
         var *mt = pp->get_macro_table()
         var *st = pp->get_symbol_table()
-        if mt == &null || st == &null {
+        if is_null_addr(mt) || is_null_addr(st) {
             return
         }
 
@@ -5399,7 +5400,7 @@ pub class FrontendAction {
             var entries = mt->entries_of_fid(fid)
             for var i: usize = 0; i < entries.size(); ++i {
                 var *e = entries[i]
-                if e->decl == &null {
+                if is_null_addr(e->decl) {
                     continue
                 }
 
@@ -5540,7 +5541,7 @@ pub class FrontendAction {
             // only place a reader can see WHY builtin's names are in this overlay.
             for var pi: usize = 0; pi < tu->imports.size(); ++pi {
                 var **pslot = tu->imports.at(pi)
-                if pslot == &null {
+                if is_null_addr(pslot) {
                     continue
                 }
 
@@ -5656,7 +5657,7 @@ pub class FrontendAction {
             for var pi: usize = 0; pi < tu->imports.size(); ++pi {
                 var **pslot                            = tu->imports.at(pi)
                 var imp:    *Declarations::ImportDecl? = null
-                if pslot != &null {
+                if !is_null_addr(pslot) {
                     imp = dyn_cast<Declarations::ImportDecl>(*pslot)
                 }
 
@@ -6012,7 +6013,7 @@ pub class FrontendAction {
                         // Kairo modules only: a header's ffi closure is
                         // thousands of files per TU, and the manifest
                         // already hashes every header of the run.
-                        if e == &null
+                        if is_null_addr(e)
                             || e->target_fid == u32::MAX
                             || self._ci->is_foreign_fid(e->target_fid) {
                             continue
@@ -6116,7 +6117,7 @@ pub class FrontendAction {
             unwrap!(tbl)->collect_entries(&entries)
             for var ei: usize = 0; ei < entries.size(); ++ei {
                 var *cell = entries[ei].cell
-                if cell == &null {
+                if is_null_addr(cell) {
                     continue
                 }
 
@@ -6162,7 +6163,7 @@ pub class FrontendAction {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -6814,7 +6815,7 @@ pub class ImportGroups {
 
             for var j: usize = 0; j < tu->import_edges.size(); ++j {
                 var *e = tu->import_edges.get(j)
-                if e == &null {
+                if is_null_addr(e) {
                     continue
                 }
 
@@ -6918,7 +6919,7 @@ priv fn _defines_foreign_members(tu: *TranslationUnit?, const group: [unsafe *Se
 
     for var i: usize = 0; i < tu->out_of_line.size(); ++i {
         var *d = *tu->out_of_line.get(i)
-        if d == &null || d->semantic_dc == &null {
+        if is_null_addr(d) || d->semantic_dc == &null {
             continue
         }
 
@@ -6956,7 +6957,7 @@ priv fn _refresh_specs(dc: *DeclContext?, exts: *[*Decl]) -> bool {
     var found = false
     for var i: usize = 0; i < dc->dc_decls.size(); ++i {
         var *d = *dc->dc_decls.get(i)
-        if d != &null && _decl_refresh_specs(d, exts) {
+        if !is_null_addr(d) && _decl_refresh_specs(d, exts) {
             found = true
         }
     }
@@ -6969,7 +6970,7 @@ priv fn _decl_refresh_specs(d: *Decl, exts: *[*Decl]) -> bool {
         var *g    = cast<Declarations::VisibilityGroupDecl>(d)
         var found = false
         for var i: usize = 0; i < g->members.size(); ++i {
-            if g->members[i] != &null && _decl_refresh_specs(g->members[i], exts) {
+            if !is_null_addr(g->members[i]) && _decl_refresh_specs(g->members[i], exts) {
                 found = true
             }
         }
@@ -6981,7 +6982,7 @@ priv fn _decl_refresh_specs(d: *Decl, exts: *[*Decl]) -> bool {
         var *b    = cast<Declarations::EvalBlockDecl>(d)
         var found = false
         for var i: usize = 0; i < b->body.size(); ++i {
-            if b->body[i] != &null && _decl_refresh_specs(b->body[i], exts) {
+            if !is_null_addr(b->body[i]) && _decl_refresh_specs(b->body[i], exts) {
                 found = true
             }
         }
@@ -7057,7 +7058,7 @@ priv fn _declares_specs(dc: *DeclContext?) -> bool {
     var type_body = dc->is_type_scope()
     for var i: usize = 0; i < dc->dc_decls.size(); ++i {
         var *d = *dc->dc_decls.get(i)
-        if d == &null {
+        if is_null_addr(d) {
             continue
         }
 
@@ -7250,7 +7251,7 @@ priv fn _sym_spec_suffix(ctx:                  *ASTContext,
                 s += ", "
             }
 
-            if spec_args[i] != &null {
+            if !is_null_addr(spec_args[i]) {
                 s += TypePrinter::print(spec_args[i], ctx, opts)
             }
         }
@@ -7267,7 +7268,7 @@ priv fn _sym_spec_suffix(ctx:                  *ASTContext,
                 s += ", "
             }
 
-            if generic_params[i] != &null {
+            if !is_null_addr(generic_params[i]) {
                 s += ctx->get_spelling(generic_params[i]->name)
             }
         }

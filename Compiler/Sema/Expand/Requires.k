@@ -70,6 +70,7 @@ import AST::Node::Expressions::{
 }
 import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::Node::Program::TopLevelKind
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
@@ -198,13 +199,13 @@ pub class RequiresDesugar {
 
         for var pi: usize = 0; pi < params->size(); pi++ {
             var *gp = *params->get(pi)
-            if gp == &null {
+            if is_null_addr(gp) {
                 continue
             }
 
             for var i: usize = 0; i < gp->derives_bounds.size(); i++ {
                 var *e = gp->derives_bounds.get(i)
-                if e->base == &null {
+                if is_null_addr(e->base) {
                     continue
                 }
 
@@ -216,7 +217,7 @@ pub class RequiresDesugar {
 
             for var i: usize = 0; i < gp->impl_bounds.size(); i++ {
                 var *e = gp->impl_bounds.get(i)
-                if e->base == &null {
+                if is_null_addr(e->base) {
                     continue
                 }
 

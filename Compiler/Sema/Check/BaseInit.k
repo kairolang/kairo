@@ -98,6 +98,7 @@ import Sema::SemaContext::{
 }
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Support::Tuning::DERIVES_WALK_DEPTH_MAX
 
 /// A method named after the record it is declared in.
@@ -154,7 +155,7 @@ pub fn base_init_ctor_of(n: *CallExpr?) -> *FunctionDecl? {
 /// name, else null.
 pub fn base_init_stmt(s: *Stmt) -> *CallExpr? {
     var *es? = dyn_cast<ExpressionStmt>(s)
-    if es == &null || es->expr == &null {
+    if es == &null || is_null_addr(es->expr) {
         return &null
     }
 
@@ -222,7 +223,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
         var any_ctor = false
         for var i: usize = 0; i < n->methods.size(); ++i {
             var *m = n->methods[i]
-            if m == &null || m->is_poisoned() || !base_init_is_ctor(m) {
+            if is_null_addr(m) || m->is_poisoned() || !base_init_is_ctor(m) {
                 continue
             }
 
@@ -232,7 +233,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
                 def = unsafe (m->definition() as *FunctionDecl)
             }
 
-            if def == &null || def->is_poisoned() {
+            if is_null_addr(def) || def->is_poisoned() {
                 continue
             }
 
@@ -247,7 +248,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
 
             for var j: usize = 0; j < n->derives_list.size(); ++j {
                 var *e = n->derives_list.get(j)
-                if e == &null || e->base == &null {
+                if is_null_addr(e) || is_null_addr(e->base) {
                     continue
                 }
 
@@ -288,11 +289,11 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
         // No constructor at all: the implicit one can only default-build a base.
         for var j: usize = 0; j < n->derives_list.size(); ++j {
             var *e = n->derives_list.get(j)
-            if e == &null || e->base == &null {
+            if is_null_addr(e) || is_null_addr(e->base) {
                 continue
             }
 
-            var why = self._needs_init(e->base)
+            var why = self._needs_init(e->base, true)
             if why.size() == 0 {
                 continue
             }
@@ -334,8 +335,11 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
     /// Why base `t` cannot be built from nothing, "" when it can, or when
     /// it is not this check's to judge (TypeUtil::base_checked_at_decl: a
     /// dependent base is its instance's, an imported one clang's, and one
-    /// only forward-declared the by-value check's error).
-    priv fn _needs_init(self, t: *Type?) -> string {
+    /// only forward-declared the by-value check's error). `leave_unset`:
+    /// the deriving class declares no constructor, so a field of the base
+    /// that may stay unset is the class's own, followed to its first read
+    /// (Substitution::why_no_default_leaving_unset).
+    priv fn _needs_init(self, t: *Type?, leave_unset: bool = false) -> string {
         var *rd? = self._tu.base_checked_at_decl(t)
         if rd == &null {
             return ""
@@ -360,7 +364,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
         var transfer_only = false
         for var i: usize = 0; i < cd->methods.size(); ++i {
             var *m = cd->methods[i]
-            if m == &null || !base_init_is_ctor(m) {
+            if is_null_addr(m) || !base_init_is_ctor(m) {
                 continue
             }
 
@@ -378,6 +382,10 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
         // No constructor declared: the implicit one exists only when it can
         // build every base and field of its own (the rule `X()` and a field
         // of type X are judged by).
+        if leave_unset {
+            return Substitution(self.sc).why_no_default_leaving_unset(c)
+        }
+
         return Substitution(self.sc).why_no_default(c)
     }
 
@@ -597,7 +605,7 @@ pub class BaseInitCheck derives RecursiveASTVisitor<BaseInitCheck> {
         var *cd = cast<ClassDecl>(d)
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var *e = cd->derives_list.get(i)
-            if e == &null || e->base == &null {
+            if is_null_addr(e) || is_null_addr(e->base) {
                 continue
             }
 

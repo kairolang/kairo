@@ -168,6 +168,7 @@ import Support::FlagSet::{
     FlagBit,
     FlagSet,
 }
+import Support::NullAddr::is_null_addr
 
 /// A helper block a C++ TU holds at most once (run() writes each): a
 /// definition, so a second copy is a redefinition, and an include's token
@@ -1882,7 +1883,7 @@ pub class InterfaceEmitter {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *nd = *dc->dc_decls.get(i)
-            if nd != &null && self._holds_relocatable(nd) {
+            if !is_null_addr(nd) && self._holds_relocatable(nd) {
                 return true
             }
         }

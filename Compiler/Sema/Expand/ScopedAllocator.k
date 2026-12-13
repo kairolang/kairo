@@ -146,6 +146,7 @@ import Location::SourceRange::SourceRange
 import Parser::DeclParse::expr_as_type
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::SemaContext::SemaContext
+import Support::NullAddr::is_null_addr
 
 pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     pub var  sc:     *SemaContext
@@ -179,7 +180,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
     /// `n` carries at least one `@set_scoped_allocator`.
     pub static fn has_attr(sc: *SemaContext, n: *Stmt) -> bool {
-        if n == &null || !n->has_attribute() {
+        if is_null_addr(n) || !n->has_attribute() {
             return false
         }
 
@@ -201,7 +202,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         }
 
         var *a = e->args[0]
-        if a == &null || isa<NamedArgExpr>(a) {
+        if is_null_addr(a) || isa<NamedArgExpr>(a) {
             return &null
         }
 
@@ -266,7 +267,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
         var n = if (cd != &null) => (cd->fields.size()) else => unwrap!(sd)->fields.size()
         for var i: usize = 0; i < n; ++i {
             var *f = if (cd != &null) => (cd->fields[i]) else => unwrap!(sd)->fields[i]
-            if f == &null || !f->is_implicit {
+            if is_null_addr(f) || !f->is_implicit {
                 continue
             }
 
@@ -276,7 +277,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
             }
 
             var *nm = ct->segments.get(0)->name
-            if nm != &null && nm->resolved_decl == cls {
+            if !is_null_addr(nm) && nm->resolved_decl == cls {
                 return f
             }
         }
@@ -290,7 +291,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     /// only as a base initializer (BaseInitCheck).
     pub static fn is_base_init_shape(sc: *SemaContext, s: *Stmt) -> bool {
         var *es? = dyn_cast<ExpressionStmt>(s)
-        if es == &null || es->expr == &null {
+        if es == &null || is_null_addr(es->expr) {
             return false
         }
 
@@ -512,7 +513,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
             var *ds? = dyn_cast<DeclStmt>(s)
             if ds == &null
-                || ds->decl == &null
+                || is_null_addr(ds->decl)
                 || !isa<VariableDecl>(ds->decl)
                 || !ds->decl->is_implicit {
                 return false
@@ -550,7 +551,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
         // alloc.k was typed before this TU (the driver's edge), so the entry
         // is filled by now; when it is not, N looks the name up as written.
-        if self.sc->well_known != &null {
+        if !is_null_addr(self.sc->well_known) {
             var *d? = self.sc->well_known->alloc_fn(AllocFn::Scope)
             if d != &null {
                 callee->resolved_decl = d
@@ -580,7 +581,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
     priv fn _add_arena(self, d: *Decl) {
         var *e? = ScopedAllocatorExpand::record_attr(self.sc, d)
 
-        if e == &null || self.sc->well_known == &null {
+        if e == &null || is_null_addr(self.sc->well_known) {
             return
         }
 
@@ -633,7 +634,7 @@ pub class ScopedAllocatorExpand derives ASTWriter<ScopedAllocatorExpand> {
 
         var now = if (cd != &null) => (cd->fields) else => unwrap!(sd)->fields
         for var i: usize = 0; i < now.size(); ++i {
-            if now[i] != &null {
+            if !is_null_addr(now[i]) {
                 now[i]->index = (i as u32)
             }
         }

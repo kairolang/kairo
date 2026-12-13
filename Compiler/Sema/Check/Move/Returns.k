@@ -62,6 +62,7 @@ import Sema::Check::Move::Places
 import Sema::Check::Move::Report
 import Sema::Check::Move::State::move_join
 import Sema::Check::Move::Transfers
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 extend MoveCheck {
@@ -152,7 +153,7 @@ extend MoveCheck {
 
         if isa<Expressions::UnaryOperatorExpr>(x) {
             var *u = cast<Expressions::UnaryOperatorExpr>(x)
-            if u->resolved_op != &null || u->operand == &null {
+            if u->resolved_op != &null || is_null_addr(u->operand) {
                 return false
             }
 
@@ -172,7 +173,7 @@ extend MoveCheck {
 
         var *bo = cast<Expressions::BinaryOperatorExpr>(x)
         var k   = bo->op_token.kind
-        if bo->resolved_op != &null || bo->lhs == &null || bo->rhs == &null {
+        if bo->resolved_op != &null || is_null_addr(bo->lhs) || is_null_addr(bo->rhs) {
             return false
         }
 

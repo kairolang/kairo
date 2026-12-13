@@ -69,6 +69,7 @@ import Sema::Type::OverloadResolution::{
 }
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// The caller's typing state, borrowed: `ml` must have its extension
@@ -302,7 +303,7 @@ pub class FormatRule {
 
         for var i: usize = 0; i < sd->fields.size(); ++i {
             var *f = sd->fields[i]
-            if f == &null || f->is_static() {
+            if is_null_addr(f) || f->is_static() {
                 continue
             }
 

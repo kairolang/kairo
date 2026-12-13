@@ -818,6 +818,7 @@ cli/kcc/kcc_subscript_split.k	ops.subscript	cxx.view,tools.kcc
 cli/kcc/kcc_symlinked_host.k	mod.paths	tools.kcc,interop.include-k
 cli/kcc/kcc_sysroot_extra_cflags.k	drv.target	tools.kcc,cxx.native-inputs
 cli/kcc/kcc_thumb_isa.k	tools.kcc	cg.target-cpu,drv.target
+cli/kcc/kcc_unset_field_ctor.k	life.init	cxx.view,life.special-members,ptr.kinds,tools.kcc
 cli/kcc/kcc_unwind_through_kairo.k	cxx.exceptions	panic.sets,cxx.calls
 cli/kcc/kcc_value_param.k	cxx.args	life.destruction,cxx.view,diag.registry,diag.rendering
 cli/kcc/kcc_version_banner.k	tools.kcc	drv.info
@@ -1954,6 +1955,9 @@ codegen/lifecycle/remade_local_assign_value.k	life.destruction	move.check,life.i
 codegen/lifecycle/remade_local_stmt_expr_tail.k	life.destruction	move.check,expr.control,move.copy
 codegen/lifecycle/sequenced_no_copy.k	move.copy	generics.instantiation,lower.sequencing
 codegen/lifecycle/struct_memberwise_run.k	life.special-members	move.copy,life.destruction,parse.decl
+codegen/lifecycle/unset_field_generic_run.k	life.init	generics.instantiation,generators,move.check,ptr.kinds
+codegen/lifecycle/unset_field_partial_spec_run.k	life.init	generics.specialization,generics.instantiation,ptr.kinds
+codegen/lifecycle/unset_field_run.k	life.init	life.destruction,move.check,ptr.kinds
 codegen/lifecycle/untyped_local_last_use.k	move.check	generics.unbounded,life.destruction,params.modes
 codegen/lifecycle/untyped_local_last_use_bounded.k	move.check	generics.instantiation,life.destruction,params.modes
 codegen/lifecycle/untyped_local_read_after_move.k	move.check	generics.unbounded
@@ -2085,6 +2089,7 @@ codegen/nullable/null_test.k	null.operators	null.narrowing,parse.types
 codegen/nullable/nullable_cast_lift_run.k	null.operators	conv.casts,conv.user
 codegen/nullable/nullable_field_assign_through_pointer_run.k	null.operators	ptr.kinds,generics.instantiation
 codegen/nullable/pointer_convert.k	ptr.kinds	conv.casts,null.operators
+codegen/nullable/pointer_no_initializer_run.k	ptr.kinds	null.operators,life.init
 codegen/nullable/pointer_null_check_asm.k	null.layout	ptr.kinds,cg.options
 codegen/nullable/pointer_shorthand_narrowed.k	null.narrowing	ptr.kinds
 codegen/nullable/ported/bug_coalesce_move_only_place.k	null.operators	move.check,move.copy
@@ -3760,6 +3765,9 @@ sema/check/defaulted_transfer.k	life.special-members	move.copy,life.destruction
 sema/check/delayed_init.k	life.init	move.check,finally,stmt.bindings
 sema/check/delayed_init_never_assigned.k	life.init	move.check,finally,stmt.bindings
 sema/check/delayed_init_script.k	life.init	move.check,stmt.bindings
+sema/check/delayed_init_unset_base_field.k	life.init	move.check,life.special-members,generics.instantiation
+sema/check/delayed_init_unset_field.k	life.init	move.check,stmt.bindings,ptr.kinds
+sema/check/delayed_init_unset_field_whole.k	life.init	move.check,stmt.bindings,ptr.kinds
 sema/check/deleted_transfer.k	move.copy	life.special-members
 sema/check/dependent_nullable_unproven.k	null.narrowing	iface.assoc-types,generics.unbounded
 sema/check/derived_assign_rules.k	ops.overloading	life.special-members,move.check
@@ -3942,6 +3950,7 @@ sema/check/naming_conventions_script.k	names.style	script
 sema/check/naming_global_allocator.k	names.style	alloc.global
 sema/check/no_warn_parser_warning.k	attrs	parse.types,diag.rendering
 sema/check/non_transfer_decl.k	life.special-members	attrs
+sema/check/nonnull_compare.k	ptr.kinds	null.operators,diag.rendering
 sema/check/null_compared_nested.k	ptr.kinds	null.operators
 sema/check/null_into_safe_pointer.k	ptr.kinds	null.operators,diag.rendering
 sema/check/null_safe_pointer.k	ptr.kinds	null.operators
@@ -4017,6 +4026,7 @@ sema/check/requires_is_same.k	requires	iface.conformance,conv.primitive
 sema/check/requires_member_move_reuse.k	move.check	requires,generics.instantiation
 sema/check/requires_or_bound_member_note.k	requires	resolve.members,diag.rendering
 sema/check/requires_or_bound_note.k	requires	generics.unbounded,eval.if,conv.casts,diag.rendering
+sema/check/safe_pointer_no_default.k	life.init	ptr.kinds,stmt.bindings,tuples
 sema/check/scope_escape.k	alloc.scoped	ptr.kinds
 sema/check/scope_escape_indexed_member.k	alloc.scoped	ptr.kinds
 sema/check/scope_escape_inout_param.k	alloc.scoped	ptr.kinds

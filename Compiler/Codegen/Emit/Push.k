@@ -128,6 +128,7 @@ import Codegen::Plan::Visitors::{
 }
 import Codegen::Spell::Spell::Speller
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
 
 extend EmitIR {
     /// The statements of block `b` from `from` on. The hidden local of a
@@ -164,7 +165,7 @@ extend EmitIR {
     /// The generator local `s` declares (VariableDecl::gen_iter), or null.
     priv fn _gen_iter_of(self, s: *Stmt) -> *VariableDecl? {
         var *ds? = dyn_cast<DeclStmt>(s)
-        if ds == &null || ds->decl == &null {
+        if ds == &null || is_null_addr(ds->decl) {
             return &null
         }
 
@@ -181,12 +182,12 @@ extend EmitIR {
     priv fn _push_loop_of(self, b: *CompoundStmt, i: usize, vd: *VariableDecl) -> *WhileLoopStmt? {
         for var j: usize = i + 1; j < b->body.size(); ++j {
             var *w? = dyn_cast<WhileLoopStmt>(b->body[j])
-            if w == &null || w->cond == &null || w->body == &null {
+            if w == &null || is_null_addr(w->cond) || is_null_addr(w->body) {
                 continue
             }
 
             var *c? = dyn_cast_if_present<CallExpr>(self._strip(w->cond))
-            if c == &null || c->callee == &null {
+            if c == &null || is_null_addr(c->callee) {
                 continue
             }
 
@@ -227,7 +228,7 @@ extend EmitIR {
 
         var *c? = dyn_cast_if_present<CallExpr>(self._strip(vd->init))
         if c == &null
-            || c->callee == &null
+            || is_null_addr(c->callee)
             || c->finalize != FinalizeKind::None
             || c->fmt_dyn
             || c->ctor_decl != &null
@@ -261,7 +262,7 @@ extend EmitIR {
         var ns: usize = 0
         for var i: usize = 0; i < def->params.size(); ++i {
             var *p = def->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 

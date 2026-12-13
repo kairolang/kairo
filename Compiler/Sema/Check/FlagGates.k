@@ -67,6 +67,7 @@ import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 
 pub class FlagGates derives RecursiveASTVisitor<FlagGates> {
     pub var  sc:  *SemaContext
@@ -103,7 +104,7 @@ pub class FlagGates derives RecursiveASTVisitor<FlagGates> {
         // tu->imports.
         for var i: usize = 0; i < tu->imports.size(); ++i {
             var **slot = tu->imports.at(i)
-            if slot == &null {
+            if is_null_addr(slot) {
                 continue
             }
 
@@ -201,7 +202,7 @@ pub class FlagGates derives RecursiveASTVisitor<FlagGates> {
             var count: usize = 0
             for var i: usize = 0; i < n->params.size(); ++i {
                 var *p = n->params[i]
-                if p == &null || p->is_self {
+                if is_null_addr(p) || p->is_self {
                     continue
                 }
 

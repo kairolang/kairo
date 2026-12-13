@@ -100,6 +100,7 @@ import Location::SourceRange::SourceRange
 import Parser::ASTParse::ASTParse
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Support::Ascii::hex_value
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import std::c_char
 
@@ -493,7 +494,7 @@ pub class ASTBinWriter {
                  tu:   *TranslationUnit?,
                  psym: *PreprocessorSymbolTable?,
                  gs:   *GlobalDisambigTable) -> bool {
-        if tu == &null || tu->ctx == &null {
+        if tu == &null || is_null_addr(tu->ctx) {
             self.ar.fail("no translation unit to serialize")
             return false
         }

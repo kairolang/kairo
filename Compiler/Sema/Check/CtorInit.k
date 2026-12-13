@@ -166,6 +166,7 @@ import Sema::SemaContext::{
 }
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 import std
 
@@ -188,7 +189,7 @@ pub fn ctor_init_is_once(f: *FieldDecl?) -> bool {
 /// the target of an element write that may build an array field.
 pub fn ctor_init_elem_target(e: *Expr) -> *SubscriptExpr? {
     var *sub? = dyn_cast<SubscriptExpr>(e)
-    if sub == &null || sub->index == &null || sub->resolved_op != &null {
+    if sub == &null || is_null_addr(sub->index) || sub->resolved_op != &null {
         return &null
     }
 
@@ -205,7 +206,7 @@ pub fn ctor_init_elem_target(e: *Expr) -> *SubscriptExpr? {
 pub fn ctor_init_part_root(e: *Expr) -> *FieldDecl? {
     var *x     = e
     var deeper = false
-    while x != &null {
+    while !is_null_addr(x) {
         var *sub? = dyn_cast<SubscriptExpr>(x)
         if sub != &null {
             x      = sub->base
@@ -476,7 +477,7 @@ pub class CtorExprScan derives RecursiveASTVisitor<CtorExprScan> {
                 return true
             }
 
-            if n->rhs != &null {
+            if !is_null_addr(n->rhs) {
                 self.dispatch_expr(n->rhs)
             }
 
@@ -490,7 +491,7 @@ pub class CtorExprScan derives RecursiveASTVisitor<CtorExprScan> {
             return false
         }
 
-        if n->rhs != &null {
+        if !is_null_addr(n->rhs) {
             self.dispatch_expr(n->rhs)
         }
 
@@ -504,10 +505,10 @@ pub class CtorExprScan derives RecursiveASTVisitor<CtorExprScan> {
     /// the subscripts, and any base that is not `self`.
     priv fn _scan_part(self, e: *Expr) {
         var *x = e
-        while x != &null {
+        while !is_null_addr(x) {
             var *sub? = dyn_cast<SubscriptExpr>(x)
             if sub != &null {
-                if sub->index != &null {
+                if !is_null_addr(sub->index) {
                     self.dispatch_expr(sub->index)
                 }
 
@@ -791,7 +792,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         var index: u32 = 0
         for var i: usize = 0; i < methods.size(); ++i {
             var *m = methods[i]
-            if m == &null || m->is_poisoned() || !ctor_init_is_ctor(self.sc, m) {
+            if is_null_addr(m) || m->is_poisoned() || !ctor_init_is_ctor(self.sc, m) {
                 continue
             }
 
@@ -800,7 +801,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
                 def = unsafe (m->definition() as *FunctionDecl)
             }
 
-            if def == &null || def->is_poisoned() {
+            if is_null_addr(def) || def->is_poisoned() {
                 continue
             }
 
@@ -851,7 +852,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
 
         for var i: usize = 0; i < fields.size(); ++i {
             var *fd = fields[i]
-            if fd == &null
+            if is_null_addr(fd)
                 || fd->is_static()
                 || fd->is_const()
                 || fd->is_anonymous_union
@@ -1152,7 +1153,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         var crossing: [*Decl]
         for var i: usize = 0; i <= frontier; ++i {
             var *ds? = dyn_cast<Statements::DeclStmt>(stmts[i])
-            if ds == &null || ds->decl == &null || !isa<VariableDecl>(ds->decl) {
+            if ds == &null || is_null_addr(ds->decl) || !isa<VariableDecl>(ds->decl) {
                 continue
             }
 
@@ -1267,7 +1268,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             } case StmtKind::ExpressionStmt {
                 var *es = cast<Statements::ExpressionStmt>(s)
                 self._scan_expr(es->expr)
-                if es->expr != &null
+                if !is_null_addr(es->expr)
                     && es->expr->type_ != &null
                     && self._tu.is_never(es->expr->type_) {
                     self._st.dead = true
@@ -1922,7 +1923,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         var find = CtorInheritedFind()
         find.own = own
         for var i: usize = 0; i < f->params.size(); ++i {
-            if f->params[i] != &null && f->params[i]->is_self {
+            if !is_null_addr(f->params[i]) && f->params[i]->is_self {
                 find.self_decl = f->params[i]
             }
         }
@@ -2197,7 +2198,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
             return false
         }
 
-        if a->element == &null || canon_unqual(a->element) == &null {
+        if is_null_addr(a->element) || canon_unqual(a->element) == &null {
             return false
         }
 
@@ -2309,7 +2310,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
                 at,
                 "initializing an array field whose length is a generic parameter in its constructor",
             )
-        } else if a->element != &null
+        } else if !is_null_addr(a->element)
             && canon_unqual(a->element) != &null
             && unwrap!(canon_unqual(a->element))->kind == TypeKind::FixedArrayType {
             self._gate(

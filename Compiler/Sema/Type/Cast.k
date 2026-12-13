@@ -157,6 +157,7 @@ import Sema::Type::OverloadResolution::{
 }
 import Sema::Type::Substitution::Substitution
 import Support::Ascii::is_blank
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 // TODO(DUCK-GENERIC): T uses arg_info, conv, defer_enum_cast, fail, finish_call_args, fn_return_type, in_unsafe, mark_unknown, ml, needs_bound, note_panic_site, ovl, ... (17). Stage 0 was duck-typed; bound it or keep `: type`.
@@ -180,7 +181,7 @@ pub class <T: type> CastTyping {
     }
 
     fn type_cast(self, n: *TypeCastExpr, expected: *Type?) -> *Type? {
-        if n->target == &null || n->target->is_poisoned() {
+        if is_null_addr(n->target) || n->target->is_poisoned() {
             self.dyn()->type_of(n->operand, &null)
             self.dyn()->poison_only(n)
             return &null
@@ -611,7 +612,7 @@ pub class <T: type> CastTyping {
                     f"'{self._src_name(n->null_lift, n->operand, unwrap!(src))}' is a pointer; its address is a 'usize', and narrowing that is an ordinary integer cast",
                 )
 
-                if n->target != &null && n->target->range.is_valid() {
+                if !is_null_addr(n->target) && n->target->range.is_valid() {
                     b.insert(
                         n->target->range.start,
                         "usize as ",
@@ -766,7 +767,7 @@ pub class <T: type> CastTyping {
                 )
 
                 b.first(n->range)
-                if n->operand != &null {
+                if !is_null_addr(n->operand) {
                     var _op = self.dyn()->sc->ctx->get_spelling(
                         n->operand->range,
                     )
@@ -1035,7 +1036,7 @@ pub class <T: type> CastTyping {
                         var nreal: usize       = 0
                         var only:  *ParamDecl? = &null
                         for var j: usize = 0; j < unwrap!(f)->params.size(); ++j {
-                            if unwrap!(f)->params[j] != &null && !unwrap!(f)->params[j]->is_self {
+                            if !is_null_addr(unwrap!(f)->params[j]) && !unwrap!(f)->params[j]->is_self {
                                 nreal += 1
                                 only = unwrap!(f)->params[j]
                             }
@@ -1374,7 +1375,7 @@ pub class <T: type> CastTyping {
     /// owning copy, `to_vec()`, as the fix-it. Always null.
     priv fn _slice_to_vector(self, n: *TypeCastExpr, src: *Type, target: *Type?) -> *Type? {
         var vec = self.dyn()->tu.str(target)
-        if n->target != &null
+        if !is_null_addr(n->target)
             && n->target->range.is_valid()
             && canon_unqual(n->target->canonical) == canon_unqual(target) {
             vec = self.dyn()->sc->ctx->get_spelling(n->target->range)
@@ -1468,7 +1469,7 @@ pub class <T: type> CastTyping {
     priv fn _enum_values_known(self, en: *EnumDecl) -> bool {
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *v = en->variants[i]
-            if v == &null || !v->value.ok {
+            if is_null_addr(v) || !v->value.ok {
                 return false
             }
         }
@@ -1498,13 +1499,13 @@ pub class <T: type> CastTyping {
     /// checked at run time (TypeCastExpr::enum_check). A variant whose own
     /// value failed already said so, and the cast says nothing more.
     fn check_closed_enum_cast(self, n: *TypeCastExpr?, en: *EnumDecl?) {
-        if n == &null || en == &null || n->is_poisoned() || n->operand == &null {
+        if n == &null || en == &null || n->is_poisoned() || is_null_addr(n->operand) {
             return
         }
 
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *v = en->variants[i]
-            if v == &null || !v->value.ok {
+            if is_null_addr(v) || !v->value.ok {
                 return
             }
         }
@@ -1582,7 +1583,7 @@ pub class <T: type> CastTyping {
         }
 
         var *gp = gps[g->param_index as usize]
-        if gp == &null {
+        if is_null_addr(gp) {
             return false
         }
 
@@ -1822,7 +1823,7 @@ pub class <T: type> CastTyping {
     /// node) and so cannot say where the operand ends. 0 when that text does
     /// not end in `as`.
     priv fn _as_offset(self, n: *TypeCastExpr) -> usize {
-        if n->target == &null {
+        if is_null_addr(n->target) {
             return 0
         }
 

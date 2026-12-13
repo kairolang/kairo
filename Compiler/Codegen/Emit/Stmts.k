@@ -105,6 +105,7 @@ import Codegen::Emit::Names
 import Codegen::Emit::Push
 import Codegen::Spell::Spell::Speller
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
 
 /// The longest assertion text a failed `assert` with a run-time message
 /// writes, in bytes: rt/crash.h's KAIRO_RT_CRASH_MAX, past which the runtime
@@ -599,7 +600,7 @@ extend EmitIR {
             )
         }
 
-        if n->value == &null {
+        if is_null_addr(n->value) {
             self._ice(n->range, "EmitIR: yield with no value reached codegen")
         }
 
@@ -678,12 +679,12 @@ extend EmitIR {
     /// generator), where C++ picks the `const` overload instead.
     priv fn _const_place_call(self, e: *Expr) -> bool {
         var *x = e
-        while x != &null && isa<ParenExpr>(x) {
+        while !is_null_addr(x) && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
         }
 
         var *c? = dyn_cast<CallExpr>(x)
-        if c == &null || c->callee == &null {
+        if c == &null || is_null_addr(c->callee) {
             return false
         }
 
@@ -788,7 +789,7 @@ extend EmitIR {
         var z   = LowerTargets::cxx_size_t()
         var cap = f"{ASSERT_TEXT_MAX}"
         var tw = self._cg->tu != &null
-            && unwrap!(self._cg->tu)->global_scope != &null
+            && !is_null_addr(unwrap!(self._cg->tu)->global_scope)
             && unwrap!(self._cg->tu)->global_scope->well_known()->two_word()
         self._cg->out()->spell(n->range, "if (!(")
         self.emit(n->condition)
@@ -907,7 +908,7 @@ extend EmitIR {
 
         var *saved_cond? = self._if_cond
         var *cx          = n->cond
-        while cx != &null && isa<ParenExpr>(cx) {
+        while !is_null_addr(cx) && isa<ParenExpr>(cx) {
             cx = cast<ParenExpr>(cx)->inner
         }
 

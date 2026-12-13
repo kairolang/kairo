@@ -51,10 +51,13 @@ import AST::DeclFacts::{
     decl_is_instance,
     decl_layout,
     decl_type_owner,
+    field_has_init,
+    no_value_to_assume,
 }
 import AST::Kind::TypeKind::TypeKind
 import AST::Node::Base::{
     Decl,
+    Expr,
     Type,
 }
 import AST::Node::CanonicalNodes::{
@@ -80,7 +83,6 @@ import AST::Node::Declarations::{
     ComposeState,
     ExtensionDecl,
     FieldDecl,
-    FieldFold,
     FnBodyKind,
     FunctionDecl,
     GenericParamDecl,
@@ -91,7 +93,12 @@ import AST::Node::Declarations::{
     StructDecl,
     TypeAliasDecl,
 }
-import AST::Node::Expressions::ConstraintExpr
+import AST::Node::Expressions::{
+    AnonInitializerExpr,
+    ConstraintExpr,
+    InitField,
+    NamedInitializerExpr,
+}
 import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
@@ -117,6 +124,8 @@ import Sema::Type::LaneRules::{
     lane_mask_of,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::TokenKind::TokenKind
 
 pub class DeducedBinding {
@@ -156,8 +165,41 @@ pub fn unified_through(sc: *SemaContext?, t: *Type?, same: unsafe *[*Type]) -> *
     return cur
 }
 
+/// The parts of one value that stay unset: each a field path under the
+/// value ("p", "inner.p"), the field it ends at, and why that field's type
+/// has no default. Filled by Substitution::why_no_default_leaving_unset and
+/// collect_unset; MoveCheck marks each path on the local it builds.
+pub class UnsetParts {
+    pub var paths:  [string]
+    pub var fields: [*FieldDecl]
+    pub var whys:   [string]
+
+    fn UnsetParts(self) { }
+
+    @move fn UnsetParts(self, other: Self) = default
+
+    fn size(const self) -> usize {
+        return self.paths.size()
+    }
+
+    fn add(self, const path: string, f: *FieldDecl, const why: string) {
+        self.paths.push(path.copy())
+        self.fields.push(f)
+        self.whys.push(why.copy())
+    }
+
+    /// Back to its first `n` parts.
+    fn cut(self, n: usize) {
+        while self.paths.size() > n {
+            self.paths.pop()
+            self.fields.pop()
+            self.whys.pop()
+        }
+    }
+}
+
 pub class Substitution {
-    pub var sc:       *SemaContext
+    pub var sc:       *SemaContext     = unset_ptr<SemaContext>()
     pub var tu:       TypeUtil
     pub var bindings: [DeducedBinding]
     /// Type packs: one `ty == null` row OPENS a pack (owner, index): it is
@@ -175,6 +217,14 @@ pub class Substitution {
     /// answers `kept` for `replaced`, wherever it stands in a type. Null
     /// for every use but Conversion::unified.
     pub var same: unsafe *[*Type] = &null
+    /// What the last why_no_default_leaving_unset / collect_unset found
+    /// left unset.
+    pub var unset: UnsetParts
+    /// The walk lets a field whose type has no value to assume (bool, a
+    /// mask, a safe pointer) stay unset, and records it in `unset` under
+    /// `_unset_prefix`.
+    priv var _leave_unset:  bool   = false
+    priv var _unset_prefix: string = ""
 
     fn Substitution(self) { }
 
@@ -224,7 +274,7 @@ pub class Substitution {
         }
 
         var gps = decl_generic_params(primary)
-        if i >= gps.size() || gps[i] == &null || gps[i]->default_type == &null {
+        if i >= gps.size() || is_null_addr(gps[i]) || gps[i]->default_type == &null {
             return &null
         }
 
@@ -251,7 +301,7 @@ pub class Substitution {
         var sub = Substitution(self.sc)
         for var j: usize = 0; j < i; ++j {
             var *a = (*placed)[j]
-            if a == &null || a->is_dependent() || a->is_instantiation_dependent() {
+            if is_null_addr(a) || a->is_dependent() || a->is_instantiation_dependent() {
                 return &null
             }
 
@@ -341,7 +391,7 @@ pub class Substitution {
         for var i: usize = 0; i < tp.size(); ++i {
             var *a = tp[i]
             var *b = fp[i]
-            if a == &null || b == &null {
+            if is_null_addr(a) || is_null_addr(b) {
                 return false
             }
 
@@ -467,7 +517,7 @@ pub class Substitution {
         var args  = self.tu.record_args(rec)
         var gps   = self.tu.generic_params_of(pat)
         for var i: usize = 0; i < args.size(); ++i {
-            if i < gps.size() && gps[i] != &null && gps[i]->is_pack {
+            if i < gps.size() && !is_null_addr(gps[i]) && gps[i]->is_pack {
                 self.open_pack(pat, gps[i]->index)
                 for var k: usize = i; k < args.size(); ++k {
                     self.push_pack(pat, gps[i]->index, args[k])
@@ -479,7 +529,9 @@ pub class Substitution {
             self.bind(pat, i as u32, args[i])
         }
 
-        if args.size() < gps.size() && gps[args.size()] != &null && gps[args.size()]->is_pack {
+        if args.size() < gps.size()
+            && !is_null_addr(gps[args.size()])
+            && gps[args.size()]->is_pack {
             self.open_pack(pat, gps[args.size()]->index) // `R<i32>` of `<T, ...E>`: E is empty.
         }
 
@@ -514,7 +566,7 @@ pub class Substitution {
         var at: usize = 0
         for var i: usize = 0; i < gps.size(); ++i {
             var *gp = gps[i]
-            if gp == &null {
+            if is_null_addr(gp) {
                 continue
             }
 
@@ -551,7 +603,7 @@ pub class Substitution {
             var eps  = decl_generic_params(x)
             var *xr? = NameLookup::representative(x)
             for var i: usize = 0; i < eps.size() && k < args.size(); ++i {
-                if eps[i] != &null {
+                if !is_null_addr(eps[i]) {
                     self.bind(xr, eps[i]->index, args[k])
                 }
 
@@ -563,7 +615,7 @@ pub class Substitution {
         var *pr? = NameLookup::representative(prim)
         for var i: usize = 0; i < gps.size() && k < args.size(); ++i {
             var *gp = gps[i]
-            if gp == &null {
+            if is_null_addr(gp) {
                 k += 1
                 continue
             }
@@ -1044,7 +1096,7 @@ pub class Substitution {
         var gps          = decl_generic_params(o)
         var own: [*Type]
         for var i: usize = 0; i < gps.size(); ++i {
-            if gps[i] == &null {
+            if is_null_addr(gps[i]) {
                 return &null
             }
 
@@ -1678,7 +1730,7 @@ pub class Substitution {
 
         for var i: usize = 0; i < cs.size(); ++i {
             var *k = cs[i]
-            if k->rhs == &null {
+            if is_null_addr(k->rhs) {
                 continue
             }
 
@@ -1701,7 +1753,7 @@ pub class Substitution {
                 }
 
                 var *tr? = NameLookup::representative(ta)
-                for var j: usize = 0; args != &null && j < args->size(); ++j {
+                for var j: usize = 0; !is_null_addr(args) && j < args->size(); ++j {
                     s.bind(tr, j as u32, (*args)[j])
                 }
 
@@ -1819,7 +1871,7 @@ pub class Substitution {
             return ai
         }
 
-        if r->source == &null || r->source->canonical == &null {
+        if is_null_addr(r->source) || r->source->canonical == &null {
             return &null
         }
 
@@ -1882,7 +1934,7 @@ pub class Substitution {
 
                 var n: usize = 0
                 for var k: usize = 0; k < m->params.size(); ++k {
-                    if m->params[k] != &null && !m->params[k]->is_self {
+                    if !is_null_addr(m->params[k]) && !m->params[k]->is_self {
                         n += 1
                     }
                 }
@@ -2054,7 +2106,7 @@ pub class Substitution {
     priv fn _edges_into(self, edges: *FrozenList<InheritEdge>, @inout out: [*Type]) {
         for var i: usize = 0; i < edges->size(); ++i {
             var *e = edges->get(i)
-            if e == &null || e->base == &null || e->base->canonical == &null {
+            if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
                 continue
             }
 
@@ -2083,7 +2135,7 @@ pub class Substitution {
 
         for var i: usize = 0; i < id->derives_list.size(); ++i {
             var *e = id->derives_list.get(i)
-            if e == &null || e->base == &null || e->base->canonical == &null {
+            if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
                 continue
             }
 
@@ -2186,7 +2238,7 @@ pub class Substitution {
     priv fn _edges_reach(self, edges: *FrozenList<InheritEdge>, want: *Decl?) -> bool {
         for var i: usize = 0; i < edges->size(); ++i {
             var *e = edges->get(i)
-            if e == &null || e->base == &null || e->base->canonical == &null {
+            if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
                 continue
             }
 
@@ -2223,7 +2275,7 @@ pub class Substitution {
 
         for var i: usize = 0; i < id->derives_list.size(); ++i {
             var *e = id->derives_list.get(i)
-            if e == &null || e->base == &null || e->base->canonical == &null {
+            if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
                 continue
             }
 
@@ -2490,7 +2542,7 @@ pub class Substitution {
     /// the base as written, which still names the right entity. Null when
     /// the edge is unresolved or names no record.
     pub fn base_through(self, of: *Type?, e: *InheritEdge?) -> *Type? {
-        if e == &null || e->base == &null {
+        if e == &null || is_null_addr(e->base) {
             return &null
         }
 
@@ -2556,6 +2608,144 @@ pub class Substitution {
         return self._why_no_default(t, 0, false)
     }
 
+    /// why_no_default for a local, whose reads delayed init follows
+    /// (MoveCheck): a record that declares no constructor is built by its
+    /// implicit default constructor even when a field of it has a type with
+    /// no value to assume (bool, a mask, a safe pointer, an array of what
+    /// may stay unset, a record of the same kind). That field stays unset
+    /// until the local sets it, and a read before that is SC179E at the
+    /// read. The fields left unset are in `unset`. A tuple and an array are
+    /// still judged by why_no_default: their elements are not tracked.
+    fn why_no_default_leaving_unset(self, t: *Type?) -> string {
+        self.unset         = UnsetParts()
+        self._unset_prefix = ""
+        return self._leaving_unset(t, 0)
+    }
+
+    /// The parts a value of `t` built from nothing leaves unset, appended
+    /// to `unset` under `prefix` ("" or "f."). False, the parts unsaid,
+    /// when it cannot be built from nothing even so.
+    fn collect_unset(self, t: *Type?, const prefix: string) -> bool {
+        self._unset_prefix = prefix.copy()
+        return self._leaving_unset(t, 0).is_empty()
+    }
+
+    /// The fields of `rd` the brace initializer `e` leaves out, matched by
+    /// name as EmitIR matches a record's fields to the braces.
+    fn omitted_fields(self, e: *Expr, rd: *Decl) -> [*FieldDecl] {
+        var given: FrozenList<InitField> = if (isa<NamedInitializerExpr>(
+                                               e,
+                                           )) => (cast<NamedInitializerExpr>(e)->fields)
+                                           else => cast<AnonInitializerExpr>(e)->fields
+        var out: [*FieldDecl]
+        var fs                = decl_fields(rd)
+        for var i: usize = 0; i < fs.size(); ++i {
+            var *f = fs[i]
+            if is_null_addr(f) || f->is_poisoned() {
+                continue
+            }
+
+            var fnm = self.sc->ctx->get_spelling(f->name)
+            var has = false
+            for var j: usize = 0; j < given.size(); ++j {
+                if self.sc->ctx->get_spelling(given.get(j)->name) == fnm {
+                    has = true
+                    break
+                }
+            }
+
+            if !has {
+                out.push(f)
+            }
+        }
+
+        return out
+    }
+
+    /// Field `f` of the record type `of`, left out of a brace initializer:
+    /// what of it stays unset, appended to `unset` at `path` (the field
+    /// itself when its type has no value to assume, its own fields when it
+    /// is a record that declares no constructor). Nothing for a field built
+    /// another way (an initializer, `const`, static).
+    fn collect_unset_field(self, of: *Type?, f: *FieldDecl, const path: string) {
+        if !self._built_from_nothing(f) || f->storage == StorageClass::Const {
+            return
+        }
+
+        var *st? = self._field_through(of, f)
+        if st == &null || !self.can_leave_unset(st) {
+            return
+        }
+
+        if self._unset_leaf(st, 0) {
+            self.unset.add(path, f, self.why_no_default(st))
+            return
+        }
+
+        self.collect_unset(st, path.copy() + ".")
+    }
+
+    /// A value of `t` built from nothing may leave a part unset that
+    /// delayed init then follows: `t` has no value to assume (bool, a
+    /// mask, a safe pointer, an array of what may stay unset), or it is a
+    /// Kairo record that declares no constructor and is built from nothing
+    /// with such fields unset. Not a tuple (its elements are not tracked),
+    /// an enum with payloads or a record with no default constructor:
+    /// those have no storage to leave unset.
+    fn can_leave_unset(self, t: *Type?) -> bool {
+        return self._can_leave_unset(t, 0)
+    }
+
+    priv fn _can_leave_unset(self, t: *Type?, depth: u32) -> bool {
+        var *u? = canon_unqual(t)
+        if u == &null || depth > 16 {
+            return false
+        }
+
+        if self._unset_leaf(u, depth) {
+            return true
+        }
+
+        var *rd? = self.tu.default_record(u)
+        if rd == &null || self.tu.is_tuple_decl(rd) || self.tu.declares_ctor(unwrap!(rd)) {
+            return false
+        }
+
+        var s = Substitution(self.sc)
+        return s._leaving_unset(u, depth + 1).is_empty()
+    }
+
+    /// `t` stays unset whole: no value to assume, or an array of what may
+    /// stay unset (its elements are not tracked, so the field is one part).
+    priv fn _unset_leaf(self, t: *Type?, depth: u32) -> bool {
+        var *el? = self.tu.element_of(t)
+        if el != &null {
+            return self._can_leave_unset(el, depth + 1)
+        }
+
+        return no_value_to_assume(t)
+    }
+
+    priv fn _leaving_unset(self, t: *Type?, depth: u32) -> string {
+        var was = self._leave_unset
+        self._leave_unset = true
+        var w = self._why_no_default(t, depth, false)
+        self._leave_unset = was
+        return w
+    }
+
+    /// Field `f`'s type read through the record type `of`'s arguments.
+    priv fn _field_through(self, of: *Type?, f: *FieldDecl) -> *Type? {
+        if f->type_ == &null || unwrap!(f->type_)->canonical == &null {
+            return &null
+        }
+
+        var *ft? = canon_unqual(unwrap!(f->type_)->canonical)
+        return canon_unqual(
+            Substitution(self.sc).member_through(canon_unqual(of), ft),
+        )
+    }
+
     /// `depth` bounds the walk into fields: a by-value cycle is
     /// TypeCycleCheck's error, but this question may be asked before it
     /// poisons the cycle, and must not recurse forever meanwhile. `edge`:
@@ -2568,6 +2758,13 @@ pub class Substitution {
         }
 
         var *el? = self.tu.element_of(t)
+        if el != &null && self._leave_unset {
+            // an element's parts are not tracked: judged as if nothing may
+            // stay unset
+            var s = Substitution(self.sc)
+            return s._why_no_default(canon_unqual(el), depth + 1, edge)
+        }
+
         if el != &null {
             return self._why_no_default(canon_unqual(el), depth + 1, edge)
         }
@@ -2583,6 +2780,13 @@ pub class Substitution {
 
         if self.tu.nullable_inner(t) != &null {
             return ""
+        }
+
+        // pointers.mdx: a safe `*T` is never null, so null is no default for
+        // it; `*T?` (above) and `unsafe *T` keep theirs
+        var *pt? = dyn_cast_if_present<PointerType>(canon_unqual(t))
+        if pt != &null && !pt->is_unsafe_ptr {
+            return f"'{self.tu.str(t)}' is a safe pointer, which is never null, so it has no default"
         }
 
         var *en? = self.tu.payload_enum(t)
@@ -2658,12 +2862,31 @@ pub class Substitution {
             var *bases = &cast<ClassDecl>(rd)->derives_list
             for var i: usize = 0; i < bases->size(); ++i {
                 var *e = bases->get(i)
-                if e == &null || e->base == &null || e->base->canonical == &null {
+                if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
                     continue
                 }
 
-                if self.tu.base_checked_at_decl(e->base) != &null
-                    || self.tu.param_edge(e) != &null {
+                if self.tu.param_edge(e) != &null {
+                    continue
+                }
+
+                if self.tu.base_checked_at_decl(e->base) != &null {
+                    // BaseInitCheck judges such a base at the class; one
+                    // that may leave a field unset hands that field to the
+                    // class as its own, followed to its first read
+                    if self._leave_unset {
+                        var n0 = self.unset.size()
+                        var bw = self._why_no_default(
+                            self.base_through(of, e),
+                            depth + 1,
+                            true,
+                        )
+
+                        if !bw.is_empty() {
+                            self.unset.cut(n0)
+                        }
+                    }
+
                     continue
                 }
 
@@ -2691,7 +2914,25 @@ pub class Substitution {
                 return f"'{nm}' has no default constructor: the implicit one cannot give const field '{fnm}' a value, and it has no initializer"
             }
 
+            // a field left unset is recorded under its path; a nested
+            // record's own unset fields under the field's
+            var pre = self._unset_prefix.copy()
+            var n0  = self.unset.size()
+            if self._leave_unset {
+                self._unset_prefix = pre.copy() + fnm + "."
+            }
+
             var fw = self._why_field_through(of, rd, f, depth + 1)
+            self._unset_prefix = pre.copy()
+            if !fw.is_empty() && self._leave_unset && !self.tu.is_tuple_decl(rd) {
+                var *st? = self._field_through(of, f)
+                if st != &null && self._unset_leaf(st, depth + 1) {
+                    self.unset.cut(n0)
+                    self.unset.add(pre.copy() + fnm, f, fw)
+                    continue
+                }
+            }
+
             if !fw.is_empty() && self.tu.is_tuple_decl(rd) {
                 // a tuple's fields are its elements, in order; `_0` is a name
                 // nobody wrote
@@ -2722,12 +2963,24 @@ pub class Substitution {
         var *ft? = canon_unqual(unwrap!(f->type_)->canonical)
         var *st? = canon_unqual(Substitution(self.sc).member_through(of, ft))
 
-        if self.tu.fields_checked_at_decl(rd)
-            && (st == ft || !self._why_no_default(ft, depth, true).is_empty()) {
+        var w = self._why_no_default(st, depth, true)
+        if w.is_empty() || !self.tu.fields_checked_at_decl(rd) {
+            return w
+        }
+
+        // a field that may stay unset is not the declaration's to judge:
+        // delayed init follows it to its first read. Asked only on a
+        // failure, so a valid record is walked once per level.
+        if self.can_leave_unset(ft) {
+            return w
+        }
+
+        if st == ft {
             return ""
         }
 
-        return self._why_no_default(st, depth, true)
+        var s = Substitution(self.sc)
+        return if (s._why_no_default(ft, depth, true).is_empty()) => (w) else => ""
     }
 
     /// Why field `f` cannot be built from nothing by its record's implicit
@@ -2763,7 +3016,15 @@ pub class Substitution {
             return ""
         }
 
-        return self._why_field_through(canon_unqual(of), rd, f, 0)
+        var w = self._why_field_through(canon_unqual(of), rd, f, 0)
+        if w.is_empty() || self.tu.declares_ctor(unwrap!(rd)) {
+            return w
+        }
+
+        // a record that declares no constructor may leave it unset: its
+        // first read is delayed init's error (MoveCheck)
+        var *st? = self._field_through(of, f)
+        return if (st != &null && self.can_leave_unset(st)) => ("") else => w
     }
 
     /// `f` is an instance field with no initializer of any kind, which the
@@ -2777,6 +3038,6 @@ pub class Substitution {
             return false
         }
 
-        return f->init == &null && f->init_thunk == &null && f->init_fold == FieldFold::None
+        return !field_has_init(unwrap!(f))
     }
 }

@@ -52,6 +52,7 @@ import Sema::Check::Move::Places
 import Sema::Check::Move::Reads
 import Sema::Check::Move::Returns
 import Sema::Check::Move::State::move_join
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 extend MoveCheck {
@@ -120,12 +121,12 @@ extend MoveCheck {
                 var k   = bo->op_token.kind
                 if k == TokenKind::OpAmpAmp || k == TokenKind::OpPipePipe {
                     // The right operand runs on one path only.
-                    if bo->lhs != &null {
+                    if !is_null_addr(bo->lhs) {
                         self.dispatch_expr(bo->lhs)
                     }
 
                     var before = self._st.copy()
-                    if bo->rhs != &null {
+                    if !is_null_addr(bo->rhs) {
                         self.dispatch_expr(bo->rhs)
                     }
 
@@ -138,7 +139,7 @@ extend MoveCheck {
                 if k == TokenKind::OpQuestionQuestion && bo->resolved_op == &null {
                     var borrows = self._coalesce_borrows(bo)
                     self._in_place = &null
-                    if bo->lhs != &null {
+                    if !is_null_addr(bo->lhs) {
                         var *saved_bl? = self._borrowed_lhs
                         if borrows {
                             self._borrowed_lhs = self._tu.strip_parens(bo->lhs)
@@ -152,7 +153,7 @@ extend MoveCheck {
                     // path too, unless the result is read in place: then
                     // so is the fallback (`(a ?? b ?? c).size()`).
                     var before = self._st.copy()
-                    if bo->rhs != &null {
+                    if !is_null_addr(bo->rhs) {
                         if borrows {
                             self._in_place = self._tu.strip_parens(bo->rhs)
                         }
@@ -191,7 +192,7 @@ extend MoveCheck {
                 return out
             } case ExprKind::UnaryOperatorExpr {
                 var *u = cast<Expressions::UnaryOperatorExpr>(e)
-                if u->op_token.kind == TokenKind::OpAmp && u->operand != &null {
+                if u->op_token.kind == TokenKind::OpAmp && !is_null_addr(u->operand) {
                     self._mark_addr(u->operand)
                 }
 
@@ -251,6 +252,7 @@ extend MoveCheck {
                     return e
                 }
 
+                self._unset_whole_use(ce)
                 self._call(ce)
                 return e
             } case ExprKind::IfExpr {
@@ -284,7 +286,7 @@ extend MoveCheck {
 
                 var cxx = frame.cxx_arm
                 self._tries.push(frame)
-                if t->try_expr != &null {
+                if !is_null_addr(t->try_expr) {
                     self.dispatch_expr(t->try_expr)
                 }
 

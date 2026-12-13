@@ -168,6 +168,7 @@ import Sema::Check::ClassLifecycle::LifecycleTri
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 
 /// The pass. Read-only: emits diagnostics, writes nothing to the AST.
@@ -193,7 +194,7 @@ pub class FieldOrderLint {
 
         var *ci = self.sc->ctx->ci
         self._lint = !self.sc->in_library()
-        self._all  = ci != &null && ci->diag.wfield_order
+        self._all  = !is_null_addr(ci) && ci->diag.wfield_order
         var *items = &unwrap!(tu->program)->items
         for var i: usize = 0; i < items->size(); ++i {
             var item = *items->get(i)
@@ -264,7 +265,7 @@ pub class FieldOrderLint {
         var sn     = self.sc->ctx->get_spelling(sd->name)
         for var i: usize = 0; i < sd->fields.size(); ++i {
             var *f = sd->fields[i]
-            if f == &null || f->is_static() || f->type_ == &null {
+            if is_null_addr(f) || f->is_static() || f->type_ == &null {
                 continue
             }
 
@@ -426,7 +427,7 @@ pub class FieldOrderLint {
 
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p != &null {
+            if !is_null_addr(p) {
                 self._check_ffi_c_type(p->type_)
             }
         }
@@ -708,7 +709,7 @@ pub class FieldOrderLint {
             var *f      = v->payload[j]
             var fs: u64 = 0
             var fa: u64 = 0
-            if f == &null || !self._q.size_of(f->type_, &fs, &fa) {
+            if is_null_addr(f) || !self._q.size_of(f->type_, &fs, &fa) {
                 return false
             }
 

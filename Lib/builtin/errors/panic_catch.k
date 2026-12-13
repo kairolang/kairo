@@ -9,5 +9,6 @@
 
 /// PanicLowering's catch entry point (the `PanicCatch` lang item).
 ///
-/// Compiler-facing; user code does not name it. Layout only: `payload` is an opaque pointer.
-pub struct PanicCatch { var payload: *void }
+/// Compiler-facing; user code does not name it. Layout only: `payload` is an opaque raw pointer
+/// the runtime manages.
+pub struct PanicCatch { var payload: unsafe *void }

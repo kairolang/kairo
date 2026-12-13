@@ -226,6 +226,7 @@ import Sema::Type::Stmt::TyperFrame
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::constraint_conjuncts
 import Support::FlagSet::FlagSet
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::{
     TokenKind,
     is_annotation,
@@ -420,7 +421,7 @@ pub class <T: type> CallTyping {
         var ok = true
         for var i: usize = 0; i < list.size(); ++i {
             var *e = list[i]
-            if e == &null {
+            if is_null_addr(e) {
                 continue
             }
 
@@ -518,7 +519,7 @@ pub class <T: type> CallTyping {
     /// `f` is the builtin library's `move` (`std::move` re-exports it).
     priv fn _is_builtin_move(self, f: *FunctionDecl) -> bool {
         var g = self.dyn()->sc->g
-        if f->params.size() != 1 || f->params[0] == &null {
+        if f->params.size() != 1 || is_null_addr(f->params[0]) {
             return false
         }
 
@@ -614,14 +615,14 @@ pub class <T: type> CallTyping {
 
         if u != &null && isa<CXXLValueRefType>(u) {
             var *lr = cast<CXXLValueRefType>(u)->referee
-            return lr != &null
+            return !is_null_addr(lr)
                 && isa_and_present<GenericParamType>(canon_unqual(lr))
                 && canon_quals(lr) == QUAL_CONST
         }
 
         if u != &null && isa<CXXRValueRefType>(u) {
             var *rr = cast<CXXRValueRefType>(u)->referee
-            if rr != &null
+            if !is_null_addr(rr)
                 && isa_and_present<GenericParamType>(canon_unqual(rr))
                 && canon_quals(rr) == 0 {
                 return true
@@ -756,7 +757,7 @@ pub class <T: type> CallTyping {
 
             var *a = &(*args)[(i)]
             var pn = "<parameter>"
-            if k < r->inout_params.size() && r->inout_params[k] != &null {
+            if k < r->inout_params.size() && !is_null_addr(r->inout_params[k]) {
                 pn = self.dyn()->tu.param_name(r->inout_params[k])
             }
 
@@ -834,7 +835,7 @@ pub class <T: type> CallTyping {
         var params: [*ParamDecl]
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -1271,13 +1272,15 @@ pub class <T: type> CallTyping {
 
                 var k = pi
                 if f->params.size() > 0
-                    && f->params[0] != &null
+                    && !is_null_addr(f->params[0])
                     && f->params[0]->is_self
                     && r->receiver_bound {
                     k += 1
                 }
 
-                if k >= f->params.size() || f->params[k] == &null || f->params[k]->type_ == &null {
+                if k >= f->params.size()
+                    || is_null_addr(f->params[k])
+                    || f->params[k]->type_ == &null {
                     continue
                 }
 
@@ -1546,7 +1549,7 @@ pub class <T: type> CallTyping {
         var gps = decl_generic_params(owner)
         for var i: usize = 0; i < gps.size(); ++i {
             var *gp = gps[i]
-            if gp == &null || gp->is_pack {
+            if is_null_addr(gp) || gp->is_pack {
                 return false
             }
 
@@ -1742,7 +1745,7 @@ pub class <T: type> CallTyping {
             }
 
             var id: *NamedIdentExpr? = dyn_cast<NamedIdentExpr>(k->lhs)
-            if id == &null || k->rhs == &null || k->rhs->canonical == &null {
+            if id == &null || is_null_addr(k->rhs) || k->rhs->canonical == &null {
                 continue
             }
 
@@ -2245,7 +2248,7 @@ pub class <T: type> CallTyping {
         for var i: usize = 0; i < ks.size(); ++i {
             var *k                    = ks[i]
             var kid: *NamedIdentExpr? = dyn_cast<NamedIdentExpr>(k->lhs)
-            if kid == &null || k->rhs == &null || k->rhs->canonical == &null {
+            if kid == &null || is_null_addr(k->rhs) || k->rhs->canonical == &null {
                 continue
             }
 
@@ -2987,7 +2990,7 @@ pub class <T: type> CallTyping {
         var extra: [*Expr]
         for var i: usize = have; i < want; ++i {
             var *p = ce->params[i]
-            if p == &null || p->default_val == &null {
+            if is_null_addr(p) || p->default_val == &null {
                 return
             }
 
@@ -4038,7 +4041,7 @@ pub class <T: type> CallTyping {
             // `alignof(T) as i32`: a cast keeps an ICE an ICE only when it
             // lands on an integer (or bool); `as f64` does not.
             var *c = cast_present<TypeCastExpr>(e)
-            if c->target == &null || c->target->canonical == &null {
+            if is_null_addr(c->target) || c->target->canonical == &null {
                 return false
             }
 
@@ -4088,7 +4091,7 @@ pub class <T: type> CallTyping {
         // view index -> f->params index. finish_call_args builds the same view
         // for the same reason; the offset is the receiver the resolver skipped.
         var off: usize = 0
-        if np > 0 && f->params[0] != &null && f->params[0]->is_self && r->receiver_bound {
+        if np > 0 && !is_null_addr(f->params[0]) && f->params[0]->is_self && r->receiver_bound {
             off = 1
         }
 
@@ -4102,7 +4105,7 @@ pub class <T: type> CallTyping {
         var pack_n:  usize = 0
         var pack_at        = usize::MAX
         for var i: usize = 0; i < np; ++i {
-            if f->params[i] != &null && f->params[i]->is_pack {
+            if !is_null_addr(f->params[i]) && f->params[i]->is_pack {
                 pack_at = i
                 break
             }
@@ -4284,8 +4287,14 @@ pub class <T: type> CallTyping {
             if n->args.size() == 0 {
                 // The implicit default constructor, which exists only when
                 // every base and field can be built from nothing: the one
-                // answer `var x: R` gets too (Substitution::why_no_default).
-                var why = if (dep) => ("") else => Substitution(self.dyn()->sc).why_no_default(rec)
+                // answer `var x: R` gets too. A field with no value to
+                // assume stays unset, and MoveCheck refuses its first read,
+                // or the call itself where the value is used at once.
+                var why = if (dep) => ("")
+                          else => Substitution(self.dyn()->sc).why_no_default_leaving_unset(
+                              rec,
+                          )
+
                 if !why.is_empty() {
                     var nm = self.dyn()->tu.decl_name(d)
                     self.dyn()->sc->diag->report(
@@ -4706,7 +4715,7 @@ pub class <T: type> CallTyping {
         var bad = false
         for var i: usize = 0; i < n->args.size(); ++i {
             var *a = n->args[i]
-            if a == &null {
+            if is_null_addr(a) {
                 continue
             }
 

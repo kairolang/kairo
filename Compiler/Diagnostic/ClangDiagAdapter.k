@@ -56,6 +56,8 @@ import Support::Ascii::{
     is_ident_char,
 }
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 
 /// A clang fix-it edit of the Kairo source: `at` replaced by `text`
 /// ("" removes it).
@@ -169,9 +171,9 @@ pub class ClangDiagGroup {
 /// Thread-confined: writes only to this TU's BufferedDiagSink, preserving
 /// the byte-identical serial/parallel guarantee.
 pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
-    pub var sink: *BufferedDiagSink
-    pub var ksm:  *SourceManager    ///< Kairo SM, for span construction
-    pub var kfid: FileID            ///< Kairo fid of the TU being compiled
+    pub var sink: *BufferedDiagSink = unset_ptr<BufferedDiagSink>()
+    pub var ksm:  *SourceManager    = unset_ptr<SourceManager>() ///< Kairo SM, for span construction
+    pub var kfid: FileID ///< Kairo fid of the TU being compiled
 
     /// The live fid map. Asked per diagnostic, never snapshotted.
     ///
@@ -439,7 +441,7 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
 
     priv fn _load_by_path(self, cfid: clang::FileID, const csm: clang::SourceManager) -> FileID {
         var none = (u32::MAX as FileID)
-        if self.ksm == &null {
+        if is_null_addr(self.ksm) {
             return none
         }
 

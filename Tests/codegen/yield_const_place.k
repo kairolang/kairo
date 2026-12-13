@@ -21,9 +21,9 @@ class Bag {
     var vec: [i32]
     var at: *Pt
     fn Bag(self, q: *Pt) {
+        self.at = q
         self.p = Pt { x: 1, y: 2 }
         self.vec.push(7)
-        self.at = q
     }
 
     fn elems(const self) -> yield i32 {

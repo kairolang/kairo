@@ -285,6 +285,8 @@ import Sema::SemaContext::{
 import Sema::SemaDump::sema_dump_decl_name
 import Sema::Type::PanicSets::PanicSets
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 import std
@@ -367,7 +369,7 @@ pub fn niche_unknown() -> u64 {
 /// (`is_null()`, `__value()`, its constructors) is layout-independent by
 /// construction and is named through SemaContext::nullable_member.
 pub class EnumLayoutQuery {
-    pub var  sc:    *SemaContext
+    pub var  sc:    *SemaContext = unset_ptr<SemaContext>()
     priv var tu:    TypeUtil
     priv var synth: LowerSynth
 
@@ -458,7 +460,7 @@ pub class EnumLayoutQuery {
             }
 
             var *a = *args.get(gp->param_index as usize)
-            if a == &null || a->is_dependent() || a->is_instantiation_dependent() {
+            if is_null_addr(a) || a->is_dependent() || a->is_instantiation_dependent() {
                 return &null
             }
 
@@ -742,7 +744,7 @@ pub class EnumLayoutQuery {
 
         for var i: usize = 0; i < sd->fields.size(); ++i {
             var *f = sd->fields[i]
-            if f == &null || f->storage == Declarations::StorageClass::Eval {
+            if is_null_addr(f) || f->storage == Declarations::StorageClass::Eval {
                 continue
             }
 
@@ -1119,7 +1121,7 @@ pub class EnumLayoutQuery {
 
         for var i: usize = 0; i < methods->size(); ++i {
             var *m = (*methods)[i]
-            if m != &null
+            if !is_null_addr(m)
                 && (m->abi == Declarations::AbiKind::Virtual
                     || m->abi == Declarations::AbiKind::Override
                     || m->body_kind == Declarations::FnBodyKind::Virtual) {
@@ -1147,7 +1149,7 @@ pub class EnumLayoutQuery {
 
         for var i: usize = 0; i < fields->size(); ++i {
             var *f = (*fields)[i]
-            if f == &null || f->is_static() {
+            if is_null_addr(f) || f->is_static() {
                 continue
             }
 
@@ -1389,7 +1391,7 @@ pub class EnumLayoutQuery {
 
         var all = decl_fields(d)
         for var i: usize = 0; i < all.size(); ++i {
-            if all[i] != &null && !all[i]->is_static() {
+            if !is_null_addr(all[i]) && !all[i]->is_static() {
                 plan.fields.push(all[i])
             }
         }
@@ -1560,7 +1562,7 @@ pub class EnumLayoutQuery {
             var all         = decl_fields(d)
             var next: usize = 0
             for var i: usize = 0; i < all.size(); ++i {
-                if all[i] == &null || all[i]->is_static() {
+                if is_null_addr(all[i]) || all[i]->is_static() {
                     out.push(all[i])
                     continue
                 }
@@ -1608,7 +1610,7 @@ pub class EnumLayoutQuery {
         var ms = decl_methods(d)
         for var i: usize = 0; i < ms.size(); ++i {
             var *m = ms[i]
-            if m != &null && (m->is_operator || decl_is_ctor_of(m, d, self.sc->ctx)) {
+            if !is_null_addr(m) && (m->is_operator || decl_is_ctor_of(m, d, self.sc->ctx)) {
                 return true
             }
         }
@@ -1853,7 +1855,7 @@ pub class EnumLayoutQuery {
             var fs: u64 = 0
             var fa: u64 = 0
             var fq      = false
-            if f == &null
+            if is_null_addr(f)
                 || AttrFacts::align_of(f) != 0
                 || !self._stable_size(f->type_, &fs, &fa, &fq, &stack) {
                 return none
@@ -1938,7 +1940,7 @@ pub class EnumLayoutQuery {
 
         for var i: usize = 0; i < methods->size(); ++i {
             var *m = (*methods)[i]
-            if m != &null
+            if !is_null_addr(m)
                 && (m->abi == Declarations::AbiKind::Virtual
                     || m->abi == Declarations::AbiKind::Override
                     || m->body_kind == Declarations::FnBodyKind::Virtual) {
@@ -1952,7 +1954,7 @@ pub class EnumLayoutQuery {
         var any      = false
         for var i: usize = 0; i < fields->size(); ++i {
             var *f = (*fields)[i]
-            if f == &null || f->is_static() {
+            if is_null_addr(f) || f->is_static() {
                 continue
             }
 
@@ -1987,13 +1989,13 @@ pub class EnumLayoutQuery {
         var *sd? = dyn_cast<Declarations::StructDecl>(d)
         if cd != &null {
             for var i: usize = 0; i < cd->fields.size(); ++i {
-                if cd->fields[i] != &null && cd->fields[i]->has_attribute() {
+                if !is_null_addr(cd->fields[i]) && cd->fields[i]->has_attribute() {
                     return true
                 }
             }
         } else if sd != &null {
             for var i: usize = 0; i < sd->fields.size(); ++i {
-                if sd->fields[i] != &null && sd->fields[i]->has_attribute() {
+                if !is_null_addr(sd->fields[i]) && sd->fields[i]->has_attribute() {
                     return true
                 }
             }
@@ -2097,7 +2099,7 @@ pub class EnumLayoutQuery {
         var fields = self._twin_fields_of(pat)
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields[i]
-            if f == &null || f->is_static() || f->type_ == &null || unwrap!(f->type_)->canonical == &null {
+            if is_null_addr(f) || f->is_static() || f->type_ == &null || unwrap!(f->type_)->canonical == &null {
                 continue
             }
 
@@ -2134,7 +2136,7 @@ pub class EnumLayoutQuery {
             }
         }
 
-        if out.size() > 0 || mine == &null || self.sc->g == &null {
+        if out.size() > 0 || mine == &null || is_null_addr(self.sc->g) {
             return out
         }
 
@@ -2254,7 +2256,7 @@ pub class EnumLayoutQuery {
                 cast<BuiltinType>(c)->lang_decl,
             )
 
-            if ld == &null || self.sc->types == &null {
+            if ld == &null || is_null_addr(self.sc->types) {
                 return clang::QualType()
             }
 
@@ -2387,7 +2389,7 @@ pub class EnumLayoutQuery {
             var virt = llvm::SmallVector<u8, 2>()
             for var i: usize = 0; i < cd->derives_list.size(); ++i {
                 var *e = cd->derives_list.get(i)
-                if e == &null || e->base == &null {
+                if is_null_addr(e) || is_null_addr(e->base) {
                     return clang::QualType()
                 }
 
@@ -2429,7 +2431,7 @@ pub class EnumLayoutQuery {
         var n:      usize = 0
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields[i]
-            if f == &null || f->is_static() {
+            if is_null_addr(f) || f->is_static() {
                 continue
             }
 
@@ -2536,7 +2538,7 @@ pub class EnumLayoutQuery {
         var        n:  usize = 0
         for var i: usize = 0; i < u->fields.size(); ++i {
             var *m = u->fields[i]
-            if m == &null || m->is_static() {
+            if is_null_addr(m) || m->is_static() {
                 continue
             }
 
@@ -2600,7 +2602,7 @@ pub class EnumLayoutQuery {
         var has_ctor = false
         for var i: usize = 0; i < cd->methods.size(); ++i {
             var *m = cd->methods[i]
-            if m != &null && self._twin_is_ctor(m, pat) {
+            if !is_null_addr(m) && self._twin_is_ctor(m, pat) {
                 has_ctor = true
                 break
             }
@@ -2672,7 +2674,7 @@ pub class EnumLayoutQuery {
 
         for var i: usize = 0; i < methods.size(); ++i {
             var *m = methods[i]
-            if m == &null {
+            if is_null_addr(m) {
                 continue
             }
 
@@ -2709,7 +2711,7 @@ pub class EnumLayoutQuery {
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
             var *m = cd->methods[i]
-            if m == &null {
+            if is_null_addr(m) {
                 continue
             }
 
@@ -2741,7 +2743,7 @@ pub class EnumLayoutQuery {
     /// The entries whose panic set was formed in this TU are swept here
     /// whatever their latch: the register-cliff remark is this TU's.
     pub fn sweep(self) {
-        if self.sc->instances == &null {
+        if is_null_addr(self.sc->instances) {
             return
         }
 
@@ -2871,7 +2873,7 @@ pub class EnumLayoutQuery {
         // remark cannot change those types. A builtin generic met at a
         // program's own type forms its set at the program's call, and is
         // reported there.
-        if self.sc->g != &null && self.sc->g->is_builtin_fid(e->formed_fid) {
+        if !is_null_addr(self.sc->g) && self.sc->g->is_builtin_fid(e->formed_fid) {
             return true
         }
 
@@ -3324,7 +3326,7 @@ pub class EnumLayoutQuery {
         var args = self.tu.record_args(self.tu.as_value(t))
         for var i: usize = 1; i < args.size(); ++i {
             var *a = args[i]
-            if a != &null && (a->is_dependent() || a->is_instantiation_dependent()) {
+            if !is_null_addr(a) && (a->is_dependent() || a->is_instantiation_dependent()) {
                 return true
             }
         }
@@ -3476,7 +3478,7 @@ pub class EnumLayoutQuery {
     priv fn _panic_ok(self, en: *Declarations::EnumDecl) -> *Declarations::EnumVariantDecl {
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *v = en->variants[i]
-            if v != &null && !v->is_pack_expansion {
+            if !is_null_addr(v) && !v->is_pack_expansion {
                 return v
             }
         }
@@ -3739,7 +3741,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
         }
 
         var *v = en->variants[n->variant as usize]
-        if v == &null || v->adt_ctor != Declarations::AdtCtorForm::Both || n->type_ == &null {
+        if is_null_addr(v) || v->adt_ctor != Declarations::AdtCtorForm::Both || n->type_ == &null {
             return out
         }
 
@@ -3767,7 +3769,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
         for var i: usize = 0; i < v->payload.size() && i < n->fields.size(); ++i {
             var *fe  = n->fields[i]
             var *ft? = q.field_type_at(en, args, v->payload[i]->type_)
-            if fe == &null || fe->type_ == &null || ft == &null {
+            if is_null_addr(fe) || fe->type_ == &null || ft == &null {
                 continue
             }
 
@@ -4097,13 +4099,13 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
 
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *v = en->variants[i]
-            if v == &null || v->is_poisoned() {
+            if is_null_addr(v) || v->is_poisoned() {
                 return false
             }
 
             for var j: usize = 0; j < v->payload.size(); ++j {
                 var *f = v->payload[j]
-                if f == &null || f->is_poisoned() {
+                if is_null_addr(f) || f->is_poisoned() {
                     return false
                 }
 
@@ -4663,7 +4665,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
 
         for var i: usize = 0; i < en->generic_params.size(); ++i {
             var *gp = en->generic_params[i]
-            if gp == &null || gp->is_pack {
+            if is_null_addr(gp) || gp->is_pack {
                 return false
             }
         }

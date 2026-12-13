@@ -168,6 +168,7 @@ import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Sema::Foreign::ForeignRegistry::ForeignRegistry
 import Sema::Foreign::TypeImport::TypeImport
 import Sema::Resolve::NameLookup::NameLookup
+import Support::NullAddr::is_null_addr
 
 /// How _mirror_add declares a stand-in's special member.
 const MIRROR_PROVIDED:  u8 = 0 ///< written with a body: user-provided, never trivial.
@@ -1208,7 +1209,7 @@ pub class TypeExport {
     /// specialization like any other. Through the lang item, never the
     /// lowered slot: a fill runs during typing, long before that pass.
     priv fn _nullable(self, n: *NullableType) -> clang::QualType {
-        if self.reg == &null || n->inner == &null {
+        if self.reg == &null || is_null_addr(n->inner) {
             return clang::QualType()
         }
 
@@ -1269,8 +1270,8 @@ pub class TypeExport {
 
                 for var i: usize = 0; i < dl->size(); ++i {
                     var *e = dl->get(i)
-                    if e == &null
-                        || e->base == &null
+                    if is_null_addr(e)
+                        || is_null_addr(e->base)
                         || e->base->canonical == &null
                         || e->is_virtual {
                         return false
@@ -1292,7 +1293,7 @@ pub class TypeExport {
             *tag = self._int_type(adt_declared_tag_kind(en))
             for var i: usize = 0; i < en->variants.size(); ++i {
                 var *v = en->variants[i]
-                if v == &null || v->is_pack_expansion {
+                if is_null_addr(v) || v->is_pack_expansion {
                     return false
                 }
 
@@ -1313,7 +1314,7 @@ pub class TypeExport {
 
         for var i: usize = 0; i < fields->size(); ++i {
             var *fd = (*fields)[i]
-            if fd == &null || fd->is_static() {
+            if is_null_addr(fd) || fd->is_static() {
                 continue
             }
 
@@ -1380,7 +1381,7 @@ pub class TypeExport {
                        @inout leaf: string,
                        fid:         *u32) -> bool {
         var *tu? = Speller::tu_of(d)
-        if tu == &null || tu->ctx == &null {
+        if tu == &null || is_null_addr(tu->ctx) {
             return false
         }
 
@@ -1412,7 +1413,7 @@ pub class TypeExport {
         }
 
         var *tu? = Speller::tu_of(owner)
-        if tu == &null || tu->ctx == &null {
+        if tu == &null || is_null_addr(tu->ctx) {
             return names
         }
 
@@ -1673,7 +1674,7 @@ pub class TypeExport {
         var any = false
         for var i: usize = 0; i < lst->size(); ++i {
             var *m = (*lst)[i]
-            if m == &null || m->transfer == TransferKind::NotTransfer {
+            if is_null_addr(m) || m->transfer == TransferKind::NotTransfer {
                 continue
             }
 
@@ -1713,7 +1714,7 @@ pub class TypeExport {
     priv static fn _const_source(m: *FunctionDecl) -> bool {
         for var j: usize = 0; j < m->params.size(); ++j {
             var *q = m->params[j]
-            if q == &null || q->is_self {
+            if is_null_addr(q) || q->is_self {
                 continue
             }
 
@@ -2036,7 +2037,7 @@ pub class TypeExport {
             }
 
             var *tu? = Speller::tu_of(d)
-            if tu == &null || tu->ctx == &null {
+            if tu == &null || is_null_addr(tu->ctx) {
                 return &null
             }
 
@@ -2240,7 +2241,7 @@ pub class TypeExport {
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
             var *m = cd->methods[i]
-            if m == &null {
+            if is_null_addr(m) {
                 continue
             }
 
@@ -2314,7 +2315,7 @@ pub class TypeExport {
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var *e = cd->derives_list.get(i)
-            if e == &null || e->base == &null || e->base->canonical == &null {
+            if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
                 continue
             }
 
@@ -2351,7 +2352,7 @@ pub class TypeExport {
             var *gp = gps[i]
             // A pack has no fixed arity to specialize on. A value parameter is
             // a non-type template parameter of its Kairo type (below).
-            if gp == &null || gp->is_pack {
+            if is_null_addr(gp) || gp->is_pack {
                 return &null
             }
 
@@ -2527,7 +2528,7 @@ pub class TypeExport {
         var vals:    [*Type?]
         for var i: usize = 0; i < args.size(); ++i {
             var *a = (args)[i]
-            if a == &null {
+            if is_null_addr(a) {
                 return clang::QualType()
             }
 

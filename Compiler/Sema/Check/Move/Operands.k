@@ -61,6 +61,7 @@ import Sema::Check::Move::State::{
     PendingMove,
 }
 import Sema::Lower::LowerSynth::LowerSynth
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 extend MoveCheck {
@@ -111,7 +112,7 @@ extend MoveCheck {
     /// `.copy()` fix-it.
     prot fn _derived_operand(self, bo: *Expressions::BinaryOperatorExpr) {
         var *f? = dyn_cast_if_present<FunctionDecl>(bo->resolved_op)
-        if f == &null || bo->lhs == &null || bo->lhs->is_poisoned() {
+        if f == &null || is_null_addr(bo->lhs) || bo->lhs->is_poisoned() {
             return
         }
 
@@ -188,8 +189,8 @@ extend MoveCheck {
         if self._in_place != bo
             || bo->is_poisoned()
             || bo->type_ == &null
-            || bo->lhs == &null
-            || bo->rhs == &null
+            || is_null_addr(bo->lhs)
+            || is_null_addr(bo->rhs)
             || bo->lhs->type_ == &null
             || bo->rhs->type_ == &null {
             return false
@@ -277,7 +278,7 @@ extend MoveCheck {
     /// CopyMoveLowering's `x as T?&&` is the operand CoalesceLowering binds
     /// and moves from. Any other place, or one read again, is SC182E.
     prot fn _coalesce_operand(self, bo: *Expressions::BinaryOperatorExpr) {
-        if bo->lhs == &null || bo->lhs->is_poisoned() || bo->lhs->type_ == &null {
+        if is_null_addr(bo->lhs) || bo->lhs->is_poisoned() || bo->lhs->type_ == &null {
             return
         }
 
@@ -452,7 +453,7 @@ extend MoveCheck {
     /// on the path that ran it. Any other such place is SC182E.
     prot fn _coalesce_fallback(self, bo: *Expressions::BinaryOperatorExpr) {
         var *y = bo->rhs
-        if y == &null || y->is_poisoned() || y->type_ == &null || bo->is_poisoned() {
+        if is_null_addr(y) || y->is_poisoned() || y->type_ == &null || bo->is_poisoned() {
             return
         }
 

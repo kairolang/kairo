@@ -171,6 +171,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 
 /// One default: minted once per (entity, parameter index).
@@ -270,7 +271,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
 
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = n->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -306,7 +307,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         // names it): placed here, where the default is written.
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = n->params[i]
-            if p == &null
+            if is_null_addr(p)
                 || p->default_thunk == &null
                 || !p->default_thunk_home
                 || p->default_thunk_placed {
@@ -328,7 +329,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     /// The thunk for `f`'s parameter `i`, minting it on first need.
     priv fn _thunk_for(self, f: *FunctionDecl, i: usize) -> *FunctionDecl {
         var *own = f->params[i]
-        if own != &null && own->default_thunk != &null {
+        if !is_null_addr(own) && own->default_thunk != &null {
             return cast<FunctionDecl>(unwrap!(own->default_thunk))
         }
 
@@ -462,7 +463,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         var links = self._chain(f)
         for var k: usize = 0; k < links.size(); ++k {
             var *g? = dyn_cast<FunctionDecl>(links[k])
-            if g == &null || i >= g->params.size() || g->params[i] == &null {
+            if g == &null || i >= g->params.size() || is_null_addr(g->params[i]) {
                 continue
             }
 
@@ -596,17 +597,17 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         }
 
         var *c = n->callee
-        while c != &null && isa<ParenExpr>(c) {
+        while !is_null_addr(c) && isa<ParenExpr>(c) {
             c = cast<ParenExpr>(c)->inner
         }
 
-        if c != &null && isa<NamedIdentExpr>(c) {
+        if !is_null_addr(c) && isa<NamedIdentExpr>(c) {
             return dyn_cast_if_present<FunctionDecl>(
                 cast<NamedIdentExpr>(c)->resolved_decl,
             )
         }
 
-        if c != &null && isa<ChainExpr>(c) {
+        if !is_null_addr(c) && isa<ChainExpr>(c) {
             var *ch = cast<ChainExpr>(c)
             if ch->steps.size() == 0 {
                 return &null
@@ -655,7 +656,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         var tail: usize = 0
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 

@@ -50,6 +50,7 @@ import Diagnostic::DiagBuilder::DiagBuilder
 import Sema::Check::Conformance::ConformanceChecking
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// `vd` is a plain binder that borrows: written without `const`, read-only
@@ -63,7 +64,7 @@ pub fn is_borrowing_binder(vd: *VariableDecl?) -> bool {
 /// aside. Null for anything else.
 pub fn borrowed_binder_of(e: *Expr) -> *VariableDecl? {
     var *x = e
-    while x != &null {
+    while !is_null_addr(x) {
         if isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
             continue
@@ -88,7 +89,7 @@ pub fn borrowed_binder_of(e: *Expr) -> *VariableDecl? {
         break
     }
 
-    if x == &null || !isa<NamedIdentExpr>(x) {
+    if is_null_addr(x) || !isa<NamedIdentExpr>(x) {
         return &null
     }
 

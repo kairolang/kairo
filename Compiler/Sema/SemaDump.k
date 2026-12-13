@@ -155,6 +155,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import std::io
 
@@ -165,7 +166,7 @@ pub fn sema_dump_loc(ctx: *ASTContext?, loc: SourceLocation) -> string {
         return "?:?"
     }
 
-    if ctx->sm == &null {
+    if is_null_addr(ctx->sm) {
         return "?:?"
     }
 
@@ -533,7 +534,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         self._p = Painter(self.opts)
 
         var fname: string = "<unknown>"
-        if self.ctx->sm != &null {
+        if !is_null_addr(self.ctx->sm) {
             fname = self.ctx->sm->get_filename(self.fid)
         }
 
@@ -676,7 +677,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -740,7 +741,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
                 for var k: usize = 0; k < order.size(); ++k {
                     var i     = order[k]
                     var *cell = rows[(i)].cell
-                    if cell == &null {
+                    if is_null_addr(cell) {
                         continue
                     }
 
@@ -771,7 +772,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -815,7 +816,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// of the list is where the reader starts.
     priv fn _entry_pos(self, rows: [const SymbolTable::Entry;], i: usize) -> u32 {
         var *cell = rows[i].cell
-        if cell == &null {
+        if is_null_addr(cell) {
             return u32::MAX
         }
 
@@ -896,7 +897,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
             unwrap!(dc->dc_symbols)->collect_entries(&rows)
             for var i: usize = 0; i < rows.size(); ++i {
                 var *cell = rows[i].cell
-                if cell == &null {
+                if is_null_addr(cell) {
                     continue
                 }
 
@@ -971,7 +972,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -1038,7 +1039,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
 
         for var i: usize = 0; i < tu->out_of_line.size(); ++i {
             var *d = *tu->out_of_line.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -1492,7 +1493,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     }
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 
@@ -1575,7 +1576,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// the types section below. `canonical` is TypeResolution's output slot,
     /// so until T lands every non-dependent type reads as uncanonicalized.
     fn visit_type(self, n: *Type) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 
@@ -1609,7 +1610,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     }
 
     fn traverse_function_decl(self, n: *Declarations::FunctionDecl) -> *Declarations::FunctionDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -1627,7 +1628,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     }
 
     fn traverse_class_decl(self, n: *Declarations::ClassDecl) -> *Declarations::ClassDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -1639,7 +1640,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     }
 
     fn traverse_struct_decl(self, n: *Declarations::StructDecl) -> *Declarations::StructDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -1651,7 +1652,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     }
 
     fn traverse_enum_decl(self, n: *Declarations::EnumDecl) -> *Declarations::EnumDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -1663,7 +1664,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     }
 
     fn traverse_union_decl(self, n: *Declarations::UnionDecl) -> *Declarations::UnionDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -1676,7 +1677,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
 
     fn traverse_interface_decl(self,
                                n: *Declarations::InterfaceDecl) -> *Declarations::InterfaceDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -1695,7 +1696,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// function, which is exactly the row you are staring at when a capture
     /// bound to the wrong thing.
     fn traverse_closure_expr(self, n: *ClosureExpr) -> *ClosureExpr {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -1708,7 +1709,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     }
 
     fn traverse_module_decl(self, n: *Declarations::ModuleDecl) -> *Declarations::ModuleDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -1722,7 +1723,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// The RAV skips step names; print them from AST state so the FINAL
     /// binding of every step is visible here, not only N's decision log.
     fn traverse_chain_expr(self, n: *ChainExpr) -> *ChainExpr {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -1734,7 +1735,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
 
         for var i: usize = 0; i < n->steps.size(); ++i {
             var *st = n->steps.get(i)
-            if st == &null || st->name == &null {
+            if is_null_addr(st) || st->name == &null {
                 continue
             }
 
@@ -1867,7 +1868,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
 
     /// One row per expression. Runs only in the second walk.
     fn visit_expr(self, n: *Expr) -> bool {
-        if !self._expr_mode || n == &null {
+        if !self._expr_mode || is_null_addr(n) {
             return true
         }
 
@@ -2056,7 +2057,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// A MatchStmt is not an expression, so it gets its own row for the
     /// facts the MatchExpr row carries.
     fn visit_match_stmt(self, n: *MatchStmt) -> bool {
-        if !self._expr_mode || n == &null {
+        if !self._expr_mode || is_null_addr(n) {
             return true
         }
 
@@ -2103,7 +2104,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// `field=<name>` on a payload subpattern. Patterns with neither are
     /// left out; their type is the column's, already on the scrutinee row.
     fn visit_pattern(self, n: *AstPattern) -> bool {
-        if !self._expr_mode || n == &null {
+        if !self._expr_mode || is_null_addr(n) {
             return true
         }
 
@@ -2171,7 +2172,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
     /// Collected on the same walk, printed after it: a declaration is only
     /// interesting here when the typer filled the slot.
     fn visit_decl(self, n: *Decl) -> bool {
-        if !self._expr_mode || n == &null {
+        if !self._expr_mode || is_null_addr(n) {
             return true
         }
 
@@ -2220,7 +2221,7 @@ pub class SemaDump derives RecursiveASTVisitor<SemaDump> {
         var ic = InterfaceComposition(self.sc)
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 

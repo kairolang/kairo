@@ -155,6 +155,7 @@ import Sema::Type::OverloadResolution::{
     OvlResult,
 }
 import Sema::Type::TypeUtil::conjuncts
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 import std
 
@@ -167,7 +168,7 @@ pub class DefaultRefScan derives RecursiveASTVisitor<DefaultRefScan> {
     pub var hit:     *NamedIdentExpr? = null
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
-        if self.hit != &null || n == &null {
+        if self.hit != &null || is_null_addr(n) {
             return true
         }
 
@@ -569,7 +570,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             return &null
         }
 
-        if tt->expr == &null {
+        if is_null_addr(tt->expr) {
             t->poison()
             return &null
         }
@@ -1009,7 +1010,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// # traversal overrides (scope)
 
     fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -1032,7 +1033,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // slice literal (its thunk would return a view of a dead array).
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = n->params[i]
-            if p == &null || p->default_val == &null {
+            if is_null_addr(p) || p->default_val == &null {
                 continue
             }
 
@@ -1070,7 +1071,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // pass by reference. `const` and `@inout` say what is meant.
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = n->params[i]
-            if p == &null || p->is_self || p->type_ == &null {
+            if is_null_addr(p) || p->is_self || p->type_ == &null {
                 continue
             }
 
@@ -1098,7 +1099,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         if n->body_kind == FnBodyKind::Block || n->body_kind == FnBodyKind::Expr {
             for var i: usize = 0; i < n->params.size(); ++i {
                 var *p = n->params[i]
-                if p == &null
+                if is_null_addr(p)
                     || p->is_self
                     || p->type_ == &null
                     || p->is_const
@@ -1351,7 +1352,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     fn traverse_field_decl(self, n: *FieldDecl) -> *FieldDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -1388,7 +1389,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     fn traverse_enum_variant_decl(self, n: *EnumVariantDecl) -> *EnumVariantDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -1549,7 +1550,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var lim = if (pos < ed->variants.size()) => (pos) else => ed->variants.size()
         for var i: usize = 0; i < lim; ++i {
             var *a = ed->variants[i]
-            if a == &null || a == n || !a->value.ok || a->value.overflow {
+            if is_null_addr(a) || a == n || !a->value.ok || a->value.overflow {
                 continue
             }
 
@@ -1627,7 +1628,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         var s: *SubscriptExpr? = subscript_of(n->init)
         if s == &null
-            || s->index == &null
+            || is_null_addr(s->index)
             || !isa_and_present<RangeExpr>(
                 self.dyn()->tu.strip_parens(s->index),
             ) {
@@ -1645,7 +1646,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     fn traverse_variable_decl(self, n: *VariableDecl) -> *VariableDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -1763,7 +1764,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     fn traverse_expression_stmt(self,
                                 n: *Statements::ExpressionStmt) -> *Statements::ExpressionStmt {
-        if n == &null || n->expr == &null {
+        if is_null_addr(n) || is_null_addr(n->expr) {
             return n
         }
 
@@ -1806,7 +1807,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             self.dyn()->tu.strip_parens(e),
         )
 
-        if asn == &null || asn->op_token.kind != TokenKind::OpEqual || asn->lhs == &null {
+        if asn == &null || asn->op_token.kind != TokenKind::OpEqual || is_null_addr(asn->lhs) {
             return
         }
 
@@ -1874,7 +1875,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     fn traverse_return_stmt(self, n: *Statements::ReturnStmt) -> *Statements::ReturnStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -1884,7 +1885,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     fn traverse_break_stmt(self, n: *Statements::BreakStmt) -> *Statements::BreakStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -1896,7 +1897,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     fn traverse_continue_stmt(self, n: *Statements::ContinueStmt) -> *Statements::ContinueStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -2027,11 +2028,11 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// nothing (Compiler/Spec/Nullables.md#definitions-and-conditions).
     fn traverse_conditional_stmt(self,
                                  n: *Statements::ConditionalStmt) -> *Statements::ConditionalStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
-        if n->cond != &null {
+        if !is_null_addr(n->cond) {
             self.dyn()->require_bool(n->cond, "the 'if' condition")
         }
 
@@ -2049,7 +2050,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             n->eval_taken = Statements::EvalTaken::Then
         }
 
-        if sel == 0 && n->then_ != &null {
+        if sel == 0 && !is_null_addr(n->then_) {
             n->then_ = Statements::CompoundStmt::create(
                 self.dyn()->sc->ctx,
                 n->then_->range,
@@ -2065,13 +2066,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var c = self.dyn()->flow.cond_of(n->cond)
         // R051E's note reads these: a branch tests a parameter, it does
         // not bound it. Popped after the else, which is a branch too.
-        var in_eval = n->is_eval && n->cond != &null
+        var in_eval = n->is_eval && !is_null_addr(n->cond)
         if in_eval {
             self.dyn()->enter_eval_cond(n->cond)
         }
 
         self.dyn()->flow.env = null_env_copy(c.t)
-        if n->then_ != &null {
+        if !is_null_addr(n->then_) {
             self.dyn()->dispatch_stmt(n->then_)
         }
 
@@ -2184,12 +2185,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// `outer: while ...`: the loop's `break outer` joins into it, not into
     /// whichever loop is innermost (Compiler/Spec/Nullables.md#loops).
     fn traverse_labeled_stmt(self, n: *Statements::LabeledStmt) -> *Statements::LabeledStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
         self.dyn()->flow.label_next(self.dyn()->sc->ctx->get_spelling(n->label))
-        if n->inner != &null {
+        if !is_null_addr(n->inner) {
             self.dyn()->dispatch_stmt(n->inner)
         }
 
@@ -2201,18 +2202,18 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// loop_enter); the condition, typed there, narrows the body; after the
     /// loop, its false set joined with each `break`.
     fn traverse_while_loop_stmt(self, n: *Statements::WhileLoopStmt) -> *Statements::WhileLoopStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
         self.dyn()->flow.loop_enter(n->body, &null)
-        if n->cond != &null {
+        if !is_null_addr(n->cond) {
             self.dyn()->require_bool(n->cond, "the 'while' condition")
         }
 
         var c = self.dyn()->flow.cond_of(n->cond)
         self.dyn()->flow.env = null_env_copy(c.t)
-        if n->body != &null {
+        if !is_null_addr(n->body) {
             self.dyn()->dispatch_stmt(n->body)
         }
 
@@ -2223,12 +2224,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     /// `loop { }`: left only by a `break` (or not at all).
     fn traverse_loop_stmt(self, n: *Statements::LoopStmt) -> *Statements::LoopStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
         self.dyn()->flow.loop_enter(n->body, &null)
-        if n->body != &null {
+        if !is_null_addr(n->body) {
             self.dyn()->dispatch_stmt(n->body)
         }
 
@@ -2238,7 +2239,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     fn traverse_indexed_for_stmt(self,
                                  n: *Statements::IndexedForStmt) -> *Statements::IndexedForStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -2248,7 +2249,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         self.dyn()->flow.loop_enter(n->body, n->update)
         var head = null_env_copy(self.dyn()->flow.env)
-        if n->cond != &null {
+        if !is_null_addr(n->cond) {
             self.dyn()->require_bool(n->cond, "the loop condition")
         }
 
@@ -2256,13 +2257,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // The update runs after the body or a `continue`: the head's state
         // (which already assumes the body's assignments) covers both.
         self.dyn()->flow.env = null_env_copy(head)
-        if n->update != &null {
+        if !is_null_addr(n->update) {
             self._mark_store(n->update)
             self.dyn()->type_of(n->update, &null)
         }
 
         self.dyn()->flow.env = null_env_copy(c.t)
-        if n->body != &null {
+        if !is_null_addr(n->body) {
             self.dyn()->dispatch_stmt(n->body)
         }
 
@@ -2337,7 +2338,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
             var extra: usize = 0
             for var p: usize = 0; p < f->params.size(); ++p {
-                if f->params[p] != &null && !f->params[p]->is_self {
+                if !is_null_addr(f->params[p]) && !f->params[p]->is_self {
                     extra += 1
                 }
             }
@@ -2440,7 +2441,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         for var i: usize = 0; i < rf->bindings.size(); ++i {
             var *b = rf->bindings.get(i)
-            if b == &null || b->is_discard {
+            if is_null_addr(b) || b->is_discard {
                 continue
             }
 
@@ -2832,9 +2833,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// template (only its primary carries the import stamp).
     priv fn _is_cxx_record(self, t: *Type) -> bool {
         var *c = t
-        if c != &null && isa<CXXLValueRefType>(c) {
+        if !is_null_addr(c) && isa<CXXLValueRefType>(c) {
             c = cast<CXXLValueRefType>(c)->referee
-        } else if c != &null && isa<CXXRValueRefType>(c) {
+        } else if !is_null_addr(c) && isa<CXXRValueRefType>(c) {
             c = cast<CXXRValueRefType>(c)->referee
         }
 
@@ -3104,7 +3105,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     fn traverse_ranged_for_stmt(self, n: *Statements::RangedForStmt) -> *Statements::RangedForStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -3115,7 +3116,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var by_ptr = false
         for var bi: usize = 0; bi < n->bindings.size(); ++bi {
             var *b = n->bindings.get(bi)
-            if b != &null && b->shorthand.has(Statements::BindingShorthand::Pointer) {
+            if !is_null_addr(b) && b->shorthand.has(Statements::BindingShorthand::Pointer) {
                 by_ptr = true
                 break
             }
@@ -3208,7 +3209,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // the head's state joined with each `break`.
         self.dyn()->flow.loop_enter(n->body, &null)
         var head = null_env_copy(self.dyn()->flow.env)
-        if n->body != &null {
+        if !is_null_addr(n->body) {
             self.dyn()->dispatch_stmt(n->body)
         }
 
@@ -3331,7 +3332,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         var generator = k == Statements::IterKind::User && n->iter_op == &null && !by_ptr
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var *b = n->bindings.get(i)
-            if b == &null
+            if is_null_addr(b)
                 || b->is_discard
                 || b->decl == &null
                 || b->type_ != &null
@@ -3414,7 +3415,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var *b = n->bindings.get(i)
-            if b != &null && !b->is_discard {
+            if !is_null_addr(b) && !b->is_discard {
                 self._check_iter_binder(n, unwrap!(f), b, unwrap!(elem), form, by_const, ro)
             }
         }
@@ -3440,7 +3441,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         if n->bindings.size() == 1 {
             var *b = n->bindings.get(0)
-            if b == &null || b->is_discard {
+            if is_null_addr(b) || b->is_discard {
                 return
             }
 
@@ -3454,7 +3455,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var *b = n->bindings.get(i)
-            if b == &null || b->is_discard {
+            if is_null_addr(b) || b->is_discard {
                 continue
             }
 
@@ -3866,7 +3867,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var *b = n->bindings.get(i)
-            if b != &null
+            if !is_null_addr(b)
                 && !b->is_discard
                 && !b->is_const
                 && b->shorthand.has(Statements::BindingShorthand::Pointer) {
@@ -4109,7 +4110,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         var *b = n->bindings.get(0)
-        if b == &null || b->is_discard || b->name == &null || b->type_ != &null {
+        if is_null_addr(b) || b->is_discard || b->name == &null || b->type_ != &null {
             return
         }
 
@@ -4158,7 +4159,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     fn traverse_destructuring_decl_stmt(self,
                                         n: *Statements::DestructuringDeclStmt) -> *Statements::DestructuringDeclStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -4186,7 +4187,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                  else => &null
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var *b = n->bindings.get(i)
-            if b == &null || b->is_discard || b->name == &null {
+            if is_null_addr(b) || b->is_discard || b->name == &null {
                 continue
             }
 
@@ -4230,7 +4231,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     fn traverse_context_binding_stmt(self,
                                      n: *Statements::ContextBindingStmt) -> *Statements::ContextBindingStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -4238,7 +4239,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         // enter/exit protocol lowering is a lang-item question; the binder
         // takes the value's type until ContextLowering says otherwise.
         self._bind_list(&n->bindings, t, n->value)
-        if n->body != &null {
+        if !is_null_addr(n->body) {
             self.dyn()->dispatch_stmt(n->body)
         }
 
@@ -4254,7 +4255,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// state before the match is not joined in, since a match is exhaustive
     /// (a non-exhaustive one is SC120E), so no path skips every arm.
     fn traverse_match_stmt(self, n: *Statements::MatchStmt) -> *Statements::MatchStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -4356,12 +4357,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// the body assigns assumed (it may throw anywhere); after the
     /// statement, the body's end joined with every arm's.
     fn traverse_try_catch_stmt(self, n: *Statements::TryCatchStmt) -> *Statements::TryCatchStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
         var entry = null_env_copy(self.dyn()->flow.env)
-        if n->try_body != &null {
+        if !is_null_addr(n->try_body) {
             self.dyn()->dispatch_stmt(n->try_body)
         }
 
@@ -4385,12 +4386,12 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     fn traverse_unsafe_block_stmt(self,
                                   n: *Statements::UnsafeBlockStmt) -> *Statements::UnsafeBlockStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
         self.dyn()->ovl.unsafe_depth += 1
-        if n->body != &null {
+        if !is_null_addr(n->body) {
             self.dyn()->dispatch_stmt(n->body)
         }
 
@@ -4401,7 +4402,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// A block: its statements in order, then its end, where the `finally`
     /// bodies typed in it run (NullnessFlow::block_leave).
     fn traverse_compound_stmt(self, n: *Statements::CompoundStmt) -> *Statements::CompoundStmt {
-        if n == &null || self.dyn()->walkup_compound_stmt(n) == false {
+        if is_null_addr(n) || self.dyn()->walkup_compound_stmt(n) == false {
             return n
         }
 
@@ -4444,7 +4445,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// matter (c-cpp-calling.mdx says `inline "c++"` is not supported).
     fn traverse_inline_block_stmt(self,
                                   n: *Statements::InlineBlockStmt) -> *Statements::InlineBlockStmt {
-        if n == &null || n->lang != Statements::FFILang::Asm || self.dyn()->in_unsafe() {
+        if is_null_addr(n) || n->lang != Statements::FFILang::Asm || self.dyn()->in_unsafe() {
             return n
         }
 
@@ -4463,11 +4464,11 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     fn traverse_runtime_assert_stmt(self,
                                     n: *Statements::RuntimeAssertStmt) -> *Statements::RuntimeAssertStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
-        if n->condition != &null {
+        if !is_null_addr(n->condition) {
             self.dyn()->require_bool(n->condition, "an 'assert' condition")
         }
 
@@ -4483,11 +4484,11 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
     fn traverse_static_assert_stmt(self,
                                    n: *Statements::StaticAssertStmt) -> *Statements::StaticAssertStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
-        if n->condition != &null {
+        if !is_null_addr(n->condition) {
             self.dyn()->require_bool(n->condition, "a static assertion")
         }
 
@@ -4499,11 +4500,11 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     }
 
     fn traverse_panic_stmt(self, n: *Statements::PanicStmt) -> *Statements::PanicStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
-        if n->payload != &null {
+        if !is_null_addr(n->payload) {
             self.dyn()->type_of(n->payload, &null)
         }
 
@@ -4515,13 +4516,13 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// other place a `yield` can sit is an error here, so EmitIR only ever
     /// meets one inside a function it knows is a generator.
     fn traverse_yield_stmt(self, n: *Statements::YieldStmt) -> *Statements::YieldStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
         var fr: *TyperFrame? = self.cur_frame()
         if fr == &null || fr->closure != &null || !fr->is_generator {
-            if n->value != &null {
+            if !is_null_addr(n->value) {
                 self.dyn()->type_of(n->value, &null)
                 // re-read: a closure in the value pushes its frame, and a
                 // `frames` that grew moved this one
@@ -4573,7 +4574,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             unwrap!(fr->fn_decl)->has_yield = true
         }
 
-        if n->value == &null {
+        if is_null_addr(n->value) {
             return n
         }
 
@@ -4623,7 +4624,7 @@ class YieldPlaceScan derives RecursiveASTVisitor<YieldPlaceScan> {
 
     fn visit_yield_stmt(self, n: *Statements::YieldStmt) -> bool {
         var *v = n->value
-        if v == &null {
+        if is_null_addr(v) {
             return true
         }
 

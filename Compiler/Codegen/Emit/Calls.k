@@ -123,6 +123,7 @@ import Sema::Foreign::MacroConst::CTypes::{
     expr_written_type,
 }
 import Sema::Resolve::ConversionHop::ConversionHop
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 extend EmitIR {
@@ -572,6 +573,20 @@ extend EmitIR {
             var ctor_head = self._spell._type(n->type_)
             if self._elaborated_tag(n->type_) {
                 ctor_head = "__typeof__(" + ctor_head + ")"
+            }
+
+            // `R()` of a record that keeps a part unset has no default
+            // constructor to call: Speller::value_init's build of it
+            if n->args.size() == 0
+                && n->ctor_decl == &null
+                && self._spell.keeps_unset(n->type_)
+                && !isa_and_present<FixedArrayType>(canon_unqual(n->type_)) {
+                self._cg->out()->spell(
+                    n->range,
+                    self._spell.value_init(n->type_),
+                )
+
+                return
             }
 
             self._cg->out()->spell(n->callee->range, ctor_head)
@@ -1389,7 +1404,7 @@ extend EmitIR {
         var tail: usize = 0
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -1666,7 +1681,7 @@ extend EmitIR {
 
         for var i: usize = 0; i < gl->size(); ++i {
             var *ga = gl->get(i)
-            if ga->ty == &null || ga->ty->canonical == &null {
+            if is_null_addr(ga->ty) || ga->ty->canonical == &null {
                 self._ice(
                     c->range,
                     "EmitIR: a written generic argument with no type",
@@ -1877,11 +1892,11 @@ extend EmitIR {
                                 cf: *FieldDecl?,
                                 i:  usize) -> string {
         var *e = a
-        while e != &null && isa<ParenExpr>(e) {
+        while !is_null_addr(e) && isa<ParenExpr>(e) {
             e = cast<ParenExpr>(e)->inner
         }
 
-        if e == &null || isa<NullLiteralExpr>(e) {
+        if is_null_addr(e) || isa<NullLiteralExpr>(e) {
             return ""
         }
 
@@ -1927,7 +1942,7 @@ extend EmitIR {
 
         if !self._size_is_alias(unwrap!(a)) {
             var *gs = unwrap!(self._cg->tu)->global_scope
-            var wk: *WellKnownDecls? = if (gs != &null) => (gs->well_known()) else => &null
+            var wk: *WellKnownDecls? = if (!is_null_addr(gs)) => (gs->well_known()) else => &null
             if !c_alias_value(wk, expr_written_type(a)) {
                 return ""
             }
@@ -1959,7 +1974,7 @@ extend EmitIR {
         }
 
         var *ci = self._cg->ctx->ci
-        return ci != &null
+        return !is_null_addr(ci)
             && !(if (k == BuiltinKind::ISize) => (ci->target.isize_is_fixed)
                  else => ci->target.usize_is_fixed)
     }
@@ -2187,8 +2202,8 @@ extend EmitIR {
                        inst: *InstanceEntry?) -> bool {
         var *tc? = dyn_cast<TypeCastExpr>(a)
         var plain = tc == &null
-            || tc->operand == &null
-            || tc->target == &null
+            || is_null_addr(tc->operand)
+            || is_null_addr(tc->target)
             || tc->target->canonical == &null
         if !plain && !isa_and_present<CXXRValueRefType>(unwrap!(tc)->target->canonical) && unwrap!(tc)->hand == &null {
             plain = true
@@ -2208,11 +2223,11 @@ extend EmitIR {
             }
 
             var *x = a
-            while x != &null && isa<ParenExpr>(x) {
+            while !is_null_addr(x) && isa<ParenExpr>(x) {
                 x = cast<ParenExpr>(x)->inner
             }
 
-            if x == &null {
+            if is_null_addr(x) {
                 return false
             }
 
@@ -2395,7 +2410,7 @@ extend EmitIR {
             }
         }
 
-        if at == usize::MAX || at >= body->params.size() || body->params[at] == &null {
+        if at == usize::MAX || at >= body->params.size() || is_null_addr(body->params[at]) {
             return false
         }
 
@@ -2541,7 +2556,7 @@ extend EmitIR {
 
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 

@@ -106,6 +106,7 @@ import Sema::Check::ClassLifecycle::{
     lifecycle_of,
 }
 import Sema::SemaContext::SemaContext
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// The move at `site` is a real transfer of the whole local `d`
@@ -412,7 +413,7 @@ pub fn part_record_refusal(sc: *SemaContext, t: *Type?, f: *FunctionDecl?) -> st
 
     for var i: usize = 0; i < c->methods.size(); ++i {
         var *m = c->methods[i]
-        if m != &null
+        if !is_null_addr(m)
             && m->is_operator
             && m->op_token.size() > 0
             && m->op_token[0].kind == TokenKind::KwFinally

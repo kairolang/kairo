@@ -62,6 +62,7 @@ import AST::Node::Statements::{
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Registry::DiagID
 import Sema::SemaContext::SemaContext
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 
 pub class LoopContextCheck derives RecursiveASTVisitor<LoopContextCheck> {
@@ -247,7 +248,7 @@ pub class LoopContextCheck derives RecursiveASTVisitor<LoopContextCheck> {
             return n
         }
 
-        if n->cond != &null {
+        if !is_null_addr(n->cond) {
             n->cond = unwrap!(self.dyn()->dispatch_expr(n->cond))
         }
 
@@ -295,11 +296,11 @@ pub class LoopContextCheck derives RecursiveASTVisitor<LoopContextCheck> {
             n->init = self.dyn()->dispatch_stmt(n->init)
         }
 
-        if n->cond != &null {
+        if !is_null_addr(n->cond) {
             n->cond = unwrap!(self.dyn()->dispatch_expr(n->cond))
         }
 
-        if n->update != &null {
+        if !is_null_addr(n->update) {
             n->update = unwrap!(self.dyn()->dispatch_expr(n->update))
         }
 
@@ -325,7 +326,7 @@ pub class LoopContextCheck derives RecursiveASTVisitor<LoopContextCheck> {
         }
 
         self.labels.push(n->label)
-        if n->inner != &null {
+        if !is_null_addr(n->inner) {
             n->inner = unwrap!(self.dyn()->dispatch_stmt(n->inner))
         }
 

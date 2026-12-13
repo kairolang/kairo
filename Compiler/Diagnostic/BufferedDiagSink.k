@@ -29,6 +29,7 @@ import Diagnostic::Severity::DiagSeverity
 import Location::SourceLocation::SourceLocation
 import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
 
 /// Sort key for draining in source order: (file, offset, insertion order).
 /// A diagnostic with no resolvable location (has_loc == false, or a location
@@ -148,7 +149,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
         for var i: usize = 0; i < self._diags.size(); ++i {
             var *d = self._diags[i]
             if self._quieted_by(d, key, scope) {
-                if d != &null {
+                if !is_null_addr(d) {
                     @destroy d
                 }
 
@@ -200,7 +201,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
 
     fn emit(self, diag: *Diagnostic) {
         if self._suppress_depth > 0 {
-            if diag != &null {
+            if !is_null_addr(diag) {
                 @destroy diag
             }
 
@@ -208,7 +209,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
         }
 
         if self._quieted(diag) {
-            if diag != &null {
+            if !is_null_addr(diag) {
                 @destroy diag
             }
 
@@ -251,7 +252,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
     /// another parse reports instead: HeaderSetCache::start_shared).
     pub fn discard(self) {
         for var i: usize = 0; i < self._diags.size(); ++i {
-            if self._diags[i] != &null {
+            if !is_null_addr(self._diags[i]) {
                 @destroy self._diags[i]
             }
         }
@@ -270,7 +271,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
         }
 
         for var i: usize = n; i < self._diags.size(); ++i {
-            if self._diags[i] != &null {
+            if !is_null_addr(self._diags[i]) {
                 @destroy self._diags[i]
             }
         }
@@ -333,7 +334,7 @@ pub class BufferedDiagSink derives DiagEngineVBase {
     }
 
     priv static fn _named_in(d: *Diagnostic, sm: *SourceManager, out: *[u32]) {
-        if d == &null {
+        if is_null_addr(d) {
             return
         }
 

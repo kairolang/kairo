@@ -122,6 +122,7 @@ import Support::Ascii::{
     string_less,
 }
 import Support::Escape::json_string
+import Support::NullAddr::is_null_addr
 
 /// # Strings
 
@@ -217,7 +218,7 @@ pub fn incr_module(ctx: *ASTContext?, psym: *PreprocessorSymbolTable?) -> string
         }
     }
 
-    if out.size() > 0 || ctx->sm == &null {
+    if out.size() > 0 || is_null_addr(ctx->sm) {
         return out
     }
 
@@ -314,7 +315,7 @@ priv fn _incr_seg(ctx: *ASTContext, d: *Decl) -> string {
                 s += ","
             }
 
-            if sa[i] != &null {
+            if !is_null_addr(sa[i]) {
                 s += incr_range_text(ctx, sa[i]->range)
             }
         }
@@ -334,7 +335,7 @@ priv fn _incr_seg(ctx: *ASTContext, d: *Decl) -> string {
             s += ","
         }
 
-        if p == &null {
+        if is_null_addr(p) {
             continue
         }
 
@@ -631,7 +632,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         out->fid      = self.ctx->fid
         out->mod_path = incr_module(self.ctx, self.psym)
         out->phase    = sema_dump_phase_str(self.sc->phase)
-        if self.ctx->sm != &null {
+        if !is_null_addr(self.ctx->sm) {
             out->path = self.ctx->sm->get_filename(self.ctx->fid)
         }
 
@@ -640,7 +641,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         self._extensions(root)
         for var i: usize = 0; i < tu->out_of_line.size(); ++i {
             var *d = *tu->out_of_line.get(i)
-            if d != &null {
+            if !is_null_addr(d) {
                 self._entry(
                     d,
                     incr_scope_id(d->semantic_dc, self.psym),
@@ -660,7 +661,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         var mac: string = ""
         for var i: usize = 0; i < tu->macros.size(); ++i {
             var *md = *tu->macros.get(i)
-            if md == &null {
+            if is_null_addr(md) {
                 continue
             }
 
@@ -787,7 +788,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
             var nm = incr_key_name(self.ctx, entries[i].name)
             names.push(nm.copy())
             var *cell = entries[i].cell
-            if cell == &null {
+            if is_null_addr(cell) {
                 continue
             }
 
@@ -847,7 +848,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d != &null {
+            if !is_null_addr(d) {
                 self._extension_in(d)
             }
         }
@@ -886,7 +887,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         if isa<Declarations::VisibilityGroupDecl>(d) {
             var *g = cast<Declarations::VisibilityGroupDecl>(d)
             for var i: usize = 0; i < g->members.size(); ++i {
-                if g->members[i] != &null {
+                if !is_null_addr(g->members[i]) {
                     self._extension_in(g->members[i])
                 }
             }
@@ -897,7 +898,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         if isa<Declarations::EvalBlockDecl>(d) {
             var *b = cast<Declarations::EvalBlockDecl>(d)
             for var i: usize = 0; i < b->body.size(); ++i {
-                if b->body[i] != &null {
+                if !is_null_addr(b->body[i]) {
                     self._extension_in(b->body[i])
                 }
             }
@@ -1075,7 +1076,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         s += f"|g{f->is_generator as u8}{f->has_yield as u8}{f->is_noreturn as u8}{f->is_variadic as u8}{f->no_unwind as u8}"
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -1140,7 +1141,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         var s: string = ""
         var gp        = decl_generic_params(d)
         for var i: usize = 0; i < gp.size(); ++i {
-            if gp[i] != &null {
+            if !is_null_addr(gp[i]) {
                 s += "|g:" + self._range_text(gp[i]->range)
             }
         }
@@ -1166,7 +1167,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
             // names it: all of them are layout.
             var *c = cast<Declarations::InterfaceDecl>(d)
             for var i: usize = 0; i < c->methods.size(); ++i {
-                if c->methods[i] != &null {
+                if !is_null_addr(c->methods[i]) {
                     s += "|r:" + self._fn_sig(c->methods[i])
                 }
             }
@@ -1175,7 +1176,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
             s += "|u:" + self._tstr(en->underlying) + f"|ef{en->is_adt as u8}{en->is_open as u8}"
             for var i: usize = 0; i < en->variants.size(); ++i {
                 var *v = en->variants[i]
-                if v == &null {
+                if is_null_addr(v) {
                     continue
                 }
 
@@ -1184,14 +1185,14 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
         }
 
         for var i: usize = 0; i < fields.size(); ++i {
-            if fields[i] != &null {
+            if !is_null_addr(fields[i]) {
                 s += "|f:" + self._field(fields[i])
             }
         }
 
         for var i: usize = 0; i < methods.size(); ++i {
             var *m = methods[i]
-            if m == &null {
+            if is_null_addr(m) {
                 continue
             }
 
@@ -1217,7 +1218,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
             v->range,
         ) + f"|{v->value.ok as u8}{v->value.neg as u8}:{v->value.mag}"
         for var i: usize = 0; i < v->payload.size(); ++i {
-            if v->payload[i] != &null {
+            if !is_null_addr(v->payload[i]) {
                 s += "," + self._tstr(v->payload[i]->type_)
             }
         }
@@ -1365,7 +1366,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     }
 
     fn visit_expr(self, n: *Expr) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 
@@ -1376,7 +1377,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     }
 
     fn visit_decl(self, n: *Decl) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 
@@ -1391,7 +1392,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     }
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
-        if n != &null {
+        if !is_null_addr(n) {
             self._note_decl(n->resolved_decl)
             self._note_decl(n->variant_decl)
         }
@@ -1446,7 +1447,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
     }
 
     fn traverse_chain_expr(self, n: *ChainExpr) -> *ChainExpr {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -1454,7 +1455,7 @@ pub class IncrFacts derives RecursiveASTVisitor<IncrFacts> {
 
         for var i: usize = 0; i < n->steps.size(); ++i {
             var *st = n->steps.get(i)
-            if st == &null {
+            if is_null_addr(st) {
                 continue
             }
 
@@ -1654,7 +1655,7 @@ pub fn incr_resolve_deps(tu:       *TranslationUnit?,
         }
 
         var *home = it->second
-        if home == &null || home->ctx == &null || home->import_overlay == &null {
+        if is_null_addr(home) || is_null_addr(home->ctx) || home->import_overlay == &null {
             continue
         }
 

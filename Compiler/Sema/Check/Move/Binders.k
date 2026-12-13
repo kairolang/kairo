@@ -48,6 +48,7 @@ import Sema::Check::Move::Pending
 import Sema::Check::Move::Places
 import Sema::Check::Move::Report
 import Sema::Check::Move::Transfers
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 extend MoveCheck {
@@ -68,7 +69,7 @@ extend MoveCheck {
         var out = self._base_traverse_yield_stmt(n)
         // A generator destroyed while suspended here leaves every open block.
         self._exit_check_between(self._block_locals.size(), 0)
-        if n->value == &null || n->value->is_poisoned() || n->value->type_ == &null {
+        if is_null_addr(n->value) || n->value->is_poisoned() || n->value->type_ == &null {
             return out
         }
 
@@ -177,7 +178,7 @@ extend MoveCheck {
 
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var *bn = n->bindings.get(i)
-            if bn == &null || bn->is_discard {
+            if is_null_addr(bn) || bn->is_discard {
                 continue
             }
 

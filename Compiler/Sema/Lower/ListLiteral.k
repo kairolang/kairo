@@ -149,6 +149,7 @@ import Sema::Type::TypeUtil::{
     LiteralBuild,
     TypeUtil,
 }
+import Support::NullAddr::is_null_addr
 
 pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     pub var  sc: *SemaContext
@@ -220,7 +221,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
 
     fn transform_decl_stmt(self, n: *DeclStmt) -> [*Stmt] {
         var w = self._open_window()
-        if n->decl != &null && isa<VariableDecl>(n->decl) {
+        if !is_null_addr(n->decl) && isa<VariableDecl>(n->decl) {
             self._local_owner = cast<VariableDecl>(n->decl)
         }
 
@@ -345,11 +346,11 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             self._scalar_slot = saved
         }
 
-        if n->cond != &null {
+        if !is_null_addr(n->cond) {
             n->cond = unwrap!(self.transform_expr(n->cond))
         }
 
-        if n->update != &null {
+        if !is_null_addr(n->update) {
             n->update = unwrap!(self.transform_expr(n->update))
         }
 

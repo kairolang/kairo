@@ -114,6 +114,7 @@ import Sema::Check::ClassLifecycle::{
 import Sema::Check::PatternSpace::PatternSpace
 import Sema::Type::LaneRules::as_lane
 import Sema::Type::VariadicEnum::VariadicEnum
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
@@ -181,9 +182,9 @@ pub class <T: type> PatternTyping {
                 self._type_binder(cast<BindingPattern>(p), st)
             } case PatternKind::LiteralPattern {
                 var *l = cast<LiteralPattern>(p)
-                if l->value != &null && as_lane(st) != &null {
+                if !is_null_addr(l->value) && as_lane(st) != &null {
                     self._lane_pattern(p, st)
-                } else if l->value != &null {
+                } else if !is_null_addr(l->value) {
                     self.dyn()->type_of(l->value, st)
                     if st != &null {
                         self.dyn()->check_convertible(l->value, st)
@@ -683,7 +684,7 @@ pub class <T: type> PatternTyping {
 
             for var i: usize = 0; i < en->variants.size(); ++i {
                 var *v = en->variants[i]
-                if v != &null && self.dyn()->tu.decl_name(v) == nm {
+                if !is_null_addr(v) && self.dyn()->tu.decl_name(v) == nm {
                     rd = v
                     break
                 }
@@ -854,7 +855,7 @@ pub class <T: type> PatternTyping {
 
         for var i: usize = 0; i < subs.size(); ++i {
             var *sp = subs[i]
-            if sp == &null {
+            if is_null_addr(sp) {
                 continue
             }
 

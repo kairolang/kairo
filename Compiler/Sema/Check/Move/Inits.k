@@ -36,6 +36,7 @@ import AST::Node::Expressions
 import Sema::Check::Move::Calls
 import Sema::Check::Move::Closures
 import Sema::Check::Move::Conds
+import Sema::Check::Move::Lifecycle
 import Sema::Check::Move::MoveCheck::MoveCheck
 import Sema::Check::Move::State::{
     MoveKind,
@@ -43,6 +44,7 @@ import Sema::Check::Move::State::{
 }
 import Sema::Check::Move::Transfers
 import Sema::Lower::LowerSynth::LowerSynth
+import Support::NullAddr::is_null_addr
 
 /// The declared type of the field an initializer field fills, the `dest`
 /// a transfer into it is judged against; null before ControlTyping bound
@@ -61,7 +63,7 @@ extend MoveCheck {
     /// a new, live binding: in a loop body, last iteration's move of it
     /// says nothing about this one.
     prot fn _walk_variable(self, n: *VariableDecl) -> *VariableDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -70,6 +72,9 @@ extend MoveCheck {
         var *target?   = self._link_target(n)
         self._link_call  = target
         self._init_owner = n
+        // before the initializer is walked: the braces it leaves fields
+        // unset in are this local's to follow, not a use at once
+        var unset = self._local_unset_parts(n)
         var *out? = self._base_traverse_variable_decl(n)
 
         self._link_call  = saved_lc
@@ -100,6 +105,13 @@ extend MoveCheck {
             self._st.ended.push(n)
         }
 
+        var *iv? = n->init
+        self._mark_unset(
+            n,
+            unset,
+            if (iv != &null) => (iv->range) else => n->name.range,
+        )
+
         self._hold_move_fn(n, n->init)
         if target != &null && self._link_got == target {
             self._link_got = &null
@@ -118,7 +130,7 @@ extend MoveCheck {
     /// from it in place).
     prot fn _walk_named_init(self,
                              n: *Expressions::NamedInitializerExpr) -> *Expressions::NamedInitializerExpr {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -126,16 +138,18 @@ extend MoveCheck {
             self.dispatch_expr(n->type_expr)
         }
 
+        self._unset_whole_use(n)
         self._init_fields(n, n->fields, true)
         return n
     }
 
     prot fn _walk_anon_init(self,
                             n: *Expressions::AnonInitializerExpr) -> *Expressions::AnonInitializerExpr {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
+        self._unset_whole_use(n)
         self._init_fields(n, n->fields, false)
         return n
     }
@@ -199,7 +213,7 @@ extend MoveCheck {
     /// before it (a moved local among them): once one can leave, no move
     /// among the operands is placed (LocalEnds::unplaced_since).
     prot fn _walk_cxx_new(self, n: *Expressions::CxxNewExpr) -> *Expressions::CxxNewExpr {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 

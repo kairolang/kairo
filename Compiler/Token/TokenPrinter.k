@@ -23,6 +23,7 @@ import Location::SourceRange::SourceRange
 import Macro::Sentinel::MacroSentinel
 import Support::EvalHash::to_hex_string
 import Support::FlagSet::FlagSet
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenBuffer::TokenBuffer
 import Token::TokenCacheManager::TokenCacheManager
@@ -537,7 +538,7 @@ pub class TokenPrinter {
             head += self._fmt_range(hole_range)
             io::println(f"{head}")
 
-            if buf == &null {
+            if is_null_addr(buf) {
                 var warn: string
                 warn += self._field_line("<null buffer>", depth + 1)
                 io::println(f"{warn}")

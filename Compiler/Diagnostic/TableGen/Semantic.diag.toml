@@ -4125,6 +4125,28 @@ group = "initialization"
     use(never)                     // error: 'never' is used before it is initialized
     ```
 
+    A field of a record that declares no constructor follows the same rule when its type has
+    no value to assume (`bool`, a mask, a safe pointer `*T`, an array of those, a record of the
+    same kind). Braces that leave it out, `R()` and `var r: R` build the record with that field
+    unset, and it cannot be read, nor can anything holding it (the record copied, passed,
+    returned or captured whole), on a path that has not set it.
+
+    ```kairo
+    struct Node { var next: *Node  var n: i32 = 0 }
+
+    var a = Node{}
+    use(a.n)                       // fine: 'n' is set
+    a.next = &other
+    use(a)                         // fine: every field is set
+
+    var b: Node
+    use(b)                         // error: 'b' is used before its field 'next' is set
+    ```
+
+    Only a local is followed this way. A value that leaves such a field unset anywhere else
+    (returned, passed, a global's initializer) is used whole where it is built, and is this
+    error there.
+
     The error is at the declaration for a static, a global, a `const`, the variable of a
     C-style `for`, a local of a constructor, of an `eval`, `async` or `finally` body or of a
     script's top-level statements, and one assigned inside a `finally` body: none of these
@@ -7826,30 +7848,30 @@ group = "initialization"
 
     A class or struct that declares no constructor is built by its implicit
     default constructor or by a brace initializer. Either way a field with no
-    initializer starts from its type's default, so its type needs one. `bool`
-    has none (a default would have to guess true or false), and neither has
-    an enum with payloads, a record with no default constructor, or an array
-    of any of these. The record is an error at its declaration, once for each
-    such field.
+    initializer starts from its type's default, or stays unset. An enum with
+    payloads has no variant to pick, and a record with no default
+    constructor is never built from nothing, so a field of either type (or
+    an array of one) has nothing to start from. The record is an error at
+    its declaration, once for each such field.
 
     ```kairo
-    struct Flag {
-        var on: bool                   // error: 'bool' has no zero state
-    }
-
     class Holder {
         var mode: Mode                 // error: 'Mode' is an enum with payloads
         var k: i32                     // fine: 0
     }
     ```
 
-    A `const` field with no initializer is not this error: a brace
-    initializer gives it its one value.
+    A field whose type has no value to assume (`bool`, a mask, a safe
+    pointer `*T`, an array of those, a record of the same kind) is not this
+    error: it stays unset until it is set, and reading it before that is
+    SC179E at the read. A `const` field with no initializer is not this
+    error either: a brace initializer gives it its one value.
 
     A field whose type is a generic parameter is not checked at the generic
     declaration: each instance decides it. An instance whose argument has no
-    default cannot be built from nothing, and a brace initializer of it
-    that leaves the field out is this error at the braces.
+    default and no value to assume cannot be built from nothing, and a
+    brace initializer of it that leaves the field out is this error at the
+    braces.
 
     ```kairo
     class <T> Box {
@@ -7857,14 +7879,14 @@ group = "initialization"
     }
 
     var a = Box<i32>{}                 // fine: v is 0
-    var b = Box<bool>{}                // error: 'v' is left out, and 'bool' has no zero state
-    var c = Box<bool>{ v: true }       // fine
+    var b = Box<Mode>{}                // error: 'v' is left out, and 'Mode' is an enum with payloads
+    var c = Box<Mode>{ v: Mode::Off }  // fine
     ```
 
     ## how to fix
 
-    give the field an initializer (`var on: bool = false`). A class may
-    declare a constructor that sets the field instead. At a brace
+    give the field an initializer (`var mode: Mode = Mode::Off`). A class
+    may declare a constructor that sets the field instead. At a brace
     initializer, give the field a value in the braces.
     """
 
@@ -8812,3 +8834,42 @@ group = "names"
     pick another name. an alias to a lane type may be written `__builtin_f32x4` without the
     prefix, for example `f32x4`.
     """
+
+[SC403]
+brief = "safe pointer compared with &null"
+group = "nonnull-compare"
+
+    [SC403.W]
+    explain = """
+    # safe pointer compared with `&null`
+
+    a safe pointer `*T` (or `*const T`) always points at something: it never holds `&null`. so
+    `p == &null` is always false and `p != &null` is always true, whichever side the `&null` is on.
+    the test is dead code, or the pointer was meant to be one that may be absent.
+
+    ## example
+
+    ```kairo
+    fn first(p: *i32) -> i32 {
+        if p == &null {    // warning: always false, 'p' is a '*i32'
+            return 0
+        }
+        return *p
+    }
+    ```
+
+    ## how to fix
+
+    when the pointer may really be absent, declare it `*T?` (the fix-it adds the `?` to the
+    declaration of a local, a parameter, a field or a function's return type), then test it with
+    `p?` or `p == &null`. when it never is, delete the test. code that has to test a pointer that
+    came from C or C++ without a null check, where the type cannot say it, casts it first:
+    `unsafe (p as unsafe *T) == &null`.
+
+    not reported: a `*T?`, an `unsafe *T`, an operand whose type depends on a generic parameter, and
+    code in the standard and builtin libraries. `-Wno-nonnull-compare` or `-A SC403` turns the
+    warning off for the build.
+    """
+
+    [SC403.N]
+    explain = "Points at the declaration of the safe pointer the comparison reads, where the fix-it makes it nullable."

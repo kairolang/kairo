@@ -83,6 +83,8 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::Token::Token
 
 /// Does a statement contain a `break` that exits the loop under inspection
@@ -229,7 +231,7 @@ pub fn leaves_or_suspends(sc: *SemaContext, e: *Expr?) -> bool {
 }
 
 pub class FallThrough {
-    priv var sc:            *SemaContext
+    priv var sc:            *SemaContext = unset_ptr<SemaContext>()
     priv var _tu:           TypeUtil
     priv var _unknown_ends: bool
 
@@ -341,7 +343,7 @@ pub class FallThrough {
         var dead = false
         for var i: usize = 0; i < b->body.size(); ++i {
             var *s = b->body[i]
-            if s == &null {
+            if is_null_addr(s) {
                 continue
             }
 
@@ -395,7 +397,7 @@ pub class FallThrough {
                 body = w->body
             } case StmtKind::IndexedForStmt {
                 var *f = cast<Statements::IndexedForStmt>(s)
-                if f->cond != &null && !self.is_true_literal(f->cond) {
+                if !is_null_addr(f->cond) && !self.is_true_literal(f->cond) {
                     return true
                 }
 
@@ -631,7 +633,7 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
     }
 
     fn traverse_compound_stmt(self, n: *Statements::CompoundStmt) -> *Statements::CompoundStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -647,7 +649,7 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
             }
 
             var *s = n->body[i]
-            if s == &null {
+            if is_null_addr(s) {
                 ++i
                 continue
             }
@@ -662,7 +664,7 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
                 var last: *Stmt? = null
                 while j < n->body.size() {
                     var *d = n->body[j]
-                    if d != &null {
+                    if !is_null_addr(d) {
                         if d->kind == StmtKind::LabelIntrinsicStmt {
                             break
                         }
@@ -759,7 +761,7 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
         // range stops before its `;`, which the deletion takes too, or the
         // edit leaves a stray empty statement behind.
         var *sm = self.sc->ctx->sm
-        if region.end == last.end && sm != &null && sm->same_file(region.start, region.end) {
+        if region.end == last.end && !is_null_addr(sm) && sm->same_file(region.start, region.end) {
             var stop = region.end
             if sm->get_char_at(stop) == (';' as u8) {
                 stop = stop.with_offset(1)
@@ -789,7 +791,7 @@ pub class ControlFlowAnalysis derives RecursiveASTVisitor<ControlFlowAnalysis> {
                 return "any code after this 'jump!' is never run"
             } case StmtKind::ExpressionStmt {
                 var *e = cast<Statements::ExpressionStmt>(s)->expr
-                if e != &null && isa<CallExpr>(e) {
+                if !is_null_addr(e) && isa<CallExpr>(e) {
                     return "this call never returns (its type is '!'), so any code after it is never run"
                 }
 

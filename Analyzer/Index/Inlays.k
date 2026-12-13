@@ -84,6 +84,7 @@ import Sema::SemaContext::{
 }
 import Sema::SemaDump::sema_dump_decl_name
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
@@ -177,7 +178,7 @@ extend IndexWalker {
 
         for var i: usize = 0; i < c->args.size(); ++i {
             var *arg = c->args[i]
-            if (arg == &null) || isa<Expressions::NamedArgExpr>(arg) {
+            if (is_null_addr(arg)) || isa<Expressions::NamedArgExpr>(arg) {
                 continue
             }
 

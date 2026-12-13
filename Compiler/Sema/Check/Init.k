@@ -79,6 +79,7 @@ import AST::DeclFacts::{
     decl_generic_params,
     decl_is_instance,
     decl_pattern,
+    holds_unset_fields,
 }
 import AST::Kind::DeclKind::DeclKind
 import AST::Node::Base::{
@@ -115,6 +116,7 @@ import Location::SourceRange::SourceRange
 import Sema::SemaContext::SemaContext
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 
 /// The sibling fields one default reads, each refused if it is not built
 /// yet (InitCheck's header).
@@ -236,7 +238,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
             match item.kind {
                 case TopLevelKind::Decl {
                     var *d = item.as_decl()
-                    if d != &null && d->kind == DeclKind::VariableDecl {
+                    if !is_null_addr(d) && d->kind == DeclKind::VariableDecl {
                         self._check_default_init(cast<VariableDecl>(d))
                     }
 
@@ -276,7 +278,7 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
     /// catch binder or a pattern binding is a VariableDecl with no
     /// initializer too, and each of those is bound, not default-built.
     fn visit_decl_stmt(self, n: *DeclStmt) -> bool {
-        if n->decl != &null && n->decl->kind == DeclKind::VariableDecl {
+        if !is_null_addr(n->decl) && n->decl->kind == DeclKind::VariableDecl {
             self._check_default_init(cast<VariableDecl>(n->decl))
         }
 
@@ -383,33 +385,13 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
     /// the brace initializer `e` leaves out: each starts from its type's
     /// default, and one whose type has none there is SC371E at the braces
     /// (Substitution::why_omitted_field_has_no_default, which answers
-    /// empty for every field `rd`'s own declaration was judged by).
+    /// empty for every field `rd`'s own declaration was judged by, and for
+    /// one that may stay unset: MoveCheck follows that to its first read).
     priv fn _check_omitted_fields(self, e: *Expr, rd: *Decl) {
-        var given = if (isa<NamedInitializerExpr>(e)) => (cast<NamedInitializerExpr>(
-                        e,
-                    )->fields)
-                    else => cast<AnonInitializerExpr>(e)->fields
-        var fs = decl_fields(rd)
+        var fs = Substitution(self.sc).omitted_fields(e, rd)
         for var i: usize = 0; i < fs.size(); ++i {
-            var *f = fs[i]
-            if f == &null || f->is_poisoned() {
-                continue
-            }
-
-            // By name, as EmitIR matches a record's fields to the braces.
+            var *f  = fs[i]
             var fnm = self.sc->ctx->get_spelling(f->name)
-            var has = false
-            for var j: usize = 0; j < given.size(); ++j {
-                if self.sc->ctx->get_spelling(given.get(j)->name) == fnm {
-                    has = true
-                    break
-                }
-            }
-
-            if has {
-                continue
-            }
-
             var why = Substitution(self.sc).why_omitted_field_has_no_default(
                 e->type_,
                 f,
@@ -448,8 +430,13 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
             return
         }
 
-        var nm  = self.sc->ctx->get_spelling(v->name)
-        var why = self._why_no_default(t)
+        // a local's fields are delayed init's: one left unset is an error
+        // at its first read (MoveCheck), not here
+        var nm = self.sc->ctx->get_spelling(v->name)
+        var why = if (holds_unset_fields(v)) => (Substitution(self.sc).why_no_default_leaving_unset(
+                      t,
+                  ))
+                  else => self._why_no_default(t)
         if why.size() == 0 {
             // Legal, but not compiled: the defaults are CallLowering's thunks,
             // not C++ default arguments, so the emitted `T x;` finds no
@@ -518,12 +505,19 @@ pub class InitCheck derives RecursiveASTVisitor<InitCheck> {
         var fs = decl_fields(rd)
         for var i: usize = 0; i < fs.size(); ++i {
             var *f = fs[i]
-            if f == &null || f->is_poisoned() {
+            if is_null_addr(f) || f->is_poisoned() {
                 continue
             }
 
             var why = Substitution(self.sc).why_field_has_no_default(f)
             if why.is_empty() {
+                continue
+            }
+
+            // no value to assume: the field stays unset until a local holding
+            // the record sets it, and its first read before that is delayed
+            // init's error (MoveCheck)
+            if Substitution(self.sc).can_leave_unset(unwrap!(f->type_)->canonical) {
                 continue
             }
 

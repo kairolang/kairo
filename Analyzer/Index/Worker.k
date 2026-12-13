@@ -82,6 +82,7 @@ import Resolution::ModulePath::{
 import Sema::SemaContext::SemaContext
 import Support::Ascii::copy_strings
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
 import Tooling::ParseAPI::{
     ParseOptions,
     parse_file,
@@ -194,7 +195,7 @@ pub class IndexObserver derives SemaObserver {
     /* OVERRIDE */
     pub fn on_checked(self, sc: *SemaContext) {
         self.count_()
-        if (sc == &null) || (sc->ctx == &null) || (sc->tu == &null) {
+        if (is_null_addr(sc)) || (is_null_addr(sc->ctx)) || (sc->tu == &null) {
             return
         }
 
@@ -502,7 +503,7 @@ pub class DiagCollector derives DiagConsumer {
         }
 
         for var i: usize = 0; i < d->children.size(); ++i {
-            if d->children[i] != &null {
+            if !is_null_addr(d->children[i]) {
                 self.fixes_(w, d->children[i])
             }
         }
@@ -510,7 +511,7 @@ pub class DiagCollector derives DiagConsumer {
 
     /* OVERRIDE */
     pub fn handle(self, diag: *Diagnostic) {
-        if diag == &null {
+        if is_null_addr(diag) {
             return
         }
 
@@ -574,7 +575,7 @@ pub class DiagCollector derives DiagConsumer {
         var nrel: usize = 0
         for var i: usize = 0; i < diag->children.size(); ++i {
             var *c = diag->children[i]
-            if c == &null {
+            if is_null_addr(c) {
                 continue
             }
 

@@ -159,6 +159,7 @@ import Sema::Type::TargetFeatures::{
 }
 import Sema::Type::TypeUtil::TypeUtil
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
@@ -332,7 +333,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
         for var pass: u32 = 0; pass < 2; ++pass {
             for var i: usize = 0; i < methods->size(); ++i {
                 var *m = (*methods)[i]
-                if m == &null || m->body_kind == FnBodyKind::Delete {
+                if is_null_addr(m) || m->body_kind == FnBodyKind::Delete {
                     continue
                 }
 
@@ -535,7 +536,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
     /// # the attribute
 
     fn visit_function_decl(self, f: *FunctionDecl) -> bool {
-        if f == &null || f->is_poisoned() {
+        if is_null_addr(f) || f->is_poisoned() {
             return true
         }
 
@@ -559,7 +560,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
         var first: *AnnotationEntry? = null
         for var i: usize = 0; i < f->annotations.size(); ++i {
             var *e = f->annotations.get(i)
-            if e == &null
+            if is_null_addr(e)
                 || e->kind != AnnotationKind::Attribute
                 || self.sc->imm_table()->get_ident(e->name) != LangAttrs::target() {
                 continue
@@ -1281,7 +1282,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
 
             var *a = unwrap!(call)->args[ai]
             ai += 1
-            if p->mode == ParamMode::Inout || a == &null {
+            if p->mode == ParamMode::Inout || is_null_addr(a) {
                 continue
             }
 
@@ -1410,7 +1411,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
             var me = self.sc->ctx->fid
             if self._has_line {
                 self._closure_line = 2
-            } else if self.sc->g != &null {
+            } else if !is_null_addr(self.sc->g) {
                 for var fid: u32 in self.sc->g->all_fids() {
                     var *tu? = self.sc->tu_of_fid(fid)
                     if tu != &null

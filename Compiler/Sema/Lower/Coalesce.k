@@ -114,6 +114,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// The operand of an expansion, ready to be read twice: `test` is what the
@@ -264,7 +265,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     /// `(x ?? y).m()` by value, a copy of the move-only payload.
     fn transform_paren_expr(self, n: *ParenExpr) -> *Expr {
         var *out = ASTWriter<CoalesceLowering>::transform_paren_expr(self, n)
-        if n->inner != &null && n->inner->is_lvalue() {
+        if !is_null_addr(n->inner) && n->inner->is_lvalue() {
             n->value_category = Expr::ValueCategory::LValue
         }
 
@@ -408,7 +409,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
     fn transform_match_stmt(self, n: *MatchStmt) -> [*Stmt] {
         var out = ASTWriter<CoalesceLowering>::transform_match_stmt(self, n)
         if !n->null_arm
-            || n->scrutinee == &null
+            || is_null_addr(n->scrutinee)
             || n->scrutinee->is_poisoned()
             || n->cases.size() == 0 {
             return out
@@ -884,7 +885,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
             n,
         )
 
-        if !n->null_lift || n->is_poisoned() || n->type_ == &null || n->operand == &null {
+        if !n->null_lift || n->is_poisoned() || n->type_ == &null || is_null_addr(n->operand) {
             return out
         }
 
@@ -918,7 +919,7 @@ pub class CoalesceLowering derives ASTWriter<CoalesceLowering> {
 
         if n->is_poisoned()
             || n->type_ == &null
-            || n->operand == &null
+            || is_null_addr(n->operand)
             || n->operand->type_ == &null {
             return out
         }

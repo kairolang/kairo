@@ -43,6 +43,7 @@ import Sema::Check::Move::Pending
 import Sema::Check::Move::Places
 import Sema::Check::Move::Report
 import Sema::Check::Move::Transfers
+import Support::NullAddr::is_null_addr
 
 extend MoveCheck {
     /// A fixed array, or a slice's backing array, is initialized element by
@@ -69,9 +70,9 @@ extend MoveCheck {
             self.dispatch_expr(el)
             if moved {
                 self._move_elem(el, "vector literal")
-            } else if !vec && el != &null && moves_on_pass(self.sc, el->type_) {
+            } else if !vec && !is_null_addr(el) && moves_on_pass(self.sc, el->type_) {
                 self._move_elem(el, "array")
-            } else if !vec && el != &null {
+            } else if !vec && !is_null_addr(el) {
                 // a generic element is the array's own copy: handed over at
                 // its last use like any transfer, or a move-only instance
                 // gets a deleted copy in the backend
@@ -97,7 +98,7 @@ extend MoveCheck {
 
             var *el = n->elements[i]
             self.dispatch_expr(el)
-            if !built || el == &null {
+            if !built || is_null_addr(el) {
                 continue
             }
 

@@ -37,6 +37,8 @@ import Driver::TUStage::TUStage // standalone enum; no cycle
 import Location::SourceManager::SourceManager
 import Resolution::ImportProbe::ImportResolver
 import Resolution::ModulePath::ModulePath
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::TokenCacheManager::TokenCacheManager
 import std::io
 
@@ -48,8 +50,8 @@ pub class GlobalDisambigTable {
 
     struct GlobalScopeEntry {
         pub var fid:      u32
-        pub var ctx:      *ASTContext
-        pub var hoisted:  unsafe *DisambigTable // points into ctx
+        pub var ctx:      *ASTContext           = unset_ptr<ASTContext>()
+        pub var hoisted:  unsafe *DisambigTable                           // points into ctx
         pub var mod_path: ModulePath
     }
 
@@ -120,7 +122,7 @@ pub class GlobalDisambigTable {
 
     fn op finally (self) {
         for var it = self._by_fid.begin(); it != self._by_fid.end(); ++it {
-            if it->second.ctx != &null {
+            if !is_null_addr(it->second.ctx) {
                 @destroy it->second.ctx
             }
         }
@@ -243,7 +245,7 @@ pub class GlobalDisambigTable {
             return false
         }
 
-        if it->second.ctx == &null {
+        if is_null_addr(it->second.ctx) {
             return false
         }
 
@@ -253,7 +255,7 @@ pub class GlobalDisambigTable {
             // Unpublish before the destroy: a lock-free reader that loads
             // after this sees null, never the freed ctx.
             self._publish(fid, &null, &null)
-            if it->second.ctx != &null {
+            if !is_null_addr(it->second.ctx) {
                 @destroy it->second.ctx
             }
 
@@ -283,7 +285,7 @@ pub class GlobalDisambigTable {
     pub fn detach(self, fid: u32) -> *ASTContext? {
         var lock = kairo::std::LockGuard(self._mu)
         var it   = self._by_fid.find(fid as u64)
-        if it == self._by_fid.end() || it->second.ctx == &null {
+        if it == self._by_fid.end() || is_null_addr(it->second.ctx) {
             return &null
         }
 
@@ -359,7 +361,7 @@ pub class GlobalDisambigTable {
             }
 
             var ctx: *ASTContext = it->second.ctx
-            if ctx != &null {
+            if !is_null_addr(ctx) {
                 ctx->diag_sink.drain_into(engine, ctx->sm)
             }
         }

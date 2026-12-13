@@ -65,6 +65,7 @@ import Codegen::Spell::Types
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Resolution::ModulePath::cxx_segment_of
 import Support::Ascii::is_ident_char
+import Support::NullAddr::is_null_addr
 
 extend Speller {
     pub fn leaf(self, d: *Decl?) -> string {
@@ -86,12 +87,12 @@ extend Speller {
         // different identifier at that index (`Triple::UnknownVendor` came
         // out as `VendorType::mips64`). The range names the right table.
         if isa_and_present<Declarations::EnumVariantDecl>(d)
-            && self._cg->ctx->sm != &null
+            && !is_null_addr(self._cg->ctx->sm)
             && t.range.is_valid() {
             nfid = self._cg->ctx->sm->get_fid(t.range)
         } else if DeclFacts::decl_named_by_header(d)
-            && self._cg->ctx->sm != &null
-            && self._cg->ctx->tcm != &null
+            && !is_null_addr(self._cg->ctx->sm)
+            && !is_null_addr(self._cg->ctx->tcm)
             && t.range.is_valid() {
             // Any imported member or field, for the same reason: a class template
             // forward-declared in one header and defined in another (libc++'s
@@ -132,7 +133,7 @@ extend Speller {
         // A member specialization is named apart from every other member of
         // its scope struct, from the position of its own name: the same in
         // every TU, and unique in its file.
-        if f != &null && f->member_spec_of != &null && self._cg->ctx->sm != &null {
+        if f != &null && f->member_spec_of != &null && !is_null_addr(self._cg->ctx->sm) {
             var at = DeclFacts::decl_name_tok(d).range.start
             if at.is_valid() {
                 var lc = self._cg->ctx->sm->get_line_col(at)
@@ -154,7 +155,7 @@ extend Speller {
         var *r? = Speller::rep(d)
         var at  = DeclFacts::decl_name_tok(r).range.start
         var *sm = self._cg->ctx->sm
-        if sm == &null || !at.is_valid() {
+        if is_null_addr(sm) || !at.is_valid() {
             self._ice(
                 unwrap!(r)->range,
                 "CXXSpell: a local declaration with no source position to name it by",
@@ -168,7 +169,7 @@ extend Speller {
     /// The module path of a TU as strings: root name + directories + file.
     pub fn module_segments(self, tu: *TranslationUnit?) -> [string] {
         var out: [string]
-        if tu == &null || tu->ctx == &null {
+        if tu == &null || is_null_addr(tu->ctx) {
             return out
         }
 
@@ -218,7 +219,7 @@ extend Speller {
     /// gives it, and only these keep the pathless rules
     /// below (stem namespace, priv decls in the unnamed namespace, no header).
     pub static fn is_entry_tu(tu: *TranslationUnit?) -> bool {
-        if tu == &null || tu->ctx == &null {
+        if tu == &null || is_null_addr(tu->ctx) {
             return true
         }
 
@@ -342,7 +343,7 @@ extend Speller {
     /// since each one's decls live in its own stem namespace. The stem is a
     /// name the source already has.
     static fn entry_stem(tu: *TranslationUnit?) -> string {
-        if tu == &null || tu->ctx == &null || tu->ctx->sm == &null {
+        if tu == &null || is_null_addr(tu->ctx) || is_null_addr(tu->ctx->sm) {
             return "_"
         }
 

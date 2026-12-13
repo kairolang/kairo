@@ -55,6 +55,7 @@ import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::ParamMode::ParamMode
 import Location::SourceRange::SourceRange
 import Support::FlagSet::FlagSet
+import Support::NullAddr::unset_ptr
 import Token::TokenKind::TokenKind
 
 ///
@@ -134,8 +135,8 @@ pub class GenericParamType derives Type {
 ///  Canonical points to the replacement type directly.
 ///
 pub class SubstGenericParamType derives Type {
-    pub var original:    *GenericParamType ///< The param that was substituted.
-    pub var replacement: *Type             ///< The concrete type substituted in.
+    pub var original:    *GenericParamType = unset_ptr<GenericParamType>() ///< The param that was substituted.
+    pub var replacement: *Type             = unset_ptr<Type>() ///< The concrete type substituted in.
 
     static fn create(ctx:         *ASTContext,
                      range:       SourceRange,
@@ -181,8 +182,8 @@ pub class SubstGenericParamType derives Type {
 ///  Sema evaluates expr and sets canonical to the resolved type.
 ///
 pub class TypeOfType derives Type {
-    pub var expr:     *Expr          ///< The expression whose type is queried.
-    pub var resolved: *Type? = &null ///< Set by sema after expr type is known.
+    pub var expr:     *Expr  = unset_ptr<Expr>() ///< The expression whose type is queried.
+    pub var resolved: *Type? = &null             ///< Set by sema after expr type is known.
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, expr: *Expr) -> *TypeOfType {
         var *node = unsafe (ctx->alloc<TypeOfType>() as *TypeOfType)
@@ -223,7 +224,7 @@ pub class TypeOfType derives Type {
 ///  This is the declaration-site node; PackExpansionType is the use-site node.
 ///
 pub class VariadicPackType derives Type {
-    pub var param: *GenericParamType ///< The pack param this refers to.
+    pub var param: *GenericParamType = unset_ptr<GenericParamType>() ///< The pack param this refers to.
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
@@ -270,7 +271,7 @@ pub class VariadicPackType derives Type {
 ///  but remains IsDependent since result still varies per instantiation.
 ///
 pub class PackExpansionType derives Type {
-    pub var pattern: *Type ///< The type pattern being expanded.
+    pub var pattern: *Type = unset_ptr<Type>() ///< The type pattern being expanded.
 
     pub static fn create(ctx:     *ASTContext,
                          range:   SourceRange,
@@ -317,8 +318,8 @@ pub class PackExpansionType derives Type {
 ///  *T fat pointer. length set by sema if size is statically known.
 ///
 pub class PointerType derives Type {
-    pub var pointee: *Type
-    pub var length:  usize = 0 ///< Statically known length. 0 = unknown.
+    pub var pointee: *Type = unset_ptr<Type>()
+    pub var length:  usize = 0                 ///< Statically known length. 0 = unknown.
 
     /// `unsafe *T` is a DIFFERENT TYPE from `*T`, not the same type wearing a
     /// qualifier: the conversion lattice refuses to cross between them and the
@@ -371,7 +372,7 @@ pub class PointerType derives Type {
 ///  T? lowered to std::Optional<T> by sema.
 ///
 pub class NullableType derives Type {
-    pub var inner: *Type
+    pub var inner: *Type = unset_ptr<Type>()
     /// On a canonical: the `::builtin::Null<inner>` record this `T?` IS
     /// to C++, or null before NullableTypeLowering. Every pass up to that
     /// one asks the NullableType (Compiler/Spec/Nullables.md#the-canonical-type-and-its-record); codegen spells and plans
@@ -477,9 +478,9 @@ pub class TupleType derives Type {
 ///  indicated by is_incomplete = true and size_expr = null.
 ///
 pub class FixedArrayType derives Type {
-    pub var element:       *Type
-    pub var size_expr:     *Expr?         ///< Null if is_incomplete.
-    pub var is_incomplete: bool   = false ///< True for C-style int buf[].
+    pub var element:       *Type  = unset_ptr<Type>()
+    pub var size_expr:     *Expr?                     ///< Null if is_incomplete.
+    pub var is_incomplete: bool   = false             ///< True for C-style int buf[].
     /// CANONICAL only: the generic value parameter the extent is (`[i32; N]`
     /// in `class <eval N: usize>`), a GenericParamType; null when the
     /// extent is the value in size_bits. Substituted per instance (Compiler/Spec/Eval.md#generic-value-parameters).
@@ -544,7 +545,7 @@ pub class FixedArrayType derives Type {
 ///  [i32] growable. Lowered to std::vector<T> or equivalent.
 ///
 pub class VectorType derives Type {
-    pub var element: *Type
+    pub var element: *Type = unset_ptr<Type>()
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, element: *Type) -> *VectorType {
         var *node = unsafe (ctx->alloc<VectorType>() as *VectorType)
@@ -583,8 +584,8 @@ pub class VectorType derives Type {
 ///  {str: i32}
 ///
 pub class MapType derives Type {
-    pub var key:   *Type
-    pub var value: *Type
+    pub var key:   *Type = unset_ptr<Type>()
+    pub var value: *Type = unset_ptr<Type>()
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
@@ -628,7 +629,7 @@ pub class MapType derives Type {
 ///  {i32}
 ///
 pub class SetType derives Type {
-    pub var element: *Type
+    pub var element: *Type = unset_ptr<Type>()
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, element: *Type) -> *SetType {
         var *node = unsafe (ctx->alloc<SetType>() as *SetType)
@@ -847,7 +848,7 @@ pub class InferredType derives Type {
 ///  referee's canonical, never here.
 ///
 pub class CXXLValueRefType derives Type {
-    pub var referee: *Type
+    pub var referee: *Type = unset_ptr<Type>()
     /// Written `ffi::ref<T>` / `ffi::mref<T>` in Kairo source, not
     /// imported: the printer spells it back, FfiRefReturnCheck judges where.
     pub var ffi_spelled: bool = false
@@ -891,7 +892,7 @@ pub class CXXLValueRefType derives Type {
 ///  T&& imported from C++ headers.
 ///
 pub class CXXRValueRefType derives Type {
-    pub var referee: *Type
+    pub var referee: *Type = unset_ptr<Type>()
     /// Written `ffi::ref<T>` / `ffi::mref<T>` in Kairo source, not
     /// imported: the printer spells it back, FfiRefReturnCheck judges where.
     pub var ffi_spelled: bool = false
@@ -1119,13 +1120,13 @@ pub class ChainType derives Type {
     /// named:      `Map<Key: str>`  -> name = "Key", type = str
     pub struct GenericArg {
         pub var name:       *NamedIdentExpr? ///< set by sema for positional args.
-        pub var name_range: SourceRange      ///< range of the name token, invalid if positional.
-        pub var ty:         *Type            ///< the type argument.
+        pub var name_range: SourceRange ///< range of the name token, invalid if positional.
+        pub var ty:         *Type            = unset_ptr<Type>() ///< the type argument.
     }
 
     /// a single component in the type path.
     pub struct ChainSegment {
-        pub var name:          *NamedIdentExpr        ///< the identifier for this segment.
+        pub var name: *NamedIdentExpr = unset_ptr<NamedIdentExpr>() ///< the identifier for this segment.
         pub var generic_args:  FrozenList<GenericArg> ///< generic arguments, empty if non-generic.
         pub var resolved_type: *Type?                 ///< resolved type after sema, null before.
         pub var resolved_decl: *Decl?                 ///< resolved declaration (TypeAlias, Class,

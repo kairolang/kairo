@@ -103,6 +103,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCheck> {
@@ -164,7 +165,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     /// # one declaration
 
     fn visit_function_decl(self, f: *FunctionDecl) -> bool {
-        if f == &null || f->is_poisoned() {
+        if is_null_addr(f) || f->is_poisoned() {
             return true
         }
 
@@ -227,7 +228,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
 
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -536,7 +537,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
 
     priv fn _self_param(self, f: *FunctionDecl) -> *ParamDecl? {
         for var i: usize = 0; i < f->params.size(); ++i {
-            if f->params[i] != &null && f->params[i]->is_self {
+            if !is_null_addr(f->params[i]) && f->params[i]->is_self {
                 return f->params[i]
             }
         }
@@ -548,7 +549,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     priv fn _value_param(self, f: *FunctionDecl) -> *ParamDecl? {
         var out: *ParamDecl? = null
         for var i: usize = 0; i < f->params.size(); ++i {
-            if f->params[i] != &null && !f->params[i]->is_self {
+            if !is_null_addr(f->params[i]) && !f->params[i]->is_self {
                 out = f->params[i]
             }
         }
@@ -560,7 +561,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     priv fn _index_of(self, f: *FunctionDecl) -> *Type? {
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -663,7 +664,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         var bases = decl_bases(at)
         for var i: usize = 0; i < bases.size(); ++i {
             var *e = bases.get(i)
-            if e == &null || e->base == &null || e->base->canonical == &null {
+            if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
                 continue
             }
 
@@ -991,7 +992,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     priv fn _check_op_panic(self, f: *FunctionDecl, rt: *Type?) {
         var recv: *ParamDecl? = null
         for var i: usize = 0; i < f->params.size(); ++i {
-            if f->params[i] != &null && f->params[i]->is_self {
+            if !is_null_addr(f->params[i]) && f->params[i]->is_self {
                 recv = f->params[i]
                 break
             }
@@ -1110,7 +1111,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         unwrap!(a->dc_symbols)->collect_entries(&rows)
         for var i: usize = 0; i < rows.size(); ++i {
             var *cell = rows[i].cell
-            if cell == &null || cell->size() == 0 {
+            if is_null_addr(cell) || cell->size() == 0 {
                 continue
             }
 
@@ -1213,7 +1214,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         unwrap!(a->dc_symbols)->collect_entries(&rows)
         for var i: usize = 0; i < rows.size(); ++i {
             var *cell = rows[i].cell
-            if cell == &null || cell->size() == 0 {
+            if is_null_addr(cell) || cell->size() == 0 {
                 continue
             }
 
@@ -1230,7 +1231,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
             // compile, so a warning there is every user's noise, and the one
             // pair it has is on purpose (string's `op ==` is the same test its
             // `op <=>` derives, declared so it can meet Hash's requirement).
-            if self.sc->g != &null && self.sc->g->is_builtin_fid(self._tu.fid_of(f)) {
+            if !is_null_addr(self.sc->g) && self.sc->g->is_builtin_fid(self._tu.fid_of(f)) {
                 continue
             }
 

@@ -163,6 +163,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
     pub var  sc:    *SemaContext
     priv var tu:    TypeUtil
@@ -229,7 +230,7 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
         var rw = self.rewriter<*FunctionDecl>(methods)
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields[i]
-            if f == &null || f->init == &null {
+            if is_null_addr(f) || f->init == &null {
                 continue
             }
 
@@ -423,7 +424,7 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
         var on = self.tu.decl_name(owner)
         for var i: usize = 0; i < ms->size(); ++i {
             var *m = (*ms)[i]
-            if m != &null && m->is_eval() && !m->is_operator && self.tu.decl_name(m) == on {
+            if !is_null_addr(m) && m->is_eval() && !m->is_operator && self.tu.decl_name(m) == on {
                 return true
             }
         }

@@ -4555,6 +4555,15 @@ pub class LowerTargets {
         return "__kairo_mz"
     }
 
+    /// A record that may leave a field unset (DeclFacts::record_keeps_unset)
+    /// has no default constructor: Kairo code builds it through a reserved
+    /// one whose only parameter is this nested tag type, its default
+    /// constructor explicit so that `{}` from C++ does not reach it
+    /// (InterfaceEmitter::_unset_ctors).
+    pub static fn unset_ctor_tag() -> string {
+        return "__kairo_unset"
+    }
+
     pub static fn raw_part_zero() -> string {
         return "__kairo_ur_zero"
     }

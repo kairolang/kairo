@@ -95,12 +95,14 @@ import AST::Visitor::ASTWriter::ASTWriter
 import Diagnostic::Registry::DiagID
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
 /// The form and the lookup of one `__builtin_is_declared<P>()`.
 pub class DeclaredQuery {
-    pub var sc: *SemaContext
+    pub var sc: *SemaContext = unset_ptr<SemaContext>()
     /// The last resolve() missed only because every declaration a step
     /// found sits in a branch of an `eval if` that is not decided yet.
     pub var pending: bool = false
@@ -123,16 +125,16 @@ pub class DeclaredQuery {
     /// (the `__builtin_` prefix), so no declaration can be meant.
     fn call_of(self, e: *Expr) -> *CallExpr? {
         var *x = e
-        while x != &null && isa<ParenExpr>(x) {
+        while !is_null_addr(x) && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
         }
 
-        if x == &null || !isa<CallExpr>(x) {
+        if is_null_addr(x) || !isa<CallExpr>(x) {
             return &null
         }
 
         var *c = cast<CallExpr>(x)
-        if c->callee == &null || !isa<NamedIdentExpr>(c->callee) {
+        if is_null_addr(c->callee) || !isa<NamedIdentExpr>(c->callee) {
             return &null
         }
 
@@ -162,7 +164,7 @@ pub class DeclaredQuery {
         }
 
         var *t = n->generic_args.get(0)->ty
-        if t == &null || !isa<ChainType>(t) {
+        if is_null_addr(t) || !isa<ChainType>(t) {
             self._malformed(
                 c,
                 "its operand is a path of names, such as 'a::b::C', not a type built from one",
@@ -174,7 +176,7 @@ pub class DeclaredQuery {
         var *ch = cast<ChainType>(t)
         for var i: usize = 0; i < ch->segments.size(); ++i {
             var *s = ch->segments.get(i)
-            if s->name == &null || s->generic_args.size() != 0 {
+            if is_null_addr(s->name) || s->generic_args.size() != 0 {
                 self._malformed(
                     c,
                     "a template is named without its arguments: the question is whether the name is declared",
@@ -235,7 +237,7 @@ pub class DeclaredQuery {
         }
 
         var *home? = NameLookup::tu_of(from)
-        if home == &null || home->ctx == &null || home->ctx->get_imm_table() == &null {
+        if home == &null || is_null_addr(home->ctx) || home->ctx->get_imm_table() == &null {
             return false
         }
 
@@ -383,7 +385,7 @@ pub class DeclaredQuery {
     /// spelling is looked up there.
     priv fn _in(self, dc: *DeclContext, const nm: string) -> *OverloadCell? {
         var *owner? = NameLookup::tu_of(dc)
-        if owner == &null || owner->ctx == &null || owner->ctx->get_imm_table() == &null {
+        if owner == &null || is_null_addr(owner->ctx) || owner->ctx->get_imm_table() == &null {
             return &null
         }
 
@@ -472,7 +474,7 @@ pub class DeclaredQuery {
     fn resolve_in_headers(self, const segs: [string], out: *[*Decl]) -> bool {
         self.pending = false
         out->clear()
-        if segs.size() == 0 || self.sc->g == &null || self.sc->ctx->tcm == &null {
+        if segs.size() == 0 || is_null_addr(self.sc->g) || is_null_addr(self.sc->ctx->tcm) {
             return false
         }
 
@@ -837,7 +839,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
             n->gate = unsafe (g as *Declarations::ExtensionGate?)
             for var i: usize = 0; i < n->methods.size(); ++i {
                 var *m = n->methods[i]
-                if m != &null {
+                if !is_null_addr(m) {
                     m->modifiers = m->modifiers | Declarations::FnModifier::IsInline
                 }
             }
@@ -910,7 +912,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
             var es: [SymbolTable::Entry]
             old->collect_entries(&es)
             for var i: usize = 0; i < es.size(); ++i {
-                if es[i].cell == &null {
+                if is_null_addr(es[i].cell) {
                     continue
                 }
 
@@ -1080,7 +1082,7 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
         var path = ""
         for var i: usize = 0; i < ch->segments.size(); ++i {
             var *sg = ch->segments.get(i)
-            if sg->name == &null {
+            if is_null_addr(sg->name) {
                 return false
             }
 
@@ -1104,11 +1106,11 @@ pub class DeclaredQueryFolding derives ASTWriter<DeclaredQueryFolding> {
     /// parentheses.
     priv fn _mentions(self, e: *Expr) -> bool {
         var *x = e
-        while x != &null && isa<ParenExpr>(x) {
+        while !is_null_addr(x) && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
         }
 
-        if x == &null {
+        if is_null_addr(x) {
             return false
         }
 

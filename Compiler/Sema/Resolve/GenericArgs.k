@@ -80,9 +80,11 @@ import Location::SourceRange::SourceRange
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::ArgumentDeduction::Deduction
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 
 pub class GenericArgs {
-    pub var sc: *SemaContext
+    pub var sc: *SemaContext = unset_ptr<SemaContext>()
 
     /// Emit diagnostics. Off for a caller that only probes: ChainBinding
     /// binds `Foo<A>::x` ahead of X, which types the same expression
@@ -116,7 +118,7 @@ pub class GenericArgs {
         var has_pack        = false
         for var i: usize = 0; i < total; ++i {
             var *gp = gps[i]
-            if gp == &null {
+            if is_null_addr(gp) {
                 continue
             }
 
@@ -207,7 +209,7 @@ pub class GenericArgs {
             var *g = cast<GenericParamType>(unwrap!(c))
             var ps = decl_generic_params(g->owner)
             var ix = (g->param_index as usize)
-            if g->owner != &null && ix < ps.size() && ps[ix] != &null {
+            if g->owner != &null && ix < ps.size() && !is_null_addr(ps[ix]) {
                 is_value = ps[ix]->is_const_param
             }
         }
@@ -237,7 +239,7 @@ pub class GenericArgs {
     /// Index of the first pack parameter in `gps`, usize::MAX when none.
     static fn first_pack(gps: FrozenList<*GenericParamDecl>) -> usize {
         for var i: usize = 0; i < gps.size(); ++i {
-            if gps[i] != &null && gps[i]->is_pack {
+            if !is_null_addr(gps[i]) && gps[i]->is_pack {
                 return i
             }
         }
@@ -341,7 +343,7 @@ pub class GenericArgs {
             if a->name != &null {
                 var nimm = self.sc->ctx->get_ident_imm(unwrap!(a->name)->name)
                 for var j: usize = 0; j < total; ++j {
-                    if gps[j] != &null && self.sc->ctx->get_ident_imm(gps[j]->name) == nimm {
+                    if !is_null_addr(gps[j]) && self.sc->ctx->get_ident_imm(gps[j]->name) == nimm {
                         target = j
                         break
                     }
@@ -380,13 +382,13 @@ pub class GenericArgs {
             }
 
             var cty: *Type? = null
-            if a->ty != &null {
+            if !is_null_addr(a->ty) {
                 cty = a->ty->canonical
             }
 
             if cty == &null
                 && stand_in
-                && a->ty != &null
+                && !is_null_addr(a->ty)
                 && (a->ty->is_dependent() || a->ty->is_instantiation_dependent()) {
                 cty = self.sc->types->generic_param(
                     primary,
@@ -400,7 +402,7 @@ pub class GenericArgs {
             // A value parameter takes a value (`Buf<4>`, `Buf<N>`), a type
             // parameter a type (Compiler/Spec/Eval.md#generic-value-parameters).
             if cty != &null {
-                var at = if (a->ty != &null) => (a->ty->range) else => a->name_range
+                var at = if (!is_null_addr(a->ty)) => (a->ty->range) else => a->name_range
                 if !self.kind_fits(primary, gps[target], cty, at) {
                     return false
                 }
@@ -427,7 +429,7 @@ pub class GenericArgs {
         var foreign = c != &null && c != self.sc->ctx
         for var i: usize = 0; i < total; ++i {
             var *gp = gps[i]
-            if gp == &null {
+            if is_null_addr(gp) {
                 continue
             }
 
@@ -540,7 +542,7 @@ pub class GenericArgs {
 
         for var i: usize = 0; i < gargs->size(); ++i {
             var *g = gargs->get(i)
-            if g->ty == &null || g->ty->is_poisoned() {
+            if is_null_addr(g->ty) || g->ty->is_poisoned() {
                 *errored = true
                 return &null
             }

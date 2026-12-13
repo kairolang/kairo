@@ -133,6 +133,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
@@ -152,7 +153,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
 
     fn run(self) {
         self.sc->require_phase(SemaPhase::TypesResolved)
-        if self.sc->tu == &null || self.sc->well_known == &null {
+        if self.sc->tu == &null || is_null_addr(self.sc->well_known) {
             return
         }
 
@@ -242,7 +243,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
 
         for var i: usize = 0; i < methods.size(); ++i {
             var *m = methods[i]
-            if m == &null {
+            if is_null_addr(m) {
                 continue
             }
 
@@ -250,7 +251,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
                 m = unsafe (m->definition() as *FunctionDecl)
             }
 
-            if m != &null && !m->is_poisoned() {
+            if !is_null_addr(m) && !m->is_poisoned() {
                 self._method(rec, m, first, last, a, in_ext)
             }
         }
@@ -270,7 +271,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
         }
 
         var *a = seg->generic_args.get(0)->ty
-        if a == &null || a->canonical == &null {
+        if is_null_addr(a) || a->canonical == &null {
             return &null
         }
 
@@ -378,7 +379,7 @@ pub class ScopedArenaMethods derives RecursiveASTVisitor<ScopedArenaMethods> {
     priv fn _guarded(self, blk: *CompoundStmt) -> bool {
         for var i: usize = 0; i < blk->body.size(); ++i {
             var *ds? = dyn_cast<DeclStmt>(blk->body[i])
-            if ds == &null || ds->decl == &null || !isa<VariableDecl>(ds->decl) {
+            if ds == &null || is_null_addr(ds->decl) || !isa<VariableDecl>(ds->decl) {
                 continue
             }
 

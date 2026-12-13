@@ -94,6 +94,7 @@ import Codegen::Emit::Literals
 import Codegen::Emit::Operators
 import Codegen::Emit::Stmts
 import Codegen::Spell::Spell::Speller
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 extend EmitIR {
@@ -895,7 +896,7 @@ extend EmitIR {
         }
 
         for var i: usize = 0; i < h->params.size(); ++i {
-            if h->params[i] == &null || w->params[i] == &null {
+            if is_null_addr(h->params[i]) || is_null_addr(w->params[i]) {
                 return false
             }
 
@@ -923,11 +924,11 @@ extend EmitIR {
     /// goes through a value or a witness, is not one.
     priv fn _fn_ref_generic(self, e: *Expr) -> *FunctionDecl? {
         var *x = e
-        while x != &null && isa<ParenExpr>(x) {
+        while !is_null_addr(x) && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
         }
 
-        if x == &null {
+        if is_null_addr(x) {
             return &null
         }
 
@@ -989,11 +990,11 @@ extend EmitIR {
     /// value (`f`, `ns::f`, `T::make`), or null.
     priv fn _fn_ref_decl(self, e: *Expr) -> *FunctionDecl? {
         var *x = e
-        while x != &null && isa<ParenExpr>(x) {
+        while !is_null_addr(x) && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
         }
 
-        if x == &null {
+        if is_null_addr(x) {
             return &null
         }
 
@@ -1051,7 +1052,7 @@ extend EmitIR {
         }
 
         for var i: usize = 0; i < f->params.size(); ++i {
-            if f->params[i] != &null && f->params[i]->is_self {
+            if !is_null_addr(f->params[i]) && f->params[i]->is_self {
                 return &null
             }
         }
@@ -1066,7 +1067,7 @@ extend EmitIR {
         }
 
         var *inn = cast<NullableType>(t)->inner
-        if inn == &null {
+        if is_null_addr(inn) {
             return &null
         }
 
@@ -1185,7 +1186,7 @@ extend EmitIR {
     priv fn _slice_in(self, w: *Type, subst: *InstanceEntry?) -> bool {
         var *rt? = dyn_cast<RecordType>(w)
         var *gs  = unwrap!(self._cg->tu)->global_scope
-        if subst == &null || rt == &null || gs == &null {
+        if subst == &null || rt == &null || is_null_addr(gs) {
             return false
         }
 
@@ -1209,7 +1210,7 @@ extend EmitIR {
             || w == &null
             || !w->is_dependent()
             || w->args.size() != 1
-            || gs == &null {
+            || is_null_addr(gs) {
             return self._spell._type(want, subst)
         }
 
@@ -1270,7 +1271,7 @@ extend EmitIR {
         }
 
         var *gs = unwrap!(self._cg->tu)->global_scope
-        if gs == &null {
+        if is_null_addr(gs) {
             return false
         }
 
@@ -1384,7 +1385,7 @@ extend EmitIR {
     /// `e` is the `&null` literal, through parentheses or an implicit retyping.
     priv fn _is_null_literal(self, e: *Expr) -> bool {
         var *x = e
-        while x != &null {
+        while !is_null_addr(x) {
             var *pe? = dyn_cast<ParenExpr>(x)
             if pe != &null {
                 x = pe->inner
@@ -1393,14 +1394,14 @@ extend EmitIR {
 
             // Sema's own implicit retyping of the literal to the target.
             var *tc? = dyn_cast<TypeCastExpr>(x)
-            if tc != &null && tc->operand != &null && isa<NullLiteralExpr>(tc->operand) {
+            if tc != &null && !is_null_addr(tc->operand) && isa<NullLiteralExpr>(tc->operand) {
                 return true
             }
 
             break
         }
 
-        return x != &null && isa<NullLiteralExpr>(x)
+        return !is_null_addr(x) && isa<NullLiteralExpr>(x)
     }
 
     /// The written target is the result type (invariant 15). Which C++ cast:
@@ -1434,7 +1435,7 @@ extend EmitIR {
         // passed to (TypeCastExpr::hand): the value itself wherever it is
         // not that parameter's argument (EmitIR::_value_arg).
         if n->hand != &null
-            && n->target != &null
+            && !is_null_addr(n->target)
             && n->target->canonical != &null
             && !isa_and_present<CXXRValueRefType>(n->target->canonical) {
             self.emit(n->operand)
@@ -1459,7 +1460,7 @@ extend EmitIR {
         // A lowering's move, `x as T&&`, or borrow, `x as const T&` (a `??`
         // read in place, CoalesceLowering). Never written by the user (Kairo
         // has no reference types), always a record, always static_cast.
-        if n->target != &null
+        if !is_null_addr(n->target)
             && n->target->canonical != &null
             && (isa_and_present<CXXRValueRefType>(n->target->canonical)
                 || isa_and_present<CXXLValueRefType>(n->target->canonical)) {
@@ -1481,7 +1482,7 @@ extend EmitIR {
         // conversion, so it lowers as one: an effect-widening wrap where
         // the panic results differ, the exactness static_cast otherwise.
         if n->mode != CastMode::Unsafe
-            && n->target != &null
+            && !is_null_addr(n->target)
             && n->target->canonical != &null
             && n->operand->type_ != &null
             && isa_and_present<FunctionPointerType>(
@@ -1593,7 +1594,7 @@ extend EmitIR {
         // cast is static_cast where the instance's classes are related and
         // reinterpret_cast where not: what base_adjust gives a non-dependent
         // cast.
-        var dep_tgt = n->target != &null
+        var dep_tgt = !is_null_addr(n->target)
             && (n->target->is_dependent() || n->target->is_instantiation_dependent())
         if kind == "reinterpret_cast"
             && reinterp
@@ -1667,7 +1668,7 @@ extend EmitIR {
         // Null<u8> from an enum class), so the one-step static_cast
         // into it is a C++ error. A closed enum's check has already
         // wrapped the operand (OperatorLowering), so it still runs first.
-        if kind == "static_cast" && n->target != &null && n->target->canonical != &null {
+        if kind == "static_cast" && !is_null_addr(n->target) && n->target->canonical != &null {
             var *inner? = self._nullable_inner(
                 canon_unqual(n->target->canonical),
             )
@@ -1738,7 +1739,7 @@ extend EmitIR {
         var *src?   = self._builtin_of(n->operand->type_)
         var *dst?   = self._builtin_of(n->target)
         var *inner? = n->target
-        if dst == &null && n->target != &null && n->target->canonical != &null {
+        if dst == &null && !is_null_addr(n->target) && n->target->canonical != &null {
             inner = self._nullable_inner(canon_unqual(n->target->canonical))
             dst   = self._builtin_of(inner)
         }
@@ -1863,7 +1864,7 @@ extend EmitIR {
 
         var *dst?   = self._builtin_of(n->target)
         var *inner? = n->target
-        if dst == &null && n->target != &null && n->target->canonical != &null {
+        if dst == &null && !is_null_addr(n->target) && n->target->canonical != &null {
             inner = self._nullable_inner(canon_unqual(n->target->canonical))
             dst   = self._builtin_of(inner)
         }

@@ -103,6 +103,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// What a local opens when it is declared: a __builtin_set_scoped_allocator<A> (written,
@@ -133,7 +134,7 @@ pub fn scope_guard_kind(sc: *SemaContext, tu: *TypeUtil, v: *VariableDecl) -> Sc
     }
 
     var *rd? = cast<RecordType>(u)->decl
-    if rd == &null || sc->g == &null || !sc->g->is_builtin_fid(tu->fid_of(rd)) {
+    if rd == &null || is_null_addr(sc->g) || !sc->g->is_builtin_fid(tu->fid_of(rd)) {
         return ScopeGuardKind::None
     }
 
@@ -190,7 +191,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
         }
 
         // Nothing can open a scope where alloc.k was never loaded.
-        if self.sc->g == &null {
+        if is_null_addr(self.sc->g) {
             return
         }
 
@@ -202,7 +203,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
     /// Each function starts clean: a scope, a local or a taint never
     /// crosses into a nested function's body, and comes back after it.
     fn visit_function_decl(self, n: *FunctionDecl) -> bool {
-        if n == &null || n->is_poisoned() {
+        if is_null_addr(n) || n->is_poisoned() {
             return false
         }
 
@@ -230,7 +231,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
     }
 
     fn traverse_compound_stmt(self, n: *CompoundStmt) -> *CompoundStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -256,7 +257,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
     /// The initializer is walked first: `var p = create<T>()` is a use of
     /// the scope in force before p exists.
     fn traverse_variable_decl(self, n: *VariableDecl) -> *VariableDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -303,7 +304,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
     /// # the rules
 
     fn visit_return_stmt(self, n: *ReturnStmt) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 
@@ -316,7 +317,7 @@ pub class ScopeEscapeCheck derives RecursiveASTVisitor<ScopeEscapeCheck> {
     }
 
     fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
-        if n == &null || self._scopes.size() == 0 {
+        if is_null_addr(n) || self._scopes.size() == 0 {
             return true
         }
 

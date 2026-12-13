@@ -17,7 +17,7 @@ pub struct <Q> Store<Q> { pub var q: Q }           // [redef]
 
 pub interface Named { fn name(const self) -> i32 }
 pub struct <T> Conf { pub var v: T }
-pub struct <P> Conf<*P> requires P impl Named { pub var p: *P }
+pub struct <P> Conf<*P> requires P impl Named { pub var p: *P  fn Conf(self, p: *P) { self.p = p } }
 
 pub struct Big { pub var a: i64  pub var b: i64 }
 pub struct <T> Fit { pub var v: T }

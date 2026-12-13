@@ -24,6 +24,7 @@ import Resolution::FileExtensions::{
 }
 import Support::FileIO::FileSystem::FileType
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
 
 /// A child with the map key it is filed under, for sorting by name.
 struct NamedChild {
@@ -75,7 +76,7 @@ pub class DirEntry {
 
     fn op finally (self) {
         for *entry in self.children {
-            if entry->second != &null {
+            if !is_null_addr(entry->second) {
                 @destroy entry->second
             }
         }

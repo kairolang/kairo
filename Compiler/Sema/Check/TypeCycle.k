@@ -83,6 +83,7 @@ import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Support::NullAddr::is_null_addr
 
 pub class TypeCycleCheck {
     pub var sc: *SemaContext
@@ -209,7 +210,7 @@ pub class TypeCycleCheck {
                 var *n = cast<EnumDecl>(d)
                 for var i: usize = 0; i < n->variants.size(); ++i {
                     var *v = *n->variants.get(i)
-                    if v == &null {
+                    if is_null_addr(v) {
                         continue
                     }
 
@@ -224,7 +225,7 @@ pub class TypeCycleCheck {
     priv fn _base_edges(self, bases: *FrozenList<InheritEdge>) {
         for var i: usize = 0; i < bases->size(); ++i {
             var *e = bases->get(i)
-            if e == &null {
+            if is_null_addr(e) {
                 continue
             }
 
@@ -235,7 +236,7 @@ pub class TypeCycleCheck {
     priv fn _field_edges(self, fields: *FrozenList<*FieldDecl>) {
         for var i: usize = 0; i < fields->size(); ++i {
             var *f = *fields->get(i)
-            if f == &null {
+            if is_null_addr(f) {
                 continue
             }
 
@@ -381,7 +382,7 @@ pub class TypeCycleCheck {
                 var *n = cast<EnumDecl>(rec)
                 for var i: usize = 0; i < n->variants.size(); ++i {
                     var *v = *n->variants.get(i)
-                    if v == &null {
+                    if is_null_addr(v) {
                         continue
                     }
 
@@ -404,7 +405,7 @@ pub class TypeCycleCheck {
                              depth: u32) -> bool {
         for var i: usize = 0; i < bases->size(); ++i {
             var *e = bases->get(i)
-            if e == &null {
+            if is_null_addr(e) {
                 continue
             }
 
@@ -423,7 +424,7 @@ pub class TypeCycleCheck {
                               depth:  u32) -> bool {
         for var i: usize = 0; i < fields->size(); ++i {
             var *f = *fields->get(i)
-            if f == &null {
+            if is_null_addr(f) {
                 continue
             }
 

@@ -57,6 +57,7 @@ import Location::SourceRange::*
 import Options::*
 import Renderer::*
 import Support::FileIO::Path::*
+import Support::NullAddr::is_null_addr
 import Token::Token::*
 import Token::TokenKind::*
 
@@ -611,7 +612,7 @@ pub class Formatter {
         var els: [Elem]
         for var i: usize = 0; i < prog->items.size(); ++i {
             var *item = prog->items.get(i)
-            if item == &null {
+            if is_null_addr(item) {
                 continue
             }
 
@@ -622,7 +623,7 @@ pub class Formatter {
                     self._push_stmt(item->as_stmt(), &els)
                 } case TopLevelKind::Expr {
                     var *e = item->as_expr()
-                    if e != &null {
+                    if !is_null_addr(e) {
                         els.push(
                             Elem { start: e->range.start.raw(), end: e->range.end.raw(), expr: e },
                         )
@@ -1667,7 +1668,7 @@ pub class Formatter {
         // (`eval if c { pub eval N: usize = 1 }` at file scope); left out,
         // the `pub` is uncovered code and lands on a line of its own
         var a = s->range.start.raw()
-        if isa<DeclStmt>(s) && cast<DeclStmt>(s)->decl != &null {
+        if isa<DeclStmt>(s) && !is_null_addr(cast<DeclStmt>(s)->decl) {
             var d = self._decl_start(cast<DeclStmt>(s)->decl)
             if d < a {
                 a = d
@@ -2809,7 +2810,7 @@ pub class Formatter {
 
         if isa<DeclStmt>(s) {
             var *d = cast<DeclStmt>(s)->decl
-            return d != &null && !isa<VariableDecl>(d)
+            return !is_null_addr(d) && !isa<VariableDecl>(d)
         }
 
         return isa<CompoundStmt>(s)
@@ -2850,7 +2851,7 @@ pub class Formatter {
         if isa<ExpressionStmt>(s) {
             var *x = cast<ExpressionStmt>(s)->expr
             if e != null
-                && x != &null
+                && !is_null_addr(x)
                 && isa<AssignOperatorExpr>(x)
                 && !self._comment_in(st, en)
                 && !self._macro_in(st, en)
@@ -2884,7 +2885,7 @@ pub class Formatter {
                 }
             }
 
-            if x == &null {
+            if is_null_addr(x) {
                 return self._v(st, en)
             }
 
@@ -2928,7 +2929,7 @@ pub class Formatter {
 
         if isa<PanicStmt>(s) {
             var *p = cast<PanicStmt>(s)->payload
-            if p == &null || self._comment_in(st, p->range.start.raw()) {
+            if is_null_addr(p) || self._comment_in(st, p->range.start.raw()) {
                 return self._v(st, en)
             }
 
@@ -2937,7 +2938,7 @@ pub class Formatter {
 
         if isa<YieldStmt>(s) {
             var *y = cast<YieldStmt>(s)->value
-            if y == &null || self._comment_in(st, y->range.start.raw()) {
+            if is_null_addr(y) || self._comment_in(st, y->range.start.raw()) {
                 return self._v(st, en)
             }
 
@@ -2988,7 +2989,7 @@ pub class Formatter {
         if isa<LabeledStmt>(s) {
             var *l   = cast<LabeledStmt>(s)
             var *_in = l->inner
-            if _in == &null {
+            if is_null_addr(_in) {
                 return self._v(st, en)
             }
 
@@ -3006,7 +3007,7 @@ pub class Formatter {
 
         if isa<DestructuringDeclStmt>(s) {
             var *v = cast<DestructuringDeclStmt>(s)->value
-            if v == &null || self._comment_in(st, v->range.start.raw()) {
+            if is_null_addr(v) || self._comment_in(st, v->range.start.raw()) {
                 return self._v(st, en)
             }
 
@@ -3026,7 +3027,7 @@ pub class Formatter {
     /// from the end of the previous block, so `eval` and attributes stay as
     /// written.
     priv fn _if(self, s: *ConditionalStmt, st: u32, en: u32) -> Doc {
-        if s->then_ == &null {
+        if is_null_addr(s->then_) {
             return self._v(st, en)
         }
 
@@ -3044,7 +3045,7 @@ pub class Formatter {
 
             if isa_and_present<ConditionalStmt>(el) {
                 var *ec = cast<ConditionalStmt>(unwrap!(el))
-                if ec->then_ == &null {
+                if is_null_addr(ec->then_) {
                     return self._v(st, en)
                 }
 
@@ -3087,7 +3088,7 @@ pub class Formatter {
 
     /// `fin`: the `finally` written after the last arm, chained like an arm (8.11).
     priv fn _try(self, s: *TryCatchStmt, st: u32, en: u32, fin: *Stmt?) -> Doc {
-        if s->try_body == &null {
+        if is_null_addr(s->try_body) {
             return self._v(st, en)
         }
 
@@ -3112,7 +3113,7 @@ pub class Formatter {
     }
 
     priv fn _match(self, s: *MatchStmt, st: u32, en: u32) -> Doc {
-        if s->scrutinee == &null {
+        if is_null_addr(s->scrutinee) {
             return self._v(st, en)
         }
 
@@ -3208,7 +3209,7 @@ pub class Formatter {
         var first       = true
         for var i: usize = 0; i < n; ++i {
             var *p = mc->patterns[i]
-            if p == &null || p->range.is_invalid() {
+            if is_null_addr(p) || p->range.is_invalid() {
                 return Doc::nothing()
             }
 
@@ -3407,7 +3408,7 @@ pub class Formatter {
             var *en_ = cast<EnumDecl>(d)
             for var i: usize = 0; i < en_->variants.size(); ++i {
                 var *v = en_->variants[i]
-                if v == &null || v->range.is_invalid() {
+                if is_null_addr(v) || v->range.is_invalid() {
                     continue
                 }
 
@@ -3640,7 +3641,7 @@ pub class Formatter {
         var starts: [u32]
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null || p->range.is_invalid() {
+            if is_null_addr(p) || p->range.is_invalid() {
                 return self._span(st, be)
             }
 
@@ -4599,7 +4600,9 @@ pub class Formatter {
         if isa<SubscriptExpr>(e) {
             var *s = cast<SubscriptExpr>(e)
             var c  = self._sig_before(b)
-            if s->base == &null || s->index == &null || self._kind_at(c) != TokenKind::OpRSquare {
+            if is_null_addr(s->base)
+                || is_null_addr(s->index)
+                || self._kind_at(c) != TokenKind::OpRSquare {
                 return self._ev(e)
             }
 
@@ -4796,7 +4799,7 @@ pub class Formatter {
 
         if isa<TypeCastExpr>(e) {
             var *c = cast<TypeCastExpr>(e)
-            if c->mode != CastMode::Default || c->target == &null {
+            if c->mode != CastMode::Default || is_null_addr(c->target) {
                 return self._ev(e)
             }
 
@@ -4899,7 +4902,7 @@ pub class Formatter {
 
         if isa<ConstraintExpr>(e) {
             var *c = cast<ConstraintExpr>(e)
-            if c->rhs == &null {
+            if is_null_addr(c->rhs) {
                 return self._ev(e)
             }
 
@@ -4990,7 +4993,7 @@ pub class Formatter {
     /// keywords; anything else is copied. The arms keep every paren they
     /// were written with (S077E / S078W ask for them).
     priv fn _if_expr(self, x: *IfExpr) -> Doc {
-        if x->condition == &null || x->then_expr == &null || x->else_expr == &null {
+        if is_null_addr(x->condition) || is_null_addr(x->then_expr) || is_null_addr(x->else_expr) {
             return self._ev(x)
         }
 
@@ -5019,7 +5022,7 @@ pub class Formatter {
         var tail: [Doc]
         for var i: usize = 0; i < x->else_ifs.size(); ++i {
             var *ei = x->else_ifs.get(i)
-            if ei->condition == &null || ei->body == &null {
+            if is_null_addr(ei->condition) || is_null_addr(ei->body) {
                 return self._ev(x)
             }
 
@@ -5087,7 +5090,7 @@ pub class Formatter {
     /// when every arm is `catch ... => value` with a one-line head and a
     /// value that is not itself broken; anything else is copied.
     priv fn _try_expr(self, x: *TryCatchExpr) -> Doc {
-        if x->try_expr == &null || x->catch_arms.size() == 0 {
+        if is_null_addr(x->try_expr) || x->catch_arms.size() == 0 {
             return self._ev(x)
         }
 
@@ -5287,7 +5290,7 @@ pub class Formatter {
 
         var starts: [u32]
         for var i: usize = 0; i < items.size(); ++i {
-            if items[i] == &null {
+            if is_null_addr(items[i]) {
                 return self._ev(e)
             }
 
@@ -5370,7 +5373,7 @@ pub class Formatter {
     /// `--call-width=N`, 2.8);
     /// broken in the block form, named arguments' values in one column (11.3).
     priv fn _call(self, c: *CallExpr) -> Doc {
-        if c->callee == &null {
+        if is_null_addr(c->callee) {
             return self._ev(c)
         }
 
@@ -5393,7 +5396,7 @@ pub class Formatter {
         if !c->args.is_empty() {
             var starts: [u32]
             for var i: usize = 0; i < c->args.size(); ++i {
-                if c->args[i] == &null {
+                if is_null_addr(c->args[i]) {
                     return self._ev(c)
                 }
 

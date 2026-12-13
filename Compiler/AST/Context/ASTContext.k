@@ -38,6 +38,7 @@ import Resolution::ImportProbe::ImportResolver
 import Resolution::ModulePath::ModulePath
 import Support::EvalHash::compute_hash
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenCacheManager::TokenCacheManager
 import Token::TokenKind::TokenKind
@@ -137,7 +138,7 @@ pub class ASTContext {
     /// No invocation, or one that never resolved a target, answers yes: a
     /// hand-built context must not reject f80 on the host it works on.
     pub fn target_has_f80(self) -> bool {
-        if self.ci == &null {
+        if is_null_addr(self.ci) {
             return true
         }
 
@@ -148,7 +149,7 @@ pub class ASTContext {
     /// f128 is a builtin on this TU's target (`__float128` exists). Same
     /// answer as target_has_f80 when there are no target facts.
     pub fn target_has_f128(self) -> bool {
-        if self.ci == &null {
+        if is_null_addr(self.ci) {
             return true
         }
 
@@ -157,7 +158,7 @@ pub class ASTContext {
     }
 
     pub fn get_imm_table(self) -> *ImmediateTable? {
-        if self.tcm != &null {
+        if !is_null_addr(self.tcm) {
             return self.tcm->get_imm_table_for_fid(self.fid)
         }
 
@@ -530,7 +531,7 @@ pub class ASTContext {
     /// "not defined on primitives" for `a + b` in any macro body).
     /// Sentinels stay wrapped: their identity IS the wrapper.
     pub fn unwrap_token(self, tok: Token) -> Token {
-        if self.tcm == &null {
+        if is_null_addr(self.tcm) {
             return tok
         }
 
@@ -558,7 +559,7 @@ pub class ASTContext {
     /// different literal of this file when it did not.
     pub fn get_payload_table(self, tok: Token) -> *ImmediateTable? {
         var *tbl? = self.get_imm_table()
-        if self.tcm == &null {
+        if is_null_addr(self.tcm) {
             return tbl
         }
 
@@ -584,7 +585,7 @@ pub class ASTContext {
     /// read off those ranges reports whitespace that was never
     /// written. Spacing questions about wrapped tokens ask this.
     pub fn written_range(self, tok: Token) -> SourceRange {
-        if self.tcm == &null {
+        if is_null_addr(self.tcm) {
             return tok.range
         }
 
@@ -610,8 +611,8 @@ pub class ASTContext {
     /// of the process that expanded it (Serialize/Archive.k).
     pub fn macro_invocation_name(self, tok: Token) -> string {
         if (tok.kind as u32) != (TokenKind::TkMacroExpand as u32)
-            || self.sm == &null
-            || self.tcm == &null {
+            || is_null_addr(self.sm)
+            || is_null_addr(self.tcm) {
             return ""
         }
 
@@ -651,7 +652,7 @@ pub class ASTContext {
     /// marker stays as it is.
     fn wrap_foreign_token(self, tok: Token, site: Token) -> Token {
         var *tbl? = self.get_imm_table()
-        if tbl == &null || self.tcm == &null {
+        if tbl == &null || is_null_addr(self.tcm) {
             return tok
         }
 

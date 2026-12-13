@@ -75,6 +75,7 @@ import Codegen::Spell::Spell::{
     vis_pub,
 }
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 extend InterfaceEmitter {
@@ -276,7 +277,7 @@ extend InterfaceEmitter {
             var *n = cast<Declarations::ClassDecl>(d)
             for var i: usize = 0; i < n->derives_list.size(); ++i {
                 var *e = n->derives_list.get(i)
-                if e == &null {
+                if is_null_addr(e) {
                     continue
                 }
 
@@ -362,7 +363,7 @@ extend InterfaceEmitter {
         if dc != &null {
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
                 var *nd = *dc->dc_decls.get(i)
-                if nd == &null {
+                if is_null_addr(nd) {
                     continue
                 }
 
@@ -412,7 +413,7 @@ extend InterfaceEmitter {
             // does not let it name a later field, so hoisting is safe.
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
                 var *nd = *dc->dc_decls.get(i)
-                if nd == &null || !isa<Declarations::TypeAliasDecl>(nd) {
+                if is_null_addr(nd) || !isa<Declarations::TypeAliasDecl>(nd) {
                     continue
                 }
 
@@ -465,7 +466,7 @@ extend InterfaceEmitter {
 
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields[i]
-            if f == &null {
+            if is_null_addr(f) {
                 continue
             }
 
@@ -558,7 +559,7 @@ extend InterfaceEmitter {
         // primary it may specialize, wherever it was written.
         for var k: usize = 0; k < methods.size() * 2; ++k {
             var *m = methods[k % methods.size()]
-            if m == &null || Speller::is_fn_spec(m) != (k >= methods.size()) {
+            if is_null_addr(m) || Speller::is_fn_spec(m) != (k >= methods.size()) {
                 continue
             }
 
@@ -610,7 +611,7 @@ extend InterfaceEmitter {
         // them.
         for var i: usize = 0; i < methods.size(); ++i {
             var *m = methods[i]
-            if m == &null || m->ci_split == 0 {
+            if is_null_addr(m) || m->ci_split == 0 {
                 continue
             }
 
@@ -619,10 +620,18 @@ extend InterfaceEmitter {
         }
 
         // Braces build a struct field by field whatever constructors it
-        // declares: the memberwise constructor is what they call.
-        if isa<Declarations::StructDecl>(d) && !payload && self._spell->declares_ctor(d) {
+        // declares: the memberwise constructor is what they call. A record
+        // that leaves a field unset declares the two of _unset_ctors, so
+        // it is no aggregate and braces call the memberwise one too.
+        var keeps_unset = !payload && !is_union && DeclFacts::record_keeps_unset(d)
+        if isa<Declarations::StructDecl>(d) && !payload && self._spell->declares_ctor(d)
+            || keeps_unset {
             cur_access = self._access(cur_access, vis_pub(), false, at)
             self._memberwise_ctor(d, at)
+        }
+
+        if keeps_unset {
+            self._unset_ctors(d, at)
         }
 
         // f"{v}" on a struct with no conversion prints its fields
@@ -712,7 +721,7 @@ extend InterfaceEmitter {
         var done = llvm::SmallVector<string, 32>()
         for var i: usize = 0; i < d->methods.size(); ++i {
             var *m = d->methods[i]
-            if m == &null || m->is_implicit {
+            if is_null_addr(m) || m->is_implicit {
                 continue
             }
 
@@ -736,7 +745,7 @@ extend InterfaceEmitter {
             done.push_back(nm.copy())
             for var j: usize = 0; j < d->derives_list.size(); ++j {
                 var *e = d->derives_list.get(j)
-                if e == &null || e->base == &null {
+                if is_null_addr(e) || is_null_addr(e->base) {
                     continue
                 }
 
@@ -793,20 +802,20 @@ extend InterfaceEmitter {
         var fid            = Speller::fid_of(dd)
         var mine: [string]
         for var i: usize = 0; i < d->fields.size(); ++i {
-            if d->fields[i] != &null {
+            if !is_null_addr(d->fields[i]) {
                 mine.push(self._spell->leaf(d->fields[i]))
             }
         }
 
         for var i: usize = 0; i < d->methods.size(); ++i {
-            if d->methods[i] != &null {
+            if !is_null_addr(d->methods[i]) {
                 mine.push(self._spell->leaf(d->methods[i]))
             }
         }
 
         for var j: usize = 0; j < d->derives_list.size(); ++j {
             var *e = d->derives_list.get(j)
-            if e == &null || e->base == &null {
+            if is_null_addr(e) || is_null_addr(e->base) {
                 continue
             }
 
@@ -879,13 +888,13 @@ extend InterfaceEmitter {
         var own     = self._spell->leaf(b)
         var members = llvm::SmallVector<*Decl, 8>()
         for var i: usize = 0; i < cd->fields.size(); ++i {
-            if cd->fields[i] != &null {
+            if !is_null_addr(cd->fields[i]) {
                 members.push_back(cd->fields[i])
             }
         }
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
-            if cd->methods[i] != &null {
+            if !is_null_addr(cd->methods[i]) {
                 members.push_back(cd->methods[i])
             }
         }
@@ -937,7 +946,7 @@ extend InterfaceEmitter {
 
         for var j: usize = 0; j < cd->derives_list.size(); ++j {
             var *e = cd->derives_list.get(j)
-            if e == &null || e->visibility == vis_priv() || e->visibility == vis_prot() {
+            if is_null_addr(e) || e->visibility == vis_priv() || e->visibility == vis_prot() {
                 continue
             }
 
@@ -955,7 +964,7 @@ extend InterfaceEmitter {
     /// The record a base edge names, as the pattern whose members are
     /// declared (an implicit instance's own list may still be empty).
     priv fn _edge_decl(self, e: *Declarations::InheritEdge) -> *Decl? {
-        if e->base == &null || e->base->canonical == &null {
+        if is_null_addr(e->base) || e->base->canonical == &null {
             return &null
         }
 
@@ -1008,7 +1017,7 @@ extend InterfaceEmitter {
         var hit: u8 = 0
         for var i: usize = 0; i < cd->methods.size(); ++i {
             var *m = cd->methods[i]
-            if m == &null || m->is_implicit {
+            if is_null_addr(m) || m->is_implicit {
                 continue
             }
 
@@ -1033,7 +1042,7 @@ extend InterfaceEmitter {
 
         for var j: usize = 0; j < cd->derives_list.size(); ++j {
             var *e = cd->derives_list.get(j)
-            if e == &null {
+            if is_null_addr(e) {
                 continue
             }
 
@@ -1419,7 +1428,7 @@ extend InterfaceEmitter {
         var *n = cast<Declarations::ClassDecl>(unwrap!(d))
         for var i: usize = 0; i < n->derives_list.size(); ++i {
             var *e = n->derives_list.get(i)
-            if e == &null {
+            if is_null_addr(e) {
                 continue
             }
 
@@ -1430,7 +1439,7 @@ extend InterfaceEmitter {
         var fields = DeclFacts::decl_fields(d)
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields[i]
-            if f == &null || f->is_static() {
+            if is_null_addr(f) || f->is_static() {
                 continue
             }
 
@@ -1563,7 +1572,7 @@ extend InterfaceEmitter {
         if dc != &null {
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
                 var *nd = *dc->dc_decls.get(i)
-                if nd == &null || !isa<Declarations::ClassDecl>(nd) || Speller::rep(nd) != nd {
+                if is_null_addr(nd) || !isa<Declarations::ClassDecl>(nd) || Speller::rep(nd) != nd {
                     continue
                 }
 
@@ -1676,7 +1685,7 @@ extend InterfaceEmitter {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *nd = *dc->dc_decls.get(i)
-            if nd != &null && Speller::rep(nd) == nd && self._dm_any(nd) {
+            if !is_null_addr(nd) && Speller::rep(nd) == nd && self._dm_any(nd) {
                 return true
             }
         }

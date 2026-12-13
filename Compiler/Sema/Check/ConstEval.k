@@ -107,6 +107,8 @@ import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::TokenKind::TokenKind
 
 /// What ConstEval::array_extent_call found: a call whose value is a fixed
@@ -125,7 +127,7 @@ pub enum EvalFailure derives u8 {
 }
 
 pub class ConstEval {
-    pub var sc: *SemaContext
+    pub var sc: *SemaContext = unset_ptr<SemaContext>()
     pub var tu: TypeUtil
 
     /// Why the last evaluation failed: the sub-expression that does not
@@ -202,7 +204,7 @@ pub class ConstEval {
     /// array type declares itself (an `extend [T; N]`) wins there as well.
     fn array_extent_call(self, e0: *Expr, extent: *u64) -> ArrayExtentCall {
         var *c? = dyn_cast_if_present<CallExpr>(self.tu.strip_parens(e0))
-        if c == &null || c->args.size() != 0 || c->callee == &null {
+        if c == &null || c->args.size() != 0 || is_null_addr(c->callee) {
             return ArrayExtentCall::None
         }
 
@@ -311,7 +313,7 @@ pub class ConstEval {
 
         if isa<SubscriptExpr>(e) {
             var *s = cast<SubscriptExpr>(e)
-            if s->resolved_op != &null || s->index == &null {
+            if s->resolved_op != &null || is_null_addr(s->index) {
                 return false
             }
 
@@ -1218,9 +1220,9 @@ pub class ConstEval {
     /// to complement within, and guessing one (u32, or the infinite form)
     /// would give a value the C++ `~` does not, so it does not evaluate.
     priv fn _complement(self, u: *UnaryOperatorExpr, v: IntConst) -> IntConst {
-        var *e          = u
-        var wt:  *Type? = if (u->operand != &null) => (u->operand->type_) else => &null
-        var *ot?        = self.tu.as_value(wt)
+        var *e = u
+        var wt: *Type? = if (!is_null_addr(u->operand)) => (u->operand->type_) else => &null
+        var *ot? = self.tu.as_value(wt)
         if ot == &null || !self.tu.is_integer(ot) {
             return self._fail(
                 e,
@@ -1251,7 +1253,7 @@ pub class ConstEval {
         }
 
         var t: *Type? = c->type_
-        if t == &null && c->target != &null {
+        if t == &null && !is_null_addr(c->target) {
             t = c->target->canonical // null for an unresolved target: reported below
         }
 

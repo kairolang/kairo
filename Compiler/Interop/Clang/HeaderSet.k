@@ -116,6 +116,7 @@ import Native::Shims::{
     header_set_revivals,
 }
 import Support::FileIO::Path::Path
+import Support::NullAddr::unset_ptr
 import Support::TimeReport::TimeRegion
 import std
 
@@ -211,7 +212,7 @@ pub struct KairoIncludeHit {
 /// Records what clang touched. Fires on the parse thread; writes only into
 /// the owning set's vectors, which nothing reads until wait_group returns.
 pub class HeaderSetPPCallbacks derives clang::PPCallbacks {
-    pub var _set: *HeaderSet
+    pub var _set: *HeaderSet                   = unset_ptr<HeaderSet>()
     pub var csm:  unsafe *clang::SourceManager
 
     override fn FileChanged(self,
@@ -264,7 +265,7 @@ pub class HeaderSetPPCallbacks derives clang::PPCallbacks {
 /// assumption. Whether clang counts the header a system one does not
 /// matter: the driver passes every include directory as `-isystem`.
 pub class HeaderSetConsumer derives clang::ASTConsumer {
-    pub var _set: *HeaderSet
+    pub var _set: *HeaderSet                   = unset_ptr<HeaderSet>()
     pub var csm:  unsafe *clang::SourceManager
 
     override fn shouldSkipFunctionBody(self, d: unsafe *clang::Decl) -> bool
@@ -274,7 +275,7 @@ pub class HeaderSetConsumer derives clang::ASTConsumer {
 /// our callbacks installed before the parse. BeginSourceFile + Execute are
 /// called by HeaderSet::build; EndSourceFile by HeaderSet::release.
 pub class HeaderSetAction derives clang::ASTFrontendAction {
-    pub var _set: *HeaderSet
+    pub var _set: *HeaderSet = unset_ptr<HeaderSet>()
     /// Stands down every .k a header includes (BeginSourceFileAction). Lives
     /// as long as the action, which outlives every lexer of the parse.
     pub var hook: KairoIncludeHook

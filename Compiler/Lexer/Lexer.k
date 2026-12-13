@@ -55,6 +55,8 @@ import Support::FileIO::Path::Path
 import Support::FileIO::VirtualFileManager::VirtualFileManager
 import Support::FlagSet::FlagSet
 import Support::Limits::U32_MAX
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Support::TimeReport::{
     TimeSampled,
     time_enabled,
@@ -221,7 +223,7 @@ pub class Lexer {
             var eq_pos:     usize ///< the self-documenting `=`; 0 when absent
         }
 
-        var lexer: *Lexer
+        var lexer: *Lexer         = unset_ptr<Lexer>()
         var start: SourceLocation
 
         var delim:     u8
@@ -596,7 +598,7 @@ pub class Lexer {
     /// ### Returns
     /// true on success
     priv inline fn load_file(self, fid: u32) -> bool {
-        if self._sm == &null {
+        if is_null_addr(self._sm) {
             return false
         }
 
@@ -7000,7 +7002,7 @@ pub fn Test(bench: bool = false) -> i32 {
 
             // synthesized spelling must collapse onto the lexed one
             var *tbl = lexer->get_imm_tbl()
-            if tbl == &null {
+            if is_null_addr(tbl) {
                 return "lexer has no imm table"
             }
 
@@ -7358,7 +7360,7 @@ pub fn Test(bench: bool = false) -> i32 {
             }
         }
 
-        if hot_lexer != &null {
+        if !is_null_addr(hot_lexer) {
             @destroy hot_lexer
         }
     }

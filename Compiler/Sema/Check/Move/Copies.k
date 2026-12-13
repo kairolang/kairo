@@ -71,6 +71,7 @@ import Sema::Check::Move::MoveCheck::MoveCheck
 import Sema::Check::Move::Places
 import Sema::Check::Move::Report
 import Sema::Type::BinderBorrow::note_borrowed_binder
+import Support::NullAddr::is_null_addr
 
 extend MoveCheck {
     /// A transfer of an lvalue of a record that cannot be copied: an
@@ -464,7 +465,9 @@ extend MoveCheck {
 
         for var i: usize = 0; i < ms->size(); ++i {
             var *m = (*ms)[i]
-            if m != &null && m->transfer == TransferKind::Copy && m->requires_clause != &null {
+            if !is_null_addr(m)
+                && m->transfer == TransferKind::Copy
+                && m->requires_clause != &null {
                 return true
             }
         }

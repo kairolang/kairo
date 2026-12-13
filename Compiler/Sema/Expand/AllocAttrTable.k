@@ -99,6 +99,7 @@ import AST::Node::Expressions::{
     NamedInitializerExpr,
 }
 import Parser::DeclParse::expr_as_type
+import Support::NullAddr::is_null_addr
 
 /// The attribute a row belongs to.
 pub enum AllocAttr derives u8 {
@@ -438,7 +439,7 @@ pub class AllocAttrTable {
 
         if isa<CallExpr>(e) {
             var *c = cast<CallExpr>(e)
-            if c->callee == &null {
+            if is_null_addr(c->callee) {
                 return &null
             }
 
@@ -464,7 +465,7 @@ pub class AllocAttrTable {
         var allowed = AllocAttrTable::kws_of(u.attr) | ALLOC_KW_IN
         for var i: usize = 0; i < n->args.size(); ++i {
             var *a = n->args[i]
-            if a == &null {
+            if is_null_addr(a) {
                 continue
             }
 
@@ -502,7 +503,7 @@ pub class AllocAttrTable {
             u.kws = u.kws | bit
             if bit == ALLOC_KW_IN {
                 u.kw_in = na
-                if na->value != &null {
+                if !is_null_addr(na->value) {
                     u.in_ty = expr_as_type(ctx, na->value)
                 }
             } else {

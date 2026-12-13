@@ -260,6 +260,7 @@ import Sema::Type::TypeUtil::{
     conjuncts,
 }
 import Support::FlagSet::FlagSet
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
@@ -310,7 +311,7 @@ pub class PatternPacks derives RecursiveASTVisitor<PatternPacks> {
     fn PatternPacks(self) { }
 
     fn visit_type(self, n: *Type) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return false
         }
 
@@ -518,7 +519,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 }
 
                 var *arg = seg->generic_args.get(j)
-                if arg->ty == &null {
+                if is_null_addr(arg->ty) {
                     continue
                 }
 
@@ -737,7 +738,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // builtin root to declare it, nothing could lower it. A file of the
         // builtin root itself may be typed before the one that declares it.
         if !self.sc->well_known->has(WellKnownType::Null)
-            && (self.sc->g == &null || !self.sc->g->is_builtin_fid(self.sc->ctx->fid)) {
+            && (is_null_addr(self.sc->g) || !self.sc->g->is_builtin_fid(self.sc->ctx->fid)) {
             self.sc->diag->report(
                 DiagID::R055E,
                 n->range.start,
@@ -1431,7 +1432,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         if isa<TypeCastExpr>(e) {
             var *c        = cast<TypeCastExpr>(e)
             var t: *Type? = null
-            if c->target != &null {
+            if !is_null_addr(c->target) {
                 t = self.resolve(c->target)
             }
 
@@ -1838,7 +1839,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // The writing file's table: sl->range is the invocation for a
         // literal from a macro body, which may be another file's.
         var *tbl = self.sc->imm_table()
-        if sl->ctx != &null {
+        if !is_null_addr(sl->ctx) {
             tbl = unwrap!(sl->ctx->get_payload_table(sl->token))
         }
 
@@ -1860,7 +1861,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         var *a = call->args[0]
-        while a != &null && (isa<ParenExpr>(a) || isa<TypeCastExpr>(a)) {
+        while !is_null_addr(a) && (isa<ParenExpr>(a) || isa<TypeCastExpr>(a)) {
             if isa<ParenExpr>(a) {
                 a = cast<ParenExpr>(a)->inner
             } else {
@@ -1868,7 +1869,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             }
         }
 
-        if a == &null || !isa<StringLiteralExpr>(a) {
+        if is_null_addr(a) || !isa<StringLiteralExpr>(a) {
             return &null
         }
 
@@ -1957,7 +1958,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     priv fn _vx_resolve_args(self, gargs: *FrozenList<ChainType::GenericArg>) {
         for var i: usize = 0; i < gargs->size(); ++i {
             var *a = gargs->get(i)
-            if a->name == &null && a->ty != &null {
+            if a->name == &null && !is_null_addr(a->ty) {
                 var saved = self._vx_enter()
                 self.resolve(a->ty)
                 self._vx_leave(&saved)
@@ -2197,7 +2198,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var on = ce.tu.decl_name(d)
         for var i: usize = 0; i < ms->size(); ++i {
             var *m = (*ms)[i]
-            if m == &null || m->is_operator || !m->is_eval() {
+            if is_null_addr(m) || m->is_operator || !m->is_eval() {
                 continue
             }
 
@@ -2207,7 +2208,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
             var n: usize = 0
             for var p: usize = 0; p < m->params.size(); ++p {
-                if m->params[p] != &null && !m->params[p]->is_self {
+                if !is_null_addr(m->params[p]) && !m->params[p]->is_self {
                     n += 1
                 }
             }
@@ -2463,7 +2464,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = n->params[i]
-            if p == &null || p->type_ == &null || unwrap!(p->type_)->canonical == &null {
+            if is_null_addr(p) || p->type_ == &null || unwrap!(p->type_)->canonical == &null {
                 continue
             }
 
@@ -2649,7 +2650,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var args: [*Type]
         for var i: usize = 0; i < gps.size(); ++i {
             var *gp = gps[i]
-            if gp == &null {
+            if is_null_addr(gp) {
                 continue
             }
 
@@ -2684,7 +2685,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var sargs         = decl_spec_args(canon)
         var args: [*Type]
         for var i: usize = 0; i < sargs.size(); ++i {
-            if sargs[i] == &null || sargs[i]->canonical == &null {
+            if is_null_addr(sargs[i]) || sargs[i]->canonical == &null {
                 return &null
             }
 
@@ -2743,7 +2744,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     priv fn _resolve_variadic(self, n: *VariadicPackType) {
-        if n->param == &null {
+        if is_null_addr(n->param) {
             n->poison()
             return
         }
@@ -2764,7 +2765,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     priv fn _resolve_pack_expansion(self, n: *PackExpansionType) {
-        if n->pattern == &null {
+        if is_null_addr(n->pattern) {
             n->poison()
             return
         }
@@ -2815,7 +2816,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             var *fr = &self.frames[n - 1 - i]
             for var j: usize = 0; j < fr->params.size(); ++j {
                 var *gp = fr->params[j]
-                if gp == &null {
+                if is_null_addr(gp) {
                     continue
                 }
 
@@ -2862,7 +2863,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return true
         }
 
-        if self.sc->ctx == &null || self.sc->ctx->target_has_f80() {
+        if is_null_addr(self.sc->ctx) || self.sc->ctx->target_has_f80() {
             return true
         }
 
@@ -3069,7 +3070,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return
         }
 
-        if n > 1 || seg0->generic_args.size() != 1 || seg0->generic_args.get(0)->ty == &null {
+        if n > 1 || seg0->generic_args.size() != 1 || is_null_addr(seg0->generic_args.get(0)->ty) {
             self.sc->diag->report(
                 DiagID::SC001E,
                 ct->range.start,
@@ -3134,7 +3135,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         var *seg0 = ct->segments.get(0)
-        if seg0 == &null || seg0->name == &null {
+        if is_null_addr(seg0) || is_null_addr(seg0->name) {
             ct->poison()
             return
         }
@@ -3495,7 +3496,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         for var i: usize = first_step; i < n; ++i {
             var *seg = ct->segments.get(i)
-            if seg == &null || seg->name == &null {
+            if is_null_addr(seg) || is_null_addr(seg->name) {
                 ct->poison()
                 return
             }
@@ -4079,7 +4080,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// selected body is missing.
     priv fn _unselected_specialization(self, seg: *ChainType::ChainSegment, kt: *Type?) -> bool {
         var *d? = seg->resolved_decl
-        if d == &null || d->semantic_dc == &null || seg->name == &null {
+        if d == &null || d->semantic_dc == &null || is_null_addr(seg->name) {
             return false
         }
 
@@ -4338,7 +4339,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         for var k: usize = 0; k < qd->derives_list.size(); ++k {
             var *e = qd->derives_list.get(k)
-            if e == &null || e->base == &null {
+            if is_null_addr(e) || is_null_addr(e->base) {
                 continue
             }
 
@@ -4416,7 +4417,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var sp = self.sc->ctx->get_spelling(td->name)
         for var k: usize = 0; k < id->derives_list.size(); ++k {
             var *e = id->derives_list.get(k)
-            if e == &null || e->base == &null {
+            if is_null_addr(e) || is_null_addr(e->base) {
                 continue
             }
 
@@ -4562,7 +4563,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var btys = llvm::SmallVector<*Type, 2>()
         for var k: usize = 0; k < bounds.size(); ++k {
             var *c = bounds[k]
-            if c->rhs == &null {
+            if is_null_addr(c->rhs) {
                 continue
             }
 
@@ -4625,7 +4626,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var head_assoc: *Declarations::TypeAliasDecl? = null
         for var i: usize = i0; i < ct->segments.size(); ++i {
             var *seg = ct->segments.get(i)
-            if seg == &null || seg->name == &null {
+            if is_null_addr(seg) || is_null_addr(seg->name) {
                 ct->poison()
                 return true
             }
@@ -4813,7 +4814,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         TypeUtil(self.sc).impl_conjuncts(ta->requires_clause, &cs)
         var todo = false
         for var k: usize = 0; k < cs.size(); ++k {
-            if cs[k]->rhs != &null && !self.sc->rstate.type_done(cs[k]->rhs) {
+            if !is_null_addr(cs[k]->rhs) && !self.sc->rstate.type_done(cs[k]->rhs) {
                 todo = true
             }
         }
@@ -4933,7 +4934,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         for var k: usize = 0; k < id->derives_list.size(); ++k {
             var *e = id->derives_list.get(k)
-            if e == &null || e->base == &null || e->base->canonical == &null {
+            if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
                 continue
             }
 
@@ -5137,7 +5138,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var segs: [string]
         for var i: usize = 0; i < n; ++i {
             var *seg = ct->segments.get(i)
-            if seg == &null || seg->name == &null {
+            if is_null_addr(seg) || is_null_addr(seg->name) {
                 break
             }
 
@@ -5252,7 +5253,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var found_bc:  *Type?  = null
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var *e = cd->derives_list.get(i)
-            if e == &null || e->base == &null {
+            if is_null_addr(e) || is_null_addr(e->base) {
                 continue
             }
 
@@ -5800,7 +5801,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     priv fn _resolve_args(self, seg: *ChainType::ChainSegment, ct: *ChainType) -> bool {
         for var i: usize = 0; i < seg->generic_args.size(); ++i {
             var *a = seg->generic_args.get(i)
-            if a->ty == &null {
+            if is_null_addr(a->ty) {
                 continue
             }
 
@@ -5838,7 +5839,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         if seg->generic_args.size() < gps.size() {
             for var i: usize = 0; i < gps.size(); ++i {
                 var *gp = gps[i]
-                if gp != &null && gp->default_type != &null {
+                if !is_null_addr(gp) && gp->default_type != &null {
                     self._demand_default(gp, primary)
                 }
             }
@@ -5991,7 +5992,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // TU reading `aliased->canonical` (above) gets the same type. The
         // same for wchar_t, char16_t and char8_t, and for std::ctypes' C
         // types that follow the target (`long` is i32 on Windows).
-        if ok && self.sc->well_known != &null {
+        if ok && !is_null_addr(self.sc->well_known) {
             var cb = self._c_character_alias(td)
             if cb == BuiltinKind::COUNT {
                 cb = self._c_type_alias(td)
@@ -6043,7 +6044,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return BuiltinKind::COUNT
         }
 
-        if self.sc->ctx == &null || self.sc->ctx->ci == &null {
+        if is_null_addr(self.sc->ctx) || is_null_addr(self.sc->ctx->ci) {
             return BuiltinKind::COUNT
         }
 
@@ -6083,7 +6084,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     priv fn _pack_param_patterns(self, n: *Declarations::FunctionDecl) {
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = n->params[i]
-            if p == &null || !p->is_pack || p->type_ == &null || p->is_poisoned() {
+            if is_null_addr(p) || !p->is_pack || p->type_ == &null || p->is_poisoned() {
                 continue
             }
 
@@ -6117,7 +6118,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var any              = false
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = n->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -6441,7 +6442,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     fn traverse_ranged_for_stmt(self, n: *RangedForStmt) -> *RangedForStmt {
         var pushed = false
-        if n != &null
+        if !is_null_addr(n)
             && n->is_eval
             && self._eval_fns == 0
             && n->bindings.size() == 1
@@ -6475,7 +6476,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     fn traverse_function_decl(self, n: *Declarations::FunctionDecl) -> *Declarations::FunctionDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -6575,7 +6576,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     fn traverse_closure_expr(self, n: *ClosureExpr) -> *ClosureExpr {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -6642,7 +6643,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     fn traverse_class_decl(self, n: *Declarations::ClassDecl) -> *Declarations::ClassDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -6663,7 +6664,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     fn traverse_struct_decl(self, n: *Declarations::StructDecl) -> *Declarations::StructDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -6684,7 +6685,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     fn traverse_union_decl(self, n: *Declarations::UnionDecl) -> *Declarations::UnionDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -6706,7 +6707,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     fn traverse_interface_decl(self,
                                n: *Declarations::InterfaceDecl) -> *Declarations::InterfaceDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -6727,7 +6728,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     fn traverse_enum_decl(self, n: *Declarations::EnumDecl) -> *Declarations::EnumDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -6753,7 +6754,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// of the header and the body.
     fn traverse_extension_decl(self,
                                n: *Declarations::ExtensionDecl) -> *Declarations::ExtensionDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -6814,7 +6815,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var *c?      = canon_unqual(t->canonical)
         var nullable = false
-        if isa_and_present<NullableType>(c) && cast<NullableType>(unwrap!(c))->inner != &null {
+        if isa_and_present<NullableType>(c) && !is_null_addr(cast<NullableType>(unwrap!(c))->inner) {
             var *inner = cast<NullableType>(unwrap!(c))->inner
             c = canon_unqual(
                 if (inner->canonical != &null) => (inner->canonical) else => inner,
@@ -6908,7 +6909,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             && !tu.is_string(inner)
         for var i: usize = 0; i < n->methods.size(); ++i {
             var *f = n->methods[i]
-            if f == &null || !f->is_operator || f->is_implicit {
+            if is_null_addr(f) || !f->is_operator || f->is_implicit {
                 continue
             }
 
@@ -7017,7 +7018,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     fn traverse_module_decl(self, n: *Declarations::ModuleDecl) -> *Declarations::ModuleDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -7039,7 +7040,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// so the alias's state is consistent however it is first reached.
     fn traverse_type_alias_decl(self,
                                 n: *Declarations::TypeAliasDecl) -> *Declarations::TypeAliasDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -7090,7 +7091,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         for var i: usize = 0; i < params.size(); ++i {
             var *gp = params[i]
-            if gp == &null {
+            if is_null_addr(gp) {
                 continue
             }
 
@@ -7304,7 +7305,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var *owner? = self._current_self()
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -7367,7 +7368,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         // `<> Box<T>`: T declares. Nothing to resolve; do not look it up.
         for var i: usize = 0; i < args.size(); ++i {
             var *a = args[i]
-            if a == &null {
+            if is_null_addr(a) {
                 continue
             }
 
@@ -7396,7 +7397,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var concrete = false
         for var i: usize = 0; i < args.size(); ++i {
             var *a = args[i]
-            if a == &null {
+            if is_null_addr(a) {
                 continue
             }
 
@@ -7634,7 +7635,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// Declared BEFORE its body is walked so a self-referential local type
     /// (`class Node { var next: *Node }`) resolves.
     fn traverse_decl_stmt(self, n: *DeclStmt) -> *DeclStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -7642,7 +7643,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return n
         }
 
-        if n->decl == &null {
+        if is_null_addr(n->decl) {
             return n
         }
 
@@ -7659,7 +7660,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// this, from traverse_block); a frame per block is cheap and makes
     /// shadowing between sibling blocks right for free.
     fn traverse_compound_stmt(self, n: *CompoundStmt) -> *CompoundStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -7688,7 +7689,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var type_body = dc->is_type_scope()
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -7759,7 +7760,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var packs         = PatternPacks()
         for var i: usize = 0; i < sargs.size(); ++i {
             var *a = sargs[i]
-            if a == &null {
+            if is_null_addr(a) {
                 ok = false
                 continue
             }
@@ -8003,7 +8004,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         var *rep? = NameLookup::representative(d)
         for var i: usize = 0; i < sargs.size(); ++i {
-            if sargs[i] == &null || pgs[i] == &null {
+            if is_null_addr(sargs[i]) || is_null_addr(pgs[i]) {
                 return false
             }
 
@@ -8041,7 +8042,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var sargs = decl_spec_args(d)
         var nm    = decl_name(d, self.sc->ctx)
         var pat   = d->range
-        if sargs.size() > 0 && sargs[0] != &null && sargs[sargs.size() - 1] != &null {
+        if sargs.size() > 0 && !is_null_addr(sargs[0]) && !is_null_addr(sargs[sargs.size() - 1]) {
             pat = SourceRange(
                 sargs[0]->range.start,
                 sargs[sargs.size() - 1]->range.end,
@@ -8051,7 +8052,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var reported = false
         for var i: usize = 0; i < unbound.size(); ++i {
             var ix = unbound[i]
-            if ix >= gps.size() || gps[ix] == &null {
+            if ix >= gps.size() || is_null_addr(gps[ix]) {
                 continue
             }
 
@@ -8473,7 +8474,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             var exact           = true
             for var k: usize = 0; k < args.size(); ++k {
                 var *b? = sub.substitute(args[k])
-                if oargs[k] == &null || oargs[k]->canonical == &null || b == &null {
+                if is_null_addr(oargs[k]) || oargs[k]->canonical == &null || b == &null {
                     break
                 }
 

@@ -75,6 +75,7 @@ import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 pub class MemberwiseCheck {
@@ -141,7 +142,7 @@ pub class MemberwiseCheck {
             var mine: [*FunctionDecl]
             for var i: usize = 0; i < sd->methods.size(); ++i {
                 var *m = sd->methods[i]
-                if m != &null && !m->is_poisoned() && _token_range(m) == edge->range {
+                if !is_null_addr(m) && !m->is_poisoned() && _token_range(m) == edge->range {
                     if self._written_beside(sd, m) {
                         m->poison()
                         dropped = true
@@ -225,7 +226,7 @@ pub class MemberwiseCheck {
             var *x = (*exts)[i]
             for var j: usize = 0; j < x->methods.size(); ++j {
                 var *f = x->methods[j]
-                if f != &null && !f->is_poisoned() {
+                if !is_null_addr(f) && !f->is_poisoned() {
                     out.push(f)
                 }
             }
@@ -255,7 +256,7 @@ pub class MemberwiseCheck {
         var cands:   [*FunctionDecl]
         for var i: usize = 0; i < sd->methods.size(); ++i {
             var *m = sd->methods[i]
-            if m != &null && !m->is_poisoned() && self._memberwise_edge(sd, m) == &null {
+            if !is_null_addr(m) && !m->is_poisoned() && self._memberwise_edge(sd, m) == &null {
                 cands.push(m)
             }
         }
@@ -279,7 +280,7 @@ pub class MemberwiseCheck {
         var sname = self.sc->ctx->get_spelling(sd->name)
         for var i: usize = 0; i < sd->methods.size(); ++i {
             var *m = sd->methods[i]
-            if m == &null || m->is_poisoned() {
+            if is_null_addr(m) || m->is_poisoned() {
                 continue
             }
 
@@ -349,7 +350,7 @@ pub class MemberwiseCheck {
         var cc = ConformanceChecking(self.sc)
         for var i: usize = 0; i < sd->fields.size(); ++i {
             var *f = sd->fields[i]
-            if f == &null || f->is_static() || f->type_ == &null || unwrap!(f->type_)->canonical == &null {
+            if is_null_addr(f) || f->is_static() || f->type_ == &null || unwrap!(f->type_)->canonical == &null {
                 continue
             }
 

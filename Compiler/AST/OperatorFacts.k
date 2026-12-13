@@ -52,6 +52,7 @@ import AST::Node::Types::{
     CXXLValueRefType,
     PointerType,
 }
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// One row of the operator table: what an operator token kind is, apart
@@ -921,7 +922,7 @@ pub class OperatorFacts {
         }
 
         for var i: usize = 0; i < f->params.size(); ++i {
-            if f->params[i] != &null && !f->params[i]->is_self {
+            if !is_null_addr(f->params[i]) && !f->params[i]->is_self {
                 return false
             }
         }
@@ -1146,7 +1147,7 @@ pub class OperatorFacts {
 
         var *a = cast<PointerType>(pc)->pointee
         var *b = cast<CXXLValueRefType>(lc)->referee
-        if a == &null || b == &null {
+        if is_null_addr(a) || is_null_addr(b) {
             return false
         }
 
@@ -1232,7 +1233,7 @@ pub class OperatorFacts {
         var n: usize = 0
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 

@@ -31,6 +31,7 @@ import AST::Node::Declarations::{
     FunctionDecl,
 }
 import Driver::CompilerInstance::CompilerInstance
+import Support::NullAddr::is_null_addr
 import std::io
 
 extend CompilerInstance {
@@ -62,7 +63,7 @@ extend CompilerInstance {
             return false
         }
 
-        if gs == &null {
+        if is_null_addr(gs) {
             return false
         }
 
@@ -129,7 +130,7 @@ extend CompilerInstance {
 
                 for var j: usize = 0; j < unwrap!(ctx->tu)->import_edges.size(); ++j {
                     var *e = unwrap!(ctx->tu)->import_edges.get(j)
-                    if e == &null {
+                    if is_null_addr(e) {
                         continue
                     }
 
@@ -173,7 +174,7 @@ extend CompilerInstance {
                 var *ctx? = gs->get_context(f)
                 for var j: usize = 0; j < unwrap!(unwrap!(ctx)->tu)->import_edges.size(); ++j {
                     var *e = unwrap!(unwrap!(ctx)->tu)->import_edges.get(j)
-                    if e != &null && skipped.contains(e->target_fid as u64) {
+                    if !is_null_addr(e) && skipped.contains(e->target_fid as u64) {
                         skipped.insert(f as u64)
                         grew = true
                         break
@@ -218,7 +219,7 @@ extend CompilerInstance {
                                          gs:              *GlobalDisambigTable,
                                          const fids:      [u32],
                                          errors_at_start: u32) -> bool {
-        if self.invocation()->frontend.check_past_syntax || gs == &null {
+        if self.invocation()->frontend.check_past_syntax || is_null_addr(gs) {
             return false
         }
 
@@ -365,7 +366,7 @@ extend CompilerInstance {
     /// one), an `eval` / `const` function or an `inline` one (their bodies
     /// are part of their contract), or a `where` member (its guard is).
     priv static fn _bodies_hold_errors(ctx: *ASTContext) -> bool {
-        if ctx == &null || ctx->tu == &null {
+        if is_null_addr(ctx) || ctx->tu == &null {
             return false
         }
 

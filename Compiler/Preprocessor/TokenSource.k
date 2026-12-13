@@ -29,6 +29,7 @@ import Diagnostic::Registry::DiagID
 import Lexer::Lexer::Lexer
 import Location::SourceRange::SourceRange
 import Preprocessor::PreprocessorSymbolTable::SymbolID // SymbolID
+import Support::NullAddr::unset_ptr
 import Token::Token::Token
 import Token::TokenBuffer::TokenBuffer
 import Token::TokenKind::TokenKind
@@ -43,7 +44,7 @@ pub struct InvokeHop {
 
 pub class TokenSource {
     struct SpliceFrame {
-        var tokens: *TokenBuffer<512> ///< NOT owned here; owner is the
+        var tokens: *TokenBuffer<512> = unset_ptr<TokenBuffer<512>>() ///< NOT owned here; owner is the
         ///  PP's per-run splice scratch list
         var cursor:     usize
         var macro_name: SymbolID        ///< producer; identifies chain membership

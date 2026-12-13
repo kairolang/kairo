@@ -68,6 +68,7 @@ import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
 import Support::Ascii::copy_strings
 import Support::FileIO::FileSystem::FileType
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
 import Sysroot::Share::ShareTree
 import std::env
 import std::io
@@ -686,7 +687,7 @@ extend CompilerInstance {
 
         for var i: usize = 0; i < unwrap!(self._kincludes)->agree_found.size(); ++i {
             var *ctx = unwrap!(self._kincludes)->agree_ctx[i]
-            if says && ctx != &null {
+            if says && !is_null_addr(ctx) {
                 agree_emit(ctx, unwrap!(self._kincludes)->agree_found[i])
                 ctx->diag_sink.drain_into(self._diag, self._sm)
             }

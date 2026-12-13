@@ -80,6 +80,8 @@ import AST::Node::PrimaryExpressions::{
 import AST::Node::Program::TopLevelKind
 import AST::Node::Statements
 import AST::Node::Types
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 
 /// The VALUE of a named call argument, or null when `a` is positional.
 ///
@@ -105,7 +107,7 @@ pub class <D: type> RecursiveASTVisitor {
     @move
     fn RecursiveASTVisitor(self, other: Self) = default
     fn RecursiveASTVisitor(self) = default
-    prot var ctx:  *ASTContext
+    prot var ctx:  *ASTContext = unset_ptr<ASTContext>()
     pub var  stop: bool        = false
 
     pub fn dyn(self) -> unsafe *D {
@@ -327,7 +329,7 @@ pub class <D: type> RecursiveASTVisitor {
 
                 var *arg = seg->generic_args.get(j) // *GenericArg
                 // arg->name is a NamedIdentExpr (named-arg label) skip
-                if arg->ty != &null {
+                if !is_null_addr(arg->ty) {
                     self.dyn()->dispatch_type(arg->ty) // the real child
                 }
             }
@@ -793,7 +795,7 @@ pub class <D: type> RecursiveASTVisitor {
             return
         }
 
-        if a->ty != &null {
+        if !is_null_addr(a->ty) {
             self.dyn()->dispatch_type(a->ty) // discard
         }
     }
@@ -823,7 +825,7 @@ pub class <D: type> RecursiveASTVisitor {
             return
         }
 
-        if e->base != &null {
+        if !is_null_addr(e->base) {
             self.dyn()->dispatch_type(e->base) // discard
         }
     }
@@ -1330,7 +1332,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->callee != &null {
+        if !is_null_addr(n->callee) {
             self.dyn()->dispatch_expr(n->callee)
         }
 
@@ -1362,11 +1364,11 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->base != &null {
+        if !is_null_addr(n->base) {
             self.dyn()->dispatch_expr(n->base)
         }
 
-        if n->index != &null {
+        if !is_null_addr(n->index) {
             self.dyn()->dispatch_expr(n->index)
         }
 
@@ -1396,7 +1398,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             self.dyn()->dispatch_expr(n->operand)
         }
 
@@ -1409,11 +1411,11 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->lhs != &null {
+        if !is_null_addr(n->lhs) {
             self.dyn()->dispatch_expr(n->lhs)
         }
 
-        if n->rhs != &null {
+        if !is_null_addr(n->rhs) {
             self.dyn()->dispatch_expr(n->rhs)
         }
 
@@ -1426,11 +1428,11 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->lhs != &null {
+        if !is_null_addr(n->lhs) {
             self.dyn()->dispatch_expr(n->lhs)
         }
 
-        if n->rhs != &null {
+        if !is_null_addr(n->rhs) {
             self.dyn()->dispatch_expr(n->rhs)
         }
 
@@ -1442,11 +1444,11 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->condition != &null {
+        if !is_null_addr(n->condition) {
             self.dyn()->dispatch_expr(n->condition)
         }
 
-        if n->then_expr != &null {
+        if !is_null_addr(n->then_expr) {
             self.dyn()->dispatch_expr(n->then_expr)
         }
 
@@ -1456,7 +1458,7 @@ pub class <D: type> RecursiveASTVisitor {
             }
 
             var *arm = n->else_ifs.get(i) // *IfExpr::ElseIf
-            if arm->condition != &null {
+            if !is_null_addr(arm->condition) {
                 self.dyn()->dispatch_expr(arm->condition)
             }
 
@@ -1464,7 +1466,7 @@ pub class <D: type> RecursiveASTVisitor {
                 break
             }
 
-            if arm->body != &null {
+            if !is_null_addr(arm->body) {
                 self.dyn()->dispatch_expr(arm->body)
             }
         }
@@ -1473,7 +1475,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->else_expr != &null {
+        if !is_null_addr(n->else_expr) {
             self.dyn()->dispatch_expr(n->else_expr)
         }
 
@@ -1488,7 +1490,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->try_expr != &null {
+        if !is_null_addr(n->try_expr) {
             self.dyn()->dispatch_expr(n->try_expr)
         }
 
@@ -1627,7 +1629,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             self.dyn()->dispatch_expr(n->operand)
         }
 
@@ -1645,7 +1647,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->type_arg != &null {
+        if !is_null_addr(n->type_arg) {
             self.dyn()->dispatch_type(n->type_arg)
         }
 
@@ -1695,7 +1697,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             self.dyn()->dispatch_expr(n->operand)
         }
 
@@ -1763,7 +1765,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             self.dyn()->dispatch_expr(n->operand)
         }
 
@@ -1775,7 +1777,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             self.dyn()->dispatch_expr(n->operand)
         }
 
@@ -1788,7 +1790,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->lhs != &null {
+        if !is_null_addr(n->lhs) {
             self.dyn()->dispatch_expr(n->lhs)
         }
 
@@ -1796,7 +1798,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->rhs != &null {
+        if !is_null_addr(n->rhs) {
             self.dyn()->dispatch_type(n->rhs)
         }
 
@@ -1808,7 +1810,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->type_arg != &null {
+        if !is_null_addr(n->type_arg) {
             self.dyn()->dispatch_type(n->type_arg)
         }
 
@@ -1820,7 +1822,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->type_arg != &null {
+        if !is_null_addr(n->type_arg) {
             self.dyn()->dispatch_type(n->type_arg)
         }
 
@@ -1832,7 +1834,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             self.dyn()->dispatch_expr(n->operand)
         }
 
@@ -1859,7 +1861,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->inner != &null {
+        if !is_null_addr(n->inner) {
             self.dyn()->dispatch_expr(n->inner)
         }
 
@@ -1882,7 +1884,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->value != &null {
+        if !is_null_addr(n->value) {
             self.dyn()->dispatch_expr(n->value)
         }
 
@@ -1894,7 +1896,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             self.dyn()->dispatch_expr(n->operand)
         }
 
@@ -1906,7 +1908,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             self.dyn()->dispatch_expr(n->operand)
         }
 
@@ -1918,7 +1920,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             self.dyn()->dispatch_expr(n->operand)
         }
 
@@ -1931,7 +1933,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             self.dyn()->dispatch_expr(n->operand)
         }
 
@@ -1943,11 +1945,11 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->operand != &null {
+        if !is_null_addr(n->operand) {
             self.dyn()->dispatch_expr(n->operand)
         }
 
-        if n->target != &null {
+        if !is_null_addr(n->target) {
             self.dyn()->dispatch_type(n->target)
         }
 
@@ -1960,15 +1962,15 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->original != &null {
+        if !is_null_addr(n->original) {
             self.dyn()->dispatch_expr(n->original)
         }
 
-        if n->source_type != &null {
+        if !is_null_addr(n->source_type) {
             self.dyn()->dispatch_type(n->source_type)
         }
 
-        if n->target_type != &null {
+        if !is_null_addr(n->target_type) {
             self.dyn()->dispatch_type(n->target_type)
         }
 
@@ -2740,7 +2742,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->expr != &null {
+        if !is_null_addr(n->expr) {
             self.dyn()->dispatch_expr(n->expr)
         }
 
@@ -2752,7 +2754,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->decl != &null {
+        if !is_null_addr(n->decl) {
             self.dyn()->dispatch_decl(n->decl)
         }
 
@@ -2786,7 +2788,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->payload != &null {
+        if !is_null_addr(n->payload) {
             self.dyn()->dispatch_expr(n->payload)
         }
 
@@ -2798,7 +2800,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->value != &null {
+        if !is_null_addr(n->value) {
             self.dyn()->dispatch_expr(n->value)
         }
 
@@ -2811,7 +2813,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->condition != &null {
+        if !is_null_addr(n->condition) {
             self.dyn()->dispatch_expr(n->condition)
         }
 
@@ -2828,7 +2830,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->condition != &null {
+        if !is_null_addr(n->condition) {
             self.dyn()->dispatch_expr(n->condition)
         }
 
@@ -2857,7 +2859,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->cond != &null {
+        if !is_null_addr(n->cond) {
             self.dyn()->dispatch_expr(n->cond)
         }
 
@@ -2874,7 +2876,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->cond != &null {
+        if !is_null_addr(n->cond) {
             self.dyn()->dispatch_expr(n->cond)
         }
 
@@ -2928,11 +2930,11 @@ pub class <D: type> RecursiveASTVisitor {
             self.dyn()->dispatch_stmt(n->init)
         }
 
-        if n->cond != &null {
+        if !is_null_addr(n->cond) {
             self.dyn()->dispatch_expr(n->cond)
         }
 
-        if n->update != &null {
+        if !is_null_addr(n->update) {
             self.dyn()->dispatch_expr(n->update)
         }
 
@@ -2945,7 +2947,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->scrutinee != &null {
+        if !is_null_addr(n->scrutinee) {
             self.dyn()->dispatch_expr(n->scrutinee)
         }
 
@@ -2965,7 +2967,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->inner != &null {
+        if !is_null_addr(n->inner) {
             self.dyn()->dispatch_stmt(n->inner)
         }
 
@@ -3027,7 +3029,7 @@ pub class <D: type> RecursiveASTVisitor {
         }
 
         // A binder's name node is skipped; its written type is visited.
-        if n->value != &null {
+        if !is_null_addr(n->value) {
             self.dyn()->dispatch_expr(n->value)
         }
 
@@ -3043,7 +3045,7 @@ pub class <D: type> RecursiveASTVisitor {
         }
 
         // A binder's name node is skipped; its written type is visited.
-        if n->value != &null {
+        if !is_null_addr(n->value) {
             self.dyn()->dispatch_expr(n->value)
         }
 
@@ -3056,7 +3058,7 @@ pub class <D: type> RecursiveASTVisitor {
     fn traverse_binding_types(self, list: *FrozenList<Statements::Binding>) {
         for var i: usize = 0; i < list->size(); ++i {
             var *b = list->get(i)
-            if b != &null && b->type_ != &null {
+            if !is_null_addr(b) && b->type_ != &null {
                 self.dyn()->dispatch_type(b->type_)
             }
         }
@@ -3091,7 +3093,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->value != &null {
+        if !is_null_addr(n->value) {
             self.dyn()->dispatch_expr(n->value)
         }
 
@@ -3740,7 +3742,7 @@ pub class <D: type> RecursiveASTVisitor {
             }
 
             var *d = *dc->dc_decls.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -4624,7 +4626,7 @@ pub class <D: type> RecursiveASTVisitor {
             return n
         }
 
-        if n->value != &null {
+        if !is_null_addr(n->value) {
             self.dyn()->dispatch_expr(n->value)
         }
 

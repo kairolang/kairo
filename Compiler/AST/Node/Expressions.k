@@ -64,6 +64,7 @@ import AST::Node::Statements::{
     MatchCase,
 }
 import Location::SourceRange::SourceRange
+import Support::NullAddr::unset_ptr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
@@ -99,7 +100,7 @@ pub enum FinalizeKind derives u8 {
 ///
 pub class CallExpr derives Expr {
     /// the expression being called.
-    pub var callee: *Expr
+    pub var callee: *Expr = unset_ptr<Expr>()
 
     /// the argument list. empty for no-arg calls like `foo()`.
     pub var args: FrozenList<*Expr>
@@ -327,7 +328,7 @@ pub class NamedArgExpr derives Expr {
     pub var name: Token
 
     /// the argument value.
-    pub var value: *Expr
+    pub var value: *Expr = unset_ptr<Expr>()
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
@@ -385,10 +386,10 @@ pub enum PlaceCtx derives u8 {
 ///
 pub class SubscriptExpr derives Expr {
     /// the expression being indexed.
-    pub var base: *Expr
+    pub var base: *Expr = unset_ptr<Expr>()
 
     /// the index or range expression inside the brackets.
-    pub var index: *Expr
+    pub var index: *Expr = unset_ptr<Expr>()
 
     /// The user operator overload resolution selected, or null for a builtin
     /// operator. Written by X (OperatorTyping / MemberTyping / CastTyping),
@@ -548,7 +549,7 @@ pub class InitListExpr derives Expr {
 ///  ({ s0; s1; e; }): the value is the last statement, an ExpressionStmt.
 ///
 pub class StmtExpr derives Expr {
-    pub var body: *CompoundStmt
+    pub var body: *CompoundStmt = unset_ptr<CompoundStmt>()
     /// A `try` expression's arm that LEAVES instead of producing a value:
     /// `catch => return v`, `=> break`, `=> continue` (Compiler/Spec/Panic.md#try-and-arms). The
     /// body is exactly that one jump statement, with no trailing value; the
@@ -719,8 +720,8 @@ pub class SetLiteralExpr derives Expr {
 ///
 pub class MapLiteralExpr derives Expr {
     pub struct Entry {
-        pub var key:   *Expr
-        pub var value: *Expr
+        pub var key:   *Expr       = unset_ptr<Expr>()
+        pub var value: *Expr       = unset_ptr<Expr>()
         pub var range: SourceRange
     }
 
@@ -775,7 +776,7 @@ pub class NamedInitializerExpr derives Expr {
     /// dotted form, and for an initializer Lower/ mints (RangeLowering), which
     /// EmitIR spells from `type_`.
     pub var type_expr: *Expr?
-    pub var ctx:       *ASTContext
+    pub var ctx:       *ASTContext = unset_ptr<ASTContext>()
     /// field initializers in source order.
     pub var fields: FrozenList<InitField>
     /// `.Variant` / `.Variant { .. }`: a variant of the enum the expected type
@@ -876,7 +877,7 @@ pub fn variant_decl_of(e: *Expr?) -> *Decl? {
 ///
 pub class AnonInitializerExpr derives Expr {
     pub var fields: FrozenList<InitField>
-    pub var ctx:    *ASTContext
+    pub var ctx:    *ASTContext           = unset_ptr<ASTContext>()
     /// As NamedInitializerExpr::raw_order.
     pub var raw_order: bool = false
 
@@ -962,8 +963,8 @@ pub class UnaryOperatorExpr derives Expr {
         Postfix,
     }
 
-    pub var operand:  *Expr
-    pub var op_token: Token     ///< the operator token (!, -, *, &, ++, --, etc.)
+    pub var operand:  *Expr     = unset_ptr<Expr>()
+    pub var op_token: Token ///< the operator token (!, -, *, &, ++, --, etc.)
     pub var fix:      Self::Fix
     /// `&x` in argument position, bound to an `@inout` parameter: the `&` is
     /// the call-site MARKER, not address-of. Set by CallTyping after overload
@@ -1076,8 +1077,8 @@ pub enum OpRewrite derives u8 {
 ///  x + y | x && y | x == y | x << y | x ** y | etc.
 ///
 pub class BinaryOperatorExpr derives Expr {
-    pub var lhs:      *Expr
-    pub var rhs:      *Expr
+    pub var lhs:      *Expr = unset_ptr<Expr>()
+    pub var rhs:      *Expr = unset_ptr<Expr>()
     pub var op_token: Token
 
     /// The user operator overload resolution selected, or null for a builtin
@@ -1190,8 +1191,8 @@ pub class BinaryOperatorExpr derives Expr {
 ///  Right-associative. Distinct from BinaryOperatorExpr for visitor dispatch.
 ///
 pub class AssignOperatorExpr derives Expr {
-    pub var lhs: *Expr
-    pub var rhs: *Expr
+    pub var lhs: *Expr = unset_ptr<Expr>()
+    pub var rhs: *Expr = unset_ptr<Expr>()
     /// Never `:`: a `name: value` argument is a NamedArgExpr, and `create`
     /// rejects that shape.
     pub var op_token: Token
@@ -1291,15 +1292,15 @@ pub class AssignOperatorExpr derives Expr {
 ///
 pub class IfExpr derives Expr {
     pub struct ElseIf {
-        pub var condition: *Expr       ///< the `else if` guard.
-        pub var body:      *Expr       ///< single-expression value for this arm.
+        pub var condition: *Expr       = unset_ptr<Expr>() ///< the `else if` guard.
+        pub var body:      *Expr       = unset_ptr<Expr>() ///< single-expression value for this arm.
         pub var range:     SourceRange
     }
 
-    pub var condition: *Expr
-    pub var then_expr: *Expr
+    pub var condition: *Expr                    = unset_ptr<Expr>()
+    pub var then_expr: *Expr                    = unset_ptr<Expr>()
     pub var else_ifs:  FrozenList<Self::ElseIf> ///< zero or more `else if` arms, in order.
-    pub var else_expr: *Expr                    ///< mandatory final else value.
+    pub var else_expr: *Expr                    = unset_ptr<Expr>() ///< mandatory final else value.
 
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
@@ -1475,7 +1476,7 @@ pub class TryCatchExpr derives Expr {
         pub var is_cxx: bool = false
     }
 
-    pub var try_expr:   *Expr
+    pub var try_expr:   *Expr                      = unset_ptr<Expr>()
     pub var catch_arms: FrozenList<Self::CatchArm>
     /// The operand's panic set (Statements.k TryCatchStmt::reach).
     pub var reach: FrozenList<*Type>
@@ -1632,7 +1633,7 @@ pub class RangeExpr derives Expr {
 ///  quotes.
 ///
 pub class UnwrapExpr derives Expr {
-    pub var operand: *Expr
+    pub var operand: *Expr = unset_ptr<Expr>()
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, operand: *Expr) -> *UnwrapExpr {
         var *node = unsafe (ctx->alloc<UnwrapExpr>() as *UnwrapExpr)
@@ -1744,7 +1745,7 @@ pub class AttributedExpr derives Expr {
 ///  await expr
 ///
 pub class AwaitExpr derives Expr {
-    pub var operand: *Expr
+    pub var operand: *Expr = unset_ptr<Expr>()
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, operand: *Expr) -> *AwaitExpr {
         var *node = unsafe (ctx->alloc<AwaitExpr>() as *AwaitExpr)
@@ -1778,7 +1779,7 @@ pub class AwaitExpr derives Expr {
 ///  spawn expr
 ///
 pub class SpawnExpr derives Expr {
-    pub var operand: *Expr
+    pub var operand: *Expr = unset_ptr<Expr>()
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, operand: *Expr) -> *SpawnExpr {
         var *node = unsafe (ctx->alloc<SpawnExpr>() as *SpawnExpr)
@@ -1812,7 +1813,7 @@ pub class SpawnExpr derives Expr {
 ///  thread expr
 ///
 pub class ThreadExpr derives Expr {
-    pub var operand: *Expr
+    pub var operand: *Expr = unset_ptr<Expr>()
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, operand: *Expr) -> *ThreadExpr {
         var *node = unsafe (ctx->alloc<ThreadExpr>() as *ThreadExpr)
@@ -1857,9 +1858,9 @@ pub class ThreadExpr derives Expr {
 ///  as opposed to value predicates like `sizeof T > 10`.
 ///
 pub class ConstraintExpr derives Expr {
-    pub var lhs:      *Expr ///< the constrained operand (names a type).
-    pub var rhs:      *Type ///< the interface/base type.
-    pub var op_token: Token ///< KwImpl or KwDerives.
+    pub var lhs:      *Expr = unset_ptr<Expr>() ///< the constrained operand (names a type).
+    pub var rhs:      *Type = unset_ptr<Type>() ///< the interface/base type.
+    pub var op_token: Token                     ///< KwImpl or KwDerives.
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
@@ -1901,7 +1902,7 @@ pub class ConstraintExpr derives Expr {
 }
 
 pub class SizeOfExpr derives Expr {
-    pub var type_arg: *Type
+    pub var type_arg: *Type = unset_ptr<Type>()
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, type_arg: *Type) -> *SizeOfExpr {
         var *node = unsafe (ctx->alloc<SizeOfExpr>() as *SizeOfExpr)
@@ -1935,7 +1936,7 @@ pub class SizeOfExpr derives Expr {
 ///  alignof T | alignof(T)
 ///
 pub class AlignOfExpr derives Expr {
-    pub var type_arg: *Type
+    pub var type_arg: *Type = unset_ptr<Type>()
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, type_arg: *Type) -> *AlignOfExpr {
         var *node = unsafe (ctx->alloc<AlignOfExpr>() as *AlignOfExpr)
@@ -2020,7 +2021,7 @@ pub fn type_trait_cxx(k: TypeTraitKind) -> string {
 ///
 pub class TypeTraitExpr derives Expr {
     pub var fact:     TypeTraitKind = TypeTraitKind::None
-    pub var type_arg: *Type
+    pub var type_arg: *Type         = unset_ptr<Type>()
 
     pub static fn create(ctx:      *ASTContext,
                          range:    SourceRange,
@@ -2049,8 +2050,8 @@ pub class TypeTraitExpr derives Expr {
 ///  typeof expr | typeof(expr)
 ///
 pub class TypeOfExpr derives Expr {
-    pub var operand:       *Expr
-    pub var resolved_type: *Type? = &null ///< set by sema.
+    pub var operand:       *Expr  = unset_ptr<Expr>()
+    pub var resolved_type: *Type? = &null             ///< set by sema.
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, operand: *Expr) -> *TypeOfExpr {
         var *node = unsafe (ctx->alloc<TypeOfExpr>() as *TypeOfExpr)
@@ -2091,7 +2092,7 @@ pub class TypeOfExpr derives Expr {
 ///  later pass reads the type's name as a value.
 ///
 pub class OffsetOfExpr derives Expr {
-    pub var operand: *Expr
+    pub var operand: *Expr = unset_ptr<Expr>()
     /// `&operand`: a UnaryOperatorExpr until a lowering rewrites it.
     pub var addr: *Expr?
     /// The type form's type, set by ChainBinding; null for the object form.
@@ -2211,7 +2212,7 @@ pub class OffsetOfExpr derives Expr {
 ///  eval expr forces compile-time evaluation.
 ///
 pub class EvalExpr derives Expr {
-    pub var operand: *Expr
+    pub var operand: *Expr = unset_ptr<Expr>()
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, operand: *Expr) -> *EvalExpr {
         var *node = unsafe (ctx->alloc<EvalExpr>() as *EvalExpr)
@@ -2245,7 +2246,7 @@ pub class EvalExpr derives Expr {
 ///  unsafe expr permits otherwise-restricted operations.
 ///
 pub class UnsafeExpr derives Expr {
-    pub var operand: *Expr
+    pub var operand: *Expr = unset_ptr<Expr>()
     /// The operand was written in parentheses or braces: `unsafe (f(x))`.
     /// The prefix still covers the raw operations inside, but only a call
     /// written directly after it (`unsafe f(x)`) selects an unsafe overload.
@@ -2288,7 +2289,7 @@ pub class UnsafeExpr derives Expr {
 ///  made (c-cpp-memory.mdx, "Memory that belongs to C++").
 ///
 pub class DeleteExpr derives Expr {
-    pub var operand:  *Expr
+    pub var operand:  *Expr = unset_ptr<Expr>()
     pub var is_array: bool  = false
     /// Written `@cxx::delete`: the only form that reaches codegen.
     pub var is_cxx: bool = false
@@ -2429,7 +2430,7 @@ pub class CxxNewExpr derives Expr {
 ///  foo... variadic unpack expansion.
 ///
 pub class PackExpansionExpr derives Expr {
-    pub var operand: *Expr
+    pub var operand: *Expr = unset_ptr<Expr>()
     /// The pack is read again after this expansion on some path (MoveCheck),
     /// so it must not forward (a forward moves each element), and
     /// EmitIR spells it `xs...`, which copies into a by-value parameter.
@@ -2484,8 +2485,8 @@ pub enum CastMode derives u8 {
 ///  expr as unsafe *Derived   (unsafe pointer cast)
 ///
 pub class TypeCastExpr derives Expr {
-    pub var operand: *Expr
-    pub var target:  *Type
+    pub var operand: *Expr = unset_ptr<Expr>()
+    pub var target:  *Type = unset_ptr<Type>()
 
     /// Mirrors `mode == CastMode::Unsafe`; the printer and ClangDiagAdapter
     /// still read the bool.
@@ -2655,9 +2656,9 @@ pub class TypeCastExpr derives Expr {
 ///  Carries original expr + source type + target ABI type for codegen.
 ///
 pub class ImplicitBoundaryCastExpr derives Expr {
-    pub var original:    *Expr
-    pub var source_type: *Type
-    pub var target_type: *Type
+    pub var original:    *Expr = unset_ptr<Expr>()
+    pub var source_type: *Type = unset_ptr<Type>()
+    pub var target_type: *Type = unset_ptr<Type>()
 
     pub static fn create(ctx:         *ASTContext,
                          range:       SourceRange,
@@ -2734,7 +2735,7 @@ pub class ImplicitBoundaryCastExpr derives Expr {
 ///  Source-fidelity only. See ExprKind::ParenExpr.
 ///
 pub class ParenExpr derives Expr {
-    pub var inner: *Expr
+    pub var inner: *Expr = unset_ptr<Expr>()
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, inner: *Expr) -> *ParenExpr {
         var *node = unsafe (ctx->alloc<ParenExpr>() as *ParenExpr)

@@ -83,6 +83,7 @@ import Sema::SemaContext::{
 }
 import Sema::SemaDump::sema_dump_decl_name
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
@@ -141,7 +142,7 @@ extend IndexWalker {
     fn macros_(self, w: *JsonWriter) {
         w->key(SK_MACROS)
         w->begin_array()
-        if (self.ast_() == &null) || (self.ast_()->tcm == &null) {
+        if (is_null_addr(self.ast_())) || (is_null_addr(self.ast_()->tcm)) {
             w->end_array()
             return
         }

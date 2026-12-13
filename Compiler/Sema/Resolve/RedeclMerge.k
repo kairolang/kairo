@@ -280,6 +280,7 @@ import Sema::Type::TypeUtil::{
     TypeUtil,
     constraint_conjuncts,
 }
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// The R pass. One instance per TU per run; no cursors, no stack.
@@ -377,7 +378,7 @@ pub class RedeclMerge {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -409,7 +410,7 @@ pub class RedeclMerge {
     /// redefinition it diagnosed, and re-judging here would double the
     /// error.
     priv fn _merge_cell(self, e: SymbolTable::Entry, in_type_body: bool) {
-        if e.cell == &null {
+        if is_null_addr(e.cell) {
             return
         }
 
@@ -668,7 +669,7 @@ pub class RedeclMerge {
         var rows: [SymbolTable::Entry]
         unwrap!(eb->dc_symbols)->collect_entries(&rows)
         for var i: usize = 0; i < rows.size(); ++i {
-            if rows[i].cell == &null {
+            if is_null_addr(rows[i].cell) {
                 continue
             }
 
@@ -837,7 +838,7 @@ pub class RedeclMerge {
         for var i: usize = 0; i < a->params.size(); ++i {
             var *pa = a->params[i]
             var *pb = b->params[i]
-            if pa == &null || pb == &null || pa->type_ == &null || pb->type_ == &null {
+            if is_null_addr(pa) || is_null_addr(pb) || pa->type_ == &null || pb->type_ == &null {
                 return false
             }
 
@@ -984,7 +985,7 @@ pub class RedeclMerge {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -1007,7 +1008,7 @@ pub class RedeclMerge {
     /// templates only; the body that runs is the specialization's, chosen
     /// by C++ from the emitted `template <>` declaration.
     priv fn _pair_specs(self, e: SymbolTable::Entry, in_type_body: bool) {
-        if e.cell == &null {
+        if is_null_addr(e.cell) {
             return
         }
 
@@ -1141,7 +1142,10 @@ pub class RedeclMerge {
         for var i: usize = 0; i < a->spec_args.size(); ++i {
             var *ta = a->spec_args[i]
             var *tb = b->spec_args[i]
-            if ta == &null || tb == &null || ta->canonical == &null || tb->canonical == &null {
+            if is_null_addr(ta)
+                || is_null_addr(tb)
+                || ta->canonical == &null
+                || tb->canonical == &null {
                 return false
             }
 
@@ -1396,7 +1400,7 @@ pub class RedeclMerge {
         var ms = decl_methods(cls)
         for var i: usize = 0; i < ms.size(); ++i {
             var *m = ms[i]
-            if m == &null || m->is_poisoned() || m->is_operator {
+            if is_null_addr(m) || m->is_poisoned() || m->is_operator {
                 continue
             }
 
@@ -1461,7 +1465,7 @@ pub class RedeclMerge {
         for var i: usize = 0; i < m->params.size(); ++i {
             var *pp = m->params[i]
             var *fp = f->params[i]
-            if pp == &null || fp == &null || pp->is_self != fp->is_self {
+            if is_null_addr(pp) || is_null_addr(fp) || pp->is_self != fp->is_self {
                 return false
             }
 
@@ -1524,14 +1528,14 @@ pub class RedeclMerge {
 
         for var i: usize = 0; i < m->generic_params.size(); ++i {
             var *gp = m->generic_params[i]
-            if gp == &null || gp->is_pack || gp->is_const_param {
+            if is_null_addr(gp) || gp->is_pack || gp->is_const_param {
                 return "of a method with a pack or value parameter"
             }
         }
 
         var cgs = decl_generic_params(cls)
         for var i: usize = 0; i < cgs.size(); ++i {
-            if cgs[i] == &null || cgs[i]->is_pack || cgs[i]->is_const_param {
+            if is_null_addr(cgs[i]) || cgs[i]->is_pack || cgs[i]->is_const_param {
                 return "of a member of a class with a pack or value parameter"
             }
         }
@@ -1578,7 +1582,7 @@ pub class RedeclMerge {
 
         if egs.size() == 0 {
             for var i: usize = 0; i < rt->args.size(); ++i {
-                if rt->args[i] == &null || rt->args[i]->is_dependent() {
+                if is_null_addr(rt->args[i]) || rt->args[i]->is_dependent() {
                     return false
                 }
 
@@ -1650,7 +1654,7 @@ pub class RedeclMerge {
             var ok          = true
             for var j: usize = 0; j < s->spec_args.size(); ++j {
                 var *a = s->spec_args[j]
-                if a == &null || a->canonical == &null || unwrap!(a->canonical)->is_dependent() {
+                if is_null_addr(a) || a->canonical == &null || unwrap!(a->canonical)->is_dependent() {
                     ok = false
                     break
                 }
@@ -1747,7 +1751,7 @@ pub class RedeclMerge {
 
             for var j: usize = 0; j < f->generic_params.size(); ++j {
                 var *gp = f->generic_params[j]
-                if gp == &null || gp->is_pack || gp->is_const_param {
+                if is_null_addr(gp) || gp->is_pack || gp->is_const_param {
                     self._member_refuse(
                         f,
                         tu.decl_name(f),
@@ -1786,7 +1790,7 @@ pub class RedeclMerge {
         for var i: usize = 0; i < p->params.size(); ++i {
             var *pp = p->params[i]
             var *sp = s->params[i]
-            if pp == &null || sp == &null || pp->type_ == &null || sp->type_ == &null {
+            if is_null_addr(pp) || is_null_addr(sp) || pp->type_ == &null || sp->type_ == &null {
                 return false
             }
 
@@ -1819,11 +1823,11 @@ pub class RedeclMerge {
         for var i: usize = 0; i < p->generic_params.size(); ++i {
             var *gp = p->generic_params[i]
             var *a  = s->spec_args[i]
-            if gp == &null || gp->is_pack || gp->is_const_param {
+            if is_null_addr(gp) || gp->is_pack || gp->is_const_param {
                 return &null
             }
 
-            if a == &null || a->canonical == &null || unwrap!(a->canonical)->is_dependent() {
+            if is_null_addr(a) || a->canonical == &null || unwrap!(a->canonical)->is_dependent() {
                 return &null
             }
         }
@@ -1915,7 +1919,7 @@ pub class RedeclMerge {
     priv fn _merge_out_of_line(self, tu: *TranslationUnit) {
         for var i: usize = 0; i < tu->out_of_line.size(); ++i {
             var *d = *tu->out_of_line.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -2002,7 +2006,7 @@ pub class RedeclMerge {
                 // The note names that cause; nothing reports it later.
                 for var i: usize = 0; i < f->params.size(); ++i {
                     var *pd = f->params[i]
-                    if pd != &null && pd->type_ != &null && unwrap!(pd->type_)->waits_for_fold() {
+                    if !is_null_addr(pd) && pd->type_ != &null && unwrap!(pd->type_)->waits_for_fold() {
                         b.note(
                             DiagCode(DiagID::R001N),
                             pd->range.start,
@@ -2055,7 +2059,7 @@ pub class RedeclMerge {
             // its body resolves and uses of the method do not cascade.
             for var j: usize = 0; j < f->params.size(); ++j {
                 var *p = f->params[j]
-                if p == &null || p->default_val == &null {
+                if is_null_addr(p) || p->default_val == &null {
                     continue
                 }
 
@@ -2159,7 +2163,7 @@ pub class RedeclMerge {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -2317,7 +2321,7 @@ pub class RedeclMerge {
         for var i: usize = 0; i < a->params.size(); ++i {
             var *pa = a->params[i]
             var *pb = b->params[i]
-            if pa == &null || pb == &null || pa->type_ == &null || pb->type_ == &null {
+            if is_null_addr(pa) || is_null_addr(pb) || pa->type_ == &null || pb->type_ == &null {
                 return false
             }
 
@@ -2465,7 +2469,7 @@ pub class RedeclMerge {
         for var i: usize = 0; i < a->params.size(); ++i {
             var *pa = a->params[i]
             var *pb = b->params[i]
-            if pa == &null || pb == &null {
+            if is_null_addr(pa) || is_null_addr(pb) {
                 return false
             }
 
@@ -2642,7 +2646,7 @@ pub class RedeclMerge {
                 continue
             }
 
-            if c->rhs == &null || c->rhs->canonical == &null {
+            if is_null_addr(c->rhs) || c->rhs->canonical == &null {
                 return false
             }
 
@@ -2795,7 +2799,7 @@ pub class RedeclMerge {
         for var i: usize = 0; i < a->params.size(); ++i {
             var *pa = a->params[i]
             var *pb = b->params[i]
-            if pa == &null || pb == &null {
+            if is_null_addr(pa) || is_null_addr(pb) {
                 return
             }
 
@@ -2922,8 +2926,8 @@ pub class RedeclMerge {
         // A mode difference is a C++ difference (`T` vs `T&` vs `T&&`): no
         // collision possible, whatever the types lower to.
         for var i: usize = 0; i < a->params.size(); ++i {
-            if a->params[i] != &null
-                && b->params[i] != &null
+            if !is_null_addr(a->params[i])
+                && !is_null_addr(b->params[i])
                 && a->params[i]->mode != b->params[i]->mode {
                 return
             }
@@ -2976,7 +2980,7 @@ pub class RedeclMerge {
         var first = true
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -2998,7 +3002,7 @@ pub class RedeclMerge {
         var first = true
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -3153,7 +3157,7 @@ pub class RedeclMerge {
         for var i: usize = 0; i < cur->params.size(); ++i {
             var *pp = prev->params[i]
             var *pc = cur->params[i]
-            if pp == &null || pc == &null {
+            if is_null_addr(pp) || is_null_addr(pc) {
                 continue
             }
 
@@ -3561,7 +3565,7 @@ pub class RedeclMerge {
 
             for var i: usize = 0; i < inner->dc_decls.size(); ++i {
                 var *nd = *inner->dc_decls.get(i)
-                if nd == &null {
+                if is_null_addr(nd) {
                     continue
                 }
 

@@ -32,6 +32,7 @@ import AST::Printer::PrintCore::{
     Color,
     PrintOptions,
 }
+import Support::NullAddr::is_null_addr
 import std::io
 
 pub class TypePrinter {
@@ -139,7 +140,7 @@ pub class ASTPrinter {
             return "<null TranslationUnit>"
         }
 
-        if tu->ctx == &null {
+        if is_null_addr(tu->ctx) {
             return "<TranslationUnit with no ASTContext>"
         }
 
@@ -169,7 +170,7 @@ pub class ASTPrinter {
         var n     = prog->items.size()
         for var i: usize = 0; i < n; ++i {
             var *item = prog->items.get(i)
-            if item == &null {
+            if is_null_addr(item) {
                 continue
             }
 

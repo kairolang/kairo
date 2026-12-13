@@ -62,6 +62,7 @@ import Renderer::*
 import Resolution::ModulePath::*
 import Support::Ascii::copy_strings
 import Support::FileIO::Path::*
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::*
 import Tooling::ParseAPI::*
 import Tooling::ToolDiagnostics::*
@@ -166,7 +167,7 @@ fn tree_dump(const u: Parsed) -> string {
     var *prog        = unwrap!(unwrap!(u.tu)->program)
     for var i: usize = 0; i < prog->items.size(); ++i {
         var *item = prog->items.get(i)
-        if item == &null {
+        if is_null_addr(item) {
             continue
         }
 

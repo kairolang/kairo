@@ -103,6 +103,7 @@ import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
 import Support::Spelling::{
     no_spelling_match,
     quoted_alternatives,
@@ -162,7 +163,7 @@ pub class ReachedFiles {
             work.pop()
             for var i: usize = 0; i < t->import_edges.size(); ++i {
                 var *ed = t->import_edges.get(i)
-                if ed == &null || !seen.insert(ed->target_fid as u64).second {
+                if is_null_addr(ed) || !seen.insert(ed->target_fid as u64).second {
                     continue
                 }
 
@@ -171,7 +172,7 @@ pub class ReachedFiles {
                     continue
                 }
 
-                if sc->g != &null && sc->g->is_builtin_fid(ed->target_fid) {
+                if !is_null_addr(sc->g) && sc->g->is_builtin_fid(ed->target_fid) {
                     continue
                 }
 
@@ -253,7 +254,7 @@ pub class NameSuggester {
         var pack       = false
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -469,7 +470,7 @@ pub class NameSuggester {
         unwrap!(tu->import_overlay)->collect_rows(&rows)
         for var r: usize = 0; r < rows.size(); ++r {
             var *e = rows[r].entry
-            if e == &null {
+            if is_null_addr(e) {
                 continue
             }
 
@@ -852,7 +853,7 @@ pub fn insert_import_fixit(sc:         *SemaContext,
     var found       = false
     for var i: usize = 0; i < tu->imports.size(); ++i {
         var *d = *tu->imports.get(i)
-        if d == &null || (!d->range.start.is_valid()) {
+        if is_null_addr(d) || (!d->range.start.is_valid()) {
             continue
         }
 

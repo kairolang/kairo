@@ -71,6 +71,7 @@ import Sema::Check::Move::State::{
 }
 import Sema::Check::Move::Transfers
 import Sema::Check::PatternSpace::PatternSpace
+import Support::NullAddr::is_null_addr
 
 extend MoveCheck {
     /// `var (x, y) = t`: each binder takes its part of the value. A value
@@ -84,7 +85,7 @@ extend MoveCheck {
                                 n: *Statements::DestructuringDeclStmt) -> *Statements::DestructuringDeclStmt {
         var out = self._base_traverse_destructuring_decl_stmt(n)
 
-        if n->value == &null
+        if is_null_addr(n->value)
             || n->value->is_poisoned()
             || !moves_on_pass(self.sc, n->value->type_) {
             return out
@@ -93,7 +94,7 @@ extend MoveCheck {
         var in_place = false
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var *b = n->bindings.get(i)
-            if b != &null && b->shorthand.has(Statements::BindingShorthand::Pointer) {
+            if !is_null_addr(b) && b->shorthand.has(Statements::BindingShorthand::Pointer) {
                 in_place = true
             }
         }
@@ -105,7 +106,7 @@ extend MoveCheck {
 
         for var i: usize = 0; i < n->bindings.size(); ++i {
             var *b = n->bindings.get(i)
-            if b == &null
+            if is_null_addr(b)
                 || b->is_discard
                 || b->shorthand.has(Statements::BindingShorthand::Pointer)
                 || b->decl == &null

@@ -83,6 +83,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 
 pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
     pub var  sc:  *SemaContext
@@ -112,7 +113,7 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
     /// # entry points
 
     fn visit_function_decl(self, n: *FunctionDecl) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 
@@ -166,7 +167,7 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
     }
 
     fn visit_closure_expr(self, n: *ClosureExpr) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 
@@ -222,10 +223,10 @@ pub class ReturnPathCheck derives RecursiveASTVisitor<ReturnPathCheck> {
     /// blocks); null when its last statement is anything else.
     priv fn _tail_call(self, body: *CompoundStmt) -> *CallExpr? {
         var *b = body
-        while b != &null {
+        while !is_null_addr(b) {
             var s: *Stmt? = null
             for var i: usize = b->body.size(); i > 0; --i {
-                if b->body[i - 1] != &null {
+                if !is_null_addr(b->body[i - 1]) {
                     s = b->body[i - 1]
                     break
                 }

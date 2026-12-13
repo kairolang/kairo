@@ -122,6 +122,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
@@ -301,7 +302,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
     /// # frame management (mirrors NameResolution)
 
     fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -310,7 +311,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
         self._frames.push(ShadowFrame())
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = n->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -329,7 +330,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
     }
 
     fn traverse_closure_expr(self, n: *ClosureExpr) -> *ClosureExpr {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -338,7 +339,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
         self._frames.push(ShadowFrame())
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = n->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -357,7 +358,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
     }
 
     fn traverse_compound_stmt(self, n: *CompoundStmt) -> *CompoundStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -385,7 +386,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
     /// The initializer is walked FIRST, so `var x = x` sees the OUTER x and
     /// the shadow check runs against the world this name is about to hide.
     fn traverse_variable_decl(self, n: *VariableDecl) -> *VariableDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -404,7 +405,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
     /// ## statement-level binders
 
     fn traverse_ranged_for_stmt(self, n: *RangedForStmt) -> *RangedForStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -427,7 +428,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
     }
 
     fn traverse_indexed_for_stmt(self, n: *IndexedForStmt) -> *IndexedForStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -440,11 +441,11 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
             n->init = self.dyn()->dispatch_stmt(n->init)
         }
 
-        if n->cond != &null {
+        if !is_null_addr(n->cond) {
             n->cond = unwrap!(self.dyn()->dispatch_expr(n->cond))
         }
 
-        if n->update != &null {
+        if !is_null_addr(n->update) {
             n->update = unwrap!(self.dyn()->dispatch_expr(n->update))
         }
 
@@ -457,7 +458,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
     }
 
     fn traverse_context_binding_stmt(self, n: *ContextBindingStmt) -> *ContextBindingStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -465,7 +466,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
             return n
         }
 
-        if n->value != &null {
+        if !is_null_addr(n->value) {
             n->value = unwrap!(self.dyn()->dispatch_expr(n->value))
         }
 
@@ -483,7 +484,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
     /// not a scope), so no frame push.
     fn traverse_destructuring_decl_stmt(self, n: *DestructuringDeclStmt)
             -> *DestructuringDeclStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -491,7 +492,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
             return n
         }
 
-        if n->value != &null {
+        if !is_null_addr(n->value) {
             n->value = unwrap!(self.dyn()->dispatch_expr(n->value))
         }
 
@@ -500,7 +501,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
     }
 
     fn traverse_try_catch_stmt(self, n: *TryCatchStmt) -> *TryCatchStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -531,7 +532,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
     }
 
     fn traverse_try_catch_expr(self, n: *TryCatchExpr) -> *TryCatchExpr {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -539,7 +540,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
             return n
         }
 
-        if n->try_expr != &null {
+        if !is_null_addr(n->try_expr) {
             n->try_expr = unwrap!(self.dyn()->dispatch_expr(n->try_expr))
         }
 
@@ -562,7 +563,7 @@ pub class ShadowCheck derives RecursiveASTVisitor<ShadowCheck> {
     }
 
     fn traverse_match_case(self, mc: *MatchCase) {
-        if mc == &null {
+        if is_null_addr(mc) {
             return
         }
 

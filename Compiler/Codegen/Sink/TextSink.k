@@ -31,6 +31,7 @@ import Support::Ascii::{
     trim_start,
     utf8_next,
 }
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenCacheManager::TokenCacheManager
 import Token::TokenText::TokenText
@@ -358,7 +359,7 @@ pub class TextSink derives EmitSink {
 
     /// The first located token of the line names the line (line mode).
     priv fn _note(self, at: SourceRange) {
-        if (!self.line_mode) || (!at.start.is_valid()) || (self._sm == &null) {
+        if (!self.line_mode) || (!at.start.is_valid()) || (is_null_addr(self._sm)) {
             return
         }
 
@@ -1454,7 +1455,7 @@ pub class TextSink derives EmitSink {
     priv fn _doc_above_(self, k: usize, top: *usize) -> [string] {
         var rev:  [string]
         var none: [string]
-        if (self._home_fid == u32::MAX) || (self._sm == &null) {
+        if (self._home_fid == u32::MAX) || (is_null_addr(self._sm)) {
             return none
         }
 

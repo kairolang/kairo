@@ -50,6 +50,7 @@ import Support::Ascii::{
 }
 import Support::FileIO::AtomicFile::publish_bytes
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
 
 pub class EmitCXXHeader {
     priv var _ctx:       *ASTContext
@@ -138,7 +139,7 @@ pub class EmitCXXHeader {
         ts.line_mode = self.line_directives
         ts.self_path = self.header_name.copy()
         ts.layout    = self.layout && self.line_directives
-        if ts.layout && (self._ctx->sm != &null) {
+        if ts.layout && (!is_null_addr(self._ctx->sm)) {
             ts.home_path = self._ctx->sm->get_filename(tu->fid)
         }
 

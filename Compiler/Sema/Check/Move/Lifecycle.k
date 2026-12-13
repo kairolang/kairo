@@ -28,15 +28,25 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
 import AST::Context::DeclContext::DeclContextKind
-import AST::Node::Base::Decl
+import AST::DeclFacts::holds_unset_fields
+import AST::ExprFacts::callee_expr_decl
+import AST::Node::Base::{
+    Decl,
+    Expr,
+    Type,
+}
 import AST::Node::CanonicalNodes::canon_unqual
 import AST::Node::Casting::{
     cast,
     dyn_cast,
+    dyn_cast_if_present,
     isa,
+    isa_and_present,
 }
 import AST::Node::Declarations::{
+    ClassDecl,
     ParamDecl,
+    StructDecl,
     VariableDecl,
 }
 import AST::Node::Expressions
@@ -46,6 +56,7 @@ import AST::Node::PrimaryExpressions::{
 }
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
+import Location::SourceRange::SourceRange
 import Optimize::LocalDisposition::{
     disarm_storage_refusal,
     local_has_dtor,
@@ -60,8 +71,13 @@ import Sema::Check::Move::State::{
     MoveKind,
     MovedPart,
     move_kind_empty,
+    path_within,
 }
-import Sema::Type::Substitution::Substitution
+import Sema::Type::Substitution::{
+    Substitution,
+    UnsetParts,
+}
+import Support::NullAddr::is_null_addr
 
 extend MoveCheck {
     /// The state a whole assignment to `pl` meets, from a move of it
@@ -130,8 +146,10 @@ extend MoveCheck {
             return false
         }
 
+        // a record that leaves a field with no value to assume unset is
+        // built: delayed init follows that field instead (_mark_unset)
         var *t? = unwrap!(vd->type_)->canonical
-        if Substitution(self.sc).why_no_default(t).is_empty() {
+        if Substitution(self.sc).why_no_default_leaving_unset(t).is_empty() {
             return false
         }
 
@@ -501,6 +519,268 @@ extend MoveCheck {
         )->child_first(mp.at)
         if v != &null {
             b.insert(v->range.end, " = ...", "initialize it")
+        }
+
+        b.emit()
+        n->poison()
+        self.n_errored += 1
+    }
+
+    /// `d` is a local whose fields delayed init follows from its
+    /// construction to their first read: one with no static storage
+    /// (holds_unset_fields). Its marks live in the walk's state like a
+    /// move's, so a join keeps a field unset on either path unset.
+    prot fn _tracks_unset(self, d: *Decl?) -> bool {
+        var *v? = dyn_cast_if_present<VariableDecl>(d)
+        if v == &null || !holds_unset_fields(v) {
+            return false
+        }
+
+        // a closure's by-pointer capture: a field it leaves unset would be
+        // the enclosing body's, which this walk does not reach
+        for var i: usize = 0; i < self._caps.size(); ++i {
+            if self._caps[i] == d {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// The Kairo record behind `t` whose implicit default construction or
+    /// braces may leave a field unset: it declares no constructor and is
+    /// not a tuple. Null otherwise.
+    priv fn _unset_record(self, t: *Type?) -> *Decl? {
+        var *rd? = self._tu.default_record(t)
+        if rd == &null || self._tu.is_tuple_decl(rd) || self._tu.declares_ctor(unwrap!(rd)) {
+            return &null
+        }
+
+        return rd
+    }
+
+    /// `e` is `R()` of a record that declares no constructor: its implicit
+    /// default constructor, which may leave a field unset.
+    priv fn _implicit_default_call(self, e: *Expr) -> bool {
+        var *ce? = dyn_cast<Expressions::CallExpr>(e)
+        if ce == &null
+            || ce->args.size() != 0
+            || ce->ctor_decl != &null
+            || is_null_addr(ce->callee) {
+            return false
+        }
+
+        var *cd? = callee_expr_decl(ce->callee)
+        return (isa_and_present<ClassDecl>(cd) || isa_and_present<StructDecl>(cd))
+            && self._unset_record(e->type_) != &null
+    }
+
+    /// What the value `e0` leaves unset, appended to `s.unset` under
+    /// `prefix` ("" or "f."): the fields braces leave out, what `R()`
+    /// builds from nothing, and the same in braces or `R()` given as a
+    /// field of such braces. Each such node is recorded as followed
+    /// (`_unset_seen`), so it is not a use at once.
+    priv fn _unset_parts(self, e0: *Expr?, const prefix: string, @inout s: Substitution) {
+        var *e? = self._tu.strip_parens(e0)
+        if e == &null || e->type_ == &null || e->is_poisoned() {
+            return
+        }
+
+        var braces = isa<Expressions::NamedInitializerExpr>(e)
+            || isa<Expressions::AnonInitializerExpr>(e)
+        if braces {
+            var *rd? = self._unset_record(e->type_)
+            if rd == &null {
+                return
+            }
+
+            self._unset_seen.insert(e as usize as u64)
+            var fs = s.omitted_fields(unwrap!(e), unwrap!(rd))
+            for var i: usize = 0; i < fs.size(); ++i {
+                s.collect_unset_field(
+                    e->type_,
+                    fs[i],
+                    prefix.copy() + self.sc->ctx->get_spelling(fs[i]->name),
+                )
+            }
+
+            var given = if (isa<Expressions::NamedInitializerExpr>(
+                            e,
+                        )) => (cast<Expressions::NamedInitializerExpr>(e)->fields)
+                        else => cast<Expressions::AnonInitializerExpr>(e)->fields
+            for var j: usize = 0; j < given.size(); ++j {
+                var *fl = given.get(j)
+                if fl->value != &null {
+                    self._unset_parts(
+                        fl->value,
+                        prefix.copy() + self.sc->ctx->get_spelling(fl->name) + ".",
+                        &s,
+                    )
+                }
+            }
+
+            return
+        }
+
+        if self._implicit_default_call(unwrap!(e)) {
+            self._unset_seen.insert(e as usize as u64)
+            s.collect_unset(e->type_, prefix)
+        }
+    }
+
+    /// What the declaration `n` leaves unset: what its initializer leaves
+    /// (_unset_parts), or what `var n: R` builds from nothing when `R` is a
+    /// record that leaves a field unset. Empty for a local whose fields
+    /// nothing follows.
+    prot fn _local_unset_parts(self, n: *VariableDecl) -> UnsetParts {
+        var s = Substitution(self.sc)
+        if !self._tracks_unset(n) || n->is_poisoned() {
+            return UnsetParts()
+        }
+
+        if n->init != &null {
+            self._unset_parts(n->init, "", &s)
+        } else if !n->starts_empty
+            && n->type_ != &null
+            && self._unset_record(unwrap!(n->type_)->canonical) != &null
+            && !s.collect_unset(unwrap!(n->type_)->canonical, "") {
+            // not built: the declaration is InitCheck's error
+            return UnsetParts()
+        }
+
+        return s.unset
+    }
+
+    /// What the value assigned to the place `pl` leaves unset, under the
+    /// place's path: `r = R{}` or `r.inner = Inner{}` of a local whose
+    /// fields delayed init follows. Empty for any other store.
+    prot fn _assign_unset_parts(self, const pl: MovePlace, rhs: *Expr?) -> UnsetParts {
+        var s = Substitution(self.sc)
+        if !self._tracks_unset(pl.d) || !pl.whole || pl.elem || pl.has_ptr {
+            return UnsetParts()
+        }
+
+        self._unset_parts(
+            rhs,
+            if (pl.path.size() == 0) => ("") else => pl.path.copy() + ".",
+            &s,
+        )
+
+        return s.unset
+    }
+
+    /// Each part of `unset` is a field of the local `d` left unset by the
+    /// construction at `at`, until a store to it (MoveState::clear).
+    prot fn _mark_unset(self, d: *Decl, const unset: UnsetParts, at: SourceRange) {
+        if self._st.dead {
+            return
+        }
+
+        var nm = self._tu.decl_name(d)
+        for var i: usize = 0; i < unset.paths.size(); ++i {
+            var mp = MovedPart()
+            mp.d     = d
+            mp.path  = unset.paths[i].copy()
+            mp.shown = nm.copy() + "." + unset.paths[i]
+            mp.at    = at
+            mp.how   = unset.whys[i].copy()
+            mp.kind  = MoveKind::Unset
+            mp.field = unset.fields[i]
+            self._st.mark(mp)
+        }
+    }
+
+    /// The braces or `R()` `e`, outside a local whose fields delayed init
+    /// follows, leave a field unset: the value is used whole where it is
+    /// built (an argument, a return, a global's initializer, a field's
+    /// default), so that field is read before anything can set it: SC179E
+    /// at `e`.
+    prot fn _unset_whole_use(self, e: *Expr) {
+        if e->is_poisoned() || e->type_ == &null || self._unset_seen.count(e as usize as u64) != 0 {
+            return
+        }
+
+        var s = Substitution(self.sc)
+        if isa<Expressions::NamedInitializerExpr>(e) || isa<Expressions::AnonInitializerExpr>(e) {
+            var *rd? = self._unset_record(e->type_)
+            if rd == &null {
+                return
+            }
+
+            var fs = s.omitted_fields(e, unwrap!(rd))
+            for var i: usize = 0; i < fs.size(); ++i {
+                s.collect_unset_field(
+                    e->type_,
+                    fs[i],
+                    self.sc->ctx->get_spelling(fs[i]->name),
+                )
+            }
+        } else if self._implicit_default_call(e) {
+            s.collect_unset(e->type_, "")
+        }
+
+        if s.unset.size() == 0 {
+            return
+        }
+
+        var path = s.unset.paths[0].copy()
+        var ty   = self._tu.str(e->type_)
+        var b = self.sc->diag->report(
+            DiagID::SC179E,
+            e->range.start,
+            f"this '{ty}' is used before its field '{path}' is set, and {s.unset.whys[0]}; give '{path}' a value here, or build the value in a local and set '{path}' before using it",
+        )
+
+        b.first(e->range)
+        var *f = s.unset.fields[0]
+        b.note(
+            DiagCode(DiagID::SC179N),
+            f->range.start,
+            f"'{self.sc->ctx->get_spelling(f->name)}' is declared here without an initializer",
+        )->child_first(f->range)
+        b.emit()
+        e->poison()
+        self.n_errored += 1
+    }
+
+    /// A read of the local `n` names, at `path` (`shown` its source text),
+    /// that touches the field `mp` left unset by its construction: SC179E at
+    /// the read, the construction and the field in the notes. A store to
+    /// the field before the read sets it.
+    prot fn _unset_use(self,
+                       n:           *NamedIdentExpr,
+                       const mp:    MovedPart,
+                       const path:  string,
+                       const shown: string) {
+        var read = if (shown.size() == 0) => (self.sc->ctx->get_spelling(
+                       n->name,
+                   ))
+                   else => shown.copy()
+        var msg = f"'{mp.shown}' is used before it is set"
+        if !path_within(path, mp.path) {
+            // the read holds the field: name it from the read's place
+            var rel = ""
+            var from = if (path.size() == 0) => (0 as usize) else => path.size() + 1
+            for var k: usize = from; k < mp.path.size(); ++k {
+                rel.push(mp.path.data()[k])
+            }
+
+            msg = f"'{read}' is used before its field '{rel}' is set"
+        }
+
+        var b = self.sc->diag->report(DiagID::SC179E, n->range.start, msg)
+        b.first(n->range)
+        b.note(
+            DiagCode(DiagID::SC179N),
+            mp.at.start,
+            f"'{mp.shown}' is left unset here, and {mp.how}; set it on every path before this use",
+        )->child_first(mp.at)
+        if mp.field != &null {
+            b.note(
+                DiagCode(DiagID::SC179N),
+                unwrap!(mp.field)->range.start,
+                f"'{self._tu.decl_name(mp.field)}' is declared here without an initializer",
+            )->child_first(unwrap!(mp.field)->range)
         }
 
         b.emit()

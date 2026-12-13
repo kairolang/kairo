@@ -65,6 +65,7 @@ import Sema::Resolve::MemberLookup::{
 import Sema::SemaContext::SemaContext
 import Sema::Type::ArgumentDeduction::Deduction
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 
 pub class FinalExtensionCheck {
     pub var  sc:  *SemaContext
@@ -159,7 +160,9 @@ pub class FinalExtensionCheck {
     /// its blocks as any file does.
     priv fn _judged(self, x: *ExtensionDecl) -> bool {
         var fid = self._tu.fid_of(x)
-        return fid == self.sc->ctx->fid || self.sc->g == &null || !self.sc->g->is_builtin_fid(fid)
+        return fid == self.sc->ctx->fid
+            || is_null_addr(self.sc->g)
+            || !self.sc->g->is_builtin_fid(fid)
     }
 
     /// Final block `f` closes target `c`: the same type when `f` is not

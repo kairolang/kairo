@@ -51,6 +51,7 @@ import Sema::Check::Move::Panics
 import Sema::Check::Move::Patterns
 import Sema::Check::Move::Returns
 import Sema::Check::Move::State::move_join
+import Support::NullAddr::is_null_addr
 
 extend MoveCheck {
     prot fn _walk_stmt(self, sn: *Stmt?) -> *Stmt? {
@@ -192,14 +193,14 @@ extend MoveCheck {
                     n->cond,
                     n->body,
                     n->update,
-                    n->cond != &null && !self._is_true_literal(n->cond),
+                    !is_null_addr(n->cond) && !self._is_true_literal(n->cond),
                     &null,
                 )
 
                 return s
             } case StmtKind::MatchStmt {
                 var *n = cast<Statements::MatchStmt>(s)
-                if n->scrutinee != &null {
+                if !is_null_addr(n->scrutinee) {
                     self.dispatch_expr(n->scrutinee)
                 }
 
@@ -258,7 +259,7 @@ extend MoveCheck {
                 return s
             } case StmtKind::PanicStmt {
                 var *n = cast<Statements::PanicStmt>(s)
-                if n->payload != &null {
+                if !is_null_addr(n->payload) {
                     self.dispatch_expr(n->payload)
                 }
 
@@ -269,7 +270,7 @@ extend MoveCheck {
                 var *n = cast<Statements::LabeledStmt>(s)
                 self._pending_has_label = true
                 self._pending_label     = n->label
-                if n->inner != &null {
+                if !is_null_addr(n->inner) {
                     self.dispatch_stmt(n->inner)
                 }
 

@@ -83,6 +83,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 
 pub class ParamNearMiss {
     pub var  sc:  *SemaContext
@@ -223,16 +224,16 @@ pub class ParamNearMiss {
     pub fn core_spelling(self, written: *Type) -> string {
         var *w = written
         var n  = 0u32
-        while w != &null && n < 16 {
+        while !is_null_addr(w) && n < 16 {
             n = n + 1
             var *nt? = dyn_cast<NullableType>(w)
-            if nt != &null && nt->inner != &null {
+            if nt != &null && !is_null_addr(nt->inner) {
                 w = nt->inner
                 continue
             }
 
             var *pt? = dyn_cast<PointerType>(w)
-            if pt != &null && pt->pointee != &null {
+            if pt != &null && !is_null_addr(pt->pointee) {
                 w = pt->pointee
                 continue
             }
@@ -241,7 +242,7 @@ pub class ParamNearMiss {
         }
 
         var *ctx = self.sc->ctx
-        if w == &null || ctx == &null || (!w->range.is_valid()) {
+        if is_null_addr(w) || is_null_addr(ctx) || (!w->range.is_valid()) {
             return self._tu.str(canon_unqual(self.core(written->canonical, &n)))
         }
 
@@ -285,7 +286,7 @@ pub class ParamNearMiss {
 
     pub fn self_const(self, f: *FunctionDecl) -> bool {
         var *p = f->params[0]
-        return p != &null
+        return !is_null_addr(p)
             && p->type_ != &null
             && unwrap!(p->type_)->canonical != &null
             && canon_has_const(unwrap!(p->type_)->canonical)
@@ -296,7 +297,7 @@ pub class ParamNearMiss {
     pub fn dependent_sig(self, f: *FunctionDecl, first: usize) -> bool {
         for var i: usize = first; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null || p->type_ == &null || unwrap!(p->type_)->canonical == &null || p->is_pack {
+            if is_null_addr(p) || p->type_ == &null || unwrap!(p->type_)->canonical == &null || p->is_pack {
                 return true
             }
 

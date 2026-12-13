@@ -67,6 +67,7 @@ import Config::ResourceLayout::ResourceLayout
 import Resolution::ImportProbe::ImportResolver
 import Resolution::SearchRoot::module_dir_at_or_above
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
 
 /// The directory of the module `file` belongs to: the nearest directory at
 /// or above it that holds a `module.k`, or "" when none does. The walk is
@@ -90,19 +91,19 @@ pub fn module_dir_of_path(const file: string, res: *ImportResolver?) -> string {
 /// rows of Config/LibraryRoots.k), whose unmarked declarations keep the old
 /// rule until they are marked.
 priv fn _is_lib_tu(tu: *TranslationUnit?) -> bool {
-    if tu == &null || tu->ctx == &null {
+    if tu == &null || is_null_addr(tu->ctx) {
         return false
     }
 
     // TODO(DEFAULT-VIS): drop this exemption once Lib/builtin and Lib/std
     // write `pub` on what they export (pending that change; the spec default would
     // make every string method private to its module today).
-    if tu->global_scope != &null && tu->global_scope->is_builtin_fid(tu->fid) {
+    if !is_null_addr(tu->global_scope) && tu->global_scope->is_builtin_fid(tu->fid) {
         return true
     }
 
     var *ci = tu->ctx->ci
-    if ci == &null || tu->ctx->sm == &null {
+    if is_null_addr(ci) || is_null_addr(tu->ctx->sm) {
         return false
     }
 
@@ -131,7 +132,7 @@ pub fn is_library_tu(tu: *TranslationUnit?) -> bool {
 /// Records `tu`'s facts. The driver calls it for every TU of a build
 /// before Sema runs; nothing else writes them.
 pub fn stamp_tu_visibility(tu: *TranslationUnit?) {
-    if tu == &null || tu->ctx == &null {
+    if tu == &null || is_null_addr(tu->ctx) {
         return
     }
 
@@ -141,7 +142,7 @@ pub fn stamp_tu_visibility(tu: *TranslationUnit?) {
     }
 
     tu->is_lib_tu = _is_lib_tu(tu)
-    tu->module_dir = if (tu->ctx->sm != &null) => (module_dir_of_path(
+    tu->module_dir = if (!is_null_addr(tu->ctx->sm)) => (module_dir_of_path(
                          tu->ctx->sm->get_filename(tu->fid),
                          tu->ctx->resolver,
                      ))
@@ -151,7 +152,7 @@ pub fn stamp_tu_visibility(tu: *TranslationUnit?) {
 
 /// `tu`'s module directory, or "" when it is in no module.
 pub fn tu_module_dir(tu: *TranslationUnit?) -> string {
-    if tu == &null || tu->is_foreign || tu->ctx == &null {
+    if tu == &null || tu->is_foreign || is_null_addr(tu->ctx) {
         return ""
     }
 
@@ -159,7 +160,7 @@ pub fn tu_module_dir(tu: *TranslationUnit?) -> string {
         return tu->module_dir.copy()
     }
 
-    if tu->ctx->sm == &null {
+    if is_null_addr(tu->ctx->sm) {
         return ""
     }
 
@@ -227,14 +228,14 @@ pub fn target_reexports_to(t:        *OverlayTarget?,
 /// under the old rule (-fdefault-visibility=pub, builtin, std, a C/C++
 /// header), else Protected in a module and Private outside one.
 pub fn tu_default_vis(tu: *TranslationUnit?) -> VisibilityKind {
-    if tu == &null || tu->is_foreign || tu->ctx == &null {
+    if tu == &null || tu->is_foreign || is_null_addr(tu->ctx) {
         return VisibilityKind::Public
     }
 
     var *ci = tu->ctx->ci
     // No invocation is a tool driving the AST on its own (ParseAPI): no
     // flag was given either way, and refusing nothing is the safe answer.
-    if ci == &null || ci->lang.default_vis_pub {
+    if is_null_addr(ci) || ci->lang.default_vis_pub {
         return VisibilityKind::Public
     }
 
@@ -421,7 +422,7 @@ pub fn fn_crosses_tu(f: *Declarations::FunctionDecl?) -> bool {
     }
 
     var d: *Decl = f
-    while d != &null {
+    while !is_null_addr(d) {
         var v = d->visibility
         if v == VisibilityKind::None {
             // A redeclaration chain says it once (AccessCheck::_effective).

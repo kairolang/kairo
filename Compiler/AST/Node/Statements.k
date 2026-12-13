@@ -38,6 +38,7 @@ import Support::FlagSet::{
     FlagBit,
     FlagSet,
 }
+import Support::NullAddr::unset_ptr
 import Token::Token::Token
 
 ///
@@ -273,7 +274,7 @@ pub fn ffi_lang_of_literal(const text: string) -> FFILang {
 ///  An expression in statement position; its value is discarded.
 ///
 pub class ExpressionStmt derives Stmt {
-    pub var expr: *Expr
+    pub var expr: *Expr = unset_ptr<Expr>()
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, expr: *Expr?) -> *ExpressionStmt {
         var *node = unsafe (ctx->alloc<ExpressionStmt>() as *ExpressionStmt)
@@ -311,7 +312,7 @@ pub class ExpressionStmt derives Stmt {
 ///  Wraps a declaration appearing inside a function body.
 ///
 pub class DeclStmt derives Stmt {
-    pub var decl: *Decl
+    pub var decl: *Decl = unset_ptr<Decl>()
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, decl: *Decl) -> *DeclStmt {
         var *node = unsafe (ctx->alloc<DeclStmt>() as *DeclStmt)
@@ -467,7 +468,7 @@ pub class ContinueStmt derives Stmt {
 ///  Only legal in functions carrying the `panic` specifier (sema-checked).
 ///
 pub class PanicStmt derives Stmt {
-    pub var payload: *Expr
+    pub var payload: *Expr = unset_ptr<Expr>()
     /// `panic e` of a catch arm's binding: a re-panic of the caught error,
     /// which keeps its ORIGINAL site (Compiler/Spec/Panic.md#inference): PanicLowering
     /// forwards word 0 as it is instead of writing a new site. The arm's
@@ -511,7 +512,7 @@ pub class PanicStmt derives Stmt {
 ///  Only legal in functions returning a `yield T` type (sema-checked).
 ///
 pub class YieldStmt derives Stmt {
-    pub var value: *Expr
+    pub var value: *Expr = unset_ptr<Expr>()
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, value: *Expr) -> *YieldStmt {
         var *node = unsafe (ctx->alloc<YieldStmt>() as *YieldStmt)
@@ -551,8 +552,8 @@ pub class YieldStmt derives Stmt {
 ///  `message` is the optional second operand.
 ///
 pub class RuntimeAssertStmt derives Stmt {
-    pub var condition: *Expr
-    pub var message:   *Expr? ///< null if no message operand.
+    pub var condition: *Expr  = unset_ptr<Expr>()
+    pub var message:   *Expr?                     ///< null if no message operand.
 
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
@@ -598,8 +599,8 @@ pub class RuntimeAssertStmt derives Stmt {
 ///  `stmt` of an EvalBlockDecl.
 ///
 pub class StaticAssertStmt derives Stmt {
-    pub var condition: *Expr
-    pub var message:   *Expr? ///< null if no message operand.
+    pub var condition: *Expr  = unset_ptr<Expr>()
+    pub var message:   *Expr?                     ///< null if no message operand.
 
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,
@@ -743,7 +744,7 @@ pub struct DispatchCase {
 }
 
 pub class SwitchDispatchStmt derives Stmt {
-    pub var value:          *Expr
+    pub var value:          *Expr                    = unset_ptr<Expr>()
     pub var cases:          FrozenList<DispatchCase> ///< filled by the lowering that mints it.
     pub var default_target: Token ///< meaningful when default_stmt is null.
     pub var default_stmt:   *Stmt?                   = null ///< emitted in place of `goto default_target`.
@@ -809,9 +810,9 @@ pub enum BranchHint derives u8 {
 ///  wrapped in throwaway blocks.
 ///
 pub class ConditionalStmt derives Stmt {
-    pub var cond:  *Expr
-    pub var then_: *CompoundStmt
-    pub var else_: *Stmt?        ///< null, a ConditionalStmt (else-if), or a CompoundStmt.
+    pub var cond:  *Expr         = unset_ptr<Expr>()
+    pub var then_: *CompoundStmt = unset_ptr<CompoundStmt>()
+    pub var else_: *Stmt? ///< null, a ConditionalStmt (else-if), or a CompoundStmt.
     /// `eval if`, and every `else if` of its chain: folded by EvalIfFolding
     /// where its condition folds, else C++ `if constexpr` (Compiler/Spec/Eval.md#folding-eval-if).
     pub var is_eval: bool = false
@@ -886,8 +887,8 @@ pub class ConditionalStmt derives Stmt {
 ///  Grammar:  'while' expr block
 ///
 pub class WhileLoopStmt derives Stmt {
-    pub var cond: *Expr
-    pub var body: *CompoundStmt
+    pub var cond: *Expr         = unset_ptr<Expr>()
+    pub var body: *CompoundStmt = unset_ptr<CompoundStmt>()
     /// The loop runs a bounded number of times whatever its body does: a
     /// `for` over a range, a fixed array or a slice, whose counter and end
     /// are hidden locals the body cannot name (IterLowering). Read by
@@ -936,7 +937,7 @@ pub class WhileLoopStmt derives Stmt {
 ///  Unconditional infinite loop. Runs until `break` or `return`.
 ///
 pub class LoopStmt derives Stmt {
-    pub var body: *CompoundStmt
+    pub var body: *CompoundStmt = unset_ptr<CompoundStmt>()
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, body: *CompoundStmt) -> *LoopStmt {
         var *node = unsafe (ctx->alloc<LoopStmt>() as *LoopStmt)
@@ -1035,7 +1036,7 @@ pub enum IterYield derives u8 {
 pub class RangedForStmt derives Stmt {
     pub var bindings: FrozenList<Binding>
     pub var iterable: *Expr?
-    pub var body:     *CompoundStmt
+    pub var body:     *CompoundStmt       = unset_ptr<CompoundStmt>()
     pub var is_eval:  bool                = false
     /// An `eval for` over `lo..hi` / `lo..=hi`: the bounds, moved here by
     /// IterLowering (the RangeExpr would otherwise become a Range record),
@@ -1153,10 +1154,10 @@ pub class RangedForStmt derives Stmt {
 ///  compile-time unroll form.
 ///
 pub class IndexedForStmt derives Stmt {
-    pub var init:    *Stmt?                ///< the loop-variable declaration (DeclStmt).
-    pub var cond:    *Expr
-    pub var update:  *Expr
-    pub var body:    *CompoundStmt
+    pub var init:    *Stmt? ///< the loop-variable declaration (DeclStmt).
+    pub var cond:    *Expr         = unset_ptr<Expr>()
+    pub var update:  *Expr         = unset_ptr<Expr>()
+    pub var body:    *CompoundStmt = unset_ptr<CompoundStmt>()
     pub var is_eval: bool          = false
 
     pub static fn create(ctx:     *ASTContext,
@@ -1208,7 +1209,7 @@ pub class IndexedForStmt derives Stmt {
 ///  (PatternChecking).
 ///
 pub class MatchStmt derives Stmt {
-    pub var scrutinee: *Expr
+    pub var scrutinee: *Expr                 = unset_ptr<Expr>()
     pub var cases:     FrozenList<MatchCase>
 
     /// Facts about this match. One writer: PatternChecking.
@@ -1275,7 +1276,7 @@ pub class MatchStmt derives Stmt {
 ///
 pub class LabeledStmt derives Stmt {
     pub var label: Token
-    pub var inner: *Stmt ///< the labeled loop statement.
+    pub var inner: *Stmt = unset_ptr<Stmt>() ///< the labeled loop statement.
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
@@ -1320,7 +1321,7 @@ pub class LabeledStmt derives Stmt {
 ///  arms; a bare `catch { }` arm has both filter and binding null.
 ///
 pub class TryCatchStmt derives Stmt {
-    pub var try_body: *CompoundStmt
+    pub var try_body: *CompoundStmt        = unset_ptr<CompoundStmt>()
     pub var arms:     FrozenList<CatchArm>
     /// The body's panic set (Compiler/Spec/Panic.md#try-and-arms): everything that reaches this
     /// `try` from its body, canonical. The arms discharge it; PanicLowering
@@ -1370,7 +1371,7 @@ pub class TryCatchStmt derives Stmt {
 ///  order (LIFO).
 ///
 pub class FinallyStmt derives Stmt {
-    pub var body: *CompoundStmt
+    pub var body: *CompoundStmt = unset_ptr<CompoundStmt>()
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
@@ -1410,7 +1411,7 @@ pub class FinallyStmt derives Stmt {
 ///  Introduces an UnsafeContext. Suspends AMT tracking for the body.
 ///
 pub class UnsafeBlockStmt derives Stmt {
-    pub var body: *CompoundStmt
+    pub var body: *CompoundStmt = unset_ptr<CompoundStmt>()
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
@@ -1458,9 +1459,9 @@ pub class UnsafeBlockStmt derives Stmt {
 ///  valid cast nor a valid context block).
 ///
 pub class ContextBindingStmt derives Stmt {
-    pub var value:    *Expr
+    pub var value:    *Expr               = unset_ptr<Expr>()
     pub var bindings: FrozenList<Binding>
-    pub var body:     *CompoundStmt
+    pub var body:     *CompoundStmt       = unset_ptr<CompoundStmt>()
 
     pub static fn create(ctx:   *ASTContext,
                          range: SourceRange,
@@ -1508,7 +1509,7 @@ pub class ContextBindingStmt derives Stmt {
 pub class DestructuringDeclStmt derives Stmt {
     pub var kind_:            DestructureKind ///< Tuple vs Struct. (kind_ to avoid Stmt::kind clash.)
     pub var bindings:         FrozenList<Binding>
-    pub var value:            *Expr
+    pub var value:            *Expr               = unset_ptr<Expr>()
     pub var leading_is_const: bool                = false
 
     pub static fn create(ctx:              *ASTContext,

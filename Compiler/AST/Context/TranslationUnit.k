@@ -492,6 +492,10 @@ pub class TranslationUnit derives DeclContext {
     priv var _stage: TUStage = TUStage::Preprocessing
 
     fn TranslationUnit(self, ctx: *ASTContext, fid: u32, g_scope: *GlobalDisambigTable) {
+        // the `*T` fields first: the object exists only once they are set
+        self.ctx          = ctx
+        self.fid          = fid
+        self.global_scope = g_scope
         self.init_dc(DeclContextKind::TranslationUnit, ctx, &null, &null)
         // init_dc puts a scope's decl list in ast_alloc, which is right for
         // every scope but this one: the TU lives in pp_alloc and SURVIVES
@@ -501,9 +505,6 @@ pub class TranslationUnit derives DeclContext {
         // put there (GH #71). Its storage lives as long as the TU; its
         // CONTENTS are the parse's, dropped by rewind_to_preprocessed.
         self.dc_decls.set_allocator(&ctx->pp_alloc, 64)
-        self.ctx          = ctx
-        self.fid          = fid
-        self.global_scope = g_scope
         // EVERY ArenaList below must name an arena. The default ctor eagerly
         // builds a self-owned one, reclaimed only by ~ArenaList. `macros` was
         // missing this call and leaked a block per TU per parse.

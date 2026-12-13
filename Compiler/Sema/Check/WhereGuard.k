@@ -131,6 +131,7 @@ import Sema::SemaContext::{
 }
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// How many parameters a guard's box constrains.
@@ -197,7 +198,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     }
 
     fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -449,7 +450,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     priv fn _pack_param(self, f: *FunctionDecl) -> bool {
         for var i: usize = 0; i < f->generic_params.size(); ++i {
             var *g = f->generic_params[i]
-            if g != &null && g->is_pack {
+            if !is_null_addr(g) && g->is_pack {
                 return true
             }
         }
@@ -513,7 +514,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
                            ))
                            else => &null
                 var t: *Type? = null
-                if k->rhs != &null && k->rhs->canonical != &null {
+                if !is_null_addr(k->rhs) && k->rhs->canonical != &null {
                     t = canon_unqual(k->rhs->canonical)
                 }
 
@@ -642,7 +643,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
     priv fn _has_default(self, f: *FunctionDecl) -> bool {
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p != &null && p->default_val != &null {
+            if !is_null_addr(p) && p->default_val != &null {
                 return true
             }
         }
@@ -670,7 +671,7 @@ pub class WhereGuardCheck derives RecursiveASTVisitor<WhereGuardCheck> {
         for var p: usize = 0; p < self._np; ++p {
             var *pd        = f0->params[p]
             var t:  *Type? = null
-            if pd != &null && !pd->is_self && pd->type_ != &null {
+            if !is_null_addr(pd) && !pd->is_self && pd->type_ != &null {
                 t = self._tu.as_value(unwrap!(pd->type_)->canonical)
             }
 

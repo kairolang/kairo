@@ -132,11 +132,13 @@ import Sema::SemaContext::{
 }
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
 pub class OperatorLowering derives ASTWriter<OperatorLowering> {
-    pub var  sc:    *SemaContext
+    pub var  sc:    *SemaContext = unset_ptr<SemaContext>()
     priv var synth: LowerSynth
 
     /// The place operator whose body is being rewritten, or null. A `return`
@@ -472,7 +474,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             n,
         )
 
-        if n->enum_check != &null && out != &null && isa<TypeCastExpr>(out) {
+        if n->enum_check != &null && !is_null_addr(out) && isa<TypeCastExpr>(out) {
             // The enum was recorded at typing: the cast's own type may be a
             // `Null<E>` record by now (NullableTypeLowering).
             var *oc  = cast<TypeCastExpr>(out)
@@ -483,7 +485,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             }
         }
 
-        if n->asserting_downcast && out != &null && isa<TypeCastExpr>(out) {
+        if n->asserting_downcast && !is_null_addr(out) && isa<TypeCastExpr>(out) {
             var *oc = cast<TypeCastExpr>(out)
             oc->asserting_downcast = false // checked once, as enum_check.
             return self._asserting_downcast(oc)
@@ -498,7 +500,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             // ctor and no `op as`; EmitIR refuses a record operand it was not
             // handed a conversion for (I003E). The cast is a no-op that
             // yields the value, so the operand stands in for it.
-            if out != &null && isa<TypeCastExpr>(out) {
+            if !is_null_addr(out) && isa<TypeCastExpr>(out) {
                 var *oc = cast<TypeCastExpr>(out)
                 // A cast to a C++ reference is not an identity: lowering writes
                 // `static_cast<T &&>(x)` to MOVE out of a nullable or a coalesce
@@ -506,14 +508,14 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
                 var is_ref = (oc->type_ != &null
                     && (isa_and_present<CXXRValueRefType>(oc->type_)
                         || isa_and_present<CXXLValueRefType>(oc->type_)))
-                    || (oc->target != &null
+                    || (!is_null_addr(oc->target)
                         && (isa<CXXRValueRefType>(oc->target) || isa<CXXLValueRefType>(oc->target)))
                 // Nor is the cast CopyMoveLowering wraps a prvalue argument
                 // in to carry its parameter (TypeCastExpr::hand): EmitIR
                 // reads it and writes the operand.
                 if (!is_ref)
                     && oc->hand == &null
-                    && oc->operand != &null
+                    && !is_null_addr(oc->operand)
                     && oc->operand->type_ != &null
                     && oc->type_ != &null {
                     // The operand's move (CopyMoveLowering's `x as T&&`) is
@@ -620,7 +622,7 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
         var dense = true
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *ev = en->variants[i]
-            if ev == &null || !ev->value.ok { // a value that failed said so.
+            if is_null_addr(ev) || !ev->value.ok { // a value that failed said so.
                 return v
             }
 

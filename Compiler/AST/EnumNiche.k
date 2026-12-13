@@ -55,6 +55,7 @@ import AST::Node::Casting::{
     isa,
 }
 import AST::Node::Declarations::EnumDecl
+import Support::NullAddr::is_null_addr
 
 /// The most patterns any count reports. A count only ever meets a variant
 /// count (u16 at most) or another count, so 2^32 is "unbounded" and keeps
@@ -133,7 +134,7 @@ pub fn enum_has_niche_trait(en: *EnumDecl?) -> bool {
 
     for var i: usize = 0; i < en->variants.size(); ++i {
         var *v = en->variants[i]
-        if v == &null || !v->value.ok || v->value.neg || v->value.mag != (i as u64) {
+        if is_null_addr(v) || !v->value.ok || v->value.neg || v->value.mag != (i as u64) {
             return false
         }
     }
@@ -244,7 +245,7 @@ pub fn adt_first_spare_tag(en: *EnumDecl) -> u64 {
 pub fn adt_niche_payload_variant(en: *EnumDecl) -> u32 {
     for var i: usize = 0; i < en->variants.size(); ++i {
         var *v = en->variants[i]
-        if v != &null && v->payload.size() > 0 {
+        if !is_null_addr(v) && v->payload.size() > 0 {
             return i as u32
         }
     }
@@ -257,7 +258,7 @@ pub fn adt_niche_pattern_of(en: *EnumDecl, index: u32) -> u64 {
     var k: u64 = 0
     for var i: usize = 0; i < en->variants.size() && i < (index as usize); ++i {
         var *v = en->variants[i]
-        if v != &null && v->payload.size() == 0 {
+        if !is_null_addr(v) && v->payload.size() == 0 {
             k += 1
         }
     }
@@ -270,7 +271,7 @@ pub fn adt_niche_dataless(en: *EnumDecl) -> u64 {
     var k: u64 = 0
     for var i: usize = 0; i < en->variants.size(); ++i {
         var *v = en->variants[i]
-        if v != &null && v->payload.size() == 0 {
+        if !is_null_addr(v) && v->payload.size() == 0 {
             k += 1
         }
     }

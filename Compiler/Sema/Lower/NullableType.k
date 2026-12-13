@@ -81,6 +81,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 
 pub class NullableTypeLowering derives ASTWriter<NullableTypeLowering> {
     pub var  sc:       *SemaContext
@@ -138,7 +139,7 @@ pub class NullableTypeLowering derives ASTWriter<NullableTypeLowering> {
         var found = false
         for var i: usize = 0; i < self._en->variants.size(); ++i {
             var *v = self._en->variants[i]
-            if v != &null && v->payload.is_empty() {
+            if !is_null_addr(v) && v->payload.is_empty() {
                 self._null_ix = (i as u32)
                 found         = true
             }
@@ -170,7 +171,7 @@ pub class NullableTypeLowering derives ASTWriter<NullableTypeLowering> {
         var rank = *sema_mint_rank()
         for var i: usize = 0; i < all.size(); ++i {
             var *n = all[i]
-            if n->lowered != &null || n->inner == &null {
+            if n->lowered != &null || is_null_addr(n->inner) {
                 continue
             }
 

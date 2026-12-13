@@ -26,6 +26,7 @@ import AST::Node::Base::{
     Stmt,
     Type,
 }
+import Support::NullAddr::is_null_addr
 
 /// RTTI casting system for Kairo AST nodes.
 ///
@@ -88,7 +89,7 @@ pub struct SafePtrTag { }
 // TODO(DUCK-GENERIC): T uses classof and the family's kind function. Bound it or keep `: type`.
 macro node_casts!(Base_, Kind_, Recovery_, kind_fn_) {
     pub fn <T: type> isa(ptr: *const Base_, tag: SafePtrTag = SafePtrTag()) -> bool {
-        if ptr == &null {
+        if is_null_addr(ptr) {
             return false
         }
 
@@ -105,7 +106,7 @@ macro node_casts!(Base_, Kind_, Recovery_, kind_fn_) {
 
     pub fn <T: type> cast(ptr: *const Base_, tag: SafePtrTag = SafePtrTag()) -> *const T {
         eval if !defined!(NDEBUG) {
-            if !(ptr != &null) {
+            if is_null_addr(ptr) {
                 kairo::std::ice_fail(r"cast<>: null pointer")
             }
         }
@@ -137,7 +138,7 @@ macro node_casts!(Base_, Kind_, Recovery_, kind_fn_) {
 
     pub fn <T: type> cast(ptr: *Base_, tag: SafePtrTag = SafePtrTag()) -> *T {
         eval if !defined!(NDEBUG) {
-            if !(ptr != &null) {
+            if is_null_addr(ptr) {
                 kairo::std::ice_fail(r"cast<>: null pointer")
             }
         }
@@ -168,7 +169,7 @@ macro node_casts!(Base_, Kind_, Recovery_, kind_fn_) {
     }
 
     pub fn <T: type> dyn_cast(ptr: *Base_, tag: SafePtrTag = SafePtrTag()) -> *T? {
-        if ptr != &null && T::classof(ptr) {
+        if !is_null_addr(ptr) && T::classof(ptr) {
             return unsafe (ptr as unsafe *T as *T)
         }
 
@@ -342,11 +343,11 @@ pub fn is_recovery(ptr: unsafe *const Base_) -> bool {
 }
 
 pub fn is_recovery(ptr: *const Base_, tag: SafePtrTag = SafePtrTag()) -> bool {
-    return ptr != &null && ptr->kind == Kind_::Recovery_
+    return !is_null_addr(ptr) && ptr->kind == Kind_::Recovery_
 }
 
 pub fn <T: type> isa_recovery(ptr: *const Base_, tag: SafePtrTag = SafePtrTag()) -> bool {
-    if ptr == &null {
+    if is_null_addr(ptr) {
         return false
     }
 
@@ -360,7 +361,7 @@ pub fn <T: type> isa_recovery(ptr: *const Base_, tag: SafePtrTag = SafePtrTag())
 
 pub fn <T: type> cast_recovery(ptr: *const Base_, tag: SafePtrTag = SafePtrTag()) -> *const T {
     eval if !defined!(NDEBUG) {
-        if !(ptr != &null) {
+        if is_null_addr(ptr) {
             kairo::std::ice_fail(r"cast_recovery<>: null pointer")
         }
     }
@@ -382,7 +383,7 @@ pub fn <T: type> cast_recovery(ptr: *const Base_, tag: SafePtrTag = SafePtrTag()
 
 pub fn <T: type> cast_recovery(ptr: *Base_, tag: SafePtrTag = SafePtrTag()) -> *T {
     eval if !defined!(NDEBUG) {
-        if !(ptr != &null) {
+        if is_null_addr(ptr) {
             kairo::std::ice_fail(r"cast_recovery<>: null pointer")
         }
     }
@@ -403,7 +404,7 @@ pub fn <T: type> cast_recovery(ptr: *Base_, tag: SafePtrTag = SafePtrTag()) -> *
 }
 
 pub fn <T: type> dyn_cast_recovery(ptr: *Base_, tag: SafePtrTag = SafePtrTag()) -> *T? {
-    if ptr != &null && ptr->kind == Kind_::Recovery_ && ptr->recovery_kind == T::kind_fn_() {
+    if !is_null_addr(ptr) && ptr->kind == Kind_::Recovery_ && ptr->recovery_kind == T::kind_fn_() {
         return unsafe (ptr as unsafe *T as *T)
     }
 

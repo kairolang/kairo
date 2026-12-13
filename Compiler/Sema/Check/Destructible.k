@@ -139,6 +139,7 @@ import Sema::SemaContext::{
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::FlagSet::FlagSet
+import Support::NullAddr::is_null_addr
 
 pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
     pub var  sc:  *SemaContext
@@ -241,13 +242,13 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
                      methods:     *FrozenList<*FunctionDecl>,
                      with_fields: bool) {
         for var i: usize = 0; with_fields && i < fields->size(); ++i {
-            if (*fields)[i] != &null {
+            if !is_null_addr((*fields)[i]) {
                 self.dispatch_decl((*fields)[i])
             }
         }
 
         for var i: usize = 0; i < methods->size(); ++i {
-            if (*methods)[i] != &null {
+            if !is_null_addr((*methods)[i]) {
                 self.dispatch_decl((*methods)[i])
             }
         }
@@ -466,7 +467,7 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
         // A constructor's first write of its own field builds the field,
         // whose declaration reports it. Any other `a = v` assigns from a
         // temporary that is then destroyed.
-        if n->lhs != &null && ctor_own_field_write(self.sc, self._fn, n->lhs) != &null {
+        if !is_null_addr(n->lhs) && ctor_own_field_write(self.sc, self._fn, n->lhs) != &null {
             self._take(n->rhs)
         }
 

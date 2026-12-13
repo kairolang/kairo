@@ -65,6 +65,7 @@ import Codegen::Plan::Order
 import Codegen::Plan::Visitors::HoistedLocals
 import Codegen::Plan::Witness
 import Codegen::Spell::Spell::Speller
+import Support::NullAddr::is_null_addr
 
 extend EmitPlan {
     /// # Roots: own decls
@@ -76,7 +77,7 @@ extend EmitPlan {
     priv fn _collect_own(self, dc: *DeclContext) {
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -131,7 +132,7 @@ extend EmitPlan {
             var visible = false
             for var i: usize = 0; i < x->methods.size(); ++i {
                 var *m = x->methods[i]
-                if m == &null {
+                if is_null_addr(m) {
                     continue
                 }
 
@@ -186,7 +187,7 @@ extend EmitPlan {
     priv fn _own_sig_complete(self, n: *Declarations::FunctionDecl) {
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = *n->params.get(i)
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -229,7 +230,7 @@ extend EmitPlan {
             }
 
             var *ds? = dyn_cast<DeclStmt>(item.as_stmt())
-            if ds == &null || ds->decl == &null {
+            if ds == &null || is_null_addr(ds->decl) {
                 continue
             }
 
@@ -343,7 +344,7 @@ extend EmitPlan {
 
             for var j: usize = 0; j < m->params.size(); ++j {
                 var *p = m->params[j]
-                if p == &null || p->is_self {
+                if is_null_addr(p) || p->is_self {
                     continue
                 }
 
@@ -361,7 +362,7 @@ extend EmitPlan {
 
             for var j: usize = 0; j < m->params.size(); ++j {
                 var *p = m->params[j]
-                if p == &null || p->is_self || p->mode != ParamMode::Value {
+                if is_null_addr(p) || p->is_self || p->mode != ParamMode::Value {
                     continue
                 }
 
@@ -432,7 +433,7 @@ extend EmitPlan {
 
         for var i: usize = 0; i < unwrap!(x)->methods.size(); ++i {
             var *m = unwrap!(x)->methods[i]
-            if m == &null || m->is_poisoned() {
+            if is_null_addr(m) || m->is_poisoned() {
                 continue
             }
 

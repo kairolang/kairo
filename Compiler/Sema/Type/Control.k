@@ -133,6 +133,7 @@ import Sema::Type::OverloadResolution::{
 }
 import Sema::Type::Substitution::Substitution
 import Sema::Type::VariadicEnum::VariadicEnum
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 // TODO(DUCK-GENERIC): T uses _enum_of, _head_decl, check_convertible, conv, ded_scratch, denoted_type, discr_enum, dispatch_stmt, fail, flow, frame_inferred_return, is_untyped_literal, ... (33). Stage 0 was duck-typed; bound it or keep `: type`.
@@ -750,7 +751,7 @@ pub class <T: type> ControlTyping {
                 return &null
             } case PatternKind::LiteralPattern {
                 var *l = cast<LiteralPattern>(p)
-                if l->value != &null {
+                if !is_null_addr(l->value) {
                     t = self.dyn()->type_of(l->value, &null)
                 }
             } case PatternKind::ConstructorPattern {
@@ -1255,7 +1256,7 @@ pub class <T: type> ControlTyping {
         var ok                  = true
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = n->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -2261,7 +2262,7 @@ pub class <T: type> ControlTyping {
     priv fn _variant_index(self, en: *EnumDecl, const name: string) -> i32 {
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *v = en->variants[i]
-            if v != &null && self.dyn()->tu.decl_name(v) == name {
+            if !is_null_addr(v) && self.dyn()->tu.decl_name(v) == name {
                 return i as i32
             }
         }
@@ -2281,7 +2282,7 @@ pub class <T: type> ControlTyping {
     /// # keyword expressions
 
     fn type_sizeof(self, n: *Expressions::SizeOfExpr, expected: *Type?) -> *Type? {
-        if n->type_arg != &null && n->type_arg->is_poisoned() {
+        if !is_null_addr(n->type_arg) && n->type_arg->is_poisoned() {
             self.dyn()->poison_only(n)
             return &null
         }
@@ -2290,7 +2291,7 @@ pub class <T: type> ControlTyping {
     }
 
     fn type_alignof(self, n: *Expressions::AlignOfExpr, expected: *Type?) -> *Type? {
-        if n->type_arg != &null && n->type_arg->is_poisoned() {
+        if !is_null_addr(n->type_arg) && n->type_arg->is_poisoned() {
             self.dyn()->poison_only(n)
             return &null
         }
@@ -2301,7 +2302,7 @@ pub class <T: type> ControlTyping {
     /// `is_trivially_copyable!(T)` and its kin: a bool C++ computes (Compiler/Spec/Eval.md
     /// 4.2b); a dependent T is fine, the instance's C++ answers it.
     fn type_type_trait(self, n: *Expressions::TypeTraitExpr, expected: *Type?) -> *Type? {
-        if n->type_arg != &null && n->type_arg->is_poisoned() {
+        if !is_null_addr(n->type_arg) && n->type_arg->is_poisoned() {
             self.dyn()->poison_only(n)
             return &null
         }
@@ -2463,7 +2464,7 @@ pub class <T: type> ControlTyping {
     /// Kairo does not do implicitly (see reject_array_copy).
     fn type_stmt_expr(self, n: *Expressions::StmtExpr, expected: *Type?) -> *Type? {
         var *body = n->body
-        var count = if (body != &null) => (body->body.size()) else => 0
+        var count = if (!is_null_addr(body)) => (body->body.size()) else => 0
         // A `try` arm that leaves (`=> return v`, Compiler/Spec/Panic.md#try-and-arms): the jump is
         // typed as the statement it is, and the arm is `!`, so it fits beside
         // arms of any type and the flow after it is dead.
@@ -2677,7 +2678,7 @@ pub class <T: type> ControlTyping {
         // The operands are types (already T-resolved) or a lhs expr naming one.
         if isa<Expressions::ConstraintExpr>(n) {
             var *c = cast<Expressions::ConstraintExpr>(n)
-            if c->lhs != &null {
+            if !is_null_addr(c->lhs) {
                 self.dyn()->type_of(c->lhs, &null)
             }
         }

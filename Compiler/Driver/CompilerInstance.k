@@ -231,6 +231,8 @@ import Sema::Type::PanicSets::PanicTypeIds
 import Support::ExitCodes::EXIT_FAILURE
 import Support::FileIO::Path::Path
 import Support::FileIO::VirtualFileManager::VirtualFileManager
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Support::TimeReport::{
     TimeRegion,
     time_set_pool_size,
@@ -260,17 +262,17 @@ pub class CompilerInstance {
     ///   builds the batch-scoped ones, and the destructor frees whatever is
     ///   not null.
 
-    prot var _pool:     *ThreadPool
-    priv var _vfm:      *VirtualFileManager
-    prot var _diag:     *DiagEngine
-    prot var _sm:       *SourceManager
-    prot var _tcm:      *TokenCacheManager
-    prot var _pretty:   *PrettyDiagConsumer
-    prot var _basic:    *BasicDiagConsumer
+    prot var _pool:     *ThreadPool          = unset_ptr<ThreadPool>()
+    priv var _vfm:      *VirtualFileManager  = unset_ptr<VirtualFileManager>()
+    prot var _diag:     *DiagEngine          = unset_ptr<DiagEngine>()
+    prot var _sm:       *SourceManager       = unset_ptr<SourceManager>()
+    prot var _tcm:      *TokenCacheManager   = unset_ptr<TokenCacheManager>()
+    prot var _pretty:   *PrettyDiagConsumer  = unset_ptr<PrettyDiagConsumer>()
+    prot var _basic:    *BasicDiagConsumer   = unset_ptr<BasicDiagConsumer>()
     prot var _cmd:      *Command?            = null
     prot var _pp:       *PreProcessor?       = null
     prot var _imp:      *ImportResolver?     = null
-    prot var _g_scope:  *GlobalDisambigTable
+    prot var _g_scope:  *GlobalDisambigTable = unset_ptr<GlobalDisambigTable>()
     prot var _backend:  *ClangBackend?       = null ///< shared clang backend; owned
     priv var _headers:  *HeaderSetCache?     = null ///< phase-A C++ header parses; owned, destroyed BEFORE _backend
     priv var _hindex:   *HeaderIndex?        = null ///< header set -> Kairo TUs; owned
@@ -562,7 +564,7 @@ pub class CompilerInstance {
             self._pool->wait_group(HEADER_BUILD_GROUP)
             self._pool->wait_group(CODEGEN_PCH_GROUP)
             // Early-exit paths skip both Sema's drain and release_all's.
-            if self._diag != &null {
+            if !is_null_addr(self._diag) {
                 self._headers->drain_all(self._diag, self._sm)
             }
 
@@ -582,7 +584,7 @@ pub class CompilerInstance {
         } // borrows _hindex.
 
         if self._ptids != &null {
-            if self._g_scope != &null {
+            if !is_null_addr(self._g_scope) {
                 self._g_scope->types()->pack_order = &null
             }
 
@@ -622,11 +624,11 @@ pub class CompilerInstance {
         // The trees release() and a live check kept go where the table's
         // own do: an owner that never asked (release_retired) leaks none.
         self.release_retired(false)
-        if self._g_scope != &null {
+        if !is_null_addr(self._g_scope) {
             @destroy self._g_scope
         }
 
-        if self._tcm != &null {
+        if !is_null_addr(self._tcm) {
             @destroy self._tcm
         }
 
@@ -635,31 +637,31 @@ pub class CompilerInstance {
             self._imp = &null
         }
 
-        if self._pretty != &null {
+        if !is_null_addr(self._pretty) {
             self._diag->remove_consumer(self._pretty)
 
             @destroy self._pretty
         }
 
-        if self._basic != &null {
+        if !is_null_addr(self._basic) {
             self._diag->remove_consumer(self._basic)
 
             @destroy self._basic
         }
 
-        if self._sm != &null {
+        if !is_null_addr(self._sm) {
             @destroy self._sm
         }
 
-        if self._diag != &null {
+        if !is_null_addr(self._diag) {
             @destroy self._diag
         }
 
-        if self._vfm != &null {
+        if !is_null_addr(self._vfm) {
             @destroy self._vfm
         }
 
-        if self._pool != &null {
+        if !is_null_addr(self._pool) {
             @destroy self._pool
         }
     }
@@ -879,7 +881,7 @@ pub class CompilerInstance {
     /// `ci` is the CompilerInstance execute() registered.
     priv static fn _flush_for_ice(ci: unsafe *void) {
         var unsafe *self_ = unsafe (ci as unsafe *CompilerInstance)
-        if self_ == &null || self_->_diag == &null {
+        if self_ == &null || is_null_addr(self_->_diag) {
             return
         }
 
@@ -899,7 +901,7 @@ pub class CompilerInstance {
             )
         }
 
-        if self_->_g_scope != &null {
+        if !is_null_addr(self_->_g_scope) {
             self_->_g_scope->drain_sinks_for_ice(self_->_diag)
         }
 

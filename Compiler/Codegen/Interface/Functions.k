@@ -67,6 +67,7 @@ import Codegen::Plan::Visitors::{
 }
 import Codegen::Spell::Spell::Speller
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 extend InterfaceEmitter {
@@ -192,7 +193,7 @@ extend InterfaceEmitter {
         s += " : " + leaf + "(" + Speller::transfer_tag() + "{}"
         for var i: usize = 0; i < m->params.size(); ++i {
             var *p = m->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -278,7 +279,7 @@ extend InterfaceEmitter {
         var acc = cur_access
         for var i: usize = 0; i < methods.size(); ++i {
             var *m = methods[i]
-            if m == &null || !self._spell->subscript_forwarded(m) {
+            if is_null_addr(m) || !self._spell->subscript_forwarded(m) {
                 continue
             }
 
@@ -332,7 +333,7 @@ extend InterfaceEmitter {
         if ext == &null && Speller::template_params(f).size() == 0 {
             for var i: usize = 0; i < f->params.size(); ++i {
                 var *p = f->params[i]
-                if p == &null || self._default_arg(f, i).size() == 0 {
+                if is_null_addr(p) || self._default_arg(f, i).size() == 0 {
                     continue
                 }
 
@@ -541,7 +542,7 @@ extend InterfaceEmitter {
             var any = false
             for var i: usize = 0; i < f->params.size(); ++i {
                 var *p = f->params[i]
-                if p != &null && (!p->is_self) && self._forwardable_operand(p->type_) {
+                if !is_null_addr(p) && (!p->is_self) && self._forwardable_operand(p->type_) {
                     any = true
                     break
                 }
@@ -565,7 +566,7 @@ extend InterfaceEmitter {
         var k:   usize = 0
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -651,7 +652,7 @@ extend InterfaceEmitter {
         var first = true
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -763,7 +764,7 @@ extend InterfaceEmitter {
 
         for var k: usize = i + 1; k < f->params.size(); ++k {
             var *q = f->params[k]
-            if q == &null || q->is_pack {
+            if is_null_addr(q) || q->is_pack {
                 continue
             }
 
@@ -883,7 +884,7 @@ extend InterfaceEmitter {
             var first = true
             for var i: usize = 0; i < f->params.size(); ++i {
                 var *p = f->params[i]
-                if p == &null {
+                if is_null_addr(p) {
                     continue
                 }
 
@@ -1001,7 +1002,7 @@ extend InterfaceEmitter {
 
             var pgs = DeclFacts::decl_generic_params((*ps)[i])
             for var j: usize = 0; j < pgs.size(); ++j {
-                if pgs[j] != &null && pgs[j]->is_pack {
+                if !is_null_addr(pgs[j]) && pgs[j]->is_pack {
                     any = true
                 }
             }

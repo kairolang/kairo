@@ -54,6 +54,7 @@ import Interop::Clang::Subtarget::{
     target_family,
 }
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
 
 extend InterfaceEmitter {
     /// # C++ factories (Compiler/Spec/Interop.md#constructing-adt-variants-from-c)
@@ -105,7 +106,7 @@ extend InterfaceEmitter {
         var names       = self._adt_factory_names(en, lay, nm, mk)
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *v = en->variants[i]
-            if v == &null || names[i].is_empty() {
+            if is_null_addr(v) || names[i].is_empty() {
                 continue
             }
 
@@ -967,7 +968,7 @@ extend InterfaceEmitter {
         var *dc = lay
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *nd = *dc->dc_decls.get(i)
-            if nd == &null {
+            if is_null_addr(nd) {
                 continue
             }
 
@@ -980,21 +981,21 @@ extend InterfaceEmitter {
 
         for var i: usize = 0; i < lay->fields.size(); ++i {
             var *f = lay->fields[i]
-            if f != &null && !f->is_anonymous_union {
+            if !is_null_addr(f) && !f->is_anonymous_union {
                 taken.push(self._spell->leaf(f))
             }
         }
 
         for var i: usize = 0; i < lay->methods.size(); ++i {
             var *m = lay->methods[i]
-            if m != &null {
+            if !is_null_addr(m) {
                 taken.push(self._spell->leaf(m))
             }
         }
 
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *v = en->variants[i]
-            if v != &null && v->adt_member != &null {
+            if !is_null_addr(v) && v->adt_member != &null {
                 taken.push(self._spell->leaf(v->adt_member))
             }
         }
@@ -1010,7 +1011,7 @@ extend InterfaceEmitter {
         // only the record that has that surface takes them.
         for var i: usize = 0; i < lay->methods.size(); ++i {
             var *m = lay->methods[i]
-            if m != &null && Declarations::adt_role_is_nullable(m->adt_role) {
+            if !is_null_addr(m) && Declarations::adt_role_is_nullable(m->adt_role) {
                 taken.push(LowerTargets::nullable_is_null())
                 taken.push(LowerTargets::nullable_value())
                 break
@@ -1022,7 +1023,7 @@ extend InterfaceEmitter {
         var members                          = taken.size()
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *v   = en->variants[i]
-            var keep = v != &null && !v->is_pack_expansion
+            var keep = !is_null_addr(v) && !v->is_pack_expansion
             if keep {
                 for var j: usize = 0; j < v->payload.size(); ++j {
                     var *t? = v->payload[j]->type_

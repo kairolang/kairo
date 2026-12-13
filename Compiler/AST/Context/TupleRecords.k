@@ -85,6 +85,7 @@ import AST::Node::Declarations::{
 import Location::SourceRange::SourceRange
 import Memory::ArenaAllocator::ArenaAllocator
 import Memory::ArenaCleanups::ArenaCleanups
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
@@ -179,7 +180,7 @@ pub class TupleRecords {
         // anchor the emitter itself uses for tokens with no bytes of their
         // own (InterfaceEmitter::_tu_at).
         var at = SourceRange::invalid()
-        if ctx->sm != &null {
+        if !is_null_addr(ctx->sm) {
             at = if (ctx->sm->get_file_size(ctx->fid) > 0) => (ctx->sm->get_range(
                      ctx->fid,
                      0,

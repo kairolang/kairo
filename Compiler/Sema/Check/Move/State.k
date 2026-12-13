@@ -44,6 +44,7 @@ import AST::Node::Base::{
 }
 import Location::SourceRange::SourceRange
 import Support::Ascii::rfind_byte
+import Support::NullAddr::unset_ptr
 
 /// What made a MovedPart. Every kind is moved-from for use-after-move;
 /// only a REAL transfer moved the object out, so only after one may a
@@ -65,6 +66,14 @@ pub enum MoveKind derives u8 {
     /// Like Finalize in every other way: MoveState::clear keeps it, and
     /// the assignment that builds the object takes it out (_remake).
     Unbuilt,
+    /// A field of a local that its construction left unset: a record that
+    /// declares no constructor, built by braces that leave the field out,
+    /// by `R()` or by `var r: R`, where the field's type has no value to
+    /// assume (Substitution::why_no_default_leaving_unset). The object is
+    /// built; only this part holds no value. A read of the part, or of
+    /// anything holding it, is SC179E (_unset_use); a store to it sets it
+    /// (MoveState::clear).
+    Unset,
     /// Not real: a C++ `T&&` parameter or a forwarding pack. The callee
     /// gets a reference and may never take the value.
     RefParam,
@@ -115,7 +124,7 @@ pub fn move_kind_empty(k: MoveKind) -> bool {
 /// ("" for the whole binding, "a.b" for `p.a.b`). A `*` segment is what a
 /// pointer points at: "*.a" for `p->a`, "link.*" for `*h.link`.
 pub class MovedPart {
-    pub var d:     *Decl
+    pub var d:     *Decl       = unset_ptr<Decl>()
     pub var path:  string      = ""
     pub var shown: string      = "" ///< the storage as source text: `p.a.b`, `p->a`, `*p`.
     pub var elem:  string      = "" ///< the element expression, when one was moved out of this storage.
@@ -135,6 +144,8 @@ pub class MovedPart {
     /// inspect to move it, here or in a callee (MoveOut::cxx_at): that
     /// call. Invalid otherwise.
     pub var cxx_at: SourceRange = SourceRange::invalid()
+    /// An Unset part's field, for the note; null for every other kind.
+    pub var field: *Decl? = null
     fn MovedPart(self) { }
 
     fn copy(const self) -> MovedPart {
@@ -152,6 +163,7 @@ pub class MovedPart {
         r.kind     = self.kind
         r.site     = self.site
         r.cxx_at   = self.cxx_at
+        r.field    = self.field
         return r
     }
 }
@@ -172,10 +184,10 @@ pub fn copy_parts(const v: [MovedPart]) -> [MovedPart] {
 /// A later read of the binding on any path makes the site a copy (the
 /// expression left as it is), and a site never read again moves.
 pub class PendingMove {
-    pub var d:       *Decl
+    pub var d:       *Decl  = unset_ptr<Decl>()
     pub var path:    string = ""
-    pub var site:    *Expr
-    pub var is_pack: bool   = false ///< site is a PackExpansionExpr.
+    pub var site:    *Expr  = unset_ptr<Expr>()
+    pub var is_pack: bool   = false             ///< site is a PackExpansionExpr.
     /// site is the left operand of a derived `op +` (MoveCheck::
     /// _derived_operand): a later read leaves it a copy the type cannot make.
     pub var is_derived: bool = false
@@ -237,8 +249,8 @@ pub fn same_range(a: SourceRange, b: SourceRange) -> bool {
 /// assignment to it, another move of a part (MoveState::mark), and a join
 /// whose other side does not hold the same link.
 pub class CondLink {
-    pub var d:     *Decl               ///< the local.
-    pub var site:  SourceRange         ///< the call: the `at` of every mark it made.
+    pub var d:     *Decl       = unset_ptr<Decl>() ///< the local.
+    pub var site:  SourceRange ///< the call: the `at` of every mark it made.
     pub var nul:   bool        = false ///< a `T?` result, tested against null; a `bool` otherwise.
     pub var parts: [MovedPart]
     pub var when:  [u8]

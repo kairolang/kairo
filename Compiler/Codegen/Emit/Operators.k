@@ -83,6 +83,7 @@ import Codegen::Emit::Stmts
 import Codegen::Spell::Spell::Speller
 import Codegen::WrapForms::WrapForms
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 extend EmitIR {
@@ -111,7 +112,7 @@ extend EmitIR {
         }
 
         var *gp = gps[g->param_index as usize]
-        return gp != &null && gp->kind_bound == GenericParamKindBound::Duck
+        return !is_null_addr(gp) && gp->kind_bound == GenericParamKindBound::Duck
     }
 
     /// A unary operator on a duck operand that is an operator call in the
@@ -459,12 +460,12 @@ extend EmitIR {
         // `-L` on a literal cannot overflow (the one that could, the minimum,
         // was _negated_int_lit's): C++'s own `-`.
         var *lit_opnd = n->operand
-        while lit_opnd != &null && isa<ParenExpr>(lit_opnd) {
+        while !is_null_addr(lit_opnd) && isa<ParenExpr>(lit_opnd) {
             lit_opnd = cast<ParenExpr>(lit_opnd)->inner
         }
 
         var neg_of_lit = k == TokenKind::OpMinus
-            && lit_opnd != &null
+            && !is_null_addr(lit_opnd)
             && isa<IntegerLiteralExpr>(lit_opnd)
         if !n->no_wrap && negnot && Speller::dependent_arith(n->operand->type_) {
             // `-a` is `0 - a` on the carrier; `~a` is its own (an integer's

@@ -50,6 +50,7 @@ import AST::Serialize::Serializer::{
     ASTBinWriter,
 }
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
+import Support::NullAddr::is_null_addr
 import Support::TimeReport::TimeRegion
 
 /// Totals over the files one run round-tripped (the gate's numbers).
@@ -269,7 +270,7 @@ pub class ASTRoundTrip {
     priv static fn _drop_context(c: *ASTContext) {
         // The index is the original context's; this one only borrowed it.
         c->hoisted = &null
-        if c != &null {
+        if !is_null_addr(c) {
             @destroy c
         }
     }

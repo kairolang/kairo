@@ -57,6 +57,7 @@ import Codegen::Spell::Spell::{
     Speller,
     vis_pub,
 }
+import Support::NullAddr::is_null_addr
 
 extend InterfaceEmitter {
     /// The constraint an ADT's `operator==` carries: the payload type `t`
@@ -176,7 +177,7 @@ extend InterfaceEmitter {
         var numbered = false
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *v = en->variants[i]
-            if v != &null && v->discriminant != &null {
+            if !is_null_addr(v) && v->discriminant != &null {
                 numbered = true
                 break
             }
@@ -184,7 +185,7 @@ extend InterfaceEmitter {
             // A minted tag enum has no discriminant expression; an explicit
             // tag (EnumLayoutLowering's knobs) is a value that is not its
             // position.
-            if v != &null && v->value.ok && (v->value.neg || v->value.mag != (i as u64)) {
+            if !is_null_addr(v) && v->value.ok && (v->value.neg || v->value.mag != (i as u64)) {
                 numbered = true
                 break
             }
@@ -192,7 +193,7 @@ extend InterfaceEmitter {
 
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *v = en->variants[i]
-            if v == &null {
+            if is_null_addr(v) {
                 continue
             }
 
@@ -248,7 +249,7 @@ extend InterfaceEmitter {
         var *dc        = lay
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *nd = *dc->dc_decls.get(i)
-            if nd == &null || !self._is_type(nd) {
+            if is_null_addr(nd) || !self._is_type(nd) {
                 continue
             }
 
@@ -290,7 +291,7 @@ extend InterfaceEmitter {
 
         for var i: usize = 0; i < lay->fields.size(); ++i {
             var *f = lay->fields[i]
-            if f == &null {
+            if is_null_addr(f) {
                 continue
             }
 
@@ -343,7 +344,7 @@ extend InterfaceEmitter {
 
         for var i: usize = 0; i < lay->methods.size(); ++i {
             var *m = lay->methods[i]
-            if m == &null {
+            if is_null_addr(m) {
                 continue
             }
 
@@ -473,7 +474,7 @@ extend InterfaceEmitter {
         var *dc = lay
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *nd = *dc->dc_decls.get(i)
-            if nd == &null || !self._is_type(nd) {
+            if is_null_addr(nd) || !self._is_type(nd) {
                 continue
             }
 
@@ -494,7 +495,7 @@ extend InterfaceEmitter {
         // read: true by the specialization's own constraint.
         for var i: usize = 0; i < lay->fields.size(); ++i {
             var *f = lay->fields[i]
-            if f == &null || f->storage != Declarations::StorageClass::Eval {
+            if is_null_addr(f) || f->storage != Declarations::StorageClass::Eval {
                 continue
             }
 
@@ -507,7 +508,7 @@ extend InterfaceEmitter {
         var nx = self._adt_noexcept()
         for var i: usize = 0; i < lay->methods.size(); ++i {
             var *m = lay->methods[i]
-            if m == &null {
+            if is_null_addr(m) {
                 continue
             }
 
@@ -860,7 +861,7 @@ extend InterfaceEmitter {
         var *tag = cast<Declarations::EnumDecl>(nd)
         for var i: usize = 0; i < tag->variants.size(); ++i {
             var *v = tag->variants[i]
-            if v == &null {
+            if is_null_addr(v) {
                 continue
             }
 
@@ -888,7 +889,7 @@ extend InterfaceEmitter {
             var *dc = cast<Declarations::StructDecl>(lay)
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
                 var *nd = *dc->dc_decls.get(i)
-                if nd == &null || !isa<Declarations::EnumDecl>(nd) {
+                if is_null_addr(nd) || !isa<Declarations::EnumDecl>(nd) {
                     continue
                 }
 
@@ -1113,7 +1114,7 @@ extend InterfaceEmitter {
                 var s = "void " + ds + "() noexcept { switch (" + tag + ") {"
                 for var i: usize = 0; i < en->variants.size(); ++i {
                     var *v = en->variants[i]
-                    if v == &null || v->adt_member == &null || v->is_pack_expansion {
+                    if is_null_addr(v) || v->adt_member == &null || v->is_pack_expansion {
                         continue
                     }
 
@@ -1131,7 +1132,7 @@ extend InterfaceEmitter {
                 var s = "template <class O> void " + cf + "(O&& o)" + nx + " { switch (" + tag + ") {"
                 for var i: usize = 0; i < en->variants.size(); ++i {
                     var *v = en->variants[i]
-                    if v == &null || v->adt_member == &null || v->is_pack_expansion {
+                    if is_null_addr(v) || v->adt_member == &null || v->is_pack_expansion {
                         continue
                     }
 
@@ -1312,7 +1313,7 @@ extend InterfaceEmitter {
         var none: *Declarations::EnumVariantDecl? = null
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *v = en->variants[i]
-            if v == &null {
+            if is_null_addr(v) {
                 continue
             }
 

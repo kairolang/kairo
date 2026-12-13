@@ -104,6 +104,8 @@ import Sema::Lower::LowerStep::LowerStep
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::Resolve::ResolutionState::ResolutionState
 import Sema::Resolve::ResolutionTrace::ResolutionTrace
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 
 /// MemberLookup's extension index for one TU: canonical target -> the
 /// `extend` blocks on it. MemberLookup builds and reads it; it lives here so
@@ -459,7 +461,7 @@ pub class ImportReach {
 
             for var j: usize = 0; j < unwrap!(tu)->import_edges.size(); ++j {
                 var *e = unwrap!(tu)->import_edges.get(j)
-                if e != &null && self._col.find(e->target_fid as u64) == self._col.end() {
+                if !is_null_addr(e) && self._col.find(e->target_fid as u64) == self._col.end() {
                     var next = self._col.size() // before the insert grows it
                     self._col[e->target_fid as u64] = next
                 }
@@ -482,7 +484,7 @@ pub class ImportReach {
 
                 for var j: usize = 0; j < unwrap!(tu)->import_edges.size(); ++j {
                     var *e = unwrap!(tu)->import_edges.get(j)
-                    if e == &null {
+                    if is_null_addr(e) {
                         continue
                     }
 
@@ -553,16 +555,16 @@ priv fn _tu_of(g: *GlobalDisambigTable, fid: u32) -> *TranslationUnit? {
 }
 
 pub class SemaContext {
-    pub var ctx:   *ASTContext
+    pub var ctx:   *ASTContext          = unset_ptr<ASTContext>()
     pub var tu:    *TranslationUnit?
-    pub var g:     *GlobalDisambigTable ///< cross-TU context access (fid -> ctx).
-    pub var diag:  *BufferedDiagSink
+    pub var g:     *GlobalDisambigTable = unset_ptr<GlobalDisambigTable>() ///< cross-TU context access (fid -> ctx).
+    pub var diag:  *BufferedDiagSink    = unset_ptr<BufferedDiagSink>()
     pub var opts:  SemaOptions
     pub var phase: SemaPhase            = SemaPhase::Parsed
     /// The last lowering that started (Sema/Lower/LowerStep.k): written
     /// only by begin_lower / end_lowerings, in the enum's order.
-    priv var _lower:    LowerStep              = LowerStep::None
-    pub var  instances: *InstantiationRegistry
+    priv var _lower: LowerStep = LowerStep::None
+    pub var instances: *InstantiationRegistry = unset_ptr<InstantiationRegistry>()
     /// Non-null while this TU's front runs on a pool worker (SemaSlot::
     /// run_front): T's once-per-build selection reports are appended here,
     /// a list the group's TUs share, instead of claimed where T meets them
@@ -606,7 +608,7 @@ pub class SemaContext {
     /// from its own root, so a file that never mentioned `Vector` had no handle
     /// and one that declared its own shadowed the real one. Filled once, by the
     /// builtin TU between its N and T.
-    pub var well_known: *WellKnownDecls
+    pub var well_known: *WellKnownDecls = unset_ptr<WellKnownDecls>()
 
     /// THE shared lookup core (N and T both stand on it; see NameLookup.k
     /// for the four primitives and the LookupResult lifetime law).
@@ -614,7 +616,7 @@ pub class SemaContext {
 
     /// THE canonical type store. Borrowed from GlobalDisambigTable, NOT owned:
     /// canonical identity is build-wide (see CanonicalTypes.k header).
-    pub var types: *CanonicalTypeStore
+    pub var types: *CanonicalTypeStore = unset_ptr<CanonicalTypeStore>()
 
     /// THE bound table: requires-clause conformance constraints keyed by the
     /// OWNER decl (function / type / extension), as
@@ -954,7 +956,7 @@ pub class SemaContext {
             var lda:     usize   = 0
             var wcb:     usize   = 0
             var aligns:  [usize]
-            if ctx->ci != &null {
+            if !is_null_addr(ctx->ci) {
                 pbits    = ctx->ci->target.pointer_width
                 i64_long = ctx->ci->target.int64_is_long
                 ldb      = ctx->ci->target.long_double_bits
@@ -971,7 +973,7 @@ pub class SemaContext {
             self.types->init(pbits, i64_long, ldb, lda, wcb, aligns)
         }
 
-        if ctx->ci != &null {
+        if !is_null_addr(ctx->ci) {
             // A library TU's frames are all the library's.
             var lib_cap = ctx->ci->frontend.library_scope_depth() as usize
             self.rstate.set_max_depth(
@@ -985,7 +987,7 @@ pub class SemaContext {
         // only flag that reads it rather than on a build mode.
         // Both dumps read the trace, and --print-lowered runs strictly after
         // --print-sema's cut, so recording has to survive the lowerings.
-        if ctx->ci != &null {
+        if !is_null_addr(ctx->ci) {
             self.trace.enabled = ctx->ci->frontend.print_sema || ctx->ci->frontend.print_lowered
         }
 
@@ -1004,11 +1006,11 @@ pub class SemaContext {
     /// type-checked or not by check order. Rule (c), an extension
     /// beside its target type, is the caller's: only it knows the target.
     pub fn sees_extension_file(self, fid: u32) -> bool {
-        if self.ctx != &null && fid == self.ctx->fid {
+        if !is_null_addr(self.ctx) && fid == self.ctx->fid {
             return true
         }
 
-        if self.g != &null && self.g->is_builtin_fid(fid) {
+        if !is_null_addr(self.g) && self.g->is_builtin_fid(fid) {
             return true
         }
 
@@ -1022,7 +1024,7 @@ pub class SemaContext {
     priv fn _build_ext_visible(self) {
         self.ext_visible_built = true
         var *root? = self.tu
-        if root == &null || self.ctx == &null {
+        if root == &null || is_null_addr(self.ctx) {
             return
         }
 
@@ -1034,7 +1036,7 @@ pub class SemaContext {
             work.pop()
             for var i: usize = 0; i < t->import_edges.size(); ++i {
                 var *ed = t->import_edges.get(i)
-                if ed == &null {
+                if is_null_addr(ed) {
                     continue
                 }
 
@@ -1070,7 +1072,7 @@ pub class SemaContext {
                     continue
                 }
 
-                if self.g == &null {
+                if is_null_addr(self.g) {
                     continue
                 }
 
@@ -1090,7 +1092,7 @@ pub class SemaContext {
     /// The TU of file `fid`; null without a global table, or for a file
     /// that is no TU (a header).
     pub fn tu_of_fid(self, fid: u32) -> *TranslationUnit? {
-        if self.g == &null {
+        if is_null_addr(self.g) {
             return &null
         }
 
@@ -1126,7 +1128,7 @@ pub class SemaContext {
             work.pop()
             for var i: usize = 0; i < t->import_edges.size(); ++i {
                 var *ed = t->import_edges.get(i)
-                if ed == &null {
+                if is_null_addr(ed) {
                     continue
                 }
 
@@ -1218,7 +1220,9 @@ pub class SemaContext {
             return is_library_tu(self.tu)
         }
 
-        return self.g != &null && self.ctx != &null && self.g->is_builtin_fid(self.ctx->fid)
+        return !is_null_addr(self.g)
+            && !is_null_addr(self.ctx)
+            && self.g->is_builtin_fid(self.ctx->fid)
     }
 
     /// -fcxx-implicit-conv in the user's files; the library keeps the
@@ -1231,6 +1235,23 @@ pub class SemaContext {
     /// files; a library file is not one the user can edit.
     pub fn const_addr_lint_on(self) -> bool {
         return !self.in_library()
+    }
+
+    /// SC403W (a safe `*T` compared with `&null`) in the user's files,
+    /// unless -Wno-nonnull-compare. A library file is not one the user can
+    /// edit.
+    pub fn nonnull_compare_lint_on(self) -> bool {
+        if self.in_library() {
+            return false
+        }
+
+        if is_null_addr(self.ctx) {
+            return true
+        }
+
+        // a hand-built invocation leaves ci null
+        var *ci = self.ctx->ci
+        return is_null_addr(ci) || !ci->diag.wno_nonnull_compare
     }
 
     /// -funwind in the user's files; a library function is `noexcept`
@@ -1268,7 +1289,7 @@ pub class SemaContext {
     /// there), which is where its errors belong: the user wrote the
     /// invocation. The note is what points at the macro body.
     pub fn note_macro_origin(self, b: *DiagBuilder, d: *Decl?) {
-        if d == &null || self.ctx == &null {
+        if d == &null || is_null_addr(self.ctx) {
             return
         }
 
@@ -1296,7 +1317,7 @@ pub class SemaContext {
 
     /// Shorthand for the single most-requested canonical.
     pub fn builtin(self, b: BuiltinKind) -> *Type? {
-        if self.types == &null {
+        if is_null_addr(self.types) {
             return &null
         }
 
@@ -1311,7 +1332,7 @@ pub class SemaContext {
     /// TypeUtil both build through here, so `[i32;]` written, `[i32;]` taken
     /// by a literal, and `Slice<i32>` spelled out are one identity.
     fn lang_record(self, k: WellKnownType, args: *[*Type]) -> *Type? {
-        if self.well_known == &null || self.types == &null {
+        if is_null_addr(self.well_known) || is_null_addr(self.types) {
             return &null
         }
 
@@ -1328,13 +1349,13 @@ pub class SemaContext {
         // (an instance carries its pack flat, InstanceEntry::args): trimming
         // to the parameter count would drop all but the pack's first.
         var take = gps.size()
-        if take > 0 && gps[take - 1] != &null && gps[take - 1]->is_pack {
+        if take > 0 && !is_null_addr(gps[take - 1]) && gps[take - 1]->is_pack {
             take = args->size()
         }
 
         for var i: usize = 0; i < take && i < args->size(); ++i {
             var *a = (*args)[i]
-            if a == &null {
+            if is_null_addr(a) {
                 return &null
             }
 
@@ -1346,7 +1367,7 @@ pub class SemaContext {
         }
 
         var *inst? = rep
-        if !dep && gps.size() > 0 && self.instances != &null && self.ctx != &null {
+        if !dep && gps.size() > 0 && !is_null_addr(self.instances) && !is_null_addr(self.ctx) {
             var *e? = self.instances->instance_for(
                 rep,
                 unsafe &trimmed,
@@ -1367,7 +1388,7 @@ pub class SemaContext {
     /// that needs it ICEs on that, with its own name). By identity, never
     /// by name: a user may declare an enum called Null.
     pub fn nullable_enum(self) -> *EnumDecl? {
-        if self.well_known == &null {
+        if is_null_addr(self.well_known) {
             return &null
         }
 
@@ -1404,7 +1425,7 @@ pub class SemaContext {
         var found: *FunctionDecl? = null
         for var i: usize = 0; i < lay->methods.size(); ++i {
             var *m = lay->methods[i]
-            if m != &null && m->adt_role == role {
+            if !is_null_addr(m) && m->adt_role == role {
                 found = m
             }
         }
@@ -1417,7 +1438,7 @@ pub class SemaContext {
     /// [2, TUPLE_MAX_ARITY]. The root TU is the DeclContext the record
     /// is scoped in; found through the global table, never this TU's.
     fn tuple_pattern(self, arity: usize) -> *Decl? {
-        if self.g == &null {
+        if is_null_addr(self.g) {
             return &null
         }
 
@@ -1443,7 +1464,7 @@ pub class SemaContext {
     /// (home TU, explicit instantiation). Null when the pattern is (see
     /// tuple_pattern) or an element is.
     fn tuple_record(self, args: *[*Type]) -> *Type? {
-        if args == &null || self.types == &null {
+        if is_null_addr(args) || is_null_addr(self.types) {
             return &null
         }
 
@@ -1456,7 +1477,7 @@ pub class SemaContext {
         var dep              = false
         for var i: usize = 0; i < args->size(); ++i {
             var *a = (*args)[i]
-            if a == &null {
+            if is_null_addr(a) {
                 return &null
             }
 
@@ -1468,7 +1489,7 @@ pub class SemaContext {
         }
 
         var *inst? = rep
-        if !dep && self.instances != &null && self.ctx != &null {
+        if !dep && !is_null_addr(self.instances) && !is_null_addr(self.ctx) {
             var *e? = self.instances->instance_for(
                 rep,
                 unsafe &trimmed,
@@ -1575,7 +1596,7 @@ pub class SemaContext {
     /// only, so a definition that turns out to be another overload counts
     /// as one: never a false error.
     pub fn defined_nowhere(self, f: *FunctionDecl) -> bool {
-        if f->has_definition() || f->has_body() || self.g == &null {
+        if f->has_definition() || f->has_body() || is_null_addr(self.g) {
             return false
         }
 
@@ -1617,7 +1638,7 @@ pub class SemaContext {
     /// false error. Inside the closure every specialization is paired, so
     /// the caller asks the pairing (Speller::fn_spec_for) instead.
     pub fn spec_named_unreached(self, const name: string) -> bool {
-        if self.g == &null {
+        if is_null_addr(self.g) {
             return false
         }
 
@@ -1704,7 +1725,7 @@ pub class SemaContext {
     /// appended to `out`. A selection that waits on a conformance is
     /// settled first, so every reader in Sema sees a final one.
     fn selected_partial(self, d: *Decl?, out: *[*Type?]?) -> *Decl? {
-        if self.instances == &null {
+        if is_null_addr(self.instances) {
             return &null
         }
 
@@ -1724,7 +1745,7 @@ pub class SemaContext {
     /// answers the conjuncts the clauses reach; one behind an unanswered
     /// conjunct is reached in the next round.
     fn settle_entry(self, e: *InstanceEntry?) {
-        if e == &null || self.instances == &null {
+        if e == &null || is_null_addr(self.instances) {
             return
         }
 
@@ -1828,7 +1849,7 @@ pub class SemaContext {
     /// explicit spec (whose parameters, if any, bind positionally).
     fn record_partial(self, rec: *Type?, out: *[*Type?]) -> *Decl? {
         var *u? = canon_unqual(rec)
-        if u == &null || !isa<RecordType>(u) || self.instances == &null {
+        if u == &null || !isa<RecordType>(u) || is_null_addr(self.instances) {
             return &null
         }
 

@@ -182,6 +182,8 @@ import Sema::Type::LaneRules::{
 }
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Support::Tuning::DERIVES_WALK_DEPTH_MAX
 import Token::TokenKind::TokenKind
 import std
@@ -243,7 +245,7 @@ pub fn cxx_lref_inout(f: *FunctionDecl?, p: *ParamDecl?, marked: bool) -> bool {
     }
 
     var *r = cast<CXXLValueRefType>(c)->referee
-    if r == &null || canon_has_const(r) {
+    if is_null_addr(r) || canon_has_const(r) {
         return false
     }
 
@@ -820,7 +822,7 @@ pub class OverloadResolution {
     pub var unsafe_depth: u32 = 0
     /// The innermost body being typed is an unsafe fn's.
     pub var unsafe_fn: bool         = false
-    pub var sc:        *SemaContext
+    pub var sc:        *SemaContext = unset_ptr<SemaContext>()
     pub var conv:      *Conversion?
     pub var tu:        TypeUtil
 
@@ -1113,7 +1115,7 @@ pub class OverloadResolution {
             var has_self   = false
             var const_self = false
             for var j: usize = 0; j < f->params.size(); ++j {
-                if f->params[j] != &null && f->params[j]->is_self {
+                if !is_null_addr(f->params[j]) && f->params[j]->is_self {
                     has_self   = true
                     const_self = f->params[j]->is_const
                     break
@@ -1799,7 +1801,7 @@ pub class OverloadResolution {
         }
 
         for var k: usize = 0; k < ga.size(); ++k {
-            if ga[k] == &null || gb[k] == &null {
+            if is_null_addr(ga[k]) || is_null_addr(gb[k]) {
                 return false
             }
 
@@ -1853,7 +1855,7 @@ pub class OverloadResolution {
         var n: usize = 0
         for var i: usize = 0; i < unwrap!(c->f)->params.size(); ++i {
             var *p = unwrap!(c->f)->params[i]
-            if p != &null && !(p->is_self && !c->free) {
+            if !is_null_addr(p) && !(p->is_self && !c->free) {
                 n += 1
             }
         }
@@ -1901,7 +1903,7 @@ pub class OverloadResolution {
         var params: [*ParamDecl]
         for var i: usize = 0; i < unwrap!(c->f)->params.size(); ++i {
             var *p = unwrap!(c->f)->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -2323,7 +2325,7 @@ pub class OverloadResolution {
 
         var *px? = dyn_cast_if_present<PointerType>(canon_unqual(tx))
         var *py? = dyn_cast_if_present<PointerType>(canon_unqual(ty))
-        if px == &null || py == &null || px->pointee == &null || py->pointee == &null {
+        if px == &null || py == &null || is_null_addr(px->pointee) || is_null_addr(py->pointee) {
             return 0
         }
 
@@ -2336,7 +2338,9 @@ pub class OverloadResolution {
             }
 
             var *pa? = dyn_cast_if_present<PointerType>(at)
-            if pa == &null || pa->pointee == &null || self.tu.is_void(canon_unqual(pa->pointee)) {
+            if pa == &null
+                || is_null_addr(pa->pointee)
+                || self.tu.is_void(canon_unqual(pa->pointee)) {
                 return 0
             }
 
@@ -2523,7 +2527,7 @@ pub class OverloadResolution {
 
         var first: *ParamDecl? = null
         for var i: usize = 0; i < f->params.size(); ++i {
-            if f->params[i] != &null && !f->params[i]->is_self {
+            if !is_null_addr(f->params[i]) && !f->params[i]->is_self {
                 first = f->params[i]
                 break
             }
@@ -2589,7 +2593,7 @@ pub class OverloadResolution {
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var *e = cd->derives_list.get(i)
-            if e == &null || e->base == &null || e->base->canonical == &null {
+            if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
                 continue
             }
 
@@ -2708,13 +2712,13 @@ pub class OverloadResolution {
         var px: [*ParamDecl]
         var py: [*ParamDecl]
         for var i: usize = 0; i < unwrap!(fx)->params.size(); ++i {
-            if unwrap!(fx)->params[i] != &null && !unwrap!(fx)->params[i]->is_self {
+            if !is_null_addr(unwrap!(fx)->params[i]) && !unwrap!(fx)->params[i]->is_self {
                 px.push(unwrap!(fx)->params[i])
             }
         }
 
         for var i: usize = 0; i < unwrap!(fy)->params.size(); ++i {
-            if unwrap!(fy)->params[i] != &null && !unwrap!(fy)->params[i]->is_self {
+            if !is_null_addr(unwrap!(fy)->params[i]) && !unwrap!(fy)->params[i]->is_self {
                 py.push(unwrap!(fy)->params[i])
             }
         }
@@ -2742,7 +2746,7 @@ pub class OverloadResolution {
     /// `const self`: the receiver's own canonical carries the const.
     priv fn _self_const(self, f: *FunctionDecl) -> bool {
         var *p = f->params[0]
-        if p == &null || p->type_ == &null || unwrap!(p->type_)->canonical == &null {
+        if is_null_addr(p) || p->type_ == &null || unwrap!(p->type_)->canonical == &null {
             return false
         }
 
@@ -2771,7 +2775,7 @@ pub class OverloadResolution {
 
         if isa<CXXLValueRefType>(c) {
             var *r = cast<CXXLValueRefType>(c)->referee
-            if r != &null && (canon_quals(r) & QUAL_CONST) == 0 {
+            if !is_null_addr(r) && (canon_quals(r) & QUAL_CONST) == 0 {
                 return ParamMode::Inout
             }
         }
@@ -2853,7 +2857,7 @@ pub class OverloadResolution {
         var *cd = cast<ClassDecl>(d)
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var *e = cd->derives_list.get(i)
-            if e == &null || e->base == &null || e->base->canonical == &null {
+            if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
                 continue
             }
 
@@ -3096,7 +3100,7 @@ pub class OverloadResolution {
         var params: [*ParamDecl]
         for var i: usize = 0; i < unwrap!(f)->params.size(); ++i {
             var *p = unwrap!(f)->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -3249,7 +3253,7 @@ pub class OverloadResolution {
         var spec:     unsafe *void = &null
         var spec_set: unsafe *void = &null
         var fid:      i64          = -1
-        if self.sc->ctx != &null {
+        if !is_null_addr(self.sc->ctx) {
             fid = (self.sc->ctx->fid)
         }
 
@@ -3339,7 +3343,7 @@ pub class OverloadResolution {
         // its slot on ([temp.arg.explicit]/9), so the count cannot overflow.
         var has_pack = false
         for var g: usize = 0; g < gps.size(); ++g {
-            if gps[g] != &null && gps[g]->is_pack {
+            if !is_null_addr(gps[g]) && gps[g]->is_pack {
                 has_pack = true
             }
         }
@@ -3353,7 +3357,7 @@ pub class OverloadResolution {
         for var i: usize = 0; i < n; ++i {
             var *gp = gps[i]
             var *a  = self.explicit_args[i]
-            if gp == &null || a == &null || gp->owner == &null {
+            if is_null_addr(gp) || is_null_addr(a) || gp->owner == &null {
                 continue
             }
 
@@ -3366,7 +3370,7 @@ pub class OverloadResolution {
             if gp->is_pack {
                 var in_params = false
                 for var k: usize = 0; k < unwrap!(c->f)->params.size(); ++k {
-                    if unwrap!(c->f)->params[k] != &null && unwrap!(c->f)->params[k]->is_pack {
+                    if !is_null_addr(unwrap!(c->f)->params[k]) && unwrap!(c->f)->params[k]->is_pack {
                         in_params = true
                     }
                 }
@@ -3381,7 +3385,7 @@ pub class OverloadResolution {
                 c->ded.open_pack(gp->owner, gp->index)
                 for var j: usize = i; j < n; ++j {
                     var *e = self.explicit_args[j]
-                    if e == &null {
+                    if is_null_addr(e) {
                         continue
                     }
 
@@ -3406,7 +3410,7 @@ pub class OverloadResolution {
                 var *g = cast<GenericParamType>(unwrap!(ca))
                 var ps = decl_generic_params(g->owner)
                 var ix = (g->param_index as usize)
-                if g->owner != &null && ix < ps.size() && ps[ix] != &null {
+                if g->owner != &null && ix < ps.size() && !is_null_addr(ps[ix]) {
                     is_value = ps[ix]->is_const_param
                 }
             }
@@ -3583,7 +3587,7 @@ pub class OverloadResolution {
         var params: [*ParamDecl]
         for var i: usize = 0; i < unwrap!(f)->params.size(); ++i {
             var *p = unwrap!(f)->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -4249,7 +4253,7 @@ pub class OverloadResolution {
                     // An argument is a read, so `v[a..b]` took `op []`; only a
                     // `var` binding takes the place form (ExprTyping.md#the-split-subscript).
                     var src = string("v[a..b]")
-                    if self.tu.sc->ctx != &null && self.tu.sc->ctx->sm != &null {
+                    if !is_null_addr(self.tu.sc->ctx) && !is_null_addr(self.tu.sc->ctx->sm) {
                         src = self.tu.sc->ctx->sm->get_text(unwrap!(a->expr)->range)
                     }
 
@@ -4988,7 +4992,7 @@ pub class OverloadResolution {
 
                 for var i: usize = 0; i < en->variants.size(); ++i {
                     var *v = en->variants[i]
-                    if v != &null && self.tu.decl_name(v) == a->lit_name {
+                    if !is_null_addr(v) && self.tu.decl_name(v) == a->lit_name {
                         return ImplicitRank::Exact
                     }
                 }
@@ -5192,7 +5196,7 @@ pub class OverloadResolution {
         }
 
         var args = self.tu.record_args(target)
-        if args.size() != 1 || args[0] == &null || !self.tu.is_integer(args[0]) {
+        if args.size() != 1 || is_null_addr(args[0]) || !self.tu.is_integer(args[0]) {
             return ImplicitRank::None
         }
 
@@ -5482,7 +5486,7 @@ pub class OverloadResolution {
         // there would be a builtin::string no formatter knows.
         if u != &null && isa<CXXLValueRefType>(u) {
             var *lr = cast<CXXLValueRefType>(u)->referee
-            return lr != &null
+            return !is_null_addr(lr)
                 && isa_and_present<GenericParamType>(canon_unqual(lr))
                 && canon_quals(lr) == QUAL_CONST
         }
@@ -5688,7 +5692,7 @@ pub class OverloadResolution {
             var nreal: usize       = 0
             var only:  *ParamDecl? = null
             for var j: usize = 0; j < k->params.size(); ++j {
-                if k->params[j] != &null && (!k->params[j]->is_self) {
+                if !is_null_addr(k->params[j]) && (!k->params[j]->is_self) {
                     nreal += 1
                     only = k->params[j]
                 }

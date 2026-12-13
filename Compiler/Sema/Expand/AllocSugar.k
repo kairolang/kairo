@@ -103,6 +103,7 @@ import Sema::Expand::AllocAttrTable::{
 }
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::SemaContext::SemaContext
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::is_annotation
 
 pub class AllocSugarDesugar derives ASTWriter<AllocSugarDesugar> {
@@ -284,7 +285,7 @@ pub class AllocSugarDesugar derives ASTWriter<AllocSugarDesugar> {
     /// it up as written. An entry with several overloads is bound to its
     /// first: the call typer adds the others (CallTyping::type_call).
     priv fn _bind_callee(self, id: *NamedIdentExpr?, k: AllocFn) {
-        if id == &null || id->is_bound() || self.sc->well_known == &null {
+        if id == &null || id->is_bound() || is_null_addr(self.sc->well_known) {
             return
         }
 

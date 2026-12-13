@@ -59,6 +59,7 @@ import AST::Node::PrimaryExpressions::{
 import AST::OperatorFacts::op_decl_name
 import Lexer::Immediate::ImmediateTable
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 
 /// One place a file names a module by its full path without importing it
@@ -212,11 +213,11 @@ pub class NameLookup {
         }
 
         var *ctx = self.tu->ctx
-        if ctx == &null {
+        if is_null_addr(ctx) {
             return &null
         }
 
-        if ctx->tcm == &null {
+        if is_null_addr(ctx->tcm) {
             return &null
         }
 

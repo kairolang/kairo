@@ -70,6 +70,7 @@ import Codegen::Plan::Layout
 import Codegen::Plan::Roots
 import Codegen::Plan::Witness
 import Codegen::Spell::Spell::Speller
+import Support::NullAddr::is_null_addr
 
 extend EmitPlan {
     /// # The working set
@@ -270,7 +271,7 @@ extend EmitPlan {
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
             var *m = cd->methods[i]
-            if m == &null
+            if is_null_addr(m)
                 || m->generic_params.size() == 0 && DeclFacts::decl_generic_params(c).size() == 0 {
                 continue
             }
@@ -612,7 +613,7 @@ extend EmitPlan {
                     self.needs_eval_str = true
                     self._admit_type(v->vty, PlanNeed::Complete)
                     if self._cg->tu != &null
-                        && unwrap!(self._cg->tu)->global_scope != &null
+                        && !is_null_addr(unwrap!(self._cg->tu)->global_scope)
                         && unwrap!(self._cg->tu)->global_scope->well_known()->two_word() {
                         self.note_lit_str(v->vbytes, v->vmag as usize)
                     } else {
@@ -734,7 +735,7 @@ extend EmitPlan {
         var vgps = DeclFacts::decl_generic_params(d)
         for var i: usize = 0; i < vgps.size(); ++i {
             var *gp = vgps[i]
-            if gp != &null
+            if !is_null_addr(gp)
                 && gp->is_const_param
                 && gp->value_type != &null
                 && self.value_param_record(d, &null) {
@@ -762,7 +763,7 @@ extend EmitPlan {
 
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = *n->params.get(i)
-            if p == &null
+            if is_null_addr(p)
                 || p->is_self
                 || p->is_pack
                 || p->default_thunk == &null
@@ -779,7 +780,7 @@ extend EmitPlan {
         self._admit_default_returns(n)
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = *n->params.get(i)
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -813,7 +814,7 @@ extend EmitPlan {
         var gps = DeclFacts::decl_generic_params(d)
         for var i: usize = 0; i < gps.size(); ++i {
             var *gp = gps[i]
-            if gp != &null && gp->is_const_param && gp->value_type != &null {
+            if !is_null_addr(gp) && gp->is_const_param && gp->value_type != &null {
                 self._admit_type(gp->value_type, PlanNeed::Complete)
             }
         }
@@ -838,7 +839,7 @@ extend EmitPlan {
                 var *n = cast<Declarations::EnumDecl>(unwrap!(rec))
                 for var i: usize = 0; i < n->variants.size(); ++i {
                     var *v = *n->variants.get(i)
-                    if v == &null {
+                    if is_null_addr(v) {
                         continue
                     }
 
@@ -861,7 +862,7 @@ extend EmitPlan {
         if dc != &null {
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
                 var *nd = *dc->dc_decls.get(i)
-                if nd == &null {
+                if is_null_addr(nd) {
                     continue
                 }
 
@@ -897,7 +898,7 @@ extend EmitPlan {
     priv fn _bases(self, bases: *FrozenList<Declarations::InheritEdge>) {
         for var i: usize = 0; i < bases->size(); ++i {
             var *e = bases->get(i)
-            if e == &null {
+            if is_null_addr(e) {
                 continue
             }
 
@@ -908,7 +909,7 @@ extend EmitPlan {
     priv fn _fields(self, fields: *FrozenList<*Declarations::FieldDecl>) {
         for var i: usize = 0; i < fields->size(); ++i {
             var *f = *fields->get(i)
-            if f == &null {
+            if is_null_addr(f) {
                 continue
             }
 
@@ -928,7 +929,7 @@ extend EmitPlan {
     priv fn _methods(self, methods: *FrozenList<*Declarations::FunctionDecl>) {
         for var i: usize = 0; i < methods->size(); ++i {
             var *m = *methods->get(i)
-            if m == &null {
+            if is_null_addr(m) {
                 continue
             }
 
@@ -956,7 +957,7 @@ extend EmitPlan {
         self._admit_default_returns(n)
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = *n->params.get(i)
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 

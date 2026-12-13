@@ -73,6 +73,7 @@ import Native::ClangTime::{
     ktime_clang_mark_fill_begin,
     ktime_clang_mark_fill_end,
 }
+import Support::NullAddr::unset_ptr
 import Support::TimeReport::TimeRegion
 
 pub class TokenFiller {
@@ -268,12 +269,12 @@ pub fn agree_finding(t:       unsafe *kairo::SemaAgreeTable,
 /// constructor argument), so there is one action per EmitKind and
 /// this is what they share.
 pub class KairoInject {
-    pub var filler: *TokenFiller                ///< wired by Backend pre-ExecuteAction
-    pub var locmap: unsafe *ClangLocMap         ///< rebound in-action; THE registration point
-    pub var kfid:   FileID                      ///< Kairo fid of the TU being emitted
-    pub var ksize:  u32                 = 0     ///< byte size of the Kairo file
-    pub var arena:  *ArenaAllocator             ///< donor for the sink's lists (TU node arena)
-    pub var sink:   *TokenSink?         = null  ///< owned; alive past ExecuteAction (arena text!)
+    pub var filler: *TokenFiller        = unset_ptr<TokenFiller>() ///< wired by Backend pre-ExecuteAction
+    pub var locmap: unsafe *ClangLocMap ///< rebound in-action; THE registration point
+    pub var kfid:   FileID ///< Kairo fid of the TU being emitted
+    pub var ksize:  u32                 = 0 ///< byte size of the Kairo file
+    pub var arena:  *ArenaAllocator     = unset_ptr<ArenaAllocator>() ///< donor for the sink's lists (TU node arena)
+    pub var sink:   *TokenSink?         = null ///< owned; alive past ExecuteAction (arena text!)
     pub var filled: bool                = false ///< fill() result, readable post-run
     /// The Sema agreement pass's table for this run (Native/ClangSemaAgree.hh),
     /// or null when the pass is off. Owned. The fill's records go into it
@@ -474,7 +475,7 @@ pub class KairoInject {
 /// gives that file. The consumer owns it; the action, which owns `inj`,
 /// outlives the consumer.
 pub class HeaderDefKeep derives kairo::HeaderDefOracle {
-    pub var inj: *KairoInject
+    pub var inj: *KairoInject = unset_ptr<KairoInject>()
 
     override fn keeps(self, fid: clang::FileID) -> bool {
         return self.inj->filler->defines_from(self.inj->locmap->kairo_fid(fid))

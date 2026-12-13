@@ -37,6 +37,7 @@ import Parser::ASTParse::ASTParse
 import Resolution::ModulePath::ModulePath
 import Sema::Incremental::Retract::retract_files
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
 
 extend CompilerInstance {
     /// adds every .k a C++ or Objective-C++ input includes, and the
@@ -446,13 +447,13 @@ extend CompilerInstance {
         }
 
         if (from as u8) <= (TUStage::Lexing as u8) {
-            if self._tcm != &null {
+            if !is_null_addr(self._tcm) {
                 did = self._tcm->release(fid) || did
             }
         }
 
         if (from as u8) <= (TUStage::Loading as u8) {
-            if self._sm != &null {
+            if !is_null_addr(self._sm) {
                 did = self._sm->release(fid) || did
             }
         }
@@ -529,7 +530,7 @@ extend CompilerInstance {
         }
 
         if (from as u8) <= (TUStage::Loading as u8) {
-            if self._sm != &null {
+            if !is_null_addr(self._sm) {
                 self._sm->release(fid)
             }
         }
@@ -560,7 +561,7 @@ extend CompilerInstance {
             self._pp->forget(fid)
         }
 
-        if self._tcm != &null {
+        if !is_null_addr(self._tcm) {
             self._tcm->release(fid)
         }
 
@@ -653,7 +654,7 @@ extend CompilerInstance {
 
         self.release(fid, TUStage::Lexing)
 
-        if self._sm == &null {
+        if is_null_addr(self._sm) {
             return false
         }
 
@@ -693,7 +694,7 @@ extend CompilerInstance {
             return false
         }
 
-        if self._sm == &null {
+        if is_null_addr(self._sm) {
             return false
         }
 
@@ -737,7 +738,7 @@ extend CompilerInstance {
             }
 
             var l = all
-            if named && self._sm != &null {
+            if named && !is_null_addr(self._sm) {
                 l = out->label(
                     kairo::std::to_std_string(self._sm->get_filename(c->fid)),
                 )
@@ -838,7 +839,7 @@ extend CompilerInstance {
 
             for var i: usize = 0; i < otu->import_edges.size(); ++i {
                 var *e = otu->import_edges.get(i)
-                if e == &null {
+                if is_null_addr(e) {
                     continue
                 }
 
@@ -895,7 +896,7 @@ extend CompilerInstance {
     fn evict(self, fid: u32) -> bool {
         self.release(fid, TUStage::Lexing)
 
-        if self._sm == &null {
+        if is_null_addr(self._sm) {
             return false
         }
 
@@ -974,7 +975,7 @@ extend CompilerInstance {
         var n: usize = 0
         for var i: usize = 0; i < tu->import_edges.size(); ++i {
             var *e = tu->import_edges.get(i)
-            if e == &null {
+            if is_null_addr(e) {
                 continue
             }
 
@@ -1017,7 +1018,7 @@ extend CompilerInstance {
 
             for var i: usize = 0; i < otu->import_edges.size(); ++i {
                 var *e = otu->import_edges.get(i)
-                if e == &null {
+                if is_null_addr(e) {
                     continue
                 }
 

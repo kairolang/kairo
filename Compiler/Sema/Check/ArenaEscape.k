@@ -165,6 +165,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// An open scope or arena: its guard, the index of the guard in the
@@ -223,7 +224,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
         }
 
         // Nothing opens a scope or an arena where alloc.k was never loaded.
-        if self.sc->g == &null || self.sc->well_known == &null {
+        if is_null_addr(self.sc->g) || is_null_addr(self.sc->well_known) {
             return
         }
 
@@ -236,7 +237,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     /// back after it. An instance repeats its pattern's body: the pattern
     /// is walked once, and a dependent type is not judged.
     fn visit_function_decl(self, n: *FunctionDecl) -> bool {
-        if n == &null || n->is_poisoned() || decl_is_instance(n) {
+        if is_null_addr(n) || n->is_poisoned() || decl_is_instance(n) {
             return false
         }
 
@@ -263,7 +264,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     /// A closure's body is walked only while an allocator scope is open,
     /// and only for the outer-value rule.
     fn traverse_closure_expr(self, n: *ClosureExpr) -> *ClosureExpr {
-        if n == &null || self._alloc_scope_at() == self._scopes.size() {
+        if is_null_addr(n) || self._alloc_scope_at() == self._scopes.size() {
             return n
         }
 
@@ -278,7 +279,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     }
 
     fn traverse_compound_stmt(self, n: *CompoundStmt) -> *CompoundStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -301,7 +302,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
 
     /// The initializer is walked first: it runs before the local exists.
     fn traverse_variable_decl(self, n: *VariableDecl) -> *VariableDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -350,7 +351,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     /// # values leaving a scope
 
     fn visit_return_stmt(self, n: *ReturnStmt) -> bool {
-        if n != &null
+        if !is_null_addr(n)
             && self._closures.size() == 0
             && self._scopes.size() > 0
             && self._owned_value(n->value) {
@@ -361,7 +362,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     }
 
     fn visit_panic_stmt(self, n: *PanicStmt) -> bool {
-        if n != &null
+        if !is_null_addr(n)
             && self._closures.size() == 0
             && self._scopes.size() > 0
             && self._owned_value(n->payload) {
@@ -372,7 +373,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     }
 
     fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 
@@ -461,7 +462,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     /// A method that is not `const`, called on such a field (or a part of
     /// it): it may grow, replace or free the field's blocks.
     fn visit_call_expr(self, n: *CallExpr) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 
@@ -594,7 +595,7 @@ pub class ArenaEscapeCheck derives RecursiveASTVisitor<ArenaEscapeCheck> {
     /// A move out of such a field, or of a part of it, takes its blocks out
     /// of the object.
     fn visit_chain_expr(self, n: *ChainExpr) -> bool {
-        if n == &null || n->steps.size() == 0 || self._closures.size() > 0 {
+        if is_null_addr(n) || n->steps.size() == 0 || self._closures.size() > 0 {
             return true
         }
 

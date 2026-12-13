@@ -51,6 +51,7 @@ import AST::Node::PrimaryExpressions::{
 }
 import AST::ParamMode::ParamMode
 import Sema::Check::Move::MoveCheck::MoveCheck
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// What an expression names in a body's bindings: a binding, and the path of
@@ -239,7 +240,7 @@ extend MoveCheck {
             && u->fix == Expressions::UnaryOperatorExpr::Fix::Prefix
             && !u->is_mode_marker
             && u->resolved_op == &null
-            && u->operand != &null
+            && !is_null_addr(u->operand)
             && u->operand->type_ != &null
             && self._tu.pointee(u->operand->type_) != &null
     }
@@ -288,7 +289,7 @@ extend MoveCheck {
             // program manages itself (a container's buffer, moved out of
             // and destroyed element by element): which elements are live
             // is not a property of `p`.
-            if sx->base == &null
+            if is_null_addr(sx->base)
                 || sx->base->type_ == &null
                 || self._tu.pointee(sx->base->type_) != &null {
                 return out

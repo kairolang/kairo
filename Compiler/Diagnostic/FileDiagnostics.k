@@ -26,6 +26,7 @@ ffi "c++" import "vector"
 
 import Diagnostic::Consumer::DiagConsumer
 import Diagnostic::Diagnostic::Diagnostic
+import Support::NullAddr::is_null_addr
 
 pub class FileDiagConsumer derives DiagConsumer {
     pub var diags:  [*Diagnostic]
@@ -41,7 +42,7 @@ pub class FileDiagConsumer derives DiagConsumer {
 
     /* OVERRIDE */
     fn handle(self, diag: *Diagnostic) {
-        if diag == &null {
+        if is_null_addr(diag) {
             return
         }
 

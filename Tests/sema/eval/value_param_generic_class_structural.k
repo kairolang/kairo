@@ -35,7 +35,7 @@ class <T> Gen {
 }
 
 class <P> Gen<*const P> {
-    pub var y: *P
+    pub var y: unsafe *P
     eval fn Gen(self) { }
 }
 
@@ -61,7 +61,7 @@ fn main() -> i32 {
 // Each field's type is read through the instance's arguments: Gen's
 // `x: T` is a `Priv` with a private field (line 42), a pointer to mutable
 // memory (line 44), a `string` (line 46). `Gen<*const i32>` (line 48) takes
-// its fields from the partial, whose `y: *P` points to mutable memory.
+// its fields from the partial, whose `y: unsafe *P` points to mutable memory.
 // `Gen<usize>` on line 50 is structural.
 
 // --- lit wiring -----------------------------------------------------------

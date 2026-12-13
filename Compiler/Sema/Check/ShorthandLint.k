@@ -75,6 +75,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 
 /// The pass. Read-only: emits warnings, writes nothing to the AST.
 pub class ShorthandLint derives RecursiveASTVisitor<ShorthandLint> {
@@ -102,7 +103,7 @@ pub class ShorthandLint derives RecursiveASTVisitor<ShorthandLint> {
 
     /// The initializer first: a closure in it holds decls of its own.
     fn traverse_variable_decl(self, n: *VariableDecl) -> *VariableDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 

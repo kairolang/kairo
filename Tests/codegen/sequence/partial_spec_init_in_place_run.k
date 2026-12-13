@@ -28,7 +28,7 @@ class Pin {
 }
 
 struct <T> F { var a: i32; var p: Pin; var b: i32; var t: T }
-struct <T> F<*T> { var p: Pin; var b: i32; var a: i32; var t: *T }
+struct <T> F<*T> { var p: Pin; var b: i32; var a: i32; var t: *T? }
 
 fn <T> build(t: T) -> i32 {
     var f = F<T> { a: step(1), p: Pin(step(2)), b: step(3), t: t }

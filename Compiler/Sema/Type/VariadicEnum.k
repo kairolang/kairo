@@ -55,9 +55,10 @@ import AST::Node::Types::GenericParamType
 import Sema::SemaContext::SemaContext
 import Sema::Type::ArgumentDeduction::Deduction
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::unset_ptr
 
 pub class VariadicEnum {
-    pub var  sc: *SemaContext
+    pub var  sc: *SemaContext = unset_ptr<SemaContext>()
     priv var tu: TypeUtil
 
     fn VariadicEnum(self) { }

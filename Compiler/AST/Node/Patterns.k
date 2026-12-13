@@ -25,6 +25,7 @@ import AST::Node::Base::{
     Type,
 }
 import Location::SourceRange::SourceRange
+import Support::NullAddr::unset_ptr
 import Token::Token::Token
 
 ///  WildcardPattern :  _
@@ -60,7 +61,7 @@ pub class WildcardPattern derives AstPattern {
 ///  LiteralPattern :  1 | "foo" | true | null | 'a'
 ///  `value` is the literal expr (IntegerLiteralExpr, StringLiteralExpr, etc).
 pub class LiteralPattern derives AstPattern {
-    pub var value: *Expr
+    pub var value: *Expr = unset_ptr<Expr>()
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, value: *Expr) -> *LiteralPattern {
         var unsafe *node = ctx->alloc<LiteralPattern>()

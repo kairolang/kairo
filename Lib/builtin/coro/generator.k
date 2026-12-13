@@ -22,7 +22,9 @@ import coro::suspend::*
 /// and the coroutine machinery call the other members; user code does not.
 pub class <T> YieldPromise {
     /// The address of the most recently yielded value; valid until the generator resumes.
-    pub var cur: *T
+    ///
+    /// Raw: it points into the suspended frame, and it is null until the first `yield`.
+    pub var cur: unsafe *T
 
     /// Builds the `Yield<T>` handle for this coroutine's frame.
     pub inline fn get_return_object(self) -> Yield<T> {
@@ -63,7 +65,7 @@ pub class <T> YieldPromise {
     /// ### Parameters
     /// - `v`: Taken `@inout`: the reader sees the generator's own value, not a copy.
     pub inline fn yield_value(self, @inout v: T) -> Suspend {
-        self.cur = &v
+        self.cur = unsafe &v
         return Suspend {}
     }
 
@@ -75,7 +77,7 @@ pub class <T> YieldPromise {
     ///   expression, which spans the suspension, so the reader sees it until the next
     ///   resume. `@inout` alone cannot bind a temporary.
     pub inline fn yield_value(self, @move v: T) -> Suspend {
-        self.cur = &v
+        self.cur = unsafe &v
         return Suspend {}
     }
 
@@ -136,7 +138,7 @@ pub class <T> Yield {
     pub inline fn current(self) -> *T {
         unsafe {
             var p = __builtin_coro_promise(self.frame, alignof(YieldPromise<T>) as i32, false) as unsafe *YieldPromise<T>
-            return p->cur
+            return p->cur as *T
         }
     }
 }
@@ -163,7 +165,9 @@ pub class PanicGiven {
 /// coroutine machinery call the members; user code does not.
 pub class <T, ...E> PanicYieldPromise {
     /// The address of the most recently yielded value; valid until the generator resumes.
-    pub var cur: *T
+    ///
+    /// Raw: it points into the suspended frame, and it is null until the first `yield`.
+    pub var cur: unsafe *T
     /// The address of the error the generator stopped on; null while it has none.
     pub var err: unsafe *void = &null
     /// The generator finished or its error was taken: it is never resumed again.
@@ -200,13 +204,13 @@ pub class <T, ...E> PanicYieldPromise {
 
     /// Handles `yield v`: records the address of `v` and suspends.
     pub inline fn yield_value(self, @inout v: T) -> Suspend {
-        self.cur = &v
+        self.cur = unsafe &v
         return Suspend {}
     }
 
     /// Handles `yield e` of a temporary: records its address and suspends.
     pub inline fn yield_value(self, @move v: T) -> Suspend {
-        self.cur = &v
+        self.cur = unsafe &v
         return Suspend {}
     }
 
@@ -288,7 +292,7 @@ pub class <T, ...E> PanicYield {
     /// Valid only after `resume()` returned true with `failed()` false, until the next `resume()`.
     pub inline fn current(self) -> *T {
         unsafe {
-            return self.promise()->cur
+            return self.promise()->cur as *T
         }
     }
 

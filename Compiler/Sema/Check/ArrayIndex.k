@@ -162,6 +162,7 @@ import Sema::Type::LaneRules::{
 }
 import Sema::Type::OverloadResolution::OverloadResolution
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
@@ -206,7 +207,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             self._tu.strip_parens(e),
         )
 
-        if u == &null || u->op_token.kind != TokenKind::OpAmp || u->operand == &null {
+        if u == &null || u->op_token.kind != TokenKind::OpAmp || is_null_addr(u->operand) {
             return &null
         }
 
@@ -214,7 +215,10 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             self._tu.strip_parens(u->operand),
         )
 
-        if s == &null || s->resolved_op != &null || s->base == &null || s->index == &null {
+        if s == &null
+            || s->resolved_op != &null
+            || is_null_addr(s->base)
+            || is_null_addr(s->index) {
             return &null
         }
 
@@ -261,7 +265,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     /// a safe pointer, else null.
     priv fn _pointer_operand(self, n: *BinaryOperatorExpr) -> *Expr? {
         var k = n->op_token.kind
-        if n->resolved_op != &null || n->lhs == &null || n->rhs == &null {
+        if n->resolved_op != &null || is_null_addr(n->lhs) || is_null_addr(n->rhs) {
             return &null
         }
 
@@ -407,7 +411,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     /// Records `for i in lo..hi` whose binder stays inside `lo..hi`: both
     /// bounds constants, `lo` not negative, and the body never writes `i`.
     fn visit_ranged_for_stmt(self, n: *RangedForStmt) -> bool {
-        if n->iter_kind != IterKind::RangeLit || n->bindings.size() != 1 || n->body == &null {
+        if n->iter_kind != IterKind::RangeLit || n->bindings.size() != 1 || is_null_addr(n->body) {
             return true
         }
 
@@ -461,7 +465,10 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     }
 
     fn visit_subscript_expr(self, n: *SubscriptExpr) -> bool {
-        if n->resolved_op != &null || n->is_poisoned() || n->index == &null || n->base == &null {
+        if n->resolved_op != &null
+            || n->is_poisoned()
+            || is_null_addr(n->index)
+            || is_null_addr(n->base) {
             return true
         }
 
@@ -598,7 +605,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     /// one has no type to substitute and is left to C++.
     fn visit_string_literal_expr(self, n: *StringLiteralExpr) -> bool {
         if !n->is_format()
-            || self.sc->instances == &null
+            || is_null_addr(self.sc->instances)
             || n->fmt_holes.size() != n->parts.size() {
             return true
         }
@@ -629,7 +636,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     /// argument, written or the first argument's that a type parameter
     /// fixes, and the call are recorded for ExtentInstanceCheck.
     fn visit_call_expr(self, n: *CallExpr) -> bool {
-        if n->is_poisoned() || self.sc->instances == &null {
+        if n->is_poisoned() || is_null_addr(self.sc->instances) {
             return true
         }
 
@@ -687,7 +694,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     fn visit_function_decl(self, n: *FunctionDecl) -> bool {
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = *n->params.get(i)
-            if p != &null {
+            if !is_null_addr(p) {
                 self._lane_query_type(p->type_, p->name.range)
             }
         }
@@ -702,7 +709,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     }
 
     priv fn _lane_query_type(self, t: *Type?, at: SourceRange) {
-        if t == &null || self.sc->instances == &null {
+        if t == &null || is_null_addr(self.sc->instances) {
             return
         }
 
@@ -824,7 +831,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     /// `[1, 2, 3]` as `[i32; N]`: ExprTyper could not count it against N,
     /// so it is recorded for ExtentInstanceCheck.
     fn visit_list_literal_expr(self, n: *ListLiteralExpr) -> bool {
-        if n->type_ == &null || self.sc->instances == &null {
+        if n->type_ == &null || is_null_addr(self.sc->instances) {
             return true
         }
 
@@ -934,7 +941,11 @@ pub class ExtentInstanceCheck {
             var *e = all[i]
             // An explicit specialization's body is its own, with no literal
             // of the primary's.
-            if e == &null || e->depth == 0 || e->primary == &null || e->failed || e->is_explicit {
+            if is_null_addr(e)
+                || e->depth == 0
+                || e->primary == &null
+                || e->failed
+                || e->is_explicit {
                 continue
             }
 

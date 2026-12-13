@@ -72,6 +72,7 @@ ffi "c" import "stdio.h"
 ffi "c" import "string.h"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 
+import Support::NullAddr::is_null_addr
 import std::c_char
 
 pub class TimeReport {
@@ -1238,7 +1239,7 @@ pub inline fn ktime_enter_sampled(rec:       unsafe *KTimeRecord,
                                   stride_in: u32,
                                   counter:   *u32) -> KTimeFrame {
     var f = TimeReport::Frame()
-    if rec == &null || counter == &null || !TimeReport::enabled() {
+    if rec == &null || is_null_addr(counter) || !TimeReport::enabled() {
         return f
     }
 

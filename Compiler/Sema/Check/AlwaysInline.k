@@ -86,6 +86,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 
 /// SC401E at `at`: "'@always_inline' function 'f' <why>", labelled `label`,
 /// with a note at `again` when valid (where a path comes back to `f`), the
@@ -203,7 +204,7 @@ pub class AlwaysInlineCheck derives RecursiveASTVisitor<AlwaysInlineCheck> {
     }
 
     fn visit_function_decl(self, f: *FunctionDecl) -> bool {
-        if f == &null
+        if is_null_addr(f)
             || !f->always_inline
             || f->is_poisoned()
             || decl_is_imported(f)

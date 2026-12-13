@@ -64,6 +64,7 @@ import Sema::Check::Move::State::{
     move_join,
 }
 import Sema::Check::Move::Transfers
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 
 extend MoveCheck {
@@ -108,7 +109,7 @@ extend MoveCheck {
         var acc = MoveState()
         acc.dead = true
         self._st = r.t
-        if n->then_expr != &null {
+        if !is_null_addr(n->then_expr) {
             self.dispatch_expr(n->then_expr)
             self._if_arm(n->then_expr, "if")
         }
@@ -120,7 +121,7 @@ extend MoveCheck {
             self._st = rest
             var ar = self._cond(arm->condition)
             self._st = ar.t
-            if arm->body != &null {
+            if !is_null_addr(arm->body) {
                 self.dispatch_expr(arm->body)
                 self._if_arm(arm->body, "if")
             }
@@ -130,7 +131,7 @@ extend MoveCheck {
         }
 
         self._st = rest
-        if n->else_expr != &null {
+        if !is_null_addr(n->else_expr) {
             self.dispatch_expr(n->else_expr)
             self._if_arm(n->else_expr, "if")
         }
@@ -294,7 +295,7 @@ extend MoveCheck {
         while k > 0 {
             k = k - 1
             var *fin = self._blocks[i][k]
-            if fin != &null && fin->body != &null {
+            if !is_null_addr(fin) && !is_null_addr(fin->body) {
                 self._fin_depth += 1
                 self.dispatch_stmt(fin->body)
                 self._fin_depth -= 1

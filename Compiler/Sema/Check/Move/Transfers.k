@@ -66,6 +66,7 @@ import Sema::Type::BinderBorrow::{
     is_borrowing_binder,
 }
 import Sema::Type::Conversion::Conversion
+import Support::NullAddr::is_null_addr
 
 extend MoveCheck {
     /// A transfer of `e` (passed by value, initialized from, assigned,
@@ -298,7 +299,7 @@ extend MoveCheck {
 
         if isa<Expressions::SubscriptExpr>(e) {
             var *sx = cast<Expressions::SubscriptExpr>(e)
-            if sx->base == &null || sx->base->type_ == &null {
+            if is_null_addr(sx->base) || sx->base->type_ == &null {
                 return false
             }
 

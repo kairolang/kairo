@@ -54,6 +54,7 @@ import AST::Node::Statements::{
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Registry::DiagID
 import Sema::SemaContext::SemaContext
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 
 pub class PatternBindingCheck derives RecursiveASTVisitor<PatternBindingCheck> {
@@ -173,7 +174,7 @@ pub class PatternBindingCheck derives RecursiveASTVisitor<PatternBindingCheck> {
 
         for var i: usize = 0; i < alts.size(); i++ {
             var *p = *alts.get(i)
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 

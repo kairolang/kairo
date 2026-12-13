@@ -49,6 +49,7 @@ import Sema::Check::Move::Places
 import Sema::Check::Move::Reads
 import Sema::Check::Move::Report
 import Sema::Check::Move::Transfers
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 extend MoveCheck {
@@ -61,7 +62,9 @@ extend MoveCheck {
         var *asn = cast<Expressions::AssignOperatorExpr>(e)
         // `x = e` / `p.a = e`: the value first (it may read x, or move
         // it: `x = f(x)`), then that storage is whole again.
-        if asn->op_token.kind == TokenKind::OpEqual && asn->lhs != &null && asn->rhs != &null {
+        if asn->op_token.kind == TokenKind::OpEqual
+            && !is_null_addr(asn->lhs)
+            && !is_null_addr(asn->rhs) {
             var pl = self._place(asn->lhs)
             if pl.d != &null && pl.whole && !pl.elem {
                 // A store through a pointer reads the pointer.
@@ -84,6 +87,9 @@ extend MoveCheck {
                 var visits = self._ends.visits_of(pl.d)
                 var hands  = self._hand_log_e.size()
                 var before = self._ends.clock
+                // before the value is walked: braces leaving a field unset
+                // in a local's storage are its to follow (_mark_unset)
+                var unset = self._assign_unset_parts(pl, asn->rhs)
                 self.dispatch_expr(asn->rhs)
                 // `x = f(x)`: the call's result is built in `x`'s
                 // storage where the assignment constructs it
@@ -155,6 +161,7 @@ extend MoveCheck {
 
                 var moved = self._move_remake_state(pl)
                 self._st.clear(pl.d, pl.path)
+                self._mark_unset(unwrap!(pl.d), unset, asn->rhs->range)
                 if pl.path.size() == 0 {
                     self._hold_move_fn(unwrap!(pl.d), asn->rhs)
                 }
@@ -238,7 +245,7 @@ extend MoveCheck {
         var *f               = cast<FunctionDecl>(unwrap!(sx->resolved_op))
         var out: *ParamDecl? = null
         for var i: usize = 0; i < f->params.size(); ++i {
-            if f->params[i] != &null && !f->params[i]->is_self {
+            if !is_null_addr(f->params[i]) && !f->params[i]->is_self {
                 out = f->params[i]
             }
         }

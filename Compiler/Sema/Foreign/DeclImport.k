@@ -125,6 +125,8 @@ import Location::SourceRange::SourceRange
 import Sema::Foreign::ForeignRegistry::ForeignRegistry
 import Sema::Foreign::TypeImport::TypeImport
 import Sema::Resolve::NameLookup::NameLookup
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
@@ -132,8 +134,8 @@ import Token::TokenKind::TokenKind
 /// tables being built (frozen by HeaderIndex when the set is done).
 pub class HeaderTarget {
     pub var fid:    u32              = 0
-    pub var ctx:    *ASTContext
-    pub var tu:     *TranslationUnit
+    pub var ctx:    *ASTContext      = unset_ptr<ASTContext>()
+    pub var tu:     *TranslationUnit = unset_ptr<TranslationUnit>()
     pub var frozen: bool             = false ///< already indexed by an earlier set: read-only.
     /// qualified namespace name -> this header's ModuleDecl for it.
     pub var namespaces: llvm::StringMap<*Declarations::ModuleDecl>
@@ -174,13 +176,13 @@ enum NameRedirect derives u8 {
 }
 
 pub class DeclImport {
-    pub var _set:      unsafe *HeaderSet
-    pub var reg:       *ForeignRegistry
-    pub var ksm:       *SourceManager
-    pub var store:     *CanonicalTypeStore
-    pub var instances: *InstantiationRegistry
-    pub var cctx:      unsafe *clang::ASTContext
-    pub var csm:       unsafe *clang::SourceManager
+    pub var _set:  unsafe *HeaderSet
+    pub var reg:   *ForeignRegistry    = unset_ptr<ForeignRegistry>()
+    pub var ksm:   *SourceManager      = unset_ptr<SourceManager>()
+    pub var store: *CanonicalTypeStore = unset_ptr<CanonicalTypeStore>()
+    pub var instances: *InstantiationRegistry = unset_ptr<InstantiationRegistry>()
+    pub var cctx: unsafe *clang::ASTContext
+    pub var csm:  unsafe *clang::SourceManager
 
     /// header fid -> target. Owned by HeaderIndex; borrowed here.
     pub var targets: unsafe *llvm::DenseMap<u32, *HeaderTarget>
@@ -550,7 +552,7 @@ pub class DeclImport {
         // Interned where _ident_key interned it: the scope's own TU.
         var *kctx = t->ctx
         var *ktu? = NameLookup::tu_of(dc)
-        if ktu != &null && ktu->ctx != &null {
+        if ktu != &null && !is_null_addr(ktu->ctx) {
             kctx = ktu->ctx
         }
 
@@ -1749,7 +1751,7 @@ pub class DeclImport {
     priv fn _ident_key(self, t: *HeaderTarget, dc: *DeclContext, const s: string) -> DeclName {
         var *ctx = t->ctx
         var *tu? = NameLookup::tu_of(dc)
-        if tu != &null && tu->ctx != &null {
+        if tu != &null && !is_null_addr(tu->ctx) {
             ctx = tu->ctx
         }
 

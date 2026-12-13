@@ -60,6 +60,7 @@ import Parser::ExprParse::{
 import Parser::LexicalScope::PendingQuals
 import Parser::Shared::ImportGrammar::is_primitive_type_word
 import Support::FlagSet::FlagSet
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
@@ -624,7 +625,7 @@ pub class <T: type> TypeParse {
         var args: llvm::SmallVector<Types::ChainType::GenericArg, 4>
         self._parse_generic_args(&args)
         var full = start | self.dyn()->prev().range
-        if args.size() != 1 || args[0].ty == &null || args[0].name_range.start.is_valid() {
+        if args.size() != 1 || is_null_addr(args[0].ty) || args[0].name_range.start.is_valid() {
             self.dyn()->diag->report(
                 DiagID::S092E,
                 full.start,
@@ -1970,7 +1971,7 @@ pub class <T: type> TypeParse {
 
         var *chain = self._parse_qual_type()
 
-        if chain == &null {
+        if is_null_addr(chain) {
             self.dyn()->diag->report(
                 DiagID::S053E,
                 start_range.start,
@@ -2086,7 +2087,7 @@ pub class <T: type> TypeParse {
         }
 
         var seg = self._parse_chain_segment(first_sep)
-        if seg.name == &null {
+        if is_null_addr(seg.name) {
             return Types::ChainType::create_error(self.dyn()->ctx, start_range)
         }
 
@@ -2123,7 +2124,7 @@ pub class <T: type> TypeParse {
                 Types::ChainType::SegmentSeparator::ColonColon,
             )
 
-            if next_seg.name == &null {
+            if is_null_addr(next_seg.name) {
                 break
             }
 

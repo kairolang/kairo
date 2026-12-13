@@ -33,6 +33,7 @@ import Config::LibraryRoots::{
     library_roots,
 }
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
 
 pub class ResourceLayout {
     /// # <prefix>/...
@@ -130,7 +131,7 @@ pub class ResourceLayout {
     /// root discovery gave, else <resource-dir>/<subdir>; "" with neither.
     /// As spelled: the caller makes it absolute if it needs to.
     pub static fn root_of(ci: *CompilerInvocation, row: usize) -> string {
-        if ci == &null {
+        if is_null_addr(ci) {
             return ""
         }
 

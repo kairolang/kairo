@@ -65,6 +65,8 @@ import Preprocessor::WaveExecutor::WaveExecutor
 import Resolution::ImportProbe::ImportResolver
 import Resolution::ModulePath::ModulePath
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Support::TimeReport::{
     TimeRegion,
     TimeWorker,
@@ -118,7 +120,7 @@ priv fn _graph_reaches(graph: *DepGraph, from: u32, to: u32) -> bool {
 /// waves (PreProcessor::_prelex_cycles): the open stream and every token it
 /// produced, for _walk_one to replay.
 pub struct PrelexedFile {
-    var lexer:  *Lexer
+    var lexer:  *Lexer          = unset_ptr<Lexer>()
     var tokens: unsafe *[Token]
 }
 
@@ -356,11 +358,11 @@ pub class PreProcessor {
     }
 
     fn op finally (self) {
-        if self._macros != &null {
+        if !is_null_addr(self._macros) {
             @destroy self._macros
         }
 
-        if self._sym != &null {
+        if !is_null_addr(self._sym) {
             @destroy self._sym
         }
     }
@@ -807,7 +809,7 @@ pub class PreProcessor {
         var *tu? = ctx->tu
         for var i: usize = 0; i < unwrap!(tu)->import_edges.size(); ++i {
             var *e = unwrap!(tu)->import_edges.get(i)
-            if e == &null || e->target_fid != to || e->decl == &null {
+            if is_null_addr(e) || e->target_fid != to || e->decl == &null {
                 continue
             }
 

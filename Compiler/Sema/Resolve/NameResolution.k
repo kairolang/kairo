@@ -204,6 +204,7 @@ import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
@@ -375,7 +376,7 @@ pub class NameBindingVerifier derives RecursiveASTVisitor<NameBindingVerifier> {
     }
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 
@@ -409,7 +410,7 @@ pub class NameBindingVerifier derives RecursiveASTVisitor<NameBindingVerifier> {
     /// A pattern head is an ordinary name use (see the NameResolution
     /// header), so it is held to the same invariant. A dotted head is null.
     fn traverse_constructor_pattern(self, n: *ConstructorPattern) -> *ConstructorPattern {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -426,7 +427,7 @@ pub class NameBindingVerifier derives RecursiveASTVisitor<NameBindingVerifier> {
 
     fn traverse_unresolved_constructor_pattern(self, n: *UnresolvedConstructorPattern)
             -> *UnresolvedConstructorPattern {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -636,7 +637,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         //    FunctionDecls carrying a `Class::` qualifier.
         for var i: usize = 0; i < tu->out_of_line.size(); ++i {
             var *d = *tu->out_of_line.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 kairo::std::ice_fail(
                     "NameResolution: null entry in tu->out_of_line",
                 )
@@ -722,7 +723,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         var type_body = dc->is_type_scope()
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -848,11 +849,11 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// [T;])` would then resolve `[T;]` against an empty table and report the
     /// item missing from inside the builtin root itself.
     fn fill_lang_items(self) {
-        if self.sc->g == &null {
+        if is_null_addr(self.sc->g) {
             return
         }
 
-        if self.sc->ctx == &null {
+        if is_null_addr(self.sc->ctx) {
             return
         }
 
@@ -1068,7 +1069,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
             var n: usize = 0
             for var p: usize = 0; p < m->params.size(); ++p {
-                if m->params[p] != &null && !m->params[p]->is_self {
+                if !is_null_addr(m->params[p]) && !m->params[p]->is_self {
                     n += 1
                 }
             }
@@ -1088,7 +1089,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
             var *m = cd->methods[i]
-            if m == &null || !m->is_operator || m->op_token.size() == 0 {
+            if is_null_addr(m) || !m->is_operator || m->op_token.size() == 0 {
                 continue
             }
 
@@ -1111,7 +1112,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// its users by the implicit import's edge. Any other std TU misses.
     priv fn _fill_std_lang_items(self) {
         var *ci = self.sc->ctx->ci
-        if ci == &null || self.sc->ctx->sm == &null {
+        if is_null_addr(ci) || is_null_addr(self.sc->ctx->sm) {
             return
         }
 
@@ -1239,7 +1240,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         var type_body = dc->is_type_scope()
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 
@@ -1273,7 +1274,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     ///   anything else     -> redefinition. Sole home: HERE.
     ///
     priv fn _validate_cell(self, dc: *DeclContext, e: SymbolTable::Entry) {
-        if e.cell == &null {
+        if is_null_addr(e.cell) {
             return
         }
 
@@ -1940,7 +1941,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         var list = ""
         for var i: usize = 0; i < gps.size(); ++i {
-            if gps[i] != &null {
+            if !is_null_addr(gps[i]) {
                 if i > 0 {
                     list.push_str(", ")
                 }
@@ -2389,7 +2390,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// The RAV rebinding contract still holds: return what base returned.
 
     fn traverse_function_decl(self, n: *Declarations::FunctionDecl) -> *Declarations::FunctionDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -2433,7 +2434,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         self.sc->trace.open_scope(TraceScopeKind::Function, n, n->range, home)
         for var i: usize = 0; i < n->generic_params.size(); ++i {
             var *gp = n->generic_params[i]
-            if gp == &null {
+            if is_null_addr(gp) {
                 continue
             }
 
@@ -2442,7 +2443,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = n->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -2471,7 +2472,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     }
 
     fn traverse_closure_expr(self, n: *ClosureExpr) -> *ClosureExpr {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -2487,7 +2488,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         for var i: usize = 0; i < n->generic_params.size(); ++i {
             var *gp = n->generic_params[i]
-            if gp == &null {
+            if is_null_addr(gp) {
                 continue
             }
 
@@ -2496,7 +2497,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = n->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -2522,7 +2523,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// traverse_block) is deliberate: dispatch_stmt routes a nested bare
     /// block straight here, so a traverse_block-only override would miss it.
     fn traverse_compound_stmt(self, n: *CompoundStmt) -> *CompoundStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -2581,7 +2582,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         var *oc? = NameLookup::ctx_of(owner)
         for var i: usize = 0; i < gps.size(); ++i {
             var *gp = gps[i]
-            if gp == &null {
+            if is_null_addr(gp) {
                 continue
             }
 
@@ -2655,7 +2656,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     }
 
     fn traverse_class_decl(self, n: *Declarations::ClassDecl) -> *Declarations::ClassDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -2671,7 +2672,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     }
 
     fn traverse_struct_decl(self, n: *Declarations::StructDecl) -> *Declarations::StructDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -2687,7 +2688,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     }
 
     fn traverse_union_decl(self, n: *Declarations::UnionDecl) -> *Declarations::UnionDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -2703,7 +2704,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     }
 
     fn traverse_enum_decl(self, n: *Declarations::EnumDecl) -> *Declarations::EnumDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -2720,7 +2721,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
     fn traverse_interface_decl(self,
                                n: *Declarations::InterfaceDecl) -> *Declarations::InterfaceDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -2737,7 +2738,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
     fn traverse_extension_decl(self,
                                n: *Declarations::ExtensionDecl) -> *Declarations::ExtensionDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -2758,7 +2759,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// A type alias owns no DeclContext; only its generic params need a frame.
     fn traverse_type_alias_decl(self,
                                 n: *Declarations::TypeAliasDecl) -> *Declarations::TypeAliasDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -2779,7 +2780,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     }
 
     fn traverse_module_decl(self, n: *Declarations::ModuleDecl) -> *Declarations::ModuleDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -2805,7 +2806,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// base traverse) so `var x = x;` binds the OUTER x, and only then does
     /// the name enter the frame.
     fn traverse_variable_decl(self, n: *Declarations::VariableDecl) -> *Declarations::VariableDecl {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -2899,7 +2900,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
                 )
 
                 b.first(at)
-                if prev != &null {
+                if !is_null_addr(prev) {
                     b.note(
                         DiagCode(DiagID::R029N),
                         prev->range.start,
@@ -3100,7 +3101,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// `var x = x` does.
 
     fn traverse_ranged_for_stmt(self, n: *RangedForStmt) -> *RangedForStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -3136,7 +3137,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// The init clause declares INTO the loop's own scope, not the enclosing
     /// one: `for var i = 0; ...` twice in a row is two `i`s.
     fn traverse_indexed_for_stmt(self, n: *IndexedForStmt) -> *IndexedForStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -3156,11 +3157,11 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             n->init = self.dyn()->dispatch_stmt(n->init)
         }
 
-        if n->cond != &null {
+        if !is_null_addr(n->cond) {
             n->cond = unwrap!(self.dyn()->dispatch_expr(n->cond))
         }
 
-        if n->update != &null {
+        if !is_null_addr(n->update) {
             n->update = unwrap!(self.dyn()->dispatch_expr(n->update))
         }
 
@@ -3174,7 +3175,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     }
 
     fn traverse_context_binding_stmt(self, n: *ContextBindingStmt) -> *ContextBindingStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -3182,7 +3183,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return n
         }
 
-        if n->value != &null {
+        if !is_null_addr(n->value) {
             n->value = unwrap!(self.dyn()->dispatch_expr(n->value))
         }
 
@@ -3209,7 +3210,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// statement, not a scope), so there is no frame push here.
     fn traverse_destructuring_decl_stmt(self, n: *DestructuringDeclStmt)
             -> *DestructuringDeclStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -3217,7 +3218,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return n
         }
 
-        if n->value != &null {
+        if !is_null_addr(n->value) {
             n->value = unwrap!(self.dyn()->dispatch_expr(n->value))
         }
 
@@ -3227,7 +3228,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     }
 
     fn traverse_try_catch_stmt(self, n: *TryCatchStmt) -> *TryCatchStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -3271,7 +3272,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     }
 
     fn traverse_try_catch_expr(self, n: *TryCatchExpr) -> *TryCatchExpr {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -3279,7 +3280,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
             return n
         }
 
-        if n->try_expr != &null {
+        if !is_null_addr(n->try_expr) {
             n->try_expr = unwrap!(self.dyn()->dispatch_expr(n->try_expr))
         }
 
@@ -3318,7 +3319,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// Only the first alternative declares; the rest share its decls (see
     /// the header).
     fn traverse_match_case(self, mc: *MatchCase) {
-        if mc == &null {
+        if is_null_addr(mc) {
             return
         }
 
@@ -3520,13 +3521,13 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// otherwise. Deciding which attribute names are legal is the attribute
     /// checker's job, not name resolution's.
     fn visit_decl(self, n: *Decl) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 
         for var i: usize = 0; i < n->annotations.size(); ++i {
             var *e = n->annotations.get(i)
-            if e == &null {
+            if is_null_addr(e) {
                 continue
             }
 
@@ -3620,7 +3621,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
     /// The heart of N. Every unqualified name use lands here.
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 
@@ -3860,7 +3861,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
 
         var *seg0 = ct->segments.get(0)
-        if seg0 == &null || seg0->name == &null {
+        if is_null_addr(seg0) || is_null_addr(seg0->name) {
             return &null
         }
 
@@ -3881,7 +3882,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         for var i: usize = 1; i < ct->segments.size(); ++i {
             var *seg = ct->segments.get(i)
-            if seg == &null || seg->name == &null {
+            if is_null_addr(seg) || is_null_addr(seg->name) {
                 return &null
             }
 
@@ -4271,7 +4272,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// no write to `st->resolved_decl`. T still owns every one of those.
     /// Gated on `trace.enabled` (Compiler/Spec/Pipeline.md invariant #6).
     fn traverse_chain_expr(self, n: *ChainExpr) -> *ChainExpr {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -4292,7 +4293,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
         for var i: usize = 0; i < n->steps.size(); ++i {
             var *st = n->steps.get(i)
-            if st == &null {
+            if is_null_addr(st) {
                 continue
             }
 
@@ -4344,7 +4345,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         segs.push(self.sc->ctx->get_spelling(head->name))
         for var i: usize = 0; i < n->steps.size(); ++i {
             var *st = n->steps.get(i)
-            if st == &null
+            if is_null_addr(st)
                 || st->name == &null
                 || st->access_kind != ChainExpr::AccessKind::ColonColon {
                 break
@@ -4410,7 +4411,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// Local`, `type Row = ...`). In no table by design; visible to its OWN
     /// body (recursion), so it is declared BEFORE the walk, unlike `var`.
     fn traverse_decl_stmt(self, n: *DeclStmt) -> *DeclStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -4419,7 +4420,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
 
         var *d = n->decl
-        if d == &null {
+        if is_null_addr(d) {
             return n
         }
 
@@ -4492,7 +4493,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
     /// `.Red` resolves against the scrutinee's enum, in PatternTyping.
 
     fn traverse_constructor_pattern(self, n: *ConstructorPattern) -> *ConstructorPattern {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -4517,7 +4518,7 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
 
     fn traverse_unresolved_constructor_pattern(self, n: *UnresolvedConstructorPattern)
             -> *UnresolvedConstructorPattern {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 

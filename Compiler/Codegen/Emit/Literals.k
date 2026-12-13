@@ -30,6 +30,7 @@ import AST::DeclFacts::{
     decl_fields,
     decl_pattern,
     decl_stored_fields,
+    record_keeps_unset,
 }
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::LowerTargets
@@ -106,6 +107,7 @@ import Sema::Type::Conversion::{
     round_literal_at,
 }
 import Support::Escape::c_string_literal
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 extend EmitIR {
@@ -540,11 +542,11 @@ extend EmitIR {
         }
 
         var *opnd = n->operand
-        while opnd != &null && isa<ParenExpr>(opnd) {
+        while !is_null_addr(opnd) && isa<ParenExpr>(opnd) {
             opnd = cast<ParenExpr>(opnd)->inner
         }
 
-        if opnd == &null || !isa<IntegerLiteralExpr>(opnd) {
+        if is_null_addr(opnd) || !isa<IntegerLiteralExpr>(opnd) {
             return &null
         }
 
@@ -986,8 +988,11 @@ extend EmitIR {
             self._cg->instances,
         )
 
-        if self._spell.declares_ctor(layout) {
-            if !isa_and_present<StructDecl>(layout) {
+        // a record that leaves a field unset is no aggregate either: its
+        // C++ class declares the reserved constructor (_unset_ctors)
+        var keeps_unset = record_keeps_unset(layout)
+        if self._spell.declares_ctor(layout) || keeps_unset {
+            if !keeps_unset && !isa_and_present<StructDecl>(layout) {
                 self._ice(
                     e->range,
                     "EmitIR: initializer on a class with a constructor; InitCheck refuses it (SC088E)",
@@ -998,19 +1003,70 @@ extend EmitIR {
             return
         }
 
-        self._cg->out()->spell(e->range, self._spell._type(e->type_) + "{")
         // The order the class declares its members in, which is the order
         // the record stores them: C++ designated initializers may not
         // reorder.
         var lfields = decl_stored_fields(layout)
-        var first   = true
+        // A specialization that serves some instances keeps a field unset:
+        // that class has no aggregate form, so it builds through its
+        // reserved ctor and takes the written fields in written order.
+        var ty  = self._spell._type(e->type_)
+        var dep = Speller::dependent_unset(e->type_, self._cg->instances)
+        if dep {
+            var r = LowerTargets::raw_flags_var() + "r"
+            var u = "typename " + ty.copy() + "::" + LowerTargets::unset_ctor_tag() + "{}"
+            var b = "[&]() -> " + ty.copy() + " { if constexpr (" + self._spell.has_unset_ctor(
+                ty,
+            ) + ") { "
+            self._cg->out()->spell(
+                e->range,
+                b + ty.copy() + " " + r.copy() + "(" + u + "); ",
+            )
+
+            for var i: usize = 0; i < fields.size(); ++i {
+                var *f    = fields.get(i)
+                var fname = self._spell.tok_name(f->name, self._owning_fid())
+                for var fi: usize = 0; fi < lfields.size(); ++fi {
+                    if !is_null_addr(lfields[fi]) && self._spell.leaf(lfields[fi]) == fname {
+                        self._cg->out()->spell(
+                            f->range,
+                            r.copy() + "." + fname + " = ",
+                        )
+
+                        self._field_init(f, lfields[fi])
+                        self._cg->out()->spell(f->range, "; ")
+                    }
+                }
+            }
+
+            self._cg->out()->spell(
+                e->range,
+                "return " + r + "; } else { return ",
+            )
+        }
+
+        self._cg->out()->spell(e->range, ty + "{")
+        var first = true
         for var fi: usize = 0; fi < lfields.size(); ++fi {
             var *fd = lfields[fi]
-            if fd == &null {
+            if is_null_addr(fd) {
                 continue
             }
 
             var fname = self._spell.leaf(fd)
+            // left out, and its argument keeps a part unset: `{}` would
+            // reach a default constructor that is not there
+            var part = self._spell.unset_part(c, fd)
+            if part.size() > 0 && self._named_field(fields, fname) == &null {
+                self._cg->out()->spell(
+                    e->range,
+                    (if (first) => ("") else => ",") + "." + fname + " = " + part,
+                )
+
+                first = false
+                continue
+            }
+
             for var i: usize = 0; i < fields.size(); ++i {
                 var *f = fields.get(i)
                 if self._spell.tok_name(f->name, self._owning_fid()) != fname {
@@ -1023,24 +1079,28 @@ extend EmitIR {
 
                 first = false
                 self._cg->out()->spell(f->range, "." + fname + " =")
-                // An array member takes bare braces, as a declarator does
-                // (_var_decl): C++ cannot initialize one from the
-                // `__kairo_array<T, N>{...}` prvalue _value would spell.
-                var fc: *Type? = null
-                if fd->type_ != &null && unwrap!(fd->type_)->canonical != &null {
-                    fc = canon_unqual(unwrap!(fd->type_)->canonical)
-                }
-
-                var *il? = dyn_cast_if_present<InitListExpr>(f->value)
-                if il != &null && fc != &null && fc->kind == TypeKind::FixedArrayType {
-                    self._init_list(il, true)
-                } else {
-                    self._field_value(f->value, fd->type_, fd)
-                }
+                self._field_init(f, fd)
             }
         }
 
-        self._cg->out()->spell(e->range, "}")
+        self._cg->out()->spell(e->range, if (dep) => ("}; } }()") else => "}")
+    }
+
+    /// The value written field `f` gives field `fd`. An array member takes
+    /// bare braces, as a declarator does (_var_decl): C++ cannot initialize
+    /// one from the `__kairo_array<T, N>{...}` prvalue _value would spell.
+    priv fn _field_init(self, f: *InitField, fd: *FieldDecl) {
+        var fc: *Type? = null
+        if fd->type_ != &null && unwrap!(fd->type_)->canonical != &null {
+            fc = canon_unqual(unwrap!(fd->type_)->canonical)
+        }
+
+        var *il? = dyn_cast_if_present<InitListExpr>(f->value)
+        if il != &null && fc != &null && fc->kind == TypeKind::FixedArrayType {
+            self._init_list(il, true)
+        } else {
+            self._field_value(f->value, fd->type_, fd)
+        }
     }
 
     /// The statement that builds `init`, the initializer of a local, at
@@ -1294,7 +1354,7 @@ extend EmitIR {
 
             var at = usize::MAX
             for var fi: usize = 0; fi < lfields.size(); ++fi {
-                if lfields[fi] != &null && self._spell.leaf(lfields[fi]) == nm {
+                if !is_null_addr(lfields[fi]) && self._spell.leaf(lfields[fi]) == nm {
                     at = fi
                     break
                 }
@@ -1323,7 +1383,7 @@ extend EmitIR {
 
         for var fi: usize = 0; fi < lfields.size(); ++fi {
             var *fd = lfields[fi]
-            if fd == &null || fd->is_static() || fd->is_eval() || fd->is_anonymous_union {
+            if is_null_addr(fd) || fd->is_static() || fd->is_eval() || fd->is_anonymous_union {
                 continue
             }
 
@@ -1776,16 +1836,14 @@ extend EmitIR {
                 )
             }
 
-            var fname             = self._spell.leaf(fd)
-            var f:    *InitField? = null
-            for var i: usize = 0; i < fields.size(); ++i {
-                if self._spell.tok_name(fields.get(i)->name, self._owning_fid()) == fname {
-                    f = fields.get(i)
-                    break
-                }
-            }
-
+            var *f? = self._named_field(fields, self._spell.leaf(fd))
             if f == &null {
+                var part = self._spell.unset_part(e->type_, fd)
+                if part.size() > 0 {
+                    self._cg->out()->spell(e->range, ", " + part)
+                    continue
+                }
+
                 for var j: u64 = 0; j < n; ++j {
                     self._cg->out()->spell(e->range, ", " + mw.copy())
                 }
@@ -1807,6 +1865,18 @@ extend EmitIR {
         }
 
         self._cg->out()->spell(e->range, "}")
+    }
+
+    /// The entry of `fields`, an initializer's, for the field spelled
+    /// `fname`; null when it leaves that field out.
+    priv fn _named_field(self, fields: FrozenList<InitField>, const fname: string) -> *InitField? {
+        for var i: usize = 0; i < fields.size(); ++i {
+            if self._spell.tok_name(fields.get(i)->name, self._owning_fid()) == fname {
+                return fields.get(i)
+            }
+        }
+
+        return &null
     }
 
     /// The leaves of array type `t` from `v`, its list literal, row-major,

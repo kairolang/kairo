@@ -92,6 +92,7 @@ import AST::Node::Types::{
 import Sema::Foreign::ForeignRegistry::ForeignRegistry
 import Sema::Resolve::NameLookup::NameLookup
 import Support::Ascii::utf8_floor
+import Support::NullAddr::is_null_addr
 
 pub class TypeImport {
     pub var store:     *CanonicalTypeStore
@@ -508,7 +509,7 @@ pub class TypeImport {
     /// demanding-set retries a registered one gets. Not dependent:
     /// a dependent argument has no instance to fill.
     priv fn _note_opaque_origin(self, t: *Type?, qt: clang::QualType) {
-        if t == &null || self.reg == &null || qt.isNull() {
+        if t == &null || is_null_addr(self.reg) || qt.isNull() {
             return
         }
 
@@ -993,7 +994,7 @@ pub class TypeImport {
                 }
             }
 
-            if e != &null && self.reg != &null && !alias_arg {
+            if e != &null && !is_null_addr(self.reg) && !alias_arg {
                 self.reg->note_spec(e->decl, unsafe (spec as unsafe *void))
             }
 
@@ -1026,7 +1027,7 @@ pub class TypeImport {
 
     /// `rep` is the Null lang item (ForeignRegistry::nullable_lang).
     priv fn _is_nullable(self, rep: *Decl?) -> bool {
-        if self.reg == &null || rep == &null {
+        if is_null_addr(self.reg) || rep == &null {
             return false
         }
 

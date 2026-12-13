@@ -66,6 +66,7 @@ import Sema::Foreign::MacroConst::Outcome::{
 }
 import Sema::SemaContext::SemaContext
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
 
 /// A use's value, as its literal is written: a magnitude under a sign, the
 /// Kairo kind of its C type, and the C rank that keeps `long` and
@@ -143,7 +144,7 @@ priv fn _closure(tu: *TranslationUnit) -> [u32] {
     var fids: [u32]
     for var i: usize = 0; i < tu->imports.size(); ++i {
         var **slot = tu->imports.at(i)
-        if slot == &null {
+        if is_null_addr(slot) {
             continue
         }
 

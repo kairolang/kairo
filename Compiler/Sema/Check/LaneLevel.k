@@ -120,6 +120,7 @@ import Sema::Type::TargetFeatures::{
     this_file_line_adds,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 
 /// One by-value occurrence of a lane type in a signature: a parameter or
 /// the result whose type `ty` is a lane type or holds the `held` ones.
@@ -330,13 +331,13 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
         var a   = lane_arch(self.sc)
         var *ci = self.sc->ctx->ci
         if (a == LaneArch::X86_64 || a == LaneArch::X86_64Mac)
-            && ci != &null
+            && !is_null_addr(ci)
             && ci->codegen.kernel_mode {
             return "a lane vector cannot be passed by value when the target has no vector registers enabled ('--kernel-mode')"
         }
 
         if a == LaneArch::Unknown {
-            var nm = if (ci != &null) => (ci->target.arch_name.copy()) else => "this target"
+            var nm = if (!is_null_addr(ci)) => (ci->target.arch_name.copy()) else => "this target"
             return f"passing a lane vector by value is not available for '{nm}' yet"
         }
 

@@ -61,6 +61,7 @@ import Sema::Check::Move::State::{
     move_join,
     same_range,
 }
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 extend MoveCheck {
@@ -187,7 +188,7 @@ extend MoveCheck {
 
         if isa<Expressions::UnaryOperatorExpr>(x) {
             var *u = cast<Expressions::UnaryOperatorExpr>(x)
-            if u->resolved_op == &null && u->operand != &null {
+            if u->resolved_op == &null && !is_null_addr(u->operand) {
                 if u->fix == Expressions::UnaryOperatorExpr::Fix::Prefix
                     && u->op_token.kind == TokenKind::OpExclaim {
                     var inner = self._cond(u->operand)
@@ -212,7 +213,7 @@ extend MoveCheck {
         if isa<Expressions::BinaryOperatorExpr>(x) {
             var *bo = cast<Expressions::BinaryOperatorExpr>(x)
             var k   = bo->op_token.kind
-            if bo->resolved_op == &null && bo->lhs != &null && bo->rhs != &null {
+            if bo->resolved_op == &null && !is_null_addr(bo->lhs) && !is_null_addr(bo->rhs) {
                 if k == TokenKind::OpAmpAmp {
                     var a = self._cond(bo->lhs)
                     self._st = a.t

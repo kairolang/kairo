@@ -111,6 +111,7 @@ import Support::FlagSet::{
     FlagSet,
 }
 import Support::Limits::U32_MAX
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
@@ -1114,7 +1115,9 @@ pub class <T: type> ExprParse {
             var spec_range = lt_range | self.dyn()->prev().range
             var ty_text    = ""
             var has_ty     = false
-            if gargs.size() > 0 && gargs[0].ty != &null && gargs[gargs.size() - 1].ty != &null {
+            if gargs.size() > 0
+                && !is_null_addr(gargs[0].ty)
+                && !is_null_addr(gargs[gargs.size() - 1].ty) {
                 ty_text = self.dyn()->ctx->get_spelling(
                     gargs[0].ty->range | gargs[gargs.size() - 1].ty->range,
                 )
@@ -1287,7 +1290,7 @@ pub class <T: type> ExprParse {
         // (`@alloc(size: n, align: a) as unsafe *Header`).
         var sized = false
         for var ai: usize = 0; ai < args.size(); ++ai {
-            if args[ai] != &null
+            if !is_null_addr(args[ai])
                 && isa<Expressions::NamedArgExpr>(args[ai])
                 && self.dyn()->ctx->get_spelling(
                     cast<Expressions::NamedArgExpr>(args[ai])->name,
@@ -1333,7 +1336,7 @@ pub class <T: type> ExprParse {
             && (attr_nm == LangAttrs::destroy() || attr_nm == LangAttrs::free())
             && has_args
             && args.size() == 1
-            && args[0] != &null
+            && !is_null_addr(args[0])
             && !isa<Expressions::NamedArgExpr>(args[0]) {
             operand  = args[0]
             has_args = false
@@ -6316,9 +6319,9 @@ pub class <T: type> ExprParse {
         var value: *Expr? = null
         if unwrap!(cb)->body.size() == 1 && !is_recovery(unwrap!(cb)) {
             var *only = *unwrap!(cb)->body.get(0)
-            if only != &null && !only->is_error() && isa<ExpressionStmt>(only) {
+            if !is_null_addr(only) && !only->is_error() && isa<ExpressionStmt>(only) {
                 var *es = cast<ExpressionStmt>(only)
-                if es->expr != &null && !is_recovery(es->expr) {
+                if !is_null_addr(es->expr) && !is_recovery(es->expr) {
                     value = es->expr
                 }
             }
@@ -6567,7 +6570,7 @@ pub class <T: type> ExprParse {
                 return Self::GenericVerdict::Generic
             }
 
-            if b->decl != &null && isa<VariableDecl>(b->decl) {
+            if !is_null_addr(b->decl) && isa<VariableDecl>(b->decl) {
                 var *vd = cast<VariableDecl>(b->decl)
                 if vd->init != &null && isa_and_present<Expressions::ClosureExpr>(vd->init) {
                     var *cl = cast_present<Expressions::ClosureExpr>(vd->init)

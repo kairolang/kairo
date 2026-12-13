@@ -129,6 +129,8 @@ import Support::Ascii::{
     is_ident_start,
 }
 import Support::FlagSet::FlagSet
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Support::TimeReport::{
     TimeRegion,
     TimeSampled,
@@ -310,8 +312,8 @@ pub class PPWalker {
     /// of that block and never in the MacroTable: no other file and no
     /// sibling block can name it.
     struct BlockMacro {
-        var entry: *MacroEntry
-        var depth: i32         ///< the defining block's place in _braces, from 1.
+        var entry: *MacroEntry = unset_ptr<MacroEntry>()
+        var depth: i32 ///< the defining block's place in _braces, from 1.
     }
 
     priv var _block_macros: [Self::BlockMacro] ///< innermost block last.
@@ -319,8 +321,8 @@ pub class PPWalker {
     /// An import a block writes (ImportDecl::block_scoped), until the `}`
     /// that closes the block stamps its block_end.
     struct BlockImport {
-        var decl:  *ImportDecl
-        var depth: i32         ///< the block's place in _braces, from 1.
+        var decl:  *ImportDecl = unset_ptr<ImportDecl>()
+        var depth: i32                                   ///< the block's place in _braces, from 1.
     }
 
     priv var _block_imports: [Self::BlockImport] ///< innermost block last.
@@ -582,7 +584,7 @@ pub class PPWalker {
     /// against (ImportDecl::qualified_path).
     fn add_implicit_import(self, target: u32, const qualified: string = "") {
         var rng = SourceRange::invalid()
-        if self._sm != &null {
+        if !is_null_addr(self._sm) {
             var loc = self._sm->get_loc(self._fid, 0)
             rng = SourceRange(loc, loc)
         }
@@ -611,13 +613,13 @@ pub class PPWalker {
         }
 
         for b in self._splices {
-            if b != &null {
+            if !is_null_addr(b) {
                 @destroy b
             }
         }
 
         for e in self._block_owned {
-            if e != &null {
+            if !is_null_addr(e) {
                 @destroy e
             }
         }
@@ -2027,7 +2029,7 @@ pub class PPWalker {
             b.emit()
         }
 
-        if self._imm == &null {
+        if is_null_addr(self._imm) {
             return Token()
         }
 
@@ -2844,7 +2846,7 @@ pub class PPWalker {
             // `import lib::getter` then `getter!`: the import named the
             // macro without its `!`. Said at the import, with the
             // `!` as the fix.
-            var hint = if (self._imports != &null) => (self._imports->bare_macro_import(
+            var hint = if (!is_null_addr(self._imports)) => (self._imports->bare_macro_import(
                            inv->name_sym,
                        ))
                        else => SourceRange()
@@ -2871,14 +2873,14 @@ pub class PPWalker {
             // A bare `NAME!` is a C macro use if the file imports a C or C++
             // header, else an unknown macro; an `ffi import` may follow the
             // use, so only _finalize can tell which.
-            if !inv->has_args && !inv->is_qualified && self._tu != &null {
+            if !inv->has_args && !inv->is_qualified && !is_null_addr(self._tu) {
                 self._foreign_use(inv)
                 return
             }
 
             // In a branch only Sema can decide, the name is unknown only if
             // the branch is kept: Sema reports it then.
-            if self._undecided() && self._tu != &null {
+            if self._undecided() && !is_null_addr(self._tu) {
                 self._defer_to_sema(inv, DiagID::R013E, "")
                 self._emit_poison(inv)
                 return
@@ -3544,7 +3546,7 @@ pub class PPWalker {
                 var *src = sd->exprs[h].0
                 var rng  = sd->exprs[h].1
                 var *nb  = @create TokenBuffer<16>()
-                if src != &null {
+                if !is_null_addr(src) {
                     for var k: usize = 0; k < src->size(); ++k {
                         var *ht = src->get(k)
                         if ht->kind == TokenKind::LitIdentifier {
@@ -3615,7 +3617,7 @@ pub class PPWalker {
         while seg != &null {
             for var h: usize = 0; h < seg->exprs.size(); ++h {
                 var *src = seg->exprs[h].0
-                for var k: usize = 0; src != &null && k < src->size(); ++k {
+                for var k: usize = 0; !is_null_addr(src) && k < src->size(); ++k {
                     var *tk = src->get(k)
                     if tk->kind == TokenKind::TkUnknown && tk->imm != u32::MAX {
                         *tk = self._illegal_chars(*tk)
@@ -3632,7 +3634,7 @@ pub class PPWalker {
         while scan != &null && !any {
             for var h: usize = 0; h < scan->exprs.size() && !any; ++h {
                 var *src = scan->exprs[h].0
-                if src == &null {
+                if is_null_addr(src) {
                     continue
                 }
 
@@ -3663,7 +3665,7 @@ pub class PPWalker {
                 var *src = sd->exprs[h].0
                 var rng  = sd->exprs[h].1
                 var *nb  = @create TokenBuffer<16>()
-                if src != &null {
+                if !is_null_addr(src) {
                     // An EOF in the run would end _expand_buffer's walk with its
                     // frame still pushed; the hole's parse needs none.
                     var *run = @create TokenBuffer<512>()
@@ -3679,7 +3681,7 @@ pub class PPWalker {
                     }
 
                     self._splices.push(run) // owned for the run, as a splice frame's tokens.
-                    if ex != &null {
+                    if !is_null_addr(ex) {
                         @destroy ex
                     }
                 }
@@ -3697,7 +3699,7 @@ pub class PPWalker {
     }
 
     priv fn make_int_token(self, value: u64, range: SourceRange) -> Token {
-        if self._imm == &null {
+        if is_null_addr(self._imm) {
             return Token(range, TokenKind::LitInt)
         }
 
@@ -3721,7 +3723,7 @@ pub class PPWalker {
         var tok = Token()
         tok.kind  = TokenKind::LitIdentifier
         tok.range = range
-        if self._imm != &null {
+        if !is_null_addr(self._imm) {
             tok.imm = self._imm->intern_ident_copy(name)
         }
 
@@ -4035,7 +4037,7 @@ pub class PPWalker {
     /// leaked its argument buffers for the life of the process.
     priv fn _free_args(self, const args: [*TokenBuffer<512>]) {
         for b in args {
-            if b != &null {
+            if !is_null_addr(b) {
                 @destroy b
             }
         }
@@ -4110,7 +4112,7 @@ pub class PPWalker {
         // an expansion may legitimately produce zero tokens (e.g. butlast!(x));
         // that is zero arguments, not one empty argument
         if run->size() == 0 {
-            if run != &null {
+            if !is_null_addr(run) {
                 @destroy run
             }
 
@@ -4127,7 +4129,7 @@ pub class PPWalker {
             split.feed_as(t, self._unwrapped_kind(t))
         }
 
-        if run != &null {
+        if !is_null_addr(run) {
             @destroy run
         }
 
@@ -4193,7 +4195,7 @@ pub class PPWalker {
         tok.kind  = TokenKind::LitString
         tok.range = range
 
-        if self._imm != &null {
+        if !is_null_addr(self._imm) {
             tok.imm = self._imm->intern_string_copy(text)
         }
 
@@ -4551,7 +4553,7 @@ pub class PPWalker {
             return out
         }
 
-        if self._lexer == &null {
+        if is_null_addr(self._lexer) {
             self._builtin_report(
                 str_tok->range,
                 "builtin 'unstringify!()': no lexer is available for range re-lexing",
@@ -4612,7 +4614,7 @@ pub class PPWalker {
             ((start_off + body_len) as u32)
         )
 
-        if lexed == &null {
+        if is_null_addr(lexed) {
             self._builtin_report(
                 str_tok->range,
                 "builtin 'unstringify!()': could not re-lex string content",
@@ -4623,7 +4625,7 @@ pub class PPWalker {
         }
 
         finally {
-            if lexed != &null {
+            if !is_null_addr(lexed) {
                 @destroy lexed
             }
         }
@@ -4898,7 +4900,7 @@ pub class PPWalker {
 
         // In a branch only Sema decides, the diagnostic belongs to the
         // branch: Sema reports it if the branch is kept.
-        if self._undecided() && self._tu != &null {
+        if self._undecided() && !is_null_addr(self._tu) {
             self._defer_to_sema(invoke, code, message)
             return out
         }
@@ -5060,7 +5062,7 @@ pub class PPWalker {
         var message = f"ambiguous import: macro '{nm}!' is brought by more than one wildcard import"
         // In a branch only Sema decides, the use is an error only if the
         // branch is kept: Sema reports it then, without the notes.
-        if self._undecided() && self._tu != &null {
+        if self._undecided() && !is_null_addr(self._tu) {
             self._defer_to_sema(inv, DiagID::R016E, message)
             return
         }

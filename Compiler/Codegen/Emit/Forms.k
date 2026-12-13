@@ -64,6 +64,7 @@ import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::FullSourceLocation::FullSourceLocation
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 extend EmitIR {
@@ -126,17 +127,17 @@ extend EmitIR {
     /// `auto&` could bind.
     priv fn _is_local_place(self, e: *Expr) -> bool {
         var *x = e
-        while x != &null && isa<ParenExpr>(x) {
+        while !is_null_addr(x) && isa<ParenExpr>(x) {
             x = cast<ParenExpr>(x)->inner
         }
 
-        if x != &null
+        if !is_null_addr(x)
             && self._bitfield_chain(x) != &null
             && self._simple_object(cast<ChainExpr>(x)->base) {
             return true
         }
 
-        if x == &null || !isa<NamedIdentExpr>(x) {
+        if is_null_addr(x) || !isa<NamedIdentExpr>(x) {
             return false
         }
 
@@ -468,7 +469,7 @@ extend EmitIR {
     /// `at` lies in a file under one of the toolchain's library roots.
     priv fn _in_lib_root(self, at: SourceRange) -> bool {
         var *ctx = self._cg->ctx
-        if ctx->sm == &null || ctx->ci == &null || !at.start.is_valid() {
+        if is_null_addr(ctx->sm) || is_null_addr(ctx->ci) || !at.start.is_valid() {
             return false
         }
 

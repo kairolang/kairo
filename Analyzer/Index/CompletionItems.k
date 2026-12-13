@@ -108,6 +108,7 @@ import Sema::SemaContext::{
 }
 import Sema::SemaDump::sema_dump_decl_name
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import TextScan::{
     classify,
     is_file_private_name,
@@ -353,7 +354,7 @@ extend IndexWalker {
                 out->push(item.as_decl())
             } else if item.kind == TopLevelKind::Stmt {
                 var *st = item.as_stmt()
-                if (st != &null) && isa<Statements::DeclStmt>(st) {
+                if (!is_null_addr(st)) && isa<Statements::DeclStmt>(st) {
                     out->push(cast<Statements::DeclStmt>(st)->decl)
                 }
             }
@@ -695,7 +696,7 @@ extend IndexWalker {
             dc = dc->dc_parent
         }
 
-        if unwrap!(self.sc)->g == &null {
+        if is_null_addr(unwrap!(self.sc)->g) {
             return false
         }
 
@@ -726,7 +727,7 @@ extend IndexWalker {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *k = *dc->dc_decls.get(i)
-            if k == &null {
+            if is_null_addr(k) {
                 continue
             }
 
@@ -774,7 +775,7 @@ extend IndexWalker {
             var *dc = unsafe (cur as *Declarations::ModuleDecl)
             for var i: usize = 0; i < dc->dc_decls.size(); ++i {
                 var *k = *dc->dc_decls.get(i)
-                if (k != &null)
+                if (!is_null_addr(k))
                     && isa<Declarations::ModuleDecl>(k)
                     && cast<Declarations::ModuleDecl>(k)->is_inline {
                     self.items_of_namespace_(
@@ -802,7 +803,7 @@ extend IndexWalker {
         var es: [SymbolTable::Entry]
         tbl->collect_entries(&es)
         for var i: usize = 0; i < es.size(); ++i {
-            if (es[i].cell != &null) && (es[i].cell->size() > 0) {
+            if (!is_null_addr(es[i].cell)) && (es[i].cell->size() > 0) {
                 self.item_(es[i].cell->get(0), 0)
             }
         }
@@ -826,7 +827,7 @@ extend IndexWalker {
             self.items.push(it)
         }
 
-        if unwrap!(self.sc)->types == &null {
+        if is_null_addr(unwrap!(self.sc)->types) {
             return
         }
 

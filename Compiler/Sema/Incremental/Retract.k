@@ -53,6 +53,7 @@ import Location::SourceRange::SourceRange
 import Sema::Foreign::ForeignRegistry::ForeignRegistry
 import Sema::Incremental::Facts::incr_type_records
 import Sema::Resolve::NameLookup::NameLookup
+import Support::NullAddr::is_null_addr
 import std::io
 
 pub class RetractStats {
@@ -306,7 +307,7 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
             var *cur          = decls[i]
             var is_dead       = false
             var path:   [u64]
-            for var hop: usize = 0; hop < 16 && cur != &null && !is_dead; ++hop {
+            for var hop: usize = 0; hop < 16 && !is_null_addr(cur) && !is_dead; ++hop {
                 var seen = memo.find(cur as usize as u64)
                 if seen != memo.end() {
                     is_dead = seen->second == (1 as u8)
@@ -365,7 +366,8 @@ pub fn retract_instances(gs:         *GlobalDisambigTable,
                     gone.push(usrs[i])
                     if dbg {
                         var *oc? = NameLookup::ctx_of(decls[i])
-                        var where_ = if (oc != &null && oc->sm != &null) => (oc->sm->get_filename(
+                        var where_ = if (oc != &null
+                                         && !is_null_addr(oc->sm)) => (oc->sm->get_filename(
                                          oc->fid,
                                      ))
                                      else => "?"
@@ -534,7 +536,10 @@ pub fn verify_retired(gs:            *GlobalDisambigTable,
             if dc != &null && dead.contains(dc as usize as u64) {
                 bad += 1
                 if bad <= 20 {
-                    var where_ = if (dc->sm != &null) => (dc->sm->get_filename(dc->fid)) else => "?"
+                    var where_ = if (!is_null_addr(dc->sm)) => (dc->sm->get_filename(
+                                     dc->fid,
+                                 ))
+                                 else => "?"
                     io::eprintln(
                         f"[live] self-check: a kept instance (depth {e->depth}) names a declaration of a replaced tree of {where_}",
                     )
@@ -551,7 +556,7 @@ pub fn verify_retired(gs:            *GlobalDisambigTable,
         freg->entries(&usrs, &decls)
         for var i: usize = 0; i < usrs.size(); ++i {
             var *cur = decls[i]
-            for var hop: usize = 0; hop < 16 && cur != &null; ++hop {
+            for var hop: usize = 0; hop < 16 && !is_null_addr(cur); ++hop {
                 var *dc? = NameLookup::ctx_of(cur)
                 if dc != &null && dead.contains(dc as usize as u64) {
                     bad += 1

@@ -133,7 +133,8 @@ extend MoveCheck {
             var touched = self._st.is_disarmed(d) && self._st.index_of(d, "") == usize::MAX
             for var k: usize = 0; k < self._st.moved.size(); ++k {
                 var *mp = &self._st.moved[k]
-                if mp->d != d {
+                // a field left unset holds no object to move or destroy
+                if mp->d != d || mp->kind == MoveKind::Unset {
                     continue
                 }
 

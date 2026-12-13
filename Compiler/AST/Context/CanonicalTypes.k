@@ -129,6 +129,7 @@ import Support::EvalHash::{
     SPLITMIX64_MUL2,
 }
 import Support::FlagSet::FlagSet
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// 64-bit mixer (splitmix64 finalizer). Used to fold component pointers
@@ -1051,7 +1052,7 @@ pub class CanonicalTypeStore {
                 raw:    bool = false,
                 cc:     u8 = 0) -> *Type {
         var n: usize = 0
-        if params != &null {
+        if !is_null_addr(params) {
             n = params->size()
         }
 

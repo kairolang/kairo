@@ -86,6 +86,7 @@ import Sema::Verify::NamingStyle::{
     name_style_message,
     name_style_suggestion,
 }
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
@@ -210,7 +211,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
         // The builtin root IS the implementation the C++ rule reserves these
         // names for: a `__builtin_` intrinsic it declares (__builtin_niche_of)
         // is answered by the compiler, and spelled that way on purpose.
-        if self.sc->g != &null
+        if !is_null_addr(self.sc->g)
             && self.sc->g->is_builtin_fid(self.sc->ctx->fid)
             && self._is_intrinsic_name(s) {
             return
@@ -673,7 +674,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
         }
 
         var *seg0? = ct->segments.get(0)
-        if seg0 == &null || seg0->name == &null {
+        if seg0 == &null || is_null_addr(seg0->name) {
             return false
         }
 

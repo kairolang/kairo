@@ -58,6 +58,7 @@ pub import Codegen::Spell::Records
 pub import Codegen::Spell::Scopes
 pub import Codegen::Spell::Types
 import Location::SourceRange::SourceRange
+import Support::NullAddr::unset_ptr
 
 /// VisibilityKind enumerator values (AST/Mixin/Annotation.k): None,
 /// Private, Protected, Public, Internal. Read through vis_of() and nowhere
@@ -212,7 +213,7 @@ class NsTops {
 var _ns_tops: NsTops = NsTops()
 
 pub class Speller {
-    prot var _cg: *CodegenContext
+    prot var _cg: *CodegenContext = unset_ptr<CodegenContext>()
 
     /// While EmitWitness spells a witness member: the interface whose bare
     /// `Self` (an argument-less record of it) is spelled `self_spelling`:

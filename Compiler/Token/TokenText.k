@@ -42,6 +42,7 @@ import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
 import Macro::Sentinel::MacroSentinel
 import Support::Ascii::is_illegal_ascii
+import Support::NullAddr::unset_ptr
 import Token::Token::Token
 import Token::TokenCacheManager::TokenCacheManager
 import Token::TokenKind::{
@@ -58,7 +59,7 @@ pub struct UnwrappedToken {
     pub var depth:       u32              = 0 ///< chain hops walked (0 = not wrapped).
     pub var hit_limit:   bool             = false ///< chain exceeded max_depth; result truncated.
     pub var tbl:         *ImmediateTable? ///< table used to unwrap the chain (may be null).
-    var     sm:          *SourceManager ///< source manager used to unwrap the chain (may be null).
+    var     sm:          *SourceManager   = unset_ptr<SourceManager>() ///< source manager used to unwrap the chain (may be null).
     pub var is_sentinel: bool             = false ///< compiler marker (todo!/include!/embed!...),
     ///  kind stays TkMacroExpand, imm is the sentinel.
 }

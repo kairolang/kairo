@@ -120,6 +120,7 @@ import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 import std
@@ -187,7 +188,7 @@ pub class ImportResolution {
 
         for var i: usize = 0; i < tu->imports.size(); ++i {
             var **slot = tu->imports.at(i) // *(*Decl)
-            if slot == &null {
+            if is_null_addr(slot) {
                 continue
             }
 
@@ -307,7 +308,7 @@ pub class ImportResolution {
         unwrap!(overlay)->begin_refold()
         for var i: usize = 0; i < tu->imports.size(); ++i {
             var **slot = tu->imports.at(i)
-            if slot == &null {
+            if is_null_addr(slot) {
                 continue
             }
 
@@ -459,7 +460,7 @@ pub class ImportResolution {
         src_overlay->collect_rows(&rows)
         for var r: usize = 0; r < rows.size(); ++r {
             var *e = rows[r].entry
-            if e == &null {
+            if is_null_addr(e) {
                 continue
             }
 
@@ -747,7 +748,7 @@ pub class ImportResolution {
     /// any visibility: the hint only names the spelling, and a private
     /// one is then the preprocessor's R011E.
     priv fn _declares_macro(self, src_tu: *TranslationUnit?, const name: string) -> bool {
-        if src_tu == &null || src_tu->ctx == &null {
+        if src_tu == &null || is_null_addr(src_tu->ctx) {
             return false
         }
 
@@ -933,7 +934,7 @@ pub class ImportResolution {
                 continue
             }
 
-            if e.cell == &null {
+            if is_null_addr(e.cell) {
                 continue
             }
 
@@ -1181,7 +1182,7 @@ pub class ImportResolution {
         syms->collect_entries(&rows)
         for var r: usize = 0; r < rows.size(); ++r {
             var e = rows[r]
-            if e.name.kind != DeclNameKind::Identifier || e.cell == &null {
+            if e.name.kind != DeclNameKind::Identifier || is_null_addr(e.cell) {
                 continue
             }
 
@@ -1246,7 +1247,7 @@ pub class ImportResolution {
         for var pass: usize = 0; pass < 2; ++pass {
             for var i: usize = 0; i < tu->imports.size(); ++i {
                 var **slot = tu->imports.at(i)
-                if slot == &null {
+                if is_null_addr(slot) {
                     continue
                 }
 

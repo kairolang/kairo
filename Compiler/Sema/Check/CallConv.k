@@ -87,6 +87,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// The FunctionDecl::call_conv value attribute `name` sets, or 0.
@@ -162,7 +163,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     /// # functions
 
     fn visit_function_decl(self, n: *FunctionDecl) -> bool {
-        if n == &null || n->is_poisoned() {
+        if is_null_addr(n) || n->is_poisoned() {
             return true
         }
 
@@ -235,13 +236,13 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     /// override, keyword or not. A plain virtual with no base has nothing to
     /// agree with.
     fn visit_class_decl(self, cd: *ClassDecl) -> bool {
-        if cd == &null || cd->is_poisoned() || decl_is_imported(cd) {
+        if is_null_addr(cd) || cd->is_poisoned() || decl_is_imported(cd) {
             return true
         }
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
             var *m = cd->methods[i]
-            if m == &null || m->is_poisoned() {
+            if is_null_addr(m) || m->is_poisoned() {
                 continue
             }
 
@@ -547,7 +548,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
             var *o = cd->methods[i]
-            if o != &null && o != m && panic_overridden(&self._tu, cd, o) == b {
+            if !is_null_addr(o) && o != m && panic_overridden(&self._tu, cd, o) == b {
                 return
             }
         }
@@ -745,7 +746,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     /// expression attribute. FeatureGateCheck leaves a convention on a
     /// closure to this pass, so the user sees the reason instead of "not yet supported".
     fn visit_attributed_expr(self, n: *AttributedExpr) -> bool {
-        if n == &null || !isa_and_present<ClosureExpr>(n->operand) {
+        if is_null_addr(n) || !isa_and_present<ClosureExpr>(n->operand) {
             return true
         }
 
@@ -798,7 +799,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
     /// conventions on. `arm64` is Darwin's spelling of AArch64.
     priv fn _target_supports(self) -> bool {
         var *ci = self.sc->ctx->ci
-        if ci == &null {
+        if is_null_addr(ci) {
             return true
         }
 
@@ -817,7 +818,7 @@ pub class CallConvCheck derives RecursiveASTVisitor<CallConvCheck> {
 
     priv fn _triple(self) -> string {
         var *ci = self.sc->ctx->ci
-        if ci == &null {
+        if is_null_addr(ci) {
             return "this target"
         }
 

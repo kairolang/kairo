@@ -106,6 +106,8 @@ import Sema::Check::ConstEval::ConstEval
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
 import Sema::Type::VariadicEnum::VariadicEnum
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::TokenKind::TokenKind
 
 /// Sort `v` ascending and drop repeats: a match's integer cuts, which
@@ -181,7 +183,7 @@ extend PatRow impl Copyable {
 }
 
 pub class PatternSpace {
-    pub var sc: *SemaContext
+    pub var sc: *SemaContext = unset_ptr<SemaContext>()
     pub var tu: TypeUtil
     pub var ce: ConstEval
     /// domain_of by type address. The domain walks the enum's variant list
@@ -324,7 +326,7 @@ pub class PatternSpace {
 
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *v = en->variants[i]
-            if v == &null || v->discriminant == &null {
+            if is_null_addr(v) || v->discriminant == &null {
                 continue
             }
 
@@ -354,7 +356,7 @@ pub class PatternSpace {
 
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields[i]
-            if f == &null || f->is_static() {
+            if is_null_addr(f) || f->is_static() {
                 continue
             }
 
@@ -391,7 +393,7 @@ pub class PatternSpace {
         var want = self.tu.decl_name(v)
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *o = en->variants[i]
-            if o != &null && self.tu.decl_name(o) == want {
+            if !is_null_addr(o) && self.tu.decl_name(o) == want {
                 return i as i32
             }
         }
@@ -495,7 +497,10 @@ pub class PatternSpace {
         match unwrap!(p)->kind {
             case PatternKind::LiteralPattern {
                 var *v = cast<LiteralPattern>(unwrap!(p))->value
-                if v != &null && isa_and_present<BooleanLiteralExpr>(self.tu.strip_parens(v)) {
+                if !is_null_addr(v)
+                    && isa_and_present<BooleanLiteralExpr>(
+                        self.tu.strip_parens(v),
+                    ) {
                     c.kind = CtorKind::Bool
                     c.lo = if (cast<BooleanLiteralExpr>(unwrap!(self.tu.strip_parens(v)))->value) => (1)
                            else => (0)
@@ -747,7 +752,7 @@ pub class PatternSpace {
         var fields = self.fields_of_resolved(unwrap!(p)->resolved_decl)
         for var i: usize = 0; i < subs.size(); ++i {
             var *sp = subs[i]
-            if sp == &null || sp->field_decl == &null {
+            if is_null_addr(sp) || sp->field_decl == &null {
                 continue
             }
 

@@ -352,6 +352,10 @@ pub class MoveCheck derives RecursiveASTVisitor<MoveCheck> {
     /// The variable a transfer initializes (traverse_variable_decl), for the
     /// borrow fix-it of _unowned_move.
     prot var _init_var: *VariableDecl? = null
+    /// Brace initializers and `R()` calls whose unset fields a local's
+    /// delayed init follows (_unset_parts): anywhere else such a value is
+    /// used whole at once (_unset_whole_use).
+    prot var _unset_seen: llvm::DenseSet<u64>
 
     /// ## Marks.k
 

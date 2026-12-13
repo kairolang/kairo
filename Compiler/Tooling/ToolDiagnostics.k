@@ -27,6 +27,7 @@ import Diagnostic::Consumer::DiagConsumer
 import Diagnostic::Diagnostic::Diagnostic
 import Diagnostic::Severity::DiagSeverity
 import Location::SourceManager::SourceManager
+import Support::NullAddr::is_null_addr
 
 /// one captured diagnostic, flattened to plain values.
 ///
@@ -82,7 +83,7 @@ pub class ToolDiagConsumer derives DiagConsumer {
 
     /* OVERRIDE */
     fn handle(self, diag: *Diagnostic) {
-        if diag == &null {
+        if is_null_addr(diag) {
             return
         }
 
@@ -111,7 +112,7 @@ pub class ToolDiagConsumer derives DiagConsumer {
 
         for var i: usize = 0; i < diag->children.size(); ++i {
             var *c = diag->children[i]
-            if c != &null {
+            if !is_null_addr(c) {
                 self._collect(c)
             }
         }

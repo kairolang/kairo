@@ -32,9 +32,7 @@ import AST::ASTSupport::FrozenList
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_fields,
-    decl_instantiated_from,
     decl_pattern,
-    decl_spec_kind,
     decl_stored_fields,
 }
 import AST::ExprFacts::strip_parens
@@ -74,7 +72,6 @@ import AST::Node::Declarations::{
     FieldDecl,
     FunctionDecl,
     LocalDtor,
-    SpecKind,
     StorageClass,
     StructDecl,
     VariableDecl,
@@ -132,6 +129,8 @@ import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
 import Support::FlagSet::FlagSet
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
@@ -144,7 +143,7 @@ const FIELDS_DECLARED: u8 = 1
 const FIELDS_REORDERED: u8 = 2
 
 pub class LowerSynth {
-    pub var  sc:       *SemaContext
+    pub var  sc:       *SemaContext = unset_ptr<SemaContext>()
     priv var _counter: u32          = 0
 
     fn LowerSynth(self) { }
@@ -615,7 +614,7 @@ pub class LowerSynth {
                       @inout out:  [usize],
                       @inout from: [*Decl]) {
         var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(n->type_))
-        if rt == &null || self.sc->instances == &null {
+        if rt == &null || is_null_addr(self.sc->instances) {
             return
         }
 
@@ -626,15 +625,7 @@ pub class LowerSynth {
             return
         }
 
-        // layout_of gives the primary, or the partial already selected
-        // for the dependent arguments; the specializations hang off the
-        // primary.
-        var *prim? = Speller::layout_of(rt->decl, self.sc->instances)
-        var k      = decl_spec_kind(prim)
-        if k == SpecKind::Partial || k == SpecKind::Explicit {
-            prim = decl_instantiated_from(prim)
-        }
-
+        var *prim? = Speller::primary_layout(rt->decl, self.sc->instances)
         if prim == &null {
             return
         }
@@ -728,7 +719,7 @@ pub class LowerSynth {
             var pos = usize::MAX
             for var j: usize = 0; j < declared.size(); ++j {
                 var *fd = declared[j]
-                if fd == &null {
+                if is_null_addr(fd) {
                     continue
                 }
 
@@ -1015,7 +1006,7 @@ pub class LowerSynth {
     /// SequenceLowering it checks nothing: that pass orders what is minted
     /// ahead of it.
     priv fn _mint_check(self, call: *CallExpr, recv: *Expr?, const who: string) {
-        if self.sc == &null || !self.sc->sequenced() {
+        if is_null_addr(self.sc) || !self.sc->sequenced() {
             return
         }
 
@@ -1136,7 +1127,7 @@ pub class LowerSynth {
         // The writing file's table: a literal from an imported macro's body
         // chains through that file's table, not ours.
         var *tbl = self.sc->imm_table()
-        if sl->ctx != &null {
+        if !is_null_addr(sl->ctx) {
             tbl = unwrap!(sl->ctx->get_payload_table(sl->token))
         }
 
@@ -1467,7 +1458,7 @@ pub class LowerSynth {
     /// arguments; null otherwise, else the receiver.
     fn accessor_receiver(self, e: *Expr) -> *Expr? {
         var *c? = dyn_cast<CallExpr>(e)
-        if c == &null || c->args.size() != 0 || c->callee == &null {
+        if c == &null || c->args.size() != 0 || is_null_addr(c->callee) {
             return &null
         }
 
@@ -1528,7 +1519,7 @@ pub class LowerSynth {
 
     priv fn _resolve_accessors(self) {
         self._acc_ready = true
-        if self.sc == &null || self.sc->well_known == &null {
+        if is_null_addr(self.sc) || is_null_addr(self.sc->well_known) {
             return
         }
 

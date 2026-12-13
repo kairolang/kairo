@@ -104,6 +104,7 @@ import AST::Node::Types::{
     FixedArrayType,
     FunctionPointerType,
 }
+import Diagnostic::Code::DiagCode
 import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
 import Lexer::Immediate::Immediate
@@ -144,6 +145,7 @@ import Sema::Type::OverloadResolution::{
 }
 import Sema::Type::Stmt::TyperFrame
 import Support::Ascii::has_word
+import Support::NullAddr::unset_ptr
 import Support::UTF8View::UTF8View
 import Token::Token::Token
 import Token::TokenKind::TokenKind
@@ -156,7 +158,7 @@ import Token::TokenKind::TokenKind
 /// parameter). ExprTyper keeps the stack (push_null_target); it is
 /// declared here, ahead of the mixin that reads it.
 pub struct NullTarget {
-    var root:    *Expr
+    var root:    *Expr  = unset_ptr<Expr>()
     var written: *Type?
     var owner:   *Decl?
 }
@@ -1465,15 +1467,6 @@ pub class <T: type> LiteralTyping {
                 // not stored, so `p == &null` stays the comparison it is.
                 var safe = self.dyn()->tu.nullable_inner(unwrap!(expected)) == &null
                     && !self.dyn()->tu.is_unsafe_ptr(expected)
-                // FIXME(builtin): Lib/builtin's string and FmtBuf still clear
-                // their `*u8` data with `&null` (string.k, fmt_buf.k finish);
-                // the builtin module still needs migrating, so it is not
-                // held to the rule until then.
-                var sc = self.dyn()->sc
-                if sc->g != &null && sc->g->is_builtin_fid(sc->ctx->fid) {
-                    safe = false
-                }
-
                 if safe && (n) != self.dyn()->null_compared {
                     self._null_into_safe_pointer(n, expected)
                     return &null
@@ -1535,25 +1528,40 @@ pub class <T: type> LiteralTyping {
             }
         }
 
-        var w: *Type? = if (slot != &null) => (slot->written) else => &null
-        if w != &null && w->range.is_valid() {
-            var who = if (unwrap!(slot)->owner == &null) => ("the slot")
-                      else => f"'{self.dyn()->tu.decl_name(unwrap!(slot)->owner)}'"
-            var what = if (unwrap!(slot)->owner != &null
-                           && isa_and_present<FunctionDecl>(
-                               unwrap!(slot)->owner,
-                           )) => ("is declared to return")
-                       else => "is declared"
-            b.note(w->range.start, f"{who} {what} '{ts}' here; {why}")
-            b.insert(w->range.end, "?", f"make the pointer nullable: '{ts}?'")
-        } else {
-            b.note(
-                f"'{ts}' is a safe pointer, which always points at something; {why}",
-            )
-        }
+        var w:     *Type? = if (slot != &null) => (slot->written) else => &null
+        var owner: *Decl? = if (slot != &null) => (slot->owner) else => &null
+        self.note_nullable_slot(&b, DiagCode(DiagID::I900N), w, owner, ts, why)
 
         b.emit()
         e->poison()
+    }
+
+    /// The note at the slot `owner` declares with the written type `w`
+    /// ("'p' is declared '*T' here; " then `why`) and the fix-it that makes
+    /// it the nullable `ts?`. When `w` is null or was not written there is
+    /// nothing to point at: the same words go in a note without a location.
+    /// `code` is the note's own code.
+    fn note_nullable_slot(self,
+                          b:          *DiagBuilder,
+                          const code: DiagCode,
+                          w:          *Type?,
+                          owner:      *Decl?,
+                          const ts:   string,
+                          const why:  string) {
+        if w == &null || !w->range.is_valid() {
+            b->note(
+                code,
+                f"'{ts}' is a safe pointer, which always points at something; {why}",
+            )
+
+            return
+        }
+
+        var who = if (owner == &null) => ("the slot") else => f"'{self.dyn()->tu.decl_name(owner)}'"
+        var what = if (isa_and_present<FunctionDecl>(owner)) => ("is declared to return")
+                   else => "is declared"
+        b->note(code, w->range.start, f"{who} {what} '{ts}' here; {why}")
+        b->insert(w->range.end, "?", f"make the pointer nullable: '{ts}?'")
     }
 
     /// `e` is the value `root` produces, through parentheses, the arms

@@ -52,6 +52,7 @@ import AST::ParamMode::ParamMode
 import Location::SourceRange::SourceRange
 import Memory::ArenaCleanups::HeapOwner
 import Resolution::ModulePath::ModulePath
+import Support::NullAddr::unset_ptr
 import Token::Token::Token
 
 /// Specialization form of a generic declaration. Drives disambiguation and
@@ -398,7 +399,7 @@ pub enum ComposeState derives u8 {
 
 /// Inheritance edge: base type + how its members are re-exposed + virtual.
 pub struct InheritEdge {
-    pub var base:       *Type ///< the base/interface type reference.
+    pub var base:       *Type       = unset_ptr<Type>() ///< the base/interface type reference.
     pub var visibility: u8 ///< 0 None / pub / prot / priv (matches VisibilityKind).
     pub var is_virtual: bool        = false ///< `derives virtual A`.
     pub var range:      SourceRange
@@ -1825,8 +1826,8 @@ pub class ClassDecl
 /// One requirement of an interface AFTER composition (InterfaceComposition):
 /// the interface normalized into a plain list, as if written out by hand.
 pub struct Requirement {
-    pub var decl:       *Decl ///< the ORIGINAL member: a FunctionDecl, or an associated TypeAliasDecl.
-    pub var source:     *Type ///< the canonical interface instance it came through (`Y<i32>`); its own interface's for an own member.
+    pub var decl:       *Decl  = unset_ptr<Decl>() ///< the ORIGINAL member: a FunctionDecl, or an associated TypeAliasDecl.
+    pub var source:     *Type  = unset_ptr<Type>() ///< the canonical interface instance it came through (`Y<i32>`); its own interface's for an own member.
     pub var leaf:       u32 ///< the derives_list index it came through (provenance); u32(-1) for an own member.
     pub var bounds:     *Expr? ///< an associated type's bounds after `+` / `&` merged them (requires-style `&&`); else its own clause.
     pub var default_ty: *Type? ///< an associated type's kept default, or null.

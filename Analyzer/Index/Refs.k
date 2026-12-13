@@ -90,6 +90,7 @@ import Sema::SemaContext::{
 }
 import Sema::SemaDump::sema_dump_decl_name
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
@@ -653,7 +654,7 @@ extend IndexWalker {
     /// null when the argument is anything else.
     fn arg_amp_(self, e_in: *Expr) -> *Expressions::UnaryOperatorExpr? {
         var *e = e_in
-        while e != &null {
+        while !is_null_addr(e) {
             if isa<Expressions::NamedArgExpr>(e) {
                 e = cast<Expressions::NamedArgExpr>(e)->value
             } else if isa<Expressions::ParenExpr>(e) {
@@ -665,7 +666,7 @@ extend IndexWalker {
             }
         }
 
-        if (e == &null) || (!isa<Expressions::UnaryOperatorExpr>(e)) {
+        if (is_null_addr(e)) || (!isa<Expressions::UnaryOperatorExpr>(e)) {
             return &null
         }
 
@@ -751,11 +752,11 @@ extend IndexWalker {
         }
 
         var *e = u->operand
-        while (e != &null) && isa<Expressions::ParenExpr>(e) {
+        while (!is_null_addr(e)) && isa<Expressions::ParenExpr>(e) {
             e = cast<Expressions::ParenExpr>(e)->inner
         }
 
-        if (e != &null) && isa<NamedIdentExpr>(e) {
+        if (!is_null_addr(e)) && isa<NamedIdentExpr>(e) {
             var *v? = cast<NamedIdentExpr>(e)->resolved_decl
             if (v == &null)
                 || (isa<Declarations::VariableDecl>(v)
@@ -791,7 +792,7 @@ extend IndexWalker {
 
         for var pi: usize = 0; pi < n; ++pi {
             var *p = f->params[pi]
-            if (p == &null) || p->is_self {
+            if (is_null_addr(p)) || p->is_self {
                 continue
             }
 
@@ -813,7 +814,7 @@ extend IndexWalker {
             }
 
             var *arg = c->args[ai as usize]
-            if (!mapped) && (arg != &null) && isa<Expressions::NamedArgExpr>(arg) {
+            if (!mapped) && (!is_null_addr(arg)) && isa<Expressions::NamedArgExpr>(arg) {
                 continue
             }
 
@@ -919,7 +920,7 @@ extend IndexWalker {
         ov->collect_rows(&all)
         for var i: usize = 0; i < all.size(); ++i {
             var *e = all[i].entry
-            if e == &null {
+            if is_null_addr(e) {
                 continue
             }
 

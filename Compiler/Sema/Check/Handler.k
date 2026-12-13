@@ -168,6 +168,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 
 /// What a walk reached.
 pub enum ReachKind derives u8 {
@@ -334,7 +335,7 @@ pub class ReachWalk derives RecursiveASTVisitor<ReachWalk> {
 
     /// `f` is declared in the builtin library.
     priv fn _builtin(self, f: *FunctionDecl) -> bool {
-        return self.sc->g != &null && self.sc->g->is_builtin_fid(self.tu.fid_of(f))
+        return !is_null_addr(self.sc->g) && self.sc->g->is_builtin_fid(self.tu.fid_of(f))
     }
 
     /// A call of `f`, named `nm`, asks an allocator for memory: one of the
@@ -639,7 +640,7 @@ pub class HandlerCheck derives RecursiveASTVisitor<HandlerCheck> {
 
     /// Collects; a body is walked from its handler or the entry point.
     fn visit_function_decl(self, n: *FunctionDecl) -> bool {
-        if n == &null || n->is_poisoned() || !n->has_body() {
+        if is_null_addr(n) || n->is_poisoned() || !n->has_body() {
             return false
         }
 
@@ -756,7 +757,7 @@ pub class HandlerCheck derives RecursiveASTVisitor<HandlerCheck> {
         var at = f->range.start
         for var i: usize = 0; i < f->annotations.size(); ++i {
             var *e = f->annotations.get(i)
-            if e != &null && e->range.is_valid() && !(at <= e->range.start) {
+            if !is_null_addr(e) && e->range.is_valid() && !(at <= e->range.start) {
                 at = e->range.start
             }
         }

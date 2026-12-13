@@ -91,6 +91,7 @@ import Codegen::Emit::Forms
 import Codegen::Emit::Stmts
 import Codegen::Spell::Spell::Speller
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 extend EmitIR {
@@ -401,7 +402,7 @@ extend EmitIR {
     /// `x as U` with a lane type on either side (CastTyping).
     /// False: not a lane conversion.
     prot fn _lane_cast(self, n: *TypeCastExpr) -> bool {
-        if n->target == &null || n->target->canonical == &null {
+        if is_null_addr(n->target) || n->target->canonical == &null {
             return false
         }
 
@@ -481,7 +482,7 @@ extend EmitIR {
         }
 
         var *sub? = dyn_cast_if_present<SubscriptExpr>(x)
-        if sub == &null || sub->base == &null || self._lane(sub->base->type_) == &null {
+        if sub == &null || is_null_addr(sub->base) || self._lane(sub->base->type_) == &null {
             return &null
         }
 

@@ -71,9 +71,11 @@ import Memory::ArenaList::ArenaList
 import Sema::Check::ConstEval::ConstEval
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 
 pub class ScriptRules {
-    priv var sc: *SemaContext
+    priv var sc: *SemaContext = unset_ptr<SemaContext>()
     priv var tu: TypeUtil
     priv var ce: ConstEval
 
@@ -164,7 +166,7 @@ pub class ScriptRules {
     /// statements (ScriptLowering reports those, and nothing else should
     /// treat their top level as main's body).
     fn is_script(self) -> bool {
-        if self.sc == &null || !self.sc->script_root {
+        if is_null_addr(self.sc) || !self.sc->script_root {
             return false
         }
 
@@ -243,7 +245,7 @@ pub class ScriptRules {
     /// `Null<T[N]>` storage, which the library cannot build.
     priv fn _constant_array(self, l: *ListLiteralExpr, t: *Type?) -> bool {
         var *a? = dyn_cast_if_present<FixedArrayType>(canon_unqual(t))
-        if a == &null || a->element == &null {
+        if a == &null || is_null_addr(a->element) {
             return false
         }
 
@@ -269,7 +271,7 @@ pub class ScriptRules {
     }
 
     priv fn _items(self) -> unsafe *ArenaList<TopLevelItem> {
-        if self.sc == &null {
+        if is_null_addr(self.sc) {
             return &null
         }
 

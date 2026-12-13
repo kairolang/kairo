@@ -106,6 +106,7 @@ import Sema::Type::TargetFeatures::{
 }
 import Support::Ascii::is_ident_char
 import Support::Escape::c_string_literal
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 import Token::TokenText::TokenText
@@ -482,7 +483,7 @@ extend Speller {
         var n:     usize                     = 0
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -581,7 +582,7 @@ extend Speller {
         var *c = cast<Declarations::ClassDecl>(d)
         for var i: usize = 0; i < c->methods.size(); ++i {
             var *m = c->methods[i]
-            if m != &null && self.is_ctor_of(m, d) {
+            if !is_null_addr(m) && self.is_ctor_of(m, d) {
                 return false
             }
         }
@@ -717,7 +718,7 @@ extend Speller {
                 break
             }
 
-            if q != &null && !q->is_self {
+            if !is_null_addr(q) && !q->is_self {
                 k += 1
             }
         }
@@ -868,7 +869,7 @@ extend Speller {
     /// function survived only because its uses were spelled the same wrong
     /// way. Every codegen read of a declared name goes through here.
     pub fn tok_name(self, t: Token, fid: u32) -> string {
-        if t.kind == TokenKind::TkMacroExpand && self._cg->ctx->tcm != &null {
+        if t.kind == TokenKind::TkMacroExpand && !is_null_addr(self._cg->ctx->tcm) {
             var txt = TokenText::resolve(t, self._cg->ctx->tcm)
             return Speller::ident_safe(*txt.get_text())
         }
@@ -901,7 +902,7 @@ extend Speller {
         }
 
         var *tcm = self._cg->ctx->tcm
-        if tcm == &null {
+        if is_null_addr(tcm) {
             return "<?>"
         }
 
@@ -983,7 +984,7 @@ extend Speller {
     /// depends on a parameter keeps plain `T*` (a dependent one would stop
     /// C++ deducing T from the argument).
     static fn may_alias_pointee(p: *PointerType?) -> *Type? {
-        if p == &null || !p->is_unsafe_ptr || p->pointee == &null {
+        if p == &null || !p->is_unsafe_ptr || is_null_addr(p->pointee) {
             return &null
         }
 
@@ -1252,7 +1253,7 @@ extend Speller {
         var nm = self.leaf(d)
         for var i: usize = 0; i < ms.size(); ++i {
             var *m = ms[i]
-            if m != &null && !m->is_operator && self.leaf(m) == nm {
+            if !is_null_addr(m) && !m->is_operator && self.leaf(m) == nm {
                 return true
             }
         }
@@ -1408,7 +1409,7 @@ extend Speller {
     /// ELF only: elsewhere the attribute either means nothing (Mach-O,
     /// wasm) or is not the mechanism (COFF).
     fn tls_model(self, v: *Declarations::VariableDecl?) -> string {
-        if v == &null || !v->is_thread || self._cg == &null || !self._cg->opts.elf {
+        if v == &null || !v->is_thread || is_null_addr(self._cg) || !self._cg->opts.elf {
             return ""
         }
 
@@ -1469,7 +1470,7 @@ extend Speller {
     /// every extern declaration must agree. `thread` globals are left to
     /// tls_model. ELF only, as tls_model.
     fn data_visibility(self, v: *Declarations::VariableDecl) -> string {
-        if v->is_thread || self._cg == &null || !self._cg->opts.elf {
+        if v->is_thread || is_null_addr(self._cg) || !self._cg->opts.elf {
             return ""
         }
 

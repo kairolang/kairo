@@ -48,6 +48,7 @@ import Diagnostic::Registry::DiagID
 import Sema::Check::ScriptRules::ScriptRules
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::unset_ptr
 import Token::Token::Token
 
 /// The `label!` and `jump!` statements of one top-level item that belong to
@@ -85,19 +86,19 @@ pub class ScriptJumpScan derives RecursiveASTVisitor<ScriptJumpScan> {
 /// A deferred script binding and the top-level line that gives it its value.
 struct ScriptDeferredLine {
     var at: usize
-    var v:  *VariableDecl
+    var v:  *VariableDecl = unset_ptr<VariableDecl>()
 }
 
 /// A top-level `label!` and the top-level line it sits in.
 struct ScriptLabelAt {
     var at: usize
-    var n:  *LabelIntrinsicStmt
+    var n:  *LabelIntrinsicStmt = unset_ptr<LabelIntrinsicStmt>()
 }
 
 /// A top-level `jump!` and the top-level line it sits in.
 struct ScriptJumpAt {
     var at: usize
-    var n:  *JumpIntrinsicStmt
+    var n:  *JumpIntrinsicStmt = unset_ptr<JumpIntrinsicStmt>()
 }
 
 pub class JumpLabelCheck derives RecursiveASTVisitor<JumpLabelCheck> {

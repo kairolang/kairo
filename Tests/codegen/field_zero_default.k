@@ -19,7 +19,7 @@ union Bits { pub var raw: u32  pub var lo: u16 }
 class F {
     pub var n: i32
     pub var d: f64
-    pub var p: *i32
+    pub var p: *i32?
     pub var c: Color
     pub var arr: [i16; 4]
     pub var u: u8
@@ -90,19 +90,28 @@ fn main() -> i32 {
 // IR-NEXT: };
 // IR-NEXT: unsigned long{{( long)?}} b {
 // IR-NEXT: };
-// A union's one initializer is its first member's.
+// A union's one initializer is its first member's: it clears the whole
+// union outside a constant evaluation, then value-initializes that member.
 // IR:      union Bits {
-// IR-NEXT: unsigned int raw {
-// IR-NEXT: };
+// IR-NEXT: unsigned int raw =((void)(__builtin_is_constant_evaluated() || __builtin_memset((void *) this, 0, sizeof(* this))), decltype(raw) {
+// IR-NEXT: }
+// IR-NEXT: );
 // IR-NEXT: unsigned short lo;
+// A const field is the constructor's to build.
+// IR:      class Split {
+// IR-NEXT: public: const signed int id;
+// IR-NEXT: signed long{{( long)?}} left {
+// IR-NEXT: };
+// IR:      template<class T> class W {
+// IR-NEXT: public: T v {
+// IR-NEXT: };
 // A record field is left to its own constructor; an initializer is kept.
 // IR:      class F {
 // IR-NEXT: public: signed int n {
 // IR-NEXT: };
 // IR-NEXT: double d {
 // IR-NEXT: };
-// IR-NEXT: signed int * p {
-// IR-NEXT: };
+// IR-NEXT: ::builtin::Null<signed int *> p;
 // IR-NEXT: ::field_zero_default::Color c {
 // IR-NEXT: };
 // IR-NEXT: signed short arr[4] {
@@ -113,14 +122,6 @@ fn main() -> i32 {
 // IR-NEXT: ::field_zero_default::Bits bits {
 // IR-NEXT: };
 // IR-NEXT: signed int set = 9;
-// A const field is the constructor's to build.
-// IR:      class Split {
-// IR-NEXT: public: const signed int id;
-// IR-NEXT: signed long{{( long)?}} left {
-// IR-NEXT: };
-// IR:      template<class T> class W {
-// IR-NEXT: public: T v {
-// IR-NEXT: };
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

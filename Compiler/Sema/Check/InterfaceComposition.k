@@ -94,6 +94,7 @@ import Sema::Type::TypeUtil::{
     TypeUtil,
     constraint_conjuncts,
 }
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// One `Self::N` a declaration's written types name: N's spelling and
@@ -117,12 +118,12 @@ pub class _SelfAssocUses derives RecursiveASTVisitor<_SelfAssocUses> {
         }
 
         var *s0 = ct->segments.get(0)
-        if s0->name == &null || self.ctx->get_spelling(s0->name->name) != "Self" {
+        if is_null_addr(s0->name) || self.ctx->get_spelling(s0->name->name) != "Self" {
             return true
         }
 
         var *s1 = ct->segments.get(1)
-        if s1->name == &null {
+        if is_null_addr(s1->name) {
             return true
         }
 
@@ -155,7 +156,7 @@ pub class InterfaceComposition {
     priv fn _walk(self, dc: *DeclContext) {
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d == &null || d->is_poisoned() {
+            if is_null_addr(d) || d->is_poisoned() {
                 continue
             }
 
@@ -308,7 +309,7 @@ pub class InterfaceComposition {
         }
 
         var *edge = id->derives_list.get(i)
-        var *t? = if (edge->base != &null && edge->base->canonical != &null) => (canon_unqual(
+        var *t? = if (!is_null_addr(edge->base) && edge->base->canonical != &null) => (canon_unqual(
                       edge->base->canonical,
                   ))
                   else => &null
@@ -534,7 +535,7 @@ pub class InterfaceComposition {
         var *me? = self._self_instance(id)
         for var i: usize = 0; i < id->methods.size(); ++i {
             var *m = id->methods[i]
-            if m == &null || m->is_poisoned() {
+            if is_null_addr(m) || m->is_poisoned() {
                 continue
             }
 
@@ -614,7 +615,7 @@ pub class InterfaceComposition {
         for var i: usize = 0; i < fa->params.size(); ++i {
             var *pa = fa->params[i]
             var *pb = fb->params[i]
-            if pa == &null || pb == &null {
+            if is_null_addr(pa) || is_null_addr(pb) {
                 return false
             }
 
@@ -934,7 +935,7 @@ pub class InterfaceComposition {
         var first = true
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -1009,7 +1010,7 @@ pub class InterfaceComposition {
                 s += "::"
             }
 
-            if seg->name != &null {
+            if !is_null_addr(seg->name) {
                 s += unwrap!(ctx)->get_spelling(seg->name->name)
             }
         }
@@ -1056,7 +1057,7 @@ pub class InterfaceComposition {
         var args: [*Type]
         for var i: usize = 0; i < id->generic_params.size(); ++i {
             var *gp = id->generic_params[i]
-            if gp == &null {
+            if is_null_addr(gp) {
                 continue
             }
 

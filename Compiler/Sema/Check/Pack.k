@@ -97,6 +97,7 @@ import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 
 /// The first type node under a written type that names a type pack without
 /// expanding it; an expansion's pattern is not looked into.
@@ -106,7 +107,7 @@ pub class BarePackFinder derives RecursiveASTVisitor<BarePackFinder> {
     fn BarePackFinder(self) { }
 
     fn visit_type(self, n: *Type) -> bool {
-        if n == &null || self.found != &null {
+        if is_null_addr(n) || self.found != &null {
             return false
         }
 
@@ -239,7 +240,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
     }
 
     fn traverse_field_decl(self, n: *FieldDecl) -> *FieldDecl {
-        if n != &null && !self._in_variant && n->type_ != &null {
+        if !is_null_addr(n) && !self._in_variant && n->type_ != &null {
             self._check_type(n->type_, "a field", n)
         }
 
@@ -247,7 +248,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
     }
 
     fn traverse_variable_decl(self, n: *VariableDecl) -> *VariableDecl {
-        if n != &null && n->type_ != &null && unwrap!(n->type_)->range.is_valid() {
+        if !is_null_addr(n) && n->type_ != &null && unwrap!(n->type_)->range.is_valid() {
             self._check_type(n->type_, "a variable", n)
         }
 
@@ -258,14 +259,14 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
     }
 
     fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
-        if n != &null && !n->is_implicit {
+        if !is_null_addr(n) && !n->is_implicit {
             if n->return_type != &null {
                 self._check_type(n->return_type, "a return value", n)
             }
 
             for var i: usize = 0; i < n->params.size(); ++i {
                 var *p = n->params[i]
-                if p == &null || p->is_self || p->type_ == &null {
+                if is_null_addr(p) || p->is_self || p->type_ == &null {
                     continue
                 }
 
@@ -327,7 +328,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
     /// # variadic enums
 
     fn traverse_enum_decl(self, n: *EnumDecl) -> *EnumDecl {
-        if n != &null && !n->is_poisoned() {
+        if !is_null_addr(n) && !n->is_poisoned() {
             self._enum_rules(n)
         }
 
@@ -352,7 +353,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
         var en_nm                    = self._tu.decl_name(en)
         for var i: usize = 0; i < en->variants.size(); ++i {
             var *v = en->variants[i]
-            if v == &null {
+            if is_null_addr(v) {
                 continue
             }
 
@@ -361,7 +362,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
                 // A pack in an ordinary variant: one variant, many types.
                 for var j: usize = 0; j < v->payload.size(); ++j {
                     var *f = v->payload[j]
-                    var *b? = if (f != &null) => (self._bare(f->type_)) else => &null
+                    var *b? = if (!is_null_addr(f)) => (self._bare(f->type_)) else => &null
                     if b == &null {
                         continue
                     }
@@ -405,7 +406,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
             var names_pack = false
             for var j: usize = 0; j < v->payload.size(); ++j {
                 var *f = v->payload[j]
-                if f != &null
+                if !is_null_addr(f)
                     && f->type_ != &null
                     && unwrap!(f->type_)->canonical != &null
                     && unwrap!(unwrap!(f->type_)->canonical)->contains_unexpanded_pack() {
@@ -438,7 +439,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
             var shaped = false
             for var j: usize = 0; j < v->payload.size(); ++j {
                 var *f = v->payload[j]
-                if f == &null || f->type_ == &null || unwrap!(f->type_)->canonical == &null {
+                if is_null_addr(f) || f->type_ == &null || unwrap!(f->type_)->canonical == &null {
                     continue
                 }
 
@@ -525,11 +526,11 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
     /// # pack parameters in expressions
 
     fn traverse_call_expr(self, n: *CallExpr) -> *CallExpr {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
-        if n->callee != &null {
+        if !is_null_addr(n->callee) {
             self.dyn()->dispatch_expr(n->callee)
         }
 
@@ -553,7 +554,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
     }
 
     fn traverse_pack_expansion_expr(self, n: *PackExpansionExpr) -> *PackExpansionExpr {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -561,7 +562,7 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
         var ok_pos = self._arg_ok == here
         self._arg_ok = &null
         var *opnd = n->operand
-        var *pk? = if (opnd != &null) => (self._type_pack_param(opnd)) else => &null
+        var *pk? = if (!is_null_addr(opnd)) => (self._type_pack_param(opnd)) else => &null
         if !ok_pos {
             var d = self.sc->diag->report(
                 DiagID::SC206E,
@@ -583,13 +584,13 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
             )
 
             d.first(
-                if (opnd != &null) => (opnd->range) else => n->range,
+                if (!is_null_addr(opnd)) => (opnd->range) else => n->range,
                 "this is not a pack parameter",
             )
 
             d.emit()
             n->poison()
-            if opnd != &null {
+            if !is_null_addr(opnd) {
                 self.dyn()->dispatch_expr(opnd)
             }
 
@@ -600,13 +601,13 @@ pub class PackChecking derives RecursiveASTVisitor<PackChecking> {
     }
 
     fn traverse_ranged_for_stmt(self, n: *RangedForStmt) -> *RangedForStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
         // `for x in xs`: the pack is iterated, once per element.
         if n->iterable != &null && self._type_pack_param(n->iterable) != &null {
-            if n->body != &null {
+            if !is_null_addr(n->body) {
                 self.dyn()->traverse_block(n->body)
             }
 

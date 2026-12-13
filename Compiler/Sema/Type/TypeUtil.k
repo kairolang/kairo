@@ -114,6 +114,8 @@ import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::TokenKind::TokenKind
 
 /// The pointer levels of a canonical type (TypeUtil::pointer_shape): how
@@ -417,7 +419,7 @@ class ScopePaths derives RecordPaths {
 }
 
 pub class TypeUtil {
-    pub var sc: *SemaContext
+    pub var sc: *SemaContext = unset_ptr<SemaContext>()
     /// When set, str() spells every record with the path `paths` gives it
     /// (`left::Circle`, `[left::Circle]`). Null for a diagnostic, which
     /// prints a name as it is written.
@@ -561,7 +563,7 @@ pub class TypeUtil {
     /// cannot disagree about what `usize` is.
     pub fn pointer_width(self) -> usize {
         var *ci = self.sc->ctx->ci
-        if ci == &null || ci->target.pointer_width == 0 {
+        if is_null_addr(ci) || ci->target.pointer_width == 0 {
             return 64
         }
 
@@ -573,7 +575,7 @@ pub class TypeUtil {
     /// matching pointer_width's "treat unfilled as the 64-bit host".
     pub fn size_is_fixed(self, sgn: bool) -> bool {
         var *ci = self.sc->ctx->ci
-        if ci == &null {
+        if is_null_addr(ci) {
             return true
         }
 
@@ -800,7 +802,7 @@ pub class TypeUtil {
         }
 
         var *b = n->bindings.get(0)
-        if b == &null
+        if is_null_addr(b)
             || b->is_discard
             || b->type_ != &null
             || !b->shorthand.has(Statements::BindingShorthand::Pointer)
@@ -1129,7 +1131,7 @@ pub class TypeUtil {
         var *home? = (unwrap!(f->semantic_dc))->owner_decl()
         if home == &null
             || !isa<Declarations::InterfaceDecl>(home)
-            || self.sc->well_known == &null {
+            || is_null_addr(self.sc->well_known) {
             return &null
         }
 
@@ -1232,7 +1234,7 @@ pub class TypeUtil {
                 continue
             }
 
-            if k->rhs == &null || k->rhs->canonical == &null {
+            if is_null_addr(k->rhs) || k->rhs->canonical == &null {
                 continue
             }
 
@@ -1279,7 +1281,7 @@ pub class TypeUtil {
                 continue
             }
 
-            if k->rhs == &null || k->rhs->canonical == &null {
+            if is_null_addr(k->rhs) || k->rhs->canonical == &null {
                 continue
             }
 
@@ -1342,7 +1344,7 @@ pub class TypeUtil {
 
         for var i: usize = 0; i < self.sc->clause_bounds.size(); ++i {
             var *k = self.sc->clause_bounds[i]
-            if k->rhs == &null || k->rhs->canonical == &null || !self._clause_names(k, c) {
+            if is_null_addr(k->rhs) || k->rhs->canonical == &null || !self._clause_names(k, c) {
                 continue
             }
 
@@ -1444,7 +1446,7 @@ pub class TypeUtil {
     /// The parameter base edge `e` names, or null when `e` names a record
     /// (or nothing). A pack and a value parameter are no base.
     fn param_edge(self, e: *Declarations::InheritEdge?) -> *Types::GenericParamType? {
-        if e == &null || e->base == &null || e->base->canonical == &null {
+        if e == &null || is_null_addr(e->base) || e->base->canonical == &null {
             return &null
         }
 
@@ -1484,7 +1486,7 @@ pub class TypeUtil {
         constraint_conjuncts(req, &cs)
         for var i: usize = 0; i < cs.size(); ++i {
             var *k = cs[i]
-            if !k->is_derives() || k->rhs == &null || k->rhs->canonical == &null {
+            if !k->is_derives() || is_null_addr(k->rhs) || k->rhs->canonical == &null {
                 continue
             }
 
@@ -1586,7 +1588,7 @@ pub class TypeUtil {
                 g->owner,
             )
 
-        if inst && self.sc->instances != &null {
+        if inst && !is_null_addr(self.sc->instances) {
             var *ie? = self.sc->instances->entry_of(unwrap!(holder))
             if ie != &null && idx < ie->args.size() {
                 a = canon_unqual(ie->args[idx])
@@ -2079,7 +2081,7 @@ pub class TypeUtil {
 
             for var j: usize = 0; j < cd->methods.size(); ++j {
                 var *p = cd->methods[j]
-                if p == &null || p->body_kind != Declarations::FnBodyKind::Virtual {
+                if is_null_addr(p) || p->body_kind != Declarations::FnBodyKind::Virtual {
                     continue
                 }
 
@@ -2110,7 +2112,7 @@ pub class TypeUtil {
 
             for var j: usize = 0; j < cd->methods.size(); ++j {
                 var *m = cd->methods[j]
-                if m == &null || m->body_kind == Declarations::FnBodyKind::Virtual {
+                if is_null_addr(m) || m->body_kind == Declarations::FnBodyKind::Virtual {
                     continue
                 }
 
@@ -2152,7 +2154,7 @@ pub class TypeUtil {
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var *e = cd->derives_list.get(i)
-            if e == &null || e->base == &null {
+            if is_null_addr(e) || is_null_addr(e->base) {
                 continue
             }
 
@@ -2224,7 +2226,7 @@ pub class TypeUtil {
 
         for var i: usize = 0; i < cd->methods.size(); ++i {
             var *m = cd->methods[i]
-            if m == &null {
+            if is_null_addr(m) {
                 continue
             }
 
@@ -2240,7 +2242,7 @@ pub class TypeUtil {
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var *e = cd->derives_list.get(i)
-            if e == &null || e->base == &null {
+            if is_null_addr(e) || is_null_addr(e->base) {
                 continue
             }
 
@@ -2834,7 +2836,7 @@ pub class TypeUtil {
             }
 
             var *p = g->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -2917,7 +2919,7 @@ pub class TypeUtil {
             var only: *Declarations::ParamDecl? = null
             for var p: usize = 0; p < f->params.size(); ++p {
                 var *pd = f->params[p]
-                if pd == &null || pd->is_self {
+                if is_null_addr(pd) || pd->is_self {
                     continue
                 }
 
@@ -2976,7 +2978,7 @@ pub class TypeUtil {
         var ms = decl_methods(rd)
         for var i: usize = 0; i < ms.size(); ++i {
             var *m = ms[i]
-            if m == &null || m->is_operator || !m->mutates_receiver() {
+            if is_null_addr(m) || m->is_operator || !m->mutates_receiver() {
                 continue
             }
 
@@ -2991,7 +2993,7 @@ pub class TypeUtil {
             var ok       = true
             for var p: usize = 0; p < m->params.size(); ++p {
                 var *pd = m->params[p]
-                if pd == &null || pd->is_self {
+                if is_null_addr(pd) || pd->is_self {
                     continue
                 }
 
@@ -3070,7 +3072,7 @@ pub class TypeUtil {
         var *np = &name
         for var i: usize = 0; i < home->dc_decls.size() && self._ext_hit == &null; ++i {
             var *top = *home->dc_decls.get(i)
-            if top == &null {
+            if is_null_addr(top) {
                 continue
             }
 
@@ -3350,7 +3352,7 @@ pub class TypeUtil {
         var ms = decl_methods(d)
         for var i: usize = 0; i < ms.size(); ++i {
             var *m = ms[i]
-            if m == &null || m->is_operator || m->adt_role != Declarations::AdtRole::None {
+            if is_null_addr(m) || m->is_operator || m->adt_role != Declarations::AdtRole::None {
                 continue
             }
 
@@ -3406,7 +3408,7 @@ pub class TypeUtil {
         var ms = decl_methods(d)
         for var i: usize = 0; i < ms.size(); ++i {
             var *m = ms[i]
-            if m == &null || m->is_operator || m->adt_role != Declarations::AdtRole::None {
+            if is_null_addr(m) || m->is_operator || m->adt_role != Declarations::AdtRole::None {
                 continue
             }
 
@@ -4099,7 +4101,7 @@ pub class TypeUtil {
                 var gps = self.generic_params_of(g->owner)
                 if g->owner != &null && (g->param_index as usize) < gps.size() {
                     var *gp = gps[g->param_index as usize]
-                    if gp != &null {
+                    if !is_null_addr(gp) {
                         return self.decl_name(gp)
                     }
                 }

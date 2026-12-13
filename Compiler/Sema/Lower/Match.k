@@ -225,6 +225,8 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
@@ -258,11 +260,11 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
     /// # one match
 
     priv var _n:       usize                         = 0
-    priv var _t:       *DecisionTree
+    priv var _t:       *DecisionTree                 = unset_ptr<DecisionTree>()
     priv var _cases:   unsafe *FrozenList<MatchCase> = &null
     priv var _at:      SourceRange
     priv var _value:   bool                          = false
-    priv var _ty:      *Type?                        = null  ///< value form: the match's type.
+    priv var _ty:      *Type?                        = null ///< value form: the match's type.
     priv var _columns: usize                         = 0
     /// A binder of this match takes its payload by move
     /// (VariableDecl::moves_payload): the scrutinee is read in place
@@ -1138,7 +1140,7 @@ pub class MatchLowering derives ASTWriter<MatchLowering> {
                 // container's subscript may insert, and so move, the storage
                 // a scrutinee reference points into.
                 var *s = cast<SubscriptExpr>(e)
-                if s->resolved_op != &null || s->base == &null {
+                if s->resolved_op != &null || is_null_addr(s->base) {
                     return false
                 }
 

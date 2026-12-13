@@ -64,6 +64,7 @@ import Codegen::Emit::Names
 import Codegen::Emit::Stmts
 import Codegen::Spell::Spell
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
 
 extend EmitIR {
     /// `eval for i in X { body }` (Compiler/Spec/Eval.md#eval-for): the body expanded once per
@@ -644,12 +645,12 @@ extend EmitIR {
         }
 
         self._cg->out()->spell(n->range, ";")
-        if n->cond != &null {
+        if !is_null_addr(n->cond) {
             self.emit(n->cond)
         }
 
         self._cg->out()->spell(n->range, ";")
-        if n->update != &null {
+        if !is_null_addr(n->update) {
             var *saved_stmt? = self._stmt_node
             self._stmt_node = strip_parens(n->update)
             self.emit(n->update)

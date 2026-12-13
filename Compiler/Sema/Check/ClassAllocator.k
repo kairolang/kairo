@@ -47,6 +47,7 @@ import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Support::NullAddr::is_null_addr
 
 pub class ClassAllocatorCheck derives RecursiveASTVisitor<ClassAllocatorCheck> {
     pub var  sc:   *SemaContext
@@ -68,7 +69,7 @@ pub class ClassAllocatorCheck derives RecursiveASTVisitor<ClassAllocatorCheck> {
     }
 
     fn visit_function_decl(self, n: *FunctionDecl) -> bool {
-        if n == &null || n->is_poisoned() {
+        if is_null_addr(n) || n->is_poisoned() {
             return true
         }
 

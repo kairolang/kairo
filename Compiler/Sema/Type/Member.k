@@ -130,6 +130,7 @@ import Sema::Type::OverloadResolution::{
     OvlResult,
 }
 import Sema::Type::Substitution::Substitution
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 import std
 
@@ -254,7 +255,7 @@ pub class <T: type> MemberTyping {
     priv fn _step_type_args(self, st: *ChainExpr::Step, @inout out: [*Type]) -> bool {
         for var i: usize = 0; i < st->generic_args.size(); ++i {
             var *g = st->generic_args.get(i)
-            if g->ty == &null || g->ty->is_poisoned() || g->ty->canonical == &null {
+            if is_null_addr(g->ty) || g->ty->is_poisoned() || g->ty->canonical == &null {
                 return false
             }
 
@@ -442,7 +443,7 @@ pub class <T: type> MemberTyping {
         /// ## steps
         for var i: usize = 0; i < n->steps.size(); ++i {
             var *st = n->steps.get(i)
-            if st == &null {
+            if is_null_addr(st) {
                 break
             }
 
@@ -1365,7 +1366,7 @@ pub class <T: type> MemberTyping {
     fn mark_subscript_use(self, e: *Expr, ctx: u8) {
         var *cur = e
         var c    = ctx
-        for var guard: usize = 0; cur != &null && guard < 256; ++guard {
+        for var guard: usize = 0; !is_null_addr(cur) && guard < 256; ++guard {
             var next_cur: *Expr? = self.dyn()->tu.strip_parens(cur)
             if next_cur == &null {
                 return
@@ -1408,7 +1409,7 @@ pub class <T: type> MemberTyping {
 
         for var i: usize = 0; i < upto; ++i {
             var *st = ch->steps.get(i)
-            if st == &null
+            if is_null_addr(st)
                 || st->access_kind != ChainExpr::AccessKind::Dot
                 || st->is_operator()
                 || st->generic_args.size() > 0 {
@@ -1631,7 +1632,7 @@ pub class <T: type> MemberTyping {
         var *fd             = cast<FunctionDecl>(unwrap!(r.decl))
         var vp: *ParamDecl? = null
         for var i: usize = 0; i < fd->params.size(); ++i {
-            if fd->params[i] != &null && !fd->params[i]->is_self {
+            if !is_null_addr(fd->params[i]) && !fd->params[i]->is_self {
                 vp = fd->params[i]
             }
         }
@@ -1663,7 +1664,7 @@ pub class <T: type> MemberTyping {
             )
 
             b.first(n->range)
-            if setters->size() > 0 && (*setters)[0] != &null {
+            if setters->size() > 0 && !is_null_addr((*setters)[0]) {
                 var d = (*setters)[0]
                 b.note(
                     DiagCode(DiagID::SC355N),
@@ -1707,7 +1708,7 @@ pub class <T: type> MemberTyping {
             )
 
             b.first(n->range)
-            if sets->size() > 0 && (*sets)[0] != &null {
+            if sets->size() > 0 && !is_null_addr((*sets)[0]) {
                 var d    = (*sets)[0]
                 var *df? = dyn_cast<FunctionDecl>(d)
 
@@ -1853,7 +1854,7 @@ pub class <T: type> MemberTyping {
             && wf->is_method()
             && !wf->is_const()
             && wf->params.size() > 0
-            && wf->params[0] != &null
+            && !is_null_addr(wf->params[0])
             && !wf->params[0]->is_const
     }
 
@@ -1945,7 +1946,7 @@ pub class <T: type> MemberTyping {
         var obj_q = canon_quals(bt)
         bt = canon_unqual(bt)
         var recv: *Type? = self.dyn()->tu.strip_nullable(bt)
-        var is_range = s->index != &null
+        var is_range = !is_null_addr(s->index)
             && isa_and_present<RangeExpr>(self.dyn()->tu.strip_parens(s->index))
         var array_range = is_range && self.dyn()->tu.element_of(bt) != &null
         if array_range {
@@ -2092,7 +2093,7 @@ pub class <T: type> MemberTyping {
         var obj_q = canon_quals(bt)
         bt = canon_unqual(bt)
 
-        var is_range = n->index != &null
+        var is_range = !is_null_addr(n->index)
             && isa_and_present<RangeExpr>(self.dyn()->tu.strip_parens(n->index))
         var usize_t: *Type? = self.dyn()->tu.builtin(BuiltinKind::USize)
 

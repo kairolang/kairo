@@ -66,6 +66,7 @@ import Resolution::ImportProbe::ImportResolver
 import Resolution::ModulePath::ModulePath
 import Support::Ascii::copy_strings
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
 import Tooling::ParseAPI::{
     _apply_stop_at,
     entry_module_path,
@@ -344,7 +345,7 @@ pub class LiveCheck {
             var *e = unwrap!(ctx->tu)->import_edges.get(i)
             // The prelude edge is the driver's (injected when Sema
             // starts), not the text's.
-            if e == &null || unwrap!(self._ci)->is_foreign_fid(e->target_fid) {
+            if is_null_addr(e) || unwrap!(self._ci)->is_foreign_fid(e->target_fid) {
                 continue
             }
 
@@ -487,7 +488,7 @@ pub class LiveCheck {
 
             for var i: usize = 0; i < unwrap!(octx->tu)->import_edges.size(); ++i {
                 var *e = unwrap!(octx->tu)->import_edges.get(i)
-                if e == &null || e->target_fid == u32::MAX || e->target_fid == other {
+                if is_null_addr(e) || e->target_fid == u32::MAX || e->target_fid == other {
                     continue
                 }
 

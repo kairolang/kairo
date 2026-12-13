@@ -15,6 +15,8 @@ ffi "c++" import "llvm/Support/FormatVariadic.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "array"
 
+import Support::NullAddr::is_null_addr
+
 pub
 const FNV_OFFSET_BASIS: u64 = 0x14650FB0739D0383
 /// `eval` (see FNV1A64_OFFSET below): also splitmix64's increment, used by
@@ -119,7 +121,7 @@ pub fn compute_hash(str: unsafe *const u8, const len: usize) -> u32 {
 /// compute_hash of the bytes of `str`; u32::MAX for a null or empty
 /// string.
 pub fn compute_hash(str: *const string) -> u32 {
-    if str == &null {
+    if is_null_addr(str) {
         return u32::MAX
     }
 

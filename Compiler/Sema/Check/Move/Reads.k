@@ -114,6 +114,11 @@ extend MoveCheck {
         self._st.reported.push(d)
 
         var mp = self._st.moved[i].copy()
+        if mp.kind == MoveKind::Unset {
+            self._unset_use(n, mp, path, shown)
+            return
+        }
+
         if move_kind_empty(mp.kind) {
             self._empty_use(n, mp)
             return

@@ -67,6 +67,7 @@ import Codegen::Emit::Stmts
 import Codegen::Plan::EmitPlan::plan_dm_type_fact
 import Codegen::Spell::Spell::Speller
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
 
 extend EmitIR {
     /// The slot record's definition, the pre-function, the slot constructor
@@ -463,7 +464,7 @@ extend EmitIR {
         var s = ""
         for var i: usize = 0; i < m->params.size(); ++i {
             var *p = m->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -485,7 +486,7 @@ extend EmitIR {
         var s = ""
         for var i: usize = 0; i < m->params.size(); ++i {
             var *p = m->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -501,7 +502,7 @@ extend EmitIR {
     /// the shape alone identifies it here.
     priv fn _base_init_ctor(self, s: *Stmt) -> *FunctionDecl? {
         var *es? = dyn_cast<ExpressionStmt>(s)
-        if es == &null || es->expr == &null {
+        if es == &null || is_null_addr(es->expr) {
             return &null
         }
 
@@ -645,7 +646,7 @@ extend EmitIR {
         var *cd = cast<ClassDecl>(d)
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var *e = cd->derives_list.get(i)
-            if e == &null || e->base == &null || e->base->canonical == &null {
+            if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
                 continue
             }
 
@@ -664,7 +665,7 @@ extend EmitIR {
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var *e = cd->derives_list.get(i)
-            if e == &null || e->base == &null || e->base->canonical == &null {
+            if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
                 continue
             }
 

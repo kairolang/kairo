@@ -46,7 +46,10 @@ import Sema::Check::Move::Lifecycle
 import Sema::Check::Move::MoveCheck::MoveCheck
 import Sema::Check::Move::Places
 import Sema::Check::Move::Places::MovePlace
-import Sema::Check::Move::State::MovedPart
+import Sema::Check::Move::State::{
+    MoveKind,
+    MovedPart,
+}
 
 extend MoveCheck {
     /// The LocalEnds row of `vd`, a local the innermost open block declares:
@@ -192,7 +195,9 @@ extend MoveCheck {
         var may:  [string]
         var must: [string]
         for var i: usize = 0; i < self._st.moved.size(); ++i {
-            if self._st.moved[i].d == d {
+            // a field left unset is still destroyed: a record element of
+            // an unset array may hold live fields
+            if self._st.moved[i].d == d && self._st.moved[i].kind != MoveKind::Unset {
                 may.push(self._st.moved[i].path.copy())
             }
         }

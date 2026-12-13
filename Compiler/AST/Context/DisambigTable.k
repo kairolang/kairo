@@ -22,6 +22,7 @@ ffi "c++" import "utility"
 import AST::Context::ASTContext::ASTContext
 import Lexer::Immediate::ImmediateTable
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import std::io
 
@@ -145,7 +146,7 @@ pub class DisambigNode {
     /// Returns the child scope for `name`, creating it if absent.
     fn get_or_create_child(self, name: u32, ctx: *ASTContext) -> *DisambigNode {
         var unsafe **slot = unsafe &self.children[name]
-        if *slot == &null {
+        if is_null_addr(*slot) {
             *slot = unsafe (ctx->alloc_init_index_cleanup<DisambigNode>() as *DisambigNode)
         }
 

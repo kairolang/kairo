@@ -1,10 +1,10 @@
 /// std/iter.k
 
 import builtin::base::cmp::*
-import builtin::base::ops::*
 import builtin::base::copy::*
 import builtin::base::hash::*
 import builtin::base::iter::*
+import builtin::base::ops::*
 import builtin::string::*
 
 /// Callbacks are `fn` values: one indirect call per element unless the
@@ -390,7 +390,7 @@ extend <I impl DoubleEnded> Skip<I> impl DoubleEnded requires I impl ExactSize {
 pub class <I impl Iterator> TakeWhile {
     priv var it:   I
     priv var f:    fn(*const I::Item) -> bool
-    priv var done: bool = false
+    priv var done: bool                       = false
 }
 
 extend <I impl Iterator> TakeWhile<I> impl Iterator {
@@ -418,7 +418,7 @@ extend <I impl Iterator> TakeWhile<I> impl Iterator {
 pub class <I impl Iterator> SkipWhile {
     priv var it:   I
     priv var f:    fn(*const I::Item) -> bool
-    priv var done: bool = false
+    priv var done: bool                       = false
 }
 
 extend <I impl Iterator> SkipWhile<I> impl Iterator {
@@ -448,7 +448,7 @@ extend <I impl Iterator> SkipWhile<I> impl Iterator {
 pub class <I impl Iterator> StepBy {
     priv var it:    I
     priv var step:  usize
-    priv var first: bool = false
+    priv var first: bool  = false
 }
 
 extend <I impl Iterator> StepBy<I> impl Iterator {
@@ -476,7 +476,7 @@ extend <I impl Iterator> StepBy<I> impl Iterator {
 /// held, so the inner iterator is never asked again after it.
 @no_warn(S055W)
 pub class <I impl Iterator> Peekable {
-    priv var it:     I
+    priv var it: I
     priv var peeked: (I::Item?)?
 }
 
@@ -505,7 +505,10 @@ extend <I impl Iterator> Peekable<I> impl Iterator {
 /// temporary), so the address is computed from the layout: a `T?` the size
 /// of `T` is `T` itself with a spare value for null, and any other is one
 /// tag byte, padding to `T`'s alignment, then `T`.
-priv inline fn held_value(p: unsafe *const u8, whole: usize, value: usize, align: usize) -> unsafe *const u8 {
+priv inline fn held_value(p:     unsafe *const u8,
+                          whole: usize,
+                          value: usize,
+                          align: usize) -> unsafe *const u8 {
     unsafe {
         if whole != value {
             return p + align
@@ -556,6 +559,7 @@ extend <I impl DoubleEnded> Rev<I> impl DoubleEnded {
     inline fn next(self) -> I::Item? {
         return self.it.next_back()
     }
+
     inline fn next_back(self) -> I::Item? {
         return self.it.next()
     }
@@ -733,7 +737,7 @@ priv interface <T> Sink {
 /// raw storage by it.
 priv class Bound {
     var lo:    usize
-    var exact: bool = false
+    var exact: bool  = false
 }
 
 priv inline fn least(a: usize, b: usize) -> usize {
@@ -800,9 +804,9 @@ priv class <T> SliceDrive {
     /// result for null as well, which the optimizer does not fold into the
     /// end test: two exits where this has one.
     static inline fn <S impl Sink<*const T>> run(it: *SliceIter<T>, s: *S) -> bool {
-        var left = it->as_slice()
-        var n = left.size()
-        var i: usize = 0
+        var left       = it->as_slice()
+        var n          = left.size()
+        var i:   usize = 0
         while i < n {
             var q: *const T = &left[i]
             i += 1
@@ -835,14 +839,14 @@ priv class <T> SliceBackDrive {
     /// than an index counted down.
     static inline fn <S impl Sink<*const T>> run(it: *SliceIter<T>, s: *S) -> bool {
         var left = it->as_slice()
-        var n = left.size()
+        var n    = left.size()
         if n == 0 {
             return true
         }
 
         unsafe {
             var unsafe *first = &left[0] as unsafe *const T
-            var unsafe *p = first + n
+            var unsafe *p     = first + n
             while p != first {
                 p = p - 1
                 var q = p as *const T
@@ -1010,7 +1014,9 @@ priv class <I impl DoubleEnded> BlocksBack {
 }
 
 priv class <T> SliceBlocks {
-    static inline fn skip(it: *SliceIter<T>, f: *const (fn(*const (*const T)) -> bool), want: bool) -> usize {
+    static inline fn skip(it:   *SliceIter<T>,
+                          f:    *const (fn(*const (*const T)) -> bool),
+                          want: bool) -> usize {
         if !scan_ahead<T, fn(*const (*const T)) -> bool>(f) {
             return 0
         }
@@ -1018,7 +1024,7 @@ priv class <T> SliceBlocks {
         unsafe {
             var unsafe *lo = it->first_ptr()
             var unsafe *hi = it->end_ptr()
-            var n = (hi - lo) as usize
+            var        n   = (hi - lo) as usize
             if n < SCAN_LEAD + SCAN_BLOCK {
                 return 0
             }
@@ -1034,8 +1040,8 @@ priv class <T> SliceBlocks {
                 k += 1
             }
 
-            var unsafe *p = lo + SCAN_LEAD
-            var blocks = (n - SCAN_LEAD) / SCAN_BLOCK
+            var unsafe *p     = lo + SCAN_LEAD
+            var        blocks = (n - SCAN_LEAD) / SCAN_BLOCK
             while blocks != 0 {
                 var hit = false
                 k = 0
@@ -1068,7 +1074,9 @@ priv class <T> SliceBlocks {
 class <T> Blocks<SliceIter<T>> derives SliceBlocks<T> requires sizeof usize != 0 { }
 
 priv class <T> SliceBackBlocks {
-    static inline fn skip(it: *SliceIter<T>, f: *const (fn(*const (*const T)) -> bool), want: bool) -> usize {
+    static inline fn skip(it:   *SliceIter<T>,
+                          f:    *const (fn(*const (*const T)) -> bool),
+                          want: bool) -> usize {
         if !scan_ahead<T, fn(*const (*const T)) -> bool>(f) {
             return 0
         }
@@ -1076,7 +1084,7 @@ priv class <T> SliceBackBlocks {
         unsafe {
             var unsafe *lo = it->first_ptr()
             var unsafe *hi = it->end_ptr()
-            var n = (hi - lo) as usize
+            var        n   = (hi - lo) as usize
             if n < SCAN_LEAD + SCAN_BLOCK {
                 return 0
             }
@@ -1092,8 +1100,8 @@ priv class <T> SliceBackBlocks {
                 k += 1
             }
 
-            var unsafe *p = hi - SCAN_LEAD
-            var blocks = (n - SCAN_LEAD) / SCAN_BLOCK
+            var unsafe *p     = hi - SCAN_LEAD
+            var        blocks = (n - SCAN_LEAD) / SCAN_BLOCK
             while blocks != 0 {
                 var hit = false
                 k = 1
@@ -1123,7 +1131,9 @@ priv class <T> SliceBackBlocks {
 class <T> BlocksBack<SliceIter<T>> derives SliceBackBlocks<T> requires sizeof usize != 0 { }
 
 priv class <I impl DoubleEnded> RevBlocks {
-    static inline fn skip(it: *Rev<I>, f: *const (fn(*const I::Item) -> bool), want: bool) -> usize {
+    static inline fn skip(it:   *Rev<I>,
+                          f:    *const (fn(*const I::Item) -> bool),
+                          want: bool) -> usize {
         return BlocksBack<I>::skip(&it->it, f, want)
     }
 
@@ -1135,7 +1145,9 @@ priv class <I impl DoubleEnded> RevBlocks {
 class <I> Blocks<Rev<I>> derives RevBlocks<I> { }
 
 priv class <I impl Iterator> TakeWhileBlocks {
-    static inline fn skip(it: *TakeWhile<I>, f: *const (fn(*const I::Item) -> bool), want: bool) -> usize {
+    static inline fn skip(it:   *TakeWhile<I>,
+                          f:    *const (fn(*const I::Item) -> bool),
+                          want: bool) -> usize {
         return 0
     }
 
@@ -1186,6 +1198,11 @@ priv class <T, U, S impl Sink<U>> MapSink impl Sink<T> {
     var f:    *const (fn(T) -> U)
     var next: *S
 
+    fn MapSink(self, f: *const (fn(T) -> U), next: *S) {
+        self.f    = f
+        self.next = next
+    }
+
     inline fn put(self, @inout x: T) -> bool {
         var y = (*self.f)(move(x))
         return self.next->put(&y)
@@ -1194,7 +1211,7 @@ priv class <T, U, S impl Sink<U>> MapSink impl Sink<T> {
 
 priv class <I impl Iterator, U> MapDrive {
     static inline fn <S impl Sink<U>> run(it: *Map<I, U>, s: *S) -> bool {
-        var ms = MapSink<I::Item, U, S> { f: &it->f, next: s }
+        var ms = MapSink<I::Item, U, S>(&it->f, s)
         return Drive<I>::run<MapSink<I::Item, U, S>>(&it->it, &ms)
     }
 
@@ -1211,7 +1228,7 @@ class <I, U> Drive<Map<I, U>> derives MapDrive<I, U> { }
 
 priv class <I impl DoubleEnded, U> MapBackDrive {
     static inline fn <S impl Sink<U>> run(it: *Map<I, U>, s: *S) -> bool {
-        var ms = MapSink<I::Item, U, S> { f: &it->f, next: s }
+        var ms = MapSink<I::Item, U, S>(&it->f, s)
         return DriveBack<I>::run<MapSink<I::Item, U, S>>(&it->it, &ms)
     }
 
@@ -1226,6 +1243,11 @@ priv class <T, S impl Sink<T>> FilterSink impl Sink<T> {
     var f:    *const (fn(*const T) -> bool)
     var next: *S
 
+    fn FilterSink(self, f: *const (fn(*const T) -> bool), next: *S) {
+        self.f    = f
+        self.next = next
+    }
+
     inline fn put(self, @inout x: T) -> bool {
         if (*self.f)(&x) {
             return self.next->put(&x)
@@ -1237,7 +1259,7 @@ priv class <T, S impl Sink<T>> FilterSink impl Sink<T> {
 
 priv class <I impl Iterator> FilterDrive {
     static inline fn <S impl Sink<I::Item>> run(it: *Filter<I>, s: *S) -> bool {
-        var fs = FilterSink<I::Item, S> { f: &it->f, next: s }
+        var fs = FilterSink<I::Item, S>(&it->f, s)
         return Drive<I>::run<FilterSink<I::Item, S>>(&it->it, &fs)
     }
 
@@ -1254,7 +1276,7 @@ class <I> Drive<Filter<I>> derives FilterDrive<I> { }
 
 priv class <I impl DoubleEnded> FilterBackDrive {
     static inline fn <S impl Sink<I::Item>> run(it: *Filter<I>, s: *S) -> bool {
-        var fs = FilterSink<I::Item, S> { f: &it->f, next: s }
+        var fs = FilterSink<I::Item, S>(&it->f, s)
         return DriveBack<I>::run<FilterSink<I::Item, S>>(&it->it, &fs)
     }
 
@@ -1269,6 +1291,11 @@ priv class <T, U, S impl Sink<U>> FilterMapSink impl Sink<T> {
     var f:    *const (fn(T) -> U?)
     var next: *S
 
+    fn FilterMapSink(self, f: *const (fn(T) -> U?), next: *S) {
+        self.f    = f
+        self.next = next
+    }
+
     inline fn put(self, @inout x: T) -> bool {
         var y = (*self.f)(move(x))
         if y? {
@@ -1282,7 +1309,7 @@ priv class <T, U, S impl Sink<U>> FilterMapSink impl Sink<T> {
 
 priv class <I impl Iterator, U> FilterMapDrive {
     static inline fn <S impl Sink<U>> run(it: *FilterMap<I, U>, s: *S) -> bool {
-        var fs = FilterMapSink<I::Item, U, S> { f: &it->f, next: s }
+        var fs = FilterMapSink<I::Item, U, S>(&it->f, s)
         return Drive<I>::run<FilterMapSink<I::Item, U, S>>(&it->it, &fs)
     }
 
@@ -1303,6 +1330,12 @@ priv class <T, J impl Iterator, S impl Sink<J::Item>> FlatMapSink impl Sink<T> {
     var f:    *const (fn(T) -> J)
     var cur:  *(J?)
     var next: *S
+
+    fn FlatMapSink(self, f: *const (fn(T) -> J), cur: *(J?), next: *S) {
+        self.f    = f
+        self.cur  = cur
+        self.next = next
+    }
 
     inline fn put(self, @inout x: T) -> bool {
         var sub = (*self.f)(move(x))
@@ -1326,7 +1359,7 @@ priv class <I impl Iterator, J impl Iterator> FlatMapDrive {
             }
         }
 
-        var fs = FlatMapSink<I::Item, J, S> { f: &it->f, cur: &it->cur, next: s }
+        var fs = FlatMapSink<I::Item, J, S>(&it->f, &it->cur, s)
         return Drive<I>::run<FlatMapSink<I::Item, J, S>>(&it->it, &fs)
     }
 
@@ -1345,6 +1378,11 @@ priv class <T, S impl Sink<(usize, T)>> EnumerateSink impl Sink<T> {
     var i:    usize
     var next: *S
 
+    fn EnumerateSink(self, i: usize, next: *S) {
+        self.i    = i
+        self.next = next
+    }
+
     inline fn put(self, @inout x: T) -> bool {
         var i = self.i
         self.i = i + 1
@@ -1355,7 +1393,7 @@ priv class <T, S impl Sink<(usize, T)>> EnumerateSink impl Sink<T> {
 
 priv class <I impl Iterator> EnumerateDrive {
     static inline fn <S impl Sink<(usize, I::Item)>> run(it: *Enumerate<I>, s: *S) -> bool {
-        var es = EnumerateSink<I::Item, S> { i: it->i, next: s }
+        var es    = EnumerateSink<I::Item, S>(it->i, s)
         var ended = Drive<I>::run<EnumerateSink<I::Item, S>>(&it->it, &es)
         it->i = es.i
         return ended
@@ -1379,6 +1417,12 @@ priv class <T, J impl Iterator, S impl Sink<(T, J::Item)>> ZipSink impl Sink<T> 
     var next:    *S
     var refused: bool = false
 
+    fn ZipSink(self, b: *J, next: *S, refused: bool) {
+        self.b       = b
+        self.next    = next
+        self.refused = refused
+    }
+
     inline fn put(self, @inout x: T) -> bool {
         var y = self.b->next()
         if !y? {
@@ -1397,7 +1441,7 @@ priv class <T, J impl Iterator, S impl Sink<(T, J::Item)>> ZipSink impl Sink<T> 
 
 priv class <I impl Iterator, J impl Iterator> ZipDrive {
     static inline fn <S impl Sink<(I::Item, J::Item)>> run(it: *Zip<I, J>, s: *S) -> bool {
-        var zs = ZipSink<I::Item, J, S> { b: &it->b, next: s, refused: false }
+        var zs = ZipSink<I::Item, J, S>(&it->b, s, false)
         Drive<I>::run<ZipSink<I::Item, J, S>>(&it->a, &zs)
         return !zs.refused
     }
@@ -1448,6 +1492,7 @@ priv class <I impl Iterator, J impl Iterator> ChainDrive requires __builtin_is_s
                     alignof(I),
                 ) as unsafe *const I as *const I,
             )
+
             var lo = x.lo + y.lo
             if lo < x.lo {
                 return Bound { lo: x.lo, exact: false }
@@ -1498,7 +1543,13 @@ class <I, J> DriveBack<Chain<I, J>> derives ChainBackDrive<I, J> requires sizeof
 priv class <T, S impl Sink<T>> TakeSink impl Sink<T> {
     var n:       usize
     var next:    *S
-    var refused: bool = false
+    var refused: bool  = false
+
+    fn TakeSink(self, n: usize, next: *S, refused: bool) {
+        self.n       = n
+        self.next    = next
+        self.refused = refused
+    }
 
     inline fn put(self, @inout x: T) -> bool {
         self.n -= 1
@@ -1523,7 +1574,7 @@ priv class <I impl Iterator> TakeDrive {
             return Drive<I>::run<S>(&it->it, s)
         }
 
-        var ts = TakeSink<I::Item, S> { n: it->n, next: s, refused: false }
+        var ts = TakeSink<I::Item, S>(it->n, s, false)
         Drive<I>::run<TakeSink<I::Item, S>>(&it->it, &ts)
         it->n = ts.n
         return !ts.refused
@@ -1562,7 +1613,7 @@ priv class <I impl DoubleEnded> TakeBackDrive requires I impl ExactSize {
 
         // The run is counted, so it ends with the last item and the inner
         // iterator is not asked for one more.
-        var ts = TakeSink<I::Item, S> { n: m, next: s, refused: false }
+        var ts = TakeSink<I::Item, S>(m, s, false)
         DriveBack<I>::run<TakeSink<I::Item, S>>(&it->it, &ts)
         it->n = ts.n
         return !ts.refused
@@ -1622,6 +1673,12 @@ priv class <T, S impl Sink<T>> TakeWhileSink impl Sink<T> {
     var next:    *S
     var refused: bool = false
 
+    fn TakeWhileSink(self, f: *const (fn(*const T) -> bool), next: *S, refused: bool) {
+        self.f       = f
+        self.next    = next
+        self.refused = refused
+    }
+
     inline fn put(self, @inout x: T) -> bool {
         if !(*self.f)(&x) {
             return false
@@ -1642,7 +1699,7 @@ priv class <I impl Iterator> TakeWhileDrive {
             return true
         }
 
-        var ts = TakeWhileSink<I::Item, S> { f: &it->f, next: s, refused: false }
+        var ts = TakeWhileSink<I::Item, S>(&it->f, s, false)
         Drive<I>::run<TakeWhileSink<I::Item, S>>(&it->it, &ts)
         if ts.refused {
             return false
@@ -1668,6 +1725,11 @@ priv class <T> SkipWhileSink impl Sink<T> {
     var f:     *const (fn(*const T) -> bool)
     var first: T?
 
+    fn SkipWhileSink(self, f: *const (fn(*const T) -> bool), first: T?) {
+        self.f     = f
+        self.first = first
+    }
+
     inline fn put(self, @inout x: T) -> bool {
         if (*self.f)(&x) {
             return true
@@ -1684,7 +1746,7 @@ priv class <I impl Iterator> SkipWhileDrive {
     static inline fn <S impl Sink<I::Item>> run(it: *SkipWhile<I>, s: *S) -> bool {
         if !it->done {
             Blocks<I>::skip(&it->it, &it->f, false)
-            var ws = SkipWhileSink<I::Item> { f: &it->f, first: null }
+            var ws = SkipWhileSink<I::Item>(&it->f, null)
             if Drive<I>::run<SkipWhileSink<I::Item>>(&it->it, &ws) {
                 return true
             }
@@ -1716,6 +1778,12 @@ priv class <T, S impl Sink<T>> StepBySink impl Sink<T> {
     var step: usize
     var next: *S
 
+    fn StepBySink(self, k: usize, step: usize, next: *S) {
+        self.k    = k
+        self.step = step
+        self.next = next
+    }
+
     inline fn put(self, @inout x: T) -> bool {
         if self.k != 0 {
             self.k -= 1
@@ -1731,7 +1799,7 @@ priv class <I impl Iterator> StepByDrive {
     static inline fn <S impl Sink<I::Item>> run(it: *StepBy<I>, s: *S) -> bool {
         var k = if it->first => 0 as usize else => it->step - 1
         it->first = false
-        var ss = StepBySink<I::Item, S> { k: k, step: it->step, next: s }
+        var ss = StepBySink<I::Item, S>(k, it->step, s)
         return Drive<I>::run<StepBySink<I::Item, S>>(&it->it, &ss)
     }
 
@@ -1817,6 +1885,10 @@ class <I> DriveBack<Rev<I>> derives RevBackDrive<I> { }
 priv class <U impl Copyable, S impl Sink<U>> CopiedSink impl Sink<*const U> {
     var next: *S
 
+    fn CopiedSink(self, next: *S) {
+        self.next = next
+    }
+
     inline fn put(self, @inout p: *const U) -> bool {
         eval if __builtin_is_integral<U>() {
             var x: U = *p
@@ -1830,7 +1902,7 @@ priv class <U impl Copyable, S impl Sink<U>> CopiedSink impl Sink<*const U> {
 
 priv class <I impl Iterator> CopiedDrive requires I impl PointerItems && I::Target impl Copyable && __builtin_is_same<I::Item, *const I::Target>() {
     static inline fn <S impl Sink<I::Target>> run(it: *Copied<I>, s: *S) -> bool {
-        var cs = CopiedSink<I::Target, S> { next: s }
+        var cs = CopiedSink<I::Target, S>(s)
         return Drive<I>::run<CopiedSink<I::Target, S>>(&it->it, &cs)
     }
 
@@ -1848,7 +1920,7 @@ class <I> Drive<Copied<I>> derives CopiedDrive<I> requires sizeof usize != 0 { }
 
 priv class <I impl DoubleEnded> CopiedBackDrive requires I impl PointerItems && I::Target impl Copyable && __builtin_is_same<I::Item, *const I::Target>() {
     static inline fn <S impl Sink<I::Target>> run(it: *Copied<I>, s: *S) -> bool {
-        var cs = CopiedSink<I::Target, S> { next: s }
+        var cs = CopiedSink<I::Target, S>(s)
         return DriveBack<I>::run<CopiedSink<I::Target, S>>(&it->it, &cs)
     }
 
@@ -1865,6 +1937,11 @@ class <I> DriveBack<Copied<I>> derives CopiedBackDrive<I> requires sizeof usize 
 priv class <A, T> FoldSink impl Sink<T> {
     var acc: A
     var f:   *const (fn(A, T) -> A)
+
+    fn FoldSink(self, acc: A, f: *const (fn(A, T) -> A)) {
+        self.acc = move(acc)
+        self.f   = f
+    }
 
     inline fn put(self, @inout x: T) -> bool {
         self.acc = (*self.f)(move(self.acc), move(x))
@@ -1909,6 +1986,11 @@ priv class <T> FindSink impl Sink<T> {
     var f:   *const (fn(*const T) -> bool)
     var out: T?
 
+    fn FindSink(self, f: *const (fn(*const T) -> bool), out: T?) {
+        self.f   = f
+        self.out = move(out)
+    }
+
     inline fn put(self, @inout x: T) -> bool {
         if (*self.f)(&x) {
             self.out = move(x)
@@ -1924,7 +2006,13 @@ priv class <T> FindSink impl Sink<T> {
 priv class <T> TestSink impl Sink<T> {
     var f:   *const (fn(*const T) -> bool)
     var i:   usize
-    var hit: bool = false
+    var hit: bool  = false
+
+    fn TestSink(self, f: *const (fn(*const T) -> bool), i: usize, hit: bool) {
+        self.f   = f
+        self.i   = i
+        self.hit = hit
+    }
 
     inline fn put(self, @inout x: T) -> bool {
         if (*self.f)(&x) {
@@ -1942,6 +2030,11 @@ priv class <T> AllSink impl Sink<T> {
     var f:  *const (fn(*const T) -> bool)
     var ok: bool = false
 
+    fn AllSink(self, f: *const (fn(*const T) -> bool), ok: bool) {
+        self.f  = f
+        self.ok = ok
+    }
+
     inline fn put(self, @inout x: T) -> bool {
         if !(*self.f)(&x) {
             self.ok = false
@@ -1955,6 +2048,10 @@ priv class <T> AllSink impl Sink<T> {
 priv class <T> EachSink impl Sink<T> {
     var f: *const (fn(T))
 
+    fn EachSink(self, f: *const (fn(T))) {
+        self.f = f
+    }
+
     inline fn put(self, @inout x: T) -> bool {
         (*self.f)(move(x))
         return true
@@ -1965,6 +2062,12 @@ priv class <T> PartitionSink impl Sink<T> {
     var f:   *const (fn(*const T) -> bool)
     var yes: [T]
     var no:  [T]
+
+    fn PartitionSink(self, f: *const (fn(*const T) -> bool), yes: [T], no: [T]) {
+        self.f   = f
+        self.yes = move(yes)
+        self.no  = move(no)
+    }
 
     inline fn put(self, @inout x: T) -> bool {
         if (*self.f)(&x) {
@@ -1979,10 +2082,15 @@ priv class <T> PartitionSink impl Sink<T> {
 
 priv class <T, K impl Hash> GroupSink impl Sink<T> {
     var key: *const (fn(*const T) -> K)
-    var m:   {K: [T]}
+    var m: {K: [T]}
+
+    fn GroupSink(self, key: *const (fn(*const T) -> K), m: {K: [T]}) {
+        self.key = key
+        self.m   = move(m)
+    }
 
     inline fn put(self, @inout x: T) -> bool {
-        var k = (*self.key)(&x)
+        var k          = (*self.key)(&x)
         var empty: [T]
         self.m.get_or_insert(move(k), move(empty))->push(move(x))
         return true
@@ -2074,9 +2182,9 @@ priv class <T> RoomSink impl Sink<T> {
 /// trusted to store without a capacity test.
 priv class <I impl Iterator> CollectVector {
     static inline fn run(it: *I, hint: usize) -> Vector<I::Item> {
-        var b = Drive<I>::bound(it)
+        var b    = Drive<I>::bound(it)
         var room = if b.exact || b.lo > hint => b.lo else => hint
-        var w = VectorFill<I::Item>(Vector<I::Item>::with_capacity(room))
+        var w    = VectorFill<I::Item>(Vector<I::Item>::with_capacity(room))
         if b.exact {
             var fs = FillSink<I::Item> { at: w.slots(), n: 0 }
             Drive<I>::run<FillSink<I::Item>>(it, &fs)
@@ -2087,7 +2195,7 @@ priv class <I impl Iterator> CollectVector {
                 var x = move(unwrap!(rs.over))
                 rs.over = null
                 w.grow_put(rs.n, &x)
-                rs.n   += 1
+                rs.n += 1
                 rs.at   = w.slots()
                 rs.room = w.room()
             }
@@ -2099,7 +2207,8 @@ priv class <I impl Iterator> CollectVector {
     }
 }
 
-priv inline fn <I impl Iterator, C> collect_vector(it: *I, hint: usize) -> C requires __builtin_is_same<C, Vector<I::Item>>() {
+priv inline fn <I impl Iterator, C> collect_vector(it:   *I,
+                                                   hint: usize) -> C requires __builtin_is_same<C, Vector<I::Item>>() {
     return CollectVector<I>::run(it, hint)
 }
 
@@ -2112,7 +2221,8 @@ priv inline fn <I impl Iterator, C> collect_vector(it: *I, hint: usize) -> C req
 ///
 /// The chain comes by pointer: each move of it on the way to the loop is a
 /// constructor and a destructor the loop's function has to carry.
-priv inline fn <I impl Iterator, C impl FromIterator<I::Item>> collect_into(it: *I, hint: usize) -> C {
+priv inline fn <I impl Iterator, C impl FromIterator<I::Item>> collect_into(it:   *I,
+                                                                            hint: usize) -> C {
     eval if __builtin_is_same<C, Vector<I::Item>>() {
         return collect_vector<I, C>(it, hint)
     } else {
@@ -2153,7 +2263,8 @@ extend <I impl Iterator> Iter<I> {
         return Iter<Zip<I, J>> { it: Zip<I, J> { a: move(self.it), b: move(other) } }
     }
 
-    pub inline fn <J impl Iterator> chain(self, other: J) -> Iter<Chain<I, J>> requires __builtin_is_same<J::Item, I::Item>() {
+    pub inline fn <J impl Iterator> chain(self,
+                                          other: J) -> Iter<Chain<I, J>> requires __builtin_is_same<J::Item, I::Item>() {
         return Iter<Chain<I, J>> { it: Chain<I, J> { a: move(self.it), b: move(other) } }
     }
 
@@ -2200,7 +2311,7 @@ extend <I impl Iterator> Iter<I> {
     }
 
     pub inline fn <A> fold(self, init: A, f: fn(A, I::Item) -> A) -> A {
-        var s = FoldSink<A, I::Item> { acc: move(init), f: &f }
+        var s = FoldSink<A, I::Item>(move(init), &f)
         Drive<I>::run<FoldSink<A, I::Item>>(&self.it, &s)
         return move(s.acc)
     }
@@ -2212,7 +2323,7 @@ extend <I impl Iterator> Iter<I> {
             return null
         }
 
-        var s = FoldSink<I::Item, I::Item> { acc: move(unwrap!(first)), f: &f }
+        var s = FoldSink<I::Item, I::Item>(move(unwrap!(first)), &f)
         Drive<I>::run<FoldSink<I::Item, I::Item>>(&self.it, &s)
         return move(s.acc)
     }
@@ -2240,13 +2351,18 @@ extend <I impl Iterator> Iter<I> {
 
     pub inline fn find(self, f: fn(*const I::Item) -> bool) -> I::Item? {
         Blocks<I>::skip(&self.it, &f, true)
-        var s = FindSink<I::Item> { f: &f, out: null }
+        var s = FindSink<I::Item>(&f, null)
         Drive<I>::run<FindSink<I::Item>>(&self.it, &s)
         return move(s.out)
     }
 
     pub inline fn position(self, f: fn(*const I::Item) -> bool) -> usize? {
-        var s = TestSink<I::Item> { f: &f, i: Blocks<I>::skip(&self.it, &f, true), hit: false }
+        var s = TestSink<I::Item>(
+            &f,
+            Blocks<I>::skip(&self.it, &f, true),
+            false,
+        )
+
         Drive<I>::run<TestSink<I::Item>>(&self.it, &s)
         if s.hit {
             return s.i
@@ -2257,20 +2373,20 @@ extend <I impl Iterator> Iter<I> {
 
     pub inline fn any(self, f: fn(*const I::Item) -> bool) -> bool {
         Blocks<I>::skip(&self.it, &f, true)
-        var s = TestSink<I::Item> { f: &f, i: 0, hit: false }
+        var s = TestSink<I::Item>(&f, 0, false)
         Drive<I>::run<TestSink<I::Item>>(&self.it, &s)
         return s.hit
     }
 
     pub inline fn all(self, f: fn(*const I::Item) -> bool) -> bool {
         Blocks<I>::skip(&self.it, &f, false)
-        var s = AllSink<I::Item> { f: &f, ok: true }
+        var s = AllSink<I::Item>(&f, true)
         Drive<I>::run<AllSink<I::Item>>(&self.it, &s)
         return s.ok
     }
 
     pub inline fn for_each(self, f: fn(I::Item)) {
-        var s = EachSink<I::Item> { f: &f }
+        var s = EachSink<I::Item>(&f)
         Drive<I>::run<EachSink<I::Item>>(&self.it, &s)
     }
 
@@ -2278,7 +2394,7 @@ extend <I impl Iterator> Iter<I> {
     pub fn partition(self, f: fn(*const I::Item) -> bool) -> ([I::Item], [I::Item]) {
         var yes: [I::Item]
         var no:  [I::Item]
-        var s = PartitionSink<I::Item> { f: &f, yes: move(yes), no: move(no) }
+        var s              = PartitionSink<I::Item>(&f, move(yes), move(no))
         Drive<I>::run<PartitionSink<I::Item>>(&self.it, &s)
         return (move(s.yes), move(s.no))
     }
@@ -2286,7 +2402,7 @@ extend <I impl Iterator> Iter<I> {
     /// Keys in order of first appearance; each group in the order pulled.
     pub fn <K impl Hash> group_by(self, key: fn(*const I::Item) -> K) -> {K: [I::Item]} {
         var m: {K: [I::Item]}
-        var s = GroupSink<I::Item, K> { key: &key, m: move(m) }
+        var s                 = GroupSink<I::Item, K>(&key, move(m))
         Drive<I>::run<GroupSink<I::Item, K>>(&self.it, &s)
         return move(s.m)
     }
@@ -2412,7 +2528,7 @@ extend <I impl Iterator> Iter<I> requires I::Item impl Hash {
     /// How many times each item appears, keyed in order of first appearance.
     pub fn counts(self) -> {I::Item: usize} {
         var m: {I::Item: usize}
-        var s = CountsSink<I::Item> { m: move(m) }
+        var s                   = CountsSink<I::Item> { m: move(m) }
         Drive<I>::run<CountsSink<I::Item>>(&self.it, &s)
         return move(s.m)
     }
@@ -2447,7 +2563,13 @@ extend <I impl Iterator> Iter<I> requires I::Item impl Add && I::Item impl Defau
 priv class <T impl Append> JoinSink impl Sink<T> {
     var out:   string
     var sep:   *const string
-    var first: bool = false
+    var first: bool          = false
+
+    fn JoinSink(self, out: string, sep: *const string, first: bool) {
+        self.out   = move(out)
+        self.sep   = sep
+        self.first = first
+    }
 
     inline fn put(self, @inout x: T) -> bool {
         if !self.first {
@@ -2461,9 +2583,9 @@ priv class <T impl Append> JoinSink impl Sink<T> {
 }
 
 extend <I impl Iterator> Iter<I> requires I::Item impl Append {
-    pub fn join(self, const sep: string = "") -> string {    // one buffer for the whole result
+    pub fn join(self, const sep: string = "") -> string { // one buffer for the whole result
         var out: string
-        var s = JoinSink<I::Item> { out: move(out), sep: &sep, first: true }
+        var s           = JoinSink<I::Item>(move(out), &sep, true)
         Drive<I>::run<JoinSink<I::Item>>(&self.it, &s)
         return move(s.out)
     }

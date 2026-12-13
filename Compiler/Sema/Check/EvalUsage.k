@@ -151,6 +151,7 @@ import Sema::Type::LaneRules::as_lane
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::FlagSet::FlagSet
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
@@ -350,7 +351,7 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
 
                 for var i: usize = 0; i < ms->size(); ++i {
                     var *m = (*ms)[i]
-                    if m != &null && m->is_eval() {
+                    if !is_null_addr(m) && m->is_eval() {
                         self._item(m)
                     }
                 }
@@ -365,7 +366,7 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
     }
 
     fn visit_expr(self, e: *Expr) -> bool {
-        if e == &null {
+        if is_null_addr(e) {
             return true
         }
 
@@ -379,7 +380,7 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
             var *ch = cast<ChainExpr>(e)
             for var i: usize = 0; i < ch->steps.size(); ++i {
                 var *st = ch->steps.get(i)
-                if st == &null {
+                if is_null_addr(st) {
                     continue
                 }
 
@@ -420,7 +421,7 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
     }
 
     fn visit_decl(self, d: *Decl) -> bool {
-        if d == &null {
+        if is_null_addr(d) {
             return true
         }
 
@@ -442,7 +443,7 @@ pub class EvalNeeds derives RecursiveASTVisitor<EvalNeeds> {
     }
 
     fn visit_type(self, t: *Type) -> bool {
-        if t != &null && t->canonical != &null {
+        if !is_null_addr(t) && t->canonical != &null {
             self.values(t->canonical, t->range)
         }
 
@@ -476,7 +477,7 @@ pub fn field_in_eval_class(sc: *SemaContext, f: *Declarations::FieldDecl) -> boo
     var on = tu.decl_name(owner)
     for var i: usize = 0; i < ms->size(); ++i {
         var *m = (*ms)[i]
-        if m != &null && m->is_eval() && !m->is_operator && tu.decl_name(m) == on {
+        if !is_null_addr(m) && m->is_eval() && !m->is_operator && tu.decl_name(m) == on {
             return true
         }
     }
@@ -686,7 +687,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         var on = tn.copy()
         for var i: usize = 0; depth == (0 as u32) && i < methods->size(); ++i {
             var *m = (*methods)[i]
-            if m == &null || m->is_operator || m->is_implicit {
+            if is_null_addr(m) || m->is_operator || m->is_implicit {
                 continue
             }
 
@@ -703,7 +704,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
         for var i: usize = 0; i < fields->size(); ++i {
             var *f = (*fields)[i]
-            if f == &null || f->is_static() || f->is_eval() {
+            if is_null_addr(f) || f->is_static() || f->is_eval() {
                 continue
             }
 
@@ -986,7 +987,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = n->params[i]
-            if p == &null || p->is_self || p->type_ == &null || unwrap!(p->type_)->canonical == &null {
+            if is_null_addr(p) || p->is_self || p->type_ == &null || unwrap!(p->type_)->canonical == &null {
                 continue
             }
 
@@ -1140,7 +1141,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
         for var i: usize = 0; i < ms->size(); ++i {
             var *m = (*ms)[i]
-            if m == &null || !m->is_operator || m->op_token.size() == 0 {
+            if is_null_addr(m) || !m->is_operator || m->op_token.size() == 0 {
                 continue
             }
 
@@ -1821,7 +1822,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             return true
         }
 
-        if n->cond == &null || n->cond->is_poisoned() {
+        if is_null_addr(n->cond) || n->cond->is_poisoned() {
             return true
         }
 
@@ -2317,7 +2318,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             methods = unsafe &c->methods
             for var i: usize = 0; i < c->derives_list.size(); ++i {
                 var *e = c->derives_list.get(i)
-                if e != &null && e->base != &null {
+                if !is_null_addr(e) && !is_null_addr(e->base) {
                     out.push(e->base)
                     spots.push(e->base->range)
                 }
@@ -2333,7 +2334,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         if fields != &null {
             for var i: usize = 0; i < fields->size(); ++i {
                 var *f = (*fields)[i]
-                if f == &null || f->type_ == &null {
+                if is_null_addr(f) || f->type_ == &null {
                     continue
                 }
 
@@ -2345,13 +2346,13 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         if methods != &null {
             for var i: usize = 0; i < methods->size(); ++i {
                 var *m = (*methods)[i]
-                if m == &null {
+                if is_null_addr(m) {
                     continue
                 }
 
                 for var p: usize = 0; p < m->params.size(); ++p {
                     var *pd = m->params[p]
-                    if pd == &null || pd->is_self || pd->type_ == &null {
+                    if is_null_addr(pd) || pd->is_self || pd->type_ == &null {
                         continue
                     }
 
@@ -2388,7 +2389,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             var *c = cast<Declarations::ClassDecl>(r)
             for var i: usize = 0; i < c->derives_list.size(); ++i {
                 var *e = c->derives_list.get(i)
-                if e != &null {
+                if !is_null_addr(e) {
                     lay.rec_type(e->base, r->range)
                 }
             }
@@ -2399,7 +2400,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         if fields != &null {
             for var i: usize = 0; i < fields->size(); ++i {
                 var *f = (*fields)[i]
-                if f != &null && !f->is_static() && !f->is_eval() {
+                if !is_null_addr(f) && !f->is_static() && !f->is_eval() {
                     lay.rec_type(f->type_, r->range)
                 }
             }
@@ -2478,7 +2479,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d == &null || d->is_poisoned() || decl_is_imported(d) {
+            if is_null_addr(d) || d->is_poisoned() || decl_is_imported(d) {
                 continue
             }
 
@@ -2496,7 +2497,7 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
                 var *g = cast<Declarations::VisibilityGroupDecl>(d)
                 for var k: usize = 0; k < g->members.size(); ++k {
                     var *m = g->members[k]
-                    if m == &null {
+                    if is_null_addr(m) {
                         continue
                     }
 

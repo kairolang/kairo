@@ -232,6 +232,7 @@ import Sema::Type::TypeUtil::{
     eval_cond_tests_param,
     note_no_bound,
 }
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::{
     TokenKind,
     is_annotation,
@@ -240,7 +241,7 @@ import Token::TokenKind::{
 /// `path:line:col` for an ICE message. The I011W reported just before an
 /// ICE is buffered and dies with the abort; this is what reaches the user.
 pub fn ice_source_loc(sc: *SemaContext?, loc: SourceLocation) -> string {
-    if sc == &null || sc->ctx == &null || sc->ctx->sm == &null {
+    if sc == &null || is_null_addr(sc->ctx) || is_null_addr(sc->ctx->sm) {
         return "<unknown location>"
     }
 
@@ -316,7 +317,7 @@ pub class ExprBodyVerifier derives RecursiveASTVisitor<ExprBodyVerifier> {
     }
 
     fn visit_function_decl(self, n: *FunctionDecl) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 
@@ -563,7 +564,7 @@ pub class ExprTyper
         var *ts = &self.sc->typeof_types
         for var i: usize = 0; i < ts->size(); ++i {
             var *t = (*ts)[i]
-            if t == &null || t->canonical != &null || t->is_poisoned() {
+            if is_null_addr(t) || t->canonical != &null || t->is_poisoned() {
                 continue
             }
 
@@ -980,7 +981,8 @@ pub class ExprTyper
             } case ExprKind::ImplicitBoundaryCastExpr {
                 var *c = cast<Expressions::ImplicitBoundaryCastExpr>(e)
                 self.type_of(c->original, &null)
-                return if (c->target_type != &null) => (c->target_type->canonical) else => &null
+                return if (!is_null_addr(c->target_type)) => (c->target_type->canonical)
+                       else => &null
             } case ExprKind::ParenExpr {
                 var *p  = cast<Expressions::ParenExpr>(e)
                 var *t? = self.type_of(p->inner, expected)
@@ -988,7 +990,7 @@ pub class ExprTyper
                     return &null
                 }
 
-                if p->inner != &null {
+                if !is_null_addr(p->inner) {
                     e->value_category = p->inner->value_category
                     var *d? = self.denoted_type(p->inner)
                     if d != &null {
@@ -1331,7 +1333,7 @@ pub class ExprTyper
     /// A function in the script names it as the global it is, captured or
     /// not; `static`, `thread` and `eval` bindings stay globals everywhere.
     fn script_top_capture(self, d: *Decl) -> bool {
-        if self.sc == &null || !script_top_var(self.sc->script_root, d) {
+        if is_null_addr(self.sc) || !script_top_var(self.sc->script_root, d) {
             return false
         }
 
@@ -1518,7 +1520,7 @@ pub class ExprTyper
 
             for var i: usize = 0; i < gargs.size(); ++i {
                 var *g = gargs.get(i)
-                if g->ty == &null || g->ty->is_poisoned() {
+                if is_null_addr(g->ty) || g->ty->is_poisoned() {
                     self.poison_only(at)
                     return &null
                 }
@@ -1568,7 +1570,7 @@ pub class ExprTyper
 
             for var i: usize = 0; i < gargs.size(); ++i {
                 var *g = gargs.get(i)
-                if g->ty == &null || g->ty->is_poisoned() {
+                if is_null_addr(g->ty) || g->ty->is_poisoned() {
                     self.poison_only(at)
                     return &null
                 }
@@ -1588,7 +1590,7 @@ pub class ExprTyper
         } else {
             for var i: usize = 0; i < gps.size(); ++i {
                 var *gp = gps[i]
-                if gp == &null {
+                if is_null_addr(gp) {
                     continue
                 }
 
@@ -1877,7 +1879,7 @@ pub class ExprTyper
     /// pointer handed out earlier still names the live one.
     priv fn _fresh_chain(self, key: u64) -> *ChainInfo {
         var unsafe **slot = unsafe &self._chains[key]
-        if *slot != &null {
+        if !is_null_addr(*slot) {
             **slot = ChainInfo()
             return *slot
         }
@@ -1912,7 +1914,7 @@ pub class ExprTyper
         var ms: [ParamMode]
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -1972,7 +1974,7 @@ pub class ExprTyper
     fn generic_fn_value_type(self,
                              f:  *FunctionDecl,
                              gl: *FrozenList<ChainType::GenericArg>) -> *Type? {
-        if gl == &null || gl->size() == 0 || gl->size() != f->generic_params.size() {
+        if is_null_addr(gl) || gl->size() == 0 || gl->size() != f->generic_params.size() {
             return &null
         }
 
@@ -1981,7 +1983,7 @@ pub class ExprTyper
         for var i: usize = 0; i < gl->size(); ++i {
             var *gp = f->generic_params[i]
             var *ga = gl->get(i)
-            if gp == &null || gp->is_pack || gp->is_const_param {
+            if is_null_addr(gp) || gp->is_pack || gp->is_const_param {
                 return &null
             }
 
@@ -1989,7 +1991,7 @@ pub class ExprTyper
                 return &null
             }
 
-            if ga->ty == &null || ga->ty->canonical == &null {
+            if is_null_addr(ga->ty) || ga->ty->canonical == &null {
                 return &null
             }
 
@@ -2000,7 +2002,7 @@ pub class ExprTyper
         var ms: [ParamMode]
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -2080,7 +2082,7 @@ pub class ExprTyper
         var k: usize = 0
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null || (skip_self && p->is_self) {
+            if is_null_addr(p) || (skip_self && p->is_self) {
                 continue
             }
 
@@ -2931,7 +2933,7 @@ pub class ExprTyper
         }
 
         var *x = e
-        while x != &null {
+        while !is_null_addr(x) {
             x->type_ = tt
             if !isa<Expressions::ParenExpr>(x) {
                 break
@@ -2983,7 +2985,7 @@ pub class ExprTyper
         }
 
         var *sm = self.sc->ctx->sm
-        if sm == &null || sm->get_text(u->op_token.range) != "&" {
+        if is_null_addr(sm) || sm->get_text(u->op_token.range) != "&" {
             return
         }
 
@@ -3360,7 +3362,7 @@ pub class ExprTyper
             return false
         }
 
-        return self.sc->g == &null || !self.sc->g->is_builtin_fid(self.sc->ctx->fid)
+        return is_null_addr(self.sc->g) || !self.sc->g->is_builtin_fid(self.sc->ctx->fid)
     }
 
     /// One report per unbound lang item per TU: the "error at USE" rule from
@@ -3416,7 +3418,7 @@ pub class ExprTyper
     /// the frame and walks the body itself. The base traversal must not
     /// walk the body a second time with no frame.
     fn traverse_closure_expr(self, n: *Expressions::ClosureExpr) -> *Expressions::ClosureExpr {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -3428,13 +3430,13 @@ pub class ExprTyper
     /// walks them. Type them so a user macro's arguments are not a blind
     /// spot; a miss there is not an error (the attribute checker decides).
     fn visit_decl(self, n: *Decl) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 
         for var i: usize = 0; i < n->annotations.size(); ++i {
             var *a = n->annotations.get(i)
-            if a == &null || a->kind != AnnotationKind::Attribute {
+            if is_null_addr(a) || a->kind != AnnotationKind::Attribute {
                 continue
             }
 
@@ -3444,7 +3446,7 @@ pub class ExprTyper
             // value is.
             for var j: usize = 0; j < a->args.size(); ++j {
                 var *arg = a->args[j]
-                if arg != &null && isa<Expressions::NamedArgExpr>(arg) {
+                if !is_null_addr(arg) && isa<Expressions::NamedArgExpr>(arg) {
                     arg = cast<Expressions::NamedArgExpr>(arg)->value
                 }
 

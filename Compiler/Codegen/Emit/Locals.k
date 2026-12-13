@@ -119,6 +119,7 @@ import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
@@ -512,7 +513,7 @@ extend EmitIR {
         while i > 0 {
             i -= 1
             var *fd = c->fields[i]
-            if fd == &null || fd->is_static() {
+            if is_null_addr(fd) || fd->is_static() {
                 continue
             }
 
@@ -779,7 +780,7 @@ extend EmitIR {
     }
 
     prot fn _decl(self, n: *DeclStmt) {
-        if n->decl == &null {
+        if is_null_addr(n->decl) {
             self._ice(n->range, "EmitIR: DeclStmt with no decl")
         }
 
@@ -1023,7 +1024,7 @@ extend EmitIR {
         self._cg->out()->spell(at, "struct " + nm + " {")
         for var i: usize = 0; i < n->fields.size(); ++i {
             var *f = n->fields[i]
-            if f == &null {
+            if is_null_addr(f) {
                 continue
             }
 
@@ -1042,7 +1043,7 @@ extend EmitIR {
 
         for var i: usize = 0; i < n->methods.size(); ++i {
             var *m = n->methods[i]
-            if m == &null {
+            if is_null_addr(m) {
                 continue
             }
 

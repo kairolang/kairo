@@ -122,6 +122,7 @@ import Location::SourceManager::{
 }
 import Location::SourceRange::SourceRange
 import Support::FileIO::Path::Path
+import Support::NullAddr::is_null_addr
 import std::c_char
 import std::io
 
@@ -163,7 +164,7 @@ pub class ClangLocMap {
     /// # Construction
 
     pub fn ClangLocMap(self, ksm: *SourceManager) {
-        if ksm == &null {
+        if is_null_addr(ksm) {
             kairo::std::ice_fail(
                 "ClangLocMap: a valid Kairo SourceManager is required",
             )

@@ -172,6 +172,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// The name a place is rooted at: `x` of `x`, `x.f`, `x[i]`, parens aside.
@@ -576,7 +577,7 @@ pub class SeqPlan {
         for var i: usize = 0; i < n; ++i {
             hoist->push(0)
             var *e = (*ops)[i]
-            if e == &null {
+            if is_null_addr(e) {
                 return false
             }
 
@@ -929,7 +930,7 @@ pub class SeqPlan {
         if al != &null {
             for var i: usize = 0; i < al->elements.size(); ++i {
                 var **slot = al->elements.get(i)
-                if *slot != &null && !self.fixed(*slot) {
+                if !is_null_addr(*slot) && !self.fixed(*slot) {
                     *slot = self.hoist_value(*slot, stmts, true, false, hint)
                 }
             }
@@ -1716,7 +1717,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         stmts.freeze_into(&frozen)
         for var i: usize = 0; i < frozen.size(); ++i {
             var *ds? = dyn_cast<DeclStmt>(frozen[i])
-            if ds != &null && ds->decl != &null && isa<VariableDecl>(ds->decl) {
+            if ds != &null && !is_null_addr(ds->decl) && isa<VariableDecl>(ds->decl) {
                 cast<VariableDecl>(ds->decl)->header_scope = true
             }
 
@@ -1843,7 +1844,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 // Its locals are hoisted to run ahead: never under an arm.
                 if self._hdr_arm > 0
                     || se->is_jump
-                    || se->body == &null
+                    || is_null_addr(se->body)
                     || se->body->body.size() == 0 {
                     return e
                 }
@@ -1851,13 +1852,13 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 var nb     = se->body->body.size()
                 var *last? = dyn_cast<ExpressionStmt>(se->body->body[nb - 1])
 
-                if last == &null || last->expr == &null {
+                if last == &null || is_null_addr(last->expr) {
                     return e
                 }
 
                 for var i: usize = 0; i + 1 < nb; ++i {
                     var *ds? = dyn_cast<DeclStmt>(se->body->body[i])
-                    if ds == &null || ds->decl == &null || !isa<VariableDecl>(ds->decl) {
+                    if ds == &null || is_null_addr(ds->decl) || !isa<VariableDecl>(ds->decl) {
                         return e
                     }
 
@@ -1896,7 +1897,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 var args     = self.list_builder<*Expr>()
                 for var i: usize = 0; i < n->args.size(); ++i {
                     var *a = n->args[i]
-                    if a == &null {
+                    if is_null_addr(a) {
                         args.push(a)
                         continue
                     }
@@ -1960,7 +1961,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 var *l = cast<Expressions::ListLiteralExpr>(e)
                 for var i: usize = 0; i < l->elements.size(); ++i {
                     var **slot = l->elements.get(i)
-                    if *slot == &null {
+                    if is_null_addr(*slot) {
                         continue
                     }
 
@@ -2015,7 +2016,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// imported `T&`, an `inout`) onto _places while `n`'s operands are
     /// written.
     priv fn _mark_call_places(self, n: *Expressions::CallExpr) {
-        if n->callee != &null {
+        if !is_null_addr(n->callee) {
             self._places.push(unwrap!(self.tu.strip_parens(n->callee)))
         }
 
@@ -2025,7 +2026,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
         var lrefs = self._lref_params(n, self._member_recv(n) != &null)
         for var i: usize = 0; i < n->args.size() && i < lrefs.size(); ++i {
-            if lrefs[i] != 0 && n->args[i] != &null {
+            if lrefs[i] != 0 && !is_null_addr(n->args[i]) {
                 self._places.push(unwrap!(self.tu.strip_parens(n->args[i])))
             }
         }
@@ -2196,7 +2197,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
     /// pointer: the receiver is replaced by the block's tail expression and
     /// the block returned, for transform_call_expr to finish around `n`.
     priv fn _temp_block_recv(self, n: *Expressions::CallExpr) -> *Expressions::StmtExpr? {
-        if n->callee == &null || !isa<ChainExpr>(n->callee) {
+        if is_null_addr(n->callee) || !isa<ChainExpr>(n->callee) {
             return &null
         }
 
@@ -2214,7 +2215,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
             se->body->body[se->body->body.size() - 1],
         )
 
-        if last == &null || last->expr == &null {
+        if last == &null || is_null_addr(last->expr) {
             return &null
         }
 
@@ -3012,7 +3013,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         var skip_self = is_ctor || bound_recv && f->is_method()
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -3076,7 +3077,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         if al != &null {
             for var i: usize = 0; i < al->elements.size(); ++i {
                 var **slot = al->elements.get(i)
-                if *slot != &null && !self.plan.fixed(*slot) {
+                if !is_null_addr(*slot) && !self.plan.fixed(*slot) {
                     *slot = self._hoist(*slot, stmts, true, false)
                 }
             }
@@ -3181,7 +3182,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         var args = self.list_builder<*Expr>()
         for var i: usize = 0; i < n->args.size(); ++i {
             var *a = n->args[i]
-            if a == &null || i > last {
+            if is_null_addr(a) || i > last {
                 args.push(a)
                 continue
             }
@@ -3263,7 +3264,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         for var i: usize = 0; i < n->args.size(); ++i {
             ops->push(n->args[i])
             places->push(
-                (n->args[i] != &null
+                (!is_null_addr(n->args[i])
                     && n->args[i]->is_lvalue()
                     && i < lrefs.size()
                     && lrefs[i] != 0) as u8,
@@ -3273,7 +3274,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
 
     /// The receiver chain of `x.m(...)`, null for a free or `::` call.
     priv fn _member_recv(self, n: *Expressions::CallExpr) -> *ChainExpr? {
-        if n->callee == &null || !isa<ChainExpr>(n->callee) {
+        if is_null_addr(n->callee) || !isa<ChainExpr>(n->callee) {
             return &null
         }
 
@@ -3616,7 +3617,7 @@ pub class SequenceCheck derives RecursiveASTVisitor<SequenceCheck> {
     }
 
     fn visit_assign_operator_expr(self, n: *Expressions::AssignOperatorExpr) -> bool {
-        if self._skip(n) || n->lhs == &null || n->lhs->type_ == &null {
+        if self._skip(n) || is_null_addr(n->lhs) || n->lhs->type_ == &null {
             return true
         }
 

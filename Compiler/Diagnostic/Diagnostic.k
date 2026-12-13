@@ -16,6 +16,7 @@ ffi "c++" import "Native/Types.hh"
 import Diagnostic::Code::DiagCode
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
 
 /// Source annotation attached to a `Diagnostic`.
 ///
@@ -137,7 +138,7 @@ pub class Diagnostic {
     /// Recursively destroys all owned child diagnostics.
     fn op finally (self) {
         for var i: usize = 0; i < self.children.size(); ++i {
-            if self.children[i] != &null {
+            if !is_null_addr(self.children[i]) {
                 @destroy self.children[i]
             }
         }

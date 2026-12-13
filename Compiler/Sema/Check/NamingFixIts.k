@@ -63,6 +63,7 @@ import Sema::SemaContext::{
     NamingPending,
     SemaContext,
 }
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
@@ -332,7 +333,7 @@ pub class NamingFixIts derives RecursiveASTVisitor<NamingFixIts> {
     fn visit_chain_type(self, n: *Types::ChainType) -> bool {
         for var i: usize = 0; i < n->segments.size(); ++i {
             var *seg = n->segments.get(i)
-            if seg->name != &null {
+            if !is_null_addr(seg->name) {
                 self._add(seg->name->name, seg->resolved_decl)
             }
         }

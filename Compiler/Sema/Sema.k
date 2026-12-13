@@ -163,6 +163,7 @@ import Sema::Verify::JumpLabel::JumpLabelCheck
 import Sema::Verify::LoopContext::LoopContextCheck
 import Sema::Verify::ModulePin::ModulePinCheck
 import Sema::Verify::PatternBinding::PatternBindingCheck
+import Support::NullAddr::is_null_addr
 import Support::TimeReport::TimeRegion
 import std::io
 
@@ -316,7 +317,7 @@ pub class Sema {
     /// --print-stats (for measuring): the sum of every TU's ast arena, so a
     /// stage that allocates in another TU (an instance's home) still counts.
     priv fn _arena_total(self) -> usize {
-        if !self.sc.opts.print_stats || self.sc.g == &null {
+        if !self.sc.opts.print_stats || is_null_addr(self.sc.g) {
             return 0
         }
 
@@ -394,7 +395,7 @@ pub class Sema {
         // --check-past-syntax-errors: a file with syntax errors, or one that
         // imports such a file, is not checked at all (Driver/CompilerRecovery.k).
         // A hard stop, so no driver path carries it on past this.
-        if self.sc.ctx != &null && self.sc.ctx->syntax_skipped {
+        if !is_null_addr(self.sc.ctx) && self.sc.ctx->syntax_skipped {
             return self._stop()
         }
 

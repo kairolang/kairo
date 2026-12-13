@@ -96,6 +96,8 @@ import Support::EvalHash::{
     FNV1A64_OFFSET,
     FNV1A64_PRIME,
 }
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 
 /// FNV-1a, 32 bits, over `s`, continuing from `h` (start: FNV1A32_OFFSET).
 pub fn panic_fnv32(h_in: u32, const s: string) -> u32 {
@@ -425,7 +427,7 @@ pub class PanicTypeIds derives PackSetOrder {
     /// it. "" when the decl has no TU or the PP symbols are not wired.
     priv fn _qual(self, d: *Decl?) -> string {
         var *tu? = Speller::tu_of(d)
-        if tu == &null || tu->ctx == &null || self.psym == null {
+        if tu == &null || is_null_addr(tu->ctx) || self.psym == null {
             return ""
         }
 
@@ -493,7 +495,7 @@ pub class PanicTypeIds derives PackSetOrder {
 }
 
 pub class PanicSets {
-    pub var  sc:  *SemaContext
+    pub var  sc:  *SemaContext = unset_ptr<SemaContext>()
     priv var tu:  TypeUtil
     priv var ids: PanicTypeIds
 
@@ -509,7 +511,7 @@ pub class PanicSets {
 
         self.ids = PanicTypeIds(ps, sc->well_known, sc->opts.test_panic_id_bits)
         var *ci = sc->ctx->ci
-        if ci != &null {
+        if !is_null_addr(ci) {
             self.ids.size_types(
                 ci->target.pointer_width,
                 ci->target.usize_is_fixed,
@@ -636,7 +638,7 @@ pub class PanicSets {
         var args: [*Type]
         args.push(t)
         for var i: usize = 0; i < elems->size(); ++i {
-            if (*elems)[i] == &null {
+            if is_null_addr((*elems)[i]) {
                 return &null
             }
 
@@ -656,7 +658,7 @@ pub class PanicSets {
     /// Record `at` as where `t`'s set was formed, if no TU has yet: the
     /// register-cliff remark's anchor (InstanceEntry::formed_at).
     fn note_formed(self, at: SourceRange, t: *Type?) {
-        if t == &null || self.sc->instances == &null {
+        if t == &null || is_null_addr(self.sc->instances) {
             return
         }
 
@@ -692,7 +694,7 @@ pub class PanicSets {
     /// the build dir.
     pub fn site_id(self, loc: SourceLocation) -> u32 {
         var *t? = self.sc->tu
-        if t == &null || self.sc->ctx == &null || self.sc->ctx->sm == &null {
+        if t == &null || is_null_addr(self.sc->ctx) || is_null_addr(self.sc->ctx->sm) {
             return 0
         }
 

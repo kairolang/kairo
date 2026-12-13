@@ -111,6 +111,7 @@ import Codegen::Spell::Spell::{
     Speller,
     vis_pub,
 }
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// Whether a constant expression or a compile-time body holds a `+ - * /`
@@ -140,7 +141,7 @@ pub class HoistedLocals derives RecursiveASTVisitor<HoistedLocals> {
     fn HoistedLocals(self) { }
 
     fn visit_decl_stmt(self, n: *DeclStmt) -> bool {
-        if n == &null || n->decl == &null || n->decl->is_poisoned() {
+        if is_null_addr(n) || is_null_addr(n->decl) || n->decl->is_poisoned() {
             return true
         }
 
@@ -357,7 +358,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
         var ms = decl_methods(d)
         for var i: usize = 0; i < ms.size(); ++i {
             var *m = ms[i]
-            if m == &null {
+            if is_null_addr(m) {
                 continue
             }
 
@@ -374,7 +375,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
     }
 
     fn visit_expr(self, e: *Expr) -> bool {
-        if e == &null {
+        if is_null_addr(e) {
             return true
         }
 
@@ -389,7 +390,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
                 var *ch = cast<ChainExpr>(e)
                 for var i: usize = 0; i < ch->steps.size(); ++i {
                     var *st = ch->steps.get(i)
-                    if st != &null {
+                    if !is_null_addr(st) {
                         self.named(st->resolved_decl)
                     }
                 }
@@ -423,7 +424,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
     }
 
     fn visit_decl(self, d: *Decl) -> bool {
-        if d == &null {
+        if is_null_addr(d) {
             return true
         }
 
@@ -464,7 +465,7 @@ pub class EarlyNeeds derives RecursiveASTVisitor<EarlyNeeds> {
     }
 
     fn visit_type(self, t: *Type) -> bool {
-        if t != &null && t->canonical != &null {
+        if !is_null_addr(t) && t->canonical != &null {
             self.values(t->canonical)
         }
 
@@ -523,7 +524,7 @@ pub class GlobalInitReach derives RecursiveASTVisitor<GlobalInitReach> {
     fn visit_chain_expr(self, n: *ChainExpr) -> bool {
         for var i: usize = 0; i < n->steps.size(); ++i {
             var *st = n->steps.get(i)
-            if st != &null {
+            if !is_null_addr(st) {
                 self._see(st->resolved_decl)
             }
         }
@@ -761,7 +762,7 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
     /// with no `@inout` / `@move` parameter and no pack, or a `fn` value
     /// whose type has none.
     priv fn _by_value_callee(self, n: *CallExpr) -> bool {
-        if n->callee == &null || n->ctor_decl != &null || n->functor_op != &null {
+        if is_null_addr(n->callee) || n->ctor_decl != &null || n->functor_op != &null {
             return false
         }
 
@@ -784,7 +785,7 @@ pub class CaptureWrites derives RecursiveASTVisitor<CaptureWrites> {
 
             for var i: usize = 0; i < f->params.size(); ++i {
                 var *p = f->params[i]
-                if p == &null || p->is_pack || p->mode != ParamMode::Value {
+                if is_null_addr(p) || p->is_pack || p->mode != ParamMode::Value {
                     return false
                 }
             }
@@ -960,7 +961,7 @@ pub class GenBodyScan derives RecursiveASTVisitor<GenBodyScan> {
     }
 
     fn visit_decl_stmt(self, n: *DeclStmt) -> bool {
-        if n == &null || n->decl == &null {
+        if is_null_addr(n) || is_null_addr(n->decl) {
             return true
         }
 
@@ -1119,7 +1120,7 @@ pub fn generator_push_form(f0: *FunctionDecl?, reg: *InstantiationRegistry?) -> 
 
     for var i: usize = 0; i < f->params.size(); ++i {
         var *p = f->params[i]
-        if p == &null || p->is_self {
+        if is_null_addr(p) || p->is_self {
             continue
         }
 

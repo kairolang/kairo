@@ -97,6 +97,7 @@ import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// Byte offset of the last `needle` in `s`; `usize::MAX` when there is none.
@@ -271,7 +272,7 @@ extend EmitIR {
                 // had been written with its own `ffi "c"`.
                 var *fb = cast<FFIBlockDecl>(d)
                 for var i: usize = 0; i < fb->body.size(); ++i {
-                    if fb->body[i] != &null {
+                    if !is_null_addr(fb->body[i]) {
                         self.emit(fb->body[i])
                     }
                 }
@@ -303,7 +304,7 @@ extend EmitIR {
 
                 for var i: usize = 0; i < x->methods.size(); ++i {
                     var *m = x->methods[i]
-                    if m != &null {
+                    if !is_null_addr(m) {
                         self._free_fn(m, x)
                     }
                 }
@@ -373,7 +374,7 @@ extend EmitIR {
         var methods = decl_methods(d)
         for var i: usize = 0; i < methods.size(); ++i {
             var *m = methods[i]
-            if m == &null {
+            if is_null_addr(m) {
                 continue
             }
 
@@ -416,7 +417,7 @@ extend EmitIR {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *nd = *dc->dc_decls.get(i)
-            if nd == &null {
+            if is_null_addr(nd) {
                 continue
             }
 
@@ -656,7 +657,7 @@ extend EmitIR {
         var first = true
         for var i: usize = 0; i < n->params.size(); ++i {
             var *p = n->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -943,7 +944,7 @@ extend EmitIR {
             var fid = Speller::fid_of(f)
             for var k: usize = 0; k < f->params.size(); ++k {
                 var *p = f->params[k]
-                if p == &null || p->is_self {
+                if is_null_addr(p) || p->is_self {
                     continue
                 }
 
@@ -1077,7 +1078,7 @@ extend EmitIR {
         var fid  = Speller::fid_of(m)
         for var i: usize = 0; i < m->params.size(); ++i {
             var *p = m->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -1149,12 +1150,12 @@ extend EmitIR {
         var first       = true
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
             while fp < cxx->params.size()
-                && (cxx->params[fp] == &null || cxx->params[fp]->is_self) {
+                && (is_null_addr(cxx->params[fp]) || cxx->params[fp]->is_self) {
                 fp += 1
             }
 
@@ -1206,7 +1207,7 @@ extend EmitIR {
         var fields = decl_fields(owner)
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields[i]
-            if f == &null || !f->is_eval() || f->init_fold != FieldFold::Thunk {
+            if is_null_addr(f) || !f->is_eval() || f->init_fold != FieldFold::Thunk {
                 continue
             }
 
@@ -1241,7 +1242,7 @@ extend EmitIR {
         var first = true
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -1444,7 +1445,7 @@ extend EmitIR {
     /// delete through it already destroys only the base: refused, here as
     /// in ConformanceChecking.
     priv fn _dynamic_layout_body(self, f: *FunctionDecl, which: u8, b: *CompoundStmt) {
-        if f->params.size() != 1 || f->generic_params.size() != 1 || f->params[0] == &null {
+        if f->params.size() != 1 || f->generic_params.size() != 1 || is_null_addr(f->params[0]) {
             self._ice(
                 f->range,
                 "EmitIR: a dynamic-layout intrinsic is not fn <T>(p: *T)",

@@ -151,6 +151,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
@@ -370,7 +371,7 @@ pub class FinallyLowering derives ASTWriter<FinallyLowering> {
         // Children first: an inner `finally` is a record and a local before
         // this body is scanned (file header, Nested).
         var out = ASTWriter<FinallyLowering>::transform_finally_stmt(self, n)
-        if n->body == &null {
+        if is_null_addr(n->body) {
             return out
         }
 

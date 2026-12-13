@@ -47,6 +47,7 @@ import Codegen::Plan::EmitPlan::PlanTier
 import Codegen::Spell::Spell::Speller
 import Codegen::WrapForms::WrapForms
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 extend InterfaceEmitter {
@@ -233,7 +234,7 @@ extend InterfaceEmitter {
         var ms = DeclFacts::decl_methods(d)
         for var i: usize = 0; i < ms.size(); ++i {
             var *m = ms[i]
-            if m != &null && m->is_eval() {
+            if !is_null_addr(m) && m->is_eval() {
                 return true
             }
         }
@@ -281,7 +282,9 @@ extend InterfaceEmitter {
 
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *nd = *dc->dc_decls.get(i)
-            if nd == &null || isa<Declarations::VisibilityGroupDecl>(nd) || !self._is_type(nd) {
+            if is_null_addr(nd)
+                || isa<Declarations::VisibilityGroupDecl>(nd)
+                || !self._is_type(nd) {
                 continue
             }
 
@@ -312,7 +315,7 @@ extend InterfaceEmitter {
         var declared = llvm::SmallVector<TokenKind, 2>()
         for var i: usize = 0; i < methods.size(); ++i {
             var *m = methods[i]
-            if m == &null || !m->is_operator {
+            if is_null_addr(m) || !m->is_operator {
                 continue
             }
 
@@ -347,7 +350,7 @@ extend InterfaceEmitter {
         var acc = cur
         for var i: usize = 0; i < methods.size(); ++i {
             var *m = methods[i]
-            if m == &null || !m->is_operator || !m->is_method() {
+            if is_null_addr(m) || !m->is_operator || !m->is_method() {
                 continue
             }
 
@@ -377,7 +380,7 @@ extend InterfaceEmitter {
             }
 
             if self._cg->tu == &null
-                || unwrap!(self._cg->tu)->global_scope == &null
+                || is_null_addr(unwrap!(self._cg->tu)->global_scope)
                 || !DeclFacts::derives_comparisons(
                     unwrap!(self._cg->tu)->global_scope->well_known(),
                     TokenKind::OpLessEqualGreater,
@@ -389,7 +392,7 @@ extend InterfaceEmitter {
             var other: *Declarations::ParamDecl? = null
             for var j: usize = 0; j < m->params.size(); ++j {
                 var *p = m->params[j]
-                if p != &null && !p->is_self {
+                if !is_null_addr(p) && !p->is_self {
                     other = p
                     break
                 }
@@ -464,7 +467,7 @@ extend InterfaceEmitter {
         var other: *Declarations::ParamDecl? = null
         for var i: usize = 0; i < unwrap!(x)->params.size(); ++i {
             var *p = unwrap!(x)->params[i]
-            if p != &null && !p->is_self {
+            if !is_null_addr(p) && !p->is_self {
                 other = p
                 break
             }
@@ -588,7 +591,7 @@ extend InterfaceEmitter {
                 var *c = cast<Declarations::ClassDecl>(d)
                 for var i: usize = 0; i < c->derives_list.size(); ++i {
                     var *e = c->derives_list.get(i)
-                    if e != &null && self._dependent(e->base) {
+                    if !is_null_addr(e) && self._dependent(e->base) {
                         out.push(self._spell->_type(e->base))
                     }
                 }
@@ -600,7 +603,7 @@ extend InterfaceEmitter {
         var fields = DeclFacts::decl_fields(d)
         for var i: usize = 0; i < fields.size(); ++i {
             var *f = fields[i]
-            if f != &null && !f->is_static() && self._dependent(f->type_) {
+            if !is_null_addr(f) && !f->is_static() && self._dependent(f->type_) {
                 out.push(self._spell->_type(f->type_, &null, d))
             }
         }
@@ -704,7 +707,7 @@ extend InterfaceEmitter {
         var unsafe *insts = self._plan->instances()
         for var i: usize = 0; i < insts->size(); ++i {
             var *e = (*insts)[i]
-            if e == &null || !e->copy_denied || Speller::rep(e->primary) != Speller::rep(d) {
+            if is_null_addr(e) || !e->copy_denied || Speller::rep(e->primary) != Speller::rep(d) {
                 continue
             }
 
@@ -773,7 +776,7 @@ extend InterfaceEmitter {
 
         for var i: usize = 0; i < unwrap!(u)->fields.size(); ++i {
             var *m = unwrap!(u)->fields[i]
-            if m == &null {
+            if is_null_addr(m) {
                 continue
             }
 

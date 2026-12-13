@@ -219,6 +219,7 @@ import Sema::Type::ArgumentDeduction::Deduction
 import Sema::Type::PanicSets::PanicSets
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
@@ -541,7 +542,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     priv fn _requirement_of(self,
                             f:       *FunctionDecl,
                             out_row: *(*ConformanceRow?)) -> *FunctionDecl? {
-        if self.sc->instances == &null {
+        if is_null_addr(self.sc->instances) {
             return &null
         }
 
@@ -582,7 +583,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
         for var r: usize = 0; r < rows.size(); ++r {
             var *row = rows[r]
-            if row == &null {
+            if is_null_addr(row) {
                 continue
             }
 
@@ -1119,7 +1120,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
         if c != &null {
             for var i: usize = 0; i < c->args.size(); ++i {
-                if c->args[i] != &null {
+                if !is_null_addr(c->args[i]) {
                     moves.add(i, c->args[i])
                 }
             }
@@ -1127,7 +1128,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
             var args = self.list_builder<*Expr>()
             for var i: usize = 0; i < c->args.size(); ++i {
                 var *a = c->args[i]
-                if i < last && a != &null {
+                if i < last && !is_null_addr(a) {
                     a = self._ahead(a, i, &moves, &stmts)
                 }
 
@@ -1417,7 +1418,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
     priv fn _swap_in(self, slot: * *Expr, from: *Expr, to: *Expr) -> bool {
         var *e = *slot
-        if e == &null {
+        if is_null_addr(e) {
             return false
         }
 
@@ -1469,7 +1470,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
 
         if isa<Expressions::StmtExpr>(e) {
             var *body = cast<Expressions::StmtExpr>(e)->body
-            if body == &null {
+            if is_null_addr(body) {
                 return false
             }
 
@@ -2706,7 +2707,7 @@ pub class PanicLowering derives ASTWriter<PanicLowering> {
     /// 0 the statement is the call, 1 `x = call` (x a pure place), 2
     /// `return call`, 3 `var x = call`. -1 otherwise.
     priv fn _direct_shape(self, n: *TryCatchStmt) -> i32 {
-        if n->try_body == &null || n->try_body->body.size() != 1 {
+        if is_null_addr(n->try_body) || n->try_body->body.size() != 1 {
             return -1
         }
 
@@ -3042,7 +3043,7 @@ pub class PanicInstances {
     fn run(self) -> bool {
         // Before the Panic lang item is known (an early builtin TU) nothing
         // is claimed: a later TU computes every fact of the entry.
-        if self.sc->instances == &null || PanicSets(self.sc).panic_enum() == &null {
+        if is_null_addr(self.sc->instances) || PanicSets(self.sc).panic_enum() == &null {
             return false
         }
 
@@ -3052,7 +3053,7 @@ pub class PanicInstances {
         self.sc->instances->pending(InstanceLatch::PanicDone, &all)
         for var i: usize = 0; i < all.size(); ++i {
             var *e = all[i]
-            if e == &null || e->depth == 0 || e->primary == &null {
+            if is_null_addr(e) || e->depth == 0 || e->primary == &null {
                 continue
             }
 
@@ -3095,7 +3096,7 @@ pub class PanicInstances {
                        else => &null
             for var k: usize = 0; k < ms.size(); ++k {
                 var *m = ms[k]
-                if m == &null {
+                if is_null_addr(m) {
                     continue
                 }
 

@@ -25,6 +25,7 @@ import Preprocessor::DepScanner::{
     sorted_fids,
 }
 import Resolution::ModulePath::ModulePath
+import Support::NullAddr::is_null_addr
 import Threading::ThreadPool::ThreadPool
 
 pub class WaveExecutor {
@@ -89,9 +90,7 @@ pub class WaveExecutor {
                                 return
                             }
 
-                            var _cap = DiagCapture(
-                                sink,
-                            )
+                            var _cap = DiagCapture(sink)
 
                             (*task_fn)(fid, mod_path)
                         },
@@ -104,7 +103,7 @@ pub class WaveExecutor {
             self._pool->wait_group(1)
             for var i: usize = 0; i < sinks.size(); ++i {
                 sinks[i]->drain_into(unwrap!(diag), sm)
-                if sinks[i] != &null {
+                if !is_null_addr(sinks[i]) {
                     @destroy sinks[i]
                 }
             }

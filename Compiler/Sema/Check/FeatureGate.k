@@ -194,6 +194,7 @@ import Sema::Expand::AllocAttrTable::{
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Support::Spelling::edit_distance
 
 /// The first generic parameter `local` names that belongs to a declaration
@@ -238,7 +239,7 @@ pub class OuterGenericScan derives RecursiveASTVisitor<OuterGenericScan> {
     }
 
     fn visit_type(self, t: *Type) -> bool {
-        if t == &null || self.hit != &null {
+        if is_null_addr(t) || self.hit != &null {
             return true
         }
 
@@ -258,7 +259,7 @@ pub class OuterGenericScan derives RecursiveASTVisitor<OuterGenericScan> {
     }
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
-        if n != &null && n->resolved_decl != &null {
+        if !is_null_addr(n) && n->resolved_decl != &null {
             self._check(dyn_cast_if_present<GenericParamDecl>(n->resolved_decl))
         }
 
@@ -624,13 +625,13 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
             }
 
             var *v = n->variants[i]
-            if v == &null {
+            if is_null_addr(v) {
                 continue
             }
 
             for var j: usize = 0; j < v->payload.size(); ++j {
                 var *fd = v->payload[j]
-                if fd == &null || fd->type_ == &null || unwrap!(fd->type_)->canonical == &null {
+                if is_null_addr(fd) || fd->type_ == &null || unwrap!(fd->type_)->canonical == &null {
                     continue
                 }
 
@@ -865,7 +866,10 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// around it: the first one it names is reported, at the local's name,
     /// with a note at that parameter.
     fn visit_decl_stmt(self, n: *DeclStmt) -> bool {
-        if n == &null || n->decl == &null || n->decl->is_poisoned() || n->decl->is_implicit {
+        if is_null_addr(n)
+            || is_null_addr(n->decl)
+            || n->decl->is_poisoned()
+            || n->decl->is_implicit {
             return true
         }
 
@@ -936,7 +940,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
 
         var *first = n->generic_params[0]
         var *last  = n->generic_params[n->generic_params.size() - 1]
-        if first == &null || last == &null {
+        if is_null_addr(first) || is_null_addr(last) {
             return
         }
 
@@ -1040,7 +1044,7 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
 
                 b.emit()
             } case AllocMismatch::InNotType {
-                var vr = if (unwrap!(u.kw_in)->value != &null) => (unwrap!(u.kw_in)->value->range)
+                var vr = if (!is_null_addr(unwrap!(u.kw_in)->value)) => (unwrap!(u.kw_in)->value->range)
                          else => unwrap!(u.kw_in)->range
                 var b = self.sc->diag->report(
                     DiagID::SC365E,

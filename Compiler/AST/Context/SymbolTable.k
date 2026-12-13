@@ -29,6 +29,8 @@ import AST::Context::DepLog::{
 }
 import AST::Node::Base::Decl
 import Lexer::Immediate::ImmediateTable
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::TokenKind::{
     TokenKind,
     canonical_operator_kind,
@@ -313,7 +315,7 @@ pub class SymbolTable {
         }
 
         var unsafe **slot = unsafe &self._cells[name.as_key()]
-        if *slot == &null {
+        if is_null_addr(*slot) {
             *slot = unsafe (self._ctx->alloc<OverloadCell>() as *OverloadCell)
         }
 
@@ -365,7 +367,7 @@ pub class SymbolTable {
 
     /// The TU this table's names belong to, as DepLog compares it.
     priv fn _dep_root(self) -> u64 {
-        if self._ctx == &null {
+        if is_null_addr(self._ctx) {
             return 0
         }
 
@@ -460,8 +462,8 @@ pub class SymbolTable {
 
     /// A single row, materialized for dumping.
     pub class Entry {
-        pub var name: DeclName      ///< reconstructed key; decode with name.describe(ctx).
-        pub var cell: *OverloadCell
+        pub var name: DeclName ///< reconstructed key; decode with name.describe(ctx).
+        pub var cell: *OverloadCell = unset_ptr<OverloadCell>()
     }
 
     pub fn collect_entries(self, @inout out: [Self::Entry]) {

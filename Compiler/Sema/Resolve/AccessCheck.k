@@ -147,6 +147,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Support::Tuning::DERIVES_WALK_DEPTH_MAX
 
 /// One `derives` edge on a path from a class up to a base of it, with the
@@ -320,7 +321,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
         for var i: usize = 0; i < n->steps.size(); ++i {
             var *st = n->steps.get(i)
-            if st == &null || st->resolved_decl == &null {
+            if is_null_addr(st) || st->resolved_decl == &null {
                 continue
             }
 
@@ -527,14 +528,14 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
         for var i: usize = 0; i < n->fields.size(); ++i {
             var *fi = n->fields.get(i)
-            if fi == &null {
+            if is_null_addr(fi) {
                 continue
             }
 
             var want = self.sc->ctx->get_spelling(fi->name)
             for var j: usize = 0; j < fields.size(); ++j {
                 var *f = fields[j]
-                if f == &null || fctx->get_spelling(f->name) != want {
+                if is_null_addr(f) || fctx->get_spelling(f->name) != want {
                     continue
                 }
 
@@ -556,7 +557,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
         // rule: a member type named bare is in its class's own scope.
         if n->segments.size() > 0 {
             var *s0 = n->segments.get(0)
-            if s0 != &null
+            if !is_null_addr(s0)
                 && s0->resolved_decl != &null
                 && self._owner(unwrap!(s0->resolved_decl)) == &null {
                 self._check(s0->resolved_decl, s0->range, &null)
@@ -565,12 +566,12 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
 
         for var i: usize = 1; i < n->segments.size(); ++i {
             var *seg = n->segments.get(i)
-            if seg == &null || seg->resolved_decl == &null {
+            if is_null_addr(seg) || seg->resolved_decl == &null {
                 continue
             }
 
             var *prev = n->segments.get(i - 1)
-            var *via? = if (prev != &null) => (self._named_record(
+            var *via? = if (!is_null_addr(prev)) => (self._named_record(
                             prev->resolved_decl,
                         ))
                         else => &null
@@ -969,7 +970,7 @@ pub class AccessCheck derives RecursiveASTVisitor<AccessCheck> {
     }
 
     priv fn _edge_rep(self, e: *InheritEdge?) -> *Decl? {
-        if e == &null || e->base == &null || e->base->canonical == &null {
+        if e == &null || is_null_addr(e->base) || e->base->canonical == &null {
             return &null
         }
 

@@ -255,6 +255,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// What one walk over the items does. run() is one Check. settle() is one
@@ -339,7 +340,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// the promise in force can be restored afterwards: a local function
     /// inside a `const fn` makes its own promise (or none), not its parent's.
     fn visit_function_decl(self, n: *FunctionDecl) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 
@@ -1154,7 +1155,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         var *facts = lifecycle_of(self.sc)->facts_of(o)
-        return facts == &null || facts->polymorphic != LifecycleTri::No
+        return is_null_addr(facts) || facts->polymorphic != LifecycleTri::No
     }
 
     /// # the function itself
@@ -1255,14 +1256,14 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     priv fn _params_destroyed(self, f: *FunctionDecl) {
         var *lc = lifecycle_of(self.sc)
         var *ci = self.sc->ctx->ci
-        var ms_abi = ci != &null && ci->target.effective_triple.ends_with("-msvc")
+        var ms_abi = !is_null_addr(ci) && ci->target.effective_triple.ends_with("-msvc")
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
             // A by-value parameter the body ends (ParamOwner) is the
             // caller's object, moved out of or destroyed here: a write to
             // the caller's memory, which a call that is dropped or merged
             // would not make.
-            if p != &null && p->owner != ParamOwner::Caller {
+            if !is_null_addr(p) && p->owner != ParamOwner::Caller {
                 var pat = if (p->range.is_valid()) => (p->range) else => f->name.range
                 self._report(
                     pat,
@@ -1274,7 +1275,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
                 continue
             }
 
-            if p == &null || p->type_ == &null || self._by_reference(p) {
+            if is_null_addr(p) || p->type_ == &null || self._by_reference(p) {
                 continue
             }
 
@@ -1308,7 +1309,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// not model (a closure, a match a lowering has not removed, a panic
     /// slot), so the function is impure.
     fn visit_expr(self, n: *Expr) -> bool {
-        if self._level == PurityLevel::None || n == &null {
+        if self._level == PurityLevel::None || is_null_addr(n) {
             return true
         }
 
@@ -1355,21 +1356,23 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_stmt(self, n: *Stmt) -> bool {
-        if self._walk == PurityWalk::Prove && n != &null && self._unbounded_stmt(n) {
+        if self._walk == PurityWalk::Prove && !is_null_addr(n) && self._unbounded_stmt(n) {
             self._unbounded = true
         }
 
         // A loop the proof takes for bounded still runs as long as a value
         // says (header, "Speculation").
         if self._walk == PurityWalk::Prove
-            && n != &null
+            && !is_null_addr(n)
             && (n->kind == StmtKind::UnsafeBlockStmt
                 || n->kind == StmtKind::WhileLoopStmt
                 || self._unbounded_stmt(n)) {
             self._traps = true
         }
 
-        if (self._walk != PurityWalk::Infer) || self._level == PurityLevel::None || n == &null {
+        if (self._walk != PurityWalk::Infer)
+            || self._level == PurityLevel::None
+            || is_null_addr(n) {
             return true
         }
 
@@ -1394,7 +1397,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
-        if self._level == PurityLevel::None || n == &null {
+        if self._level == PurityLevel::None || is_null_addr(n) {
             return true
         }
 
@@ -1429,7 +1432,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_chain_expr(self, n: *ChainExpr) -> bool {
-        if self._level == PurityLevel::None || n == &null {
+        if self._level == PurityLevel::None || is_null_addr(n) {
             return true
         }
 
@@ -1467,7 +1470,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_subscript_expr(self, n: *Expressions::SubscriptExpr) -> bool {
-        if self._level == PurityLevel::None || n == &null {
+        if self._level == PurityLevel::None || is_null_addr(n) {
             return true
         }
 
@@ -1497,7 +1500,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_unary_operator_expr(self, n: *Expressions::UnaryOperatorExpr) -> bool {
-        if self._level == PurityLevel::None || n == &null {
+        if self._level == PurityLevel::None || is_null_addr(n) {
             return true
         }
 
@@ -1527,7 +1530,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_binary_operator_expr(self, n: *Expressions::BinaryOperatorExpr) -> bool {
-        if self._level == PurityLevel::None || n == &null {
+        if self._level == PurityLevel::None || is_null_addr(n) {
             return true
         }
 
@@ -1545,7 +1548,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_assign_operator_expr(self, n: *Expressions::AssignOperatorExpr) -> bool {
-        if self._level == PurityLevel::None || n == &null {
+        if self._level == PurityLevel::None || is_null_addr(n) {
             return true
         }
 
@@ -1575,7 +1578,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         self._dispatch_target(n->lhs)
-        if n->rhs != &null {
+        if !is_null_addr(n->rhs) {
             self.dyn()->dispatch_expr(n->rhs)
         }
 
@@ -1593,7 +1596,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_type_cast_expr(self, n: *Expressions::TypeCastExpr) -> bool {
-        if self._level == PurityLevel::None || n == &null {
+        if self._level == PurityLevel::None || is_null_addr(n) {
             return true
         }
 
@@ -1624,7 +1627,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_call_expr(self, n: *Expressions::CallExpr) -> bool {
-        if self._level == PurityLevel::None || n == &null {
+        if self._level == PurityLevel::None || is_null_addr(n) {
             return true
         }
 
@@ -1678,7 +1681,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_string_literal_expr(self, n: *StringLiteralExpr) -> bool {
-        if self._level == PurityLevel::None || n == &null {
+        if self._level == PurityLevel::None || is_null_addr(n) {
             return true
         }
 
@@ -1692,7 +1695,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_named_initializer_expr(self, n: *Expressions::NamedInitializerExpr) -> bool {
-        if self._level != PurityLevel::None && n != &null {
+        if self._level != PurityLevel::None && !is_null_addr(n) {
             self._made(n, n->range)
         }
 
@@ -1700,7 +1703,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_anon_initializer_expr(self, n: *Expressions::AnonInitializerExpr) -> bool {
-        if self._level != PurityLevel::None && n != &null {
+        if self._level != PurityLevel::None && !is_null_addr(n) {
             self._made(n, n->range)
         }
 
@@ -1708,7 +1711,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_init_list_expr(self, n: *Expressions::InitListExpr) -> bool {
-        if self._level != PurityLevel::None && n != &null {
+        if self._level != PurityLevel::None && !is_null_addr(n) {
             self._made(n, n->range)
         }
 
@@ -1716,7 +1719,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_list_literal_expr(self, n: *Expressions::ListLiteralExpr) -> bool {
-        if self._level != PurityLevel::None && n != &null {
+        if self._level != PurityLevel::None && !is_null_addr(n) {
             self._made(n, n->range)
         }
 
@@ -1724,7 +1727,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_set_literal_expr(self, n: *Expressions::SetLiteralExpr) -> bool {
-        if self._level != PurityLevel::None && n != &null {
+        if self._level != PurityLevel::None && !is_null_addr(n) {
             self._made(n, n->range)
         }
 
@@ -1732,7 +1735,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_map_literal_expr(self, n: *Expressions::MapLiteralExpr) -> bool {
-        if self._level != PurityLevel::None && n != &null {
+        if self._level != PurityLevel::None && !is_null_addr(n) {
             self._made(n, n->range)
         }
 
@@ -1740,7 +1743,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_tuple_literal_expr(self, n: *Expressions::TupleLiteralExpr) -> bool {
-        if self._level != PurityLevel::None && n != &null {
+        if self._level != PurityLevel::None && !is_null_addr(n) {
             self._made(n, n->range)
         }
 
@@ -1748,7 +1751,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_variant_init_expr(self, n: *Expressions::VariantInitExpr) -> bool {
-        if self._level != PurityLevel::None && n != &null {
+        if self._level != PurityLevel::None && !is_null_addr(n) {
             self._made(n, n->range)
         }
 
@@ -1756,7 +1759,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_unwrap_expr(self, n: *Expressions::UnwrapExpr) -> bool {
-        if self._level != PurityLevel::None && n != &null {
+        if self._level != PurityLevel::None && !is_null_addr(n) {
             self._report(
                 n->range,
                 "unwrap with '!': a null stops the program, and the promise says every call returns",
@@ -1767,7 +1770,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_delete_expr(self, n: *Expressions::DeleteExpr) -> bool {
-        if self._level != PurityLevel::None && n != &null {
+        if self._level != PurityLevel::None && !is_null_addr(n) {
             self._report(n->range, "free memory")
         }
 
@@ -1775,7 +1778,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_cxx_new_expr(self, n: *Expressions::CxxNewExpr) -> bool {
-        if self._level != PurityLevel::None && n != &null {
+        if self._level != PurityLevel::None && !is_null_addr(n) {
             self._report(n->range, "allocate memory")
         }
 
@@ -1801,7 +1804,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_verbatim_expr(self, n: *Expressions::VerbatimExpr) -> bool {
-        if self._level != PurityLevel::None && n != &null {
+        if self._level != PurityLevel::None && !is_null_addr(n) {
             self._report(
                 n->range,
                 "run inline C++, which the compiler cannot check",
@@ -1812,7 +1815,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_spawn_expr(self, n: *Expressions::SpawnExpr) -> bool {
-        if self._level != PurityLevel::None && n != &null {
+        if self._level != PurityLevel::None && !is_null_addr(n) {
             self._report(n->range, "spawn a task")
         }
 
@@ -1820,7 +1823,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_thread_expr(self, n: *Expressions::ThreadExpr) -> bool {
-        if self._level != PurityLevel::None && n != &null {
+        if self._level != PurityLevel::None && !is_null_addr(n) {
             self._report(n->range, "start a thread")
         }
 
@@ -1828,7 +1831,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_await_expr(self, n: *Expressions::AwaitExpr) -> bool {
-        if self._level != PurityLevel::None && n != &null {
+        if self._level != PurityLevel::None && !is_null_addr(n) {
             self._report(n->range, "await")
         }
 
@@ -1841,7 +1844,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// pointer; anything else runs an iterator protocol (a container's,
     /// an `op in` generator's, C++'s begin/end) this check cannot see.
     fn visit_ranged_for_stmt(self, n: *RangedForStmt) -> bool {
-        if self._level == PurityLevel::None || n == &null {
+        if self._level == PurityLevel::None || is_null_addr(n) {
             return true
         }
 
@@ -1877,7 +1880,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     }
 
     fn visit_runtime_assert_stmt(self, n: *RuntimeAssertStmt) -> bool {
-        if self._level != PurityLevel::None && n != &null {
+        if self._level != PurityLevel::None && !is_null_addr(n) {
             self._report(
                 n->range,
                 "assert: a failed assert stops the program, and the promise says every call returns",
@@ -1891,7 +1894,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// record, that test is a call of the record's `op ==`, which the
     /// pattern is the only trace of until MatchLowering runs.
     fn visit_literal_pattern(self, n: *LiteralPattern) -> bool {
-        if self._level != PurityLevel::None && n != &null {
+        if self._level != PurityLevel::None && !is_null_addr(n) {
             self._pattern_eq(n)
         }
 
@@ -1900,7 +1903,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
     fn visit_constructor_pattern(self, n: *ConstructorPattern) -> bool {
         if self._level != PurityLevel::None
-            && n != &null
+            && !is_null_addr(n)
             && n->resolved_decl != &null
             && isa_and_present<VariableDecl>(n->resolved_decl) {
             self._pattern_eq(n)
@@ -1911,7 +1914,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
     fn visit_unresolved_constructor_pattern(self, n: *UnresolvedConstructorPattern) -> bool {
         if self._level != PurityLevel::None
-            && n != &null
+            && !is_null_addr(n)
             && n->resolved_decl != &null
             && isa_and_present<VariableDecl>(n->resolved_decl) {
             self._pattern_eq(n)
@@ -1951,7 +1954,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// A local whose type owns memory: building it allocates, and leaving
     /// its scope frees. Parameters are ParamDecls and never come here.
     fn visit_variable_decl(self, n: *VariableDecl) -> bool {
-        if self._level == PurityLevel::None || n == &null || self._f == &null {
+        if self._level == PurityLevel::None || is_null_addr(n) || self._f == &null {
             return true
         }
 
@@ -2108,7 +2111,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
 
         for var j: usize = 0; j < np; ++j {
             var *p = f->params[j]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -2213,7 +2216,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// const fn reads no memory, so not there; any other `dst` is the
     /// ordinary call, refused.
     priv fn _copy_into_local(self, n: *Expressions::CallExpr, f: *FunctionDecl) -> bool {
-        if self._level != PurityLevel::Pure || n->args.size() != 3 || self.sc->g == &null {
+        if self._level != PurityLevel::Pure || n->args.size() != 3 || is_null_addr(self.sc->g) {
             return false
         }
 
@@ -2373,7 +2376,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// ones that only read. Not the traps and aborts (they never return),
     /// the memory writers, or the atomic fences (they synchronize).
     priv fn _is_intrinsic(self, f: *FunctionDecl) -> bool {
-        if self.sc->g == &null {
+        if is_null_addr(self.sc->g) {
             return false
         }
 

@@ -88,6 +88,7 @@ import Lexer::Immediate::Immediate
 import Location::SourceRange::SourceRange
 import Sema::SemaContext::SemaContext
 import Support::FlagSet::FlagSet
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
@@ -129,7 +130,7 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
         // is no member access of a value; it stays for ChainBinding's error.
         if n->steps.size() > 1 {
             var *nx = n->steps.get(1)
-            if nx == &null || nx->access_kind == ChainExpr::AccessKind::ColonColon {
+            if is_null_addr(nx) || nx->access_kind == ChainExpr::AccessKind::ColonColon {
                 return out
             }
         }
@@ -140,7 +141,7 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
         }
 
         var *st = n->steps.get(0)
-        if st == &null || st->name == &null || st->target != ChainExpr::StepTarget::Name {
+        if is_null_addr(st) || st->name == &null || st->target != ChainExpr::StepTarget::Name {
             return out
         }
 
@@ -206,7 +207,7 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
     /// A value argument is a TypeExpr over its expression, as `Buf<8>` is.
     fn transform_generic_arg(self, a: *ChainType::GenericArg) {
         ASTWriter<PrimitiveLimitDesugar>::transform_generic_arg(self, a)
-        if a->ty == &null || !isa<ChainType>(a->ty) {
+        if is_null_addr(a->ty) || !isa<ChainType>(a->ty) {
             return
         }
 
@@ -217,7 +218,10 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
 
         var *s0 = ct->segments.get(0)
         var *s1 = ct->segments.get(1)
-        if s0 == &null || s1 == &null || s0->name == &null || s1->name == &null {
+        if is_null_addr(s0)
+            || is_null_addr(s1)
+            || is_null_addr(s0->name)
+            || is_null_addr(s1->name) {
             return
         }
 
@@ -269,7 +273,7 @@ pub class PrimitiveLimitDesugar derives ASTWriter<PrimitiveLimitDesugar> {
             return &null
         }
 
-        if b == BuiltinKind::F80 && self.sc->ctx != &null && !self.sc->ctx->target_has_f80() {
+        if b == BuiltinKind::F80 && !is_null_addr(self.sc->ctx) && !self.sc->ctx->target_has_f80() {
             var *t = &self.sc->ctx->ci->target
             self.sc->diag->report(
                 DiagID::P003E,

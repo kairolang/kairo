@@ -100,6 +100,7 @@ import AST::DeclFacts::{
 }
 import AST::ExprFacts::{
     callee_decl,
+    callee_expr_decl,
     setter_store_target,
     subscript_of,
     subscript_prefix,
@@ -171,8 +172,11 @@ import AST::Node::Types::{
     FixedArrayType,
     FunctionPointerType,
     NullableType,
+    PointerType,
 }
 import AST::OperatorFacts::OperatorFacts
+import AST::VisibilityFacts::decl_in_library
+import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
@@ -209,6 +213,7 @@ import Sema::Type::OverloadResolution::{
 }
 import Sema::Type::Stmt::TyperFrame
 import Sema::Type::Substitution::Substitution
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
@@ -1392,7 +1397,7 @@ pub class <T: type> OperatorTyping {
     priv fn _prewarm_left_spine(self, n: *BinaryOperatorExpr, expected: *Type?) {
         var spine: [*Expr]
         var *cur           = n->lhs
-        while cur != &null && isa<BinaryOperatorExpr>(cur) && !self.dyn()->is_memoized(cur) {
+        while !is_null_addr(cur) && isa<BinaryOperatorExpr>(cur) && !self.dyn()->is_memoized(cur) {
             var ck = cast<BinaryOperatorExpr>(cur)->op_token.kind
             if !(self._is_arith(ck) || self._is_bitwise(ck)) {
                 break
@@ -2586,7 +2591,7 @@ pub class <T: type> OperatorTyping {
         var *inner          = cast<NullableType>(vc)->inner
         var theirs: [*Decl]
         var tfrees: [*Decl]
-        var builtin = inner != &null && self.dyn()->tu.kind_of(inner) != BuiltinKind::COUNT
+        var builtin = !is_null_addr(inner) && self.dyn()->tu.kind_of(inner) != BuiltinKind::COUNT
         // T "has" the operator when it declares it or one type_binary
         // derives it from: `<` from `op <=>`, `+` from `op +=`.
         var ks: [TokenKind]
@@ -2599,7 +2604,7 @@ pub class <T: type> OperatorTyping {
             ks.push(OperatorFacts::compound_of(k))
         }
 
-        for var j: usize = 0; inner != &null && j < ks.size(); ++j {
+        for var j: usize = 0; !is_null_addr(inner) && j < ks.size(); ++j {
             self._gather(
                 DeclName::op_name(ks[j]),
                 inner,
@@ -3573,7 +3578,7 @@ pub class <T: type> OperatorTyping {
     /// writes `x`'s payload. Not a panic site. A dependent `T?` answers
     /// `T` now; any other dependent operand defers.
     fn type_unwrap(self, n: *UnwrapExpr, expected: *Type?) -> *Type? {
-        if n->operand == &null {
+        if is_null_addr(n->operand) {
             self.dyn()->poison_only(n)
             return &null
         }
@@ -4113,6 +4118,7 @@ pub class <T: type> OperatorTyping {
         }
 
         if lit->is_ref {
+            self._nonnull_compare(n, lit, other, ov)
             *done = false
             return &null
         }
@@ -4161,6 +4167,67 @@ pub class <T: type> OperatorTyping {
         b.emit()
         n->poison()
         return &null
+    }
+
+    /// SC403W: `p == &null` / `p != &null` with `p` a safe `*T` (or `*const
+    /// T`), which is never null (pointers.mdx), so the answer is fixed. A
+    /// warning: the comparison still types and runs as written. `ov` is
+    /// `other`'s value type, neither nullable nor dependent (the caller
+    /// answered those). The note and the `*T?` fix-it go on the declaration
+    /// `other` reads: a local, a parameter or a field it names, or the
+    /// function it calls (its return type). Only a declaration the user can
+    /// edit as written gets them: not a library's, an imported one, or a
+    /// generic instance's (its `*T` is the template's, and other instances
+    /// share it).
+    priv fn _nonnull_compare(self,
+                             n:     *BinaryOperatorExpr,
+                             lit:   *NullLiteralExpr,
+                             other: *Expr,
+                             ov:    *Type?) {
+        var *pt? = dyn_cast_if_present<PointerType>(canon_unqual(ov))
+        if pt == &null || pt->is_unsafe_ptr || !self.dyn()->sc->nonnull_compare_lint_on() {
+            return
+        }
+
+        var ts = self.dyn()->tu.str(ov)
+        var always = if (n->op_token.kind == TokenKind::OpEqualEqual) => ("false") else => "true"
+        var x:    *Expr? = self.dyn()->tu.strip_parens(other)
+        var slot: *Decl? = null
+        if x != &null && isa<CallExpr>(x) {
+            slot = callee_decl(cast<CallExpr>(x))
+        } else if x != &null {
+            slot = callee_expr_decl(x)
+        }
+
+        if decl_in_library(slot) || decl_is_imported(slot) || decl_is_instance(slot) {
+            slot = &null
+        }
+
+        var fd: *FunctionDecl? = dyn_cast_if_present<FunctionDecl>(slot)
+        var w: *Type? = if (fd != &null) => (fd->return_type) else => decl_written_type(slot)
+        if w != &null && w->is_dependent() {
+            w = &null
+        }
+
+        var b = self.dyn()->sc->diag->report(
+            DiagID::SC403W,
+            n->range.start,
+            f"comparing a safe pointer with '&null' is always {always}; '{ts}' is never null",
+        )
+
+        b.first(other->range)
+        b.second(lit->range)
+        var why = f"a pointer that may be absent is '{ts}?'"
+        self.dyn()->note_nullable_slot(
+            &b,
+            DiagCode(DiagID::SC403N),
+            w,
+            slot,
+            ts,
+            why,
+        )
+
+        b.emit()
     }
 
     /// `x?` on a value that cannot be null. SC066E (no operator for this

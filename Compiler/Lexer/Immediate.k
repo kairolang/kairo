@@ -34,6 +34,7 @@ import Support::FlagSet::{
     FlagSet,
 }
 import Support::Limits::U32_MAX
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenBuffer::TokenBuffer
 import Token::TokenKind::TokenKind
@@ -1109,7 +1110,7 @@ pub module Immediate {
 
         fn op finally (self) {
             for var i: usize = 0; i < self.exprs.size(); ++i {
-                if self.exprs[i].0 != &null {
+                if !is_null_addr(self.exprs[i].0) {
                     @destroy self.exprs[i].0
                 }
             }

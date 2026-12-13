@@ -204,6 +204,7 @@ import Codegen::Spell::Spell::Speller
 import Config::Target::ObjectFormat
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
 
 /// Which of emit_tu's passes is running (Compiler/Spec/Eval.md#eval-fn):
 /// the eval pass writes only compile-time bodies, eval free functions first
@@ -452,7 +453,7 @@ pub class EmitIR {
                         var fields = decl_fields(item.as_decl())
                         for var k: usize = 0; k < fields.size(); ++k {
                             var *fd = fields[k]
-                            if fd != &null
+                            if !is_null_addr(fd)
                                 && fd->is_eval()
                                 && fd->init_fold == FieldFold::Thunk
                                 && isa_and_present<FunctionDecl>(fd->init_thunk) {
@@ -491,7 +492,7 @@ pub class EmitIR {
                     // any other file, so reaching here means it did not run.
                     var *s   = item.as_stmt()
                     var *ds? = dyn_cast<DeclStmt>(s)
-                    if ds == &null || ds->decl == &null || !isa<VariableDecl>(ds->decl) {
+                    if ds == &null || is_null_addr(ds->decl) || !isa<VariableDecl>(ds->decl) {
                         self._ice(
                             s->range,
                             f"EmitIR: a top-level {to_string(s->kind)} reached codegen; ScriptLowering should have moved it into the script's 'main' (only variable declarations stay at file scope)",
@@ -653,12 +654,12 @@ pub class EmitIR {
         var at  = self._cg->ctx->sm->get_range(tu->fid, 0, 1)
         var sec = LowerTargets::abi_note_section()
         var *ci = self._cg->ctx->ci
-        if ci != &null && ci->target.object_format_kind == ObjectFormat::MachO {
+        if !is_null_addr(ci) && ci->target.object_format_kind == ObjectFormat::MachO {
             sec = LowerTargets::abi_note_section_macho()
         }
 
         var flags: u32 = 0
-        if ci != &null && !ci->pp.global_allocator_set {
+        if !is_null_addr(ci) && !ci->pp.global_allocator_set {
             flags |= ABI_ALLOC_INLINES_SYSTEM
         }
 
@@ -723,9 +724,9 @@ pub class EmitIR {
         var st  = LowerTargets::panic_site_type()             // InterfaceEmitter defines it.
         var sec = LowerTargets::panic_sites_section()
         var *ci = self._cg->ctx->ci
-        if ci != &null && ci->target.object_format_kind == ObjectFormat::MachO {
+        if !is_null_addr(ci) && ci->target.object_format_kind == ObjectFormat::MachO {
             sec = LowerTargets::panic_sites_section_macho()
-        } else if ci != &null && ci->target.object_format_kind == ObjectFormat::Coff {
+        } else if !is_null_addr(ci) && ci->target.object_format_kind == ObjectFormat::Coff {
             sec = LowerTargets::panic_sites_section_coff()
         }
 

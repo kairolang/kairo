@@ -133,6 +133,8 @@ import Sema::Type::PanicSets::PanicSets
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::FlagSet::FlagSet
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::TokenKind::TokenKind
 
 /// # sets
@@ -144,7 +146,7 @@ import Token::TokenKind::TokenKind
 /// (dependent, a reference: never in a formed set) orders by spelling, then
 /// by address.
 pub fn pset_before(tu: *TypeUtil, a: *Type, b: *Type) -> bool {
-    if tu->sc != &null {
+    if !is_null_addr(tu->sc) {
         var ps = PanicSets(tu->sc)
         var ia = ps.type_id(a)
         var ib = ps.type_id(b)
@@ -220,7 +222,7 @@ pub fn pset_add(tu: *TypeUtil, s: *[*Type], t_in: *Type?) -> bool {
 pub fn canonical_set(tu: *TypeUtil, written: *FrozenList<*Type>, out: *[*Type]) -> bool {
     for var i: usize = 0; i < written->size(); ++i {
         var *w = (*written)[i]
-        if w == &null || w->canonical == &null || w->is_poisoned() {
+        if is_null_addr(w) || w->canonical == &null || w->is_poisoned() {
             return false
         }
 
@@ -322,7 +324,8 @@ pub fn panic_in_duck(d_in: *Decl) -> bool {
     for var depth: u32 = 0; d != &null && depth < 64; ++depth {
         var gps = decl_generic_params(d)
         for var i: usize = 0; i < gps.size(); ++i {
-            if gps[i] != &null && gps[i]->kind_bound == Declarations::GenericParamKindBound::Duck {
+            if !is_null_addr(gps[i])
+                && gps[i]->kind_bound == Declarations::GenericParamKindBound::Duck {
                 return true
             }
         }
@@ -649,11 +652,11 @@ pub fn panic_call_receiver(tu: *TypeUtil,
     // `I::m(x)` / `Box::m(b)`: `self` is the first argument.
     if f != &null
         && f->params.size() > 0
-        && f->params[0] != &null
+        && !is_null_addr(f->params[0])
         && f->params[0]->is_self
         && c->args.size() > 0 {
         var *a = c->args[0]
-        if a != &null {
+        if !is_null_addr(a) {
             return panic_recv_value(tu, a->type_)
         }
     }
@@ -695,7 +698,7 @@ pub fn panic_base_at(tu: *TypeUtil, r_in: *Type?, owner: *Decl?, depth: u32) -> 
 
     for var i: usize = 0; i < cd->derives_list.size(); ++i {
         var *e = cd->derives_list.get(i)
-        if e == &null || e->base == &null || e->base->canonical == &null {
+        if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
             continue
         }
 
@@ -731,7 +734,7 @@ pub fn panic_bind_self(tu: *TypeUtil, d: *Deduction, owner_in: *Decl?) {
     var gps     = decl_generic_params(owner)
     for var i: usize = 0; i < gps.size(); ++i {
         var *gp = gps[i]
-        if gp == &null {
+        if is_null_addr(gp) {
             continue
         }
 
@@ -991,7 +994,7 @@ pub fn override_param_shape(p: *Declarations::ParamDecl, t: *Type?, inner_const:
     var *c? = canon_unqual(t)
     if c != &null && isa<CXXLValueRefType>(c) {
         var *r = cast<CXXLValueRefType>(c)->referee
-        *inner_const = r != &null
+        *inner_const = !is_null_addr(r)
             && (canon_has_const(r) || r->canonical != &null && canon_has_const(r->canonical))
         return 1
     }
@@ -1074,7 +1077,7 @@ pub fn overridden_at(tu:       *TypeUtil,
     var todo          = llvm::SmallVector<*Type, 2>()
     for var i: usize = 0; i < cd->derives_list.size(); ++i {
         var *e = cd->derives_list.get(i)
-        if e == &null || e->base == &null || e->base->canonical == &null {
+        if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
             *out_open = true
             continue
         }
@@ -1131,7 +1134,7 @@ pub fn overridden_at(tu:       *TypeUtil,
 
         for var i: usize = 0; i < bc->methods.size(); ++i {
             var *b = bc->methods[i]
-            if b == &null
+            if is_null_addr(b)
                 || b->abi != Declarations::AbiKind::Virtual
                     && b->abi != Declarations::AbiKind::Override {
                 continue
@@ -1171,7 +1174,7 @@ pub fn overridden_at(tu:       *TypeUtil,
             for var p: usize = 0; !loose && p < m->params.size(); ++p {
                 var *x = m->params[p]
                 var *y = b->params[p]
-                if x == &null || y == &null {
+                if is_null_addr(x) || is_null_addr(y) {
                     same = false
                     break
                 }
@@ -1207,7 +1210,7 @@ pub fn overridden_at(tu:       *TypeUtil,
 
         for var i: usize = 0; i < bc->derives_list.size(); ++i {
             var *e = bc->derives_list.get(i)
-            if e == &null || e->base == &null || e->base->canonical == &null {
+            if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
                 *out_open = true
                 continue
             }
@@ -1507,7 +1510,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
     /// ## sites
 
     fn visit_panic_stmt(self, n: *PanicStmt) -> bool {
-        if n->payload == &null {
+        if is_null_addr(n->payload) {
             return true
         }
 
@@ -1773,7 +1776,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
     /// The body under the `try`; each arm with the `try` closed, so a panic
     /// in an arm goes to the enclosing one, never to a sibling arm.
     fn traverse_try_catch_stmt(self, n: *TryCatchStmt) -> *TryCatchStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -1795,7 +1798,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         var idx = self.tries.size()
         self.tries.push(t)
         self._open.push(idx)
-        if n->try_body != &null {
+        if !is_null_addr(n->try_body) {
             self.dyn()->dispatch_stmt(n->try_body)
         }
 
@@ -1818,7 +1821,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
     }
 
     fn traverse_try_catch_expr(self, n: *TryCatchExpr) -> *TryCatchExpr {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -1840,7 +1843,7 @@ pub class PanicWalk derives RecursiveASTVisitor<PanicWalk> {
         var idx = self.tries.size()
         self.tries.push(t)
         self._open.push(idx)
-        if n->try_expr != &null {
+        if !is_null_addr(n->try_expr) {
             self.dyn()->dispatch_expr(n->try_expr)
         }
 
@@ -1876,7 +1879,7 @@ const PANIC_SET_DEPTH_MAX: u32 = 48
 pub class EffectEntry {
     pub var fd: *Declarations::FunctionDecl? = null
     pub var ce: *ClosureExpr?                = null
-    pub var sc: *SemaContext
+    pub var sc: *SemaContext                 = unset_ptr<SemaContext>()
     fn EffectEntry(self) { }
 }
 

@@ -43,6 +43,7 @@ import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
+import Support::NullAddr::is_null_addr
 
 pub class ValueCategoryPass derives RecursiveASTVisitor<ValueCategoryPass> {
     pub var sc:        *SemaContext
@@ -69,7 +70,7 @@ pub class ValueCategoryPass derives RecursiveASTVisitor<ValueCategoryPass> {
     }
 
     fn visit_expr(self, n: *Expr) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 

@@ -25,7 +25,7 @@ fn main() -> i32 {
     var d = Body()
     var e = Opt()
     var f: i64
-    var g: *i32
+    var g: *i32?
     var h: [Body; 2]
     if (a.a != 3) || (b.a != 3) { return 1 }
     if (c.a != 5) || (d.a != 5) { return 2 }

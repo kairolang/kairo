@@ -90,6 +90,7 @@ import Sema::SemaContext::SemaContext
 import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Sema::Type::VariadicEnum::VariadicEnum
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
@@ -246,7 +247,7 @@ pub fn lane_layout_features(a: LaneArch, width_bits: u32) -> [LaneFeature] {
 /// The compile's architecture row, from the resolved target.
 pub fn lane_arch(sc: *SemaContext) -> LaneArch {
     var *ci = sc->ctx->ci
-    if ci == &null || ci->target.arch_name.size() == 0 {
+    if is_null_addr(ci) || ci->target.arch_name.size() == 0 {
         return LaneArch::X86_64
     }
 
@@ -821,7 +822,7 @@ pub class LaneOps {
     /// The lane-address error: `use` needs the address of lane access `sub`, which a lane
     /// does not have. True: reported.
     pub fn lane_address(self, use: *Expr, sub: *SubscriptExpr) -> bool {
-        var *v? = if (sub->base != &null) => (as_lane(sub->base->type_)) else => &null
+        var *v? = if (!is_null_addr(sub->base)) => (as_lane(sub->base->type_)) else => &null
         if v == &null {
             return false
         }

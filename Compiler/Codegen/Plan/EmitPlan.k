@@ -184,6 +184,8 @@ import Codegen::Spell::Spell::{
     vis_pub,
 }
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import std::io
 
 /// A module's header carries what another module may name. `priv` is out by
@@ -312,9 +314,9 @@ pub class PlanEntry {
 /// `item` reads (kind 0), one it evaluates at its definition (1), or a record
 /// it needs complete (2).
 pub struct EarlyNeed {
-    var item: *Decl
+    var item: *Decl = unset_ptr<Decl>()
     var kind: u8
-    var val:  *Decl
+    var val:  *Decl = unset_ptr<Decl>()
 }
 
 /// A compile-time string literal held by name: its bytes, their count and
@@ -991,7 +993,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// call's return type enters at full strength while the callee's
     /// declaration only names it.
     fn visit_expr(self, e: *Expr) -> bool {
-        if e == &null {
+        if is_null_addr(e) {
             return true
         }
 
@@ -1055,7 +1057,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                 var *c = cast<ChainExpr>(e)
                 for var i: usize = 0; i < c->steps.size(); ++i {
                     var *s = c->steps.get(i)
-                    if s == &null {
+                    if is_null_addr(s) {
                         continue
                     }
 
@@ -1106,7 +1108,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
                 // which only a requires clause would otherwise have planned.
                 var *ce = cast<ConstraintExpr>(e)
                 if !ce->is_derives()
-                    && ce->rhs != &null
+                    && !is_null_addr(ce->rhs)
                     && ce->rhs->canonical != &null
                     && isa_and_present<RecordType>(
                         canon_unqual(ce->rhs->canonical),
@@ -1203,7 +1205,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// Naming a type in syntax declares it; layout strength comes from the
     /// declaration positions in visit_decl.
     fn visit_type(self, t: *Type) -> bool {
-        if t == &null {
+        if is_null_addr(t) {
             return true
         }
 
@@ -1235,7 +1237,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     }
 
     fn visit_function_decl(self, n: *Declarations::FunctionDecl) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 
@@ -1280,7 +1282,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     }
 
     fn visit_conditional_stmt(self, n: *ConditionalStmt) -> bool {
-        if n != &null && n->is_eval {
+        if !is_null_addr(n) && n->is_eval {
             self._eval_expr(n->cond)
         }
 
@@ -1322,7 +1324,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     }
 
     fn visit_ranged_for_stmt(self, n: *RangedForStmt) -> bool {
-        if n == &null {
+        if is_null_addr(n) {
             return true
         }
 
@@ -1339,7 +1341,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
     /// Declared types are LAYOUT positions: Complete, weakened by the shape.
     fn visit_decl(self, d: *Decl) -> bool {
-        if d == &null {
+        if is_null_addr(d) {
             return true
         }
 
@@ -1510,7 +1512,7 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
 
     fn _off_of(self, d: *Decl) -> usize {
         var *sm = self._cg->ctx->sm
-        if sm == &null {
+        if is_null_addr(sm) {
             return 0
         }
 
@@ -1604,7 +1606,7 @@ pub class LayoutSpine {
     fn bases(self, list: *FrozenList<Declarations::InheritEdge>) -> bool {
         for var i: usize = 0; i < list->size(); ++i {
             var *e = list->get(i)
-            if e == &null {
+            if is_null_addr(e) {
                 continue
             }
 
@@ -1619,7 +1621,7 @@ pub class LayoutSpine {
     fn fields(self, list: *FrozenList<*Declarations::FieldDecl>) -> bool {
         for var i: usize = 0; i < list->size(); ++i {
             var *f = *list->get(i)
-            if f == &null {
+            if is_null_addr(f) {
                 continue
             }
 
@@ -1647,13 +1649,13 @@ pub class LayoutSpine {
     fn defaults(self, list: *FrozenList<*Declarations::FunctionDecl>) -> bool {
         for var i: usize = 0; i < list->size(); ++i {
             var *m = *list->get(i)
-            if m == &null || Speller::template_params(m).size() > 0 {
+            if is_null_addr(m) || Speller::template_params(m).size() > 0 {
                 continue
             }
 
             for var j: usize = 0; j < m->params.size(); ++j {
                 var *p = *m->params.get(j)
-                if p == &null
+                if is_null_addr(p)
                     || p->is_self
                     || p->is_pack
                     || p->default_thunk == &null
@@ -1774,7 +1776,8 @@ pub fn plan_under_duck(d_in: *Decl?) -> bool {
     for var depth: u32 = 0; d != &null && depth < 64; ++depth {
         var gps = DeclFacts::decl_generic_params(d)
         for var i: usize = 0; i < gps.size(); ++i {
-            if gps[i] != &null && gps[i]->kind_bound == Declarations::GenericParamKindBound::Duck {
+            if !is_null_addr(gps[i])
+                && gps[i]->kind_bound == Declarations::GenericParamKindBound::Duck {
                 return true
             }
         }

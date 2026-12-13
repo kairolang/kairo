@@ -65,6 +65,7 @@ import AST::Node::PrimaryExpressions::{
     StringLiteralExpr,
 }
 import Lexer::Immediate::ImmediateTable
+import Support::NullAddr::is_null_addr
 
 /// The largest `@align(N)`: clang's limit for an ELF object (2^28).
 pub fn attr_max_align() -> u64 {
@@ -88,7 +89,7 @@ pub class AttrFacts {
             tu = tu_of(d->lexical_dc)
         }
 
-        if tu != &null && tu->ctx != &null && tu->ctx->get_imm_table() != &null {
+        if tu != &null && !is_null_addr(tu->ctx) && tu->ctx->get_imm_table() != &null {
             tbl = tu->ctx->get_imm_table()
         }
 
@@ -170,7 +171,7 @@ pub class AttrFacts {
         }
 
         var *a = e->args[0]
-        if a == &null || !isa<IntegerLiteralExpr>(a) {
+        if is_null_addr(a) || !isa<IntegerLiteralExpr>(a) {
             return 0
         }
 
@@ -196,7 +197,7 @@ pub class AttrFacts {
         }
 
         var *a = e->args[0]
-        if a == &null || !isa<IntegerLiteralExpr>(a) {
+        if is_null_addr(a) || !isa<IntegerLiteralExpr>(a) {
             return u64::MAX
         }
 
@@ -276,7 +277,7 @@ pub class AttrFacts {
             )
         }
 
-        if sl->ctx == &null {
+        if is_null_addr(sl->ctx) {
             return ""
         }
 
@@ -319,7 +320,7 @@ pub class AttrFacts {
         }
 
         var *a = e->args[0]
-        if a == &null || !isa<StringLiteralExpr>(a) {
+        if is_null_addr(a) || !isa<StringLiteralExpr>(a) {
             return ""
         }
 
@@ -402,7 +403,7 @@ pub class AttrFacts {
         }
 
         var *a = e->args[0]
-        if a == &null || !isa<NamedIdentExpr>(a) {
+        if is_null_addr(a) || !isa<NamedIdentExpr>(a) {
             return ""
         }
 

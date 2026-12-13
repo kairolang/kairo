@@ -44,6 +44,7 @@ import Codegen::Plan::EmitPlan::{
 }
 import Codegen::Spell::Spell
 import Config::Target::ObjectFormat
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 extend InterfaceEmitter {
@@ -803,7 +804,7 @@ extend InterfaceEmitter {
     /// ELF.
     priv fn _site_format(self) -> ObjectFormat {
         var *ci = self._cg->ctx->ci
-        if ci != &null {
+        if !is_null_addr(ci) {
             return ci->target.object_format_kind
         }
 
@@ -988,7 +989,7 @@ extend InterfaceEmitter {
             var th  = LowerTargets::panic_api_throw()
             var nm = "::" + LowerTargets::type_id_trait() + "<E>::" + LowerTargets::type_id_name()
             var tw = self._cg->tu != &null
-                && unwrap!(self._cg->tu)->global_scope != &null
+                && !is_null_addr(unwrap!(self._cg->tu)->global_scope)
                 && unwrap!(self._cg->tu)->global_scope->well_known()->two_word()
             // `m.data()`, `m.size()` on the message; on the two-word library
             // they are extension members, static members of string's scope
@@ -1368,7 +1369,7 @@ extend InterfaceEmitter {
     /// declares member `name`, when this plan carries it, else "".
     priv fn _string_scope(self, const name: string) -> string {
         var *gs = unwrap!(self._cg->tu)->global_scope
-        if gs == &null {
+        if is_null_addr(gs) {
             return ""
         }
 

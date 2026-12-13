@@ -86,6 +86,7 @@ import AST::Node::Types::{
 }
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Sema::Type::Substitution::DeducedBinding
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// What the scan looks for, and which bindings it is about.
@@ -242,7 +243,7 @@ pub class GenericBodyUseScan derives RecursiveASTVisitor<GenericBodyUseScan> {
     }
 
     fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
-        if self.site != &null || n->lhs == &null {
+        if self.site != &null || is_null_addr(n->lhs) {
             return true
         }
 
@@ -260,7 +261,7 @@ pub class GenericBodyUseScan derives RecursiveASTVisitor<GenericBodyUseScan> {
     }
 
     fn visit_unary_operator_expr(self, n: *UnaryOperatorExpr) -> bool {
-        if self._use != BodyUse::WritesConst || self.site != &null || n->operand == &null {
+        if self._use != BodyUse::WritesConst || self.site != &null || is_null_addr(n->operand) {
             return true
         }
 

@@ -47,6 +47,8 @@ import Support::FlagSet::{
     FlagBit,
     FlagSet,
 }
+import Support::NullAddr::is_null_addr
+import Support::NullAddr::unset_ptr
 import Token::Token::Token
 import Token::TokenBuffer::TokenBuffer
 import Token::TokenKind::TokenKind
@@ -67,7 +69,7 @@ import Token::TokenText::TokenText
 pub class NamedIdentExpr derives Expr {
     pub var name:         Token
     pub var generic_args: FrozenList<ChainType::GenericArg>
-    pub var ctx:          *ASTContext                       ///< for TokenText::get_name()
+    pub var ctx: *ASTContext = unset_ptr<ASTContext>() ///< for TokenText::get_name()
 
     /// `Seq<>`: an empty generic argument list was written, which names the
     /// empty instance of an all-pack type. A bare `Seq` names the pattern.
@@ -347,7 +349,7 @@ pub class ChainExpr derives Expr {
     /// the root expression of the chain. any primary expression.
     /// null only for global-root paths (`::std::print`).
     pub var base: *Expr?
-    pub var ctx:  *ASTContext
+    pub var ctx:  *ASTContext = unset_ptr<ASTContext>()
 
     /// zero or more postfix access operations.
     pub var steps: FrozenList<Self::Step>
@@ -465,7 +467,7 @@ pub class ChainExpr derives Expr {
 pub class IntegerLiteralExpr derives Expr {
     pub var token: Token
     pub var imm:   unsafe *Immediate::IntData = &null ///< pointer to the immediate table entry
-    pub var ctx:   *ASTContext
+    pub var ctx:   *ASTContext                = unset_ptr<ASTContext>()
     /// A BuiltinKind the literal IS, as a suffix would make it, or 255: a
     /// literal minted with no source text behind it (PrimitiveLimitDesugar's
     /// `u64::MAX`), which has no suffix to read. Stored as u8 because
@@ -787,7 +789,7 @@ pub class IntegerLiteralExpr derives Expr {
 ///
 pub class FloatingLiteralExpr derives Expr {
     pub var token: Token
-    pub var ctx:   *ASTContext                          ///< for TokenText::get_name()
+    pub var ctx:   *ASTContext                  = unset_ptr<ASTContext>() ///< for TokenText::get_name()
     pub var imm:   unsafe *Immediate::FloatData = &null ///< pointer to the immediate table entry
     /// As IntegerLiteralExpr::pinned_kind: the float type a minted literal
     /// is, or 255.
@@ -1100,7 +1102,7 @@ pub class StringLiteralExpr derives Expr {
     pub var token:       Token
     pub var string_kind: FlagSet<Self::StringKind, u8>
     pub var parts:       FrozenList<*Expr> ///< interpolation exprs for Format strings, empty otherwise.
-    pub var ctx:         *ASTContext
+    pub var ctx:         *ASTContext                   = unset_ptr<ASTContext>()
     pub var imm:         unsafe *Immediate::StringData = &null ///< pointer to the immediate table entry
 
     /// Written by X (LiteralTyping), read by the lowerings; nobody else.
@@ -1367,7 +1369,7 @@ pub class StringLiteralExpr derives Expr {
 
     /// The segment after `seg`, or null at the end of the chain.
     pub fn next_segment(self, seg: unsafe *Immediate::StringData) -> unsafe *Immediate::StringData {
-        if seg == &null || seg->next == u32::MAX || self.ctx == &null {
+        if seg == &null || seg->next == u32::MAX || is_null_addr(self.ctx) {
             return &null
         }
 
@@ -1452,7 +1454,7 @@ extend StringLiteralExpr::StringKind impl FlagBit<u8> {
 ///
 pub class CharacterLiteralExpr derives Expr {
     pub var token: Token
-    pub var ctx:   *ASTContext                         ///< for TokenText::get_name()
+    pub var ctx:   *ASTContext                 = unset_ptr<ASTContext>() ///< for TokenText::get_name()
     pub var imm:   unsafe *Immediate::CharData = &null ///< pointer to the immediate table entry
 
     pub static fn create(ctx:   *ASTContext,

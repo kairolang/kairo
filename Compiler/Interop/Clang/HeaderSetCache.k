@@ -38,6 +38,7 @@ import Native::TimeReport::{
 }
 import Support::Ascii::copy_strings
 import Support::FileIO::VirtualFileManager::VirtualFileManager
+import Support::NullAddr::is_null_addr
 import Threading::ThreadPool::ThreadPool
 import std::io
 
@@ -82,7 +83,7 @@ pub class HeaderSetCache {
 
         self._sets.clear()
         for var it = self._codegen.begin(); it != self._codegen.end(); ++it {
-            if it->second != &null {
+            if !is_null_addr(it->second) {
                 @destroy it->second
             }
         }

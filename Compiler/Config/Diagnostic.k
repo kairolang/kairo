@@ -123,6 +123,9 @@ pub class DiagnosticOptions {
     /// another order (FieldOrderLint). Off by default: such a record
     /// costs nothing.
     pub var wfield_order: bool = false
+    /// -Wno-nonnull-compare: drops SC403W, a safe `*T` compared with
+    /// `&null`. On by default.
+    pub var wno_nonnull_compare: bool = false
 
 
     pub static fn from_args(@inout args: ParsedArgs) -> DiagnosticOptions {
@@ -151,6 +154,7 @@ pub class DiagnosticOptions {
         o.wshift_count_unproven = args.get_bool("Wshift-count-unproven")
         o.wconst_self           = args.get_bool("Wconst-self")
         o.wfield_order          = args.get_bool("Wfield-order")
+        o.wno_nonnull_compare   = args.get_bool("Wno-nonnull-compare")
         o.wextra                = args.get_bool("Wextra")
         o.wpedantic             = args.get_bool("Wpedantic")
         for s in *args.get_list("warn") {

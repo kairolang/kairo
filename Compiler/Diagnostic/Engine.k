@@ -70,6 +70,7 @@ import Support::Ascii::{
     is_digit,
     parse_decimal,
 }
+import Support::NullAddr::is_null_addr
 
 
 
@@ -303,7 +304,7 @@ pub class DiagEngine derives DiagEngineVBase {
     /// Destroys all owned `Diagnostic` objects.
     fn op finally (self) {
         for var i: usize = 0; i < self._all_diags.size(); ++i {
-            if self._all_diags[i] != &null {
+            if !is_null_addr(self._all_diags[i]) {
                 @destroy self._all_diags[i]
             }
         }
@@ -481,7 +482,7 @@ pub class DiagEngine derives DiagEngineVBase {
         var lock = kairo::std::LockGuard(self._mu)
 
         if self._suppress_depth > 0 {
-            if diag != &null {
+            if !is_null_addr(diag) {
                 @destroy diag
             }
 
@@ -495,7 +496,7 @@ pub class DiagEngine derives DiagEngineVBase {
         if diag->has_loc {
             var key: string = f"{diag->code.hash()}:{diag->loc.raw()}:{diag->message}"
             if !self._delivered.insert(kairo::sref(key)).second {
-                if diag != &null {
+                if !is_null_addr(diag) {
                     @destroy diag
                 }
 
@@ -510,7 +511,7 @@ pub class DiagEngine derives DiagEngineVBase {
             if sev == DiagSeverity::Error || sev == DiagSeverity::Warning {
                 if self.is_poisoned(cat, diag->loc) {
                     self._suppressed_count += 1
-                    if diag != &null { // suppressed: never reaches a consumer
+                    if !is_null_addr(diag) { // suppressed: never reaches a consumer
                         @destroy diag
                     }
 
@@ -560,7 +561,7 @@ pub class DiagEngine derives DiagEngineVBase {
                     // let a broken program compile and exit 0.
                     if sev != DiagSeverity::Error && sev != DiagSeverity::Fatal {
                         self._suppressed_count += 1
-                        if diag != &null { // suppressed: never reaches a consumer
+                        if !is_null_addr(diag) { // suppressed: never reaches a consumer
                             @destroy diag
                         }
 
@@ -580,7 +581,7 @@ pub class DiagEngine derives DiagEngineVBase {
             }
         } else if self._suppress_all_warnings && sev == DiagSeverity::Warning {
             self._suppressed_count += 1
-            if diag != &null { // suppressed: never reaches a consumer
+            if !is_null_addr(diag) { // suppressed: never reaches a consumer
                 @destroy diag
             }
 
@@ -601,7 +602,7 @@ pub class DiagEngine derives DiagEngineVBase {
                 || sev == DiagSeverity::Note
                 || sev == DiagSeverity::Remark {
                 self._suppressed_count += 1
-                if diag != &null {
+                if !is_null_addr(diag) {
                     @destroy diag
                 }
 
@@ -625,7 +626,7 @@ pub class DiagEngine derives DiagEngineVBase {
                 }
 
                 self._suppressed_count += 1
-                if diag != &null { // over the warning limit: nobody sees it
+                if !is_null_addr(diag) { // over the warning limit: nobody sees it
                     @destroy diag
                 }
 
@@ -659,7 +660,7 @@ pub class DiagEngine derives DiagEngineVBase {
                 }
 
                 self._suppressed_count += 1
-                if diag != &null { // over the error limit: counted, nobody sees it
+                if !is_null_addr(diag) { // over the error limit: counted, nobody sees it
                     @destroy diag
                 }
 
@@ -689,7 +690,7 @@ pub class DiagEngine derives DiagEngineVBase {
         // consumer (and the tooling collector) sees the same capped diagnostic.
         if self._note_limit != 0 {
             while diag->children.size() > (self._note_limit as usize) {
-                if diag->children[diag->children.size() - 1] != &null {
+                if !is_null_addr(diag->children[diag->children.size() - 1]) {
                     @destroy diag->children[diag->children.size() - 1]
                 }
 
@@ -916,7 +917,7 @@ pub class DiagEngine derives DiagEngineVBase {
         var lock = kairo::std::LockGuard(self._mu)
 
         for var i: usize = 0; i < self._all_diags.size(); ++i {
-            if self._all_diags[i] != &null {
+            if !is_null_addr(self._all_diags[i]) {
                 @destroy self._all_diags[i]
             }
         }

@@ -118,6 +118,7 @@ import AST::Printer::PrintCore::{
     PrintOptions,
 }
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
+import Support::NullAddr::is_null_addr
 import Token::Token::Token
 import Token::TokenKind::TokenKind
 
@@ -499,7 +500,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
                 self.p.paint(Color::Punct, "::")
             }
 
-            if seg->name == &null {
+            if is_null_addr(seg->name) {
                 self.p.paint(Color::Error, "<error>")
                 continue
             }
@@ -727,7 +728,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             // A `try` arm that leaves (`=> return v`) prints as written: the
             // one jump, no block around it.
             var *se = cast<Expressions::StmtExpr>(e)
-            if se->is_jump && se->body != &null && se->body->body.size() == 1 {
+            if se->is_jump && !is_null_addr(se->body) && se->body->body.size() == 1 {
                 self.src_stmt(se->body->body[0])
                 return
             }
@@ -917,7 +918,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         if isa<Expressions::VerbatimExpr>(e) {
             // The span IS the rendering: that is what verbatim means.
             var *ve = cast<Expressions::VerbatimExpr>(e)
-            if self.ctx != &null && self.ctx->sm != &null {
+            if !is_null_addr(self.ctx) && !is_null_addr(self.ctx->sm) {
                 self.p.paint(Color::Ident, self.ctx->sm->get_text(ve->span))
             } else {
                 self.p.paint(Color::Dim, "<verbatim>")
@@ -2476,7 +2477,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     priv fn _has_const_self(self, fd: *Declarations::FunctionDecl) -> bool {
         for var i: usize = 0; i < fd->params.size(); ++i {
             var *p = fd->params[i]
-            if p != &null && p->is_self && p->is_const {
+            if !is_null_addr(p) && p->is_self && p->is_const {
                 return true
             }
         }
@@ -3993,7 +3994,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         if isa<Expressions::VerbatimExpr>(e) {
             var *ve = cast<Expressions::VerbatimExpr>(e)
             self._head("VerbatimExpr", is_last)
-            if self.ctx != &null && self.ctx->sm != &null {
+            if !is_null_addr(self.ctx) && !is_null_addr(self.ctx->sm) {
                 self.p.paint(
                     Color::Literal,
                     f" '{self.ctx->sm->get_text(ve->span)}'",
@@ -4244,7 +4245,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             self.p.newline()
             self.p.enter(last)
             spine.push(cur)
-            if cur->lhs != &null
+            if !is_null_addr(cur->lhs)
                 && (!cur->lhs->is_error())
                 && isa<Expressions::BinaryOperatorExpr>(cur->lhs) {
                 cur  = cast<Expressions::BinaryOperatorExpr>(cur->lhs)
@@ -4459,7 +4460,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.enter(false)
         self._child_expr(e->condition, true)
         self.p.leave()
-        var no_tail = e->else_ifs.is_empty() && e->else_expr == &null
+        var no_tail = e->else_ifs.is_empty() && is_null_addr(e->else_expr)
         self._head("then", no_tail)
         self.p.newline()
         self.p.enter(false)
@@ -4475,7 +4476,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             self.p.leave()
         }
 
-        if e->else_expr != &null {
+        if !is_null_addr(e->else_expr) {
             self._head("else", true)
             self.p.newline()
             self.p.enter(true)
@@ -5752,7 +5753,7 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         // nested types; skip the wrappers (their members are already above).
         for var i: usize = 0; i < dc->dc_decls.size(); ++i {
             var *d = *dc->dc_decls.get(i)
-            if d == &null {
+            if is_null_addr(d) {
                 continue
             }
 

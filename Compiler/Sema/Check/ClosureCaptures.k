@@ -108,6 +108,7 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
 
 pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
     pub var  sc:  *SemaContext
@@ -143,7 +144,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
     }
 
     fn traverse_closure_expr(self, n: *ClosureExpr) -> *ClosureExpr {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -175,7 +176,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
     /// scanned first, so a use is reported by the innermost function that
     /// makes it, and this scan skips it (_reported).
     fn traverse_decl_stmt(self, n: *DeclStmt) -> *DeclStmt {
-        if n == &null {
+        if is_null_addr(n) {
             return n
         }
 
@@ -185,7 +186,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
         )
 
         var *d = n->decl
-        if d == &null {
+        if is_null_addr(d) {
             return out
         }
 
@@ -210,7 +211,7 @@ pub class ClosureCaptures derives RecursiveASTVisitor<ClosureCaptures> {
 
         for var i: usize = 0; i < methods->size(); ++i {
             var *m = (*methods)[i]
-            if m != &null {
+            if !is_null_addr(m) {
                 self._inner_fn(m)
             }
         }

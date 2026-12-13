@@ -203,6 +203,7 @@ import Sema::Type::TypeUtil::{
     conjuncts,
     constraint_conjuncts,
 }
+import Support::NullAddr::is_null_addr
 import Support::Tuning::CLAUSE_NORMAL_MAX
 import Token::TokenKind::TokenKind
 
@@ -221,7 +222,7 @@ pub class _NestedUses derives RecursiveASTVisitor<_NestedUses> {
     fn _NestedUses(self) { }
 
     fn visit_expr(self, e: *Expr) -> bool {
-        if e == &null || e->is_poisoned() {
+        if is_null_addr(e) || e->is_poisoned() {
             return true
         }
 
@@ -252,7 +253,7 @@ pub class _NestedUses derives RecursiveASTVisitor<_NestedUses> {
     }
 
     fn visit_type(self, t: *Type) -> bool {
-        if t != &null && t->is_dependent() {
+        if !is_null_addr(t) && t->is_dependent() {
             self.types.push(t)
             self.type_at.push(t->range)
         }
@@ -271,7 +272,7 @@ pub class _NestedUses derives RecursiveASTVisitor<_NestedUses> {
     /// conditions are walked.
     fn traverse_conditional_stmt(self,
                                  n: *Statements::ConditionalStmt) -> *Statements::ConditionalStmt {
-        if n == &null || !n->is_eval {
+        if is_null_addr(n) || !n->is_eval {
             return RecursiveASTVisitor<_NestedUses>::traverse_conditional_stmt(
                 self,
                 n,
@@ -279,8 +280,8 @@ pub class _NestedUses derives RecursiveASTVisitor<_NestedUses> {
         }
 
         var *c = n
-        while c != &null {
-            if c->cond != &null {
+        while !is_null_addr(c) {
+            if !is_null_addr(c->cond) {
                 self.dispatch_expr(c->cond)
             }
 
@@ -582,7 +583,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     }
 
     fn visit_expr(self, e: *Expr) -> bool {
-        if e == &null || e->is_poisoned() {
+        if is_null_addr(e) || e->is_poisoned() {
             return true
         }
 
@@ -626,7 +627,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 sx->resolved_op,
             )
 
-            if of != &null && !sx->op_via_free && sx->base != &null {
+            if of != &null && !sx->op_via_free && !is_null_addr(sx->base) {
                 self._check_member_requires_on(
                     of,
                     sx->base->type_,
@@ -645,7 +646,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             if of != &null
                 && !tx->op_via_free
-                && tx->operand != &null
+                && !is_null_addr(tx->operand)
                 && tx->operand->type_ != &null {
                 self._check_member_requires_on(
                     of,
@@ -907,7 +908,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var rargs = self.tu.record_args(rec)
         for var i: usize = 0; i < bounds.size(); ++i {
             var *bd = bounds[i]
-            if bd->rhs == &null || bd->rhs->canonical == &null {
+            if is_null_addr(bd->rhs) || bd->rhs->canonical == &null {
                 continue
             }
 
@@ -1386,7 +1387,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     }
 
     priv fn _is_lang(self, d: *Decl?, k: WellKnownType) -> bool {
-        if d == &null || self.sc->well_known == &null {
+        if d == &null || is_null_addr(self.sc->well_known) {
             return false
         }
 
@@ -1395,22 +1396,22 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     }
 
     fn visit_type(self, t: *Type) -> bool {
-        if t != &null && t->range.start.is_valid() {
+        if !is_null_addr(t) && t->range.start.is_valid() {
             self._cur_at = t->range
         }
 
-        if t != &null {
+        if !is_null_addr(t) {
             self._check_type(t, t->range, 0)
         }
 
         // `Holder<i32>::Element`: the type is the member's, so nothing
         // above names the instance a qualifier segment was read at, as for
         // a `::` step in an expression (visit_expr).
-        if t != &null && t->kind == TypeKind::ChainType {
+        if !is_null_addr(t) && t->kind == TypeKind::ChainType {
             var *ct = cast<ChainType>(t)
             for var i: usize = 0; i + 1 < ct->segments.size(); ++i {
                 var *seg = ct->segments.get(i)
-                if seg != &null && seg->resolved_type != &null {
+                if !is_null_addr(seg) && seg->resolved_type != &null {
                     self._check_type(seg->resolved_type, seg->range, 0)
                     self._check_extension_member(
                         ct->segments.get(i + 1),
@@ -1420,7 +1421,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
         }
 
-        if t != &null
+        if !is_null_addr(t)
             && t->canonical != &null
             && isa_and_present<AssocType>(canon_unqual(t->canonical)) {
             self._check_assoc_args(
@@ -1482,7 +1483,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             self.tu.assoc_param_bounds(unwrap!(ta), k, &bs)
             for var i: usize = 0; i < bs.size(); ++i {
                 var *c = bs[i]
-                if c->rhs == &null || c->rhs->canonical == &null {
+                if is_null_addr(c->rhs) || c->rhs->canonical == &null {
                     continue
                 }
 
@@ -1503,7 +1504,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     }
 
     fn visit_decl(self, d: *Decl) -> bool {
-        if d == &null || d->is_poisoned() {
+        if is_null_addr(d) || d->is_poisoned() {
             return true
         }
 
@@ -1555,8 +1556,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         for var i: usize = 0; i < cd->derives_list.size(); ++i {
             var *e = cd->derives_list.get(i)
-            if e == &null
-                || e->base == &null
+            if is_null_addr(e)
+                || is_null_addr(e->base)
                 || e->base->is_poisoned()
                 || e->base->canonical == &null
                 || self.tu.param_edge(e) != &null {
@@ -1697,7 +1698,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     priv fn _writes_transfer(self, cd: *Declarations::ClassDecl) -> bool {
         for var i: usize = 0; i < cd->methods.size(); ++i {
             var *m = cd->methods[i]
-            if m == &null || m->transfer == Declarations::TransferKind::NotTransfer {
+            if is_null_addr(m) || m->transfer == Declarations::TransferKind::NotTransfer {
                 continue
             }
 
@@ -1758,13 +1759,13 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 var afs = decl_fields(ad)
                 var ams = decl_methods(ad)
                 for var x: usize = 0; x < fs.size(); ++x {
-                    if fs[x] == &null {
+                    if is_null_addr(fs[x]) {
                         continue
                     }
 
                     var nm = self.tu.decl_name(fs[x])
                     for var y: usize = 0; y < afs.size(); ++y {
-                        if afs[y] != &null && self.tu.decl_name(afs[y]) == nm {
+                        if !is_null_addr(afs[y]) && self.tu.decl_name(afs[y]) == nm {
                             return f"'{bn}' declares a field '{nm}' that hides the one of '{an}'"
                         }
                     }
@@ -1772,7 +1773,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
                 for var x: usize = 0; x < ms.size(); ++x {
                     var *m = ms[x]
-                    if m == &null || m->is_implicit {
+                    if is_null_addr(m) || m->is_implicit {
                         continue
                     }
 
@@ -1783,7 +1784,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
                     for var y: usize = 0; y < ams.size(); ++y {
                         var *o = ams[y]
-                        if o == &null || o->is_operator != m->is_operator {
+                        if is_null_addr(o) || o->is_operator != m->is_operator {
                             continue
                         }
 
@@ -1830,7 +1831,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         for var i: usize = 0; i < a->params.size(); ++i {
             var *pa = a->params[i]
             var *pb = b->params[i]
-            if pa == &null || pb == &null {
+            if is_null_addr(pa) || is_null_addr(pb) {
                 return false
             }
 
@@ -1986,7 +1987,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             self.tu.assoc_own_bounds(ta, &bounds)
             for var i: usize = 0; i < bounds.size(); ++i {
                 var *c = bounds[i]
-                if c->rhs == &null || c->rhs->canonical == &null {
+                if is_null_addr(c->rhs) || c->rhs->canonical == &null {
                     continue
                 }
 
@@ -2052,7 +2053,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         for var i: usize = 0; i < d->derives_list.size(); ++i {
             var *e = d->derives_list.get(i)
-            if e == &null || e->base == &null || e->base->canonical == &null {
+            if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
                 continue
             }
 
@@ -2088,7 +2089,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var gps           = decl_generic_params(rep)
         var args: [*Type]
         for var i: usize = 0; i < gps.size(); ++i {
-            if gps[i] == &null {
+            if is_null_addr(gps[i]) {
                 continue
             }
 
@@ -2114,7 +2115,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// at the `impl` clause (_report_declared), whether or not anything
     /// uses the conformance (classes.mdx, Interfaces).
     priv fn _check_declared(self, by: *Decl, x: *Type?, edge: *Declarations::InheritEdge?) {
-        if x == &null || edge == &null || edge->base == &null {
+        if x == &null || edge == &null || is_null_addr(edge->base) {
             return
         }
 
@@ -2240,7 +2241,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     || self._names_derived_source(x, m)
                     || self._is_copy_requirement(
                         self._iface_decl(
-                            if (srcs[i] != &null) => (srcs[i]) else => iface,
+                            if (!is_null_addr(srcs[i])) => (srcs[i]) else => iface,
                         ),
                         m,
                     )) {
@@ -2298,7 +2299,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             var rn   = self._requirement_name(rq)
             var *src = srcs[miss[k]]
             var why  = f"'{rn}' is required here"
-            if src != &null && canon_unqual(src) != iface {
+            if !is_null_addr(src) && canon_unqual(src) != iface {
                 why = f"'{rn}' is required here, by '{self.tu.str(src)}', which '{is}' derives"
             }
 
@@ -2326,7 +2327,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 continue
             }
 
-            var *sdecl? = if (src != &null) => (self._iface_decl(canon_unqual(src))) else => &null
+            var *sdecl? = if (!is_null_addr(src)) => (self._iface_decl(
+                              canon_unqual(src),
+                          ))
+                          else => &null
             if m->generic_params.size() == 0 {
                 stubs += "    " + self._stub_text(
                     m,
@@ -2378,7 +2382,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var edges = decl_implements(d)
         for var i: usize = 0; i < edges.size(); ++i {
             var *e = edges.get(i)
-            if e != &null && e->base != &null && self._canon(e->base) == iface {
+            if !is_null_addr(e) && !is_null_addr(e->base) && self._canon(e->base) == iface {
                 return true
             }
         }
@@ -2545,7 +2549,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var k: usize = 0
         for var i: usize = 0; i < m->params.size(); ++i {
             var *p = m->params[i]
-            if p == &null {
+            if is_null_addr(p) {
                 continue
             }
 
@@ -2683,7 +2687,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         var *a = c->args[ai as usize]
-        if a == &null || a->type_ == &null {
+        if is_null_addr(a) || a->type_ == &null {
             return
         }
 
@@ -2836,7 +2840,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     continue
                 }
 
-                if b->rhs == &null || b->rhs->canonical == &null {
+                if is_null_addr(b->rhs) || b->rhs->canonical == &null {
                     continue
                 }
 
@@ -2957,7 +2961,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var args: [*Type]
         for var i: usize = 0; i < gl->size(); ++i {
             var *ga = gl->get(i)
-            if ga->ty == &null || ga->ty->canonical == &null {
+            if is_null_addr(ga->ty) || ga->ty->canonical == &null {
                 return
             }
 
@@ -3077,7 +3081,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var ms   = self._methods_of(prim)
         var *rt? = self.sc->types->record(e->decl, unsafe &e->args)
         for var k: usize = 0; k < ms.size(); ++k {
-            if ms[k] == &null {
+            if is_null_addr(ms[k]) {
                 continue
             }
 
@@ -3284,7 +3288,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         for var k: usize = 0; k < ms.size(); ++k {
             var *m = ms[k]
-            if m == &null
+            if is_null_addr(m)
                 || m->transfer != Declarations::TransferKind::Copy
                 || m->requires_clause == &null
                 || m->body_kind == Declarations::FnBodyKind::Delete {
@@ -3386,7 +3390,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         for var i: usize = 0; i < h->move_reuse_site.size() && i < h->move_reuse_read.size(); ++i {
             var *site = h->move_reuse_site[i]
             var *read = h->move_reuse_read[i]
-            if site == &null || read == &null {
+            if is_null_addr(site) || is_null_addr(read) {
                 continue
             }
 
@@ -3491,7 +3495,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 h->binder_write_of[i],
             )
 
-            if site == &null || vd == &null || vd->type_ == &null {
+            if is_null_addr(site) || vd == &null || vd->type_ == &null {
                 continue
             }
 
@@ -3566,7 +3570,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     priv fn _pack_arg_start(self, prim: *Decl?) -> usize {
         var gps = decl_generic_params(prim)
         var n   = gps.size()
-        if n == 0 || gps[n - 1] == &null || !gps[n - 1]->is_pack || misplaced_pack(gps) != &null {
+        if n == 0
+            || is_null_addr(gps[n - 1])
+            || !gps[n - 1]->is_pack
+            || misplaced_pack(gps) != &null {
             return usize::MAX
         }
 
@@ -3628,7 +3635,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var gps  = decl_generic_params(prim)
         var *pr? = NameLookup::representative(prim)
         for var i: usize = 0; i < gps.size(); ++i {
-            if gps[i] == &null || !gps[i]->is_pack {
+            if is_null_addr(gps[i]) || !gps[i]->is_pack {
                 continue
             }
 
@@ -3668,7 +3675,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         for var j: usize = k; j < e->args.size(); ++j {
             var *a = e->args[j]
-            if a == &null || a->is_dependent() {
+            if is_null_addr(a) || a->is_dependent() {
                 continue
             }
 
@@ -3739,7 +3746,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
                 // _bound_iface binds a pack to its first element only, so
                 // an interface that names the pack has no one value here
-                if gp->is_pack && b->rhs != &null && b->rhs->is_dependent() {
+                if gp->is_pack && !is_null_addr(b->rhs) && b->rhs->is_dependent() {
                     continue
                 }
 
@@ -3853,7 +3860,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         var *k = e->args[0]
-        if k == &null || k->is_dependent() || k->is_instantiation_dependent() {
+        if is_null_addr(k) || k->is_dependent() || k->is_instantiation_dependent() {
             return true
         }
 
@@ -4185,7 +4192,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         var *ce? = dyn_cast<ConstraintExpr>(e)
         if ce != &null {
-            if ce->rhs == &null || ce->rhs->canonical == &null {
+            if is_null_addr(ce->rhs) || ce->rhs->canonical == &null {
                 return false
             }
 
@@ -4462,7 +4469,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var a = ClauseAtom{}
         a.expr = e
         var *ce? = dyn_cast<ConstraintExpr>(e)
-        if ce != &null && ce->rhs != &null && ce->rhs->canonical != &null {
+        if ce != &null && !is_null_addr(ce->rhs) && ce->rhs->canonical != &null {
             var *rhs? = canon_unqual(ce->rhs->canonical)
             var *gp?  = self._own_bound_param(ce)
             if gp != &null
@@ -4545,7 +4552,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                               depth: u32) -> PartialPredValue {
         var out = PartialPredValue{}
         var *x? = self._constraint_arg(c, d)
-        if c->rhs == &null {
+        if is_null_addr(c->rhs) {
             return out
         }
 
@@ -4655,7 +4662,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             var *ext = (*exts)[i]
             // An extension of one concrete instance (`extend Box<i32>`)
             // says nothing about `Box<E>`.
-            if ext == &null
+            if is_null_addr(ext)
                 || ext->target == &null
                 || unwrap!(ext->target)->canonical == &null
                 || !unwrap!(unwrap!(ext->target)->canonical)->is_dependent()
@@ -4728,7 +4735,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         var *ce? = dyn_cast<ConstraintExpr>(e)
-        if ce == &null || ce->is_derives() || ce->rhs == &null {
+        if ce == &null || ce->is_derives() || is_null_addr(ce->rhs) {
             return false
         }
 
@@ -4864,11 +4871,11 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                    else => &_set->impl_constraints
         for var i: usize = 0; i < list->size(); ++i {
             var *b = (*list)[i]
-            var *id? = if (b != &null) => (dyn_cast_if_present<NamedIdentExpr>(
+            var *id? = if (!is_null_addr(b)) => (dyn_cast_if_present<NamedIdentExpr>(
                            self.tu.strip_parens(b->lhs),
                        ))
                        else => &null
-            if id == &null || b->rhs == &null || b->rhs->canonical == &null {
+            if id == &null || is_null_addr(b->rhs) || b->rhs->canonical == &null {
                 continue
             }
 
@@ -4972,7 +4979,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var cs: [*Expr]
         conjuncts(req, &cs)
         for var i: usize = 0; i < cs.size(); ++i {
-            if cs[i] == &null || isa<ConstraintExpr>(cs[i]) {
+            if is_null_addr(cs[i]) || isa<ConstraintExpr>(cs[i]) {
                 continue
             }
 
@@ -5149,7 +5156,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         var *ce? = dyn_cast_if_present<ConstraintExpr>(e)
-        if ce == &null || ce->rhs == &null {
+        if ce == &null || is_null_addr(ce->rhs) {
             return ""
         }
 
@@ -5199,7 +5206,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var gps = decl_generic_params(owner)
         for var i: usize = 0; i < gps.size(); ++i {
             var *gp = gps[i]
-            if gp == &null || gp->is_pack {
+            if is_null_addr(gp) || gp->is_pack {
                 continue
             }
 
@@ -5398,7 +5405,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var gps = decl_generic_params(prim)
         for var i: usize = 0; i < gps.size(); ++i {
             var *gp = gps[i]
-            if gp == &null || gp->is_pack {
+            if is_null_addr(gp) || gp->is_pack {
                 continue
             }
 
@@ -5837,7 +5844,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// (_too_deep), never a silent stop.
     fn discover(self) {
         var *reg = self.sc->instances
-        if reg == &null {
+        if is_null_addr(reg) {
             return
         }
 
@@ -5962,7 +5969,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
 
             for var i: usize = 0; i < ms.size(); ++i {
-                if ms[i] != &null && !self._dropped_at(ms[i], rt) {
+                if !is_null_addr(ms[i]) && !self._dropped_at(ms[i], rt) {
                     uses.dispatch_decl(ms[i])
                 }
             }
@@ -5973,7 +5980,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             var fs = self._fields_of(body)
             for var i: usize = 0; i < fs.size(); ++i {
                 var *f = fs[i]
-                if f == &null || f->type_ == &null {
+                if is_null_addr(f) || f->type_ == &null {
                     continue
                 }
 
@@ -6482,7 +6489,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                         at,
                         ta,
                         unwrap!(x),
-                        if (srcs[i] != &null) => (srcs[i]) else => iface,
+                        if (!is_null_addr(srcs[i])) => (srcs[i]) else => iface,
                         &arows,
                     ) {
                     w = &null
@@ -6864,7 +6871,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                              idecl: *Declarations::InterfaceDecl) -> bool {
         for var i: usize = 0; i < list->size(); ++i {
             var *e = list->get(i)
-            if e == &null || e->base == &null || e->base->canonical == &null {
+            if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
                 continue
             }
 
@@ -6894,7 +6901,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         for var i: usize = 0; i < have->derives_list.size(); ++i {
             var *e = have->derives_list.get(i)
-            if e == &null || e->base == &null || e->base->canonical == &null {
+            if is_null_addr(e) || is_null_addr(e->base) || e->base->canonical == &null {
                 continue
             }
 
@@ -6959,7 +6966,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         for var i: usize = 0; i < exts->size(); ++i {
             var *e = (*exts)[i]
-            if e == &null || e->is_poisoned() || e->target == &null {
+            if is_null_addr(e) || e->is_poisoned() || e->target == &null {
                 continue
             }
 
@@ -7118,7 +7125,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         for var i: usize = 0; i < eps.size(); ++i {
             var *gp = eps[i]
-            if gp == &null {
+            if is_null_addr(gp) {
                 return false
             }
 
@@ -7247,7 +7254,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var eps = decl_generic_params(xdd)
         var d   = Deduction(self.sc, &null)
         for var i: usize = 0; i < eps.size() && i < args.size(); ++i {
-            if eps[i] != &null {
+            if !is_null_addr(eps[i]) {
                 d.bind(xdd, eps[i]->index, args[i])
             }
         }
@@ -7255,7 +7262,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         for var i: usize = 0; i < bounds.size(); ++i {
             var *b   = bounds[i]
             var *gp? = self._param_named(b, xdd)
-            if gp == &null || gp->is_pack || b->rhs == &null || b->rhs->canonical == &null {
+            if gp == &null || gp->is_pack || is_null_addr(b->rhs) || b->rhs->canonical == &null {
                 continue
             }
 
@@ -7658,7 +7665,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         for var i: usize = 0; i < m->params.size(); ++i {
             var *mp = m->params[i]
-            if mp == &null || mp->is_self {
+            if is_null_addr(mp) || mp->is_self {
                 continue
             }
 
@@ -8148,7 +8155,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         for var i: usize = 0; i < f->params.size(); ++i {
             var *fp = f->params[i]
             var *mp = m->params[i]
-            if fp == &null || mp == &null {
+            if is_null_addr(fp) || is_null_addr(mp) {
                 return false
             }
 
@@ -8194,7 +8201,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         for var i: usize = 0; i < f->generic_params.size(); ++i {
             var *gp = f->generic_params[i]
-            if gp == &null {
+            if is_null_addr(gp) {
                 continue
             }
 
@@ -8213,7 +8220,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     priv fn _arity(self, m: *Declarations::FunctionDecl) -> usize {
         var n: usize = 0
         for var i: usize = 0; i < m->params.size(); ++i {
-            if m->params[i] != &null && !m->params[i]->is_self {
+            if !is_null_addr(m->params[i]) && !m->params[i]->is_self {
                 n += 1
             }
         }
@@ -8267,7 +8274,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         for var i: usize = 0; i < f->params.size(); ++i {
             var *fp = f->params[i]
             var *mp = m->params[i]
-            if fp == &null || mp == &null {
+            if is_null_addr(fp) || is_null_addr(mp) {
                 return false
             }
 
@@ -8333,7 +8340,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         for var i: usize = 0; i < f->generic_params.size(); ++i {
             var *gp = f->generic_params[i]
-            if gp == &null {
+            if is_null_addr(gp) {
                 continue
             }
 
@@ -8383,7 +8390,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
             for var i: usize = 0; i < m->generic_params.size(); ++i {
                 var *gp = m->generic_params[i]
-                if gp == &null {
+                if is_null_addr(gp) {
                     continue
                 }
 
@@ -8490,7 +8497,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var d   = Deduction(self.sc, &null)
         var gps = decl_generic_params(owner)
         for var i: usize = 0; i < gps.size() && i < e->args.size(); ++i {
-            if gps[i] != &null {
+            if !is_null_addr(gps[i]) {
                 d.bind(owner, gps[i]->index, e->args[i])
             }
         }
@@ -8506,7 +8513,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// The bound's interface at instance `e`: `T impl Container<U>` with
     /// U bound to e's argument.
     priv fn _bound_iface(self, c: *ConstraintExpr, owner: *Decl, e: *InstanceEntry) -> *Type? {
-        if c->rhs == &null || c->rhs->canonical == &null {
+        if is_null_addr(c->rhs) || c->rhs->canonical == &null {
             return &null
         }
 
@@ -8518,7 +8525,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var d   = Deduction(self.sc, &null)
         var gps = decl_generic_params(owner)
         for var i: usize = 0; i < gps.size() && i < e->args.size(); ++i {
-            if gps[i] == &null {
+            if is_null_addr(gps[i]) {
                 continue
             }
 
@@ -8592,7 +8599,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var k: usize = 0
         for var i: usize = 0; i < m->params.size(); ++i {
             var *p = m->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 

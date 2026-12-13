@@ -124,6 +124,7 @@ import Codegen::CodegenICE::codegen_ice
 import Codegen::Spell::Spell::Speller
 import Codegen::WrapForms::WrapForms
 import Location::SourceRange::SourceRange
+import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 /// One witness plan entry: an interface's primary and concept (`row`
@@ -225,7 +226,7 @@ pub class EmitWitness {
             var *f?                  = dyn_cast<FunctionDecl>(r->decl)
             var sub: *InstanceEntry? = null
             if f != &null
-                && r->source != &null
+                && !is_null_addr(r->source)
                 && isa_and_present<RecordType>(canon_unqual(r->source)) {
                 var *src = cast<RecordType>(unwrap!(canon_unqual(r->source)))
                 var *sd? = Speller::rep(decl_pattern(Speller::rep(src->decl)))
@@ -379,7 +380,7 @@ pub class EmitWitness {
 
         for var i: usize = 0; i < m->params.size(); ++i {
             var *p = m->params[i]
-            if p != &null && !p->is_self && Speller::mentions_assoc(p->type_) {
+            if !is_null_addr(p) && !p->is_self && Speller::mentions_assoc(p->type_) {
                 return true
             }
         }
@@ -445,7 +446,7 @@ pub class EmitWitness {
         var k: usize = 0
         for var i: usize = 0; i < m->params.size(); ++i {
             var *p = m->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -719,7 +720,7 @@ pub class EmitWitness {
             self._self_as(m, me)
             for var j: usize = 0; j < m->params.size(); ++j {
                 var *q = m->params[j]
-                if q == &null || q->is_self {
+                if is_null_addr(q) || q->is_self {
                     continue
                 }
 
@@ -798,7 +799,7 @@ pub class EmitWitness {
                     var types_only = true
                     for var g: usize = 0; g < ta->generic_params.size(); ++g {
                         var *gp = ta->generic_params[g]
-                        if gp == &null || gp->is_const_param {
+                        if is_null_addr(gp) || gp->is_const_param {
                             types_only = false
                         }
                     }
@@ -1202,7 +1203,7 @@ pub class EmitWitness {
         }
 
         var *gs = unwrap!(self._cg->tu)->global_scope
-        if gs == &null {
+        if is_null_addr(gs) {
             return false
         }
 
@@ -1363,7 +1364,7 @@ pub class EmitWitness {
         // Self, and Self back from all but a comparison and an assignment.
         for var i: usize = 0; i < m->params.size(); ++i {
             var *p = m->params[i]
-            if p != &null && !p->is_self && !self._self_typed(m, p->type_) {
+            if !is_null_addr(p) && !p->is_self && !self._self_typed(m, p->type_) {
                 return ""
             }
         }
@@ -1377,7 +1378,7 @@ pub class EmitWitness {
         }
 
         var two = self._cg->tu != &null
-            && unwrap!(self._cg->tu)->global_scope != &null
+            && !is_null_addr(unwrap!(self._cg->tu)->global_scope)
             && unwrap!(self._cg->tu)->global_scope->well_known()->two_word()
         var g = WrapForms::witness_gate(k, OperatorFacts::arity(m), self_s, two)
         if g.size() == 0 {
@@ -1485,7 +1486,7 @@ pub class EmitWitness {
 
         for var i: usize = 0; i < m->params.size(); ++i {
             var *p = m->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
@@ -1532,7 +1533,7 @@ pub class EmitWitness {
     priv fn _hasher_param(self, m: *FunctionDecl) -> *ParamDecl? {
         for var i: usize = 0; i < m->params.size(); ++i {
             var *p = m->params[i]
-            if p != &null && !p->is_self {
+            if !is_null_addr(p) && !p->is_self {
                 return p
             }
         }
@@ -1569,7 +1570,7 @@ pub class EmitWitness {
         var s = ""
         for var i: usize = 0; i < m->params.size(); ++i {
             var *p = m->params[i]
-            if p == &null || p->is_self {
+            if is_null_addr(p) || p->is_self {
                 continue
             }
 
