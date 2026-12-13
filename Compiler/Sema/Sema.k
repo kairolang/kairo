@@ -140,6 +140,7 @@ import Sema::Lower::Sequence::{
 }
 import Sema::Lower::String::StringLowering
 import Sema::Lower::Tuple::TupleLowering
+import Sema::Lower::Unit::UnitLowering
 import Sema::Lower::VariantInit::VariantInitLowering
 import Sema::Lower::WhereDispatch::WhereDispatchLowering
 import Sema::Resolve::AccessCheck::AccessCheck
@@ -1188,6 +1189,13 @@ pub class Sema {
         // SequenceLowering leaves the cast in place, a cast of a name being
         // pure.
         self._lowering<CopyMoveLowering>("CopyMoveLowering")
+
+        // A `void` call whose value is used gets the unit after it, and a
+        // `void` function returns no unit (UnitLowering). After
+        // CopyMoveLowering, whose casts stay on the argument nodes it keeps;
+        // before every pass that rebuilds bodies, so each meets a `void`
+        // value only as a name, `()` or a statement expression.
+        self._lowering<UnitLowering>("UnitLowering")
 
         // A script's top-level statements become a synthesized `main`, its
         // deferred bindings `T?` storage that main assigns at their lines

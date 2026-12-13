@@ -1695,6 +1695,9 @@ pub class <T: type> OperatorTyping {
         // reads the receiver's cv off the operand node itself.
         lt = self.dyn()->tu.as_value(lt)
         rt = self.dyn()->tu.as_value(rt)
+        if self._is_equality(k) {
+            self._zst_address_compare(n, lt)
+        }
 
         // An operator the nullable itself declares (`extend Foo? { fn op +
         // (self, o: Foo?) }`) takes the operand as it is: no value is
@@ -2800,6 +2803,36 @@ pub class <T: type> OperatorTyping {
         return canon_unqual(pa) == canon_unqual(pb)
     }
 
+    /// SC405W: `&a == &b` or `!=`, `a` and `b` two variables of a
+    /// zero-sized type. They may share an address, so the answer is
+    /// unspecified (ZeroSizedTypes: addresses). Two fields of one record
+    /// have fixed offsets and an array's elements one address: neither is
+    /// two names, and neither is reported.
+    priv fn _zst_address_compare(self, n: *BinaryOperatorExpr, lt: *Type) {
+        var *pe? = self.dyn()->tu.pointee(lt)
+        if pe == &null || self.dyn()->sc->in_library() {
+            return
+        }
+
+        var *a? = self.dyn()->tu.addr_of_var(n->lhs)
+        var *b? = self.dyn()->tu.addr_of_var(n->rhs)
+        if a == &null || b == &null || a == b || !self.dyn()->tu.is_zero_sized(pe) {
+            return
+        }
+
+        var an  = self.dyn()->tu.decl_name(a)
+        var bn  = self.dyn()->tu.decl_name(b)
+        var opk = if (n->op_token.kind == TokenKind::OpEqualEqual) => ("==") else => "!="
+        var w = self.dyn()->sc->diag->report(
+            DiagID::SC405W,
+            n->range.start,
+            f"'&{an} {opk} &{bn}' may or may not be true and is unspecified: '{an}' and '{bn}' are zero-sized, so they may share an address",
+        )
+
+        w.first(n->range)
+        w.emit()
+    }
+
     /// The builtin operators on a pointer left operand `lt`:
     ///   `p + n`, `p - n`  any integer n, the pointer moved n * sizeof T:
     ///                     C++'s own pointer arithmetic, so `unsafe *u8 +
@@ -2853,6 +2886,17 @@ pub class <T: type> OperatorTyping {
                     n,
                     DiagID::SC067E,
                     f"a pointer difference counts pointees, and '{self.dyn()->tu.str(lt)}' points to void; cast both to a typed pointer first",
+                )
+
+                return &null
+            }
+
+            // ZeroSizedTypes: the byte distance divided by a stride of 0.
+            if self.dyn()->tu.is_zero_sized(self.dyn()->tu.pointee(lt)) {
+                self.dyn()->fail(
+                    n,
+                    DiagID::SC404E,
+                    f"a pointer difference counts pointees, and '{self.dyn()->tu.str(lt)}' points to a zero-sized type, whose pointees all fit in no bytes: the count is unknowable; keep a count of the elements instead",
                 )
 
                 return &null

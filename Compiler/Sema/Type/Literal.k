@@ -2932,6 +2932,11 @@ pub class <T: type> LiteralTyping {
     }
 
     fn type_tuple_literal(self, n: *TupleLiteralExpr, expected: *Type?) -> *Type? {
+        // `()`: the unit value. There is no empty tuple type.
+        if n->elements.size() == 0 {
+            return self.dyn()->tu.builtin(BuiltinKind::Void)
+        }
+
         var ex: *Type? = canon_unqual(self.dyn()->tu.strip_nullable(expected))
         // An expected tuple of the same arity types each element; any other
         // expectation is left for the conversion check at the use.

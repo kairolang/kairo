@@ -1036,25 +1036,7 @@ group = "type-check"
     add a type (`var x: i32;`) or an initializer (`var x = 0;`).
     """
 
-[SC047]
-brief = "variable initialized with a void expression"
-group = "type-check"
-
-    [SC047.E]
-    explain = """
-    # void initializer
-
-    the initializer of an inferred variable has type `void`, which produces no value to store.
-
-    ```kairo
-    fn log() {}
-    var x = log();
-    ```
-
-    ## how to fix
-
-    call the expression as a statement, or initialize from an expression that yields a value.
-    """
+# SC047: retired in 0.3.3, the error for a variable initialized from a `void` expression; not reused.
 
 [SC048]
 brief = "`return` without a value in a non-void function"
@@ -1654,7 +1636,8 @@ group = "operators"
     # the operand cannot be dereferenced
 
     unary `*` needs a non-nullable pointer to a non-void type. a nullable pointer must be
-    checked first, and `*void` has no pointee to read.
+    checked first, and `*void` has no pointee to read. indexing `p[i]` reads `*(p + i)`, so
+    it is refused on a `*void` for the same reason.
 
     ```kairo
     let p: *i32? = get();
@@ -4714,7 +4697,9 @@ group = "panic"
     explain = """
     # type cannot be panicked with
 
-    only a type that can be copied out and thrown can be in a panic set.
+    only a type that can be copied out and thrown can be in a panic set. `void` is not
+    allowed either: its one value says nothing about what failed. a zero-sized struct with
+    a name is allowed, because its name is the information.
 
     ## how to fix
 
@@ -7682,6 +7667,20 @@ group = "attributes"
     export a function whose signature is C's, and convert inside it: take a pointer and a length
     instead of a string or a slice, an out-pointer instead of an `@inout` parameter, and call the
     generic instance you need from a function that is not generic.
+
+    ## zero-sized types
+
+    a zero-sized type (an empty struct, a struct whose fields are all zero-sized, `[T; 0]`, `void`
+    as a parameter or a field) cannot cross a C boundary by value, in an `@export` function, in an
+    `ffi "c"` function Kairo declares, or as a field of an `ffi "c"` struct. ISO C has no
+    zero-sized type; GNU C gives an empty struct 0 bytes and C++ gives it 1, so the two sides of
+    the call would disagree on its size. a pointer to one is fine.
+
+    ```kairo
+    struct Marker { }
+    ffi "c" fn mark(m: Marker) -> i32         // error: 'Marker' is zero-sized
+    ffi "c" fn mark_at(m: *Marker) -> i32     // fine
+    ```
     """
 
     [SC369.N]
@@ -8873,3 +8872,56 @@ group = "nonnull-compare"
 
     [SC403.N]
     explain = "Points at the declaration of the safe pointer the comparison reads, where the fix-it makes it nullable."
+
+[SC404]
+brief = "distance between pointers to a zero-sized type"
+group = "zero-sized"
+
+    [SC404.E]
+    explain = """
+    # distance between pointers to a zero-sized type
+
+    `p - q` counts the elements between two pointers: their byte distance divided by the size of
+    the pointee. a zero-sized pointee has size 0, so every element of an array of them sits at
+    the same address and no count can be read from two addresses.
+
+    ```kairo
+    struct Marker { }
+    fn count(first: unsafe *Marker, last: unsafe *Marker) -> isize {
+        return last - first      // error: 'Marker' is zero-sized
+    }
+    ```
+
+    ## how to fix
+
+    keep the number of elements beside the pointer (a slice `[T;]` does), and use it instead of
+    the difference. `p + n` and `p[i]` stay legal: they move by `n * 0` bytes.
+    """
+
+[SC405]
+brief = "address comparison of two zero-sized objects"
+group = "zero-sized"
+
+    [SC405.W]
+    explain = """
+    # address comparison of two zero-sized objects
+
+    a zero-sized object occupies no bytes, so two of them may have the same address, and a
+    zero-sized object may have the address of the object beside it. `&a == &b` for two such
+    variables may or may not be true and is unspecified: either answer is correct, and it may
+    differ between builds and optimisation levels.
+
+    ```kairo
+    struct Marker { }
+    var a: Marker
+    var b: Marker
+    if &a == &b { ... }      // warning: may or may not be true
+    ```
+
+    not reported: two fields of one record (each is at the record's address plus its offset)
+    and two elements of one array (they all have the array's address).
+
+    ## how to fix
+
+    a type that needs an identity gives itself a field. `-A SC405` turns the warning off.
+    """

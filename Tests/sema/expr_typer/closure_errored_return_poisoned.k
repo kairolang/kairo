@@ -1,7 +1,7 @@
 // A closure whose inferred return type fails (its expression body, or a
 // returned value of its block, is reported) is reported itself, not inferred
 // void: its calls are poisoned and the body's error is the only one. A
-// closure that returns nothing is still void, and storing its call is SC047E.
+// closure that returns nothing is still void; storing its call is a void local.
 
 fn apply(f: fn() -> i32) -> i32 { return f(); }
 
@@ -27,4 +27,3 @@ fn main() -> i32 {
 // DIAG: closure_errored_return_poisoned.k:11:21: error [SC066E]: no operator '+' for operands 'i32' and 'string'
 // DIAG: closure_errored_return_poisoned.k:13:54: error [SC066E]: no operator '+' for operands 'i32' and 'string'
 // DIAG: closure_errored_return_poisoned.k:15:34: error [SC066E]: no operator '+' for operands 'i32' and 'string'
-// DIAG: closure_errored_return_poisoned.k:19:5: error [SC047E]: 'r5' is initialized with an expression of type 'void'

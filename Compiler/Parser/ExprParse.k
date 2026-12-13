@@ -3967,19 +3967,31 @@ pub class <T: type> ExprParse {
     /// TODO apply the same nl logic to <> [] and {} parse functions
     priv inline fn _parse_paren_expr(self) -> *Expr {
         var lparen_range = self.dyn()->current_ptr()->range
+        // `a < b > ()` is a generic call that did not parse as one (`foo` newline
+        // `<i32>()`), never a comparison with the unit value: it stays an error.
+        var after_gt = self.dyn()->prev().kind == TokenKind::OpGreater
         self.dyn()->advance(T::SkipNL::After) // consume `(`
         self.dyn()->nl_push()
 
+        // `()` is the unit value, the one value of `void`: an empty tuple
+        // literal node that Sema types as `void` (no empty tuple type exists).
         if self.dyn()->check(TokenKind::OpRParen) {
             var rparen_range = self.dyn()->current_ptr()->range
             self.dyn()->nl_pop()
             self.dyn()->advance_raw()
-            self.dyn()->diag->report(
-                DiagID::S054E,
-                lparen_range.start,
-                "empty parenthesized expression is not valid, did you mean to call a function?",
-            ).first(lparen_range | rparen_range)->emit()
-            return self._error_expr(lparen_range | rparen_range)
+            if after_gt {
+                self.dyn()->diag->report(
+                    DiagID::S054E,
+                    lparen_range.start,
+                    "'()' after '>' is read as an empty argument list, not the unit value; write the generic call on one line, or the unit value as '(())'",
+                ).first(lparen_range | rparen_range)->emit()
+                return self._error_expr(lparen_range | rparen_range)
+            }
+
+            return Expressions::TupleLiteralExpr::create(
+                self.dyn()->ctx,
+                lparen_range | rparen_range,
+            )
         }
 
         // `(` `{` is ALWAYS a statement expression, never a parenthesized

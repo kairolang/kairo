@@ -49,6 +49,7 @@ pub enum LowerStep derives u8 {
     FieldInit,
     CtorInit,
     CopyMove,
+    Unit,
     Script,
     Panic,
     Finally,

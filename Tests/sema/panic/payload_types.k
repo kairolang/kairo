@@ -47,7 +47,7 @@ fn raises_values(x: i32) panic -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="warning ["
 // CHECK: payload_types.k:20:41: error [SC212E]: type 'Pinned' cannot be panicked: it is not movable; an error is returned and propagated by value (its move constructor is deleted)
 // CHECK-NEXT: payload_types.k:8:1: note [SC212N]: 'Pinned' is declared here
-// CHECK: payload_types.k:22:39: error [SC212E]: type 'void' cannot be panicked: 'void' is not a value
+// CHECK: payload_types.k:22:39: error [SC212E]: type 'void' cannot be panicked: 'void' carries no information; an error is a type that says what failed
 // CHECK: payload_types.k:24:28: error [SC212E]: type 'Pinned' cannot be panicked: it is not movable; an error is returned and propagated by value (its move constructor is deleted)
 // CHECK-NEXT: payload_types.k:8:1: note [SC212N]: 'Pinned' is declared here
 // CHECK: payload_types.k:26:35: error [SC212E]: type 'Later' cannot be panicked: it is incomplete; an error is held by value, so its size must be known

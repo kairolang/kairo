@@ -248,6 +248,10 @@ import AST::Visitor::ASTWriter::{
     ASTWriter,
     ListBuilder,
 }
+import AST::ZeroSized::{
+    decl_methods_have_vtable,
+    zst_record_eligible,
+}
 import Codegen::Spell::Spell::{
     Speller,
     vis_internal,
@@ -430,52 +434,9 @@ pub class EnumLayoutQuery {
         return self._type_at(en, args, ft)
     }
 
-    /// field_type_at for any generic record `owner`: its parameters read
-    /// as `args`, a pointer as itself, a type naming none as itself.
+    /// field_type_at for any generic record `owner` (TypeUtil::type_at).
     priv fn _type_at(self, owner_d: *Decl?, const args: FrozenList<*Type>, ft: *Type?) -> *Type? {
-        if ft == &null || ft->canonical == &null {
-            return &null
-        }
-
-        var *c? = canon_unqual(ft->canonical)
-        if c == &null {
-            return &null
-        }
-
-        var *gp? = dyn_cast<GenericParamType>(c)
-        // A pack-expanded variant's field: one type per element, none here.
-        if gp != &null && gp->is_pack {
-            return &null
-        }
-
-        if gp != &null {
-            var *owner? = gp->owner
-            if owner != &null {
-                owner = NameLookup::representative(owner)
-            }
-
-            if owner != NameLookup::representative(owner_d)
-                || (gp->param_index as usize) >= args.size() {
-                return &null
-            }
-
-            var *a = *args.get(gp->param_index as usize)
-            if is_null_addr(a) || a->is_dependent() || a->is_instantiation_dependent() {
-                return &null
-            }
-
-            return a
-        }
-
-        if isa<PointerType>(c) {
-            return ft
-        }
-
-        if c->is_dependent() || c->is_instantiation_dependent() {
-            return &null
-        }
-
-        return ft
+        return self.tu.type_at(owner_d, args, ft)
     }
 
     /// EnumLayoutLowering built `en`'s record: every query below has an
@@ -849,6 +810,11 @@ pub class EnumLayoutQuery {
         )
     }
 
+    /// `t` occupies no storage (TypeUtil::is_zero_sized).
+    pub fn is_zero_sized(self, t: *Type?) -> bool {
+        return self.tu.is_zero_sized(t)
+    }
+
     /// The size and alignment in bytes of a value of type `t`, for the
     /// types whose layout is plain arithmetic: builtins, pointers, plain
     /// enums, and ADTs made of them. False for anything else; nothing then
@@ -1119,14 +1085,8 @@ pub class EnumLayoutQuery {
             return &null
         }
 
-        for var i: usize = 0; i < methods->size(); ++i {
-            var *m = (*methods)[i]
-            if !is_null_addr(m)
-                && (m->abi == Declarations::AbiKind::Virtual
-                    || m->abi == Declarations::AbiKind::Override
-                    || m->body_kind == Declarations::FnBodyKind::Virtual) {
-                return &null
-            }
+        if decl_methods_have_vtable(*methods) {
+            return &null
         }
 
         return fields
@@ -1938,14 +1898,8 @@ pub class EnumLayoutQuery {
             return false
         }
 
-        for var i: usize = 0; i < methods->size(); ++i {
-            var *m = (*methods)[i]
-            if !is_null_addr(m)
-                && (m->abi == Declarations::AbiKind::Virtual
-                    || m->abi == Declarations::AbiKind::Override
-                    || m->body_kind == Declarations::FnBodyKind::Virtual) {
-                return false
-            }
+        if decl_methods_have_vtable(*methods) {
+            return false
         }
 
         var args     = self.tu.record_args(c)

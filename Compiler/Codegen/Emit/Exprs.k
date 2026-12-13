@@ -91,6 +91,7 @@ import AST::Node::Expressions::{
     SizeOfExpr,
     StmtExpr,
     SubscriptExpr,
+    TupleLiteralExpr,
     TypeCastExpr,
     TypeTraitExpr,
     UnaryOperatorExpr,
@@ -416,6 +417,16 @@ extend EmitIR {
                     "EmitIR: map literal; the container migration owns it",
                 )
             } case ExprKind::TupleLiteralExpr {
+                // `()`, the unit value; TupleLowering leaves it (no tuple type).
+                if cast<TupleLiteralExpr>(e)->elements.size() == 0 {
+                    self._cg->out()->spell(
+                        e->range,
+                        Speller::unit_spelling() + "{}",
+                    )
+
+                    return
+                }
+
                 self._ice(
                     e->range,
                     "EmitIR: tuple literal; TupleLowering owns it",

@@ -586,6 +586,14 @@ pub class InterfaceEmitter {
             )
 
             self._cg->out()->brk()
+            // `void` as a value (a local, a parameter, `()`): C++'s `void` is
+            // no object type, so the one value is this empty class.
+            self._cg->out()->spell(
+                self._tu_at(),
+                "struct " + LowerTargets::unit_type() + " {};",
+            )
+
+            self._cg->out()->brk()
             // The materialized-temporary helper: the one place it is spelled.
             // A forwarding reference binds the prvalue, so the address is the
             // temporary's, which lives to the end of the full-expression.

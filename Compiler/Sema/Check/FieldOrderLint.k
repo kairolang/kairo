@@ -154,6 +154,7 @@ import AST::Node::Types::{
     PointerType,
     strip_nullables,
 }
+import AST::ParamMode::ParamMode
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
@@ -172,6 +173,13 @@ import Support::NullAddr::is_null_addr
 import Token::Token::Token
 
 /// The pass. Read-only: emits diagnostics, writes nothing to the AST.
+/// Why a zero-sized type cannot cross a C signature by value: the tail of
+/// SC369E's message after "has type 'T', which ", for `@export` and
+/// `ffi "c"` alike.
+pub fn zst_not_c_why() -> string {
+    return "is zero-sized, and C has no zero-sized type both sides agree on: ISO C has none, GNU C gives an empty struct 0 bytes and C++ gives it 1; pass a pointer to it, or leave it out"
+}
+
 pub class FieldOrderLint {
     pub var  sc: *SemaContext
     priv var _q: EnumLayoutQuery
@@ -227,6 +235,10 @@ pub class FieldOrderLint {
         var *sd? = dyn_cast<StructDecl>(d)
         var *cd? = dyn_cast<ClassDecl>(d)
         var *en? = dyn_cast<EnumDecl>(d)
+        if sd != &null && sd->is_ffi_c() && !decl_is_imported(d) {
+            self._check_ffi_c_fields(unwrap!(sd))
+        }
+
         if sd != &null && AttrFacts::layout_is_c(sd) {
             self._check_layout_c(unwrap!(sd))
         }
@@ -425,14 +437,59 @@ pub class FieldOrderLint {
             return
         }
 
+        var who = f"'ffi \"c\"' function '{decl_name(f)}'"
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
             if !is_null_addr(p) {
                 self._check_ffi_c_type(p->type_)
+                if p->mode == ParamMode::Value && !p->is_self {
+                    self._zst_not_c(
+                        p->type_,
+                        p->range,
+                        f"parameter '{TypeUtil(self.sc).decl_name(p)}' of {who} has type",
+                    )
+                }
             }
         }
 
         self._check_ffi_c_type(f->return_type)
+        if f->return_type != &null && !TypeUtil(self.sc).is_void(unwrap!(f->return_type)->canonical) {
+            self._zst_not_c(f->return_type, f->range, f"{who} returns")
+        }
+    }
+
+    /// The fields of the `ffi "c"` struct `sd` that C would lay out
+    /// differently: a zero-sized one (SC369E).
+    priv fn _check_ffi_c_fields(self, sd: *StructDecl) {
+        for var i: usize = 0; i < sd->fields.size(); ++i {
+            var *f = sd->fields[i]
+            if !is_null_addr(f) && !f->is_static() {
+                self._zst_not_c(
+                    f->type_,
+                    f->range,
+                    f"field '{decl_name(f)}' of 'ffi \"c\"' struct '{decl_name(sd)}' has type",
+                )
+            }
+        }
+    }
+
+    /// SC369E when `t`, written at `at`, is zero-sized: `lead` says what
+    /// has it ("parameter 'a' of ... has type").
+    priv fn _zst_not_c(self, t: *Type?, at_in: SourceRange, const lead: string) {
+        if t == &null || !self._q.is_zero_sized(t) {
+            return
+        }
+
+        var at = if (unwrap!(t)->range.is_valid()) => (unwrap!(t)->range) else => at_in
+        var ts = TypeUtil(self.sc).str(unwrap!(t)->canonical)
+        var b = self.sc->diag->report(
+            DiagID::SC369E,
+            at.start,
+            lead.copy() + f" '{ts}', which " + zst_not_c_why(),
+        )
+
+        b.first(at)
+        b.emit()
     }
 
     /// The struct `t` is, or points to through pointers and `?`: what an

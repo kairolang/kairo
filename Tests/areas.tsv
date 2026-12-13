@@ -2606,6 +2606,8 @@ codegen/vectors/move_only_copy.k	lib.vector	move.check,move.copy
 codegen/vectors/perf.k	lib.vector	lib.bounds,cg.options
 codegen/vectors/pop_copies.k	lib.vector	life.special-members,life.destruction
 codegen/vectors/pop_moves.k	lib.vector	life.special-members,life.destruction
+codegen/void/call_statement_quiet.k	types.primitives	lower.core,cg.core
+codegen/void/params_run.k	params.passing	types.primitives,lower.sequencing,closures,cg.core
 codegen/void_main_bare_return.k	stmt.bindings	flow.control,cg.core
 codegen/where/dispatch.k	where	generics.instantiation
 codegen/where/dispatch_ir.k	where	cxx.view
@@ -3293,6 +3295,7 @@ parser/expr/unary_binary_precedence_ladder.k	parse.expr	ops.builtin
 parser/expr/unary_postfix_all.k	parse.expr	ops.semantics
 parser/expr/unary_prefix_all.k	parse.expr	ops.builtin
 parser/expr/unary_prefix_incr_decr.k	parse.expr	ops.semantics
+parser/expr/unit_value.k	parse.expr	types.primitives,expr.literals
 parser/expr/unsafe_block_value.k	parse.expr.control	ptr.kinds,sema.core
 parser/expr/unsafe_brace_expr_s073e.k	parse.expr.control	ptr.kinds,diag.rendering
 parser/expr/unsafe_braces_expression.k	parse.expr.control	expr.literals
@@ -4103,6 +4106,8 @@ sema/check/where_guard_errors.k	where	expr.overloads
 sema/check/witness_unmarked_cross_file.k	iface.conformance	iface.witnesses,resolve.visibility
 sema/check/yield_err.k	generators	expr.control
 sema/check/yield_moves_local.k	move.check	generators,move.copy
+sema/check/zst_errors.k	layout.zst	ptr.kinds,attrs
+sema/check/zst_ffi_c.k	layout.zst	attrs
 sema/conversions/char_integer_implicit.k	conv.primitive	types.primitives,expr.literals
 sema/conversions/char_literal_unicode_range.k	lex.literals	lex.utf8
 sema/conversions/deduce_through_nullable.k	expr.overloads	null.operators,expr.calls
@@ -5428,6 +5433,8 @@ sema/types/undeclared_name_keeps_types.k	resolve.names	stmt.bindings,resolve.mem
 sema/types/usize_distinct.k	conv.primitive	types.primitives
 sema/types/value_arg_qualified_path.k	resolve.types	eval.constants,generics.instantiation
 sema/types/value_param_nested_type_arg_errors.k	generics.specialization	eval.constants,generics.instantiation
+sema/types/void_errors.k	types.primitives	ptr.kinds,ops.subscript,panic.sets
+sema/types/void_unit.k	types.primitives	stmt.bindings,params.passing
 sema/verify/barrier_panic_set.k	flow.control	panic.sets,closures
 sema/verify/finally_barrier.k	finally	flow.control
 sema/verify/finally_escape.k	finally	flow.control,panic.sets

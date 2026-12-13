@@ -138,7 +138,8 @@ pub class TupleLowering derives ASTWriter<TupleLowering> {
             n,
         )
 
-        if n->is_poisoned() || n->type_ == &null {
+        // `()` is the unit value, a `void`, not a tuple: EmitIR spells it.
+        if n->is_poisoned() || n->type_ == &null || n->elements.size() == 0 {
             return out
         }
 

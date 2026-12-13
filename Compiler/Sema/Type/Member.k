@@ -2243,6 +2243,18 @@ pub class <T: type> MemberTyping {
         if elem == &null && self.dyn()->tu.pointee(bt) != &null {
             elem        = self.dyn()->tu.pointee(bt)
             through_ptr = true
+            // `p[i]` is `*(p + i)`: a written `*void` has no element, as `*p`
+            // has none (SC070E there too). A generic `*T` is dependent here.
+            if self.dyn()->tu.is_void(elem) {
+                self.dyn()->type_of(n->index, &null)
+                self.dyn()->fail(
+                    n,
+                    DiagID::SC070E,
+                    f"cannot index '{self.dyn()->tu.str(bt)}': 'void' has no element to read",
+                )
+
+                return &null
+            }
         }
 
         if elem == &null && self.dyn()->tu.is_string(bt) {

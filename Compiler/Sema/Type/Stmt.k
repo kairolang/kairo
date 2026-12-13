@@ -1725,27 +1725,18 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         } else if declared != &null {
             ok = self.dyn()->check_convertible(n->init, declared)
         } else if t != &null {
-            if self.dyn()->tu.is_void(t) {
-                self.dyn()->sc->diag->report(
-                    DiagID::SC047E,
-                    n->range.start,
-                    f"'{self.dyn()->tu.decl_name((unsafe (n as *Decl)))}' is initialized with an expression of type 'void'",
-                ).first(n->range)->emit()
-                n->poison()
-                ok = false
-            } else {
-                // `var *d = x` states a pointer, not a nullable: a proven `x:
-                // *T?` is read as its value, as `var d: *T = x` reads it.
-                // Unproven, `x` stays `*T?` and the shorthand check reports it.
-                if n->pointer_depth > 0 && !n->nullable_shorthand {
-                    t = self.dyn()->value_if_proven(unwrap!(n->init), t)
-                }
-
-                n->type_ = self._shorthand_type( // inferred slot := the value's type (a copy has no cv), `?` applied.
-                    unsafe (n as *VariableDecl),
-                    self._fn_value_decay(unwrap!(n->init), unwrap!(t)),
-                )
+            // `var x = f()` with a `void` call is a `void` local like any other.
+            // `var *d = x` states a pointer, not a nullable: a proven `x:
+            // *T?` is read as its value, as `var d: *T = x` reads it.
+            // Unproven, `x` stays `*T?` and the shorthand check reports it.
+            if n->pointer_depth > 0 && !n->nullable_shorthand {
+                t = self.dyn()->value_if_proven(unwrap!(n->init), t)
             }
+
+            n->type_ = self._shorthand_type( // inferred slot := the value's type (a copy has no cv), `?` applied.
+                unsafe (n as *VariableDecl),
+                self._fn_value_decay(unwrap!(n->init), unwrap!(t)),
+            )
         } else if self._reject_non_value(n) {
             ok = false
         } else if unwrap!(n->init)->is_poisoned() {

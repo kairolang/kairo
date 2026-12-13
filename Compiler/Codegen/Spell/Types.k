@@ -1654,6 +1654,11 @@ extend Speller {
                         scope:      *Decl?,
                         fn_param:   bool = false,
                         rref:       u8 = 0) -> string {
+        // A unit holds nothing to share or write back: by value in every mode.
+        if Speller::is_unit(t) {
+            return self._join(Speller::unit_spelling(), name)
+        }
+
         var pass = Speller::param_pass(t, mode, is_const, fn_param, rref)
         if pass == ParamPass::Ref {
             return self.decl(t, self._ref_declarator("&", name), subst, scope)
@@ -1740,6 +1745,24 @@ extend Speller {
     /// `t` is a pointer, safe or unsafe, or an array of them (at any
     /// rank): a `const` on such a binding goes in the declarator, after the
     /// `*`.
+    /// `t` is `void` as a value (a local, a parameter): spelled
+    /// unit_spelling(), since C++'s `void` is no object or parameter type.
+    /// A result stays C++'s `void`, and a pointee too (`*void` is `void*`).
+    static fn is_unit(t: *Type?) -> bool {
+        if t == &null || t->canonical == &null {
+            return false
+        }
+
+        var *c? = canon_unqual(t->canonical)
+        return c != &null
+            && isa<BuiltinType>(c)
+            && cast<BuiltinType>(c)->builtin == BuiltinKind::Void
+    }
+
+    static fn unit_spelling() -> string {
+        return "::" + LowerTargets::unit_type()
+    }
+
     static fn is_pointer(t: *Type?) -> bool {
         if t == &null || t->canonical == &null {
             return false

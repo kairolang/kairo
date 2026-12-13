@@ -200,6 +200,7 @@ import Diagnostic::Severity::DiagSeverity
 import Lexer::Immediate::ImmediateTable
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
+import Sema::Check::FieldOrderLint::zst_not_c_why
 import Sema::Check::ScopedAllocator::ScopedAllocatorCheck
 import Sema::Expand::ScopedAllocator::ScopedAllocatorExpand
 import Sema::Resolve::NameLookup::NameLookup
@@ -820,6 +821,16 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         return decl_is_free_fn(f)
     }
 
+    /// The tail of SC369E's "has type 'T', which ..." for a type _c_type
+    /// refused: a zero-sized one says why C cannot take it.
+    priv fn _not_c_why(self, t: *Type?) -> string {
+        if self._tu.is_zero_sized(t) {
+            return zst_not_c_why()
+        }
+
+        return "is not a C type"
+    }
+
     /// `t` crosses a C call as itself: `bool`, an integer of at most 64
     /// bits, `f32` or `f64`, a pointer, a raw function pointer, or a plain
     /// enum (its underlying integer). `ret` admits no type, `void` and `!`
@@ -1179,7 +1190,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                     pt,
                     "parameter '" + pname + "' of " + who + " has type '" + self._tu.str(
                         p->type_,
-                    ) + "', which is not a C type",
+                    ) + "', which " + self._not_c_why(p->type_),
                 )
 
                 ok = false
@@ -1195,7 +1206,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 rt,
                 who.copy() + " returns '" + self._tu.str(
                     f->return_type,
-                ) + "', which is not a C type",
+                ) + "', which " + self._not_c_why(f->return_type),
             )
 
             ok = false

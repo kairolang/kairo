@@ -1329,8 +1329,8 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
-        // the body's error is out; a void return here would cascade at
-        // every call (SC047E on `var r = c()`).
+        // the body's error is out; a void return here would type every call
+        // as `void` and let a use of the result pass unreported.
         if self.dyn()->inferred_return_failed(
             declared,
             n->body_expr,

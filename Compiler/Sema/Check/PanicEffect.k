@@ -812,7 +812,7 @@ pub class PanicEffectChecking derives RecursiveASTVisitor<PanicEffectChecking> {
         if isa<CXXLValueRefType>(t) || isa<CXXRValueRefType>(t) {
             why = "it is a reference; an error is held by value"
         } else if self._tu.is_void(t) {
-            why = "'void' is not a value"
+            why = "'void' carries no information; an error is a type that says what failed"
         }
 
         var *d? = self._tu.record_decl(t)

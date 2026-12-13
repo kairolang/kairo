@@ -978,7 +978,9 @@ extend EmitIR {
             self._cg->out()->spell(n->name.range, ds)
         } else {
             // Deduced from a duck chain: `auto` is the type, the instance's.
-            if n->type_ == &null && n->init != &null && self._duck_rooted_expr(n->init) {
+            if Speller::is_unit(n->type_) {
+                self._cg->out()->spell(n->name.range, Speller::unit_spelling())
+            } else if n->type_ == &null && n->init != &null && self._duck_rooted_expr(n->init) {
                 self._cg->out()->kw_auto(n->name)
             } else if n->type_ == &null {
                 var nm = self._cg->ctx->get_spelling(n->name)

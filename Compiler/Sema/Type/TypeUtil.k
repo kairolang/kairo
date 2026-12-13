@@ -28,6 +28,7 @@ import AST::Context::DeclContext::{
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_extension_of,
+    decl_fields,
     decl_generic_params,
     decl_is_imported,
     decl_is_instance,
@@ -108,6 +109,11 @@ import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::{
     ParamMode,
     param_mode_prefix,
+}
+import AST::ZeroSized::{
+    ZstVerdict,
+    zst_record_eligible,
+    zst_verdict,
 }
 import Diagnostic::Code::DiagCode
 import Diagnostic::DiagBuilder::DiagBuilder
@@ -1867,6 +1873,128 @@ pub class TypeUtil {
         }
 
         return cast<RecordType>(u)->args
+    }
+
+    /// The declaration `&x` names when `e` is the address of a plain name;
+    /// null for any other expression.
+    pub fn addr_of_var(self, e: *Expr?) -> *Decl? {
+        var *u? = dyn_cast_if_present<UnaryOperatorExpr>(self.strip_parens(e))
+        if u == &null || !u->is_prefix() || u->op_token.kind != TokenKind::OpAmp {
+            return &null
+        }
+
+        var *id? = dyn_cast_if_present<NamedIdentExpr>(
+            self.strip_parens(u->operand),
+        )
+
+        if id == &null {
+            return &null
+        }
+
+        return id->resolved_decl
+    }
+
+    /// A field type `ft` of the generic record `owner_d` at an instance
+    /// with arguments `args`: a parameter of the record's is its argument,
+    /// a pointer is a pointer whatever it points at (all a layout question
+    /// asks of one), a type naming no parameter is itself. Null for
+    /// anything else built from a parameter: no answer before the instance
+    /// exists.
+    pub fn type_at(self, owner_d: *Decl?, const args: FrozenList<*Type>, ft: *Type?) -> *Type? {
+        if ft == &null || ft->canonical == &null {
+            return &null
+        }
+
+        var *c? = canon_unqual(ft->canonical)
+        if c == &null {
+            return &null
+        }
+
+        var *gp? = dyn_cast<Types::GenericParamType>(c)
+        // A pack-expanded variant's field: one type per element, none here.
+        if gp != &null && gp->is_pack {
+            return &null
+        }
+
+        if gp != &null {
+            var *owner? = gp->owner
+            if owner != &null {
+                owner = NameLookup::representative(owner)
+            }
+
+            if owner != NameLookup::representative(owner_d)
+                || (gp->param_index as usize) >= args.size() {
+                return &null
+            }
+
+            var *a = *args.get(gp->param_index as usize)
+            if is_null_addr(a) || a->is_dependent() || a->is_instantiation_dependent() {
+                return &null
+            }
+
+            return a
+        }
+
+        if isa<Types::PointerType>(c) {
+            return ft
+        }
+
+        if c->is_dependent() || c->is_instantiation_dependent() {
+            return &null
+        }
+
+        return ft
+    }
+
+    /// `t` occupies no storage (AST/ZeroSized.k). A generic instance, which
+    /// the AST rule leaves per-instance, is decided here on its fields'
+    /// types at its arguments. A type still dependent is not zero-sized:
+    /// nothing knows yet.
+    pub fn is_zero_sized(self, t: *Type?) -> bool {
+        var v = zst_verdict(t)
+        if v != ZstVerdict::PerInstance {
+            return v == ZstVerdict::Yes
+        }
+
+        var *c? = canon_unqual(
+            if (t != &null && t->canonical != &null) => (t->canonical) else => t,
+        )
+
+        if c == &null || c->is_dependent() || c->is_instantiation_dependent() {
+            return false
+        }
+
+        if isa<Types::FixedArrayType>(c) {
+            var *fa = cast<Types::FixedArrayType>(c)
+            return fa->extent_param == &null
+                && (fa->size_bits == 0 || self.is_zero_sized(fa->element))
+        }
+
+        var *rt? = dyn_cast<RecordType>(c)
+        if rt == &null {
+            return false
+        }
+
+        var *pat? = NameLookup::representative(decl_pattern(rt->decl))
+        if pat == &null || !zst_record_eligible(pat) {
+            return false
+        }
+
+        var args = self.record_args(c)
+        var fs   = decl_fields(pat)
+        for var i: usize = 0; i < fs.size(); ++i {
+            var *f = fs[i]
+            if is_null_addr(f) || f->is_static() {
+                continue
+            }
+
+            var *ft? = self.type_at(pat, args, f->type_)
+            if ft == &null || !self.is_zero_sized(ft) {
+                return false
+            }
+        }
+
+        return true
     }
 
     /// `[T; N]` only: the one container that is still structural. Vector,

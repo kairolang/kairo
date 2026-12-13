@@ -16,9 +16,6 @@
 // AST-NEXT:         `-NamedIdentExpr nested<i32>
 // AST-NEXT:           `-GenericArg 'i32'
 // AST: -- 0 error(s), 0 warning(s) --
-//
-// -- diagnostics (order matches emission order) --
-// AST: {{.*}}:{{[0-9]+}}:{{[0-9]+}}: error [SC047E]:
 // END-GENERATED-CHECKS(AST)
 
 {
