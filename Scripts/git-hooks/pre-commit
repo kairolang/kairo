@@ -18,7 +18,8 @@ no added line may name an absolute path into one machine (a home directory or a 
 
 First of all, every path .gitmodules names must stay a submodule in the index: a
 worktree links those paths to another checkout, and `git add -A` there stages the
-link in place of the submodule.
+link in place of the submodule. A staged toolchain source may not gain a `: type`
+generic parameter (source_checks.py duck).
 
 The submodule, path and formatting rules are Scripts/source_checks.py's; CI runs
 the same checks on every change.
@@ -162,6 +163,14 @@ def check_paths():
     return 0
 
 
+def check_duck():
+    out = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "source_checks.py"),
+                          "duck", "--staged"], capture_output=True, text=True)
+    if out.returncode:
+        print("pre-commit: " + out.stdout.strip(), file=sys.stderr)
+    return out.returncode
+
+
 if __name__ == "__main__":
     os.chdir(git("rev-parse", "--show-toplevel").stdout.strip())
-    sys.exit(check_submodules() or main() or check_areas() or check_paths())
+    sys.exit(check_submodules() or main() or check_areas() or check_paths() or check_duck())

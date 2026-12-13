@@ -475,26 +475,34 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
 
         if isa<Declarations::VariableDecl>(d) {
             var *v = cast<Declarations::VariableDecl>(d)
-            if (v->storage == Declarations::StorageClass::Const)
-                || (v->storage == Declarations::StorageClass::Eval) {
+            if v->storage == Declarations::StorageClass::Eval {
                 m = m | tm_readonly() | tm_constant()
-            } else if v->const_binding {
+            } else if (v->storage == Declarations::StorageClass::Const) || v->const_binding {
                 m = m | tm_readonly()
             } else {
                 m = m | tm_mutable()
             }
 
-            if v->storage == Declarations::StorageClass::Static {
+            // One storage kind per variable: threadLocal, then static, then
+            // global; an eval value is none of them.
+            if v->is_thread {
+                m = m | tm_thread_local()
+            } else if v->storage == Declarations::StorageClass::Static {
                 m = m | tm_static()
+            } else if (v->storage != Declarations::StorageClass::Eval) && self.file_scope_(d) {
+                m = m | tm_global()
             }
         } else if isa<Declarations::FieldDecl>(d) {
             var *f = cast<Declarations::FieldDecl>(d)
-            if (f->storage == Declarations::StorageClass::Const)
-                || (f->storage == Declarations::StorageClass::Eval) {
+            if f->storage == Declarations::StorageClass::Eval {
                 m = m | tm_readonly() | tm_constant()
+            } else if f->storage == Declarations::StorageClass::Const {
+                m = m | tm_readonly()
             }
 
-            if f->is_static() {
+            if f->is_thread {
+                m = m | tm_thread_local()
+            } else if f->storage == Declarations::StorageClass::Static {
                 m = m | tm_static()
             }
         } else if isa<Declarations::ParamDecl>(d) {
@@ -527,6 +535,27 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
         return m
     }
 
+    /// `d` is declared at file or module level, not in a function or a type.
+    fn file_scope_(self, d: *Decl) -> bool {
+        var *dc? = d->semantic_dc
+        return (dc != &null)
+            && ((dc->dc_kind == DeclContextKind::TranslationUnit)
+                || (dc->dc_kind == DeclContextKind::Module))
+    }
+
+    /// A `const` or `eval` variable or field: the outline and completion
+    /// kind Constant (the `constant` modifier alone is eval values).
+    fn is_constant_(self, d: *Decl) -> bool {
+        var st = Declarations::StorageClass::Var
+        if isa<Declarations::VariableDecl>(d) {
+            st = cast<Declarations::VariableDecl>(d)->storage
+        } else if isa<Declarations::FieldDecl>(d) {
+            st = cast<Declarations::FieldDecl>(d)->storage
+        }
+
+        return (st == Declarations::StorageClass::Const) || (st == Declarations::StorageClass::Eval)
+    }
+
     /// `d` carries `@deprecated`, read as AttributeCheck::_deprecation
     /// reads it from the decl and its pattern (an instance). Its third link,
     /// NameLookup::representative, is `prot` to the compiler module.
@@ -552,7 +581,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
         }
 
         if k == tt_variable() {
-            if (self.mods_of_(d) & tm_constant()) != 0 {
+            if self.is_constant_(d) {
                 return SYM_CONSTANT as u32
             }
 
@@ -610,7 +639,7 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
         }
 
         if (k == tt_variable()) || (k == tt_parameter()) || (k == tt_self()) {
-            if (self.mods_of_(d) & tm_constant()) != 0 {
+            if self.is_constant_(d) {
                 return CIK_CONSTANT as u32
             }
 

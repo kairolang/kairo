@@ -296,6 +296,16 @@ pub fn tm_pointer()     -> u32 {
     return 1 << 21
 }
 
+/// A variable at file or module scope that is not static, thread or eval.
+pub fn tm_global()      -> u32 {
+    return 1 << 22
+}
+
+/// A `thread` variable or field (sent instead of `static`).
+pub fn tm_thread_local() -> u32 {
+    return 1 << 23
+}
+
 pub fn token_modifier_names() -> string {
-    return "[\"declaration\",\"definition\",\"readonly\",\"static\",\"deprecated\",\"abstract\",\"async\"," + "\"modification\",\"documentation\",\"defaultLibrary\",\"overloaded\",\"dispatched\",\"unsafe\"," + "\"ffi\",\"constant\",\"constructor\",\"extension\",\"mutates\",\"mutable\",\"panics\"," + "\"inout\",\"pointer\"]"
+    return "[\"declaration\",\"definition\",\"readonly\",\"static\",\"deprecated\",\"abstract\",\"async\"," + "\"modification\",\"documentation\",\"defaultLibrary\",\"overloaded\",\"dispatched\",\"unsafe\"," + "\"ffi\",\"constant\",\"constructor\",\"extension\",\"mutates\",\"mutable\",\"panics\"," + "\"inout\",\"pointer\",\"global\",\"threadLocal\"]"
 }

@@ -1641,9 +1641,27 @@ fn risky(v: i32) panic -> i32 {
 
 fn wrap() panic -> i32 { return risky(1) }
 
+enum Shade { Dim, Lit }
+
+eval sx = 7
+
+const gc: i32 = 3
+
+var gv: i32 = 1
+
+thread gt: i32 = 0
+
+class Slot {
+    pub static ss: i32 = 1
+    pub thread tl: i32 = 0
+    pub eval ev: i32 = 2
+}
+
 fn main() -> i32 {
     var n: i32 = 0
     const k: i32 = 2
+    static ls: i32 = 0
+    const kc: i32 = 4
     bump(&n)
     var a = poke(&n)
     var u: unsafe *i32 = unsafe &n
@@ -2250,6 +2268,19 @@ def styles(exe, root):
             check("styles: & to a constructor's *const T parameter is a readonly pointer", t == "operator" and {"pointer", "readonly"} <= m and "mutates" not in m, (t, m))
             t, m = amp("unsafe *i32 = unsafe &n", 21)
             check("styles: an & that is not an argument carries no parameter kind", not ({"pointer", "inout"} & m), (t, m))
+            # One storage kind per variable: eval, static, global, thread-local.
+            kinds = {"constant", "static", "global", "threadLocal"}
+            kind = lambda needle, off=0: tok(needle, off)[2] & kinds
+            check("styles: an enum variant carries no storage kind", kind("Lit }") == set(), tok("Lit }"))
+            check("styles: an eval value is constant only", kind("sx = 7") == {"constant"} and "readonly" in tok("sx = 7")[2], tok("sx = 7"))
+            check("styles: a const local is readonly, not constant", kind("kc: i32") == set() and "readonly" in tok("kc: i32")[2], tok("kc: i32"))
+            check("styles: a static local is static", kind("ls: i32") == {"static"}, tok("ls: i32"))
+            check("styles: a static field is static", kind("ss: i32") == {"static"}, tok("ss: i32"))
+            check("styles: a file-scope var is global", kind("gv: i32") == {"global"}, tok("gv: i32"))
+            check("styles: a file-scope const is global and readonly", kind("gc: i32") == {"global"} and "readonly" in tok("gc: i32")[2], tok("gc: i32"))
+            check("styles: a file-scope thread is threadLocal, not static", kind("gt: i32") == {"threadLocal"}, tok("gt: i32"))
+            check("styles: a thread field is threadLocal, not static", kind("tl: i32") == {"threadLocal"}, tok("tl: i32"))
+            check("styles: an eval field is constant only", kind("ev: i32") == {"constant"}, tok("ev: i32"))
             check("styles: a call to a panic function panics (asked for)", "panics" in tok("risky(1)")[2], tok("risky(1)"))
         else:
             check("styles: panics not sent unless asked", "panics" not in tok("risky(1)")[2], tok("risky(1)"))

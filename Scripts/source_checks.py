@@ -4,6 +4,7 @@
     source_checks.py submodules [--tree REV]
     source_checks.py paths (--staged | --range BASE..HEAD)
     source_checks.py format --kfmt KFMT (--staged | --files-from FILE)
+    source_checks.py duck [--staged | --update]
 
 submodules  every path .gitmodules names is a submodule in the index, or in REV's
             tree. A worktree links those paths to another checkout; `git add -A`
@@ -20,6 +21,14 @@ paths       no added line names an absolute path into one machine: a home
 format      the Kairo sources outside Tests/ that are not generated are as kfmt
             writes them. Tests are left alone: many pin line:col positions. A file
             kfmt refuses (it does not parse) is reported and passes.
+
+duck        no toolchain file (.k under Compiler/, Analyzer/, Linker/ or Extras/) gains a
+            generic parameter bounded by `type` (`<T: type>`). The existing sites are
+            counted per file in Scripts/duck_generics_baseline.txt; a count above it, or
+            a file with a site that the baseline lacks, fails. Comments and strings do
+            not count. A lower count passes with a note to lower the baseline;
+            --update rewrites it and refuses to raise any count. --staged reads the
+            staged versions of the staged files.
 
 Exit 1 when the check fails. Under GitHub Actions each finding is also an annotation.
 """
@@ -133,6 +142,52 @@ def kfmt_check(kfmt, files):
     return sorted(f for f in files if f in listed), refused
 
 
+# --- duck generics --------------------------------------------------------------
+
+DUCK_BASELINE = "Scripts/duck_generics_baseline.txt"
+DUCK_DIRS = ("Compiler/", "Analyzer/", "Linker/", "Extras/")
+DUCK_PARAM = re.compile(r"[<,]\s*\w+\s*:\s*type\s*[>,]")
+STRING_OR_COMMENT = re.compile(r'"(?:\\.|[^"\\\n])*"|//[^\n]*')
+
+
+def duck_count(text):
+    """`: type` generic parameters in TEXT, comments and string literals left out."""
+    return len(DUCK_PARAM.findall(STRING_OR_COMMENT.sub("", text)))
+
+
+def duck_tree(files, read):
+    """{path: count} over the toolchain .k FILES (READ(path) gives the text), zero counts left out."""
+    out = {}
+    for f in files:
+        if f.endswith(".k") and f.startswith(DUCK_DIRS):
+            n = duck_count(read(f))
+            if n:
+                out[f] = n
+    return out
+
+
+def duck_baseline():
+    with open(os.path.join(ROOT, DUCK_BASELINE)) as fh:
+        return {p: int(n) for p, n in (l.rsplit(None, 1) for l in fh if l.strip())}
+
+
+def duck_write(counts):
+    with open(os.path.join(ROOT, DUCK_BASELINE), "w") as fh:
+        fh.writelines(f"{p} {counts[p]}\n" for p in sorted(counts))
+
+
+def duck_read_worktree(f):
+    try:
+        with open(os.path.join(ROOT, f), errors="ignore") as fh:
+            return fh.read()
+    except OSError:
+        return ""
+
+
+def duck_read_index(f):
+    return git("show", ":" + f, check=False)
+
+
 # --- command line ---------------------------------------------------------------
 
 def main():
@@ -149,7 +204,38 @@ def main():
     g = f.add_mutually_exclusive_group(required=True)
     g.add_argument("--staged", action="store_true")
     g.add_argument("--files-from", help="a file of repository paths, one a line")
+    d = sub.add_parser("duck")
+    g = d.add_mutually_exclusive_group()
+    g.add_argument("--staged", action="store_true")
+    g.add_argument("--update", action="store_true")
     a = ap.parse_args()
+
+    if a.check == "duck":
+        try:
+            base = duck_baseline()
+        except OSError:
+            base = {}
+            if not a.update:
+                sys.exit(f"source_checks: {DUCK_BASELINE} is missing; create it with `duck --update`")
+        if a.staged:
+            now = duck_tree(staged(), duck_read_index)
+            base = {p: base.get(p, 0) for p in now}
+        else:
+            now = duck_tree(git("ls-files", "-z", "--", *DUCK_DIRS).split("\0"), duck_read_worktree)
+        bad = {p: n for p, n in now.items() if n > base.get(p, 0)}
+        if a.update:
+            if bad and base:
+                sys.exit("source_checks: --update refuses to raise a count: " + ", ".join(sorted(bad)))
+            duck_write(now)
+            return 0
+        for p, n in sorted(bad.items()):
+            print(f"{p}: {n} `: type` generic parameter(s), baseline {base.get(p, 0)}; "
+                  "a toolchain file may not gain a `: type` parameter; give the parameter a bound")
+            annotate("duck generics", p, None, "a toolchain file may not gain a `: type` parameter; give the parameter a bound")
+        lower = [p for p, n in base.items() if not a.staged and now.get(p, 0) < n]
+        if lower:
+            print(f"note: {len(lower)} file(s) are below the baseline; lower it with `source_checks.py duck --update`")
+        return 1 if bad else 0
 
     if a.check == "submodules":
         bad = submodule_problems(a.tree)

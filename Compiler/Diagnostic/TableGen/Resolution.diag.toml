@@ -1322,9 +1322,9 @@ group = "member-lookup"
     needs.
 
     `: type` (`fn <T: type> render(x: T)`) is the c++ rule: every access through the parameter is
-    accepted here and checked in each instantiation, as c++ checks a template. it is a transitional
-    regime, on by default (`-fno-duck-generics` turns it off), and is
-    going away; a bound is the fix.
+    accepted here and checked in each instantiation, as c++ checks a template. it is off by
+    default: user code that writes `: type` gets SC198E. only the toolchain's own build turns it on;
+    a bound is the fix.
     """
 
     [R051.N]
@@ -1699,27 +1699,6 @@ group = "enums"
 [R068]
 brief = "plain import reaches a file beside the importer"
 group = "import"
-
-    [R068.W]
-    explain = """
-    # plain import reaches a file beside the importer
-
-    `import foo` looks only in the libraries and search directories (`-I`, the working directory,
-    std, builtin). the importing file's own directory is not searched; it is
-    spelled out: `import self::foo`. this import found nothing in the search directories but
-    found `foo` beside the importing file, so it still resolves there, with this warning, while
-    existing code migrates. it will become an error.
-
-    ```kairo
-    // app/main.k, with app/util.k beside it
-    import util;         // warning: write 'self::util'
-    import self::util;   // the file beside this one
-    ```
-
-    ## how to fix
-    apply the fix-it: insert `self::` after `import`. for a file under the module root instead,
-    write `module::foo`.
-    """
 
     [R068.E]
     explain = """
