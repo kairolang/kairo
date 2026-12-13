@@ -17,7 +17,7 @@ import self::inputs::counted::*
 struct Unit {
 }
 
-fn <E impl Elem> stable_block(const tag: string) requires E impl Copyable {
+fn <E impl Elem> stable_block(const tag: string) requires E impl Copyable && E impl Default {
     reset()
     {
         var v = Vector<E>::with_capacity(128)

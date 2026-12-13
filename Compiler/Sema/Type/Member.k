@@ -1221,6 +1221,11 @@ pub class <T: type> MemberTyping {
         n->resolved_op = r.decl
         n->op_via_free = r.via_free
         r.ded.bind_from_record(recv)
+        if !self.dyn()->check_forwarded_bounds(n, r.decl, &r) {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
         self.dyn()->finish_call_args(unwrap!(r.decl), &args, &r)
         // Already through the receiver's generic args: bind_from_record
         // seeded r.ded, and call_result_type substitutes a dependent
@@ -1614,6 +1619,11 @@ pub class <T: type> MemberTyping {
         n->resolved_op = r.decl
         n->op_via_free = r.via_free
         r.ded.bind_from_record(recv)
+        if !self.dyn()->check_forwarded_bounds(n, r.decl, &r) {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
         self.dyn()->finish_call_args(unwrap!(r.decl), args, &r)
         // Registers a generic winner's instance, as _type_subscript_op does.
         self.dyn()->call_result_type(unwrap!(r.decl), &r)

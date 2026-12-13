@@ -1605,9 +1605,19 @@ pub class <T: type> CallTyping {
     /// T impl Loud` in `class <T> Box`) is held the same way: `b->get()`
     /// with `b: *Box<U>` needs U's bounds to grant Loud. The receiver binds
     /// T := U (Deduction::bind_from_record) before this runs.
-    fn check_forwarded_bounds(self, n: *CallExpr, f: *FunctionDecl?, r: *OvlResult) -> bool {
+    ///
+    /// The bounds of the extension declaring `f` come first
+    /// (check_extension_bounds): `a == b` or `a.same(b)` with `a: Box<U>`
+    /// and the member in `extend <T impl Eq> Box<T>` needs U's bounds to
+    /// grant Eq too. Every member form calls this: a call, an operator, a
+    /// subscript, an `op as` cast.
+    fn check_forwarded_bounds(self, n: *Expr?, f: *FunctionDecl?, r: *OvlResult) -> bool {
         if f == &null {
             return true
+        }
+
+        if !self.check_extension_bounds(n, f, &r->ded) {
+            return false
         }
 
         var *fd         = unsafe (f as *Decl)
@@ -1686,8 +1696,8 @@ pub class <T: type> CallTyping {
     /// (check_forwarded_bounds). `ded` binds the extension's parameters
     /// from the receiver (Deduction::bind_from_extension). True when `f` is
     /// no extension's member; false on the first bound not granted,
-    /// reported at `at` and naming `f`.
-    fn check_extension_bounds(self, at: *Expr, f: *FunctionDecl?, ded: *Deduction) -> bool {
+    /// reported at `at` unless it is null, naming `f`.
+    fn check_extension_bounds(self, at: *Expr?, f: *FunctionDecl?, ded: *Deduction) -> bool {
         var *ext? = decl_extension_of(f)
         if ext == &null {
             return true

@@ -2347,6 +2347,7 @@ codegen/requires/is_same_unifies_run.k	requires	intrinsics,generics.instantiatio
 codegen/requires/member_impl_bound_ops_run.k	requires	iface.conformance,ops.overloading,iface.assoc-types
 codegen/requires/member_impl_bound_run.k	requires	iface.conformance,extend
 codegen/requires/member_requires_generic_caller_run.k	requires	resolve.members,iface.conformance
+codegen/requires/operator_requires_generic_caller_run.k	requires	ops.overloading,ops.subscript,conv.casts
 codegen/requires/overload_constrained_run.k	expr.overloads	requires,cxx.templates
 codegen/requires/overload_constrained_value_run.k	requires	expr.overloads,cxx.templates
 codegen/requires/overload_derives_ranked_run.k	requires	expr.overloads,class.virtual
@@ -3891,6 +3892,7 @@ sema/check/op_in_tuple_yield.k	iter.for-loops	tuples,match.patterns
 sema/check/op_in_yield_forms_agree.k	iter.for-loops	ops.overloading
 sema/check/opaque_param_ops.k	iface.conformance	resolve.members,ops.builtin,null.operators
 sema/check/open_enum_default_arm.k	match.patterns	enum.plain
+sema/check/operator_requires_generic_caller.k	requires	ops.overloading,ops.subscript,conv.casts,iface.conformance
 sema/check/out_of_line_definition_visibility.k	resolve.redecl	resolve.visibility,class.out-of-line
 sema/check/out_of_line_generic_args.k	class.out-of-line	resolve.redecl,parse.decl,generics.instantiation
 sema/check/out_of_line_generic_segment_args.k	class.out-of-line	resolve.redecl,generics.instantiation,diag.registry

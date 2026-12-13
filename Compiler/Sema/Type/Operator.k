@@ -1022,6 +1022,12 @@ pub class <T: type> OperatorTyping {
     /// counts as not found, silently: C++20's rule for the operators it
     /// rewrites (`!=` from `==`, `<` from `<=>`), where a viable rewritten
     /// candidate wins over a non-viable direct one.
+    ///
+    /// `check_only`: the operator stays deferred (an extension's or a free
+    /// one on a dependent record, spelled per instance), so nothing is
+    /// recorded on `n`; the winner is resolved only for its bounds
+    /// (check_forwarded_bounds). Null always; `found` as for viable_only,
+    /// and `n` poisoned when a bound is not granted.
     fn resolve_user_op(self,
                        n:            *Expr,
                        k0:           TokenKind,
@@ -1034,7 +1040,8 @@ pub class <T: type> OperatorTyping {
                        const label:  string,
                        found:        *bool,
                        viable_only:  bool = false,
-                       copy_recv:    bool = false) -> *Type? {
+                       copy_recv:    bool = false,
+                       check_only:   bool = false) -> *Type? {
         *found = false
         if recv_ty == &null {
             return &null
@@ -1137,7 +1144,15 @@ pub class <T: type> OperatorTyping {
             }
         }
 
-        if viable_only && !self.dyn()->ovl.any_viable(&cands, &margs, true, &frees, &fargs, rcv) {
+        if (viable_only || check_only)
+            && !self.dyn()->ovl.any_viable(
+                &cands,
+                &margs,
+                true,
+                &frees,
+                &fargs,
+                rcv,
+            ) {
             *found = false
             return &null
         }
@@ -1163,16 +1178,16 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
-        // A dependent slice's operator (the operand's own, or its array's
-        // view or vector's conversion) comes from a bounded extension
-        // (`extend <T impl Eq> Slice<T>`): the caller's bounds must grant
-        // it, as for a generic callee, or `[T; 4] == [T; 4]` in `fn <T>`
-        // would pass here and fail per instance.
-        if rcv != &null
-            && unwrap!(rcv)->is_dependent()
-            && self.dyn()->tu.is_slice(rcv)
-            && !self.dyn()->check_extension_bounds(n, r.decl, &r.ded) {
+        // The operator's bounds (a bounded extension's, `extend <T impl Eq>
+        // Box<T>`, or the member's own clause) are the caller's to grant,
+        // as for a call, or `a == b` in `fn <T>` would pass here and fail
+        // per instance.
+        if !self.dyn()->check_forwarded_bounds(n, r.decl, &r) {
             self.dyn()->poison_only(n)
+            return &null
+        }
+
+        if check_only {
             return &null
         }
 
@@ -1933,6 +1948,16 @@ pub class <T: type> OperatorTyping {
                 return &null
             }
 
+            // An extension's or a free operator on a dependent record stays
+            // deferred, but its bounds are this body's to grant.
+            if own_op
+                && self._is_dependent(lt)
+                && self.dyn()->tu.record_decl(lt) != &null
+                && !self._record_declares_op(k, lt, rt)
+                && !self._deferred_op_bounds_ok(n, k, lt, rt) {
+                return &null
+            }
+
             // A dependent record's own operator (`self - other` in `class
             // <T> Q`): a viable one is found as on any record, so the result
             // has its declared type and a local deduced from it has one. Left
@@ -2609,6 +2634,11 @@ pub class <T: type> OperatorTyping {
             return &null
         }
 
+        if !self.dyn()->check_forwarded_bounds(n, r.decl, &r) {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
         self.dyn()->finish_call_args(unwrap!(r.decl), &args, &r)
         var rt_out: *Type? = self.dyn()->call_result_type(unwrap!(r.decl), &r)
         self._record(n, &r, false)
@@ -2852,6 +2882,78 @@ pub class <T: type> OperatorTyping {
         }
 
         return true
+    }
+
+    /// The bounds of `n`'s operator on dependent record `lt` when it stays
+    /// deferred (an extension's `op ==` in `extend <T impl Eq> Box<T>`, or
+    /// a free one): `a == b` with `a: Box<U>` needs U's bounds to grant
+    /// them, as `a.op ==(b)` does. The operator itself, else the first
+    /// derived source that answers (`!=` from `op ==`). False when a bound
+    /// is not granted, reported at `n`.
+    priv fn _deferred_op_bounds_ok(self,
+                                   n:  *BinaryOperatorExpr,
+                                   k:  TokenKind,
+                                   lt: *Type,
+                                   rt: *Type) -> bool {
+        var *e = unsafe (n as *Expr)
+        if self._deferred_source_found(
+            n,
+            k,
+            self._label(n->op_token),
+            lt,
+            rt,
+            e,
+        ) {
+            return !e->is_poisoned()
+        }
+
+        for var d: usize = 0; OperatorFacts::derived_source(k, d, false) != TokenKind::TkUnknown; ++d {
+            var src = OperatorFacts::derived_source(k, d, false)
+            if self._deferred_source_found(
+                n,
+                src,
+                if (src == TokenKind::OpEqualEqual) => ("op ==") else => "op <=>",
+                lt,
+                rt,
+                e,
+            ) {
+                return !e->is_poisoned()
+            }
+        }
+
+        return true
+    }
+
+    /// One operator of _deferred_op_bounds_ok, resolved check-only: true
+    /// when a candidate answered (its bounds then checked, `e` poisoned
+    /// when one is not granted).
+    priv fn _deferred_source_found(self,
+                                   n:           *BinaryOperatorExpr,
+                                   k:           TokenKind,
+                                   const label: string,
+                                   lt:          *Type,
+                                   rt:          *Type,
+                                   e:           *Expr) -> bool {
+        var found         = false
+        var args: [*Expr]
+        args.push(n->rhs)
+        self.resolve_user_op(
+            e,
+            k,
+            TokenKind::TkUnknown,
+            n->lhs,
+            lt,
+            rt,
+            args,
+            -1,
+            label,
+            &found,
+            false,
+            false,
+            true,
+        )
+
+        return found
     }
 
     /// `1 + DEV_MASK!`: the C macro on the right has a C type of its own, as
@@ -3226,6 +3328,11 @@ pub class <T: type> OperatorTyping {
         }
 
         if r.outcome != OvlOutcome::Selected {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
+        if !self.dyn()->check_forwarded_bounds(n, r.decl, &r) {
             self.dyn()->poison_only(n)
             return &null
         }

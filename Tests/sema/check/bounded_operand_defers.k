@@ -12,7 +12,7 @@
 pub interface Scalable {
     fn scale(const self, factor: i32) -> i32
 }
-fn <T impl Scalable> has(x: T, xs: [T]) -> bool { return x in xs }
+fn <T impl Scalable> has(x: T, xs: [T]) -> bool requires T impl Eq { return x in xs }
 fn <T impl Scalable> pick(a: T?, b: T) -> T { return a ?? b }
 fn <T impl Scalable> same(a: *T, b: *T) -> bool { return a === b }
 fn <T impl Scalable> plain(a: T, b: T) -> bool { return a == b }

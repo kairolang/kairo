@@ -952,6 +952,16 @@ pub class <T: type> CastTyping {
                     return &null
                 }
 
+                // `s as [E]` in `fn <E>`: the slice's `op as` requires E
+                // impl Copyable, which E's bounds must grant. A dependent
+                // source binds nothing in resolve (defer mode), so the
+                // clause's T := E comes from the source here.
+                r.ded.bind_from_record(self.dyn()->tu.strip_nullable(src))
+                if !self.dyn()->check_forwarded_bounds(n, r.decl, &r) {
+                    self.dyn()->poison_only(n)
+                    return &null
+                }
+
                 n->resolved_op = r.decl
                 n->op_via_free = r.via_free
                 // A generic extension's operator: the instance its call's
