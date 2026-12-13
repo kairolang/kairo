@@ -1201,6 +1201,22 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             call->dep_args = unwrap!(bo)->op_dep_args
         }
 
+        // A concrete tuple's `==` goes through its Eq row, which
+        // ConformanceChecking::_check_tuple_eq recorded; ExtensionLowering
+        // takes the witness from it.
+        if bo != &null && !via_free {
+            var tu   = TypeUtil(self.sc)
+            var *x?  = tu.object_of(recv->type_)
+            var *eq? = tu.eq_iface()
+            if x != &null
+                && !unwrap!(x)->is_dependent()
+                && eq != &null
+                && tu.is_tuple(x)
+                && tu.is_tuple_requirement(decl) {
+                call->witness_row = self.sc->instances->row_find(unwrap!(x), eq)
+            }
+        }
+
         if self._record {
             self.made.push(call)
         }

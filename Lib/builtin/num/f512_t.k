@@ -641,28 +641,9 @@ extend F512 impl FromStr {
         return r
     }
 
-    /// `from_str`, writing into `err` why `s` is not a float: the byte the
-    /// parse stopped at (`Empty` for an empty `s`).
-    static fn from_str_reason(const s: string, @inout err: ParseError) -> F512? {
-        var v:    u512  = 0
-        var stop: usize = 0
-        err = ParseError { at: 0, kind: ParseErrorKind::None }
-        if !sf_parse_bits(F512::fmt_(), s.data(), s.size(), &v, &stop) {
-            err = F512::parse_error_(s, stop)
-            var none: F512? = null
-            return none
-        }
-
-        var r = F512()
-        r.bits = v
-        return r
-    }
-}
-
-extend F512 {
     /// The value `s` spells; raises a `ParseError` at the byte the parse
     /// stopped at when it is not a float (`Empty` for an empty `s`).
-    pub static fn try_from_str(const s: string) panic(ParseError) -> F512 {
+    static fn try_from_str(const s: string) panic(ParseError) -> F512 {
         var v:    u512  = 0
         var stop: usize = 0
         if !sf_parse_bits(F512::fmt_(), s.data(), s.size(), &v, &stop) {
@@ -673,7 +654,9 @@ extend F512 {
         r.bits = v
         return r
     }
+}
 
+extend F512 {
     /// Why `s` is not a float, the parse having stopped at byte `stop`.
     priv static fn parse_error_(const s: string, stop: usize) -> ParseError {
         var at = if stop > (u32::MAX as usize) => u32::MAX else => stop as u32

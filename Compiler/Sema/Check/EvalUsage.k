@@ -1327,6 +1327,12 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             return true
         }
 
+        if self.tu.is_tuple_requirement(n->resolved_op)
+            && n->lhs != &null
+            && self._tuple_eq_eval(self.tu.object_of(n->lhs->type_), 0) {
+            return true
+        }
+
         if n->resolved_op != &null
             && isa_and_present<Declarations::FunctionDecl>(n->resolved_op)
             && !cast<Declarations::FunctionDecl>(unwrap!(n->resolved_op))->is_eval() {
@@ -1334,6 +1340,32 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
                 n->range,
                 cast<Declarations::FunctionDecl>(unwrap!(n->resolved_op)),
             )
+        }
+
+        return true
+    }
+
+    /// A tuple's `==` is eval where every element compares by its builtin
+    /// `==` (a primitive or a pointer, whose operator no extension can
+    /// declare) or is such a tuple: the backend's `==` for a tuple is
+    /// constexpr and compares those elements in place (EmitWitness::
+    /// _tuple_member). A record element's `==` goes through its witness,
+    /// which is not.
+    priv fn _tuple_eq_eval(self, t: *Type?, depth: u32) -> bool {
+        if t == &null || !self.tu.is_tuple(t) || depth > 64 {
+            return false
+        }
+
+        var elems = self.tu.tuple_elems(t)
+        for var i: usize = 0; i < elems.size(); ++i {
+            var *e? = self.tu.object_of(elems[i])
+            if self.tu.kind_of(e) != BuiltinKind::COUNT || self.tu.pointee(e) != &null {
+                continue
+            }
+
+            if !self._tuple_eq_eval(e, depth + 1) {
+                return false
+            }
         }
 
         return true

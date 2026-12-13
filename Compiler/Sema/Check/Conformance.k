@@ -662,6 +662,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             }
         }
 
+        if e->kind == ExprKind::BinaryOperatorExpr {
+            self._check_tuple_eq(cast<BinaryOperatorExpr>(e))
+        }
+
         if e->kind != ExprKind::CallExpr {
             self._check_fn_value(e)
             self._check_copy_value(e)
@@ -678,6 +682,32 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         self._check_copy_call(c)
         self._check_member_requires(c)
         return true
+    }
+
+    /// `a == b` / `a != b` on a concrete tuple, bound to Eq's `op ==`
+    /// (OperatorTyping): the tuple must be Eq, which it is where every
+    /// element is. The row is recorded here, and OperatorLowering hands it
+    /// to the call it makes (CallExpr::witness_row).
+    priv fn _check_tuple_eq(self, b: *BinaryOperatorExpr) {
+        if b->lhs == &null || b->lhs->type_ == &null {
+            return
+        }
+
+        var *x? = self.tu.object_of(b->lhs->type_)
+        if !self._is_tuple_slot(x, b->resolved_op) {
+            return
+        }
+
+        var *iface? = self.tu.eq_iface()
+        if iface == &null {
+            return
+        }
+
+        var *row? = self.conforms(x, iface)
+        if row == &null || !row->ok {
+            self._report(b->range, &null, unwrap!(x), iface, row)
+            b->poison()
+        }
     }
 
     /// The instance of the generic operator operator node `e` resolved
@@ -6648,6 +6678,25 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                     )
                 }
             }
+
+            // A tuple's element-wise witness calls each element's witness
+            // of this interface, so their rows come with it.
+            var elementwise = false
+            if self.tu.is_tuple(x) {
+                for var i: usize = 0; i < row.witnesses.size(); ++i {
+                    elementwise = elementwise || self._is_tuple_slot(x, row.witnesses[i])
+                }
+            }
+
+            if elementwise {
+                var elems = self.tu.tuple_elems(self._canon(x))
+                for var i: usize = 0; i < elems.size(); ++i {
+                    var *er? = self.conforms(elems[i], iface)
+                    if er != &null && unwrap!(er)->ok && !(unwrap!(er) in brows) {
+                        brows.push(unwrap!(er))
+                    }
+                }
+            }
         }
 
         row.bound_rows = self._view(&brows)
@@ -7651,6 +7700,10 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                                    iface: *Type,
                                    idecl: *Declarations::InterfaceDecl?,
                                    m:     *Declarations::FunctionDecl) -> *Decl? {
+        if self._is_tuple_slot(x, m) {
+            return if (self._tuple_element_miss(x, iface) == usize::MAX) => (m) else => &null
+        }
+
         if !m->is_operator && self._is_std_hash_slot(x, idecl, m) {
             return m
         }
@@ -7707,6 +7760,44 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         return if (got != &null && got == self._canon(want)) => (m) else => &null
+    }
+
+    /// `m` on `x` is met element-wise: `x` a concrete tuple, `m` Eq's
+    /// `op ==` or the Hash lang item's `hash` (TypeUtil::is_tuple_requirement).
+    priv fn _is_tuple_slot(self, x: *Type?, m: *Decl?) -> bool {
+        var *c? = self._canon(x)
+        return c != &null
+            && !unwrap!(c)->is_dependent()
+            && self.tu.is_tuple(c)
+            && self.tu.is_tuple_requirement(m)
+    }
+
+    /// The first element of tuple `x` that does not conform to `iface`, or
+    /// usize::MAX when every one does: a tuple is Eq or Hash exactly where
+    /// its elements are, and the requirement then stands as its own witness
+    /// (EmitWitness spells the element-wise body). `conforms` resets the
+    /// per-match state an outer `_implementation` is still reading, so it
+    /// is put back.
+    priv fn _tuple_element_miss(self, x: *Type?, iface: *Type?) -> usize {
+        var *hidden?    = self._hidden
+        var *found_on?  = self._found_on
+        var *rival?     = self._rival
+        var *rival_for? = self._rival_for
+        var miss        = usize::MAX
+        var elems       = self.tu.tuple_elems(self._canon(x))
+        for var i: usize = 0; i < elems.size(); ++i {
+            var *r? = self.conforms(elems[i], iface)
+            if r == &null || !r->ok {
+                miss = i
+                break
+            }
+        }
+
+        self._hidden    = hidden
+        self._found_on  = found_on
+        self._rival     = rival
+        self._rival_for = rival_for
+        return miss
     }
 
     /// The result of builtin operator `k` on `c` with `arity` operands
@@ -8635,6 +8726,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var req:    *Declarations::FunctionDecl?  = null
         var areq:   *Declarations::TypeAliasDecl? = null
         var asrc:   *Type?                        = null
+        var rsrc:   *Type?                        = null
         if row != &null {
             var decls: [*Decl]
             var srcs:  [*Type]
@@ -8671,6 +8763,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
                 }
 
                 req     = f
+                rsrc    = if (srcs[i] != &null) => (srcs[i]) else => row->iface
                 missing = self._req_name(req)
                 break
             }
@@ -8912,6 +9005,16 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             msg = f"'{xs}' does not conform to '{is}' here: '{missing}' is implemented by an extension this file does not import"
         } else if missing.size() > 0 {
             msg = f"'{xs}' does not conform to '{is}': no member '{missing}' with the requirement's signature"
+        }
+
+        // A tuple misses `==` or `hash` only through an element: name it.
+        if req != &null && self._is_tuple_slot(x, req) {
+            var mi = self._tuple_element_miss(x, rsrc)
+            if mi != usize::MAX {
+                var es = self.tu.str(self.tu.tuple_elems(self._canon(x))[mi])
+                var ss = self.tu.str(rsrc)
+                msg = f"'{xs}' does not conform to '{is}': element {mi}, '{es}', does not conform to '{ss}'"
+            }
         }
 
         var d = self.sc->diag->report(DiagID::SC162E, at.start, msg.copy())

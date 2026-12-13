@@ -2198,6 +2198,23 @@ pub class <T: type> OperatorTyping {
             // plain enums; a record compares only through its own `op ==`, and
             // an ADT enum that declares none by its tags.
             if self._is_equality(k) {
+                // Two values of one concrete tuple type compare through Eq's
+                // `op ==`, met element-wise; ConformanceChecking checks the
+                // elements and gives the call its row.
+                if lt == rt && !self._is_dependent(lt) && self.dyn()->tu.is_tuple(lt) {
+                    var *eq? = self.dyn()->tu.eq_requirement()
+                    if eq != &null {
+                        n->resolved_op = eq
+                        n->op_via_free = false
+                        n->op_instance = &null
+                        if self._is_inequality(k) {
+                            n->op_rewrite = OpRewrite::Not
+                        }
+
+                        return self.dyn()->tu.builtin(BuiltinKind::Bool)
+                    }
+                }
+
                 if self._is_plain_record(lt) || self._is_plain_record(rt) {
                     var *rec = if (self._is_plain_record(lt)) => (lt) else => rt
                     self.dyn()->fail(

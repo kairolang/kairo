@@ -17,7 +17,7 @@ struct Wide {
 
 extend Wide impl FromStr {
     static fn from_str(const s: string) -> Wide? = Wide { a: s.size() as u64, b: 0, c: 0, d: 0 }
-    static fn from_str_reason(const s: string, @inout err: ParseError) -> Wide? = Wide { a: 1, b: 0, c: 0, d: 0 }
+    static fn try_from_str(const s: string) panic(ParseError) -> Wide = Wide { a: 1, b: 0, c: 0, d: 0 }
 }
 
 fn wide(const s: string) -> bool {

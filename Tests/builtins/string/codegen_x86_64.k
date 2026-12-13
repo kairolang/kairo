@@ -11,14 +11,16 @@ struct Small {
 
 extend Small impl FromStr {
     static fn from_str(const s: string) -> Small? {
-        var err = ParseError { at: 0, kind: ParseErrorKind::None }
-        return Small::from_str_reason(s, &err)
+        try {
+            return Small::try_from_str(s)
+        } catch {
+            return null
+        }
     }
 
-    static fn from_str_reason(const s: string, @inout err: ParseError) -> Small? {
+    static fn try_from_str(const s: string) panic(ParseError) -> Small {
         if s.is_empty() {
-            err.kind = ParseErrorKind::Empty
-            return null
+            panic ParseError { at: 0, kind: ParseErrorKind::Empty }
         }
 
         return Small { v: s.size() as u32 }

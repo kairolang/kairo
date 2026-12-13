@@ -111,6 +111,7 @@ import AST::Node::Declarations::{
     FunctionDecl,
     InterfaceDecl,
     ParamDecl,
+    StructDecl,
     TypeAliasDecl,
 }
 import AST::Node::Types::{
@@ -938,6 +939,24 @@ pub class EmitWitness {
                 x,
             )
 
+            // A tuple's `==` / `hash`, met element-wise
+            // (ConformanceChecking::_tuple_element_miss).
+            if decl_is_requirement(w) && self._tuple_slot(unwrap!(row), unwrap!(m)) {
+                // `==` over builtin elements is constexpr, so an eval compare
+                // evaluates (EvalUsageChecking::_tuple_eq_eval). Not over any
+                // other: a constexpr function that can never be constant is
+                // an error under --cxx-std=c++20.
+                var cdecl = self._member_decl(
+                    m,
+                    if (subs[i] != &null) => (subs[i]) else => subst,
+                    x,
+                    m->is_operator && self._tuple_constexpr(unwrap!(row), unwrap!(m), 0),
+                )
+
+                self._tuple_member(unwrap!(row), unwrap!(m), cdecl)
+                continue
+            }
+
             // The requirement as its own witness: the conformer's builtin
             // operator (ConformanceChecking::_native_implementation).
             if decl_is_requirement(w) && m->is_operator {
@@ -1192,6 +1211,142 @@ pub class EmitWitness {
         return hd != &null && owner != &null && Speller::rep(owner) == Speller::rep(hd)
     }
 
+    /// The tuple record `row`'s conformer is an instance of, or null.
+    priv fn _tuple_decl(self, row: *ConformanceRow) -> *StructDecl? {
+        var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(row->conformer))
+        if rt == &null || rt->decl == &null {
+            return &null
+        }
+
+        var *sd? = dyn_cast_if_present<StructDecl>(
+            Speller::rep(decl_pattern(Speller::rep(rt->decl))),
+        )
+
+        return if (sd != &null && sd->tuple_arity > 0) => (sd) else => &null
+    }
+
+    /// `m` on `row` is met element-wise: a tuple conformer, `m` Eq's `op ==`
+    /// or the Hash lang item's `hash` (ConformanceChecking::_is_tuple_slot).
+    /// Any other requirement a tuple meets with itself (Copyable's `copy`,
+    /// through its copy constructor) keeps its own spelling.
+    priv fn _tuple_slot(self, row: *ConformanceRow, m: *FunctionDecl) -> bool {
+        if self._tuple_decl(row) == &null {
+            return false
+        }
+
+        if m->is_operator {
+            return OperatorFacts::op_kind(m) == TokenKind::OpEqualEqual
+        }
+
+        return self._is_lang_slot(m, WellKnownType::Hash)
+    }
+
+    /// Element `t` of tuple `row` meets requirement `m` with the requirement
+    /// itself, a builtin's own operator, per its row in `row`'s bound_rows.
+    /// Not a nested tuple: its `==` is no C++ operator.
+    priv fn _native_in(self, row: *ConformanceRow, t: *Type?, m: *FunctionDecl) -> bool {
+        for var i: usize = 0; i < row->bound_rows.size(); ++i {
+            var *br = row->bound_rows[i]
+            if br == &null || canon_unqual(br->conformer) != canon_unqual(t) {
+                continue
+            }
+
+            if self._tuple_decl(br) != &null { // a tuple's goes through its own witness.
+                return false
+            }
+
+            for var j: usize = 0; j < br->reqs.size() && j < br->witnesses.size(); ++j {
+                if Speller::rep(br->reqs[j]) == Speller::rep(m) {
+                    return br->witnesses[j] != &null && decl_is_requirement(br->witnesses[j])
+                }
+            }
+        }
+
+        return false
+    }
+
+    /// Tuple `row`'s `op ==` `m` is constant: every element is compared in
+    /// place (_native_in) or is a tuple whose own `op ==` is.
+    priv fn _tuple_constexpr(self, row: *ConformanceRow, m: *FunctionDecl, depth: u32) -> bool {
+        var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(row->conformer))
+        if rt == &null || depth > 64 {
+            return false
+        }
+
+        for var i: usize = 0; i < rt->args.size(); ++i {
+            if self._native_in(row, rt->args[i], m) {
+                continue
+            }
+
+            var nested = false
+            for var k: usize = 0; k < row->bound_rows.size(); ++k {
+                var *br = row->bound_rows[k]
+                if br != &null
+                    && canon_unqual(br->conformer) == canon_unqual(rt->args[i])
+                    && self._tuple_decl(br) != &null {
+                    nested = self._tuple_constexpr(br, m, depth + 1)
+                }
+            }
+
+            if !nested {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// `decl { return ...; }` for tuple `row`'s `op ==` or `hash`: each
+    /// element through its own witness of the row's interface, in element
+    /// order. `==` stops at the first unequal element; `hash` feeds every
+    /// element to the one Hasher, so the order is part of the hash. The
+    /// element rows are the row's bound_rows, which the plan defines first.
+    priv fn _tuple_member(self, row: *ConformanceRow, m: *FunctionDecl, const decl: string) {
+        var *sd     = unwrap!(self._tuple_decl(row))
+        var *rt     = cast<RecordType>(unwrap!(canon_unqual(row->conformer)))
+        var *wi     = cast<RecordType>(unwrap!(canon_unqual(row->iface)))
+        var *idecl? = Speller::rep(decl_pattern(Speller::rep(wi->decl)))
+        var r       = LowerTargets::witness_receiver_name()
+        var arg     = "" // `op ==`'s other operand, or `hash`'s Hasher.
+        for var i: usize = 0; i < m->params.size(); ++i {
+            var *p = m->params[i]
+            if p != &null && !p->is_self {
+                arg = self._pname(m, p)
+            }
+        }
+
+        var sep  = if (m->is_operator) => (" && ") else => ", "
+        var body = ""
+        for var i: usize = 0; i < rt->args.size() && i < sd->fields.size(); ++i {
+            if i > 0 {
+                body += sep
+            }
+
+            var f = self._spell->leaf(sd->fields[i])
+            // A builtin element has no member for its witness to forward to:
+            // its own `==` is spelled in place, as its witness would.
+            if m->is_operator && self._native_in(row, rt->args[i], m) {
+                body += "(" + r + "." + f + " == " + arg + "." + f + ")"
+                continue
+            }
+
+            body += self._spell->witness_name(idecl) + self._spell->witness_args(
+                self._spell->_type(rt->args[i]),
+                row->iface,
+            ) + "::" + self._spell->witness_member_name(m)
+            if m->is_operator {
+                body += "(" + r + "." + f + ", " + arg + "." + f + ")"
+            } else {
+                body += "(&" + r + "->" + f + ", " + arg + ")"
+            }
+        }
+
+        self._cg->out()->spell(
+            Speller::at(m),
+            decl.copy() + " { return (" + body + "); }",
+        )
+    }
+
     /// The constraint under which builtin operator requirement `m` is
     /// met by `self_s`'s own operator, or "" (not an operator a builtin
     /// can have). The operand is the requirement's single parameter.
@@ -1318,7 +1473,8 @@ pub class EmitWitness {
     priv fn _member_decl(self,
                          m:            *FunctionDecl,
                          subst:        *InstanceEntry?,
-                         const self_s: string) -> string {
+                         const self_s: string,
+                         cexpr:        bool           = false) -> string {
         var *saved_i? = self._spell->self_iface
         var saved_s   = self._spell->self_spelling.copy()
         self._self_as(m, self_s)
@@ -1352,7 +1508,8 @@ pub class EmitWitness {
         self._spell->pred_subst = subst
         var head = self._spell->template_head(m)
         self._spell->pred_subst = saved_p
-        var s = head + "static " + Speller::call_conv_attr(m->call_conv) + self._ret(
+        var ce = if (cexpr) => ("constexpr ") else => ""
+        var s = head + "static " + ce + Speller::call_conv_attr(m->call_conv) + self._ret(
             m,
             subst,
         ) + " " + self._spell->witness_member_name(m) + "(" + ps

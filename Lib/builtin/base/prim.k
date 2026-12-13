@@ -47,22 +47,52 @@ prim_int_core!(usize, usize_to_text, parse_usize, v as u64)
 prim_int_core!(isize, isize_to_text, parse_isize, v as u64)
 
 extend f64 {
-    priv static inline fn text_of(v: f64, buf: unsafe *u8) -> TextRange = TextRange { start: 0, len: f64_to_text(v, buf) }
+    priv static inline fn text_of(v: f64, buf: unsafe *u8) -> TextRange = TextRange {
+        start: 0,
+        len:   f64_to_text(v, buf),
+    }
+
     priv static inline fn ascii_text(v: f64) -> bool = true
-    priv static inline fn parse_into(p: unsafe *const u8, n: usize, @inout err: ParseError) -> f64 = parse_f64(p, n, &err)
+    priv static inline fn parse_into(p:          unsafe *const u8,
+                                     n:          usize,
+                                     @inout err: ParseError) -> f64 = parse_f64(
+        p,
+        n,
+        &err,
+    )
 }
 
 extend f32 {
-    priv static inline fn text_of(v: f32, buf: unsafe *u8) -> TextRange = TextRange { start: 0, len: f32_to_text(v, buf) }
+    priv static inline fn text_of(v: f32, buf: unsafe *u8) -> TextRange = TextRange {
+        start: 0,
+        len:   f32_to_text(v, buf),
+    }
+
     priv static inline fn ascii_text(v: f32) -> bool = true
-    priv static inline fn parse_into(p: unsafe *const u8, n: usize, @inout err: ParseError) -> f32 = parse_f32(p, n, &err)
+    priv static inline fn parse_into(p:          unsafe *const u8,
+                                     n:          usize,
+                                     @inout err: ParseError) -> f32 = parse_f32(
+        p,
+        n,
+        &err,
+    )
 }
 
 extend char {
-    priv static inline fn text_of(v: char, buf: unsafe *u8) -> TextRange = TextRange { start: 0, len: char_to_utf8(v, buf) }
+    priv static inline fn text_of(v: char, buf: unsafe *u8) -> TextRange = TextRange {
+        start: 0,
+        len:   char_to_utf8(v, buf),
+    }
+
     priv static inline fn hash_word(v: char) -> u64 = v
     priv static inline fn ascii_text(v: char) -> bool = (v as u32) < 0x80
-    priv static inline fn parse_into(p: unsafe *const u8, n: usize, @inout err: ParseError) -> char = parse_char(p, n, &err)
+    priv static inline fn parse_into(p:          unsafe *const u8,
+                                     n:          usize,
+                                     @inout err: ParseError) -> char = parse_char(
+        p,
+        n,
+        &err,
+    )
 }
 
 extend bool {
@@ -87,7 +117,13 @@ extend bool {
 
     priv static inline fn hash_word(v: bool) -> u64 = if v => 1 else => 0
     priv static inline fn ascii_text(v: bool) -> bool = true
-    priv static inline fn parse_into(p: unsafe *const u8, n: usize, @inout err: ParseError) -> bool = parse_bool(p, n, &err)
+    priv static inline fn parse_into(p:          unsafe *const u8,
+                                     n:          usize,
+                                     @inout err: ParseError) -> bool = parse_bool(
+        p,
+        n,
+        &err,
+    )
 }
 
 priv macro prim_default!(T, zero) {
@@ -109,12 +145,11 @@ priv macro prim_hash!(T) {
 // temporary string, no allocation beyond the destination's own growth. The
 // buffer is two TEXT_BUF long and the text lies in its first half, so a
 // read of TEXT_BUF bytes from the text's first byte stays inside it.
-// `from_str`, `from_str_reason` and `try_from_str` run the same core,
-// `parse_into`, so they accept the same texts. A core writes `err` only on
-// failure, so each caller hands it a cleared one: `from_str` and
-// `try_from_str` a local, whose initializer is the only store on the success
-// path, and `from_str_reason` the caller's, cleared first. The cores never
-// read at or past `s.size()`, so a view is a valid argument.
+// `from_str` and `try_from_str` run the same core, `parse_into`, so they
+// accept the same texts. A core writes `err` only on failure, so each caller
+// hands it a cleared local, whose initializer is the only store on the
+// success path. The cores never read at or past `s.size()`, so a view is a
+// valid argument.
 priv macro prim_text!(T) {
     extend T impl ToString {
         inline fn op as (const self) -> string {
@@ -154,22 +189,7 @@ priv macro prim_text!(T) {
             return v
         }
 
-        static inline fn from_str_reason(const s: string, @inout err: ParseError) -> T? {
-            err   = ParseError { at: 0, kind: ParseErrorKind::None }
-            var v = T::parse_into(unsafe (s.data() as unsafe *const u8), s.size(), &err)
-
-            if err.kind != ParseErrorKind::None {
-                return null
-            }
-
-            return v
-        }
-    }
-
-    extend T {
-        /// The value `s` spells; raises a `ParseError` saying why and at
-        /// which byte when it spells none.
-        pub static inline fn try_from_str(const s: string) panic(ParseError) -> T {
+        static inline fn try_from_str(const s: string) panic(ParseError) -> T {
             var err = ParseError { at: 0, kind: ParseErrorKind::None }
             var v   = T::parse_into(unsafe (s.data() as unsafe *const u8), s.size(), &err)
 

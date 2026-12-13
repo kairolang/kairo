@@ -2656,6 +2656,124 @@ pub class TypeUtil {
         return s->fields[i]
     }
 
+    /// # what a tuple meets element-wise
+    ///
+    /// No decl gives a tuple `==` or `hash`. A concrete tuple meets Eq's
+    /// `op ==` and the Hash lang item's `hash` element by element, so it is
+    /// Eq or Hash exactly where every element is
+    /// (ConformanceChecking::_tuple_implementation), and only the tuple
+    /// types a program uses ever get a row.
+
+    /// Eq's `op ==`, read off the Hash lang item, which derives Eq; null
+    /// before Hash is bound and composed.
+    pub fn eq_requirement(self) -> *Declarations::FunctionDecl? {
+        return self._tuple_slot(true)
+    }
+
+    /// The interface `eq_requirement` comes through: Eq.
+    pub fn eq_iface(self) -> *Type? {
+        return self._tuple_slot_source(true)
+    }
+
+    /// `m` is `op ==` or `hash` of the Hash lang item's composed list.
+    pub fn is_tuple_requirement(self, m: *Decl?) -> bool {
+        if m == &null {
+            return false
+        }
+
+        var *r? = NameLookup::representative(m)
+        var *e? = self._tuple_slot(true)
+        var *h? = self._tuple_slot(false)
+        return (e != &null && NameLookup::representative(e) == r)
+            || (h != &null && NameLookup::representative(h) == r)
+    }
+
+    /// Hash's composed requirement `op ==` (`eq`) or `hash`, the latter only
+    /// in the form that takes a Hasher: a tuple feeds each element to it.
+    priv fn _tuple_slot(self, eq: bool) -> *Declarations::FunctionDecl? {
+        var i = self._tuple_slot_index(eq)
+        if i == usize::MAX {
+            return &null
+        }
+
+        return cast<Declarations::FunctionDecl>(unwrap!(self._hash_iface())->requirements.get(i)->decl)
+    }
+
+    priv fn _tuple_slot_source(self, eq: bool) -> *Type? {
+        var i = self._tuple_slot_index(eq)
+        if i == usize::MAX {
+            return &null
+        }
+
+        return unwrap!(self._hash_iface())->requirements.get(i)->source
+    }
+
+    priv fn _hash_iface(self) -> *Declarations::InterfaceDecl? {
+        if self.sc->well_known == &null {
+            return &null
+        }
+
+        var *hd? = self.sc->well_known->get(WellKnownType::Hash)
+        if hd == &null {
+            return &null
+        }
+
+        var *id? = dyn_cast_if_present<Declarations::InterfaceDecl>(
+            NameLookup::representative(hd),
+        )
+
+        if id == &null || id->compose_state != (Declarations::ComposeState::Done as u8) {
+            return &null
+        }
+
+        return id
+    }
+
+    priv fn _tuple_slot_index(self, eq: bool) -> usize {
+        var *id? = self._hash_iface()
+        if id == &null {
+            return usize::MAX
+        }
+
+        for var i: usize = 0; i < id->requirements.size(); ++i {
+            var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(
+                id->requirements.get(i)->decl,
+            )
+
+            if f == &null
+                || f->is_poisoned()
+                || !f->is_method()
+                || !f->is_const()
+                || f->generic_params.size() > 0 {
+                continue
+            }
+
+            var others: usize = 0
+            for var k: usize = 0; k < f->params.size(); ++k {
+                if f->params[k] != &null && !f->params[k]->is_self {
+                    others += 1
+                }
+            }
+
+            if others != 1 {
+                continue
+            }
+
+            if eq
+                && f->is_operator
+                && f->op_token.size() == 1
+                && f->op_token[0].kind == TokenKind::OpEqualEqual {
+                return i
+            }
+
+            if !eq && !f->is_operator && self.decl_name(f) == "hash" {
+                return i
+            }
+        }
+
+        return usize::MAX
+    }
+
     /// Element type of a vector/set/array/slice, whichever canonical form.
     fn container_elem(self, t: *Type?) -> *Type? {
         var *e? = self.element_of(t)

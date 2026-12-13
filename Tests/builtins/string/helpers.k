@@ -29,31 +29,29 @@ struct Small {
 
 extend Small impl FromStr {
     static fn from_str(const s: string) -> Small? {
-        var err = ParseError { at: 0, kind: ParseErrorKind::None }
-        return Small::from_str_reason(s, &err)
+        try {
+            return Small::try_from_str(s)
+        } catch {
+            return null
+        }
     }
 
-    static fn from_str_reason(const s: string, @inout err: ParseError) -> Small? {
+    static fn try_from_str(const s: string) panic(ParseError) -> Small {
         if s.is_empty() {
-            err.kind = ParseErrorKind::Empty
-            return null
+            panic ParseError { at: 0, kind: ParseErrorKind::Empty }
         }
 
         var v: u32   = 0
         var i: usize = 0
         for c in s {
             if c < '0' || c > '9' {
-                err.kind = ParseErrorKind::InvalidChar
-                err.at   = i as u32
-                return null
+                panic ParseError { at: i as u32, kind: ParseErrorKind::InvalidChar }
             }
 
             var d: u32 = c
             v = v * 10 + (d - 48)
             if v > 999 {
-                err.kind = ParseErrorKind::Overflow
-                err.at   = i as u32
-                return null
+                panic ParseError { at: i as u32, kind: ParseErrorKind::Overflow }
             }
 
             i += 1

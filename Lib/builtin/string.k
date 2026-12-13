@@ -1702,16 +1702,12 @@ priv fn utf8_kind_(p: unsafe *const u8, n: usize, at: usize) -> Utf8ErrorKind {
 
 /// Text to a value, in two forms that must accept the same texts:
 /// `from_str` returns null on bad input and says nothing else;
-/// `from_str_reason` also writes why into `err`, and is what
-/// `string::try_parse` raises from. A conformer writes its parser once, as
-/// `from_str_reason`, and has `from_str` call it with a local `ParseError`.
-/// Every builtin conformer also has `try_from_str`, which raises that
-/// reason; it joins this interface, in place of `from_str_reason`, once the
-/// compiler that builds this library accepts a panicking static
-/// requirement whose result names `Self`.
+/// `try_from_str` returns the value or raises a `ParseError` that says why
+/// and where. `string::parse` calls the first, `string::try_parse` the
+/// second.
 pub interface FromStr {
     static fn from_str(const s: string) -> Self?
-    static fn from_str_reason(const s: string, @inout err: ParseError) -> Self?
+    static fn try_from_str(const s: string) panic(ParseError) -> Self
 }
 
 pub interface ToString {
@@ -4153,16 +4149,9 @@ extend string {
 
     /// The value this text spells; raises a `ParseError` saying why and at
     /// which byte when it spells none.
-    pub fn <T impl FromStr> try_parse(const self) panic(ParseError) -> T {
-        var err = ParseError { at: 0, kind: ParseErrorKind::None }
-
-        var r? = T::from_str_reason(self, &err)
-        if r? {
-            return r
-        }
-
-        panic err
-    }
+    pub fn <T impl FromStr> try_parse(const self) panic(ParseError) -> T = T::try_from_str(
+        self,
+    )
 }
 
 /// Borrows the string it came from. Move-only.

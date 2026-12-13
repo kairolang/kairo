@@ -76,6 +76,7 @@ import AST::Node::Declarations::{
     LocalDtor,
     SpecKind,
     StorageClass,
+    StructDecl,
     VariableDecl,
 }
 import AST::Node::Expressions::{
@@ -86,6 +87,7 @@ import AST::Node::Expressions::{
     InitField,
     ListLiteralExpr,
     ListStorage,
+    NamedInitializerExpr,
     OffsetOfExpr,
     ParenExpr,
     StmtExpr,
@@ -1384,6 +1386,8 @@ pub class LowerSynth {
                 return LowerSynth::constant_value(c->base)
             } case ExprKind::CallExpr {
                 return LowerSynth::eval_call_on_constants(cast<CallExpr>(e))
+            } case ExprKind::NamedInitializerExpr {
+                return LowerSynth::constant_tuple(cast<NamedInitializerExpr>(e))
             } default {
                 return false
             }
@@ -1399,7 +1403,7 @@ pub class LowerSynth {
     /// still constants, so whatever it writes is its own temporaries.
     static fn eval_call_on_constants(c: *CallExpr) -> bool {
         var *f? = called_fn(c)
-        if f == &null || !f->is_eval() {
+        if f == &null || !(f->is_eval() || LowerSynth::tuple_eq_call(c, unwrap!(f))) {
             return false
         }
 
@@ -1419,6 +1423,44 @@ pub class LowerSynth {
         }
 
         return true
+    }
+
+    /// `c` is a tuple's `==` through its witness (OperatorTyping binds it to
+    /// Eq's `op ==`): on constants it is a constant, as an eval call is
+    /// (EmitWitness::_tuple_member writes it constexpr where eval may use it).
+    static fn tuple_eq_call(c: *CallExpr, f: *FunctionDecl) -> bool {
+        return c->witness_iface != &null
+            && f->is_operator
+            && f->op_token.size() == 1
+            && f->op_token[0].kind == TokenKind::OpEqualEqual
+            && LowerSynth::is_tuple_type(c->witness_self)
+    }
+
+    /// A tuple literal (TupleLowering's initializer) whose every element is
+    /// a constant_value: an aggregate, no constructor runs.
+    static fn constant_tuple(n: *NamedInitializerExpr) -> bool {
+        if !LowerSynth::is_tuple_type(n->type_) || n->fields.size() == 0 {
+            return false
+        }
+
+        for var i: usize = 0; i < n->fields.size(); ++i {
+            if !LowerSynth::constant_value(n->fields[i].value) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// `t` is a tuple: an instance of a record whose pattern has an arity.
+    static fn is_tuple_type(t: *Type?) -> bool {
+        var *r? = dyn_cast_if_present<RecordType>(canon_unqual(t))
+        if r == &null || r->decl == &null {
+            return false
+        }
+
+        var *s? = dyn_cast_if_present<StructDecl>(decl_pattern(r->decl))
+        return s != &null && s->tuple_arity > 0
     }
 
     /// `e` is `recv.m()` with m a pure accessor (is_pure_accessor) and no
@@ -1613,6 +1655,20 @@ pub class LowerSynth {
                 var *v = cast<VariantInitExpr>(e)
                 for var i: usize = 0; i < v->fields.size(); ++i {
                     if !LowerSynth::_pure(v->fields[i], acc) {
+                        return false
+                    }
+                }
+
+                return true
+            } case ExprKind::NamedInitializerExpr {
+                // A tuple literal: an aggregate, as pure as its elements.
+                var *ni = cast<NamedInitializerExpr>(e)
+                if !LowerSynth::is_tuple_type(ni->type_) {
+                    return false
+                }
+
+                for var i: usize = 0; i < ni->fields.size(); ++i {
+                    if !LowerSynth::_pure(ni->fields[i].value, acc) {
                         return false
                     }
                 }

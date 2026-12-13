@@ -403,6 +403,7 @@ builtins/string/codegen_keys_x86_64.k	lib.string	ops.semantics,lower.sequencing
 builtins/string/codegen_x86_64.k	lib.string	cg.backend,cg.options
 builtins/string/construct_state.k	lib.string	strings.literals,move.copy
 builtins/string/copy_deep_run.k	lib.string	strings.literals,move.copy
+builtins/string/from_str_reason_removed.k	lib.text-numbers	lib.string,iface.conformance
 builtins/string/fuzz_std_string.k	lib.string	cxx.std-containers,lib.bounds
 builtins/string/guard_page.k	lib.string	cxx.headers,ffi.declarations
 builtins/string/hash_state.k	lib.string	lib.map-set
@@ -2539,6 +2540,8 @@ codegen/tuple_literal_elementwise.k	tuples	conv.user,expr.calls
 codegen/tuple_literal_implicit_op_as.k	tuples	conv.user
 codegen/tuples/basic.k	tuples	move.check,iter.for-loops
 codegen/tuples/emit.k	tuples	cg.plan,cxx.view
+codegen/tuples/eq_eval_run.k	tuples	eval.constants,iface.witnesses
+codegen/tuples/eq_hash_run.k	tuples	iface.conformance,iface.witnesses,lib.map-set,lib.vector
 codegen/tuples/literal_argument_run.k	tuples	expr.overloads,null.operators
 codegen/tuples/vector_no_default_element_run.k	tuples	lib.vector,life.init
 codegen/typeof/type_position.k	expr.type-queries	parse.types,sema.core
@@ -3990,6 +3993,8 @@ sema/check/transfer_ctor.k	life.special-members	attrs,cxx.view
 sema/check/transfer_ctor_err.k	life.special-members	attrs
 sema/check/transfer_out_of_line.k	resolve.redecl	class.out-of-line,life.special-members
 sema/check/trivial_transfer.k	life.special-members	move.copy,attrs
+sema/check/tuple_element_no_eq.k	tuples	iface.conformance
+sema/check/tuple_eq_eval.k	tuples	eval.constants
 sema/check/tuple_no_default.k	life.init	tuples,generics.instantiation,life.special-members,stmt.bindings
 sema/check/tuple_nullable_element_conversion.k	tuples	conv.primitive,null.operators
 sema/check/undestroyable_unnamed_param.k	life.special-members	life.destruction
