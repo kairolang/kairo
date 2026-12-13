@@ -62,6 +62,7 @@ import module::start as sys_start
 /// The OS's number for an open object: a file descriptor, or the bits of a
 /// Windows HANDLE. A plain value: copying it copies no ownership.
 pub struct RawHandle {
+    /// The number: a file descriptor, or the bits of a Windows HANDLE.
     pub var value: isize
     //@ raw linux, posix, wasi: i32 = value as i32 <- RawHandle { value: r as isize }
     //@ raw linux: isize = value <- RawHandle { value: r }
@@ -84,12 +85,14 @@ pub class Handle {
         self._raw = raw
     }
 
+    /// Takes the handle from `other`, which is left empty.
     @move
     pub inline fn Handle(self, other: Self) {
         self._raw  = other._raw
         other._raw = RawHandle { value: -1 }
     }
 
+    /// Closes the handle, ignoring what the OS says.
     pub inline fn op finally(self) {
         if self._raw.value != -1 {
             try {

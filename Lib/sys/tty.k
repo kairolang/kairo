@@ -51,7 +51,9 @@ eval if defined!(_WIN32) {
 
 /// A terminal window, in character cells.
 pub struct Size {
+    /// The width in columns.
     pub var cols: u16
+    /// The height in rows.
     pub var rows: u16
 }
 

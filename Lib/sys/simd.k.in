@@ -49,6 +49,29 @@ eval if defined!(__x86_64__) && !defined!(__SSE2__) {
 /// and instructions for: 512 with AVX-512 BW, 256 with AVX2, 128 with SSE2,
 /// NEON, WebAssembly's SIMD or RISC-V's V, else 0 (every operation is done
 /// lane by lane). A wider vector still works, as two halves.
+///
+/// What the language's own lane forms already give has no function in this
+/// module:
+/// - construction: `__builtin_simd_splat`, a list literal, `v[i]` to read and
+///   write a lane;
+/// - arithmetic: `+ - *` (wrapping), unary `-`, `__builtin_simd_abs`, and for
+///   float lanes `/`, `__builtin_simd_sqrt`, `__builtin_simd_fma`;
+/// - bitwise and shifts: `& | ^ ~`, `<< >>` by a scalar or per lane;
+/// - comparison: `== != < <= > >=`, each giving the mask type;
+/// - masks: `__builtin_simd_select`, `& | ^ ~` on masks,
+///   `__builtin_simd_bitmask`, `__builtin_simd_any`, `__builtin_simd_all`;
+/// - ordering: `__builtin_simd_min`, `__builtin_simd_max`;
+/// - reductions: `__builtin_simd_reduce_and`, `_or`, `_add`, `_min`, `_max`;
+/// - rearrangement: `__builtin_simd_shuffle` (constant), `__builtin_simd_lookup`
+///   (by run-time indices);
+/// - conversion: `as` between lane types of one count (integer to float and
+///   back, truncating), `__builtin_bitcast` to reinterpret.
+///
+/// This module has the rest: unaligned, aligned and masked loads and stores,
+/// zero, saturating add and subtract, and-not, the first set lane and the
+/// count of a mask, interleave and reverse, widening and narrowing across
+/// counts (truncating and saturating), per-lane bit counts, gather and
+/// scatter. Each is inline: it is built at its caller's level.
 pub inline fn native_bits() -> u32 {
     eval if defined!(__AVX512BW__) {
         return 512

@@ -13,30 +13,34 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-import module::error::*
-import module::os_str::*
-import module::cold
-import module::env
 import builtin::ctypes::c_char
 import builtin::ctypes::c_wchar
+import module::cold
+import module::env
+import module::error::*
+import module::os_str::*
 
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     import os::posix::errno as posix_errno
     import os::posix::libc as posix_libc
     import os::posix::types as posix_types
 }
+
 eval if defined!(__linux__) {
     import os::linux::sys as linux_sys
     import os::linux::types as linux_types
 }
+
 eval if defined!(__APPLE__) {
     import os::darwin::libc as darwin_libc
 }
+
 eval if defined!(__FreeBSD__) {
     import os::freebsd::libc as freebsd_libc
-    import os::freebsd::types as freebsd_types
     import os::freebsd::misc as freebsd_misc
+    import os::freebsd::types as freebsd_types
 }
+
 eval if defined!(_WIN32) {
     import os::windows::misc as win_misc
     import os::windows::sys as win
@@ -47,8 +51,11 @@ eval if defined!(_WIN32) {
 
 /// An OS version. On Linux it is the kernel's; on macOS the product's.
 pub struct OsVersion {
+    /// The first number of the version.
     pub var major: u32
+    /// The second number of the version.
     pub var minor: u32
+    /// The third number of the version.
     pub var patch: u32
 }
 
@@ -98,11 +105,16 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             return temp_dir_windows()
         } else {
             var t: OsString? = env::get(OsStr::of("TMPDIR"))
-            if t != null && t.size() > 0 { return t }
+            if t != null && t.size() > 0 {
+                return t
+            }
+
             return OsString::from_bytes(b"/tmp")
         }
     }
 } else {
+    /// The directory for temporary files. A target with no OS has none: naming
+    /// it there is a compile error.
     @unavailable("a target with no OS has no file system to keep temporary files in")
     pub fn temp_dir() panic(FsError!) -> OsString {
         crash!("sys::info: temp_dir on a target with no OS")
@@ -114,14 +126,17 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 // `name` from the environment, null when it is not set or empty
 priv fn env_nonempty(name: string) -> OsString? {
     var v: OsString? = env::get(OsStr::of(name))
-    if v == null || v.size() == 0 { return null }
+    if v == null || v.size() == 0 {
+        return null
+    }
+
     return v
 }
 
 // The leading "major.minor.patch" of `text`; a part that is missing is 0.
 priv fn parse_version(text: [const u8;]) -> OsVersion {
     var parts: [u32; 3] = [0, 0, 0]
-    var k: usize = 0
+    var k:     usize    = 0
     for var i: usize = 0; i < text.size() && k < 3; ++i {
         const c = text[i]
         if c >= 0x30 && c <= 0x39 {
@@ -132,6 +147,7 @@ priv fn parse_version(text: [const u8;]) -> OsVersion {
             break
         }
     }
+
     return OsVersion { major: parts[0], minor: parts[1], patch: parts[2] }
 }
 
@@ -143,7 +159,12 @@ eval if defined!(__linux__) {
         var words: usize = 16
         while words <= 16384 {
             var mask = [u64]::with_len(words)
-            const r = unsafe linux_sys::sched_getaffinity(0, words * 8, unsafe (&mask[0] as unsafe *void as unsafe *linux_types::CpuSet))
+            const r = unsafe linux_sys::sched_getaffinity(
+                0,
+                words * 8,
+                unsafe (&mask[0] as unsafe *void as unsafe *linux_types::CpuSet),
+            )
+
             if (r as usize) < cold::ERR_MIN {
                 // the call returns the bytes it wrote
                 var n: usize = 0
@@ -154,22 +175,36 @@ eval if defined!(__linux__) {
                         ++n
                     }
                 }
-                if n == 0 { return 1 }
+
+                if n == 0 {
+                    return 1
+                }
+
                 return n
             }
+
             words = words * 4
         }
+
         return 1
     }
 }
 
 eval if defined!(__APPLE__) {
     priv fn cpu_count_darwin() -> usize {
-        var n: i32 = 0
+        var n:    i32   = 0
         var size: usize = sizeof i32
-        if unsafe darwin_libc::sysctlbyname("hw.activecpu".c_str(), unsafe (&n as unsafe *void), unsafe &size, &null, 0) != 0 || n < 1 {
+        if unsafe darwin_libc::sysctlbyname(
+            "hw.activecpu".c_str(),
+            unsafe (&n as unsafe *void),
+            unsafe &size,
+            &null,
+            0,
+        ) != 0
+            || n < 1 {
             return 1
         }
+
         return n as usize
     }
 }
@@ -177,11 +212,21 @@ eval if defined!(__APPLE__) {
 eval if defined!(__FreeBSD__) {
     priv fn cpu_count_freebsd() -> usize {
         var set: freebsd_types::CpuSet
-        if unsafe freebsd_libc::cpuset_getaffinity(freebsd_misc::CPU_LEVEL_WHICH, freebsd_misc::CPU_WHICH_PID, -1, sizeof freebsd_types::CpuSet, unsafe &set) != 0 {
+        if unsafe freebsd_libc::cpuset_getaffinity(
+            freebsd_misc::CPU_LEVEL_WHICH,
+            freebsd_misc::CPU_WHICH_PID,
+            -1,
+            sizeof freebsd_types::CpuSet,
+            unsafe &set,
+        ) != 0 {
             return 1
         }
+
         const n = unsafe freebsd_types::cpu_count(unsafe &set)
-        if n < 1 { return 1 }
+        if n < 1 {
+            return 1
+        }
+
         return n as usize
     }
 }
@@ -189,20 +234,35 @@ eval if defined!(__FreeBSD__) {
 eval if defined!(__linux__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     priv fn os_version_posix() -> OsVersion {
         var u: posix_types::Utsname
-        if unsafe posix_libc::uname(unsafe &u) != 0 { return OsVersion { major: 0, minor: 0, patch: 0 } }
-        const unsafe *p = unsafe (&u.release[0] as unsafe *void as unsafe *const u8)
-        var n: usize = 0
-        unsafe { while n < 64 && *(p + n) != 0 { ++n } }
+        if unsafe posix_libc::uname(unsafe &u) != 0 {
+            return OsVersion { major: 0, minor: 0, patch: 0 }
+        }
+
+        const unsafe *p       = unsafe (&u.release[0] as unsafe *void as unsafe *const u8)
+        var          n: usize = 0
+        unsafe {
+            while n < 64 && *(p + n) != 0 {
+                ++n
+            }
+        }
+
         return parse_version(unsafe Slice<const u8>(p, n))
     }
 } else if defined!(__APPLE__) {
     // uname gives the Darwin kernel's version; the product version is a sysctl
     priv fn os_version_posix() -> OsVersion {
         var text: [u8; 64]
-        var size: usize = 63
-        if unsafe darwin_libc::sysctlbyname("kern.osproductversion".c_str(), unsafe (&text[0] as unsafe *void), unsafe &size, &null, 0) != 0 {
+        var size: usize    = 63
+        if unsafe darwin_libc::sysctlbyname(
+            "kern.osproductversion".c_str(),
+            unsafe (&text[0] as unsafe *void),
+            unsafe &size,
+            &null,
+            0,
+        ) != 0 {
             return OsVersion { major: 0, minor: 0, patch: 0 }
         }
+
         var view: [const u8;] = text[0..size]
         return parse_version(view)
     }
@@ -212,8 +272,15 @@ eval if defined!(_WIN32) {
     priv fn os_version_windows() -> OsVersion {
         var v: win_types::RTL_OSVERSIONINFOW
         v.dwOSVersionInfoSize = sizeof win_types::RTL_OSVERSIONINFOW as u32
-        if unsafe win::RtlGetVersion(unsafe &v) < 0 { return OsVersion { major: 0, minor: 0, patch: 0 } }
-        return OsVersion { major: v.dwMajorVersion, minor: v.dwMinorVersion, patch: v.dwBuildNumber }
+        if unsafe win::RtlGetVersion(unsafe &v) < 0 {
+            return OsVersion { major: 0, minor: 0, patch: 0 }
+        }
+
+        return OsVersion {
+            major: v.dwMajorVersion,
+            minor: v.dwMinorVersion,
+            patch: v.dwBuildNumber,
+        }
     }
 
     // ComputerNameDnsHostname of COMPUTER_NAME_FORMAT
@@ -228,15 +295,23 @@ eval if defined!(_WIN32) {
     priv fn hostname_windows() panic(FsError!) -> OsString {
         var cap: u32 = 260
         loop {
-            var buf = [u16]::with_len(cap as usize)
-            var n: u32 = cap
-            if unsafe win::GetComputerNameExW(unsafe (DNS_HOSTNAME as win_types::COMPUTER_NAME_FORMAT), unsafe (&buf[0] as unsafe *void as unsafe *c_wchar), unsafe &n) != 0 {
+            var buf     = [u16]::with_len(cap as usize)
+            var n:  u32 = cap
+            if unsafe win::GetComputerNameExW(
+                unsafe (DNS_HOSTNAME as win_types::COMPUTER_NAME_FORMAT),
+                unsafe (&buf[0] as unsafe *void as unsafe *c_wchar),
+                unsafe &n,
+            ) != 0 {
                 var view: [const u16;] = buf
                 return OsString::from_wide(view[0..(n as usize)])
             }
+
             const code = cold::win_code()
             // too small: n is now the size needed, terminator included
-            if code != winerror::ERROR_MORE_DATA as i32 { cold::fail_fs(code) }
+            if code != winerror::ERROR_MORE_DATA as i32 {
+                cold::fail_fs(code)
+            }
+
             cap = n
         }
     }
@@ -245,7 +320,10 @@ eval if defined!(_WIN32) {
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     priv fn home_dir_posix() -> OsString? {
         var h? = env_nonempty("HOME")
-        if h != null { return h }
+        if h != null {
+            return h
+        }
+
         return passwd_entry(true)
     }
 
@@ -259,21 +337,40 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     priv fn passwd_entry(dir: bool) -> OsString? {
         var size: usize = 1024
         while size <= 1048576 {
-            var buf = [u8]::with_len(size)
-            var pw: posix_types::Passwd
+            var buf                                = [u8]::with_len(size)
+            var pw:    posix_types::Passwd
             var found: unsafe *posix_types::Passwd = &null
-            const r = unsafe posix_libc::getpwuid_r(posix_libc::geteuid(), unsafe &pw, unsafe (&buf[0] as unsafe *void as unsafe *c_char), size, unsafe &found)
-            if r == posix_errno::EINTR { continue }
+            const r = unsafe posix_libc::getpwuid_r(
+                posix_libc::geteuid(),
+                unsafe &pw,
+                unsafe (&buf[0] as unsafe *void as unsafe *c_char),
+                size,
+                unsafe &found,
+            )
+
+            if r == posix_errno::EINTR {
+                continue
+            }
+
             if r == posix_errno::ERANGE {
                 size = size * 4
                 continue
             }
 
-            if r != 0 || found == &null { return null }
+            if r != 0 || found == &null {
+                return null
+            }
+
             const unsafe *p = if dir => pw.pw_dir else => pw.pw_name
-            if p == &null { return null }
+            if p == &null {
+                return null
+            }
+
             var s = unsafe OsString::from_c(p)
-            if s.size() == 0 { return null }
+            if s.size() == 0 {
+                return null
+            }
+
             return s
         }
 
@@ -289,24 +386,35 @@ eval if defined!(_WIN32) {
     priv fn sized_wide(kind: u8, token: win_types::HANDLE, fn_ptr: unsafe *void) -> OsString? {
         var cap: u32 = 260
         loop {
-            var buf = [u16]::with_len(cap as usize)
-            var n: u32 = cap
-            const unsafe *at = unsafe (&buf[0] as unsafe *void as unsafe *c_wchar)
-            var ok: i32 = 0
+            var          buf     = [u16]::with_len(cap as usize)
+            var          n:  u32 = cap
+            const unsafe *at     = unsafe (&buf[0] as unsafe *void as unsafe *c_wchar)
+            var          ok: i32 = 0
             if kind == 0 {
                 ok = unsafe win::GetUserNameW(at, unsafe &n)
             } else {
-                ok = unsafe win::GetUserProfileDirectoryW(fn_ptr, token, at, unsafe &n)
+                ok = unsafe win::GetUserProfileDirectoryW(
+                    fn_ptr,
+                    token,
+                    at,
+                    unsafe &n,
+                )
             }
 
             if ok != 0 {
                 // n counts the terminator
                 var view: [const u16;] = buf
-                if n == 0 { return null }
+                if n == 0 {
+                    return null
+                }
+
                 return OsString::from_wide(view[0..((n - 1) as usize)])
             }
 
-            if cold::win_code() != winerror::ERROR_INSUFFICIENT_BUFFER as i32 || n <= cap { return null }
+            if cold::win_code() != winerror::ERROR_INSUFFICIENT_BUFFER as i32 || n <= cap {
+                return null
+            }
+
             cap = n
         }
     }
@@ -317,14 +425,34 @@ eval if defined!(_WIN32) {
 
     priv fn home_dir_windows() -> OsString? {
         var h? = env_nonempty("USERPROFILE")
-        if h != null { return h }
+        if h != null {
+            return h
+        }
+
         var name = WPath(OsStr::of("userenv.dll"))
-        const unsafe *lib = unsafe win::LoadLibraryExW(unsafe name.c_ptr(), &null, win_misc::LOAD_LIBRARY_SEARCH_SYSTEM32)
-        if lib == &null { return null }
-        const unsafe *f = unsafe win::GetProcAddress(lib, "GetUserProfileDirectoryW".c_str())
+        const unsafe *lib = unsafe win::LoadLibraryExW(
+            unsafe name.c_ptr(),
+            &null,
+            win_misc::LOAD_LIBRARY_SEARCH_SYSTEM32,
+        )
+
+        if lib == &null {
+            return null
+        }
+
+        const unsafe *f = unsafe win::GetProcAddress(
+            lib,
+            "GetUserProfileDirectoryW".c_str(),
+        )
+
         var token: win_types::HANDLE = &null
-        var out: OsString? = null
-        if f != &null && unsafe win::OpenProcessToken(win::GetCurrentProcess(), winnt::TOKEN_QUERY as u32, unsafe &token) != 0 {
+        var out:   OsString?         = null
+        if f != &null
+            && unsafe win::OpenProcessToken(
+                win::GetCurrentProcess(),
+                winnt::TOKEN_QUERY as u32,
+                unsafe &token,
+            ) != 0 {
             out = sized_wide(1, token, f)
             unsafe win::CloseHandle(token)
         }
@@ -334,21 +462,29 @@ eval if defined!(_WIN32) {
     }
 
     priv fn temp_dir_windows() panic(FsError!) -> OsString {
-        var name = WPath(OsStr::of("kernel32.dll"))
+        var          name = WPath(OsStr::of("kernel32.dll"))
         const unsafe *k32 = unsafe win::GetModuleHandleW(unsafe name.c_ptr())
-        const unsafe *two = if k32 == &null => (&null as unsafe *void) else => unsafe win::GetProcAddress(k32, "GetTempPath2W".c_str())
+        const unsafe *two = if k32 == &null => (&null as unsafe *void)
+                            else => unsafe win::GetProcAddress(
+                                k32,
+                                "GetTempPath2W".c_str(),
+                            )
+
         var cap: u32 = 261
         loop {
-            var buf = [u16]::with_len(cap as usize)
-            const unsafe *at = unsafe (&buf[0] as unsafe *void as unsafe *c_wchar)
-            var n: u32 = 0
+            var          buf     = [u16]::with_len(cap as usize)
+            const unsafe *at     = unsafe (&buf[0] as unsafe *void as unsafe *c_wchar)
+            var          n:  u32 = 0
             if two != &null {
                 n = unsafe win::GetTempPath2W(two, cap, at)
             } else {
                 n = unsafe win::GetTempPathW(cap, at)
             }
 
-            if n == 0 { cold::fail_fs(cold::win_code()) }
+            if n == 0 {
+                cold::fail_fs(cold::win_code())
+            }
+
             // the size needed, terminator counted, when cap was too small
             if n < cap {
                 var view: [const u16;] = buf

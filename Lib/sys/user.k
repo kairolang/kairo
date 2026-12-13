@@ -12,17 +12,18 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
-import module::error::*
-import module::os_str::*
-import module::cold
 import builtin::ctypes::c_char
 import builtin::ctypes::c_wchar
+import module::cold
+import module::error::*
+import module::os_str::*
 
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
     import os::posix::errno as posix_errno
     import os::posix::libc as posix_libc
     import os::posix::types as posix_types
 }
+
 eval if defined!(_WIN32) {
     import os::windows::misc as win_misc
     import os::windows::sys as win
@@ -77,6 +78,8 @@ extend Id {
             crash!("sys::user: Id::from_number on Windows")
         }
 
+        /// The uid or gid. Windows has none: naming it there is a compile
+        /// error.
         @unavailable("Windows identifies users and groups by SID: use Id::sid")
         pub fn number(const self) -> u32 {
             crash!("sys::user: Id::number on Windows")
@@ -87,6 +90,7 @@ extend Id {
             return sid_text(self._sid[0..(self._len as usize)])
         }
 
+        /// True when both name the same user or group.
         pub fn same(const self, other: Id) -> bool {
             if self._len != other._len {
                 return false
@@ -119,6 +123,7 @@ extend Id {
             crash!("sys::user: Id::from_sid off Windows")
         }
 
+        /// The SID's bytes. POSIX has none: naming it there is a compile error.
         @unavailable("POSIX identifies users and groups by number: use Id::number")
         pub fn sid(const self) -> [const u8;] {
             crash!("sys::user: Id::sid off Windows")
@@ -129,6 +134,7 @@ extend Id {
             return f"{self._n}"
         }
 
+        /// True when both name the same user or group.
         pub fn same(const self, other: Id) -> bool {
             return self._n == other._n
         }
@@ -139,6 +145,7 @@ extend Id {
 pub struct User {
     /// The login name.
     pub var name: OsString
+    /// The numeric or SID identity of the entry.
     pub var id: Id
     /// The primary group. Null where the OS gives none: a Windows domain
     /// account this machine cannot ask its controller about.
@@ -154,7 +161,9 @@ pub struct User {
 
 /// A group database entry.
 pub struct Group {
+    /// The name of the group.
     pub var name: OsString
+    /// The numeric or SID identity of the entry.
     pub var id: Id
     /// The names the database lists as members. On POSIX that leaves out
     /// a user whose primary group this is, whom the user's own entry names.
@@ -228,7 +237,10 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     // What the four calls return for a key the database does not hold,
     // besides 0 with a null result.
     priv fn absent(code: i32) -> bool {
-        return code == posix_errno::ENOENT || code == posix_errno::ESRCH || code == posix_errno::EBADF || code == posix_errno::EPERM
+        return code == posix_errno::ENOENT
+            || code == posix_errno::ESRCH
+            || code == posix_errno::EBADF
+            || code == posix_errno::EPERM
     }
 
     // null for a field the entry leaves empty
@@ -255,14 +267,26 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         var size = first_size()
         loop {
             var buf = [u8]::with_len(size)
-            var pw: posix_types::Passwd
+            var pw:    posix_types::Passwd
             var found: unsafe *posix_types::Passwd = &null
-            const unsafe *at = unsafe (&buf[0] as unsafe *void as unsafe *c_char)
-            var r: i32 = 0
+            const unsafe *at     = unsafe (&buf[0] as unsafe *void as unsafe *c_char)
+            var          r:  i32 = 0
             if by_name {
-                r = unsafe posix_libc::getpwnam_r(unsafe key.c_ptr(), unsafe &pw, at, size, unsafe &found)
+                r = unsafe posix_libc::getpwnam_r(
+                    unsafe key.c_ptr(),
+                    unsafe &pw,
+                    at,
+                    size,
+                    unsafe &found,
+                )
             } else {
-                r = unsafe posix_libc::getpwuid_r(n, unsafe &pw, at, size, unsafe &found)
+                r = unsafe posix_libc::getpwuid_r(
+                    n,
+                    unsafe &pw,
+                    at,
+                    size,
+                    unsafe &found,
+                )
             }
 
             if r == posix_errno::EINTR {
@@ -306,14 +330,26 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
         var size = first_size()
         loop {
             var buf = [u8]::with_len(size)
-            var gr: posix_types::Group
+            var gr:    posix_types::Group
             var found: unsafe *posix_types::Group = &null
-            const unsafe *at = unsafe (&buf[0] as unsafe *void as unsafe *c_char)
-            var r: i32 = 0
+            const unsafe *at     = unsafe (&buf[0] as unsafe *void as unsafe *c_char)
+            var          r:  i32 = 0
             if by_name {
-                r = unsafe posix_libc::getgrnam_r(unsafe key.c_ptr(), unsafe &gr, at, size, unsafe &found)
+                r = unsafe posix_libc::getgrnam_r(
+                    unsafe key.c_ptr(),
+                    unsafe &gr,
+                    at,
+                    size,
+                    unsafe &found,
+                )
             } else {
-                r = unsafe posix_libc::getgrgid_r(n, unsafe &gr, at, size, unsafe &found)
+                r = unsafe posix_libc::getgrgid_r(
+                    n,
+                    unsafe &gr,
+                    at,
+                    size,
+                    unsafe &found,
+                )
             }
 
             if r == posix_errno::EINTR {
@@ -377,9 +413,9 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 
 eval if defined!(_WIN32) {
     // SID_NAME_USE, winnt.h
-    priv eval SID_USER: i32 = 1
-    priv eval SID_GROUP: i32 = 2
-    priv eval SID_ALIAS: i32 = 4
+    priv eval SID_USER:             i32 = 1
+    priv eval SID_GROUP:            i32 = 2
+    priv eval SID_ALIAS:            i32 = 4
     priv eval SID_WELL_KNOWN_GROUP: i32 = 5
 
     // TokenPrimaryGroup (5) or TokenUser (1) of TOKEN_INFORMATION_CLASS. An
@@ -418,7 +454,7 @@ eval if defined!(_WIN32) {
     // An account the OS knows: its SID, its name without the domain and what
     // kind of account it is.
     priv struct Account {
-        var id: Id
+        var id:   Id
         var name: OsString
         var kind: i32
     }
@@ -435,7 +471,7 @@ eval if defined!(_WIN32) {
             authority = (authority << 8) | (sid[i] as u64)
         }
 
-        var s = f"S-{sid[0]}-{authority}"
+        var   s     = f"S-{sid[0]}-{authority}"
         const count = sid[1] as usize
         for var i: usize = 0; i < count && 8 + 4 * i + 4 <= sid.size(); ++i {
             const at = 8 + 4 * i
@@ -457,18 +493,30 @@ eval if defined!(_WIN32) {
 
     // The account `sid` names, null when no account has it
     priv fn account_by_sid(id: Id) panic(FsError!) -> Account? {
-        var sid_copy = id
+        var sid_copy      = id
         var name_cap: u32 = 256
-        var dom_cap: u32 = 256
+        var dom_cap:  u32 = 256
         loop {
             var name = [u16]::with_len(name_cap as usize)
             var dom = [u16]::with_len(dom_cap as usize)
-            var name_n = name_cap
-            var dom_n = dom_cap
-            var kind: win_types::SID_NAME_USE
-            if unsafe win::LookupAccountSidW(&null, unsafe (&sid_copy._sid[0] as unsafe *u8 as unsafe *void), unsafe (&name[0] as unsafe *u16 as unsafe *c_wchar), unsafe &name_n, unsafe (&dom[0] as unsafe *u16 as unsafe *c_wchar), unsafe &dom_n, unsafe &kind) != 0 {
+            var name_n                         = name_cap
+            var dom_n                          = dom_cap
+            var kind:  win_types::SID_NAME_USE
+            if unsafe win::LookupAccountSidW(
+                &null,
+                unsafe (&sid_copy._sid[0] as unsafe *u8 as unsafe *void),
+                unsafe (&name[0] as unsafe *u16 as unsafe *c_wchar),
+                unsafe &name_n,
+                unsafe (&dom[0] as unsafe *u16 as unsafe *c_wchar),
+                unsafe &dom_n,
+                unsafe &kind,
+            ) != 0 {
                 var view: [const u16;] = name
-                return Account { id: id, name: OsString::from_wide(view[0..(name_n as usize)]), kind: kind_code(kind) }
+                return Account {
+                    id:   id,
+                    name: OsString::from_wide(view[0..(name_n as usize)]),
+                    kind: kind_code(kind),
+                }
             }
 
             const code = cold::win_code()
@@ -476,12 +524,13 @@ eval if defined!(_WIN32) {
                 return null
             }
 
-            if code != (winerror::ERROR_INSUFFICIENT_BUFFER as i32) || (name_n <= name_cap && dom_n <= dom_cap) {
+            if code != (winerror::ERROR_INSUFFICIENT_BUFFER as i32)
+                || (name_n <= name_cap && dom_n <= dom_cap) {
                 cold::fail_fs(code)
             }
 
             name_cap = name_n
-            dom_cap = dom_n
+            dom_cap  = dom_n
         }
     }
 
@@ -498,10 +547,18 @@ eval if defined!(_WIN32) {
         loop {
             var sid = [u8]::with_len(sid_cap as usize)
             var dom = [u16]::with_len(dom_cap as usize)
-            var sid_n = sid_cap
-            var dom_n = dom_cap
+            var sid_n                         = sid_cap
+            var dom_n                         = dom_cap
             var kind: win_types::SID_NAME_USE
-            if unsafe win::LookupAccountNameW(&null, unsafe w.c_ptr(), unsafe (&sid[0] as unsafe *u8 as unsafe *void), unsafe &sid_n, unsafe (&dom[0] as unsafe *u16 as unsafe *c_wchar), unsafe &dom_n, unsafe &kind) != 0 {
+            if unsafe win::LookupAccountNameW(
+                &null,
+                unsafe w.c_ptr(),
+                unsafe (&sid[0] as unsafe *u8 as unsafe *void),
+                unsafe &sid_n,
+                unsafe (&dom[0] as unsafe *u16 as unsafe *c_wchar),
+                unsafe &dom_n,
+                unsafe &kind,
+            ) != 0 {
                 var view: [const u8;] = sid
                 return Id::from_sid(view[0..(8 + 4 * (sid[1] as usize))])
             }
@@ -511,7 +568,8 @@ eval if defined!(_WIN32) {
                 return null
             }
 
-            if code != (winerror::ERROR_INSUFFICIENT_BUFFER as i32) || (sid_n <= sid_cap && dom_n <= dom_cap) {
+            if code != (winerror::ERROR_INSUFFICIENT_BUFFER as i32)
+                || (sid_n <= sid_cap && dom_n <= dom_cap) {
                 cold::fail_fs(code)
             }
 
@@ -525,7 +583,11 @@ eval if defined!(_WIN32) {
     // be loaded.
     priv fn netapi() -> win_types::HMODULE {
         var name = WPath(OsStr::of("netapi32.dll"))
-        return unsafe win::LoadLibraryExW(unsafe name.c_ptr(), &null, win_misc::LOAD_LIBRARY_SEARCH_SYSTEM32)
+        return unsafe win::LoadLibraryExW(
+            unsafe name.c_ptr(),
+            &null,
+            win_misc::LOAD_LIBRARY_SEARCH_SYSTEM32,
+        )
     }
 
     // The primary group's RID and the legacy home directory of the local
@@ -542,12 +604,27 @@ eval if defined!(_WIN32) {
             return false
         }
 
-        const unsafe *get = unsafe win::GetProcAddress(lib, "NetUserGetInfo".c_str())
-        const unsafe *free = unsafe win::GetProcAddress(lib, "NetApiBufferFree".c_str())
+        const unsafe *get = unsafe win::GetProcAddress(
+            lib,
+            "NetUserGetInfo".c_str(),
+        )
+
+        const unsafe *free = unsafe win::GetProcAddress(
+            lib,
+            "NetApiBufferFree".c_str(),
+        )
+
         var ok = false
         if get != &null && free != &null {
             var buf: unsafe *u8 = &null
-            if unsafe win::NetUserGetInfo(get, &null, unsafe w.c_ptr(), 4, unsafe &buf) == 0 && buf != &null {
+            if unsafe win::NetUserGetInfo(
+                get,
+                &null,
+                unsafe w.c_ptr(),
+                4,
+                unsafe &buf,
+            ) == 0
+                && buf != &null {
                 const unsafe *info = unsafe (buf as unsafe *win_types::USER_INFO_4)
                 rid = unsafe info->usri4_primary_group_id
                 const unsafe *dir = unsafe (info->usri4_home_dir as unsafe *const u16)
@@ -570,7 +647,7 @@ eval if defined!(_WIN32) {
     // `user`'s SID with its last sub-authority replaced by `rid`: the
     // domain's group of that number
     priv fn group_of(user: Id, rid: u32) -> Id {
-        var g = user
+        var   g  = user
         const at = (g._len as usize) - 4
         for var i: usize = 0; i < 4; ++i {
             g._sid[at + i] = ((rid >> (8 * i as u32)) & 0xFF) as u8
@@ -584,7 +661,7 @@ eval if defined!(_WIN32) {
     priv fn profile_dir(sid: Id) -> OsString? {
         var key_text = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\"
         key_text.push_str(sid.to_string())
-        var key = WPath(OsStr::of(key_text), true)
+        var key   = WPath(OsStr::of(key_text), true)
         var value = WPath(OsStr::of("ProfileImagePath"), true)
         if key.invalid() || value.invalid() {
             return null
@@ -592,9 +669,15 @@ eval if defined!(_WIN32) {
 
         var cap: u32 = 520
         loop {
-            var buf = [u16]::with_len((cap as usize) / 2 + 1)
+            var buf   = [u16]::with_len((cap as usize) / 2 + 1)
             var bytes = cap
-            const r = unsafe win::RegGetValueLocalMachineW(unsafe key.c_ptr(), unsafe value.c_ptr(), unsafe (&buf[0] as unsafe *u16 as unsafe *void), unsafe &bytes)
+            const r = unsafe win::RegGetValueLocalMachineW(
+                unsafe key.c_ptr(),
+                unsafe value.c_ptr(),
+                unsafe (&buf[0] as unsafe *u16 as unsafe *void),
+                unsafe &bytes,
+            )
+
             if r == 0 {
                 var n = (bytes as usize) / 2
                 while n > 0 && buf[n - 1] == 0 {
@@ -621,8 +704,8 @@ eval if defined!(_WIN32) {
     // The user entry of `acc`. `group` is the primary group the caller
     // already has (the token's), else it is asked of netapi32.
     priv fn build_user(acc: Account, group: Id?) -> User {
-        var primary: Id? = group
-        var rid: u32 = 0
+        var primary:     Id?       = group
+        var rid:         u32       = 0
         var legacy_home: OsString? = null
         const asked = net_user(acc.name.as_os_str(), &rid, &legacy_home)
         if primary == null && asked {
@@ -658,7 +741,7 @@ eval if defined!(_WIN32) {
     // The members of the local group `name`
     priv fn members_of(name: OsStr) panic(FsError!) -> [OsString] {
         var out: [OsString]
-        var w = WPath(name, true)
+        var w               = WPath(name, true)
         if w.invalid() {
             cold::fail_fs(cold::path_error(w.nul()))
         }
@@ -668,16 +751,35 @@ eval if defined!(_WIN32) {
             cold::fail_fs(cold::win_code())
         }
 
-        const unsafe *get = unsafe win::GetProcAddress(lib, "NetLocalGroupGetMembers".c_str())
-        const unsafe *free = unsafe win::GetProcAddress(lib, "NetApiBufferFree".c_str())
-        var status: u32 = winerror::ERROR_PROC_NOT_FOUND
-        var buf: unsafe *u8 = &null
+        const unsafe *get = unsafe win::GetProcAddress(
+            lib,
+            "NetLocalGroupGetMembers".c_str(),
+        )
+
+        const unsafe *free = unsafe win::GetProcAddress(
+            lib,
+            "NetApiBufferFree".c_str(),
+        )
+
+        var status: u32        = winerror::ERROR_PROC_NOT_FOUND
+        var buf:    unsafe *u8 = &null
         if get != &null && free != &null {
-            var entries: u32 = 0
-            var total: u32 = 0
-            var resume: win_types::DWORD_PTR = 0
+            var entries: u32                  = 0
+            var total:   u32                  = 0
+            var resume:  win_types::DWORD_PTR = 0
             // level 3: an array of one wide string each, DOMAIN\name
-            status = unsafe win::NetLocalGroupGetMembers(get, &null, unsafe w.c_ptr(), 3, unsafe &buf, MAX_PREFERRED_LENGTH, unsafe &entries, unsafe &total, unsafe &resume)
+            status = unsafe win::NetLocalGroupGetMembers(
+                get,
+                &null,
+                unsafe w.c_ptr(),
+                3,
+                unsafe &buf,
+                MAX_PREFERRED_LENGTH,
+                unsafe &entries,
+                unsafe &total,
+                unsafe &resume,
+            )
+
             if status == 0 {
                 const unsafe **list = unsafe (buf as unsafe *unsafe *u16)
                 for var i: usize = 0; i < (entries as usize); ++i {
@@ -700,7 +802,10 @@ eval if defined!(_WIN32) {
 
     priv fn group_by_id_windows(id: Id) panic(FsError!) -> Group? {
         var acc? = account_by_sid(id)
-        if acc == null || (acc.kind != SID_GROUP && acc.kind != SID_ALIAS && acc.kind != SID_WELL_KNOWN_GROUP) {
+        if acc == null
+            || (acc.kind != SID_GROUP
+                && acc.kind != SID_ALIAS
+                && acc.kind != SID_WELL_KNOWN_GROUP) {
             return null
         }
 
@@ -727,9 +832,15 @@ eval if defined!(_WIN32) {
     priv fn token_sid(token: win_types::HANDLE, primary: bool) panic(FsError!) -> Id? {
         var cap: u32 = 256
         loop {
-            var buf = [u8]::with_len(cap as usize)
+            var buf         = [u8]::with_len(cap as usize)
             var needed: u32 = 0
-            if unsafe win::GetTokenInformation(token, token_class(primary), unsafe (&buf[0] as unsafe *u8 as unsafe *void), cap, unsafe &needed) != 0 {
+            if unsafe win::GetTokenInformation(
+                token,
+                token_class(primary),
+                unsafe (&buf[0] as unsafe *u8 as unsafe *void),
+                cap,
+                unsafe &needed,
+            ) != 0 {
                 const unsafe *sid = unsafe (*(&buf[0] as unsafe *u8 as unsafe *unsafe *u8))
                 if sid == &null {
                     return null
@@ -750,14 +861,18 @@ eval if defined!(_WIN32) {
 
     priv fn current_user_windows() panic(FsError!) -> User? {
         var token: win_types::HANDLE = &null
-        if unsafe win::OpenProcessToken(win::GetCurrentProcess(), winnt::TOKEN_QUERY as u32, unsafe &token) == 0 {
+        if unsafe win::OpenProcessToken(
+            win::GetCurrentProcess(),
+            winnt::TOKEN_QUERY as u32,
+            unsafe &token,
+        ) == 0 {
             cold::fail_fs(cold::win_code())
         }
 
-        var user: Id? = null
+        var user:  Id? = null
         var group: Id? = null
         try {
-            user = token_sid(token, false)
+            user  = token_sid(token, false)
             group = token_sid(token, true)
         } catch e {
             unsafe win::CloseHandle(token)

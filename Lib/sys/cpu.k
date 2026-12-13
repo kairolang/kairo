@@ -60,37 +60,71 @@ eval if defined!(__aarch64__) {
 ///   sources. Lse: aarch64's atomic instructions. InvariantTsc: x86's
 ///   time-stamp counter runs at one rate in every power state.
 pub enum Feature derives u8 {
+    /// SSE2: 128-bit integer and double-precision vectors (x86-64 baseline).
     Sse2,
+    /// SSE3: horizontal adds and other 128-bit vector additions.
     Sse3,
+    /// SSSE3: byte shuffles and absolute values on 128-bit vectors.
     Ssse3,
+    /// SSE4.1: blends, packed min and max, 128-bit integer multiply and
+    /// rounding.
     Sse41,
+    /// SSE4.2: string comparison and the CRC-32C instruction.
     Sse42,
+    /// Population count: the number of set bits in a word, in one instruction.
     Popcnt,
+    /// AVX: 256-bit floating-point vectors.
     Avx,
+    /// AVX2: 256-bit integer vectors and gathers.
     Avx2,
+    /// BMI1: bit-field extract, isolate lowest set bit, and-not and
+    /// trailing-zero count.
     Bmi1,
+    /// BMI2: parallel bit deposit and extract, flagless shifts and multiply.
     Bmi2,
+    /// FMA: fused multiply-add on vectors, with one rounding.
     Fma,
+    /// LZCNT: leading-zero count as an instruction.
     Lzcnt,
+    /// MOVBE: loads and stores that swap the byte order.
     Movbe,
+    /// AVX-512 Foundation: 512-bit vectors and mask registers.
     Avx512f,
+    /// AVX-512 BW: byte and word lanes in 512-bit vectors.
     Avx512bw,
+    /// AVX-512 CD: conflict detection between lanes.
     Avx512cd,
+    /// AVX-512 DQ: doubleword and quadword extras, 64-bit integer multiply.
     Avx512dq,
+    /// AVX-512 VL: the AVX-512 instructions on 128-bit and 256-bit vectors.
     Avx512vl,
+    /// NEON: 128-bit vectors on aarch64 (Advanced SIMD).
     Neon,
+    /// SVE: aarch64 scalable vectors.
     Sve,
+    /// SVE2: aarch64 scalable vectors, second generation.
     Sve2,
+    /// The RISC-V vector extension.
     V,
+    /// WebAssembly 128-bit SIMD.
     Simd128,
+    /// AES rounds as instructions.
     Aes,
+    /// Carry-less multiply (PCLMULQDQ on x86, PMULL on aarch64).
     Pclmul,
+    /// SHA-256 instructions (SHA-NI on x86, SHA2 on aarch64).
     Sha,
+    /// CRC-32 instructions (SSE4.2 on x86, CRC32 on aarch64).
     Crc32,
+    /// RDRAND: random numbers from the processor (x86).
     Rdrand,
+    /// RDSEED: seed-quality entropy from the processor (x86).
     Rdseed,
+    /// RNDR: random numbers from the processor (aarch64).
     Rndr,
+    /// LSE: single-instruction atomics (aarch64).
     Lse,
+    /// The time-stamp counter (x86) runs at one rate in every power state.
     InvariantTsc,
 }
 

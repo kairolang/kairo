@@ -126,6 +126,8 @@ eval if defined!(__UEFI__) {
 /// One finished operation. `key` is the key its handle was attached with,
 /// `token` the address of the `Op`, as submitted.
 pub enum Completion {
+    /// The operation finished: `bytes` is the count read or written; for an
+    /// accept, the length of the peer's address; for a connect, 0.
     Finished { key: usize, token: usize, bytes: usize },
     /// The failure, as its call would have raised it:
     /// `sys::error::raise_io` gives the condition's own type back.
@@ -247,12 +249,14 @@ pub class Op {
     prot var sock:      isize          = -1 // the socket an accept made, until `take_socket`
     prot var area:      OsArea
 
+    /// An operation not yet submitted.
     pub fn Op(self) { }
 
     @copy fn Op(self, const other: Self) = delete
     @move fn Op(self, other: Self) = delete
 
     eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || (defined!(_WIN32) && !defined!(__UEFI__)) || defined!(__wasip2__) || defined!(__UEFI__) {
+        /// Closes the socket a finished accept made, if it was not taken.
         pub fn op finally(self) {
             unsafe drop_socket(unsafe &self)
         }
@@ -291,6 +295,7 @@ pub class Source {
     prot var armed:   bool           = false // an exit watch the OS still holds
     prot var skip:    bool           = false // Windows: a call that succeeds at once posts no packet
 
+    /// A source not yet attached.
     pub fn Source(self) { }
 
     @copy fn Source(self, const other: Self) = delete
@@ -330,6 +335,7 @@ pub class Poller {
 
     // `other` keeps none of the handles: they are cleared in it before the
     // move, since a WASI Core moves its table and is not read after.
+    /// Takes the event queue from `other`, which is left empty.
     @move
     pub fn Poller(self, other: Self) {
         const raw    = other._c.raw
@@ -358,6 +364,7 @@ pub class Poller {
         self._c.packet = packet
     }
 
+    /// Closes the event queue.
     pub fn op finally(self) {
         unsafe os_close(&self._c)
     }
@@ -518,21 +525,29 @@ pub class Poller {
             os_submit(&self._c, o)
         }
     } else {
+        /// Starts accepting a connection on the listening socket of `src`. The
+        /// tier has no sockets: naming it is a compile error.
         @unavailable("the tier has no sockets")
         pub fn submit_accept(self, @inout src: Source, @inout rec: Op, @inout peer: [u8;]) unsafe panic(NetError!) {
             crash!("sys::poll: submit_accept on a tier with no sockets")
         }
 
+        /// Starts connecting the socket of `src` to `addr`. The tier has no
+        /// sockets: naming it is a compile error.
         @unavailable("the tier has no sockets")
         pub fn submit_connect(self, @inout src: Source, @inout rec: Op, addr: [const u8;]) unsafe panic(NetError!) {
             crash!("sys::poll: submit_connect on a tier with no sockets")
         }
 
+        /// Starts receiving into `buf` from the socket of `src`. The tier has
+        /// no sockets: naming it is a compile error.
         @unavailable("the tier has no sockets")
         pub fn submit_recv(self, @inout src: Source, @inout rec: Op, @inout buf: [u8;]) unsafe panic(NetError!) {
             crash!("sys::poll: submit_recv on a tier with no sockets")
         }
 
+        /// Starts sending `bytes` on the socket of `src`. The tier has no
+        /// sockets: naming it is a compile error.
         @unavailable("the tier has no sockets")
         pub fn submit_send(self, @inout src: Source, @inout rec: Op, bytes: [const u8;]) unsafe panic(NetError!) {
             crash!("sys::poll: submit_send on a tier with no sockets")

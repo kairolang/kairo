@@ -153,6 +153,7 @@ pub enum Stdio {
 /// the name with ".exe" added when it has no extension). The child's
 /// first argument is `program`.
 pub struct Command {
+    /// The program to run: a path, or a name searched for in PATH.
     pub var program: OsStr
     /// The arguments after the first.
     pub var args: [const OsStr;]
@@ -162,10 +163,13 @@ pub struct Command {
     /// Null: this process's directory. A relative `program` with a
     /// separator is found from the child's directory on POSIX and from
     /// this process's on Windows.
-    pub var cwd:    OsStr?
-    pub var stdin:  Stdio  = Stdio::Inherit
-    pub var stdout: Stdio  = Stdio::Inherit
-    pub var stderr: Stdio  = Stdio::Inherit
+    pub var cwd: OsStr?
+    /// Where the child reads its input from.
+    pub var stdin: Stdio = Stdio::Inherit
+    /// Where the child writes its output to.
+    pub var stdout: Stdio = Stdio::Inherit
+    /// Where the child writes its errors to.
+    pub var stderr: Stdio = Stdio::Inherit
 }
 
 /// How a child ended.
@@ -190,6 +194,7 @@ pub class Child {
         self._handle = handle
     }
 
+    /// Takes the child from `other`, which is left empty.
     @move
     pub fn Child(self, other: Self) {
         self._pid     = other._pid
@@ -198,6 +203,7 @@ pub class Child {
         other._handle = RawHandle { value: -1 }
     }
 
+    /// Closes the process handle without waiting for the child or killing it.
     pub fn op finally(self) {
         if self._handle.value != -1 {
             close_owned(self._handle)

@@ -49,7 +49,9 @@ eval if defined!(_WIN32) {
 
 /// Both ends of a pipe. Each end is a `Handle` and moves out on its own.
 pub class Pipe {
-    pub var read:  Handle
+    /// The end that reads what the other end wrote.
+    pub var read: Handle
+    /// The end that writes what the other end reads.
     pub var write: Handle
 
     prot fn Pipe(self, @move r: Handle, @move w: Handle) {
@@ -57,6 +59,7 @@ pub class Pipe {
         self.write = w
     }
 
+    /// Takes both ends from `other`, which is left empty.
     @move
     pub fn Pipe(self, other: Self) {
         self.read  = other.read

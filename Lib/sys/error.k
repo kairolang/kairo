@@ -43,44 +43,83 @@ pub struct Unsupported { pub var code: i32 }
 
 /// What an `IoError` is about.
 pub enum ErrorKind derives u8 {
+    /// A path component that must be a directory is something else.
     NotADirectory,
+    /// The operation does not apply to a directory.
     IsADirectory,
+    /// The directory still has entries.
     DirectoryNotEmpty,
+    /// An argument has a value the call does not accept.
     InvalidInput,
+    /// The name is not valid on this file system (reserved, too long or holds a
+    /// forbidden character).
     InvalidFilename,
+    /// The data ended before the amount asked for.
     UnexpectedEof,
+    /// The file system is mounted read-only.
     ReadOnlyFilesystem,
+    /// The device has no free space left.
     StorageFull,
+    /// The file would pass the largest size the file system or the process
+    /// allows.
     FileTooLarge,
+    /// The two paths are on different file systems.
     CrossesDevices,
+    /// Too many symbolic links were followed, or a link points back at itself.
     FilesystemLoop,
+    /// The object is in use and cannot be used or removed now.
     Busy,
+    /// A limit of the process or the system was reached: open files, watches,
+    /// processes.
     ResourceLimit,
+    /// The other end of a pipe or stream is closed.
     BrokenPipe,
+    /// The socket is not connected.
     NotConnected,
+    /// The address is already bound.
     AddrInUse,
+    /// The address is not one this machine can bind.
     AddrNotAvailable,
+    /// The connection was aborted before it was accepted or while it was set
+    /// up.
     ConnectionAborted,
+    /// There is no route to the network.
     NetworkUnreachable,
+    /// There is no route to the host.
     HostUnreachable,
+    /// The operation would deadlock, for example a lock held in a cycle.
     Deadlock,
+    /// The arguments and environment of a new process are larger than the OS
+    /// allows.
     ArgumentListTooLong,
+    /// The network is down.
     NetworkDown,
     // a condition with its own type, raised by a function whose set lacks that type
+    /// The thing named does not exist.
     NotFound,
+    /// The thing to create is already there.
     AlreadyExists,
+    /// The OS refused: access rights, a privilege, a policy.
     PermissionDenied,
+    /// Nothing listens at the address.
     ConnectionRefused,
+    /// The peer closed the connection abruptly.
     ConnectionReset,
+    /// The operation's own deadline passed.
     TimedOut,
+    /// The OS has no memory or address space left for the request.
     OutOfMemory,
+    /// This file system, device or object cannot do the operation.
     Unsupported,
+    /// Any failure with no kind of its own; `code` holds the platform's code.
     Other,
 }
 
 /// Every failure with no type of its own.
 pub struct IoError {
+    /// What the failure is about.
     pub var kind: ErrorKind
+    /// The platform's code: an errno, a Win32 or Winsock code, a WASI errno.
     pub var code: i32
 }
 

@@ -161,8 +161,10 @@ pub class OsString {
     //@ raw linux, posix, wasi: [u8;] = self <- OsString::from_c_bytes(r)
     //@ raw windows: [u16;] = self <- OsString::from_wide(r)
 
+    /// An empty string.
     pub fn OsString(self) { }
 
+    /// Takes the bytes of `other`.
     @move
     pub fn OsString(self, other: Self) {
         self._buf   = other._buf

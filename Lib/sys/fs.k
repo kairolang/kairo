@@ -97,9 +97,13 @@ pub enum FileType derives u8 { File, Dir, Symlink, Other }
 /// What the file system records about a file. Times are nanoseconds since
 /// 1970-01-01 UTC.
 pub struct Metadata {
+    /// What the entry is.
     pub var file_type: FileType
+    /// The size in bytes.
     pub var size:      u64
+    /// The last content change, in nanoseconds since 1970-01-01 UTC.
     pub var modified:  i64
+    /// The last read, in nanoseconds since 1970-01-01 UTC.
     pub var accessed:  i64
     /// Null where the file system keeps no creation time.
     pub var created: i64?
@@ -118,10 +122,13 @@ pub struct Metadata {
 
 /// How a file is opened.
 pub struct OpenOptions {
+    /// Open for reading.
     pub var read:  bool = true
+    /// Open for writing.
     pub var write: bool = false
     /// Every write goes to the end of the file.
     pub var append:   bool = false
+    /// Cut an existing file to length 0 when it is opened.
     pub var truncate: bool = false
     /// Make the file when it is not there.
     pub var create: bool = false
@@ -436,6 +443,7 @@ pub class DirReader {
         self._dir = dir
     }
 
+    /// Takes the reader from `other`, which is left closed.
     @move
     pub fn DirReader(self, other: Self) {
         self._dir  = other._dir
@@ -448,6 +456,7 @@ pub class DirReader {
         other._dir = -1
     }
 
+    /// Closes the directory.
     pub fn op finally(self) {
         if self._dir != -1 {
             dir_close(self._dir)

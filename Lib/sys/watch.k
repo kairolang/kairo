@@ -173,12 +173,30 @@ pub struct Limits {
 
 /// One watch of a watcher. A watcher never gives out the same id twice.
 pub struct WatchId {
+    /// The id's number.
     pub var value: u32
 }
 
 /// One event. A path is relative to the watch's root (for `Entry`, the
 /// empty path is the entry itself) and is a view into the `Batch`, valid
 /// until the batch is filled again.
+///
+/// Events are hints, with four promises a program can build on:
+/// - nothing covered is lost silently: every change is followed by an event
+///   naming the entry, a `Created`, `Removed` or `Renamed` of a directory
+///   above it, a `Rescan` at or above it, or `Stopped`;
+/// - the last event about an entry is made after its last change;
+/// - lost events are announced (`Rescan`), and so is the end of a watch
+///   (`Stopped`, its last event);
+/// - a directory that appears in a `Tree` is covered whole before its
+///   `Created` is delivered, so walking it then misses nothing.
+///
+/// Changes to one entry between two takes may come as one event, an event
+/// may repeat, and it may name an entry that is gone by the time it is read:
+/// ask sys::fs for the state. A rename inside one watch is one `Renamed`, or
+/// `Removed` then `Created` when its two halves cannot be matched; a half
+/// waits at most `PAIR_WINDOW` for its partner. A symbolic link is an entry
+/// and is never followed.
 pub enum Event {
     /// The entry appeared. A directory in a `Tree` is covered whole, with
     /// everything in it, before this is delivered.
@@ -240,8 +258,10 @@ pub class Batch {
     priv var _recs: [Rec]
     priv var _text: [u8]
 
+    /// An empty batch.
     pub fn Batch(self) { }
 
+    /// Takes the events and their storage from `other`.
     @move
     pub fn Batch(self, other: Self) {
         self._recs = other._recs
@@ -1235,6 +1255,47 @@ prot struct Watch {
 /// cannot be copied or moved: from `open` until the `take` that returns
 /// false it stays at one address, since the poller holds its operations.
 /// Used on the poller's thread.
+///
+/// How a target watches:
+/// - Linux: inotify, a watch per directory.
+/// - FreeBSD: inotify from FreeBSD 15, as on Linux; kqueue before 15 (the
+///   watcher asks the kernel when it opens).
+/// - macOS: FSEvents for `Children` and `Tree`, kqueue for `Entry`.
+/// - NetBSD: kqueue, a descriptor per entry, and a listing of a directory
+///   each time it changes.
+/// - Windows: ReadDirectoryChangesExW on the completion port, or
+///   ReadDirectoryChangesW where the Ex call is missing.
+/// - UEFI and legacy BIOS: sys::fs's changing calls (and writes, set_len and
+///   set_times through any handle) tell the open watchers, exactly and at
+///   once. A program that imports sys::watch tracks the path of every
+///   handle sys::fs opens, from its start; one that does not pays one load
+///   and one branch per call and links none of it. A handle to a removed or
+///   replaced file names nothing.
+///
+/// Where targets differ:
+/// - Windows reports a content change when the data reaches the disk,
+///   FSEvents after up to 10 ms; Linux and kqueue at once.
+/// - `entry` of an event is null where the OS does not say what the name is.
+/// - inotify sees no change made on another machine to a network file
+///   system, and no write through a memory mapping; /proc and /sys report
+///   nothing. A change made through a hard link outside the watch is not
+///   seen on Linux or kqueue.
+/// - A file system mounted inside a watch after `add` is not covered on
+///   Linux and kqueue.
+/// - kqueue (NetBSD, FreeBSD before 15) holds each anchor open while its
+///   watch lives, so the watch follows it when a directory above it is
+///   renamed; the file system it is on cannot be unmounted until the watch
+///   ends. macOS follows it too, and does not keep the volume from
+///   unmounting. inotify holds no descriptor, so an unmount is never
+///   blocked: after a directory above the anchor is renamed, events from
+///   directories already covered go on, and the first new directory the old
+///   path cannot reach ends the watch with `Stopped(NotFound)`.
+/// - kqueue sees the content of a file only when it can open it.
+/// - A directory inside a `Tree` that the process may not read stays
+///   uncovered, and its parent gets one `Rescan`.
+/// - UEFI and a legacy BIOS see only the changes this program makes through
+///   sys::fs: another image, a driver or a swapped medium changes the volume
+///   unseen.
 pub class Watcher {
     prot var key:     usize    = 0
     prot var state:   u8       = CLOSED
@@ -1259,11 +1320,13 @@ pub class Watcher {
         prot var ino: bool = false // the inotify engine is in use, not kqueue
     }
 
+    /// A watcher with no watches, not yet opened.
     pub fn Watcher(self) { }
 
     @copy fn Watcher(self, const other: Self) = delete
     @move fn Watcher(self, other: Self) = delete
 
+    /// Ends every watch and frees what the watcher holds.
     pub fn op finally(self) {
         if self.state != CLOSED {
             crash!("sys::watch: a Watcher dropped while it is open or closing")

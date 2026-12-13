@@ -10,37 +10,41 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+import module::cold
 import module::error::*
 import module::os_str::*
-import module::cold
 
 eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) {
-    import os::posix::libc as posix_libc
     import os::posix::fcntl as posix_fcntl
+    import os::posix::libc as posix_libc
     import os::posix::misc as posix_misc
 }
 
 /// A loaded library. Moves, never copies; dropping it unloads the library
 /// and ignores what the OS says. The program's own image is never unloaded.
 pub class Library {
-    priv var _raw: usize = 0
-    priv var _owned: bool = false
+    priv var _raw:   usize = 0
+    priv var _owned: bool  = false
 
     priv fn Library(self, raw: usize, owned: bool) {
-        self._raw = raw
+        self._raw   = raw
         self._owned = owned
     }
 
+    /// Takes the library from `other`, which no longer owns it.
     @move
     pub fn Library(self, other: Self) {
-        self._raw = other._raw
-        self._owned = other._owned
-        other._raw = 0
+        self._raw    = other._raw
+        self._owned  = other._owned
+        other._raw   = 0
         other._owned = false
     }
 
+    /// Unloads the library, unless it is the program's own image.
     pub fn op finally(self) {
-        if self._owned { unload(self._raw) }
+        if self._owned {
+            unload(self._raw)
+        }
     }
 
     /// Loads the library at `path`. A name with no directory in it is
@@ -66,11 +70,14 @@ pub class Library {
 
     /// Gives the library's handle up without unloading.
     prot static fn release(@move lib: Library) -> usize {
-        const r = lib._raw
+        const r     = lib._raw
         const owned = lib._owned
-        lib._raw = 0
+        lib._raw   = 0
         lib._owned = false
-        if !owned { return 0 }
+        if !owned {
+            return 0
+        }
+
         return r
     }
 }
@@ -79,7 +86,9 @@ pub class Library {
 /// OS may keep a library it still needs mapped.
 pub fn close(@move lib: Library) panic(FsError!) {
     const raw = Library::release(lib)
-    if raw != 0 && !unload(raw) { panic IoError { kind: ErrorKind::Other, code: 0 } }
+    if raw != 0 && !unload(raw) {
+        panic IoError { kind: ErrorKind::Other, code: 0 }
+    }
 }
 
 //@ posix:   hand
@@ -108,18 +117,38 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     // else (a searched name, a file that does not load) is kind Other.
     priv fn load_posix(path: OsStr) panic(FsError!) -> usize {
         var name = CPath(path)
-        if name.invalid() { cold::fail_fs(cold::invalid_input()) }
-        const unsafe *p = unsafe name.c_ptr()
-        const unsafe *lib = unsafe posix_libc::dlopen(p, posix_misc::RTLD_NOW | posix_misc::RTLD_LOCAL)
-        if lib != &null { return unsafe (lib as usize) }
-        var is_path = false
-        const b = path.bytes()
-        for var i: usize = 0; i < b.size(); ++i {
-            if b[i] == 0x2F { is_path = true }
+        if name.invalid() {
+            cold::fail_fs(cold::invalid_input())
         }
-        if is_path && unsafe posix_libc::faccessat(posix_fcntl::AT_FDCWD, p, posix_misc::R_OK, 0) == -1 {
+
+        const unsafe *p = unsafe name.c_ptr()
+        const unsafe *lib = unsafe posix_libc::dlopen(
+            p,
+            posix_misc::RTLD_NOW | posix_misc::RTLD_LOCAL,
+        )
+
+        if lib != &null {
+            return unsafe (lib as usize)
+        }
+
+        var   is_path = false
+        const b       = path.bytes()
+        for var i: usize = 0; i < b.size(); ++i {
+            if b[i] == 0x2F {
+                is_path = true
+            }
+        }
+
+        if is_path
+            && unsafe posix_libc::faccessat(
+                posix_fcntl::AT_FDCWD,
+                p,
+                posix_misc::R_OK,
+                0,
+            ) == -1 {
             cold::fs_errno()
         }
+
         panic IoError { kind: ErrorKind::Other, code: 0 }
     }
 }

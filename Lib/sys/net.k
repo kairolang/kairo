@@ -89,8 +89,10 @@ eval if defined!(__linux__) {
 /// family exists, and naming it, or anything that makes a Unix address, is
 /// a compile error. The one condition every Unix-only path is gated on.
 eval if backend!(wasip2, uefi) {
+    /// False on this tier: its sockets have no Unix family.
     pub eval UNIX_SOCKETS: bool = false
 } else {
+    /// True: this tier's sockets have a Unix family.
     pub eval UNIX_SOCKETS: bool = true
 }
 
@@ -98,8 +100,11 @@ eval if backend!(wasip2) {
     /// What a socket speaks: IPv4 or IPv6. wasi:sockets has no Unix family
     /// (`UNIX_SOCKETS`): naming `Unix` is a compile error.
     pub enum Family derives u8 {
+        /// An IPv4 address and port.
         V4,
+        /// An IPv6 address and port.
         V6,
+        /// A Unix socket, named by a path.
         @unavailable("wasi:sockets has no Unix family: its sockets are TCP and UDP over IPv4 and IPv6")
         Unix,
     }
@@ -108,48 +113,63 @@ eval if backend!(wasip2) {
     /// protocols have no Unix family (`UNIX_SOCKETS`): naming `Unix` is a
     /// compile error.
     pub enum Family derives u8 {
+        /// An IPv4 address and port.
         V4,
+        /// An IPv6 address and port.
         V6,
+        /// A Unix socket, named by a path.
         @unavailable("the firmware's TCP and UDP protocols have no Unix family: UEFI sockets are IPv4 and IPv6 only")
         Unix,
     }
 } else {
     /// What a socket speaks: IPv4, IPv6 or a Unix socket's names.
     pub enum Family derives u8 {
+        /// An IPv4 address and port.
         V4,
+        /// An IPv6 address and port.
         V6,
+        /// A Unix socket, named by a path.
         Unix,
     }
 }
 
 /// A byte stream (TCP, or a stream Unix socket) or datagrams (UDP).
 pub enum Kind derives u8 {
+    /// A byte stream with no message boundaries.
     Stream,
+    /// Separate messages, each sent and received whole.
     Datagram,
 }
 
 /// Which direction `shutdown` ends.
 pub enum Shutdown derives u8 {
+    /// End the receiving side.
     Read,
+    /// End the sending side; the peer then reads the end of the stream.
     Write,
+    /// End both sides.
     Both,
 }
 
 /// An IPv4 address. `bits` holds a.b.c.d as a << 24 | b << 16 | c << 8 | d.
 pub struct Ipv4 {
+    /// The address as a 32-bit number, first byte in the top bits.
     pub var bits: u32
 }
 
 /// An IPv6 address: `hi` the first eight bytes, `lo` the last eight, the
 /// first byte at the top of each.
 pub struct Ipv6 {
+    /// The first 8 bytes of the address, first byte at the top.
     pub var hi: u64
+    /// The last 8 bytes of the address, last byte at the bottom.
     pub var lo: u64
 }
 
 /// An IP address and port. Plain data: 32 bytes, copied freely. A Unix
 /// socket's name has no `SocketAddr`; it lives in an `OsAddr`.
 pub enum SocketAddr {
+    /// An IPv4 address and port.
     V4 { ip: Ipv4, port: u16 },
     /// `flow` is the flow label, `scope` the interface a link-local
     /// address belongs to (0: none).
@@ -182,12 +202,14 @@ pub class Socket {
         }
     }
 
+    /// Takes the socket from `other`, which is left empty.
     @move
     pub inline fn Socket(self, other: Self) {
         self._raw  = other._raw
         other._raw = RawHandle { value: -1 }
     }
 
+    /// Closes the socket, ignoring what the OS says.
     pub inline fn op finally(self) {
         if self._raw.value != -1 {
             try {
@@ -581,11 +603,15 @@ extend OsAddr {
             return o
         }
     } else if backend!(wasip2) {
+        /// A Unix socket address. This tier has no Unix family: naming it is a
+        /// compile error.
         @unavailable("wasi:sockets has no Unix family: its sockets are TCP and UDP over IPv4 and IPv6")
         pub static fn unix(path: [const u8;]) panic(NetError!) -> OsAddr {
             crash!("sys::net: a Unix socket address on a tier with none")
         }
     } else {
+        /// A Unix socket address. This tier has no Unix family: naming it is a
+        /// compile error.
         @unavailable("the firmware's TCP and UDP protocols have no Unix family: UEFI sockets are IPv4 and IPv6 only")
         pub static fn unix(path: [const u8;]) panic(NetError!) -> OsAddr {
             crash!("sys::net: a Unix socket address on a tier with none")

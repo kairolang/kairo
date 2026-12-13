@@ -72,15 +72,26 @@ eval if defined!(_WIN32) {
 
 /// The signals a program names.
 pub enum Signal derives u8 {
+    /// The user asks the program to stop (Ctrl+C).
     Interrupt,
+    /// The user asks the program to quit (Ctrl+\ on POSIX, Ctrl+Break on
+    /// Windows).
     Quit,
+    /// A polite request to end the program.
     Terminate,
+    /// The terminal closed or the controlling connection dropped.
     Hangup,
+    /// The first signal with a meaning the program chooses.
     User1,
+    /// The second signal with a meaning the program chooses.
     User2,
+    /// A child process changed state.
     Child,
+    /// A write to a pipe or socket with no reader.
     Pipe,
+    /// The terminal window changed size.
     WindowChange,
+    /// A timer set for the program expired.
     Alarm,
 }
 
@@ -207,6 +218,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             self._pipe = p
         }
 
+        /// Takes the signal watch from `other`, which is left empty.
         @move
         pub fn Watch(self, other: Self) {
             self._pipe  = other._pipe
@@ -215,6 +227,7 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
             other._mask = 0
         }
 
+        /// Gives each signal back the action it had.
         pub fn op finally(self) {
             for var i: u8 = 0; i < SIGNALS; ++i {
                 if (self._mask & ((1 as u16) << i as u16)) != 0 {
