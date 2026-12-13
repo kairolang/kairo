@@ -26,7 +26,6 @@ lost watch freestanding: a bare machine has no file system to watch
 lost net wasi: WASI preview 1 cannot create, bind or connect a socket, nor look up a name; target wasm32-wasip2, whose wasi:sockets can
 
 # Not written yet: each of these has a backend in the design. The line goes when it lands.
-lost pipe wasi, wasip2: WASI has no call that makes a pipe, and sys has no stand-in for one there
 lost osthread freestanding: its stand-in (the no-OS scheduler on bare aarch64 and riscv64, with cores from PSCI and SBI HSM) is not written yet
 # osthread on x86 uefi and legacy runs threads on every core (MP services before
 # ExitBootServices, INIT-SIPI after it and with no firmware), with the x86_64 UEFI boot core

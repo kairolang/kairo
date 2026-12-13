@@ -356,6 +356,7 @@ class Function:
     pair: tuple = None          # (name, oom)
     cpu: list = field(default_factory=list)     # (line, arch, [(level, cost, name)])
     below: tuple = None         # (line, n, name)
+    firsts: list = field(default_factory=list)  # (line, backends, condition, expression): tried before the call
 
     def signature(self):
         ps = ", ".join(f"{p.mode + ' ' if p.mode else ''}{p.name}: {p.type}" for p in self.params)
@@ -659,6 +660,16 @@ def parse_function_directive(path, line, text, fn):
         if not m:
             raise GenError(path, line, f"unknown directive '{word}'")
         backends = parse_backends(path, line, m.group(1))
+        if m.group(2).startswith("if "):
+            fm = re.fullmatch(r"if\s+(.+?)\s*=>\s*(.+)", m.group(2))
+            if not fm:
+                raise GenError(path, line, "expected '<backends>: if <condition> => <expression>'")
+            what = fm.group(2).strip()
+            if what != "nop":
+                rm = re.fullmatch(r"raise\s+(.+)", what)
+                what = f"raise {check_expr(path, line, rm.group(1))}" if rm else check_expr(path, line, what)
+            fn.firsts.append((line, backends, check_expr(path, line, fm.group(1)), what))
+            return
         segs = split_top(m.group(2), ";")
         if segs[0].startswith("on ") or segs[0] == "on":
             fn.outcomes += [parse_outcome(path, line, backends, s) for s in segs]

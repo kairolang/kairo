@@ -14,6 +14,15 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+// The codes sys raises itself where no OS has one (cold's WOULD_BLOCK_CODE,
+// BROKEN_PIPE_CODE, INVALID_INPUT_CODE); translate below names them. They
+// sit above every EFI status, so the two never meet.
+eval if backend!(uefi, legacy16, legacy, freestanding) {
+    prot eval SYS_WOULD_BLOCK:   i32 = 0x40000001
+    prot eval SYS_BROKEN_PIPE:   i32 = 0x40000002
+    prot eval SYS_INVALID_INPUT: i32 = 0x40000003
+}
+
 /// The thing named does not exist.
 pub struct NotFound { pub var code: i32 }
 /// The thing to create is already there.
@@ -255,5 +264,7 @@ pub fn raise_io(e: IoError) panic(NetError!) {
 //@+   EFI_HOST_UNREACHABLE | EFI_ICMP_ERROR => kind .HostUnreachable,
 //@+   EFI_NO_MAPPING => kind .NetworkUnreachable, EFI_NO_MEDIA => kind .NetworkDown, EFI_NO_RESPONSE => TimedOut,
 //@+   EFI_ALREADY_STARTED => kind .AddrInUse, EFI_CONNECTION_FIN => kind .NotConnected,
-//@+   EFI_ABORTED => kind .ConnectionAborted, _ => kind .Other
-//@ translate else: _ => kind .Other
+//@+   EFI_ABORTED => kind .ConnectionAborted, SYS_WOULD_BLOCK => kind .ResourceLimit, SYS_BROKEN_PIPE => kind .BrokenPipe,
+//@+   _ => kind .Other
+//@ translate else: SYS_INVALID_INPUT => kind .InvalidInput, SYS_WOULD_BLOCK => kind .ResourceLimit,
+//@+   SYS_BROKEN_PIPE => kind .BrokenPipe, _ => kind .Other

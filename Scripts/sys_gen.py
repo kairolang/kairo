@@ -33,11 +33,15 @@ Function directives sit between a function's doc comment and its signature, whic
 
     //@ <backends>: [cost] call(args) [=> expr] | ... [; on CODES => result]...     a `//@+` line continues one
     //@ [<backends>:] on CODES | would_block | any => expr | crash | raise
+    //@ <backends>: if <condition> => <expr> | nop | raise <code>
     //@ once | notrap | pair <name> [oom] | cpu <arch>: <level> [[cost]] [name] | ... | below <n>: <name>
 
 Backends: linux darwin freebsd netbsd, posix (those four), windows wasip2 wasi uefi legacy16 legacy freestanding,
 else. The most specific line that names a target wins; a `wasi` line covers wasip2 and a `legacy` line legacy16
-below their own lines. A function with `cpu` lines calls the cheapest variant at or below the
+below their own lines. An `if` line runs before the call on each target it names, as an `on` line reaches them: where
+the condition holds the function returns the expression (one that returns nothing runs it and returns), returns
+(`nop`, for a function that returns nothing), or raises `code` through cold's `fail_<group>` (`raise`), so a handle
+that names a stand-in's object (a pipe end) leaves before the OS call, which keeps its own line. A function with `cpu` lines calls the cheapest variant at or below the
 build's CPU level (sys::cpu's BASELINE_LEVEL), chosen at compile time; `[n]` is a variant's cost (lower wins; by
 default 10 for an architecture's top level, 10 more per level below, 100 for `base`), and `below <n>` sends inputs
 shorter than n to the named function first. A variant above the build's level that is built at its own level (in a
@@ -76,7 +80,8 @@ Generated code calls the hand-written `cold` module of the sys tree: ERR_MIN, `<
 (raise; `_trap` stops on a misused handle; `_intr` returns when the call was interrupted), `interrupted_<capture>`,
 `fail_<group>`, `trap_misuse`, `would_block`, `libc_code`, `win_code`, `nt_code`, `efi_code`, `wsa_code`,
 `clamp_<int>`, `clamp_max`, `invalid_input`, `probe_enosys`, `probe_eperm`, `probe_blocked` and `oom`. A translate line's output
-uses `Translated`, `Cond`, `ErrorKind`, `cond_of` and `kind_of` of the file it is in.
+uses `Translated`, `Cond`, `ErrorKind`, `cond_of` and `kind_of` of the file it is in; an arm may name a constant the file declares,
+a code sys raises itself where no OS has one.
 """
 
 import argparse
@@ -188,6 +193,8 @@ def cmd_explain(a):
         print(f"{module}::{name}\n  {fn.signature()}")
         for t, entry in per.items():
             print(f"  {t} (line {entry['line']})")
+            for ln in entry.get("firsts", []):
+                print(f"    first     {ln}")
             for c in entry["cands"]:
                 facts = [f"cost {c['cost']}"] + [f"{k} {c[k]}" for k in ("capture", "eintr", "since") if c.get(k)]
                 print(f"    {'probe' if c['probe'] else 'call '}     {c['call']}   {'   '.join(facts)}")

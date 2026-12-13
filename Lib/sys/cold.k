@@ -217,22 +217,39 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     pub inline fn interrupted_ret(r: u16) -> bool {
         return r as i32 == os_wasip1::ERRNO_INTR
     }
+
+    // the stand-in pipe's conditions (standin/pipe.k), raised as WASI's own
+    // EAGAIN and EPIPE, so a caller tells them apart as on any other handle
+    pub eval BROKEN_PIPE_CODE: i32 = os_wasip1::ERRNO_PIPE
+
+    /// A pipe end that would have to wait.
+    @cold_path @no_inline
+    pub fn fail_would_block() panic(FsError!) {
+        fail_fs(os_wasip1::ERRNO_AGAIN)
+    }
+
+    /// A write to a pipe whose read end is closed.
+    @cold_path @no_inline
+    pub fn fail_broken_pipe() panic(FsError!) {
+        fail_fs(BROKEN_PIPE_CODE)
+    }
 } else {
     pub inline fn path_error(nul: bool) -> i32 {
         return invalid_input()
     }
 
-    // no os: a stand-in raises its own errors, with these codes. sys's own
-    // codes sit above every EFI status, so the two never meet
-    pub eval WOULD_BLOCK_CODE: i32 = 0x40000001
-    pub eval BROKEN_PIPE_CODE: i32 = 0x40000002
+    // no os: a stand-in raises its own errors, with these codes (error.k
+    // keeps them, and translates them)
+    pub eval WOULD_BLOCK_CODE:   i32 = SYS_WOULD_BLOCK
+    pub eval BROKEN_PIPE_CODE:   i32 = SYS_BROKEN_PIPE
+    pub eval INVALID_INPUT_CODE: i32 = SYS_INVALID_INPUT
 
     pub inline fn invalid_input() -> i32 {
         eval if defined!(__UEFI__) {
             return efi_code(os_efi::EFI_INVALID_PARAMETER as usize)
         }
 
-        return 1
+        return INVALID_INPUT_CODE
     }
 
     pub inline fn interrupted(code: i32) -> bool {

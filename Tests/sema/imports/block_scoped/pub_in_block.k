@@ -1,5 +1,6 @@
 // An import in a block is seen in that block only, so nothing can re-export
-// it: a visibility before it is an error with a fix-it that removes it.
+// it: a visibility before it is an error, with a fix-it that
+// removes it.
 
 fn f() {
     pub import std::io

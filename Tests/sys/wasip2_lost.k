@@ -18,7 +18,6 @@ fn main() -> i32 {
 // RUN: { %kairo --type-check-only --sys-dir %t.sys --target wasm32-wasi %S/wasip2_lib/use_net.k || true; } 2>&1 | %FileCheck --check-prefix=P1 %s
 // LOST-DAG: error [R010E]: "dl does not exist on wasip2: a shared library needs a loader and a file system to load from"
 // LOST-DAG: error [R010E]: "osthread does not exist on wasip2: WASI without wasi-threads runs one thread"
-// LOST-DAG: error [R010E]: "pipe does not exist on wasip2: WASI has no call that makes a pipe, and sys has no stand-in for one there"
 // LOST-DAG: error [R010E]: "process does not exist on wasip2: the tier runs one program and cannot start another"
 // LOST-DAG: error [R010E]: "signal does not exist on wasip2: WASI delivers no signals"
 // UNAVAIL-DAG: use_unavailable.k:{{[0-9]+}}:{{[0-9]+}}: error [SC396E]: 'set_nodelay' is unavailable: wasi:sockets has no TCP_NODELAY: the host decides when a stream's bytes go

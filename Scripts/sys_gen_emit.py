@@ -371,12 +371,40 @@ class Gen:
             row = (f"{row[0]} && {last} != 0", f"({row[1]} || {last} == 0)", row[2], row[3])
         return row
 
+    def reaches(self, backends, t, line):
+        """Whether a line naming `backends` applies on `t`, whose backend line is `line`: `else` reaches the targets that
+        take the `else` line."""
+        return bool(self.rank([b for b in backends if b != "else"], t) or ("else" in backends and "else" in line.backends))
+
+    def firsts(self, fn, t, line, path):
+        """The `if` lines on `t`, as the statements that come before the call."""
+        out, notes = [], []
+        for ln, backends, cond, expr in fn.firsts:
+            if self.reaches(backends, t, line):
+                self.seen_firsts.add(ln)
+                notes.append(f"if {cond} => {expr}")
+                if expr == "nop":
+                    if fn.ret:
+                        raise GenError(path, ln, f"'nop' in '{fn.name}', which returns '{fn.ret}': write '=> <expression>'")
+                    body = ["return"]
+                elif expr.startswith("raise "):
+                    if not fn.panic:
+                        raise GenError(path, ln, f"'raise' in '{fn.name}', which has no panic set")
+                    group = snake(re.sub(r"Error$", "", fn.panic))
+                    body = [f"cold::fail_{group}({expr[6:]})"] \
+                        + ([f'crash!("{fn.module}::{fn.name}: fail_{group} returned")'] if fn.ret else ["return"])
+                else:
+                    body = [f"return {expr}"] if fn.ret else [expr, "return"]
+                out += [f"if {cond} {{"] + ind(body) + ["}"]
+        if notes:
+            self.info[(fn.module, fn.name)][t]["firsts"] = notes
+        return out
+
     def outcomes(self, fn, t, line, path):
         """The outcome lines that apply on `t`, each with its codes resolved: (outcome, [(text, type)])."""
         out = []
         for o in fn.outcomes:
-            if o.backends and not (self.rank([b for b in o.backends if b != "else"], t)
-                                   or ("else" in o.backends and "else" in line.backends)):
+            if o.backends and not self.reaches(o.backends, t, line):
                 continue
             if o.codes[0] in ("any", "would_block"):
                 out.append((o, []))
@@ -802,6 +830,8 @@ class Gen:
 
     def emit_function(self, src, fn):
         """The generated text of one function: [(line, source line)]."""
+        if fn.firsts and (fn.cpu or fn.once):
+            raise GenError(src.path, fn.firsts[0][0], "an 'if' line belongs to a function with neither 'cpu' lines nor 'once'")
         if fn.cpu:
             return self.emit_cpu(src, fn)
         if fn.below:
@@ -810,7 +840,7 @@ class Gen:
             raise GenError(src.path, fn.sig_start, f"panic set '{fn.panic}!' is not one of the named sets: no 'macro {fn.panic}!' in the sys tree")
         if not fn.lines:
             raise GenError(src.path, fn.sig_start, f"'{fn.name}' has no backend line")
-        self.seen_codes = set()
+        self.seen_codes, self.seen_firsts = set(), set()
         targets = self.tiers.targets(fn.module)
         bodies = {}
         absent, reasons = {}, {}       # target -> its `unavailable` line, and the reason it gives
@@ -842,7 +872,10 @@ class Gen:
                     cold = cold + ([""] if cold and v[1] else []) + [ln.replace(tag, "_" + arch) for ln in v[1]]
                 else:
                     del self.info[(fn.module, fn.name)][f"{t}/{arch}"]
-            bodies[t] = (tuple(chain(variants, hot)), tuple(cold), line.line)
+            bodies[t] = (tuple(self.firsts(fn, t, line, src.path) + list(chain(variants, hot))), tuple(cold), line.line)
+        for ln, _, _, _ in fn.firsts:
+            if ln not in self.seen_firsts:
+                raise GenError(src.path, ln, "this 'if' line reaches no target the function exists on")
         for o in fn.outcomes:
             for n in o.codes:
                 if n not in ("any", "would_block") and (o.line, n) not in self.seen_codes:
@@ -1103,7 +1136,8 @@ class Gen:
                         if left == "_":
                             default = value
                             continue
-                        codes = [self.need_const(t, c, path, d.line) for c in split_top(left, "|")]
+                        # a constant of the file itself: a code sys raises where no OS has one
+                        codes = [(c, "i32") if c in src.consts else self.need_const(t, c, path, d.line) for c in split_top(left, "|")]
                         lines.append(f"if {' || '.join(code_eq(q, ty) for q, ty in codes)} {{ return {value} }}")
                     if default is None:
                         raise GenError(path, d.line, "a translate line needs a '_ =>' arm")

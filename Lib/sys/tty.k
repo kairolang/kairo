@@ -37,6 +37,10 @@ eval if backend!(uefi, legacy16, legacy) {
     import module::standin::console as standin_console
 }
 
+eval if backend!(wasip2, wasi) {
+    import module::standin::pipe as standin_pipe
+}
+
 eval if defined!(_WIN32) {
     import os::windows::misc as win_misc
     import os::windows::sys as win
@@ -82,6 +86,7 @@ pub fn enable_vt(h: RawHandle) panic(FsError!)
 //@ posix, wasi: write(h, text)
 //@ uefi, legacy: => handle::write(h, text)
 //@ windows: hand
+//@ wasi:    if standin_pipe::is_pipe(h.value) => handle::write(h, text)
 pub fn write_text(h: RawHandle, text: [const u8;]) panic(FsError!) -> usize
 
 /// The settings of a terminal as `enter_raw` found them, for `restore`.

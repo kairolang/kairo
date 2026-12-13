@@ -56,6 +56,14 @@ ERRORS = [
     ("sys/rand.k", "//@ pair fill\npub fn try_fill(@inout buf: [u8;]) panic(FsError!)", "//@ once\npub fn try_fill(@inout buf: [u8;]) panic(FsError!)", "'once' is for a function with no parameter"),
     ("sys/info.k", "//@ once", "//@ pair size", "'pair' needs a panic set"),
     ("sys/info.k", "//@ once", "//@ below 4: small", "'below' belongs to a function with 'cpu' lines"),
+    ("sys/scan.k", "//@ below 16: find_byte_scalar", "//@ below 16: find_byte_scalar\n//@ linux: if true => null",
+     "an 'if' line belongs to a function with neither 'cpu' lines nor 'once'"),
+    ("sys/handle.k", "//@ else:    console_read(h, buf)\n", "//@ else:    console_read(h, buf)\n//@ wasi:    if h.value < 0 => nop\n",
+     "'nop' in 'read', which returns 'usize'"),
+    ("sys/env.k", "//@ on any => crash", "//@ on any => crash\n//@ windows: if true => raise 1", "'raise' in 'get', which has no panic set"),
+    ("sys/fs.k", "//@ posix:   stat(path, out)", "//@ wasi:    if true => null\n//@ posix:   stat(path, out)",
+     "this 'if' line reaches no target the function exists on"),
+    ("sys/handle.k", "//@ else:    nop\n", "//@ else:    nop\n//@ wasi:    if h\n", "expected '<backends>: if <condition> => <expression>'"),
     ("sys/scan.k", "//@ cpu else:    base\n", "", "'find_byte' has no 'cpu else' line"),
     ("sys/scan.k", "//@ cpu x86_64:  v4 | v3 | v1", "//@ cpu x86_64:  v4 | v3", "no variant at x86_64's lowest level 'v1'"),
     ("sys/scan.k", "//@ cpu x86_64:  v4 | v3 | v1", "//@ cpu x86_64:  v4 | v9", "'v9' is not a level of x86_64"),
@@ -238,6 +246,26 @@ def run(fixtures: Path):
         expect("&& !(defined!(__kairo_env_code16__)))) {" in text(t5, "handle.k")
                and [c["call"] for c in g5.info[("handle", "close")]["legacy16"]["cands"]] == ["unavailable"],
                "legacy16: a legacy line covers it, and backend!(legacy) leaves it out")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "fx"
+        shutil.copytree(fixtures, root, ignore=shutil.ignore_patterns("golden"))
+        f = root / "sys" / "handle.k"
+        f.write_text(f.read_text().replace("//@ else:    console_read(h, buf)\n",
+                                           "//@ else:    console_read(h, buf)\n//@ wasi, uefi: if h.value < -1 => 0\n", 1)
+                     .replace("//@ else:    nop\n", "//@ else:    nop\n//@ wasi:    if h.value < -1 => forget(h)\n"
+                              "//@ uefi:    if h.value < -1 => raise 7\n//@ legacy:  if h.value == -5 => nop\n", 1))
+        g6, t6 = gen(root)
+        own = text(t6, "handle.k")
+        expect("} else if defined!(__wasi__) {\n        if h.value < -1 {\n            return 0\n        }\n        const a0 = h.value" in own
+               and "if h.value < -1 {\n            forget(h)\n            return\n        }" in own,
+               "if: the statement comes first on the targets it names, before their own call")
+        expect("if h.value < -1 {\n            cold::fail_fs(7)\n            return\n        }" in own
+               and "if h.value == -5 {\n            return\n        }" in own,
+               "if: 'raise' goes through cold's fail function of the panic set, 'nop' returns")
+        expect(g6.info[("handle", "read")]["uefi"]["firsts"] == ["if h.value < -1 => 0"]
+               and "firsts" not in g6.info[("handle", "read")]["freestanding"]
+               and [c["call"] for c in g6.info[("handle", "read")]["wasi"]["cands"]] == ["standin::console::console_read"],
+               "if: explain shows it where it applies, and the target keeps its call")
     expect("once.k" not in tree, "no central init table: a module's once values run only where it is imported")
     plain = text(Gen(fixtures / "sys", fixtures / "os", init_priority=False).tree(), "info.k")
     expect("@init_priority" not in plain and "static page_size_once: usize = page_size_init()" in plain,

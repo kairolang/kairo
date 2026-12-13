@@ -1,17 +1,24 @@
 /// --- The Kairo Project --------------------- Lib/sys/standin/pipe.k --- ///
 ///
-///   The pipe of a target with no operating system: a ring buffer in one
-///   heap block that both ends share. The block's address with bit 0 set
-///   names the read end, with bits 0 and 1 set the write end; a console slot
-///   (0 to 2) and a firmware file pointer (aligned) are never odd past 2, so
-///   a handle tells which it is by its value alone.
+///   The pipe of a target with no operating system, and of WASI, which has
+///   no call that makes one: a ring buffer in one heap block that both ends
+///   share. Bit 0 set names a pipe end, bit 1 set as well its write end.
+///   With no OS the rest is the block's address; a console slot (0 to 2) and
+///   a firmware file pointer (aligned) are never odd past 2. On WASI a
+///   handle is otherwise a file descriptor, a C int of wasi-libc's that is
+///   often odd but never negative, so there a pipe end is negative: the
+///   sign bit over the block's address halved. The block is 8-aligned, so
+///   the address halved is 4-aligned and below 2^31, and it ends below
+///   4 GiB, so no end is -1, a handle's "none". Either way a handle tells
+///   which it is by its value alone.
 ///
 ///   Nothing here waits: a read of an empty pipe whose writer is open, or a
 ///   write to a full one, answers WOULD_BLOCK, since on these targets no
 ///   other program could fill or drain the pipe while the caller waited.
 ///
 ///   Each end's calls take the ring's own lock (sync's lock), since
-///   threads on these targets may use the two ends at once.
+///   threads on these targets may use the two ends at once; a WASI program
+///   without wasi-threads has one thread, and the lock never waits there.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -43,17 +50,26 @@ priv struct Ring {
 
 // The lock of ring `r`.
 priv inline fn word_of(r: unsafe *Ring) -> *u32 {
-    return unsafe ((&r->word) as *u32)
+    const unsafe *w = unsafe &r->word
+    return unsafe (w as *u32)
 }
 
 priv eval BLOCK: usize = sizeof Ring + CAPACITY
 
 /// Whether handle value `h` is a pipe end.
 pub inline fn is_pipe(h: isize) -> bool {
+    eval if defined!(__wasi__) {
+        return h < -1 && (h & 1) != 0
+    }
+
     return h > 2 && (h & 1) != 0
 }
 
 priv inline fn ring_of(h: isize) -> unsafe *Ring {
+    eval if defined!(__wasi__) {
+        return unsafe ((((h as usize) & 0x7FFFFFFC) << 1) as unsafe *Ring)
+    }
+
     return unsafe ((h & ~(3 as isize)) as usize as unsafe *Ring)
 }
 
@@ -75,6 +91,10 @@ pub fn pipe_new() -> isize {
         r->held = 0
         r->ends = READ_OPEN | WRITE_OPEN
         r->word = 0
+    }
+
+    eval if defined!(__wasi__) {
+        return unsafe ((((p as usize) >> 1) | 0x80000001) as isize)
     }
 
     return unsafe ((p as usize) as isize) | 1

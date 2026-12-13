@@ -70,6 +70,10 @@ eval if backend!(legacy16, legacy) {
     import module::standin::fat as standin_fat
 }
 
+eval if backend!(wasip2, wasi, uefi, legacy16, legacy) {
+    import module::standin::pipe as standin_pipe
+}
+
 eval if backend!(uefi, legacy16, legacy) {
     import module::sync
 }
@@ -148,9 +152,11 @@ pub enum Whence derives u8 { Start, Current, End }
 pub inline fn cwd() -> RawHandle
 
 /// Opens `path`, taken under directory `dir` unless it is absolute. The
-/// handle is not inherited by a program the process starts later.
+/// handle is not inherited by a program the process starts later. A `dir`
+/// that is no directory, a pipe end among them, raises `NotADirectory`.
 //@ posix, wasi: openat(dir, path, opts, opts.mode)
 //@ windows, uefi, legacy: hand
+//@ wasi:    if standin_pipe::is_pipe(dir.value) => raise posix_errno::ENOTDIR
 pub inline fn open_at(dir: RawHandle, path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle
 
 /// Opens `path`.
@@ -166,6 +172,7 @@ pub inline fn open(path: OsStr, opts: OpenOptions) panic(FsError!) -> Handle {
 //@+         | fstatat(dir, path, out, nofollow(follow))
 //@ posix, wasi: fstatat(dir, path, out, nofollow(follow))
 //@ windows, uefi, legacy: hand
+//@ wasi:    if standin_pipe::is_pipe(dir.value) => raise posix_errno::ENOTDIR
 pub inline fn metadata_at(dir: RawHandle, path: OsStr, follow: bool) panic(FsError!) -> Metadata
 
 /// What the file system records about `path`.
@@ -174,10 +181,13 @@ pub inline fn metadata(path: OsStr, follow: bool) panic(FsError!) -> Metadata {
     return metadata_at(cwd(), path, follow)
 }
 
-/// What the file system records about the open file `h`.
+/// What the file system records about the open file `h`. A pipe is
+/// `FileType::Other`; a pipe end of `sys::pipe` on WASI or with no OS
+/// holds 0 bytes, with no times and no permission bits.
 //@ linux:   statx(h, empty_path(), AT_EMPTY_PATH, STATX_BASIC_STATS | STATX_BTIME, out) | fstat(h, out)
 //@ posix, wasi: fstat(h, out)
 //@ windows, uefi, legacy: hand
+//@ wasi, uefi, legacy: if standin_pipe::is_pipe(h.value) => pipe_metadata()
 pub inline fn handle_metadata(h: RawHandle) panic(FsError!) -> Metadata
 
 /// Whether `path` names something. A question, not an operation: any
@@ -205,30 +215,38 @@ pub fn file_type(path: OsStr, follow: bool) panic(FsError!) -> FileType
 pub fn size(path: OsStr) panic(FsError!) -> u64
 
 /// Moves the position of `h` and returns the new one, counted from the start.
+/// A pipe has no position: `IoError` with kind `InvalidInput`.
 //@ posix, wasi: libc::lseek(h, offset, whence as u8) => to_u64(r)
 //@ windows, uefi, legacy: hand
+//@ wasi, uefi, legacy: if standin_pipe::is_pipe(h.value) => raise cold::invalid_input()
 pub inline fn seek(h: RawHandle, offset: i64, whence: Whence) panic(FsError!) -> u64
 
 /// Makes the file `h` exactly `size` bytes long: cut, or grown with zeros.
+/// A pipe raises `IoError` with kind `InvalidInput`.
 //@ posix, wasi: ftruncate(h, size as i64)
 //@ windows, uefi, legacy: hand
+//@ wasi, uefi, legacy: if standin_pipe::is_pipe(h.value) => raise cold::invalid_input()
 pub fn set_len(h: RawHandle, size: u64) panic(FsError!)
 
 /// Waits until the contents and the metadata of `h` are on the device.
-/// On macOS this asks the drive to empty its own cache too.
+/// On macOS this asks the drive to empty its own cache too. A pipe raises
+/// `IoError` with kind `InvalidInput`.
 //@ darwin:  libc::fcntl(h, F_FULLFSYNC, 0)
 //@ posix, wasi: fsync(h)
 //@ windows: FlushFileBuffers(h)
 //@ uefi, legacy: hand
+//@ wasi, uefi, legacy: if standin_pipe::is_pipe(h.value) => raise cold::invalid_input()
 pub fn sync_all(h: RawHandle) panic(FsError!)
 
 /// Waits until the contents of `h` are on the device; metadata that is not
-/// needed to read them back may wait.
+/// needed to read them back may wait. A pipe raises `IoError` with kind
+/// `InvalidInput`.
 //@ darwin:  libc::fcntl(h, F_FULLFSYNC, 0)
 //@ posix, wasi: fdatasync(h)
 //@ windows: FlushFileBuffers(h)
 //@ uefi:    => sync_all_uefi(h)
 //@ legacy:  => sync_all_legacy(h)
+//@ wasi, uefi, legacy: if standin_pipe::is_pipe(h.value) => raise cold::invalid_input()
 pub fn sync_data(h: RawHandle) panic(FsError!)
 
 /// Makes the directory `path`. `mode` is its permission bits before the
@@ -242,6 +260,7 @@ pub fn create_dir(path: OsStr, mode: u16) panic(FsError!)
 /// `is_dir` holds, else a file or a link.
 //@ posix, wasi: unlinkat(dir, path, AT_REMOVEDIR * (is_dir as i32))
 //@ windows, uefi, legacy: hand
+//@ wasi:    if standin_pipe::is_pipe(dir.value) => raise posix_errno::ENOTDIR
 pub fn remove_at(dir: RawHandle, path: OsStr, is_dir: bool) panic(FsError!)
 
 /// Removes the file or link `path`. Where a handle still has it open, Windows
@@ -262,6 +281,7 @@ pub fn remove_dir(path: OsStr) panic(FsError!) {
 /// do: that raises `Unsupported`.
 //@ linux:   renameat2(from_dir, from, to_dir, to, RENAME_NOREPLACE * (no_replace as u32)) | hand
 //@ posix, wasi, windows, uefi, legacy: hand
+//@ wasi:    if standin_pipe::is_pipe(from_dir.value) || standin_pipe::is_pipe(to_dir.value) => raise posix_errno::ENOTDIR
 pub fn rename_at(from_dir: RawHandle, from: OsStr, to_dir: RawHandle, to: OsStr, no_replace: bool) panic(FsError!)
 
 /// Renames `from` to `to`.
@@ -323,7 +343,10 @@ pub fn set_mode(path: OsStr, mode: u16) panic(FsError!)
 /// Sets the access and modification times of the open file `h`, in
 /// nanoseconds since 1970-01-01 UTC. A null time is left as it is. Windows
 /// keeps 100 ns steps, so a time reads back rounded down to a multiple of 100.
+/// A pipe end of `sys::pipe` on WASI or with no OS keeps no times: nothing
+/// changes, as for a POSIX pipe.
 //@ posix, wasi, windows, uefi, legacy: hand
+//@ wasi, uefi, legacy: if standin_pipe::is_pipe(h.value) => nop
 pub fn set_times(h: RawHandle, accessed: i64?, modified: i64?) panic(FsError!)
 
 /// Whether a file lock lets other handles hold a shared lock beside it.
@@ -934,6 +957,21 @@ eval if defined!(__linux__) {
             r._name = OsString::from_bytes(text)
             r._type = dirent_type(unsafe e->d_type)
             return true
+        }
+    }
+}
+
+// A pipe end of sys::pipe (standin/pipe.k): a pipe, as fstat describes one,
+// with nothing the ring keeps beside its bytes.
+eval if backend!(wasip2, wasi, uefi, legacy16, legacy) {
+    priv fn pipe_metadata() -> Metadata {
+        return Metadata {
+            file_type: FileType::Other,
+            size:      0,
+            modified:  0,
+            accessed:  0,
+            created:   null,
+            mode:      0,
         }
     }
 }
@@ -1939,6 +1977,8 @@ eval if defined!(__UEFI__) {
             base = root_dir()
             full = absolute(path)
             name = full.as_os_str()
+        } else if standin_pipe::is_pipe(dir.value) {
+            cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
         } else {
             handle::efi_live()
         }
@@ -2460,7 +2500,8 @@ eval if backend!(legacy16, legacy) {
             return absolute(path)
         }
 
-        if !standin_fat::is_dir(dir.value) {
+        // a pipe end is no FAT record: is_dir would read its ring as one
+        if standin_pipe::is_pipe(dir.value) || !standin_fat::is_dir(dir.value) {
             cold::fail_fs_kind(ErrorKind::NotADirectory, 0, false)
         }
 

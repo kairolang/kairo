@@ -41,9 +41,12 @@ eval if defined!(__wasip2__) {
     import os::wasi::types as posix_types
 }
 
+eval if backend!(wasip2, wasi, uefi, legacy16, legacy, freestanding) {
+    import module::standin::pipe as standin_pipe
+}
+
 eval if backend!(uefi, legacy16, legacy, freestanding) {
     import module::standin::console as standin_console
-    import module::standin::pipe as standin_pipe
 }
 
 eval if defined!(__UEFI__) {
@@ -136,6 +139,7 @@ pub fn stderr() -> RawHandle
 //@ windows: ReadFile(h, buf, out, null); on ERROR_BROKEN_PIPE | ERROR_HANDLE_EOF => 0
 //@ wasi:    hand
 //@ else:    hand
+//@ wasi, uefi, legacy, freestanding: if standin_pipe::is_pipe(h.value) => read_pipe(h, &buf)
 pub inline fn read(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize
 
 /// Writes up to `bytes.size()` bytes and returns how many were taken, which
@@ -146,22 +150,26 @@ pub inline fn read(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize
 //@ windows: WriteFile(h, bytes, out, null); on ERROR_INVALID_HANDLE => discarded(h, bytes)
 //@ wasi:    hand
 //@ else:    hand
+//@ wasi, uefi, legacy, freestanding: if standin_pipe::is_pipe(h.value) => write_pipe(h, bytes)
 pub inline fn write(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize
 
 /// Reads at `offset` without moving the handle's position; 0 at the end.
 /// Files only: a pipe or terminal raises `IoError` with kind `InvalidInput`.
-/// With no OS a console slot or a pipe end has no offsets: the call reads
-/// as `read` does.
+/// With no OS a console slot, and with no OS or on WASI a pipe end of
+/// `sys::pipe`, has no offsets: the call reads as `read` does.
 //@ linux:   pread64(h, buf, offset as i64)
 //@ posix, wasip2: pread(h, buf, offset as i64)
 //@ windows, wasi, else: hand
+//@ wasi, uefi, legacy, freestanding: if standin_pipe::is_pipe(h.value) => read_pipe(h, &buf)
 pub inline fn read_at(h: RawHandle, @inout buf: [u8;], offset: u64) panic(FsError!) -> usize
 
 /// Writes at `offset` without moving the handle's position. Files only.
-/// With no OS a console slot or a pipe end writes as `write` does.
+/// With no OS a console slot, and with no OS or on WASI a pipe end, writes
+/// as `write` does.
 //@ linux:   pwrite64(h, bytes, offset as i64)
 //@ posix, wasip2: pwrite(h, bytes, offset as i64)
 //@ windows, wasi, else: hand
+//@ wasi, uefi, legacy, freestanding: if standin_pipe::is_pipe(h.value) => write_pipe(h, bytes)
 pub inline fn write_at(h: RawHandle, bytes: [const u8;], offset: u64) panic(FsError!) -> usize
 
 /// Reads into the buffers of `bufs` in order, as one read where the OS has
@@ -169,6 +177,7 @@ pub inline fn write_at(h: RawHandle, bytes: [const u8;], offset: u64) panic(FsEr
 /// first 16 buffers are used in one call.
 //@ posix, windows, wasi, else: hand
 //@ wasip2:  hand
+//@ wasi:    if standin_pipe::is_pipe(h.value) => read_v_else(h, bufs)
 pub fn read_v(h: RawHandle, bufs: [[u8;];]) panic(FsError!) -> usize
 
 /// Writes the buffers of `bufs` in order, as one write where the OS has
@@ -176,6 +185,7 @@ pub fn read_v(h: RawHandle, bufs: [[u8;];]) panic(FsError!) -> usize
 /// most the first 16 buffers are used in one call.
 //@ posix, windows, wasi, else: hand
 //@ wasip2:  hand
+//@ wasi:    if standin_pipe::is_pipe(h.value) => write_v_else(h, bufs)
 pub fn write_v(h: RawHandle, bufs: [[const u8;];]) panic(FsError!) -> usize
 
 /// Closes `h` and reports what the OS said. The handle is gone either way:
@@ -184,6 +194,7 @@ pub fn write_v(h: RawHandle, bufs: [[const u8;];]) panic(FsError!) -> usize
 //@ windows: CloseHandle(h)
 //@ wasi:    fd_close(h)
 //@ else:    hand
+//@ wasi, uefi, legacy, freestanding: if standin_pipe::is_pipe(h.raw().value) => standin_pipe::pipe_close(Handle::release(h).value)
 pub inline fn close(@move h: Handle) panic(FsError!)
 
 /// Closes the object `h` names. For an owner that holds a `RawHandle`: it
@@ -192,6 +203,7 @@ pub inline fn close(@move h: Handle) panic(FsError!)
 //@ windows: CloseHandle(h)
 //@ wasi:    fd_close(h)
 //@ else:    hand
+//@ wasi, uefi, legacy, freestanding: if standin_pipe::is_pipe(h.value) => standin_pipe::pipe_close(h.value)
 //@ notrap
 prot fn close_raw(h: RawHandle) panic(FsError!)
 
@@ -579,6 +591,40 @@ eval if defined!(_WIN32) {
     }
 }
 
+// --- pipe ends: the ring of standin/pipe.k -----------------------------------
+
+// sys::pipe on WASI and with no OS. A pipe end is a value no other handle
+// equals (standin/pipe.k): with no OS odd and past 2, where a console slot
+// is 0 to 2 and a file aligned; on WASI negative, where a file descriptor is
+// a C int at 0 or above. Each call above that takes a handle sends a pipe end
+// here, through its `if` line, before any OS or console call sees it.
+eval if backend!(wasip2, wasi, uefi, legacy16, legacy, freestanding) {
+    // Nothing waits on the ring: an empty pipe whose write end is open
+    // raises would-block.
+    priv fn read_pipe(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize {
+        const n = standin_pipe::pipe_read(h.value, &buf)
+        if n < 0 {
+            cold::fail_would_block()
+        }
+
+        return n as usize
+    }
+
+    // Would-block when the ring is full, BrokenPipe once its read end is closed.
+    priv fn write_pipe(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize {
+        const n = standin_pipe::pipe_write(h.value, bytes)
+        if n == standin_pipe::BROKEN_PIPE {
+            cold::fail_broken_pipe()
+        }
+
+        if n < 0 {
+            cold::fail_would_block()
+        }
+
+        return n as usize
+    }
+}
+
 // --- no OS: console slots, pipe ends and UEFI files ---------------------------
 
 eval if backend!(uefi, legacy16, legacy, freestanding) {
@@ -596,15 +642,6 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
     }
 
     priv fn read_else(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize {
-        if standin_pipe::is_pipe(h.value) {
-            const n = standin_pipe::pipe_read(h.value, &buf)
-            if n < 0 {
-                cold::fail_would_block()
-            }
-
-            return n as usize
-        }
-
         eval if defined!(__UEFI__) {
             if is_file(h) {
                 return efi_read(h, &buf, null, false)
@@ -630,19 +667,6 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
     }
 
     priv fn write_else(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize {
-        if standin_pipe::is_pipe(h.value) {
-            const n = standin_pipe::pipe_write(h.value, bytes)
-            if n == standin_pipe::BROKEN_PIPE {
-                cold::fail_broken_pipe()
-            }
-
-            if n < 0 {
-                cold::fail_would_block()
-            }
-
-            return n as usize
-        }
-
         eval if defined!(__UEFI__) {
             if is_file(h) {
                 // an append handle's every write goes to the end, wherever another handle left it
@@ -739,11 +763,6 @@ eval if backend!(uefi, legacy16, legacy, freestanding) {
     }
 
     priv fn close_raw_else(h: RawHandle) panic(FsError!) {
-        if standin_pipe::is_pipe(h.value) {
-            standin_pipe::pipe_close(h.value)
-            return
-        }
-
         eval if backend!(uefi, legacy16, legacy) {
             const hook? = watch_hook
             if hook != null && is_file(h) {

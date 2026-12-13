@@ -106,6 +106,7 @@ eval if defined!(__linux__) {
 } else if defined!(__wasi__) {
     import os::wasi::api as wasi
     import os::wasi::wasip1 as wasip1
+    import module::standin::pipe as standin_pipe
     import module::time
     eval if defined!(__wasm_atomics__) {
         import module::sync
@@ -658,15 +659,18 @@ eval if defined!(__linux__) && defined!(KAIRO_SYS_TEST) {
 
 /// Reads what `h` has now, up to `buf.size()` bytes; 0 at the end of
 /// input, null when a read would have to wait. On Windows `h` must be an
-/// overlapped handle. With no OS a console that has nothing answers null.
+/// overlapped handle. With no OS a console that has nothing answers null; a
+/// pipe end of `sys::pipe` on WASI or with no OS answers from its ring.
 //@ posix:   read(h, buf); on would_block => null
 //@ windows, wasi, wasip2, else: hand
+//@ wasi, uefi, legacy, freestanding: if standin_pipe::is_pipe(h.value) => read_pipe_now(h, &buf)
 pub inline fn read_nonblocking(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize?
 
 /// Writes what `h` takes now of `bytes` and returns how many; null when a
 /// write would have to wait. On Windows `h` must be an overlapped handle.
 //@ posix:   write(h, bytes); on would_block => null
 //@ windows, wasi, wasip2, else: hand
+//@ wasi, uefi, legacy, freestanding: if standin_pipe::is_pipe(h.value) => write_pipe_now(h, bytes)
 pub inline fn write_nonblocking(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize?
 
 // --- by hand ----------------------------------------------------------------
@@ -1233,6 +1237,12 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
     // The bytes done, WOULD_BLOCK, or the failure's code negated. An
     // interrupted call is made again.
     priv fn raw_io(o: unsafe *Op) unsafe -> isize {
+        eval if defined!(__wasip2__) {
+            if standin_pipe::is_pipe(o->src->raw.value) {
+                return pipe_io(o)
+            }
+        }
+
         @unlikely
         if o->how == ACCEPT {
             return raw_accept(o)
@@ -3542,7 +3552,7 @@ eval if backend!(wasip2) {
     // preview 1; a connect starts at once, and a non-blocking one is then
     // waited for as writable.
     priv fn os_submit(@inout c: Core, o: unsafe *Op) unsafe panic(NetError!) {
-        if o->how == CONNECT {
+        if o->how == CONNECT || standin_pipe::is_pipe(o->src->raw.value) {
             submit_ready(&c, o)
         } else {
             enqueue(o)
@@ -3565,12 +3575,16 @@ eval if backend!(wasip2) {
         var unsafe *src       = c.sources
         while src != &null {
             var ev: i16 = 0
-            if src->rhead != &null {
-                ev = ev | posix_misc::POLLIN
-            }
+            if standin_pipe::is_pipe(src->raw.value) {
+                pump_pipe(&c, src, &out)
+            } else {
+                if src->rhead != &null {
+                    ev = ev | posix_misc::POLLIN
+                }
 
-            if src->whead != &null {
-                ev = ev | posix_misc::POLLOUT
+                if src->whead != &null {
+                    ev = ev | posix_misc::POLLOUT
+                }
             }
 
             if ev != 0 {
@@ -3681,10 +3695,18 @@ eval if backend!(wasi) {
     // other flags, so nothing is tried before poll_oneoff says the handle is
     // ready, and one Op is made per ready event.
     priv fn os_submit(@inout c: Core, o: unsafe *Op) unsafe panic(NetError!) {
-        enqueue(o)
+        if standin_pipe::is_pipe(o->src->raw.value) {
+            submit_ready(&c, o)
+        } else {
+            enqueue(o)
+        }
     }
 
     priv fn raw_io(o: unsafe *Op) unsafe -> isize {
+        if standin_pipe::is_pipe(o->src->raw.value) {
+            return pipe_io(o)
+        }
+
         const fd       = o->src->raw.value as i32
         var   was: u64 = 0
         var   end: u64 = 0
@@ -3763,7 +3785,9 @@ eval if backend!(wasi) {
         var          n:    usize = 0
         var unsafe   *src        = c.sources
         while src != &null {
-            if src->rhead != &null {
+            if standin_pipe::is_pipe(src->raw.value) {
+                pump_pipe(&c, src, &out)
+            } else if src->rhead != &null {
                 const unsafe *s = subs + n
                 s->userdata                    = (src as usize) as u64
                 s->u.tag                       = wasip1::EVENTTYPE_FD_READ as u8
@@ -3771,7 +3795,7 @@ eval if backend!(wasi) {
                 n                              = n + 1
             }
 
-            if src->whead != &null {
+            if src->whead != &null && !standin_pipe::is_pipe(src->raw.value) {
                 const unsafe *s = subs + n
                 s->userdata                     = ((src as usize) as u64) | 1
                 s->u.tag                        = wasip1::EVENTTYPE_FD_WRITE as u8
@@ -3913,6 +3937,65 @@ eval if backend!(wasi) {
     }
 }
 
+// --- WASI and no OS: pipe ends (standin/pipe.k) ----------------------------
+
+eval if backend!(wasip2, wasi, uefi, legacy16, legacy, freestanding) {
+    // One try of `o` on a pipe end: the ring answers at once, so a pipe end
+    // is never handed to the OS's wait, and its Ops are made on submit and
+    // at the start of each wait.
+    priv fn pipe_io(o: unsafe *Op) unsafe -> isize {
+        const h        = o->src->raw.value
+        var   r: isize = 0
+        if o->dir == WRITE {
+            r = standin_pipe::pipe_write(h, o->wbuf)
+        } else {
+            r = standin_pipe::pipe_read(h, &o->rbuf)
+        }
+
+        if r == standin_pipe::WOULD_BLOCK {
+            return WOULD_BLOCK
+        }
+
+        if r == standin_pipe::BROKEN_PIPE {
+            return -(cold::BROKEN_PIPE_CODE as isize)
+        }
+
+        return r
+    }
+
+    priv fn read_pipe_now(h: RawHandle, @inout buf: [u8;]) panic(FsError!) -> usize? {
+        const n = standin_pipe::pipe_read(h.value, &buf)
+        if n < 0 {
+            return null
+        }
+
+        return n as usize
+    }
+
+    priv fn write_pipe_now(h: RawHandle, bytes: [const u8;]) panic(FsError!) -> usize? {
+        const n = standin_pipe::pipe_write(h.value, bytes)
+        if n == standin_pipe::BROKEN_PIPE {
+            cold::fail_broken_pipe()
+        }
+
+        if n < 0 {
+            return null
+        }
+
+        return n as usize
+    }
+}
+
+eval if backend!(wasip2, wasi) {
+    // A WASI wait makes what a pipe end's ring allows first: a pipe end is
+    // ready or not by its ring alone, and once one Op finishes, `out` is
+    // not empty and the wait on the file descriptors does not block.
+    priv fn pump_pipe(@inout c: Core, src: unsafe *Source, @inout out: [Completion]) unsafe {
+        pump(&c, src, READ, false, &out)
+        pump(&c, src, WRITE, false, &out)
+    }
+}
+
 // --- no OS: a loop over the console and the clock ---------------------------
 
 eval if !(defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || defined!(__NetBSD__) || (defined!(_WIN32) && !defined!(__UEFI__)) || defined!(__wasi__)) {
@@ -3927,22 +4010,7 @@ eval if !(defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) ||
         }
 
         if standin_pipe::is_pipe(slot) {
-            var r: isize = 0
-            if o->dir == WRITE {
-                r = standin_pipe::pipe_write(slot, o->wbuf)
-            } else {
-                r = standin_pipe::pipe_read(slot, &o->rbuf)
-            }
-
-            if r == standin_pipe::WOULD_BLOCK {
-                return WOULD_BLOCK
-            }
-
-            if r == standin_pipe::BROKEN_PIPE {
-                return -(cold::BROKEN_PIPE_CODE as isize)
-            }
-
-            return r
+            return pipe_io(o)
         }
 
         if o->dir == WRITE {
