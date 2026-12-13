@@ -4969,6 +4969,8 @@ sema/move_check/move_only_copy_shapes.k	move.copy	iter.for-loops,cxx.move-walk
 sema/move_check/move_only_late_copies.k	move.copy	ops.overloading
 sema/move_check/non_transfer_by_value_ok.k	move.check	life.special-members,move.copy,enum.adt
 sema/move_check/non_transfer_by_value_reject.k	move.check	life.special-members,move.copy,enum.adt
+sema/move_check/non_transfer_generic_accepts.k	move.check	generics.instantiation,life.special-members
+sema/move_check/non_transfer_generic_holds.k	move.check	generics.instantiation,life.special-members
 sema/move_check/non_transfer_generic_instance.k	move.check	generics.instantiation,life.special-members
 sema/move_check/nullable_move_only_moved.k	move.check	null.operators,closures
 sema/move_check/pack_element_copy_instance.k	move.copy	packs

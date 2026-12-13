@@ -180,13 +180,8 @@ import Sema::Check::ClassLifecycle::{
     LifecycleTri,
     cannot_move,
     lifecycle_of,
-    unmovable_failure,
 }
-import Sema::Check::Destructible::{
-    DestructibleCheck,
-    param_by_value,
-}
-import Sema::Check::FfiRefReturn::is_cxx_ref_canonical
+import Sema::Check::Destructible::DestructibleCheck
 import Sema::Resolve::GenericArgs::GenericArgs
 import Sema::Resolve::MemberLookup::{
     MemberLookup,
@@ -5733,7 +5728,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         }
 
         self._undestroyable_values(unwrap!(e), &fails)
-        self._unmovable_signature(unwrap!(e), &fails)
+        self._unmovable_values(unwrap!(e), &fails)
         for var i: usize = 0; i < fails.size(); ++i {
             var *x = &fails[i]
             var b = self.sc->diag->report(x->id, e->use_at.start, x->msg.copy())
@@ -5794,21 +5789,21 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         )
     }
 
-    /// A generic function's instance that takes or returns by value a
-    /// value of a parameter its arguments make unmovable (a NON_TRANSFER
-    /// type): every type parameter may be moved (generics.mdx, Implicit
-    /// capabilities), so the instance is SC051E at its use, as a moved
-    /// NON_TRANSFER value is (unmovable_failure), never a deleted
-    /// constructor clang finds in its body. A `@move` parameter's argument
-    /// is that error at the call already (MoveCheck), so such an instance
-    /// is left to it. A builtin or std pattern is skipped as in
-    /// _undestroyable_values. Nothing here moves: an imported template
-    /// (clang's to instantiate, its `const T&` is a reference), a pack
-    /// (it forwards its arguments), a C++ reference parameter or result.
-    priv fn _unmovable_signature(self, e: *InstanceEntry, out: *[LifecycleFailure]) {
+    /// An instance that holds by value, in a parameter, result, local or
+    /// field of its generic, a value of a parameter its arguments make
+    /// unmovable (a NON_TRANSFER type): every type parameter may be moved
+    /// (generics.mdx, Implicit capabilities), so the instance is SC051E at
+    /// its use, as a moved NON_TRANSFER value is (unmovable_failure), never
+    /// a deleted constructor clang finds in its body. Which values the
+    /// generic holds is DestructibleCheck's walk, the same as for a type
+    /// that cannot be destroyed. A builtin or std pattern is skipped as in
+    /// _undestroyable_values, and nothing here moves: an imported template
+    /// (clang's to instantiate, its `const T&` is a reference), a pack (it
+    /// forwards its arguments), a C++ reference parameter or result.
+    priv fn _unmovable_values(self, e: *InstanceEntry, out: *[LifecycleFailure]) {
         if e->is_explicit
             || decl_in_library(e->primary)
-            || !isa_and_present<Declarations::FunctionDecl>(e->primary)
+            || e->primary == &null
             || decl_is_imported(NameLookup::representative(unwrap!(e->primary))) {
             return
         }
@@ -5824,92 +5819,14 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
         var pattern_args: [*Type?]
         var *body?                 = self.instance_body(e, &pattern_args)
-        var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(body)
-        if f == &null {
-            return
-        }
-
-        var d = Deduction(self.sc, &null)
+        var d                      = Deduction(self.sc, &null)
         self.bind_body(&d, e, body, pattern_args, false)
-        var bad: *Type? = null
-        for var i: usize = 0; i < f->params.size(); ++i {
-            var *p? = f->params[i]
-            if p == &null
-                || p->is_self
-                || p->is_pack
-                || !param_by_value(unwrap!(p))
-                || p->type_ == &null
-                || is_cxx_ref_canonical(unwrap!(p->type_)->canonical) {
-                continue
-            }
-
-            var *pt? = self._instance_value_type(&d, p->type_)
-            if !cannot_move(self.sc, pt) {
-                continue
-            }
-
-            if p->mode == ParamMode::Move {
-                return
-            }
-
-            if bad == &null {
-                bad = pt
-            }
-        }
-
-        if bad == &null && f->return_type != &null && !is_cxx_ref_canonical(unwrap!(f->return_type)->canonical) {
-            var *rt? = self._instance_value_type(&d, f->return_type)
-            if cannot_move(self.sc, rt) {
-                bad = rt
-            }
-        }
-
-        if bad == &null {
-            return
-        }
-
-        // The generic's implicit requirement first, then why the type
-        // fails it, as at a concrete move.
-        var u = unmovable_failure(self.sc, unwrap!(bad))
-        var x = LifecycleFailure()
-        x.id  = u.id
-        x.msg = f"in '{self.inst_name(e)}', {u.msg}"
-        x.add_note(
-            DiagID::I900N,
-            decl_name_tok(f).range,
-            f"every type parameter may be moved, and '{self.tu.decl_name(f)}' takes or returns a '{self.tu.str(unwrap!(bad))}' by value",
+        DestructibleCheck(self.sc).instance_unmovable(
+            body,
+            &d,
+            self.inst_name(e),
+            out,
         )
-
-        for var k: usize = 0; k < u.note_ids.size(); ++k {
-            x.add_note(u.note_ids[k], u.note_at[k], u.note_msg[k])
-        }
-
-        out->push(x)
-    }
-
-    /// `t`, a type written in a generic body, at the instance `d` binds;
-    /// null for a concrete one, which is the pattern's own (its declaration
-    /// reports it).
-    priv fn _instance_value_type(self, d: *Deduction, t: *Type?) -> *Type? {
-        if t == &null {
-            return null
-        }
-
-        var *c? = canon_unqual(unwrap!(t)->canonical)
-        if c == &null {
-            c = canon_unqual(t)
-        }
-
-        if c == &null || !(c->is_dependent() || c->is_instantiation_dependent()) {
-            return null
-        }
-
-        var *s? = d->substitute(unwrap!(c))
-        if s == &null || s->is_dependent() || s->is_instantiation_dependent() {
-            return null
-        }
-
-        return canon_unqual(s)
     }
 
     /// THE discovery fixpoint (Compiler/Spec/Generics.md#m1-enumeration): walk every live instance's reach,

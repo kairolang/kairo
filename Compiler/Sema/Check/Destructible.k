@@ -39,6 +39,18 @@
 ///     An Unknown fact (a dependent type outside an instance) is never
 ///     reported: the instance is asked instead.
 ///
+///     The same walk decides where an instance holds its `T` by value for
+///     the move rule (instance_unmovable): every type parameter may be
+///     moved too (generics.mdx), so an instance whose argument cannot be
+///     moved (a NON_TRANSFER type) is SC051E at its use where a by-value
+///     parameter or a return of the generic is that parameter's type, or
+///     where a local or field of that type is initialized from an existing
+///     object. A temporary, and a local or field built in place from no
+///     initializer or a temporary, is never moved; a record that holds the
+///     T by value is itself unmovable, which each move of it reports. A
+///     transfer constructor or a function with a `@move` parameter at such
+///     a type is left to the call's own error.
+///
 ///   Errors: SC001E (placeholder).
 ///
 ///   Phase: CHECK, after ExprTyper (expression types, selected callees)
@@ -56,10 +68,12 @@
 
 ffi "c++" import "llvm/ADT/DenseSet.h"
 
+import AST::ASTSupport::FrozenList
 import AST::DeclFacts::{
     decl_is_imported,
     decl_is_instance,
     decl_name,
+    decl_name_tok,
     decl_pattern,
 }
 import AST::ExprFacts::{
@@ -83,6 +97,8 @@ import AST::Node::Declarations::{
     FunctionDecl,
     ParamDecl,
     StorageClass,
+    StructDecl,
+    TransferKind,
     VariableDecl,
 }
 import AST::Node::Expressions::{
@@ -109,10 +125,13 @@ import Location::SourceRange::SourceRange
 import Sema::Check::ClassLifecycle::{
     LifecycleFailure,
     LifecycleTri,
+    cannot_move,
     ctor_own_field_write,
     lifecycle_of,
+    unmovable_failure,
 }
 import Sema::Check::FfiRefReturn::is_cxx_ref_canonical
+import Sema::Check::ScopePlace::place_root_decl
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
@@ -129,6 +148,12 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
     priv var _sub:   *Substitution?       = null
     priv var _out:   *[LifecycleFailure]? = null
     priv var _iname: string               = ""
+    /// Move mode (instance_unmovable): the rule is cannot_move, not
+    /// destroyable. Only the first failure of the instance is kept.
+    priv var _moves:    bool = false
+    priv var _reported: bool = false
+    /// The generic whose body the instance walk is in (the note's place).
+    priv var _generic: *Decl? = null
     /// The function whose body the walk is in (ctor_own_field_write).
     priv var _fn: *FunctionDecl? = null
     /// Values whose object a declaration takes over (file header): never
@@ -162,20 +187,45 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
                          sub:         *Substitution,
                          const iname: string,
                          out:         *[LifecycleFailure]) {
+        self._instance(body, sub, iname, out, false)
+    }
+
+    /// The first place `body` moves a value whose type is a parameter that
+    /// instance `sub` binds to a type that cannot be moved (cannot_move): a
+    /// by-value parameter, the return type, or a local or (for a record) a
+    /// field initialized from an existing object (_built_in_place). SC051E
+    /// with the type's reason, and a note at the generic saying where.
+    fn instance_unmovable(self,
+                          body:        *Decl?,
+                          sub:         *Substitution,
+                          const iname: string,
+                          out:         *[LifecycleFailure]) {
+        self._moves    = true
+        self._reported = false
+        self._instance(body, sub, iname, out, true)
+        self._moves = false
+    }
+
+    priv fn _instance(self,
+                      body:        *Decl?,
+                      sub:         *Substitution,
+                      const iname: string,
+                      out:         *[LifecycleFailure],
+                      with_fields: bool) {
         if body == &null {
             return
         }
 
-        self._sub   = sub
-        self._out   = out
-        self._iname = iname.copy()
+        self._sub     = sub
+        self._out     = out
+        self._iname   = iname.copy()
+        self._generic = body
         if isa<ClassDecl>(body) {
             var *n = cast<ClassDecl>(unwrap!(body))
-            for var i: usize = 0; i < n->methods.size(); ++i {
-                if n->methods[i] != &null {
-                    self.dispatch_decl(n->methods[i])
-                }
-            }
+            self._members(&n->fields, &n->methods, with_fields)
+        } else if isa<StructDecl>(body) {
+            var *n = cast<StructDecl>(unwrap!(body))
+            self._members(&n->fields, &n->methods, with_fields)
         } else if isa<FunctionDecl>(body) {
             self.dispatch_decl(body)
         }
@@ -184,7 +234,34 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
         self._out = null
     }
 
+    /// A record's fields (only when `with_fields`: the destroy rule reads a
+    /// field's destructibility from the record's facts) and its methods.
+    priv fn _members(self,
+                     fields:      *FrozenList<*FieldDecl>,
+                     methods:     *FrozenList<*FunctionDecl>,
+                     with_fields: bool) {
+        for var i: usize = 0; with_fields && i < fields->size(); ++i {
+            if (*fields)[i] != &null {
+                self.dispatch_decl((*fields)[i])
+            }
+        }
+
+        for var i: usize = 0; i < methods->size(); ++i {
+            if (*methods)[i] != &null {
+                self.dispatch_decl((*methods)[i])
+            }
+        }
+    }
+
     fn traverse_function_decl(self, n: *FunctionDecl) -> *FunctionDecl {
+        // A transfer constructor takes `Self`, which is unmovable because of
+        // its fields, reported there; one with a `@move` parameter at an
+        // unmovable type is refused at the call (MoveCheck).
+        if self._moves
+            && (n->transfer != TransferKind::NotTransfer || self._has_unmovable_move_param(n)) {
+            return n
+        }
+
         var *saved? = self._fn
         self._fn = n
         var *r = RecursiveASTVisitor<DestructibleCheck>::traverse_function_decl(
@@ -200,7 +277,11 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
 
     fn visit_variable_decl(self, n: *VariableDecl) -> bool {
         self._take(n->init)
-        if n->storage == StorageClass::Eval || n->place_ref || n->borrows || n->raw_slot {
+        if n->storage == StorageClass::Eval
+            || n->place_ref
+            || n->borrows
+            || n->raw_slot
+            || self._built_in_place(n->init) {
             return true
         }
 
@@ -211,6 +292,10 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
 
     fn visit_field_decl(self, n: *FieldDecl) -> bool {
         self._take(n->init)
+        if self._built_in_place(n->init) {
+            return true
+        }
+
         self._declared(n, n->type_, n->name.range, "holds")
 
         return true
@@ -219,6 +304,11 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
     fn visit_param_decl(self, n: *ParamDecl) -> bool {
         self._take(n->default_val)
         if n->is_self || !param_by_value(n) {
+            return true
+        }
+
+        // A pack forwards its arguments, a C++ reference takes none by value.
+        if self._moves && (n->is_pack || (n->type_ != &null && is_cxx_ref_canonical(unwrap!(n->type_)->canonical))) {
             return true
         }
 
@@ -251,6 +341,11 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
             return
         }
 
+        if self._moves {
+            self._declared_unmovable(d, unwrap!(it), verb)
+            return
+        }
+
         var f = lifecycle_of(self.sc)->facts_of_type(it)
         if f.destructible != LifecycleTri::No {
             return
@@ -263,6 +358,69 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
             "a value that cannot be destroyed is only held through a pointer",
             it,
         )
+    }
+
+    /// Move mode: `d` takes an `it` by value, which cannot be moved. The
+    /// error is the one a concrete move gets (unmovable_failure), then a
+    /// note at the generic saying where the type is held.
+    priv fn _declared_unmovable(self, d: *Decl, it: *Type, const verb: string) {
+        if self._reported || !cannot_move(self.sc, it) {
+            return
+        }
+
+        self._reported = true
+        var *g = unwrap!(self._generic)
+        var u  = unmovable_failure(self.sc, it)
+        var x  = LifecycleFailure()
+        x.id  = u.id
+        x.msg = f"in '{self._iname}', {u.msg}"
+        var ts = self._tu.str(it)
+        var gn = decl_name(g, self.sc->ctx)
+        var held = if (verb == "holds") => f"moves a '{ts}' into {self._label(d)}"
+                   else => f"takes or returns a '{ts}' by value"
+        x.add_note(
+            DiagID::I900N,
+            decl_name_tok(g).range,
+            f"every type parameter may be moved, and '{gn}' {held}",
+        )
+
+        for var k: usize = 0; k < u.note_ids.size(); ++k {
+            x.add_note(u.note_ids[k], u.note_at[k], u.note_msg[k])
+        }
+
+        unwrap!(self._out)->push(x)
+    }
+
+    /// Move mode: a local or field initialized by `init` is built in its
+    /// own storage, never moved: no initializer (a default construction or
+    /// an aggregate initializer's field), or one that names no declared
+    /// object (a construction, a call, a literal). Decided by shape, since a
+    /// dependent `T()` has no value category yet. Only one filled from an
+    /// existing object (`t`, `self.v`, `*p`, `a[i]`) moves it.
+    priv fn _built_in_place(self, init: *Expr?) -> bool {
+        if !self._moves {
+            return false
+        }
+
+        return init == &null || place_root_decl(init) == &null
+    }
+
+    /// `n` takes by `@move` a parameter whose type at the instance cannot
+    /// be moved.
+    priv fn _has_unmovable_move_param(self, n: *FunctionDecl) -> bool {
+        for var i: usize = 0; i < n->params.size(); ++i {
+            var *p? = n->params[i]
+            if p == &null || unwrap!(p)->is_self || unwrap!(p)->is_pack || unwrap!(p)->mode != ParamMode::Move {
+                continue
+            }
+
+            var *pt? = self._value_type(unwrap!(p)->type_)
+            if pt != &null && cannot_move(self.sc, pt) {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// How `d` is named in a message, built only when one is reported: an
@@ -390,6 +548,11 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
     /// cannot be destroyed; for one `@create` builds, when its record
     /// cannot be constructed.
     priv fn _value(self, e: *Expr) {
+        // a temporary is built where it is used, never moved
+        if self._moves {
+            return
+        }
+
         var *it? = self._value_type(e->type_)
         if it == &null {
             return
