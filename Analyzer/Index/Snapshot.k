@@ -116,6 +116,14 @@ pub struct RefRow {
     var wide: u32 = 0
 }
 
+/// A literal's range and its hover (an index into the hovers): what the
+/// compiler knows of a value that no declaration names.
+pub struct LitRow {
+    var off:   u32 = 0
+    var len:   u32 = 0
+    var hover: u32 = u32::MAX
+}
+
 /// An import path and the file it resolved to.
 pub struct LinkRow {
     var off:    u32    = 0
@@ -336,6 +344,7 @@ pub const SK_BASES:   string = "bases" ///< BASE_* rows
 pub const SK_LINKS:   string = "links" ///< LINK_* rows
 pub const SK_MACROS:  string = "macros" ///< MACRO_* rows
 pub const SK_HOVERS:  string = "hovers" ///< hover texts, by a ref row's REF_HOVER
+pub const SK_LITS:    string = "lits" ///< LIT_* rows: a literal's range and the hover that tells its type and value
 pub const SK_SYMBOLS: string = "symbols" ///< outline symbols, flat, in source order
 pub const SK_INLAYS:  string = "inlays" ///< inlay hints
 pub const SK_ITEMS:   string = "items" ///< completion items (a completion run only)
@@ -388,6 +397,12 @@ pub const REF_TYPE_CHAR: i64 = 11
 pub const REF_TYPE_LEN:  i64 = 12
 pub const REF_KIND:      i64 = 13
 pub const REF_WIDE:      i64 = 14
+
+/// A "lits" row (LitRow): the literal's range on one line, and its hover index.
+pub const LIT_LINE:  i64 = 0
+pub const LIT_CHAR:  i64 = 1
+pub const LIT_LEN:   i64 = 2
+pub const LIT_HOVER: i64 = 3
 
 /// A "bases" row (BaseRow): the derived name's range, the base's declaration, both names and both kinds.
 pub const BASE_LINE:      i64 = 0

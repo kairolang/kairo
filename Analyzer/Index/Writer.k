@@ -290,6 +290,28 @@ extend IndexWalker {
 
         w->end_array()
 
+        // --- lits: the LIT_* columns of Snapshot.k, in source order
+        w->key(SK_LITS)
+        w->begin_array()
+        for var i: usize = 0; i < self.lits.size(); ++i {
+            var *l = &self.lits[i]
+            w->begin_array()
+            w->uint(self.files[0].lines.line_of(l->off as usize))
+            w->uint(
+                self.files[0].lines.character(
+                    self.files[0].text,
+                    l->off as usize,
+                    false,
+                ),
+            )
+
+            w->uint(self.len16_(0, l->off as usize, l->len as usize))
+            w->uint(l->hover as usize)
+            w->end_array()
+        }
+
+        w->end_array()
+
         // --- bases: [line, char, len, baseFile, baseLine, baseChar, baseLen, name, baseName, kind, baseKind]
         w->key(SK_BASES)
         w->begin_array()

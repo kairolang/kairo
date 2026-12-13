@@ -38,9 +38,10 @@ Index/   the worker side
   Worker.k                       the worker: overlays, the compile, diagnostics as LSP JSON
   Indexer.k                      IndexWalker: state, classification, the visits
   Legend.k                       token types and modifiers (positions, bits, names)
-  Snapshot.k                     row types and their column constants (REF_*, BASE_*, ...)
+  Snapshot.k                     row types and their column constants (REF_*, LIT_*, BASE_*, ...)
   Writer.k                       writes the snapshot in Snapshot.k's column order
-  Tokens.k, Refs.k, Hovers.k, CompletionItems.k, Bases.k, Inlays.k, Macros.k
+  Tokens.k, Refs.k, Hovers.k, LiteralHovers.k, CompletionItems.k, Bases.k, Inlays.k,
+  Macros.k
                                  the walker's parts, as `extend IndexWalker`
 
 Dev/                             lsp_client.py (a scripted client), smoke.py (the test),

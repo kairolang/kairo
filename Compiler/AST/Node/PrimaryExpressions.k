@@ -965,7 +965,7 @@ pub class FloatingLiteralExpr derives Expr {
     /// f64, not the lexer's ImmFloat: an alias declared in an `eval if` block, named as
     /// a return type from another module, reached codegen with no canonical type (I003E).
     /// Nothing calls this yet.
-    fn get_value_ieee(self) -> f64 {
+    pub fn get_value_ieee(self) -> f64 {
         eval if !defined!(NDEBUG) {
             if !(self.imm != &null) {
                 kairo::std::ice_fail(
@@ -1013,7 +1013,7 @@ pub class FloatingLiteralExpr derives Expr {
         return (self.imm->flags & 0b00000100) != 0
     }
 
-    fn is_big(self) -> bool {
+    pub fn is_big(self) -> bool {
         eval if !defined!(NDEBUG) {
             if !(self.imm != &null) {
                 kairo::std::ice_fail(
@@ -1222,7 +1222,7 @@ pub class StringLiteralExpr derives Expr {
         return self.imm->body
     }
 
-    fn get_body_text(self) -> string {
+    pub fn get_body_text(self) -> string {
         eval if !defined!(NDEBUG) {
             if !(self.imm != &null) {
                 kairo::std::ice_fail(

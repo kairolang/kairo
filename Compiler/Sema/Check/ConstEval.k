@@ -158,7 +158,7 @@ pub class ConstEval {
 
     fn ConstEval(self) { }
 
-    fn ConstEval(self, sc: *SemaContext) {
+    pub fn ConstEval(self, sc: *SemaContext) {
         self.sc = sc
         self.tu = TypeUtil(sc)
     }
@@ -166,7 +166,7 @@ pub class ConstEval {
     /// # entry points
 
     /// `e` as an integer constant, with no enum variant in scope.
-    fn eval_int(self, e: *Expr?) -> IntConst {
+    pub fn eval_int(self, e: *Expr?) -> IntConst {
         self._reset()
         self._en  = &null
         self._pos = 0

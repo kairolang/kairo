@@ -3945,6 +3945,105 @@ def completion_target_names(exe, base):
     check(label + "clean shutdown", c.stop() == 0)
 
 
+LITERALS = r"""eval A = 3 * 4 + 1
+eval B = A * 2
+
+fn main() -> i32 {
+    var a = 42u8
+    var h = 0xFF
+    var b = 0b1010
+    var f = 1.5
+    var g: f32 = 2.5
+    var c = '\n'
+    var u = '\u00e9'
+    var t = true
+    var s = "caf\u00e9"
+    var r = r"a\nb"
+    var x = f"n = {a}"
+    var y = b"\x01AB"
+    var n: i32? = null
+    var l = [1, 2, 3]
+    var m = {"k": 1}
+    var tp = (1, "two")
+    var z = A + B
+    return 0
+}
+"""
+
+
+def literal_hovers(exe, base):
+    """Hover on a literal says its type and value (the compiler's own: the
+    type Sema gave it, the bytes its lexer decoded), and on an eval binding
+    the value the constant evaluator folded. Both come from the worker's
+    snapshot: the server has no compiler to ask."""
+    root = os.path.join(base, "literal-hovers")
+    os.makedirs(os.path.join(root, "src"))
+    open(os.path.join(root, "src", "main.k"), "w").write(LITERALS)
+    open(os.path.join(root, "kairo_compile.json"), "w").write(
+        '{ "version": 1, "entries": [ { "entry": "src/main.k", "args": [] } ] }\n')
+    M = "src/main.k"
+    label = "literal hover: "
+    c = Client(exe, root)
+    c.start({"debounceMs": 50})
+    c.open(M, LITERALS)
+    c.settle()
+    check(label + "(the entry is analysed)", wait_for(lambda: any(n["method"] == "$/kals/analysed" for n in c.notes), 120, c))
+
+    def hv(needle, off=0, nth=0):
+        h = c.request("textDocument/hover", c.at(M, *pos(LITERALS, needle, off, nth)), timeout=120)
+        return ((h or {}).get("contents") or {}).get("value", ""), h
+
+    v, h = hv("42u8", 1)
+    check(label + "an integer: its suffixed type, and decimal, hex and binary",
+          "(literal) 42u8: u8" in v and "decimal 42, hex 0x2A, binary 0b101010" in v, h)
+    v, h = hv("0xFF", 2)
+    check(label + "a hex integer: the inferred type and the other bases",
+          "(literal) 0xFF: i32" in v and "decimal 255, hex 0xFF, binary 0b11111111" in v, h)
+    v, h = hv("0b1010", 3)
+    check(label + "a binary integer", "decimal 10, hex 0xA, binary 0b1010" in v, h)
+    v, h = hv("1.5", 1)
+    check(label + "a float: its type and value", "(literal) 1.5: f64" in v and "value 1.5" in v, h)
+    v, h = hv("2.5", 1)
+    check(label + "a float typed by its context", "(literal) 2.5: f32" in v and "value 2.5" in v, h)
+    v, h = hv(r"'\n'", 1)
+    check(label + "a char: the escape resolved to its code point",
+          r"(literal) '\n': char" in v and "U+000A, decimal 10, 1 byte in UTF-8" in v, h)
+    v, h = hv(r"'\u00e9'", 1)
+    check(label + "a char outside ASCII: code point and UTF-8 length",
+          "U+00E9, decimal 233, 2 bytes in UTF-8" in v, h)
+    v, h = hv("true", 1)
+    check(label + "a bool", "(literal) true: bool" in v and "value true" in v, h)
+    v, h = hv('"caf', 2)
+    check(label + "a string: byte and character counts, and the decoded text",
+          "5 bytes, 4 characters" in v and "decoded:" in v and "caf\u00e9" in v.split("decoded:")[-1] and ": string" in v, h)
+    v, h = hv('r"a', 2)
+    check(label + "a raw string: the prefix keeps backslashes", "4 bytes, 4 characters" in v and "the `r` prefix keeps backslashes" in v, h)
+    v, h = hv('f"n', 3)
+    check(label + "a format string: its holes", "format string with 1 hole" in v, h)
+    v, h = hv("{a}", 1)
+    check(label + "a name in a format string's hole keeps its own hover", "var a: u8" in v and "(literal)" not in v, h)
+    v, h = hv('b"\\x', 3)
+    check(label + "a byte string: its type, length and bytes",
+          "[const u8;]" in v and "byte string" in v and "3 bytes" in v and "bytes 01 41 42" in v, h)
+    v, h = hv('b"\\x', 0)
+    check(label + "a byte string's prefix hovers as the literal", "byte string" in v, h)
+    v, h = hv("null", 1)
+    check(label + "null: its target type", "(literal) null: i32?" in v, h)
+    v, h = hv("[1, 2, 3]", 0)
+    check(label + "a list: its type, length and element type", "3 elements of `i32`" in v, h)
+    v, h = hv("(1, ", 0)
+    check(label + "a tuple: its length", "2 elements" in v, h)
+    v, h = hv('{"k"', 0)
+    check(label + "a map: its entries", "1 entry" in v, h)
+    v, h = hv("A = 3", 0)
+    check(label + "an eval binding at its declaration: the folded value",
+          "decimal 13, hex 0xD, binary 0b1101" in v, h)
+    v, h = hv("A + B", 4)
+    check(label + "an eval binding at a use: the value folded through another binding",
+          "decimal 26, hex 0x1A, binary 0b11010" in v, h)
+    check(label + "clean shutdown", c.stop() == 0)
+
+
 def completion_marker(exe, root):
     """The compiler's own completion (the marker path), with the index
     path off: what answers a receiver the tables do not type, and what
@@ -5769,6 +5868,8 @@ def main():
             completion_index(exe, base)
         if want("completion_target_names"):
             completion_target_names(exe, base)
+        if want("literal_hovers"):
+            literal_hovers(exe, base)
         if want("completion_marker"):
             completion_marker(exe, real)
         if want("completion_conditional"):

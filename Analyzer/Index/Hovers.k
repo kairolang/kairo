@@ -77,6 +77,7 @@ import Index::CompletionItems::*
 import Index::Indexer::*
 import Index::Inlays::*
 import Index::Legend::*
+import Index::LiteralHovers::*
 import Index::Macros::*
 import Index::Refs::*
 import Index::Snapshot::*
@@ -1178,6 +1179,13 @@ extend IndexWalker {
 
         // The layout line goes here once the TU is lowered (fill_layouts_).
         var lay_at = md.size()
+
+        // What the compiler folded an eval or const binding to.
+        var folded = self.eval_value_(d)
+        if !folded.is_empty() {
+            md += "\n\n"
+            md += folded
+        }
 
         // Where it lives, when that is a type or a module: `Foo::bar` reads
         // differently from a free `bar`.

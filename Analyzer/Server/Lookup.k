@@ -445,6 +445,43 @@ extend Server {
         return pk.result()
     }
 
+    /// The literal row of file node `f` that covers (line, ch) most
+    /// narrowly (a literal inside an f-string's hole is narrower than the
+    /// string), or JSON_NONE. A position just past a literal's end counts
+    /// only where none covers it.
+    fn lit_at(const self, ei: usize, f: u32, line: i64, ch: i64) -> u32 {
+        var s:        *const JsonDoc = const &self.entries[ei].idx
+        var best                     = json_none()
+        var best_len: i64            = 0
+        var edge                     = json_none()
+        var l                        = s->first(s->get(f, SK_LITS))
+        while l != json_none() {
+            var a = s->first(l)
+            var b = s->next(a)
+            var c = s->next(b)
+            if s->as_int(a) == line {
+                var at  = s->as_int(b)
+                var len = s->as_int(c)
+                if (ch >= at) && (ch < (at + len)) {
+                    if (best == json_none()) || (len < best_len) {
+                        best     = l
+                        best_len = len
+                    }
+                } else if ch == (at + len) {
+                    edge = l
+                }
+            }
+
+            l = s->next(l)
+        }
+
+        if best != json_none() {
+            return best
+        }
+
+        return edge
+    }
+
     /// The shift for a request on buffer `di` answered from entry `ei`'s
     /// index, which is older than the buffer. Inactive when the text that
     /// index read for the buffer is not known (the buffer was not overlaid

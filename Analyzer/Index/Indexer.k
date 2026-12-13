@@ -79,8 +79,14 @@ import AST::Node::Declarations
 import AST::Node::Expressions
 import AST::Node::Patterns::BindingPattern
 import AST::Node::PrimaryExpressions::{
+    BooleanLiteralExpr,
     ChainExpr,
+    CharacterLiteralExpr,
+    FloatingLiteralExpr,
+    IntegerLiteralExpr,
     NamedIdentExpr,
+    NullLiteralExpr,
+    StringLiteralExpr,
 }
 import AST::Node::Program::TopLevelKind
 import AST::Node::Statements
@@ -94,6 +100,7 @@ import Index::CompletionItems::*
 import Index::Hovers::*
 import Index::Inlays::*
 import Index::Legend::*
+import Index::LiteralHovers::*
 import Index::Macros::*
 import Index::Refs::*
 import Index::Snapshot::*
@@ -138,8 +145,12 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
     /// fnv1a of an item's label -> its index in `items`: one item per name.
     var     items_seen_: {u64: u32}
     pub var hovers:      [string]
-    pub var links:       [LinkRow]
-    pub var bases:       [BaseRow]
+    pub var lits:        [LitRow]
+    /// hover text -> its index in `hovers`: a literal's text is built from
+    /// what it says, so the same `0` or `"id"` is stored once.
+    var     lit_hover_of_: {string: u32}
+    pub var links:         [LinkRow]
+    pub var bases:         [BaseRow]
 
     /// A marker was found: `items` is the answer to a completion request.
     pub var completed: bool = false
@@ -1017,6 +1028,73 @@ pub class IndexWalker derives RecursiveASTVisitor<IndexWalker> {
         self.param_hints_(c, callee)
         self.mark_amps_(c, callee)
 
+        return true
+    }
+
+    // --- literals: what each one is and holds (LiteralHovers.k) -----------
+
+    pub fn visit_integer_literal_expr(self, n: *IntegerLiteralExpr) -> bool {
+        self.int_literal_(n)
+        return true
+    }
+
+    pub fn visit_floating_literal_expr(self, n: *FloatingLiteralExpr) -> bool {
+        self.float_literal_(n)
+        return true
+    }
+
+    pub fn visit_string_literal_expr(self, n: *StringLiteralExpr) -> bool {
+        self.string_literal_(n)
+        return true
+    }
+
+    pub fn visit_character_literal_expr(self, n: *CharacterLiteralExpr) -> bool {
+        self.char_literal_(n)
+        return true
+    }
+
+    pub fn visit_boolean_literal_expr(self, n: *BooleanLiteralExpr) -> bool {
+        self.bool_literal_(n)
+        return true
+    }
+
+    pub fn visit_null_literal_expr(self, n: *NullLiteralExpr) -> bool {
+        self.null_literal_(n)
+        return true
+    }
+
+    pub fn visit_list_literal_expr(self, n: *Expressions::ListLiteralExpr) -> bool {
+        var first: *Expr? = null
+        if n->elements.size() > 0 {
+            first = *n->elements.get(0)
+        }
+
+        self.collection_literal_(n, n->elements.size(), "element", first)
+        return true
+    }
+
+    pub fn visit_tuple_literal_expr(self, n: *Expressions::TupleLiteralExpr) -> bool {
+        var first: *Expr? = null
+        if n->elements.size() > 0 {
+            first = *n->elements.get(0)
+        }
+
+        self.collection_literal_(n, n->elements.size(), "element", first)
+        return true
+    }
+
+    pub fn visit_set_literal_expr(self, n: *Expressions::SetLiteralExpr) -> bool {
+        var first: *Expr? = null
+        if n->elements.size() > 0 {
+            first = *n->elements.get(0)
+        }
+
+        self.collection_literal_(n, n->elements.size(), "element", first)
+        return true
+    }
+
+    pub fn visit_map_literal_expr(self, n: *Expressions::MapLiteralExpr) -> bool {
+        self.collection_literal_(n, n->entries.size(), "entry", null)
         return true
     }
 

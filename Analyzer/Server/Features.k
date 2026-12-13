@@ -536,8 +536,37 @@ extend Server {
                 return true
             }
 
-            var h = s->as_int(self.nth(s, row, REF_HOVER))
-            if (row == json_none()) || (h < 0) {
+            // The row under the cursor, else a literal: a name's own hover
+            // wins over the literal around it (an f-string's hole), and a
+            // literal wins over the bracket row of a subscript.
+            var h:  i64 = -1
+            var hl: i64 = 0
+            var hc: i64 = 0
+            var hn: i64 = 0
+            if row != json_none() {
+                h  = s->as_int(self.nth(s, row, REF_HOVER))
+                hl = s->as_int(self.nth(s, row, REF_LINE))
+                hc = s->as_int(self.nth(s, row, REF_CHAR))
+                hn = s->as_int(self.nth(s, row, REF_LEN))
+            }
+
+            // Over a wide row only a literal that covers the cursor wins: the
+            // one ending just before a range's `..` does not.
+            var lit = self.lit_at(ei, f, line, ch)
+            if (lit != json_none())
+                && ((row == json_none())
+                    || (h < 0)
+                    || ((s->as_int(self.nth(s, row, REF_WIDE)) != 0)
+                        && (ch < (s->as_int(self.nth(s, lit, LIT_CHAR)) + s->as_int(
+                            self.nth(s, lit, LIT_LEN),
+                        ))))) {
+                h  = s->as_int(self.nth(s, lit, LIT_HOVER))
+                hl = s->as_int(self.nth(s, lit, LIT_LINE))
+                hc = s->as_int(self.nth(s, lit, LIT_CHAR))
+                hn = s->as_int(self.nth(s, lit, LIT_LEN))
+            }
+
+            if h < 0 {
                 self.respond(id, "null")
                 return true
             }
@@ -554,14 +583,9 @@ extend Server {
             w.key(K_RANGE)
             self.write_range(
                 &w,
-                self.shift_out(
-                    const &sh,
-                    ei,
-                    path,
-                    s->as_int(self.nth(s, row, REF_LINE)),
-                ),
-                s->as_int(self.nth(s, row, REF_CHAR)),
-                s->as_int(self.nth(s, row, REF_LEN)),
+                self.shift_out(const &sh, ei, path, hl),
+                hc,
+                hn,
             )
 
             w.end_object()
