@@ -45,12 +45,12 @@ yield
 // -- assert (runtime + static) ------------------------------------------------
 // assert x > 0
 // assert x > 0, "x must be positive"
-// assert static sizeof(i32) == 4
-// assert static T::is_valid, "type check failed"
+// eval assert sizeof(i32) == 4
+// eval assert T::is_valid, "type check failed"
 
 // NEGATIVE: missing condition
 // assert
-// assert static
+// eval assert
 
 // -- if / else-if / else ------------------------------------------------------
 // if x > 0 { foo() }

@@ -3360,6 +3360,7 @@ parser/serialize/recovery.k	ast.serialize	parse.recovery
 parser/serialize/serializer_names_every_field.k	ast.serialize	-
 parser/serialize/subscript_set.k	ast.serialize	ops.subscript
 parser/serialize/visibility_groups.k	ast.serialize	resolve.visibility
+parser/stmt/assert_static_retired.k	parse.stmt	parse.decl,parse.recovery,eval.constants
 parser/stmt/binding_shorthand_and_type.k	parse.stmt	stmt.bindings
 parser/stmt/break_stmt.k	parse.stmt	flow.control,ops.builtin
 parser/stmt/compound_stmt/empty.k	parse.stmt	-
@@ -3978,6 +3979,7 @@ sema/check/struct_memberwise_missing.k	iface.conformance	ops.overloading,diag.re
 sema/check/subscript_value_err.k	ops.overloading	ops.subscript,sema.const
 sema/check/temp_array_view_escape_errors.k	lib.slice	arrays,expr.literals
 sema/check/temp_conv_pointer_errors.k	conv.user	expr.literals,lib.slice
+sema/check/temp_conv_view_errors.k	conv.user	expr.literals,lib.slice
 sema/check/temp_vector_view_escape_errors.k	lib.slice	lib.vector,expr.literals
 sema/check/temporary_field_write.k	sema.const	ops.overloading,life.destruction
 sema/check/transfer_attr_free_fn.k	attrs	life.special-members

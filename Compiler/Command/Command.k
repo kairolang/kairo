@@ -185,8 +185,10 @@ pub class Command {
 
 
     fn <eval T: FlagKind> define(self, key: string, help: string) -> unsafe *Self {
-        assert static (T == FlagKind::PathList) || T == FlagKind::Feature,
-            r"only PathList and Feature can omit short/long/default"
+        eval if !((T == FlagKind::PathList) || T == FlagKind::Feature) {
+            compile_error!(r"only PathList and Feature can omit short/long/default")
+        }
+
         eval if T == FlagKind::PathList {
             return self.define(FlagDef::files_(key, help))
         } else if T == FlagKind::Feature {
@@ -201,8 +203,10 @@ pub class Command {
                                  short_: string,
                                  long_:  string,
                                  help:   string) -> unsafe *Self {
-        assert static (T == FlagKind::String) || T == FlagKind::Path || T == FlagKind::StringList || T == FlagKind::PathList,
-            r"only String, Path, and StringList can omit default"
+        eval if !((T == FlagKind::String) || T == FlagKind::Path || T == FlagKind::StringList || T == FlagKind::PathList) {
+            compile_error!(r"only String, Path, and StringList can omit default")
+        }
+
         eval if T == FlagKind::String {
             return self.define(FlagDef::str_(key, short_, long_, help))
         } else if T == FlagKind::Path {
@@ -221,7 +225,10 @@ pub class Command {
                                  long_:  string,
                                  help:   string,
                                  dfl:    bool) -> unsafe *Self {
-        assert static T == FlagKind::Bool, r"bool default requires FlagKind::Bool"
+        eval if !(T == FlagKind::Bool) {
+            compile_error!(r"bool default requires FlagKind::Bool")
+        }
+
         return self.define(FlagDef::bool_(key, short_, long_, help, dfl))
     }
 
@@ -231,7 +238,10 @@ pub class Command {
                                  long_:  string,
                                  help:   string,
                                  dfl:    string) -> unsafe *Self {
-        assert static T == FlagKind::String, r"string default requires FlagKind::String"
+        eval if !(T == FlagKind::String) {
+            compile_error!(r"string default requires FlagKind::String")
+        }
+
         return self.define(FlagDef::str_d(key, short_, long_, help, dfl))
     }
 
@@ -241,7 +251,10 @@ pub class Command {
                                  long_:  string,
                                  help:   string,
                                  dfl:    i32) -> unsafe *Self {
-        assert static T == FlagKind::I32, r"i32 default requires FlagKind::I32"
+        eval if !(T == FlagKind::I32) {
+            compile_error!(r"i32 default requires FlagKind::I32")
+        }
+
         return self.define(FlagDef::i32_(key, short_, long_, help, dfl))
     }
 
@@ -251,7 +264,10 @@ pub class Command {
                                  long_:  string,
                                  help:   string,
                                  dfl:    f64) -> unsafe *Self {
-        assert static T == FlagKind::F64, r"f64 default requires FlagKind::F64"
+        eval if !(T == FlagKind::F64) {
+            compile_error!(r"f64 default requires FlagKind::F64")
+        }
+
         return self.define(FlagDef::f64_(key, short_, long_, help, dfl))
     }
 
@@ -264,7 +280,10 @@ pub class Command {
                                  dfl:    i32,
                                  min:    i32,
                                  max:    i32) -> unsafe *Self {
-        assert static T == FlagKind::I32, r"i32 bounds requires FlagKind::I32"
+        eval if !(T == FlagKind::I32) {
+            compile_error!(r"i32 bounds requires FlagKind::I32")
+        }
+
         return self.define(
             FlagDef::i32_b(key, short_, long_, help, dfl, min, max),
         )
@@ -278,7 +297,10 @@ pub class Command {
                                  dfl:    f64,
                                  min:    f64,
                                  max:    f64) -> unsafe *Self {
-        assert static T == FlagKind::F64, r"f64 bounds requires FlagKind::F64"
+        eval if !(T == FlagKind::F64) {
+            compile_error!(r"f64 bounds requires FlagKind::F64")
+        }
+
         return self.define(
             FlagDef::f64_b(key, short_, long_, help, dfl, min, max),
         )
@@ -286,23 +308,35 @@ pub class Command {
 
 
     fn <eval T: FlagKind> define_cfg(self, key: string, help: string) -> unsafe *Self {
-        assert static T == FlagKind::String, r"only String can omit default in cfg"
+        eval if !(T == FlagKind::String) {
+            compile_error!(r"only String can omit default in cfg")
+        }
+
         return self.define(FlagDef::cfg_str_(key, help))
     }
 
 
     fn <eval T: FlagKind> define_cfg(self, key: string, help: string, dfl: bool) -> unsafe *Self {
-        assert static T == FlagKind::Bool, r"bool default requires FlagKind::Bool"
+        eval if !(T == FlagKind::Bool) {
+            compile_error!(r"bool default requires FlagKind::Bool")
+        }
+
         return self.define(FlagDef::cfg_bool_(key, help, dfl))
     }
 
     fn <eval T: FlagKind> define_cfg(self, key: string, help: string, dfl: string) -> unsafe *Self {
-        assert static T == FlagKind::String, r"string default requires FlagKind::String"
+        eval if !(T == FlagKind::String) {
+            compile_error!(r"string default requires FlagKind::String")
+        }
+
         return self.define(FlagDef::cfg_str_d(key, help, dfl))
     }
 
     fn <eval T: FlagKind> define_cfg(self, key: string, help: string, dfl: i32) -> unsafe *Self {
-        assert static T == FlagKind::I32, r"i32 default requires FlagKind::I32"
+        eval if !(T == FlagKind::I32) {
+            compile_error!(r"i32 default requires FlagKind::I32")
+        }
+
         return self.define(FlagDef::cfg_i32_(key, help, dfl))
     }
 
@@ -313,7 +347,10 @@ pub class Command {
                                      dfl:  i32,
                                      min:  i32,
                                      max:  i32) -> unsafe *Self {
-        assert static T == FlagKind::I32, r"i32 bounds requires FlagKind::I32"
+        eval if !(T == FlagKind::I32) {
+            compile_error!(r"i32 bounds requires FlagKind::I32")
+        }
+
         return self.define(FlagDef::cfg_i32_b(key, help, dfl, min, max))
     }
 
@@ -323,7 +360,10 @@ pub class Command {
                                      dfl:  f64,
                                      min:  f64,
                                      max:  f64) -> unsafe *Self {
-        assert static T == FlagKind::F64, r"f64 bounds requires FlagKind::F64"
+        eval if !(T == FlagKind::F64) {
+            compile_error!(r"f64 bounds requires FlagKind::F64")
+        }
+
         return self.define(FlagDef::cfg_f64_b(key, help, dfl, min, max))
     }
 

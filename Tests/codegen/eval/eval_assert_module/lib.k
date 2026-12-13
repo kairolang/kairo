@@ -3,7 +3,7 @@
 // checks, not statements of a script, so this file stays a library.
 
 eval assert sizeof i32 == 4, "i32 is four bytes"
-assert static sizeof i64 == 8, "i64 is eight bytes"
+eval assert sizeof i64 == 8, "i64 is eight bytes"
 
 pub struct Pair {
     pub var a: i32

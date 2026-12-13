@@ -2552,7 +2552,7 @@ pub class <T: type> LiteralTyping {
     }
 
     /// `e_in`, a temporary of a type with a destructor, converted to the
-    /// pointer `to` by an `@implicit op as`: the pointer points into an
+    /// pointer or borrowed view `to` by an `@implicit op as`: the pointer points into an
     /// object that dies at the end of the full-expression. Only an argument
     /// may take one; the stored positions (the reject_slice_literal callers
     /// and a `var` initializer) land here. A type whose destructor hangs on
@@ -2569,9 +2569,16 @@ pub class <T: type> LiteralTyping {
         }
 
         var tv: *Type? = canon_unqual(self.dyn()->tu.as_value(to))
-        if tv == &null || self.dyn()->tu.pointee(self.dyn()->tu.strip_nullable(tv)) == &null {
+        if tv == &null {
             return false
         }
+
+        var is_ptr = self.dyn()->tu.pointee(self.dyn()->tu.strip_nullable(tv)) != &null
+        if !is_ptr && !self.dyn()->tu.is_borrowed_view(tv) {
+            return false
+        }
+
+        var noun: string = if (is_ptr) => ("pointer") else => "view"
 
         var fu: *Type? = canon_unqual(self.dyn()->tu.as_value(e->type_))
         if fu == &null
@@ -2597,14 +2604,14 @@ pub class <T: type> LiteralTyping {
             f"the '{self.dyn()->tu.str(tv)}' this temporary '{src}' converts to would outlive it; the temporary is destroyed at the end of the statement",
         )
 
-        b.first(e->range, "temporary converted to a pointer here")
+        b.first(e->range, f"temporary converted to a {noun} here")
         b.note(conv->range.start, f"'{src}' converts through this 'op as'")->child_first(
             conv->range,
         )
 
         b.note(
             e->range.start,
-            "bind the temporary to a 'var' first and convert that; the pointer stays valid while the 'var' lives",
+            f"bind the temporary to a 'var' first and convert that; the {noun} stays valid while the 'var' lives",
         )
 
         self._bind_temp_fixit(&b, e, stmt_at)

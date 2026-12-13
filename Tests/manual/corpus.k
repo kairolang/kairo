@@ -243,7 +243,7 @@ fn control_flow(n: i32) -> i32 {
     unsafe { *raw_ptr = 0 }
 
     assert n >= 0, f"n went negative: {n}"
-    assert static sizeof(i32) == 4
+    eval assert sizeof(i32) == 4
 
     try { boom() }
     catch e: Net::Timeout { retry() }

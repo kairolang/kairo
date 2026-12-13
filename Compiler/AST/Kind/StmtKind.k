@@ -93,7 +93,6 @@ pub enum StmtKind derives u8 {
     RuntimeAssertStmt,
 
     /// Compile-time assertion:  eval assert expr, "message"
-    /// (also spelled `assert static`).
     /// Condition must be const-evaluable. Failure is a compile error.
     /// Node: StaticAssertStmt with condition *Expr + optional message *Expr.
     StaticAssertStmt,

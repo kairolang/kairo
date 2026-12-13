@@ -716,7 +716,7 @@ extend EmitIR {
         return if (r->args.size() > 0) => (r->args[0]) else => &null
     }
 
-    /// `assert static c, "msg"` is C++'s `static_assert(c, "msg")`. In a
+    /// `eval assert c, "msg"` is C++'s `static_assert(c, "msg")`. In a
     /// generic body `c` depends on the parameters (a C++ trait over `T`), so
     /// no Kairo pass can decide it; clang does, per instance, and a false one
     /// is that instance's error. The message must be a literal in C++, so it

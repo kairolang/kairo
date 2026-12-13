@@ -54,7 +54,7 @@ fn word_context(k: TokenKind) -> u32 {
              TokenKind::KwFor,     TokenKind::KwLoop,  TokenKind::KwDelete,   TokenKind::KwYield,
              TokenKind::KwFinally, TokenKind::KwCase,  TokenKind::KwDefault,  TokenKind::KwCatch {
             return KC_STMT
-            // a statement, and `assert static` (with `eval assert`) a check
+            // a statement, and `eval assert` a check
             // at file scope or in a type body
         } case TokenKind::KwAssert {
             return KC_STMT | KC_DECL

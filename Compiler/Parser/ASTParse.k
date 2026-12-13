@@ -911,7 +911,7 @@ pub class ASTParse
     /// `static` does and both orders build the same tree. `thread`
     /// and `eval` are decls only when they open one (see below).
     priv fn _routes_to_decl(self, k: TokenKind) -> bool {
-        // `eval assert` / `assert static`: a check, not a statement of the
+        // `eval assert`: a check, not a statement of the
         // script, so any file may hold it (DeclParse::_parse_eval_stmt_decl)
         if self._eval_assert_ahead() {
             return true

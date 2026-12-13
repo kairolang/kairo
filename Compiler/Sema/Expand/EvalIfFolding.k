@@ -597,7 +597,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
     /// Entry `i`, a compile_error!, when it sits in a branch of an `eval if`
     /// that stays `if constexpr` in a generic body (_per_instance): becomes
-    /// `assert static false, "msg"` at the head of that branch instead of
+    /// `eval assert false, "msg"` at the head of that branch instead of
     /// an error now. An instance instantiates only the branch it takes
     /// ([stmt.if]/2) and an assertion that names no parameter is checked
     /// only when instantiated, so the error is reported by the backend at
@@ -681,7 +681,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
     }
 
     /// The literal a compile_error! was written with, as the message of an
-    /// `assert static`: its source range inside `written`, the invocation
+    /// `eval assert`: its source range inside `written`, the invocation
     /// as written, found by `text` (the literal's spelling). The backend
     /// spells an assertion's message from its source, so the node carries
     /// no immediate. Null when the text is not spelled there (a message a
@@ -1046,7 +1046,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         return out
     }
 
-    /// `assert static` of each condition the last _choose decided, negated
+    /// `eval assert` of each condition the last _choose decided, negated
     /// where it was false. The fold read a layout Sema predicts
     /// (EnumLayoutQuery::size_of) or a fact ClassLifecycle infers; clang
     /// checks the same condition with its own, so a disagreement is a build

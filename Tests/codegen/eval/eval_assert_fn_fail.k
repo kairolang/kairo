@@ -1,5 +1,5 @@
 // A false `eval assert` in a function body is a compile error at the
-// assertion with its message, as the `assert static` spelling is.
+// assertion with its message, as the `eval assert` spelling is.
 
 fn main() -> i32 {
     eval assert sizeof i64 == 4, "i64 is four bytes"

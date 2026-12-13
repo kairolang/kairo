@@ -2248,12 +2248,12 @@ pub class <T: type> StmtParse {
 
     /// parses a runtime or compile-time assertion.
     /// Grammar:  'eval' 'assert' expr (',' expr)?
-    ///         | 'assert' 'static'? expr (',' expr)?
+    ///         | 'assert' expr (',' expr)?
     ///
-    /// `eval assert` and `assert static` are one statement, a
-    /// StaticAssertStmt whose range starts at its first keyword (kfmt
-    /// copies it as written, so the spelling survives); plain `assert`
-    /// produces a RuntimeAssertStmt. The optional second operand is a
+    /// `eval assert` is a StaticAssertStmt whose range starts at its
+    /// first keyword; plain `assert` produces a RuntimeAssertStmt.
+    /// `assert static` is an error (fix-it: `eval assert`) and parses
+    /// as `eval assert`. The optional second operand is a
     /// diagnostic message expression. `is_eval`: the cursor is on the
     /// `eval` of `eval assert`.
     priv fn _parse_assert(self, is_eval: bool) -> *Stmt {
@@ -2266,6 +2266,18 @@ pub class <T: type> StmtParse {
 
         var is_static = is_eval
         if !is_eval && self.dyn()->check(TokenKind::KwStatic) {
+            // `assert static` is not a spelling: report it, then parse it
+            // as the `eval assert` it stands for so nothing cascades
+            var words = start_range | self.dyn()->current_ptr()->range
+            var b = self.dyn()->diag->report(
+                DiagID::S001E,
+                start_range.start,
+                "'assert static' is not a statement: write 'eval assert'",
+            )
+
+            b.first(words)
+            b.fix(words, "eval assert", "write 'eval assert'")
+            self.dyn()->emit_repaired(&b)
             is_static = true
             self.dyn()->advance(T::SkipNL::After) // consume `static`
         }

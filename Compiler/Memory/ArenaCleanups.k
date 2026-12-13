@@ -98,8 +98,10 @@ pub class ArenaCleanups {
     /// A T built in `arena` and adopted: the one way a node-like object
     /// (an AST node, a registry entry) is made in an arena.
     pub fn <T> make(self, arena: *ArenaAllocator) -> unsafe *T {
-        assert static __builtin_is_default_constructible<T>(),
-            r"ArenaCleanups::make<T>: T must be default-constructible"
+        eval if !(__builtin_is_default_constructible<T>()) {
+            compile_error!(r"ArenaCleanups::make<T>: T must be default-constructible")
+        }
+
         var mem: unsafe *void = arena->alloc(sizeof(T), alignof(T))
         // Zeroed, THEN constructed. Zero alone is not a valid object for
         // every member type: an all-zero MSVC wstring has capacity 0, which

@@ -2450,6 +2450,22 @@ pub class TypeUtil {
         return self.is_lang(t, WellKnownType::Slice)
     }
 
+    /// A type that borrows its elements: a slice, or the C++ views
+    /// `std::basic_string_view` and `std::span`.
+    fn is_borrowed_view(self, t: *Type?) -> bool {
+        if self.is_slice(t) {
+            return true
+        }
+
+        var d: *Decl? = self.record_decl(t)
+        if d == &null || self.scope_prefix(d) != "std::" {
+            return false
+        }
+
+        var name = self.decl_name(d)
+        return name == "basic_string_view" || name == "span"
+    }
+
     /// `e` is a list literal typed as a slice: a view of a backing array
     /// that lives for the statement unless a `var` initializer extends it.
     fn is_slice_literal(self, e_in: *Expr?) -> bool {

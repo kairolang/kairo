@@ -1,4 +1,4 @@
-// `eval assert` (and `assert static`) in a struct, class and union body is
+// `eval assert` in a struct, class and union body is
 // checked once the type is complete, so it can state the size of the type
 // it stands in. In a generic record body it is checked per instance: each
 // instance below satisfies it. An `eval if` branch at declaration scope
@@ -13,7 +13,7 @@ struct Point {
 class Counter {
     pub var hits: u64
     pub var misses: u64
-    assert static sizeof Counter == 16, "Counter is two u64s"
+    eval assert sizeof Counter == 16, "Counter is two u64s"
 
     fn Counter(self) {
         self.hits   = 0

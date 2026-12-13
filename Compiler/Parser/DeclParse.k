@@ -390,10 +390,11 @@ pub class <T: type> DeclParse {
     }
 
     /// true if the cursor is on a compile-time assertion: `eval assert`,
-    /// or its other spelling `assert static`. At file scope, in a module
+    /// or the retired `assert static`, routed here so it gets its error
+    /// (StmtParse::_parse_assert). At file scope, in a module
     /// body and in a type body it is a declaration-like check carried by
     /// an EvalBlockDecl (_parse_eval_stmt_decl); in a function body the
-    /// statement parser takes both spellings (StmtParse::_parse_assert).
+    /// statement parser takes it.
     pub fn _eval_assert_ahead(self) -> bool {
         var k = self.dyn()->resolve_kind_deep(self.dyn()->current_ptr())
         if k == TokenKind::KwEval {
@@ -404,7 +405,7 @@ pub class <T: type> DeclParse {
     }
 
     /// _starts_decl_kw, plus `thread` when it opens a binding and
-    /// `assert static` (_eval_assert_ahead): the gate for every place
+    /// `eval assert` (_eval_assert_ahead): the gate for every place
     /// that walks declarations (the index pass, a type body's index
     /// walk, top-level recovery). Neither is in _starts_decl_kw itself
     /// because `thread work()` is an expression, `assert c` a statement,
@@ -527,7 +528,7 @@ pub class <T: type> DeclParse {
 
         var k = self.dyn()->resolve_kind_deep(self.dyn()->current_ptr())
 
-        // `eval assert` / `assert static` at file scope or in a module body
+        // `eval assert` at file scope or in a module body
         if self._eval_assert_ahead() {
             return self._parse_eval_stmt_decl()
         }
@@ -7026,7 +7027,7 @@ pub class <T: type> DeclParse {
         }
     }
 
-    /// an `eval if` / `eval for` / `eval assert` (or `assert static`)
+    /// an `eval if` / `eval for` / `eval assert`
     /// written directly at file scope, in a module or in a type body,
     /// carried by an EvalBlockDecl whose `stmt` is the statement.
     /// Grammar:  'eval' ( if_stmt | for_stmt | assert_tail )

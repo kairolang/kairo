@@ -8,10 +8,10 @@ eval if defined!(__linux__) || defined!(__APPLE__) || defined!(__FreeBSD__) || d
 }
 
 fn main() -> i32 {
-    assert static sizeof(u::user_off_t) == 4, "user off_t"
-    assert static sizeof(u::user_ino_t) == 4, "user ino_t"
-    assert static sizeof(u::user_stat) == 88, "user struct stat"
-    assert static sizeof(posix_types::Stat) == 96, "os Stat"
+    eval assert sizeof(u::user_off_t) == 4, "user off_t"
+    eval assert sizeof(u::user_ino_t) == 4, "user ino_t"
+    eval assert sizeof(u::user_stat) == 88, "user struct stat"
+    eval assert sizeof(posix_types::Stat) == 96, "os Stat"
     var st: u::user_stat
     var r                = unsafe u::fstat(0, unsafe &st)
     var o                = unsafe u::lseek(0, 0, 0)

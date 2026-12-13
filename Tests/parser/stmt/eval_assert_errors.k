@@ -1,4 +1,4 @@
-// `eval assert` needs a condition, as `assert static` does (S052E), in a
+// `eval assert` needs a condition, (S052E), in a
 // function body, at file scope and in a type body; the message is
 // optional. An interface or extension body has no layout of its own to
 // check, so an assertion there is S048E.
@@ -15,7 +15,7 @@ struct S {
 }
 
 struct T {
-    assert static
+    eval assert
 }
 
 interface Shape {
@@ -23,7 +23,7 @@ interface Shape {
 }
 
 extend S {
-    assert static sizeof i32 == 4, "not in an extension"
+    eval assert sizeof i32 == 4, "not in an extension"
 }
 
 // --- lit wiring -----------------------------------------------------------
