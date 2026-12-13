@@ -109,6 +109,7 @@ import Sema::SemaDump::sema_dump_decl_name
 import Sema::Type::TypeUtil::TypeUtil
 import TextScan::{
     classify,
+    is_file_private_name,
     is_ident_byte,
 }
 import Token::Token::Token
@@ -265,9 +266,9 @@ extend IndexWalker {
 
         // Leading-underscore names are reserved for interop and trailing
         // underscores mark a file's private helpers: neither is something to
-        // offer from another file. (A local has no file to be found
+        // offer from another file (TextScan.k, is_file_private_name). (A local has no file to be found
         // through, and is this file's: `var fn_` was not offered.)
-        if name.starts_with("_") || name.ends_with("_") {
+        if is_file_private_name(name) {
             var *home? = NameLookup::ctx_of(d)
             if (home != &null) && (home != self.ast_()) {
                 return

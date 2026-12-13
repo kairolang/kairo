@@ -2044,3 +2044,27 @@ group = "imports"
 
     [R079.N]
     explain = "Points at an earlier use of the same module by its full path."
+
+[R080]
+brief = "pub or prot on an import inside a block"
+group = "imports"
+
+    [R080.E]
+    explain = """
+    # visibility on an import inside a block
+
+    an import in a function body or another block is seen only in that block, so nothing can
+    re-export it. `pub` and `prot` on it mean nothing and are rejected.
+
+    ```kairo
+    fn f() {
+        pub import std::io    // error R080E
+        io::println("x")
+    }
+    ```
+
+    ## how to fix
+
+    remove the visibility: `import std::io`. To re-export a module, put the import at file or
+    module scope.
+    """

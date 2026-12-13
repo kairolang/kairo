@@ -322,6 +322,12 @@ pub const SK_WRITE_US:    string = "write_us"
 pub const SK_ASSEMBLE_US: string = "assemble_us"
 pub const SK_UNIT_FIDS:   string = "unit_fids"
 
+// the document: the entry's target names (Worker.k, write_target_names)
+pub const SK_CLANG_BUILTINS: string = "clangBuiltins" ///< the builtins clang gives the target that a program can name (BuiltinsSet::nameable)
+pub const SK_CLANG_SIGS:     string = "clangSigs" ///< beside each: its type string
+pub const SK_PREDEFINES:     string = "predefines" ///< the target's predefined macros
+pub const SK_DEFINES:        string = "defines" ///< the command line's `-D` names
+
 // a file node (Writer.k)
 pub const SK_PATH:    string = "path"
 pub const SK_TOKENS:  string = "tokens" ///< semantic tokens, LSP-encoded

@@ -27,11 +27,12 @@ import TextScan::is_ident_byte
 // and a tree of a half-typed line is what the parser's recovery made of it.
 
 // --- what is being completed -------------------------------------------------
-pub const SITE_NONE:   u8 = 0 ///< nothing to offer: a comment, a string, a number, a name being declared
-pub const SITE_NAME:   u8 = 1 ///< a bare name: locals, the file, imports, keywords, macros
-pub const SITE_MEMBER: u8 = 2 ///< after `.`, `->` or `::`
-pub const SITE_ATTR:   u8 = 3 ///< after `@`
-pub const SITE_HEADER: u8 = 4 ///< inside the string of `ffi "c++" import "..."`
+pub const SITE_NONE:    u8 = 0 ///< nothing to offer: a comment, a string, a number, a name being declared
+pub const SITE_NAME:    u8 = 1 ///< a bare name: locals, the file, imports, keywords, macros
+pub const SITE_MEMBER:  u8 = 2 ///< after `.`, `->` or `::`
+pub const SITE_ATTR:    u8 = 3 ///< after `@`
+pub const SITE_HEADER:  u8 = 4 ///< inside the string of `ffi "c++" import "..."`
+pub const SITE_DEFINED: u8 = 5 ///< the argument of `defined!(`: a macro name
 
 // --- where a bare name stands: which keywords can start there ---------------
 pub const KC_STMT:  u32 = 1  ///< first on its line in a body: a statement can start
@@ -707,6 +708,15 @@ pub fn site_at(const text: string, const cls: [u8], at: usize) -> Site {
             s.what = SITE_NONE
         }
 
+        return s
+    }
+
+    // --- `defined!(name`: a macro's name, not a language word.
+    if (before >= 9)
+        && (text.data()[before - 1] == ('(' as u8))
+        && (text.data()[before - 2] == ('!' as u8))
+        && (word_before(text, before - 2) == "defined") {
+        s.what = SITE_DEFINED
         return s
     }
 

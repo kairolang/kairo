@@ -104,6 +104,7 @@ import Sema::SemaContext::{
 }
 import Sema::SemaDump::sema_dump_decl_name
 import Sema::Type::TypeUtil::TypeUtil
+import TextScan::is_file_private_name
 import Token::Token::Token
 import Token::TokenKind::{
     TokenKind,
@@ -904,7 +905,7 @@ extend IndexWalker {
             return
         }
 
-        if (f.name.starts_with("_") || f.name.ends_with("_")) && (f.home != self.fid) {
+        if is_file_private_name(f.name) && (f.home != self.fid) {
             return
         }
 

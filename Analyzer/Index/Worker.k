@@ -636,6 +636,57 @@ pub class DiagCollector derives DiagConsumer {
     }
 }
 
+/// What completion cannot ask the compiler between runs, and is the entry's
+/// rather than a file's: the clang builtins a program can name (each with
+/// its type string), the target's predefined macros and the command line's
+/// `-D` names, which `defined!` reads (DeclTables.k reads these back).
+pub fn write_target_names(w: *JsonWriter, ci: *CompilerInstance) {
+    var unsafe *o          = ci->oracle()
+    var        ix: [usize]
+    if o != &null {
+        ix = o->nameable()
+    }
+
+    w->key(SK_CLANG_BUILTINS)
+    w->begin_array()
+    for var k: usize = 0; k < ix.size(); ++k {
+        w->str(o->name_at(ix[k]))
+    }
+
+    w->end_array()
+    w->key(SK_CLANG_SIGS)
+    w->begin_array()
+    for var k: usize = 0; k < ix.size(); ++k {
+        w->str(o->type_string(o->id_at(ix[k])))
+    }
+
+    w->end_array()
+    w->key(SK_PREDEFINES)
+    w->begin_array()
+    if o != &null {
+        for *n in o->predefined_names() {
+            w->str(*n)
+        }
+    }
+
+    w->end_array()
+    w->key(SK_DEFINES)
+    w->begin_array()
+    for *d in ci->invocation()->pp.defines {
+        // `-D NAME=VALUE`: the name.
+        var name       = ""
+        var n:   usize = 0
+        while (n < d->size()) && (d->data()[n] != ('=' as u8)) {
+            name.push(d->data()[n])
+            n += 1
+        }
+
+        w->str(name)
+    }
+
+    w->end_array()
+}
+
 fn worker_fail(const out_path: string, const why: string) -> i32 {
     var w = JsonWriter()
     w.begin_object()
@@ -1116,6 +1167,7 @@ pub fn worker_main(const args: [string]) -> i32 {
     }
 
     w.end_array()
+    write_target_names(&w, ci)
 
     w.field_raw(SK_TABLES, "[" + observer->tables + "]")
     w.field_bool(SK_TABLES_ALL, true)

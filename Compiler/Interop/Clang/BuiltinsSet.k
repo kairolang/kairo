@@ -368,6 +368,67 @@ pub class BuiltinsSet {
         return it->second
     }
 
+    /// Is builtin `id` a library function (`memcpy`, `printf`): clang's C++
+    /// never declares one without its header, so a program cannot name it as
+    /// a builtin. Read-only; any thread.
+    pub fn is_library(self, id: u32) -> bool {
+        var unsafe *bi = self.builtins()
+        return bi->isPredefinedLibFunction(id) || bi->isHeaderDependentFunction(id)
+    }
+
+    /// Clang's type string of builtin `id` (`v*z`), "" for none.
+    pub fn type_string(self, id: u32) -> string {
+        var unsafe *bi = self.builtins()
+        var        ts  = llvm::StringRef(bi->getTypeString(id)) // VERIFY(22.x)
+        return string(
+            unsafe ((ts.data() as unsafe *const u8) as *const u8),
+            ts.size(),
+        )
+    }
+
+    /// The builtins a program can write as a plain name here, as indices for
+    /// name_at / id_at, in name order: every one the target and language
+    /// register but the library functions, those clang type-checks per call
+    /// (BuiltinImport cannot call them) and, off Windows, the `__builtin_ms_`
+    /// ones. What completion offers.
+    pub fn nameable(self) -> [usize] {
+        var out: [usize]
+        if !self._ready {
+            return out
+        }
+
+        var ms  = "__builtin_ms_"
+        var win = self._ci->getTarget().getTriple().isOSWindows()
+        for var i: usize = 0; i < self._sorted.size(); ++i {
+            var id = self._sorted[i].id
+            if self.is_library(id) || self.builtins()->hasCustomTypechecking(id) {
+                continue
+            }
+
+            if !win && self.name_at(i).starts_with(ms) {
+                continue
+            }
+
+            out.push(i)
+        }
+
+        return out
+    }
+
+    /// The target's predefined macros, as `predefined` answers them.
+    pub fn predefined_names(self) -> [string] {
+        var out: [string]
+        if !self._ready {
+            return out
+        }
+
+        for var e = self._predef.begin(); e != self._predef.end(); ++e {
+            out.push(string_from_ref(e->getKey()))
+        }
+
+        return out
+    }
+
     pub fn count(self) -> usize {
         return self._sorted.size()
     }

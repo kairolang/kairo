@@ -77,6 +77,7 @@ import Support::FileIO::Path::Path
 import TextScan::{
     bytes_to_string,
     classify,
+    is_file_private_name,
 }
 import Tuning::*
 import Workspace::CompileCommandsLoader::{
@@ -624,6 +625,13 @@ extend Server {
             req.lxb_off.push(e->idx.as_int(self.nth(&e->idx, lx, LXB_OFF)))
             req.lxb_holds.push(e->idx.as_int(self.nth(&e->idx, lx, LXB_HOLDS)))
             lx = e->idx.next(lx)
+        }
+
+        if req.site.what == SITE_DEFINED {
+            self.defined_candidates_(&req)
+            self.respond_candidates_(&req, id, ew.out, true)
+            self.completed_(HOW_INDEX, WHAT_DEFINED, req.out.size(), t0)
+            return true
         }
 
         self.use_classes_(&req)
@@ -1571,7 +1579,7 @@ extend Server {
         // marks a file's private helper: neither is offered from another
         // file (CompletionItems.k, item_).
         if (!req->typing)
-            && (name.starts_with("_") || name.ends_with("_"))
+            && is_file_private_name(name)
             && (ti != req->ti)
             && ((fl & DF_ALIAS) == 0) {
             return
@@ -2397,6 +2405,66 @@ extend Server {
         }
     }
 
+    /// The builtins clang gives the target that no Kairo file declares
+    /// (`__builtin_alloca`): the entry's list (Worker.k, write_target_names).
+    /// One a Kairo file declares is already in `req` and wins, as it does
+    /// when the compiler resolves the name.
+    fn clang_builtin_candidates_(self, req: *CompReq) {
+        var *tb = &self.entries[req->ei].tb
+        for var k: usize = 0; k < tb->clang_builtins.size(); ++k {
+            var c = Cand{}
+            c.label  = tb->clang_builtins[k].copy()
+            c.kind   = CIK_FUNCTION
+            c.sort   = SORT_BUILTIN
+            c.detail = "clang builtin"
+            if (k < tb->clang_sigs.size()) && !tb->clang_sigs[k].is_empty() {
+                c.detail = f"clang builtin {tb->clang_sigs[k]}"
+            }
+
+            req->add(c)
+        }
+    }
+
+    /// The argument of `defined!(`: the entry's `-D` names, the Kairo macros
+    /// in scope (named without their `!`, as `defined!` takes them) and the
+    /// target's predefined macros (`__linux__`, `__kairo_env_musl__`).
+    fn defined_candidates_(self, req: *CompReq) {
+        var *tb = &self.entries[req->ei].tb
+        for var k: usize = 0; k < tb->defines.size(); ++k {
+            var c = Cand{}
+            c.label  = tb->defines[k].copy()
+            c.kind   = CIK_CONSTANT
+            c.sort   = SORT_LOCAL
+            c.detail = "-D"
+            req->add(c)
+        }
+
+        var macros = CompReq()
+        self.macro_candidates_(&macros, tb, req->ti)
+        for var k: usize = 0; k < macros.out.size(); ++k {
+            // The compiler's own macros are not this program's to ask about.
+            if macros.out[k].sort != SORT_MACRO {
+                continue
+            }
+
+            var c = macros.out[k].copy()
+            c.label   = c.label[0..(c.label.size() - 1)].copy()
+            c.kind    = CIK_CONSTANT
+            c.insert  = ""
+            c.snippet = false
+            req->add(c)
+        }
+
+        for var k: usize = 0; k < tb->predefines.size(); ++k {
+            var c = Cand{}
+            c.label  = tb->predefines[k].copy()
+            c.kind   = CIK_CONSTANT
+            c.sort   = SORT_BUILTIN
+            c.detail = "predefined macro"
+            req->add(c)
+        }
+    }
+
     /// A bare name: locals, the enclosing type, the file, its imports,
     /// macros, and the keywords that can stand there.
     fn name_candidates_(self, req: *CompReq) {
@@ -2449,6 +2517,11 @@ extend Server {
             self.scope_candidates_(req, types_only)
             if !types_only {
                 self.macro_candidates_(req, &self.entries[req->ei].tb, req->ti)
+                // Reserved names, so none is offered until one is begun: the
+                // table holds thousands on a target with vector builtins.
+                if ((kc & KC_EXPR) != 0) && req->prefix.starts_with("_") {
+                    self.clang_builtin_candidates_(req)
+                }
             }
         }
 

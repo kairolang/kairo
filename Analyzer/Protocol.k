@@ -64,6 +64,7 @@ pub const WHAT_MEMBER:    string = "member" ///< after `.`, `->`, `::`
 pub const WHAT_ATTRIBUTE: string = "attribute" ///< after `@`
 pub const WHAT_IMPORT:    string = "import" ///< a Kairo import's path or names
 pub const WHAT_HEADER:    string = "header" ///< an ffi import's header path
+pub const WHAT_DEFINED:   string = "defined" ///< a macro name inside `defined!(`
 pub const WHAT_NONE:      string = "none" ///< nothing is offered there (a comment, a string, a name being declared)
 /// Debug: the installed snapshot of a buffer's entry (the rows of every
 /// indexed file, the diagnostics, the files of the graph), for a test that

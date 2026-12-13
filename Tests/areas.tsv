@@ -2195,6 +2195,7 @@ codegen/operator_semantics/wrap_forms.k	ops.semantics	cg.options
 codegen/operator_semantics/wrap_run.k	ops.semantics	-
 codegen/operators/all.k	ops.overloading	cxx.view,ops.builtin
 codegen/operators/arrow_const_pair.k	ops.overloading	sema.const
+codegen/operators/call_operator_arity_run.k	ops.overloading	generics.instantiation,expr.overloads
 codegen/operators/conformance_fixity.k	ops.overloading	iface.conformance
 codegen/operators/context_typed_left_operand_run.k	ops.semantics	expr.literals
 codegen/operators/dependent_op_in_run.k	ops.overloading	generics.instantiation
@@ -4605,6 +4606,7 @@ sema/imports/angle_header_import_accepted.k	cxx.headers	cxx.std-containers
 sema/imports/angle_header_import_rejected.k	parse.decl	cxx.headers
 sema/imports/block_scoped/file_and_block.k	mod.import-forms	resolve.names
 sema/imports/block_scoped/nested.k	mod.import-forms	resolve.names
+sema/imports/block_scoped/prot_in_nested_block.k	mod.import-forms	resolve.names
 sema/imports/block_scoped/pub_in_block.k	mod.import-forms	resolve.names
 sema/imports/block_scoped/shadowing.k	mod.import-forms	resolve.names
 sema/imports/block_scoped/type_in_block.k	mod.import-forms	resolve.names,resolve.types
@@ -5044,6 +5046,7 @@ sema/operators/builtin_declared_subscript.k	ops.subscript	lib.vector,lib.string
 sema/operators/builtin_ops_fallback.k	ops.builtin	ops.subscript,iter.for-loops
 sema/operators/byte_shift.k	ops.semantics	types.primitives
 sema/operators/byte_shift_rejected.k	ops.builtin	ops.semantics
+sema/operators/call_operator_arity.k	ops.overloading	ops.subscript,expr.overloads
 sema/operators/cmp_result_any_type.k	ops.overloading	ops.semantics
 sema/operators/cmp_result_derives_pin.k	ops.overloading	ops.semantics
 sema/operators/cmp_result_needs_bool.k	ops.overloading	flow.control,match.patterns

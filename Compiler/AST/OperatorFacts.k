@@ -889,6 +889,19 @@ pub class OperatorFacts {
             && OperatorFacts::_kind_at(f, i + 1) == TokenKind::OpRSquare
     }
 
+    /// `op ()`: the two paren tokens, the call operator. Takes any number
+    /// of operands (zero included), unlike every other operator.
+    pub static fn is_call(f: *FunctionDecl?) -> bool {
+        if f == &null {
+            return false
+        }
+
+        var i = OperatorFacts::_first(f)
+        return f->op_token.size() == i + 2
+            && OperatorFacts::_kind_at(f, i) == TokenKind::OpLParen
+            && OperatorFacts::_kind_at(f, i + 1) == TokenKind::OpRParen
+    }
+
     /// `op ->`: one token, member-only. With `op []` and the iteration
     /// `op in` (is_iteration) an operator a `self` / `const self` pair may
     /// declare (operator-overloading.mdx, "Const Overloading Operators");

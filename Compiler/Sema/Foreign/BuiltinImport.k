@@ -328,7 +328,7 @@ pub class BuiltinImport {
         // function (`f`: memcpy, printf) is never implicitly declared in C++;
         // its header declares it, so it misses here too. NOT isLibFunction:
         // that is `F`, the `__builtin_`-prefixed variant, which C++ always has.
-        if bi->isPredefinedLibFunction(id) || bi->isHeaderDependentFunction(id) {
+        if self._oracle->is_library(id) {
             return out
         }
 
@@ -371,13 +371,7 @@ pub class BuiltinImport {
             self._fid,
         )
 
-        var ts = llvm::StringRef(bi->getTypeString(id)) // VERIFY(22.x)
-        var slots = BuiltinImport::sized_slots(
-            string(
-                unsafe ((ts.data() as unsafe *const u8) as *const u8),
-                ts.size(),
-            ),
-        )
+        var slots = BuiltinImport::sized_slots(self._oracle->type_string(id))
 
         // The decoder and clang disagree on the shape: trust the canonical
         // types over a guess at which slot is which.

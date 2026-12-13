@@ -103,6 +103,7 @@ import Index::Snapshot::{
 import Index::Worker::{
     DiagCollector,
     IndexObserver,
+    write_target_names,
 }
 import Index::WorkerKeys::*
 import Json::{
@@ -384,6 +385,9 @@ fn live_snapshot(st:    *LiveState,
         }
 
         w.end_array()
+        if have == 0 {
+            write_target_names(&w, unwrap!(live->ci()))
+        }
     }
 
     w.field_raw(SK_TABLES, "[" + tables + "]")

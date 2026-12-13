@@ -288,6 +288,17 @@ pub struct InterfacePlan {
     pub var methods:   usize  = 0
 }
 
+/// A name another file's completion must not offer: a leading underscore is
+/// reserved for interop and a trailing one marks a file's private helper.
+/// The `__builtin_` intrinsics are the exception, a program writes those.
+pub fn is_file_private_name(const name: string) -> bool {
+    if name.starts_with("__builtin_") {
+        return false
+    }
+
+    return name.starts_with("_") || name.ends_with("_")
+}
+
 /// A byte of a name: ASCII letters, digits, `_`, and every byte of a
 /// non-ASCII character (Server::TextUtil's rule, which the completion
 /// site reads with).

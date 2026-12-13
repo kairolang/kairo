@@ -22,6 +22,18 @@ import Json::{
     json_none,
 }
 
+/// The strings of array `key` of snapshot `d`.
+fn doc_strings(d: *const JsonDoc, const key: string) -> [string] {
+    var out: [string]
+    var x             = d->first(d->get(d->root, key))
+    while x != json_none() {
+        out.push(d->str(x))
+        x = d->next(x)
+    }
+
+    return out
+}
+
 /// one file's declarations (Index/Tables.k writes them, Snapshot.k
 /// names the columns), a column per array: a row is an index.
 pub class DeclTable {
@@ -215,6 +227,15 @@ pub struct RowRef {
 pub class DeclTables {
     pub var t: [DeclTable]
 
+    /// The entry's target names (Worker.k, write_target_names): the clang
+    /// builtins a program can name and their type strings, the predefined
+    /// macros and the command line's `-D` names. Kept across snapshots that
+    /// carry none (a live refresh).
+    pub var clang_builtins: [string]
+    pub var clang_sigs:     [string]
+    pub var predefines:     [string]
+    pub var defines:        [string]
+
     /// fnv1a(path) -> index into `t` (the path is compared on a hit).
     var by_path_: {u64: u32}
 
@@ -254,6 +275,13 @@ pub class DeclTables {
     /// Takes the tables of snapshot `d`: all of them replace what is held
     /// when the snapshot says it has every file's. Returns how many came.
     pub fn merge(self, d: *const JsonDoc) -> usize {
+        if d->get(d->root, SK_CLANG_BUILTINS) != json_none() {
+            self.clang_builtins = doc_strings(d, SK_CLANG_BUILTINS)
+            self.clang_sigs     = doc_strings(d, SK_CLANG_SIGS)
+            self.predefines     = doc_strings(d, SK_PREDEFINES)
+            self.defines        = doc_strings(d, SK_DEFINES)
+        }
+
         var arr = d->get(d->root, SK_TABLES)
         if arr == json_none() {
             return 0

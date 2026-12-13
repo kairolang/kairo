@@ -342,7 +342,9 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
             return true
         }
 
-        if !setter && !self._arity_ok(k, nargs) {
+        // `op ()` takes any number of operands; a wrong-count call is the
+        // overload resolver's error.
+        if !setter && !OperatorFacts::is_call(f) && !self._arity_ok(k, nargs) {
             self._err(f, f"'op {sym}' takes {self._arity_text(k)}, not {nargs}")
             return true
         }
@@ -866,7 +868,8 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         return "a value ('T')"
     }
 
-    /// `k` is OperatorFacts::single_kind: TkUnknown for `[]` / `()`.
+    /// `k` is OperatorFacts::single_kind: TkUnknown for `[]` (`()` has no
+    /// arity rule, see the caller).
     priv fn _arity_ok(self, k: TokenKind, n: usize) -> bool {
         if k == TokenKind::OpPlus || k == TokenKind::OpMinus || k == TokenKind::KwIn {
             return n <= 1

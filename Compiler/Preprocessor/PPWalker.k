@@ -2085,14 +2085,15 @@ pub class PPWalker {
         var vis = default_vis
 
         // A block's import is seen in that block only, so nothing can
-        // re-export it: `pub` / `prot` there is dropped, with a warning.
+        // re-export it: `pub` / `prot` there is an error. The import still
+        // resolves as private so one mistake gives one diagnostic.
         var in_block = self._in_block()
         if in_block && vis != VisibilityKind::Private {
             if !self._quiet && vis_range.is_valid() {
                 self._diag->report(
-                    DiagCode(DiagID::R001W),
+                    DiagCode(DiagID::R080E),
                     vis_range.start,
-                    "an import inside a block is seen only in that block, so nothing re-exports it; the visibility is ignored",
+                    "an import inside a block is seen only in that block, so nothing re-exports it; remove the visibility",
                 ).first(vis_range)->remove(vis_range, "remove the visibility")->emit()
             }
 

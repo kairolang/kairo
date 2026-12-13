@@ -480,6 +480,20 @@ def features(exe, root, label):
     check(label + "completion: scope", all(n in names for n in ("clamp", "c", "col", "LIMIT", "Point", "describe", "return")), names[:40])
     check(label + "completion: locals first", names.index("col") < names.index("Point"), names[:20])
     check(label + "completion: items say what they replace", all("textEdit" in i for i in it), it[:2])
+    it = complete("    __builtin_", 14, 11)
+    names = [i["label"] for i in it]
+    check(label + "completion: __builtin_ names", all(n in names for n in ("__builtin_is_same", "__builtin_copy", "__builtin_expect")), names[:40])
+    it = complete("    __", 6, 12)
+    names = [i["label"] for i in it]
+    check(label + "completion: __ offers __builtin_ names, and no other library-private name",
+          "__builtin_is_same" in names
+          and not any(i["label"].startswith("_") and not i["label"].startswith("__builtin_")
+                      and not i.get("detail", "").startswith("clang builtin") for i in it), names[:40])
+    line = "    var p = __builtin_al"
+    it = complete(line, len(line), 13)
+    by_name = {i["label"]: i for i in it}
+    check(label + "completion: a clang builtin no Kairo file declares, from clang's own table",
+          "__builtin_alloca" in by_name and by_name["__builtin_alloca"].get("detail", "").startswith("clang builtin"), names[:40])
     it = complete("    desc", 8, 60)
     d1 = next((i for i in it if i["label"] == "describe"), None)
     check(label + "completion: documentation is not in the list", d1 is not None and "documentation" not in d1, d1)
@@ -3869,6 +3883,67 @@ def no_error_limit(exe, base):
     check("no error limit: clean shutdown", c.stop() == 0)
 
 
+def completion_target_names(exe, base):
+    """The names of the compile's target: clang's builtins that no Kairo file
+    declares (`__builtin_alloca`), offered where an expression is expected,
+    and, inside `defined!(`, the target's predefined macros and the
+    command line's `-D` names. Both come from the compiler's own tables
+    (BuiltinsSet), through the snapshot."""
+    root = os.path.join(base, "target-names")
+    os.makedirs(os.path.join(root, "src"))
+    main = "fn main() -> i32 {\n    return 0\n}\n"
+    open(os.path.join(root, "src", "main.k"), "w").write(main)
+    open(os.path.join(root, "kairo_compile.json"), "w").write(
+        '{ "version": 1, "entries": [ { "entry": "src/main.k", "args": ["-I", "src", "-D", "MYFLAG"] } ] }\n')
+    M = "src/main.k"
+    tail = "    return 0\n"
+    label = "target names: "
+    c = Client(exe, root)
+    c.start({"debounceMs": 50})
+    c.open(M, main)
+    c.settle()
+    check(label + "(the entry is analysed)", wait_for(lambda: any(n["method"] == "$/kals/analysed" for n in c.notes), 120, c))
+    ver = [10]
+
+    def ask(line):
+        ver[0] += 1
+        c.change(M, ver[0], main.replace(tail, line + "\n" + tail, 1))
+        start = len(c.notes)
+        r = c.request("textDocument/completion", c.at(M, 1, len(line)), timeout=120)
+        c.pump(0.2)
+        done = [n["params"] for n in c.notes[start:] if n["method"] == "$/kals/completed"]
+        return {i["label"]: i for i in (r or {}).get("items", [])}, (done[-1] if done else {})
+
+    on_linux = sys.platform.startswith("linux")
+    got, d = ask("    var p = __builtin_al")
+    check(label + "an expression offers a clang builtin, told apart from Kairo's, and the index answers",
+          d.get("how") == "index" and "__builtin_alloca" in got and "__builtin_alloca_with_align" in got
+          and got["__builtin_alloca"].get("detail", "").startswith("clang builtin"), (d, sorted(got)[:30]))
+    got, d = ask("    var p = __builtin_exp")
+    check(label + "a builtin a Kairo file declares is the Kairo one, once",
+          "__builtin_expect" in got and not got["__builtin_expect"].get("detail", "").startswith("clang builtin"), got.get("__builtin_expect"))
+    got, d = ask("    var p = __builtin_coro_")
+    check(label + "the coroutine builtins are there", any(n.startswith("__builtin_coro_") for n in got), sorted(got)[:30])
+    if on_linux:
+        got, d = ask("    var p = __builtin_ms_")
+        check(label + "no __builtin_ms_ name off Windows", not any(n.startswith("__builtin_ms_") for n in got), sorted(got)[:30])
+    got, d = ask("    var p = alloc")
+    check(label + "a name that is not reserved is no builtin's", "__builtin_alloca" not in got, sorted(got)[:30])
+    got, d = ask("    var t: __builtin_al")
+    check(label + "a type position offers no builtin", "__builtin_alloca" not in got, sorted(got)[:30])
+    got, d = ask("    eval if defined!(MY")
+    check(label + "defined!( offers the command line's -D names", d.get("how") == "index" and "MYFLAG" in got, (d, sorted(got)[:30]))
+    got, d = ask("    eval if defined!(__")
+    check(label + "defined!( offers the target's predefined macros",
+          (("__linux__" in got) or not on_linux) and any(n.startswith("__kairo_env_") for n in got), (d, sorted(got)[:30]))
+    check(label + "and neither keywords nor builtins", "return" not in got and "fn" not in got and "__builtin_alloca" not in got, sorted(got)[:30])
+    got, d = ask("    var t: __lin")
+    check(label + "a type position offers no macro name", "__linux__" not in got and "MYFLAG" not in got, sorted(got)[:30])
+    got, d = ask("    var q = __lin")
+    check(label + "an expression outside defined!( offers no macro name", "__linux__" not in got and "MYFLAG" not in got, sorted(got)[:30])
+    check(label + "clean shutdown", c.stop() == 0)
+
+
 def completion_marker(exe, root):
     """The compiler's own completion (the marker path), with the index
     path off: what answers a receiver the tables do not type, and what
@@ -5691,6 +5766,8 @@ def main():
             unsure_syntax(exe, base)
         if want("completion_index"):
             completion_index(exe, base)
+        if want("completion_target_names"):
+            completion_target_names(exe, base)
         if want("completion_marker"):
             completion_marker(exe, real)
         if want("completion_conditional"):

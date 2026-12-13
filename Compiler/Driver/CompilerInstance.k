@@ -193,6 +193,7 @@ import Driver::ModuleRecords::{
 import Driver::Progress::progress_finish
 import Driver::TUResult::TUResult
 import Driver::TUStage::TUStage
+import Interop::Clang::BuiltinsSet::BuiltinsSet
 import Interop::Clang::ClangBackend::{
     CLANG_STARTUP_GROUP,
     ClangBackend,
@@ -712,6 +713,16 @@ pub class CompilerInstance {
 
     fn backend(self) -> *ClangBackend? {
         return self._backend
+    }
+
+    /// What clang says of the target (builtins, predefined macros); null
+    /// until the backend has started, and when it failed to.
+    pub fn oracle(self) -> unsafe *BuiltinsSet {
+        if self._backend == &null {
+            return &null
+        }
+
+        return unwrap!(self._backend)->oracle()
     }
 
     pub fn headers(self) -> *HeaderSetCache? {
