@@ -322,6 +322,13 @@ extend CompilerInstance {
             extra.push("-fno-builtin")
         }
 
+        // The stack the program is built for: the start code raises the main
+        // thread's limit to it (start_hosted.cc).
+        var stack_def = self._stack_size_define()
+        if !stack_def.is_empty() {
+            extra.push("-D" + stack_def)
+        }
+
         // The handlers the runtime's C calls itself; settled before the batch
         // starts (_settle_global_allocator), and part of the cc1 line, so the
         // cache keeps the builds apart.
@@ -335,6 +342,17 @@ extend CompilerInstance {
         for *w in self._asan_heap_words() {
             extra.push(w->copy())
         }
+
+        // --verbose shows what the runtime's C is compiled with.
+        var rt_words = ""
+        for *w in extra {
+            rt_words = rt_words + " " + *w
+        }
+
+        kairo::Logger::info(
+            kairo::Logger::Stage::Driver,
+            f"runtime compile words:{rt_words}",
+        )
 
         // Side by side on the pool: each file is its own CompilerInstance
         // (ClangBackend::run_native) printing into its own log. The

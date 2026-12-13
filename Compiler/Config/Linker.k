@@ -14,12 +14,16 @@
 ffi "c++" import "vector"
 
 import Command::FlagRegistry::{
+    DEFAULT_STACK_SIZE,
     DEFAULT_WASM_INITIAL_MEMORY,
     DEFAULT_WASM_STACK_SIZE,
 }
 import Command::ParsedArgs::ParsedArgs
 import Config::Frontend::EmitKinds
-import Config::Target::TargetOptions
+import Config::Target::{
+    ObjectFormat,
+    TargetOptions,
+}
 
 /// Linker behaviour, ELF/Mach-O/PE/WASM platform flags, and embedded
 /// target settings.
@@ -109,6 +113,7 @@ pub class LinkerOptions {
     pub var manifest:          bool   = false
     pub var kill_at:           bool   = false
     pub var stack_size:        i32    = 0
+    pub var stack_size_set:    bool   = false ///< --stack-size given (0 then asks for the linker's own default)
     pub var heap_size:         i32    = 0
     pub var f_high_entropy_va: i32    = -1
     pub var f_dynamicbase:     i32    = -1
@@ -141,6 +146,56 @@ pub class LinkerOptions {
 
     pub var no_stack_check:   bool = false
     pub var fixed_stack_size: i32  = 0
+
+    /// The stack the toolchain fixes for the main thread, in bytes, when
+    /// --stack-size does not: 8 MiB on a hosted ELF, PE and Mach-O target,
+    /// 1 MiB on wasm32. 0 where the image or the firmware gives the stack
+    /// (a bare ELF, UEFI), which has no constant.
+    pub static fn default_stack_size(t: *TargetOptions) -> i32 {
+        if t->object_format_kind == ObjectFormat::Wasm {
+            return DEFAULT_WASM_STACK_SIZE
+        }
+
+        if !t->has_os {
+            return 0
+        }
+
+        return DEFAULT_STACK_SIZE
+    }
+
+    /// The stack size the program is built for, the value of the driver's
+    /// __KAIRO_STACK_SIZE__: --wasm-stack-size on wasm, else --stack-size,
+    /// else default_stack_size. 0 when there is none.
+    pub fn stack_budget(const self, t: *TargetOptions) -> i32 {
+        if t->object_format_kind == ObjectFormat::Wasm && self.wasm_stack_size_set {
+            return self.wasm_stack_size
+        }
+
+        if self.stack_size > 0 {
+            return self.stack_size
+        }
+
+        return LinkerOptions::default_stack_size(t)
+    }
+
+    /// What the link reserves for the main thread's stack, in bytes; 0 asks
+    /// for no flag. stack_budget, except that --stack-size=0 is the linker's
+    /// own default, and Mach-O gets no flag unless --stack-size gives one: the
+    /// default is raised at start-up, and -stack_size would make every later
+    /// setrlimit(RLIMIT_STACK) fail.
+    pub fn stack_link_size(const self, t: *TargetOptions) -> i32 {
+        if t->object_format_kind == ObjectFormat::MachO {
+            return self.stack_size
+        }
+
+        if self.stack_size_set
+            && self.stack_size == 0
+            && !(t->object_format_kind == ObjectFormat::Wasm && self.wasm_stack_size_set) {
+            return 0
+        }
+
+        return self.stack_budget(t)
+    }
 
     /// --emit-scope=inputs: objects for the command line's own Kairo files
     /// only. What they import, builtin, std and the runtime come from
@@ -331,6 +386,7 @@ pub class LinkerOptions {
         o.manifest_file     = args.get_string("manifest-file")
         o.kill_at           = args.get_bool("kill-at")
         o.stack_size        = args.get_i32("stack-size")
+        o.stack_size_set    = args.is_set("stack-size")
         o.heap_size         = args.get_i32("heap-size")
         o.f_high_entropy_va = args.get_feature("high-entropy-va")
         o.f_dynamicbase     = args.get_feature("dynamicbase")

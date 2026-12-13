@@ -5393,6 +5393,14 @@ pub class LowerTargets {
         return "__KAIRO_SYSTEM_STATIC_HEAP__"
     }
 
+    /// Defined for every Kairo file, and for the runtime's C sources, as the
+    /// stack size in bytes the program is built for (LinkerOptions::
+    /// stack_budget). Not defined where the image or the firmware gives the
+    /// stack and no --stack-size is given.
+    pub static fn stack_size_macro() -> string {
+        return "__KAIRO_STACK_SIZE__"
+    }
+
     /// Defined for the runtime's C sources of a program that defines handler
     /// `k`, for the handlers C calls itself: hosted, crash.c routes the fatal
     /// signals the kernel raises (SIGSEGV, SIGBUS, SIGFPE, SIGILL) to the

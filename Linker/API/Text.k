@@ -163,6 +163,29 @@ pub class LinkText {
         return a.copy() + "/" + b
     }
 
+    /// `n` in lower-case hex with a 0x prefix.
+    pub static fn hex(n: u64) -> string {
+        var digits = "0123456789abcdef"
+        var out    = string()
+        var rev    = string()
+        var v      = n
+        while v != 0 {
+            rev.push(digits.data()[(v & 15) as usize])
+            v >>= 4
+        }
+
+        out.push_str("0x")
+        if rev.is_empty() {
+            out.push('0')
+        }
+
+        for var i = rev.size(); i > 0; --i {
+            out.push(rev.data()[i - 1])
+        }
+
+        return out
+    }
+
     /// Drops trailing slashes, but never turns "/" into "".
     pub static fn strip_slash(s: string) -> string {
         var e = s.size()

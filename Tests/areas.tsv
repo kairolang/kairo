@@ -623,6 +623,7 @@ cli/driver/library_cache_cap.k	drv.caches	-
 cli/driver/library_cache_copy_leftover.k	drv.caches	-
 cli/driver/library_cache_lock.k	drv.caches	-
 cli/driver/library_cache_relative.k	drv.caches	drv.cli
+cli/driver/library_cache_stack_size.k	drv.caches	drv.target,pp.options
 cli/driver/library_layer_flags.k	mod.prelude	drv.cli,pp.options
 cli/driver/library_layer_link_warnings.k	mod.prelude	drv.target,link.core
 cli/driver/link_objects_kairo_lib_note.k	drv.link	tools.kcc,link.core
@@ -907,6 +908,15 @@ cli/linker/pe_tsaware.k	link.coff	-
 cli/linker/rpath.k	link.core	link.elf,drv.link
 cli/linker/rpath_link.k	link.core	link.elf
 cli/linker/rtlib.k	link.core	drv.target,drv.link
+cli/linker/stack_size_elf.k	link.elf	drv.target
+cli/linker/stack_size_elf_phdr.k	link.elf	drv.target
+cli/linker/stack_size_elf_shared.k	link.elf	drv.target
+cli/linker/stack_size_macho.k	link.macho	-
+cli/linker/stack_size_macro.k	drv.target	pp.options
+cli/linker/stack_size_macro_fallback.k	drv.target	pp.options
+cli/linker/stack_size_pe.k	link.coff	-
+cli/linker/stack_size_runtime_define.k	drv.target	link.elf
+cli/linker/stack_size_wasm.k	link.wasm	drv.link
 cli/linker/strip.k	link.core	link.elf,drv.target
 cli/linker/strip_debug.k	link.core	link.elf
 cli/linker/unwindlib.k	link.core	drv.link

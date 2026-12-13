@@ -10,5 +10,5 @@ fn main() -> i32 { return 0 }
 // MSVC: -stack:1048576
 // RUN: %kairo %s --target=x86_64-w64-mingw32 --print-ld-args --stack-size=1048576 | %FileCheck %s --check-prefix=GNU
 // GNU: --stack=1048576
-// RUN: %kairo %s --target=x86_64-pc-windows-msvc --print-ld-args | %FileCheck %s --check-prefix=NONE
+// RUN: %kairo %s --target=x86_64-pc-windows-msvc --print-ld-args --stack-size=0 | %FileCheck %s --check-prefix=NONE
 // NONE-NOT: -stack:

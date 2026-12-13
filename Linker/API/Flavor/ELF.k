@@ -72,6 +72,7 @@ pub class ELFArgs {
             tc.env == "code16",
             o->entry,
             o->image_base,
+            o->stack_budget(job.target),
             &msgs,
         )
 
@@ -281,6 +282,17 @@ pub class ELFArgs {
         if o->z_noexecstack {
             argv.push("-z")
             argv.push("noexecstack")
+        }
+
+        // PT_GNU_STACK's p_memsz is the main thread's stack where the kernel
+        // reads it, and the default size of a thread a static musl binary
+        // makes. A shared library carries it too: musl's loader raises the
+        // default thread stack from every DSO it maps. An image's stack is
+        // its linker script's.
+        var stack = o->stack_link_size(job.target)
+        if stack > 0 && o->image.is_empty() {
+            argv.push("-z")
+            argv.push(f"stack-size={stack}")
         }
 
         if shared {

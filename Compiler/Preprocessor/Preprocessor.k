@@ -584,6 +584,7 @@ pub class PreProcessor {
         }
 
         walker->set_backend(self._backend)
+        walker->set_invocation(self._inv)
         walker->set_left_out(&self._left_out)
         self._known_ffi(walker, fid)
 
@@ -752,6 +753,7 @@ pub class PreProcessor {
                 )
 
                 walker->set_backend(self._backend)
+                walker->set_invocation(self._inv)
                 self._known_ffi(walker, fid)
                 walker->set_replay(toks)
                 walker->collect_macros()

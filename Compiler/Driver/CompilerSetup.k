@@ -664,6 +664,18 @@ extend CompilerInstance {
         return arch && tt.getOS() == llvm::Triple::UnknownOS && tt.isOSBinFormatELF()
     }
 
+    /// The `-D` of the stack size the runtime's C sources are compiled with
+    /// (LowerTargets::stack_size_macro); "" where there is none. Kairo files
+    /// get the same value from the preprocessor (PPWalker::_driver_int).
+    prot fn _stack_size_define(self) -> string {
+        var n = self.invocation()->stack_size_macro_value()
+        if n == 0 {
+            return ""
+        }
+
+        return f"{LowerTargets::stack_size_macro()}={n}"
+    }
+
     /// 16-bit x86 code (`i686-unknown-none-code16`): no thread register, and
     /// at most 64 KiB of code (one real-mode segment), so its runtime has no
     /// threads and keeps StaticHeap as the global allocator.

@@ -393,6 +393,17 @@ pub class Command {
         }
     }
 
+    /// The I32 flag under `key` also takes a K or M suffix (KiB, MiB), for the
+    /// flags that are byte counts (--stack-size=2M).
+    fn allow_size_suffix(self, const key: string) {
+        for var i: usize = 0; i < self._table.size(); ++i {
+            var *def = &self._table[i]
+            if def->key == key {
+                def->size_suffix = true
+            }
+        }
+    }
+
     /// Keep the def stored under `key` (same key forms as mark_unimplemented)
     /// out of --help. It still parses: hiding is about what users are offered,
     /// and the build that relies on it must not break.
@@ -699,10 +710,21 @@ pub class Command {
     /// 99999999999 sends the user hunting for a typo that is not there.
     /// strtoll saturates at the i64 limits on overflow, which the i32 range
     /// check below also rejects, so errno is not needed.
-    priv fn _parse_i32(self, const s: string, out: *i32) -> i32 {
+    priv fn _parse_i32(self, const s: string, out: *i32, size_suffix: bool) -> i32 {
+        // A byte count may end in K or M (--stack-size=2M).
+        var body: string = s.copy()
+        var mul:  i64    = 1
+        if size_suffix && body.size() > 1 {
+            var c = body.data()[body.size() - 1] | (0x20 as u8)
+            if c == ('k' as u8) || c == ('m' as u8) {
+                mul  = if (c == ('k' as u8)) => (1024) else => (1048576)
+                body = body.subslice(0, body.size() - 1)
+            }
+        }
+
         // `char` is a byte (unsigned char); strtoll wants plain char, so parse
         // a std::string copy and point into that.
-        var raw                 = kairo::std::to_std_string(s)
+        var raw                 = kairo::std::to_std_string(body)
         var ptr: unsafe *c_char = raw.data()
 
         var end: unsafe *c_char = &null
@@ -716,6 +738,11 @@ pub class Command {
             return 1
         }
 
+        if v > (i32::MAX as i64) || v < (i32::MIN as i64) {
+            return 2
+        }
+
+        v = v * mul
         if v < (i32::MIN as i64) || v > (i32::MAX as i64) {
             return 2
         }
@@ -937,7 +964,7 @@ pub class Command {
             } case FlagKind::I32 {
                 var v:  i32 = 0
                 var nm      = self._flag_name(def)
-                var pst     = self._parse_i32(raw, &v)
+                var pst     = self._parse_i32(raw, &v, def->size_suffix)
                 if pst == 1 {
                     self._diag->report(
                         DiagCode(DiagID::U003E),

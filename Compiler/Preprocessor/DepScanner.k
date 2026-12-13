@@ -17,6 +17,7 @@ ffi "c++" import "vector"
 import AST::LangItems::{
     LangAttrs,
     LangIntrinsics,
+    LowerTargets,
 }
 import AST::Node::Declarations::ImportKind
 import Interop::Clang::BuiltinsSet::BuiltinsSet
@@ -1624,10 +1625,10 @@ pub class DepScanner {
     }
 
     /// A Kairo macro named `name` may be in reach of a walk: a file of the
-    /// graph writes `macro name`, or the table holds one (a -D, an earlier
-    /// input's walk).
+    /// graph writes `macro name`, the table holds one (a -D, an earlier
+    /// input's walk), or it is the driver's value (PPWalker::_driver_int).
     priv fn _maybe_macro(self, const name: string, graph: *DepGraph) -> bool {
-        if name in graph->macro_names {
+        if name in graph->macro_names || name == LowerTargets::stack_size_macro() {
             return true
         }
 

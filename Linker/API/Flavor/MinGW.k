@@ -249,7 +249,7 @@ pub class MinGWArgs {
             argv.push(f"--Map={o->map_file}")
         }
 
-        MinGWArgs::_pe_options(o, &argv, &msgs)
+        MinGWArgs::_pe_options(o, o->stack_link_size(job.target), &argv, &msgs)
 
         // With crt, crt2's mainCRTStartup is the entry and calls main. The
         // MinGW driver strips i386's leading underscore itself, so the name
@@ -316,6 +316,7 @@ pub class MinGWArgs {
     /// PE header and output-file options, in the MinGW driver's spellings
     /// (--disable-<x> rather than <x>:no). Emitted only when asked for.
     priv static fn _pe_options(o:           *LinkerOptions,
+                               stack:       i32,
                                @inout argv: [string],
                                @inout msgs: [LinkMessage]) {
         if o->subsystem_set {
@@ -353,8 +354,9 @@ pub class MinGWArgs {
             argv.push("--kill-at")
         }
 
-        if o->stack_size > 0 {
-            argv.push(f"--stack={o->stack_size}")
+        // Windows reads the stack reserve only from the executable's header
+        if stack > 0 && !o->shared {
+            argv.push(f"--stack={stack}")
         }
 
         if o->heap_size > 0 {

@@ -126,6 +126,14 @@ pub class CompilerInvocation {
         return out
     }
 
+    /// The value of __KAIRO_STACK_SIZE__ (LowerTargets::stack_size_macro)
+    /// every Kairo file sees, the library's included: the stack size the
+    /// program is built for, in bytes. 0 where the macro is not defined.
+    pub fn stack_size_macro_value(self) -> i32 {
+        var n = self.linker.stack_budget(&self.target)
+        return if n > 0 => n else => 0
+    }
+
     /// Whether the run ends in a link once it has a linkable input: no -c,
     /// -S or --emit stop, and no stop before codegen.
     pub fn plans_link(self) -> bool {

@@ -120,6 +120,14 @@ pub class MachOArgs {
         argv.push("-syslibroot")
         argv.push(tc.sysroot.copy())
 
+        // Only for a --stack-size: the default 8 MiB is raised at start-up,
+        // and -stack_size makes every later setrlimit(RLIMIT_STACK) fail.
+        var stack = o->stack_link_size(job.target)
+        if stack > 0 && !shared {
+            argv.push("-stack_size")
+            argv.push(LinkText::hex(stack as u64))
+        }
+
         // Only a dylib has an install name; on an executable ld64 would
         // accept and ignore it, so say so instead of looking like it worked.
         if !o->install_name.is_empty() && !shared {

@@ -123,7 +123,9 @@ eval DEFAULT_PIC_LEVEL: i32 = 0 ///< --pic-level
 pub
 eval DEFAULT_WASM_INITIAL_MEMORY: i32 = 65536 ///< --wasm-initial-memory
 pub
-eval DEFAULT_WASM_STACK_SIZE: i32 = 65536 ///< --wasm-stack-size
+eval DEFAULT_WASM_STACK_SIZE: i32 = 1048576 ///< wasm32's stack (LinkerOptions::default_stack_size)
+pub
+eval DEFAULT_STACK_SIZE: i32 = 8388608 ///< the other hosted targets' stack (same)
 pub
 eval DEFAULT_TEST_EXIT_CODE: i32 = 1 ///< --test-exit-code
 
@@ -2438,7 +2440,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         "stack-size",
         "",
         "stack-size",
-        "stack size in the PE header (/stack:, bytes, 0 = linker default)",
+        "main thread's stack size in bytes, K and M suffixes allowed (default: 8 MiB on ELF and PE, 1 MiB on wasm32, none on Mach-O: raised at start-up; 0 = the linker's default)",
         0i32,
         0i32,
         2147483647i32,
@@ -2503,7 +2505,7 @@ pub fn register_kairo_flags(cmd: *Command) {
         "wasm-stack-size",
         "",
         "wasm-stack-size",
-        f"WASM shadow stack size in bytes, 16-aligned (-z stack-size=; only passed when given) (default: {DEFAULT_WASM_STACK_SIZE})",
+        f"WASM shadow stack size in bytes, 16-aligned (-z stack-size=; wins over --stack-size) (default: {DEFAULT_WASM_STACK_SIZE})",
         DEFAULT_WASM_STACK_SIZE,
         4096i32,
         2147483647i32,
@@ -4006,6 +4008,7 @@ pub fn register_kairo_flags(cmd: *Command) {
     cmd->mark_unimplemented("wasm-tail-calls")
     cmd->mark_unimplemented("wasm-simd")
     cmd->mark_unimplemented("wasm-sign-ext")
+    cmd->allow_size_suffix("stack-size")
     cmd->mark_unimplemented("wasm-reference-types")
     cmd->mark_unimplemented("wasm-exceptions")
     // diagnostics: byte columns only; cascade suppression has no switch.

@@ -204,7 +204,7 @@ pub class WasmArgs {
             argv.push(f"--entry={o->entry}")
         }
 
-        WasmArgs::_wasm_options(o, &argv, &msgs)
+        WasmArgs::_wasm_options(o, o->stack_link_size(job.target), &argv, &msgs)
         for const *f in o->ld_flags {
             argv.push(f->copy())
         }
@@ -292,6 +292,7 @@ pub class WasmArgs {
     /// registry defaults (64 KiB) are not a request, and --initial-memory at
     /// one page would make a module with any data fail to link.
     priv static fn _wasm_options(o:           *LinkerOptions,
+                                 stack:       i32,
                                  @inout argv: [string],
                                  @inout msgs: [LinkMessage]) {
         if o->wasm_import_memory {
@@ -330,17 +331,19 @@ pub class WasmArgs {
             }
         }
 
-        if o->wasm_stack_size_set {
-            if o->wasm_stack_size % 16 != 0 {
+        if stack > 0 {
+            if stack % 16 != 0 {
+                var flag = if (o->wasm_stack_size_set) => ("--wasm-stack-size")
+                           else => "--stack-size"
                 msgs.push(
                     LinkDiag::make(
                         LinkSeverity::Error,
-                        f"--wasm-stack-size={o->wasm_stack_size} is not 16-byte aligned, which the wasm ABI requires",
+                        f"{flag}={stack} is not 16-byte aligned, which the wasm ABI requires",
                     ),
                 )
             } else {
                 argv.push("-z")
-                argv.push(f"stack-size={o->wasm_stack_size}")
+                argv.push(f"stack-size={stack}")
             }
         }
 

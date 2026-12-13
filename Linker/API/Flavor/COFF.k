@@ -229,7 +229,7 @@ pub class COFFArgs {
             argv.push(f"-map:{o->map_file}")
         }
 
-        COFFArgs::_pe_options(o, &argv, &msgs)
+        COFFArgs::_pe_options(o, o->stack_link_size(job.target), &argv, &msgs)
         for const *f in o->ld_flags {
             argv.push(f->copy())
         }
@@ -263,6 +263,7 @@ pub class COFFArgs {
     /// when asked for: lld-link's own defaults (ASLR, NX, TS-aware on) already
     /// match the help text, so an unset flag must leave the line alone.
     priv static fn _pe_options(o:           *LinkerOptions,
+                               stack:       i32,
                                @inout argv: [string],
                                @inout msgs: [LinkMessage]) {
         if o->subsystem_set {
@@ -304,8 +305,9 @@ pub class COFFArgs {
             argv.push("-kill-at")
         }
 
-        if o->stack_size > 0 {
-            argv.push(f"-stack:{o->stack_size}")
+        // Windows reads the stack reserve only from the executable's header
+        if stack > 0 && !o->shared {
+            argv.push(f"-stack:{stack}")
         }
 
         if o->heap_size > 0 {

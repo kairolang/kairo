@@ -47,6 +47,7 @@ import API::LinkDiag::{
     LinkMessage,
     LinkSeverity,
 }
+import API::Text::LinkText
 
 pub class ImageScript {
     /// Whether `kind` is written by lld as a raw binary instead of an ELF.
@@ -62,12 +63,15 @@ pub class ImageScript {
 
     /// The script for `kind`, or "" with an error in `msgs`. `arch` is the
     /// canonical arch (i386, x86_64), `code16` the triple's code16
-    /// environment, `base` --image-base ("" = the kind's default).
+    /// environment, `base` --image-base ("" = the kind's default), `stack`
+    /// the --stack-size in bytes of a kind whose script reserves the stack
+    /// (multiboot2 on i386, virt): 0 keeps the script's own size.
     pub static fn text(const kind:  string,
                        const arch:  string,
                        code16:      bool,
                        const entry: string,
                        const base:  string,
+                       stack:       i32,
                        @inout msgs: [LinkMessage]) -> string {
         var e = if (entry.is_empty()) => ("main") else => entry.copy()
         if kind == "virt" {
@@ -81,11 +85,11 @@ pub class ImageScript {
             }
 
             if arch == "aarch64" {
-                return ImageScript::_virt_aarch64(e)
+                return ImageScript::_virt_aarch64(e, stack)
             }
 
             if arch == "riscv64" {
-                return ImageScript::_virt_riscv64(e)
+                return ImageScript::_virt_riscv64(e, stack)
             }
 
             ImageScript::_err(
@@ -155,7 +159,7 @@ pub class ImageScript {
                 return ImageScript::_multiboot2_64(e)
             }
 
-            return ImageScript::_multiboot2(e)
+            return ImageScript::_multiboot2(e, stack)
         }
 
         ImageScript::_err(
@@ -174,6 +178,11 @@ pub class ImageScript {
     // takes no room in the image.
     priv static fn _tls() -> string {
         return "  .tdata : { *(.tdata .tdata.*) }\n  .tbss : { *(.tbss .tbss.*) }\n"
+    }
+
+    // The stack a script reserves: --stack-size when given, else `own`.
+    priv static fn _stack(stack: i32, own: u64) -> string {
+        return LinkText::hex(if (stack > 0) => (stack as u64) else => own)
     }
 
     // The constructors, highest priority first, bounded for the start code.
@@ -319,7 +328,7 @@ pub class ImageScript {
     // Multiboot2 header is the minimal one: magic, i386, length, checksum,
     // and the end tag. The Multiboot header after it asks for the memory
     // map (flags bit 1) and has the loader read the ELF's program headers.
-    priv static fn _multiboot2(const entry: string) -> string {
+    priv static fn _multiboot2(const entry: string, stack: i32) -> string {
         var s = "ENTRY(__kairo_start)\nSECTIONS {\n  . = 0x100000;\n"
         s += "  .multiboot2 : ALIGN(8) {\n"
         s += "    LONG(0xE85250D6) LONG(0) LONG(24) LONG(0x17ADAF12)\n"
@@ -335,18 +344,24 @@ pub class ImageScript {
         s += "  .rodata : { *(.rodata .rodata.*) }\n"
         s += "  .data : {\n    *(.data .data.*)\n" + ImageScript::_init_array() + "  }\n"
         s += ImageScript::_tls()
-        s += "  .bss : { *(.bss .bss.* COMMON) . = ALIGN(16); . += 0x4000; __stack_top = .; }\n"
+        s += "  .bss : { *(.bss .bss.* COMMON) . = ALIGN(16); . += " + ImageScript::_stack(
+            stack,
+            0x4000,
+        ) + "; __stack_top = .; }\n"
         return s + ImageScript::_discard()
     }
 
     // The sections after a virt image's start code: QEMU's ELF loader
     // clears .bss, and the 64 KiB stack is the end of it.
-    priv static fn _virt_rest() -> string {
+    priv static fn _virt_rest(stack: i32) -> string {
         var s = "    *(.text .text.*)\n  }\n"
         s += "  .rodata : { *(.rodata .rodata.*) }\n"
         s += "  .data : {\n    *(.data .data.*)\n" + ImageScript::_init_array() + "  }\n"
         s += ImageScript::_tls()
-        s += "  .bss : { *(.bss .bss.* COMMON) . = ALIGN(16); . += 0x10000; __stack_top = .; }\n"
+        s += "  .bss : { *(.bss .bss.* COMMON) . = ALIGN(16); . += " + ImageScript::_stack(
+            stack,
+            0x10000,
+        ) + "; __stack_top = .; }\n"
         return s + ImageScript::_discard()
     }
 
@@ -356,7 +371,7 @@ pub class ImageScript {
     // sets the stack and calls entry with x0 as it came (the device tree's
     // address from a loader that passes one, else 0); a return waits for
     // good. The stack's address is a literal the ldr reads.
-    priv static fn _virt_aarch64(const entry: string) -> string {
+    priv static fn _virt_aarch64(const entry: string, stack: i32) -> string {
         var s = "ENTRY(__kairo_start)\nSECTIONS {\n  . = 0x40200000;\n"
         s += "  .text : {\n    __kairo_start = .;\n"
         s += "    LONG(0xD5381049) LONG(0xB26C0529) LONG(0xD5181049) LONG(0xD5033FDF)\n" // mrs x9, cpacr_el1; orr x9, #3 << 20; msr; isb
@@ -364,7 +379,7 @@ pub class ImageScript {
         s += "    LONG(0x94000000 | (((" + entry + " - (__kairo_start + 24)) >> 2) & 0x3FFFFFF))\n" // bl entry
         s += "    LONG(0xD503205F) LONG(0x17FFFFFF) LONG(0)\n" // wfe; b back to it; pad
         s += "    QUAD(__stack_top)\n"
-        return s + ImageScript::_virt_rest()
+        return s + ImageScript::_virt_rest(stack)
     }
 
     // An SBI firmware enters in S-mode, a loader with none in M-mode, both
@@ -372,14 +387,14 @@ pub class ImageScript {
     // The start code turns the FPU on (sstatus.FS, which M-mode can write
     // too), sets the stack and calls entry(a0, a1) through a register, so
     // an entry more than 1 MiB away is reached; a return waits for good.
-    priv static fn _virt_riscv64(const entry: string) -> string {
+    priv static fn _virt_riscv64(const entry: string, stack: i32) -> string {
         var s = "ENTRY(__kairo_start)\nSECTIONS {\n  . = 0x80200000;\n"
         s += "  .text : {\n    __kairo_start = .;\n"
         s += "    LONG(0x000022B7) LONG(0x1002A073)\n" // lui t0, 2; csrs sstatus, t0
         s += "    LONG(0x00000317) LONG(0x01833103) LONG(0x02033303) LONG(0x000300E7)\n" // auipc t1, 0; ld sp, 24(t1); ld t1, 32(t1); jalr t1
         s += "    LONG(0x10500073) LONG(0xFFDFF06F)\n" // wfi; j back to it
         s += "    QUAD(__stack_top) QUAD(" + entry + ")\n"
-        return s + ImageScript::_virt_rest()
+        return s + ImageScript::_virt_rest(stack)
     }
 
     // 64-bit code behind the same two headers. The loader still enters in

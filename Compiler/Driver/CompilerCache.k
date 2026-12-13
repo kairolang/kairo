@@ -484,6 +484,11 @@ extend CompilerInstance {
             key += f"\nhandlers-set={self.invocation()->pp.handlers_set as u32}"
         }
 
+        // The library's files read __KAIRO_STACK_SIZE__, and the runtime's
+        // C sources get it as a -D: one library per stack size.
+        var stack = self.invocation()->stack_size_macro_value()
+        key += if (stack == 0) => ("\nstack-size=none") else => f"\nstack-size={stack}"
+
         // The os layer's runtime is linked: its own heap set-up (System over
         // StaticHeap's pages).
         if self._os_runtime() {

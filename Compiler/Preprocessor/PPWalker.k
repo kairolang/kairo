@@ -533,6 +533,12 @@ pub class PPWalker {
         self._backend = be
     }
 
+    /// The compile's options, for the macros the driver gives a value with
+    /// no source of their own (_driver_int).
+    fn set_invocation(self, inv: *CompilerInvocation?) {
+        self._inv = inv
+    }
+
     /// The modules the scan left out (PreProcessor::_left_out). Set before
     /// the read.
     fn set_left_out(self, left_out: *{u32}?) {
@@ -1451,7 +1457,7 @@ pub class PPWalker {
 
         probe.range = name.range
         probe.found = true
-        if self._resolve(probe) != &null {
+        if self._names_macro(probe) {
             return COND_TRUE
         }
 
@@ -3869,7 +3875,8 @@ pub class PPWalker {
             return &null
         }
 
-        if self._sym_name(invoke->name_sym) == LangMacros::crash() {
+        var name = self._sym_name(invoke->name_sym)
+        if name == LangMacros::crash() {
             return self._builtin_crash_sentinel(
                 invoke,
                 MacroSentinel::Crash,
@@ -3878,7 +3885,45 @@ pub class PPWalker {
             )
         }
 
+        var v = self._driver_int(name)
+        if v >= 0 {
+            var *out = @create TokenBuffer<512>()
+            out->append(self.make_int_token(v as u64, invoke->name.range))
+            return out
+        }
+
         return &null
+    }
+
+    /// `probe` names a macro at its use, what `defined!` is true of, folded
+    /// in a condition or expanded: a Kairo macro or a -D in reach, a
+    /// shadowable builtin (one exists at every use with no macro of its
+    /// name, as the library macro it stands for did), or a driver value.
+    priv fn _names_macro(self, const probe: Self::InvocationInfo) -> bool {
+        if self._resolve(probe) != &null {
+            return true
+        }
+
+        var nm = self._sym_name(probe.name_sym)
+        return LangMacros::shadowable(nm) || self._driver_int(nm) >= 0
+    }
+
+    /// The value of `name` where it is a macro the driver defines for every
+    /// Kairo file, an integer with no source buffer of its own: the stack
+    /// size (LowerTargets::stack_size_macro) where the target has one. -1
+    /// otherwise. No buffer, so it takes no file id and moves no file's id.
+    /// A macro of the name (a -D) resolves before this is asked, so it wins.
+    priv fn _driver_int(self, const name: string) -> i64 {
+        if self._inv == &null || name != LowerTargets::stack_size_macro() {
+            return -1
+        }
+
+        var n = unwrap!(self._inv)->stack_size_macro_value()
+        if n == 0 {
+            return -1
+        }
+
+        return n as i64
     }
 
     /// Builtin names are reserved unqualified: a user definition would never
@@ -4632,10 +4677,7 @@ pub class PPWalker {
                 probe.range        = name_tok->range
                 probe.found        = true
 
-                // a shadowable builtin exists at every use with no macro
-                // of its name, as the library macro it stands for did
-                if self._resolve(probe) != &null
-                    || LangMacros::shadowable(self._sym_name(name_sym)) {
+                if self._names_macro(probe) {
                     found = 1
                 } else {
                     // Not a Kairo macro: it may be clang's (predefined, or

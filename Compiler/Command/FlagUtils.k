@@ -188,6 +188,8 @@ pub class FlagDef {
     /// Parsed like any flag but left out of --help (Command::mark_hidden):
     /// an internal switch for the compiler's own build, not a user option.
     pub var hidden: bool = false
+    /// I32 only: the value may end in K or M (KiB, MiB; Command::allow_size_suffix).
+    pub var size_suffix: bool = false
     /// The --help heading the flag is listed under (Command::section sets
     /// the one every following define picks up). "" lists it last, unheaded.
     pub var section: string = ""
@@ -216,6 +218,7 @@ pub class FlagDef {
         d.bare_         = self.bare_.copy()
         d.unimplemented = self.unimplemented
         d.hidden        = self.hidden
+        d.size_suffix   = self.size_suffix
         d.section       = self.section.copy()
         d.list_prefix   = self.list_prefix.copy()
         return d
