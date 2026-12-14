@@ -2154,6 +2154,11 @@ pub enum AllocFn derives u8 {
     ObjectArena,
     ObjectArenaEnd,
     ObjectArenaScope,
+    /// What an allocation that does not report failure calls after
+    /// AllocRaw returned null: the program's `@oom_handler`, then the crash
+    /// family, retrying AllocRaw. With AllocRaw and FreeRaw, a runtime
+    /// array's heap path (Interop::_rta_helpers).
+    AllocRawAfterOom,
     COUNT, ///< keep last.
 }
 
@@ -2228,6 +2233,8 @@ pub fn alloc_fn_name(k: AllocFn) -> string {
             return "__builtin_set_scoped_allocator_arena_end"
         } case AllocFn::ObjectArenaScope {
             return "__builtin_set_scoped_allocator_arena_scope"
+        } case AllocFn::AllocRawAfterOom {
+            return "alloc_raw_after_oom"
         } case AllocFn::COUNT {
             return ""
         }

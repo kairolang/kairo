@@ -320,7 +320,7 @@ extend InterfaceEmitter {
         )
     }
 
-    priv fn _free_fn_decl(self,
+    prot fn _free_fn_decl(self,
                           f:   *Declarations::FunctionDecl,
                           ext: *Declarations::ExtensionDecl?) {
         // A definition of a C++-declared function: the header declares it.

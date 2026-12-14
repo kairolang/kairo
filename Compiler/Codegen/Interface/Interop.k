@@ -22,6 +22,7 @@ import AST::Context::DeclContext::DeclContext
 import AST::DeclFacts
 import AST::LangItems::{
     ABORT_EXIT_CODE,
+    AllocFn,
     GlobalAllocFn,
     HandlerKind,
     LowerTargets,
@@ -43,6 +44,7 @@ import AST::Node::Casting::{
 import AST::Node::Declarations
 import AST::Node::Types::FixedArrayType
 import Codegen::Interface::Enums
+import Codegen::Interface::Functions
 import Codegen::Interface::InterfaceEmitter::InterfaceEmitter
 import Codegen::Plan::EmitPlan::{
     PlanMode,
@@ -921,7 +923,8 @@ extend InterfaceEmitter {
     /// Runtime arrays: the stack slot and its two weak
     /// hooks, the fit check, the heap path, the owner and the view. Needs
     /// _index_check_helpers (`__kairo_ix`, the crash entries) and
-    /// _cxx_alloc_helpers (the allocator and its out-of-memory path) ahead.
+    /// _cxx_alloc_helpers ahead (the global allocator's path, for a builtin
+    /// tree without alloc_raw).
     ///
     /// The cap and the margin are constants of the build: 256 KiB and 64 KiB,
     /// or a quarter and an eighth of a stack below 1 MiB the build knows
@@ -1011,17 +1014,50 @@ extend InterfaceEmitter {
             "template <class T> [[gnu::always_inline]] inline bool " + LowerTargets::rta_fits() + "(" + z + " len) noexcept { return (len <= " + f"{cap}u" + " / sizeof(T) && reinterpret_cast<" + up + ">(__builtin_stack_address()) - len * sizeof(T) >= " + low + ") ? true : ::" + LowerTargets::stack_slow() + "(len, sizeof(T)); }",
         )
 
-        // the heap path: the allocator's own out-of-memory path (the
-        // program's @oom_handler, then the crash family), never a bare trap
-        var got = "::" + LowerTargets::cxx_alloc_got() + "(::" + LowerTargets::global_alloc_symbol(
-            GlobalAllocFn::Alloc,
-        ) + "(bytes, al), "
-        if self._cg->opts.oom_handler {
-            got += "bytes, al, "
+        // the heap path: the allocator in effect (the innermost scoped one,
+        // else the global one) through the builtin's raw entry points, and
+        // on failure its own out-of-memory path (the program's @oom_handler,
+        // then the crash family), never a bare trap. Declared here: the
+        // block is written ahead of every declaration the plan admits.
+        var *ar?         = self._rta_alloc_fn(AllocFn::AllocRaw)
+        var *ao?         = self._rta_alloc_fn(AllocFn::AllocRawAfterOom)
+        var *fr?         = self._rta_alloc_fn(AllocFn::FreeRaw)
+        var heap: string
+        var fre:  string
+        var al           = "alignof(T) > 16 ? alignof(T) : 16"
+        if ar != &null && ao != &null && fr != &null {
+            var raw = [unwrap!(ar), unwrap!(ao), unwrap!(fr)]
+            for var i: usize = 0; i < raw.size(); ++i {
+                var *f = raw[i]
+                self._wrapped(f, fn () { self._free_fn_decl(f, &null) })
+            }
+
+            heap = "unsigned char* p = " + self._spell->qual_name(
+                ar,
+            ) + "(bytes, al); if (" + LowerTargets::clang_expect() + "(p == nullptr, 0)) p = " + self._spell->qual_name(
+                ao,
+            ) + "(bytes, al); return p;"
+            fre = self._spell->qual_name(
+                fr,
+            ) + "(reinterpret_cast<unsigned char*>(data), len * sizeof(T), " + al + ")"
+        } else {
+            // a builtin tree without the raw entry points: the global
+            // allocator's C symbols
+            heap = "return ::" + LowerTargets::cxx_alloc_got() + "(::" + LowerTargets::global_alloc_symbol(
+                GlobalAllocFn::Alloc,
+            ) + "(bytes, al), "
+            if self._cg->opts.oom_handler {
+                heap += "bytes, al, "
+            }
+
+            heap += "false);"
+            fre = "::" + LowerTargets::global_alloc_symbol(
+                GlobalAllocFn::Free,
+            ) + "(reinterpret_cast<unsigned char*>(data), len * sizeof(T), " + al + ")"
         }
 
         lines.push(
-            "[[gnu::cold, gnu::noinline]] inline void* __kairo_rta_heap(" + z + " bytes, " + z + " al) noexcept { return " + got + "false); }",
+            "[[gnu::cold, gnu::noinline]] inline void* __kairo_rta_heap(" + z + " bytes, " + z + " al) noexcept { " + heap + " }",
         )
 
         lines.push(
@@ -1036,9 +1072,6 @@ extend InterfaceEmitter {
         var rv = LowerTargets::rta_view()
         var ix = "template <class I> [[gnu::always_inline]] T& __ix(I i) const noexcept { return data[::" + LowerTargets::index_check() + "(i, len)]; } T& operator[](" + z + " i) const noexcept { return data[i]; } T* begin() const noexcept { return data; } T* end() const noexcept { return data + len; }"
         var mk = "::new (static_cast<void*>(d + built), ::" + pn + "{}) T()"
-        var fre = "::" + LowerTargets::global_alloc_symbol(
-            GlobalAllocFn::Free,
-        ) + "(reinterpret_cast<unsigned char*>(data), len * sizeof(T), alignof(T) > 16 ? alignof(T) : 16)"
         lines.push(
             "template <class T> struct " + rt + " { T* data; " + z + " len; " + z + " built; bool heap; " + rt + "(T* d, " + z + " n, bool h, ::" + LowerTargets::rta_default_tag() + ") : data(d), len(n), built(0), heap(h) { if constexpr (__is_trivially_constructible(T)) { if (n) __builtin_memset(static_cast<void*>(d), 0, n * sizeof(T)); built = n; } else { for (; built < n; ++built) " + mk + "; } } " + rt + "(T* d, " + z + " n, bool h, ::" + LowerTargets::rta_raw_tag() + ") noexcept : data(d), len(n), built(0), heap(h) {} " + rt + "(const " + rt + "&) = delete; " + rt + "& operator=(const " + rt + "&) = delete; ~" + rt + "() { if constexpr (!__is_trivially_destructible(T)) { while (built) data[--built].~T(); } if (heap) [[unlikely]] " + fre + "; } " + ix + " };",
         )
@@ -1084,6 +1117,19 @@ extend InterfaceEmitter {
         if header {
             s->directive(at, "#endif")
         }
+    }
+
+    /// The builtin's raw allocation function `k`, bound from alloc.k's TU, or
+    /// null when this build's builtin tree has none.
+    priv fn _rta_alloc_fn(self, k: AllocFn) -> *Declarations::FunctionDecl? {
+        var *gs = unwrap!(self._cg->tu)->global_scope
+        if is_null_addr(gs) {
+            return &null
+        }
+
+        return dyn_cast_if_present<Declarations::FunctionDecl>(
+            gs->well_known()->alloc_fn(k),
+        )
     }
 
     /// A record this text defines (as _needs_niche_helpers asks) that gets

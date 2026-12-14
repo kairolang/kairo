@@ -1120,6 +1120,7 @@ codegen/arrays/runtime_bounds_fail.k	arrays	panic.crash,lib.bounds
 codegen/arrays/runtime_destroy_order_run.k	arrays	life.destruction
 codegen/arrays/runtime_fit_check_asm.k	arrays	cg.backend
 codegen/arrays/runtime_generator_run.k	arrays	alloc.heap,life.destruction
+codegen/arrays/runtime_global_allocator_run.k	arrays	alloc.global,attrs.handlers
 codegen/arrays/runtime_global_run.k	arrays	life.destruction,alloc.heap
 codegen/arrays/runtime_heap_fallback_run.k	arrays	alloc.heap,life.destruction
 codegen/arrays/runtime_in_range_ir.k	arrays	lib.bounds,iter.for-loops
@@ -1135,6 +1136,7 @@ codegen/arrays/runtime_overflow_fail.k	arrays	panic.crash
 codegen/arrays/runtime_param_mismatch_fail.k	arrays	params.passing,panic.crash
 codegen/arrays/runtime_repeat_eval_count_run.k	arrays	expr.literals,move.check
 codegen/arrays/runtime_scoped_allocator_run.k	arrays	alloc.scoped
+codegen/arrays/runtime_scoped_oom_run.k	arrays	alloc.scoped,attrs.handlers
 codegen/arrays/runtime_sizeof_run.k	arrays	expr.type-queries
 codegen/arrays/runtime_sizeof_type_run.k	arrays	expr.type-queries,panic.crash
 codegen/arrays/runtime_thread_run.k	arrays	ffi.declarations

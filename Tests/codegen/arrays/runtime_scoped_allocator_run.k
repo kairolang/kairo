@@ -1,10 +1,7 @@
-// XFAIL: *
 // A runtime array that does not fit the stack draws its block from the
 // scoped allocator in effect, through the same raw allocation every other
 // allocation uses, and gives it back when the array's scope ends, inside
-// the allocator's scope. Waits on the heap path calling the builtin raw
-// allocation entry points, which the builtin root does not export yet; the
-// heap path takes the global allocator today, so the counts stay 0.
+// the allocator's scope.
 
 import builtin::base::alloc::*
 import std::io
