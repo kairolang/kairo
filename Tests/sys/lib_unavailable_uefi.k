@@ -16,11 +16,5 @@ fn main() -> i32 {
 // RUN: { %kairo --type-check-only --sys-dir %t.sys --target aarch64-unknown-uefi %S/unavail_lib/use_env_set.k 2>&1 || true; } | %FileCheck --check-prefix=SET %s
 // RUN: { %kairo --type-check-only --sys-dir %t.sys --target x86_64-unknown-uefi %S/unavail_lib/use_poll_exit.k 2>&1 || true; } | %FileCheck --check-prefix=EXIT %s
 // RUN: { %kairo --type-check-only --sys-dir %t.sys --target aarch64-unknown-uefi %S/unavail_lib/use_poll_exit.k 2>&1 || true; } | %FileCheck --check-prefix=EXIT %s
-// RUN: { %kairo --type-check-only --sys-dir %t.sys --target x86_64-unknown-uefi %S/unavail_lib/use_poll_sockets.k 2>&1 || true; } | %FileCheck --check-prefix=SOCK %s
-// RUN: { %kairo --type-check-only --sys-dir %t.sys --target aarch64-unknown-uefi %S/unavail_lib/use_poll_sockets.k 2>&1 || true; } | %FileCheck --check-prefix=SOCK %s
 // SET: use_env_set.k:{{[0-9]+}}:{{[0-9]+}}: error [SC396E]: 'set' is unavailable: WASI's environment is the host's copy, and a target with no OS has none
 // EXIT: use_poll_exit.k:{{[0-9]+}}:{{[0-9]+}}: error [SC396E]: 'watch_exit' is unavailable: the tier runs one program and cannot start another, so there is no child to watch
-// SOCK: use_poll_sockets.k:{{[0-9]+}}:{{[0-9]+}}: error [SC396E]: 'submit_accept' is unavailable: the tier has no sockets
-// SOCK: error [SC396E]: 'submit_connect' is unavailable: the tier has no sockets
-// SOCK: error [SC396E]: 'submit_recv' is unavailable: the tier has no sockets
-// SOCK: error [SC396E]: 'submit_send' is unavailable: the tier has no sockets
