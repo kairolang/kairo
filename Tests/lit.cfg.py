@@ -406,7 +406,10 @@ _SYSROOT_NAMES = (
     "riscv32-linux-musl", "powerpc-linux-musl", "powerpc64-linux-musl",
     "powerpc64le-linux-musl", "s390x-linux-musl", "mips-linux-musl",
     "mipsel-linux-musl", "mips64-linux-musl", "mips64el-linux-musl",
-    "loongarch64-linux-musl", "x86_64-linux-muslx32")
+    "loongarch64-linux-musl", "x86_64-linux-muslx32",
+    # UEFI: ksys builds each from the share's EDK2 inputs (sysroot-<arch>-uefi).
+    "x86_64-unknown-uefi", "i686-unknown-uefi", "aarch64-unknown-uefi",
+    "riscv64-unknown-uefi", "loongarch64-unknown-uefi")
 _sysroot_mode = lit_config.params.get("sysroots", "ondemand")
 if _sysroot_mode not in ("ondemand", "bundled"):
     lit_config.fatal("--param sysroots=%s: expected ondemand or bundled" % _sysroot_mode)
