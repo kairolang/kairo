@@ -860,6 +860,13 @@ pub class FunctionDecl
     /// why these must spell them exactly (NameResolution::_check_owner_args).
     pub var owner_params: FrozenList<*GenericParamDecl>
     pub var where_clause: *Expr?                        = null ///< `where <expr>` runtime-dispatch guard; functions only, null otherwise.
+    /// `shape { n: e, ... }` on a constructor of a runtime-shaped class: the
+    /// length fields, named in `shape_names`, and their values, given before
+    /// the object exists. `shape_at` is the word's range, invalid when the
+    /// function has no clause.
+    pub var shape_at:     SourceRange
+    pub var shape_names:  FrozenList<Token>
+    pub var shape_values: FrozenList<*Expr>
     /// The function a `where` dispatch group is called through, stamped on
     /// every member of the group (itself included), null on every other
     /// function. A group is the same-signature overloads of one name in one

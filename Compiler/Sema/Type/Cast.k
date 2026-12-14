@@ -97,6 +97,7 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
+    QUAL_CONST,
     canon_has_const,
     canon_quals,
     canon_unqual,
@@ -138,6 +139,7 @@ import AST::Node::Types::{
     FunctionPointerType,
     GenericParamType,
 }
+import AST::RuntimeShape::shaped_record_of
 import Diagnostic::NoteText::{
     declared_here,
     named_declared_here,
@@ -186,6 +188,42 @@ pub class <T: type> CastTyping {
         return (f8a && wb) || (wa && f8b)
     }
 
+    /// `buf as view S`: the bytes `buf` holds read as a runtime-shaped `S`
+    /// the program did not build. It is checked when formed (every length
+    /// field and the whole object lie inside `buf`), so it is `(*S)?`, null
+    /// when they do not. `buf` is any sequence of bytes (`[const u8;]`).
+    priv fn _view_cast(self, n: *TypeCastExpr, target: *Type) -> *Type? {
+        var *tu = &self.dyn()->tu
+        var *bytes = tu->slice_of(
+            self.dyn()->sc->types->qualified(
+                tu->builtin(BuiltinKind::U8),
+                QUAL_CONST,
+            ),
+        )
+
+        self.dyn()->type_of(n->operand, bytes)
+        if self.dyn()->propagate(n, n->operand)
+            || !self.dyn()->check_convertible(n->operand, bytes) {
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
+        if shaped_record_of(target) == &null {
+            var ts = tu->str(target)
+            self.dyn()->fail(
+                n,
+                DiagID::SC457E,
+                f"'as view' reads bytes as a runtime-shaped struct or class; '{ts}' has no field sized by another",
+            )
+
+            return &null
+        }
+
+        return self.dyn()->sc->types->nullable(
+            self.dyn()->sc->types->pointer(target),
+        )
+    }
+
     fn type_cast(self, n: *TypeCastExpr, expected: *Type?) -> *Type? {
         if is_null_addr(n->target) || n->target->is_poisoned() {
             self.dyn()->type_of(n->operand, &null)
@@ -201,6 +239,10 @@ pub class <T: type> CastTyping {
         }
 
         var mode = n->mode
+        if mode == CastMode::View {
+            return self._view_cast(n, unwrap!(target))
+        }
+
         var target_unsafe_ptr = mode == CastMode::Unsafe || self.dyn()->tu.is_unsafe_ptr(target)
 
         // The literal-takes-the-type rule applies through a cast too: `10 as u8`

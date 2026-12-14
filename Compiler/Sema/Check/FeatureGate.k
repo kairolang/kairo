@@ -146,6 +146,7 @@ import AST::Node::Expressions::{
     AnonInitializerExpr,
     AttributedExpr,
     CallExpr,
+    CastMode,
     ClosureExpr,
     ListLiteralExpr,
     NamedInitializerExpr,
@@ -153,6 +154,7 @@ import AST::Node::Expressions::{
     SpawnExpr,
     SubscriptExpr,
     ThreadExpr,
+    TypeCastExpr,
 }
 import AST::Node::PrimaryExpressions::{
     BooleanLiteralExpr,
@@ -181,6 +183,12 @@ import AST::Node::Types::{
     NullableType,
     PointerType,
 }
+import AST::RuntimeShape::{
+    ShapeClass,
+    runtime_field_count,
+    shape_class,
+    shape_class_name,
+}
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
@@ -204,6 +212,7 @@ import Sema::SemaContext::SemaContext
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 import Support::Spelling::edit_distance
+import Token::Token::Token
 
 /// The first generic parameter `local` names that belongs to a declaration
 /// AROUND it, not to `local` or to anything declared in it. Types (a
@@ -761,6 +770,55 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
 
         self._gate(unwrap!(n->init)->range, what)
         return true
+    }
+
+    /// # runtime-shaped records
+    ///
+    /// Classified and checked, not lowered: construction, field access and
+    /// views of a record with a field `[T; len]` stop here, once per
+    /// declaration (an instance shares its pattern's fields). The message
+    /// names the shape class the declaration was given.
+
+    fn visit_struct_decl(self, n: *StructDecl) -> bool {
+        // an enum payload holding one is RuntimeShapeCheck's SC412E
+        if !n->is_adt_payload {
+            self._no_runtime_shape(n, n->name)
+        }
+
+        return true
+    }
+
+    fn visit_class_decl(self, n: *ClassDecl) -> bool {
+        self._no_runtime_shape(n, n->name)
+        return true
+    }
+
+    /// `buf as view S`: typed `(*S)?`; its bounds check is not lowered.
+    fn visit_type_cast_expr(self, n: *TypeCastExpr) -> bool {
+        if n->mode == CastMode::View && !n->is_poisoned() {
+            self._gate(n->range, "'as view'")
+        }
+
+        return true
+    }
+
+    priv fn _no_runtime_shape(self, d: *Decl, name: Token) {
+        if decl_is_instance(d) || d->is_poisoned() {
+            return
+        }
+
+        var k = shape_class(d)
+        if k == ShapeClass::None {
+            return
+        }
+
+        var nm     = self.sc->ctx->get_spelling(name)
+        var n      = runtime_field_count(d)
+        var fields = if (n == 1) => ("1 runtime field") else => f"{n} runtime fields"
+        self._gate(
+            name.range,
+            f"the runtime-shaped type '{nm}' ({shape_class_name(k)}, {fields})",
+        )
     }
 
     /// # interfaces are not types

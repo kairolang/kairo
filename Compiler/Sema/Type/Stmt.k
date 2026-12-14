@@ -130,6 +130,7 @@ import AST::Node::Types::{
 }
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
+import AST::RuntimeShape::length_field_named
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
 import Diagnostic::DiagBuilder::DiagBuilder
@@ -1209,6 +1210,35 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         if n->where_clause != &null {
             self.dyn()->require_bool(unwrap!(n->where_clause), "a 'where' clause")
+        }
+
+        // `shape { n: e }`: each value as its length field's type; what the
+        // clause names is RuntimeShapeCheck's
+        var sdc:   *DeclContext? = n->semantic_dc
+        var owner: *Decl?        = null
+        if sdc != &null {
+            owner = sdc->owner_decl()
+        }
+
+        for var i: usize = 0; i < n->shape_values.size(); ++i {
+            var lf: *FieldDecl? = length_field_named(
+                owner,
+                n->shape_names[i],
+                self.dyn()->sc->ctx,
+            )
+
+            var want: *Type? = null
+            if lf != &null {
+                var lt: *Type? = lf->type_
+                if lt != &null {
+                    want = lt->canonical
+                }
+            }
+
+            self.dyn()->type_of(n->shape_values[i], want)
+            if want != &null {
+                self.dyn()->check_convertible(n->shape_values[i], want)
+            }
         }
 
         var declared: *Type? = null

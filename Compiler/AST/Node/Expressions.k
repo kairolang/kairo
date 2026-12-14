@@ -2503,6 +2503,7 @@ pub enum CastMode derives u8 {
     Static,      ///< `a as static T`
     Const,       ///< `a as const T`
     Unsafe,      ///< `a as unsafe *T`
+    View,        ///< `a as view S`: the bytes `a` read as a runtime-shaped `S`, checked; `(*S)?`
 }
 
 ///

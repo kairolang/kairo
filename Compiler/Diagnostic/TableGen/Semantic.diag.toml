@@ -1684,7 +1684,14 @@ group = "operators"
     assign to a variable, field or element; for an array, assign its elements or go through a
     slice. a polymorphic class whose transfer constructor has a body cannot be assigned;
     construct a new value.
+
+    a length field of a runtime-shaped struct or class (`n` in `var n: u16; var words: [u32; n]`)
+    is frozen once the object is built: the object's size and the place of every field after the
+    array are read from it. build a new object with the new length instead.
     """
+
+    [SC071.N]
+    explain = "Points at the length field a write would change."
 
 [SC072]
 brief = "derived compound operator assigns a mismatched type"
@@ -9053,6 +9060,61 @@ group = "runtime-arrays"
     write the length out: `var b: [u8; a.size()]`.
     """
 
+[SC411]
+brief = "a field's length names something other than an earlier integer field"
+group = "runtime-arrays"
+
+    [SC411.E]
+    explain = """
+    # a field's length can name only earlier integer fields
+
+    a field `[T; len]` whose length is a run-time value makes its struct or class
+    runtime-shaped: every object holds its own length, and the length is read from the
+    object itself. so the length may name only integer fields of the same object declared
+    before the field, and compile-time values (`eval` constants, generic value parameters).
+    a later field, a method, a field that is not an integer, a static field or a global
+    variable is not part of the object at the point the field is laid out.
+
+    ```kairo
+    struct Msg { var len: usize; var data: [u8; len] }     // ok
+    struct Bad { var data: [u8; len]; var len: usize }     // error: 'len' comes after 'data'
+    ```
+
+    ## how to fix
+
+    declare the length field before the array field, as an integer.
+    """
+
+    [SC411.N]
+    explain = "Points at the declaration the length names."
+
+[SC412]
+brief = "a runtime-shaped struct is held by value where its size must be fixed"
+group = "runtime-arrays"
+
+    [SC412.E]
+    explain = """
+    # a runtime-shaped struct has a run-time size
+
+    a struct or class with a field whose length is another field (`var data: [u8; len]`) is
+    runtime-shaped: each object has its own size, known only when it is built. it lives in a
+    local, behind a pointer, or in a vector of its own (`[Packet]`), and is never copied or
+    moved. it cannot be held by value where a size must be fixed or where it would be copied
+    or moved: an element of a fixed array, a map or a set, a tuple member, the payload of a
+    nullable or an enum, a generic argument, a by-value parameter or a return value.
+
+    ```kairo
+    struct Packet { var n: u16; var words: [u32; n]; var crc: u32 }
+    var t: (Packet, i32)            // error
+    fn f(p: Packet) { }             // error: take 'const p: Packet' or a pointer
+    ```
+
+    ## how to fix
+
+    hold it through a pointer (`*Packet`), pass it as a `const` or `@inout` parameter, or
+    keep many of them in a vector `[Packet]`.
+    """
+
 [SC413]
 brief = "runtime array deduced as a generic argument"
 group = "runtime-arrays"
@@ -9646,6 +9708,89 @@ group = "lanes"
     ## how to fix
 
     use types of one size, or convert with `as`.
+    """
+
+[SC457]
+brief = "'as view' names a type that is not runtime-shaped"
+group = "runtime-arrays"
+
+    [SC457.E]
+    explain = """
+    # 'as view' reads bytes as a runtime-shaped struct or class
+
+    `buf as view S` reads bytes the program did not build (a receive buffer) as an `S`, a
+    struct or class with a field sized by another field. it checks that every length field and
+    the whole object lie inside `buf`, and gives a `(*S)?` that is null when they do not. a type
+    with no such field has a fixed size and needs no view.
+
+    ```kairo
+    struct Packet { var n: u16; var words: [u32; n]; var crc: u32 }
+    var v = buf as view Packet      // ok: '(*Packet)?'
+    var w = buf as view i32         // error
+    ```
+
+    ## how to fix
+
+    name a runtime-shaped type, or read a fixed-size type through a pointer cast.
+    """
+
+[SC458]
+brief = "a runtime-shaped class's constructor has no shape clause"
+group = "runtime-arrays"
+
+    [SC458.E]
+    explain = """
+    # this constructor needs a shape clause
+
+    a constructor's body runs on storage that already exists, but the storage of a
+    runtime-shaped class is sized by its length fields, so the lengths must come first. a
+    constructor gives them in a shape clause after its parameters, computed from the
+    parameters. calling a constructor with no clause leaves the lengths unknown.
+
+    ```kairo
+    class Buf {
+        var n: u32
+        var b: [u8; n]
+        fn Buf(self, src: [u8;]) shape { n: src.size() as u32 } {
+            for i in 0..self.n { self.b[i] = src[i] }
+        }
+    }
+    ```
+
+    ## how to fix
+
+    add `shape { n: ... }` to the constructor, giving every length field.
+    """
+
+    [SC458.N]
+    explain = "Points at the constructor the call selected."
+
+[SC459]
+brief = "a shape clause does not give each length field once from the parameters"
+group = "runtime-arrays"
+
+    [SC459.E]
+    explain = """
+    # the shape clause gives each length field once
+
+    a shape clause, `shape { n: e, ... }` after a constructor's parameters, gives the length
+    fields of a runtime-shaped struct or class before its storage exists. it names every length
+    field exactly once and nothing else, and its values read only the parameters and
+    compile-time values: `self` and the object's fields do not exist yet. it belongs only on a
+    constructor of a runtime-shaped type.
+
+    ```kairo
+    class Buf {
+        var n: u32
+        var b: [u8; n]
+        fn Buf(self, k: u32) shape { } { }            // error: 'n' is missing
+        fn Buf(self) shape { n: self.n } { }          // error: reads 'self'
+    }
+    ```
+
+    ## how to fix
+
+    give each length field once, computed from the parameters.
     """
 
 [SC460]

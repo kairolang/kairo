@@ -632,6 +632,51 @@ pub class <T: type> DeclParse {
     /// ends before the body's `{`, as an `if` condition does: `requires
     /// f<T> { ... }` is the clause `f<T>` and a body, never a brace
     /// initializer of `f<T>`.
+    /// `shape { n: e, ... }` before a constructor's body: the lengths of a
+    /// runtime-shaped class, given before its object exists. `shape` is an
+    /// ordinary identifier everywhere else, so only `shape` followed by `{`
+    /// on the same line opens the clause; Sema checks what it names.
+    priv fn _parse_shape_clause(self, fd: *Declarations::FunctionDecl) {
+        if !self.dyn()->check(TokenKind::LitIdentifier)
+            || self.dyn()->ctx->get_spelling(self.dyn()->current()) != "shape"
+            || self.dyn()->peek().kind != TokenKind::OpLBrace {
+            return
+        }
+
+        fd->shape_at = self.dyn()->current().range
+        self.dyn()->advance()                 // consume `shape`
+        self.dyn()->advance(T::SkipNL::After) // consume `{`
+        var names: [Token]
+        var vals:  [*Expr]
+        while !self.dyn()->is_eof() && !self.dyn()->check(TokenKind::OpRBrace) {
+            var nm = self.dyn()->expect(TokenKind::LitIdentifier)
+            if nm.kind == TokenKind::TkError {
+                break
+            }
+
+            self.dyn()->expect(TokenKind::OpColon)
+            self.dyn()->advance(T::SkipNL::Only)
+            var v: *Expr? = self.dyn()->parse_expr()
+            if v == &null || is_recovery(v) {
+                break
+            }
+
+            names.push(nm)
+            vals.push(unwrap!(v))
+            self.dyn()->advance(T::SkipNL::Only)
+            if !self.dyn()->check(TokenKind::OpComma) {
+                break
+            }
+
+            self.dyn()->advance(T::SkipNL::After) // consume `,`
+        }
+
+        self.dyn()->advance(T::SkipNL::Only)
+        self.dyn()->expect(TokenKind::OpRBrace)
+        fd->shape_names.from_vec(&names, self.dyn()->ctx)
+        fd->shape_values.from_vec(&vals, self.dyn()->ctx)
+    }
+
     priv fn _parse_requires_clause(self) -> *Expr? {
         if !self._peek_past_nl(TokenKind::KwRequires) {
             return &null
@@ -2472,6 +2517,8 @@ pub class <T: type> DeclParse {
                 ).first(wh)->emit()
             }
         }
+
+        self._parse_shape_clause(fd)
 
         // body
         // In a type body the `{` may sit on its own line under a wrapped

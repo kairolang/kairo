@@ -3453,6 +3453,7 @@ parser/grammar/requires_on_continuation_line.k	requires	parse.decl
 parser/grammar/rooted_path_bound.k	parse.decl	mod.paths,iface.conformance,parse.types,resolve.types
 parser/grammar/set_global_allocator_missing_type.k	parse.decl	parse.types
 parser/grammar/set_global_allocator_placement.k	alloc.global	attrs
+parser/grammar/shape_clause_and_view.k	parse.decl	arrays,parse.expr
 parser/grammar/spread_prefix_and_postfix.k	packs	parse.expr
 parser/grammar/spread_prefix_needs_operand.k	parse.expr	packs
 parser/grammar/statement_after_tuple_literal.k	parse.expr	tuples,stmt.bindings,parse.stmt
@@ -4115,6 +4116,12 @@ sema/check/runtime_array_positions.k	arrays	params.passing,expr.type-queries
 sema/check/runtime_array_repeat_errors.k	arrays	expr.literals,sema.unsupported
 sema/check/runtime_array_return.k	arrays	sema.unsupported
 sema/check/runtime_array_rows_errors.k	arrays	sema.unsupported
+sema/check/runtime_shape_by_value.k	arrays	params.passing,enum.adt
+sema/check/runtime_shape_clause_errors.k	arrays	parse.decl,sema.unsupported
+sema/check/runtime_shape_derive_checks.k	arrays	class.virtual,sema.unsupported
+sema/check/runtime_shape_field_extent_errors.k	arrays	eval.constants
+sema/check/runtime_shape_frozen_len.k	arrays	sema.unsupported
+sema/check/runtime_shape_view.k	arrays	sema.unsupported
 sema/check/safe_pointer_no_default.k	life.init	ptr.kinds,stmt.bindings,tuples
 sema/check/scope_escape.k	alloc.scoped	ptr.kinds
 sema/check/scope_escape_indexed_member.k	alloc.scoped	ptr.kinds
@@ -5508,6 +5515,8 @@ sema/types/range_literal_argument.k	expr.overloads	expr.literals,iter.for-loops
 sema/types/repeat_literal_types.k	arrays	lib.vector
 sema/types/runtime_array_classify.k	arrays	eval.constants
 sema/types/runtime_array_classify_unresolved.k	arrays	eval.constants
+sema/types/runtime_shape_classify.k	arrays	sema.unsupported
+sema/types/runtime_shape_derive_classify.k	arrays	class.virtual,sema.unsupported
 sema/types/spec_without_primary_once.k	generics.specialization	resolve.types
 sema/types/spec_without_primary_once_accept.k	generics.specialization	-
 sema/types/specialization_in_wrappers.k	generics.specialization	ffi.declarations,eval.constants

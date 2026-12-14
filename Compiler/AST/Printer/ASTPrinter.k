@@ -1436,6 +1436,8 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.paint(Color::Keyword, " as ")
         if e->is_unsafe {
             self.p.paint(Color::Keyword, "unsafe ")
+        } else if e->mode == Expressions::CastMode::View {
+            self.p.paint(Color::Keyword, "view ")
         }
 
         self.src_type(e->target)
@@ -2601,7 +2603,28 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
 
         self._requires(fd->requires_clause)
         self._where(fd->where_clause)
+        self._shape(fd)
         self._fn_body(fd)
+    }
+
+    priv fn _shape(self, fd: *Declarations::FunctionDecl) {
+        if !fd->shape_at.is_valid() {
+            return
+        }
+
+        self.p.paint(Color::Keyword, " shape")
+        self.p.paint(Color::Punct, " { ")
+        for var i: usize = 0; i < fd->shape_names.size(); ++i {
+            if i > 0 {
+                self.p.paint(Color::Punct, ", ")
+            }
+
+            self.p.paint(Color::Ident, self.tok(fd->shape_names[i]))
+            self.p.paint(Color::Punct, ": ")
+            self.src_expr(fd->shape_values[i])
+        }
+
+        self.p.paint(Color::Punct, " }")
     }
 
     /// # VariableDecl / FieldDecl / ParamDecl
@@ -4707,6 +4730,9 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         if e->is_unsafe {
             self.p.put(" ")
             self.p.paint(Color::Keyword, "unsafe")
+        } else if e->mode == Expressions::CastMode::View {
+            self.p.put(" ")
+            self.p.paint(Color::Keyword, "view")
         }
 
         self.p.put(" -> ")
@@ -5574,6 +5600,8 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             self.p.paint(Color::Keyword, " where")
         }
 
+        // the clause in source form: its values are not child rows
+        self._shape(fd)
         self.p.newline()
 
         var has_attrs    = self._has_annotations(fd)

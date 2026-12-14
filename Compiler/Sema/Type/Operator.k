@@ -176,6 +176,7 @@ import AST::Node::Types::{
     PointerType,
 }
 import AST::OperatorFacts::OperatorFacts
+import AST::RuntimeShape::sized_field
 import AST::VisibilityFacts::decl_in_library
 import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::named_declared_here
@@ -4650,6 +4651,35 @@ pub class <T: type> OperatorTyping {
         return &null
     }
 
+    /// A length field of a runtime-shaped record sizes the object and fixes
+    /// the offsets after it, so it is frozen once the object is built: no
+    /// write anywhere, a constructor's body included (its lengths come from
+    /// the shape clause or the construction expression). SC071E.
+    priv fn _reject_length_write(self, n: *Expr, f: *FieldDecl) -> bool {
+        var *by? = sized_field(f)
+        if by == &null {
+            return false
+        }
+
+        var nm    = self.dyn()->sc->ctx->get_spelling(f->name)
+        var sized = self.dyn()->sc->ctx->get_spelling(by->name)
+        var b = self.dyn()->sc->diag->report(
+            DiagID::SC071E,
+            n->range.start,
+            f"'{nm}' sizes '{sized}'; it cannot change after the object is built",
+        )
+
+        b.first(n->range)
+        b.note(
+            DiagCode(DiagID::SC071N),
+            f->name.range.start,
+            f"'{nm}' is a length field: the size of '{sized}' and the place of every field after it are read from it",
+        )->child_first(f->name.range)
+        b.emit()
+        n->poison()
+        return true
+    }
+
     /// SC071E for a write through a const lvalue (variables.mdx, "The
     /// `const` Binding Rule"; pointers.mdx, "Const Pointers"): a `const` or
     /// `eval` binding, a `const` parameter, or a place whose type is const
@@ -4677,6 +4707,10 @@ pub class <T: type> OperatorTyping {
         var is_field        = d != &null && isa_and_present<FieldDecl>(d)
         if is_field {
             var *f = cast<FieldDecl>(unwrap!(d))
+            if self._reject_length_write(n, f) {
+                return true
+            }
+
             if self._reject_const_self_field_write(n, x, f, verb.copy()) {
                 return true
             }

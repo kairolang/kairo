@@ -3607,6 +3607,14 @@ pub class <D: type> RecursiveASTVisitor {
             self.dyn()->dispatch_expr(n->where_clause)
         }
 
+        for var i: usize = 0; i < n->shape_values.size(); i++ {
+            if self.stop {
+                break
+            }
+
+            self.dyn()->dispatch_expr(*n->shape_values.get(i))
+        }
+
         // params
         for var i: usize = 0; i < n->params.size(); i++ {
             if self.stop {

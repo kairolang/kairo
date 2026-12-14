@@ -86,6 +86,7 @@ import AST::DeclFacts::{
     decl_is_instance,
     decl_name,
     decl_name_imm,
+    decl_name_tok,
     decl_pattern,
     decl_requires_clause,
     decl_set_instantiated_from,
@@ -200,6 +201,11 @@ import AST::Node::Types::{
 }
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
+import AST::RuntimeShape::{
+    ExtentRefs,
+    is_instance_field,
+    is_integer_type,
+}
 import AST::VisibilityFacts::visibility_word
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::Code::DiagCode
@@ -1201,6 +1207,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     priv fn _runtime_array(self, n: *FixedArrayType, elem: *Type?) {
         n->runtime_extent = true
         n->canonical      = self.sc->types->runtime_array(elem)
+        self._field_extent(n)
     }
 
     /// `[i32; C]` with `C` a `const`: legal, a runtime array, which is
@@ -6727,16 +6734,92 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return r
     }
 
+    /// An instance field of a struct or class may be a runtime array whose
+    /// length reads earlier fields of the same object (a runtime-shaped
+    /// record); a foreign record's field never is.
     fn traverse_field_decl(self, n: *Declarations::FieldDecl) -> *Declarations::FieldDecl {
         var *saved? = self._cur_field
         self._cur_field = n
+        var *odc?   = n->semantic_dc
+        var *owner? = if (odc != &null) => (odc->owner_decl()) else => &null
+        var shaped = is_instance_field(n)
+            && !self._foreign(n)
+            && (isa_and_present<Declarations::StructDecl>(owner)
+                || isa_and_present<Declarations::ClassDecl>(owner))
+        var mark = if (shaped) => (self._rt_push(n->type_)) else => self._rt_ok.size()
         var *r? = RecursiveASTVisitor<TypeResolution>::traverse_field_decl(
             self,
             n,
         )
 
+        self._rt_pop(mark)
         self._cur_field = saved
         return r
+    }
+
+    /// A field's run-time length is read from the object it sizes: it may
+    /// name only integer instance fields declared before the field, and
+    /// compile-time values (SC411E at each other name).
+    priv fn _field_extent(self, n: *FixedArrayType) {
+        var *f? = self._cur_field
+        if f == &null || n->size_expr == &null {
+            return
+        }
+
+        var refs = ExtentRefs()
+        refs.dispatch_expr(unwrap!(n->size_expr))
+        for var i: usize = 0; i < refs.refs.size(); ++i {
+            var *d  = refs.refs[i]
+            var *g? = dyn_cast_if_present<Declarations::FieldDecl>(d)
+            if g != &null && is_instance_field(g) && g->semantic_dc == f->semantic_dc {
+                if g->index < f->index && is_integer_type(g->type_) {
+                    continue
+                }
+            } else if self._compile_time_name(d) {
+                continue
+            }
+
+            var nm  = self.sc->ctx->get_spelling(f->name)
+            var dn  = decl_name(d, self.sc->ctx)
+            var *at = refs.at[i]
+            var b = self.sc->diag->report(
+                DiagID::SC411E,
+                at->range.start,
+                f"the length of '{nm}' can name only integer fields declared before it; '{dn}' is not one",
+            )
+
+            b.first(at->range)
+            var nt = decl_name_tok(d)
+            var nr = if (nt.range.is_valid()) => (nt.range) else => d->range
+            b.note(DiagCode(DiagID::SC411N), nr.start, named_declared_here(dn))->child_first(
+                nr,
+            )
+
+            b.emit()
+            n->poison()
+            return
+        }
+    }
+
+    /// A name whose value is known at compile time: an `eval` variable,
+    /// field or function, or a generic parameter.
+    priv fn _compile_time_name(self, d: *Decl) -> bool {
+        if isa<Declarations::GenericParamDecl>(d) {
+            return true
+        }
+
+        var *v? = dyn_cast<Declarations::VariableDecl>(d)
+        if v != &null {
+            return v->is_eval()
+        }
+
+        var *g? = dyn_cast<Declarations::FieldDecl>(d)
+        if g != &null {
+            return g->is_eval()
+        }
+
+        var *fd? = dyn_cast<Declarations::FunctionDecl>(d)
+        return fd != &null && fd->is_eval()
     }
 
     fn traverse_function_decl(self, n: *Declarations::FunctionDecl) -> *Declarations::FunctionDecl {

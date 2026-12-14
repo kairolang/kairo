@@ -2271,6 +2271,8 @@ pub class <D: type> ASTWriter {
             n->where_clause = self.dyn()->transform_expr(n->where_clause)
         }
 
+        self.dyn()->rebuild_expr_list(&n->shape_values)
+
         self.dyn()->rebuild_decl_list(
             unsafe ((&n->params) as unsafe *FrozenList<*Decl>),
         )

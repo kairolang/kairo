@@ -107,6 +107,7 @@ import Parser::LexicalScope::{
     LocalBinding,
     ScopeKind,
 }
+import Parser::Shared::ImportGrammar::is_primitive_type_word
 import Support::FlagSet::{
     FlagBit,
     FlagSet,
@@ -3428,6 +3429,14 @@ pub class <T: type> ExprParse {
             mode = Expressions::CastMode::Const
         } else if self.dyn()->check(TokenKind::KwStatic) {
             mode = Expressions::CastMode::Static
+            self.dyn()->advance()
+        } else if self.dyn()->check(TokenKind::LitIdentifier)
+            && (self.dyn()->peek().kind == TokenKind::LitIdentifier
+                || is_primitive_type_word(self.dyn()->peek().kind))
+            && self.dyn()->ctx->get_spelling(self.dyn()->current()) == "view" {
+            // `view` is contextual: a mode only when a type name follows it on
+            // the same line, so a type named `view` still casts (`x as view`).
+            mode = Expressions::CastMode::View
             self.dyn()->advance()
         }
 

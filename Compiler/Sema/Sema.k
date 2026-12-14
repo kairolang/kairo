@@ -94,6 +94,7 @@ import Sema::Check::ParamNearMiss::BodilessNearMissCheck
 import Sema::Check::Pattern::PatternChecking
 import Sema::Check::RangeBindingLint::RangeBindingLint
 import Sema::Check::ReturnPath::ReturnPathCheck
+import Sema::Check::RuntimeShape::RuntimeShapeCheck
 import Sema::Check::ScopeEscape::ScopeEscapeCheck
 import Sema::Check::Shadow::ShadowCheck
 import Sema::Check::ShorthandLint::ShorthandLint
@@ -1045,6 +1046,10 @@ pub class Sema {
         // function value that reaches a function built with it.
         // REQUIRES X's callees and operators.
         self._pass<TargetCheck>("TargetAttr")
+
+        // Where a runtime-shaped record may be held by value (SC412E).
+        // REQUIRES resolved types (its shape is read from its fields').
+        self._pass<RuntimeShapeCheck>("RuntimeShape")
     }
 
     /// The second half of the checks, past the panic-set barrier: every
