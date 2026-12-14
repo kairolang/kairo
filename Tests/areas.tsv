@@ -1081,7 +1081,9 @@ codegen/arms/values.k	expr.control	-
 codegen/arms/values_pending.k	expr.control	match.patterns
 codegen/arrays/array_record_containers_run.k	arrays	lib.vector,lib.map-set,lib.slice
 codegen/arrays/array_record_ffi_decl_run.k	ffi.declarations	arrays,ptr.kinds,cxx.args
+codegen/arrays/array_record_ffi_fnvalue_run.k	ffi.declarations	arrays,ptr.kinds,cxx.args
 codegen/arrays/array_record_ffi_import_run.k	cxx.types	arrays,ptr.kinds,cxx.args
+codegen/arrays/array_record_ffi_inout_run.k	ffi.declarations	arrays,ptr.kinds,cxx.args
 codegen/arrays/array_record_generic_run.k	arrays	generics.instantiation,expr.literals
 codegen/arrays/array_record_import/main.k	arrays	mod.import-forms,generics.instantiation,ptr.kinds
 codegen/arrays/array_record_pointer_run.k	ptr.kinds	arrays,lib.vector

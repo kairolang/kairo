@@ -1441,7 +1441,8 @@ extend Speller {
     fn ffi_array_ptr(self,
                      f:          *Declarations::FunctionDecl?,
                      t:          *Type?,
-                     const name: string = "") -> string {
+                     const name: string = "",
+                     by_ref:     bool = false) -> string {
         if f == &null
             || t == &null
             || t->canonical == &null
@@ -1456,23 +1457,32 @@ extend Speller {
             return ""
         }
 
+        var amp = if (by_ref) => ("&") else => ""
         if name.size() > 0 {
-            return self.decl(pt->pointee, "*" + name)
+            return self.decl(pt->pointee, "*" + amp + name)
         }
 
-        return "__typeof__(" + self.decl(pt->pointee, "*") + ")"
+        return "__typeof__(" + self.decl(pt->pointee, "*" + amp) + ")"
     }
 
-    /// ffi_array_ptr for value parameter `p` of `f`.
+    /// ffi_array_ptr for parameter `p` of `f`; an `@inout` one is C's `int (*&)[2]`.
     fn ffi_array_param(self,
                        f:          *Declarations::FunctionDecl?,
                        p:          *Declarations::ParamDecl?,
                        const name: string = "") -> string {
-        if p == &null || p->is_self || p->is_pack || p->mode != ParamMode::Value {
+        if p == &null
+            || p->is_self
+            || p->is_pack
+            || p->mode != ParamMode::Value && p->mode != ParamMode::Inout {
             return ""
         }
 
-        return self.ffi_array_ptr(f, p->type_, name)
+        return self.ffi_array_ptr(
+            f,
+            p->type_,
+            name,
+            p->mode == ParamMode::Inout,
+        )
     }
 
     /// `type name` for a parameter, name folded into the declarator for

@@ -722,7 +722,8 @@ extend EmitIR {
         // own type parameter C++ may deduce (DeclFacts::value_param_rule).
         var any = false
         for var i: usize = 0; i < d->params.size(); ++i {
-            if Speller::by_ref_value_param(d->params[i]) {
+            if Speller::by_ref_value_param(d->params[i])
+                || !w->is_raw && self._spell.ffi_array_param(d, d->params[i]).size() > 0 {
                 any = true
             }
 
@@ -737,7 +738,8 @@ extend EmitIR {
             }
         }
 
-        if !any {
+        var ffi_ret = !w->is_raw && self._spell.ffi_array_ptr(d, d->return_type).size() > 0
+        if !any && !ffi_ret {
             return false
         }
 
@@ -762,13 +764,25 @@ extend EmitIR {
             }
 
             ps += self._spell.param_named(h->params[i], h->modes[i], an)
-            fa += "static_cast<decltype(" + an + ")&&>(" + an + ")"
+            // an FFI pointer to an array is C's `int (*)[2]`, the fn type's
+            // is the record pointer: same address
+            var ca = self._spell.ffi_array_param(d, d->params[i])
+            if ca.size() > 0 {
+                fa += "reinterpret_cast<" + ca + ">(" + an + ")"
+            } else {
+                fa += "static_cast<decltype(" + an + ")&&>(" + an + ")"
+            }
+        }
+
+        var call = self._spell.qual_name(d) + targs + "(" + fa + ")"
+        if ffi_ret {
+            call = "::" + LowerTargets::array_record_ptr() + "(" + call + ")"
         }
 
         var adapt = "+[](" + ps + ")" + nx + " -> " + self._spell.decl(
             ret_t,
             "",
-        ) + " { return " + self._spell.qual_name(d) + targs + "(" + fa + "); }"
+        ) + " { return " + call + "; }"
         if targs.size() > 0 {
             adapt = "::" + LowerTargets::fn_value_of() + "<&" + self._spell.qual_name(
                 d,
