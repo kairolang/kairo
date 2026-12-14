@@ -497,6 +497,11 @@ def ensure_component_ld(ctx: dict, t: str, lane: str) -> bool:
     return True
 
 
+def reports_version(text: str, ver: str) -> bool:
+    """`kairo --version` names the release on its "installed version:" line; a dev or rc build adds a suffix."""
+    return any(l.strip().endswith(f"kairo-{ver}") for l in text.splitlines())
+
+
 def build_tree(ctx: dict, t: str, lane: str) -> bool:
     work, commit = ctx["work"], ctx["commit"]
     stamp = work / "stamps" / f"{t}.json"
@@ -512,7 +517,7 @@ def build_tree(ctx: dict, t: str, lane: str) -> bool:
         return False
     if t == HOST and not DRY:
         v = subprocess.run([str(tree / "bin" / "kairo"), "--version"], capture_output=True, text=True)
-        if not (v.stdout + v.stderr).strip().endswith(f"kairo-{ctx['ver']}"):
+        if not reports_version(v.stdout + v.stderr, ctx['ver']):
             say(f"{t}: {rel(tree / 'bin' / 'kairo')} reports {(v.stdout + v.stderr).strip()!r}, not the bare kairo-{ctx['ver']}")
             return False
     if not DRY:
@@ -607,7 +612,7 @@ def smoke(ctx: dict) -> None:
         tree = fresh / f"kairo-{ver}-{HOST}"
         if run([tree / "bin" / "kairo", "--version"], "smoke", work / "logs" / "smoke-version.log"):
             die("the unpacked host archive's kairo does not run")
-        if not DRY and not (work / "logs" / "smoke-version.log").read_text().strip().endswith(f"kairo-{ver}"):
+        if not DRY and not reports_version((work / "logs" / "smoke-version.log").read_text(), ver):
             die(f"the unpacked host archive does not report kairo-{ver}")
         if run([sys.executable, "Scripts/smoke_release.py", tree, "--scratch", work / "smoke" / "scratch"], "smoke",
                work / "logs" / "smoke.log"):
@@ -686,6 +691,8 @@ def self_check() -> int:
             continue
         raise AssertionError(f"{bad} accepted as a rehearsal directory")
     assert vkey("0.3.10") > vkey("0.3.2")
+    v = "installed version: kairo-0.3.3\ntarget triple:     x86_64-unknown-linux-gnu\n"
+    assert reports_version(v, "0.3.3") and not reports_version(v.replace("0.3.3", "0.3.3+dev.20261214"), "0.3.3")
     import kcc_rust_linker
     kcc_rust_linker.self_check()
     assert bcl.linker_kind("x86_64-unknown-freebsd") == "kcc" and bcl.linker_kind("x86_64-linux-musl") == "musl"

@@ -84,6 +84,12 @@ def main() -> None:
     var = "CARGO_TARGET_" + rust.upper().replace("-", "_")
     if kind == "musl":
         env[var + "_LINKER"] = "rust-lld"
+        # riscv64gc musl defaults to a dynamic -lgcc_s -lc link, and its self-contained crt is not
+        # PIC, so it takes a static non-PIE link; the other musl targets are static already
+        flags = "-C target-feature=+crt-static"
+        if rust.startswith("riscv64"):
+            flags += " -C relocation-model=static"
+        env.setdefault(var + "_RUSTFLAGS", flags)
     elif kind == "mingw":
         if not a.llvm_mingw:
             die("a Windows tree needs llvm-mingw: pass --llvm-mingw or set LLVM_MINGW")
