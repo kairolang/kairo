@@ -2625,6 +2625,7 @@ codegen/vectors/perf.k	lib.vector	lib.bounds,cg.options
 codegen/vectors/pop_copies.k	lib.vector	life.special-members,life.destruction
 codegen/vectors/pop_moves.k	lib.vector	life.special-members,life.destruction
 codegen/void/call_statement_quiet.k	types.primitives	lower.core,cg.core
+codegen/void/cast_run.k	types.primitives	conv.casts,lower.core,cg.core
 codegen/void/default_arg_ir.k	expr.default-args	types.primitives,params.passing,cg.core
 codegen/void/default_arg_mid_run.k	expr.default-args	types.primitives,cg.core
 codegen/void/default_arg_run.k	expr.default-args	types.primitives,params.passing,lower.sequencing,cg.core
@@ -5472,6 +5473,7 @@ sema/types/undeclared_name_keeps_types.k	resolve.names	stmt.bindings,resolve.mem
 sema/types/usize_distinct.k	conv.primitive	types.primitives
 sema/types/value_arg_qualified_path.k	resolve.types	eval.constants,generics.instantiation
 sema/types/value_param_nested_type_arg_errors.k	generics.specialization	eval.constants,generics.instantiation
+sema/types/void_cast.k	types.primitives	conv.casts
 sema/types/void_errors.k	types.primitives	ptr.kinds,ops.subscript,panic.sets
 sema/types/void_param_zst_arg.k	types.primitives	params.passing,expr.overloads
 sema/types/void_unit.k	types.primitives	stmt.bindings,params.passing

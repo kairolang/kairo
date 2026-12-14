@@ -1997,10 +1997,11 @@ pub class TypeUtil {
         return true
     }
 
-    /// A value of `from` passed for a `void` parameter of type `to`: any
-    /// zero-sized type other than `void` itself, evaluated and dropped
-    /// (ZstParamLowering). `void` stays its own type: only an argument
-    /// converts, never a local, a field or a returned value.
+    /// A value of `from` passed for a `void` parameter of type `to`, or cast
+    /// with `as void`: any zero-sized type other than `void` itself,
+    /// evaluated and dropped (ZstParamLowering). `void` stays its own type:
+    /// only an argument and the explicit cast convert, never a local, a
+    /// field, a default or a returned value.
     pub fn zst_to_void_arg(self, from: *Type?, to: *Type?) -> bool {
         return self.is_void(to) && from != &null && !self.is_void(from) && self.is_zero_sized(from)
     }

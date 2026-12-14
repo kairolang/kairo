@@ -39,7 +39,8 @@
 ///   \par A zero-sized value for a `void` parameter
 ///     OverloadResolution and a `fn` value's call accept one
 ///     (TypeUtil::zst_to_void_arg); here it becomes `({ arg; () })`, the
-///     argument evaluated once, in its place, and the unit passed.
+///     argument evaluated once, in its place, and the unit passed. The
+///     explicit `m as void` (Cast.k, rung 1d) becomes the same block.
 ///
 ///   Phase: LOWER, right after WhereDispatchLowering (every body is a
 ///   block, every `where` group folded) and before CopyMoveLowering, which
@@ -99,7 +100,10 @@ import AST::Node::Declarations::{
     TransferKind,
     VariableDecl,
 }
-import AST::Node::Expressions::CallExpr
+import AST::Node::Expressions::{
+    CallExpr,
+    TypeCastExpr,
+}
 import AST::Node::Statements::{
     CompoundStmt,
     DeclStmt,
@@ -212,6 +216,24 @@ pub class ZstParamLowering derives ASTWriter<ZstParamLowering> {
         return out
     }
 
+    fn transform_type_cast_expr(self, n: *TypeCastExpr) -> *Expr {
+        var *out = ASTWriter<ZstParamLowering>::transform_type_cast_expr(
+            self,
+            n,
+        )
+
+        // Cast.k accepts nothing else into `void`; the operand's own type
+        // may still be the `T?` of a narrowed read, so it is not re-judged.
+        if n->is_poisoned()
+            || is_null_addr(n->operand)
+            || !self.tu.is_void(n->type_)
+            || self.tu.is_void(n->operand->type_) {
+            return out
+        }
+
+        return self._unit_of(n->operand)
+    }
+
     /// The `k`-th argument of `n`, when a zero-sized value of another type
     /// passed for a `void` parameter of type `pt`, becomes `({ arg; () })`.
     priv fn _drop_into_unit(self, n: *CallExpr, k: usize, pt: *Type?) {
@@ -220,6 +242,11 @@ pub class ZstParamLowering derives ASTWriter<ZstParamLowering> {
             return
         }
 
+        (*n->args.get(k)) = self._unit_of(a)
+    }
+
+    /// `({ a; () })`: `a` evaluated once, in its place, then the unit.
+    priv fn _unit_of(self, a: *Expr) -> *Expr {
         var stmts = ListBuilder<*Stmt>(self.ctx)
         stmts.push(ExpressionStmt::create(self.ctx, a->range, a))
         stmts.push(
@@ -230,7 +257,7 @@ pub class ZstParamLowering derives ASTWriter<ZstParamLowering> {
             ),
         )
 
-        (*n->args.get(k)) = self.synth.stmt_expr(
+        return self.synth.stmt_expr(
             a,
             &stmts,
             self.sc->builtin(BuiltinKind::Void),

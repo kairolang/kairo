@@ -320,6 +320,14 @@ pub class <T: type> CastTyping {
             return &null
         }
 
+        // 1d. `m as void`: a zero-sized value, evaluated and dropped to the
+        //     unit (ZstParamLowering). The one explicit conversion into
+        //     `void`; nothing converts out of it, and a sized value stays
+        //     SC027E below.
+        if mode == CastMode::Default && self.dyn()->tu.zst_to_void_arg(src, target) {
+            return target
+        }
+
         // A lane vector or mask on either side: a value conversion
         // lane by lane at one count, or a refusal. Never a scalar rung.
         if mode != CastMode::Unsafe || (as_lane(src) != &null && as_lane(target) != &null) {
