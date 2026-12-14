@@ -29,8 +29,19 @@
  *   stack is then what the system gave. The kernel grows the running main
  *   thread's stack against the limit at each fault, so no restart is needed.
  *
- *   Windows and WASI build an empty object: their arguments are read from
- *   the OS when asked for.
+ *   Windows and WASI record nothing: their arguments are read from the OS
+ *   when asked for.
+ *
+ *   The file also holds the stack-limit hook of runtime arrays,
+ *   __kairo_stack_query, on Linux, macOS and Windows. Every Kairo
+ *   object carries a weak one that answers "unknown", which sends every
+ *   runtime array to the heap. This one is weak too and wins because this object is
+ *   the link's first; a program's own strong definition still wins over
+ *   both. It reports the lowest address the calling thread's stack can
+ *   reach. The compiler's side caps that at the stack budget, adds its
+ *   margin and keeps the answer in a thread-local slot, so it asks once per
+ *   thread and nothing is cached here. Images with no OS do not link this
+ *   file and keep the weak default and the linker script's floor.
  *
  *   Part of the Kairo Project, under the Apache License v2.0 with the
  *   Kairo Runtime Library Exception.
@@ -63,8 +74,8 @@ struct os_rlimit {
     os_rlim_t cur, max;
 };
 
-extern "C" int getrlimit(int, os_rlimit *);
-extern "C" int setrlimit(int, const os_rlimit *);
+extern "C" int getrlimit(int, os_rlimit *) noexcept;
+extern "C" int setrlimit(int, const os_rlimit *) noexcept;
 
 static void os_raise_stack_limit() {
     os_rlimit l;
@@ -127,6 +138,115 @@ __attribute__((constructor(101), used)) static void os_start_hosted() {
             return;
         }
     }
+}
+
+#endif
+
+// The stack-limit hook (see the top of the file). false: not known, every
+// runtime array of the thread takes the heap.
+#if defined(__linux__) || defined(__APPLE__) || defined(_WIN32)
+typedef __SIZE_TYPE__ os_size_t;
+#endif
+
+#if defined(__linux__)
+
+// Larger and more aligned than any C library's pthread_attr_t: the type is
+// opaque here, and pthread_getattr_np writes only its own size.
+union os_pthread_attr {
+    unsigned char bytes[128];
+    long double align;
+};
+
+// pthread_t is unsigned long on glibc and a pointer on musl: both are one
+// integer register wide.
+extern "C" uintptr_t pthread_self() noexcept;
+extern "C" int pthread_getattr_np(uintptr_t, os_pthread_attr *) noexcept;
+extern "C" int pthread_attr_getstack(const os_pthread_attr *, void **, os_size_t *) noexcept;
+extern "C" int pthread_attr_destroy(os_pthread_attr *) noexcept;
+#if !defined(__GLIBC__)
+extern "C" int getpid() noexcept;
+extern "C" int gettid() noexcept;
+#endif
+
+extern "C" __attribute__((weak)) bool __kairo_stack_query(uintptr_t *low) noexcept {
+    os_pthread_attr a;
+    void *addr    = nullptr;
+    os_size_t len = 0;
+    if (pthread_getattr_np(pthread_self(), &a) != 0) {
+        return false; // glibc's main thread needs /proc/self/maps
+    }
+
+    int got = pthread_attr_getstack(&a, &addr, &len);
+    pthread_attr_destroy(&a);
+    if (got != 0 || addr == nullptr) {
+        return false;
+    }
+
+    uintptr_t lo = (uintptr_t)addr;
+#if !defined(__GLIBC__)
+    // musl's answer for the main thread is only the part mapped so far; the
+    // stack grows from its top down to the soft limit. With no limit the
+    // kernel grants at least the toolchain's size.
+    if (getpid() == gettid()) {
+        uintptr_t top = lo + len;
+        os_rlimit l;
+        if (getrlimit(3, &l) != 0) {
+            return false;
+        }
+
+        os_rlim_t span = l.cur == (os_rlim_t)-1 ? (os_rlim_t)(__KAIRO_STACK_SIZE__) : l.cur;
+        lo             = span < top ? top - (uintptr_t)span : 0;
+    }
+#endif
+    *low = lo;
+    return true;
+}
+
+#elif defined(__APPLE__)
+
+extern "C" void *pthread_self() noexcept;
+extern "C" void *pthread_get_stackaddr_np(void *) noexcept;
+extern "C" os_size_t pthread_get_stacksize_np(void *) noexcept;
+
+// The address libpthread gives is the stack's top; the main thread's size
+// follows RLIMIT_STACK, raised above.
+extern "C" __attribute__((weak)) bool __kairo_stack_query(uintptr_t *low) noexcept {
+    void *t       = pthread_self();
+    uintptr_t top = (uintptr_t)pthread_get_stackaddr_np(t);
+    os_size_t len = pthread_get_stacksize_np(t);
+    if (top == 0 || len == 0 || len > top) {
+        return false;
+    }
+
+    *low = top - len;
+    return true;
+}
+
+#elif defined(_WIN32)
+
+// Every Kairo object that uses a runtime array carries the weak default too:
+// lld-link keeps the first of two weak definitions in MinGW mode, and with
+// -lld-allow-duplicate-weak, which the toolchain passes, for MSVC.
+extern "C" __declspec(dllimport) void __stdcall GetCurrentThreadStackLimits(uintptr_t *, uintptr_t *) noexcept;
+extern "C" __declspec(dllimport) int __stdcall SetThreadStackGuarantee(unsigned long *) noexcept;
+
+// The limits are the whole reservation (the image's for the main thread,
+// CreateThread's for the others). Its lowest page never commits and the
+// guard page sits above it; an overflow is raised there, with the stack
+// guarantee kept for the handler, so the usable stack starts above all of
+// them.
+extern "C" __attribute__((weak)) bool __kairo_stack_query(uintptr_t *low) noexcept {
+    uintptr_t lo = 0, hi = 0;
+    GetCurrentThreadStackLimits(&lo, &hi);
+    unsigned long keep = 0;
+    SetThreadStackGuarantee(&keep); // 0 asks, changes nothing
+    uintptr_t floor = lo + keep + 2 * 4096;
+    if (lo == 0 || floor >= hi) {
+        return false;
+    }
+
+    *low = floor;
+    return true;
 }
 
 #endif

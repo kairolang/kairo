@@ -9,6 +9,8 @@
 // the program's own, --no-oslib and 16-bit code outside --image=flat (a boot
 // sector, a plain ELF) keep the program's entry and link no start code. aarch64, riscv64 and loongarch64 UEFI keep
 // uefi_start.c's entry.
+// On UEFI the start code calls efi_main, which this program does not define:
+// its UEFI lines print the link or compile with -c, never link.
 
 fn main() -> i32 {
     return 3
@@ -72,7 +74,7 @@ fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
 // RUN: %kairo %s --target=x86_64-unknown-none-elf --freestanding -v -o %t.x64 2>&1 | grep 'main-file-name free_start.c' | %FileCheck %s --check-prefix=CC-ELF
 // RUN: %kairo %s --target=i686-unknown-none-code16 --freestanding --image=flat -v -o %t.c16 2>&1 | grep 'main-file-name free_start.c' | %FileCheck %s --check-prefix=CC-C16
 // RUN: %if sysroot-x86_64-uefi %{ %kairo %s --target=x86_64-unknown-uefi --freestanding --print-ld-args -o %t.efi | %FileCheck %s --check-prefix=UEFI %}
-// RUN: %if sysroot-x86_64-uefi %{ %kairo %s --target=x86_64-unknown-uefi --freestanding -v -o %t.efi 2>&1 | grep 'main-file-name free_start.c' | %FileCheck %s --check-prefix=CC-UEFI %}
+// RUN: %if sysroot-x86_64-uefi %{ %kairo %s --target=x86_64-unknown-uefi --freestanding -v -c -o %t.efi.o 2>&1 | grep 'main-file-name free_start.c' | %FileCheck %s --check-prefix=CC-UEFI %}
 // RUN: %if sysroot-aarch64-uefi %{ %kairo %s --target=aarch64-unknown-uefi --freestanding --print-ld-args -o %t.efi | %FileCheck %s --check-prefix=UEFI-A64 %}
 // RUN: %if sysroot-x86_64-linux-musl %{ %kairo %s --target=x86_64-linux-musl --freestanding --print-ld-args -o %t.b | %FileCheck %s --check-prefix=LINUX-B %}
 // RUN: %if sysroot-x86_64-linux-musl %{ %kairo %s --target=x86_64-linux-musl --freestanding -v -o %t.b 2>&1 | grep 'main-file-name free_start.c' | %FileCheck %s --check-prefix=CC-B %}

@@ -1125,6 +1125,9 @@ codegen/arrays/runtime_init_elision_run.k	arrays	iter.for-loops,cg.backend
 codegen/arrays/runtime_local_run.k	arrays	params.passing,iter.for-loops
 codegen/arrays/runtime_loop_no_growth_run.k	arrays	iter.for-loops
 codegen/arrays/runtime_negative_len_fail.k	arrays	panic.crash
+codegen/arrays/runtime_os_hook_macos.k	arrays	os.raw,drv.link
+codegen/arrays/runtime_os_hook_run.k	arrays	os.raw,sys.gen
+codegen/arrays/runtime_os_hook_wine_run.k	arrays	os.raw,sys.gen
 codegen/arrays/runtime_overaligned_run.k	arrays	attrs,layout.records
 codegen/arrays/runtime_overflow_fail.k	arrays	panic.crash
 codegen/arrays/runtime_param_mismatch_fail.k	arrays	params.passing,panic.crash
