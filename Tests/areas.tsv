@@ -5551,6 +5551,7 @@ sema/types/void_cast.k	types.primitives	conv.casts
 sema/types/void_errors.k	types.primitives	ptr.kinds,ops.subscript,panic.sets
 sema/types/void_param_zst_arg.k	types.primitives	params.passing,expr.overloads
 sema/types/void_unit.k	types.primitives	stmt.bindings,params.passing
+sema/types/zst_runtime_array.k	layout.zst	arrays,types.primitives
 sema/verify/barrier_panic_set.k	flow.control	panic.sets,closures
 sema/verify/finally_barrier.k	finally	flow.control
 sema/verify/finally_escape.k	finally	flow.control,panic.sets

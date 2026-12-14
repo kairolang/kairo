@@ -153,7 +153,9 @@ pub fn zst_verdict(t: *Type?, depth: u32 = 0) -> ZstVerdict {
 
     if isa<FixedArrayType>(c) {
         var *fa = cast<FixedArrayType>(c)
-        if fa->is_incomplete {
+        // a runtime array's canonical carries no length (size_bits 0): its
+        // storage is the runtime array's own, never a zero-sized form
+        if fa->is_incomplete || fa->runtime_extent {
             return ZstVerdict::No
         }
 
