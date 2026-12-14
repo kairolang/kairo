@@ -1425,7 +1425,7 @@ group = "import"
     """
 
 [R054]
-brief = "overloads differ only in the '@move' "
+brief = "overloads differ only in a parameter's '@move'"
 group = "redeclaration"
 
     [R054.E]

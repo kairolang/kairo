@@ -1883,7 +1883,7 @@ pub class HeaderSet {
             if at_line.is_valid() {
                 b.first(
                     at_line,
-                    "skipped: clang would read it as C++; the rest of the header is still imported",
+                    "skipped: it would be read as C++; the rest of the header is still imported",
                 )
             }
 

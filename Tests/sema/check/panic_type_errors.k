@@ -31,4 +31,4 @@ fn main() -> i32 { return generic<i32>() as i32 }
 // A type id is per concrete type: a generic body's T has none to answer.
 // RUN: { %kairo %s --test-panic-type --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=GEN
 // GEN-NOT: error [SC223E]: '{{.*}}' and
-// GEN: panic_type_errors.k:7:34: error [SC233E]: '__builtin_type_id' needs a type every TU spells the same way; this one depends on a generic parameter or has no C++ type
+// GEN: panic_type_errors.k:7:34: error [SC233E]: '__builtin_type_id' needs a concrete type every translation unit names the same way; this one depends on a generic parameter or is not concrete

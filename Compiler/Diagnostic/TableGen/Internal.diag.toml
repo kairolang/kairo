@@ -30,7 +30,7 @@ group = "Uncategorized"
     explain = "This is placeholder diagnostics. (Fatal)"
 
 [I002]
-brief = "fatal error regrading the ast, the message should be self-explanatory"
+brief = "fatal error regarding the ast, the message should be self-explanatory"
 group = "ast"
     [I002.F]
     explain = """

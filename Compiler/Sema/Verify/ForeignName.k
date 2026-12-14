@@ -166,7 +166,7 @@ pub class CxxNameCheck derives RecursiveASTVisitor<CxxNameCheck> {
             self.sc->diag->report(
                 DiagID::SC004E,
                 name.range.start,
-                f"{what} name '{kw}' is a C++ keyword; Kairo names are emitted unchanged, so C++ cannot declare or name it",
+                f"{what} name '{kw}' is a C++ keyword; C++ sees a Kairo name as written, so it cannot declare or name this one",
             ).first(name.range)->emit()
             return
         }

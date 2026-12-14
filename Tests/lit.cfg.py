@@ -478,12 +478,13 @@ if _wine_works():
 # roots above (Tests/cli/driver/root_discovery.k). Before %kairo, which lit
 # would otherwise substitute inside it.
 config.substitutions.append(("%kairo_bin", _sh(kairo_bin)))
-# --threads=2: lit already runs one test per hardware thread, and each
+# --threads=1: lit already runs one test per hardware thread, and each
 # kairo spawns its own pool (codegen fans out to the physical core count),
-# so the default oversubscribed the machine several times over. A test that
-# passes its own --threads (cli/driver/threads.k) writes it later, and the
-# last one wins.
-_kairo_threads = " --threads=2"
+# so anything above one compile thread oversubscribes the machine while the
+# suite runs. --param threads=N (or KAIRO_LIT_THREADS) sets another count. A
+# test that passes its own --threads (cli/driver/threads.k) writes it later,
+# and the last one wins.
+_kairo_threads = " --threads=" + lit_config.params.get("threads", os.environ.get("KAIRO_LIT_THREADS", "1"))
 # --mcpu=baseline: without --target kairo compiles for the CPU of the machine
 # it runs on (its x86-64 level, -mcpu=native on arm64), and FP contraction
 # follows the CPU. A test's IR, assembly and cc1 line must not depend on

@@ -3873,7 +3873,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
                 n->range.start,
                 "'" + to_string(
                     WellKnownType::TypeIdOf,
-                ) + "' needs a type every TU spells the same way; this one depends on a generic parameter or has no C++ type",
+                ) + "' needs a concrete type every translation unit names the same way; this one depends on a generic parameter or is not concrete",
             )
 
             b.first(

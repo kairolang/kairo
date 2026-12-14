@@ -18,5 +18,5 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s
 // CHECK-NOT: error
-// CHECK: cxx_keyword_ctypes_names.k:3:6: error [SC004E]: type alias name 'long' is a C++ keyword; Kairo names are emitted unchanged, so C++ cannot declare or name it
+// CHECK: cxx_keyword_ctypes_names.k:3:6: error [SC004E]: type alias name 'long' is a C++ keyword; C++ sees a Kairo name as written, so it cannot declare or name this one
 // CHECK-NOT: error

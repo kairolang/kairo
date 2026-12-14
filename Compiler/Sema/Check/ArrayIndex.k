@@ -679,7 +679,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         var msg  = f"integer {what} by zero: the divisor is 0"
         if x != &null {
             var xs = self._tu.str(x)
-            msg = f"integer {what} by zero: 'sizeof {xs}' is 0, as '{xs}' is zero-sized"
+            msg = f"integer {what} by zero: 'sizeof {xs}' is 0"
         }
 
         var b = self.sc->diag->report(
@@ -689,10 +689,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         )
 
         if x != &null {
-            b.first(
-                rhs->range,
-                f"'{self._tu.str(x)}' is zero-sized, so its size is 0",
-            )
+            b.first(rhs->range, f"'{self._tu.str(x)}' is zero-sized")
         } else {
             b.first(rhs->range, "this divisor is 0")
             var *nd? = self._tu.name_decl(self._tu.strip_parens(rhs))

@@ -1337,7 +1337,7 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             b.note(
                 DiagCode(DiagID::SC230N),
                 at->range.start,
-                "in a function body the same condition is 'if constexpr', which C++ decides with the layout it chooses",
+                "in a function body the same condition is decided after layout, so it can read this",
             )->child_first(at->range)
         }
 

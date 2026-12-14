@@ -50,7 +50,7 @@ fn compound(a: u32) -> u32 {
 }
 
 fn zero_sized(n: usize) -> usize {
-    // CHECK: zero_divisor.k:[[@LINE+1]]:{{[0-9]+}}: error [SC470E]: integer division by zero: 'sizeof Marker' is 0, as 'Marker' is zero-sized
+    // CHECK: zero_divisor.k:[[@LINE+1]]:{{[0-9]+}}: error [SC470E]: integer division by zero: 'sizeof Marker' is 0
     var per = n / sizeof Marker
     // CHECK: zero_divisor.k:[[@LINE+1]]:{{[0-9]+}}: error [SC470E]: integer remainder by zero: 'sizeof [u64; 0]' is 0
     var rem = n % sizeof [u64; 0]

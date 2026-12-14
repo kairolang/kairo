@@ -5081,7 +5081,7 @@ group = "intrinsics"
     explain = """
     # intrinsic needs a concrete type
 
-    the type depends on a generic parameter or has no C++ type.
+    the type depends on a generic parameter or is not concrete.
 
     ## how to fix
 
