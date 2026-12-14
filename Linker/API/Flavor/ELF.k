@@ -73,6 +73,7 @@ pub class ELFArgs {
             o->entry,
             o->image_base,
             o->stack_budget(job.target),
+            o->tls_block,
             &msgs,
         )
 
@@ -105,6 +106,29 @@ pub class ELFArgs {
         if ImageScript::split_code(o->image, tc.env == "code16") {
             argv.push("--no-check-sections")
         }
+    }
+
+    /// The main thread's TLS block of a link with no --image
+    /// (ImageScript::tls_block_script), as a script lld inserts after .bss,
+    /// written to a temp file the link removes.
+    priv static fn _tls_block(@inout job:  LinkJob,
+                              @inout argv: [string],
+                              @inout msgs: [LinkMessage]) {
+        var path = LinkFS::temp_file("kairo-tls", "ld")
+        if path.is_empty() || !LinkFS::write(path, ImageScript::tls_block_script()) {
+            msgs.push(
+                LinkDiag::make(
+                    LinkSeverity::Error,
+                    "cannot write the linker script for the main thread's TLS block",
+                ),
+            )
+
+            return
+        }
+
+        job.temp_files.push(path.copy())
+        argv.push("-T")
+        argv.push(path)
     }
 
     /// whether a link input is a shared object (`libx.so`, `libx.so.1`).
@@ -483,6 +507,9 @@ pub class ELFArgs {
 
         if !o->image.is_empty() {
             ELFArgs::_image(&job, tc, &argv, &msgs)
+        } else if o->tls_block {
+            // an --image holds the block in its own .bss (ImageScript::text)
+            ELFArgs::_tls_block(&job, &argv, &msgs)
         }
 
         if !o->version_script.is_empty() {
@@ -506,6 +533,13 @@ pub class ELFArgs {
         if no_crt && !shared && !o->no_entry && !ld_entry.is_empty() && o->image.is_empty() {
             argv.push("-e")
             argv.push(ld_entry)
+        }
+
+        if o->tls_bounds {
+            var tb = ImageScript::tls_bounds()
+            for *w in tb {
+                argv.push(w->copy())
+            }
         }
 
         for *f in o->ld_flags {

@@ -13,6 +13,6 @@
 // RUN: rm -f %t.i686 %t.stage %t.x64
 // RUN: %kairo %S/inputs/tls_program.k --target=i686-unknown-none-elf --image=multiboot2 -o %t.i686
 // RUN: python3 %S/inputs/qemu_kernel.py %t.i686 --until "thread ok" | %FileCheck %s
-// RUN: %kairo %S/inputs/long_stage.c --target=i686-unknown-none-elf --freestanding --image=multiboot2 --entry stage_main -o %t.stage
+// RUN: %kairo %S/inputs/long_stage.c --target=i686-unknown-none-elf --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --image=multiboot2 --entry stage_main -o %t.stage
 // RUN: %kairo %S/inputs/tls_program.k --target=x86_64-unknown-none-elf --image=flat --image-base 0x400000 -o %t.x64
 // RUN: python3 %S/inputs/qemu_kernel.py %t.stage --initrd %t.x64 --x86_64 --until "thread ok" | %FileCheck %s

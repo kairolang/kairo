@@ -29,8 +29,10 @@
 ///   __init_array_start and __init_array_end, and defines _end past its last
 ///   byte, for the os layer's start code (Lib/os/include/legacy_start.cc).
 ///   The TLS template is .tdata and .tbss, output sections of their own so
-///   lld makes a PT_TLS of them and resolves TP-relative offsets; the driver
-///   names their bounds for the os layer's thread_rt.c.
+///   lld makes a PT_TLS of them and resolves TP-relative offsets; the link
+///   names their bounds for the os layer's start code (tls_bounds), and an
+///   image whose start code has no scheduler gets the main thread's block
+///   at the end of its .bss (tls_block).
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -65,13 +67,15 @@ pub class ImageScript {
     /// canonical arch (i386, x86_64), `code16` the triple's code16
     /// environment, `base` --image-base ("" = the kind's default), `stack`
     /// the --stack-size in bytes of a kind whose script reserves the stack
-    /// (multiboot2 on i386, virt): 0 keeps the script's own size.
+    /// (multiboot2 on i386, virt): 0 keeps the script's own size. `blk`:
+    /// the image's .bss also holds the main thread's TLS block (tls_block).
     pub static fn text(const kind:  string,
                        const arch:  string,
                        code16:      bool,
                        const entry: string,
                        const base:  string,
                        stack:       i32,
+                       blk:         bool,
                        @inout msgs: [LinkMessage]) -> string {
         var e = if (entry.is_empty()) => ("main") else => entry.copy()
         if kind == "virt" {
@@ -85,11 +89,11 @@ pub class ImageScript {
             }
 
             if arch == "aarch64" {
-                return ImageScript::_virt_aarch64(e, stack)
+                return ImageScript::_virt_aarch64(e, stack, blk)
             }
 
             if arch == "riscv64" {
-                return ImageScript::_virt_riscv64(e, stack)
+                return ImageScript::_virt_riscv64(e, stack, blk)
             }
 
             ImageScript::_err(
@@ -114,12 +118,14 @@ pub class ImageScript {
                 return ImageScript::_flat16(
                     if (base.is_empty()) => ("0x7E00") else => base.copy(),
                     e,
+                    blk,
                 )
             }
 
             return ImageScript::_flat(
                 if (base.is_empty()) => ("0x100000") else => base.copy(),
                 e,
+                blk,
             )
         }
 
@@ -142,7 +148,7 @@ pub class ImageScript {
                 return ""
             }
 
-            return ImageScript::_boot_sector(e)
+            return ImageScript::_boot_sector(e, blk)
         }
 
         if kind == "multiboot2" {
@@ -156,10 +162,10 @@ pub class ImageScript {
             }
 
             if arch == "x86_64" {
-                return ImageScript::_multiboot2_64(e)
+                return ImageScript::_multiboot2_64(e, blk)
             }
 
-            return ImageScript::_multiboot2(e, stack)
+            return ImageScript::_multiboot2(e, stack, blk)
         }
 
         ImageScript::_err(
@@ -178,6 +184,61 @@ pub class ImageScript {
     // takes no room in the image.
     priv static fn _tls() -> string {
         return "  .tdata : { *(.tdata .tdata.*) }\n  .tbss : { *(.tbss .tbss.*) }\n"
+    }
+
+    // The template's bounds and its alignment, over the output sections
+    // _tls lays out (or lld's default layout does).
+    priv static fn _tls_start() -> string {
+        return "ADDR(.tdata)"
+    }
+
+    priv static fn _tls_end() -> string {
+        return "ADDR(.tbss)+SIZEOF(.tbss)"
+    }
+
+    priv static fn _tls_align() -> string {
+        return "MAX(ALIGNOF(.tdata),ALIGNOF(.tbss))"
+    }
+
+    /// The --defsym words naming the TLS template's bounds for the os
+    /// layer's start code and scheduler (start_tls.h) on an ELF link: an
+    /// image has no program headers to read PT_TLS from at run time. The
+    /// start code keeps .tdata and .tbss in every link it joins, so ADDR and
+    /// SIZEOF always resolve.
+    pub static fn tls_bounds() -> [string] {
+        var o: [string]
+        o.push("--defsym=__kairo_tls_start=" + ImageScript::_tls_start())
+        o.push("--defsym=__kairo_tls_data_end=ADDR(.tdata)+SIZEOF(.tdata)")
+        o.push("--defsym=__kairo_tls_end=" + ImageScript::_tls_end())
+        o.push("--defsym=__kairo_tls_align=" + ImageScript::_tls_align())
+        return o
+    }
+
+    /// The main thread's TLS block, as statements inside an output section,
+    /// for start code with no scheduler to allocate one (free_start.c, and
+    /// uefi_rt.c under --freestanding): __kairo_tls_block to
+    /// __kairo_tls_block_end, round_up(memsz, A) + 2 * A + 32 bytes aligned
+    /// to A = max(the template's alignment, 16). That holds the copy and
+    /// what the thread register points at on every layout start_tls.h
+    /// knows: aarch64's TCB and the pad that keeps the copy congruent to the
+    /// template take 2 * A when A > 32. Nothing needs it zeroed.
+    pub static fn tls_block() -> string {
+        var a = "MAX(" + ImageScript::_tls_align() + ",16)"
+        var m = "(" + ImageScript::_tls_end() + "-" + ImageScript::_tls_start() + ")"
+        return ". = ALIGN(" + a + "); __kairo_tls_block = .; . += ALIGN(" + m + "," + a + ")+2*" + a + "+32; __kairo_tls_block_end = .;"
+    }
+
+    /// tls_block as a script of its own, for a link with no --image: after
+    /// the .bss of lld's default layout or of the --linker-script.
+    pub static fn tls_block_script() -> string {
+        return "SECTIONS {\n  .kairo_tls_block (NOLOAD) : { " + ImageScript::tls_block() + " }\n} INSERT AFTER .bss;\n"
+    }
+
+    // A script's zero-filled statics, then the main thread's block when the
+    // image reserves one (tls_block).
+    priv static fn _bss(blk: bool) -> string {
+        var s = "*(.bss .bss.* COMMON)"
+        return if (blk) => (s + " " + ImageScript::tls_block()) else => s
     }
 
     // The stack a script reserves: --stack-size when given, else `own`.
@@ -200,13 +261,13 @@ pub class ImageScript {
         return "  PROVIDE(_end = .);\n  /DISCARD/ : { *(.note*) *(.comment*) *(.eh_frame*) *(.debug*) *(" + abi_note_section_name() + ") }\n}\n"
     }
 
-    priv static fn _flat(const at: string, const entry: string) -> string {
+    priv static fn _flat(const at: string, const entry: string, blk: bool) -> string {
         var s = "ENTRY(__kairo_start)\nSECTIONS {\n  . = " + at + ";\n  .image : {\n    __kairo_start = .;\n"
         s += "    BYTE(0xE9) LONG(" + entry + " - __kairo_text)\n" // jmp entry
         s += "    __kairo_text = .;\n"
         s += "    *(.text .text.*) *(.rodata .rodata.*) *(.data .data.*)\n"
         s += ImageScript::_init_array()
-        s += "    *(.bss .bss.* COMMON)\n  }\n"
+        s += "    " + ImageScript::_bss(blk) + "\n  }\n"
         // The compiler's panic-site table, an output section of its own so
         // lld still defines its __start_ and __stop_ bounds; left an orphan,
         // lld places it ahead of .image, and byte 0 is no longer the jump.
@@ -243,7 +304,7 @@ pub class ImageScript {
     // CMOS register 0Dh selected, so it must not run while the program
     // keeps NMIs masked itself. The BIOS stub calls it again after every
     // BIOS call (Lib/os/include/legacy.hh).
-    priv static fn _flat16(const at: string, const entry: string) -> string {
+    priv static fn _flat16(const at: string, const entry: string, blk: bool) -> string {
         var s = "ENTRY(__kairo_start)\nSECTIONS {\n  . = " + at + ";\n  .image : {\n    __kairo_start = .;\n"
         s += "    BYTE(0xE9) SHORT(4) LONG(_end - __kairo_start)\n" // jmp over the size
         s += "    BYTE(0xFA)\n" // cli
@@ -286,7 +347,9 @@ pub class ImageScript {
         s += "  _end = __kairo_code + SIZEOF(.code16);\n"
         // last, with a load address of its own, so lld gives it a PT_LOAD
         // of its own instead of writing it into the file ahead of .image
-        s += "  .bss 0x500 (NOLOAD) : AT(0x500) { __bss_start = .; *(.bss .bss.* COMMON) __bss_end = .; }\n"
+        s += "  .bss 0x500 (NOLOAD) : AT(0x500) { __bss_start = .; " + ImageScript::_bss(
+            blk,
+        ) + " __bss_end = .; }\n"
         s += "  __kairo_stack_top = MIN(" + at + ", 0x7C00);\n"
         s += "  ASSERT(__bss_end + 0x2000 <= __kairo_stack_top, \"16-bit code's zero-initialized statics leave less than 8 KiB of stack under the image\")\n"
         return s + ImageScript::_discard()
@@ -297,7 +360,7 @@ pub class ImageScript {
     // puts the stack under the sector, keeps DL in __boot_drive, clears
     // .bss, and calls the entry; a return halts. ESP is set whole: 16-bit
     // code from the backend addresses its frame through all 32 bits.
-    priv static fn _boot_sector(const entry: string) -> string {
+    priv static fn _boot_sector(const entry: string, blk: bool) -> string {
         var s = "ENTRY(__kairo_start)\nSECTIONS {\n  . = 0x7C00;\n  .boot : {\n    __kairo_start = .;\n"
         s += "    BYTE(0xFA)\n"                             // cli
         s += "    BYTE(0xEA) SHORT(__kairo_cs0) SHORT(0)\n" // jmp 0:next
@@ -317,7 +380,9 @@ pub class ImageScript {
         s += ImageScript::_init_array() + "  }\n"
         s += "  ASSERT(. <= 0x7DFE, \"the boot sector's code and data do not fit in 510 bytes\")\n"
         s += "  . = 0x7DFE;\n  .sig : { SHORT(0xAA55) }\n"
-        s += "  .bss (NOLOAD) : { __bss_start = .; *(.bss .bss.* COMMON) __bss_end = .; }\n"
+        s += "  .bss (NOLOAD) : { __bss_start = .; " + ImageScript::_bss(
+            blk,
+        ) + " __bss_end = .; }\n"
         return s + ImageScript::_discard()
     }
 
@@ -328,7 +393,7 @@ pub class ImageScript {
     // Multiboot2 header is the minimal one: magic, i386, length, checksum,
     // and the end tag. The Multiboot header after it asks for the memory
     // map (flags bit 1) and has the loader read the ELF's program headers.
-    priv static fn _multiboot2(const entry: string, stack: i32) -> string {
+    priv static fn _multiboot2(const entry: string, stack: i32, blk: bool) -> string {
         var s = "ENTRY(__kairo_start)\nSECTIONS {\n  . = 0x100000;\n"
         s += "  .multiboot2 : ALIGN(8) {\n"
         s += "    LONG(0xE85250D6) LONG(0) LONG(24) LONG(0x17ADAF12)\n"
@@ -344,7 +409,7 @@ pub class ImageScript {
         s += "  .rodata : { *(.rodata .rodata.*) }\n"
         s += "  .data : {\n    *(.data .data.*)\n" + ImageScript::_init_array() + "  }\n"
         s += ImageScript::_tls()
-        s += "  .bss : { *(.bss .bss.* COMMON) . = ALIGN(16); . += " + ImageScript::_stack(
+        s += "  .bss : { " + ImageScript::_bss(blk) + " . = ALIGN(16); . += " + ImageScript::_stack(
             stack,
             0x4000,
         ) + "; __stack_top = .; }\n"
@@ -353,12 +418,12 @@ pub class ImageScript {
 
     // The sections after a virt image's start code: QEMU's ELF loader
     // clears .bss, and the 64 KiB stack is the end of it.
-    priv static fn _virt_rest(stack: i32) -> string {
+    priv static fn _virt_rest(stack: i32, blk: bool) -> string {
         var s = "    *(.text .text.*)\n  }\n"
         s += "  .rodata : { *(.rodata .rodata.*) }\n"
         s += "  .data : {\n    *(.data .data.*)\n" + ImageScript::_init_array() + "  }\n"
         s += ImageScript::_tls()
-        s += "  .bss : { *(.bss .bss.* COMMON) . = ALIGN(16); . += " + ImageScript::_stack(
+        s += "  .bss : { " + ImageScript::_bss(blk) + " . = ALIGN(16); . += " + ImageScript::_stack(
             stack,
             0x10000,
         ) + "; __stack_top = .; }\n"
@@ -371,7 +436,7 @@ pub class ImageScript {
     // sets the stack and calls entry with x0 as it came (the device tree's
     // address from a loader that passes one, else 0); a return waits for
     // good. The stack's address is a literal the ldr reads.
-    priv static fn _virt_aarch64(const entry: string, stack: i32) -> string {
+    priv static fn _virt_aarch64(const entry: string, stack: i32, blk: bool) -> string {
         var s = "ENTRY(__kairo_start)\nSECTIONS {\n  . = 0x40200000;\n"
         s += "  .text : {\n    __kairo_start = .;\n"
         s += "    LONG(0xD5381049) LONG(0xB26C0529) LONG(0xD5181049) LONG(0xD5033FDF)\n" // mrs x9, cpacr_el1; orr x9, #3 << 20; msr; isb
@@ -379,7 +444,7 @@ pub class ImageScript {
         s += "    LONG(0x94000000 | (((" + entry + " - (__kairo_start + 24)) >> 2) & 0x3FFFFFF))\n" // bl entry
         s += "    LONG(0xD503205F) LONG(0x17FFFFFF) LONG(0)\n" // wfe; b back to it; pad
         s += "    QUAD(__stack_top)\n"
-        return s + ImageScript::_virt_rest(stack)
+        return s + ImageScript::_virt_rest(stack, blk)
     }
 
     // An SBI firmware enters in S-mode, a loader with none in M-mode, both
@@ -387,14 +452,14 @@ pub class ImageScript {
     // The start code turns the FPU on (sstatus.FS, which M-mode can write
     // too), sets the stack and calls entry(a0, a1) through a register, so
     // an entry more than 1 MiB away is reached; a return waits for good.
-    priv static fn _virt_riscv64(const entry: string, stack: i32) -> string {
+    priv static fn _virt_riscv64(const entry: string, stack: i32, blk: bool) -> string {
         var s = "ENTRY(__kairo_start)\nSECTIONS {\n  . = 0x80200000;\n"
         s += "  .text : {\n    __kairo_start = .;\n"
         s += "    LONG(0x000022B7) LONG(0x1002A073)\n" // lui t0, 2; csrs sstatus, t0
         s += "    LONG(0x00000317) LONG(0x01833103) LONG(0x02033303) LONG(0x000300E7)\n" // auipc t1, 0; ld sp, 24(t1); ld t1, 32(t1); jalr t1
         s += "    LONG(0x10500073) LONG(0xFFDFF06F)\n" // wfi; j back to it
         s += "    QUAD(__stack_top) QUAD(" + entry + ")\n"
-        return s + ImageScript::_virt_rest(stack)
+        return s + ImageScript::_virt_rest(stack, blk)
     }
 
     // 64-bit code behind the same two headers. The loader still enters in
@@ -406,7 +471,7 @@ pub class ImageScript {
     // headers: header, load start, load end, .bss end, entry. They hold
     // only if the file's bytes from the header on are the memory image, so
     // every loaded section goes in one PT_LOAD.
-    priv static fn _multiboot2_64(const entry: string) -> string {
+    priv static fn _multiboot2_64(const entry: string, blk: bool) -> string {
         var s = "ENTRY(os_mb64_entry)\nPHDRS {\n  image PT_LOAD FLAGS(7);\n  tls PT_TLS;\n}\nSECTIONS {\n  . = 0x100000;\n"
         s += "  .multiboot2 : ALIGN(8) {\n    __kairo_mb_load = .;\n"
         s += "    LONG(0xE85250D6) LONG(0) LONG(24) LONG(0x17ADAF12)\n"
@@ -420,7 +485,7 @@ pub class ImageScript {
         s += "  __kairo_panic_sites : { KEEP(*(__kairo_panic_sites)) } :image\n"
         s += "  .tdata : { *(.tdata .tdata.*) } :image :tls\n  .tbss : { *(.tbss .tbss.*) } :image :tls\n"
         s += "  __kairo_mb_load_end = .;\n"
-        s += "  .bss : { *(.bss .bss.* COMMON) } :image\n"
+        s += "  .bss : { " + ImageScript::_bss(blk) + " } :image\n"
         s += "  __kairo_mb_bss_end = .;\n"
         s += "  __kairo_entry = " + entry + ";\n"
         return s + ImageScript::_discard()

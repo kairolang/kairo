@@ -15,7 +15,14 @@ fn main() -> i32 {
     return 0
 }
 
+// a bare no-OS build has no runtime to supply the crash path (SC392E)
+@crash_handler
+@no_warn(SC391W)
+fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
+    while true { }
+}
+
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -f %t.flat
-// RUN: %kairo %s --target=i686-unknown-none-code16 --freestanding --image=flat -o %t.flat
+// RUN: %kairo %s --target=i686-unknown-none-code16 --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs -fno-exceptions --image=flat -o %t.flat
 // RUN: od -An -v -tx1 %t.flat | tr -d ' \n' | %FileCheck %s --check-prefix=ROUTINE

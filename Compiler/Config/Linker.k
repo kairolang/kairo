@@ -70,6 +70,8 @@ pub class LinkerOptions {
     pub var linker_script:  string   = ""
     pub var image:          string   = "" ///< --image: flat | boot-sector | multiboot2 | virt; the link generates the script (ImageScript)
     pub var image_base:     string   = "" ///< --image-base: where a flat image is loaded
+    pub var tls_bounds:     bool     = false ///< set by the driver: the ELF link names the TLS template's bounds (ImageScript::tls_bounds)
+    pub var tls_block:      bool     = false ///< set by the driver: the ELF link reserves the main thread's TLS block (ImageScript::tls_block)
     pub var version_script: string   = ""
     pub var map_file:       string   = ""
     pub var build_id:       string   = "fast"
@@ -277,8 +279,8 @@ pub class LinkerOptions {
         o.no_def_entry = args.get_bool("no-default-entry")
         // Firmware calls the image's entry with (image, system_table): the os
         // root's start code, which keeps both and calls the program's efi_main.
-        // --freestanding links no start code, so the program's own function
-        // is the entry.
+        // Under --freestanding the program's own function, unless the
+        // driver links start code that calls it (CompilerInstance::_link).
         if !args.is_set("entry") && uefi {
             o.entry = if (o.freestanding) => ("efi_main") else => "os_uefi_start"
         }

@@ -34,6 +34,7 @@
 #include <stdint.h>
 
 #include "fdt_hz.h"
+#include "start_tls.h"
 
 extern "C" {
 bool kairo_static_heap_add_region(unsigned char *ptr, size_t len) noexcept;
@@ -51,10 +52,6 @@ int os_virt_main(void) noexcept __asm__("main");
 
 /* the end of the image, .bss and the stack included (the image script) */
 extern char _end[];
-
-typedef void (*os_virt_ctor)(void);
-extern os_virt_ctor __init_array_start[] __attribute__((weak));
-extern os_virt_ctor __init_array_end[] __attribute__((weak));
 }
 
 namespace {
@@ -137,11 +134,7 @@ extern "C" [[noreturn]] void os_virt_start(uintptr_t a0, uintptr_t a1) noexcept 
     }
 #endif
     os_thread_boot();
-    if (__init_array_start) {
-        for (os_virt_ctor *f = __init_array_start; f != __init_array_end; ++f) {
-            (*f)();
-        }
-    }
+    os_run_ctors();
     int status = os_virt_main();
     /* every other thread stops with main */
     os_thread_shutdown();

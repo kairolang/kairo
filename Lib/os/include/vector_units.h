@@ -13,6 +13,21 @@
 
 #pragma once
 
+/* 32-bit x86 with no OS (BIOS, --freestanding): SSE on (CR0.EM clear,
+ * CR0.MP, CR4.OSFXSR and OSXMMEXCPT set). The prelude's f16 and bf16 have
+ * the program built with SSE2, and an SSE instruction faults until this
+ * ran, so it is assembly for an entry stub to run before any compiled
+ * code; the same text serves 16-bit code, where the assembler adds the
+ * operand-size prefixes. Clobbers EAX. */
+#define OS_X86_SSE_ON              \
+    "  movl %cr0, %eax\n"          \
+    "  andl $-5, %eax\n" /* EM off */ \
+    "  orl $2, %eax\n"   /* MP on */  \
+    "  movl %eax, %cr0\n"          \
+    "  movl %cr4, %eax\n"          \
+    "  orl $0x600, %eax\n" /* OSFXSR, OSXMMEXCPT */ \
+    "  movl %eax, %cr4\n"
+
 /* loongarch64: EDK2 hands over EUEN with FPEN alone, and a build for
  * la64v1.0 uses LSX: its first vector instruction would raise SXD. SXE on,
  * and ASXE in a build with LASX, where CPUCFG word 2 says the unit is there

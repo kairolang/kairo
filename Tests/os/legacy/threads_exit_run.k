@@ -16,6 +16,6 @@
 // RUN: python3 %S/inputs/qemu_kernel.py %t.self --until "already" | %FileCheck %s --check-prefix=SELF
 // RUN: %kairo --sys-dir %t.sys %S/inputs/threads_program.k -DDETACHED --target=i686-unknown-none-elf --image=multiboot2 -o %t.det
 // RUN: { python3 %S/inputs/qemu_kernel.py %t.det --until "after main returned" --timeout 5 || true; } | %FileCheck %s --check-prefix=DET
-// RUN: %kairo %S/inputs/long_stage.c --target=i686-unknown-none-elf --freestanding --image=multiboot2 --entry stage_main -o %t.stage
+// RUN: %kairo %S/inputs/long_stage.c --target=i686-unknown-none-elf --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --image=multiboot2 --entry stage_main -o %t.stage
 // RUN: %kairo --sys-dir %t.sys %S/inputs/threads_program.k -DDETACHED --target=x86_64-unknown-none-elf --image=flat --image-base 0x400000 -o %t.x64
 // RUN: { python3 %S/inputs/qemu_kernel.py %t.stage --initrd %t.x64 --x86_64 --until "after main returned" --timeout 5 || true; } | %FileCheck %s --check-prefix=DET

@@ -314,6 +314,13 @@ extend CompilerInstance {
             extra.push("-D" + LowerTargets::system_static_heap_macro())
         }
 
+        // free_start.c on an x86 OS sets no thread register (_no_thread_register)
+        if self._no_thread_register() {
+            extra.push(
+                f"-D{LowerTargets::reserved_prefix()}no_thread_register__=1",
+            )
+        }
+
         // A bare-metal target's runtime is the whole C environment,
         // compiler-rt's helpers included: nothing in it may turn into a call
         // of a C library function it does not define, or of the helper it
@@ -937,7 +944,11 @@ extend CompilerInstance {
     /// StaticHeap): the crash family, the fault entry and the memory
     /// functions stay, so a crash keeps its default output there and
     /// HandlerCheck asks for no `@crash_handler` (LangOptions::
-    /// runtime_linked).
+    /// runtime_linked). The start code is free_start.c's (_free_start_dir).
+    ///
+    /// With neither the builtin library nor the os layer in the build (the
+    /// bare flags, --no-builtins --no-oslib ...) nothing calls into a
+    /// runtime, and none is compiled, whatever roots the command line names.
     prot fn _runtime_sources(self) -> [InputKind] {
         var out: [InputKind]
         var *inv             = self.invocation()
@@ -960,8 +971,20 @@ extend CompilerInstance {
         // --no-oslib takes the os layer's default handlers out of a
         // freestanding build, even beside an --os-dir. Not of a hosted-style
         // one: there the builtin library and its runtime still need the
-        // nolibc headers and the os runtime (_os_include_dir).
-        if free && (inc.is_empty() || !inv->pp.searches_root(OS_ROOT)) {
+        // nolibc headers and the os runtime (_os_include_dir). --freestanding
+        // implies --no-builtins, and U031E keeps --no-builtins from leaving
+        // the os layer in otherwise.
+        if inv->pp.no_builtins && !inv->pp.searches_root(OS_ROOT) {
+            return out
+        }
+
+        var fs_dir = self._free_start_dir()
+        if !fs_dir.is_empty() {
+            out.push(classify_input(Path::join_str(fs_dir, "free_start.c"), ""))
+        }
+
+        // an OS under --freestanding: the start code alone
+        if free && inc.is_empty() {
             return out
         }
 
@@ -1221,14 +1244,76 @@ extend CompilerInstance {
     }
 
     /// The os layer's runtime is linked whole (_runtime_sources): an
-    /// _os_include_dir target, not --freestanding, which takes no heap. Its
+    /// _os_include_dir target with the builtin library, so not under
+    /// --freestanding, which takes no heap, or the bare flags. Its
     /// Kairo code and the os layer's C are then compiled with
     /// __KAIRO_SYSTEM_STATIC_HEAP__: System is mimalloc over StaticHeap's
     /// pages, or StaticHeap itself in 16-bit code and on a machine too small
     /// for a mimalloc arena, and the C heap half (nolibc_rt.c, uefi_rt.c)
     /// calls it.
     prot fn _os_runtime(self) -> bool {
-        return !self._freestanding() && !self._os_include_dir().is_empty()
+        return !self.invocation()->pp.no_builtins && !self._os_include_dir().is_empty()
+    }
+
+    /// Lib/os/include when a --freestanding build enters at the os layer's
+    /// os_free_start (free_start.c), "" otherwise. The start code an OS's
+    /// loader and C runtime would be: the fault vectors with no OS, the main
+    /// thread's thread-local storage, the constructors, then main (efi_main
+    /// on UEFI) and its status out the target's way. On a machine with no OS
+    /// (_bare_metal), x86 UEFI, and Linux on the arches whose exit
+    /// free_start.c has; aarch64, riscv64 and loongarch64 UEFI enter at
+    /// uefi_start.c, which does the same. Not with an --entry of the
+    /// program's own, nor with --no-oslib, nor in 16-bit code outside
+    /// --image=flat.
+    prot fn _free_start_dir(self) -> string {
+        var *inv = self.invocation()
+        if !self._freestanding() || !inv->pp.searches_root(OS_ROOT) {
+            return ""
+        }
+
+        if inv->linker.entry_set && inv->linker.entry != "os_free_start" {
+            return ""
+        }
+
+        // 16-bit code reaches its statics with 16-bit addresses: only a flat
+        // image puts the start code's below 64 KiB, and a boot sector's 510
+        // bytes have no room for it
+        if self._x86_code16() && inv->linker.image != "flat" {
+            return ""
+        }
+
+        var tt = llvm::Triple(
+            llvm::Triple::normalize(kairo::sref(self._effective_triple())),
+        )
+
+        var arch = tt.getArch()
+        var linux = tt.isOSLinux()
+            && (tt.isX86()
+                || arch == llvm::Triple::aarch64
+                || arch == llvm::Triple::riscv64
+                || arch == llvm::Triple::loongarch64)
+        var uefi = inv->target.is_uefi() && tt.isX86()
+        if !linux && !uefi && !self._bare_metal() {
+            return ""
+        }
+
+        return self._os_include_with("free_start.c")
+    }
+
+    /// A --freestanding build on an x86 OS enters at os_free_start, but the
+    /// thread register is the OS's to set (FS or GS base, which user mode
+    /// cannot write): the start code sets none and reads no TLS template,
+    /// and its C is compiled with __kairo_no_thread_register__.
+    prot fn _no_thread_register(self) -> bool {
+        if self._free_start_dir().is_empty() {
+            return false
+        }
+
+        var tt = llvm::Triple(
+            llvm::Triple::normalize(kairo::sref(self._effective_triple())),
+        )
+
+        return tt.isOSLinux() && tt.isX86()
     }
 
     /// --freestanding, as kairo or kcc (-ffreestanding) spells it.

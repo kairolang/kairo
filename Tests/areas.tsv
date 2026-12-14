@@ -551,6 +551,7 @@ cli/diag/warn_code.k	diag.rendering	drv.cli,cxx.names
 cli/driver/abi_note_bitcode.k	drv.link	callconv,link.core
 cli/driver/abi_note_llvm_major.k	drv.link	callconv,link.core
 cli/driver/backend_startup_failed_fatal.k	cg.backend	drv.cli,diag.rendering,drv.pipeline,drv.target
+cli/driver/bare_flags_no_runtime.k	target.freestanding	mod.prelude,link.core,os.raw
 cli/driver/binary_chain_depth.k	ops.builtin	parse.expr,ast.printer
 cli/driver/binary_chain_depth_reject.k	ops.builtin	cg.core,parse.expr
 cli/driver/build_stale_llvm.k	build.infra	drv.target
@@ -695,6 +696,7 @@ cli/driver/progress_stages.k	drv.info	cg.backend,drv.caches
 cli/driver/resource_dir.k	drv.target	tools.kcc
 cli/driver/root_discovery.k	drv.target	mod.prelude,diag.rendering
 cli/driver/runtime_cache.k	drv.caches	cg.backend
+cli/driver/runtime_cache_free_start.k	drv.caches	drv.target
 cli/driver/runtime_cache_bitcode.k	drv.caches	drv.target
 cli/driver/runtime_cache_key.k	drv.caches	drv.target
 cli/driver/save_temps.k	drv.pipeline	drv.link
@@ -866,6 +868,7 @@ cli/linker/feh_frame_hdr.k	link.elf	-
 cli/linker/fgc_sections.k	link.elf	link.macho
 cli/linker/fpie.k	link.elf	-
 cli/linker/freestanding.k	target.freestanding	link.core
+cli/linker/freestanding_tls_block.k	link.elf	target.freestanding,os.raw
 cli/linker/frelro.k	link.elf	-
 cli/linker/gc_sections_default.k	link.elf	drv.link,cg.options,link.macho,link.coff
 cli/linker/hash_style.k	link.elf	-
@@ -2745,6 +2748,7 @@ driver/explain_sc097_sc226.k	diag.registry	diag.rendering
 driver/explain_unclosed_backtick.k	diag.registry	tooling.api
 driver/freestanding_built_sysroot.k	target.freestanding	drv.target
 driver/freestanding_no_runtime.k	target.freestanding	drv.caches
+driver/freestanding_start_code.k	target.freestanding	os.raw,link.core,drv.target
 driver/freestanding_thumbv7m_soft_float_abi.k	target.freestanding	cg.target-cpu
 driver/glibc_floor_warning.k	drv.link	link.elf
 driver/host_header_cxx_input.k	cxx.headers	drv.target
@@ -2947,6 +2951,7 @@ os/legacy/threads_wake_run.k	os.raw	sys.gen,target.freestanding
 os/legacy/threads_x87_kernel_run.k	os.raw	sys.gen,target.freestanding
 os/legacy/threads_x87_run.k	os.raw	sys.gen,target.freestanding
 os/legacy/tls_early_crash_run.k	os.raw	target.freestanding,panic.crash
+os/legacy/tls_free_run.k	os.raw	target.freestanding,link.elf
 os/legacy/tls_run.k	os.raw	target.freestanding,link.elf
 os/legacy/x87_vec_init_nosse.k	os.raw	target.freestanding
 os/linux/consts_oracle.k	os.raw	cxx.macro-const
@@ -3064,10 +3069,12 @@ os/uefi/threads_smp_loongarch64_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_smp_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_smp_wide_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_suite_uefi.k	os.raw	sys.gen,target.uefi,alloc.scoped
+os/uefi/threads_tls_i686_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_tls_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_tty_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/threads_wake_uefi.k	os.raw	sys.gen,target.uefi
 os/uefi/tls_aarch64.k	os.raw	target.uefi
+os/uefi/tls_free_uefi.k	os.raw	target.uefi,target.freestanding
 os/uefi/tls_riscv64.k	os.raw	target.uefi
 os/uefi/tls_x86_64.k	os.raw	target.uefi
 os/virt/overflow_handler_run.k	os.raw	sys.gen,target.freestanding,attrs.handlers,panic.crash
@@ -3075,6 +3082,8 @@ os/virt/prelude_run.k	os.raw	target.freestanding,alloc.global,link.elf
 os/virt/targets.k	os.raw	target.freestanding,drv.target
 os/virt/threads_cores_gic3_run.k	os.raw	sys.gen,target.freestanding,link.elf
 os/virt/threads_cores_run.k	os.raw	sys.gen,target.freestanding,link.elf
+os/virt/threads_tls_run.k	os.raw	sys.gen,target.freestanding,link.elf
+os/virt/tls_free_run.k	os.raw	target.freestanding,link.elf
 os/windows/consts_oracle_mingw.k	os.raw	cxx.macro-const,target.windows
 os/windows/consts_oracle_msvc.k	os.raw	cxx.macro-const,target.windows
 os/windows/layout_mingw.k	os.raw	target.windows

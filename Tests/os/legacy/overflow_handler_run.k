@@ -17,7 +17,7 @@
 // RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/inputs/overflow_handler_program.k %S/../uefi/inputs/canary_smp.c --target=i686-unknown-none-elf --image=multiboot2 -o %t.i686
 // RUN: python3 %S/inputs/qemu_kernel.py %t.i686 --until "code 139" | %FileCheck %s
-// RUN: %kairo %S/inputs/long_stage.c --target=i686-unknown-none-elf --freestanding --image=multiboot2 --entry stage_main -o %t.stage
+// RUN: %kairo %S/inputs/long_stage.c --target=i686-unknown-none-elf --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --image=multiboot2 --entry stage_main -o %t.stage
 // RUN: %kairo --sys-dir %t.sys %S/inputs/overflow_handler_program.k %S/../uefi/inputs/canary_smp.c --target=x86_64-unknown-none-elf --image=flat --image-base 0x400000 -o %t.canary
 // RUN: python3 %S/inputs/qemu_kernel.py %t.stage --initrd %t.canary --x86_64 --until "code 139" | %FileCheck %s
 // RUN: python3 %S/inputs/qemu_kernel.py %t.stage --initrd %t.canary --x86_64 --smp 2 --until "code 139" | %FileCheck %s

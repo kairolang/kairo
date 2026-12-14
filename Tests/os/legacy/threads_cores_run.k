@@ -28,7 +28,7 @@
 // RUN: python3 %S/inputs/qemu_extra.py '-smp 1,maxcpus=2 -device max-i386-cpu,apic-id=1' %t.xs --cpu max --until "cores: done" | %FileCheck %s --check-prefix=FIT
 // RUN: python3 %S/inputs/qemu_extra.py '-smp 1,maxcpus=2 -device max-i386-cpu,apic-id=1,xsave=off' %t.xs --cpu max --until "cores: done" | %FileCheck %s --check-prefix=NOXSAVE
 // RUN: python3 %S/inputs/qemu_extra.py '-smp 1,maxcpus=2 -device max-i386-cpu,apic-id=1,avx=off' %t.xs --cpu max --until "cores: done" | %FileCheck %s --check-prefix=NOXSAVE
-// RUN: %kairo %S/inputs/long_stage.c --target=i686-unknown-none-elf --freestanding --image=multiboot2 --entry stage_main -o %t.stage
+// RUN: %kairo %S/inputs/long_stage.c --target=i686-unknown-none-elf --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --image=multiboot2 --entry stage_main -o %t.stage
 // RUN: %kairo --sys-dir %t.sys %S/inputs/threads_cores.k %S/inputs/threads_smp.c %S/inputs/threads_xsave.c -DXSAVE --target=x86_64-unknown-none-elf --image=flat --image-base 0x400000 -o %t.x64
 // RUN: python3 %S/inputs/qemu_extra.py '-smp 1,maxcpus=2 -device max-x86_64-cpu,apic-id=1' %t.stage --initrd %t.x64 --x86_64 --cpu max --until "cores: done" | %FileCheck %s --check-prefix=FIT
 // RUN: python3 %S/inputs/qemu_extra.py '-smp 1,maxcpus=2 -device max-x86_64-cpu,apic-id=1,xsave=off' %t.stage --initrd %t.x64 --x86_64 --cpu max --until "cores: done" | %FileCheck %s --check-prefix=NOXSAVE

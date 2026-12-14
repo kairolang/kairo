@@ -49,6 +49,7 @@ import Diagnostic::Registry::DiagID
 import Driver::BatchResult::BatchResult
 import Driver::CompilerCache
 import Driver::CompilerInstance::CompilerInstance
+import Driver::CompilerNative
 import Driver::InputKinds::{
     InputClass,
     classify_input,
@@ -966,44 +967,43 @@ extend CompilerInstance {
             }
         }
 
-        // No OS, or UEFI: the os layer's start code is the entry when the
-        // runtime takes it (_runtime_sources). It runs main or efi_main once
-        // the heap, the fault vectors and the constructors are set up.
+        // No OS, UEFI, or --freestanding: the os layer's start code is the
+        // entry when the runtime takes it (_runtime_sources). It runs main or
+        // efi_main once the heap, the fault vectors, the main thread's
+        // thread-local storage and the constructors are set up.
         if !lk_eff->entry_set {
             for *o in self._rt_objs {
                 var stem = Path::stem_of(*o)
-                if stem == "legacy_start" || stem == "virt_start" || stem == "uefi_start" {
+                if stem == "legacy_start"
+                    || stem == "virt_start"
+                    || stem == "uefi_start"
+                    || stem == "free_start" {
                     lk_eff->entry = "os_" + stem
                 }
             }
         }
 
-        // The TLS template's bounds for the os layer's thread_rt.c on an ELF
-        // target with no OS: a flat image has no program headers to read
-        // PT_TLS from at run time. thread_rt.c keeps both sections in every
-        // link it joins (never a --freestanding one), so ADDR and SIZEOF
-        // always resolve.
-        if self._backend != &null
+        // On ELF, the TLS template's bounds for the start code that points
+        // the thread register at a block (start_tls.h): thread_rt.c, and the
+        // --freestanding start code, which has no scheduler and so also
+        // takes the main thread's block from the link (free_start.c, and
+        // uefi_rt.c behind uefi_start.c). Each keeps .tdata and .tbss in its
+        // link. Not on an x86 OS under --freestanding: the register is the
+        // OS's there and free_start.c reads no template.
+        if !self._no_thread_register()
+            && self._backend != &null
             && llvm::Triple(
                 llvm::Triple::normalize(kairo::sref(self._backend->triple())),
             ).isOSBinFormatELF() {
             for *o in self._rt_objs {
-                if Path::stem_of(*o) == "thread_rt" {
-                    lk_eff->ld_flags.push(
-                        "--defsym=__kairo_tls_start=ADDR(.tdata)",
-                    )
+                var stem = Path::stem_of(*o)
+                var start = stem == "free_start" || (stem == "uefi_start" && self._freestanding())
+                if stem == "thread_rt" || start {
+                    lk_eff->tls_bounds = true
+                }
 
-                    lk_eff->ld_flags.push(
-                        "--defsym=__kairo_tls_data_end=ADDR(.tdata)+SIZEOF(.tdata)",
-                    )
-
-                    lk_eff->ld_flags.push(
-                        "--defsym=__kairo_tls_end=ADDR(.tbss)+SIZEOF(.tbss)",
-                    )
-
-                    lk_eff->ld_flags.push(
-                        "--defsym=__kairo_tls_align=MAX(ALIGNOF(.tdata),ALIGNOF(.tbss))",
-                    )
+                if start {
+                    lk_eff->tls_block = true
                 }
             }
         }

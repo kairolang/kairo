@@ -41,6 +41,8 @@
 #include <stdint.h>
 
 #include "legacy.hh"
+#include "start_tls.h"
+#include "vector_units.h"
 #if defined(__kairo_env_code16__)
 #include "arch_x86.hh"
 #endif
@@ -64,9 +66,6 @@ extern char _end[];
 __attribute__((weak)) os::bios_u8 __boot_drive     = 0xFF;
 __attribute__((weak)) os::bios_u8 __boot_partition = 0xFF;
 
-typedef void (*os_legacy_ctor)(void);
-extern os_legacy_ctor __init_array_start[] __attribute__((weak));
-extern os_legacy_ctor __init_array_end[] __attribute__((weak));
 
 #if defined(__kairo_env_code16__)
 /* The page the scheduler (thread_rt.c) starts other cores from: kept out
@@ -290,13 +289,7 @@ __asm__(".text\n"
          * does for a boot sector (DS is 0, legacy.hh) */
         "  movb %dl, __boot_drive\n"
 #endif
-        "  movl %cr0, %eax\n"
-        "  andl $-5, %eax\n"   /* EM off */
-        "  orl $2, %eax\n"     /* MP on */
-        "  movl %eax, %cr0\n"
-        "  movl %cr4, %eax\n"
-        "  orl $0x600, %eax\n" /* OSFXSR, OSXMMEXCPT */
-        "  movl %eax, %cr4\n"
+        OS_X86_SSE_ON
         "  jmp os_legacy_start_c\n");
 #else
 extern "C" int os_legacy_start(uint32_t magic, uint32_t info) noexcept { return os_legacy_start_c(magic, info); }
@@ -312,11 +305,7 @@ extern "C" int os_legacy_start_c(uint32_t magic, uint32_t info) noexcept {
     map(magic, info);
 #endif
     os_thread_boot();
-    if (__init_array_start) {
-        for (os_legacy_ctor *f = __init_array_start; f != __init_array_end; ++f) {
-            (*f)();
-        }
-    }
+    os_run_ctors();
     int status = os_legacy_main();
     /* every other thread stops with main */
     os_thread_shutdown();

@@ -32,12 +32,12 @@ pub fn kmain(magic: u32, info: usize) -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: qemu-system-x86, shell
 // RUN: rm -rf %t.sys %t.elf %t.k.elf %t.smp
-// RUN: %kairo %s --target=x86_64-unknown-none-elf --freestanding --image=multiboot2 --entry kmain -o %t.elf
+// RUN: %kairo %s --target=x86_64-unknown-none-elf --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs -fno-exceptions --image=multiboot2 --entry kmain -o %t.elf
 // RUN: %if grub-file %{ grub-file --is-x86-multiboot2 %t.elf %}
 // RUN: %if grub-file %{ grub-file --is-x86-multiboot %t.elf %}
 // RUN: od -An -tx1 -N5 %t.elf | %FileCheck %s --check-prefix=ELF
 // RUN: od -An -tx1 -j4096 -N32 %t.elf | %FileCheck %s --check-prefix=HEADER
-// RUN: %kairo %s %S/inputs/mb64_say.c -DKMAIN --target=x86_64-unknown-none-elf --freestanding --image=multiboot2 --entry kmain -o %t.k.elf
+// RUN: %kairo %s %S/inputs/mb64_say.c -DKMAIN --target=x86_64-unknown-none-elf --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs -fno-exceptions --image=multiboot2 --entry kmain -o %t.k.elf
 // RUN: python3 %S/inputs/qemu_kernel.py %t.k.elf --x86_64 --until "magic" | %FileCheck %s --check-prefix=KMAIN
 // RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
 // RUN: %kairo --sys-dir %t.sys %S/inputs/threads_smp_program.k %S/inputs/threads_smp.c -DSPREAD --target=x86_64-unknown-none-elf --image=multiboot2 -o %t.smp

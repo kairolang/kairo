@@ -160,7 +160,14 @@ extend CompilerInstance {
         // An os-layer target's runtime (UEFI, a machine with no OS) is compiled
         // from the os root's include dir too: its sources, and the headers
         // standing in for a C library, which sit in their own folder (nolibc).
+        // free_start.c reaches a hosted target too (Linux under
+        // --freestanding), where _os_include_dir is empty: stamp its dir or
+        // an edit there links the stale object
         var os_inc = self._os_include_dir()
+        if os_inc.is_empty() {
+            os_inc = self._free_start_dir()
+        }
+
         if !os_inc.is_empty() {
             var dirs: [string] = [os_inc.copy(), self._nolibc_include_dir()]
             for *dir in dirs {

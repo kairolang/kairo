@@ -14,7 +14,7 @@
 // RUN: %kairo --sys-dir %t.sys %S/inputs/threads_main_wait.k --target=i686-unknown-none-elf --image=multiboot2 -o %t.i686
 // RUN: python3 %S/inputs/qemu_kernel.py %t.i686 --until "main wait: done" | %FileCheck %s
 // RUN: python3 %S/inputs/qemu_kernel.py %t.i686 --smp 4 --until "main wait: done" | %FileCheck %s
-// RUN: %kairo %S/inputs/long_stage.c --target=i686-unknown-none-elf --freestanding --image=multiboot2 --entry stage_main -o %t.stage
+// RUN: %kairo %S/inputs/long_stage.c --target=i686-unknown-none-elf --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --image=multiboot2 --entry stage_main -o %t.stage
 // RUN: %kairo --sys-dir %t.sys %S/inputs/threads_main_wait.k --target=x86_64-unknown-none-elf --image=flat --image-base 0x400000 -o %t.x64
 // RUN: python3 %S/inputs/qemu_kernel.py %t.stage --initrd %t.x64 --x86_64 --until "main wait: done" | %FileCheck %s
 // RUN: python3 %S/inputs/qemu_kernel.py %t.stage --initrd %t.x64 --x86_64 --smp 4 --until "main wait: done" | %FileCheck %s

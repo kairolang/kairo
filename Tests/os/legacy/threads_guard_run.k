@@ -13,7 +13,7 @@
 // REQUIRES: qemu-system-x86, shell
 // RUN: rm -rf %t.sys %t.stage %t.one %t.ap
 // RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
-// RUN: %kairo %S/inputs/long_stage.c --target=i686-unknown-none-elf --freestanding --image=multiboot2 --entry stage_main -o %t.stage
+// RUN: %kairo %S/inputs/long_stage.c --target=i686-unknown-none-elf --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs --image=multiboot2 --entry stage_main -o %t.stage
 // RUN: %kairo --sys-dir %t.sys %S/inputs/guard_program.k %S/inputs/threads_smp.c %S/../uefi/inputs/canary_smp.c --target=x86_64-unknown-none-elf --image=flat --image-base 0x400000 -o %t.one
 // RUN: python3 %S/inputs/qemu_kernel.py %t.stage --initrd %t.one --x86_64 --until "thread 2" | %FileCheck %s
 // RUN: %kairo --sys-dir %t.sys %S/inputs/guard_program.k %S/inputs/threads_smp.c %S/../uefi/inputs/canary_smp.c -DAP --target=x86_64-unknown-none-elf --image=flat --image-base 0x400000 -o %t.ap

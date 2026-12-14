@@ -69,12 +69,15 @@ void os_x86_faults_uninstall(void);
 _Bool kairo_static_heap_add_region(unsigned char *ptr, size_t len);
 #endif
 
+/* thread_rt.c's, or under --freestanding this file's: the firmware's
+ * thread register back */
+void os_thread_boot_undo(void);
+
 #ifdef __KAIRO_SYSTEM_STATIC_HEAP__
 /* thread_rt.c: the firmware gate, and the counter's rate kept as boot
  * services end */
 void os_uefi_gate(void (*fn)(void *), void *arg);
 void os_thread_keep_hz(void);
-void os_thread_boot_undo(void);
 void os_thread_ebs_before(void);
 void os_thread_ebs_after(int ok);
 void os_thread_release_cores(void);
@@ -86,7 +89,6 @@ void os_la_vectors(int on); /* thread_rt.c */
  * symbol the program uses): one thread, firmware called in place. */
 static void os_uefi_gate(void (*fn)(void *), void *arg) { fn(arg); }
 static void os_thread_keep_hz(void) {}
-static void os_thread_boot_undo(void) {}
 static void os_thread_ebs_before(void) {}
 static void os_thread_ebs_after(int ok) { (void)ok; }
 static void os_thread_release_cores(void) {}
@@ -138,6 +140,15 @@ void os_uefi_vectors(int on) {
 #else
     (void)on;
 #endif
+}
+
+/* What every entry does first, after the vector units: keeps the image
+ * handle and the system table where the runtime and os::uefi find them,
+ * and points the fault vectors at the runtime's. */
+void os_uefi_enter(void *image, void *system_table) {
+    os_uefi_image        = image;
+    os_uefi_system_table = system_table;
+    os_uefi_vectors(1);
 }
 
 /* --- heap ---------------------------------------------------------------- */
@@ -655,3 +666,56 @@ __attribute__((noreturn)) void kairo_rt_signal(const unsigned char *msg, size_t 
     (void)sig;
     os_crash_report(msg, len);
 }
+
+/* --- --freestanding ------------------------------------------------------ */
+
+#ifndef __KAIRO_SYSTEM_STATIC_HEAP__
+
+/* The entry's work with no heap and no scheduler (uefi_start.c on aarch64,
+ * riscv64 and loongarch64, free_start.c on x86): this file has the TLS
+ * template, since thread_rt.c is not linked. */
+#define OS_TLS_TEMPLATE
+#define OS_TLS_WEAK_BOUNDS
+#include "start_tls.h"
+#include "vector_units.h"
+
+size_t efi_main(void *image, void *system_table);
+
+#if defined(__ELF__)
+/* The main thread's block, which the driver reserves in .bss. Weak: a link
+ * without it reads null here and the image runs with no thread register. */
+extern unsigned char __kairo_tls_block[] __attribute__((weak));
+extern unsigned char __kairo_tls_block_end[] __attribute__((weak));
+#endif
+
+void os_thread_boot_undo(void) { os_tls_main_undo(); }
+
+/* Firmware's arguments in, efi_main's status out: the vector units, the
+ * table and the vectors, the main thread's thread-local storage (on COFF in
+ * this frame, which outlives efi_main), the static constructors, efi_main,
+ * then the firmware's register and vectors back. */
+size_t os_uefi_free_start(void *image, void *system_table) {
+    os_vector_units_on();
+    os_uefi_enter(image, system_table);
+    os_tls_image(&os_tls);
+    const char *why = 0;
+#if defined(__ELF__)
+    if (__kairo_tls_block) {
+        why = os_tls_main_boot(__kairo_tls_block, (size_t)(__kairo_tls_block_end - __kairo_tls_block));
+    }
+#else
+    size_t         n   = os_tls_block_size();
+    unsigned char *mem = (unsigned char *)os_round((uintptr_t)__builtin_alloca(n + os_tls.align), os_tls.align);
+    why                = os_tls_main_boot(mem, n);
+#endif
+    if (why) {
+        kairo_rt_crash((const unsigned char *)why, strlen(why));
+    }
+    os_run_ctors();
+    size_t status = efi_main(image, system_table);
+    os_tls_main_undo();
+    os_uefi_vectors(0);
+    return status;
+}
+
+#endif

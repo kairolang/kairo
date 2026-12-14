@@ -21,6 +21,13 @@ fn main() -> i32 {
     return counter[1] as i32
 }
 
+// a bare no-OS build has no runtime to supply the crash path (SC392E)
+@crash_handler
+@no_warn(SC391W)
+fn on_crash(msg: *const u8, len: usize, code: i32) -> ! {
+    while true { }
+}
+
 // HEAD: e90400 True
 // VALUE: 4f 52 41 4b
 // BSS: error [L002E]: 16-bit code's zero-initialized statics leave less than 8 KiB of stack under the image
@@ -29,10 +36,10 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // REQUIRES: shell
 // RUN: rm -rf %t.img %t.bss %t.big %t.sys
-// RUN: %kairo %s --target=i686-unknown-none-code16 --freestanding --image=flat -o %t.img
+// RUN: %kairo %s --target=i686-unknown-none-code16 --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs -fno-exceptions --image=flat -o %t.img
 // RUN: python3 -c "import sys; d = open(sys.argv[1], 'rb').read(); print(d[:3].hex(), int.from_bytes(d[3:7], 'little') == len(d))" %t.img | %FileCheck %s --check-prefix=HEAD
 // RUN: od -An -v -tx1 %t.img | %FileCheck %s --check-prefix=VALUE
-// RUN: { %kairo %s -DBIG_BSS --target=i686-unknown-none-code16 --freestanding --image=flat -o %t.bss 2>&1 || true; } | %FileCheck %s --check-prefix=BSS
+// RUN: { %kairo %s -DBIG_BSS --target=i686-unknown-none-code16 --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs -fno-exceptions --image=flat -o %t.bss 2>&1 || true; } | %FileCheck %s --check-prefix=BSS
 // RUN: test ! -e %t.bss
 // RUN: python3 %S/../../../Scripts/sys_gen.py gen --out %t.sys
 // RUN: { %kairo --sys-dir %t.sys %S/../../sys/legacy_fs/inputs/fs_ops.k --target=i686-unknown-none-code16 -Oz --image=flat -o %t.big 2>&1 || true; } | %FileCheck %s --check-prefix=CODE

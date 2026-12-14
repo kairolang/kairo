@@ -1724,7 +1724,16 @@ pub class CompilerInstance {
 
         // Before the library: its objects are cached by this bit too.
         self._settle_global_allocator()
-        self.invocation()->lang.runtime_linked = self._runtime_sources().size() > 0
+        // free_start.c alone (an OS under --freestanding) is start code with
+        // no crash entries
+        var rt_n: usize = 0
+        for *k in self._runtime_sources() {
+            if Path(k->path).stem() != "free_start" {
+                rt_n += 1
+            }
+        }
+
+        self.invocation()->lang.runtime_linked = rt_n > 0
         if !self._link_out.is_empty() && self._links_kairo_lib() {
             if !self._kairo_lib() {
                 result.aborted = true

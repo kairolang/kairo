@@ -21,8 +21,8 @@ pub fn kmain(magic: u32, info: usize) -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: rm -f %t.elf
-// RUN: %kairo %s --target=i686-unknown-none-elf --freestanding --image=multiboot2 --entry kmain -o %t.elf
+// RUN: %kairo %s --target=i686-unknown-none-elf --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs -fno-exceptions --image=multiboot2 --entry kmain -o %t.elf
 // RUN: %if grub-file %{ grub-file --is-x86-multiboot2 %t.elf %}
 // RUN: od -An -tx1 -N5 %t.elf | %FileCheck %s --check-prefix=ELF
 // RUN: od -An -tx1 -j4096 -N24 %t.elf | %FileCheck %s --check-prefix=HEADER
-// RUN: { %kairo %s --target=i686-unknown-none-code16 --freestanding --image=multiboot2 -o %t.elf 2>&1 || true; } | %FileCheck %s --check-prefix=MODE
+// RUN: { %kairo %s --target=i686-unknown-none-code16 --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs -fno-exceptions --image=multiboot2 -o %t.elf 2>&1 || true; } | %FileCheck %s --check-prefix=MODE

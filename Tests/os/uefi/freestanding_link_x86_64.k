@@ -1,13 +1,14 @@
 // A --freestanding UEFI link with a sysroot present: the compile reads the
 // firmware headers from it, the link nothing (no library dir, no builtins
-// archive), and with no --entry and no start code the entry is efi_main.
+// archive), and with no --entry the entry is the os layer's start code,
+// which calls efi_main.
 
 ffi "c" fn efi_main(image: unsafe *void, st: unsafe *void) -> usize {
     return 0
 }
 
 // CHECK: lld-link
-// CHECK-SAME: /entry:efi_main
+// CHECK-SAME: /entry:os_free_start
 // CHECK-NOT: /libpath:
 // CHECK-NOT: libclang_rt.builtins
 
