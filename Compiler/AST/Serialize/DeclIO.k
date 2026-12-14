@@ -547,6 +547,11 @@ fn io_function_decl(ar: *ASTArchive, n: *Declarations::FunctionDecl) {
         )
 
         ar->sema_none<Declarations::FunctionDecl>(
+            n->erased_pair,
+            "FunctionDecl::erased_pair",
+        )
+
+        ar->sema_none<Declarations::FunctionDecl>(
             n->member_spec_of,
             "FunctionDecl::member_spec_of",
         )

@@ -726,6 +726,13 @@ pub class FunctionDecl
     /// value is T. Null for a function that does not panic. Codegen spells
     /// the signature from this when it is set (Speller::return_spelling).
     pub var panic_result: *Type? = null
+    /// A function split by ZstParamLowering: on the function, the twin that
+    /// holds its body with the erased `void` parameters left out; on the
+    /// twin (`is_implicit`), the function. Read by the inferences after
+    /// lowering (FnPurityCheck, ParamPassInference): the twin's body is the
+    /// user's. Null everywhere else. Written in the function's own TU, read
+    /// in the same run, so not serialized.
+    pub var erased_pair: *FunctionDecl? = null
     /// A generator that may panic: the handle it returns, `PanicYield<T,
     /// E...>` over `panic_eff` (Compiler/Spec/Panic.md#generators). Formed
     /// by PanicLowering beside `panic_result`, which stays null: a

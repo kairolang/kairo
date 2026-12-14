@@ -161,8 +161,7 @@ import AST::AttrFacts::AttrFacts
 import AST::Context::DeclContext::DeclContext
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
-    decl_extension_of,
-    decl_generic_params,
+    decl_in_generic_scope,
     decl_is_requirement,
     fn_keeps_value_params,
     is_global_storage,
@@ -205,7 +204,6 @@ import AST::Node::Declarations::{
     AbiKind,
     AdtRole,
     ClassDecl,
-    ExtensionDecl,
     FieldDecl,
     FnBodyKind,
     FunctionDecl,
@@ -1033,7 +1031,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return false
         }
 
-        if f->is_implicit || f->is_poisoned() {
+        // A ZstParamLowering twin holds the user's body: judged as written.
+        if (f->is_implicit && f->erased_pair == &null) || f->is_poisoned() {
             return false
         }
 
@@ -1087,7 +1086,7 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
             return false
         }
 
-        if self._in_generic(f) {
+        if decl_in_generic_scope(f) {
             return false
         }
 
@@ -1105,39 +1104,6 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
         }
 
         return true
-    }
-
-    /// `d` sits in a generic record or a generic extension, at any depth.
-    priv fn _in_generic(self, d: *Decl) -> bool {
-        var *ext? = decl_extension_of(d)
-        if ext != &null && decl_generic_params(ext).size() > 0 {
-            return true
-        }
-
-        var *dc?       = d->semantic_dc
-        var depth: u32 = 0
-        while dc != &null && depth < 64 {
-            var *o? = dc->owner_decl()
-            if o == &null {
-                break
-            }
-
-            if decl_generic_params(o).size() > 0 {
-                return true
-            }
-
-            if isa<ExtensionDecl>(o) {
-                var *t? = cast<ExtensionDecl>(o)->target
-                if t != &null && t->canonical != &null && unwrap!(t->canonical)->is_dependent() {
-                    return true
-                }
-            }
-
-            dc = o->semantic_dc
-            depth += 1
-        }
-
-        return false
     }
 
     /// A method of a class with a vptr: C++ may take it as an override of a

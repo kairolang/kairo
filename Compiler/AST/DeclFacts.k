@@ -2717,6 +2717,40 @@ pub fn decl_bases(d: *Decl?) -> FrozenList<Declarations::InheritEdge> {
 
 /// # Extension membership
 
+/// `d` sits in a generic record or a generic extension, at any depth: a
+/// member of a pattern, whose instances C++ re-checks.
+pub fn decl_in_generic_scope(d: *Decl) -> bool {
+    var *ext? = decl_extension_of(d)
+    if ext != &null && decl_generic_params(ext).size() > 0 {
+        return true
+    }
+
+    var *dc?       = d->semantic_dc
+    var depth: u32 = 0
+    while dc != &null && depth < 64 {
+        var *o? = dc->owner_decl()
+        if o == &null {
+            break
+        }
+
+        if decl_generic_params(o).size() > 0 {
+            return true
+        }
+
+        if isa<Declarations::ExtensionDecl>(o) {
+            var *t? = cast<Declarations::ExtensionDecl>(o)->target
+            if t != &null && t->canonical != &null && unwrap!(t->canonical)->is_dependent() {
+                return true
+            }
+        }
+
+        dc = o->semantic_dc
+        depth += 1
+    }
+
+    return false
+}
+
 /// The extension `d` was written in, or null. Lexical: an extension
 /// member's C++ home and template parameters are its extension's.
 pub fn decl_extension_of(d: *Decl?) -> *Declarations::ExtensionDecl? {

@@ -3863,6 +3863,22 @@ pub class LowerTargets {
         return "__kairo_where_" + fn_name + f"_{k}"
     }
 
+    /// # Erased `void` parameters (writer: ZstParamLowering)
+
+    /// `__kairo_erased_<fn>_<i>_<j>..`: the twin of `fn` without its `void`
+    /// parameters at positions i, j, ... Overloads that differ only in where
+    /// their `void` parameters stand get different names; any other two
+    /// twins of one name differ in their parameter types, so they are
+    /// overloads of each other, never a collision.
+    pub static fn erased_twin(const fn_name: string, const positions: [usize]) -> string {
+        var s = "__kairo_erased_" + fn_name
+        for var i: usize = 0; i < positions.size(); ++i {
+            s += f"_{positions[i]}"
+        }
+
+        return s
+    }
+
     /// # Field initializers (writer: FieldInitLowering)
 
     /// `__kairo_init_<field>`: the member function a field's initializer

@@ -143,6 +143,7 @@ import Sema::Lower::Tuple::TupleLowering
 import Sema::Lower::Unit::UnitLowering
 import Sema::Lower::VariantInit::VariantInitLowering
 import Sema::Lower::WhereDispatch::WhereDispatchLowering
+import Sema::Lower::ZstParam::ZstParamLowering
 import Sema::Resolve::AccessCheck::AccessCheck
 import Sema::Resolve::ChainBinding::ChainBinding
 import Sema::Resolve::ImportResolution::{
@@ -1170,6 +1171,15 @@ pub class Sema {
         // guards as ordinary `if` conditions, and before CopyMoveLowering,
         // which casts the forwarded MOVE parameters this pass records.
         self._lowering<WhereDispatchLowering>("WhereDispatchLowering")
+
+        // A function with a `void` parameter forwards to a twin without it,
+        // and a zero-sized argument for a `void` parameter becomes the unit.
+        // After WhereDispatchLowering, so every function is an ordinary
+        // block and no `where` member is left; before CopyMoveLowering,
+        // which casts the forwarder's MOVE arguments this pass records, and
+        // before every other body rewrite, so each meets two ordinary
+        // functions.
+        self._lowering<ZstParamLowering>("ZstParamLowering")
 
         // Fourth: a field's initializer becomes a constant on the field or the
         // body of a member function its C++ default calls. Clang takes no

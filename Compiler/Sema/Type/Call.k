@@ -1157,6 +1157,12 @@ pub class <T: type> CallTyping {
                     continue
                 }
 
+                // Admitted the same way: a zero-sized value for a `void`
+                // parameter (OverloadResolution).
+                if p->mode != ParamMode::Inout && self.dyn()->tu.zst_to_void_arg(unwrap!(a->expr)->type_, pt) {
+                    continue
+                }
+
                 self.dyn()->check_convertible(a->expr, pt)
             }
         }
@@ -4835,6 +4841,11 @@ pub class <T: type> CallTyping {
             self.dyn()->type_of(a, pt)
             if a->is_poisoned() {
                 bad = true
+                continue
+            }
+
+            // A zero-sized value for a `void` parameter: evaluated, dropped.
+            if self.dyn()->tu.zst_to_void_arg(a->type_, pt) {
                 continue
             }
 

@@ -89,6 +89,7 @@ import AST::Node::Expressions::{
     ParenExpr,
     StmtExpr,
     SubscriptExpr,
+    TupleLiteralExpr,
     TypeCastExpr,
     UnaryOperatorExpr,
     UnsafeExpr,
@@ -1100,6 +1101,14 @@ pub class LowerSynth {
         body.push(ExpressionStmt::create(self.sc->ctx, range, call))
         body.freeze_into(&blk->body)
         return ConditionalStmt::create(self.sc->ctx, range, cond, blk, &null)
+    }
+
+    /// `()`, the unit value, typed `void`.
+    fn unit(self, at: SourceRange) -> *Expr {
+        var *u = TupleLiteralExpr::create(self.sc->ctx, at)
+        u->type_          = self.sc->builtin(BuiltinKind::Void)
+        u->value_category = Expr::ValueCategory::RValue
+        return u
     }
 
     /// `({ stmts })` in place of `orig`, a prvalue of `ty`.

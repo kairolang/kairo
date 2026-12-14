@@ -46,6 +46,7 @@ pub enum LowerStep derives u8 {
     EnumLayout,
     ExprBody,
     WhereDispatch,
+    ZstParam,
     FieldInit,
     CtorInit,
     CopyMove,

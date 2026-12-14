@@ -1259,6 +1259,8 @@ codegen/crossfile/panicking/app.k	panic.lowering	cg.plan,panic.try-catch
 codegen/crossfile/panicking_generator/app.k	panic.lowering	generators,cg.plan,panic.try-catch
 codegen/crossfile/panicking_generator_stored/app.k	panic.lowering	generators,cg.plan,panic.try-catch
 codegen/crossfile/tuples/main.k	tuples	cg.plan,cxx.view
+codegen/crossfile/void_erase/diag.k	params.passing	expr.overloads,resolve.names
+codegen/crossfile/void_erase/main.k	params.passing	types.primitives,cg.plan
 codegen/crossfile/where_dispatch/main.k	where	cg.plan
 codegen/crtp_second_base_unsafe_cast.k	class.crtp	ptr.kinds,class.virtual
 codegen/crtp_second_base_unsafe_cast_reject.k	class.crtp	ptr.kinds,class.virtual
@@ -1366,6 +1368,7 @@ codegen/emit_headers_macro_guard.k	cxx.view	-
 codegen/emit_headers_macro_guard_bridge_modes.k	cxx.view	-
 codegen/emit_headers_plain_no_line.k	cxx.view	-
 codegen/emit_headers_scoped_class.k	cxx.view	alloc.scoped,alloc.create
+codegen/emit_headers_void_param.k	cxx.view	params.passing,types.primitives
 codegen/emit_headers_witness_bound.k	cxx.view	iface.witnesses,iface.conformance
 codegen/emit_kinds.k	cg.backend	drv.pipeline,drv.cli
 codegen/emit_many_tokens_one_anchor.k	pp.macros	source.locations,cg.core
@@ -2618,6 +2621,8 @@ codegen/vectors/perf.k	lib.vector	lib.bounds,cg.options
 codegen/vectors/pop_copies.k	lib.vector	life.special-members,life.destruction
 codegen/vectors/pop_moves.k	lib.vector	life.special-members,life.destruction
 codegen/void/call_statement_quiet.k	types.primitives	lower.core,cg.core
+codegen/void/erase_asm.k	params.passing	types.primitives,cg.core
+codegen/void/erase_run.k	params.passing	types.primitives,closures,lower.sequencing,cg.core
 codegen/void/params_run.k	params.passing	types.primitives,lower.sequencing,closures,cg.core
 codegen/void_main_bare_return.k	stmt.bindings	flow.control,cg.core
 codegen/where/dispatch.k	where	generics.instantiation
@@ -5456,6 +5461,7 @@ sema/types/usize_distinct.k	conv.primitive	types.primitives
 sema/types/value_arg_qualified_path.k	resolve.types	eval.constants,generics.instantiation
 sema/types/value_param_nested_type_arg_errors.k	generics.specialization	eval.constants,generics.instantiation
 sema/types/void_errors.k	types.primitives	ptr.kinds,ops.subscript,panic.sets
+sema/types/void_param_zst_arg.k	types.primitives	params.passing,expr.overloads
 sema/types/void_unit.k	types.primitives	stmt.bindings,params.passing
 sema/verify/barrier_panic_set.k	flow.control	panic.sets,closures
 sema/verify/finally_barrier.k	finally	flow.control

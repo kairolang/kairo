@@ -4088,6 +4088,13 @@ pub class OverloadResolution {
                 r = self._rank_arg(c, ra, rt, pi == ARG_PACK_TAIL, mode)
             }
 
+            // A zero-sized value for a `void` parameter: evaluated, dropped.
+            if r == ImplicitRank::None
+                && mode != ParamMode::Inout
+                && self.tu.zst_to_void_arg(a->ty, pt) {
+                r = ImplicitRank::Converted
+            }
+
             // `Box<i32>::Box(self, n)` from `class IntBox derives Box<i32>`:
             // a generic record's `self` is `Box<T>`, and unification alone
             // never looks past IntBox for it. C++ deduces against a base of

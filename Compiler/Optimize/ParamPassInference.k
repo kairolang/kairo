@@ -149,7 +149,7 @@ ffi "c++" import "llvm/ADT/DenseSet.h"
 import AST::DeclFacts::{
     decl_bases,
     decl_extension_of,
-    decl_generic_params,
+    decl_in_generic_scope,
     decl_is_imported,
     decl_is_requirement,
     param_is_type_pack,
@@ -181,7 +181,6 @@ import AST::Node::Declarations::{
     AbiKind,
     AdtRole,
     ClassDecl,
-    ExtensionDecl,
     FieldDecl,
     FnBodyKind,
     FunctionDecl,
@@ -531,7 +530,15 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     /// not a transfer, requirement, override or entry point, and not part
     /// of a generic.
     priv fn _signature_ours(self, f: *FunctionDecl) -> bool {
-        if f->is_implicit || f->is_poisoned() || f->body_kind != FnBodyKind::Block {
+        // A function ZstParamLowering split: the twin holds the user's body
+        // and parameters, the function only forwards them to it.
+        if f->erased_pair != &null && !f->is_implicit {
+            return false
+        }
+
+        if (f->is_implicit && f->erased_pair == &null)
+            || f->is_poisoned()
+            || f->body_kind != FnBodyKind::Block {
             return false
         }
 
@@ -571,7 +578,7 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             return false
         }
 
-        if self._in_generic(f) {
+        if decl_in_generic_scope(f) {
             return false
         }
 
@@ -642,7 +649,9 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
     /// A method whose signature is its own to change: see the header's
     /// -Wconst-self paragraph for each exclusion.
     priv fn _lint_method_ok(self, f: *FunctionDecl) -> bool {
-        if f->is_out_of_line() || (f->first_decl() as usize) != (f as usize) {
+        // A twin's signature is the one its user-written function declares.
+        var *w = if (f->is_implicit && f->erased_pair != &null) => (unwrap!(f->erased_pair)) else => f
+        if w->is_out_of_line() || (w->first_decl() as usize) != (w as usize) {
             return false
         }
 
@@ -760,39 +769,6 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
                 b.emit()
             }
         }
-    }
-
-    /// `d` sits in a generic record or a generic extension, at any depth.
-    priv fn _in_generic(self, d: *Decl) -> bool {
-        var *ext? = decl_extension_of(d)
-        if ext != &null && decl_generic_params(ext).size() > 0 {
-            return true
-        }
-
-        var *dc?       = d->semantic_dc
-        var depth: u32 = 0
-        while dc != &null && depth < 64 {
-            var *o? = dc->owner_decl()
-            if o == &null {
-                break
-            }
-
-            if decl_generic_params(o).size() > 0 {
-                return true
-            }
-
-            if isa<ExtensionDecl>(o) {
-                var *t? = cast<ExtensionDecl>(o)->target
-                if t != &null && t->canonical != &null && unwrap!(t->canonical)->is_dependent() {
-                    return true
-                }
-            }
-
-            dc = o->semantic_dc
-            depth += 1
-        }
-
-        return false
     }
 
     /// The program's entry point: its signature is the C runtime's.

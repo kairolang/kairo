@@ -36,7 +36,6 @@ import AST::Node::Base::{
     Expr,
     Stmt,
 }
-import AST::Node::CanonicalNodes::BuiltinKind
 import AST::Node::Casting::{
     cast,
     isa,
@@ -53,7 +52,6 @@ import AST::Node::Statements::{
     ReturnStmt,
 }
 import AST::Visitor::ASTWriter::ASTWriter
-import Location::SourceRange::SourceRange
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::SemaContext::{
@@ -114,7 +112,11 @@ pub class UnitLowering derives ASTWriter<UnitLowering> {
         var stmts = self.list_builder<*Stmt>()
         stmts.push(ExpressionStmt::create(self.ctx, n->range, out))
         stmts.push(
-            ExpressionStmt::create(self.ctx, n->range, self._unit(n->range)),
+            ExpressionStmt::create(
+                self.ctx,
+                n->range,
+                self.synth.unit(n->range),
+            ),
         )
 
         return self.synth.stmt_expr(out, &stmts, n->type_)
@@ -137,14 +139,6 @@ pub class UnitLowering derives ASTWriter<UnitLowering> {
         }
 
         return e
-    }
-
-    /// `()`, typed.
-    priv fn _unit(self, at: SourceRange) -> *Expr {
-        var *u = TupleLiteralExpr::create(self.ctx, at)
-        u->type_          = self.sc->builtin(BuiltinKind::Void)
-        u->value_category = Expr::ValueCategory::RValue
-        return u
     }
 
     /// `e` is the unit value read with no effect: `()`, or a name of a

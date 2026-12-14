@@ -45,13 +45,8 @@
 ///     no fallback; its last guarded member is called untested.
 ///
 ///   \par Forwarding
-///     Each parameter is passed on as the lvalue it is, and the C++ the
-///     candidate's parameter needs falls out of its mode: a `@move` or
-///     by-value MOVE parameter moves (EmitIR casts an lvalue to a `@move`
-///     parameter, and a by-value MOVE one is recorded in
-///     SemaContext::move_sites for CopyMoveLowering, MoveCheck's channel),
-///     `@inout` binds its `T&` as is, and a copyable value copies. Every
-///     parameter is passed once, on the one path taken.
+///     FnForward mints the candidates and writes the calls: each parameter
+///     is passed once, on the one path taken, as its mode says.
 ///
 ///   \par Generic groups (Compiler/Spec/Generics.md#where-groups-on-generic-functions)
 ///     Members equal up to their generic parameters' names (RedeclMerge
@@ -94,77 +89,34 @@ import AST::Node::Base::{
     Expr,
     Stmt,
 }
-import AST::Node::CanonicalNodes::QUAL_CONST
-import AST::Node::Casting::{
-    cast,
-    dyn_cast,
-}
 import AST::Node::Declarations::{
     FnBodyKind,
     FunctionDecl,
     ParamDecl,
 }
-import AST::Node::Expressions::CallExpr
-import AST::Node::PrimaryExpressions::{
-    ChainExpr,
-    NamedIdentExpr,
-}
 import AST::Node::Statements::{
     CompoundStmt,
     ConditionalStmt,
-    ExpressionStmt,
-    ReturnStmt,
 }
-import AST::Node::Types::ChainType
-import AST::ParamMode::ParamMode
 import AST::Visitor::ASTWriter::ASTWriter
 import Location::SourceRange::SourceRange
-import Sema::Check::ClassLifecycle::moves_on_pass
+import Sema::Lower::FnForward::{
+    DeclRemap,
+    FnForward,
+}
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
-import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
     SemaPhase,
 }
 import Sema::Type::TypeUtil::TypeUtil
-import Token::Token::Token
-
-/// A guard's parameter references, moved from its member's parameters to
-/// the dispatcher's: the i-th of `from` becomes the i-th of `to`. In place;
-/// every other node is left as it is.
-pub class WhereGuardRemap derives ASTWriter<WhereGuardRemap> {
-    pub var from: [*Decl]
-    pub var to:   [*Decl]
-
-    @copy fn WhereGuardRemap(self, const other: Self) = delete
-    @move fn WhereGuardRemap(self, other: Self) = delete
-
-    fn WhereGuardRemap(self, ctx: *ASTContext) {
-        self.ctx = ctx
-    }
-
-    fn transform_named_ident_expr(self, n: *NamedIdentExpr) -> *Expr {
-        var *out = ASTWriter<WhereGuardRemap>::transform_named_ident_expr(
-            self,
-            n,
-        )
-
-        for var i: usize = 0; i < self.from.size(); ++i {
-            if n->resolved_decl == self.from[i] {
-                n->resolved_decl = self.to[i]
-                break
-            }
-        }
-
-        return out
-    }
-}
 
 pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
     pub var  sc:    *SemaContext
     priv var tu:    TypeUtil
     priv var synth: LowerSynth
+    priv var fwd:   FnForward
 
     // Every member already given its candidate, and that candidate:
     // parallel. A member is reached once per list that holds it (a method
@@ -176,6 +128,7 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
         self.ctx   = sc->ctx
         self.tu    = TypeUtil(sc)
         self.synth = LowerSynth(sc)
+        self.fwd   = FnForward(sc)
     }
 
     fn run(self) {
@@ -268,6 +221,8 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
         }
 
         var name = self.tu.decl_name(lead)
+        // No filter: a candidate takes every parameter.
+        var every: [bool]
         // The guards, and the parameters each was written against, before
         // the candidates take the parameters away.
         var guards: [*Expr?]
@@ -278,12 +233,20 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
             m->where_clause = &null // moved: one node, one parent.
             olds.push(m->params)
             var k = self._source_rank(m, order)
-            var *c = self._mint(
+            // A generic member's candidate keeps the member's visibility:
+            // wherever the dispatcher's template is instantiated, a module
+            // header included, the candidate must be declared
+            // (Compiler/Spec/Generics.md#where-groups-on-generic-functions).
+            var vis = if (m->generic_params.size() > 0) => (m->visibility)
+                      else => VisibilityKind::Private
+            var *c = self.fwd.mint(
                 m,
                 self.synth.ident(
                     m->range,
                     LowerTargets::where_candidate(name, k),
                 ),
+                vis,
+                every,
             )
 
             self._cand.try_emplace(m, c)
@@ -291,13 +254,7 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
 
         // The lead's own parameters went to its candidate; the dispatcher
         // gets fresh ones of the same shape.
-        var fresh    = self.list_builder<*ParamDecl>()
-        var lead_old = olds[self._index_in(lead, order)]
-        for var i: usize = 0; i < lead_old.size(); ++i {
-            fresh.push(self._clone_param(lead_old[i]))
-        }
-
-        fresh.freeze_into(&lead->params)
+        self.fwd.fresh_params(lead, every)
 
         var at    = lead->range
         var *body = CompoundStmt::create(self.ctx, at)
@@ -308,7 +265,7 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
             // The last is the fallback, or the guarded member the others
             // were proven to leave every remaining value for.
             var untested = i == order.size() - 1
-            var fwd      = self._forward(lead, unwrap!(c), m->range)
+            var fwd      = self.fwd.forward(lead, unwrap!(c), m->range, every)
             if untested {
                 for var s: usize = 0; s < fwd.size(); ++s {
                     stmts.push(fwd[s])
@@ -361,202 +318,17 @@ pub class WhereDispatchLowering derives ASTWriter<WhereDispatchLowering> {
         return k
     }
 
-    priv fn _index_in(self, m: *FunctionDecl, const order: [*FunctionDecl]) -> usize {
-        for var i: usize = 0; i < order.size(); ++i {
-            if (order)[i] == m {
-                return i
-            }
-        }
-
-        kairo::std::ice_fail(
-            "WhereDispatchLowering: the lead is not in its own group",
-        )
-    }
-
-    /// A candidate: `m`'s parameters, body and contract under `name`,
-    /// private, where `m` was declared. `m` keeps nothing of either.
-    priv fn _mint(self, m: *FunctionDecl, name: Token) -> *FunctionDecl {
-        var *c = FunctionDecl::create_synth(
-            self.ctx,
-            m->range,
-            name,
-            m->semantic_dc,
-        )
-
-        c->semantic_dc = m->semantic_dc
-        c->lexical_dc  = m->lexical_dc
-        c->visibility  = VisibilityKind::Private
-        // A generic member's candidate is a template of its own: it takes
-        // the member's parameter list and clause (shared with the lead's
-        // dispatcher for the lead's candidate: the same names, the same
-        // entities its parameter types already point at). A free
-        // dispatcher calls it with the dispatcher's parameters written as
-        // its arguments (_write_args), and a method's call through `self`
-        // the same, on its `.` step (EmitIR spells them).
-        // It keeps the member's visibility: wherever the dispatcher's
-        // template is instantiated, a module header included, the candidate
-        // must be declared (Compiler/Spec/Generics.md#where-groups-on-generic-functions).
-        if m->generic_params.size() > 0 {
-            c->generic_params  = m->generic_params
-            c->requires_clause = m->requires_clause
-            c->visibility      = m->visibility
-        }
-
-        c->is_implicit = true
-        c->abi         = m->abi         // a static method's candidates are static.
-        c->modifiers   = m->modifiers
-        c->return_type = m->return_type // shared, as every minted function's is.
-        c->is_noreturn = m->is_noreturn
-        c->no_unwind   = m->no_unwind
-        // Its panic contract is the member's own (Compiler/Spec/Panic.md#crashes-are-not-panics): the set
-        // EffectPropagation solved for this body, and the written one. The
-        // dispatcher keeps the group (where_lead / where_group), whose set
-        // is the union of these.
-        c->panic_set   = m->panic_set
-        c->panic_range = m->panic_range
-        c->panic_eff   = m->panic_eff
-        c->panic_state = m->panic_state
-
-        c->params             = m->params     // moved: the body names these.
-        c->body_kind          = m->body_kind
-        c->body_block         = m->body_block
-        c->body_expr          = m->body_expr
-        c->is_this_definition = true
-
-        m->body_kind  = FnBodyKind::None
-        m->body_block = &null
-        m->body_expr  = &null
-        return c
-    }
-
-    /// A parameter of the dispatcher shaped like `p`: name, type, mode,
-    /// receiver-ness, const-ness, position. Never a default (WhereGuardCheck
-    /// gates them).
-    priv fn _clone_param(self, p: *ParamDecl) -> *ParamDecl {
-        var unsafe *q = self.ctx->alloc<ParamDecl>()
-        __builtin_copy(
-            unsafe (q as unsafe *u8),
-            unsafe (p as unsafe *const u8),
-            sizeof(ParamDecl),
-        )
-
-        q->default_val   = &null
-        q->default_thunk = &null
-        return unsafe (q as *ParamDecl)
-    }
-
     /// `g` with its references to `from` moved to `to`, by position.
     priv fn _retarget(self,
                       g:          *Expr,
                       const from: FrozenList<*ParamDecl>,
                       const to:   FrozenList<*ParamDecl>) -> *Expr {
-        var rm = WhereGuardRemap(self.ctx)
+        var rm = DeclRemap(self.ctx)
         for var i: usize = 0; i < from.size() && i < to.size(); ++i {
             rm.from.push(((from)[i]))
             rm.to.push(((to)[i]))
         }
 
         return rm.run_on_expr(g)
-    }
-
-    /// The statements that call `c` with `lead`'s parameters and leave:
-    /// `return c(args)`, or `c(args); return` when there is no value.
-    priv fn _forward(self, lead: *FunctionDecl, c: *FunctionDecl, at: SourceRange) -> [*Stmt] {
-        var args         = self.list_builder<*Expr>()
-        var recv: *Expr? = null
-        for var i: usize = 0; i < lead->params.size(); ++i {
-            var *p   = lead->params[i]
-            var *use = self._use(p, at)
-            if p->is_self {
-                recv = use
-                continue
-            }
-
-            if p->mode == ParamMode::Value && moves_on_pass(self.sc, self.tu.param_value_type(p)) {
-                self.sc->move_sites.insert(use as usize as u64)
-            }
-
-            args.push(use)
-        }
-
-        var *rt?         = self.synth.result_type(c)
-        var call: *Expr? = null
-        if recv != &null {
-            call = self.synth.member_call(at, recv, c, &args, rt)
-        } else {
-            call = self.synth.free_call(at, c, &args, rt)
-        }
-
-        if c->generic_params.size() > 0 {
-            self._write_args(lead, call)
-        }
-
-        var out: [*Stmt]
-        if self.tu.is_void(rt) || self.tu.is_never(rt) {
-            out.push(ExpressionStmt::create(self.ctx, at, call))
-            out.push(ReturnStmt::create(self.ctx, at, &null))
-        } else {
-            out.push(ReturnStmt::create(self.ctx, at, call))
-        }
-
-        return out
-    }
-
-    /// The candidate's generic arguments written on `call`'s callee: the
-    /// dispatcher's own parameters, in order (`__kairo_where_f_1<T, N>(n)`
-    /// inside `template <class T, int N> f`). The call has no instance, so
-    /// EmitIR spells these as written (_written_args_str), and nothing is
-    /// left for C++ to deduce: a type parameter no parameter's type
-    /// mentions, and a value parameter, forward as they are. The members
-    /// share the lead's parameter names (WhereGuardCheck), so the lead's
-    /// spell the candidate's too. A method's candidate call (`self.m_1<T>()`)
-    /// carries them on its one `.` step, which EmitIR writes as
-    /// `this->template m_1<T>`.
-    priv fn _write_args(self, lead: *FunctionDecl, call: *Expr) {
-        var *ce  = cast<CallExpr>(call)
-        var *id? = dyn_cast<NamedIdentExpr>(ce->callee)
-        var *ch? = dyn_cast<ChainExpr>(ce->callee)
-        if id == &null && (ch == &null || ch->steps.size() != 1) {
-            kairo::std::ice_fail(
-                "WhereDispatchLowering: a candidate call whose callee is no name and no one-step member chain",
-            )
-        }
-
-        var *rep? = NameLookup::representative(lead)
-
-        var v: [ChainType::GenericArg]
-        for var i: usize = 0; i < lead->generic_params.size(); ++i {
-            var *gp = lead->generic_params[i]
-            var a   = ChainType::GenericArg{}
-            a.name       = &null
-            a.name_range = SourceRange::invalid()
-            a.ty = unwrap!(self.sc->types->generic_param(rep, gp->index, gp->is_pack))
-            v.push(a)
-        }
-
-        var items: unsafe *ChainType::GenericArg = &null
-        if v.size() > 0 {
-            items = unsafe (unwrap!(v.data_mut()) as unsafe *ChainType::GenericArg)
-        }
-
-        if id != &null {
-            id->generic_args.from_buf(items, v.size(), self.ctx)
-        } else {
-            unwrap!(ch)->steps.get(0)->generic_args.from_buf(items, v.size(), self.ctx)
-        }
-    }
-
-    /// A read of the dispatcher's parameter `p`, typed as X types one.
-    priv fn _use(self, p: *ParamDecl, at: SourceRange) -> *Expr {
-        var *use = NamedIdentExpr::create(self.ctx, at, p->name)
-        use->resolved_decl = p
-        var *t? = self.tu.param_value_type(p)
-        if p->is_const && !p->is_self && t != &null {
-            t = self.sc->types->qualified(t, QUAL_CONST)
-        }
-
-        use->type_          = t
-        use->value_category = Expr::ValueCategory::LValue
-        return use
     }
 }
