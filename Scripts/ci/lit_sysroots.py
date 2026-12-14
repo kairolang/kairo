@@ -11,6 +11,10 @@ limit. The archive (ci-deps) holds those roots with no symlinks, so it unpacks
 the same on every runner. A root DIR already has is kept: it is the one the
 tree was built and staged with.
 
+The same script unpacks the release share (kairo-share-llvm<major>, made by
+pack_sysroots.py --share) into a tree's share/kairo: its top-level dirs are
+added the same way, one the tree already has is kept.
+
 Portable on purpose: it needs neither gh nor the zstd tool (the REST API with
 GH_TOKEN; zstd if on PATH, else the zstandard module).
 """

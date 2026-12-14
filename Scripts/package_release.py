@@ -741,6 +741,16 @@ def check_names(names, what: str) -> None:
             die(f"{what}: {n} must not ship")
 
 
+def stage_share_tree(dst: Path, share: Path, overlays: bool = True, bundled: bool = True) -> None:
+    """dst/share/kairo/{runtimes,sdk-overlays,sysroot}: what a release carries beside bin/ and
+    lib/. stage_dir and --share-only (the tree CI unpacks beside a freshly built compiler) both call it."""
+    stage_runtimes(dst)
+    if overlays:
+        stage_sdk_overlays(dst)
+    if bundled:
+        stage_share(dst, share)
+
+
 def stage_dir(triple: str, ver: str, sysroots: str, work: Path, allow_missing: set[str],
               overlays: bool = True, legacy: bool = False, share: Path = SYSROOT_SHARE) -> Path:
     name = f"kairo-{ver}-{triple}"
@@ -752,11 +762,8 @@ def stage_dir(triple: str, ver: str, sysroots: str, work: Path, allow_missing: s
     stage_lib(triple, dst)
     stage_templates(triple, dst)
     stage_scripts(dst)
-    stage_runtimes(dst)
-    if overlays:
-        stage_sdk_overlays(dst)
+    stage_share_tree(dst, share, overlays, sysroots == "bundled")
     if sysroots == "bundled":
-        stage_share(dst, share)
         stage_sysroots(triple, dst, legacy)
         check_banned(dst)
     errs = collect_licenses.collect(dst, triple)
@@ -1085,6 +1092,8 @@ def main() -> int:
                          "llvm_version is the one Lib/llvm-runtimes pins (default: build/sysroot-share)")
     ap.add_argument("--tree", type=Path,
                     help="package this release tree instead of build/<triple>/release (one triple)")
+    ap.add_argument("--share-only", type=Path, metavar="DIR",
+                    help="stage only share/kairo/{runtimes,sdk-overlays,sysroot} into DIR (no host, no archive)")
     ap.add_argument("--stage-only", action="store_true",
                     help="stage into --work and stop: no archive, no SHA256SUMS, nothing written to --out")
     ap.add_argument("--no-strip", action="store_true", help="keep debug info in bin/ (default: --strip-debug)")
@@ -1102,6 +1111,14 @@ def main() -> int:
         a.share = default_share()
     global STRIP, TREE_OVERRIDE
     STRIP = not a.no_strip
+    if a.share_only:
+        dst = a.share_only.resolve()
+        shutil.rmtree(dst, ignore_errors=True)
+        dst.mkdir(parents=True)
+        stage_share_tree(dst, a.share.resolve(), not a.no_sdk_overlays)
+        check_banned(dst)
+        log(f"staged {dst}/share/kairo")
+        return 0
     ver = version()
     if a.tree:
         if a.all or len(a.triples) != 1:

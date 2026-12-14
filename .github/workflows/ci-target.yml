@@ -9,7 +9,10 @@
 #   - this target's prebuilt cross LLVM (built from the Lib/llvm-runtimes pin),
 #   - this target's own roots (SYSROOTS_*), one archive per root, each built
 #     for the LLVM Lib/llvm-runtimes pins: the compiler refuses a root whose
-#     SYSROOT.toml records another LLVM major.
+#     SYSROOT.toml records another LLVM major,
+#   - the share a release carries beside bin/ (SHARE_*: runtimes, sdk-overlays and the
+#     ksys inputs), made by Scripts/ci/pack_sysroots.py --share for the same LLVM;
+#     the lit jobs unpack it into the tree.
 
 name: Build and test one target
 
@@ -44,6 +47,9 @@ env:
   LIT_SYSROOTS_TAG: lit-sysroots-v3-llvm23
   LIT_SYSROOTS_ARCHIVE: lit-sysroots-v3-llvm23.tar.zst
   LIT_SYSROOTS_SUMS: .github/ci/lit-sysroots-v3.sha256
+  SHARE_TAG: share-llvm23-f71528dff6e1-r1
+  SHARE_ARCHIVE: kairo-share-llvm23.tar.zst
+  SHARE_SUMS: .github/ci/share-llvm23.sha256
 
 jobs:
   # wasm-component-ld for this host tree (kld links wasm32-wasip2 components
@@ -283,6 +289,41 @@ jobs:
           python3 Scripts/ci/lit_sysroots.py --repo "$DEPS_REPO" --tag "$LIT_SYSROOTS_TAG" \
             --archive "$LIT_SYSROOTS_ARCHIVE" --sums "$LIT_SYSROOTS_SUMS" --into rel/sysroot
 
+      # A release tree carries share/kairo/{runtimes,sdk-overlays,sysroot} beside
+      # its templates; the build stages only the templates. Without them ksys has
+      # no inputs for UEFI, wasip2 or the BSDs, nor runtimes recipes for the
+      # on-demand roots. Unpacked beside the templates, kept where already there.
+      - name: Add the share inputs
+        env:
+          GH_TOKEN: ${{ secrets.CI_DEPS_TOKEN }}
+        run: |
+          python3 Scripts/ci/lit_sysroots.py --repo "$DEPS_REPO" --tag "$SHARE_TAG" \
+            --archive "$SHARE_ARCHIVE" --sums "$SHARE_SUMS" --into rel/share/kairo
+
+      # lit hands tests a trimmed environment that lacks PYTHONUTF8, and a Windows
+      # python writes its pipes in the ANSI code page, which cannot hold the
+      # non-ASCII text some tests print. A python3 ahead of the real one turns UTF-8 mode on.
+      - name: Run python3 in UTF-8 mode
+        if: runner.os == 'Windows'
+        run: |
+          mkdir -p "$RUNNER_TEMP/pyshim"
+          printf '#!/bin/sh\nPYTHONUTF8=1 exec python "$@"\n' > "$RUNNER_TEMP/pyshim/python3"
+          echo "$RUNNER_TEMP/pyshim" >> "$GITHUB_PATH"
+
+      # sys/lib_watch_unmount_run enters a user and mount namespace (unshare -rm); the
+      # Ubuntu 24.04 image blocks that for unprivileged users through AppArmor.
+      - name: Allow unprivileged user namespaces
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      # os/gen_oracle_verdicts edits a file with `sed -i EXPR FILE`; BSD sed wants a
+      # suffix argument after -i.
+      - name: Put GNU sed first
+        if: runner.os == 'macOS'
+        run: |
+          brew install gnu-sed
+          echo "$(brew --prefix gnu-sed)/libexec/gnubin" >> "$GITHUB_PATH"
+
       # Tests that run a program built for x86_64 or i686 Linux require
       # run-<triple> (Tests/lit.cfg.py), which a non-x86 Linux host has through
       # a qemu-user binfmt handler for static programs. The image's package
@@ -360,6 +401,8 @@ jobs:
           out="results/${{ inputs.target }}-${{ matrix.shard }}.json"
           log="results/${{ inputs.target }}-${{ matrix.shard }}.log"
           export KAIRO_BIN="$PWD/rel/bin/kairo${{ inputs.exe }}"
+          # tests this target is known to fail (.github/ci/known-failures.txt): lit reads LIT_XFAIL
+          export LIT_XFAIL="$(python3 Scripts/ci/known_failures.py .github/ci/known-failures.txt "${{ inputs.target }}")"
           lit @scope/scope.txt -sv -j "$(python3 -c 'import os;print(os.cpu_count())')" \
             --timeout 600 --max-time 3900 --param "filecheck=$PWD/rel/test-tools/FileCheck${{ inputs.exe }}" \
             --num-shards=${{ inputs.shards }} --run-shard=${{ matrix.shard }} \
