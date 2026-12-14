@@ -34,14 +34,14 @@ fn main() -> i32 {
 // RUN: { %kairo %s --print-cxx 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX:      enum class FileMode : unsigned char {
 // CXX-NEXT:     Read = 1, Write = 2, Exec = 4, RW = 3, };
-// CXX:      enum class Mixed : unsigned int {
+// CXX:      enum class Mixed : unsigned short {
 // CXX-NEXT:     Ok = 200, NotFound = 404, Teapot = 405, Wrapped = 44, Masked = 255, };
 // i64/u64 are `long` or `long long` by target (codegen/target_int64.k).
 // CXX:      enum class Wide : signed long{{( long)?}} {
 // CXX-NEXT:     Min ={{ ?}}(-{{ ?}}9223372036854775807 - 1), AfterMin = -{{ ?}}9223372036854775807, Neg = -{{ ?}}5, };
 // CXX:      enum class Huge : unsigned long{{( long)?}} {
 // CXX-NEXT:     Max = 18446744073709551615u, Top = 18446744073709551614u, };
-// CXX:      enum class Plain : unsigned int {
+// CXX:      enum class Plain : unsigned char {
 // CXX-NEXT:     A, B, C, };
 // CXX:      enum class Ops : signed int {
 // CXX-NEXT:     Ones = -{{ ?}}1, Low = 255, Floor = -{{ ?}}3, Flip = -{{ ?}}2, Prod = -{{ ?}}12, Mix = 252, };
