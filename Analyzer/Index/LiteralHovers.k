@@ -44,6 +44,7 @@ import Lexer::Immediate::{
 }
 import Location::SourceRange::SourceRange
 import Sema::Check::ConstEval::ConstEval
+import Sema::Lower::FString::FStringLowering
 import Token::TokenKind::TokenKind
 
 /// How much of a decoded string or byte string a hover shows.
@@ -383,11 +384,22 @@ extend IndexWalker {
 
         var md = self.lit_head_(n->range, n)
         if n->is_format() {
-            // The text is built when the program runs: only the shape is known.
-            md += "\n\nformat string with " + lit_count(n->hole_count(), "hole")
-            md += ": each `{...}` is formatted into the text at run time"
-            if n->is_raw() {
-                md += "; the `r` prefix keeps backslashes as written"
+            md += "\n\nformat string"
+            // The size is what the lowering reserves: its own bound, so the
+            // two cannot drift. Holes Sema did not type have no bound.
+            if (self.sc != &null)
+                && !n->is_poisoned()
+                && (n->type_ != &null)
+                && (n->parts.size() > 0)
+                && (n->fmt_holes.size() == n->parts.size()) {
+                var fl = FStringLowering(unwrap!(self.sc))
+                md += ", size " + lit_count(fl.static_bound(n) as usize, "byte")
+                for var i: usize = 0; i < n->fmt_holes.size(); ++i {
+                    if fl.adds_len(n->fmt_holes.get(i)) {
+                        md += " plus the length of each string hole"
+                        break
+                    }
+                }
             }
 
             self.lit_row_(n->range, md)

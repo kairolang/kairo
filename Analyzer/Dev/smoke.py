@@ -4019,7 +4019,7 @@ def literal_hovers(exe, base):
     v, h = hv('r"a', 2)
     check(label + "a raw string: the prefix keeps backslashes", "4 bytes, 4 characters" in v and "the `r` prefix keeps backslashes" in v, h)
     v, h = hv('f"n', 3)
-    check(label + "a format string: its holes", "format string with 1 hole" in v, h)
+    check(label + "a format string: the bytes its buffer reserves", "format string, size 8 bytes" in v and "hole" not in v, h)
     v, h = hv("{a}", 1)
     check(label + "a name in a format string's hole keeps its own hover", "var a: u8" in v and "(literal)" not in v, h)
     v, h = hv('b"\\x', 3)

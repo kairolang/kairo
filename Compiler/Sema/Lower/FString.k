@@ -145,7 +145,7 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     /// far: its FunctionDecl::fmt_deps. A closure's count as its function's.
     priv var _deps: [*Type]
 
-    fn FStringLowering(self, sc: *SemaContext) {
+    pub fn FStringLowering(self, sc: *SemaContext) {
         self.sc    = sc
         self.ctx   = sc->ctx
         self.tu    = TypeUtil(sc)
@@ -263,13 +263,8 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
 
         // The static bound comes first: a hole put at its turn sizes the
         // buffer before the later holes are bound.
-        var bound: u64 = 0
-        for var i: usize = 0; i < n->parts.size(); ++i {
-            bound += self._max_bytes(n->fmt_holes.get(i), n->parts[i])
-        }
-
+        var bound      = self.static_bound(n)
         var text: [u8]
-        self._collect_text(n, &text, &bound) // adds every literal byte to the bound too.
 
         var buf:  *VariableDecl? = null
         var done: usize          = 0    // holes put so far.
@@ -1014,6 +1009,28 @@ pub class FStringLowering derives ASTWriter<FStringLowering> {
     }
 
     /// # the bound
+
+    /// The bytes the buffer reserves before any string's run-time `len`:
+    /// each hole's widest print plus every literal byte. kals shows this
+    /// number on hover, so it must stay the one `_buffer` is given.
+    /// Needs a checked f-string with at least one hole.
+    pub fn static_bound(self, n: *StringLiteralExpr) -> u64 {
+        var bound: u64 = 0
+        for var i: usize = 0; i < n->parts.size(); ++i {
+            bound += self._max_bytes(n->fmt_holes.get(i), n->parts[i])
+        }
+
+        var text: [u8]
+        self._collect_text(n, &text, &bound)
+        return bound
+    }
+
+    /// Whether hole `h`'s run-time string `len` joins the reserve: a string,
+    /// or a `repr()` / `op as` result. A deferred hole is the instance's and
+    /// only grows the buffer. Must match the holes step 1 pushes to `lens`.
+    pub fn adds_len(self, h: *FormatHole) -> bool {
+        return !h->deferred && ((h->conv != &null) || (h->kind == FormatKind::String))
+    }
 
     /// The pointee's spelling for `{p}`, the value's for the address form.
     priv fn _ptr_name(self, e: *Expr) -> string {
