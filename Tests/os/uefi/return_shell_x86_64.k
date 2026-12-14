@@ -19,6 +19,6 @@
 // REQUIRES: sysroot-x86_64-uefi
 // RUN: rm -rf %t.esp && mkdir -p %t.esp
 // RUN: %kairo %S/inputs/return_program.k --target=x86_64-unknown-uefi -o %t.esp/ret.efi
-// RUN: %kairo %S/inputs/gates_probe.k %S/inputs/gates_probe.c --target=x86_64-unknown-uefi --no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs -fno-exceptions -o %t.esp/probe.efi
+// RUN: %kairo %S/inputs/gates_probe.k %S/inputs/gates_probe.c --target=x86_64-unknown-uefi --freestanding -o %t.esp/probe.efi
 // RUN: printf 'fs0:\r\nprobe.efi\r\nret.efi\r\nprobe.efi\r\nret.efi\r\nprobe.efi\r\necho shell still here\r\nreset -s\r\n' > %t.esp/startup.nsh
 // RUN: %if uefi-run-x86_64 %{ %uefi_run x86_64 %t.esp/probe.efi --files %t.esp --until "shell still here" --send "ESC to exit" '\x1b[B\x1b[B\r' | %FileCheck %s %}
