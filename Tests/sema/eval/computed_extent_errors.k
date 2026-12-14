@@ -26,12 +26,9 @@ fn main() -> i32 {
 // call or an eval constant that does not fold is accepted anywhere: in a
 // declaration's type (a field, a parameter, a dependent one) EmitPlan
 // defines what it names ahead of the declaration (lines 6, 9 and 12 are
-// fine). A call of a function that is not `eval` is an error with a
-// fix-it; a run-time variable is one too.
+// fine). In a local's type a call of a function that is not `eval`, or a
+// run-time variable, makes a runtime array (lines 19 and 20); as a generic
+// value argument it is an error with a fix-it.
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK: computed_extent_errors.k:19:18: error [SC192E]: an array length can call only 'eval' functions; 'plain' is not 'eval'
-// CHECK-NEXT: fix-it:"{{.*}}computed_extent_errors.k":{2:1-2:1}:"eval "
-// CHECK-NEXT: computed_extent_errors.k:2:1: note [SC192N]: 'plain' is declared here
-// CHECK: computed_extent_errors.k:20:18: error [SC192E]: an array length must be an 'eval' constant; 'n' is a variable
 // CHECK: computed_extent_errors.k:21:17: error [SC192E]: a generic value argument can call only 'eval' functions; 'plain' is not 'eval'

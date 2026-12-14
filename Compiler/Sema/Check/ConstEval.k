@@ -58,6 +58,7 @@ import AST::Context::SymbolTable::DeclName
 import AST::ExprFacts::{
     lane_query_of,
     lane_query_value,
+    runtime_size_base,
 }
 import AST::Node::Base::{
     Decl,
@@ -150,6 +151,10 @@ pub class ConstEval {
     /// (`Plain<i32>::K`). The fold reads the pattern's member and never
     /// the list: a caller whose value is a computed one checks it.
     pub var listed_paths: [*ChainExpr]
+    /// Locals a caller proved are never written after their initializer
+    /// (ExtentFold): read as constants, like a `const`. Empty for every
+    /// other caller, so what compiles never depends on it.
+    pub var frozen: [*Decl]
 
     /// The enum whose discriminant is being evaluated, and the defining
     /// variant's position in it; null outside a discriminant.
@@ -280,6 +285,21 @@ pub class ConstEval {
 
         *extent = arr->size_bits as u64
         return which
+    }
+
+    /// `e` is `a.size()` on a runtime array named bare (a local or a
+    /// parameter): `a`'s declaration, else null. Its value is the length
+    /// `a` was built with, which nothing changes.
+    fn runtime_size_of(self, e0: *Expr?) -> *Decl? {
+        var *x? = dyn_cast_if_present<NamedIdentExpr>(
+            self.tu.strip_parens(runtime_size_base(e0)),
+        )
+
+        if x == &null || x->resolved_decl == &null {
+            return &null
+        }
+
+        return x->resolved_decl
     }
 
     /// `e` names storage, and reading it runs nothing: a name, a field path
@@ -1273,6 +1293,16 @@ pub class ConstEval {
         return self.wrap(v, self.tu.int_bits(u), self.tu.is_signed_int(u))
     }
 
+    priv fn _is_frozen(self, d: *Decl?) -> bool {
+        for var i: usize = 0; i < self.frozen.size(); ++i {
+            if self.frozen[i] == d {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// A name: a `const` / `eval` variable, or a variant above the one
     /// being defined.
     priv fn _ref(self, at: *Expr, d: *Decl?, depth: u32) -> IntConst {
@@ -1297,7 +1327,7 @@ pub class ConstEval {
 
         if vd != &null {
             var nm = self.tu.decl_name(d)
-            if !vd->is_const() && !vd->is_eval() {
+            if !vd->is_const() && !vd->is_eval() && !self._is_frozen(d) {
                 return self._fail(
                     at,
                     f"'{nm}' is a variable; only a 'const' or 'eval' name is a constant",

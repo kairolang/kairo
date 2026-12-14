@@ -1157,6 +1157,23 @@ extend EmitIR {
         }
 
         var *fa = cast<FixedArrayType>(have)
+        // a runtime array carries its length: `View(a.data, a.len)`, the
+        // array evaluated once
+        if fa->runtime_extent {
+            self._cg->out()->spell(
+                e->range,
+                "::" + LowerTargets::rta_as_view() + "<" + self._view_type(
+                    unwrap!(want),
+                    subst,
+                    fa->element,
+                ) + ">(",
+            )
+
+            self.emit(e)
+            self._cg->out()->spell(e->range, ")")
+            return true
+        }
+
         var ext = self._spell.array_extent(fa)
         // a temporary array (a list literal operand, `a == [1, 2]`) has no
         // address to take: `&(tmp)[0]` is ill-formed, the decay is not and

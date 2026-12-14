@@ -34,8 +34,8 @@ priv fn fail_text(buf: unsafe *u8, at: usize, const s: string) -> usize {
     }
 
     unsafe {
-        var unsafe *src = s.data() as unsafe *const u8
-        var i: usize = 0
+        var unsafe *src       = s.data() as unsafe *const u8
+        var        i:   usize = 0
         while i < n {
             buf[at + i] = src[i]
             i += 1
@@ -59,8 +59,8 @@ priv fn fail_byte(buf: unsafe *u8, at: usize, b: u8) -> usize {
 
 priv fn fail_num(buf: unsafe *u8, at: usize, v: usize) -> usize {
     var digits: [u8; 24]
-    var k: usize = 0
-    var x = v
+    var k:      usize    = 0
+    var x                = v
     loop {
         digits[k] = ('0' as u8) + (x % 10) as u8
         k += 1
@@ -92,7 +92,7 @@ prot fn index_fail(i: usize, len: usize) -> ! {
     var buf: [u8; FAIL_BUF]
     unsafe {
         var unsafe *b = &buf[0] as unsafe *u8
-        var at        = fail_text(b, 0, "index")
+        var        at = fail_text(b, 0, "index")
         at = fail_byte(b, at, ' ' as u8)
         at = fail_num(b, at, i)
         at = fail_text(b, at, " is out of bounds for length ")
@@ -106,7 +106,7 @@ prot fn range_fail(lo: usize, hi: usize, len: usize) -> ! {
     var buf: [u8; FAIL_BUF]
     unsafe {
         var unsafe *b = &buf[0] as unsafe *u8
-        var at        = fail_text(b, 0, "range")
+        var        at = fail_text(b, 0, "range")
         at = fail_byte(b, at, ' ' as u8)
         at = fail_num(b, at, lo)
         at = fail_text(b, at, "..")
@@ -123,7 +123,7 @@ prot fn char_boundary_fail(i: usize, len: usize) -> ! {
     var buf: [u8; FAIL_BUF]
     unsafe {
         var unsafe *b = &buf[0] as unsafe *u8
-        var at        = fail_text(b, 0, "index")
+        var        at = fail_text(b, 0, "index")
         at = fail_byte(b, at, ' ' as u8)
         at = fail_num(b, at, i)
         at = fail_text(b, at, " is not on a char boundary of text of length ")
@@ -139,7 +139,7 @@ prot fn key_missing_fail() -> ! {
     var buf: [u8; FAIL_BUF]
     unsafe {
         var unsafe *b = &buf[0] as unsafe *u8
-        var at        = fail_text(b, 0, "key is not in the map")
+        var        at = fail_text(b, 0, "key is not in the map")
         __builtin_crash_abort(b as *const u8, at)
     }
 }
@@ -162,14 +162,16 @@ priv fn range_inclusive_end(hi: usize) -> usize {
 priv inline fn range_end(const r: Range<usize>, len: usize) -> usize {
     var hi = r.end
     if r.inclusive {
-        @unlikely if hi >= len {
+        @unlikely
+        if hi >= len {
             range_fail(r.begin, range_inclusive_end(hi), len)
         }
 
         hi += 1
     }
 
-    @unlikely if r.begin > hi || hi > len {
+    @unlikely
+    if r.begin > hi || hi > len {
         range_fail(r.begin, hi, len)
     }
 
@@ -177,7 +179,8 @@ priv inline fn range_end(const r: Range<usize>, len: usize) -> usize {
 }
 
 priv inline fn range_from_begin(const r: RangeFrom<usize>, len: usize) -> usize {
-    @unlikely if r.begin > len {
+    @unlikely
+    if r.begin > len {
         range_fail(r.begin, len, len)
     }
 
@@ -187,14 +190,16 @@ priv inline fn range_from_begin(const r: RangeFrom<usize>, len: usize) -> usize 
 priv inline fn range_to_end(const r: RangeTo<usize>, len: usize) -> usize {
     var hi = r.end
     if r.inclusive {
-        @unlikely if hi >= len {
+        @unlikely
+        if hi >= len {
             range_fail(0, range_inclusive_end(hi), len)
         }
 
         hi += 1
     }
 
-    @unlikely if hi > len {
+    @unlikely
+    if hi > len {
         range_fail(0, hi, len)
     }
 
@@ -317,6 +322,7 @@ extend <T> SliceIter<T> impl DoubleEnded {
             return p as *const T
         }
     }
+
     inline fn next_back(self) -> (*const T)? {
         unsafe {
             if self.lo == self.hi {
@@ -418,6 +424,7 @@ extend <T> SliceIterMut<T> impl DoubleEnded {
             return p as *T
         }
     }
+
     inline fn next_back(self) -> (*T)? {
         unsafe {
             if self.lo == self.hi {
@@ -498,7 +505,8 @@ pub class <T> Slice {
     }
 
     @hot_path pub fn op []  (const self, i: usize) -> *const T { // checked
-        @unlikely if i >= self.len {
+        @unlikely
+        if i >= self.len {
             index_fail(i, self.len)
         }
 
@@ -508,7 +516,8 @@ pub class <T> Slice {
     }
 
     @hot_path pub fn op []= (self, i: usize) -> *T { // checked
-        @unlikely if i >= self.len {
+        @unlikely
+        if i >= self.len {
             index_fail(i, self.len)
         }
 
@@ -558,11 +567,13 @@ pub class <T> Slice {
     // Everything that writes is a member of the primary, so the `const`
     // specialization below does not have it.
     pub fn swap(self, i: usize, j: usize) {
-        @unlikely if i >= self.len {
+        @unlikely
+        if i >= self.len {
             index_fail(i, self.len)
         }
 
-        @unlikely if j >= self.len {
+        @unlikely
+        if j >= self.len {
             index_fail(j, self.len)
         }
 
@@ -580,7 +591,11 @@ pub class <T> Slice {
     }
 
     pub fn sort_by(self, cmp: fn(*const T, *const T) -> Ordering) {
-        sort_stable_alloc<T, SortFnLess<T>>(self.base(), self.len, SortFnLess<T>(cmp))
+        sort_stable_alloc<T, SortFnLess<T>>(
+            self.base(),
+            self.len,
+            SortFnLess<T>(cmp),
+        )
     }
 
     pub fn <K impl Ord> sort_by_key(self, key: fn(*const T) -> K) {
@@ -616,7 +631,8 @@ pub class <T> Slice {
     }
 
     pub fn split_at_mut(self, i: usize) -> ([T;], [T;]) {
-        @unlikely if i > self.len {
+        @unlikely
+        if i > self.len {
             range_fail(0, i, self.len)
         }
 
@@ -640,8 +656,8 @@ pub class <T> Slice {
     pub fn to_vec(const self) -> [T]   requires T impl Copyable {
         var out: [T]
         out.reserve(self.len)
-        var unsafe *p = self.cbase()
-        var i: usize  = 0
+        var unsafe *p       = self.cbase()
+        var        i: usize = 0
         unsafe {
             while i < self.len {
                 out.push(p[i].copy())
@@ -718,7 +734,8 @@ pub class <T> Slice<const T> {
     }
 
     @hot_path pub fn op [] (const self, i: usize) -> *const T { // checked
-        @unlikely if i >= self.len {
+        @unlikely
+        if i >= self.len {
             index_fail(i, self.len)
         }
 
@@ -748,8 +765,8 @@ pub class <T> Slice<const T> {
     pub fn to_vec(const self) -> [T]   requires T impl Copyable {
         var out: [T]
         out.reserve(self.len)
-        var unsafe *p = self.cbase()
-        var i: usize  = 0
+        var unsafe *p       = self.cbase()
+        var        i: usize = 0
         unsafe {
             while i < self.len {
                 out.push(p[i].copy())
@@ -829,7 +846,8 @@ extend <T> Slice<T> {
     }
 
     pub fn split_at(const self, i: usize) -> ([const T;], [const T;]) {
-        @unlikely if i > self.len {
+        @unlikely
+        if i > self.len {
             range_fail(0, i, self.len)
         }
 
@@ -840,7 +858,8 @@ extend <T> Slice<T> {
     }
 
     pub fn windows(const self, n: usize) -> yield [const T;] {
-        @unlikely if n == 0 {
+        @unlikely
+        if n == 0 {
             index_fail(0, 0)
         }
 
@@ -850,9 +869,9 @@ extend <T> Slice<T> {
             return
         }
 
-        var unsafe *p    = self.cbase()
-        var i:    usize  = 0
-        var last: usize  = self.len - n
+        var unsafe *p          = self.cbase()
+        var        i:    usize = 0
+        var        last: usize = self.len - n
         while i <= last {
             unsafe {
                 yield Slice<const T>(p + i, n)
@@ -863,12 +882,13 @@ extend <T> Slice<T> {
     }
 
     pub fn chunks(const self, n: usize) -> yield [const T;] {
-        @unlikely if n == 0 {
+        @unlikely
+        if n == 0 {
             index_fail(0, 0)
         }
 
-        var unsafe *p = self.cbase()
-        var i: usize  = 0
+        var unsafe *p       = self.cbase()
+        var        i: usize = 0
         while i < self.len {
             var m = self.len - i
             if m > n {
@@ -908,7 +928,7 @@ extend <T impl Eq> Slice<T> {
 
     pub fn last_index_of(const self, const v: T) -> usize? {
         var unsafe *p = self.cbase()
-        var i         = self.len
+        var        i  = self.len
         unsafe {
             while i > 0 {
                 i -= 1
@@ -937,11 +957,7 @@ extend <T impl Eq> Slice<T> {
         }
 
         unsafe {
-            return slice_eq<T>(
-                self.cbase() + (self.len - n),
-                p.first_(),
-                n,
-            )
+            return slice_eq<T>(self.cbase() + (self.len - n), p.first_(), n)
         }
     }
 
@@ -956,8 +972,8 @@ extend <T impl Eq> Slice<T> {
 
 extend <T impl Ord> Slice<T> {
     pub fn is_sorted(const self) -> bool {
-        var unsafe *p = self.cbase()
-        var i: usize  = 1
+        var unsafe *p       = self.cbase()
+        var        i: usize = 1
         unsafe {
             while i < self.len {
                 if (p[i] <=> p[i - 1]) == Ordering::Less {
@@ -1014,10 +1030,10 @@ priv fn <T impl Eq> slice_find(p: unsafe *const T, n: usize, v: *const T) -> usi
             // Blocks of a fixed length with no exit inside, so the compare
             // vectorizes; the hit is then located inside its block.
             eval SLICE_FIND_BLOCK: usize = 32
-            var i: usize = 0
+            var  i:                usize = 0
             while i + SLICE_FIND_BLOCK <= n {
-                var hit = false
-                var k: usize = 0
+                var hit       = false
+                var k:  usize = 0
                 while k < SLICE_FIND_BLOCK {
                     hit |= p[i + k] == *v
                     k += 1
@@ -1061,7 +1077,11 @@ priv fn <T impl Eq> slice_eq(a: unsafe *const T, b: unsafe *const T, n: usize) -
 
     unsafe {
         eval if slice_bytewise_eq<T>() {
-            return __builtin_compare_mem(a as unsafe *const u8, b as unsafe *const u8, n * sizeof T) == 0
+            return __builtin_compare_mem(
+                a as unsafe *const u8,
+                b as unsafe *const u8,
+                n * sizeof T,
+            ) == 0
         } else {
             var i: usize = 0
             while i < n {
@@ -1215,8 +1235,8 @@ priv eval fn <T> sort_shift_by_element() -> bool {
 /// destroy.
 priv eval fn <T> sort_insert_by_shift() -> bool {
     return __builtin_is_trivially_relocatable<T>()
-           && (sizeof T <= 2 * sizeof usize
-               || (__builtin_is_trivially_copyable<T>() && sizeof T <= SORT_REGISTER_BYTES))
+        && (sizeof T <= 2 * sizeof usize
+            || (__builtin_is_trivially_copyable<T>() && sizeof T <= SORT_REGISTER_BYTES))
 }
 
 /// True when the partition classifies whole blocks without branching on the
@@ -1251,7 +1271,11 @@ priv inline fn <T> sort_reloc_n(dst: unsafe *T, src: unsafe *T, n: usize) {
     unsafe {
         eval if __builtin_is_trivially_relocatable<T>() {
             if n != 0 {
-                __builtin_copy(dst as unsafe *u8, src as unsafe *const u8, n * sizeof T)
+                __builtin_copy(
+                    dst as unsafe *u8,
+                    src as unsafe *const u8,
+                    n * sizeof T,
+                )
             }
         } else {
             var i: usize = 0
@@ -1295,7 +1319,10 @@ priv inline fn <T> sort_swap(a: unsafe *T, b: unsafe *T, tmp: unsafe *T) {
 /// Swaps two distinct elements.
 priv fn <T> sort_swap_one(a: unsafe *T, b: unsafe *T) {
     unsafe {
-        var unsafe *tmp = sort_tmp<T>(__builtin_alloca(sort_tmp_bytes<T>()) as unsafe *u8)
+        var unsafe *tmp = sort_tmp<T>(
+            __builtin_alloca(sort_tmp_bytes<T>()) as unsafe *u8,
+        )
+
         sort_swap<T>(a, b, tmp)
     }
 }
@@ -1310,8 +1337,11 @@ priv fn <T> sort_swap_one(a: unsafe *T, b: unsafe *T) {
 @no_inline
 priv fn <T> sort_revswap(a: unsafe *T, b: unsafe *T, n: usize) {
     unsafe {
-        var unsafe *tmp = sort_tmp<T>(__builtin_alloca(sort_tmp_bytes<T>()) as unsafe *u8)
-        var i: usize    = 0
+        var unsafe *tmp = sort_tmp<T>(
+            __builtin_alloca(sort_tmp_bytes<T>()) as unsafe *u8,
+        )
+
+        var i: usize = 0
         while i < n {
             sort_swap<T>(a + i, b + (n - 1 - i), tmp)
             i += 1
@@ -1350,7 +1380,10 @@ priv fn <T> sort_rotate_left(base: unsafe *T, n: usize, mid: usize) {
         eval if sizeof T > 32 {
             // One relocation per element: each cycle of the permutation is
             // walked once through the temporary.
-            var unsafe *tmp = sort_tmp<T>(__builtin_alloca(sort_tmp_bytes<T>()) as unsafe *u8)
+            var unsafe *tmp = sort_tmp<T>(
+                __builtin_alloca(sort_tmp_bytes<T>()) as unsafe *u8,
+            )
+
             var cycles       = sort_gcd(n, mid)
             var start: usize = 0
             while start < cycles {
@@ -1409,10 +1442,16 @@ priv fn <T> sort_rotate(base: unsafe *T, n: usize, k: isize) {
 
 /// Sorts `[0, n)` given that `[0, sorted)` is sorted. `1 <= sorted <= n`.
 /// Stable.
-priv fn <T, C impl SortLess<T>> sort_insertion(base: unsafe *T, sorted: usize, n: usize, const c: C) {
+priv fn <T, C impl SortLess<T>> sort_insertion(base:    unsafe *T,
+                                               sorted:  usize,
+                                               n:       usize,
+                                               const c: C) {
     unsafe {
-        var unsafe *tmp = sort_tmp<T>(__builtin_alloca(sort_tmp_bytes<T>()) as unsafe *u8)
-        var i           = sorted
+        var unsafe *tmp = sort_tmp<T>(
+            __builtin_alloca(sort_tmp_bytes<T>()) as unsafe *u8,
+        )
+
+        var i = sorted
         while i < n {
             if c.lt(&base[i], &base[i - 1]) {
                 sort_reloc<T>(tmp, base + i)
@@ -1450,10 +1489,10 @@ priv fn <T, C impl SortLess<T>> sort_insertion(base: unsafe *T, sorted: usize, n
 // --- unstable sort: introsort -----------------------------------------------
 
 priv inline fn <T, C impl SortLess<T>> sort_sift_down(base:    unsafe *T,
-                                                 start:   usize,
-                                                 n:       usize,
-                                                 const c: C,
-                                                 tmp:     unsafe *T) {
+                                                      start:   usize,
+                                                      n:       usize,
+                                                      const c: C,
+                                                      tmp:     unsafe *T) {
     var root = start
     unsafe {
         loop {
@@ -1478,7 +1517,10 @@ priv inline fn <T, C impl SortLess<T>> sort_sift_down(base:    unsafe *T,
 
 priv fn <T, C impl SortLess<T>> sort_heap(base: unsafe *T, n: usize, const c: C) {
     unsafe {
-        var unsafe *tmp = sort_tmp<T>(__builtin_alloca(sort_tmp_bytes<T>()) as unsafe *u8)
+        var unsafe *tmp = sort_tmp<T>(
+            __builtin_alloca(sort_tmp_bytes<T>()) as unsafe *u8,
+        )
+
         if n < 2 {
             return
         }
@@ -1501,10 +1543,10 @@ priv fn <T, C impl SortLess<T>> sort_heap(base: unsafe *T, n: usize, const c: C)
 /// The index of the median of the elements at `a`, `b` and `d`. Compares
 /// only; nothing moves.
 priv inline fn <T, C impl SortLess<T>> sort_median3(base:    unsafe *T,
-                                               a:       usize,
-                                               b:       usize,
-                                               d:       usize,
-                                               const c: C) -> usize {
+                                                    a:       usize,
+                                                    b:       usize,
+                                                    d:       usize,
+                                                    const c: C) -> usize {
     unsafe {
         var x = c.lt(&base[a], &base[b])
         var y = c.lt(&base[a], &base[d])
@@ -1524,11 +1566,11 @@ priv inline fn <T, C impl SortLess<T>> sort_median3(base:    unsafe *T,
 /// length of each eighth. A pivot this close to the median saves more
 /// comparisons in the partitions below it than its choice costs.
 priv fn <T, C impl SortLess<T>> sort_median3_rec(base:    unsafe *T,
-                                            a:       usize,
-                                            b:       usize,
-                                            d:       usize,
-                                            n:       usize,
-                                            const c: C) -> usize {
+                                                 a:       usize,
+                                                 b:       usize,
+                                                 d:       usize,
+                                                 n:       usize,
+                                                 const c: C) -> usize {
     var ia = a
     var ib = b
     var id = d
@@ -1676,11 +1718,23 @@ priv macro sort_block_tier!(BLOCK) {
 /// than `n` whatever the comparator answers.
 priv fn <T, C impl SortLess<T>> sort_partition(base: unsafe *T, n: usize, const c: C) -> usize {
     unsafe {
-        var unsafe *tmp = sort_tmp<T>(__builtin_alloca(sort_tmp_bytes<T>()) as unsafe *u8)
-        var unsafe *pv  = sort_tmp<T>(__builtin_alloca(sort_tmp_bytes<T>()) as unsafe *u8)
+        var unsafe *tmp = sort_tmp<T>(
+            __builtin_alloca(sort_tmp_bytes<T>()) as unsafe *u8,
+        )
+
+        var unsafe *pv = sort_tmp<T>(
+            __builtin_alloca(sort_tmp_bytes<T>()) as unsafe *u8,
+        )
+
         var n8 = n / 8
-        var at = (if n >= SORT_PSEUDO_MEDIAN_MIN
-                  => sort_median3_rec<T, C>(base, 0, 4 * n8, 7 * n8, n8, c)
+        var at = (if n >= SORT_PSEUDO_MEDIAN_MIN => sort_median3_rec<T, C>(
+                      base,
+                      0,
+                      4 * n8,
+                      7 * n8,
+                      n8,
+                      c,
+                  )
                   else => sort_median3<T, C>(base, 0, 4 * n8, 7 * n8, c))
 
         // The pivot sits at index 0, which the scans below never reach.
@@ -1697,8 +1751,8 @@ priv fn <T, C impl SortLess<T>> sort_partition(base: unsafe *T, n: usize, const 
         var i: usize = 1
         var j        = n - 1
         eval if sort_block_partition<T>() {
-            var flags:  [u8; SORT_BLOCK]
-            var unsafe *fl = &flags[0] as unsafe *u8
+            var        flags: [u8; SORT_BLOCK]
+            var unsafe *fl                     = &flags[0] as unsafe *u8
             {
                 sort_block_tier!(SORT_BLOCK)
             }
@@ -1832,11 +1886,11 @@ priv inline fn <T> sort_count(lo: unsafe *const T, hi: unsafe *const T) -> usize
 /// unpredictable, and the marked form takes about a quarter more
 /// instructions per element than the branch, though it mispredicts less.
 priv fn <T, C impl SortLess<T>> sort_merge(base:    unsafe *T,
-                                      s:       usize,
-                                      n1:      usize,
-                                      n2:      usize,
-                                      const c: C,
-                                      scratch: unsafe *T) {
+                                           s:       usize,
+                                           n1:      usize,
+                                           n2:      usize,
+                                           const c: C,
+                                           scratch: unsafe *T) {
     unsafe {
         var a = base + s
         var b = a + n1
@@ -1944,10 +1998,10 @@ priv fn sort_node_power(s1: usize, n1: usize, n2: usize, n: usize) -> u32 {
 /// Stable sort of `[0, n)`; `first` is the length of the run at index 0, as
 /// `sort_next_run` returns it. `scratch` holds `n / 2` elements.
 priv fn <T, C impl SortLess<T>> sort_merge_runs(base:    unsafe *T,
-                                           n:       usize,
-                                           first:   usize,
-                                           const c: C,
-                                           scratch: unsafe *T) {
+                                                n:       usize,
+                                                first:   usize,
+                                                const c: C,
+                                                scratch: unsafe *T) {
     var run_start: [usize; SORT_RUN_STACK]
     var run_len:   [usize; SORT_RUN_STACK]
     var run_power: [u32; SORT_RUN_STACK]
@@ -1967,7 +2021,13 @@ priv fn <T, C impl SortLess<T>> sort_merge_runs(base:    unsafe *T,
             }
 
             if top > 0 {
-                var power = sort_node_power(run_start[top - 1], run_len[top - 1], len, n)
+                var power = sort_node_power(
+                    run_start[top - 1],
+                    run_len[top - 1],
+                    len,
+                    n,
+                )
+
                 while top > 1 && run_power[top - 2] > power {
                     sort_merge<T, C>(
                         base,
@@ -2031,9 +2091,10 @@ priv fn <T, C impl SortLess<T>> sort_stable_alloc(base: unsafe *T, n: usize, con
     }
 
     // n / 2 elements of a range that exists cannot overflow.
-    var bytes       = n / 2 * sizeof T
-    var unsafe *raw = alloc_raw(bytes, alignof T)
-    @unlikely if raw == &null {
+    var        bytes = n / 2 * sizeof T
+    var unsafe *raw  = alloc_raw(bytes, alignof T)
+    @unlikely
+    if raw == &null {
         raw = alloc_raw_after_oom(bytes, alignof T)
     }
 
@@ -2114,7 +2175,7 @@ priv fn <T> sort_small_int(base: unsafe *T, n: usize) {
                 var y  = keys[j - 1]
                 var gt = y > x
                 keys[j] = (if gt => y else => x)
-                x = (if gt => x else => y)
+                x       = (if gt => x else => y)
                 j -= 1
             }
 
@@ -2139,9 +2200,12 @@ priv fn <T> sort_flag(base: unsafe *T, n: usize, digit: usize, limit: u32) requi
     var head: [usize; 256]
     var tail: [usize; 256]
     unsafe {
-        var unsafe *tmp = sort_tmp<T>(__builtin_alloca(sort_tmp_bytes<T>()) as unsafe *u8)
+        var unsafe *tmp = sort_tmp<T>(
+            __builtin_alloca(sort_tmp_bytes<T>()) as unsafe *u8,
+        )
+
         var shift       = digit * 8
-        var v: usize    = 0
+        var v:    usize = 0
         while v < 256 {
             tail[v] = 0
             v += 1
@@ -2190,7 +2254,12 @@ priv fn <T> sort_flag(base: unsafe *T, n: usize, digit: usize, limit: u32) requi
                 if m <= SORT_SMALL_INT_MAX {
                     sort_small_int<T>(base + start, m)
                 } else if m < SORT_FLAG_MIN {
-                    sort_intro<T, SortOrdLess<T>>(base + start, m, limit, SortOrdLess<T>())
+                    sort_intro<T, SortOrdLess<T>>(
+                        base + start,
+                        m,
+                        limit,
+                        SortOrdLess<T>(),
+                    )
                 } else {
                     sort_flag<T>(base + start, m, digit - 1, limit)
                 }
@@ -2205,7 +2274,12 @@ priv fn <T> sort_flag(base: unsafe *T, n: usize, digit: usize, limit: u32) requi
 priv fn <T impl Ord> sort_stable(base: unsafe *T, n: usize) {
     eval if sort_radix_applies<T>() {
         if n >= SORT_RADIX_MIN {
-            var first = sort_next_run<T, SortOrdLess<T>>(base, n, SortOrdLess<T>())
+            var first = sort_next_run<T, SortOrdLess<T>>(
+                base,
+                n,
+                SortOrdLess<T>(),
+            )
+
             if first != n {
                 sort_radix_alloc<T>(base, n)
             }
@@ -2286,13 +2360,13 @@ priv fn <T> sort_radix(base: unsafe *T, n: usize, scratch: unsafe *T) {
             i += 1
         }
 
-        var unsafe *src = base
-        var unsafe *dst = scratch
-        var b: usize    = 0
+        var unsafe *src       = base
+        var unsafe *dst       = scratch
+        var        b:   usize = 0
         while b < sizeof T {
-            var unsafe *c = &counts[b * 256] as unsafe *usize
-            var shift     = b * 8
-            var first     = ((sort_radix_key<T>(src) >> shift) & 255) as usize
+            var unsafe *c    = &counts[b * 256] as unsafe *usize
+            var        shift = b * 8
+            var first = ((sort_radix_key<T>(src) >> shift) & 255) as usize
             if c[first] != n {
                 // Counts become the first slot of each digit.
                 var at: usize = 0
@@ -2307,7 +2381,12 @@ priv fn <T> sort_radix(base: unsafe *T, n: usize, scratch: unsafe *T) {
                 var j: usize = 0
                 while j < n {
                     var digit = ((sort_radix_key<T>(src + j) >> shift) & 255) as usize
-                    __builtin_copy((dst + c[digit]) as unsafe *u8, (src + j) as unsafe *const u8, sizeof T)
+                    __builtin_copy(
+                        (dst + c[digit]) as unsafe *u8,
+                        (src + j) as unsafe *const u8,
+                        sizeof T,
+                    )
+
                     c[digit] += 1
                     j += 1
                 }
@@ -2321,16 +2400,21 @@ priv fn <T> sort_radix(base: unsafe *T, n: usize, scratch: unsafe *T) {
         }
 
         if src != base {
-            __builtin_copy(base as unsafe *u8, src as unsafe *const u8, n * sizeof T)
+            __builtin_copy(
+                base as unsafe *u8,
+                src as unsafe *const u8,
+                n * sizeof T,
+            )
         }
     }
 }
 
 priv fn <T> sort_radix_alloc(base: unsafe *T, n: usize) {
     // n elements of a range that exists cannot overflow.
-    var bytes       = n * sizeof T
-    var unsafe *raw = alloc_raw(bytes, alignof T)
-    @unlikely if raw == &null {
+    var        bytes = n * sizeof T
+    var unsafe *raw  = alloc_raw(bytes, alignof T)
+    @unlikely
+    if raw == &null {
         raw = alloc_raw_after_oom(bytes, alignof T)
     }
 
@@ -2347,9 +2431,9 @@ priv fn <T> sort_radix_alloc(base: unsafe *T, n: usize) {
 /// range. The loop halves the length and keeps the base, with no early
 /// exit, so the number of steps depends on `n` alone.
 priv fn <T, C impl SortLess<T>> sort_lower_bound(base:    unsafe *const T,
-                                            n:       usize,
-                                            v:       *const T,
-                                            const c: C) -> usize {
+                                                 n:       usize,
+                                                 v:       *const T,
+                                                 const c: C) -> usize {
     if n == 0 {
         return 0
     }
@@ -2361,13 +2445,14 @@ priv fn <T, C impl SortLess<T>> sort_lower_bound(base:    unsafe *const T,
     //
     // Before each probe every element in front of `lo` orders before `v`,
     // and the answer is at most `lo + step`.
-    var step      = 1usize << sort_log2(n)
-    var lo: usize = 0
+    var step       = 1usize << sort_log2(n)
+    var lo:  usize = 0
     unsafe {
         // The comparisons are unpredictable by construction, and only the
         // hint keeps each step a conditional move: x86 backends turn the
         // select into a branch inside an innermost loop.
-        @unpredictable if c.lt(&base[step - 1], v) {
+        @unpredictable
+        if c.lt(&base[step - 1], v) {
             lo = n - step
         }
 
@@ -2375,7 +2460,8 @@ priv fn <T, C impl SortLess<T>> sort_lower_bound(base:    unsafe *const T,
         // loop.
         step = step / 2
         while step != 0 {
-            @unpredictable if c.lt(&base[lo + step - 1], v) {
+            @unpredictable
+            if c.lt(&base[lo + step - 1], v) {
                 lo += step
             }
 
@@ -2407,13 +2493,22 @@ priv fn <T, C impl SortLess<T>> sort_binary_search_with(base:    unsafe *const T
     return (found, at)
 }
 
-priv fn <T impl Ord> sort_binary_search(base: unsafe *const T, n: usize, v: *const T) -> (bool, usize) {
-    return sort_binary_search_with<T, SortOrdLess<T>>(base, n, v, SortOrdLess<T>())
+priv fn <T impl Ord> sort_binary_search(base: unsafe *const T,
+                                        n:    usize,
+                                        v:    *const T) -> (bool, usize) {
+    return sort_binary_search_with<T, SortOrdLess<T>>(
+        base,
+        n,
+        v,
+        SortOrdLess<T>(),
+    )
 }
 
 /// Index of the first element for which `pred` is false, in a range where
 /// every element satisfying `pred` precedes every element that does not.
-priv fn <T> sort_partition_point(base: unsafe *const T, n: usize, pred: fn(*const T) -> bool) -> usize {
+priv fn <T> sort_partition_point(base: unsafe *const T,
+                                 n:    usize,
+                                 pred: fn(*const T) -> bool) -> usize {
     if n == 0 {
         return 0
     }
@@ -2424,7 +2519,8 @@ priv fn <T> sort_partition_point(base: unsafe *const T, n: usize, pred: fn(*cons
         while len > 1 {
             var half = len / 2
             // Hinted as in sort_lower_bound.
-            @unpredictable if pred(&base[lo + half - 1]) {
+            @unpredictable
+            if pred(&base[lo + half - 1]) {
                 lo += half
             }
 

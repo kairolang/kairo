@@ -318,7 +318,7 @@ pub class PanicTypeIds derives PackSetOrder {
                 return q + "<" + inner + ">"
             } case TypeKind::FixedArrayType {
                 var *a = cast<FixedArrayType>(c)
-                if a->is_incomplete || a->extent_param != &null {
+                if !a->has_number() {
                     return ""
                 }
 

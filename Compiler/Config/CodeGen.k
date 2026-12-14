@@ -201,7 +201,10 @@ pub class CodeGenOptions {
 
     /// # security hardening
 
-    pub var stack_clash:       bool = false
+    pub var stack_clash: bool = false
+    /// -f[no-]stack-clash-protection: 1 on, 0 off (also for a runtime
+    /// array's translation unit), -1 the default.
+    pub var f_stack_clash:     i32  = -1
     pub var hot_cold_split:    bool = false
     pub var no_implicit_float: bool = false
     pub var kernel_mode:       bool = false
@@ -381,6 +384,7 @@ pub class CodeGenOptions {
 
         /// ## security hardening
         o.stack_clash       = args.get_bool("stack-clash")
+        o.f_stack_clash     = args.get_feature("stack-clash-protection")
         o.hot_cold_split    = args.get_bool("hot-cold-split")
         o.no_implicit_float = args.get_bool("no-implicit-float")
         o.kernel_mode       = args.get_bool("kernel-mode")

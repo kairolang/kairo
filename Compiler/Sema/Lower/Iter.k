@@ -102,6 +102,7 @@ ffi "c++" import "vector"
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::peel_ref
+import AST::ExprFacts::runtime_array_of
 import AST::Kind::StmtKind::to_string
 import AST::Kind::TypeKind::to_string
 import AST::LangItems::{
@@ -518,7 +519,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         self._bind(n, &body, at, self._use(i, at), false)
 
         if !r->is_inclusive {
-            body.push(self._expr_stmt(self._preinc(self._use(i, at))))
+            body.push(self._expr_stmt(self.synth.pre_inc(self._use(i, at))))
             body.push(n->body)
             return self._while(
                 at,
@@ -561,7 +562,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         )
 
         var step = self.list_builder<*Stmt>()
-        step.push(self._expr_stmt(self._preinc(self._use(i, at))))
+        step.push(self._expr_stmt(self.synth.pre_inc(self._use(i, at))))
         body.push(
             ConditionalStmt::create(
                 self.ctx,
@@ -806,7 +807,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         )
 
         var step = self.list_builder<*Stmt>()
-        step.push(self._expr_stmt(self._preinc(self._use(i, at))))
+        step.push(self._expr_stmt(self.synth.pre_inc(self._use(i, at))))
         body.push(
             ConditionalStmt::create(
                 self.ctx,
@@ -837,10 +838,11 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         }
 
         // The array, read once per iteration through `base`.
+        // a runtime array that is no bare name (a row) is held by its view
         var base: *Expr? = null
         if unwrap!(n->iterable)->is_lvalue() && LowerSynth::pure(n->iterable) {
             base = n->iterable
-        } else if unwrap!(n->iterable)->is_lvalue() {
+        } else if unwrap!(n->iterable)->is_lvalue() && !fa->runtime_extent {
             var *pa = self._local(
                 pre,
                 at,
@@ -857,19 +859,33 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             base = self._use(seq, at)
         }
 
-        // An eval-call extent has no number here: count by its view's length.
-        if self.tu.extent_in_view(arr) {
+        // An eval-call extent, or a run-time one, has no number here: count
+        // by its view's length. Rows have no slice view: count them by
+        // `base.size()`, which reads the array's own length.
+        var rows = fa->runtime_extent && runtime_array_of(fa->element) != &null
+        if !rows && (self.tu.extent_in_view(arr) || fa->runtime_extent) {
             var *v = self.synth.array_view_of(unwrap!(base))
             return self._slice_over(n, pre, v)
         }
 
-        var *cnt = self._local(
-            pre,
+        var *len = self.synth.int_literal(
             at,
-            "n",
-            self._usize(),
-            self.synth.int_literal(at, fa->size_bits as u64, BuiltinKind::USize),
+            fa->size_bits as u64,
+            BuiltinKind::USize,
         )
+
+        if rows {
+            var none = self.list_builder<*Expr>()
+            len = self.synth.member_call(
+                at,
+                unwrap!(base),
+                self._lang_member(WellKnownType::Slice, "size"),
+                &none,
+                self._usize(),
+            )
+        }
+
+        var *cnt = self._local(pre, at, "n", self._usize(), len)
 
         var *k = self._local(
             pre,
@@ -886,7 +902,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         var body = self.list_builder<*Stmt>()
         self._bind(n, &body, at, elem_at, true)
 
-        body.push(self._expr_stmt(self._preinc(self._use(k, at))))
+        body.push(self._expr_stmt(self.synth.pre_inc(self._use(k, at))))
         body.push(n->body)
         return self._while(
             at,
@@ -986,7 +1002,7 @@ pub class IterLowering derives ASTWriter<IterLowering> {
             true,
         )
 
-        body.push(self._expr_stmt(self._preinc(self._use(k, at))))
+        body.push(self._expr_stmt(self.synth.pre_inc(self._use(k, at))))
         body.push(n->body)
         return self._while(
             at,
@@ -1730,26 +1746,6 @@ pub class IterLowering derives ASTWriter<IterLowering> {
         a->type_          = lhs->type_
         a->value_category = Expr::ValueCategory::LValue
         return a
-    }
-
-    priv fn _preinc(self, e: *Expr) -> *Expr {
-        var *u = UnaryOperatorExpr::create(
-            self.ctx,
-            e->range,
-            e,
-            self.synth.punct(e->range, TokenKind::OpPlusPlus),
-            UnaryOperatorExpr::Fix::Prefix,
-        )
-
-        u->type_          = e->type_
-        u->value_category = Expr::ValueCategory::LValue
-        // Every loop here steps only while the index is short of its bound
-        // (`i < hi`, `i != last`, `k < n`), so an integer index never
-        // overflows: C++'s own `++`, which keeps clang's induction-variable
-        // reasoning (EmitIR's wrap forms would lose it).
-        var *b? = dyn_cast_if_present<BuiltinType>(canon_unqual(e->type_))
-        u->no_wrap = b != &null && b->info()->is_integer()
-        return u
     }
 
     priv fn _deref(self, e: *Expr, ty: *Type?) -> *Expr {

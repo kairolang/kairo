@@ -3723,6 +3723,128 @@ pub class LowerTargets {
         return "__KAIRO_INDEX_CHECK"
     }
 
+    /// A runtime array's owner, `__kairo_rta<T>`: `{ T* data; usize len;
+    /// usize built; bool heap; }`, a local `[T; n]` (EmitIR::_rta_local).
+    pub static fn rta() -> string {
+        return "__kairo_rta"
+    }
+
+    /// A runtime array of runtime arrays, `__kairo_rta2<T>`: the owner of
+    /// all `rows * cols` elements in one block, a row read as the view over
+    /// its `cols` elements (`[[T; n]; m]`, EmitIR::_rta_local).
+    pub static fn rta_rows() -> string {
+        return "__kairo_rta2"
+    }
+
+    /// `__kairo_rta_total(rows, cols)`: the element count of rows, crashing
+    /// when the product overflows.
+    pub static fn rta_total() -> string {
+        return "__kairo_rta_total"
+    }
+
+    /// `__kairo_rta_bytes(len, size)`: `len * size`, crashing when the
+    /// product overflows.
+    pub static fn rta_bytes() -> string {
+        return "__kairo_rta_bytes"
+    }
+
+    /// A runtime array as a parameter or any other non-owning position:
+    /// `__kairo_rtav<T>`, pointer and length.
+    pub static fn rta_view() -> string {
+        return "__kairo_rtav"
+    }
+
+    /// The header guard around the runtime-array block (Interop::_rta_helpers).
+    pub static fn rta_guard() -> string {
+        return "__KAIRO_RTA"
+    }
+
+    /// The checked conversion of a run-time extent to usize: a negative
+    /// one, or one above usize::MAX, crashes.
+    pub static fn rta_len() -> string {
+        return "__kairo_rta_len"
+    }
+
+    /// The fit check, `__kairo_rta_fits<T>(len)`: the stack takes the array.
+    pub static fn rta_fits() -> string {
+        return "__kairo_rta_fits"
+    }
+
+    /// The fit check's cold path, `__kairo_stack_slow(len, size)`: the
+    /// overflow check of `len * size`, the slot's first setting, and both
+    /// tests again.
+    pub static fn stack_slow() -> string {
+        return "__kairo_stack_slow"
+    }
+
+    /// The storage pointer: the byte VLA when it fits, the heap otherwise.
+    pub static fn rta_ptr() -> string {
+        return "__kairo_rta_ptr"
+    }
+
+    /// A global, `static` or `thread` runtime array: the owner with an
+    /// inline buffer of 4 KiB worth of elements, which the array uses when
+    /// it fits and the heap otherwise. Built by its variable's dynamic or
+    /// first-use initializer; zeroed storage before that reads as length 0.
+    pub static fn rta_global() -> string {
+        return "__kairo_gra"
+    }
+
+    /// `__kairo_gra_ptr<T>(buf, n, h)`: `buf` when `n <= h`, else a heap
+    /// block of `n` elements, its size overflow-checked.
+    pub static fn rta_global_ptr() -> string {
+        return "__kairo_gra_ptr"
+    }
+
+    /// The owner's construction tags: default-initialise every element, or
+    /// leave them to a fill loop that counts `built`.
+    pub static fn rta_default_tag() -> string {
+        return "__kairo_rta_default"
+    }
+
+    pub static fn rta_raw_tag() -> string {
+        return "__kairo_rta_raw"
+    }
+
+    /// Placement construction through a tag of Kairo's own: the standard
+    /// `operator new(size_t, void*)` is <new>'s, and a second definition of
+    /// it is an error in a TU that also includes <new>.
+    pub static fn placement_tag() -> string {
+        return "__kairo_pn"
+    }
+
+    /// The callee's length check of a runtime-array parameter.
+    pub static fn rta_arg_check() -> string {
+        return "__kairo_rta_arg"
+    }
+
+    /// `View(a.data, a.len)`: a runtime array viewed as a slice.
+    pub static fn rta_as_view() -> string {
+        return "__kairo_rta_view"
+    }
+
+    /// The thread's lowest address a runtime array may reach, margin
+    /// included; all ones when unset, so the fit check's fast test fails.
+    pub static fn stack_low() -> string {
+        return "__kairo_stack_low"
+    }
+
+    /// Hook 1: a weak function the preamble defines returning false; a
+    /// strong definition anywhere in the program replaces it.
+    pub static fn stack_query() -> string {
+        return "__kairo_stack_query"
+    }
+
+    /// Hook 2: a symbol a linker script places at the lowest stack address.
+    pub static fn stack_floor() -> string {
+        return "__kairo_stack_floor"
+    }
+
+    /// The slot assignment, for code that switches stacks.
+    pub static fn stack_set() -> string {
+        return "__kairo_stack_set"
+    }
+
     /// `typename ::__kairo_ma<T>::t`: T under a typedef that carries
     /// `__attribute__((may_alias))`, the pointee an `unsafe *T` is spelled
     /// with (Speller::decl). clang's TBAA reads the attribute through the

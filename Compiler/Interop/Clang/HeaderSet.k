@@ -281,8 +281,9 @@ pub class HeaderSetAction derives clang::ASTFrontendAction {
     /// as long as the action, which outlives every lexer of the parse.
     pub var hook: KairoIncludeHook
 
-    override fn CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
-            -> cxx::std::unique_ptr<clang::ASTConsumer>
+    override fn CreateASTConsumer(self,
+                                  @inout ci: clang::CompilerInstance,
+                                  in_file:   llvm::StringRef) -> cxx::std::unique_ptr<clang::ASTConsumer>
     override fn getTranslationUnitKind(self) -> clang::TranslationUnitKind
     override fn BeginSourceFileAction(self, @inout ci: clang::CompilerInstance) -> bool
 }
@@ -2195,8 +2196,9 @@ override fn HeaderSetPPCallbacks::Elif(self,
     self._set->cond_defined.clear()
 }
 
-override fn HeaderSetAction::CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
-        -> cxx::std::unique_ptr<clang::ASTConsumer> {
+override fn HeaderSetAction::CreateASTConsumer(self,
+                                               @inout ci: clang::CompilerInstance,
+                                               in_file:   llvm::StringRef) -> cxx::std::unique_ptr<clang::ASTConsumer> {
     // No PCHGenerator: phase B loads the merged CodegenPCH, built
     // for every graph with a header set, and falls back to the sets' text,
     // never to a set's own PCH. Serializing each of the self-host graph's

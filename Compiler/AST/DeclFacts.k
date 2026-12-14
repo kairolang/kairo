@@ -1997,7 +1997,7 @@ fn _element_canon(t: *Type?, concrete: bool) -> *Type? {
     c = canon_unqual(c)
     while c != &null && isa<FixedArrayType>(c) {
         var *a = cast<FixedArrayType>(unwrap!(c))
-        if concrete && (a->is_incomplete || a->extent_param != &null) {
+        if concrete && !a->has_number() {
             return &null
         }
 

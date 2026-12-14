@@ -485,6 +485,17 @@ pub class FixedArrayType derives Type {
     /// in `class <eval N: usize>`), a GenericParamType; null when the
     /// extent is the value in size_bits. Substituted per instance (Compiler/Spec/Eval.md#generic-value-parameters).
     pub var extent_param: *Type?
+    /// A run-time extent (`[i32; n]`, a runtime array): set by
+    /// type resolution on the syntax node, whose size_expr the declaration
+    /// evaluates, and on its canonical, which is one per element type and
+    /// carries no length.
+    pub var runtime_extent: bool = false
+
+    /// CANONICAL: the extent is a number Sema knows (size_bits). False for
+    /// `[T;]`, an extent C++ computes, and a run-time extent.
+    pub fn has_number(const self) -> bool {
+        return !self.is_incomplete && !self.runtime_extent && self.extent_param == &null
+    }
 
     pub static fn create(ctx:       *ASTContext,
                          range:     SourceRange,

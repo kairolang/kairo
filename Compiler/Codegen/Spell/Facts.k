@@ -31,6 +31,7 @@ import AST::Context::DeclContext::{
 }
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts
+import AST::ExprFacts::runtime_array_of
 import AST::Kind::DeclKind::DeclKind
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::LowerTargets
@@ -1468,16 +1469,33 @@ extend Speller {
             return LowerTargets::attr_tls_model(ie)
         }
 
+        var m = self.program_tls_model()
+        if !m.is_empty() {
+            return m
+        }
+
+        if self._toolchain_tu(Speller::tu_of(v)) {
+            return LowerTargets::attr_tls_model(ie)
+        }
+
+        return ""
+    }
+
+    /// The TLS model of a thread-local the program's own text defines, on
+    /// ELF: --tls-model when given, local-exec when this TU lands in an
+    /// executable, else "" (the default model). A runtime array's stack slot
+    /// takes it too: its fit check reads the slot on every declaration.
+    fn program_tls_model(self) -> string {
+        if is_null_addr(self._cg) || !self._cg->opts.elf {
+            return ""
+        }
+
         if !self._cg->opts.tls_model.is_empty() {
             return LowerTargets::attr_tls_model(self._cg->opts.tls_model)
         }
 
         if self._cg->opts.exe_link {
             return LowerTargets::attr_tls_model("local-exec")
-        }
-
-        if self._toolchain_tu(Speller::tu_of(v)) {
-            return LowerTargets::attr_tls_model(ie)
         }
 
         return ""
@@ -1561,6 +1579,14 @@ extend Speller {
         // variable whatever the type's shape (pointer, array), before an
         // `= init` either way.
         var attrs = self.tls_model(v) + self.data_visibility(v)
+        // a runtime array's object is its owner with an inline buffer
+        var *ra? = runtime_array_of(v->type_)
+        if ra != &null {
+            return self.line_own_attr(v) + s + "::" + LowerTargets::rta_global() + "<" + self.type_specifier(
+                unwrap!(ra)->element,
+            ) + "> " + nm + attrs
+        }
+
         return self.line_own_attr(v) + s + self.decl(v->type_, nm) + attrs
     }
 }

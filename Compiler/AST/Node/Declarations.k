@@ -1316,6 +1316,16 @@ pub class VariableDecl derives Decl, FFILinkage<VariableDecl>, HeapOwner {
     pub var fold_pin:     u8   = 0
     pub var fold_pin_neg: bool = false
     pub var fold_pin_mag: u64  = 0
+    /// A runtime array local whose extent Sema knows (ExtentFold): its
+    /// storage is fixed, `rt_fold` elements, with no fit check and no heap
+    /// path. Its type stays the runtime array: a fold never changes what
+    /// compiles.
+    pub var rt_folded: bool = false
+    pub var rt_fold:   u64  = 0
+    /// `var a: [T; n]` (fixed or runtime extent, no initializer) whose
+    /// default initialisation is dead (InitElision): every element is
+    /// written before any is read, so EmitIR leaves the storage unset.
+    pub var init_elided: bool = false
     /// How the destructor of this automatic local runs (LocalDtor). Sema
     /// only: written by Optimize/LocalDisposition.k on every check of the
     /// body, read by EmitIR. `Scope` for anything that is not a block-scope

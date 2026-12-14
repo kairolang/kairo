@@ -508,6 +508,7 @@ fn io_subscript_expr(ar: *ASTArchive, n: *Expressions::SubscriptExpr) {
 
 fn io_list_literal_expr(ar: *ASTArchive, n: *Expressions::ListLiteralExpr) {
     ar->expr_list<Expr>(&n->elements)
+    ar->expr<Expr>(&n->repeat_count)
     eval if !defined!(NDEBUG) {
         ar->sema_is(
             n->storage == Expressions::ListStorage::FullExpr,
@@ -516,11 +517,15 @@ fn io_list_literal_expr(ar: *ASTArchive, n: *Expressions::ListLiteralExpr) {
 
         ar->sema_none<Decl>(n->slice_ctor, "ListLiteralExpr::slice_ctor")
         ar->sema_none<Decl>(n->owner_ctor, "ListLiteralExpr::owner_ctor")
+        ar->sema_zero(n->repeat_n, "ListLiteralExpr::repeat_n")
+        ar->sema_false(n->repeat_known, "ListLiteralExpr::repeat_known")
     }
 }
 
 fn io_init_list_expr(ar: *ASTArchive, n: *Expressions::InitListExpr) {
     ar->expr_list<Expr>(&n->elements)
+    ar->flag(&n->repeat)
+    ar->num64(&n->repeat_n)
 }
 
 fn io_stmt_expr(ar: *ASTArchive, n: *Expressions::StmtExpr) {

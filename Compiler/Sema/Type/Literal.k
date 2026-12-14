@@ -114,7 +114,9 @@ import Location::SourceRange::SourceRange
 import Sema::Check::ClassLifecycle::{
     LifecycleTri,
     lifecycle_of,
+    moves_on_pass,
 }
+import Sema::Check::ConstEval::ConstEval
 import Sema::Foreign::MacroConst::Report::report_foreign_use
 import Sema::Resolve::NameLookup::SemaLookupResult
 import Sema::SemaContext::LiteralCalls
@@ -476,7 +478,10 @@ pub class <T: type> LiteralTyping {
         }
 
         var elems: [*Expr]
-        if isa_and_present<ListLiteralExpr>(e) {
+        if isa_and_present<ListLiteralExpr>(e)
+            && cast_present<ListLiteralExpr>(e)->repeat_count != &null {
+            return false // `[x; n]` is typed on its own: its length is the count, not its one element
+        } else if isa_and_present<ListLiteralExpr>(e) {
             var *l = cast_present<ListLiteralExpr>(e)
             a->lit = LitKind::List
             for var i: usize = 0; i < l->elements.size(); ++i {
@@ -1618,11 +1623,17 @@ pub class <T: type> LiteralTyping {
                 }
             }
 
-            if LaneOps(self.dyn()->sc, &self.dyn()->tu).literal_count(
-                n,
-                unwrap!(lane_v),
-                n->elements.size(),
-            ) || bad {
+            // `[x; n]` as lanes: typed, and refused by FeatureGate
+            if n->repeat_count != &null {
+                self.dyn()->type_of(unwrap!(n->repeat_count), &null)
+            }
+
+            if n->repeat_count == &null
+                && LaneOps(self.dyn()->sc, &self.dyn()->tu).literal_count(
+                    n,
+                    unwrap!(lane_v),
+                    n->elements.size(),
+                ) || bad {
                 self.dyn()->poison_only(n)
                 return &null
             }
@@ -1675,6 +1686,39 @@ pub class <T: type> LiteralTyping {
         }
 
         var count = n->elements.size()
+        // `[x; n]`: n elements; a count Sema cannot compute makes a runtime
+        // array (none when the target fixes the type)
+        var run_count = false
+        if n->repeat_count != &null {
+            var *rc   = unwrap!(n->repeat_count)
+            var *rct? = self.dyn()->type_of(rc, &null)
+            if rct == &null || rc->is_poisoned() {
+                self.dyn()->poison_only(n)
+                return &null
+            }
+
+            if !self.dyn()->tu.is_integer(rct) {
+                self.dyn()->fail(
+                    rc,
+                    DiagID::SC407E,
+                    f"the count of '[x; n]' must be an integer; this is '{self.dyn()->tu.str(rct)}'",
+                )
+
+                self.dyn()->poison_only(n)
+                return &null
+            }
+
+            var ce = ConstEval(self.dyn()->sc)
+            var c  = ce.eval_int(rc)
+            if c.ok && !c.overflow && !c.neg && ce.const_decl == &null {
+                count           = c.mag as usize
+                n->repeat_n     = c.mag
+                n->repeat_known = true
+            } else {
+                run_count = true
+            }
+        }
+
         if elem == &null {
             if count == 0 {
                 self.dyn()->fail(
@@ -1685,6 +1729,31 @@ pub class <T: type> LiteralTyping {
             }
 
             return &null
+        }
+
+        // `[v; n]` copies a place into every element: a value that cannot be
+        // copied cannot be one (write `[make(); n]`, built once per element)
+        if n->repeat_count != &null
+            && n->elements.size() == 1
+            && n->elements[0]->is_lvalue()
+            && (moves_on_pass(self.dyn()->sc, elem)
+                || lifecycle_of(self.dyn()->sc)->facts_of_type(elem).copyable == LifecycleTri::No) {
+            self.dyn()->fail(
+                n->elements[0],
+                DiagID::SC408E,
+                f"'{self.dyn()->tu.str(elem)}' is not Copyable; '[x; n]' copies 'x' into each element",
+            )
+
+            self.dyn()->poison_only(n)
+            return &null
+        }
+
+        // A runtime array's length, and a run-time count, are checked
+        // against each other where the declaration runs.
+        if ex != &null
+            && isa<FixedArrayType>(ex)
+            && (cast<FixedArrayType>(ex)->runtime_extent || run_count) {
+            return ex
         }
 
         // `[T; N]`: the literal IS the array, element for element.
@@ -1760,6 +1829,10 @@ pub class <T: type> LiteralTyping {
             )
 
             return &null
+        }
+
+        if run_count {
+            return self.dyn()->sc->types->runtime_array(elem)
         }
 
         return self.dyn()->sc->types->array(elem, count as u64)
@@ -2713,11 +2786,61 @@ pub class <T: type> LiteralTyping {
         return ""
     }
 
+    /// `v` initializes or (`assign`) is assigned to an array of type `t`,
+    /// declared as `written`, and one of them is a runtime array: a fixed
+    /// and a runtime array bind only through `as` (SC414E, with the edit),
+    /// and a runtime array is never copied or assigned, since it is no
+    /// value (SC083E). True when `v` was rejected.
+    fn reject_runtime_array_copy(self,
+                                 v:       *Expr,
+                                 t:       *Type?,
+                                 written: *Type? = null,
+                                 assign:  bool = false) -> bool {
+        if !assign && v->type_ != &null && ExprFacts::array_length_kinds_differ(v->type_, t) {
+            var *sm = self.dyn()->sc->ctx->sm
+            var src = sm->get_text(v->range)
+            // a runtime target is spelled as written: its canonical has no length
+            var tn = if (written != &null && written->range.is_valid()) => (sm->get_text(
+                         written->range,
+                     ))
+                     else => self.dyn()->tu.str(t)
+            var b = self.dyn()->sc->diag->report(
+                DiagID::SC414E,
+                v->range.start,
+                f"'{src}' is '{self.dyn()->tu.str(v->type_)}' and the target is '{tn}': convert with '{src} as {tn}', which throws on a length mismatch",
+            )
+
+            b.first(v->range)
+            b.insert(
+                v->range.end,
+                f" as {tn}",
+                "convert with 'as', which checks the length",
+            )
+
+            b.emit()
+            v->poison()
+            return true
+        }
+
+        var *rt? = if (ExprFacts::runtime_array_of(t) != &null) => (t) else => v->type_
+        if ExprFacts::runtime_array_of(rt) == &null {
+            return false
+        }
+
+        self.dyn()->fail(
+            v,
+            DiagID::SC083E,
+            f"'{self.dyn()->tu.str(rt)}' is not copyable",
+        )
+
+        return true
+    }
+
     /// An array is initialized from a list literal and from nothing else:
     /// copying one is not an initialization C++ has. A variable's
     /// initializer and an aggregate initializer's field value both land
     /// here; true when `value` was rejected.
-    fn reject_array_copy(self, value: *Expr, t: *Type?) -> bool {
+    fn reject_array_copy(self, value: *Expr, t: *Type?, written: *Type? = null) -> bool {
         var *c? = canon_unqual(t)
         if c == &null || !isa<FixedArrayType>(c) {
             return false
@@ -2726,6 +2849,10 @@ pub class <T: type> LiteralTyping {
         var v: *Expr? = self.dyn()->tu.strip_parens(value)
         if v == &null || v->is_poisoned() || isa<ListLiteralExpr>(v) {
             return false
+        }
+
+        if self.reject_runtime_array_copy(unwrap!(v), t, written) {
+            return true
         }
 
         self.dyn()->fail(

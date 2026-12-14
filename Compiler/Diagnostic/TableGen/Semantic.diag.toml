@@ -70,6 +70,7 @@ group = "layout"
     order the layout walk took them, so the whole path from the reported type back to itself is
     visible.
     """
+
 [SC003]
 brief = "unreachable code after a control transfer"
 group = "unreachable-code"
@@ -986,10 +987,11 @@ group = "type-check"
     explain = """
     # array returned by value
 
-    a fixed-size array is not returned by value.
+    an array, fixed-size or runtime-sized, is not returned by value.
 
     ```kairo
     fn make() -> [i32; 4] { ... }
+    fn make_n(n: usize) -> [i32; n] { ... }
     ```
 
     ## how to fix
@@ -1934,6 +1936,9 @@ group = "literals"
     ```kairo
     var b: [i32; 3] = a;   // error
     ```
+
+    a runtime array, `[T; n]` with a run-time `n`, is copied neither by an initializer nor by
+    an assignment.
 
     ## how to fix
 
@@ -8928,6 +8933,266 @@ group = "zero-sized"
     ## how to fix
 
     a type that needs an identity gives itself a field. `-A SC405` turns the warning off.
+    """
+
+[SC406]
+brief = "a 'const' length makes a runtime array"
+group = "runtime-arrays"
+
+    [SC406.W]
+    explain = """
+    # a 'const' length makes a runtime array
+
+    an array length is a compile-time value only when it is an integer literal, an `eval`
+    constant, a generic value parameter, or an expression over those. a `const` holds its value
+    at run time, so `[T; C]` with a `const C` is a runtime array: its length is read when the
+    declaration runs, it does not bind to a `[T; 4]` parameter, and its storage is chosen at run
+    time (the compiler still gives it fixed storage when it knows the value).
+
+    ```kairo
+    const C = 4
+    var a: [u8; C]     // warning: a runtime array
+    ```
+
+    ## how to fix
+
+    declare the constant `eval` for a fixed array (the fix-it does), or keep `const` when a
+    runtime array is what was meant.
+    """
+
+    [SC406.N]
+    explain = "Points at the 'const' declaration the length reads."
+
+[SC407]
+brief = "array length or repeat count is not an integer"
+group = "runtime-arrays"
+
+    [SC407.E]
+    explain = """
+    # an array length or a repeat count must be an integer
+
+    the length of an array type, `[T; n]`, and the count of a repeat literal, `[x; n]`, are
+    integers of any integer type. a length read at run time is converted to `usize` when the
+    declaration runs, and a negative one stops the program.
+
+    ```kairo
+    var w: [u8; 3.5]          // error: 'f64'
+    var r = [0; "three"]      // error: 'string'
+    ```
+
+    ## how to fix
+
+    write an integer expression, converting with `as` where the value is another type.
+    """
+
+[SC408]
+brief = "repeat literal copies a value that is not Copyable"
+group = "runtime-arrays"
+
+    [SC408.E]
+    explain = """
+    # '[v; n]' copies 'v' into every element
+
+    a repeat literal evaluates its element expression once per element. when that expression is
+    a place (a variable, a field), each element is a copy of it, so its type must be `Copyable`.
+
+    ```kairo
+    var c = Conn()
+    var a = [c; 3]            // error: 'Conn' is not Copyable
+    ```
+
+    ## how to fix
+
+    write an expression that builds a new value, `[Conn(); 3]`, which is evaluated three times;
+    or make the type copyable.
+    """
+
+[SC409]
+brief = "parameter length names a later parameter"
+group = "runtime-arrays"
+
+    [SC409.E]
+    explain = """
+    # a parameter's length can name only earlier parameters
+
+    the length of a runtime-array parameter, `[T; n]`, is evaluated from the arguments when the
+    function is entered, in parameter order, and the argument's length is checked against it. a
+    length can therefore read only the parameters before it and compile-time values.
+
+    ```kairo
+    fn f(const a: [u8; n], n: usize) { }     // error: 'n' comes after 'a'
+    ```
+
+    ## how to fix
+
+    move the length parameter before the array.
+    """
+
+    [SC409.N]
+    explain = "Points at the parameter whose length names the later parameter."
+
+[SC410]
+brief = "'typeof' of a runtime array declares a variable"
+group = "runtime-arrays"
+
+    [SC410.E]
+    explain = """
+    # a runtime array's length is not part of its type
+
+    all runtime arrays of one element type are one type; the length belongs to each array
+    object. `typeof a` over a runtime array names that type with no length, so a variable
+    declared with it would have no length to be built with.
+
+    ```kairo
+    var a: [u8; n]
+    var b: typeof a          // error
+    ```
+
+    ## how to fix
+
+    write the length out: `var b: [u8; a.size()]`.
+    """
+
+[SC413]
+brief = "runtime array deduced as a generic argument"
+group = "runtime-arrays"
+
+    [SC413.E]
+    explain = """
+    # a runtime array cannot be a generic argument
+
+    a generic function is instantiated once per argument type, and every instance needs the
+    size of its types at compile time. a runtime array's length is known only when its
+    declaration runs, so a parameter whose type is a generic parameter cannot take one.
+
+    ```kairo
+    fn <T> show(const a: T) { }
+    var a: [i32; n]
+    show(a)                  // error
+    ```
+
+    ## how to fix
+
+    take a slice of the element type, `[T;]`: a runtime array converts to one with no copy.
+    """
+
+    [SC413.N]
+    explain = "Points at the generic parameter that takes its type from the argument."
+
+[SC414]
+brief = "fixed and runtime arrays bound without 'as'"
+group = "runtime-arrays"
+
+    [SC414.E]
+    explain = """
+    # a fixed array and a runtime array convert only with 'as'
+
+    a runtime array's length is known at run time, a fixed array's at compile time. neither
+    binds to the other implicitly, in either direction: a parameter, an initializer or an
+    assignment of the other kind needs `as`, which compares the lengths and throws
+    `ArraySizeError` when they differ.
+
+    ```kairo
+    fn f(const a: [i32; 3]) { }
+    var w: [i32; n]
+    f(w)                     // error
+    ```
+
+    ## how to fix
+
+    convert with `w as [i32; 3]`, inside a `try` that catches `ArraySizeError`.
+    """
+
+[SC415]
+brief = "pointer to a runtime array"
+group = "runtime-arrays"
+
+    [SC415.E]
+    explain = """
+    # a pointer to a runtime array has no length
+
+    a pointer is one address. a runtime array's length belongs to the array object, so a
+    pointer to one could not say how many elements it reaches.
+
+    ```kairo
+    var a: [u8; n]
+    var p: *[u8; n]          // error
+    ```
+
+    ## how to fix
+
+    take a slice, `[u8;]`, which carries the address and the length.
+    """
+
+[SC416]
+brief = "runtime array held as a value"
+group = "runtime-arrays"
+
+    [SC416.E]
+    explain = """
+    # a runtime array is not a value
+
+    a runtime array lives in the scope that declares it; it is not copied, moved or returned.
+    a tuple member, a nullable, and an element or key of a vector, map or set are values, so
+    none of them can be a runtime array.
+
+    ```kairo
+    var t: (i32, [u8; n])    // error
+    var v: [[u8; n]]         // error
+    ```
+
+    ## how to fix
+
+    hold the elements in a vector, `[u8]`, or keep the array as a local and pass a slice.
+    """
+
+[SC417]
+brief = "constant argument length differs from the parameter's"
+group = "runtime-arrays"
+
+    [SC417.E]
+    explain = """
+    # the argument's length and the parameter's differ
+
+    a runtime-array parameter's length is evaluated from the arguments when the function is
+    entered, and an argument of another length stops the program there. when both lengths
+    are constants at a direct call, that stop would happen on every run, so the call does not
+    compile.
+
+    ```kairo
+    fn sum(n: usize, const a: [i32; n]) -> i32 { ... }
+    var v = [1, 2, 3]
+    sum(4, v)                // error: 3 and 4
+    ```
+
+    ## how to fix
+
+    pass the length the array has, `sum(3, v)`, or `v.size()`.
+    """
+
+    [SC417.N]
+    explain = "Points at the parameter whose length the argument does not match."
+
+[SC418]
+brief = "'ffi \"c\"' function with a runtime array parameter used as a value"
+group = "runtime-arrays"
+
+    [SC418.E]
+    explain = """
+    # an 'ffi "c"' function with a runtime array parameter can only be called
+
+    C's ABI passes an array as its pointer alone. a direct call to such a function checks the
+    argument's length at the call, where the length is known. a `fn` value of it would call
+    through C's ABI with no length to check, so the function cannot be read as a value.
+
+    ```kairo
+    ffi "c" fn fill(n: usize, a: [u8; n])
+    var g = fill             // error
+    ```
+
+    ## how to fix
+
+    call the function directly, or wrap the call in a Kairo function and use that as the value.
     """
 
 [SC470]

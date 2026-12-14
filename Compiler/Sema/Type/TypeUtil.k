@@ -696,6 +696,7 @@ pub class TypeUtil {
             var *fa = cast<Types::FixedArrayType>(ua)
             var *fb = cast<Types::FixedArrayType>(ub)
             if fa->is_incomplete != fb->is_incomplete
+                || fa->runtime_extent != fb->runtime_extent
                 || fa->size_bits != fb->size_bits
                 || fa->extent_param != fb->extent_param {
                 return false
@@ -2461,7 +2462,7 @@ pub class TypeUtil {
             return &null
         }
 
-        if numeric && u->extent_param != &null {
+        if numeric && (u->extent_param != &null || u->runtime_extent) {
             return &null
         }
 
@@ -3651,19 +3652,24 @@ pub class TypeUtil {
     /// said yes), in row-major order, appended to `out`; the innermost
     /// element type is the return.
     fn array_field_leaves(self, lit: *ListLiteralExpr, at: *Type?, out: *[*Expr]) -> *Type? {
+        // `[x; N]` gives the one node `x` N times: its thunk is called once
+        // per element
+        var rep  = lit->repeat_count != &null
         var *el? = canon_unqual(cast<Types::FixedArrayType>(unwrap!(at))->element)
         if el == &null || !isa<Types::FixedArrayType>(el) {
-            for var i: usize = 0; i < lit->elements.size(); ++i {
-                out->push(lit->elements[i])
+            for var i: usize = 0; i < lit->length(); ++i {
+                out->push(lit->elements[if (rep) => (0 as usize) else => i])
             }
 
             return cast<Types::FixedArrayType>(unwrap!(at))->element
         }
 
         var leaf: *Type? = null
-        for var i: usize = 0; i < lit->elements.size(); ++i {
+        for var i: usize = 0; i < lit->length(); ++i {
             leaf = self.array_field_leaves(
-                cast<ListLiteralExpr>(unwrap!(self.strip_parens(lit->elements[i]))),
+                cast<ListLiteralExpr>(
+                    unwrap!(self.strip_parens(lit->elements[if (rep) => (0 as usize) else => i])),
+                ),
                 el,
                 out,
             )
@@ -4071,6 +4077,10 @@ pub class TypeUtil {
                 var *a = cast<Types::FixedArrayType>(t)
                 if a->is_incomplete {
                     return "[" + self.str(a->element) + ";]"
+                }
+
+                if a->runtime_extent {
+                    return "[" + self.str(a->element) + "; runtime]"
                 }
 
                 if a->extent_param != &null {

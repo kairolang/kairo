@@ -54,6 +54,7 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
+    BuiltinType,
     QUAL_CONST,
     RecordType,
     canon_unqual,
@@ -416,6 +417,27 @@ pub class LowerSynth {
 
         u->type_          = self.sc->builtin(BuiltinKind::Bool)
         u->value_category = Expr::ValueCategory::RValue
+        return u
+    }
+
+    /// `++e`, for a loop index that steps only while it is short of its bound.
+    fn pre_inc(self, e: *Expr) -> *Expr {
+        var *u = UnaryOperatorExpr::create(
+            self.sc->ctx,
+            e->range,
+            e,
+            self.punct(e->range, TokenKind::OpPlusPlus),
+            UnaryOperatorExpr::Fix::Prefix,
+        )
+
+        u->type_          = e->type_
+        u->value_category = Expr::ValueCategory::LValue
+        // Every loop here steps only while the index is short of its bound
+        // (`i < hi`, `i != last`, `k < n`), so an integer index never
+        // overflows: C++'s own `++`, which keeps clang's induction-variable
+        // reasoning (EmitIR's wrap forms would lose it).
+        var *b? = dyn_cast_if_present<BuiltinType>(canon_unqual(e->type_))
+        u->no_wrap = b != &null && b->info()->is_integer()
         return u
     }
 

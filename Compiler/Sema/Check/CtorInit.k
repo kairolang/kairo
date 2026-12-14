@@ -2194,7 +2194,7 @@ pub class CtorInitCheck derives RecursiveASTVisitor<CtorInitCheck> {
         }
 
         var *a = cast<FixedArrayType>(unwrap!(canon_unqual(unwrap!(f->type_)->canonical)))
-        if a->is_incomplete || a->extent_param != &null {
+        if !a->has_number() {
             return false
         }
 

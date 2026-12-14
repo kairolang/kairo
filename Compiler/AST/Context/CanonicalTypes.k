@@ -790,6 +790,53 @@ pub class CanonicalTypeStore {
         return unsafe (ty as *FixedArrayType)
     }
 
+    /// `[T; n]` with a run-time `n`: one canonical per element type, apart
+    /// from every `[T; N]`. The length belongs to the object, so the type
+    /// carries none (size_bits 0, no extent_param).
+    pub fn runtime_array(self, element: *Type?) -> *Type? {
+        if element == &null {
+            return &null
+        }
+
+        var h = canon_hash_u64(0, (TypeKind::FixedArrayType as u8))
+        h = canon_hash_ptr(h, unsafe (element as unsafe *void))
+        h = canon_hash_u64(h, 0x72756e74696d65) // a salt no extent shares the bucket by.
+
+        var lock = kairo::std::LockGuard(self._mu)
+        var *b?  = self._bucket(h)
+        if b != &null {
+            for var i: usize = 0; i < b->size(); ++i {
+                var *c = (*b)[i]
+                if c->kind != TypeKind::FixedArrayType {
+                    continue
+                }
+
+                var *a = cast<FixedArrayType>(c)
+                if a->element == element && a->runtime_extent {
+                    return c
+                }
+            }
+        }
+
+        var unsafe *at = self._alloc<FixedArrayType>()
+        at->kind           = TypeKind::FixedArrayType
+        at->range          = SourceRange::invalid()
+        at->element        = element
+        at->size_expr      = &null
+        at->is_incomplete  = false
+        at->extent_param   = &null
+        at->runtime_extent = true
+        at->init_annotations(&self._arena)
+        at->init_spans(&self._arena)
+        at->size_bits = 0
+
+        var unsafe *ty = at
+        ty->canonical = unsafe (ty as *FixedArrayType?)
+        self._absorb_flags(unsafe (ty as *FixedArrayType), element)
+        self._insert(h, unsafe (ty as *FixedArrayType))
+        return unsafe (ty as *FixedArrayType)
+    }
+
     /// A generic VALUE argument (`4` of `Buf<4>`): a canonical TypeExpr
     /// holding the exact integer, keyed on it, never dependent. The slot's
     /// declared type is the parameter's, so the value alone is the identity
@@ -1777,7 +1824,7 @@ pub class CanonicalTypeStore {
                 continue
             }
 
-            if a->extent_param != &null || a->is_incomplete {
+            if a->extent_param != &null || a->is_incomplete || a->runtime_extent {
                 continue
             }
 

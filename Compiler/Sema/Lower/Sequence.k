@@ -927,6 +927,14 @@ pub class SeqPlan {
             al = self.array_literal(e)
         }
 
+        // `[x; N]` builds every element from `x` in place: bound ahead it
+        // would run once. shortcut: its order against effects beside it is
+        // the backend's argument order, give `x` a binding of its own only
+        // if that ever has to be fixed
+        if al != &null && unwrap!(al)->repeat_count != &null {
+            return e
+        }
+
         if al != &null {
             for var i: usize = 0; i < al->elements.size(); ++i {
                 var **slot = al->elements.get(i)
@@ -1959,6 +1967,11 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
                 // an arm nothing moves ahead (_bind_arm builds in place), so
                 // only the temporaries are bound.
                 var *l = cast<Expressions::ListLiteralExpr>(e)
+                // `[x; N]`: lifted, `x` would run once for N elements
+                if l->repeat_count != &null {
+                    return e
+                }
+
                 for var i: usize = 0; i < l->elements.size(); ++i {
                     var **slot = l->elements.get(i)
                     if is_null_addr(*slot) {
@@ -3072,6 +3085,14 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         var al: *Expressions::ListLiteralExpr? = null
         if !place {
             al = self.plan.array_literal(e)
+        }
+
+        // `[x; N]` builds every element from `x` in place: bound ahead it
+        // would run once. shortcut: its order against effects beside it is
+        // the backend's argument order, give `x` a binding of its own only
+        // if that ever has to be fixed
+        if al != &null && unwrap!(al)->repeat_count != &null {
+            return e
         }
 
         if al != &null {

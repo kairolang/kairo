@@ -48,8 +48,9 @@ pub class CodegenPCHAction derives clang::ASTFrontendAction {
     priv var _buf:  cxx::std::shared_ptr<clang::PCHBuffer>
     priv var _time: *[string]?                             = null ///< CodegenPCH::time_files
 
-    override fn CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
-            -> cxx::std::unique_ptr<clang::ASTConsumer>
+    override fn CreateASTConsumer(self,
+                                  @inout ci: clang::CompilerInstance,
+                                  in_file:   llvm::StringRef) -> cxx::std::unique_ptr<clang::ASTConsumer>
     override fn getTranslationUnitKind(self) -> clang::TranslationUnitKind
 }
 
@@ -233,8 +234,9 @@ pub class CodegenPCH {
     }
 }
 
-override fn CodegenPCHAction::CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
-        -> cxx::std::unique_ptr<clang::ASTConsumer> {
+override fn CodegenPCHAction::CreateASTConsumer(self,
+                                                @inout ci: clang::CompilerInstance,
+                                                in_file:   llvm::StringRef) -> cxx::std::unique_ptr<clang::ASTConsumer> {
     // before the parse: the consumer is made inside BeginSourceFile
     watch_time_macros(&ci, null, self._time)
     // Same generator and arguments as HeaderSetAction's (ASTWriter.h:1015),

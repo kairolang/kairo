@@ -204,7 +204,8 @@ pub enum HelperBlock derives u32 {
     Lanes        = 1 << 23, ///< _lane_helpers.
     EvalFloat    = 1 << 24, ///< _float_routines.
     ArrayRecord  = 1 << 25, ///< _array_record_helpers.
-    Unit         = 1 << 26, ///< _unit_block (LowerTargets::unit_type).
+    RuntimeArray = 1 << 26, ///< _rta_helpers.
+    Unit         = 1 << 27, ///< _unit_block (LowerTargets::unit_type).
 }
 
 /// HelperBlock's variants are its FlagSet's bits (Support/FlagSet.k).
@@ -1133,11 +1134,21 @@ pub class InterfaceEmitter {
 
         // What a record's C++ operator new / delete call (_cxx_alloc_ops),
         // ahead of the first record C++-facing text defines.
-        if !self.written.has(HelperBlock::CxxAlloc) && self._needs_cxx_alloc() {
+        if !self.written.has(HelperBlock::CxxAlloc)
+            && (self._needs_cxx_alloc() || self._plan->needs_runtime_array) {
             self._cg->out()->unanchored(true)
             self._cxx_alloc_helpers(header)
             self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::CxxAlloc)
+        }
+
+        // Runtime arrays (_rta_helpers), after the bounds check and the
+        // allocator's block, both of which it calls.
+        if !self.written.has(HelperBlock::RuntimeArray) && self._plan->needs_runtime_array {
+            self._cg->out()->unanchored(true)
+            self._rta_helpers(header)
+            self._cg->out()->unanchored(false)
+            self.written.set(HelperBlock::RuntimeArray)
         }
 
         // A pack-expanded variant's payload union (_pack_union), wherever an

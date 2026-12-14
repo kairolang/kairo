@@ -55,6 +55,7 @@ import AST::EnumNiche::{
 import AST::ExprFacts::{
     callee_decl,
     expr_instance_typed,
+    runtime_array_of,
     subscript_of,
 }
 import AST::Kind::ExprKind::ExprKind
@@ -166,10 +167,12 @@ import std
 /// The first name in a default argument that binds to a parameter of `fn`,
 /// `self` included. A default is evaluated by a nullary thunk (CallLowering),
 /// so it has no parameters to read; this is a language rule, not a lowering
-/// limit.
+/// limit. With `from` set, only the parameters from that index on count: a
+/// runtime-array parameter's length may read the ones before it.
 pub class DefaultRefScan derives RecursiveASTVisitor<DefaultRefScan> {
     pub var fn_decl: *FunctionDecl?   = null
     pub var hit:     *NamedIdentExpr? = null
+    pub var from:    usize            = 0
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
         if self.hit != &null || is_null_addr(n) {
@@ -181,7 +184,7 @@ pub class DefaultRefScan derives RecursiveASTVisitor<DefaultRefScan> {
             return true
         }
 
-        for var i: usize = 0; i < unwrap!(self.fn_decl)->params.size(); ++i {
+        for var i: usize = self.from; i < unwrap!(self.fn_decl)->params.size(); ++i {
             if unwrap!(self.fn_decl)->params[i] == p {
                 self.hit = n
                 return true
@@ -1008,7 +1011,7 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
     /// An array is initialized from a list literal and from nothing else
     /// (LiteralTyping::reject_array_copy, shared with a field initializer).
     priv fn _reject_array_copy(self, v: *VariableDecl, t: *Type?) {
-        self.dyn()->reject_array_copy(unwrap!(v->init), t)
+        self.dyn()->reject_array_copy(unwrap!(v->init), t, v->type_)
     }
 
     /// # traversal overrides (scope)
@@ -1093,6 +1096,46 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                 p->range.start,
                 f"parameter '{self.dyn()->tu.param_name(p)}' takes an array by value; write 'const', {LangAttrs::quoted(LangAttrs::param_inout())}, or take a slice",
             ).first(p->range)->emit()
+        }
+
+        // A runtime-array parameter's length is computed from the parameters
+        // before it when the call binds them; it reads no later one.
+        for var i: usize = 0; i < n->params.size(); ++i {
+            var *p = n->params[i]
+            if is_null_addr(p) || p->is_self || p->type_ == &null {
+                continue
+            }
+
+            self.type_runtime_extents(p->type_)
+            var *s? = p->type_
+            while s != &null && isa<FixedArrayType>(s) {
+                var *a = cast<FixedArrayType>(unwrap!(s))
+                if a->runtime_extent && a->size_expr != &null {
+                    var scan = DefaultRefScan()
+                    scan.fn_decl = n
+                    scan.from    = i
+                    scan.dispatch_expr(a->size_expr)
+                    if scan.hit != &null {
+                        var pn = self.dyn()->tu.param_name(p)
+                        var b = self.dyn()->sc->diag->report(
+                            DiagID::SC409E,
+                            scan.hit->range.start,
+                            f"the length of '{pn}' can name only earlier parameters",
+                        )
+
+                        b.first(scan.hit->range)
+                        b.note(
+                            DiagCode(DiagID::SC409N),
+                            p->range.start,
+                            f"'{pn}' is declared here",
+                        )->child_first(p->range)
+
+                        b.emit()
+                    }
+                }
+
+                s = a->element
+            }
         }
 
         // A definition takes and returns by value only what can be an
@@ -1718,6 +1761,49 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         self.dyn()->mark_subscript_use(unwrap!(n->init), SUB_BIND)
     }
 
+    /// `var b: typeof a` over a runtime array `a`: the type has no length,
+    /// so it declares nothing; the length is written out instead.
+    priv fn _typeof_runtime_array(self, n: *VariableDecl) {
+        var *to? = dyn_cast_if_present<TypeOfType>(n->type_)
+        var *ra? = runtime_array_of(n->type_)
+        if to == &null || ra == &null || !unwrap!(to)->range.is_valid() {
+            return
+        }
+
+        var *sc = self.dyn()->sc
+        var src = sc->ctx->sm->get_text(unwrap!(to)->expr->range)
+        var el  = self.dyn()->tu.str(unwrap!(ra)->element)
+        sc->diag->report(
+            DiagID::SC410E,
+            unwrap!(to)->range.start,
+            f"a runtime array's length is not part of its type; write '[{el}; {src}.size()]'",
+        ).first(unwrap!(to)->range)->emit()
+        unwrap!(n->type_)->poison()
+    }
+
+    /// The run-time lengths in `t`, a local's or a parameter's declared type
+    /// (`[u8; n]`, `[[u8; n]; m]`), typed where the declaration runs. Each is
+    /// an integer of any type, converted to `usize` when it is evaluated.
+    fn type_runtime_extents(self, t: *Type?) {
+        var *s? = t
+        while s != &null && isa<FixedArrayType>(s) {
+            var *a = cast<FixedArrayType>(unwrap!(s))
+            if a->runtime_extent && a->size_expr != &null {
+                var *x   = unwrap!(a->size_expr)
+                var *et? = self.dyn()->type_of(x, &null)
+                if et != &null && !x->is_poisoned() && !self.dyn()->tu.is_integer(et) {
+                    self.dyn()->sc->diag->report(
+                        DiagID::SC407E,
+                        x->range.start,
+                        f"an array length must be an integer; this is '{self.dyn()->tu.str(et)}'",
+                    ).first(x->range)->emit()
+                }
+            }
+
+            s = a->element
+        }
+    }
+
     fn traverse_variable_decl(self, n: *VariableDecl) -> *VariableDecl {
         if is_null_addr(n) {
             return n
@@ -1732,6 +1818,9 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
             if unwrap!(n->type_)->canonical == &null {
                 self.resolve_typeof_type(n->type_)
             }
+
+            self.type_runtime_extents(n->type_)
+            self._typeof_runtime_array(n)
 
             if unwrap!(n->type_)->is_poisoned() {
                 if n->init != &null {

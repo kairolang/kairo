@@ -102,8 +102,13 @@ import AST::DeclFacts::{
     decl_is_instance,
     decl_name_tok,
     eval_assert_of,
+    is_global_storage,
 }
-import AST::ExprFacts::expr_instance_typed
+import AST::ExprFacts::{
+    expr_instance_typed,
+    runtime_array_of,
+    runtime_size_base,
+}
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::LangAttrs
 import AST::Node::Base::{
@@ -130,6 +135,7 @@ import AST::Node::Declarations::{
     GenericParamDecl,
     InterfaceDecl,
     ParamDecl,
+    StorageClass,
     StructDecl,
     TestDecl,
     UnionDecl,
@@ -141,9 +147,11 @@ import AST::Node::Expressions::{
     AttributedExpr,
     CallExpr,
     ClosureExpr,
+    ListLiteralExpr,
     NamedInitializerExpr,
     SizeOfExpr,
     SpawnExpr,
+    SubscriptExpr,
     ThreadExpr,
 }
 import AST::Node::PrimaryExpressions::{
@@ -272,6 +280,8 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// Inside an interface's own declaration: its requirements' signatures
     /// name the interface as `Self`, the conformer.
     priv var _in_iface: u32 = 0
+    /// The `[x; n]` a runtime-array local is built from: lowered.
+    priv var _rta_fill: *ListLiteralExpr? = null
 
     fn FeatureGateCheck(self, sc: *SemaContext) {
         self.sc = sc
@@ -288,6 +298,31 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
         }
 
         self.run(tu)
+    }
+
+    /// `[x; n]` builds a fixed array, a slice or a vector with a constant
+    /// count, and a runtime array local with a run-time one; not a lane
+    /// vector (whose literal the lane emitter spells element by element),
+    /// and a run-time count into anything else needs the length check
+    /// that throws.
+    fn visit_list_literal_expr(self, n: *ListLiteralExpr) -> bool {
+        if n->repeat_count == &null || n->is_poisoned() || n == self._rta_fill {
+            return true
+        }
+
+        var *c?  = canon_unqual(n->type_)
+        var lane = c != &null && c->kind == TypeKind::LaneVectorType
+        if n->repeat_known && c != &null && !lane {
+            return true
+        }
+
+        self.sc->diag->report(
+            DiagID::SC116E,
+            n->range.start,
+            if (lane) => ("the repeat literal '[x; n]' as a lane vector is not yet supported")
+            else => "the repeat literal '[x; n]' is not yet supported",
+        ).first(n->range)->emit()
+        return true
     }
 
     fn visit_ranged_for_stmt(self, n: *RangedForStmt) -> bool {
@@ -383,6 +418,21 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
         }
 
         var *st = ch->steps.get(ch->steps.size() - 1)
+        // rows of a run-time length have no slice view (Conversion's
+        // array_views_as), and every array method but `size()` goes through one
+        var *ra? = if (ch->base != &null && ch->steps.size() == 1) => (runtime_array_of(unwrap!(ch->base)->type_))
+                   else => &null
+        if ra != &null
+            && runtime_array_of(unwrap!(ra)->element) != &null
+            && runtime_size_base(n) == &null {
+            self._gate(
+                st->range,
+                "a method other than 'size()' on an array of runtime arrays",
+            )
+
+            return true
+        }
+
         if st->access_kind == ChainExpr::AccessKind::ColonColon {
             return true
         }
@@ -430,6 +480,20 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
                 st->range,
                 "a call through an interface pointer (virtual interface dispatch)",
             )
+        }
+
+        return true
+    }
+
+    /// A range of rows (`a[1..3]` on `[[T; n]; m]`) would be a slice of
+    /// rows, which has no view.
+    fn visit_subscript_expr(self, n: *SubscriptExpr) -> bool {
+        var *ra? = runtime_array_of(n->base->type_)
+        if ra != &null
+            && runtime_array_of(unwrap!(ra)->element) != &null
+            && n->type_ != &null
+            && runtime_array_of(n->type_) == &null {
+            self._gate(n->range, "a range of an array of runtime arrays")
         }
 
         return true
@@ -719,15 +783,78 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
     /// interface dispatch, which is not compiled yet.
     fn visit_variable_decl(self, n: *VariableDecl) -> bool {
         self._no_interface_type(n, n->type_)
+        // lowered: any variable default-initialised; a local var/const built
+        // from `[x; n]` with its type inferred
+        var *ra?     = runtime_array_of(n->type_)
+        var *l?      = dyn_cast_if_present<ListLiteralExpr>(n->init)
+        var local    = !is_global_storage(n)
+        var inferred = n->type_ != &null && !unwrap!(n->type_)->range.is_valid()
+        if ra != &null
+            && local
+            && l != &null
+            && l->repeat_count != &null
+            && inferred
+            && runtime_array_of(unwrap!(ra)->element) == &null {
+            self._rta_fill = l
+            return true
+        }
+
+        // rows (`[[T; n]; m]`) only in a frame's own storage
+        var rows = local && n->storage != StorageClass::Static && !n->is_thread
+        // an initializer already rejected is the one error
+        var done = n->init == &null || unwrap!(n->init)->is_poisoned()
+        self._no_runtime_array(n->type_, ra != &null && done, rows)
         return true
     }
 
     fn visit_param_decl(self, n: *ParamDecl) -> bool {
         if !n->is_self {
             self._no_interface_type(n, n->type_)
+            self._no_runtime_array(n->type_, true, false)
         }
 
         return true
+    }
+
+    /// A runtime array (`[i32; n]`) types and checks; what is not lowered
+    /// yet stops here, since code generation would spell it with no length:
+    /// an array of runtime arrays (or a runtime array of them) everywhere
+    /// but one level of rows where `rows` allows it, and every position but
+    /// a `lowered` one.
+    priv fn _no_runtime_array(self, t: *Type?, lowered: bool, rows: bool) {
+        // an inferred type has no range: its initializer is reported instead
+        if t == &null || t->is_poisoned() || t->canonical == &null || !t->range.is_valid() {
+            return
+        }
+
+        var *a? = dyn_cast_if_present<FixedArrayType>(
+            canon_unqual(t->canonical),
+        )
+
+        var top        = a != &null && unwrap!(a)->runtime_extent
+        var inner: u32 = 0
+        var direct     = false
+        var first      = true
+        while a != &null {
+            a = dyn_cast_if_present<FixedArrayType>(canon_unqual(unwrap!(a)->element))
+            if a != &null && unwrap!(a)->runtime_extent {
+                inner += 1
+                direct = direct || first
+            }
+
+            first = false
+        }
+
+        var two = rows && top && direct && inner == 1
+        if !top && inner == 0 || lowered && (inner == 0 || two) {
+            return
+        }
+
+        self.sc->diag->report(
+            DiagID::SC116E,
+            t->range.start,
+            "an array whose length is a run-time value is not yet supported",
+        ).first(t->range)->emit()
     }
 
     fn visit_function_decl(self, n: *FunctionDecl) -> bool {
@@ -737,6 +864,18 @@ pub class FeatureGateCheck derives RecursiveASTVisitor<FeatureGateCheck> {
 
     fn visit_size_of_expr(self, n: *SizeOfExpr) -> bool {
         self._no_interface_type(&null, n->type_arg)
+        // the type form of rows would evaluate two lengths in one expression
+        var *ra? = if (isa_and_present<FixedArrayType>(n->type_arg)) => (runtime_array_of(
+                       n->type_arg,
+                   ))
+                   else => &null
+        if ra != &null && runtime_array_of(unwrap!(ra)->element) != &null {
+            self._gate(
+                n->type_arg->range,
+                "'sizeof' of an array type whose rows have a run-time length",
+            )
+        }
+
         return true
     }
 

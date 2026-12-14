@@ -19,6 +19,7 @@ ffi "c++" import "vector"
 import AST::AttrFacts::AttrFacts
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts
+import AST::ExprFacts::runtime_array_of
 import AST::Kind::DeclKind::to_string
 import AST::Kind::TypeKind::{
     TypeKind,
@@ -280,6 +281,22 @@ extend Speller {
         return f"{fa->size_bits}"
     }
 
+    /// `::__kairo_rtav<E>` (LowerTargets::rta_view) for runtime array `a`,
+    /// `const E` with `konst`: a runtime-array parameter and every other
+    /// position that names one without owning it.
+    fn rta_view(self,
+                a:     *FixedArrayType,
+                konst: bool,
+                subst: *InstanceEntry? = null,
+                scope: *Decl? = null) -> string {
+        var e = self.type_specifier(a->element, subst, scope)
+        if konst {
+            e = "const " + e
+        }
+
+        return "::" + LowerTargets::rta_view() + "<" + e + ">"
+    }
+
     /// `t` as ONE type-specifier that text may follow, and as a template
     /// argument or a pointee: `_type`, except that a fixed array is its
     /// record, `::__kairo_arr<E, N>` (LowerTargets::array_record), its
@@ -335,7 +352,7 @@ extend Speller {
             Speller::_strip_quals(c, &q),
         )
 
-        return a != &null && !a->is_incomplete
+        return a != &null && !a->is_incomplete && !a->runtime_extent
     }
 
     /// `c` as the array record with its qualifiers, at any depth of the
@@ -655,7 +672,16 @@ extend Speller {
                     scope,
                 )
             } case TypeKind::FixedArrayType {
-                var *a  = cast<FixedArrayType>(unwrap!(t))
+                var *a = cast<FixedArrayType>(unwrap!(t))
+                // a runtime array anywhere but its own declaration is its
+                // view, pointer and length (EmitIR::_rta_local owns one)
+                if runtime_array_of(a) != &null {
+                    return self._join(
+                        self.rta_view(a, false, subst, scope),
+                        name,
+                    )
+                }
+
                 var ext = ""
                 if !a->is_incomplete {
                     ext = f"{a->size_bits}"
@@ -1463,7 +1489,12 @@ extend Speller {
                   subst:      *InstanceEntry? = null,
                   scope:      *Decl? = null,
                   of:         *Declarations::FunctionDecl? = null) -> string {
-        var *c? = if (p->type_ != &null) => (unwrap!(p->type_)->canonical) else => &null
+        var *c?  = if (p->type_ != &null) => (unwrap!(p->type_)->canonical) else => &null
+        var *ra? = runtime_array_of(c)
+        if !p->is_pack && ra != &null {
+            return self._join(self.rta_view(unwrap!(ra), p->is_const, subst, scope), name)
+        }
+
         if !p->is_pack && c != &null && unwrap!(canon_unqual(c))->kind == TypeKind::FixedArrayType {
             if p->mode == ParamMode::Value && !p->is_const {
                 self._ice(
@@ -1629,6 +1660,10 @@ extend Speller {
         }
 
         var *c? = if (p->type_ != &null) => (unwrap!(p->type_)->canonical) else => &null
+        if runtime_array_of(c) != &null {
+            return ParamPass::Value // the view: two words, by value
+        }
+
         if c != &null && unwrap!(canon_unqual(c))->kind == TypeKind::FixedArrayType {
             return if (p->is_const) => (ParamPass::ConstRef) else => ParamPass::Ref
         }
@@ -1654,6 +1689,11 @@ extend Speller {
                         scope:      *Decl?,
                         fn_param:   bool = false,
                         rref:       u8 = 0) -> string {
+        var *ra? = runtime_array_of(t)
+        if ra != &null {
+            return self._join(self.rta_view(unwrap!(ra), is_const, subst, scope), name)
+        }
+
         // A unit holds nothing to share or write back: by value in every mode.
         if Speller::is_unit(t) {
             return self._join(Speller::unit_spelling(), name)

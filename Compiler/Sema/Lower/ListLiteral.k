@@ -65,10 +65,11 @@
 ///
 ///   \par Postcondition
 ///     No ListLiteralExpr, SetLiteralExpr or MapLiteralExpr reaches codegen,
-///     poisoned ones excepted (the gate stops those). A set literal is
-///     `HashSet(<its elements as a slice>)` and a map literal `HashMap(<its
-///     entries as a slice of (K, V) tuples>)`, through the same backing as a
-///     vector's; empty, each is the default constructor.
+///     poisoned ones excepted (the gate stops those), and a `[x; n]` that
+///     builds a runtime array local, which EmitIR fills in place. A set
+///     literal is `HashSet(<its elements as a slice>)` and a map literal
+///     `HashMap(<its entries as a slice of (K, V) tuples>)`, through the
+///     same backing as a vector's; empty, each is the default constructor.
 ///
 ///   Phase: LOWER, after OperatorLowering.
 ///
@@ -132,6 +133,7 @@ import AST::Node::Statements::{
     CompoundStmt,
     DeclStmt,
     IndexedForStmt,
+    WhileLoopStmt,
 }
 import AST::Node::Types::FixedArrayType
 import AST::Visitor::ASTWriter::{
@@ -150,6 +152,7 @@ import Sema::Type::TypeUtil::{
     TypeUtil,
 }
 import Support::NullAddr::is_null_addr
+import Token::TokenKind::TokenKind
 
 pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     pub var  sc: *SemaContext
@@ -377,6 +380,14 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             return out
         }
 
+        // `[x; n]` building a runtime array local: EmitIR's fill loop over
+        // the owner (EmitIR::_rta_local), the element once per element
+        if n->repeat_count != &null
+            && isa<FixedArrayType>(c)
+            && cast<FixedArrayType>(c)->runtime_extent {
+            return out
+        }
+
         if isa<FixedArrayType>(c) || isa<LaneVectorType>(c) {
             return self._init_list(n, c)
         }
@@ -398,7 +409,9 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             )
         }
 
-        if self._built(n) {
+        // `[x; N]` has no backing array to copy out of: `x` is added once
+        // per element (_fill_calls)
+        if self._built(n) || n->repeat_count != &null {
             return self._build(
                 n,
                 WellKnownType::Vector,
@@ -702,17 +715,16 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
                         kt:         *Type?,
                         out:        *[*Stmt]) {
         var *unit? = self.sc->builtin(BuiltinKind::Void)
+        var *rl?   = dyn_cast_if_present<ListLiteralExpr>(n)
+        var reps   = rl != &null && unwrap!(rl)->repeat_count != &null
+        var count  = if (reps) => (unwrap!(rl)->repeat_n) else => (vals.size() as u64)
         if lb.reserve != &null {
             var args = self.list_builder<*Expr>()
             self._receiver_first(n->range, unwrap!(vd), lb.reserve, &args)
             args.push(
                 self._cast(
                     n->range,
-                    self.synth.int_literal(
-                        n->range,
-                        vals.size() as u64,
-                        BuiltinKind::USize,
-                    ),
+                    self.synth.int_literal(n->range, count, BuiltinKind::USize),
                     self.sc->builtin(BuiltinKind::USize),
                 ),
             )
@@ -728,6 +740,11 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
                     ),
                 ),
             )
+        }
+
+        if reps {
+            out->push(self._repeat_add(n->range, lb, unwrap!(vd), vals[0], count))
+            return
         }
 
         for var i: usize = 0; i < vals.size(); ++i {
@@ -772,6 +789,69 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             body.freeze_into(&blk->body)
             out->push(blk)
         }
+    }
+
+    /// `{ var i = 0; while i < count { vd.add(x); ++i } }`: `[x; count]`
+    /// into a container, `x` built anew for every element. One node for
+    /// `x`, never `count` of them.
+    priv fn _repeat_add(self,
+                        at:    SourceRange,
+                        lb:    LiteralBuild,
+                        vd:    *VariableDecl,
+                        x:     *Expr,
+                        count: u64) -> *Stmt {
+        var *usz? = self.sc->builtin(BuiltinKind::USize)
+        var *i = self.synth.local(
+            at,
+            "rep",
+            usz,
+            self._cast(
+                at,
+                self.synth.int_literal(at, 0, BuiltinKind::USize),
+                usz,
+            ),
+        )
+
+        var args = self.list_builder<*Expr>()
+        self._receiver_first(x->range, vd, lb.add, &args)
+        args.push(x)
+        var body = self.list_builder<*Stmt>()
+        body.push(
+            self._expr_stmt(
+                self._built_call(x->range, vd, lb.add, self._add_inst, &args),
+            ),
+        )
+
+        body.push(
+            self._expr_stmt(
+                self.synth.pre_inc(
+                    self.synth.use_of(i, at, Expr::ValueCategory::LValue),
+                ),
+            ),
+        )
+
+        var *cond = self.synth.bool_binary(
+            at,
+            self.synth.use_of(i, at, Expr::ValueCategory::LValue),
+            self._cast(
+                at,
+                self.synth.int_literal(at, count, BuiltinKind::USize),
+                usz,
+            ),
+            TokenKind::OpLess,
+        )
+
+        var *blk = CompoundStmt::create(self.ctx, at)
+        body.freeze_into(&blk->body)
+        var *w = WhileLoopStmt::create(self.ctx, at, cond, blk)
+        w->bounded = true
+
+        var outer = self.list_builder<*Stmt>()
+        outer.push(DeclStmt::create(self.ctx, at, i))
+        outer.push(w)
+        var *wrap = CompoundStmt::create(self.ctx, at)
+        outer.freeze_into(&wrap->body)
+        return wrap
     }
 
     /// The instances of the build's `reserve` and add when LiteralTyping
@@ -846,6 +926,8 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
     priv fn _init_list(self, n: *ListLiteralExpr, arr_ty: *Type) -> *InitListExpr {
         var *il = InitListExpr::create(self.ctx, n->range)
         il->elements = n->elements
+        il->repeat   = n->repeat_count != &null
+        il->repeat_n = n->repeat_n
         il->adopt_sema(n)
         il->type_          = arr_ty
         il->value_category = Expr::ValueCategory::RValue
@@ -860,7 +942,7 @@ pub class ListLiteralLowering derives ASTWriter<ListLiteralLowering> {
             )
         }
 
-        var count = n->elements.size()
+        var count = n->length()
         var *ptr? = self.sc->types->pointer(elem)
 
         var data: *Expr? = null

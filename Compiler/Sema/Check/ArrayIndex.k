@@ -26,6 +26,9 @@
 ///     `for i in lo..hi` / `lo..=hi` whose bounds are constants inside
 ///     `0..N`, when the body never writes the binder (BinderWriteScan:
 ///     an assignment, `++` / `--`, a mutable `&`, a mutating method).
+///     A runtime array `a` gets the second proof alone, for
+///     `for i in lo..a.size()` with a non-negative constant `lo`: its length
+///     is fixed when it is built, so an unwritten `i` indexes `a` in range.
 ///
 ///     SC363E is the same mistake made with a safe pointer: `p + k` or
 ///     `p - k` with a constant `k`, where `p` is `&a[c]` for a constant `c`
@@ -84,6 +87,7 @@ import AST::DeclFacts::{
 import AST::ExprFacts::{
     callee_generic_args,
     explicit_canon_args,
+    runtime_array_of,
     strip_parens,
 }
 import AST::Kind::ExprKind::ExprKind
@@ -150,8 +154,8 @@ import AST::Node::Types::{
     VectorType,
 }
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
-import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Code::DiagCode
+import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Check::Conformance::ConformanceChecking
@@ -193,6 +197,11 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     /// is used only inside its own loop's body, so nothing is removed.
     priv var _loop_binder: [*Decl]
     priv var _loop_hi:     [u64]
+    /// The binders of `for i in lo..a.size()` over a runtime array `a`,
+    /// with `a`'s declaration, parallel: its length never changes, so `i`
+    /// indexes `a` in range.
+    priv var _rt_binder: [*Decl]
+    priv var _rt_array:  [*Decl]
     /// `p + k` on a local `p` (SC363E), judged once the pass has seen every
     /// write: the locals assigned, stepped or taken `&` of (_ptr_written).
     priv var _ptr_site:    [*BinaryOperatorExpr]
@@ -258,7 +267,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         }
 
         var *a? = dyn_cast_if_present<FixedArrayType>(canon_unqual(bt))
-        if a == &null || a->is_incomplete || a->extent_param != &null {
+        if a == &null || !a->has_number() {
             return &null
         }
 
@@ -463,8 +472,14 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             return true
         }
 
+        var rt: *Decl? = null
+        if !r->is_inclusive {
+            rt = self._ce.runtime_size_of(r->end)
+        }
+
         var hi = self._ce.eval_int(r->end)
-        if !hi.ok || hi.overflow || hi.neg || (r->is_inclusive && hi.mag == u64::MAX) {
+        if rt == &null
+            && (!hi.ok || hi.overflow || hi.neg || (r->is_inclusive && hi.mag == u64::MAX)) {
             return true
         }
 
@@ -472,6 +487,12 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         scan.binders.push(unsafe (vd as *Decl))
         scan.dyn()->dispatch_stmt(n->body)
         if scan.sites.size() > 0 {
+            return true
+        }
+
+        if rt != &null {
+            self._rt_binder.push(vd)
+            self._rt_array.push(unwrap!(rt))
             return true
         }
 
@@ -498,6 +519,29 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         return u64::MAX
     }
 
+    /// `a[i]` with `i` the binder of a recorded `for i in lo..a.size()`.
+    priv fn _rt_in_range(self, n: *SubscriptExpr) -> bool {
+        var *a? = dyn_cast_if_present<NamedIdentExpr>(
+            self._tu.strip_parens(n->base),
+        )
+
+        var *i? = dyn_cast_if_present<NamedIdentExpr>(
+            self._tu.strip_parens(n->index),
+        )
+
+        if a == &null || i == &null || a->resolved_decl == &null || i->resolved_decl == &null {
+            return false
+        }
+
+        for var k: usize = 0; k < self._rt_binder.size(); ++k {
+            if self._rt_binder[k] == i->resolved_decl && self._rt_array[k] == a->resolved_decl {
+                return true
+            }
+        }
+
+        return false
+    }
+
     fn visit_subscript_expr(self, n: *SubscriptExpr) -> bool {
         if n->resolved_op != &null
             || n->is_poisoned()
@@ -516,6 +560,14 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         }
 
         bt = canon_unqual(bt)
+        if runtime_array_of(bt) != &null {
+            if self._rt_in_range(n) {
+                n->in_bounds = true
+            }
+
+            return true
+        }
+
         // A lane vector or mask indexes its lanes like an array of N.
         var len: u64 = 0
         var unit     = "elements"
@@ -528,7 +580,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
             }
 
             var *a = cast<FixedArrayType>(bt)
-            if a->is_incomplete || a->extent_param != &null {
+            if !a->has_number() {
                 return true
             }
 
@@ -1152,7 +1204,7 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         var x = ExtentLiteral()
         x.owner = o
         x.type_ = a
-        x.count = n->elements.size()
+        x.count = n->length()
         x.at    = n->range
         self.sc->instances->add_extent_literal(x)
         return true
@@ -1370,7 +1422,7 @@ pub class ExtentInstanceCheck {
                 }
 
                 var *a? = dyn_cast_if_present<FixedArrayType>(canon_unqual(x))
-                if a == &null || a->is_incomplete || a->extent_param != &null {
+                if a == &null || !a->has_number() {
                     continue
                 }
 

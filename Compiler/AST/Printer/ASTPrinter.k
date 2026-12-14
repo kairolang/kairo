@@ -704,6 +704,17 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
             return
         }
 
+        if isa<Expressions::ListLiteralExpr>(e)
+            && cast<Expressions::ListLiteralExpr>(e)->repeat_count != &null {
+            var *rl = cast<Expressions::ListLiteralExpr>(e)
+            self.p.paint(Color::Punct, "[")
+            self.src_expr(rl->elements[0])
+            self.p.paint(Color::Punct, "; ")
+            self.src_expr(unwrap!(rl->repeat_count))
+            self.p.paint(Color::Punct, "]")
+            return
+        }
+
         if isa<Expressions::ListLiteralExpr>(e) {
             self._expr_list(
                 "[",
@@ -4056,15 +4067,37 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         }
 
         if isa<Expressions::SizeOfExpr>(e) {
+            var *opd = cast<Expressions::SizeOfExpr>(e)->type_arg
+            if !is_null_addr(opd) && isa<Types::TypeOfType>(opd) {
+                self._dx_kw(
+                    "SizeOfExpr",
+                    cast<Types::TypeOfType>(opd)->expr,
+                    is_last,
+                )
+
+                return
+            }
+
             self._head("SizeOfExpr", is_last)
-            self._inline_type(cast<Expressions::SizeOfExpr>(e)->type_arg)
+            self._inline_type(opd)
             self.p.newline()
             return
         }
 
         if isa<Expressions::AlignOfExpr>(e) {
+            var *opd = cast<Expressions::AlignOfExpr>(e)->type_arg
+            if !is_null_addr(opd) && isa<Types::TypeOfType>(opd) {
+                self._dx_kw(
+                    "AlignOfExpr",
+                    cast<Types::TypeOfType>(opd)->expr,
+                    is_last,
+                )
+
+                return
+            }
+
             self._head("AlignOfExpr", is_last)
-            self._inline_type(cast<Expressions::AlignOfExpr>(e)->type_arg)
+            self._inline_type(opd)
             self.p.newline()
             return
         }
@@ -4348,6 +4381,10 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
     priv fn _dx_list_literal(self, e: *Expressions::ListLiteralExpr, is_last: bool) {
         self._head("ListLiteralExpr", is_last)
         self._dim(f"({e->elements.size()})")
+        if e->repeat_count != &null {
+            self._dim(" [repeat]")
+        }
+
         if e->storage == Expressions::ListStorage::Extended {
             self._dim(" [extended]")
         }
@@ -4355,7 +4392,14 @@ pub class AstDumper derives RecursiveASTVisitor<AstDumper> {
         self.p.newline()
         self.p.enter(is_last)
         for var i: usize = 0; i < e->elements.size(); ++i {
-            self._child_expr(e->elements[i], i == e->elements.size() - 1)
+            self._child_expr(
+                e->elements[i],
+                i == e->elements.size() - 1 && e->repeat_count == &null,
+            )
+        }
+
+        if e->repeat_count != &null {
+            self._child_expr(unwrap!(e->repeat_count), true)
         }
 
         self.p.leave()

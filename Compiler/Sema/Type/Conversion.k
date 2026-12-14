@@ -48,7 +48,10 @@ import AST::DeclFacts::{
     decl_is_imported,
     decl_requires_clause,
 }
-import AST::ExprFacts::callee_decl
+import AST::ExprFacts::{
+    callee_decl,
+    runtime_array_of,
+}
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -81,6 +84,7 @@ import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
+    FixedArrayType,
     FunctionPointerType,
     GenericParamType,
     NullableType,
@@ -1401,6 +1405,11 @@ pub class Conversion {
             return false
         }
 
+        // rows of a run-time length are no run of one-size objects
+        if runtime_array_of(elem) != &null {
+            return false
+        }
+
         var args = self.tu.record_args(to)
         if args.size() != 1 {
             return false
@@ -2081,6 +2090,23 @@ pub class Conversion {
         return RefRel::None
     }
 
+    /// A runtime-array parameter `to` takes a fixed or a runtime array of
+    /// its element type; the callee checks the length at entry. Only a
+    /// parameter: a declaration's initializer needs `as`.
+    fn binds_runtime_param(self, from: *Type?, to: *Type?) -> bool {
+        var *ta? = dyn_cast_if_present<FixedArrayType>(canon_unqual(to))
+        var *fa? = dyn_cast_if_present<FixedArrayType>(canon_unqual(from))
+        return ta != &null
+            && fa != &null
+            && ta->runtime_extent
+            && !fa->is_incomplete
+            && fa->extent_param == &null
+            && self.tu.same_unqual(
+                canon_unqual(ta->element),
+                canon_unqual(fa->element),
+            )
+    }
+
     /// implicit() for an ARGUMENT whose category is known: a reference
     /// parameter goes through ref_binding, anything else is unchanged.
     fn implicit_arg(self,
@@ -2095,6 +2121,10 @@ pub class Conversion {
         var to_l = isa<CXXLValueRefType>(to)
         var to_r = isa<CXXRValueRefType>(to)
         if !to_l && !to_r {
+            if self.binds_runtime_param(from, to) {
+                return ImplicitRank::Exact
+            }
+
             return self.implicit(from, to)
         }
 

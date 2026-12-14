@@ -628,6 +628,9 @@ fn io_variable_decl(ar: *ASTArchive, n: *Declarations::VariableDecl) {
         ar->sema_zero(n->fold_pin as u64, "VariableDecl::fold_pin")
         ar->sema_false(n->fold_pin_neg, "VariableDecl::fold_pin_neg")
         ar->sema_zero(n->fold_pin_mag, "VariableDecl::fold_pin_mag")
+        ar->sema_false(n->rt_folded, "VariableDecl::rt_folded")
+        ar->sema_zero(n->rt_fold, "VariableDecl::rt_fold")
+        ar->sema_false(n->init_elided, "VariableDecl::init_elided")
         ar->sema_zero((n->dtor_mode as u8) as u64, "VariableDecl::dtor_mode")
         ar->sema_zero(n->moved_parts.size() as u64, "VariableDecl::moved_parts")
     }

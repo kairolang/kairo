@@ -991,7 +991,7 @@ pub class FlagTranslator {
             _fx_push(&o, "-mred-zone")
         }
 
-        if cgo->stack_clash {
+        if cgo->stack_clash || cgo->f_stack_clash == 1 {
             _fx_push(&o, "-fstack-clash-protection")
         }
 

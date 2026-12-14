@@ -94,6 +94,7 @@ import AST::ExprFacts::{
     checked_array_index,
     checked_lane_index,
     lane_form_callee,
+    runtime_array_of,
 }
 import AST::Kind::DeclKind::DeclKind
 import AST::Kind::ExprKind::ExprKind
@@ -503,6 +504,10 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// (checked_array_index): the preamble must define LowerTargets::
     /// index_check. Only then, so other TUs keep their text.
     pub var needs_index_check: bool = false
+    /// A runtime array is declared or named here: the preamble writes
+    /// Interop::_rta_helpers (and index_check and the allocator's, which it
+    /// calls).
+    pub var needs_runtime_array: bool = false
     /// A type the plan admits is a lane vector or mask: the preamble must
     /// define the lane helpers (LowerTargets::lane_vec and the rest). Only
     /// then, so other TUs keep their text.
@@ -1027,6 +1032,12 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             self._eval_expr(cast<EvalExpr>(e)->operand)
         }
 
+        // `sizeof [T; n]`: the overflow-checked product
+        if e->kind == ExprKind::SizeOfExpr
+            && runtime_array_of(cast<SizeOfExpr>(e)->type_arg) != &null {
+            self.needs_runtime_array = true
+        }
+
         if e->kind == ExprKind::TypeCastExpr && cast<TypeCastExpr>(e)->instance_move {
             self.needs_instance_move = true
         }
@@ -1041,6 +1052,11 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             && (unwrap!(unwrap!(e->type_)->canonical)->is_dependent()
                 || unwrap!(unwrap!(e->type_)->canonical)->is_instantiation_dependent()) {
             self.needs_value_param = true
+        }
+
+        if runtime_array_of(e->type_) != &null {
+            self.needs_runtime_array = true
+            self.needs_index_check   = true
         }
 
         if e->kind == ExprKind::SubscriptExpr
@@ -1245,6 +1261,26 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// body (_walk_visible), which walks the body itself.
     fn visit_extension_decl(self, n: *Declarations::ExtensionDecl) -> bool {
         return n->gate == &null
+    }
+
+    /// A runtime-array local or parameter needs the preamble's block even
+    /// where no expression names it.
+    fn visit_variable_decl(self, n: *Declarations::VariableDecl) -> bool {
+        if runtime_array_of(n->type_) != &null {
+            self.needs_runtime_array = true
+            self.needs_index_check   = true
+        }
+
+        return true
+    }
+
+    fn visit_param_decl(self, n: *Declarations::ParamDecl) -> bool {
+        if runtime_array_of(n->type_) != &null {
+            self.needs_runtime_array = true
+            self.needs_index_check   = true
+        }
+
+        return true
     }
 
     fn visit_function_decl(self, n: *Declarations::FunctionDecl) -> bool {

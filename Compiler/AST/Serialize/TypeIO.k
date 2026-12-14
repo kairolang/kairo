@@ -248,6 +248,7 @@ fn io_fixed_array_type(ar: *ASTArchive, n: *Types::FixedArrayType) {
     ar->flag(&n->is_incomplete)
     eval if !defined!(NDEBUG) {
         ar->sema_none<Type>(n->extent_param, "FixedArrayType::extent_param")
+        ar->sema_false(n->runtime_extent, "FixedArrayType::runtime_extent")
     }
 }
 

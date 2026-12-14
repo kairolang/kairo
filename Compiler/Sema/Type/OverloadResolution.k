@@ -85,6 +85,7 @@ import AST::DeclFacts::{
     param_type_pack_param,
     returns_forwarded,
 }
+import AST::ExprFacts::array_length_kinds_differ
 import AST::LangItems::{
     LangAttrs,
     WellKnownType,
@@ -4240,7 +4241,21 @@ pub class OverloadResolution {
                 // A C string parameter takes C chars only: bytes (`*u8`,
                 // a string's `data`) or i8s become them by reinterpreting
                 // the pointer, which is the edit, inside `unsafe`.
-                if self._c_string_reinterpret(a->ty, pt) {
+                if array_length_kinds_differ(a->ty, pt) {
+                    // A runtime array binds a fixed one only through `as`,
+                    // which checks the length (and throws) where it is written.
+                    var src = self.sc->ctx->sm->get_text(unwrap!(a->expr)->range)
+                    var tn  = self.tu.str(pt)
+                    c->reason_code = DiagID::SC414E
+                    c->reason = f"'{src}' is '{got}' and the target is '{tn}': convert with '{src} as {tn}', which throws on a length mismatch"
+                    c->fix_at   = a->range.end
+                    c->fix_open = a->range.start
+                    c->fix_text = f" as {tn}"
+                    if self._needs_parens_for_as(a->expr) {
+                        c->fix_text  = ")" + c->fix_text
+                        c->fix_paren = true
+                    }
+                } else if self._c_string_reinterpret(a->ty, pt) {
                     c->reason += "; a C string is '*const c_char' (std::c_char), which no byte or i8 pointer converts to"
                     c->fix_text = f" as {self.tu.str(pt)}"
                     c->fix_at   = a->range.end
@@ -5900,6 +5915,18 @@ pub class OverloadResolution {
                 )
 
                 sb.first(at)
+                if only->reason_code == DiagID::SC414E {
+                    if only->fix_paren {
+                        sb.insert(only->fix_open, "(", "convert with 'as'")
+                    }
+
+                    sb.insert(
+                        only->fix_at,
+                        only->fix_text,
+                        "convert with 'as', which checks the length",
+                    )
+                }
+
                 sb.note(unwrap!(only->f)->range.start, declared_here())->child_first(
                     unwrap!(only->f)->range,
                 )
@@ -5968,6 +5995,10 @@ pub class OverloadResolution {
 
                 if c->fix_text == "()" {
                     why = "call it"
+                }
+
+                if c->reason_code == DiagID::SC414E {
+                    why = "convert with 'as', which checks the length"
                 }
 
                 if c->fix_paren {

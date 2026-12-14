@@ -483,6 +483,18 @@ pub class Deduction derives Substitution {
             } case TypeKind::FixedArrayType {
                 var *pa = cast<FixedArrayType>(unwrap!(param))
                 var *aa = cast<FixedArrayType>(unwrap!(arg))
+                // A runtime array binds only to a runtime-array parameter,
+                // which takes a fixed array too; no length is deduced.
+                if aa->runtime_extent && !pa->runtime_extent {
+                    return ImplicitRank::None
+                }
+
+                if pa->runtime_extent {
+                    return self._inner(
+                        self.unify(pa->element, aa->element, false),
+                    )
+                }
+
                 // `[T; N]` against `[i32; 3]` deduces the value parameter
                 // N := 3 (Compiler/Spec/Eval.md#generic-value-parameters).
                 if pa->extent_param != &null && aa->extent_param == &null {

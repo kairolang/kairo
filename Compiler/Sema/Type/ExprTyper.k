@@ -91,6 +91,7 @@ import AST::DeclFacts::{
     decl_name_tok,
     peel_ref,
 }
+import AST::ExprFacts::runtime_array_of
 import AST::Kind::DeclKind::{
     DeclKind,
     to_string,
@@ -1156,7 +1157,11 @@ pub class ExprTyper
                     return &null
                 }
 
-                var *f  = cast<FunctionDecl>(unwrap!(d))
+                var *f = cast<FunctionDecl>(unwrap!(d))
+                if self._ffi_c_runtime_array_value(n, f) {
+                    return &null
+                }
+
                 var *ci = self.new_chain_info_for_ident(n)
                 ci->callable_cands.push(unwrap!(d))
                 n->value_category = Expr::ValueCategory::RValue // as a value: the fn pointer.
@@ -1902,6 +1907,32 @@ pub class ExprTyper
     fn ded_scratch(self) -> *Deduction {
         self._scratch_ded = Deduction(self.sc, &self.conv)
         return &self._scratch_ded
+    }
+
+    /// `f`, an `ffi "c"` function with a runtime-array parameter, read as
+    /// a value at `n`. C's ABI passes such an array as its pointer alone, so
+    /// only a direct call, which knows the length, can check it.
+    priv fn _ffi_c_runtime_array_value(self, n: *Expr, f: *FunctionDecl) -> bool {
+        if !f->is_ffi_c() {
+            return false
+        }
+
+        for var i: usize = 0; i < f->params.size(); ++i {
+            var *p = f->params[i]
+            if is_null_addr(p) || p->type_ == &null || runtime_array_of(unwrap!(p->type_)->canonical) == &null {
+                continue
+            }
+
+            self.fail(
+                n,
+                DiagID::SC418E,
+                f"'{self.sc->ctx->get_spelling(f->name)}' takes a runtime-sized array with C's ABI, which passes no length; call it directly",
+            )
+
+            return true
+        }
+
+        return false
     }
 
     /// The fn-pointer canonical of a non-generic function. The receiver is

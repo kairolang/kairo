@@ -1932,7 +1932,7 @@ pub class InstantiationRegistry {
 
         if isa_and_present<FixedArrayType>(c) {
             var *fa = cast<FixedArrayType>(unwrap!(c))
-            if fa->is_incomplete || fa->extent_param != &null {
+            if !fa->has_number() {
                 return false
             }
 

@@ -92,6 +92,7 @@ import Codegen::Emit::Locals
 import Codegen::Emit::Push
 import Codegen::Emit::Stmts
 import Codegen::Plan::Visitors::EarlyNeeds
+import Codegen::Plan::Visitors::RuntimeArrayLocals
 import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::declared_here
@@ -179,6 +180,18 @@ priv fn _foreign_gap(def: *FunctionDecl, cxx: *FunctionDecl, const nm: string) -
 }
 
 extend EmitIR {
+    /// `f` declares a runtime-array local: vla-bound is not checked in it
+    /// (RuntimeArrayLocals says why), with or without a sanitizer on.
+    priv fn _rta_fn_attr(self, f: *FunctionDecl) -> string {
+        if self.plan == &null || !unwrap!(self.plan)->needs_runtime_array || !RuntimeArrayLocals::in_fn(f) {
+            return ""
+        }
+
+        // GNU spelling: it follows fn_attrs' __attribute__ words, where a
+        // [[...]] would attach to the return type
+        return "__attribute__((no_sanitize(\"vla-bound\"))) "
+    }
+
     /// # Declarations
 
     fn emit(self, d: *Decl?) {
@@ -557,6 +570,8 @@ extend EmitIR {
             self._cc_mark(n)
         }
 
+        head += self._rta_fn_attr(n)
+
         // `@export`: an `ffi "c"` function exported under its own name is
         // that symbol already, so the attributes go on it; any other gets a
         // forwarding definition after it (_export_def).
@@ -739,6 +754,7 @@ extend EmitIR {
         head += self._spell.template_head(m)
         var inl = m->is_inline() || self._templated_inline(head)
         head += self._spell.fn_attrs(m)
+        head += self._rta_fn_attr(m)
         self._cc_mark(m)
         // Out of line, so the class definition stays the same bytes in every
         // TU (invariant 11); see _free_fn.
@@ -1321,6 +1337,7 @@ extend EmitIR {
 
         self._cg->out()->synth_at_start(blk->range, clang::tok::l_brace)
         self._param_guards(f, blk->range)
+        self._rta_param_checks(f, blk->range)
         self._nonnull_params(f, blk->range)
         if ext != &null && f->is_operator {
             var pro = if (f->is_const()) => ("const ") else => ""

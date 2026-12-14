@@ -115,10 +115,12 @@ import Sema::Lower::CopyMove::CopyMoveLowering
 import Sema::Lower::CtorInit::CtorInitLowering
 import Sema::Lower::ExprBodyDesugar::ExprBodyDesugar
 import Sema::Lower::Extension::ExtensionLowering
+import Sema::Lower::ExtentFold::ExtentFold
 import Sema::Lower::FString::FStringLowering
 import Sema::Lower::FieldInit::FieldInitLowering
 import Sema::Lower::Finally::FinallyLowering
 import Sema::Lower::ImplicitConv::ImplicitConvLowering
+import Sema::Lower::InitElision::InitElision
 import Sema::Lower::Iter::IterLowering
 import Sema::Lower::Label::LabelLowering
 import Sema::Lower::ListLiteral::ListLiteralLowering
@@ -1129,6 +1131,13 @@ pub class Sema {
         // No stage region: the driver opens "Lower" around this, and a
         // nested one would only repeat it (Lower.Lowerings.X).
         self.sc.require_phase(SemaPhase::Checked)
+
+        // Storage facts of array locals, read by EmitIR: a runtime array's
+        // known extent (ExtentFold), then a dead default initialisation
+        // (InitElision), which reads the fold. First: both read the tree as
+        // written, before any lowering rewrites a `for` or a subscript.
+        self._pass<ExtentFold>("ExtentFold")
+        self._pass<InitElision>("InitElision")
 
         // The head of the stage is VariantInitLowering, then
         // EnumLayoutLowering, then ExprBodyDesugar, FieldInitLowering,

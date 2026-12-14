@@ -101,6 +101,7 @@ import AST::DeclFacts::{
 import AST::ExprFacts::{
     callee_decl,
     callee_expr_decl,
+    runtime_array_of,
     setter_store_target,
     subscript_of,
     subscript_prefix,
@@ -4969,6 +4970,15 @@ pub class <T: type> OperatorTyping {
             var *lc? = canon_unqual(lt)
             if lc != &null && isa_and_present<FixedArrayType>(lc) && !self._ctor_field_write(n) {
                 self.dyn()->type_of(n->rhs, lt)
+                var rv: *Expr? = self.dyn()->tu.strip_parens(n->rhs)
+                if runtime_array_of(lc) != &null && rv != &null && !rv->is_poisoned() {
+                    // a runtime array is no value: its copy rule (SC083E),
+                    // not the fixed array's assignment one
+                    self.dyn()->reject_runtime_array_copy(unwrap!(rv), lt, &null, true)
+                    n->poison()
+                    return &null
+                }
+
                 self.dyn()->fail(
                     n,
                     DiagID::SC071E,

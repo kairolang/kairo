@@ -248,6 +248,9 @@ pub class CodegenBackend derives TokenFiller {
     /// What Kairo's LLVM passes are told about this TU (the pass context,
     /// Optimize/PassBridge.hh): set per run(), read during its action.
     priv var _passes_ctx: DebugPassContext
+    /// The instance _execute is running, for fill() to set what only the
+    /// plan knows (stack-clash probing for a runtime array).
+    priv var _live_ci: unsafe *clang::CompilerInstance = &null
     /// The build's records by backend name, which the debug-info pass
     /// renames from; null when the build emits no debug info.
     priv var _dbg_names: *DebugNameIndex? = null
@@ -427,6 +430,14 @@ pub class CodegenBackend derives TokenFiller {
             plan_own.require_shared()
             plan_own.run()
             cg_own.advance_phase(CodegenPhase::Planned)
+        }
+
+        // read per function as clang generates it, which is after this
+        if plan->needs_runtime_array
+            && self._live_ci != &null
+            && self._be->probes_runtime_arrays() {
+            var *cgo = &self._live_ci->getCodeGenOpts()
+            cgo->StackClashProtector = (true as u32)
         }
 
         // Which object of a line file this fill writes; the plan is shared by
@@ -897,7 +908,9 @@ pub class CodegenBackend derives TokenFiller {
                      inj:        *KairoInject,
                      clang_time: *KClangTimeCapture) -> bool {
         self._wire(inj)
+        self._live_ci = ci
         var ok = ci->ExecuteAction(&act)
+        self._live_ci = &null
         ktime_clang_end(*clang_time)
         self._agree_report(inj)
         self._saw_time = self._saw_time || inj->saw_time
@@ -1092,10 +1105,10 @@ const CODEGEN_GROUP: u8 = 11
 /// fan-out: the backend, the plan's tables, the merged PCH and the
 /// bytes each TU's VFS mounts.
 pub class CodegenRun {
-    pub var be:        *ClangBackend            = unset_ptr<ClangBackend>()
-    pub var psym:      *PreprocessorSymbolTable = unset_ptr<PreprocessorSymbolTable>()
-    pub var instances: *InstantiationRegistry   = unset_ptr<InstantiationRegistry>()
-    pub var merged:    *CodegenPCH?             = null
+    pub var be: *ClangBackend = unset_ptr<ClangBackend>()
+    pub var psym: *PreprocessorSymbolTable = unset_ptr<PreprocessorSymbolTable>()
+    pub var instances: *InstantiationRegistry = unset_ptr<InstantiationRegistry>()
+    pub var merged: *CodegenPCH? = null
     /// The PCH of each level a line object or keyed companion compiles at
     /// (codegen_pch at those feature words), by the words in `line_words`;
     /// null where the graph has no headers.

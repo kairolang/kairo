@@ -73,6 +73,12 @@ extend MoveCheck {
             return e
         }
 
+        // `sizeof e` / `alignof e` read only the operand's type: a moved
+        // value still has one.
+        if e->kind == ExprKind::SizeOfExpr || e->kind == ExprKind::AlignOfExpr {
+            return e
+        }
+
         // `typeof e` is not evaluated; `spawn` / `thread` run their operand
         // elsewhere, after this path may have left the local's scope.
         if e->kind == ExprKind::TypeOfExpr

@@ -86,6 +86,7 @@ import AST::Node::Types::{
     ChainType,
     MapType,
     SetType,
+    TypeOfType,
     VectorType,
 }
 import AST::ParamMode::ParamMode
@@ -1934,24 +1935,81 @@ pub class <T: type> ExprParse {
 
     //  sizeof / alignof / typeof
 
-    /// `sizeof T` / `sizeof(T)`, or the same with `alignof` when
-    /// `is_align`.
+    /// a postfix step follows: what came before it is an expression's head,
+    /// never a whole type.
+    priv fn _at_postfix_step(self) -> bool {
+        return self.dyn()->check(TokenKind::OpLParen)
+            || self.dyn()->check(TokenKind::OpLSquare)
+            || self.dyn()->check(TokenKind::OpDot)
+            || self.dyn()->check(TokenKind::OpArrow)
+            || self.dyn()->check(TokenKind::OpQuestionDot)
+            || self.dyn()->check(TokenKind::OpQuestionArrow)
+    }
+
+    /// `sizeof T` / `sizeof(T)` / `sizeof e`, or the same with `alignof`
+    /// when `is_align`. A type is tried first; an operand that is no type,
+    /// or one a postfix step continues (`s.f`, `p->f`, `a[0]`, `f()`), is
+    /// a prefix-level expression, held as `typeof e`. A bare name stays a
+    /// type here: name resolution decides whether it names a value.
     priv inline fn _parse_size_align_expr(self, is_align: bool) -> *Expr {
         var word:    string = if (is_align) => ("alignof") else => "sizeof"
         var kw_range        = self.dyn()->current_ptr()->range
         self.dyn()->advance() // consume `sizeof` / `alignof`
 
-        var has_paren = self.dyn()->check(TokenKind::OpLParen)
-        if has_paren {
-            self.dyn()->advance(T::SkipNL::After)
+        var has_paren        = false
+        var closed           = false
+        var ty:       *Type? = null
+        {
+            type ASTTentativeGuard = T::TentativeGuard
+
+            var probe = ASTTentativeGuard(self.dyn())
+            has_paren = self.dyn()->check(TokenKind::OpLParen)
+            if has_paren {
+                self.dyn()->advance(T::SkipNL::After)
+            }
+
+            ty = self.dyn()->parse_type()
+            var is_type = ty != &null && !is_recovery(unwrap!(ty))
+            if is_type && has_paren {
+                if self.dyn()->check(TokenKind::OpRParen) {
+                    self.dyn()->advance() // consume )
+                    closed  = true
+                    is_type = !self._at_postfix_step()
+                } else {
+                    // `sizeof(a + b)`; an unclosed `sizeof(T` stays a type
+                    is_type = !self.at_value_expr_continuation()
+                }
+            } else if is_type {
+                is_type = !self._at_postfix_step()
+            }
+
+            if is_type {
+                probe.commit()
+            } else {
+                ty = null
+            }
         }
 
-        var ty: *Type? = self.dyn()->parse_type()
         if ty == &null {
+            var e: *Expr? = self.parse_typeof_operand()
+            if e != &null {
+                var r    = kw_range | self.dyn()->prev().range
+                var *opd = TypeOfType::create(self.dyn()->ctx, e->range, unwrap!(e))
+                if is_align {
+                    return Expressions::AlignOfExpr::create(
+                        self.dyn()->ctx,
+                        r,
+                        opd,
+                    )
+                }
+
+                return Expressions::SizeOfExpr::create(self.dyn()->ctx, r, opd)
+            }
+
             self.dyn()->diag->report(
                 DiagID::S053E,
                 kw_range.start,
-                f"expected type after '{word}'",
+                f"expected a type or an expression after '{word}'",
             ).first(kw_range)->emit()
             if is_align {
                 return Expressions::AlignOfExpr::create_error(
@@ -1966,16 +2024,12 @@ pub class <T: type> ExprParse {
             )
         }
 
-        if has_paren {
-            if !self.dyn()->check(TokenKind::OpRParen) {
-                self.dyn()->diag->report(
-                    DiagID::S054E,
-                    kw_range.start,
-                    f"expected ')' after type in '{word}(T)'",
-                ).first(kw_range)->emit()
-            } else {
-                self.dyn()->advance() // consume )
-            }
+        if has_paren && !closed {
+            self.dyn()->diag->report(
+                DiagID::S054E,
+                kw_range.start,
+                f"expected ')' after type in '{word}(T)'",
+            ).first(kw_range)->emit()
         }
 
         var full = kw_range | self.dyn()->prev().range
@@ -4282,6 +4336,7 @@ pub class <T: type> ExprParse {
         }
 
         var elements: llvm::SmallVector<*Expr, 8>
+        var repeat:   *Expr?                      = null
 
         // as in an argument list, newlines inside `[ ]` are not significant:
         // `[a,` newline `b` newline `]` and an element continued on the next
@@ -4313,6 +4368,24 @@ pub class <T: type> ExprParse {
 
             elements.push_back(unwrap!(elem))
 
+            // `[x; n]`: the first element repeated n times
+            if elements.size() == 1 && self.dyn()->check(TokenKind::OpSemicolon) {
+                self.dyn()->advance(T::SkipNL::After)
+                repeat = self.parse_expr(
+                    self.stop_on(Self::ExprStopKind::StopSquare),
+                )
+
+                if repeat == &null {
+                    self.dyn()->diag->report(
+                        DiagID::S052E,
+                        self.dyn()->current_ptr()->range.start,
+                        "expected the element count after ';' in '[x; n]'",
+                    ).first(self.dyn()->current_ptr()->range)->emit()
+                }
+
+                break
+            }
+
             if self.dyn()->check(TokenKind::OpComma) {
                 self.dyn()->advance(T::SkipNL::After)
                 continue
@@ -4341,6 +4414,7 @@ pub class <T: type> ExprParse {
         )
 
         ll->elements.from_buf(elements.data(), elements.size(), self.dyn()->ctx)
+        ll->repeat_count = repeat
         return ll
     }
 

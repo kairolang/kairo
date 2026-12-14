@@ -1201,6 +1201,10 @@ pub class <D: type> ASTWriter {
 
     fn transform_list_literal_expr(self, n: *Expressions::ListLiteralExpr) -> *Expr {
         self.dyn()->rebuild_expr_list(&n->elements)
+        if n->repeat_count != &null {
+            n->repeat_count = self.dyn()->transform_expr(n->repeat_count)
+        }
+
         return n
     }
 

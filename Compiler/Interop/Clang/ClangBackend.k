@@ -168,6 +168,7 @@ pub struct ClangBackendConfig {
     var     c_std:          string   = "c17" ///< -std for C inputs (--c-std)
     var     includes:       [string] ///< -include names (predefines buffer)
     pub var extra_cc1:      [string] ///< platform extras (exception model, PIC, CPU, ...)
+    pub var no_stack_clash: bool     = false ///< -fno-stack-clash-protection: a runtime array's TU is not probed either
     pub var user_cc1:       [string] ///< the user's -I / -D / -U: Kairo's line and its header sets only, never the runtime's
     pub var late_cc1:       [string] ///< after user_cc1 on every line: the env macro, the runtime root, CPATH
     pub var wargs:          [string] ///< diagnostic -W/-Wno-/-Werror= args from user policy, injected pre-CreateFromArgs
@@ -220,6 +221,7 @@ pub fn copy_backend_config(const src: ClangBackendConfig) -> ClangBackendConfig 
     c.c_std            = src.c_std.copy()
     c.includes         = copy_strings(src.includes)
     c.extra_cc1        = copy_strings(src.extra_cc1)
+    c.no_stack_clash   = src.no_stack_clash
     c.user_cc1         = copy_strings(src.user_cc1)
     c.late_cc1         = copy_strings(src.late_cc1)
     c.wargs            = copy_strings(src.wargs)
@@ -618,8 +620,14 @@ pub class ClangBackend {
     ///          per-build temp directory and does not reach the object; so
     ///          is the working directory, unless debug info or coverage
     ///          mapping records it.
-    pub fn native_invocation(self, const src: string, const out: string, const xlang: string, is_c: bool, debug: bool, extra: [string], key: *string)
-            -> cxx::std::shared_ptr<clang::CompilerInvocation> {
+    pub fn native_invocation(self,
+                             const src:   string,
+                             const out:   string,
+                             const xlang: string,
+                             is_c:        bool,
+                             debug:       bool,
+                             extra:       [string],
+                             key:         *string) -> cxx::std::shared_ptr<clang::CompilerInvocation> {
         var none = cxx::std::shared_ptr<clang::CompilerInvocation>()
         self.startup()
         if !self.ready() {
@@ -1281,6 +1289,27 @@ pub class ClangBackend {
         return o
     }
 
+    /// A TU that declares a runtime array is compiled with stack-clash
+    /// probing, so a stack limit a hook got wrong faults at the guard page
+    /// instead of stepping over it: on Linux and the BSDs, whose thread
+    /// stacks have one. Windows probes every frame anyway; macOS maps a
+    /// thread's stack whole; wasm32 and bare metal have no guard page.
+    pub fn probes_runtime_arrays(self) -> bool {
+        if self._cfg.no_stack_clash {
+            return false
+        }
+
+        var tri = llvm::Triple(
+            llvm::Triple::normalize(kairo::sref(self._cfg.triple)),
+        )
+
+        return tri.isOSLinux()
+            || tri.isOSFreeBSD()
+            || tri.isOSNetBSD()
+            || tri.isOSOpenBSD()
+            || tri.isOSDragonFly()
+    }
+
     /// The effective target triple every compile in this build uses.
     pub fn triple(self) -> string {
         return self._cfg.triple.copy()
@@ -1476,6 +1505,9 @@ pub class ClangBackend {
             // such crossing or proved both sides agree, so the warning only
             // repeats a checked case in backend spelling. C/C++ inputs keep it.
             self._arg(&*argv, "-Wno-psabi")
+            // a runtime array's stack storage is a byte VLA, which C++
+            // calls an extension; Kairo's own rules already checked it
+            self._arg(&*argv, "-Wno-vla-cxx-extension")
             for *a in self._cfg.user_cc1 {
                 self._arg(&*argv, (*a))
             }

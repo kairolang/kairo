@@ -3891,6 +3891,11 @@ pub fn register_kairo_flags(cmd: *Command) {
         false,
     )
 
+    cmd->define<FlagKind::Feature>(
+        "stack-clash-protection",
+        "probe each page of a large stack allocation; on by default for a translation unit that declares a runtime-sized array (Linux and the BSDs)",
+    )
+
     cmd->define<FlagKind::Bool>(
         "hot-cold-split",
         "",

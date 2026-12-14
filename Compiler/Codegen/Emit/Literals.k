@@ -917,12 +917,13 @@ extend EmitIR {
             )
         }
 
-        for var i: usize = 0; i < n->elements.size(); ++i {
+        // `[x; N]` spells `x` N times: each element is built from it anew
+        for var i: usize = 0; i < n->length(); ++i {
             if i > 0 {
                 self._cg->out()->spell(n->range, ",")
             }
 
-            var *el = n->elements[i]
+            var *el = n->elements[if (n->repeat) => (0 as usize) else => i]
             if isa<InitListExpr>(el) {
                 self._init_list(cast<InitListExpr>(el), true)
             } else {

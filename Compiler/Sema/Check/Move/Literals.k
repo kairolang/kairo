@@ -51,6 +51,21 @@ extend MoveCheck {
     /// way _owner_literal decides.
     prot fn _walk_list_literal(self,
                                n: *Expressions::ListLiteralExpr) -> *Expressions::ListLiteralExpr {
+        // `[x; n]` evaluates `x` once per element: a prvalue is built in
+        // each one, a place is copied into each (LiteralTyping refused one
+        // that is not Copyable), so nothing is moved
+        if n->repeat_count != &null {
+            for var i: usize = 0; i < n->elements.size() && !self.stop; ++i {
+                self.dispatch_expr(n->elements[i])
+            }
+
+            if !self.stop {
+                self.dispatch_expr(unwrap!(n->repeat_count))
+            }
+
+            return n
+        }
+
         var vec = n->elements.size() > 0 && n->type_ != &null && self._tu.is_vector_like(n->type_)
         var moved = vec
             && self._owner_literal(

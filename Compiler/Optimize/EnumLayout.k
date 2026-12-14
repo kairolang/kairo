@@ -857,7 +857,7 @@ pub class EnumLayoutQuery {
         if isa<FixedArrayType>(c) {
             // N elements back to back: a C++ array has no padding of its own.
             var *fa = cast<FixedArrayType>(c)
-            if fa->is_incomplete || fa->extent_param != &null {
+            if !fa->has_number() {
                 return false
             }
 
@@ -1720,7 +1720,7 @@ pub class EnumLayoutQuery {
 
         if isa<FixedArrayType>(c) {
             var *fa = cast<FixedArrayType>(c)
-            if fa->is_incomplete || fa->extent_param != &null {
+            if !fa->has_number() {
                 return false
             }
 
@@ -2229,7 +2229,7 @@ pub class EnumLayoutQuery {
 
         if isa<FixedArrayType>(c) {
             var *fa = cast<FixedArrayType>(c)
-            if fa->is_incomplete || fa->extent_param != &null || fa->size_bits == 0 {
+            if !fa->has_number() || fa->size_bits == 0 {
                 return clang::QualType()
             }
 

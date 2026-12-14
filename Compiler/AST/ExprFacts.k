@@ -53,6 +53,8 @@ import AST::Node::Expressions::{
     AssignOperatorExpr,
     CallExpr,
     IfExpr,
+    ImplicitBoundaryCastExpr,
+    ListLiteralExpr,
     ParenExpr,
     StmtExpr,
     SubscriptExpr,
@@ -284,6 +286,107 @@ pub fn stmt_expr_value(se: *StmtExpr, untyped: bool) -> *ExpressionStmt? {
 /// not reached.
 pub fn expr_instance_typed(e: *Expr?) -> bool {
     return e != &null && e->type_ == &null && !e->is_poisoned() && e->is_instantiation_dependent()
+}
+
+/// `t` (under qualifiers and a reference) as a runtime array, `[T; n]`
+/// with a run-time `n`: its canonical, or null.
+pub fn runtime_array_of(t: *Type?) -> *FixedArrayType? {
+    if t == &null {
+        return &null
+    }
+
+    var *c? = if (t->canonical != &null) => (t->canonical) else => t
+    var *a? = dyn_cast_if_present<FixedArrayType>(canon_unqual(peel_ref(c)))
+    if a == &null || !a->runtime_extent {
+        return &null
+    }
+
+    return a
+}
+
+/// `from` is a runtime array and `to` a fixed array of a known length, or
+/// the reverse: the two never bind without `as`, which checks the length.
+pub fn array_length_kinds_differ(from: *Type?, to: *Type?) -> bool {
+    var *fa? = dyn_cast_if_present<FixedArrayType>(canon_unqual(peel_ref(from)))
+    var *ta? = dyn_cast_if_present<FixedArrayType>(canon_unqual(peel_ref(to)))
+    if fa == &null || ta == &null {
+        return false
+    }
+
+    return fa->runtime_extent && ta->has_number() || ta->runtime_extent && fa->has_number()
+}
+
+/// The extent a runtime-array local is sized by: the one its declared type
+/// writes, else the count of the `[x; n]` it is built from; null for any
+/// other variable.
+pub fn runtime_array_extent(n: *VariableDecl) -> *Expr? {
+    if runtime_array_of(n->type_) == &null {
+        return &null
+    }
+
+    var *sa? = dyn_cast_if_present<FixedArrayType>(n->type_)
+    if sa != &null && sa->runtime_extent && sa->size_expr != &null {
+        return sa->size_expr
+    }
+
+    var *fill? = dyn_cast_if_present<ListLiteralExpr>(n->init)
+    if fill != &null {
+        return fill->repeat_count
+    }
+
+    return &null
+}
+
+/// The extent of the rows of runtime array local `n`, `n` in `[[T; n]; m]`,
+/// as its declared type writes it; null when its element is no runtime
+/// array.
+pub fn runtime_rows_extent(n: *VariableDecl) -> *Expr? {
+    var *sa? = dyn_cast_if_present<FixedArrayType>(n->type_)
+    if sa == &null || runtime_array_extent(n) == &null {
+        return &null
+    }
+
+    var *row? = dyn_cast_if_present<FixedArrayType>(sa->element)
+    if row == &null || !row->runtime_extent {
+        return &null
+    }
+
+    return row->size_expr
+}
+
+/// `e` is `x.size()` on a runtime array `x`: `x`, else null. The length is
+/// the object's own, read off it with no slice view in between (rows of a
+/// run-time length have none).
+pub fn runtime_size_base(e0: *Expr?) -> *Expr? {
+    var *c? = dyn_cast_if_present<CallExpr>(strip_parens(e0))
+    if c == &null || c->args.size() != 0 || is_null_addr(c->callee) {
+        return &null
+    }
+
+    var *ch? = dyn_cast_if_present<ChainExpr>(strip_parens(c->callee))
+    if ch == &null || ch->base == &null || ch->steps.size() != 1 {
+        return &null
+    }
+
+    // a lowering may have put the receiver's slice view in already
+    var *b? = strip_parens(ch->base)
+    var *v? = dyn_cast_if_present<ImplicitBoundaryCastExpr>(b)
+    if v != &null {
+        b = unwrap!(v)->original
+    }
+
+    var *st = ch->steps.get(0)
+    if st->name == &null
+        || st->is_operator()
+        || !st->generic_args.is_empty()
+        || st->access_kind != ChainExpr::AccessKind::Dot
+        || unwrap!(st->name)->ctx->get_spelling(unwrap!(st->name)->name) != "size"
+        || b == &null
+        || runtime_array_of(unwrap!(b)->type_) == &null {
+        return &null
+    }
+
+    return b
 }
 
 /// The fixed array `n` indexes when the access gets a run-time bounds

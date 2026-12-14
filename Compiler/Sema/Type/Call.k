@@ -79,6 +79,7 @@ import AST::ExprFacts::{
     const_lvalue,
     explicit_canon_args,
     if_of_lvalues,
+    runtime_array_of,
     strip_parens,
 }
 import AST::LangItems::{
@@ -173,6 +174,7 @@ import Location::SourceRange::SourceRange
 import Sema::Check::CaptureAnalysis::script_top_var
 import Sema::Check::ClassLifecycle::moves_on_pass
 import Sema::Check::Conformance::ConformanceChecking
+import Sema::Check::ConstEval::ConstEval
 import Sema::Check::EffectPropagation::{
     canonical_set,
     panic_dep,
@@ -934,6 +936,34 @@ pub class <T: type> CallTyping {
             // parameter takes it by value, which the declaration's own check
             // (StmtTyping, SC045E) could not see. C++ would decay it to a
             // pointer and the callee would write the caller's array.
+            // A runtime array has no compile-time size, so no instance can
+            // be made for it, whatever the parameter's mode.
+            var rt_arg: *FixedArrayType? = if (slot_deduced) => (runtime_array_of(pt)) else => &null
+            if rt_arg != &null {
+                var pn = self.dyn()->tu.param_name(p)
+                var b = self.dyn()->sc->diag->report(
+                    DiagID::SC413E,
+                    a->range.start,
+                    "a runtime-sized array cannot be a generic argument: it has no compile-time size",
+                )
+
+                b.first(a->range)
+                b.note(
+                    DiagCode(DiagID::SC413N),
+                    p->range.start,
+                    f"'{pn}' takes its type from this argument; a slice, '[{self.dyn()->tu.str(rt_arg->element)};]', can take the array",
+                )->child_first(p->range)
+
+                b.emit()
+                unwrap!(a->expr)->poison()
+                continue
+            }
+
+            if self._rt_length_mismatch(args, r, &view, a, p) {
+                unwrap!(a->expr)->poison()
+                continue
+            }
+
             if slot_deduced && self._array_by_value(f, p, pt) {
                 var pn = self.dyn()->tu.param_name(p)
                 var b = self.dyn()->sc->diag->report(
@@ -1157,6 +1187,12 @@ pub class <T: type> CallTyping {
                     continue
                 }
 
+                // an array into a runtime-array parameter, as the resolver
+                // ranked it; the callee checks the length
+                if self.dyn()->conv.binds_runtime_param(unwrap!(a->expr)->type_, pt) {
+                    continue
+                }
+
                 // Admitted the same way: a zero-sized value for a `void`
                 // parameter (OverloadResolution).
                 if p->mode != ParamMode::Inout && self.dyn()->tu.zst_to_void_arg(unwrap!(a->expr)->type_, pt) {
@@ -1340,6 +1376,78 @@ pub class <T: type> CallTyping {
 
         b.emit()
         at->poison()
+    }
+
+    /// A direct call whose argument length and runtime-array parameter
+    /// extent are both constants and differ: the callee's entry check would
+    /// stop the program on every run, so it is a compile error. The extent
+    /// is a constant, or names one parameter whose argument is one.
+    /// shortcut: an extent over a parameter (`n * 2`) is left to the entry
+    /// check; substitute the arguments into ConstEval to cover it.
+    priv fn _rt_length_mismatch(self,
+                                args: *[ArgInfo],
+                                r:    *OvlResult,
+                                view: *[*ParamDecl],
+                                a:    *ArgInfo,
+                                p:    *ParamDecl) -> bool {
+        var *pa? = dyn_cast_if_present<FixedArrayType>(p->type_)
+        if pa == &null || !pa->runtime_extent || pa->size_expr == &null || a->ty == &null {
+            return false
+        }
+
+        var *have? = dyn_cast_if_present<FixedArrayType>(
+            canon_unqual(peel_ref(a->ty)),
+        )
+
+        if have == &null || !have->has_number() {
+            return false
+        }
+
+        var *ext  = unwrap!(pa->size_expr)
+        var *src? = ext
+        var *id?  = dyn_cast_if_present<NamedIdentExpr>(strip_parens(ext))
+        var *np? = if (id != &null) => (dyn_cast_if_present<ParamDecl>(
+                       id->resolved_decl,
+                   ))
+                   else => &null
+        if np != &null {
+            src = &null
+            for var j: usize = 0; j < args->size() && j < r->arg_to_param.size(); ++j {
+                var pj = r->arg_to_param[j]
+                if pj < view->size() && (*view)[pj] == np {
+                    src = (*args)[j].expr
+                }
+            }
+        }
+
+        if src == &null {
+            return false
+        }
+
+        var ce = ConstEval(self.dyn()->sc)
+        var c  = ce.eval_int(src)
+        if !c.ok || c.neg || c.overflow || c.mag == have->size_bits {
+            return false
+        }
+
+        var *sm = self.dyn()->sc->ctx->sm
+        var pn  = self.dyn()->tu.param_name(p)
+        var et  = sm->get_text(ext->range)
+        var b = self.dyn()->sc->diag->report(
+            DiagID::SC417E,
+            a->range.start,
+            f"'{sm->get_text(a->range)}' has {have->size_bits} elements, but '{pn}' needs {et} = {c.mag}",
+        )
+
+        b.first(a->range)
+        b.note(
+            DiagCode(DiagID::SC417N),
+            p->range.start,
+            f"'{pn}' is declared here, with length '{et}'",
+        )->child_first(p->range)
+
+        b.emit()
+        return true
     }
 
     /// `p`, a Kairo parameter whose declared type is generic, takes `pt`,
@@ -3092,7 +3200,7 @@ pub class <T: type> CallTyping {
     /// same thing, so no fix-it.
     priv fn _called_vector_type(self, n: *CallExpr, callee: *Expr?) -> bool {
         var *ll? = dyn_cast_if_present<ListLiteralExpr>(callee)
-        if ll == &null || ll->elements.size() != 1 {
+        if ll == &null || ll->elements.size() != 1 || ll->repeat_count != &null {
             return false
         }
 

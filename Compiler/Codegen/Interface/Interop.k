@@ -861,9 +861,7 @@ extend InterfaceEmitter {
         // included, so either may come first. In a program with a
         // `@crash_handler` the failure goes to it instead.
         var user = self._cg->opts.crash_handler
-        var die  = "::" + LowerTargets::rt_crash() + "(b, at);"
         if user {
-            die = "::" + LowerTargets::crash_exit(true) + "(b, at, " + f"{ABORT_EXIT_CODE}" + ");"
             self._cg->out()->spell(at, LowerTargets::crash_handler_decl(z))
         } else {
             self._cg->out()->spell(
@@ -879,10 +877,8 @@ extend InterfaceEmitter {
         // with no divide instruction links no runtime division helper.
         var di = "{ " + z + " pw[20]; int np = 0; " + z + " q = 1; pw[np++] = 1; while (q <= static_cast<" + z + ">(-1) / 10 && q * 10 <= i) { q *= 10; pw[np++] = q; } while (np > 0) { " + z + " w = pw[--np]; unsigned char c = 48; while (i >= w) { i -= w; ++c; } b[at++] = c; } } "
         var dn = "{ " + z + " pw[20]; int np = 0; " + z + " q = 1; pw[np++] = 1; while (q <= static_cast<" + z + ">(-1) / 10 && q * 10 <= n) { q *= 10; pw[np++] = q; } while (np > 0) { " + z + " w = pw[--np]; unsigned char c = 48; while (n >= w) { n -= w; ++c; } b[at++] = c; } } "
-        var fail_body = "unsigned char b[80]; " + z + " at = 0; " + lead + "if (neg) { b[at++] = 45; i = 0 - i; } " + di + mid + dn + die
-        // A freestanding image with no os layer links no runtime: with no
-        // handler of the program's to tell, the check traps.
-        if self._cg->opts.freestanding && !self._cg->opts.runtime_linked && !user {
+        var fail_body = "unsigned char b[80]; " + z + " at = 0; " + lead + "if (neg) { b[at++] = 45; i = 0 - i; } " + di + mid + dn + self._crash_die()
+        if self._crash_traps() {
             fail_body = "(void)i; (void)neg; (void)n; __builtin_trap();"
         }
 
@@ -900,6 +896,193 @@ extend InterfaceEmitter {
         self._cg->out()->brk()
         if header {
             self._cg->out()->directive(at, "#endif")
+        }
+    }
+
+    /// The call a compiler-inserted crash ends in, over the message in
+    /// `b[0..at)`: the program's `@crash_handler` when it has one, else the
+    /// runtime's entry, both declared by _index_check_helpers.
+    priv fn _crash_die(self) -> string {
+        if self._cg->opts.crash_handler {
+            return "::" + LowerTargets::crash_exit(true) + "(b, at, " + f"{ABORT_EXIT_CODE}" + ");"
+        }
+
+        return "::" + LowerTargets::rt_crash() + "(b, at);"
+    }
+
+    /// A freestanding image with no os layer links no runtime: with no
+    /// handler of the program's to tell, a compiler-inserted crash traps.
+    priv fn _crash_traps(self) -> bool {
+        return self._cg->opts.freestanding
+            && !self._cg->opts.runtime_linked
+            && !self._cg->opts.crash_handler
+    }
+
+    /// Runtime arrays: the stack slot and its two weak
+    /// hooks, the fit check, the heap path, the owner and the view. Needs
+    /// _index_check_helpers (`__kairo_ix`, the crash entries) and
+    /// _cxx_alloc_helpers (the allocator and its out-of-memory path) ahead.
+    ///
+    /// The cap and the margin are constants of the build: 256 KiB and 64 KiB,
+    /// or a quarter and an eighth of a stack below 1 MiB the build knows
+    /// (EmitOptions::rta_cap). Nothing assumes a stack: with no hook and no
+    /// floor the slot says "no limit" and every array takes the heap.
+    priv fn _rta_helpers(self, header: bool) {
+        var at = self._tu_at()
+        var s  = self._cg->out()
+        var z  = LowerTargets::cxx_size_t()
+        // an address as a number: the text reaches clang as tokens, so no
+        // predefined macro (`__UINTPTR_TYPE__`) is expanded; usize is the
+        // width of an address on every target Kairo has
+        var up = z.copy()
+        if header {
+            s->directive(at, "#ifndef " + LowerTargets::rta_guard())
+            s->directive(at, "#define " + LowerTargets::rta_guard())
+        }
+
+        var budget = self._cg->opts.stack_budget
+        var cap    = self._cg->opts.rta_cap()
+        var margin = self._cg->opts.rta_margin()
+
+        var pn  = LowerTargets::placement_tag()
+        var low = LowerTargets::stack_low()
+        var tl  = if (self._cg->opts.freestanding) => ("") else => "thread_local "
+        var lead = "[[gnu::cold, gnu::noinline]] __attribute__((noreturn)) inline void __kairo_rta_die("
+        var put = "{ " + z + " pw[20]; int np = 0; " + z + " q = 1; pw[np++] = 1; while (q <= static_cast<" + z + ">(-1) / 10 && q * 10 <= v) { q *= 10; pw[np++] = q; } while (np > 0) { " + z + " w = pw[--np]; unsigned char c = 48; while (v >= w) { v -= w; ++c; } b[at++] = c; } } "
+        var text = "for (const char* p = t; *p && at < 200; ++p) { b[at++] = static_cast<unsigned char>(*p); } "
+        var die = if (self._crash_traps()) => ("(void)t0; (void)x; (void)neg; (void)t1; (void)y; (void)t2; __builtin_trap();")
+                  else => "unsigned char b[256]; " + z + " at = 0; { const char* t = t0; " + text + "} if (neg) { b[at++] = 45; } { " + z + " v = x; " + put + "} { const char* t = t1; " + text + "} if (*t1) { " + z + " v = y; " + put + "} { const char* t = t2; " + text + "} " + self._crash_die()
+        var lines: [string]
+        lines.push("struct " + pn + " { explicit " + pn + "() = default; };")
+        lines.push(
+            "inline void* operator new(" + z + ", void* p, ::" + pn + ") noexcept { return p; }",
+        )
+
+        lines.push(
+            "inline void operator delete(void*, void*, ::" + pn + ") noexcept {}",
+        )
+
+        // the slot: unset is all ones, so the hot path fails closed; in an
+        // executable its offset is a link-time constant (local-exec)
+        var tm = if (self._cg->opts.freestanding) => ("") else => self._spell->program_tls_model()
+        lines.push(
+            "inline constinit " + tl + up + " " + low + tm + " = ~static_cast<" + up + ">(0);",
+        )
+
+        lines.push(
+            "extern \"C\" [[gnu::weak]] bool " + LowerTargets::stack_query() + "(" + up + "* low) noexcept { (void)low; return false; }",
+        )
+
+        if self._cg->opts.elf {
+            lines.push(
+                "extern \"C\" { [[gnu::weak]] extern char " + LowerTargets::stack_floor() + "[]; }",
+            )
+        }
+
+        lines.push(
+            "extern \"C\" inline void " + LowerTargets::stack_set() + "(" + up + " low) noexcept { " + low + " = low; }",
+        )
+
+        // "<t0>[-]<x><t1><y><t2>": y is printed only when t1 is not empty
+        lines.push(
+            lead + "const char* t0, " + z + " x, bool neg, const char* t1, " + z + " y, const char* t2) noexcept { " + die + " }",
+        )
+
+        // every byte count of a runtime array, overflow-checked
+        lines.push(
+            "inline " + z + " " + LowerTargets::rta_bytes() + "(" + z + " len, " + z + " size) noexcept { " + z + " bytes; if (__builtin_mul_overflow(len, size, &bytes)) ::__kairo_rta_die(\"array of \", len, false, \" elements of \", size, \" bytes does not fit in memory\"); return bytes; }",
+        )
+
+        var floor = if (self._cg->opts.elf) => ("else if (" + LowerTargets::stack_floor() + ") { lo = reinterpret_cast<" + up + ">(" + LowerTargets::stack_floor() + "); } ")
+                    else => ""
+        // the stack budget caps what a hook reports: from the
+        // first query's frame, the closest this side has to the stack's top
+        var cap_lo = if (budget > 0) => (f"if (sp > {budget}u && lo < sp - {budget}u) lo = sp - {budget}u; ")
+                     else => ""
+        lines.push(
+            "[[gnu::cold, gnu::noinline]] inline bool " + LowerTargets::stack_slow() + "(" + z + " len, " + z + " size) noexcept { " + z + " bytes = ::" + LowerTargets::rta_bytes() + "(len, size); if (bytes == 0) return true; " + up + " sp = reinterpret_cast<" + up + ">(__builtin_frame_address(0)); if (" + low + " == ~static_cast<" + up + ">(0)) { " + up + " lo = 0; if (::" + LowerTargets::stack_query() + "(&lo)) { } " + floor + "else { " + low + " = ~static_cast<" + up + ">(0) - 1; return false; } " + cap_lo + low + " = lo + " + f"{margin}" + "u; } return bytes <= " + f"{cap}" + "u && bytes <= sp && sp - bytes >= " + low + "; }",
+        )
+
+        lines.push(
+            "template <class I> [[gnu::always_inline]] constexpr " + z + " " + LowerTargets::rta_len() + "(I v) noexcept { if constexpr (__is_signed(I)) { if (v < 0) [[unlikely]] ::__kairo_rta_die(\"array length \", static_cast<" + z + ">(0) - static_cast<" + z + ">(v), true, \"\", 0, \" is negative\"); } if constexpr (sizeof(I) > sizeof(" + z + ")) { if (v > static_cast<I>(static_cast<" + z + ">(-1))) [[unlikely]] ::__kairo_rta_die(\"array length above \", static_cast<" + z + ">(-1), false, \"\", 0, \" does not fit usize\"); } return static_cast<" + z + ">(v); }",
+        )
+
+        lines.push(
+            "template <class T> [[gnu::always_inline]] inline bool " + LowerTargets::rta_fits() + "(" + z + " len) noexcept { return (len <= " + f"{cap}u" + " / sizeof(T) && reinterpret_cast<" + up + ">(__builtin_stack_address()) - len * sizeof(T) >= " + low + ") ? true : ::" + LowerTargets::stack_slow() + "(len, sizeof(T)); }",
+        )
+
+        // the heap path: the allocator's own out-of-memory path (the
+        // program's @oom_handler, then the crash family), never a bare trap
+        var got = "::" + LowerTargets::cxx_alloc_got() + "(::" + LowerTargets::global_alloc_symbol(
+            GlobalAllocFn::Alloc,
+        ) + "(bytes, al), "
+        if self._cg->opts.oom_handler {
+            got += "bytes, al, "
+        }
+
+        lines.push(
+            "[[gnu::cold, gnu::noinline]] inline void* __kairo_rta_heap(" + z + " bytes, " + z + " al) noexcept { return " + got + "false); }",
+        )
+
+        lines.push(
+            "template <class T> [[gnu::always_inline]] inline T* " + LowerTargets::rta_ptr() + "(bool st, unsigned char* store, " + z + " len) noexcept { constexpr " + z + " al = alignof(T) > 16 ? alignof(T) : 16; return static_cast<T*>(__builtin_assume_aligned(st ? static_cast<void*>(store) : ::__kairo_rta_heap(len * sizeof(T), al), al)); }",
+        )
+
+        lines.push(
+            "struct " + LowerTargets::rta_default_tag() + " {}; struct " + LowerTargets::rta_raw_tag() + " {};",
+        )
+
+        var rt = LowerTargets::rta()
+        var rv = LowerTargets::rta_view()
+        var ix = "template <class I> [[gnu::always_inline]] T& __ix(I i) const noexcept { return data[::" + LowerTargets::index_check() + "(i, len)]; } T& operator[](" + z + " i) const noexcept { return data[i]; } T* begin() const noexcept { return data; } T* end() const noexcept { return data + len; }"
+        var mk = "::new (static_cast<void*>(d + built), ::" + pn + "{}) T()"
+        var fre = "::" + LowerTargets::global_alloc_symbol(
+            GlobalAllocFn::Free,
+        ) + "(reinterpret_cast<unsigned char*>(data), len * sizeof(T), alignof(T) > 16 ? alignof(T) : 16)"
+        lines.push(
+            "template <class T> struct " + rt + " { T* data; " + z + " len; " + z + " built; bool heap; " + rt + "(T* d, " + z + " n, bool h, ::" + LowerTargets::rta_default_tag() + ") : data(d), len(n), built(0), heap(h) { if constexpr (__is_trivially_constructible(T)) { if (n) __builtin_memset(static_cast<void*>(d), 0, n * sizeof(T)); built = n; } else { for (; built < n; ++built) " + mk + "; } } " + rt + "(T* d, " + z + " n, bool h, ::" + LowerTargets::rta_raw_tag() + ") noexcept : data(d), len(n), built(0), heap(h) {} " + rt + "(const " + rt + "&) = delete; " + rt + "& operator=(const " + rt + "&) = delete; ~" + rt + "() { if constexpr (!__is_trivially_destructible(T)) { while (built) data[--built].~T(); } if (heap) [[unlikely]] " + fre + "; } " + ix + " };",
+        )
+
+        // a global's: the buffer when the length fits it, else the heap,
+        // its size overflow-checked as the cold path checks a local's
+        var gp = "template <class T> inline T* " + LowerTargets::rta_global_ptr() + "(unsigned char* b, " + z + " n, " + z + " h) noexcept { if (n <= h) return reinterpret_cast<T*>(b); return static_cast<T*>(::__kairo_rta_heap(::" + LowerTargets::rta_bytes() + "(n, sizeof(T)), alignof(T) > 16 ? alignof(T) : 16)); }"
+        lines.push(gp)
+        var rg = LowerTargets::rta_global()
+        lines.push(
+            "template <class T> struct " + rg + " : ::" + rt + "<T> { static constexpr " + z + " H = 4096 / sizeof(T) ? 4096 / sizeof(T) : 1; alignas(alignof(T) > 16 ? alignof(T) : 16) unsigned char buf[H * sizeof(T)]; explicit " + rg + "(" + z + " n) : ::" + rt + "<T>(::" + LowerTargets::rta_global_ptr() + "<T>(buf, n, H), n, n > H, ::" + LowerTargets::rta_default_tag() + "{}) {} };",
+        )
+
+        lines.push(
+            "template <class T> struct " + rv + " { T* data; " + z + " len; " + rv + "(T* d, " + z + " n) noexcept : data(d), len(n) {} template <class U, " + z + " N> " + rv + "(U (&a)[N]) noexcept : data(a), len(N) {} template <class U> " + rv + "(const ::" + rt + "<U>& a) noexcept : data(a.data), len(a.len) {} template <class U> " + rv + "(const ::" + rv + "<U>& a) noexcept : data(a.data), len(a.len) {} " + ix + " };",
+        )
+
+        // rows: one owner of every element, a row a view at stride `cols`;
+        // the product is checked here, its size in bytes by the fit check
+        var rw = LowerTargets::rta_rows()
+        lines.push(
+            "inline " + z + " " + LowerTargets::rta_total() + "(" + z + " m, " + z + " n) noexcept { " + z + " t; if (__builtin_mul_overflow(m, n, &t)) ::__kairo_rta_die(\"array of \", m, false, \" rows of \", n, \" elements does not fit in memory\"); return t; }",
+        )
+
+        var row = "::" + rv + "<T>(e.data + "
+        lines.push(
+            "template <class T> struct " + rw + " { ::" + rt + "<T> e; " + z + " len; " + z + " cols; template <class G> " + rw + "(T* d, " + z + " m, " + z + " n, bool h, G g) : e(d, m * n, h, g), len(m), cols(n) {} template <class I> [[gnu::always_inline]] ::" + rv + "<T> __ix(I i) const noexcept { return " + row + "::" + LowerTargets::index_check() + "(i, len) * cols, cols); } ::" + rv + "<T> operator[](" + z + " i) const noexcept { return " + row + "i * cols, cols); } };",
+        )
+
+        lines.push(
+            "template <class V, class A> [[gnu::always_inline]] inline V " + LowerTargets::rta_as_view() + "(const A& a) noexcept { return V(a.data, a.len); }",
+        )
+
+        lines.push(
+            "[[gnu::always_inline]] inline void " + LowerTargets::rta_arg_check() + "(" + z + " have, " + z + " need, const char* t1) noexcept { if (have != need) [[unlikely]] ::__kairo_rta_die(\"argument has length \", have, false, t1, need, \"\"); }",
+        )
+
+        for var i: usize = 0; i < lines.size(); ++i {
+            s->spell(at, lines[i])
+            s->brk()
+        }
+
+        if header {
+            s->directive(at, "#endif")
         }
     }
 

@@ -125,6 +125,7 @@ import AST::Node::Base::{
     AstPattern,
     Decl,
     Expr,
+    Type,
 }
 import AST::Node::CanonicalNodes::{
     BuiltinKind,
@@ -140,9 +141,12 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations
 import AST::Node::Expressions::{
+    AlignOfExpr,
     CallExpr,
     ClosureExpr,
+    SizeOfExpr,
     TryCatchExpr,
+    UnaryOperatorExpr,
 }
 import AST::Node::Patterns::{
     AlternationPattern,
@@ -167,7 +171,11 @@ import AST::Node::Statements::{
     RangedForStmt,
     TryCatchStmt,
 }
-import AST::Node::Types::ChainType
+import AST::Node::Types::{
+    ChainType,
+    PointerType,
+    TypeOfType,
+}
 import AST::OperatorFacts::OperatorFacts
 import AST::VisibilityFacts::overlay_target_visible
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
@@ -4405,6 +4413,86 @@ pub class NameResolution derives RecursiveASTVisitor<NameResolution> {
         }
 
         self.sc->lookup.qualified_uses.push(u)
+    }
+
+    /// `sizeof s` / `sizeof *p`: the parser takes a bare name (or `*` over
+    /// one) as a type, and the name decides. One that binds a variable or
+    /// parameter makes the operand an expression, held as `typeof e`;
+    /// anything else stays the type TypeResolve resolves.
+    fn traverse_size_of_expr(self, n: *SizeOfExpr) -> *SizeOfExpr {
+        n->type_arg = self._value_operand_as_typeof(n->type_arg)
+        return RecursiveASTVisitor<NameResolution>::traverse_size_of_expr(
+            self,
+            n,
+        )
+    }
+
+    fn traverse_align_of_expr(self, n: *AlignOfExpr) -> *AlignOfExpr {
+        n->type_arg = self._value_operand_as_typeof(n->type_arg)
+        return RecursiveASTVisitor<NameResolution>::traverse_align_of_expr(
+            self,
+            n,
+        )
+    }
+
+    priv fn _value_operand_as_typeof(self, t: *Type) -> *Type {
+        if is_null_addr(t) {
+            return t
+        }
+
+        var *e? = self._value_operand(t)
+        if e == &null {
+            return t
+        }
+
+        return TypeOfType::create(self.sc->ctx, t->range, unwrap!(e))
+    }
+
+    /// The expression a type-shaped operand spells when its name is a
+    /// value: `s` (one segment, no arguments) or `*p` over such a name.
+    priv fn _value_operand(self, t: *Type) -> *Expr? {
+        if isa<PointerType>(t) {
+            var *pt = cast<PointerType>(t)
+            if pt->is_unsafe() {
+                return &null
+            }
+
+            var *inner? = self._value_operand(pt->pointee)
+            if inner == &null {
+                return &null
+            }
+
+            return UnaryOperatorExpr::create(
+                self.sc->ctx,
+                t->range,
+                unwrap!(inner),
+                Token(t->range, TokenKind::OpStar),
+                UnaryOperatorExpr::Fix::Prefix,
+            )
+        }
+
+        if !isa<ChainType>(t) {
+            return &null
+        }
+
+        var *ct = cast<ChainType>(t)
+        if ct->segments.size() != 1 {
+            return &null
+        }
+
+        var *seg = ct->segments.get(0)
+        if seg->sep != ChainType::SegmentSeparator::None || ChainType::seg_has_arg_list(seg) {
+            return &null
+        }
+
+        var h = self._resolve_name(self._name_imm(seg->name->name))
+        if !h.found
+            || h.decl == &null
+            || !(isa<Declarations::VariableDecl>(h.decl) || isa<Declarations::ParamDecl>(h.decl)) {
+            return &null
+        }
+
+        return seg->name
     }
 
     /// A named non-variable decl at statement scope (`fn inner`, `class

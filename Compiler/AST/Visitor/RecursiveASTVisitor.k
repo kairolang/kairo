@@ -1142,6 +1142,10 @@ pub class <D: type> RecursiveASTVisitor {
             self.dyn()->dispatch_expr(*n->elements.get(i)) // discard
         }
 
+        if n->repeat_count != &null && !self.stop {
+            self.dyn()->dispatch_expr(n->repeat_count)
+        }
+
         return n
     }
 

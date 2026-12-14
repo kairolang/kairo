@@ -527,8 +527,9 @@ pub class KairoEmitObj derives clang::EmitObjAction {
         return self.inj.begin(&ci)
     }
 
-    override fn CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
-        -> cxx::std::unique_ptr<clang::ASTConsumer> {
+    override fn CreateASTConsumer(self,
+                                  @inout ci: clang::CompilerInstance,
+                                  in_file:   llvm::StringRef) -> cxx::std::unique_ptr<clang::ASTConsumer> {
         return codegen_consumer(
             clang::EmitObjAction::CreateASTConsumer(self, &ci, in_file),
             &self.inj,
@@ -546,8 +547,9 @@ pub class KairoEmitAsm derives clang::EmitAssemblyAction {
         return self.inj.begin(&ci)
     }
 
-    override fn CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
-        -> cxx::std::unique_ptr<clang::ASTConsumer> {
+    override fn CreateASTConsumer(self,
+                                  @inout ci: clang::CompilerInstance,
+                                  in_file:   llvm::StringRef) -> cxx::std::unique_ptr<clang::ASTConsumer> {
         return codegen_consumer(
             clang::EmitAssemblyAction::CreateASTConsumer(self, &ci, in_file),
             &self.inj,
@@ -565,8 +567,9 @@ pub class KairoEmitLLVMIR derives clang::EmitLLVMAction {
         return self.inj.begin(&ci)
     }
 
-    override fn CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
-        -> cxx::std::unique_ptr<clang::ASTConsumer> {
+    override fn CreateASTConsumer(self,
+                                  @inout ci: clang::CompilerInstance,
+                                  in_file:   llvm::StringRef) -> cxx::std::unique_ptr<clang::ASTConsumer> {
         return codegen_consumer(
             clang::EmitLLVMAction::CreateASTConsumer(self, &ci, in_file),
             &self.inj,
@@ -584,8 +587,9 @@ pub class KairoEmitLLVMBC derives clang::EmitBCAction {
         return self.inj.begin(&ci)
     }
 
-    override fn CreateASTConsumer(self, @inout ci: clang::CompilerInstance, in_file: llvm::StringRef)
-        -> cxx::std::unique_ptr<clang::ASTConsumer> {
+    override fn CreateASTConsumer(self,
+                                  @inout ci: clang::CompilerInstance,
+                                  in_file:   llvm::StringRef) -> cxx::std::unique_ptr<clang::ASTConsumer> {
         return codegen_consumer(
             clang::EmitBCAction::CreateASTConsumer(self, &ci, in_file),
             &self.inj,

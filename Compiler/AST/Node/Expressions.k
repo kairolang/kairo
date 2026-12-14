@@ -481,6 +481,13 @@ const LANE_PATH_SCALAR: u8 = 64 ///< with FMA / SQRT: per lane on the scalar uni
 ///
 pub class ListLiteralExpr derives Expr {
     pub var elements: FrozenList<*Expr>
+    /// `[x; n]`, the repeat literal: `n` elements, each the expression
+    /// `elements[0]`, evaluated once per element. Null for a written list.
+    pub var repeat_count: *Expr?
+    /// The count of a `[x; n]` whose `n` LiteralTyping folded
+    /// (`repeat_known`): the list has that many elements, all `elements[0]`.
+    pub var repeat_n:     u64  = 0
+    pub var repeat_known: bool = false
 
     /// Written by X (LiteralTyping / StmtTyping), read by ListLiteralLowering.
     /// The TARGET is `type_` itself: `[T; N]`, Slice or Vector.
@@ -490,13 +497,23 @@ pub class ListLiteralExpr derives Expr {
 
     pub static fn create(ctx: *ASTContext, range: SourceRange) -> *ListLiteralExpr {
         var *node = unsafe (ctx->alloc<ListLiteralExpr>() as *ListLiteralExpr)
-        node->kind       = ExprKind::ListLiteralExpr
-        node->range      = range
-        node->storage    = ListStorage::FullExpr
-        node->slice_ctor = &null
-        node->owner_ctor = &null
+        node->kind         = ExprKind::ListLiteralExpr
+        node->range        = range
+        node->storage      = ListStorage::FullExpr
+        node->slice_ctor   = &null
+        node->owner_ctor   = &null
+        node->repeat_count = &null
+        node->repeat_n     = 0
+        node->repeat_known = false
         node->init_annotations(&ctx->ast_alloc)
         return node
+    }
+
+    /// How many elements the list has: `repeat_n` for a repeat literal
+    /// with a folded count.
+    pub fn length(self) -> usize {
+        return if (self.repeat_count != &null) => (self.repeat_n as usize)
+               else => self.elements.size()
     }
 
     static fn create_error(ctx: *ASTContext, range: SourceRange) -> *ListLiteralExpr {
@@ -526,13 +543,22 @@ pub class ListLiteralExpr derives Expr {
 ///
 pub class InitListExpr derives Expr {
     pub var elements: FrozenList<*Expr>
+    /// `[x; N]`: `repeat_n` elements, each `elements[0]` evaluated anew.
+    pub var repeat:   bool = false
+    pub var repeat_n: u64  = 0
 
     pub static fn create(ctx: *ASTContext, range: SourceRange) -> *InitListExpr {
         var *node = unsafe (ctx->alloc<InitListExpr>() as *InitListExpr)
-        node->kind  = ExprKind::InitListExpr
-        node->range = range
+        node->kind     = ExprKind::InitListExpr
+        node->range    = range
+        node->repeat   = false
+        node->repeat_n = 0
         node->init_annotations(&ctx->ast_alloc)
         return node
+    }
+
+    pub fn length(self) -> usize {
+        return if (self.repeat) => (self.repeat_n as usize) else => self.elements.size()
     }
 
     static fn classof(ptr: *const Expr) -> bool {

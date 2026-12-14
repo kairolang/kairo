@@ -930,7 +930,7 @@ pub class EmitIR {
         }
 
         var *a = cast<FixedArrayType>(c)
-        if a->is_incomplete || a->extent_param != &null {
+        if !a->has_number() {
             return u64::MAX
         }
 

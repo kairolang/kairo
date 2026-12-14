@@ -111,6 +111,7 @@ import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
     FixedArrayType,
+    TypeOfType,
 }
 import AST::ParamMode::ParamMode
 import Diagnostic::Code::DiagCode
@@ -2281,18 +2282,27 @@ pub class <T: type> ControlTyping {
     /// # keyword expressions
 
     fn type_sizeof(self, n: *Expressions::SizeOfExpr, expected: *Type?) -> *Type? {
-        if !is_null_addr(n->type_arg) && n->type_arg->is_poisoned() {
+        return self._type_size_align(n, n->type_arg)
+    }
+
+    fn type_alignof(self, n: *Expressions::AlignOfExpr, expected: *Type?) -> *Type? {
+        return self._type_size_align(n, n->type_arg)
+    }
+
+    /// An expression operand (`sizeof e`, held as `typeof e`) takes its
+    /// type here, unevaluated, as a variable's `typeof` does.
+    priv fn _type_size_align(self, n: *Expr, operand: *Type) -> *Type? {
+        if !is_null_addr(operand) && isa<TypeOfType>(operand) {
+            self.dyn()->resolve_typeof_type(operand)
+        }
+
+        if !is_null_addr(operand) && operand->is_poisoned() {
             self.dyn()->poison_only(n)
             return &null
         }
 
-        return self.dyn()->tu.builtin(BuiltinKind::USize)
-    }
-
-    fn type_alignof(self, n: *Expressions::AlignOfExpr, expected: *Type?) -> *Type? {
-        if !is_null_addr(n->type_arg) && n->type_arg->is_poisoned() {
-            self.dyn()->poison_only(n)
-            return &null
+        if !is_null_addr(operand) {
+            self.dyn()->type_runtime_extents(operand)
         }
 
         return self.dyn()->tu.builtin(BuiltinKind::USize)

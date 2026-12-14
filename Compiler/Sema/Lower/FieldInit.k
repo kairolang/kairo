@@ -115,6 +115,7 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
@@ -383,8 +384,18 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
 
         var nm  = self.tu.decl_name(f)
         var out = self.list_builder<*Decl>()
+        // a leaf of `[x; N]` comes N times: one thunk, called per element
+        var made: [*FunctionDecl]
+        var seen: llvm::DenseMap<u64, u32>
         for var i: usize = 0; i < leaves.size(); ++i {
-            var *e = leaves[i]
+            var *e   = leaves[i]
+            var key  = (e as usize) as u64
+            var done = seen.find(key)
+            if done != seen.end() {
+                out.push(made[done->second as usize])
+                continue
+            }
+
             var *th = self._thunk(
                 f,
                 e,
@@ -392,6 +403,8 @@ pub class FieldInitLowering derives ASTWriter<FieldInitLowering> {
                 el,
             )
 
+            seen[key] = made.size() as u32
+            made.push(th)
             rw->append(th)
             out.push(th)
         }

@@ -816,6 +816,10 @@ pub class Substitution {
                     return self.sc->types->incomplete_array(e)
                 }
 
+                if a->runtime_extent { // the length is the object's, in every instance
+                    return self.sc->types->runtime_array(e)
+                }
+
                 return self.sc->types->array(e, a->size_bits as u64)
             } case TypeKind::FunctionPointerType {
                 var *f              = cast<FunctionPointerType>(t)

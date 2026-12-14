@@ -79,6 +79,7 @@ import AST::ExprFacts::{
     callee_decl,
     lane_form_callee,
     lane_query_of,
+    runtime_array_of,
 }
 import AST::Kind::TypeKind::TypeKind
 import AST::Mixin::Annotation::VisibilityKind
@@ -128,6 +129,7 @@ import AST::Node::Types::{
     NullableType,
     PointerType,
     TypeExpr,
+    TypeOfType,
     ValueOp,
 }
 import AST::VisibilityFacts::{
@@ -1287,6 +1289,24 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
         b.emit()
     }
 
+    /// `sizeof e`, `var y: typeof e`: the operand is never evaluated, so
+    /// nothing in it is a read an eval context could refuse.
+    fn traverse_type_of_type(self, n: *TypeOfType) -> *TypeOfType {
+        return n
+    }
+
+    /// `sizeof a` of a runtime array reads its length, a run-time value.
+    fn visit_size_of_expr(self, n: *Expressions::SizeOfExpr) -> bool {
+        if self._ctx > 0 && runtime_array_of(n->type_arg) != &null {
+            self._err(
+                n->range,
+                "the size of a runtime-sized array is known only at run time; an eval context cannot read it",
+            )
+        }
+
+        return true
+    }
+
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
         if self._ctx == 0 {
             return true
@@ -1953,6 +1973,12 @@ pub class EvalUsageChecking derives RecursiveASTVisitor<EvalUsageChecking> {
             || isa<StringLiteralExpr>(e)
             || isa<NullLiteralExpr>(e) {
             return &null
+        }
+
+        // a runtime array's size is read off the object
+        if isa<Expressions::SizeOfExpr>(e)
+            && runtime_array_of(cast<Expressions::SizeOfExpr>(e)->type_arg) != &null {
+            return e
         }
 
         if isa<Expressions::SizeOfExpr>(e)

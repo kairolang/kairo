@@ -855,6 +855,7 @@ extend CompilerInstance {
         // -fsanitize=, -fopenmp, -fno-builtin, -mmcu), and -fno-builtin for a
         // build with no C library to call: the probe turns them into cc1 words.
         var *inv = self.invocation()
+        bcfg.no_stack_clash = inv->codegen.f_stack_clash == 0
         for *a in FlagTranslator::tu_driver_words(inv->codegen.cxx_flags, self._no_libc_calls()) {
             bcfg.driver_words.push(a->copy())
         }

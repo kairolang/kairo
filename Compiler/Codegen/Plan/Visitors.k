@@ -29,6 +29,7 @@ import AST::DeclFacts::{
     decl_is_imported,
     decl_methods,
 }
+import AST::ExprFacts::runtime_array_of
 import AST::Kind::DeclKind::DeclKind
 import AST::Kind::ExprKind::ExprKind
 import AST::Kind::TypeKind::TypeKind
@@ -128,6 +129,34 @@ pub class EvalFloatScan derives RecursiveASTVisitor<EvalFloatScan> {
         }
 
         return !self.found
+    }
+}
+
+/// Whether a body declares a runtime-array local. Its byte VLA has length
+/// 0 on the heap path and for an empty array, which C (and so
+/// -fsanitize=vla-bound) forbids and LLVM's alloca allows: the function is
+/// marked so the sanitizer leaves the declaration alone.
+pub class RuntimeArrayLocals derives RecursiveASTVisitor<RuntimeArrayLocals> {
+    pub var found: bool = false
+
+    fn RuntimeArrayLocals(self) { }
+
+    fn visit_variable_decl(self, n: *VariableDecl) -> bool {
+        if runtime_array_of(n->type_) != &null {
+            self.found = true
+        }
+
+        return !self.found
+    }
+
+    static fn in_fn(f: *FunctionDecl) -> bool {
+        if f->body_block == &null {
+            return false
+        }
+
+        var scan = RuntimeArrayLocals()
+        scan.dispatch_stmt(unwrap!(f->body_block))
+        return scan.found
     }
 }
 

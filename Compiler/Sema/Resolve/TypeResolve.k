@@ -104,6 +104,7 @@ import AST::ExprFacts::{
     callee_generic_args,
     explicit_canon_args,
     lane_query_of,
+    runtime_array_of,
     strip_parens,
 }
 import AST::Kind::DeclKind::{
@@ -152,6 +153,7 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations
 import AST::Node::Expressions::{
+    AlignOfExpr,
     BinaryOperatorExpr,
     CallExpr,
     ClosureExpr,
@@ -159,6 +161,7 @@ import AST::Node::Expressions::{
     CxxNewExpr,
     NamedInitializerExpr,
     ParenExpr,
+    SizeOfExpr,
     TypeCastExpr,
     UnaryOperatorExpr,
 }
@@ -296,6 +299,7 @@ pub class SavedValueWalk {
     pub var why:     string
     pub var fn_:     *Declarations::FunctionDecl? = null
     pub var in_call: u32                          = 0
+    pub var unres:   bool                         = false
     fn SavedValueWalk(self) { }
 }
 
@@ -720,7 +724,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// its dependence/poison and stop; else ask the store.
 
     priv fn _resolve_pointer(self, n: *PointerType) {
-        if !self._component_ok(n, n->pointee) {
+        if !self._component_ok(n, n->pointee) || self._rt_component(n, n->pointee) {
             return
         }
 
@@ -731,7 +735,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     priv fn _resolve_nullable(self, n: *NullableType) {
-        if !self._component_ok(n, n->inner) {
+        if !self._component_ok(n, n->inner) || self._rt_component(n, n->inner) {
             return
         }
 
@@ -781,7 +785,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     priv fn _resolve_vector(self, n: *VectorType) {
-        if !self._component_ok(n, n->element) {
+        if !self._component_ok(n, n->element) || self._rt_component(n, n->element) {
             return
         }
 
@@ -791,7 +795,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     }
 
     priv fn _resolve_set(self, n: *SetType) {
-        if !self._component_ok(n, n->element) {
+        if !self._component_ok(n, n->element) || self._rt_component(n, n->element) {
             return
         }
 
@@ -848,7 +852,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     priv fn _resolve_map(self, n: *MapType) {
         var ok_k = self._component_ok(n, n->key)
         var ok_v = self._component_ok(n, n->value)
-        if !(ok_k && ok_v) {
+        if !(ok_k && ok_v) || self._rt_component(n, n->key) || self._rt_component(n, n->value) {
             return
         }
 
@@ -866,6 +870,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             if !self._component_ok(n, e) {
                 ok = false
                 continue
+            }
+
+            if self._rt_component(n, e) {
+                return
             }
 
             elems.push(unwrap!(e->canonical))
@@ -951,11 +959,23 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             var c  = ce.eval_int(n->size_expr)
             if c.ok && !c.overflow && !c.neg && ce.const_decl == &null {
                 self._vx_check_folded(&ce)
-                n->canonical = self.sc->types->array(elem, c.mag)
+                if !self._runtime_rows(n, elem) {
+                    n->canonical = self.sc->types->array(elem, c.mag)
+                }
+
                 return
             }
 
             if self._waits_on_fold(n, &ce, c) {
+                return
+            }
+
+            // A `const` with a constant initializer is no compile-time
+            // value: where a run-time extent is allowed the array is a
+            // runtime array, with the fix-it that makes it a fixed one.
+            if c.ok && !c.overflow && !c.neg && ce.const_decl != &null && self._rt_allowed(n) {
+                self._const_extent_warning(n, &ce)
+                self._runtime_array(n, elem)
                 return
             }
 
@@ -977,6 +997,14 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             // call. Its canonical is the interned expression; C++ computes
             // it.
             var *vx? = self._value_expr(n->size_expr)
+            if vx == &null
+                && !self._vx_unresolved
+                && !self._bad_const_init(&ce)
+                && self._rt_allowed(n) {
+                self._runtime_array(n, elem)
+                return
+            }
+
             if vx == &null {
                 self._report_value(
                     unwrap!(n->size_expr),
@@ -1002,7 +1030,10 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     return
                 }
 
-                n->canonical = self.sc->types->array(elem, vt->vmag)
+                if !self._runtime_rows(n, elem) {
+                    n->canonical = self.sc->types->array(elem, vt->vmag)
+                }
+
                 return
             }
 
@@ -1019,7 +1050,187 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             return
         }
 
-        n->canonical = self.sc->types->array(elem, extent)
+        if !self._runtime_rows(n, elem) {
+            n->canonical = self.sc->types->array(elem, extent)
+        }
+    }
+
+    /// `[[T; n]; 4]`: rows of a run-time length give the array a run-time
+    /// size whatever its own length is, so it is a runtime array too, its
+    /// length evaluated where the declaration runs. True when `n` became one.
+    priv fn _runtime_rows(self, n: *FixedArrayType, elem: *Type?) -> bool {
+        if runtime_array_of(elem) == &null || !self._rt_allowed(n) {
+            return false
+        }
+
+        self._runtime_array(n, elem)
+        return true
+    }
+
+    /// The array types written where a run-time extent is allowed: the
+    /// declared type of a variable that is not `eval` and of a parameter, and the
+    /// arrays nested in it as elements (`[[T; n]; m]`). Anywhere else a
+    /// run-time extent stays SC192E.
+    priv var _rt_ok: [*Type]
+
+    /// Marks `t` and its element arrays; the mark is handed to _rt_pop.
+    /// Arrays behind a pointer, in a nullable, a tuple or a container are
+    /// marked too, so they resolve as runtime arrays and the enclosing
+    /// type rejects them with its own error (_rt_component) instead of
+    /// the extent's SC192E.
+    priv fn _rt_push(self, t: *Type?) -> usize {
+        var mark = self._rt_ok.size()
+        self._rt_mark(t)
+        return mark
+    }
+
+    priv fn _rt_mark(self, t: *Type?) {
+        if t == &null || is_null_addr(t) {
+            return
+        }
+
+        match t->kind {
+            case TypeKind::FixedArrayType {
+                var *a = cast<FixedArrayType>(unwrap!(t))
+                if !a->is_incomplete {
+                    self._rt_ok.push(unwrap!(t))
+                    self._rt_mark(a->element)
+                }
+            } case TypeKind::PointerType {
+                self._rt_mark(cast<PointerType>(unwrap!(t))->pointee)
+            } case TypeKind::NullableType {
+                self._rt_mark(cast<NullableType>(unwrap!(t))->inner)
+            } case TypeKind::VectorType {
+                self._rt_mark(cast<VectorType>(unwrap!(t))->element)
+            } case TypeKind::SetType {
+                self._rt_mark(cast<SetType>(unwrap!(t))->element)
+            } case TypeKind::MapType {
+                self._rt_mark(cast<MapType>(unwrap!(t))->key)
+                self._rt_mark(cast<MapType>(unwrap!(t))->value)
+            } case TypeKind::TupleType {
+                var *tt = cast<TupleType>(unwrap!(t))
+                for var i: usize = 0; i < tt->elements.size(); ++i {
+                    self._rt_mark(tt->elements[i])
+                }
+            } default {
+                0
+            }
+        }
+    }
+
+    /// `e`, a component of `n`, is a runtime array, which `n` cannot hold:
+    /// a pointer has no length to carry (the fix-it takes a slice), and a
+    /// nullable, tuple or container holds values, which a runtime array is
+    /// not. Reported once, at the array; true when `n` was poisoned.
+    priv fn _rt_component(self, n: *Type, e: *Type?) -> bool {
+        var *a? = runtime_array_of(e)
+        if a == &null {
+            return false
+        }
+
+        var arr = self.sc->ctx->sm->get_text(unwrap!(e)->range)
+        if isa<PointerType>(n) {
+            var b = self.sc->diag->report(
+                DiagID::SC415E,
+                n->range.start,
+                "a pointer to a runtime-sized array has no length; take a slice",
+            )
+
+            b.first(n->range)
+            // the written array's element: the canonical one has no source text
+            var *wa? = dyn_cast<FixedArrayType>(unwrap!(e))
+            if wa != &null && wa->element->range.is_valid() {
+                var el = self.sc->ctx->sm->get_text(wa->element->range)
+                b.fix(n->range, f"[{el};]", f"view '{arr}' through a slice")
+            }
+
+            b.emit()
+        } else {
+            self.sc->diag->report(
+                DiagID::SC416E,
+                unwrap!(e)->range.start,
+                f"'{arr}' is a runtime-sized array, which is not a value; it cannot be held in '{self.sc->ctx->sm->get_text(n->range)}'",
+            ).first(unwrap!(e)->range)->emit()
+        }
+
+        n->poison()
+        return true
+    }
+
+    priv fn _rt_pop(self, mark: usize) {
+        while self._rt_ok.size() > mark {
+            self._rt_ok.pop()
+        }
+    }
+
+    priv fn _rt_allowed(self, n: *Type) -> bool {
+        for var i: usize = 0; i < self._rt_ok.size(); ++i {
+            if self._rt_ok[i] == n {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// `e` is a cast to a type that does not resolve (reported there).
+    priv fn _bad_cast(self, e: *Expr?) -> bool {
+        var *x? = strip_parens(e)
+        if x == &null || !isa<TypeCastExpr>(x) {
+            return false
+        }
+
+        var *c = cast<TypeCastExpr>(unwrap!(x))
+        return !is_null_addr(c->target) && c->target->is_poisoned()
+    }
+
+    /// The length reads a constant whose initializer is a cast to a type
+    /// that does not resolve: that is reported, and the length stays an
+    /// error rather than a run-time value.
+    priv fn _bad_const_init(self, ce: *ConstEval) -> bool {
+        var *vd? = dyn_cast_if_present<Declarations::VariableDecl>(ce->bad_decl)
+        if vd == &null {
+            return false
+        }
+
+        return self._bad_cast(unwrap!(vd)->init)
+    }
+
+    /// `n` is a runtime array: one canonical per element type, the length
+    /// evaluated from n's size_expr where the declaration runs.
+    priv fn _runtime_array(self, n: *FixedArrayType, elem: *Type?) {
+        n->runtime_extent = true
+        n->canonical      = self.sc->types->runtime_array(elem)
+    }
+
+    /// `[i32; C]` with `C` a `const`: legal, a runtime array, which is
+    /// rarely what was meant, so it is said, with the fix-it to `eval`.
+    priv fn _const_extent_warning(self, n: *FixedArrayType, ce: *ConstEval) {
+        var *vd? = ce->const_decl
+        var nm   = self.sc->ctx->get_spelling(unwrap!(vd)->name)
+        var at = if (ce->const_at != &null) => (unwrap!(ce->const_at)->range) else => unwrap!(n->size_expr)->range
+        var arr = self.sc->ctx->sm->get_text(n->range)
+        var b = self.sc->diag->report(
+            DiagID::SC406W,
+            at.start,
+            f"'{nm}' is 'const', so '{arr}' is a runtime-sized array; write 'eval' for a fixed array",
+        )
+
+        b.first(at)
+        b.note(
+            DiagCode(DiagID::SC406N),
+            unwrap!(vd)->name.range.start,
+            f"'{nm}' is declared 'const' here",
+        )->child_first(vd->name.range)
+        var kw = unwrap!(vd)->storage_kw
+        if kw.is_valid()
+            && unwrap!(vd)->storage == Declarations::StorageClass::Const
+            && !unwrap!(vd)->const_binding
+            && !self._foreign(vd) {
+            b.fix(kw, "eval", f"declare '{nm}' as 'eval'")
+        }
+
+        b.emit()
     }
 
     /// `[i32; K]` as a field of K's own class, where K's value does not fold
@@ -1237,10 +1448,15 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     priv var _vx_why: string
     priv var _vx_fn:  *Declarations::FunctionDecl? = null
 
-    priv fn _vx_fail(self, e: *Expr?, const why: string) -> *Type? {
+    /// Set with _vx_bad when the operand at fault does not resolve: such an
+    /// extent stays an error rather than becoming a run-time one.
+    priv var _vx_unresolved: bool = false
+
+    priv fn _vx_fail(self, e: *Expr?, const why: string, unresolved: bool = false) -> *Type? {
         if self._vx_bad == &null {
-            self._vx_bad = e
-            self._vx_why = why.copy()
+            self._vx_bad        = e
+            self._vx_why        = why.copy()
+            self._vx_unresolved = unresolved
         }
 
         return &null
@@ -1254,22 +1470,23 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// is none of that (_vx_bad says where). Every operand is interned, so
     /// the node's identity is the expression's structure.
     priv fn _value_expr(self, e0: *Expr?) -> *Type? {
-        self._vx_bad     = &null
-        self._vx_why     = ""
-        self._vx_fn      = &null
-        self._vx_in_call = 0
+        self._vx_bad        = &null
+        self._vx_why        = ""
+        self._vx_unresolved = false
+        self._vx_fn         = &null
+        self._vx_in_call    = 0
         return self._vx(e0)
     }
 
     priv fn _vx(self, e0: *Expr?) -> *Type? {
         if e0 == &null || e0->is_poisoned() {
-            return self._vx_fail(e0, "it does not resolve")
+            return self._vx_fail(e0, "it does not resolve", true)
         }
 
         var *e? = strip_parens(e0)
 
         if e == &null || e->is_poisoned() {
-            return self._vx_fail(e0, "it does not resolve")
+            return self._vx_fail(e0, "it does not resolve", true)
         }
 
         var ce = ConstEval(self.sc)
@@ -1346,6 +1563,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return self._vx_fail(
                     e,
                     "a generic argument of this name's path does not resolve",
+                    true,
                 )
             }
 
@@ -1442,6 +1660,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return self._vx_fail(
                     e,
                     "only a cast to an integer type is computed at compile time here",
+                    self._bad_cast(e),
                 )
             }
 
@@ -1529,6 +1748,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                     return self._vx_fail(
                         e,
                         "a generic argument of this class does not resolve",
+                        true,
                     )
                 }
 
@@ -1608,6 +1828,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return self._vx_fail(
                     e,
                     "a generic argument of this call does not resolve",
+                    true,
                 )
             }
 
@@ -1620,6 +1841,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
                 return self._vx_fail(
                     e,
                     "a generic argument of this call's path does not resolve",
+                    true,
                 )
             }
 
@@ -1654,7 +1876,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
     /// (_vx_qualifier), kept on a node that does not fold.
     priv fn _vx_name(self, e: *Expr, d: *Decl?, qual: *Type? = null) -> *Type? {
         if d == &null {
-            return self._vx_fail(e, "this name does not resolve here")
+            return self._vx_fail(e, "this name does not resolve here", true)
         }
 
         var *gp? = dyn_cast<Declarations::GenericParamDecl>(d)
@@ -1754,15 +1976,17 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         saved.why        = self._vx_why.copy()
         saved.fn_        = self._vx_fn
         saved.in_call    = self._vx_in_call
+        saved.unres      = self._vx_unresolved
         self._vx_in_call = 0
         return saved
     }
 
     priv fn _vx_leave(self, saved: *SavedValueWalk) {
-        self._vx_in_call = saved->in_call
-        self._vx_bad     = saved->bad
-        self._vx_why     = saved->why.copy()
-        self._vx_fn      = saved->fn_
+        self._vx_in_call    = saved->in_call
+        self._vx_bad        = saved->bad
+        self._vx_why        = saved->why.copy()
+        self._vx_fn         = saved->fn_
+        self._vx_unresolved = saved->unres
     }
 
     /// An eval binding of an eval class whose initializer is a constructor
@@ -6464,6 +6688,45 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         return r
     }
 
+    /// `sizeof [T; n]` takes a run-time length (its value is `n * sizeof T`);
+    /// `alignof [T; n]` too, never evaluating it.
+    fn traverse_size_of_expr(self, n: *SizeOfExpr) -> *SizeOfExpr {
+        var mark = self._rt_push(n->type_arg)
+        var *r = RecursiveASTVisitor<TypeResolution>::traverse_size_of_expr(
+            self,
+            n,
+        )
+
+        self._rt_pop(mark)
+        return r
+    }
+
+    fn traverse_align_of_expr(self, n: *AlignOfExpr) -> *AlignOfExpr {
+        var mark = self._rt_push(n->type_arg)
+        var *r = RecursiveASTVisitor<TypeResolution>::traverse_align_of_expr(
+            self,
+            n,
+        )
+
+        self._rt_pop(mark)
+        return r
+    }
+
+    fn traverse_param_decl(self, n: *Declarations::ParamDecl) -> *Declarations::ParamDecl {
+        if is_null_addr(n) {
+            return n
+        }
+
+        var mark = self._rt_push(n->type_)
+        var *r? = RecursiveASTVisitor<TypeResolution>::traverse_param_decl(
+            self,
+            n,
+        )
+
+        self._rt_pop(mark)
+        return r
+    }
+
     fn traverse_field_decl(self, n: *Declarations::FieldDecl) -> *Declarations::FieldDecl {
         var *saved? = self._cur_field
         self._cur_field = n
@@ -6541,11 +6804,15 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             self._eval_fns += 1
         }
 
+        // A returned runtime array resolves as one, so the return check
+        // says it is returned (SC044E) instead of the extent's SC192E.
+        var rt_mark = self._rt_push(n->return_type)
         var *out = RecursiveASTVisitor<TypeResolution>::traverse_function_decl(
             self,
             n,
         )
 
+        self._rt_pop(rt_mark)
         if n->is_eval() {
             self._eval_fns -= 1
         }
@@ -7680,6 +7947,27 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         n->decl = unwrap!(self.dyn()->dispatch_decl(n->decl))
         return n
+    }
+
+    /// Every variable but an `eval` one may be a runtime array: a local, a
+    /// global, a `static` or a `thread` variable (the last three are
+    /// built by a start-up or first-use initializer).
+    fn traverse_variable_decl(self, n: *Declarations::VariableDecl) -> *Declarations::VariableDecl {
+        if is_null_addr(n) || n->storage == Declarations::StorageClass::Eval {
+            return RecursiveASTVisitor<TypeResolution>::traverse_variable_decl(
+                self,
+                n,
+            )
+        }
+
+        var mark = self._rt_push(n->type_)
+        var *r = RecursiveASTVisitor<TypeResolution>::traverse_variable_decl(
+            self,
+            n,
+        )
+
+        self._rt_pop(mark)
+        return r
     }
 
     /// Every brace scope is a frame. A function body pushes one too (via

@@ -4627,6 +4627,10 @@ pub class Formatter {
             )
         }
 
+        if isa<ListLiteralExpr>(e) && cast<ListLiteralExpr>(e)->repeat_count != &null {
+            return self._ev(e) // `[x; n]` stays as written
+        }
+
         if isa<ListLiteralExpr>(e) {
             var *l          = cast<ListLiteralExpr>(e)
             var xs: [*Expr]

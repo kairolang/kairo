@@ -82,6 +82,9 @@ pub class EmitOptions {
     /// The program has an `@oom_handler`: the C++ allocation operators ask
     /// it before they give up, and allocate again when it says to.
     pub var oom_handler: bool = false
+    /// __KAIRO_STACK_SIZE__, the stack every thread is built for, in bytes;
+    /// 0 where the build has none. Sets a runtime array's cap and margin.
+    pub var stack_budget: u64 = 0
     /// The triple the C++ is compiled for; "" before the driver resolved it.
     pub var target_triple: string = ""
     /// The objects are linked into an executable here (no --shared, no -c):
@@ -121,6 +124,26 @@ pub class EmitOptions {
     pub var line_role: u8 = 0
 
     fn EmitOptions(self) { }
+
+    /// A runtime array's cap, the most bytes one takes on the stack: 256
+    /// KiB, or a quarter of a stack below 1 MiB the build knows.
+    fn rta_cap(const self) -> u64 {
+        if self.stack_budget > 0 && self.stack_budget < ((1 as u64) << 20) {
+            return self.stack_budget / 4
+        }
+
+        return (256 as u64) << 10
+    }
+
+    /// The room a runtime array leaves below it: 64 KiB, or an eighth of a
+    /// stack below 1 MiB.
+    fn rta_margin(const self) -> u64 {
+        if self.stack_budget > 0 && self.stack_budget < ((1 as u64) << 20) {
+            return self.stack_budget / 8
+        }
+
+        return (64 as u64) << 10
+    }
 }
 
 /// EmitOptions::line_role: the line object, built at the line's level. It
@@ -207,6 +230,7 @@ pub class CodegenContext {
             self.opts.no_builtins    = ctx->ci->pp.no_builtins
             self.opts.crash_handler = (ctx->ci->pp.handlers_set & ((1 as u8) << (HandlerKind::Crash as u8))) != 0
             self.opts.oom_handler = (ctx->ci->pp.handlers_set & ((1 as u8) << (HandlerKind::Oom as u8))) != 0
+            self.opts.stack_budget = ctx->ci->stack_size_macro_value() as u64
             var tt = ctx->ci->target.effective_triple.copy()
             self.opts.x32 = tt.starts_with("x86_64") && tt.ends_with("x32")
             self.opts.code16       = tt.ends_with("code16")
