@@ -1986,7 +1986,7 @@ fn main() -> i32 {
 }
 """
 
-BASES_TRUTH = {"D1": (16, 8), "DE": (4, 4), "DEE": (3, 1), "V": (16, 8), "DV": (24, 8), "M2": (32, 8),
+BASES_TRUTH = {"D1": (16, 8), "DE": (4, 4), "DEE": (1, 1), "V": (16, 8), "DV": (24, 8), "M2": (32, 8),
                "MV": (16, 8), "OV": (16, 8), "DG": (16, 8), "Abs": (16, 8), "Conc": (16, 8), "ImP": (4, 4),
                "PD": (16, 8), "DPB": (10, 1), "AD": (16, 16), "VD": (40, 8), "N1": (24, 8), "EA": (24, 8),
                "PS": (24, 8), "HU": (8, 8), "DSB": (24, 8), "DFin": (16, 8), "DVF": (16, 8),
@@ -2005,7 +2005,7 @@ def base_hovers(exe, root):
     hv = lambda text, needle, off: (c.request("textDocument/hover", c.at(X, *pos(text, needle, off))) or {}).get("contents", {}).get("value", "")
     cases = [("D1", "class D1", 6, "a derived class in a non-POD base's tail padding"),
              ("DE", "class DE", 6, "an empty base"),
-             ("DEE", "class DEE", 6, "an empty base and a member of its type (no two at one address)"),
+             ("DEE", "class DEE", 6, "an empty base and a member of its type (both take no byte)"),
              ("V", "class V ", 6, "a class with a virtual method"),
              ("DV", "class DV", 6, "a derived virtual with an added field"),
              ("M2", "class M2", 6, "two bases"),

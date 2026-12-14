@@ -2787,6 +2787,7 @@ codegen/zst/abi_ir.k	layout.zst	callconv
 codegen/zst/adt_run.k	layout.zst	enum.adt,match.lowering
 codegen/zst/arrays_run.k	layout.zst	ops.subscript,lib.slice
 codegen/zst/duck_address_run.k	layout.zst	generics.instantiation
+codegen/zst/duck_local_pointer_run.k	layout.zst	generics.instantiation
 codegen/zst/field_address_run.k	layout.zst	generics.instantiation
 codegen/zst/fields_run.k	layout.zst	class.virtual,generics.instantiation
 codegen/zst/fstring_field_address_run.k	layout.zst	fmt.fstrings,generics.instantiation

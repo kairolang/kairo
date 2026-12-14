@@ -498,7 +498,7 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
             && n->is_prefix()
             && n->resolved_op == &null
             && self._instance_member(n->operand) {
-            n->operand = self._helper(
+            var *mv = self._helper(
                 n->operand->range,
                 PreambleHelper::MemberValue,
                 n->operand,
@@ -507,6 +507,10 @@ pub class ZstLowering derives ASTWriter<ZstLowering> {
                 n->operand->value_category,
             )
 
+            // still the instance's, as in _cut: a local initialised from
+            // `&mv(x.m)` is `auto`, and a call through it the instance's
+            mv->expr_flags = n->operand->expr_flags
+            n->operand     = mv
             return n
         }
 
