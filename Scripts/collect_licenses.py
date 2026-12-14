@@ -203,6 +203,10 @@ TABLE: list[Component] = [
                ("LICENSE-MIT", [C("Lib", "libc", "wasi", "LICENSE-MIT")]),
                ("musl-COPYRIGHT", [C("Lib", "libc", "wasi", "libc-top-half", "musl", "COPYRIGHT")])],
               rev_of=C("Lib", "libc", "wasi"), families=("wasi",)),
+    Component("edk2", "EDK II MdePkg headers (tianocore/edk2), edk2-stable202611",
+              "BSD-2-Clause-Patent", "edk2-stable202611",
+              "share/kairo/sysroot/edk2 (UEFI targets build against them)",
+              [("License.txt", [T("edk2-License.txt")])]),
     # The texts come from the pinned crate and the crates its Cargo.lock links in, so they
     # are refreshed with every bump of the pin.
     Component("wasm-component-ld", "wasm-component-ld (Bytecode Alliance) and the Rust crates it links",
@@ -235,6 +239,7 @@ SHARE_INPUT_COMPONENTS = {
     "freebsd": "freebsd", "netbsd": "netbsd", "wasi": "wasi-libc",
     "runtimes": "llvm", "runtimes-recipe": "llvm", "runtimes-template": "llvm",
     "mingw-crt": "mingw-w64", "wasi-libc": "wasi-libc",     # from-source inputs (Z1): same projects
+    "edk2": "edk2",
 }
 
 
