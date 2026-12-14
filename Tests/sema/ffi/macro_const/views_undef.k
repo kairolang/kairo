@@ -8,7 +8,7 @@
 // RUN: cd %S/inputs/views_undef && { %kairo main.k -o %t.exe 2>&1 || true; } | %FileCheck %s --check-prefix=SHARED --implicit-check-not="error [" --implicit-check-not="warning ["
 // RUN: %t.exe; test $? -eq 2
 // RUN: cd %S/inputs/views_undef && { %kairo main.k --type-check-only -fno-shared-header-set 2>&1 || true; } | %FileCheck %s --check-prefix=LIST --allow-empty --implicit-check-not="error [" --implicit-check-not="warning ["
-// SHARED: f1.k:3:34: warning [R001W]: 'MODE' is undefined in 'b.h', which this file does not import; using the definition in 'a.h'
-// SHARED-NEXT: b.h:2:8: note [R001N]: 'MODE' is undefined here
-// SHARED-NEXT: a.h:2:9: note [R001N]: the definition used
-// LIST-NOT: R001W
+// SHARED: f1.k:3:34: warning [R097W]: 'MODE' is undefined in 'b.h', which this file does not import; using the definition in 'a.h'
+// SHARED-NEXT: b.h:2:8: note [R097N]: 'MODE' is undefined here
+// SHARED-NEXT: a.h:2:9: note [R097N]: the definition used
+// LIST-NOT: R097W

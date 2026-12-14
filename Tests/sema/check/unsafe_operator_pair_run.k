@@ -21,8 +21,8 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --implicit-check-not="error [" --implicit-check-not="warning ["
-// DIAG: unsafe_operator_pair_run.k:11:5: warning [SC001W]: an unsafe operator is not called by operator syntax
-// DIAG-NEXT: unsafe_operator_pair_run.k:10:5: note [SC001N]: operator syntax calls this safe 'op +'
+// DIAG: unsafe_operator_pair_run.k:11:5: warning [SC487W]: an unsafe operator is not called by operator syntax
+// DIAG-NEXT: unsafe_operator_pair_run.k:10:5: note [SC487N]: operator syntax calls this safe 'op +'
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -o %t.exe
 // RUN: %t.exe | %FileCheck %s

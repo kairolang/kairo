@@ -4,7 +4,7 @@
 // accepted.
 
 @set_file_target("avx2")
-// CHECK: file_line_twice.k:[[@LINE+2]]:1: error [SC001E]: a file has one '@set_file_target'
+// CHECK: file_line_twice.k:[[@LINE+2]]:1: error [S115E]: a file has one '@set_file_target'
 // CHECK: file_line_twice.k:[[@LINE-2]]:1: note [I900N]: the file's '@set_file_target' is here
 @set_file_target("fma")
 

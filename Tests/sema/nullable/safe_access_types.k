@@ -5,7 +5,7 @@
 //   - a method returning `R` is `R?`; one returning `R?` stays `R?`; a
 //     `void` method and a `-> !` one are `void` (on null nothing ran);
 //   - `?->` on a `(*Foo)?`, and chains (`a?.b?.c`, `p?->next?->v`);
-// and the errors: `?.` / `?->` on a value that is not nullable (SC001E,
+// and the errors: `?.` / `?->` on a value that is not nullable (SC260E,
 // the fix-it drops the `?`), on a name and on a field; the result is an
 // rvalue (SC071E on assignment); a step after a `?.` call reads the `R?`
 // (`f?.me().v` is R025E: write `?.` again). `?.` needs no check of `f`.

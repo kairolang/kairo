@@ -36,9 +36,9 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK: bodyless_generic_spec_use.k:31:10: error [SC001E]: 'width' is used but no file defines it; each instance of a generic function is made from its body, and no specialization covers this one
+// CHECK: bodyless_generic_spec_use.k:31:10: error [SC496E]: 'width' is used but no file defines it; each instance of a generic function is made from its body, and no specialization covers this one
 // CHECK: bodyless_generic_spec_use.k:7:{{[0-9]+}}: note [{{[A-Z0-9]+}}]: 'width' is forward-declared here and never defined
-// CHECK: bodyless_generic_spec_use.k:32:10: error [SC001E]: 'nowhere' is used but no file defines it; each instance of a generic function is made from its body, and no specialization covers this one
+// CHECK: bodyless_generic_spec_use.k:32:10: error [SC496E]: 'nowhere' is used but no file defines it; each instance of a generic function is made from its body, and no specialization covers this one
 // CHECK: bodyless_generic_spec_use.k:12:{{[0-9]+}}: note [{{[A-Z0-9]+}}]: 'nowhere' is forward-declared here and never defined
-// CHECK: bodyless_generic_spec_use.k:33:12: error [SC001E]: 'm' is used but no file defines it; each instance of a member template is made from its body, and no specialization covers this one
+// CHECK: bodyless_generic_spec_use.k:33:12: error [SC496E]: 'm' is used but no file defines it; each instance of a member template is made from its body, and no specialization covers this one
 // CHECK: bodyless_generic_spec_use.k:15:{{[0-9]+}}: note [{{[A-Z0-9]+}}]: 'm' is forward-declared here and never defined

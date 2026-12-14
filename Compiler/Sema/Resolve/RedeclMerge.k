@@ -530,14 +530,14 @@ pub class RedeclMerge {
             }
 
             var b = self.sc->diag->report(
-                DiagID::R001E,
+                DiagID::R090E,
                 f->range.start,
                 f"'{name}' is an unsafe 'ffi' export beside a safe function of its name: C++ callers could not tell the two apart",
             )
 
             b.first(f->range)
             b.note(
-                DiagCode(DiagID::R001N),
+                DiagCode(DiagID::R090N),
                 unwrap!(g)->range.start,
                 "the safe function is declared here",
             )->child_first(unwrap!(g)->range)
@@ -2008,7 +2008,7 @@ pub class RedeclMerge {
                     var *pd = f->params[i]
                     if !is_null_addr(pd) && pd->type_ != &null && unwrap!(pd->type_)->waits_for_fold() {
                         b.note(
-                            DiagCode(DiagID::R001N),
+                            DiagCode(DiagID::R031N),
                             pd->range.start,
                             "this parameter's type reads an 'eval' constant that an 'eval if' not decided yet declares; it cannot take part in the match",
                         )->child_first(unwrap!(pd->type_)->range)
@@ -2266,13 +2266,13 @@ pub class RedeclMerge {
 
             var qual = q[0..q.size() - nm.size()].copy()
             var b = self.sc->diag->report(
-                DiagID::R001E,
+                DiagID::R091E,
                 nt.start,
                 f"'{nm}' has the signature of the C++ function '{q}' a header declares; a plain function cannot redeclare it, define it with its qualified name",
             )
 
             b.first(nt, f"a second declaration of '{q}'")
-            b.note(DiagCode(DiagID::R001N), cxx->range.start, declared_here())->child_first(
+            b.note(DiagCode(DiagID::R091N), cxx->range.start, declared_here())->child_first(
                 cxx->range,
             )
 
@@ -3362,7 +3362,7 @@ pub class RedeclMerge {
         }
 
         self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC462E,
             cur->range.start,
             f"'{name}' is redeclared with different target features: {now} here, {before} before",
         ).first(cur->range)->note(

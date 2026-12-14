@@ -1659,7 +1659,7 @@ pub class ImportResolution {
             var what = if (aliased) => ("'as std'")
                        else => f"'import {self._cxx_path(id, id->path_segments.size())}'"
             var b = self.sc->diag->report(
-                DiagID::R001E,
+                DiagID::R092E,
                 vis.range.start,
                 f"{what} would bind 'std', which names Kairo's standard library; import the C++ name under another name with 'as'",
             )
@@ -1682,7 +1682,7 @@ pub class ImportResolution {
     /// would fold each name once per header that opens it), refused.
     priv fn _cxx_wildcard(self, at: SourceRange, const path: string) {
         self.sc->diag->report(
-            DiagID::R001E,
+            DiagID::R093E,
             at.start,
             f"'{path}' is a C++ namespace and cannot be imported with '*': name each item, as in 'import {path}::" + "{a, b}'",
         ).first(at)->emit()

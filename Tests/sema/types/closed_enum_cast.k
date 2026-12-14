@@ -1,5 +1,5 @@
 // A plain enum is closed unless `@open`: `as` into it with a CONSTANT
-// operand that is no variant's value is SC001E (placeholder), labelled on
+// operand that is no variant's value is SC252E (placeholder), labelled on
 // the operand, noting the enum, with a fix-it inserting `@open` before its
 // `enum` keyword. In range is fine, a non-constant operand is checked at run
 // time (codegen/enums/closed_enum_cast.k), and an `@open` enum takes any

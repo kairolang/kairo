@@ -10,10 +10,10 @@
 
 import self::lib_mac
 
-// MAC: mac.k:[[@LINE+2]]:6: error [SC001E]: 'S' holds '__builtin_f32x8', whose alignment on this target depends on 'avx': 'lib_mac.k' is built with it and 'mac.k' without
+// MAC: mac.k:[[@LINE+2]]:6: error [SC438E]: 'S' holds '__builtin_f32x8', whose alignment on this target depends on 'avx': 'lib_mac.k' is built with it and 'mac.k' without
 // MAC: mac.k:[[@LINE+1]]:6: note [I900N]: share a '*f32' and a length, or build both files at one level
 fn f(s: *lib_mac::S, n: *lib_mac::N, p: *__builtin_f32x8, q: *__builtin_f32x4) {
-    // MAC: mac.k:[[@LINE+1]]:12: error [SC001E]: 'take' mentions '__builtin_f32x8', whose alignment on this target depends on 'avx': 'lib_mac.k' is built with it and 'mac.k' without
+    // MAC: mac.k:[[@LINE+1]]:12: error [SC438E]: 'take' mentions '__builtin_f32x8', whose alignment on this target depends on 'avx': 'lib_mac.k' is built with it and 'mac.k' without
     unsafe lib_mac::take(p)
     unsafe lib_mac::take_narrow(q)
 }

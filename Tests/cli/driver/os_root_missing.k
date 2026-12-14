@@ -21,4 +21,4 @@ fn main() -> i32 {
 // RUN: cd %t/src
 // RUN: { env LD_LIBRARY_PATH="$(dirname %kairo_bin)/../lib" %t/bin/kairo --error-format=basic --type-check-only a.k 2>&1 || true; } \
 // RUN:   | %FileCheck %s --implicit-check-not=warning
-// CHECK: a.k:6:1: error [R001E]: the 'os' library is not available: no 'os' directory was found for it; pass --os-dir=<dir>
+// CHECK: a.k:6:1: error [R120E]: the 'os' library is not available: no 'os' directory was found for it; pass --os-dir=<dir>

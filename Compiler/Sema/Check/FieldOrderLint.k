@@ -99,7 +99,7 @@
 ///   \par A union's fields
 ///     Each field of a union must be trivial by the same answer: a union
 ///     never knows which field is live, so a field whose copy or
-///     destruction runs code is an error at the field (SC001E), whether or
+///     destruction runs code is an error at the field (SC481E), whether or
 ///     not a value is ever made. A field whose type only an instance knows
 ///     is not judged here.
 ///
@@ -333,7 +333,7 @@ pub class FieldOrderLint {
         }
     }
 
-    /// SC001E for each field of the union `ud` that is not trivial: a union
+    /// SC481E for each field of the union `ud` that is not trivial: a union
     /// never knows which field is live, so nothing could copy or destroy
     /// one that runs code. A field whose type only an instance knows is
     /// left to the instance.
@@ -358,7 +358,7 @@ pub class FieldOrderLint {
             var nm = self.sc->ctx->get_spelling(f->name)
             var tn = TypeUtil(self.sc).str(unwrap!(f->type_)->canonical)
             var b = self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC481E,
                 at.start,
                 f"field '{nm}' of {un} has type '{tn}', which is not trivially copyable: copying or destroying it runs code, and a union does not track which field is live; an enum with payloads does",
             )

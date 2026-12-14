@@ -53,13 +53,13 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK: view_of_temp_receiver.k:39:12: error [SC001E]: a slice that borrows 'b' is returned from the function, but 'b' is destroyed at the end of its block
+// CHECK: view_of_temp_receiver.k:39:12: error [SC484E]: a slice that borrows 'b' is returned from the function, but 'b' is destroyed at the end of its block
 // CHECK-NEXT: view_of_temp_receiver.k:39:12: note [I900N]: the slice borrows 'b' here
-// CHECK: view_of_temp_receiver.k:43:13: error [SC001E]: a slice that borrows a temporary initializes 's', but the temporary is destroyed at the end of the statement
+// CHECK: view_of_temp_receiver.k:43:13: error [SC484E]: a slice that borrows a temporary initializes 's', but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: view_of_temp_receiver.k:43:13: note [I900N]: the slice borrows this temporary
-// CHECK: view_of_temp_receiver.k:44:13: error [SC001E]: a slice that borrows a temporary initializes 'c', but the temporary is destroyed at the end of the statement
+// CHECK: view_of_temp_receiver.k:44:13: error [SC484E]: a slice that borrows a temporary initializes 'c', but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: view_of_temp_receiver.k:44:13: note [I900N]: the slice borrows this temporary
-// CHECK: view_of_temp_receiver.k:45:13: error [SC001E]: a slice that borrows a temporary initializes 'f', but the temporary is destroyed at the end of the statement
+// CHECK: view_of_temp_receiver.k:45:13: error [SC484E]: a slice that borrows a temporary initializes 'f', but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: view_of_temp_receiver.k:45:13: note [I900N]: the slice borrows this temporary
-// CHECK: view_of_temp_receiver.k:48:9: error [SC001E]: a slice that borrows a temporary is assigned, but the temporary is destroyed at the end of the statement
+// CHECK: view_of_temp_receiver.k:48:9: error [SC484E]: a slice that borrows a temporary is assigned, but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: view_of_temp_receiver.k:48:9: note [I900N]: the slice borrows this temporary

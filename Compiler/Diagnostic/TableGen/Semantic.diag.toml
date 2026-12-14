@@ -8925,3 +8925,829 @@ group = "zero-sized"
 
     a type that needs an identity gives itself a field. `-A SC405` turns the warning off.
     """
+
+[SC420]
+brief = "a lane of a vector has no address"
+group = "lanes"
+
+    [SC420.E]
+    explain = """
+    # a lane has no address
+
+    a lane vector keeps its lanes in a vector register, so `&v[i]` has no address to take. only the vector as a whole has one.
+
+    ```kairo
+    var v: __builtin_f32x4
+    var p = &v[0]            // error: a lane of '__builtin_f32x4' has no address
+    ```
+
+    ## how to fix
+
+    take `&v`, or copy the lane into a variable and take its address.
+    """
+
+[SC421]
+brief = "lane count and element count differ"
+group = "lanes"
+
+    [SC421.E]
+    explain = """
+    # a list does not match the lane count
+
+    a list literal that builds a lane vector, and the index list of `__builtin_simd_shuffle`, have exactly one element per lane. a list with more or fewer elements is refused.
+
+    ```kairo
+    var v: __builtin_f32x4 = [1.0, 2.0, 3.0]    // error: 4 lanes; the literal has 3 elements
+    ```
+
+    ## how to fix
+
+    write one element for each lane.
+    """
+
+[SC422]
+brief = "a lane form does not take this type"
+group = "lanes"
+
+    [SC422.E]
+    explain = """
+    # a lane form takes another kind of type
+
+    every `__builtin_simd_` form takes a lane vector or mask type, and some take only a mask, only float lanes, only integer lanes or only signed lanes. a type outside that set, or a mask where the form is not defined for one, is refused. the type forms `__builtin_simd_lane<T>` and `__builtin_simd_mask<T>` take a lane vector or mask type in the same way.
+
+    ```kairo
+    var i: __builtin_i32x4
+    var r = __builtin_simd_sqrt(i)    // error: sqrt takes float lanes
+    ```
+
+    ## how to fix
+
+    pass a type of the kind the form takes, or convert the operand first with `as`. a generic body can require `__builtin_simd_is_vector<V>()`.
+    """
+
+[SC423]
+brief = "a lane type has no constructor"
+group = "lanes"
+
+    [SC423.E]
+    explain = """
+    # a lane type has no constructor
+
+    a lane vector or mask is built from a list literal or with `__builtin_simd_splat`; the name of the type is not a constructor you can call.
+
+    ```kairo
+    var v = __builtin_f32x4(1.0)     // error: '__builtin_f32x4' has no constructor
+    ```
+
+    ## how to fix
+
+    write a list literal, or `__builtin_simd_splat<__builtin_f32x4>(x)`.
+    """
+
+[SC424]
+brief = "a lane form takes another number of arguments"
+group = "lanes"
+
+    [SC424.E]
+    explain = """
+    # wrong number of arguments to a lane form
+
+    each `__builtin_simd_` form takes a fixed number of arguments and at most one type argument. a call with another number is refused.
+
+    ```kairo
+    var r = __builtin_simd_fma(a, b)    // error: takes 3 arguments; found 2
+    ```
+
+    ## how to fix
+
+    pass the arguments the form takes, and at most one type argument.
+    """
+
+[SC425]
+brief = "a lane form is spelled the wrong way"
+group = "lanes"
+
+    [SC425.E]
+    explain = """
+    # a lane form is written another way
+
+    a lane form that takes a type argument is written with it (`__builtin_simd_min<V>(a, b)`), and the argument is a type, not a value. `__builtin_simd_lane` and `__builtin_simd_mask` are written with exactly one type argument: `__builtin_simd_lane<V>`.
+
+    ```kairo
+    var r = __builtin_simd_splat<4>(x)    // error: '4' is a value, the form takes a type
+    ```
+
+    ## how to fix
+
+    write the form as the note shows: add the type argument, or replace the value with a type.
+    """
+
+[SC426]
+brief = "a lane form or lane type used as a value"
+group = "lanes"
+
+    [SC426.E]
+    explain = """
+    # a type query used as a value
+
+    `__builtin_simd_lane<V>` and `__builtin_simd_mask<V>` name a type. they have no value, so reading one where a value is expected is refused. a builtin lane form such as `__builtin_simd_any` is only called, so it is refused as a value too.
+
+    ```kairo
+    var x = __builtin_simd_lane<__builtin_f32x4>     // error: names a type
+    ```
+
+    ## how to fix
+
+    use a type where a type goes, for example in a declaration, and call a form with its arguments.
+    """
+
+[SC427]
+brief = "an operand of a lane form has the wrong type"
+group = "lanes"
+
+    [SC427.E]
+    explain = """
+    # an operand of a lane form has the wrong type
+
+    the operands of `select`, `lookup` and `shuffle` have fixed relations: the mask of `select` is the mask of the vectors, the index of `lookup` is an integer vector of the same lane count and width, and the result of `shuffle` has the lane type of its operands or is a mask of the same width. an operand that breaks the relation is refused.
+
+    ```kairo
+    var r = __builtin_simd_select(m, a, b)    // error: 'm' is not the mask of 'a'
+    ```
+
+    ## how to fix
+
+    pass operands of matching types, or convert them with `as`.
+    """
+
+[SC428]
+brief = "shuffle indices are not a list literal"
+group = "lanes"
+
+    [SC428.E]
+    explain = """
+    # shuffle indices must be a list literal
+
+    `__builtin_simd_shuffle` reads its indices at compile time, so they are written as a list literal.
+
+    ```kairo
+    var r = __builtin_simd_shuffle<R>(a, b, idx)    // error: write a list literal
+    ```
+
+    ## how to fix
+
+    write the indices in place: `[0, 4, 1, 5]`. `__builtin_simd_lookup` takes run-time indices.
+    """
+
+[SC429]
+brief = "shuffle index is out of range"
+group = "lanes"
+
+    [SC429.E]
+    explain = """
+    # a shuffle index is out of range
+
+    the operands of a shuffle have n lanes each, so an index is 0 to 2n - 1: the first n select from the first operand and the rest from the second.
+
+    ```kairo
+    var r = __builtin_simd_shuffle<R>(a, b, [0, 8, 1, 2])    // error: index 8, operands have 4 lanes
+    ```
+
+    ## how to fix
+
+    use an index inside the range.
+    """
+
+[SC430]
+brief = "shuffle index is not a constant integer"
+group = "lanes"
+
+    [SC430.E]
+    explain = """
+    # a shuffle index is not an integer constant
+
+    a shuffle index is an integer constant the compiler computes itself. a float, a run-time value and a call to an `eval fn` are refused.
+
+    ```kairo
+    var r = __builtin_simd_shuffle<R>(a, b, [0, n, 1, 2])    // error: 'n' is a run-time value
+    ```
+
+    ## how to fix
+
+    write an integer constant, or use `__builtin_simd_lookup`, which takes run-time indices.
+    """
+
+[SC431]
+brief = "declaration not allowed in a file with a file target"
+group = "target"
+
+    [SC431.E]
+    explain = """
+    # not allowed in a file with a file target
+
+    `@set_file_target` builds every function of a file with a CPU level of its own. a declaration that is entered with no call that could check the CPU, or that runs before main (a global with a run-time initializer or a destructor, a static with either, `main`, an async function, a generator, a virtual method or override, a method that implements an interface requirement, a crash, OOM or signal handler), cannot be declared in such a file.
+
+    ```kairo
+    @set_file_target("avx2")
+    var g = compute()        // error: a global with a run-time initializer
+    ```
+
+    ## how to fix
+
+    move the declaration to a file without `@set_file_target`.
+    """
+
+[SC432]
+brief = "target feature missing from the wasm32 build level"
+group = "target"
+
+    [SC432.E]
+    explain = """
+    # target feature not in the wasm32 build level
+
+    a WebAssembly module that contains an instruction its engine lacks does not load, whether the function is called or not. `@target` and `@set_file_target` therefore take only features the build's level already has on wasm32.
+
+    ```kairo
+    @target("simd128")
+    fn f() { }               // error on the baseline level: needs 'simd128'
+    ```
+
+    ## how to fix
+
+    build with a level that includes the feature (`-mcpu=`), or drop the attribute.
+    """
+
+[SC433]
+brief = "call needs target features its caller lacks"
+group = "target"
+
+    [SC433.E]
+    explain = """
+    # a call needs target features the caller is not built with
+
+    a function built with extra target features runs only on a CPU that has them. calling it from code without them could run the instruction on a CPU without it. a call inside `unsafe` is accepted, except a call to a function that is always inlined, or an implicit one (a constructor, destructor, copy or operator), which cannot be marked `unsafe`.
+
+    ```kairo
+    @target("avx2")
+    fn k() { }
+    fn f() { k() }           // error: 'f' is not built with 'avx2'
+    ```
+
+    ## how to fix
+
+    check the CPU, then call it inside `unsafe`; or add `@target("...")` to the caller.
+    """
+
+[SC434]
+brief = "function value drops target features"
+group = "target"
+
+    [SC434.E]
+    explain = """
+    # a function value drops target features
+
+    a function value carries no target features, so taking a function built with extra features as a value would let code without them call it.
+
+    ```kairo
+    @target("avx2")
+    fn k() { }
+    fn f() { var p = k }     // error: drops 'avx2'
+    ```
+
+    ## how to fix
+
+    take it inside `unsafe` after checking the CPU.
+    """
+
+[SC435]
+brief = "function value passes a vector at the file level"
+group = "target"
+
+    [SC435.E]
+    explain = """
+    # a function value passes a vector at the file level
+
+    code that calls through a function value passes lane vectors at the level the compile line names, which a `@set_file_target` line does not raise. a function built with a higher level, or a function type that takes a vector that level cannot pass, cannot become a function value.
+
+    ```kairo
+    @target("avx")
+    fn k(v: __builtin_f32x8) -> f32 { return 0.0 }
+    var p: fn (__builtin_f32x8) -> f32 = k    // error
+    ```
+
+    ## how to fix
+
+    take the vector by pointer.
+    """
+
+[SC436]
+brief = "lane vector passed by value across CPU levels"
+group = "target"
+
+    [SC436.E]
+    explain = """
+    # a lane vector crosses CPU levels by value
+
+    a lane vector is passed in registers whose width depends on the CPU level. a call between two sides built at different levels, a function visible outside its file, or an imported function, that passes a vector by value would disagree with its caller on where the bytes are.
+
+    ```kairo
+    @target("avx")
+    fn wide(v: __builtin_f32x8) { }
+    fn f(v: __builtin_f32x8) { unsafe wide(v) }    // error: passed between 'wide' and 'f'
+    ```
+
+    ## how to fix
+
+    pass the vector by pointer, mark the function `inline` or `priv`, or build both sides at one level.
+    """
+
+[SC437]
+brief = "no vector registers to pass a lane vector"
+group = "target"
+
+    [SC437.E]
+    explain = """
+    # no vector registers for a by-value lane vector
+
+    a lane vector cannot be passed by value when the target has no vector registers enabled (`--kernel-mode`), or when the target has no by-value vector support yet.
+
+    ```kairo
+    fn f(v: __builtin_f32x4) { }    // error with --kernel-mode
+    ```
+
+    ## how to fix
+
+    pass the vector by pointer.
+    """
+
+[SC438]
+brief = "alignment of a lane vector depends on the CPU level"
+group = "target"
+
+    [SC438.E]
+    explain = """
+    # the alignment of a lane vector depends on the CPU level
+
+    on some targets a lane vector is aligned by the features its file is built with. a type that holds one, or a declaration that mentions it, shared by two files built at different levels would have two layouts.
+
+    ```kairo
+    // lib.k built with 'avx', main.k without
+    struct S { v: __builtin_f32x8 }    // error in main.k
+    ```
+
+    ## how to fix
+
+    share a pointer and a length instead of the vector, or build both files at one level.
+    """
+
+[SC439]
+brief = "__builtin_bitcast of a mask"
+group = "lanes"
+
+    [SC439.E]
+    explain = """
+    # __builtin_bitcast does not take a mask
+
+    a mask is not a bit pattern: its lane representation depends on the target. `__builtin_bitcast` therefore refuses a mask on either side.
+
+    ```kairo
+    var r = __builtin_bitcast<__builtin_i32x4>(m)    // error
+    ```
+
+    ## how to fix
+
+    convert the mask with `as`: `m as __builtin_i32x4`.
+    """
+
+[SC440]
+brief = "__builtin_bitcast operands cannot be reinterpreted"
+group = "lanes"
+
+    [SC440.E]
+    explain = """
+    # __builtin_bitcast needs trivially copyable types of one size
+
+    `__builtin_bitcast` reinterprets the bits of a value as another type, so both types must be trivially copyable and have the same size.
+
+    ```kairo
+    var r = __builtin_bitcast<u32>(x_u64)    // error: 8 bytes and 4 bytes
+    ```
+
+    ## how to fix
+
+    use types of one size, or convert with `as`.
+    """
+
+[SC460]
+brief = "'offsetof' on a type parameter"
+group = "offsetof"
+
+    [SC460.E]
+    explain = """
+    # 'offsetof' needs a concrete type
+
+    `offsetof` reads the layout of a type, and a type parameter has none until it is
+    instantiated. a path that starts at a type parameter is rejected.
+
+    ## how to fix
+
+    take the offset in a context where the type is concrete, or bound the generic so its layout
+    does not matter to the caller.
+    """
+
+[SC461]
+brief = "'offsetof' path passes through a nullable, pointer or payload"
+group = "offsetof"
+
+    [SC461.E]
+    explain = """
+    # an 'offsetof' path leaves the object
+
+    each step of an `offsetof` path must stay inside one object. a step through a pointer (in
+    the type form), a nullable, or the payload of an enum is not at a fixed place in the object, so
+    no offset exists.
+
+    ## how to fix
+
+    take the offset of the pointer or nullable field itself, or start a new `offsetof` at the
+    pointee.
+    """
+
+[SC462]
+brief = "redeclared with different target features"
+group = "target"
+
+    [SC462.E]
+    explain = """
+    # a redeclaration with different target features
+
+    two declarations of one function carry different `@target` attributes. one function has one
+    set of target features, so the redeclaration is rejected.
+
+    ## how to fix
+
+    give both declarations the same `@target`, or none.
+    """
+
+[SC463]
+brief = "a lane-query name used as a type but not as a lane or mask form"
+group = "simd"
+
+    [SC463.E]
+    explain = """
+    # a value form named where a type is expected
+
+    only `__builtin_simd_lane<T>` and `__builtin_simd_mask<T>` name types. every other
+    `__builtin_simd_` form is a value operation and cannot be written where a type is expected.
+
+    ## how to fix
+
+    call the form as a value, or name one of the two type forms.
+    """
+
+[SC466]
+brief = "a partial specialization never names one of its generic parameters"
+group = "generics"
+
+    [SC466.E]
+    explain = """
+    # a partial specialization parameter cannot be deduced
+
+    every generic parameter of a partial specialization must appear in its pattern, directly or
+    inside another argument, so an argument list can bind it. a parameter the pattern never
+    names is never deduced and the specialization would never be selected.
+
+    ## how to fix
+
+    name the parameter in the pattern, or remove it.
+    """
+
+    [SC466.N]
+    explain = "Points at the pattern that binds nothing to the parameter."
+
+[SC467]
+brief = "an unsafe function called without the unsafe prefix"
+group = "unsafe"
+
+    [SC467.E]
+    explain = """
+    # a call to an unsafe function needs the 'unsafe' prefix
+
+    a call that can only select unsafe functions must be written `unsafe f(...)`. an unsafe
+    function does not run in a call that does not say so, even inside an `unsafe` scope.
+
+    ## how to fix
+
+    prefix the call with `unsafe`.
+    """
+
+    [SC467.N]
+    explain = "Points at the unsafe candidates."
+
+[SC468]
+brief = "operator syntax cannot call an unsafe operator"
+group = "unsafe"
+
+    [SC468.E]
+    explain = """
+    # operator syntax never calls an unsafe operator
+
+    an operator declared `unsafe` is not selected by operator syntax, not even in an
+    `unsafe` scope, when no safe operator of the same form exists.
+
+    ## how to fix
+
+    call it by name with the prefix: `unsafe x.op+(y)`.
+    """
+
+    [SC468.N]
+    explain = "Points at the unsafe operator."
+
+[SC469]
+brief = "a call with a safe and an unsafe overload selects the safe one"
+group = "unsafe"
+
+    [SC469.W]
+    explain = """
+    # a call in unsafe scope selects the safe overload
+
+    inside an `unsafe` scope a call to a name with a safe and an unsafe overload, written
+    without the `unsafe` prefix, selects the safe one. that is often not the one meant there.
+
+    ## how to fix
+
+    prefix the call with `unsafe` to select the unsafe overload. a call that means the safe
+    one can move out of the unsafe scope.
+    """
+
+    [SC469.N]
+    explain = "Points at the unsafe overload."
+
+[SC480]
+brief = "an initializer field cannot run in the order written"
+group = "initializers"
+
+    [SC480.E]
+    explain = """
+    # initializer field cannot run in the order written
+
+    initializer fields run in the order they are written. a field whose type cannot be moved is built in place in its slot, and so is a field whose type is known only per instance of a generic body, so it cannot be hoisted ahead of the fields declared before it. when such a field is written ahead of a field declared earlier, the written order cannot be kept: this field and the ones after it run in declaration order instead, and an expression with a side effect would run out of the order it was written in. this is an error rather than a silent reorder.
+
+
+    ## how to fix
+
+    write the fields in declaration order, or initialize a local with the value first: a local is built in the order written.
+    """
+
+    [SC480.N]
+    explain = """
+    # note: where the field order is fixed
+
+    points at the field written before it that is declared after it, or at a specialization that declares the fields in another order.
+    """
+
+[SC481]
+brief = "a union field is not trivially copyable"
+group = "unions"
+
+    [SC481.E]
+    explain = """
+    # union field is not trivially copyable
+
+    a union stores one field at a time and does not track which one is live, so it cannot run the copy or the destructor of a field. every field of a union has a type whose copy and destruction run no code. a field of an enum with payloads has the same problem for the same reason.
+
+    ```kairo
+    union Bad { var text: string; var n: i32 }    // error: 'string' is not trivially copyable
+    ```
+
+    ## how to fix
+
+    store a pointer to the value, a plain data type, or a tagged enum with payloads, which tracks the live variant.
+    """
+
+[SC482]
+brief = "a panic payload is wider than a register return"
+group = "panic"
+
+    [SC482.W]
+    explain = """
+    # panic payload wider than a register return
+
+    the error type of a panic set is returned beside a tag word. a payload of 8 bytes or less fits the registers of a return; a wider one makes every function whose panic set holds it return through memory, which costs on every call.
+
+    ## how to fix
+
+    keep the bulky part of the error type behind a pointer so the type is 8 bytes or less.
+    """
+
+[SC483]
+brief = "offsetof of a non-public field at namespace scope"
+group = "types"
+
+    [SC483.E]
+    explain = """
+    # offsetof of a non-public field at namespace scope
+
+    at namespace scope a use of `offsetof` is folded before the record's layout is known, and the layout of a record is only decided in code that can see the field. a field that is not public cannot be named from there.
+
+    ## how to fix
+
+    take the offset inside a function, or make the field `pub`.
+    """
+
+[SC484]
+brief = "a generator or slice borrows storage that dies first"
+group = "lifetimes"
+
+    [SC484.E]
+    explain = """
+    # generator or slice outlives what it borrows
+
+    a generator or slice that captures or views a local, a parameter or a temporary by pointer holds an address that stops being valid when that object is destroyed: at the end of its statement for a temporary, at the end of its block for a local, when the function returns for a parameter. returning it, storing it to something that lives longer, or keeping it past that point is an error.
+
+
+    ## how to fix
+
+    move or copy the borrowed value into the generator, or keep the value alive for as long as the generator is used.
+    """
+
+[SC485]
+brief = "a lane vector or mask has no constant pattern"
+group = "patterns"
+
+    [SC485.E]
+    explain = """
+    # lane vector or mask in a constant pattern
+
+    `==` on lane vectors gives a mask, not a `bool`, so a lane vector or mask cannot be matched against a constant pattern.
+
+    ## how to fix
+
+    compare with `==` and reduce the mask with `__builtin_simd_all` or `__builtin_simd_any`.
+    """
+
+[SC486]
+brief = "a value that cannot be destroyed is held by value"
+group = "lifecycle"
+
+    [SC486.E]
+    explain = """
+    # value that cannot be destroyed is held by value
+
+    a variable, field, parameter, return value or temporary of a type whose destructor is deleted or not accessible is an error: its scope end has no way to destroy it. the same holds for a constructor of a type with a part that cannot be destroyed, because the constructor must destroy every part it has built when it fails. the message names the reason the type cannot be destroyed.
+
+    ## how to fix
+
+    hold the value through a pointer, or give the type a destructor that can be called.
+    """
+
+[SC487]
+brief = "an unsafe operator is not called by operator syntax"
+group = "operators"
+
+    [SC487.W]
+    explain = """
+    # unsafe operator is not called by operator syntax
+
+    operator syntax never calls an unsafe operator, not even in an unsafe block or as `unsafe (a + b)`. the declaration looks usable as an operator but only the explicit `unsafe a.op+(b)` form calls it. a subscript is not reported: `unsafe v[i]` calls it.
+
+    ## how to fix
+
+    call it as `unsafe a.op+(b)`, or as `a.op+(b)` inside an unsafe block, or declare the operator safe.
+    """
+
+    [SC487.N]
+    explain = """
+    # note: the safe operator that syntax calls
+
+    points at the safe operator of the same name that operator syntax calls.
+    """
+
+[SC488]
+brief = "a bodiless declaration differs from its definition only in nullability or const"
+group = "declarations"
+
+    [SC488.W]
+    explain = """
+    # declaration and definition differ in pointer nullability or const
+
+    a function declared without a body and defined nowhere in the file, whose definition differs from it only in pointer nullability or `const`, is another overload. a call that selects the declaration has nothing to link to.
+
+    ## how to fix
+
+    declare it with exactly the parameter types of the definition.
+    """
+
+    [SC488.N]
+    explain = """
+    # note: the definition it was meant to match
+
+    points at the definition whose parameters the declaration should take.
+    """
+
+[SC489]
+brief = "a field is given twice in an initializer"
+group = "initializers"
+
+    [SC489.E]
+    explain = """
+    # field given twice in an initializer
+
+    an initializer gives each field of the record once. a variant's payload field given twice is SC131.
+
+    ```kairo
+    struct S { var t: i32 }
+    var s = S { t: 1, t: 2 }       // error: field 't' of 'S' is given twice
+    ```
+
+    ## how to fix
+
+    remove one of the two.
+    """
+
+    [SC489.N]
+    explain = """
+    # note: the first time the field was given
+
+    points at the first place the field was given.
+    """
+
+[SC490]
+brief = "a float literal rounds to zero"
+group = "literals"
+
+    [SC490.W]
+    explain = """
+    # float literal rounds to zero
+
+    a literal whose magnitude is below the smallest value of its type rounds to 0.0, so the program does not hold the number it spells.
+
+    ## how to fix
+
+    write the number in a wider type, or write 0.0 if zero was meant.
+    """
+
+[SC491]
+brief = "a conversion of a temporary would outlive it"
+group = "lifetimes"
+
+    [SC491.E]
+    explain = """
+    # conversion of a temporary would outlive it
+
+    a conversion that takes a pointer or view into its operand, applied to a temporary, gives a value that refers to storage destroyed at the end of the statement.
+
+    ## how to fix
+
+    bind the temporary to a `var` first and convert that; the pointer or view stays valid while the `var` lives.
+    """
+
+[SC493]
+brief = "a function is used where a value is expected"
+group = "functions"
+
+    [SC493.E]
+    explain = """
+    # function used where a value is expected
+
+    a name that is a function, or a variable that holds one, is written where its result is wanted, without the call.
+
+    ```kairo
+    fn ready() -> bool { return true }
+    if ready { }          // error: 'ready' is a function; did you mean to call it?
+    ```
+
+    ## how to fix
+
+    add the parentheses and arguments of the call.
+    """
+
+[SC495]
+brief = "an attribute has no effect on a record with ffi linkage"
+group = "attributes"
+
+    [SC495.W]
+    explain = """
+    # attribute has no effect on an ffi record
+
+    a record declared with ffi linkage stores its fields in declaration order, so an attribute that reorders them does nothing.
+
+    ## how to fix
+
+    remove the attribute.
+    """
+
+[SC496]
+brief = "a function is used but no file defines it"
+group = "functions"
+
+    [SC496.E]
+    explain = """
+    # function is used but no file defines it
+
+    a use needs the body of the function at compile time: an `eval` function is evaluated from its body, and an instance of a generic function or a member template is made from its body. no file in the build defines it, and no specialization covers the use.
+
+    ## how to fix
+
+    define the function in a file the program imports.
+    """

@@ -2,7 +2,7 @@
 // Waiting on a string API decision: Lib/builtin/string.k made
 // string's fields private, and a class-value generic parameter must be
 // structural -- C++ requires every member public -- so a Config holding a
-// string is SC001E. Flip back when string is structural again (or the lang
+// string is SC183E. Flip back when string is structural again (or the lang
 // item is special-cased).
 // EVAL.md 7e / §11: a string literal written in an eval class value
 // argument is a compile-time value whose identity is its decoded bytes,

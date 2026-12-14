@@ -20,10 +20,10 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 //
-// CHECK: unsafe_call_chain_receiver.k:15:13: error [SC001E]: 'f' is declared 'unsafe': the call must be prefixed with 'unsafe'
+// CHECK: unsafe_call_chain_receiver.k:15:13: error [SC467E]: 'f' is declared 'unsafe': the call must be prefixed with 'unsafe'
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_call_chain_receiver.k":{15:13-15:13}:"(unsafe "
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_call_chain_receiver.k":{15:18-15:18}:")"
-// CHECK-NEXT: unsafe_call_chain_receiver.k:8:5: note [SC001N]: declared 'unsafe' here
-// CHECK: unsafe_call_chain_receiver.k:16:13: error [SC001E]: 'h' is declared 'unsafe': the call must be prefixed with 'unsafe'
+// CHECK-NEXT: unsafe_call_chain_receiver.k:8:5: note [SC467N]: declared 'unsafe' here
+// CHECK: unsafe_call_chain_receiver.k:16:13: error [SC467E]: 'h' is declared 'unsafe': the call must be prefixed with 'unsafe'
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_call_chain_receiver.k":{16:13-16:13}:"unsafe "
-// CHECK-NEXT: unsafe_call_chain_receiver.k:10:5: note [SC001N]: declared 'unsafe' here
+// CHECK-NEXT: unsafe_call_chain_receiver.k:10:5: note [SC467N]: declared 'unsafe' here

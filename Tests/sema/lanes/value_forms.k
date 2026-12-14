@@ -67,37 +67,37 @@ fn refused(a: __builtin_f32x4, d: __builtin_f64x4, i: __builtin_i32x4, u: __buil
 }
 
 // --- lit wiring ---
-// CHECK: value_forms.k:39:34: error [SC001E]: '__builtin_simd_sqrt' is not defined for '__builtin_i32x4': it takes float lanes
-// CHECK: value_forms.k:40:33: error [SC001E]: '__builtin_simd_abs' is not defined for '__builtin_u32x4': it takes signed integer or float lanes
-// CHECK: value_forms.k:41:40: error [SC001E]: '__builtin_simd_reduce_xor' is not defined for '__builtin_f32x4': it takes integer lanes
-// CHECK: value_forms.k:42:40: error [SC001E]: '__builtin_simd_reduce_add' is not defined for a mask
+// CHECK: value_forms.k:39:34: error [SC422E]: '__builtin_simd_sqrt' is not defined for '__builtin_i32x4': it takes float lanes
+// CHECK: value_forms.k:40:33: error [SC422E]: '__builtin_simd_abs' is not defined for '__builtin_u32x4': it takes signed integer or float lanes
+// CHECK: value_forms.k:41:40: error [SC422E]: '__builtin_simd_reduce_xor' is not defined for '__builtin_f32x4': it takes integer lanes
+// CHECK: value_forms.k:42:40: error [SC422E]: '__builtin_simd_reduce_add' is not defined for a mask
 // CHECK: value_forms.k:42:40: note [I900N]: reduce a mask with '__builtin_simd_any' or '__builtin_simd_all'
-// CHECK: value_forms.k:43:33: error [SC001E]: '__builtin_simd_min' is not defined for a mask
+// CHECK: value_forms.k:43:33: error [SC422E]: '__builtin_simd_min' is not defined for a mask
 // CHECK: value_forms.k:43:33: note [I900N]: convert the mask with 'as' first
-// CHECK: value_forms.k:44:14: error [SC001E]: '__builtin_simd_fma' takes 3 arguments; found 2
+// CHECK: value_forms.k:44:14: error [SC424E]: '__builtin_simd_fma' takes 3 arguments; found 2
 // CHECK: value_forms.k:45:36: error [SC066E]: operands of '__builtin_simd_min' are different lane vector types: '__builtin_f32x4' and '__builtin_f64x4'
 // CHECK: value_forms.k:46:36: error [SC066E]: '__builtin_simd_max' mixes '__builtin_f32x4' and 'f64': a scalar is not broadcast
-// CHECK: value_forms.k:47:14: error [SC001E]: '__builtin_simd_fma' is not defined for '__builtin_i32x4': it takes float lanes
-// CHECK: value_forms.k:48:15: error [SC001E]: '__builtin_simd_min' is written '__builtin_simd_min<V>(a, b)'
-// CHECK: value_forms.k:49:15: error [SC001E]: '__builtin_simd_sqrt' needs a lane vector or mask type; 'i32' is neither
+// CHECK: value_forms.k:47:14: error [SC422E]: '__builtin_simd_fma' is not defined for '__builtin_i32x4': it takes float lanes
+// CHECK: value_forms.k:48:15: error [SC425E]: '__builtin_simd_min' is written '__builtin_simd_min<V>(a, b)'
+// CHECK: value_forms.k:49:15: error [SC422E]: '__builtin_simd_sqrt' needs a lane vector or mask type; 'i32' is neither
 // CHECK: value_forms.k:49:15: note [I900N]: guard the generic with 'requires __builtin_simd_is_vector<V>()'
-// CHECK: value_forms.k:50:15: error [SC001E]: the result of '__builtin_simd_shuffle' has the operands' lane type 'f32'; '__builtin_i32x4' has 'i32'
-// CHECK: value_forms.k:51:15: error [SC001E]: a shuffle of masks gives a mask: write '__builtin_m32x4'
-// CHECK: value_forms.k:52:15: error [SC001E]: the result of '__builtin_simd_shuffle' has the operands' lane type 'i32'; '__builtin_m32x4' has 'bool'
-// CHECK: value_forms.k:53:15: error [SC001E]: a shuffle of masks gives a mask of 8-bit lanes; '__builtin_m32x4' is not one
-// CHECK: value_forms.k:54:61: error [SC001E]: '__builtin_f32x4' has 4 lanes; the index list has 3 elements
-// CHECK: value_forms.k:55:61: error [SC001E]: '__builtin_f32x4' has 4 lanes; the index list has 5 elements
-// CHECK: value_forms.k:56:61: error [SC001E]: the indices of '__builtin_simd_shuffle' are written as a list literal
-// CHECK: value_forms.k:57:68: error [SC001E]: shuffle index 8 is out of range: the operands have 4 lanes each, so an index is 0 to 7
-// CHECK: value_forms.k:57:71: error [SC001E]: shuffle index -1 is out of range: the operands have 4 lanes each, so an index is 0 to 7
-// CHECK: value_forms.k:58:68: error [SC001E]: a shuffle index is an integer constant; 'n' is a run-time value
+// CHECK: value_forms.k:50:15: error [SC427E]: the result of '__builtin_simd_shuffle' has the operands' lane type 'f32'; '__builtin_i32x4' has 'i32'
+// CHECK: value_forms.k:51:15: error [SC427E]: a shuffle of masks gives a mask: write '__builtin_m32x4'
+// CHECK: value_forms.k:52:15: error [SC427E]: the result of '__builtin_simd_shuffle' has the operands' lane type 'i32'; '__builtin_m32x4' has 'bool'
+// CHECK: value_forms.k:53:15: error [SC427E]: a shuffle of masks gives a mask of 8-bit lanes; '__builtin_m32x4' is not one
+// CHECK: value_forms.k:54:61: error [SC421E]: '__builtin_f32x4' has 4 lanes; the index list has 3 elements
+// CHECK: value_forms.k:55:61: error [SC421E]: '__builtin_f32x4' has 4 lanes; the index list has 5 elements
+// CHECK: value_forms.k:56:61: error [SC428E]: the indices of '__builtin_simd_shuffle' are written as a list literal
+// CHECK: value_forms.k:57:68: error [SC429E]: shuffle index 8 is out of range: the operands have 4 lanes each, so an index is 0 to 7
+// CHECK: value_forms.k:57:71: error [SC429E]: shuffle index -1 is out of range: the operands have 4 lanes each, so an index is 0 to 7
+// CHECK: value_forms.k:58:68: error [SC430E]: a shuffle index is an integer constant; 'n' is a run-time value
 // CHECK: value_forms.k:58:68: note [I900N]: '__builtin_simd_lookup' takes run-time indices
-// CHECK: value_forms.k:59:62: error [SC001E]: a shuffle index is an integer constant the compiler computes itself; this one calls an 'eval fn'
-// CHECK: value_forms.k:60:62: error [SC001E]: a shuffle index is an integer constant the compiler computes itself; this one calls an 'eval fn'
+// CHECK: value_forms.k:59:62: error [SC430E]: a shuffle index is an integer constant the compiler computes itself; this one calls an 'eval fn'
+// CHECK: value_forms.k:60:62: error [SC430E]: a shuffle index is an integer constant the compiler computes itself; this one calls an 'eval fn'
 // CHECK: value_forms.k:61:58: error [SC066E]: operands of '__builtin_simd_shuffle' are different lane vector types: '__builtin_f32x4' and '__builtin_f64x4'
-// CHECK: value_forms.k:62:15: error [SC001E]: '__builtin_simd_shuffle' is written '__builtin_simd_shuffle<R>(a, b, [i, ...])'
-// CHECK: value_forms.k:63:40: error [SC001E]: the index of '__builtin_simd_lookup' on '__builtin_f32x4' is an integer lane vector of 4 lanes of 32 bits; found '__builtin_u8x16'
-// CHECK: value_forms.k:64:40: error [SC001E]: the index of '__builtin_simd_lookup' on '__builtin_f32x4' is an integer lane vector of 4 lanes of 32 bits; found '__builtin_f32x4'
-// CHECK: value_forms.k:65:37: error [SC001E]: '__builtin_simd_lookup' is not defined for a mask
+// CHECK: value_forms.k:62:15: error [SC425E]: '__builtin_simd_shuffle' is written '__builtin_simd_shuffle<R>(a, b, [i, ...])'
+// CHECK: value_forms.k:63:40: error [SC427E]: the index of '__builtin_simd_lookup' on '__builtin_f32x4' is an integer lane vector of 4 lanes of 32 bits; found '__builtin_u8x16'
+// CHECK: value_forms.k:64:40: error [SC427E]: the index of '__builtin_simd_lookup' on '__builtin_f32x4' is an integer lane vector of 4 lanes of 32 bits; found '__builtin_f32x4'
+// CHECK: value_forms.k:65:37: error [SC422E]: '__builtin_simd_lookup' is not defined for a mask
 // CHECK: value_forms.k:65:37: note [I900N]: convert the mask with 'as' first
-// CHECK: value_forms.k:66:15: error [SC001E]: '__builtin_simd_reduce_or' is not defined for '__builtin_f64x4': it takes integer lanes
+// CHECK: value_forms.k:66:15: error [SC422E]: '__builtin_simd_reduce_or' is not defined for '__builtin_f64x4': it takes integer lanes

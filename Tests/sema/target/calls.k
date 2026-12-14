@@ -23,7 +23,7 @@ fn same(a: i32) -> i32 { return k(a) }
 fn superset(a: i32) -> i32 { return k(a) }
 
 fn caller(a: i32) -> i32 {
-    // CHECK: calls.k:[[@LINE+4]]:13: error [SC001E]: call to 'k' needs target feature 'avx2', which 'caller' is not built with
+    // CHECK: calls.k:[[@LINE+4]]:13: error [SC433E]: call to 'k' needs target feature 'avx2', which 'caller' is not built with
     // CHECK: fix-it:"{{.*}}calls.k":{[[@LINE+3]]:13-[[@LINE+3]]:13}:"unsafe "
     // CHECK: calls.k:16:1: note [I900N]: 'k' has '@target("avx2")' here
     // CHECK: calls.k:[[@LINE+1]]:13: note [I900N]: check the CPU first, or add '@target("avx2")' to 'caller'
@@ -39,7 +39,7 @@ fn caller(a: i32) -> i32 {
 fn caller_unsafe(a: i32) unsafe -> i32 { return k(a) }
 
 fn values() -> i32 {
-    // CHECK: calls.k:[[@LINE+3]]:13: error [SC001E]: taking 'k' as a value drops its target features ('avx2')
+    // CHECK: calls.k:[[@LINE+3]]:13: error [SC434E]: taking 'k' as a value drops its target features ('avx2')
     // CHECK: fix-it:"{{.*}}calls.k":{[[@LINE+2]]:13-[[@LINE+2]]:13}:"unsafe "
     // CHECK: calls.k:16:1: note [I900N]: 'k' has '@target("avx2")' here
     var f = k
@@ -49,7 +49,7 @@ fn values() -> i32 {
 
 @target("avx2")
 fn outer() -> i32 {
-    // CHECK: calls.k:[[@LINE+1]]:41: error [SC001E]: call to 'k' needs target feature 'avx2', which the closure is not built with
+    // CHECK: calls.k:[[@LINE+1]]:41: error [SC433E]: call to 'k' needs target feature 'avx2', which the closure is not built with
     var c = fn (x: i32) -> i32 { return k(x) }
     var d = fn (x: i32) -> i32 { return unsafe k(x) }
     return c(1) + d(1)
@@ -66,11 +66,11 @@ class Vec {
 }
 
 fn implicit() -> i32 {
-    // CHECK: calls.k:[[@LINE+3]]:20: error [SC001E]: the constructor of 'Vec' needs target feature 'avx2', which 'implicit' is not built with, and an implicit call cannot be marked 'unsafe'
+    // CHECK: calls.k:[[@LINE+3]]:20: error [SC433E]: the constructor of 'Vec' needs target feature 'avx2', which 'implicit' is not built with, and an implicit call cannot be marked 'unsafe'
     // CHECK: calls.k:{{[0-9]+}}:5: note [I900N]: built with 'avx2' here
     // CHECK: calls.k:[[@LINE+1]]:20: note [I900N]: add '@target("avx2")' to 'implicit', or call a named function inside 'unsafe'
     var a = unsafe Vec(1)
-    // CHECK: calls.k:[[@LINE+1]]:13: error [SC001E]: 'op +' of 'Vec' needs target feature 'avx2', which 'implicit' is not built with, and an implicit call cannot be marked 'unsafe'
+    // CHECK: calls.k:[[@LINE+1]]:13: error [SC433E]: 'op +' of 'Vec' needs target feature 'avx2', which 'implicit' is not built with, and an implicit call cannot be marked 'unsafe'
     var c = a + a
     return c.x
 }
@@ -78,7 +78,7 @@ fn implicit() -> i32 {
 @target("avx")
 fn init_value() -> i32 { return 1 }
 
-// CHECK: calls.k:[[@LINE+2]]:15: error [SC001E]: 'init_value' needs target feature 'avx', which a global's initializer is not built with, and an implicit call cannot be marked 'unsafe'
+// CHECK: calls.k:[[@LINE+2]]:15: error [SC433E]: 'init_value' needs target feature 'avx', which a global's initializer is not built with, and an implicit call cannot be marked 'unsafe'
 // CHECK: calls.k:[[@LINE+1]]:15: note [I900N]: call a named function inside 'unsafe' from a function instead
 var gl: i32 = init_value()
 

@@ -1005,7 +1005,7 @@ pub class <T: type> LiteralTyping {
 
         var ty = builtin_info(k)->spelling.copy()
         var b = self.dyn()->sc->diag->report(
-            DiagID::SC001W,
+            DiagID::SC490W,
             n->range.start,
             f"literal '{src}' rounds to 0.0 at '{ty}': it is too small for '{ty}'",
         )
@@ -2607,7 +2607,7 @@ pub class <T: type> LiteralTyping {
 
         var src = self.dyn()->tu.str(fu)
         var b = self.dyn()->sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC491E,
             e->range.start,
             f"the '{self.dyn()->tu.str(tv)}' this temporary '{src}' converts to would outlive it; the temporary is destroyed at the end of the statement",
         )

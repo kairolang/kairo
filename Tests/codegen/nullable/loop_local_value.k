@@ -6,7 +6,7 @@
 // The loop pre-scan does not classify a loop-local's value.
 // Today NullLoopScan reads
 // `q = p` before typing, `p`'s inferred type is still null and nothing
-// records that `&a` is never null, so `q` comes back Maybe: SC001E "'q' may
+// records that `&a` is never null, so `q` comes back Maybe: SC265E "'q' may
 // be null here" at `*q`. When it XPASSes, delete the XFAIL -- the run below
 // is already the real assertion.
 

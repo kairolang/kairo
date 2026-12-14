@@ -44,6 +44,6 @@ fn main() -> i32 {
 // ICE-NOT: internal compiler error
 // CHECK-NOT: init_field_no_transfer_reject.k:{{2[38]}}:
 // A variant's payload keeps no field names, so its two sites are the values.
-// CHECK: init_field_no_transfer_reject.k:33:33: error [SC001E]: this field cannot run in the order written
-// CHECK: init_field_no_transfer_reject.k:33:23: note [SC001N]: written before it, but declared after it
+// CHECK: init_field_no_transfer_reject.k:33:33: error [SC480E]: this field cannot run in the order written
+// CHECK: init_field_no_transfer_reject.k:33:23: note [SC480N]: written before it, but declared after it
 // CHECK-NOT: CL001E

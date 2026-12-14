@@ -6,7 +6,7 @@
 // RUN: %if sysroot-powerpc64le-linux-musl %{ { %kairo %s --type-check-only --target powerpc64le-linux-musl 2>&1 || true; } | %FileCheck %s --check-prefix=PPC --implicit-check-not=error %}
 // RUN: %if sysroot-mips64el-linux-musl %{ { %kairo %s --type-check-only --target mips64el-linux-musl 2>&1 || true; } | %FileCheck %s --check-prefix=MIPS --implicit-check-not=error %}
 // RUN: %if sysroot-wasm32-wasi %{ { %kairo %s --type-check-only --target wasm32-wasi 2>&1 || true; } | %FileCheck %s --check-prefix=WASM --implicit-check-not=error %}
-// RUN: %if sysroot-wasm32-wasi %{ { %kairo %s --type-check-only --target wasm32-wasi --mfeatures=+simd128 2>&1 || true; } | %FileCheck %s --check-prefix=SIMD --implicit-check-not=SC001E --allow-empty %}
+// RUN: %if sysroot-wasm32-wasi %{ { %kairo %s --type-check-only --target wasm32-wasi --mfeatures=+simd128 2>&1 || true; } | %FileCheck %s --check-prefix=SIMD --implicit-check-not=SC432E --allow-empty %}
 //
 // Feature names are the backend's for the compile's architecture,
 // and `arch=` names a level of its table: an ISA version or
@@ -113,7 +113,7 @@ eval if defined!(__wasm__) {
     @target("arch=mvp")
     fn wasm_mvp() { }
 
-    // WASM: arches.k:[[@LINE+3]]:13: error [SC001E]: '@target("simd128")' needs 'simd128' in the build's level on wasm32
+    // WASM: arches.k:[[@LINE+3]]:13: error [SC432E]: '@target("simd128")' needs 'simd128' in the build's level on wasm32
     // WASM: arches.k:[[@LINE+2]]:13: note [I900N]: a module that contains the instruction does not load on an engine without it, called or not
     // WASM: arches.k:[[@LINE+1]]:13: note [I900N]: build with the feature instead
     @target("simd128")

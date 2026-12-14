@@ -57,16 +57,16 @@ fn <T> called(x: T) -> i32 requires T impl ToString || __builtin_is_same<T, stri
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --implicit-check-not="error ["
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=FIX
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=NOTE
-// DIAG-DAG: {{.*}}uncalled_fn.k:12:57: error [SC001E]: '__builtin_is_same<T, string>' is a function; did you mean to call it?
-// DIAG-DAG: {{.*}}uncalled_fn.k:13:28: error [SC001E]: 'small<T>' is a function; did you mean to call it?
-// DIAG-DAG: {{.*}}uncalled_fn.k:14:49: error [SC001E]: 'small<T>' is a function; did you mean to call it?
-// DIAG-DAG: {{.*}}uncalled_fn.k:17:13: error [SC001E]: '__builtin_is_same<T, i32>' is a function; did you mean to call it?
-// DIAG-DAG: {{.*}}uncalled_fn.k:25:8: error [SC001E]: 'ready' is a function; did you mean to call it?
-// DIAG-DAG: {{.*}}uncalled_fn.k:29:13: error [SC001E]: 'ready' is a function; did you mean to call it?
-// DIAG-DAG: {{.*}}uncalled_fn.k:30:19: error [SC001E]: 'ready' is a function; did you mean to call it?
-// DIAG-DAG: {{.*}}uncalled_fn.k:32:13: error [SC001E]: 'count' is a function; did you mean to call it?
-// DIAG-DAG: {{.*}}uncalled_fn.k:34:19: error [SC001E]: 'h' holds a function; did you mean to call it?
-// DIAG-DAG: {{.*}}uncalled_fn.k:40:12: error [SC001E]: 'h' holds a function; did you mean to call it?
+// DIAG-DAG: {{.*}}uncalled_fn.k:12:57: error [SC493E]: '__builtin_is_same<T, string>' is a function; did you mean to call it?
+// DIAG-DAG: {{.*}}uncalled_fn.k:13:28: error [SC493E]: 'small<T>' is a function; did you mean to call it?
+// DIAG-DAG: {{.*}}uncalled_fn.k:14:49: error [SC493E]: 'small<T>' is a function; did you mean to call it?
+// DIAG-DAG: {{.*}}uncalled_fn.k:17:13: error [SC493E]: '__builtin_is_same<T, i32>' is a function; did you mean to call it?
+// DIAG-DAG: {{.*}}uncalled_fn.k:25:8: error [SC493E]: 'ready' is a function; did you mean to call it?
+// DIAG-DAG: {{.*}}uncalled_fn.k:29:13: error [SC493E]: 'ready' is a function; did you mean to call it?
+// DIAG-DAG: {{.*}}uncalled_fn.k:30:19: error [SC493E]: 'ready' is a function; did you mean to call it?
+// DIAG-DAG: {{.*}}uncalled_fn.k:32:13: error [SC493E]: 'count' is a function; did you mean to call it?
+// DIAG-DAG: {{.*}}uncalled_fn.k:34:19: error [SC493E]: 'h' holds a function; did you mean to call it?
+// DIAG-DAG: {{.*}}uncalled_fn.k:40:12: error [SC493E]: 'h' holds a function; did you mean to call it?
 // FIX-COUNT-10: fix-it:{{.*}}:"()"
 // NOTE-DAG: {{.*}}uncalled_fn.k:9:1: note [I900N]: 'ready' is declared here
 // NOTE-DAG: {{.*}}uncalled_fn.k:10:1: note [I900N]: 'count' is declared here

@@ -25,4 +25,4 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="warning ["
 // CHECK: late_fold_extent_redecl.k:17:1: error [R031E]: out-of-line definition of 'f' does not match any declaration in 'Rec'
-// CHECK: late_fold_extent_redecl.k:17:{{[0-9]+}}: note [R001N]: this parameter's type reads an 'eval' constant that an 'eval if' not decided yet declares; it cannot take part in the match
+// CHECK: late_fold_extent_redecl.k:17:{{[0-9]+}}: note [R031N]: this parameter's type reads an 'eval' constant that an 'eval if' not decided yet declares; it cannot take part in the match

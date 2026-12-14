@@ -38,7 +38,7 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK-DAG: union_nontrivial_field.k:12:15: error [SC001E]: field 'text' of union 'Bad' has type 'string', which is not trivially copyable: copying or destroying it runs code, and a union does not track which field is live; an enum with payloads does
-// CHECK-DAG: union_nontrivial_field.k:13:15: error [SC001E]: field 'list' of union 'Bad' has type '[i32]', which is not trivially copyable
-// CHECK-DAG: union_nontrivial_field.k:14:16: error [SC001E]: field 'named' of union 'Bad' has type 'Named', which is not trivially copyable
+// CHECK-DAG: union_nontrivial_field.k:12:15: error [SC481E]: field 'text' of union 'Bad' has type 'string', which is not trivially copyable: copying or destroying it runs code, and a union does not track which field is live; an enum with payloads does
+// CHECK-DAG: union_nontrivial_field.k:13:15: error [SC481E]: field 'list' of union 'Bad' has type '[i32]', which is not trivially copyable
+// CHECK-DAG: union_nontrivial_field.k:14:16: error [SC481E]: field 'named' of union 'Bad' has type 'Named', which is not trivially copyable
 // CHECK-DAG: union_nontrivial_field.k:6:1: note [I900N]: 'Named' is declared here

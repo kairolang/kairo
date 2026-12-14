@@ -3,7 +3,7 @@
 // spelled `= 0` in C++, overridden in each concrete derived class and
 // dispatched through a base pointer. `= virtual`, the old spelling, is
 // S047E (Tests/parser/grammar/pure_virtual_spelling.k); constructing the
-// abstract class is SC001E (Tests/sema/check/abstract_construct.k).
+// abstract class is SC249E (Tests/sema/check/abstract_construct.k).
 
 class Shape {
     virtual fn area(const self) -> i32

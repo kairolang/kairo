@@ -34,7 +34,7 @@ fn moded(x: i32, p: *S?) { }
 fn arity(p: *S)
 fn arity(p: *S?, n: i32) { }
 
-@no_warn(SC001W)
+@no_warn(SC488W)
 fn quiet(p: *S)
 fn quiet(p: *S?) { }
 
@@ -56,12 +56,12 @@ fn main() -> i32 {
 
 // --- lit wiring ---
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG
-// DIAG:      .k:12:8: warning [SC001W]: 'release_all' is declared without a body and defined nowhere in this file; the definition of 'release_all' differs from it only in pointer nullability or 'const', so it is another overload and a call that picks this declaration has nothing to link to
+// DIAG:      .k:12:8: warning [SC488W]: 'release_all' is declared without a body and defined nowhere in this file; the definition of 'release_all' differs from it only in pointer nullability or 'const', so it is another overload and a call that picks this declaration has nothing to link to
 // DIAG-NEXT: fix-it:"{{.*}}":{12:24-12:26}:"*S?"
-// DIAG-NEXT: .k:13:8: note [SC001N]: the definition; to declare it, take exactly its parameters
-// DIAG:      .k:15:4: warning [SC001W]: 'konst' is declared without a body
+// DIAG-NEXT: .k:13:8: note [SC488N]: the definition; to declare it, take exactly its parameters
+// DIAG:      .k:15:4: warning [SC488W]: 'konst' is declared without a body
 // DIAG-NEXT: fix-it:"{{.*}}":{15:13-15:15}:"*const S"
-// DIAG-NEXT: .k:16:4: note [SC001N]: the definition
+// DIAG-NEXT: .k:16:4: note [SC488N]: the definition
 // DIAG-NOT:  'exact'
 // DIAG-NOT:  'defined'
 // DIAG-NOT:  'pointee'
@@ -69,8 +69,8 @@ fn main() -> i32 {
 // DIAG-NOT:  'moded'
 // DIAG-NOT:  'arity'
 // DIAG-NOT:  'quiet'
-// DIAG:      .k:42:8: warning [SC001W]: 'nested' is declared without a body
+// DIAG:      .k:42:8: warning [SC488W]: 'nested' is declared without a body
 // DIAG-NEXT: fix-it:"{{.*}}":{42:18-42:20}:"*S?"
-// DIAG-NEXT: .k:43:8: note [SC001N]: the definition
+// DIAG-NEXT: .k:43:8: note [SC488N]: the definition
 // DIAG-NOT:  'make'
 // DIAG-NOT:  SC001

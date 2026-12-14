@@ -75,14 +75,14 @@ fn fn_slot_overload() -> i32 {
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIAG --implicit-check-not="error ["
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=FIX --implicit-check-not=fix-it
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=NOTE
-// DIAG-DAG: {{.*}}uncalled_fn_positions.k:23:18: error [SC001E]: 'get_n' is a function; did you mean to call it?
-// DIAG-DAG: {{.*}}uncalled_fn_positions.k:27:18: error [SC001E]: 'get_n' is a function; did you mean to call it?
-// DIAG-DAG: {{.*}}uncalled_fn_positions.k:32:12: error [SC001E]: 'get_n' is a function; did you mean to call it?
-// DIAG-DAG: {{.*}}uncalled_fn_positions.k:36:8: error [SC001E]: 'is_ready' is a function; did you mean to call it?
-// DIAG-DAG: {{.*}}uncalled_fn_positions.k:40:12: error [SC001E]: 'get_n' is a function; did you mean to call it?
+// DIAG-DAG: {{.*}}uncalled_fn_positions.k:23:18: error [SC493E]: 'get_n' is a function; did you mean to call it?
+// DIAG-DAG: {{.*}}uncalled_fn_positions.k:27:18: error [SC493E]: 'get_n' is a function; did you mean to call it?
+// DIAG-DAG: {{.*}}uncalled_fn_positions.k:32:12: error [SC493E]: 'get_n' is a function; did you mean to call it?
+// DIAG-DAG: {{.*}}uncalled_fn_positions.k:36:8: error [SC493E]: 'is_ready' is a function; did you mean to call it?
+// DIAG-DAG: {{.*}}uncalled_fn_positions.k:40:12: error [SC493E]: 'get_n' is a function; did you mean to call it?
 // DIAG-DAG: {{.*}}uncalled_fn_positions.k:44:12: error [SC063E]: no matching overload for call to 'take'
 // DIAG-DAG: {{.*}}uncalled_fn_positions.k:48:18: error [SC094E]: 's.len' is a function, not a value here; call it
-// DIAG-DAG: {{.*}}uncalled_fn_positions.k:53:18: error [SC001E]: 'dflt' is a function; did you mean to call it?
+// DIAG-DAG: {{.*}}uncalled_fn_positions.k:53:18: error [SC493E]: 'dflt' is a function; did you mean to call it?
 // DIAG-DAG: {{.*}}uncalled_fn_positions.k:58:18: error [SC094E]: 'two' names an overloaded function, not a value; call it
 // FIX-DAG: fix-it:{{.*}}:{23:23-23:23}:"()"
 // FIX-DAG: fix-it:{{.*}}:{27:23-27:23}:"()"

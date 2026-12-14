@@ -4,7 +4,7 @@
 // against a nullable POINTER is that nullable's null (1.3), so `q == &null`
 // is the same test; against an `i32?` it is the literal's own SC076E (a
 // pointer null where no pointer is). Against a value that cannot be null
-// the comparison could only be false, and is an error, SC001E, raised
+// the comparison could only be false, and is an error, SC260E, raised
 // before the literal is typed (not SC076E "cannot infer the type
 // of 'null'", which would hide the real mistake): a primitive, a literal, a safe
 // pointer, each with a note at the declaration when it is a name. A raw

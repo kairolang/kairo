@@ -5,7 +5,7 @@
 // build's own level is accepted.
 
 // LIME-NOT: error
-// MVP: lime1.k:[[@LINE+1]]:9: error [SC001E]: '@target("arch=lime1")' needs {{.*}} in the build's level on wasm32
+// MVP: lime1.k:[[@LINE+1]]:9: error [SC432E]: '@target("arch=lime1")' needs {{.*}} in the build's level on wasm32
 @target("arch=lime1")
 fn lime() { }
 

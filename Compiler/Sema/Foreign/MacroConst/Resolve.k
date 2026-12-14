@@ -14,11 +14,11 @@
 ///     A use's verdict:
 ///       a value       the literal holds it, typed by its C type;
 ///       not a macro   R013E, the text an unknown Kairo macro gets;
-///       not visible   R001E, with a note at the definition the file's
+///       not visible   R095E, with a note at the definition the file's
 ///                     headers do not reach, or naming it predefined;
-///       not a value   R001E with the reason, and a note at the #define.
+///       not a value   R096E with the reason, and a note at the #define.
 ///     A visible macro another header redefines after the definition used
-///     gets R001W, once per name the value read.
+///     gets R097W, once per name the value read.
 ///
 ///   Part of the Kairo Project, under the Apache License v2.0 with the
 ///   Kairo Runtime Library Exception.
@@ -252,7 +252,7 @@ priv fn _not_object_like(r: *NameVerdict, f: *MacroFact?) {
 
     if vis == MacroVisibility::Undefined {
         var d = _diag(
-            DiagID::R001E,
+            DiagID::R095E,
             f"'{*name}' is not a C macro of the headers this file imports: the last of them to mention it undefines it",
         )
 
@@ -263,7 +263,7 @@ priv fn _not_object_like(r: *NameVerdict, f: *MacroFact?) {
 
     // OutsideOnly, PredefinedOnly
     var d = _diag(
-        DiagID::R001E,
+        DiagID::R095E,
         f"'{*name}' is not defined by a header this file imports",
     )
 
@@ -271,14 +271,14 @@ priv fn _not_object_like(r: *NameVerdict, f: *MacroFact?) {
     r->diags.push(d)
 }
 
-/// R001W: `f`'s definition is the newest in the file's headers, but a
+/// R097W: `f`'s definition is the newest in the file's headers, but a
 /// header the file does not import redefines (or undefines) it later.
 priv fn _redefined(const name: string, f: *MacroFact) -> ForeignMacroDiag {
     var *p    = &f->passed[0]
     var undef = p->kind == CDirectiveKind::Undef
     var verb  = if (undef) => ("undefined") else => "redefined"
     var d = _diag(
-        DiagID::R001W,
+        DiagID::R097W,
         f"'{name}' is {verb} in '{_file(&p->site)}', which this file does not import; using the definition in '{_file(&f->def)}'",
     )
 
@@ -287,7 +287,7 @@ priv fn _redefined(const name: string, f: *MacroFact) -> ForeignMacroDiag {
     return d
 }
 
-/// R001E for an object-like macro whose body is no integer constant.
+/// R096E for an object-like macro whose body is no integer constant.
 priv fn _eval_failure(facts:      *MacroFacts,
                       const name: string,
                       res:        *CEvalResult) -> ForeignMacroDiag {
@@ -324,7 +324,7 @@ priv fn _eval_failure(facts:      *MacroFacts,
     return d
 }
 
-/// Why `name`'s value is no integer constant, for the R001E message.
+/// Why `name`'s value is no integer constant, for the R096E message.
 priv fn _reason(const name: string, res: *CEvalResult) -> string {
     var d = res->fail.detail.copy()
     match res->fail.reason {
@@ -380,7 +380,7 @@ priv fn _reason(const name: string, res: *CEvalResult) -> string {
 
 priv fn _not_a_value(const name: string, const why: string) -> ForeignMacroDiag {
     return _diag(
-        DiagID::R001E,
+        DiagID::R096E,
         f"'{name}' is a C macro that cannot be used as an integer constant: {why}",
     )
 }

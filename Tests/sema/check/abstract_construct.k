@@ -1,6 +1,6 @@
 // A class with a pure virtual method (a `virtual fn` with no body) is
 // abstract, and so is a derived class that leaves any of its bases' pure
-// methods unoverridden: creating one, by call or initializer, is SC001E at
+// methods unoverridden: creating one, by call or initializer, is SC249E at
 // the construction, with a note at the method that keeps it abstract.
 // Before, Kairo accepted `A()` and clang reported CL001E "allocating an
 // object of abstract class type" inside the generated C++. A pointer to

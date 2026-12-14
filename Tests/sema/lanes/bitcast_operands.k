@@ -34,20 +34,20 @@ fn <T> dependent(t: T) -> u64 {
 }
 
 fn refused(x: u32, v: __builtin_f32x4, s: string, h: Holder, w: u64) {
-    // CHECK: bitcast_operands.k:[[@LINE+2]]:14: error [SC001E]: '__builtin_bitcast' needs two types of one size: 'u64' is 8 bytes, 'u32' is 4 bytes
+    // CHECK: bitcast_operands.k:[[@LINE+2]]:14: error [SC440E]: '__builtin_bitcast' needs two types of one size: 'u64' is 8 bytes, 'u32' is 4 bytes
     // CHECK: bitcast_operands.k:[[@LINE+1]]:{{[0-9]+}}: note [I900N]: this value is 4 bytes
     var e1 = __builtin_bitcast<u64, u32>(x)
-    // CHECK: bitcast_operands.k:[[@LINE+2]]:14: error [SC001E]: '__builtin_bitcast' needs two types of one size: '__builtin_u64x4' is 32 bytes, '__builtin_f32x4' is 16 bytes
+    // CHECK: bitcast_operands.k:[[@LINE+2]]:14: error [SC440E]: '__builtin_bitcast' needs two types of one size: '__builtin_u64x4' is 32 bytes, '__builtin_f32x4' is 16 bytes
     // CHECK: bitcast_operands.k:[[@LINE+1]]:{{[0-9]+}}: note [I900N]: this value is 16 bytes
     var e2 = __builtin_bitcast<__builtin_u64x4, __builtin_f32x4>(v)
-    // CHECK: bitcast_operands.k:[[@LINE+2]]:14: error [SC001E]: '__builtin_bitcast' needs trivially copyable types, and 'string' is not
+    // CHECK: bitcast_operands.k:[[@LINE+2]]:14: error [SC440E]: '__builtin_bitcast' needs trivially copyable types, and 'string' is not
     // CHECK: bitcast_operands.k:[[@LINE+1]]:{{[0-9]+}}: note [I900N]: this is the value being reinterpreted
     var e3 = __builtin_bitcast<__builtin_u64x2, string>(s)
-    // CHECK: bitcast_operands.k:[[@LINE+1]]:14: error [SC001E]: '__builtin_bitcast' needs trivially copyable types, and 'Holder' is not
+    // CHECK: bitcast_operands.k:[[@LINE+1]]:14: error [SC440E]: '__builtin_bitcast' needs trivially copyable types, and 'Holder' is not
     var e4 = __builtin_bitcast<Holder, u64>(w)
-    // CHECK: bitcast_operands.k:[[@LINE+1]]:14: error [SC001E]: '__builtin_bitcast' needs trivially copyable types, and 'Holder' is not
+    // CHECK: bitcast_operands.k:[[@LINE+1]]:14: error [SC440E]: '__builtin_bitcast' needs trivially copyable types, and 'Holder' is not
     var e5 = __builtin_bitcast<u64, Holder>(h)
 }
 
-// CHECK: bitcast_operands.k:[[@LINE+1]]:17: error [SC001E]: '__builtin_bitcast' needs two types of one size: 'u64' is 8 bytes, 'u32' is 4 bytes
+// CHECK: bitcast_operands.k:[[@LINE+1]]:17: error [SC440E]: '__builtin_bitcast' needs two types of one size: 'u64' is 8 bytes, 'u32' is 4 bytes
 eval BAD: u64 = __builtin_bitcast<u64, u32>(1 as u32)

@@ -50,19 +50,19 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK: generator_escape_call.k:36:12: error [SC001E]: a generator that borrows a temporary is returned from the function, but the temporary is destroyed at the end of the statement
+// CHECK: generator_escape_call.k:36:12: error [SC484E]: a generator that borrows a temporary is returned from the function, but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: generator_escape_call.k:36:12: note [I900N]: the generator borrows this temporary
-// CHECK: generator_escape_call.k:40:13: error [SC001E]: a generator that borrows a temporary initializes 'a', but the temporary is destroyed at the end of the statement
+// CHECK: generator_escape_call.k:40:13: error [SC484E]: a generator that borrows a temporary initializes 'a', but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: generator_escape_call.k:40:13: note [I900N]: the generator borrows this temporary
-// CHECK: generator_escape_call.k:41:13: error [SC001E]: a slice that borrows a temporary initializes 't', but the temporary is destroyed at the end of the statement
+// CHECK: generator_escape_call.k:41:13: error [SC484E]: a slice that borrows a temporary initializes 't', but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: generator_escape_call.k:41:16: note [I900N]: the slice borrows this temporary
-// CHECK: generator_escape_call.k:42:13: error [SC001E]: a slice that borrows a temporary initializes 'u', but the temporary is destroyed at the end of the statement
+// CHECK: generator_escape_call.k:42:13: error [SC484E]: a slice that borrows a temporary initializes 'u', but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: generator_escape_call.k:42:17: note [I900N]: the slice borrows this temporary
-// CHECK: generator_escape_call.k:43:13: error [SC001E]: a generator that borrows a temporary initializes 'g', but the temporary is destroyed at the end of the statement
+// CHECK: generator_escape_call.k:43:13: error [SC484E]: a generator that borrows a temporary initializes 'g', but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: generator_escape_call.k:43:18: note [I900N]: the generator borrows this temporary
-// CHECK: generator_escape_call.k:44:13: error [SC001E]: a generator that borrows a temporary initializes 'h', but the temporary is destroyed at the end of the statement
+// CHECK: generator_escape_call.k:44:13: error [SC484E]: a generator that borrows a temporary initializes 'h', but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: generator_escape_call.k:44:18: note [I900N]: the generator borrows this temporary
-// CHECK: generator_escape_call.k:46:13: error [SC001E]: a generator that borrows a temporary initializes 'w', but the temporary is destroyed at the end of the statement
+// CHECK: generator_escape_call.k:46:13: error [SC484E]: a generator that borrows a temporary initializes 'w', but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: generator_escape_call.k:46:13: note [I900N]: the generator borrows the temporary '{{.+}}' this converts to
-// CHECK: generator_escape_call.k:47:9: error [SC001E]: a slice that borrows a temporary is assigned, but the temporary is destroyed at the end of the statement
+// CHECK: generator_escape_call.k:47:9: error [SC484E]: a slice that borrows a temporary is assigned, but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: generator_escape_call.k:47:12: note [I900N]: the slice borrows this temporary

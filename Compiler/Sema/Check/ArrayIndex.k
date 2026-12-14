@@ -134,6 +134,7 @@ import AST::Node::Types::{
     VectorType,
 }
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
+import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Check::Conformance::ConformanceChecking
@@ -1147,6 +1148,7 @@ pub class ExtentInstanceCheck {
         var *te? = dyn_cast<TypeExpr>(x)
         if te == &null || !te->is_exact() {
             out.msg = "a shuffle index is an integer constant the compiler computes itself; this one calls an 'eval fn'"
+            out.code = DiagCode(DiagID::SC430E)
             return out
         }
 
@@ -1156,6 +1158,7 @@ pub class ExtentInstanceCheck {
 
         var sign = if (te->vneg) => ("-") else => ""
         out.msg = f"shuffle index {sign}{te->vmag} is out of range: the operands have {count / 2} lanes each, so an index is 0 to {count - 1}"
+        out.code = DiagCode(DiagID::SC429E)
         return out
     }
 

@@ -82,8 +82,22 @@ pub fn report_foreign_use(sc: *SemaContext, lit: *IntegerLiteralExpr) -> bool {
     return e->state == ForeignMacroState::Resolved && lit->is_pinned()
 }
 
+/// The note code of a macro diagnostic's own code.
+priv fn _note_code(code: DiagID) -> DiagCode {
+    if code == DiagID::R095E {
+        return DiagCode(DiagID::R095N)
+    }
+
+    if code == DiagID::R097W {
+        return DiagCode(DiagID::R097N)
+    }
+
+    return DiagCode(DiagID::R096N)
+}
+
 priv fn _emit(sc: *SemaContext, e: *ForeignMacroUse, i: usize) {
     var *d = &e->diags[i]
+    var nc = _note_code(d->code as DiagID)
     var b = sc->diag->report(
         d->code as DiagID,
         e->site.start,
@@ -99,11 +113,9 @@ priv fn _emit(sc: *SemaContext, e: *ForeignMacroUse, i: usize) {
     for var k: usize = 0; k < d->notes.size(); ++k {
         var *n = &d->notes[k]
         if n->at.is_valid() {
-            b.note(DiagCode(DiagID::R001N), n->at.start, n->text.copy())->child_first(
-                n->at,
-            )
+            b.note(nc, n->at.start, n->text.copy())->child_first(n->at)
         } else {
-            b.note(DiagCode(DiagID::R001N), n->text.copy())
+            b.note(nc, n->text.copy())
         }
     }
 

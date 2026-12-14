@@ -5,7 +5,7 @@
 // add a level; a deliberate `(T?)?` is still writable as a type). File
 // scope and `const` infer the same way, including a global used before its
 // declaration (StmtTyping::var_type's demand path, which must hand back the
-// wrapped `i32?`: read_bare's `return early` into `i32` is SC001E). A null
+// wrapped `i32?`: read_bare's `return early` into `i32` is SC265E). A null
 // literal has no type to infer from: SC076E naming the shorthand, for
 // `null`, `&null` and a parenthesized `null`, and the binding is poisoned
 // so nothing cascades.

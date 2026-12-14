@@ -49,5 +49,5 @@ fn main() -> i32 {
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -o %t.exe 2>&1 | %FileCheck %s --check-prefix=BUILD --implicit-check-not="warning [C"
 // RUN: %t.exe | %FileCheck %s
-// BUILD: warning [SC001W]: literal '1e-10' rounds to 0.0 at 'f16'
+// BUILD: warning [SC490W]: literal '1e-10' rounds to 0.0 at 'f16'
 // CHECK: bad 0

@@ -600,3 +600,112 @@ group = "cli"
 
     [U032.N]
     explain = "Names what the program has to supply."
+
+[U033]
+brief = "--cpu-dispatch=runtime cannot be combined with --kernel-mode"
+group = "cli"
+
+    [U033.E]
+    explain = """
+    # --cpu-dispatch=runtime cannot be combined with --kernel-mode
+
+    Runtime dispatch selects vector variants of a kernel when the program starts. A kernel-mode
+    build emits no vector code and saves no vector state, so no variant above the baseline can run.
+    The build is refused instead of silently made static.
+
+        kairo --kernel-mode --cpu-dispatch=runtime main.k    // error U033E
+
+    ## how to fix
+
+    drop `--cpu-dispatch=runtime`, or use `--cpu-dispatch=static`.
+    """
+
+    [U033.N]
+    explain = "Says why no variant can run in kernel mode and names the alternatives."
+
+[U034]
+brief = "--heaplib=kairo has no effect with a sanitizer"
+group = "cli"
+
+    [U034.W]
+    explain = """
+    # --heaplib=kairo has no effect with a sanitizer
+
+    A sanitizer runtime defines `malloc`, `free` and `operator new` itself, so the program's heap
+    leaves them to it whatever `--heaplib` says. Kairo's own allocations stay on mimalloc.
+
+        kairo --heaplib=kairo -fsanitize=address main.k    // warning U034W
+
+    ## how to fix
+
+    drop `--heaplib=kairo`, or drop the sanitizer.
+    """
+
+[U035]
+brief = "--lto has no effect for this target"
+group = "cli"
+
+    [U035.W]
+    explain = """
+    # --lto has no effect for this target
+
+    Link-time optimization is built only for ELF targets with an operating system and its C
+    library. On any other target an explicit `--lto` builds as if it were not given.
+
+        kairo --lto=thin --target x86_64-none-elf main.k    // warning U035W
+
+    ## how to fix
+
+    drop `--lto`, or build for a target that supports it.
+    """
+
+[U036]
+brief = "cannot read the current directory"
+group = "cli"
+
+    [U036.E]
+    explain = """
+    # cannot read the current directory
+
+    The process's working directory was removed or is not accessible, so relative paths have no
+    base. The message names the directory when the shell still knows it.
+
+    ## how to fix
+
+    change to an existing directory, or pass `--working-dir`.
+    """
+
+[U037]
+brief = "--incremental-sema ignored because of --no-cache"
+group = "cli"
+
+    [U037.W]
+    explain = """
+    # --incremental-sema ignored because of --no-cache
+
+    `--incremental-sema` asks for dependency records to be kept between runs. `--no-cache` bypasses
+    every persistent cache, so the records are dropped and the run is a full check.
+
+        kairo --no-cache --incremental-sema main.k    // warning U037W
+
+    ## how to fix
+
+    drop one of the two flags.
+    """
+
+[U038]
+brief = "--incr-replay script or step failed"
+group = "cli"
+
+    [U038.E]
+    explain = """
+    # --incr-replay script or step failed
+
+    `--incr-replay` replays a script of edits and checks. It stopped because an edit stands before
+    the first `step`, a step failed to apply or to check, or the aside run failed. The message names
+    the step and the reason.
+
+    ## how to fix
+
+    correct the script the message names and run it again.
+    """

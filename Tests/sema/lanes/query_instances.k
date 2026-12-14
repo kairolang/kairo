@@ -38,15 +38,15 @@ fn main() -> i32 {
 }
 
 // --- lit wiring ---
-// CHECK: query_instances.k:32:13: error [SC001E]: '__builtin_simd_sqrt' is not defined for '__builtin_i32x4': it takes float lanes
+// CHECK: query_instances.k:32:13: error [SC422E]: '__builtin_simd_sqrt' is not defined for '__builtin_i32x4': it takes float lanes
 // CHECK: query_instances.k:9:12: note [I900N]: in the instance made here, 'V' is '__builtin_i32x4'
-// CHECK: query_instances.k:33:13: error [SC001E]: '__builtin_simd_lane_count' needs a lane vector or mask type; 'i32' is neither
+// CHECK: query_instances.k:33:13: error [SC422E]: '__builtin_simd_lane_count' needs a lane vector or mask type; 'i32' is neither
 // CHECK: query_instances.k:13:12: note [I900N]: in the instance made here, 'V' is 'i32'
 // CHECK: query_instances.k:13:12: note [I900N]: guard the generic with 'requires __builtin_simd_is_vector<V>()'
-// CHECK: query_instances.k:34:13: error [SC001E]: '__builtin_simd_reduce_xor' is not defined for '__builtin_f32x4': it takes integer lanes
+// CHECK: query_instances.k:34:13: error [SC422E]: '__builtin_simd_reduce_xor' is not defined for '__builtin_f32x4': it takes integer lanes
 // CHECK: query_instances.k:17:12: note [I900N]: in the instance made here, 'V' is '__builtin_f32x4'
 // CHECK: query_instances.k:35:13: error [SC300E]: 'hsum<i32>' cannot be used: its 'requires' clause does not hold
 // CHECK: query_instances.k:20:54: note [SC300N]: this is false for V = i32
-// CHECK: query_instances.k:36:13: error [SC001E]: '__builtin_simd_lane' needs a lane vector or mask type; 'i32' is neither
+// CHECK: query_instances.k:36:13: error [SC422E]: '__builtin_simd_lane' needs a lane vector or mask type; 'i32' is neither
 // CHECK: query_instances.k:24:8: note [I900N]: in the instance made here, 'V' is 'i32'
 // CHECK: query_instances.k:24:8: note [I900N]: guard the generic with 'requires __builtin_simd_is_vector<V>()'

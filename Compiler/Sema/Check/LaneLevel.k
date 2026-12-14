@@ -352,7 +352,7 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
             return false
         }
 
-        var b = self.sc->diag->report(DiagID::SC001E, at.start, why)
+        var b = self.sc->diag->report(DiagID::SC437E, at.start, why)
         b.first(at)
         b.note(at.start, "pass a pointer")
         b.emit()
@@ -395,7 +395,7 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
             }
 
             var b = self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC436E,
                 o->at.start,
                 f"'{self._tu.decl_name(f)}' is visible outside this file and {o->verb} '{self._occ_name(o)}' by value, which needs {miss} at this file's CPU level",
             )
@@ -642,7 +642,7 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
             }
 
             var b = self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC436E,
                 n->range.start,
                 f"'{nm}' is an imported function that {o->verb} '{self._occ_name(o)}' by value, which needs {miss} at this file's CPU level",
             )
@@ -680,7 +680,7 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
         )
 
         self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC439E,
             n->range.start,
             f"'__builtin_bitcast' does not take a mask; write 'm as {iv}'",
         ).first(n->range)->emit()
@@ -714,7 +714,7 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
             }
 
             var b = self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC440E,
                 n->range.start,
                 f"'__builtin_bitcast' needs trivially copyable types, and '{self._tu.str(t)}' is not",
             )
@@ -740,7 +740,7 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
         }
 
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC440E,
             n->range.start,
             f"'__builtin_bitcast' needs two types of one size: '{self._tu.str(to)}' is {ts} bytes, '{self._tu.str(from)}' is {fs} bytes",
         )
@@ -860,7 +860,7 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
         }
 
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC435E,
             at.start,
             f"a function value of type '{self._tu.str(ft)}' needs {miss} at this file's CPU level",
         )

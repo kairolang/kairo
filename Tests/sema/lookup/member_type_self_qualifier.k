@@ -1,7 +1,7 @@
 // The scope exception's readability lint. Inside a type body a nested type,
 // type alias or associated type of that type may be named bare (`Node` means
 // `Self::Node`; classes.md "Members always need a qualifier"). That stays
-// LEGAL, and is SC001W with a note at the declaration and the fix-it that
+// LEGAL, and is SC243W with a note at the declaration and the fix-it that
 // inserts `Self::` -- at the use nothing says the name is a member. Warned
 // wherever the exception applies: a class / struct / interface body, an
 // `extend` block, an out-of-line `fn Type::m`, a closure inside one; in type

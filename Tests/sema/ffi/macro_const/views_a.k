@@ -13,10 +13,10 @@
 // RUN: %t.shared; test $? -eq 74
 // RUN: cd %S/inputs/views_a && { %kairo main.k -o %t.list -fno-shared-header-set 2>&1 || true; } | %FileCheck %s --check-prefix=LIST --allow-empty --implicit-check-not="error [" --implicit-check-not="warning ["
 // RUN: %t.list; test $? -eq 74
-// SHARED: f1.k:4:34: warning [R001W]: 'MODE' is redefined in 'b.h', which this file does not import; using the definition in 'a.h'
-// SHARED-NEXT: b.h:3:9: note [R001N]: 'MODE' is redefined here
-// SHARED-NEXT: a.h:2:9: note [R001N]: the definition used
-// SHARED-NEXT: f1.k:5:34: warning [R001W]: 'MODE' is redefined in 'b.h', which this file does not import; using the definition in 'a.h'
-// SHARED-NEXT: b.h:3:9: note [R001N]: 'MODE' is redefined here
-// SHARED-NEXT: a.h:2:9: note [R001N]: the definition used
-// LIST-NOT: R001W
+// SHARED: f1.k:4:34: warning [R097W]: 'MODE' is redefined in 'b.h', which this file does not import; using the definition in 'a.h'
+// SHARED-NEXT: b.h:3:9: note [R097N]: 'MODE' is redefined here
+// SHARED-NEXT: a.h:2:9: note [R097N]: the definition used
+// SHARED-NEXT: f1.k:5:34: warning [R097W]: 'MODE' is redefined in 'b.h', which this file does not import; using the definition in 'a.h'
+// SHARED-NEXT: b.h:3:9: note [R097N]: 'MODE' is redefined here
+// SHARED-NEXT: a.h:2:9: note [R097N]: the definition used
+// LIST-NOT: R097W

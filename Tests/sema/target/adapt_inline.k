@@ -26,12 +26,12 @@ inline fn hot_inline(a: __builtin_f32x8) -> __builtin_f32x8 {
 @target("avx2")
 fn kern(p: *__builtin_f32x8) {
     *p = add8(*p, same(*p))
-    // CHECK: adapt_inline.k:[[@LINE+1]]:10: error [SC001E]: '__builtin_f32x8' is passed by value between 'kern' (built with 'avx') and 'plain' (built without)
+    // CHECK: adapt_inline.k:[[@LINE+1]]:10: error [SC436E]: '__builtin_f32x8' is passed by value between 'kern' (built with 'avx') and 'plain' (built without)
     *p = plain(*p)
 }
 
 fn base(p: *__builtin_f32x8) {
-    // CHECK: adapt_inline.k:[[@LINE+1]]:17: error [SC001E]: '__builtin_f32x8' is passed by value between 'hot_inline' (built with 'avx') and 'base' (built without)
+    // CHECK: adapt_inline.k:[[@LINE+1]]:17: error [SC436E]: '__builtin_f32x8' is passed by value between 'hot_inline' (built with 'avx') and 'base' (built without)
     *p = unsafe hot_inline(*p)
 }
 

@@ -1,8 +1,8 @@
 // Reading the VALUE of a
 // nullable place the analysis has not proven non-null is an error, in
 // every mode, at the read, with a note saying what made it so:
-//   SC001E "'x' may be null here; check it with 'if x?' first"
-//   SC001E "'x' is always null here"
+//   SC265E "'x' may be null here; check it with 'if x?' first"
+//   SC265E "'x' is always null here"
 // It replaces the type errors of these reads (SC066E / SC067E
 // "no operator for 'i32?'", SC070E "cannot dereference nullable", R027E
 // "'->' requires a pointer", R025E "no member in 'T?'", SC028E "cannot

@@ -25,6 +25,6 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s
-// CHECK: undestroyable_unnamed_param.k:12:10: error [SC001E]: an unnamed parameter takes a 'Pin' by value, which cannot be destroyed: its destructor is deleted
+// CHECK: undestroyable_unnamed_param.k:12:10: error [SC486E]: an unnamed parameter takes a 'Pin' by value, which cannot be destroyed: its destructor is deleted
 // CHECK-NOT: internal compiler error
 // CHECK-NOT: error

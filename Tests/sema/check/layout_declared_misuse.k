@@ -3,7 +3,7 @@
 // has one offset for every field, a plain enum has no fields, and a
 // function, a field and a variable have no layout of their own (SC143E).
 // It takes one argument, the word `declared` or `c` (SC144E). On a record with
-// ffi linkage it changes nothing and is warned (SC001W). Written as it
+// ffi linkage it changes nothing and is warned (SC495W). Written as it
 // must be, it is silent.
 
 @layout(declared) union U { var a: u64; var b: u8 }
@@ -52,7 +52,7 @@ fn main() -> i32 { return 0 }
 // CHECK: layout_declared_misuse.k:16:1: error [SC144E]: '@layout' names the layout to keep, 'declared' or 'c': '@layout(declared)'
 // CHECK: layout_declared_misuse.k:17:9: error [SC144E]: '@layout' names the layout to keep, 'declared' or 'c': '@layout(declared)'
 // CHECK: layout_declared_misuse.k:18:9: error [SC144E]: '@layout' names the layout to keep, 'declared' or 'c': '@layout(declared)'
-// CHECK: layout_declared_misuse.k:20:1: warning [SC001W]: '@layout' has no effect on a record with ffi linkage: its fields are stored in declared order already
+// CHECK: layout_declared_misuse.k:20:1: warning [SC495W]: '@layout' has no effect on a record with ffi linkage: its fields are stored in declared order already
 // CHECK: layout_declared_misuse.k:20:{{[0-9]+}}: note [I900N]: the record is declared with ffi linkage
 // CHECK: layout_declared_misuse.k:23:5: error [SC143E]: '@layout' applies only to a class, a struct or an enum with payloads
 

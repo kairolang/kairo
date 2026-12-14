@@ -90,29 +90,29 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK: generator_escape.k:33:12: error [SC001E]: a generator that borrows a temporary is returned from the function, but the temporary is destroyed at the end of the statement
+// CHECK: generator_escape.k:33:12: error [SC484E]: a generator that borrows a temporary is returned from the function, but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: generator_escape.k:33:12: note [I900N]: the generator borrows this temporary
-// CHECK: generator_escape.k:36:36: error [SC001E]: a generator that borrows a temporary is returned from the function, but the temporary is destroyed at the end of the statement
+// CHECK: generator_escape.k:36:36: error [SC484E]: a generator that borrows a temporary is returned from the function, but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: generator_escape.k:36:36: note [I900N]: the generator borrows this temporary
-// CHECK: generator_escape.k:40:12: error [SC001E]: a generator that borrows 'l' is returned from the function, but 'l' is destroyed at the end of its block
+// CHECK: generator_escape.k:40:12: error [SC484E]: a generator that borrows 'l' is returned from the function, but 'l' is destroyed at the end of its block
 // CHECK-NEXT: generator_escape.k:40:12: note [I900N]: the generator borrows 'l' here
-// CHECK: generator_escape.k:46:12: error [SC001E]: a generator that borrows 'l' is returned from the function, but 'l' is destroyed at the end of its block
+// CHECK: generator_escape.k:46:12: error [SC484E]: a generator that borrows 'l' is returned from the function, but 'l' is destroyed at the end of its block
 // CHECK-NEXT: generator_escape.k:45:13: note [I900N]: the generator borrows 'l' here
-// CHECK: generator_escape.k:50:12: error [SC001E]: a generator that borrows 'l' is returned from the function, but 'l' is destroyed when the function returns
+// CHECK: generator_escape.k:50:12: error [SC484E]: a generator that borrows 'l' is returned from the function, but 'l' is destroyed when the function returns
 // CHECK-NEXT: generator_escape.k:50:12: note [I900N]: the generator borrows 'l' here
-// CHECK: generator_escape.k:55:12: error [SC001E]: a generator that borrows 'l' is returned from the function, but 'l' is destroyed at the end of its block
+// CHECK: generator_escape.k:55:12: error [SC484E]: a generator that borrows 'l' is returned from the function, but 'l' is destroyed at the end of its block
 // CHECK-NEXT: generator_escape.k:55:22: note [I900N]: the generator borrows 'l' here
-// CHECK: generator_escape.k:59:12: error [SC001E]: a generator that borrows a temporary is returned from the function, but the temporary is destroyed at the end of the statement
+// CHECK: generator_escape.k:59:12: error [SC484E]: a generator that borrows a temporary is returned from the function, but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: generator_escape.k:59:18: note [I900N]: the generator borrows this temporary
-// CHECK: generator_escape.k:63:13: error [SC001E]: a generator that borrows a temporary initializes 'g', but the temporary is destroyed at the end of the statement
+// CHECK: generator_escape.k:63:13: error [SC484E]: a generator that borrows a temporary initializes 'g', but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: generator_escape.k:63:13: note [I900N]: the generator borrows this temporary
-// CHECK: generator_escape.k:66:13: error [SC001E]: a generator that borrows 'l' is stored to 'g', which is declared outside the block of 'l', but 'l' is destroyed at the end of its block
+// CHECK: generator_escape.k:66:13: error [SC484E]: a generator that borrows 'l' is stored to 'g', which is declared outside the block of 'l', but 'l' is destroyed at the end of its block
 // CHECK-NEXT: generator_escape.k:66:13: note [I900N]: the generator borrows 'l' here
-// CHECK: generator_escape.k:75:12: error [SC001E]: a generator that borrows 'l' is stored through the parameter 'k', which outlives 'l', but 'l' is destroyed at the end of its block
+// CHECK: generator_escape.k:75:12: error [SC484E]: a generator that borrows 'l' is stored through the parameter 'k', which outlives 'l', but 'l' is destroyed at the end of its block
 // CHECK-NEXT: generator_escape.k:75:12: note [I900N]: the generator borrows 'l' here
-// CHECK: generator_escape.k:80:9: error [SC001E]: a generator that borrows 'l' is stored to the parameter 'g', which outlives 'l', but 'l' is destroyed at the end of its block
+// CHECK: generator_escape.k:80:9: error [SC484E]: a generator that borrows 'l' is stored to the parameter 'g', which outlives 'l', but 'l' is destroyed at the end of its block
 // CHECK-NEXT: generator_escape.k:80:9: note [I900N]: the generator borrows 'l' here
-// CHECK: generator_escape.k:84:14: error [SC001E]: a generator that borrows a temporary initializes 'it', but the temporary is destroyed at the end of the statement
+// CHECK: generator_escape.k:84:14: error [SC484E]: a generator that borrows a temporary initializes 'it', but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: generator_escape.k:84:14: note [I900N]: the generator borrows this temporary
-// CHECK: generator_escape.k:85:10: error [SC001E]: a generator that borrows a temporary is assigned, but the temporary is destroyed at the end of the statement
+// CHECK: generator_escape.k:85:10: error [SC484E]: a generator that borrows a temporary is assigned, but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: generator_escape.k:85:10: note [I900N]: the generator borrows this temporary

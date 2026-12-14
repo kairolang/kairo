@@ -734,7 +734,7 @@ pub class DeclImport {
             )
 
             var b = unwrap!(self.diag)->report(
-                DiagID::R001E,
+                DiagID::R094E,
                 hr.start,
                 f"'{on}' is defined by two imported headers",
             )

@@ -1,5 +1,5 @@
 // A by-value parameter of a COPY record the body never mutates is
-// passed as `const T&`, and SC001W says to write the `const` (with the
+// passed as `const T&`, and SC224W says to write the `const` (with the
 // fix-it). A parameter the body mutates, moves out, takes the address of or
 // uses in a closure keeps its by-value copy, and so does every parameter the
 // inference does not consider: scalars, trivially copyable records, MOVE

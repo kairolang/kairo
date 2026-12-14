@@ -14,7 +14,7 @@
 // nested-type exception did not hold in an `extend` body at all.
 //
 // POSITIVE cases are proven by the ABSENCE of an error: the nested type and
-// the alias bind in all four spellings. A bare one is still SC001W, the
+// the alias bind in all four spellings. A bare one is still SC243W, the
 // readability lint that suggests `Self::` (member_type_self_qualifier.k), and
 // the warnings below pin that it is a warning and nothing more. (The alias
 // uses are not warned here: T does not run after N's errors.)

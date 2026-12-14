@@ -1,7 +1,7 @@
 // XFAIL: *
 // Waiting on a string API decision: Lib/builtin/string.k made
 // string's fields private behind as_ptr()/length(), which are run-time fns:
-// an eval context cannot call them (SC001E), and C++ cannot read them in a
+// an eval context cannot call them (SC189E), and C++ cannot read them in a
 // constant expression. Flip back when eval code can read a string's bytes
 // and length again.
 // EVAL.md 2a: a string literal is eval-able. Where C++ reads one at compile

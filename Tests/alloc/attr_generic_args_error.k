@@ -1,5 +1,5 @@
 // An allocation attribute takes no generic arguments. The parser rejects the
-// spelling (S001E) and its fix-it moves a type argument to the operand
+// spelling (SC364E) and its fix-it moves a type argument to the operand
 // (`@alloc Box`, `@try_create Box(1)`) or drops the arguments when the
 // operand already holds the type. A parser error stops the compile, so this
 // file holds nothing else.

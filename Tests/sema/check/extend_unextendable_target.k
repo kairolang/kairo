@@ -3,7 +3,7 @@
 // over one. One error per block, at the target, and nothing from the
 // bodies, which use `self` and `Self`. A nullable POINTER is a pointer
 // (SC282E). An operator in an extension of a nullable is not callable
-// yet, so it is refused at its declaration (placeholder SC001E).
+// yet, so it is refused at its declaration (placeholder SC380E).
 // A function-type target is an error too, not an internal one in CXXSpell.
 interface I { fn m(self) -> i32 }
 

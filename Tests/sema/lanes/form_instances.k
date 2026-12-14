@@ -81,14 +81,14 @@ fn main() -> i32 {
 // CHECK: form_instances.k:66:14: error [SC066E]: operands of '__builtin_simd_max' are different lane vector types: '__builtin_f32x4' and '__builtin_i32x4'
 // CHECK: form_instances.k:13:12: note [I900N]: in the instance made here, 'V' is '__builtin_f32x4'
 // CHECK: form_instances.k:67:14: error [SC066E]: '__builtin_simd_min' mixes '__builtin_f32x4' and 'f32': a scalar is not broadcast
-// CHECK: form_instances.k:68:14: error [SC001E]: '__builtin_m64x2' is not the mask of '__builtin_f32x4'
+// CHECK: form_instances.k:68:14: error [SC427E]: '__builtin_m64x2' is not the mask of '__builtin_f32x4'
 // CHECK: form_instances.k:21:12: note [I900N]: the mask of '__builtin_f32x4' is '__builtin_m32x4'
-// CHECK: form_instances.k:69:14: error [SC001E]: the index of '__builtin_simd_lookup' on '__builtin_f32x4' is an integer lane vector of 4 lanes of 32 bits; found '__builtin_u8x16'
-// CHECK: form_instances.k:70:14: error [SC001E]: the index of '__builtin_simd_lookup' on '__builtin_i32x4' is an integer lane vector of 4 lanes of 32 bits; found '__builtin_f32x4'
-// CHECK: form_instances.k:71:14: error [SC001E]: the result of '__builtin_simd_shuffle' has the operands' lane type 'f32'; '__builtin_i32x4' has 'i32'
-// CHECK: form_instances.k:72:14: error [SC001E]: '__builtin_u8x16' has 16 lanes; the index list has 4 elements
-// CHECK: form_instances.k:73:14: error [SC001E]: shuffle index 9 is out of range: the operands have 4 lanes each, so an index is 0 to 7
-// CHECK: form_instances.k:74:14: error [SC001E]: shuffle index 8 is out of range: the operands have 4 lanes each, so an index is 0 to 7
+// CHECK: form_instances.k:69:14: error [SC427E]: the index of '__builtin_simd_lookup' on '__builtin_f32x4' is an integer lane vector of 4 lanes of 32 bits; found '__builtin_u8x16'
+// CHECK: form_instances.k:70:14: error [SC427E]: the index of '__builtin_simd_lookup' on '__builtin_i32x4' is an integer lane vector of 4 lanes of 32 bits; found '__builtin_f32x4'
+// CHECK: form_instances.k:71:14: error [SC427E]: the result of '__builtin_simd_shuffle' has the operands' lane type 'f32'; '__builtin_i32x4' has 'i32'
+// CHECK: form_instances.k:72:14: error [SC421E]: '__builtin_u8x16' has 16 lanes; the index list has 4 elements
+// CHECK: form_instances.k:73:14: error [SC429E]: shuffle index 9 is out of range: the operands have 4 lanes each, so an index is 0 to 7
+// CHECK: form_instances.k:74:14: error [SC429E]: shuffle index 8 is out of range: the operands have 4 lanes each, so an index is 0 to 7
 // CHECK: form_instances.k:37:54: note [I900N]: in the instance made here, 'I' is 8
-// CHECK: form_instances.k:75:15: error [SC001E]: '__builtin_simd_lane' needs a lane vector or mask type; 'i32' is neither
-// CHECK: form_instances.k:76:15: error [SC001E]: '__builtin_simd_mask' needs a lane vector or mask type; 'i32' is neither
+// CHECK: form_instances.k:75:15: error [SC422E]: '__builtin_simd_lane' needs a lane vector or mask type; 'i32' is neither
+// CHECK: form_instances.k:76:15: error [SC422E]: '__builtin_simd_mask' needs a lane vector or mask type; 'i32' is neither

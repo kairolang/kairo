@@ -3,7 +3,7 @@
 // in a `var x: T::Node`, and a `T::Node` built in the body. A generic body
 // builds an associated type only through a constructor its bounds promise
 // (interfaces.md, Generic Bodies), so `type Node impl Default` is what
-// makes `T::Node{}` and `T::Node()` legal (without it they are SC001E,
+// makes `T::Node{}` and `T::Node()` legal (without it they are SC251E,
 // sema/check/assoc_type_body_errors.k). C++ value-initializes the witness's
 // member type.
 

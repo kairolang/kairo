@@ -4,7 +4,7 @@
 // `e`'s pointer depth, `unsafe` must match the OUTERMOST pointer's safety
 // (`unsafe **T` is an unsafe pointer to a safe `*T`), and a nullable `e`
 // needs the `?` (`var *y? = e`; `e: *T` is wrapped once, as 1.6 does). A
-// wrong marker is SC001E with a fix-it writing the right one; it does not
+// wrong marker is SC266E with a fix-it writing the right one; it does not
 // poison `y`, so later uses type normally and nothing cascades.
 //
 // Dependent types are decided on the type as written (as 1.6 does): with

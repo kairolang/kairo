@@ -1,6 +1,6 @@
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --allow-empty
 // CHECK-NOT: SC016W
-// CHECK-NOT: SC001W
+// CHECK-NOT: SC243W
 // CHECK-NOT: error
 //
 // An associated type's bounds are its requires clause. On a plain alias a
@@ -12,7 +12,7 @@
 // that check existed); a generic associated type is required too, as a
 // generic alias of its arity (Tests/codegen/witness/assoc_generic.k). The clause's
 // subject is the declaration's own name, not a use: no readability lint
-// (SC001W) for it.
+// (SC243W) for it.
 
 interface Display { fn show(const self) -> i32 }
 interface Graph {

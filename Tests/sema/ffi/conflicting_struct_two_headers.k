@@ -8,7 +8,7 @@
 // second definition, naming the member that is not imported, with a note at
 // the definition Kairo keeps. Two IDENTICAL definitions (ha.h and hc.h) are
 // one entity, but every imported header shares one C++ translation unit at
-// codegen, so each is still a redefinition: R001E at type check.
+// codegen, so each is still a redefinition: R094E at type check.
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo -I %S/inputs/conflicting_struct %S/inputs/conflicting_struct/main.k --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=DIFF
@@ -18,6 +18,6 @@
 // DIFF-NOT: Internal Compiler Error
 
 // RUN: { %kairo -I %S/inputs/conflicting_struct %S/inputs/conflicting_struct/main_same.k --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=SAME
-// SAME-DAG: {{h[ac]}}.h:1:16: error [R001E]: 'Pt' is defined by two imported headers
-// SAME-DAG: {{h[ac]}}.h:2:19: error [R001E]: 'pt_get' is defined by two imported headers
+// SAME-DAG: {{h[ac]}}.h:1:16: error [R094E]: 'Pt' is defined by two imported headers
+// SAME-DAG: {{h[ac]}}.h:2:19: error [R094E]: 'pt_get' is defined by two imported headers
 // SAME-NOT: R073E

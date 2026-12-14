@@ -15,9 +15,9 @@ fn main() -> i32 { return 0 }
 // RUN: (cd %t.d/w2 && rmdir %t.d/w2 && %kairo --working-dir=%S --type-check-only %s)
 // RUN: (cd %t.d/w3 && rmdir %t.d/w3 && %kairo --init; echo "exit=$?") 2>&1 | %FileCheck %s --check-prefix=INIT
 // CHECK-NOT: Internal Compiler Error
-// CHECK: error [U001E]: cannot read the current directory '{{.*}}w1': it was removed or is not accessible
+// CHECK: error [U036E]: cannot read the current directory '{{.*}}w1': it was removed or is not accessible
 // CHECK-NOT: Internal Compiler Error
 // CHECK: exit=1
 // INIT-NOT: Internal Compiler Error
-// INIT: error [U001E]: cannot read the current directory '{{.*}}w3': it was removed or is not accessible
+// INIT: error [U036E]: cannot read the current directory '{{.*}}w3': it was removed or is not accessible
 // INIT: exit=1

@@ -41,15 +41,15 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="warning ["
 //
-// CHECK: unsafe_subscript_receiver.k:33:9: warning [SC001W]: 'op []' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
+// CHECK: unsafe_subscript_receiver.k:33:9: warning [SC469W]: 'op []' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_subscript_receiver.k":{33:9-33:9}:"(unsafe "
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_subscript_receiver.k":{33:14-33:14}:")"
-// CHECK-NEXT: unsafe_subscript_receiver.k:21:5: note [SC001N]: the unsafe overload is declared here
-// CHECK: unsafe_subscript_receiver.k:34:17: warning [SC001W]: 'op []' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
+// CHECK-NEXT: unsafe_subscript_receiver.k:21:5: note [SC469N]: the unsafe overload is declared here
+// CHECK: unsafe_subscript_receiver.k:34:17: warning [SC469W]: 'op []' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_subscript_receiver.k":{34:17-34:17}:"(unsafe "
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_subscript_receiver.k":{34:22-34:22}:")"
-// CHECK-NEXT: unsafe_subscript_receiver.k:21:5: note [SC001N]: the unsafe overload is declared here
-// CHECK: unsafe_subscript_receiver.k:35:9: warning [SC001W]: 'op []=' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
+// CHECK-NEXT: unsafe_subscript_receiver.k:21:5: note [SC469N]: the unsafe overload is declared here
+// CHECK: unsafe_subscript_receiver.k:35:9: warning [SC469W]: 'op []=' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_subscript_receiver.k":{35:9-35:9}:"(unsafe "
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_subscript_receiver.k":{35:14-35:14}:")"
-// CHECK-NEXT: unsafe_subscript_receiver.k:21:5: note [SC001N]: the unsafe overload is declared here
+// CHECK-NEXT: unsafe_subscript_receiver.k:21:5: note [SC469N]: the unsafe overload is declared here

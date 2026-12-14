@@ -38,23 +38,23 @@ fn refused(a: __builtin_f32x4, i: __builtin_i32x4, m: __builtin_m32x4) {
     // CHECK: conversions.k:[[@LINE+2]]:14: error [SC027E]: cannot convert '__builtin_m32x4' to '__builtin_f32x4': a mask converts to integer lanes only
     // CHECK: conversions.k:[[@LINE+1]]:14: note [I900N]: pick lanes with '__builtin_simd_select', or convert through '__builtin_i32x4'
     var e4 = m as __builtin_f32x4
-    // CHECK: conversions.k:[[@LINE+1]]:31: error [SC001E]: '__builtin_f32x4' has 4 lanes; the literal has 3 elements
+    // CHECK: conversions.k:[[@LINE+1]]:31: error [SC421E]: '__builtin_f32x4' has 4 lanes; the literal has 3 elements
     var e5: __builtin_f32x4 = [1.0, 2.0, 3.0]
-    // CHECK: conversions.k:[[@LINE+2]]:14: error [SC001E]: '__builtin_f32x4' has no constructor
+    // CHECK: conversions.k:[[@LINE+2]]:14: error [SC423E]: '__builtin_f32x4' has no constructor
     // CHECK: conversions.k:[[@LINE+1]]:14: note [I900N]: write a list literal, or '__builtin_simd_splat<__builtin_f32x4>(x)'
     var e6 = __builtin_f32x4(1.0, 2.0, 3.0, 4.0)
-    // CHECK: conversions.k:[[@LINE+2]]:14: error [SC001E]: a lane of '__builtin_f32x4' has no address
+    // CHECK: conversions.k:[[@LINE+2]]:14: error [SC420E]: a lane of '__builtin_f32x4' has no address
     // CHECK: conversions.k:[[@LINE+1]]:14: note [I900N]: take '&v', or copy the lane into a variable
     var e7 = &a[1]
     // CHECK: conversions.k:[[@LINE+1]]:16: error [SC291E]: index 4 is out of range for '__builtin_f32x4', which has 4 lanes
     var e8 = a[4]
-    // CHECK: conversions.k:[[@LINE+1]]:14: error [SC001E]: '__builtin_bitcast' does not take a mask; write 'm as __builtin_i32x4'
+    // CHECK: conversions.k:[[@LINE+1]]:14: error [SC439E]: '__builtin_bitcast' does not take a mask; write 'm as __builtin_i32x4'
     var e9 = __builtin_bitcast<__builtin_i32x4, __builtin_m32x4>(m)
 }
 
 fn patterns(a: __builtin_f32x4) -> i32 {
     match a {
-        // CHECK: conversions.k:[[@LINE+2]]:14: error [SC001E]: a value of type '__builtin_f32x4' cannot be matched against a constant pattern
+        // CHECK: conversions.k:[[@LINE+2]]:14: error [SC485E]: a value of type '__builtin_f32x4' cannot be matched against a constant pattern
         // CHECK: conversions.k:[[@LINE+1]]:14: note [I900N]: compare with '==' and reduce with '__builtin_simd_all'
         case 1.0 { return 1 }
         default { return 0 }

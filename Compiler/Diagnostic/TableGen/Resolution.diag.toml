@@ -774,6 +774,9 @@ group = "redeclaration"
     make the signature match the declaration exactly, or add the declaration to the type body.
     """
 
+    [R031.N]
+    explain = "Points at the parameter whose type reads a constant that is not decided yet, which cannot take part in the match."
+
 [R032]
 brief = "wrong number of generic arguments"
 group = "generics"
@@ -2067,4 +2070,192 @@ group = "imports"
 
     remove the visibility: `import std::io`. To re-export a module, put the import at file or
     module scope.
+    """
+
+[R090]
+brief = "unsafe 'ffi' export beside a safe function of the same name"
+group = "redeclaration"
+
+    [R090.E]
+    explain = """
+    # an unsafe 'ffi' export beside a safe function of its name
+
+    an 'ffi' export has an unmangled name that a C or C++ caller spells without any Kairo
+    qualification. when an unsafe export and a safe function share a name, a caller cannot tell
+    which of the two a spelling means, because the safe/unsafe split exists only in Kairo. the
+    unsafe export is rejected.
+
+    ## how to fix
+
+    rename the unsafe export, or drop the safe function of the same name.
+    """
+
+    [R090.N]
+    explain = "Points at the safe function of the same name."
+
+[R091]
+brief = "a plain function has the signature of a C++ function a header declares"
+group = "redeclaration"
+
+    [R091.E]
+    explain = """
+    # a plain function redeclares an imported C++ function
+
+    a function declared in Kairo with the name and signature of a C++ function that an imported
+    header declares in a namespace or class is a second declaration of that function, and a
+    plain function cannot redeclare it. the declaration is rejected.
+
+    ## how to fix
+
+    define the function with its qualified name, as in `fn ns::name(...)`, so the definition
+    belongs to the C++ declaration, or give the Kairo function another name.
+    """
+
+    [R091.N]
+    explain = "Points at the C++ declaration."
+
+[R092]
+brief = "a C++ import would bind the name 'std'"
+group = "imports"
+
+    [R092.E]
+    explain = """
+    # a C++ import would bind 'std'
+
+    the name `std` is Kairo's standard library. importing the C++ namespace `std` (or writing
+    `as std` on any C++ import) would bind that name to something else, so it is rejected.
+
+    ```kairo
+    import cxx::std              // error R092E
+    import cxx::std as cstd      // ok
+    ```
+
+    ## how to fix
+
+    import the C++ name under another name with `as`.
+    """
+
+[R093]
+brief = "a C++ namespace imported with '*'"
+group = "imports"
+
+    [R093.E]
+    explain = """
+    # a C++ namespace cannot be imported with '*'
+
+    a C++ namespace is open: any header can add names to it, and a glob over it would take
+    each name once per header that opens it. a wildcard import of a C++ namespace is rejected.
+
+    ```kairo
+    import cxx::std::*           // error R093E
+    import cxx::std::{vector}    // ok
+    ```
+
+    ## how to fix
+
+    name each item: `import cxx::std::{a, b}`.
+    """
+
+[R094]
+brief = "a name defined twice by imported headers"
+group = "ffi"
+
+    [R094.E]
+    explain = """
+    # an imported name is defined by two headers
+
+    two imported C or C++ headers define the same record or name. every header a program
+    imports is compiled into one translation unit, where two definitions are a redefinition
+    even when their members agree. when the members differ the error is R073E instead.
+
+    ## how to fix
+
+    import only one of the headers, put one of the definitions in a namespace, or give one of
+    them a different name.
+    """
+
+[R095]
+brief = "a C macro is not visible to the file"
+group = "ffi"
+
+    [R095.E]
+    explain = """
+    # a C macro is not visible to the file
+
+    `NAME!` reads the C macro `NAME` as the headers the file imports see it. the macro is not
+    visible when the last of those headers to mention it undefines it, or when only a header
+    the file does not import (or the compiler's predefined macros) defines it. the use is
+    rejected.
+
+    ## how to fix
+
+    import the header that defines the macro, or define the constant in Kairo.
+    """
+
+    [R095.N]
+    explain = "Points at the definition or undefinition the file's headers do or do not reach."
+
+[R096]
+brief = "a C macro cannot be used as an integer constant"
+group = "ffi"
+
+    [R096.E]
+    explain = """
+    # a C macro is not an integer constant
+
+    `NAME!` reads a C macro as an integer constant. a function-like macro, a macro whose body
+    is empty, a string, floating or boolean value, an expression that overflows its C type or
+    divides by zero, and a macro that expands one of those has no integer value, and the use
+    is rejected. the message says which.
+
+    ## how to fix
+
+    use a macro whose body is an integer constant expression, or write the value in Kairo.
+    """
+
+    [R096.N]
+    explain = "Points at the macro's definition."
+
+[R097]
+brief = "a C macro is redefined by a header the file does not import"
+group = "ffi"
+
+    [R097.W]
+    explain = """
+    # a C macro is redefined by a header the file does not import
+
+    the macro's definition in the headers the file imports is the newest the file sees, but a
+    header the file does not import redefines or undefines it later. a program that included
+    that header would see another value. the use takes the definition the imported headers
+    give.
+
+    ## how to fix
+
+    import the header that redefines the macro if its value is the one meant, or use the
+    constant under another name.
+    """
+
+    [R097.N]
+    explain = "Points at the redefinition and at the definition used."
+
+[R120]
+brief = "a toolchain library has no directory in this build"
+group = "imports"
+
+    [R120.E]
+    explain = """
+    # a toolchain library has no directory in this build
+
+    The file imports a toolchain library (such as `os` or `sys`), but the build found no directory
+    for it, so the import cannot resolve. The message names the library, the directory it looked
+    for and the flag that supplies one.
+
+    ```kairo
+    import os::env      // error R120E when no 'os' directory was found
+    ```
+
+    ## how to fix
+
+    pass the flag the message names (for example `--os-dir=<dir>`), or install the toolchain with
+    its library directory.
     """

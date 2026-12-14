@@ -4,7 +4,7 @@
 /// nullability or `const` are two overloads, though one was almost
 /// certainly meant to be the other: the comparison that says so, shared
 /// by the checks that warn about it, and the check for a bodiless free
-/// function (SC001W).
+/// function (SC488W).
 ///
 ///   \detail
 ///     ParamNearMiss compares parameter lists from a starting index: 1 for
@@ -24,7 +24,7 @@
 ///     and `*T?` are two types), so a call that picks F type-checks and then
 ///     has nothing to link to. The warning is at F, with a fix-it rewriting
 ///     F's differing parameter types to the definition's and a note at the
-///     definition; `@no_warn(SC001W)` on F keeps a deliberate pair (one
+///     definition; `@no_warn(SC488W)` on F keeps a deliberate pair (one
 ///     defined in another file on purpose).
 ///
 ///     Skipped: an F with `ffi` linkage or imported from a header (its body
@@ -430,7 +430,7 @@ pub class BodilessNearMissCheck {
 
         var *def = unwrap!(pick)
         var w = self.sc->diag->report(
-            DiagID::SC001W,
+            DiagID::SC488W,
             f->name.range.start,
             f"'{name}' is declared without a body and defined nowhere in this file; the definition of '{name}' differs from it only in pointer nullability or 'const', so it is another overload and a call that picks this declaration has nothing to link to",
         )
@@ -458,7 +458,7 @@ pub class BodilessNearMissCheck {
         )
 
         w.note(
-            DiagCode(DiagID::SC001N),
+            DiagCode(DiagID::SC488N),
             def->name.range.start,
             "the definition; to declare it, take exactly its parameters",
         )->child_first(def->name.range)

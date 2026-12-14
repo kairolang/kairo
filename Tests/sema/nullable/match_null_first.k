@@ -1,5 +1,5 @@
 // A match on `T?` answers null in its
-// FIRST arm, `case null` alone and unguarded, or it is an error (SC001E):
+// FIRST arm, `case null` alone and unguarded, or it is an error (SC254E):
 // with a fix-it inserting the arm when there is none (statement form), a
 // note at a `case null` that is out of place, guarded or in an
 // alternation. A later `case null` after a first one is an error of its

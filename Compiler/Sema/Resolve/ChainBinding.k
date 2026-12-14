@@ -301,7 +301,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             var at     = if (head != &null) => (head->range) else => n->range
             var nm     = decl_name(a.decl, self.sc->ctx)
             var b = self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC460E,
                 at.start,
                 f"'offsetof' needs a concrete type; '{nm}' is a type parameter",
             )
@@ -393,7 +393,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         var tu   = TypeUtil(self.sc)
         var kind = if (hit != &null) => (tu.str(hit)) else => "a nullable"
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC461E,
             st->range.start,
             f"'offsetof' cannot pass through '{kind}': it is not at a fixed place in the object",
         )

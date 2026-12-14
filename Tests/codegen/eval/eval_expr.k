@@ -1,6 +1,6 @@
 // `eval e` as an expression (EVAL.md §0): C++ computes `e` in place, at
 // compile time, so it is an eval context (a run-time variable in it is
-// SC001E). `eval { ... }` in a function body has no meaning yet: SC116E.
+// SC192E). `eval { ... }` in a function body has no meaning yet: SC116E.
 eval fn sq(x: i32) -> i32 { return x * x }
 
 fn main() -> i32 {

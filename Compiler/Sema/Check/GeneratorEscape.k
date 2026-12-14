@@ -674,7 +674,7 @@ pub class GeneratorEscapeCheck derives RecursiveASTVisitor<GeneratorEscapeCheck>
 
         var at = at_e->range
         var d = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC484E,
             at.start,
             f"a {kind} that {borrows} {what}, but {dies}",
         )

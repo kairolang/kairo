@@ -1,4 +1,4 @@
-// `assert static` is retired: S001E with a fix-it that rewrites the two
+// `assert static` is retired: S117E with a fix-it that rewrites the two
 // words to `eval assert`. The rest parses as an eval assert, so nothing
 // cascades. `eval assert` and the run-time `assert` still compile.
 
@@ -18,8 +18,8 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s
-// CHECK: assert_static_retired.k:10:5: error [S001E]: 'assert static' is not a statement: write 'eval assert'
+// CHECK: assert_static_retired.k:10:5: error [S117E]: 'assert static' is not a statement: write 'eval assert'
 // CHECK-NEXT: fix-it:{{.*}}:{10:5-10:18}:"eval assert"
-// CHECK: assert_static_retired.k:13:1: error [S001E]: 'assert static' is not a statement: write 'eval assert'
+// CHECK: assert_static_retired.k:13:1: error [S117E]: 'assert static' is not a statement: write 'eval assert'
 // CHECK-NEXT: fix-it:{{.*}}:{13:1-13:14}:"eval assert"
 // CHECK-NOT: error

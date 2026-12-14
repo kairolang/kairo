@@ -2707,3 +2707,67 @@ group = "ast"
 
     remove the keyword, or declare the type as a `class`.
     """
+
+[S115]
+brief = "a file has one '@set_file_target'"
+group = "ast"
+
+    [S115.E]
+    explain = """
+    # a second '@set_file_target' in a file
+
+    `@set_file_target` sets the target features of the whole file, so a file can carry only one. The
+    note points at the first.
+
+    ```kairo
+    @set_file_target("avx2")
+    @set_file_target("fma")      // error S115E
+    ```
+
+    ## how to fix
+
+    merge the features into one string: `@set_file_target("avx2,fma")`.
+    """
+
+[S116]
+brief = "'@set_file_target' is not the first item of a file"
+group = "ast"
+
+    [S116.E]
+    explain = """
+    # '@set_file_target' is not the first item of a file
+
+    The file's target features decide what `defined!` and the file's conditional imports see, so the
+    attribute must come before any declaration, import or statement. Only comments and blank lines
+    may stand before it.
+
+    ```kairo
+    import std::io
+    @set_file_target("avx2")     // error S116E
+    ```
+
+    ## how to fix
+
+    move the attribute to the top of the file, above everything but comments.
+    """
+
+[S117]
+brief = "'assert static' is not a statement"
+group = "stmt"
+
+    [S117.E]
+    explain = """
+    # 'assert static' is not a statement
+
+    A compile-time assertion is spelled `eval assert`. `assert static` is not a spelling of it. The
+    compiler parses the line as `eval assert` so later errors do not cascade.
+
+    ```kairo
+    assert static sizeof!(u32) == 4     // error S117E
+    eval assert sizeof!(u32) == 4       // fine
+    ```
+
+    ## how to fix
+
+    apply the fix-it, or write `eval assert`.
+    """

@@ -447,7 +447,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
     priv fn _file_target_misplaced(self, e: *AnnotationEntry) {
         var an = LangAttrs::quoted(LangAttrs::set_file_target())
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::S116E,
             e->range.start,
             an + " is the first item of a file",
         )
@@ -721,7 +721,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         if decl_has_ffi_linkage(d) {
             var an = LangAttrs::quoted(nm)
             var b = self.sc->diag->report(
-                DiagID::SC001W,
+                DiagID::SC495W,
                 e->range.start,
                 an.copy() + " has no effect on a record with ffi linkage: its fields are stored in declared order already",
             )
@@ -2153,7 +2153,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         }
 
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC496E,
             at.start,
             f"'{name}' is used but no file defines it; {why}",
         )

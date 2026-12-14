@@ -49,11 +49,11 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK: slice_pushed_by_callee.k:40:11: error [SC001E]: a slice that borrows a temporary is stored by 'add' past the call, but the temporary is destroyed at the end of the statement
+// CHECK: slice_pushed_by_callee.k:40:11: error [SC484E]: a slice that borrows a temporary is stored by 'add' past the call, but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: slice_pushed_by_callee.k:40:11: note [I900N]: the slice borrows this temporary
-// CHECK: slice_pushed_by_callee.k:41:11: error [SC001E]: a slice that borrows a temporary is stored by 'add' past the call, but the temporary is destroyed at the end of the statement
+// CHECK: slice_pushed_by_callee.k:41:11: error [SC484E]: a slice that borrows a temporary is stored by 'add' past the call, but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: slice_pushed_by_callee.k:41:11: note [I900N]: the slice borrows this temporary
-// CHECK: slice_pushed_by_callee.k:42:14: error [SC001E]: a slice that borrows a temporary is stored by 'put' past the call, but the temporary is destroyed at the end of the statement
+// CHECK: slice_pushed_by_callee.k:42:14: error [SC484E]: a slice that borrows a temporary is stored by 'put' past the call, but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: slice_pushed_by_callee.k:42:14: note [I900N]: the slice borrows this temporary
-// CHECK: slice_pushed_by_callee.k:46:12: error [SC001E]: a slice that borrows a temporary is stored by 'enroll' past the call, but the temporary is destroyed at the end of the statement
+// CHECK: slice_pushed_by_callee.k:46:12: error [SC484E]: a slice that borrows a temporary is stored by 'enroll' past the call, but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: slice_pushed_by_callee.k:46:12: note [I900N]: the slice borrows this temporary

@@ -11,5 +11,5 @@ fn main() -> i32 { return 0 }
 // RUN: test -z "$(find %t.d/c1 -type d -name mod 2>/dev/null)"
 // RUN: env KAIRO_NO_CACHE=1 %kairo %s --incremental-sema --cache-dir %t.d/c2 -o %t.d/p2 2>&1 | %FileCheck %s --check-prefix=ENV --allow-empty
 // RUN: test -z "$(find %t.d/c2 -type d -name mod 2>/dev/null)"
-// FLAG: warning [U001W]: --incremental-sema ignored: --no-cache bypasses every persistent cache
+// FLAG: warning [U037W]: --incremental-sema ignored: --no-cache bypasses every persistent cache
 // ENV-NOT: ignored

@@ -2271,7 +2271,7 @@ pub class <T: type> StmtParse {
             // as the `eval assert` it stands for so nothing cascades
             var words = start_range | self.dyn()->current_ptr()->range
             var b = self.dyn()->diag->report(
-                DiagID::S001E,
+                DiagID::S117E,
                 start_range.start,
                 "'assert static' is not a statement: write 'eval assert'",
             )

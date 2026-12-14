@@ -30,13 +30,13 @@ fn operands(a: __builtin_f32x4, i: __builtin_i32x4, p: *f32, f: f32, c: __builti
 }
 
 fn type_args(a: __builtin_f32x4, b: __builtin_f32x4) {
-    // CHECK: diag_texts.k:[[@LINE+2]]:14: error [SC001E]: '__builtin_simd_splat' takes a type argument; '4' is a value
+    // CHECK: diag_texts.k:[[@LINE+2]]:14: error [SC425E]: '__builtin_simd_splat' takes a type argument; '4' is a value
     // CHECK-NEXT: diag_texts.k:[[@LINE+1]]:14: note [I900N]: '__builtin_simd_splat' is written '__builtin_simd_splat<V>(x)'
     var t1 = __builtin_simd_splat<4>(1.0)
-    // CHECK: diag_texts.k:[[@LINE+2]]:14: error [SC001E]: '__builtin_simd_lane_count' needs a lane vector or mask type; 'i32' is neither
+    // CHECK: diag_texts.k:[[@LINE+2]]:14: error [SC422E]: '__builtin_simd_lane_count' needs a lane vector or mask type; 'i32' is neither
     // CHECK-NEXT: diag_texts.k:[[@LINE+1]]:14: note [I900N]: guard the generic with 'requires __builtin_simd_is_vector<V>()'
     var t2 = __builtin_simd_lane_count<i32>()
-    // CHECK: diag_texts.k:[[@LINE+2]]:{{[0-9]+}}: error [SC001E]: a shuffle index is an integer constant; '2.0' is a float
+    // CHECK: diag_texts.k:[[@LINE+2]]:{{[0-9]+}}: error [SC430E]: a shuffle index is an integer constant; '2.0' is a float
     // CHECK-NOT: takes run-time indices
     var t3 = __builtin_simd_shuffle<__builtin_f32x4>(a, b, [0, 1, 2.0, 3])
 }

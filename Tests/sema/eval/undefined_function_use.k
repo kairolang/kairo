@@ -47,12 +47,12 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK: undefined_function_use.k:32:22: error [SC001E]: 'sq' is used but no file defines it; an eval function is evaluated from its body
+// CHECK: undefined_function_use.k:32:22: error [SC496E]: 'sq' is used but no file defines it; an eval function is evaluated from its body
 // CHECK: undefined_function_use.k:11:{{[0-9]+}}: note [{{[A-Z0-9]+}}]: 'sq' is forward-declared here and never defined
-// CHECK: undefined_function_use.k:37:12: error [SC001E]: 'tw' is used but no file defines it; an eval function is evaluated from its body
+// CHECK: undefined_function_use.k:37:12: error [SC496E]: 'tw' is used but no file defines it; an eval function is evaluated from its body
 // CHECK: undefined_function_use.k:12:{{[0-9]+}}: note [{{[A-Z0-9]+}}]: 'tw' is forward-declared here and never defined
-// CHECK: undefined_function_use.k:38:12: error [SC001E]: 'conv' is used but no file defines it; each instance of a member template is made from its body
+// CHECK: undefined_function_use.k:38:12: error [SC496E]: 'conv' is used but no file defines it; each instance of a member template is made from its body
 // CHECK: undefined_function_use.k:13:{{[0-9]+}}: note [{{[A-Z0-9]+}}]: 'conv' is forward-declared here and never defined
-// CHECK: undefined_function_use.k:39:12: error [SC001E]: 'conv' is used but no file defines it; each instance of a member template is made from its body
-// CHECK: undefined_function_use.k:40:10: error [SC001E]: 'free_eval' is used but no file defines it; an eval function is evaluated from its body
+// CHECK: undefined_function_use.k:39:12: error [SC496E]: 'conv' is used but no file defines it; each instance of a member template is made from its body
+// CHECK: undefined_function_use.k:40:10: error [SC496E]: 'free_eval' is used but no file defines it; an eval function is evaluated from its body
 // CHECK: undefined_function_use.k:27:{{[0-9]+}}: note [{{[A-Z0-9]+}}]: 'free_eval' is forward-declared here and never defined

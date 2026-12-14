@@ -5,7 +5,7 @@
 // `x` is non-null (on null the program ended): `x + 1` after `var v =
 // unwrap!(x)` needs no check. It is no panic site: a plain function with
 // no `panic` specifier and no `try` uses it. A place unwraps to an lvalue
-// (`unwrap!(f).v = 4`). Errors: a non-nullable operand (SC001E, fix-its
+// (`unwrap!(f).v = 4`). Errors: a non-nullable operand (SC260E, fix-its
 // removing `unwrap!(` and `)`); the grammar's are in
 // parser/grammar/unwrap_intrinsic.k. The loop pre-scan knows `unwrap!(e)`
 // is a value.

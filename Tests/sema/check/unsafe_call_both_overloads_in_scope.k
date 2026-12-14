@@ -24,12 +24,12 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="warning ["
 //
-// CHECK: unsafe_call_both_overloads_in_scope.k:10:34: warning [SC001W]: 'bar' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
+// CHECK: unsafe_call_both_overloads_in_scope.k:10:34: warning [SC469W]: 'bar' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_call_both_overloads_in_scope.k":{10:34-10:34}:"unsafe "
-// CHECK-NEXT: unsafe_call_both_overloads_in_scope.k:8:1: note [SC001N]: the unsafe overload is declared here
-// CHECK: unsafe_call_both_overloads_in_scope.k:15:13: warning [SC001W]: 'bar' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
+// CHECK-NEXT: unsafe_call_both_overloads_in_scope.k:8:1: note [SC469N]: the unsafe overload is declared here
+// CHECK: unsafe_call_both_overloads_in_scope.k:15:13: warning [SC469W]: 'bar' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_call_both_overloads_in_scope.k":{15:13-15:13}:"unsafe "
-// CHECK-NEXT: unsafe_call_both_overloads_in_scope.k:8:1: note [SC001N]: the unsafe overload is declared here
-// CHECK: unsafe_call_both_overloads_in_scope.k:18:21: warning [SC001W]: 'bar' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
+// CHECK-NEXT: unsafe_call_both_overloads_in_scope.k:8:1: note [SC469N]: the unsafe overload is declared here
+// CHECK: unsafe_call_both_overloads_in_scope.k:18:21: warning [SC469W]: 'bar' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_call_both_overloads_in_scope.k":{18:21-18:21}:"unsafe "
-// CHECK-NEXT: unsafe_call_both_overloads_in_scope.k:8:1: note [SC001N]: the unsafe overload is declared here
+// CHECK-NEXT: unsafe_call_both_overloads_in_scope.k:8:1: note [SC469N]: the unsafe overload is declared here

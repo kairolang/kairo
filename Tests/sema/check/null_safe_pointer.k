@@ -4,7 +4,7 @@
 //
 //
 // The error is a
-// placeholder code (SC001E) until the monthly sweep; every position, the
+// placeholder code (SC259E) until the monthly sweep; every position, the
 // note and the fix-it are in null_into_safe_pointer.k.
 
 fn main() -> i32 {

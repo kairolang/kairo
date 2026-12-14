@@ -41,36 +41,36 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 //
-// CHECK: unsafe_call_needs_prefix.k:26:13: error [SC001E]: 'say' is declared 'unsafe': the call must be prefixed with 'unsafe'
+// CHECK: unsafe_call_needs_prefix.k:26:13: error [SC467E]: 'say' is declared 'unsafe': the call must be prefixed with 'unsafe'
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_call_needs_prefix.k":{26:13-26:13}:"unsafe "
-// CHECK-NEXT: unsafe_call_needs_prefix.k:7:1: note [SC001N]: declared 'unsafe' here
-// CHECK: unsafe_call_needs_prefix.k:27:20: error [SC001E]: 'say' is declared 'unsafe': the call must be prefixed with 'unsafe'
+// CHECK-NEXT: unsafe_call_needs_prefix.k:7:1: note [SC467N]: declared 'unsafe' here
+// CHECK: unsafe_call_needs_prefix.k:27:20: error [SC467E]: 'say' is declared 'unsafe': the call must be prefixed with 'unsafe'
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_call_needs_prefix.k":{27:20-27:20}:"unsafe "
-// CHECK-NEXT: unsafe_call_needs_prefix.k:7:1: note [SC001N]: declared 'unsafe' here
-// CHECK: unsafe_call_needs_prefix.k:28:20: error [SC001E]: 'say' is declared 'unsafe': the call must be prefixed with 'unsafe'
+// CHECK-NEXT: unsafe_call_needs_prefix.k:7:1: note [SC467N]: declared 'unsafe' here
+// CHECK: unsafe_call_needs_prefix.k:28:20: error [SC467E]: 'say' is declared 'unsafe': the call must be prefixed with 'unsafe'
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_call_needs_prefix.k":{28:20-28:20}:"unsafe "
-// CHECK-NEXT: unsafe_call_needs_prefix.k:7:1: note [SC001N]: declared 'unsafe' here
-// CHECK: unsafe_call_needs_prefix.k:29:15: error [SC001E]: 'say' is declared 'unsafe': the call must be prefixed with 'unsafe'
+// CHECK-NEXT: unsafe_call_needs_prefix.k:7:1: note [SC467N]: declared 'unsafe' here
+// CHECK: unsafe_call_needs_prefix.k:29:15: error [SC467E]: 'say' is declared 'unsafe': the call must be prefixed with 'unsafe'
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_call_needs_prefix.k":{29:15-29:15}:"unsafe "
-// CHECK-NEXT: unsafe_call_needs_prefix.k:7:1: note [SC001N]: declared 'unsafe' here
-// CHECK: unsafe_call_needs_prefix.k:30:18: error [SC001E]: 'say' is declared 'unsafe': the call must be prefixed with 'unsafe'
+// CHECK-NEXT: unsafe_call_needs_prefix.k:7:1: note [SC467N]: declared 'unsafe' here
+// CHECK: unsafe_call_needs_prefix.k:30:18: error [SC467E]: 'say' is declared 'unsafe': the call must be prefixed with 'unsafe'
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_call_needs_prefix.k":{30:18-30:18}:"unsafe "
-// CHECK-NEXT: unsafe_call_needs_prefix.k:7:1: note [SC001N]: declared 'unsafe' here
-// CHECK: unsafe_call_needs_prefix.k:31:14: error [SC001E]: 'say' is declared 'unsafe': the call must be prefixed with 'unsafe'
+// CHECK-NEXT: unsafe_call_needs_prefix.k:7:1: note [SC467N]: declared 'unsafe' here
+// CHECK: unsafe_call_needs_prefix.k:31:14: error [SC467E]: 'say' is declared 'unsafe': the call must be prefixed with 'unsafe'
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_call_needs_prefix.k":{31:14-31:14}:"unsafe "
-// CHECK-NEXT: unsafe_call_needs_prefix.k:7:1: note [SC001N]: declared 'unsafe' here
-// CHECK: unsafe_call_needs_prefix.k:32:14: error [SC001E]: 'say' is declared 'unsafe': the call must be prefixed with 'unsafe'
+// CHECK-NEXT: unsafe_call_needs_prefix.k:7:1: note [SC467N]: declared 'unsafe' here
+// CHECK: unsafe_call_needs_prefix.k:32:14: error [SC467E]: 'say' is declared 'unsafe': the call must be prefixed with 'unsafe'
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_call_needs_prefix.k":{32:14-32:14}:"unsafe "
-// CHECK-NEXT: unsafe_call_needs_prefix.k:7:1: note [SC001N]: declared 'unsafe' here
-// CHECK: unsafe_call_needs_prefix.k:33:5: error [SC001E]: 'say' is declared 'unsafe': the call must be prefixed with 'unsafe'
+// CHECK-NEXT: unsafe_call_needs_prefix.k:7:1: note [SC467N]: declared 'unsafe' here
+// CHECK: unsafe_call_needs_prefix.k:33:5: error [SC467E]: 'say' is declared 'unsafe': the call must be prefixed with 'unsafe'
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_call_needs_prefix.k":{33:5-33:5}:"unsafe "
-// CHECK-NEXT: unsafe_call_needs_prefix.k:7:1: note [SC001N]: declared 'unsafe' here
-// CHECK: unsafe_call_needs_prefix.k:35:13: error [SC001E]: 'get' is declared 'unsafe': the call must be prefixed with 'unsafe'
+// CHECK-NEXT: unsafe_call_needs_prefix.k:7:1: note [SC467N]: declared 'unsafe' here
+// CHECK: unsafe_call_needs_prefix.k:35:13: error [SC467E]: 'get' is declared 'unsafe': the call must be prefixed with 'unsafe'
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_call_needs_prefix.k":{35:13-35:13}:"unsafe "
-// CHECK-NEXT: unsafe_call_needs_prefix.k:11:31: note [SC001N]: declared 'unsafe' here
-// CHECK: unsafe_call_needs_prefix.k:36:13: error [SC001E]: 'U' is declared 'unsafe': the call must be prefixed with 'unsafe'
+// CHECK-NEXT: unsafe_call_needs_prefix.k:11:31: note [SC467N]: declared 'unsafe' here
+// CHECK: unsafe_call_needs_prefix.k:36:13: error [SC467E]: 'U' is declared 'unsafe': the call must be prefixed with 'unsafe'
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_call_needs_prefix.k":{36:13-36:13}:"unsafe "
-// CHECK-NEXT: unsafe_call_needs_prefix.k:12:31: note [SC001N]: declared 'unsafe' here
-// CHECK: unsafe_call_needs_prefix.k:37:34: error [SC001E]: 'say' is declared 'unsafe': the call must be prefixed with 'unsafe'
+// CHECK-NEXT: unsafe_call_needs_prefix.k:12:31: note [SC467N]: declared 'unsafe' here
+// CHECK: unsafe_call_needs_prefix.k:37:34: error [SC467E]: 'say' is declared 'unsafe': the call must be prefixed with 'unsafe'
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_call_needs_prefix.k":{37:34-37:34}:"unsafe "
-// CHECK-NEXT: unsafe_call_needs_prefix.k:7:1: note [SC001N]: declared 'unsafe' here
+// CHECK-NEXT: unsafe_call_needs_prefix.k:7:1: note [SC467N]: declared 'unsafe' here

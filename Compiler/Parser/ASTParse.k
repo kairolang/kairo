@@ -3326,7 +3326,7 @@ pub class ASTParse
 
         if !self.tu->file_target_at.is_invalid() {
             var b = self.diag->report(
-                DiagID::SC001E,
+                DiagID::S115E,
                 at.start,
                 "a file has one " + an,
             )
@@ -3343,7 +3343,7 @@ pub class ASTParse
 
         if !first {
             var b = self.diag->report(
-                DiagID::SC001E,
+                DiagID::S116E,
                 at.start,
                 an + " is the first item of a file",
             )
@@ -3534,7 +3534,7 @@ pub class ASTParse
         self.tu->global_alloc_at = whole
     }
 
-    /// SC001E for an `@set_global_allocator` the annotation buffer
+    /// SC139E for an `@set_global_allocator` the annotation buffer
     /// took (not at file scope, or after another attribute's
     /// target): it applies to nothing there, and dropping it would
     /// leave the program on System without a word.

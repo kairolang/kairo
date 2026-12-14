@@ -38,8 +38,8 @@ fn main() -> i32 {
 // ON: dispatch: on
 // OFF: dispatch: off
 // BAD: sometimes
-// KMRT: error [U001E]: --cpu-dispatch=runtime cannot be combined with --kernel-mode
-// KMRT: note [U001N]: kernel mode builds no vector code
+// KMRT: error [U033E]: --cpu-dispatch=runtime cannot be combined with --kernel-mode
+// KMRT: note [U033N]: kernel mode builds no vector code
 // ARGS: -D__kairo_env_musl__=1 -D__kairo_cpu_dispatch__=1
 // KM-NOT: cpu_dispatch
 // KM: -D__kairo_env_musl__=1

@@ -4,7 +4,7 @@
 // them to agree). `@unwind` takes it off one function, so a C++ exception
 // may pass through that frame; `@no_unwind` keeps it on even under
 // -funwind, which takes it off everything else. Both on one function is
-// SC001E. A C++ declaration imported with `ffi` is C++'s, never touched.
+// SC267E. A C++ declaration imported with `ffi` is C++'s, never touched.
 // The run tests are Tests/codegen/exceptions/.
 
 class C {

@@ -29,9 +29,9 @@ class Ptr {
 
 @target("avx2")
 fn hot(p: *__builtin_f32x8) {
-    // CHECK: lanes_implicit.k:[[@LINE+1]]:13: error [SC001E]: '__builtin_f32x8' is passed by value between 'hot' (built with 'avx') and 'W' (built without)
+    // CHECK: lanes_implicit.k:[[@LINE+1]]:13: error [SC436E]: '__builtin_f32x8' is passed by value between 'hot' (built with 'avx') and 'W' (built without)
     var w = W(*p)
-    // CHECK: lanes_implicit.k:[[@LINE+1]]:10: error [SC001E]: 'W' is passed by value between 'hot' (built with 'avx') and 'op +' (built without)
+    // CHECK: lanes_implicit.k:[[@LINE+1]]:10: error [SC436E]: 'W' is passed by value between 'hot' (built with 'avx') and 'op +' (built without)
     *p = w + w
     var q = Ptr(p)
     var h = Hot(*p)

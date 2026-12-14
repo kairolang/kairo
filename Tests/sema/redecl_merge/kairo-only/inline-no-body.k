@@ -1,7 +1,7 @@
 // NO ORACLE: C++ accepts an inline declaration that is never defined until
 // something odr-uses it. In Kairo `inline` puts the body in the interface,
 // so a declaration without one would be declared inline in C++ with a
-// definition nowhere: R001E at the declaration, whether or not it is used.
+// definition nowhere: R062E at the declaration, whether or not it is used.
 //
 // EXPECT-ERROR: 14: inline-without-body
 // EXPECT-ERROR: 17: inline-without-body

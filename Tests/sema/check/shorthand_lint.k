@@ -1,6 +1,6 @@
 // The shorthand lint. A `var` /
 // `const` / `static` binding with NO annotation and NO shorthand whose
-// inferred type is nullable or a pointer is SC001W, with the fix-it that
+// inferred type is nullable or a pointer is SC226W, with the fix-it that
 // writes the shorthand (sema/check/ShorthandLint.k):
 //   - `T?`: "'x' is nullable; write 'x?' so it reads as one", `?` after
 //     the name;

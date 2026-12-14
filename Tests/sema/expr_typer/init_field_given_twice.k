@@ -44,11 +44,11 @@ fn once() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo --type-check-only %s 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK: init_field_given_twice.k:22:23: error [SC001E]: field 't' of 'S' is given twice
-// CHECK-NEXT: init_field_given_twice.k:22:17: note [SC001N]: first given here
-// CHECK: init_field_given_twice.k:28:{{[0-9]+}}: error [SC001E]: field 't' of 'S' is given twice
-// CHECK-NEXT: init_field_given_twice.k:28:{{[0-9]+}}: note [SC001N]: first given here
-// CHECK: init_field_given_twice.k:32:29: error [SC001E]: field 'x' of 'P' is given twice
-// CHECK-NEXT: init_field_given_twice.k:32:17: note [SC001N]: first given here
-// CHECK: init_field_given_twice.k:36:31: error [SC001E]: field 'k' of 'G' is given twice
-// CHECK-NEXT: init_field_given_twice.k:36:19: note [SC001N]: first given here
+// CHECK: init_field_given_twice.k:22:23: error [SC489E]: field 't' of 'S' is given twice
+// CHECK-NEXT: init_field_given_twice.k:22:17: note [SC489N]: first given here
+// CHECK: init_field_given_twice.k:28:{{[0-9]+}}: error [SC489E]: field 't' of 'S' is given twice
+// CHECK-NEXT: init_field_given_twice.k:28:{{[0-9]+}}: note [SC489N]: first given here
+// CHECK: init_field_given_twice.k:32:29: error [SC489E]: field 'x' of 'P' is given twice
+// CHECK-NEXT: init_field_given_twice.k:32:17: note [SC489N]: first given here
+// CHECK: init_field_given_twice.k:36:31: error [SC489E]: field 'k' of 'G' is given twice
+// CHECK-NEXT: init_field_given_twice.k:36:19: note [SC489N]: first given here

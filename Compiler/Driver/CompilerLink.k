@@ -210,7 +210,7 @@ extend CompilerInstance {
             var which = if "address" in lk->sanitizers => ("-fsanitize-address")
                         else => ("-fsanitize-thread")
             self._diag->report(
-                DiagID::U001W,
+                DiagID::U034W,
                 f"--heaplib=kairo has no effect with {which}: the sanitizer's runtime provides malloc, free and operator new, and Kairo's own allocations stay on mimalloc",
             ).emit()
         }
@@ -220,7 +220,7 @@ extend CompilerInstance {
         var *cg = &self.invocation()->codegen
         if cg->lto_set && cg->lto != "off" && !self.invocation()->lto_supported() {
             self._diag->report(
-                DiagID::U001W,
+                DiagID::U035W,
                 f"--lto={cg->lto} has no effect for {self.invocation()->target.describe()}: link-time optimization is built only for ELF targets with an operating system and its C library",
             ).emit()
         }

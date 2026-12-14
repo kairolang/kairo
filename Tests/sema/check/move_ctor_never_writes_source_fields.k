@@ -1,4 +1,4 @@
-// SC001W fires only for a class whose value holds an address its
+// SC377W fires only for a class whose value holds an address its
 // destructor could release: a pointer field, directly or inside a by-value
 // field whose type has no destructor of its own. A move constructor that
 // only reads `other` in a class of trivially destroyed non-pointer fields

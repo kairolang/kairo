@@ -4,14 +4,14 @@
 // first item of the file.
 
 module inner {
-    // CHECK: file_line_nested.k:[[@LINE+2]]:5: error [SC001E]: '@set_file_target' is the first item of a file
+    // CHECK: file_line_nested.k:[[@LINE+2]]:5: error [S116E]: '@set_file_target' is the first item of a file
     // CHECK: file_line_nested.k:[[@LINE+1]]:5: note [I900N]: only comments and blank lines may stand before it
     @set_file_target("avx2")
     fn g() { }
 }
 
 fn main() -> i32 {
-    // CHECK: file_line_nested.k:[[@LINE+1]]:5: error [SC001E]: '@set_file_target' is the first item of a file
+    // CHECK: file_line_nested.k:[[@LINE+1]]:5: error [S116E]: '@set_file_target' is the first item of a file
     @set_file_target("avx2")
     return 0
 }

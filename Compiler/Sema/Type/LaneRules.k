@@ -828,7 +828,7 @@ pub class LaneOps {
         }
 
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC420E,
             use->range.start,
             f"a lane of '{v->spelling()}' has no address",
         )
@@ -879,7 +879,7 @@ pub class LaneOps {
         }
 
         self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC421E,
             lit->range.start,
             f"'{v->spelling()}' has {v->lanes} lanes; the literal has {count} elements",
         ).first(lit->range)->emit()
@@ -1258,8 +1258,9 @@ pub class LaneForm {
 pub class LaneFormFault {
     pub var msg:  string
     pub var note: string
-    /// The rule's code: SC066E for mixed lane types and a scalar beside a vector, SC001E otherwise.
-    pub var code: DiagCode = DiagCode(DiagID::SC001E)
+    /// The rule's code: SC066E for mixed lane types and a scalar beside a vector, SC425E for a
+    /// value written where the type goes, SC422E otherwise.
+    pub var code: DiagCode = DiagCode(DiagID::SC422E)
 }
 
 pub fn lane_form_fault(tu:         *TypeUtil,
@@ -1276,6 +1277,7 @@ pub fn lane_form_fault(tu:         *TypeUtil,
     if te != &null && te->is_value {
         out.msg  = f"'{name}' takes a type argument; '{tu->str(t)}' is a value"
         out.note = f"'{name}' is written '{name}{_form_syntax(k)}'"
+        out.code = DiagCode(DiagID::SC425E)
         return out
     }
 
@@ -1339,7 +1341,7 @@ extend LaneOps {
         f.name = name.copy()
         if lane_shape_of(name).reserved {
             var b = self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC423E,
                 n->range.start,
                 f"'{name}' has no constructor",
             )
@@ -1386,7 +1388,7 @@ extend LaneOps {
                         else => (f"takes {want} " + (if (want == 1) => ("argument")
                                                      else => "arguments"))
             self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC424E,
                 n->range.start,
                 f"'{name}' {takes}; found {argc}",
             ).first(n->range)->emit()
@@ -1396,7 +1398,7 @@ extend LaneOps {
 
         if targs->size() > 1 {
             self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC424E,
                 n->range.start,
                 f"'{name}' takes one type argument; found {targs->size()}",
             ).first(callee->range)->emit()
@@ -1425,7 +1427,7 @@ extend LaneOps {
         var fault = lane_form_fault(self.tu, f.kind, name, t)
         if fault.msg.size() > 0 {
             var b = self.sc->diag->report(
-                DiagID::SC001E,
+                fault.code.copy(),
                 callee->range.start,
                 fault.msg.copy(),
             )
@@ -1447,7 +1449,7 @@ extend LaneOps {
     /// The form-spelling error for a form written without the type argument it needs.
     priv fn _report_written(self, n: *Expr, k: LaneFormKind, const name: string) {
         self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC425E,
             n->range.start,
             f"'{name}' is written '{name}{_form_syntax(k)}'",
         ).first(n->range)->emit()
@@ -1458,7 +1460,7 @@ extend LaneOps {
     /// value is read.
     pub fn report_type_query_as_value(self, at: *Expr, const name: string) {
         self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC426E,
             at->range.start,
             f"'{name}' names a type and cannot be used as a value",
         ).first(at->range)->emit()
@@ -1477,7 +1479,7 @@ extend LaneOps {
         }
 
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            fault.code.copy(),
             at.start,
             fault.msg.copy(),
         )
@@ -1604,7 +1606,7 @@ extend LaneOps {
             var *vl? = as_lane(v)
             if vl == &null {
                 var b = self.sc->diag->report(
-                    DiagID::SC001E,
+                    DiagID::SC427E,
                     n->range.start,
                     f"'{f->name}' takes a mask and two lane vectors or masks; found '{self.tu->str(types[1])}'",
                 )
@@ -1618,7 +1620,7 @@ extend LaneOps {
             var *mask? = lane_mask_of(self.sc, unwrap!(vl))
             if as_lane(types[0]) != as_lane(mask) && types[0] != &null {
                 var b = self.sc->diag->report(
-                    DiagID::SC001E,
+                    DiagID::SC427E,
                     args[0]->range.start,
                     f"'{self.tu->str(types[0])}' is not the mask of '{self.tu->str(v)}'",
                 )
@@ -1647,7 +1649,7 @@ extend LaneOps {
         var *ml? = as_lane(m)
         if ml == &null || !ml->is_mask {
             self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC422E,
                 args[0]->range.start,
                 f"'{f->name}' needs a mask type; '{self.tu->str(types[0])}' is not one",
             ).first(args[0]->range)->emit()
@@ -1790,7 +1792,7 @@ extend LaneOps {
             || il->lane_bits() != vl->lane_bits()
             || il->lanes != vl->lanes {
             self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC427E,
                 args[1]->range.start,
                 f"the index of '{f->name}' on '{vl->spelling()}' is an integer lane vector of {vl->lanes} lanes of {vl->lane_bits()} bits; found '{self.tu->str(types[1])}'",
             ).first(args[1]->range)->emit()
@@ -1818,7 +1820,7 @@ extend LaneOps {
             }
 
             self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC427E,
                 args[0]->range.start,
                 f"'{f->name}' takes two lane vectors or masks; found '{self.tu->str(types[0])}'",
             ).first(args[0]->range)->emit()
@@ -1846,7 +1848,7 @@ extend LaneOps {
                               want,
                           ).ok) => (f"a shuffle of masks gives a mask: write '{want}'")
                           else => (f"a shuffle of masks gives a mask of {vl->lane_bits()}-bit lanes; '{rl->spelling()}' is not one")
-                self.sc->diag->report(DiagID::SC001E, at.start, msg).first(at)->emit()
+                self.sc->diag->report(DiagID::SC427E, at.start, msg).first(at)->emit()
                 n->poison()
                 return &null
             }
@@ -1855,7 +1857,7 @@ extend LaneOps {
                 var have = self.tu->str(lane_elem_of(self.sc, unwrap!(rl)))
                 var lane = self.tu->str(lane_elem_of(self.sc, vl))
                 self.sc->diag->report(
-                    DiagID::SC001E,
+                    DiagID::SC427E,
                     at.start,
                     f"the result of '{f->name}' has the operands' lane type '{lane}'; '{rl->spelling()}' has '{have}'",
                 ).first(at)->emit()
@@ -1867,7 +1869,7 @@ extend LaneOps {
         var *lit? = dyn_cast_if_present<ListLiteralExpr>(strip_parens(args[2]))
         if lit == &null {
             self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC428E,
                 args[2]->range.start,
                 f"the indices of '{f->name}' are written as a list literal",
             ).first(args[2]->range)->emit()
@@ -1877,7 +1879,7 @@ extend LaneOps {
 
         if rl != &null && lit->elements.size() != (rl->lanes as usize) {
             self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC421E,
                 args[2]->range.start,
                 f"'{rl->spelling()}' has {rl->lanes} lanes; the index list has {lit->elements.size()} elements",
             ).first(args[2]->range)->emit()
@@ -1912,7 +1914,7 @@ extend LaneOps {
             }
 
             self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC429E,
                 e->range.start,
                 f"shuffle index {ce.str(c)} is out of range: the operands have {limit / 2} lanes each, so an index is 0 to {limit - 1}",
             ).first(e->range)->emit()
@@ -1926,7 +1928,7 @@ extend LaneOps {
 
         if src == LaneIndexSource::EvalCall {
             self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC430E,
                 e->range.start,
                 "a shuffle index is an integer constant the compiler computes itself; this one calls an 'eval fn'",
             ).first(e->range)->emit()
@@ -1936,7 +1938,7 @@ extend LaneOps {
         var text = self.sc->ctx->get_spelling(e->range)
         if isa_and_present<FloatingLiteralExpr>(strip_parens(e)) || self.tu->is_float(e->type_) {
             self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC430E,
                 e->range.start,
                 f"a shuffle index is an integer constant; '{text}' is a float",
             ).first(e->range)->emit()
@@ -1944,7 +1946,7 @@ extend LaneOps {
         }
 
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC430E,
             e->range.start,
             f"a shuffle index is an integer constant; '{text}' is a run-time value",
         )

@@ -24,6 +24,6 @@ fn main() -> i32 { return 0 }
 
 // An explicit --lto is a warning there.
 // RUN: { %kairo %s --target=x86_64-unknown-none-elf --freestanding -O3 --lto=thin --print-ld-args 2>&1 || true; } | %FileCheck %s --check-prefix=WARN
-// WARN: warning [U001W]: --lto=thin has no effect for x86_64-{{.*}}none-elf: link-time optimization is built only for ELF targets with an operating system and its C library
+// WARN: warning [U035W]: --lto=thin has no effect for x86_64-{{.*}}none-elf: link-time optimization is built only for ELF targets with an operating system and its C library
 // RUN: %if sysroot-x86_64-windows-gnu %{ { %kairo %s --target=x86_64-windows-gnu -O3 --lto=full --print-ld-args 2>&1 || true; } | %FileCheck %s --check-prefix=WARNW %}
-// WARNW: warning [U001W]: --lto=full has no effect for {{.*}}windows-gnu: link-time
+// WARNW: warning [U035W]: --lto=full has no effect for {{.*}}windows-gnu: link-time

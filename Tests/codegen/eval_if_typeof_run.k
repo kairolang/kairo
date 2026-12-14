@@ -7,7 +7,7 @@
 // Tests/sema/check/eval_if_typeof_dependent.k.
 // Not covered: a member-name error (ChainBinding, R025E) in a NON-dependent
 // untaken branch is still reported; type errors there are not.
-// The diag block must stay empty: no SC094E / U001E on the comparison, no
+// The diag block must stay empty: no SC094E / SC271E on the comparison, no
 // error from an unselected branch.
 
 class A { pub var x: u32 = 0 }

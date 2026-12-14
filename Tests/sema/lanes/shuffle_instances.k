@@ -22,9 +22,9 @@ fn main() -> i32 {
 }
 
 // --- lit wiring ---
-// CHECK: shuffle_instances.k:18:13: error [SC001E]: shuffle index 9 is out of range: the operands have 4 lanes each, so an index is 0 to 7
+// CHECK: shuffle_instances.k:18:13: error [SC429E]: shuffle index 9 is out of range: the operands have 4 lanes each, so an index is 0 to 7
 // CHECK: shuffle_instances.k:12:59: note [I900N]: in the instance made here, 'I' is 9
-// CHECK: shuffle_instances.k:19:13: error [SC001E]: shuffle index -1 is out of range: the operands have 4 lanes each, so an index is 0 to 7
+// CHECK: shuffle_instances.k:19:13: error [SC429E]: shuffle index -1 is out of range: the operands have 4 lanes each, so an index is 0 to 7
 // CHECK: shuffle_instances.k:12:59: note [I900N]: in the instance made here, 'I' is -1
-// CHECK: shuffle_instances.k:20:13: error [SC001E]: a shuffle index is an integer constant the compiler computes itself; this one calls an 'eval fn'
+// CHECK: shuffle_instances.k:20:13: error [SC430E]: a shuffle index is an integer constant the compiler computes itself; this one calls an 'eval fn'
 // CHECK: shuffle_instances.k:12:59: note [I900N]: in the instance made here, 'I' is computed by an 'eval fn'

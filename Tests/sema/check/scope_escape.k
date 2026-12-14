@@ -1,5 +1,5 @@
 // A pointer from an open allocator scope that visibly outlives it is
-// SC001W (sema/check/ScopeEscapeCheck.k). Positives: returned, stored to a
+// SC225W (sema/check/ScopeEscapeCheck.k). Positives: returned, stored to a
 // static, stored to a local of an outer block, stored through a parameter.
 // Negatives (no warning): the same pointer kept in a local of the scope's
 // own block, freed inside it, returned when no scope is open, passed to a

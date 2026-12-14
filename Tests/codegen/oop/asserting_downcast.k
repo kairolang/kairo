@@ -6,7 +6,7 @@
 // message is built at compile time (the cast as written, the target and
 // static types, the site) and written by rt/crash.c, which then aborts:
 // SIGABRT, status 134, nothing after it runs. Every asserting downcast
-// warns (SC001W placeholder) with a fix-it appending the `?` that makes it
+// warns (SC253W placeholder) with a fix-it appending the `?` that makes it
 // the checked form.
 
 import std::io::println

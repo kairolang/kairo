@@ -18,11 +18,11 @@ import cxx::nope
 import cxx::std::vector::iterator
 // CHECK: cxx_overlay_import_errors.k:[[@LINE+1]]:1: error [R053E]: 'cxx' cannot be imported on its own: its one member is 'std'; import a name from 'cxx::std'
 import cxx
-// CHECK: cxx_overlay_import_errors.k:[[@LINE+1]]:13: error [R001E]: 'import cxx::std' would bind 'std', which names Kairo's standard library; import the C++ name under another name with 'as'
+// CHECK: cxx_overlay_import_errors.k:[[@LINE+1]]:13: error [R092E]: 'import cxx::std' would bind 'std', which names Kairo's standard library; import the C++ name under another name with 'as'
 import cxx::std
-// CHECK: cxx_overlay_import_errors.k:[[@LINE+1]]:1: error [R001E]: 'cxx::std' is a C++ namespace and cannot be imported with '*': name each item, as in 'import cxx::std::{a, b}'
+// CHECK: cxx_overlay_import_errors.k:[[@LINE+1]]:1: error [R093E]: 'cxx::std' is a C++ namespace and cannot be imported with '*': name each item, as in 'import cxx::std::{a, b}'
 import cxx::std::*
-// CHECK: cxx_overlay_import_errors.k:[[@LINE+1]]:{{[0-9]+}}: error [R001E]: 'cxx::std' is a C++ namespace and cannot be imported with '*'
+// CHECK: cxx_overlay_import_errors.k:[[@LINE+1]]:{{[0-9]+}}: error [R093E]: 'cxx::std' is a C++ namespace and cannot be imported with '*'
 import cxx::std::{vector as V3, *}
 pub import cxx::std::vector as V2
 

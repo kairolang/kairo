@@ -144,7 +144,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
     priv fn _warn_unsafe_operator(self, f: *FunctionDecl) {
         var sym = OperatorFacts::symbol(f)
         var b = self.sc->diag->report(
-            DiagID::SC001W,
+            DiagID::SC487W,
             f->range.start,
             f"an unsafe operator is not called by operator syntax, not even in an unsafe block or 'unsafe (a {sym} b)': call it as 'unsafe a.op{sym}(b)', or 'a.op{sym}(b)' inside an unsafe block",
         )
@@ -153,7 +153,7 @@ pub class OperatorSignatureCheck derives RecursiveASTVisitor<OperatorSignatureCh
         var *g? = decl_safe_namesake_of(f)
         if g != &null {
             b.note(
-                DiagCode(DiagID::SC001N),
+                DiagCode(DiagID::SC487N),
                 unwrap!(g)->range.start,
                 f"operator syntax calls this safe 'op {sym}'",
             )->child_first(unwrap!(g)->range)

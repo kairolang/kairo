@@ -13,11 +13,11 @@
 // RUN: %FileCheck %s < %t.bv.txt
 // RUN: %FileCheck %s --check-prefix=BUILD < %t.bv.txt
 
-// CHECK: detail.k:3:8: error [R001E]: 'twice' has the signature of the C++ function 'lib::detail::twice' a header declares; a plain function cannot redeclare it, define it with its qualified name
+// CHECK: detail.k:3:8: error [R091E]: 'twice' has the signature of the C++ function 'lib::detail::twice' a header declares; a plain function cannot redeclare it, define it with its qualified name
 // CHECK: fix-it:{{.*}}detail.k":{3:8-3:8}:"lib::detail::"
 
 // BUILD-NOT: CL001E
-// BUILD: error [R001E]
+// BUILD: error [R091E]
 // BUILD-NOT: CL001E
 
 // RUN: cd %t.d && %kairo %S/inputs/cxx_ns_file_twin/ok/lib/detail.k -I %S/inputs/cxx_ns_file_twin/ok -c -o %t.ok.o 2>&1 | %FileCheck %s --check-prefix=OK --allow-empty

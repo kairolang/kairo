@@ -22,13 +22,13 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="warning ["
 //
-// CHECK: unsafe_operator_calls.k:8:5: warning [SC001W]: an unsafe operator is not called by operator syntax, not even in an unsafe block or 'unsafe (a + b)': call it as 'unsafe a.op+(b)', or 'a.op+(b)' inside an unsafe block
-// CHECK: unsafe_operator_calls.k:15:13: error [SC001E]: 'op +' is declared 'unsafe': the call must be prefixed with 'unsafe'
+// CHECK: unsafe_operator_calls.k:8:5: warning [SC487W]: an unsafe operator is not called by operator syntax, not even in an unsafe block or 'unsafe (a + b)': call it as 'unsafe a.op+(b)', or 'a.op+(b)' inside an unsafe block
+// CHECK: unsafe_operator_calls.k:15:13: error [SC467E]: 'op +' is declared 'unsafe': the call must be prefixed with 'unsafe'
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_operator_calls.k":{15:13-15:13}:"unsafe "
-// CHECK-NEXT: unsafe_operator_calls.k:8:5: note [SC001N]: declared 'unsafe' here
-// CHECK: unsafe_operator_calls.k:16:13: error [SC001E]: 'op +' is declared 'unsafe': operator syntax never calls it, not even in unsafe scope; call it as 'unsafe x.op+(...)'
-// CHECK-NEXT: unsafe_operator_calls.k:8:5: note [SC001N]: declared 'unsafe' here
-// CHECK: unsafe_operator_calls.k:17:22: error [SC001E]: 'op +' is declared 'unsafe': operator syntax never calls it, not even in unsafe scope; call it as 'unsafe x.op+(...)'
-// CHECK-NEXT: unsafe_operator_calls.k:8:5: note [SC001N]: declared 'unsafe' here
-// CHECK: unsafe_operator_calls.k:18:21: error [SC001E]: 'op +' is declared 'unsafe': operator syntax never calls it, not even in unsafe scope; call it as 'unsafe x.op+(...)'
-// CHECK-NEXT: unsafe_operator_calls.k:8:5: note [SC001N]: declared 'unsafe' here
+// CHECK-NEXT: unsafe_operator_calls.k:8:5: note [SC467N]: declared 'unsafe' here
+// CHECK: unsafe_operator_calls.k:16:13: error [SC468E]: 'op +' is declared 'unsafe': operator syntax never calls it, not even in unsafe scope; call it as 'unsafe x.op+(...)'
+// CHECK-NEXT: unsafe_operator_calls.k:8:5: note [SC468N]: declared 'unsafe' here
+// CHECK: unsafe_operator_calls.k:17:22: error [SC468E]: 'op +' is declared 'unsafe': operator syntax never calls it, not even in unsafe scope; call it as 'unsafe x.op+(...)'
+// CHECK-NEXT: unsafe_operator_calls.k:8:5: note [SC468N]: declared 'unsafe' here
+// CHECK: unsafe_operator_calls.k:18:21: error [SC468E]: 'op +' is declared 'unsafe': operator syntax never calls it, not even in unsafe scope; call it as 'unsafe x.op+(...)'
+// CHECK-NEXT: unsafe_operator_calls.k:8:5: note [SC468N]: declared 'unsafe' here

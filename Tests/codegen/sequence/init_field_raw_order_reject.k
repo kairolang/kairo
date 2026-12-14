@@ -125,21 +125,21 @@ fn main() -> i32 {
 // GONE-NOT: init_field_raw_order_reject.k:77:{{[0-9]+}}: error
 //
 // A field's default; the global is built in place.
-// CHECK: init_field_raw_order_reject.k:41:49: error [SC001E]: this field cannot run in the order written
-// CHECK: init_field_raw_order_reject.k:41:38: note [SC001N]: written before it, but declared after it
+// CHECK: init_field_raw_order_reject.k:41:49: error [SC480E]: this field cannot run in the order written
+// CHECK: init_field_raw_order_reject.k:41:38: note [SC480N]: written before it, but declared after it
 // GONE-NOT: init_field_raw_order_reject.k:43:{{[0-9]+}}: error
 // A value with no storage of its own; a local of the same value has it.
-// CHECK: init_field_raw_order_reject.k:52:30: error [SC001E]: this field cannot run in the order written
-// CHECK: init_field_raw_order_reject.k:52:19: note [SC001N]: written before it, but declared after it; write the fields in declaration order, or initialize a local with this value: a local is built in the order written
-// CHECK: init_field_raw_order_reject.k:65:38: error [SC001E]: this field cannot run in the order written
-// CHECK: init_field_raw_order_reject.k:65:27: note [SC001N]: {{.*}}or initialize a local with this value
+// CHECK: init_field_raw_order_reject.k:52:30: error [SC480E]: this field cannot run in the order written
+// CHECK: init_field_raw_order_reject.k:52:19: note [SC480N]: written before it, but declared after it; write the fields in declaration order, or initialize a local with this value: a local is built in the order written
+// CHECK: init_field_raw_order_reject.k:65:38: error [SC480E]: this field cannot run in the order written
+// CHECK: init_field_raw_order_reject.k:65:27: note [SC480N]: {{.*}}or initialize a local with this value
 // A record with a base, a variant's payload, a constant evaluation and a
 // constructor's local: no local of the value is built field by field.
-// CHECK: init_field_raw_order_reject.k:82:34: error [SC001E]: this field cannot run in the order written
-// CHECK: init_field_raw_order_reject.k:82:23: note [SC001N]: written before it, but declared after it; write the fields in declaration order{{$}}
-// CHECK: init_field_raw_order_reject.k:87:40: error [SC001E]: this field cannot run in the order written
-// CHECK: init_field_raw_order_reject.k:87:29: note [SC001N]: written before it, but declared after it; write the fields in declaration order{{$}}
-// CHECK: init_field_raw_order_reject.k:94:37: error [SC001E]: this field cannot run in the order written
-// CHECK: init_field_raw_order_reject.k:94:18: note [SC001N]: written before it, but declared after it; write the fields in declaration order{{$}}
-// CHECK: init_field_raw_order_reject.k:101:35: error [SC001E]: this field cannot run in the order written
-// CHECK: init_field_raw_order_reject.k:101:24: note [SC001N]: written before it, but declared after it; write the fields in declaration order{{$}}
+// CHECK: init_field_raw_order_reject.k:82:34: error [SC480E]: this field cannot run in the order written
+// CHECK: init_field_raw_order_reject.k:82:23: note [SC480N]: written before it, but declared after it; write the fields in declaration order{{$}}
+// CHECK: init_field_raw_order_reject.k:87:40: error [SC480E]: this field cannot run in the order written
+// CHECK: init_field_raw_order_reject.k:87:29: note [SC480N]: written before it, but declared after it; write the fields in declaration order{{$}}
+// CHECK: init_field_raw_order_reject.k:94:37: error [SC480E]: this field cannot run in the order written
+// CHECK: init_field_raw_order_reject.k:94:18: note [SC480N]: written before it, but declared after it; write the fields in declaration order{{$}}
+// CHECK: init_field_raw_order_reject.k:101:35: error [SC480E]: this field cannot run in the order written
+// CHECK: init_field_raw_order_reject.k:101:24: note [SC480N]: written before it, but declared after it; write the fields in declaration order{{$}}

@@ -1,5 +1,5 @@
 // OperatorSemantics: a shift count that evaluates at compile time must be
-// in [0, W) (SC001E). At run time a count is taken modulo the register
+// in [0, W) (SC262E). At run time a count is taken modulo the register
 // width; a constant that large is a mistake, not a request for the modulo.
 
 eval K: i32 = 40

@@ -737,7 +737,7 @@ pub class FileImportIndex {
                     && row->spelling == segs[0]
                     && !self._res->has_root_spelled(row->spelling) {
                     self._diag->report(
-                        DiagCode(DiagID::R001E),
+                        DiagCode(DiagID::R120E),
                         id->range.start,
                         f"the '{row->spelling}' library is not available: no '{row->subdir}' directory was found for it; pass --{row->flag}=<dir>",
                     ).first(id->range)->emit()

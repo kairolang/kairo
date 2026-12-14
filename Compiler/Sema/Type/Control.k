@@ -1645,16 +1645,15 @@ pub class <T: type> ControlTyping {
 
     /// The initializer gives the field `spelled` of `nm` (a record, or a
     /// variant `E::V`) again at `at`; `first` is where it gave it before.
-    /// A variant's is part of its payload rule (SC131E); a record's has no
-    /// code of its own.
+    /// A variant's is part of its payload rule (SC131E); a record's is SC489E.
     priv fn _given_twice(self,
                          const spelled: string,
                          const nm:      string,
                          at:            SourceRange,
                          first:         SourceRange,
                          variant:       bool) {
-        var id   = DiagID::SC001E
-        var note = DiagID::SC001N
+        var id   = DiagID::SC489E
+        var note = DiagID::SC489N
         if variant {
             id   = DiagID::SC131E
             note = DiagID::SC131N

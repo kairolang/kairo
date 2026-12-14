@@ -297,7 +297,7 @@ pub class <T: type> PatternTyping {
         }
 
         var b = self.dyn()->sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC485E,
             p->range.start,
             f"a value of type '{self.dyn()->tu.str(canon_unqual(self.dyn()->tu.as_value(st)))}' cannot be matched against a constant pattern",
         )

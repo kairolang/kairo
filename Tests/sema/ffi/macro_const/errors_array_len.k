@@ -11,5 +11,5 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK: errors_array_len.k:8:20: error [R001E]: 'FLT' is a C macro that cannot be used as an integer constant: '1.5' is a floating constant
-// CHECK-NEXT: errors.h:4:9: note [R001N]: 'FLT' is defined here
+// CHECK: errors_array_len.k:8:20: error [R096E]: 'FLT' is a C macro that cannot be used as an integer constant: '1.5' is a floating constant
+// CHECK-NEXT: errors.h:4:9: note [R096N]: 'FLT' is defined here

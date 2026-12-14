@@ -3062,7 +3062,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         if k != LaneFormKind::Lane && k != LaneFormKind::Mask {
             self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC463E,
                 at.start,
                 f"'{sp}' is a value and cannot be used as a type",
             ).first(at)->emit()
@@ -3072,7 +3072,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         if n > 1 || seg0->generic_args.size() != 1 || is_null_addr(seg0->generic_args.get(0)->ty) {
             self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC425E,
                 ct->range.start,
                 f"'{sp}' is written '{sp}<T>'",
             ).first(ct->range)->emit()
@@ -3104,7 +3104,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         var *v? = as_lane(a)
         if v == &null {
             var b = self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC422E,
                 ct->range.start,
                 f"'{sp}' needs a lane vector or mask type; '{TypeUtil(self.sc).str(a->canonical)}' is neither",
             )
@@ -8059,14 +8059,14 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
             var *gp = gps[ix]
             var pn  = self.sc->ctx->get_spelling(gp->name)
             var b = self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC466E,
                 gp->range.start,
                 f"partial specialization of '{nm}' never names its generic parameter '{pn}' in its pattern, so '{pn}' cannot be deduced",
             )
 
             b.first(gp->range)
             b.note(
-                DiagCode(DiagID::SC001N),
+                DiagCode(DiagID::SC466N),
                 pat.start,
                 f"the pattern binds no argument to '{pn}'; this partial specialization would never be selected",
             )->child_first(pat)

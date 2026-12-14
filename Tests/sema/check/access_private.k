@@ -8,7 +8,7 @@
 // Access control is not left to clang (GitHub #93): without AccessCheck
 // --type-check-only would accept all four and only a full build report them,
 // as clang CL001E.
-// AccessCheck reports each (SC001E, a placeholder
+// AccessCheck reports each (SC242E, a placeholder
 // code), with a note at the member and a fix-it making it `pub`.
 // access_rules.k has the full rule set; codegen/oop/access_same_module.k
 // the same-file side, which must compile and run.

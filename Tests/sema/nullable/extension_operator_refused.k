@@ -6,7 +6,7 @@
 // relationals; unary and compound operators are typed on paths that still
 // read the value. A generic block and a library container's nullable are
 // not wired either. Each stays refused at its declaration (placeholder
-// SC001E), with the operator a record's nullable may declare beside them.
+// SC380E), with the operator a record's nullable may declare beside them.
 
 struct Plain { var c: i32 }
 

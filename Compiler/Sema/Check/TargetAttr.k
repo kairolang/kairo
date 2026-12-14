@@ -219,7 +219,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
     priv fn _not_in_line_file(self, at: SourceRange, const what: string) {
         var *tu = unwrap!(self.sc->tu)
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC431E,
             at.start,
             f"{what} cannot be declared in a file with '@set_file_target'",
         )
@@ -694,7 +694,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
         }
 
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC432E,
             at.start,
             f"{what} needs {quoted_list(self._named_of(adds, miss))} in the build's level on wasm32",
         )
@@ -963,7 +963,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
         var *c?   = self._caller()
         var named = self._named_need(d, need)
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC433E,
             n->range.start,
             f"call to {self._name(d)} needs {self._feature_phrase(named)}, which {self._name(c)} is not built with",
         )
@@ -1016,7 +1016,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
         var named = self._named_need(d, need)
         var who   = if (c != &null) => (self._name(c)) else => "this code"
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC433E,
             at.start,
             f"'{self._tu.decl_name(d)}' needs {self._feature_phrase(named)}; {who} is not built with it",
         )
@@ -1050,7 +1050,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
         var named = self._named_need(d, need)
         var who = if (self._at_file_scope()) => ("a global's initializer") else => self._name(c)
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC433E,
             at.start,
             f"{what} needs {self._feature_phrase(named)}, which {who} is not built with, and an implicit call cannot be marked 'unsafe'",
         )
@@ -1160,7 +1160,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
         if !dropped.is_empty() && !self._in_unsafe() {
             var named = self._named_need(d, dropped)
             var b = self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC434E,
                 at.start,
                 f"taking {self._name(d)} as a value drops its target features ({quoted_list(named)})",
             )
@@ -1195,7 +1195,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
 
         var ty = if (vt != &null) => (self._tu.str(vt)) else => self._tu.str(o.ty)
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC435E,
             at.start,
             f"{self._name(who)} is built with {quoted_list(diff)} and cannot convert to '{ty}', which passes its argument at the file's level",
         )
@@ -1244,7 +1244,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
             var without = if (diff[0] in there) => (self._file_name(null))
                           else => self._file_name(d)
             var b = self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC436E,
                 at.start,
                 f"{self._name(d)} {o.verb} '{self._tu.str(o.ty)}' by value, which needs {quoted_list(diff)} at the calling file's CPU level: '{with}' is built with {quoted_list(diff)} and '{without}' without",
             )
@@ -1352,7 +1352,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
             }
 
             var b = self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC436E,
                 at.start,
                 f"'{self._tu.str(o.ty)}' is passed by value between {self._name(hi)} (built with {quoted_list(diff)}) and {self._name(lo)} (built without)",
             )
@@ -1478,7 +1478,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
             var verb = if (isa<FunctionDecl>(d) || isa<VariableDecl>(d)) => ("mentions")
                        else => "holds"
             var b = self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC438E,
                 at.start,
                 f"'{name}' {verb} '{(*v)->spelling()}', whose alignment on this target depends on {quoted_list(diff)}: '{with}' is built with it and '{without}' without",
             )

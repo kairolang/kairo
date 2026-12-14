@@ -46,7 +46,7 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="warning ["
-// CHECK-DAG: wide_payload_warning.k:19:4: warning [SC001W]: panic payload 'Wide' is 16 bytes; one over 8 bytes makes every function whose panic set holds it return through memory
+// CHECK-DAG: wide_payload_warning.k:19:4: warning [SC482W]: panic payload 'Wide' is 16 bytes; one over 8 bytes makes every function whose panic set holds it return through memory
 // CHECK-DAG: wide_payload_warning.k:7:1: note [I900N]: 'Wide' is declared here; keep its bulky part behind a pointer to make it 8 bytes or less
-// CHECK-DAG: wide_payload_warning.k:27:4: warning [SC001W]: panic payload 'Fault' is 24 bytes
+// CHECK-DAG: wide_payload_warning.k:27:4: warning [SC482W]: panic payload 'Fault' is 24 bytes
 // CHECK-DAG: wide_payload_warning.k:8:1: note [I900N]: 'Fault' is declared here

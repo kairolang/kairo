@@ -1,6 +1,6 @@
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s
 //
-// What a composition rejects (SC001E placeholders until the sweep).
+// What a composition rejects (SC164E to SC169E).
 //
 // `+` of one requirement with two return types:
 // CHECK: interface_algebra_errors.k:35:25: error [SC167E]: 'goo' is required twice with the same parameters and different return types; one requirement cannot return both

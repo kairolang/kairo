@@ -50,19 +50,19 @@ fn main() -> i32 {
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
-// CHECK: slice_stored_by_callee.k:39:10: error [SC001E]: a slice that borrows a temporary is stored by 'keep' past the call, but the temporary is destroyed at the end of the statement
+// CHECK: slice_stored_by_callee.k:39:10: error [SC484E]: a slice that borrows a temporary is stored by 'keep' past the call, but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: slice_stored_by_callee.k:39:10: note [I900N]: the slice borrows this temporary
-// CHECK: slice_stored_by_callee.k:40:14: error [SC001E]: a slice that borrows a temporary is stored by 'keep_via' past the call, but the temporary is destroyed at the end of the statement
+// CHECK: slice_stored_by_callee.k:40:14: error [SC484E]: a slice that borrows a temporary is stored by 'keep_via' past the call, but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: slice_stored_by_callee.k:40:14: note [I900N]: the slice borrows this temporary
-// CHECK: slice_stored_by_callee.k:41:16: error [SC001E]: a slice that borrows a temporary is stored by 'keep_twice' past the call, but the temporary is destroyed at the end of the statement
+// CHECK: slice_stored_by_callee.k:41:16: error [SC484E]: a slice that borrows a temporary is stored by 'keep_twice' past the call, but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: slice_stored_by_callee.k:41:16: note [I900N]: the slice borrows this temporary
-// CHECK: slice_stored_by_callee.k:43:13: error [SC001E]: a slice that borrows a temporary is stored by 'put' past the call, but the temporary is destroyed at the end of the statement
+// CHECK: slice_stored_by_callee.k:43:13: error [SC484E]: a slice that borrows a temporary is stored by 'put' past the call, but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: slice_stored_by_callee.k:43:13: note [I900N]: the slice borrows this temporary
-// CHECK: slice_stored_by_callee.k:44:19: error [SC001E]: a slice that borrows a temporary is stored by 'put_inout' past the call, but the temporary is destroyed at the end of the statement
+// CHECK: slice_stored_by_callee.k:44:19: error [SC484E]: a slice that borrows a temporary is stored by 'put_inout' past the call, but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: slice_stored_by_callee.k:44:19: note [I900N]: the slice borrows this temporary
-// CHECK: slice_stored_by_callee.k:45:10: error [SC001E]: a slice that borrows a temporary is stored by 'keep' past the call, but the temporary is destroyed at the end of the statement
+// CHECK: slice_stored_by_callee.k:45:10: error [SC484E]: a slice that borrows a temporary is stored by 'keep' past the call, but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: slice_stored_by_callee.k:45:10: note [I900N]: the slice borrows this temporary
-// CHECK: slice_stored_by_callee.k:46:13: error [SC001E]: a 'Holder' that borrows a temporary initializes 'h', but the temporary is destroyed at the end of the statement
+// CHECK: slice_stored_by_callee.k:46:13: error [SC484E]: a 'Holder' that borrows a temporary initializes 'h', but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: slice_stored_by_callee.k:46:20: note [I900N]: the 'Holder' borrows this temporary
-// CHECK: slice_stored_by_callee.k:47:11: error [SC001E]: a slice that borrows a temporary is stored by 'set' past the call, but the temporary is destroyed at the end of the statement
+// CHECK: slice_stored_by_callee.k:47:11: error [SC484E]: a slice that borrows a temporary is stored by 'set' past the call, but the temporary is destroyed at the end of the statement
 // CHECK-NEXT: slice_stored_by_callee.k:47:11: note [I900N]: the slice borrows this temporary

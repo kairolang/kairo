@@ -399,7 +399,7 @@ fn writes(const c: __builtin_f32x4, m: __builtin_m32x4) {
     c[0] = 1.0
     // CHECK: lane_access.k:[[@LINE+1]]:5: error [SC071E]: cannot assign to a lane of a temporary '__builtin_f32x4'
     mk()[0] = 2.0
-    // CHECK: lane_access.k:[[@LINE+2]]:10: error [SC001E]: a lane of '__builtin_f32x4' has no address
+    // CHECK: lane_access.k:[[@LINE+2]]:10: error [SC420E]: a lane of '__builtin_f32x4' has no address
     // CHECK: note [I900N]: take '&v', or copy the lane into a variable
     bump(&a[0])
     var mm = m
@@ -411,9 +411,9 @@ fn literals(x: f32, i: i32) {
     var ok1: __builtin_f32x4 = [x, x + 1.0, 2.0, 3]
     var ok2: __builtin_m32x4 = [true, false, x > 0.0, true]
     var ok3: __builtin_i64x2 = [i, 7]
-    // CHECK: lane_access.k:[[@LINE+1]]:31: error [SC001E]: '__builtin_f32x4' has 4 lanes; the literal has 5 elements
+    // CHECK: lane_access.k:[[@LINE+1]]:31: error [SC421E]: '__builtin_f32x4' has 4 lanes; the literal has 5 elements
     var e1: __builtin_f32x4 = [1.0, 2.0, 3.0, 4.0, 5.0]
-    // CHECK: lane_access.k:[[@LINE+1]]:31: error [SC001E]: '__builtin_f32x4' has 4 lanes; the literal has 0 elements
+    // CHECK: lane_access.k:[[@LINE+1]]:31: error [SC421E]: '__builtin_f32x4' has 4 lanes; the literal has 0 elements
     var e2: __builtin_f32x4 = []
     // CHECK: lane_access.k:[[@LINE+1]]:32: error [SC028E]: cannot convert 'f64' to 'i32'
     var e3: __builtin_i32x4 = [1.5, 2, 3, 4]

@@ -20,13 +20,13 @@ priv fn narrow(v: __builtin_f32x4) -> f32 {
 }
 
 fn main() -> i32 {
-    // BASE: fn_value_inferred.k:[[@LINE+2]]:30: error [SC001E]: a function value of type '{{.*}}fn (__builtin_f32x8) -> f32' needs 'avx' at this file's CPU level
+    // BASE: fn_value_inferred.k:[[@LINE+2]]:30: error [SC435E]: a function value of type '{{.*}}fn (__builtin_f32x8) -> f32' needs 'avx' at this file's CPU level
     // BASE: fn_value_inferred.k:[[@LINE+1]]:30: note [I900N]: take the vector by pointer
     var g                  = hid
     var n                  = narrow
     var v: __builtin_f32x8
     var w: __builtin_f32x4
-    // BASE: fn_value_inferred.k:[[@LINE+1]]:13: error [SC001E]: a function value of type '{{.*}}fn (__builtin_f32x8) -> f32' needs 'avx' at this file's CPU level
+    // BASE: fn_value_inferred.k:[[@LINE+1]]:13: error [SC435E]: a function value of type '{{.*}}fn (__builtin_f32x8) -> f32' needs 'avx' at this file's CPU level
     var c = fn(x: __builtin_f32x8) -> f32 { return x[1] }
     return (g(v) + n(w) + c(v)) as i32
 }
@@ -39,7 +39,7 @@ priv fn tk(v: __builtin_f32x8) -> f32 {
 // A function built with the features the value lacks: the conversion error
 // alone, not a second report at the same binding.
 fn conv() -> i32 {
-    // BASE: fn_value_inferred.k:[[@LINE+2]]:20: error [SC001E]: 'tk' is built with 'avx' and cannot convert to '{{.*}}fn (__builtin_f32x8) -> f32', which passes its argument at the file's level
+    // BASE: fn_value_inferred.k:[[@LINE+2]]:20: error [SC435E]: 'tk' is built with 'avx' and cannot convert to '{{.*}}fn (__builtin_f32x8) -> f32', which passes its argument at the file's level
     // BASE: fn_value_inferred.k:[[@LINE+1]]:20: note [I900N]: take the vector by pointer
     var t = unsafe tk
     return 0

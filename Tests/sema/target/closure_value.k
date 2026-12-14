@@ -10,7 +10,7 @@
 @set_file_target("avx2")
 
 pub fn kern(a: *__builtin_f32x8) {
-    // CHECK: closure_value.k:[[@LINE+3]]:13: error [SC001E]: a function value of type '{{.*}}fn (__builtin_f32x8) -> __builtin_f32x8' needs 'avx' at this file's CPU level
+    // CHECK: closure_value.k:[[@LINE+3]]:13: error [SC435E]: a function value of type '{{.*}}fn (__builtin_f32x8) -> __builtin_f32x8' needs 'avx' at this file's CPU level
     // CHECK: closure_value.k:[[@LINE+2]]:13: note [I900N]: take the vector by pointer
     // CHECK: closure_value.k:[[@LINE+1]]:13: note [I900N]: a function value passes its arguments at the compile line's level; '@set_file_target' does not change that
     var f = fn (x: __builtin_f32x8) -> __builtin_f32x8 { return x + x }

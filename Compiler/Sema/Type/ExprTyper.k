@@ -1066,7 +1066,7 @@ pub class ExprTyper
                            else => (if (k == LaneFormKind::Lane
                                         || k == LaneFormKind::Mask) => (f"'{nm}' names a type and cannot be used as a value")
                                     else => f"'{nm}' is a builtin form and is only called")
-                self.fail(n, DiagID::SC001E, what)
+                self.fail(n, DiagID::SC426E, what)
                 return &null
             }
         }
@@ -2625,7 +2625,7 @@ pub class ExprTyper
         var what = if (set || isa_and_present<FunctionDecl>(d)) => ("is a function")
                    else => "holds a function"
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC493E,
             x->range.start,
             f"'{text}' {what}; did you mean to call it?",
         )

@@ -4864,6 +4864,7 @@ sema/incremental/replay.k	incr.sema	-
 sema/incremental/replay_aside.k	incr.sema	parse.recovery
 sema/incremental/replay_crlf.k	incr.sema	source.locations
 sema/incremental/replay_cxx.k	incr.sema	cxx.templates,layout.records
+sema/incremental/replay_edit_before_step.k	incr.sema	-
 sema/incremental/replay_free.k	incr.sema	generics.instantiation
 sema/incremental/replay_gated.k	incr.sema	cxx.headers,mod.import-forms,expr.overloads
 sema/incremental/replay_in_place.k	incr.sema	-

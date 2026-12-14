@@ -2876,12 +2876,12 @@ pub class EnumLayoutQuery {
         return true
     }
 
-    /// SC001W: the error type `a` of a panic set formed at `at` is `size`
+    /// SC482W: the error type `a` of a panic set formed at `at` is `size`
     /// bytes, past the 8 a register return holds beside the tag word.
     priv fn _warn_wide_payload(self, at: SourceRange, a: *Type, size: u64) {
         var an = self.tu.str(a)
         var b = self.sc->diag->report(
-            DiagID::SC001W,
+            DiagID::SC482W,
             at.start,
             f"panic payload '{an}' is {size} bytes; one over 8 bytes makes every function whose panic set holds it return through memory",
         )
@@ -3619,7 +3619,7 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
             var nm  = decl_name(f, self.sc->ctx)
             var *st = unwrap!(ch)->steps.get((n->path_start as usize) + i)
             var b = self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC483E,
                 st->range.start,
                 f"'offsetof' of '{nm}' cannot be taken at namespace scope: only the backend knows its record's layout, and '{nm}' is not public; take it in a function, or make '{nm}' 'pub'",
             )

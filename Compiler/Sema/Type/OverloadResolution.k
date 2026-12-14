@@ -1512,7 +1512,7 @@ pub class OverloadResolution {
 
         if safe == 0 {
             var b = self.sc->diag->report(
-                DiagID::SC001E,
+                DiagID::SC467E,
                 at.start,
                 f"'{label}' is declared 'unsafe': the call must be prefixed with 'unsafe'",
             )
@@ -1525,7 +1525,7 @@ pub class OverloadResolution {
             for var i: usize = 0; i < cs->size(); ++i {
                 var *c = &(*cs)[i]
                 if c->viable() && c->f != &null && unwrap!(c->f)->is_unsafe() {
-                    b.note(DiagCode(DiagID::SC001N), unwrap!(c->f)->range.start, "declared 'unsafe' here")
+                    b.note(DiagCode(DiagID::SC467N), unwrap!(c->f)->range.start, "declared 'unsafe' here")
                 }
             }
 
@@ -1548,7 +1548,7 @@ pub class OverloadResolution {
 
         if !prefixed && self.in_unsafe_scope() {
             var w = self.sc->diag->report(
-                DiagID::SC001W,
+                DiagID::SC469W,
                 at.start,
                 f"'{label}' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one",
             )
@@ -1557,7 +1557,7 @@ pub class OverloadResolution {
             self._prefix_fixit(&w, at, "select the unsafe overload")
 
             w.note(
-                DiagCode(DiagID::SC001N),
+                DiagCode(DiagID::SC469N),
                 unwrap!(first_unsafe)->range.start,
                 "the unsafe overload is declared here",
             )
@@ -1599,7 +1599,7 @@ pub class OverloadResolution {
 
         var sym = OperatorFacts::symbol(unwrap!(first_unsafe))
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC468E,
             at.start,
             f"'op {sym}' is declared 'unsafe': operator syntax never calls it, not even in unsafe scope; call it as 'unsafe x.op{sym}(...)'",
         )
@@ -1608,7 +1608,7 @@ pub class OverloadResolution {
         for var i: usize = 0; i < cs->size(); ++i {
             var *c = &(*cs)[i]
             if c->f != &null && unwrap!(c->f)->is_unsafe() && unwrap!(c->f)->is_operator {
-                b.note(DiagCode(DiagID::SC001N), unwrap!(c->f)->range.start, "declared 'unsafe' here")
+                b.note(DiagCode(DiagID::SC468N), unwrap!(c->f)->range.start, "declared 'unsafe' here")
             }
         }
 

@@ -1,7 +1,7 @@
 // A binary operator an `extend T?` block declares, T a record with
 // no such operator of its own: `a + b` on two `Money?` calls it with the
 // nullables as they are, so it runs for null and non-null operands alike,
-// with no `if a?` first. It was refused at the declaration (SC001E) when
+// with no `if a?` first. It was refused at the declaration (SC380E) when
 // operator typing could only read a nullable operand as its value. Each
 // check returns its own number.
 

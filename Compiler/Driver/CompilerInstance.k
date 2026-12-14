@@ -1081,7 +1081,7 @@ pub class CompilerInstance {
             var shown = if wd.is_empty() => (LinkFS::env(EnvNames::pwd())) else => wd.copy()
             var named = if shown.is_empty() => ("") else => (f" '{shown}'")
             self._diag->report(
-                DiagID::U001E,
+                DiagID::U036E,
                 f"cannot read the current directory{named}: it was removed or is not accessible",
             ).emit()
             return false
@@ -1329,7 +1329,7 @@ pub class CompilerInstance {
             var args = &self.invocation()->args
             if args->get_bool("no-cache") && args->get_bool("incremental-sema") {
                 self._diag->report(
-                    DiagID::U001W,
+                    DiagID::U037W,
                     "--incremental-sema ignored: --no-cache bypasses every persistent cache",
                 ).emit()
             }

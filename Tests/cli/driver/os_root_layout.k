@@ -28,7 +28,7 @@ fn main() -> i32 {
 // No lib/os: the import does not resolve, and nothing warns.
 // RUN: { env LD_LIBRARY_PATH="$(dirname %kairo_bin)/../lib" %t/bin/kairo --error-format=basic --type-check-only a.k 2>&1 || true; } \
 // RUN:   | %FileCheck %s --check-prefix=NOOS --implicit-check-not=warning
-// NOOS: a.k:11:1: error [R001E]: the 'os' library is not available: no 'os' directory was found for it; pass --os-dir=<dir>
+// NOOS: a.k:11:1: error [R120E]: the 'os' library is not available: no 'os' directory was found for it; pass --os-dir=<dir>
 //
 // lib/os in the layout: found with no flag.
 // RUN: ln -s %S/inputs/os_root/lib/os %t/lib/os

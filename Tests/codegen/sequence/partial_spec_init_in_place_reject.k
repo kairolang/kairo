@@ -43,9 +43,9 @@ fn local(x: *i32) -> i32 {
 // RUN: { %kairo %s -o %t.exe 2>&1 || true; } | %FileCheck %s --check-prefixes=ICE,LOCAL
 // ICE-NOT: internal compiler error
 // LOCAL-NOT: partial_spec_init_in_place_reject.k:36:
-// CHECK: partial_spec_init_in_place_reject.k:23:47: error [SC001E]: this field cannot run in the order written
-// CHECK: partial_spec_init_in_place_reject.k:23:31: note [SC001N]: written before it, but a specialization that serves some instances of this initializer declares it after it
-// CHECK: partial_spec_init_in_place_reject.k:18:{{[0-9]+}}: note [SC001N]: this specialization declares the fields in another order
-// CHECK: partial_spec_init_in_place_reject.k:29:55: error [SC001E]: this field cannot run in the order written
-// CHECK: partial_spec_init_in_place_reject.k:29:39: note [SC001N]: written before it, but declared after it; write the fields in declaration order, or initialize a local with this value
+// CHECK: partial_spec_init_in_place_reject.k:23:47: error [SC480E]: this field cannot run in the order written
+// CHECK: partial_spec_init_in_place_reject.k:23:31: note [SC480N]: written before it, but a specialization that serves some instances of this initializer declares it after it
+// CHECK: partial_spec_init_in_place_reject.k:18:{{[0-9]+}}: note [SC480N]: this specialization declares the fields in another order
+// CHECK: partial_spec_init_in_place_reject.k:29:55: error [SC480E]: this field cannot run in the order written
+// CHECK: partial_spec_init_in_place_reject.k:29:39: note [SC480N]: written before it, but declared after it; write the fields in declaration order, or initialize a local with this value
 // CHECK-NOT: CL001E

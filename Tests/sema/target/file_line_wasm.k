@@ -7,7 +7,7 @@
 
 // SIMD-NOT: error
 
-// MVP: file_line_wasm.k:[[@LINE+3]]:1: error [SC001E]: '@set_file_target("simd128")' needs 'simd128' in the build's level on wasm32
+// MVP: file_line_wasm.k:[[@LINE+3]]:1: error [SC432E]: '@set_file_target("simd128")' needs 'simd128' in the build's level on wasm32
 // MVP: file_line_wasm.k:[[@LINE+2]]:1: note [I900N]: a module that contains the instruction does not load on an engine without it, called or not
 // MVP: file_line_wasm.k:[[@LINE+1]]:1: note [I900N]: build with the feature instead
 @set_file_target("simd128")

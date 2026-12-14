@@ -374,7 +374,7 @@ fn replay_aside(live: *LiveCheck, bufs: *ReplayBuffers, const edit: string, n: u
         var touched: [string]
         var why               = replay_apply(edit, &touched, bufs)
         if !why.is_empty() {
-            io::eprintln(f"error [U001E]: --incr-replay aside: {why}")
+            io::eprintln(f"error [U038E]: --incr-replay aside: {why}")
             kairo::aside_exit(3)
         }
 
@@ -547,7 +547,7 @@ pub fn incr_replay_main(argc:         i32,
         if cmd == "aside" {
             if !open_ {
                 io::eprintln(
-                    f"error [U001E]: --incr-replay: an edit before the first `step`: {line}",
+                    f"error [U038E]: --incr-replay: an edit before the first `step`: {line}",
                 )
 
                 return 1
@@ -557,7 +557,7 @@ pub fn incr_replay_main(argc:         i32,
 
             if !no.is_empty() {
                 io::eprintln(
-                    f"error [U001E]: --incr-replay step '{name}': {no}",
+                    f"error [U038E]: --incr-replay step '{name}': {no}",
                 )
 
                 return 1
@@ -579,7 +579,7 @@ pub fn incr_replay_main(argc:         i32,
                 var why = replay_apply(line, &touched, &bufs)
                 if !why.is_empty() {
                     io::eprintln(
-                        f"error [U001E]: --incr-replay step '{name}': {why}",
+                        f"error [U038E]: --incr-replay step '{name}': {why}",
                     )
 
                     return 1
@@ -664,7 +664,7 @@ pub fn incr_replay_main(argc:         i32,
 
         if !open_ {
             io::eprintln(
-                f"error [U001E]: --incr-replay: an edit before the first `step`: {line}",
+                f"error [U038E]: --incr-replay: an edit before the first `step`: {line}",
             )
 
             return 1
@@ -696,7 +696,7 @@ pub fn incr_replay_main(argc:         i32,
 
         var why = replay_apply(line, &touched, &bufs)
         if !why.is_empty() {
-            io::eprintln(f"error [U001E]: --incr-replay step '{name}': {why}")
+            io::eprintln(f"error [U038E]: --incr-replay step '{name}': {why}")
             return 1
         }
 

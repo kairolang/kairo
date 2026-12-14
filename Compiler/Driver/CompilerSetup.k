@@ -1468,11 +1468,11 @@ extend CompilerInstance {
         }
 
         self._diag->report(
-            DiagID::U001E,
+            DiagID::U033E,
             "--cpu-dispatch=runtime cannot be combined with --kernel-mode",
         ).emit()
         self._diag->report(
-            DiagID::U001N,
+            DiagID::U033N,
             "kernel mode builds no vector code and saves no vector state, so no variant above the baseline can run; drop --cpu-dispatch=runtime, or use --cpu-dispatch=static",
         ).emit()
         return false

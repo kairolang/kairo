@@ -14,7 +14,7 @@
 import self::base
 
 pub fn use_it(p: *__builtin_f32x8, q: *__builtin_f32x4) {
-    // CHECK-NOT: SC001E
+    // CHECK-NOT: SC436E
     *p = base::twice(*p)
     *p = base::gen<__builtin_f32x8>(*p)
     base::through(p)

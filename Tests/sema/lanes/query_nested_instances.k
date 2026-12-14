@@ -53,9 +53,9 @@ fn main() -> i32 {
 }
 
 // --- lit wiring ---
-// CHECK: query_nested_instances.k:46:32: error [SC001E]: '__builtin_simd_lane' needs a lane vector or mask type; 'i32' is neither
-// CHECK: query_nested_instances.k:47:32: error [SC001E]: '__builtin_simd_lane' needs a lane vector or mask type; 'i32' is neither
-// CHECK: query_nested_instances.k:48:32: error [SC001E]: '__builtin_simd_mask' needs a lane vector or mask type; 'i32' is neither
-// CHECK: query_nested_instances.k:49:32: error [SC001E]: '__builtin_simd_mask' needs a lane vector or mask type; 'i32' is neither
-// CHECK: query_nested_instances.k:50:32: error [SC001E]: '__builtin_simd_lane' needs a lane vector or mask type; 'i32' is neither
-// CHECK: query_nested_instances.k:51:32: error [SC001E]: '__builtin_simd_lane' needs a lane vector or mask type; 'i32' is neither
+// CHECK: query_nested_instances.k:46:32: error [SC422E]: '__builtin_simd_lane' needs a lane vector or mask type; 'i32' is neither
+// CHECK: query_nested_instances.k:47:32: error [SC422E]: '__builtin_simd_lane' needs a lane vector or mask type; 'i32' is neither
+// CHECK: query_nested_instances.k:48:32: error [SC422E]: '__builtin_simd_mask' needs a lane vector or mask type; 'i32' is neither
+// CHECK: query_nested_instances.k:49:32: error [SC422E]: '__builtin_simd_mask' needs a lane vector or mask type; 'i32' is neither
+// CHECK: query_nested_instances.k:50:32: error [SC422E]: '__builtin_simd_lane' needs a lane vector or mask type; 'i32' is neither
+// CHECK: query_nested_instances.k:51:32: error [SC422E]: '__builtin_simd_lane' needs a lane vector or mask type; 'i32' is neither

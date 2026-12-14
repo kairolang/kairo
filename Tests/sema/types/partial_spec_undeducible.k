@@ -10,7 +10,7 @@ pub class <T> Store {
 }
 
 pub class <P, U> Store<*P> {
-// CHECK: partial_spec_undeducible.k:[[@LINE-1]]:{{[0-9]+}}: error [SC001E]: partial specialization of 'Store' never names its generic parameter 'U' in its pattern, so 'U' cannot be deduced
+// CHECK: partial_spec_undeducible.k:[[@LINE-1]]:{{[0-9]+}}: error [SC466E]: partial specialization of 'Store' never names its generic parameter 'U' in its pattern, so 'U' cannot be deduced
     pub fn kind(const self) -> i32 = 1
 }
 

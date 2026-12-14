@@ -3,7 +3,7 @@
 // design -- the callee or member base that reads it takes it from the side
 // table -- so a value consumer must not take it as an unknown and let it through (the
 // variable or argument would reach codegen untyped). Each is
-// SC094E (typeof as a value is still the TypeInfo U001E), with
+// SC094E (typeof as a value is still the TypeInfo SC271E), with
 // `()` offered for a record's name.
 struct P { var x: i32 }
 module ns { pub struct Q { var y: i32 } }

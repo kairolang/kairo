@@ -1,6 +1,6 @@
 // `x.copy` with no call as an untyped variable's initializer, x of a
 // concrete type with no member `copy`: it names x's copy constructor, and
-// the copy check reports it (SC001E), not the typer's callable check. A
+// the copy check reports it (SC378E), not the typer's callable check. A
 // method of the record's own named the same way is a callable (SC094E).
 
 class Odd {

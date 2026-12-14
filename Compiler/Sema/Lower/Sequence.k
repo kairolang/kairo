@@ -2919,7 +2919,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         var why = if (untyped) => ("a field whose type is known only per instance of the generic body is left where it is written")
                   else => "a field whose type cannot be moved is built in place"
         var b = self.sc->diag->report(
-            DiagID::SC001E,
+            DiagID::SC480E,
             later.start,
             "this field cannot run in the order written: " + why + ", so it and the fields after it run in declaration order",
         )
@@ -2927,12 +2927,12 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         b.first(later)
         if spec != &null {
             b.note(
-                DiagCode(DiagID::SC001N),
+                DiagCode(DiagID::SC480N),
                 before.start,
                 "written before it, but a specialization that serves some instances of this initializer declares it after it; write the fields in an order every declaration of the record shares",
             )->child_first(before)
             b.note(
-                DiagCode(DiagID::SC001N),
+                DiagCode(DiagID::SC480N),
                 unwrap!(spec)->range.start,
                 "this specialization declares the fields in another order",
             )
@@ -2942,7 +2942,7 @@ pub class SequenceLowering derives ASTWriter<SequenceLowering> {
         }
 
         b.note(
-            DiagCode(DiagID::SC001N),
+            DiagCode(DiagID::SC480N),
             before.start,
             if (local_helps) => ("written before it, but declared after it; write the fields in declaration order, or initialize a local with this value: a local is built in the order written")
             else => "written before it, but declared after it; write the fields in declaration order",

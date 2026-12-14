@@ -13,5 +13,5 @@ fn main() -> i32 {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error ["
 //
-// CHECK: unsafe_overload_ffi_export.k:7:11: error [R001E]: 'scale' is an unsafe 'ffi' export beside a safe function of its name: C++ callers could not tell the two apart
-// CHECK-NEXT: unsafe_overload_ffi_export.k:6:1: note [R001N]: the safe function is declared here
+// CHECK: unsafe_overload_ffi_export.k:7:11: error [R090E]: 'scale' is an unsafe 'ffi' export beside a safe function of its name: C++ callers could not tell the two apart
+// CHECK-NEXT: unsafe_overload_ffi_export.k:6:1: note [R090N]: the safe function is declared here

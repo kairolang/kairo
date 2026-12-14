@@ -16,21 +16,21 @@ struct Holder {
 }
 
 pub class K {
-    // CHECK: file_line_statics.k:[[@LINE+1]]:9: error [SC001E]: a static with a run-time initializer cannot be declared in a file with '@set_file_target'
+    // CHECK: file_line_statics.k:[[@LINE+1]]:9: error [SC431E]: a static with a run-time initializer cannot be declared in a file with '@set_file_target'
     pub static sv: i32 = rt()
     pub static ok: i32 = 4
 }
 
-// CHECK: file_line_statics.k:[[@LINE+1]]:5: error [SC001E]: a global with a destructor cannot be declared in a file with '@set_file_target'
+// CHECK: file_line_statics.k:[[@LINE+1]]:5: error [SC431E]: a global with a destructor cannot be declared in a file with '@set_file_target'
 pub var g_vec: [i32]
-// CHECK: file_line_statics.k:[[@LINE+1]]:1: error [SC001E]: a global with a destructor cannot be declared in a file with '@set_file_target'
+// CHECK: file_line_statics.k:[[@LINE+1]]:1: error [SC431E]: a global with a destructor cannot be declared in a file with '@set_file_target'
 var g_hold: Holder
 pub var g_const: i32 = 7
 
 pub fn f() -> i32 {
-    // CHECK: file_line_statics.k:[[@LINE+1]]:5: error [SC001E]: a static with a run-time initializer cannot be declared in a file with '@set_file_target'
+    // CHECK: file_line_statics.k:[[@LINE+1]]:5: error [SC431E]: a static with a run-time initializer cannot be declared in a file with '@set_file_target'
     static loc: i32 = rt()
-    // CHECK: file_line_statics.k:[[@LINE+1]]:5: error [SC001E]: a static with a destructor cannot be declared in a file with '@set_file_target'
+    // CHECK: file_line_statics.k:[[@LINE+1]]:5: error [SC431E]: a static with a destructor cannot be declared in a file with '@set_file_target'
     static s: string = "x"
     static k: i32 = 1
     return loc + k

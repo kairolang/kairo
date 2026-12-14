@@ -66,27 +66,27 @@ fn main() { }
 
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s
-// CHECK-DAG: undestroyable_values.k:18:13: error [SC001E]: field 'p' holds a 'Pin' by value, which cannot be destroyed: its destructor is deleted
-// CHECK-DAG: undestroyable_values.k:19:13: error [SC001E]: field 'ps' holds a '[Pin; 2]' by value, which cannot be destroyed: its destructor is deleted
-// CHECK-DAG: undestroyable_values.k:20:13: error [SC001E]: field 'po' holds a 'Pin?' by value, which cannot be destroyed: its destructor is deleted
-// CHECK-DAG: undestroyable_values.k:21:13: error [SC001E]: field 'pv' holds a '[Pin]' by value, which cannot be destroyed: its element type 'Pin' cannot be destroyed
-// CHECK-DAG: undestroyable_values.k:22:13: error [SC001E]: field 'dd' holds a 'DelDtor' by value, which cannot be destroyed: its destructor is deleted
-// CHECK-DAG: undestroyable_values.k:23:13: error [SC001E]: field 'pd' holds a 'PrivDtor' by value, which cannot be destroyed: its destructor is not public
-// CHECK-DAG: undestroyable_values.k:24:13: error [SC001E]: field 'pr' holds a 'ProtDtor' by value, which cannot be destroyed: its destructor is not public
-// CHECK-DAG: undestroyable_values.k:29:9: error [SC001E]: variable 'a' holds a 'Pin' by value, which cannot be destroyed: its destructor is deleted
-// CHECK-DAG: undestroyable_values.k:30:9: error [SC001E]: variable 'o' holds a 'Pin?' by value, which cannot be destroyed: its destructor is deleted
-// CHECK-DAG: undestroyable_values.k:31:9: error [SC001E]: variable 'd' holds a 'DelDtor' by value, which cannot be destroyed: its destructor is deleted
-// CHECK-DAG: undestroyable_values.k:34:10: error [SC001E]: parameter 'p' takes a 'Pin' by value, which cannot be destroyed: its destructor is deleted
-// CHECK-DAG: undestroyable_values.k:36:15: error [SC001E]: function 'makes' returns a 'Pin' by value, which cannot be destroyed: its destructor is deleted
-// CHECK-DAG: undestroyable_values.k:45:5: error [SC001E]: a temporary 'Pin' cannot be destroyed: its destructor is deleted
-// CHECK-DAG: undestroyable_values.k:46:13: error [SC001E]: a temporary 'Pin' cannot be destroyed: its destructor is deleted
-// CHECK-DAG: undestroyable_values.k:47:28: error [SC001E]: a temporary 'Pin' cannot be destroyed: its destructor is deleted
-// CHECK-DAG: undestroyable_values.k:61:22: error [SC001E]: cannot construct a 'Box<Pin>': its field 'x' cannot be destroyed, and a constructor must be able to destroy every part it has built
-// CHECK-DAG: undestroyable_values.k:62:{{[0-9]+}}: error [SC001E]: in 'local_of<Pin>', variable 't' holds a 'Pin' by value, which cannot be destroyed: its destructor is deleted
+// CHECK-DAG: undestroyable_values.k:18:13: error [SC486E]: field 'p' holds a 'Pin' by value, which cannot be destroyed: its destructor is deleted
+// CHECK-DAG: undestroyable_values.k:19:13: error [SC486E]: field 'ps' holds a '[Pin; 2]' by value, which cannot be destroyed: its destructor is deleted
+// CHECK-DAG: undestroyable_values.k:20:13: error [SC486E]: field 'po' holds a 'Pin?' by value, which cannot be destroyed: its destructor is deleted
+// CHECK-DAG: undestroyable_values.k:21:13: error [SC486E]: field 'pv' holds a '[Pin]' by value, which cannot be destroyed: its element type 'Pin' cannot be destroyed
+// CHECK-DAG: undestroyable_values.k:22:13: error [SC486E]: field 'dd' holds a 'DelDtor' by value, which cannot be destroyed: its destructor is deleted
+// CHECK-DAG: undestroyable_values.k:23:13: error [SC486E]: field 'pd' holds a 'PrivDtor' by value, which cannot be destroyed: its destructor is not public
+// CHECK-DAG: undestroyable_values.k:24:13: error [SC486E]: field 'pr' holds a 'ProtDtor' by value, which cannot be destroyed: its destructor is not public
+// CHECK-DAG: undestroyable_values.k:29:9: error [SC486E]: variable 'a' holds a 'Pin' by value, which cannot be destroyed: its destructor is deleted
+// CHECK-DAG: undestroyable_values.k:30:9: error [SC486E]: variable 'o' holds a 'Pin?' by value, which cannot be destroyed: its destructor is deleted
+// CHECK-DAG: undestroyable_values.k:31:9: error [SC486E]: variable 'd' holds a 'DelDtor' by value, which cannot be destroyed: its destructor is deleted
+// CHECK-DAG: undestroyable_values.k:34:10: error [SC486E]: parameter 'p' takes a 'Pin' by value, which cannot be destroyed: its destructor is deleted
+// CHECK-DAG: undestroyable_values.k:36:15: error [SC486E]: function 'makes' returns a 'Pin' by value, which cannot be destroyed: its destructor is deleted
+// CHECK-DAG: undestroyable_values.k:45:5: error [SC486E]: a temporary 'Pin' cannot be destroyed: its destructor is deleted
+// CHECK-DAG: undestroyable_values.k:46:13: error [SC486E]: a temporary 'Pin' cannot be destroyed: its destructor is deleted
+// CHECK-DAG: undestroyable_values.k:47:28: error [SC486E]: a temporary 'Pin' cannot be destroyed: its destructor is deleted
+// CHECK-DAG: undestroyable_values.k:61:22: error [SC486E]: cannot construct a 'Box<Pin>': its field 'x' cannot be destroyed, and a constructor must be able to destroy every part it has built
+// CHECK-DAG: undestroyable_values.k:62:{{[0-9]+}}: error [SC486E]: in 'local_of<Pin>', variable 't' holds a 'Pin' by value, which cannot be destroyed: its destructor is deleted
 // A pointer to one is fine.
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --check-prefix=NOT
 // NOT-NOT: undestroyable_values.k:{{[0-9]+}}:{{[0-9]+}}: error {{.*}}'bp'
 // The field 'pv' is the one error for '[Pin]': the library's own bodies
 // instantiated for it are not reported again.
-// NOT-NOT: error [SC001E]: in '[Pin]'
-// NOT-NOT: error [SC001E]: in 'move<Pin>'
+// NOT-NOT: error [SC486E]: in '[Pin]'
+// NOT-NOT: error [SC486E]: in 'move<Pin>'

@@ -10,7 +10,7 @@
 ffi "c++" import "immintrin.h"
 
 fn plain(a: __m256i, b: __m256i) -> __m256i {
-    // CHECK: intrinsics.k:[[@LINE+3]]:19: error [SC001E]: '_mm256_add_epi8' needs target feature 'avx2'; 'plain' is not built with it
+    // CHECK: intrinsics.k:[[@LINE+3]]:19: error [SC433E]: '_mm256_add_epi8' needs target feature 'avx2'; 'plain' is not built with it
     // CHECK: fix-it:"{{.*}}intrinsics.k":{[[@LINE-2]]:1-[[@LINE-2]]:1}:"@target(\"avx2\")\n"
     // CHECK: intrinsics.k:[[@LINE+1]]:19: note [I900N]: this function is always inlined, so 'unsafe' cannot make the call valid
     return unsafe _mm256_add_epi8(a, b)

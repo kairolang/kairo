@@ -8,7 +8,7 @@
 
 fn proto(a: i32) -> i32
 
-// CHECK: redecl.k:[[@LINE+3]]:1: error [SC001E]: 'proto' is redeclared with different target features: 'avx2' here, none before
+// CHECK: redecl.k:[[@LINE+3]]:1: error [SC462E]: 'proto' is redeclared with different target features: 'avx2' here, none before
 // CHECK: redecl.k:9:1: note [I900N]: previous declaration of 'proto' is here
 @target("avx2")
 fn proto(a: i32) -> i32 { return a }
@@ -22,7 +22,7 @@ fn same(a: i32) -> i32 { return a }
 @target("avx2,fma")
 fn two(a: i32) -> i32
 
-// CHECK: redecl.k:[[@LINE+3]]:1: error [SC001E]: 'two' is redeclared with different target features: 'avx2' here, 'avx2,fma' before
+// CHECK: redecl.k:[[@LINE+3]]:1: error [SC462E]: 'two' is redeclared with different target features: 'avx2' here, 'avx2,fma' before
 // CHECK: redecl.k:23:1: note [I900N]: previous declaration of 'two' is here
 @target("avx2")
 fn two(a: i32) -> i32 { return a }

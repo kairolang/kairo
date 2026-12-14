@@ -51,7 +51,7 @@
 ///     transfer constructor or a function with a `@move` parameter at such
 ///     a type is left to the call's own error.
 ///
-///   Errors: SC001E (placeholder).
+///   Errors: SC486E.
 ///
 ///   Phase: CHECK, after ExprTyper (expression types, selected callees)
 ///   and ClassLifecycle (the facts); before every lowering, so it sees what
@@ -330,7 +330,7 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
         return true
     }
 
-    /// SC001E at `at` when `t`, the type of the value `d` declares, cannot
+    /// SC486E at `at` when `t`, the type of the value `d` declares, cannot
     /// be destroyed; `verb` follows d's label ("variable 'a' holds").
     priv fn _declared(self, d: *Decl, t: *Type?, at: SourceRange, const verb: string) {
         if decl_is_imported(d) || d->is_poisoned() {
@@ -545,7 +545,7 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
         return true
     }
 
-    /// `e`, a new value: SC001E when nothing takes it over and its type
+    /// `e`, a new value: SC486E when nothing takes it over and its type
     /// cannot be destroyed; for one `@create` builds, when its record
     /// cannot be constructed.
     priv fn _value(self, e: *Expr) {
@@ -679,7 +679,7 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
         var *rd? = self._tu.record_decl(it)
         if self._out != &null {
             var x = LifecycleFailure()
-            x.id  = DiagID::SC001E
+            x.id  = DiagID::SC486E
             x.msg = f"in '{self._iname}', {msg}"
             x.add_note(DiagID::I900N, at, label)
             if rd != &null && unwrap!(rd)->range.is_valid() {
@@ -694,7 +694,7 @@ pub class DestructibleCheck derives RecursiveASTVisitor<DestructibleCheck> {
             return
         }
 
-        var b = self.sc->diag->report(DiagID::SC001E, at.start, msg.copy())
+        var b = self.sc->diag->report(DiagID::SC486E, at.start, msg.copy())
         b.first(at, label)
 
         if rd != &null && unwrap!(rd)->range.is_valid() {

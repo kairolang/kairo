@@ -131,37 +131,37 @@ fn soft() {
 // --- lit wiring -----------------------------------------------------------
 // RUN: { %kairo %s --type-check-only 2>&1 || true; } | %FileCheck %s --implicit-check-not="error [" --implicit-check-not="warning ["
 //
-// CHECK: unsafe_subscript_selection.k:60:9: error [SC001E]: 'op []' is declared 'unsafe': the call must be prefixed with 'unsafe'
+// CHECK: unsafe_subscript_selection.k:60:9: error [SC467E]: 'op []' is declared 'unsafe': the call must be prefixed with 'unsafe'
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_subscript_selection.k":{60:9-60:9}:"unsafe "
-// CHECK-NEXT: unsafe_subscript_selection.k:30:5: note [SC001N]: declared 'unsafe' here
-// CHECK: unsafe_subscript_selection.k:61:5: error [SC001E]: 'op []=' is declared 'unsafe': the call must be prefixed with 'unsafe'
+// CHECK-NEXT: unsafe_subscript_selection.k:30:5: note [SC467N]: declared 'unsafe' here
+// CHECK: unsafe_subscript_selection.k:61:5: error [SC467E]: 'op []=' is declared 'unsafe': the call must be prefixed with 'unsafe'
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_subscript_selection.k":{61:5-61:5}:"unsafe "
-// CHECK-NEXT: unsafe_subscript_selection.k:31:5: note [SC001N]: declared 'unsafe' here
-// CHECK: unsafe_subscript_selection.k:66:14: error [SC001E]: 'op []' is declared 'unsafe': the call must be prefixed with 'unsafe'
+// CHECK-NEXT: unsafe_subscript_selection.k:31:5: note [SC467N]: declared 'unsafe' here
+// CHECK: unsafe_subscript_selection.k:66:14: error [SC467E]: 'op []' is declared 'unsafe': the call must be prefixed with 'unsafe'
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_subscript_selection.k":{66:14-66:14}:"unsafe "
-// CHECK-NEXT: unsafe_subscript_selection.k:30:5: note [SC001N]: declared 'unsafe' here
-// CHECK: unsafe_subscript_selection.k:71:13: warning [SC001W]: 'op []' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
+// CHECK-NEXT: unsafe_subscript_selection.k:30:5: note [SC467N]: declared 'unsafe' here
+// CHECK: unsafe_subscript_selection.k:71:13: warning [SC469W]: 'op []' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_subscript_selection.k":{71:13-71:13}:"unsafe "
-// CHECK-NEXT: unsafe_subscript_selection.k:24:5: note [SC001N]: the unsafe overload is declared here
-// CHECK: unsafe_subscript_selection.k:72:9: warning [SC001W]: 'op []=' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
+// CHECK-NEXT: unsafe_subscript_selection.k:24:5: note [SC469N]: the unsafe overload is declared here
+// CHECK: unsafe_subscript_selection.k:72:9: warning [SC469W]: 'op []=' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_subscript_selection.k":{72:9-72:9}:"unsafe "
-// CHECK-NEXT: unsafe_subscript_selection.k:25:5: note [SC001N]: the unsafe overload is declared here
-// CHECK: unsafe_subscript_selection.k:73:9: warning [SC001W]: 'op []=' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
+// CHECK-NEXT: unsafe_subscript_selection.k:25:5: note [SC469N]: the unsafe overload is declared here
+// CHECK: unsafe_subscript_selection.k:73:9: warning [SC469W]: 'op []=' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_subscript_selection.k":{73:9-73:9}:"(unsafe "
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_subscript_selection.k":{73:13-73:13}:")"
-// CHECK-NEXT: unsafe_subscript_selection.k:25:5: note [SC001N]: the unsafe overload is declared here
-// CHECK: unsafe_subscript_selection.k:78:17: warning [SC001W]: 'op []' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
+// CHECK-NEXT: unsafe_subscript_selection.k:25:5: note [SC469N]: the unsafe overload is declared here
+// CHECK: unsafe_subscript_selection.k:78:17: warning [SC469W]: 'op []' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
 // CHECK-NEXT: fix-it:"{{.*}}unsafe_subscript_selection.k":{78:17-78:17}:"unsafe "
-// CHECK-NEXT: unsafe_subscript_selection.k:24:5: note [SC001N]: the unsafe overload is declared here
+// CHECK-NEXT: unsafe_subscript_selection.k:24:5: note [SC469N]: the unsafe overload is declared here
 // CHECK: unsafe_subscript_selection.k:79:5: error [SC071E]: left side of assignment is not assignable
 // CHECK: unsafe_subscript_selection.k:80:5: error [SC071E]: left side of assignment is not assignable
-// CHECK: unsafe_subscript_selection.k:80:13: warning [SC001W]: 'op []' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
+// CHECK: unsafe_subscript_selection.k:80:13: warning [SC469W]: 'op []' has a safe and an unsafe overload: this call selects the safe one; prefix it with 'unsafe' to select the unsafe one
 // A store through a setter that only exists unsafe, with a safe read form: no fix-it.
-// CHECK: unsafe_subscript_selection.k:94:5: error [SC001E]: 'op []=' is declared 'unsafe': the call must be prefixed with 'unsafe'
-// CHECK-NEXT: unsafe_subscript_selection.k:89:5: note [SC001N]: declared 'unsafe' here
+// CHECK: unsafe_subscript_selection.k:94:5: error [SC467E]: 'op []=' is declared 'unsafe': the call must be prefixed with 'unsafe'
+// CHECK-NEXT: unsafe_subscript_selection.k:89:5: note [SC467N]: declared 'unsafe' here
 // A soft use (an address) landing on an unsafe-only place form: no fix-it.
-// CHECK: unsafe_subscript_selection.k:124:15: error [SC001E]: 'op []=' is declared 'unsafe': the call must be prefixed with 'unsafe'
-// CHECK-NEXT: unsafe_subscript_selection.k:107:5: note [SC001N]: declared 'unsafe' here
+// CHECK: unsafe_subscript_selection.k:124:15: error [SC467E]: 'op []=' is declared 'unsafe': the call must be prefixed with 'unsafe'
+// CHECK-NEXT: unsafe_subscript_selection.k:107:5: note [SC467N]: declared 'unsafe' here
 // A method receiver, the same: no fix-it.
-// CHECK: unsafe_subscript_selection.k:127:5: error [SC001E]: 'op []' is declared 'unsafe': the call must be prefixed with 'unsafe'
-// CHECK-NEXT: unsafe_subscript_selection.k:119:5: note [SC001N]: declared 'unsafe' here
+// CHECK: unsafe_subscript_selection.k:127:5: error [SC467E]: 'op []' is declared 'unsafe': the call must be prefixed with 'unsafe'
+// CHECK-NEXT: unsafe_subscript_selection.k:119:5: note [SC467N]: declared 'unsafe' here
