@@ -4705,6 +4705,8 @@ sema/ffi/typedef_pointee_cross_target.k	cxx.types	target.windows,cxx.calls
 sema/ffi/u64_ref_lossy_hint.k	conv.primitive	cxx.ref-returns,cxx.types
 sema/ffi/u64_ref_lossy_hint_accept.k	conv.primitive	cxx.ref-returns,cxx.types
 sema/ffi/unfilled_instance_lifecycle.k	cxx.templates	life.special-members,cxx.headers
+sema/ffi/unguarded_slice_set/clock_first.k	cxx.headers	resolve.members,eval.if,drv.target
+sema/ffi/unguarded_slice_set/plain_first.k	cxx.headers	resolve.members,eval.if,drv.target
 sema/ffi/unique_ptr_array_alias.k	cxx.args	cxx.std-containers,cxx.templates
 sema/ffi/unnamed_enum_enumerator.k	cxx.types	cxx.names
 sema/ffi/unnamed_enum_scope.k	resolve.members	cxx.types

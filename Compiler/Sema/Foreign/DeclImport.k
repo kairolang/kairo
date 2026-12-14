@@ -221,6 +221,10 @@ pub class DeclImport {
     /// one whose members differ is R073E only.
     priv var _redefined: [(*Decl, SourceRange, SourceRange)]
 
+    /// Index mode: the member tables of records completed in a frozen header
+    /// (completes()); HeaderIndex freezes them after the define pass.
+    pub var completed_scopes: [*DeclContext]
+
     /// Debug: every decl this fill minted, so table_of can tell a scope the
     /// fill made from a published one. Empty in a header walk and in a
     /// release build.
@@ -471,6 +475,8 @@ pub class DeclImport {
             // `t->scopes` once, when the set finished, and never reads it again.
             if self.in_fill() {
                 self._fill_scopes.push(dc)
+            } else if t->frozen {
+                self.completed_scopes.push(dc)
             } else {
                 t->scopes.push(dc)
             }
@@ -494,7 +500,7 @@ pub class DeclImport {
     /// A fill writes into a frozen HEADER on purpose: into tables it just
     /// created (the shell's, a nested record's), never one the set froze.
     fn bind(self, t: *HeaderTarget, dc: *DeclContext, name: DeclName, d: *Decl) {
-        if t->frozen && (!self.in_fill()) {
+        if t->frozen && (!self.in_fill()) && !DeclImport::_undefined_record(dc->dc_owner) {
             return
         }
 
@@ -1861,6 +1867,41 @@ pub class DeclImport {
         return true
     }
 
+    /// A decl of a header an earlier set indexed (frozen) that this set
+    /// still imports: a record definition that set never imported, and the
+    /// members of one. A header with no include guard declares what each
+    /// includer asks for (musl's <bits/alltypes.h>, one `__NEED_*` slice per
+    /// include), so the earlier set may have seen `struct timespec` only
+    /// declared while this set's parse holds its definition. Index mode only.
+    fn completes(self, d: unsafe *clang::Decl) -> bool {
+        // walk_declare enters only a record it imports
+        if llvm::isa<clang::RecordDecl>(d->getDeclContext()) {
+            return true
+        }
+
+        var unsafe *rd = llvm::dyn_cast<clang::RecordDecl>(d)
+        if rd == &null
+            || !rd->isThisDeclarationADefinition()
+            || llvm::isa<clang::ClassTemplateSpecializationDecl>(d) {
+            return false
+        }
+
+        var usr = TypeImport::usr_of(rd->getCanonicalDecl())
+        if usr.empty() {
+            return false
+        }
+
+        var *kd? = self._find((usr).str())
+        return kd == &null || DeclImport::_undefined_record(kd)
+    }
+
+    /// `kd` is an imported record no set has defined yet: its member table
+    /// is still the defining set's to fill.
+    priv static fn _undefined_record(kd: *Decl?) -> bool {
+        var *lay? = decl_layout(kd)
+        return lay != &null && !lay->known
+    }
+
     /// # pass 2: define
 
     /// Fill the slots. Idempotent: a second set reaching the same decl sees
@@ -1871,7 +1912,7 @@ pub class DeclImport {
         }
 
         var *t? = self.target_of(d)
-        if t == &null || t->frozen && (!self.in_fill()) {
+        if t == &null || t->frozen && (!self.in_fill()) && !self.completes(d) {
             return
         }
 

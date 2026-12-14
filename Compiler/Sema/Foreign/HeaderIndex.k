@@ -355,6 +355,11 @@ pub class HeaderIndex {
         }
 
         di.report_redefinitions()
+        for var i: usize = 0; i < di.completed_scopes.size(); ++i {
+            if di.completed_scopes[i]->dc_symbols != &null {
+                unwrap!(di.completed_scopes[i]->dc_symbols)->freeze()
+            }
+        }
 
         // 3. freeze what this set created.
         for var i: usize = 0; i < fresh.size(); ++i {
@@ -519,7 +524,7 @@ pub class HeaderIndex {
                 && kind != clang::Decl::LinkageSpec
                 && kind != clang::Decl::Export {
                 var *ft? = di->target_of(d)
-                if ft != &null && ft->frozen {
+                if ft != &null && ft->frozen && !di->completes(d) {
                     continue
                 }
             }
