@@ -247,8 +247,15 @@ pub class UEFIArgs {
             argv.push(obj->copy())
         }
 
-        for const *obj in job.lazy_objects {
-            argv.push(obj->copy())
+        // archive members: each joins only for a symbol the link lacks
+        // (uefi_main.c's efi_main only when the program defines none)
+        if job.lazy_objects.size() > 0 {
+            argv.push(if (elf) => ("--start-lib") else => "-start-lib")
+            for const *obj in job.lazy_objects {
+                argv.push(obj->copy())
+            }
+
+            argv.push(if (elf) => ("--end-lib") else => "-end-lib")
         }
 
         for const *spec in job.opts->link_libs {

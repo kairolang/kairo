@@ -8,9 +8,10 @@
  *   counter's rate from the firmware's device tree (fdt_hz.h), gives the
  *   main thread its thread-local storage (thread_rt.c), runs the image's
  *   static constructors, since no loader does, then runs the program's
- *   efi_main with the same arguments and returns its status to firmware,
- *   with the firmware's thread register and vectors put back. Static
- *   destructors do not run: firmware reclaims the image.
+ *   efi_main (uefi_main.c's, which calls main, when the program defines
+ *   main instead) with the same arguments and returns its status to
+ *   firmware, with the firmware's thread register and vectors put back.
+ *   Static destructors do not run: firmware reclaims the image.
  *
  *   Linked when the entry is the default. Under --freestanding there is no
  *   heap and no scheduler: on aarch64, riscv64 and loongarch64 the entry is

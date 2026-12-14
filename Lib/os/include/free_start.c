@@ -17,7 +17,8 @@
  *        x86 OS (__kairo_no_thread_register__) the register is the OS's to
  *        set, and a thread global is a plain global;
  *     4. the static constructors (.init_array, .ctors on PE);
- *     5. main (efi_main on UEFI), whose status goes out the way the target
+ *     5. main (efi_main on UEFI: the program's, or uefi_main.c's, which
+ *        calls main), whose status goes out the way the target
  *        has: returned to the image's start code with no OS on x86 (which
  *        halts), the power off on the virt board, returned to firmware on
  *        UEFI, exit_group on Linux.

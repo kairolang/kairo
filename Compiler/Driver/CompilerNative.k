@@ -497,6 +497,7 @@ extend CompilerInstance {
         // symbol the program uses, so a boot sector that never crashes
         // holds none of it, and 16-bit code links no object it cannot reach.
         var lazy = self._freestanding()
+        var uefi = self.invocation()->target.is_uefi()
         for var i: usize = 0; i < n; ++i {
             if !self._rt_logs[i].is_empty() {
                 io::eprint(f"{self._rt_logs[i]}")
@@ -517,7 +518,10 @@ extend CompilerInstance {
                 }
             }
 
-            if lazy {
+            // uefi_main's efi_main joins only when the program has none;
+            // the rest of a UEFI runtime links whole, --freestanding too
+            var stem = Path::stem_of(self._rt_objs[i])
+            if stem == "uefi_main" || (lazy && !uefi) {
                 self._lib_lazy.push(self._rt_objs[i].copy())
             } else {
                 self._native_objs.push(self._rt_objs[i].copy())
@@ -999,6 +1003,13 @@ extend CompilerInstance {
                 if uefi {
                     out.push(
                         classify_input(Path::join_str(inc, "uefi_rt.c"), ""),
+                    )
+
+                    // efi_main for a program that defines main: lazy
+                    // (_finish_runtime), so a program's own efi_main keeps
+                    // it out of the link
+                    out.push(
+                        classify_input(Path::join_str(inc, "uefi_main.c"), ""),
                     )
 
                     // The start code, with no --entry: it keeps the image

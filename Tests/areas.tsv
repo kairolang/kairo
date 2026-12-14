@@ -3134,6 +3134,7 @@ os/uefi/hello_x86_64.k	os.raw	target.uefi
 os/uefi/import_each_target.k	os.raw	target.uefi
 os/uefi/libc_aarch64.k	os.raw	target.uefi
 os/uefi/libc_x86_64.k	os.raw	target.uefi
+os/uefi/main_entry_x86_64.k	os.raw	target.uefi
 os/uefi/no_oslib_x86_64.k	os.raw	target.uefi,mod.prelude,mod.paths
 os/uefi/oom_x86_64.k	os.raw	target.uefi,attrs.handlers
 os/uefi/overflow_handler_uefi.k	os.raw	sys.gen,target.uefi,attrs.handlers,panic.crash

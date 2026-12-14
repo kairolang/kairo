@@ -278,7 +278,8 @@ pub class LinkerOptions {
         o.entry_set    = args.is_set("entry")
         o.no_def_entry = args.get_bool("no-default-entry")
         // Firmware calls the image's entry with (image, system_table): the os
-        // root's start code, which keeps both and calls the program's efi_main.
+        // root's start code, which keeps both and calls the program's efi_main
+        // (uefi_main.c's, which calls main, when the program has none).
         // Under --freestanding the program's own function, unless the
         // driver links start code that calls it (CompilerInstance::_link).
         if !args.is_set("entry") && uefi {

@@ -668,6 +668,10 @@ __attribute__((noreturn)) void kairo_rt_signal(const unsigned char *msg, size_t 
     os_crash_report(msg, len);
 }
 
+/* x86's COFF code generation calls __main at the top of main, MinGW's hook
+ * for the static constructors: the start code has run them already. */
+void __main(void) {}
+
 /* --- --freestanding ------------------------------------------------------ */
 
 #ifndef __KAIRO_SYSTEM_STATIC_HEAP__
