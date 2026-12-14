@@ -422,7 +422,7 @@ pub class FmtBuf {
     // clang defines __FLT16_MAX__ exactly where _Float16 exists.
     eval if defined!(__FLT16_MAX__) {
         /// Appends an `f16` hole via the runtime formatter (rt/fmt.h), honouring the sign bit of
-        /// -0.0 and NaN. Precision, width, fill and alignment come from `spec`; the `e` base selects
+        /// -0.0 (a NaN prints as nan whatever its sign). Precision, width, fill and alignment come from `spec`; the `e` base selects
         /// exponent form, `E` with the upper flag.
         pub inline fn put_f16(self, v: f16, spec: u64) {
             var bits: u16 = 0
@@ -440,7 +440,7 @@ pub class FmtBuf {
     eval if defined!(__x86_64__) || defined!(__i386__) || defined!(__aarch64__) || defined!(__arm__)
          || defined!(__riscv) || defined!(__loongarch__) || defined!(__wasm__) {
         /// Appends an `bf16` hole via the runtime formatter (rt/fmt.h), honouring the sign bit of
-        /// -0.0 and NaN. Precision, width, fill and alignment come from `spec`; the `e` base selects
+        /// -0.0 (a NaN prints as nan whatever its sign). Precision, width, fill and alignment come from `spec`; the `e` base selects
         /// exponent form, `E` with the upper flag.
         pub inline fn put_bf16(self, v: bf16, spec: u64) {
             var bits: u16 = 0
@@ -453,7 +453,7 @@ pub class FmtBuf {
     }
 
     /// Appends an `f32` hole via the runtime formatter (rt/fmt.h), honouring the sign bit of
-    /// -0.0 and NaN. Precision, width, fill and alignment come from `spec`; the `e` base selects
+    /// -0.0 (a NaN prints as nan whatever its sign). Precision, width, fill and alignment come from `spec`; the `e` base selects
     /// exponent form, `E` with the upper flag. With `spec == 0` it writes the shortest round-trip
     /// digits in place.
     pub inline fn put_f32(self, v: f32, spec: u64) {
@@ -461,6 +461,9 @@ pub class FmtBuf {
         unsafe {
             neg = (FmtBuf::bits32_((&v) as unsafe *const u8, 0) >> 31) != 0
         }
+
+        // a NaN prints as "nan" whatever its sign (number_ does the same for a spec)
+        neg = neg && v == v
 
         if spec == 0 {
             self.reserve_(32)
@@ -502,7 +505,7 @@ pub class FmtBuf {
     }
 
     /// Appends an `f64` hole via the runtime formatter (rt/fmt.h), honouring the sign bit of
-    /// -0.0 and NaN. Precision, width, fill and alignment come from `spec`; the `e` base selects
+    /// -0.0 (a NaN prints as nan whatever its sign). Precision, width, fill and alignment come from `spec`; the `e` base selects
     /// exponent form, `E` with the upper flag. With `spec == 0` it writes the shortest round-trip
     /// digits in place.
     pub inline fn put_f64(self, v: f64, spec: u64) {
@@ -510,6 +513,9 @@ pub class FmtBuf {
         unsafe {
             neg = (FmtBuf::bits64_((&v) as unsafe *const u8, 0) >> 63) != 0
         }
+
+        // a NaN prints as "nan" whatever its sign (number_ does the same for a spec)
+        neg = neg && v == v
 
         if spec == 0 {
             // Shortest f64 text is at most 24 bytes: written in place, no
@@ -562,7 +568,7 @@ pub class FmtBuf {
     // facts. Elsewhere an f80 hole is LiteralTyping's SC081E.
     eval if (defined!(__x86_64__) || defined!(__i386__)) && !defined!(_MSC_VER) && !defined!(__ANDROID__) {
         /// Appends an `f80` hole via the runtime formatter (rt/fmt.h), honouring the sign bit of
-        /// -0.0 and NaN (x87 extended: the sign is bit 79). Precision, width, fill and alignment
+        /// -0.0 (a NaN prints as nan whatever its sign) (x87 extended: the sign is bit 79). Precision, width, fill and alignment
         /// come from `spec`; the `e` base selects exponent form, `E` with the upper flag.
         pub inline fn put_f80(self, v: f80, spec: u64) {
             var neg = false
@@ -578,7 +584,7 @@ pub class FmtBuf {
     // double is binary128) without the macro.
     eval if defined!(__SIZEOF_FLOAT128__) || defined!(__wasm__) {
         /// Appends an `f128` hole via the runtime formatter (rt/fmt.h), honouring the sign bit of
-        /// -0.0 and NaN. Precision, width, fill and alignment come from `spec`; the `e` base selects
+        /// -0.0 (a NaN prints as nan whatever its sign). Precision, width, fill and alignment come from `spec`; the `e` base selects
         /// exponent form, `E` with the upper flag.
         pub inline fn put_f128(self, v: f128, spec: u64) {
             var lo: u64 = 0
@@ -945,7 +951,10 @@ pub class FmtBuf {
     /// Sign, `0x`/`0o`/`0b`, zero-padding after them, fill-padding around
     /// them: the one place every number's spec is applied. `p` holds the
     /// digits only.
-    priv fn number_(self, p: *const u8, n: usize, neg: bool, spec: u64) {
+    priv fn number_(self, p: *const u8, n: usize, neg_in: bool, spec: u64) {
+        // Float text only: a NaN ("nan" or "NAN") has no sign, whatever its bit.
+        // No integer text starts with 'n'.
+        var neg = neg_in && !(n >= 3 && (p[0] | 32) == 110)
         // `{x}` with no spec: the sign and the digits, one copy, len and
         // cp_len written once (per-byte byte_() stores both on every digit,
         // since the compiler cannot keep fields in registers across stores

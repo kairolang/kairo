@@ -90,7 +90,7 @@ fn specials() {
     var nan = f64::NAN
     var inf = f64::INFINITY
     ck(f"{nan}", "nan", 4, "nan")
-    ck(f"{-nan}", "-nan", 4, "negative nan")
+    ck(f"{-nan}", "nan", 4, "negative nan")
     ck(f"{inf}", "inf", 4, "inf")
     ck(f"{-inf}", "-inf", 4, "-inf")
     ck(f"{inf:+}", "+inf", 4, "+inf")
@@ -106,7 +106,7 @@ fn specials() {
     ck(f"{1.0 / 0.0 * 0.0}", "nan", 4, "inf times zero")
     var f32inf = f32::INFINITY
     ck(f"{f32inf}", "inf", 4, "f32 inf")
-    ck(f"{-f32::NAN}", "-nan", 4, "f32 negative nan")
+    ck(f"{-f32::NAN}", "nan", 4, "f32 negative nan")
 }
 
 fn main() -> i32 {

@@ -421,7 +421,7 @@ pub class F512 {
         return sf_format_bits(F512::fmt_(), self.bits, out, cap, prec, conv)
     }
 
-    /// Appends self to `b` as an f-string hole, honouring the sign bit of -0.0 and NaN: what
+    /// Appends self to `b` as an f-string hole, keeping the sign of -0.0 (a NaN prints as nan whatever its sign): what
     /// `{x}` on an `f512` lowers to (`x.fmt_put_(&buf, spec)`, a method on the value: a put on
     /// FmtBuf would have to name the type). Precision, width, fill and alignment come from `spec`;
     /// the `e` base selects exponent form, `E` with the upper flag. The shortest form has at

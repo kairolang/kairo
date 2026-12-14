@@ -63,7 +63,7 @@ fn main() -> i32 {
     // CHECK:[true, true, false, false] [false, true]
     io::println(f"{m} {mm}")
     var sp: __builtin_f32x4 = [__builtin_bitcast<f32, u32>(0x7FC00000), __builtin_bitcast<f32, u32>(0xFFC00000), 1.0 / 0.0, -1.0 / 0.0]
-    // CHECK:[nan, -nan, inf, -inf]
+    // CHECK:[nan, nan, inf, -inf]
     io::println(f"{sp}")
     // CHECK:[1, 2, 3, 4] 7 [9, 2, 3, 4]
     io::println(f"{g} {bump()} {g}")

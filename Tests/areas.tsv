@@ -117,6 +117,7 @@ builtins/base/text_float_errors.k	lib.text-numbers	-
 builtins/base/text_float_fast.k	lib.text-numbers	lib.num,cxx.headers
 builtins/base/text_float_hard.k	lib.text-numbers	lib.num,cxx.headers
 builtins/base/text_float_layout.k	lib.text-numbers	lib.fmt,cxx.headers
+builtins/base/text_float_nan_sign.k	lib.fmt	lib.text-numbers
 builtins/base/text_float_roundtrip.k	lib.text-numbers	lib.num
 builtins/base/text_int_bytes.k	lib.text-numbers	-
 builtins/base/text_int_diff.k	lib.text-numbers	cxx.headers
