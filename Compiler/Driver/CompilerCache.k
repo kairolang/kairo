@@ -45,6 +45,10 @@ import Driver::ObjectCache::{
     cache_evict_to_cap,
 }
 import Location::SourceManager::FileID
+import Native::ObjCache::{
+    objcache_file_hash,
+    objcache_file_identity,
+}
 import Resolution::ImportProbe::ImportResolver
 import Resolution::ModulePath::ModulePath
 import Support::Ascii::find
@@ -95,16 +99,17 @@ extend CompilerInstance {
         return root + "/rt"
     }
 
-    /// `<path> <size> <mtime>` for one file, or `<path> -` when it cannot
-    /// be stat'd (a file that appears later then changes the key too).
+    /// `<path> <content hash>` for one file, or `<path> -` when it cannot
+    /// be read (a file that appears later then changes the key too). The
+    /// bytes, not size and mtime: a staged tree is copied with its mtimes
+    /// kept, so a changed source copied over an old one can keep both.
     priv static fn _rt_stamp(const p: string) -> string {
-        var mtime: u64 = 0
-        var size:  u64 = 0
-        if !file_stat(p, &mtime, &size) {
+        var h = objcache_file_hash(kairo::sref(p))
+        if h.is_empty() {
             return p.copy() + " -\n"
         }
 
-        return f"{p} {size} {mtime}\n"
+        return f"{p} {h}\n"
     }
 
     /// every file a runtime object may be built from, stamped: the
@@ -120,7 +125,11 @@ extend CompilerInstance {
     /// be left out of its key. Sorted, so the key does not follow
     /// readdir.
     prot fn _rt_fingerprint(self) -> string {
-        var out   = CompilerInstance::_rt_stamp(env::exe_path())
+        // the compiler by identity: hashing a several-hundred-MB binary on
+        // every link costs more than the runtime build it guards, and a new
+        // build always gets a new inode and mtime
+        var exe = env::exe_path()
+        var out = exe.copy() + " " + objcache_file_identity(kairo::sref(exe)) + "\n"
         var rroot = self._runtime_root()
         if rroot.is_empty() {
             return out

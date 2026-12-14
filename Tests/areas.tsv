@@ -697,9 +697,10 @@ cli/driver/progress_stages.k	drv.info	cg.backend,drv.caches
 cli/driver/resource_dir.k	drv.target	tools.kcc
 cli/driver/root_discovery.k	drv.target	mod.prelude,diag.rendering
 cli/driver/runtime_cache.k	drv.caches	cg.backend
-cli/driver/runtime_cache_free_start.k	drv.caches	drv.target
 cli/driver/runtime_cache_bitcode.k	drv.caches	drv.target
+cli/driver/runtime_cache_free_start.k	drv.caches	drv.target
 cli/driver/runtime_cache_key.k	drv.caches	drv.target
+cli/driver/runtime_cache_same_mtime.k	drv.caches	drv.target
 cli/driver/save_temps.k	drv.pipeline	drv.link
 cli/driver/stats.k	drv.info	drv.pipeline
 cli/driver/std_dir_alone.k	mod.prelude	drv.cli,resolve.members
