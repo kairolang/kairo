@@ -894,6 +894,7 @@ cli/linker/no_entry.k	link.core	-
 cli/linker/no_libc_static.k	link.elf	target.freestanding
 cli/linker/now.k	link.elf	link.core
 cli/linker/pe_def.k	link.coff	link.core
+cli/linker/pe_duplicate_weak.k	link.coff	-
 cli/linker/pe_dynamicbase.k	link.coff	-
 cli/linker/pe_guard_cf.k	link.coff	-
 cli/linker/pe_heap_size.k	link.coff	-

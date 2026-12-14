@@ -142,6 +142,10 @@ pub class COFFArgs {
         /// # options
         argv.push("lld-link")
         argv.push("-nologo")
+        // every object carries the runtime's weak defaults (the stack-limit
+        // hook among them); lld-link takes two weak definitions of one name
+        // only in MinGW mode without this
+        argv.push("-lld-allow-duplicate-weak")
         argv.push(LldWords::coff_no_error_limit())
         if job.threads > 0 {
             argv.push(f"-threads:{job.threads}")
