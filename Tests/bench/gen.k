@@ -7,9 +7,7 @@ fn upto(n: i64) -> yield i64 {
 
 fn squares(n: i64) -> yield i64 {
     for v in upto(n) {
-        // Workaround: yield of a temporary fails (yield_value takes @inout).
-        var s = v * v % 1000003
-        yield s
+        yield v * v % 1000003
     }
 }
 

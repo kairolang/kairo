@@ -4,17 +4,17 @@ import std::io::println
 ffi "c++" import "bench_env.h"
 
 enum Inst {
-    LoadI { r: i32, v: i64 },
-    Mul   { d: i32, a: i32, b: i32 },
-    ModI  { d: i32, a: i32, v: i64 },
-    Add   { d: i32, a: i32, b: i32 },
-    AddI  { d: i32, v: i64 },
-    JmpLt { a: i32, b: i32, t: i32 },
+    LoadI { r: usize, v: i64 },
+    Mul   { d: usize, a: usize, b: usize },
+    ModI  { d: usize, a: usize, v: i64 },
+    Add   { d: usize, a: usize, b: usize },
+    AddI  { d: usize, v: i64 },
+    JmpLt { a: usize, b: usize, t: usize },
     Halt,
 }
 
 fn run(prog: *[Inst; 9], regs: *[i64; 8]) {
-    var pc = 0
+    var pc: usize = 0
     loop {
         match (*prog)[pc] {
             case .LoadI(var r, var v) { (*regs)[r] = v; pc += 1 }

@@ -6,8 +6,7 @@ pub interface Less {
     fn op < (const self, const o: Self) -> bool
 }
 
-// Workaround: `extend i64 impl Less { fn op < }` emits a C++ operator< on a
-// primitive (CL001E), so a wrapper type carries the order.
+// a wrapper carries the order, as Key does in the C++ and Rust versions
 struct Key {
     var v: i64
     pub fn op < (const self, const o: Key) -> bool { return self.v < o.v }
