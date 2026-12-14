@@ -4762,6 +4762,7 @@ sema/imports/ffi_reexport/reexport_forms.k	mod.import-forms	ffi.declarations,cxx
 sema/imports/ffi_reexport/reexport_run.k	mod.import-forms	ffi.declarations,cxx.headers,cxx.calls
 sema/imports/ffi_reexport/two_reexporters.k	mod.import-forms	ffi.declarations,cxx.headers
 sema/imports/file_dir_ambiguous.k	mod.paths	-
+sema/imports/glob_import_own_fn_same_name_run.k	expr.overloads	mod.import-forms
 sema/imports/import_anchors.k	mod.paths	mod.import-forms
 sema/imports/import_cycle.k	mod.import-forms	mod.paths
 sema/imports/import_cycle_reject.k	mod.import-forms	lang.gates
