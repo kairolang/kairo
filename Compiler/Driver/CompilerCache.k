@@ -15,6 +15,8 @@
 ///
 /// ------------------------------------------------------------------------ ///
 
+ffi "c++" import "llvm/Bitcode/BitcodeReader.h"
+ffi "c++" import "llvm/Support/MemoryBuffer.h"
 ffi "c++" import "llvm/Object/ObjectFile.h"
 ffi "c++" import "llvm/Support/FileSystem.h"
 ffi "c++" import "llvm/ADT/StringExtras.h"
@@ -210,14 +212,29 @@ extend CompilerInstance {
             return false
         }
 
+        // under -O3/-O4 the runtime is built as bitcode for the LTO link: an
+        // entry that is neither bitcode nor an object is a torn or foreign file
         {
-            var o = llvm::object::ObjectFile::createObjectFile(
-                kairo::sref(entry),
+            var buf = llvm::MemoryBuffer::getFile(
+                llvm::Twine(kairo::sref(entry)),
+                false, // IsText
+                false, // RequiresNullTerminator
             )
 
-            if !(o as bool) {
-                llvm::consumeError(o.takeError())
+            if buf.getError().value() != 0 {
                 return false
+            }
+
+            var bytes = buf.get()->getBuffer()
+            if !llvm::isBitcode(bytes.bytes_begin(), bytes.bytes_end()) {
+                var o = llvm::object::ObjectFile::createObjectFile(
+                    llvm::MemoryBufferRef(bytes, kairo::sref("")),
+                )
+
+                if !(o as bool) {
+                    llvm::consumeError(o.takeError())
+                    return false
+                }
             }
         }
 
