@@ -38,9 +38,11 @@
 ///
 ///   \par A zero-sized value for a `void` parameter
 ///     OverloadResolution and a `fn` value's call accept one
-///     (TypeUtil::zst_to_void_arg); here it becomes `({ arg; () })`, the
-///     argument evaluated once, in its place, and the unit passed. The
-///     explicit `m as void` (Cast.k, rung 1d) becomes the same block.
+///     (TypeUtil::zst_to_void_arg); here it becomes `({ var t = arg; () })`,
+///     the argument evaluated once, in its place, and the unit passed, or
+///     `()` alone when the argument has no effect (LowerSynth::pure). The
+///     explicit `m as void` (Cast.k, rung 1d) becomes the same; as a whole
+///     statement it is the block `{ var t = m; }`, or `{ }`.
 ///
 ///   Phase: LOWER, right after WhereDispatchLowering (every body is a
 ///   block, every `where` group folded) and before CopyMoveLowering, which
@@ -222,20 +224,49 @@ pub class ZstParamLowering derives ASTWriter<ZstParamLowering> {
             n,
         )
 
-        // Cast.k accepts nothing else into `void`; the operand's own type
-        // may still be the `T?` of a narrowed read, so it is not re-judged.
-        if n->is_poisoned()
-            || is_null_addr(n->operand)
-            || !self.tu.is_void(n->type_)
-            || self.tu.is_void(n->operand->type_) {
+        if !self._zst_to_void(n) {
             return out
         }
 
         return self._unit_of(n->operand)
     }
 
+    /// `m as void` as a whole statement keeps only `m`'s effects, in a block
+    /// so a bound temporary still dies at the statement's end. A unit left
+    /// as the statement would be an unused value to the backend.
+    fn transform_expression_stmt(self, n: *ExpressionStmt) -> [*Stmt] {
+        var *c? = dyn_cast_if_present<TypeCastExpr>(
+            self.tu.strip_parens(n->expr),
+        )
+
+        if c == &null || !self._zst_to_void(unwrap!(c)) {
+            return ASTWriter<ZstParamLowering>::transform_expression_stmt(
+                self,
+                n,
+            )
+        }
+
+        var *a    = self.transform_child(unwrap!(c)->operand)
+        var stmts = ListBuilder<*Stmt>(self.ctx)
+        self._effects_of(a, &stmts)
+        var *blk = CompoundStmt::create(self.ctx, n->range)
+        stmts.freeze_into(&blk->body)
+        return self._one_stmt(blk)
+    }
+
+    /// `n` is `m as void` on a zero-sized `m`. Cast.k accepts nothing else
+    /// into `void`; the operand's own type may still be the `T?` of a
+    /// narrowed read, so it is not re-judged.
+    priv fn _zst_to_void(self, n: *TypeCastExpr) -> bool {
+        return !n->is_poisoned()
+            && !is_null_addr(n->operand)
+            && self.tu.is_void(n->type_)
+            && !self.tu.is_void(n->operand->type_)
+    }
+
     /// The `k`-th argument of `n`, when a zero-sized value of another type
-    /// passed for a `void` parameter of type `pt`, becomes `({ arg; () })`.
+    /// passed for a `void` parameter of type `pt`, becomes the unit after
+    /// its effects (_unit_of).
     priv fn _drop_into_unit(self, n: *CallExpr, k: usize, pt: *Type?) {
         var *a = n->args[k]
         if is_null_addr(a) || !self.tu.zst_to_void_arg(a->type_, pt) {
@@ -245,10 +276,26 @@ pub class ZstParamLowering derives ASTWriter<ZstParamLowering> {
         (*n->args.get(k)) = self._unit_of(a)
     }
 
-    /// `({ a; () })`: `a` evaluated once, in its place, then the unit.
+    /// `a`'s effects, once, in its place, on `stmts`: nothing for a read
+    /// with none (LowerSynth::pure), else `var t = a`. Never `a` as a bare
+    /// statement: clang flags a discarded name, an aggregate, a
+    /// construction and a call of a `const` function as an unused value,
+    /// and an unused local of a zero-sized type is quiet.
+    priv fn _effects_of(self, a: *Expr, stmts: *ListBuilder<*Stmt>) {
+        if !LowerSynth::pure(a) {
+            self.synth.bind(a->range, "zst", a->type_, a, stmts)
+        }
+    }
+
+    /// `()` after `a`'s effects (_effects_of): `({ var t = a; () })`, or
+    /// `()` alone when `a` has none.
     priv fn _unit_of(self, a: *Expr) -> *Expr {
+        if LowerSynth::pure(a) {
+            return self.synth.unit(a->range)
+        }
+
         var stmts = ListBuilder<*Stmt>(self.ctx)
-        stmts.push(ExpressionStmt::create(self.ctx, a->range, a))
+        self._effects_of(a, &stmts)
         stmts.push(
             ExpressionStmt::create(
                 self.ctx,

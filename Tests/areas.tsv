@@ -2675,6 +2675,8 @@ codegen/void/default_arg_trailing_run.k	expr.default-args	types.primitives,cg.co
 codegen/void/erase_asm.k	params.passing	types.primitives,cg.core
 codegen/void/erase_run.k	params.passing	types.primitives,closures,lower.sequencing,cg.core
 codegen/void/params_run.k	params.passing	types.primitives,lower.sequencing,closures,cg.core
+codegen/void/zst_arg_order_run.k	params.passing	types.primitives,conv.casts,lower.sequencing,lower.core,cg.core
+codegen/void/zst_arg_quiet.k	params.passing	types.primitives,conv.casts,lower.core,cg.core
 codegen/void_main_bare_return.k	stmt.bindings	flow.control,cg.core
 codegen/where/dispatch.k	where	generics.instantiation
 codegen/where/dispatch_ir.k	where	cxx.view
