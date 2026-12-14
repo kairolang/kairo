@@ -355,8 +355,14 @@ inline void line_group_to_decl(llvm::Module &m, const llvm::Comdat *c) {
 }
 
 /// A non-local alias replaced by a declaration of its own name and type.
+/// An alias that keys its aliasee's group (an MSVC vftable: the alias names
+/// a private table in the group of the alias's name) takes the group along:
+/// a group whose key is only declared here is an error on COFF.
 inline void line_alias_to_decl(llvm::GlobalAlias *a) {
     llvm::Module &m = *a->getParent();
+    const llvm::Comdat *group = nullptr;
+    if (auto *obj = a->getAliaseeObject(); obj && obj->getComdat() && obj->getComdat()->getName() == a->getName())
+        group = obj->getComdat();
     llvm::GlobalValue *d = nullptr;
     if (auto *ft = llvm::dyn_cast<llvm::FunctionType>(a->getValueType()))
         d = llvm::Function::Create(ft, llvm::GlobalValue::ExternalLinkage, a->getAddressSpace(), "", &m);
@@ -367,6 +373,8 @@ inline void line_alias_to_decl(llvm::GlobalAlias *a) {
     d->takeName(a);
     a->replaceAllUsesWith(d);
     a->eraseFromParent();
+    if (group)
+        line_group_to_decl(m, group);
 }
 
 /// The line object (role 1).

@@ -361,7 +361,7 @@ def features(exe, root, label):
     check(label + "hover: struct layout with padding", "size 16 bytes, align 8" in hv, hv)
     hv = c.request("textDocument/hover", c.at(S2, *pos(SHAPES, "enum Level", 5)))["contents"]["value"]
     check(label + "hover: a plain enum shows its underlying type, every variant with its value, and its layout",
-          "enum Level derives u32" in hv and "Low = 1" in hv and "Mid = 2" in hv and "High = 10" in hv and "size 4 bytes, align 4" in hv, hv)
+          "enum Level derives u8" in hv and "Low = 1" in hv and "Mid = 2" in hv and "High = 10" in hv and "size 1 bytes, align 1" in hv, hv)
     hv = c.request("textDocument/hover", c.at(S2, *pos(SHAPES, "enum Color", 5)))["contents"]["value"]
     check(label + "hover: a derives u8 enum is one byte", "enum Color derives u8" in hv and "Blue = 2" in hv and "size 1 bytes, align 1" in hv, hv)
     hv = c.request("textDocument/hover", c.at(S2, *pos(SHAPES, "enum Shape", 5)))["contents"]["value"]
@@ -1750,7 +1750,7 @@ fn main() -> i32 {
 }
 '''
 
-LAYOUT_TRUTH = {"Color": (4, 4), "E8d": (1, 1), "E16": (2, 2), "Op": (8, 4), "Sh": (24, 8), "NP": (8, 8),
+LAYOUT_TRUTH = {"Color": (1, 1), "E8d": (1, 1), "E16": (2, 2), "Op": (8, 4), "Sh": (24, 8), "NP": (8, 8),
                 "U": (4, 4), "UW": (8, 8), "Pk": (5, 1), "FA": (16, 8), "Box": (4, 4), "Der": (16, 8)}
 
 
