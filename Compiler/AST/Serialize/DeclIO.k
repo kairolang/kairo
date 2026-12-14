@@ -306,6 +306,7 @@ fn <N: type> io_template_params(ar: *ASTArchive, n: *N) {
         )
 
         ar->sema_false(n->foreign_fill != 0, "TemplateParams::foreign_fill")
+        ar->sema_false(n->has_partials, "TemplateParams::has_partials")
     }
 }
 
@@ -661,6 +662,12 @@ fn io_field_decl(ar: *ASTArchive, n: *Declarations::FieldDecl) {
         ar->sema_false(n->is_anonymous_union, "FieldDecl::is_anonymous_union")
         ar->sema_false(n->zst_offset_known, "FieldDecl::zst_offset_known")
         ar->sema_zero(n->zst_offset, "FieldDecl::zst_offset")
+        ar->sema_zero(n->zst_next_align, "FieldDecl::zst_next_align")
+        ar->sema_zero(
+            n->zst_next_like.size() as u64,
+            "FieldDecl::zst_next_like",
+        )
+
         ar->sema_is(
             n->init_fold == Declarations::FieldFold::None,
             "FieldDecl::init_fold",
