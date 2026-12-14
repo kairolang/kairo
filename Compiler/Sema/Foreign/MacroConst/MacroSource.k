@@ -868,7 +868,7 @@ pub fn Test() -> i32 {
     var locs:   [SourceRange]
     // One list, parsed on its own: the build runs on the pool, as every
     // set's does.
-    var unsafe *hs = cache->request(headers, c, guards, locs, dir)
+    var unsafe *hs = cache->request(headers, c, guards, locs, dir, "")
     cache->wait_all()
     if !hs->ok {
         io::println("MacroSource: the headers did not parse")

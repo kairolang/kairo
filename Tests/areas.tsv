@@ -2560,6 +2560,12 @@ codegen/target/contraction.k	attrs.target	cg.options,types.lanes
 codegen/target/contraction_inline.k	attrs.target	cg.options
 codegen/target/headers.k	attrs.target	cxx.view
 codegen/target/inline_closure.k	attrs.target	types.lanes
+codegen/target/line_foreign_instance/main.k	attrs.target	cg.options,cg.plan,types.lanes,generics.instantiation
+codegen/target/line_inline_only/ir.k	attrs.target	ffi.declarations,cg.plan
+codegen/target/line_inline_only/main.k	attrs.target	ffi.declarations
+codegen/target/line_level/main.k	attrs.target	cg.pch,drv.caches,ffi.declarations,types.lanes
+codegen/target/line_split/ir.k	attrs.target	cg.options,types.lanes,drv.caches
+codegen/target/line_split/main.k	attrs.target	cg.options,types.lanes
 codegen/target/run_target.k	attrs.target	types.lanes,cg.options
 codegen/target_int64.k	cxx.types	drv.target
 codegen/target_int64_apple.k	cxx.types	drv.target
@@ -5328,6 +5334,10 @@ sema/target/layout/z.k	attrs.target	types.lanes
 sema/target/levels_table.k	attrs.target	cg.target-cpu
 sema/target/lifecycle/main.k	attrs.target	attrs
 sema/target/lime1.k	attrs.target	cg.target-cpu
+sema/target/line_fn_value.k	attrs.target	types.lanes
+sema/target/line_headers/address.k	attrs.target	ffi.declarations
+sema/target/line_headers/load_time.k	attrs.target	ffi.declarations
+sema/target/line_headers/shared_body.k	attrs.target	ffi.declarations,types.lanes,generics.instantiation
 sema/target/placement.k	attrs.target	attrs,callconv
 sema/target/redecl.k	attrs.target	attrs
 sema/types/adt_tag_derives_narrow.k	enum.plain	enum.adt,types.primitives

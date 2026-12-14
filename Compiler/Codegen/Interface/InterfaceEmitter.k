@@ -136,6 +136,7 @@ import AST::VisibilityFacts::{
 import Codegen::CodegenContext::{
     CodegenContext,
     CodegenPhase,
+    LINE_KEYED,
 }
 import Codegen::CodegenICE::codegen_ice
 import Codegen::Emit::EmitIR::EmitIR
@@ -1639,8 +1640,9 @@ pub class InterfaceEmitter {
             )
         }
 
-        // tier 3
-        if self.split_cycle {
+        // tier 3. A keyed companion writes none: each instance it uses is
+        // instantiated in it, as in a kcc include's host.
+        if self.split_cycle || self._cg->opts.line_role == LINE_KEYED {
             return
         }
 
@@ -1675,6 +1677,10 @@ pub class InterfaceEmitter {
     /// before it.
     fn emit_home_instantiations(self) {
         self._cg->require_phase(CodegenPhase::Planned)
+        if self._cg->opts.line_role == LINE_KEYED {
+            return
+        }
+
         for var i: usize = 0; i < self._plan->entries.size(); ++i {
             var *e = &self._plan->entries[i]
             if e->tier != PlanTier::Instantiations || !e->is_home {

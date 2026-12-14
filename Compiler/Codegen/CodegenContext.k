@@ -112,8 +112,35 @@ pub class EmitOptions {
     /// --test-sema-agreement-no-adl: no call is recorded as found by
     /// argument-dependent lookup (EmitIR::_agree).
     pub var agree_no_adl: bool = false
+    /// The TU is a `@set_file_target` file built as a line object and its
+    /// companions (CodegenJob::line_role): its own functions and globals
+    /// carry the own marker (Speller::line_own_attr).
+    pub var line_own: bool = false
+    /// Which of those objects the fill writes (LINE_OBJECT and the rest), 0
+    /// for any other TU and for the key's hash of the stream.
+    pub var line_role: u8 = 0
 
     fn EmitOptions(self) { }
+}
+
+/// EmitOptions::line_role: the line object, built at the line's level. It
+/// writes no load-time hooks: nothing at that level may run before the
+/// program checked the CPU.
+pub
+const LINE_OBJECT: u8 = 1
+/// The companion, at the compile line's level.
+pub
+const LINE_COMPANION: u8 = 2
+/// A keyed companion, at the compile line plus one vector argument key: it
+/// writes no instantiation lines, so each instance it uses is instantiated
+/// in it.
+pub
+const LINE_KEYED: u8 = 3
+
+/// The annotation the own marker writes (Speller::line_own_attr), which the
+/// split passes look for (Optimize/LineSplit.hh).
+pub fn line_own_marker() -> string {
+    return "kairo.line.own"
 }
 
 pub class CodegenContext {

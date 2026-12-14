@@ -42,6 +42,7 @@ ffi "c++" import "vector"
 ffi "c++" import "string"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 
+import Support::Ascii::split
 import std
 import std::c_char
 
@@ -75,6 +76,18 @@ pub fn setup_target(ci: unsafe *clang::CompilerInstance) -> bool {
 
     ci->getTarget().adjust(&ci->getDiagnostics(), &ci->getLangOpts(), &null)
     return true
+}
+
+/// Adds the feature words `words` (`+avx2,+fma`, "" for none) to `inv`'s
+/// target, after the compile line's own: an instance at a
+/// `@set_file_target` line's level, whose predefined feature macros and
+/// target are that level's.
+pub fn add_feature_words(inv: unsafe *clang::CompilerInvocation, const words: string) {
+    for var w in split(words, ',' as u8, false) {
+        inv->getTargetOpts().FeaturesAsWritten.push_back(
+            kairo::std::to_std_string(w),
+        )
+    }
 }
 
 /// Begins `act` on `input` in `ci` and, when that succeeds, executes it.

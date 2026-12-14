@@ -82,6 +82,11 @@ import AST::VisibilityFacts::{
     default_visibility_of,
     tu_module_dir,
 }
+import Codegen::CodegenContext::{
+    LINE_COMPANION,
+    LINE_KEYED,
+    line_own_marker,
+}
 import Codegen::Spell::Records
 import Codegen::Spell::Scopes
 import Codegen::Spell::Spell::{
@@ -95,15 +100,13 @@ import Codegen::Spell::Spell::{
 import Codegen::Spell::Types
 import Config::LibraryRoots::in_library_root
 import Interop::Clang::Subtarget::{
+    expand_target_text,
     target_attr_text,
     target_family,
 }
 import Location::SourceRange::SourceRange
 import Resolution::ModulePath::header_path_of
-import Sema::Type::TargetFeatures::{
-    expand_target_text,
-    file_line_text,
-}
+import Sema::Type::TargetFeatures::file_line_text
 import Support::Ascii::is_ident_char
 import Support::Escape::c_string_literal
 import Support::NullAddr::is_null_addr
@@ -1032,11 +1035,12 @@ extend Speller {
     /// Either redecl may carry the Kairo attribute, so the chain's canonical
     /// is asked too, as c_linkage does. `const` implies the weaker `pure`.
     ///
-    /// `triple` is the compile's: a `@target` is spelled as the backend's
-    /// per-function target attribute in that target's form, `arch=`
-    /// expanded to its features (the backend's own `arch=` would replace
-    /// the file's CPU features).
-    static fn fn_attrs(f: *Declarations::FunctionDecl?, const triple: string = "") -> string {
+    /// A `@target` is spelled as the backend's per-function target
+    /// attribute in the compile's target's form, `arch=` expanded to its
+    /// features (the backend's own `arch=` would replace the file's CPU
+    /// features). A line file's own functions also get the own marker
+    /// (line_own_attr).
+    fn fn_attrs(self, f: *Declarations::FunctionDecl?) -> string {
         if f == &null {
             return ""
         }
@@ -1100,10 +1104,55 @@ extend Speller {
         s += Speller::target_attr(
             file_line_text(f),
             AttrFacts::target_text(f),
-            triple,
+            self._cg->opts.target_triple,
         )
 
+        s += self.line_own_attr(f)
         return s
+    }
+
+    /// The own marker of a function or global the TU's own file declares,
+    /// when the TU is a line file built as a line object and companions
+    /// (EmitOptions::line_own), with its trailing space; else "". The split
+    /// passes (Optimize/LineSplit.hh) take what carries it for the file's own
+    /// and everything else for bodies the file only uses, so a generic
+    /// pattern or instance never carries it: an instance minted here may be
+    /// another file's body.
+    /// A line file's companions hold no body of the file's own: its code
+    /// is built at the line's level only, and a call it makes may pass a
+    /// lane vector in a form the companion's level cannot. `f` is spelled
+    /// as a declaration there. An `inline` body stays (clang emits it only
+    /// where a body it keeps calls it), and so does an `eval fn`.
+    fn line_body_elided(self, f: *Declarations::FunctionDecl?) -> bool {
+        var r = self._cg->opts.line_role
+        return (r == LINE_COMPANION || r == LINE_KEYED)
+            && f != &null
+            && !f->is_inline()
+            && !f->is_eval()
+            && !self.line_own_attr(f).is_empty()
+    }
+
+    fn line_own_attr(self, d: *Decl?) -> string {
+        if !self._cg->opts.line_own || d == &null || self._cg->tu == &null {
+            return ""
+        }
+
+        if Speller::fid_of(d) != unwrap!(self._cg->tu)->fid {
+            return ""
+        }
+
+        var *o?        = d
+        var depth: u32 = 0
+        while o != &null && depth < 64 {
+            if DeclFacts::decl_is_generic(o) || DeclFacts::decl_is_instance(o) {
+                return ""
+            }
+
+            o = DeclFacts::decl_type_owner(o)
+            depth += 1
+        }
+
+        return "__attribute__((annotate(\"" + line_own_marker() + "\"))) "
     }
 
     /// The backend target attribute of a function built with a file's
@@ -1512,6 +1561,6 @@ extend Speller {
         // variable whatever the type's shape (pointer, array), before an
         // `= init` either way.
         var attrs = self.tls_model(v) + self.data_visibility(v)
-        return s + self.decl(v->type_, nm) + attrs
+        return self.line_own_attr(v) + s + self.decl(v->type_, nm) + attrs
     }
 }

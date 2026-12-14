@@ -594,6 +594,132 @@ pub fn target_level_names(fam: TargetFamily) -> string {
     return out
 }
 
+/// A target string read by the target string grammar, before any feature name is
+/// checked against the target.
+pub class TargetParse {
+    /// The feature elements, in order, each once.
+    pub var names: [string]
+    /// The `arch=` level, or "".
+    pub var level: string
+    /// The grammar's errors (the target-string texts), in order.
+    pub var errors: [string]
+    /// A second `arch=`.
+    pub var twice_arch: bool = false
+}
+
+/// `text` by the target string grammar: elements separated by commas, each a feature
+/// name or one `arch=<level>`. Spaces, `+` and anything else a name cannot
+/// hold stay in the name, which the target then does not know.
+pub fn parse_target_text(const text: string) -> TargetParse {
+    var p = TargetParse{}
+    if text.is_empty() {
+        p.errors.push("'@target' has an empty feature name")
+        return p
+    }
+
+    var parts = split(text, ',' as u8, true)
+    if text.data()[text.size() - 1] == (',' as u8) {
+        parts.push("")
+    }
+
+    for var e in parts {
+        if e.is_empty() {
+            if !("'@target' has an empty feature name" in p.errors) {
+                p.errors.push("'@target' has an empty feature name")
+            }
+
+            continue
+        }
+
+        if e.starts_with("arch=") {
+            if !p.level.is_empty() {
+                p.twice_arch = true
+                continue
+            }
+
+            p.level = e.subslice(5, e.size() - 5)
+            if p.level.is_empty() {
+                p.errors.push("'@target' has an empty feature name")
+            }
+
+            continue
+        }
+
+        if e.starts_with("cpu=") || e.starts_with("tune=") {
+            p.errors.push("'@target' does not take 'cpu=' or 'tune='")
+            continue
+        }
+
+        if e.starts_with("no-") {
+            p.errors.push(
+                f"'@target' only adds features: '{e}' is not accepted",
+            )
+
+            continue
+        }
+
+        if e in p.names {
+            p.errors.push(f"target feature '{e}' is named twice")
+            continue
+        }
+
+        p.names.push(e.copy())
+    }
+
+    return p
+}
+
+/// What the target string `text` adds on `triple`, by the grammar and the
+/// levels table alone: its feature names, then its level's features. No
+/// name is checked against the target (TargetCheck has done that).
+pub fn expand_target_text(const text: string, const triple: string) -> [string] {
+    var p   = parse_target_text(text)
+    var out = p.names.copy()
+    if p.level.is_empty() {
+        return out
+    }
+
+    var lv = find_target_level(target_family(triple), p.level)
+    if lv == null {
+        return out
+    }
+
+    for const *n in unwrap!(lv).adds {
+        if !(*n in out) {
+            out.push(n->copy())
+        }
+    }
+
+    return out
+}
+
+/// What a `@set_file_target` string `text` adds on `triple` that the
+/// target knows, in the string's order.
+pub fn line_feature_names(const text: string, const triple: string) -> [string] {
+    var out: [string]
+    if text.is_empty() {
+        return out
+    }
+
+    var known = subtarget_feature_names(triple)
+    for var n in expand_target_text(text, triple) {
+        if n in known && !(n in out) {
+            out.push(n.copy())
+        }
+    }
+
+    return out
+}
+
+/// The feature words (`+avx2,+fma`) a TU built at the line `text` adds to
+/// the compile line, sorted: one spelling per feature set, so it keys that
+/// level's header parses and is what the TU's compile adds. "" for no line.
+pub fn line_words(const text: string, const triple: string) -> string {
+    var names = line_feature_names(text, triple)
+    names.sort()
+    return feature_words(names)
+}
+
 /// The backend's own spelling of a per-function target attribute adding
 /// the features `names`: plain names, comma separated, except on RISC-V,
 /// whose attribute adds an extension only in its `arch=+ext` form.

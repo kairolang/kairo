@@ -32,6 +32,10 @@ import AST::Node::Casting::dyn_cast
 import AST::Node::Casting::dyn_cast_if_present
 import AST::Node::Declarations
 import AST::OperatorFacts::OperatorFacts
+import Codegen::CodegenContext::{
+    LINE_KEYED,
+    LINE_OBJECT,
+}
 import Codegen::Interface::Enums
 import Codegen::Interface::InterfaceEmitter::{
     HelperBlock,
@@ -829,7 +833,13 @@ extend InterfaceEmitter {
         }
 
         self.written.set(HelperBlock::SiteLink)
-        if !self._site_registers() || self._cg->opts.freestanding {
+        // A line file's hooks are its companion's: the line object and a
+        // keyed companion run nothing at load (EmitOptions::line_role).
+        var role = self._cg->opts.line_role
+        if !self._site_registers()
+            || self._cg->opts.freestanding
+            || role == LINE_OBJECT
+            || role == LINE_KEYED {
             return
         }
 

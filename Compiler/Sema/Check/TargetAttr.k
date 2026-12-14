@@ -46,8 +46,12 @@ ffi "c++" import "llvm/ADT/DenseSet.h"
 import AST::ASTSupport::FrozenList
 import AST::AttrFacts::AttrFacts
 import AST::DeclFacts::{
+    decl_clang,
     decl_generic_params,
     decl_is_imported,
+    decl_origin_fid,
+    fn_body_in_dependents,
+    fn_body_is_template,
     is_global_storage,
     tu_of,
 }
@@ -79,6 +83,7 @@ import AST::Node::Declarations::{
     ExtensionDecl,
     FieldDecl,
     FnBodyKind,
+    FnModifier,
     FunctionDecl,
     InterfaceDecl,
     ParamDecl,
@@ -107,9 +112,12 @@ import AST::VisibilityFacts::decl_in_library
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
+import Interop::Clang::HeaderSet::HeaderSet
 import Interop::Clang::Subtarget::{
     TargetFamily,
+    expand_target_text,
     find_target_level,
+    parse_target_text,
     subtarget_feature_names,
     target_arch_name,
     target_family,
@@ -126,7 +134,6 @@ import Sema::Check::ClassLifecycle::{
 }
 import Sema::Check::LaneLevel::{
     LaneOcc,
-    fn_value_level_note,
     lane_by_value,
     lane_key_diff,
     lane_occurrences,
@@ -142,7 +149,6 @@ import Sema::Type::LaneRules::{
     lane_layout_features,
 }
 import Sema::Type::TargetFeatures::{
-    expand_target_text,
     file_line_adds,
     file_line_text,
     fn_set,
@@ -151,7 +157,6 @@ import Sema::Type::TargetFeatures::{
     level_set,
     level_set_with_words,
     line_level_set,
-    parse_target_text,
     quoted_list,
     set_minus,
     target_adds,
@@ -180,10 +185,6 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
     priv var _bad: [*FunctionDecl]
     /// The file has a `@set_file_target` line.
     priv var _has_line: bool = false
-    /// The compile line's level alone: where code calling through a
-    /// function value is built (_lv5_convert).
-    priv var _glue:      [string]
-    priv var _glue_done: bool     = false
     /// `B` of other files by their line string (_level_of_file).
     priv var _file_txt: [string]
     priv var _file_set: [[string]]
@@ -1106,6 +1107,7 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
     }
 
     fn visit_named_ident_expr(self, n: *NamedIdentExpr) -> bool {
+        self._line_only_use(n->resolved_decl, n->range)
         if self._is_callee(n) {
             return true
         }
@@ -1145,6 +1147,10 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
     /// a function built beyond `B` is made in an unsafe context only
     /// (else refused).
     priv fn _value(self, d: *FunctionDecl?, at: SourceRange, vt: *Type?) {
+        if d != &null && self._has_line && decl_is_imported(d) {
+            self._line_only_value(unwrap!(d), at)
+        }
+
         if d == &null || self._adds(d).is_empty() {
             return
         }
@@ -1172,23 +1178,148 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
         }
     }
 
+    /// The imported `d`, taken as a value at `at` in a line file, is a
+    /// function only the line's level of its headers declares: no other
+    /// file of the program has it, so its address could be no one function.
+    priv fn _line_only_value(self, d: *FunctionDecl, at: SourceRange) {
+        var header = self._line_only_header(d)
+        if header.is_empty() {
+            return
+        }
+
+        var *tu = unwrap!(self.sc->tu)
+        var b = self.sc->diag->report(
+            DiagID::SC471E,
+            at.start,
+            f"cannot take the address of {self._name(d)}: '{header}' declares it only at this file's '@set_file_target' level",
+        )
+
+        b.first(at)
+        b.note(d->range.start, f"{self._name(d)} is declared here")
+        b.note(
+            tu->file_target_at.start,
+            f"this file reads its headers with '{tu->file_target}'; the rest of the program does not have {self._name(d)}",
+        )
+
+        b.emit()
+    }
+
+    /// The header that declares the imported `d` only at this line file's
+    /// level (its compile-line parse lacks it), "" for every other `d`.
+    priv fn _line_only_header(self, d: *Decl) -> string {
+        var *tu = unwrap!(self.sc->tu)
+        if tu->header_set == &null {
+            return ""
+        }
+
+        var unsafe *hs = unsafe (tu->header_set as unsafe *HeaderSet)
+        if !hs->line_only(decl_clang(d)) {
+            return ""
+        }
+
+        var hfid = decl_origin_fid(d)
+        if hfid == 0 {
+            return "its header"
+        }
+
+        return Path(self.sc->ctx->sm->get_filename(hfid)).filename()
+    }
+
+    /// `d` named at `at` inside a body built in every object that uses it
+    /// (fn_body_in_dependents), where `d` is a header name only this line
+    /// file's level declares. Importers parse the headers at the compile
+    /// line's level and have no `d`, so such a body cannot be built there.
+    /// An `inline` function whose signature passes nothing level-dependent
+    /// by value stops being `inline`: it is built once, in this file's own
+    /// object at the line's level, and importers call it like any other
+    /// function of the file. A generic body is built per instance in each
+    /// user, and a by-value vector's form follows the object's level, so
+    /// those are refused (SC473E).
+    priv fn _line_only_use(self, d: *Decl?, at: SourceRange) {
+        if !self._has_line || d == &null || !decl_is_imported(d) {
+            return
+        }
+
+        var inner: *FunctionDecl? = null
+        var inl:   *FunctionDecl? = null
+        for *f in self._fns {
+            if *f == &null {
+                continue
+            }
+
+            inner = *f
+            if inl == &null && unwrap!(*f)->is_inline() {
+                inl = *f
+            }
+        }
+
+        if inner == &null || !fn_body_in_dependents(inner) {
+            return
+        }
+
+        var header = self._line_only_header(unwrap!(d))
+        if header.is_empty() {
+            return
+        }
+
+        // the reason a body that is not generic stays shared: a by-value
+        // vector whose form the compile line's level changes
+        var form = ""
+        if !fn_body_is_template(inner) && inl != &null {
+            for var o in lane_occurrences(self.sc, unwrap!(inl)) {
+                if !self._key_diff(o, self._fs(inl), line_level_set(self.sc)).is_empty() {
+                    form = f"{self._name(inl)} {o.verb} '{self._tu.str(o.ty)}' by value, which a caller at the compile line's level passes in another form"
+                    break
+                }
+            }
+
+            if form.is_empty() {
+                var *f = unwrap!(inl)
+                f->modifiers = ((f->modifiers as u16) & ~(FnModifier::IsInline as u16)) as FnModifier
+                return
+            }
+        }
+
+        var *tu  = unwrap!(self.sc->tu)
+        var name = self._tu.decl_name(d)
+        var *who = if (form.is_empty()) => (unwrap!(inner)) else => unwrap!(inl)
+        var what = if (form.is_empty()) => ("generic function") else => ("inline function")
+        var b = self.sc->diag->report(
+            DiagID::SC473E,
+            at.start,
+            f"{what} {self._name(who)} names '{name}', which '{header}' declares only at this file's '@set_file_target' level",
+        )
+
+        b.first(at)
+        b.note(unwrap!(d)->range.start, f"'{name}' is declared here")
+        if form.is_empty() {
+            b.note(
+                who->range.start,
+                f"{self._name(who)} is built in every file that uses one of its instances",
+            )
+        } else {
+            b.note(who->range.start, form)
+        }
+
+        b.note(
+            tu->file_target_at.start,
+            f"this file reads its headers with '{tu->file_target}'; the rest of the program does not have '{name}'",
+        )
+
+        b.emit()
+    }
+
     /// The function value conversion: `who`, built with
     /// `FS(who)`, becomes a function value whose signature passes `o`'s
     /// lane types by value. Code calling through a function value passes
-    /// at the compile line's level: the backend builds a file there, and
-    /// only its functions carry a `@set_file_target` line or `@target`.
+    /// at the file's level `B`: a line file is built at its line's level.
     /// True when reported.
     priv fn _lv5_convert(self,
                          who:     *FunctionDecl?,
                          const o: LaneOcc,
                          at:      SourceRange,
                          vt:      *Type?) -> bool {
-        if !self._glue_done {
-            self._glue      = line_level_set(self.sc)
-            self._glue_done = true
-        }
-
-        var diff = self._key_diff(o, self._fs(who), self._glue)
+        var diff = self._key_diff(o, self._fs(who), self._fs(null))
         if diff.is_empty() {
             return false
         }
@@ -1202,10 +1333,6 @@ pub class TargetCheck derives RecursiveASTVisitor<TargetCheck> {
 
         b.first(at)
         b.note(at.start, "take the vector by pointer")
-        if self._has_line {
-            b.note(at.start, fn_value_level_note())
-        }
-
         b.emit()
         return true
     }

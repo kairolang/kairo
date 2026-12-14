@@ -96,6 +96,9 @@ import Interop::Clang::ClangInstance::{
 import Interop::Clang::ClangLocMap::ClangLocMap
 import Interop::Clang::Subtarget::{
     feature_fixups,
+    join_words,
+    line_words,
+    subtarget_features,
     subtarget_fuses,
 }
 import Location::SourceManager::SourceManager
@@ -1281,6 +1284,39 @@ pub class ClangBackend {
     /// The effective target triple every compile in this build uses.
     pub fn triple(self) -> string {
         return self._cfg.triple.copy()
+    }
+
+    /// The words a file's `@set_file_target` string `text` adds to every
+    /// compile of that file (Subtarget::line_words); "" for none.
+    pub fn file_line_words(self, const text: string) -> string {
+        return line_words(text, self._cfg.triple)
+    }
+
+    /// The features a TU compiled with the feature words `words` has that
+    /// the compile line lacks, sorted: empty for a line that adds nothing
+    /// (`avx2` in an `x86-64-v3` build, every line on wasm32), whose file is
+    /// an ordinary TU. `base` gets the compile line's own. After startup().
+    pub fn line_level_adds(self, const words: string, @inout base: [string]) -> [string] {
+        var        out: [string]
+        var unsafe *o            = self.oracle()
+        if o == &null {
+            return out
+        }
+
+        var cpu  = o->target_cpu()
+        var feat = o->target_features()
+        (base) = subtarget_features(self._cfg.triple, cpu, feat)
+        if words.is_empty() {
+            return out
+        }
+
+        for var n in subtarget_features(self._cfg.triple, cpu, join_words(feat, words)) {
+            if !(n in base) {
+                out.push(n.copy())
+            }
+        }
+
+        return out
     }
 
     /// The sysroot's clang_triple, "" when its SYSROOT.toml has none.

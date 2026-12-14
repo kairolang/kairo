@@ -140,6 +140,7 @@ import Codegen::Backend::CodegenBackend::{
     CodegenQueue,
     CodegenRun,
     QueueStep,
+    line_levels,
 }
 import Codegen::Backend::EmitHeader::EmitCXXHeader
 import Codegen::Backend::InterfacePCH::InterfacePCH
@@ -153,6 +154,7 @@ import Codegen::Backend::SemaAgreeReport::{
 import Codegen::CodegenContext::{
     CodegenContext,
     CodegenPhase,
+    LINE_KEYED,
 }
 import Codegen::Debug::NameMap::DebugNameIndex
 import Codegen::Interface::InterfaceEmitter::InterfaceEmitter
@@ -190,7 +192,10 @@ import Driver::Progress::{
 }
 import Driver::TUResult::TUResult
 import Driver::TUStage::TUStage
-import Interop::Clang::ClangBackend::CLANG_STARTUP_GROUP
+import Interop::Clang::ClangBackend::{
+    CLANG_STARTUP_GROUP,
+    ClangBackend,
+}
 import Interop::Clang::CodegenPCH::CodegenPCH
 import Interop::Clang::HeaderSet::HeaderSet
 import Interop::Clang::HeaderSetCache::HeaderSetCache
@@ -240,6 +245,10 @@ import Sema::SemaContext::{
     SemaPhase,
 }
 import Sema::SemaDump::SemaDump
+import Sema::Type::LaneRules::{
+    LaneArch,
+    lane_arch_of,
+}
 import Support::Ascii::{
     copy_strings,
     has_at,
@@ -1176,7 +1185,15 @@ pub class FrontendAction {
             // view a clash between sets shows in (HeaderSetCache::report_view).
             var gsets = self._graph_header_sets()
             if gsets.size() > 1 || (gsets.size() > 0 && !fe->stops_before_codegen()) {
-                hc->prebuild_codegen_pch(gsets, TimeReport::current())
+                hc->prebuild_codegen_pch(gsets, "", TimeReport::current())
+            }
+
+            // And one per level a line object or keyed companion compiles at
+            // (_graph_line_words): the reader refuses a PCH of other features.
+            if gsets.size() > 0 && !fe->stops_before_codegen() {
+                for var w in self._graph_line_words() {
+                    hc->prebuild_codegen_pch(gsets, w, TimeReport::current())
+                }
             }
         }
 
@@ -3957,7 +3974,7 @@ pub class FrontendAction {
                 unwrap!(self._ci->headers())->wait_codegen_pch()
             }
 
-            merged = unwrap!(self._ci->headers())->codegen_pch(graph_sets)
+            merged = unwrap!(self._ci->headers())->codegen_pch(graph_sets, "")
         }
 
         // Pre-pass, driver thread: every decision about a TU (its output paths,
@@ -3968,6 +3985,18 @@ pub class FrontendAction {
         crun.psym      = psym
         crun.instances = insts
         crun.merged    = merged
+        // Each level a line object or keyed companion compiles at, with its
+        // PCH (prebuilt beside `merged`).
+        for var w in self._graph_line_words() {
+            crun.line_words.push(w.copy())
+            var p: *CodegenPCH? = null
+            if graph_sets.size() > 0 && self._ci->headers() != &null {
+                p = unwrap!(self._ci->headers())->codegen_pch(graph_sets, w)
+            }
+
+            crun.line_pchs.push(p)
+        }
+
         var jobs: [*CodegenJob]
         var all_sets             = llvm::SmallVector<unsafe *HeaderSet, 2>()
         var used_stems: [string]
@@ -4132,6 +4161,10 @@ pub class FrontendAction {
             }
 
             job->sets = sets
+            if ctx->tu != &null && !unwrap!(ctx->tu)->file_target.is_empty() {
+                self._line_job(job, unwrap!(be))
+            }
+
             jobs.push(job)
 
             // The one cache a plan fills in place that other TUs' plans read
@@ -4283,7 +4316,15 @@ pub class FrontendAction {
         var flavour_on: [u8]
         flavour_on.push(0 as u8)
         flavour_on.push(0 as u8)
+        flavour_on.push(0 as u8) // LINE_FLAVOUR: never on.
         for var j: *CodegenJob in jobs {
+            // A line object compiles at its level, whose PCH is the one it
+            // loads; the interface PCH chains on the compile line's.
+            if j->line_role != 0 {
+                flavours.push(LINE_FLAVOUR)
+                continue
+            }
+
             var fcg = CodegenContext(j->ctx, &null, psym, insts)
             var fsp = Speller(&fcg)
             flavours.push(fsp.interface_flavour(j->ctx->tu))
@@ -4358,7 +4399,7 @@ pub class FrontendAction {
 
         // Per flavour: the first TU's module.
         var iface_first: [string]
-        for var fl: usize = 0; fl < 2; ++fl {
+        for var fl: usize = 0; fl <= (LINE_FLAVOUR as usize); ++fl {
             iface_first.push("")
         }
 
@@ -4557,10 +4598,33 @@ pub class FrontendAction {
 
                 var hdrs = ocache.tu_headers(j->fid, j->stream_files)
                 j->time_macro = ocache.tu_time
-                j->key = ocache.key(j->stream, j->iface_on, hdrs, writer, walk)
-
                 var modname = jkeys[ji].copy()
-                var why     = ""
+                // A line object's companions first: its key names theirs,
+                // since what they define decides what it defines.
+                var line = ""
+                if j->line_role != 0 {
+                    line = "line " + j->words
+                    for var c: *CodegenJob in j->companions {
+                        line += " " + self._companion_lookup(
+                            &ocache,
+                            j,
+                            c,
+                            hdrs,
+                            modname,
+                        )
+                    }
+                }
+
+                j->key = ocache.key(
+                    j->stream,
+                    j->iface_on,
+                    hdrs,
+                    writer,
+                    walk,
+                    line,
+                )
+
+                var why = ""
                 if self._ci->incr.on {
                     self._ci->incr.keys.push(modname.copy() + "\t" + j->key)
                 }
@@ -4640,9 +4704,16 @@ pub class FrontendAction {
             }
         }
 
+        // A reused line object still compiles the companions the store
+        // did not serve (CodegenJob::run).
         var todo: [*CodegenJob]
         for var j: *CodegenJob in jobs {
-            if !j->reused {
+            var any = !j->reused
+            for var c: *CodegenJob in j->companions {
+                any = any || !c->reused
+            }
+
+            if any {
                 todo.push(j)
             }
         }
@@ -4941,6 +5012,31 @@ pub class FrontendAction {
                 )
             }
 
+            // A companion compiles the line object's stream again: what clang
+            // says about it is said once, by the line object, unless the
+            // companion failed (a header that differs at its level).
+            for var c: *CodegenJob in job->companions {
+                if caching
+                    && c->ok
+                    && !c->reused
+                    && c->sink.size() == 0
+                    && c->written.size() == 1
+                    && !(c->time_macro && !ocache.dates_fixed())
+                    && !ocache.store(c->key, c->written[0], "") {
+                    kairo::Logger::info(
+                        kairo::Logger::Stage::Driver,
+                        f"incremental: not stored {c->outs[0]}: the object does not carry its key, or the store could not be written",
+                    )
+                }
+
+                if c->ok {
+                    c->sink.discard()
+                } else {
+                    c->sink.drain_into(self._ci->diag(), self._ci->sm())
+                    job->ok = false
+                }
+            }
+
             job->sink.drain_into(self._ci->diag(), self._ci->sm())
             // Codegen's OWN reports (EmitIR's I011W, Compiler/Spec/Codegen.md#diagnostics) go to
             // the TU's diag_sink, whose last drain was after sema. Undrained, they
@@ -5029,6 +5125,15 @@ pub class FrontendAction {
                     self.result.objects.push(job->written[k].copy())
                     if is_library_tu(job->ctx->tu) {
                         self.result.library_objects += 1
+                    }
+                }
+
+                // Beside the line object, its companions: one module.
+                for var c: *CodegenJob in job->companions {
+                    for var k: usize = 0; k < c->written.size(); ++k {
+                        if c->kinds[k] == EmitKind::Obj {
+                            self.result.objects.push(c->written[k].copy())
+                        }
                     }
                 }
             }
@@ -5169,6 +5274,98 @@ pub class FrontendAction {
         }
 
         return out
+    }
+
+    /// The architecture's row of the lane key table, for the compile's target.
+    priv fn _lane_arch(self) -> LaneArch {
+        var *t = &self._ci->invocation()->target
+        return lane_arch_of(t->arch_name, t->os_name)
+    }
+
+    /// The feature words of every level a line object or keyed companion of
+    /// the graph compiles at (line_levels), each once, in graph order. Empty
+    /// before the backend is up.
+    priv fn _graph_line_words(self) -> [string] {
+        var out: [string]
+        var *be?          = self._ci->backend()
+        if be == &null {
+            return out
+        }
+
+        var arch = self._lane_arch()
+        for var other: u32 in self._graph {
+            var *sctx? = self._global_scope->get_context(other)
+            if sctx == &null || sctx->tu == &null || unwrap!(sctx->tu)->file_target.is_empty() {
+                continue
+            }
+
+            var lv = line_levels(unwrap!(be), unwrap!(sctx->tu)->file_target, arch)
+            if !lv.words.is_empty() && !(lv.words in out) {
+                out.push(lv.words.copy())
+            }
+
+            for var w in lv.keyed_words {
+                if !(w in out) {
+                    out.push(w.copy())
+                }
+            }
+        }
+
+        return out
+    }
+
+    /// `job` as a line object with its companions, when its file's line
+    /// adds features to the compile line (CodegenJob::make_line).
+    priv fn _line_job(self, job: *CodegenJob, be: *ClangBackend) {
+        var lv = line_levels(be, unwrap!(job->ctx->tu)->file_target, self._lane_arch())
+        if !lv.words.is_empty() {
+            job->make_line(lv, be->triple())
+        }
+    }
+
+    /// The store lookup of `c`, a companion of the line object `j`, whose
+    /// stream and headers (`hdrs`) are j's, keyed as which object of the file
+    /// it is: reused, or given the record its compile writes. Returns the
+    /// words j's key adds for it.
+    priv fn _companion_lookup(self,
+                              ocache:        *ObjectCache,
+                              j:             *CodegenJob,
+                              c:             *CodegenJob,
+                              const hdrs:    string,
+                              const modname: string) -> string {
+        var what = if (c->line_role == LINE_KEYED) => ("keyed " + c->key_tag + " " + c->words)
+                   else => "companion"
+        c->time_macro = j->time_macro
+        c->key        = ocache->key(j->stream, false, hdrs, "", "", what)
+        var why   = ""
+        var found = ""
+        if !self._ci->invocation()->frontend.force_recompile
+            && !c->time_macro
+            && ocache->fetch(c->key, c->outs[0], &why, &found) {
+            c->reused = true
+            c->ok     = true
+            c->written.push(c->outs[0].copy())
+            ocache->reused += 1
+            return what + " " + c->key
+        }
+
+        var src  = ""
+        var buf? = self._ci->sm()->get_buffer(j->fid)
+        if buf != null && buf.is_valid() {
+            src = objcache_hash128_bytes(buf.data(), buf.size())
+        }
+
+        c->record = ocache->record_asm(
+            ocache->record(
+                c->key,
+                ObjectCache::clean(modname.copy() + " " + what),
+                src,
+                j->stream,
+            ),
+        )
+
+        ocache->compiled += 1
+        return what + " " + c->key
     }
 
     priv fn _graph_header_sets(self) -> [unsafe *HeaderSet] {
@@ -7179,6 +7376,9 @@ const IFACE_PCH_MIN_BYTES: usize = 1048576
 
 /// Speller::interface_flavour of a toolchain library TU (builtin, std, os).
 const LIBRARY_FLAVOUR: u8 = 1
+/// The flavour of a line object (CodegenJob::line_role): it compiles under no
+/// interface PCH.
+const LINE_FLAVOUR: u8 = 2
 
 priv fn _overlay_kind_str(k: OverlayTargetKind) -> string {
     if k == OverlayTargetKind::FunctionSet {

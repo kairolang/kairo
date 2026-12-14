@@ -33,6 +33,7 @@ import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::ClangDiagAdapter::ClangDiagAdapter
 import Interop::Clang::ClangBackend::ClangBackend
 import Interop::Clang::ClangInstance::{
+    add_feature_words,
     begin_and_execute,
     setup_diagnostics,
     setup_target,
@@ -89,7 +90,9 @@ pub class CodegenPCH {
         self.diag.discard() // nobody asked for the report; dropping it is the answer.
     }
 
-    fn build(self, be: *ClangBackend, sets: [const unsafe *HeaderSet;]) {
+    /// `words`: the feature words the TUs that load it compile with
+    /// (HeaderSetCache::codegen_pch), "" for the compile line's level.
+    fn build(self, be: *ClangBackend, sets: [const unsafe *HeaderSet;], const words: string) {
         var _t = TimeRegion("CodegenPCHBuild")
         self.ok = false
         if !be->ready() {
@@ -130,6 +133,7 @@ pub class CodegenPCH {
             *be->invocation(),
         )
 
+        add_feature_words(inv.get(), words)
         var buf = llvm::MemoryBuffer::getMemBuffer(
             kairo::sref(self._text),
             kairo::sref(r"<kairo-codegen-hdrs>"),
@@ -176,7 +180,7 @@ pub class CodegenPCH {
         self.ok = ok
         kairo::Logger::info(
             kairo::Logger::Stage::Driver,
-            f"CodegenPCH: {sets.size()} set(s), {self.pch->Data.size()} bytes, ok={self.ok}",
+            f"CodegenPCH: {sets.size()} set(s), level '{words}', {self.pch->Data.size()} bytes, ok={self.ok}",
         )
     }
 

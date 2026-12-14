@@ -1657,27 +1657,26 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
 
     /// Clang's answer for `name` (Compiler/Spec/Eval.md#defined): the TU's HeaderSet when
     /// it has ffi headers (its preprocessor holds the target's predefines
-    /// and every header's #defines), else the target's predefines alone.
-    /// Kairo's own macros never get here: the preprocessor answered those.
+    /// at the file's level and every header's #defines), else the target's
+    /// predefines alone. Kairo's own macros never get here: the
+    /// preprocessor answered those.
     priv fn _macro(self, name: Token) -> bool {
         var nm   = self.ctx->get_spelling(name)
         var *tu? = self.sc->tu
-        // A `@set_file_target` line raises the file's level: a
-        // feature macro its features define is defined here, as it is in
-        // the file's own compile. The rest is the compile line's answer.
-        if tu != &null && !unwrap!(tu)->file_target.is_empty() && self.sc->builtins != &null {
-            var words = feature_words(this_file_line_adds(self.sc))
-            if !words.is_empty()
-                && unwrap!(self.sc->builtins)->macro_predefined_with(words, nm)
-                && !unwrap!(self.sc->builtins)->macro_predefined(nm) {
-                return true
-            }
-        }
-
         if unwrap!(tu)->header_set != &null {
             var unsafe *hs = unsafe (unwrap!(tu)->header_set as unsafe *HeaderSet)
             if hs->macros_known() { // a released set's snapshot too.
                 return hs->macro_defined(nm)
+            }
+        }
+
+        // No header set: a `@set_file_target` line raises the file's level,
+        // so a feature macro its features define is defined here, as it is
+        // in the file's own compile.
+        if tu != &null && !unwrap!(tu)->file_target.is_empty() && self.sc->builtins != &null {
+            var words = feature_words(this_file_line_adds(self.sc))
+            if !words.is_empty() && unwrap!(self.sc->builtins)->macro_predefined_with(words, nm) {
+                return true
             }
         }
 

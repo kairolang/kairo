@@ -9483,6 +9483,133 @@ group = "unsafe"
     [SC469.N]
     explain = "Points at the unsafe overload."
 
+[SC471]
+brief = "address of a header function that exists only at the file's '@set_file_target' level"
+group = "ffi"
+
+    [SC471.E]
+    explain = """
+    # address of a header function that exists only at the file's '@set_file_target' level
+
+    a file with `@set_file_target` reads its imported headers at its own level, so a header
+    can declare a function there that the compile line's level does not have, behind a
+    feature macro:
+
+    ```c
+    // fast.h
+    #ifdef __AVX2__
+    void sum_avx2(const float *p, unsigned long n);
+    #endif
+    ```
+
+    calling such a function from the file works. its address cannot be the same function
+    anywhere else in the program, since no other level of the program declares it, so the
+    file may not take it as a function value.
+
+    ```kairo
+    @set_file_target("avx2")
+
+    ffi "c" import "fast.h"
+
+    pub fn pick() -> fn (*const f32, usize) {
+        return sum_avx2                   // error: only this level declares 'sum_avx2'
+    }
+    ```
+
+    ## how to fix
+
+    call the function directly, or wrap the call in a function of the file and take that
+    function's value. a header can also declare the function at every level and leave only
+    its body behind the macro.
+    """
+
+    [SC471.N]
+    explain = "Points at the header that declares the function only under a feature macro."
+
+[SC472]
+brief = "a header imported into a '@set_file_target' file runs code at load time"
+group = "ffi"
+
+    [SC472.E]
+    explain = """
+    # a header imported into a '@set_file_target' file runs code at load time
+
+    the code of a file with `@set_file_target` is built with the line's CPU features, and
+    nothing may run it before the program has checked that the CPU has them. a header
+    function with a constructor or destructor attribute, or a header variable that is not
+    `inline` and whose initialiser or destructor runs code, is compiled into every file that
+    sees the header and runs when the program loads, before any check could run:
+
+    ```c
+    // init.h
+    static void setup(void) __attribute__((constructor));
+    static void setup(void) { /* ... */ }
+    ```
+
+    ```kairo
+    @set_file_target("avx2")
+
+    ffi "c" import "init.h"           // error: 'init.h' runs 'setup' at load time
+    ```
+
+    ## how to fix
+
+    import the header from a file without `@set_file_target`, and call the line file's
+    functions from there. a header variable that must run code to start can be declared
+    `inline`: its initialiser then runs once, at the compile line's level.
+    """
+
+[SC473]
+brief = "a shared body names a header function that exists only at the file's '@set_file_target' level"
+group = "ffi"
+
+    [SC473.E]
+    explain = """
+    # a shared body names a header function that exists only at the file's '@set_file_target' level
+
+    a file with `@set_file_target` reads its imported headers at its own level, so a header
+    can declare a function there that the compile line's level does not have, behind a
+    feature macro:
+
+    ```c
+    // fast.h
+    #ifdef __AVX2__
+    float twice_avx2(float x);
+    #endif
+    ```
+
+    the file's own functions may call it. an `inline` function that calls it is built once,
+    in the file's own object at the line's level, and every importer calls that one copy.
+    two kinds of body cannot be handled that way, since each file that uses them builds them
+    again at its own level, where the header function does not exist:
+
+    - a generic function, or a method of a generic type: each instance is built by the file
+      that uses it;
+    - an `inline` function that takes or returns a lane vector by value in a form the compile
+      line's level passes differently (a 256-bit vector when the line adds `avx`): a caller
+      at the compile line's level cannot call the line's copy.
+
+    ```kairo
+    @set_file_target("avx2")
+
+    ffi "c" import "fast.h"
+
+    pub fn <T> scale(x: T) -> f32 {
+        return twice_avx2(2.0)         // error: generic, and only this level declares 'twice_avx2'
+    }
+    ```
+
+    ## how to fix
+
+    move the call into a function of the file that is neither generic nor `inline`, and call
+    that function from the generic or `inline` body. pass a lane vector by pointer instead of
+    by value. a header can also declare the function at every level and leave only its body
+    behind the macro.
+    """
+
+    [SC473.N]
+    explain = "Points at the header declaration only the line's level has, at the body that every user builds, and at the file's '@set_file_target' line."
+
 [SC480]
 brief = "an initializer field cannot run in the order written"
 group = "initializers"

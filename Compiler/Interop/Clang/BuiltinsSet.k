@@ -49,13 +49,11 @@ ffi "c++" import "utility"
 ffi "c++" import "memory"
 
 import Interop::Clang::ClangInstance::{
+    add_feature_words,
     setup_diagnostics,
     setup_target,
 }
-import Support::Ascii::{
-    split,
-    string_from_ref,
-}
+import Support::Ascii::string_from_ref
 import std
 
 /// One row of BuiltinsSet's sorted list: a name viewing its _ids entry.
@@ -281,11 +279,7 @@ pub class BuiltinsSet {
             self._ci->getInvocation(),
         )
 
-        for var w in split(extra, ',' as u8, false) {
-            copy->getTargetOpts().FeaturesAsWritten.push_back(
-                kairo::std::to_std_string(w),
-            )
-        }
+        add_feature_words(copy.get(), extra)
 
         var unsafe *ci = @cxx::new clang::CompilerInstance(copy)
         if setup_diagnostics(ci, self._vfs, self._printer, false) && setup_target(ci) {

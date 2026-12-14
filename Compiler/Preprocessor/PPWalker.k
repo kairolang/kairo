@@ -30,6 +30,7 @@ import AST::Context::TranslationUnit::{
     TranslationUnit,
 }
 import AST::LangItems::{
+    LangAttrs,
     LangIntrinsics,
     LangMacros,
     LowerTargets,
@@ -407,6 +408,9 @@ pub class PPWalker {
     /// preprocessor skips it where the branch is not taken: a header for
     /// another target (<emmintrin.h> on aarch64) is never read.
     priv var _ffi_guards: [string]
+    /// The file's `@set_file_target` string, "" for none: its header set
+    /// is parsed at that level, as the file's code is built at it.
+    priv var _line: string
     /// Null in tooling runs with no clang: ffi imports then resolve to nothing.
     priv var _headers: *HeaderSetCache? = null
 
@@ -881,6 +885,7 @@ pub class PPWalker {
             self._t_emit   = time_region("Emit")
         }
 
+        self._line = self._file_line()
         while !self._src->at_eof() {
             var t = self._src->peek(0)
             var k = t.kind
@@ -5176,6 +5181,34 @@ pub class PPWalker {
         }
     }
 
+    /// The string of a `@set_file_target("...")` that opens the file, where
+    /// only comments and blank lines precede it, read before the walk
+    /// takes a token; "" when the file does not open with one. A line
+    /// anywhere else is the parser's error, and its imports are read at
+    /// the compile line's level.
+    priv fn _file_line(self) -> string {
+        var at: usize = 0
+        while self._src->peek(at).kind == TokenKind::TkNewLine {
+            at += 1
+        }
+
+        if self._src->peek(at).kind != TokenKind::OpAt
+            || self._src->peek(at + 1).kind != TokenKind::LitIdentifier
+            || TokenText::spelling(
+                self._src->peek(at + 1),
+                self._tcm,
+            ) != LangAttrs::set_file_target()
+            || self._src->peek(at + 2).kind != TokenKind::OpLParen
+            || self._src->peek(at + 3).kind != TokenKind::LitString
+            || self._src->peek(at + 4).kind != TokenKind::OpRParen {
+            return ""
+        }
+
+        return HeaderSet::unquote(
+            TokenText::spelling(self._src->peek(at + 3), self._tcm),
+        )
+    }
+
     priv fn _finalize(self) {
         // Before close_stream: the parser reads each marker's entry state,
         // and the stream is the parser's from the moment it is closed.
@@ -5197,6 +5230,7 @@ pub class PPWalker {
                 self._ffi_guards,
                 self._ffi_locs.copy(),
                 self._sm->get_file_dir(self._fid).full_path(),
+                self._line,
             )
 
             self._tu->header_set = unsafe (hs as unsafe *void)

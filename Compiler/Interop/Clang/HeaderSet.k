@@ -97,6 +97,7 @@ import Diagnostic::Engine::DiagEngine
 import Diagnostic::Registry::DiagID
 import Interop::Clang::ClangBackend::ClangBackend
 import Interop::Clang::ClangInstance::{
+    add_feature_words,
     begin_and_execute,
     setup_diagnostics,
     setup_target,
@@ -300,6 +301,20 @@ pub class HeaderSet {
     /// decided by clang's macros is read only where the branch is taken.
     pub var guards:     [string]
     pub var import_dir: string ///< directory of the first importing file: `-I` for quoted includes.
+    /// The feature words (`+avx2,+fma`) the importing files' `@set_file_target`
+    /// line adds to the compile line, "" for none: the set is parsed at that
+    /// level, so a guard on a feature macro and the headers' own macros see
+    /// what the file's code is built with.
+    pub var words: string
+    /// For a list a `@set_file_target` file imports: the same list at the
+    /// compile line's level (HeaderSetCache::request), which says what the
+    /// rest of the program declares (line_only). Null otherwise.
+    pub var base: unsafe *HeaderSet = &null
+    /// Minted only as some list's `base`, and asked for by no file built at
+    /// the compile line's level: parsed alone, and what it reports is
+    /// dropped, since no file is built from it (a header may `#error` at a
+    /// level the line file is not built at).
+    pub var only_base: bool = false
     /// Parallel to `headers`: the first importer's header-string span.
     pub var header_locs: [SourceRange]
     pub var id:          u32           = 0 ///< cache-assigned, dense; names the PCH mount.
@@ -793,6 +808,14 @@ pub class HeaderSet {
     /// instance directly: ast() would pin the set (contributed), which
     /// release_unused must still be free to drop.
     pub fn declares_global(self, const name: string) -> bool {
+        var known = false
+        return self.lookup_global(name, &known)
+    }
+
+    /// declares_global, and `known` false when the set has no AST to ask:
+    /// its parse failed.
+    pub fn lookup_global(self, const name: string, @inout known: bool) -> bool {
+        (known) = false
         if (!self._ready()) {
             return false
         }
@@ -800,6 +823,8 @@ pub class HeaderSet {
         if !self._ci->hasASTContext() {
             return false
         }
+
+        (known) = true
 
         var        slock = kairo::std::LockGuard(self._sema_mu)
         var        *a    = &self._ci->getASTContext()
@@ -815,6 +840,28 @@ pub class HeaderSet {
         }
 
         return false
+    }
+
+    /// The header declaration `cd`, imported through this line-level list,
+    /// is a global name the compile line's parse of the list (`base`) does
+    /// not declare: only the line's level has it (SC471E). False without a
+    /// `base`, for a name in a namespace or class (not compared), and when
+    /// either parse cannot be asked.
+    pub fn line_only(self, cd: unsafe *void) -> bool {
+        if self.base == &null || cd == &null {
+            return false
+        }
+
+        var unsafe *nd  = unsafe (cd as unsafe *clang::NamedDecl)
+        var unsafe *rdc = nd->getDeclContext()->getRedeclContext()
+        if !rdc->isTranslationUnit() || !nd->getDeclName().isIdentifier() {
+            return false
+        }
+
+        var name  = kairo::std::from_std_string<string>(nd->getNameAsString())
+        var known = false
+        var has   = self.base->lookup_global(name, &known)
+        return known && !has
     }
 
     pub fn pch_path(self) -> string {
@@ -1381,7 +1428,7 @@ pub class HeaderSet {
 
         kairo::Logger::info(
             kairo::Logger::Stage::Driver,
-            f"HeaderSet: built key={self.headers.size()} header(s), {self.files.size()} file(s) entered, ok={self.ok}",
+            f"HeaderSet: built key={self.headers.size()} header(s), level '{self.words}', {self.files.size()} file(s) entered, ok={self.ok}",
         )
     }
 
@@ -1409,6 +1456,7 @@ pub class HeaderSet {
             *be->invocation(),
         )
 
+        add_feature_words(inv.get(), self.words)
         self._main = string()
         self._main_locs.clear()
         self._main_header.clear()
@@ -1614,6 +1662,11 @@ pub class HeaderSet {
     /// build()'s buffered diagnostics into the driver's engine. Driver
     /// thread, after the build joined. Idempotent: the buffer drains empty.
     pub fn drain_diags(self, engine: *DiagEngine, sm: *SourceManager) {
+        if self.only_base {
+            self.discard_diags()
+            return
+        }
+
         self._report_kairo_includes(engine, sm)
         self._host.report(engine, sm)
         self.diag_buf.drain_into(engine, sm)

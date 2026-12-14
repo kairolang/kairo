@@ -630,17 +630,27 @@ pub class ObjectCache {
     /// leaves this key as it is (fetch then serves the finding-bearing
     /// entry first).
     ///
-    /// Remembers `headers` and `walk` for the record and fetch of the same
-    /// TU, which the driver asks for next.
+    /// `line`, when not empty, says which object of a `@set_file_target`
+    /// file this is (its level, its role, and for the line object its
+    /// companions' keys, since what they define decides what it defines):
+    /// one stream compiles to several objects there.
+    ///
+    /// Remembers `headers`, `walk` and `line` for the record and fetch of
+    /// the same TU, which the driver asks for next.
     pub fn key(self,
                const stream:  string,
                iface:         bool,
                const headers: string,
                const writer:  string,
-               const walk:    string) -> string {
+               const walk:    string,
+               const line:    string = "") -> string {
         self._tu_part = "headers " + headers + "\n"
         if !walk.is_empty() {
             self._tu_part += "iface-walk " + walk + "\n"
+        }
+
+        if !line.is_empty() {
+            self._tu_part += "level " + ObjectCache::clean(line) + "\n"
         }
 
         var w = if (iface && self.with_locs) => ("iface-writer " + writer + "\n") else => ""

@@ -115,9 +115,7 @@ import Sema::Type::LaneRules::{
 import Sema::Type::TargetFeatures::{
     fn_set,
     level_set,
-    line_level_set,
     target_words,
-    this_file_line_adds,
 }
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
@@ -183,13 +181,6 @@ pub fn lane_key_diff(sc:      *SemaContext,
     return out
 }
 
-/// The note a line file's function value diagnostics add: the code that
-/// calls through a function value is built at the compile line's level,
-/// whatever the file's `@set_file_target` line says.
-pub fn fn_value_level_note() -> string {
-    return "a function value passes its arguments at the compile line's level; '@set_file_target' does not change that"
-}
-
 /// Each by-value occurrence in `f`'s signature, in order.
 pub fn lane_occurrences(sc: *SemaContext, f: *FunctionDecl) -> [LaneOcc] {
     var out: [LaneOcc]
@@ -220,7 +211,6 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
     priv var _tu: TypeUtil
     /// The file's level `B` (TargetFeatures::level_set), asked once.
     priv var _level:      [string]
-    priv var _glue:       [string]
     priv var _level_done: bool     = false
     /// The functions around the walk, innermost last; null for a closure,
     /// which is built at the file's level.
@@ -247,17 +237,14 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
     /// The features `v`'s by-value form needs that the file's level lacks.
     /// The level is the backend's feature set for the compile line and the
     /// file's `@set_file_target` line; with no backend to ask, the
-    /// compile line's feature macros. `glue`: the level of the code that
-    /// calls through a function value, the compile line's alone, since the
-    /// backend builds the file there and only its functions carry the line.
-    priv fn _lacks(self, v: *LaneVectorType, glue: bool = false) -> [string] {
+    /// compile line's feature macros.
+    priv fn _lacks(self, v: *LaneVectorType) -> [string] {
         if !self._level_done {
             self._level      = level_set(self.sc)
-            self._glue       = line_level_set(self.sc)
             self._level_done = true
         }
 
-        var *lv           = if (glue) => (&self._glue) else => &self._level
+        var *lv           = &self._level
         var out: [string]
         var fs = lane_key_features(lane_arch(self.sc), v->width_bits())
         for var i: usize = 0; i < fs.size(); ++i {
@@ -274,11 +261,11 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
     /// The features the by-value forms of `o`'s lane types need that the
     /// file's level lacks, each once, as `'avx512f' and 'avx'`; "" when it
     /// has them all.
-    priv fn _missing(self, o: *LaneOcc, glue: bool = false) -> string {
+    priv fn _missing(self, o: *LaneOcc) -> string {
         var seen: [string]
         var out            = ""
         for var i: usize = 0; i < o->held.size(); ++i {
-            var ls = self._lacks(o->held[i], glue)
+            var ls = self._lacks(o->held[i])
             for var j: usize = 0; j < ls.size(); ++j {
                 if ls[j] in seen {
                     continue
@@ -815,7 +802,7 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
                 self.sc,
                 fn_type_lanes(self.sc, unwrap!(ft), unwrap!(init)->range),
                 fn_set(self.sc, who),
-                line_level_set(self.sc),
+                level_set(self.sc),
             ).is_empty() {
             return true
         }
@@ -842,8 +829,8 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
     }
 
     /// The function value type form for the function value type `ft` at
-    /// `at`: code calling through a function value passes at the compile
-    /// line's level, which a `@set_file_target` line does not raise.
+    /// `at`: code calling through a function value passes at the file's
+    /// level.
     priv fn _fn_value_type(self, ft: *FunctionPointerType, at: SourceRange) {
         var o = fn_type_lanes(self.sc, ft, at)
         if o.held.size() == 0 {
@@ -854,7 +841,7 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
             return
         }
 
-        var miss = self._missing(&o, true)
+        var miss = self._missing(&o)
         if miss.size() == 0 {
             return
         }
@@ -867,10 +854,6 @@ pub class LaneLevelCheck derives RecursiveASTVisitor<LaneLevelCheck> {
 
         b.first(at)
         b.note(at.start, "take the vector by pointer")
-        if !this_file_line_adds(self.sc).is_empty() {
-            b.note(at.start, fn_value_level_note())
-        }
-
         b.emit()
     }
 }

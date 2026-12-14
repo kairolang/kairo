@@ -48,6 +48,7 @@ ffi "c++" import "Native/Log.hh"
 ffi "c++" import "Native/ClangSemaAgree.hh"
 ffi "c++" import "Native/ClangHeaderDefs.hh"
 ffi "c++" import "Native/ClangCNoUnwind.hh"
+ffi "c++" import "Native/ClangLineScan.hh"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "utility"
 
@@ -285,6 +286,9 @@ pub class KairoInject {
     /// __TIMESTAMP__ (TimeMacroWatch): a header it includes as text, an
     /// -include file. Readable post-run.
     pub var saw_time: bool = false
+    /// A line object's record of the header code it would run at load
+    /// (Native/ClangLineScan.hh), or null for every other TU. Not owned.
+    pub var line_scan: unsafe *kairo::LineLoadFindings = &null
 
     fn begin(self, @inout ci: clang::CompilerInstance) -> bool {
         watch_time_macros(&ci, &self.saw_time, null)
@@ -445,16 +449,17 @@ pub class KairoInject {
     // Move-only: the destructor destroys `sink`, so a copy would destroy it
     // twice. The source is left with no sink.
     @move fn KairoInject(self, other: Self) {
-        self.filler = other.filler
-        self.locmap = other.locmap
-        self.kfid   = other.kfid
-        self.ksize  = other.ksize
-        self.arena  = other.arena
-        self.sink   = other.sink
-        self.filled = other.filled
-        self.agree  = other.agree
-        other.sink  = &null
-        other.agree = &null
+        self.filler    = other.filler
+        self.locmap    = other.locmap
+        self.kfid      = other.kfid
+        self.ksize     = other.ksize
+        self.arena     = other.arena
+        self.sink      = other.sink
+        self.filled    = other.filled
+        self.agree     = other.agree
+        self.line_scan = other.line_scan
+        other.sink     = &null
+        other.agree    = &null
     }
 
     fn op finally (self) {
@@ -494,12 +499,16 @@ fn header_defs_keep(inj: *KairoInject) -> cxx::std::unique_ptr<kairo::HeaderDefO
 /// (Native/ClangHeaderDefs.hh), the Sema agreement walk, which sees each
 /// declaration first (Native/ClangSemaAgree.hh), and in front of both the
 /// marker that makes a header's C functions nounwind before any call to
-/// them is parsed (Native/ClangCNoUnwind.hh).
+/// them is parsed (Native/ClangCNoUnwind.hh). A line object's scan for
+/// header code run at load sees what reaches CodeGen (Native/ClangLineScan.hh).
 fn codegen_consumer(inner: cxx::std::unique_ptr<clang::ASTConsumer>,
                     inj:   *KairoInject) -> cxx::std::unique_ptr<clang::ASTConsumer> {
     return kairo::header_c_nounwind_wrap(
         kairo::sema_agree_wrap(
-            kairo::header_defs_wrap(inner, header_defs_keep(inj)),
+            kairo::header_defs_wrap(
+                kairo::line_load_scan_wrap(inner, inj->line_scan),
+                header_defs_keep(inj),
+            ),
             inj->agree,
         ),
     )

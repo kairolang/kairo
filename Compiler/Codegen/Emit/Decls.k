@@ -553,7 +553,7 @@ extend EmitIR {
         // As the interface's declaration (a definition with no earlier
         // declaration is the function's first).
         if !is_main {
-            head += Speller::fn_attrs(n, self._cg->opts.target_triple)
+            head += self._spell.fn_attrs(n)
             self._cc_mark(n)
         }
 
@@ -597,6 +597,12 @@ extend EmitIR {
         head += ")"
         if n->no_unwind {
             head += " noexcept"
+        }
+
+        if !is_main && self._spell.line_body_elided(n) {
+            self._cg->out()->spell(at, head + ";")
+            self._close_ns(n->range, wrap)
+            return
         }
 
         self._cg->out()->spell(at, head)
@@ -715,6 +721,12 @@ extend EmitIR {
             return
         }
 
+        // The class declares it; a line file's companion defines none of
+        // the file's own (Speller::line_body_elided).
+        if self._spell.line_body_elided(m) {
+            return
+        }
+
         if m->ci_split > 0 {
             self._split_ctor(m, owner)
             return
@@ -726,7 +738,7 @@ extend EmitIR {
         var head = self._spell.owner_template_head(owner)
         head += self._spell.template_head(m)
         var inl = m->is_inline() || self._templated_inline(head)
-        head += Speller::fn_attrs(m, self._cg->opts.target_triple)
+        head += self._spell.fn_attrs(m)
         self._cc_mark(m)
         // Out of line, so the class definition stays the same bytes in every
         // TU (invariant 11); see _free_fn.

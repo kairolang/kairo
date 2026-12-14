@@ -55,6 +55,8 @@ ffi "c++" import "llvm/Support/raw_ostream.h"
 ffi "c++" import "Native/Types.hh"
 ffi "c++" import "Native/Log.hh"
 ffi "c++" import "Optimize/PassBridge.hh"
+ffi "c++" import "Optimize/LineSplit.hh"
+ffi "c++" import "Native/ClangLineScan.hh"
 ffi "c++" import "vector"
 ffi "c++" import "memory"
 
@@ -83,7 +85,12 @@ import Codegen::Backend::SemaAgreeReport::{
 import Codegen::CodegenContext::{
     CodegenContext,
     CodegenPhase,
+    LINE_COMPANION,
+    LINE_KEYED,
+    LINE_OBJECT,
+    line_own_marker,
 }
+import Codegen::CodegenICE::codegen_ice
 import Codegen::Debug::NameMap::DebugNameIndex
 // Backend/ is the ONLY directory that imports emitters (see header).
 import Codegen::Emit::EmitIR::EmitIR
@@ -104,16 +111,23 @@ import Codegen::Sink::TokenStreamPrinter::{
 import Config::LibraryRoots::library_roots
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::ClangDiagAdapter::ClangDiagAdapter
+import Diagnostic::Code::DiagCode
+import Diagnostic::Registry::DiagID
 import Interop::Clang::ClangBackend::{
     ClangBackend,
     CodegenMounts,
     lto_bitcode,
 }
-import Interop::Clang::ClangInstance::setup_diagnostics
+import Interop::Clang::ClangInstance::{
+    add_feature_words,
+    setup_diagnostics,
+}
 import Interop::Clang::ClangLocMap::ClangLocMap
 import Interop::Clang::CodegenPCH::CodegenPCH
 import Interop::Clang::HeaderSet::HeaderSet
+import Interop::Clang::Subtarget::feature_words
 import Location::SourceManager::FileID
+import Location::SourceRange::SourceRange
 import Memory::ArenaAllocator::ArenaAllocator
 import Native::ClangTime::{
     KClangTimeCapture,
@@ -129,6 +143,10 @@ import Optimize::PassRegistry::{
     kairo_passes,
 }
 import Preprocessor::PreprocessorSymbolTable::PreprocessorSymbolTable
+import Sema::Type::LaneRules::{
+    LaneArch,
+    lane_key_features,
+}
 import Support::Ascii::string_from_ref
 import Support::FileIO::Path::Path
 import Support::NullAddr::is_null_addr
@@ -180,6 +198,12 @@ fn program_init_order(m:   unsafe *llvm::Module,
     return kairo_init_order(m, 0, kairo::sref(AttrFacts::init_priority_tag()))
 }
 
+/// The split pass of a line object or companion (Optimize/LineSplit.hh),
+/// in the form kairo_register_pass takes: `ctx` is the job's LineSplitCtx.
+fn line_split_pass(m: unsafe *llvm::Module, f: unsafe *llvm::Function, ctx: unsafe *void) -> bool {
+    return kairo::kairo_line_split(m, f, ctx)
+}
+
 /// One TU's codegen. Each run() compiles on a CompilerInstance of its
 /// own, with a copy of the backend's invocation, the TU's VFS, and the TU's
 /// ClangDiagAdapter as the client, so TUs run on several workers at
@@ -227,6 +251,14 @@ pub class CodegenBackend derives TokenFiller {
     /// The build's records by backend name, which the debug-info pass
     /// renames from; null when the build emits no debug info.
     priv var _dbg_names: *DebugNameIndex? = null
+    /// A line file's object (CodegenJob::line_role): the feature words its
+    /// compile adds, "" for the compile line's level; its role; its split
+    /// pass's context; and, for the line object, where the header code it
+    /// would run at load is recorded. Owned by the job.
+    priv var _words: string
+    priv var _role:  u8                              = 0
+    priv var _split: unsafe *kairo::LineSplitCtx     = &null
+    priv var _scan:  unsafe *kairo::LineLoadFindings = &null
 
     fn CodegenBackend(self,
                       be:        *ClangBackend,
@@ -317,6 +349,20 @@ pub class CodegenBackend derives TokenFiller {
         self._iface = p
     }
 
+    /// The TU is one object of a `@set_file_target` file (CodegenJob::
+    /// line_role): compiled with `words`, written as `role`, split by
+    /// `split`'s pass, and for the line object scanned into `scan`.
+    fn set_line(self,
+                const words: string,
+                role:        u8,
+                split:       unsafe *kairo::LineSplitCtx,
+                scan:        unsafe *kairo::LineLoadFindings) {
+        self._words = words.copy()
+        self._role  = role
+        self._split = split
+        self._scan  = scan
+    }
+
     /// This TU's plan, run ahead of the fan-out, or null to plan in fill().
     fn set_plan(self, p: *EmitPlan?) {
         self._pre = p
@@ -381,6 +427,13 @@ pub class CodegenBackend derives TokenFiller {
             plan_own.require_shared()
             plan_own.run()
             cg_own.advance_phase(CodegenPhase::Planned)
+        }
+
+        // Which object of a line file this fill writes; the plan is shared by
+        // the line object and its companions, which fill one after another.
+        cg->opts.line_role = self._role
+        if self._role != 0 {
+            cg->opts.line_own = true
         }
 
         // Under the interface PCH the plan is pruned by its keys, as a kcc
@@ -534,6 +587,17 @@ pub class CodegenBackend derives TokenFiller {
             *self._be->invocation(),
         )
 
+        // A line object or keyed companion compiles at its level, against
+        // that level's PCH (CodegenRun::pch_for).
+        add_feature_words(inv.get(), self._words)
+        // A companion holds no body of the file's own (Speller::
+        // line_body_elided), so nothing in it uses the bodies the line
+        // object calls: every definition its stream holds is emitted, and
+        // the split keeps the shared ones. Benign to the PCH check.
+        if self._role == LINE_COMPANION || self._role == LINE_KEYED {
+            inv->getLangOpts().EmitAllDecls = 1
+        }
+
         var *cfe = &inv->getFrontendOpts()
         // The object of an LTO build is bitcode (lto_bitcode); --emit's other
         // kinds are written as asked.
@@ -633,6 +697,18 @@ pub class CodegenBackend derives TokenFiller {
         }
 
         var unsafe *pass_ctx = unsafe (&self._passes_ctx as unsafe *void)
+        // First of all, before any inliner and at every -O: a line file's
+        // objects are split (Optimize/LineSplit.hh). A correctness pass, so
+        // outside the registry and never turned off.
+        if self._split != &null {
+            kairo_register_pass(
+                &*cgo,
+                PassPoint::PipelineStart as u8,
+                line_split_pass,
+                unsafe (self._split as unsafe *void),
+            )
+        }
+
         // clang's own choice of loop unrolling: -f[no-]unroll-loops, or by
         // default from -O2.
         var unroll = cgo->UnrollLoops != 0
@@ -829,13 +905,16 @@ pub class CodegenBackend derives TokenFiller {
     }
 
     priv fn _wire(self, inj: *KairoInject) {
-        inj->filler = &self
-        inj->locmap = self._locmap
-        inj->kfid   = self._kfid
-        inj->ksize  = self._ksize
-        inj->arena  = self._arena
+        inj->filler    = &self
+        inj->locmap    = self._locmap
+        inj->kfid      = self._kfid
+        inj->ksize     = self._ksize
+        inj->arena     = self._arena
+        inj->line_scan = self._scan
+        // The agreement walk is the line object's: its companions compile
+        // the same stream again.
         var *ci = self._ctx->ci
-        if !is_null_addr(ci) {
+        if !is_null_addr(ci) && self._role != LINE_COMPANION && self._role != LINE_KEYED {
             inj->agree_start(
                 ci->codegen.sema_agreement,
                 ci->codegen.sema_agreement_repair != 0,
@@ -868,6 +947,142 @@ pub class CodegenBackend derives TokenFiller {
     }
 }
 
+/// A split pass context (Optimize/LineSplit.hh) for the object `role` of a
+/// file with the levels `lv`; `tag` is a keyed companion's key. Owned by
+/// the job it is made for.
+fn line_split_ctx(role:         u8,
+                  const tag:    string,
+                  const triple: string,
+                  const lv:     LineLevels) -> unsafe *kairo::LineSplitCtx {
+    var unsafe *c   = @cxx::new kairo::LineSplitCtx()
+    var        mark = line_own_marker()
+    c->set(role, kairo::sref(mark), kairo::sref(tag), kairo::sref(triple))
+
+    for var i: usize = 0; i < lv.widths.size(); ++i {
+        c->add_width(lv.widths[i], kairo::sref(lv.width_tags[i]))
+    }
+
+    c->set_base(kairo::sref(lv.base_cpu), kairo::sref(lv.base_features))
+
+    return c
+}
+
+/// Where a companion writes beside the line object's output `out`: `suffix`
+/// before the extension (`x/m.o` to `x/m.companion.o`).
+pub fn line_object_path(const out: string, const suffix: string) -> string {
+    var dot   = out.size()
+    var slash = 0 as usize
+    for var i: usize = 0; i < out.size(); ++i {
+        var ch = out.data()[i]
+        if ch == ('/' as u8) || ch == ('\\' as u8) {
+            slash = i + 1
+            dot   = out.size()
+        } else if ch == ('.' as u8) && i > slash {
+            dot = i
+        }
+    }
+
+    return out.subslice(0, dot) + suffix + out.subslice(dot, out.size() - dot)
+}
+
+/// The objects a `@set_file_target` file compiles to (Optimize/LineSplit.hh).
+pub class LineLevels {
+    /// The feature words of the line object's compile; "" when the line
+    /// adds nothing to the compile line, and the file is an ordinary TU.
+    pub var words: string
+    /// The lane vector widths whose by-value form the line changes, each
+    /// with the tag of its key: the key's features the line has, joined.
+    pub var widths:     [u32]
+    pub var width_tags: [string]
+    /// One keyed companion per tag, and the feature words of its compile:
+    /// the compile line plus exactly that key, so every level with the key
+    /// shares its copies.
+    pub var keyed_tags:  [string]
+    pub var keyed_words: [string]
+    /// The compile line's CPU, and its features with the line's turned off,
+    /// as the split writes them on a body it keeps at that level.
+    pub var base_cpu:      string
+    pub var base_features: string
+}
+
+/// LineLevels of a file with the `@set_file_target` string `text` on
+/// architecture `arch` (lane_key_features' by-value key rows). After the backend's
+/// startup.
+pub fn line_levels(be: *ClangBackend, const text: string, arch: LaneArch) -> LineLevels {
+    var out = LineLevels{}
+    if text.is_empty() {
+        return out
+    }
+
+    var words          = be->file_line_words(text)
+    var base: [string]
+    var adds           = be->line_level_adds(words, &base)
+    if adds.is_empty() {
+        return out
+    }
+
+    out.words = words
+    var unsafe *o = be->oracle()
+    if o != &null {
+        out.base_cpu = o->target_cpu()
+    }
+
+    for const *b in base {
+        if !out.base_features.is_empty() {
+            out.base_features += ","
+        }
+
+        out.base_features += "+" + *b
+    }
+
+    for const *a in adds {
+        if !(*a in base) {
+            out.base_features += ",-" + *a
+        }
+    }
+
+    var widths: [u32] = [128, 256, 512]
+    for var w: u32 in widths {
+        var have: [string]
+        var gain: [string]
+        var hits           = false
+        for var k in lane_key_features(arch, w) {
+            if k.name in adds {
+                hits = true
+                gain.push(k.name.copy())
+            }
+
+            if k.name in base || k.name in adds {
+                have.push(k.name.copy())
+            }
+        }
+
+        if !hits {
+            continue
+        }
+
+        have.sort()
+        gain.sort()
+        var tag = ""
+        for const *n in have {
+            if !tag.is_empty() {
+                tag += "_"
+            }
+
+            tag += *n
+        }
+
+        out.widths.push(w)
+        out.width_tags.push(tag.copy())
+        if !(tag in out.keyed_tags) {
+            out.keyed_tags.push(tag.copy())
+            out.keyed_words.push(feature_words(gain))
+        }
+    }
+
+    return out
+}
+
 /// ThreadPool group of the codegen fan-out. 10 is HEADER_BUILD_GROUP, 12
 /// CODEGEN_PCH_GROUP.
 pub
@@ -877,14 +1092,35 @@ const CODEGEN_GROUP: u8 = 11
 /// fan-out: the backend, the plan's tables, the merged PCH and the
 /// bytes each TU's VFS mounts.
 pub class CodegenRun {
-    pub var be: *ClangBackend = unset_ptr<ClangBackend>()
-    pub var psym: *PreprocessorSymbolTable = unset_ptr<PreprocessorSymbolTable>()
-    pub var instances: *InstantiationRegistry = unset_ptr<InstantiationRegistry>()
-    pub var merged: *CodegenPCH?  = null
-    pub var mounts: CodegenMounts
+    pub var be:        *ClangBackend            = unset_ptr<ClangBackend>()
+    pub var psym:      *PreprocessorSymbolTable = unset_ptr<PreprocessorSymbolTable>()
+    pub var instances: *InstantiationRegistry   = unset_ptr<InstantiationRegistry>()
+    pub var merged:    *CodegenPCH?             = null
+    /// The PCH of each level a line object or keyed companion compiles at
+    /// (codegen_pch at those feature words), by the words in `line_words`;
+    /// null where the graph has no headers.
+    pub var line_words: [string]
+    pub var line_pchs:  [*CodegenPCH?]
+    pub var mounts:     CodegenMounts
     /// Every record of the build by its C++ name, for the debug-name
     /// rewrite; null when the build emits no debug info.
     pub var dbg_names: *DebugNameIndex? = null
+
+    /// The PCH a TU compiled with the feature words `words` loads: `merged`
+    /// for "", else that level's.
+    pub fn pch_for(self, const words: string) -> *CodegenPCH? {
+        if words.is_empty() {
+            return self.merged
+        }
+
+        for var i: usize = 0; i < self.line_words.size(); ++i {
+            if self.line_words[i] == words {
+                return self.line_pchs[i]
+            }
+        }
+
+        return null
+    }
 
     /// Collects every byte the TUs' VFSs will hold, and marks what it found
     /// mounted (the flags CodegenBackend::run checks). Driver thread, before
@@ -895,13 +1131,29 @@ pub class CodegenRun {
             self.mounts.add_text(codegen_main_path(), "")
         }
 
-        if self.merged != &null && self.merged->ok {
+        // Every level's PCH that built; the per-set wrappers too unless
+        // every one did, since a TU whose PCH failed falls back to them.
+        var all_ok = self.merged != &null && unwrap!(self.merged)->ok
+        if all_ok {
             self.mounts.add_pch(
-                self.merged->path,
-                unsafe &self.merged->pch->Data,
+                unwrap!(self.merged)->path,
+                unsafe &unwrap!(self.merged)->pch->Data,
             )
 
-            self.merged->mounted = true
+            unwrap!(self.merged)->mounted = true
+        }
+
+        for var p: *CodegenPCH? in self.line_pchs {
+            if p == &null || !unwrap!(p)->ok {
+                all_ok = all_ok && p == &null
+                continue
+            }
+
+            self.mounts.add_pch(unwrap!(p)->path, unsafe &unwrap!(p)->pch->Data)
+            unwrap!(p)->mounted = true
+        }
+
+        if all_ok {
             return
         }
 
@@ -1005,8 +1257,176 @@ pub class CodegenJob {
     /// (CodegenBackend::set_printed_streams). Null when nothing prints.
     pub var streams: *PrintedStreams? = null
     pub var slot:    usize            = 0
+    /// A `@set_file_target` file whose line adds features is several
+    /// objects of one stream (Optimize/LineSplit.hh): this job's role
+    /// (LINE_OBJECT, LINE_COMPANION, LINE_KEYED; 0 for any other TU), the
+    /// feature words its compile adds ("" at the compile line's level), and
+    /// a keyed companion's key tag. The line object owns its companions,
+    /// which render its plan (`owner`) and compile before it, since its split
+    /// reads what they define.
+    pub var line_role:  u8                              = 0
+    pub var words:      string
+    pub var key_tag:    string
+    pub var owner:      *CodegenJob?                    = null
+    pub var companions: [*CodegenJob]
+    pub var split:      unsafe *kairo::LineSplitCtx     = &null
+    pub var scan:       unsafe *kairo::LineLoadFindings = &null
 
+    /// Compiles the TU, and first the companions a line object owns that the
+    /// cache did not serve. A reused line object compiles only those.
     pub fn run(self, r: *CodegenRun) {
+        for var c: *CodegenJob in self.companions {
+            if !c->reused {
+                c->_compile(r)
+            }
+        }
+
+        if self.reused {
+            if self.streams != &null {
+                self.streams->done(self.slot)
+            }
+
+            return
+        }
+
+        if self.line_role == LINE_OBJECT && !self._take_companion_defs() {
+            // A companion failed: its diagnostics say why, and the line
+            // object's split would have nothing to bind to.
+            self.ok = false
+            if self.streams != &null {
+                self.streams->done(self.slot)
+            }
+
+            return
+        }
+
+        self._compile(r)
+        if self.line_role == LINE_OBJECT {
+            self._report_line()
+        }
+    }
+
+    /// The symbols each companion defines, into the line object's split:
+    /// what its compile captured, or its stored object's symbol table.
+    /// False when one failed or cannot be read.
+    priv fn _take_companion_defs(self) -> bool {
+        for var c: *CodegenJob in self.companions {
+            if !c->ok {
+                return false
+            }
+
+            var keyed = c->line_role == LINE_KEYED
+            if !c->reused {
+                self.split->take_defs(*c->split, keyed)
+                continue
+            }
+
+            if c->written.size() == 0 || !self.split->read_defs(kairo::sref(c->written[0]), keyed) {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    /// After the line object's compile: the header code it would run at
+    /// load (SC472E), and what its split found broken (an ICE).
+    priv fn _report_line(self) {
+        var *tu? = self.ctx->tu
+        var at   = if (tu != &null) => (unwrap!(tu)->file_target_at) else => SourceRange::invalid()
+        if self.scan != &null {
+            for var i: usize = 0; i < self.scan->count(); ++i {
+                var name = kairo::std::from_std_string<string>(
+                    self.scan->name_at(i),
+                )
+
+                var file = kairo::std::from_std_string<string>(
+                    self.scan->file_at(i),
+                )
+
+                var b = self.ctx->diag_sink.report(
+                    DiagCode(DiagID::SC472E),
+                    at.start,
+                    f"'{file}' runs '{name}' at load time, which this file's '@set_file_target' level would build",
+                )
+
+                b.first(at)
+                b.note(
+                    at.start,
+                    "code a header runs at load is compiled into every file that imports it, and runs before the program can check the CPU",
+                )
+
+                b.emit()
+                self.ok = false
+            }
+        }
+
+        if self.split != &null && self.split->problem_count() > 0 {
+            codegen_ice(
+                self.ctx,
+                at,
+                kairo::std::from_std_string<string>(self.split->problem_at(0)),
+            )
+        }
+    }
+
+    /// Makes this job the line object of a file with the levels `lv` on
+    /// `triple`, with its companion and one keyed companion per key, each
+    /// writing beside every output of this one (line_object_path).
+    pub fn make_line(self, const lv: LineLevels, const triple: string) {
+        self.line_role = LINE_OBJECT
+        self.words     = lv.words.copy()
+        self.split     = line_split_ctx(LINE_OBJECT, "", triple, lv)
+        self.scan      = @cxx::new kairo::LineLoadFindings()
+        self._add_companion(LINE_COMPANION, "", "", triple, lv)
+        for var i: usize = 0; i < lv.keyed_tags.size(); ++i {
+            self._add_companion(
+                LINE_KEYED,
+                lv.keyed_words[i],
+                lv.keyed_tags[i],
+                triple,
+                lv,
+            )
+        }
+    }
+
+    priv fn _add_companion(self,
+                           role:         u8,
+                           const words:  string,
+                           const tag:    string,
+                           const triple: string,
+                           const lv:     LineLevels) {
+        var *c = @create CodegenJob()
+        c->fid       = self.fid
+        c->ctx       = self.ctx
+        c->ksize     = self.ksize
+        c->path      = self.path.copy()
+        c->sets      = self.sets.copy()
+        c->kinds     = self.kinds.copy()
+        c->line_role = role
+        c->words     = words.copy()
+        c->key_tag   = tag.copy()
+        c->owner     = &self
+        c->split     = line_split_ctx(role, tag, triple, lv)
+        var suffix = if (role == LINE_KEYED) => (".companion-" + tag) else => ".companion"
+        for var o in self.outs {
+            c->outs.push(line_object_path(o, suffix))
+        }
+
+        self.companions.push(c)
+    }
+
+    /// The job whose plan this one renders: the line object's for a
+    /// companion, else its own.
+    priv fn _plan_job(self) -> *CodegenJob {
+        if self.owner != &null {
+            return unwrap!(self.owner)
+        }
+
+        return &self
+    }
+
+    priv fn _compile(self, r: *CodegenRun) {
         // The Kairo side of the TU's setup; CodegenBackend::run bills clang's.
         var t_setup = time_clock()
         var *be     = r->be
@@ -1052,10 +1472,12 @@ pub class CodegenJob {
         cg.set_record(self.record)
         cg.set_debug_names(r->dbg_names)
         cg.set_header_sets(self.sets.copy())
-        cg.set_codegen_pch(r->merged)
+        cg.set_codegen_pch(r->pch_for(self.words))
+        cg.set_line(self.words, self.line_role, self.split, self.scan)
         cg.set_interface_pch(self.iface)
-        self.home_plan()
-        cg.set_plan(self.plan)
+        var *pj = self._plan_job()
+        pj->home_plan()
+        cg.set_plan(pj->plan)
         cg.set_clang(be->codegen_vfs(&r->mounts), a, locmap)
         time_bill_since("TUSetup", t_setup)
 
@@ -1101,12 +1523,24 @@ pub class CodegenJob {
     }
 
     fn op finally(self) {
+        for var c: *CodegenJob in self.companions {
+            @destroy c
+        }
+
         if self.plan != &null {
             @destroy self.plan
         }
 
         if self.pcg != &null {
             @destroy self.pcg
+        }
+
+        if self.split != &null {
+            @cxx::delete self.split
+        }
+
+        if self.scan != &null {
+            @cxx::delete self.scan
         }
     }
 
@@ -1155,6 +1589,9 @@ pub class CodegenJob {
             r->instances,
         )
 
+        // A line object's stream marks the file's own (Speller::
+        // line_own_attr), in the key's hash as in every fill.
+        unwrap!(self.pcg)->opts.line_own = self.line_role == LINE_OBJECT
         self.plan = @create EmitPlan(unwrap!(self.pcg), PlanMode::Preamble)
         self.plan->require_shared()
         self.plan->run()

@@ -52,7 +52,8 @@ pub class HeaderSetCache {
     /// Minted from the parallel wave, so neither map nor `id` order is
     /// stable; all() sorts by key on the way out.
     priv var _sets: llvm::StringMap<unsafe *HeaderSet>
-    /// ordered set ids -> phase B's merged PCH of them (codegen_pch).
+    /// ordered set ids and level words -> phase B's merged PCH of them
+    /// (codegen_pch).
     priv var _codegen: llvm::StringMap<*CodegenPCH>
     priv var _mu:      kairo::std::Mutex
     priv var _be:      *ClangBackend
@@ -93,11 +94,18 @@ pub class HeaderSetCache {
 
     /// The language is part of the key: one header imported as C and as C++
     /// is two parses with two linkages, never one shared set. So is a
-    /// header's guard: it decides whether the header is read at all.
+    /// header's guard: it decides whether the header is read at all. And
+    /// the level the set is parsed at, `words` (HeaderSet::words): the
+    /// target's macros, and so what the headers declare, follow it.
     static fn key_of(const headers: [string],
                      c_linkage:     [const u8;],
-                     const guards:  [string]) -> string {
+                     const guards:  [string],
+                     const words:   string) -> string {
         var k: string = ""
+        if !words.is_empty() {
+            k += "@level " + words + "\n"
+        }
+
         for var i: usize = 0; i < headers.size(); ++i {
             if i < guards.size() && !guards[i].is_empty() {
                 k += "#if "
@@ -119,16 +127,60 @@ pub class HeaderSetCache {
     /// Get-or-mint. Mint enqueues the build. Any thread: PPWalker::_finalize
     /// calls this from the pool (the wave walks files in parallel); `_mu`
     /// covers the map, and the build touches only the set it was given.
+    /// `line`: the importing file's `@set_file_target` string, "" for none.
     pub fn request(self,
                    const headers:    [string],
                    c_linkage:        [u8],
                    const guards:     [string],
                    locs:             [SourceRange],
-                   const import_dir: string) -> unsafe *HeaderSet {
-        var key  = HeaderSetCache::key_of(headers, c_linkage, guards)
+                   const import_dir: string,
+                   const line:       string) -> unsafe *HeaderSet {
+        return self._request(
+            headers,
+            c_linkage,
+            guards,
+            locs,
+            import_dir,
+            line,
+            false,
+        )
+    }
+
+    /// request; `twin`: asked only as a line list's compile-line parse
+    /// (HeaderSet::only_base).
+    priv fn _request(self,
+                     const headers:    [string],
+                     c_linkage:        [u8],
+                     const guards:     [string],
+                     locs:             [SourceRange],
+                     const import_dir: string,
+                     const line:       string,
+                     twin:             bool) -> unsafe *HeaderSet {
+        var words = self._be->file_line_words(line)
+        // A line file's list is also parsed at the compile line's level, in
+        // the same pass: what only the line's level declares cannot be taken
+        // as a function value (HeaderSet::line_only).
+        var base: unsafe *HeaderSet = &null
+        if !words.is_empty() {
+            base = self._request(
+                headers,
+                c_linkage.copy(),
+                guards,
+                locs.copy(),
+                import_dir,
+                "",
+                true,
+            )
+        }
+
+        var key  = HeaderSetCache::key_of(headers, c_linkage, guards, words)
         var lock = kairo::std::LockGuard(self._mu)
         var it   = self._sets.find(kairo::sref(key))
         if it != self._sets.end() {
+            if !twin {
+                it->second->only_base = false
+            }
+
             return it->second
         }
 
@@ -139,6 +191,9 @@ pub class HeaderSetCache {
         hs->guards      = copy_strings(guards)
         hs->header_locs = locs
         hs->import_dir  = import_dir.copy()
+        hs->words       = words.copy()
+        hs->base        = base
+        hs->only_base   = twin
         hs->id          = (self._sets.size())
         self._sets.try_emplace(kairo::sref(key), hs)
 
@@ -214,7 +269,7 @@ pub class HeaderSetCache {
         // so a list with a guard keeps its own parse.
         var guarded = false
         for var i: usize = 0; i < views.size(); ++i {
-            if views[i]->has_guard() {
+            if views[i]->has_guard() || views[i]->only_base {
                 self._enqueue_build(views[i])
                 guarded = true
             }
@@ -223,7 +278,7 @@ pub class HeaderSetCache {
         if guarded {
             var rest: [unsafe *HeaderSet]
             for var v: unsafe *HeaderSet in views {
-                if !v->has_guard() {
+                if !v->has_guard() && !v->only_base {
                     rest.push(v)
                 }
             }
@@ -231,6 +286,30 @@ pub class HeaderSetCache {
             views = rest
         }
 
+        // One union per level: a parse has one target, and a set's level
+        // decides what its headers declare.
+        var levels: [string]
+        for var v: unsafe *HeaderSet in views {
+            if !(v->words in levels) {
+                levels.push(v->words.copy())
+            }
+        }
+
+        for const *w in levels {
+            var same: [unsafe *HeaderSet]
+            for var v: unsafe *HeaderSet in views {
+                if v->words == *w {
+                    same.push(v)
+                }
+            }
+
+            self._start_union(same)
+        }
+    }
+
+    /// start_shared for `views`, every one at one level and none guarded.
+    priv fn _start_union(self, const group: [unsafe *HeaderSet]) {
+        var views = group.copy()
         if views.size() == 0 {
             return
         }
@@ -314,12 +393,15 @@ pub class HeaderSetCache {
         }
 
         // No guards: a list with one never joins a union (start_shared).
+        // One level: start_shared unites the lists of one level only.
         var unsafe *u                  = unsafe (@create HeaderSet() as unsafe *HeaderSet)
         var        no_guards: [string]
+        u->words = views[0]->words.copy()
         u->key = "<shared>\n" + HeaderSetCache::key_of(
             u_headers,
             u_c,
             no_guards,
+            u->words,
         )
 
         u->headers     = u_headers
@@ -454,16 +536,20 @@ pub class HeaderSetCache {
         }
     }
 
-    /// phase B's one PCH for `sets`, in that order; built on first
-    /// request, then shared by every TU that asks for the same list.
+    /// phase B's one PCH for `sets`, in that order, at the level the
+    /// feature words `words` add ("" for the compile line's); built on first
+    /// request, then shared by every TU that asks for the same list and
+    /// level. A TU compiled at a `@set_file_target` level (a line object, a
+    /// keyed companion) loads only its level's: the reader refuses a PCH
+    /// written with other target features.
     ///
     /// After wait_all(): it reads every set's includes. Built on the pool
     /// while Sema runs when prebuild_codegen_pch() was given the same list;
     /// the driver joins CODEGEN_PCH_GROUP before asking, so a hit is always
     /// a finished build. The cache owns it because each codegen TU's VFS
     /// mounts its bytes without a copy, so they must outlive every TU.
-    pub fn codegen_pch(self, sets: [const unsafe *HeaderSet;]) -> *CodegenPCH {
-        var key = ""
+    pub fn codegen_pch(self, sets: [const unsafe *HeaderSet;], const words: string) -> *CodegenPCH {
+        var key = words.copy() + "@"
         for var i: usize = 0; i < sets.size(); ++i {
             key += f"{sets[i]->id}-"
         }
@@ -483,7 +569,7 @@ pub class HeaderSetCache {
 
         // Outside the lock: a 50 ms parse must not stall request()/find()
         // from the threads Sema is running on.
-        p->build(self._be, sets)
+        p->build(self._be, sets, words)
         return p
     }
 
@@ -507,7 +593,7 @@ pub class HeaderSetCache {
         }
 
         self.wait_codegen_pch()
-        var *p = self.codegen_pch(sets)
+        var *p = self.codegen_pch(sets, "")
         if p->ok {
             return false
         }
@@ -533,24 +619,29 @@ pub class HeaderSetCache {
         return true
     }
 
-    /// starts codegen_pch(`sets`) on the pool, off the critical
+    /// starts codegen_pch(`sets`, `words`) on the pool, off the critical
     /// path: it then overlaps Sema and the lowerings instead of
     /// running on the driver thread at the start of codegen.
     ///
     /// Driver thread, after wait_all(). `rec` is the region the
     /// build is billed under. The caller joins CODEGEN_PCH_GROUP
     /// before its own codegen_pch() call, which then hits.
-    pub fn prebuild_codegen_pch(self, sets: [const unsafe *HeaderSet;], rec: unsafe *KTimeRecord) {
+    pub fn prebuild_codegen_pch(self,
+                                sets:        [const unsafe *HeaderSet;],
+                                const words: string,
+                                rec:         unsafe *KTimeRecord) {
         var unsafe *job = unsafe (@create Vector<unsafe *HeaderSet>() as unsafe *[unsafe *HeaderSet])
         job->extend_from(sets)
+        var unsafe *lv = unsafe (@create string(words.copy()) as unsafe *string)
 
         var unsafe *me = unsafe &self
         self._pool->enqueue(
             kairo::SmallFunction<64>(
-                fn () |me, job, rec| {
+                fn () |me, job, lv, rec| {
                     var _kt = TimeReport::Worker(rec)
-                    me->codegen_pch(*job)
+                    me->codegen_pch(*job, *lv)
                     @destroy unsafe (job as *[unsafe *HeaderSet])
+                    @destroy unsafe (lv as *string)
                 },
             ),
             CODEGEN_PCH_GROUP,
@@ -584,7 +675,7 @@ fn _request_one(cache: *HeaderSetCache, const h: string) -> unsafe *HeaderSet {
     var c:      [u8]
     var guards: [string]
     var locs:   [SourceRange]
-    return cache->request(headers, c, guards, locs, "")
+    return cache->request(headers, c, guards, locs, "", "")
 }
 
 /// all() appends the sets sorted by key, whatever order they were minted

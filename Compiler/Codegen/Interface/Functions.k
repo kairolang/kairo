@@ -112,7 +112,7 @@ extend InterfaceEmitter {
             s += "virtual "
         }
 
-        s += Speller::fn_attrs(m, self._cg->opts.target_triple)
+        s += self._spell->fn_attrs(m)
         // Compiler/Spec/Eval.md#eval-fn: an eval fn runs at compile time only. `consteval` is
         // implicitly inline, so EmitPlan makes its body visible as it does
         // an `inline` one's.
@@ -379,7 +379,7 @@ extend InterfaceEmitter {
             s += "[[nodiscard]] "
         }
 
-        s += Speller::fn_attrs(f, self._cg->opts.target_triple)
+        s += self._spell->fn_attrs(f)
 
         if ext != &null && !Speller::is_fn_spec(f) { // a specialization is static as its primary is.
             s += "static "
