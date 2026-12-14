@@ -41,6 +41,7 @@ import AST::ExprFacts::runtime_size_base
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LowerTargets,
+    PreambleHelper,
     WellKnownDecls,
     cxx_root_name,
 }
@@ -207,6 +208,22 @@ extend EmitIR {
                 "::" + LowerTargets::fmt_dyn(),
             )
 
+            self._cg->out()->synth_at_end(n->callee->range, clang::tok::l_paren)
+            self._args(n, &null, true, &null)
+            self._cg->out()->synth_at_end(n->range, clang::tok::r_paren)
+            return
+        }
+
+        // A preamble helper a lowering named (CallExpr::helper_call), its
+        // one template argument stamped.
+        if n->helper_call != PreambleHelper::None {
+            var h = "::" + LowerTargets::preamble_helper(n->helper_call)
+
+            if n->helper_arg != &null {
+                h += "<" + self._spell.type_specifier(n->helper_arg) + ">"
+            }
+
+            self._cg->out()->spell(n->callee->range, h)
             self._cg->out()->synth_at_end(n->callee->range, clang::tok::l_paren)
             self._args(n, &null, true, &null)
             self._cg->out()->synth_at_end(n->range, clang::tok::r_paren)
@@ -825,7 +842,10 @@ extend EmitIR {
     /// dependent alias, so a callee bound to a type or a constructor reaches
     /// it. An alias reaches it only with the constructor recorded.
     prot fn _spells_construction(self, n: *CallExpr) -> bool {
-        if n->finalize != FinalizeKind::None || n->fmt_dyn || n->functor_op != &null {
+        if n->finalize != FinalizeKind::None
+            || n->fmt_dyn
+            || n->helper_call != PreambleHelper::None
+            || n->functor_op != &null {
             return false
         }
 

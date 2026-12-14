@@ -67,7 +67,8 @@ fn main() -> i32 {
 // CXX: template class{{ ?}}::crtp_bounded_shapes::Tagger<{{ ?}}::crtp_bounded_shapes::Both>;
 // CXX-NEXT: static_assert({{ ?}}::crtp_bounded_shapes::Named_c<{{ ?}}::crtp_bounded_shapes::Both>,
 // CXX: template class{{ ?}}::crtp_bounded_shapes::Box<{{ ?}}::crtp_bounded_shapes::Lit>;
-// CXX-NEXT: static_assert({{ ?}}::crtp_bounded_shapes::Valued_c<{{ ?}}::crtp_bounded_shapes::Lit>,
+// CXX-NEXT: static_assert(__builtin_offsetof({{ ?}}::crtp_bounded_shapes::Box<{{ ?}}::crtp_bounded_shapes::Lit>, t) +
+// CXX: static_assert({{ ?}}::crtp_bounded_shapes::Valued_c<{{ ?}}::crtp_bounded_shapes::Lit>,
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

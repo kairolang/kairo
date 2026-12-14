@@ -103,7 +103,7 @@ fn main() -> i32 {
 // IR-NEXT: signed long{{( long)?}} left {
 // IR-NEXT: };
 // IR:      template<class T> class W {
-// IR-NEXT: public: T v {
+// IR-NEXT: public:{{\[\[}}no_unique_address{{\]\]}}::__kairo_m<T, 0, W> v {
 // IR-NEXT: };
 // A record field is left to its own constructor; an initializer is kept.
 // IR:      class F {

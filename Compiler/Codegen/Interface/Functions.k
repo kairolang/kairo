@@ -1195,6 +1195,7 @@ extend InterfaceEmitter {
     /// niche-filled instance is its payload struct and nothing else, and is
     /// standard-layout, so it is passed and returned as its one field is.
     priv fn _instance_layout_asserts(self, d: *Decl?, ie: *InstanceEntry) {
+        self._instance_zst_asserts(d, ie)
         var *en? = dyn_cast_if_present<Declarations::EnumDecl>(d)
         if en == &null || !en->is_adt || ie->adt_shape == (AdtShape::Unknown as u8) {
             return
@@ -1225,6 +1226,50 @@ extend InterfaceEmitter {
         )
 
         self._cg->out()->brk()
+    }
+
+    /// The offsets Sema predicted for a record instance's wrapped fields
+    /// (InstanceEntry::zst_fields / zst_offsets), pinned against the one
+    /// the template computes from the fields before each
+    /// (Speller::field_offsets): offsetof plus the record's answer for
+    /// that field's index is where the wrapper reads its value.
+    priv fn _instance_zst_asserts(self, d: *Decl?, ie: *InstanceEntry) {
+        if ie->zst_fields.size() == 0 {
+            return
+        }
+
+        var x  = self._spell->qual_name(d) + self._spell->args_str(ie->args)
+        var zk = LowerTargets::zst_offset()
+        var zi = "::" + LowerTargets::zst_index()
+        for var i: usize = 0; i < ie->zst_fields.size(); ++i {
+            var *f = ie->zst_fields[i]
+            if f->semantic_dc == &null {
+                continue
+            }
+
+            // the index the record's wrapper was declared with (Records.k)
+            var *owner? = unwrap!(f->semantic_dc)->owner_decl()
+            var fs      = DeclFacts::decl_stored_fields(owner)
+            var ix      = usize::MAX
+            for var k: usize = 0; k < fs.size(); ++k {
+                if fs[k] == f {
+                    ix = k
+                    break
+                }
+            }
+
+            if ix == usize::MAX {
+                continue
+            }
+
+            var nm = self._spell->leaf(f)
+            self._cg->out()->spell(
+                self._at(d),
+                "static_assert(__builtin_offsetof(" + x + ", " + nm + ") + " + x + "::" + zk + "(" + zi + f"<{ix}>" + "{}) == " + f"{ie->zst_offsets[i]});",
+            )
+
+            self._cg->out()->brk()
+        }
     }
 
     priv fn _ret_subst(self, f: *Declarations::FunctionDecl, ie: *InstanceEntry?) -> string {

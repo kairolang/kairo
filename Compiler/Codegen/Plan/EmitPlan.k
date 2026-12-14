@@ -99,6 +99,7 @@ import AST::ExprFacts::{
 import AST::Kind::DeclKind::DeclKind
 import AST::Kind::ExprKind::ExprKind
 import AST::Kind::TypeKind::TypeKind
+import AST::LangItems::PreambleHelper
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::{
     Decl,
@@ -495,6 +496,12 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
     /// may pass as `::__kairo_param<T>`. Only then, so other TUs keep
     /// their text.
     pub var needs_value_param: bool = false
+    /// The zero-sized helpers may be named: the walk names an array that
+    /// may be zero-sized, a pointer whose step may be 0, or `sizeof` /
+    /// `alignof` of a type that may be zero-sized (records the TU defines
+    /// are InterfaceEmitter::_needs_zst's). Only then, so other TUs keep
+    /// their text.
+    pub var needs_zst: bool = false
     /// A declaration the plan expands tests `derives` in its requires
     /// clause (Speller::names_derives), so its head may name LowerTargets::
     /// derives_concept: the preamble must define it. Only then, so other
@@ -1007,6 +1014,10 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
             return true
         }
 
+        if !self.needs_zst {
+            self._note_zst_expr(e)
+        }
+
         if e->kind == ExprKind::CallExpr && cast<CallExpr>(e)->fmt_dyn {
             self.needs_fmt_dyn = true
         }
@@ -1235,6 +1246,8 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         if is_null_addr(t) {
             return true
         }
+
+        self._note_zst(t)
 
         var *c? = t->canonical
         if c == &null {
@@ -1473,6 +1486,41 @@ pub class EmitPlan derives RecursiveASTVisitor<EmitPlan> {
         }
 
         return true
+    }
+
+    /// needs_zst for a type spelled with a zero-sized helper: an array
+    /// that may be zero-sized (Speller::zst_array_spelled), or a reference
+    /// to one.
+    fn _note_zst(self, t: *Type?) {
+        if self.needs_zst || t == &null || t->canonical == &null {
+            return
+        }
+
+        var *u? = DeclFacts::peel_ref(t->canonical)
+        if Speller::zst_array_spelled(t) || (u != &null && Speller::zst_array_spelled(u)) {
+            self.needs_zst = true
+        }
+    }
+
+    /// needs_zst for an expression that names a zero-sized helper: one of
+    /// such a type, a call of one (CallExpr::helper_call), or a query
+    /// lowering stamped per instance (SizeOfExpr::instance_sized).
+    fn _note_zst_expr(self, e: *Expr) {
+        self._note_zst(e->type_)
+        var named = false
+        match e->kind {
+            case ExprKind::SizeOfExpr {
+                named = cast<SizeOfExpr>(e)->instance_sized
+            } case ExprKind::AlignOfExpr {
+                named = cast<AlignOfExpr>(e)->instance_sized
+            } case ExprKind::CallExpr {
+                named = cast<CallExpr>(e)->helper_call != PreambleHelper::None
+            } default { }
+        }
+
+        if named {
+            self.needs_zst = true
+        }
     }
 
     /// # Predicates

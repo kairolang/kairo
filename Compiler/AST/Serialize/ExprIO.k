@@ -474,6 +474,8 @@ fn io_call_expr(ar: *ASTArchive, n: *Expressions::CallExpr) {
         ar->sema_null<void>(n->cxx_spec_set, "CallExpr::cxx_spec_set")
         ar->sema_none<Type>(n->qualifier, "CallExpr::qualifier")
         ar->sema_false(n->fmt_dyn, "CallExpr::fmt_dyn")
+        ar->sema_zero((n->helper_call as u8) as u64, "CallExpr::helper_call")
+        ar->sema_none<Type>(n->helper_arg, "CallExpr::helper_arg")
         ar->sema_none<Type>(n->witness_iface, "CallExpr::witness_iface")
         ar->sema_none<Type>(n->witness_self, "CallExpr::witness_self")
         ar->sema_is(n->witness_row == &null, "CallExpr::witness_row")
@@ -792,10 +794,16 @@ fn io_constraint_expr(ar: *ASTArchive, n: *Expressions::ConstraintExpr) {
 
 fn io_size_of_expr(ar: *ASTArchive, n: *Expressions::SizeOfExpr) {
     ar->type_<Type>(&n->type_arg)
+    eval if !defined!(NDEBUG) {
+        ar->sema_false(n->instance_sized, "SizeOfExpr::instance_sized")
+    }
 }
 
 fn io_align_of_expr(ar: *ASTArchive, n: *Expressions::AlignOfExpr) {
     ar->type_<Type>(&n->type_arg)
+    eval if !defined!(NDEBUG) {
+        ar->sema_false(n->instance_sized, "AlignOfExpr::instance_sized")
+    }
 }
 
 fn io_type_trait_expr(ar: *ASTArchive, n: *Expressions::TypeTraitExpr) {

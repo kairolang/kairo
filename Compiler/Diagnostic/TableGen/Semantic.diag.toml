@@ -9719,6 +9719,100 @@ group = "lanes"
     use types of one size, or convert with `as`.
     """
 
+[SC441]
+brief = "offset of a zero-sized field in a record the compiler cannot lay out"
+group = "zero-sized"
+
+    [SC441.E]
+    explain = """
+    # offset of a zero-sized field in a record the compiler cannot lay out
+
+    `offsetof S.f` is a constant the compiler computes from the record's layout. a zero-sized
+    field's offset is where the layout rule puts it, which is also where its address is
+    (`&s.f` is the address of `s` plus `offsetof S.f`). the compiler cannot compute that offset
+    for a class with a base or a virtual method, or for a record with a field whose type's
+    layout it does not know (a C or C++ record it imported).
+
+    ```kairo
+    ffi "c" import "time.h"
+    struct Marker { }
+    struct Stamp { var t: tm; var m: Marker }
+    var k = offsetof Stamp.m      // error: the layout of 'tm' is not known here
+    ```
+
+    ## how to fix
+
+    take the offset through an object: `offsetof s.m` is the field's address, and subtracting
+    the object's address gives the offset at run time.
+    """
+
+    [SC441.N]
+    explain = "Points at the zero-sized field whose offset was asked for."
+
+[SC442]
+brief = "field after a parameter-typed field zero-sized and over-aligned in this instance"
+group = "zero-sized"
+
+    [SC442.E]
+    explain = """
+    # a field after a field zero-sized in only some instances
+
+    a zero-sized field's offset is the offset so far rounded up to its alignment, and the
+    next field follows from there. the backend does not move a field for a zero-sized one
+    before it, so the compiler gives that field the alignment that puts it in place. a
+    generic record has one definition for every instance, so this works only where the
+    fields before it are zero-sized in every instance (`[T; 0]`, a zero-sized record). a
+    field typed by a parameter may be zero-sized and aligned above 1 in one instance and
+    hold bytes in another, where no one alignment for the next field is right in both:
+    the instance where it is zero-sized and moves the next field is refused, where it is
+    used.
+
+    ```kairo
+    struct Al0 { var z: [u64; 0] }                 // zero-sized, aligned to 8
+    struct <T> M { var x: u8; var m: T; var y: u8 }
+    var a = M<Al0> { x: 1, y: 2 }                  // error at 'M<Al0>': 'y' is at offset 8
+    var b = M<u64> { x: 1, y: 2 }                  // fine
+    ```
+
+    ## how to fix
+
+    put the parameter-typed field last, or give the field after it that alignment
+    (`@align(8)` above).
+    """
+
+    [SC442.N]
+    explain = "Points at the zero-sized field before the misplaced field, and says its alignment."
+
+[SC443]
+brief = "'@overlap' on a field that is not zero-sized"
+group = "zero-sized"
+
+    [SC443.E]
+    explain = """
+    # '@overlap' on a field that is not zero-sized
+
+    `@overlap` marks a zero-sized field that shares storage with the next field. the layout
+    already gives every zero-sized field no byte of its own, so on such a field the attribute
+    states what the layout does and changes nothing. it never moves a field that takes bytes:
+    on a field with a size, or one that is zero-sized only in some instances of a generic
+    record, it is an error.
+
+    ```kairo
+    struct Marker { }
+    struct R {
+        @overlap var m: Marker    // ok: 'm' is zero-sized
+        @overlap var x: u32       // error: 'x' has size 4
+    }
+    ```
+
+    ## how to fix
+
+    remove `@overlap` from the field.
+    """
+
+    [SC443.N]
+    explain = "Points at the field the attribute is on."
+
 [SC457]
 brief = "'as view' names a type that is not runtime-shaped"
 group = "runtime-arrays"

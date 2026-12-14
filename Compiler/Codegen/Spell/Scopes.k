@@ -18,6 +18,8 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 ffi "c++" import "llvm/ADT/SmallVector.h"
 
+import AST::ASTSupport::FrozenList
+import AST::AttrFacts::AttrFacts
 import AST::Context::DeclContext::{
     DeclContext,
     DeclContextKind,
@@ -25,6 +27,7 @@ import AST::Context::DeclContext::{
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts
 import AST::LangItems::{
+    LangAttrs,
     LowerTargets,
     builtin_root_name,
     entry_point_name,
@@ -50,6 +53,10 @@ import AST::Node::Types::{
     FixedArrayType,
     NullableType,
 }
+import AST::ZeroSized::{
+    ZstVerdict,
+    zst_verdict,
+}
 import Codegen::CodegenContext::CodegenContext
 import Codegen::Spell::Facts
 import Codegen::Spell::Operators
@@ -68,6 +75,168 @@ import Support::Ascii::is_ident_char
 import Support::NullAddr::is_null_addr
 
 extend Speller {
+    /// The field `d` carries `@overlap`, written or added by ZstLowering to
+    /// every field the layout overlaps (an instance's is its pattern's):
+    /// its member is declared through overlap_field_decl and read through
+    /// field_ref. The record printers ask nothing else.
+    pub static fn field_overlap(d: *Decl?) -> bool {
+        var nm = LangAttrs::overlap()
+        return AttrFacts::find(d, nm) != &null
+            || AttrFacts::find(DeclFacts::decl_pattern(d), nm) != &null
+    }
+
+    /// The wrapper of an overlapped field: `__kairo_m<T, I, O>` where its
+    /// type is zero-sized only in some instances (T itself, or the wrapper
+    /// where it is; read through `::__kairo_mv`), else `__kairo_zf<Z, I, O>`
+    /// (read through `.get()`). The type mapping of an overlapped member:
+    /// one layout query, nothing combined.
+    priv static fn _overlap_per_instance(d: *Decl?) -> bool {
+        var *f? = dyn_cast_if_present<Declarations::FieldDecl>(
+            DeclFacts::decl_pattern(d),
+        )
+
+        return f != &null && zst_verdict(f->type_) == ZstVerdict::PerInstance
+    }
+
+    /// The field `d` as a value read through `obj` (`this->`, `x.`): for a
+    /// wrapped one the object it holds (`.get()`), for a member one what
+    /// `::__kairo_mv` unwraps.
+    pub fn field_ref(self, obj: string, d: *Decl?) -> string {
+        var r = obj + self.leaf(d)
+        if self._zst_store(d) {
+            return r + ".get()"
+        }
+
+        if !Speller::field_overlap(d) {
+            return r
+        }
+
+        if Speller::_overlap_per_instance(d) {
+            return "::" + LowerTargets::zst_member_value() + "(" + r + ")"
+        }
+
+        return r + ".get()"
+    }
+
+    /// `d` is a payload member of the zero-sized specialization being
+    /// written (zst_store_owner).
+    priv fn _zst_store(self, d: *Decl?) -> bool {
+        var *en? = dyn_cast_if_present<Declarations::EnumDecl>(
+            self.zst_store_owner,
+        )
+
+        if en == &null || d == &null {
+            return false
+        }
+
+        for var i: usize = 0; i < en->variants.size(); ++i {
+            var *v = en->variants[i]
+            if is_null_addr(v) || v->adt_member == &null {
+                continue
+            }
+
+            var m: *Decl = unwrap!(v->adt_member)
+            if m == unwrap!(d) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// `@overlap` as the backend spells it: `[[no_unique_address]]`, which
+    /// MSVC's ABI ignores: it overlaps only with its own spelling. A header
+    /// may be compiled for either ABI, so it names the macro its helpers
+    /// define per compiler.
+    pub fn nua(self) -> string {
+        if self.nua_macro {
+            return LowerTargets::nua_macro() + " "
+        }
+
+        var *ci  = self._cg->ctx->ci
+        var msvc = !is_null_addr(ci) && ci->target.env_name == "msvc"
+        return if (msvc) => ("[[msvc::no_unique_address]] ") else => "[[no_unique_address]] "
+    }
+
+    /// The member declaration of the `@overlap` field `f`
+    /// (field_overlap), the `i`th member of `owner`: `i` and `owner` keep
+    /// every two wrappers in one object distinct types, so they may share
+    /// an address.
+    pub fn overlap_field_decl(self,
+                              f:     *Declarations::FieldDecl,
+                              i:     usize,
+                              owner: *Decl?) -> string {
+        var s = self.nua()
+        if f->is_const() {
+            s += "const "
+        }
+
+        var w = if (Speller::_overlap_per_instance(f)) => (LowerTargets::zst_member())
+                else => LowerTargets::zst_field()
+        // the owner tags the wrapper: a nested record's wrapper at the same
+        // index is another type, so C++ may overlap the two
+        var o = if (owner != &null) => (self.leaf(owner)) else => "void"
+        s += "::" + w + "<" + self._type(f->type_, &null, owner) + ", " + f"{i}" + ", " + o + "> "
+        return s + self.leaf(f)
+    }
+
+    /// The offsets of `owner`'s `@overlap` fields, one in-class function per
+    /// field the wrapper asks (`__kairo_zk(__kairo_zi<i>)`, `i` the index
+    /// overlap_field_decl was given in `fields`): the Kairo offset minus the
+    /// backend's, so the wrapper reads its value at record + offsetof
+    /// (ZeroSizedTypes, addresses). Sema's offset where it laid the record
+    /// out (FieldDecl::zst_offset); else, an instance only the backend
+    /// makes, the same rule from the field before it: aligned up from its
+    /// end. "" when no field is boxed.
+    pub fn field_offsets(self,
+                         owner:        *Decl,
+                         const fields: FrozenList<*Declarations::FieldDecl>) -> string {
+        var r     = self.leaf(owner)
+        var pd    = LowerTargets::zst_offset_type()
+        var zk    = LowerTargets::zst_offset()
+        var zi    = "::" + LowerTargets::zst_index()
+        var out   = ""
+        var prev  = ""
+        var first = true
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *f = fields[i]
+            if is_null_addr(f) || f->is_static() || f->is_eval() || f->is_anonymous_union {
+                continue
+            }
+
+            var nm  = self.leaf(f)
+            var cxx = "::" + pd + "(__builtin_offsetof(" + r + ", " + nm + "))"
+            var own = zk.copy() + "(" + zi + "<" + f"{i}" + ">{}) + " + cxx
+            var ov  = Speller::field_overlap(f)
+            var pi  = ov && Speller::_overlap_per_instance(f)
+            if ov {
+                var k = if (f->zst_offset_known) => (pd.copy() + f"({f->zst_offset})")
+                        else => "::" + LowerTargets::zst_align_up() + "(" + (if (first) => ("0")
+                                                                             else => prev) + ", alignof(decltype(" + nm + ")))"
+                out += "static constexpr ::" + pd + " " + zk + "(" + zi + "<" + f"{i}" + ">) noexcept { return " + k + " - " + cxx + "; } "
+            }
+
+            // where the field ends in Kairo's layout: a wrapped one at its
+            // own offset, a stored one where the backend put it
+            var stored = cxx.copy() + " + ::" + pd + "(sizeof(" + nm + "))"
+            if ov && !pi {
+                prev = "(" + own + ")"
+            } else if pi {
+                prev = "(::" + LowerTargets::zst_is() + "<" + self._type(
+                    f->type_,
+                    &null,
+                    owner,
+                ) + "> ? " + own + " : " + stored + ")"
+            } else {
+                prev = "(" + stored + ")"
+            }
+
+            first = false
+        }
+
+        return out
+    }
+
     pub fn leaf(self, d: *Decl?) -> string {
         var *f? = dyn_cast_if_present<Declarations::FunctionDecl>(d)
         if f != &null && f->is_operator {

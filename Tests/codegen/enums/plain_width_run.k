@@ -1,8 +1,8 @@
 // A plain enum without `derives` is stored in the narrowest unsigned word
 // that holds its values when it is closed (enums-plain.mdx): `Color` is one
 // byte, a closed enum with a value past 255 two. An `@open` one keeps u32,
-// since `as` may give it any u32; `derives` keeps the type it names; one
-// with a single variant keeps u32. A record holding one packs around it,
+// since `as` may give it any u32; `derives` keeps the type it names; a
+// closed one with a single variant holds no byte. A record holding one packs around it,
 // a nullable of a closed one is still one byte, and `as` reads and writes
 // the value through the narrow word. An ADT with a `Color` payload uses
 // the values past it for its other variant, so `Shape` is one byte too.
@@ -64,7 +64,7 @@ fn main() -> i32 {
 // RUN: rm -f %t.exe
 // RUN: %kairo %s -o %t.exe
 // RUN: %t.exe | %FileCheck %s --match-full-lines
-// CHECK:      size 1 4 2 2 4 4 1
+// CHECK:      size 1 4 2 2 4 0 1
 // CHECK-NEXT: align 1 2 4
 // CHECK-NEXT: record 2 2 1 1
 // CHECK-NEXT: cast 2 1 300 9 70001

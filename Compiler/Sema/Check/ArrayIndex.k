@@ -154,6 +154,10 @@ import AST::Node::Types::{
     VectorType,
 }
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
+import AST::ZeroSized::{
+    ZstVerdict,
+    zst_verdict,
+}
 import Diagnostic::Code::DiagCode
 import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Registry::DiagID
@@ -399,6 +403,8 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     /// `p + k` on a safe pointer: judged now when the pointer is written in
     /// place, at the end of the pass when it is a local.
     fn visit_binary_operator_expr(self, n: *BinaryOperatorExpr) -> bool {
+        self._zst_diff_site(n)
+
         if n->resolved_op == &null {
             self._zero_divisor(n, n->op_token.kind, n->rhs, n->type_)
         }
@@ -417,6 +423,44 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         }
 
         return true
+    }
+
+    /// `p - q` in a generic body on pointers whose pointee an instance
+    /// decides: recorded for ExtentInstanceCheck, which reports SC404E at an
+    /// instance where it is zero-sized (Operator.k reports a known one).
+    priv fn _zst_diff_site(self, n: *BinaryOperatorExpr) {
+        if n->op_token.kind != TokenKind::OpMinus
+            || n->resolved_op != &null
+            || is_null_addr(n->lhs)
+            || is_null_addr(n->rhs) {
+            return
+        }
+
+        var *lp? = self._pointer_type(n->lhs)
+        var *rp? = self._pointer_type(n->rhs)
+        if lp == &null || rp == &null || zst_verdict(lp->pointee) != ZstVerdict::PerInstance {
+            return
+        }
+
+        var *o? = self._generic_owner()
+        if o == &null {
+            return
+        }
+
+        var x = ExtentLiteral()
+        x.owner = o
+        x.type_    = unwrap!(n->lhs->type_)->canonical
+        x.at       = n->range
+        x.zst_diff = true
+        self.sc->instances->add_extent_literal(x)
+    }
+
+    priv fn _pointer_type(self, e: *Expr) -> *PointerType? {
+        if e->type_ == &null || unwrap!(e->type_)->canonical == &null {
+            return &null
+        }
+
+        return dyn_cast_if_present<PointerType>(canon_unqual(unwrap!(e->type_)->canonical))
     }
 
     /// A local written after its initializer, which then says nothing of
@@ -1408,6 +1452,14 @@ pub class ExtentInstanceCheck {
                     continue
                 }
 
+                if lit->zst_diff {
+                    if x != &null && self._zst_diff_fault(&cc, e, lit, unwrap!(x)) {
+                        break
+                    }
+
+                    continue
+                }
+
                 if lit->hole {
                     ml.index_extensions()
                     var f = HoleFault()
@@ -1561,6 +1613,40 @@ pub class ExtentInstanceCheck {
         if fault.note.size() > 0 {
             b.note(lit->at.start, fault.note.copy())
         }
+
+        cc->chain_notes(&b, e)
+        b.emit()
+        return true
+    }
+
+    /// SC404E at the instance `e`, reported at the use that made it, when
+    /// `p - q` at `lit` subtracts pointers `x` to a zero-sized type there.
+    /// True: reported (one report per instance).
+    priv fn _zst_diff_fault(self,
+                            cc:  *ConformanceChecking,
+                            e:   *InstanceEntry,
+                            lit: *ExtentLiteral,
+                            x:   *Type) -> bool {
+        var *v? = self._tu.as_value(x)
+        if v == &null
+            || unwrap!(v)->is_dependent()
+            || unwrap!(v)->is_instantiation_dependent()
+            || !self._tu.is_zero_sized(self._tu.pointee(v)) {
+            return false
+        }
+
+        var inst = cc->inst_name(e)
+        var at = if (e->use_at.start.is_valid()) => (e->use_at) else => lit->at
+        var b = self.sc->diag->report(
+            DiagID::SC404E,
+            at.start,
+            self._tu.zst_diff_message(v),
+        )
+
+        b.first(at, f"'{inst}' is instantiated here")
+        b.note(lit->at.start, "the difference is taken here")->child_first(
+            lit->at,
+        )
 
         cc->chain_notes(&b, e)
         b.emit()

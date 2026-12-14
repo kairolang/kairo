@@ -243,6 +243,10 @@ pub class Speller {
     /// adt_void_unit, the Panic lang item): that enum, whose own non-pack
     /// parameters spell as `::__kairo_nv<T>` there. Null everywhere else.
     pub var void_unit_owner: *Decl? = null
+    /// While InterfaceEmitter writes an EnumDecl::adt_zst_spec ADT's
+    /// zero-sized specialization: that enum, whose payload members are
+    /// `__kairo_zs` stores there, read through `.get()` (field_ref).
+    pub var zst_store_owner: *Decl? = null
     /// While set (EmitPlan's instance key): `usize` / `isize` spell
     /// as the fixed-width builtin they ARE in C++ on this target
     /// (size_fold), so two Kairo instances that are one C++ entity spell
@@ -251,7 +255,11 @@ pub class Speller {
     /// which is right on every target.
     /// A local's declarator is being spelled (EmitIR::_var_decl): a record
     /// that C++ would refuse to name here is written `auto` instead.
-    pub var auto_hidden:  bool = false
+    pub var auto_hidden: bool = false
+    /// A header is spelled: `[[no_unique_address]]` is the macro the
+    /// header's helpers define for whichever C++ compiler includes it
+    /// (Scopes.k, nua).
+    pub var nua_macro:    bool = false
     pub var fold_sizes:   bool = false
     pub var sizes_folded: u32  = 0
     /// While set, the template parameters of this decl are spelled

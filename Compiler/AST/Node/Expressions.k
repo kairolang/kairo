@@ -38,7 +38,10 @@ import AST::Context::InstantiationRegistry::{
 }
 import AST::ExprFacts::strip_parens
 import AST::Kind::ExprKind::ExprKind
-import AST::LangItems::LangIntrinsics
+import AST::LangItems::{
+    LangIntrinsics,
+    PreambleHelper,
+}
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -190,6 +193,15 @@ pub class CallExpr derives Expr {
     /// turn. The callee is a placeholder name bound to nothing.
     /// One writer, FStringLowering; one reader, EmitIR.
     pub var fmt_dyn: bool = false
+
+    /// A call of a preamble helper bound to no declaration, minted by a
+    /// lowering that names a runtime-support template (ZstLowering's member
+    /// read and pointer step); None on every other call. `helper_arg` is its
+    /// one template argument or null. EmitIR spells
+    /// `::<LowerTargets::preamble_helper>  <helper_arg>(args)` and decides
+    /// nothing else.
+    pub var helper_call: PreambleHelper = PreambleHelper::None
+    pub var helper_arg:  *Type?         = null
 
     /// A call bound to an interface REQUIREMENT (its callee's `semantic_dc`
     /// owner an InterfaceDecl) goes through that interface's witness,
@@ -1929,6 +1941,10 @@ pub class ConstraintExpr derives Expr {
 
 pub class SizeOfExpr derives Expr {
     pub var type_arg: *Type = unset_ptr<Type>()
+    /// `T` is zero-sized or not per generic instance: Kairo's answer, which
+    /// may be 0, is the preamble's per-instance one. One writer,
+    /// ZstLowering; off, the backend's own query is Kairo's.
+    pub var instance_sized: bool = false
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, type_arg: *Type) -> *SizeOfExpr {
         var *node = unsafe (ctx->alloc<SizeOfExpr>() as *SizeOfExpr)
@@ -1963,6 +1979,10 @@ pub class SizeOfExpr derives Expr {
 ///
 pub class AlignOfExpr derives Expr {
     pub var type_arg: *Type = unset_ptr<Type>()
+    /// `T` is zero-sized or not per generic instance: Kairo's answer, which
+    /// may be 0, is the preamble's per-instance one. One writer,
+    /// ZstLowering; off, the backend's own query is Kairo's.
+    pub var instance_sized: bool = false
 
     pub static fn create(ctx: *ASTContext, range: SourceRange, type_arg: *Type) -> *AlignOfExpr {
         var *node = unsafe (ctx->alloc<AlignOfExpr>() as *AlignOfExpr)

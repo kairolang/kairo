@@ -71,6 +71,11 @@ import AST::Node::Types::{
 }
 import AST::OperatorFacts::OperatorFacts
 import AST::ParamMode::ParamMode
+import AST::ZeroSized::{
+    ZstVerdict,
+    zst_array_form,
+    zst_verdict,
+}
 import Codegen::Spell::Constraints
 import Codegen::Spell::Facts
 import Codegen::Spell::Records
@@ -380,7 +385,46 @@ extend Speller {
                       scope,
                   ))
                   else => f"{a->size_bits}"
-        return "::" + LowerTargets::array_record() + "<" + es + ", " + ext + ">"
+        var rec = "::" + LowerTargets::array_record() + "<" + es + ", " + ext + ">"
+        if !zst_array_form(a) {
+            return rec
+        }
+
+        return self._zst_array(a, es, ext, rec)
+    }
+
+    /// `t` is spelled with a zero-sized array helper (zst_array_form).
+    pub static fn zst_array_spelled(t: *Type?) -> bool {
+        return zst_array_form(t)
+    }
+
+    /// `a` in zst_array_form, its element spelled `es`, its extent `ext`,
+    /// `raw` the array as C++ holds it otherwise. Known zero-sized (`[T; 0]`
+    /// or a zero-sized element): the `__kairo_zarray<E, N>` class itself,
+    /// with no array record to define, a void element being the unit, which
+    /// a class can hold. Else `__kairo_za<E, N, raw>`, the zarray where the
+    /// instance's E is zero-sized and `raw` everywhere else.
+    priv fn _zst_array(self,
+                       a:         *FixedArrayType,
+                       const es:  string,
+                       const ext: string,
+                       const raw: string) -> string {
+        if (a->extent_param == &null && a->size_bits == 0)
+            || zst_verdict(a->element) == ZstVerdict::Yes {
+            var e = es.copy()
+            var *c? = canon_unqual(
+                if (a->element->canonical != &null) => (a->element->canonical) else => a->element,
+            )
+
+            var *eb? = dyn_cast_if_present<BuiltinType>(c)
+            if eb != &null && eb->builtin == BuiltinKind::Void {
+                e = "::" + LowerTargets::unit_type()
+            }
+
+            return "::" + LowerTargets::zst_array_class() + "<" + e + ", " + ext + ">"
+        }
+
+        return "::" + LowerTargets::zst_array() + "<" + es + ", " + ext + ", " + raw + ">"
     }
 
     /// The C++ spelling of an unresolved member type of a generic parameter
@@ -698,6 +742,18 @@ extend Speller {
                 var nm = name.copy()
                 if nm.size() > 0 && (nm.data()[0] == ('*' as u8) || nm.data()[0] == ('&' as u8)) {
                     nm = "(" + nm + ")"
+                }
+
+                // an element that may be zero-sized: `__kairo_za`, the
+                // `__kairo_zarray` class where it is (zst_array_form)
+                if zst_array_form(a) {
+                    var raw = self.decl(a->element, f"[{ext}]", subst, scope)
+                    return self._zst_array(
+                        a,
+                        self._type(a->element, subst, scope),
+                        ext,
+                        raw,
+                    ) + " " + name
                 }
 
                 return self.decl(a->element, f"{nm}[{ext}]", subst, scope)

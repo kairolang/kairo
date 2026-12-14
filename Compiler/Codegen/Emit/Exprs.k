@@ -138,11 +138,18 @@ extend EmitIR {
     /// `sizeof t` / `alignof t`. A runtime array's size is its length
     /// times its element's, read off the object; its alignment is its
     /// element's.
-    priv fn _size_align(self, e: *Expr, t: *Type, size: bool) {
+    priv fn _size_align(self, e: *Expr, t: *Type, size: bool, const kq: string) {
         var kw   = if (size) => ("sizeof(") else => "alignof("
         var *ra? = runtime_array_of(t)
         if ra == &null {
-            self._cg->out()->spell(e->range, kw + self._spell._type(t) + ")")
+            // kq: the instance's own query, where only an instance knows
+            // whether `t` is zero-sized (SizeOfExpr::instance_sized)
+            var ts = self._spell._type(t)
+            self._cg->out()->spell(
+                e->range,
+                if (kq.size() == 0) => (kw + ts + ")") else => "::" + kq + "<" + ts + ">",
+            )
+
             return
         }
 
@@ -371,9 +378,21 @@ extend EmitIR {
             } case ExprKind::IfExpr {
                 self._if_expr(cast<IfExpr>(e))
             } case ExprKind::SizeOfExpr {
-                self._size_align(e, cast<SizeOfExpr>(e)->type_arg, true)
+                var *so = cast<SizeOfExpr>(e)
+                self._size_align(
+                    e,
+                    so->type_arg,
+                    true,
+                    if (so->instance_sized) => (LowerTargets::kairo_sizeof()) else => "",
+                )
             } case ExprKind::AlignOfExpr {
-                self._size_align(e, cast<AlignOfExpr>(e)->type_arg, false)
+                var *ao = cast<AlignOfExpr>(e)
+                self._size_align(
+                    e,
+                    ao->type_arg,
+                    false,
+                    if (ao->instance_sized) => (LowerTargets::kairo_alignof()) else => "",
+                )
             } case ExprKind::OffsetOfExpr {
                 self._offsetof(cast<OffsetOfExpr>(e))
             } case ExprKind::TypeTraitExpr {

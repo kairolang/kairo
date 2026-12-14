@@ -186,6 +186,12 @@ import AST::ParamMode::{
     param_mode_name,
 }
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
+import AST::ZeroSized::{
+    ZstFieldForm,
+    ZstVerdict,
+    zst_field_form,
+    zst_verdict,
+}
 import Codegen::Spell::Spell::Speller
 import Diagnostic::Code::{
     DiagCode,
@@ -200,7 +206,11 @@ import Diagnostic::Severity::DiagSeverity
 import Lexer::Immediate::ImmediateTable
 import Location::SourceLocation::SourceLocation
 import Location::SourceRange::SourceRange
-import Sema::Check::FieldOrderLint::zst_not_c_why
+import Optimize::EnumLayout::EnumLayoutQuery
+import Sema::Check::FieldOrderLint::{
+    zst_enum_c_fix,
+    zst_not_c_why,
+}
 import Sema::Check::ScopedAllocator::ScopedAllocatorCheck
 import Sema::Expand::ScopedAllocator::ScopedAllocatorExpand
 import Sema::Resolve::NameLookup::NameLookup
@@ -649,6 +659,69 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         )
     }
 
+    /// `@overlap`: on a field each object stores, of a record that is not
+    /// ffi, no arguments. Where the layout already overlaps the field
+    /// (zst_field_form not Plain) it says so and changes nothing; on any
+    /// other field it would have to move bytes, which it never does: SC443E.
+    priv fn _check_overlap(self, d: *Decl, e: *AnnotationEntry) {
+        var nm  = LangAttrs::overlap()
+        var *f? = dyn_cast<FieldDecl>(d)
+        var foreign = f != &null
+            && f->semantic_dc != &null
+            && decl_has_ffi_linkage(unwrap!(f->semantic_dc)->owner_decl())
+        if f == &null || f->is_static() || f->is_eval() || f->is_anonymous_union || foreign {
+            self._misplaced(
+                e,
+                nm,
+                "applies only to a field each object stores, of a record that is not ffi",
+                d->range,
+                "declaration",
+            )
+
+            return
+        }
+
+        if !AttrFacts::bare(e) {
+            self._bad_arg(
+                e,
+                e->range,
+                LangAttrs::quoted(nm) + " takes no arguments",
+            )
+
+            return
+        }
+
+        if zst_field_form(f) != ZstFieldForm::Plain {
+            return
+        }
+
+        var fname     = "'" + self._tu.decl_name(f) + "'"
+        var size: u64 = 0
+        var al:   u64 = 0
+        var q         = EnumLayoutQuery(self.sc)
+        var what      = fname.copy() + " takes a byte of its own"
+        if zst_verdict(f->type_) == ZstVerdict::PerInstance {
+            what = fname.copy() + " is not zero-sized in every instance"
+        } else if q.size_of(f->type_, &size, &al) && size > 0 {
+            what = fname.copy() + f" has size {size}"
+        }
+
+        var b = self.sc->diag->report(
+            DiagID::SC443E,
+            e->range.start,
+            what + ": only a zero-sized field can overlap",
+        )
+
+        b.first(e->range)
+        b.note(
+            DiagCode(DiagID::SC443N),
+            f->name.range.start,
+            fname + " is declared here",
+        )->child_first(f->name.range)
+        b.remove(e->range, "remove " + LangAttrs::quoted(nm))
+        b.emit()
+    }
+
     /// `@layout(declared)`: on a class, a struct or an enum with payloads,
     /// with its one argument. A union has one offset for every field and a
     /// plain enum has no fields, so there is no order to keep. A record
@@ -888,7 +961,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         var *rt? = dyn_cast<RecordType>(c)
         if rt != &null && rt->decl != &null && rt->args.size() == 0 {
             var *ed? = dyn_cast_if_present<EnumDecl>(rt->decl)
-            return ed != &null && !ed->is_adt
+            return ed != &null && !ed->is_adt && !self._tu.is_zero_sized(c)
         }
 
         return false
@@ -918,10 +991,16 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
         return out
     }
 
-    /// SC369E at `at`, with a note at the attribute.
-    priv fn _not_exportable(self, e: *AnnotationEntry, at: SourceRange, const msg: string) {
+    /// SC369E at `at`, with a note at the attribute; `t` is the type C
+    /// cannot take, when one is the reason.
+    priv fn _not_exportable(self,
+                            e:         *AnnotationEntry,
+                            at:        SourceRange,
+                            const msg: string,
+                            t:         *Type? = null) {
         var b = self.sc->diag->report(DiagID::SC369E, at.start, msg.copy())
         b.first(at)
+        zst_enum_c_fix(&b, t)
         b.note(
             e->range.start,
             LangAttrs::quoted(LangAttrs::export_fn()) + " is written here",
@@ -1191,6 +1270,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                     "parameter '" + pname + "' of " + who + " has type '" + self._tu.str(
                         p->type_,
                     ) + "', which " + self._not_c_why(p->type_),
+                    p->type_,
                 )
 
                 ok = false
@@ -1207,6 +1287,7 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                 who.copy() + " returns '" + self._tu.str(
                     f->return_type,
                 ) + "', which " + self._not_c_why(f->return_type),
+                f->return_type,
             )
 
             ok = false
@@ -1767,6 +1848,11 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             return
         }
 
+        if nm == LangAttrs::overlap() {
+            self._check_overlap(d, e)
+            return
+        }
+
         if nm == LangAttrs::align() {
             if !self._is_record(d) && (!isa<FieldDecl>(d)) && !isa<VariableDecl>(d) {
                 self._misplaced(
@@ -1925,7 +2011,11 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
 
         for var i: usize = 0; i < n->annotations.size(); ++i {
             var *e = n->annotations.get(i)
-            if is_null_addr(e) || e->kind != AnnotationKind::Attribute || e->name == u32::MAX {
+            // an invalid range: a lowering pass wrote it, nobody spelled it
+            if is_null_addr(e)
+                || e->kind != AnnotationKind::Attribute
+                || e->name == u32::MAX
+                || e->range.is_invalid() {
                 continue
             }
 

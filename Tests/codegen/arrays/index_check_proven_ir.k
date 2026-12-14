@@ -53,5 +53,5 @@ fn main() -> i32 {
 // CHECK: a[ ::__kairo_ix(i, 3)]
 // CHECK-LABEL: signed int runtime(const signed int(& a)[3], decltype(sizeof(0)) i) noexcept {
 // CHECK-NEXT: return a[ ::__kairo_ix(i, 3)];
-// CHECK-LABEL: T gen(const T(& a)[N], decltype(sizeof(0)) i) noexcept {
+// CHECK-LABEL: T gen(const::__kairo_za<T, N, T[N]> & a, decltype(sizeof(0)) i) noexcept {
 // CHECK-NEXT: return a[ ::__kairo_ix(i, N)];

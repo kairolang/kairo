@@ -119,7 +119,7 @@ fn main() -> i32 {
 // CXX-NEXT: signed int b {
 // CXX-NEXT: };
 // CXX:      template<class T> class G {
-// CXX:      T v = __kairo_init_v();
+// CXX:      {{\[\[}}no_unique_address{{\]\]}}{{ ?}}::__kairo_m<T, 0, G> v = __kairo_init_v();
 // CXX-NEXT: signed int n = 9;
 // CXX:      T __kairo_init_v();
 // CXX:      class A {

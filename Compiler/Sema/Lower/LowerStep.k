@@ -71,6 +71,7 @@ pub enum LowerStep derives u8 {
     SequenceCheck,
     ListLiteral,
     String,
+    Zst,
     /// end_lowerings ran: the tree is the one codegen renders.
     Done,
 }

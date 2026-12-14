@@ -106,7 +106,7 @@ fn main() -> i32 {
 // CHECK-LABEL: through_ptr(T * p) noexcept {
 // CHECK:       ::__kairo_bind_t<T> __kairo_ord{{[0-9]+}} =((* p));
 // CHECK-LABEL: through_field(
-// CHECK:       ::__kairo_bind_t<T> __kairo_ord{{[0-9]+}} =(b->v);
+// CHECK:       ::__kairo_bind_t<T> __kairo_ord{{[0-9]+}} =( ::__kairo_mv(b->v));
 
 // REQUIRES: clang
 // RUN: rm -f %t.exe %t.o2.exe

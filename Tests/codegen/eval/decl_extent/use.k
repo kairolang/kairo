@@ -90,8 +90,8 @@ fn main() -> i32 {
 // IR-NEXT:     };
 // IR-NEXT:     signed int e[ ::use::area( ::use::Pt(2, 2))] {
 // IR-NEXT:     };
-// IR-NEXT:     ::use::Buf< ::lib::twice(1)> buf;
-// IR-NEXT:     ::use::Grid< ::use::Pt(2, 3)> g;
+// IR-NEXT:     {{\[\[}}no_unique_address{{\]\]}}::__kairo_m< ::use::Buf< ::lib::twice(1)>, 5, Holder> buf;
+// IR-NEXT:     {{\[\[}}no_unique_address{{\]\]}}::__kairo_zf< ::use::Grid< ::use::Pt(2, 3)>, 6, Holder> g;
 // IR:      signed int first(const signed int(& a)[ ::lib::twice(3)]) noexcept;
 // IR:      extern signed int GLOBAL[ ::lib::twice(1)];
 

@@ -51,6 +51,15 @@ import AST::Node::Expressions::{
 }
 import AST::Node::PrimaryExpressions::NamedIdentExpr
 import AST::Node::Types
+import AST::ZeroSized::{
+    ZstFieldForm,
+    ZstVerdict,
+    plain_enum_zero_sized,
+    zst_decl_uses_helpers,
+    zst_decl_verdict,
+    zst_field_form,
+    zst_marked,
+}
 import Codegen::Emit::EmitIR::EmitIR
 import Codegen::Emit::Exprs
 import Codegen::Emit::Stmts
@@ -94,8 +103,8 @@ extend InterfaceEmitter {
             } case DeclKind::EnumDecl {
                 var *en = cast<Declarations::EnumDecl>(d)
                 // An ADT is written as a record (_adt_def), so it is declared
-                // as one.
-                if self._plan->adt_record(d) != d {
+                // as one; so is a zero-sized plain enum (_zero_enum_def).
+                if self._plan->adt_record(d) != d || plain_enum_zero_sized(en) {
                     s += "struct "
                     s += self._spell->leaf(d)
                     s += ";"
@@ -272,6 +281,19 @@ extend InterfaceEmitter {
         // class-key and the name, where C++ puts a record's attributes.
         // Sema predicted the same layout (EnumLayoutQuery::_plain_record_size).
         s += AttrFacts::record_attr(d, self._ms_abi())
+        // a zero-sized union is memberless: its
+        // members' alignment is stated, since no member carries it
+        var zst_union = is_union && zst_decl_verdict(d) == ZstVerdict::Yes
+        if zst_union {
+            var ufs = DeclFacts::decl_fields(d)
+            for var i: usize = 0; i < ufs.size(); ++i {
+                var *uf = ufs[i]
+                if !is_null_addr(uf) && !uf->is_static() && uf->type_ != &null {
+                    s += "alignas(" + self._spell->_type(uf->type_, &null, d) + ") "
+                }
+            }
+        }
+
         s += name
 
         if is_class {
@@ -358,6 +380,17 @@ extend InterfaceEmitter {
         // unless marked, and methods, constructors and nested types are
         // public (classes.md, Default visibility).
         var cur_access = if (is_class) => (vis_priv()) else => vis_pub()
+
+        // A record that may be zero-sized is marked so (_zst_marks), else an
+        // empty class keeps C++'s one byte. One global scope cannot name
+        // carries the mark in its body, publicly: `__kairo_zst_mark` reads it.
+        if zst_marked(d) && !self._global_nameable(d) {
+            cur_access = self._access(cur_access, vis_pub(), false, at)
+            self._cg->out()->spell(
+                at,
+                "using " + LowerTargets::zst_tag() + " = " + name + ";",
+            )
+        }
 
         // Nested types first: a field may name one.
         var *dc? = Speller::dc_of(d)
@@ -452,7 +485,7 @@ extend InterfaceEmitter {
         // C++ takes one default member initializer per union: a field's own
         // default (SC359E allows one) wins, else the zeroing member after
         // the loop carries it.
-        var union_open      = is_union && !payload
+        var union_open      = is_union && !payload && !zst_union
         var union_has_field = false
         var union_first     = union_open
         for var i: usize = 0; i < fields.size(); ++i {
@@ -478,6 +511,12 @@ extend InterfaceEmitter {
                 at,
             )
 
+            // a zero-sized union is memberless: a member read is the value
+            // at the union's address (ZstLowering)
+            if zst_union && !f->is_static() {
+                continue
+            }
+
             // Before anything spells the field: it has no name.
             if f->is_anonymous_union {
                 union_first = false
@@ -488,6 +527,18 @@ extend InterfaceEmitter {
             var fs = ""
             // `@align(N)` on the field: GNU `aligned` leads its declaration.
             fs += AttrFacts::decl_align_attr(f)
+            // the alignment ZstLowering stamped on a field past zero-sized
+            // ones, whose members do not move it
+            if f->zst_next_align != 0 {
+                fs += f"__attribute__((aligned({f->zst_next_align}))) "
+            }
+
+            for var z: usize = 0; z < f->zst_next_like.size(); ++z {
+                fs += "__attribute__((aligned(alignof(decltype(" + self._spell->leaf(
+                    f->zst_next_like[z],
+                ) + "))))) "
+            }
+
             if f->is_static() {
                 fs += "static "
             }
@@ -502,7 +553,18 @@ extend InterfaceEmitter {
 
             // An eval field is `static const T k;` here and `constexpr` at its
             // definition (_static_def; Compiler/Spec/Eval.md#eval-bindings).
-            if f->is_const() || f->is_eval() {
+            // the layout and this member agree only through the attribute
+            if !f->is_static()
+                && Speller::field_overlap(f) != (zst_field_form(f) != ZstFieldForm::Plain) {
+                self._ice(
+                    self._at(f),
+                    "InterfaceEmitter: a field the layout overlaps has no '@overlap', or the other way round; ZstLowering stamps it",
+                )
+            }
+
+            if Speller::field_overlap(f) {
+                fs += self._spell->overlap_field_decl(f, i, d)
+            } else if f->is_const() || f->is_eval() {
                 fs += self._spell->const_decl(
                     f->type_,
                     self._spell->leaf(f),
@@ -554,6 +616,14 @@ extend InterfaceEmitter {
                 at,
                 "unsigned char __kairo_zero = (__builtin_is_constant_evaluated() ? 0 : (__builtin_memset((void *)this, 0, sizeof(*this)), 0));",
             )
+        }
+
+        // the overlapped fields' offsets their wrappers read (field_offsets),
+        // beside the fields
+        var zo = if (zst_union) => ("") else => self._spell->field_offsets(d, fields)
+        if zo.size() > 0 {
+            cur_access = self._access(cur_access, vis_pub(), false, at)
+            self._cg->out()->spell(at, zo)
         }
 
         // Two passes: an explicit specialization is declared after every
@@ -1362,12 +1432,18 @@ extend InterfaceEmitter {
     }
 
     /// `d` is a class template's body (its primary or a partial
-    /// specialization) that the trait can name: a variable template's
-    /// specialization is written at global scope, and a class nested in a
-    /// generic or specialized record is a member of a template, which no
-    /// specialization's pattern can deduce. Those keep the primary's false.
+    /// specialization) that the trait can name (_global_nameable).
     priv fn _dm_nameable(self, d: *Decl) -> bool {
-        if !isa<Declarations::ClassDecl>(d) || DeclFacts::decl_is_imported(d) {
+        return isa<Declarations::ClassDecl>(d) && self._global_nameable(d)
+    }
+
+    /// A variable template's specialization for the Kairo type `d` can be
+    /// written at global scope: a type in a function has no name there, and
+    /// one nested in a generic or specialized record is a member of a
+    /// template, which no specialization's pattern can deduce. Those keep
+    /// the primary's answer.
+    prot fn _global_nameable(self, d: *Decl) -> bool {
+        if DeclFacts::decl_is_imported(d) {
             return false
         }
 
@@ -1589,22 +1665,13 @@ extend InterfaceEmitter {
         var fact = self._dm_fact(d)
         var gen  = DeclFacts::decl_generic_params(d).size() > 0
         var spec = Speller::is_record_spec(d)
-        var x    = self._spell->qual_name(d) + self._spell->spec_suffix(d)
+        var x    = self._trait_arg(d)
         var v    = ""
-        if gen {
-            x = self._spell->qual_name(d) + self._dm_args(d)
-        }
 
         // A `@relocatable` record keeps the by-value form as a parameter
         // (`::__kairo_vf`), said beside the trait and as early.
         if AttrFacts::is_relocatable(d) && !self._dm_ahead(unwrap!(d)) && (gen || !spec) {
-            self._cg->out()->spell(
-                self._at(d),
-                (if (gen) => (self._spell->record_head(d))
-                 else => "template <> ") + "inline constexpr bool " + LowerTargets::value_form_trait() + "<" + x + "> = true;",
-            )
-
-            self._cg->out()->brk()
+            self._trait_spec(d, LowerTargets::value_form_trait(), "true")
         }
 
         if !gen {
@@ -1639,13 +1706,98 @@ extend InterfaceEmitter {
             return
         }
 
-        var head = if (gen) => (self._spell->record_head(d)) else => "template <> "
+        self._trait_spec(d, dm, v)
+    }
+
+    /// The record `d` as a variable template's argument at global scope:
+    /// its qualified name, then a specialization's pattern or a generic
+    /// body's own parameters (_dm_args).
+    priv fn _trait_arg(self, d: *Decl?) -> string {
+        if DeclFacts::decl_generic_params(d).size() > 0 {
+            return self._spell->qual_name(d) + self._dm_args(d)
+        }
+
+        return self._spell->qual_name(d) + self._spell->spec_suffix(d)
+    }
+
+    /// `template <..> inline constexpr bool trait<d's body> = v;` at global
+    /// scope: an explicit specialization, or a partial one over a generic
+    /// body's own head.
+    priv fn _trait_spec(self, d: *Decl?, const trait: string, const v: string) {
+        var head = if (DeclFacts::decl_generic_params(d).size() > 0) => (self._spell->record_head(
+                       d,
+                   ))
+                   else => "template <> "
         self._cg->out()->spell(
             self._at(d),
-            head + "inline constexpr bool " + dm + "<" + x + "> = " + v + ";",
+            head + "inline constexpr bool " + trait + "<" + self._trait_arg(d) + "> = " + v + ";",
         )
 
         self._cg->out()->brk()
+    }
+
+    /// `__kairo_zst_mark<d> = true` for `d` and each type nested in it that
+    /// _zst_marked names, at global scope after the definition, so a record
+    /// that cannot be zero-sized is spelled as it would be without the rule.
+    /// One global scope cannot name keeps the mark in its body.
+    priv fn _zst_marks(self, d: *Decl?) {
+        var *dc? = Speller::dc_of(d)
+        if dc != &null {
+            for var i: usize = 0; i < dc->dc_decls.size(); ++i {
+                var *nd = *dc->dc_decls.get(i)
+                if is_null_addr(nd) || !self._is_type(nd) || Speller::rep(nd) != nd {
+                    continue
+                }
+
+                self._zst_marks(nd)
+            }
+        }
+
+        if d != &null && zst_marked(d) && self._global_nameable(unwrap!(d)) {
+            self._trait_spec(d, LowerTargets::zst_mark(), "true")
+        }
+    }
+
+    /// A type the plan defines here may be zero-sized or holds a member the
+    /// zero-sized helpers store (_zst_any): they are written.
+    priv fn _needs_zst(self) -> bool {
+        for var i: usize = 0; i < self._plan->entries.size(); ++i {
+            var *e = &self._plan->entries[i]
+            if e->tier == PlanTier::Definitions
+                && e->scope == &null
+                && e->witness == &null
+                && e->eval_item == &null
+                && self._zst_any(e->decl) {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// `d`, or a type nested in it, names a zero-sized helper
+    /// (zst_decl_uses_helpers).
+    priv fn _zst_any(self, d: *Decl?) -> bool {
+        if zst_decl_uses_helpers(d) {
+            return true
+        }
+
+        var *dc? = Speller::dc_of(d)
+        if dc == &null {
+            return false
+        }
+
+        for var i: usize = 0; i < dc->dc_decls.size(); ++i {
+            var *nd = *dc->dc_decls.get(i)
+            if !is_null_addr(nd)
+                && self._is_type(nd)
+                && Speller::rep(nd) == nd
+                && self._zst_any(nd) {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// A record family's trait needs the preamble's primary in this stream:

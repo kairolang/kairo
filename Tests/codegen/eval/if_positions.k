@@ -75,7 +75,7 @@ fn main() -> i32 {
 // IR:     signed int pick() noexcept {
 // IR-NEXT:    return 20;
 // IR:     template<class T> inline signed int size_class({{ ?}}::__kairo_param<T> x) noexcept {
-// IR-NEXT:    if constexpr(sizeof(T)> 4) {
+// IR-NEXT:    if constexpr( ::__kairo_sizeof<T>> 4) {
 // IR-NOT: does_not_exist
 
 // REQUIRES: clang

@@ -344,6 +344,25 @@ pub fn decl_set_instantiated_from(d: *Decl?, p: *Decl?) {
     template_params_of!(d, , ->instantiated_from = p; return)
 }
 
+/// The primary `d` has a partial specialization (TemplateParams::
+/// has_partials): its instance's fields need not be its own.
+pub fn decl_has_partials(d: *Decl?) -> bool {
+    if d == &null {
+        return false
+    }
+
+    template_params_of!(d, return, ->has_partials)
+    return false
+}
+
+pub fn decl_set_has_partials(d: *Decl?) {
+    if d == &null {
+        return
+    }
+
+    template_params_of!(d, , ->has_partials = true; return)
+}
+
 /// The pattern a decl is an instance of, or the decl itself.
 pub fn decl_pattern(d: *Decl?) -> *Decl? {
     var *p? = decl_instantiated_from(d)

@@ -42,10 +42,11 @@ fn main() -> i32 {
 // CXX: template<class T> class Box {
 // CXX: template<class U> requires{{ ?}}({{ ?}}::{{.*}}::Scalable_c<U>) signed int both(U other) const noexcept;
 // CXX: template<class T> inline signed int Box<T>::twice() const noexcept {
-// CXX-NEXT: {{.*}}Scalable_witness<T>::scale((& this->item), 2);
+// CXX-NEXT: {{.*}}Scalable_witness<T>::scale((& ::__kairo_mv(this->item)), 2);
 // CXX: template<class T> template<class U> requires{{ ?}}({{ ?}}::{{.*}}::Scalable_c<U>) inline signed int Box<T>::both(U other) const noexcept {
 // CXX: template class{{ ?}}::{{.*}}::Box<{{ ?}}::{{.*}}::Metric>;
-// CXX-NEXT: static_assert({{ ?}}::{{.*}}::Scalable_c<{{ ?}}::{{.*}}::Metric>, "Kairo checked this bound at the instance; C++ disagrees");
+// CXX-NEXT: static_assert(__builtin_offsetof({{ ?}}::{{.*}}::Box<{{ ?}}::{{.*}}::Metric>, item) +
+// CXX: static_assert({{ ?}}::{{.*}}::Scalable_c<{{ ?}}::{{.*}}::Metric>, "Kairo checked this bound at the instance; C++ disagrees");
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

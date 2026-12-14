@@ -158,6 +158,7 @@ import AST::ExprFacts::callee_expr_decl
 import AST::Kind::TypeKind::TypeKind
 import AST::LangItems::{
     LangAttrs,
+    PreambleHelper,
     entry_point_name,
 }
 import AST::Mixin::FFILinkage::LinkageKind
@@ -924,6 +925,15 @@ pub class ParamPassInference derives RecursiveASTVisitor<ParamPassInference> {
             if isa<ChainExpr>(x) {
                 var *ce = cast<ChainExpr>(x)
                 return self._root_chain(ce, ce->steps.size(), thru)
+            }
+
+            // a wrapped field read as its value (ZstLowering): the field
+            var *hc? = dyn_cast<Expressions::CallExpr>(x)
+            if hc != &null
+                && hc->helper_call == PreambleHelper::MemberValue
+                && hc->args.size() == 1 {
+                x = hc->args[0]
+                continue
             }
 
             if isa<Expressions::SubscriptExpr>(x) {

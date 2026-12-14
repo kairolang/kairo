@@ -179,7 +179,7 @@ extend InterfaceEmitter {
                 return
             }
 
-            var leaf = self._spell->leaf(f)
+            var leaf = self._spell->field_ref("this->", f)
             text += if (n == 0) => (" ") else => ", "
             text += ctx->get_spelling(f->name) + ": "
             body += _fmt_text_call(text)
@@ -197,7 +197,7 @@ extend InterfaceEmitter {
                 if (pt != &null) => (pt->pointee->range) else => ty->range,
             )
 
-            body += "__kairo_p.value(__kairo_b, this->" + leaf + ", " + _cxx_quoted(
+            body += "__kairo_p.value(__kairo_b, " + leaf + ", " + _cxx_quoted(
                 tn,
             ) + f", {tn.size()}); "
             n += 1

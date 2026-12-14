@@ -93,7 +93,9 @@ import AST::DeclFacts::{
     decl_is_imported,
     decl_pattern,
     decl_requires_clause,
+    decl_set_has_partials,
     decl_spec_args,
+    representative,
 }
 import AST::Kind::DeclKind::DeclKind
 import AST::Kind::TypeKind::TypeKind
@@ -449,6 +451,9 @@ pub class ExtentLiteral {
     /// A shuffle index that names a value parameter: `type_` is its value
     /// node, `count` is `2N`, or 0 when only the instance knows N.
     pub var lane_index: bool = false
+    /// `p - q` on pointers to `type_`, a pointee only an instance decides:
+    /// SC404E at an instance where it is zero-sized.
+    pub var zst_diff: bool = false
     /// How a zero-divisor record guards its division (`div`, below).
     pub var div_kind: DivGuard = DivGuard::None
     /// The lane form's call, whose operand rules the instance reruns on the
@@ -562,6 +567,13 @@ pub class InstanceEntry derives HeapOwner {
     pub var type_names: FrozenList<string>
     /// Where its payloads start (the union's alignment), 0 unknown.
     pub var payload_offset: u64 = 0
+    /// A struct or class instance: its pattern's fields stored in the
+    /// zero-sized member wrapper that C++ can name from outside, and each
+    /// one's offset Sema predicts at these arguments (parallel). One
+    /// writer, EnumLayoutQuery::sweep (set_zst_offsets); InterfaceEmitter
+    /// pins each against the backend's beside the instantiation.
+    pub var zst_fields:  FrozenList<*FieldDecl>
+    pub var zst_offsets: FrozenList<u64>
     /// Where such an instance's set was first formed, and in which TU: the
     /// one place its register-cliff remark (Compiler/Spec/Panic.md#layout) is reported.
     /// One writer, the first former (PanicSets::note_formed).
@@ -1022,7 +1034,9 @@ pub class InstantiationRegistry {
             return
         }
 
-        var        lock   = kairo::std::LockGuard(self._mu)
+        var lock = kairo::std::LockGuard(self._mu)
+        // before any instance is selected: T registers a TU's specs first
+        decl_set_has_partials(representative(primary))
         var unsafe **slot = unsafe &self._partials[primary as usize as u64]
         if *slot == &null {
             var unsafe *v = self._partials_arena.Allocate(1)
@@ -3561,6 +3575,25 @@ pub class InstantiationRegistry {
         var lock = kairo::std::LockGuard(self._mu)
         e->fmt_types = self._freeze_vec<*Type>(&types)
         e->fmt_names.from_vec_owned(&names, &self._arena, &self._cleanups)
+    }
+
+    /// `e`'s wrapped fields and their offsets (InstanceEntry::zst_fields),
+    /// by the thread that claims its InstanceLatch::LayoutSwept.
+    pub fn set_zst_offsets(self,
+                           e:             *InstanceEntry,
+                           @inout fields: [*FieldDecl],
+                           @inout offs:   [u64]) {
+        if self._frozen_now() {
+            self._frozen_write("set_zst_offsets")
+        }
+
+        if fields.is_empty() {
+            return
+        }
+
+        var lock = kairo::std::LockGuard(self._mu)
+        e->zst_fields  = self._freeze_vec<*FieldDecl>(&fields)
+        e->zst_offsets = self._freeze_vec<u64>(&offs)
     }
 
     /// `e`'s type-id facts (EnumLayoutQuery::sweep), set once: every TU's

@@ -2581,11 +2581,11 @@ spec = []
 [[area]]
 id = "layout.zst"
 title = "Zero-sized types"
-summary = "Which types are zero-sized (void, an empty record, a record of zero-sized fields, [T; 0], an array of zero-sized elements), their size, alignment and offsets, how a record lays out a zero-sized member, pointer arithmetic over a zero-sized pointee, and the checks on them: the distance of two such pointers, comparing the addresses of two such objects, and a zero-sized value across a C signature."
+summary = "Which types are zero-sized (void, an empty record, a record of zero-sized fields, [T; 0], an array of zero-sized elements), their size, alignment and offsets, how a record lays out a zero-sized member (the `@overlap` field attribute) and the field after an over-aligned one, pointer arithmetic over a zero-sized pointee, and the checks on them: the distance of two such pointers, comparing the addresses of two such objects, and a zero-sized value across a C signature."
 pick_when = "Pick when a test checks sizeof, alignof or offsetof of a zero-sized type or of a record holding one, or one of the zero-sized checks; pick null.layout for a nullable's or an enum's layout."
-sources = ["Compiler/AST/ZeroSized.k"]
+sources = ["Compiler/AST/ZeroSized.k", "Compiler/Sema/Lower/Zst.k"]
 tests = ["sema/types/zst_*", "sema/check/zst_*", "codegen/zst/**", "interop/zst_*"]
-codes = ["SC404E", "SC405W"]
+codes = ["SC404E", "SC405W", "SC441E", "SC442E", "SC443E"]
 neighbours = ["null.layout", "ptr.kinds", "attrs"]
 breadth = "narrow"
 docs = ["language/type-system.mdx"]

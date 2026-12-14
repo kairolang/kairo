@@ -29,6 +29,7 @@ ffi "c++" import "Native/Types.hh"
 ffi "c++" import "vector"
 
 import AST::ASTSupport::FrozenList
+import AST::AttrFacts::AttrFacts
 import AST::Context::SymbolTable::DeclName
 import AST::DeclFacts::{
     decl_fields,
@@ -41,11 +42,13 @@ import AST::Kind::ExprKind::{
     to_string,
 }
 import AST::LangItems::{
+    LangAttrs,
     LowerTargets,
     PureAccessors,
     WellKnownType,
     to_string,
 }
+import AST::Mixin::Annotation::AnnotationKind
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -117,6 +120,10 @@ import AST::Node::Types::{
     CXXRValueRefType,
 }
 import AST::Visitor::ASTWriter::ListBuilder
+import AST::ZeroSized::{
+    ZstFieldForm,
+    zst_field_form,
+}
 import Codegen::CodegenICE::codegen_ice
 import Codegen::Spell::Spell::Speller
 import Lexer::Immediate::{
@@ -163,6 +170,22 @@ pub class LowerSynth {
         t.range = range
         t.imm   = self.sc->imm_table()->intern_ident_copy(spelling)
         return t
+    }
+
+    /// `@overlap` on `f` when the layout overlaps it (zst_field_form not
+    /// Plain) and nobody wrote it: the one fact the record printer reads.
+    /// No range, since nobody spelled it: AttributeCheck never reads it.
+    pub fn overlap_stamp(self, f: *FieldDecl) {
+        var ov = LangAttrs::overlap()
+        if zst_field_form(f) == ZstFieldForm::Plain || AttrFacts::find(f, ov) != &null {
+            return
+        }
+
+        f->add_annotation(
+            AnnotationKind::Attribute,
+            self.sc->imm_table()->intern_ident_copy(ov),
+            SourceRange::invalid(),
+        )
     }
 
     /// `__kairo_<hint>K`, unique within this pass.

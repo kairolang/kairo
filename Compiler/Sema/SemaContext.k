@@ -1724,7 +1724,7 @@ pub class SemaContext {
     /// (InstantiationRegistry::pattern_of), its parameters' bindings
     /// appended to `out`. A selection that waits on a conformance is
     /// settled first, so every reader in Sema sees a final one.
-    fn selected_partial(self, d: *Decl?, out: *[*Type?]?) -> *Decl? {
+    pub fn selected_partial(self, d: *Decl?, out: *[*Type?]?) -> *Decl? {
         if is_null_addr(self.instances) {
             return &null
         }

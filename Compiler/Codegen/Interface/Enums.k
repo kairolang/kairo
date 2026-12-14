@@ -47,6 +47,7 @@ import AST::Node::Casting::{
 }
 import AST::Node::Declarations
 import AST::Node::Types::PointerType
+import AST::ZeroSized::plain_enum_zero_sized
 import Codegen::Interface::Derived
 import Codegen::Interface::Fields
 import Codegen::Interface::InterfaceEmitter::InterfaceEmitter
@@ -163,6 +164,11 @@ extend InterfaceEmitter {
             )
         }
 
+        if plain_enum_zero_sized(en) {
+            self._zero_enum_def(en)
+            return
+        }
+
         var at = self._at(en)
         var s  = "enum class "
         s += self._spell->leaf(en)
@@ -217,6 +223,50 @@ extend InterfaceEmitter {
         self._cg->out()->brk()
     }
 
+    /// A zero-sized plain enum (ZeroSized::plain_enum_zero_sized) as an empty
+    /// class: an `enum class` copies a byte on every load and store, and a
+    /// zero-sized store reads its wrapper's address, so it would read a
+    /// neighbour's. The values live in the nested `__k`; the variant is a
+    /// static member, defined after the class (complete there), so it is
+    /// a constant of the enum's own type. The implicit conversion to `__k`
+    /// keeps `switch`, `case` and `==` as for any enum, the explicit one
+    /// gives `static_cast` to an integer the value, and the explicit
+    /// constructor takes `as` from an integer (Sema checked the value).
+    priv fn _zero_enum_def(self, en: *Declarations::EnumDecl) {
+        var at = self._at(en)
+        var nm = self._spell->leaf(en)
+        var *v = en->variants[0]
+        var vn = self._spell->leaf(v)
+        var vs = vn.copy()
+        if v->value.ok {
+            vs += " = " + self._enum_value(v->value)
+        }
+
+        self._cg->out()->spell(
+            at,
+            "struct " + nm + " { enum class __k : " + self._enum_underlying(
+                en,
+            ) + " { " + vs + " };",
+        )
+
+        self._cg->out()->spell(
+            v->name.range,
+            "static const " + nm + " " + vn + ";",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "constexpr " + nm + "() noexcept = default; template <class I> constexpr explicit " + nm + "(I) noexcept {} constexpr operator __k() const noexcept { return __k::" + vn + "; } template <class I> constexpr explicit operator I() const noexcept { return static_cast<I>(__k::" + vn + "); } };",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "inline constexpr " + nm + " " + nm + "::" + vn + "{};",
+        )
+
+        self._cg->out()->brk()
+    }
+
     /// An ADT enum: the record EnumLayoutLowering built for it, written
     /// under the enum's own name and template head in place of an `enum
     /// class`, in the record's order: the tag enum and the payload
@@ -234,12 +284,77 @@ extend InterfaceEmitter {
             return
         }
 
-        self._cg->out()->spell(
-            at,
+        self._tagged_record(
+            en,
+            lay,
             self._spell->template_head(d) + "struct " + nm + " {",
+            en->adt_unstored_payloads,
         )
 
+        if !generic || !en->adt_niche_shape {
+            return
+        }
+
+        // The niche-filled form of a generic ADT, as a partial specialization
+        // constrained on exactly what EnumLayoutQuery::niche_verdict asks:
+        // C++ picks it per instance, in every TU and every C++ host alike,
+        // so no instance Sema never saw (a generic body's) can disagree.
+        var cond = self._niche_cond(en)
+        var args = self._spec_args(d)
+        self._niche_record(
+            en,
+            lay,
+            self._spell->template_head(
+                d,
+            ) + "requires (" + cond + ") struct " + nm + "<" + args + "> {",
+            true,
+        )
+
+        // The zero-sized form (EnumDecl::adt_zst_spec): the field is
+        // zero-sized and the niche form is not taken, so the payload sits in
+        // an empty store and the tag is the whole value. EnumLayoutQuery's
+        // size_of predicts the same pick (_zst_spec_at).
+        if en->adt_zst_spec {
+            var zs = "::" + LowerTargets::zst_is() + "<" + self._niche_field_spelling(
+                en,
+            ) + ">"
+            self._spell->zst_store_owner = d
+            self._tagged_record(
+                en,
+                lay,
+                self._spell->template_head(
+                    d,
+                ) + "requires (" + zs + " && !(" + cond + ")) struct " + nm + "<" + args + "> {",
+                true,
+            )
+
+            self._spell->zst_store_owner = &null
+        }
+    }
+
+    /// The tagged record of an ADT under `head`: the tag enum and payload
+    /// structs, the tag, the payloads (a union, or with `zst_store` one
+    /// empty `__kairo_zs` store each), the flags, the role functions, the
+    /// niche trait answers and the friends.
+    priv fn _tagged_record(self,
+                           en:         *Declarations::EnumDecl,
+                           lay:        *Declarations::StructDecl,
+                           const head: string,
+                           zst_store:  bool) {
+        var d:      *Decl = en
+        var at            = self._at(d)
+        var nm            = self._spell->leaf(d)
+        var generic       = Speller::template_params(d).size() > 0
+        self._cg->out()->spell(at, head)
         self._body_predicate_asserts(d)
+        // a zero-sized enum is marked so `__kairo_sizeof` says 0: here only
+        // where global scope cannot name it (_zst_marks)
+        if en->adt_tagless && !self._global_nameable(d) {
+            self._cg->out()->spell(
+                at,
+                "using " + LowerTargets::zst_tag() + " = " + nm + ";",
+            )
+        }
 
         // A struct: public unless marked. Only the two helpers the special
         // members call are private. The tag must stay public: `==` on an ADT
@@ -296,8 +411,26 @@ extend InterfaceEmitter {
             }
 
             cur_access = self._access(cur_access, self._cxx_vis(f), false, at)
+            if f->is_anonymous_union && zst_store {
+                self._zst_payload_stores(en, d)
+                continue
+            }
+
             if f->is_anonymous_union {
                 self._anon_union_field(f, d)
+                continue
+            }
+
+            if f == en->adt_tag_field && en->adt_tagless {
+                self._cg->out()->spell(
+                    f->name.range,
+                    self._spell->nua() + "::" + LowerTargets::zst_tag_store() + "<" + self._spell->_type(
+                        f->type_,
+                        &null,
+                        d,
+                    ) + "> " + self._spell->leaf(f) + ";",
+                )
+
                 continue
             }
 
@@ -374,12 +507,16 @@ extend InterfaceEmitter {
         var w  = builtin_info(BuiltinKind::U64)->cxx.copy()
         // The tag as written and as read: a member of its own, or the
         // union's tag-only member in the common prefix.
-        var tset = LowerTargets::adt_tag_field() + "(static_cast<" + tt + ">(" + nv + " + i))"
-        var tget = LowerTargets::adt_tag_field()
-        if en->adt_tag_member != &null {
+        var tset = " : " + LowerTargets::adt_tag_field() + "(static_cast<" + tt + ">(" + nv + " + i))"
+        var tget = "static_cast<" + w + ">(v." + LowerTargets::adt_tag_field() + ") == " + nv + " + i"
+        if en->adt_tagless {
+            // no tag, no niche: count 0, so neither is ever reached
+            tset = ""
+            tget = "false"
+        } else if en->adt_tag_member != &null {
             var tmn = self._spell->leaf(en->adt_tag_member)
-            tset = tmn.copy() + "{static_cast<" + tt + ">(" + nv + " + i)}"
-            tget = tmn + "." + LowerTargets::adt_tag_field()
+            tset = " : " + tmn + "{static_cast<" + tt + ">(" + nv + " + i)}"
+            tget = "static_cast<" + w + ">(v." + tmn + "." + LowerTargets::adt_tag_field() + ") == " + nv + " + i"
         }
 
         self._cg->out()->spell(
@@ -389,48 +526,43 @@ extend InterfaceEmitter {
 
         self._cg->out()->spell(
             at,
-            nm.copy() + "(::" + LowerTargets::niche_ctor_tag() + ", " + w + " i) noexcept : " + tset + " {}",
+            nm.copy() + "(::" + LowerTargets::niche_ctor_tag() + ", " + w + " i) noexcept" + tset + " {}",
         )
 
         self._cg->out()->spell(
             at,
-            "static bool " + LowerTargets::niche_test() + "(const " + nm + "& v, " + w + " i) noexcept { return static_cast<" + w + ">(v." + tget + ") == " + nv + " + i; }",
+            "static bool " + LowerTargets::niche_test() + "(const " + nm + "& v, " + w + " i) noexcept { return " + tget + "; }",
         )
 
         self._friends(d)
 
         self._cg->out()->spell(at, "};")
         self._cg->out()->brk()
+    }
 
-        // The niche-filled form of a generic ADT, as a partial specialization
-        // constrained on exactly what EnumLayoutQuery::niche_verdict asks:
-        // C++ picks it per instance, in every TU and every C++ host alike,
-        // so no instance Sema never saw (a generic body's) can disagree.
-        if generic && en->adt_niche_shape {
-            var gps  = Speller::template_params(d)
-            var args = ""
-            for var i: usize = 0; i < gps.size(); ++i {
-                if i > 0 {
-                    args += ", "
-                }
-
-                args += self._spell->tok_name(gps[i]->name, Speller::fid_of(d))
-                if gps[i]->is_pack {
-                    args += "..."
-                }
+    /// A generic ADT's own parameters as a specialization's argument list.
+    priv fn _spec_args(self, d: *Decl) -> string {
+        var gps  = Speller::template_params(d)
+        var args = ""
+        for var i: usize = 0; i < gps.size(); ++i {
+            if i > 0 {
+                args += ", "
             }
 
-            var ft = self._niche_field_spelling(en)
-            var cond = "::" + LowerTargets::niche_trait() + "<" + ft + ">::" + LowerTargets::niche_trait_count() + " >= " + f"{adt_niche_dataless(en)}" + " && __is_trivially_copyable(" + ft + ") && __is_trivially_destructible(" + ft + ")"
-            self._niche_record(
-                en,
-                lay,
-                self._spell->template_head(
-                    d,
-                ) + "requires (" + cond + ") struct " + nm + "<" + args + "> {",
-                true,
-            )
+            args += self._spell->tok_name(gps[i]->name, Speller::fid_of(d))
+            if gps[i]->is_pack {
+                args += "..."
+            }
         }
+
+        return args
+    }
+
+    /// C++'s side of EnumLayoutQuery::niche_verdict for a niche-shaped
+    /// generic ADT: the niche-filled specialization's constraint.
+    priv fn _niche_cond(self, en: *Declarations::EnumDecl) -> string {
+        var ft = self._niche_field_spelling(en)
+        return "::" + LowerTargets::niche_trait() + "<" + ft + ">::" + LowerTargets::niche_trait_count() + " >= " + f"{adt_niche_dataless(en)}" + " && __is_trivially_copyable(" + ft + ") && __is_trivially_destructible(" + ft + ")"
     }
 
     /// The C++ type of a niche-shaped ADT's one payload field, spelled in the
@@ -1118,7 +1250,7 @@ extend InterfaceEmitter {
                         continue
                     }
 
-                    var mem = self._spell->leaf(v->adt_member)
+                    var mem = self._spell->field_ref("", v->adt_member)
                     s += " case " + tt + "::" + self._tag_leaf(
                         en,
                         v,
@@ -1142,7 +1274,10 @@ extend InterfaceEmitter {
                         v,
                     ) + ": new (&" + mem + ") " + self._payload_leaf(
                         v,
-                    ) + "(static_cast<O&&>(o)." + mem + "); break;"
+                    ) + "(" + self._spell->field_ref(
+                        "static_cast<O&&>(o).",
+                        v->adt_member,
+                    ) + "); break;"
                 }
 
                 return s + " default: " + self._pack_default(
@@ -1166,6 +1301,28 @@ extend InterfaceEmitter {
         )
 
         return ""
+    }
+
+    /// The payload members of an adt_payloads_zero_sized enum, in place of
+    /// the union: each `__kairo_zs<P, I>`, distinct per I so they share
+    /// an address, built only by the live variant's constructor.
+    priv fn _zst_payload_stores(self, en: *Declarations::EnumDecl, d: *Decl) {
+        for var i: usize = 0; i < en->variants.size(); ++i {
+            var *v = en->variants[i]
+            if is_null_addr(v) || v->adt_member == &null {
+                continue
+            }
+
+            var *m = unwrap!(v->adt_member)
+            self._cg->out()->spell(
+                m->name.range,
+                self._spell->nua() + "::" + LowerTargets::zst_store() + "<" + self._spell->_type(
+                    m->type_,
+                    &null,
+                    d,
+                ) + ", " + f"{i}" + "> " + self._spell->leaf(m) + ";",
+            )
+        }
     }
 
     /// The `default:` of Destroy / ConstructFrom for a pack-expanded variant
@@ -1335,6 +1492,7 @@ extend InterfaceEmitter {
 
         var d:        *Decl = en
         var mem             = self._spell->leaf(some->adt_member)
+        var rd              = self._spell->field_ref("", some->adt_member)
         var *field          = some->payload[0]
         var fld             = self._spell->leaf(field)
         var t               = self._spell->decl(field->type_, "", &null, d)
@@ -1383,13 +1541,16 @@ extend InterfaceEmitter {
             } case Declarations::AdtRole::IsNull {
                 return "constexpr bool " + LowerTargets::nullable_is_null() + "() const" + nx + " { return " + is_null + "; }"
             } case Declarations::AdtRole::ValueRef {
-                return "constexpr " + t + "& " + val + "()" + nx + " { return " + mem + "." + fld + "; }"
+                return "constexpr " + t + "& " + val + "()" + nx + " { return " + rd + "." + fld + "; }"
             } case Declarations::AdtRole::ValueCref {
-                return "constexpr const " + t + "& " + val + "() const" + nx + " { return " + mem + "." + fld + "; }"
+                return "constexpr const " + t + "& " + val + "() const" + nx + " { return " + rd + "." + fld + "; }"
             } case Declarations::AdtRole::Equal {
                 return "constexpr bool operator==(const " + nm + "& o) const" + nx + " " + self._payload_eq_constraint(
                     t,
-                ) + " { return " + tag + " == o." + tag + " && ((" + is_null + ") || " + mem + "." + fld + " == o." + mem + "." + fld + "); }"
+                ) + " { return " + tag + " == o." + tag + " && ((" + is_null + ") || " + rd + "." + fld + " == " + self._spell->field_ref(
+                    "o.",
+                    some->adt_member,
+                ) + "." + fld + "); }"
             } default {
                 0
             }

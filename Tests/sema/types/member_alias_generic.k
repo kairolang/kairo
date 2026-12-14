@@ -49,8 +49,8 @@ fn main() -> i32 {
 // so the shapes checked are the uses: Elem and Ptr resolved to Box's own T.
 // RUN: { %kairo %s --print-cxx 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: template<class T> class Box {
-// CXX:     T e {
-// CXX:     T v {
+// CXX:     ::__kairo_m<T, 0, Inner> e {
+// CXX:     ::__kairo_m<T, 0, Box> v {
 // CXX:     T get() noexcept;
 // CXX:     T* addr() noexcept;
 

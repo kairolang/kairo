@@ -955,15 +955,8 @@ extend InterfaceEmitter {
         var text = "for (const char* p = t; *p && at < 200; ++p) { b[at++] = static_cast<unsigned char>(*p); } "
         var die = if (self._crash_traps()) => ("(void)t0; (void)x; (void)neg; (void)t1; (void)y; (void)t2; __builtin_trap();")
                   else => "unsigned char b[256]; " + z + " at = 0; { const char* t = t0; " + text + "} if (neg) { b[at++] = 45; } { " + z + " v = x; " + put + "} { const char* t = t1; " + text + "} if (*t1) { " + z + " v = y; " + put + "} { const char* t = t2; " + text + "} " + self._crash_die()
+        self._placement_block()
         var lines: [string]
-        lines.push("struct " + pn + " { explicit " + pn + "() = default; };")
-        lines.push(
-            "inline void* operator new(" + z + ", void* p, ::" + pn + ") noexcept { return p; }",
-        )
-
-        lines.push(
-            "inline void operator delete(void*, void*, ::" + pn + ") noexcept {}",
-        )
 
         // the slot: unset is all ones, so the hot path fails closed; in an
         // executable its offset is a link-time constant (local-exec)

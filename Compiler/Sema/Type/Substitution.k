@@ -230,7 +230,7 @@ pub class Substitution {
 
     @move fn Substitution(self, other: Self) = default
 
-    fn Substitution(self, sc: *SemaContext) {
+    pub fn Substitution(self, sc: *SemaContext) {
         self.sc = sc
         self.tu = TypeUtil(sc)
     }
@@ -501,7 +501,7 @@ pub class Substitution {
     /// pattern, so a base's never collide with the record's own; the same
     /// template reached twice at different arguments keeps the first (C++
     /// finds such a member ambiguous anyway).
-    fn bind_from_record(self, rec: *Type?) {
+    pub fn bind_from_record(self, rec: *Type?) {
         self.bind_own(rec)
         self._bind_bases(rec, 0)
     }
@@ -691,7 +691,7 @@ pub class Substitution {
     /// `t` with every bound generic param replaced. Null when a param is
     /// still unbound or a component is not canonical. A concrete record
     /// result goes through the registry so `Foo<i32>` is the instance decl.
-    fn substitute(self, t: *Type?) -> *Type? {
+    pub fn substitute(self, t: *Type?) -> *Type? {
         if t == &null {
             return &null
         }

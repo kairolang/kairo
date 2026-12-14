@@ -2898,7 +2898,7 @@ pub class <T: type> OperatorTyping {
                 self.dyn()->fail(
                     n,
                     DiagID::SC404E,
-                    f"a pointer difference counts pointees, and '{self.dyn()->tu.str(lt)}' points to a zero-sized type, whose pointees all fit in no bytes: the count is unknowable; keep a count of the elements instead",
+                    self.dyn()->tu.zst_diff_message(lt),
                 )
 
                 return &null

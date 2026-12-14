@@ -1,0 +1,756 @@
+/// --- The Kairo Project ----------------------------- Sema/Lower/Zst.k --- ///
+///
+/// Zero-sized types (AST/ZeroSized.k) in bodies: every place their layout
+/// changes what a use means, rewritten into core nodes and two named
+/// runtime-support calls, so the backend prints and decides nothing.
+///
+///   \detail
+///     A field not stored as its type (zst_field_form Wrapped or Member) is
+///     read through its member wrapper; the chain is cut at that step:
+///       x.f.g        ->  mv(x.f).g             (PreambleHelper::MemberValue)
+///       &x.f         ->  &mv(x.f)
+///       put(x.f, s)  ->  put(*&mv(x.f), s)     a deferred f-string hole's put
+///     A member of a zero-sized union (zst_union_member) has no storage:
+///       u.a          ->  *(&u as unsafe *A)
+///       U { a: e }   ->  ({ e; U {} })         every impure value, in written order
+///     A pointer whose pointee is zero-sized steps by 0. Zero-sized in every
+///     instance, the step goes and its operand is still evaluated:
+///       p + i        ->  ({ i; p })            `p` when `i` is pure
+///       p[i]         ->  *({ i; p })
+///       ++p, p++     ->  p
+///     Decided per instance, the integer becomes `zst_step<T>(i)`, which is
+///     `i` where `sizeof T != 0` and 0 otherwise (PreambleHelper::Step):
+///       p + i        ->  p + step<T>(i)
+///       ++p / p++    ->  p += step<T>(1)  /  (p += step<T>(1)) - step<T>(1)
+///     `sizeof T`: 0 for a T zero-sized in every instance; per instance the
+///     node is stamped (SizeOfExpr::instance_sized). `alignof T` is stamped
+///     wherever T may be zero-sized (`void` has no backend alignment).
+///
+///     Each written operand is evaluated once, in the order written:
+///     SequenceLowering left at most one operand with an effect per node.
+///
+///     The same walk adds `@overlap` to every field the layout overlaps,
+///     which is what the record printer renders, and stamps
+///     FieldDecl::zst_offset for a wrapped field of a record whose layout
+///     Sema knows; the wrapper reads its value there.
+///
+///   \par Postcondition
+///     No chain step reads a wrapped field or a zero-sized union's member
+///     directly, and no builtin pointer step over a zero-sized pointee
+///     remains, except a `.` step only an instance resolves (no decl): a
+///     member reached through it, or its address, is taken through `mv`,
+///     so it is the value's; read as a value it is the wrapper, which the
+///     backend rejects where a value is needed.
+///
+///   Phase: LOWER, last. Every chain a lowering mints is final here, and a
+///   user operator is a call, so a pointer operator left is the builtin one.
+///
+///   Part of the Kairo Project, under the Apache License v2.0 with the
+///   Kairo Runtime Library Exception.
+///
+///   See: https://www.kairolang.org/LICENSE
+///   SPDX-License-Identifier: Apache-2.0 WITH AdditionRef-Kairo-Runtime-exception
+///   Copyright (c) 2026 Dhruvan Kartik
+///
+/// ------------------------------------------------------------------------ ///
+
+ffi "c++" import "Native/Types.hh"
+
+import AST::ASTSupport::FrozenList
+import AST::DeclFacts::{
+    decl_generic_params,
+    decl_is_instance,
+    peel_ref,
+    representative,
+}
+import AST::LangItems::{
+    LowerTargets,
+    PreambleHelper,
+}
+import AST::Node::Base::{
+    Decl,
+    Expr,
+    Stmt,
+    Type,
+}
+import AST::Node::CanonicalNodes::{
+    BuiltinKind,
+    QUAL_CONST,
+    RecordType,
+    canon_unqual,
+}
+import AST::Node::Casting::{
+    cast,
+    dyn_cast,
+    dyn_cast_if_present,
+    isa_and_present,
+}
+import AST::Node::Declarations::{
+    FieldDecl,
+    FunctionDecl,
+    ParamDecl,
+    UnionDecl,
+}
+import AST::Node::Expressions::{
+    AlignOfExpr,
+    AnonInitializerExpr,
+    AssignOperatorExpr,
+    BinaryOperatorExpr,
+    CallExpr,
+    CastMode,
+    InitField,
+    NamedInitializerExpr,
+    SizeOfExpr,
+    SubscriptExpr,
+    UnaryOperatorExpr,
+}
+import AST::Node::PrimaryExpressions::{
+    ChainExpr,
+    NamedIdentExpr,
+}
+import AST::Node::Statements::{
+    CompoundStmt,
+    ExpressionStmt,
+}
+import AST::Node::Types::PointerType
+import AST::Visitor::ASTWriter::{
+    ASTWriter,
+    ListBuilder,
+}
+import AST::ZeroSized::{
+    ZstFieldForm,
+    ZstVerdict,
+    zst_decl_verdict,
+    zst_field_form,
+    zst_pointee_verdict,
+    zst_union_member,
+    zst_verdict,
+}
+import Location::SourceRange::SourceRange
+import Optimize::EnumLayout::EnumLayoutQuery
+import Sema::Lower::LowerStep::LowerStep
+import Sema::Lower::LowerSynth::LowerSynth
+import Sema::SemaContext::{
+    SemaContext,
+    SemaPhase,
+}
+import Sema::Type::TypeUtil::TypeUtil
+import Support::NullAddr::is_null_addr
+import Token::TokenKind::TokenKind
+
+pub class ZstLowering derives ASTWriter<ZstLowering> {
+    pub var  sc:    *SemaContext
+    priv var tu:    TypeUtil
+    priv var synth: LowerSynth
+    /// A split constructor's first block (CtorInitLowering) and its record:
+    /// there `self.x` is x's slot, not yet a member, so it is not cut.
+    priv var _pre:       *CompoundStmt? = null
+    priv var _pre_owner: *Decl?         = null
+    priv var _in_pre:    bool           = false
+
+    fn ZstLowering(self, sc: *SemaContext) {
+        self.sc    = sc
+        self.ctx   = sc->ctx
+        self.tu    = TypeUtil(sc)
+        self.synth = LowerSynth(sc)
+    }
+
+    fn run(self) {
+        self.sc->require_phase(SemaPhase::Checked)
+        self.sc->begin_lower(LowerStep::Zst)
+        if self.sc->tu == &null {
+            return
+        }
+
+        var run_tu = unwrap!(self.sc->tu)
+        ASTWriter<ZstLowering>::run(self, run_tu)
+    }
+
+    /// # the split constructor's slots
+
+    fn transform_function_decl(self, n: *FunctionDecl) -> [*Decl] {
+        var *saved?  = self._pre
+        var *sowner? = self._pre_owner
+        self._pre       = &null
+        self._pre_owner = &null
+        var *b? = n->body_block
+        if n->ci_cut && b != &null && unwrap!(b)->body.size() == 2 {
+            self._pre = dyn_cast<CompoundStmt>(unwrap!(b)->body[0])
+            if n->semantic_dc != &null {
+                self._pre_owner = representative(unwrap!(n->semantic_dc)->owner_decl())
+            }
+        }
+
+        var out = ASTWriter<ZstLowering>::transform_function_decl(self, n)
+        self._pre       = saved
+        self._pre_owner = sowner
+        return out
+    }
+
+    fn transform_compound_stmt(self, n: *CompoundStmt) -> [*Stmt] {
+        var was = self._in_pre
+        if self._pre != &null && n == unwrap!(self._pre) {
+            self._in_pre = true
+        }
+
+        var out = ASTWriter<ZstLowering>::transform_compound_stmt(self, n)
+        self._in_pre = was
+        return out
+    }
+
+    /// `self.x`, x a field of the record whose split constructor's first
+    /// block is being walked: x's slot. A base's field is built already.
+    priv fn _slot(self, n: *ChainExpr, d: *Decl?) -> bool {
+        if !self._in_pre || n->base == &null || d == &null {
+            return false
+        }
+
+        var *base? = dyn_cast<NamedIdentExpr>(unwrap!(n->base))
+        var *p? = if (base != &null) => (dyn_cast_if_present<ParamDecl>(
+                      base->resolved_decl,
+                  ))
+                  else => &null
+        if p == &null || !p->is_self || unwrap!(d)->semantic_dc == &null {
+            return false
+        }
+
+        return representative(unwrap!(unwrap!(d)->semantic_dc)->owner_decl()) == self._pre_owner
+    }
+
+    /// # field reads
+
+    fn transform_chain_expr(self, n: *ChainExpr) -> *Expr {
+        var *out = ASTWriter<ZstLowering>::transform_chain_expr(self, n)
+        if out != n {
+            return out
+        }
+
+        return self._cut(n)
+    }
+
+    /// `n` cut at its first step that reads a wrapped field or a zero-sized
+    /// union's member, the rest of `n` taken from that value; again on the
+    /// rest. `n` itself when it has no such step.
+    priv fn _cut(self, n: *ChainExpr) -> *Expr {
+        for var k: usize = 0; k < n->steps.size(); ++k {
+            var *st = n->steps.get(k)
+            if st->access_kind == ChainExpr::AccessKind::ColonColon {
+                continue
+            }
+
+            var *d? = st->resolved_decl
+            var un  = zst_union_member(d)
+            // a member the instance resolves, read through: its value
+            var through = k + 1 < n->steps.size()
+                && self._instance_step(st)
+                && self._instance_step(n->steps.get(k + 1))
+            if !un && !through && zst_field_form(d) == ZstFieldForm::Plain {
+                continue
+            }
+
+            if k == 0 && self._slot(n, d) {
+                continue
+            }
+
+            var last = k + 1 == n->steps.size()
+            var *v = if (un) => (self._union_read(n, k)) else => self._member_value(n, k, last)
+            if through {
+                // still the instance's: the printer roots the rest by it
+                v->expr_flags = n->expr_flags
+            }
+
+            if last {
+                return v
+            }
+
+            var *rest = ChainExpr::create(self.sc->ctx, n->range, v)
+            var steps = ListBuilder<ChainExpr::Step>(self.sc->ctx)
+            for var i: usize = k + 1; i < n->steps.size(); ++i {
+                steps.push(*n->steps.get(i))
+            }
+
+            steps.freeze_into(&rest->steps)
+            rest->expr_flags     = n->expr_flags
+            rest->type_          = n->type_
+            rest->value_category = n->value_category
+            return self._cut(rest)
+        }
+
+        return n
+    }
+
+    /// The chain `n` through step `k`; `n` itself when `k` is its last.
+    priv fn _through(self, n: *ChainExpr, k: usize, last: bool) -> *Expr {
+        if last {
+            return n
+        }
+
+        var *st = n->steps.get(k)
+        var *pre = ChainExpr::create(
+            self.sc->ctx,
+            SourceRange(n->range.start, st->range.end),
+            n->base,
+        )
+
+        var steps = ListBuilder<ChainExpr::Step>(self.sc->ctx)
+        for var i: usize = 0; i <= k; ++i {
+            steps.push(*n->steps.get(i))
+        }
+
+        steps.freeze_into(&pre->steps)
+        pre->expr_flags     = n->expr_flags
+        pre->type_          = st->resolved_type
+        pre->value_category = Expr::ValueCategory::LValue
+        return pre
+    }
+
+    /// `mv(n through k)`: the wrapped field as its value.
+    priv fn _member_value(self, n: *ChainExpr, k: usize, last: bool) -> *Expr {
+        var *st  = n->steps.get(k)
+        var *pre = self._through(n, k, last)
+        return self._helper(
+            pre->range,
+            PreambleHelper::MemberValue,
+            pre,
+            &null,
+            st->resolved_type,
+            pre->value_category,
+        )
+    }
+
+    /// `*(&u as unsafe *A)`, `u` the chain before step `k`, A its member's
+    /// type: the member is the value at the union's address.
+    priv fn _union_read(self, n: *ChainExpr, k: usize) -> *Expr {
+        var *st = n->steps.get(k)
+        var *u  = if (k == 0) => (unwrap!(n->base)) else => self._through(n, k - 1, false)
+        var *a? = st->resolved_type
+        if self.tu.has_const(u->type_) {
+            a = self.sc->types->qualified(a, QUAL_CONST)
+        }
+
+        var *pa? = self.sc->types->pointer(a, true)
+        var *at = self.synth.cast_to(
+            n->range,
+            self.synth.addr_of(u),
+            pa,
+            CastMode::Unsafe,
+        )
+
+        return self.synth.deref(n->range, at, st->resolved_type)
+    }
+
+    /// A deferred f-string hole's put (CallExpr::fmt_dyn) binds its value
+    /// by reference and may print its address: a wrapped field goes as the
+    /// place `*&mv(x.f)`, as `x.f` would, or the backend's by-value argument
+    /// rule copies a call's result and the put sees the copy. Only here:
+    /// a by-value parameter makes that copy anyway, and a non-const `&`
+    /// elsewhere would read as a write of `x` to ParamPassInference.
+    fn transform_call_expr(self, n: *CallExpr) -> *Expr {
+        var *out = ASTWriter<ZstLowering>::transform_call_expr(self, n)
+        if out != n || !n->fmt_dyn {
+            return out
+        }
+
+        for var i: usize = 0; i < n->args.size(); ++i {
+            var *a = n->args[i]
+            var *hc? = if (!is_null_addr(a)) => (dyn_cast<CallExpr>(a)) else => &null
+            if hc != &null && hc->helper_call == PreambleHelper::MemberValue && a->is_lvalue() {
+                (*n->args.get(i)) = self.synth.deref(
+                    a->range,
+                    self.synth.addr_of(a),
+                    a->type_,
+                )
+            }
+        }
+
+        return n
+    }
+
+    /// `U { a: e }`, U a zero-sized union: `({ e; U {} })`.
+    fn transform_named_initializer_expr(self, n: *NamedInitializerExpr) -> *Expr {
+        var *out = ASTWriter<ZstLowering>::transform_named_initializer_expr(
+            self,
+            n,
+        )
+
+        if out != n {
+            return out
+        }
+
+        return self._union_init(n, &n->fields)
+    }
+
+    fn transform_anon_initializer_expr(self, n: *AnonInitializerExpr) -> *Expr {
+        var *out = ASTWriter<ZstLowering>::transform_anon_initializer_expr(
+            self,
+            n,
+        )
+
+        if out != n {
+            return out
+        }
+
+        return self._union_init(n, &n->fields)
+    }
+
+    priv fn _union_init(self, n: *Expr, fields: *FrozenList<InitField>) -> *Expr {
+        var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(n->type_))
+        if fields->size() == 0
+            || rt == &null
+            || !isa_and_present<UnionDecl>(rt->decl)
+            || zst_decl_verdict(rt->decl) != ZstVerdict::Yes {
+            return n
+        }
+
+        var stmts = ListBuilder<*Stmt>(self.sc->ctx)
+        for var i: usize = 0; i < fields->size(); ++i {
+            // a pure value has nothing to run
+            var *v? = fields->get(i)->value
+            if v != &null && !LowerSynth::pure(v) {
+                stmts.push(ExpressionStmt::create(self.sc->ctx, v->range, v))
+            }
+        }
+
+        var none = ListBuilder<InitField>(self.sc->ctx)
+        none.freeze_into(&*fields)
+        stmts.push(ExpressionStmt::create(self.sc->ctx, n->range, n))
+        return self.synth.stmt_expr(n, &stmts, n->type_)
+    }
+
+    /// # pointer steps
+
+    fn transform_binary_operator_expr(self, n: *BinaryOperatorExpr) -> *Expr {
+        var *out = ASTWriter<ZstLowering>::transform_binary_operator_expr(
+            self,
+            n,
+        )
+
+        var k = n->op_token.kind
+        if out != n
+            || n->resolved_op != &null
+            || (k != TokenKind::OpPlus && k != TokenKind::OpMinus) {
+            return out
+        }
+
+        // a pointer and an integer, the integer the step (`p - q` is SC404E's)
+        var lp = self._is_ptr(n->lhs->type_)
+        var rp = self._is_ptr(n->rhs->type_)
+        if lp == rp || (rp && k == TokenKind::OpMinus) {
+            return n
+        }
+
+        var *p = if (lp) => (n->lhs) else => n->rhs
+        var *i = if (lp) => (n->rhs) else => n->lhs
+        var v  = zst_pointee_verdict(p->type_)
+        if v == ZstVerdict::Yes {
+            return self._keep(n, i, p, n->type_)
+        }
+
+        if v == ZstVerdict::PerInstance {
+            if lp {
+                n->rhs = self._step(i, p->type_)
+            } else {
+                n->lhs = self._step(i, p->type_)
+            }
+        }
+
+        return n
+    }
+
+    fn transform_assign_operator_expr(self, n: *AssignOperatorExpr) -> *Expr {
+        var *out = ASTWriter<ZstLowering>::transform_assign_operator_expr(
+            self,
+            n,
+        )
+
+        var k = n->op_token.kind
+        if out != n
+            || n->resolved_op != &null
+            || (k != TokenKind::OpPlusEqual && k != TokenKind::OpMinusEqual)
+            || !self._is_ptr(n->lhs->type_) {
+            return out
+        }
+
+        var v = zst_pointee_verdict(n->lhs->type_)
+        if v == ZstVerdict::Yes {
+            return self._keep(n, n->rhs, n->lhs, n->type_)
+        }
+
+        if v == ZstVerdict::PerInstance {
+            n->rhs = self._step(n->rhs, n->lhs->type_)
+        }
+
+        return n
+    }
+
+    fn transform_unary_operator_expr(self, n: *UnaryOperatorExpr) -> *Expr {
+        var *out = ASTWriter<ZstLowering>::transform_unary_operator_expr(
+            self,
+            n,
+        )
+
+        var k = n->op_token.kind
+        // `&x.m` where only the instance resolves `m` (a `: type` body):
+        // the instance's `m` may be a wrapped field, whose value is not at
+        // its wrapper's address, so the address is taken of what `mv` reads
+        if out == n
+            && k == TokenKind::OpAmp
+            && n->is_prefix()
+            && n->resolved_op == &null
+            && self._instance_member(n->operand) {
+            n->operand = self._helper(
+                n->operand->range,
+                PreambleHelper::MemberValue,
+                n->operand,
+                &null,
+                n->operand->type_,
+                n->operand->value_category,
+            )
+
+            return n
+        }
+
+        if out != n
+            || n->resolved_op != &null
+            || (k != TokenKind::OpPlusPlus && k != TokenKind::OpMinusMinus)
+            || !self._is_ptr(n->operand->type_) {
+            return out
+        }
+
+        var *p = n->operand
+        var v  = zst_pointee_verdict(p->type_)
+        if v == ZstVerdict::Yes {
+            return p
+        }
+
+        if v != ZstVerdict::PerInstance {
+            return n
+        }
+
+        var up = k == TokenKind::OpPlusPlus
+        var *a = AssignOperatorExpr::create(
+            self.sc->ctx,
+            n->range,
+            p,
+            self._step(self._one(n->range), p->type_),
+            self.synth.punct(
+                n->range,
+                if (up) => (TokenKind::OpPlusEqual) else => TokenKind::OpMinusEqual,
+            ),
+        )
+
+        a->type_          = p->type_
+        a->value_category = Expr::ValueCategory::LValue
+        if n->is_prefix() {
+            return a
+        }
+
+        // the old value: one step back from the new one
+        var *b = BinaryOperatorExpr::create(
+            self.sc->ctx,
+            n->range,
+            a,
+            self._step(self._one(n->range), p->type_),
+            self.synth.punct(
+                n->range,
+                if (up) => (TokenKind::OpMinus) else => TokenKind::OpPlus,
+            ),
+        )
+
+        b->type_          = n->type_
+        b->value_category = Expr::ValueCategory::RValue
+        return b
+    }
+
+    fn transform_subscript_expr(self, n: *SubscriptExpr) -> *Expr {
+        var *out = ASTWriter<ZstLowering>::transform_subscript_expr(self, n)
+        if out != n || n->resolved_op != &null || !self._is_ptr(n->base->type_) {
+            return out
+        }
+
+        var v = zst_pointee_verdict(n->base->type_)
+        if v == ZstVerdict::Yes {
+            return self.synth.deref(
+                n->range,
+                self._keep(n, n->index, n->base, n->base->type_),
+                n->type_,
+            )
+        }
+
+        if v == ZstVerdict::PerInstance {
+            n->index = self._step(n->index, n->base->type_)
+        }
+
+        return n
+    }
+
+    /// `e` is a chain whose last step is a data member no declaration binds:
+    /// the instance resolves it (Codegen::Emit::Names, _dependent_step).
+    priv fn _instance_member(self, e: *Expr) -> bool {
+        var *ch? = dyn_cast<ChainExpr>(e)
+        return ch != &null
+            && ch->steps.size() > 0
+            && self._instance_step(ch->steps.get(ch->steps.size() - 1))
+    }
+
+    /// `st` is a `.` or `->` member step no declaration binds.
+    priv fn _instance_step(self, st: *ChainExpr::Step) -> bool {
+        var k = st->access_kind
+        return st->resolved_decl == &null
+            && st->name != &null
+            && st->candidate_cell == &null
+            && (k == ChainExpr::AccessKind::Dot || k == ChainExpr::AccessKind::Arrow)
+    }
+
+    /// `t` is a pointer, through a reference.
+    priv fn _is_ptr(self, t: *Type?) -> bool {
+        if t == &null || unwrap!(t)->canonical == &null {
+            return false
+        }
+
+        var *r? = peel_ref(unwrap!(t)->canonical)
+        return isa_and_present<PointerType>(canon_unqual(r))
+    }
+
+    /// `value`, `effect` evaluated first: `({ effect; value })`, or `value`
+    /// alone when `effect` has none. `value` has no effect when `effect`
+    /// does (SequenceLowering), so the order written is kept.
+    priv fn _keep(self, orig: *Expr, effect: *Expr, value: *Expr, ty: *Type?) -> *Expr {
+        if LowerSynth::pure(effect) {
+            return value
+        }
+
+        var stmts = ListBuilder<*Stmt>(self.sc->ctx)
+        stmts.push(ExpressionStmt::create(self.sc->ctx, effect->range, effect))
+        stmts.push(ExpressionStmt::create(self.sc->ctx, value->range, value))
+        return self.synth.stmt_expr(orig, &stmts, ty)
+    }
+
+    /// `step<T>(i)`, T the pointee of the pointer type `pt`.
+    priv fn _step(self, i: *Expr, pt: *Type?) -> *Expr {
+        var *p = cast<PointerType>(
+            unwrap!(canon_unqual(peel_ref(unwrap!(pt)->canonical))),
+        )
+
+        return self._helper(
+            i->range,
+            PreambleHelper::Step,
+            i,
+            p->pointee,
+            i->type_,
+            Expr::ValueCategory::RValue,
+        )
+    }
+
+    priv fn _one(self, at: SourceRange) -> *Expr {
+        return self.synth.int_literal(at, 1, BuiltinKind::USize)
+    }
+
+    /// `::h<targ>(arg)`, typed `ty`: a call of preamble helper `h`, bound
+    /// to no declaration (CallExpr::helper_call).
+    priv fn _helper(self,
+                    at:   SourceRange,
+                    h:    PreambleHelper,
+                    arg:  *Expr,
+                    targ: *Type?,
+                    ty:   *Type?,
+                    cat:  Expr::ValueCategory) -> *Expr {
+        var *callee = NamedIdentExpr::create(
+            self.sc->ctx,
+            at,
+            self.synth.ident(at, LowerTargets::preamble_helper(h)),
+        )
+
+        var *call = CallExpr::create(self.sc->ctx, at, callee)
+        var args  = ListBuilder<*Expr>(self.sc->ctx)
+        args.push(arg)
+        args.freeze_into(&call->args)
+        call->helper_call    = h
+        call->helper_arg     = targ
+        call->type_          = ty
+        call->value_category = cat
+        return call
+    }
+
+    /// # type queries
+
+    fn transform_size_of_expr(self, n: *SizeOfExpr) -> *Expr {
+        var *out = ASTWriter<ZstLowering>::transform_size_of_expr(self, n)
+        if out != n || is_null_addr(n->type_arg) {
+            return out
+        }
+
+        var v = zst_verdict(n->type_arg)
+        if v == ZstVerdict::Yes {
+            return self.synth.int_literal(n->range, 0, BuiltinKind::USize)
+        }
+
+        n->instance_sized = v == ZstVerdict::PerInstance
+        return n
+    }
+
+    fn transform_align_of_expr(self, n: *AlignOfExpr) -> *Expr {
+        var *out = ASTWriter<ZstLowering>::transform_align_of_expr(self, n)
+        if out != n || is_null_addr(n->type_arg) {
+            return out
+        }
+
+        n->instance_sized = zst_verdict(n->type_arg) != ZstVerdict::No
+        return n
+    }
+
+    /// # field offsets
+
+    /// A field the layout overlaps (zst_field_form not Plain) gets
+    /// `@overlap`, the one fact the record printer reads; in a generic
+    /// pattern a field decided per instance too, overlapping in the
+    /// instances where it is zero-sized. A wrapped field of a record Sema
+    /// lays out also gets its offset, the one `offsetof` answers. A generic
+    /// record's is its instance's.
+    ///
+    /// A field past zero-sized fields: what puts it at its offset, since
+    /// their members do not move it (FieldDecl::zst_next_align, or
+    /// zst_next_like in a generic pattern, decided for every instance).
+    fn transform_field_decl(self, n: *FieldDecl) -> [*Decl] {
+        var out = ASTWriter<ZstLowering>::transform_field_decl(self, n)
+        if n->semantic_dc == &null || n->is_static() {
+            return out
+        }
+
+        self.synth.overlap_stamp(n)
+
+        var *owner? = unwrap!(n->semantic_dc)->owner_decl()
+        if decl_is_instance(owner) {
+            return out
+        }
+
+        var q = EnumLayoutQuery(self.sc)
+        q.instances = true
+        if decl_generic_params(owner).size() > 0 {
+            var run = q.pattern_run(owner, n)
+            if !run.is_empty() {
+                var b = ListBuilder<*FieldDecl>(self.sc->ctx)
+                for var i: usize = 0; i < run.size(); ++i {
+                    b.push(run[i])
+                }
+
+                b.freeze_into(&n->zst_next_like)
+            }
+
+            return out
+        }
+
+        n->zst_next_align = q.next_field_align(owner, n)
+        if zst_field_form(n) == ZstFieldForm::Plain {
+            return out
+        }
+
+        var off: u64 = 0
+        if q.field_offset(owner, n, &off) {
+            n->zst_offset       = off
+            n->zst_offset_known = true
+        }
+
+        return out
+    }
+}

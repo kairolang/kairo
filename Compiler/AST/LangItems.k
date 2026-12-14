@@ -1445,6 +1445,13 @@ pub class LangAttrs {
         return "align"
     }
 
+    /// `@overlap` on a field: a zero-sized field shares storage with the
+    /// next one. ZstLowering adds it to every field the layout stores so;
+    /// the record printer renders it (Speller::field_overlap).
+    pub static fn overlap() -> string {
+        return "overlap"
+    }
+
     /// `@relocatable` on a class, struct or union: the record is passed and
     /// returned as a trivial type of its size and layout would be, and the
     /// callee destroys a by-value parameter. AttrFacts::record_attr spells
@@ -1678,6 +1685,8 @@ pub class LangAttrs {
                 return LangAttrs::target()
             } case 44 {
                 return LangAttrs::set_file_target()
+            } case 45 {
+                return LangAttrs::overlap()
             } default {
                 return ""
             }
@@ -1854,6 +1863,10 @@ pub class LangAttrs {
             return "type field var"
         }
 
+        if word == LangAttrs::overlap() {
+            return "field"
+        }
+
         if word == LangAttrs::layout() {
             return "type enum"
         }
@@ -1994,6 +2007,10 @@ pub class LangAttrs {
 
         if word == LangAttrs::align() {
             return "Set the minimum alignment to N bytes"
+        }
+
+        if word == LangAttrs::overlap() {
+            return "Mark a zero-sized field that shares storage with the next field"
         }
 
         if word == LangAttrs::layout() {
@@ -2870,6 +2887,16 @@ pub class LangMacros {
 ///   construction. The moment another emitter names one (EmitIR calling a
 ///   slot's `set`), it becomes a row (ctor_slot_set), as every member
 ///   below did.
+/// A runtime-support template a lowering calls by name, with no Kairo
+/// declaration behind it (CallExpr::helper_call).
+pub enum PreambleHelper derives u8 {
+    None,
+    /// `__kairo_mv(m)`: a field stored in its member wrapper, as its value
+    MemberValue,
+    /// `__kairo_zix<T>(i)`: a pointer step of `i`, 0 where T is zero-sized
+    Step,
+}
+
 pub class LowerTargets {
     /// # Operators C++ cannot spell (writer: Speller::operator_name)
 
@@ -5047,6 +5074,128 @@ pub class LowerTargets {
         return "__KAIRO_NICHE_HELPERS"
     }
 
+    /// The member wrapper of a zero-sized field (ZeroSized.k,
+    /// zst_field_wrapped): `__kairo_zf<Z, I>`, an empty class that holds
+    /// no byte and reads its Z at its own address through `.get()`.
+    pub static fn zst_field() -> string {
+        return "__kairo_zf"
+    }
+
+    /// A zero-sized ADT payload's storage (ZeroSized.k,
+    /// adt_payloads_zero_sized): `__kairo_zs<P, I>`, an empty class that,
+    /// as a union member, builds nothing unless constructed from values.
+    pub static fn zst_store() -> string {
+        return "__kairo_zs"
+    }
+
+    /// A zero-sized enum's tag (ZeroSized.k, adt_zero_sized):
+    /// `__kairo_ztag<E>`, an empty class that reads as `E{}`.
+    pub static fn zst_tag_store() -> string {
+        return "__kairo_ztag"
+    }
+
+    /// The member alias of a field a generic argument decides
+    /// (ZeroSized.k, zst_field_form Member): `__kairo_m<T, I>`, T itself or
+    /// `__kairo_zf<T, I>` in an instance where T is zero-sized.
+    pub static fn zst_member() -> string {
+        return "__kairo_m"
+    }
+
+    /// `__KAIRO_NUA`: `[[msvc::no_unique_address]]` under MSVC's ABI,
+    /// `[[no_unique_address]]` elsewhere; a header defines it per compiler.
+    pub static fn nua_macro() -> string {
+        return "__KAIRO_NUA"
+    }
+
+    /// `__kairo_mf<T>`: a `__kairo_m` member's form where T is a class that
+    /// is not zero-sized and has tail padding, T held whole so no field
+    /// lands in it.
+    pub static fn zst_member_whole() -> string {
+        return "__kairo_mf"
+    }
+
+    /// Reads a `__kairo_m` member as its T: `::__kairo_mv(m)`.
+    pub static fn zst_member_value() -> string {
+        return "__kairo_mv"
+    }
+
+    /// `__kairo_zk(__kairo_zi<I>)`: a record's in-class answer for its
+    /// wrapped field I, Kairo's offset minus the backend's
+    /// (Speller::field_offsets); the wrapper adds it to its own address.
+    pub static fn zst_offset() -> string {
+        return "__kairo_zk"
+    }
+
+    /// `__kairo_zi<I>`: the field index zst_offset is asked by.
+    pub static fn zst_index() -> string {
+        return "__kairo_zi"
+    }
+
+    /// `__kairo_zd`: the signed byte count of zst_offset.
+    pub static fn zst_offset_type() -> string {
+        return "__kairo_zd"
+    }
+
+    /// `__kairo_zup(e, a)`: `e` rounded up to a multiple of `a`.
+    pub static fn zst_align_up() -> string {
+        return "__kairo_zup"
+    }
+
+    /// `__kairo_is_zst<T>`: T is zero-sized in Kairo's sense.
+    pub static fn zst_is() -> string {
+        return "__kairo_is_zst"
+    }
+
+    /// The name of preamble helper `h` (CallExpr::helper_call).
+    pub static fn preamble_helper(h: PreambleHelper) -> string {
+        return if (h == PreambleHelper::Step) => (LowerTargets::zst_step())
+               else => LowerTargets::zst_member_value()
+    }
+
+    /// A fixed array whose element may be zero-sized (ZeroSized.k,
+    /// zst_array_form): `__kairo_za<E, N, raw>`, the empty class
+    /// `__kairo_zarray<E, N>` where E is zero-sized, else `raw`.
+    pub static fn zst_array() -> string {
+        return "__kairo_za"
+    }
+
+    /// `[Z; N]` with Z zero-sized: the empty class `__kairo_zarray<Z, N>`.
+    pub static fn zst_array_class() -> string {
+        return "__kairo_zarray"
+    }
+
+    /// The pointer step `__kairo_zix<T>(i)`: 0 where T is zero-sized
+    /// (stride 0), else `i`.
+    pub static fn zst_step() -> string {
+        return "__kairo_zix"
+    }
+
+    /// The member alias a Kairo record that may be zero-sized names itself
+    /// by where global scope cannot name it: an empty C++ class without it
+    /// or zst_mark (an imported one) keeps C++'s size.
+    pub static fn zst_tag() -> string {
+        return "__kairo_zst_tag"
+    }
+
+    pub static fn zst_guard() -> string {
+        return "__KAIRO_ZST_HELPERS"
+    }
+
+    /// `__kairo_zst_mark<T>`: true for a Kairo type that may be zero-sized,
+    /// specialized at global scope after its definition.
+    pub static fn zst_mark() -> string {
+        return "__kairo_zst_mark"
+    }
+
+    /// `sizeof T` / `alignof T` in Kairo's sense: 0 for a zero-sized T.
+    pub static fn kairo_sizeof() -> string {
+        return "__kairo_sizeof"
+    }
+
+    pub static fn kairo_alignof() -> string {
+        return "__kairo_alignof"
+    }
+
     pub static fn construct_at() -> string {
         return "__kairo_construct_at"
     }
@@ -5100,6 +5249,10 @@ pub class LowerTargets {
     /// The include guard around the array record (array_record) in a header.
     pub static fn unit_guard() -> string {
         return "__KAIRO_UNIT"
+    }
+
+    pub static fn placement_guard() -> string {
+        return "__KAIRO_PN"
     }
 
     pub static fn array_record_guard() -> string {

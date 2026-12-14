@@ -42,10 +42,10 @@ fn concrete() -> usize {
 }
 
 fn main() -> i32 {
-    // 6 + 11 + 6 + 4 + 6
-    if G<M>::run() != 33 { return 1 }
-    // 2 + 2
-    if concrete() != 4 { return 2 }
+    // 6 + 11 + 6 + 3 + 6: M is empty, so sizeof M is 0
+    if G<M>::run() != 32 { return 1 }
+    // 2 + 1
+    if concrete() != 3 { return 2 }
     return 0
 }
 

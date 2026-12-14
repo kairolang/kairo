@@ -659,6 +659,8 @@ fn io_field_decl(ar: *ASTArchive, n: *Declarations::FieldDecl) {
         )
 
         ar->sema_false(n->is_anonymous_union, "FieldDecl::is_anonymous_union")
+        ar->sema_false(n->zst_offset_known, "FieldDecl::zst_offset_known")
+        ar->sema_zero(n->zst_offset, "FieldDecl::zst_offset")
         ar->sema_is(
             n->init_fold == Declarations::FieldFold::None,
             "FieldDecl::init_fold",
@@ -833,6 +835,13 @@ fn io_enum_decl(ar: *ASTArchive, n: *Declarations::EnumDecl) {
 
         ar->sema_false(n->adt_niche_shape, "EnumDecl::adt_niche_shape")
         ar->sema_false(n->adt_niche, "EnumDecl::adt_niche")
+        ar->sema_false(
+            n->adt_unstored_payloads,
+            "EnumDecl::adt_unstored_payloads",
+        )
+
+        ar->sema_false(n->adt_tagless, "EnumDecl::adt_tagless")
+        ar->sema_false(n->adt_zst_spec, "EnumDecl::adt_zst_spec")
         ar->sema_none<Declarations::FunctionDecl>(
             n->adt_which,
             "EnumDecl::adt_which",

@@ -146,6 +146,7 @@ import Sema::Lower::Tuple::TupleLowering
 import Sema::Lower::Unit::UnitLowering
 import Sema::Lower::VariantInit::VariantInitLowering
 import Sema::Lower::WhereDispatch::WhereDispatchLowering
+import Sema::Lower::Zst::ZstLowering
 import Sema::Lower::ZstParam::ZstParamLowering
 import Sema::Resolve::AccessCheck::AccessCheck
 import Sema::Resolve::ChainBinding::ChainBinding
@@ -1362,6 +1363,12 @@ pub class Sema {
         // Last: a literal is pure until it is a constructor call, and
         // SequenceLowering must not hoist every `"hi"` argument into a local.
         self._lowering<StringLowering>("StringLowering")
+
+        // Last: a zero-sized field read, pointer step and type query become
+        // core nodes and named helpers (Compiler/Spec ZeroSizedTypes). Every
+        // chain a lowering minted is final by now, and a user operator is a
+        // call, so a pointer operator left here is the builtin one.
+        self._lowering<ZstLowering>("ZstLowering")
 
         self.sc.end_lowerings()
 

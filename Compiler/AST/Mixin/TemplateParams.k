@@ -82,6 +82,11 @@ pub class <T> TemplateParams {
     /// DeclFacts accessors (decl_instantiated, decl_fill_failed,
     /// decl_publish_fill) are the atomic loads and the one store.
     pub var foreign_fill: u8 = 0
+    /// Primary only: a partial specialization of it is registered
+    /// (InstantiationRegistry::register_partial), so an instance's fields
+    /// may be the partial's, which only the registry's selection knows.
+    /// Written by the registry, set once and never cleared.
+    pub var has_partials: bool = false
 
     pub fn is_specialization(self) -> bool {
         return self.spec_kind == SpecKind::Explicit

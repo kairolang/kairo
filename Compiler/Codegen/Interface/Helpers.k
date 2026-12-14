@@ -52,12 +52,300 @@ import Support::NullAddr::is_null_addr
 import Token::TokenKind::TokenKind
 
 extend InterfaceEmitter {
+    /// Zero-sized types (Compiler/Spec ZeroSizedTypes, lowering): C++ gives
+    /// an empty class one byte, Kairo none.
+    ///   `__kairo_pn`       placement through a tag of Kairo's own: no
+    ///                      `<new>`, and no clash with it in either order;
+    ///   `__kairo_zf<Z, I, O>` a zero-sized field (zst_field_wrapped): an
+    ///                      empty class, distinct per field index I and
+    ///                      owning record O, so no two wrappers in one
+    ///                      object (a nested record's included) are one
+    ///                      type and all may share an address, aligned like
+    ///                      Z, holding its Z at its own address. The
+    ///                      trivial form keeps the record trivially
+    ///                      copyable; the other runs Z's constructor,
+    ///                      copy, move and destructor once each;
+    ///   `__kairo_sizeof<T>`, `__kairo_alignof<T>`  Kairo's answers: 0 for a
+    ///                      zero-sized T, which is an empty class
+    ///                      `__kairo_zst_mark` names (an imported empty
+    ///                      class, or one deriving from a marked one, keeps
+    ///                      C++'s size), and void.
+    priv fn _zst_helpers(self, header: bool) {
+        var at = self._tu_at()
+        var sz = LowerTargets::cxx_size_t()
+        var pn = LowerTargets::placement_tag()
+        var zf = LowerTargets::zst_field()
+        var za = LowerTargets::zst_array_class()
+        var mk = LowerTargets::zst_mark()
+        var nw = "::new ((void*)this, ::" + pn + "{}) Z"
+        self._placement_block()
+
+        // Declared for every C++ level: a header is plain C++17 too, and
+        // only a record holding a zero-sized member needs their C++20
+        // definitions, so a C++17 includer of one fails to compile
+        self._cg->out()->spell(
+            at,
+            "template <class Z, int I, class O> struct " + zf + "; template <class Z, " + sz + " N> struct " + za + ";",
+        )
+
+        if header {
+            self._cg->out()->directive(at, "#if __cplusplus >= 202002L")
+        }
+
+        var g = "Z& get() noexcept { return *reinterpret_cast<Z*>(this); } const Z& get() const noexcept { return *reinterpret_cast<const Z*>(this); }"
+        // a field's value is at record + offsetof (Kairo's), which is the
+        // wrapper's address plus its record's answer O::__kairo_zk for
+        // index I (Speller::field_offsets); a wrapper with no such record
+        // is at its own address. Built, read and destroyed there alike.
+        var zd = LowerTargets::zst_offset_type()
+        var zk = LowerTargets::zst_offset()
+        var zi = "::" + LowerTargets::zst_index() + "<I>{}"
+        self._cg->out()->spell(
+            at,
+            "template <int I> struct " + LowerTargets::zst_index() + " {}; using " + zd + " = decltype(static_cast<char*>(nullptr) - static_cast<char*>(nullptr)); constexpr " + zd + " " + LowerTargets::zst_align_up() + "(" + zd + " e, " + zd + " a) noexcept { return (e + a - 1) / a * a; }",
+        )
+
+        var fg = "static constexpr ::" + zd + " __kairo_dz() noexcept { if constexpr (requires { O::" + zk + "(" + zi + "); }) return O::" + zk + "(" + zi + "); else return 0; } "
+        fg += "void* __kairo_at() const noexcept { return const_cast<char*>(reinterpret_cast<const char*>(this)) + __kairo_dz(); } "
+        fg += "Z& get() noexcept { return *reinterpret_cast<Z*>(__kairo_at()); } const Z& get() const noexcept { return *reinterpret_cast<const Z*>(__kairo_at()); }"
+        var fnw = "::new (__kairo_at(), ::" + pn + "{}) Z"
+        var t   = "template <class Z, int I, class O> struct alignas(Z) " + zf + " { "
+        t += zf.copy() + "() noexcept(noexcept(Z())) requires __is_constructible(Z) { " + fnw + "(); } "
+        t += zf.copy() + "(const Z& z) { " + fnw + "(z); } "
+        t += zf.copy() + "(Z&& z) { " + fnw + "(static_cast<Z&&>(z)); } "
+        // not explicit: a list literal builds a wrapped `[Z; N]` field
+        t += "template <class... A> requires __is_constructible(Z, A...) " + zf + "(A&&... a) { " + fnw + "(static_cast<A&&>(a)...); } "
+        t += zf.copy() + "(const " + zf + "& o) requires __is_constructible(Z, const Z&) { " + fnw + "(o.get()); } "
+        t += zf.copy() + "(" + zf + "&& o) requires __is_constructible(Z, Z&&) { " + fnw + "(static_cast<Z&&>(o.get())); } "
+        t += zf.copy() + "& operator=(const " + zf + "& o) requires __is_assignable(Z&, const Z&) { get() = o.get(); return *this; } "
+        t += zf.copy() + "& operator=(" + zf + "&& o) requires __is_assignable(Z&, Z&&) { get() = static_cast<Z&&>(o.get()); return *this; } "
+        t += "~" + zf + "() { get().~Z(); } " + fg + " };"
+        self._cg->out()->spell(at, t)
+        self._cg->out()->spell(
+            at,
+            "template <class Z, int I, class O> requires __is_trivially_constructible(Z) && __is_trivially_copyable(Z) && __is_trivially_destructible(Z) struct alignas(Z) " + zf + "<Z, I, O> { " + zf + "() = default; template <class... A> requires (sizeof...(A) > 0 && __is_constructible(Z, A...)) constexpr " + zf + "(A&&... a) noexcept { ((void)a, ...); } " + fg + " };",
+        )
+
+        // an ADT payload's storage where every payload is zero-sized: built
+        // only from values (the live variant's constructor), never by
+        // default, as a union member; get() keeps the value category
+        var st = LowerTargets::zst_store()
+        t = "template <class Z, int I> struct alignas(Z) " + st + " { " + st + "() = default; "
+        t += "template <class... A> requires (sizeof...(A) > 0 && !(... || __is_same(__remove_cvref(A), " + st + "))) " + st + "(A&&... a) { " + nw + "{static_cast<A&&>(a)...}; } "
+        t += "Z& get() & noexcept { return *reinterpret_cast<Z*>(this); } const Z& get() const& noexcept { return *reinterpret_cast<const Z*>(this); } "
+        t += "Z&& get() && noexcept { return static_cast<Z&&>(*reinterpret_cast<Z*>(this)); } };"
+        self._cg->out()->spell(at, t)
+        // a zero-sized enum's tag: one value, stored nowhere
+        var zt = LowerTargets::zst_tag_store()
+        self._cg->out()->spell(
+            at,
+            "template <class E> struct " + zt + " { " + zt + "() = default; constexpr " + zt + "(E) noexcept {} constexpr operator E() const noexcept { return E{}; } };",
+        )
+
+        // `[Z; N]`, Z zero-sized: N elements at one address, built in
+        // index order and destroyed in reverse; the index is checked at the
+        // use (`__kairo_ix`). The trivial form stays trivially copyable.
+        var ix = "template <class... A> requires (sizeof...(A) == N && (... && __is_constructible(Z, A&&))) "
+        var zg = g.copy() + " static constexpr " + sz + " size() noexcept { return N; } Z& operator[](" + sz + ") noexcept { return get(); } const Z& operator[](" + sz + ") const noexcept { return get(); }"
+        var lp  = "for (" + sz + " i = 0; i < N; ++i) "
+        var hdr = "template <class Z, " + sz + " N> struct alignas(Z) " + za + " { "
+        t = hdr.copy() + za + "() requires __is_constructible(Z) { " + lp + nw + "(); } "
+        t += ix.copy() + za + "(A&&... a) { (" + nw + "(static_cast<A&&>(a)), ...); } "
+        t += za.copy() + "(const " + za + "& o) requires __is_constructible(Z, const Z&) { " + lp + nw + "(o.get()); } "
+        t += za.copy() + "(" + za + "&& o) requires __is_constructible(Z, Z&&) { " + lp + nw + "(static_cast<Z&&>(o.get())); } "
+        t += za.copy() + "& operator=(const " + za + "& o) requires __is_assignable(Z&, const Z&) { " + lp + "get() = o.get(); return *this; } "
+        t += za.copy() + "& operator=(" + za + "&& o) requires __is_assignable(Z&, Z&&) { " + lp + "get() = static_cast<Z&&>(o.get()); return *this; } "
+        t += "~" + za + "() { for (" + sz + " i = N; i > 0; --i) get().~Z(); } " + zg + " };"
+        self._cg->out()->spell(at, t)
+        t = "template <class Z, " + sz + " N> requires __is_trivially_constructible(Z) && __is_trivially_copyable(Z) && __is_trivially_destructible(Z) struct alignas(Z) " + za + "<Z, N> { "
+        t += za.copy() + "() = default; " + ix + "constexpr " + za + "(A&&... a) noexcept { ((void)a, ...); } " + zg + " };"
+        self._cg->out()->spell(at, t)
+        // The mark is specialized after each Kairo type that may be
+        // zero-sized (_zst_marks), or, for one global scope cannot name, is
+        // the type's own `__kairo_zst_tag`; a class inheriting that tag is
+        // not the tag's type. Under C++17 nothing is zero-sized.
+        self._cg->out()->spell(
+            at,
+            "template <class T> inline constexpr bool " + mk + " = requires { requires __is_same(typename T::" + LowerTargets::zst_tag() + ", T); };",
+        )
+
+        if header {
+            self._cg->out()->directive(at, "#else")
+            self._cg->out()->spell(
+                at,
+                "template <class T> inline constexpr bool " + mk + " = false;",
+            )
+
+            self._cg->out()->directive(at, "#endif")
+        }
+
+        self._cg->out()->spell(
+            at,
+            "template <class Z, " + sz + " N> inline constexpr bool " + mk + "<" + za + "<Z, N>> = true;",
+        )
+
+        // a zero-sized union is memberless, and C++ calls no union empty
+        var zs = "__kairo_is_zst"
+        self._cg->out()->spell(
+            at,
+            "template <class T> inline constexpr bool " + zs + " = (__is_empty(T) || __is_union(T)) && " + mk + "<__remove_cv(T)>;",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "template <> inline constexpr bool " + zs + "<void> = true;",
+        )
+
+        var so = LowerTargets::kairo_sizeof()
+        var ao = LowerTargets::kairo_alignof()
+        self._cg->out()->spell(
+            at,
+            "template <class T> inline constexpr " + sz + " " + so + " = " + zs + "<T> ? 0 : sizeof(T);",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "template <> inline constexpr " + sz + " " + so + "<void> = 0;",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "template <class T> inline constexpr " + sz + " " + ao + " = alignof(T);",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "template <> inline constexpr " + sz + " " + ao + "<void> = 1;",
+        )
+
+        // `__kairo_m<T, I>`: T, or its wrapper where T is zero-sized (void's
+        // is the unit's); `__kairo_mv` reads either as the T. The member is
+        // `[[no_unique_address]]`, which lets the next field into a class's
+        // tail padding: a class T that is not zero-sized and has such
+        // padding (the probe's byte lands inside it) is held whole in
+        // `__kairo_mf<T>`, so the record lays out as with a plain T field
+        var m  = LowerTargets::zst_member()
+        var mv = LowerTargets::zst_member_value()
+        var mf = LowerTargets::zst_member_whole()
+        // void's member and element, defined once per unit (_unit_block)
+        self._unit_block()
+
+        // enable-if, not `requires`: C++17 reads this one
+        var ok = mf.copy() + "_if"
+        self._cg->out()->spell(
+            at,
+            "template <bool B> struct " + ok + " {}; template <> struct " + ok + "<true> { using t = int; };",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "template <class T> struct " + mf + " { T v; " + mf + "() = default; template <class... A, typename " + ok + "<(sizeof...(A) > 0 && !(... || __is_same(__remove_cvref(A), " + mf + ")) && __is_constructible(T, A...))>::t = 0> constexpr " + mf + "(A&&... a) : v(static_cast<A&&>(a)...) {} };",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "template <class T, int I, class O, bool Z = " + zs + "<T>, bool C = (__is_class(T) || __is_union(T))> struct " + m + "_t { using t = T; };",
+        )
+
+        var pr = mf.copy() + "_probe"
+        var pk = mf.copy() + "_pick"
+        self._cg->out()->spell(
+            at,
+            "template <class T> struct " + pr + " { " + self._spell->nua() + "T t; char c; }; template <class T, bool W = (sizeof(" + pr + "<T>) <= sizeof(T))> struct " + pk + " { using t = T; }; template <class T> struct " + pk + "<T, true> { using t = " + mf + "<T>; };",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "template <class T, int I, class O> struct " + m + "_t<T, I, O, false, true> { using t = typename " + pk + "<T>::t; };",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "template <class T, int I, class O, bool C> struct " + m + "_t<T, I, O, true, C> { using t = " + zf + "<T, I, O>; };",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "template <int I, class O, bool C> struct " + m + "_t<void, I, O, true, C> { using t = " + zf + "<" + LowerTargets::unit_type() + ", I, O>; };",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "template <class T, int I, class O> using " + m + " = typename " + m + "_t<T, I, O>::t;",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "template <class T> constexpr T&& " + mv + "(T&& m) noexcept { return static_cast<T&&>(m); }",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "template <class T> constexpr T& " + mv + "(" + mf + "<T>& m) noexcept { return m.v; } template <class T> constexpr const T& " + mv + "(const " + mf + "<T>& m) noexcept { return m.v; } template <class T> constexpr T&& " + mv + "(" + mf + "<T>&& m) noexcept { return static_cast<T&&>(m.v); }",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "template <class Z, int I, class O> constexpr Z& " + mv + "(" + zf + "<Z, I, O>& m) noexcept { return m.get(); }",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "template <class Z, int I, class O> constexpr const Z& " + mv + "(const " + zf + "<Z, I, O>& m) noexcept { return m.get(); }",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "template <class Z, int I, class O> constexpr Z&& " + mv + "(" + zf + "<Z, I, O>&& m) noexcept { return static_cast<Z&&>(m.get()); }",
+        )
+
+        // an ADT payload's store reads as its payload the same way
+        self._cg->out()->spell(
+            at,
+            "template <class Z, int I> constexpr Z& " + mv + "(" + st + "<Z, I>& m) noexcept { return m.get(); } template <class Z, int I> constexpr const Z& " + mv + "(const " + st + "<Z, I>& m) noexcept { return m.get(); } template <class Z, int I> constexpr Z&& " + mv + "(" + st + "<Z, I>&& m) noexcept { return static_cast<" + st + "<Z, I>&&>(m).get(); }",
+        )
+
+        var zat = LowerTargets::zst_array()
+        self._cg->out()->spell(
+            at,
+            "template <class E, " + sz + " N, class R, bool Z = (N == 0 || " + zs + "<E>)> struct " + zat + "_t { using t = R; }; template <class E, " + sz + " N, class R> struct " + zat + "_t<E, N, R, true> { using t = " + za + "<E, N>; }; template <" + sz + " N, class R> struct " + zat + "_t<void, N, R, true> { using t = " + za + "<" + LowerTargets::unit_type() + ", N>; };",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "template <class E, " + sz + " N, class R> using " + zat + " = typename " + zat + "_t<E, N, R>::t;",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "template <class T, class I> constexpr I " + LowerTargets::zst_step() + "(I i) noexcept { if constexpr (" + zs + "<T> && !__is_void(T)) return 0; else return i; }",
+        )
+
+        self._cg->out()->brk()
+    }
+
+    /// `__kairo_dm` of a field's member wrappers (_zst_helpers) answers as
+    /// what they hold; written by whichever of the two blocks comes second.
+    priv fn _zst_dm_specs(self) {
+        var at = self._tu_at()
+        var dm = LowerTargets::dm_trait()
+        self._cg->out()->spell(
+            at,
+            "template <class T> inline constexpr bool " + dm + "<" + LowerTargets::zst_member_whole() + "<T>> = " + dm + "<T>;",
+        )
+
+        self._cg->out()->spell(
+            at,
+            "template <class Z, int I, class O> inline constexpr bool " + dm + "<" + LowerTargets::zst_field() + "<Z, I, O>> = " + dm + "<Z>;",
+        )
+    }
+
     /// The Panic lang item's preamble (Compiler/Spec/Panic.md#layout, §1.3):
     ///   `__kairo_tid<E>`        incomplete: an element type with no
     ///                           specialization (no id from Sema) is a
     ///                           compile error, never a silent tag 0;
     ///   `__kairo_type_id<E>`    the id, read off the specialization;
-    ///   `__kairo_unit`, `__kairo_nv<T>`   T, or an empty struct for void;
+    ///   `__kairo_nv<T>`         T, or the unit (_zst_helpers) for void;
     ///   `__kairo_max_align<P...>(f)`      max(f, alignof(P)...).
     priv fn _panic_helpers(self, en: *Declarations::EnumDecl?) {
         var u  = builtin_info(BuiltinKind::U32)->cxx.copy()
@@ -289,6 +577,10 @@ extend InterfaceEmitter {
             at,
             "template <class T> inline constexpr bool " + LowerTargets::dm_trait() + " = false;",
         )
+
+        if self.written.has(HelperBlock::Zst) {
+            self._zst_dm_specs()
+        }
 
         self._cg->out()->brk()
         self._cg->out()->spell(

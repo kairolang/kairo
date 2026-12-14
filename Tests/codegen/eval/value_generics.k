@@ -35,7 +35,7 @@ fn main() -> i32 {
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=IR
 // IR-LABEL: CODEGEN C++: {{.*}}value_generics.k
 // IR:     template<decltype(sizeof(0)) N, class T> class Ring {
-// IR-NEXT:    T items[N] {
+// IR-NEXT:    public:{{\[\[}}no_unique_address{{\]\]}}::__kairo_m< ::__kairo_za<T, N, T[N]>, 0, Ring> items {
 // IR-NEXT:    };
 // IR:     Ring<4, signed int> a =
 // IR:     Ring<4, signed int> b =

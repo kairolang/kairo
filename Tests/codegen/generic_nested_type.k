@@ -64,8 +64,8 @@ fn main() -> i32 {
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX:      template<class K> class L {
 // CXX:      struct Q {
-// CXX-NEXT:   typename{{ ?}}::generic_nested_type::L<K>::P x;
-// CXX:      P a;
+// CXX-NEXT:   {{\[\[}}no_unique_address{{\]\]}}{{ ?}}::__kairo_m<typename{{ ?}}::generic_nested_type::L<K>::P, 0, Q> x;
+// CXX:      {{\[\[}}no_unique_address{{\]\]}}{{ ?}}::__kairo_m<P, 0, L> a;
 // CXX-NEXT: Q q;
 // CXX:      P make(K k) noexcept;
 // CXX-NEXT: P get() noexcept;

@@ -36,6 +36,7 @@ import AST::DeclFacts::{
     decl_name,
     decl_pattern,
     decl_requires_clause,
+    decl_spec_kind,
     decl_type_owner,
     for_each_unwrapped_decl,
     param_is_type_pack,
@@ -1947,6 +1948,13 @@ pub class TypeUtil {
         return ft
     }
 
+    /// SC404E's text for `p - q` on pointers of type `ptr`, whose pointee
+    /// is zero-sized: Operator.k where the pointee is known, the instance
+    /// check where an instance decides it.
+    pub fn zst_diff_message(self, ptr: *Type?) -> string {
+        return f"a pointer difference counts pointees, and '{self.str(ptr)}' points to a zero-sized type, whose pointees all fit in no bytes: the count is unknowable; keep a count of the elements instead"
+    }
+
     /// `t` occupies no storage (AST/ZeroSized.k). A generic instance, which
     /// the AST rule leaves per-instance, is decided here on its fields'
     /// types at its arguments. A type still dependent is not zero-sized:
@@ -1976,13 +1984,18 @@ pub class TypeUtil {
             return false
         }
 
-        var *pat? = NameLookup::representative(decl_pattern(rt->decl))
+        var bound: [*Type]
+        var *pat?          = self.instance_body(unwrap!(c), &bound)
         if pat == &null || !zst_record_eligible(pat) {
             return false
         }
 
-        var args = self.record_args(c)
-        var fs   = decl_fields(pat)
+        var args: FrozenList<*Type>
+        if bound.size() > 0 {
+            args.from_raw(unsafe (unwrap!(bound.data_mut()) as unsafe *(*Type)), bound.size())
+        }
+
+        var fs = decl_fields(pat)
         for var i: usize = 0; i < fs.size(); ++i {
             var *f = fs[i]
             if is_null_addr(f) || f->is_static() {
@@ -1996,6 +2009,41 @@ pub class TypeUtil {
         }
 
         return true
+    }
+
+    /// The decl whose fields record instance `c` has, and in `args` what
+    /// its parameters are there: the partial spec Sema selected for `c`,
+    /// bound as the selection bound it (`Store<*i32>` of `<P> Store<*P>`:
+    /// P := i32), else the pattern at `c`'s own arguments (T := *i32). An
+    /// explicit spec is its own body, its fields written for its
+    /// arguments. Null when the selection leaves a parameter unbound.
+    pub fn instance_body(self, c: *Type, args: *[*Type]) -> *Decl? {
+        var *d? = self.record_decl(c)
+        if decl_spec_kind(d) == Declarations::SpecKind::Explicit {
+            return d
+        }
+
+        var pargs: [*Type?]
+        var *sel?           = self.sc->selected_partial(d, &pargs)
+        if sel == &null {
+            var ra = self.record_args(c)
+            for var i: usize = 0; i < ra.size(); ++i {
+                args->push(*ra.get(i))
+            }
+
+            return NameLookup::representative(decl_pattern(d))
+        }
+
+        for var i: usize = 0; i < pargs.size(); ++i {
+            var *a? = pargs[i]
+            if a == &null {
+                return &null
+            }
+
+            args->push(unwrap!(a))
+        }
+
+        return NameLookup::representative(sel)
     }
 
     /// A value of `from` passed for a `void` parameter of type `to`, or cast

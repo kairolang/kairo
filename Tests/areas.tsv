@@ -2783,6 +2783,33 @@ codegen/yield/literal_reject.k	conv.primitive	generators,expr.literals
 codegen/yield/upto.k	generators	iter.for-loops,cxx.view
 codegen/yield_const_place.k	generators	life.init,params.passing
 codegen/yield_prvalue.k	generators	tuples,life.init
+codegen/zst/abi_ir.k	layout.zst	callconv
+codegen/zst/adt_run.k	layout.zst	enum.adt,match.lowering
+codegen/zst/arrays_run.k	layout.zst	ops.subscript,lib.slice
+codegen/zst/duck_address_run.k	layout.zst	generics.instantiation
+codegen/zst/field_address_run.k	layout.zst	generics.instantiation
+codegen/zst/fields_run.k	layout.zst	class.virtual,generics.instantiation
+codegen/zst/fstring_field_address_run.k	layout.zst	fmt.fstrings,generics.instantiation
+codegen/zst/generic_run.k	layout.zst	generics.instantiation
+codegen/zst/next_field_ok_run.k	layout.zst	generics.instantiation,attrs
+codegen/zst/next_field_stamp_run.k	layout.zst	generics.instantiation,attrs
+codegen/zst/nullable_run.k	layout.zst	null.operators,lib.vector,generics.instantiation
+codegen/zst/offsetof_address_msvc_run.k	layout.zst	generics.instantiation
+codegen/zst/offsetof_address_run.k	layout.zst	generics.instantiation
+codegen/zst/overaligned_next_field_msvc_run.k	layout.zst	generics.instantiation
+codegen/zst/overaligned_next_field_run.k	layout.zst	generics.instantiation
+codegen/zst/overaligned_run.k	layout.zst	
+codegen/zst/overlap_print.k	layout.zst	attrs
+codegen/zst/overlap_user_run.k	layout.zst	attrs,generics.instantiation
+codegen/zst/partial_spec_header/app.k	layout.zst	generics.specialization,cxx.view,mod.import-forms
+codegen/zst/partial_spec_run.k	layout.zst	generics.specialization,generics.instantiation
+codegen/zst/partial_spec_verdict_run.k	layout.zst	generics.specialization,generics.instantiation
+codegen/zst/plain_enum_run.k	layout.zst	enum.plain,match.lowering,lib.vector
+codegen/zst/pointer_run.k	layout.zst	ptr.kinds
+codegen/zst/pointer_update_run.k	layout.zst	ptr.kinds
+codegen/zst/step_effects_run.k	layout.zst	ptr.kinds,generics.instantiation
+codegen/zst/union_run.k	layout.zst	class.unions
+codegen/zst/vector_run.k	layout.zst	lib.vector
 debugger/break_on_fn_line.k	cg.options	cg.core,enum.adt
 debugger/debug_info_compile_unit.k	dbg.info	cg.options,opt.pipeline
 debugger/debug_info_hidden.k	dbg.info	opt.pipeline
@@ -2907,6 +2934,11 @@ formatter/type_operand_line_end.k	tools.kfmt	parse.expr,parse.decl
 formatter/union_impl.k	tools.kfmt	class.unions
 formatter/virtual_interface.k	tools.kfmt	iface.witnesses
 formatter/write_bad_path.k	tools.kfmt	drv.pipeline
+interop/zst_enum_header.k	layout.zst	cxx.view,enum.plain
+interop/zst_header.k	layout.zst	cxx.view
+interop/zst_next_field_header.k	layout.zst	cxx.view,generics.instantiation
+interop/zst_nullable_header.k	layout.zst	cxx.view,null.operators
+interop/zst_offset_assert.k	layout.zst	cxx.view,generics.instantiation
 lexer/adjacent_prefixed_strings.k	lex.literals	strings.literals,fmt.fstrings
 lexer/adjacent_prefixed_strings_diag.k	lex.literals	strings.literals,fmt.fstrings,resolve.names,expr.literals
 lexer/adjacent_strings_long_chain.k	lex.literals	strings.literals
@@ -4209,8 +4241,14 @@ sema/check/yield_moves_local.k	move.check	generators,move.copy
 sema/check/zero_divisor.k	ops.semantics	eval.constants,eval.if,layout.zst
 sema/check/zero_divisor_instance.k	ops.semantics	generics.instantiation,layout.zst,eval.if
 sema/check/zero_divisor_zst_vector_run.k	ops.semantics	eval.constants,eval.if,layout.zst
+sema/check/zst_enum_export.k	layout.zst	attrs,enum.plain
+sema/check/zst_enum_ffi_c.k	layout.zst	attrs,enum.plain
 sema/check/zst_errors.k	layout.zst	ptr.kinds,attrs
 sema/check/zst_ffi_c.k	layout.zst	attrs
+sema/check/zst_instance_diff.k	layout.zst	ptr.kinds,generics.instantiation
+sema/check/zst_next_field.k	layout.zst	generics.instantiation
+sema/check/zst_offsetof_layout_unknown.k	layout.zst	ffi.declarations,class.virtual
+sema/check/zst_overlap_attr.k	layout.zst	attrs
 sema/conversions/char_integer_implicit.k	conv.primitive	types.primitives,expr.literals
 sema/conversions/char_literal_unicode_range.k	lex.literals	lex.utf8
 sema/conversions/deduce_through_nullable.k	expr.overloads	null.operators,expr.calls
@@ -5555,6 +5593,8 @@ sema/types/void_cast.k	types.primitives	conv.casts
 sema/types/void_errors.k	types.primitives	ptr.kinds,ops.subscript,panic.sets
 sema/types/void_param_zst_arg.k	types.primitives	params.passing,expr.overloads
 sema/types/void_unit.k	types.primitives	stmt.bindings,params.passing
+sema/types/zst_classify.k	layout.zst	class.unions
+sema/types/zst_layout.k	layout.zst	
 sema/types/zst_runtime_array.k	layout.zst	arrays,types.primitives
 sema/verify/barrier_panic_set.k	flow.control	panic.sets,closures
 sema/verify/finally_barrier.k	finally	flow.control
@@ -5569,6 +5609,7 @@ std/ctypes_from_builtin.k	lib.std	cxx.types,target.windows
 std/env_exe_path.k	lib.std	-
 std/env_windows_header.k	lib.std	target.windows,cxx.headers
 std/io_print.k	lib.std	cxx.headers
+std/iter_zst_rev_run.k	lib.iter	layout.zst,lib.std
 std/move_non_movable.k	move.check	move.copy,life.special-members
 std/move_places_run.k	lib.std	move.check,life.destruction
 std/move_run.k	lib.std	life.destruction,cxx.headers

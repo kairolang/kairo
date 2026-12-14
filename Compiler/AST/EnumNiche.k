@@ -55,6 +55,10 @@ import AST::Node::Casting::{
     isa,
 }
 import AST::Node::Declarations::EnumDecl
+import AST::ZeroSized::{
+    adt_zero_sized,
+    plain_enum_zero_sized,
+}
 import Support::NullAddr::is_null_addr
 
 /// The most patterns any count reports. A count only ever meets a variant
@@ -126,10 +130,10 @@ pub fn enum_niche_kind(en: *EnumDecl) -> BuiltinKind {
 /// u32: `as` may give it any u32, so its width is part of what it accepts.
 /// A closed one holds only its variants' values (`max` is the largest), so
 /// it gets the narrowest unsigned word that holds them, a byte for most.
-/// Fewer than two variants keeps u32: whether a one-variant enum needs any
-/// storage at all is decided here and nowhere else.
+/// One with no variants keeps u32. A closed one-variant enum types its
+/// value in this word but stores none (plain_enum_storage).
 pub fn plain_enum_width(open: bool, count: usize, max: u64) -> BuiltinKind {
-    if open || count < 2 {
+    if open || count == 0 {
         return BuiltinKind::U32
     }
 
@@ -144,9 +148,16 @@ pub fn plain_enum_width(open: bool, count: usize, max: u64) -> BuiltinKind {
     return BuiltinKind::U32
 }
 
-/// Plain enum `en` carries `__kairo_niche<E>` (file header).
+/// What plain enum `en` occupies: void when it stores no byte
+/// (ZeroSized::plain_enum_zero_sized), else its word (enum_niche_kind).
+pub fn plain_enum_storage(en: *EnumDecl) -> BuiltinKind {
+    return if (plain_enum_zero_sized(en)) => (BuiltinKind::Void) else => enum_niche_kind(en)
+}
+
+/// Plain enum `en` carries `__kairo_niche<E>` (file header). A zero-sized
+/// one has no value to spare.
 pub fn enum_has_niche_trait(en: *EnumDecl?) -> bool {
-    if en == &null || en->is_adt || en->is_open || en->is_poisoned() {
+    if en == &null || en->is_adt || en->is_open || en->is_poisoned() || plain_enum_zero_sized(en) {
         return false
     }
 
@@ -241,7 +252,8 @@ pub fn adt_tag_kind(en: *EnumDecl?) -> BuiltinKind {
 /// A tagged ADT's niche: the tag values past its N variants. None when the
 /// tags are explicit values: "past N" may be a live tag then.
 pub fn adt_tag_niche_count(en: *EnumDecl) -> u64 {
-    if en->adt_explicit_tags {
+    // a zero-sized enum stores no tag, so no value is left over
+    if en->adt_explicit_tags || adt_zero_sized(en) {
         return 0
     }
 

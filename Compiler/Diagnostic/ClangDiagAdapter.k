@@ -488,11 +488,171 @@ pub class ClangDiagAdapter derives clang::DiagnosticConsumer {
     priv fn _format(self, const info: clang::Diagnostic) -> string {
         var s: llvm::SmallString<256>
         info.FormatDiagnostic(&s)
-        return ClangDiagAdapter::_array_record_names(
-            string(
-                unsafe ((s.str().str().c_str() as unsafe *const u8) as *const u8),
+        var msg = ClangDiagAdapter::_member_wrapper_names(
+            ClangDiagAdapter::_array_record_names(
+                string(
+                    unsafe ((s.str().str().c_str() as unsafe *const u8) as *const u8),
+                ),
             ),
         )
+
+        // Kairo's `sizeof T`, `alignof T` and a whole-held member read as
+        // the source wrote them
+        msg = ClangDiagAdapter::_unwrap_names(
+            msg,
+            LowerTargets::zst_member_whole(),
+            "",
+            "",
+        )
+
+        msg = ClangDiagAdapter::_unwrap_names(
+            msg,
+            LowerTargets::kairo_sizeof(),
+            "sizeof(",
+            ")",
+        )
+
+        return ClangDiagAdapter::_unwrap_names(
+            msg,
+            LowerTargets::kairo_alignof(),
+            "alignof(",
+            ")",
+        )
+    }
+
+    /// `msg` with every `name<A>` (a leading `::` included) written
+    /// `open A close`.
+    priv static fn _unwrap_names(const msg:   string,
+                                 const name:  string,
+                                 const open:  string,
+                                 const close: string) -> string {
+        var key       = name.copy() + "<"
+        var out       = ""
+        var i:  usize = 0
+        while i < msg.size() {
+            var at = i
+            if msg.size() - i > 2
+                && msg.data()[i] == (':' as u8)
+                && msg.data()[i + 1] == (':' as u8) {
+                at = i + 2
+            }
+
+            if !has_at(msg, at, key) {
+                out.push(msg.data()[i])
+                i += 1
+                continue
+            }
+
+            var j:     usize = at + key.size()
+            var depth: usize = 0
+            var arg          = ""
+            while j < msg.size() {
+                var ch = msg.data()[j]
+                if ch == ('<' as u8) || ch == ('(' as u8) || ch == ('[' as u8) {
+                    depth += 1
+                } else if ch == ('>' as u8) && depth == 0 {
+                    break
+                } else if (ch == ('>' as u8) || ch == (')' as u8) || ch == (']' as u8))
+                    && depth > 0 {
+                    depth -= 1
+                }
+
+                arg.push(ch)
+                j += 1
+            }
+
+            if j >= msg.size() {
+                out.push(msg.data()[i])
+                i += 1
+                continue
+            }
+
+            out.push_str(open)
+            out.push_str(arg)
+            out.push_str(close)
+            i = j + 1
+        }
+
+        return out
+    }
+
+    /// `msg` with every zero-sized member alias (`::__kairo_m<T, I, O>`, the
+    /// backend form of a field a generic argument decides) named as the type
+    /// it stands for: what clang's `(aka ...)` names, else `T`.
+    priv static fn _member_wrapper_names(const msg: string) -> string {
+        var key       = LowerTargets::zst_member() + "<"
+        var out       = ""
+        var i:  usize = 0
+        while i < msg.size() {
+            var at = i
+            if msg.size() - i > 2
+                && msg.data()[i] == (':' as u8)
+                && msg.data()[i + 1] == (':' as u8) {
+                at = i + 2
+            }
+
+            if !has_at(msg, at, key) {
+                out.push(msg.data()[i])
+                i += 1
+                continue
+            }
+
+            // the first argument, up to the top-level comma, and the `>`
+            // that closes the list
+            var j:       usize = at + key.size()
+            var depth:   usize = 0
+            var first          = ""
+            var in_first       = true
+            while j < msg.size() {
+                var ch = msg.data()[j]
+                if ch == ('<' as u8) || ch == ('(' as u8) {
+                    depth += 1
+                } else if (ch == ('>' as u8) || ch == (')' as u8)) && depth > 0 {
+                    depth -= 1
+                } else if ch == ('>' as u8) {
+                    break
+                } else if ch == (',' as u8) && depth == 0 {
+                    in_first = false
+                }
+
+                if in_first {
+                    first.push(ch)
+                }
+
+                j += 1
+            }
+
+            if j >= msg.size() {
+                out.push(msg.data()[i])
+                i += 1
+                continue
+            }
+
+            j += 1
+            // clang quotes both: `'::__kairo_m<T, I, O>' (aka 'Y')` reads 'Y'
+            var aka = "' (aka '"
+            if has_at(msg, j, aka) {
+                var q     = msg.data()[j]
+                var k     = j + aka.size()
+                var named = ""
+                while k < msg.size() && msg.data()[k] != q {
+                    named.push(msg.data()[k])
+                    k += 1
+                }
+
+                if k + 1 < msg.size() && msg.data()[k + 1] == (')' as u8) {
+                    out.push_str(named)
+                    out.push(q)
+                    i = k + 2
+                    continue
+                }
+            }
+
+            out.push_str(first)
+            i = j
+        }
+
+        return out
     }
 
     /// `msg` with every array record (`::__kairo_arr<E, N>`, the backend

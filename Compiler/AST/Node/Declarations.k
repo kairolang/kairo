@@ -1503,6 +1503,23 @@ pub class FieldDecl derives Decl {
     /// EnumLayoutLowering, which mints the field together with its union;
     /// the parser never sets it.
     pub var is_anonymous_union: bool = false
+    /// A field stored in the zero-sized member wrapper (AST/ZeroSized.k,
+    /// zst_field_form not Plain) of a record whose layout Sema knows: its
+    /// Kairo offset, `offsetof` of it. The wrapper reads its value at the
+    /// record's address plus this (ZeroSizedTypes, addresses). One writer,
+    /// ZstLowering; `zst_offset_known` false everywhere else, a generic
+    /// record's field included (its offset is its instance's).
+    pub var zst_offset:       u64  = 0
+    pub var zst_offset_known: bool = false
+    /// A field past zero-sized fields whose member does not move it
+    /// (ZeroSizedTypes, layout), stamped with what puts it at its offset:
+    /// `zst_next_align` the alignment, in a record Sema lays out;
+    /// `zst_next_like` the fields whose alignment it takes, in a generic
+    /// pattern, one template for every instance. 0 and empty everywhere
+    /// else. One writer, ZstLowering; the record printer spells both as
+    /// GNU `aligned`.
+    pub var zst_next_align: u64                    = 0
+    pub var zst_next_like:  FrozenList<*FieldDecl>
     /// The C++ default member initializer FieldInitLowering made of `init`,
     /// which is null afterwards. A constant (`init_fold` Int, True, False,
     /// Null) is spelled in the class as it is; any other initializer became
@@ -1552,6 +1569,7 @@ pub class FieldDecl derives Decl {
         node->init_fold          = FieldFold::None
         node->init_thunk         = &null
         node->init_elems         = create_empty_frozen_list<*Decl>()
+        node->zst_next_like      = create_empty_frozen_list<*FieldDecl>()
 
         node->cxx_alias_spellings = create_empty_frozen_list<string>()
         return unsafe (node as *FieldDecl)
@@ -1567,6 +1585,7 @@ pub class FieldDecl derives Decl {
         node->init_fold          = FieldFold::None
         node->init_thunk         = &null
         node->init_elems         = create_empty_frozen_list<*Decl>()
+        node->zst_next_like      = create_empty_frozen_list<*FieldDecl>()
         node->init_annotations(&ctx->ast_alloc)
         return unsafe (node as *FieldDecl)
     }
@@ -2241,6 +2260,17 @@ pub class EnumDecl
     /// every payload struct also starts with. Null for the external tag.
     pub var adt_tag_member: *FieldDecl? = null
     pub var adt_prefix_tag: *FieldDecl? = null
+    /// Zero-sized payloads (AST/ZeroSized.k): `adt_unstored_payloads`, every
+    /// payload is zero-sized, so the payload union is replaced by one empty
+    /// store per variant (adt_payloads_zero_sized); `adt_tagless`, that and
+    /// exactly one variant, so the tag is stored nowhere and reads as 0
+    /// (adt_zero_sized). `adt_zst_spec`: the generic Null lang item, whose
+    /// instance at a zero-sized T stores its payload as adt_unstored_payloads
+    /// does, picked by C++ through a constrained specialization (one byte:
+    /// the tag). One writer, EnumLayoutLowering.
+    pub var adt_unstored_payloads: bool = false
+    pub var adt_tagless:           bool = false
+    pub var adt_zst_spec:          bool = false
 
     pub static fn create(ctx:    *ASTContext,
                          range:  SourceRange,

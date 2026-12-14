@@ -155,7 +155,9 @@ import AST::Node::Types::{
     strip_nullables,
 }
 import AST::ParamMode::ParamMode
+import AST::ZeroSized::plain_enum_zero_sized
 import Diagnostic::Code::DiagCode
+import Diagnostic::DiagBuilder::DiagBuilder
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Optimize::EnumLayout::EnumLayoutQuery
@@ -178,6 +180,32 @@ import Token::Token::Token
 /// `ffi "c"` alike.
 pub fn zst_not_c_why() -> string {
     return "is zero-sized, and C has no zero-sized type both sides agree on: ISO C has none, GNU C gives an empty struct 0 bytes and C++ gives it 1; pass a pointer to it, or leave it out"
+}
+
+/// SC369E's fix when `t` is a zero-sized plain enum: `derives u8` gives it
+/// a byte C takes. Nothing for any other type.
+pub fn zst_enum_c_fix(b: *DiagBuilder, t: *Type?) {
+    if t == &null || t->canonical == &null {
+        return
+    }
+
+    var *rt? = dyn_cast_if_present<RecordType>(canon_unqual(t->canonical))
+    var *en? = if (rt != &null) => (dyn_cast_if_present<EnumDecl>(rt->decl)) else => &null
+    if en == &null || !plain_enum_zero_sized(en) {
+        return
+    }
+
+    var nm = decl_name(en)
+    b->insert(
+        en->name.range.end,
+        " derives u8",
+        f"store '{nm}' in a byte with 'derives u8'",
+    )
+
+    b->note(
+        en->name.range.start,
+        f"'{nm}' has one variant and no 'derives', so it stores no byte",
+    )->child_first(en->name.range)
 }
 
 pub class FieldOrderLint {
@@ -489,6 +517,7 @@ pub class FieldOrderLint {
         )
 
         b.first(at)
+        zst_enum_c_fix(&b, t)
         b.emit()
     }
 

@@ -163,6 +163,7 @@ import AST::DeclFacts::{
     decl_name,
     decl_pattern,
     decl_requires_clause,
+    decl_spec_kind,
     decl_stored_fields,
     decl_type_owner,
     field_list_init_refused,
@@ -180,6 +181,7 @@ import AST::EnumNiche::{
     adt_tag_niche_count,
     enum_niche_count,
     enum_niche_kind,
+    plain_enum_storage,
 }
 import AST::Kind::DeclKind::to_string
 import AST::Kind::TypeKind::TypeKind
@@ -249,7 +251,11 @@ import AST::Visitor::ASTWriter::{
     ListBuilder,
 }
 import AST::ZeroSized::{
+    ZstFieldForm,
+    adt_payloads_zero_sized,
+    adt_zero_sized,
     decl_methods_have_vtable,
+    zst_field_form,
     zst_record_eligible,
 }
 import Codegen::Spell::Spell::{
@@ -260,6 +266,7 @@ import Codegen::Spell::Spell::{
     vis_prot,
     vis_pub,
 }
+import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Interop::Clang::HeaderSet::HeaderSet
 import Location::SourceRange::SourceRange
@@ -288,6 +295,7 @@ import Sema::SemaContext::{
 }
 import Sema::SemaDump::sema_dump_decl_name
 import Sema::Type::PanicSets::PanicSets
+import Sema::Type::Substitution::Substitution
 import Sema::Type::TypeUtil::TypeUtil
 import Support::NullAddr::is_null_addr
 import Support::NullAddr::unset_ptr
@@ -327,6 +335,34 @@ pub class FieldPlan {
     fn FieldPlan(self) = default
 }
 
+/// A record's layout as EnumLayoutQuery::record_walk / instance_walk saw
+/// it: its per-object `fields`, `offs` each one's offset (same index), and
+/// the first stored field the backend puts elsewhere. The backend's member
+/// for a zero-sized field is `[[no_unique_address]]`, so it never moves the
+/// next field; the layout rule rounds the offset up to the zero-sized
+/// field's alignment and the next field follows from there. A stored field
+/// past such a run gets an alignment stamp (ZstLowering) that moves it:
+///   need     per field, the alignment a record Sema lays out stamps on it
+///            (FieldDecl::zst_next_align), 0 none; such a record never skews
+///   pattern  set by instance_walk: the backend form is the generic
+///            pattern's stamp (zst_run_before), the same for every instance
+///   skewed   index of a stored field no stamp places, usize::MAX when none
+///   zst      index of the widest zero-sized field before it, the one that
+///            moved it; `zst_align` its alignment
+///   backend  where the backend puts `fields[skewed]`
+pub class ZstWalk {
+    pub var fields:    [*Declarations::FieldDecl]
+    pub var offs:      [u64]
+    pub var need:      [u64]
+    pub var pattern:   bool                       = false
+    pub var skewed:    usize                      = usize::MAX
+    pub var zst:       usize                      = usize::MAX
+    pub var zst_align: u64                        = 0
+    pub var backend:   u64                        = 0
+
+    pub fn ZstWalk(self) = default
+}
+
 /// One layout-twin query's memo (EnumLayoutQuery::_twin_record): each
 /// canonical record type's twin and its POD-uncertainty, so a type named
 /// twice in one class (a base and a field) is one clang record, as it is
@@ -337,6 +373,13 @@ pub class TwinMemo {
     pub var unc:  [u8]
 
     fn TwinMemo(self) = default
+}
+
+/// The field `f` is not public to C++: code outside its record cannot
+/// name it (`offsetof` at namespace scope, a static_assert).
+pub fn cxx_hidden_field(f: *Declarations::FieldDecl) -> bool {
+    return !f->is_public()
+        && (f->has_visibility() || default_visibility_of(f) != VisibilityKind::Public)
 }
 
 /// "No answer": a niche count that depends on what only C++ instantiates.
@@ -390,6 +433,11 @@ pub class EnumLayoutQuery {
     /// Read only after the TU's lowerings and mono (on_lowered), on the
     /// driver thread, as CopyMoveLowering reads the triviality bits.
     pub var foreign: bool = false
+    /// size_of answers a Kairo generic instance outside foreign mode too
+    /// (_instance_layout), and path_offset steps through one: the type
+    /// form of `offsetof` and a wrapped field's offset (ZstLowering) read
+    /// the same layout the backend is pinned to (ZeroSizedTypes, layout).
+    pub var instances: bool = false
 
     fn EnumLayoutQuery(self) { }
 
@@ -558,6 +606,20 @@ pub class EnumLayoutQuery {
         }
 
         return if (verdict == LifecycleTri::Yes) => (AdtShape::Niche) else => AdtShape::Tagged
+    }
+
+    /// The instance of an adt_zst_spec ADT at `args` takes C++'s zero-sized
+    /// specialization (InterfaceEmitter): its one payload field is
+    /// zero-sized there and the niche form was not picked, which the caller
+    /// (size_of, past the Niche shape) has already ruled out.
+    priv fn _zst_spec_at(self, en: *Declarations::EnumDecl, const args: FrozenList<*Type>) -> bool {
+        if !en->adt_zst_spec || !en->adt_niche_shape {
+            return false
+        }
+
+        var *pv  = en->variants[adt_niche_payload_variant(en) as usize]
+        var *ft? = self.field_type_at(en, args, pv->payload[0]->type_)
+        return ft != &null && self.is_zero_sized(ft)
     }
 
     /// Whether a niche-shaped `en` whose one payload field has type `ft`
@@ -839,6 +901,13 @@ pub class EnumLayoutQuery {
             return self.size_of(lw, size, align)
         }
 
+        // void holds nothing (ZeroSizedTypes: which types are zero-sized).
+        if self.tu.is_void(c) {
+            *size  = 0
+            *align = 1
+            return true
+        }
+
         // A lane vector or mask is target arithmetic too.
         if isa<BuiltinType>(c) || isa<PointerType>(c) || isa<LaneVectorType>(c) {
             if isa<BuiltinType>(c) && cast<BuiltinType>(c)->lang_decl != &null {
@@ -880,6 +949,13 @@ pub class EnumLayoutQuery {
             return true
         }
 
+        // a zero-sized union is memberless in C++: size 0, its members'
+        // widest alignment
+        if isa_and_present<Declarations::UnionDecl>(cast<RecordType>(c)->decl)
+            && self.is_zero_sized(c) {
+            return self._zst_union_size(cast<RecordType>(c)->decl, size, align)
+        }
+
         // A class with a base or a virtual method, or a record the plain
         // rule would get wrong: only clang lays out what EmitIR writes for
         // it, so clang is asked, about a layout twin (_twin_size). No
@@ -896,7 +972,7 @@ pub class EnumLayoutQuery {
             return self._twin_size(c, size, align)
         }
 
-        if self.foreign
+        if (self.foreign || self.instances)
             && decl_is_instance(cast<RecordType>(c)->decl)
             && !decl_is_imported(cast<RecordType>(c)->decl)
             && dyn_cast_if_present<Declarations::EnumDecl>(
@@ -929,7 +1005,7 @@ pub class EnumLayoutQuery {
             }
 
             return self.size_of(
-                self.sc->builtin(enum_niche_kind(en)),
+                self.sc->builtin(plain_enum_storage(en)),
                 size,
                 align,
             )
@@ -1000,7 +1076,7 @@ pub class EnumLayoutQuery {
                         fa = 1
                     }
 
-                    if !vu && (ft == &null || !self.size_of(ft, &fs, &fa)) {
+                    if !vu && !self._field_bytes(stored[j], ft, &fs, &fa) {
                         return false
                     }
 
@@ -1010,7 +1086,8 @@ pub class EnumLayoutQuery {
                     }
                 }
 
-                var ssz = self._round(off, sal)
+                // a payload struct is never zero-sized: all-wrapped is one byte
+                var ssz = self._round(self._cxx_floor(false, off), sal)
                 if ssz > usz {
                     usz = ssz
                 }
@@ -1025,6 +1102,16 @@ pub class EnumLayoutQuery {
             *size  = usz
             *align = ual
             return true
+        }
+
+        // payloads in `__kairo_zs`, no union: the tag alone, and with one
+        // variant not even that
+        if adt_payloads_zero_sized(en) || self._zst_spec_at(en, args) {
+            usz = 0
+            if adt_zero_sized(en) {
+                ts = 0
+                ta = 1
+            }
         }
 
         // A lang item's knobs (AdtLayoutKnobs): the u32 site slot after the
@@ -1063,6 +1150,13 @@ pub class EnumLayoutQuery {
             return &null
         }
 
+        return self._shape_fields(unwrap!(d))
+    }
+
+    /// The fields of `d` when it has the shape Sema lays out: a struct
+    /// that is no ADT's and no tuple, or a class with no base, and no
+    /// vtable either way. Null on anything else.
+    priv fn _shape_fields(self, d: *Decl) -> *FrozenList<*Declarations::FieldDecl>? {
         var fields:  *FrozenList<*Declarations::FieldDecl>?    = null
         var methods: *FrozenList<*Declarations::FunctionDecl>? = null
         var *sd? = dyn_cast<Declarations::StructDecl>(d)
@@ -1115,7 +1209,7 @@ pub class EnumLayoutQuery {
 
             var fs: u64 = 0
             var fa: u64 = 0
-            if !self.size_of(f->type_, &fs, &fa) {
+            if !self._field_bytes(f, f->type_, &fs, &fa) {
                 return false
             }
 
@@ -1147,8 +1241,9 @@ pub class EnumLayoutQuery {
 
     /// A plain Kairo struct or class laid out as C++ lays out its fields:
     /// in the order they are stored (field_plan), each at its alignment,
-    /// the whole rounded to the widest; empty is one byte. Only the shape
-    /// _plain_fields admits; anything else is not answered. What reads this
+    /// the whole rounded to the widest (_cxx_floor for one that holds
+    /// nothing). Only the shape _plain_fields admits; anything else is not
+    /// answered. What reads this
     /// pins it: an ADT instance's predicted size is a static_assert beside
     /// it.
     priv fn _plain_record_size(self, d_in: *Decl?, size: *u64, align: *u64) -> bool {
@@ -1177,12 +1272,29 @@ pub class EnumLayoutQuery {
             var *c? = if (t != &null && unwrap!(t)->canonical != &null) => (unwrap!(t)->canonical) else => t
             var *rt?     = dyn_cast_if_present<RecordType>(canon_unqual(c))
             var fo:  u64 = 0
-            if rt == &null || rt->args.size() > 0 || !self.field_offset(rt->decl, (*path)[i], &fo) {
+            var sz:  u64 = 0
+            var al:  u64 = 0
+            var *f       = (*path)[i]
+            if rt == &null {
                 return false
             }
 
+            // an explicit spec is a plain record: its own fields, as written
+            if rt->args.size() > 0 && decl_spec_kind(rt->decl) != Declarations::SpecKind::Explicit {
+                if !self.instances || !self._instance_layout(unwrap!(rt), &sz, &al, f, &fo) {
+                    return false
+                }
+
+                t = self._field_type_in(unwrap!(rt), f->type_)
+            } else {
+                if !self.field_offset(rt->decl, f, &fo) {
+                    return false
+                }
+
+                t = f->type_
+            }
+
             sum += fo
-            t = (*path)[i]->type_
         }
 
         *off = sum
@@ -1196,7 +1308,8 @@ pub class EnumLayoutQuery {
                           size:  *u64,
                           align: *u64,
                           want:  *Declarations::FieldDecl?,
-                          at:    *u64?) -> bool {
+                          at:    *u64?,
+                          walk:  *ZstWalk? = null) -> bool {
         if self._plain_fields(d_in) == &null {
             return false
         }
@@ -1209,7 +1322,12 @@ pub class EnumLayoutQuery {
         for var i: usize = 0; i < plan.fields.size(); ++i {
             var fs: u64 = 0
             var fa: u64 = 0
-            if !self.size_of(plan.fields[i]->type_, &fs, &fa) {
+            if !self._field_bytes(
+                plan.fields[i],
+                plan.fields[i]->type_,
+                &fs,
+                &fa,
+            ) {
                 return false
             }
 
@@ -1225,6 +1343,10 @@ pub class EnumLayoutQuery {
             return false
         }
 
+        if walk != &null {
+            unwrap!(walk)->fields = plan.fields.copy()
+        }
+
         self._record_extent(
             d,
             plan.fields,
@@ -1235,9 +1357,181 @@ pub class EnumLayoutQuery {
             align,
             k,
             at,
+            walk,
         )
 
         return true
+    }
+
+    /// The plain record `d` (the shape field_offset answers) as laid out:
+    /// its fields' offsets and the first one the backend puts elsewhere
+    /// (ZstWalk). False where field_offset answers nothing.
+    pub fn record_walk(self, d: *Decl?, walk: *ZstWalk) -> bool {
+        var sz: u64 = 0
+        var al: u64 = 0
+        return self._plain_layout(d, &sz, &al, &null, &null, walk)
+    }
+
+    /// record_walk for the generic instance `c` (`instances` set): its
+    /// pattern laid out at its arguments, as _instance_size does.
+    pub fn instance_walk(self, c: *Type, walk: *ZstWalk) -> bool {
+        var sz: u64 = 0
+        var al: u64 = 0
+        return self._instance_layout(c, &sz, &al, &null, &null, walk)
+    }
+
+    /// The fields of `fields` (a generic pattern's per-object fields, in
+    /// declared order) whose alignment the backend form gives `fields[k]`:
+    /// the run of fields zero-sized in every instance (stored wrapped)
+    /// right before it, less those aligned to 1 in every instance. Their
+    /// member never moves the field after it, so taking their alignment
+    /// puts `fields[k]` where the layout does, in every instance: each is
+    /// size 0 in all of them. Empty for a field of such a run itself; a
+    /// field zero-sized only per instance ends the run (SC442E where it
+    /// moves the next field).
+    pub fn zst_run_before(self, const fields: [*Declarations::FieldDecl], k: usize) -> [usize] {
+        var run: [usize]
+        if zst_field_form(fields[k]) == ZstFieldForm::Wrapped {
+            return run
+        }
+
+        var j = k
+        while j > 0 {
+            j -= 1
+            var *z = fields[j]
+            if zst_field_form(z) != ZstFieldForm::Wrapped {
+                break
+            }
+
+            var s:  u64 = 0
+            var a:  u64 = 0
+            var *t?     = z->type_
+            if t == &null
+                || t->is_dependent()
+                || t->is_instantiation_dependent()
+                || !self.size_of(t, &s, &a)
+                || a > 1 {
+                run.push(j)
+            }
+        }
+
+        return run
+    }
+
+    /// `f`'s stamp in the generic pattern `pat` (FieldDecl::zst_next_like):
+    /// the fields zst_run_before gives it, for a pattern instance_walk lays
+    /// out. Empty anywhere else.
+    pub fn pattern_run(self,
+                       pat: *Decl?,
+                       f:   *Declarations::FieldDecl) -> [*Declarations::FieldDecl] {
+        var out:     [*Declarations::FieldDecl]
+        var *fields?                            = self._pattern_fields(pat)
+        if fields == &null {
+            return out
+        }
+
+        var fl: [*Declarations::FieldDecl]
+        var k                              = usize::MAX
+        for var i: usize = 0; i < fields->size(); ++i {
+            var *g = (*fields)[i]
+            if is_null_addr(g) || g->is_static() {
+                continue
+            }
+
+            if g == f {
+                k = fl.size()
+            }
+
+            fl.push(g)
+        }
+
+        if k == usize::MAX {
+            return out
+        }
+
+        var run = self.zst_run_before(fl, k)
+        for var r: usize = 0; r < run.size(); ++r {
+            out.push(fl[run[r]])
+        }
+
+        return out
+    }
+
+    /// `f`'s stamp in the record `d` record_walk lays out
+    /// (FieldDecl::zst_next_align): the alignment that puts it at its
+    /// offset past zero-sized fields that do not move it, 0 where it is
+    /// there already.
+    pub fn next_field_align(self, d: *Decl?, f: *Declarations::FieldDecl) -> u64 {
+        // only a size-0 field (stored wrapped) leaves the next one behind
+        var *fields? = self._plain_fields(d)
+        if fields == &null {
+            return 0
+        }
+
+        var any = false
+        for var i: usize = 0; i < fields->size() && !any; ++i {
+            var *g = (*fields)[i]
+            any = !is_null_addr(g) && zst_field_form(g) == ZstFieldForm::Wrapped
+        }
+
+        var w = ZstWalk()
+        if !any || !self.record_walk(d, &w) {
+            return 0
+        }
+
+        for var i: usize = 0; i < w.fields.size(); ++i {
+            if w.fields[i] == f {
+                return w.need[i]
+            }
+        }
+
+        return 0
+    }
+
+    /// The fields of the generic pattern (or partial specialization) `pat`
+    /// when instance layouts read them: declared in this module, with no
+    /// layout attribute, of a shape _shape_fields admits.
+    priv fn _pattern_fields(self, pat: *Decl?) -> *FrozenList<*Declarations::FieldDecl>? {
+        if pat == &null || decl_is_imported(pat) || self._any_attr(unwrap!(pat)) {
+            return &null
+        }
+
+        return self._shape_fields(unwrap!(pat))
+    }
+
+    /// SC442E for `w` (a walk with a skewed field), the record named `rec`.
+    /// `inst_at` valid: `rec` is a generic instance and that is the use
+    /// that made it, where it is reported; else at the field.
+    pub fn report_zst_skew(self, w: *ZstWalk, const rec: string, inst_at: SourceRange) {
+        var *f  = w->fields[w->skewed]
+        var *z  = w->fields[w->zst]
+        var fnm = decl_name(f, self.sc->ctx)
+        var znm = decl_name(z, self.sc->ctx)
+        var k   = w->offs[w->skewed]
+        var al  = w->zst_align
+        var at  = if (inst_at.start.is_valid()) => (inst_at) else => f->range
+        var b = self.sc->diag->report(
+            DiagID::SC442E,
+            at.start,
+            f"'{fnm}' in '{rec}' is at offset {k}, but the backend stores it at offset {w->backend}: the zero-sized field '{znm}' before it is aligned to {al} and does not move the field after it",
+        )
+
+        if inst_at.start.is_valid() {
+            b.first(at, f"'{rec}' is instantiated here")
+            b.note(f->range.start, f"'{fnm}' is declared here")->child_first(
+                f->range,
+            )
+        } else {
+            b.first(at)
+        }
+
+        b.note(
+            DiagCode(DiagID::SC442N),
+            z->range.start,
+            f"'{znm}' is zero-sized and aligned to {al}",
+        )->child_first(z->range)
+        b.note(f"put '{znm}' last, or give '{fnm}' '@align({al})'")
+        b.emit()
     }
 
     /// The size and alignment of the plain record `d`, its per-object
@@ -1248,7 +1542,8 @@ pub class EnumLayoutQuery {
     /// `@align` says otherwise; a member's `@align` raises its alignment
     /// (in a packed record it IS its alignment); the record's `@align`
     /// raises the whole, and the size rounds up to it. Where `fields[field]`
-    /// starts goes to `at` when both are given.
+    /// starts goes to `at` when both are given; every field's offset, and
+    /// the first stored one the backend puts elsewhere, to `walk`.
     priv fn _record_extent(self,
                            d:            *Decl,
                            const fields: [*Declarations::FieldDecl],
@@ -1257,12 +1552,27 @@ pub class EnumLayoutQuery {
                            const aligns: [u64],
                            size:         *u64,
                            align:        *u64,
-                           field:        usize = usize::MAX,
-                           at:           *u64? = null) {
+                           field:        usize    = usize::MAX,
+                           at:           *u64?    = null,
+                           walk:         *ZstWalk? = null) {
         var packed     = AttrFacts::is_packed(d)
         var want       = AttrFacts::align_of(d)
         var off:   u64 = 0
         var al:    u64 = 1
+        // the backend's offset: a zero-sized member (size 0 here, so
+        // [[no_unique_address]]) never moves it
+        var boff: u64   = 0
+        var zal:  u64   = 0
+        var zk:   usize = usize::MAX
+        if walk != &null {
+            unwrap!(walk)->offs.clear()
+            unwrap!(walk)->need.clear()
+            for var i: usize = 0; i < fields.size(); ++i {
+                unwrap!(walk)->offs.push(0)
+                unwrap!(walk)->need.push(0)
+            }
+        }
+
         for var i: usize = 0; i < order.size(); ++i {
             var k   = order[i]
             var fa  = aligns[k]
@@ -1278,6 +1588,51 @@ pub class EnumLayoutQuery {
                 *at = off
             }
 
+            if walk != &null {
+                var *w = unwrap!(walk)
+                w->offs[k] = off
+                if sizes[k] == 0 {
+                    if fa > zal {
+                        zal = fa
+                        zk  = k
+                    }
+                } else {
+                    // equal up to the first zero-sized field that rounds
+                    // `off` up, so that field is one since the last stored
+                    // one. The stamp's alignment moves it: a pattern's is
+                    // its run's alignments at these arguments, a laid-out
+                    // record's is the run's widest wherever it is needed
+                    var b       = self._round(boff, fa)
+                    var st: u64 = 0
+                    if w->pattern {
+                        var run = self.zst_run_before(fields, k)
+                        for var r: usize = 0; r < run.size(); ++r {
+                            if aligns[run[r]] > st {
+                                st = aligns[run[r]]
+                            }
+                        }
+                    } else if b != off {
+                        st         = zal
+                        w->need[k] = zal
+                    }
+
+                    if st > fa {
+                        b = self._round(boff, st)
+                    }
+
+                    if b != off && w->skewed == usize::MAX {
+                        w->skewed    = k
+                        w->zst       = zk
+                        w->zst_align = zal
+                        w->backend   = b
+                    }
+
+                    boff = b + sizes[k]
+                    zal  = 0
+                    zk   = usize::MAX
+                }
+            }
+
             off += sizes[k]
             if fa > al {
                 al = fa
@@ -1288,8 +1643,58 @@ pub class EnumLayoutQuery {
             al = want
         }
 
-        *size = if (order.size() > 0) => (self._round(off, al)) else => self._round(1, al)
+        *size = self._round(self._cxx_floor(zst_record_eligible(d), off), al)
+
         *align = al
+    }
+
+    /// The bytes the field `f` takes, its type in this record or instance
+    /// being `t`: size_of(t), except a zero-sized `t` the emitter stores as
+    /// itself (zst_field_form Plain) is an empty C++ member, one byte.
+    priv fn _field_bytes(self, f: *Decl?, t: *Type?, size: *u64, align: *u64) -> bool {
+        if t == &null || !self.size_of(t, size, align) {
+            return false
+        }
+
+        if *size == 0 && zst_field_form(f) == ZstFieldForm::Plain {
+            *size = self._round(1, *align)
+        }
+
+        return true
+    }
+
+    /// A zero-sized union `d`: 0 bytes, aligned to its widest member.
+    priv fn _zst_union_size(self, d: *Decl?, size: *u64, align: *u64) -> bool {
+        var al: u64 = 1
+        var fs      = decl_fields(d)
+        for var i: usize = 0; i < fs.size(); ++i {
+            var *f = fs[i]
+            if is_null_addr(f) || f->is_static() {
+                continue
+            }
+
+            var s: u64 = 0
+            var a: u64 = 0
+            if !self.size_of(f->type_, &s, &a) {
+                return false
+            }
+
+            if a > al {
+                al = a
+            }
+        }
+
+        *size  = 0
+        *align = al
+        return true
+    }
+
+    /// A record's end offset `off` as C++ sees it: a class whose members
+    /// all hold nothing is still one byte in C++, which is the size of a
+    /// record that cannot be zero-sized (an `ffi` record, an ADT payload);
+    /// a zero-sized one is 0 (its marker makes `__kairo_sizeof` say so).
+    priv fn _cxx_floor(self, zst_ok: bool, off: u64) -> u64 {
+        return if (off == 0 && !zst_ok) => (1) else => off
     }
 
     /// # field order
@@ -1752,7 +2157,7 @@ pub class EnumLayoutQuery {
 
             *quiet = true
             return self.size_of(
-                self.sc->builtin(enum_niche_kind(en)),
+                self.sc->builtin(plain_enum_storage(en)),
                 size,
                 align,
             )
@@ -1870,70 +2275,118 @@ pub class EnumLayoutQuery {
     /// on the pattern or a field (they may be layout ones), a field type
     /// built from a parameter other than a pointer.
     priv fn _instance_size(self, c: *Type, size: *u64, align: *u64) -> bool {
-        var *d?   = cast<RecordType>(c)->decl
-        var *pat? = NameLookup::representative(decl_pattern(d))
-        if pat == &null || pat == d || decl_is_imported(pat) || self._any_attr(pat) {
+        return self._instance_layout(c, size, align, &null, &null)
+    }
+
+    /// _instance_size, and where the pattern's field `want` starts in the
+    /// instance when both are given (false when it is no field of it).
+    priv fn _instance_layout(self,
+                             c:     *Type,
+                             size:  *u64,
+                             align: *u64,
+                             want:  *Declarations::FieldDecl?,
+                             at:    *u64?,
+                             walk:  *ZstWalk? = null) -> bool {
+        var *d?            = cast<RecordType>(c)->decl
+        var bound: [*Type]
+        var *pat?          = self.tu.instance_body(c, &bound)
+        if pat == d {
             return false
         }
 
-        var fields:  *FrozenList<*Declarations::FieldDecl>?    = null
-        var methods: *FrozenList<*Declarations::FunctionDecl>? = null
-        var *sd? = dyn_cast<Declarations::StructDecl>(pat)
-        var *cd? = dyn_cast<Declarations::ClassDecl>(pat)
-        if sd != &null {
-            if sd->adt_of != &null || sd->tuple_arity > 0 {
-                return false
-            }
-
-            fields  = &sd->fields
-            methods = &sd->methods
-        } else if cd != &null {
-            if cd->derives_list.size() > 0 {
-                return false
-            }
-
-            fields  = &cd->fields
-            methods = &cd->methods
-        } else {
+        var *fields? = self._pattern_fields(pat)
+        if fields == &null {
             return false
         }
 
-        if decl_methods_have_vtable(*methods) {
-            return false
-        }
-
-        var args     = self.tu.record_args(c)
-        var off: u64 = 0
-        var al:  u64 = 1
-        var any      = false
+        // the pattern has no attribute (_any_attr), so _record_extent's
+        // `@packed` / `@align` rules change nothing here
+        var fl:     [*Declarations::FieldDecl]
+        var sizes:  [u64]
+        var aligns: [u64]
+        var k:      usize                      = usize::MAX
         for var i: usize = 0; i < fields->size(); ++i {
             var *f = (*fields)[i]
             if is_null_addr(f) || f->is_static() {
                 continue
             }
 
-            var *ft?     = self._type_at(pat, args, f->type_)
+            var *ft?     = self._field_type_in(c, f->type_)
             var fs:  u64 = 0
             var fa:  u64 = 0
-            if ft == &null || !self.size_of(ft, &fs, &fa) {
+            if ft == &null || !self._field_bytes(f, ft, &fs, &fa) {
                 return false
             }
 
-            off = self._round(off, fa) + fs
-            if fa > al {
-                al = fa
+            if f == want {
+                k = fl.size()
             }
 
-            any = true
+            fl.push(f)
+            sizes.push(fs)
+            aligns.push(fa)
         }
 
-        *size  = if (any) => (self._round(off, al)) else => 1
-        *align = al
+        if want != &null && k == usize::MAX {
+            return false
+        }
+
+        if walk != &null {
+            unwrap!(walk)->fields  = fl.copy()
+            unwrap!(walk)->pattern = true
+        }
+
+        self._record_extent(
+            unwrap!(pat),
+            fl,
+            field_order_declared(fl.size()),
+            sizes,
+            aligns,
+            size,
+            align,
+            k,
+            at,
+            walk,
+        )
+
         return true
     }
 
+    /// The body's field type `ft` at the instance `c` (TypeUtil::
+    /// instance_body: a selected partial's fields are typed over its own
+    /// parameters, bound as the selection bound them): _type_at, and
+    /// with `instances` any type built from the parameters (`Pair<T>`,
+    /// `[T; 0]`) through Substitution, which names the instance it reaches
+    /// as typing a member of `c` would.
+    priv fn _field_type_in(self, c: *Type, ft: *Type?) -> *Type? {
+        var bound: [*Type]
+        var *pat?                    = self.tu.instance_body(c, &bound)
+        var args:  FrozenList<*Type>
+        if bound.size() > 0 {
+            args.from_raw(unsafe (unwrap!(bound.data_mut()) as unsafe *(*Type)), bound.size())
+        }
+
+        var *t? = self._type_at(pat, args, ft)
+        if t != &null {
+            return t
+        }
+
+        if !self.instances || ft == &null {
+            return &null
+        }
+
+        var s = Substitution(self.sc)
+        s.bind_from_record(c)
+        var *r? = s.substitute(if (unwrap!(ft)->canonical != &null) => (unwrap!(ft)->canonical) else => ft)
+        if r == &null || r->is_dependent() || r->is_instantiation_dependent() {
+            return &null
+        }
+
+        return r
+    }
+
     /// `d`, or one of its fields, carries an attribute (a layout one or
-    /// not: the instance path does not tell them apart).
+    /// not: the instance path does not tell them apart), `@overlap` aside.
     priv fn _any_attr(self, d: *Decl) -> bool {
         if d->has_attribute() {
             return true
@@ -1943,13 +2396,13 @@ pub class EnumLayoutQuery {
         var *sd? = dyn_cast<Declarations::StructDecl>(d)
         if cd != &null {
             for var i: usize = 0; i < cd->fields.size(); ++i {
-                if !is_null_addr(cd->fields[i]) && cd->fields[i]->has_attribute() {
+                if !is_null_addr(cd->fields[i]) && AttrFacts::has_attr_but_overlap(cd->fields[i]) {
                     return true
                 }
             }
         } else if sd != &null {
             for var i: usize = 0; i < sd->fields.size(); ++i {
-                if !is_null_addr(sd->fields[i]) && sd->fields[i]->has_attribute() {
+                if !is_null_addr(sd->fields[i]) && AttrFacts::has_attr_but_overlap(sd->fields[i]) {
                     return true
                 }
             }
@@ -2409,6 +2862,19 @@ pub class EnumLayoutQuery {
                     t = self._type_at(pat, args, f->type_)
                 }
 
+                // a wrapped zero-sized member overlaps its neighbours and
+                // takes no byte: left out, unless over-aligned, which the
+                // twin cannot say without a member, so no answer
+                if zst_field_form(f) != ZstFieldForm::Plain && self.is_zero_sized(t) {
+                    var zsz: u64 = 0
+                    var zal: u64 = 0
+                    if !self.size_of(t, &zsz, &zal) || zal > 1 {
+                        return clang::QualType()
+                    }
+
+                    continue
+                }
+
                 ft    = self._twin_type(tx, t, memo, depth + 1, &fu)
                 nsd   = self._twin_nsdmi(f, ud != &null, first, payload)
                 first = false
@@ -2727,9 +3193,11 @@ pub class EnumLayoutQuery {
         for var i: usize = 0; i < all.size(); ++i {
             var *e   = all[i]
             var *en? = dyn_cast_if_present<Declarations::EnumDecl>(e->primary)
-            // Not an enum's instance: nothing to lay out, ever.
             if en == &null {
-                reg->claim(e, InstanceLatch::LayoutSwept)
+                if self._sweep_record(e) {
+                    reg->claim(e, InstanceLatch::LayoutSwept)
+                }
+
                 continue
             }
 
@@ -2778,6 +3246,58 @@ pub class EnumLayoutQuery {
                 reg->claim(e, InstanceLatch::LayoutSwept)
             }
         }
+    }
+
+    /// A struct or class instance `e` in the sweep. Its pattern laid out at
+    /// its arguments (instance_walk): a stored field the backend puts
+    /// elsewhere is SC442E at the use that made it live; else each
+    /// zero-sized-capable field C++ can name from outside gets its offset
+    /// (InstanceEntry::zst_fields / zst_offsets), which InterfaceEmitter
+    /// pins against the one the backend computes. True: done with `e`. A
+    /// skewed instance nothing has needed yet waits for a use to report at.
+    priv fn _sweep_record(self, e: *InstanceEntry) -> bool {
+        if !isa_and_present<Declarations::StructDecl>(e->primary)
+            && !isa_and_present<Declarations::ClassDecl>(e->primary) {
+            return true
+        }
+
+        if e->dep_args || e->decl == &null {
+            return true
+        }
+
+        var *t? = self.sc->types->record(e->decl, unsafe &e->args)
+        if t == &null || t->is_dependent() || t->is_instantiation_dependent() {
+            return true
+        }
+
+        var q = EnumLayoutQuery(self.sc)
+        q.instances = true
+        var w = ZstWalk()
+        if !q.instance_walk(unwrap!(t), &w) {
+            return true
+        }
+
+        if w.skewed != usize::MAX {
+            if e->depth == 0 {
+                return false
+            }
+
+            self.report_zst_skew(&w, self.tu.str(t), e->use_at)
+            return true
+        }
+
+        var fs:   [*Declarations::FieldDecl]
+        var offs: [u64]
+        for var i: usize = 0; i < w.fields.size(); ++i {
+            var *f = w.fields[i]
+            if zst_field_form(f) != ZstFieldForm::Plain && !cxx_hidden_field(f) {
+                fs.push(f)
+                offs.push(w.offs[i])
+            }
+        }
+
+        self.sc->instances->set_zst_offsets(e, &fs, &offs)
+        return true
     }
 
     /// A type-id-tagged instance (the Panic lang item): its elements' ids
@@ -2908,6 +3428,16 @@ pub class EnumLayoutQuery {
         if tag == &null {
             kairo::std::ice_fail(
                 "EnumLayoutQuery: tag_read on an ADT with no layout; EnumLayoutLowering runs first",
+            )
+        }
+
+        // a zero-sized enum has one variant and no tag to read
+        if adt_zero_sized(en) {
+            return self.synth.cast_to(
+                at,
+                self.synth.int_literal(at, 0, BuiltinKind::U32),
+                unwrap!(tag)->type_,
+                CastMode::Default,
             )
         }
 
@@ -3568,12 +4098,16 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
     }
 
     /// The type form of `offsetof` becomes its constant wherever the plain
-    /// layout rule knows the record (path_offset), the field order being
-    /// decided by now: the backend's own offsetof checks access, and a
-    /// namespace-scope initializer is no friend of the record. Elsewhere (a
-    /// generic instance, a record the rule cannot lay out) the layout is the
-    /// backend's alone, so a field C++ sees as non-public is refused at
-    /// namespace scope, where nothing could reach it.
+    /// layout rule knows the record, a generic instance's included
+    /// (path_offset) except through a non-public field at namespace scope,
+    /// the field order being decided by now: the backend's
+    /// own offsetof checks access, and a namespace-scope initializer is no
+    /// friend of the record. Elsewhere (a record the rule cannot lay out)
+    /// the layout is the backend's alone, so a field C++ sees as non-public
+    /// is refused at namespace scope, where nothing could reach it, and a
+    /// wrapped field is refused anywhere: the backend's offsetof is its
+    /// wrapper's, not the address its value is read at
+    /// (Speller::field_offsets).
     fn transform_offset_of_expr(self, n: *OffsetOfExpr) -> *Expr {
         var *out = ASTWriter<EnumLayoutLowering>::transform_offset_of_expr(
             self,
@@ -3598,26 +4132,22 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
             path.push(unwrap!(f))
         }
 
+        // a field C++ sees as non-public, at namespace scope: an instance's
+        // offset stays the backend's there, so it is refused below as before
+        var hide = if (self._scopes > 0) => (usize::MAX) else => self._hidden(&path)
         var off: u64 = 0
-        if EnumLayoutQuery(self.sc).path_offset(n->type_arg, &path, &off) {
+        var q        = EnumLayoutQuery(self.sc)
+        q.instances = hide == usize::MAX
+        if q.path_offset(n->type_arg, &path, &off) {
             n->folded    = off
             n->is_folded = true
             return out
         }
 
-        if self._scopes > 0 {
-            return out
-        }
-
-        for var i: usize = 0; i < path.size(); ++i {
-            var *f = path[i]
-            if f->is_public()
-                || (!f->has_visibility() && default_visibility_of(f) == VisibilityKind::Public) {
-                continue
-            }
-
+        if hide != usize::MAX {
+            var *f  = path[hide]
             var nm  = decl_name(f, self.sc->ctx)
-            var *st = unwrap!(ch)->steps.get((n->path_start as usize) + i)
+            var *st = unwrap!(ch)->steps.get((n->path_start as usize) + hide)
             var b = self.sc->diag->report(
                 DiagID::SC483E,
                 st->range.start,
@@ -3634,7 +4164,42 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
             return out
         }
 
+        for var i: usize = 0; i < path.size(); ++i {
+            var *f = path[i]
+            if zst_field_form(f) == ZstFieldForm::Plain {
+                continue
+            }
+
+            var nm  = decl_name(f, self.sc->ctx)
+            var *st = unwrap!(ch)->steps.get((n->path_start as usize) + i)
+            var b = self.sc->diag->report(
+                DiagID::SC441E,
+                st->range.start,
+                f"the offset of the zero-sized field '{nm}' is not known here: the compiler cannot lay out the record that holds it; take it through an object, 'offsetof x.{nm}'",
+            )
+
+            b.first(st->range)
+            b.note(f->range.start, f"'{nm}' is declared here")->child_first(
+                f->range,
+            )
+
+            b.emit()
+            n->poison()
+            return out
+        }
+
         return out
+    }
+
+    /// The first field of `path` C++ sees as non-public, or usize::MAX.
+    priv fn _hidden(self, path: *[*Declarations::FieldDecl]) -> usize {
+        for var i: usize = 0; i < path->size(); ++i {
+            if cxx_hidden_field((*path)[i]) {
+                return i
+            }
+        }
+
+        return usize::MAX
     }
 
     /// An initializer's record has its field order on it too, wherever it
@@ -4396,6 +4961,18 @@ pub class EnumLayoutLowering derives ASTWriter<EnumLayoutLowering> {
         en->adt_tag_field   = tf
         en->adt_niche_shape = shaped
         en->adt_niche       = niche
+        // the zero-sized shapes, which codegen prints from these alone
+        en->adt_unstored_payloads = adt_payloads_zero_sized(en)
+        // the payload members sit in no record ZstLowering walks
+        for var i: usize = 0; i < en->variants.size(); ++i {
+            var *v = en->variants[i]
+            if !is_null_addr(v) && v->adt_member != &null {
+                self.synth.overlap_stamp(unwrap!(v->adt_member))
+            }
+        }
+
+        en->adt_tagless  = adt_zero_sized(en)
+        en->adt_zst_spec = generic && self._is_nullable(en)
         if generic || en->adt_niche {
             var *w = self._role(
                 en,

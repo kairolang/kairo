@@ -844,6 +844,20 @@ priv class <T> SliceBackDrive {
             return true
         }
 
+        // a zero-sized element does not move the pointer: count the items
+        if sizeof T == 0 {
+            for var i = n; i > 0; --i {
+                var q: *const T = &left[i - 1]
+                if !s->put(&q) {
+                    it->keep_first(i - 1)
+                    return false
+                }
+            }
+
+            it->keep_first(0)
+            return true
+        }
+
         unsafe {
             var unsafe *first = &left[0] as unsafe *const T
             var unsafe *p     = first + n

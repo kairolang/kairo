@@ -206,6 +206,8 @@ pub enum HelperBlock derives u32 {
     ArrayRecord  = 1 << 25, ///< _array_record_helpers.
     RuntimeArray = 1 << 26, ///< _rta_helpers.
     Unit         = 1 << 27, ///< _unit_block (LowerTargets::unit_type).
+    Zst          = 1 << 28, ///< _zst_helpers.
+    Placement    = 1 << 29, ///< _placement_block (LowerTargets::placement_tag).
 }
 
 /// HelperBlock's variants are its FlagSet's bits (Support/FlagSet.k).
@@ -343,6 +345,52 @@ pub class InterfaceEmitter {
         }
 
         self.written.set(HelperBlock::Unit)
+    }
+
+    /// The placement tag and its `operator new` / `delete` once per unit:
+    /// the zero-sized members and the runtime arrays both construct in
+    /// place through it, and a second definition in one unit is an error.
+    /// Guarded in a header, as _unit_block.
+    prot fn _placement_block(self) {
+        if self.written.has(HelperBlock::Placement) {
+            return
+        }
+
+        var header = self._plan->mode() == PlanMode::Header
+        if header {
+            self._cg->out()->directive(
+                self._tu_at(),
+                "#ifndef " + LowerTargets::placement_guard(),
+            )
+
+            self._cg->out()->directive(
+                self._tu_at(),
+                "#define " + LowerTargets::placement_guard(),
+            )
+        }
+
+        var pn = LowerTargets::placement_tag()
+        var sz = LowerTargets::cxx_size_t()
+        self._cg->out()->spell(
+            self._tu_at(),
+            "struct " + pn + " { explicit " + pn + "() = default; };",
+        )
+
+        self._cg->out()->spell(
+            self._tu_at(),
+            "inline void* operator new(" + sz + ", void* p, ::" + pn + ") noexcept { return p; }",
+        )
+
+        self._cg->out()->spell(
+            self._tu_at(),
+            "inline void operator delete(void*, void*, ::" + pn + ") noexcept {}",
+        )
+
+        if header {
+            self._cg->out()->directive(self._tu_at(), "#endif")
+        }
+
+        self.written.set(HelperBlock::Placement)
     }
 
     /// The array record (LowerTargets::array_record) and what converts to
@@ -563,6 +611,7 @@ pub class InterfaceEmitter {
     pub fn run(self) {
         self._cg->require_phase(CodegenPhase::Planned)
         var header = self._plan->mode() == PlanMode::Header
+        self._spell->nua_macro = header
         // before anything asks defines(), _needs_new below included
         if header && self.cycle_defs {
             self._note_cycle_defs()
@@ -719,6 +768,57 @@ pub class InterfaceEmitter {
 
             self._cg->out()->unanchored(false)
             self.written.set(HelperBlock::Helpers)
+        }
+
+        // The zero-sized helpers, only where the TU names one (EmitPlan::
+        // needs_zst, or a record it defines that may be zero-sized or holds
+        // a wrapped member), guarded on their own for the same reason.
+        if !self.written.has(HelperBlock::Zst) && (self._plan->needs_zst || self._needs_zst()) {
+            self._cg->out()->unanchored(true)
+            if header {
+                self._cg->out()->directive(
+                    self._tu_at(),
+                    "#ifndef " + LowerTargets::zst_guard(),
+                )
+
+                self._cg->out()->directive(
+                    self._tu_at(),
+                    "#define " + LowerTargets::zst_guard(),
+                )
+
+                // a header may be compiled for either ABI: MSVC's overlaps
+                // an empty member only under its own spelling
+                var nua = LowerTargets::nua_macro()
+                self._cg->out()->directive(
+                    self._tu_at(),
+                    "#if defined(_MSC_VER) && !defined(__MINGW32__)",
+                )
+
+                self._cg->out()->directive(
+                    self._tu_at(),
+                    "#define " + nua + " [[msvc::no_unique_address]]",
+                )
+
+                self._cg->out()->directive(self._tu_at(), "#else")
+                self._cg->out()->directive(
+                    self._tu_at(),
+                    "#define " + nua + " [[no_unique_address]]",
+                )
+
+                self._cg->out()->directive(self._tu_at(), "#endif")
+            }
+
+            self._zst_helpers(header)
+            self.written.set(HelperBlock::Zst)
+            if self.written.has(HelperBlock::DmTrait) {
+                self._zst_dm_specs()
+            }
+
+            if header {
+                self._cg->out()->directive(self._tu_at(), "#endif")
+            }
+
+            self._cg->out()->unanchored(false)
         }
 
         // The unit class (EmitPlan::needs_unit), guarded on its own for the
@@ -1597,6 +1697,7 @@ pub class InterfaceEmitter {
             // The destructive-move trait's specializations: at global scope,
             // right after the definition every use of them needs.
             self._dm_specs(e->decl)
+            self._zst_marks(e->decl)
 
             // A plain enum's niche: the trait's explicit specialization, at
             // global scope, right after the definition every use of it needs.

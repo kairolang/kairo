@@ -1771,7 +1771,9 @@ pub class TextSink derives EmitSink {
     }
 
     /// The template an explicit specialization head specializes
-    /// (`template<> struct __kairo_niche<E> {` is `__kairo_niche`), or "".
+    /// (`template<> struct __kairo_niche<E> {` is `__kairo_niche`, and
+    /// `template<> inline constexpr bool __kairo_zst_mark<S> = true;` is
+    /// `__kairo_zst_mark`), or "".
     priv static fn _spec_name_(const t: string) -> string {
         var u = t.copy()
         if u.starts_with("template<>") {
@@ -1781,8 +1783,11 @@ pub class TextSink derives EmitSink {
         }
 
         var at: usize = 0
+        var vt        = "inline constexpr bool "
         if u.starts_with("struct ") {
             at = 7
+        } else if u.starts_with(vt) {
+            at = vt.size()
         } else if u.starts_with("class ") {
             at = 6
         } else if u.starts_with("union ") {

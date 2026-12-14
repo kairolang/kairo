@@ -500,6 +500,8 @@ extend EmitPlan {
             return
         }
 
+        self._note_zst(t)
+
         var *c? = t->canonical
         if c == &null {
             c = t

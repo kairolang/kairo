@@ -56,7 +56,7 @@ fn main() -> i32 {
 
 // RUN: { %kairo %s --print-ir-no-deps 2>&1 || true; } | %FileCheck %s --check-prefix=CXX
 // CXX: template<class T> {{.*}}__kairo_where_pick_0(T x, signed int n)
-// CXX: if({{.*}}sizeof(T){{.*}}> 4
+// CXX: if({{.*}}::__kairo_sizeof<T>{{.*}}> 4
 
 // REQUIRES: clang
 // RUN: rm -rf %t.d

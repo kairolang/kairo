@@ -1258,10 +1258,18 @@ extend EmitIR {
                 )
             }
 
-            self._cg->out()->spell(
-                f->name.range,
-                self._spell.decl(f->type_, self._spell.leaf(f)) + ";",
-            )
+            var fd = if (Speller::field_overlap(f)) => (self._spell.overlap_field_decl(
+                         f,
+                         i,
+                         d,
+                     ))
+                     else => self._spell.decl(f->type_, self._spell.leaf(f))
+            self._cg->out()->spell(f->name.range, fd + ";")
+        }
+
+        var zo = self._spell.field_offsets(d, n->fields)
+        if zo.size() > 0 {
+            self._cg->out()->spell(at, zo)
         }
 
         for var i: usize = 0; i < n->methods.size(); ++i {

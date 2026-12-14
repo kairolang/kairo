@@ -112,6 +112,25 @@ pub class AttrFacts {
         return &null
     }
 
+    /// `d` carries an attribute besides `@overlap`, which only says what
+    /// the layout does anyway (a zero-sized field takes no byte), so it
+    /// never makes a layout one Sema cannot compute.
+    pub static fn has_attr_but_overlap(d: *Decl?) -> bool {
+        if d == &null || !d->has_attribute() {
+            return false
+        }
+
+        var n: usize = 0
+        for var i: usize = 0; i < d->annotations.size(); ++i {
+            if d->annotations.get(i)->kind == AnnotationKind::Attribute {
+                n += 1
+            }
+        }
+
+        var ov: usize = if (AttrFacts::find(d, LangAttrs::overlap()) != &null) => (1) else => 0
+        return n > ov
+    }
+
     /// `@unavailable` on `d` or, for an instance, on its pattern: such a
     /// function is never emitted (every use is SC396E, so a program that
     /// builds calls none). An enum variant or a field still is: the

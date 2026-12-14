@@ -7840,9 +7840,9 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
     /// A plain enum without `derives` gets its word here, before X types
     /// any cast to it (EnumDecl::backing), when its values are known
-    /// without typing: an open one, one with under two variants, or one
-    /// with no discriminant (its values are its positions). A closed one
-    /// with a discriminant waits for its values (StmtTyping::enum_backing).
+    /// without typing: an open one, one with no variants, or one with no
+    /// discriminant (its values are its positions). A closed one with a
+    /// discriminant waits for its values (StmtTyping::enum_backing).
     /// After _merge_enum_open: a forward `@open` opens the definition.
     priv fn _pick_enum_backing(self, n: *Declarations::EnumDecl) {
         if n->is_adt || n->underlying != &null || !n->is_this_definition || n->is_imported() {
@@ -7850,7 +7850,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         }
 
         var count = n->variants.size()
-        if !n->is_open && count >= 2 {
+        if !n->is_open {
             for var i: usize = 0; i < count; ++i {
                 if !is_null_addr(n->variants[i]) && n->variants[i]->discriminant != &null {
                     return
