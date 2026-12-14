@@ -720,6 +720,11 @@ pub class <T> Vector {
     /// `need` raised to one cache line of elements, four at least: the
     /// smallest block a grower makes.
     priv static inline fn min_need_(need: usize) -> usize {
+        // a zero-sized element takes no storage: any capacity is free
+        if sizeof T == 0 {
+            return need
+        }
+
         var m: usize = 64 / sizeof T
         if m < 4 {
             m = 4

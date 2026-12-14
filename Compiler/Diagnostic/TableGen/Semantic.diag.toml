@@ -8926,6 +8926,47 @@ group = "zero-sized"
     a type that needs an identity gives itself a field. `-A SC405` turns the warning off.
     """
 
+[SC470]
+brief = "integer division or remainder by zero"
+group = "operators"
+
+    [SC470.E]
+    explain = """
+    # integer division or remainder by zero
+
+    an integer `/` or `%` (or `/=`, `%=`) whose divisor is 0 at compile time can only crash, so
+    it does not compile. the divisor is 0 at compile time when it folds to 0 (a literal, a
+    `const` or `eval` value, arithmetic on them) or is `sizeof` of a zero-sized type. in a
+    generic, `sizeof T` is judged at each instance, and the error names the instance.
+
+    ```kairo
+    const Z: i32 = 0
+    var a = n / Z              // error: the divisor is 0
+    struct Marker { }
+    fn <T> per() -> usize {
+        return 64 / sizeof T   // error in 'per<Marker>': 'sizeof T' is 0 there
+    }
+    ```
+
+    code that a type fact rules out for the instance reports nothing: a branch on
+    `sizeof T == 0`, or an `eval if`. a divisor known only at run time is not this error: a
+    zero there still crashes. a float divided by 0 is infinity or NaN.
+
+    ## how to fix
+
+    divide by a value that is not 0, or branch on `sizeof T == 0` before the division:
+
+    ```kairo
+    fn <T> per() -> usize {
+        if sizeof T == 0 {
+            return 0
+        }
+
+        return 64 / sizeof T
+    }
+    ```
+    """
+
 [SC420]
 brief = "a lane of a vector has no address"
 group = "lanes"

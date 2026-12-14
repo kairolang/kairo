@@ -1,6 +1,7 @@
 /// --- The Kairo Project ---------------------- Sema/Check/ArrayIndex.k --- ///
 ///
-/// A constant index past the end of a fixed array (SC291E).
+/// A constant index past the end of a fixed array (SC291E), and a
+/// divisor that is 0 at compile time (SC470E).
 ///
 ///   \detail
 ///     `var a: [i32; 2]` then `a[5] = 1` or `return a[7]`: the extent and
@@ -45,6 +46,15 @@
 ///     the concrete hole's rule (FormatRule) to its type at each instance
 ///     (SC081E, SC063E).
 ///
+///     SC470E: an integer `/` or `%` whose divisor is 0 at compile time, a
+///     constant ConstEval folds to 0 or `sizeof` of a zero-sized type, in
+///     code no type fact around it rules out. The walk keeps the conditions
+///     it is under (`if`, a value `if`, and the statements after an `if`);
+///     ConformanceChecking::conjunct_vp decides each, so `if sizeof T == 0
+///     { return 0 }` leaves out what follows where T is zero-sized. `sizeof`
+///     of a type only an instance knows is recorded with the conditions
+///     only an instance decides, and ExtentInstanceCheck judges it at each.
+///
 ///   Phase: CHECK (after ExprTyper and CtorInitCheck); ExtentInstanceCheck
 ///   in the late checks.
 ///
@@ -61,6 +71,7 @@ ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "vector"
 
 import AST::Context::InstantiationRegistry::{
+    DivGuard,
     ExtentLiteral,
     InstanceEntry,
     InstanceLatch,
@@ -76,6 +87,7 @@ import AST::ExprFacts::{
     strip_parens,
 }
 import AST::Kind::ExprKind::ExprKind
+import AST::Kind::StmtKind::StmtKind
 import AST::LangItems::FormatKind
 import AST::Node::Base::{
     Decl,
@@ -108,8 +120,10 @@ import AST::Node::Expressions::{
     AssignOperatorExpr,
     BinaryOperatorExpr,
     CallExpr,
+    IfExpr,
     ListLiteralExpr,
     RangeExpr,
+    SizeOfExpr,
     SubscriptExpr,
     UnaryOperatorExpr,
 }
@@ -119,6 +133,8 @@ import AST::Node::PrimaryExpressions::{
     StringLiteralExpr,
 }
 import AST::Node::Statements::{
+    CompoundStmt,
+    ConditionalStmt,
     IterKind,
     RangedForStmt,
 }
@@ -134,11 +150,13 @@ import AST::Node::Types::{
     VectorType,
 }
 import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
+import Diagnostic::NoteText::named_declared_here
 import Diagnostic::Code::DiagCode
 import Diagnostic::Registry::DiagID
 import Location::SourceRange::SourceRange
 import Sema::Check::Conformance::ConformanceChecking
 import Sema::Check::ConstEval::ConstEval
+import Sema::Check::ControlFlowAnalysis::FallThrough
 import Sema::Check::Move::Scans::BinderWriteScan
 import Sema::Resolve::MemberLookup::MemberLookup
 import Sema::Resolve::NameLookup::NameLookup
@@ -182,6 +200,13 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     /// The functions and records being walked, innermost last: the
     /// generic a list literal belongs to (_generic_owner).
     priv var _owners: [*Decl]
+    /// The conditions the walk is under, innermost last, parallel:
+    /// `_guard_kind` says how each one guards (DivGuard), `_guard_stmt` is
+    /// the `if` of an After guard. A zero divisor is reported only where no
+    /// type fact among them rules its code out (_zero_divisor).
+    priv var _guard:      [*Expr]
+    priv var _guard_kind: [DivGuard]
+    priv var _guard_stmt: [*Stmt?]
 
     fn ArrayIndexCheck(self, sc: *SemaContext) {
         self.sc  = sc
@@ -365,6 +390,10 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     /// `p + k` on a safe pointer: judged now when the pointer is written in
     /// place, at the end of the pass when it is a local.
     fn visit_binary_operator_expr(self, n: *BinaryOperatorExpr) -> bool {
+        if n->resolved_op == &null {
+            self._zero_divisor(n, n->op_token.kind, n->rhs, n->type_)
+        }
+
         var *p? = self._pointer_operand(n)
 
         if p == &null {
@@ -394,6 +423,10 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     }
 
     fn visit_assign_operator_expr(self, n: *AssignOperatorExpr) -> bool {
+        if n->resolved_op == &null && !is_null_addr(n->lhs) {
+            self._zero_divisor(n, n->op_token.kind, n->rhs, n->lhs->type_)
+        }
+
         self._written(n->lhs)
         return true
     }
@@ -525,6 +558,271 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
         b.first(n->index->range)
         b.emit()
         return true
+    }
+
+    /// # zero divisors
+
+    /// An integer `/` or `%` (`k`, or its compound form) whose divisor
+    /// `rhs` is zero at compile time, in code no type fact around it rules
+    /// out (`if sizeof T == 0 { return 0 }`, an `eval if` left for the
+    /// instance): SC470E. Zero is a divisor ConstEval folds to 0, or
+    /// `sizeof` of a zero-sized type; `sizeof` of a type only an instance
+    /// knows is recorded for ExtentInstanceCheck. A float divided by 0 is
+    /// IEEE's infinity or NaN, never this.
+    priv fn _zero_divisor(self, n: *Expr, k: TokenKind, rhs: *Expr?, t: *Type?) {
+        if k != TokenKind::OpSlash
+            && k != TokenKind::OpPercent
+            && k != TokenKind::OpSlashEqual
+            && k != TokenKind::OpPercentEqual {
+            return
+        }
+
+        if n->is_poisoned() || rhs == &null || is_null_addr(rhs) || rhs->is_poisoned() {
+            return
+        }
+
+        var *v? = self._tu.as_value(t)
+        if v == &null || !self._tu.is_integer(v) {
+            return
+        }
+
+        var x: *Type? = null
+        var c         = self._ce.eval_int(rhs)
+        if !c.ok || c.overflow || c.mag != (0 as u64) {
+            var *s? = dyn_cast_if_present<SizeOfExpr>(
+                self._tu.strip_parens(rhs),
+            )
+
+            if s == &null || is_null_addr(s->type_arg) {
+                return
+            }
+
+            x = if (s->type_arg->canonical != &null) => (s->type_arg->canonical) else => s->type_arg
+            if unwrap!(x)->is_dependent() || unwrap!(x)->is_instantiation_dependent() {
+                self._record_divisor(n, rhs, unwrap!(x))
+                return
+            }
+
+            if !self._tu.is_zero_sized(x) {
+                return
+            }
+        }
+
+        var cc = ConformanceChecking(self.sc)
+        var d  = Deduction(self.sc, &null)
+        for var i: usize = 0; i < self._guard.size(); ++i {
+            if guard_rules_out(
+                self.sc,
+                &cc,
+                &d,
+                self._guard_kind[i],
+                self._guard[i],
+                self._guard_stmt[i],
+            ) == 1 {
+                return
+            }
+        }
+
+        var what = zero_division_word(n)
+        var msg  = f"integer {what} by zero: the divisor is 0"
+        if x != &null {
+            var xs = self._tu.str(x)
+            msg = f"integer {what} by zero: 'sizeof {xs}' is 0, as '{xs}' is zero-sized"
+        }
+
+        var b = self.sc->diag->report(
+            DiagID::SC470E,
+            rhs->range.start,
+            msg.copy(),
+        )
+
+        if x != &null {
+            b.first(
+                rhs->range,
+                f"'{self._tu.str(x)}' is zero-sized, so its size is 0",
+            )
+        } else {
+            b.first(rhs->range, "this divisor is 0")
+            var *nd? = self._tu.name_decl(self._tu.strip_parens(rhs))
+            if nd != &null && nd->range.is_valid() {
+                b.note(
+                    nd->range.start,
+                    named_declared_here(self._tu.decl_name(nd)),
+                )
+            }
+        }
+
+        b.emit()
+    }
+
+    /// `n`, dividing by `sizeof x` with `x` known only to an instance,
+    /// recorded under its generic for ExtentInstanceCheck: the division,
+    /// and each guard around it that only an instance decides. Nothing
+    /// when a guard rules it out for every instance.
+    priv fn _record_divisor(self, n: *Expr, rhs: *Expr, x: *Type) {
+        var *o? = self._generic_owner()
+        if o == &null || is_null_addr(self.sc->instances) {
+            return
+        }
+
+        var site = ExtentLiteral()
+        site.owner    = o
+        site.type_    = x
+        site.at       = rhs->range
+        site.div_kind = DivGuard::Site
+        site.div      = n
+        var cc            = ConformanceChecking(self.sc)
+        var d             = Deduction(self.sc, &null)
+        var open: [usize]
+        for var i: usize = 0; i < self._guard.size(); ++i {
+            var r = guard_rules_out(
+                self.sc,
+                &cc,
+                &d,
+                self._guard_kind[i],
+                self._guard[i],
+                self._guard_stmt[i],
+            )
+
+            if r == 1 {
+                return
+            }
+
+            if r < 0 {
+                open.push(i)
+            }
+        }
+
+        self.sc->instances->add_extent_literal(site)
+        for var j: usize = 0; j < open.size(); ++j {
+            var g = ExtentLiteral()
+            g.owner      = o
+            g.type_      = x
+            g.at         = rhs->range
+            g.div_kind   = self._guard_kind[open[j]]
+            g.div        = n
+            g.guard      = self._guard[open[j]]
+            g.guard_stmt = self._guard_stmt[open[j]]
+            self.sc->instances->add_extent_literal(g)
+        }
+    }
+
+    priv fn _push_guard(self, c: *Expr?, k: DivGuard, at: *Stmt?) {
+        if c == &null || is_null_addr(c) {
+            return
+        }
+
+        self._guard.push(c)
+        self._guard_kind.push(k)
+        self._guard_stmt.push(at)
+    }
+
+    priv fn _pop_guards(self, to: usize) {
+        while self._guard.size() > to {
+            self._guard.pop()
+            self._guard_kind.pop()
+            self._guard_stmt.pop()
+        }
+    }
+
+    /// Each branch under its condition.
+    fn traverse_conditional_stmt(self, n: *ConditionalStmt) -> *ConditionalStmt {
+        if self.walkup_conditional_stmt(n) == false {
+            return n
+        }
+
+        var depth = self._guard.size()
+        if !is_null_addr(n->cond) {
+            self.dispatch_expr(n->cond)
+        }
+
+        self._push_guard(n->cond, DivGuard::WhenTrue, &null)
+        self.traverse_block(n->then_)
+        self._pop_guards(depth)
+        if n->else_ != &null {
+            self._push_guard(n->cond, DivGuard::WhenFalse, &null)
+            self.dispatch_stmt(n->else_)
+            self._pop_guards(depth)
+        }
+
+        return n
+    }
+
+    /// The statements after an `if` run only on a path out of it: under an
+    /// After guard to the end of the block, or to a `label!`, which a
+    /// `jump!` may reach from anywhere.
+    fn traverse_compound_stmt(self, n: *CompoundStmt) -> *CompoundStmt {
+        if self.walkup_compound_stmt(n) == false {
+            return n
+        }
+
+        var depth = self._guard.size()
+        for var i: usize = 0; i < n->body.size(); i++ {
+            if self.stop {
+                break
+            }
+
+            var *st = *n->body.get(i)
+            if is_null_addr(st) {
+                continue
+            }
+
+            if st->kind == StmtKind::LabelIntrinsicStmt {
+                self._pop_guards(depth)
+            }
+
+            self.dispatch_stmt(st)
+            var *c? = dyn_cast<ConditionalStmt>(st)
+            if c != &null {
+                self._push_guard(c->cond, DivGuard::After, st)
+            }
+        }
+
+        self._pop_guards(depth)
+        return n
+    }
+
+    /// `body` under `cond`; then, for the arms after it, `cond` is false.
+    priv fn _arm(self, cond: *Expr?, body: *Expr?) {
+        var at = self._guard.size()
+        self._push_guard(cond, DivGuard::WhenTrue, &null)
+        if body != &null && !is_null_addr(body) {
+            self.dispatch_expr(body)
+        }
+
+        if self._guard.size() > at {
+            self._guard_kind[at] = DivGuard::WhenFalse
+        }
+    }
+
+    /// Each arm of a value `if` under its condition and the false ones
+    /// before it.
+    fn traverse_if_expr(self, n: *IfExpr) -> *IfExpr {
+        if self.walkup_if_expr(n) == false {
+            return n
+        }
+
+        var depth = self._guard.size()
+        if !is_null_addr(n->condition) {
+            self.dispatch_expr(n->condition)
+        }
+
+        self._arm(n->condition, n->then_expr)
+        for var i: usize = 0; i < n->else_ifs.size() && !self.stop; i++ {
+            var *arm = n->else_ifs.get(i)
+            if !is_null_addr(arm->condition) {
+                self.dispatch_expr(arm->condition)
+            }
+
+            self._arm(arm->condition, arm->body)
+        }
+
+        if !self.stop && !is_null_addr(n->else_expr) {
+            self.dispatch_expr(n->else_expr)
+        }
+
+        self._pop_guards(depth)
+        return n
     }
 
     /// # list literals over a value-parameter extent
@@ -861,6 +1159,68 @@ pub class ArrayIndexCheck derives RecursiveASTVisitor<ArrayIndexCheck> {
     }
 }
 
+/// "division" for `/` and `/=`, "remainder" for `%` and `%=`.
+fn zero_division_word(n: *Expr?) -> string {
+    var *b? = dyn_cast_if_present<BinaryOperatorExpr>(n)
+    var k   = TokenKind::OpSlash
+    if b != &null {
+        k = b->op_token.kind
+    } else {
+        var *a? = dyn_cast_if_present<AssignOperatorExpr>(n)
+        if a != &null {
+            k = a->op_token.kind
+        }
+    }
+
+    if k == TokenKind::OpPercent || k == TokenKind::OpPercentEqual {
+        return "remainder"
+    }
+
+    return "division"
+}
+
+/// Whether code under one guard cannot run where `d` binds the generics:
+/// 1 it cannot, 0 it may, -1 only an instance can tell. `kind` says how
+/// `cond` guards it; `stmt` is the `if` of an After guard. Only a fact
+/// ConformanceChecking::conjunct_vp knows decides (a type fact such as
+/// `sizeof T == 0`, a literal); a run-time condition never rules code out.
+fn guard_rules_out(sc:   *SemaContext,
+                   cc:   *ConformanceChecking,
+                   d:    *Deduction,
+                   kind: DivGuard,
+                   cond: *Expr?,
+                   stmt: *Stmt?) -> i32 {
+    if cond == &null {
+        return 0
+    }
+
+    var v = cc->conjunct_vp(cond, d)
+    if !v.known {
+        return -1
+    }
+
+    var holds = v.v != 0
+    if kind == DivGuard::WhenTrue {
+        return if (holds) => (0) else => 1
+    }
+
+    if kind == DivGuard::WhenFalse {
+        return if (holds) => (1) else => 0
+    }
+
+    var *c? = dyn_cast_if_present<ConditionalStmt>(stmt)
+    if kind != DivGuard::After || c == &null {
+        return 0
+    }
+
+    var ft = FallThrough(sc, false)
+    if holds {
+        return if (ft.block_falls_through(c->then_)) => (0) else => 1
+    }
+
+    return if (c->else_ != &null && !ft.falls_through(c->else_)) => (1) else => 0
+}
+
 /// A deferred hole with no formatter at one instance: its value's type
 /// there, SC081E's text, or for a const value whose conversion takes a
 /// mutable `self` that conversion and why it cannot be called.
@@ -980,6 +1340,17 @@ pub class ExtentInstanceCheck {
             for var k: usize = 0; k < lits.size(); ++k {
                 var *lit = &all_lits[lits[k]]
                 var *x?  = d.substitute(lit->type_)
+                if lit->div_kind != DivGuard::None {
+                    if lit->div_kind == DivGuard::Site
+                        && x != &null
+                        && self._tu.is_zero_sized(x)
+                        && !self._div_ruled_out(&cc, &d, lit, &all_lits, &lits) {
+                        self._report_zero_div(&cc, e, lit, unwrap!(x))
+                    }
+
+                    continue
+                }
+
                 if lit->lane_form != 0 {
                     if x != &null && self._lane_fault(&cc, &d, e, lit, unwrap!(x)) {
                         break
@@ -1017,6 +1388,68 @@ pub class ExtentInstanceCheck {
                 self._report_holes(&cc, e, &holes)
             }
         }
+    }
+
+    /// Whether a guard of the division `site` records (one of `lits`, by
+    /// index into `all`) rules it out at the instance `d` binds.
+    priv fn _div_ruled_out(self,
+                           cc:   *ConformanceChecking,
+                           d:    *Deduction,
+                           site: *ExtentLiteral,
+                           all:  *[ExtentLiteral],
+                           lits: *[usize]) -> bool {
+        for var i: usize = 0; i < lits->size(); ++i {
+            var *g = &(*all)[(*lits)[i]]
+            if g->div_kind == DivGuard::None
+                || g->div_kind == DivGuard::Site
+                || g->div != site->div {
+                continue
+            }
+
+            if guard_rules_out(
+                self.sc,
+                cc,
+                d,
+                g->div_kind,
+                g->guard,
+                g->guard_stmt,
+            ) == 1 {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    /// SC470E at the divisor `lit` records: `sizeof` of a type that is `x`,
+    /// zero-sized, in the instance `e`, with the use that made it.
+    priv fn _report_zero_div(self,
+                             cc:  *ConformanceChecking,
+                             e:   *InstanceEntry,
+                             lit: *ExtentLiteral,
+                             x:   *Type) {
+        var inst = cc->inst_name(e)
+        var ps   = self._tu.str(lit->type_)
+        var xs   = self._tu.str(x)
+        var b = self.sc->diag->report(
+            DiagID::SC470E,
+            lit->at.start,
+            f"integer {zero_division_word(lit->div)} by zero in '{inst}': 'sizeof {ps}' is 0 there, as '{ps}' is '{xs}', which is zero-sized",
+        )
+
+        b.first(lit->at, f"0 in '{inst}'")
+        if e->use_at.start.is_valid() {
+            b.note(e->use_at.start, f"'{inst}' is instantiated here")->child_first(
+                e->use_at,
+            )
+        }
+
+        cc->chain_notes(&b, e)
+        b.note(
+            f"a 'sizeof {ps} == 0' branch before the {zero_division_word(lit->div)} leaves it out for zero-sized types",
+        )
+
+        b.emit()
     }
 
     /// The lane rules of the form `lit` at the instance `e` (substitution

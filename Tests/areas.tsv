@@ -2228,6 +2228,8 @@ codegen/operator_semantics/shift_run.k	ops.semantics	target.freestanding
 codegen/operator_semantics/shift_unproven_warn.k	ops.semantics	target.freestanding
 codegen/operator_semantics/wrap_forms.k	ops.semantics	cg.options
 codegen/operator_semantics/wrap_run.k	ops.semantics	-
+codegen/operator_semantics/zero_divisor_eval.k	ops.semantics	eval.constants
+codegen/operator_semantics/zero_divisor_runtime_run.k	ops.semantics	panic.crash
 codegen/operators/all.k	ops.overloading	cxx.view,ops.builtin
 codegen/operators/arrow_const_pair.k	ops.overloading	sema.const
 codegen/operators/call_operator_arity_run.k	ops.overloading	generics.instantiation,expr.overloads
@@ -4133,6 +4135,9 @@ sema/check/where_guard_errors.k	where	expr.overloads
 sema/check/witness_unmarked_cross_file.k	iface.conformance	iface.witnesses,resolve.visibility
 sema/check/yield_err.k	generators	expr.control
 sema/check/yield_moves_local.k	move.check	generators,move.copy
+sema/check/zero_divisor.k	ops.semantics	eval.constants,eval.if,layout.zst
+sema/check/zero_divisor_instance.k	ops.semantics	generics.instantiation,layout.zst,eval.if
+sema/check/zero_divisor_zst_vector_run.k	ops.semantics	eval.constants,eval.if,layout.zst
 sema/check/zst_errors.k	layout.zst	ptr.kinds,attrs
 sema/check/zst_ffi_c.k	layout.zst	attrs
 sema/conversions/char_integer_implicit.k	conv.primitive	types.primitives,expr.literals

@@ -202,6 +202,25 @@ priv inline fn range_to_end(const r: RangeTo<usize>, len: usize) -> usize {
 }
 
 /// The elements of a slice by pointer, from either end.
+/// `p` moved `n` elements of T forward (or back). A zero-sized T has
+/// stride 0, so it moves a byte per element instead: a pair of iterator
+/// pointers then still counts the elements between them, and nothing is
+/// ever read at a zero-sized element's address.
+priv inline fn <T> iter_step(p: unsafe *const T, n: usize, back: bool) -> unsafe *const T {
+    unsafe {
+        if sizeof T != 0 {
+            return if back => p - n else => p + n
+        }
+
+        return (if back => (p as usize) - n else => (p as usize) + n) as unsafe *const T
+    }
+}
+
+/// The bytes between two iterator pointers per element (iter_step).
+priv inline fn <T> iter_width() -> usize {
+    return if sizeof T == 0 => 1 else => sizeof T
+}
+
 ///
 /// What `Slice::iter()` returns. It is two pointers: it copies freely, owns
 /// nothing, and is valid while the slice's elements are. It knows how many
@@ -218,7 +237,7 @@ pub class <T> SliceIter {
     pub inline fn SliceIter(self, first: unsafe *const T, n: usize) {
         unsafe {
             self.lo = first
-            self.hi = first + n
+            self.hi = iter_step<T>(first, n, false)
         }
     }
 
@@ -234,7 +253,7 @@ pub class <T> SliceIter {
     pub inline fn keep_first(self, n: usize) {
         unsafe {
             if self.left_() > n {
-                self.hi = self.lo + n
+                self.hi = iter_step<T>(self.lo, n, false)
             }
         }
     }
@@ -244,7 +263,7 @@ pub class <T> SliceIter {
     pub inline fn keep_last(self, n: usize) {
         unsafe {
             if self.left_() > n {
-                self.lo = self.hi - n
+                self.lo = iter_step<T>(self.hi, n, true)
             }
         }
     }
@@ -280,7 +299,7 @@ pub class <T> SliceIter {
 
     priv inline fn left_(const self) -> usize {
         unsafe {
-            return ((self.hi as usize) - (self.lo as usize)) / sizeof T
+            return ((self.hi as usize) - (self.lo as usize)) / iter_width<T>()
         }
     }
 }
@@ -294,7 +313,7 @@ extend <T> SliceIter<T> impl DoubleEnded {
             }
 
             var unsafe *p = self.lo
-            self.lo = p + 1
+            self.lo = iter_step<T>(p, 1, false)
             return p as *const T
         }
     }
@@ -304,7 +323,7 @@ extend <T> SliceIter<T> impl DoubleEnded {
                 return null
             }
 
-            self.hi = self.hi - 1
+            self.hi = iter_step<T>(self.hi, 1, true)
             return self.hi as *const T
         }
     }
@@ -335,7 +354,7 @@ pub class <T> SliceIterMut {
     pub inline fn SliceIterMut(self, first: unsafe *T, n: usize) {
         unsafe {
             self.lo = first
-            self.hi = first + n
+            self.hi = iter_step<T>(first as unsafe *const T, n, false) as unsafe *T
         }
     }
 
@@ -346,7 +365,7 @@ pub class <T> SliceIterMut {
     pub inline fn keep_first(self, n: usize) {
         unsafe {
             if self.left_() > n {
-                self.hi = self.lo + n
+                self.hi = iter_step<T>(self.lo as unsafe *const T, n, false) as unsafe *T
             }
         }
     }
@@ -356,7 +375,7 @@ pub class <T> SliceIterMut {
     pub inline fn keep_last(self, n: usize) {
         unsafe {
             if self.left_() > n {
-                self.lo = self.hi - n
+                self.lo = iter_step<T>(self.hi as unsafe *const T, n, true) as unsafe *T
             }
         }
     }
@@ -381,7 +400,7 @@ pub class <T> SliceIterMut {
 
     priv inline fn left_(const self) -> usize {
         unsafe {
-            return ((self.hi as usize) - (self.lo as usize)) / sizeof T
+            return ((self.hi as usize) - (self.lo as usize)) / iter_width<T>()
         }
     }
 }
@@ -395,7 +414,7 @@ extend <T> SliceIterMut<T> impl DoubleEnded {
             }
 
             var unsafe *p = self.lo
-            self.lo = p + 1
+            self.lo = iter_step<T>(p as unsafe *const T, 1, false) as unsafe *T
             return p as *T
         }
     }
@@ -405,7 +424,7 @@ extend <T> SliceIterMut<T> impl DoubleEnded {
                 return null
             }
 
-            self.hi = self.hi - 1
+            self.hi = iter_step<T>(self.hi as unsafe *const T, 1, true) as unsafe *T
             return self.hi as *T
         }
     }
@@ -1798,7 +1817,7 @@ priv fn <T, C impl SortLess<T>> sort_next_run(b: unsafe *T, m: usize, const c: C
 
 /// The number of elements in `[lo, hi)`.
 priv inline fn <T> sort_count(lo: unsafe *const T, hi: unsafe *const T) -> usize {
-    return ((hi as usize) - (lo as usize)) / sizeof T
+    return ((hi as usize) - (lo as usize)) / iter_width<T>()
 }
 
 /// Merges the sorted runs `[s, s + n1)` and `[s + n1, s + n1 + n2)`. The

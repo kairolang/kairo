@@ -1077,6 +1077,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
 
     /// Predicate `e` under `d`: literals, `!` `&&` `||`, comparisons and
     /// integer arithmetic, `sizeof` / `alignof` of a builtin or a pointer,
+    /// `sizeof` of a zero-sized type,
     /// the trivially-copyable / -destructible facts (`is_..!(T)` and the
     /// `__builtin_is_...<T>()` lang items), from ClassLifecycle, and a
     /// conformance or `derives` test (_constraint_vp). Anything
@@ -1120,6 +1121,13 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
             var *ta = if (is_size) => (cast<SizeOfExpr>(e)->type_arg)
                       else => cast<AlignOfExpr>(e)->type_arg
             var *s? = self._subst(ta, d)
+            // a zero-sized type's size is 0 whatever it is (AST/ZeroSized.k)
+            if is_size && s != &null && self.tu.is_zero_sized(s) {
+                out.known = true
+                out.v     = 0
+                return out
+            }
+
             if s == &null
                 || (!isa<BuiltinType>(s)) && !isa<PointerType>(s) && !isa<LaneVectorType>(s) {
                 return out
@@ -4954,7 +4962,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         var cs: [*Expr]
         conjuncts(self._clause_of(f), &cs)
         for var i: usize = 0; i < cs.size(); ++i {
-            var v = self._conjunct_vp(cs[i], d)
+            var v = self.conjunct_vp(cs[i], d)
             if !v.known && self._tests_open(f, cs[i], d, 0) {
                 out->push(cs[i])
             }
@@ -5067,7 +5075,7 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         conjuncts(self._clause_of(f), &cs)
         conjuncts(self._ext_clause_of(f), &cs)
         for var i: usize = 0; i < cs.size(); ++i {
-            var v = self._conjunct_vp(cs[i], d)
+            var v = self.conjunct_vp(cs[i], d)
             if !v.known || v.v == 0 {
                 return false
             }
@@ -5095,8 +5103,9 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         return false
     }
 
-    /// Conjunct `c` under `d`.
-    priv fn _conjunct_vp(self, c: *Expr, d: *Deduction) -> PartialPredValue {
+    /// Conjunct `c` under `d`. Also how a zero divisor's guard is decided
+    /// (ArrayIndexCheck, ExtentInstanceCheck).
+    pub fn conjunct_vp(self, c: *Expr, d: *Deduction) -> PartialPredValue {
         var *e? = self.tu.strip_parens(c)
         if isa_and_present<ConstraintExpr>(e) {
             return self._constraint_vp(cast<ConstraintExpr>(unwrap!(e)), d)

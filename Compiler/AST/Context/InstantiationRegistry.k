@@ -100,6 +100,7 @@ import AST::Kind::TypeKind::TypeKind
 import AST::Node::Base::{
     Decl,
     Expr,
+    Stmt,
     Type,
 }
 import AST::Node::CanonicalNodes::{
@@ -416,6 +417,16 @@ pub enum AdtShape derives u8 {
     NicheFilled,
 }
 
+/// What an ExtentLiteral of a divisor only an instance knows is: the
+/// division, or a condition it sits under that the instance may decide.
+pub enum DivGuard derives u8 {
+    None = 0, ///< no division: a literal, a hole or a lane form.
+    Site, ///< the division itself.
+    WhenTrue, ///< the division runs only where `guard` holds.
+    WhenFalse, ///< the division runs only where `guard` does not hold.
+    After, ///< it follows `guard_stmt`, an `if` on `guard`: it runs only on a path that falls out of it.
+}
+
 /// A site in a generic body judged only at an instance: a list literal
 /// that is a fixed array whose extent is a value parameter's (`var a:
 /// [i32; N] = [1, 2, 3]`), whose length is checked once N is known, or
@@ -424,6 +435,8 @@ pub enum AdtShape derives u8 {
 /// typed, read at each instance (ExtentInstanceCheck), which may be in a
 /// later TU, after the body was lowered. A lane form over a type parameter
 /// (`lane_form`) is the third kind: its lane rules wait for the instance.
+/// A division by `sizeof` of a type parameter (`div_kind`) is the fourth:
+/// it divides by zero at an instance where that type is zero-sized.
 pub class ExtentLiteral {
     pub var owner: *Decl?      = null ///< representative of the generic whose instances bind the extent.
     pub var type_: *Type?      = null ///< the literal's canonical type at the pattern; a hole's value type, qualifiers kept.
@@ -433,12 +446,22 @@ pub class ExtentLiteral {
     /// A lane form whose type argument only an instance knows: its
     /// LaneFormKind + 1, 0 for any other site; `type_` is that argument.
     pub var lane_form: u8 = 0
-    /// The lane form's call, whose operand rules the instance reruns on the
-    /// substituted argument types.
-    pub var lane_call: *Expr? = null
     /// A shuffle index that names a value parameter: `type_` is its value
     /// node, `count` is `2N`, or 0 when only the instance knows N.
     pub var lane_index: bool = false
+    /// How a zero-divisor record guards its division (`div`, below).
+    pub var div_kind: DivGuard = DivGuard::None
+    /// The lane form's call, whose operand rules the instance reruns on the
+    /// substituted argument types.
+    pub var lane_call: *Expr? = null
+    /// An integer `/` or `%` (or its compound form) whose divisor is
+    /// `sizeof` of a type only an instance knows, `type_` (`64 / sizeof T`):
+    /// a division by zero where that type is zero-sized. `div` is the
+    /// division, shared by its Site record and one record per condition
+    /// around it that only an instance decides.
+    pub var div:        *Expr? = null
+    pub var guard:      *Expr? = null
+    pub var guard_stmt: *Stmt? = null
 
     pub fn ExtentLiteral(self) { }
 }

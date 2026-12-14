@@ -851,7 +851,10 @@ priv class <T> SliceBackDrive {
                 p = p - 1
                 var q = p as *const T
                 if !s->put(&q) {
-                    it->keep_first(((p as usize) - (first as usize)) / sizeof T)
+                    // a zero-sized T steps one byte per element, as the
+                    // slice iterator's own iter_width (private to builtin)
+                    var width = if sizeof T == 0 => (1 as usize) else => sizeof T
+                    it->keep_first(((p as usize) - (first as usize)) / width)
                     return false
                 }
             }
