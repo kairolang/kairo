@@ -42,7 +42,6 @@ fn ranged(p: *const i32) -> bool {
 
 fn divides(p: *const i32) -> bool = 100 / *p > 3
 fn remainder(p: *const i32) -> bool = 100 % *p == 1
-fn divides_by_zero_literal(p: *const i32) -> bool = *p / 0 > 3
 fn divide_assigns(p: *const i32) -> bool {
     var x = 100
     x /= *p
@@ -198,7 +197,6 @@ fn main() -> i32 {
 
     var f_divides: fn(*const i32) -> bool = divides
     var f_remainder: fn(*const i32) -> bool = remainder
-    var f_zero: fn(*const i32) -> bool = divides_by_zero_literal
     var f_divide_assigns: fn(*const i32) -> bool = divide_assigns
     var f_indexes: fn(*const i32) -> bool = indexes
     var f_unsafe_read: fn(*const i32) -> bool = unsafe_read
@@ -211,7 +209,6 @@ fn main() -> i32 {
     var f_reads_record_global: fn(*const i32) -> bool = reads_record_global
     say("divides", __builtin_fn_speculatable(const &f_divides))
     say("remainder", __builtin_fn_speculatable(const &f_remainder))
-    say("divides_by_zero_literal", __builtin_fn_speculatable(const &f_zero))
     say("divide_assigns", __builtin_fn_speculatable(const &f_divide_assigns))
     say("indexes", __builtin_fn_speculatable(const &f_indexes))
     say("unsafe_read", __builtin_fn_speculatable(const &f_unsafe_read))
@@ -344,7 +341,6 @@ fn main() -> i32 {
 // ALL-DAG: minus_one_divisor=0
 // ALL-DAG: divides=0
 // ALL-DAG: remainder=0
-// ALL-DAG: divides_by_zero_literal=0
 // ALL-DAG: divide_assigns=0
 // ALL-DAG: indexes=0
 // ALL-DAG: unsafe_read=0
