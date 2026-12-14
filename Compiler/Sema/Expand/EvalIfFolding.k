@@ -278,6 +278,22 @@ priv fn dropped_braces(n: *ConditionalStmt, kept: *CompoundStmt?) -> [SourceRang
     return out
 }
 
+/// `brace` opens a branch the diagnostic sits in: it is one of `branches`
+/// (DeferredMacroError::branches). False when there are none.
+priv fn brace_in(brace: SourceRange, branches: *[SourceRange]?) -> bool {
+    if branches == &null {
+        return false
+    }
+
+    for *b in *unwrap!(branches) {
+        if brace.start.raw() == b->start.raw() {
+            return true
+        }
+    }
+
+    return false
+}
+
 /// Which fold EvalIfFolding is running: run() is Early; run_late()
 /// is Late, then LateFinal for its last round, where nothing may
 /// wait any more and a wait is a failure, reported with its reason.
@@ -569,15 +585,9 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
                 return true
             }
 
-            if branches == &null {
-                continue
-            }
-
             for *d in self._dropped_braces[j / 2] {
-                for *b in *unwrap!(branches) {
-                    if d->start.raw() == b->start.raw() {
-                        return true
-                    }
+                if brace_in(*d, branches) {
+                    return true
                 }
             }
         }
@@ -614,13 +624,22 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         var at                     = entry->site.start
         var branch: *CompoundStmt? = null
         for var k: usize = 0; k < self._per_instance.size(); ++k {
-            var *b? = self._branch_at(self._per_instance[k], at)
+            var *b? = self._branch_at(
+                self._per_instance[k],
+                at,
+                &entry->branches,
+            )
+
             if b == &null || b == branch {
                 continue
             }
 
-            // the innermost: an outer branch holds an inner one's range
-            if branch == &null || unwrap!(branch)->range.contains(b->range.start) {
+            // the innermost: an outer branch holds an inner one's range. Nested
+            // chains a macro made share one range; _per_instance lists the
+            // inner first, so an equal range keeps it
+            if branch == &null
+                || (unwrap!(branch)->range.contains(b->range.start)
+                    && !b->range.contains(unwrap!(branch)->range.start)) {
                 branch = b
             }
         }
@@ -647,17 +666,25 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
         return true
     }
 
-    /// The branch of chain `n` that holds `at`; null when none does, or when
-    /// more than one does (a chain a macro made shares the invocation's
-    /// range in every branch, so the location names none of them).
-    priv fn _branch_at(self, n: *ConditionalStmt, at: SourceLocation) -> *CompoundStmt? {
-        var found: *CompoundStmt? = null
-        var hits:  u32            = 0
-        var *c?                   = n
+    /// The branch of chain `n` that holds `at`. A chain a macro made shares
+    /// the invocation's range in every branch, so there the branch is the
+    /// one whose `{` is among `branches`, as in _discarded. Null when no
+    /// branch holds `at`, or more than one does and none is so named.
+    priv fn _branch_at(self,
+                       n:        *ConditionalStmt,
+                       at:       SourceLocation,
+                       branches: *[SourceRange]?) -> *CompoundStmt? {
+        var found:  *CompoundStmt? = null
+        var braced: *CompoundStmt? = null
+        var hits:   u32            = 0
+        var *c?                    = n
         while c != &null {
             if !is_null_addr(c->then_) && c->then_->range.contains(at) {
                 found = c->then_
                 hits += 1
+                if brace_in(c->then_brace, branches) {
+                    braced = c->then_
+                }
             }
 
             if c->else_ == &null {
@@ -673,12 +700,15 @@ pub class EvalIfFolding derives ASTWriter<EvalIfFolding> {
             if eb != &null && eb->range.contains(at) {
                 found = eb
                 hits += 1
+                if brace_in(c->else_brace, branches) {
+                    braced = eb
+                }
             }
 
             break
         }
 
-        return if (hits == 1) => (found) else => &null
+        return if (hits == 1) => (found) else => braced
     }
 
     /// The literal a compile_error! was written with, as the message of an
