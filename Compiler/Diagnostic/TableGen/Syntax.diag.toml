@@ -2763,8 +2763,8 @@ group = "stmt"
     compiler parses the line as `eval assert` so later errors do not cascade.
 
     ```kairo
-    assert static sizeof!(u32) == 4     // error S117E
-    eval assert sizeof!(u32) == 4       // fine
+    assert static sizeof u32 == 4     // error S117E
+    eval assert sizeof u32 == 4       // fine
     ```
 
     ## how to fix

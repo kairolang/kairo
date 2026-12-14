@@ -2126,6 +2126,8 @@ group = "imports"
     `as std` on any C++ import) would bind that name to something else, so it is rejected.
 
     ```kairo
+    ffi "c++" import "vector"
+
     import cxx::std              // error R092E
     import cxx::std as cstd      // ok
     ```
@@ -2147,6 +2149,8 @@ group = "imports"
     each name once per header that opens it. a wildcard import of a C++ namespace is rejected.
 
     ```kairo
+    ffi "c++" import "vector"
+
     import cxx::std::*           // error R093E
     import cxx::std::{vector}    // ok
     ```

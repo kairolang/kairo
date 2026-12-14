@@ -9540,6 +9540,7 @@ group = "target"
     a WebAssembly module that contains an instruction its engine lacks does not load, whether the function is called or not. `@target` and `@set_file_target` therefore take only features the build's level already has on wasm32.
 
     ```kairo
+    // built with --target=wasm32-wasi
     @target("simd128")
     fn f() { }               // error on the baseline level: needs 'simd128'
     ```
@@ -9560,6 +9561,7 @@ group = "target"
     a function built with extra target features runs only on a CPU that has them. calling it from code without them could run the instruction on a CPU without it. a call inside `unsafe` is accepted, except a call to a function that is always inlined, or an implicit one (a constructor, destructor, copy or operator), which cannot be marked `unsafe`.
 
     ```kairo
+    // built with --mcpu baseline
     @target("avx2")
     fn k() { }
     fn f() { k() }           // error: 'f' is not built with 'avx2'
@@ -9581,6 +9583,7 @@ group = "target"
     a function value carries no target features, so taking a function built with extra features as a value would let code without them call it.
 
     ```kairo
+    // built with --mcpu baseline
     @target("avx2")
     fn k() { }
     fn f() { var p = k }     // error: drops 'avx2'
@@ -9602,6 +9605,7 @@ group = "target"
     code that calls through a function value passes lane vectors at the level the compile line names, which a `@set_file_target` line does not raise. a function built with a higher level, or a function type that takes a vector that level cannot pass, cannot become a function value.
 
     ```kairo
+    // built with --mcpu baseline
     @target("avx")
     fn k(v: __builtin_f32x8) -> f32 { return 0.0 }
     var p: fn (__builtin_f32x8) -> f32 = k    // error
@@ -9623,6 +9627,7 @@ group = "target"
     a lane vector is passed in registers whose width depends on the CPU level. a call between two sides built at different levels, a function visible outside its file, or an imported function, that passes a vector by value would disagree with its caller on where the bytes are.
 
     ```kairo
+    // built with --mcpu baseline
     @target("avx")
     fn wide(v: __builtin_f32x8) { }
     fn f(v: __builtin_f32x8) { unsafe wide(v) }    // error: passed between 'wide' and 'f'
@@ -9663,8 +9668,13 @@ group = "target"
     on some targets a lane vector is aligned by the features its file is built with. a type that holds one, or a declaration that mentions it, shared by two files built at different levels would have two layouts.
 
     ```kairo
-    // lib.k built with 'avx', main.k without
-    struct S { v: __builtin_f32x8 }    // error in main.k
+    // on x86_64-apple-macosx; lib.k built with 'avx', main.k without
+    // lib.k
+    pub struct S { var v: __builtin_f32x8 }
+
+    // main.k
+    import self::lib
+    fn f(s: *lib::S) { }               // error in main.k
     ```
 
     ## how to fix
@@ -9966,8 +9976,8 @@ group = "ffi"
 
     ffi "c" import "fast.h"
 
-    pub fn pick() -> fn (*const f32, usize) {
-        return sum_avx2                   // error: only this level declares 'sum_avx2'
+    pub fn pick() {
+        var p = sum_avx2                  // error: only this level declares 'sum_avx2'
     }
     ```
 
@@ -10005,6 +10015,8 @@ group = "ffi"
     @set_file_target("avx2")
 
     ffi "c" import "init.h"           // error: 'init.h' runs 'setup' at load time
+
+    pub fn f() { }
     ```
 
     ## how to fix
