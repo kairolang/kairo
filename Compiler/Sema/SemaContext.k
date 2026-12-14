@@ -1315,6 +1315,21 @@ pub class SemaContext {
         return unwrap!(self.ctx->get_imm_table())
     }
 
+    /// The compile targets the Microsoft C++ ABI (an `-msvc` triple): its
+    /// parameter destruction and its bit-field layout differ from Itanium's.
+    pub fn ms_abi(self) -> bool {
+        var *ci = self.ctx->ci
+        if is_null_addr(ci) {
+            return false
+        }
+
+        if ci->target.effective_triple.size() > 0 {
+            return ci->target.effective_triple.ends_with("-msvc")
+        }
+
+        return ci->target.triple.ends_with("-msvc")
+    }
+
     /// Shorthand for the single most-requested canonical.
     pub fn builtin(self, b: BuiltinKind) -> *Type? {
         if is_null_addr(self.types) {

@@ -1445,6 +1445,20 @@ pub class LangAttrs {
         return "align"
     }
 
+    /// `@pack(N)` on a class, struct or union: every member's alignment is
+    /// capped at N, the record's alignment is the largest capped one.
+    /// `@pack(1)` is `@packed` (AttrFacts::is_packed); AttrFacts::pack_of
+    /// reads N.
+    pub static fn pack() -> string {
+        return "pack"
+    }
+
+    /// `@bitfield(N)` on a field of integer, `bool` or plain enum type: the
+    /// field takes N bits (AttrFacts::bitfield_of). It has no address.
+    pub static fn bitfield() -> string {
+        return "bitfield"
+    }
+
     /// `@overlap` on a field: a zero-sized field shares storage with the
     /// next one. ZstLowering adds it to every field the layout stores so;
     /// the record printer renders it (Speller::field_overlap).
@@ -1686,6 +1700,10 @@ pub class LangAttrs {
             } case 44 {
                 return LangAttrs::set_file_target()
             } case 45 {
+                return LangAttrs::pack()
+            } case 46 {
+                return LangAttrs::bitfield()
+            } case 47 {
                 return LangAttrs::overlap()
             } default {
                 return ""
@@ -1705,6 +1723,14 @@ pub class LangAttrs {
 
         if word == LangAttrs::align() {
             return "align(N)"
+        }
+
+        if word == LangAttrs::pack() {
+            return "pack(N)"
+        }
+
+        if word == LangAttrs::bitfield() {
+            return "bitfield(N)"
         }
 
         if word == LangAttrs::layout() {
@@ -1863,7 +1889,11 @@ pub class LangAttrs {
             return "type field var"
         }
 
-        if word == LangAttrs::overlap() {
+        if word == LangAttrs::pack() {
+            return "type"
+        }
+
+        if word == LangAttrs::bitfield() || word == LangAttrs::overlap() {
             return "field"
         }
 
@@ -2007,6 +2037,14 @@ pub class LangAttrs {
 
         if word == LangAttrs::align() {
             return "Set the minimum alignment to N bytes"
+        }
+
+        if word == LangAttrs::pack() {
+            return "Cap every member's alignment at N bytes; '@pack(1)' is '@packed'"
+        }
+
+        if word == LangAttrs::bitfield() {
+            return "Store an integer, bool or plain enum field in N bits"
         }
 
         if word == LangAttrs::overlap() {

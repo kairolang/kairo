@@ -617,8 +617,9 @@ pub class FieldOrderLint {
             return
         }
 
-        // A packed record has no padding to save.
-        if AttrFacts::is_packed(d) {
+        // A packed record has no padding to save; one with `@pack(N)` or a
+        // bit-field is laid out as its attributes ask, in declared order.
+        if AttrFacts::custom_packing(d) {
             return
         }
 

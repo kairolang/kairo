@@ -654,6 +654,7 @@ fn io_field_decl(ar: *ASTArchive, n: *Declarations::FieldDecl) {
         ar->sema_false(n->fold_pin_neg, "FieldDecl::fold_pin_neg")
         ar->sema_zero(n->fold_pin_mag, "FieldDecl::fold_pin_mag")
         ar->sema_false(n->is_bitfield, "FieldDecl::is_bitfield")
+        ar->sema_false(n->pack_capped, "FieldDecl::pack_capped")
         ar->sema_zero(
             n->cxx_alias_spellings.size() as u64,
             "FieldDecl::cxx_alias_spellings",

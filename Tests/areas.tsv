@@ -1925,6 +1925,10 @@ codegen/lanes/value_form_paths_generic.k	types.lanes	generics.instantiation,cg.t
 codegen/lanes/values.k	types.lanes	null.layout,generics.instantiation,layout.records
 codegen/layout_attrs.k	layout.records	attrs
 codegen/layout_attrs_heap.k	alloc.create	attrs,layout.records
+codegen/layout_bitfield_headers.k	layout.records	attrs,cxx.view
+codegen/layout_bitfield_msvc_run.k	layout.records	attrs,target.windows
+codegen/layout_bitfield_run.k	layout.records	attrs
+codegen/layout_pack_run.k	layout.records	attrs
 codegen/lifecycle/delayed_init.k	life.init	finally,life.destruction,move.check,stmt.bindings
 codegen/lifecycle/delayed_init_never_assigned.k	life.init	life.destruction,move.check,stmt.bindings
 codegen/lifecycle/delayed_init_tuple.k	life.init	life.destruction,move.check,tuples
@@ -4028,11 +4032,14 @@ sema/check/is_declared_errors.k	eval.if	resolve.names
 sema/check/kind_bound_check.k	iface.conformance	generics.instantiation
 sema/check/label_gate.k	sema.unsupported	flow.control
 sema/check/label_in_macro.k	flow.control	pp.macros
+sema/check/layout_bitfield_address.k	attrs	layout.records
+sema/check/layout_bitfield_zst.k	attrs	layout.records
 sema/check/layout_c.k	layout.records	attrs,diag.rendering
 sema/check/layout_c_ffi_signature.k	layout.records	ffi.declarations,attrs
 sema/check/layout_c_misuse.k	attrs	layout.records,diag.rendering
 sema/check/layout_c_nested.k	layout.records	ffi.declarations,attrs
 sema/check/layout_declared_misuse.k	attrs	layout.records,diag.rendering
+sema/check/layout_pack_bitfield_misuse.k	attrs	layout.records
 sema/check/lifecycle_facts.k	life.special-members	move.copy,move.check
 sema/check/lifecycle_instance_move.k	move.check	generics.instantiation,move.copy
 sema/check/lifecycle_instance_rules.k	life.special-members	generics.instantiation,class.virtual

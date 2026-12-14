@@ -1,7 +1,7 @@
 /// --- The Kairo Project ------------------------------ AST/AttrFacts.k --- ///
 ///
-/// What a declaration's layout attributes say: `@packed` and
-/// `@align(N)` (LangAttrs). One reading for the three places that
+/// What a declaration's layout attributes say: `@packed`, `@pack(N)`,
+/// `@align(N)` and `@bitfield(N)` (LangAttrs). One reading for the three places that
 /// act on them: Sema's layout prediction
 /// (EnumLayoutQuery::_plain_record_size), the C++ record and the
 /// C++ field / variable (Speller), so the size Kairo folds and
@@ -32,6 +32,7 @@ import AST::Context::DeclContext::{
 }
 import AST::Context::TranslationUnit::TranslationUnit
 import AST::DeclFacts::{
+    decl_fields,
     decl_pattern,
     tu_of,
 }
@@ -58,7 +59,10 @@ import AST::Node::Casting::{
     dyn_cast_if_present,
     isa,
 }
-import AST::Node::Declarations::FunctionDecl
+import AST::Node::Declarations::{
+    FieldDecl,
+    FunctionDecl,
+}
 import AST::Node::PrimaryExpressions::{
     IntegerLiteralExpr,
     NamedIdentExpr,
@@ -182,35 +186,10 @@ pub class AttrFacts {
         return AttrFacts::string_text(sl)
     }
 
-    /// The N of one `@align(N)`: a single integer literal that is a power
-    /// of two no larger than attr_max_align(); 0 for anything else.
-    pub static fn align_value(e: *AnnotationEntry?) -> u64 {
-        if e == &null || e->args.size() != 1 {
-            return 0
-        }
-
-        var *a = e->args[0]
-        if is_null_addr(a) || !isa<IntegerLiteralExpr>(a) {
-            return 0
-        }
-
-        var *lit = cast<IntegerLiteralExpr>(a)
-        if lit->imm == &null || lit->imm->big != &null || lit->imm->value_hi != 0 {
-            return 0
-        }
-
-        var v = lit->imm->value_lo
-        if v == 0 || (v & v - 1) != 0 || v > attr_max_align() {
-            return 0
-        }
-
-        return v
-    }
-
-    /// The N of an `@init_priority(N)` entry: its one integer literal,
-    /// u64::MAX when it has none (AttributeCheck reports that form), and
-    /// u64::MAX - 1 for a literal past 64 bits, which no range admits.
-    pub static fn init_priority_value(e: *AnnotationEntry?) -> u64 {
+    /// The one integer literal `e` takes: u64::MAX when it has no such
+    /// argument, u64::MAX - 1 for a literal past 64 bits. The reading
+    /// `@align`, `@pack`, `@bitfield` and `@init_priority` share.
+    pub static fn int_arg(e: *AnnotationEntry?) -> u64 {
         if e == &null || e->args.size() != 1 {
             return u64::MAX
         }
@@ -230,6 +209,25 @@ pub class AttrFacts {
         }
 
         return lit->imm->value_lo
+    }
+
+    /// The N of one `@align(N)` or `@pack(N)`: a single integer literal
+    /// that is a power of two no larger than attr_max_align(); 0 for
+    /// anything else.
+    pub static fn align_value(e: *AnnotationEntry?) -> u64 {
+        var v = AttrFacts::int_arg(e)
+        if v == 0 || (v & v - 1) != 0 || v > attr_max_align() {
+            return 0
+        }
+
+        return v
+    }
+
+    /// The N of an `@init_priority(N)` entry (int_arg): u64::MAX when it
+    /// has no literal (AttributeCheck reports that form), u64::MAX - 1 for
+    /// one past 64 bits, which no range admits.
+    pub static fn init_priority_value(e: *AnnotationEntry?) -> u64 {
+        return AttrFacts::int_arg(e)
     }
 
     /// The priority of a toolchain library's dynamic initializers: below
@@ -403,9 +401,62 @@ pub class AttrFacts {
         return e != &null && e->args.size() == 0
     }
 
-    /// `@packed` on `d` (a record).
+    /// `@packed`, or `@pack(1)`, which means the same, on `d` (a record).
     pub static fn is_packed(d: *Decl?) -> bool {
         return AttrFacts::bare(AttrFacts::find(d, LangAttrs::packed()))
+            || AttrFacts::pack_of(d) == 1
+    }
+
+    /// The N of `d`'s `@pack(N)`, or 0 when it has none (or an invalid one).
+    pub static fn pack_of(d: *Decl?) -> u64 {
+        return AttrFacts::align_value(AttrFacts::find(d, LangAttrs::pack()))
+    }
+
+    /// The alignment every member of the record `d` is capped at: 1 when
+    /// packed, N for `@pack(N)`, 0 when nothing caps it.
+    pub static fn member_cap(d: *Decl?) -> u64 {
+        if AttrFacts::is_packed(d) {
+            return 1
+        }
+
+        return AttrFacts::pack_of(d)
+    }
+
+    /// The widest `@bitfield(N)`: the widest integer a field can have.
+    pub static fn bitfield_max() -> u64 {
+        return 128
+    }
+
+    /// The N of field `d`'s `@bitfield(N)`, or 0 when it has none (or an
+    /// invalid one). The N against the field type's width is
+    /// AttributeCheck's: a wider one is an error, so nothing is laid out.
+    pub static fn bitfield_of(d: *Decl?) -> u64 {
+        var v = AttrFacts::int_arg(AttrFacts::find(d, LangAttrs::bitfield()))
+        if v == 0 || v > AttrFacts::bitfield_max() {
+            return 0
+        }
+
+        return v
+    }
+
+    /// The record `d` is laid out as its attributes pack it: `@packed`,
+    /// `@pack(N)` or a `@bitfield` field. Its fields keep their declared
+    /// order (bit-fields share storage with their neighbours), and no
+    /// order the compiler could pick saves padding.
+    pub static fn custom_packing(d: *Decl?) -> bool {
+        return AttrFacts::member_cap(d) != 0 || AttrFacts::has_bitfield(d)
+    }
+
+    /// A field of the record `d` is a `@bitfield`.
+    pub static fn has_bitfield(d: *Decl?) -> bool {
+        var fields = decl_fields(d)
+        for var i: usize = 0; i < fields.size(); ++i {
+            if !is_null_addr(fields[i]) && AttrFacts::bitfield_of(fields[i]) != 0 {
+                return true
+            }
+        }
+
+        return false
     }
 
     /// `@relocatable` on `d` (a record).
@@ -540,5 +591,28 @@ pub class AttrFacts {
         }
 
         return f"__attribute__((aligned({n}))) "
+    }
+
+    /// The C++ attribute that caps field `f` of record `owner` at
+    /// `owner`'s `@pack(N)`, with its trailing space, or "". Only a field
+    /// Sema marked (FieldDecl::pack_capped: its own alignment is above N): `packed` takes it to 1 and `aligned(N)` back up to N, the
+    /// alignment `#pragma pack(N)` gives it, on both C++ ABIs.
+    pub static fn pack_cap_attr(f: *FieldDecl, owner: *Decl) -> string {
+        var n = AttrFacts::pack_of(owner)
+        if !f->pack_capped || n < 2 {
+            return ""
+        }
+
+        return f"__attribute__((packed, aligned({n}))) "
+    }
+
+    /// ` : N` after field `f`'s declarator for its `@bitfield(N)`, or "".
+    pub static fn bitfield_suffix(f: *Decl) -> string {
+        var n = AttrFacts::bitfield_of(f)
+        if n == 0 {
+            return ""
+        }
+
+        return f" : {n}"
     }
 }

@@ -106,12 +106,16 @@ import AST::Context::DeclContext::{
 import AST::Context::InstantiationRegistry::InstanceEntry
 import AST::DeclFacts::{
     decl_extension_of,
+    decl_fields,
     decl_generic_params,
     decl_has_ffi_linkage,
     decl_is_free_fn,
     decl_is_imported,
+    decl_is_instance,
     decl_pattern,
+    decl_type_owner,
 }
+import AST::EnumNiche::enum_niche_kind
 import AST::LangItems::{
     HandlerKind,
     LangAttrs,
@@ -162,6 +166,7 @@ import AST::Node::Expressions::{
     AssignOperatorExpr,
     BinaryOperatorExpr,
     CallExpr,
+    OffsetOfExpr,
     SubscriptExpr,
     TypeCastExpr,
     UnaryOperatorExpr,
@@ -189,6 +194,7 @@ import AST::Visitor::RecursiveASTVisitor::RecursiveASTVisitor
 import AST::ZeroSized::{
     ZstFieldForm,
     ZstVerdict,
+    decl_methods_have_vtable,
     zst_field_form,
     zst_verdict,
 }
@@ -221,6 +227,7 @@ import Support::Spelling::{
     edit_distance,
     suggest_cap,
 }
+import Token::TokenKind::TokenKind
 
 /// A `@deprecated` / `@unavailable` annotation and the declaration that
 /// carries it.
@@ -657,6 +664,292 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             at,
             f"{LangAttrs::quoted(LangAttrs::align())} expects one integer literal that is a power of two, at most 268435456: '{LangAttrs::at(LangAttrs::align())}(16)'",
         )
+    }
+
+    /// `@packed` on record `d` (entry `e`) beside `other`: SC476E at the
+    /// other attribute. Two member caps contradict each other; `@packed
+    /// @align(N)` is not checked here (packed members, aligned record).
+    priv fn _check_packed_with(self, d: *Decl, e: *AnnotationEntry, const other: string) {
+        var *o? = AttrFacts::find(d, other, attr_local_table(self.sc, d))
+        if o == &null {
+            return
+        }
+
+        self._combined(unwrap!(o), other, e, LangAttrs::packed(), "record")
+    }
+
+    /// SC476E: attribute `o` (`onm`) stands beside `e` (`enm`) on one
+    /// `what`, a pair with no meaning. A fix-it removes `o`.
+    priv fn _combined(self,
+                      o:          *AnnotationEntry,
+                      const onm:  string,
+                      e:          *AnnotationEntry,
+                      const enm:  string,
+                      const what: string) {
+        var oq = LangAttrs::quoted(onm)
+        var eq = LangAttrs::quoted(enm)
+        var b = self.sc->diag->report(
+            DiagID::SC476E,
+            o->range.start,
+            f"{oq} cannot be combined with {eq} on one {what}",
+        )
+
+        b.first(o->range)
+        b.note(e->range.start, f"{eq} is here")->child_first(e->range)
+        b.remove(o->range, f"remove {oq}")
+        b.emit()
+    }
+
+    /// `@pack(N)`: on a class, struct or union; N a power of two. `@pack(1)`
+    /// is `@packed`, so it takes `@packed`'s rules. Above 1 each member
+    /// whose alignment is above N carries the cap in its C++ declaration
+    /// (EnumLayoutQuery::stamp_pack_caps), so the record must be one whose
+    /// members are all written in it, with alignments Kairo knows: no
+    /// generic parameter, no base, no virtual method (SC477E).
+    priv fn _check_pack(self, d: *Decl, e: *AnnotationEntry) {
+        var nm = LangAttrs::pack()
+        if !self._is_record(d) {
+            self._misplaced(
+                e,
+                nm,
+                "applies only to a class, struct or union",
+                d->range,
+                "declaration",
+            )
+
+            return
+        }
+
+        var n = AttrFacts::align_value(e)
+        if n == 0 {
+            var at = e->range
+            if e->args.size() == 1 && !is_null_addr(self._arg(e, 0)) {
+                at = self._arg(e, 0)->range
+            }
+
+            self._bad_arg(
+                e,
+                at,
+                f"{LangAttrs::quoted(nm)} expects one integer literal that is a power of two, at most 268435456: '{LangAttrs::at(nm)}(4)'",
+            )
+
+            return
+        }
+
+        // `@pack(1)` is `@packed`: with `@align` it means packed members in
+        // an aligned record, as `@packed @align(N)` does.
+        if n == 1 {
+            return
+        }
+
+        var why = self._pack_shape_why(d)
+        if why.is_empty() {
+            return
+        }
+
+        var b = self.sc->diag->report(
+            DiagID::SC477E,
+            e->range.start,
+            f"'{LangAttrs::at(nm)}({n})' cannot cap the members of {why}; only '{LangAttrs::at(nm)}(1)', which is '{LangAttrs::at(LangAttrs::packed())}', can",
+        )
+
+        b.first(e->range)
+        b.note(d->range.start, "the record is declared here")
+        b.emit()
+    }
+
+    /// Why record `d` cannot carry `@pack(N)` above 1, or "".
+    priv fn _pack_shape_why(self, d: *Decl) -> string {
+        if decl_generic_params(d).size() > 0 || decl_is_instance(d) {
+            return "a generic record"
+        }
+
+        var *o? = decl_type_owner(d)
+        while o != &null {
+            if decl_generic_params(o).size() > 0 || decl_is_instance(o) {
+                return "a record inside a generic record"
+            }
+
+            o = decl_type_owner(o)
+        }
+
+        var *cd? = dyn_cast<ClassDecl>(d)
+        if cd != &null && cd->derives_list.size() > 0 {
+            return "a class with a base"
+        }
+
+        if cd != &null && decl_methods_have_vtable(cd->methods) {
+            return "a class with a virtual method"
+        }
+
+        return ""
+    }
+
+    /// The builtin type a `@bitfield` field of type `t` is stored as: an
+    /// integer or `bool` itself, a plain enum's integer type. Null for any
+    /// other type, which cannot be a bit-field.
+    priv fn _bitfield_carrier(self, t: *Type?) -> *Type? {
+        if t == &null {
+            return &null
+        }
+
+        var *c? = canon_unqual(
+            if (t->canonical != &null) => (t->canonical) else => t,
+        )
+
+        var *bt? = dyn_cast_if_present<BuiltinType>(c)
+        if bt != &null {
+            if bt->lang_decl == &null
+                && (bt->builtin == BuiltinKind::Bool || bt->info()->is_integer()) {
+                return c
+            }
+
+            return &null
+        }
+
+        var *rt? = dyn_cast_if_present<RecordType>(c)
+        if rt == &null || rt->decl == &null {
+            return &null
+        }
+
+        var *en? = dyn_cast_if_present<EnumDecl>(decl_pattern(rt->decl))
+        if en == &null || en->is_adt {
+            return &null
+        }
+
+        if decl_is_imported(en) {
+            return self._bitfield_carrier(en->underlying)
+        }
+
+        return self._bitfield_carrier(self.sc->builtin(enum_niche_kind(en)))
+    }
+
+    /// `@bitfield(N)`: on a per-object field of a class, struct or union
+    /// whose type is an integer, `bool` or a plain enum (SC474E), N from 1
+    /// to the type's width in bits (`bool`'s is 1), not beside `@align`
+    /// (SC476E). In a generic record its storage is not Kairo's to lay
+    /// out, and in an `@pack(N)` record a field whose type is aligned above
+    /// N has no C++ spelling that keeps both ABIs' layouts (SC477E). A
+    /// valid one marks the field a bit-field (FieldDecl::is_bitfield).
+    priv fn _check_bitfield(self, d: *Decl, e: *AnnotationEntry) {
+        var nm   = LangAttrs::bitfield()
+        var *f?  = dyn_cast<FieldDecl>(d)
+        var *ow? = decl_type_owner(d)
+        if f == &null
+            || f->is_static()
+            || f->is_const()
+            || f->is_eval()
+            || ow == &null
+            || !self._is_record(unwrap!(ow))
+            || isa_and_present<EnumVariantDecl>(ow) {
+            self._misplaced(
+                e,
+                nm,
+                "applies only to a field of a class, struct or union that is neither 'static' nor 'const'",
+                d->range,
+                "declaration",
+            )
+
+            return
+        }
+
+        var *sd? = dyn_cast<StructDecl>(ow)
+        if sd != &null && (sd->is_adt_payload || sd->adt_of != &null) {
+            self._misplaced(
+                e,
+                nm,
+                "applies only to a field of a class, struct or union that is neither 'static' nor 'const'",
+                d->range,
+                "declaration",
+            )
+
+            return
+        }
+
+        var tn   = self._tu.str(f->type_)
+        var *bt? = self._bitfield_carrier(f->type_)
+        if bt == &null {
+            var b = self.sc->diag->report(
+                DiagID::SC474E,
+                e->range.start,
+                f"{LangAttrs::quoted(nm)} needs a field of integer, 'bool' or plain enum type, not '{tn}'",
+            )
+
+            b.first(e->range)
+            b.note(
+                f->name.range.start,
+                f"'{self.sc->ctx->get_spelling(f->name)}' has type '{tn}'",
+            )->child_first(f->name.range)
+
+            b.remove(e->range, f"remove {LangAttrs::quoted(nm)}")
+            b.emit()
+            return
+        }
+
+        var bits: u64 = if (cast<BuiltinType>(bt)->builtin == BuiltinKind::Bool) => (1) else => unwrap!(bt)->size_bits
+        var w = AttrFacts::int_arg(e)
+        if w == 0 || w > bits {
+            var at = e->range
+            if e->args.size() == 1 && !is_null_addr(self._arg(e, 0)) {
+                at = self._arg(e, 0)->range
+            }
+
+            self._bad_arg(
+                e,
+                at,
+                f"{LangAttrs::quoted(nm)} expects one integer literal from 1 to {bits}, the width of '{tn}' in bits",
+            )
+
+            return
+        }
+
+        var *al? = AttrFacts::find(
+            d,
+            LangAttrs::align(),
+            attr_local_table(self.sc, d),
+        )
+
+        if al != &null {
+            self._combined(unwrap!(al), LangAttrs::align(), e, nm, "field")
+            return
+        }
+
+        var why = self._pack_shape_why(unwrap!(ow))
+        var n   = AttrFacts::pack_of(ow)
+        var ta  = (unwrap!(bt)->align_bits / 8) as u64
+        if why.is_empty() && n > 1 && ta > n {
+            why = f"an '{LangAttrs::at(LangAttrs::pack())}({n})' record: '{tn}' is aligned to {ta}, above {n}; use a type aligned to {n} or less, or '{LangAttrs::at(LangAttrs::packed())}'"
+        } else if !why.is_empty() {
+            why = why + ": the backend lays it out, so Kairo cannot know where its bits go"
+        }
+
+        // a zero-sized field before a bit-field moves Kairo's offset but not
+        // the backend's, and C++ takes no `aligned` on a bit-field to fix it
+        if why.is_empty() {
+            var fs = decl_fields(ow)
+            for var i: usize = 0; i < fs.size(); ++i {
+                var *g = fs[i]
+                if !is_null_addr(g) && !g->is_static() && zst_verdict(g->type_) != ZstVerdict::No {
+                    why = f"a record with a zero-sized field ('{self._tu.decl_name(g)}')"
+                    break
+                }
+            }
+        }
+
+        if !why.is_empty() {
+            var b = self.sc->diag->report(
+                DiagID::SC477E,
+                e->range.start,
+                f"{LangAttrs::quoted(nm)} is not supported on a field of {why}",
+            )
+
+            b.first(e->range)
+            b.note(unwrap!(ow)->range.start, "the record is declared here")
+            b.emit()
+            return
+        }
+
+        f->is_bitfield = true
     }
 
     /// `@overlap`: on a field each object stores, of a record that is not
@@ -1838,8 +2131,20 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
                     e->range,
                     LangAttrs::quoted(nm) + " takes no arguments",
                 )
+            } else if nm == LangAttrs::packed() {
+                self._check_packed_with(d, e, LangAttrs::pack())
             }
 
+            return
+        }
+
+        if nm == LangAttrs::pack() {
+            self._check_pack(d, e)
+            return
+        }
+
+        if nm == LangAttrs::bitfield() {
+            self._check_bitfield(d, e)
             return
         }
 
@@ -1991,6 +2296,13 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             if ue != &null {
                 self._unavail_at.push(n->range)
                 self._check_unavailable_virtual(n, unwrap!(ue))
+            }
+
+            // Past every TU's typing, so each field's alignment is known;
+            // before codegen and `--emit-headers`, which spell the caps.
+            // A record _check_pack refused (SC477E) is not capped again.
+            if self._is_record(n) && self._pack_shape_why(n).is_empty() {
+                EnumLayoutQuery(self.sc).stamp_pack_caps(n)
             }
 
             return true
@@ -2366,7 +2678,57 @@ pub class AttributeCheck derives RecursiveASTVisitor<AttributeCheck> {
             self._use(n->resolved_op, n->op_token.range)
         }
 
+        // `&x`, `const &x`, `unsafe &x`, an `@inout` argument's marker and
+        // the object form of `offsetof`, whose address it is.
+        if self._mode == 2 && n->op_token.kind == TokenKind::OpAmp {
+            self._bitfield_address(n->operand, n->range)
+        }
+
         return true
+    }
+
+    /// The type form of `offsetof`: a byte offset, which a bit-field has
+    /// none of. The object form is its `&operand` (above).
+    fn visit_offset_of_expr(self, n: *OffsetOfExpr) -> bool {
+        if self._mode == 2 && n->addr == &null {
+            self._bitfield_address(n->operand, n->range)
+        }
+
+        return true
+    }
+
+    /// SC475E when `e` names a `@bitfield` field (`s.f`, `p->f`, a bare
+    /// `f` in a method): C++ gives a bit-field no address, so no pointer,
+    /// reference or `@inout` argument reaches one.
+    priv fn _bitfield_address(self, e: *Expr?, at: SourceRange) {
+        var *x?              = self._tu.strip_parens(e)
+        var fd:  *FieldDecl? = null
+        var *ch?             = dyn_cast_if_present<ChainExpr>(x)
+        if ch != &null && ch->steps.size() > 0 {
+            fd = dyn_cast_if_present<FieldDecl>(
+                ch->steps.get(ch->steps.size() - 1)->resolved_decl,
+            )
+        }
+
+        var *ni? = dyn_cast_if_present<NamedIdentExpr>(x)
+        if ni != &null {
+            fd = dyn_cast_if_present<FieldDecl>(ni->resolved_decl)
+        }
+
+        if fd == &null || AttrFacts::bitfield_of(fd) == 0 {
+            return
+        }
+
+        var nm = self.sc->ctx->get_spelling(unwrap!(fd)->name)
+        var b = self.sc->diag->report(
+            DiagID::SC475E,
+            at.start,
+            f"'{nm}' is a '{LangAttrs::at(LangAttrs::bitfield())}' field and has no address",
+        )
+
+        b.first(at)
+        b.note(unwrap!(fd)->name.range.start, f"'{nm}' is declared here")
+        b.emit()
     }
 
     /// `x[i]` through a user `op []`: the warning sits on the `[`, which

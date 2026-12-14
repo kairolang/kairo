@@ -1536,14 +1536,24 @@ pub class EnumLayoutQuery {
 
     /// The size and alignment of the plain record `d`, its per-object
     /// `fields` laid out in `order`, each with its own size and natural
-    /// alignment. `@packed` / `@align(N)` (AttrFacts) apply as clang lays
-    /// out the `__attribute__((packed, aligned(N)))` Speller writes: a
-    /// packed record's members sit at alignment 1 unless a member's own
-    /// `@align` says otherwise; a member's `@align` raises its alignment
-    /// (in a packed record it IS its alignment); the record's `@align`
-    /// raises the whole, and the size rounds up to it. Where `fields[field]`
-    /// starts goes to `at` when both are given; every field's offset, and
-    /// the first stored one the backend puts elsewhere, to `walk`.
+    /// alignment. The attributes apply as clang lays out what Speller
+    /// writes for them:
+    ///
+    ///   - a member's alignment is capped at the record's member_cap (1
+    ///     for `@packed` / `@pack(1)`, N for `@pack(N)`), then raised to its
+    ///     own `@align`; the record's `@align` raises the whole, and the
+    ///     size rounds up to the record's alignment;
+    ///   - a `@bitfield(N)` field takes N bits of a storage unit of its
+    ///     type. Itanium: it starts at the next free bit, or at the next
+    ///     unit boundary of its alignment when it would cross one (never
+    ///     when packed). Microsoft: it shares the open unit only when the
+    ///     unit is of the same size and has N bits left, else it opens a
+    ///     new one at its alignment. The field after a bit-field starts at
+    ///     the next byte (Itanium) or after the unit (Microsoft).
+    ///
+    /// Where `fields[field]` starts goes to `at` when both are given (a
+    /// bit-field's is the byte its first bit is in); every field's offset,
+    /// and the first stored one the backend puts elsewhere, to `walk`.
     priv fn _record_extent(self,
                            d:            *Decl,
                            const fields: [*Declarations::FieldDecl],
@@ -1552,13 +1562,16 @@ pub class EnumLayoutQuery {
                            const aligns: [u64],
                            size:         *u64,
                            align:        *u64,
-                           field:        usize    = usize::MAX,
-                           at:           *u64?    = null,
+                           field:        usize     = usize::MAX,
+                           at:           *u64?     = null,
                            walk:         *ZstWalk? = null) {
-        var packed     = AttrFacts::is_packed(d)
-        var want       = AttrFacts::align_of(d)
-        var off:   u64 = 0
-        var al:    u64 = 1
+        var cap       = AttrFacts::member_cap(d)
+        var want      = AttrFacts::align_of(d)
+        var ms        = self.sc->ms_abi()
+        var bits: u64 = 0 // the end of what is laid out, in bits
+        var unit: u64 = 0 // Microsoft: the open bit-field unit's size, 0 for none
+        var left: u64 = 0 // Microsoft: the bits still free in it
+        var al:   u64 = 1
         // the backend's offset: a zero-sized member (size 0 here, so
         // [[no_unique_address]]) never moves it
         var boff: u64   = 0
@@ -1577,25 +1590,60 @@ pub class EnumLayoutQuery {
             var k   = order[i]
             var fa  = aligns[k]
             var fal = AttrFacts::align_of(fields[k])
-            if packed {
-                fa = if (fal != 0) => (fal) else => 1
-            } else if fal > fa {
+            if cap != 0 && fa > cap {
+                fa = cap
+            }
+
+            if fal > fa {
                 fa = fal
             }
 
-            off = self._round(off, fa)
-            if k == field && at != &null {
-                *at = off
+            var w        = AttrFacts::bitfield_of(fields[k])
+            var start    = bits
+            var unit_end = self._round((bits + 7) / 8, fa) + sizes[k]
+            if w == 0 {
+                unit  = 0
+                start = (unit_end - sizes[k]) * 8
+                bits  = unit_end * 8
+            } else if ms {
+                if unit == sizes[k] && w <= left {
+                    start = bits - left
+                    left -= w
+                } else {
+                    start = (unit_end - sizes[k]) * 8
+                    bits  = unit_end * 8
+                    unit  = sizes[k]
+                    left  = sizes[k] * 8 - w
+                }
+            } else {
+                if cap != 1 && bits % (fa * 8) + w > sizes[k] * 8 {
+                    bits = self._round(bits, fa * 8)
+                }
+
+                start = bits
+                bits += w
             }
 
+            if k == field && at != &null {
+                *at = start / 8
+            }
+
+            // a zero-sized field is never a bit-field: `off` is a byte offset
+            var off = start / 8
             if walk != &null {
-                var *w = unwrap!(walk)
-                w->offs[k] = off
+                var *wk = unwrap!(walk)
+                wk->offs[k] = off
                 if sizes[k] == 0 {
                     if fa > zal {
                         zal = fa
                         zk  = k
                     }
+                } else if w != 0 {
+                    // a bit-field sits where Kairo's bits say on both sides
+                    // (no zero-sized field shares its record, SC477E)
+                    boff = (bits + 7) / 8
+                    zal  = 0
+                    zk   = usize::MAX
                 } else {
                     // equal up to the first zero-sized field that rounds
                     // `off` up, so that field is one since the last stored
@@ -1604,7 +1652,7 @@ pub class EnumLayoutQuery {
                     // record's is the run's widest wherever it is needed
                     var b       = self._round(boff, fa)
                     var st: u64 = 0
-                    if w->pattern {
+                    if wk->pattern {
                         var run = self.zst_run_before(fields, k)
                         for var r: usize = 0; r < run.size(); ++r {
                             if aligns[run[r]] > st {
@@ -1612,19 +1660,19 @@ pub class EnumLayoutQuery {
                             }
                         }
                     } else if b != off {
-                        st         = zal
-                        w->need[k] = zal
+                        st          = zal
+                        wk->need[k] = zal
                     }
 
                     if st > fa {
                         b = self._round(boff, st)
                     }
 
-                    if b != off && w->skewed == usize::MAX {
-                        w->skewed    = k
-                        w->zst       = zk
-                        w->zst_align = zal
-                        w->backend   = b
+                    if b != off && wk->skewed == usize::MAX {
+                        wk->skewed    = k
+                        wk->zst       = zk
+                        wk->zst_align = zal
+                        wk->backend   = b
                     }
 
                     boff = b + sizes[k]
@@ -1633,7 +1681,6 @@ pub class EnumLayoutQuery {
                 }
             }
 
-            off += sizes[k]
             if fa > al {
                 al = fa
             }
@@ -1643,8 +1690,8 @@ pub class EnumLayoutQuery {
             al = want
         }
 
-        *size = self._round(self._cxx_floor(zst_record_eligible(d), off), al)
-
+        var end = (bits + 7) / 8
+        *size  = self._round(self._cxx_floor(zst_record_eligible(d), end), al)
         *align = al
     }
 
@@ -1780,7 +1827,7 @@ pub class EnumLayoutQuery {
         // What keeps the declared order whatever the sizes are.
         var movable = !d->is_implicit
             && !decl_has_ffi_linkage(d)
-            && !AttrFacts::is_packed(d)
+            && !AttrFacts::custom_packing(d)
             && AttrFacts::align_of(d) == 0
             && !AttrFacts::keeps_declared_order(d)
             && !self._in_generic(d)
@@ -1867,6 +1914,49 @@ pub class EnumLayoutQuery {
         }
 
         return plan
+    }
+
+    /// Marks each field of the record `d` whose own alignment is above
+    /// `d`'s `@pack(N)`, N above 1 (FieldDecl::pack_capped): the C++ field
+    /// carries the cap (AttrFacts::pack_cap_attr), and every other field
+    /// is already aligned to N or less. A field whose alignment is not
+    /// known here could not be capped: SC477E, never a record laid out
+    /// without its cap. AttributeCheck calls it past every TU's typing,
+    /// and has refused the records whose members are not all their own
+    /// fields (a base, a vtable) and the generic ones.
+    pub fn stamp_pack_caps(self, d: *Decl) {
+        var n = AttrFacts::pack_of(d)
+        if n < 2 {
+            return
+        }
+
+        var fields = decl_fields(d)
+        for var i: usize = 0; i < fields.size(); ++i {
+            var *f = fields[i]
+            if is_null_addr(f) || f->is_static() {
+                continue
+            }
+
+            var fs: u64 = 0
+            var fa: u64 = 0
+            if f->is_anonymous_union || !self.size_of(f->type_, &fs, &fa) {
+                var nm = self.sc->ctx->get_spelling(f->name)
+                var b = self.sc->diag->report(
+                    DiagID::SC477E,
+                    f->range.start,
+                    f"'@pack({n})' cannot cap field '{nm}': its alignment is not known where the record is declared",
+                )
+
+                b.first(f->range)
+                b.note(d->range.start, "the record is declared here")
+                b.emit()
+                continue
+            }
+
+            if fa > n {
+                f->pack_capped = true
+            }
+        }
     }
 
     /// `plan` for a record that keeps its declared order: the order
@@ -2784,6 +2874,12 @@ pub class EnumLayoutQuery {
         }
 
         if sd == &null && cd == &null && ud == &null {
+            return clang::QualType()
+        }
+
+        // A twin carries no bit-field width and no cap of `@pack(N)` above
+        // 1, so it would answer another layout: no answer.
+        if AttrFacts::pack_of(pat) > 1 || AttrFacts::has_bitfield(pat) {
             return clang::QualType()
         }
 

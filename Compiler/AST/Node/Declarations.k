@@ -1476,10 +1476,15 @@ pub class FieldDecl derives Decl {
     pub var fold_pin:     u8   = 0
     pub var fold_pin_neg: bool = false
     pub var fold_pin_mag: u64  = 0
-    /// An imported C / C++ bit-field (DeclImport): no reference can bind it,
-    /// so a place written through it is re-read through its object instead
-    /// (EmitIR's compound forms, SequenceLowering). Kairo declares none.
+    /// A bit-field: imported from C / C++ (DeclImport), or a Kairo field
+    /// with a valid `@bitfield(N)` (AttributeCheck). No reference can bind
+    /// it, so a place written through it is re-read through its object
+    /// instead (EmitIR's compound forms, SequenceLowering).
     pub var is_bitfield: bool = false
+    /// The owning record's `@pack(N)` caps this field: its own alignment is
+    /// above N (EnumLayoutQuery::stamp_pack_caps, once every type is laid
+    /// out). The C++ field carries the cap (AttrFacts::pack_cap_attr).
+    pub var pack_capped: bool = false
     /// An imported field's header spellings where Kairo's spelling of a C
     /// integer alias names another C type (`UINTN` is `unsigned long long`,
     /// Kairo's u64 `unsigned long` on riscv64), for EmitIR's casts. Empty

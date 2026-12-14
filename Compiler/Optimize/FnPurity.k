@@ -1220,9 +1220,8 @@ pub class FnPurityCheck derives RecursiveASTVisitor<FnPurityCheck> {
     /// parameter is destroyed by the caller; under the Microsoft one the
     /// callee destroys every parameter.
     priv fn _params_destroyed(self, f: *FunctionDecl) {
-        var *lc = lifecycle_of(self.sc)
-        var *ci = self.sc->ctx->ci
-        var ms_abi = !is_null_addr(ci) && ci->target.effective_triple.ends_with("-msvc")
+        var *lc    = lifecycle_of(self.sc)
+        var ms_abi = self.sc->ms_abi()
         for var i: usize = 0; i < f->params.size(); ++i {
             var *p = f->params[i]
             // A by-value parameter the body ends (ParamOwner) is the
