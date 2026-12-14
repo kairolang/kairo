@@ -163,20 +163,20 @@ The preprocessor runs once per compilation, over the entry file and every file t
 
 ### Import graph
 
-The import statements of each file are read first, and each path is resolved ([Imports.md](Imports.md#path-resolution)). An import that closes a cycle is reported at that import, with a note at each import of the cycle: R058W by default, and R058E under `-fno-import-cycles`, which stops the build after parsing. A cycle inside the builtin library is not reported. Sema compiles a cycle as one group ([Pipeline.md](Pipeline.md#compilation-phases)). An import chain deeper than `--cmax-import-depth` (default 512) is R019E.
+The import statements of each file are read first, and each path is resolved ([Imports.md](Imports.md#path-resolution)). An import that closes a cycle is reported at that import, with a note at each import of the cycle. Every import that lies on a cycle is on at least one reported cycle: an import that no earlier report passes through gets a report of its own, at that import, along the shortest cycle through it. The report is R058W by default, and R058E under `-fno-import-cycles`, which stops the build after parsing. A cycle inside the builtin library is not reported. Sema compiles a cycle as one group ([Pipeline.md](Pipeline.md#compilation-phases)). An import chain deeper than `--cmax-import-depth` (default 512) is R019E.
 
 Some imports are added that no file wrote:
 
 | Import | Condition |
 |---|---|
-| from the entry file to the builtin library | unless `--no-builtins` or `--freestanding`; `--prelude <file>` puts that file in its place |
+| from the entry file to the builtin library | unless `--no-builtins`; `--prelude <file>` puts that file in its place |
 | from the entry file to each `--force-include` file | always |
 | from each file that uses an allocation attribute to the library's allocation module | with the default prelude only |
 | from every file outside the builtin library to the builtin library | so that builtin macros are defined before any file expands one |
 
 ### Walk
 
-A file is preprocessed after every file it imports. The files of an import cycle are lexed in full first, and their module-level macro definitions are registered, so every file of the cycle sees every module-level macro that the cycle defines.
+A file is preprocessed after every file it imports. Import cycles form strongly connected groups of files. Each group is lexed in full before any file of it is walked, and the module-level macro definitions of the group are registered then, so every file of the group sees every module-level macro that the group defines. A macro that a file re-exports with `pub import` around a cycle resolves the same at any thread count and in any scan order.
 
 Each token of a file is handled by its kind:
 

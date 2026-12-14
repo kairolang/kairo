@@ -21,6 +21,8 @@ A batch has one link. It holds, in this order:
 
 An object that two inputs share is linked once. The list is what the run emitted and never the contents of a directory: a `--cache-dir` that is used again can hold objects of modules that are gone.
 
+The link reserves the main thread's stack. A target with an OS gets 8 MiB on ELF and PE and 1 MiB on wasm32, in every executable and in every shared library; Mach-O gets no reservation unless `--stack-size` names one, since the start-up code raises the soft limit to the same size instead. A target with no OS takes the stack of its image. `--stack-size=<bytes>` (`K` and `M` suffixes) replaces the size, `--stack-size=0` leaves the choice to the linker, and `--wasm-stack-size` wins on wasm32.
+
 On a MinGW target, `-l winpthread` is added when a Kairo file imported `pthread.h` and the user named neither `winpthread` nor `pthread`.
 
 After a successful link in the floor mode ([Driver.md](Driver.md#sysroot-selection)), against a sysroot whose manifest names its glibc, one warning is given for each shared library of the host that needs a newer version of a glibc symbol, and it names the glibc that the program now needs to run.
@@ -30,6 +32,12 @@ An optimized build, `-O1` and above, links with safe identical code folding by d
 An optimized build also drops unreferenced sections: `-fgc-sections` is on by default at `-O1`, `-O2`, `-O3`, `-Os` and `-Oz` and off at `-O0` and `-Og`, and `-fno-gc-sections` turns it off. It is `--gc-sections` on ELF, MinGW and WebAssembly, `-dead_strip` on Mach-O and `-opt:ref` on COFF. While it is on, a Kairo file is compiled with a section per function and per global, because a file in one section has nothing to drop; C and C++ inputs keep clang's layout.
 
 A program file that writes `@set_global_allocator(A)` defines the C symbols of the global allocator ([Interop.md](Interop.md)). The runtime's own definitions of them are weak, so the program's win the link. A second file of the program that sets the global allocator, when no earlier check caught it ([Driver.md](Driver.md#batch-execution)), is reported at the link as one L002E error, "the global allocator is set twice".
+
+### Link-time optimization
+
+`-O3` links with thin and `-O4` with full link-time optimization; `--lto` overrides the level. Every object the build compiles is then LLVM bitcode: the Kairo files, the runtime, and the C and C++ inputs. The linker optimizes them at the build's level. A run that does not link writes native objects unless `--lto` is given. It is built only for ELF targets with an operating system and its C library: Mach-O and MinGW run initializers in link order, which a link-time-optimized object does not keep, and with no C library the memory functions are the os layer's own. On every other target `-O3` and `-O4` link native objects, and an explicit `--lto` is U001W. Initializer priorities are kept, so [Initialization order](#initialization-order) holds.
+
+`-O4` also links with the linker's own `-O3` on ELF and Mach-O, passes `--branch-to-branch` on ELF, strips the output unless `-g` is given, and turns on whole-program devirtualization and `-fstrict-vtable-pointers`. Whole-program devirtualization is off for `--shared`, `--export-dynamic`, `--emit-headers`, `-fno-rtti` and thin link-time optimization. On ELF `-O4` also uses `-fno-plt` unless `-fplt` is given, and RELR relative relocations on the bundled musl and on glibc 2.36 and later.
 
 ### Output shapes
 
@@ -42,6 +50,8 @@ A program file that writes `@set_global_allocator(A)` defines the C symbols of t
 | WebAssembly | on WASI, a command module by default | rejected | no effect |
 
 A sysroot whose manifest says `static = true` makes every ELF link static and `--shared` an error ([SysRoot.md](SysRoot.md#sysroottoml)).
+
+An ELF executable that has no start code, no C library and no shared object links static, with no interpreter. This holds for a `kcc` executable linked with `-nostdlib` as well, where clang links a dynamic one.
 
 Further rules by format:
 
@@ -74,6 +84,10 @@ The initializers of globals run before `main` in this order:
 
 The program's arguments are recorded before any global initializer runs, so a global's initializer may read them. On a hosted target the record is the first initializer of the link.
 
+## WASI preview 2
+
+A `wasm32-wasip2` link produces a component. The core module is linked with `wasm-ld` and wrapped by `wasm-component-ld`, which receives the `wasm-ld` path and, for a command, the sysroot's `wit/command.wit` type. The tool is found in this order: `$KAIRO_WASM_COMPONENT_LD` when it names a file, the toolchain's `bin/`, then `PATH`. Without one the link is an error naming the places searched; a dry run (`--print-jobs`) still prints the line. A release ships `wasm-component-ld` in `bin/`, and `wasm-ld` as an alias of `kld`.
+
 ## Sysroots
 
 The driver resolves the target and picks the sysroot ([Driver.md](Driver.md#sysroot-selection)). The link then finds everything for that target in the sysroot, from the file system and the environment. What it cannot find is reported and never guessed. Only ELF, Mach-O, COFF and WebAssembly objects link.
@@ -94,7 +108,13 @@ A manifest whose `triple` names another target, or none of whose `lib_dirs` exis
 
 ### Freestanding runtime
 
-Under `--freestanding` no start code and no library runtime are linked. On UEFI and on x86 with no operating system the os layer's runtime is linked in their place, as lazy members that join the link only when a symbol they define is used: the memory functions, the division fault and the crash output (the firmware console on UEFI, COM1 and port `0xE9` on x86). It is the default handler of [SemanticChecks.md](SemanticChecks.md#program-handlers): a `@crash_handler`, `@signal_handler` or `@oom_handler` of the program replaces it, and `--no-oslib` removes it. The os layer's C library functions (`memcpy`, `memmove`, `memset`, `memcmp`, `strlen`, `abort`, `atexit`, `__cxa_atexit`) are weak definitions, so a program's own definition of one takes precedence. CPU faults are not routed under `--freestanding`, since no start code installs the vectors. The compiler runtime's helpers are not linked.
+Under `--freestanding` the link takes the runtime of the target's own build, with the os layer's free-standing start code as the entry where no C startup is linked. With no builtin library (`--no-builtins`) and the os layer kept, on UEFI and on x86, aarch64 and riscv64 with no operating system the os layer's runtime is linked as lazy members that join the link only when a symbol they define is used: the memory functions, the fault entry and the crash output (the firmware console on UEFI, COM1 and port `0xE9` on x86, the UART of the virt board). It is the default handler of [SemanticChecks.md](SemanticChecks.md#program-handlers): a `@crash_handler`, `@signal_handler` or `@oom_handler` of the program replaces it, and `--no-oslib` removes it. The os layer's C library functions (`memcpy`, `memmove`, `memset`, `memcmp`, `strlen`, `abort`, `atexit`, `__cxa_atexit`) are weak definitions, so a program's own definition of one takes precedence. With no builtin library the compiler runtime's helpers are not linked.
+
+The entry is the os layer's start code, which does what a loader and a C runtime do before `main` on an operating system: with no operating system it installs the fault vectors; it gives the main thread its thread-local storage and points the thread register at it; it runs the static constructors; then it calls `main` (`efi_main` on UEFI) and sends its status out the way the target has: back to the image's start code with no operating system on x86, which halts; the power-off of the virt board; back to firmware on UEFI; the `exit_group` system call on Linux. The start code is the entry on x86, aarch64 and riscv64 with no operating system, on x86 UEFI, and on x86_64, i686, aarch64, riscv64 and loongarch64 Linux. aarch64, riscv64 and loongarch64 UEFI enter at the UEFI start code, which does the same. An `--entry` naming another symbol keeps that entry and links no start code, and so do `--no-oslib` and 16-bit code other than `--image=flat`, which reaches its statics with 16-bit addresses (a boot sector has no room for the start code either). On x86 Linux the thread register belongs to the operating system, which a program in user mode cannot set, so the start code sets none.
+
+On ELF, where the start code sets the thread register, the link names the bounds and the alignment of the thread-local template (`.tdata` and `.tbss`) for it, since an image has no program headers to read them from at run time, and reserves the main thread's block in zero-initialized memory: in the image's `.bss` under `--image`, after `.bss` otherwise. The block holds the template's copy and what the thread register points at on every layout of the target. On COFF the block is in the start code's frame. The scheduler of a build that links the os layer's whole runtime reads the same bounds.
+
+With neither the builtin library nor the os layer in the build (`--no-builtins --no-oslib --no-syslib --no-stdlib`), no runtime is compiled, whichever library roots the command line names, since nothing calls into one. A program on a machine with no operating system then defines a `@crash_handler` (SC392E). An x86_64 `--image=multiboot2` image still links the os layer's 32-bit entry code, which its linker script names.
 
 ### Runtime choice
 

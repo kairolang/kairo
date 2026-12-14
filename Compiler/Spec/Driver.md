@@ -73,6 +73,8 @@ The runtime is the C and C++ sources in the `rt` directory beside the builtin li
 
 `--kairo-lib`, which `kcc` sets when it links, links builtin, std and the runtime from a library that the driver makes on first use, once per target and set of options, and kept under the cache root. Its objects are linked lazily, so a run's own copy of builtin wins ([Linking.md](Linking.md)).
 
+The driver defines `__KAIRO_STACK_SIZE__`, the stack size in bytes that the program is built for, for Kairo files (`__KAIRO_STACK_SIZE__!`) and for the runtime's C sources. It is the size that [Linking.md](Linking.md) reserves, `--stack-size` included, and it is undefined where no size is fixed. The library for one stack size is not reused for another.
+
 The cache root is `$KAIRO_CACHE_DIR`, else `$XDG_CACHE_HOME/kairo`, else `~/.cache/kairo`, else `%LOCALAPPDATA%/kairo`. With no root, nothing is cached. `$KAIRO_OBJECT_STORE` names the object store's directory on its own; `--cache-dir` takes precedence over it, and the library, runtime and link-time-optimisation caches stay under the root. The object store under the root is shared by every project of the user, and by `kairo` and `kcc` of one compiler build; another build never reads an object this one stored. A header of the program is keyed by its whole path there, and by its file name under `--cache-dir`, so a `--cache-dir` store may be moved with its project. A stored object ends in its length and a hash, and one that does not match is a miss. A hit refreshes an entry; an entry unused for 30 days is removed, and past 2 GiB the least recently used go first. A compile that expands `__DATE__`, `__TIME__` or `__TIMESTAMP__` is neither fetched from nor stored in the store, unless `-source-date-epoch` fixes them. `--no-cache`, or `KAIRO_NO_CACHE=1` in the environment of `kairo`, `kcc`, `kld` or `ksys`, acts as no root and also skips the `--cache-dir` object cache and the incremental records: nothing persistent is read or written.
 
 ### The heap behind malloc and operator new
@@ -105,9 +107,17 @@ Several letters have meanings of Kairo's own:
 
 A flag that changes a language rule, such as `-fno-implicit-conv`, `-fcxx-implicit-conv` or `-fno-strict-cxx-moves`, applies to the user's files only. The builtin and standard libraries compile in one fixed mode, whatever the user passes. `-fno-infer-purity` is the exception: it turns inference off in the libraries as well.
 
+### Code-generating words
+
+The words of the command line that change generated code (`-fPIE`, `-fpic`, `-fsanitize*`, `-fopenmp*`, `-fno-builtin*`, `-mmcu`, and `-ffreestanding`, which means `-fno-builtin`) apply to the Kairo files of the build as well as to C and C++ inputs ([Codegen.md](Codegen.md#model)).
+
+### Optimization levels
+
+`-O0` to `-O3`, `-Os`, `-Oz` and `-Og` are clang's levels; `-O` and `-Og` are `-O1`. `-O3` links with thin link-time optimization. `-O4` compiles as `-O3` and links with full link-time optimization, whole-program devirtualization and `--branch-to-branch` ([Linking.md](Linking.md#link-time-optimization)); it assumes that C++ inputs follow C++'s rules for reusing the storage of a polymorphic object. An explicit `--lto=off|thin|full` wins over the level. `kcc` keeps clang's levels: its `-O4` is `-O3`, and it builds no link-time optimization unless `-Xkairo --lto` asks.
+
 ### Flags with no effect
 
-A flag that is accepted but has no effect is U005W, once per flag. `--help-hidden` lists those flags, marked `[not implemented]`, and the internal flags, marked `[internal]`.
+A flag that is accepted but has no effect is U005W, once per flag. `--help-hidden` lists those flags, marked `[not implemented]`, and the internal flags, marked `[internal]`. `--help` and `--help-hidden` print the flags under headings, the common flags first in each; `--help-hidden` adds the internal flags (compiler-development dumps and test switches) and the flags with no effect.
 
 ### Pipeline control
 
@@ -179,7 +189,9 @@ An installed tree runs with no root flags. Everything is found relative to the t
 
 ### Root discovery
 
-A root that no flag gives is discovered. A flag always wins. A given `--resource-dir` is also searched for `builtin/` and `std/`, before the layout. No builtin root is searched under `--no-builtins` or `--freestanding`; a root `--builtins-dir` names is still registered. No os, sys or std root is registered under `--no-oslib`, `--no-syslib` or `--no-stdlib`, with or without its directory flag, and no std root under `--freestanding`. The libraries are layers, builtin, os, sys, std, each built on the ones before it. A flag that takes a layer out needs the flags of every layer after it; a missing one is U031E, which names the flags to add. The `--no-builtins` that `--freestanding` implies is exempt. On a target with an operating system other than UEFI, a run that links Kairo code with `--no-default-libs` or `--no-crt` while builtin is in the build is U032W, which names what the program supplies.
+A root that no flag gives is discovered. A flag always wins. A given `--resource-dir` is also searched for `builtin/` and `std/`, before the layout. No builtin root is searched under `--no-builtins`; a root `--builtins-dir` names is still registered. No os, sys or std root is registered under `--no-oslib`, `--no-syslib` or `--no-stdlib`, with or without its directory flag. The libraries are layers, builtin, os, sys, std, each built on the ones before it. A flag that takes a layer out needs the flags of every layer after it, except that `--no-builtins` may keep os, which is written without the builtin library; a missing flag is U031E, which names the flags to add. On a target with an operating system other than UEFI, a run that links Kairo code with `--no-default-libs` or `--no-crt` while builtin is in the build is U032W, which names what the program supplies.
+
+`--freestanding` takes no library out and implies none of `--no-builtins`, `--no-oslib`, `--no-syslib`, `--no-stdlib`, `--no-crt` or `--no-default-libs`. It means the program assumes no operating system: C and C++ inputs are compiled freestanding, C++ exceptions are off unless `-fexceptions` asks for them, no sysroot is required, and where no C startup is linked (a target with no operating system, UEFI, or `--no-crt`) the entry is the os layer's start code. The bare build is the explicit set `--no-builtins --no-oslib --no-syslib --no-stdlib --no-crt --no-default-libs`.
 
 Between the flag and the layout comes the library that an input lies in. A Kairo input whose nearest pinned `module.k`, walking up from its directory, says `module builtin` or `module kairo::std` makes that directory the builtin or std root, so a file of a checkout of the standard library is checked against that checkout and not against the installed copy ([Imports.md](Imports.md#the-std-and-builtin-roots)). Directories compare by real path. Inputs in two different copies of one library select nothing. When one library is selected in this way, the directory beside it whose `module.k` pins the other library becomes the root of that library. A flag for a library still wins for that library. The runtime's directory follows the builtin root.
 
@@ -196,7 +208,7 @@ The sysroot is chosen as follows:
 - `--sysroot` without `--target`: that directory, as given.
 - No bundle and no `--sysroot`: the cache of the sysroot generator, and then a build by the generator in the same process ([SysRoot.md](SysRoot.md)). A refusal is P009E and exit status 2, and `--no-sysroot-build` turns a missing root into that refusal. A build that fails is P010E and exit status 3. `--help`, `--version`, `--explain` and the info queries start no such build.
 
-P008W is reported when no sysroot was found or the given one is not a directory, unless `--freestanding` asked for none or `--macos-sdk` stands in for one. For an Apple or MSVC target on a host of another operating system, the missing sysroot is P008E ([SysRoot.md](SysRoot.md#sdk-families)).
+P008W is reported when no sysroot was found or the given one is not a directory, unless `--freestanding` asked for none or `--macos-sdk` stands in for one. A sysroot built by `ksys` is found under `--freestanding` as it is otherwise. For an Apple or MSVC target on a host of another operating system, the missing sysroot is P008E ([SysRoot.md](SysRoot.md#sdk-families)).
 
 How far the host's own headers and libraries are used depends on the mode:
 

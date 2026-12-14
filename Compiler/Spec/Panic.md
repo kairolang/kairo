@@ -14,7 +14,7 @@ User code never names the result type: a written `Panic<...>` is SC116E, with a 
 
 The `Err` variants use the pack-expanded variant form `V { ... }...`: one variant per element of a pack, told apart by payload type. The form is a general language feature. It is allowed on the last variant only, it has no niche, and equal elements are deduplicated where the type is formed.
 
-With no payload aligned above 8 bytes, a result is 8 bytes larger than the widest of `T` and the error types, rounded to its alignment; a payload with a larger alignment moves the payloads to that alignment. On x86-64 SysV a result is returned in two registers only while every payload is at most 8 bytes, so one wide error type moves every function that returns that set to a return in memory. OPT002R reports this where the set is first formed in a TU and names the widest payload. There is no remark for a set first formed in a file of the builtin library, for a set with an element that has no identifier, or for a result whose size Sema does not compute.
+With no payload aligned above 8 bytes, a result is 8 bytes larger than the widest of `T` and the error types, rounded to its alignment; a payload with a larger alignment moves the payloads to that alignment. On x86-64 SysV a result is returned in two registers only while every payload is at most 8 bytes, so one wide error type moves every function that returns that set to a return in memory. OPT002R reports this where the set is first formed in a TU and names the widest payload. There is no remark for a set first formed in a file of the builtin library, for a set with an element that has no identifier, or for a result whose size Sema does not compute. Each error type in such a set that is larger than 8 bytes is SC001W at the same place, with a note at the type's declaration, under the same exclusions.
 
 ### Canonical sets
 
@@ -125,7 +125,7 @@ Sets have no subtyping: an element is an exact type. `catch e: Base` does not ca
 
 An expression arm may leave: `=> return [v]`, `=> break [label]` and `=> continue [label]`. An arm of type `!`, a `crash!()` or a call of a `-> !` function included, is executed as a statement and is never stored as the value of the arm.
 
-A `finally` is never attached to a `try`: it is registered where it stands and runs when its block exits. A `finally` whose previous sibling in its block is a `try` is therefore SC211W, since an early exit from the `try` skips it. The warning has notes at the closing brace of the block and at the `try`, and a further note suggests placing the `finally` above the `try`. `} finally {` and a `finally` on the next line both warn. A `finally` outside a function body is SC239E. The body of a `finally` holds no `return`, `yield` or `panic`, and no `break` or `continue` of a loop outside it (SC014E); a closure inside the body is not restricted.
+A `finally` written directly after a `try` statement, on its closing line or a later one, belongs to the try: the parser builds `try X catch Y finally Z` as `{ finally Z; try X catch Y }`, so Z runs on every way out of the try statement and before the statement after it. A `finally` anywhere else is the scope-exit statement: it is registered where it stands and runs when its block exits. A `finally` outside a function body is SC239E. The body of a `finally` holds no `return`, `yield` or `panic`, and no `break` or `continue` of a loop outside it (SC014E); a closure inside the body is not restricted.
 
 ### The solve
 

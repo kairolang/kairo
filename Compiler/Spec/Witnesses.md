@@ -30,6 +30,7 @@ A requirement is its own witness in these cases:
 - an operator requirement that a builtin type or a pointer provides natively, with the requirement's shape ([Interfaces.md](Interfaces.md#builtin-operators-as-witnesses));
 - `op ==(const self, other: Self) -> bool` on an imported C++ record with no matching member;
 - the `hash` requirement of the Hash lang item, on a pointer, which hashes the address, and on an imported C++ type with no `hash` member, which uses the C++ standard library's hash for that type;
+- Eq's `op ==` and the `hash` requirement of the Hash lang item, on a tuple whose every element meets that requirement, at any arity: the witness compares the elements in order and stops at the first that differs, and feeds every element to the one hasher in order, so the order of the elements is part of the hash;
 - the `copy` requirement of the Copyable lang item, on a COPY type with no member `copy`.
 
 ## Calls through a bound

@@ -37,6 +37,8 @@ A generic ADT at dependent arguments is not opaque: a `match` on `Rep<T>` resolv
 
 `T{}`, `T()` and `var x: T` on a plain parameter with no constructor bound are accepted with no check.
 
+A literal never takes a checked type parameter's type: written into one, or passed where the callee's parameter is bound to one (deduced from another argument, given as an explicit argument, or by a recursive call), it is an error at the literal (SC028E).
+
 In an unchecked generic body (a `: type` parameter) a member call reaches the extension methods of the instance's type as well as its own members; its own member is preferred.
 
 ### Substitution
@@ -80,6 +82,10 @@ A `where` group whose members are generic becomes one dispatcher. Every guard is
 ## Specializations
 
 An explicit full specialization of a record, `class <> Foo<i32> { ... }`, is its own declaration, checked as such, and never an instance. A record specialization is written in the module of its primary. Anywhere else no primary is visible to it (R042E), and the record is extended there.
+
+A generic extension of the primary, including its `impl` clause, does not apply to an explicit full specialization. The specialization has the members and conformances it declares itself, or that an `extend` written for it declares. A call to a member that only such a generic extension declares is an error on the specialization, with a note at the extension. Partial specializations take the primary's extensions.
+
+Every type parameter may be moved. An instance whose argument cannot be moved (a NON_TRANSFER type) is ill-formed where the generic takes or returns a value of that parameter's type by value, or initializes a local or field of that type from an existing object. A value of the parameter's type built in place (no initializer, a construction, a call or a literal) is never moved. The error is reported at the instance's use with the type's reason, and a note at the generic names the parameter, result, local or field. A pointer to the parameter, a `const` parameter and a temporary are not holders.
 
 The primary may have no body. A use at arguments a specialization covers runs it; a use at any other arguments is SC001E at the use, for a free generic function or a member template of a class that is not generic. A specialization in a module the using file does not import counts by name at that use.
 

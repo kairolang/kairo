@@ -307,7 +307,7 @@ panic_stmt ::= "panic" _expression?
 
 yield_stmt ::= "yield" _expression?
 
-assert_stmt ::= "assert" "static"? _expression ( "," _expression )?
+assert_stmt ::= ( "eval" "assert" | "assert" ) _expression ( "," _expression )?
 
 try_stmt ::= "try" block catch_clause+ finally_clause?
 
@@ -341,6 +341,7 @@ _expression ::= assignment_expr
               | dotted_variant_expr
               | macro_invocation
               | sizeof_expr
+              | offsetof_expr
               | typeof_expr
               | number
               | float
@@ -391,6 +392,8 @@ unsafe_expr ::= "unsafe" _expression
 sizeof_expr ::= ( "sizeof" | "alignof" ) ( "(" ( _type | _expression ) ")" | _expression | _type_only )
 
 typeof_expr ::= "typeof" _expression
+
+offsetof_expr ::= "offsetof" ( "(" _expression ")" | _expression )
 
 attributed_expr ::= "@" _annotation_name generic_args? argument_list? _expression?
 

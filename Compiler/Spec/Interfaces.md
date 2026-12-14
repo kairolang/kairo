@@ -14,7 +14,7 @@ A row records, for a conformer `X` and an interface instance `I`, the declaratio
 |---|---|
 | a constructor | a constructor of `X` itself, never a base's, matched on the parameters after `self`. A record that declares no constructor meets a zero-parameter one. A builtin type meets none. |
 | a lifecycle requirement (`@copy fn Copy(self, const other: Self)`, `@move`) | the lifecycle category of `X` ([Ownership.md](Ownership.md#copy-and-move)): `@copy` by a COPY type, `@move` by a COPY or MOVE type, builtin types included. A type whose declared `@copy` has a `requires` clause that is false for the instance does not meet `@copy`. |
-| a requirement no member matches | the requirement itself, in the cases [Witnesses.md](Witnesses.md#rules) lists: a builtin operator, `op ==` on an imported C++ record, `hash` on a pointer or an imported C++ type, and `copy` on a COPY type with no member `copy` |
+| a requirement no member matches | the requirement itself, in the cases [Witnesses.md](Witnesses.md#rules) lists: a builtin operator, `op ==` on an imported C++ record, `hash` on a pointer or an imported C++ type, `copy` on a COPY type with no Kairo member `copy`, and Eq's `op ==` and Hash's `hash` on a tuple whose elements meet them; a member an imported C++ record declares is C++'s own and does not count |
 
 The match is exact on canonical types, after `Self` is replaced by `X` and the interface's parameters by the arguments of the bound: the same receiver constness, parameter count, modes and types, the same return type and the same calling convention. A method does not match a free function, and prefix `++` or `--` does not match postfix. The generic parameters of a requirement are matched by position, so `fn <U> put(u: U)` and `fn <V> put(v: V)` are one signature. An own member of a generic record is matched at the arguments of the instance.
 
@@ -108,6 +108,8 @@ type <K impl Hash> M    // generic associated type
 ### Naming an associated type
 
 An associated type is named as `Self::N`, as bare `N` inside the interface, and as `T::N` on a parameter with interface bounds. It is always dependent. Inside a generic interface `Self` is the interface over its own parameters. The name is looked up in the bounds: a name that no bound declares is R025E, and one that two bounds declare is R028E. A generic associated type is named with exactly its arity, as in `T::Map<K>`. A path of any depth, such as `H::A::B` or `Self::Item::Inner`, is resolved head by head, in a type and in an expression.
+
+Through a bound composed with `+`, two associated types of one name are one type: a requirement of either operand that names `Self::N` reads the bound's `N`.
 
 ### What it is for a type
 

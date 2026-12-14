@@ -76,6 +76,8 @@ A function is built with the features of its file's level, its own `@target` fea
 
 `defined!` is decided per file, from the file's level: `@target` does not change it, and `@set_file_target` does. A file that imports one with `@set_file_target` sees its features, so a call into it from a file without them needs `unsafe`.
 
+A file with `@set_file_target` reads its imported headers at its own level, so a header may declare a global name there that the compile line's level does not have (one behind a feature macro). Every other file reads the headers at the compile line's level and cannot build a body that names it. An `inline` function of the file whose body names one is built once, in the file's own object at the file's level, and other files call that copy. A generic body that names one, and an `inline` one whose signature passes a lane vector by value in a form the compile line's level passes differently, are built again by each file that uses them, so they are ill-formed (SC473E). The address of a header function only the file's level declares is not taken (SC471E).
+
 A lane vector of 256 or 512 bits passes by value only where both sides use the same register form. Between two functions of one file the features of both must agree; a function that other files, `@export` or C can call, other than an `inline` or generic one, takes or returns one by value only when the file's level has the feature its width needs (`avx` or `avx512f` on x86-64); a function value of a type that passes one follows the same rule. Where the compile disables the vector registers (`--kernel-mode` on x86-64) a by-value vector is an error. On x86-64 macOS and s390x the alignment of a wide vector follows the file's level, so a type that holds one is not shared between files at different levels. Each case is SC001E.
 
 ### Compiler hosts
@@ -101,7 +103,7 @@ The binary floating-point types other than `f80` are IEEE 754 formats; their sem
 | Flag | Default | Effect |
 |---|---|---|
 | `--fp-model` | `precise` | `strict`: no contraction, rounding-mode and exception behaviour honoured. `fast`: the fast-math set. |
-| `--fp-contract` | `on` where the target has a fused multiply-add, else `off` | `off`, `on` or `fast`; when given, it wins over `--fp-model` |
+| `--fp-contract` | `on` where the target has a fused multiply-add, else `off` | `off`, `on` or `fast`; `on`, the default or written, fuses only where the function's features have a fused multiply-add; when given, it wins over `--fp-model` |
 | `--fast-math` | off | the fast-math set |
 
 Kairo's contraction is `on` where the target has a fused multiply-add for `f32` or `f64`, and `off` elsewhere. Under `on`, a multiply and an add within one expression may fuse, and never across statements. It is `off` without the instruction because a fused operation that is folded at compile time and the same operation computed at run time as a multiply and an add would round differently in one program; `off` rounds every evaluation alike. The decision reads the CPU and the features of the compile, so `--march`, `--mcpu`, `--mfeatures` and the host CPU default all count:

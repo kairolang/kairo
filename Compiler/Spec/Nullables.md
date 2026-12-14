@@ -46,6 +46,10 @@ The present tests are `x?`, `x != null` and `null != x`. The absent tests are `!
 
 `x == null` and `x != null` on a nullable are `bool`, and the literal takes the type of the nullable. On a non-nullable the comparison is SC260E ("comparing it with 'null' is meaningless"), with a note. On a raw pointer it is SC261E, with a fix-it from `null` to `&null`; `raw == &null` is a pointer comparison. `a == b` on two nullables whose payload is a record with a Kairo `op ==` is SC063E. `==` and `!=` between a `T?` and a `U?` of different types whose values compare (`*D?` and `*B?`, `*B?` and `*const B?`, `i32?` and `i64?`) test null-ness first: two nulls are equal and a null never equals a value. Two values compare as the type one converts to; where an operand's type depends on a generic parameter, the two values are compared per instance. An `op ==` of a record that takes a `T?` is never consulted for `rec == null`.
 
+A safe pointer `*T` never holds `&null`, so `p == &null` and `p != &null` have a fixed answer. Either one, with the `&null` on either side, is SC403W, with a note at the declaration of the pointer and a fix-it that makes it `*T?`. A `*T?`, an `unsafe *T`, an operand whose type depends on a generic parameter and code in the standard and builtin libraries are not reported. `-Wno-nonnull-compare` or `-A SC403` turns it off.
+
+A safe pointer `*T` has no default value, because null is not one: a local of that type holds nothing until it is assigned ([Locals with no default](SemanticChecks.md#locals-with-no-default)), and a field of that type needs an initializer or a constructor that sets it ([Fields with no default](SemanticChecks.md#fields-with-no-default)). A `*T?` and an `unsafe *T` default to null.
+
 ### Identity
 
 `a === b` requires at least one nullable operand (SC034E) and is not overloadable. It holds when every nullable operand holds a value and the values are equal by the `==` of the unwrapped types: it is equivalent to `(a? && b?) && a == b`, where a side that is not nullable contributes no test. Each operand is evaluated once, left to right.

@@ -6,7 +6,7 @@ The parser turns the preprocessed tokens of one file ([Lexing.md](Lexing.md#prep
 
 ### Statement ends
 
-A newline or a `;` ends a statement. Inside a bracketed construct, newlines are skipped up to the matching closer.
+A newline or a `;` ends a statement. Inside a bracketed construct, newlines are skipped up to the matching closer. A node's source range ends at its last token; newlines skipped inside brackets are never part of it.
 
 Two continuations cross a newline outside brackets. An infix operator at the end of a line takes its right operand from the next line; a line that ends in `..` or `..=` is an open range instead. An infix operator at the start of the next line continues the expression, and so does a `.`, `->`, `?.` or `?->` that continues a member chain. The tokens that can also begin an expression end it instead: `+ - * & ~ ! ? @ = ++ -- .. ...` and `as`. `impl` and `derives` are infix operators in an expression (a conformance constraint), so `a`, a newline, `impl`, a newline and `T` are the one constraint `a impl T`.
 
@@ -141,7 +141,7 @@ Scopes nested deeper than `--cmax-scope-depth` (default 256) and an expression n
 
 ## Tree dump
 
-`--print-ast` prints the tree as it is at the end of parsing, before Sema runs, in one of three formats: `tree` (the default), `flat` and `canonical`.
+`--print-ast` prints the tree as it is at the end of parsing, before Sema runs, in one of three formats: `tree` (the default), `flat` and `canonical`. A `try` with a `finally` shows as a block that holds the `finally` first, then the `try`.
 
 ## Grammar
 

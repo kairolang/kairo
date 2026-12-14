@@ -193,7 +193,7 @@ A name that the backend knows as a builtin, such as `__builtin_expect` or `__bui
 
 ### The builtin library
 
-The compiler ships a library root named `builtin`, installed with the toolchain; `--builtins-dir` names another. Every TU outside that root imports it as if by `import builtin::*`. `--no-builtins` leaves the import out and keeps the library out of the build; `--freestanding` implies `--no-builtins`. `--prelude <file>` replaces the import with that file, and then nothing below is loaded on demand. The declarations that the compiler itself relies on, the lang items (the library's string, slice and vector types, the allocation functions and others), are found in the library's own files, never by a lookup from the TU that uses them ([Pipeline.md](Pipeline.md#invariants), invariant 22).
+The compiler ships a library root named `builtin`, installed with the toolchain; `--builtins-dir` names another. Every TU outside that root imports it as if by `import builtin::*`. `--no-builtins` leaves the import out and keeps the library out of the build; `--freestanding` keeps both. `--prelude <file>` replaces the import with that file, and then nothing below is loaded on demand. The declarations that the compiler itself relies on, the lang items (the library's string, slice and vector types, the allocation functions and others), are found in the library's own files, never by a lookup from the TU that uses them ([Pipeline.md](Pipeline.md#invariants), invariant 22).
 
 Some parts of the library are not part of that import and are loaded for the files that use them:
 

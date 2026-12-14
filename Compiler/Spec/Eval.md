@@ -4,7 +4,7 @@ How the compiler checks and folds `eval` constructs. The language rules (what ma
 
 ## Evaluation model
 
-The backend evaluates `eval` values ([Codegen.md](Codegen.md#model)). Sema type-checks every eval construct and checks that it is evaluable ([Eval contexts](#eval-contexts)). An `eval` constant needs an initializer (SC185E). A static assert is evaluated by the backend as well, so a condition that only Kairo could evaluate fails there (CL001E).
+The backend evaluates `eval` values ([Codegen.md](Codegen.md#model)). Sema type-checks every eval construct and checks that it is evaluable ([Eval contexts](#eval-contexts)). An `eval` constant needs an initializer (SC185E). An `eval assert` ([below](#eval-assert)) is evaluated by the backend as well, so a condition that only Kairo could evaluate fails there (CL001E).
 
 ### What Sema folds
 
@@ -35,6 +35,8 @@ These literals are compile-time values as the initializer of an `eval` binding:
 | a vector `[T]`, a set `{a, b}`, a map `{k: v}`, an f-string | none: SC116E |
 
 In the condition of a function-body `eval if`, the iterable of an `eval for` and a `requires` predicate, a tuple literal is reported as a run-time value (SC192E).
+
+A tuple's `==` and `!=` are evaluable where every element is a primitive or a pointer, or a tuple of those.
 
 ### Float and lane values
 
@@ -104,7 +106,7 @@ With `WIDE` true, the declarations of the first branch stand where the `eval if`
 
 A condition folds from literals, `!`, `&&`, `||`, comparisons, integer arithmetic, parentheses, an `eval` name whose initializer folds, a C macro use ([Interop.md](Interop.md#macro-constants)), `defined!` and `__builtin_is_declared`. `~`, an `as` cast and a `const` name do not fold in a condition (SC230E), and a shift there is exact. A local of a function body is not visible to the fold, so a body `eval if` on a local eval constant does not fold.
 
-A branch the preprocessor decides false defines no macro, and a macro defined in a branch it cannot decide is S109E ([Lexing.md](Lexing.md#expansion)). An unknown macro in an untaken branch is no error: the deferred R013E reports ([Lexing.md](Lexing.md)) are issued only outside discarded branches. A `compile_error!`, `compile_warn!` or `compile_note!` in an `eval if` branch is reported only if the branch is kept; in an `eval if` decided by a type fact it is reported once that fact is decided. A `compile_error!` in a branch of a per-instance `eval if` is checked by the backend at each instance that takes the branch.
+A branch the preprocessor decides false defines no macro, and a macro defined in a branch it cannot decide is S109E ([Lexing.md](Lexing.md#expansion)). An unknown macro in an untaken branch is no error: the deferred R013E reports ([Lexing.md](Lexing.md)) are issued only outside discarded branches; in a chain a macro expands to, the branch is the one whose `{` the diagnostic's expansion sits in. A `compile_error!`, `compile_warn!` or `compile_note!` in an `eval if` branch is reported only if the branch is kept; in an `eval if` decided by a type fact it is reported once that fact is decided. A `compile_error!` in a branch of a per-instance `eval if` is checked by the backend at each instance that takes the branch.
 
 A condition that does not fold is SC230E at declaration scope, at the sub-expression that fails and with the reason. In a function body, a condition on a type fact of a concrete type is deferred ([Deferred conditions](#deferred-conditions)). A body condition that cannot be folded otherwise is left for the backend to decide: both branches are resolved and typed, the declarations of each branch are local to it, and the condition must still be eval-able. A condition on a type parameter is decided per instance.
 
@@ -161,7 +163,7 @@ The rules of the table apply to the body of an `eval fn`, to the initializer of 
 | no `eval` constant of slice type, `[T;]` | SC116E at the declaration |
 | a compile-time value where one is required | SC192E |
 
-Eval-able: literals; `null`; a variant of a plain enum; `sizeof`, `alignof`, `typeof`, the triviality facts and an `impl` test; builtin operators and casts over eval-able operands; `a.size()` on a fixed array; an `eval` variable or field; an imported C++ `constexpr` variable, a static data member included; a generic value parameter; the binding of an enclosing `eval for`; and a call of an `eval fn`, or of a C++ `constexpr` or `consteval` function, with eval-able arguments. An imported `constexpr` variable of integer or enumeration type also folds where Kairo needs the number: `Buf<K>` is `Buf<4>` when the header has `constexpr unsigned K = 4;`. A C++ variable that is not `constexpr` is a run-time value, a `const int` and an in-class `static const` member included. A declaration-scope `eval if` cannot read an imported `constexpr` variable (SC230E).
+Eval-able: literals; `null`; a variant of a plain enum; `sizeof`, `alignof`, `typeof`, the triviality facts and an `impl` test; builtin operators and casts over eval-able operands; `a.size()` on a fixed array; an `eval` variable or field; an imported C++ `constexpr` variable, a static data member included; a generic value parameter; the binding of an enclosing `eval for`; and a call of an `eval fn`, or of a C++ `constexpr` or `consteval` function, with eval-able arguments; `__builtin_bitcast` between two types of one size, scalars and lane vectors included; and `offsetof` in its type form. An imported `constexpr` variable of integer or enumeration type also folds where Kairo needs the number: `Buf<K>` is `Buf<4>` when the header has `constexpr unsigned K = 4;`. A C++ variable that is not `constexpr` is a run-time value, a `const int` and an in-class `static const` member included. A declaration-scope `eval if` cannot read an imported `constexpr` variable (SC230E).
 
 The body of an `eval fn` is part of its interface, as the body of an `inline` function is: an importer needs it to evaluate a call.
 
@@ -170,6 +172,8 @@ A use of an `eval fn` that no file of the build defines is an error at the use, 
 An early eval item that needs its own declaring record complete (through `sizeof`, a local, a member of it, or a record that holds it by value) is SC195E, and an eval binding whose value reaches itself is SC196E, each with a note. A generic record is checked on its primary.
 
 A closure inside an `eval fn` is accepted, and its body is checked as an eval context. Recursion depth is not checked by Sema: the backend's limits apply. A run-time call of an `eval fn` with arguments that are not constant is accepted by Sema and rejected by the backend.
+
+An integer division or remainder whose divisor is 0 at compile time is SC470E in an eval context as everywhere else ([ExprTyping.md](ExprTyping.md#operators)), so `eval M: i32 = 64 / 0` is reported at the divisor and never reaches the backend. A zero that only evaluation produces, such as an `eval fn` parameter divided by and called with 0, is the backend's CL001E.
 
 ### `eval for`
 
@@ -180,3 +184,7 @@ An `eval for` is unrolled: its body is copied once per value, and in each copy t
 A function-body `eval if` may test `impl` only on a generic parameter of the function or of its class, and may not test `derives` (SC191E).
 
 Inside an `eval fn` an `eval for` is an ordinary loop, possibly over a parameter, and none of these rules applies.
+
+### `eval assert`
+
+`eval assert cond, "message"` is the compile-time assertion; `assert static` is the same statement. The condition must be eval-able. It may stand in a function body, at file scope of any module, in a module body, and in a struct, class or union body, where it is checked once the type is complete and its `sizeof` and `offsetof` read the whole layout; in a generic record it is checked per instance. In an interface or extension body it is S048E: such a body adds no layout to check. A file-scope assertion makes no file a script and is accepted beside `fn main`.

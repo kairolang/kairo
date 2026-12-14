@@ -93,7 +93,7 @@ Before the builtins are compiled, each `assert_compiles` entry of every quirk th
 
 ## Cache
 
-The cache is `$KAIRO_SYSROOT_CACHE`, else `sysroot` under the cache root of the toolchain ([Driver.md](Driver.md#runtime-and-the-kairo-library)). A finished sysroot is found there by its name. Concurrent `ksys ensure` runs for one sysroot wait for one another. `ksys gc` also drops the results of stages that are older than 30 days.
+The cache is `$KAIRO_SYSROOT_CACHE`, else `sysroot` under the cache root of the toolchain ([Driver.md](Driver.md#runtime-and-the-kairo-library)). A finished sysroot is found there by its name, under `--freestanding` as well. Concurrent `ksys ensure` runs for one sysroot wait for one another. `ksys gc` also drops the results of stages that are older than 30 days.
 
 ## SDK families
 

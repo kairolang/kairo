@@ -69,7 +69,9 @@ The token types are standard ones and `selfKeyword`, `builtinType`, `typeAlias` 
 | `dispatched` | a call to a function that dispatches at run time through `where` guards |
 | `extension` | a call to a method or an operator that an `extend` block supplies |
 | `ffi` | a name declared in C or C++ |
-| `constant` | a `const` or `eval` binding |
+| `constant` | an `eval` binding |
+| `global` | a variable or constant at file or module scope that is not `static`, `thread` or `eval` |
+| `threadLocal` | a `thread` variable or field; it is not also `static` |
 | `constructor` | the name of a constructor |
 | `mutates` | the `&` of a call argument through which the call may write |
 | `inout` | the `&` of a call argument bound to an `@inout` parameter or to a C++ `T&` |
@@ -82,6 +84,8 @@ On the lines of a buffer that changed while it does not parse, the answer is lex
 ## Hover
 
 Hover shows a code block, then the type or module that owns the declaration, where it has one, then its documentation. For a function the code block is its signature. For a variable, a field or a parameter it is the declaration with its type, inferred or written.
+
+Hover on a literal answers with the type the checker gave it and its value. For an integer: decimal, hexadecimal and binary. For a float: the value at `f32` and `f64`. For a character: its code point and its length in UTF-8. For a string: the byte and character counts, the decoded text when it differs from the source (escapes resolved, adjacent literals joined) and the meaning of its prefix. A byte string shows its bytes. A format string shows the size its buffer reserves: its literal bytes plus each hole's widest print. When a hole holds a string, the hover adds that each such string's length joins that size when the program runs. `null` shows its target type. A list, tuple, set or map shows its type and length. A literal's prefix (`b`, `r`, `f` and their two-letter forms) hovers as the literal. The hover of an `eval` or `const` binding adds the value when the constant evaluator folds its initializer (integer arithmetic over literals and other such bindings); it adds nothing for any other initializer. A name inside a format string's hole keeps its own hover, and so does an operator a literal only touches, such as the `..` after `1` in `v[1..n]`. A literal that spans lines or comes from a macro expansion has no hover.
 
 ## Inlay hints
 

@@ -151,7 +151,7 @@ An import inside a block other than a module block, an `eval if` branch or an ff
 
 ### Imports in an untaken `eval if` branch
 
-An import in an `eval if` branch the preprocessor decides false (a literal, or a `defined!` the target answers in a file with no ffi import) that names only a module, its alias or all of it is resolved only: the module must exist, the import binds nothing, and the module joins the build only through a live import. An import that lists names in such a branch is resolved and checked as any import.
+An import in an `eval if` branch the preprocessor decides false (a literal, or a `defined!` the target answers in a file with no ffi import) that names only a module, its alias or all of it is resolved only: the module must exist, the import binds nothing, and the module joins the build only through a live import. An import that lists names in such a branch is resolved and its names are checked against the module as any import's; it binds nothing, and its module joins the build for that check.
 
 ## Overlays and visibility
 
