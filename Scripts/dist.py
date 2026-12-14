@@ -308,18 +308,22 @@ def component_ld_preflight(ctx: dict, check) -> None:
         return
     unmapped = [t for t in need if not cld_buildable(t)]
     check("wasm-component-ld buildable for every host", not unmapped or ctx["allow_no_component_ld"],
-          f"build_component_ld.py cannot build it here for {', '.join(unmapped)} (no Rust target, or a macOS host needed; "
-          f"--allow-missing-component-ld ships them without it)")
+          f"build_component_ld.py has no Rust target for {', '.join(unmapped)} (rustc has no mingw arm32 target); "
+          f"--allow-missing-component-ld ships them without it")
     mapped = [t for t in need if cld_buildable(t)]
     if not mapped:
         return
     check("cargo on PATH", shutil.which("cargo") is not None, "wasm-component-ld is built with cargo")
     r = subprocess.run(["rustc", "--print", "sysroot"], capture_output=True, text=True)
     libs = Path(r.stdout.strip()) / "lib" / "rustlib" if r.returncode == 0 else None
-    linux = [t for t in mapped if bcl.TARGETS[t][1] != "darwin"]
-    absent = [f"{bcl.TARGETS[t][0]} (rustup target add {bcl.TARGETS[t][0]})" for t in linux
-              if not libs or not (libs / bcl.TARGETS[t][0]).is_dir()]
+    absent = [f"{bcl.TARGETS[t][0]} (rustup target add {bcl.TARGETS[t][0]})" for t in mapped
+              if bcl.linker_kind(t) != "darwin" and (not libs or not (libs / bcl.TARGETS[t][0]).is_dir())]
     check("Rust targets installed", not absent, "missing " + "; ".join(absent))
+    viakcc = [t for t in mapped if bcl.linker_kind(t) == "kcc"]
+    if viakcc:
+        kcc = component_ld_kcc(ctx)
+        check("kcc to link the BSD and macOS wasm-component-ld", HOST in ctx["targets"] or kcc.is_file(),
+              f"{kcc} is missing and {HOST} is not among the targets that build it", str(kcc))
     win = [t for t in mapped if bcl.TARGETS[t][1] == "mingw"]
     if win:
         mingw = Path(ctx["llvm_mingw"]) if ctx["llvm_mingw"] else None
@@ -452,8 +456,14 @@ def ensure_symbolizer(ctx: dict, t: str) -> None:
 
 
 def cld_buildable(t: str) -> bool:
-    """build_component_ld.py can build it here: the host has a Rust target, and a macOS one needs a macOS machine."""
-    return t in bcl.TARGETS and (bcl.TARGETS[t][1] != "darwin" or platform.system() == "Darwin")
+    """build_component_ld.py can build it here: the tree has a Rust target (armv7-windows-gnu has none)."""
+    return t in bcl.TARGETS
+
+
+def component_ld_kcc(ctx: dict) -> Path:
+    """The kcc that links the BSD and macOS builds: the host tree this run builds, else the installed one."""
+    built = ctx["work"] / HOST / "bin" / "kcc"
+    return built if HOST in ctx["targets"] else bcl.HOST_KCC
 
 
 def component_ld_exe(ctx: dict, t: str) -> Path:
@@ -474,6 +484,8 @@ def ensure_component_ld(ctx: dict, t: str, lane: str) -> bool:
     cmd = [sys.executable, "Scripts/build_component_ld.py", t, "--out", out]
     if ctx["llvm_mingw"]:
         cmd += ["--llvm-mingw", ctx["llvm_mingw"]]
+    if cld_buildable(t) and bcl.linker_kind(t) == "kcc":
+        cmd += ["--kcc", component_ld_kcc(ctx)]
     log = ctx["work"] / "logs" / f"component-ld-{t}.log"
     if run(cmd, lane, log):
         say(f"{t}: wasm-component-ld FAILED, see {rel(log)}")
@@ -674,6 +686,10 @@ def self_check() -> int:
             continue
         raise AssertionError(f"{bad} accepted as a rehearsal directory")
     assert vkey("0.3.10") > vkey("0.3.2")
+    import kcc_rust_linker
+    kcc_rust_linker.self_check()
+    assert bcl.linker_kind("x86_64-unknown-freebsd") == "kcc" and bcl.linker_kind("x86_64-linux-musl") == "musl"
+    assert cld_buildable("arm64-apple-macosx11.0") and not cld_buildable("armv7-windows-gnu")
     print("dist.py self-check: ok")
     return 0
 
@@ -699,7 +715,7 @@ def main() -> int:
                          "from there), and the macOS hosts' seed view takes its Apple roots from them")
     ap.add_argument("--allow-missing-component-ld", action="store_true",
                     help="ship the hosts with no wasm-component-ld build (build_component_ld.py has no Rust target for "
-                         "them) without it")
+                         "them: armv7-windows-gnu) without it")
     ap.add_argument("--llvm-mingw", default=os.environ.get("LLVM_MINGW"),
                     help="an llvm-mingw install, which links wasm-component-ld for the Windows hosts (default $LLVM_MINGW)")
     ap.add_argument("--allow-untracked", action="store_true", help="ship untracked files of Lib/builtin, Lib/std, Lib/rt")
