@@ -2792,6 +2792,7 @@ codegen/zst/field_address_run.k	layout.zst	generics.instantiation
 codegen/zst/fields_run.k	layout.zst	class.virtual,generics.instantiation
 codegen/zst/fstring_field_address_run.k	layout.zst	fmt.fstrings,generics.instantiation
 codegen/zst/generic_run.k	layout.zst	generics.instantiation
+codegen/zst/member_lifecycle_run.k	layout.zst	life.special-members
 codegen/zst/next_field_ok_run.k	layout.zst	generics.instantiation,attrs
 codegen/zst/next_field_stamp_run.k	layout.zst	generics.instantiation,attrs
 codegen/zst/nullable_run.k	layout.zst	null.operators,lib.vector,generics.instantiation
@@ -2937,6 +2938,7 @@ formatter/virtual_interface.k	tools.kfmt	iface.witnesses
 formatter/write_bad_path.k	tools.kfmt	drv.pipeline
 interop/zst_enum_header.k	layout.zst	cxx.view,enum.plain
 interop/zst_header.k	layout.zst	cxx.view
+interop/zst_member_lifecycle_header.k	layout.zst	cxx.view,life.special-members
 interop/zst_next_field_header.k	layout.zst	cxx.view,generics.instantiation
 interop/zst_nullable_header.k	layout.zst	cxx.view,null.operators
 interop/zst_offset_assert.k	layout.zst	cxx.view,generics.instantiation
