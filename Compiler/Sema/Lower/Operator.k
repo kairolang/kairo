@@ -92,6 +92,7 @@ import AST::Node::Declarations::{
     EnumDecl,
     FnBodyKind,
     FunctionDecl,
+    IntConst,
 }
 import AST::Node::Expressions::{
     AssignOperatorExpr,
@@ -123,6 +124,7 @@ import AST::OperatorFacts::OperatorFacts
 import AST::Visitor::ASTWriter::ASTWriter
 import Location::SourceRange::SourceRange
 import Optimize::EnumLayout::EnumLayoutQuery
+import Sema::Check::ConstEval::ConstEval
 import Sema::Lower::LowerStep::LowerStep
 import Sema::Lower::LowerSynth::LowerSynth
 import Sema::Resolve::NameLookup::NameLookup
@@ -631,16 +633,25 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             }
         }
 
+        // an operand narrower than the enum's word (any integer goes into a
+        // closed enum without `derives`) never holds a value it cannot spell:
+        // that bound or variant drops out, never written as a wrapped literal
+        var ce  = ConstEval(self.sc)
+        var cnt = IntConst{}
+        cnt.ok  = true
+        cnt.mag = count
         var stmts        = self.list_builder<*Stmt>()
         var *t           = self.synth.bind(at, "ecast", ut, v, &stmts)
         var miss: *Expr? = null
         if dense {
-            miss = self.synth.bool_binary(
-                at,
-                self.synth.use_of(t, at, Expr::ValueCategory::LValue),
-                self.synth.int_literal(at, count, uk),
-                TokenKind::OpGreaterEqual,
-            )
+            if ce.fits(cnt, ut) {
+                miss = self.synth.bool_binary(
+                    at,
+                    self.synth.use_of(t, at, Expr::ValueCategory::LValue),
+                    self.synth.int_literal(at, count, uk),
+                    TokenKind::OpGreaterEqual,
+                )
+            }
 
             if builtin_info(uk)->is_signed() {
                 var *neg = self.synth.bool_binary(
@@ -650,12 +661,20 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
                     TokenKind::OpLess,
                 )
 
-                miss = self.synth.bool_binary(
-                    at,
-                    neg,
-                    miss,
-                    TokenKind::OpPipePipe,
-                )
+                if miss != &null {
+                    miss = self.synth.bool_binary(
+                        at,
+                        neg,
+                        miss,
+                        TokenKind::OpPipePipe,
+                    )
+                } else {
+                    miss = neg
+                }
+            }
+
+            if miss == &null {
+                return v // every value of the operand is a variant
             }
         } else {
             // The `&&` of every `t != value` is built as a balanced tree, not
@@ -664,7 +683,11 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
             // that many brackets and clang stops at -fbracket-depth=2048.
             var terms: [*Expr]
             for var i: usize = 0; i < en->variants.size(); ++i {
-                var *ev  = en->variants[i]
+                var *ev = en->variants[i]
+                if !ce.fits(ev->value, ut) {
+                    continue
+                }
+
                 var *lit = self.synth.int_literal(at, ev->value.mag, uk)
                 if ev->value.neg {
                     var *m = UnaryOperatorExpr::create(
@@ -704,6 +727,8 @@ pub class OperatorLowering derives ASTWriter<OperatorLowering> {
 
             if terms.size() - head == 1 {
                 miss = terms[head]
+            } else {
+                miss = self.synth.bool_literal(at, true) // no variant fits the operand
             }
         }
 

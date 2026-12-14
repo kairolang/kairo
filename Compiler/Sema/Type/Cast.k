@@ -31,7 +31,8 @@
 ///          fix-it is `a.to_vec()`): that copy is a call, not a cast.
 ///
 ///     Integer -> Kairo enum needs EXACTLY the enum's underlying type (the
-///     `derives` type, else the word Sema picked); anything else is SC127E
+///     `derives` type); a closed enum without `derives` takes any integer,
+///     checked against its variants. Anything else is SC127E
 ///     with a fix-it casting to the underlying type first. An imported C++
 ///     enum keeps SC092E for the same mismatch.
 ///
@@ -829,10 +830,14 @@ pub class <T: type> CastTyping {
                 return &null
             }
 
+            // the word is the compiler's and moves when a variant is added,
+            // so any integer goes in: check_closed_enum_cast checks the value
+            var any_int = self._compiler_width_enum(unwrap!(ted)) != &null
+                && self.dyn()->tu.is_integer(canon_unqual(src))
             var *under? = self._enum_underlying(unwrap!(ted))
             // A `const u8` operand is a u8: the qualifier is the variable's,
             // not the value's.
-            if under != canon_unqual(src) {
+            if !any_int && under != canon_unqual(src) {
                 var en = self.dyn()->tu.decl_name(ted)
                 if ted->is_imported() {
                     self.dyn()->fail(

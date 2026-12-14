@@ -1412,6 +1412,7 @@ codegen/emit_kinds.k	cg.backend	drv.pipeline,drv.cli
 codegen/emit_many_tokens_one_anchor.k	pp.macros	source.locations,cg.core
 codegen/empty_tu/main.k	cg.plan	mod.import-forms,cxx.view
 codegen/enums/adt_factories_header.k	cxx.view	enum.adt
+codegen/enums/cast_into_any_int_run.k	conv.casts	enum.plain,panic.crash
 codegen/enums/closed_enum_cast.k	conv.casts	enum.plain,panic.crash
 codegen/enums/closed_enum_cast_huge.k	enum.plain	conv.casts,cg.core
 codegen/enums/complement.k	ops.semantics	enum.plain,ops.builtin
@@ -5444,6 +5445,7 @@ sema/types/const_slice_view.k	sema.const	lib.slice,arrays
 sema/types/containers.k	lib.vector	lib.map-set,lib.slice
 sema/types/empty_arg_list_errors.k	generics.instantiation	packs,parse.types,sema.unsupported
 sema/types/empty_arg_list_expr_errors.k	generics.instantiation	packs,parse.disambiguation,expr.calls
+sema/types/enum_cast_into_any_int.k	enum.plain	conv.casts
 sema/types/f80_target.k	types.primitives	target.windows,conv.primitive
 sema/types/f80_target_android.k	types.primitives	-
 sema/types/f80_target_msvc.k	types.primitives	target.windows

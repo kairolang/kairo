@@ -2,8 +2,8 @@
 // word holding its values, a word the source never names: `as` takes it to
 // any integer type that holds every value, and the error names a value the
 // target does not hold. `@open`, `derives` and a non-integer target keep the
-// exact rule (SC092E). Into the enum the source must still be the word
-// itself (SC127E).
+// exact rule (SC092E). Into the enum any integer goes in (`v as Color`),
+// checked against the variants.
 
 enum Color { Red, Green, Blue }
 enum Mid { A = 1, B = 4000 }
@@ -50,5 +50,4 @@ fn bad(c: Color, m: Mid, s: Sig, t: Typed, v: u32) {
 // CHECK: plain_width_cast.k:38:13: error [SC092E]: 'Sig' is backed by 'u32'; cast to that first
 // CHECK: plain_width_cast.k:39:13: error [SC092E]: 'Typed' is backed by 'u32'; cast to that first
 // CHECK: plain_width_cast.k:40:13: error [SC092E]: 'Color' is backed by 'u8'; cast to that first
-// CHECK: plain_width_cast.k:41:13: error [SC127E]: casting 'u32' to 'Color' needs its underlying type 'u8'; cast to 'u8' first
 // CHECK-NOT: error

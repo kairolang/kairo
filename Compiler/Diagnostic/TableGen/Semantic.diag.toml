@@ -3028,29 +3028,28 @@ group = "casts"
     explain = """
     # enum cast from the wrong integer type
 
-    `x as E` turns an integer into a Kairo enum only when `x` already has exactly the enum's
-    underlying type: the type in `derives`, or `u32` when the enum does not name one. the cast
-    never fails: an enum value can hold any value of its underlying type, as in C++. requiring the
-    exact type keeps the one place a value could be truncated visible as its own cast.
+    `x as E` turns an integer into a Kairo enum with `derives`, or an `@open` one, only when `x`
+    already has exactly the enum's underlying type. requiring the exact type keeps the one place a
+    value could be truncated visible as its own cast. a closed enum without `derives` takes any
+    integer type: its word is the compiler's, and the cast is checked against its variants.
 
     ## example
 
     ```kairo
-    enum Direction { North, East, South, West }      // underlying type u32
+    enum Direction { North, East, South, West }      // closed, no derives: any integer
     enum Opcode derives u8 { Nop, Halt }
 
     fn f(a: i64, b: u32, c: u8) {
-        var d = a as Direction;     // error: needs 'u32'
-        var e = b as Direction;     // ok
-        var o = c as Opcode;        // ok
-        var p = b as Opcode;        // error: needs 'u8'
+        var d = a as Direction      // ok, checked against the variants
+        var o = c as Opcode         // ok
+        var p = b as Opcode         // error: needs 'u8'
     }
     ```
 
     ## how to fix
 
-    cast to the underlying type first: `(a as u32) as Direction`. casting an enum back to an
-    integer, and casting to an imported C++ enum, are not affected.
+    cast to the underlying type first: `(b as u8) as Opcode`. casting an enum back to an integer,
+    and casting to an imported C++ enum, are not affected.
     """
 
 [SC128]
