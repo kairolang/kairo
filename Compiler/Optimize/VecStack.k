@@ -1199,11 +1199,19 @@ pub class VecStack impl KairoPass {
         b.SetCurrentDebugLocation(call->getDebugLoc())
 
         b.SetInsertPoint(arms.pre)
-        var unsafe *old = b.CreateLoad(fr.word, self._capw(&b, buf, fr))
         b.CreateCondBr(b.CreateICmpEQ(buf, fr.elems), in_f, other)
 
-        // In the frame: vec_next_cap, and old <= Nf cannot overflow.
+        // Neither arm reads the capacity through buf with a plain load: a
+        // push compared that word with its len just before, so GVN (run again
+        // after this pass by thin LTO's post-link pipeline) folds such a load
+        // into len. Then 2 * old and old * es become two more induction
+        // variables of the push loop, and old == 0 becomes len == 0, which
+        // the loop peeler pays for with two more.
+
+        // In the frame: vec_next_cap, and old <= Nf cannot overflow. The
+        // capacity is read through F, which GVN does not equate with buf.
         b.SetInsertPoint(in_f)
+        var unsafe *old   = b.CreateLoad(fr.word, self._capw(&b, fr.elems, fr))
         var unsafe *twice = b.CreateShl(old, 1 as u64)
         var unsafe *capn = b.CreateSelect(
             b.CreateICmpUGT(twice, need),
@@ -1247,10 +1255,13 @@ pub class VecStack impl KairoPass {
         b.CreateStore(b.getFalse(), fr.used)
         b.CreateBr(arms.join)
 
-        // Not in the frame: an empty vector takes the free slot.
+        // Not in the frame: an empty vector takes the free slot. buf is not
+        // F here, so the volatile load costs F nothing; it runs only on growth.
         b.SetInsertPoint(other)
+        var unsafe *cur = b.CreateLoad(fr.word, self._capw(&b, buf, fr))
+        cur->setVolatile(true)
         var unsafe *empty = b.CreateICmpEQ(
-            old,
+            cur,
             llvm::ConstantInt::get(fr.word, 0 as u64),
         )
 

@@ -1064,6 +1064,7 @@ codegen/alloc/vec_stack_counts_run.k	opt.alloc	alloc.global,lib.vector
 codegen/alloc/vec_stack_debug_info.k	opt.alloc	lib.vector
 codegen/alloc/vec_stack_escapes.k	opt.alloc	lib.vector,closures
 codegen/alloc/vec_stack_flag.k	opt.alloc	opt.pipeline,drv.pipeline
+codegen/alloc/vec_stack_push_ivs.k	opt.alloc	lib.vector,opt.pipeline
 codegen/alloc/vec_stack_same_module_run.k	opt.alloc	alloc.global,lib.vector
 codegen/alloc/vec_stack_scope_run.k	opt.alloc	alloc.scoped,lib.vector
 codegen/alloc/vec_stack_shapes_run.k	opt.alloc	lib.vector,panic.try-catch
