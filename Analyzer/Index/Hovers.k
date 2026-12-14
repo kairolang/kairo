@@ -38,6 +38,7 @@ import AST::DeclFacts::{
     decl_name_tok,
     decl_requires_clause,
 }
+import AST::EnumNiche::enum_niche_kind
 import AST::Mixin::Annotation::{
     AnnotationKind,
     VisibilityKind,
@@ -49,6 +50,7 @@ import AST::Node::Base::{
 }
 import AST::Node::CanonicalNodes::{
     RecordType,
+    builtin_info,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -627,10 +629,13 @@ extend IndexWalker {
         }
 
         // An enum's underlying type is part of what it is (its size, what
-        // `as` gives); a plain enum without `derives` is u32 by the rule in
-        // enums-plain.
+        // `as` gives); a plain enum without `derives` shows the word Sema
+        // picked for it (enums-plain).
         if isa<Declarations::EnumDecl>(d) {
             var *e = cast<Declarations::EnumDecl>(d)
+            var dflt = " derives " + builtin_info(
+                enum_niche_kind(e),
+            )->spelling.copy() + " /* default */"
             // The hover's form: the head as written (generic parameters,
             // `derives`), and the default underlying type where none is.
             if full && (!d->is_implicit) && (!decl_is_ffi(d)) {
@@ -639,7 +644,7 @@ extend IndexWalker {
                     if (e->underlying == &null)
                         && (!e->is_adt)
                         && (self.word_in_(th, "derives ") == usize::MAX) {
-                        th += " derives u32 /* default */"
+                        th += dflt
                     }
 
                     return head + th
@@ -655,7 +660,7 @@ extend IndexWalker {
                     s += t
                 }
             } else if !e->is_adt {
-                s += " derives u32 /* default */"
+                s += dflt
             }
 
             return s

@@ -1921,7 +1921,7 @@ pub class TypeExport {
 
     /// The stand-in for plain Kairo enum `en`: a scoped enum with a fixed
     /// underlying type, the one InterfaceEmitter writes (`enum class E :
-    /// u32`; EnumNiche's enum_niche_kind is that rule). No enumerators:
+    /// u8`; EnumNiche's enum_niche_kind is that rule). No enumerators:
     /// phase A only needs a complete enum of the right width, and no header
     /// names a Kairo enum's values. Found by name after the first use, like
     /// _standin. PRE: sema_lock() held.

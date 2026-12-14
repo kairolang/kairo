@@ -2118,15 +2118,19 @@ group = "casts"
     explain = """
     # enum casts go through the backing type
 
-    a plain enum converts only to and from its exact backing integer type. an ADT enum carries payloads and converts to no integer at all.
+    a plain enum with a `derives` type, or marked `@open`, converts only to and from its exact backing integer type. a closed plain enum without `derives` converts to any integer type that holds every one of its values, and the error names a value the target does not hold. an ADT enum carries payloads and converts to no integer at all.
 
     ```kairo
-    let n = color as i64;   // Color is backed by u8, error
+    enum Color derives u8 { Red, Green }
+    let n = Color::Red as i64;   // Color is backed by u8, error
+
+    enum Code { Ok, Big = 300 }
+    let b = Code::Ok as u8;      // u8 does not hold Big (300), error
     ```
 
     ## how to fix
 
-    cast to the backing type first (`color as u8 as i64`); for an ADT enum, expose the tag through an `extend` method.
+    cast to the backing type first (`color as u8 as i64`), or to an integer type that holds every value (`Code::Ok as u16`); for an ADT enum, expose the tag through an `extend` method.
     """
 
 [SC093]

@@ -101,17 +101,47 @@ pub fn niche_int_kind(t: *Type?, out: *BuiltinKind) -> bool {
     return true
 }
 
-/// A plain enum's underlying word: its `derives` type, else u32.
+/// A plain enum's underlying word: its `derives` type, else the one Sema
+/// picked (EnumDecl::backing, on the definition), else u32: an enum Sema
+/// has not reached, or one whose values failed.
 pub fn enum_niche_kind(en: *EnumDecl) -> BuiltinKind {
+    var *t? = en->underlying
+    if t == &null {
+        var unsafe *def = en->definition()
+        t = if (def != &null) => (def->backing) else => en->backing
+    }
+
     var b = BuiltinKind::U32
-    if en->underlying != &null && !unwrap!(en->underlying)->is_poisoned() {
+    if t != &null && !unwrap!(t)->is_poisoned() {
         var k = BuiltinKind::U32
-        if niche_int_kind(en->underlying, &k) {
+        if niche_int_kind(t, &k) {
             b = k
         }
     }
 
     return b
+}
+
+/// The word a plain enum without `derives` is stored in. An open one keeps
+/// u32: `as` may give it any u32, so its width is part of what it accepts.
+/// A closed one holds only its variants' values (`max` is the largest), so
+/// it gets the narrowest unsigned word that holds them, a byte for most.
+/// Fewer than two variants keeps u32: whether a one-variant enum needs any
+/// storage at all is decided here and nowhere else.
+pub fn plain_enum_width(open: bool, count: usize, max: u64) -> BuiltinKind {
+    if open || count < 2 {
+        return BuiltinKind::U32
+    }
+
+    if max <= (u8::MAX as u64) {
+        return BuiltinKind::U8
+    }
+
+    if max <= (u16::MAX as u64) {
+        return BuiltinKind::U16
+    }
+
+    return BuiltinKind::U32
 }
 
 /// Plain enum `en` carries `__kairo_niche<E>` (file header).

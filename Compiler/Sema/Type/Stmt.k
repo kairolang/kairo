@@ -48,6 +48,10 @@ import AST::DeclFacts::{
     peel_ref,
     place_has_const_root,
 }
+import AST::EnumNiche::{
+    enum_niche_kind,
+    plain_enum_width,
+}
 import AST::ExprFacts::{
     callee_decl,
     expr_instance_typed,
@@ -1398,6 +1402,77 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
                        edc->owner_decl(),
                    ))
                    else => &null
+        // A closed enum with a discriminant is typed whole, once, by the
+        // first ask for its word: this walk or a cast above it.
+        if ed != &null && self._values_pick_backing(unwrap!(ed)) {
+            self.enum_backing(unwrap!(ed))
+            return n
+        }
+
+        self._type_variant(n, ed)
+        return n
+    }
+
+    /// # plain enum word
+
+    /// The word plain enum `en` is stored in: `derives`, else
+    /// EnumDecl::backing (EnumNiche::enum_niche_kind). TypeResolve picked
+    /// it unless `en` is closed and has a discriminant; then the first ask
+    /// types every variant and picks it from their values
+    /// (EnumNiche::plain_enum_width). An ask from inside those values (a
+    /// cast to `en` in a discriminant) gets u32, the type they are typed in.
+    fn enum_backing(self, en: *EnumDecl) -> *Type? {
+        var unsafe *def           = en->definition()
+        var        d:   *EnumDecl = if (def != &null) => (unsafe (def as *EnumDecl)) else => en
+        if d->backing == &null && self._values_pick_backing(d) {
+            if self.dyn()->sc->rstate.decl_state(d) == ResolveState::Unresolved
+                && self.dyn()->sc->rstate.begin_decl(d, d->range) {
+                var max: u64 = 0
+                var ok       = true
+                for var i: usize = 0; i < d->variants.size(); ++i {
+                    var *v = d->variants[i]
+                    if is_null_addr(v) {
+                        continue
+                    }
+
+                    self._type_variant(v, d)
+                    if !v->value.ok {
+                        ok = false
+                    } else if v->value.mag > max {
+                        max = v->value.mag
+                    }
+                }
+
+                d->backing = self.dyn()->tu.builtin(
+                    plain_enum_width(d->is_open, d->variants.size(), max),
+                )
+
+                self.dyn()->sc->rstate.finish_decl(d, ok)
+            }
+        }
+
+        return self.dyn()->tu.builtin(enum_niche_kind(en))
+    }
+
+    /// `ed`'s variants are typed by enum_backing, not one by one: a plain
+    /// enum of this TU with no `derives` whose word TypeResolve left open,
+    /// or one enum_backing has already started.
+    priv fn _values_pick_backing(self, ed: *EnumDecl) -> bool {
+        if ed->is_adt || ed->underlying != &null || ed->is_imported() {
+            return false
+        }
+
+        if self.dyn()->tu.is_foreign(ed) { // its own TU typed it.
+            return false
+        }
+
+        return ed->backing == &null
+            || self.dyn()->sc->rstate.decl_state(ed) != ResolveState::Unresolved
+    }
+
+    /// Type variant `n` of `ed`: its discriminant in the type its values
+    /// are checked in (`derives`, else u32), then its value.
+    priv fn _type_variant(self, n: *EnumVariantDecl, ed: *EnumDecl?) {
         var u32_t: *Type? = self.dyn()->tu.builtin(BuiltinKind::U32)
         var under: *Type  = unwrap!(u32_t)
         if ed != &null && ed->underlying != &null && unwrap!(ed->underlying)->canonical != &null {
@@ -1422,8 +1497,6 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         for var i: usize = 0; i < n->payload.size(); ++i {
             self.traverse_field_decl(n->payload[i])
         }
-
-        return n
     }
 
     /// Write EnumVariantDecl::value (this is its one writer): the

@@ -31,9 +31,15 @@
 ///          fix-it is `a.to_vec()`): that copy is a call, not a cast.
 ///
 ///     Integer -> Kairo enum needs EXACTLY the enum's underlying type (the
-///     `derives` type, `u32` when defaulted); anything else is SC127E with a
-///     fix-it casting to the underlying type first. An imported C++ enum
-///     keeps SC092E for the same mismatch.
+///     `derives` type, else the word Sema picked); anything else is SC127E
+///     with a fix-it casting to the underlying type first. An imported C++
+///     enum keeps SC092E for the same mismatch.
+///
+///     Enum -> integer needs the exact underlying type too, except from a
+///     closed plain enum without `derives`: its word is the compiler's and
+///     widens when a variant is added, so it casts to any integer type that
+///     holds every variant's value. One that does not is SC092E naming the
+///     variant.
 ///
 ///     Into a CLOSED plain enum (the default; EnumDecl::is_open is false)
 ///     the value must be one of its variants', so a closed enum never holds
@@ -726,7 +732,38 @@ pub class <T: type> CastTyping {
             }
 
             var *under? = self._enum_underlying(sed)
-            if under != self.dyn()->tu.strip_nullable(target) {
+            var *tt?    = self.dyn()->tu.strip_nullable(target)
+            var *sd? = if (under != tt && self.dyn()->tu.is_integer(tt)) => (self._compiler_width_enum(unwrap!(sed))) else => &null
+            if sd != &null {
+                // the word is the compiler's and moves when a variant is
+                // added, so any integer holding every value is accepted
+                var ce = ConstEval(self.dyn()->sc)
+                for var i: usize = 0; i < sd->variants.size(); ++i {
+                    var *v = sd->variants[i]
+                    if is_null_addr(v) || ce.fits(v->value, tt) {
+                        continue
+                    }
+
+                    var nm = self.dyn()->tu.decl_name((unsafe (sed as *Decl)))
+                    var vn = self.dyn()->tu.decl_name(v)
+                    var ts = self.dyn()->tu.str(tt)
+                    var b = self.dyn()->sc->diag->report(
+                        DiagID::SC092E,
+                        n->range.start,
+                        f"'{ts}' does not hold every value of '{nm}'; '{vn}' is {ce.str(v->value)}",
+                    )
+
+                    b.first(n->range, f"cast to '{ts}'")
+                    b.note(v->range.start, f"'{nm}::{vn}' is declared here")
+                    b.emit()
+                    n->poison()
+                    return &null
+                }
+
+                return target
+            }
+
+            if under != tt {
                 self.dyn()->fail(
                     n,
                     DiagID::SC092E,
@@ -1560,12 +1597,29 @@ pub class <T: type> CastTyping {
         n->poison()
     }
 
+    /// The definition of plain enum `e` when its word is the compiler's
+    /// pick: closed, no `derives`, Kairo's, values typed; else null. A
+    /// value that failed is already reported; the exact rule stands in.
+    priv fn _compiler_width_enum(self, e: *EnumDecl) -> *EnumDecl? {
+        var unsafe *def           = e->definition()
+        var        d:   *EnumDecl = if (def != &null) => (unsafe (def as *EnumDecl)) else => e
+        if d->underlying != &null
+            || d->is_open
+            || d->is_adt
+            || d->is_imported()
+            || !self._enum_values_known(d) {
+            return &null
+        }
+
+        return d
+    }
+
     priv fn _enum_underlying(self, e: *EnumDecl) -> *Type? {
         if e->underlying != &null && unwrap!(e->underlying)->canonical != &null {
             return unwrap!(e->underlying)->canonical
         }
 
-        return self.dyn()->tu.builtin(BuiltinKind::U32) // documented default.
+        return self.dyn()->enum_backing(e)
     }
 
     /// Two pointers of one safety whose chains meet on one canonical once

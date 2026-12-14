@@ -809,6 +809,8 @@ cli/kcc/kcc_panic_shared_lib.k	cxx.view	panic.lowering,tools.kcc
 cli/kcc/kcc_panic_sites_coff.k	panic.lowering	tools.kcc,cxx.view
 cli/kcc/kcc_panic_two_headers.k	cxx.view	panic.lowering,tools.kcc
 cli/kcc/kcc_panic_two_includes.k	interop.include-k	panic.lowering,cxx.templates
+cli/kcc/kcc_plain_enum_c_abi.k	cxx.view	enum.plain,ffi.declarations,attrs,tools.kcc
+cli/kcc/kcc_plain_enum_width.k	cxx.view	enum.plain,null.layout,tools.kcc
 cli/kcc/kcc_preprocessor.k	interop.include-k	pp.macros,pp.options,diag.registry
 cli/kcc/kcc_print_triple_probes.k	tools.kcc	drv.target
 cli/kcc/kcc_pure_cxx_no_runtime.k	tools.kcc	drv.link,link.elf
@@ -1389,6 +1391,10 @@ codegen/enums/niche.k	null.layout	enum.adt,cxx.view
 codegen/enums/niche_of.k	null.layout	intrinsics,expr.type-queries
 codegen/enums/niche_of_generic.k	null.layout	generics.instantiation,sema.core
 codegen/enums/nullable_enum_cast.k	conv.casts	null.operators,enum.plain
+codegen/enums/plain_width_c_abi.k	cxx.view	enum.plain,ffi.declarations,attrs
+codegen/enums/plain_width_cast_run.k	conv.casts	enum.plain
+codegen/enums/plain_width_header.k	cxx.view	enum.plain
+codegen/enums/plain_width_run.k	null.layout	enum.plain,conv.casts,match.lowering
 codegen/enums/tag_width.k	enum.adt	layout.records,cg.options
 codegen/escaped_identifier_names.k	lex.utf8	cxx.names
 codegen/escaped_identifier_names_reject.k	lex.utf8	cxx.names,cg.core
@@ -5433,6 +5439,7 @@ sema/types/partial_spec_twins.k	generics.specialization	resolve.redecl,ptr.kinds
 sema/types/partial_spec_undeducible.k	generics.specialization	-
 sema/types/partial_spec_undeducible_shapes.k	generics.specialization	packs,eval.constants
 sema/types/partial_spec_value_slot_errors.k	generics.specialization	eval.constants,generics.instantiation
+sema/types/plain_width_cast.k	conv.casts	enum.plain
 sema/types/pointer_cv_overload.k	expr.overloads	class.virtual,sema.const
 sema/types/pointer_shorthand.k	ptr.kinds	stmt.bindings,diag.rendering
 sema/types/pointer_shorthand_nullable_raw.k	stmt.bindings	ptr.kinds,null.operators

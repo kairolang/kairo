@@ -3797,6 +3797,7 @@ pub class InstantiationRegistry {
             )
 
             n->underlying = p->underlying
+            n->backing    = p->backing
             n->is_adt     = p->is_adt
             n->is_open    = p->is_open
             return unsafe (n as *EnumDecl)

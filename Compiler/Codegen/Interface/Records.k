@@ -20,6 +20,7 @@ ffi "c++" import "llvm/ADT/SmallVector.h"
 
 import AST::AttrFacts::AttrFacts
 import AST::DeclFacts
+import AST::EnumNiche::enum_niche_kind
 import AST::Kind::DeclKind::DeclKind
 import AST::LangItems::{
     LowerTargets,
@@ -217,7 +218,7 @@ extend InterfaceEmitter {
             return self._spell->_type(en->underlying)
         }
 
-        return builtin_info(BuiltinKind::U32)->cxx.copy() // Kairo's default enum width.
+        return builtin_info(enum_niche_kind(en))->cxx.copy() // Sema's pick (EnumDecl::backing).
     }
 
     /// # Tier 1

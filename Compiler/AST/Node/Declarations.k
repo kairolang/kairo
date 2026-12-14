@@ -2154,8 +2154,8 @@ pub class EnumVariantDecl derives Decl {
 ///  EnumDecl
 ///  enum Direction derives u8 { } | enum <T> Result { Ok { value: T }, Err }
 ///
-///  `underlying` is the `derives <int>` type; null when defaulted (u32 for a
-///  plain enum; for an ADT, the narrowest tag EnumLayoutLowering picks). On
+///  `underlying` is the `derives <int>` type; null when defaulted (`backing`
+///  for a plain enum; for an ADT, the narrowest tag EnumLayoutLowering picks). On
 ///  an ADT it is the tag's type. Generic enums (TemplateParams) must be
 ///  ADT (a plain enum has nothing to parameterize). Owns variants via the
 ///  `variants` list; DeclContext holds nested type decls.
@@ -2180,6 +2180,14 @@ pub class EnumDecl
     /// imported C/C++ enum (clang owns those values). Never set on an ADT
     /// (the parser rejects `@open` there).
     pub var is_open: bool = false
+    /// The integer a plain enum without `derives` is stored as, on its
+    /// definition (EnumNiche::enum_niche_kind reads it through any link).
+    /// Sema's pick: the narrowest unsigned word holding every value of a
+    /// closed enum, u32 for an open one (EnumNiche::plain_enum_width).
+    /// Writers: TypeResolve for an enum whose values are its positions,
+    /// StmtTyping for one with a discriminant (its values come first).
+    /// Null with `derives` written, on an ADT and on an imported enum.
+    pub var backing: *Type? = null
     /// ADT enums: the record EnumLayoutLowering builds, and its `__kairo_tag`
     /// field (tags are variant positions, in the narrowest unsigned word
     /// that holds them unless `derives` names one). One writer:
@@ -2234,6 +2242,7 @@ pub class EnumDecl
         )
 
         node->init_redecl()
+        node->backing            = &null
         node->adt_layout         = &null
         node->adt_tag_field      = &null
         node->adt_niche_shape    = false
@@ -2263,6 +2272,7 @@ pub class EnumDecl
         )
 
         node->init_redecl()
+        node->backing            = &null
         node->adt_layout         = &null
         node->adt_tag_field      = &null
         node->adt_niche_shape    = false

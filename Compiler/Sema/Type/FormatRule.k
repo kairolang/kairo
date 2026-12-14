@@ -27,6 +27,7 @@
 ffi "c++" import "vector"
 
 import AST::Context::SymbolTable::DeclName
+import AST::EnumNiche::enum_niche_kind
 import AST::LangItems::{
     FormatKind,
     LangMembers,
@@ -205,7 +206,7 @@ pub class FormatRule {
             }
 
             if under == &null {
-                under = self.tu->builtin(BuiltinKind::U32)
+                under = self.tu->builtin(enum_niche_kind(unwrap!(en)))
             }
 
             h->kind    = format_kind_of(self.tu->kind_of(under))

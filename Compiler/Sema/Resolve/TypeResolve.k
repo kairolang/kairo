@@ -97,6 +97,7 @@ import AST::DeclFacts::{
     misplaced_pack,
     param_is_type_pack,
 }
+import AST::EnumNiche::plain_enum_width
 import AST::ExprFacts::{
     CalleeOpt,
     callee_decl,
@@ -6742,6 +6743,7 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
 
         self._check_enum_underlying(n)
         self._merge_enum_open(n)
+        self._pick_enum_backing(n)
         self._pack_is_last(n, n->generic_params, false)
         self._pop_frame()
         self._selfs.pop()
@@ -7484,6 +7486,30 @@ pub class TypeResolution derives RecursiveASTVisitor<TypeResolution> {
         for var i: usize = 0; i < links.size(); ++i {
             cast<Declarations::EnumDecl>(links[i])->is_open = true
         }
+    }
+
+    /// A plain enum without `derives` gets its word here, before X types
+    /// any cast to it (EnumDecl::backing), when its values are known
+    /// without typing: an open one, one with under two variants, or one
+    /// with no discriminant (its values are its positions). A closed one
+    /// with a discriminant waits for its values (StmtTyping::enum_backing).
+    /// After _merge_enum_open: a forward `@open` opens the definition.
+    priv fn _pick_enum_backing(self, n: *Declarations::EnumDecl) {
+        if n->is_adt || n->underlying != &null || !n->is_this_definition || n->is_imported() {
+            return
+        }
+
+        var count = n->variants.size()
+        if !n->is_open && count >= 2 {
+            for var i: usize = 0; i < count; ++i {
+                if !is_null_addr(n->variants[i]) && n->variants[i]->discriminant != &null {
+                    return
+                }
+            }
+        }
+
+        var max: u64 = if (count > 0) => ((count - 1) as u64) else => 0
+        n->backing = self.sc->builtin(plain_enum_width(n->is_open, count, max))
     }
 
     priv fn _check_enum_underlying(self, n: *Declarations::EnumDecl) {
