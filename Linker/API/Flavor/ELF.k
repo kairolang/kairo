@@ -111,9 +111,9 @@ pub class ELFArgs {
     /// The main thread's TLS block of a link with no --image
     /// (ImageScript::tls_block_script), as a script lld inserts after .bss,
     /// written to a temp file the link removes.
-    priv static fn _tls_block(@inout job:  LinkJob,
-                              @inout argv: [string],
-                              @inout msgs: [LinkMessage]) {
+    pub static fn tls_block(@inout job:  LinkJob,
+                            @inout argv: [string],
+                            @inout msgs: [LinkMessage]) {
         var path = LinkFS::temp_file("kairo-tls", "ld")
         if path.is_empty() || !LinkFS::write(path, ImageScript::tls_block_script()) {
             msgs.push(
@@ -509,7 +509,7 @@ pub class ELFArgs {
             ELFArgs::_image(&job, tc, &argv, &msgs)
         } else if o->tls_block {
             // an --image holds the block in its own .bss (ImageScript::text)
-            ELFArgs::_tls_block(&job, &argv, &msgs)
+            ELFArgs::tls_block(&job, &argv, &msgs)
         }
 
         if !o->version_script.is_empty() {

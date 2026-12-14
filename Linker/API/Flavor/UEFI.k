@@ -30,6 +30,8 @@
 
 ffi "c++" import "vector"
 
+import API::Flavor::ELF::ELFArgs
+import API::Flavor::Image::ImageScript
 import API::Flavor::LldWords::LldWords
 import API::LinkDiag::{
     LinkDiag,
@@ -211,6 +213,19 @@ pub class UEFIArgs {
 
         for *d in tc.lib_dirs {
             argv.push(f"-L{*d}")
+        }
+
+        // uefi_start reads the main thread's TLS block and bounds from the
+        // link, as a --freestanding ELF build does: without them the thread
+        // register stays unset and the first thread global faults
+        if o->tls_block {
+            ELFArgs::tls_block(&job, &argv, &msgs)
+        }
+
+        if o->tls_bounds {
+            for *w in ImageScript::tls_bounds() {
+                argv.push(w->copy())
+            }
         }
 
         for const *f in o->ld_flags {
