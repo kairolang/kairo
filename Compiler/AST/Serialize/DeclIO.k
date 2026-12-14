@@ -430,6 +430,8 @@ fn io_param_decl(ar: *ASTArchive, n: *Declarations::ParamDecl) {
             "ParamDecl::default_thunk_placed",
         )
 
+        ar->sema_false(n->no_backend_default, "ParamDecl::no_backend_default")
+
         ar->sema_none<Type>(n->pack_type, "ParamDecl::pack_type")
         ar->sema_false(n->inferred_const, "ParamDecl::inferred_const")
         ar->sema_is(

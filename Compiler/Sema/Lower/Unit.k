@@ -17,6 +17,11 @@
 ///     `()` is dropped (`return ()` -> `return`); reading either has no
 ///     effect.
 ///
+///     A `void` parameter's default is taken whole too: CallLowering moves
+///     it into the value of its thunk's `return` and mints the thunk and its
+///     call after this pass, so it applies the two rules above to them
+///     (drop_unit_return, unit_after).
+///
 ///   Phase: LOWER, right after CopyMoveLowering, whose `T&&` casts sit on
 ///   argument nodes this pass keeps in place; before every pass that
 ///   rebuilds bodies (panics, finally, tuples, calls, sequencing), so each
@@ -33,6 +38,7 @@
 /// ------------------------------------------------------------------------ ///
 
 import AST::Node::Base::{
+    Decl,
     Expr,
     Stmt,
 }
@@ -40,6 +46,7 @@ import AST::Node::Casting::{
     cast,
     isa,
 }
+import AST::Node::Declarations::ParamDecl
 import AST::Node::Expressions::{
     CallExpr,
     ParenExpr,
@@ -94,11 +101,16 @@ pub class UnitLowering derives ASTWriter<UnitLowering> {
     fn transform_return_stmt(self, n: *ReturnStmt) -> [*Stmt] {
         self._top = self._whole(n->value)
         var out = ASTWriter<UnitLowering>::transform_return_stmt(self, n)
-        if n->value != &null && self._unit_read(unwrap!(n->value)) {
-            n->value = &null
+        self.drop_unit_return(n)
+        return out
+    }
+
+    fn transform_param_decl(self, n: *ParamDecl) -> [*Decl] {
+        if n->default_val != &null && self.tu.is_void(self.tu.param_value_type(n)) {
+            self._top = self._whole(n->default_val)
         }
 
-        return out
+        return ASTWriter<UnitLowering>::transform_param_decl(self, n)
     }
 
     fn transform_call_expr(self, n: *CallExpr) -> *Expr {
@@ -109,17 +121,29 @@ pub class UnitLowering derives ASTWriter<UnitLowering> {
             return out
         }
 
+        return self.unit_after(out)
+    }
+
+    /// `return ()` or `return u` (`u` a `void` local) -> `return`.
+    pub fn drop_unit_return(self, n: *ReturnStmt) {
+        if n->value != &null && self._unit_read(unwrap!(n->value)) {
+            n->value = &null
+        }
+    }
+
+    /// `({ call; () })`: a `void` call whose value is used.
+    pub fn unit_after(self, call: *Expr) -> *Expr {
         var stmts = self.list_builder<*Stmt>()
-        stmts.push(ExpressionStmt::create(self.ctx, n->range, out))
+        stmts.push(ExpressionStmt::create(self.ctx, call->range, call))
         stmts.push(
             ExpressionStmt::create(
                 self.ctx,
-                n->range,
-                self.synth.unit(n->range),
+                call->range,
+                self.synth.unit(call->range),
             ),
         )
 
-        return self.synth.stmt_expr(out, &stmts, n->type_)
+        return self.synth.stmt_expr(call, &stmts, call->type_)
     }
 
     /// What a statement takes whole through `(...)` and `unsafe`: neither

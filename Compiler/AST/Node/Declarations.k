@@ -554,6 +554,12 @@ pub class ParamDecl derives Decl {
     /// (CallLowering places the thunk beside it), and whether it has been.
     pub var default_thunk_home:   bool = false
     pub var default_thunk_placed: bool = false
+    /// default_thunk only: the declaration carries no backend default
+    /// argument for this parameter. Stamped by CallLowering beside the thunk
+    /// when a `void` parameter (the unit class) sits at or after it: the
+    /// unit takes no default from a thunk, and C++ admits no defaulted
+    /// parameter before one without. A call Kairo types fills it anyway.
+    pub var no_backend_default: bool = false
 
     /// is_pack only: the parameter's C++ type, `Slice<E>` by value, E being
     /// the canonical `type_` names. Stamped by CallLowering when it visits

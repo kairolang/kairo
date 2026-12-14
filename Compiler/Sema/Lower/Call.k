@@ -165,6 +165,7 @@ import Sema::Lower::Sequence::{
     SeqPlan,
     SequenceLowering,
 }
+import Sema::Lower::Unit::UnitLowering
 import Sema::Resolve::NameLookup::NameLookup
 import Sema::SemaContext::{
     SemaContext,
@@ -206,6 +207,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
     priv var tu:          TypeUtil
     priv var synth:       LowerSynth
     priv var seq:         SeqPlan ///< SequenceLowering's state facts and binding rule.
+    priv var unit:        UnitLowering ///< its rules, for a `void` default's thunk and call.
     priv var _slots:      [ThunkSlot]
     priv var _entered:    [*FunctionDecl] ///< every function whose own walk has begun.
     priv var _slice_ctor: *Decl?          = null
@@ -222,6 +224,7 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         self.tu    = TypeUtil(sc)
         self.synth = LowerSynth(sc)
         self.seq   = SeqPlan(sc)
+        self.unit  = UnitLowering(sc)
     }
 
     fn run(self) {
@@ -467,15 +470,30 @@ pub class CallLowering derives ASTWriter<CallLowering> {
                 continue
             }
 
-            g->params[i]->default_thunk = th
+            g->params[i]->default_thunk      = th
+            g->params[i]->no_backend_default = self._unit_from(g, i)
         }
 
         return th
     }
 
+    /// A `void` parameter at `i` or after: no backend default for `i`
+    /// (ParamDecl::no_backend_default).
+    priv fn _unit_from(self, g: *FunctionDecl, i: usize) -> bool {
+        for var k: usize = i; k < g->params.size(); ++k {
+            var *q = g->params[k]
+            if !is_null_addr(q) && !q->is_pack && self.tu.is_void(self.tu.param_value_type(q)) {
+                return true
+            }
+        }
+
+        return false
+    }
+
     /// `{ return <v> }`.
     priv fn _fill(self, th: *FunctionDecl, v: *Expr) {
-        var *ret  = ReturnStmt::create(self.ctx, v->range, v)
+        var *ret = ReturnStmt::create(self.ctx, v->range, v)
+        self.unit.drop_unit_return(ret)
         var *body = CompoundStmt::create(self.ctx, v->range)
         var b     = self.list_builder<*Stmt>()
         b.push(ret)
@@ -1036,6 +1054,10 @@ pub class CallLowering derives ASTWriter<CallLowering> {
         // Null when still dependent: SequenceLowering then declines to hoist
         // it rather than declare a local of a type the call site cannot spell.
         call->type_ = pt
+        if self.tu.is_void(pt) {
+            return self.unit.unit_after(call)
+        }
+
         return call
     }
 

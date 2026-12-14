@@ -755,10 +755,14 @@ extend InterfaceEmitter {
     /// declaration that wrote a Kairo default (a redeclaration repeating a C++
     /// default is an error, so only the writer's link carries it). Empty
     /// when a later parameter has none: C++ rejects a gap, and a call that
-    /// fills it is Kairo's, as before.
+    /// fills it is Kairo's, as before. Empty for a parameter CallLowering
+    /// stamped no_backend_default.
     priv fn _default_arg(self, f: *Declarations::FunctionDecl, i: usize) -> string {
         var *p = f->params[i]
-        if p->default_thunk == &null || !p->default_thunk_home || p->is_pack {
+        if p->default_thunk == &null
+            || !p->default_thunk_home
+            || p->is_pack
+            || p->no_backend_default {
             return ""
         }
 
