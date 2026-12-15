@@ -379,6 +379,11 @@ fn io_tu(ar: *ASTArchive, tu: *TranslationUnit) {
         )
 
         ar->sema_none<Decl>(tu->cxx_module, "TranslationUnit::cxx_module")
+        ar->sema_zero(
+            tu->header_names.size() as u64,
+            "TranslationUnit::header_names",
+        )
+
         ar->sema_false(tu->is_foreign, "TranslationUnit::is_foreign")
         ar->sema_false(tu->has_eval_string, "TranslationUnit::has_eval_string")
         ar->sema_false(tu->no_extensions, "TranslationUnit::no_extensions")

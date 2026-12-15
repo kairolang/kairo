@@ -34,7 +34,6 @@ import AST::Node::CanonicalNodes::{
     BuiltinKind,
     BuiltinType,
     RecordType,
-    builtin_info,
     canon_unqual,
 }
 import AST::Node::Casting::{
@@ -740,18 +739,33 @@ extend EmitIR {
             // (-1 / 0 / 1, Lib/builtin/base/ordering.k): each operand is
             // evaluated once and the lambda stays constant-evaluable.
             // Parenthesized: as a subscript index, `v[[](...)]` opens a C++ attribute.
+            // Floats take the sign off `>` and `<`: the library's float
+            // classes have no `<=>`, and a NaN operand, neither above nor
+            // below, is Equal, as it is through an Ord bound.
             var *s = self._cg->out()
-            s->spell(
-                n->range,
-                "([](auto __kr) { return static_cast<" + self._spell._type(
-                    n->type_,
-                ) + ">((__kr > 0) - (__kr < 0)); }((",
-            )
+            var floats = self._float(n->lhs->type_) || self._float(n->rhs->type_)
+            var ret = self._spell._type(n->type_)
+            if floats {
+                s->spell(
+                    n->range,
+                    "([](auto const& __ka, auto const& __kb) { return static_cast<" + ret + ">((__ka > __kb) - (__ka < __kb)); }(",
+                )
+            } else {
+                s->spell(
+                    n->range,
+                    "([](auto __kr) { return static_cast<" + ret + ">((__kr > 0) - (__kr < 0)); }((",
+                )
+            }
 
             self._operand(n->lhs, n->rhs)
-            s->create(n->op_token)
+            if floats {
+                s->spell(n->range, ", ")
+            } else {
+                s->create(n->op_token)
+            }
+
             self._operand(n->rhs, n->lhs)
-            s->spell(n->range, ")))")
+            s->spell(n->range, if (floats) => ("))") else => ")))")
             return
         }
 
@@ -781,14 +795,12 @@ extend EmitIR {
             return
         }
 
-        if other != &null && self._f8(e->type_) && !self._f8(other->type_) {
-            var *o? = Speller::strip_ref(other->type_)
-            if o != &null
-                && isa<BuiltinType>(o)
-                && builtin_info(cast<BuiltinType>(o)->builtin)->is_float() {
-                self._value(e, o)
-                return
-            }
+        if other != &null
+            && self._f8(e->type_)
+            && !self._f8(other->type_)
+            && self._float(other->type_) {
+            self._value(e, unwrap!(Speller::strip_ref(other->type_)))
+            return
         }
 
         // `h.p == &a`: an imported `int (*)[2]` beside the record pointer

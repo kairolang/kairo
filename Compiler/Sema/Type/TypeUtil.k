@@ -188,29 +188,14 @@ pub fn constraint_conjuncts(e: *Expr?, out: *[*ConstraintExpr]) -> bool {
 }
 
 /// The R051N notes of an R051E on `gp`, a generic parameter with no bound.
-/// What reads like a bound and grants none is pointed at: `eval_cond`, the
-/// condition of an enclosing `eval if` that tests `gp` (each branch is
-/// checked against the declared bounds, as the rest of the body is), and a
-/// `gp impl I` of the declaration's clause on one side of `||` or under `!`
-/// (only a conjunct is a bound). Neither: the parameter, where the bound
-/// would go, its note followed by `hint`.
-pub fn note_no_bound(sc:         *SemaContext,
-                     b:          *DiagBuilder,
-                     gp:         *Decl,
-                     eval_cond:  *Expr?,
-                     const hint: string) {
+/// What reads like a bound and grants none is pointed at: a `gp impl I` of
+/// the declaration's clause on one side of `||` or under `!` (only a
+/// conjunct is a bound). None: the parameter, where the bound would go, its
+/// note followed by `hint`.
+pub fn note_no_bound(sc: *SemaContext, b: *DiagBuilder, gp: *Decl, const hint: string) {
     var pname = decl_name(gp, sc->ctx)
     var said  = false
-    if eval_cond != &null {
-        b->note(
-            DiagCode(DiagID::R051N),
-            eval_cond->range.start,
-            f"a branch of an 'eval if' on '{pname}' does not give '{pname}' a bound; the body is checked against the bounds declared for '{pname}'",
-        )->child_first(eval_cond->range)
-        said = true
-    }
-
-    var *g? = dyn_cast<Declarations::GenericParamDecl>(gp)
+    var *g?   = dyn_cast<Declarations::GenericParamDecl>(gp)
     if g != &null {
         var *req? = decl_requires_clause(g->owner)
         if req == &null {
@@ -1339,6 +1324,38 @@ pub class TypeUtil {
 
     fn leave_body(self, const saved: [*ConstraintExpr]) {
         self.sc->clause_bounds = saved.copy()
+    }
+
+    /// The taken branch of `eval if cond` is instantiated only where the
+    /// test holds, so each `P impl I` conjunct of `cond` bounds P inside it,
+    /// as a declared bound would: add them to the clauses in force. A test
+    /// under `||` or `!` promises nothing, and the else branch and what
+    /// follows see the declared bounds only. Returns what leave_branch
+    /// takes.
+    fn enter_branch(self, cond: *Expr?) -> usize {
+        var mark            = self.sc->clause_bounds.size()
+        var leaves: [*Expr]
+        conjuncts(self.strip_parens(cond), &leaves)
+        for var i: usize = 0; i < leaves.size(); ++i {
+            var *e? = self.strip_parens(leaves[i])
+            if e != leaves[i] { // `(A impl I && B impl J) && ...`
+                self.enter_branch(e)
+                continue
+            }
+
+            var *k? = dyn_cast_if_present<ConstraintExpr>(e)
+            if k != &null && !k->is_derives() && !is_null_addr(k->lhs) {
+                self.sc->clause_bounds.push(k)
+            }
+        }
+
+        return mark
+    }
+
+    fn leave_branch(self, mark: usize) {
+        while self.sc->clause_bounds.size() > mark {
+            self.sc->clause_bounds.pop()
+        }
     }
 
     /// Append to `out` the interfaces the clauses in force grant the

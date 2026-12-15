@@ -82,6 +82,7 @@ import AST::Kind::ExprKind::ExprKind
 import AST::Node::Base::{
     Decl,
     Expr,
+    Stmt,
     Type,
 }
 import AST::Node::CanonicalNodes::{
@@ -118,6 +119,7 @@ import AST::Node::PrimaryExpressions::{
     ChainExpr,
     NamedIdentExpr,
 }
+import AST::Node::Statements::ConditionalStmt
 import AST::Node::Types::{
     CXXLValueRefType,
     CXXRValueRefType,
@@ -181,6 +183,26 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
         var out = ASTWriter<ExtensionLowering>::transform_function_decl(self, n)
         self.tu.leave_body(saved)
         return out
+    }
+
+    /// The taken branch of `eval if T impl I` adds I (TypeUtil::enter_branch).
+    fn transform_conditional_stmt(self, n: *ConditionalStmt) -> [*Stmt] {
+        if !n->is_eval {
+            return ASTWriter<ExtensionLowering>::transform_conditional_stmt(
+                self,
+                n,
+            )
+        }
+
+        n->cond = self.transform_child(n->cond)
+        var mark = self.tu.enter_branch(n->cond)
+        n->then_ = self.transform_block(n->then_)
+        self.tu.leave_branch(mark)
+        if n->else_ != &null {
+            n->else_ = self.transform_stmt_scalar(n->else_)
+        }
+
+        return self._one_stmt(n)
     }
 
     fn transform_call_expr(self, n: *CallExpr) -> *Expr {
@@ -641,19 +663,6 @@ pub class ExtensionLowering derives ASTWriter<ExtensionLowering> {
             if self._has_requirement(canon_unqual(bs[i]), f) {
                 return canon_unqual(bs[i])
             }
-        }
-
-        // The taken branch of `eval if T impl I`: I is a bound there
-        // only, so no declared bound has the requirement, and the witness is
-        // I's own. A generic I's arguments are the test's, which the step
-        // does not keep yet: those still end here.
-        var *req? = self._requirement_of(f)
-        if req != &null && req->generic_params.size() == 0 {
-            var none: [*Type]
-            return self.sc->types->record(
-                NameLookup::representative(req),
-                unsafe &none,
-            )
         }
 
         kairo::std::ice_fail(

@@ -137,15 +137,9 @@ pub class ImportResolution {
     /// closure repeats most headers, and a second read of one adds nothing:
     /// its `std` openings are all in _cxx_std_seen and its probe is logged.
     priv var _cxx_std_fids: llvm::DenseSet<u64>
-    /// This TU's overlay key for a source table's identifier, by
-    /// (src fid << 32 | src imm): every ffi import re-folds most of the same
-    /// headers, and re-interning each name was a hash, a byte compare and
-    /// the table's lock per row. Filled at the first _add of a row, so
-    /// nothing is interned that the fold would not have interned.
-    priv var _key_memo: llvm::DenseMap<u64, u32>
-    /// The _key_memo slot of the row _fold_all_cells is folding; u64::MAX
-    /// outside one (every other _add interns its spelling as before).
-    priv var _cur_src: u64 = u64::MAX
+    /// Header fids a bare ffi import of this file already folded into the
+    /// file's overlay (_resolve_ffi).
+    priv var _ffi_folded: llvm::DenseSet<u64>
     /// Overlay entries whose merged cell is stale. _add rebuilt it on every
     /// target added (linear in the entry, so quadratic per name); nothing
     /// reads it before the overlay is frozen, or through _reexported_cell,
@@ -179,6 +173,7 @@ pub class ImportResolution {
         var cxx_std: [*Decl]
         self._cxx_std_seen.clear()
         self._cxx_std_fids.clear()
+        self._ffi_folded.clear()
         var ffi_orig: *ImportDecl? = null
         // `import cxx::...` paths: they start at the `cxx` bound below
         var cxx_imps: [*ImportDecl]
@@ -469,6 +464,7 @@ pub class ImportResolution {
                 continue
             }
 
+            var key = u32::MAX // interned at the first target taken
             for var i: usize = 0; i < e->targets.size(); ++i {
                 var t = e->targets[i]
                 if !target_reexports_to(&t, src_tu, self.sc->tu) {
@@ -487,7 +483,11 @@ pub class ImportResolution {
                 // targets long.
                 t.origin = id
                 t.route  = ImportRoute::Wildcard // only a wildcard import folds re-exports
-                self._add(unwrap!(overlay), spelling, t)
+                if key == u32::MAX {
+                    key = self._key(spelling)
+                }
+
+                self._add(unwrap!(overlay), key, t)
             }
         }
     }
@@ -527,7 +527,7 @@ pub class ImportResolution {
         t.vis     = OverlayVisibility::Public
         t.src_fid = fid
 
-        self._add(overlay, handle_spelling, t)
+        self._add(overlay, self._key(handle_spelling), t)
     }
 
     /// Compiler/Spec/Imports.md#import-resolution. Walk `path_segments[file_seg_count ..]` inside the
@@ -618,7 +618,14 @@ pub class ImportResolution {
             return
         }
 
-        self._fold_cell(id, overlay, visible, cell, fid, ImportRoute::Named)
+        self._fold_cell(
+            id,
+            overlay,
+            self._key(visible),
+            cell,
+            fid,
+            ImportRoute::Named,
+        )
     }
 
     /// One segment of a symbol path inside an already-resolved source file.
@@ -865,7 +872,14 @@ pub class ImportResolution {
                 continue
             }
 
-            self._fold_cell(id, overlay, visible, cell, fid, ImportRoute::Named)
+            self._fold_cell(
+                id,
+                overlay,
+                self._key(visible),
+                cell,
+                fid,
+                ImportRoute::Named,
+            )
         }
     }
 
@@ -879,15 +893,7 @@ pub class ImportResolution {
                            fid:      u32,
                            block:    *OverloadCell?) {
         if block == &null {
-            self._fold_all_cells(
-                id,
-                overlay,
-                src_syms,
-                fid,
-                false,
-                ImportRoute::Wildcard,
-            )
-
+            self._fold_all_cells(id, overlay, src_syms, fid)
             return
         }
 
@@ -902,28 +908,17 @@ pub class ImportResolution {
                 overlay,
                 unwrap!(unwrap!(dc)->dc_symbols),
                 fid,
-                false,
-                ImportRoute::Wildcard,
             )
         }
     }
 
-    /// ### Parameters
-    /// - `skip_std`: true ONLY from the bare-ffi fold, where `std` is now
-    ///   reached through `cxx::std` instead. It is a parameter rather
-    ///   than a check inside the loop because this function has three
-    ///   callers: the bare ffi fold, `import foo::*`, and a `*` item in a
-    ///   selective import. Skipping the name unconditionally would also
-    ///   skip it for `import kairo::std::*`.
-    /// - `route`: Wildcard for the two Kairo wildcard forms, Other for the
-    ///   bare ffi fold, whose collisions follow the header rule instead.
+    /// Every name of one scope of the Kairo file `fid`, for `import foo::*`
+    /// and a `*` item. A header's names are _fold_header's.
     priv fn _fold_all_cells(self,
                             id:       *ImportDecl,
                             overlay:  *ImportOverlay,
                             src_syms: *SymbolTable,
-                            fid:      u32,
-                            skip_std: bool,
-                            route:    ImportRoute) {
+                            fid:      u32) {
         var rows: [SymbolTable::Entry]
         src_syms->collect_entries(&rows)
         for var r: usize = 0; r < rows.size(); ++r {
@@ -943,40 +938,44 @@ pub class ImportResolution {
                 continue
             }
 
-            if skip_std && spelling == cxx_std_name() {
-                continue
-            }
-
-            // A hidden C/C++ tag's internal key (`struct timezone`,
-            // DeclImport::_bind_named): no source spells it, so it has no
-            // business in an importer's overlay.
-            // Scanned in place: a std::string copy per row was the cost.
-            var unsafe *sp = unsafe (spelling.data() as kairo::std::ConstPtr<u8>)
-            var spaced = false
-            for var k: usize = 0; k < spelling.size(); ++k {
-                if sp[k] == (' ' as u8) {
-                    spaced = true
-                    break
-                }
-            }
-
-            if spaced {
-                continue
-            }
-
-            self._cur_src = ((fid as u64) << 32) | (e.name.payload as u64)
-            self._fold_cell(id, overlay, spelling, e.cell, fid, route)
-            self._cur_src = u64::MAX
+            self._fold_cell(
+                id,
+                overlay,
+                self._key(spelling),
+                e.cell,
+                fid,
+                ImportRoute::Wildcard,
+            )
         }
     }
 
+    /// Every name of one header, for a bare ffi import. Route Other: its
+    /// collisions follow the header rule, not the wildcard one.
+    priv fn _fold_header(self,
+                         id:      *ImportDecl,
+                         overlay: *ImportOverlay,
+                         src_tu:  *TranslationUnit,
+                         fid:     u32) {
+        var *imms = self.sc->imm_table()
+        for var i: usize = 0; i < src_tu->header_names.size(); ++i {
+            var *n  = &src_tu->header_names[i]
+            var key = imms->intern_ident(n->text, n->len, n->hash)
+            self._fold_cell(id, overlay, key, n->cell, fid, ImportRoute::Other)
+        }
+    }
+
+    /// `spelling` as this TU's overlay key.
+    priv fn _key(self, const spelling: string) -> u32 {
+        return self.sc->imm_table()->intern_ident_copy(spelling)
+    }
+
     priv fn _fold_cell(self,
-                       id:            *ImportDecl,
-                       overlay:       *ImportOverlay,
-                       const visible: string,
-                       cell:          *OverloadCell?,
-                       fid:           u32,
-                       route:         ImportRoute) {
+                       id:      *ImportDecl,
+                       overlay: *ImportOverlay,
+                       key:     u32,
+                       cell:    *OverloadCell?,
+                       fid:     u32,
+                       route:   ImportRoute) {
         var t = OverlayTarget{}
         t.origin  = id
         t.src_fid = fid
@@ -995,7 +994,7 @@ pub class ImportResolution {
             // openings in several headers are separate decls with no ring
             // between them (`cxx::std::chrono`): each is a handle too, or
             // the names of every opening but the first are lost.
-            self._fold_ffi_cell(overlay, visible, unwrap!(cell), t)
+            self._fold_ffi_cell(overlay, key, unwrap!(cell), t)
             return
         } else {
             t.decl = unwrap!(cell)->get(0)
@@ -1006,16 +1005,16 @@ pub class ImportResolution {
                      else => OverlayTargetKind::Type
         }
 
-        self._add(overlay, visible, t)
+        self._add(overlay, key, t)
     }
 
     /// One target per distinct entity of a mixed header cell; its functions
     /// (if any) as one function set in a cell of their own.
     priv fn _fold_ffi_cell(self,
-                           overlay:       *ImportOverlay,
-                           const visible: string,
-                           cell:          *OverloadCell,
-                           proto:         OverlayTarget) {
+                           overlay: *ImportOverlay,
+                           key:     u32,
+                           cell:    *OverloadCell,
+                           proto:   OverlayTarget) {
         var fns:  *OverloadCell? = null
         var seen: [*Decl]
         for var i: usize = 0; i < cell->size(); ++i {
@@ -1056,14 +1055,14 @@ pub class ImportResolution {
             t.decl = d
             t.kind = if (isa<ModuleDecl>(d)) => (OverlayTargetKind::ModuleHandle)
                      else => OverlayTargetKind::Type
-            self._add(overlay, visible, t)
+            self._add(overlay, key, t)
         }
 
         if fns != &null {
             var t = proto
             t.kind = OverlayTargetKind::FunctionSet
             t.cell = fns
-            self._add(overlay, visible, t)
+            self._add(overlay, key, t)
         }
     }
 
@@ -1141,27 +1140,24 @@ pub class ImportResolution {
                 t.origin  = id
                 t.vis     = OverlayVisibility::Public       // a scope you named; see _fold_plain.
                 t.src_fid = fid
-                self._add(overlay, alias, t)
+                self._add(overlay, self._key(alias), t)
                 continue
             }
 
-            var *syms? = src_tu->symbols()
-            if syms == &null {
+            // A file's ffi imports reach most of the same headers, and a
+            // second fold of one would only add each target again under
+            // another origin: ffi targets never leave an entry. The origin
+            // counts only on a `pub` or `prot` import, which re-exports what
+            // it brings itself (target_reexports_to). A block's import has an
+            // overlay of its own.
+            if !id->block_scoped
+                && !self._ffi_folded.insert(fid as u64).second
+                && !id->is_public()
+                && !id->is_protected() {
                 continue
             }
 
-            // skip_std: bare `std` no longer comes from a header. Everything
-            // else folds as the `#include` it stands for would, so `boost::`,
-            // `absl::` and friends are untouched: `cxx` is one alias for one
-            // name, not a general prefix.
-            self._fold_all_cells(
-                id,
-                overlay,
-                syms,
-                fid,
-                true,
-                ImportRoute::Other,
-            )
+            self._fold_header(id, overlay, src_tu, fid)
         }
     }
 
@@ -1400,7 +1396,7 @@ pub class ImportResolution {
         t.origin  = origin
         t.vis     = OverlayVisibility::Public
         t.src_fid = self.sc->ctx->fid
-        self._add(overlay, cxx_root_name(), t)
+        self._add(overlay, self._key(cxx_root_name()), t)
     }
 
     /// `import cxx::...` that no file answered (FileImportIndex leaves it
@@ -1675,7 +1671,14 @@ pub class ImportResolution {
             fid = tu->fid
         }
 
-        self._fold_cell(id, overlay, visible, cell, fid, ImportRoute::Named)
+        self._fold_cell(
+            id,
+            overlay,
+            self._key(visible),
+            cell,
+            fid,
+            ImportRoute::Named,
+        )
     }
 
     /// `import cxx::std::*`, `{*}`: open (a glob over a C++ namespace
@@ -1696,58 +1699,56 @@ pub class ImportResolution {
     /// merged cell would list it twice, and a variable has no redeclaration
     /// ring to collapse that on: ExprTyper reads two candidates as an
     /// overload set and never promotes it (EmitIR: unpromoted overload set).
-    priv fn _is_same_ffi_var(self, entry: *OverlayEntry, t: OverlayTarget) -> bool {
+    /// Returns the target held, or null.
+    priv fn _held_ffi_var(self, entry: *OverlayEntry, t: OverlayTarget) -> *OverlayTarget? {
         if t.kind != OverlayTargetKind::Type || t.decl == &null {
-            return false
+            return &null
         }
 
         if !isa<VariableDecl>(t.decl) || !decl_is_ffi(t.decl) {
-            return false
+            return &null
         }
 
         for var i: usize = 0; i < entry->targets.size(); ++i {
-            var o = entry->targets[i]
-            if o.kind != OverlayTargetKind::Type || o.decl == &null {
+            var *o  = &entry->targets[i]
+            var *d? = o->decl
+            if o->kind != OverlayTargetKind::Type || d == &null {
                 continue
             }
 
-            if o.decl == t.decl {
-                return true
+            if d == t.decl {
+                return o
             }
 
-            if !isa<VariableDecl>(o.decl) || !decl_is_ffi(o.decl) {
+            if !isa<VariableDecl>(d) || !decl_is_ffi(d) {
                 continue
             }
 
             // Distinct decls of one entity (no shared registry): same USR.
             var u = cast<VariableDecl>(t.decl)->usr.copy()
-            if u.size() > 0 && u == cast<VariableDecl>(o.decl)->usr {
-                return true
+            if u.size() > 0 && u == cast<VariableDecl>(d)->usr {
+                return o
             }
         }
 
-        return false
+        return &null
     }
 
-    /// Intern the visible name into THIS TU's imm space (overlay key), add the
-    /// target, rebuild the merged candidate cell, and diagnose a fresh
+    /// Add the target under `key`, the visible name in THIS TU's imm space,
+    /// rebuild the merged candidate cell, and diagnose a fresh
     /// non-function collision exactly once (R016; a header-only collision
     /// is marked lazy instead, Compiler/Spec/Interop.md#ffi-imports).
-    priv fn _add(self, overlay: *ImportOverlay, const visible: string, t: OverlayTarget) {
-        var key: u32 = 0
-        if self._cur_src == u64::MAX {
-            key = self.sc->imm_table()->intern_ident_copy(visible)
-        } else {
-            var it = self._key_memo.find(self._cur_src)
-            if it != self._key_memo.end() {
-                key = it->second
-            } else {
-                key = self.sc->imm_table()->intern_ident_copy(visible)
-                self._key_memo[self._cur_src] = key
-            }
+    priv fn _add(self, overlay: *ImportOverlay, key: u32, t: OverlayTarget) {
+        var *entry = overlay->entry_for(key)
+        // Most names get one target, and every rule below weighs `t` against
+        // another. A re-exported one carries its source overlay's `hidden`.
+        if entry->targets.is_empty() {
+            entry->add_target(t)
+            entry->targets[0].hidden = false
+            self._mark_merged(entry)
+            return
         }
 
-        var *entry = overlay->entry_for(key)
         // A fixpoint round re-folds what an earlier round already folded.
         if overlay->is_refolding() {
             for var i: usize = 0; i < entry->targets.size(); ++i {
@@ -1758,9 +1759,19 @@ pub class ImportResolution {
             }
         }
 
-        // One C++ variable reached through two header closures folds once;
-        // see _is_same_ffi_var.
-        if self._is_same_ffi_var(entry, t) {
+        // One C++ variable reached through two header closures folds once
+        // (_held_ffi_var), under the import that re-exports it if one does.
+        var *held? = self._held_ffi_var(entry, t)
+        if held != &null {
+            var *was? = held->origin
+            var *now? = t.origin
+            if was != &null
+                && now != &null
+                && !was->is_public()
+                && (now->is_public() || now->is_protected()) {
+                held->origin = now
+            }
+
             return
         }
 
@@ -1872,6 +1883,7 @@ pub class ImportResolution {
             // every signature in it unresolved: `ctx->alloc<T>()` in each
             // importer of ASTContext failed over an unrelated `ImmBigInt`.
             self.sc->contained_errors += 1
+            var visible = self.sc->imm_table()->get_ident(key)
             var b = self.sc->diag->report(
                 DiagID::R016E,
                 d->range.start,

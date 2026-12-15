@@ -4,7 +4,7 @@
 // bounds where it is written: R051E for an unbounded parameter (fix-it
 // adding the bound), R025E for one bounded by something else. A bound, a
 // deriving interface, the caller's own clause or the clause of the member
-// making the call grants it; an `eval if` does not.
+// making the call grants it, and so does a taken `eval if` that tests it.
 
 interface Loud {
     fn shout(const self) -> i32
@@ -85,4 +85,3 @@ fn main() -> i32 {
 // CHECK-DAG: fix-it:{{.*}}{48:6-48:6}:" impl Loud"
 // CHECK-DAG: member_requires_generic_caller.k:27:38: note [I900N]: required by this bound
 // CHECK-DAG: member_requires_generic_caller.k:53:12: error [R025E]: 'get' needs 'U' to implement 'Loud'; none of the bounds of 'U' does
-// CHECK-DAG: member_requires_generic_caller.k:70:16: error [R051E]: 'get' needs 'U' to implement 'Loud'

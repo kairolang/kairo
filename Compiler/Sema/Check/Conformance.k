@@ -456,6 +456,31 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
         return out
     }
 
+    /// So is a call in the taken branch of `eval if T impl I`
+    /// (TypeUtil::enter_branch).
+    fn traverse_conditional_stmt(self,
+                                 n: *Statements::ConditionalStmt) -> *Statements::ConditionalStmt {
+        if is_null_addr(n) || !n->is_eval {
+            return RecursiveASTVisitor<ConformanceChecking>::traverse_conditional_stmt(
+                self,
+                n,
+            )
+        }
+
+        if !is_null_addr(n->cond) {
+            self.dispatch_expr(n->cond)
+        }
+
+        var mark = self.tu.enter_branch(n->cond)
+        self.traverse_block(n->then_)
+        self.tu.leave_branch(mark)
+        if n->else_ != &null {
+            self.dispatch_stmt(n->else_)
+        }
+
+        return n
+    }
+
     /// `@set_global_allocator(A)`: A is a class or struct with the five
     /// static functions the strong `kairo_global_*` forwarders call
     /// (EmitIR::_global_allocator), each found by name. Their signatures
@@ -7738,8 +7763,8 @@ pub class ConformanceChecking derives RecursiveASTVisitor<ConformanceChecking> {
     /// operator built in: OperatorTyping's builtin rules, restricted to
     /// what the emitted C++ computes as Kairo does. `void` for a compound
     /// assignment, which a builtin has when its binary operator gives back
-    /// `c`. Not granted: a float's `%` and `<=>` (no C++ form gives
-    /// Kairo's answer), `^^`, `byte` beyond `==`, `++`/`--`, and any
+    /// `c`. Not granted: a float's `%`, a float's `<=>` outside the
+    /// two-word library, `^^`, `byte` beyond `==`, `++`/`--`, and any
     /// operator but `==` on a float the library implements as a class
     /// (`f8e4m3`, `f8e5m2`, `f256`, `f512`), which has no C++ operator for
     /// the witness to call.

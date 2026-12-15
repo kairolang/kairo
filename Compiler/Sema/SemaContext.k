@@ -798,10 +798,11 @@ pub class SemaContext {
     /// bound table does not hold for it (TypeUtil::body_clauses): a
     /// member's `P impl I` on its record's parameter, a conjunct on an
     /// associated type (`J::Item impl Eq`), and the same from enclosing
-    /// functions and the extension or record around the body. Every
-    /// bound reader appends what these grant (TypeUtil::clause_ifaces).
-    /// Set and put back around a body by each pass that walks one
-    /// (TypeUtil::enter_body).
+    /// functions and the extension or record around the body. The taken
+    /// branch of an `eval if` adds the conjuncts of its condition. Every
+    /// bound reader appends what these grant (TypeUtil::append_clause_ifaces).
+    /// Set and put back by each pass that walks a body
+    /// (TypeUtil::enter_body, enter_branch).
     pub var clause_bounds: [*ConstraintExpr]
 
     /// Every `where` dispatch group of this TU that WhereGuardCheck passed,

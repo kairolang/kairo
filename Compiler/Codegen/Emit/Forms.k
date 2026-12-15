@@ -98,12 +98,10 @@ extend EmitIR {
             && cast<BuiltinType>(c)->builtin == BuiltinKind::Byte
     }
 
-    /// A primitive whose `<=>` C++ answers with a `std::strong_ordering`: an
-    /// integer, `char` or `bool`. A float's is a `std::partial_ordering`,
-    /// whose unordered answer (NaN) has no Ordering variant, so it is left
-    /// as it was.
+    /// A primitive with a `<=>` built in: an integer, `char`, `bool` or a
+    /// float.
     prot fn _cmp3_scalar(self, t: *Type?) -> bool {
-        if self._wraps(t) {
+        if self._wraps(t) || self._float(t) {
             return true
         }
 
@@ -111,6 +109,12 @@ extend EmitIR {
         return c != &null
             && isa<BuiltinType>(c)
             && cast<BuiltinType>(c)->builtin == BuiltinKind::Bool
+    }
+
+    /// `t` is a builtin float, through a C++ reference.
+    prot fn _float(self, t: *Type?) -> bool {
+        var *c? = Speller::strip_ref(t)
+        return c != &null && isa<BuiltinType>(c) && cast<BuiltinType>(c)->info()->is_float()
     }
 
     priv fn _signed_int(self, t: *Type?) -> bool {

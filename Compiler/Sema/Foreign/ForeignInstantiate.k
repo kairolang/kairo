@@ -66,6 +66,7 @@ ffi "c++" import "clang/Basic/PartialDiagnostic.h"
 ffi "c++" import "clang/Sema/Sema.h"
 ffi "c++" import "clang/Sema/Overload.h" // ImplicitConversionSequence (cxx_converts)
 ffi "c++" import "clang/Sema/TemplateDeduction.h"
+ffi "c++" import "llvm/ADT/DenseMap.h"
 ffi "c++" import "llvm/ADT/DenseSet.h"
 ffi "c++" import "llvm/ADT/SmallString.h"
 ffi "c++" import "llvm/ADT/SmallVector.h"
@@ -99,11 +100,13 @@ import AST::Node::Base::{
 import AST::Node::CanonicalNodes::{
     BuiltinType,
     canon_unqual,
+    type_word,
 }
 import AST::Node::Casting::{
     dyn_cast,
     dyn_cast_if_present,
 }
+import AST::Node::Declarations::FunctionDecl
 import Diagnostic::BufferedDiagSink::BufferedDiagSink
 import Diagnostic::ClangDiagAdapter::ClangDiagAdapter
 import Interop::Clang::ClangBackend::ClangBackend
@@ -146,6 +149,15 @@ enum FillResult derives u8 {
 struct UnspelledRec {
     var shell: *Decl?            = null
     var set:   unsafe *HeaderSet = &null
+}
+
+/// One question cxx_converts answered for good, beside its target type.
+struct ConvAnswer {
+    var set:   unsafe *HeaderSet   = &null
+    var from:  usize               = 0 ///< type_word of the source; 0 for a literal.
+    var cat:   Expr::ValueCategory = Expr::ValueCategory::RValue
+    var lit_n: u64                 = 0
+    var yes:   bool                = false
 }
 
 /// What a C++ function's body does to the object one of its `T&` / `T*`
@@ -228,6 +240,11 @@ pub class ForeignInstantiate {
     /// not sticky (the shell stays Shell): another TU's set may see the
     /// argument's header, so only the same (shell, set) pair is not retried.
     priv var _unspelled: [UnspelledRec]
+    /// cxx_converts' final answers by target type (type_word). Under a lock
+    /// of its own, taken last and held for the probe alone: a repeated
+    /// question must not wait for a fill that holds `_mu`.
+    priv var _conv:    llvm::DenseMap<u64, [ConvAnswer]>
+    priv var _conv_mu: kairo::std::SharedMutex
     /// For TypeExport's stand-ins of Kairo records (`vector<S>`), which
     /// are named as EmitIR names them. Null until the driver has a
     /// preprocessor; a Kairo-record argument is refused until then.
@@ -1290,8 +1307,14 @@ pub class ForeignInstantiate {
 
     /// The imported function `f`'s enable_if state (an EnableIfState, see
     /// Native/ClangEnableIf.k), with a failed condition's message in `why`.
-    /// Under the set lock, for decl_purity's reason.
-    static fn decl_enable_if(f: *Decl?, @inout why: string) -> u8 {
+    /// Under the set lock, for decl_purity's reason, unless the import
+    /// already saw there is none: almost no function has the attribute, and
+    /// every imported candidate of every call is asked about.
+    static fn decl_enable_if(f: *FunctionDecl, @inout why: string) -> u8 {
+        if f->ffi_no_enable_if {
+            return EnableIfState::None as u8
+        }
+
         var unsafe *cd = decl_clang(f)
         if cd == &null {
             return EnableIfState::None as u8
@@ -1482,15 +1505,32 @@ pub class ForeignInstantiate {
                     lit_n: u64 = 0) -> bool {
         var unsafe *cd = unsafe (decl_clang(f) as unsafe *clang::Decl)
         var unsafe *hs = unsafe (decl_origin_set(f) as unsafe *HeaderSet)
-        if cd == &null || hs == &null || (!hs->alive()) || from == &null || to == &null {
+        if cd == &null || hs == &null || from == &null || to == &null {
             return false
         }
 
-        if hs->ast() == &null || hs->sema() == &null {
+        // `f` only lends its set and a location: the answer is the types'
+        var q = ConvAnswer{}
+        q.set   = hs
+        q.lit_n = lit_n
+        if lit_n == 0 {
+            q.from = type_word(from)
+            q.cat  = cat
+        }
+
+        if self._conv_known(to, &q) {
+            return q.yes
+        }
+
+        if (!hs->alive()) || hs->ast() == &null || hs->sema() == &null {
             return false
         }
 
-        var        lock   = kairo::std::LockGuard(self._mu)
+        var lock = kairo::std::LockGuard(self._mu)
+        if self._conv_known(to, &q) { // another thread asked while this one waited
+            return q.yes
+        }
+
         var unsafe *cctx  = hs->ast()
         var unsafe *csema = hs->sema()
         var        slock  = kairo::std::LockGuard(*hs->sema_lock())
@@ -1559,7 +1599,37 @@ pub class ForeignInstantiate {
             return false
         }
 
-        return ics.isUserDefined()
+        // Kept only when final: a stand-in can be declared anew for a
+        // re-read Kairo record, and a no over an incomplete type is no verdict.
+        q.yes = ics.isUserDefined()
+        var whole = !fq.getNonReferenceType()->isIncompleteType()
+            && !tq.getNonReferenceType()->isIncompleteType()
+        if !tx.used_standin && (q.yes || whole) {
+            var wl = kairo::std::LockGuard(self._conv_mu)
+            self._conv[type_word(to) as u64].push(q)
+        }
+
+        return q.yes
+    }
+
+    /// Reads a final answer to `q` (its `yes` aside) for target `to` into
+    /// `q->yes`; false when there is none.
+    priv fn _conv_known(self, to: *Type?, q: *ConvAnswer) -> bool {
+        var rl = kairo::std::SharedLock(self._conv_mu)
+        var it = self._conv.find(type_word(to) as u64)
+        if it == self._conv.end() {
+            return false
+        }
+
+        for var i: usize = 0; i < it->second.size(); ++i {
+            var *a = &it->second[i]
+            if a->set == q->set && a->from == q->from && a->cat == q->cat && a->lit_n == q->lit_n {
+                q->yes = a->yes
+                return true
+            }
+        }
+
+        return false
     }
 
     /// Nested records of the specialization. Implicit instantiation of

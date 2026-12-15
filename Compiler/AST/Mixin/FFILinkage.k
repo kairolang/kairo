@@ -147,6 +147,10 @@ pub class <T> FFILinkage {
     pub var ffi_static_member:   bool               = false ///< static member function (no receiver).
     pub var ffi_ref_qualifier:   u8                 = 0 ///< 0 none, 1 `&`, 2 `&&`.
     pub var ffi_conversion_op:   bool               = false ///< `operator T()`; the target is the return type.
+    /// The import found no enable_if attribute. Final: the attribute is part
+    /// of a C++ function's signature, so no redeclaration adds one. False
+    /// says nothing (ForeignInstantiate::decl_enable_if asks clang).
+    pub var ffi_no_enable_if: bool = false
     /// Kairo spells the return as another C type of its width (TypeImport::
     /// spelled_otherwise): `unsigned long long` where u64 is `unsigned long`,
     /// a pointer to one, a function pointer over one. EmitIR casts the result

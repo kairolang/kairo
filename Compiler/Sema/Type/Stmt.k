@@ -2253,8 +2253,8 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
         }
 
         var c = self.dyn()->flow.cond_of(n->cond)
-        // R051E's note reads these: a branch tests a parameter, it does
-        // not bound it. Popped after the else, which is a branch too.
+        // check_convertible reads these. Popped after the else, which is a
+        // branch too.
         var in_eval = n->is_eval && !is_null_addr(n->cond)
         if in_eval {
             self.dyn()->enter_eval_cond(n->cond)
@@ -2262,7 +2262,15 @@ pub class <T: type> StmtTyping derives RecursiveASTVisitor<T> {
 
         self.dyn()->flow.env = null_env_copy(c.t)
         if !is_null_addr(n->then_) {
+            var held: usize = 0
+            if in_eval {
+                held = self.dyn()->tu.enter_branch(n->cond)
+            }
+
             self.dyn()->dispatch_stmt(n->then_)
+            if in_eval {
+                self.dyn()->tu.leave_branch(held)
+            }
         }
 
         if sel == 2 {

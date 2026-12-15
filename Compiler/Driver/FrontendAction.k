@@ -5940,26 +5940,20 @@ pub class FrontendAction {
                         continue
                     }
 
-                    var idx: usize = usize::MAX
                     for var d: usize = 0; d < decls.size(); ++d {
-                        if decls[d] == od {
-                            idx = d
-                            break
+                        if decls[d] != od && !_also_brings(decls[d], od, tg.src_fid) {
+                            continue
                         }
-                    }
 
-                    if idx == usize::MAX {
-                        continue
-                    }
+                        if any {
+                            origins += ", "
+                            fids += ", "
+                        }
 
-                    if any {
-                        origins += ", "
-                        fids += ", "
+                        any = true
+                        origins += f"{d}"
+                        fids += f"{tg.src_fid}"
                     }
-
-                    any = true
-                    origins += f"{idx}"
-                    fids += f"{tg.src_fid}"
                 }
 
                 // Answered by the builtin prelude alone: no written import to lint.
@@ -7389,6 +7383,24 @@ priv fn _overlay_vis_str(v: OverlayVisibility) -> string {
 
 priv fn _json_bool(b: bool) -> string {
     return if (b) => ("true") else => "false"
+}
+
+/// `imp` brings header `fid` in as `origin` does: phase I folds a header once,
+/// under the first bare ffi import that reaches it, unless a later one
+/// re-exports it (ImportResolution::_resolve_ffi).
+priv fn _also_brings(imp:    *Declarations::ImportDecl?,
+                     origin: *Declarations::ImportDecl,
+                     fid:    u32) -> bool {
+    if imp == &null || !origin->has_ffi_linkage() || origin->has_alias {
+        return false
+    }
+
+    return imp->has_ffi_linkage()
+        && !imp->has_alias
+        && !imp->block_scoped
+        && !imp->is_public()
+        && !imp->is_protected()
+        && fid in imp->ffi_closure_fids
 }
 
 /// The anchor an import path was written with: "" (the search roots),

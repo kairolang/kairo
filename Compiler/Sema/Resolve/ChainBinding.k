@@ -2312,42 +2312,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             }
         }
 
-        // The `eval if gp impl I` branches this step stands in: I is a bound
-        // there (traverse_conditional_stmt).
-        for var i: usize = 0; i < self._narrowed.size(); ++i {
-            if self._narrowed[i].param == gp {
-                b.interfaces.push(self._narrowed[i].iface)
-            }
-        }
-
         return b
     }
-
-    /// # eval if A impl I
-    ///
-    /// A function-body `eval if` stays C++'s `if constexpr` (Compiler/Spec/Pipeline.md
-    /// §2.3), decided per instantiation by the interface's concept
-    /// (EmitIR::_constraint). In its TAKEN branch the test holds, so a
-    /// parameter it names has that interface's members, exactly as if the
-    /// bound had been declared: `A::resize(...)` binds to Resizer's
-    /// requirement and is spelled through its witness. The else branch and
-    /// everything after see the declared bounds only. Only conjuncts narrow
-    /// (`A impl I && B impl J`); a test under `||` or `!` promises nothing.
-
-    /// A parameter and an interface it gained for the branch being walked.
-    class Narrowing {
-        pub var param: *Declarations::GenericParamDecl? = null
-        pub var iface: *Decl?                           = null
-        fn Narrowing(self) { }
-        fn Narrowing(self, param: *Declarations::GenericParamDecl, iface: *Decl) {
-            self.param = param
-            self.iface = iface
-        }
-    }
-
-    /// A stack: while a taken branch is walked, its parameters and the
-    /// interface each one gained. Pushed and popped around then_ only.
-    priv var _narrowed: [Narrowing]
 
     /// A member's `requires P impl I` (P a parameter of its record) holds
     /// wherever the member exists: C++ drops the member from an instance
@@ -2438,8 +2404,8 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         // are not checked (eval.md "Type-based branching"), so no branch
         // reports here; C++ checks the one each instance takes.
         var dep  = self._typeof_param(n->cond)
-        var mark = self._narrowed.size()
-        self._narrow_from(n->cond)
+        var tu   = TypeUtil(self.sc)
+        var mark = tu.enter_branch(n->cond)
         if dep {
             self.sc->diag->push_suppress()
         }
@@ -2449,9 +2415,7 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
             self.sc->diag->pop_suppress()
         }
 
-        while self._narrowed.size() > mark {
-            self._narrowed.pop()
-        }
+        tu.leave_branch(mark)
 
         var sup_else = dep && n->else_ != &null && !isa_and_present<ConditionalStmt>(n->else_)
         if sup_else {
@@ -2500,49 +2464,6 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
         }
 
         return false
-    }
-
-    /// Pushes each `P impl I` conjunct of `e0` whose P is a generic
-    /// parameter and whose I names a record.
-    priv fn _narrow_from(self, e0: *Expr) {
-        var *e? = strip_parens(e0)
-
-        if e == &null {
-            return
-        }
-
-        var *b? = dyn_cast<BinaryOperatorExpr>(e)
-        if b != &null
-            && (b->op_token.kind == TokenKind::OpAmpAmp || b->op_token.kind == TokenKind::KwAnd) {
-            self._narrow_from(b->lhs)
-            self._narrow_from(b->rhs)
-            return
-        }
-
-        var *c? = dyn_cast<ConstraintExpr>(e)
-        if c == &null || c->is_derives() || is_null_addr(c->lhs) {
-            return
-        }
-
-        var *id? = dyn_cast<NamedIdentExpr>(c->lhs)
-        if id == &null {
-            return
-        }
-
-        var *gp? = dyn_cast_if_present<Declarations::GenericParamDecl>(
-            id->resolved_decl,
-        )
-
-        if gp == &null {
-            return
-        }
-
-        var *d? = self._record_decl_of(c->rhs)
-        if d == &null {
-            return
-        }
-
-        self._narrowed.push(Narrowing(gp, d))
     }
 
     /// Whether conjunct `c` constrains `gp`. The lhs is an ordinary
@@ -2729,7 +2650,6 @@ pub class ChainBinding derives RecursiveASTVisitor<ChainBinding> {
                 self.sc,
                 &d,
                 gp,
-                &null,
                 "; add 'impl <Interface>' to give it members",
             )
 

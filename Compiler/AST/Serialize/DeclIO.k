@@ -357,6 +357,7 @@ fn <N: type> io_ffi(ar: *ASTArchive, n: *N) {
         )
 
         ar->sema_false(n->ffi_conversion_op, "FFILinkage::ffi_conversion_op")
+        ar->sema_false(n->ffi_no_enable_if, "FFILinkage::ffi_no_enable_if")
         ar->sema_false(n->layout.known, "FFILinkage::layout")
         ar->sema_false(n->ffi_is_union, "FFILinkage::ffi_is_union")
         ar->sema_false(n->ffi_is_final, "FFILinkage::ffi_is_final")

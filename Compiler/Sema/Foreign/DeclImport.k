@@ -113,6 +113,7 @@ import AST::Node::Base::{
 }
 import AST::Node::Casting::{
     cast,
+    dyn_cast,
     isa,
 }
 import AST::Node::Declarations
@@ -122,6 +123,10 @@ import Diagnostic::Registry::DiagID
 import Interop::Clang::HeaderSet::HeaderSet
 import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
+import Native::ClangEnableIf::{
+    EnableIfState,
+    clang_enable_if,
+}
 import Sema::Foreign::ForeignRegistry::ForeignRegistry
 import Sema::Foreign::TypeImport::TypeImport
 import Sema::Resolve::NameLookup::NameLookup
@@ -1490,6 +1495,13 @@ pub class DeclImport {
         var unsafe *vset = unsafe (self._set as unsafe *void)
         var unsafe *vd   = unsafe (d as unsafe *void)
         decl_set_imported(kd, vd, us, sp, vset, t->fid)
+        // read here, where the caller owns the AST: overload resolution asks
+        // it of every imported candidate, from every Sema thread
+        var *kf? = dyn_cast<Declarations::FunctionDecl>(kd)
+        if kf != &null {
+            var why = ""
+            kf->ffi_no_enable_if = clang_enable_if(vd, &why) == EnableIfState::None as u8
+        }
     }
 
     /// The name binding: ident key, or ctor / operator key for functions.

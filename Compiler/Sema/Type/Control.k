@@ -268,6 +268,62 @@ pub class <T: type> ControlTyping {
 
     /// # if / match / try as expressions
 
+    /// Type one arm of a value `if`, `match` or `try`. `bare` gains what a
+    /// cast arm is without its cast when the slot would take that as it is
+    /// (CastTyping::_lint_widening), else null: lint_arm_casts reads it.
+    priv fn _type_arm(self, e: *Expr, expected: *Type?, @inout bare: [*Type?]) -> *Type? {
+        var outer: *Expr? = self.dyn()->arm
+        var want:  *Expr? = self.dyn()->tu.strip_parens(e)
+        self.dyn()->arm      = want
+        self.dyn()->arm_bare = &null
+        var t:     *Type? = self.dyn()->type_of(e, expected)
+        var found: *Type? = self.dyn()->arm_bare
+        bare.push(found)
+        self.dyn()->arm      = outer
+        self.dyn()->arm_bare = &null
+        return t
+    }
+
+    /// The redundant-cast lint for the arms of a value construct, `types`
+    /// their types and `acc` the join. The arms unify with each other
+    /// before the slot sees them, so `if a => (c as *Base) else => s` needs
+    /// its cast even into a `*Base`: a cast is redundant only when the arms
+    /// join to `acc` without it, and without the ones already reported.
+    priv fn _lint_arm_casts(self, arms: *[*Expr?], types: *[*Type?], bare: *[*Type?], acc: *Type?) {
+        var cur = types->copy()
+        for var i: usize = 0; i < bare->size(); ++i {
+            var src: *Type? = (*bare)[i]
+            if src == &null {
+                continue
+            }
+
+            cur[i] = src
+            var j:   *Type? = null
+            var same        = true
+            for var k: usize = 0; same && k < cur.size(); ++k {
+                if cur[k] != &null {
+                    var v: *Type? = self.dyn()->tu.as_value(cur[k])
+                    j    = self.dyn()->conv.join(j, v)
+                    same = j != &null
+                }
+            }
+
+            if !same || j != acc {
+                cur[i] = (*types)[i]
+                continue
+            }
+
+            var e: *Expr? = self.dyn()->tu.strip_parens((*arms)[i])
+            var c: *Expressions::TypeCastExpr? = dyn_cast_if_present<Expressions::TypeCastExpr>(
+                e,
+            )
+
+            if c != &null {
+                self.dyn()->_lint_redundant(unwrap!(c), unwrap!(src), c->type_)
+            }
+        }
+    }
+
     /// A bare `&null` arm with nothing to take its pointer type from: no
     /// expected type, and every arm before it still instantiation-dependent
     /// (`f(if c => (dep_list[i]) else => &null)` in a generic class). It goes
@@ -311,11 +367,14 @@ pub class <T: type> ControlTyping {
         }
 
         arms.push(n->else_expr)
-        var down:    *Type? = self._literal_arms_type(&arms, expected)
-        var *t?             = self._arm_value(n->then_expr, down)
-        var dep_seen        = t == &null && !n->then_expr->is_poisoned()
-        var out             = null_env_copy(self.dyn()->flow.env)
-        var rest            = null_env_copy(c.f)
+        var down:  *Type?   = self._literal_arms_type(&arms, expected)
+        var bare:  [*Type?]
+        var types: [*Type?]
+        var *t?             = self._arm_value(n->then_expr, down, &bare)
+        types.push(t)
+        var dep_seen = t == &null && !n->then_expr->is_poisoned()
+        var out      = null_env_copy(self.dyn()->flow.env)
+        var rest     = null_env_copy(c.f)
         ok = self._join_into(&acc, t, n->then_expr, "the 'if' branch") && ok
         for var i: usize = 0; i < n->else_ifs.size(); ++i {
             var *arm = n->else_ifs.get(i)
@@ -326,13 +385,16 @@ pub class <T: type> ControlTyping {
             var at: *Type? = null
             if self._dependent_null_arm(arm->body, expected, acc, dep_seen) {
                 dep_seen = true
+                bare.push(&null)
             } else {
                 at = self._arm_value(
                     arm->body,
                     if (down != &null) => (down) else => acc,
+                    &bare,
                 )
             }
 
+            types.push(at)
             if at == &null && !arm->body->is_poisoned() {
                 dep_seen = true
             }
@@ -349,9 +411,13 @@ pub class <T: type> ControlTyping {
             et = self._arm_value(
                 n->else_expr,
                 if (down != &null) => (down) else => acc,
+                &bare,
             )
+        } else {
+            bare.push(&null)
         }
 
+        types.push(et)
         var else_end = null_env_copy(self.dyn()->flow.env)
         self.dyn()->flow.env = self.dyn()->flow.join(&out, &else_end)
         ok = self._join_into(&acc, et, n->else_expr, "the 'else' branch") && ok
@@ -365,6 +431,7 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
+        self._lint_arm_casts(&arms, &types, &bare, acc)
         // every branch must actually convert to the join.
         self.dyn()->check_convertible(n->then_expr, acc)
         for var i: usize = 0; i < n->else_ifs.size(); ++i {
@@ -409,8 +476,11 @@ pub class <T: type> ControlTyping {
     /// proved is its value (`if a? => a else 0` is an `i32`, the `??`
     /// expansion of Compiler/Spec/Nullables.md#coalesce); one not proven stays the nullable,
     /// which the join may well want.
-    priv fn _arm_value(self, e: *Expr, expected: *Type?) -> *Type? {
-        return self.dyn()->value_if_proven(e, self.dyn()->type_of(e, expected))
+    priv fn _arm_value(self, e: *Expr, expected: *Type?, @inout bare: [*Type?]) -> *Type? {
+        return self.dyn()->value_if_proven(
+            e,
+            self._type_arm(e, expected, &bare),
+        )
     }
 
     /// # match on a nullable (Compiler/Spec/Nullables.md#match)
@@ -812,7 +882,9 @@ pub class <T: type> ControlTyping {
             arms.push(n->cases.get(i)->expression)
         }
 
-        var down: *Type? = self._literal_arms_type(&arms, expected)
+        var down:  *Type?   = self._literal_arms_type(&arms, expected)
+        var bare:  [*Type?]
+        var types: [*Type?]
         for var i: usize = 0; i < n->cases.size(); ++i {
             var *mc = n->cases.get(i)
             if i > 0 {
@@ -840,14 +912,20 @@ pub class <T: type> ControlTyping {
 
             self.match_guard(mc)
             if mc->expression != &null {
-                var t: *Type? = self.dyn()->type_of(
-                    mc->expression,
+                var t: *Type? = self._type_arm(
+                    unwrap!(mc->expression),
                     if (down != &null) => (down) else => acc,
+                    &bare,
                 )
 
+                types.push(t)
                 ok = self._join_into(&acc, t, unwrap!(mc->expression), "this 'case' value") && ok
-            } else if mc->body != &null {
-                self.dyn()->dispatch_stmt(unwrap!(mc->body))
+            } else {
+                bare.push(&null)
+                types.push(&null)
+                if mc->body != &null {
+                    self.dyn()->dispatch_stmt(unwrap!(mc->body))
+                }
             }
         }
 
@@ -872,6 +950,7 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
+        self._lint_arm_casts(&arms, &types, &bare, acc)
         for var i: usize = 0; i < n->cases.size(); ++i {
             var *mc = n->cases.get(i)
             if mc->expression != &null {
@@ -895,19 +974,24 @@ pub class <T: type> ControlTyping {
             arms.push(n->catch_arms.get(i)->body)
         }
 
-        var down: *Type? = self._literal_arms_type(&arms, expected)
-        var t:    *Type? = self.dyn()->type_of(n->try_expr, down)
-        var fl           = null_env_copy(self.dyn()->flow.env)
+        var down:  *Type?   = self._literal_arms_type(&arms, expected)
+        var bare:  [*Type?]
+        var types: [*Type?]
+        var t:     *Type?   = self._type_arm(n->try_expr, down, &bare)
+        types.push(t)
+        var fl = null_env_copy(self.dyn()->flow.env)
         ok = self._join_into(&acc, t, n->try_expr, "the 'try' value") && ok
         for var i: usize = 0; i < n->catch_arms.size(); ++i {
             var *arm = n->catch_arms.get(i)
             self.dyn()->type_catch_binder(arm->decl, arm->filter)
             self.dyn()->flow.env = null_env_copy(arm_entry)
-            var at: *Type? = self.dyn()->type_of(
-                arm->body,
+            var at: *Type? = self._type_arm(
+                unwrap!(arm->body),
                 if (down != &null) => (down) else => acc,
+                &bare,
             )
 
+            types.push(at)
             var arm_end = null_env_copy(self.dyn()->flow.env)
             fl = self.dyn()->flow.join(&fl, &arm_end)
             ok = self._join_into(&acc, at, unwrap!(arm->body), "this 'catch' value") && ok
@@ -924,6 +1008,7 @@ pub class <T: type> ControlTyping {
             return &null
         }
 
+        self._lint_arm_casts(&arms, &types, &bare, acc)
         self.dyn()->check_convertible(n->try_expr, acc)
         for var i: usize = 0; i < n->catch_arms.size(); ++i {
             self.dyn()->check_convertible(n->catch_arms.get(i)->body, acc)

@@ -28,6 +28,7 @@ import AST::Context::DisambigTable::{
 }
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import AST::Context::ImportOverlay::ImportOverlay
+import AST::Context::SymbolTable::OverloadCell
 import AST::Node::Base::{
     Decl,
     Expr,
@@ -46,6 +47,7 @@ import Location::SourceRange::SourceRange
 import Macro::Sentinel::MacroSentinel
 import Memory::ArenaList::ArenaList
 import Resolution::ModulePath::ModulePath
+import Support::NullAddr::unset_ptr
 import Token::Token::Token
 import Token::TokenText::sentinel_text
 
@@ -304,6 +306,14 @@ pub struct BlockOverlay {
     pub var overlay: *ImportOverlay? = null
 }
 
+/// One file-scope name of a C++ header, as a bare `ffi import` folds it.
+pub struct HeaderName {
+    pub var text: unsafe *const u8 = &null ///< the header's ImmediateTable owns the bytes, for the whole build.
+    pub var len:  usize            = 0
+    pub var hash: u32              = 0 ///< compute_hash of them, what every ImmediateTable keys on.
+    pub var cell: *OverloadCell    = unset_ptr<OverloadCell>()
+}
+
 /// Root of a parsed file's AST. Derives DeclContext so it participates in
 /// name lookup like any other scope.
 pub class TranslationUnit derives DeclContext {
@@ -335,6 +345,10 @@ pub class TranslationUnit derives DeclContext {
     /// an overlay of its own, in source order. Built by phase I beside
     /// import_overlay; read through block_overlay_at.
     pub var block_overlays: [BlockOverlay]
+    /// A header TU's names, in table order, as phase I folds them into every
+    /// file that imports it. Written once, by HeaderIndex when it freezes the
+    /// table, before any Sema thread runs; empty on a Kairo TU.
+    pub var header_names: [HeaderName]
     /// What this TU's Sema read of other files, or null: only under
     /// --dump-deps / --dump-interface (SemaContext allocates it).
     pub var dep_log: unsafe *DepLog = &null

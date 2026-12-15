@@ -720,6 +720,8 @@ group = "casts"
       cast's type; the cast gives the literal its type (`(1 as u64) << 63`).
     - an argument to an overloaded callee or to a deduced parameter (`T`, `Args&&...`); the
       cast can select the overload or the deduced type.
+    - an arm of an `if`, `match` or `try` expression whose arms have one type only because of the
+      cast: `if a => (circle as *Shape) else => square`.
 
     ## how to fix
 

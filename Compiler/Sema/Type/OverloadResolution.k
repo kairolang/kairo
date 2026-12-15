@@ -2179,7 +2179,7 @@ pub class OverloadResolution {
     /// decide, one naming a parameter, leaves the candidate viable.
     priv fn _enable_if(self, c: *Candidate) {
         var why   = ""
-        var state = ForeignInstantiate::decl_enable_if(c->f, &why)
+        var state = ForeignInstantiate::decl_enable_if(unwrap!(c->f), &why)
 
         c->enable_if = state
         if state != EnableIfState::Failed as u8 {

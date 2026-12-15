@@ -49,7 +49,11 @@ import AST::Context::ASTContext::ASTContext
 import AST::Context::DeclContext::DeclContext
 import AST::Context::GlobalDisambigTable::GlobalDisambigTable
 import AST::Context::SymbolTable::SymbolTable
-import AST::Context::TranslationUnit::TranslationUnit
+import AST::Context::TranslationUnit::{
+    HeaderName,
+    TranslationUnit,
+}
+import AST::LangItems::cxx_std_name
 import AST::Mixin::Annotation::VisibilityKind
 import AST::Node::Base::Decl
 import AST::Node::Declarations::ModuleDecl
@@ -59,6 +63,7 @@ import Diagnostic::Engine::DiagEngine
 import Diagnostic::Registry::DiagID
 import Interop::Clang::HeaderSet::HeaderSet
 import Interop::Clang::HeaderSetCache::HeaderSetCache
+import Lexer::Immediate::Immediate
 import Location::SourceManager::SourceManager
 import Location::SourceRange::SourceRange
 import Resolution::ImportProbe::ImportResolver
@@ -74,6 +79,7 @@ import Support::Ascii::{
     is_ident_start,
     string_from_ref,
 }
+import Support::EvalHash::compute_hash
 import Support::FileIO::Path::Path
 import Support::NullAddr::is_null_addr
 import Support::TimeReport::TimeRegion
@@ -380,6 +386,7 @@ pub class HeaderIndex {
             }
 
             self._module_self(t)
+            self._list_names(t)
             t->frozen = true
         }
 
@@ -437,6 +444,42 @@ pub class HeaderIndex {
         t->frozen = tu->dc_symbols != &null && unwrap!(tu->dc_symbols)->is_frozen()
         self._targets.try_emplace(fid, t)
         return t
+    }
+
+    /// TranslationUnit::header_names, from `t`'s frozen table.
+    priv fn _list_names(self, t: *HeaderTarget) {
+        var *imms? = t->ctx->get_imm_table()
+        if imms == &null {
+            return
+        }
+
+        var rows: [SymbolTable::Entry]
+        unwrap!(t->tu->dc_symbols)->collect_entries(&rows)
+        for var r: usize = 0; r < rows.size(); ++r {
+            // operators are keyed structurally and never folded
+            if !rows[r].name.is_ident() || is_null_addr(rows[r].cell) {
+                continue
+            }
+
+            // Bare `std` is never a header's: it is reached through
+            // `cxx::std`. A space is a hidden tag's internal key (`struct
+            // timezone`, DeclImport::_bind_named), which no source spells.
+            var unsafe *id = imms->get<Immediate::IdentData>(
+                rows[r].name.payload,
+            )
+
+            var nm = imms->get_ident(rows[r].name.payload)
+            if nm.size() == 0 || nm == cxx_std_name() || " " in nm {
+                continue
+            }
+
+            var n = HeaderName{}
+            n.text = id->ptr
+            n.len  = id->len as usize
+            n.hash = compute_hash(n.text, n.len)
+            n.cell = rows[r].cell
+            t->tu->header_names.push(n)
+        }
     }
 
     /// The synthetic per-file module a plain `ffi import "h" as h` binds:

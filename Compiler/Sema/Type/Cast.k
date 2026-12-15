@@ -1799,6 +1799,13 @@ pub class <T: type> CastTyping {
             return
         }
 
+        // An arm of a value `if`, `match` or `try`: the other arms have a
+        // say (ControlTyping::_lint_arm_casts).
+        if self.dyn()->arm == n {
+            self.dyn()->arm_bare = src
+            return
+        }
+
         self._lint_redundant(n, src, target)
     }
 
@@ -1960,7 +1967,7 @@ pub class <T: type> CastTyping {
         return e
     }
 
-    priv fn _lint_redundant(self, n: *TypeCastExpr, src: *Type, target: *Type?) {
+    fn _lint_redundant(self, n: *TypeCastExpr, src: *Type, target: *Type?) {
         // `0xFFFFFFFF as char` is not redundant against a char slot: the
         // implicit literal path range-checks, the cast does not. The same for
         // byte: `0x1FF as byte` truncates where `var b: byte = 0x1FF` is an error.

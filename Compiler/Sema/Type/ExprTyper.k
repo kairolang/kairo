@@ -419,9 +419,15 @@ pub class ExprTyper
     /// setter takes it as an argument. Set by OperatorTyping::type_assign,
     /// taken by MemberTyping::type_subscript; null otherwise.
     pub var store_value: *Expr? = null
+    /// The arm of a value `if`, `match` or `try` being typed, parentheses
+    /// aside, or null, and what it is without its cast (ControlTyping::
+    /// _type_arm sets both, CastTyping::_lint_widening writes the second).
+    pub var arm:      *Expr? = &null
+    pub var arm_bare: *Type? = &null
     /// The conditions of the `eval if`s around the statement being typed,
-    /// innermost last (StmtTyping::traverse_conditional_stmt). Read only for
-    /// R051E's note: a branch does not bound the parameter it tests.
+    /// innermost last (StmtTyping::traverse_conditional_stmt). Read by
+    /// check_convertible: a value into a parameter one of them tests is the
+    /// instance's to judge.
     pub var eval_conds: [*Expr]
 
     /// ## side tables
@@ -2615,16 +2621,9 @@ pub class ExprTyper
     }
 
     /// The R051N notes of an R051E on `gp`, a parameter with no bound, for
-    /// a use typed here: note_no_bound, with the innermost enclosing `eval
-    /// if` that tests `gp`.
+    /// a use typed here.
     fn no_bound_note(self, b: *DiagBuilder, gp: *Decl) {
-        var at: *Expr? = &null
-        var *g?        = dyn_cast<GenericParamDecl>(gp)
-        if g != &null {
-            at = self.enclosing_eval_cond(unwrap!(g))
-        }
-
-        note_no_bound(self.sc, b, gp, at, "")
+        note_no_bound(self.sc, b, gp, "")
     }
 
     /// `e` is a function where a value of `want` is expected, and calling
